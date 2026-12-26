@@ -708,6 +708,71 @@ fn a_rows_names_are_its_own_types() {
     );
 }
 
+/// **A type has the name it is exported under**, whatever the crate that
+/// defines it calls it, or every segment of its path: two that are each a
+/// `Limits` where they are defined keep apart, and one that is there under the
+/// name it is defined under alone is missing. Its `DEFAULT` is the C ABI's
+/// call, and the class itself in Python and in JavaScript.
+#[test]
+fn a_type_has_the_name_it_is_exported_under() {
+    let mut items = join_items();
+    for (path, name, owner) in [
+        ("cbz::RarLimits", "Limits", None),
+        ("cbz::RarLimits::DEFAULT", "default", Some("Limits")),
+        ("cbz::ZipLimits", "Limits", None),
+        ("xps::Limits", "Limits", None),
+        ("epub::Limits", "Limits", None),
+    ] {
+        let is_type = owner.is_none();
+        items.items.insert(
+            path.to_string(),
+            Item {
+                path: path.to_string(),
+                kind: if is_type { Kind::Type } else { Kind::Method },
+                name: name.to_string(),
+                owner: owner.map(str::to_string),
+            },
+        );
+    }
+    let mut surfaces = join_surfaces();
+    let (functions, types) = header_exports(
+        "enum TpdfStatus tpdf_rar_limits_default(TpdfRarLimits **out);\n\
+         void tpdf_xps_limits_free(TpdfXpsLimits *limits);\n",
+    );
+    surfaces.functions.extend(functions);
+    surfaces.types.extend(types);
+    for calls in surfaces.wrappers.values_mut() {
+        calls.insert("tpdf_rar_limits_default".to_string());
+        calls.insert("tpdf_xps_limits_free".to_string());
+    }
+    for class in ["RarLimits", "XpsLimits"] {
+        let python = &mut surfaces.python.classes;
+        python.insert(class.to_string(), BTreeSet::new());
+        let javascript = &mut surfaces.javascript.classes;
+        javascript.insert(format!("Pdf{class}"), BTreeSet::new());
+    }
+    let mut read = ledger("");
+    read.owed.clear();
+    let joined = join(&items, &surfaces, &read, &BTreeSet::new());
+    for surface in SURFACES {
+        for path in ["cbz::RarLimits", "cbz::RarLimits::DEFAULT", "xps::Limits"] {
+            assert!(
+                matches!(joined.standings[path][&surface], Standing::Projected(_)),
+                "{path} on the {}",
+                surface.name()
+            );
+        }
+        for path in ["cbz::ZipLimits", "epub::Limits"] {
+            assert_eq!(
+                joined.standings[path][&surface],
+                Standing::Missing,
+                "{path} on the {}",
+                surface.name()
+            );
+        }
+    }
+}
+
 /// **A constant crosses by its path, or by its row**: the C ABI's function of
 /// the path in lower case, Python's attribute of its module and JavaScript's
 /// function of it project it without a row; one each surface has under a name

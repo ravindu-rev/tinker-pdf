@@ -22,6 +22,13 @@ export const SCRIPTS = {
   "counted": counted,
   "text-structure": text_structure,
   "ocr-layer": ocr_layer,
+  "archive-report": archive_report,
+  "epub-package": epub_package,
+  "epub-markup": epub_markup,
+  "epub-faces": epub_faces,
+  "xps-package": xps_package,
+  "xps-fonts": xps_fonts,
+  "comic-archives": comic_archives,
 };
 
 function first_values(pdf, shown) {
@@ -1390,4 +1397,352 @@ function ocr_layer(pdf, shown) {
   shown.line(pdf.showValue(pdf.ocrMaxLayerCharacters(), "z"));
   shown.line(pdf.showValue(pdf.ocrPageNamespacePrefix(), "t"));
   shown.line(pdf.showValue(shown.givenSaved(editor_), "y"));
+}
+
+function archive_report(pdf, shown) {
+  const book_ = shown.givenOpen(shown.file("testdata/formats/book.epub"));
+  const report_ = book_.archive();
+  shown.line(pdf.showValue(report_.pages(), "[#351;"));
+  shown.line(pdf.showValue(report_.bookCost(), "?#397;"));
+  shown.line(pdf.showValue(shown.givenOpen(shown.file("testdata/formats/pages.xps")).archive().xpsDialect(), "?#347;"));
+  const comic_ = shown.givenOpen(shown.file("testdata/formats/comic.cbz"));
+  const info_ = comic_.archive().comicInfo();
+  shown.line(pdf.showValue(info_.title(), "?t"));
+  shown.line(pdf.showValue(shown.givenOpen(shown.file("testdata/simple-text.pdf")).archive(), "?#337;"));
+  shown.line(pdf.showValue(pdf.bookLayoutSanitised([1.0, 100000.0], 0.0), "(#398;[#399;)"));
+  shown.line(pdf.showValue(info_.infoEntries(), "[(yt)"));
+  shown.line(pdf.showValue(info_.isEmpty(), "b"));
+  shown.line(pdf.showValue(info_.number(), "?t"));
+  shown.line(pdf.showValue(info_.penciller(), "?t"));
+  shown.line(pdf.showValue(info_.series(), "?t"));
+  shown.line(pdf.showValue(info_.summary(), "?t"));
+  shown.line(pdf.showValue(info_.writer(), "?t"));
+  shown.line(pdf.showValue(report_.hostTally(), "?#349;"));
+  shown.line(pdf.showValue(report_.layout(), "?#398;"));
+  shown.line(pdf.showValue(report_.parsedParts(), "z"));
+  shown.line(pdf.showValue(report_.synthesisedBytes(), "z"));
+  shown.line(pdf.showValue(report_.warnings(), "[#338;"));
+  for (const one_ of ["zip", "rar", "seven_zip", "tar"]) {
+    shown.line(pdf.showValue(one_, "#345;"));
+  }
+  for (const one_ of ["xps1", "open_xps"]) {
+    shown.line(pdf.showValue(one_, "#347;"));
+    shown.line(pdf.showValue(pdf.dialectFixedRepresentation(one_), "t"));
+    shown.line(pdf.showValue(pdf.dialectNamespace(one_), "t"));
+    shown.line(pdf.showValue(pdf.dialectRequiredResource(one_), "t"));
+  }
+  for (const one_ of ["utf16_without_byte_order_mark", "encoding_declaration_ignored", "prefix_undeclared", "double_hyphen_in_comment", "cdata_close_in_content", "external_identifier_not_allowed", "unmapped_byte"]) {
+    shown.line(pdf.showValue(one_, "#358;"));
+  }
+  pdf.PdfComicInfo.default();
+  shown.line("object 343");
+}
+
+function epub_package(pdf, shown) {
+  const archive_ = pdf.cbzOpenArchive(shown.file("testdata/formats/book.epub"), {});
+  shown.line(pdf.showValue(pdf.epubOcfIsContainer(archive_), "b"));
+  const book_ = pdf.PdfOcf.open(archive_, {});
+  shown.line(pdf.showValue(book_.items(), "[#406;"));
+  const root_ = book_.defaultRendition();
+  shown.line(pdf.showValue(root_, "#414;"));
+  const source_ = book_.read(root_.index);
+  const package_ = pdf.epubPackageParse(source_, root_.path, {});
+  shown.line(pdf.showValue(package_.title(), "?t"));
+  shown.line(pdf.showValue(package_.items(), "[#418;"));
+  shown.line(pdf.showValue(package_.spine(), "[#424;"));
+  shown.line(pdf.showValue(pdf.epubNavFromNavigationDocument(pdf.epubXhtmlRead(book_.read(book_.indexOf("EPUB/nav.xhtml")), {})), "[#403;"));
+  const made_ = pdf.epubSynthesise(book_, package_, {}, {});
+  shown.line(pdf.showValue(made_[1].pages(), "[#351;"));
+  shown.line(pdf.showValue(pdf.epubRoute(archive_, {}, {}), "#401;"));
+  shown.line(pdf.showValue(pdf.epubRoute(pdf.cbzOpenArchive(shown.file("testdata/formats/comic.cbz"), {}), {}, {}), "#401;"));
+  shown.line(pdf.showValue(pdf.epubOcfResolveReference("EPUB/one.xhtml", "../two.xhtml", {}), "t"));
+  shown.fails(() => pdf.epubOcfResolveReference("EPUB/one.xhtml", "../../up", {}), "#412;");
+  shown.line(pdf.showValue(pdf.epubObfuscationIdpfKey("urn:uuid:1"), "y"));
+  shown.fails(() => pdf.epubObfuscationAdobeKey("no uuid"), "#404;");
+  shown.line(pdf.showValue(pdf.epubObfuscationDeobfuscate("idpf", "id", new Uint8Array([116, 119, 101, 108, 118, 101, 32, 98, 121, 116, 101, 115])), "y"));
+  const said_ = pdf.epubOcfParseEncryption(new Uint8Array([60, 101, 110, 99, 114, 121, 112, 116, 105, 111, 110, 32, 120, 109, 108, 110, 115, 61, 34, 117, 114, 110, 58, 111, 97, 115, 105, 115, 58, 110, 97, 109, 101, 115, 58, 116, 99, 58, 111, 112, 101, 110, 100, 111, 99, 117, 109, 101, 110, 116, 58, 120, 109, 108, 110, 115, 58, 99, 111, 110, 116, 97, 105, 110, 101, 114, 34, 47, 62]), {});
+  book_.archive();
+  shown.line("object 388");
+  shown.tries(() => book_.encryption(), "#405;", "#55;");
+  shown.line(pdf.showValue(book_.warnings(), "[#411;"));
+  shown.tries(() => package_.contentDocument({ id: "t2\u00e9", href: "t3\u00e9", path: undefined, mediaType: "t5\u00e9", core: undefined, properties: ["t8\u00e9", "t9\u00e9"], fallback: undefined }), "#418;", "#417;");
+  shown.line(pdf.showValue(package_.coverImage(), "?#418;"));
+  shown.line(pdf.showValue(package_.creator(), "?t"));
+  shown.line(pdf.showValue(package_.defects(), "[#420;"));
+  shown.line(pdf.showValue(package_.itemById("t11\u00e9"), "?#418;"));
+  shown.line(pdf.showValue(package_.language(), "?t"));
+  shown.line(pdf.showValue(package_.nav(), "?#418;"));
+  shown.line(pdf.showValue(package_.path(), "t"));
+  shown.line(pdf.showValue(package_.renditionLayout(), "#423;"));
+  shown.line(pdf.showValue(package_.rightToLeft(), "b"));
+  shown.line(pdf.showValue(package_.toc(), "?t"));
+  shown.line(pdf.showValue(package_.unimplemented(), "[(#422;u32)"));
+  shown.line(pdf.showValue(package_.uniqueIdentifier(), "?t"));
+  shown.line(pdf.showValue(package_.version(), "#421;"));
+  shown.line(pdf.showValue(said_.entries(), "[#408;"));
+  for (const one_ of ["container", "encryption", "manifest", "metadata", "rights", "signatures"]) {
+    shown.line(pdf.showValue(one_, "#413;"));
+  }
+  shown.line(pdf.showValue(pdf.reservedFromItem("t1\u00e9"), "?#413;"));
+  for (const one_ of [{ fullPath: "t1\u00e9", mediaType: "t2\u00e9" }, { fullPath: "t3\u00e9", mediaType: "t4\u00e9" }]) {
+    shown.line(pdf.showValue(one_, "#415;"));
+  }
+  for (const one_ of ["xhtml", "svg", "css", "gif", "jpeg", "png", "web_p", "mp3", "mp4_audio", "ogg_opus", "true_type", "open_type", "woff", "woff2", "java_script", "ncx", "smil", "pls"]) {
+    shown.line(pdf.showValue(one_, "#416;"));
+    shown.line(pdf.showValue(pdf.coreMediaTypeContentDocument(one_), "b"));
+  }
+  shown.line(pdf.showValue(pdf.coreMediaTypeFromMediaType("t1\u00e9"), "?#416;"));
+  for (const one_ of [{ id: "t1\u00e9", href: "t2\u00e9", path: "t4\u00e9", mediaType: "t5\u00e9", core: "xhtml", properties: ["t9\u00e9", "t10\u00e9"], fallback: "t12\u00e9" }, { id: "t13\u00e9", href: "t14\u00e9", path: undefined, mediaType: "t16\u00e9", core: undefined, properties: ["t19\u00e9", "t20\u00e9"], fallback: undefined }]) {
+    shown.line(pdf.showValue(one_, "#418;"));
+    shown.line(pdf.showValue(pdf.epubPackageItemHas(one_, "math_ml"), "b"));
+  }
+  for (const one_ of ["epub2", "epub3"]) {
+    shown.line(pdf.showValue(one_, "#421;"));
+  }
+  shown.line(pdf.showValue(pdf.packageVersionFromAttribute("t1\u00e9"), "?#421;"));
+  for (const one_ of ["cover_image", "math_ml", "nav", "remote_resources", "scripted", "svg", "switch"]) {
+    shown.line(pdf.showValue(one_, "#422;"));
+  }
+  shown.line(pdf.showValue(pdf.propertyFromToken("t1\u00e9"), "?#422;"));
+  for (const one_ of ["reflowable", "pre_paginated"]) {
+    shown.line(pdf.showValue(one_, "#423;"));
+  }
+  shown.line(pdf.showValue(pdf.renditionLayoutFromItemrefProperty("t1\u00e9"), "?#423;"));
+  shown.line(pdf.showValue(pdf.renditionLayoutFromProperty("t2\u00e9"), "?#423;"));
+  for (const one_ of [{ idref: "t1\u00e9", linear: false, properties: ["t4\u00e9", "t5\u00e9"] }, { idref: "t6\u00e9", linear: true, properties: ["t9\u00e9", "t10\u00e9"] }]) {
+    shown.line(pdf.showValue(one_, "#424;"));
+    shown.line(pdf.showValue(pdf.spineItemLayout(one_, "pre_paginated"), "#423;"));
+  }
+  shown.line(pdf.showValue(pdf.epubNavFromNcx(new Uint8Array([1, 0, 255]), { maxDepth: 3, maxAttributes: 4, maxNameLen: 5, maxTokens: 6 }), "[#403;"));
+  pdf.PdfEpubOcfEncryption.default();
+  shown.line("object 405");
+  shown.tries(() => pdf.epubOcfParseContainer(new Uint8Array([7, 0, 255]), { maxDepth: 9, maxAttributes: 10, maxNameLen: 11, maxTokens: 12 }), "[#415;", "#55;");
+  shown.line(pdf.showValue(pdf.epubDefaultFontSize(), "r"));
+  shown.line(pdf.showValue(pdf.epubDefaultPage(), "(rr)"));
+  shown.line(pdf.showValue(pdf.epubMaxEpubFallbackDepth(), "z"));
+  shown.line(pdf.showValue(pdf.epubMaxEpubManifestItems(), "z"));
+  shown.line(pdf.showValue(pdf.epubMaxEpubSpineItems(), "z"));
+  shown.line(pdf.showValue(pdf.epubMaxOcfPathLen(), "z"));
+  shown.line(pdf.showValue(pdf.epubMaxPageSide(), "r"));
+  shown.line(pdf.showValue(pdf.epubPageMargin(), "r"));
+  shown.line(pdf.showValue(pdf.epubNavMaxNavDepth(), "z"));
+  shown.line(pdf.showValue(pdf.epubNavMaxNavSiblings(), "z"));
+  shown.line(pdf.showValue(pdf.epubNavNcxNamespace(), "t"));
+  shown.line(pdf.showValue(pdf.epubObfuscationAdobeLength(), "z"));
+  shown.line(pdf.showValue(pdf.epubObfuscationIdpfLength(), "z"));
+  shown.line(pdf.showValue(pdf.epubOcfAdobeObfuscation(), "t"));
+  shown.line(pdf.showValue(pdf.epubOcfContainerItem(), "t"));
+  shown.line(pdf.showValue(pdf.epubOcfContainerNamespace(), "t"));
+  shown.line(pdf.showValue(pdf.epubOcfEncryptionItem(), "t"));
+  shown.line(pdf.showValue(pdf.epubOcfIdpfObfuscation(), "t"));
+  shown.line(pdf.showValue(pdf.epubOcfMetaInf(), "t"));
+  shown.line(pdf.showValue(pdf.epubOcfMimetypeItem(), "t"));
+  shown.line(pdf.showValue(pdf.epubOcfOcfMediaType(), "y"));
+  shown.line(pdf.showValue(pdf.epubOcfOcfRoot(), "t"));
+  shown.line(pdf.showValue(pdf.epubOcfPackageMediaType(), "t"));
+  shown.line(pdf.showValue(pdf.epubOcfXmlencNamespace(), "t"));
+  shown.line(pdf.showValue(pdf.epubPackageDcNamespace(), "t"));
+  shown.line(pdf.showValue(pdf.epubPackageOpfNamespace(), "t"));
+}
+
+function epub_markup(pdf, shown) {
+  const limits_ = {};
+  const dom_ = pdf.epubXhtmlRead(new Uint8Array([60, 104, 116, 109, 108, 32, 120, 109, 108, 110, 115, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 119, 51, 46, 111, 114, 103, 47, 49, 57, 57, 57, 47, 120, 104, 116, 109, 108, 34, 62, 60, 104, 101, 97, 100, 62, 60, 116, 105, 116, 108, 101, 62, 79, 110, 101, 60, 47, 116, 105, 116, 108, 101, 62, 60, 109, 101, 116, 97, 32, 110, 97, 109, 101, 61, 34, 118, 105, 101, 119, 112, 111, 114, 116, 34, 32, 99, 111, 110, 116, 101, 110, 116, 61, 34, 119, 105, 100, 116, 104, 61, 54, 48, 48, 44, 104, 101, 105, 103, 104, 116, 61, 56, 48, 48, 34, 47, 62, 60, 47, 104, 101, 97, 100, 62, 60, 98, 111, 100, 121, 32, 105, 100, 61, 34, 98, 34, 62, 60, 112, 32, 105, 100, 61, 34, 112, 34, 62, 84, 119, 111, 32, 60, 101, 109, 62, 116, 104, 114, 101, 101, 60, 47, 101, 109, 62, 60, 47, 112, 62, 60, 47, 98, 111, 100, 121, 62, 60, 47, 104, 116, 109, 108, 62]), limits_);
+  shown.line(pdf.showValue(dom_, "#429;"));
+  shown.line(pdf.showValue(pdf.domTitle(dom_), "?t"));
+  shown.line(pdf.showValue(pdf.domViewport(dom_), "?#432;"));
+  shown.line(pdf.showValue(pdf.domContains(dom_, pdf.domBody(dom_), pdf.domById(dom_, "p")), "b"));
+  shown.line(pdf.showValue(pdf.epubXhtmlReadMarkupOrHtml(new Uint8Array([60, 112, 62, 108, 111, 111, 115, 101, 60, 98, 114, 62, 101, 110, 100, 115]), limits_), "#429;"));
+  shown.fails(() => pdf.epubXhtmlRead(new Uint8Array([60, 104, 116, 109, 108, 62, 1, 60, 47, 104, 116, 109, 108, 62]), limits_), "#320;");
+  for (const one_ of [{ nodes: [{ name: "t3\u00e9", namespace: undefined, id: undefined, classes: ["t7\u00e9", "t8\u00e9"], attributes: [["t11\u00e9", "t12\u00e9"], ["t14\u00e9", "t15\u00e9"]], parent: undefined, previous: undefined, next: undefined, children: [{ kind: "element", value: 21 }, { kind: "element", value: 23 }], style: undefined, autoRtl: undefined, userAgent: ["t27\u00e9", "t28\u00e9"], entry: undefined }, { name: "t31\u00e9", namespace: "t33\u00e9", id: "t35\u00e9", classes: ["t37\u00e9", "t38\u00e9"], attributes: [["t41\u00e9", "t42\u00e9"], ["t44\u00e9", "t45\u00e9"]], parent: 47, previous: 49, next: 51, children: [{ kind: "element", value: 54 }, { kind: "element", value: 56 }], style: "t58\u00e9", autoRtl: false, userAgent: ["t62\u00e9", "t63\u00e9"], entry: "t65\u00e9" }], root: 67, defects: ["truncated", "empty"], warnings: ["utf16_without_byte_order_mark", "encoding_declaration_ignored"] }, { nodes: [{ name: "t76\u00e9", namespace: "t78\u00e9", id: "t80\u00e9", classes: ["t82\u00e9", "t83\u00e9"], attributes: [["t86\u00e9", "t87\u00e9"], ["t89\u00e9", "t90\u00e9"]], parent: 92, previous: 94, next: 96, children: [{ kind: "element", value: 99 }, { kind: "element", value: 101 }], style: "t103\u00e9", autoRtl: true, userAgent: ["t107\u00e9", "t108\u00e9"], entry: "t110\u00e9" }, { name: "t112\u00e9", namespace: undefined, id: undefined, classes: ["t116\u00e9", "t117\u00e9"], attributes: [["t120\u00e9", "t121\u00e9"], ["t123\u00e9", "t124\u00e9"]], parent: undefined, previous: undefined, next: undefined, children: [{ kind: "element", value: 130 }, { kind: "element", value: 132 }], style: undefined, autoRtl: undefined, userAgent: ["t136\u00e9", "t137\u00e9"], entry: undefined }], root: undefined, defects: ["empty", "not_xml"], warnings: ["encoding_declaration_ignored", "prefix_undeclared"] }]) {
+    shown.line(pdf.showValue(one_, "#429;"));
+    shown.line(pdf.showValue(pdf.domBase(one_), "?t"));
+    shown.line(pdf.showValue(pdf.domHasFormula(one_), "b"));
+  }
+  for (const one_ of [{ name: "t1\u00e9", namespace: "t3\u00e9", id: "t5\u00e9", classes: ["t7\u00e9", "t8\u00e9"], attributes: [["t11\u00e9", "t12\u00e9"], ["t14\u00e9", "t15\u00e9"]], parent: 17, previous: 19, next: 21, children: [{ kind: "element", value: 24 }, { kind: "text", value: "t26\u00e9" }], style: "t28\u00e9", autoRtl: false, userAgent: ["t32\u00e9", "t33\u00e9"], entry: "t35\u00e9" }, { name: "t36\u00e9", namespace: undefined, id: undefined, classes: ["t40\u00e9", "t41\u00e9"], attributes: [["t44\u00e9", "t45\u00e9"], ["t47\u00e9", "t48\u00e9"]], parent: undefined, previous: undefined, next: undefined, children: [{ kind: "text", value: "t54\u00e9" }, { kind: "element", value: 56 }], style: undefined, autoRtl: undefined, userAgent: ["t60\u00e9", "t61\u00e9"], entry: undefined }]) {
+    shown.line(pdf.showValue(one_, "#431;"));
+    shown.line(pdf.showValue(pdf.epubXhtmlNodeAttr(one_, "t63\u00e9"), "?t"));
+    shown.line(pdf.showValue(pdf.epubXhtmlNodeIsFormula(one_), "b"));
+    shown.line(pdf.showValue(pdf.epubXhtmlNodeIsHtml(one_), "b"));
+    shown.line(pdf.showValue(pdf.epubXhtmlNodeIsMathml(one_), "b"));
+  }
+  shown.line(pdf.showValue(pdf.epubXhtmlXhtmlNamespace(), "t"));
+}
+
+function epub_faces(pdf, shown) {
+  for (const one_ of [{ kind: "unsupported_format", value: "t1\u00e9" }, { kind: "packed_container", format: "t2\u00e9", why: { kind: "truncated" } }, { kind: "local_unavailable" }, { kind: "resource_missing" }, { kind: "unreadable" }, { kind: "key_unavailable", value: "identifier_is_not_a_uuid" }, { kind: "not_a_font" }, { kind: "no_usable_source" }, { kind: "instance_refused", value: { kind: "too_many_font_dicts", count: 6 } }, { kind: "instances_spent" }]) {
+    shown.line(pdf.showValue(one_, "#425;"));
+    shown.line(pdf.showValue(pdf.faceDefectDescribe(one_), "t"));
+  }
+  for (const one_ of [{ kind: "not_a_font" }, { kind: "variation", value: { kind: "unknown_version", table: new Uint8Array([2, 0, 255, 7]), major: 3, minor: 4 } }, { kind: "glyph", glyph: 5, error: { kind: "too_many_axes", count: 7 } }, { kind: "missing_table", table: new Uint8Array([8, 0, 255, 7]) }, { kind: "coordinate_range", glyph: 9 }, { kind: "cff2", value: { kind: "index", which: "global_subrs" } }, { kind: "cff2_glyph", glyph: 12, error: { kind: "index_count", which: "font_dicts", count: 15 } }, { kind: "charstring_operand", glyph: 16 }, { kind: "too_many_font_dicts", count: 17 }, { kind: "too_many_glyphs", count: 18 }, { kind: "cff_rereading", glyph: 19 }]) {
+    shown.line(pdf.showValue(one_, "#426;"));
+  }
+  for (const one_ of [{ kind: "not_a_woff" }, { kind: "truncated" }, { kind: "malformed", value: "t1\u00e9" }, { kind: "table_checksum", tag: 2 }, { kind: "unpackable", tag: 3 }, { kind: "unknown_transform", tag: 4, version: 5 }, { kind: "exceeds_output_limit", limit: 6 }]) {
+    shown.line(pdf.showValue(one_, "#427;"));
+  }
+}
+
+function xps_package(pdf, shown) {
+  const archive_ = pdf.cbzOpenArchive(shown.file("testdata/formats/pages.xps"), {});
+  const package_ = pdf.PdfXpsOpcPackage.open(archive_, 1024, {});
+  shown.line(pdf.showValue(package_.items(), "[#437;"));
+  const root_ = package_.relationships(undefined);
+  shown.line(pdf.showValue(root_, "[#442;"));
+  const sequence_ = pdf.PdfPartName.fromAbsolute("/Sequence.fdseq");
+  shown.line(pdf.showValue(sequence_.itemName(), "t"));
+  shown.line(pdf.showValue(package_.readPart(sequence_), "y"));
+  shown.line(pdf.showValue(package_.mediaType(sequence_), "?t"));
+  shown.fails(() => package_.readPart(pdf.PdfPartName.fromAbsolute("/Nowhere")), "#439;");
+  const types_ = pdf.PdfContentTypes.parse(package_.read(package_.itemIndex("[Content_Types].xml")), {});
+  shown.line(pdf.showValue(types_.mediaType(sequence_), "?t"));
+  shown.line(pdf.showValue(sequence_.resolve("Documents/1/FixedDocument.fdoc").asStr(), "t"));
+  shown.line(pdf.showValue(sequence_.isDerivableFrom(pdf.PdfPartName.fromAbsolute("/Sequence.fdseq/more")), "b"));
+  shown.line(pdf.showValue(pdf.xpsRoute(archive_, {}), "#435;"));
+  package_.archive();
+  shown.line("object 388");
+  shown.line(pdf.showValue(package_.has(sequence_), "b"));
+  shown.line(pdf.showValue(package_.indexOf(sequence_), "?z"));
+  shown.line(pdf.showValue(package_.parses(), "z"));
+  shown.line(pdf.showValue(package_.partCount(), "z"));
+  shown.line(pdf.showValue(package_.parts(), "[#441;"));
+  shown.tries(() => package_.validate(1), "n", "#440;");
+  shown.line(pdf.showValue(sequence_.extension(), "?t"));
+  shown.line(pdf.showValue(sequence_.folded(), "t"));
+  shown.line(pdf.showValue(sequence_.relationshipsPart(), "?#441;"));
+  shown.line(pdf.showValue(pdf.xpsDialectOf(undefined), "?#347;"));
+  shown.line(pdf.showValue(pdf.xpsFixedRepresentationDialect("t2\u00e9"), "?#347;"));
+  pdf.PdfContentTypes.default();
+  shown.line("object 436");
+  shown.line(pdf.showValue(pdf.PdfPartName.fromItem("t3\u00e9"), "?#441;"));
+  shown.tries(() => pdf.xpsOpcParseRelationships(new Uint8Array([4, 0, 255]), { maxDepth: 6, maxAttributes: 7, maxNameLen: 8, maxTokens: 9 }), "[#442;", "#439;");
+  shown.line(pdf.showValue(pdf.xpsOpcResolveReference("t10\u00e9", "t11\u00e9"), "?t"));
+  shown.line(pdf.showValue(pdf.xpsFixedDocumentMediaType(), "t"));
+  shown.line(pdf.showValue(pdf.xpsFixedDocumentSequenceMediaType(), "t"));
+  shown.line(pdf.showValue(pdf.xpsFixedPageMediaType(), "t"));
+  shown.line(pdf.showValue(pdf.xpsMaxXpsColourChannels(), "z"));
+  shown.line(pdf.showValue(pdf.xpsMaxXpsElements(), "z"));
+  shown.line(pdf.showValue(pdf.xpsMaxXpsGlyphs(), "z"));
+  shown.line(pdf.showValue(pdf.xpsMaxXpsPages(), "z"));
+  shown.line(pdf.showValue(pdf.xpsMaxXpsParts(), "z"));
+  shown.line(pdf.showValue(pdf.xpsMaxXpsResourceDepth(), "z"));
+  shown.line(pdf.showValue(pdf.xpsMaxXpsSegments(), "z"));
+  shown.line(pdf.showValue(pdf.xpsMaxXpsVisualDepth(), "z"));
+  shown.line(pdf.showValue(pdf.xpsOpenxpsFixedRepresentation(), "t"));
+  shown.line(pdf.showValue(pdf.xpsOpenxpsNamespace(), "t"));
+  shown.line(pdf.showValue(pdf.xpsOpenxpsRequiredResource(), "t"));
+  shown.line(pdf.showValue(pdf.xpsUnitsToPoints(), "r"));
+  shown.line(pdf.showValue(pdf.xpsXps10FixedRepresentation(), "t"));
+  shown.line(pdf.showValue(pdf.xpsXps10Namespace(), "t"));
+  shown.line(pdf.showValue(pdf.xpsXps10RequiredResource(), "t"));
+  shown.line(pdf.showValue(pdf.xpsOpcContentTypesItem(), "t"));
+  shown.line(pdf.showValue(pdf.xpsOpcContentTypesNamespace(), "t"));
+  shown.line(pdf.showValue(pdf.xpsOpcPackageRelationshipsItem(), "t"));
+  shown.line(pdf.showValue(pdf.xpsOpcPackageRelationshipsPart(), "t"));
+  shown.line(pdf.showValue(pdf.xpsOpcPackageRoot(), "t"));
+  shown.line(pdf.showValue(pdf.xpsOpcRelationshipsNamespace(), "t"));
+  shown.line(pdf.showValue(package_.intoArchive().entries(), "[#389;"));
+}
+
+function xps_fonts(pdf, shown) {
+  const part_ = pdf.PdfPartName.fromAbsolute("/Resources/0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9.odttf");
+  shown.line(pdf.showValue(pdf.xpsFontObfuscationKey(part_), "?y"));
+  shown.line(pdf.showValue(pdf.xpsFontDeobfuscate(part_, new Uint8Array([116, 104, 105, 114, 116, 121, 45, 116, 119, 111, 32, 98, 121, 116, 101, 115, 32, 97, 110, 100, 32, 97, 32, 102, 101, 119, 32, 109, 111, 114, 101, 32, 111, 102, 32, 116, 104, 101, 109])), "?y"));
+  shown.line(pdf.showValue(pdf.xpsFontFontUri("/Resources/a.ttc#1"), "(t?t)"));
+  shown.line(pdf.showValue(pdf.xpsFontObfuscatedFontMediaType(), "t"));
+}
+
+function comic_archives(pdf, shown) {
+  const limits_ = {};
+  const zip_ = pdf.cbzOpenArchive(shown.file("crates/tinker-pdf/tests/cbz/python-lzma.cbz"), {});
+  shown.line(pdf.showValue(zip_.entries()[0], "#389;"));
+  shown.line(pdf.showValue(zip_.route(), "#395;"));
+  shown.fails(() => zip_.read(0), "#390;");
+  shown.line(pdf.showValue(pdf.cbzReadEntry(zip_, 0), "y"));
+  shown.line(pdf.showValue(pdf.cbzPagesFromArchive(zip_, limits_), "(y#337;)"));
+  const stored_ = pdf.PdfZipArchive.open(shown.file("testdata/formats/comic.cbz"), {});
+  shown.line(pdf.showValue(stored_.read(1), "y"));
+  shown.line(pdf.showValue(pdf.cbzComicInfoParse(stored_.read(0), {}).title(), "?t"));
+  const tar_ = pdf.cbzOpenTar(shown.file("crates/tinker-pdf/tests/cbz/7z-tar.cbt"), {});
+  shown.line(pdf.showValue(tar_.entries(), "[#382;"));
+  shown.line(pdf.showValue(tar_.read(0), "y"));
+  shown.line(pdf.showValue(pdf.cbzPagesFromTar(tar_, limits_)[1].pages(), "[#351;"));
+  const sevenz_ = pdf.cbzOpenSevenz(shown.file("crates/tinker-pdf/tests/cbz/7z-lzma2.cb7"), {});
+  const first_ = sevenz_.entries()[0];
+  shown.line(pdf.showValue(first_.name(), "t"));
+  shown.line(pdf.showValue(sevenz_.read(0), "y"));
+  shown.line(pdf.showValue(pdf.cbzPagesFromSevenz(sevenz_, limits_)[1].pages(), "[#351;"));
+  const rar_ = pdf.cbzOpenRar(shown.file("crates/tinker-pdf/tests/cbz/winrar-rar5.cbr"), {});
+  const entry_ = rar_.entries()[0];
+  shown.line(pdf.showValue(entry_.name(), "t"));
+  shown.line(pdf.showValue(rar_.read(0), "y"));
+  shown.line(pdf.showValue(pdf.cbzPagesFromRar(rar_, limits_)[1].pages(), "[#351;"));
+  shown.fails(() => pdf.cbzOpenArchive(new Uint8Array([112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 110, 101]), {}), "#55;");
+  shown.fails(() => pdf.PdfRarArchive.open(new Uint8Array([112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 110, 101]), {}), "#370;");
+  shown.line(pdf.showValue(pdf.cbzContainer(shown.file("testdata/formats/comic.cbz")), "?#345;"));
+  shown.line(pdf.showValue(pdf.cbzSynthesise("zip", shown.file("testdata/formats/comic.cbz"), limits_), "(y#337;)"));
+  shown.line(pdf.showValue(entry_.size(), "u64"));
+  shown.line(pdf.showValue(entry_.kind(), "#371;"));
+  shown.line(pdf.showValue(entry_.crc(), "?u32"));
+  shown.line(pdf.showValue(entry_.method(), "u8"));
+  shown.line(pdf.showValue(entry_.solid(), "b"));
+  shown.line(pdf.showValue(entry_.encrypted(), "b"));
+  shown.line(pdf.showValue(entry_.index(), "z"));
+  shown.line(pdf.showValue(entry_.isDirectory(), "b"));
+  shown.line(pdf.showValue(first_.size(), "u64"));
+  shown.line(pdf.showValue(first_.kind(), "#378;"));
+  shown.line(pdf.showValue(first_.crc(), "?u32"));
+  shown.line(pdf.showValue(first_.index(), "z"));
+  shown.line(pdf.showValue(first_.isDirectory(), "b"));
+  shown.line(pdf.showValue(rar_.warnings(), "[#373;"));
+  shown.line(pdf.showValue(sevenz_.warnings(), "[#380;"));
+  shown.line(pdf.showValue(stored_.inflated(), "z"));
+  shown.line(pdf.showValue(stored_.limits(), "#392;"));
+  shown.line(pdf.showValue(stored_.localExtra(1), "?y"));
+  shown.line(pdf.showValue(stored_.warnings(), "[#396;"));
+  shown.line(pdf.showValue(tar_.warnings(), "[#387;"));
+  for (const one_ of [{ kind: "unresolved" }, { kind: "unsupported_format", value: "png" }, { kind: "unknown" }, { kind: "undecodable" }]) {
+    shown.line(pdf.showValue(one_, "#362;"));
+  }
+  for (const one_ of [{ kind: "not_a7z" }, { kind: "start_header_corrupt" }, { kind: "header_out_of_range" }, { kind: "bad_header" }, { kind: "header_crc_mismatch" }, { kind: "too_many_entries" }, { kind: "unsupported_coder", id: new Uint8Array([1, 0, 255]) }, { kind: "encrypted" }, { kind: "not_a_chain" }, { kind: "header_not_decodable" }]) {
+    shown.line(pdf.showValue(one_, "#377;"));
+  }
+  for (const one_ of [{ name: "t1\u00e9", size: 2n, kind: { kind: "file" }, offset: 4, index: 5 }, { name: "t6\u00e9", size: 7n, kind: { kind: "directory" }, offset: 9, index: 10 }]) {
+    shown.line(pdf.showValue(one_, "#382;"));
+    shown.line(pdf.showValue(pdf.tarEntryIsDirectory(one_), "b"));
+  }
+  for (const one_ of ["not_a_tar", "too_many_entries"]) {
+    shown.line(pdf.showValue(one_, "#384;"));
+  }
+  for (const one_ of [{ name: "t1\u00e9", method: { kind: "stored" }, crc: 4, compressedSize: 5n, uncompressedSize: 6n, encrypted: true, streamed: false, headerOffset: 9n, index: 10 }, { name: "t11\u00e9", method: { kind: "deflated" }, crc: undefined, compressedSize: 14n, uncompressedSize: 15n, encrypted: false, streamed: true, headerOffset: 18n, index: 19 }]) {
+    shown.line(pdf.showValue(one_, "#389;"));
+    shown.line(pdf.showValue(pdf.zipEntryIsDirectory(one_), "b"));
+  }
+  for (const one_ of ["zstandard_dictionary", "bzip2_randomised"]) {
+    shown.line(pdf.showValue(one_, "#394;"));
+    shown.line(pdf.showValue(pdf.zipMethodFeatureMethod(one_), "u16"));
+  }
+  shown.tries(() => pdf.PdfSevenZipArchive.open(new Uint8Array([1, 0, 255]), { maxEntries: 3, maxFolders: 4, maxCoders: 5, maxUnpacked: 6, maxNameLen: 7 }), "#374;", "#377;");
+  shown.tries(() => pdf.PdfTarArchive.open(new Uint8Array([8, 0, 255]), { maxEntries: 10, maxNameLen: 11 }), "#381;", "#384;");
+  shown.line(pdf.showValue(pdf.cbzComicInfoIsComicInfo("t12\u00e9"), "b"));
+  shown.line(pdf.showValue(pdf.cbzImageFormat(new Uint8Array([13, 0, 255])), "?#363;"));
+  shown.line(pdf.showValue(pdf.cbzDocumentOverhead(), "z"));
+  shown.line(pdf.showValue(pdf.cbzMaxCbzPages(), "z"));
+  shown.line(pdf.showValue(pdf.cbzMaxComicInfoBytes(), "z"));
+  shown.line(pdf.showValue(pdf.cbzMaxSynthesisedPdf(), "z"));
+  shown.line(pdf.showValue(pdf.cbzPageOverhead(), "z"));
+  shown.line(pdf.showValue(pdf.cbzRarLimitsMaxRarEntries(), "z"));
+  shown.line(pdf.showValue(pdf.cbzRarLimitsMaxRarHeaderBytes(), "z"));
+  shown.line(pdf.showValue(pdf.cbzRarLimitsMaxRarNameLen(), "z"));
+  shown.line(pdf.showValue(pdf.cbzSevenzLimitsMax7zCoders(), "z"));
+  shown.line(pdf.showValue(pdf.cbzSevenzLimitsMax7zEntries(), "z"));
+  shown.line(pdf.showValue(pdf.cbzSevenzLimitsMax7zFolders(), "z"));
+  shown.line(pdf.showValue(pdf.cbzSevenzLimitsMax7zNameLen(), "z"));
+  shown.line(pdf.showValue(pdf.cbzSevenzLimitsMax7zUnpacked(), "z"));
+  shown.line(pdf.showValue(pdf.cbzSevenzLimitsMaxLzmaUnpacked(), "z"));
+  shown.line(pdf.showValue(pdf.cbzTarLimitsMaxTarEntries(), "z"));
+  shown.line(pdf.showValue(pdf.cbzTarLimitsMaxTarNameLen(), "z"));
+  shown.line(pdf.showValue(pdf.cbzZipLimitsMaxZipEntries(), "z"));
+  shown.line(pdf.showValue(pdf.cbzZipLimitsMaxZipEntryBytes(), "z"));
+  shown.line(pdf.showValue(pdf.cbzZipLimitsMaxZipInflated(), "z"));
+  shown.line(pdf.showValue(pdf.cbzZipLimitsMaxZipNameLen(), "z"));
 }

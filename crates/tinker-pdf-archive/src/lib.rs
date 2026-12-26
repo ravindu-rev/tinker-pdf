@@ -43,7 +43,7 @@
 //! — the comic path places image bytes into a PDF stream verbatim, so a copy
 //! per entry is a copy of the whole archive. [`tar::Archive::read`] keeps that
 //! property and strengthens it: a tar entry is stored, contiguous and aligned,
-//! so it hands back a plain `&[u8]` with no `Cow` at all.
+//! so every one is handed back borrowed.
 //!
 //! **7z cannot.** A solid block decodes many files from one LZMA stream, so
 //! there is no byte range in the input that is any one file, and

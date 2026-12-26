@@ -129,6 +129,7 @@ pub fn font_uri(uri: &str) -> (&str, Option<&str>) {
 /// One font part, loaded, de-obfuscated where it had to be, and registered
 /// with the writer as a composite font.
 #[derive(Clone, Debug)]
+#[doc(hidden)]
 pub struct Font {
     /// The PDF resource name `PageBuilder`-less content refers to it by.
     pub resource: Vec<u8>,
@@ -165,6 +166,7 @@ impl Font {
 /// every page, so two pages naming one `/XF0` for two different faces would be
 /// one face.
 #[derive(Default)]
+#[doc(hidden)]
 pub struct Fonts {
     loaded: HashMap<(PartName, u32), Result<Font, XpsElementDefect>>,
     next: usize,

@@ -14,6 +14,7 @@ final class FacadeErrors {
             case 20 -> r.arm(20, DocumentError.values());
             case 46 -> r.arm(46, ScriptError.values());
             case 51 -> TreeWriteError.read(r);
+            case 55 -> r.arm(55, ArchiveRefusal.values());
             case 60 -> CosError.read(r);
             case 61 -> CosOpenError.read(r);
             case 79 -> ObjectPathError.read(r);
@@ -28,8 +29,23 @@ final class FacadeErrors {
             case 192 -> TooManySpots.read(r);
             case 213 -> FontMetricsError.read(r);
             case 306 -> r.arm(306, ToUnicodeError.values());
+            case 320 -> XmlError.read(r);
             case 323 -> OcrImportError.read(r);
             case 328 -> LayerError.read(r);
+            case 344 -> r.arm(344, ComicInfoDefect.values());
+            case 369 -> RarEntryError.read(r);
+            case 370 -> r.arm(370, RarError.values());
+            case 376 -> SevenZipEntryError.read(r);
+            case 377 -> SevenZipError.read(r);
+            case 383 -> r.arm(383, TarEntryError.values());
+            case 384 -> r.arm(384, TarError.values());
+            case 390 -> ZipEntryError.read(r);
+            case 391 -> r.arm(391, ZipError.values());
+            case 404 -> r.arm(404, KeyDefect.values());
+            case 412 -> r.arm(412, PathDefect.values());
+            case 417 -> r.arm(417, FallbackDefect.values());
+            case 439 -> XpsOpcPackageDefect.read(r);
+            case 440 -> r.arm(440, PackageProblem.values());
             default -> null;
         };
     }

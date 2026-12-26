@@ -469,4 +469,16 @@ abstract class DocumentCalls extends Held {
             return call.take(out, WordBoxes::read);
         }
     }
+
+    /**
+     * Where this document's pages came from, when it was synthesised from a
+     * container rather than parsed from a PDF.
+     */
+    public ArchiveReport archive() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeReports.tpdf_document_archive, call.lend(this), out);
+            return Native.isNull(out.get(Native.ADDRESS, 0)) ? null : ArchiveReport.own(out.get(Native.ADDRESS, 0));
+        }
+    }
 }

@@ -1,0 +1,30 @@
+# The four archives a comic comes in, entry by entry, and the pages of each.
+let limits = cbz::Limits::DEFAULT
+let zip = cbz::open_archive(@crates/tinker-pdf/tests/cbz/python-lzma.cbz, cbz::ZipLimits::DEFAULT)
+show zip.entries()[0]
+show zip.route()
+fails zip.read(0)
+show cbz::read_entry(zip, 0)
+show cbz::pages_from_archive(zip, limits)
+let stored = cbz::ZipArchive::open(@testdata/formats/comic.cbz, cbz::ZipLimits::DEFAULT)
+show stored.read(1)
+show cbz::comic_info::parse(stored.read(0), XmlLimits::DEFAULT).title()
+let tar = cbz::open_tar(@crates/tinker-pdf/tests/cbz/7z-tar.cbt, cbz::TarLimits::DEFAULT)
+show tar.entries()
+show tar.read(0)
+show cbz::pages_from_tar(tar, limits)[1].pages()
+let sevenz = cbz::open_sevenz(@crates/tinker-pdf/tests/cbz/7z-lzma2.cb7, cbz::SevenZipLimits::DEFAULT)
+let first = sevenz.entries()[0]
+show first.name()
+show sevenz.read(0)
+show cbz::pages_from_sevenz(sevenz, limits)[1].pages()
+let rar = cbz::open_rar(@crates/tinker-pdf/tests/cbz/winrar-rar5.cbr, cbz::RarLimits::DEFAULT)
+let entry = rar.entries()[0]
+show entry.name()
+show rar.read(0)
+show cbz::pages_from_rar(rar, limits)[1].pages()
+fails cbz::open_archive(b"plainly none", cbz::ZipLimits::DEFAULT)
+fails cbz::RarArchive::open(b"plainly none", cbz::RarLimits::DEFAULT)
+show cbz::container(@testdata/formats/comic.cbz)
+show cbz::synthesise(Container::Zip, @testdata/formats/comic.cbz, limits)
+rest

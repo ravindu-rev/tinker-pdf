@@ -1024,6 +1024,19 @@ fn width(bits: u8) -> usize {
     }
 }
 
+/// A declared function of one statement, on one line where gofmt has it so:
+/// one is a letter shorter there than a function literal is.
+fn declared(head: &str, body: &str, out: &mut Out) {
+    if head.chars().count() + body.chars().count() < LINE {
+        out.line(&format!("{head} {{ {body} }}"));
+    } else {
+        out.lines(
+            "",
+            &[format!("{head} {{"), format!("\t{body}"), "}".to_string()],
+        );
+    }
+}
+
 fn write_constant(constant: &Constant, plan: &Plan, out: &mut Out) {
     let mut name: String = constant
         .module()
@@ -1053,14 +1066,16 @@ fn write_constant(constant: &Constant, plan: &Plan, out: &mut Out) {
             });
             out.line("}");
         }
-        Is::Bool => out.line(&format!(
-            "func {name}() bool {{ return {function}() != 0 }}"
-        )),
-        Is::Int(_) | Is::Uint(_) | Is::Size | Is::Real | Is::Char => {
-            out.line(&format!(
-                "func {name}() {kind} {{ return {kind}({function}()) }}"
-            ));
-        }
+        Is::Bool => declared(
+            &format!("func {name}() bool"),
+            &format!("return {function}() != 0"),
+            out,
+        ),
+        Is::Int(_) | Is::Uint(_) | Is::Size | Is::Real | Is::Char => declared(
+            &format!("func {name}() {kind}"),
+            &format!("return {kind}({function}())"),
+            out,
+        ),
         _ => {
             out.line(&format!("func {name}() (answer {kind}, err error) {{"));
             out.line("\tvar out *C.TpdfValue");
@@ -1081,6 +1096,24 @@ fn write_constant(constant: &Constant, plan: &Plan, out: &mut Out) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_declared_function_is_one_line_as_long_as_gofmt_has_it_so() {
+        let body = |letters: usize| format!("return {}", "x".repeat(letters));
+        let written = |letters: usize| {
+            let mut out = Out::default();
+            declared("func ABC() uint64", &body(letters), &mut out);
+            out.end()
+        };
+        assert_eq!(
+            written(75),
+            format!("func ABC() uint64 {{ {} }}\n", body(75))
+        );
+        assert_eq!(
+            written(76),
+            format!("func ABC() uint64 {{\n\t{}\n}}\n", body(76))
+        );
+    }
 
     #[test]
     fn a_long_function_has_a_line_for_each_statement() {

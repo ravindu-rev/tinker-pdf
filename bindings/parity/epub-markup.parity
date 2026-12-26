@@ -1,0 +1,10 @@
+# A book's markup as a tree of its nodes.
+let limits = XmlLimits::DEFAULT
+let dom = epub::xhtml::read(b"<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>One</title><meta name=\"viewport\" content=\"width=600,height=800\"/></head><body id=\"b\"><p id=\"p\">Two <em>three</em></p></body></html>", limits)
+show dom
+show dom.title()
+show dom.viewport()
+show dom.contains(dom.body()!, dom.by_id("p")!)
+show epub::xhtml::read_markup_or_html(b"<p>loose<br>ends", limits)
+fails epub::xhtml::read(b"<html>\x01</html>", limits)
+rest

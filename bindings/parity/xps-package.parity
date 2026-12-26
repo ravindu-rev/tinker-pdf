@@ -1,0 +1,18 @@
+# A page description's package and its parts.
+let archive = cbz::open_archive(@testdata/formats/pages.xps, cbz::ZipLimits::DEFAULT)
+let package = xps::opc::Package::open(archive, 1024, XmlLimits::DEFAULT)
+show package.items()
+let root = package.relationships(none)
+show root
+let sequence = xps::opc::PartName::from_absolute("/Sequence.fdseq")!
+show sequence.item_name()
+show package.read_part(sequence)
+show package.media_type(sequence)
+fails package.read_part(xps::opc::PartName::from_absolute("/Nowhere")!)
+let types = xps::opc::ContentTypes::parse(package.read(package.item_index("[Content_Types].xml")!), XmlLimits::DEFAULT)
+show types.media_type(sequence)
+show sequence.resolve("Documents/1/FixedDocument.fdoc")!.as_str()
+show sequence.is_derivable_from(xps::opc::PartName::from_absolute("/Sequence.fdseq/more")!)
+show xps::route(archive, xps::Limits::DEFAULT)
+rest
+show package.into_archive().entries()

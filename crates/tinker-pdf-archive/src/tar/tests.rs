@@ -59,6 +59,8 @@
 //! header says has to be asserted by hand. `docs/design/comic-archives.md`
 //! sets the three containers side by side.
 
+use std::borrow::Cow;
+
 use super::*;
 
 /// One header block, from the field layout at POSIX 1003.1 and nothing else.
@@ -148,9 +150,9 @@ fn a_ustar_archive_lists_its_files_and_hands_their_bytes_back_borrowed() {
         let tar = open(&bytes);
         let names: Vec<&str> = tar.entries().iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, ["page1.png", "page2.png", "page3.jpg"]);
-        assert_eq!(tar.read(0), Ok(b"one".as_slice()));
-        assert_eq!(tar.read(1), Ok(b"two".as_slice()));
-        assert_eq!(tar.read(2), Ok(b"three".as_slice()));
+        assert_eq!(tar.read(0), Ok(Cow::Borrowed(b"one".as_slice())));
+        assert_eq!(tar.read(1), Ok(Cow::Borrowed(b"two".as_slice())));
+        assert_eq!(tar.read(2), Ok(Cow::Borrowed(b"three".as_slice())));
         assert_eq!(tar.read(3), Err(EntryError::NoSuchEntry));
         assert!(tar.warnings().is_empty(), "a healthy archive opens cleanly");
 
@@ -234,7 +236,7 @@ fn a_gnu_long_name_renames_the_entry_after_it_and_is_not_one_itself() {
         tar.entries()[0].name,
         String::from_utf8(long).expect("ASCII")
     );
-    assert_eq!(tar.read(0), Ok(b"x".as_slice()));
+    assert_eq!(tar.read(0), Ok(Cow::Borrowed(b"x".as_slice())));
 }
 
 /// PAX's `path` and `size` records override the header's own fields.
@@ -287,7 +289,7 @@ fn a_pax_header_overrides_the_name_and_the_size() {
     assert_eq!(tar.entries().len(), 1);
     assert_eq!(tar.entries()[0].name, "chapter/one/page1.png");
     assert_eq!(tar.entries()[0].size, 3);
-    assert_eq!(tar.read(0), Ok(b"abc".as_slice()));
+    assert_eq!(tar.read(0), Ok(Cow::Borrowed(b"abc".as_slice())));
     assert!(
         tar.warnings().contains(&Warning::PaxRecordIgnored),
         "`mtime` is a record this build does not act on, and says so once"
@@ -369,7 +371,7 @@ fn a_bad_header_checksum_ends_the_walk_and_keeps_what_came_before() {
     bytes[BLOCK * 2] = b'z';
     let tar = open(&bytes);
     assert_eq!(tar.entries().len(), 1);
-    assert_eq!(tar.read(0), Ok(b"one".as_slice()));
+    assert_eq!(tar.read(0), Ok(Cow::Borrowed(b"one".as_slice())));
     assert!(tar
         .warnings()
         .contains(&Warning::HeaderChecksumFailed { index: 1 }));
@@ -552,7 +554,7 @@ fn a_truncated_archive_keeps_its_whole_entries_and_refuses_the_cut_one() {
     let cut = &full[..BLOCK * 3 + 100];
     let tar = open(cut);
     assert_eq!(tar.entries().len(), 2);
-    assert_eq!(tar.read(0), Ok(b"one".as_slice()));
+    assert_eq!(tar.read(0), Ok(Cow::Borrowed(b"one".as_slice())));
     assert_eq!(tar.read(1), Err(EntryError::Truncated));
     assert!(tar.warnings().contains(&Warning::NoEndOfArchive));
 }
@@ -575,7 +577,7 @@ fn a_base_256_size_field_is_read_as_one() {
 
     let tar = open(&bytes);
     assert_eq!(tar.entries()[0].size, 512);
-    assert_eq!(tar.read(0).map(<[u8]>::len), Ok(512));
+    assert_eq!(tar.read(0).map(|bytes| bytes.len()), Ok(512));
 }
 
 /// Arbitrary bytes behind a `ustar` magic never panic (ruling 1).

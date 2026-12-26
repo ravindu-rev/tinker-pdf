@@ -443,7 +443,8 @@ fn live_objects_and_errors_cross_and_what_is_by_hand_stays() {
 /// generic types and calls, structs no host can write out, an argument whose
 /// names are another object's, functions a call calls, an enum whose arms hold
 /// what its own calls and other arms are called, an iterator, a type's own
-/// constant, and a module named as what every language has.
+/// constant, a module named as what every language has, what reads out of the
+/// bytes it has with an enum that holds one, and bytes changed in place.
 const WORDS: &str = r#"//! A facade.
 use std::sync::Arc;
 
@@ -563,6 +564,34 @@ impl Note {
 }
 
 pub fn keep(stamp: &Stamp, note: Note) {}
+
+/// How much of a roll is read.
+#[derive(Clone, Copy, Default)]
+pub struct Most {
+    pub frames: u32,
+}
+
+impl Most {
+    pub const DEFAULT: Self = Self { frames: 4 };
+}
+
+/// What reads frames out of the bytes it has.
+pub struct Roll<'a>(std::borrow::Cow<'a, [u8]>);
+
+impl<'a> Roll<'a> {
+    pub fn open(bytes: impl Into<std::borrow::Cow<'a, [u8]>>, most: &Most) -> Roll<'a> { todo!() }
+    pub fn frame(&mut self, index: u32) -> Vec<u8> { todo!() }
+    pub fn count(&self) -> u32 { 0 }
+}
+
+/// What some bytes turned out to be.
+pub enum Found<'a> {
+    Roll(Roll<'a>),
+    Nothing,
+}
+
+pub fn found(roll: Roll<'_>) -> Found<'_> { Found::Roll(roll) }
+pub fn flip(bytes: &mut [u8]) {}
 "#;
 
 const WORDS_SPEC: &str = "interns Folder\n\
@@ -578,7 +607,8 @@ const WORDS_SPEC: &str = "interns Folder\n\
      made Note at number words\n\
      area words\n\
      step SU-1\n\
-     cross Entries Entries::of Folder::* Source Slice::* Counting::* Switch switches longest Stamp Stamp::FIRST Note keep Piece::* Pieces::* math::*\n\
+     cross Entries Entries::of Folder::* Source Slice::* Counting::* Switch switches longest Stamp Stamp::FIRST Note keep Piece::* Pieces::* math::* \
+     Most::* Roll::* Found found flip\n\
      wraps Entries pairs of\n\
      script words\n";
 
@@ -603,6 +633,10 @@ let pieces = folder.pieces()
 show pieces.next()
 show math::half(3)
 show math::import("3")
+let roll = Roll::open(b"frames", Most::DEFAULT)
+show roll.frame(roll.count())
+show found(roll)
+show flip(b"on")
 "#;
 
 /// What is written for each of the spec's words.
@@ -622,6 +656,8 @@ const WORDS_WRITTEN: &[(&str, &[&str])] = &[
             "let mut own = tinker_pdf::Stamp::new(a0);",
             "set(fields, 1, \"title\", cx, &mut own.title)?;",
             "tinker_pdf::Note::at(a0, a1)",
+            // A handle has all it reads out of, and so has what holds one.
+            "impl Take for tinker_pdf::Found<'static> {",
         ],
     ),
     (
@@ -651,6 +687,10 @@ const WORDS_WRITTEN: &[(&str, &[&str])] = &[
             // A constant is written by its path, and an iterator is asked.
             "crossing::hand(out, tinker_pdf::Stamp::FIRST, cx);",
             "<tinker_pdf::Pieces as Iterator>::next(pieces)",
+            // Bytes are handed over to be a reader's own, and those a call
+            // changes are handed back.
+            "let bytes: std::borrow::Cow<'_, [u8]> = crossing::there(crossing::bytes(bytes, bytes_len), \"bytes\")?.to_vec().into();",
+            "tinker_pdf::flip(&mut bytes);\ncrossing::hand_bytes(out, Some(bytes.to_vec()));",
         ],
     ),
     (
@@ -743,6 +783,8 @@ const WORDS_WRITTEN: &[(&str, &[&str])] = &[
             "let a0 = told(Node::Uint(7));",
             "let a0 = told(Node::Nothing);",
             "tinker_pdf::Folder::each_title(&on, |p0| a0.ask(|all| vec![Take::take(p0, all)]))",
+            // What its argument asks an object, it asks before the call has it.
+            "tinker_pdf::Roll::count(&on), cx)) }), cx); let mut on = hold::<tinker_pdf::Roll<'static>>(the_roll);",
         ],
     ),
     (
@@ -768,6 +810,23 @@ fn every_word_of_the_spec_is_written_for() {
             assert!(text.contains(wanted), "{path} has no {wanted:?}:\n{text}");
         }
     }
+}
+
+/// A type's `DEFAULT` is what every surface makes with nothing said: the C
+/// ABI has one call for the two, and the others none beside it.
+#[test]
+fn a_types_default_is_no_call_beside_its_default() {
+    let files = written(&words_tree("")).expect("the facade is projected");
+    let c = &files["crates/tinker-pdf-ffi/src/projected/words.rs"];
+    assert_eq!(c.matches("fn tpdf_most_default(").count(), 1, "{c}");
+    let ruby = &files["bindings/ruby/lib/tinker_pdf/projected/words.rb"];
+    let made = "Native.tpdf_most_default(out)";
+    assert_eq!(ruby.matches(made).count(), 1, "{ruby}");
+    let script = &files["crates/tinker-pdf-values/examples/projected/scripts.rs"];
+    assert!(
+        script.contains("defaulted::<tinker_pdf::Most>(vec![])"),
+        "{script}"
+    );
 }
 
 #[test]

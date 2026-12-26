@@ -235,9 +235,12 @@ impl Speaks for Ruby<'_> {
 
     fn tries(&mut self, expr: &Expr<'_>, error: &Is) {
         let own = self.expr(expr);
-        let answer = letters(&expr.is, self.plan);
+        let answer = match object(expr, self.plan) {
+            Some(number) => number.to_string(),
+            None => format!("'{}'", letters(&expr.is, self.plan)),
+        };
         let error = letters(error, self.plan);
-        self.line(&format!("shown.tries('{answer}', '{error}') {{ {own} }}"));
+        self.line(&format!("shown.tries({answer}, '{error}') {{ {own} }}"));
     }
 
     fn each(&mut self, name: &str, expr: &Expr<'_>) {

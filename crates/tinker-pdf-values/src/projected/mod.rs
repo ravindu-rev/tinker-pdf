@@ -4,8 +4,12 @@ mod basics;
 mod bitmaps;
 mod carried;
 mod colour_spaces;
+mod comics;
 mod counted;
 mod documents;
+mod epub_faces;
+mod epub_markup;
+mod epub_package;
 mod font_seam;
 mod graphics_state;
 mod images;
@@ -13,6 +17,7 @@ mod model;
 mod object_edits;
 mod ocr;
 mod rendering;
+mod reports;
 mod scripts;
 mod separations;
 mod sources;
@@ -20,6 +25,7 @@ mod table;
 mod text;
 mod tints;
 mod warnings;
+mod xps_package;
 
 pub use table::TYPES;
 
@@ -97,6 +103,22 @@ pub fn default_of(of: u16, cx: &crate::Cx) -> Option<crate::Node> {
         312 => <tinker_pdf::WordBoxOptions>::default().take(cx),
         313 => <tinker_pdf::WordBoxes>::default().take(cx),
         317 => <tinker_pdf::WriterOptions>::default().take(cx),
+        339 => <tinker_pdf::BoxLayoutLimits>::default().take(cx),
+        346 => <tinker_pdf::CssLimits>::default().take(cx),
+        349 => <tinker_pdf::HostTally>::default().take(cx),
+        353 => <tinker_pdf::SvgLimits>::default().take(cx),
+        357 => <tinker_pdf::XmlLimits>::default().take(cx),
+        364 => <tinker_pdf::cbz::Limits>::default().take(cx),
+        372 => <tinker_pdf::cbz::RarLimits>::default().take(cx),
+        379 => <tinker_pdf::cbz::SevenZipLimits>::default().take(cx),
+        386 => <tinker_pdf::cbz::TarLimits>::default().take(cx),
+        392 => <tinker_pdf::cbz::ZipLimits>::default().take(cx),
+        397 => <tinker_pdf::epub::BookCost>::default().take(cx),
+        398 => <tinker_pdf::epub::BookLayout>::default().take(cx),
+        400 => <tinker_pdf::epub::Limits>::default().take(cx),
+        429 => <tinker_pdf::epub::xhtml::Dom>::default().take(cx),
+        431 => <tinker_pdf::epub::xhtml::Node>::default().take(cx),
+        434 => <tinker_pdf::xps::Limits>::default().take(cx),
         _ => return None,
     })
 }

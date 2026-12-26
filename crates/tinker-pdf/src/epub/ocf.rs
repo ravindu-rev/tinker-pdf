@@ -296,6 +296,24 @@ pub enum PathDefect {
     RestrictedCharacter,
 }
 
+impl core::fmt::Display for PathDefect {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            PathDefect::Empty => "the reference names nothing",
+            PathDefect::TooLong => "the path is longer than one in a container is read to",
+            PathDefect::Absolute => "the path begins at a root, which a container has none of",
+            PathDefect::Scheme => "the reference names something outside the container",
+            PathDefect::ClimbsOut => "the path climbs out of the container",
+            PathDefect::EmptySegment => "the path has an empty name in it",
+            PathDefect::RestrictedCharacter => {
+                "the path has a character no name in a container may have"
+            }
+        })
+    }
+}
+
+impl std::error::Error for PathDefect {}
+
 /// RFC 3986 §5.2 for the path-only references a container holds, with §4.2.3's
 /// restrictions applied to the result.
 ///
@@ -1066,6 +1084,7 @@ impl<'a> Ocf<'a> {
 
 /// What one entry is, by its stored name alone.
 #[must_use]
+#[doc(hidden)]
 pub fn classify(entry: &Entry) -> Item {
     // 4.4.17.1: a stored path ending in `/` is a directory record. Checked
     // first, because `META-INF/` is one and is not a file in `META-INF`.

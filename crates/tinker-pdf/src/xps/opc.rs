@@ -702,6 +702,19 @@ pub enum PackageProblem {
     TooManyParts,
 }
 
+impl core::fmt::Display for PackageProblem {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            PackageProblem::Interleaved => "the pieces of a part do not assemble",
+            PackageProblem::InvalidPartName => "an item has a name no part may have",
+            PackageProblem::AmbiguousPartNames => "two parts have one name between them",
+            PackageProblem::TooManyParts => "the package has more parts than one is read to",
+        })
+    }
+}
+
+impl std::error::Error for PackageProblem {}
+
 /// What one archive entry turned out to be.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Item {

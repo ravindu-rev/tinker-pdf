@@ -1,0 +1,92 @@
+389.0{"page1.png", 393.2{14}, 2375959637, 4538, 4521, false, false, 0, 0}
+395.0
+["compression method 14 is not read here", 390.2{14}]
+<4521:4e313c9bb4608d96>
+[<20942:b1fa6ea86e077ef5>, object 337]
+<3698:70a0b8df478acc0c>
+"Two Panels"
+[382.0{"page1.png", 4521, 385.0{}, 512, 0}, 382.0{"page10.png", 4154, 385.0{}, 5632, 1}, 382.0{"page11.png", 4455, 385.0{}, 10752, 2}, 382.0{"page2.png", 5184, 385.0{}, 15872, 3}, 382.0{"page3.jpg", 169, 385.0{}, 22016, 4}]
+<4521:4e313c9bb4608d96>
+[351.0{"page1.png", none, none, none}, 351.0{"page2.png", none, none, none}, 351.0{"page3.jpg", none, none, none}, 351.0{"page10.png", none, none, none}, 351.0{"page11.png", none, none, none}]
+"page1.png"
+<4521:4e313c9bb4608d96>
+[351.0{"page1.png", none, none, none}, 351.0{"page2.png", none, none, none}, 351.0{"page3.jpg", none, none, none}, 351.0{"page10.png", none, none, none}, 351.0{"page11.png", none, none, none}]
+"page1.png"
+<4521:4e313c9bb4608d96>
+[351.0{"page1.png", none, none, none}, 351.0{"page2.png", none, none, none}, 351.0{"page3.jpg", 350.4{369.2{3}}, none, none}, 351.0{"page10.png", none, none, none}, 351.0{"page11.png", none, none, none}]
+["a container this build does not read", 55.0]
+["not a RAR archive", 370.0]
+345.0
+[<9006:6100236e8b2e23b9>, object 337]
+4521
+371.0
+2375959637
+0
+false
+false
+0
+false
+4521
+378.0
+2375959637
+0
+false
+[]
+[380.3{}]
+0
+392.0{16384, 134217728, 1073741824, 1024}
+<0:cbf29ce484222325>
+[]
+[]
+362.0{}
+362.1{363.1}
+362.2{}
+362.3{}
+377.0{}
+377.1{}
+377.2{}
+377.3{}
+377.4{}
+377.5{}
+377.6{<3:d0a30e1867264841>}
+377.7{}
+377.8{}
+377.9{}
+382.0{"t1\xc3\xa9", 2, 385.0{}, 4, 5}
+false
+382.0{"t6\xc3\xa9", 7, 385.1{}, 9, 10}
+true
+384.0
+384.1
+389.0{"t1\xc3\xa9", 393.0{}, 4, 5, 6, true, false, 9, 10}
+false
+389.0{"t11\xc3\xa9", 393.1{}, none, 14, 15, false, true, 18, 19}
+false
+394.0
+93
+394.1
+12
+["not a 7z archive", 377.0{}]
+["not a tar archive", 384.0]
+false
+none
+4096
+4096
+65536
+536870912
+1024
+16384
+65536
+1024
+32
+16384
+4096
+1024
+1073741824
+1073741824
+16384
+1024
+16384
+134217728
+1073741824
+1024

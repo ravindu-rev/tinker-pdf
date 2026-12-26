@@ -670,6 +670,21 @@ pub enum FallbackDefect {
     TooDeep,
 }
 
+impl core::fmt::Display for FallbackDefect {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            FallbackDefect::NoFallback => {
+                "the item is no content document and names no other in its place"
+            }
+            FallbackDefect::Unresolved => "a fallback names an item the manifest does not have",
+            FallbackDefect::Cyclic => "the fallbacks come back to an item already passed",
+            FallbackDefect::TooDeep => "the chain of fallbacks is longer than one is followed to",
+        })
+    }
+}
+
+impl std::error::Error for FallbackDefect {}
+
 // ---- Parsing ----------------------------------------------------------------
 
 /// Which element the reader is inside, at depth two of the package document.

@@ -257,4 +257,405 @@ const (
 	// StatusLayerErrorTooManyCharacters: `ocr::LayerError::TooManyCharacters`: The page's words hold more distinct characters than
 	// `MAX_LAYER_CHARACTERS`.
 	StatusLayerErrorTooManyCharacters Status = C.TPDF_STATUS_LAYER_ERROR_TOO_MANY_CHARACTERS
+	// StatusArchiveRefusalNotAZip: `ArchiveRefusal::NotAZip`: A container this build does not read: RAR, 7z, tar.
+	StatusArchiveRefusalNotAZip Status = C.TPDF_STATUS_ARCHIVE_REFUSAL_NOT_A_ZIP
+	// StatusArchiveRefusalDamaged: `ArchiveRefusal::Damaged`: The central directory could not be located and no local header was
+	// found either.
+	StatusArchiveRefusalDamaged Status = C.TPDF_STATUS_ARCHIVE_REFUSAL_DAMAGED
+	// StatusArchiveRefusalEncrypted: `ArchiveRefusal::Encrypted`: Every entry that could have been a page is encrypted, so there is
+	// nothing to page. Neither ZipCrypto nor the AES extensions are in scope.
+	StatusArchiveRefusalEncrypted Status = C.TPDF_STATUS_ARCHIVE_REFUSAL_ENCRYPTED
+	// StatusArchiveRefusalMultiDisk: `ArchiveRefusal::MultiDisk`: Spanned or multi-disk. The fragment that happens to be here is not the
+	// archive.
+	StatusArchiveRefusalMultiDisk Status = C.TPDF_STATUS_ARCHIVE_REFUSAL_MULTI_DISK
+	// StatusArchiveRefusalZip64OutOfBounds: `ArchiveRefusal::Zip64OutOfBounds`: A Zip64 field declares a size or offset the archive cannot contain.
+	StatusArchiveRefusalZip64OutOfBounds Status = C.TPDF_STATUS_ARCHIVE_REFUSAL_ZIP64_OUT_OF_BOUNDS
+	// StatusArchiveRefusalNoImages: `ArchiveRefusal::NoImages`: A valid archive holding not one image entry.
+	StatusArchiveRefusalNoImages Status = C.TPDF_STATUS_ARCHIVE_REFUSAL_NO_IMAGES
+	// StatusArchiveRefusalTooLarge: `ArchiveRefusal::TooLarge`: A bound was spent: `MAX_CBZ_PAGES`, `MAX_SYNTHESISED_PDF`,
+	// `crate::xps::MAX_XPS_PARTS`, `crate::xps::MAX_XPS_PAGES`, or one of
+	// the archive reader's own.
+	StatusArchiveRefusalTooLarge Status = C.TPDF_STATUS_ARCHIVE_REFUSAL_TOO_LARGE
+	// StatusArchiveRefusalUnreadablePackage: `ArchiveRefusal::UnreadablePackage`: An OPC package that claims to be an XPS and whose own structure will not
+	// read (gap 30, milestone 3).
+	StatusArchiveRefusalUnreadablePackage Status = C.TPDF_STATUS_ARCHIVE_REFUSAL_UNREADABLE_PACKAGE
+	// StatusArchiveRefusalInterleaved: `ArchiveRefusal::Interleaved`: An interleaved package whose pieces (OPC 7.2.4's `…/[0].piece` items)
+	// do not assemble into a part: a piece number missing or repeated, no
+	// `.last` piece or one that is not the highest, a number with a leading
+	// zero, or a part stored both whole and in pieces.
+	StatusArchiveRefusalInterleaved Status = C.TPDF_STATUS_ARCHIVE_REFUSAL_INTERLEAVED
+	// StatusArchiveRefusalInvalidPartName: `ArchiveRefusal::InvalidPartName`: A package holding an item that is not a part name (OPC 6.2.2.2) and is
+	// not the content-types item.
+	StatusArchiveRefusalInvalidPartName Status = C.TPDF_STATUS_ARCHIVE_REFUSAL_INVALID_PART_NAME
+	// StatusArchiveRefusalAmbiguousPartNames: `ArchiveRefusal::AmbiguousPartNames`: A package holding two part names equal under OPC 6.2.2.3's ASCII case
+	// folding, or one name derivable from another — `/a` beside `/A`, or
+	// `/segment1` beside `/segment1/segment2`.
+	StatusArchiveRefusalAmbiguousPartNames Status = C.TPDF_STATUS_ARCHIVE_REFUSAL_AMBIGUOUS_PART_NAMES
+	// StatusArchiveRefusalNoFixedPages: `ArchiveRefusal::NoFixedPages`: An XPS whose fixed payload names no page: a `FixedDocumentSequence` that
+	// will not read or names no document, or a document set that names no
+	// `PageContent` between them.
+	StatusArchiveRefusalNoFixedPages Status = C.TPDF_STATUS_ARCHIVE_REFUSAL_NO_FIXED_PAGES
+	// StatusArchiveRefusalUnreadableContainer: `ArchiveRefusal::UnreadableContainer`: An OCF container whose own `META-INF` will not read (gap 31, milestone
+	// 3).
+	StatusArchiveRefusalUnreadableContainer Status = C.TPDF_STATUS_ARCHIVE_REFUSAL_UNREADABLE_CONTAINER
+	// StatusArchiveRefusalRootfileMissing: `ArchiveRefusal::RootfileMissing`: A container naming a package document the book does not hold (gap 31,
+	// milestone 3).
+	StatusArchiveRefusalRootfileMissing Status = C.TPDF_STATUS_ARCHIVE_REFUSAL_ROOTFILE_MISSING
+	// StatusArchiveRefusalEncryptedResources: `ArchiveRefusal::EncryptedResources`: A book whose resources are encrypted rather than obfuscated (gap 31,
+	// milestone 3).
+	StatusArchiveRefusalEncryptedResources Status = C.TPDF_STATUS_ARCHIVE_REFUSAL_ENCRYPTED_RESOURCES
+	// StatusArchiveRefusalUnpaginatedBook: `ArchiveRefusal::UnpaginatedBook`: An EPUB: recognised, read as far as its container goes, and not laid out
+	// (gap 31, milestone 3).
+	StatusArchiveRefusalUnpaginatedBook Status = C.TPDF_STATUS_ARCHIVE_REFUSAL_UNPAGINATED_BOOK
+	// StatusArchiveRefusalUnreadablePackageDocument: `ArchiveRefusal::UnreadablePackageDocument`: A book whose package document will not read (gap 31, milestone 4).
+	StatusArchiveRefusalUnreadablePackageDocument Status = C.TPDF_STATUS_ARCHIVE_REFUSAL_UNREADABLE_PACKAGE_DOCUMENT
+	// StatusArchiveRefusalUnsupportedPackageVersion: `ArchiveRefusal::UnsupportedPackageVersion`: A package document declaring a version this build does not read (gap 31,
+	// milestone 4).
+	StatusArchiveRefusalUnsupportedPackageVersion Status = C.TPDF_STATUS_ARCHIVE_REFUSAL_UNSUPPORTED_PACKAGE_VERSION
+	// StatusArchiveRefusalEmptySpine: `ArchiveRefusal::EmptySpine`: A package document whose spine holds no `itemref` (gap 31, milestone 4).
+	StatusArchiveRefusalEmptySpine Status = C.TPDF_STATUS_ARCHIVE_REFUSAL_EMPTY_SPINE
+	// StatusComicInfoDefectTooLarge: `ComicInfoDefect::TooLarge`: Past `MAX_COMIC_INFO_BYTES`, so the parse was never attempted.
+	StatusComicInfoDefectTooLarge Status = C.TPDF_STATUS_COMIC_INFO_DEFECT_TOO_LARGE
+	// StatusComicInfoDefectEntryRefused: `ComicInfoDefect::EntryRefused`: The container would not hand the entry's bytes over: encrypted, a
+	// checksum failure, a compression method not read here, a tar entry that
+	// is not a file.
+	StatusComicInfoDefectEntryRefused Status = C.TPDF_STATUS_COMIC_INFO_DEFECT_ENTRY_REFUSED
+	// StatusComicInfoDefectUnreadable: `ComicInfoDefect::Unreadable`: Markup that is not well formed, an encoding that will not decode, a
+	// document type declaration, or one of `tinker-pdf-xml`'s four caps.
+	StatusComicInfoDefectUnreadable Status = C.TPDF_STATUS_COMIC_INFO_DEFECT_UNREADABLE
+	// StatusComicInfoDefectNotComicInfo: `ComicInfoDefect::NotComicInfo`: Well-formed markup whose root element is not `ComicInfo`.
+	StatusComicInfoDefectNotComicInfo Status = C.TPDF_STATUS_COMIC_INFO_DEFECT_NOT_COMIC_INFO
+	// StatusXmlErrorNotUtf8: `XmlError::NotUtf8`: The bytes are not UTF-8, and nothing said they were anything else.
+	StatusXmlErrorNotUtf8 Status = C.TPDF_STATUS_XML_ERROR_NOT_UTF8
+	// StatusXmlErrorNotUtf16: `XmlError::NotUtf16`: A byte order mark said UTF-16 and the units are not valid UTF-16: an odd
+	// length, or a lone surrogate.
+	StatusXmlErrorNotUtf16 Status = C.TPDF_STATUS_XML_ERROR_NOT_UTF16
+	// StatusXmlErrorUnsupportedEncoding: `XmlError::UnsupportedEncoding`: An encoding this crate does not decode, named in the declaration or by a
+	// UTF-32 byte order mark. UTF-8 and UTF-16 are the two XML requires.
+	StatusXmlErrorUnsupportedEncoding Status = C.TPDF_STATUS_XML_ERROR_UNSUPPORTED_ENCODING
+	// StatusXmlErrorUnsupportedVersion: `XmlError::UnsupportedVersion`: `version` in the XML declaration is not `1.0`. XML 1.1 has a different
+	// `Char` production and different line-end rules; refusing it by name is
+	// honest where reading it as 1.0 would be a guess.
+	StatusXmlErrorUnsupportedVersion Status = C.TPDF_STATUS_XML_ERROR_UNSUPPORTED_VERSION
+	// StatusXmlErrorIllegalCharacter: `XmlError::IllegalCharacter`: A character §2.2's `Char` production does not admit — a NUL, a C0
+	// control other than tab, newline and carriage return, `U+FFFE` or
+	// `U+FFFF`.
+	StatusXmlErrorIllegalCharacter Status = C.TPDF_STATUS_XML_ERROR_ILLEGAL_CHARACTER
+	// StatusXmlErrorUnterminated: `XmlError::Unterminated`: A construct began and the input ended before it did.
+	StatusXmlErrorUnterminated Status = C.TPDF_STATUS_XML_ERROR_UNTERMINATED
+	// StatusXmlErrorDoctypeUnsupported: `XmlError::DoctypeUnsupported`: **`<!DOCTYPE`.** Refused before one byte past it is read, per ECMA-388
+	// 9.3.2 [M2.71]. This is the variant billion laughs, the quadratic-blowup
+	// variant, an external entity and an internal-subset parameter entity are
+	// each refused as — none of them reaches a cap, because none of them
+	// reaches the grammar that would expand it.
+	StatusXmlErrorDoctypeUnsupported Status = C.TPDF_STATUS_XML_ERROR_DOCTYPE_UNSUPPORTED
+	// StatusXmlErrorInternalSubset: `XmlError::InternalSubset`: **`[`.** A document type declaration's internal subset, under
+	// `Doctype::SkipExternalId`, refused at the bracket with nothing inside
+	// it read.
+	StatusXmlErrorInternalSubset Status = C.TPDF_STATUS_XML_ERROR_INTERNAL_SUBSET
+	// StatusXmlErrorMalformedDoctype: `XmlError::MalformedDoctype`: A document type declaration under `Doctype::SkipExternalId` whose
+	// shape is not `'<!DOCTYPE' S Name (S ExternalID)? S? '>'` — an external
+	// identifier keyword that is not exactly `PUBLIC` or `SYSTEM`, a `PUBLIC`
+	// with one literal rather than two, an unquoted literal, or anything but
+	// `>` where the declaration should end.
+	StatusXmlErrorMalformedDoctype Status = C.TPDF_STATUS_XML_ERROR_MALFORMED_DOCTYPE
+	// StatusXmlErrorMisplacedDoctype: `XmlError::MisplacedDoctype`: A document type declaration where §2.8's prolog has no room for one:
+	// inside the root element, after it, or a second one before it. Under
+	// `Doctype::SkipExternalId` only — `Doctype::Refuse` answers
+	// `Error::DoctypeUnsupported` in all four places, since it never asks
+	// where the declaration is.
+	StatusXmlErrorMisplacedDoctype Status = C.TPDF_STATUS_XML_ERROR_MISPLACED_DOCTYPE
+	// StatusXmlErrorMarkupDeclaration: `XmlError::MarkupDeclaration`: `<!ENTITY`, `<!ELEMENT`, `<!ATTLIST` or `<!NOTATION` outside a document
+	// type declaration, which is the only place any of them may appear.
+	StatusXmlErrorMarkupDeclaration Status = C.TPDF_STATUS_XML_ERROR_MARKUP_DECLARATION
+	// StatusXmlErrorMalformedDeclaration: `XmlError::MalformedDeclaration`: The XML declaration is not `<?xml version="1.0" …?>`: a pseudo-attribute
+	// out of order, one that is not one of the three, or a missing `?>` — or
+	// an `encoding` that is not an `EncName` (XML 1.0 [81]: a letter, then
+	// letters, digits, `.`, `_` and `-`), such as ` utf-8` with white space
+	// in it, or the Encoding Standard's `866`.
+	StatusXmlErrorMalformedDeclaration Status = C.TPDF_STATUS_XML_ERROR_MALFORMED_DECLARATION
+	// StatusXmlErrorReservedTarget: `XmlError::ReservedTarget`: A processing instruction whose target is `xml` in any case, which XML
+	// reserves.
+	StatusXmlErrorReservedTarget Status = C.TPDF_STATUS_XML_ERROR_RESERVED_TARGET
+	// StatusXmlErrorMalformedName: `XmlError::MalformedName`: Not a `Name` (§2.3), or a qualified name with an empty half or two
+	// colons.
+	StatusXmlErrorMalformedName Status = C.TPDF_STATUS_XML_ERROR_MALFORMED_NAME
+	// StatusXmlErrorMalformedTag: `XmlError::MalformedTag`: A tag whose syntax is not `<name (S attribute)* S? ('/')? >` — most
+	// often two attributes with no whitespace between them.
+	StatusXmlErrorMalformedTag Status = C.TPDF_STATUS_XML_ERROR_MALFORMED_TAG
+	// StatusXmlErrorExpectedEquals: `XmlError::ExpectedEquals`: An attribute name with no `=` after it.
+	StatusXmlErrorExpectedEquals Status = C.TPDF_STATUS_XML_ERROR_EXPECTED_EQUALS
+	// StatusXmlErrorUnquotedAttributeValue: `XmlError::UnquotedAttributeValue`: An attribute value that does not begin with `"` or `'`.
+	StatusXmlErrorUnquotedAttributeValue Status = C.TPDF_STATUS_XML_ERROR_UNQUOTED_ATTRIBUTE_VALUE
+	// StatusXmlErrorLessThanInAttributeValue: `XmlError::LessThanInAttributeValue`: A literal `<` inside an attribute value, which §3.1 forbids. Usually the
+	// real fault is a start tag whose `>` is missing.
+	StatusXmlErrorLessThanInAttributeValue Status = C.TPDF_STATUS_XML_ERROR_LESS_THAN_IN_ATTRIBUTE_VALUE
+	// StatusXmlErrorMismatchedEndTag: `XmlError::MismatchedEndTag`: `</b>` where `</a>` was owed, or an end tag with nothing open.
+	StatusXmlErrorMismatchedEndTag Status = C.TPDF_STATUS_XML_ERROR_MISMATCHED_END_TAG
+	// StatusXmlErrorDuplicateAttribute: `XmlError::DuplicateAttribute`: Two attributes on one element with the same name — either the same
+	// qualified name, or two different prefixes bound to the same namespace
+	// (Namespaces §5.3, which is the half a raw-name comparison misses).
+	StatusXmlErrorDuplicateAttribute Status = C.TPDF_STATUS_XML_ERROR_DUPLICATE_ATTRIBUTE
+	// StatusXmlErrorUndeclaredPrefix: `XmlError::UndeclaredPrefix`: A prefix used and never bound in scope, or one bound and then undeclared
+	// by an enclosing element's `xmlns:p=""`.
+	StatusXmlErrorUndeclaredPrefix Status = C.TPDF_STATUS_XML_ERROR_UNDECLARED_PREFIX
+	// StatusXmlErrorReservedNamespace: `XmlError::ReservedNamespace`: A declaration Namespaces reserves: `xmlns:xmlns`, `xmlns:xml` bound to
+	// anything but the XML namespace, any other prefix bound to the XML or
+	// xmlns namespace, or `xmlns` used as a prefix in a name.
+	StatusXmlErrorReservedNamespace Status = C.TPDF_STATUS_XML_ERROR_RESERVED_NAMESPACE
+	// StatusXmlErrorUnknownEntity: `XmlError::UnknownEntity`: A reference to an entity nothing declared: not one of the five
+	// predefined ones, and — in a document whose declaration names an XHTML
+	// 1.x DTD (`XHTML_PUBLIC_IDENTIFIERS`) — not one of the 253 that DTD
+	// declares either. Refused rather than guessed at, by a name that says
+	// the entity was never declared rather than that the markup is broken.
+	StatusXmlErrorUnknownEntity Status = C.TPDF_STATUS_XML_ERROR_UNKNOWN_ENTITY
+	// StatusXmlErrorBadCharacterReference: `XmlError::BadCharacterReference`: A numeric character reference naming a surrogate, a value past
+	// `U+10FFFF`, or a scalar §2.2 does not admit.
+	StatusXmlErrorBadCharacterReference Status = C.TPDF_STATUS_XML_ERROR_BAD_CHARACTER_REFERENCE
+	// StatusXmlErrorTextBeforeRoot: `XmlError::TextBeforeRoot`: Character data before the root element, which the prolog has no room
+	// for.
+	StatusXmlErrorTextBeforeRoot Status = C.TPDF_STATUS_XML_ERROR_TEXT_BEFORE_ROOT
+	// StatusXmlErrorContentAfterRoot: `XmlError::ContentAfterRoot`: Anything but whitespace, a comment or a processing instruction after the
+	// root element's end tag — a second root, most often.
+	StatusXmlErrorContentAfterRoot Status = C.TPDF_STATUS_XML_ERROR_CONTENT_AFTER_ROOT
+	// StatusXmlErrorNoRootElement: `XmlError::NoRootElement`: The input held a prolog and no element.
+	StatusXmlErrorNoRootElement Status = C.TPDF_STATUS_XML_ERROR_NO_ROOT_ELEMENT
+	// StatusXmlErrorDepthCap: `XmlError::DepthCap`: `Limits::max_depth`. Per part, and not the total.
+	StatusXmlErrorDepthCap Status = C.TPDF_STATUS_XML_ERROR_DEPTH_CAP
+	// StatusXmlErrorAttributeCap: `XmlError::AttributeCap`: `Limits::max_attributes`. Per element, and not the total.
+	StatusXmlErrorAttributeCap Status = C.TPDF_STATUS_XML_ERROR_ATTRIBUTE_CAP
+	// StatusXmlErrorNameCap: `XmlError::NameCap`: `Limits::max_name_len`. Per name, and not the total.
+	StatusXmlErrorNameCap Status = C.TPDF_STATUS_XML_ERROR_NAME_CAP
+	// StatusXmlErrorTokenCap: `XmlError::TokenCap`: `Limits::max_tokens`. **The total**, which a per-item cap is not.
+	StatusXmlErrorTokenCap Status = C.TPDF_STATUS_XML_ERROR_TOKEN_CAP
+	// StatusXmlErrorFormattingCap: `XmlError::FormattingCap`: `limits::MAX_HTML_ACTIVE_FORMATTING`: HTML's list of active
+	// formatting elements, which only `html`'s tree builder keeps.
+	StatusXmlErrorFormattingCap Status = C.TPDF_STATUS_XML_ERROR_FORMATTING_CAP
+	// StatusXmlErrorCloneCap: `XmlError::CloneCap`: `limits::MAX_HTML_CLONE_BYTES`: the attribute bytes `html`'s tree
+	// builder copies onto clones of formatting elements. A total, per parse.
+	StatusXmlErrorCloneCap Status = C.TPDF_STATUS_XML_ERROR_CLONE_CAP
+	// StatusRarEntryErrorNoSuchEntry: `cbz::RarEntryError::NoSuchEntry`: No entry with that index. A caller's bug rather than a file's.
+	StatusRarEntryErrorNoSuchEntry Status = C.TPDF_STATUS_RAR_ENTRY_ERROR_NO_SUCH_ENTRY
+	// StatusRarEntryErrorNotAFile: `cbz::RarEntryError::NotAFile`: A directory, or a service record. Neither holds file data.
+	StatusRarEntryErrorNotAFile Status = C.TPDF_STATUS_RAR_ENTRY_ERROR_NOT_A_FILE
+	// StatusRarEntryErrorCompressed: `cbz::RarEntryError::Compressed`: An entry compressed with RAR 5 methods 1 to 5.
+	StatusRarEntryErrorCompressed Status = C.TPDF_STATUS_RAR_ENTRY_ERROR_COMPRESSED
+	// StatusRarEntryErrorSolid: `cbz::RarEntryError::Solid`: An entry whose dictionary is the entry before it.
+	StatusRarEntryErrorSolid Status = C.TPDF_STATUS_RAR_ENTRY_ERROR_SOLID
+	// StatusRarEntryErrorEncrypted: `cbz::RarEntryError::Encrypted`: An entry whose data is enciphered.
+	StatusRarEntryErrorEncrypted Status = C.TPDF_STATUS_RAR_ENTRY_ERROR_ENCRYPTED
+	// StatusRarEntryErrorTruncated: `cbz::RarEntryError::Truncated`: The archive ends before the entry's declared size.
+	StatusRarEntryErrorTruncated Status = C.TPDF_STATUS_RAR_ENTRY_ERROR_TRUNCATED
+	// StatusRarEntryErrorCrcMismatch: `cbz::RarEntryError::CrcMismatch`: The recorded CRC-32 does not match the bytes.
+	StatusRarEntryErrorCrcMismatch Status = C.TPDF_STATUS_RAR_ENTRY_ERROR_CRC_MISMATCH
+	// StatusRarErrorNotARar: `cbz::RarError::NotARar`: No RAR signature at offset zero.
+	StatusRarErrorNotARar Status = C.TPDF_STATUS_RAR_ERROR_NOT_A_RAR
+	// StatusRarErrorRar4: `cbz::RarError::Rar4`: The RAR 4 signature, which this build recognises and does not read.
+	StatusRarErrorRar4 Status = C.TPDF_STATUS_RAR_ERROR_RAR4
+	// StatusRarErrorMultiVolume: `cbz::RarError::MultiVolume`: One volume of a multi-volume set.
+	StatusRarErrorMultiVolume Status = C.TPDF_STATUS_RAR_ERROR_MULTI_VOLUME
+	// StatusRarErrorEncrypted: `cbz::RarError::Encrypted`: An encrypted archive: the headers themselves are enciphered, so there
+	// is nothing to walk.
+	StatusRarErrorEncrypted Status = C.TPDF_STATUS_RAR_ERROR_ENCRYPTED
+	// StatusRarErrorFirstHeaderCorrupt: `cbz::RarError::FirstHeaderCorrupt`: The first header does not checksum, so there is no chain to follow.
+	StatusRarErrorFirstHeaderCorrupt Status = C.TPDF_STATUS_RAR_ERROR_FIRST_HEADER_CORRUPT
+	// StatusRarErrorTooManyEntries: `cbz::RarError::TooManyEntries`: Past `Limits::max_entries`.
+	StatusRarErrorTooManyEntries Status = C.TPDF_STATUS_RAR_ERROR_TOO_MANY_ENTRIES
+	// StatusSevenZipEntryErrorNoSuchEntry: `cbz::SevenZipEntryError::NoSuchEntry`: No entry with that index. A caller's bug rather than a file's.
+	StatusSevenZipEntryErrorNoSuchEntry Status = C.TPDF_STATUS_SEVEN_ZIP_ENTRY_ERROR_NO_SUCH_ENTRY
+	// StatusSevenZipEntryErrorNotAFile: `cbz::SevenZipEntryError::NotAFile`: A directory, or an "anti-file" (a deletion marker in an incremental
+	// archive). Neither holds bytes.
+	StatusSevenZipEntryErrorNotAFile Status = C.TPDF_STATUS_SEVEN_ZIP_ENTRY_ERROR_NOT_A_FILE
+	// StatusSevenZipEntryErrorFolderFailed: `cbz::SevenZipEntryError::FolderFailed`: The folder this entry lives in would not decompress.
+	StatusSevenZipEntryErrorFolderFailed Status = C.TPDF_STATUS_SEVEN_ZIP_ENTRY_ERROR_FOLDER_FAILED
+	// StatusSevenZipEntryErrorBzip2Failed: `cbz::SevenZipEntryError::Bzip2Failed`: The folder's bzip2 stream would not decode — the same sentence as
+	// `EntryError::FolderFailed` for coder `040202`, carrying bzip2's own
+	// reason, which includes its block and stream CRCs failing.
+	StatusSevenZipEntryErrorBzip2Failed Status = C.TPDF_STATUS_SEVEN_ZIP_ENTRY_ERROR_BZIP2_FAILED
+	// StatusSevenZipEntryErrorPpmdFailed: `cbz::SevenZipEntryError::PpmdFailed`: The folder's PPMd stream would not decode, carrying the model's
+	// reason — properties outside 7-Zip's ranges, an arena past the cap, or
+	// a stream the model cannot follow.
+	StatusSevenZipEntryErrorPpmdFailed Status = C.TPDF_STATUS_SEVEN_ZIP_ENTRY_ERROR_PPMD_FAILED
+	// StatusSevenZipEntryErrorBcj2Failed: `cbz::SevenZipEntryError::Bcj2Failed`: The folder's BCJ2 streams are not ones BCJ2's encoder wrote: its
+	// decision stream does not start as a range-coded stream (its first byte
+	// is not zero, or its initial code is `FFFFFFFF`), or the header declares
+	// the streams other coders decode for it longer than its output could
+	// have read — main, call and jump past the output and three bytes
+	// between them, or the decisions past the output and five. The second is
+	// refused before any of those streams is decoded. (One of BCJ2's streams
+	// running out before its output is `EntryError::Truncated`.)
+	StatusSevenZipEntryErrorBcj2Failed Status = C.TPDF_STATUS_SEVEN_ZIP_ENTRY_ERROR_BCJ2_FAILED
+	// StatusSevenZipEntryErrorCrcMismatch: `cbz::SevenZipEntryError::CrcMismatch`: The folder decompressed and this entry's CRC-32 does not match what the
+	// archive recorded.
+	StatusSevenZipEntryErrorCrcMismatch Status = C.TPDF_STATUS_SEVEN_ZIP_ENTRY_ERROR_CRC_MISMATCH
+	// StatusSevenZipEntryErrorTruncated: `cbz::SevenZipEntryError::Truncated`: The folder decompressed to fewer bytes than the substream table says
+	// this entry occupies.
+	StatusSevenZipEntryErrorTruncated Status = C.TPDF_STATUS_SEVEN_ZIP_ENTRY_ERROR_TRUNCATED
+	// StatusSevenZipEntryErrorUnsupportedCoder: `cbz::SevenZipEntryError::UnsupportedCoder`: The archive's coder is one this build does not implement, discovered at
+	// read rather than at open because another folder was readable.
+	StatusSevenZipEntryErrorUnsupportedCoder Status = C.TPDF_STATUS_SEVEN_ZIP_ENTRY_ERROR_UNSUPPORTED_CODER
+	// StatusSevenZipEntryErrorTooLarge: `cbz::SevenZipEntryError::TooLarge`: The folder's output is past `Limits::max_unpacked`.
+	StatusSevenZipEntryErrorTooLarge Status = C.TPDF_STATUS_SEVEN_ZIP_ENTRY_ERROR_TOO_LARGE
+	// StatusSevenZipErrorNotA7z: `cbz::SevenZipError::NotA7z`: No `7z\xBC\xAF\x27\x1C` at offset zero, or a file too short to hold a
+	// signature header.
+	StatusSevenZipErrorNotA7z Status = C.TPDF_STATUS_SEVEN_ZIP_ERROR_NOT_A7Z
+	// StatusSevenZipErrorStartHeaderCorrupt: `cbz::SevenZipError::StartHeaderCorrupt`: The start header's own CRC-32 does not match, so the offset and length
+	// of the real header cannot be trusted to point anywhere.
+	StatusSevenZipErrorStartHeaderCorrupt Status = C.TPDF_STATUS_SEVEN_ZIP_ERROR_START_HEADER_CORRUPT
+	// StatusSevenZipErrorHeaderOutOfRange: `cbz::SevenZipError::HeaderOutOfRange`: The header is past `Limits::max_unpacked`, or points outside the file.
+	StatusSevenZipErrorHeaderOutOfRange Status = C.TPDF_STATUS_SEVEN_ZIP_ERROR_HEADER_OUT_OF_RANGE
+	// StatusSevenZipErrorBadHeader: `cbz::SevenZipError::BadHeader`: The header decompressed but is not the grammar — a property id out of
+	// place, a count that does not match, a `NUMBER` that runs off the end.
+	StatusSevenZipErrorBadHeader Status = C.TPDF_STATUS_SEVEN_ZIP_ERROR_BAD_HEADER
+	// StatusSevenZipErrorHeaderCrcMismatch: `cbz::SevenZipError::HeaderCrcMismatch`: The header's own CRC-32 does not match.
+	StatusSevenZipErrorHeaderCrcMismatch Status = C.TPDF_STATUS_SEVEN_ZIP_ERROR_HEADER_CRC_MISMATCH
+	// StatusSevenZipErrorTooManyEntries: `cbz::SevenZipError::TooManyEntries`: Past `Limits::max_entries`, `Limits::max_folders` or
+	// `Limits::max_coders`.
+	StatusSevenZipErrorTooManyEntries Status = C.TPDF_STATUS_SEVEN_ZIP_ERROR_TOO_MANY_ENTRIES
+	// StatusSevenZipErrorUnsupportedCoder: `cbz::SevenZipError::UnsupportedCoder`: A coder this build does not implement, by its 7z method id.
+	StatusSevenZipErrorUnsupportedCoder Status = C.TPDF_STATUS_SEVEN_ZIP_ERROR_UNSUPPORTED_CODER
+	// StatusSevenZipErrorEncrypted: `cbz::SevenZipError::Encrypted`: AES-256 (`06F10701`). A named non-goal, shared with `tinker-pdf-zip`.
+	StatusSevenZipErrorEncrypted Status = C.TPDF_STATUS_SEVEN_ZIP_ERROR_ENCRYPTED
+	// StatusSevenZipErrorNotAChain: `cbz::SevenZipError::NotAChain`: A folder whose coder graph is not a tree this build can walk: a coder
+	// with more than one output, an in-stream fed twice or by nothing, a
+	// bind pair naming a stream that does not exist, a cycle, or a coder this
+	// build reads declaring stream counts that are not its own (BCJ2 has four
+	// inputs, every other coder one).
+	StatusSevenZipErrorNotAChain Status = C.TPDF_STATUS_SEVEN_ZIP_ERROR_NOT_A_CHAIN
+	// StatusSevenZipErrorHeaderNotDecodable: `cbz::SevenZipError::HeaderNotDecodable`: The header decompressed to something, and it was not a header.
+	StatusSevenZipErrorHeaderNotDecodable Status = C.TPDF_STATUS_SEVEN_ZIP_ERROR_HEADER_NOT_DECODABLE
+	// StatusTarEntryErrorNoSuchEntry: `cbz::TarEntryError::NoSuchEntry`: No entry with that index. A caller's bug rather than a file's.
+	StatusTarEntryErrorNoSuchEntry Status = C.TPDF_STATUS_TAR_ENTRY_ERROR_NO_SUCH_ENTRY
+	// StatusTarEntryErrorSparse: `cbz::TarEntryError::Sparse`: A sparse file (GNU type `S`, or PAX `GNU.sparse.*`).
+	StatusTarEntryErrorSparse Status = C.TPDF_STATUS_TAR_ENTRY_ERROR_SPARSE
+	// StatusTarEntryErrorMultiVolume: `cbz::TarEntryError::MultiVolume`: A multi-volume continuation (GNU type `M`). The fragment that happens
+	// to be here is not the file.
+	StatusTarEntryErrorMultiVolume Status = C.TPDF_STATUS_TAR_ENTRY_ERROR_MULTI_VOLUME
+	// StatusTarEntryErrorNotAFile: `cbz::TarEntryError::NotAFile`: An entry that holds no file data: a directory, a link, a device node,
+	// or a type flag this build does not know.
+	StatusTarEntryErrorNotAFile Status = C.TPDF_STATUS_TAR_ENTRY_ERROR_NOT_A_FILE
+	// StatusTarEntryErrorTruncated: `cbz::TarEntryError::Truncated`: The archive ends before the entry's declared size.
+	StatusTarEntryErrorTruncated Status = C.TPDF_STATUS_TAR_ENTRY_ERROR_TRUNCATED
+	// StatusTarErrorNotATar: `cbz::TarError::NotATar`: The first header carries no `ustar` magic, or the file is shorter than
+	// one header block.
+	StatusTarErrorNotATar Status = C.TPDF_STATUS_TAR_ERROR_NOT_A_TAR
+	// StatusTarErrorTooManyEntries: `cbz::TarError::TooManyEntries`: Past `Limits::max_entries`.
+	StatusTarErrorTooManyEntries Status = C.TPDF_STATUS_TAR_ERROR_TOO_MANY_ENTRIES
+	// StatusZipEntryErrorNoSuchEntry: `cbz::ZipEntryError::NoSuchEntry`: No entry with that index. A caller's bug rather than a file's.
+	StatusZipEntryErrorNoSuchEntry Status = C.TPDF_STATUS_ZIP_ENTRY_ERROR_NO_SUCH_ENTRY
+	// StatusZipEntryErrorEncrypted: `cbz::ZipEntryError::Encrypted`: General-purpose bit 0. ZipCrypto and the AES extensions are non-goals.
+	StatusZipEntryErrorEncrypted Status = C.TPDF_STATUS_ZIP_ENTRY_ERROR_ENCRYPTED
+	// StatusZipEntryErrorUnsupportedMethod: `cbz::ZipEntryError::UnsupportedMethod`: A compression method other than stored or deflated, named — or method
+	// 14, 12 or 93 through `Archive::read`, which carries no decoder for
+	// any of them, and 12 or 93 through `Archive::read_with`, whose
+	// decoder is LZMA's alone.
+	StatusZipEntryErrorUnsupportedMethod Status = C.TPDF_STATUS_ZIP_ENTRY_ERROR_UNSUPPORTED_METHOD
+	// StatusZipEntryErrorLzmaHeader: `cbz::ZipEntryError::LzmaHeader`: A method-14 entry whose APPNOTE 5.8.8 header is not one an LZMA
+	// decoder can start from: shorter than its nine bytes, a properties size
+	// other than five, or a `lc`/`lp`/`pb` byte outside the range the format
+	// can encode (or, from the decoder, one whose `lc + lp` is past 4).
+	StatusZipEntryErrorLzmaHeader Status = C.TPDF_STATUS_ZIP_ENTRY_ERROR_LZMA_HEADER
+	// StatusZipEntryErrorNoChecksum: `cbz::ZipEntryError::NoChecksum`: The archive recorded no CRC for this entry that could be found, so
+	// there is nothing to check the bytes against and they are not handed
+	// back unchecked.
+	StatusZipEntryErrorNoChecksum Status = C.TPDF_STATUS_ZIP_ENTRY_ERROR_NO_CHECKSUM
+	// StatusZipEntryErrorLocalHeaderLost: `cbz::ZipEntryError::LocalHeaderLost`: The local file header the directory pointed at is not there.
+	StatusZipEntryErrorLocalHeaderLost Status = C.TPDF_STATUS_ZIP_ENTRY_ERROR_LOCAL_HEADER_LOST
+	// StatusZipEntryErrorTruncated: `cbz::ZipEntryError::Truncated`: The entry's data runs past the end of the archive, or its deflate
+	// stream ended in the middle of a block.
+	StatusZipEntryErrorTruncated Status = C.TPDF_STATUS_ZIP_ENTRY_ERROR_TRUNCATED
+	// StatusZipEntryErrorCorrupt: `cbz::ZipEntryError::Corrupt`: The deflate stream was structurally invalid.
+	StatusZipEntryErrorCorrupt Status = C.TPDF_STATUS_ZIP_ENTRY_ERROR_CORRUPT
+	// StatusZipEntryErrorUnsupportedFeature: `cbz::ZipEntryError::UnsupportedFeature`: A method-12 or method-93 stream asking for a feature of its own format
+	// that the decoder handed to `Archive::read_coded` refuses by name —
+	// see `MethodFeature`.
+	StatusZipEntryErrorUnsupportedFeature Status = C.TPDF_STATUS_ZIP_ENTRY_ERROR_UNSUPPORTED_FEATURE
+	// StatusZipEntryErrorOversizedStream: `cbz::ZipEntryError::OversizedStream`: The stream had more to give than the entry's declared uncompressed
+	// size. The declaration is what bounded the decode, so the excess is
+	// evidence the declaration was a lie rather than a size to allocate for.
+	StatusZipEntryErrorOversizedStream Status = C.TPDF_STATUS_ZIP_ENTRY_ERROR_OVERSIZED_STREAM
+	// StatusZipEntryErrorSizeMismatch: `cbz::ZipEntryError::SizeMismatch`: What came out is not the length that was declared.
+	StatusZipEntryErrorSizeMismatch Status = C.TPDF_STATUS_ZIP_ENTRY_ERROR_SIZE_MISMATCH
+	// StatusZipEntryErrorChecksumMismatch: `cbz::ZipEntryError::ChecksumMismatch`: The CRC-32 of the data is not the one the archive recorded. **The
+	// entry is refused, not warned about**: this is the only check that will
+	// ever be made on bytes gap 29's design passes through untouched.
+	StatusZipEntryErrorChecksumMismatch Status = C.TPDF_STATUS_ZIP_ENTRY_ERROR_CHECKSUM_MISMATCH
+	// StatusZipEntryErrorEntryTooLarge: `cbz::ZipEntryError::EntryTooLarge`: The entry's declared size is at or past `Limits::max_entry_bytes`, so
+	// it was refused before anything was inflated. Per-entry, and not the
+	// archive's total.
+	StatusZipEntryErrorEntryTooLarge Status = C.TPDF_STATUS_ZIP_ENTRY_ERROR_ENTRY_TOO_LARGE
+	// StatusZipEntryErrorArchiveBudgetSpent: `cbz::ZipEntryError::ArchiveBudgetSpent`: `Limits::max_inflated_total` is spent. The archive's total, which a
+	// per-entry cap is not.
+	StatusZipEntryErrorArchiveBudgetSpent Status = C.TPDF_STATUS_ZIP_ENTRY_ERROR_ARCHIVE_BUDGET_SPENT
+	// StatusZipErrorNotAZip: `cbz::ZipError::NotAZip`: Not a ZIP at all: no end-of-central-directory record and no local file
+	// header anywhere in the bytes.
+	StatusZipErrorNotAZip Status = C.TPDF_STATUS_ZIP_ERROR_NOT_A_ZIP
+	// StatusZipErrorDamaged: `cbz::ZipError::Damaged`: ZIP structure is present and nothing could be recovered from it.
+	StatusZipErrorDamaged Status = C.TPDF_STATUS_ZIP_ERROR_DAMAGED
+	// StatusZipErrorMultiDisk: `cbz::ZipError::MultiDisk`: Spanned or multi-disk. A disk number other than zero refuses the
+	// archive rather than reading the fragment that happens to be here.
+	StatusZipErrorMultiDisk Status = C.TPDF_STATUS_ZIP_ERROR_MULTI_DISK
+	// StatusZipErrorZip64OutOfBounds: `cbz::ZipError::Zip64OutOfBounds`: A Zip64 locator or record declares a size or offset the archive cannot
+	// contain, or one this platform's `usize` cannot hold.
+	StatusZipErrorZip64OutOfBounds Status = C.TPDF_STATUS_ZIP_ERROR_ZIP64_OUT_OF_BOUNDS
+	// StatusZipErrorTooManyEntries: `cbz::ZipError::TooManyEntries`: More entries than `Limits::max_entries`. The archive is refused
+	// rather than truncated to the cap: a truncated entry list is a document
+	// with pages missing from the end and nothing saying so.
+	StatusZipErrorTooManyEntries Status = C.TPDF_STATUS_ZIP_ERROR_TOO_MANY_ENTRIES
+	// StatusKeyDefectNoIdentifier: `epub::obfuscation::KeyDefect::NoIdentifier`: The package document has no unique identifier, so §4.4.3's key has no
+	// input at all.
+	StatusKeyDefectNoIdentifier Status = C.TPDF_STATUS_KEY_DEFECT_NO_IDENTIFIER
+	// StatusKeyDefectIdentifierIsNotAUuid: `epub::obfuscation::KeyDefect::IdentifierIsNotAUuid`: The unique identifier is not a UUID, which Adobe's algorithm requires
+	// and OCF's does not.
+	StatusKeyDefectIdentifierIsNotAUuid Status = C.TPDF_STATUS_KEY_DEFECT_IDENTIFIER_IS_NOT_A_UUID
+	// StatusPathDefectEmpty: `epub::ocf::PathDefect::Empty`: Nothing, or nothing left after resolution.
+	StatusPathDefectEmpty Status = C.TPDF_STATUS_PATH_DEFECT_EMPTY
+	// StatusPathDefectTooLong: `epub::ocf::PathDefect::TooLong`: Past `super::MAX_OCF_PATH_LEN`.
+	StatusPathDefectTooLong Status = C.TPDF_STATUS_PATH_DEFECT_TOO_LONG
+	// StatusPathDefectAbsolute: `epub::ocf::PathDefect::Absolute`: A leading `/`. §4.2.3's paths are relative to the container root and a
+	// container has no absolute one.
+	StatusPathDefectAbsolute Status = C.TPDF_STATUS_PATH_DEFECT_ABSOLUTE
+	// StatusPathDefectScheme: `epub::ocf::PathDefect::Scheme`: The first segment carries a `:`, which is how a scheme is spelled — an
+	// `http:` or a `data:` reference names something outside the container,
+	// and this engine performs no I/O of any kind.
+	StatusPathDefectScheme Status = C.TPDF_STATUS_PATH_DEFECT_SCHEME
+	// StatusPathDefectClimbsOut: `epub::ocf::PathDefect::ClimbsOut`: A `..` that climbs above the container root.
+	StatusPathDefectClimbsOut Status = C.TPDF_STATUS_PATH_DEFECT_CLIMBS_OUT
+	// StatusPathDefectEmptySegment: `epub::ocf::PathDefect::EmptySegment`: An empty segment: `a//b`, or a trailing `/` naming a directory.
+	StatusPathDefectEmptySegment Status = C.TPDF_STATUS_PATH_DEFECT_EMPTY_SEGMENT
+	// StatusPathDefectRestrictedCharacter: `epub::ocf::PathDefect::RestrictedCharacter`: One of §4.2.3's forbidden characters: `" * : < > ? \ |`, a C0 or C1
+	// control, `DEL`, a `.` as a name's last character, or a `/` that arrived
+	// by percent-escape and would otherwise become a separator after the fact.
+	StatusPathDefectRestrictedCharacter Status = C.TPDF_STATUS_PATH_DEFECT_RESTRICTED_CHARACTER
+	// StatusFallbackDefectNoFallback: `epub::package::FallbackDefect::NoFallback`: The item is not a content document and names no `fallback`.
+	StatusFallbackDefectNoFallback Status = C.TPDF_STATUS_FALLBACK_DEFECT_NO_FALLBACK
+	// StatusFallbackDefectUnresolved: `epub::package::FallbackDefect::Unresolved`: A `fallback` names an `id` the manifest does not hold.
+	StatusFallbackDefectUnresolved Status = C.TPDF_STATUS_FALLBACK_DEFECT_UNRESOLVED
+	// StatusFallbackDefectCyclic: `epub::package::FallbackDefect::Cyclic`: The chain revisits an item it has already been through.
+	StatusFallbackDefectCyclic Status = C.TPDF_STATUS_FALLBACK_DEFECT_CYCLIC
+	// StatusFallbackDefectTooDeep: `epub::package::FallbackDefect::TooDeep`: The chain is longer than `MAX_EPUB_FALLBACK_DEPTH`.
+	StatusFallbackDefectTooDeep Status = C.TPDF_STATUS_FALLBACK_DEFECT_TOO_DEEP
+	// StatusXpsOpcPackageDefectMissing: `xps::opc::PackageDefect::Missing`: No part of that name — or the name was truncated by the archive reader,
+	// which makes it a different name from the one the package holds.
+	StatusXpsOpcPackageDefectMissing Status = C.TPDF_STATUS_XPS_OPC_PACKAGE_DEFECT_MISSING
+	// StatusXpsOpcPackageDefectEntry: `xps::opc::PackageDefect::Entry`: The archive refused the entry: encrypted, a checksum failure, a
+	// truncation, a method OPC 7.3.6 forbids anyway.
+	StatusXpsOpcPackageDefectEntry Status = C.TPDF_STATUS_XPS_OPC_PACKAGE_DEFECT_ENTRY
+	// StatusXpsOpcPackageDefectUnreadable: `xps::opc::PackageDefect::Unreadable`: The bytes are not the markup this part must hold.
+	StatusXpsOpcPackageDefectUnreadable Status = C.TPDF_STATUS_XPS_OPC_PACKAGE_DEFECT_UNREADABLE
+	// StatusPackageProblemInterleaved: `xps::opc::PackageProblem::Interleaved`: Pieces (7.2.4) that do not assemble into a part: a piece number missing
+	// or repeated, no `.last` piece or one that is not the highest, a number
+	// with a leading zero, a piece name that is not one, or a part stored
+	// both whole and in pieces. Refused rather than half-assembled, since the
+	// package does not determine the part's bytes. An interleaved package
+	// whose pieces **do** assemble is read — see the module's header.
+	StatusPackageProblemInterleaved Status = C.TPDF_STATUS_PACKAGE_PROBLEM_INTERLEAVED
+	// StatusPackageProblemInvalidPartName: `xps::opc::PackageProblem::InvalidPartName`: An item that is not a part name and is not the content-types item.
+	StatusPackageProblemInvalidPartName Status = C.TPDF_STATUS_PACKAGE_PROBLEM_INVALID_PART_NAME
+	// StatusPackageProblemAmbiguousPartNames: `xps::opc::PackageProblem::AmbiguousPartNames`: 6.2.2.3: two names equal under ASCII case folding, or one derivable from
+	// another. Refused rather than resolved to whichever came first, because
+	// "whichever came first" is directory order.
+	StatusPackageProblemAmbiguousPartNames Status = C.TPDF_STATUS_PACKAGE_PROBLEM_AMBIGUOUS_PART_NAMES
+	// StatusPackageProblemTooManyParts: `xps::opc::PackageProblem::TooManyParts`: More parts than the cap allows.
+	StatusPackageProblemTooManyParts Status = C.TPDF_STATUS_PACKAGE_PROBLEM_TOO_MANY_PARTS
 )

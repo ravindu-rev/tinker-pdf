@@ -122,15 +122,22 @@
 //! carries the arithmetic and what each of the plausible mistakes produces
 //! instead.
 
+#[doc(hidden)]
 pub mod brush;
 pub mod font;
+#[doc(hidden)]
 pub mod geometry;
+#[doc(hidden)]
 pub mod glyphs;
 mod image;
+#[doc(hidden)]
 pub mod markup;
 pub mod opc;
+#[doc(hidden)]
 pub mod paint;
+#[doc(hidden)]
 pub mod profiles;
+#[doc(hidden)]
 pub mod resources;
 
 use std::collections::HashMap;

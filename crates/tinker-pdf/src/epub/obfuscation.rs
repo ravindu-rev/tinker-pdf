@@ -63,6 +63,17 @@ pub enum KeyDefect {
     IdentifierIsNotAUuid,
 }
 
+impl core::fmt::Display for KeyDefect {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            KeyDefect::NoIdentifier => "the package document has no unique identifier",
+            KeyDefect::IdentifierIsNotAUuid => "the package's unique identifier is no UUID",
+        })
+    }
+}
+
+impl std::error::Error for KeyDefect {}
+
 /// §4.4.3's key: SHA-1 of the whitespace-stripped unique identifier.
 ///
 /// **The stripping is the whole subtlety.** §4.4.3 says to remove all

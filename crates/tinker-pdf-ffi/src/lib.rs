@@ -479,6 +479,407 @@ pub enum TpdfStatus {
     /// `ocr::LayerError::TooManyCharacters`: The page's words hold more distinct characters than
     /// `MAX_LAYER_CHARACTERS`.
     LayerErrorTooManyCharacters = 105,
+    /// `ArchiveRefusal::NotAZip`: A container this build does not read: RAR, 7z, tar.
+    ArchiveRefusalNotAZip = 106,
+    /// `ArchiveRefusal::Damaged`: The central directory could not be located and no local header was
+    /// found either.
+    ArchiveRefusalDamaged = 107,
+    /// `ArchiveRefusal::Encrypted`: Every entry that could have been a page is encrypted, so there is
+    /// nothing to page. Neither ZipCrypto nor the AES extensions are in scope.
+    ArchiveRefusalEncrypted = 108,
+    /// `ArchiveRefusal::MultiDisk`: Spanned or multi-disk. The fragment that happens to be here is not the
+    /// archive.
+    ArchiveRefusalMultiDisk = 109,
+    /// `ArchiveRefusal::Zip64OutOfBounds`: A Zip64 field declares a size or offset the archive cannot contain.
+    ArchiveRefusalZip64OutOfBounds = 110,
+    /// `ArchiveRefusal::NoImages`: A valid archive holding not one image entry.
+    ArchiveRefusalNoImages = 111,
+    /// `ArchiveRefusal::TooLarge`: A bound was spent: `MAX_CBZ_PAGES`, `MAX_SYNTHESISED_PDF`,
+    /// `crate::xps::MAX_XPS_PARTS`, `crate::xps::MAX_XPS_PAGES`, or one of
+    /// the archive reader's own.
+    ArchiveRefusalTooLarge = 112,
+    /// `ArchiveRefusal::UnreadablePackage`: An OPC package that claims to be an XPS and whose own structure will not
+    /// read (gap 30, milestone 3).
+    ArchiveRefusalUnreadablePackage = 113,
+    /// `ArchiveRefusal::Interleaved`: An interleaved package whose pieces (OPC 7.2.4's `…/[0].piece` items)
+    /// do not assemble into a part: a piece number missing or repeated, no
+    /// `.last` piece or one that is not the highest, a number with a leading
+    /// zero, or a part stored both whole and in pieces.
+    ArchiveRefusalInterleaved = 114,
+    /// `ArchiveRefusal::InvalidPartName`: A package holding an item that is not a part name (OPC 6.2.2.2) and is
+    /// not the content-types item.
+    ArchiveRefusalInvalidPartName = 115,
+    /// `ArchiveRefusal::AmbiguousPartNames`: A package holding two part names equal under OPC 6.2.2.3's ASCII case
+    /// folding, or one name derivable from another — `/a` beside `/A`, or
+    /// `/segment1` beside `/segment1/segment2`.
+    ArchiveRefusalAmbiguousPartNames = 116,
+    /// `ArchiveRefusal::NoFixedPages`: An XPS whose fixed payload names no page: a `FixedDocumentSequence` that
+    /// will not read or names no document, or a document set that names no
+    /// `PageContent` between them.
+    ArchiveRefusalNoFixedPages = 117,
+    /// `ArchiveRefusal::UnreadableContainer`: An OCF container whose own `META-INF` will not read (gap 31, milestone
+    /// 3).
+    ArchiveRefusalUnreadableContainer = 118,
+    /// `ArchiveRefusal::RootfileMissing`: A container naming a package document the book does not hold (gap 31,
+    /// milestone 3).
+    ArchiveRefusalRootfileMissing = 119,
+    /// `ArchiveRefusal::EncryptedResources`: A book whose resources are encrypted rather than obfuscated (gap 31,
+    /// milestone 3).
+    ArchiveRefusalEncryptedResources = 120,
+    /// `ArchiveRefusal::UnpaginatedBook`: An EPUB: recognised, read as far as its container goes, and not laid out
+    /// (gap 31, milestone 3).
+    ArchiveRefusalUnpaginatedBook = 121,
+    /// `ArchiveRefusal::UnreadablePackageDocument`: A book whose package document will not read (gap 31, milestone 4).
+    ArchiveRefusalUnreadablePackageDocument = 122,
+    /// `ArchiveRefusal::UnsupportedPackageVersion`: A package document declaring a version this build does not read (gap 31,
+    /// milestone 4).
+    ArchiveRefusalUnsupportedPackageVersion = 123,
+    /// `ArchiveRefusal::EmptySpine`: A package document whose spine holds no `itemref` (gap 31, milestone 4).
+    ArchiveRefusalEmptySpine = 124,
+    /// `ComicInfoDefect::TooLarge`: Past `MAX_COMIC_INFO_BYTES`, so the parse was never attempted.
+    ComicInfoDefectTooLarge = 125,
+    /// `ComicInfoDefect::EntryRefused`: The container would not hand the entry's bytes over: encrypted, a
+    /// checksum failure, a compression method not read here, a tar entry that
+    /// is not a file.
+    ComicInfoDefectEntryRefused = 126,
+    /// `ComicInfoDefect::Unreadable`: Markup that is not well formed, an encoding that will not decode, a
+    /// document type declaration, or one of `tinker-pdf-xml`'s four caps.
+    ComicInfoDefectUnreadable = 127,
+    /// `ComicInfoDefect::NotComicInfo`: Well-formed markup whose root element is not `ComicInfo`.
+    ComicInfoDefectNotComicInfo = 128,
+    /// `XmlError::NotUtf8`: The bytes are not UTF-8, and nothing said they were anything else.
+    XmlErrorNotUtf8 = 129,
+    /// `XmlError::NotUtf16`: A byte order mark said UTF-16 and the units are not valid UTF-16: an odd
+    /// length, or a lone surrogate.
+    XmlErrorNotUtf16 = 130,
+    /// `XmlError::UnsupportedEncoding`: An encoding this crate does not decode, named in the declaration or by a
+    /// UTF-32 byte order mark. UTF-8 and UTF-16 are the two XML requires.
+    XmlErrorUnsupportedEncoding = 131,
+    /// `XmlError::UnsupportedVersion`: `version` in the XML declaration is not `1.0`. XML 1.1 has a different
+    /// `Char` production and different line-end rules; refusing it by name is
+    /// honest where reading it as 1.0 would be a guess.
+    XmlErrorUnsupportedVersion = 132,
+    /// `XmlError::IllegalCharacter`: A character §2.2's `Char` production does not admit — a NUL, a C0
+    /// control other than tab, newline and carriage return, `U+FFFE` or
+    /// `U+FFFF`.
+    XmlErrorIllegalCharacter = 133,
+    /// `XmlError::Unterminated`: A construct began and the input ended before it did.
+    XmlErrorUnterminated = 134,
+    /// `XmlError::DoctypeUnsupported`: **`<!DOCTYPE`.** Refused before one byte past it is read, per ECMA-388
+    /// 9.3.2 [M2.71]. This is the variant billion laughs, the quadratic-blowup
+    /// variant, an external entity and an internal-subset parameter entity are
+    /// each refused as — none of them reaches a cap, because none of them
+    /// reaches the grammar that would expand it.
+    XmlErrorDoctypeUnsupported = 135,
+    /// `XmlError::InternalSubset`: **`[`.** A document type declaration's internal subset, under
+    /// `Doctype::SkipExternalId`, refused at the bracket with nothing inside
+    /// it read.
+    XmlErrorInternalSubset = 136,
+    /// `XmlError::MalformedDoctype`: A document type declaration under `Doctype::SkipExternalId` whose
+    /// shape is not `'<!DOCTYPE' S Name (S ExternalID)? S? '>'` — an external
+    /// identifier keyword that is not exactly `PUBLIC` or `SYSTEM`, a `PUBLIC`
+    /// with one literal rather than two, an unquoted literal, or anything but
+    /// `>` where the declaration should end.
+    XmlErrorMalformedDoctype = 137,
+    /// `XmlError::MisplacedDoctype`: A document type declaration where §2.8's prolog has no room for one:
+    /// inside the root element, after it, or a second one before it. Under
+    /// `Doctype::SkipExternalId` only — `Doctype::Refuse` answers
+    /// `Error::DoctypeUnsupported` in all four places, since it never asks
+    /// where the declaration is.
+    XmlErrorMisplacedDoctype = 138,
+    /// `XmlError::MarkupDeclaration`: `<!ENTITY`, `<!ELEMENT`, `<!ATTLIST` or `<!NOTATION` outside a document
+    /// type declaration, which is the only place any of them may appear.
+    XmlErrorMarkupDeclaration = 139,
+    /// `XmlError::MalformedDeclaration`: The XML declaration is not `<?xml version="1.0" …?>`: a pseudo-attribute
+    /// out of order, one that is not one of the three, or a missing `?>` — or
+    /// an `encoding` that is not an `EncName` (XML 1.0 [81]: a letter, then
+    /// letters, digits, `.`, `_` and `-`), such as ` utf-8` with white space
+    /// in it, or the Encoding Standard's `866`.
+    XmlErrorMalformedDeclaration = 140,
+    /// `XmlError::ReservedTarget`: A processing instruction whose target is `xml` in any case, which XML
+    /// reserves.
+    XmlErrorReservedTarget = 141,
+    /// `XmlError::MalformedName`: Not a `Name` (§2.3), or a qualified name with an empty half or two
+    /// colons.
+    XmlErrorMalformedName = 142,
+    /// `XmlError::MalformedTag`: A tag whose syntax is not `<name (S attribute)* S? ('/')? >` — most
+    /// often two attributes with no whitespace between them.
+    XmlErrorMalformedTag = 143,
+    /// `XmlError::ExpectedEquals`: An attribute name with no `=` after it.
+    XmlErrorExpectedEquals = 144,
+    /// `XmlError::UnquotedAttributeValue`: An attribute value that does not begin with `"` or `'`.
+    XmlErrorUnquotedAttributeValue = 145,
+    /// `XmlError::LessThanInAttributeValue`: A literal `<` inside an attribute value, which §3.1 forbids. Usually the
+    /// real fault is a start tag whose `>` is missing.
+    XmlErrorLessThanInAttributeValue = 146,
+    /// `XmlError::MismatchedEndTag`: `</b>` where `</a>` was owed, or an end tag with nothing open.
+    XmlErrorMismatchedEndTag = 147,
+    /// `XmlError::DuplicateAttribute`: Two attributes on one element with the same name — either the same
+    /// qualified name, or two different prefixes bound to the same namespace
+    /// (Namespaces §5.3, which is the half a raw-name comparison misses).
+    XmlErrorDuplicateAttribute = 148,
+    /// `XmlError::UndeclaredPrefix`: A prefix used and never bound in scope, or one bound and then undeclared
+    /// by an enclosing element's `xmlns:p=""`.
+    XmlErrorUndeclaredPrefix = 149,
+    /// `XmlError::ReservedNamespace`: A declaration Namespaces reserves: `xmlns:xmlns`, `xmlns:xml` bound to
+    /// anything but the XML namespace, any other prefix bound to the XML or
+    /// xmlns namespace, or `xmlns` used as a prefix in a name.
+    XmlErrorReservedNamespace = 150,
+    /// `XmlError::UnknownEntity`: A reference to an entity nothing declared: not one of the five
+    /// predefined ones, and — in a document whose declaration names an XHTML
+    /// 1.x DTD (`XHTML_PUBLIC_IDENTIFIERS`) — not one of the 253 that DTD
+    /// declares either. Refused rather than guessed at, by a name that says
+    /// the entity was never declared rather than that the markup is broken.
+    XmlErrorUnknownEntity = 151,
+    /// `XmlError::BadCharacterReference`: A numeric character reference naming a surrogate, a value past
+    /// `U+10FFFF`, or a scalar §2.2 does not admit.
+    XmlErrorBadCharacterReference = 152,
+    /// `XmlError::TextBeforeRoot`: Character data before the root element, which the prolog has no room
+    /// for.
+    XmlErrorTextBeforeRoot = 153,
+    /// `XmlError::ContentAfterRoot`: Anything but whitespace, a comment or a processing instruction after the
+    /// root element's end tag — a second root, most often.
+    XmlErrorContentAfterRoot = 154,
+    /// `XmlError::NoRootElement`: The input held a prolog and no element.
+    XmlErrorNoRootElement = 155,
+    /// `XmlError::DepthCap`: `Limits::max_depth`. Per part, and not the total.
+    XmlErrorDepthCap = 156,
+    /// `XmlError::AttributeCap`: `Limits::max_attributes`. Per element, and not the total.
+    XmlErrorAttributeCap = 157,
+    /// `XmlError::NameCap`: `Limits::max_name_len`. Per name, and not the total.
+    XmlErrorNameCap = 158,
+    /// `XmlError::TokenCap`: `Limits::max_tokens`. **The total**, which a per-item cap is not.
+    XmlErrorTokenCap = 159,
+    /// `XmlError::FormattingCap`: `limits::MAX_HTML_ACTIVE_FORMATTING`: HTML's list of active
+    /// formatting elements, which only `html`'s tree builder keeps.
+    XmlErrorFormattingCap = 160,
+    /// `XmlError::CloneCap`: `limits::MAX_HTML_CLONE_BYTES`: the attribute bytes `html`'s tree
+    /// builder copies onto clones of formatting elements. A total, per parse.
+    XmlErrorCloneCap = 161,
+    /// `cbz::RarEntryError::NoSuchEntry`: No entry with that index. A caller's bug rather than a file's.
+    RarEntryErrorNoSuchEntry = 162,
+    /// `cbz::RarEntryError::NotAFile`: A directory, or a service record. Neither holds file data.
+    RarEntryErrorNotAFile = 163,
+    /// `cbz::RarEntryError::Compressed`: An entry compressed with RAR 5 methods 1 to 5.
+    RarEntryErrorCompressed = 164,
+    /// `cbz::RarEntryError::Solid`: An entry whose dictionary is the entry before it.
+    RarEntryErrorSolid = 165,
+    /// `cbz::RarEntryError::Encrypted`: An entry whose data is enciphered.
+    RarEntryErrorEncrypted = 166,
+    /// `cbz::RarEntryError::Truncated`: The archive ends before the entry's declared size.
+    RarEntryErrorTruncated = 167,
+    /// `cbz::RarEntryError::CrcMismatch`: The recorded CRC-32 does not match the bytes.
+    RarEntryErrorCrcMismatch = 168,
+    /// `cbz::RarError::NotARar`: No RAR signature at offset zero.
+    RarErrorNotARar = 169,
+    /// `cbz::RarError::Rar4`: The RAR 4 signature, which this build recognises and does not read.
+    RarErrorRar4 = 170,
+    /// `cbz::RarError::MultiVolume`: One volume of a multi-volume set.
+    RarErrorMultiVolume = 171,
+    /// `cbz::RarError::Encrypted`: An encrypted archive: the headers themselves are enciphered, so there
+    /// is nothing to walk.
+    RarErrorEncrypted = 172,
+    /// `cbz::RarError::FirstHeaderCorrupt`: The first header does not checksum, so there is no chain to follow.
+    RarErrorFirstHeaderCorrupt = 173,
+    /// `cbz::RarError::TooManyEntries`: Past `Limits::max_entries`.
+    RarErrorTooManyEntries = 174,
+    /// `cbz::SevenZipEntryError::NoSuchEntry`: No entry with that index. A caller's bug rather than a file's.
+    SevenZipEntryErrorNoSuchEntry = 175,
+    /// `cbz::SevenZipEntryError::NotAFile`: A directory, or an "anti-file" (a deletion marker in an incremental
+    /// archive). Neither holds bytes.
+    SevenZipEntryErrorNotAFile = 176,
+    /// `cbz::SevenZipEntryError::FolderFailed`: The folder this entry lives in would not decompress.
+    SevenZipEntryErrorFolderFailed = 177,
+    /// `cbz::SevenZipEntryError::Bzip2Failed`: The folder's bzip2 stream would not decode — the same sentence as
+    /// `EntryError::FolderFailed` for coder `040202`, carrying bzip2's own
+    /// reason, which includes its block and stream CRCs failing.
+    SevenZipEntryErrorBzip2Failed = 178,
+    /// `cbz::SevenZipEntryError::PpmdFailed`: The folder's PPMd stream would not decode, carrying the model's
+    /// reason — properties outside 7-Zip's ranges, an arena past the cap, or
+    /// a stream the model cannot follow.
+    SevenZipEntryErrorPpmdFailed = 179,
+    /// `cbz::SevenZipEntryError::Bcj2Failed`: The folder's BCJ2 streams are not ones BCJ2's encoder wrote: its
+    /// decision stream does not start as a range-coded stream (its first byte
+    /// is not zero, or its initial code is `FFFFFFFF`), or the header declares
+    /// the streams other coders decode for it longer than its output could
+    /// have read — main, call and jump past the output and three bytes
+    /// between them, or the decisions past the output and five. The second is
+    /// refused before any of those streams is decoded. (One of BCJ2's streams
+    /// running out before its output is `EntryError::Truncated`.)
+    SevenZipEntryErrorBcj2Failed = 180,
+    /// `cbz::SevenZipEntryError::CrcMismatch`: The folder decompressed and this entry's CRC-32 does not match what the
+    /// archive recorded.
+    SevenZipEntryErrorCrcMismatch = 181,
+    /// `cbz::SevenZipEntryError::Truncated`: The folder decompressed to fewer bytes than the substream table says
+    /// this entry occupies.
+    SevenZipEntryErrorTruncated = 182,
+    /// `cbz::SevenZipEntryError::UnsupportedCoder`: The archive's coder is one this build does not implement, discovered at
+    /// read rather than at open because another folder was readable.
+    SevenZipEntryErrorUnsupportedCoder = 183,
+    /// `cbz::SevenZipEntryError::TooLarge`: The folder's output is past `Limits::max_unpacked`.
+    SevenZipEntryErrorTooLarge = 184,
+    /// `cbz::SevenZipError::NotA7z`: No `7z\xBC\xAF\x27\x1C` at offset zero, or a file too short to hold a
+    /// signature header.
+    SevenZipErrorNotA7z = 185,
+    /// `cbz::SevenZipError::StartHeaderCorrupt`: The start header's own CRC-32 does not match, so the offset and length
+    /// of the real header cannot be trusted to point anywhere.
+    SevenZipErrorStartHeaderCorrupt = 186,
+    /// `cbz::SevenZipError::HeaderOutOfRange`: The header is past `Limits::max_unpacked`, or points outside the file.
+    SevenZipErrorHeaderOutOfRange = 187,
+    /// `cbz::SevenZipError::BadHeader`: The header decompressed but is not the grammar — a property id out of
+    /// place, a count that does not match, a `NUMBER` that runs off the end.
+    SevenZipErrorBadHeader = 188,
+    /// `cbz::SevenZipError::HeaderCrcMismatch`: The header's own CRC-32 does not match.
+    SevenZipErrorHeaderCrcMismatch = 189,
+    /// `cbz::SevenZipError::TooManyEntries`: Past `Limits::max_entries`, `Limits::max_folders` or
+    /// `Limits::max_coders`.
+    SevenZipErrorTooManyEntries = 190,
+    /// `cbz::SevenZipError::UnsupportedCoder`: A coder this build does not implement, by its 7z method id.
+    SevenZipErrorUnsupportedCoder = 191,
+    /// `cbz::SevenZipError::Encrypted`: AES-256 (`06F10701`). A named non-goal, shared with `tinker-pdf-zip`.
+    SevenZipErrorEncrypted = 192,
+    /// `cbz::SevenZipError::NotAChain`: A folder whose coder graph is not a tree this build can walk: a coder
+    /// with more than one output, an in-stream fed twice or by nothing, a
+    /// bind pair naming a stream that does not exist, a cycle, or a coder this
+    /// build reads declaring stream counts that are not its own (BCJ2 has four
+    /// inputs, every other coder one).
+    SevenZipErrorNotAChain = 193,
+    /// `cbz::SevenZipError::HeaderNotDecodable`: The header decompressed to something, and it was not a header.
+    SevenZipErrorHeaderNotDecodable = 194,
+    /// `cbz::TarEntryError::NoSuchEntry`: No entry with that index. A caller's bug rather than a file's.
+    TarEntryErrorNoSuchEntry = 195,
+    /// `cbz::TarEntryError::Sparse`: A sparse file (GNU type `S`, or PAX `GNU.sparse.*`).
+    TarEntryErrorSparse = 196,
+    /// `cbz::TarEntryError::MultiVolume`: A multi-volume continuation (GNU type `M`). The fragment that happens
+    /// to be here is not the file.
+    TarEntryErrorMultiVolume = 197,
+    /// `cbz::TarEntryError::NotAFile`: An entry that holds no file data: a directory, a link, a device node,
+    /// or a type flag this build does not know.
+    TarEntryErrorNotAFile = 198,
+    /// `cbz::TarEntryError::Truncated`: The archive ends before the entry's declared size.
+    TarEntryErrorTruncated = 199,
+    /// `cbz::TarError::NotATar`: The first header carries no `ustar` magic, or the file is shorter than
+    /// one header block.
+    TarErrorNotATar = 200,
+    /// `cbz::TarError::TooManyEntries`: Past `Limits::max_entries`.
+    TarErrorTooManyEntries = 201,
+    /// `cbz::ZipEntryError::NoSuchEntry`: No entry with that index. A caller's bug rather than a file's.
+    ZipEntryErrorNoSuchEntry = 202,
+    /// `cbz::ZipEntryError::Encrypted`: General-purpose bit 0. ZipCrypto and the AES extensions are non-goals.
+    ZipEntryErrorEncrypted = 203,
+    /// `cbz::ZipEntryError::UnsupportedMethod`: A compression method other than stored or deflated, named — or method
+    /// 14, 12 or 93 through `Archive::read`, which carries no decoder for
+    /// any of them, and 12 or 93 through `Archive::read_with`, whose
+    /// decoder is LZMA's alone.
+    ZipEntryErrorUnsupportedMethod = 204,
+    /// `cbz::ZipEntryError::LzmaHeader`: A method-14 entry whose APPNOTE 5.8.8 header is not one an LZMA
+    /// decoder can start from: shorter than its nine bytes, a properties size
+    /// other than five, or a `lc`/`lp`/`pb` byte outside the range the format
+    /// can encode (or, from the decoder, one whose `lc + lp` is past 4).
+    ZipEntryErrorLzmaHeader = 205,
+    /// `cbz::ZipEntryError::NoChecksum`: The archive recorded no CRC for this entry that could be found, so
+    /// there is nothing to check the bytes against and they are not handed
+    /// back unchecked.
+    ZipEntryErrorNoChecksum = 206,
+    /// `cbz::ZipEntryError::LocalHeaderLost`: The local file header the directory pointed at is not there.
+    ZipEntryErrorLocalHeaderLost = 207,
+    /// `cbz::ZipEntryError::Truncated`: The entry's data runs past the end of the archive, or its deflate
+    /// stream ended in the middle of a block.
+    ZipEntryErrorTruncated = 208,
+    /// `cbz::ZipEntryError::Corrupt`: The deflate stream was structurally invalid.
+    ZipEntryErrorCorrupt = 209,
+    /// `cbz::ZipEntryError::UnsupportedFeature`: A method-12 or method-93 stream asking for a feature of its own format
+    /// that the decoder handed to `Archive::read_coded` refuses by name —
+    /// see `MethodFeature`.
+    ZipEntryErrorUnsupportedFeature = 210,
+    /// `cbz::ZipEntryError::OversizedStream`: The stream had more to give than the entry's declared uncompressed
+    /// size. The declaration is what bounded the decode, so the excess is
+    /// evidence the declaration was a lie rather than a size to allocate for.
+    ZipEntryErrorOversizedStream = 211,
+    /// `cbz::ZipEntryError::SizeMismatch`: What came out is not the length that was declared.
+    ZipEntryErrorSizeMismatch = 212,
+    /// `cbz::ZipEntryError::ChecksumMismatch`: The CRC-32 of the data is not the one the archive recorded. **The
+    /// entry is refused, not warned about**: this is the only check that will
+    /// ever be made on bytes gap 29's design passes through untouched.
+    ZipEntryErrorChecksumMismatch = 213,
+    /// `cbz::ZipEntryError::EntryTooLarge`: The entry's declared size is at or past `Limits::max_entry_bytes`, so
+    /// it was refused before anything was inflated. Per-entry, and not the
+    /// archive's total.
+    ZipEntryErrorEntryTooLarge = 214,
+    /// `cbz::ZipEntryError::ArchiveBudgetSpent`: `Limits::max_inflated_total` is spent. The archive's total, which a
+    /// per-entry cap is not.
+    ZipEntryErrorArchiveBudgetSpent = 215,
+    /// `cbz::ZipError::NotAZip`: Not a ZIP at all: no end-of-central-directory record and no local file
+    /// header anywhere in the bytes.
+    ZipErrorNotAZip = 216,
+    /// `cbz::ZipError::Damaged`: ZIP structure is present and nothing could be recovered from it.
+    ZipErrorDamaged = 217,
+    /// `cbz::ZipError::MultiDisk`: Spanned or multi-disk. A disk number other than zero refuses the
+    /// archive rather than reading the fragment that happens to be here.
+    ZipErrorMultiDisk = 218,
+    /// `cbz::ZipError::Zip64OutOfBounds`: A Zip64 locator or record declares a size or offset the archive cannot
+    /// contain, or one this platform's `usize` cannot hold.
+    ZipErrorZip64OutOfBounds = 219,
+    /// `cbz::ZipError::TooManyEntries`: More entries than `Limits::max_entries`. The archive is refused
+    /// rather than truncated to the cap: a truncated entry list is a document
+    /// with pages missing from the end and nothing saying so.
+    ZipErrorTooManyEntries = 220,
+    /// `epub::obfuscation::KeyDefect::NoIdentifier`: The package document has no unique identifier, so §4.4.3's key has no
+    /// input at all.
+    KeyDefectNoIdentifier = 221,
+    /// `epub::obfuscation::KeyDefect::IdentifierIsNotAUuid`: The unique identifier is not a UUID, which Adobe's algorithm requires
+    /// and OCF's does not.
+    KeyDefectIdentifierIsNotAUuid = 222,
+    /// `epub::ocf::PathDefect::Empty`: Nothing, or nothing left after resolution.
+    PathDefectEmpty = 223,
+    /// `epub::ocf::PathDefect::TooLong`: Past `super::MAX_OCF_PATH_LEN`.
+    PathDefectTooLong = 224,
+    /// `epub::ocf::PathDefect::Absolute`: A leading `/`. §4.2.3's paths are relative to the container root and a
+    /// container has no absolute one.
+    PathDefectAbsolute = 225,
+    /// `epub::ocf::PathDefect::Scheme`: The first segment carries a `:`, which is how a scheme is spelled — an
+    /// `http:` or a `data:` reference names something outside the container,
+    /// and this engine performs no I/O of any kind.
+    PathDefectScheme = 226,
+    /// `epub::ocf::PathDefect::ClimbsOut`: A `..` that climbs above the container root.
+    PathDefectClimbsOut = 227,
+    /// `epub::ocf::PathDefect::EmptySegment`: An empty segment: `a//b`, or a trailing `/` naming a directory.
+    PathDefectEmptySegment = 228,
+    /// `epub::ocf::PathDefect::RestrictedCharacter`: One of §4.2.3's forbidden characters: `" * : < > ? \ |`, a C0 or C1
+    /// control, `DEL`, a `.` as a name's last character, or a `/` that arrived
+    /// by percent-escape and would otherwise become a separator after the fact.
+    PathDefectRestrictedCharacter = 229,
+    /// `epub::package::FallbackDefect::NoFallback`: The item is not a content document and names no `fallback`.
+    FallbackDefectNoFallback = 230,
+    /// `epub::package::FallbackDefect::Unresolved`: A `fallback` names an `id` the manifest does not hold.
+    FallbackDefectUnresolved = 231,
+    /// `epub::package::FallbackDefect::Cyclic`: The chain revisits an item it has already been through.
+    FallbackDefectCyclic = 232,
+    /// `epub::package::FallbackDefect::TooDeep`: The chain is longer than `MAX_EPUB_FALLBACK_DEPTH`.
+    FallbackDefectTooDeep = 233,
+    /// `xps::opc::PackageDefect::Missing`: No part of that name — or the name was truncated by the archive reader,
+    /// which makes it a different name from the one the package holds.
+    XpsOpcPackageDefectMissing = 234,
+    /// `xps::opc::PackageDefect::Entry`: The archive refused the entry: encrypted, a checksum failure, a
+    /// truncation, a method OPC 7.3.6 forbids anyway.
+    XpsOpcPackageDefectEntry = 235,
+    /// `xps::opc::PackageDefect::Unreadable`: The bytes are not the markup this part must hold.
+    XpsOpcPackageDefectUnreadable = 236,
+    /// `xps::opc::PackageProblem::Interleaved`: Pieces (7.2.4) that do not assemble into a part: a piece number missing
+    /// or repeated, no `.last` piece or one that is not the highest, a number
+    /// with a leading zero, a piece name that is not one, or a part stored
+    /// both whole and in pieces. Refused rather than half-assembled, since the
+    /// package does not determine the part's bytes. An interleaved package
+    /// whose pieces **do** assemble is read — see the module's header.
+    PackageProblemInterleaved = 237,
+    /// `xps::opc::PackageProblem::InvalidPartName`: An item that is not a part name and is not the content-types item.
+    PackageProblemInvalidPartName = 238,
+    /// `xps::opc::PackageProblem::AmbiguousPartNames`: 6.2.2.3: two names equal under ASCII case folding, or one derivable from
+    /// another. Refused rather than resolved to whichever came first, because
+    /// "whichever came first" is directory order.
+    PackageProblemAmbiguousPartNames = 239,
+    /// `xps::opc::PackageProblem::TooManyParts`: More parts than the cap allows.
+    PackageProblemTooManyParts = 240,
     // </projected statuses>
 }
 

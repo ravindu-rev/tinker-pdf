@@ -1,0 +1,51 @@
+[437.1{}, 437.0{object 441}, 437.0{object 441}, 437.0{object 441}, 437.0{object 441}, 437.0{object 441}, 437.0{object 441}, 437.0{object 441}]
+[442.0{"R0", "http://schemas.microsoft.com/xps/2005/06/fixedrepresentation", "/Sequence.fdseq", false}]
+"Sequence.fdseq"
+<200:3eb34aa3b2fbeca1>
+"application/vnd.ms-package.xps-fixeddocumentsequence+xml"
+["no part of that name", 439.0{}]
+"application/vnd.ms-package.xps-fixeddocumentsequence+xml"
+"/Documents/1/FixedDocument.fdoc"
+true
+435.0{<6533:add7e121cfe37d4d>, object 337}
+object 388
+true
+2
+2
+7
+[object 441, object 441, object 441, object 441, object 441, object 441, object 441]
+["the package has more parts than one is read to", 440.3]
+"fdseq"
+"/sequence.fdseq"
+object 441
+none
+none
+object 436
+object 441
+["the part is not the markup it must be", 439.2{}]
+"t11\xc3\xa9"
+"application/vnd.ms-package.xps-fixeddocument+xml"
+"application/vnd.ms-package.xps-fixeddocumentsequence+xml"
+"application/vnd.ms-package.xps-fixedpage+xml"
+15
+1048576
+2097152
+4096
+8192
+16
+8388608
+8
+"http://schemas.openxps.org/oxps/v1.0/fixedrepresentation"
+"http://schemas.openxps.org/oxps/v1.0"
+"http://schemas.openxps.org/oxps/v1.0/required-resource"
+r3fe8000000000000
+"http://schemas.microsoft.com/xps/2005/06/fixedrepresentation"
+"http://schemas.microsoft.com/xps/2005/06"
+"http://schemas.microsoft.com/xps/2005/06/required-resource"
+"[Content_Types].xml"
+"http://schemas.openxmlformats.org/package/2006/content-types"
+"_rels/.rels"
+"/_rels/.rels"
+"/"
+"http://schemas.openxmlformats.org/package/2006/relationships"
+[389.0{"[Content_Types].xml", 393.0{}, 3824506259, 564, 564, false, false, 0, 0}, 389.0{"_rels/.rels", 393.0{}, 2007225948, 260, 260, false, false, 613, 1}, 389.0{"Sequence.fdseq", 393.0{}, 2517719507, 200, 200, false, false, 914, 2}, 389.0{"Documents/1/FixedDocument.fdoc", 393.0{}, 4041541025, 201, 201, false, false, 1158, 3}, 389.0{"Documents/1/Pages/1.fpage", 393.0{}, 3804501398, 680, 680, false, false, 1419, 4}, 389.0{"Documents/1/Pages/2.fpage", 393.0{}, 2291094309, 395, 395, false, false, 2154, 5}, 38... <698:471927b5cd26e03f>

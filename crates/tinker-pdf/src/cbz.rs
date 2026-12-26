@@ -98,23 +98,31 @@ use tinker_pdf_filters::{
 use tinker_pdf_zip::{Archive, ArchiveError};
 
 pub use tinker_pdf_archive::tar::{
-    limits as tar_limits, EntryError as TarEntryError, Error as TarError, Limits as TarLimits,
-    Warning as TarWarning,
+    limits as tar_limits, Archive as TarArchive, Entry as TarEntry, EntryError as TarEntryError,
+    Error as TarError, Kind as TarKind, Limits as TarLimits, Warning as TarWarning,
 };
 
 pub use tinker_pdf_archive::sevenz::{
-    limits as sevenz_limits, EntryError as SevenZipEntryError, Error as SevenZipError,
+    limits as sevenz_limits, Archive as SevenZipArchive, Entry as SevenZipEntry,
+    EntryError as SevenZipEntryError, Error as SevenZipError, Kind as SevenZipKind,
     Limits as SevenZipLimits, Warning as SevenZipWarning,
 };
 
+/// What a 7z's coder refuses a folder with, which a
+/// [`SevenZipEntryError`] carries.
+pub use tinker_pdf_archive::{
+    bzip2::Error as Bzip2Error, lzma::Error as LzmaError, ppmd::Error as PpmdError,
+};
+
 pub use tinker_pdf_archive::rar::{
-    limits as rar_limits, EntryError as RarEntryError, Error as RarError, Limits as RarLimits,
-    Warning as RarWarning,
+    limits as rar_limits, Archive as RarArchive, Entry as RarEntry, EntryError as RarEntryError,
+    Error as RarError, Kind as RarKind, Limits as RarLimits, Warning as RarWarning,
 };
 
 pub use tinker_pdf_zip::{
-    limits as zip_limits, EntryError as ZipEntryError, InflateWarning, Limits as ZipLimits,
-    MethodFeature as ZipMethodFeature, Warning as ZipWarning,
+    limits as zip_limits, Archive as ZipArchive, ArchiveError as ZipError, Entry as ZipEntry,
+    EntryError as ZipEntryError, InflateWarning, Limits as ZipLimits, Method as ZipMethod,
+    MethodFeature as ZipMethodFeature, Route as ZipRoute, Warning as ZipWarning,
 };
 
 pub mod comic_info;
@@ -1600,10 +1608,7 @@ impl<'a> Reader<'a> {
     fn read(&mut self, index: usize) -> Result<Cow<'a, [u8]>, PageDefect> {
         match self {
             Reader::Zip(archive) => read_entry(archive, index).map_err(PageDefect::EntryRefused),
-            Reader::Tar(archive) => archive
-                .read(index)
-                .map(Cow::Borrowed)
-                .map_err(PageDefect::TarEntryRefused),
+            Reader::Tar(archive) => archive.read(index).map_err(PageDefect::TarEntryRefused),
             // `Cow::Owned`, and it is the only arm that is: a solid block is
             // many files in one stream. The reader caches the block it last
             // decompressed, so a whole comic out of one block decompresses
@@ -1849,8 +1854,9 @@ pub fn synthesise(
     }
 }
 
-/// Opens a RAR, mapping the reader's refusals onto this one's (tier 4,
-/// W-ARCHIVE milestone 4).
+/// Opens a RAR over bytes lent to it, or its own where they are handed over,
+/// mapping the reader's refusals onto this one's (tier 4, W-ARCHIVE
+/// milestone 4).
 ///
 /// # Errors
 /// [`ArchiveRefusal::NotAZip`] for a file with no RAR signature **and for a
@@ -1865,7 +1871,7 @@ pub fn synthesise(
 /// no RAR 4 decoder — WinRAR 7.20 on this machine cannot produce a RAR 4, so
 /// one would have no first-party fixture to be held to (ruling 13).
 pub fn open_rar<'a>(
-    bytes: &'a [u8],
+    bytes: impl Into<Cow<'a, [u8]>>,
     limits: &RarLimits,
 ) -> Result<rar::Archive<'a>, ArchiveRefusal> {
     rar::Archive::open(bytes, limits).map_err(|e| match e {
@@ -1888,8 +1894,9 @@ pub fn pages_from_rar(
     pages_from_reader(Reader::Rar(archive), limits)
 }
 
-/// Opens a 7z, mapping the reader's refusals onto this one's (tier 4,
-/// W-ARCHIVE milestone 3).
+/// Opens a 7z over bytes lent to it, or its own where they are handed over,
+/// mapping the reader's refusals onto this one's (tier 4, W-ARCHIVE
+/// milestone 3).
 ///
 /// # Errors
 /// [`ArchiveRefusal::NotAZip`] for a file with no 7z signature,
@@ -1903,7 +1910,7 @@ pub fn pages_from_rar(
 /// it `Damaged` would tell a host the file is broken when it is fine and only
 /// this engine is short.
 pub fn open_sevenz<'a>(
-    bytes: &'a [u8],
+    bytes: impl Into<Cow<'a, [u8]>>,
     limits: &SevenZipLimits,
 ) -> Result<sevenz::Archive<'a>, ArchiveRefusal> {
     sevenz::Archive::open(bytes, limits).map_err(|e| match e {
@@ -1931,8 +1938,9 @@ pub fn pages_from_sevenz(
     pages_from_reader(Reader::SevenZip(archive), limits)
 }
 
-/// Opens a tar, mapping the reader's two refusals onto this one's (tier 4,
-/// W-ARCHIVE milestone 2).
+/// Opens a tar over bytes lent to it, or its own where they are handed over,
+/// mapping the reader's two refusals onto this one's (tier 4, W-ARCHIVE
+/// milestone 2).
 ///
 /// # Errors
 /// [`ArchiveRefusal::NotAZip`] for a file with no `ustar` magic -- the name is
@@ -1940,7 +1948,7 @@ pub fn pages_from_sevenz(
 /// support rather than about ZIP -- and [`ArchiveRefusal::TooLarge`] past
 /// [`TarLimits::max_entries`].
 pub fn open_tar<'a>(
-    bytes: &'a [u8],
+    bytes: impl Into<Cow<'a, [u8]>>,
     limits: &TarLimits,
 ) -> Result<tar::Archive<'a>, ArchiveRefusal> {
     tar::Archive::open(bytes, limits).map_err(|e| match e {
@@ -1965,7 +1973,8 @@ pub fn pages_from_tar(
     pages_from_reader(Reader::Tar(archive), limits)
 }
 
-/// Opens the archive, once, mapping the reader's refusals onto this one's.
+/// Opens the archive, once, over bytes lent to it, or its own where they are
+/// handed over, mapping the reader's refusals onto this one's.
 ///
 /// Split out of [`synthesise`] so `Document::open` can open a ZIP **once** and
 /// then decide what it is: milestone 3's exit criterion is that the sniff and
@@ -1975,7 +1984,7 @@ pub fn pages_from_tar(
 /// # Errors
 /// [`ArchiveRefusal`], one variant per refusal the archive reader made.
 pub fn open_archive<'a>(
-    bytes: &'a [u8],
+    bytes: impl Into<Cow<'a, [u8]>>,
     limits: &ZipLimits,
 ) -> Result<Archive<'a>, ArchiveRefusal> {
     Archive::open(bytes, limits).map_err(|e| match e {

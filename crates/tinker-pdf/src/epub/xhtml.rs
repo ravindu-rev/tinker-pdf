@@ -1051,6 +1051,7 @@ pub fn read_markup_or_html(bytes: &[u8], limits: &XmlLimits) -> Dom {
 /// text is kept, in the deepest element the cap allows, and
 /// [`MarkupDefect::TooDeep`] says so.
 #[must_use]
+#[doc(hidden)]
 pub fn from_html(document: &tinker_pdf_xml::html::Document, limits: &XmlLimits) -> Dom {
     use tinker_pdf_xml::html::NodeData;
 

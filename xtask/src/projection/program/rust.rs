@@ -120,6 +120,7 @@ impl Rust<'_> {
         let mut lines = Vec::new();
         let mut lent = Vec::new();
         let mut changed = Vec::new();
+        let mut kept = Vec::new();
         let mut take = |own: &str, how: Taken, made: (&str, &str), one: &Expr<'_>| {
             let (make, lend) = made;
             if let What::Function(_, answer) = &one.what {
@@ -134,7 +135,12 @@ impl Rust<'_> {
             }
             if let Some((ty, optional)) = object(&one.is, self.plan) {
                 let one = self.lent(one);
-                let (line, given) = held(own, ty, Door::of(how, ty.clone), optional, &one);
+                let door = Door::of(how, ty.clone);
+                let (line, given) = held(own, ty, door, optional, &one);
+                let is_copy = door == Door::Cloned || door == Door::Lent && ty.clone;
+                if !is_copy {
+                    kept.push(line.clone());
+                }
                 lines.push((own.to_string(), vec![line]));
                 lent.push(if optional {
                     lent_option(&given, lend)
@@ -164,7 +170,12 @@ impl Rust<'_> {
         }
         let (before, answer) = answered(call, &lent, &changed, "refused(error, cx)", "{}");
         let answer = shared(call, answer);
-        let lines = [arranged(call, lines), before].concat();
+        // What another is made of may ask the object the call holds or uses
+        // up, so that is taken last, but where the others are made by it.
+        let first = call.names.is_some() || !call.tables.is_empty();
+        let is_first = |line: &String| first || !kept.contains(line);
+        let (lines, last): (Vec<_>, Vec<_>) = arranged(call, lines).into_iter().partition(is_first);
+        let lines = [lines, last, before].concat();
         format!(
             "|cx| {{ {} Ok(Take::take({answer}, cx)) }}",
             lines.join(" ")

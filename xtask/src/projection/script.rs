@@ -838,9 +838,11 @@ impl<'a> Reader<'a> {
             .ok_or_else(|| format!("no `{path}` is known"))?;
         let ty = self.plan.types.get(owner);
         let ty = ty.ok_or_else(|| format!("no area has `{path}`"))?;
-        if arm == "default" && ty.default {
-            self.want("(")?;
-            self.want(")")?;
+        if (arm == "default" || arm == "DEFAULT") && ty.default {
+            if arm == "default" {
+                self.want("(")?;
+                self.want(")")?;
+            }
             return Ok(Expr {
                 is: Is::Type(ty.path.clone()),
                 what: What::Struct(ty, Vec::new(), true),

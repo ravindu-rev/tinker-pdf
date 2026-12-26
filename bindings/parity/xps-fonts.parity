@@ -1,0 +1,6 @@
+# A page description's obfuscated fonts, by the names their keys are of.
+let part = xps::opc::PartName::from_absolute("/Resources/0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9.odttf")!
+show xps::font::obfuscation_key(part)
+show xps::font::deobfuscate(part, b"thirty-two bytes and a few more of them")
+show xps::font::font_uri("/Resources/a.ttc#1")
+rest

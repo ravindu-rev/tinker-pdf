@@ -28,6 +28,13 @@ var projected = []struct {
 	{"counted", counted},
 	{"text-structure", textStructure},
 	{"ocr-layer", ocrLayer},
+	{"archive-report", archiveReport},
+	{"epub-package", epubPackage},
+	{"epub-markup", epubMarkup},
+	{"epub-faces", epubFaces},
+	{"xps-package", xpsPackage},
+	{"xps-fonts", xpsFonts},
+	{"comic-archives", comicArchives},
 }
 
 func firstValues(out *shown) {
@@ -4433,5 +4440,1172 @@ func ocrLayer(out *shown) {
 	{
 		v := givenSaved(editor_)
 		out.line(showBytes(v))
+	}
+}
+
+func archiveReport(out *shown) {
+	book_ := givenOpen(file("testdata/formats/book.epub"))
+	_ = book_
+	defer book_.Close()
+	report_ := got(book_.Archive())
+	_ = report_
+	defer report_.Close()
+	{
+		v := got(report_.Pages())
+		out.line(showList(v, func(v PageOrigin) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(report_.BookCost())
+		out.line(showOption(v, func(v BookCost) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(got(givenOpen(file("testdata/formats/pages.xps")).Archive()).XpsDialect())
+		out.line(showOption(v, func(v Dialect) string { return showArm(347, int(v)) }))
+	}
+	comic_ := givenOpen(file("testdata/formats/comic.cbz"))
+	_ = comic_
+	defer comic_.Close()
+	info_ := got(got(comic_.Archive()).ComicInfo())
+	_ = info_
+	defer info_.Close()
+	{
+		v := got(info_.Title())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(givenOpen(file("testdata/simple-text.pdf")).Archive())
+		out.line(showNilable(v, v == nil, func(v *ArchiveReport) string { return showObject(337) }))
+	}
+	{
+		v := got(BookLayoutSanitised([2]float64{float64(1.0), float64(100000.0)}, float64(0.0)))
+		out.line(showParts(got(ShowValue(v.V0)), showList(v.V1, func(v BookOptionDefect) string { return showArm(399, int(v)) })))
+	}
+	{
+		v := got(info_.InfoEntries())
+		out.line(showList(v, func(v Tuple2[[]byte, string]) string { return showParts(showBytes(v.V0), showText(v.V1)) }))
+	}
+	{
+		v := got(info_.IsEmpty())
+		out.line(showBool(v))
+	}
+	{
+		v := got(info_.Number())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(info_.Penciller())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(info_.Series())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(info_.Summary())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(info_.Writer())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(report_.HostTally())
+		out.line(showOption(v, func(v HostTally) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(report_.Layout())
+		out.line(showOption(v, func(v BookLayout) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(report_.ParsedParts())
+		out.line(showUint(v))
+	}
+	{
+		v := got(report_.SynthesisedBytes())
+		out.line(showUint(v))
+	}
+	{
+		v := got(report_.Warnings())
+		out.line(showList(v, func(v ArchiveWarning) string { return got(ShowValue(v)) }))
+	}
+	for _, one_ := range []Container{ContainerZip, ContainerRar, ContainerSevenZip, ContainerTar} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(345, int(v)))
+		}
+	}
+	for _, one_ := range []Dialect{DialectXps1, DialectOpenXps} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(347, int(v)))
+		}
+		{
+			v := got(one_.FixedRepresentation())
+			out.line(showText(v))
+		}
+		{
+			v := got(one_.Namespace())
+			out.line(showText(v))
+		}
+		{
+			v := got(one_.RequiredResource())
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []XmlWarning{XmlWarningUtf16WithoutByteOrderMark, XmlWarningEncodingDeclarationIgnored, XmlWarningPrefixUndeclared, XmlWarningDoubleHyphenInComment, XmlWarningCdataCloseInContent, XmlWarningExternalIdentifierNotAllowed, XmlWarningUnmappedByte} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(358, int(v)))
+		}
+	}
+	_ = got(ComicInfoDefault())
+	out.line(showObject(343))
+}
+
+func epubPackage(out *shown) {
+	archive_ := got(CbzOpenArchive(file("testdata/formats/book.epub"), got(DefaultZipLimits())))
+	_ = archive_
+	defer archive_.Close()
+	{
+		v := got(EpubOcfIsContainer(archive_))
+		out.line(showBool(v))
+	}
+	book_ := got(OcfOpen(archive_, got(DefaultEpubLimits())))
+	_ = book_
+	defer book_.Close()
+	{
+		v := got(book_.Items())
+		out.line(showList(v, func(v EpubOcfItem) string { return got(ShowValue(v)) }))
+	}
+	root_ := got(book_.DefaultRendition())
+	_ = root_
+	{
+		v := root_
+		out.line(got(ShowValue(v)))
+	}
+	source_ := got(book_.Read(root_.Index))
+	_ = source_
+	package_ := got(EpubPackageParse(source_, root_.Path, got(DefaultEpubLimits())))
+	_ = package_
+	defer package_.Close()
+	{
+		v := got(package_.Title())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(package_.Items())
+		out.line(showList(v, func(v EpubPackageItem) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(package_.Spine())
+		out.line(showList(v, func(v SpineItem) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(EpubNavFromNavigationDocument(got(EpubXhtmlRead(got(book_.Read((*got(book_.IndexOf("EPUB/nav.xhtml"))))), got(DefaultXmlLimits())))))
+		out.line(showList(v, func(v NavEntry) string { return got(ShowValue(v)) }))
+	}
+	made_ := got(EpubSynthesise(book_, package_, got(DefaultEpubLimits()), got(DefaultBookLayout())))
+	_ = made_
+	{
+		v := got(made_.V1.Pages())
+		out.line(showList(v, func(v PageOrigin) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(EpubRoute(archive_, got(DefaultEpubLimits()), got(DefaultBookLayout())))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(EpubRoute(got(CbzOpenArchive(file("testdata/formats/comic.cbz"), got(DefaultZipLimits()))), got(DefaultEpubLimits()), got(DefaultBookLayout())))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(EpubOcfResolveReference("EPUB/one.xhtml", "../two.xhtml", got(DefaultEpubLimits())))
+		out.line(showText(v))
+	}
+	out.fails(func() error {
+		_, err := EpubOcfResolveReference("EPUB/one.xhtml", "../../up", got(DefaultEpubLimits()))
+		return err
+	}, func(v any) string { return showArm(412, int(v.(PathDefect))) })
+	{
+		v := got(EpubObfuscationIdpfKey("urn:uuid:1"))
+		out.line(showBytes(v))
+	}
+	out.fails(func() error { _, err := EpubObfuscationAdobeKey("no uuid"); return err }, func(v any) string { return showArm(404, int(v.(KeyDefect))) })
+	{
+		v := got(EpubObfuscationDeobfuscate(ObfuscationIdpf, "id", []byte("\x74\x77\x65\x6c\x76\x65\x20\x62\x79\x74\x65\x73")))
+		out.line(showBytes(v))
+	}
+	said_ := got(EpubOcfParseEncryption([]byte("\x3c\x65\x6e\x63\x72\x79\x70\x74\x69\x6f\x6e\x20\x78\x6d\x6c\x6e\x73\x3d\x22\x75\x72\x6e\x3a\x6f\x61\x73\x69\x73\x3a\x6e\x61\x6d\x65\x73\x3a\x74\x63\x3a\x6f\x70\x65\x6e\x64\x6f\x63\x75\x6d\x65\x6e\x74\x3a\x78\x6d\x6c\x6e\x73\x3a\x63\x6f\x6e\x74\x61\x69\x6e\x65\x72\x22\x2f\x3e"), got(DefaultEpubLimits())))
+	_ = said_
+	defer said_.Close()
+	_ = got(book_.Archive())
+	out.line(showObject(388))
+	out.tries(func() (string, error) {
+		v, err := book_.Encryption()
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(405), nil
+	}, func(v any) string { return showArm(55, int(v.(ArchiveRefusal))) })
+	{
+		v := got(book_.Warnings())
+		out.line(showList(v, func(v OcfWarning) string { return got(ShowValue(v)) }))
+	}
+	out.tries(func() (string, error) {
+		v, err := package_.ContentDocument(EpubPackageItem{Id: "t2\u00e9", Href: "t3\u00e9", Path: nil, MediaType: "t5\u00e9", Core: nil, Properties: []string{"t8\u00e9", "t9\u00e9"}, Fallback: nil})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return got(ShowValue(v)), nil
+	}, func(v any) string { return showArm(417, int(v.(FallbackDefect))) })
+	{
+		v := got(package_.CoverImage())
+		out.line(showOption(v, func(v EpubPackageItem) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(package_.Creator())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(package_.Defects())
+		out.line(showList(v, func(v EpubPackagePackageDefect) string { return showArm(420, int(v)) }))
+	}
+	{
+		v := got(package_.ItemById("t11\u00e9"))
+		out.line(showOption(v, func(v EpubPackageItem) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(package_.Language())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(package_.Nav())
+		out.line(showOption(v, func(v EpubPackageItem) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(package_.Path())
+		out.line(showText(v))
+	}
+	{
+		v := got(package_.RenditionLayout())
+		out.line(showArm(423, int(v)))
+	}
+	{
+		v := got(package_.RightToLeft())
+		out.line(showBool(v))
+	}
+	{
+		v := got(package_.Toc())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(package_.Unimplemented())
+		out.line(showList(v, func(v Tuple2[Property, uint32]) string { return showParts(showArm(422, int(v.V0)), showUint(v.V1)) }))
+	}
+	{
+		v := got(package_.UniqueIdentifier())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(package_.Version())
+		out.line(showArm(421, int(v)))
+	}
+	{
+		v := got(said_.Entries())
+		out.line(showList(v, func(v Obfuscated) string { return got(ShowValue(v)) }))
+	}
+	for _, one_ := range []Reserved{ReservedContainer, ReservedEncryption, ReservedManifest, ReservedMetadata, ReservedRights, ReservedSignatures} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(413, int(v)))
+		}
+	}
+	{
+		v := got(ReservedFromItem("t1\u00e9"))
+		out.line(showOption(v, func(v Reserved) string { return showArm(413, int(v)) }))
+	}
+	for _, one_ := range []RootfileRef{RootfileRef{FullPath: "t1\u00e9", MediaType: "t2\u00e9"}, RootfileRef{FullPath: "t3\u00e9", MediaType: "t4\u00e9"}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []CoreMediaType{CoreMediaTypeXhtml, CoreMediaTypeSvg, CoreMediaTypeCss, CoreMediaTypeGif, CoreMediaTypeJpeg, CoreMediaTypePng, CoreMediaTypeWebP, CoreMediaTypeMp3, CoreMediaTypeMp4Audio, CoreMediaTypeOggOpus, CoreMediaTypeTrueType, CoreMediaTypeOpenType, CoreMediaTypeWoff, CoreMediaTypeWoff2, CoreMediaTypeJavaScript, CoreMediaTypeNcx, CoreMediaTypeSmil, CoreMediaTypePls} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(416, int(v)))
+		}
+		{
+			v := got(one_.ContentDocument())
+			out.line(showBool(v))
+		}
+	}
+	{
+		v := got(CoreMediaTypeFromMediaType("t1\u00e9"))
+		out.line(showOption(v, func(v CoreMediaType) string { return showArm(416, int(v)) }))
+	}
+	for _, one_ := range []EpubPackageItem{EpubPackageItem{Id: "t1\u00e9", Href: "t2\u00e9", Path: ptr("t4\u00e9"), MediaType: "t5\u00e9", Core: ptr(CoreMediaTypeXhtml), Properties: []string{"t9\u00e9", "t10\u00e9"}, Fallback: ptr("t12\u00e9")}, EpubPackageItem{Id: "t13\u00e9", Href: "t14\u00e9", Path: nil, MediaType: "t16\u00e9", Core: nil, Properties: []string{"t19\u00e9", "t20\u00e9"}, Fallback: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Has(PropertyMathMl))
+			out.line(showBool(v))
+		}
+	}
+	for _, one_ := range []PackageVersion{PackageVersionEpub2, PackageVersionEpub3} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(421, int(v)))
+		}
+	}
+	{
+		v := got(PackageVersionFromAttribute("t1\u00e9"))
+		out.line(showOption(v, func(v PackageVersion) string { return showArm(421, int(v)) }))
+	}
+	for _, one_ := range []Property{PropertyCoverImage, PropertyMathMl, PropertyNav, PropertyRemoteResources, PropertyScripted, PropertySvg, PropertySwitch} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(422, int(v)))
+		}
+	}
+	{
+		v := got(PropertyFromToken("t1\u00e9"))
+		out.line(showOption(v, func(v Property) string { return showArm(422, int(v)) }))
+	}
+	for _, one_ := range []RenditionLayout{RenditionLayoutReflowable, RenditionLayoutPrePaginated} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(423, int(v)))
+		}
+	}
+	{
+		v := got(RenditionLayoutFromItemrefProperty("t1\u00e9"))
+		out.line(showOption(v, func(v RenditionLayout) string { return showArm(423, int(v)) }))
+	}
+	{
+		v := got(RenditionLayoutFromProperty("t2\u00e9"))
+		out.line(showOption(v, func(v RenditionLayout) string { return showArm(423, int(v)) }))
+	}
+	for _, one_ := range []SpineItem{SpineItem{Idref: "t1\u00e9", Linear: false, Properties: []string{"t4\u00e9", "t5\u00e9"}}, SpineItem{Idref: "t6\u00e9", Linear: true, Properties: []string{"t9\u00e9", "t10\u00e9"}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Layout(RenditionLayoutPrePaginated))
+			out.line(showArm(423, int(v)))
+		}
+	}
+	{
+		v := got(EpubNavFromNcx([]byte("\x01\x00\xff"), XmlLimits{MaxDepth: uint64(3), MaxAttributes: uint64(4), MaxNameLen: uint64(5), MaxTokens: uint64(6)}))
+		out.line(showList(v, func(v NavEntry) string { return got(ShowValue(v)) }))
+	}
+	_ = got(EpubOcfEncryptionDefault())
+	out.line(showObject(405))
+	out.tries(func() (string, error) {
+		v, err := EpubOcfParseContainer([]byte("\x07\x00\xff"), XmlLimits{MaxDepth: uint64(9), MaxAttributes: uint64(10), MaxNameLen: uint64(11), MaxTokens: uint64(12)})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showList(v, func(v RootfileRef) string { return got(ShowValue(v)) }), nil
+	}, func(v any) string { return showArm(55, int(v.(ArchiveRefusal))) })
+	{
+		v := EpubDefaultFontSize()
+		out.line(showReal(v))
+	}
+	{
+		v := got(EpubDefaultPage())
+		out.line(showParts(showReal(v[0]), showReal(v[1])))
+	}
+	{
+		v := EpubMaxEpubFallbackDepth()
+		out.line(showUint(v))
+	}
+	{
+		v := EpubMaxEpubManifestItems()
+		out.line(showUint(v))
+	}
+	{
+		v := EpubMaxEpubSpineItems()
+		out.line(showUint(v))
+	}
+	{
+		v := EpubMaxOcfPathLen()
+		out.line(showUint(v))
+	}
+	{
+		v := EpubMaxPageSide()
+		out.line(showReal(v))
+	}
+	{
+		v := EpubPageMargin()
+		out.line(showReal(v))
+	}
+	{
+		v := EpubNavMaxNavDepth()
+		out.line(showUint(v))
+	}
+	{
+		v := EpubNavMaxNavSiblings()
+		out.line(showUint(v))
+	}
+	{
+		v := EpubNavNcxNamespace()
+		out.line(showText(v))
+	}
+	{
+		v := EpubObfuscationAdobeLength()
+		out.line(showUint(v))
+	}
+	{
+		v := EpubObfuscationIdpfLength()
+		out.line(showUint(v))
+	}
+	{
+		v := EpubOcfAdobeObfuscation()
+		out.line(showText(v))
+	}
+	{
+		v := EpubOcfContainerItem()
+		out.line(showText(v))
+	}
+	{
+		v := EpubOcfContainerNamespace()
+		out.line(showText(v))
+	}
+	{
+		v := EpubOcfEncryptionItem()
+		out.line(showText(v))
+	}
+	{
+		v := EpubOcfIdpfObfuscation()
+		out.line(showText(v))
+	}
+	{
+		v := EpubOcfMetaInf()
+		out.line(showText(v))
+	}
+	{
+		v := EpubOcfMimetypeItem()
+		out.line(showText(v))
+	}
+	{
+		v := EpubOcfOcfMediaType()
+		out.line(showBytes(v))
+	}
+	{
+		v := EpubOcfOcfRoot()
+		out.line(showText(v))
+	}
+	{
+		v := EpubOcfPackageMediaType()
+		out.line(showText(v))
+	}
+	{
+		v := EpubOcfXmlencNamespace()
+		out.line(showText(v))
+	}
+	{
+		v := EpubPackageDcNamespace()
+		out.line(showText(v))
+	}
+	{
+		v := EpubPackageOpfNamespace()
+		out.line(showText(v))
+	}
+}
+
+func epubMarkup(out *shown) {
+	limits_ := got(DefaultXmlLimits())
+	_ = limits_
+	dom_ := got(EpubXhtmlRead([]byte("\x3c\x68\x74\x6d\x6c\x20\x78\x6d\x6c\x6e\x73\x3d\x22\x68\x74\x74\x70\x3a\x2f\x2f\x77\x77\x77\x2e\x77\x33\x2e\x6f\x72\x67\x2f\x31\x39\x39\x39\x2f\x78\x68\x74\x6d\x6c\x22\x3e\x3c\x68\x65\x61\x64\x3e\x3c\x74\x69\x74\x6c\x65\x3e\x4f\x6e\x65\x3c\x2f\x74\x69\x74\x6c\x65\x3e\x3c\x6d\x65\x74\x61\x20\x6e\x61\x6d\x65\x3d\x22\x76\x69\x65\x77\x70\x6f\x72\x74\x22\x20\x63\x6f\x6e\x74\x65\x6e\x74\x3d\x22\x77\x69\x64\x74\x68\x3d\x36\x30\x30\x2c\x68\x65\x69\x67\x68\x74\x3d\x38\x30\x30\x22\x2f\x3e\x3c\x2f\x68\x65\x61\x64\x3e\x3c\x62\x6f\x64\x79\x20\x69\x64\x3d\x22\x62\x22\x3e\x3c\x70\x20\x69\x64\x3d\x22\x70\x22\x3e\x54\x77\x6f\x20\x3c\x65\x6d\x3e\x74\x68\x72\x65\x65\x3c\x2f\x65\x6d\x3e\x3c\x2f\x70\x3e\x3c\x2f\x62\x6f\x64\x79\x3e\x3c\x2f\x68\x74\x6d\x6c\x3e"), limits_))
+	_ = dom_
+	{
+		v := dom_
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(dom_.Title())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(dom_.Viewport())
+		out.line(showOption(v, func(v EpubXhtmlViewport) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(dom_.Contains((*got(dom_.Body())), (*got(dom_.ById("p")))))
+		out.line(showBool(v))
+	}
+	{
+		v := got(EpubXhtmlReadMarkupOrHtml([]byte("\x3c\x70\x3e\x6c\x6f\x6f\x73\x65\x3c\x62\x72\x3e\x65\x6e\x64\x73"), limits_))
+		out.line(got(ShowValue(v)))
+	}
+	out.fails(func() error {
+		_, err := EpubXhtmlRead([]byte("\x3c\x68\x74\x6d\x6c\x3e\x01\x3c\x2f\x68\x74\x6d\x6c\x3e"), limits_)
+		return err
+	}, func(v any) string { return got(ShowValue(v.(XmlError))) })
+	for _, one_ := range []Dom{Dom{Nodes: []EpubXhtmlNode{EpubXhtmlNode{Name: "t3\u00e9", Namespace: nil, Id: nil, Classes: []string{"t7\u00e9", "t8\u00e9"}, Attributes: [][2]string{[2]string{"t11\u00e9", "t12\u00e9"}, [2]string{"t14\u00e9", "t15\u00e9"}}, Parent: nil, Previous: nil, Next: nil, Children: []Child{ChildElement{Value: uint64(21)}, ChildElement{Value: uint64(23)}}, Style: nil, AutoRtl: nil, UserAgent: []string{"t27\u00e9", "t28\u00e9"}, Entry: nil}, EpubXhtmlNode{Name: "t31\u00e9", Namespace: ptr("t33\u00e9"), Id: ptr("t35\u00e9"), Classes: []string{"t37\u00e9", "t38\u00e9"}, Attributes: [][2]string{[2]string{"t41\u00e9", "t42\u00e9"}, [2]string{"t44\u00e9", "t45\u00e9"}}, Parent: ptr(uint64(47)), Previous: ptr(uint64(49)), Next: ptr(uint64(51)), Children: []Child{ChildElement{Value: uint64(54)}, ChildElement{Value: uint64(56)}}, Style: ptr("t58\u00e9"), AutoRtl: ptr(false), UserAgent: []string{"t62\u00e9", "t63\u00e9"}, Entry: ptr("t65\u00e9")}}, Root: ptr(uint64(67)), Defects: []MarkupDefect{MarkupDefectTruncated, MarkupDefectEmpty}, Warnings: []XmlWarning{XmlWarningUtf16WithoutByteOrderMark, XmlWarningEncodingDeclarationIgnored}}, Dom{Nodes: []EpubXhtmlNode{EpubXhtmlNode{Name: "t76\u00e9", Namespace: ptr("t78\u00e9"), Id: ptr("t80\u00e9"), Classes: []string{"t82\u00e9", "t83\u00e9"}, Attributes: [][2]string{[2]string{"t86\u00e9", "t87\u00e9"}, [2]string{"t89\u00e9", "t90\u00e9"}}, Parent: ptr(uint64(92)), Previous: ptr(uint64(94)), Next: ptr(uint64(96)), Children: []Child{ChildElement{Value: uint64(99)}, ChildElement{Value: uint64(101)}}, Style: ptr("t103\u00e9"), AutoRtl: ptr(true), UserAgent: []string{"t107\u00e9", "t108\u00e9"}, Entry: ptr("t110\u00e9")}, EpubXhtmlNode{Name: "t112\u00e9", Namespace: nil, Id: nil, Classes: []string{"t116\u00e9", "t117\u00e9"}, Attributes: [][2]string{[2]string{"t120\u00e9", "t121\u00e9"}, [2]string{"t123\u00e9", "t124\u00e9"}}, Parent: nil, Previous: nil, Next: nil, Children: []Child{ChildElement{Value: uint64(130)}, ChildElement{Value: uint64(132)}}, Style: nil, AutoRtl: nil, UserAgent: []string{"t136\u00e9", "t137\u00e9"}, Entry: nil}}, Root: nil, Defects: []MarkupDefect{MarkupDefectEmpty, MarkupDefectNotXml}, Warnings: []XmlWarning{XmlWarningEncodingDeclarationIgnored, XmlWarningPrefixUndeclared}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Base())
+			out.line(showOption(v, func(v string) string { return showText(v) }))
+		}
+		{
+			v := got(one_.HasFormula())
+			out.line(showBool(v))
+		}
+	}
+	for _, one_ := range []EpubXhtmlNode{EpubXhtmlNode{Name: "t1\u00e9", Namespace: ptr("t3\u00e9"), Id: ptr("t5\u00e9"), Classes: []string{"t7\u00e9", "t8\u00e9"}, Attributes: [][2]string{[2]string{"t11\u00e9", "t12\u00e9"}, [2]string{"t14\u00e9", "t15\u00e9"}}, Parent: ptr(uint64(17)), Previous: ptr(uint64(19)), Next: ptr(uint64(21)), Children: []Child{ChildElement{Value: uint64(24)}, ChildText{Value: "t26\u00e9"}}, Style: ptr("t28\u00e9"), AutoRtl: ptr(false), UserAgent: []string{"t32\u00e9", "t33\u00e9"}, Entry: ptr("t35\u00e9")}, EpubXhtmlNode{Name: "t36\u00e9", Namespace: nil, Id: nil, Classes: []string{"t40\u00e9", "t41\u00e9"}, Attributes: [][2]string{[2]string{"t44\u00e9", "t45\u00e9"}, [2]string{"t47\u00e9", "t48\u00e9"}}, Parent: nil, Previous: nil, Next: nil, Children: []Child{ChildText{Value: "t54\u00e9"}, ChildElement{Value: uint64(56)}}, Style: nil, AutoRtl: nil, UserAgent: []string{"t60\u00e9", "t61\u00e9"}, Entry: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Attr("t63\u00e9"))
+			out.line(showOption(v, func(v string) string { return showText(v) }))
+		}
+		{
+			v := got(one_.IsFormula())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.IsHtml())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.IsMathml())
+			out.line(showBool(v))
+		}
+	}
+	{
+		v := EpubXhtmlXhtmlNamespace()
+		out.line(showText(v))
+	}
+}
+
+func epubFaces(out *shown) {
+	for _, one_ := range []FaceDefect{FaceDefectUnsupportedFormat{Value: "t1\u00e9"}, FaceDefectPackedContainer{Format: "t2\u00e9", Why: WoffErrorTruncated{}}, FaceDefectLocalUnavailable{}, FaceDefectResourceMissing{}, FaceDefectUnreadable{}, FaceDefectKeyUnavailable{Value: KeyDefectIdentifierIsNotAUuid}, FaceDefectNotAFont{}, FaceDefectNoUsableSource{}, FaceDefectInstanceRefused{Value: InstanceErrorTooManyFontDicts{Count: uint64(6)}}, FaceDefectInstancesSpent{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(FaceDefectDescribe(one_))
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []InstanceError{InstanceErrorNotAFont{}, InstanceErrorVariation{Value: VariationErrorUnknownVersion{Table: []byte("\x02\x00\xff\x07"), Major: uint16(3), Minor: uint16(4)}}, InstanceErrorGlyph{Glyph: uint16(5), Error: VariationErrorTooManyAxes{Count: uint16(7)}}, InstanceErrorMissingTable{Table: []byte("\x08\x00\xff\x07")}, InstanceErrorCoordinateRange{Glyph: uint16(9)}, InstanceErrorCff2{Value: Cff2ErrorIndex{Which: Cff2IndexGlobalSubrs}}, InstanceErrorCff2Glyph{Glyph: uint16(12), Error: Cff2ErrorIndexCount{Which: Cff2IndexFontDicts, Count: uint32(15)}}, InstanceErrorCharstringOperand{Glyph: uint16(16)}, InstanceErrorTooManyFontDicts{Count: uint64(17)}, InstanceErrorTooManyGlyphs{Count: uint64(18)}, InstanceErrorCffRereading{Glyph: uint16(19)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []WoffError{WoffErrorNotAWoff{}, WoffErrorTruncated{}, WoffErrorMalformed{Value: "t1\u00e9"}, WoffErrorTableChecksum{Tag: uint32(2)}, WoffErrorUnpackable{Tag: uint32(3)}, WoffErrorUnknownTransform{Tag: uint32(4), Version: uint8(5)}, WoffErrorExceedsOutputLimit{Limit: uint64(6)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+}
+
+func xpsPackage(out *shown) {
+	archive_ := got(CbzOpenArchive(file("testdata/formats/pages.xps"), got(DefaultZipLimits())))
+	_ = archive_
+	defer archive_.Close()
+	package_ := got(XpsOpcPackageOpen(archive_, uint64(1024), got(DefaultXmlLimits())))
+	_ = package_
+	defer package_.Close()
+	{
+		v := got(package_.Items())
+		out.line(showList(v, func(v XpsOpcItem) string { return got(ShowValue(v)) }))
+	}
+	root_ := got(package_.Relationships(nil))
+	_ = root_
+	{
+		v := root_
+		out.line(showList(v, func(v Relationship) string { return got(ShowValue(v)) }))
+	}
+	sequence_ := got(PartNameFromAbsolute("/Sequence.fdseq"))
+	_ = sequence_
+	defer sequence_.Close()
+	{
+		v := got(sequence_.ItemName())
+		out.line(showText(v))
+	}
+	{
+		v := got(package_.ReadPart(sequence_))
+		out.line(showBytes(v))
+	}
+	{
+		v := got(package_.MediaType(sequence_))
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	out.fails(func() error { _, err := package_.ReadPart(got(PartNameFromAbsolute("/Nowhere"))); return err }, func(v any) string { return got(ShowValue(v.(XpsOpcPackageDefect))) })
+	types_ := got(ContentTypesParse(got(package_.Read((*got(package_.ItemIndex("[Content_Types].xml"))))), got(DefaultXmlLimits())))
+	_ = types_
+	defer types_.Close()
+	{
+		v := got(types_.MediaType(sequence_))
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(got(sequence_.Resolve("Documents/1/FixedDocument.fdoc")).AsStr())
+		out.line(showText(v))
+	}
+	{
+		v := got(sequence_.IsDerivableFrom(got(PartNameFromAbsolute("/Sequence.fdseq/more"))))
+		out.line(showBool(v))
+	}
+	{
+		v := got(XpsRoute(archive_, got(DefaultXpsLimits())))
+		out.line(got(ShowValue(v)))
+	}
+	_ = got(package_.Archive())
+	out.line(showObject(388))
+	{
+		v := got(package_.Has(sequence_))
+		out.line(showBool(v))
+	}
+	{
+		v := got(package_.IndexOf(sequence_))
+		out.line(showOption(v, func(v uint64) string { return showUint(v) }))
+	}
+	{
+		v := got(package_.Parses())
+		out.line(showUint(v))
+	}
+	{
+		v := got(package_.PartCount())
+		out.line(showUint(v))
+	}
+	{
+		v := got(package_.Parts())
+		out.line(showList(v, func(v *PartName) string { return showObject(441) }))
+	}
+	out.tries(func() (string, error) { return "none", package_.Validate(uint64(1)) }, func(v any) string { return showArm(440, int(v.(PackageProblem))) })
+	{
+		v := got(sequence_.Extension())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(sequence_.Folded())
+		out.line(showText(v))
+	}
+	{
+		v := got(sequence_.RelationshipsPart())
+		out.line(showNilable(v, v == nil, func(v *PartName) string { return showObject(441) }))
+	}
+	{
+		v := got(XpsDialectOf(nil))
+		out.line(showOption(v, func(v Dialect) string { return showArm(347, int(v)) }))
+	}
+	{
+		v := got(XpsFixedRepresentationDialect("t2\u00e9"))
+		out.line(showOption(v, func(v Dialect) string { return showArm(347, int(v)) }))
+	}
+	_ = got(ContentTypesDefault())
+	out.line(showObject(436))
+	{
+		v := got(PartNameFromItem("t3\u00e9"))
+		out.line(showNilable(v, v == nil, func(v *PartName) string { return showObject(441) }))
+	}
+	out.tries(func() (string, error) {
+		v, err := XpsOpcParseRelationships([]byte("\x04\x00\xff"), XmlLimits{MaxDepth: uint64(6), MaxAttributes: uint64(7), MaxNameLen: uint64(8), MaxTokens: uint64(9)})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showList(v, func(v Relationship) string { return got(ShowValue(v)) }), nil
+	}, func(v any) string { return got(ShowValue(v.(XpsOpcPackageDefect))) })
+	{
+		v := got(XpsOpcResolveReference("t10\u00e9", "t11\u00e9"))
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := XpsFixedDocumentMediaType()
+		out.line(showText(v))
+	}
+	{
+		v := XpsFixedDocumentSequenceMediaType()
+		out.line(showText(v))
+	}
+	{
+		v := XpsFixedPageMediaType()
+		out.line(showText(v))
+	}
+	{
+		v := XpsMaxXpsColourChannels()
+		out.line(showUint(v))
+	}
+	{
+		v := XpsMaxXpsElements()
+		out.line(showUint(v))
+	}
+	{
+		v := XpsMaxXpsGlyphs()
+		out.line(showUint(v))
+	}
+	{
+		v := XpsMaxXpsPages()
+		out.line(showUint(v))
+	}
+	{
+		v := XpsMaxXpsParts()
+		out.line(showUint(v))
+	}
+	{
+		v := XpsMaxXpsResourceDepth()
+		out.line(showUint(v))
+	}
+	{
+		v := XpsMaxXpsSegments()
+		out.line(showUint(v))
+	}
+	{
+		v := XpsMaxXpsVisualDepth()
+		out.line(showUint(v))
+	}
+	{
+		v := XpsOpenxpsFixedRepresentation()
+		out.line(showText(v))
+	}
+	{
+		v := XpsOpenxpsNamespace()
+		out.line(showText(v))
+	}
+	{
+		v := XpsOpenxpsRequiredResource()
+		out.line(showText(v))
+	}
+	{
+		v := XpsUnitsToPoints()
+		out.line(showReal(v))
+	}
+	{
+		v := XpsXps10FixedRepresentation()
+		out.line(showText(v))
+	}
+	{
+		v := XpsXps10Namespace()
+		out.line(showText(v))
+	}
+	{
+		v := XpsXps10RequiredResource()
+		out.line(showText(v))
+	}
+	{
+		v := XpsOpcContentTypesItem()
+		out.line(showText(v))
+	}
+	{
+		v := XpsOpcContentTypesNamespace()
+		out.line(showText(v))
+	}
+	{
+		v := XpsOpcPackageRelationshipsItem()
+		out.line(showText(v))
+	}
+	{
+		v := XpsOpcPackageRelationshipsPart()
+		out.line(showText(v))
+	}
+	{
+		v := XpsOpcPackageRoot()
+		out.line(showText(v))
+	}
+	{
+		v := XpsOpcRelationshipsNamespace()
+		out.line(showText(v))
+	}
+	{
+		v := got(got(package_.IntoArchive()).Entries())
+		out.line(showList(v, func(v ZipEntry) string { return got(ShowValue(v)) }))
+	}
+}
+
+func xpsFonts(out *shown) {
+	part_ := got(PartNameFromAbsolute("/Resources/0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9.odttf"))
+	_ = part_
+	defer part_.Close()
+	{
+		v := got(XpsFontObfuscationKey(part_))
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	{
+		v := got(XpsFontDeobfuscate(part_, []byte("\x74\x68\x69\x72\x74\x79\x2d\x74\x77\x6f\x20\x62\x79\x74\x65\x73\x20\x61\x6e\x64\x20\x61\x20\x66\x65\x77\x20\x6d\x6f\x72\x65\x20\x6f\x66\x20\x74\x68\x65\x6d")))
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	{
+		v := got(XpsFontFontUri("/Resources/a.ttc#1"))
+		out.line(showParts(showText(v.V0), showOption(v.V1, func(v string) string { return showText(v) })))
+	}
+	{
+		v := XpsFontObfuscatedFontMediaType()
+		out.line(showText(v))
+	}
+}
+
+func comicArchives(out *shown) {
+	limits_ := got(DefaultCbzLimits())
+	_ = limits_
+	zip_ := got(CbzOpenArchive(file("crates/tinker-pdf/tests/cbz/python-lzma.cbz"), got(DefaultZipLimits())))
+	_ = zip_
+	defer zip_.Close()
+	{
+		v := got(zip_.Entries())[0]
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(zip_.Route())
+		out.line(showArm(395, int(v)))
+	}
+	out.fails(func() error { _, err := zip_.Read(uint64(0)); return err }, func(v any) string { return got(ShowValue(v.(ZipEntryError))) })
+	{
+		v := got(CbzReadEntry(zip_, uint64(0)))
+		out.line(showBytes(v))
+	}
+	{
+		v := got(CbzPagesFromArchive(zip_, limits_))
+		out.line(showParts(showBytes(v.V0), showObject(337)))
+	}
+	stored_ := got(ZipArchiveOpen(file("testdata/formats/comic.cbz"), got(DefaultZipLimits())))
+	_ = stored_
+	defer stored_.Close()
+	{
+		v := got(stored_.Read(uint64(1)))
+		out.line(showBytes(v))
+	}
+	{
+		v := got(got(CbzComicInfoParse(got(stored_.Read(uint64(0))), got(DefaultXmlLimits()))).Title())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	tar_ := got(CbzOpenTar(file("crates/tinker-pdf/tests/cbz/7z-tar.cbt"), got(DefaultTarLimits())))
+	_ = tar_
+	defer tar_.Close()
+	{
+		v := got(tar_.Entries())
+		out.line(showList(v, func(v TarEntry) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(tar_.Read(uint64(0)))
+		out.line(showBytes(v))
+	}
+	{
+		v := got(got(CbzPagesFromTar(tar_, limits_)).V1.Pages())
+		out.line(showList(v, func(v PageOrigin) string { return got(ShowValue(v)) }))
+	}
+	sevenz_ := got(CbzOpenSevenz(file("crates/tinker-pdf/tests/cbz/7z-lzma2.cb7"), got(DefaultSevenZipLimits())))
+	_ = sevenz_
+	defer sevenz_.Close()
+	first_ := got(sevenz_.Entries())[0]
+	_ = first_
+	defer first_.Close()
+	{
+		v := got(first_.Name())
+		out.line(showText(v))
+	}
+	{
+		v := got(sevenz_.Read(uint64(0)))
+		out.line(showBytes(v))
+	}
+	{
+		v := got(got(CbzPagesFromSevenz(sevenz_, limits_)).V1.Pages())
+		out.line(showList(v, func(v PageOrigin) string { return got(ShowValue(v)) }))
+	}
+	rar_ := got(CbzOpenRar(file("crates/tinker-pdf/tests/cbz/winrar-rar5.cbr"), got(DefaultRarLimits())))
+	_ = rar_
+	defer rar_.Close()
+	entry_ := got(rar_.Entries())[0]
+	_ = entry_
+	defer entry_.Close()
+	{
+		v := got(entry_.Name())
+		out.line(showText(v))
+	}
+	{
+		v := got(rar_.Read(uint64(0)))
+		out.line(showBytes(v))
+	}
+	{
+		v := got(got(CbzPagesFromRar(rar_, limits_)).V1.Pages())
+		out.line(showList(v, func(v PageOrigin) string { return got(ShowValue(v)) }))
+	}
+	out.fails(func() error {
+		_, err := CbzOpenArchive([]byte("\x70\x6c\x61\x69\x6e\x6c\x79\x20\x6e\x6f\x6e\x65"), got(DefaultZipLimits()))
+		return err
+	}, func(v any) string { return showArm(55, int(v.(ArchiveRefusal))) })
+	out.fails(func() error {
+		_, err := RarArchiveOpen([]byte("\x70\x6c\x61\x69\x6e\x6c\x79\x20\x6e\x6f\x6e\x65"), got(DefaultRarLimits()))
+		return err
+	}, func(v any) string { return showArm(370, int(v.(RarError))) })
+	{
+		v := got(CbzContainer(file("testdata/formats/comic.cbz")))
+		out.line(showOption(v, func(v Container) string { return showArm(345, int(v)) }))
+	}
+	{
+		v := got(CbzSynthesise(ContainerZip, file("testdata/formats/comic.cbz"), limits_))
+		out.line(showParts(showBytes(v.V0), showObject(337)))
+	}
+	{
+		v := got(entry_.Size())
+		out.line(showUint(v))
+	}
+	{
+		v := got(entry_.Kind())
+		out.line(showArm(371, int(v)))
+	}
+	{
+		v := got(entry_.Crc())
+		out.line(showOption(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := got(entry_.Method())
+		out.line(showUint(v))
+	}
+	{
+		v := got(entry_.Solid())
+		out.line(showBool(v))
+	}
+	{
+		v := got(entry_.Encrypted())
+		out.line(showBool(v))
+	}
+	{
+		v := got(entry_.Index())
+		out.line(showUint(v))
+	}
+	{
+		v := got(entry_.IsDirectory())
+		out.line(showBool(v))
+	}
+	{
+		v := got(first_.Size())
+		out.line(showUint(v))
+	}
+	{
+		v := got(first_.Kind())
+		out.line(showArm(378, int(v)))
+	}
+	{
+		v := got(first_.Crc())
+		out.line(showOption(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := got(first_.Index())
+		out.line(showUint(v))
+	}
+	{
+		v := got(first_.IsDirectory())
+		out.line(showBool(v))
+	}
+	{
+		v := got(rar_.Warnings())
+		out.line(showList(v, func(v RarWarning) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(sevenz_.Warnings())
+		out.line(showList(v, func(v SevenZipWarning) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(stored_.Inflated())
+		out.line(showUint(v))
+	}
+	{
+		v := got(stored_.Limits())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(stored_.LocalExtra(uint64(1)))
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	{
+		v := got(stored_.Warnings())
+		out.line(showList(v, func(v ZipWarning) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(tar_.Warnings())
+		out.line(showList(v, func(v TarWarning) string { return got(ShowValue(v)) }))
+	}
+	for _, one_ := range []ImageDefect{ImageDefectUnresolved{}, ImageDefectUnsupportedFormat{Value: CbzImageFormatPng}, ImageDefectUnknown{}, ImageDefectUndecodable{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []SevenZipError{SevenZipErrorNotA7z{}, SevenZipErrorStartHeaderCorrupt{}, SevenZipErrorHeaderOutOfRange{}, SevenZipErrorBadHeader{}, SevenZipErrorHeaderCrcMismatch{}, SevenZipErrorTooManyEntries{}, SevenZipErrorUnsupportedCoder{Id: []byte("\x01\x00\xff")}, SevenZipErrorEncrypted{}, SevenZipErrorNotAChain{}, SevenZipErrorHeaderNotDecodable{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []TarEntry{TarEntry{Name: "t1\u00e9", Size: uint64(2), Kind: TarKindFile{}, Offset: uint64(4), Index: uint64(5)}, TarEntry{Name: "t6\u00e9", Size: uint64(7), Kind: TarKindDirectory{}, Offset: uint64(9), Index: uint64(10)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.IsDirectory())
+			out.line(showBool(v))
+		}
+	}
+	for _, one_ := range []TarError{TarErrorNotATar, TarErrorTooManyEntries} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(384, int(v)))
+		}
+	}
+	for _, one_ := range []ZipEntry{ZipEntry{Name: "t1\u00e9", Method: ZipMethodStored{}, Crc: ptr(uint32(4)), CompressedSize: uint64(5), UncompressedSize: uint64(6), Encrypted: true, Streamed: false, HeaderOffset: uint64(9), Index: uint64(10)}, ZipEntry{Name: "t11\u00e9", Method: ZipMethodDeflated{}, Crc: nil, CompressedSize: uint64(14), UncompressedSize: uint64(15), Encrypted: false, Streamed: true, HeaderOffset: uint64(18), Index: uint64(19)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.IsDirectory())
+			out.line(showBool(v))
+		}
+	}
+	for _, one_ := range []ZipMethodFeature{ZipMethodFeatureZstandardDictionary, ZipMethodFeatureBzip2Randomised} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(394, int(v)))
+		}
+		{
+			v := got(one_.Method())
+			out.line(showUint(v))
+		}
+	}
+	out.tries(func() (string, error) {
+		v, err := SevenZipArchiveOpen([]byte("\x01\x00\xff"), SevenZipLimits{MaxEntries: uint64(3), MaxFolders: uint64(4), MaxCoders: uint64(5), MaxUnpacked: uint64(6), MaxNameLen: uint64(7)})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(374), nil
+	}, func(v any) string { return got(ShowValue(v.(SevenZipError))) })
+	out.tries(func() (string, error) {
+		v, err := TarArchiveOpen([]byte("\x08\x00\xff"), TarLimits{MaxEntries: uint64(10), MaxNameLen: uint64(11)})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(381), nil
+	}, func(v any) string { return showArm(384, int(v.(TarError))) })
+	{
+		v := got(CbzComicInfoIsComicInfo("t12\u00e9"))
+		out.line(showBool(v))
+	}
+	{
+		v := got(GetCbzImageFormat([]byte("\x0d\x00\xff")))
+		out.line(showOption(v, func(v CbzImageFormat) string { return showArm(363, int(v)) }))
+	}
+	{
+		v := CbzDocumentOverhead()
+		out.line(showUint(v))
+	}
+	{
+		v := CbzMaxCbzPages()
+		out.line(showUint(v))
+	}
+	{
+		v := CbzMaxComicInfoBytes()
+		out.line(showUint(v))
+	}
+	{
+		v := CbzMaxSynthesisedPdf()
+		out.line(showUint(v))
+	}
+	{
+		v := CbzPageOverhead()
+		out.line(showUint(v))
+	}
+	{
+		v := CbzRarLimitsMaxRarEntries()
+		out.line(showUint(v))
+	}
+	{
+		v := CbzRarLimitsMaxRarHeaderBytes()
+		out.line(showUint(v))
+	}
+	{
+		v := CbzRarLimitsMaxRarNameLen()
+		out.line(showUint(v))
+	}
+	{
+		v := CbzSevenzLimitsMax7zCoders()
+		out.line(showUint(v))
+	}
+	{
+		v := CbzSevenzLimitsMax7zEntries()
+		out.line(showUint(v))
+	}
+	{
+		v := CbzSevenzLimitsMax7zFolders()
+		out.line(showUint(v))
+	}
+	{
+		v := CbzSevenzLimitsMax7zNameLen()
+		out.line(showUint(v))
+	}
+	{
+		v := CbzSevenzLimitsMax7zUnpacked()
+		out.line(showUint(v))
+	}
+	{
+		v := CbzSevenzLimitsMaxLzmaUnpacked()
+		out.line(showUint(v))
+	}
+	{
+		v := CbzTarLimitsMaxTarEntries()
+		out.line(showUint(v))
+	}
+	{
+		v := CbzTarLimitsMaxTarNameLen()
+		out.line(showUint(v))
+	}
+	{
+		v := CbzZipLimitsMaxZipEntries()
+		out.line(showUint(v))
+	}
+	{
+		v := CbzZipLimitsMaxZipEntryBytes()
+		out.line(showUint(v))
+	}
+	{
+		v := CbzZipLimitsMaxZipInflated()
+		out.line(showUint(v))
+	}
+	{
+		v := CbzZipLimitsMaxZipNameLen()
+		out.line(showUint(v))
 	}
 }

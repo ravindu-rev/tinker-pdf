@@ -858,29 +858,35 @@ whole.
 
 **A reader that borrows its file is a live object that holds it.** An archive,
 an `Ocf` and a `Package` read their entries out of the bytes they were opened
-on, so each crosses with its own share of those bytes, and a host lets go of
-its own at once. One taken by another — an `Ocf` made of an archive — leaves
-its handle spent.
+on. Each reader takes bytes that are lent to it or that are handed over to be
+its own (`Cow`), and a host's are always the second, so a host lets go of its
+own at once. A reader over bytes of its own hands a copy of an entry back where
+one over lent bytes lends it. One taken by another — an `Ocf` made of an
+archive — is a clone of it, as whatever a call uses up is.
+
+**What a limit is of has its own name.** `epub::Limits`, `xps::Limits` and
+`cbz::Limits` hold those of the readers under them, which the facade exports as
+`XmlLimits`, `CssLimits`, `BoxLayoutLimits`, `SvgLimits` and the four archives'.
 
 | Module | Crosses | Hidden as plumbing |
 | --- | --- | --- |
-| the report (SU-12.42) | live objects: `ArchiveReport`, which `Document::archive` hands out, and `ComicInfo`, each with its calls. Values: `ArchiveWarning` with its payloads — `ComicInfoDefect`, `XpsPageDefect`, `XpsElementDefect`, `epub::SpineDefect`, `epub::BookOptionDefect`, `cbz::ZipWarning`, `InflateWarning`, `RarWarning`, `SevenZipWarning`, `TarWarning` — `PageOrigin` with its `PageDefect`, `Container`, `Dialect` with its calls, `epub::BookCost`, `epub::BookLayout` with `sanitised`. Errors: `ArchiveRefusal`. Exported for it: the SVG reader's `Warning` and `Refusal` and the layout engine's `Warning`, which the warnings carry | |
-| `epub` (SU-12.43) | the call `route` with its `Routing`, and `synthesise`; `Limits`, a value the host builds; its constants | |
-| `epub::ocf` (SU-12.43) | a live object: `Ocf`, with its calls. Values: `Item`, `Rootfile`, `RootfileRef`, `Encryption` with its entries, `Obfuscated`, `Obfuscation`, `Reserved`, `MimetypeDefect`, `PathDefect`, `OcfWarning`. The calls `is_container`, `parse_container`, `parse_encryption` and `resolve_reference`; its constants. Exported for it: the XML reader's limits, as `XmlLimits` | `classify`, which takes the archive's own entry |
-| `epub::package` (SU-12.43) | a live object: `Package`, which `parse` makes, with its calls. Values: `Item`, `SpineItem`, `Property`, `RenditionLayout`, `CoreMediaType`, `PackageVersion`, each with its calls, `PackageDefect`, `FallbackDefect`; its constants | |
-| `epub::nav` (SU-12.43) | values: `NavEntry`, nested as it is. The calls `from_navigation_document` and `from_ncx`; its constants | |
-| `epub::obfuscation` (SU-12.43) | the calls `adobe_key`, `idpf_key` and `deobfuscate`; errors: `KeyDefect`; its constants | |
-| `epub::xhtml` (SU-12.44) | values: `Dom`, its nodes in document order and each child by its place, with its calls, `Node` and `Child`, `Viewport`, `MarkupDefect`. The calls `read` and `read_markup_or_html`; its constant | `from_html`, which takes the HTML parser's own document |
-| `epub::read`, `epub::svg` (SU-12.44) | | whole: styling a document, making its boxes, fetching what it names, and drawing the SVG in it |
-| `epub::typeface` (SU-12.45) | values: `FaceDefect` with `describe`, `WoffError`, `InstanceError`, which a report's warnings carry | the rest: `load`, `FaceSet`, `EmbeddedFace` |
-| `epub::paint` (SU-12.45) | | whole: choosing a face a character, splitting runs and painting a page |
-| `xps` (SU-12.46) | the calls `route` with its `Routing`, `dialect_of` and `fixed_representation_dialect`; `Limits`, a value the host builds; its constants | |
-| `xps::opc` (SU-12.46) | live objects: `Package` and `ContentTypes`, with their calls. Values: `PartName`, made by its own calls, `Item`, `Relationship`, `PackageDefect`, `PackageProblem`. The calls `parse_relationships` and `resolve_reference`; its constants | |
-| `xps::markup`, `xps::geometry` (SU-12.46) | | whole: reading a page's markup and its paths under the page's budget |
-| `xps::font` (SU-12.47) | the calls `font_uri`, `obfuscation_key` and `deobfuscate`; its constant | `Font` and `Fonts` |
-| `xps::brush`, `xps::glyphs`, `xps::profiles`, `xps::resources`, `xps::paint` (SU-12.47) | | whole: a page's paints, its runs, its colour profiles, its dictionaries and the painter |
-| `cbz` (SU-12.48) | live objects: the four archives, exported under names of their own, which `open_archive`, `open_rar`, `open_sevenz` and `open_tar` make. Values: their entries, `ImageFormat`, `ImageDefect`, `ZipMethodFeature` with `method`; `Limits`, `ZipLimits`, `RarLimits`, `SevenZipLimits` and `TarLimits`, which the host builds. Errors: `ZipEntryError`, `RarError`, `RarEntryError`, `SevenZipError`, `SevenZipEntryError`, `TarError`, `TarEntryError`. The calls `container`, `image_format`, `read_entry`, `pages_from_archive`, `pages_from_rar`, `pages_from_sevenz`, `pages_from_tar`, `synthesise`; its constants and those of `zip_limits`, `rar_limits`, `sevenz_limits` and `tar_limits` | |
-| `cbz::comic_info` (SU-12.48) | the calls `is_comic_info` and `parse` | |
+| the report | live objects: `ArchiveReport`, which `Document::archive` hands out, and `ComicInfo`, each with its calls. Values: `ArchiveWarning` with its payloads — `ComicInfoDefect`, `XpsPageDefect`, `XpsElementDefect`, `epub::SpineDefect`, `epub::BookOptionDefect`, `cbz::ZipWarning`, `InflateWarning`, `RarWarning`, `SevenZipWarning`, `TarWarning` — `PageOrigin` with its `PageDefect`, `Container`, `Dialect` with its calls, `epub::BookCost`, `epub::BookLayout` with `sanitised`. Errors: `ArchiveRefusal`. Exported for it: `SvgReadWarning`, `SvgReadRefusal`, `BoxLayoutWarning` and `XmlWarning`, which the warnings carry | |
+| `epub` | the call `route` with its `Routing`, and `synthesise`; `Limits`, a value the host builds; its constants | |
+| `epub::ocf` | a live object: `Ocf`, with its calls. Values: `Item`, `Rootfile`, `RootfileRef`, `Encryption` with its entries, `Obfuscated`, `Obfuscation`, `Reserved`, `MimetypeDefect`, `PathDefect`, `OcfWarning`. The calls `is_container`, `parse_container`, `parse_encryption` and `resolve_reference`; its constants | `classify`, which takes the archive's own entry |
+| `epub::package` | a live object: `Package`, which `parse` makes, with its calls. Values: `Item`, `SpineItem`, `Property`, `RenditionLayout`, `CoreMediaType`, `PackageVersion`, each with its calls, `PackageDefect`, `FallbackDefect`; its constants | |
+| `epub::nav` | values: `NavEntry`, nested as it is. The calls `from_navigation_document` and `from_ncx`; its constants | |
+| `epub::obfuscation` | the calls `adobe_key`, `idpf_key` and `deobfuscate`; errors: `KeyDefect`; its constants | |
+| `epub::xhtml` | values: `Dom`, its nodes in document order and each child by its place, with its calls, `Node` and `Child`, `Viewport`, `MarkupDefect`. The calls `read` and `read_markup_or_html`; its constant | `from_html`, which takes the HTML parser's own document |
+| `epub::read`, `epub::svg` | | whole: styling a document, making its boxes, fetching what it names, and drawing the SVG in it |
+| `epub::typeface` | values: `FaceDefect` with `describe`, `WoffError`, `InstanceError`, which a report's warnings carry, the last with a `VariationError` or a `Cff2Error` | the rest: `load`, `FaceSet`, `EmbeddedFace` |
+| `epub::paint` | | whole: choosing a face a character, splitting runs and painting a page |
+| `xps` | the calls `route` with its `Routing`, `dialect_of` and `fixed_representation_dialect`; `Limits`, a value the host builds; its constants | |
+| `xps::opc` | live objects: `Package`, `ContentTypes` and `PartName`, which its own calls make, with their calls. Values: `Item`, `Relationship`, `PackageDefect`, `PackageProblem`. The calls `parse_relationships` and `resolve_reference`; its constants | |
+| `xps::markup`, `xps::geometry` | | whole: reading a page's markup and its paths under the page's budget |
+| `xps::font` | the calls `font_uri`, `obfuscation_key` and `deobfuscate`; its constant | `Font` and `Fonts` |
+| `xps::brush`, `xps::glyphs`, `xps::profiles`, `xps::resources`, `xps::paint` | | whole: a page's paints, its runs, its colour profiles, its dictionaries and the painter |
+| `cbz` | live objects: `ZipArchive`, `RarArchive`, `SevenZipArchive` and `TarArchive`, which `open_archive`, `open_rar`, `open_sevenz` and `open_tar` make. Values: their entries, `ImageFormat`, `ImageDefect`, `ZipMethodFeature` with `method`; `Limits`, `ZipLimits`, `RarLimits`, `SevenZipLimits` and `TarLimits`, which the host builds. Errors: `ZipEntryError`, `RarError`, `RarEntryError`, `SevenZipError`, `SevenZipEntryError`, `TarError`, `TarEntryError`. The calls `container`, `image_format`, `read_entry`, `pages_from_archive`, `pages_from_rar`, `pages_from_sevenz`, `pages_from_tar`, `synthesise`; its constants and those of `zip_limits`, `rar_limits`, `sevenz_limits` and `tar_limits` | |
+| `cbz::comic_info` | the calls `is_comic_info` and `parse` | |
 
 ### JavaScript's profile
 
@@ -994,10 +1000,3 @@ prints its recorded hash on every surface in `cargo xtask bindings-parity`.
 | SU-12.20 | PDF/A, PDF/UA and PDF/X verdicts | values with arms | by its row |
 | SU-12.21 | redaction and search | values; live objects (`TextIndex`, `DocumentSearch`) | by its row |
 | SU-12.23 | `render_form`, `render_annotation`, the layer listing, the subset report | errors; values | by its row |
-| SU-12.42 | what a conversion reports | the converters' parts: values with arms; live objects; errors | `archive-report` |
-| SU-12.43 | an EPUB's container and package | the converters' parts: live objects that hold their file; values; errors; constants | `epub-package` |
-| SU-12.44 | an EPUB's markup | the converters' parts: values, plumbing hidden | `epub-markup` |
-| SU-12.45 | what a book's faces are refused for | the converters' parts: values, plumbing hidden | `epub-faces` |
-| SU-12.46 | an XPS document's package | the converters' parts: live objects that hold their file; values; constants; plumbing hidden | `xps-package` |
-| SU-12.47 | an XPS document's fonts | the converters' parts: calls, plumbing hidden | `xps-fonts` |
-| SU-12.48 | comic archives | the converters' parts: live objects that hold their file; values a host builds; errors; constants | `comic-archives` |

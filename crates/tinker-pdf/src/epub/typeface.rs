@@ -242,6 +242,7 @@ impl FaceDefect {
 /// a character no face of the book's own and no stand-in covers
 /// ([`FaceSet::fallback_face`]).
 #[derive(Clone, Debug)]
+#[doc(hidden)]
 pub struct EmbeddedFace {
     /// The `@font-face` family, lower-cased; a fallback face's family as the
     /// lookup names it.
@@ -365,6 +366,7 @@ impl EmbeddedFace {
 
 /// Every face a book brought with it, and every reason one is missing.
 #[derive(Clone, Debug, Default)]
+#[doc(hidden)]
 pub struct FaceSet {
     faces: Vec<EmbeddedFace>,
     defects: Vec<(String, FaceDefect)>,
@@ -1039,6 +1041,7 @@ fn refused_by_hint(format: Option<&FontFormat>) -> Option<String> {
 /// a `<style>` block inflates and parses it **once**. The defect list is not
 /// collapsed with it — thirteen rules that all failed are thirteen rules, and
 /// [`super::ArchiveWarning::FontFace`]'s count is where that is said.
+#[doc(hidden)]
 pub fn load<R: Resources + ?Sized>(
     book: &mut R,
     faces: &[FontFace],

@@ -58,6 +58,9 @@ pub struct Type {
     pub number: u16,
     pub shape: Shape,
     pub borrows: bool,
+    /// Whether it holds a live object that has what it was made of, as every
+    /// handle does, so that it borrows nothing itself.
+    pub keeps: bool,
     /// Whether the facade has a default of it, and marks it as one that may
     /// gain fields or arms.
     pub default: bool,
@@ -527,6 +530,8 @@ pub fn plan(
                 }
             } else if let Some(call) = surface.calls.get(path) {
                 match planner.call(call, &types) {
+                    // A type's `DEFAULT` is the default it is handed over by.
+                    Ok(call) if is_default(&call, &types) => {}
                     Ok(call) => {
                         errors.extend(call.error.clone());
                         planned.calls.push(call);
@@ -607,6 +612,22 @@ pub fn plan(
         }
     }
     statuses.sort_by_key(|status| status.number);
+    let keeps = |ty: &&Type| {
+        let mut fields = ty.fields().into_iter();
+        let is_kept = |path: &str| types.get(path).is_some_and(|ty| ty.borrows);
+        let holds = fields.any(|field| objects_in(&field.is, &types).any(is_kept));
+        ty.borrows && !ty.is_object() && holds
+    };
+    let kept: Vec<String> = types
+        .values()
+        .filter(keeps)
+        .map(|ty| ty.path.clone())
+        .collect();
+    for path in kept {
+        if let Some(ty) = types.get_mut(&path) {
+            ty.keeps = true;
+        }
+    }
     let mut held = BTreeSet::new();
     for ty in types.values() {
         for field in ty.fields() {
@@ -659,6 +680,14 @@ pub fn plan(
     let own: BTreeSet<String> = own.map(|function| function.name).collect();
     plan.exports = hand.exports().chain(own).collect();
     (plan, problems)
+}
+
+/// Whether a call is the constant `DEFAULT` of a type that has a default
+/// already, which every surface hands over.
+fn is_default(call: &Call, types: &BTreeMap<String, Type>) -> bool {
+    let owner = call.owner.as_ref().and_then(|owner| types.get(owner));
+    let has_one = owner.is_some_and(|ty| ty.default && ty.made);
+    call.is_constant() && call.name == "default" && has_one
 }
 
 /// The live objects a value of the kind holds itself, by their paths: those
@@ -737,7 +766,7 @@ impl Type {
     /// The type as Rust code outside the facade names it.
     pub fn rust(&self) -> String {
         // A handle outlives whatever it was made of.
-        let borrows = match (self.borrows, self.is_object()) {
+        let borrows = match (self.borrows, self.is_object() || self.keeps) {
             (true, true) => "<'static>",
             (true, false) => "<'_>",
             (false, _) => "",
@@ -1160,6 +1189,7 @@ impl Planner<'_> {
             number,
             shape,
             borrows: ty.borrows,
+            keeps: false,
             default: has("Default"),
             open: ty.open,
             clone: has("Clone") || hold != Hold::Own,
@@ -1477,7 +1507,11 @@ impl Planner<'_> {
                     if optional {
                         return Err(format!("no rule changes `{ty}`"));
                     }
-                    let make = self.rust(to)?;
+                    // A list is changed in a copy the call lends out of.
+                    let make = match &**to {
+                        Ty::Slice(of) => format!("Vec<{}>", self.rust(of)?),
+                        to => self.rust(to)?,
+                    };
                     return Ok(arg(self.is(to)?, Taken::Changed, make, "&mut {}"));
                 }
             }

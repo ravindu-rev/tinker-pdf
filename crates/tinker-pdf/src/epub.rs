@@ -93,10 +93,13 @@ pub mod nav;
 pub mod obfuscation;
 pub mod ocf;
 pub mod package;
+#[doc(hidden)]
 pub mod paint;
 pub(crate) mod parts;
 pub(crate) mod places;
+#[doc(hidden)]
 pub mod read;
+#[doc(hidden)]
 pub mod svg;
 mod tagging;
 pub mod typeface;

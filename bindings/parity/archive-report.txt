@@ -1,0 +1,38 @@
+[351.0{"EPUB/one.xhtml", none, none, none}, 351.0{"EPUB/two.xhtml", none, none, none}]
+397.0{5, 2, 1501, 61, 102, 53, 52, 143, 0, 2, 0, 0}
+347.0
+"Two Panels"
+none
+[398.0{[r3ff0000000000000, r4084400000000000], r4028000000000000}, [399.1, 399.2]]
+[[<5:99f110d27e30b289>, "Two Panels"]]
+false
+none
+none
+none
+none
+none
+none
+398.0{[r407b000000000000, r4084400000000000], r4028000000000000}
+0
+10097
+[]
+345.0
+345.1
+345.2
+345.3
+347.0
+"http://schemas.microsoft.com/xps/2005/06/fixedrepresentation"
+"http://schemas.microsoft.com/xps/2005/06"
+"http://schemas.microsoft.com/xps/2005/06/required-resource"
+347.1
+"http://schemas.openxps.org/oxps/v1.0/fixedrepresentation"
+"http://schemas.openxps.org/oxps/v1.0"
+"http://schemas.openxps.org/oxps/v1.0/required-resource"
+358.0
+358.1
+358.2
+358.3
+358.4
+358.5
+358.6
+object 343

@@ -586,9 +586,11 @@ pub struct Item {
     /// Its path from the facade's root.
     pub path: String,
     pub kind: Kind,
-    /// Its own name: the type's, the function's, the method's.
+    /// Its own name: the type's, the function's, the method's, as the crate
+    /// that defines it has it.
     pub name: String,
-    /// For a method, its type's last name, which the join reads.
+    /// For a method, the name its type is defined under, which need not be
+    /// the one it is exported under: the join reads that off the path.
     pub owner: Option<String>,
 }
 
@@ -2020,7 +2022,7 @@ pub fn join(
                     let calls = surfaces.wrappers.get(&wrapper)?;
                     let any = item.kind == Kind::Type;
                     let declared = surfaces.declared.get(&wrapper);
-                    let own = [whole_name(&item.path), item.name.clone()];
+                    let own = names_of(&item.path);
                     let mut own = own.iter().flat_map(|name| [name.clone(), beside(name)]);
                     let declares = declared.is_some_and(|all| own.any(|name| all.contains(&name)));
                     let has = wrapper_has(names, calls, surfaces, any);
@@ -2130,14 +2132,23 @@ fn methods_of<'a>(items: &'a Items, path: &str) -> impl Iterator<Item = &'a Item
         .filter(|item| item.kind == Kind::Method)
 }
 
-/// The path of the type a method is of: the method's path without its own
-/// name.
+/// The path of the type a method or a constant is of: its own without its
+/// last segment.
 fn owner_path(method: &Item) -> &str {
-    method
-        .path
-        .strip_suffix(method.name.as_str())
-        .and_then(|path| path.strip_suffix("::"))
-        .unwrap_or_default()
+    let split = method.path.rsplit_once("::");
+    split.map(|(owner, _)| owner).unwrap_or_default()
+}
+
+/// The names a surface may have for the type at `path`: every segment's of it,
+/// and the last, which is the name it is exported under, whatever the crate
+/// that defines it calls it.
+fn names_of(path: &str) -> [String; 2] {
+    [whole_name(path), own_name(path).to_string()]
+}
+
+/// The last segment of a path.
+fn own_name(path: &str) -> &str {
+    path.rsplit("::").next().unwrap_or(path)
 }
 
 /// The name a type of `path` has where another shares its last: every
@@ -2176,8 +2187,8 @@ fn c_projection(
     }
     match item.kind {
         Kind::Method => {
-            let owner = item.owner.as_deref()?;
-            let own = [owner.to_string(), whole_name(owner_path(item))];
+            let [whole, last] = names_of(owner_path(item));
+            let own = [last, whole];
             let own = own.iter().flat_map(|name| [beside(name), name.clone()]);
             let mut prefixes: Vec<String> = own.map(|name| snake(&name)).collect();
             for alias in aliases(Surface::CAbi, owner_path(item)) {
@@ -2216,7 +2227,7 @@ fn c_projection(
             if !methods.is_empty() {
                 return Some(methods);
             }
-            let own = [whole_name(&item.path), item.name.clone()];
+            let own = names_of(&item.path);
             let own = own.iter().flat_map(|name| [beside(name), name.clone()]);
             let mut names: Vec<String> = own.map(|name| format!("Tpdf{name}")).collect();
             names.extend(aliases(Surface::CAbi, &item.path));
@@ -2275,26 +2286,31 @@ fn binding_projection(
         }
         Some(Cell::Join) | None => {}
     }
-    let classes = |type_name: &str, type_path: &str| -> Vec<String> {
-        let own = [whole_name(type_path), type_name.to_string()];
+    let classes = |type_path: &str| -> Vec<String> {
+        let own = names_of(type_path);
         let own = own.iter().flat_map(|name| [beside(name), name.clone()]);
         let mut names: Vec<String> = own.collect();
         if surface == Surface::JavaScript {
-            names.push(format!("Pdf{type_name}"));
+            names.extend(names_of(type_path).map(|name| format!("Pdf{name}")));
         }
         names.extend(aliases(surface, type_path));
         names
     };
     match item.kind {
         Kind::Method => {
-            let owner = item.owner.as_deref()?;
-            let classes = classes(owner, owner_path(item));
+            let classes = classes(owner_path(item));
             let on_class = classes.iter().find_map(|class| {
                 let methods = binding.classes.get(class)?;
                 let names = [beside(&item.name), item.name.clone(), kept(&item.name)];
                 let found = names.into_iter().find(|name| methods.contains(name));
                 found.map(|name| vec![format!("{class}.{name}")])
             });
+            // A type's `DEFAULT` is what is made of it with nothing said.
+            let is_default = item.path.ends_with("::DEFAULT");
+            let made = classes
+                .iter()
+                .find(|class| is_default && binding.classes.contains_key(*class));
+            let on_class = on_class.or_else(|| Some(vec![made?.clone()]));
             // A plain object has no methods: a function takes one.
             let mut functions = classes
                 .iter()
@@ -2318,7 +2334,7 @@ fn binding_projection(
             found.map(|name| vec![name])
         }
         Kind::Type => {
-            if let Some(class) = classes(&item.name, &item.path)
+            if let Some(class) = classes(&item.path)
                 .into_iter()
                 .find(|class| binding.classes.contains_key(class))
             {

@@ -78,14 +78,20 @@ path places image bytes into a PDF stream verbatim, so a copy per entry is a
 copy of the whole archive, and a 200-page scan is the size at which that stops
 being a detail.
 
-The three readers land in three different places on that question, and the
-signatures say so:
+The readers land in different places on that question, and the signatures say
+so:
 
 | Reader | `read` returns | Why |
 | --- | --- | --- |
-| `tar::Archive` | `&'a [u8]` | every entry is a contiguous byte range of the input, always |
+| `tar::Archive` | `Cow<'a, [u8]>`, never a copy of lent bytes | every entry is a contiguous byte range of the input, always |
 | `rar::Archive` | `Cow<'a, [u8]>` | a **stored** entry is a range; the format allows one that is not |
 | `sevenz::Archive` | `Vec<u8>`, `&mut self` | a solid block is many files in one stream — **no range of the input is any one file** |
+
+**Each takes its input lent or as its own.** `open` takes `impl Into<Cow<'a,
+[u8]>>`: over a slice an entry is lent out of it, and over a `Vec` the archive
+keeps the bytes, so it lasts as long as its holder wants
+(`Archive<'static>`), which is what a binding holds, and hands a copy of an
+entry out, since what it lent would be a borrow of itself.
 
 A trait over all three would have to return the weakest of the three, which
 deletes the exact property that ZIP test exists to hold, in the crates that

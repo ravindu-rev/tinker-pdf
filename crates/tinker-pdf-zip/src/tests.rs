@@ -34,6 +34,16 @@ fn open(bytes: &[u8]) -> Result<Archive<'_>, ArchiveError> {
     Archive::open(bytes, &Limits::DEFAULT)
 }
 
+/// What a decoder was handed, kept past its call: the method, the stream and
+/// how much it may produce.
+fn told(coded: &Coded<'_>) -> (u16, Vec<u8>, usize) {
+    let stream = match coded {
+        Coded::Lzma(lzma) => lzma.stream,
+        Coded::Bzip2 { stream, .. } | Coded::Zstandard { stream, .. } => *stream,
+    };
+    (coded.method(), stream.to_vec(), coded.unpacked())
+}
+
 // ---------------------------------------------------------------------------
 // The route that works
 // ---------------------------------------------------------------------------
@@ -740,6 +750,29 @@ fn a_zip_bomb_is_refused_by_name_rather_than_by_running_out_of_memory() {
     assert_eq!(a.read(at), Err(EntryError::ArchiveBudgetSpent));
 }
 
+/// **An archive that is handed its bytes keeps them**, and reads what one over
+/// lent bytes does: a stored entry as a copy where that one lends it.
+#[test]
+fn an_archive_handed_its_bytes_reads_as_one_lent_them() {
+    let page = vec![7u8; 1024];
+    let zip = archive(
+        &[
+            File::stored(b"one.bin", &page),
+            File::deflated(b"two.bin", &page),
+        ],
+        Damage::None,
+    );
+    let mut lent = open(&zip).unwrap();
+    let mut own: Archive<'static> = Archive::open(zip.clone(), &Limits::DEFAULT).unwrap();
+    assert_eq!(own.entries(), lent.entries());
+    assert_eq!(own.local_extra(0), lent.local_extra(0));
+    for index in 0..3 {
+        assert_eq!(own.read(index), lent.read(index), "{index}");
+    }
+    assert!(matches!(lent.read(0), Ok(std::borrow::Cow::Borrowed(_))));
+    assert!(matches!(own.read(0), Ok(std::borrow::Cow::Owned(_))));
+}
+
 #[test]
 fn stored_entries_do_not_spend_the_inflation_total() {
     // Stored data is a subslice: it allocates nothing and cannot expand, and
@@ -1061,27 +1094,21 @@ fn a_method_14_entry_reaches_the_decoder_with_its_header_read() {
     let mut seen = None;
     let got = a
         .read_with(0, |s| {
-            seen = Some(*s);
+            let whole = (s.properties, s.dictionary_size, s.stream.to_vec());
+            seen = Some((whole, s.unpacked));
             Ok(b"the decoded page".to_vec())
         })
         .unwrap();
     assert_eq!(&*got, b"the decoded page");
     assert!(matches!(got, std::borrow::Cow::Owned(_)));
-    let seen = seen.expect("the decoder ran");
-    assert_eq!(seen.properties, 0x5D, "the lc/lp/pb byte");
+    let ((properties, dictionary, stream), unpacked) = seen.expect("the decoder ran");
+    assert_eq!(properties, 0x5D, "the lc/lp/pb byte");
+    assert_eq!(dictionary, 1 << 16, "the dictionary, little-endian");
     assert_eq!(
-        seen.dictionary_size,
-        1 << 16,
-        "the dictionary, little-endian"
-    );
-    assert_eq!(
-        seen.stream, b"\0range coded",
+        stream, b"\0range coded",
         "the stream starts after the nine header bytes and ends at the entry's own size"
     );
-    assert_eq!(
-        seen.unpacked, 16,
-        "the declared size is the decoder's ceiling"
-    );
+    assert_eq!(unpacked, 16, "the declared size is the decoder's ceiling");
     assert_eq!(a.inflated(), 16, "charged like a deflated entry");
     assert!(a.warnings().is_empty(), "{:?}", a.warnings());
 }
@@ -1313,20 +1340,16 @@ fn a_method_12_entry_reaches_the_decoder_whole() {
     let mut seen = None;
     let got = a
         .read_coded(0, |coded| {
-            seen = Some(*coded);
+            seen = Some(told(coded));
             Ok(b"the decoded page".to_vec())
         })
         .unwrap();
     assert_eq!(&*got, b"the decoded page");
     assert_eq!(
         seen,
-        Some(Coded::Bzip2 {
-            stream: b"BZh9 a stream",
-            unpacked: 16
-        }),
+        Some((12, b"BZh9 a stream".to_vec(), 16)),
         "no framing is read off a bzip2 entry: the stream is its whole data"
     );
-    assert_eq!(seen.map(|c| c.method()), Some(12));
     assert_eq!(a.inflated(), 16, "charged like a deflated entry");
 
     // The two doors that carry no bzip2 decoder still refuse it by number,
@@ -1353,20 +1376,16 @@ fn a_method_93_entry_reaches_the_decoder_whole() {
     let mut seen = None;
     let got = a
         .read_coded(0, |coded| {
-            seen = Some(*coded);
+            seen = Some(told(coded));
             Ok(b"the decoded page".to_vec())
         })
         .unwrap();
     assert_eq!(&*got, b"the decoded page");
     assert_eq!(
         seen,
-        Some(Coded::Zstandard {
-            stream: b"\x28\xB5\x2F\xFD frames",
-            unpacked: 16
-        }),
+        Some((93, b"\x28\xB5\x2F\xFD frames".to_vec(), 16)),
         "no framing is read off a Zstandard entry: its frames are its whole data"
     );
-    assert_eq!(seen.map(|c| c.method()), Some(93));
     assert_eq!(a.inflated(), 16, "charged like a deflated entry");
 
     let mut a = open(&zip).unwrap();
@@ -1384,16 +1403,14 @@ fn read_coded_hands_method_14_over_exactly_as_read_with_does() {
     let mut a = open(&zip).unwrap();
     let mut seen = None;
     a.read_coded(0, |coded| {
-        seen = Some(*coded);
+        let Coded::Lzma(stream) = coded else {
+            panic!("method 14 arrives as LZMA: {coded:?}");
+        };
+        seen = Some((stream.properties, stream.stream.to_vec(), stream.unpacked));
         Ok(b"the decoded page".to_vec())
     })
     .unwrap();
-    let Some(Coded::Lzma(stream)) = seen else {
-        panic!("method 14 arrives as LZMA: {seen:?}");
-    };
-    assert_eq!(stream.properties, 0x5D);
-    assert_eq!(stream.stream, b"\0range coded");
-    assert_eq!(stream.unpacked, 16);
+    assert_eq!(seen, Some((0x5D, b"\0range coded".to_vec(), 16)));
 
     // And a damaged header is still refused before the decoder or the budget.
     let mut payload = lzma_payload(b"\0");

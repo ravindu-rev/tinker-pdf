@@ -105,7 +105,7 @@ fn tar_headers(n: usize) -> u64 {
     assert_eq!(archive.entries().len(), n, "every header is listed");
     for (entry, (name, data)) in archive.entries().iter().zip(&files) {
         assert_eq!(&entry.name, name);
-        assert_eq!(archive.read(entry.index), Ok(data.as_slice()));
+        assert_eq!(archive.read(entry.index).as_deref(), Ok(data.as_slice()));
     }
     let plain = tar::Archive::open(&bytes, &tar::Limits::DEFAULT).expect("uncounted");
     assert_eq!(plain.entries(), archive.entries());

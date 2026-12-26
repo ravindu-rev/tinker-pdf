@@ -1,0 +1,4 @@
+<16:127a03bd08ce1ca5>
+<39:031a30ee8226f173>
+["/Resources/a.ttc", "1"]
+"application/vnd.ms-package.obfuscated-opentype"

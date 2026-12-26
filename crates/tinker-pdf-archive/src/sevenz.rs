@@ -64,6 +64,8 @@
 //! a stream count that is not its own — are [`Error::NotAChain`], the name
 //! the variant has always had.
 
+use std::borrow::Cow;
+
 use tinker_pdf_filters::{crc32, inflate_raw, Limits as InflateLimits};
 
 use crate::{bcj, bcj2, bzip2, lzma, ppmd};
@@ -468,7 +470,8 @@ impl Folder {
 /// module's header for why the last of those is not optional.
 #[derive(Clone, Debug)]
 pub struct Archive<'a> {
-    bytes: &'a [u8],
+    /// Lent to it, or its own where whoever opened it handed them over.
+    bytes: Cow<'a, [u8]>,
     entries: Vec<Entry>,
     warnings: Vec<Warning>,
     folders: Vec<Folder>,
@@ -480,11 +483,12 @@ pub struct Archive<'a> {
 
 impl<'a> Archive<'a> {
     /// Reads the signature header, decompresses the header if it is
-    /// compressed, and walks it.
+    /// compressed, and walks it: of an archive whose bytes are lent to it, or
+    /// are handed over to be its own.
     ///
     /// # Errors
     /// [`Error`], one variant per way a file is not a readable 7z.
-    pub fn open(bytes: &'a [u8], limits: &Limits) -> Result<Archive<'a>, Error> {
+    pub fn open(bytes: impl Into<Cow<'a, [u8]>>, limits: &Limits) -> Result<Archive<'a>, Error> {
         Self::open_counted(bytes, limits).0
     }
 
@@ -497,13 +501,18 @@ impl<'a> Archive<'a> {
     /// [`Archive::read_counted`] counts them. The archive is the one
     /// [`Archive::open`] returns, and the steps are counted whether or not it
     /// opened.
-    pub fn open_counted(bytes: &'a [u8], limits: &Limits) -> (Result<Archive<'a>, Error>, u64) {
+    #[doc(hidden)]
+    pub fn open_counted(
+        bytes: impl Into<Cow<'a, [u8]>>,
+        limits: &Limits,
+    ) -> (Result<Archive<'a>, Error>, u64) {
         let mut steps = 0u64;
-        let opened = Self::walk(bytes, limits, &mut steps);
+        let opened = Self::walk(bytes.into(), limits, &mut steps);
         (opened, steps)
     }
 
-    fn walk(bytes: &'a [u8], limits: &Limits, steps: &mut u64) -> Result<Archive<'a>, Error> {
+    fn walk(own: Cow<'a, [u8]>, limits: &Limits, steps: &mut u64) -> Result<Archive<'a>, Error> {
+        let bytes: &[u8] = &own;
         if bytes.get(..6) != Some(SIGNATURE) || bytes.len() < SIGNATURE_HEADER {
             return Err(Error::NotA7z);
         }
@@ -522,7 +531,7 @@ impl<'a> Archive<'a> {
         if size == 0 {
             // A legal empty archive: no header at all.
             return Ok(Archive {
-                bytes,
+                bytes: own,
                 entries: Vec::new(),
                 warnings: Vec::new(),
                 folders: Vec::new(),
@@ -581,7 +590,7 @@ impl<'a> Archive<'a> {
         let (entries, folders, mut more) = read_header(header, &mut at, bytes, limits, steps)?;
         warnings.append(&mut more);
         Ok(Archive {
-            bytes,
+            bytes: own,
             entries,
             warnings,
             folders,
@@ -626,6 +635,7 @@ impl<'a> Archive<'a> {
     /// its CRC-32 covered and handed over. The bytes are the ones
     /// [`Archive::read`] returns, and the steps are counted whether or not it
     /// read.
+    #[doc(hidden)]
     pub fn read_counted(&mut self, index: usize) -> (Result<Vec<u8>, EntryError>, u64) {
         let mut steps = 0u64;
         let read = self.read_into(index, &mut steps);
@@ -649,7 +659,7 @@ impl<'a> Archive<'a> {
                 .get(folder_index)
                 .ok_or(EntryError::NoSuchEntry)?;
             let bytes =
-                decode_folder(self.bytes, folder, &self.limits, steps).map_err(|e| match e {
+                decode_folder(&self.bytes, folder, &self.limits, steps).map_err(|e| match e {
                     FolderError::Unsupported => EntryError::UnsupportedCoder,
                     FolderError::TooLarge => EntryError::TooLarge,
                     FolderError::Lzma(e) => EntryError::FolderFailed(e),

@@ -591,7 +591,7 @@ impl Take for tinker_pdf::PictureFile<'static> {
     }
 }
 
-impl<'a> Make<'a> for tinker_pdf::PictureFile<'a> {
+impl<'a> Make<'a> for tinker_pdf::PictureFile<'static> {
     fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
         object(node, 159, "a PictureFile")
     }

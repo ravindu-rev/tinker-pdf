@@ -33,7 +33,11 @@ class Shown:
         raise AssertionError("a call the script says fails does not")
 
     def tries(self, run, answer, letters):
-        """A call that may be refused: what it answers, or that."""
+        """A call that may be refused: what it answers, or that.
+
+        A live object is `answer`, the number of its type, and anything else
+        what `answer` says it is.
+        """
         try:
             own = run()
         except ValueError as refused:
@@ -41,7 +45,10 @@ class Shown:
             error = tinker_pdf.show_value(refused.error, letters)
             self.line(f"[{sentence}, {error}]")
             return
-        self.line(tinker_pdf.show_value(own, answer))
+        if isinstance(answer, int):
+            self.line(f"object {answer}")
+        else:
+            self.line(tinker_pdf.show_value(own, answer))
 
     # What a script asks of every harness.
 

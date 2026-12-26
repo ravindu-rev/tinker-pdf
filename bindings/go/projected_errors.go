@@ -16,6 +16,8 @@ func readError(r *blockReader) any {
 		return readArm[ScriptError](r, 46)
 	case 51:
 		return readTreeWriteError(r)
+	case 55:
+		return readArm[ArchiveRefusal](r, 55)
 	case 60:
 		return readCosError(r)
 	case 61:
@@ -44,10 +46,40 @@ func readError(r *blockReader) any {
 		return readFontMetricsError(r)
 	case 306:
 		return readArm[ToUnicodeError](r, 306)
+	case 320:
+		return readXmlError(r)
 	case 323:
 		return readOcrImportError(r)
 	case 328:
 		return readLayerError(r)
+	case 344:
+		return readArm[ComicInfoDefect](r, 344)
+	case 369:
+		return readRarEntryError(r)
+	case 370:
+		return readArm[RarError](r, 370)
+	case 376:
+		return readSevenZipEntryError(r)
+	case 377:
+		return readSevenZipError(r)
+	case 383:
+		return readArm[TarEntryError](r, 383)
+	case 384:
+		return readArm[TarError](r, 384)
+	case 390:
+		return readZipEntryError(r)
+	case 391:
+		return readArm[ZipError](r, 391)
+	case 404:
+		return readArm[KeyDefect](r, 404)
+	case 412:
+		return readArm[PathDefect](r, 412)
+	case 417:
+		return readArm[FallbackDefect](r, 417)
+	case 439:
+		return readXpsOpcPackageDefect(r)
+	case 440:
+		return readArm[PackageProblem](r, 440)
 	}
 	return nil
 }

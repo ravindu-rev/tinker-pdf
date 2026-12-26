@@ -28,6 +28,13 @@ internal static class Projected
         ("counted", RunCounted),
         ("text-structure", RunTextStructure),
         ("ocr-layer", RunOcrLayer),
+        ("archive-report", RunArchiveReport),
+        ("epub-package", RunEpubPackage),
+        ("epub-markup", RunEpubMarkup),
+        ("epub-faces", RunEpubFaces),
+        ("xps-package", RunXpsPackage),
+        ("xps-fonts", RunXpsFonts),
+        ("comic-archives", RunComicArchives),
     };
 
     private static void RunFirstValues(Shown shown)
@@ -1641,5 +1648,394 @@ internal static class Projected
         shown.Line(Shown.Uint(Ocr.MaxLayerCharacters));
         shown.Line(Shown.Text(Ocr.PageNamespacePrefix));
         shown.Line(Shown.Bytes(Shown.GivenSaved(@editor)));
+    }
+
+    private static void RunArchiveReport(Shown shown)
+    {
+        using var @book = Shown.GivenOpen(Shown.File("testdata/formats/book.epub"));
+        using var @report = @book.Archive()!;
+        shown.Line(Shown.List(@report.Pages(), v => Value.Show(v)));
+        shown.Line(Shown.Option(@report.BookCost(), v => Value.Show(v)));
+        shown.Line(Shown.OptionValue(Shown.GivenOpen(Shown.File("testdata/formats/pages.xps")).Archive()!.XpsDialect(), v => Shown.Arm(347, (int)v)));
+        using var @comic = Shown.GivenOpen(Shown.File("testdata/formats/comic.cbz"));
+        using var @info = @comic.Archive()!.ComicInfo()!;
+        shown.Line(Shown.Option(@info.Title(), v => Shown.Text(v)));
+        shown.Line(Shown.Option(Shown.GivenOpen(Shown.File("testdata/simple-text.pdf")).Archive(), v => Shown.Object(337)));
+        {
+            var once = BookLayout.Sanitised((1.0, 100000.0), 0.0);
+            shown.Line(Shown.Parts(Value.Show(once.Item1), Shown.List(once.Item2, v => Shown.Arm(399, (int)v))));
+        }
+        shown.Line(Shown.List(@info.InfoEntries(), v => Shown.Parts(Shown.Bytes(v.Item1), Shown.Text(v.Item2))));
+        shown.Line(Shown.Bool(@info.IsEmpty()));
+        shown.Line(Shown.Option(@info.Number(), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@info.Penciller(), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@info.Series(), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@info.Summary(), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@info.Writer(), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@report.HostTally(), v => Value.Show(v)));
+        shown.Line(Shown.Option(@report.Layout(), v => Value.Show(v)));
+        shown.Line(Shown.Uint(@report.ParsedParts()));
+        shown.Line(Shown.Uint(@report.SynthesisedBytes()));
+        shown.Line(Shown.List(@report.Warnings(), v => Value.Show(v)));
+        foreach (var @one in new Container[] { Container.Zip, Container.Rar, Container.SevenZip, Container.Tar })
+        {
+            shown.Line(Shown.Arm(345, (int)@one));
+        }
+        foreach (var @one in new Dialect[] { Dialect.Xps1, Dialect.OpenXps })
+        {
+            shown.Line(Shown.Arm(347, (int)@one));
+            shown.Line(Shown.Text(@one.FixedRepresentation()));
+            shown.Line(Shown.Text(@one.Namespace()));
+            shown.Line(Shown.Text(@one.RequiredResource()));
+        }
+        foreach (var @one in new XmlWarning[] { XmlWarning.Utf16WithoutByteOrderMark, XmlWarning.EncodingDeclarationIgnored, XmlWarning.PrefixUndeclared, XmlWarning.DoubleHyphenInComment, XmlWarning.CdataCloseInContent, XmlWarning.ExternalIdentifierNotAllowed, XmlWarning.UnmappedByte })
+        {
+            shown.Line(Shown.Arm(358, (int)@one));
+        }
+        _ = ComicInfo.Default();
+        shown.Line(Shown.Object(343));
+    }
+
+    private static void RunEpubPackage(Shown shown)
+    {
+        using var @archive = Cbz.OpenArchive(Shown.File("testdata/formats/book.epub"), ZipLimits.Default);
+        shown.Line(Shown.Bool(EpubOcf.IsContainer(@archive)));
+        using var @book = Ocf.Open(@archive, EpubLimits.Default);
+        shown.Line(Shown.List(@book.Items(), v => Value.Show(v)));
+        var @root = @book.DefaultRendition();
+        shown.Line(Value.Show(@root));
+        var @source = @book.Read(@root.Index);
+        using var @package = EpubPackage.Parse(@source, @root.Path, EpubLimits.Default);
+        shown.Line(Shown.Option(@package.Title(), v => Shown.Text(v)));
+        shown.Line(Shown.List(@package.Items(), v => Value.Show(v)));
+        shown.Line(Shown.List(@package.Spine(), v => Value.Show(v)));
+        shown.Line(Shown.List(EpubNav.FromNavigationDocument(EpubXhtml.Read(@book.Read(@book.IndexOf("EPUB/nav.xhtml")!.Value), XmlLimits.Default)), v => Value.Show(v)));
+        var @made = Epub.Synthesise(@book, @package, EpubLimits.Default, BookLayout.Default);
+        shown.Line(Shown.List(@made.Item2.Pages(), v => Value.Show(v)));
+        shown.Line(Value.Show(Epub.Route(@archive, EpubLimits.Default, BookLayout.Default)));
+        shown.Line(Value.Show(Epub.Route(Cbz.OpenArchive(Shown.File("testdata/formats/comic.cbz"), ZipLimits.Default), EpubLimits.Default, BookLayout.Default)));
+        shown.Line(Shown.Text(EpubOcf.ResolveReference("EPUB/one.xhtml", "../two.xhtml", EpubLimits.Default)));
+        shown.Fails(() => { _ = EpubOcf.ResolveReference("EPUB/one.xhtml", "../../up", EpubLimits.Default); }, e => Shown.Arm(412, (int)((PathDefect)e)));
+        shown.Line(Shown.Bytes(EpubObfuscation.IdpfKey("urn:uuid:1")));
+        shown.Fails(() => { _ = EpubObfuscation.AdobeKey("no uuid"); }, e => Shown.Arm(404, (int)((KeyDefect)e)));
+        shown.Line(Shown.Bytes(EpubObfuscation.Deobfuscate(Obfuscation.Idpf, "id", new byte[] { 116, 119, 101, 108, 118, 101, 32, 98, 121, 116, 101, 115 })));
+        using var @said = EpubOcf.ParseEncryption(new byte[] { 60, 101, 110, 99, 114, 121, 112, 116, 105, 111, 110, 32, 120, 109, 108, 110, 115, 61, 34, 117, 114, 110, 58, 111, 97, 115, 105, 115, 58, 110, 97, 109, 101, 115, 58, 116, 99, 58, 111, 112, 101, 110, 100, 111, 99, 117, 109, 101, 110, 116, 58, 120, 109, 108, 110, 115, 58, 99, 111, 110, 116, 97, 105, 110, 101, 114, 34, 47, 62 }, EpubLimits.Default);
+        _ = @book.Archive();
+        shown.Line(Shown.Object(388));
+        shown.Tries(() => { var v = @book.Encryption(); return Shown.Object(405); }, e => Shown.Arm(55, (int)((ArchiveRefusal)e)));
+        shown.Line(Shown.List(@book.Warnings(), v => Value.Show(v)));
+        shown.Tries(() => { var v = @package.ContentDocument(new EpubPackageItem("t2\u00e9", "t3\u00e9", (string?)null, "t5\u00e9", (CoreMediaType?)null, new string[] { "t8\u00e9", "t9\u00e9" }, (string?)null)); return Value.Show(v); }, e => Shown.Arm(417, (int)((FallbackDefect)e)));
+        shown.Line(Shown.Option(@package.CoverImage(), v => Value.Show(v)));
+        shown.Line(Shown.Option(@package.Creator(), v => Shown.Text(v)));
+        shown.Line(Shown.List(@package.Defects(), v => Shown.Arm(420, (int)v)));
+        shown.Line(Shown.Option(@package.ItemById("t11\u00e9"), v => Value.Show(v)));
+        shown.Line(Shown.Option(@package.Language(), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@package.Nav(), v => Value.Show(v)));
+        shown.Line(Shown.Text(@package.Path()));
+        shown.Line(Shown.Arm(423, (int)@package.RenditionLayout()));
+        shown.Line(Shown.Bool(@package.RightToLeft()));
+        shown.Line(Shown.Option(@package.Toc(), v => Shown.Text(v)));
+        shown.Line(Shown.List(@package.Unimplemented(), v => Shown.Parts(Shown.Arm(422, (int)v.Item1), Shown.Uint(v.Item2))));
+        shown.Line(Shown.Option(@package.UniqueIdentifier(), v => Shown.Text(v)));
+        shown.Line(Shown.Arm(421, (int)@package.Version()));
+        shown.Line(Shown.List(@said.Entries(), v => Value.Show(v)));
+        foreach (var @one in new Reserved[] { Reserved.Container, Reserved.Encryption, Reserved.Manifest, Reserved.Metadata, Reserved.Rights, Reserved.Signatures })
+        {
+            shown.Line(Shown.Arm(413, (int)@one));
+        }
+        shown.Line(Shown.OptionValue(ReservedCalls.FromItem("t1\u00e9"), v => Shown.Arm(413, (int)v)));
+        foreach (var @one in new RootfileRef[] { new RootfileRef("t1\u00e9", "t2\u00e9"), new RootfileRef("t3\u00e9", "t4\u00e9") })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new CoreMediaType[] { CoreMediaType.Xhtml, CoreMediaType.Svg, CoreMediaType.Css, CoreMediaType.Gif, CoreMediaType.Jpeg, CoreMediaType.Png, CoreMediaType.WebP, CoreMediaType.Mp3, CoreMediaType.Mp4Audio, CoreMediaType.OggOpus, CoreMediaType.TrueType, CoreMediaType.OpenType, CoreMediaType.Woff, CoreMediaType.Woff2, CoreMediaType.JavaScript, CoreMediaType.Ncx, CoreMediaType.Smil, CoreMediaType.Pls })
+        {
+            shown.Line(Shown.Arm(416, (int)@one));
+            shown.Line(Shown.Bool(@one.ContentDocument()));
+        }
+        shown.Line(Shown.OptionValue(CoreMediaTypeCalls.FromMediaType("t1\u00e9"), v => Shown.Arm(416, (int)v)));
+        foreach (var @one in new EpubPackageItem[] { new EpubPackageItem("t1\u00e9", "t2\u00e9", "t4\u00e9", "t5\u00e9", CoreMediaType.Xhtml, new string[] { "t9\u00e9", "t10\u00e9" }, "t12\u00e9"), new EpubPackageItem("t13\u00e9", "t14\u00e9", (string?)null, "t16\u00e9", (CoreMediaType?)null, new string[] { "t19\u00e9", "t20\u00e9" }, (string?)null) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.Has(Property.MathMl)));
+        }
+        foreach (var @one in new PackageVersion[] { PackageVersion.Epub2, PackageVersion.Epub3 })
+        {
+            shown.Line(Shown.Arm(421, (int)@one));
+        }
+        shown.Line(Shown.OptionValue(PackageVersionCalls.FromAttribute("t1\u00e9"), v => Shown.Arm(421, (int)v)));
+        foreach (var @one in new Property[] { Property.CoverImage, Property.MathMl, Property.Nav, Property.RemoteResources, Property.Scripted, Property.Svg, Property.Switch })
+        {
+            shown.Line(Shown.Arm(422, (int)@one));
+        }
+        shown.Line(Shown.OptionValue(PropertyCalls.FromToken("t1\u00e9"), v => Shown.Arm(422, (int)v)));
+        foreach (var @one in new RenditionLayout[] { RenditionLayout.Reflowable, RenditionLayout.PrePaginated })
+        {
+            shown.Line(Shown.Arm(423, (int)@one));
+        }
+        shown.Line(Shown.OptionValue(RenditionLayoutCalls.FromItemrefProperty("t1\u00e9"), v => Shown.Arm(423, (int)v)));
+        shown.Line(Shown.OptionValue(RenditionLayoutCalls.FromProperty("t2\u00e9"), v => Shown.Arm(423, (int)v)));
+        foreach (var @one in new SpineItem[] { new SpineItem("t1\u00e9", false, new string[] { "t4\u00e9", "t5\u00e9" }), new SpineItem("t6\u00e9", true, new string[] { "t9\u00e9", "t10\u00e9" }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Arm(423, (int)@one.Layout(RenditionLayout.PrePaginated)));
+        }
+        shown.Line(Shown.List(EpubNav.FromNcx(new byte[] { 1, 0, 255 }, new XmlLimits(3UL, 4UL, 5UL, 6UL)), v => Value.Show(v)));
+        _ = EpubOcfEncryption.Default();
+        shown.Line(Shown.Object(405));
+        shown.Tries(() => { var v = EpubOcf.ParseContainer(new byte[] { 7, 0, 255 }, new XmlLimits(9UL, 10UL, 11UL, 12UL)); return Shown.List(v, v => Value.Show(v)); }, e => Shown.Arm(55, (int)((ArchiveRefusal)e)));
+        shown.Line(Shown.Real(Epub.DefaultFontSize));
+        shown.Line(Shown.Parts(Shown.Real(Epub.DefaultPage.Item1), Shown.Real(Epub.DefaultPage.Item2)));
+        shown.Line(Shown.Uint(Epub.MaxEpubFallbackDepth));
+        shown.Line(Shown.Uint(Epub.MaxEpubManifestItems));
+        shown.Line(Shown.Uint(Epub.MaxEpubSpineItems));
+        shown.Line(Shown.Uint(Epub.MaxOcfPathLen));
+        shown.Line(Shown.Real(Epub.MaxPageSide));
+        shown.Line(Shown.Real(Epub.PageMargin));
+        shown.Line(Shown.Uint(EpubNav.MaxNavDepth));
+        shown.Line(Shown.Uint(EpubNav.MaxNavSiblings));
+        shown.Line(Shown.Text(EpubNav.NcxNamespace));
+        shown.Line(Shown.Uint(EpubObfuscation.AdobeLength));
+        shown.Line(Shown.Uint(EpubObfuscation.IdpfLength));
+        shown.Line(Shown.Text(EpubOcf.AdobeObfuscation));
+        shown.Line(Shown.Text(EpubOcf.ContainerItem));
+        shown.Line(Shown.Text(EpubOcf.ContainerNamespace));
+        shown.Line(Shown.Text(EpubOcf.EncryptionItem));
+        shown.Line(Shown.Text(EpubOcf.IdpfObfuscation));
+        shown.Line(Shown.Text(EpubOcf.MetaInf));
+        shown.Line(Shown.Text(EpubOcf.MimetypeItem));
+        shown.Line(Shown.Bytes(EpubOcf.OcfMediaType));
+        shown.Line(Shown.Text(EpubOcf.OcfRoot));
+        shown.Line(Shown.Text(EpubOcf.PackageMediaType));
+        shown.Line(Shown.Text(EpubOcf.XmlencNamespace));
+        shown.Line(Shown.Text(EpubPackage.DcNamespace));
+        shown.Line(Shown.Text(EpubPackage.OpfNamespace));
+    }
+
+    private static void RunEpubMarkup(Shown shown)
+    {
+        var @limits = XmlLimits.Default;
+        var @dom = EpubXhtml.Read(new byte[] { 60, 104, 116, 109, 108, 32, 120, 109, 108, 110, 115, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 119, 51, 46, 111, 114, 103, 47, 49, 57, 57, 57, 47, 120, 104, 116, 109, 108, 34, 62, 60, 104, 101, 97, 100, 62, 60, 116, 105, 116, 108, 101, 62, 79, 110, 101, 60, 47, 116, 105, 116, 108, 101, 62, 60, 109, 101, 116, 97, 32, 110, 97, 109, 101, 61, 34, 118, 105, 101, 119, 112, 111, 114, 116, 34, 32, 99, 111, 110, 116, 101, 110, 116, 61, 34, 119, 105, 100, 116, 104, 61, 54, 48, 48, 44, 104, 101, 105, 103, 104, 116, 61, 56, 48, 48, 34, 47, 62, 60, 47, 104, 101, 97, 100, 62, 60, 98, 111, 100, 121, 32, 105, 100, 61, 34, 98, 34, 62, 60, 112, 32, 105, 100, 61, 34, 112, 34, 62, 84, 119, 111, 32, 60, 101, 109, 62, 116, 104, 114, 101, 101, 60, 47, 101, 109, 62, 60, 47, 112, 62, 60, 47, 98, 111, 100, 121, 62, 60, 47, 104, 116, 109, 108, 62 }, @limits);
+        shown.Line(Value.Show(@dom));
+        shown.Line(Shown.Option(@dom.Title(), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@dom.Viewport(), v => Value.Show(v)));
+        shown.Line(Shown.Bool(@dom.Contains(@dom.Body()!.Value, @dom.ById("p")!.Value)));
+        shown.Line(Value.Show(EpubXhtml.ReadMarkupOrHtml(new byte[] { 60, 112, 62, 108, 111, 111, 115, 101, 60, 98, 114, 62, 101, 110, 100, 115 }, @limits)));
+        shown.Fails(() => { _ = EpubXhtml.Read(new byte[] { 60, 104, 116, 109, 108, 62, 1, 60, 47, 104, 116, 109, 108, 62 }, @limits); }, e => Value.Show(((XmlError)e)));
+        foreach (var @one in new Dom[] { new Dom(new EpubXhtmlNode[] { new EpubXhtmlNode("t3\u00e9", (string?)null, (string?)null, new string[] { "t7\u00e9", "t8\u00e9" }, new (string, string)[] { ("t11\u00e9", "t12\u00e9"), ("t14\u00e9", "t15\u00e9") }, (ulong?)null, (ulong?)null, (ulong?)null, new Child[] { new Child.Element(21UL), new Child.Element(23UL) }, (string?)null, (bool?)null, new string[] { "t27\u00e9", "t28\u00e9" }, (string?)null), new EpubXhtmlNode("t31\u00e9", "t33\u00e9", "t35\u00e9", new string[] { "t37\u00e9", "t38\u00e9" }, new (string, string)[] { ("t41\u00e9", "t42\u00e9"), ("t44\u00e9", "t45\u00e9") }, 47UL, 49UL, 51UL, new Child[] { new Child.Element(54UL), new Child.Element(56UL) }, "t58\u00e9", false, new string[] { "t62\u00e9", "t63\u00e9" }, "t65\u00e9") }, 67UL, new MarkupDefect[] { MarkupDefect.Truncated, MarkupDefect.Empty }, new XmlWarning[] { XmlWarning.Utf16WithoutByteOrderMark, XmlWarning.EncodingDeclarationIgnored }), new Dom(new EpubXhtmlNode[] { new EpubXhtmlNode("t76\u00e9", "t78\u00e9", "t80\u00e9", new string[] { "t82\u00e9", "t83\u00e9" }, new (string, string)[] { ("t86\u00e9", "t87\u00e9"), ("t89\u00e9", "t90\u00e9") }, 92UL, 94UL, 96UL, new Child[] { new Child.Element(99UL), new Child.Element(101UL) }, "t103\u00e9", true, new string[] { "t107\u00e9", "t108\u00e9" }, "t110\u00e9"), new EpubXhtmlNode("t112\u00e9", (string?)null, (string?)null, new string[] { "t116\u00e9", "t117\u00e9" }, new (string, string)[] { ("t120\u00e9", "t121\u00e9"), ("t123\u00e9", "t124\u00e9") }, (ulong?)null, (ulong?)null, (ulong?)null, new Child[] { new Child.Element(130UL), new Child.Element(132UL) }, (string?)null, (bool?)null, new string[] { "t136\u00e9", "t137\u00e9" }, (string?)null) }, (ulong?)null, new MarkupDefect[] { MarkupDefect.Empty, MarkupDefect.NotXml }, new XmlWarning[] { XmlWarning.EncodingDeclarationIgnored, XmlWarning.PrefixUndeclared }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Option(@one.Base(), v => Shown.Text(v)));
+            shown.Line(Shown.Bool(@one.HasFormula()));
+        }
+        foreach (var @one in new EpubXhtmlNode[] { new EpubXhtmlNode("t1\u00e9", "t3\u00e9", "t5\u00e9", new string[] { "t7\u00e9", "t8\u00e9" }, new (string, string)[] { ("t11\u00e9", "t12\u00e9"), ("t14\u00e9", "t15\u00e9") }, 17UL, 19UL, 21UL, new Child[] { new Child.Element(24UL), new Child.Text("t26\u00e9") }, "t28\u00e9", false, new string[] { "t32\u00e9", "t33\u00e9" }, "t35\u00e9"), new EpubXhtmlNode("t36\u00e9", (string?)null, (string?)null, new string[] { "t40\u00e9", "t41\u00e9" }, new (string, string)[] { ("t44\u00e9", "t45\u00e9"), ("t47\u00e9", "t48\u00e9") }, (ulong?)null, (ulong?)null, (ulong?)null, new Child[] { new Child.Text("t54\u00e9"), new Child.Element(56UL) }, (string?)null, (bool?)null, new string[] { "t60\u00e9", "t61\u00e9" }, (string?)null) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Option(@one.Attr("t63\u00e9"), v => Shown.Text(v)));
+            shown.Line(Shown.Bool(@one.IsFormula()));
+            shown.Line(Shown.Bool(@one.IsHtml()));
+            shown.Line(Shown.Bool(@one.IsMathml()));
+        }
+        shown.Line(Shown.Text(EpubXhtml.XhtmlNamespace));
+    }
+
+    private static void RunEpubFaces(Shown shown)
+    {
+        foreach (var @one in new FaceDefect[] { new FaceDefect.UnsupportedFormat("t1\u00e9"), new FaceDefect.PackedContainer("t2\u00e9", new WoffError.Truncated()), new FaceDefect.LocalUnavailable(), new FaceDefect.ResourceMissing(), new FaceDefect.Unreadable(), new FaceDefect.KeyUnavailable(KeyDefect.IdentifierIsNotAUuid), new FaceDefect.NotAFont(), new FaceDefect.NoUsableSource(), new FaceDefect.InstanceRefused(new InstanceError.TooManyFontDicts(6UL)), new FaceDefect.InstancesSpent() })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Text(@one.Describe()));
+        }
+        foreach (var @one in new InstanceError[] { new InstanceError.NotAFont(), new InstanceError.Variation(new VariationError.UnknownVersion(new byte[] { 2, 0, 255, 7 }, (ushort)3, (ushort)4)), new InstanceError.Glyph((ushort)5, new VariationError.TooManyAxes((ushort)7)), new InstanceError.MissingTable(new byte[] { 8, 0, 255, 7 }), new InstanceError.CoordinateRange((ushort)9), new InstanceError.Cff2(new Cff2Error.Index(Cff2Index.GlobalSubrs)), new InstanceError.Cff2Glyph((ushort)12, new Cff2Error.IndexCount(Cff2Index.FontDicts, 15u)), new InstanceError.CharstringOperand((ushort)16), new InstanceError.TooManyFontDicts(17UL), new InstanceError.TooManyGlyphs(18UL), new InstanceError.CffRereading((ushort)19) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new WoffError[] { new WoffError.NotAWoff(), new WoffError.Truncated(), new WoffError.Malformed("t1\u00e9"), new WoffError.TableChecksum(2u), new WoffError.Unpackable(3u), new WoffError.UnknownTransform(4u, (byte)5), new WoffError.ExceedsOutputLimit(6UL) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+    }
+
+    private static void RunXpsPackage(Shown shown)
+    {
+        using var @archive = Cbz.OpenArchive(Shown.File("testdata/formats/pages.xps"), ZipLimits.Default);
+        using var @package = XpsOpcPackage.Open(@archive, 1024UL, XmlLimits.Default);
+        shown.Line(Shown.List(@package.Items(), v => Value.Show(v)));
+        var @root = @package.Relationships((PartName?)null);
+        shown.Line(Shown.List(@root, v => Value.Show(v)));
+        using var @sequence = PartName.FromAbsolute("/Sequence.fdseq")!;
+        shown.Line(Shown.Text(@sequence.ItemName()));
+        shown.Line(Shown.Bytes(@package.ReadPart(@sequence)));
+        shown.Line(Shown.Option(@package.MediaType(@sequence), v => Shown.Text(v)));
+        shown.Fails(() => { _ = @package.ReadPart(PartName.FromAbsolute("/Nowhere")!); }, e => Value.Show(((XpsOpcPackageDefect)e)));
+        using var @types = ContentTypes.Parse(@package.Read(@package.ItemIndex("[Content_Types].xml")!.Value), XmlLimits.Default);
+        shown.Line(Shown.Option(@types.MediaType(@sequence), v => Shown.Text(v)));
+        shown.Line(Shown.Text(@sequence.Resolve("Documents/1/FixedDocument.fdoc")!.AsStr()));
+        shown.Line(Shown.Bool(@sequence.IsDerivableFrom(PartName.FromAbsolute("/Sequence.fdseq/more")!)));
+        shown.Line(Value.Show(Xps.Route(@archive, XpsLimits.Default)));
+        _ = @package.Archive();
+        shown.Line(Shown.Object(388));
+        shown.Line(Shown.Bool(@package.Has(@sequence)));
+        shown.Line(Shown.OptionValue(@package.IndexOf(@sequence), v => Shown.Uint(v)));
+        shown.Line(Shown.Uint(@package.Parses()));
+        shown.Line(Shown.Uint(@package.PartCount()));
+        shown.Line(Shown.List(@package.Parts(), v => Shown.Object(441)));
+        shown.Tries(() => { @package.Validate(1UL); return "none"; }, e => Shown.Arm(440, (int)((PackageProblem)e)));
+        shown.Line(Shown.Option(@sequence.Extension(), v => Shown.Text(v)));
+        shown.Line(Shown.Text(@sequence.Folded()));
+        shown.Line(Shown.Option(@sequence.RelationshipsPart(), v => Shown.Object(441)));
+        shown.Line(Shown.OptionValue(Xps.DialectOf((string?)null), v => Shown.Arm(347, (int)v)));
+        shown.Line(Shown.OptionValue(Xps.FixedRepresentationDialect("t2\u00e9"), v => Shown.Arm(347, (int)v)));
+        _ = ContentTypes.Default();
+        shown.Line(Shown.Object(436));
+        shown.Line(Shown.Option(PartName.FromItem("t3\u00e9"), v => Shown.Object(441)));
+        shown.Tries(() => { var v = XpsOpc.ParseRelationships(new byte[] { 4, 0, 255 }, new XmlLimits(6UL, 7UL, 8UL, 9UL)); return Shown.List(v, v => Value.Show(v)); }, e => Value.Show(((XpsOpcPackageDefect)e)));
+        shown.Line(Shown.Option(XpsOpc.ResolveReference("t10\u00e9", "t11\u00e9"), v => Shown.Text(v)));
+        shown.Line(Shown.Text(Xps.FixedDocumentMediaType));
+        shown.Line(Shown.Text(Xps.FixedDocumentSequenceMediaType));
+        shown.Line(Shown.Text(Xps.FixedPageMediaType));
+        shown.Line(Shown.Uint(Xps.MaxXpsColourChannels));
+        shown.Line(Shown.Uint(Xps.MaxXpsElements));
+        shown.Line(Shown.Uint(Xps.MaxXpsGlyphs));
+        shown.Line(Shown.Uint(Xps.MaxXpsPages));
+        shown.Line(Shown.Uint(Xps.MaxXpsParts));
+        shown.Line(Shown.Uint(Xps.MaxXpsResourceDepth));
+        shown.Line(Shown.Uint(Xps.MaxXpsSegments));
+        shown.Line(Shown.Uint(Xps.MaxXpsVisualDepth));
+        shown.Line(Shown.Text(Xps.OpenxpsFixedRepresentation));
+        shown.Line(Shown.Text(Xps.OpenxpsNamespace));
+        shown.Line(Shown.Text(Xps.OpenxpsRequiredResource));
+        shown.Line(Shown.Real(Xps.UnitsToPoints));
+        shown.Line(Shown.Text(Xps.Xps10FixedRepresentation));
+        shown.Line(Shown.Text(Xps.Xps10Namespace));
+        shown.Line(Shown.Text(Xps.Xps10RequiredResource));
+        shown.Line(Shown.Text(XpsOpc.ContentTypesItem));
+        shown.Line(Shown.Text(XpsOpc.ContentTypesNamespace));
+        shown.Line(Shown.Text(XpsOpc.PackageRelationshipsItem));
+        shown.Line(Shown.Text(XpsOpc.PackageRelationshipsPart));
+        shown.Line(Shown.Text(XpsOpc.PackageRoot));
+        shown.Line(Shown.Text(XpsOpc.RelationshipsNamespace));
+        shown.Line(Shown.List(@package.IntoArchive().Entries(), v => Value.Show(v)));
+    }
+
+    private static void RunXpsFonts(Shown shown)
+    {
+        using var @part = PartName.FromAbsolute("/Resources/0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9.odttf")!;
+        shown.Line(Shown.Option(XpsFont.ObfuscationKey(@part), v => Shown.Bytes(v)));
+        shown.Line(Shown.Option(XpsFont.Deobfuscate(@part, new byte[] { 116, 104, 105, 114, 116, 121, 45, 116, 119, 111, 32, 98, 121, 116, 101, 115, 32, 97, 110, 100, 32, 97, 32, 102, 101, 119, 32, 109, 111, 114, 101, 32, 111, 102, 32, 116, 104, 101, 109 }), v => Shown.Bytes(v)));
+        {
+            var once = XpsFont.FontUri("/Resources/a.ttc#1");
+            shown.Line(Shown.Parts(Shown.Text(once.Item1), Shown.Option(once.Item2, v => Shown.Text(v))));
+        }
+        shown.Line(Shown.Text(XpsFont.ObfuscatedFontMediaType));
+    }
+
+    private static void RunComicArchives(Shown shown)
+    {
+        var @limits = CbzLimits.Default;
+        using var @zip = Cbz.OpenArchive(Shown.File("crates/tinker-pdf/tests/cbz/python-lzma.cbz"), ZipLimits.Default);
+        shown.Line(Value.Show(@zip.Entries()[0]));
+        shown.Line(Shown.Arm(395, (int)@zip.Route()));
+        shown.Fails(() => { _ = @zip.Read(0UL); }, e => Value.Show(((ZipEntryError)e)));
+        shown.Line(Shown.Bytes(Cbz.ReadEntry(@zip, 0UL)));
+        {
+            var once = Cbz.PagesFromArchive(@zip, @limits);
+            shown.Line(Shown.Parts(Shown.Bytes(once.Item1), Shown.Object(337)));
+        }
+        using var @stored = ZipArchive.Open(Shown.File("testdata/formats/comic.cbz"), ZipLimits.Default);
+        shown.Line(Shown.Bytes(@stored.Read(1UL)));
+        shown.Line(Shown.Option(CbzComicInfo.Parse(@stored.Read(0UL), XmlLimits.Default).Title(), v => Shown.Text(v)));
+        using var @tar = Cbz.OpenTar(Shown.File("crates/tinker-pdf/tests/cbz/7z-tar.cbt"), TarLimits.Default);
+        shown.Line(Shown.List(@tar.Entries(), v => Value.Show(v)));
+        shown.Line(Shown.Bytes(@tar.Read(0UL)));
+        shown.Line(Shown.List(Cbz.PagesFromTar(@tar, @limits).Item2.Pages(), v => Value.Show(v)));
+        using var @sevenz = Cbz.OpenSevenz(Shown.File("crates/tinker-pdf/tests/cbz/7z-lzma2.cb7"), SevenZipLimits.Default);
+        using var @first = @sevenz.Entries()[0];
+        shown.Line(Shown.Text(@first.Name()));
+        shown.Line(Shown.Bytes(@sevenz.Read(0UL)));
+        shown.Line(Shown.List(Cbz.PagesFromSevenz(@sevenz, @limits).Item2.Pages(), v => Value.Show(v)));
+        using var @rar = Cbz.OpenRar(Shown.File("crates/tinker-pdf/tests/cbz/winrar-rar5.cbr"), RarLimits.Default);
+        using var @entry = @rar.Entries()[0];
+        shown.Line(Shown.Text(@entry.Name()));
+        shown.Line(Shown.Bytes(@rar.Read(0UL)));
+        shown.Line(Shown.List(Cbz.PagesFromRar(@rar, @limits).Item2.Pages(), v => Value.Show(v)));
+        shown.Fails(() => { _ = Cbz.OpenArchive(new byte[] { 112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 110, 101 }, ZipLimits.Default); }, e => Shown.Arm(55, (int)((ArchiveRefusal)e)));
+        shown.Fails(() => { _ = RarArchive.Open(new byte[] { 112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 110, 101 }, RarLimits.Default); }, e => Shown.Arm(370, (int)((RarError)e)));
+        shown.Line(Shown.OptionValue(Cbz.Container(Shown.File("testdata/formats/comic.cbz")), v => Shown.Arm(345, (int)v)));
+        {
+            var once = Cbz.Synthesise(Container.Zip, Shown.File("testdata/formats/comic.cbz"), @limits);
+            shown.Line(Shown.Parts(Shown.Bytes(once.Item1), Shown.Object(337)));
+        }
+        shown.Line(Shown.Uint(@entry.Size()));
+        shown.Line(Shown.Arm(371, (int)@entry.Kind()));
+        shown.Line(Shown.OptionValue(@entry.Crc(), v => Shown.Uint(v)));
+        shown.Line(Shown.Uint(@entry.Method()));
+        shown.Line(Shown.Bool(@entry.Solid()));
+        shown.Line(Shown.Bool(@entry.Encrypted()));
+        shown.Line(Shown.Uint(@entry.Index()));
+        shown.Line(Shown.Bool(@entry.IsDirectory()));
+        shown.Line(Shown.Uint(@first.Size()));
+        shown.Line(Shown.Arm(378, (int)@first.Kind()));
+        shown.Line(Shown.OptionValue(@first.Crc(), v => Shown.Uint(v)));
+        shown.Line(Shown.Uint(@first.Index()));
+        shown.Line(Shown.Bool(@first.IsDirectory()));
+        shown.Line(Shown.List(@rar.Warnings(), v => Value.Show(v)));
+        shown.Line(Shown.List(@sevenz.Warnings(), v => Value.Show(v)));
+        shown.Line(Shown.Uint(@stored.Inflated()));
+        shown.Line(Value.Show(@stored.Limits()));
+        shown.Line(Shown.Option(@stored.LocalExtra(1UL), v => Shown.Bytes(v)));
+        shown.Line(Shown.List(@stored.Warnings(), v => Value.Show(v)));
+        shown.Line(Shown.List(@tar.Warnings(), v => Value.Show(v)));
+        foreach (var @one in new ImageDefect[] { new ImageDefect.Unresolved(), new ImageDefect.UnsupportedFormat(CbzImageFormat.Png), new ImageDefect.Unknown(), new ImageDefect.Undecodable() })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new SevenZipError[] { new SevenZipError.NotA7z(), new SevenZipError.StartHeaderCorrupt(), new SevenZipError.HeaderOutOfRange(), new SevenZipError.BadHeader(), new SevenZipError.HeaderCrcMismatch(), new SevenZipError.TooManyEntries(), new SevenZipError.UnsupportedCoder(new byte[] { 1, 0, 255 }), new SevenZipError.Encrypted(), new SevenZipError.NotAChain(), new SevenZipError.HeaderNotDecodable() })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new TarEntry[] { new TarEntry("t1\u00e9", 2UL, new TarKind.File(), 4UL, 5UL), new TarEntry("t6\u00e9", 7UL, new TarKind.Directory(), 9UL, 10UL) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.IsDirectory()));
+        }
+        foreach (var @one in new TarError[] { TarError.NotATar, TarError.TooManyEntries })
+        {
+            shown.Line(Shown.Arm(384, (int)@one));
+        }
+        foreach (var @one in new ZipEntry[] { new ZipEntry("t1\u00e9", new ZipMethod.Stored(), 4u, 5UL, 6UL, true, false, 9UL, 10UL), new ZipEntry("t11\u00e9", new ZipMethod.Deflated(), (uint?)null, 14UL, 15UL, false, true, 18UL, 19UL) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.IsDirectory()));
+        }
+        foreach (var @one in new ZipMethodFeature[] { ZipMethodFeature.ZstandardDictionary, ZipMethodFeature.Bzip2Randomised })
+        {
+            shown.Line(Shown.Arm(394, (int)@one));
+            shown.Line(Shown.Uint(@one.Method()));
+        }
+        shown.Tries(() => { var v = SevenZipArchive.Open(new byte[] { 1, 0, 255 }, new SevenZipLimits(3UL, 4UL, 5UL, 6UL, 7UL)); return Shown.Object(374); }, e => Value.Show(((SevenZipError)e)));
+        shown.Tries(() => { var v = TarArchive.Open(new byte[] { 8, 0, 255 }, new TarLimits(10UL, 11UL)); return Shown.Object(381); }, e => Shown.Arm(384, (int)((TarError)e)));
+        shown.Line(Shown.Bool(CbzComicInfo.IsComicInfo("t12\u00e9")));
+        shown.Line(Shown.OptionValue(Cbz.ImageFormat(new byte[] { 13, 0, 255 }), v => Shown.Arm(363, (int)v)));
+        shown.Line(Shown.Uint(Cbz.DocumentOverhead));
+        shown.Line(Shown.Uint(Cbz.MaxCbzPages));
+        shown.Line(Shown.Uint(Cbz.MaxComicInfoBytes));
+        shown.Line(Shown.Uint(Cbz.MaxSynthesisedPdf));
+        shown.Line(Shown.Uint(Cbz.PageOverhead));
+        shown.Line(Shown.Uint(CbzRarLimits.MaxRarEntries));
+        shown.Line(Shown.Uint(CbzRarLimits.MaxRarHeaderBytes));
+        shown.Line(Shown.Uint(CbzRarLimits.MaxRarNameLen));
+        shown.Line(Shown.Uint(CbzSevenzLimits.Max7zCoders));
+        shown.Line(Shown.Uint(CbzSevenzLimits.Max7zEntries));
+        shown.Line(Shown.Uint(CbzSevenzLimits.Max7zFolders));
+        shown.Line(Shown.Uint(CbzSevenzLimits.Max7zNameLen));
+        shown.Line(Shown.Uint(CbzSevenzLimits.Max7zUnpacked));
+        shown.Line(Shown.Uint(CbzSevenzLimits.MaxLzmaUnpacked));
+        shown.Line(Shown.Uint(CbzTarLimits.MaxTarEntries));
+        shown.Line(Shown.Uint(CbzTarLimits.MaxTarNameLen));
+        shown.Line(Shown.Uint(CbzZipLimits.MaxZipEntries));
+        shown.Line(Shown.Uint(CbzZipLimits.MaxZipEntryBytes));
+        shown.Line(Shown.Uint(CbzZipLimits.MaxZipInflated));
+        shown.Line(Shown.Uint(CbzZipLimits.MaxZipNameLen));
     }
 }

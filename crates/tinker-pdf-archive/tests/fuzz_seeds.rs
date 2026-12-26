@@ -138,7 +138,7 @@ fn replay(name: &str, data: &[u8]) -> usize {
                     "{name}: an entry that is not a file was read rather than refused"
                 );
                 assert!(
-                    bytes.is_empty() || inside(body, bytes),
+                    bytes.is_empty() || inside(body, &bytes),
                     "{name}: a read returned bytes that are not inside the archive"
                 );
             }

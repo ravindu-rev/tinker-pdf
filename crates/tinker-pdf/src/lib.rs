@@ -419,8 +419,30 @@ pub use tinker_pdf_cos::{FontKind, ProgramKey};
 /// What [`Document::revision_changes`] finds, and why it and its neighbours
 /// may refuse.
 pub use tinker_pdf_cos::{ObjectChange, ObjectChangeKind, RevisionChanges, RevisionError};
+/// What a book's style sheets are bounded by, as [`epub::Limits`] has it.
+pub use tinker_pdf_css::Limits as CssLimits;
+/// Why a face at an instance of its axes was not made of a variable one, as an
+/// [`epub::typeface::InstanceError`] says it.
+pub use tinker_pdf_font::{
+    cff2::{Cff2Error, Cff2Index},
+    variation::VariationError,
+};
+/// What laying a book's boxes out is bounded by, as [`epub::Limits`] has it,
+/// and what it tolerates, as a report's [`cbz::ArchiveWarning`]s say it.
+pub use tinker_pdf_layout::{Limits as BoxLayoutLimits, Warning as BoxLayoutWarning};
+/// What reading a drawing in SVG tolerates and what it refuses one for: what a
+/// report's [`cbz::ArchiveWarning`]s say of a book's drawings and of one opened
+/// by itself.
+pub use tinker_pdf_svg::{
+    Limits as SvgLimits, Refusal as SvgReadRefusal, Warning as SvgReadWarning,
+};
 pub use tinker_pdf_xml::encoding::{MultiByte, SingleByte};
-pub use tinker_pdf_xml::{Construct as XmlConstruct, Error as XmlError};
+/// What reading a document's XML is bounded by, refuses and tolerates: what the
+/// readers of [`epub`], [`xps`], [`cbz::comic_info`] and [`ocr`] are handed and
+/// answer with.
+pub use tinker_pdf_xml::{
+    Construct as XmlConstruct, Error as XmlError, Limits as XmlLimits, Warning as XmlWarning,
+};
 pub use word_boxes::WordBoxOptions;
 
 /// The engine's own sRGB ICC profile (`docs/design/icc.md`, "A first-party

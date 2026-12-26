@@ -397,6 +397,407 @@ typedef enum TpdfStatus {
   // `ocr::LayerError::TooManyCharacters`: The page's words hold more distinct characters than
   // `MAX_LAYER_CHARACTERS`.
   TPDF_STATUS_LAYER_ERROR_TOO_MANY_CHARACTERS = 105,
+  // `ArchiveRefusal::NotAZip`: A container this build does not read: RAR, 7z, tar.
+  TPDF_STATUS_ARCHIVE_REFUSAL_NOT_A_ZIP = 106,
+  // `ArchiveRefusal::Damaged`: The central directory could not be located and no local header was
+  // found either.
+  TPDF_STATUS_ARCHIVE_REFUSAL_DAMAGED = 107,
+  // `ArchiveRefusal::Encrypted`: Every entry that could have been a page is encrypted, so there is
+  // nothing to page. Neither ZipCrypto nor the AES extensions are in scope.
+  TPDF_STATUS_ARCHIVE_REFUSAL_ENCRYPTED = 108,
+  // `ArchiveRefusal::MultiDisk`: Spanned or multi-disk. The fragment that happens to be here is not the
+  // archive.
+  TPDF_STATUS_ARCHIVE_REFUSAL_MULTI_DISK = 109,
+  // `ArchiveRefusal::Zip64OutOfBounds`: A Zip64 field declares a size or offset the archive cannot contain.
+  TPDF_STATUS_ARCHIVE_REFUSAL_ZIP64_OUT_OF_BOUNDS = 110,
+  // `ArchiveRefusal::NoImages`: A valid archive holding not one image entry.
+  TPDF_STATUS_ARCHIVE_REFUSAL_NO_IMAGES = 111,
+  // `ArchiveRefusal::TooLarge`: A bound was spent: `MAX_CBZ_PAGES`, `MAX_SYNTHESISED_PDF`,
+  // `crate::xps::MAX_XPS_PARTS`, `crate::xps::MAX_XPS_PAGES`, or one of
+  // the archive reader's own.
+  TPDF_STATUS_ARCHIVE_REFUSAL_TOO_LARGE = 112,
+  // `ArchiveRefusal::UnreadablePackage`: An OPC package that claims to be an XPS and whose own structure will not
+  // read (gap 30, milestone 3).
+  TPDF_STATUS_ARCHIVE_REFUSAL_UNREADABLE_PACKAGE = 113,
+  // `ArchiveRefusal::Interleaved`: An interleaved package whose pieces (OPC 7.2.4's `…/[0].piece` items)
+  // do not assemble into a part: a piece number missing or repeated, no
+  // `.last` piece or one that is not the highest, a number with a leading
+  // zero, or a part stored both whole and in pieces.
+  TPDF_STATUS_ARCHIVE_REFUSAL_INTERLEAVED = 114,
+  // `ArchiveRefusal::InvalidPartName`: A package holding an item that is not a part name (OPC 6.2.2.2) and is
+  // not the content-types item.
+  TPDF_STATUS_ARCHIVE_REFUSAL_INVALID_PART_NAME = 115,
+  // `ArchiveRefusal::AmbiguousPartNames`: A package holding two part names equal under OPC 6.2.2.3's ASCII case
+  // folding, or one name derivable from another — `/a` beside `/A`, or
+  // `/segment1` beside `/segment1/segment2`.
+  TPDF_STATUS_ARCHIVE_REFUSAL_AMBIGUOUS_PART_NAMES = 116,
+  // `ArchiveRefusal::NoFixedPages`: An XPS whose fixed payload names no page: a `FixedDocumentSequence` that
+  // will not read or names no document, or a document set that names no
+  // `PageContent` between them.
+  TPDF_STATUS_ARCHIVE_REFUSAL_NO_FIXED_PAGES = 117,
+  // `ArchiveRefusal::UnreadableContainer`: An OCF container whose own `META-INF` will not read (gap 31, milestone
+  // 3).
+  TPDF_STATUS_ARCHIVE_REFUSAL_UNREADABLE_CONTAINER = 118,
+  // `ArchiveRefusal::RootfileMissing`: A container naming a package document the book does not hold (gap 31,
+  // milestone 3).
+  TPDF_STATUS_ARCHIVE_REFUSAL_ROOTFILE_MISSING = 119,
+  // `ArchiveRefusal::EncryptedResources`: A book whose resources are encrypted rather than obfuscated (gap 31,
+  // milestone 3).
+  TPDF_STATUS_ARCHIVE_REFUSAL_ENCRYPTED_RESOURCES = 120,
+  // `ArchiveRefusal::UnpaginatedBook`: An EPUB: recognised, read as far as its container goes, and not laid out
+  // (gap 31, milestone 3).
+  TPDF_STATUS_ARCHIVE_REFUSAL_UNPAGINATED_BOOK = 121,
+  // `ArchiveRefusal::UnreadablePackageDocument`: A book whose package document will not read (gap 31, milestone 4).
+  TPDF_STATUS_ARCHIVE_REFUSAL_UNREADABLE_PACKAGE_DOCUMENT = 122,
+  // `ArchiveRefusal::UnsupportedPackageVersion`: A package document declaring a version this build does not read (gap 31,
+  // milestone 4).
+  TPDF_STATUS_ARCHIVE_REFUSAL_UNSUPPORTED_PACKAGE_VERSION = 123,
+  // `ArchiveRefusal::EmptySpine`: A package document whose spine holds no `itemref` (gap 31, milestone 4).
+  TPDF_STATUS_ARCHIVE_REFUSAL_EMPTY_SPINE = 124,
+  // `ComicInfoDefect::TooLarge`: Past `MAX_COMIC_INFO_BYTES`, so the parse was never attempted.
+  TPDF_STATUS_COMIC_INFO_DEFECT_TOO_LARGE = 125,
+  // `ComicInfoDefect::EntryRefused`: The container would not hand the entry's bytes over: encrypted, a
+  // checksum failure, a compression method not read here, a tar entry that
+  // is not a file.
+  TPDF_STATUS_COMIC_INFO_DEFECT_ENTRY_REFUSED = 126,
+  // `ComicInfoDefect::Unreadable`: Markup that is not well formed, an encoding that will not decode, a
+  // document type declaration, or one of `tinker-pdf-xml`'s four caps.
+  TPDF_STATUS_COMIC_INFO_DEFECT_UNREADABLE = 127,
+  // `ComicInfoDefect::NotComicInfo`: Well-formed markup whose root element is not `ComicInfo`.
+  TPDF_STATUS_COMIC_INFO_DEFECT_NOT_COMIC_INFO = 128,
+  // `XmlError::NotUtf8`: The bytes are not UTF-8, and nothing said they were anything else.
+  TPDF_STATUS_XML_ERROR_NOT_UTF8 = 129,
+  // `XmlError::NotUtf16`: A byte order mark said UTF-16 and the units are not valid UTF-16: an odd
+  // length, or a lone surrogate.
+  TPDF_STATUS_XML_ERROR_NOT_UTF16 = 130,
+  // `XmlError::UnsupportedEncoding`: An encoding this crate does not decode, named in the declaration or by a
+  // UTF-32 byte order mark. UTF-8 and UTF-16 are the two XML requires.
+  TPDF_STATUS_XML_ERROR_UNSUPPORTED_ENCODING = 131,
+  // `XmlError::UnsupportedVersion`: `version` in the XML declaration is not `1.0`. XML 1.1 has a different
+  // `Char` production and different line-end rules; refusing it by name is
+  // honest where reading it as 1.0 would be a guess.
+  TPDF_STATUS_XML_ERROR_UNSUPPORTED_VERSION = 132,
+  // `XmlError::IllegalCharacter`: A character §2.2's `Char` production does not admit — a NUL, a C0
+  // control other than tab, newline and carriage return, `U+FFFE` or
+  // `U+FFFF`.
+  TPDF_STATUS_XML_ERROR_ILLEGAL_CHARACTER = 133,
+  // `XmlError::Unterminated`: A construct began and the input ended before it did.
+  TPDF_STATUS_XML_ERROR_UNTERMINATED = 134,
+  // `XmlError::DoctypeUnsupported`: **`<!DOCTYPE`.** Refused before one byte past it is read, per ECMA-388
+  // 9.3.2 [M2.71]. This is the variant billion laughs, the quadratic-blowup
+  // variant, an external entity and an internal-subset parameter entity are
+  // each refused as — none of them reaches a cap, because none of them
+  // reaches the grammar that would expand it.
+  TPDF_STATUS_XML_ERROR_DOCTYPE_UNSUPPORTED = 135,
+  // `XmlError::InternalSubset`: **`[`.** A document type declaration's internal subset, under
+  // `Doctype::SkipExternalId`, refused at the bracket with nothing inside
+  // it read.
+  TPDF_STATUS_XML_ERROR_INTERNAL_SUBSET = 136,
+  // `XmlError::MalformedDoctype`: A document type declaration under `Doctype::SkipExternalId` whose
+  // shape is not `'<!DOCTYPE' S Name (S ExternalID)? S? '>'` — an external
+  // identifier keyword that is not exactly `PUBLIC` or `SYSTEM`, a `PUBLIC`
+  // with one literal rather than two, an unquoted literal, or anything but
+  // `>` where the declaration should end.
+  TPDF_STATUS_XML_ERROR_MALFORMED_DOCTYPE = 137,
+  // `XmlError::MisplacedDoctype`: A document type declaration where §2.8's prolog has no room for one:
+  // inside the root element, after it, or a second one before it. Under
+  // `Doctype::SkipExternalId` only — `Doctype::Refuse` answers
+  // `Error::DoctypeUnsupported` in all four places, since it never asks
+  // where the declaration is.
+  TPDF_STATUS_XML_ERROR_MISPLACED_DOCTYPE = 138,
+  // `XmlError::MarkupDeclaration`: `<!ENTITY`, `<!ELEMENT`, `<!ATTLIST` or `<!NOTATION` outside a document
+  // type declaration, which is the only place any of them may appear.
+  TPDF_STATUS_XML_ERROR_MARKUP_DECLARATION = 139,
+  // `XmlError::MalformedDeclaration`: The XML declaration is not `<?xml version="1.0" …?>`: a pseudo-attribute
+  // out of order, one that is not one of the three, or a missing `?>` — or
+  // an `encoding` that is not an `EncName` (XML 1.0 [81]: a letter, then
+  // letters, digits, `.`, `_` and `-`), such as ` utf-8` with white space
+  // in it, or the Encoding Standard's `866`.
+  TPDF_STATUS_XML_ERROR_MALFORMED_DECLARATION = 140,
+  // `XmlError::ReservedTarget`: A processing instruction whose target is `xml` in any case, which XML
+  // reserves.
+  TPDF_STATUS_XML_ERROR_RESERVED_TARGET = 141,
+  // `XmlError::MalformedName`: Not a `Name` (§2.3), or a qualified name with an empty half or two
+  // colons.
+  TPDF_STATUS_XML_ERROR_MALFORMED_NAME = 142,
+  // `XmlError::MalformedTag`: A tag whose syntax is not `<name (S attribute)* S? ('/')? >` — most
+  // often two attributes with no whitespace between them.
+  TPDF_STATUS_XML_ERROR_MALFORMED_TAG = 143,
+  // `XmlError::ExpectedEquals`: An attribute name with no `=` after it.
+  TPDF_STATUS_XML_ERROR_EXPECTED_EQUALS = 144,
+  // `XmlError::UnquotedAttributeValue`: An attribute value that does not begin with `"` or `'`.
+  TPDF_STATUS_XML_ERROR_UNQUOTED_ATTRIBUTE_VALUE = 145,
+  // `XmlError::LessThanInAttributeValue`: A literal `<` inside an attribute value, which §3.1 forbids. Usually the
+  // real fault is a start tag whose `>` is missing.
+  TPDF_STATUS_XML_ERROR_LESS_THAN_IN_ATTRIBUTE_VALUE = 146,
+  // `XmlError::MismatchedEndTag`: `</b>` where `</a>` was owed, or an end tag with nothing open.
+  TPDF_STATUS_XML_ERROR_MISMATCHED_END_TAG = 147,
+  // `XmlError::DuplicateAttribute`: Two attributes on one element with the same name — either the same
+  // qualified name, or two different prefixes bound to the same namespace
+  // (Namespaces §5.3, which is the half a raw-name comparison misses).
+  TPDF_STATUS_XML_ERROR_DUPLICATE_ATTRIBUTE = 148,
+  // `XmlError::UndeclaredPrefix`: A prefix used and never bound in scope, or one bound and then undeclared
+  // by an enclosing element's `xmlns:p=""`.
+  TPDF_STATUS_XML_ERROR_UNDECLARED_PREFIX = 149,
+  // `XmlError::ReservedNamespace`: A declaration Namespaces reserves: `xmlns:xmlns`, `xmlns:xml` bound to
+  // anything but the XML namespace, any other prefix bound to the XML or
+  // xmlns namespace, or `xmlns` used as a prefix in a name.
+  TPDF_STATUS_XML_ERROR_RESERVED_NAMESPACE = 150,
+  // `XmlError::UnknownEntity`: A reference to an entity nothing declared: not one of the five
+  // predefined ones, and — in a document whose declaration names an XHTML
+  // 1.x DTD (`XHTML_PUBLIC_IDENTIFIERS`) — not one of the 253 that DTD
+  // declares either. Refused rather than guessed at, by a name that says
+  // the entity was never declared rather than that the markup is broken.
+  TPDF_STATUS_XML_ERROR_UNKNOWN_ENTITY = 151,
+  // `XmlError::BadCharacterReference`: A numeric character reference naming a surrogate, a value past
+  // `U+10FFFF`, or a scalar §2.2 does not admit.
+  TPDF_STATUS_XML_ERROR_BAD_CHARACTER_REFERENCE = 152,
+  // `XmlError::TextBeforeRoot`: Character data before the root element, which the prolog has no room
+  // for.
+  TPDF_STATUS_XML_ERROR_TEXT_BEFORE_ROOT = 153,
+  // `XmlError::ContentAfterRoot`: Anything but whitespace, a comment or a processing instruction after the
+  // root element's end tag — a second root, most often.
+  TPDF_STATUS_XML_ERROR_CONTENT_AFTER_ROOT = 154,
+  // `XmlError::NoRootElement`: The input held a prolog and no element.
+  TPDF_STATUS_XML_ERROR_NO_ROOT_ELEMENT = 155,
+  // `XmlError::DepthCap`: `Limits::max_depth`. Per part, and not the total.
+  TPDF_STATUS_XML_ERROR_DEPTH_CAP = 156,
+  // `XmlError::AttributeCap`: `Limits::max_attributes`. Per element, and not the total.
+  TPDF_STATUS_XML_ERROR_ATTRIBUTE_CAP = 157,
+  // `XmlError::NameCap`: `Limits::max_name_len`. Per name, and not the total.
+  TPDF_STATUS_XML_ERROR_NAME_CAP = 158,
+  // `XmlError::TokenCap`: `Limits::max_tokens`. **The total**, which a per-item cap is not.
+  TPDF_STATUS_XML_ERROR_TOKEN_CAP = 159,
+  // `XmlError::FormattingCap`: `limits::MAX_HTML_ACTIVE_FORMATTING`: HTML's list of active
+  // formatting elements, which only `html`'s tree builder keeps.
+  TPDF_STATUS_XML_ERROR_FORMATTING_CAP = 160,
+  // `XmlError::CloneCap`: `limits::MAX_HTML_CLONE_BYTES`: the attribute bytes `html`'s tree
+  // builder copies onto clones of formatting elements. A total, per parse.
+  TPDF_STATUS_XML_ERROR_CLONE_CAP = 161,
+  // `cbz::RarEntryError::NoSuchEntry`: No entry with that index. A caller's bug rather than a file's.
+  TPDF_STATUS_RAR_ENTRY_ERROR_NO_SUCH_ENTRY = 162,
+  // `cbz::RarEntryError::NotAFile`: A directory, or a service record. Neither holds file data.
+  TPDF_STATUS_RAR_ENTRY_ERROR_NOT_A_FILE = 163,
+  // `cbz::RarEntryError::Compressed`: An entry compressed with RAR 5 methods 1 to 5.
+  TPDF_STATUS_RAR_ENTRY_ERROR_COMPRESSED = 164,
+  // `cbz::RarEntryError::Solid`: An entry whose dictionary is the entry before it.
+  TPDF_STATUS_RAR_ENTRY_ERROR_SOLID = 165,
+  // `cbz::RarEntryError::Encrypted`: An entry whose data is enciphered.
+  TPDF_STATUS_RAR_ENTRY_ERROR_ENCRYPTED = 166,
+  // `cbz::RarEntryError::Truncated`: The archive ends before the entry's declared size.
+  TPDF_STATUS_RAR_ENTRY_ERROR_TRUNCATED = 167,
+  // `cbz::RarEntryError::CrcMismatch`: The recorded CRC-32 does not match the bytes.
+  TPDF_STATUS_RAR_ENTRY_ERROR_CRC_MISMATCH = 168,
+  // `cbz::RarError::NotARar`: No RAR signature at offset zero.
+  TPDF_STATUS_RAR_ERROR_NOT_A_RAR = 169,
+  // `cbz::RarError::Rar4`: The RAR 4 signature, which this build recognises and does not read.
+  TPDF_STATUS_RAR_ERROR_RAR4 = 170,
+  // `cbz::RarError::MultiVolume`: One volume of a multi-volume set.
+  TPDF_STATUS_RAR_ERROR_MULTI_VOLUME = 171,
+  // `cbz::RarError::Encrypted`: An encrypted archive: the headers themselves are enciphered, so there
+  // is nothing to walk.
+  TPDF_STATUS_RAR_ERROR_ENCRYPTED = 172,
+  // `cbz::RarError::FirstHeaderCorrupt`: The first header does not checksum, so there is no chain to follow.
+  TPDF_STATUS_RAR_ERROR_FIRST_HEADER_CORRUPT = 173,
+  // `cbz::RarError::TooManyEntries`: Past `Limits::max_entries`.
+  TPDF_STATUS_RAR_ERROR_TOO_MANY_ENTRIES = 174,
+  // `cbz::SevenZipEntryError::NoSuchEntry`: No entry with that index. A caller's bug rather than a file's.
+  TPDF_STATUS_SEVEN_ZIP_ENTRY_ERROR_NO_SUCH_ENTRY = 175,
+  // `cbz::SevenZipEntryError::NotAFile`: A directory, or an "anti-file" (a deletion marker in an incremental
+  // archive). Neither holds bytes.
+  TPDF_STATUS_SEVEN_ZIP_ENTRY_ERROR_NOT_A_FILE = 176,
+  // `cbz::SevenZipEntryError::FolderFailed`: The folder this entry lives in would not decompress.
+  TPDF_STATUS_SEVEN_ZIP_ENTRY_ERROR_FOLDER_FAILED = 177,
+  // `cbz::SevenZipEntryError::Bzip2Failed`: The folder's bzip2 stream would not decode — the same sentence as
+  // `EntryError::FolderFailed` for coder `040202`, carrying bzip2's own
+  // reason, which includes its block and stream CRCs failing.
+  TPDF_STATUS_SEVEN_ZIP_ENTRY_ERROR_BZIP2_FAILED = 178,
+  // `cbz::SevenZipEntryError::PpmdFailed`: The folder's PPMd stream would not decode, carrying the model's
+  // reason — properties outside 7-Zip's ranges, an arena past the cap, or
+  // a stream the model cannot follow.
+  TPDF_STATUS_SEVEN_ZIP_ENTRY_ERROR_PPMD_FAILED = 179,
+  // `cbz::SevenZipEntryError::Bcj2Failed`: The folder's BCJ2 streams are not ones BCJ2's encoder wrote: its
+  // decision stream does not start as a range-coded stream (its first byte
+  // is not zero, or its initial code is `FFFFFFFF`), or the header declares
+  // the streams other coders decode for it longer than its output could
+  // have read — main, call and jump past the output and three bytes
+  // between them, or the decisions past the output and five. The second is
+  // refused before any of those streams is decoded. (One of BCJ2's streams
+  // running out before its output is `EntryError::Truncated`.)
+  TPDF_STATUS_SEVEN_ZIP_ENTRY_ERROR_BCJ2_FAILED = 180,
+  // `cbz::SevenZipEntryError::CrcMismatch`: The folder decompressed and this entry's CRC-32 does not match what the
+  // archive recorded.
+  TPDF_STATUS_SEVEN_ZIP_ENTRY_ERROR_CRC_MISMATCH = 181,
+  // `cbz::SevenZipEntryError::Truncated`: The folder decompressed to fewer bytes than the substream table says
+  // this entry occupies.
+  TPDF_STATUS_SEVEN_ZIP_ENTRY_ERROR_TRUNCATED = 182,
+  // `cbz::SevenZipEntryError::UnsupportedCoder`: The archive's coder is one this build does not implement, discovered at
+  // read rather than at open because another folder was readable.
+  TPDF_STATUS_SEVEN_ZIP_ENTRY_ERROR_UNSUPPORTED_CODER = 183,
+  // `cbz::SevenZipEntryError::TooLarge`: The folder's output is past `Limits::max_unpacked`.
+  TPDF_STATUS_SEVEN_ZIP_ENTRY_ERROR_TOO_LARGE = 184,
+  // `cbz::SevenZipError::NotA7z`: No `7z\xBC\xAF\x27\x1C` at offset zero, or a file too short to hold a
+  // signature header.
+  TPDF_STATUS_SEVEN_ZIP_ERROR_NOT_A7Z = 185,
+  // `cbz::SevenZipError::StartHeaderCorrupt`: The start header's own CRC-32 does not match, so the offset and length
+  // of the real header cannot be trusted to point anywhere.
+  TPDF_STATUS_SEVEN_ZIP_ERROR_START_HEADER_CORRUPT = 186,
+  // `cbz::SevenZipError::HeaderOutOfRange`: The header is past `Limits::max_unpacked`, or points outside the file.
+  TPDF_STATUS_SEVEN_ZIP_ERROR_HEADER_OUT_OF_RANGE = 187,
+  // `cbz::SevenZipError::BadHeader`: The header decompressed but is not the grammar — a property id out of
+  // place, a count that does not match, a `NUMBER` that runs off the end.
+  TPDF_STATUS_SEVEN_ZIP_ERROR_BAD_HEADER = 188,
+  // `cbz::SevenZipError::HeaderCrcMismatch`: The header's own CRC-32 does not match.
+  TPDF_STATUS_SEVEN_ZIP_ERROR_HEADER_CRC_MISMATCH = 189,
+  // `cbz::SevenZipError::TooManyEntries`: Past `Limits::max_entries`, `Limits::max_folders` or
+  // `Limits::max_coders`.
+  TPDF_STATUS_SEVEN_ZIP_ERROR_TOO_MANY_ENTRIES = 190,
+  // `cbz::SevenZipError::UnsupportedCoder`: A coder this build does not implement, by its 7z method id.
+  TPDF_STATUS_SEVEN_ZIP_ERROR_UNSUPPORTED_CODER = 191,
+  // `cbz::SevenZipError::Encrypted`: AES-256 (`06F10701`). A named non-goal, shared with `tinker-pdf-zip`.
+  TPDF_STATUS_SEVEN_ZIP_ERROR_ENCRYPTED = 192,
+  // `cbz::SevenZipError::NotAChain`: A folder whose coder graph is not a tree this build can walk: a coder
+  // with more than one output, an in-stream fed twice or by nothing, a
+  // bind pair naming a stream that does not exist, a cycle, or a coder this
+  // build reads declaring stream counts that are not its own (BCJ2 has four
+  // inputs, every other coder one).
+  TPDF_STATUS_SEVEN_ZIP_ERROR_NOT_A_CHAIN = 193,
+  // `cbz::SevenZipError::HeaderNotDecodable`: The header decompressed to something, and it was not a header.
+  TPDF_STATUS_SEVEN_ZIP_ERROR_HEADER_NOT_DECODABLE = 194,
+  // `cbz::TarEntryError::NoSuchEntry`: No entry with that index. A caller's bug rather than a file's.
+  TPDF_STATUS_TAR_ENTRY_ERROR_NO_SUCH_ENTRY = 195,
+  // `cbz::TarEntryError::Sparse`: A sparse file (GNU type `S`, or PAX `GNU.sparse.*`).
+  TPDF_STATUS_TAR_ENTRY_ERROR_SPARSE = 196,
+  // `cbz::TarEntryError::MultiVolume`: A multi-volume continuation (GNU type `M`). The fragment that happens
+  // to be here is not the file.
+  TPDF_STATUS_TAR_ENTRY_ERROR_MULTI_VOLUME = 197,
+  // `cbz::TarEntryError::NotAFile`: An entry that holds no file data: a directory, a link, a device node,
+  // or a type flag this build does not know.
+  TPDF_STATUS_TAR_ENTRY_ERROR_NOT_A_FILE = 198,
+  // `cbz::TarEntryError::Truncated`: The archive ends before the entry's declared size.
+  TPDF_STATUS_TAR_ENTRY_ERROR_TRUNCATED = 199,
+  // `cbz::TarError::NotATar`: The first header carries no `ustar` magic, or the file is shorter than
+  // one header block.
+  TPDF_STATUS_TAR_ERROR_NOT_A_TAR = 200,
+  // `cbz::TarError::TooManyEntries`: Past `Limits::max_entries`.
+  TPDF_STATUS_TAR_ERROR_TOO_MANY_ENTRIES = 201,
+  // `cbz::ZipEntryError::NoSuchEntry`: No entry with that index. A caller's bug rather than a file's.
+  TPDF_STATUS_ZIP_ENTRY_ERROR_NO_SUCH_ENTRY = 202,
+  // `cbz::ZipEntryError::Encrypted`: General-purpose bit 0. ZipCrypto and the AES extensions are non-goals.
+  TPDF_STATUS_ZIP_ENTRY_ERROR_ENCRYPTED = 203,
+  // `cbz::ZipEntryError::UnsupportedMethod`: A compression method other than stored or deflated, named — or method
+  // 14, 12 or 93 through `Archive::read`, which carries no decoder for
+  // any of them, and 12 or 93 through `Archive::read_with`, whose
+  // decoder is LZMA's alone.
+  TPDF_STATUS_ZIP_ENTRY_ERROR_UNSUPPORTED_METHOD = 204,
+  // `cbz::ZipEntryError::LzmaHeader`: A method-14 entry whose APPNOTE 5.8.8 header is not one an LZMA
+  // decoder can start from: shorter than its nine bytes, a properties size
+  // other than five, or a `lc`/`lp`/`pb` byte outside the range the format
+  // can encode (or, from the decoder, one whose `lc + lp` is past 4).
+  TPDF_STATUS_ZIP_ENTRY_ERROR_LZMA_HEADER = 205,
+  // `cbz::ZipEntryError::NoChecksum`: The archive recorded no CRC for this entry that could be found, so
+  // there is nothing to check the bytes against and they are not handed
+  // back unchecked.
+  TPDF_STATUS_ZIP_ENTRY_ERROR_NO_CHECKSUM = 206,
+  // `cbz::ZipEntryError::LocalHeaderLost`: The local file header the directory pointed at is not there.
+  TPDF_STATUS_ZIP_ENTRY_ERROR_LOCAL_HEADER_LOST = 207,
+  // `cbz::ZipEntryError::Truncated`: The entry's data runs past the end of the archive, or its deflate
+  // stream ended in the middle of a block.
+  TPDF_STATUS_ZIP_ENTRY_ERROR_TRUNCATED = 208,
+  // `cbz::ZipEntryError::Corrupt`: The deflate stream was structurally invalid.
+  TPDF_STATUS_ZIP_ENTRY_ERROR_CORRUPT = 209,
+  // `cbz::ZipEntryError::UnsupportedFeature`: A method-12 or method-93 stream asking for a feature of its own format
+  // that the decoder handed to `Archive::read_coded` refuses by name —
+  // see `MethodFeature`.
+  TPDF_STATUS_ZIP_ENTRY_ERROR_UNSUPPORTED_FEATURE = 210,
+  // `cbz::ZipEntryError::OversizedStream`: The stream had more to give than the entry's declared uncompressed
+  // size. The declaration is what bounded the decode, so the excess is
+  // evidence the declaration was a lie rather than a size to allocate for.
+  TPDF_STATUS_ZIP_ENTRY_ERROR_OVERSIZED_STREAM = 211,
+  // `cbz::ZipEntryError::SizeMismatch`: What came out is not the length that was declared.
+  TPDF_STATUS_ZIP_ENTRY_ERROR_SIZE_MISMATCH = 212,
+  // `cbz::ZipEntryError::ChecksumMismatch`: The CRC-32 of the data is not the one the archive recorded. **The
+  // entry is refused, not warned about**: this is the only check that will
+  // ever be made on bytes gap 29's design passes through untouched.
+  TPDF_STATUS_ZIP_ENTRY_ERROR_CHECKSUM_MISMATCH = 213,
+  // `cbz::ZipEntryError::EntryTooLarge`: The entry's declared size is at or past `Limits::max_entry_bytes`, so
+  // it was refused before anything was inflated. Per-entry, and not the
+  // archive's total.
+  TPDF_STATUS_ZIP_ENTRY_ERROR_ENTRY_TOO_LARGE = 214,
+  // `cbz::ZipEntryError::ArchiveBudgetSpent`: `Limits::max_inflated_total` is spent. The archive's total, which a
+  // per-entry cap is not.
+  TPDF_STATUS_ZIP_ENTRY_ERROR_ARCHIVE_BUDGET_SPENT = 215,
+  // `cbz::ZipError::NotAZip`: Not a ZIP at all: no end-of-central-directory record and no local file
+  // header anywhere in the bytes.
+  TPDF_STATUS_ZIP_ERROR_NOT_A_ZIP = 216,
+  // `cbz::ZipError::Damaged`: ZIP structure is present and nothing could be recovered from it.
+  TPDF_STATUS_ZIP_ERROR_DAMAGED = 217,
+  // `cbz::ZipError::MultiDisk`: Spanned or multi-disk. A disk number other than zero refuses the
+  // archive rather than reading the fragment that happens to be here.
+  TPDF_STATUS_ZIP_ERROR_MULTI_DISK = 218,
+  // `cbz::ZipError::Zip64OutOfBounds`: A Zip64 locator or record declares a size or offset the archive cannot
+  // contain, or one this platform's `usize` cannot hold.
+  TPDF_STATUS_ZIP_ERROR_ZIP64_OUT_OF_BOUNDS = 219,
+  // `cbz::ZipError::TooManyEntries`: More entries than `Limits::max_entries`. The archive is refused
+  // rather than truncated to the cap: a truncated entry list is a document
+  // with pages missing from the end and nothing saying so.
+  TPDF_STATUS_ZIP_ERROR_TOO_MANY_ENTRIES = 220,
+  // `epub::obfuscation::KeyDefect::NoIdentifier`: The package document has no unique identifier, so §4.4.3's key has no
+  // input at all.
+  TPDF_STATUS_KEY_DEFECT_NO_IDENTIFIER = 221,
+  // `epub::obfuscation::KeyDefect::IdentifierIsNotAUuid`: The unique identifier is not a UUID, which Adobe's algorithm requires
+  // and OCF's does not.
+  TPDF_STATUS_KEY_DEFECT_IDENTIFIER_IS_NOT_A_UUID = 222,
+  // `epub::ocf::PathDefect::Empty`: Nothing, or nothing left after resolution.
+  TPDF_STATUS_PATH_DEFECT_EMPTY = 223,
+  // `epub::ocf::PathDefect::TooLong`: Past `super::MAX_OCF_PATH_LEN`.
+  TPDF_STATUS_PATH_DEFECT_TOO_LONG = 224,
+  // `epub::ocf::PathDefect::Absolute`: A leading `/`. §4.2.3's paths are relative to the container root and a
+  // container has no absolute one.
+  TPDF_STATUS_PATH_DEFECT_ABSOLUTE = 225,
+  // `epub::ocf::PathDefect::Scheme`: The first segment carries a `:`, which is how a scheme is spelled — an
+  // `http:` or a `data:` reference names something outside the container,
+  // and this engine performs no I/O of any kind.
+  TPDF_STATUS_PATH_DEFECT_SCHEME = 226,
+  // `epub::ocf::PathDefect::ClimbsOut`: A `..` that climbs above the container root.
+  TPDF_STATUS_PATH_DEFECT_CLIMBS_OUT = 227,
+  // `epub::ocf::PathDefect::EmptySegment`: An empty segment: `a//b`, or a trailing `/` naming a directory.
+  TPDF_STATUS_PATH_DEFECT_EMPTY_SEGMENT = 228,
+  // `epub::ocf::PathDefect::RestrictedCharacter`: One of §4.2.3's forbidden characters: `" * : < > ? \ |`, a C0 or C1
+  // control, `DEL`, a `.` as a name's last character, or a `/` that arrived
+  // by percent-escape and would otherwise become a separator after the fact.
+  TPDF_STATUS_PATH_DEFECT_RESTRICTED_CHARACTER = 229,
+  // `epub::package::FallbackDefect::NoFallback`: The item is not a content document and names no `fallback`.
+  TPDF_STATUS_FALLBACK_DEFECT_NO_FALLBACK = 230,
+  // `epub::package::FallbackDefect::Unresolved`: A `fallback` names an `id` the manifest does not hold.
+  TPDF_STATUS_FALLBACK_DEFECT_UNRESOLVED = 231,
+  // `epub::package::FallbackDefect::Cyclic`: The chain revisits an item it has already been through.
+  TPDF_STATUS_FALLBACK_DEFECT_CYCLIC = 232,
+  // `epub::package::FallbackDefect::TooDeep`: The chain is longer than `MAX_EPUB_FALLBACK_DEPTH`.
+  TPDF_STATUS_FALLBACK_DEFECT_TOO_DEEP = 233,
+  // `xps::opc::PackageDefect::Missing`: No part of that name — or the name was truncated by the archive reader,
+  // which makes it a different name from the one the package holds.
+  TPDF_STATUS_XPS_OPC_PACKAGE_DEFECT_MISSING = 234,
+  // `xps::opc::PackageDefect::Entry`: The archive refused the entry: encrypted, a checksum failure, a
+  // truncation, a method OPC 7.3.6 forbids anyway.
+  TPDF_STATUS_XPS_OPC_PACKAGE_DEFECT_ENTRY = 235,
+  // `xps::opc::PackageDefect::Unreadable`: The bytes are not the markup this part must hold.
+  TPDF_STATUS_XPS_OPC_PACKAGE_DEFECT_UNREADABLE = 236,
+  // `xps::opc::PackageProblem::Interleaved`: Pieces (7.2.4) that do not assemble into a part: a piece number missing
+  // or repeated, no `.last` piece or one that is not the highest, a number
+  // with a leading zero, a piece name that is not one, or a part stored
+  // both whole and in pieces. Refused rather than half-assembled, since the
+  // package does not determine the part's bytes. An interleaved package
+  // whose pieces **do** assemble is read — see the module's header.
+  TPDF_STATUS_PACKAGE_PROBLEM_INTERLEAVED = 237,
+  // `xps::opc::PackageProblem::InvalidPartName`: An item that is not a part name and is not the content-types item.
+  TPDF_STATUS_PACKAGE_PROBLEM_INVALID_PART_NAME = 238,
+  // `xps::opc::PackageProblem::AmbiguousPartNames`: 6.2.2.3: two names equal under ASCII case folding, or one derivable from
+  // another. Refused rather than resolved to whichever came first, because
+  // "whichever came first" is directory order.
+  TPDF_STATUS_PACKAGE_PROBLEM_AMBIGUOUS_PART_NAMES = 239,
+  // `xps::opc::PackageProblem::TooManyParts`: More parts than the cap allows.
+  TPDF_STATUS_PACKAGE_PROBLEM_TOO_MANY_PARTS = 240,
 } TpdfStatus;
 
 // How far a password got.
@@ -1056,6 +1457,15 @@ typedef enum TpdfCommandFieldTag {
   TPDF_COMMAND_FIELD_TAG_STRINGS = 7,
 } TpdfCommandFieldTag;
 
+// `ArchiveReport`.
+//
+// What a document synthesised from a container cost, and where its pages came
+// from.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_archive_report_free`].
+typedef struct TpdfArchiveReport TpdfArchiveReport;
+
 // Every file attached to a document, in name order. Opaque to callers.
 //
 // Holds its own clone of the document — an `Arc` bump, not a copy — because
@@ -1102,11 +1512,27 @@ typedef struct TpdfCancelToken TpdfCancelToken;
 // commits nothing because nothing was pending, and restoring is idempotent.
 typedef struct TpdfCheckpoint TpdfCheckpoint;
 
+// `ComicInfo`.
+//
+// The six fields of `ComicInfo.xml` this build reads.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_comic_info_free`].
+typedef struct TpdfComicInfo TpdfComicInfo;
+
 // Commands pushed to be written as a stream. Opaque to callers.
 typedef struct TpdfCommandEncoder TpdfCommandEncoder;
 
 // A command stream read. Opaque to callers.
 typedef struct TpdfCommandStream TpdfCommandStream;
+
+// `xps::opc::ContentTypes`.
+//
+// `[Content_Types].xml`, as 7.2.3.5 needs to read it.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_content_types_free`].
+typedef struct TpdfContentTypes TpdfContentTypes;
 
 // `CosDocument`.
 //
@@ -1160,6 +1586,23 @@ typedef struct TpdfDocumentTables TpdfDocumentTables;
 // there is a test called
 // `an_editor_outlives_the_document_it_came_from`.
 typedef struct TpdfEditor TpdfEditor;
+
+// `epub::ocf::Encryption`.
+//
+// What `encryption.xml` said, once it has been agreed that all of it is
+// obfuscation.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_epub_ocf_encryption_free`].
+typedef struct TpdfEpubOcfEncryption TpdfEpubOcfEncryption;
+
+// `epub::package::Package`.
+//
+// A package document, read.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_epub_package_package_free`].
+typedef struct TpdfEpubPackagePackage TpdfEpubPackagePackage;
 
 // Widgets a fill wrote a value for and could not draw. Opaque to callers.
 //
@@ -1224,6 +1667,15 @@ typedef struct TpdfInferredPages TpdfInferredPages;
 // A page's link annotations, in `/Annots` order. Opaque to callers.
 typedef struct TpdfLinks TpdfLinks;
 
+// `epub::ocf::Ocf`.
+//
+// A ZIP read as an OCF container: what each entry is, what §4.3.2 made of it,
+// and a read-once cache.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_ocf_free`].
+typedef struct TpdfOcf TpdfOcf;
+
 // A document's outline, flattened to reading order. Opaque to callers.
 //
 // Flattened rather than a tree of handles because a tree of handles is a
@@ -1265,6 +1717,14 @@ typedef struct TpdfPageBuilder TpdfPageBuilder;
 // every indexed read after it is a lookup in the engine's own copy.
 typedef struct TpdfPageLabels TpdfPageLabels;
 
+// `xps::opc::PartName`.
+//
+// A part name: 6.2.2.2's grammar, normalised, with 6.2.2.3's equivalence.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_part_name_free`].
+typedef struct TpdfPartName TpdfPartName;
+
 // `Path`.
 //
 // A path (8.5.2): straight lines and curves, by themselves or as the shapes
@@ -1300,6 +1760,22 @@ typedef struct TpdfPicture TpdfPicture;
 // [`tpdf_picture_file_free`].
 typedef struct TpdfPictureFile TpdfPictureFile;
 
+// `cbz::RarArchive`.
+//
+// A RAR 5 archive, walked.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_rar_archive_free`].
+typedef struct TpdfRarArchive TpdfRarArchive;
+
+// `cbz::RarEntry`.
+//
+// One entry, as its header describes it.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_rar_entry_free`].
+typedef struct TpdfRarEntry TpdfRarEntry;
+
 // What one recalculation pass did.
 //
 // A handle rather than four out-parameters, because `Recalculation` has four
@@ -1326,6 +1802,22 @@ typedef struct TpdfScriptBudget TpdfScriptBudget;
 // Opaque. One a call hands over is its caller's, and is released by
 // [`tpdf_script_scope_free`].
 typedef struct TpdfScriptScope TpdfScriptScope;
+
+// `cbz::SevenZipArchive`.
+//
+// A 7z archive, opened.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_seven_zip_archive_free`].
+typedef struct TpdfSevenZipArchive TpdfSevenZipArchive;
+
+// `cbz::SevenZipEntry`.
+//
+// One entry, as the header describes it.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_seven_zip_entry_free`].
+typedef struct TpdfSevenZipEntry TpdfSevenZipEntry;
 
 // `ShreddedSource`.
 //
@@ -1398,6 +1890,14 @@ typedef struct TpdfTableWriter TpdfTableWriter;
 // A structure element to open: its type and properties. Opaque.
 typedef struct TpdfTag TpdfTag;
 
+// `cbz::TarArchive`.
+//
+// A tar archive, read.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_tar_archive_free`].
+typedef struct TpdfTarArchive TpdfTarArchive;
+
 // `Template`.
 //
 // A template of named regions (`docs/features/content-and-text.md`,
@@ -1449,6 +1949,14 @@ typedef struct TpdfWarnings TpdfWarnings;
 // [`tpdf_work_free`].
 typedef struct TpdfWork TpdfWork;
 
+// `xps::opc::Package`.
+//
+// A ZIP read as an OPC package: an index of parts, and a read-once cache.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_xps_opc_package_free`].
+typedef struct TpdfXpsOpcPackage TpdfXpsOpcPackage;
+
 // `XrefTable`.
 //
 // The merged cross-reference table.
@@ -1456,6 +1964,14 @@ typedef struct TpdfWork TpdfWork;
 // Opaque. One a call hands over is its caller's, and is released by
 // [`tpdf_xref_table_free`].
 typedef struct TpdfXrefTable TpdfXrefTable;
+
+// `cbz::ZipArchive`.
+//
+// A ZIP archive's directory, read; its entries, not yet.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_zip_archive_free`].
+typedef struct TpdfZipArchive TpdfZipArchive;
 
 // A document's bytes, as ranges the host answers (7.5.6, Annex F).
 //
@@ -1983,6 +2499,50 @@ typedef TpdfValue TpdfShading;
 // A shading pattern, `/PatternType 2` (8.7.4.5.5).
 typedef TpdfValue TpdfShadingPattern;
 
+// `cbz::Limits`.
+//
+// Resource ceilings for synthesising a document from an archive.
+typedef TpdfValue TpdfCbzLimits;
+
+// `cbz::RarLimits`.
+//
+// Resource ceilings. Mandatory rather than defaulted, for
+// `tinker_pdf_zip::Limits`' reason.
+typedef TpdfValue TpdfRarLimits;
+
+// `cbz::SevenZipLimits`.
+//
+// Resource ceilings. Mandatory rather than defaulted, for
+// `tinker_pdf_zip::Limits`' reason.
+typedef TpdfValue TpdfSevenZipLimits;
+
+// `cbz::TarLimits`.
+//
+// Resource ceilings. Mandatory rather than defaulted, for
+// `tinker_pdf_zip::Limits`' reason: a caller that can forget a budget is a
+// caller that will.
+typedef TpdfValue TpdfTarLimits;
+
+// `cbz::ZipLimits`.
+//
+// Resource ceilings, defaulting to the constants in `limits`.
+typedef TpdfValue TpdfZipLimits;
+
+// `cbz::TarEntry`.
+//
+// One entry, as its header describes it.
+typedef TpdfValue TpdfTarEntry;
+
+// `cbz::ZipEntry`.
+//
+// One entry of the archive's directory.
+typedef TpdfValue TpdfZipEntry;
+
+// `XmlLimits`.
+//
+// Resource ceilings, defaulting to the constants in `limits`.
+typedef TpdfValue TpdfXmlLimits;
+
 // `StreamCoding`.
 //
 // The coding a save gives the streams it compresses
@@ -2051,6 +2611,71 @@ typedef TpdfValue TpdfScriptPolicy;
 //
 // What a keystroke or validate action decided.
 typedef TpdfValue TpdfEventVerdict;
+
+// `epub::typeface::FaceDefect`.
+//
+// Why one `@font-face` did not become a face.
+typedef TpdfValue TpdfFaceDefect;
+
+// `epub::xhtml::Dom`.
+//
+// A content document as an element tree.
+typedef TpdfValue TpdfDom;
+
+// `epub::xhtml::Node`.
+//
+// One element of a content document.
+typedef TpdfValue TpdfEpubXhtmlNode;
+
+// `epub::xhtml::Viewport`.
+//
+// EPUB 3.3 §8.2.2.6's viewport dimensions, in CSS pixels.
+typedef TpdfValue TpdfEpubXhtmlViewport;
+
+// `BoxLayoutLimits`.
+//
+// Resource ceilings.
+typedef TpdfValue TpdfBoxLayoutLimits;
+
+// `CssLimits`.
+//
+// Resource ceilings, defaulting to the constants in `limits`.
+typedef TpdfValue TpdfCssLimits;
+
+// `SvgLimits`.
+//
+// How much work one document may cost.
+typedef TpdfValue TpdfSvgLimits;
+
+// `epub::Limits`.
+//
+// Resource ceilings for reading an OCF container and its package document.
+typedef TpdfValue TpdfEpubLimits;
+
+// `epub::ocf::Rootfile`.
+//
+// The default rendition, resolved.
+typedef TpdfValue TpdfRootfile;
+
+// `epub::package::Item`.
+//
+// One `<item>` of the manifest (§5.6.1).
+typedef TpdfValue TpdfEpubPackageItem;
+
+// `epub::package::SpineItem`.
+//
+// One `<itemref>` of the spine (§5.7.2).
+typedef TpdfValue TpdfSpineItem;
+
+// `epub::BookLayout`.
+//
+// What a reflowable book needs decided before it has any pages.
+typedef TpdfValue TpdfBookLayout;
+
+// `epub::Routing`.
+//
+// What one already-open archive turned out to be.
+typedef TpdfValue TpdfEpubRouting;
 
 // `CharacterCollection`.
 //
@@ -2253,6 +2878,17 @@ typedef TpdfValue TpdfCacheLimits;
 // A rectangle of a page's **rendered pixels**: the unit the bitmap is in, not
 // the unit the page is in.
 typedef TpdfValue TpdfPixelRegion;
+
+// `HostTally`.
+//
+// What came of the names a document asked its host for
+// (`crate::ArchiveReport::host_tally`).
+typedef TpdfValue TpdfHostTally;
+
+// `epub::BookCost`.
+//
+// What one book spent against the caps that bound it (gap 31, milestone 13).
+typedef TpdfValue TpdfBookCost;
 
 // `ScriptSummary`.
 //
@@ -2599,6 +3235,16 @@ typedef TpdfValue TpdfCMapWarning;
 //
 // The closed set of repairs the lexer and object parser can perform.
 typedef TpdfValue TpdfWarningKind;
+
+// `xps::Limits`.
+//
+// Resource ceilings for reading a package and synthesising a document from it.
+typedef TpdfValue TpdfXpsLimits;
+
+// `xps::Routing`.
+//
+// What one already-open archive turned out to be.
+typedef TpdfValue TpdfXpsRouting;
 
 // A destination as read, which is `Destination` in C.
 //
@@ -5744,6 +6390,872 @@ enum TpdfStatus tpdf_page_builder_shading(struct TpdfPageBuilder *page_builder,
                                           size_t resource_len,
                                           int *out);
 
+// Releases a `cbz::RarArchive`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_rar_archive_free(struct TpdfRarArchive *rar_archive);
+
+// Releases a `cbz::RarEntry`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_rar_entry_free(struct TpdfRarEntry *rar_entry);
+
+// The `cbz::RarEntry` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rar_entry_take(const TpdfValue *value,
+                                    uint32_t place,
+                                    struct TpdfRarEntry **out);
+
+// A value that is a `cbz::RarEntry`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rar_entry_value(const struct TpdfRarEntry *rar_entry, TpdfValue **out);
+
+// Releases a `cbz::SevenZipArchive`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_seven_zip_archive_free(struct TpdfSevenZipArchive *seven_zip_archive);
+
+// Releases a `cbz::SevenZipEntry`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_seven_zip_entry_free(struct TpdfSevenZipEntry *seven_zip_entry);
+
+// The `cbz::SevenZipEntry` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_seven_zip_entry_take(const TpdfValue *value,
+                                          uint32_t place,
+                                          struct TpdfSevenZipEntry **out);
+
+// A value that is a `cbz::SevenZipEntry`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_seven_zip_entry_value(const struct TpdfSevenZipEntry *seven_zip_entry,
+                                           TpdfValue **out);
+
+// Releases a `cbz::TarArchive`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_tar_archive_free(struct TpdfTarArchive *tar_archive);
+
+// Releases a `cbz::ZipArchive`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_zip_archive_free(struct TpdfZipArchive *zip_archive);
+
+// The `cbz::ZipArchive` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_zip_archive_take(const TpdfValue *value,
+                                      uint32_t place,
+                                      struct TpdfZipArchive **out);
+
+// A value that is a `cbz::ZipArchive`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_zip_archive_value(const struct TpdfZipArchive *zip_archive, TpdfValue **out);
+
+// The facade's default of `cbz::Limits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cbz_limits_default(TpdfCbzLimits **out);
+
+// The facade's default of `cbz::RarLimits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rar_limits_default(TpdfRarLimits **out);
+
+// The facade's default of `cbz::SevenZipLimits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_seven_zip_limits_default(TpdfSevenZipLimits **out);
+
+// The facade's default of `cbz::TarLimits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_tar_limits_default(TpdfTarLimits **out);
+
+// The facade's default of `cbz::ZipLimits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_zip_limits_default(TpdfZipLimits **out);
+
+// `cbz::RarArchive::entries`.
+//
+// Every entry, in the order the archive holds them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rar_archive_entries(const struct TpdfRarArchive *rar_archive, TpdfValue **out);
+
+// `cbz::RarArchive::open`.
+//
+// Walks the header chain of an archive whose bytes are lent to it, or are
+// handed over to be its own.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rar_archive_open(const uint8_t *bytes,
+                                      size_t bytes_len,
+                                      const TpdfRarLimits *limits,
+                                      struct TpdfRarArchive **out);
+
+// `cbz::RarArchive::read`.
+//
+// One entry's bytes, with its recorded CRC-32 checked.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rar_archive_read(const struct TpdfRarArchive *rar_archive,
+                                      uint64_t index,
+                                      struct TpdfBuffer **out);
+
+// `cbz::RarArchive::warnings`.
+//
+// What was tolerated, in the order it happened (ruling 10).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rar_archive_warnings(const struct TpdfRarArchive *rar_archive,
+                                          TpdfValue **out);
+
+// `cbz::RarEntry::name`.
+//
+// The stored path, `\` already turned into `/`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rar_entry_name(const struct TpdfRarEntry *rar_entry, char **out);
+
+// `cbz::RarEntry::size`.
+//
+// The unpacked size in bytes.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rar_entry_size(const struct TpdfRarEntry *rar_entry, uint64_t *out);
+
+// `cbz::RarEntry::kind`.
+//
+// What kind of record it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rar_entry_kind(const struct TpdfRarEntry *rar_entry, int *out);
+
+// `cbz::RarEntry::crc`.
+//
+// The CRC-32 the archive recorded, when it recorded one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rar_entry_crc(const struct TpdfRarEntry *rar_entry,
+                                   int *has_out,
+                                   uint32_t *out);
+
+// `cbz::RarEntry::method`.
+//
+// The compression method: `0` is store, `1` to `5` are the algorithm.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rar_entry_method(const struct TpdfRarEntry *rar_entry, uint8_t *out);
+
+// `cbz::RarEntry::solid`.
+//
+// Whether this entry's dictionary is the entry before it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rar_entry_solid(const struct TpdfRarEntry *rar_entry, int *out);
+
+// `cbz::RarEntry::encrypted`.
+//
+// Whether this entry's data is enciphered.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rar_entry_encrypted(const struct TpdfRarEntry *rar_entry, int *out);
+
+// `cbz::RarEntry::index`.
+//
+// Position in the archive, counting only entries that are listed.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rar_entry_index(const struct TpdfRarEntry *rar_entry, uint64_t *out);
+
+// `cbz::RarEntry::is_directory`.
+//
+// Whether this entry holds no file data.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rar_entry_is_directory(const struct TpdfRarEntry *rar_entry, int *out);
+
+// `cbz::SevenZipArchive::entries`.
+//
+// Every entry, in the order the archive lists them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_seven_zip_archive_entries(const struct TpdfSevenZipArchive *seven_zip_archive,
+                                               TpdfValue **out);
+
+// `cbz::SevenZipArchive::open`.
+//
+// Reads the signature header, decompresses the header if it is
+// compressed, and walks it: of an archive whose bytes are lent to it, or
+// are handed over to be its own.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_seven_zip_archive_open(const uint8_t *bytes,
+                                            size_t bytes_len,
+                                            const TpdfSevenZipLimits *limits,
+                                            struct TpdfSevenZipArchive **out);
+
+// `cbz::SevenZipArchive::read`.
+//
+// One entry's bytes, **owned**, with its recorded CRC-32 checked.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_seven_zip_archive_read(struct TpdfSevenZipArchive *seven_zip_archive,
+                                            uint64_t index,
+                                            struct TpdfBuffer **out);
+
+// `cbz::SevenZipArchive::warnings`.
+//
+// What was tolerated, in the order it happened (ruling 10).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_seven_zip_archive_warnings(const struct TpdfSevenZipArchive *seven_zip_archive,
+                                                TpdfValue **out);
+
+// `cbz::SevenZipEntry::name`.
+//
+// The stored path, `\` already turned into `/`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_seven_zip_entry_name(const struct TpdfSevenZipEntry *seven_zip_entry,
+                                          char **out);
+
+// `cbz::SevenZipEntry::size`.
+//
+// The unpacked size in bytes.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_seven_zip_entry_size(const struct TpdfSevenZipEntry *seven_zip_entry,
+                                          uint64_t *out);
+
+// `cbz::SevenZipEntry::kind`.
+//
+// What kind of entry it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_seven_zip_entry_kind(const struct TpdfSevenZipEntry *seven_zip_entry,
+                                          int *out);
+
+// `cbz::SevenZipEntry::crc`.
+//
+// The CRC-32 the archive recorded, when it recorded one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_seven_zip_entry_crc(const struct TpdfSevenZipEntry *seven_zip_entry,
+                                         int *has_out,
+                                         uint32_t *out);
+
+// `cbz::SevenZipEntry::index`.
+//
+// Position in the archive's own file list.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_seven_zip_entry_index(const struct TpdfSevenZipEntry *seven_zip_entry,
+                                           uint64_t *out);
+
+// `cbz::SevenZipEntry::is_directory`.
+//
+// Whether this entry holds no file data.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_seven_zip_entry_is_directory(const struct TpdfSevenZipEntry *seven_zip_entry,
+                                                  int *out);
+
+// `cbz::TarArchive::entries`.
+//
+// Every entry, in the order the archive holds them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_tar_archive_entries(const struct TpdfTarArchive *tar_archive, TpdfValue **out);
+
+// `cbz::TarArchive::open`.
+//
+// Walks the headers of an archive whose bytes are lent to it, or are
+// handed over to be its own.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_tar_archive_open(const uint8_t *bytes,
+                                      size_t bytes_len,
+                                      const TpdfTarLimits *limits,
+                                      struct TpdfTarArchive **out);
+
+// `cbz::TarArchive::read`.
+//
+// One entry's bytes, **borrowed** wherever the archive's own are: see this
+// module's header. An archive whose bytes are its own hands a copy back.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_tar_archive_read(const struct TpdfTarArchive *tar_archive,
+                                      uint64_t index,
+                                      struct TpdfBuffer **out);
+
+// `cbz::TarArchive::warnings`.
+//
+// What was tolerated, in the order it happened (ruling 10).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_tar_archive_warnings(const struct TpdfTarArchive *tar_archive,
+                                          TpdfValue **out);
+
+// `cbz::TarEntry::is_directory`.
+//
+// Whether this entry holds no file data.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_tar_entry_is_directory(const TpdfTarEntry *tar_entry, int *out);
+
+// `cbz::ZipArchive::entries`.
+//
+// The entries, in the archive's own order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_zip_archive_entries(const struct TpdfZipArchive *zip_archive, TpdfValue **out);
+
+// `cbz::ZipArchive::inflated`.
+//
+// Bytes of `Limits::max_inflated_total` spent so far.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_zip_archive_inflated(const struct TpdfZipArchive *zip_archive, uint64_t *out);
+
+// `cbz::ZipArchive::limits`.
+//
+// The bounds this archive was opened under.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_zip_archive_limits(const struct TpdfZipArchive *zip_archive,
+                                        TpdfZipLimits **out);
+
+// `cbz::ZipArchive::local_extra`.
+//
+// One entry's **local** extra area (4.3.7), as bytes.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_zip_archive_local_extra(const struct TpdfZipArchive *zip_archive,
+                                             uint64_t index,
+                                             struct TpdfBuffer **out);
+
+// `cbz::ZipArchive::open`.
+//
+// Reads the directory of an archive whose bytes are lent to it, or are
+// handed over to be its own.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_zip_archive_open(const uint8_t *bytes,
+                                      size_t bytes_len,
+                                      const TpdfZipLimits *limits,
+                                      struct TpdfZipArchive **out);
+
+// `cbz::ZipArchive::read`.
+//
+// Reads one entry, checked.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_zip_archive_read(struct TpdfZipArchive *zip_archive,
+                                      uint64_t index,
+                                      struct TpdfBuffer **out);
+
+// `cbz::ZipArchive::route`.
+//
+// Which route produced `Archive::entries`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_zip_archive_route(const struct TpdfZipArchive *zip_archive, int *out);
+
+// `cbz::ZipArchive::warnings`.
+//
+// Everything tolerated so far, including by reads already made.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_zip_archive_warnings(const struct TpdfZipArchive *zip_archive,
+                                          TpdfValue **out);
+
+// `cbz::ZipEntry::is_directory`.
+//
+// A directory entry rather than a file: 4.4.17.1 says a stored path that
+// ends in `/` is one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_zip_entry_is_directory(const TpdfZipEntry *zip_entry, int *out);
+
+// `cbz::ZipMethodFeature::method`.
+//
+// The APPNOTE 4.4.5 method the feature belongs to.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_zip_method_feature_method(int zip_method_feature, uint16_t *out);
+
+// `cbz::comic_info::is_comic_info`.
+//
+// Whether a stored path is the metadata entry.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cbz_comic_info_is_comic_info(const char *name, int *out);
+
+// `cbz::comic_info::parse`.
+//
+// Reads a `ComicInfo.xml`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cbz_comic_info_parse(const uint8_t *bytes,
+                                          size_t bytes_len,
+                                          const TpdfXmlLimits *limits,
+                                          struct TpdfComicInfo **out);
+
+// `cbz::container`.
+//
+// Which container the bytes **begin** with, if any.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cbz_container(const uint8_t *bytes, size_t bytes_len, int *has_out, int *out);
+
+// `cbz::image_format`.
+//
+// What the first bytes of an entry say it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cbz_image_format(const uint8_t *bytes,
+                                      size_t bytes_len,
+                                      int *has_out,
+                                      int *out);
+
+// `cbz::open_archive`.
+//
+// Opens the archive, once, over bytes lent to it, or its own where they are
+// handed over, mapping the reader's refusals onto this one's.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cbz_open_archive(const uint8_t *bytes,
+                                      size_t bytes_len,
+                                      const TpdfZipLimits *limits,
+                                      struct TpdfZipArchive **out);
+
+// `cbz::open_rar`.
+//
+// Opens a RAR over bytes lent to it, or its own where they are handed over,
+// mapping the reader's refusals onto this one's (tier 4, W-ARCHIVE
+// milestone 4).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cbz_open_rar(const uint8_t *bytes,
+                                  size_t bytes_len,
+                                  const TpdfRarLimits *limits,
+                                  struct TpdfRarArchive **out);
+
+// `cbz::open_sevenz`.
+//
+// Opens a 7z over bytes lent to it, or its own where they are handed over,
+// mapping the reader's refusals onto this one's (tier 4, W-ARCHIVE
+// milestone 3).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cbz_open_sevenz(const uint8_t *bytes,
+                                     size_t bytes_len,
+                                     const TpdfSevenZipLimits *limits,
+                                     struct TpdfSevenZipArchive **out);
+
+// `cbz::open_tar`.
+//
+// Opens a tar over bytes lent to it, or its own where they are handed over,
+// mapping the reader's two refusals onto this one's (tier 4, W-ARCHIVE
+// milestone 2).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cbz_open_tar(const uint8_t *bytes,
+                                  size_t bytes_len,
+                                  const TpdfTarLimits *limits,
+                                  struct TpdfTarArchive **out);
+
+// `cbz::pages_from_archive`.
+//
+// Pages an already-open archive as a comic.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cbz_pages_from_archive(const struct TpdfZipArchive *archive,
+                                            const TpdfCbzLimits *limits,
+                                            TpdfValue **out);
+
+// `cbz::pages_from_rar`.
+//
+// Pages an already-open RAR as a comic (tier 4, W-ARCHIVE milestone 4).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cbz_pages_from_rar(const struct TpdfRarArchive *archive,
+                                        const TpdfCbzLimits *limits,
+                                        TpdfValue **out);
+
+// `cbz::pages_from_sevenz`.
+//
+// Pages an already-open 7z as a comic (tier 4, W-ARCHIVE milestone 3).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cbz_pages_from_sevenz(const struct TpdfSevenZipArchive *archive,
+                                           const TpdfCbzLimits *limits,
+                                           TpdfValue **out);
+
+// `cbz::pages_from_tar`.
+//
+// Pages an already-open tar as a comic (tier 4, W-ARCHIVE milestone 2).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cbz_pages_from_tar(const struct TpdfTarArchive *archive,
+                                        const TpdfCbzLimits *limits,
+                                        TpdfValue **out);
+
+// `cbz::read_entry`.
+//
+// Reads one entry of a comic's ZIP, checked, with ZIP methods 14, 12 and 93
+// decoded.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cbz_read_entry(struct TpdfZipArchive *archive,
+                                    uint64_t index,
+                                    struct TpdfBuffer **out);
+
+// `cbz::synthesise`.
+//
+// Turns an archive into the bytes of a PDF, and a report of what that cost.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cbz_synthesise(int what,
+                                    const uint8_t *bytes,
+                                    size_t bytes_len,
+                                    const TpdfCbzLimits *limits,
+                                    TpdfValue **out);
+
+// `cbz::DOCUMENT_OVERHEAD`.
+//
+// What the catalog, the page tree, the header and the trailer cost, charged
+// once against `MAX_SYNTHESISED_PDF` before the first page.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_cbz_document_overhead(void);
+
+// `cbz::MAX_CBZ_PAGES`.
+//
+// The most pages one archive may synthesise.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_cbz_max_cbz_pages(void);
+
+// `cbz::MAX_COMIC_INFO_BYTES`.
+//
+// The most bytes of `ComicInfo.xml` this build will parse.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_cbz_max_comic_info_bytes(void);
+
+// `cbz::MAX_SYNTHESISED_PDF`.
+//
+// The most bytes the synthesiser may hand `tinker_pdf_cos::CosDocument`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_cbz_max_synthesised_pdf(void);
+
+// `cbz::PAGE_OVERHEAD`.
+//
+// What one page costs in objects, charged against `MAX_SYNTHESISED_PDF`
+// on top of its image data.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_cbz_page_overhead(void);
+
+// `cbz::rar_limits::MAX_RAR_ENTRIES`.
+//
+// The most entries one archive may list.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_cbz_rar_limits_max_rar_entries(void);
+
+// `cbz::rar_limits::MAX_RAR_HEADER_BYTES`.
+//
+// The most bytes of one header, including its extra area.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_cbz_rar_limits_max_rar_header_bytes(void);
+
+// `cbz::rar_limits::MAX_RAR_NAME_LEN`.
+//
+// The most bytes of one stored path.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_cbz_rar_limits_max_rar_name_len(void);
+
+// `cbz::sevenz_limits::MAX_7Z_CODERS`.
+//
+// The most coders in one folder, **and** the most streams one coder may
+// declare on either side.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_cbz_sevenz_limits_max_7z_coders(void);
+
+// `cbz::sevenz_limits::MAX_7Z_ENTRIES`.
+//
+// The most entries one archive may list.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_cbz_sevenz_limits_max_7z_entries(void);
+
+// `cbz::sevenz_limits::MAX_7Z_FOLDERS`.
+//
+// The most folders — decompression units — one archive may hold.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_cbz_sevenz_limits_max_7z_folders(void);
+
+// `cbz::sevenz_limits::MAX_7Z_NAME_LEN`.
+//
+// The most bytes of one stored path.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_cbz_sevenz_limits_max_7z_name_len(void);
+
+// `cbz::sevenz_limits::MAX_7Z_UNPACKED`.
+//
+// The most bytes one folder may decompress to, and the most a compressed
+// header may.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_cbz_sevenz_limits_max_7z_unpacked(void);
+
+// `cbz::sevenz_limits::MAX_LZMA_UNPACKED`.
+//
+// The most bytes one LZMA or LZMA2 stream may decode to.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_cbz_sevenz_limits_max_lzma_unpacked(void);
+
+// `cbz::tar_limits::MAX_TAR_ENTRIES`.
+//
+// The most entries one archive may list.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_cbz_tar_limits_max_tar_entries(void);
+
+// `cbz::tar_limits::MAX_TAR_NAME_LEN`.
+//
+// The most bytes of one stored path.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_cbz_tar_limits_max_tar_name_len(void);
+
+// `cbz::zip_limits::MAX_ZIP_ENTRIES`.
+//
+// The most entries one archive may hold, from either route.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_cbz_zip_limits_max_zip_entries(void);
+
+// `cbz::zip_limits::MAX_ZIP_ENTRY_BYTES`.
+//
+// The most bytes one entry may inflate to.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_cbz_zip_limits_max_zip_entry_bytes(void);
+
+// `cbz::zip_limits::MAX_ZIP_INFLATED`.
+//
+// **The work cap.** Bytes one archive may inflate, across every entry, spent
+// and never refunded.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_cbz_zip_limits_max_zip_inflated(void);
+
+// `cbz::zip_limits::MAX_ZIP_NAME_LEN`.
+//
+// The longest entry name kept, in decoded bytes.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_cbz_zip_limits_max_zip_name_len(void);
+
 // Releases a `Work`. Null is fine.
 //
 // # Safety
@@ -6516,6 +8028,973 @@ enum TpdfStatus tpdf_kind_counts(const TpdfValue *defects, TpdfValue **out);
 //
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_tier_counts(const TpdfValue *defects, TpdfValue **out);
+
+// `epub::typeface::FaceDefect::describe`.
+//
+// A short name for a report to print.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_face_defect_describe(const TpdfFaceDefect *face_defect, char **out);
+
+// The facade's default of `epub::xhtml::Dom`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dom_default(TpdfDom **out);
+
+// The facade's default of `epub::xhtml::Node`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_xhtml_node_default(TpdfEpubXhtmlNode **out);
+
+// `epub::xhtml::Dom::base`.
+//
+// What the document's `<base href>` names (HTML §4.2.3), as it was
+// written: the `href` of the first `base` element that has one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dom_base(const TpdfDom *dom, char **out);
+
+// `epub::xhtml::Dom::body`.
+//
+// The `<body>`, or the document element when there is none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dom_body(const TpdfDom *dom, int *has_out, uint64_t *out);
+
+// `epub::xhtml::Dom::by_id`.
+//
+// The first element with the given `id`, in document order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dom_by_id(const TpdfDom *dom, const char *id, int *has_out, uint64_t *out);
+
+// `epub::xhtml::Dom::contains`.
+//
+// Every descendant of `at`, including `at` itself, as a predicate.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dom_contains(const TpdfDom *dom, uint64_t at, uint64_t descendant, int *out);
+
+// `epub::xhtml::Dom::has_formula`.
+//
+// Whether the document holds a formula.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dom_has_formula(const TpdfDom *dom, int *out);
+
+// `epub::xhtml::Dom::title`.
+//
+// The document's `<title>`, white space collapsed, or `None` when it has
+// none or the element is empty.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dom_title(const TpdfDom *dom, char **out);
+
+// `epub::xhtml::Dom::viewport`.
+//
+// §8.2.2.6's viewport dimensions, or `None`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dom_viewport(const TpdfDom *dom, TpdfEpubXhtmlViewport **out);
+
+// `epub::xhtml::Node::attr`.
+//
+// An attribute's value, by the name the source spelled.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_xhtml_node_attr(const TpdfEpubXhtmlNode *epub_xhtml_node,
+                                          const char *name,
+                                          char **out);
+
+// `epub::xhtml::Node::is_formula`.
+//
+// Whether this element is a formula: MathML's one top-level element
+// (MathML Core 2.1.1).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_xhtml_node_is_formula(const TpdfEpubXhtmlNode *epub_xhtml_node, int *out);
+
+// `epub::xhtml::Node::is_html`.
+//
+// Whether this element is in the XHTML namespace.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_xhtml_node_is_html(const TpdfEpubXhtmlNode *epub_xhtml_node, int *out);
+
+// `epub::xhtml::Node::is_mathml`.
+//
+// Whether this element is in the MathML namespace: a `<math>`, or
+// something of the formula one holds. A document that wrote `<math>`
+// and declared no namespace for it has been put right by the time the
+// tree is handed out (`read`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_xhtml_node_is_mathml(const TpdfEpubXhtmlNode *epub_xhtml_node, int *out);
+
+// `epub::xhtml::read`.
+//
+// Reads a content document into a tree.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_xhtml_read(const uint8_t *bytes,
+                                     size_t bytes_len,
+                                     const TpdfXmlLimits *limits,
+                                     TpdfDom **out);
+
+// `epub::xhtml::read_markup_or_html`.
+//
+// Reads a document that is HTML **or** XHTML: as XML first, and — when the
+// XML reader refuses it for anything but one of its caps — by HTML's own
+// parser (`tinker_pdf_xml::html`, WHATWG §13.2), with
+// `MarkupDefect::NotXml` saying so.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_xhtml_read_markup_or_html(const uint8_t *bytes,
+                                                    size_t bytes_len,
+                                                    const TpdfXmlLimits *limits,
+                                                    TpdfDom **out);
+
+// `epub::xhtml::XHTML_NAMESPACE`.
+//
+// The XHTML namespace, which is what tells an `<image>` from an `<img>`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_epub_xhtml_xhtml_namespace(size_t *len);
+
+// Releases a `epub::ocf::Encryption`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_epub_ocf_encryption_free(struct TpdfEpubOcfEncryption *epub_ocf_encryption);
+
+// Releases a `epub::ocf::Ocf`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_ocf_free(struct TpdfOcf *ocf);
+
+// Releases a `epub::package::Package`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_epub_package_package_free(struct TpdfEpubPackagePackage *epub_package_package);
+
+// The facade's default of `BoxLayoutLimits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_box_layout_limits_default(TpdfBoxLayoutLimits **out);
+
+// The facade's default of `CssLimits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_css_limits_default(TpdfCssLimits **out);
+
+// The facade's default of `SvgLimits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_svg_limits_default(TpdfSvgLimits **out);
+
+// The facade's default of `XmlLimits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xml_limits_default(TpdfXmlLimits **out);
+
+// The facade's default of `epub::Limits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_limits_default(TpdfEpubLimits **out);
+
+// `epub::nav::from_navigation_document`.
+//
+// The toc of a parsed navigation document (§5.4.1).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_nav_from_navigation_document(const TpdfDom *dom, TpdfValue **out);
+
+// `epub::nav::from_ncx`.
+//
+// An EPUB 2 NCX's `navMap`, as the same entries.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_nav_from_ncx(const uint8_t *bytes,
+                                       size_t bytes_len,
+                                       const TpdfXmlLimits *limits,
+                                       TpdfValue **out);
+
+// `epub::obfuscation::adobe_key`.
+//
+// Adobe's key: the sixteen bytes of the identifier's UUID.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_obfuscation_adobe_key(const char *identifier, struct TpdfBuffer **out);
+
+// `epub::obfuscation::deobfuscate`.
+//
+// Undoes one of the two obfuscations, in place.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_obfuscation_deobfuscate(int algorithm,
+                                                  const char *identifier,
+                                                  const uint8_t *bytes,
+                                                  size_t bytes_len,
+                                                  struct TpdfBuffer **out);
+
+// `epub::obfuscation::idpf_key`.
+//
+// §4.4.3's key: SHA-1 of the whitespace-stripped unique identifier.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_obfuscation_idpf_key(const char *identifier, struct TpdfBuffer **out);
+
+// `epub::ocf::Encryption::default`.
+//
+// One as the facade's default has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_ocf_encryption_default(struct TpdfEpubOcfEncryption **out);
+
+// `epub::ocf::Encryption::entries`.
+//
+// The obfuscated resources, in document order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_ocf_encryption_entries(const struct TpdfEpubOcfEncryption *epub_ocf_encryption,
+                                                 TpdfValue **out);
+
+// `epub::ocf::Ocf::archive`.
+//
+// The archive underneath, for a caller that wants its warnings or its
+// spend.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ocf_archive(const struct TpdfOcf *ocf, struct TpdfZipArchive **out);
+
+// `epub::ocf::Ocf::default_rendition`.
+//
+// The default rendition's package document (§4.2.6.3.1), resolved to an
+// entry this container holds.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ocf_default_rendition(struct TpdfOcf *ocf, TpdfRootfile **out);
+
+// `epub::ocf::Ocf::encryption`.
+//
+// What `encryption.xml` said, or an empty answer when there is none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ocf_encryption(struct TpdfOcf *ocf, struct TpdfEpubOcfEncryption **out);
+
+// `epub::ocf::Ocf::index_of`.
+//
+// The entry index of an item, by the name the archive spelled.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ocf_index_of(const struct TpdfOcf *ocf,
+                                  const char *item,
+                                  int *has_out,
+                                  uint64_t *out);
+
+// `epub::ocf::Ocf::items`.
+//
+// What each archive entry turned out to be, in the archive's own order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ocf_items(const struct TpdfOcf *ocf, TpdfValue **out);
+
+// `epub::ocf::Ocf::open`.
+//
+// Indexes an archive as a container and checks §4.3.2.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ocf_open(const struct TpdfZipArchive *archive,
+                              const TpdfEpubLimits *limits,
+                              struct TpdfOcf **out);
+
+// `epub::ocf::Ocf::read`.
+//
+// Reads one entry, **once**.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ocf_read(struct TpdfOcf *ocf, uint64_t index, struct TpdfBuffer **out);
+
+// `epub::ocf::Ocf::warnings`.
+//
+// Everything §4.3.2 tolerated.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ocf_warnings(const struct TpdfOcf *ocf, TpdfValue **out);
+
+// `epub::ocf::Reserved::from_item`.
+//
+// The reserved name an item is, or `None`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_reserved_from_item(const char *item, int *has_out, int *out);
+
+// `epub::ocf::is_container`.
+//
+// Whether an archive is an OCF container.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_ocf_is_container(const struct TpdfZipArchive *archive, int *out);
+
+// `epub::ocf::parse_container`.
+//
+// Parses `META-INF/container.xml` (§4.2.6.3.1).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_ocf_parse_container(const uint8_t *bytes,
+                                              size_t bytes_len,
+                                              const TpdfXmlLimits *limits,
+                                              TpdfValue **out);
+
+// `epub::ocf::parse_encryption`.
+//
+// Parses `META-INF/encryption.xml` far enough to know whether anything real is
+// encrypted.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_ocf_parse_encryption(const uint8_t *bytes,
+                                               size_t bytes_len,
+                                               const TpdfEpubLimits *limits,
+                                               struct TpdfEpubOcfEncryption **out);
+
+// `epub::ocf::resolve_reference`.
+//
+// RFC 3986 §5.2 for the path-only references a container holds, with §4.2.3's
+// restrictions applied to the result.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_ocf_resolve_reference(const char *referring,
+                                                const char *reference,
+                                                const TpdfEpubLimits *limits,
+                                                char **out);
+
+// `epub::package::CoreMediaType::content_document`.
+//
+// Whether this is an EPUB content document (§6), which is the only thing a
+// spine item may be.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_core_media_type_content_document(int core_media_type, int *out);
+
+// `epub::package::CoreMediaType::from_media_type`.
+//
+// The core media type a manifest `media-type` names, or `None`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_core_media_type_from_media_type(const char *media_type,
+                                                     int *has_out,
+                                                     int *out);
+
+// `epub::package::Item::has`.
+//
+// Whether this item carries a §5.6.2 property.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_package_item_has(const TpdfEpubPackageItem *epub_package_item,
+                                           int property,
+                                           int *out);
+
+// `epub::package::Package::content_document`.
+//
+// §3.5.1's fallback chain, walked from a spine item to the content
+// document that will actually be laid out.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_package_package_content_document(const struct TpdfEpubPackagePackage *epub_package_package,
+                                                           const TpdfEpubPackageItem *start,
+                                                           TpdfEpubPackageItem **out);
+
+// `epub::package::Package::cover_image`.
+//
+// The item carrying the `cover-image` property.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_package_package_cover_image(const struct TpdfEpubPackagePackage *epub_package_package,
+                                                      TpdfEpubPackageItem **out);
+
+// `epub::package::Package::creator`.
+//
+// The first `dc:creator`, which is not required and is here because a
+// synthesised document's `/Author` is a real consumer of it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_package_package_creator(const struct TpdfEpubPackagePackage *epub_package_package,
+                                                  char **out);
+
+// `epub::package::Package::defects`.
+//
+// Everything §5.5.3.1 and §5.6.1 tolerated.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_package_package_defects(const struct TpdfEpubPackagePackage *epub_package_package,
+                                                  TpdfValue **out);
+
+// `epub::package::Package::item_by_id`.
+//
+// The manifest item with an `id`, or `None`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_package_package_item_by_id(const struct TpdfEpubPackagePackage *epub_package_package,
+                                                     const char *id,
+                                                     TpdfEpubPackageItem **out);
+
+// `epub::package::Package::items`.
+//
+// Every manifest item, in document order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_package_package_items(const struct TpdfEpubPackagePackage *epub_package_package,
+                                                TpdfValue **out);
+
+// `epub::package::Package::language`.
+//
+// The first `dc:language` (§5.5.3.1).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_package_package_language(const struct TpdfEpubPackagePackage *epub_package_package,
+                                                   char **out);
+
+// `epub::package::Package::nav`.
+//
+// The item carrying the `nav` property, which is the navigation document
+// (§6.3).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_package_package_nav(const struct TpdfEpubPackagePackage *epub_package_package,
+                                              TpdfEpubPackageItem **out);
+
+// `epub::package::Package::path`.
+//
+// The container path the package document itself sits at, which is the
+// base every `href` resolves against.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_package_package_path(const struct TpdfEpubPackagePackage *epub_package_package,
+                                               char **out);
+
+// `epub::package::Package::rendition_layout`.
+//
+// EPUB 3.3 §8.2's book-wide `rendition:layout`, or
+// `RenditionLayout::Reflowable` where the book declared none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_package_package_rendition_layout(const struct TpdfEpubPackagePackage *epub_package_package,
+                                                           int *out);
+
+// `epub::package::Package::right_to_left`.
+//
+// Whether §5.7.1's `page-progression-direction` is `rtl`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_package_package_right_to_left(const struct TpdfEpubPackagePackage *epub_package_package,
+                                                        int *out);
+
+// `epub::package::Package::spine`.
+//
+// Every spine itemref, in document order — which is reading order, and
+// which is page order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_package_package_spine(const struct TpdfEpubPackagePackage *epub_package_package,
+                                                TpdfValue **out);
+
+// `epub::package::Package::title`.
+//
+// The first `dc:title` in document order (§5.5.3.1).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_package_package_title(const struct TpdfEpubPackagePackage *epub_package_package,
+                                                char **out);
+
+// `epub::package::Package::toc`.
+//
+// The `toc` attribute of `<spine>`: the `id` of the NCX, for EPUB 2.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_package_package_toc(const struct TpdfEpubPackagePackage *epub_package_package,
+                                              char **out);
+
+// `epub::package::Package::unimplemented`.
+//
+// Every distinct §5.6.2 property in the manifest that this build does not
+// honour, with the number of items carrying it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_package_package_unimplemented(const struct TpdfEpubPackagePackage *epub_package_package,
+                                                        TpdfValue **out);
+
+// `epub::package::Package::unique_identifier`.
+//
+// The value of the `dc:identifier` §5.4.1's `unique-identifier` names.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_package_package_unique_identifier(const struct TpdfEpubPackagePackage *epub_package_package,
+                                                            char **out);
+
+// `epub::package::Package::version`.
+//
+// Which version the package document declared.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_package_package_version(const struct TpdfEpubPackagePackage *epub_package_package,
+                                                  int *out);
+
+// `epub::package::PackageVersion::from_attribute`.
+//
+// The version an attribute value names, or `None` for one this build does
+// not read.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_package_version_from_attribute(const char *value, int *has_out, int *out);
+
+// `epub::package::Property::from_token`.
+//
+// The property a `properties` token names, or `None`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_property_from_token(const char *token, int *has_out, int *out);
+
+// `epub::package::RenditionLayout::from_itemref_property`.
+//
+// The value one `<itemref>`'s `properties` token states, §8.2.2.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rendition_layout_from_itemref_property(const char *token,
+                                                            int *has_out,
+                                                            int *out);
+
+// `epub::package::RenditionLayout::from_property`.
+//
+// The value a `rendition:layout` metadata expression states, or `None` for
+// a string outside the vocabulary.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rendition_layout_from_property(const char *value, int *has_out, int *out);
+
+// `epub::package::SpineItem::layout`.
+//
+// Which pagination this itemref goes through, §8.2.2.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_spine_item_layout(const TpdfSpineItem *spine_item, int book, int *out);
+
+// `epub::package::parse`.
+//
+// Parses a package document (§5.4).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_package_parse(const uint8_t *bytes,
+                                        size_t bytes_len,
+                                        const char *path,
+                                        const TpdfEpubLimits *limits,
+                                        struct TpdfEpubPackagePackage **out);
+
+// `epub::route`.
+//
+// Decides whether an open archive is an EPUB, and lays it out if it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_route(const struct TpdfZipArchive *archive,
+                                const TpdfEpubLimits *limits,
+                                const TpdfBookLayout *layout,
+                                TpdfEpubRouting **out);
+
+// `epub::synthesise`.
+//
+// Turns a spine into pages that read.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_synthesise(struct TpdfOcf *book,
+                                     const struct TpdfEpubPackagePackage *package,
+                                     const TpdfEpubLimits *limits,
+                                     const TpdfBookLayout *layout,
+                                     TpdfValue **out);
+
+// `epub::DEFAULT_FONT_SIZE`.
+//
+// The base font size a reflowable book is laid out at, in points, when the
+// caller states none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+double tpdf_epub_default_font_size(void);
+
+// `epub::DEFAULT_PAGE`.
+//
+// The page box a reflowable book is laid out into when the caller states none:
+// **432 × 648 points, six inches by nine.**
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_default_page(TpdfValue **out);
+
+// `epub::MAX_EPUB_FALLBACK_DEPTH`.
+//
+// How far §3.5.1's manifest fallback chain is followed.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_epub_max_epub_fallback_depth(void);
+
+// `epub::MAX_EPUB_MANIFEST_ITEMS`.
+//
+// Manifest items admitted from one package document (§5.6).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_epub_max_epub_manifest_items(void);
+
+// `epub::MAX_EPUB_SPINE_ITEMS`.
+//
+// Spine itemrefs admitted (§5.7), which at this milestone is the page count.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_epub_max_epub_spine_items(void);
+
+// `epub::MAX_OCF_PATH_LEN`.
+//
+// The most bytes one container path may be.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_epub_max_ocf_path_len(void);
+
+// `epub::MAX_PAGE_SIDE`.
+//
+// The largest page side this build will lay a book into, in points.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+double tpdf_epub_max_page_side(void);
+
+// `epub::PAGE_MARGIN`.
+//
+// The margin between the page box and the text, in points: **36, half an
+// inch**.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+double tpdf_epub_page_margin(void);
+
+// `epub::nav::MAX_NAV_DEPTH`.
+//
+// How deep an outline is read.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_epub_nav_max_nav_depth(void);
+
+// `epub::nav::MAX_NAV_SIBLINGS`.
+//
+// How many entries one level of an outline may hold.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_epub_nav_max_nav_siblings(void);
+
+// `epub::nav::NCX_NAMESPACE`.
+//
+// The NCX namespace (`ncx` 2005-1, §1.3).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_epub_nav_ncx_namespace(size_t *len);
+
+// `epub::obfuscation::ADOBE_LENGTH`.
+//
+// How many bytes Adobe's obfuscation covers: sixty-four UUIDs.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_epub_obfuscation_adobe_length(void);
+
+// `epub::obfuscation::IDPF_LENGTH`.
+//
+// How many bytes OCF §4.4.4's obfuscation covers: fifty-two SHA-1 digests.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_epub_obfuscation_idpf_length(void);
+
+// `epub::ocf::ADOBE_OBFUSCATION`.
+//
+// Adobe's, which predates it: a 16-byte UUID key across the first 1 024.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_epub_ocf_adobe_obfuscation(size_t *len);
+
+// `epub::ocf::CONTAINER_ITEM`.
+//
+// §4.2.6.3.1's required file: **the signature of the whole format.**
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_epub_ocf_container_item(size_t *len);
+
+// `epub::ocf::CONTAINER_NAMESPACE`.
+//
+// The namespace `container.xml` and `encryption.xml` are written in.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_epub_ocf_container_namespace(size_t *len);
+
+// `epub::ocf::ENCRYPTION_ITEM`.
+//
+// §4.2.6.3's optional file describing obfuscated or encrypted resources.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_epub_ocf_encryption_item(size_t *len);
+
+// `epub::ocf::IDPF_OBFUSCATION`.
+//
+// OCF's own font obfuscation (§4.4.4): SHA-1 over the unique identifier,
+// XORed across the first 1 040 bytes.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_epub_ocf_idpf_obfuscation(size_t *len);
+
+// `epub::ocf::META_INF`.
+//
+// §4.2.6's directory, with its separator, so a `starts_with` cannot match a
+// file named `META-INFORMATION.txt`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_epub_ocf_meta_inf(size_t *len);
+
+// `epub::ocf::MIMETYPE_ITEM`.
+//
+// §4.3.2's entry, spelled exactly.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_epub_ocf_mimetype_item(size_t *len);
+
+// `epub::ocf::OCF_MEDIA_TYPE`.
+//
+// The twenty bytes §4.3.2 requires that entry to hold.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const uint8_t *tpdf_epub_ocf_ocf_media_type(size_t *len);
+
+// `epub::ocf::OCF_ROOT`.
+//
+// The base a reference resolves against when it is stated relative to the
+// container itself rather than to a document inside it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_epub_ocf_ocf_root(size_t *len);
+
+// `epub::ocf::PACKAGE_MEDIA_TYPE`.
+//
+// §5.1's media type for a package document, which is what makes one
+// `<rootfile>` the default rendition rather than another.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_epub_ocf_package_media_type(size_t *len);
+
+// `epub::ocf::XMLENC_NAMESPACE`.
+//
+// XML Encryption's namespace, which is where `encryption.xml`'s payload lives.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_epub_ocf_xmlenc_namespace(size_t *len);
+
+// `epub::package::DC_NAMESPACE`.
+//
+// Dublin Core's, which §5.5.3.1's three required elements are in.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_epub_package_dc_namespace(size_t *len);
+
+// `epub::package::OPF_NAMESPACE`.
+//
+// §5.4's namespace, which every element of a package document is in.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_epub_package_opf_namespace(size_t *len);
 
 // Releases a `FontProvider`. Null is fine.
 //
@@ -9566,6 +12045,292 @@ uint64_t tpdf_max_spot_plates(void);
 //
 // As [`crate::projected`] says of every call in it.
 const uint8_t *tpdf_srgb_profile(size_t *len);
+
+// Releases a `ArchiveReport`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_archive_report_free(struct TpdfArchiveReport *archive_report);
+
+// The `ArchiveReport` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_archive_report_take(const TpdfValue *value,
+                                         uint32_t place,
+                                         struct TpdfArchiveReport **out);
+
+// A value that is a `ArchiveReport`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_archive_report_value(const struct TpdfArchiveReport *archive_report,
+                                          TpdfValue **out);
+
+// Releases a `ComicInfo`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_comic_info_free(struct TpdfComicInfo *comic_info);
+
+// The facade's default of `HostTally`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_host_tally_default(TpdfHostTally **out);
+
+// The facade's default of `epub::BookCost`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_book_cost_default(TpdfBookCost **out);
+
+// The facade's default of `epub::BookLayout`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_book_layout_default(TpdfBookLayout **out);
+
+// `ArchiveReport::book_cost`.
+//
+// What a **reflowable** book spent against the ten caps its reading path
+// charges, or `None` for a document whose pages this engine did not lay
+// out (gap 31, milestone 13).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_archive_report_book_cost(const struct TpdfArchiveReport *archive_report,
+                                              TpdfBookCost **out);
+
+// `ArchiveReport::comic_info`.
+//
+// What a comic archive's `ComicInfo.xml` said, or `None` when it held
+// none, held one this build could not read, or is not a comic archive
+// (tier 4, W-ARCHIVE milestone 1).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_archive_report_comic_info(const struct TpdfArchiveReport *archive_report,
+                                               struct TpdfComicInfo **out);
+
+// `ArchiveReport::host_tally`.
+//
+// What came of the resources a book or a loose document named outside
+// itself, or `None` where it was opened with no
+// `crate::OpenOptions::resources` to ask, or has none to name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_archive_report_host_tally(const struct TpdfArchiveReport *archive_report,
+                                               TpdfHostTally **out);
+
+// `ArchiveReport::layout`.
+//
+// The page box and base font size a **reflowable** book was laid out at,
+// or `None` for a document whose geometry its own file states (gap 31,
+// milestone 4).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_archive_report_layout(const struct TpdfArchiveReport *archive_report,
+                                           TpdfBookLayout **out);
+
+// `ArchiveReport::pages`.
+//
+// One entry per page, in page order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_archive_report_pages(const struct TpdfArchiveReport *archive_report,
+                                          TpdfValue **out);
+
+// `ArchiveReport::parsed_parts`.
+//
+// How many parts' markup was parsed while the document was synthesised
+// (gap 30, milestone 4).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_archive_report_parsed_parts(const struct TpdfArchiveReport *archive_report,
+                                                 uint64_t *out);
+
+// `ArchiveReport::synthesised_bytes`.
+//
+// How many bytes the synthesised document is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_archive_report_synthesised_bytes(const struct TpdfArchiveReport *archive_report,
+                                                      uint64_t *out);
+
+// `ArchiveReport::warnings`.
+//
+// Everything tolerated, in the order it happened.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_archive_report_warnings(const struct TpdfArchiveReport *archive_report,
+                                             TpdfValue **out);
+
+// `ArchiveReport::xps_dialect`.
+//
+// Which spelling of XPS this document was, or `None` for a comic archive.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_archive_report_xps_dialect(const struct TpdfArchiveReport *archive_report,
+                                                int *has_out,
+                                                int *out);
+
+// `ComicInfo::default`.
+//
+// One as the facade's default has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_comic_info_default(struct TpdfComicInfo **out);
+
+// `ComicInfo::info_entries`.
+//
+// The `/Info` entries this becomes, in write order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_comic_info_info_entries(const struct TpdfComicInfo *comic_info,
+                                             TpdfValue **out);
+
+// `ComicInfo::is_empty`.
+//
+// Whether none of the six was named.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_comic_info_is_empty(const struct TpdfComicInfo *comic_info, int *out);
+
+// `ComicInfo::number`.
+//
+// `<Number>`. A string rather than a number: `12`, `12.5`, `0`, `Annual`
+// and `1 of 6` are all real values, and parsing it would refuse four of
+// those five for no gain.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_comic_info_number(const struct TpdfComicInfo *comic_info, char **out);
+
+// `ComicInfo::penciller`.
+//
+// `<Penciller>`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_comic_info_penciller(const struct TpdfComicInfo *comic_info, char **out);
+
+// `ComicInfo::series`.
+//
+// `<Series>`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_comic_info_series(const struct TpdfComicInfo *comic_info, char **out);
+
+// `ComicInfo::summary`.
+//
+// `<Summary>`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_comic_info_summary(const struct TpdfComicInfo *comic_info, char **out);
+
+// `ComicInfo::title`.
+//
+// `<Title>`, the issue's own name where it has one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_comic_info_title(const struct TpdfComicInfo *comic_info, char **out);
+
+// `ComicInfo::writer`.
+//
+// `<Writer>`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_comic_info_writer(const struct TpdfComicInfo *comic_info, char **out);
+
+// `Dialect::fixed_representation`.
+//
+// The fixed-representation relationship type this dialect uses.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dialect_fixed_representation(int dialect, char **out);
+
+// `Dialect::namespace`.
+//
+// The element namespace this dialect uses.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dialect_namespace(int dialect, char **out);
+
+// `Dialect::required_resource`.
+//
+// The required-resource relationship type this dialect uses.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dialect_required_resource(int dialect, char **out);
+
+// `Document::archive`.
+//
+// Where this document's pages came from, when it was synthesised from a
+// container rather than parsed from a PDF.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_archive(const struct TpdfDocument *document,
+                                      struct TpdfArchiveReport **out);
+
+// `epub::BookLayout::sanitised`.
+//
+// A usable layout, and what had to be replaced to get one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_book_layout_sanitised(const TpdfValue *page,
+                                           double font_size,
+                                           TpdfValue **out);
 
 // Releases a `ScriptBudget`. Null is fine.
 //
@@ -13369,6 +16134,649 @@ enum TpdfStatus tpdf_warning_kind_is_a_repair(const TpdfWarningKind *warning_kin
 //
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_inflate_warning_as_str(int inflate_warning, char **out);
+
+// `xps::font::deobfuscate`.
+//
+// 9.1.7.3's de-obfuscation, applied to a copy of the part's bytes.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_font_deobfuscate(const struct TpdfPartName *part,
+                                          const uint8_t *bytes,
+                                          size_t bytes_len,
+                                          struct TpdfBuffer **out);
+
+// `xps::font::font_uri`.
+//
+// 9.1.7's `FontUri`, split into the part reference and the face selector.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_font_font_uri(const char *uri, TpdfValue **out);
+
+// `xps::font::obfuscation_key`.
+//
+// 9.1.7.3's key: the GUID in a part name's last segment, as sixteen bytes in
+// the order the clause's permutation puts them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_font_obfuscation_key(const struct TpdfPartName *part,
+                                              struct TpdfBuffer **out);
+
+// `xps::font::OBFUSCATED_FONT_MEDIA_TYPE`.
+//
+// Table D-4's media type for an obfuscated font part.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_xps_font_obfuscated_font_media_type(size_t *len);
+
+// Releases a `xps::opc::ContentTypes`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_content_types_free(struct TpdfContentTypes *content_types);
+
+// Releases a `xps::opc::Package`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_xps_opc_package_free(struct TpdfXpsOpcPackage *xps_opc_package);
+
+// Releases a `xps::opc::PartName`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_part_name_free(struct TpdfPartName *part_name);
+
+// The `xps::opc::PartName` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_part_name_take(const TpdfValue *value,
+                                    uint32_t place,
+                                    struct TpdfPartName **out);
+
+// A value that is a `xps::opc::PartName`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_part_name_value(const struct TpdfPartName *part_name, TpdfValue **out);
+
+// The facade's default of `xps::Limits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_limits_default(TpdfXpsLimits **out);
+
+// `xps::dialect_of`.
+//
+// Whether an element namespace is one of the two dialects.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_dialect_of(const char *namespace_, int *has_out, int *out);
+
+// `xps::fixed_representation_dialect`.
+//
+// Whether a relationship type is one of the two fixed-representation types.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_fixed_representation_dialect(const char *kind, int *has_out, int *out);
+
+// `xps::opc::ContentTypes::default`.
+//
+// One as the facade's default has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_content_types_default(struct TpdfContentTypes **out);
+
+// `xps::opc::ContentTypes::media_type`.
+//
+// 7.2.3.5's ordered algorithm, in its own order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_content_types_media_type(const struct TpdfContentTypes *content_types,
+                                              const struct TpdfPartName *part,
+                                              char **out);
+
+// `xps::opc::ContentTypes::parse`.
+//
+// Parses the content-types stream.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_content_types_parse(const uint8_t *bytes,
+                                         size_t bytes_len,
+                                         const TpdfXmlLimits *limits,
+                                         struct TpdfContentTypes **out);
+
+// `xps::opc::Package::archive`.
+//
+// The archive underneath, for a caller that wants its warnings or its
+// spend.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_opc_package_archive(const struct TpdfXpsOpcPackage *xps_opc_package,
+                                             struct TpdfZipArchive **out);
+
+// `xps::opc::Package::has`.
+//
+// Whether a part of that name is in the package.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_opc_package_has(const struct TpdfXpsOpcPackage *xps_opc_package,
+                                         const struct TpdfPartName *name,
+                                         int *out);
+
+// `xps::opc::Package::index_of`.
+//
+// The entry index of a part, by 6.2.2.3's equivalence.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_opc_package_index_of(const struct TpdfXpsOpcPackage *xps_opc_package,
+                                              const struct TpdfPartName *name,
+                                              int *has_out,
+                                              uint64_t *out);
+
+// `xps::opc::Package::into_archive`.
+//
+// The archive back, unread, for a caller that decided this is not a
+// package after all.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_opc_package_into_archive(struct TpdfXpsOpcPackage *xps_opc_package,
+                                                  struct TpdfZipArchive **out);
+
+// `xps::opc::Package::item_index`.
+//
+// The entry index of an item, by the name the archive spelled — or, for an
+// item stored in pieces, the index of its piece `[0]`, by the name in
+// front of them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_opc_package_item_index(const struct TpdfXpsOpcPackage *xps_opc_package,
+                                                const char *item,
+                                                int *has_out,
+                                                uint64_t *out);
+
+// `xps::opc::Package::items`.
+//
+// What each archive entry turned out to be, in the archive's own order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_opc_package_items(const struct TpdfXpsOpcPackage *xps_opc_package,
+                                           TpdfValue **out);
+
+// `xps::opc::Package::media_type`.
+//
+// The media type of a part, by 7.2.3.5.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_opc_package_media_type(struct TpdfXpsOpcPackage *xps_opc_package,
+                                                const struct TpdfPartName *name,
+                                                char **out);
+
+// `xps::opc::Package::open`.
+//
+// Indexes an archive as a package. **Nothing is refused here**, on
+// purpose.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_opc_package_open(const struct TpdfZipArchive *archive,
+                                          uint64_t zip_name_len,
+                                          const TpdfXmlLimits *xml,
+                                          struct TpdfXpsOpcPackage **out);
+
+// `xps::opc::Package::parses`.
+//
+// How many times this package has parsed a part's markup.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_opc_package_parses(const struct TpdfXpsOpcPackage *xps_opc_package,
+                                            uint64_t *out);
+
+// `xps::opc::Package::part_count`.
+//
+// How many parts the package holds. Not the entry count: the content-types
+// item, directory records and unresolvable names are not parts.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_opc_package_part_count(const struct TpdfXpsOpcPackage *xps_opc_package,
+                                                uint64_t *out);
+
+// `xps::opc::Package::parts`.
+//
+// Every part name, in the archive's own order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_opc_package_parts(const struct TpdfXpsOpcPackage *xps_opc_package,
+                                           TpdfValue **out);
+
+// `xps::opc::Package::read`.
+//
+// Reads one entry, **once**.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_opc_package_read(struct TpdfXpsOpcPackage *xps_opc_package,
+                                          uint64_t index,
+                                          struct TpdfBuffer **out);
+
+// `xps::opc::Package::read_part`.
+//
+// Reads one part by name, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_opc_package_read_part(struct TpdfXpsOpcPackage *xps_opc_package,
+                                               const struct TpdfPartName *name,
+                                               struct TpdfBuffer **out);
+
+// `xps::opc::Package::relationships`.
+//
+// The relationships of a part, or of the package itself, parsed **once**.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_opc_package_relationships(struct TpdfXpsOpcPackage *xps_opc_package,
+                                                   const struct TpdfPartName *source,
+                                                   TpdfValue **out);
+
+// `xps::opc::Package::validate`.
+//
+// The strict half of OPC, run **after** the format has been decided.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_opc_package_validate(const struct TpdfXpsOpcPackage *xps_opc_package,
+                                              uint64_t max_parts);
+
+// `xps::opc::PartName::as_str`.
+//
+// The name as the package spells it, leading slash and all.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_part_name_as_str(const struct TpdfPartName *part_name, char **out);
+
+// `xps::opc::PartName::extension`.
+//
+// 7.2.3.5's extension: everything right of the rightmost dot in the
+// rightmost segment, or `None` when that segment has no dot.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_part_name_extension(const struct TpdfPartName *part_name, char **out);
+
+// `xps::opc::PartName::folded`.
+//
+// The name folded for 6.2.2.3's comparison. ASCII only — the clause says
+// ASCII, and a Unicode case fold would be a different rule.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_part_name_folded(const struct TpdfPartName *part_name, char **out);
+
+// `xps::opc::PartName::from_absolute`.
+//
+// A part name that is already absolute — an `Override`'s `PartName`, or a
+// resolved relationship target — checked against 6.2.2.2.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_part_name_from_absolute(const char *name, struct TpdfPartName **out);
+
+// `xps::opc::PartName::from_item`.
+//
+// 7.3.5: a ZIP item name becomes a part name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_part_name_from_item(const char *item, struct TpdfPartName **out);
+
+// `xps::opc::PartName::is_derivable_from`.
+//
+// Whether this name is *derivable* from `other` under 6.2.2.3: `/a` is
+// derivable from `/a/b`, and a package may not hold both.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_part_name_is_derivable_from(const struct TpdfPartName *part_name,
+                                                 const struct TpdfPartName *other,
+                                                 int *out);
+
+// `xps::opc::PartName::item_name`.
+//
+// 7.3.4: the part name becomes a ZIP item name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_part_name_item_name(const struct TpdfPartName *part_name, char **out);
+
+// `xps::opc::PartName::relationships_part`.
+//
+// 6.5.2: `/a/b.xml`'s relationships part is `/a/_rels/b.xml.rels`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_part_name_relationships_part(const struct TpdfPartName *part_name,
+                                                  struct TpdfPartName **out);
+
+// `xps::opc::PartName::resolve`.
+//
+// Resolves a relative reference against this part name (RFC 3986 §5.2).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_part_name_resolve(const struct TpdfPartName *part_name,
+                                       const char *reference,
+                                       struct TpdfPartName **out);
+
+// `xps::opc::parse_relationships`.
+//
+// Parses a `.rels` part.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_opc_parse_relationships(const uint8_t *bytes,
+                                                 size_t bytes_len,
+                                                 const TpdfXmlLimits *limits,
+                                                 TpdfValue **out);
+
+// `xps::opc::resolve_reference`.
+//
+// RFC 3986 §5.2, for the path-only references a package can hold.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_opc_resolve_reference(const char *base, const char *reference, char **out);
+
+// `xps::route`.
+//
+// Decides what an open archive is, and reads it if it is an XPS.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xps_route(const struct TpdfZipArchive *archive,
+                               const TpdfXpsLimits *limits,
+                               TpdfXpsRouting **out);
+
+// `xps::FIXED_DOCUMENT_MEDIA_TYPE`.
+//
+// Table D-4's media type for a `FixedDocument` part, in both dialects.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_xps_fixed_document_media_type(size_t *len);
+
+// `xps::FIXED_DOCUMENT_SEQUENCE_MEDIA_TYPE`.
+//
+// ECMA-388 Table D-4's media type for a `FixedDocumentSequence` part.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_xps_fixed_document_sequence_media_type(size_t *len);
+
+// `xps::FIXED_PAGE_MEDIA_TYPE`.
+//
+// Table D-4's media type for a `FixedPage` part, in both dialects.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_xps_fixed_page_media_type(size_t *len);
+
+// `xps::MAX_XPS_COLOUR_CHANNELS`.
+//
+// The most colour components a `ContextColor` may state.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_xps_max_xps_colour_channels(void);
+
+// `xps::MAX_XPS_ELEMENTS`.
+//
+// The most drawable markup elements one package's pages may cost.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_xps_max_xps_elements(void);
+
+// `xps::MAX_XPS_GLYPHS`.
+//
+// The most glyphs one package's `Glyphs` runs may place.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_xps_max_xps_glyphs(void);
+
+// `xps::MAX_XPS_PAGES`.
+//
+// The most fixed pages one package may synthesise.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_xps_max_xps_pages(void);
+
+// `xps::MAX_XPS_PARTS`.
+//
+// The most parts one package may hold.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_xps_max_xps_parts(void);
+
+// `xps::MAX_XPS_RESOURCE_DEPTH`.
+//
+// How long a chain of `{StaticResource}` aliases may be.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_xps_max_xps_resource_depth(void);
+
+// `xps::MAX_XPS_SEGMENTS`.
+//
+// The most path segments one package's geometry may produce.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_xps_max_xps_segments(void);
+
+// `xps::MAX_XPS_VISUAL_DEPTH`.
+//
+// How deep a `VisualBrush` may nest inside another one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_xps_max_xps_visual_depth(void);
+
+// `xps::OPENXPS_FIXED_REPRESENTATION`.
+//
+// OpenXPS's fixed-representation relationship type.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_xps_openxps_fixed_representation(size_t *len);
+
+// `xps::OPENXPS_NAMESPACE`.
+//
+// ECMA-388 Table D-2's OpenXPS namespace.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_xps_openxps_namespace(size_t *len);
+
+// `xps::OPENXPS_REQUIRED_RESOURCE`.
+//
+// OpenXPS's required-resource relationship type.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_xps_openxps_required_resource(size_t *len);
+
+// `xps::UNITS_TO_POINTS`.
+//
+// ECMA-388 18.1: one XPS unit is 1/96 inch and one PDF unit is 1/72, so a
+// fixed page's `Width` and `Height` are scaled by exactly three quarters.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+double tpdf_xps_units_to_points(void);
+
+// `xps::XPS_1_0_FIXED_REPRESENTATION`.
+//
+// XPS 1.0's fixed-representation relationship type.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_xps_xps_1_0_fixed_representation(size_t *len);
+
+// `xps::XPS_1_0_NAMESPACE`.
+//
+// XPS 1.0's namespace, which is what every Microsoft serialiser writes.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_xps_xps_1_0_namespace(size_t *len);
+
+// `xps::XPS_1_0_REQUIRED_RESOURCE`.
+//
+// XPS 1.0's required-resource relationship type.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_xps_xps_1_0_required_resource(size_t *len);
+
+// `xps::opc::CONTENT_TYPES_ITEM`.
+//
+// The content-types stream's ZIP item name (7.3.7). An item, never a part.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_xps_opc_content_types_item(size_t *len);
+
+// `xps::opc::CONTENT_TYPES_NAMESPACE`.
+//
+// The namespace `[Content_Types].xml` is written in.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_xps_opc_content_types_namespace(size_t *len);
+
+// `xps::opc::PACKAGE_RELATIONSHIPS_ITEM`.
+//
+// The package relationships part's ZIP item name (6.5.2).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_xps_opc_package_relationships_item(size_t *len);
+
+// `xps::opc::PACKAGE_RELATIONSHIPS_PART`.
+//
+// The package relationships part's part name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_xps_opc_package_relationships_part(size_t *len);
+
+// `xps::opc::PACKAGE_ROOT`.
+//
+// The base a relative target in the *package* relationships part resolves
+// against: the package root, which is not itself a part name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_xps_opc_package_root(size_t *len);
+
+// `xps::opc::RELATIONSHIPS_NAMESPACE`.
+//
+// The namespace every `.rels` part is written in.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_xps_opc_relationships_namespace(size_t *len);
 
 // One `/Info` text entry (14.3.3), decoded. `key` is a [`TpdfInfoKey`]; any
 // other number is [`TpdfStatus::BadArgument`].

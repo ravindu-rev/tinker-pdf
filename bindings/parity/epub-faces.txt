@@ -1,0 +1,38 @@
+425.0{"t1\xc3\xa9"}
+"src format(t1\xc3\xa9) is not read here"
+425.1{"t2\xc3\xa9", 427.1{}}
+"the t2\xc3\xa9 container would not unpack: the WOFF ended early"
+425.2{}
+"local() names a face this build has none of"
+425.3{}
+"the src url is not in the container"
+425.4{}
+"the container entry will not inflate"
+425.5{404.1}
+"the obfuscation key cannot be derived"
+425.6{}
+"the bytes are not a font this build reads"
+425.7{}
+"no src entry produced a face"
+425.8{426.8{6}}
+"an instance of the variable face was refused: the CFF2 table has 6 Font DICTs, more than a CFF's 256"
+425.9{}
+"the book asked for more instances of its variable faces than it is given"
+426.0{}
+426.1{356.1{<4:8ed13b904bae10a5>, 3, 4}}
+426.2{5, 356.2{7}}
+426.3{<4:4ef52fc2512a26db>}
+426.4{9}
+426.5{341.5{342.1}}
+426.6{12, 341.6{342.2, 15}}
+426.7{16}
+426.8{17}
+426.9{18}
+426.10{19}
+427.0{}
+427.1{}
+427.2{"t1\xc3\xa9"}
+427.3{2}
+427.4{3}
+427.5{4, 5}
+427.6{6}

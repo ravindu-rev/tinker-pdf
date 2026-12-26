@@ -44,6 +44,22 @@ pub fn holding(py: Python<'_>, object: &Object) -> PyResult<Py<PyAny>> {
         297 => crossing::holding::<crate::projected::text::PyTextPage>(py, object),
         299 => crossing::holding::<crate::projected::text::PyTextRect>(py, object),
         304 => crossing::holding::<crate::projected::text::PyPdfTextWriter>(py, object),
+        337 => crossing::holding::<crate::projected::reports::PyArchiveReport>(py, object),
+        343 => crossing::holding::<crate::projected::reports::PyComicInfo>(py, object),
+        367 => crossing::holding::<crate::projected::comics::PyRarArchive>(py, object),
+        368 => crossing::holding::<crate::projected::comics::PyRarEntry>(py, object),
+        374 => crossing::holding::<crate::projected::comics::PySevenZipArchive>(py, object),
+        375 => crossing::holding::<crate::projected::comics::PySevenZipEntry>(py, object),
+        381 => crossing::holding::<crate::projected::comics::PyTarArchive>(py, object),
+        388 => crossing::holding::<crate::projected::comics::PyZipArchive>(py, object),
+        405 => crossing::holding::<crate::projected::epub_package::PyEpubOcfEncryption>(py, object),
+        410 => crossing::holding::<crate::projected::epub_package::PyOcf>(py, object),
+        419 => {
+            crossing::holding::<crate::projected::epub_package::PyEpubPackagePackage>(py, object)
+        }
+        436 => crossing::holding::<crate::projected::xps_package::PyContentTypes>(py, object),
+        438 => crossing::holding::<crate::projected::xps_package::PyXpsOpcPackage>(py, object),
+        441 => crossing::holding::<crate::projected::xps_package::PyPartName>(py, object),
         _ => {
             let _ = py;
             Err(crossing::no_class())
@@ -74,6 +90,19 @@ pub fn lent(value: &Bound<'_, PyAny>, of: u16) -> Result<Object, Refused> {
         212 => crossing::cloned::<crate::projected::text::PyFontMetrics>(value, of, "FontMetrics"),
         297 => crossing::cloned::<crate::projected::text::PyTextPage>(value, of, "TextPage"),
         299 => crossing::cloned::<crate::projected::text::PyTextRect>(value, of, "TextRect"),
+        337 => crossing::cloned::<crate::projected::reports::PyArchiveReport>(
+            value,
+            of,
+            "ArchiveReport",
+        ),
+        368 => crossing::cloned::<crate::projected::comics::PyRarEntry>(value, of, "RarEntry"),
+        375 => crossing::cloned::<crate::projected::comics::PySevenZipEntry>(
+            value,
+            of,
+            "SevenZipEntry",
+        ),
+        388 => crossing::cloned::<crate::projected::comics::PyZipArchive>(value, of, "ZipArchive"),
+        441 => crossing::cloned::<crate::projected::xps_package::PyPartName>(value, of, "PartName"),
         _ => {
             let _ = value;
             Err(crossing::no_class().into())

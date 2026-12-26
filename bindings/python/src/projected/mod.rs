@@ -5,8 +5,12 @@ use pyo3::prelude::*;
 pub mod basics;
 pub mod bitmaps;
 pub mod colour_spaces;
+pub mod comics;
 pub mod counted;
 pub mod documents;
+pub mod epub_faces;
+pub mod epub_markup;
+pub mod epub_package;
 pub mod font_seam;
 pub mod graphics_state;
 pub mod images;
@@ -16,12 +20,15 @@ pub mod objects;
 pub mod ocr;
 pub mod page_walks;
 pub mod rendering;
+pub mod reports;
 pub mod scripts;
 pub mod separations;
 pub mod sources;
 pub mod text;
 pub mod tints;
 pub mod warnings;
+pub mod xps_fonts;
+pub mod xps_package;
 
 /// Puts what each area has in the module.
 pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -44,5 +51,12 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     counted::register(module)?;
     text::register(module)?;
     ocr::register(module)?;
+    reports::register(module)?;
+    epub_package::register(module)?;
+    epub_markup::register(module)?;
+    epub_faces::register(module)?;
+    xps_package::register(module)?;
+    xps_fonts::register(module)?;
+    comics::register(module)?;
     Ok(())
 }

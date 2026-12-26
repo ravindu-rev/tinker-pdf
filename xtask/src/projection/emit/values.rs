@@ -181,7 +181,7 @@ fn pattern(form: Form, fields: &[Field], names: &[String]) -> String {
 }
 
 fn write_make(ty: &Type, out: &mut Out) {
-    let rust = if ty.borrows {
+    let rust = if ty.borrows && !ty.keeps && !ty.is_object() {
         format!("tinker_pdf::{}<'a>", ty.base)
     } else {
         ty.held()

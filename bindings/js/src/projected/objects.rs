@@ -313,6 +313,138 @@ impl PdfTextRect {
     }
 }
 
+use crate::projected::reports::PdfArchiveReport;
+
+#[wasm_bindgen]
+impl PdfArchiveReport {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 337, "archiveReport")
+    }
+}
+
+use crate::projected::reports::PdfComicInfo;
+
+#[wasm_bindgen]
+impl PdfComicInfo {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 343, "comicInfo")
+    }
+}
+
+use crate::projected::comics::PdfRarArchive;
+
+#[wasm_bindgen]
+impl PdfRarArchive {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 367, "rarArchive")
+    }
+}
+
+use crate::projected::comics::PdfRarEntry;
+
+#[wasm_bindgen]
+impl PdfRarEntry {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 368, "rarEntry")
+    }
+}
+
+use crate::projected::comics::PdfSevenZipArchive;
+
+#[wasm_bindgen]
+impl PdfSevenZipArchive {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 374, "sevenZipArchive")
+    }
+}
+
+use crate::projected::comics::PdfSevenZipEntry;
+
+#[wasm_bindgen]
+impl PdfSevenZipEntry {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 375, "sevenZipEntry")
+    }
+}
+
+use crate::projected::comics::PdfTarArchive;
+
+#[wasm_bindgen]
+impl PdfTarArchive {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 381, "tarArchive")
+    }
+}
+
+use crate::projected::comics::PdfZipArchive;
+
+#[wasm_bindgen]
+impl PdfZipArchive {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 388, "zipArchive")
+    }
+}
+
+use crate::projected::epub_package::PdfEpubOcfEncryption;
+
+#[wasm_bindgen]
+impl PdfEpubOcfEncryption {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 405, "epubOcfEncryption")
+    }
+}
+
+use crate::projected::epub_package::PdfEpubPackagePackage;
+
+#[wasm_bindgen]
+impl PdfEpubPackagePackage {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 419, "epubPackagePackage")
+    }
+}
+
+use crate::projected::xps_package::PdfContentTypes;
+
+#[wasm_bindgen]
+impl PdfContentTypes {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 436, "contentTypes")
+    }
+}
+
+use crate::projected::xps_package::PdfPartName;
+
+#[wasm_bindgen]
+impl PdfPartName {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 441, "partName")
+    }
+}
+
 /// An object of the class that holds a live object of the facade.
 pub fn holding(object: &Object) -> Result<JsValue, JsValue> {
     match object.of {
@@ -385,6 +517,40 @@ pub fn holding(object: &Object) -> Result<JsValue, JsValue> {
         304 => {
             crossing::holding::<crate::projected::text::PdfTextWriter>(object).map(JsValue::from)
         }
+        337 => crossing::holding::<crate::projected::reports::PdfArchiveReport>(object)
+            .map(JsValue::from),
+        343 => {
+            crossing::holding::<crate::projected::reports::PdfComicInfo>(object).map(JsValue::from)
+        }
+        367 => {
+            crossing::holding::<crate::projected::comics::PdfRarArchive>(object).map(JsValue::from)
+        }
+        368 => {
+            crossing::holding::<crate::projected::comics::PdfRarEntry>(object).map(JsValue::from)
+        }
+        374 => crossing::holding::<crate::projected::comics::PdfSevenZipArchive>(object)
+            .map(JsValue::from),
+        375 => crossing::holding::<crate::projected::comics::PdfSevenZipEntry>(object)
+            .map(JsValue::from),
+        381 => {
+            crossing::holding::<crate::projected::comics::PdfTarArchive>(object).map(JsValue::from)
+        }
+        388 => {
+            crossing::holding::<crate::projected::comics::PdfZipArchive>(object).map(JsValue::from)
+        }
+        405 => crossing::holding::<crate::projected::epub_package::PdfEpubOcfEncryption>(object)
+            .map(JsValue::from),
+        410 => {
+            crossing::holding::<crate::projected::epub_package::PdfOcf>(object).map(JsValue::from)
+        }
+        419 => crossing::holding::<crate::projected::epub_package::PdfEpubPackagePackage>(object)
+            .map(JsValue::from),
+        436 => crossing::holding::<crate::projected::xps_package::PdfContentTypes>(object)
+            .map(JsValue::from),
+        438 => crossing::holding::<crate::projected::xps_package::PdfXpsOpcPackage>(object)
+            .map(JsValue::from),
+        441 => crossing::holding::<crate::projected::xps_package::PdfPartName>(object)
+            .map(JsValue::from),
         _ => Err(crossing::no_class()),
     }
 }

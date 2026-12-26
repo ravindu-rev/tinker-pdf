@@ -7,13 +7,15 @@
 //!
 //! # What that buys, and why it is stated here rather than assumed
 //!
-//! [`Archive::read`] returns `&'a [u8]` — **not** a `Cow`, and never a copy.
-//! `tinker-pdf-zip` returns a `Cow` because a deflated entry has to be
-//! inflated somewhere and a stored one does not; a tar entry is always the
-//! second case, so the borrow is unconditional and the signature says so. The
-//! comic path places image bytes into a PDF stream verbatim, so a copy per
+//! [`Archive::read`] of an archive over bytes it was lent hands back a borrow
+//! of them, whichever entry is asked for, and **never a copy**.
+//! `tinker-pdf-zip` cannot, because a deflated entry has to be inflated
+//! somewhere and a stored one does not; a tar entry is always the second case.
+//! The comic path places image bytes into a PDF stream verbatim, so a copy per
 //! entry is a copy of the whole archive: the crate header's `Cow` argument is
-//! this property, and this is the module that has the strongest form of it.
+//! this property, and this is the module that has the strongest form of it. An
+//! archive that was handed its bytes to keep (`Archive<'static>`), which can
+//! lend them to nobody who outlives it, hands back copies.
 //!
 //! # The format, and the four shapes of it that exist
 //!
@@ -51,6 +53,8 @@
 //! silently handing back the file with its holes closed up — which is what a
 //! reader that ignored the flag would do, and it would be a picture with the
 //! wrong bytes in it rather than a picture that failed to decode.
+
+use std::borrow::Cow;
 
 use crate::tar::limits::{MAX_TAR_ENTRIES, MAX_TAR_NAME_LEN};
 
@@ -255,18 +259,20 @@ impl Entry {
 /// anything here — two archives over the same bytes are the same archive.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Archive<'a> {
-    bytes: &'a [u8],
+    /// Lent to it, or its own where whoever opened it handed them over.
+    bytes: Cow<'a, [u8]>,
     entries: Vec<Entry>,
     warnings: Vec<Warning>,
 }
 
 impl<'a> Archive<'a> {
-    /// Walks an archive's headers.
+    /// Walks the headers of an archive whose bytes are lent to it, or are
+    /// handed over to be its own.
     ///
     /// # Errors
     /// [`Error::NotATar`] when the first header carries no `ustar` magic, and
     /// [`Error::TooManyEntries`] past [`Limits::max_entries`].
-    pub fn open(bytes: &'a [u8], limits: &Limits) -> Result<Archive<'a>, Error> {
+    pub fn open(bytes: impl Into<Cow<'a, [u8]>>, limits: &Limits) -> Result<Archive<'a>, Error> {
         Self::open_counted(bytes, limits).0
     }
 
@@ -276,13 +282,18 @@ impl<'a> Archive<'a> {
     /// summed for its checksum, each byte of a name decoded and each byte of
     /// a PAX record parsed. The archive is the one [`Archive::open`] returns,
     /// and the steps are counted whether or not it opened.
-    pub fn open_counted(bytes: &'a [u8], limits: &Limits) -> (Result<Archive<'a>, Error>, u64) {
+    #[doc(hidden)]
+    pub fn open_counted(
+        bytes: impl Into<Cow<'a, [u8]>>,
+        limits: &Limits,
+    ) -> (Result<Archive<'a>, Error>, u64) {
         let mut steps = 0u64;
-        let opened = Self::walk(bytes, limits, &mut steps);
+        let opened = Self::walk(bytes.into(), limits, &mut steps);
         (opened, steps)
     }
 
-    fn walk(bytes: &'a [u8], limits: &Limits, steps: &mut u64) -> Result<Archive<'a>, Error> {
+    fn walk(own: Cow<'a, [u8]>, limits: &Limits, steps: &mut u64) -> Result<Archive<'a>, Error> {
+        let bytes: &[u8] = &own;
         // The signature, at the fixed position POSIX 1003.1 puts it and
         // nowhere else. Both spellings: `ustar\0` is POSIX's and `ustar  `
         // (two spaces, then a NUL in the version field) is GNU's, which is
@@ -454,7 +465,7 @@ impl<'a> Archive<'a> {
             warnings.push(Warning::NoEndOfArchive);
         }
         Ok(Archive {
-            bytes,
+            bytes: own,
             entries,
             warnings,
         })
@@ -472,14 +483,12 @@ impl<'a> Archive<'a> {
         &self.warnings
     }
 
-    /// One entry's bytes, **borrowed**.
-    ///
-    /// No `Cow` and no copy: see this module's header for why that signature
-    /// is the point rather than an optimisation.
+    /// One entry's bytes, **borrowed** wherever the archive's own are: see this
+    /// module's header. An archive whose bytes are its own hands a copy back.
     ///
     /// # Errors
     /// [`EntryError`], one variant per reason there are no bytes to hand over.
-    pub fn read(&self, index: usize) -> Result<&'a [u8], EntryError> {
+    pub fn read(&self, index: usize) -> Result<Cow<'a, [u8]>, EntryError> {
         let entry = self.entries.get(index).ok_or(EntryError::NoSuchEntry)?;
         match entry.kind {
             Kind::File => {}
@@ -492,9 +501,12 @@ impl<'a> Archive<'a> {
             .offset
             .checked_add(size)
             .ok_or(EntryError::Truncated)?;
-        self.bytes
-            .get(entry.offset..end)
-            .ok_or(EntryError::Truncated)
+        let range = entry.offset..end;
+        match &self.bytes {
+            Cow::Borrowed(bytes) => bytes.get(range).map(Cow::Borrowed),
+            Cow::Owned(bytes) => bytes.get(range).map(|data| Cow::Owned(data.to_vec())),
+        }
+        .ok_or(EntryError::Truncated)
     }
 }
 

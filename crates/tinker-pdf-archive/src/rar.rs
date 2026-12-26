@@ -280,17 +280,19 @@ impl Default for Limits {
 /// A RAR 5 archive, walked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Archive<'a> {
-    bytes: &'a [u8],
+    /// Lent to it, or its own where whoever opened it handed them over.
+    bytes: Cow<'a, [u8]>,
     entries: Vec<Entry>,
     warnings: Vec<Warning>,
 }
 
 impl<'a> Archive<'a> {
-    /// Walks the header chain.
+    /// Walks the header chain of an archive whose bytes are lent to it, or are
+    /// handed over to be its own.
     ///
     /// # Errors
     /// [`Error`], one variant per way a file is not a readable RAR 5.
-    pub fn open(bytes: &'a [u8], limits: &Limits) -> Result<Archive<'a>, Error> {
+    pub fn open(bytes: impl Into<Cow<'a, [u8]>>, limits: &Limits) -> Result<Archive<'a>, Error> {
         Self::open_counted(bytes, limits).0
     }
 
@@ -300,13 +302,18 @@ impl<'a> Archive<'a> {
     /// each record of an extra area walked. The archive is the one
     /// [`Archive::open`] returns, and the steps are counted whether or not it
     /// opened.
-    pub fn open_counted(bytes: &'a [u8], limits: &Limits) -> (Result<Archive<'a>, Error>, u64) {
+    #[doc(hidden)]
+    pub fn open_counted(
+        bytes: impl Into<Cow<'a, [u8]>>,
+        limits: &Limits,
+    ) -> (Result<Archive<'a>, Error>, u64) {
         let mut steps = 0u64;
-        let opened = Self::walk(bytes, limits, &mut steps);
+        let opened = Self::walk(bytes.into(), limits, &mut steps);
         (opened, steps)
     }
 
-    fn walk(bytes: &'a [u8], limits: &Limits, steps: &mut u64) -> Result<Archive<'a>, Error> {
+    fn walk(own: Cow<'a, [u8]>, limits: &Limits, steps: &mut u64) -> Result<Archive<'a>, Error> {
+        let bytes: &[u8] = &own;
         if bytes.starts_with(SIGNATURE_4) {
             return Err(Error::Rar4);
         }
@@ -377,7 +384,7 @@ impl<'a> Archive<'a> {
             warnings.push(Warning::NoEndOfArchive);
         }
         Ok(Archive {
-            bytes,
+            bytes: own,
             entries,
             warnings,
         })
@@ -400,7 +407,8 @@ impl<'a> Archive<'a> {
     /// A `Cow` and not a plain borrow, which is `tinker_pdf_zip::Archive`'s
     /// signature rather than [`crate::tar`]'s: a **stored** RAR entry is a
     /// contiguous range of the input and is handed back borrowed, copied
-    /// nowhere, and a compressed one would not be. Today every compressed
+    /// nowhere — but out of an archive whose bytes are its own — and a
+    /// compressed one would not be. Today every compressed
     /// entry is refused instead, so the `Owned` arm is unreachable — the
     /// signature is what the format allows rather than what this build does,
     /// and changing it later would be a breaking change for no gain.
@@ -440,7 +448,12 @@ impl<'a> Archive<'a> {
                 return Err(EntryError::CrcMismatch);
             }
         }
-        Ok(Cow::Borrowed(data))
+        let range = entry.at..end;
+        match &self.bytes {
+            Cow::Borrowed(bytes) => bytes.get(range).map(Cow::Borrowed),
+            Cow::Owned(bytes) => bytes.get(range).map(|data| Cow::Owned(data.to_vec())),
+        }
+        .ok_or(EntryError::Truncated)
     }
 }
 

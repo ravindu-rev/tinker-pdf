@@ -26,6 +26,13 @@ pub const SCRIPTS: &[Script] = &[
     ("counted", counted),
     ("text-structure", text_structure),
     ("ocr-layer", ocr_layer),
+    ("archive-report", archive_report),
+    ("epub-package", epub_package),
+    ("epub-markup", epub_markup),
+    ("epub-faces", epub_faces),
+    ("xps-package", xps_package),
+    ("xps-fonts", xps_fonts),
+    ("comic-archives", comic_archives),
 ];
 
 fn first_values(out: &mut Shown) {
@@ -1633,33 +1640,33 @@ fn documents(out: &mut Shown) {
     }));
     let the_editor = &answer(|cx| Ok(Take::take(edit(the_doc), cx)));
     out.show(&answer(|cx| {
-        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         let a0: u32 = made(&Node::Uint(0), cx);
+        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         Ok(Take::take(
             tinker_pdf::DocumentEditor::page_box(&on, a0),
             cx,
         ))
     }));
     out.show(&answer(|cx| {
-        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         let a0: u32 = made(&Node::Uint(99), cx);
+        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         Ok(Take::take(
             tinker_pdf::DocumentEditor::page_box(&on, a0),
             cx,
         ))
     }));
     out.show(&answer(|cx| {
-        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         let a0: u32 = made(&Node::Uint(0), cx);
+        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         Ok(Take::take(
             tinker_pdf::DocumentEditor::page_rotation(&on, a0),
             cx,
         ))
     }));
     out.ran(answer(|cx| {
-        let mut on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         let a0: Vec<u8> = made(&Node::Bytes(vec![84, 105, 116, 108, 101]), cx);
         let a1: &str = made(&Node::Text("A title of ours".to_owned()), cx);
+        let mut on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         tinker_pdf::DocumentEditor::set_info(&mut on, &a0, a1);
         Ok(Take::take((), cx))
     }));
@@ -1674,7 +1681,6 @@ fn documents(out: &mut Shown) {
         Ok(Take::take(tinker_pdf::Document::auth_level(&on), cx))
     }));
     out.show(&answer(|cx| {
-        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         let a0: &str = made(&Node::Text("name".to_owned()), cx);
         let a1: &str = made(&Node::Text("Ada".to_owned()), cx);
         let a2: tinker_pdf::ScriptPolicy = made(
@@ -1684,6 +1690,7 @@ fn documents(out: &mut Shown) {
             }),
             cx,
         );
+        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         Ok(Take::take(
             tinker_pdf::DocumentEditor::validate(&on, a0, a1, a2)
                 .map_err(|error| refused(error, cx))?,
@@ -1691,7 +1698,6 @@ fn documents(out: &mut Shown) {
         ))
     }));
     out.fails(|cx| {
-        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         let a0: &str = made(&Node::Text("no such field".to_owned()), cx);
         let a1: &str = made(&Node::Text("".to_owned()), cx);
         let a2: tinker_pdf::ScriptPolicy = made(
@@ -1701,6 +1707,7 @@ fn documents(out: &mut Shown) {
             }),
             cx,
         );
+        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         Ok(Take::take(
             tinker_pdf::DocumentEditor::validate(&on, a0, a1, a2)
                 .map_err(|error| refused(error, cx))?,
@@ -1708,30 +1715,29 @@ fn documents(out: &mut Shown) {
         ))
     });
     out.show(&answer(|cx| {
-        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         let a0: u32 = made(&Node::Uint(1), cx);
+        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         Ok(Take::take(
             tinker_pdf::DocumentEditor::page_box(&on, a0),
             cx,
         ))
     }));
     out.show(&answer(|cx| {
-        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         let a0: u32 = made(&Node::Uint(2), cx);
+        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         Ok(Take::take(
             tinker_pdf::DocumentEditor::page_rotation(&on, a0),
             cx,
         ))
     }));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         let a0: Vec<u8> = made(&Node::Bytes(vec![3, 0, 255]), cx);
         let a1: &str = made(&Node::Text("t4\u{e9}".to_owned()), cx);
+        let mut on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         tinker_pdf::DocumentEditor::set_info(&mut on, &a0, a1);
         Ok(Take::take((), cx))
     }));
     out.tries(|cx| {
-        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         let a0: &str = made(&Node::Text("t5\u{e9}".to_owned()), cx);
         let a1: &str = made(&Node::Text("t6\u{e9}".to_owned()), cx);
         let a2: tinker_pdf::ScriptPolicy = made(
@@ -1741,6 +1747,7 @@ fn documents(out: &mut Shown) {
             }),
             cx,
         );
+        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         Ok(Take::take(
             tinker_pdf::DocumentEditor::validate(&on, a0, a1, a2)
                 .map_err(|error| refused(error, cx))?,
@@ -3647,8 +3654,8 @@ fn object_edits(out: &mut Shown) {
         Ok(Take::take(tinker_pdf::DocumentEditor::get(&on, a0), cx))
     }));
     out.show(&answer(|cx| {
-        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         let a0: tinker_pdf::ObjRef = made(the_own, cx);
+        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         Ok(Take::take(
             tinker_pdf::DocumentEditor::has_changed(&on, a0),
             cx,
@@ -3689,8 +3696,8 @@ fn object_edits(out: &mut Shown) {
         Ok(Take::take((), cx))
     }));
     out.show(&answer(|cx| {
-        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         let a0: tinker_pdf::ObjRef = made(the_stream, cx);
+        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         Ok(Take::take(
             tinker_pdf::DocumentEditor::stream_bytes(&on, a0),
             cx,
@@ -3854,8 +3861,8 @@ fn object_edits(out: &mut Shown) {
         ))
     }));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         let a0: tinker_pdf::ObjRef = made(&record(31, 0, vec![Node::Uint(22), Node::Uint(23)]), cx);
+        let mut on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         tinker_pdf::DocumentEditor::delete(&mut on, a0);
         Ok(Take::take((), cx))
     }));
@@ -3875,8 +3882,8 @@ fn object_edits(out: &mut Shown) {
         Ok(Take::take(tinker_pdf::DocumentEditor::get(&on, a0), cx))
     }));
     out.show(&answer(|cx| {
-        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         let a0: tinker_pdf::ObjRef = made(&record(31, 0, vec![Node::Uint(31), Node::Uint(32)]), cx);
+        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         Ok(Take::take(
             tinker_pdf::DocumentEditor::has_changed(&on, a0),
             cx,
@@ -3892,8 +3899,8 @@ fn object_edits(out: &mut Shown) {
         ))
     });
     out.show(&answer(|cx| {
-        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         let a0: u32 = made(&Node::Uint(34), cx);
+        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         Ok(Take::take(
             tinker_pdf::DocumentEditor::page_ref(&on, a0),
             cx,
@@ -4004,8 +4011,8 @@ fn object_edits(out: &mut Shown) {
         ))
     }));
     out.show(&answer(|cx| {
-        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         let a0: tinker_pdf::ObjRef = made(&record(31, 0, vec![Node::Uint(69), Node::Uint(70)]), cx);
+        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         Ok(Take::take(
             tinker_pdf::DocumentEditor::stream_bytes(&on, a0),
             cx,
@@ -4031,9 +4038,9 @@ fn object_edits(out: &mut Shown) {
         Ok(Take::take(tinker_pdf::Document::graft_map(&on), cx))
     });
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::GraftMap>(the_map);
         let a0: tinker_pdf::ObjRef = made(&record(31, 0, vec![Node::Uint(2), Node::Uint(3)]), cx);
         let a1: tinker_pdf::ObjRef = made(&record(31, 0, vec![Node::Uint(5), Node::Uint(6)]), cx);
+        let mut on = hold::<tinker_pdf::GraftMap>(the_map);
         tinker_pdf::GraftMap::set(&mut on, a0, a1);
         Ok(Take::take((), cx))
     }));
@@ -4074,10 +4081,10 @@ fn object_edits(out: &mut Shown) {
         ))
     }));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::DocumentEditor>(the_editor);
-        let mut a0 = hold::<tinker_pdf::GraftMap>(the_map);
         let a1: u32 = made(&Node::Uint(0), cx);
         let a2: u32 = made(&Node::Uint(1), cx);
+        let mut on = hold::<tinker_pdf::DocumentEditor>(the_editor);
+        let mut a0 = hold::<tinker_pdf::GraftMap>(the_map);
         Ok(Take::take(
             tinker_pdf::DocumentEditor::graft_page(&mut on, &mut a0, a1, a2),
             cx,
@@ -5176,11 +5183,11 @@ fn document_scripts(out: &mut Shown) {
     }));
     let the_scope = &answer(|cx| Ok(Take::take(tinker_pdf::ScriptScope::empty(), cx)));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::ScriptScope>(the_scope);
         let a0: &str = made(
             &Node::Text("function twice(x) { return 2 * x }".to_owned()),
             cx,
         );
+        let mut on = hold::<tinker_pdf::ScriptScope>(the_scope);
         Ok(Take::take(
             tinker_pdf::ScriptScope::define(&mut on, a0).map_err(|error| refused(error, cx))?,
             cx,
@@ -5196,16 +5203,16 @@ fn document_scripts(out: &mut Shown) {
         Ok(Take::take(tinker_pdf::ScriptScope::names(&on), cx))
     }));
     out.fails(|cx| {
-        let mut on = hold::<tinker_pdf::ScriptScope>(the_scope);
         let a0: &str = made(&Node::Text("function (".to_owned()), cx);
+        let mut on = hold::<tinker_pdf::ScriptScope>(the_scope);
         Ok(Take::take(
             tinker_pdf::ScriptScope::define(&mut on, a0).map_err(|error| refused(error, cx))?,
             cx,
         ))
     });
     out.tries(|cx| {
-        let mut on = hold::<tinker_pdf::ScriptScope>(the_scope);
         let a0: &str = made(&Node::Text("t1\u{e9}".to_owned()), cx);
+        let mut on = hold::<tinker_pdf::ScriptScope>(the_scope);
         Ok(Take::take(
             tinker_pdf::ScriptScope::define(&mut on, a0).map_err(|error| refused(error, cx))?,
             cx,
@@ -5356,30 +5363,30 @@ fn graphics_state(out: &mut Shown) {
         ))
     });
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         let a0: f64 = made(&Node::Real(0.0), cx);
         let a1: f64 = made(&Node::Real(0.0), cx);
         let a2: f64 = made(&Node::Real(210.0), cx);
         let a3: f64 = made(&Node::Real(310.0), cx);
+        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         Ok(Take::take(
             tinker_pdf::PageBuilder::set_media_box(&mut on, a0, a1, a2, a3),
             cx,
         ))
     }));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         let a0: i64 = made(&Node::Uint(90), cx);
+        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         Ok(Take::take(
             tinker_pdf::PageBuilder::set_rotation(&mut on, a0),
             cx,
         ))
     }));
     out.ran(answer(|cx| {
-        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         let a0: f64 = made(&Node::Real(5.0), cx);
         let a1: f64 = made(&Node::Real(5.0), cx);
         let a2: f64 = made(&Node::Real(190.0), cx);
         let a3: f64 = made(&Node::Real(290.0), cx);
+        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         tinker_pdf::PageBuilder::set_trim_box(&mut on, a0, a1, a2, a3);
         Ok(Take::take((), cx))
     }));
@@ -5409,7 +5416,6 @@ fn graphics_state(out: &mut Shown) {
         Ok(Take::take(tinker_pdf::Path::is_empty(&on), cx))
     }));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         let a0 = cloned::<tinker_pdf::Path>(the_path);
         let a1: tinker_pdf::PathStyle = made(
             &answer(|cx| {
@@ -5427,6 +5433,7 @@ fn graphics_state(out: &mut Shown) {
             }),
             cx,
         );
+        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         Ok(Take::take(
             tinker_pdf::PageBuilder::draw(&mut on, &a0, &a1),
             cx,
@@ -5459,7 +5466,6 @@ fn graphics_state(out: &mut Shown) {
         Ok(Take::take(tinker_pdf::Path::sector(on, a0, a1, a2, a3), cx))
     });
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         let a0 = cloned::<tinker_pdf::Path>(&answer(|cx| {
             let on = cloned::<tinker_pdf::Path>(the_shapes);
             let a0: [f64; 2] = made(&Node::List(vec![Node::Real(10.0), Node::Real(250.0)]), cx);
@@ -5480,16 +5486,17 @@ fn graphics_state(out: &mut Shown) {
             }),
             cx,
         );
+        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         Ok(Take::take(
             tinker_pdf::PageBuilder::draw(&mut on, &a0, &a1),
             cx,
         ))
     }));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         let a0 =
             cloned::<tinker_pdf::Path>(&answer(|cx| Ok(Take::take(tinker_pdf::Path::new(), cx))));
         let a1: tinker_pdf::PathStyle = made(&defaulted::<tinker_pdf::PathStyle>(vec![]), cx);
+        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         Ok(Take::take(
             tinker_pdf::PageBuilder::draw(&mut on, &a0, &a1),
             cx,
@@ -5772,16 +5779,15 @@ fn colour_spaces(out: &mut Shown) {
         ],
     );
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         let a0: Vec<u8> = made(&Node::Bytes(vec![70, 97, 100, 101]), cx);
         let a1: tinker_pdf::Shading = made(the_axial, cx);
+        let mut on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         Ok(Take::take(
             tinker_pdf::DocumentBuilder::add_shading(&mut on, &a0, &a1),
             cx,
         ))
     }));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         let a0: Vec<u8> = made(&Node::Bytes(vec![70, 97, 100, 101, 115]), cx);
         let a1: tinker_pdf::ShadingPattern = made(
             &record(
@@ -5801,26 +5807,26 @@ fn colour_spaces(out: &mut Shown) {
             ),
             cx,
         );
+        let mut on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         Ok(Take::take(
             tinker_pdf::DocumentBuilder::add_shading_pattern(&mut on, &a0, &a1),
             cx,
         ))
     }));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         let a0: Vec<u8> = made(&Node::Bytes(vec![83, 114, 103, 98]), cx);
         let a1: Vec<u8> = made(
             &answer(|cx| Ok(Take::take(tinker_pdf::SRGB_PROFILE, cx))),
             cx,
         );
         let a2: u8 = made(&Node::Uint(3), cx);
+        let mut on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         Ok(Take::take(
             tinker_pdf::DocumentBuilder::add_icc_color_space(&mut on, &a0, &a1, a2),
             cx,
         ))
     }));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         let a0: Vec<u8> = made(&Node::Bytes(vec![78, 111, 110, 101]), cx);
         let a1: Vec<u8> = made(
             &Node::Bytes(vec![
@@ -5830,6 +5836,7 @@ fn colour_spaces(out: &mut Shown) {
             cx,
         );
         let a2: u8 = made(&Node::Uint(3), cx);
+        let mut on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         Ok(Take::take(
             tinker_pdf::DocumentBuilder::add_icc_color_space(&mut on, &a0, &a1, a2),
             cx,
@@ -5858,9 +5865,9 @@ fn colour_spaces(out: &mut Shown) {
         Ok(Take::take(tinker_pdf::CieSpace::is_valid(&on), cx))
     }));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         let a0: Vec<u8> = made(&Node::Bytes(vec![76, 97, 98]), cx);
         let a1: tinker_pdf::CieSpace = made(the_lab, cx);
+        let mut on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         Ok(Take::take(
             tinker_pdf::DocumentBuilder::add_cie_color_space(&mut on, &a0, &a1),
             cx,
@@ -5873,61 +5880,61 @@ fn colour_spaces(out: &mut Shown) {
         ))
     });
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         let a0: Vec<u8> = made(&Node::Bytes(vec![70, 97, 100, 101]), cx);
+        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         Ok(Take::take(
             tinker_pdf::PageBuilder::shading(&mut on, &a0),
             cx,
         ))
     }));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         let a0: Vec<u8> = made(&Node::Bytes(vec![78, 111, 119, 104, 101, 114, 101]), cx);
+        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         Ok(Take::take(
             tinker_pdf::PageBuilder::shading(&mut on, &a0),
             cx,
         ))
     }));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         let a0: Vec<u8> = made(&Node::Bytes(vec![83, 114, 103, 98]), cx);
         let a1: Vec<f64> = made(
             &Node::List(vec![Node::Real(0.1), Node::Real(0.2), Node::Real(0.3)]),
             cx,
         );
+        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         Ok(Take::take(
             tinker_pdf::PageBuilder::set_fill_icc(&mut on, &a0, &a1),
             cx,
         ))
     }));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         let a0: Vec<u8> = made(&Node::Bytes(vec![83, 114, 103, 98]), cx);
         let a1: Vec<f64> = made(&Node::List(vec![Node::Real(0.1), Node::Real(0.2)]), cx);
+        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         Ok(Take::take(
             tinker_pdf::PageBuilder::set_stroke_icc(&mut on, &a0, &a1),
             cx,
         ))
     }));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         let a0: Vec<u8> = made(&Node::Bytes(vec![76, 97, 98]), cx);
         let a1: Vec<f64> = made(
             &Node::List(vec![Node::Real(50.0), Node::Real(10.0), Node::Real(-10.0)]),
             cx,
         );
+        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         Ok(Take::take(
             tinker_pdf::PageBuilder::set_fill_cie(&mut on, &a0, &a1),
             cx,
         ))
     }));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         let a0: Vec<u8> = made(&Node::Bytes(vec![76, 97, 98]), cx);
         let a1: Vec<f64> = made(
             &Node::List(vec![Node::Real(50.0), Node::Real(10.0), Node::Real(-10.0)]),
             cx,
         );
+        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         Ok(Take::take(
             tinker_pdf::PageBuilder::set_stroke_cie(&mut on, &a0, &a1),
             cx,
@@ -6031,11 +6038,11 @@ fn tints(out: &mut Shown) {
         ],
     );
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         let a0: Vec<u8> = made(&Node::Bytes(vec![82, 101, 100]), cx);
         let a1: Vec<u8> = made(&Node::Bytes(vec![87, 97, 114, 109, 32, 82, 101, 100]), cx);
         let a2: tinker_pdf::DeviceSpace = made(&Node::Arm { of: 121, arm: 2 }, cx);
         let a3: tinker_pdf::Function = made(the_ramp, cx);
+        let mut on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         Ok(Take::take(
             tinker_pdf::DocumentBuilder::add_separation_color_space(&mut on, &a0, &a1, a2, &a3),
             cx,
@@ -6062,7 +6069,6 @@ fn tints(out: &mut Shown) {
         ],
     );
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         let a0: Vec<u8> = made(&Node::Bytes(vec![84, 119, 111]), cx);
         let a1: Vec<Vec<u8>> = made(
             &Node::List(vec![
@@ -6074,6 +6080,7 @@ fn tints(out: &mut Shown) {
         let a2: tinker_pdf::DeviceSpace = made(&Node::Arm { of: 121, arm: 2 }, cx);
         let a3: tinker_pdf::Function = made(the_both, cx);
         let a4: Vec<Vec<u8>> = made(&Node::List(vec![Node::Bytes(vec![82, 101, 100])]), cx);
+        let mut on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         Ok(Take::take(
             tinker_pdf::DocumentBuilder::add_device_n_color_space_with(
                 &mut on,
@@ -6087,7 +6094,6 @@ fn tints(out: &mut Shown) {
         ))
     }));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         let a0: Vec<u8> = made(&Node::Bytes(vec![66, 97, 100]), cx);
         let a1: Vec<Vec<u8>> = made(
             &Node::List(vec![
@@ -6099,6 +6105,7 @@ fn tints(out: &mut Shown) {
         let a2: tinker_pdf::DeviceSpace = made(&Node::Arm { of: 121, arm: 1 }, cx);
         let a3: tinker_pdf::Function = made(the_ramp, cx);
         let a4: Vec<Vec<u8>> = made(&Node::List(vec![]), cx);
+        let mut on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         Ok(Take::take(
             tinker_pdf::DocumentBuilder::add_device_n_color_space_with(
                 &mut on,
@@ -6118,27 +6125,27 @@ fn tints(out: &mut Shown) {
         ))
     });
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         let a0: Vec<u8> = made(&Node::Bytes(vec![82, 101, 100]), cx);
         let a1: Vec<f64> = made(&Node::List(vec![Node::Real(0.5)]), cx);
+        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         Ok(Take::take(
             tinker_pdf::PageBuilder::set_fill_tint(&mut on, &a0, &a1),
             cx,
         ))
     }));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         let a0: Vec<u8> = made(&Node::Bytes(vec![84, 119, 111]), cx);
         let a1: Vec<f64> = made(&Node::List(vec![Node::Real(0.5), Node::Real(0.25)]), cx);
+        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         Ok(Take::take(
             tinker_pdf::PageBuilder::set_stroke_tint(&mut on, &a0, &a1),
             cx,
         ))
     }));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         let a0: Vec<u8> = made(&Node::Bytes(vec![84, 119, 111]), cx);
         let a1: Vec<f64> = made(&Node::List(vec![Node::Real(0.5)]), cx);
+        let mut on = hold::<tinker_pdf::PageBuilder>(the_page);
         Ok(Take::take(
             tinker_pdf::PageBuilder::set_fill_tint(&mut on, &a0, &a1),
             cx,
@@ -6241,9 +6248,9 @@ fn compressed_images(out: &mut Shown) {
     }));
     let the_builder = &answer(|cx| Ok(Take::take(build(), cx)));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         let a0 = cloned::<tinker_pdf::PictureFile<'static>>(the_photo);
         let a1: tinker_pdf::ImagePages = made(&defaulted::<tinker_pdf::ImagePages>(vec![]), cx);
+        let mut on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         Ok(Take::take(
             tinker_pdf::DocumentBuilder::add_image_pages(&mut on, &a0, &a1)
                 .map_err(|error| refused(error, cx))?,
@@ -6251,12 +6258,12 @@ fn compressed_images(out: &mut Shown) {
         ))
     }));
     out.fails(|cx| {
-        let mut on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         let a0 = cloned::<tinker_pdf::PictureFile<'static>>(the_photo);
         let a1: tinker_pdf::ImagePages = made(
             &defaulted::<tinker_pdf::ImagePages>(vec![(0, Node::Real(0.0))]),
             cx,
         );
+        let mut on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         Ok(Take::take(
             tinker_pdf::DocumentBuilder::add_image_pages(&mut on, &a0, &a1)
                 .map_err(|error| refused(error, cx))?,
@@ -6264,21 +6271,21 @@ fn compressed_images(out: &mut Shown) {
         ))
     });
     out.show(&answer(|cx| {
-        let on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         let a0: Vec<u8> = made(&Node::Bytes(vec![1, 0, 255]), cx);
         let a1: f64 = made(&Node::Real(1.75), cx);
         let a2: f64 = made(&Node::Real(2.75), cx);
         let a3: f64 = made(&Node::Real(3.75), cx);
         let a4: f64 = made(&Node::Real(4.75), cx);
+        let on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         Ok(Take::take(
             tinker_pdf::DocumentBuilder::image_matrix(&on, &a0, a1, a2, a3, a4),
             cx,
         ))
     }));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         let a0: Vec<u8> = made(&Node::Bytes(vec![6, 0, 255]), cx);
         let a1: tinker_pdf::ImageOrientation = made(&Node::Arm { of: 136, arm: 1 }, cx);
+        let mut on = hold::<tinker_pdf::DocumentBuilder>(the_builder);
         Ok(Take::take(
             tinker_pdf::DocumentBuilder::orient_image(&mut on, &a0, a1),
             cx,
@@ -7051,7 +7058,6 @@ fn bitmaps(out: &mut Shown) {
         Ok(Take::take(on.data.clone(), cx))
     }));
     out.ran(answer(|cx| {
-        let mut on = hold::<tinker_pdf::Bitmap>(the_bitmap);
         let a0: tinker_pdf::Color = made(
             &answer(|cx| {
                 let a0: u8 = made(&Node::Uint(20), cx);
@@ -7070,6 +7076,7 @@ fn bitmaps(out: &mut Shown) {
             }),
             cx,
         );
+        let mut on = hold::<tinker_pdf::Bitmap>(the_bitmap);
         tinker_pdf::Bitmap::tint(&mut on, a0, a1);
         Ok(Take::take((), cx))
     }));
@@ -7144,8 +7151,8 @@ fn bitmaps(out: &mut Shown) {
         Ok(Take::take(tinker_pdf::Bitmap::components(&on), cx))
     }));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::Bitmap>(the_bitmap);
         let a0: f64 = made(&Node::Real(0.75), cx);
+        let mut on = hold::<tinker_pdf::Bitmap>(the_bitmap);
         tinker_pdf::Bitmap::gamma(&mut on, a0);
         Ok(Take::take((), cx))
     }));
@@ -7388,9 +7395,9 @@ fn counted(out: &mut Shown) {
         Ok(Take::take((), cx))
     }));
     out.show(&answer(|cx| {
-        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         let a0: tinker_pdf::WriteOptions = made(&defaulted::<tinker_pdf::WriteOptions>(vec![]), cx);
         let a1 = there(&copy(the_work)).map(cloned::<std::sync::Arc<tinker_pdf::Work>>);
+        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         Ok(Take::take(
             tinker_pdf::DocumentEditor::save_counted(&on, &a0, a1.as_deref()),
             cx,
@@ -7412,8 +7419,8 @@ fn counted(out: &mut Shown) {
     }
     out.show(&answer(|cx| {
         let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(&answer(|cx| {
-            let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
             let a0 = cloned::<std::sync::Arc<tinker_pdf::Work>>(the_work);
+            let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
             Ok(Take::take(
                 Share::<59, _>(
                     tinker_pdf::DocumentEditor::view_counted(&on, &a0)
@@ -7426,9 +7433,9 @@ fn counted(out: &mut Shown) {
         Ok(Take::take(tinker_pdf::CosDocument::revisions(&on), cx))
     }));
     out.show(&answer(|cx| {
-        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         let a0: tinker_pdf::ObjRef = made(&record(31, 0, vec![Node::Uint(4), Node::Uint(0)]), cx);
         let a1 = there(&Node::Nothing).map(cloned::<std::sync::Arc<tinker_pdf::Work>>);
+        let on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         Ok(Take::take(
             tinker_pdf::DocumentEditor::stream_bytes_counted(&on, a0, a1.as_deref()),
             cx,
@@ -7744,7 +7751,6 @@ fn text_structure(out: &mut Shown) {
         Ok(Take::take(tinker_pdf::TextWriter::new(a0), cx))
     });
     out.ran(answer(|cx| {
-        let mut on = hold::<tinker_pdf::TextWriter>(the_lines);
         let a0: tinker_pdf::PageFrame = made(
             &answer(|cx| {
                 let on = cloned::<tinker_pdf::Page>(the_page);
@@ -7753,6 +7759,7 @@ fn text_structure(out: &mut Shown) {
             cx,
         );
         let a1 = cloned::<tinker_pdf::TextPage>(the_text);
+        let mut on = hold::<tinker_pdf::TextWriter>(the_lines);
         tinker_pdf::TextWriter::page(&mut on, &a0, &a1);
         Ok(Take::take((), cx))
     }));
@@ -8020,7 +8027,6 @@ fn text_structure(out: &mut Shown) {
         Ok(Take::take(tinker_pdf::Document::word_boxes(&on, &a0), cx))
     }));
     out.tries(|cx| {
-        let mut on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         let a0: tinker_pdf::ObjRef = made(&record(31, 0, vec![Node::Uint(2), Node::Uint(3)]), cx);
         let a1: std::collections::BTreeMap<u32, String> = made(
             &Node::List(vec![
@@ -8029,6 +8035,7 @@ fn text_structure(out: &mut Shown) {
             ]),
             cx,
         );
+        let mut on = hold::<tinker_pdf::DocumentEditor>(the_editor);
         Ok(Take::take(
             tinker_pdf::DocumentEditor::add_to_unicode(&mut on, a0, &a1)
                 .map_err(|error| refused(error, cx))?,
@@ -8079,7 +8086,6 @@ fn text_structure(out: &mut Shown) {
         Ok(Take::take(tinker_pdf::DocumentFont::program_bytes(&on), cx))
     }));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::TextWriter>(the_lines);
         let a0: tinker_pdf::PageFrame = made(
             &record(
                 250,
@@ -8147,6 +8153,7 @@ fn text_structure(out: &mut Shown) {
             ]),
             cx,
         );
+        let mut on = hold::<tinker_pdf::TextWriter>(the_lines);
         tinker_pdf::TextWriter::page_with_images(&mut on, &a0, &a1, &a2);
         Ok(Take::take((), cx))
     }));
@@ -8390,7 +8397,6 @@ fn text_structure(out: &mut Shown) {
         Ok(Take::take(tinker_pdf::TextRect::bounds(&on), cx))
     }));
     out.show(&answer(|cx| {
-        let mut on = hold::<tinker_pdf::TableWriter>(the_rows);
         let a0: tinker_pdf::TablePage = made(
             &record(
                 277,
@@ -8457,6 +8463,7 @@ fn text_structure(out: &mut Shown) {
             ),
             cx,
         );
+        let mut on = hold::<tinker_pdf::TableWriter>(the_rows);
         tinker_pdf::TableWriter::page(&mut on, &a0);
         Ok(Take::take((), cx))
     }));
@@ -13655,7 +13662,6 @@ fn text_structure(out: &mut Shown) {
         Ok(Take::take(tinker_pdf::structure::repair(&mut a0), cx))
     }));
     out.show(&answer(|cx| {
-        let mut a0 = hold::<tinker_pdf::DocumentEditor>(the_editor);
         let a1: tinker_pdf::OutlineMatches = made(
             &record(
                 248,
@@ -13680,6 +13686,7 @@ fn text_structure(out: &mut Shown) {
             ),
             cx,
         );
+        let mut a0 = hold::<tinker_pdf::DocumentEditor>(the_editor);
         Ok(Take::take(
             tinker_pdf::write_matched_to_unicode(&mut a0, &a1),
             cx,
@@ -13840,10 +13847,10 @@ fn ocr_layer(out: &mut Shown) {
     });
     out.show(the_read);
     out.show(&answer(|cx| {
-        let mut a0 = hold::<tinker_pdf::DocumentEditor>(the_editor);
         let a1: u32 = made(&Node::Uint(0), cx);
         let a2: tinker_pdf::ocr::ImportedPage = made(field(field(the_read, 1), 0), cx);
         let a3: Option<tinker_pdf::Rect> = made(&Node::Nothing, cx);
+        let mut a0 = hold::<tinker_pdf::DocumentEditor>(the_editor);
         Ok(Take::take(
             tinker_pdf::ocr::add_text_layer(&mut a0, a1, &a2, a3)
                 .map_err(|error| refused(error, cx))?,
@@ -13851,10 +13858,10 @@ fn ocr_layer(out: &mut Shown) {
         ))
     }));
     out.fails(|cx| {
-        let mut a0 = hold::<tinker_pdf::DocumentEditor>(the_editor);
         let a1: u32 = made(&Node::Uint(9), cx);
         let a2: tinker_pdf::ocr::ImportedPage = made(field(field(the_read, 1), 0), cx);
         let a3: Option<tinker_pdf::Rect> = made(&Node::Nothing, cx);
+        let mut a0 = hold::<tinker_pdf::DocumentEditor>(the_editor);
         Ok(Take::take(
             tinker_pdf::ocr::add_text_layer(&mut a0, a1, &a2, a3)
                 .map_err(|error| refused(error, cx))?,
@@ -13929,4 +13936,2314 @@ fn ocr_layer(out: &mut Shown) {
         Ok(Take::take(tinker_pdf::ocr::PAGE_NAMESPACE_PREFIX, cx))
     }));
     out.show(&answer(|cx| Ok(Take::take(saved(the_editor), cx))));
+}
+
+fn archive_report(out: &mut Shown) {
+    let the_book = &answer(|cx| {
+        Ok(Take::take(
+            open(&Node::Bytes(file("testdata/formats/book.epub"))),
+            cx,
+        ))
+    });
+    let the_report = &copy(held(&answer(|cx| {
+        let on = cloned::<tinker_pdf::Document>(the_book);
+        Ok(Take::take(tinker_pdf::Document::archive(&on).cloned(), cx))
+    })));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::ArchiveReport>(the_report);
+        Ok(Take::take(tinker_pdf::ArchiveReport::pages(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::ArchiveReport>(the_report);
+        Ok(Take::take(tinker_pdf::ArchiveReport::book_cost(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::ArchiveReport>(held(&answer(|cx| {
+            let on = cloned::<tinker_pdf::Document>(&answer(|cx| {
+                Ok(Take::take(
+                    open(&Node::Bytes(file("testdata/formats/pages.xps"))),
+                    cx,
+                ))
+            }));
+            Ok(Take::take(tinker_pdf::Document::archive(&on).cloned(), cx))
+        })));
+        Ok(Take::take(tinker_pdf::ArchiveReport::xps_dialect(&on), cx))
+    }));
+    let the_comic = &answer(|cx| {
+        Ok(Take::take(
+            open(&Node::Bytes(file("testdata/formats/comic.cbz"))),
+            cx,
+        ))
+    });
+    let the_info = &copy(held(&answer(|cx| {
+        let on = cloned::<tinker_pdf::ArchiveReport>(held(&answer(|cx| {
+            let on = cloned::<tinker_pdf::Document>(the_comic);
+            Ok(Take::take(tinker_pdf::Document::archive(&on).cloned(), cx))
+        })));
+        Ok(Take::take(
+            tinker_pdf::ArchiveReport::comic_info(&on).cloned(),
+            cx,
+        ))
+    })));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::ComicInfo>(the_info);
+        Ok(Take::take(tinker_pdf::ComicInfo::title(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::Document>(&answer(|cx| {
+            Ok(Take::take(
+                open(&Node::Bytes(file("testdata/simple-text.pdf"))),
+                cx,
+            ))
+        }));
+        Ok(Take::take(tinker_pdf::Document::archive(&on).cloned(), cx))
+    }));
+    out.show(&answer(|cx| {
+        let a0: (f64, f64) = made(&Node::List(vec![Node::Real(1.0), Node::Real(100000.0)]), cx);
+        let a1: f64 = made(&Node::Real(0.0), cx);
+        Ok(Take::take(
+            tinker_pdf::epub::BookLayout::sanitised(a0, a1),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::ComicInfo>(the_info);
+        Ok(Take::take(tinker_pdf::ComicInfo::info_entries(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::ComicInfo>(the_info);
+        Ok(Take::take(tinker_pdf::ComicInfo::is_empty(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::ComicInfo>(the_info);
+        Ok(Take::take(tinker_pdf::ComicInfo::number(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::ComicInfo>(the_info);
+        Ok(Take::take(tinker_pdf::ComicInfo::penciller(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::ComicInfo>(the_info);
+        Ok(Take::take(tinker_pdf::ComicInfo::series(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::ComicInfo>(the_info);
+        Ok(Take::take(tinker_pdf::ComicInfo::summary(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::ComicInfo>(the_info);
+        Ok(Take::take(tinker_pdf::ComicInfo::writer(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::ArchiveReport>(the_report);
+        Ok(Take::take(tinker_pdf::ArchiveReport::host_tally(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::ArchiveReport>(the_report);
+        Ok(Take::take(tinker_pdf::ArchiveReport::layout(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::ArchiveReport>(the_report);
+        Ok(Take::take(tinker_pdf::ArchiveReport::parsed_parts(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::ArchiveReport>(the_report);
+        Ok(Take::take(
+            tinker_pdf::ArchiveReport::synthesised_bytes(&on),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::ArchiveReport>(the_report);
+        Ok(Take::take(tinker_pdf::ArchiveReport::warnings(&on), cx))
+    }));
+    for the_one in entries(&Node::List(vec![
+        Node::Arm { of: 345, arm: 0 },
+        Node::Arm { of: 345, arm: 1 },
+        Node::Arm { of: 345, arm: 2 },
+        Node::Arm { of: 345, arm: 3 },
+    ])) {
+        out.show(the_one);
+    }
+    for the_one in entries(&Node::List(vec![
+        Node::Arm { of: 347, arm: 0 },
+        Node::Arm { of: 347, arm: 1 },
+    ])) {
+        out.show(the_one);
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::Dialect = made(the_one, cx);
+            Ok(Take::take(
+                tinker_pdf::Dialect::fixed_representation(on),
+                cx,
+            ))
+        }));
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::Dialect = made(the_one, cx);
+            Ok(Take::take(tinker_pdf::Dialect::namespace(on), cx))
+        }));
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::Dialect = made(the_one, cx);
+            Ok(Take::take(tinker_pdf::Dialect::required_resource(on), cx))
+        }));
+    }
+    for the_one in entries(&Node::List(vec![
+        Node::Arm { of: 358, arm: 0 },
+        Node::Arm { of: 358, arm: 1 },
+        Node::Arm { of: 358, arm: 2 },
+        Node::Arm { of: 358, arm: 3 },
+        Node::Arm { of: 358, arm: 4 },
+        Node::Arm { of: 358, arm: 5 },
+        Node::Arm { of: 358, arm: 6 },
+    ])) {
+        out.show(the_one);
+    }
+    out.show(&answer(|cx| {
+        Ok(Take::take(<tinker_pdf::ComicInfo>::default(), cx))
+    }));
+}
+
+fn epub_package(out: &mut Shown) {
+    let the_archive = &answer(|cx| {
+        let a0: std::borrow::Cow<'_, [u8]> =
+            made(&Node::Bytes(file("testdata/formats/book.epub")), cx);
+        let a1: tinker_pdf::cbz::ZipLimits =
+            made(&defaulted::<tinker_pdf::cbz::ZipLimits>(vec![]), cx);
+        Ok(Take::take(
+            tinker_pdf::cbz::open_archive(a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let a0 = cloned::<tinker_pdf::cbz::ZipArchive<'static>>(the_archive);
+        Ok(Take::take(tinker_pdf::epub::ocf::is_container(&a0), cx))
+    }));
+    let the_book = &answer(|cx| {
+        let a0 = cloned::<tinker_pdf::cbz::ZipArchive<'static>>(the_archive);
+        let a1: tinker_pdf::epub::Limits = made(&defaulted::<tinker_pdf::epub::Limits>(vec![]), cx);
+        Ok(Take::take(tinker_pdf::epub::ocf::Ocf::open(a0, &a1), cx))
+    });
+    out.show(&answer(|cx| {
+        let on = hold::<tinker_pdf::epub::ocf::Ocf<'static>>(the_book);
+        Ok(Take::take(tinker_pdf::epub::ocf::Ocf::items(&on), cx))
+    }));
+    let the_root = &answer(|cx| {
+        let mut on = hold::<tinker_pdf::epub::ocf::Ocf<'static>>(the_book);
+        Ok(Take::take(
+            tinker_pdf::epub::ocf::Ocf::default_rendition(&mut on)
+                .map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(the_root);
+    let the_source = &answer(|cx| {
+        let a0: usize = made(field(the_root, 3), cx);
+        let mut on = hold::<tinker_pdf::epub::ocf::Ocf<'static>>(the_book);
+        Ok(Take::take(
+            tinker_pdf::epub::ocf::Ocf::read(&mut on, a0).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    let the_package = &answer(|cx| {
+        let a0: Vec<u8> = made(the_source, cx);
+        let a1: &str = made(field(the_root, 1), cx);
+        let a2: tinker_pdf::epub::Limits = made(&defaulted::<tinker_pdf::epub::Limits>(vec![]), cx);
+        Ok(Take::take(
+            tinker_pdf::epub::package::parse(&a0, a1, &a2).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::epub::package::Package>(the_package);
+        Ok(Take::take(
+            tinker_pdf::epub::package::Package::title(&on),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::epub::package::Package>(the_package);
+        Ok(Take::take(
+            tinker_pdf::epub::package::Package::items(&on),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::epub::package::Package>(the_package);
+        Ok(Take::take(
+            tinker_pdf::epub::package::Package::spine(&on),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let a0: tinker_pdf::epub::xhtml::Dom = made(
+            &answer(|cx| {
+                let a0: Vec<u8> = made(
+                    &answer(|cx| {
+                        let a0: usize = made(
+                            held(&answer(|cx| {
+                                let a0: &str = made(&Node::Text("EPUB/nav.xhtml".to_owned()), cx);
+                                let on = hold::<tinker_pdf::epub::ocf::Ocf<'static>>(the_book);
+                                Ok(Take::take(
+                                    tinker_pdf::epub::ocf::Ocf::index_of(&on, a0),
+                                    cx,
+                                ))
+                            })),
+                            cx,
+                        );
+                        let mut on = hold::<tinker_pdf::epub::ocf::Ocf<'static>>(the_book);
+                        Ok(Take::take(
+                            tinker_pdf::epub::ocf::Ocf::read(&mut on, a0)
+                                .map_err(|error| refused(error, cx))?,
+                            cx,
+                        ))
+                    }),
+                    cx,
+                );
+                let a1: tinker_pdf::XmlLimits =
+                    made(&defaulted::<tinker_pdf::XmlLimits>(vec![]), cx);
+                Ok(Take::take(
+                    tinker_pdf::epub::xhtml::read(&a0, &a1).map_err(|error| refused(error, cx))?,
+                    cx,
+                ))
+            }),
+            cx,
+        );
+        Ok(Take::take(
+            tinker_pdf::epub::nav::from_navigation_document(&a0),
+            cx,
+        ))
+    }));
+    let the_made = &answer(|cx| {
+        let a1 = cloned::<tinker_pdf::epub::package::Package>(the_package);
+        let a2: tinker_pdf::epub::Limits = made(&defaulted::<tinker_pdf::epub::Limits>(vec![]), cx);
+        let a3: tinker_pdf::epub::BookLayout =
+            made(&defaulted::<tinker_pdf::epub::BookLayout>(vec![]), cx);
+        let mut a0 = hold::<tinker_pdf::epub::ocf::Ocf<'static>>(the_book);
+        Ok(Take::take(
+            tinker_pdf::epub::synthesise(&mut a0, &a1, &a2, &a3)
+                .map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::ArchiveReport>(field(the_made, 1));
+        Ok(Take::take(tinker_pdf::ArchiveReport::pages(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let a0 = cloned::<tinker_pdf::cbz::ZipArchive<'static>>(the_archive);
+        let a1: tinker_pdf::epub::Limits = made(&defaulted::<tinker_pdf::epub::Limits>(vec![]), cx);
+        let a2: tinker_pdf::epub::BookLayout =
+            made(&defaulted::<tinker_pdf::epub::BookLayout>(vec![]), cx);
+        Ok(Take::take(tinker_pdf::epub::route(a0, &a1, &a2), cx))
+    }));
+    out.show(&answer(|cx| {
+        let a0 = cloned::<tinker_pdf::cbz::ZipArchive<'static>>(&answer(|cx| {
+            let a0: std::borrow::Cow<'_, [u8]> =
+                made(&Node::Bytes(file("testdata/formats/comic.cbz")), cx);
+            let a1: tinker_pdf::cbz::ZipLimits =
+                made(&defaulted::<tinker_pdf::cbz::ZipLimits>(vec![]), cx);
+            Ok(Take::take(
+                tinker_pdf::cbz::open_archive(a0, &a1).map_err(|error| refused(error, cx))?,
+                cx,
+            ))
+        }));
+        let a1: tinker_pdf::epub::Limits = made(&defaulted::<tinker_pdf::epub::Limits>(vec![]), cx);
+        let a2: tinker_pdf::epub::BookLayout =
+            made(&defaulted::<tinker_pdf::epub::BookLayout>(vec![]), cx);
+        Ok(Take::take(tinker_pdf::epub::route(a0, &a1, &a2), cx))
+    }));
+    out.show(&answer(|cx| {
+        let a0: &str = made(&Node::Text("EPUB/one.xhtml".to_owned()), cx);
+        let a1: &str = made(&Node::Text("../two.xhtml".to_owned()), cx);
+        let a2: tinker_pdf::epub::Limits = made(&defaulted::<tinker_pdf::epub::Limits>(vec![]), cx);
+        Ok(Take::take(
+            tinker_pdf::epub::ocf::resolve_reference(a0, a1, &a2)
+                .map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    }));
+    out.fails(|cx| {
+        let a0: &str = made(&Node::Text("EPUB/one.xhtml".to_owned()), cx);
+        let a1: &str = made(&Node::Text("../../up".to_owned()), cx);
+        let a2: tinker_pdf::epub::Limits = made(&defaulted::<tinker_pdf::epub::Limits>(vec![]), cx);
+        Ok(Take::take(
+            tinker_pdf::epub::ocf::resolve_reference(a0, a1, &a2)
+                .map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let a0: &str = made(&Node::Text("urn:uuid:1".to_owned()), cx);
+        Ok(Take::take(
+            tinker_pdf::epub::obfuscation::idpf_key(a0).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    }));
+    out.fails(|cx| {
+        let a0: &str = made(&Node::Text("no uuid".to_owned()), cx);
+        Ok(Take::take(
+            tinker_pdf::epub::obfuscation::adobe_key(a0).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let a0: tinker_pdf::epub::ocf::Obfuscation = made(&Node::Arm { of: 409, arm: 0 }, cx);
+        let a1: &str = made(&Node::Text("id".to_owned()), cx);
+        let mut a2: Vec<u8> = made(
+            &Node::Bytes(vec![
+                116, 119, 101, 108, 118, 101, 32, 98, 121, 116, 101, 115,
+            ]),
+            cx,
+        );
+        tinker_pdf::epub::obfuscation::deobfuscate(a0, a1, &mut a2)
+            .map_err(|error| refused(error, cx))?;
+        Ok(Take::take(a2, cx))
+    }));
+    let the_said = &answer(|cx| {
+        let a0: Vec<u8> = made(
+            &Node::Bytes(vec![
+                60, 101, 110, 99, 114, 121, 112, 116, 105, 111, 110, 32, 120, 109, 108, 110, 115,
+                61, 34, 117, 114, 110, 58, 111, 97, 115, 105, 115, 58, 110, 97, 109, 101, 115, 58,
+                116, 99, 58, 111, 112, 101, 110, 100, 111, 99, 117, 109, 101, 110, 116, 58, 120,
+                109, 108, 110, 115, 58, 99, 111, 110, 116, 97, 105, 110, 101, 114, 34, 47, 62,
+            ]),
+            cx,
+        );
+        let a1: tinker_pdf::epub::Limits = made(&defaulted::<tinker_pdf::epub::Limits>(vec![]), cx);
+        Ok(Take::take(
+            tinker_pdf::epub::ocf::parse_encryption(&a0, &a1)
+                .map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let on = hold::<tinker_pdf::epub::ocf::Ocf<'static>>(the_book);
+        Ok(Take::take(
+            tinker_pdf::epub::ocf::Ocf::archive(&on).clone(),
+            cx,
+        ))
+    }));
+    out.tries(|cx| {
+        let mut on = hold::<tinker_pdf::epub::ocf::Ocf<'static>>(the_book);
+        Ok(Take::take(
+            tinker_pdf::epub::ocf::Ocf::encryption(&mut on)
+                .map_err(|error| refused(error, cx))?
+                .clone(),
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let on = hold::<tinker_pdf::epub::ocf::Ocf<'static>>(the_book);
+        Ok(Take::take(tinker_pdf::epub::ocf::Ocf::warnings(&on), cx))
+    }));
+    out.tries(|cx| {
+        let on = cloned::<tinker_pdf::epub::package::Package>(the_package);
+        let a0: tinker_pdf::epub::package::Item = made(
+            &record(
+                418,
+                0,
+                vec![
+                    Node::Text("t2\u{e9}".to_owned()),
+                    Node::Text("t3\u{e9}".to_owned()),
+                    Node::Nothing,
+                    Node::Text("t5\u{e9}".to_owned()),
+                    Node::Nothing,
+                    Node::List(vec![
+                        Node::Text("t8\u{e9}".to_owned()),
+                        Node::Text("t9\u{e9}".to_owned()),
+                    ]),
+                    Node::Nothing,
+                ],
+            ),
+            cx,
+        );
+        Ok(Take::take(
+            tinker_pdf::epub::package::Package::content_document(&on, &a0)
+                .map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::epub::package::Package>(the_package);
+        Ok(Take::take(
+            tinker_pdf::epub::package::Package::cover_image(&on),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::epub::package::Package>(the_package);
+        Ok(Take::take(
+            tinker_pdf::epub::package::Package::creator(&on),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::epub::package::Package>(the_package);
+        Ok(Take::take(
+            tinker_pdf::epub::package::Package::defects(&on),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::epub::package::Package>(the_package);
+        let a0: &str = made(&Node::Text("t11\u{e9}".to_owned()), cx);
+        Ok(Take::take(
+            tinker_pdf::epub::package::Package::item_by_id(&on, a0),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::epub::package::Package>(the_package);
+        Ok(Take::take(
+            tinker_pdf::epub::package::Package::language(&on),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::epub::package::Package>(the_package);
+        Ok(Take::take(tinker_pdf::epub::package::Package::nav(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::epub::package::Package>(the_package);
+        Ok(Take::take(
+            tinker_pdf::epub::package::Package::path(&on),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::epub::package::Package>(the_package);
+        Ok(Take::take(
+            tinker_pdf::epub::package::Package::rendition_layout(&on),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::epub::package::Package>(the_package);
+        Ok(Take::take(
+            tinker_pdf::epub::package::Package::right_to_left(&on),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::epub::package::Package>(the_package);
+        Ok(Take::take(tinker_pdf::epub::package::Package::toc(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::epub::package::Package>(the_package);
+        Ok(Take::take(
+            tinker_pdf::epub::package::Package::unimplemented(&on),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::epub::package::Package>(the_package);
+        Ok(Take::take(
+            tinker_pdf::epub::package::Package::unique_identifier(&on),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::epub::package::Package>(the_package);
+        Ok(Take::take(
+            tinker_pdf::epub::package::Package::version(&on),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::epub::ocf::Encryption>(the_said);
+        Ok(Take::take(
+            tinker_pdf::epub::ocf::Encryption::entries(&on),
+            cx,
+        ))
+    }));
+    for the_one in entries(&Node::List(vec![
+        Node::Arm { of: 413, arm: 0 },
+        Node::Arm { of: 413, arm: 1 },
+        Node::Arm { of: 413, arm: 2 },
+        Node::Arm { of: 413, arm: 3 },
+        Node::Arm { of: 413, arm: 4 },
+        Node::Arm { of: 413, arm: 5 },
+    ])) {
+        out.show(the_one);
+    }
+    out.show(&answer(|cx| {
+        let a0: &str = made(&Node::Text("t1\u{e9}".to_owned()), cx);
+        Ok(Take::take(
+            tinker_pdf::epub::ocf::Reserved::from_item(a0),
+            cx,
+        ))
+    }));
+    for the_one in entries(&Node::List(vec![
+        record(
+            415,
+            0,
+            vec![
+                Node::Text("t1\u{e9}".to_owned()),
+                Node::Text("t2\u{e9}".to_owned()),
+            ],
+        ),
+        record(
+            415,
+            0,
+            vec![
+                Node::Text("t3\u{e9}".to_owned()),
+                Node::Text("t4\u{e9}".to_owned()),
+            ],
+        ),
+    ])) {
+        out.show(the_one);
+    }
+    for the_one in entries(&Node::List(vec![
+        Node::Arm { of: 416, arm: 0 },
+        Node::Arm { of: 416, arm: 1 },
+        Node::Arm { of: 416, arm: 2 },
+        Node::Arm { of: 416, arm: 3 },
+        Node::Arm { of: 416, arm: 4 },
+        Node::Arm { of: 416, arm: 5 },
+        Node::Arm { of: 416, arm: 6 },
+        Node::Arm { of: 416, arm: 7 },
+        Node::Arm { of: 416, arm: 8 },
+        Node::Arm { of: 416, arm: 9 },
+        Node::Arm { of: 416, arm: 10 },
+        Node::Arm { of: 416, arm: 11 },
+        Node::Arm { of: 416, arm: 12 },
+        Node::Arm { of: 416, arm: 13 },
+        Node::Arm { of: 416, arm: 14 },
+        Node::Arm { of: 416, arm: 15 },
+        Node::Arm { of: 416, arm: 16 },
+        Node::Arm { of: 416, arm: 17 },
+    ])) {
+        out.show(the_one);
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::epub::package::CoreMediaType = made(the_one, cx);
+            Ok(Take::take(
+                tinker_pdf::epub::package::CoreMediaType::content_document(on),
+                cx,
+            ))
+        }));
+    }
+    out.show(&answer(|cx| {
+        let a0: &str = made(&Node::Text("t1\u{e9}".to_owned()), cx);
+        Ok(Take::take(
+            tinker_pdf::epub::package::CoreMediaType::from_media_type(a0),
+            cx,
+        ))
+    }));
+    for the_one in entries(&Node::List(vec![
+        record(
+            418,
+            0,
+            vec![
+                Node::Text("t1\u{e9}".to_owned()),
+                Node::Text("t2\u{e9}".to_owned()),
+                Node::Text("t4\u{e9}".to_owned()),
+                Node::Text("t5\u{e9}".to_owned()),
+                Node::Arm { of: 416, arm: 0 },
+                Node::List(vec![
+                    Node::Text("t9\u{e9}".to_owned()),
+                    Node::Text("t10\u{e9}".to_owned()),
+                ]),
+                Node::Text("t12\u{e9}".to_owned()),
+            ],
+        ),
+        record(
+            418,
+            0,
+            vec![
+                Node::Text("t13\u{e9}".to_owned()),
+                Node::Text("t14\u{e9}".to_owned()),
+                Node::Nothing,
+                Node::Text("t16\u{e9}".to_owned()),
+                Node::Nothing,
+                Node::List(vec![
+                    Node::Text("t19\u{e9}".to_owned()),
+                    Node::Text("t20\u{e9}".to_owned()),
+                ]),
+                Node::Nothing,
+            ],
+        ),
+    ])) {
+        out.show(the_one);
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::epub::package::Item = made(the_one, cx);
+            let a0: tinker_pdf::epub::package::Property = made(&Node::Arm { of: 422, arm: 1 }, cx);
+            Ok(Take::take(
+                tinker_pdf::epub::package::Item::has(&on, a0),
+                cx,
+            ))
+        }));
+    }
+    for the_one in entries(&Node::List(vec![
+        Node::Arm { of: 421, arm: 0 },
+        Node::Arm { of: 421, arm: 1 },
+    ])) {
+        out.show(the_one);
+    }
+    out.show(&answer(|cx| {
+        let a0: &str = made(&Node::Text("t1\u{e9}".to_owned()), cx);
+        Ok(Take::take(
+            tinker_pdf::epub::package::PackageVersion::from_attribute(a0),
+            cx,
+        ))
+    }));
+    for the_one in entries(&Node::List(vec![
+        Node::Arm { of: 422, arm: 0 },
+        Node::Arm { of: 422, arm: 1 },
+        Node::Arm { of: 422, arm: 2 },
+        Node::Arm { of: 422, arm: 3 },
+        Node::Arm { of: 422, arm: 4 },
+        Node::Arm { of: 422, arm: 5 },
+        Node::Arm { of: 422, arm: 6 },
+    ])) {
+        out.show(the_one);
+    }
+    out.show(&answer(|cx| {
+        let a0: &str = made(&Node::Text("t1\u{e9}".to_owned()), cx);
+        Ok(Take::take(
+            tinker_pdf::epub::package::Property::from_token(a0),
+            cx,
+        ))
+    }));
+    for the_one in entries(&Node::List(vec![
+        Node::Arm { of: 423, arm: 0 },
+        Node::Arm { of: 423, arm: 1 },
+    ])) {
+        out.show(the_one);
+    }
+    out.show(&answer(|cx| {
+        let a0: &str = made(&Node::Text("t1\u{e9}".to_owned()), cx);
+        Ok(Take::take(
+            tinker_pdf::epub::package::RenditionLayout::from_itemref_property(a0),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let a0: &str = made(&Node::Text("t2\u{e9}".to_owned()), cx);
+        Ok(Take::take(
+            tinker_pdf::epub::package::RenditionLayout::from_property(a0),
+            cx,
+        ))
+    }));
+    for the_one in entries(&Node::List(vec![
+        record(
+            424,
+            0,
+            vec![
+                Node::Text("t1\u{e9}".to_owned()),
+                Node::Bool(false),
+                Node::List(vec![
+                    Node::Text("t4\u{e9}".to_owned()),
+                    Node::Text("t5\u{e9}".to_owned()),
+                ]),
+            ],
+        ),
+        record(
+            424,
+            0,
+            vec![
+                Node::Text("t6\u{e9}".to_owned()),
+                Node::Bool(true),
+                Node::List(vec![
+                    Node::Text("t9\u{e9}".to_owned()),
+                    Node::Text("t10\u{e9}".to_owned()),
+                ]),
+            ],
+        ),
+    ])) {
+        out.show(the_one);
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::epub::package::SpineItem = made(the_one, cx);
+            let a0: tinker_pdf::epub::package::RenditionLayout =
+                made(&Node::Arm { of: 423, arm: 1 }, cx);
+            Ok(Take::take(
+                tinker_pdf::epub::package::SpineItem::layout(&on, a0),
+                cx,
+            ))
+        }));
+    }
+    out.show(&answer(|cx| {
+        let a0: Vec<u8> = made(&Node::Bytes(vec![1, 0, 255]), cx);
+        let a1: tinker_pdf::XmlLimits = made(
+            &record(
+                357,
+                0,
+                vec![Node::Uint(3), Node::Uint(4), Node::Uint(5), Node::Uint(6)],
+            ),
+            cx,
+        );
+        Ok(Take::take(tinker_pdf::epub::nav::from_ncx(&a0, &a1), cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(
+            <tinker_pdf::epub::ocf::Encryption>::default(),
+            cx,
+        ))
+    }));
+    out.tries(|cx| {
+        let a0: Vec<u8> = made(&Node::Bytes(vec![7, 0, 255]), cx);
+        let a1: tinker_pdf::XmlLimits = made(
+            &record(
+                357,
+                0,
+                vec![
+                    Node::Uint(9),
+                    Node::Uint(10),
+                    Node::Uint(11),
+                    Node::Uint(12),
+                ],
+            ),
+            cx,
+        );
+        Ok(Take::take(
+            tinker_pdf::epub::ocf::parse_container(&a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::DEFAULT_FONT_SIZE, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::DEFAULT_PAGE, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::MAX_EPUB_FALLBACK_DEPTH, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::MAX_EPUB_MANIFEST_ITEMS, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::MAX_EPUB_SPINE_ITEMS, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::MAX_OCF_PATH_LEN, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::MAX_PAGE_SIDE, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::PAGE_MARGIN, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::nav::MAX_NAV_DEPTH, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::nav::MAX_NAV_SIBLINGS, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::nav::NCX_NAMESPACE, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::obfuscation::ADOBE_LENGTH, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::obfuscation::IDPF_LENGTH, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::ocf::ADOBE_OBFUSCATION, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::ocf::CONTAINER_ITEM, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::ocf::CONTAINER_NAMESPACE, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::ocf::ENCRYPTION_ITEM, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::ocf::IDPF_OBFUSCATION, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::ocf::META_INF, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::ocf::MIMETYPE_ITEM, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::ocf::OCF_MEDIA_TYPE, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::ocf::OCF_ROOT, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::ocf::PACKAGE_MEDIA_TYPE, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::ocf::XMLENC_NAMESPACE, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::package::DC_NAMESPACE, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::package::OPF_NAMESPACE, cx))
+    }));
+}
+
+fn epub_markup(out: &mut Shown) {
+    let the_limits = &defaulted::<tinker_pdf::XmlLimits>(vec![]);
+    let the_dom = &answer(|cx| {
+        let a0: Vec<u8> = made(
+            &Node::Bytes(vec![
+                60, 104, 116, 109, 108, 32, 120, 109, 108, 110, 115, 61, 34, 104, 116, 116, 112,
+                58, 47, 47, 119, 119, 119, 46, 119, 51, 46, 111, 114, 103, 47, 49, 57, 57, 57, 47,
+                120, 104, 116, 109, 108, 34, 62, 60, 104, 101, 97, 100, 62, 60, 116, 105, 116, 108,
+                101, 62, 79, 110, 101, 60, 47, 116, 105, 116, 108, 101, 62, 60, 109, 101, 116, 97,
+                32, 110, 97, 109, 101, 61, 34, 118, 105, 101, 119, 112, 111, 114, 116, 34, 32, 99,
+                111, 110, 116, 101, 110, 116, 61, 34, 119, 105, 100, 116, 104, 61, 54, 48, 48, 44,
+                104, 101, 105, 103, 104, 116, 61, 56, 48, 48, 34, 47, 62, 60, 47, 104, 101, 97,
+                100, 62, 60, 98, 111, 100, 121, 32, 105, 100, 61, 34, 98, 34, 62, 60, 112, 32, 105,
+                100, 61, 34, 112, 34, 62, 84, 119, 111, 32, 60, 101, 109, 62, 116, 104, 114, 101,
+                101, 60, 47, 101, 109, 62, 60, 47, 112, 62, 60, 47, 98, 111, 100, 121, 62, 60, 47,
+                104, 116, 109, 108, 62,
+            ]),
+            cx,
+        );
+        let a1: tinker_pdf::XmlLimits = made(the_limits, cx);
+        Ok(Take::take(
+            tinker_pdf::epub::xhtml::read(&a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(the_dom);
+    out.show(&answer(|cx| {
+        let on: tinker_pdf::epub::xhtml::Dom = made(the_dom, cx);
+        Ok(Take::take(tinker_pdf::epub::xhtml::Dom::title(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on: tinker_pdf::epub::xhtml::Dom = made(the_dom, cx);
+        Ok(Take::take(tinker_pdf::epub::xhtml::Dom::viewport(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on: tinker_pdf::epub::xhtml::Dom = made(the_dom, cx);
+        let a0: usize = made(
+            held(&answer(|cx| {
+                let on: tinker_pdf::epub::xhtml::Dom = made(the_dom, cx);
+                Ok(Take::take(tinker_pdf::epub::xhtml::Dom::body(&on), cx))
+            })),
+            cx,
+        );
+        let a1: usize = made(
+            held(&answer(|cx| {
+                let on: tinker_pdf::epub::xhtml::Dom = made(the_dom, cx);
+                let a0: &str = made(&Node::Text("p".to_owned()), cx);
+                Ok(Take::take(tinker_pdf::epub::xhtml::Dom::by_id(&on, a0), cx))
+            })),
+            cx,
+        );
+        Ok(Take::take(
+            tinker_pdf::epub::xhtml::Dom::contains(&on, a0, a1),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let a0: Vec<u8> = made(
+            &Node::Bytes(vec![
+                60, 112, 62, 108, 111, 111, 115, 101, 60, 98, 114, 62, 101, 110, 100, 115,
+            ]),
+            cx,
+        );
+        let a1: tinker_pdf::XmlLimits = made(the_limits, cx);
+        Ok(Take::take(
+            tinker_pdf::epub::xhtml::read_markup_or_html(&a0, &a1),
+            cx,
+        ))
+    }));
+    out.fails(|cx| {
+        let a0: Vec<u8> = made(
+            &Node::Bytes(vec![
+                60, 104, 116, 109, 108, 62, 1, 60, 47, 104, 116, 109, 108, 62,
+            ]),
+            cx,
+        );
+        let a1: tinker_pdf::XmlLimits = made(the_limits, cx);
+        Ok(Take::take(
+            tinker_pdf::epub::xhtml::read(&a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    for the_one in entries(&Node::List(vec![
+        record(
+            429,
+            0,
+            vec![
+                Node::List(vec![
+                    record(
+                        431,
+                        0,
+                        vec![
+                            Node::Text("t3\u{e9}".to_owned()),
+                            Node::Nothing,
+                            Node::Nothing,
+                            Node::List(vec![
+                                Node::Text("t7\u{e9}".to_owned()),
+                                Node::Text("t8\u{e9}".to_owned()),
+                            ]),
+                            Node::List(vec![
+                                Node::List(vec![
+                                    Node::Text("t11\u{e9}".to_owned()),
+                                    Node::Text("t12\u{e9}".to_owned()),
+                                ]),
+                                Node::List(vec![
+                                    Node::Text("t14\u{e9}".to_owned()),
+                                    Node::Text("t15\u{e9}".to_owned()),
+                                ]),
+                            ]),
+                            Node::Nothing,
+                            Node::Nothing,
+                            Node::Nothing,
+                            Node::List(vec![
+                                record(428, 0, vec![Node::Uint(21)]),
+                                record(428, 0, vec![Node::Uint(23)]),
+                            ]),
+                            Node::Nothing,
+                            Node::Nothing,
+                            Node::List(vec![
+                                Node::Text("t27\u{e9}".to_owned()),
+                                Node::Text("t28\u{e9}".to_owned()),
+                            ]),
+                            Node::Nothing,
+                        ],
+                    ),
+                    record(
+                        431,
+                        0,
+                        vec![
+                            Node::Text("t31\u{e9}".to_owned()),
+                            Node::Text("t33\u{e9}".to_owned()),
+                            Node::Text("t35\u{e9}".to_owned()),
+                            Node::List(vec![
+                                Node::Text("t37\u{e9}".to_owned()),
+                                Node::Text("t38\u{e9}".to_owned()),
+                            ]),
+                            Node::List(vec![
+                                Node::List(vec![
+                                    Node::Text("t41\u{e9}".to_owned()),
+                                    Node::Text("t42\u{e9}".to_owned()),
+                                ]),
+                                Node::List(vec![
+                                    Node::Text("t44\u{e9}".to_owned()),
+                                    Node::Text("t45\u{e9}".to_owned()),
+                                ]),
+                            ]),
+                            Node::Uint(47),
+                            Node::Uint(49),
+                            Node::Uint(51),
+                            Node::List(vec![
+                                record(428, 0, vec![Node::Uint(54)]),
+                                record(428, 0, vec![Node::Uint(56)]),
+                            ]),
+                            Node::Text("t58\u{e9}".to_owned()),
+                            Node::Bool(false),
+                            Node::List(vec![
+                                Node::Text("t62\u{e9}".to_owned()),
+                                Node::Text("t63\u{e9}".to_owned()),
+                            ]),
+                            Node::Text("t65\u{e9}".to_owned()),
+                        ],
+                    ),
+                ]),
+                Node::Uint(67),
+                Node::List(vec![
+                    Node::Arm { of: 430, arm: 0 },
+                    Node::Arm { of: 430, arm: 1 },
+                ]),
+                Node::List(vec![
+                    Node::Arm { of: 358, arm: 0 },
+                    Node::Arm { of: 358, arm: 1 },
+                ]),
+            ],
+        ),
+        record(
+            429,
+            0,
+            vec![
+                Node::List(vec![
+                    record(
+                        431,
+                        0,
+                        vec![
+                            Node::Text("t76\u{e9}".to_owned()),
+                            Node::Text("t78\u{e9}".to_owned()),
+                            Node::Text("t80\u{e9}".to_owned()),
+                            Node::List(vec![
+                                Node::Text("t82\u{e9}".to_owned()),
+                                Node::Text("t83\u{e9}".to_owned()),
+                            ]),
+                            Node::List(vec![
+                                Node::List(vec![
+                                    Node::Text("t86\u{e9}".to_owned()),
+                                    Node::Text("t87\u{e9}".to_owned()),
+                                ]),
+                                Node::List(vec![
+                                    Node::Text("t89\u{e9}".to_owned()),
+                                    Node::Text("t90\u{e9}".to_owned()),
+                                ]),
+                            ]),
+                            Node::Uint(92),
+                            Node::Uint(94),
+                            Node::Uint(96),
+                            Node::List(vec![
+                                record(428, 0, vec![Node::Uint(99)]),
+                                record(428, 0, vec![Node::Uint(101)]),
+                            ]),
+                            Node::Text("t103\u{e9}".to_owned()),
+                            Node::Bool(true),
+                            Node::List(vec![
+                                Node::Text("t107\u{e9}".to_owned()),
+                                Node::Text("t108\u{e9}".to_owned()),
+                            ]),
+                            Node::Text("t110\u{e9}".to_owned()),
+                        ],
+                    ),
+                    record(
+                        431,
+                        0,
+                        vec![
+                            Node::Text("t112\u{e9}".to_owned()),
+                            Node::Nothing,
+                            Node::Nothing,
+                            Node::List(vec![
+                                Node::Text("t116\u{e9}".to_owned()),
+                                Node::Text("t117\u{e9}".to_owned()),
+                            ]),
+                            Node::List(vec![
+                                Node::List(vec![
+                                    Node::Text("t120\u{e9}".to_owned()),
+                                    Node::Text("t121\u{e9}".to_owned()),
+                                ]),
+                                Node::List(vec![
+                                    Node::Text("t123\u{e9}".to_owned()),
+                                    Node::Text("t124\u{e9}".to_owned()),
+                                ]),
+                            ]),
+                            Node::Nothing,
+                            Node::Nothing,
+                            Node::Nothing,
+                            Node::List(vec![
+                                record(428, 0, vec![Node::Uint(130)]),
+                                record(428, 0, vec![Node::Uint(132)]),
+                            ]),
+                            Node::Nothing,
+                            Node::Nothing,
+                            Node::List(vec![
+                                Node::Text("t136\u{e9}".to_owned()),
+                                Node::Text("t137\u{e9}".to_owned()),
+                            ]),
+                            Node::Nothing,
+                        ],
+                    ),
+                ]),
+                Node::Nothing,
+                Node::List(vec![
+                    Node::Arm { of: 430, arm: 1 },
+                    Node::Arm { of: 430, arm: 2 },
+                ]),
+                Node::List(vec![
+                    Node::Arm { of: 358, arm: 1 },
+                    Node::Arm { of: 358, arm: 2 },
+                ]),
+            ],
+        ),
+    ])) {
+        out.show(the_one);
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::epub::xhtml::Dom = made(the_one, cx);
+            Ok(Take::take(tinker_pdf::epub::xhtml::Dom::base(&on), cx))
+        }));
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::epub::xhtml::Dom = made(the_one, cx);
+            Ok(Take::take(
+                tinker_pdf::epub::xhtml::Dom::has_formula(&on),
+                cx,
+            ))
+        }));
+    }
+    for the_one in entries(&Node::List(vec![
+        record(
+            431,
+            0,
+            vec![
+                Node::Text("t1\u{e9}".to_owned()),
+                Node::Text("t3\u{e9}".to_owned()),
+                Node::Text("t5\u{e9}".to_owned()),
+                Node::List(vec![
+                    Node::Text("t7\u{e9}".to_owned()),
+                    Node::Text("t8\u{e9}".to_owned()),
+                ]),
+                Node::List(vec![
+                    Node::List(vec![
+                        Node::Text("t11\u{e9}".to_owned()),
+                        Node::Text("t12\u{e9}".to_owned()),
+                    ]),
+                    Node::List(vec![
+                        Node::Text("t14\u{e9}".to_owned()),
+                        Node::Text("t15\u{e9}".to_owned()),
+                    ]),
+                ]),
+                Node::Uint(17),
+                Node::Uint(19),
+                Node::Uint(21),
+                Node::List(vec![
+                    record(428, 0, vec![Node::Uint(24)]),
+                    record(428, 1, vec![Node::Text("t26\u{e9}".to_owned())]),
+                ]),
+                Node::Text("t28\u{e9}".to_owned()),
+                Node::Bool(false),
+                Node::List(vec![
+                    Node::Text("t32\u{e9}".to_owned()),
+                    Node::Text("t33\u{e9}".to_owned()),
+                ]),
+                Node::Text("t35\u{e9}".to_owned()),
+            ],
+        ),
+        record(
+            431,
+            0,
+            vec![
+                Node::Text("t36\u{e9}".to_owned()),
+                Node::Nothing,
+                Node::Nothing,
+                Node::List(vec![
+                    Node::Text("t40\u{e9}".to_owned()),
+                    Node::Text("t41\u{e9}".to_owned()),
+                ]),
+                Node::List(vec![
+                    Node::List(vec![
+                        Node::Text("t44\u{e9}".to_owned()),
+                        Node::Text("t45\u{e9}".to_owned()),
+                    ]),
+                    Node::List(vec![
+                        Node::Text("t47\u{e9}".to_owned()),
+                        Node::Text("t48\u{e9}".to_owned()),
+                    ]),
+                ]),
+                Node::Nothing,
+                Node::Nothing,
+                Node::Nothing,
+                Node::List(vec![
+                    record(428, 1, vec![Node::Text("t54\u{e9}".to_owned())]),
+                    record(428, 0, vec![Node::Uint(56)]),
+                ]),
+                Node::Nothing,
+                Node::Nothing,
+                Node::List(vec![
+                    Node::Text("t60\u{e9}".to_owned()),
+                    Node::Text("t61\u{e9}".to_owned()),
+                ]),
+                Node::Nothing,
+            ],
+        ),
+    ])) {
+        out.show(the_one);
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::epub::xhtml::Node = made(the_one, cx);
+            let a0: &str = made(&Node::Text("t63\u{e9}".to_owned()), cx);
+            Ok(Take::take(tinker_pdf::epub::xhtml::Node::attr(&on, a0), cx))
+        }));
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::epub::xhtml::Node = made(the_one, cx);
+            Ok(Take::take(
+                tinker_pdf::epub::xhtml::Node::is_formula(&on),
+                cx,
+            ))
+        }));
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::epub::xhtml::Node = made(the_one, cx);
+            Ok(Take::take(tinker_pdf::epub::xhtml::Node::is_html(&on), cx))
+        }));
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::epub::xhtml::Node = made(the_one, cx);
+            Ok(Take::take(
+                tinker_pdf::epub::xhtml::Node::is_mathml(&on),
+                cx,
+            ))
+        }));
+    }
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::epub::xhtml::XHTML_NAMESPACE, cx))
+    }));
+}
+
+fn epub_faces(out: &mut Shown) {
+    for the_one in entries(&Node::List(vec![
+        record(425, 0, vec![Node::Text("t1\u{e9}".to_owned())]),
+        record(
+            425,
+            1,
+            vec![Node::Text("t2\u{e9}".to_owned()), record(427, 1, vec![])],
+        ),
+        record(425, 2, vec![]),
+        record(425, 3, vec![]),
+        record(425, 4, vec![]),
+        record(425, 5, vec![Node::Arm { of: 404, arm: 1 }]),
+        record(425, 6, vec![]),
+        record(425, 7, vec![]),
+        record(425, 8, vec![record(426, 8, vec![Node::Uint(6)])]),
+        record(425, 9, vec![]),
+    ])) {
+        out.show(the_one);
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::epub::typeface::FaceDefect = made(the_one, cx);
+            Ok(Take::take(
+                tinker_pdf::epub::typeface::FaceDefect::describe(&on),
+                cx,
+            ))
+        }));
+    }
+    for the_one in entries(&Node::List(vec![
+        record(426, 0, vec![]),
+        record(
+            426,
+            1,
+            vec![record(
+                356,
+                1,
+                vec![
+                    Node::Bytes(vec![2, 0, 255, 7]),
+                    Node::Uint(3),
+                    Node::Uint(4),
+                ],
+            )],
+        ),
+        record(
+            426,
+            2,
+            vec![Node::Uint(5), record(356, 2, vec![Node::Uint(7)])],
+        ),
+        record(426, 3, vec![Node::Bytes(vec![8, 0, 255, 7])]),
+        record(426, 4, vec![Node::Uint(9)]),
+        record(
+            426,
+            5,
+            vec![record(341, 5, vec![Node::Arm { of: 342, arm: 1 }])],
+        ),
+        record(
+            426,
+            6,
+            vec![
+                Node::Uint(12),
+                record(341, 6, vec![Node::Arm { of: 342, arm: 2 }, Node::Uint(15)]),
+            ],
+        ),
+        record(426, 7, vec![Node::Uint(16)]),
+        record(426, 8, vec![Node::Uint(17)]),
+        record(426, 9, vec![Node::Uint(18)]),
+        record(426, 10, vec![Node::Uint(19)]),
+    ])) {
+        out.show(the_one);
+    }
+    for the_one in entries(&Node::List(vec![
+        record(427, 0, vec![]),
+        record(427, 1, vec![]),
+        record(427, 2, vec![Node::Text("t1\u{e9}".to_owned())]),
+        record(427, 3, vec![Node::Uint(2)]),
+        record(427, 4, vec![Node::Uint(3)]),
+        record(427, 5, vec![Node::Uint(4), Node::Uint(5)]),
+        record(427, 6, vec![Node::Uint(6)]),
+    ])) {
+        out.show(the_one);
+    }
+}
+
+fn xps_package(out: &mut Shown) {
+    let the_archive = &answer(|cx| {
+        let a0: std::borrow::Cow<'_, [u8]> =
+            made(&Node::Bytes(file("testdata/formats/pages.xps")), cx);
+        let a1: tinker_pdf::cbz::ZipLimits =
+            made(&defaulted::<tinker_pdf::cbz::ZipLimits>(vec![]), cx);
+        Ok(Take::take(
+            tinker_pdf::cbz::open_archive(a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    let the_package = &answer(|cx| {
+        let a0 = cloned::<tinker_pdf::cbz::ZipArchive<'static>>(the_archive);
+        let a1: usize = made(&Node::Uint(1024), cx);
+        let a2: tinker_pdf::XmlLimits = made(&defaulted::<tinker_pdf::XmlLimits>(vec![]), cx);
+        Ok(Take::take(
+            tinker_pdf::xps::opc::Package::open(a0, a1, a2),
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let on = hold::<tinker_pdf::xps::opc::Package<'static>>(the_package);
+        Ok(Take::take(tinker_pdf::xps::opc::Package::items(&on), cx))
+    }));
+    let the_root = &answer(|cx| {
+        let a0 = there(&Node::Nothing).map(cloned::<tinker_pdf::xps::opc::PartName>);
+        let mut on = hold::<tinker_pdf::xps::opc::Package<'static>>(the_package);
+        Ok(Take::take(
+            tinker_pdf::xps::opc::Package::relationships(&mut on, a0.as_ref())
+                .map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(the_root);
+    let the_sequence = &copy(held(&answer(|cx| {
+        let a0: &str = made(&Node::Text("/Sequence.fdseq".to_owned()), cx);
+        Ok(Take::take(
+            tinker_pdf::xps::opc::PartName::from_absolute(a0),
+            cx,
+        ))
+    })));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::xps::opc::PartName>(the_sequence);
+        Ok(Take::take(
+            tinker_pdf::xps::opc::PartName::item_name(&on),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let a0 = cloned::<tinker_pdf::xps::opc::PartName>(the_sequence);
+        let mut on = hold::<tinker_pdf::xps::opc::Package<'static>>(the_package);
+        Ok(Take::take(
+            tinker_pdf::xps::opc::Package::read_part(&mut on, &a0)
+                .map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let a0 = cloned::<tinker_pdf::xps::opc::PartName>(the_sequence);
+        let mut on = hold::<tinker_pdf::xps::opc::Package<'static>>(the_package);
+        Ok(Take::take(
+            tinker_pdf::xps::opc::Package::media_type(&mut on, &a0)
+                .map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    }));
+    out.fails(|cx| {
+        let a0 = cloned::<tinker_pdf::xps::opc::PartName>(held(&answer(|cx| {
+            let a0: &str = made(&Node::Text("/Nowhere".to_owned()), cx);
+            Ok(Take::take(
+                tinker_pdf::xps::opc::PartName::from_absolute(a0),
+                cx,
+            ))
+        })));
+        let mut on = hold::<tinker_pdf::xps::opc::Package<'static>>(the_package);
+        Ok(Take::take(
+            tinker_pdf::xps::opc::Package::read_part(&mut on, &a0)
+                .map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    let the_types = &answer(|cx| {
+        let a0: Vec<u8> = made(
+            &answer(|cx| {
+                let a0: usize = made(
+                    held(&answer(|cx| {
+                        let a0: &str = made(&Node::Text("[Content_Types].xml".to_owned()), cx);
+                        let on = hold::<tinker_pdf::xps::opc::Package<'static>>(the_package);
+                        Ok(Take::take(
+                            tinker_pdf::xps::opc::Package::item_index(&on, a0),
+                            cx,
+                        ))
+                    })),
+                    cx,
+                );
+                let mut on = hold::<tinker_pdf::xps::opc::Package<'static>>(the_package);
+                Ok(Take::take(
+                    tinker_pdf::xps::opc::Package::read(&mut on, a0)
+                        .map_err(|error| refused(error, cx))?,
+                    cx,
+                ))
+            }),
+            cx,
+        );
+        let a1: tinker_pdf::XmlLimits = made(&defaulted::<tinker_pdf::XmlLimits>(vec![]), cx);
+        Ok(Take::take(
+            tinker_pdf::xps::opc::ContentTypes::parse(&a0, &a1)
+                .map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::xps::opc::ContentTypes>(the_types);
+        let a0 = cloned::<tinker_pdf::xps::opc::PartName>(the_sequence);
+        Ok(Take::take(
+            tinker_pdf::xps::opc::ContentTypes::media_type(&on, &a0),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::xps::opc::PartName>(held(&answer(|cx| {
+            let on = cloned::<tinker_pdf::xps::opc::PartName>(the_sequence);
+            let a0: &str = made(&Node::Text("Documents/1/FixedDocument.fdoc".to_owned()), cx);
+            Ok(Take::take(
+                tinker_pdf::xps::opc::PartName::resolve(&on, a0),
+                cx,
+            ))
+        })));
+        Ok(Take::take(tinker_pdf::xps::opc::PartName::as_str(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::xps::opc::PartName>(the_sequence);
+        let a0 = cloned::<tinker_pdf::xps::opc::PartName>(held(&answer(|cx| {
+            let a0: &str = made(&Node::Text("/Sequence.fdseq/more".to_owned()), cx);
+            Ok(Take::take(
+                tinker_pdf::xps::opc::PartName::from_absolute(a0),
+                cx,
+            ))
+        })));
+        Ok(Take::take(
+            tinker_pdf::xps::opc::PartName::is_derivable_from(&on, &a0),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let a0 = cloned::<tinker_pdf::cbz::ZipArchive<'static>>(the_archive);
+        let a1: tinker_pdf::xps::Limits = made(&defaulted::<tinker_pdf::xps::Limits>(vec![]), cx);
+        Ok(Take::take(tinker_pdf::xps::route(a0, &a1), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = hold::<tinker_pdf::xps::opc::Package<'static>>(the_package);
+        Ok(Take::take(
+            tinker_pdf::xps::opc::Package::archive(&on).clone(),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let a0 = cloned::<tinker_pdf::xps::opc::PartName>(the_sequence);
+        let on = hold::<tinker_pdf::xps::opc::Package<'static>>(the_package);
+        Ok(Take::take(tinker_pdf::xps::opc::Package::has(&on, &a0), cx))
+    }));
+    out.show(&answer(|cx| {
+        let a0 = cloned::<tinker_pdf::xps::opc::PartName>(the_sequence);
+        let on = hold::<tinker_pdf::xps::opc::Package<'static>>(the_package);
+        Ok(Take::take(
+            tinker_pdf::xps::opc::Package::index_of(&on, &a0),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = hold::<tinker_pdf::xps::opc::Package<'static>>(the_package);
+        Ok(Take::take(tinker_pdf::xps::opc::Package::parses(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = hold::<tinker_pdf::xps::opc::Package<'static>>(the_package);
+        Ok(Take::take(
+            tinker_pdf::xps::opc::Package::part_count(&on),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = hold::<tinker_pdf::xps::opc::Package<'static>>(the_package);
+        Ok(Take::take(
+            tinker_pdf::xps::opc::Package::parts(&on).collect::<Vec<_>>(),
+            cx,
+        ))
+    }));
+    out.tries(|cx| {
+        let a0: usize = made(&Node::Uint(1), cx);
+        let on = hold::<tinker_pdf::xps::opc::Package<'static>>(the_package);
+        tinker_pdf::xps::opc::Package::validate(&on, a0).map_err(|error| refused(error, cx))?;
+        Ok(Take::take((), cx))
+    });
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::xps::opc::PartName>(the_sequence);
+        Ok(Take::take(
+            tinker_pdf::xps::opc::PartName::extension(&on),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::xps::opc::PartName>(the_sequence);
+        Ok(Take::take(tinker_pdf::xps::opc::PartName::folded(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::xps::opc::PartName>(the_sequence);
+        Ok(Take::take(
+            tinker_pdf::xps::opc::PartName::relationships_part(&on),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let a0: Option<&str> = made(&Node::Nothing, cx);
+        Ok(Take::take(tinker_pdf::xps::dialect_of(a0), cx))
+    }));
+    out.show(&answer(|cx| {
+        let a0: &str = made(&Node::Text("t2\u{e9}".to_owned()), cx);
+        Ok(Take::take(
+            tinker_pdf::xps::fixed_representation_dialect(a0),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(
+            <tinker_pdf::xps::opc::ContentTypes>::default(),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let a0: &str = made(&Node::Text("t3\u{e9}".to_owned()), cx);
+        Ok(Take::take(
+            tinker_pdf::xps::opc::PartName::from_item(a0),
+            cx,
+        ))
+    }));
+    out.tries(|cx| {
+        let a0: Vec<u8> = made(&Node::Bytes(vec![4, 0, 255]), cx);
+        let a1: tinker_pdf::XmlLimits = made(
+            &record(
+                357,
+                0,
+                vec![Node::Uint(6), Node::Uint(7), Node::Uint(8), Node::Uint(9)],
+            ),
+            cx,
+        );
+        Ok(Take::take(
+            tinker_pdf::xps::opc::parse_relationships(&a0, &a1)
+                .map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let a0: &str = made(&Node::Text("t10\u{e9}".to_owned()), cx);
+        let a1: &str = made(&Node::Text("t11\u{e9}".to_owned()), cx);
+        Ok(Take::take(
+            tinker_pdf::xps::opc::resolve_reference(a0, a1),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::xps::FIXED_DOCUMENT_MEDIA_TYPE, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(
+            tinker_pdf::xps::FIXED_DOCUMENT_SEQUENCE_MEDIA_TYPE,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::xps::FIXED_PAGE_MEDIA_TYPE, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::xps::MAX_XPS_COLOUR_CHANNELS, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::xps::MAX_XPS_ELEMENTS, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::xps::MAX_XPS_GLYPHS, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::xps::MAX_XPS_PAGES, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::xps::MAX_XPS_PARTS, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::xps::MAX_XPS_RESOURCE_DEPTH, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::xps::MAX_XPS_SEGMENTS, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::xps::MAX_XPS_VISUAL_DEPTH, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(
+            tinker_pdf::xps::OPENXPS_FIXED_REPRESENTATION,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::xps::OPENXPS_NAMESPACE, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::xps::OPENXPS_REQUIRED_RESOURCE, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::xps::UNITS_TO_POINTS, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(
+            tinker_pdf::xps::XPS_1_0_FIXED_REPRESENTATION,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::xps::XPS_1_0_NAMESPACE, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::xps::XPS_1_0_REQUIRED_RESOURCE, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::xps::opc::CONTENT_TYPES_ITEM, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(
+            tinker_pdf::xps::opc::CONTENT_TYPES_NAMESPACE,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(
+            tinker_pdf::xps::opc::PACKAGE_RELATIONSHIPS_ITEM,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(
+            tinker_pdf::xps::opc::PACKAGE_RELATIONSHIPS_PART,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::xps::opc::PACKAGE_ROOT, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(
+            tinker_pdf::xps::opc::RELATIONSHIPS_NAMESPACE,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::ZipArchive<'static>>(&answer(|cx| {
+            let on = taken::<tinker_pdf::xps::opc::Package<'static>>(the_package);
+            Ok(Take::take(
+                tinker_pdf::xps::opc::Package::into_archive(on),
+                cx,
+            ))
+        }));
+        Ok(Take::take(tinker_pdf::cbz::ZipArchive::entries(&on), cx))
+    }));
+}
+
+fn xps_fonts(out: &mut Shown) {
+    let the_part = &copy(held(&answer(|cx| {
+        let a0: &str = made(
+            &Node::Text("/Resources/0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9.odttf".to_owned()),
+            cx,
+        );
+        Ok(Take::take(
+            tinker_pdf::xps::opc::PartName::from_absolute(a0),
+            cx,
+        ))
+    })));
+    out.show(&answer(|cx| {
+        let a0 = cloned::<tinker_pdf::xps::opc::PartName>(the_part);
+        Ok(Take::take(tinker_pdf::xps::font::obfuscation_key(&a0), cx))
+    }));
+    out.show(&answer(|cx| {
+        let a0 = cloned::<tinker_pdf::xps::opc::PartName>(the_part);
+        let a1: Vec<u8> = made(
+            &Node::Bytes(vec![
+                116, 104, 105, 114, 116, 121, 45, 116, 119, 111, 32, 98, 121, 116, 101, 115, 32,
+                97, 110, 100, 32, 97, 32, 102, 101, 119, 32, 109, 111, 114, 101, 32, 111, 102, 32,
+                116, 104, 101, 109,
+            ]),
+            cx,
+        );
+        Ok(Take::take(tinker_pdf::xps::font::deobfuscate(&a0, &a1), cx))
+    }));
+    out.show(&answer(|cx| {
+        let a0: &str = made(&Node::Text("/Resources/a.ttc#1".to_owned()), cx);
+        Ok(Take::take(tinker_pdf::xps::font::font_uri(a0), cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(
+            tinker_pdf::xps::font::OBFUSCATED_FONT_MEDIA_TYPE,
+            cx,
+        ))
+    }));
+}
+
+fn comic_archives(out: &mut Shown) {
+    let the_limits = &defaulted::<tinker_pdf::cbz::Limits>(vec![]);
+    let the_zip = &answer(|cx| {
+        let a0: std::borrow::Cow<'_, [u8]> = made(
+            &Node::Bytes(file("crates/tinker-pdf/tests/cbz/python-lzma.cbz")),
+            cx,
+        );
+        let a1: tinker_pdf::cbz::ZipLimits =
+            made(&defaulted::<tinker_pdf::cbz::ZipLimits>(vec![]), cx);
+        Ok(Take::take(
+            tinker_pdf::cbz::open_archive(a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(field(
+        &answer(|cx| {
+            let on = cloned::<tinker_pdf::cbz::ZipArchive<'static>>(the_zip);
+            Ok(Take::take(tinker_pdf::cbz::ZipArchive::entries(&on), cx))
+        }),
+        0,
+    ));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::ZipArchive<'static>>(the_zip);
+        Ok(Take::take(tinker_pdf::cbz::ZipArchive::route(&on), cx))
+    }));
+    out.fails(|cx| {
+        let a0: usize = made(&Node::Uint(0), cx);
+        let mut on = hold::<tinker_pdf::cbz::ZipArchive<'static>>(the_zip);
+        Ok(Take::take(
+            tinker_pdf::cbz::ZipArchive::read(&mut on, a0).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let a1: usize = made(&Node::Uint(0), cx);
+        let mut a0 = hold::<tinker_pdf::cbz::ZipArchive<'static>>(the_zip);
+        Ok(Take::take(
+            tinker_pdf::cbz::read_entry(&mut a0, a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let a0 = cloned::<tinker_pdf::cbz::ZipArchive<'static>>(the_zip);
+        let a1: tinker_pdf::cbz::Limits = made(the_limits, cx);
+        Ok(Take::take(
+            tinker_pdf::cbz::pages_from_archive(a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    }));
+    let the_stored = &answer(|cx| {
+        let a0: std::borrow::Cow<'_, [u8]> =
+            made(&Node::Bytes(file("testdata/formats/comic.cbz")), cx);
+        let a1: tinker_pdf::cbz::ZipLimits =
+            made(&defaulted::<tinker_pdf::cbz::ZipLimits>(vec![]), cx);
+        Ok(Take::take(
+            tinker_pdf::cbz::ZipArchive::open(a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let a0: usize = made(&Node::Uint(1), cx);
+        let mut on = hold::<tinker_pdf::cbz::ZipArchive<'static>>(the_stored);
+        Ok(Take::take(
+            tinker_pdf::cbz::ZipArchive::read(&mut on, a0).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::ComicInfo>(&answer(|cx| {
+            let a0: Vec<u8> = made(
+                &answer(|cx| {
+                    let a0: usize = made(&Node::Uint(0), cx);
+                    let mut on = hold::<tinker_pdf::cbz::ZipArchive<'static>>(the_stored);
+                    Ok(Take::take(
+                        tinker_pdf::cbz::ZipArchive::read(&mut on, a0)
+                            .map_err(|error| refused(error, cx))?,
+                        cx,
+                    ))
+                }),
+                cx,
+            );
+            let a1: tinker_pdf::XmlLimits = made(&defaulted::<tinker_pdf::XmlLimits>(vec![]), cx);
+            Ok(Take::take(
+                tinker_pdf::cbz::comic_info::parse(&a0, &a1).map_err(|error| refused(error, cx))?,
+                cx,
+            ))
+        }));
+        Ok(Take::take(tinker_pdf::ComicInfo::title(&on), cx))
+    }));
+    let the_tar = &answer(|cx| {
+        let a0: std::borrow::Cow<'_, [u8]> = made(
+            &Node::Bytes(file("crates/tinker-pdf/tests/cbz/7z-tar.cbt")),
+            cx,
+        );
+        let a1: tinker_pdf::cbz::TarLimits =
+            made(&defaulted::<tinker_pdf::cbz::TarLimits>(vec![]), cx);
+        Ok(Take::take(
+            tinker_pdf::cbz::open_tar(a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::TarArchive<'static>>(the_tar);
+        Ok(Take::take(tinker_pdf::cbz::TarArchive::entries(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::TarArchive<'static>>(the_tar);
+        let a0: usize = made(&Node::Uint(0), cx);
+        Ok(Take::take(
+            tinker_pdf::cbz::TarArchive::read(&on, a0).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::ArchiveReport>(field(
+            &answer(|cx| {
+                let a0 = cloned::<tinker_pdf::cbz::TarArchive<'static>>(the_tar);
+                let a1: tinker_pdf::cbz::Limits = made(the_limits, cx);
+                Ok(Take::take(
+                    tinker_pdf::cbz::pages_from_tar(a0, &a1).map_err(|error| refused(error, cx))?,
+                    cx,
+                ))
+            }),
+            1,
+        ));
+        Ok(Take::take(tinker_pdf::ArchiveReport::pages(&on), cx))
+    }));
+    let the_sevenz = &answer(|cx| {
+        let a0: std::borrow::Cow<'_, [u8]> = made(
+            &Node::Bytes(file("crates/tinker-pdf/tests/cbz/7z-lzma2.cb7")),
+            cx,
+        );
+        let a1: tinker_pdf::cbz::SevenZipLimits =
+            made(&defaulted::<tinker_pdf::cbz::SevenZipLimits>(vec![]), cx);
+        Ok(Take::take(
+            tinker_pdf::cbz::open_sevenz(a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    let the_first = &copy(field(
+        &answer(|cx| {
+            let on = cloned::<tinker_pdf::cbz::SevenZipArchive<'static>>(the_sevenz);
+            Ok(Take::take(
+                tinker_pdf::cbz::SevenZipArchive::entries(&on),
+                cx,
+            ))
+        }),
+        0,
+    ));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::SevenZipEntry>(the_first);
+        Ok(Take::take(on.name.clone(), cx))
+    }));
+    out.show(&answer(|cx| {
+        let a0: usize = made(&Node::Uint(0), cx);
+        let mut on = hold::<tinker_pdf::cbz::SevenZipArchive<'static>>(the_sevenz);
+        Ok(Take::take(
+            tinker_pdf::cbz::SevenZipArchive::read(&mut on, a0)
+                .map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::ArchiveReport>(field(
+            &answer(|cx| {
+                let a0 = cloned::<tinker_pdf::cbz::SevenZipArchive<'static>>(the_sevenz);
+                let a1: tinker_pdf::cbz::Limits = made(the_limits, cx);
+                Ok(Take::take(
+                    tinker_pdf::cbz::pages_from_sevenz(a0, &a1)
+                        .map_err(|error| refused(error, cx))?,
+                    cx,
+                ))
+            }),
+            1,
+        ));
+        Ok(Take::take(tinker_pdf::ArchiveReport::pages(&on), cx))
+    }));
+    let the_rar = &answer(|cx| {
+        let a0: std::borrow::Cow<'_, [u8]> = made(
+            &Node::Bytes(file("crates/tinker-pdf/tests/cbz/winrar-rar5.cbr")),
+            cx,
+        );
+        let a1: tinker_pdf::cbz::RarLimits =
+            made(&defaulted::<tinker_pdf::cbz::RarLimits>(vec![]), cx);
+        Ok(Take::take(
+            tinker_pdf::cbz::open_rar(a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    let the_entry = &copy(field(
+        &answer(|cx| {
+            let on = cloned::<tinker_pdf::cbz::RarArchive<'static>>(the_rar);
+            Ok(Take::take(tinker_pdf::cbz::RarArchive::entries(&on), cx))
+        }),
+        0,
+    ));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::RarEntry>(the_entry);
+        Ok(Take::take(on.name.clone(), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::RarArchive<'static>>(the_rar);
+        let a0: usize = made(&Node::Uint(0), cx);
+        Ok(Take::take(
+            tinker_pdf::cbz::RarArchive::read(&on, a0).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::ArchiveReport>(field(
+            &answer(|cx| {
+                let a0 = cloned::<tinker_pdf::cbz::RarArchive<'static>>(the_rar);
+                let a1: tinker_pdf::cbz::Limits = made(the_limits, cx);
+                Ok(Take::take(
+                    tinker_pdf::cbz::pages_from_rar(a0, &a1).map_err(|error| refused(error, cx))?,
+                    cx,
+                ))
+            }),
+            1,
+        ));
+        Ok(Take::take(tinker_pdf::ArchiveReport::pages(&on), cx))
+    }));
+    out.fails(|cx| {
+        let a0: std::borrow::Cow<'_, [u8]> = made(
+            &Node::Bytes(vec![
+                112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 110, 101,
+            ]),
+            cx,
+        );
+        let a1: tinker_pdf::cbz::ZipLimits =
+            made(&defaulted::<tinker_pdf::cbz::ZipLimits>(vec![]), cx);
+        Ok(Take::take(
+            tinker_pdf::cbz::open_archive(a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.fails(|cx| {
+        let a0: std::borrow::Cow<'_, [u8]> = made(
+            &Node::Bytes(vec![
+                112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 110, 101,
+            ]),
+            cx,
+        );
+        let a1: tinker_pdf::cbz::RarLimits =
+            made(&defaulted::<tinker_pdf::cbz::RarLimits>(vec![]), cx);
+        Ok(Take::take(
+            tinker_pdf::cbz::RarArchive::open(a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let a0: Vec<u8> = made(&Node::Bytes(file("testdata/formats/comic.cbz")), cx);
+        Ok(Take::take(tinker_pdf::cbz::container(&a0), cx))
+    }));
+    out.show(&answer(|cx| {
+        let a0: tinker_pdf::Container = made(&Node::Arm { of: 345, arm: 0 }, cx);
+        let a1: Vec<u8> = made(&Node::Bytes(file("testdata/formats/comic.cbz")), cx);
+        let a2: tinker_pdf::cbz::Limits = made(the_limits, cx);
+        Ok(Take::take(
+            tinker_pdf::cbz::synthesise(a0, &a1, &a2).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::RarEntry>(the_entry);
+        Ok(Take::take(on.size.clone(), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::RarEntry>(the_entry);
+        Ok(Take::take(on.kind.clone(), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::RarEntry>(the_entry);
+        Ok(Take::take(on.crc.clone(), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::RarEntry>(the_entry);
+        Ok(Take::take(on.method.clone(), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::RarEntry>(the_entry);
+        Ok(Take::take(on.solid.clone(), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::RarEntry>(the_entry);
+        Ok(Take::take(on.encrypted.clone(), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::RarEntry>(the_entry);
+        Ok(Take::take(on.index.clone(), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::RarEntry>(the_entry);
+        Ok(Take::take(tinker_pdf::cbz::RarEntry::is_directory(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::SevenZipEntry>(the_first);
+        Ok(Take::take(on.size.clone(), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::SevenZipEntry>(the_first);
+        Ok(Take::take(on.kind.clone(), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::SevenZipEntry>(the_first);
+        Ok(Take::take(on.crc.clone(), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::SevenZipEntry>(the_first);
+        Ok(Take::take(on.index.clone(), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::SevenZipEntry>(the_first);
+        Ok(Take::take(
+            tinker_pdf::cbz::SevenZipEntry::is_directory(&on),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::RarArchive<'static>>(the_rar);
+        Ok(Take::take(tinker_pdf::cbz::RarArchive::warnings(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::SevenZipArchive<'static>>(the_sevenz);
+        Ok(Take::take(
+            tinker_pdf::cbz::SevenZipArchive::warnings(&on),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::ZipArchive<'static>>(the_stored);
+        Ok(Take::take(tinker_pdf::cbz::ZipArchive::inflated(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::ZipArchive<'static>>(the_stored);
+        Ok(Take::take(tinker_pdf::cbz::ZipArchive::limits(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::ZipArchive<'static>>(the_stored);
+        let a0: usize = made(&Node::Uint(1), cx);
+        Ok(Take::take(
+            tinker_pdf::cbz::ZipArchive::local_extra(&on, a0),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::ZipArchive<'static>>(the_stored);
+        Ok(Take::take(tinker_pdf::cbz::ZipArchive::warnings(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::cbz::TarArchive<'static>>(the_tar);
+        Ok(Take::take(tinker_pdf::cbz::TarArchive::warnings(&on), cx))
+    }));
+    for the_one in entries(&Node::List(vec![
+        record(362, 0, vec![]),
+        record(362, 1, vec![Node::Arm { of: 363, arm: 1 }]),
+        record(362, 2, vec![]),
+        record(362, 3, vec![]),
+    ])) {
+        out.show(the_one);
+    }
+    for the_one in entries(&Node::List(vec![
+        record(377, 0, vec![]),
+        record(377, 1, vec![]),
+        record(377, 2, vec![]),
+        record(377, 3, vec![]),
+        record(377, 4, vec![]),
+        record(377, 5, vec![]),
+        record(377, 6, vec![Node::Bytes(vec![1, 0, 255])]),
+        record(377, 7, vec![]),
+        record(377, 8, vec![]),
+        record(377, 9, vec![]),
+    ])) {
+        out.show(the_one);
+    }
+    for the_one in entries(&Node::List(vec![
+        record(
+            382,
+            0,
+            vec![
+                Node::Text("t1\u{e9}".to_owned()),
+                Node::Uint(2),
+                record(385, 0, vec![]),
+                Node::Uint(4),
+                Node::Uint(5),
+            ],
+        ),
+        record(
+            382,
+            0,
+            vec![
+                Node::Text("t6\u{e9}".to_owned()),
+                Node::Uint(7),
+                record(385, 1, vec![]),
+                Node::Uint(9),
+                Node::Uint(10),
+            ],
+        ),
+    ])) {
+        out.show(the_one);
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::cbz::TarEntry = made(the_one, cx);
+            Ok(Take::take(tinker_pdf::cbz::TarEntry::is_directory(&on), cx))
+        }));
+    }
+    for the_one in entries(&Node::List(vec![
+        Node::Arm { of: 384, arm: 0 },
+        Node::Arm { of: 384, arm: 1 },
+    ])) {
+        out.show(the_one);
+    }
+    for the_one in entries(&Node::List(vec![
+        record(
+            389,
+            0,
+            vec![
+                Node::Text("t1\u{e9}".to_owned()),
+                record(393, 0, vec![]),
+                Node::Uint(4),
+                Node::Uint(5),
+                Node::Uint(6),
+                Node::Bool(true),
+                Node::Bool(false),
+                Node::Uint(9),
+                Node::Uint(10),
+            ],
+        ),
+        record(
+            389,
+            0,
+            vec![
+                Node::Text("t11\u{e9}".to_owned()),
+                record(393, 1, vec![]),
+                Node::Nothing,
+                Node::Uint(14),
+                Node::Uint(15),
+                Node::Bool(false),
+                Node::Bool(true),
+                Node::Uint(18),
+                Node::Uint(19),
+            ],
+        ),
+    ])) {
+        out.show(the_one);
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::cbz::ZipEntry = made(the_one, cx);
+            Ok(Take::take(tinker_pdf::cbz::ZipEntry::is_directory(&on), cx))
+        }));
+    }
+    for the_one in entries(&Node::List(vec![
+        Node::Arm { of: 394, arm: 0 },
+        Node::Arm { of: 394, arm: 1 },
+    ])) {
+        out.show(the_one);
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::cbz::ZipMethodFeature = made(the_one, cx);
+            Ok(Take::take(
+                tinker_pdf::cbz::ZipMethodFeature::method(on),
+                cx,
+            ))
+        }));
+    }
+    out.tries(|cx| {
+        let a0: std::borrow::Cow<'_, [u8]> = made(&Node::Bytes(vec![1, 0, 255]), cx);
+        let a1: tinker_pdf::cbz::SevenZipLimits = made(
+            &record(
+                379,
+                0,
+                vec![
+                    Node::Uint(3),
+                    Node::Uint(4),
+                    Node::Uint(5),
+                    Node::Uint(6),
+                    Node::Uint(7),
+                ],
+            ),
+            cx,
+        );
+        Ok(Take::take(
+            tinker_pdf::cbz::SevenZipArchive::open(a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.tries(|cx| {
+        let a0: std::borrow::Cow<'_, [u8]> = made(&Node::Bytes(vec![8, 0, 255]), cx);
+        let a1: tinker_pdf::cbz::TarLimits =
+            made(&record(386, 0, vec![Node::Uint(10), Node::Uint(11)]), cx);
+        Ok(Take::take(
+            tinker_pdf::cbz::TarArchive::open(a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let a0: &str = made(&Node::Text("t12\u{e9}".to_owned()), cx);
+        Ok(Take::take(
+            tinker_pdf::cbz::comic_info::is_comic_info(a0),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let a0: Vec<u8> = made(&Node::Bytes(vec![13, 0, 255]), cx);
+        Ok(Take::take(tinker_pdf::cbz::image_format(&a0), cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::cbz::DOCUMENT_OVERHEAD, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::cbz::MAX_CBZ_PAGES, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::cbz::MAX_COMIC_INFO_BYTES, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::cbz::MAX_SYNTHESISED_PDF, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::cbz::PAGE_OVERHEAD, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::cbz::rar_limits::MAX_RAR_ENTRIES, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(
+            tinker_pdf::cbz::rar_limits::MAX_RAR_HEADER_BYTES,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(
+            tinker_pdf::cbz::rar_limits::MAX_RAR_NAME_LEN,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(
+            tinker_pdf::cbz::sevenz_limits::MAX_7Z_CODERS,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(
+            tinker_pdf::cbz::sevenz_limits::MAX_7Z_ENTRIES,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(
+            tinker_pdf::cbz::sevenz_limits::MAX_7Z_FOLDERS,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(
+            tinker_pdf::cbz::sevenz_limits::MAX_7Z_NAME_LEN,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(
+            tinker_pdf::cbz::sevenz_limits::MAX_7Z_UNPACKED,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(
+            tinker_pdf::cbz::sevenz_limits::MAX_LZMA_UNPACKED,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::cbz::tar_limits::MAX_TAR_ENTRIES, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(
+            tinker_pdf::cbz::tar_limits::MAX_TAR_NAME_LEN,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::cbz::zip_limits::MAX_ZIP_ENTRIES, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(
+            tinker_pdf::cbz::zip_limits::MAX_ZIP_ENTRY_BYTES,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(
+            tinker_pdf::cbz::zip_limits::MAX_ZIP_INFLATED,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(
+            tinker_pdf::cbz::zip_limits::MAX_ZIP_NAME_LEN,
+            cx,
+        ))
+    }));
 }

@@ -360,6 +360,112 @@ typedef enum TpdfTypeNumber {
   TPDF_TYPE_STRUCTURE_CHECK = 334,
   TPDF_TYPE_STRUCTURE_FAULT = 335,
   TPDF_TYPE_STRUCTURE_FAULT_KIND = 336,
+  TPDF_TYPE_ARCHIVE_REPORT = 337,
+  TPDF_TYPE_ARCHIVE_WARNING = 338,
+  TPDF_TYPE_BOX_LAYOUT_LIMITS = 339,
+  TPDF_TYPE_BOX_LAYOUT_WARNING = 340,
+  TPDF_TYPE_CFF2_ERROR = 341,
+  TPDF_TYPE_CFF2_INDEX = 342,
+  TPDF_TYPE_COMIC_INFO = 343,
+  TPDF_TYPE_COMIC_INFO_DEFECT = 344,
+  TPDF_TYPE_CONTAINER = 345,
+  TPDF_TYPE_CSS_LIMITS = 346,
+  TPDF_TYPE_DIALECT = 347,
+  TPDF_TYPE_HOST_REFUSAL = 348,
+  TPDF_TYPE_HOST_TALLY = 349,
+  TPDF_TYPE_PAGE_DEFECT = 350,
+  TPDF_TYPE_PAGE_ORIGIN = 351,
+  TPDF_TYPE_RESOURCE_NAME = 352,
+  TPDF_TYPE_SVG_LIMITS = 353,
+  TPDF_TYPE_SVG_READ_REFUSAL = 354,
+  TPDF_TYPE_SVG_READ_WARNING = 355,
+  TPDF_TYPE_VARIATION_ERROR = 356,
+  TPDF_TYPE_XML_LIMITS = 357,
+  TPDF_TYPE_XML_WARNING = 358,
+  TPDF_TYPE_XPS_ELEMENT_DEFECT = 359,
+  TPDF_TYPE_XPS_PAGE_DEFECT = 360,
+  TPDF_TYPE_BZIP2_ERROR = 361,
+  TPDF_TYPE_IMAGE_DEFECT = 362,
+  TPDF_TYPE_CBZ_IMAGE_FORMAT = 363,
+  TPDF_TYPE_CBZ_LIMITS = 364,
+  TPDF_TYPE_LZMA_ERROR = 365,
+  TPDF_TYPE_PPMD_ERROR = 366,
+  TPDF_TYPE_RAR_ARCHIVE = 367,
+  TPDF_TYPE_RAR_ENTRY = 368,
+  TPDF_TYPE_RAR_ENTRY_ERROR = 369,
+  TPDF_TYPE_RAR_ERROR = 370,
+  TPDF_TYPE_RAR_KIND = 371,
+  TPDF_TYPE_RAR_LIMITS = 372,
+  TPDF_TYPE_RAR_WARNING = 373,
+  TPDF_TYPE_SEVEN_ZIP_ARCHIVE = 374,
+  TPDF_TYPE_SEVEN_ZIP_ENTRY = 375,
+  TPDF_TYPE_SEVEN_ZIP_ENTRY_ERROR = 376,
+  TPDF_TYPE_SEVEN_ZIP_ERROR = 377,
+  TPDF_TYPE_SEVEN_ZIP_KIND = 378,
+  TPDF_TYPE_SEVEN_ZIP_LIMITS = 379,
+  TPDF_TYPE_SEVEN_ZIP_WARNING = 380,
+  TPDF_TYPE_TAR_ARCHIVE = 381,
+  TPDF_TYPE_TAR_ENTRY = 382,
+  TPDF_TYPE_TAR_ENTRY_ERROR = 383,
+  TPDF_TYPE_TAR_ERROR = 384,
+  TPDF_TYPE_TAR_KIND = 385,
+  TPDF_TYPE_TAR_LIMITS = 386,
+  TPDF_TYPE_TAR_WARNING = 387,
+  TPDF_TYPE_ZIP_ARCHIVE = 388,
+  TPDF_TYPE_ZIP_ENTRY = 389,
+  TPDF_TYPE_ZIP_ENTRY_ERROR = 390,
+  TPDF_TYPE_ZIP_ERROR = 391,
+  TPDF_TYPE_ZIP_LIMITS = 392,
+  TPDF_TYPE_ZIP_METHOD = 393,
+  TPDF_TYPE_ZIP_METHOD_FEATURE = 394,
+  TPDF_TYPE_ZIP_ROUTE = 395,
+  TPDF_TYPE_ZIP_WARNING = 396,
+  TPDF_TYPE_BOOK_COST = 397,
+  TPDF_TYPE_BOOK_LAYOUT = 398,
+  TPDF_TYPE_BOOK_OPTION_DEFECT = 399,
+  TPDF_TYPE_EPUB_LIMITS = 400,
+  TPDF_TYPE_EPUB_ROUTING = 401,
+  TPDF_TYPE_SPINE_DEFECT = 402,
+  TPDF_TYPE_NAV_ENTRY = 403,
+  TPDF_TYPE_KEY_DEFECT = 404,
+  TPDF_TYPE_EPUB_OCF_ENCRYPTION = 405,
+  TPDF_TYPE_EPUB_OCF_ITEM = 406,
+  TPDF_TYPE_MIMETYPE_DEFECT = 407,
+  TPDF_TYPE_OBFUSCATED = 408,
+  TPDF_TYPE_OBFUSCATION = 409,
+  TPDF_TYPE_OCF = 410,
+  TPDF_TYPE_OCF_WARNING = 411,
+  TPDF_TYPE_PATH_DEFECT = 412,
+  TPDF_TYPE_RESERVED = 413,
+  TPDF_TYPE_ROOTFILE = 414,
+  TPDF_TYPE_ROOTFILE_REF = 415,
+  TPDF_TYPE_CORE_MEDIA_TYPE = 416,
+  TPDF_TYPE_FALLBACK_DEFECT = 417,
+  TPDF_TYPE_EPUB_PACKAGE_ITEM = 418,
+  TPDF_TYPE_EPUB_PACKAGE_PACKAGE = 419,
+  TPDF_TYPE_EPUB_PACKAGE_PACKAGE_DEFECT = 420,
+  TPDF_TYPE_PACKAGE_VERSION = 421,
+  TPDF_TYPE_PROPERTY = 422,
+  TPDF_TYPE_RENDITION_LAYOUT = 423,
+  TPDF_TYPE_SPINE_ITEM = 424,
+  TPDF_TYPE_FACE_DEFECT = 425,
+  TPDF_TYPE_INSTANCE_ERROR = 426,
+  TPDF_TYPE_WOFF_ERROR = 427,
+  TPDF_TYPE_CHILD = 428,
+  TPDF_TYPE_DOM = 429,
+  TPDF_TYPE_MARKUP_DEFECT = 430,
+  TPDF_TYPE_EPUB_XHTML_NODE = 431,
+  TPDF_TYPE_EPUB_XHTML_VIEWPORT = 432,
+  TPDF_TYPE_TRANSLATION_DEFECT = 433,
+  TPDF_TYPE_XPS_LIMITS = 434,
+  TPDF_TYPE_XPS_ROUTING = 435,
+  TPDF_TYPE_CONTENT_TYPES = 436,
+  TPDF_TYPE_XPS_OPC_ITEM = 437,
+  TPDF_TYPE_XPS_OPC_PACKAGE = 438,
+  TPDF_TYPE_XPS_OPC_PACKAGE_DEFECT = 439,
+  TPDF_TYPE_PACKAGE_PROBLEM = 440,
+  TPDF_TYPE_PART_NAME = 441,
+  TPDF_TYPE_RELATIONSHIP = 442,
 } TpdfTypeNumber;
 
 /* The types that cross inside others alone. */
@@ -458,6 +564,37 @@ typedef TpdfValue TpdfLineSetting;
 typedef TpdfValue TpdfLocated;
 typedef TpdfValue TpdfStructureFault;
 typedef TpdfValue TpdfStructureFaultKind;
+typedef TpdfValue TpdfArchiveWarning;
+typedef TpdfValue TpdfCff2Error;
+typedef TpdfValue TpdfHostRefusal;
+typedef TpdfValue TpdfPageDefect;
+typedef TpdfValue TpdfPageOrigin;
+typedef TpdfValue TpdfResourceName;
+typedef TpdfValue TpdfSvgReadWarning;
+typedef TpdfValue TpdfVariationError;
+typedef TpdfValue TpdfImageDefect;
+typedef TpdfValue TpdfRarEntryError;
+typedef TpdfValue TpdfRarWarning;
+typedef TpdfValue TpdfSevenZipEntryError;
+typedef TpdfValue TpdfSevenZipError;
+typedef TpdfValue TpdfSevenZipWarning;
+typedef TpdfValue TpdfTarKind;
+typedef TpdfValue TpdfTarWarning;
+typedef TpdfValue TpdfZipEntryError;
+typedef TpdfValue TpdfZipMethod;
+typedef TpdfValue TpdfZipWarning;
+typedef TpdfValue TpdfSpineDefect;
+typedef TpdfValue TpdfNavEntry;
+typedef TpdfValue TpdfEpubOcfItem;
+typedef TpdfValue TpdfObfuscated;
+typedef TpdfValue TpdfOcfWarning;
+typedef TpdfValue TpdfRootfileRef;
+typedef TpdfValue TpdfInstanceError;
+typedef TpdfValue TpdfWoffError;
+typedef TpdfValue TpdfChild;
+typedef TpdfValue TpdfXpsOpcItem;
+typedef TpdfValue TpdfXpsOpcPackageDefect;
+typedef TpdfValue TpdfRelationship;
 
 /* ---- BuildInfo.
  * What this build is and what it can do. */
@@ -12655,6 +12792,4406 @@ static inline TpdfStructureFaultKind *tpdf_structure_fault_kind_new_header(const
   tpdf_value_push(of, tpdf_value_new_bytes(id, id_len));
   return of;
 }
+
+/* ---- ArchiveWarning.
+ * What synthesising a document from an archive tolerated (ruling 10). */
+
+typedef enum TpdfArchiveWarningKind {
+  /* What the archive reader tolerated, carried verbatim. */
+  TPDF_ARCHIVE_WARNING_ZIP = 0,
+  /* What the **tar** reader tolerated, carried verbatim (tier 4, W-ARCHIVE milestone 2): a header that did not checksum and ended the walk, a name that is not UTF-8, an archive with no end-of-archive blocks. */
+  TPDF_ARCHIVE_WARNING_TAR = 1,
+  /* What the **7z** reader tolerated, carried verbatim (tier 4, W-ARCHIVE milestone 3): a name that is not valid UTF-16, a header property this build does not act on, an entry the archive recorded no CRC-32 for. */
+  TPDF_ARCHIVE_WARNING_SEVEN_ZIP = 2,
+  /* What the **RAR** reader tolerated, carried verbatim (tier 4, W-ARCHIVE milestone 4): a header that did not checksum and ended the walk, a name that is not UTF-8, an entry with no recorded CRC-32. */
+  TPDF_ARCHIVE_WARNING_RAR = 3,
+  /* An entry that is an image became a placeholder page. **The page count and every page number after it are unchanged**, which is the whole reason the entry was not dropped. */
+  TPDF_ARCHIVE_WARNING_PLACEHOLDER_PAGE = 4,
+  /* The image reached the page and something about it was degraded: a raster short by whole rows, a dropped ancillary chunk, a file that stopped before its end marker. */
+  TPDF_ARCHIVE_WARNING_DEGRADED_IMAGE = 5,
+  /* A `ComicInfo.xml` is present and did not become the document's `/Info` (tier 4, W-ARCHIVE milestone 1). */
+  TPDF_ARCHIVE_WARNING_COMIC_INFO = 6,
+  /* A synthesised **fixed page** is a placeholder rather than the picture the package holds (gap 30, milestone 3). */
+  TPDF_ARCHIVE_WARNING_XPS_PAGE = 7,
+  /* One **element** of a fixed page is not the picture its markup describes (gap 30, milestone 6). */
+  TPDF_ARCHIVE_WARNING_XPS_ELEMENT = 8,
+  /* What OCF 3.3 §4.3.2 tolerated about a book's container (gap 31, milestone 4). */
+  TPDF_ARCHIVE_WARNING_OCF = 9,
+  /* What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package document (gap 31, milestone 4). */
+  TPDF_ARCHIVE_WARNING_PACKAGE = 10,
+  /* A shaped text run could not be written into a page's content stream, so the words it carried are on no page (milestone 6 of `docs/design/shaping.md`). */
+  TPDF_ARCHIVE_WARNING_UNWRITABLE_TEXT_RUN = 11,
+  /* A synthesised **spine page** is a placeholder rather than the chapter it stands for (gap 31, milestone 4). */
+  TPDF_ARCHIVE_WARNING_SPINE_PAGE = 12,
+  /* A §5.6.2 manifest property naming behaviour this build does not have, with the number of manifest items carrying it (gap 31, milestone 4). */
+  TPDF_ARCHIVE_WARNING_UNIMPLEMENTED_FEATURE = 13,
+  /* A number the **caller** passed in `crate::OpenOptions` could not be used, and the default was laid out instead (gap 31, milestone 4). */
+  TPDF_ARCHIVE_WARNING_UNUSABLE_OPTION = 14,
+  /* A font provider was attached **after** the book was paginated (gap 31, milestone 4). */
+  TPDF_ARCHIVE_WARNING_FONTS_ATTACHED_AFTER_PAGINATION = 15,
+  /* A content document's markup could not be read to the end, or had no element in it at all (gap 31, milestone 8). */
+  TPDF_ARCHIVE_WARNING_MARKUP = 16,
+  /* What an SVG content document asked for that this build did not draw (Tier 4's SVG lane, milestone 7). */
+  TPDF_ARCHIVE_WARNING_SVG = 17,
+  /* An `<image>` inside an SVG content document whose reference this build did not resolve into a picture, with the number of them on that page. */
+  TPDF_ARCHIVE_WARNING_SVG_IMAGE_UNRESOLVED = 18,
+  /* An `<img>` in an XHTML content document that **did not become a box on the page**, with the number of them in that document that failed the same way. */
+  TPDF_ARCHIVE_WARNING_IMAGE_NOT_DRAWN = 19,
+  /* A `background-image` (`css-backgrounds-3` §2.2) that did not reach the page: its `url()` named nothing the container holds, or bytes that are no picture this build reads. */
+  TPDF_ARCHIVE_WARNING_BACKGROUND_IMAGE_NOT_DRAWN = 20,
+  /* A `<link rel="stylesheet">`, or an `@import` of one of the document's sheets, that produced no sheet, so the document was set **without rules its author wrote** (tier 5's formats row). */
+  TPDF_ARCHIVE_WARNING_STYLESHEET_UNRESOLVED = 21,
+  /* A stylesheet of the document, linked or a `<style>` element's, past one of the style reader's bounds: longer than one sheet may be, or one that spends what is left of the rules, declarations or tokens a document may have. None of its rules apply. */
+  TPDF_ARCHIVE_WARNING_STYLESHEET_REFUSED = 22,
+  /* A resource the document named outside itself was not taken from the host that answers for them (`crate::OpenOptions::resources`): its bytes were past a bound, or it was one name more than a document may ask for. */
+  TPDF_ARCHIVE_WARNING_HOST_RESOURCE_REFUSED = 23,
+  /* What translating a Markdown or FB2 document into the reader's tree had to do (tier 5's formats rows), with how many times. */
+  TPDF_ARCHIVE_WARNING_TRANSLATION = 24,
+  /* A CSS property this build does not implement, and **how many elements it reached** (gap 31, milestone 8). */
+  TPDF_ARCHIVE_WARNING_UNIMPLEMENTED_PROPERTY = 25,
+  /* What `tinker-pdf-layout` could not honour, deduplicated with a count (gap 31, milestone 8). */
+  TPDF_ARCHIVE_WARNING_LAYOUT = 26,
+  /* Characters that could not be given a code in any font this document carries, and are therefore on no page (gap 31, milestone 8). */
+  TPDF_ARCHIVE_WARNING_UNREPRESENTED_CHARACTERS = 27,
+  /* Characters drawn in a face that has no glyph for them, so the page shows a notdef where the text is (gap 31, milestone 9). */
+  TPDF_ARCHIVE_WARNING_UNCOVERED_CHARACTERS = 28,
+  /* An `@font-face` did not become a usable face, with the family it named and why (gap 31, milestone 9); or a variable face was drawn at its default where a run asked for an instance of it (`crate::epub::typeface::FaceDefect::InstanceRefused`, `crate::epub::typeface::FaceDefect::InstancesSpent`). */
+  TPDF_ARCHIVE_WARNING_FONT_FACE = 29,
+  /* A spine item is EPUB 3.3 §8.2's `pre-paginated` and states no §8.2.2.6 viewport, so its page is the caller's box (gap 31, milestone 12). */
+  TPDF_ARCHIVE_WARNING_FIXED_LAYOUT_WITHOUT_VIEWPORT = 30,
+  /* A pre-paginated content document's content did not fit its initial containing block and was **clipped** (gap 31, milestone 12). */
+  TPDF_ARCHIVE_WARNING_FIXED_LAYOUT_CONTENT_CLIPPED = 31,
+  /* The book has a table of contents and this build could not write it as an outline (gap 31, milestone 8). */
+  TPDF_ARCHIVE_WARNING_OUTLINE_UNWRITABLE = 32,
+  /* Language declarations this build did not carry into the structure tree as `/Lang` (ISO 32000-1 14.9.2), because they are not shaped like a language tag — `en_US`, a stray space, a script name with no language before it. */
+  TPDF_ARCHIVE_WARNING_LANGUAGE_TAG_IGNORED = 33,
+  /* Element names this build wrote as their standard structure type rather than as themselves, because the document's `/RoleMap` (ISO 32000-1 14.7.3) already held `MAX_DICT_ENTRIES` names — the most entries of one dictionary this engine's reader keeps, so a mapping past it would be written and then dropped on read, and its elements would read as types no standard defines. */
+  TPDF_ARCHIVE_WARNING_ELEMENT_NAMES_UNMAPPED = 34,
+} TpdfArchiveWarningKind;
+
+static inline TpdfArchiveWarningKind tpdf_archive_warning_kind(const TpdfArchiveWarning *of) { return (TpdfArchiveWarningKind)tpdf_value_arm(of); }
+
+/* What the archive reader tolerated, carried verbatim. */
+static inline const TpdfZipWarning *tpdf_archive_warning_zip_value(const TpdfArchiveWarning *of) { return (tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_ZIP ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_zip(TpdfZipWarning *value) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* What the **tar** reader tolerated, carried verbatim (tier 4, W-ARCHIVE milestone 2): a header that did not checksum and ended the walk, a name that is not UTF-8, an archive with no end-of-archive blocks. */
+static inline const TpdfTarWarning *tpdf_archive_warning_tar_value(const TpdfArchiveWarning *of) { return (tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_TAR ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_tar(TpdfTarWarning *value) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* What the **7z** reader tolerated, carried verbatim (tier 4, W-ARCHIVE milestone 3): a name that is not valid UTF-16, a header property this build does not act on, an entry the archive recorded no CRC-32 for. */
+static inline const TpdfSevenZipWarning *tpdf_archive_warning_seven_zip_value(const TpdfArchiveWarning *of) { return (tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_SEVEN_ZIP ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_seven_zip(TpdfSevenZipWarning *value) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 2);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* What the **RAR** reader tolerated, carried verbatim (tier 4, W-ARCHIVE milestone 4): a header that did not checksum and ended the walk, a name that is not UTF-8, an entry with no recorded CRC-32. */
+static inline const TpdfRarWarning *tpdf_archive_warning_rar_value(const TpdfArchiveWarning *of) { return (tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_RAR ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_rar(TpdfRarWarning *value) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 3);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* Zero-based page index. */
+static inline uint32_t tpdf_archive_warning_placeholder_page_page(const TpdfArchiveWarning *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_PLACEHOLDER_PAGE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Why. */
+static inline const TpdfPageDefect *tpdf_archive_warning_placeholder_page_defect(const TpdfArchiveWarning *of) { return (tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_PLACEHOLDER_PAGE ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_placeholder_page(uint32_t page, TpdfPageDefect *defect) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 4);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, defect);
+  return of;
+}
+
+/* Zero-based page index. */
+static inline uint32_t tpdf_archive_warning_degraded_image_page(const TpdfArchiveWarning *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_DEGRADED_IMAGE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_degraded_image(uint32_t page) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 5);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  return of;
+}
+
+/* A `ComicInfo.xml` is present and did not become the document's `/Info` (tier 4, W-ARCHIVE milestone 1). */
+static inline int tpdf_archive_warning_comic_info_value(const TpdfArchiveWarning *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_COMIC_INFO ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_comic_info(int value) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 6);
+  tpdf_value_push(of, tpdf_value_new_arm(344, (uint16_t)value));
+  return of;
+}
+
+/* Zero-based page index. */
+static inline uint32_t tpdf_archive_warning_xps_page_page(const TpdfArchiveWarning *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_XPS_PAGE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Why. */
+static inline int tpdf_archive_warning_xps_page_defect(const TpdfArchiveWarning *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_XPS_PAGE ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_xps_page(uint32_t page, int defect) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 7);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, tpdf_value_new_arm(360, (uint16_t)defect));
+  return of;
+}
+
+/* Zero-based page index. */
+static inline uint32_t tpdf_archive_warning_xps_element_page(const TpdfArchiveWarning *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_XPS_ELEMENT ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Why. */
+static inline int tpdf_archive_warning_xps_element_defect(const TpdfArchiveWarning *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_XPS_ELEMENT ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_xps_element(uint32_t page, int defect) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 8);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, tpdf_value_new_arm(359, (uint16_t)defect));
+  return of;
+}
+
+/* What OCF 3.3 §4.3.2 tolerated about a book's container (gap 31, milestone 4). */
+static inline const TpdfOcfWarning *tpdf_archive_warning_ocf_value(const TpdfArchiveWarning *of) { return (tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_OCF ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_ocf(TpdfOcfWarning *value) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 9);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* What EPUB 3.3 §5.5.3.1 and §5.6.1 tolerated about a book's package document (gap 31, milestone 4). */
+static inline int tpdf_archive_warning_package_value(const TpdfArchiveWarning *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_PACKAGE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_package(int value) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 10);
+  tpdf_value_push(of, tpdf_value_new_arm(420, (uint16_t)value));
+  return of;
+}
+
+/* How many shaped runs were refused. */
+static inline uint64_t tpdf_archive_warning_unwritable_text_run_runs(const TpdfArchiveWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_UNWRITABLE_TEXT_RUN ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_unwritable_text_run(uint64_t runs) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 11);
+  tpdf_value_push(of, tpdf_value_new_uint(runs));
+  return of;
+}
+
+/* Zero-based page index. */
+static inline uint32_t tpdf_archive_warning_spine_page_page(const TpdfArchiveWarning *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_SPINE_PAGE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Why. */
+static inline const TpdfSpineDefect *tpdf_archive_warning_spine_page_defect(const TpdfArchiveWarning *of) { return (tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_SPINE_PAGE ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_spine_page(uint32_t page, TpdfSpineDefect *defect) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 12);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, defect);
+  return of;
+}
+
+/* Which property. */
+static inline int tpdf_archive_warning_unimplemented_feature_property(const TpdfArchiveWarning *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_UNIMPLEMENTED_FEATURE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* How many manifest items carry it. */
+static inline uint32_t tpdf_archive_warning_unimplemented_feature_items(const TpdfArchiveWarning *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_UNIMPLEMENTED_FEATURE ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_unimplemented_feature(int property, uint32_t items) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 13);
+  tpdf_value_push(of, tpdf_value_new_arm(422, (uint16_t)property));
+  tpdf_value_push(of, tpdf_value_new_uint(items));
+  return of;
+}
+
+/* A number the **caller** passed in `crate::OpenOptions` could not be used, and the default was laid out instead (gap 31, milestone 4). */
+static inline int tpdf_archive_warning_unusable_option_value(const TpdfArchiveWarning *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_UNUSABLE_OPTION ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_unusable_option(int value) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 14);
+  tpdf_value_push(of, tpdf_value_new_arm(399, (uint16_t)value));
+  return of;
+}
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_fonts_attached_after_pagination(void) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 15);
+  return of;
+}
+
+/* The container path of the content document. */
+static inline const char *tpdf_archive_warning_markup_item(const TpdfArchiveWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_MARKUP ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* Which failure. */
+static inline int tpdf_archive_warning_markup_defect(const TpdfArchiveWarning *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_MARKUP ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_markup(const char *item, int defect) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 16);
+  tpdf_value_push(of, tpdf_value_new_text(item, strlen(item)));
+  tpdf_value_push(of, tpdf_value_new_arm(430, (uint16_t)defect));
+  return of;
+}
+
+/* The container path of the SVG content document. */
+static inline const char *tpdf_archive_warning_svg_item(const TpdfArchiveWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_SVG ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* What it asked for. */
+static inline const TpdfSvgReadWarning *tpdf_archive_warning_svg_warning(const TpdfArchiveWarning *of) { return (tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_SVG ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_svg(const char *item, TpdfSvgReadWarning *warning) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 17);
+  tpdf_value_push(of, tpdf_value_new_text(item, strlen(item)));
+  tpdf_value_push(of, warning);
+  return of;
+}
+
+/* The container path of the SVG content document. */
+static inline const char *tpdf_archive_warning_svg_image_unresolved_item(const TpdfArchiveWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_SVG_IMAGE_UNRESOLVED ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* How many references on that page did not resolve. */
+static inline uint64_t tpdf_archive_warning_svg_image_unresolved_images(const TpdfArchiveWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_SVG_IMAGE_UNRESOLVED ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_svg_image_unresolved(const char *item, uint64_t images) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 18);
+  tpdf_value_push(of, tpdf_value_new_text(item, strlen(item)));
+  tpdf_value_push(of, tpdf_value_new_uint(images));
+  return of;
+}
+
+/* The container path of the content document the `<img>` is in. */
+static inline const char *tpdf_archive_warning_image_not_drawn_item(const TpdfArchiveWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_IMAGE_NOT_DRAWN ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* Why it did not reach the page. */
+static inline const TpdfImageDefect *tpdf_archive_warning_image_not_drawn_defect(const TpdfArchiveWarning *of) { return (tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_IMAGE_NOT_DRAWN ? tpdf_value_at(of, 1) : NULL); }
+
+/* How many `<img>` elements in that document failed that way. */
+static inline uint64_t tpdf_archive_warning_image_not_drawn_images(const TpdfArchiveWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_IMAGE_NOT_DRAWN ? tpdf_value_at(of, 2) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_image_not_drawn(const char *item, TpdfImageDefect *defect, uint64_t images) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 19);
+  tpdf_value_push(of, tpdf_value_new_text(item, strlen(item)));
+  tpdf_value_push(of, defect);
+  tpdf_value_push(of, tpdf_value_new_uint(images));
+  return of;
+}
+
+/* The content document whose boxes asked for the image. */
+static inline const char *tpdf_archive_warning_background_image_not_drawn_item(const TpdfArchiveWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_BACKGROUND_IMAGE_NOT_DRAWN ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* Why it did not reach the page. */
+static inline const TpdfImageDefect *tpdf_archive_warning_background_image_not_drawn_defect(const TpdfArchiveWarning *of) { return (tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_BACKGROUND_IMAGE_NOT_DRAWN ? tpdf_value_at(of, 1) : NULL); }
+
+/* How many elements in that document asked for an image that failed that way. */
+static inline uint64_t tpdf_archive_warning_background_image_not_drawn_elements(const TpdfArchiveWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_BACKGROUND_IMAGE_NOT_DRAWN ? tpdf_value_at(of, 2) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_background_image_not_drawn(const char *item, TpdfImageDefect *defect, uint64_t elements) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 20);
+  tpdf_value_push(of, tpdf_value_new_text(item, strlen(item)));
+  tpdf_value_push(of, defect);
+  tpdf_value_push(of, tpdf_value_new_uint(elements));
+  return of;
+}
+
+/* The content document that links the sheets. */
+static inline const char *tpdf_archive_warning_stylesheet_unresolved_item(const TpdfArchiveWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_STYLESHEET_UNRESOLVED ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* How many of its `<link>` elements and `@import`s did not resolve. */
+static inline uint64_t tpdf_archive_warning_stylesheet_unresolved_sheets(const TpdfArchiveWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_STYLESHEET_UNRESOLVED ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_stylesheet_unresolved(const char *item, uint64_t sheets) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 21);
+  tpdf_value_push(of, tpdf_value_new_text(item, strlen(item)));
+  tpdf_value_push(of, tpdf_value_new_uint(sheets));
+  return of;
+}
+
+/* The content document whose sheets they are. */
+static inline const char *tpdf_archive_warning_stylesheet_refused_item(const TpdfArchiveWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_STYLESHEET_REFUSED ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* How many of them were refused. */
+static inline uint64_t tpdf_archive_warning_stylesheet_refused_sheets(const TpdfArchiveWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_STYLESHEET_REFUSED ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_stylesheet_refused(const char *item, uint64_t sheets) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 22);
+  tpdf_value_push(of, tpdf_value_new_text(item, strlen(item)));
+  tpdf_value_push(of, tpdf_value_new_uint(sheets));
+  return of;
+}
+
+/* The name the host was asked for, or would have been. */
+static inline const TpdfResourceName *tpdf_archive_warning_host_resource_refused_name(const TpdfArchiveWarning *of) { return (tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_HOST_RESOURCE_REFUSED ? tpdf_value_at(of, 0) : NULL); }
+
+/* Why it was not taken. */
+static inline const TpdfHostRefusal *tpdf_archive_warning_host_resource_refused_refusal(const TpdfArchiveWarning *of) { return (tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_HOST_RESOURCE_REFUSED ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_host_resource_refused(TpdfResourceName *name, TpdfHostRefusal *refusal) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 23);
+  tpdf_value_push(of, name);
+  tpdf_value_push(of, refusal);
+  return of;
+}
+
+/* The document translated (empty for one opened from bytes alone). */
+static inline const char *tpdf_archive_warning_translation_item(const TpdfArchiveWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_TRANSLATION ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* What was done. */
+static inline int tpdf_archive_warning_translation_defect(const TpdfArchiveWarning *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_TRANSLATION ? tpdf_value_at(of, 1) : NULL)); }
+
+/* How many times. */
+static inline uint64_t tpdf_archive_warning_translation_count(const TpdfArchiveWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_TRANSLATION ? tpdf_value_at(of, 2) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_translation(const char *item, int defect, uint64_t count) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 24);
+  tpdf_value_push(of, tpdf_value_new_text(item, strlen(item)));
+  tpdf_value_push(of, tpdf_value_new_arm(433, (uint16_t)defect));
+  tpdf_value_push(of, tpdf_value_new_uint(count));
+  return of;
+}
+
+/* The property's name, as a specification spells it. */
+static inline const char *tpdf_archive_warning_unimplemented_property_property(const TpdfArchiveWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_UNIMPLEMENTED_PROPERTY ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* How many elements it reached. */
+static inline uint64_t tpdf_archive_warning_unimplemented_property_elements(const TpdfArchiveWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_UNIMPLEMENTED_PROPERTY ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_unimplemented_property(const char *property, uint64_t elements) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 25);
+  tpdf_value_push(of, tpdf_value_new_text(property, strlen(property)));
+  tpdf_value_push(of, tpdf_value_new_uint(elements));
+  return of;
+}
+
+/* Which one. */
+static inline int tpdf_archive_warning_layout_warning(const TpdfArchiveWarning *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_LAYOUT ? tpdf_value_at(of, 0) : NULL)); }
+
+/* How many times it fired. */
+static inline uint64_t tpdf_archive_warning_layout_count(const TpdfArchiveWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_LAYOUT ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_layout(int warning, uint64_t count) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 26);
+  tpdf_value_push(of, tpdf_value_new_arm(340, (uint16_t)warning));
+  tpdf_value_push(of, tpdf_value_new_uint(count));
+  return of;
+}
+
+/* How many characters. */
+static inline uint64_t tpdf_archive_warning_unrepresented_characters_characters(const TpdfArchiveWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_UNREPRESENTED_CHARACTERS ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_unrepresented_characters(uint64_t characters) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 27);
+  tpdf_value_push(of, tpdf_value_new_uint(characters));
+  return of;
+}
+
+/* How many characters. */
+static inline uint64_t tpdf_archive_warning_uncovered_characters_characters(const TpdfArchiveWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_UNCOVERED_CHARACTERS ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_uncovered_characters(uint64_t characters) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 28);
+  tpdf_value_push(of, tpdf_value_new_uint(characters));
+  return of;
+}
+
+/* The `font-family` the rule declared, as the sheet wrote it. */
+static inline const char *tpdf_archive_warning_font_face_family(const TpdfArchiveWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_FONT_FACE ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* Why no face came of it. */
+static inline const TpdfFaceDefect *tpdf_archive_warning_font_face_defect(const TpdfArchiveWarning *of) { return (tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_FONT_FACE ? tpdf_value_at(of, 1) : NULL); }
+
+/* How many rules met this; for an instance, how many of the locations runs asked for. */
+static inline uint64_t tpdf_archive_warning_font_face_rules(const TpdfArchiveWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_FONT_FACE ? tpdf_value_at(of, 2) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_font_face(const char *family, TpdfFaceDefect *defect, uint64_t rules) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 29);
+  tpdf_value_push(of, tpdf_value_new_text(family, strlen(family)));
+  tpdf_value_push(of, defect);
+  tpdf_value_push(of, tpdf_value_new_uint(rules));
+  return of;
+}
+
+/* The container path of the content document. */
+static inline const char *tpdf_archive_warning_fixed_layout_without_viewport_item(const TpdfArchiveWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_FIXED_LAYOUT_WITHOUT_VIEWPORT ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_fixed_layout_without_viewport(const char *item) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 30);
+  tpdf_value_push(of, tpdf_value_new_text(item, strlen(item)));
+  return of;
+}
+
+/* The container path of the content document. */
+static inline const char *tpdf_archive_warning_fixed_layout_content_clipped_item(const TpdfArchiveWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_FIXED_LAYOUT_CONTENT_CLIPPED ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* How many characters did not fit. */
+static inline uint64_t tpdf_archive_warning_fixed_layout_content_clipped_characters(const TpdfArchiveWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_FIXED_LAYOUT_CONTENT_CLIPPED ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_fixed_layout_content_clipped(const char *item, uint64_t characters) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 31);
+  tpdf_value_push(of, tpdf_value_new_text(item, strlen(item)));
+  tpdf_value_push(of, tpdf_value_new_uint(characters));
+  return of;
+}
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_outline_unwritable(void) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 32);
+  return of;
+}
+
+/* The container path of the content document, or of the package document for its `dc:language`. */
+static inline const char *tpdf_archive_warning_language_tag_ignored_item(const TpdfArchiveWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_LANGUAGE_TAG_IGNORED ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* How many declarations were not written. */
+static inline uint64_t tpdf_archive_warning_language_tag_ignored_tags(const TpdfArchiveWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_LANGUAGE_TAG_IGNORED ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_language_tag_ignored(const char *item, uint64_t tags) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 33);
+  tpdf_value_push(of, tpdf_value_new_text(item, strlen(item)));
+  tpdf_value_push(of, tpdf_value_new_uint(tags));
+  return of;
+}
+
+/* The container path of the content document. */
+static inline const char *tpdf_archive_warning_element_names_unmapped_item(const TpdfArchiveWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_ELEMENT_NAMES_UNMAPPED ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* How many distinct element names were written as their standard type. */
+static inline uint64_t tpdf_archive_warning_element_names_unmapped_names(const TpdfArchiveWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_ELEMENT_NAMES_UNMAPPED ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_element_names_unmapped(const char *item, uint64_t names) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 34);
+  tpdf_value_push(of, tpdf_value_new_text(item, strlen(item)));
+  tpdf_value_push(of, tpdf_value_new_uint(names));
+  return of;
+}
+
+/* ---- BoxLayoutLimits.
+ * Resource ceilings. */
+
+/* Box tree depth. See `limits::MAX_BOX_DEPTH`. */
+static inline uint64_t tpdf_box_layout_limits_max_depth(const TpdfBoxLayoutLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Boxes across the book. See `limits::MAX_BOX_TREE_NODES`. */
+static inline uint64_t tpdf_box_layout_limits_max_boxes(const TpdfBoxLayoutLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Break opportunities across the book. See `limits::MAX_LINE_BREAK_WORK`. */
+static inline uint64_t tpdf_box_layout_limits_max_break_work(const TpdfBoxLayoutLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* Float examinations across the book. See `limits::MAX_LAYOUT_WORK`. */
+static inline uint64_t tpdf_box_layout_limits_max_layout_work(const TpdfBoxLayoutLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* Pages. See `limits::MAX_LAYOUT_PAGES`. */
+static inline uint64_t tpdf_box_layout_limits_max_pages(const TpdfBoxLayoutLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+static inline TpdfBoxLayoutLimits *tpdf_box_layout_limits_new(uint64_t max_depth, uint64_t max_boxes, uint64_t max_break_work, uint64_t max_layout_work, uint64_t max_pages) {
+  TpdfBoxLayoutLimits *of = tpdf_value_new_record(339, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(max_depth));
+  tpdf_value_push(of, tpdf_value_new_uint(max_boxes));
+  tpdf_value_push(of, tpdf_value_new_uint(max_break_work));
+  tpdf_value_push(of, tpdf_value_new_uint(max_layout_work));
+  tpdf_value_push(of, tpdf_value_new_uint(max_pages));
+  return of;
+}
+static inline void tpdf_box_layout_limits_set_max_depth(TpdfBoxLayoutLimits *of, uint64_t max_depth) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_depth)); }
+static inline void tpdf_box_layout_limits_set_max_boxes(TpdfBoxLayoutLimits *of, uint64_t max_boxes) { tpdf_value_set(of, 1, tpdf_value_new_uint(max_boxes)); }
+static inline void tpdf_box_layout_limits_set_max_break_work(TpdfBoxLayoutLimits *of, uint64_t max_break_work) { tpdf_value_set(of, 2, tpdf_value_new_uint(max_break_work)); }
+static inline void tpdf_box_layout_limits_set_max_layout_work(TpdfBoxLayoutLimits *of, uint64_t max_layout_work) { tpdf_value_set(of, 3, tpdf_value_new_uint(max_layout_work)); }
+static inline void tpdf_box_layout_limits_set_max_pages(TpdfBoxLayoutLimits *of, uint64_t max_pages) { tpdf_value_set(of, 4, tpdf_value_new_uint(max_pages)); }
+
+/* ---- BoxLayoutWarning.
+ * What this crate could not honour, said out loud. */
+
+typedef enum TpdfBoxLayoutWarningKind {
+  /* A float whose box did not fit the page it began on and was broken across the boundary. Milestone 10. */
+  TPDF_BOX_LAYOUT_WARNING_FLOAT_BROKEN_ACROSS_PAGES = 0,
+  /* An absolutely positioned or fixed box written inside a line, placed at the top left of its inline formatting context where an inset pair leaves it at its static position. */
+  TPDF_BOX_LAYOUT_WARNING_POSITIONED_IN_LINE = 1,
+  /* A line whose content does not fit and had nowhere to break — the word is longer than the line and `overflow-wrap` is `normal`, which is what the specification says to do and is still worth reporting. */
+  TPDF_BOX_LAYOUT_WARNING_LINE_OVERFLOWED = 2,
+  /* A block taller than a whole page, which had to be broken somewhere no rule permits. CSS 2.2 §13.3.3's own escape: *"if the above does not provide enough break points, rules B and D are dropped"*, and then A and C. */
+  TPDF_BOX_LAYOUT_WARNING_BREAK_FORCED_PAST_THE_RULES = 3,
+  /* Content that did not fit the width and was drawn outside the page box. */
+  TPDF_BOX_LAYOUT_WARNING_CONTENT_OVERFLOWED_PAGE = 4,
+  /* An element inside a formula that floats or is positioned absolutely, laid out in its place in the formula. */
+  TPDF_BOX_LAYOUT_WARNING_OUT_OF_FLOW_IN_FORMULA = 5,
+  /* A formula's `menclose`, or one of MathML 3's elementary mathematics elements, set as a row of what it holds: its characters are drawn, and the lines it would draw round them are not. MathML Core has neither. Counted per element. */
+  TPDF_BOX_LAYOUT_WARNING_NOTATION_NOT_DRAWN = 6,
+  /* An operator of a formula drawn shorter than what it stands beside, since what builds it at that size is more than `limits::MAX_MATH_ASSEMBLY_GLYPHS` glyphs. Counted per operator. */
+  TPDF_BOX_LAYOUT_WARNING_OPERATOR_PARTS_CAPPED = 7,
+  /* A table row taller than a whole page, drawn past the page bottom. Milestone 11. */
+  TPDF_BOX_LAYOUT_WARNING_TABLE_ROW_TALLER_THAN_PAGE = 8,
+  /* A table cell whose `rowspan` reaches past the last row of its row group, clamped to it. CSS 2.2 §17.5: *"the cell is clamped so that it does not extend beyond the last row"*. */
+  TPDF_BOX_LAYOUT_WARNING_ROWSPAN_PAST_THE_ROW_GROUP = 9,
+  /* A flex line taller than a whole page, drawn past the page bottom. */
+  TPDF_BOX_LAYOUT_WARNING_FLEX_LINE_TALLER_THAN_PAGE = 10,
+  /* A `max-height` shorter than the content, which did **not** shorten the box. CSS 2.2 §10.7. */
+  TPDF_BOX_LAYOUT_WARNING_MAX_HEIGHT_AS_AUTO = 11,
+  /* A column of a multi-column container that is taller than a page. */
+  TPDF_BOX_LAYOUT_WARNING_COLUMN_TALLER_THAN_PAGE = 12,
+  /* `column-span: all` on a box **below** a multi-column container's own children, laid out in its column. */
+  TPDF_BOX_LAYOUT_WARNING_COLUMN_SPAN_AS_NONE = 13,
+  /* A `table-column` or `table-column-group` with a background **image**, which is not painted. Its background colour is §17.5.1's layer and is painted under each cell that originates in it; its borders are resolved with the cells' in the collapsing model and ignored in the separated one, which is §17.6.1's own rule. The image would be positioned against the column's whole box while painted only over its cells, which is a second geometry this build does not carry. */
+  TPDF_BOX_LAYOUT_WARNING_COLUMN_BOX_NOT_PAINTED = 14,
+  /* A page that a table goes on to without its header, or one that it goes on from without its footer, though `break-inside: avoid` on that row group asks for it on each page (`css-tables-3` §6.2): it is higher than a quarter of the page, or a row of the table holds a box too high to stand beside the two. Counted per page that such a table goes on to. */
+  TPDF_BOX_LAYOUT_WARNING_TABLE_HEADER_NOT_REPEATED = 15,
+  /* A page break asked for between two rows of a table that a cell spans, which was not made: the page would cut the cell. Counted per place. */
+  TPDF_BOX_LAYOUT_WARNING_BREAK_ACROSS_A_ROWSPAN = 16,
+} TpdfBoxLayoutWarningKind;
+
+/* ---- Cff2Error.
+ * Why a CFF2 table, or one of its glyphs, was refused. */
+
+typedef enum TpdfCff2ErrorKind {
+  /* The header is cut short. */
+  TPDF_CFF2_ERROR_HEADER = 0,
+  /* A major version other than 2. */
+  TPDF_CFF2_ERROR_VERSION = 1,
+  /* The Top DICT runs past the table. */
+  TPDF_CFF2_ERROR_TOP_DICT = 2,
+  /* The Top DICT names no CharStrings INDEX. */
+  TPDF_CFF2_ERROR_NO_CHAR_STRINGS = 3,
+  /* The Top DICT names no Font DICT INDEX, or the INDEX is empty. */
+  TPDF_CFF2_ERROR_NO_FONT_DICTS = 4,
+  /* An INDEX runs past the table. */
+  TPDF_CFF2_ERROR_INDEX = 5,
+  /* An INDEX counts more than 65 536 entries. */
+  TPDF_CFF2_ERROR_INDEX_COUNT = 6,
+  /* A Font DICT's Private DICT runs past the table. */
+  TPDF_CFF2_ERROR_PRIVATE_DICT = 7,
+  /* The Private DICTs together read more bytes than the table holds. */
+  TPDF_CFF2_ERROR_PRIVATE_DICTS_OVERLAP = 8,
+  /* An FDSelect of a format the chapter does not define, cut short, out of order, or covering fewer glyphs than there are. */
+  TPDF_CFF2_ERROR_FD_SELECT = 9,
+  /* A glyph whose FDSelect entry names a Font DICT past the INDEX. */
+  TPDF_CFF2_ERROR_FONT_DICT = 10,
+  /* The variation store runs past the table, or is refused. */
+  TPDF_CFF2_ERROR_VARIATION_STORE = 11,
+  /* A glyph past the CharStrings INDEX. */
+  TPDF_CFF2_ERROR_NO_SUCH_GLYPH = 12,
+  /* A charstring spent the operation budget. */
+  TPDF_CFF2_ERROR_BUDGET = 13,
+  /* Subroutines nested past ten levels. */
+  TPDF_CFF2_ERROR_SUBROUTINE_DEPTH = 14,
+  /* More than 513 operands on the stack. */
+  TPDF_CFF2_ERROR_STACK_OVERFLOW = 15,
+  /* A `blend` whose operands are fewer than `n + n·k + 1`, or whose `n` is not a whole number. */
+  TPDF_CFF2_ERROR_BLEND_OPERANDS = 16,
+  /* `blend` or `vsindex` in a table with no variation store. */
+  TPDF_CFF2_ERROR_NO_VARIATION_STORE = 17,
+  /* `vsindex` naming item variation data the store does not have. */
+  TPDF_CFF2_ERROR_VSINDEX_RANGE = 18,
+  /* `vsindex` after a `blend`, or given twice. */
+  TPDF_CFF2_ERROR_VSINDEX_MISPLACED = 19,
+  /* `vsindex` with no operand. */
+  TPDF_CFF2_ERROR_VSINDEX_OPERAND = 20,
+} TpdfCff2ErrorKind;
+
+static inline TpdfCff2ErrorKind tpdf_cff2_error_kind(const TpdfCff2Error *of) { return (TpdfCff2ErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfCff2Error *tpdf_cff2_error_new_header(void) {
+  TpdfCff2Error *of = tpdf_value_new_record(341, 0);
+  return of;
+}
+
+/* The major version. */
+static inline uint8_t tpdf_cff2_error_version_major(const TpdfCff2Error *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_CFF2_ERROR_VERSION ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The minor version. */
+static inline uint8_t tpdf_cff2_error_version_minor(const TpdfCff2Error *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_CFF2_ERROR_VERSION ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfCff2Error *tpdf_cff2_error_new_version(uint8_t major, uint8_t minor) {
+  TpdfCff2Error *of = tpdf_value_new_record(341, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(major));
+  tpdf_value_push(of, tpdf_value_new_uint(minor));
+  return of;
+}
+
+static inline TpdfCff2Error *tpdf_cff2_error_new_top_dict(void) {
+  TpdfCff2Error *of = tpdf_value_new_record(341, 2);
+  return of;
+}
+
+static inline TpdfCff2Error *tpdf_cff2_error_new_no_char_strings(void) {
+  TpdfCff2Error *of = tpdf_value_new_record(341, 3);
+  return of;
+}
+
+static inline TpdfCff2Error *tpdf_cff2_error_new_no_font_dicts(void) {
+  TpdfCff2Error *of = tpdf_value_new_record(341, 4);
+  return of;
+}
+
+/* Which. */
+static inline int tpdf_cff2_error_index_which(const TpdfCff2Error *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_CFF2_ERROR_INDEX ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfCff2Error *tpdf_cff2_error_new_index(int which) {
+  TpdfCff2Error *of = tpdf_value_new_record(341, 5);
+  tpdf_value_push(of, tpdf_value_new_arm(342, (uint16_t)which));
+  return of;
+}
+
+/* Which. */
+static inline int tpdf_cff2_error_index_count_which(const TpdfCff2Error *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_CFF2_ERROR_INDEX_COUNT ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The count it declares. */
+static inline uint32_t tpdf_cff2_error_index_count_count(const TpdfCff2Error *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_CFF2_ERROR_INDEX_COUNT ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfCff2Error *tpdf_cff2_error_new_index_count(int which, uint32_t count) {
+  TpdfCff2Error *of = tpdf_value_new_record(341, 6);
+  tpdf_value_push(of, tpdf_value_new_arm(342, (uint16_t)which));
+  tpdf_value_push(of, tpdf_value_new_uint(count));
+  return of;
+}
+
+/* The Font DICT, by index. */
+static inline uint16_t tpdf_cff2_error_private_dict_font_dict(const TpdfCff2Error *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_CFF2_ERROR_PRIVATE_DICT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfCff2Error *tpdf_cff2_error_new_private_dict(uint16_t font_dict) {
+  TpdfCff2Error *of = tpdf_value_new_record(341, 7);
+  tpdf_value_push(of, tpdf_value_new_uint(font_dict));
+  return of;
+}
+
+static inline TpdfCff2Error *tpdf_cff2_error_new_private_dicts_overlap(void) {
+  TpdfCff2Error *of = tpdf_value_new_record(341, 8);
+  return of;
+}
+
+static inline TpdfCff2Error *tpdf_cff2_error_new_fd_select(void) {
+  TpdfCff2Error *of = tpdf_value_new_record(341, 9);
+  return of;
+}
+
+/* The glyph. */
+static inline uint16_t tpdf_cff2_error_font_dict_glyph(const TpdfCff2Error *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_CFF2_ERROR_FONT_DICT ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The Font DICT it names. */
+static inline uint16_t tpdf_cff2_error_font_dict_font_dict(const TpdfCff2Error *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_CFF2_ERROR_FONT_DICT ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfCff2Error *tpdf_cff2_error_new_font_dict(uint16_t glyph, uint16_t font_dict) {
+  TpdfCff2Error *of = tpdf_value_new_record(341, 10);
+  tpdf_value_push(of, tpdf_value_new_uint(glyph));
+  tpdf_value_push(of, tpdf_value_new_uint(font_dict));
+  return of;
+}
+
+/* The variation store runs past the table, or is refused. */
+static inline const TpdfVariationError *tpdf_cff2_error_variation_store_value(const TpdfCff2Error *of) { return (tpdf_value_arm(of) == TPDF_CFF2_ERROR_VARIATION_STORE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfCff2Error *tpdf_cff2_error_new_variation_store(TpdfVariationError *value) {
+  TpdfCff2Error *of = tpdf_value_new_record(341, 11);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The glyph. */
+static inline uint16_t tpdf_cff2_error_no_such_glyph_glyph(const TpdfCff2Error *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_CFF2_ERROR_NO_SUCH_GLYPH ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfCff2Error *tpdf_cff2_error_new_no_such_glyph(uint16_t glyph) {
+  TpdfCff2Error *of = tpdf_value_new_record(341, 12);
+  tpdf_value_push(of, tpdf_value_new_uint(glyph));
+  return of;
+}
+
+static inline TpdfCff2Error *tpdf_cff2_error_new_budget(void) {
+  TpdfCff2Error *of = tpdf_value_new_record(341, 13);
+  return of;
+}
+
+static inline TpdfCff2Error *tpdf_cff2_error_new_subroutine_depth(void) {
+  TpdfCff2Error *of = tpdf_value_new_record(341, 14);
+  return of;
+}
+
+static inline TpdfCff2Error *tpdf_cff2_error_new_stack_overflow(void) {
+  TpdfCff2Error *of = tpdf_value_new_record(341, 15);
+  return of;
+}
+
+static inline TpdfCff2Error *tpdf_cff2_error_new_blend_operands(void) {
+  TpdfCff2Error *of = tpdf_value_new_record(341, 16);
+  return of;
+}
+
+static inline TpdfCff2Error *tpdf_cff2_error_new_no_variation_store(void) {
+  TpdfCff2Error *of = tpdf_value_new_record(341, 17);
+  return of;
+}
+
+static inline TpdfCff2Error *tpdf_cff2_error_new_vsindex_range(void) {
+  TpdfCff2Error *of = tpdf_value_new_record(341, 18);
+  return of;
+}
+
+static inline TpdfCff2Error *tpdf_cff2_error_new_vsindex_misplaced(void) {
+  TpdfCff2Error *of = tpdf_value_new_record(341, 19);
+  return of;
+}
+
+static inline TpdfCff2Error *tpdf_cff2_error_new_vsindex_operand(void) {
+  TpdfCff2Error *of = tpdf_value_new_record(341, 20);
+  return of;
+}
+
+/* ---- Cff2Index.
+ * Which INDEX of a CFF2 table a refusal names. */
+
+typedef enum TpdfCff2IndexKind {
+  /* The CharStrings INDEX. */
+  TPDF_CFF2_INDEX_CHAR_STRINGS = 0,
+  /* The Global Subr INDEX. */
+  TPDF_CFF2_INDEX_GLOBAL_SUBRS = 1,
+  /* The Font DICT INDEX. */
+  TPDF_CFF2_INDEX_FONT_DICTS = 2,
+  /* A Private DICT's Local Subr INDEX. */
+  TPDF_CFF2_INDEX_LOCAL_SUBRS = 3,
+} TpdfCff2IndexKind;
+
+/* ---- ComicInfoDefect.
+ * Why a `ComicInfo.xml` that is present did not become metadata. */
+
+typedef enum TpdfComicInfoDefectKind {
+  /* Past `MAX_COMIC_INFO_BYTES`, so the parse was never attempted. */
+  TPDF_COMIC_INFO_DEFECT_TOO_LARGE = 0,
+  /* The container would not hand the entry's bytes over: encrypted, a checksum failure, a compression method not read here, a tar entry that is not a file. */
+  TPDF_COMIC_INFO_DEFECT_ENTRY_REFUSED = 1,
+  /* Markup that is not well formed, an encoding that will not decode, a document type declaration, or one of `tinker-pdf-xml`'s four caps. */
+  TPDF_COMIC_INFO_DEFECT_UNREADABLE = 2,
+  /* Well-formed markup whose root element is not `ComicInfo`. */
+  TPDF_COMIC_INFO_DEFECT_NOT_COMIC_INFO = 3,
+} TpdfComicInfoDefectKind;
+
+/* ---- Container.
+ * A container format recognised at the head of a file. */
+
+typedef enum TpdfContainerKind {
+  /* `PK\x03\x04` — a ZIP local file header, which is what a CBZ is. */
+  TPDF_CONTAINER_ZIP = 0,
+  /* `Rar!\x1A\x07` — RAR, which a CBR is. Not read here. */
+  TPDF_CONTAINER_RAR = 1,
+  /* `7z\xBC\xAF\x27\x1C` — 7z, which a CB7 is. Read since tier 4, through `tinker_pdf_archive::sevenz`. */
+  TPDF_CONTAINER_SEVEN_ZIP = 2,
+  /* POSIX `ustar` — tar, which a CBT is. Read since tier 4, through `tinker_pdf_archive::tar`. */
+  TPDF_CONTAINER_TAR = 3,
+} TpdfContainerKind;
+
+/* ---- CssLimits.
+ * Resource ceilings, defaulting to the constants in `limits`. */
+
+/* One stylesheet's source. See `limits::MAX_CSS_BYTES`. */
+static inline uint64_t tpdf_css_limits_max_bytes(const TpdfCssLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Tokens across the book. See `limits::MAX_CSS_TOKENS`. */
+static inline uint64_t tpdf_css_limits_max_tokens(const TpdfCssLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Qualified rules across the book. See `limits::MAX_CSS_RULES`. */
+static inline uint64_t tpdf_css_limits_max_rules(const TpdfCssLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* Declarations across the book. See `limits::MAX_CSS_DECLARATIONS`. */
+static inline uint64_t tpdf_css_limits_max_declarations(const TpdfCssLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* Compounds in one complex selector. See `limits::MAX_CSS_SELECTOR_PARTS`. */
+static inline uint64_t tpdf_css_limits_max_selector_parts(const TpdfCssLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+/* `@import` nesting. See `limits::MAX_CSS_IMPORT_DEPTH`. */
+static inline uint64_t tpdf_css_limits_max_import_depth(const TpdfCssLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 5)); }
+
+/* Elements in one cascade pass. See `limits::MAX_DOM_NODES`. */
+static inline uint64_t tpdf_css_limits_max_elements(const TpdfCssLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 6)); }
+
+/* Compound-against-element tests across the book. See `limits::MAX_SELECTOR_MATCHES`. */
+static inline uint64_t tpdf_css_limits_max_matches(const TpdfCssLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 7)); }
+
+static inline TpdfCssLimits *tpdf_css_limits_new(uint64_t max_bytes, uint64_t max_tokens, uint64_t max_rules, uint64_t max_declarations, uint64_t max_selector_parts, uint64_t max_import_depth, uint64_t max_elements, uint64_t max_matches) {
+  TpdfCssLimits *of = tpdf_value_new_record(346, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(max_bytes));
+  tpdf_value_push(of, tpdf_value_new_uint(max_tokens));
+  tpdf_value_push(of, tpdf_value_new_uint(max_rules));
+  tpdf_value_push(of, tpdf_value_new_uint(max_declarations));
+  tpdf_value_push(of, tpdf_value_new_uint(max_selector_parts));
+  tpdf_value_push(of, tpdf_value_new_uint(max_import_depth));
+  tpdf_value_push(of, tpdf_value_new_uint(max_elements));
+  tpdf_value_push(of, tpdf_value_new_uint(max_matches));
+  return of;
+}
+static inline void tpdf_css_limits_set_max_bytes(TpdfCssLimits *of, uint64_t max_bytes) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_bytes)); }
+static inline void tpdf_css_limits_set_max_tokens(TpdfCssLimits *of, uint64_t max_tokens) { tpdf_value_set(of, 1, tpdf_value_new_uint(max_tokens)); }
+static inline void tpdf_css_limits_set_max_rules(TpdfCssLimits *of, uint64_t max_rules) { tpdf_value_set(of, 2, tpdf_value_new_uint(max_rules)); }
+static inline void tpdf_css_limits_set_max_declarations(TpdfCssLimits *of, uint64_t max_declarations) { tpdf_value_set(of, 3, tpdf_value_new_uint(max_declarations)); }
+static inline void tpdf_css_limits_set_max_selector_parts(TpdfCssLimits *of, uint64_t max_selector_parts) { tpdf_value_set(of, 4, tpdf_value_new_uint(max_selector_parts)); }
+static inline void tpdf_css_limits_set_max_import_depth(TpdfCssLimits *of, uint64_t max_import_depth) { tpdf_value_set(of, 5, tpdf_value_new_uint(max_import_depth)); }
+static inline void tpdf_css_limits_set_max_elements(TpdfCssLimits *of, uint64_t max_elements) { tpdf_value_set(of, 6, tpdf_value_new_uint(max_elements)); }
+static inline void tpdf_css_limits_set_max_matches(TpdfCssLimits *of, uint64_t max_matches) { tpdf_value_set(of, 7, tpdf_value_new_uint(max_matches)); }
+
+/* ---- Dialect.
+ * Which spelling of the one vocabulary a package used. */
+
+typedef enum TpdfDialectKind {
+  /* `http://schemas.microsoft.com/xps/2005/06`. */
+  TPDF_DIALECT_XPS1 = 0,
+  /* `http://schemas.openxps.org/oxps/v1.0`. */
+  TPDF_DIALECT_OPEN_XPS = 1,
+} TpdfDialectKind;
+
+/* ---- HostRefusal.
+ * Why a resource a document named was not taken from its host. */
+
+typedef enum TpdfHostRefusalKind {
+  /* The host answered with more than `tinker_pdf_zip::limits::MAX_ZIP_ENTRY_BYTES`. */
+  TPDF_HOST_REFUSAL_TOO_LARGE = 0,
+  /* The bytes would have taken all the document holds of its host past `tinker_pdf_zip::limits::MAX_ZIP_INFLATED`. */
+  TPDF_HOST_REFUSAL_BUDGET_SPENT = 1,
+  /* The document had asked for `tinker_pdf_zip::limits::MAX_ZIP_ENTRIES` names already, so this one was not asked for. */
+  TPDF_HOST_REFUSAL_TOO_MANY = 2,
+} TpdfHostRefusalKind;
+
+static inline TpdfHostRefusalKind tpdf_host_refusal_kind(const TpdfHostRefusal *of) { return (TpdfHostRefusalKind)tpdf_value_arm(of); }
+
+/* How many bytes it answered with. */
+static inline uint64_t tpdf_host_refusal_too_large_bytes(const TpdfHostRefusal *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_HOST_REFUSAL_TOO_LARGE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfHostRefusal *tpdf_host_refusal_new_too_large(uint64_t bytes) {
+  TpdfHostRefusal *of = tpdf_value_new_record(348, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(bytes));
+  return of;
+}
+
+/* How many bytes it answered with. */
+static inline uint64_t tpdf_host_refusal_budget_spent_bytes(const TpdfHostRefusal *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_HOST_REFUSAL_BUDGET_SPENT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfHostRefusal *tpdf_host_refusal_new_budget_spent(uint64_t bytes) {
+  TpdfHostRefusal *of = tpdf_value_new_record(348, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(bytes));
+  return of;
+}
+
+static inline TpdfHostRefusal *tpdf_host_refusal_new_too_many(void) {
+  TpdfHostRefusal *of = tpdf_value_new_record(348, 2);
+  return of;
+}
+
+/* ---- HostTally.
+ * What came of the names a document asked its host for
+ * (`crate::ArchiveReport::host_tally`). */
+
+/* Names the host answered with bytes. */
+static inline uint64_t tpdf_host_tally_answered(const TpdfHostTally *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Names it answered with nothing. */
+static inline uint64_t tpdf_host_tally_unanswered(const TpdfHostTally *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Names whose bytes were past a bound, and references to a name more than the document may ask for. Each name of the first kind is an `crate::ArchiveWarning::HostResourceRefused`, and so is the first of the second; the rest are counted here alone. */
+static inline uint64_t tpdf_host_tally_refused(const TpdfHostTally *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+static inline void tpdf_host_tally_set_answered(TpdfHostTally *of, uint64_t answered) { tpdf_value_set(of, 0, tpdf_value_new_uint(answered)); }
+static inline void tpdf_host_tally_set_unanswered(TpdfHostTally *of, uint64_t unanswered) { tpdf_value_set(of, 1, tpdf_value_new_uint(unanswered)); }
+static inline void tpdf_host_tally_set_refused(TpdfHostTally *of, uint64_t refused) { tpdf_value_set(of, 2, tpdf_value_new_uint(refused)); }
+
+/* ---- PageDefect.
+ * Why a page is a placeholder rather than the picture the archive holds. */
+
+typedef enum TpdfPageDefectKind {
+  /* An image format this build does not read, named rather than collapsed. */
+  TPDF_PAGE_DEFECT_UNSUPPORTED_FORMAT = 0,
+  /* The archive would not hand the entry's bytes over: encrypted, a checksum failure, a truncation, a compression method not read here. */
+  TPDF_PAGE_DEFECT_ENTRY_REFUSED = 1,
+  /* The **tar** would not hand the entry's bytes over: a sparse file, a multi-volume continuation, an entry that holds no file data, or an archive that ends before the entry does (tier 4, W-ARCHIVE milestone 2). */
+  TPDF_PAGE_DEFECT_TAR_ENTRY_REFUSED = 2,
+  /* The **7z** would not hand the entry's bytes over: a block that would not decompress, a coder this build does not read, an entry whose recorded CRC-32 does not match (tier 4, W-ARCHIVE milestone 3). */
+  TPDF_PAGE_DEFECT_SEVEN_ZIP_ENTRY_REFUSED = 3,
+  /* The **RAR** would not hand the entry's bytes over (tier 4, W-ARCHIVE milestone 4). */
+  TPDF_PAGE_DEFECT_RAR_ENTRY_REFUSED = 4,
+  /* The bytes are a JPEG, a PNG, a TIFF or a JPEG 2000 file and could not be made into an image — an unreadable header, a colour type outside Table 11.1, a JPEG 2000 header this build's decoder refuses, a raster past the ceiling. */
+  TPDF_PAGE_DEFECT_UNDECODABLE = 5,
+} TpdfPageDefectKind;
+
+static inline TpdfPageDefectKind tpdf_page_defect_kind(const TpdfPageDefect *of) { return (TpdfPageDefectKind)tpdf_value_arm(of); }
+
+/* An image format this build does not read, named rather than collapsed. */
+static inline int tpdf_page_defect_unsupported_format_value(const TpdfPageDefect *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_PAGE_DEFECT_UNSUPPORTED_FORMAT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfPageDefect *tpdf_page_defect_new_unsupported_format(int value) {
+  TpdfPageDefect *of = tpdf_value_new_record(350, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(363, (uint16_t)value));
+  return of;
+}
+
+/* The archive would not hand the entry's bytes over: encrypted, a checksum failure, a truncation, a compression method not read here. */
+static inline const TpdfZipEntryError *tpdf_page_defect_entry_refused_value(const TpdfPageDefect *of) { return (tpdf_value_arm(of) == TPDF_PAGE_DEFECT_ENTRY_REFUSED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPageDefect *tpdf_page_defect_new_entry_refused(TpdfZipEntryError *value) {
+  TpdfPageDefect *of = tpdf_value_new_record(350, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The **tar** would not hand the entry's bytes over: a sparse file, a multi-volume continuation, an entry that holds no file data, or an archive that ends before the entry does (tier 4, W-ARCHIVE milestone 2). */
+static inline int tpdf_page_defect_tar_entry_refused_value(const TpdfPageDefect *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_PAGE_DEFECT_TAR_ENTRY_REFUSED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfPageDefect *tpdf_page_defect_new_tar_entry_refused(int value) {
+  TpdfPageDefect *of = tpdf_value_new_record(350, 2);
+  tpdf_value_push(of, tpdf_value_new_arm(383, (uint16_t)value));
+  return of;
+}
+
+/* The **7z** would not hand the entry's bytes over: a block that would not decompress, a coder this build does not read, an entry whose recorded CRC-32 does not match (tier 4, W-ARCHIVE milestone 3). */
+static inline const TpdfSevenZipEntryError *tpdf_page_defect_seven_zip_entry_refused_value(const TpdfPageDefect *of) { return (tpdf_value_arm(of) == TPDF_PAGE_DEFECT_SEVEN_ZIP_ENTRY_REFUSED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPageDefect *tpdf_page_defect_new_seven_zip_entry_refused(TpdfSevenZipEntryError *value) {
+  TpdfPageDefect *of = tpdf_value_new_record(350, 3);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The **RAR** would not hand the entry's bytes over (tier 4, W-ARCHIVE milestone 4). */
+static inline const TpdfRarEntryError *tpdf_page_defect_rar_entry_refused_value(const TpdfPageDefect *of) { return (tpdf_value_arm(of) == TPDF_PAGE_DEFECT_RAR_ENTRY_REFUSED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPageDefect *tpdf_page_defect_new_rar_entry_refused(TpdfRarEntryError *value) {
+  TpdfPageDefect *of = tpdf_value_new_record(350, 4);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfPageDefect *tpdf_page_defect_new_undecodable(void) {
+  TpdfPageDefect *of = tpdf_value_new_record(350, 5);
+  return of;
+}
+
+/* ---- PageOrigin.
+ * Where one page came from. */
+
+/* The archive entry's stored path, as the archive spelled it. */
+static inline const char *tpdf_page_origin_name(const TpdfPageOrigin *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* `None` when the page is the entry's own picture. */
+static inline const TpdfPageDefect *tpdf_page_origin_defect(const TpdfPageOrigin *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* Where that picture's file says the first row and column of its samples go: `None` where it does not say, and for a page of a book or of an XPS document, which is no one file's picture. The page is of the picture as it is shown, whichever it is. */
+static inline int tpdf_page_origin_orientation(const TpdfPageOrigin *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 2); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
+
+/* The resolution that picture's file states, along the rows and columns of its samples as they are stored: `None` where it states none, and for a page of a book or of an XPS document. It is reported and not applied: the page is one point to a pixel whatever it says. */
+static inline const TpdfImageResolution *tpdf_page_origin_resolution(const TpdfPageOrigin *of) { const TpdfValue *found = tpdf_value_at(of, 3); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfPageOrigin *tpdf_page_origin_new(const char *name, TpdfPageDefect *defect, int has_orientation, int orientation, TpdfImageResolution *resolution) {
+  TpdfPageOrigin *of = tpdf_value_new_record(351, 0);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  tpdf_value_push(of, defect);
+  tpdf_value_push(of, (has_orientation ? tpdf_value_new_arm(136, (uint16_t)orientation) : NULL));
+  tpdf_value_push(of, resolution);
+  return of;
+}
+static inline void tpdf_page_origin_set_name(TpdfPageOrigin *of, const char *name) { tpdf_value_set(of, 0, tpdf_value_new_text(name, strlen(name))); }
+static inline void tpdf_page_origin_set_defect(TpdfPageOrigin *of, TpdfPageDefect *defect) { tpdf_value_set(of, 1, defect); }
+static inline void tpdf_page_origin_set_orientation(TpdfPageOrigin *of, int has_orientation, int orientation) { tpdf_value_set(of, 2, (has_orientation ? tpdf_value_new_arm(136, (uint16_t)orientation) : NULL)); }
+static inline void tpdf_page_origin_set_resolution(TpdfPageOrigin *of, TpdfImageResolution *resolution) { tpdf_value_set(of, 3, resolution); }
+
+/* ---- ResourceName.
+ * What a document asks its host for: a reference it wrote, resolved and in
+ * its normal form (`crate::host_resources`). */
+
+typedef enum TpdfResourceNameKind {
+  /* A path below the root the host serves, which is the folder the document lies in unless the host said where it lies (`crate::OpenOptions::address`). Names joined by `/`: none of them empty, `.` or `..`. */
+  TPDF_RESOURCE_NAME_BESIDE = 0,
+  /* An absolute URL, of whatever scheme the document wrote but `data:`, which carries its own bytes, and `javascript:`, which is a script and no resource. */
+  TPDF_RESOURCE_NAME_URL = 1,
+} TpdfResourceNameKind;
+
+static inline TpdfResourceNameKind tpdf_resource_name_kind(const TpdfResourceName *of) { return (TpdfResourceNameKind)tpdf_value_arm(of); }
+
+/* A path below the root the host serves, which is the folder the document lies in unless the host said where it lies (`crate::OpenOptions::address`). Names joined by `/`: none of them empty, `.` or `..`. */
+static inline const char *tpdf_resource_name_beside_value(const TpdfResourceName *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RESOURCE_NAME_BESIDE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfResourceName *tpdf_resource_name_new_beside(const char *value) {
+  TpdfResourceName *of = tpdf_value_new_record(352, 0);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* An absolute URL, of whatever scheme the document wrote but `data:`, which carries its own bytes, and `javascript:`, which is a script and no resource. */
+static inline const char *tpdf_resource_name_url_value(const TpdfResourceName *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RESOURCE_NAME_URL ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfResourceName *tpdf_resource_name_new_url(const char *value) {
+  TpdfResourceName *of = tpdf_value_new_record(352, 1);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* ---- SvgLimits.
+ * How much work one document may cost. */
+
+/* Element nesting, which `<g>` and `<svg>` both add to. */
+static inline uint64_t tpdf_svg_limits_max_depth(const TpdfSvgLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Elements read, **and** nodes in the finished scene. */
+static inline uint64_t tpdf_svg_limits_max_nodes(const TpdfSvgLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Path commands across the whole document, so that one `d` attribute cannot be the document. */
+static inline uint64_t tpdf_svg_limits_max_segments(const TpdfSvgLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* `<use>` expansions, which are the one place an SVG can grow multiplicatively. */
+static inline uint64_t tpdf_svg_limits_max_uses(const TpdfSvgLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* Distinct `Warning`s one scene may carry. */
+static inline uint64_t tpdf_svg_limits_max_warnings(const TpdfSvgLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+static inline void tpdf_svg_limits_set_max_depth(TpdfSvgLimits *of, uint64_t max_depth) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_depth)); }
+static inline void tpdf_svg_limits_set_max_nodes(TpdfSvgLimits *of, uint64_t max_nodes) { tpdf_value_set(of, 1, tpdf_value_new_uint(max_nodes)); }
+static inline void tpdf_svg_limits_set_max_segments(TpdfSvgLimits *of, uint64_t max_segments) { tpdf_value_set(of, 2, tpdf_value_new_uint(max_segments)); }
+static inline void tpdf_svg_limits_set_max_uses(TpdfSvgLimits *of, uint64_t max_uses) { tpdf_value_set(of, 3, tpdf_value_new_uint(max_uses)); }
+static inline void tpdf_svg_limits_set_max_warnings(TpdfSvgLimits *of, uint64_t max_warnings) { tpdf_value_set(of, 4, tpdf_value_new_uint(max_warnings)); }
+
+/* ---- SvgReadRefusal.
+ * Why a document produced no scene at all. */
+
+typedef enum TpdfSvgReadRefusalKind {
+  /* The bytes are not well-formed XML, or the parser refused them — which includes `<!DOCTYPE` with an internal subset, refused by name. */
+  TPDF_SVG_READ_REFUSAL_UNREADABLE = 0,
+  /* The root element is not an `<svg>`. */
+  TPDF_SVG_READ_REFUSAL_NOT_AN_SVG = 1,
+  /* Past `Limits::max_depth`. */
+  TPDF_SVG_READ_REFUSAL_TOO_DEEP = 2,
+  /* Past `Limits::max_nodes`. */
+  TPDF_SVG_READ_REFUSAL_TOO_MANY_NODES = 3,
+  /* Past `Limits::max_segments`. */
+  TPDF_SVG_READ_REFUSAL_TOO_MANY_SEGMENTS = 4,
+  /* Past `Limits::max_uses`, or a `<use>` — or a `<marker>` — that reaches itself. */
+  TPDF_SVG_READ_REFUSAL_TOO_MANY_USES = 5,
+  /* Selector matching crossed `tinker-pdf-css`'s own budget. */
+  TPDF_SVG_READ_REFUSAL_TOO_MUCH_STYLE = 6,
+  /* `read_element` was asked for an `id` no element of the document has: there is no picture to read, as distinct from an element that drew nothing. */
+  TPDF_SVG_READ_REFUSAL_ID_UNRESOLVED = 7,
+} TpdfSvgReadRefusalKind;
+
+/* ---- SvgReadWarning.
+ * Something the picture asked for that this build did not draw. */
+
+typedef enum TpdfSvgReadWarningKind {
+  /* An element `Context::restricted` names, drawn as nothing, its content with it. */
+  TPDF_SVG_READ_WARNING_ELEMENT_RESTRICTED = 0,
+  /* `<filter>` and every `filter=` that names one. A filter is a raster pipeline and this crate produces geometry. */
+  TPDF_SVG_READ_WARNING_FILTER_UNSUPPORTED = 1,
+  /* A `mask` naming no `<mask>`. */
+  TPDF_SVG_READ_WARNING_MASK_UNRESOLVED = 2,
+  /* A `clip-path` naming no `<clipPath>`. */
+  TPDF_SVG_READ_WARNING_CLIP_PATH_UNSUPPORTED = 3,
+  /* A `<clipPath>` child §14.3.5's content model does not admit — a `<g>`, an `<image>`, or a `<use>` naming anything but a shape or `<text>` (*"indirect references are an error"*) — which adds nothing to the clip. The rest of the clip applies. */
+  TPDF_SVG_READ_WARNING_CLIP_CHILD_IGNORED = 4,
+  /* A `mask`, a `clip-path`, a `fill` or a `stroke` whose `objectBoundingBox` units needed the box of **text** — a `<text>`, or a group that holds one — and no measurement of it was had. */
+  TPDF_SVG_READ_WARNING_TEXT_BOX_UNMEASURED = 5,
+  /* Something whose coordinates, once every transform above it was composed, are past a double's range — `scale(1e300)` inside `scale(1e300)`, or a `markerWidth` of `1e308` under a view box. */
+  TPDF_SVG_READ_WARNING_GEOMETRY_OVERFLOW = 6,
+  /* A `marker-start`, `marker-mid` or `marker-end` naming no `<marker>`. */
+  TPDF_SVG_READ_WARNING_MARKER_UNRESOLVED = 7,
+  /* `<foreignObject>`, whose content is a different document language. */
+  TPDF_SVG_READ_WARNING_FOREIGN_OBJECT_UNSUPPORTED = 8,
+  /* SMIL — `<animate>`, `<set>`, `<animateTransform>` and relatives. A static rendering is the first frame, and saying so is the point. */
+  TPDF_SVG_READ_WARNING_ANIMATION_IGNORED = 9,
+  /* `<script>`, which is never run. */
+  TPDF_SVG_READ_WARNING_SCRIPT_IGNORED = 10,
+  /* An element from a vocabulary this build does not read. */
+  TPDF_SVG_READ_WARNING_ELEMENT_UNKNOWN = 11,
+  /* An attribute value that is not the grammar its property states. The attribute is dropped and the inherited value stands. */
+  TPDF_SVG_READ_WARNING_VALUE_UNREADABLE = 12,
+  /* A `<use>` whose `href` names nothing in the document. */
+  TPDF_SVG_READ_WARNING_USE_UNRESOLVED = 13,
+  /* A `fill` or `stroke` of `url(#name)` naming nothing this build can paint with. The paint's own fallback stands, or `none` when it stated none — which is §13.2's answer and not an invention here. */
+  TPDF_SVG_READ_WARNING_PAINT_SERVER_UNRESOLVED = 14,
+  /* An at-rule in a `<style>` element this build does not read — anything but `@media`, `@import`, `@font-face` and `@charset` — or one of those that was invalid or past a bound: an `@import` after a rule, into a cascade layer, nested past `MAX_CSS_IMPORT_DEPTH`, importing its own ancestor, or past the token budget or `MAX_CSS_BYTES` that every import shares; a `@font-face` with no family or no source. Skipped by the CSS specification's own recovery, and named. */
+  TPDF_SVG_READ_WARNING_AT_RULE_IGNORED = 15,
+  /* An `@import` whose sheet the caller's container did not hand back — or any `@import` at all, through `read`, which has no container. The rules after it apply; its own do not. */
+  TPDF_SVG_READ_WARNING_IMPORT_UNRESOLVED = 16,
+  /* `<textPath>`, `<tref>` and `<altGlyph>` — §10.13's text on a path and its two relatives. Each is a second layout engine. */
+  TPDF_SVG_READ_WARNING_TEXT_LAYOUT_UNSUPPORTED = 17,
+} TpdfSvgReadWarningKind;
+
+static inline TpdfSvgReadWarningKind tpdf_svg_read_warning_kind(const TpdfSvgReadWarning *of) { return (TpdfSvgReadWarningKind)tpdf_value_arm(of); }
+
+/* An element `Context::restricted` names, drawn as nothing, its content with it. */
+static inline const char *tpdf_svg_read_warning_element_restricted_value(const TpdfSvgReadWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_SVG_READ_WARNING_ELEMENT_RESTRICTED ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfSvgReadWarning *tpdf_svg_read_warning_new_element_restricted(const char *value) {
+  TpdfSvgReadWarning *of = tpdf_value_new_record(355, 0);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+static inline TpdfSvgReadWarning *tpdf_svg_read_warning_new_filter_unsupported(void) {
+  TpdfSvgReadWarning *of = tpdf_value_new_record(355, 1);
+  return of;
+}
+
+static inline TpdfSvgReadWarning *tpdf_svg_read_warning_new_mask_unresolved(void) {
+  TpdfSvgReadWarning *of = tpdf_value_new_record(355, 2);
+  return of;
+}
+
+static inline TpdfSvgReadWarning *tpdf_svg_read_warning_new_clip_path_unsupported(void) {
+  TpdfSvgReadWarning *of = tpdf_value_new_record(355, 3);
+  return of;
+}
+
+static inline TpdfSvgReadWarning *tpdf_svg_read_warning_new_clip_child_ignored(void) {
+  TpdfSvgReadWarning *of = tpdf_value_new_record(355, 4);
+  return of;
+}
+
+static inline TpdfSvgReadWarning *tpdf_svg_read_warning_new_text_box_unmeasured(void) {
+  TpdfSvgReadWarning *of = tpdf_value_new_record(355, 5);
+  return of;
+}
+
+static inline TpdfSvgReadWarning *tpdf_svg_read_warning_new_geometry_overflow(void) {
+  TpdfSvgReadWarning *of = tpdf_value_new_record(355, 6);
+  return of;
+}
+
+static inline TpdfSvgReadWarning *tpdf_svg_read_warning_new_marker_unresolved(void) {
+  TpdfSvgReadWarning *of = tpdf_value_new_record(355, 7);
+  return of;
+}
+
+static inline TpdfSvgReadWarning *tpdf_svg_read_warning_new_foreign_object_unsupported(void) {
+  TpdfSvgReadWarning *of = tpdf_value_new_record(355, 8);
+  return of;
+}
+
+static inline TpdfSvgReadWarning *tpdf_svg_read_warning_new_animation_ignored(void) {
+  TpdfSvgReadWarning *of = tpdf_value_new_record(355, 9);
+  return of;
+}
+
+static inline TpdfSvgReadWarning *tpdf_svg_read_warning_new_script_ignored(void) {
+  TpdfSvgReadWarning *of = tpdf_value_new_record(355, 10);
+  return of;
+}
+
+/* An element from a vocabulary this build does not read. */
+static inline const char *tpdf_svg_read_warning_element_unknown_value(const TpdfSvgReadWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_SVG_READ_WARNING_ELEMENT_UNKNOWN ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfSvgReadWarning *tpdf_svg_read_warning_new_element_unknown(const char *value) {
+  TpdfSvgReadWarning *of = tpdf_value_new_record(355, 11);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* The attribute's name. */
+static inline const char *tpdf_svg_read_warning_value_unreadable_attribute(const TpdfSvgReadWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_SVG_READ_WARNING_VALUE_UNREADABLE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfSvgReadWarning *tpdf_svg_read_warning_new_value_unreadable(const char *attribute) {
+  TpdfSvgReadWarning *of = tpdf_value_new_record(355, 12);
+  tpdf_value_push(of, tpdf_value_new_text(attribute, strlen(attribute)));
+  return of;
+}
+
+static inline TpdfSvgReadWarning *tpdf_svg_read_warning_new_use_unresolved(void) {
+  TpdfSvgReadWarning *of = tpdf_value_new_record(355, 13);
+  return of;
+}
+
+static inline TpdfSvgReadWarning *tpdf_svg_read_warning_new_paint_server_unresolved(void) {
+  TpdfSvgReadWarning *of = tpdf_value_new_record(355, 14);
+  return of;
+}
+
+static inline TpdfSvgReadWarning *tpdf_svg_read_warning_new_at_rule_ignored(void) {
+  TpdfSvgReadWarning *of = tpdf_value_new_record(355, 15);
+  return of;
+}
+
+static inline TpdfSvgReadWarning *tpdf_svg_read_warning_new_import_unresolved(void) {
+  TpdfSvgReadWarning *of = tpdf_value_new_record(355, 16);
+  return of;
+}
+
+static inline TpdfSvgReadWarning *tpdf_svg_read_warning_new_text_layout_unsupported(void) {
+  TpdfSvgReadWarning *of = tpdf_value_new_record(355, 17);
+  return of;
+}
+
+/* ---- VariationError.
+ * Why a variation table was refused. Each names the rule the table broke;
+ * a face refused here is drawn at its default. */
+
+typedef enum TpdfVariationErrorKind {
+  /* A table is shorter than its fixed header. */
+  TPDF_VARIATION_ERROR_HEADER_PAST_END = 0,
+  /* A table's major version is one its chapter does not define. */
+  TPDF_VARIATION_ERROR_UNKNOWN_VERSION = 1,
+  /* `fvar` declares more axes than `MAX_AXES`. */
+  TPDF_VARIATION_ERROR_TOO_MANY_AXES = 2,
+  /* `fvar`'s `axisSize` is smaller than a `VariationAxisRecord`. */
+  TPDF_VARIATION_ERROR_AXIS_SIZE = 3,
+  /* `fvar`'s axis records run past the table's end. */
+  TPDF_VARIATION_ERROR_AXES_PAST_END = 4,
+  /* An axis whose minimum exceeds its default, or whose default exceeds its maximum. */
+  TPDF_VARIATION_ERROR_AXIS_RANGE = 5,
+  /* `fvar`'s `instanceSize` is too small for an instance's coordinates. */
+  TPDF_VARIATION_ERROR_INSTANCE_SIZE = 6,
+  /* `fvar`'s instance records run past the table's end. */
+  TPDF_VARIATION_ERROR_INSTANCES_PAST_END = 7,
+  /* A table's axis count is not `fvar`'s. */
+  TPDF_VARIATION_ERROR_AXIS_COUNT = 8,
+  /* An `avar` segment map runs past the table's end. */
+  TPDF_VARIATION_ERROR_SEGMENTS_PAST_END = 9,
+  /* A named instance the face does not have. */
+  TPDF_VARIATION_ERROR_NO_SUCH_INSTANCE = 10,
+  /* `gvar`'s shared tuple records run past the table's end. */
+  TPDF_VARIATION_ERROR_SHARED_TUPLES_PAST_END = 11,
+  /* A tuple variation store's header, or a `TupleVariationHeader`, runs past the store. */
+  TPDF_VARIATION_ERROR_TUPLE_HEADERS_PAST_END = 12,
+  /* A tuple variation table names a shared tuple past the shared tuples — every index, in `cvar`, which has none and embeds every peak. */
+  TPDF_VARIATION_ERROR_SHARED_TUPLE_INDEX = 13,
+  /* A tuple variation table's serialized data runs past the store. */
+  TPDF_VARIATION_ERROR_TUPLE_DATA_PAST_END = 14,
+  /* A tuple variation table with no private point numbers in a store with no shared ones. */
+  TPDF_VARIATION_ERROR_NO_POINT_NUMBERS = 15,
+  /* Packed point numbers end before their count is read. */
+  TPDF_VARIATION_ERROR_POINTS_PAST_END = 16,
+  /* A run of packed point numbers holds more than the count has left. */
+  TPDF_VARIATION_ERROR_POINT_RUNS_OVERRUN = 17,
+  /* Packed point numbers add up past 65 535. */
+  TPDF_VARIATION_ERROR_POINT_NUMBER_OVERFLOW = 18,
+  /* Packed deltas end before their count is read. */
+  TPDF_VARIATION_ERROR_DELTAS_PAST_END = 19,
+  /* A run of packed deltas holds more than the count has left. */
+  TPDF_VARIATION_ERROR_DELTA_RUNS_OVERRUN = 20,
+  /* An item variation store's header or offset array runs past its end. */
+  TPDF_VARIATION_ERROR_STORE_PAST_END = 21,
+  /* An item variation store's format is not 1. */
+  TPDF_VARIATION_ERROR_STORE_FORMAT = 22,
+  /* The variation region list runs past the store's end. */
+  TPDF_VARIATION_ERROR_REGIONS_PAST_END = 23,
+  /* The region list declares 32 768 regions or more. */
+  TPDF_VARIATION_ERROR_REGION_COUNT = 24,
+  /* A region index past the region list. */
+  TPDF_VARIATION_ERROR_REGION_INDEX = 25,
+  /* A delta-set index past the store's subtables, or past a subtable's rows. */
+  TPDF_VARIATION_ERROR_DELTA_SET_INDEX = 26,
+  /* An item variation data subtable runs past the store's end. */
+  TPDF_VARIATION_ERROR_DATA_PAST_END = 27,
+  /* A subtable's `wordDeltaCount` exceeds its `regionIndexCount`. */
+  TPDF_VARIATION_ERROR_WORD_DELTA_COUNT = 28,
+  /* A delta-set index map runs past the bytes it is read from. */
+  TPDF_VARIATION_ERROR_MAP_PAST_END = 29,
+  /* A delta-set index map of a format the chapter does not define. */
+  TPDF_VARIATION_ERROR_MAP_FORMAT = 30,
+  /* A delta-set index map with no entries, so no last entry for an item past them to take. */
+  TPDF_VARIATION_ERROR_EMPTY_MAP = 31,
+  /* A map entry whose outer index needs more than sixteen bits. */
+  TPDF_VARIATION_ERROR_MAP_ENTRY_OUTER = 32,
+  /* A map of a format the table that holds it does not use: `HVAR` and `VVAR` use format 0 only. */
+  TPDF_VARIATION_ERROR_MAP_FORMAT_IN = 33,
+  /* A table that needs an item variation store points at none. */
+  TPDF_VARIATION_ERROR_NO_STORE = 34,
+  /* `MVAR`'s `valueRecordSize` is under the eight bytes a record holds. */
+  TPDF_VARIATION_ERROR_VALUE_RECORD_SIZE = 35,
+  /* `MVAR`'s value records run past the table's end. */
+  TPDF_VARIATION_ERROR_VALUE_RECORDS_PAST_END = 36,
+  /* `gvar`'s offset array, one entry a glyph and one more, runs past the table's end. */
+  TPDF_VARIATION_ERROR_GLYPH_OFFSETS_PAST_END = 37,
+  /* A glyph's two `gvar` offsets decrease. */
+  TPDF_VARIATION_ERROR_GLYPH_DATA_OFFSETS = 38,
+  /* A glyph's `GlyphVariationData` runs past the `gvar` table's end. */
+  TPDF_VARIATION_ERROR_GLYPH_DATA_PAST_END = 39,
+  /* The glyphs an outline draws ask for more point deltas than `gvar::MAX_GLYPH_DELTA_WORK` between them: their tuple variation tables times their points. */
+  TPDF_VARIATION_ERROR_GLYPH_DELTA_WORK = 40,
+} TpdfVariationErrorKind;
+
+static inline TpdfVariationErrorKind tpdf_variation_error_kind(const TpdfVariationError *of) { return (TpdfVariationErrorKind)tpdf_value_arm(of); }
+
+/* The table. */
+static inline const uint8_t *tpdf_variation_error_header_past_end_table(const TpdfVariationError *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_HEADER_PAST_END ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_header_past_end(const uint8_t *table, size_t table_len) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 0);
+  tpdf_value_push(of, tpdf_value_new_bytes(table, table_len));
+  return of;
+}
+
+/* The table. */
+static inline const uint8_t *tpdf_variation_error_unknown_version_table(const TpdfVariationError *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_UNKNOWN_VERSION ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* Its major version. */
+static inline uint16_t tpdf_variation_error_unknown_version_major(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_UNKNOWN_VERSION ? tpdf_value_at(of, 1) : NULL)); }
+
+/* Its minor version. */
+static inline uint16_t tpdf_variation_error_unknown_version_minor(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_UNKNOWN_VERSION ? tpdf_value_at(of, 2) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_unknown_version(const uint8_t *table, size_t table_len, uint16_t major, uint16_t minor) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 1);
+  tpdf_value_push(of, tpdf_value_new_bytes(table, table_len));
+  tpdf_value_push(of, tpdf_value_new_uint(major));
+  tpdf_value_push(of, tpdf_value_new_uint(minor));
+  return of;
+}
+
+/* The count it declares. */
+static inline uint16_t tpdf_variation_error_too_many_axes_count(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_TOO_MANY_AXES ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_too_many_axes(uint16_t count) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(count));
+  return of;
+}
+
+/* The size it declares. */
+static inline uint16_t tpdf_variation_error_axis_size_size(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_AXIS_SIZE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_axis_size(uint16_t size) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 3);
+  tpdf_value_push(of, tpdf_value_new_uint(size));
+  return of;
+}
+
+/* The count it declares. */
+static inline uint16_t tpdf_variation_error_axes_past_end_count(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_AXES_PAST_END ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_axes_past_end(uint16_t count) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 4);
+  tpdf_value_push(of, tpdf_value_new_uint(count));
+  return of;
+}
+
+/* The axis, by index. */
+static inline uint16_t tpdf_variation_error_axis_range_axis(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_AXIS_RANGE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_axis_range(uint16_t axis) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 5);
+  tpdf_value_push(of, tpdf_value_new_uint(axis));
+  return of;
+}
+
+/* The size it declares. */
+static inline uint16_t tpdf_variation_error_instance_size_size(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_INSTANCE_SIZE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_instance_size(uint16_t size) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 6);
+  tpdf_value_push(of, tpdf_value_new_uint(size));
+  return of;
+}
+
+/* The count it declares. */
+static inline uint16_t tpdf_variation_error_instances_past_end_count(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_INSTANCES_PAST_END ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_instances_past_end(uint16_t count) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 7);
+  tpdf_value_push(of, tpdf_value_new_uint(count));
+  return of;
+}
+
+/* The table. */
+static inline const uint8_t *tpdf_variation_error_axis_count_table(const TpdfVariationError *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_AXIS_COUNT ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* The count it declares. */
+static inline uint16_t tpdf_variation_error_axis_count_found(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_AXIS_COUNT ? tpdf_value_at(of, 1) : NULL)); }
+
+/* `fvar`'s. */
+static inline uint16_t tpdf_variation_error_axis_count_expected(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_AXIS_COUNT ? tpdf_value_at(of, 2) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_axis_count(const uint8_t *table, size_t table_len, uint16_t found, uint16_t expected) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 8);
+  tpdf_value_push(of, tpdf_value_new_bytes(table, table_len));
+  tpdf_value_push(of, tpdf_value_new_uint(found));
+  tpdf_value_push(of, tpdf_value_new_uint(expected));
+  return of;
+}
+
+/* The axis whose map does. */
+static inline uint16_t tpdf_variation_error_segments_past_end_axis(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_SEGMENTS_PAST_END ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_segments_past_end(uint16_t axis) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 9);
+  tpdf_value_push(of, tpdf_value_new_uint(axis));
+  return of;
+}
+
+/* The index asked for. */
+static inline uint16_t tpdf_variation_error_no_such_instance_index(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_NO_SUCH_INSTANCE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* How many the face has. */
+static inline uint16_t tpdf_variation_error_no_such_instance_count(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_NO_SUCH_INSTANCE ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_no_such_instance(uint16_t index, uint16_t count) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 10);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  tpdf_value_push(of, tpdf_value_new_uint(count));
+  return of;
+}
+
+/* The count it declares. */
+static inline uint16_t tpdf_variation_error_shared_tuples_past_end_count(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_SHARED_TUPLES_PAST_END ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_shared_tuples_past_end(uint16_t count) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 11);
+  tpdf_value_push(of, tpdf_value_new_uint(count));
+  return of;
+}
+
+static inline TpdfVariationError *tpdf_variation_error_new_tuple_headers_past_end(void) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 12);
+  return of;
+}
+
+/* The index named. */
+static inline uint16_t tpdf_variation_error_shared_tuple_index_index(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_SHARED_TUPLE_INDEX ? tpdf_value_at(of, 0) : NULL)); }
+
+/* How many shared tuples there are. */
+static inline uint16_t tpdf_variation_error_shared_tuple_index_count(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_SHARED_TUPLE_INDEX ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_shared_tuple_index(uint16_t index, uint16_t count) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 13);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  tpdf_value_push(of, tpdf_value_new_uint(count));
+  return of;
+}
+
+/* The table, by index. */
+static inline uint16_t tpdf_variation_error_tuple_data_past_end_tuple(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_TUPLE_DATA_PAST_END ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_tuple_data_past_end(uint16_t tuple) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 14);
+  tpdf_value_push(of, tpdf_value_new_uint(tuple));
+  return of;
+}
+
+/* The table, by index. */
+static inline uint16_t tpdf_variation_error_no_point_numbers_tuple(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_NO_POINT_NUMBERS ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_no_point_numbers(uint16_t tuple) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 15);
+  tpdf_value_push(of, tpdf_value_new_uint(tuple));
+  return of;
+}
+
+static inline TpdfVariationError *tpdf_variation_error_new_points_past_end(void) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 16);
+  return of;
+}
+
+static inline TpdfVariationError *tpdf_variation_error_new_point_runs_overrun(void) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 17);
+  return of;
+}
+
+static inline TpdfVariationError *tpdf_variation_error_new_point_number_overflow(void) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 18);
+  return of;
+}
+
+static inline TpdfVariationError *tpdf_variation_error_new_deltas_past_end(void) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 19);
+  return of;
+}
+
+static inline TpdfVariationError *tpdf_variation_error_new_delta_runs_overrun(void) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 20);
+  return of;
+}
+
+static inline TpdfVariationError *tpdf_variation_error_new_store_past_end(void) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 21);
+  return of;
+}
+
+/* The format it declares. */
+static inline uint16_t tpdf_variation_error_store_format_format(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_STORE_FORMAT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_store_format(uint16_t format) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 22);
+  tpdf_value_push(of, tpdf_value_new_uint(format));
+  return of;
+}
+
+static inline TpdfVariationError *tpdf_variation_error_new_regions_past_end(void) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 23);
+  return of;
+}
+
+/* The count it declares. */
+static inline uint16_t tpdf_variation_error_region_count_count(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_REGION_COUNT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_region_count(uint16_t count) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 24);
+  tpdf_value_push(of, tpdf_value_new_uint(count));
+  return of;
+}
+
+/* The index named. */
+static inline uint16_t tpdf_variation_error_region_index_index(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_REGION_INDEX ? tpdf_value_at(of, 0) : NULL)); }
+
+/* How many regions there are. */
+static inline uint16_t tpdf_variation_error_region_index_count(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_REGION_INDEX ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_region_index(uint16_t index, uint16_t count) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 25);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  tpdf_value_push(of, tpdf_value_new_uint(count));
+  return of;
+}
+
+/* The subtable. */
+static inline uint16_t tpdf_variation_error_delta_set_index_outer(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_DELTA_SET_INDEX ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The row. */
+static inline uint16_t tpdf_variation_error_delta_set_index_inner(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_DELTA_SET_INDEX ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_delta_set_index(uint16_t outer, uint16_t inner) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 26);
+  tpdf_value_push(of, tpdf_value_new_uint(outer));
+  tpdf_value_push(of, tpdf_value_new_uint(inner));
+  return of;
+}
+
+/* The subtable. */
+static inline uint16_t tpdf_variation_error_data_past_end_outer(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_DATA_PAST_END ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_data_past_end(uint16_t outer) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 27);
+  tpdf_value_push(of, tpdf_value_new_uint(outer));
+  return of;
+}
+
+/* The subtable. */
+static inline uint16_t tpdf_variation_error_word_delta_count_outer(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_WORD_DELTA_COUNT ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The long deltas it declares. */
+static inline uint16_t tpdf_variation_error_word_delta_count_words(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_WORD_DELTA_COUNT ? tpdf_value_at(of, 1) : NULL)); }
+
+/* The regions it names. */
+static inline uint16_t tpdf_variation_error_word_delta_count_regions(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_WORD_DELTA_COUNT ? tpdf_value_at(of, 2) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_word_delta_count(uint16_t outer, uint16_t words, uint16_t regions) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 28);
+  tpdf_value_push(of, tpdf_value_new_uint(outer));
+  tpdf_value_push(of, tpdf_value_new_uint(words));
+  tpdf_value_push(of, tpdf_value_new_uint(regions));
+  return of;
+}
+
+static inline TpdfVariationError *tpdf_variation_error_new_map_past_end(void) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 29);
+  return of;
+}
+
+/* The format it declares. */
+static inline uint8_t tpdf_variation_error_map_format_format(const TpdfVariationError *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_MAP_FORMAT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_map_format(uint8_t format) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 30);
+  tpdf_value_push(of, tpdf_value_new_uint(format));
+  return of;
+}
+
+static inline TpdfVariationError *tpdf_variation_error_new_empty_map(void) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 31);
+  return of;
+}
+
+/* The outer index it gives. */
+static inline uint32_t tpdf_variation_error_map_entry_outer_outer(const TpdfVariationError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_MAP_ENTRY_OUTER ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_map_entry_outer(uint32_t outer) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 32);
+  tpdf_value_push(of, tpdf_value_new_uint(outer));
+  return of;
+}
+
+/* The table. */
+static inline const uint8_t *tpdf_variation_error_map_format_in_table(const TpdfVariationError *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_MAP_FORMAT_IN ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* The format it declares. */
+static inline uint8_t tpdf_variation_error_map_format_in_format(const TpdfVariationError *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_MAP_FORMAT_IN ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_map_format_in(const uint8_t *table, size_t table_len, uint8_t format) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 33);
+  tpdf_value_push(of, tpdf_value_new_bytes(table, table_len));
+  tpdf_value_push(of, tpdf_value_new_uint(format));
+  return of;
+}
+
+/* The table. */
+static inline const uint8_t *tpdf_variation_error_no_store_table(const TpdfVariationError *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_NO_STORE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_no_store(const uint8_t *table, size_t table_len) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 34);
+  tpdf_value_push(of, tpdf_value_new_bytes(table, table_len));
+  return of;
+}
+
+/* The size it declares. */
+static inline uint16_t tpdf_variation_error_value_record_size_size(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_VALUE_RECORD_SIZE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_value_record_size(uint16_t size) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 35);
+  tpdf_value_push(of, tpdf_value_new_uint(size));
+  return of;
+}
+
+/* The count it declares. */
+static inline uint16_t tpdf_variation_error_value_records_past_end_count(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_VALUE_RECORDS_PAST_END ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_value_records_past_end(uint16_t count) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 36);
+  tpdf_value_push(of, tpdf_value_new_uint(count));
+  return of;
+}
+
+/* The glyph count it declares. */
+static inline uint16_t tpdf_variation_error_glyph_offsets_past_end_count(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_GLYPH_OFFSETS_PAST_END ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_glyph_offsets_past_end(uint16_t count) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 37);
+  tpdf_value_push(of, tpdf_value_new_uint(count));
+  return of;
+}
+
+/* The glyph. */
+static inline uint16_t tpdf_variation_error_glyph_data_offsets_glyph(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_GLYPH_DATA_OFFSETS ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_glyph_data_offsets(uint16_t glyph) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 38);
+  tpdf_value_push(of, tpdf_value_new_uint(glyph));
+  return of;
+}
+
+/* The glyph. */
+static inline uint16_t tpdf_variation_error_glyph_data_past_end_glyph(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_GLYPH_DATA_PAST_END ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_glyph_data_past_end(uint16_t glyph) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 39);
+  tpdf_value_push(of, tpdf_value_new_uint(glyph));
+  return of;
+}
+
+/* The glyph whose tables passed the bound. */
+static inline uint16_t tpdf_variation_error_glyph_delta_work_glyph(const TpdfVariationError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_VARIATION_ERROR_GLYPH_DELTA_WORK ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfVariationError *tpdf_variation_error_new_glyph_delta_work(uint16_t glyph) {
+  TpdfVariationError *of = tpdf_value_new_record(356, 40);
+  tpdf_value_push(of, tpdf_value_new_uint(glyph));
+  return of;
+}
+
+/* ---- XmlLimits.
+ * Resource ceilings, defaulting to the constants in `limits`. */
+
+/* Element nesting. See `limits::MAX_XML_DEPTH`. */
+static inline uint64_t tpdf_xml_limits_max_depth(const TpdfXmlLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Attributes on one element, namespace declarations included. See `limits::MAX_XML_ATTRIBUTES`. */
+static inline uint64_t tpdf_xml_limits_max_attributes(const TpdfXmlLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Bytes of one qualified name; a longer one refuses rather than truncating. See `limits::MAX_XML_NAME_LEN`. */
+static inline uint64_t tpdf_xml_limits_max_name_len(const TpdfXmlLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* Events one part may produce. **The total.** See `limits::MAX_XML_TOKENS`. */
+static inline uint64_t tpdf_xml_limits_max_tokens(const TpdfXmlLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+static inline TpdfXmlLimits *tpdf_xml_limits_new(uint64_t max_depth, uint64_t max_attributes, uint64_t max_name_len, uint64_t max_tokens) {
+  TpdfXmlLimits *of = tpdf_value_new_record(357, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(max_depth));
+  tpdf_value_push(of, tpdf_value_new_uint(max_attributes));
+  tpdf_value_push(of, tpdf_value_new_uint(max_name_len));
+  tpdf_value_push(of, tpdf_value_new_uint(max_tokens));
+  return of;
+}
+static inline void tpdf_xml_limits_set_max_depth(TpdfXmlLimits *of, uint64_t max_depth) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_depth)); }
+static inline void tpdf_xml_limits_set_max_attributes(TpdfXmlLimits *of, uint64_t max_attributes) { tpdf_value_set(of, 1, tpdf_value_new_uint(max_attributes)); }
+static inline void tpdf_xml_limits_set_max_name_len(TpdfXmlLimits *of, uint64_t max_name_len) { tpdf_value_set(of, 2, tpdf_value_new_uint(max_name_len)); }
+static inline void tpdf_xml_limits_set_max_tokens(TpdfXmlLimits *of, uint64_t max_tokens) { tpdf_value_set(of, 3, tpdf_value_new_uint(max_tokens)); }
+
+/* ---- XmlWarning.
+ * Everything this crate tolerated, as data rather than a log line (ruling 10). */
+
+typedef enum TpdfXmlWarningKind {
+  /* UTF-16 with no byte order mark, recognised from Appendix F's `3C 00` / `00 3C` shape. §4.3.3 makes the mark mandatory for a UTF-16 entity, so this reader is inferring rather than reading. */
+  TPDF_XML_WARNING_UTF16_WITHOUT_BYTE_ORDER_MARK = 0,
+  /* The declaration's `encoding` names a different encoding from the one the bytes are in. The bytes win — a byte order mark is evidence and a declaration is a claim — and this says the claim was set aside. */
+  TPDF_XML_WARNING_ENCODING_DECLARATION_IGNORED = 1,
+  /* `xmlns:p=""`, which Namespaces 1.0 forbids and 1.1 legalised as undeclaring a prefix. Taken as the 1.1 meaning: `p` is unbound from here down, and using it is `Error::UndeclaredPrefix`. */
+  TPDF_XML_WARNING_PREFIX_UNDECLARED = 2,
+  /* `--` inside a comment, which §2.5 forbids. The comment still ends at its first `-->`, which is the only place it could end. */
+  TPDF_XML_WARNING_DOUBLE_HYPHEN_IN_COMMENT = 3,
+  /* `]]>` in character data outside a CDATA section, which §2.4's `CharData` production excludes. The text is unambiguous and is kept: refusing a whole part over it would lose a page for a sequence with only one possible meaning. */
+  TPDF_XML_WARNING_CDATA_CLOSE_IN_CONTENT = 4,
+  /* Under `Doctype::SkipExternalId`: the declaration named an external identifier that `ALLOWED_PUBLIC_IDENTIFIERS` does not hold. The two literals were discarded like any other pair, and `Reader::external_identifier` says which they were. */
+  TPDF_XML_WARNING_EXTERNAL_IDENTIFIER_NOT_ALLOWED = 5,
+  /* A byte the declared single-byte encoding leaves unmapped, read as U+FFFD — the Encoding Standard's own *replacement* error mode. windows-1252 has none: the standard's index maps the five bytes Windows leaves undefined to the C1 controls they would be. Eight of the twenty-eight have some — windows-874, -1253, -1255 and -1257, and ISO 8859-3, -6, -7 and -8 — from windows-1257's two to ISO 8859-6's forty-five; windows-1253's 0xAA is one. */
+  TPDF_XML_WARNING_UNMAPPED_BYTE = 6,
+} TpdfXmlWarningKind;
+
+/* ---- XpsElementDefect.
+ * Why one element of a fixed page is not the picture the markup describes
+ * (gap 30, milestone 6). */
+
+typedef enum TpdfXpsElementDefectKind {
+  /* A `Data` that is absent or will not parse as 11.2's geometry. **Not painted.** */
+  TPDF_XPS_ELEMENT_DEFECT_GEOMETRY_UNREADABLE = 0,
+  /* A `RenderTransform` or `Transform` that is not 14.4.1's six numbers. **The element and its descendants are refused.** */
+  TPDF_XPS_ELEMENT_DEFECT_TRANSFORM_UNREADABLE = 1,
+  /* A `Clip` that will not parse. **Refused** — the same parser as `GeometryUnreadable` and the opposite consequence, because a shape that failed to be a clip draws everything the clip was there to hide. */
+  TPDF_XPS_ELEMENT_DEFECT_CLIP_UNREADABLE = 2,
+  /* An `Opacity` that is not a number in `[0, 1]`. **Refused.** */
+  TPDF_XPS_ELEMENT_DEFECT_OPACITY_UNREADABLE = 3,
+  /* A `{StaticResource}` naming a key no dictionary in scope holds. **Painted grey.** */
+  TPDF_XPS_ELEMENT_DEFECT_BRUSH_UNRESOLVED = 4,
+  /* A brush that reaches itself. **Painted grey**, and refused rather than recursed. */
+  TPDF_XPS_ELEMENT_DEFECT_BRUSH_CYCLIC = 5,
+  /* A brush nested past its depth cap. **Painted grey.** Not the same as a cycle and never reported as one. */
+  TPDF_XPS_ELEMENT_DEFECT_BRUSH_TOO_DEEP = 6,
+  /* A `ContextColor` (15.2.5) whose ICC profile part is missing, is not a profile, or names a data colour space ICC.1 does not. */
+  TPDF_XPS_ELEMENT_DEFECT_COLOUR_PROFILE_UNRESOLVED = 7,
+  /* A `ContextColor` whose `nCLR` profile cannot be placed as a `/DeviceN` space: more than `profiles::MAX_XPS_DEVICE_N_CHANNELS` channels — ECMA-388 15.2.5 names `2CLR` through `8CLR` — or no transform this build can evaluate. */
+  TPDF_XPS_ELEMENT_DEFECT_COLOUR_PROFILE_CHANNELS = 8,
+  /* A colour or a gradient that is not 15's syntax. **Painted grey.** */
+  TPDF_XPS_ELEMENT_DEFECT_BRUSH_UNREADABLE = 9,
+  /* The brush reached the page and not exactly: a `ContextColor` gradient stop whose profile this build cannot evaluate, painted in 8.6.5.5's alternate reading, or a `ColorInterpolationMode` 18.3.1.2 does not name, blended as the default. Stops whose alphas differ, `ScRgbLinear` interpolation and a stop whose profile evaluates are **drawn** since 3 October 2026, and are not approximations. */
+  TPDF_XPS_ELEMENT_DEFECT_BRUSH_APPROXIMATED = 10,
+  /* A `ResourceDictionary` whose `Source` names no part this package holds, or names one that cannot be read (14.2.4). */
+  TPDF_XPS_ELEMENT_DEFECT_RESOURCE_DICTIONARY_UNRESOLVED = 11,
+  /* A `ResourceDictionary` part that is there and whose root is not 14.2.4's `ResourceDictionary` in either dialect. */
+  TPDF_XPS_ELEMENT_DEFECT_RESOURCE_DICTIONARY_UNREADABLE = 12,
+  /* A `Glyphs` whose `FontUri` names no part of this package, or a part that will not read. **Not painted** — a run whose font is unknown has no glyph indices to draw and no widths to place them at. */
+  TPDF_XPS_ELEMENT_DEFECT_GLYPHS_FONT_UNRESOLVED = 13,
+  /* A `FontUri` whose 9.1.7 fragment names a face other than the first. **Not painted**, and refused rather than drawn in face zero, which is what `Sfnt::parse` would silently do with a TrueType collection. */
+  TPDF_XPS_ELEMENT_DEFECT_GLYPHS_FONT_FACE = 14,
+  /* A part whose media type is Table D-4's obfuscated OpenType and whose last segment is not 9.1.7.3's GUID, so there is no key. **Not painted**, and never reported as a font that would not parse: the bytes were never de-obfuscated at all. */
+  TPDF_XPS_ELEMENT_DEFECT_GLYPHS_FONT_OBFUSCATION = 15,
+  /* A font part this engine cannot read as a font program. **Not painted.** */
+  TPDF_XPS_ELEMENT_DEFECT_GLYPHS_FONT_UNREADABLE = 16,
+  /* `Indices` that is not 12.1.3's grammar, or whose cluster counts and `UnicodeString` disagree. **Not painted** — the glyphs, their widths and the text they stand for are all stated there, and a run read past a mapping it did not understand draws the wrong glyphs at the wrong widths for the wrong characters. */
+  TPDF_XPS_ELEMENT_DEFECT_GLYPHS_INDICES_UNREADABLE = 17,
+  /* A `Glyphs` whose `OriginX`, `OriginY` or `FontRenderingEmSize` is absent or is not a number a page can be drawn with. **Not painted**, which is the geometry rule: a run at an origin this reader invented is text in the wrong place. */
+  TPDF_XPS_ELEMENT_DEFECT_GLYPHS_UNREADABLE = 18,
+  /* A `StyleSimulations` value 12.1.5 does not name — none of `None`, `BoldSimulation`, `ItalicSimulation` and `BoldItalicSimulation`. The run **is painted**, unsimulated, at exactly the glyphs, widths and positions the file states: the paint-unreadable side of the asymmetry rather than the geometry side, and dropping the text would lose far more than the simulation does. */
+  TPDF_XPS_ELEMENT_DEFECT_GLYPHS_STYLE_SIMULATED = 19,
+  /* An `ImageSource` that resolves to no part in the package, or to one the package does not hold. */
+  TPDF_XPS_ELEMENT_DEFECT_IMAGE_UNRESOLVED = 20,
+  /* A part neither the content type nor the magic bytes identify as one of 9.1.5's four formats -- PNG, JPEG, TIFF and 9.1.5.1's JPEG XR all decode and draw now, so this is the answer only for a part nobody has identified, which is not one to guess at. The refusal is at the **element** so the rest of the page still draws -- a report whose every page failed because one picture did would be worse than the missing picture. */
+  TPDF_XPS_ELEMENT_DEFECT_IMAGE_FORMAT_UNSUPPORTED = 21,
+  /* The part is a format this build draws and its bytes will not decode. */
+  TPDF_XPS_ELEMENT_DEFECT_IMAGE_UNREADABLE = 22,
+  /* 9.1.5's `{ColorConvertedBitmap ...}`, which names an ICC profile. The profile is a non-goal of gap 30, and the syntax has nowhere to put an sRGB fallback -- so the picture is refused rather than drawn in colours the file did not ask for. */
+  TPDF_XPS_ELEMENT_DEFECT_IMAGE_PROFILE_UNSUPPORTED = 23,
+  /* 7.2.3.5's content type and the part's magic bytes name **two different** formats of 9.1.5's four, and the bytes decided. */
+  TPDF_XPS_ELEMENT_DEFECT_IMAGE_MEDIA_TYPE_MISMATCH = 24,
+  /* Markup this build does not draw: an element from another vocabulary, a property element nothing here reads, a dictionary entry with no `x:Key`. */
+  TPDF_XPS_ELEMENT_DEFECT_ELEMENT_UNKNOWN = 25,
+} TpdfXpsElementDefectKind;
+
+/* ---- XpsPageDefect.
+ * Why a synthesised fixed page is not the picture the package holds. */
+
+typedef enum TpdfXpsPageDefectKind {
+  /* A `PageContent` whose `Source` did not resolve to a part in the package. */
+  TPDF_XPS_PAGE_DEFECT_SOURCE_UNRESOLVED = 0,
+  /* A `DocumentReference` whose `Source` did not resolve, or whose document part would not read. One placeholder page stands for it, for the same reason: a document that vanished silently takes an unknown number of pages with it. */
+  TPDF_XPS_PAGE_DEFECT_DOCUMENT_UNRESOLVED = 1,
+  /* The fixed page part will not read, or its root element is not a `FixedPage` in either dialect's namespace. */
+  TPDF_XPS_PAGE_DEFECT_UNREADABLE = 2,
+  /* The root element read and states a size, and the markup **under** it does not read (gap 30, milestone 6). */
+  TPDF_XPS_PAGE_DEFECT_CONTENT_UNREADABLE = 3,
+  /* `Width` or `Height` is absent, unparseable or outside what a page can be, so the page took the book's own size instead of a size the file stated. */
+  TPDF_XPS_PAGE_DEFECT_SIZE_UNUSABLE = 4,
+  /* The reference named a part the package holds and **its media type is not the one Table D-4 fixes for it** (gap 30, milestone 4). */
+  TPDF_XPS_PAGE_DEFECT_MEDIA_TYPE_MISMATCH = 5,
+  /* A `ContentBox` or `BleedBox` was stated and would not read as four usable numbers, so the page carries no `/CropBox` or `/BleedBox` (gap 30, milestone 4). */
+  TPDF_XPS_PAGE_DEFECT_PAGE_BOX_UNUSABLE = 6,
+} TpdfXpsPageDefectKind;
+
+/* ---- cbz::Bzip2Error.
+ * Why a stream did not decode. Every variant is a fact about the input. */
+
+typedef enum TpdfBzip2ErrorKind {
+  /* No `BZh` followed by a level digit `1`–`9` at the start. */
+  TPDF_BZIP2_ERROR_NOT_BZIP2 = 0,
+  /* The input ended inside a block or before the end-of-stream marker. */
+  TPDF_BZIP2_ERROR_TRUNCATED = 1,
+  /* Neither a block's 48-bit magic (`0x314159265359`) nor the end of stream's (`0x177245385090`) where one had to be. */
+  TPDF_BZIP2_ERROR_BAD_MAGIC = 2,
+  /* A randomised block. See this module's header. */
+  TPDF_BZIP2_ERROR_RANDOMISED = 3,
+  /* A block's tables are not the format: no symbol in use, a group count outside 2–6, no selectors, a selector naming a group that does not exist, or a code length outside 1–20. */
+  TPDF_BZIP2_ERROR_BAD_TABLES = 4,
+  /* A bit pattern no code in the current table has. */
+  TPDF_BZIP2_ERROR_BAD_CODE = 5,
+  /* More symbols than the stream's level allows in one block. */
+  TPDF_BZIP2_ERROR_BLOCK_TOO_LARGE = 6,
+  /* A zero run whose weight reached 2^21, which no encoder writes. */
+  TPDF_BZIP2_ERROR_RUN_TOO_LONG = 7,
+  /* The origin pointer is not inside the block. */
+  TPDF_BZIP2_ERROR_BAD_ORIGIN = 8,
+  /* A block's CRC-32 does not match what it decoded to. */
+  TPDF_BZIP2_ERROR_BLOCK_CRC_MISMATCH = 9,
+  /* The stream's combined CRC does not match its blocks'. */
+  TPDF_BZIP2_ERROR_STREAM_CRC_MISMATCH = 10,
+  /* The output would pass `Limits::max_unpacked`. */
+  TPDF_BZIP2_ERROR_TOO_LARGE = 11,
+} TpdfBzip2ErrorKind;
+
+/* ---- cbz::ImageDefect.
+ * Why an XHTML `<img>` did not become a replaced box on the page. */
+
+typedef enum TpdfImageDefectKind {
+  /* `src` is absent or empty, or it resolves to a path the container holds no entry for, or the entry would not inflate. */
+  TPDF_IMAGE_DEFECT_UNRESOLVED = 0,
+  /* A format recognised by its magic bytes and not placed here, named rather than collapsed. */
+  TPDF_IMAGE_DEFECT_UNSUPPORTED_FORMAT = 1,
+  /* Bytes whose leading magic matches no format `image_format` knows. */
+  TPDF_IMAGE_DEFECT_UNKNOWN = 2,
+  /* A JPEG or a PNG whose bytes would not make an image: an unreadable header, a colour type outside Table 11.1, a zero dimension, a raster past the ceiling. `PageDefect::Undecodable`'s sentence, one container along. */
+  TPDF_IMAGE_DEFECT_UNDECODABLE = 3,
+} TpdfImageDefectKind;
+
+static inline TpdfImageDefectKind tpdf_image_defect_kind(const TpdfImageDefect *of) { return (TpdfImageDefectKind)tpdf_value_arm(of); }
+
+static inline TpdfImageDefect *tpdf_image_defect_new_unresolved(void) {
+  TpdfImageDefect *of = tpdf_value_new_record(362, 0);
+  return of;
+}
+
+/* A format recognised by its magic bytes and not placed here, named rather than collapsed. */
+static inline int tpdf_image_defect_unsupported_format_value(const TpdfImageDefect *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_IMAGE_DEFECT_UNSUPPORTED_FORMAT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfImageDefect *tpdf_image_defect_new_unsupported_format(int value) {
+  TpdfImageDefect *of = tpdf_value_new_record(362, 1);
+  tpdf_value_push(of, tpdf_value_new_arm(363, (uint16_t)value));
+  return of;
+}
+
+static inline TpdfImageDefect *tpdf_image_defect_new_unknown(void) {
+  TpdfImageDefect *of = tpdf_value_new_record(362, 2);
+  return of;
+}
+
+static inline TpdfImageDefect *tpdf_image_defect_new_undecodable(void) {
+  TpdfImageDefect *of = tpdf_value_new_record(362, 3);
+  return of;
+}
+
+/* ---- cbz::ImageFormat.
+ * An image format recognised by its magic bytes. */
+
+typedef enum TpdfCbzImageFormatKind {
+  /* JFIF/EXIF JPEG. Read. */
+  TPDF_CBZ_IMAGE_FORMAT_JPEG = 0,
+  /* PNG. Read. */
+  TPDF_CBZ_IMAGE_FORMAT_PNG = 1,
+  /* GIF, 87a or 89a. Read — see `tinker_pdf_cos::gif_image`: the first image, decoded, because a GIF's LZW is not `/LZWDecode`'s, and kept `/Indexed` with its transparent index as a colour-key mask. */
+  TPDF_CBZ_IMAGE_FORMAT_GIF = 2,
+  /* WebP. Read — see `tinker_pdf_cos::webp_image`: RFC 9649's lossless bitstream or RFC 6386's lossy one with its `ALPH`, decoded, and the first frame of an animation. */
+  TPDF_CBZ_IMAGE_FORMAT_WEB_P = 3,
+  /* Windows bitmap. Read — see `bmp_image`: decoded, because no `/Filter` reads a bottom-up, four-byte-padded pixel array or either of its RLE codings, and kept `/Indexed` when the file was. */
+  TPDF_CBZ_IMAGE_FORMAT_BMP = 4,
+  /* TIFF, either byte order, classic or BigTIFF. Read — see `tinker_pdf_cos::tiff_image`, which places a single-strip G3, G4, LZW, DEFLATE, JPEG or JPEG 2000 file's own bytes and decodes the rest — and paged: every directory that is a page is a page of its own. */
+  TPDF_CBZ_IMAGE_FORMAT_TIFF = 5,
+  /* AVIF. Not read here. */
+  TPDF_CBZ_IMAGE_FORMAT_AVIF = 6,
+  /* JPEG 2000, in the JP2 wrapper or as a bare codestream. Read on the comic path since tier 4's archive row: placed as a `/JPXDecode` stream with its own bytes, its header read for the page's size. An EPUB `<img>` still does not take it — it is not one of EPUB 3.3 §3.2's core image media types. */
+  TPDF_CBZ_IMAGE_FORMAT_JPEG2000 = 7,
+} TpdfCbzImageFormatKind;
+
+/* ---- cbz::Limits.
+ * Resource ceilings for synthesising a document from an archive. */
+
+/* Pages synthesised. See `MAX_CBZ_PAGES`. */
+static inline uint64_t tpdf_cbz_limits_max_pages(const TpdfCbzLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Bytes of the document handed to the parser. See `MAX_SYNTHESISED_PDF`. */
+static inline uint64_t tpdf_cbz_limits_max_synthesised(const TpdfCbzLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* What the archive reader is allowed to spend. */
+static inline const TpdfZipLimits *tpdf_cbz_limits_zip(const TpdfCbzLimits *of) { return tpdf_value_at(of, 2); }
+
+/* What the RAR reader is allowed to spend (tier 4, W-ARCHIVE milestone 4). */
+static inline const TpdfRarLimits *tpdf_cbz_limits_rar(const TpdfCbzLimits *of) { return tpdf_value_at(of, 3); }
+
+/* What the 7z reader is allowed to spend (tier 4, W-ARCHIVE milestone 3). */
+static inline const TpdfSevenZipLimits *tpdf_cbz_limits_sevenz(const TpdfCbzLimits *of) { return tpdf_value_at(of, 4); }
+
+/* What the tar reader is allowed to spend (tier 4, W-ARCHIVE milestone 2). */
+static inline const TpdfTarLimits *tpdf_cbz_limits_tar(const TpdfCbzLimits *of) { return tpdf_value_at(of, 5); }
+
+/* What reading one `ComicInfo.xml` is allowed to spend (tier 4, W-ARCHIVE milestone 1). */
+static inline const TpdfXmlLimits *tpdf_cbz_limits_xml(const TpdfCbzLimits *of) { return tpdf_value_at(of, 6); }
+
+static inline TpdfCbzLimits *tpdf_cbz_limits_new(uint64_t max_pages, uint64_t max_synthesised, TpdfZipLimits *zip, TpdfRarLimits *rar, TpdfSevenZipLimits *sevenz, TpdfTarLimits *tar, TpdfXmlLimits *xml) {
+  TpdfCbzLimits *of = tpdf_value_new_record(364, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(max_pages));
+  tpdf_value_push(of, tpdf_value_new_uint(max_synthesised));
+  tpdf_value_push(of, zip);
+  tpdf_value_push(of, rar);
+  tpdf_value_push(of, sevenz);
+  tpdf_value_push(of, tar);
+  tpdf_value_push(of, xml);
+  return of;
+}
+static inline void tpdf_cbz_limits_set_max_pages(TpdfCbzLimits *of, uint64_t max_pages) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_pages)); }
+static inline void tpdf_cbz_limits_set_max_synthesised(TpdfCbzLimits *of, uint64_t max_synthesised) { tpdf_value_set(of, 1, tpdf_value_new_uint(max_synthesised)); }
+static inline void tpdf_cbz_limits_set_zip(TpdfCbzLimits *of, TpdfZipLimits *zip) { tpdf_value_set(of, 2, zip); }
+static inline void tpdf_cbz_limits_set_rar(TpdfCbzLimits *of, TpdfRarLimits *rar) { tpdf_value_set(of, 3, rar); }
+static inline void tpdf_cbz_limits_set_sevenz(TpdfCbzLimits *of, TpdfSevenZipLimits *sevenz) { tpdf_value_set(of, 4, sevenz); }
+static inline void tpdf_cbz_limits_set_tar(TpdfCbzLimits *of, TpdfTarLimits *tar) { tpdf_value_set(of, 5, tar); }
+static inline void tpdf_cbz_limits_set_xml(TpdfCbzLimits *of, TpdfXmlLimits *xml) { tpdf_value_set(of, 6, xml); }
+
+/* ---- cbz::LzmaError.
+ * Why a stream did not decode. */
+
+typedef enum TpdfLzmaErrorKind {
+  /* The input ended in the middle of a symbol. */
+  TPDF_LZMA_ERROR_TRUNCATED = 0,
+  /* The declared unpacked size is past `Limits::max_unpacked`. */
+  TPDF_LZMA_ERROR_TOO_LARGE = 1,
+  /* A match reaches further back than the output is long. In a circular dictionary this would silently read whatever was there; here it is an error, which is the whole argument for not having one. */
+  TPDF_LZMA_ERROR_DISTANCE_TOO_FAR = 2,
+  /* `lc + lp` past 4, or `pb` past 4 — outside what the format allows, and what a property byte holding rubbish decodes to. */
+  TPDF_LZMA_ERROR_BAD_PROPERTIES = 3,
+  /* The five bytes that start a range-coded stream are not a valid start: the first must be zero. */
+  TPDF_LZMA_ERROR_BAD_RANGE_START = 4,
+  /* An LZMA2 control byte outside the four shapes the format defines, or a chunk that asks for properties before any have been given. */
+  TPDF_LZMA_ERROR_BAD_CHUNK = 5,
+  /* The stream decoded fewer bytes than it declared, and ended cleanly saying so. */
+  TPDF_LZMA_ERROR_SHORT_OUTPUT = 6,
+} TpdfLzmaErrorKind;
+
+/* ---- cbz::PpmdError.
+ * Why a stream did not decode. */
+
+typedef enum TpdfPpmdErrorKind {
+  /* Fewer than five property bytes, a model order outside 2–64, or an arena outside 2 KiB to `2^32 - 37` bytes — the ranges 7-Zip accepts. */
+  TPDF_PPMD_ERROR_BAD_PROPERTIES = 0,
+  /* The properties ask for an arena past `Limits::max_memory`, or the declared output is past `Limits::max_unpacked`. */
+  TPDF_PPMD_ERROR_TOO_LARGE = 1,
+  /* The range coder's first byte is not zero, or its initial code is `FFFFFFFF`. */
+  TPDF_PPMD_ERROR_BAD_RANGE_START = 2,
+  /* The input ran out before the declared output did. */
+  TPDF_PPMD_ERROR_TRUNCATED = 3,
+  /* The stream decoded to a symbol the model cannot hold: a count past its context's total, or the end-of-data escape before the declared length. */
+  TPDF_PPMD_ERROR_CORRUPT = 4,
+} TpdfPpmdErrorKind;
+
+/* ---- cbz::RarEntryError.
+ * Why one entry's bytes were not handed over. */
+
+typedef enum TpdfRarEntryErrorKind {
+  /* No entry with that index. A caller's bug rather than a file's. */
+  TPDF_RAR_ENTRY_ERROR_NO_SUCH_ENTRY = 0,
+  /* A directory, or a service record. Neither holds file data. */
+  TPDF_RAR_ENTRY_ERROR_NOT_A_FILE = 1,
+  /* An entry compressed with RAR 5 methods 1 to 5. */
+  TPDF_RAR_ENTRY_ERROR_COMPRESSED = 2,
+  /* An entry whose dictionary is the entry before it. */
+  TPDF_RAR_ENTRY_ERROR_SOLID = 3,
+  /* An entry whose data is enciphered. */
+  TPDF_RAR_ENTRY_ERROR_ENCRYPTED = 4,
+  /* The archive ends before the entry's declared size. */
+  TPDF_RAR_ENTRY_ERROR_TRUNCATED = 5,
+  /* The recorded CRC-32 does not match the bytes. */
+  TPDF_RAR_ENTRY_ERROR_CRC_MISMATCH = 6,
+} TpdfRarEntryErrorKind;
+
+static inline TpdfRarEntryErrorKind tpdf_rar_entry_error_kind(const TpdfRarEntryError *of) { return (TpdfRarEntryErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfRarEntryError *tpdf_rar_entry_error_new_no_such_entry(void) {
+  TpdfRarEntryError *of = tpdf_value_new_record(369, 0);
+  return of;
+}
+
+static inline TpdfRarEntryError *tpdf_rar_entry_error_new_not_a_file(void) {
+  TpdfRarEntryError *of = tpdf_value_new_record(369, 1);
+  return of;
+}
+
+/* An entry compressed with RAR 5 methods 1 to 5. */
+static inline uint8_t tpdf_rar_entry_error_compressed_method(const TpdfRarEntryError *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_RAR_ENTRY_ERROR_COMPRESSED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfRarEntryError *tpdf_rar_entry_error_new_compressed(uint8_t method) {
+  TpdfRarEntryError *of = tpdf_value_new_record(369, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(method));
+  return of;
+}
+
+static inline TpdfRarEntryError *tpdf_rar_entry_error_new_solid(void) {
+  TpdfRarEntryError *of = tpdf_value_new_record(369, 3);
+  return of;
+}
+
+static inline TpdfRarEntryError *tpdf_rar_entry_error_new_encrypted(void) {
+  TpdfRarEntryError *of = tpdf_value_new_record(369, 4);
+  return of;
+}
+
+static inline TpdfRarEntryError *tpdf_rar_entry_error_new_truncated(void) {
+  TpdfRarEntryError *of = tpdf_value_new_record(369, 5);
+  return of;
+}
+
+static inline TpdfRarEntryError *tpdf_rar_entry_error_new_crc_mismatch(void) {
+  TpdfRarEntryError *of = tpdf_value_new_record(369, 6);
+  return of;
+}
+
+/* ---- cbz::RarError.
+ * Why an archive could not be opened at all. */
+
+typedef enum TpdfRarErrorKind {
+  /* No RAR signature at offset zero. */
+  TPDF_RAR_ERROR_NOT_A_RAR = 0,
+  /* The RAR 4 signature, which this build recognises and does not read. */
+  TPDF_RAR_ERROR_RAR4 = 1,
+  /* One volume of a multi-volume set. */
+  TPDF_RAR_ERROR_MULTI_VOLUME = 2,
+  /* An encrypted archive: the headers themselves are enciphered, so there is nothing to walk. */
+  TPDF_RAR_ERROR_ENCRYPTED = 3,
+  /* The first header does not checksum, so there is no chain to follow. */
+  TPDF_RAR_ERROR_FIRST_HEADER_CORRUPT = 4,
+  /* Past `Limits::max_entries`. */
+  TPDF_RAR_ERROR_TOO_MANY_ENTRIES = 5,
+} TpdfRarErrorKind;
+
+/* ---- cbz::RarKind.
+ * What an entry is. */
+
+typedef enum TpdfRarKindKind {
+  /* A regular file. */
+  TPDF_RAR_KIND_FILE = 0,
+  /* A directory record. */
+  TPDF_RAR_KIND_DIRECTORY = 1,
+  /* A service record: a recovery record, a comment, a quick-open index. Listed so the count stays honest, never read as a page. */
+  TPDF_RAR_KIND_SERVICE = 2,
+} TpdfRarKindKind;
+
+/* ---- cbz::RarLimits.
+ * Resource ceilings. Mandatory rather than defaulted, for
+ * `tinker_pdf_zip::Limits`' reason. */
+
+/* Entries listed. See `limits::MAX_RAR_ENTRIES`. */
+static inline uint64_t tpdf_rar_limits_max_entries(const TpdfRarLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Bytes of one header, including its extra area. See `limits::MAX_RAR_HEADER_BYTES`. */
+static inline uint64_t tpdf_rar_limits_max_header_bytes(const TpdfRarLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Bytes of one stored path. See `limits::MAX_RAR_NAME_LEN`. */
+static inline uint64_t tpdf_rar_limits_max_name_len(const TpdfRarLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+static inline TpdfRarLimits *tpdf_rar_limits_new(uint64_t max_entries, uint64_t max_header_bytes, uint64_t max_name_len) {
+  TpdfRarLimits *of = tpdf_value_new_record(372, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(max_entries));
+  tpdf_value_push(of, tpdf_value_new_uint(max_header_bytes));
+  tpdf_value_push(of, tpdf_value_new_uint(max_name_len));
+  return of;
+}
+static inline void tpdf_rar_limits_set_max_entries(TpdfRarLimits *of, uint64_t max_entries) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_entries)); }
+static inline void tpdf_rar_limits_set_max_header_bytes(TpdfRarLimits *of, uint64_t max_header_bytes) { tpdf_value_set(of, 1, tpdf_value_new_uint(max_header_bytes)); }
+static inline void tpdf_rar_limits_set_max_name_len(TpdfRarLimits *of, uint64_t max_name_len) { tpdf_value_set(of, 2, tpdf_value_new_uint(max_name_len)); }
+
+/* ---- cbz::RarWarning.
+ * What reading an archive tolerated (ruling 10). */
+
+typedef enum TpdfRarWarningKind {
+  /* A header that does not checksum. The walk **stops** here and keeps what came before: every offset in a RAR is declared by the header before it. */
+  TPDF_RAR_WARNING_HEADER_CHECKSUM_FAILED = 0,
+  /* A name that is not UTF-8, decoded with replacement characters. */
+  TPDF_RAR_WARNING_NAME_NOT_UTF8 = 1,
+  /* A name past `Limits::max_name_len`, truncated to it. */
+  TPDF_RAR_WARNING_NAME_TRUNCATED = 2,
+  /* A header type this build does not act on. Counted once per archive. */
+  TPDF_RAR_WARNING_HEADER_TYPE_IGNORED = 3,
+  /* An entry with no recorded CRC-32, handed over unadjudicated. */
+  TPDF_RAR_WARNING_NO_CRC_RECORDED = 4,
+  /* The archive has no end-of-archive record. */
+  TPDF_RAR_WARNING_NO_END_OF_ARCHIVE = 5,
+} TpdfRarWarningKind;
+
+static inline TpdfRarWarningKind tpdf_rar_warning_kind(const TpdfRarWarning *of) { return (TpdfRarWarningKind)tpdf_value_arm(of); }
+
+/* A header that does not checksum. The walk **stops** here and keeps what came before: every offset in a RAR is declared by the header before it. */
+static inline uint64_t tpdf_rar_warning_header_checksum_failed_index(const TpdfRarWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_RAR_WARNING_HEADER_CHECKSUM_FAILED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfRarWarning *tpdf_rar_warning_new_header_checksum_failed(uint64_t index) {
+  TpdfRarWarning *of = tpdf_value_new_record(373, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  return of;
+}
+
+/* A name that is not UTF-8, decoded with replacement characters. */
+static inline uint64_t tpdf_rar_warning_name_not_utf8_index(const TpdfRarWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_RAR_WARNING_NAME_NOT_UTF8 ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfRarWarning *tpdf_rar_warning_new_name_not_utf8(uint64_t index) {
+  TpdfRarWarning *of = tpdf_value_new_record(373, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  return of;
+}
+
+/* A name past `Limits::max_name_len`, truncated to it. */
+static inline uint64_t tpdf_rar_warning_name_truncated_index(const TpdfRarWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_RAR_WARNING_NAME_TRUNCATED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfRarWarning *tpdf_rar_warning_new_name_truncated(uint64_t index) {
+  TpdfRarWarning *of = tpdf_value_new_record(373, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  return of;
+}
+
+static inline TpdfRarWarning *tpdf_rar_warning_new_header_type_ignored(void) {
+  TpdfRarWarning *of = tpdf_value_new_record(373, 3);
+  return of;
+}
+
+/* An entry with no recorded CRC-32, handed over unadjudicated. */
+static inline uint64_t tpdf_rar_warning_no_crc_recorded_index(const TpdfRarWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_RAR_WARNING_NO_CRC_RECORDED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfRarWarning *tpdf_rar_warning_new_no_crc_recorded(uint64_t index) {
+  TpdfRarWarning *of = tpdf_value_new_record(373, 4);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  return of;
+}
+
+static inline TpdfRarWarning *tpdf_rar_warning_new_no_end_of_archive(void) {
+  TpdfRarWarning *of = tpdf_value_new_record(373, 5);
+  return of;
+}
+
+/* ---- cbz::SevenZipEntryError.
+ * Why one entry's bytes were not handed over. */
+
+typedef enum TpdfSevenZipEntryErrorKind {
+  /* No entry with that index. A caller's bug rather than a file's. */
+  TPDF_SEVEN_ZIP_ENTRY_ERROR_NO_SUCH_ENTRY = 0,
+  /* A directory, or an "anti-file" (a deletion marker in an incremental archive). Neither holds bytes. */
+  TPDF_SEVEN_ZIP_ENTRY_ERROR_NOT_A_FILE = 1,
+  /* The folder this entry lives in would not decompress. */
+  TPDF_SEVEN_ZIP_ENTRY_ERROR_FOLDER_FAILED = 2,
+  /* The folder's bzip2 stream would not decode — the same sentence as `EntryError::FolderFailed` for coder `040202`, carrying bzip2's own reason, which includes its block and stream CRCs failing. */
+  TPDF_SEVEN_ZIP_ENTRY_ERROR_BZIP2_FAILED = 3,
+  /* The folder's PPMd stream would not decode, carrying the model's reason — properties outside 7-Zip's ranges, an arena past the cap, or a stream the model cannot follow. */
+  TPDF_SEVEN_ZIP_ENTRY_ERROR_PPMD_FAILED = 4,
+  /* The folder's BCJ2 streams are not ones BCJ2's encoder wrote: its decision stream does not start as a range-coded stream (its first byte is not zero, or its initial code is `FFFFFFFF`), or the header declares the streams other coders decode for it longer than its output could have read — main, call and jump past the output and three bytes between them, or the decisions past the output and five. The second is refused before any of those streams is decoded. (One of BCJ2's streams running out before its output is `EntryError::Truncated`.) */
+  TPDF_SEVEN_ZIP_ENTRY_ERROR_BCJ2_FAILED = 5,
+  /* The folder decompressed and this entry's CRC-32 does not match what the archive recorded. */
+  TPDF_SEVEN_ZIP_ENTRY_ERROR_CRC_MISMATCH = 6,
+  /* The folder decompressed to fewer bytes than the substream table says this entry occupies. */
+  TPDF_SEVEN_ZIP_ENTRY_ERROR_TRUNCATED = 7,
+  /* The archive's coder is one this build does not implement, discovered at read rather than at open because another folder was readable. */
+  TPDF_SEVEN_ZIP_ENTRY_ERROR_UNSUPPORTED_CODER = 8,
+  /* The folder's output is past `Limits::max_unpacked`. */
+  TPDF_SEVEN_ZIP_ENTRY_ERROR_TOO_LARGE = 9,
+} TpdfSevenZipEntryErrorKind;
+
+static inline TpdfSevenZipEntryErrorKind tpdf_seven_zip_entry_error_kind(const TpdfSevenZipEntryError *of) { return (TpdfSevenZipEntryErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfSevenZipEntryError *tpdf_seven_zip_entry_error_new_no_such_entry(void) {
+  TpdfSevenZipEntryError *of = tpdf_value_new_record(376, 0);
+  return of;
+}
+
+static inline TpdfSevenZipEntryError *tpdf_seven_zip_entry_error_new_not_a_file(void) {
+  TpdfSevenZipEntryError *of = tpdf_value_new_record(376, 1);
+  return of;
+}
+
+/* The folder this entry lives in would not decompress. */
+static inline int tpdf_seven_zip_entry_error_folder_failed_value(const TpdfSevenZipEntryError *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_SEVEN_ZIP_ENTRY_ERROR_FOLDER_FAILED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfSevenZipEntryError *tpdf_seven_zip_entry_error_new_folder_failed(int value) {
+  TpdfSevenZipEntryError *of = tpdf_value_new_record(376, 2);
+  tpdf_value_push(of, tpdf_value_new_arm(365, (uint16_t)value));
+  return of;
+}
+
+/* The folder's bzip2 stream would not decode — the same sentence as `EntryError::FolderFailed` for coder `040202`, carrying bzip2's own reason, which includes its block and stream CRCs failing. */
+static inline int tpdf_seven_zip_entry_error_bzip2_failed_value(const TpdfSevenZipEntryError *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_SEVEN_ZIP_ENTRY_ERROR_BZIP2_FAILED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfSevenZipEntryError *tpdf_seven_zip_entry_error_new_bzip2_failed(int value) {
+  TpdfSevenZipEntryError *of = tpdf_value_new_record(376, 3);
+  tpdf_value_push(of, tpdf_value_new_arm(361, (uint16_t)value));
+  return of;
+}
+
+/* The folder's PPMd stream would not decode, carrying the model's reason — properties outside 7-Zip's ranges, an arena past the cap, or a stream the model cannot follow. */
+static inline int tpdf_seven_zip_entry_error_ppmd_failed_value(const TpdfSevenZipEntryError *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_SEVEN_ZIP_ENTRY_ERROR_PPMD_FAILED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfSevenZipEntryError *tpdf_seven_zip_entry_error_new_ppmd_failed(int value) {
+  TpdfSevenZipEntryError *of = tpdf_value_new_record(376, 4);
+  tpdf_value_push(of, tpdf_value_new_arm(366, (uint16_t)value));
+  return of;
+}
+
+static inline TpdfSevenZipEntryError *tpdf_seven_zip_entry_error_new_bcj2_failed(void) {
+  TpdfSevenZipEntryError *of = tpdf_value_new_record(376, 5);
+  return of;
+}
+
+static inline TpdfSevenZipEntryError *tpdf_seven_zip_entry_error_new_crc_mismatch(void) {
+  TpdfSevenZipEntryError *of = tpdf_value_new_record(376, 6);
+  return of;
+}
+
+static inline TpdfSevenZipEntryError *tpdf_seven_zip_entry_error_new_truncated(void) {
+  TpdfSevenZipEntryError *of = tpdf_value_new_record(376, 7);
+  return of;
+}
+
+static inline TpdfSevenZipEntryError *tpdf_seven_zip_entry_error_new_unsupported_coder(void) {
+  TpdfSevenZipEntryError *of = tpdf_value_new_record(376, 8);
+  return of;
+}
+
+static inline TpdfSevenZipEntryError *tpdf_seven_zip_entry_error_new_too_large(void) {
+  TpdfSevenZipEntryError *of = tpdf_value_new_record(376, 9);
+  return of;
+}
+
+/* ---- cbz::SevenZipError.
+ * Why an archive could not be opened at all. */
+
+typedef enum TpdfSevenZipErrorKind {
+  /* No `7z\xBC\xAF\x27\x1C` at offset zero, or a file too short to hold a signature header. */
+  TPDF_SEVEN_ZIP_ERROR_NOT_A7Z = 0,
+  /* The start header's own CRC-32 does not match, so the offset and length of the real header cannot be trusted to point anywhere. */
+  TPDF_SEVEN_ZIP_ERROR_START_HEADER_CORRUPT = 1,
+  /* The header is past `Limits::max_unpacked`, or points outside the file. */
+  TPDF_SEVEN_ZIP_ERROR_HEADER_OUT_OF_RANGE = 2,
+  /* The header decompressed but is not the grammar — a property id out of place, a count that does not match, a `NUMBER` that runs off the end. */
+  TPDF_SEVEN_ZIP_ERROR_BAD_HEADER = 3,
+  /* The header's own CRC-32 does not match. */
+  TPDF_SEVEN_ZIP_ERROR_HEADER_CRC_MISMATCH = 4,
+  /* Past `Limits::max_entries`, `Limits::max_folders` or `Limits::max_coders`. */
+  TPDF_SEVEN_ZIP_ERROR_TOO_MANY_ENTRIES = 5,
+  /* A coder this build does not implement, by its 7z method id. */
+  TPDF_SEVEN_ZIP_ERROR_UNSUPPORTED_CODER = 6,
+  /* AES-256 (`06F10701`). A named non-goal, shared with `tinker-pdf-zip`. */
+  TPDF_SEVEN_ZIP_ERROR_ENCRYPTED = 7,
+  /* A folder whose coder graph is not a tree this build can walk: a coder with more than one output, an in-stream fed twice or by nothing, a bind pair naming a stream that does not exist, a cycle, or a coder this build reads declaring stream counts that are not its own (BCJ2 has four inputs, every other coder one). */
+  TPDF_SEVEN_ZIP_ERROR_NOT_A_CHAIN = 8,
+  /* The header decompressed to something, and it was not a header. */
+  TPDF_SEVEN_ZIP_ERROR_HEADER_NOT_DECODABLE = 9,
+} TpdfSevenZipErrorKind;
+
+static inline TpdfSevenZipErrorKind tpdf_seven_zip_error_kind(const TpdfSevenZipError *of) { return (TpdfSevenZipErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfSevenZipError *tpdf_seven_zip_error_new_not_a7z(void) {
+  TpdfSevenZipError *of = tpdf_value_new_record(377, 0);
+  return of;
+}
+
+static inline TpdfSevenZipError *tpdf_seven_zip_error_new_start_header_corrupt(void) {
+  TpdfSevenZipError *of = tpdf_value_new_record(377, 1);
+  return of;
+}
+
+static inline TpdfSevenZipError *tpdf_seven_zip_error_new_header_out_of_range(void) {
+  TpdfSevenZipError *of = tpdf_value_new_record(377, 2);
+  return of;
+}
+
+static inline TpdfSevenZipError *tpdf_seven_zip_error_new_bad_header(void) {
+  TpdfSevenZipError *of = tpdf_value_new_record(377, 3);
+  return of;
+}
+
+static inline TpdfSevenZipError *tpdf_seven_zip_error_new_header_crc_mismatch(void) {
+  TpdfSevenZipError *of = tpdf_value_new_record(377, 4);
+  return of;
+}
+
+static inline TpdfSevenZipError *tpdf_seven_zip_error_new_too_many_entries(void) {
+  TpdfSevenZipError *of = tpdf_value_new_record(377, 5);
+  return of;
+}
+
+/* A coder this build does not implement, by its 7z method id. */
+static inline const uint8_t *tpdf_seven_zip_error_unsupported_coder_id(const TpdfSevenZipError *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_SEVEN_ZIP_ERROR_UNSUPPORTED_CODER ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfSevenZipError *tpdf_seven_zip_error_new_unsupported_coder(const uint8_t *id, size_t id_len) {
+  TpdfSevenZipError *of = tpdf_value_new_record(377, 6);
+  tpdf_value_push(of, tpdf_value_new_bytes(id, id_len));
+  return of;
+}
+
+static inline TpdfSevenZipError *tpdf_seven_zip_error_new_encrypted(void) {
+  TpdfSevenZipError *of = tpdf_value_new_record(377, 7);
+  return of;
+}
+
+static inline TpdfSevenZipError *tpdf_seven_zip_error_new_not_a_chain(void) {
+  TpdfSevenZipError *of = tpdf_value_new_record(377, 8);
+  return of;
+}
+
+static inline TpdfSevenZipError *tpdf_seven_zip_error_new_header_not_decodable(void) {
+  TpdfSevenZipError *of = tpdf_value_new_record(377, 9);
+  return of;
+}
+
+/* ---- cbz::SevenZipKind.
+ * What an entry is. */
+
+typedef enum TpdfSevenZipKindKind {
+  /* A regular file with bytes in a folder. */
+  TPDF_SEVEN_ZIP_KIND_FILE = 0,
+  /* A regular file of zero length, which 7z stores with no stream at all. */
+  TPDF_SEVEN_ZIP_KIND_EMPTY_FILE = 1,
+  /* A directory: an empty stream that is not an empty file. */
+  TPDF_SEVEN_ZIP_KIND_DIRECTORY = 2,
+  /* A deletion marker in an incremental archive. Listed, never read. */
+  TPDF_SEVEN_ZIP_KIND_ANTI = 3,
+} TpdfSevenZipKindKind;
+
+/* ---- cbz::SevenZipLimits.
+ * Resource ceilings. Mandatory rather than defaulted, for
+ * `tinker_pdf_zip::Limits`' reason. */
+
+/* Entries listed. See `limits::MAX_7Z_ENTRIES`. */
+static inline uint64_t tpdf_seven_zip_limits_max_entries(const TpdfSevenZipLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Folders — decompression units — in one archive. See `limits::MAX_7Z_FOLDERS`. */
+static inline uint64_t tpdf_seven_zip_limits_max_folders(const TpdfSevenZipLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Coders in one folder. See `limits::MAX_7Z_CODERS`. */
+static inline uint64_t tpdf_seven_zip_limits_max_coders(const TpdfSevenZipLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* Bytes one folder may decompress to, **and** the cap on a compressed header. See `limits::MAX_7Z_UNPACKED`. */
+static inline uint64_t tpdf_seven_zip_limits_max_unpacked(const TpdfSevenZipLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* Bytes of one stored path. See `limits::MAX_7Z_NAME_LEN`. */
+static inline uint64_t tpdf_seven_zip_limits_max_name_len(const TpdfSevenZipLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+static inline TpdfSevenZipLimits *tpdf_seven_zip_limits_new(uint64_t max_entries, uint64_t max_folders, uint64_t max_coders, uint64_t max_unpacked, uint64_t max_name_len) {
+  TpdfSevenZipLimits *of = tpdf_value_new_record(379, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(max_entries));
+  tpdf_value_push(of, tpdf_value_new_uint(max_folders));
+  tpdf_value_push(of, tpdf_value_new_uint(max_coders));
+  tpdf_value_push(of, tpdf_value_new_uint(max_unpacked));
+  tpdf_value_push(of, tpdf_value_new_uint(max_name_len));
+  return of;
+}
+static inline void tpdf_seven_zip_limits_set_max_entries(TpdfSevenZipLimits *of, uint64_t max_entries) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_entries)); }
+static inline void tpdf_seven_zip_limits_set_max_folders(TpdfSevenZipLimits *of, uint64_t max_folders) { tpdf_value_set(of, 1, tpdf_value_new_uint(max_folders)); }
+static inline void tpdf_seven_zip_limits_set_max_coders(TpdfSevenZipLimits *of, uint64_t max_coders) { tpdf_value_set(of, 2, tpdf_value_new_uint(max_coders)); }
+static inline void tpdf_seven_zip_limits_set_max_unpacked(TpdfSevenZipLimits *of, uint64_t max_unpacked) { tpdf_value_set(of, 3, tpdf_value_new_uint(max_unpacked)); }
+static inline void tpdf_seven_zip_limits_set_max_name_len(TpdfSevenZipLimits *of, uint64_t max_name_len) { tpdf_value_set(of, 4, tpdf_value_new_uint(max_name_len)); }
+
+/* ---- cbz::SevenZipWarning.
+ * What reading an archive tolerated (ruling 10). */
+
+typedef enum TpdfSevenZipWarningKind {
+  /* A name that is not valid UTF-16, decoded with replacement characters. */
+  TPDF_SEVEN_ZIP_WARNING_NAME_NOT_UTF16 = 0,
+  /* A name past `Limits::max_name_len`, truncated to it. */
+  TPDF_SEVEN_ZIP_WARNING_NAME_TRUNCATED = 1,
+  /* An entry the archive records no CRC-32 for. */
+  TPDF_SEVEN_ZIP_WARNING_NO_CRC_RECORDED = 2,
+  /* A header property this build does not act on — timestamps, attributes, start positions. Counted once per archive. */
+  TPDF_SEVEN_ZIP_WARNING_HEADER_PROPERTY_IGNORED = 3,
+} TpdfSevenZipWarningKind;
+
+static inline TpdfSevenZipWarningKind tpdf_seven_zip_warning_kind(const TpdfSevenZipWarning *of) { return (TpdfSevenZipWarningKind)tpdf_value_arm(of); }
+
+/* A name that is not valid UTF-16, decoded with replacement characters. */
+static inline uint64_t tpdf_seven_zip_warning_name_not_utf16_index(const TpdfSevenZipWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_SEVEN_ZIP_WARNING_NAME_NOT_UTF16 ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfSevenZipWarning *tpdf_seven_zip_warning_new_name_not_utf16(uint64_t index) {
+  TpdfSevenZipWarning *of = tpdf_value_new_record(380, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  return of;
+}
+
+/* A name past `Limits::max_name_len`, truncated to it. */
+static inline uint64_t tpdf_seven_zip_warning_name_truncated_index(const TpdfSevenZipWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_SEVEN_ZIP_WARNING_NAME_TRUNCATED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfSevenZipWarning *tpdf_seven_zip_warning_new_name_truncated(uint64_t index) {
+  TpdfSevenZipWarning *of = tpdf_value_new_record(380, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  return of;
+}
+
+/* An entry the archive records no CRC-32 for. */
+static inline uint64_t tpdf_seven_zip_warning_no_crc_recorded_index(const TpdfSevenZipWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_SEVEN_ZIP_WARNING_NO_CRC_RECORDED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfSevenZipWarning *tpdf_seven_zip_warning_new_no_crc_recorded(uint64_t index) {
+  TpdfSevenZipWarning *of = tpdf_value_new_record(380, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  return of;
+}
+
+static inline TpdfSevenZipWarning *tpdf_seven_zip_warning_new_header_property_ignored(void) {
+  TpdfSevenZipWarning *of = tpdf_value_new_record(380, 3);
+  return of;
+}
+
+/* ---- cbz::TarEntry.
+ * One entry, as its header describes it. */
+
+/* The stored path, with a `prefix`, a GNU long name or a PAX `path` record already applied. */
+static inline const char *tpdf_tar_entry_name(const TpdfTarEntry *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The declared size in bytes. */
+static inline uint64_t tpdf_tar_entry_size(const TpdfTarEntry *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* What the type flag says it is. */
+static inline const TpdfTarKind *tpdf_tar_entry_kind(const TpdfTarEntry *of) { return tpdf_value_at(of, 2); }
+
+/* Where the entry's data begins in the archive's bytes. */
+static inline uint64_t tpdf_tar_entry_offset(const TpdfTarEntry *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* Position in the archive, counting only entries that are listed. */
+static inline uint64_t tpdf_tar_entry_index(const TpdfTarEntry *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+static inline TpdfTarEntry *tpdf_tar_entry_new(const char *name, uint64_t size, TpdfTarKind *kind, uint64_t offset, uint64_t index) {
+  TpdfTarEntry *of = tpdf_value_new_record(382, 0);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  tpdf_value_push(of, tpdf_value_new_uint(size));
+  tpdf_value_push(of, kind);
+  tpdf_value_push(of, tpdf_value_new_uint(offset));
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  return of;
+}
+static inline void tpdf_tar_entry_set_name(TpdfTarEntry *of, const char *name) { tpdf_value_set(of, 0, tpdf_value_new_text(name, strlen(name))); }
+static inline void tpdf_tar_entry_set_size(TpdfTarEntry *of, uint64_t size) { tpdf_value_set(of, 1, tpdf_value_new_uint(size)); }
+static inline void tpdf_tar_entry_set_kind(TpdfTarEntry *of, TpdfTarKind *kind) { tpdf_value_set(of, 2, kind); }
+static inline void tpdf_tar_entry_set_offset(TpdfTarEntry *of, uint64_t offset) { tpdf_value_set(of, 3, tpdf_value_new_uint(offset)); }
+static inline void tpdf_tar_entry_set_index(TpdfTarEntry *of, uint64_t index) { tpdf_value_set(of, 4, tpdf_value_new_uint(index)); }
+
+/* ---- cbz::TarEntryError.
+ * Why one entry's bytes were not handed over. */
+
+typedef enum TpdfTarEntryErrorKind {
+  /* No entry with that index. A caller's bug rather than a file's. */
+  TPDF_TAR_ENTRY_ERROR_NO_SUCH_ENTRY = 0,
+  /* A sparse file (GNU type `S`, or PAX `GNU.sparse.*`). */
+  TPDF_TAR_ENTRY_ERROR_SPARSE = 1,
+  /* A multi-volume continuation (GNU type `M`). The fragment that happens to be here is not the file. */
+  TPDF_TAR_ENTRY_ERROR_MULTI_VOLUME = 2,
+  /* An entry that holds no file data: a directory, a link, a device node, or a type flag this build does not know. */
+  TPDF_TAR_ENTRY_ERROR_NOT_A_FILE = 3,
+  /* The archive ends before the entry's declared size. */
+  TPDF_TAR_ENTRY_ERROR_TRUNCATED = 4,
+} TpdfTarEntryErrorKind;
+
+/* ---- cbz::TarError.
+ * Why an archive could not be opened at all. */
+
+typedef enum TpdfTarErrorKind {
+  /* The first header carries no `ustar` magic, or the file is shorter than one header block. */
+  TPDF_TAR_ERROR_NOT_A_TAR = 0,
+  /* Past `Limits::max_entries`. */
+  TPDF_TAR_ERROR_TOO_MANY_ENTRIES = 1,
+} TpdfTarErrorKind;
+
+/* ---- cbz::TarKind.
+ * What an entry is, by its type flag. */
+
+typedef enum TpdfTarKindKind {
+  /* A regular file: type flag `0`, `\0` (the original spelling) or `7`. */
+  TPDF_TAR_KIND_FILE = 0,
+  /* A directory: type flag `5`. Also any name ending in `/`, which is how the original format spelled one before there was a flag. */
+  TPDF_TAR_KIND_DIRECTORY = 1,
+  /* A hard or symbolic link: type flags `1` and `2`. */
+  TPDF_TAR_KIND_LINK = 2,
+  /* A sparse file: type flag `S`, or a PAX header carrying `GNU.sparse.*`. */
+  TPDF_TAR_KIND_SPARSE = 3,
+  /* A multi-volume continuation: type flag `M`. */
+  TPDF_TAR_KIND_MULTI_VOLUME = 4,
+  /* A type flag this build does not know, kept as itself. */
+  TPDF_TAR_KIND_OTHER = 5,
+} TpdfTarKindKind;
+
+static inline TpdfTarKindKind tpdf_tar_kind_kind(const TpdfTarKind *of) { return (TpdfTarKindKind)tpdf_value_arm(of); }
+
+static inline TpdfTarKind *tpdf_tar_kind_new_file(void) {
+  TpdfTarKind *of = tpdf_value_new_record(385, 0);
+  return of;
+}
+
+static inline TpdfTarKind *tpdf_tar_kind_new_directory(void) {
+  TpdfTarKind *of = tpdf_value_new_record(385, 1);
+  return of;
+}
+
+static inline TpdfTarKind *tpdf_tar_kind_new_link(void) {
+  TpdfTarKind *of = tpdf_value_new_record(385, 2);
+  return of;
+}
+
+static inline TpdfTarKind *tpdf_tar_kind_new_sparse(void) {
+  TpdfTarKind *of = tpdf_value_new_record(385, 3);
+  return of;
+}
+
+static inline TpdfTarKind *tpdf_tar_kind_new_multi_volume(void) {
+  TpdfTarKind *of = tpdf_value_new_record(385, 4);
+  return of;
+}
+
+/* A type flag this build does not know, kept as itself. */
+static inline uint8_t tpdf_tar_kind_other_value(const TpdfTarKind *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TAR_KIND_OTHER ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfTarKind *tpdf_tar_kind_new_other(uint8_t value) {
+  TpdfTarKind *of = tpdf_value_new_record(385, 5);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* ---- cbz::TarLimits.
+ * Resource ceilings. Mandatory rather than defaulted, for
+ * `tinker_pdf_zip::Limits`' reason: a caller that can forget a budget is a
+ * caller that will. */
+
+/* Entries listed. See `limits::MAX_TAR_ENTRIES`. */
+static inline uint64_t tpdf_tar_limits_max_entries(const TpdfTarLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Bytes of one stored path, after a long-name or `path` record has replaced it. See `limits::MAX_TAR_NAME_LEN`. */
+static inline uint64_t tpdf_tar_limits_max_name_len(const TpdfTarLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+static inline TpdfTarLimits *tpdf_tar_limits_new(uint64_t max_entries, uint64_t max_name_len) {
+  TpdfTarLimits *of = tpdf_value_new_record(386, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(max_entries));
+  tpdf_value_push(of, tpdf_value_new_uint(max_name_len));
+  return of;
+}
+static inline void tpdf_tar_limits_set_max_entries(TpdfTarLimits *of, uint64_t max_entries) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_entries)); }
+static inline void tpdf_tar_limits_set_max_name_len(TpdfTarLimits *of, uint64_t max_name_len) { tpdf_value_set(of, 1, tpdf_value_new_uint(max_name_len)); }
+
+/* ---- cbz::TarWarning.
+ * What reading an archive tolerated (ruling 10). */
+
+typedef enum TpdfTarWarningKind {
+  /* A header whose stored checksum does not match its own bytes, under either the unsigned or the signed summation. */
+  TPDF_TAR_WARNING_HEADER_CHECKSUM_FAILED = 0,
+  /* A type flag outside the set POSIX 1003.1 and GNU define. The entry is listed and refuses at `Archive::read`. */
+  TPDF_TAR_WARNING_UNKNOWN_TYPE_FLAG = 1,
+  /* A name that is not UTF-8, decoded byte for byte as ISO-8859-1 instead. */
+  TPDF_TAR_WARNING_NAME_NOT_UTF8 = 2,
+  /* A name past `Limits::max_name_len`, truncated to it. */
+  TPDF_TAR_WARNING_NAME_TRUNCATED = 3,
+  /* The archive ends without the two zero blocks POSIX 1003.1 requires. */
+  TPDF_TAR_WARNING_NO_END_OF_ARCHIVE = 4,
+  /* A PAX record this build does not act on. Counted once per archive rather than per record: a header of forty `SCHILY.*` fields has one thing worth saying about it. */
+  TPDF_TAR_WARNING_PAX_RECORD_IGNORED = 5,
+  /* A PAX or GNU pseudo-entry that describes nothing, because the archive ends after it. Its name and size are dropped. */
+  TPDF_TAR_WARNING_DANGLING_EXTENDED_HEADER = 6,
+} TpdfTarWarningKind;
+
+static inline TpdfTarWarningKind tpdf_tar_warning_kind(const TpdfTarWarning *of) { return (TpdfTarWarningKind)tpdf_value_arm(of); }
+
+/* A header whose stored checksum does not match its own bytes, under either the unsigned or the signed summation. */
+static inline uint64_t tpdf_tar_warning_header_checksum_failed_index(const TpdfTarWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TAR_WARNING_HEADER_CHECKSUM_FAILED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfTarWarning *tpdf_tar_warning_new_header_checksum_failed(uint64_t index) {
+  TpdfTarWarning *of = tpdf_value_new_record(387, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  return of;
+}
+
+/* A type flag outside the set POSIX 1003.1 and GNU define. The entry is listed and refuses at `Archive::read`. */
+static inline uint64_t tpdf_tar_warning_unknown_type_flag_index(const TpdfTarWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TAR_WARNING_UNKNOWN_TYPE_FLAG ? tpdf_value_at(of, 0) : NULL)); }
+
+/* A type flag outside the set POSIX 1003.1 and GNU define. The entry is listed and refuses at `Archive::read`. */
+static inline uint8_t tpdf_tar_warning_unknown_type_flag_flag(const TpdfTarWarning *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TAR_WARNING_UNKNOWN_TYPE_FLAG ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfTarWarning *tpdf_tar_warning_new_unknown_type_flag(uint64_t index, uint8_t flag) {
+  TpdfTarWarning *of = tpdf_value_new_record(387, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  tpdf_value_push(of, tpdf_value_new_uint(flag));
+  return of;
+}
+
+/* A name that is not UTF-8, decoded byte for byte as ISO-8859-1 instead. */
+static inline uint64_t tpdf_tar_warning_name_not_utf8_index(const TpdfTarWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TAR_WARNING_NAME_NOT_UTF8 ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfTarWarning *tpdf_tar_warning_new_name_not_utf8(uint64_t index) {
+  TpdfTarWarning *of = tpdf_value_new_record(387, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  return of;
+}
+
+/* A name past `Limits::max_name_len`, truncated to it. */
+static inline uint64_t tpdf_tar_warning_name_truncated_index(const TpdfTarWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TAR_WARNING_NAME_TRUNCATED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfTarWarning *tpdf_tar_warning_new_name_truncated(uint64_t index) {
+  TpdfTarWarning *of = tpdf_value_new_record(387, 3);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  return of;
+}
+
+static inline TpdfTarWarning *tpdf_tar_warning_new_no_end_of_archive(void) {
+  TpdfTarWarning *of = tpdf_value_new_record(387, 4);
+  return of;
+}
+
+static inline TpdfTarWarning *tpdf_tar_warning_new_pax_record_ignored(void) {
+  TpdfTarWarning *of = tpdf_value_new_record(387, 5);
+  return of;
+}
+
+/* A PAX or GNU pseudo-entry that describes nothing, because the archive ends after it. Its name and size are dropped. */
+static inline uint64_t tpdf_tar_warning_dangling_extended_header_index(const TpdfTarWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TAR_WARNING_DANGLING_EXTENDED_HEADER ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfTarWarning *tpdf_tar_warning_new_dangling_extended_header(uint64_t index) {
+  TpdfTarWarning *of = tpdf_value_new_record(387, 6);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  return of;
+}
+
+/* ---- cbz::ZipEntry.
+ * One entry of the archive's directory. */
+
+/* The stored path, decoded as UTF-8 under general-purpose bit 11 and as CP437 otherwise (APPNOTE D.1), truncated at `Limits::max_name_len`. Separators are `/` per 4.4.17.1; this crate neither normalises the path nor resolves `..`, because it never touches a filesystem and inventing a canonical form would be a claim about one. */
+static inline const char *tpdf_zip_entry_name(const TpdfZipEntry *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+static inline const TpdfZipMethod *tpdf_zip_entry_method(const TpdfZipEntry *of) { return tpdf_value_at(of, 1); }
+
+/* The CRC-32 of the uncompressed data, or `None` when the archive never recorded one this crate could find — the recovery route with an unsigned data descriptor. Such an entry is refused rather than read. */
+static inline int tpdf_zip_entry_crc(const TpdfZipEntry *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 2); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+static inline uint64_t tpdf_zip_entry_compressed_size(const TpdfZipEntry *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+static inline uint64_t tpdf_zip_entry_uncompressed_size(const TpdfZipEntry *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+/* General-purpose bit 0. The entry is refused at `Archive::read`: neither ZipCrypto nor the AES extensions are in scope, and both are named non-goals in gap 29. */
+static inline int tpdf_zip_entry_encrypted(const TpdfZipEntry *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 5)); }
+
+/* General-purpose bit 3: the sizes and CRC follow the data rather than preceding it. */
+static inline int tpdf_zip_entry_streamed(const TpdfZipEntry *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 6)); }
+
+/* Where the local file header sits. Not the data — the data starts after the header's own name and extra fields. */
+static inline uint64_t tpdf_zip_entry_header_offset(const TpdfZipEntry *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 7)); }
+
+/* Position in the directory, which is the archive's own order. Ties in any sort a caller applies break on this, so the order is total. */
+static inline uint64_t tpdf_zip_entry_index(const TpdfZipEntry *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 8)); }
+
+static inline TpdfZipEntry *tpdf_zip_entry_new(const char *name, TpdfZipMethod *method, int has_crc, uint32_t crc, uint64_t compressed_size, uint64_t uncompressed_size, int encrypted, int streamed, uint64_t header_offset, uint64_t index) {
+  TpdfZipEntry *of = tpdf_value_new_record(389, 0);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  tpdf_value_push(of, method);
+  tpdf_value_push(of, (has_crc ? tpdf_value_new_uint(crc) : NULL));
+  tpdf_value_push(of, tpdf_value_new_uint(compressed_size));
+  tpdf_value_push(of, tpdf_value_new_uint(uncompressed_size));
+  tpdf_value_push(of, tpdf_value_new_bool(encrypted));
+  tpdf_value_push(of, tpdf_value_new_bool(streamed));
+  tpdf_value_push(of, tpdf_value_new_uint(header_offset));
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  return of;
+}
+static inline void tpdf_zip_entry_set_name(TpdfZipEntry *of, const char *name) { tpdf_value_set(of, 0, tpdf_value_new_text(name, strlen(name))); }
+static inline void tpdf_zip_entry_set_method(TpdfZipEntry *of, TpdfZipMethod *method) { tpdf_value_set(of, 1, method); }
+static inline void tpdf_zip_entry_set_crc(TpdfZipEntry *of, int has_crc, uint32_t crc) { tpdf_value_set(of, 2, (has_crc ? tpdf_value_new_uint(crc) : NULL)); }
+static inline void tpdf_zip_entry_set_compressed_size(TpdfZipEntry *of, uint64_t compressed_size) { tpdf_value_set(of, 3, tpdf_value_new_uint(compressed_size)); }
+static inline void tpdf_zip_entry_set_uncompressed_size(TpdfZipEntry *of, uint64_t uncompressed_size) { tpdf_value_set(of, 4, tpdf_value_new_uint(uncompressed_size)); }
+static inline void tpdf_zip_entry_set_encrypted(TpdfZipEntry *of, int encrypted) { tpdf_value_set(of, 5, tpdf_value_new_bool(encrypted)); }
+static inline void tpdf_zip_entry_set_streamed(TpdfZipEntry *of, int streamed) { tpdf_value_set(of, 6, tpdf_value_new_bool(streamed)); }
+static inline void tpdf_zip_entry_set_header_offset(TpdfZipEntry *of, uint64_t header_offset) { tpdf_value_set(of, 7, tpdf_value_new_uint(header_offset)); }
+static inline void tpdf_zip_entry_set_index(TpdfZipEntry *of, uint64_t index) { tpdf_value_set(of, 8, tpdf_value_new_uint(index)); }
+
+/* ---- cbz::ZipEntryError.
+ * Why one entry was refused. */
+
+typedef enum TpdfZipEntryErrorKind {
+  /* No entry with that index. A caller's bug rather than a file's. */
+  TPDF_ZIP_ENTRY_ERROR_NO_SUCH_ENTRY = 0,
+  /* General-purpose bit 0. ZipCrypto and the AES extensions are non-goals. */
+  TPDF_ZIP_ENTRY_ERROR_ENCRYPTED = 1,
+  /* A compression method other than stored or deflated, named — or method 14, 12 or 93 through `Archive::read`, which carries no decoder for any of them, and 12 or 93 through `Archive::read_with`, whose decoder is LZMA's alone. */
+  TPDF_ZIP_ENTRY_ERROR_UNSUPPORTED_METHOD = 2,
+  /* A method-14 entry whose APPNOTE 5.8.8 header is not one an LZMA decoder can start from: shorter than its nine bytes, a properties size other than five, or a `lc`/`lp`/`pb` byte outside the range the format can encode (or, from the decoder, one whose `lc + lp` is past 4). */
+  TPDF_ZIP_ENTRY_ERROR_LZMA_HEADER = 3,
+  /* The archive recorded no CRC for this entry that could be found, so there is nothing to check the bytes against and they are not handed back unchecked. */
+  TPDF_ZIP_ENTRY_ERROR_NO_CHECKSUM = 4,
+  /* The local file header the directory pointed at is not there. */
+  TPDF_ZIP_ENTRY_ERROR_LOCAL_HEADER_LOST = 5,
+  /* The entry's data runs past the end of the archive, or its deflate stream ended in the middle of a block. */
+  TPDF_ZIP_ENTRY_ERROR_TRUNCATED = 6,
+  /* The deflate stream was structurally invalid. */
+  TPDF_ZIP_ENTRY_ERROR_CORRUPT = 7,
+  /* A method-12 or method-93 stream asking for a feature of its own format that the decoder handed to `Archive::read_coded` refuses by name — see `MethodFeature`. */
+  TPDF_ZIP_ENTRY_ERROR_UNSUPPORTED_FEATURE = 8,
+  /* The stream had more to give than the entry's declared uncompressed size. The declaration is what bounded the decode, so the excess is evidence the declaration was a lie rather than a size to allocate for. */
+  TPDF_ZIP_ENTRY_ERROR_OVERSIZED_STREAM = 9,
+  /* What came out is not the length that was declared. */
+  TPDF_ZIP_ENTRY_ERROR_SIZE_MISMATCH = 10,
+  /* The CRC-32 of the data is not the one the archive recorded. **The entry is refused, not warned about**: this is the only check that will ever be made on bytes gap 29's design passes through untouched. */
+  TPDF_ZIP_ENTRY_ERROR_CHECKSUM_MISMATCH = 11,
+  /* The entry's declared size is at or past `Limits::max_entry_bytes`, so it was refused before anything was inflated. Per-entry, and not the archive's total. */
+  TPDF_ZIP_ENTRY_ERROR_ENTRY_TOO_LARGE = 12,
+  /* `Limits::max_inflated_total` is spent. The archive's total, which a per-entry cap is not. */
+  TPDF_ZIP_ENTRY_ERROR_ARCHIVE_BUDGET_SPENT = 13,
+} TpdfZipEntryErrorKind;
+
+static inline TpdfZipEntryErrorKind tpdf_zip_entry_error_kind(const TpdfZipEntryError *of) { return (TpdfZipEntryErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfZipEntryError *tpdf_zip_entry_error_new_no_such_entry(void) {
+  TpdfZipEntryError *of = tpdf_value_new_record(390, 0);
+  return of;
+}
+
+static inline TpdfZipEntryError *tpdf_zip_entry_error_new_encrypted(void) {
+  TpdfZipEntryError *of = tpdf_value_new_record(390, 1);
+  return of;
+}
+
+/* A compression method other than stored or deflated, named — or method 14, 12 or 93 through `Archive::read`, which carries no decoder for any of them, and 12 or 93 through `Archive::read_with`, whose decoder is LZMA's alone. */
+static inline uint16_t tpdf_zip_entry_error_unsupported_method_value(const TpdfZipEntryError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ZIP_ENTRY_ERROR_UNSUPPORTED_METHOD ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfZipEntryError *tpdf_zip_entry_error_new_unsupported_method(uint16_t value) {
+  TpdfZipEntryError *of = tpdf_value_new_record(390, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+static inline TpdfZipEntryError *tpdf_zip_entry_error_new_lzma_header(void) {
+  TpdfZipEntryError *of = tpdf_value_new_record(390, 3);
+  return of;
+}
+
+static inline TpdfZipEntryError *tpdf_zip_entry_error_new_no_checksum(void) {
+  TpdfZipEntryError *of = tpdf_value_new_record(390, 4);
+  return of;
+}
+
+static inline TpdfZipEntryError *tpdf_zip_entry_error_new_local_header_lost(void) {
+  TpdfZipEntryError *of = tpdf_value_new_record(390, 5);
+  return of;
+}
+
+static inline TpdfZipEntryError *tpdf_zip_entry_error_new_truncated(void) {
+  TpdfZipEntryError *of = tpdf_value_new_record(390, 6);
+  return of;
+}
+
+static inline TpdfZipEntryError *tpdf_zip_entry_error_new_corrupt(void) {
+  TpdfZipEntryError *of = tpdf_value_new_record(390, 7);
+  return of;
+}
+
+/* A method-12 or method-93 stream asking for a feature of its own format that the decoder handed to `Archive::read_coded` refuses by name — see `MethodFeature`. */
+static inline int tpdf_zip_entry_error_unsupported_feature_value(const TpdfZipEntryError *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_ZIP_ENTRY_ERROR_UNSUPPORTED_FEATURE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfZipEntryError *tpdf_zip_entry_error_new_unsupported_feature(int value) {
+  TpdfZipEntryError *of = tpdf_value_new_record(390, 8);
+  tpdf_value_push(of, tpdf_value_new_arm(394, (uint16_t)value));
+  return of;
+}
+
+/* The stream had more to give than the entry's declared uncompressed size. The declaration is what bounded the decode, so the excess is evidence the declaration was a lie rather than a size to allocate for. */
+static inline uint64_t tpdf_zip_entry_error_oversized_stream_declared(const TpdfZipEntryError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ZIP_ENTRY_ERROR_OVERSIZED_STREAM ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfZipEntryError *tpdf_zip_entry_error_new_oversized_stream(uint64_t declared) {
+  TpdfZipEntryError *of = tpdf_value_new_record(390, 9);
+  tpdf_value_push(of, tpdf_value_new_uint(declared));
+  return of;
+}
+
+/* What came out is not the length that was declared. */
+static inline uint64_t tpdf_zip_entry_error_size_mismatch_declared(const TpdfZipEntryError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ZIP_ENTRY_ERROR_SIZE_MISMATCH ? tpdf_value_at(of, 0) : NULL)); }
+
+/* What came out is not the length that was declared. */
+static inline uint64_t tpdf_zip_entry_error_size_mismatch_produced(const TpdfZipEntryError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ZIP_ENTRY_ERROR_SIZE_MISMATCH ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfZipEntryError *tpdf_zip_entry_error_new_size_mismatch(uint64_t declared, uint64_t produced) {
+  TpdfZipEntryError *of = tpdf_value_new_record(390, 10);
+  tpdf_value_push(of, tpdf_value_new_uint(declared));
+  tpdf_value_push(of, tpdf_value_new_uint(produced));
+  return of;
+}
+
+/* The CRC-32 of the data is not the one the archive recorded. **The entry is refused, not warned about**: this is the only check that will ever be made on bytes gap 29's design passes through untouched. */
+static inline uint32_t tpdf_zip_entry_error_checksum_mismatch_declared(const TpdfZipEntryError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ZIP_ENTRY_ERROR_CHECKSUM_MISMATCH ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The CRC-32 of the data is not the one the archive recorded. **The entry is refused, not warned about**: this is the only check that will ever be made on bytes gap 29's design passes through untouched. */
+static inline uint32_t tpdf_zip_entry_error_checksum_mismatch_computed(const TpdfZipEntryError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ZIP_ENTRY_ERROR_CHECKSUM_MISMATCH ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfZipEntryError *tpdf_zip_entry_error_new_checksum_mismatch(uint32_t declared, uint32_t computed) {
+  TpdfZipEntryError *of = tpdf_value_new_record(390, 11);
+  tpdf_value_push(of, tpdf_value_new_uint(declared));
+  tpdf_value_push(of, tpdf_value_new_uint(computed));
+  return of;
+}
+
+static inline TpdfZipEntryError *tpdf_zip_entry_error_new_entry_too_large(void) {
+  TpdfZipEntryError *of = tpdf_value_new_record(390, 12);
+  return of;
+}
+
+static inline TpdfZipEntryError *tpdf_zip_entry_error_new_archive_budget_spent(void) {
+  TpdfZipEntryError *of = tpdf_value_new_record(390, 13);
+  return of;
+}
+
+/* ---- cbz::ZipError.
+ * Why a whole archive was refused. */
+
+typedef enum TpdfZipErrorKind {
+  /* Not a ZIP at all: no end-of-central-directory record and no local file header anywhere in the bytes. */
+  TPDF_ZIP_ERROR_NOT_A_ZIP = 0,
+  /* ZIP structure is present and nothing could be recovered from it. */
+  TPDF_ZIP_ERROR_DAMAGED = 1,
+  /* Spanned or multi-disk. A disk number other than zero refuses the archive rather than reading the fragment that happens to be here. */
+  TPDF_ZIP_ERROR_MULTI_DISK = 2,
+  /* A Zip64 locator or record declares a size or offset the archive cannot contain, or one this platform's `usize` cannot hold. */
+  TPDF_ZIP_ERROR_ZIP64_OUT_OF_BOUNDS = 3,
+  /* More entries than `Limits::max_entries`. The archive is refused rather than truncated to the cap: a truncated entry list is a document with pages missing from the end and nothing saying so. */
+  TPDF_ZIP_ERROR_TOO_MANY_ENTRIES = 4,
+} TpdfZipErrorKind;
+
+/* ---- cbz::ZipLimits.
+ * Resource ceilings, defaulting to the constants in `limits`. */
+
+/* Entries enumerated from either route. See `limits::MAX_ZIP_ENTRIES`. */
+static inline uint64_t tpdf_zip_limits_max_entries(const TpdfZipLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Bytes one entry may inflate to. **Not the total.** See `limits::MAX_ZIP_ENTRY_BYTES`. */
+static inline uint64_t tpdf_zip_limits_max_entry_bytes(const TpdfZipLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Bytes one archive may inflate, across every entry. See `limits::MAX_ZIP_INFLATED`. */
+static inline uint64_t tpdf_zip_limits_max_inflated_total(const TpdfZipLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* Decoded bytes of one entry name; longer names truncate and warn. See `limits::MAX_ZIP_NAME_LEN`. */
+static inline uint64_t tpdf_zip_limits_max_name_len(const TpdfZipLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+static inline TpdfZipLimits *tpdf_zip_limits_new(uint64_t max_entries, uint64_t max_entry_bytes, uint64_t max_inflated_total, uint64_t max_name_len) {
+  TpdfZipLimits *of = tpdf_value_new_record(392, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(max_entries));
+  tpdf_value_push(of, tpdf_value_new_uint(max_entry_bytes));
+  tpdf_value_push(of, tpdf_value_new_uint(max_inflated_total));
+  tpdf_value_push(of, tpdf_value_new_uint(max_name_len));
+  return of;
+}
+static inline void tpdf_zip_limits_set_max_entries(TpdfZipLimits *of, uint64_t max_entries) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_entries)); }
+static inline void tpdf_zip_limits_set_max_entry_bytes(TpdfZipLimits *of, uint64_t max_entry_bytes) { tpdf_value_set(of, 1, tpdf_value_new_uint(max_entry_bytes)); }
+static inline void tpdf_zip_limits_set_max_inflated_total(TpdfZipLimits *of, uint64_t max_inflated_total) { tpdf_value_set(of, 2, tpdf_value_new_uint(max_inflated_total)); }
+static inline void tpdf_zip_limits_set_max_name_len(TpdfZipLimits *of, uint64_t max_name_len) { tpdf_value_set(of, 3, tpdf_value_new_uint(max_name_len)); }
+
+/* ---- cbz::ZipMethod.
+ * How an entry's data is stored (APPNOTE 4.4.5). */
+
+typedef enum TpdfZipMethodKind {
+  /* Method 0: the data is the entry, uncompressed. */
+  TPDF_ZIP_METHOD_STORED = 0,
+  /* Method 8: raw DEFLATE, RFC 1951, no wrapper. */
+  TPDF_ZIP_METHOD_DEFLATED = 1,
+  /* Anything else — shrink, implode, bzip2, LZMA, Zstandard. Named rather than collapsed, so a refusal can say which. */
+  TPDF_ZIP_METHOD_OTHER = 2,
+} TpdfZipMethodKind;
+
+static inline TpdfZipMethodKind tpdf_zip_method_kind(const TpdfZipMethod *of) { return (TpdfZipMethodKind)tpdf_value_arm(of); }
+
+static inline TpdfZipMethod *tpdf_zip_method_new_stored(void) {
+  TpdfZipMethod *of = tpdf_value_new_record(393, 0);
+  return of;
+}
+
+static inline TpdfZipMethod *tpdf_zip_method_new_deflated(void) {
+  TpdfZipMethod *of = tpdf_value_new_record(393, 1);
+  return of;
+}
+
+/* Anything else — shrink, implode, bzip2, LZMA, Zstandard. Named rather than collapsed, so a refusal can say which. */
+static inline uint16_t tpdf_zip_method_other_value(const TpdfZipMethod *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ZIP_METHOD_OTHER ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfZipMethod *tpdf_zip_method_new_other(uint16_t value) {
+  TpdfZipMethod *of = tpdf_value_new_record(393, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* ---- cbz::ZipMethodFeature.
+ * A feature of a compression method's own format that a decoder refuses by
+ * name: the entry asks for something this build does not read, rather than
+ * being damaged. Carried by `EntryError::UnsupportedFeature`. */
+
+typedef enum TpdfZipMethodFeatureKind {
+  /* A Zstandard frame (method 93) whose header names a dictionary — RFC 8878 §3.1.1.1.3's `Dictionary_ID`. APPNOTE gives a ZIP nowhere to carry one, so no reader of the archive alone can decode the entry. */
+  TPDF_ZIP_METHOD_FEATURE_ZSTANDARD_DICTIONARY = 0,
+  /* A bzip2 block (method 12) with its randomised bit set, which bzip2 0.9.0 alone wrote and nothing has written since 0.9.5. */
+  TPDF_ZIP_METHOD_FEATURE_BZIP2_RANDOMISED = 1,
+} TpdfZipMethodFeatureKind;
+
+/* ---- cbz::ZipRoute.
+ * Where an archive's entry list came from. */
+
+typedef enum TpdfZipRouteKind {
+  /* The end-of-central-directory record and the directory it points at. */
+  TPDF_ZIP_ROUTE_CENTRAL_DIRECTORY = 0,
+  /* Local file headers, found by scanning. The recovery rung. */
+  TPDF_ZIP_ROUTE_LOCAL_HEADER_SCAN = 1,
+} TpdfZipRouteKind;
+
+/* ---- cbz::ZipWarning.
+ * Everything this crate tolerated, as data rather than a log line (ruling
+ * 10). */
+
+typedef enum TpdfZipWarningKind {
+  /* No end-of-central-directory record was found anywhere in the last 64 KiB plus the record's own length, which is as far as a comment can legally push it. */
+  TPDF_ZIP_WARNING_NO_END_OF_CENTRAL_DIRECTORY = 0,
+  /* The record was found and the directory it named was not there: an offset past the archive, or one that does not land on `PK\x01\x02`. A self-extracting archive with a stub in front of it lands here, since every offset in it is short by the length of the stub. */
+  TPDF_ZIP_WARNING_CENTRAL_DIRECTORY_UNREADABLE = 1,
+  /* The entry list was recovered by scanning for local file headers. The route, named, rather than left to be inferred from the two above. */
+  TPDF_ZIP_WARNING_RECOVERED_FROM_LOCAL_HEADERS = 2,
+  /* The end-of-central-directory record's entry count is not the number of records the directory actually holds. The records win; the count is a claim a 22-byte record can make about four billion entries. */
+  TPDF_ZIP_WARNING_ENTRY_COUNT_DISAGREES = 3,
+  /* A local file header's method, flags, CRC or sizes differ from the central directory's. The central directory was followed. */
+  TPDF_ZIP_WARNING_LOCAL_HEADER_DISAGREES = 4,
+  /* A data descriptor was absent from where the entry's own length says it is, or disagreed with the central directory. The central directory was followed. */
+  TPDF_ZIP_WARNING_DATA_DESCRIPTOR_DISAGREES = 5,
+  /* A deflate stream ended somewhere other than the compressed size the directory declared. The stream's own end was used, because a DEFLATE stream says where it stops and a directory record only claims to. */
+  TPDF_ZIP_WARNING_COMPRESSED_SIZE_DISAGREES = 6,
+  /* General-purpose bit 11 said the name is UTF-8 and it was not valid UTF-8; it was read as CP437 instead. */
+  TPDF_ZIP_WARNING_NAME_NOT_UTF8 = 7,
+  /* A name longer than `Limits::max_name_len` was truncated. The entry is kept: dropping it would drop a page and renumber every page after it. */
+  TPDF_ZIP_WARNING_NAME_TRUNCATED = 8,
+  /* What the inflater reported, carried verbatim. */
+  TPDF_ZIP_WARNING_INFLATE = 9,
+} TpdfZipWarningKind;
+
+static inline TpdfZipWarningKind tpdf_zip_warning_kind(const TpdfZipWarning *of) { return (TpdfZipWarningKind)tpdf_value_arm(of); }
+
+static inline TpdfZipWarning *tpdf_zip_warning_new_no_end_of_central_directory(void) {
+  TpdfZipWarning *of = tpdf_value_new_record(396, 0);
+  return of;
+}
+
+static inline TpdfZipWarning *tpdf_zip_warning_new_central_directory_unreadable(void) {
+  TpdfZipWarning *of = tpdf_value_new_record(396, 1);
+  return of;
+}
+
+static inline TpdfZipWarning *tpdf_zip_warning_new_recovered_from_local_headers(void) {
+  TpdfZipWarning *of = tpdf_value_new_record(396, 2);
+  return of;
+}
+
+static inline TpdfZipWarning *tpdf_zip_warning_new_entry_count_disagrees(void) {
+  TpdfZipWarning *of = tpdf_value_new_record(396, 3);
+  return of;
+}
+
+static inline TpdfZipWarning *tpdf_zip_warning_new_local_header_disagrees(void) {
+  TpdfZipWarning *of = tpdf_value_new_record(396, 4);
+  return of;
+}
+
+static inline TpdfZipWarning *tpdf_zip_warning_new_data_descriptor_disagrees(void) {
+  TpdfZipWarning *of = tpdf_value_new_record(396, 5);
+  return of;
+}
+
+static inline TpdfZipWarning *tpdf_zip_warning_new_compressed_size_disagrees(void) {
+  TpdfZipWarning *of = tpdf_value_new_record(396, 6);
+  return of;
+}
+
+static inline TpdfZipWarning *tpdf_zip_warning_new_name_not_utf8(void) {
+  TpdfZipWarning *of = tpdf_value_new_record(396, 7);
+  return of;
+}
+
+static inline TpdfZipWarning *tpdf_zip_warning_new_name_truncated(void) {
+  TpdfZipWarning *of = tpdf_value_new_record(396, 8);
+  return of;
+}
+
+/* What the inflater reported, carried verbatim. */
+static inline int tpdf_zip_warning_inflate_value(const TpdfZipWarning *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_ZIP_WARNING_INFLATE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfZipWarning *tpdf_zip_warning_new_inflate(int value) {
+  TpdfZipWarning *of = tpdf_value_new_record(396, 9);
+  tpdf_value_push(of, tpdf_value_new_arm(54, (uint16_t)value));
+  return of;
+}
+
+/* ---- epub::BookCost.
+ * What one book spent against the caps that bound it (gap 31, milestone 13). */
+
+/* Manifest items admitted. See `MAX_EPUB_MANIFEST_ITEMS`. */
+static inline uint64_t tpdf_book_cost_manifest_items(const TpdfBookCost *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Spine `<itemref>`s admitted. See `MAX_EPUB_SPINE_ITEMS`. */
+static inline uint64_t tpdf_book_cost_spine_items(const TpdfBookCost *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* CSS tokens charged across the book. See `tinker_pdf_css::limits::MAX_CSS_TOKENS`. */
+static inline uint64_t tpdf_book_cost_css_tokens(const TpdfBookCost *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* Qualified rules admitted. See `tinker_pdf_css::limits::MAX_CSS_RULES`. */
+static inline uint64_t tpdf_book_cost_css_rules(const TpdfBookCost *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* Declarations admitted. See `tinker_pdf_css::limits::MAX_CSS_DECLARATIONS`. */
+static inline uint64_t tpdf_book_cost_css_declarations(const TpdfBookCost *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+/* Compound-against-element tests. See `tinker_pdf_css::limits::MAX_SELECTOR_MATCHES`. */
+static inline uint64_t tpdf_book_cost_selector_matches(const TpdfBookCost *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 5)); }
+
+/* Boxes generated. See `tinker_pdf_layout::limits::MAX_BOX_TREE_NODES`. */
+static inline uint64_t tpdf_book_cost_boxes(const TpdfBookCost *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 6)); }
+
+/* Break opportunities evaluated. See `tinker_pdf_layout::limits::MAX_LINE_BREAK_WORK`. */
+static inline uint64_t tpdf_book_cost_break_work(const TpdfBookCost *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 7)); }
+
+/* Float examinations. See `tinker_pdf_layout::limits::MAX_LAYOUT_WORK`. */
+static inline uint64_t tpdf_book_cost_layout_work(const TpdfBookCost *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 8)); }
+
+/* Pages the spine fragmented into. See `tinker_pdf_layout::limits::MAX_LAYOUT_PAGES`. */
+static inline uint64_t tpdf_book_cost_pages(const TpdfBookCost *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 9)); }
+
+/* Shaping plans the book's embedded faces built: one for each distinct `(table, script, language, features)` a stage of its text asked for, each built once per face however many runs, lines and pages ask again (`tinker_pdf_shape::Plans::plans_built`), an instance of a variable face, and a face the build carries that its text was drawn in, counting as a face. Bounded per face by `tinker_pdf_shape::Limits::max_index_bytes`. */
+static inline uint64_t tpdf_book_cost_shaping_plans(const TpdfBookCost *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 10)); }
+
+/* Lookup coverage indexes the book's embedded faces built: once per lookup a plan names, per face (`tinker_pdf_shape::Plans::indexes_built`). */
+static inline uint64_t tpdf_book_cost_shaping_indexes(const TpdfBookCost *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 11)); }
+static inline void tpdf_book_cost_set_manifest_items(TpdfBookCost *of, uint64_t manifest_items) { tpdf_value_set(of, 0, tpdf_value_new_uint(manifest_items)); }
+static inline void tpdf_book_cost_set_spine_items(TpdfBookCost *of, uint64_t spine_items) { tpdf_value_set(of, 1, tpdf_value_new_uint(spine_items)); }
+static inline void tpdf_book_cost_set_css_tokens(TpdfBookCost *of, uint64_t css_tokens) { tpdf_value_set(of, 2, tpdf_value_new_uint(css_tokens)); }
+static inline void tpdf_book_cost_set_css_rules(TpdfBookCost *of, uint64_t css_rules) { tpdf_value_set(of, 3, tpdf_value_new_uint(css_rules)); }
+static inline void tpdf_book_cost_set_css_declarations(TpdfBookCost *of, uint64_t css_declarations) { tpdf_value_set(of, 4, tpdf_value_new_uint(css_declarations)); }
+static inline void tpdf_book_cost_set_selector_matches(TpdfBookCost *of, uint64_t selector_matches) { tpdf_value_set(of, 5, tpdf_value_new_uint(selector_matches)); }
+static inline void tpdf_book_cost_set_boxes(TpdfBookCost *of, uint64_t boxes) { tpdf_value_set(of, 6, tpdf_value_new_uint(boxes)); }
+static inline void tpdf_book_cost_set_break_work(TpdfBookCost *of, uint64_t break_work) { tpdf_value_set(of, 7, tpdf_value_new_uint(break_work)); }
+static inline void tpdf_book_cost_set_layout_work(TpdfBookCost *of, uint64_t layout_work) { tpdf_value_set(of, 8, tpdf_value_new_uint(layout_work)); }
+static inline void tpdf_book_cost_set_pages(TpdfBookCost *of, uint64_t pages) { tpdf_value_set(of, 9, tpdf_value_new_uint(pages)); }
+static inline void tpdf_book_cost_set_shaping_plans(TpdfBookCost *of, uint64_t shaping_plans) { tpdf_value_set(of, 10, tpdf_value_new_uint(shaping_plans)); }
+static inline void tpdf_book_cost_set_shaping_indexes(TpdfBookCost *of, uint64_t shaping_indexes) { tpdf_value_set(of, 11, tpdf_value_new_uint(shaping_indexes)); }
+
+/* ---- epub::BookLayout.
+ * What a reflowable book needs decided before it has any pages. */
+
+/* The page box, in points. */
+static inline const TpdfValue *tpdf_book_layout_page(const TpdfBookLayout *of) { return tpdf_value_at(of, 0); }
+
+/* The base font size, in points. */
+static inline double tpdf_book_layout_font_size(const TpdfBookLayout *of) { return (double)tpdf_value_real(tpdf_value_at(of, 1)); }
+
+static inline TpdfBookLayout *tpdf_book_layout_new(TpdfValue *page, double font_size) {
+  TpdfBookLayout *of = tpdf_value_new_record(398, 0);
+  tpdf_value_push(of, page);
+  tpdf_value_push(of, tpdf_value_new_real(font_size));
+  return of;
+}
+static inline void tpdf_book_layout_set_page(TpdfBookLayout *of, TpdfValue *page) { tpdf_value_set(of, 0, page); }
+static inline void tpdf_book_layout_set_font_size(TpdfBookLayout *of, double font_size) { tpdf_value_set(of, 1, tpdf_value_new_real(font_size)); }
+
+/* ---- epub::BookOptionDefect.
+ * Which of a caller's numbers could not be used. */
+
+typedef enum TpdfBookOptionDefectKind {
+  /* The page width is not finite, is not positive, or is past `MAX_PAGE_SIDE`. */
+  TPDF_BOOK_OPTION_DEFECT_PAGE_WIDTH = 0,
+  /* The page height, likewise. */
+  TPDF_BOOK_OPTION_DEFECT_PAGE_HEIGHT = 1,
+  /* The base font size is not finite, is not positive, or is larger than the page it would be set on. */
+  TPDF_BOOK_OPTION_DEFECT_FONT_SIZE = 2,
+  /* The margin a creation call asked for is not finite, is negative, or leaves the page no content area (tier 5's formats row, `crate::FromHtml`). A book's margin is `PAGE_MARGIN` and is never the caller's, so no book reports this. */
+  TPDF_BOOK_OPTION_DEFECT_MARGIN = 3,
+  /* `crate::OpenOptions::address` is neither a path below the root its provider serves nor an absolute URL a reference can be resolved against, so the document was read as lying at the root. */
+  TPDF_BOOK_OPTION_DEFECT_ADDRESS = 4,
+} TpdfBookOptionDefectKind;
+
+/* ---- epub::Limits.
+ * Resource ceilings for reading an OCF container and its package document. */
+
+/* Bytes of one container path. See `MAX_OCF_PATH_LEN`. */
+static inline uint64_t tpdf_epub_limits_max_path_len(const TpdfEpubLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Manifest items. See `MAX_EPUB_MANIFEST_ITEMS`. */
+static inline uint64_t tpdf_epub_limits_max_manifest_items(const TpdfEpubLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Spine itemrefs. See `MAX_EPUB_SPINE_ITEMS`. */
+static inline uint64_t tpdf_epub_limits_max_spine_items(const TpdfEpubLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* Bytes of the document handed to the parser. See `crate::cbz::MAX_SYNTHESISED_PDF`, reused rather than duplicated because it bounds the same thing for the same reason. */
+static inline uint64_t tpdf_epub_limits_max_synthesised(const TpdfEpubLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* What the markup reader is allowed to spend, per file. */
+static inline const TpdfXmlLimits *tpdf_epub_limits_xml(const TpdfEpubLimits *of) { return tpdf_value_at(of, 4); }
+
+/* What the cascade is allowed to spend, per book. */
+static inline const TpdfCssLimits *tpdf_epub_limits_css(const TpdfEpubLimits *of) { return tpdf_value_at(of, 5); }
+
+/* What layout and fragmentation are allowed to spend, per book. */
+static inline const TpdfBoxLayoutLimits *tpdf_epub_limits_layout(const TpdfEpubLimits *of) { return tpdf_value_at(of, 6); }
+
+/* What one SVG content document may cost (Tier 4's SVG lane). */
+static inline const TpdfSvgLimits *tpdf_epub_limits_svg(const TpdfEpubLimits *of) { return tpdf_value_at(of, 7); }
+
+static inline TpdfEpubLimits *tpdf_epub_limits_new(uint64_t max_path_len, uint64_t max_manifest_items, uint64_t max_spine_items, uint64_t max_synthesised, TpdfXmlLimits *xml, TpdfCssLimits *css, TpdfBoxLayoutLimits *layout, TpdfSvgLimits *svg) {
+  TpdfEpubLimits *of = tpdf_value_new_record(400, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(max_path_len));
+  tpdf_value_push(of, tpdf_value_new_uint(max_manifest_items));
+  tpdf_value_push(of, tpdf_value_new_uint(max_spine_items));
+  tpdf_value_push(of, tpdf_value_new_uint(max_synthesised));
+  tpdf_value_push(of, xml);
+  tpdf_value_push(of, css);
+  tpdf_value_push(of, layout);
+  tpdf_value_push(of, svg);
+  return of;
+}
+static inline void tpdf_epub_limits_set_max_path_len(TpdfEpubLimits *of, uint64_t max_path_len) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_path_len)); }
+static inline void tpdf_epub_limits_set_max_manifest_items(TpdfEpubLimits *of, uint64_t max_manifest_items) { tpdf_value_set(of, 1, tpdf_value_new_uint(max_manifest_items)); }
+static inline void tpdf_epub_limits_set_max_spine_items(TpdfEpubLimits *of, uint64_t max_spine_items) { tpdf_value_set(of, 2, tpdf_value_new_uint(max_spine_items)); }
+static inline void tpdf_epub_limits_set_max_synthesised(TpdfEpubLimits *of, uint64_t max_synthesised) { tpdf_value_set(of, 3, tpdf_value_new_uint(max_synthesised)); }
+static inline void tpdf_epub_limits_set_xml(TpdfEpubLimits *of, TpdfXmlLimits *xml) { tpdf_value_set(of, 4, xml); }
+static inline void tpdf_epub_limits_set_css(TpdfEpubLimits *of, TpdfCssLimits *css) { tpdf_value_set(of, 5, css); }
+static inline void tpdf_epub_limits_set_layout(TpdfEpubLimits *of, TpdfBoxLayoutLimits *layout) { tpdf_value_set(of, 6, layout); }
+static inline void tpdf_epub_limits_set_svg(TpdfEpubLimits *of, TpdfSvgLimits *svg) { tpdf_value_set(of, 7, svg); }
+
+/* ---- epub::Routing.
+ * What one already-open archive turned out to be. */
+
+typedef enum TpdfEpubRoutingKind {
+  /* An OCF container that paginated: the synthesised PDF and what it cost. */
+  TPDF_EPUB_ROUTING_DOCUMENT = 0,
+  /* An OCF container this build will not read. **Refused by name**, which is the feature rather than the absence of one. */
+  TPDF_EPUB_ROUTING_REFUSED = 1,
+  /* Not an EPUB. The archive is handed back **unread** for the comic path. */
+  TPDF_EPUB_ROUTING_NOT_EPUB = 2,
+} TpdfEpubRoutingKind;
+
+static inline TpdfEpubRoutingKind tpdf_epub_routing_kind(const TpdfEpubRouting *of) { return (TpdfEpubRoutingKind)tpdf_value_arm(of); }
+
+/* An OCF container that paginated: the synthesised PDF and what it cost. */
+static inline const uint8_t *tpdf_epub_routing_document_value_0(const TpdfEpubRouting *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_EPUB_ROUTING_DOCUMENT ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* An OCF container that paginated: the synthesised PDF and what it cost. */
+static inline const TpdfValue *tpdf_epub_routing_document_value_1(const TpdfEpubRouting *of) { return (tpdf_value_arm(of) == TPDF_EPUB_ROUTING_DOCUMENT ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfEpubRouting *tpdf_epub_routing_new_document(const uint8_t *value_0, size_t value_0_len, TpdfValue *value_1) {
+  TpdfEpubRouting *of = tpdf_value_new_record(401, 0);
+  tpdf_value_push(of, tpdf_value_new_bytes(value_0, value_0_len));
+  tpdf_value_push(of, value_1);
+  return of;
+}
+
+/* An OCF container this build will not read. **Refused by name**, which is the feature rather than the absence of one. */
+static inline int tpdf_epub_routing_refused_value(const TpdfEpubRouting *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_EPUB_ROUTING_REFUSED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfEpubRouting *tpdf_epub_routing_new_refused(int value) {
+  TpdfEpubRouting *of = tpdf_value_new_record(401, 1);
+  tpdf_value_push(of, tpdf_value_new_arm(55, (uint16_t)value));
+  return of;
+}
+
+/* Not an EPUB. The archive is handed back **unread** for the comic path. */
+static inline const TpdfValue *tpdf_epub_routing_not_epub_value(const TpdfEpubRouting *of) { return (tpdf_value_arm(of) == TPDF_EPUB_ROUTING_NOT_EPUB ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfEpubRouting *tpdf_epub_routing_new_not_epub(TpdfValue *value) {
+  TpdfEpubRouting *of = tpdf_value_new_record(401, 2);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- epub::SpineDefect.
+ * Why a page is the neutral placeholder rather than the chapter it stands for:
+ * what the book is wrong about, or which of this build's bounds the chapter
+ * passed. A page that draws nothing and says nothing would be a blank one
+ * reported as a success. */
+
+typedef enum TpdfSpineDefectKind {
+  /* The `idref` names no manifest item — or the attribute is absent, which §5.7.2 forbids. */
+  TPDF_SPINE_DEFECT_IDREF_UNRESOLVED = 0,
+  /* The manifest item's `href` is not a container path under §4.2.3. */
+  TPDF_SPINE_DEFECT_HREF_UNUSABLE = 1,
+  /* The `href` resolves to a container path the archive does not hold. */
+  TPDF_SPINE_DEFECT_RESOURCE_MISSING = 2,
+  /* An SVG content document (§6.2) that would not read at all. */
+  TPDF_SPINE_DEFECT_SVG_UNREADABLE = 3,
+  /* §3.5.1's fallback chain does not reach an EPUB content document. */
+  TPDF_SPINE_DEFECT_FALLBACK = 4,
+  /* The cascade refused the document: one of `tinker-pdf-css`'s caps fired. */
+  TPDF_SPINE_DEFECT_NOT_STYLED = 5,
+  /* Layout or fragmentation refused the document: one of `tinker-pdf-layout`'s caps fired, or the page box has no usable area. */
+  TPDF_SPINE_DEFECT_NOT_FRAGMENTED = 6,
+} TpdfSpineDefectKind;
+
+static inline TpdfSpineDefectKind tpdf_spine_defect_kind(const TpdfSpineDefect *of) { return (TpdfSpineDefectKind)tpdf_value_arm(of); }
+
+static inline TpdfSpineDefect *tpdf_spine_defect_new_idref_unresolved(void) {
+  TpdfSpineDefect *of = tpdf_value_new_record(402, 0);
+  return of;
+}
+
+static inline TpdfSpineDefect *tpdf_spine_defect_new_href_unusable(void) {
+  TpdfSpineDefect *of = tpdf_value_new_record(402, 1);
+  return of;
+}
+
+static inline TpdfSpineDefect *tpdf_spine_defect_new_resource_missing(void) {
+  TpdfSpineDefect *of = tpdf_value_new_record(402, 2);
+  return of;
+}
+
+/* An SVG content document (§6.2) that would not read at all. */
+static inline int tpdf_spine_defect_svg_unreadable_value(const TpdfSpineDefect *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_SPINE_DEFECT_SVG_UNREADABLE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfSpineDefect *tpdf_spine_defect_new_svg_unreadable(int value) {
+  TpdfSpineDefect *of = tpdf_value_new_record(402, 3);
+  tpdf_value_push(of, tpdf_value_new_arm(354, (uint16_t)value));
+  return of;
+}
+
+/* §3.5.1's fallback chain does not reach an EPUB content document. */
+static inline int tpdf_spine_defect_fallback_value(const TpdfSpineDefect *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_SPINE_DEFECT_FALLBACK ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfSpineDefect *tpdf_spine_defect_new_fallback(int value) {
+  TpdfSpineDefect *of = tpdf_value_new_record(402, 4);
+  tpdf_value_push(of, tpdf_value_new_arm(417, (uint16_t)value));
+  return of;
+}
+
+static inline TpdfSpineDefect *tpdf_spine_defect_new_not_styled(void) {
+  TpdfSpineDefect *of = tpdf_value_new_record(402, 5);
+  return of;
+}
+
+static inline TpdfSpineDefect *tpdf_spine_defect_new_not_fragmented(void) {
+  TpdfSpineDefect *of = tpdf_value_new_record(402, 6);
+  return of;
+}
+
+/* ---- epub::nav::NavEntry.
+ * One entry of a table of contents, before anything knows where it points. */
+
+/* The text a reader shows. */
+static inline const char *tpdf_nav_entry_title(const TpdfNavEntry *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The reference as the book wrote it, fragment and all. */
+static inline const char *tpdf_nav_entry_href(const TpdfNavEntry *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* Nested entries. */
+static inline const TpdfValue *tpdf_nav_entry_children(const TpdfNavEntry *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfNavEntry *tpdf_nav_entry_new(const char *title, const char *href, TpdfValue *children) {
+  TpdfNavEntry *of = tpdf_value_new_record(403, 0);
+  tpdf_value_push(of, tpdf_value_new_text(title, strlen(title)));
+  tpdf_value_push(of, (href ? tpdf_value_new_text(href, strlen(href)) : NULL));
+  tpdf_value_push(of, children);
+  return of;
+}
+static inline void tpdf_nav_entry_set_title(TpdfNavEntry *of, const char *title) { tpdf_value_set(of, 0, tpdf_value_new_text(title, strlen(title))); }
+static inline void tpdf_nav_entry_set_href(TpdfNavEntry *of, const char *href) { tpdf_value_set(of, 1, (href ? tpdf_value_new_text(href, strlen(href)) : NULL)); }
+static inline void tpdf_nav_entry_set_children(TpdfNavEntry *of, TpdfValue *children) { tpdf_value_set(of, 2, children); }
+
+/* ---- epub::obfuscation::KeyDefect.
+ * Why a resource named in `encryption.xml` could not be de-obfuscated. */
+
+typedef enum TpdfKeyDefectKind {
+  /* The package document has no unique identifier, so §4.4.3's key has no input at all. */
+  TPDF_KEY_DEFECT_NO_IDENTIFIER = 0,
+  /* The unique identifier is not a UUID, which Adobe's algorithm requires and OCF's does not. */
+  TPDF_KEY_DEFECT_IDENTIFIER_IS_NOT_A_UUID = 1,
+} TpdfKeyDefectKind;
+
+/* ---- epub::ocf::Item.
+ * What one archive entry turned out to be. */
+
+typedef enum TpdfEpubOcfItemKind {
+  /* §4.3.2's `mimetype`. An entry and never a publication resource. */
+  TPDF_EPUB_OCF_ITEM_MIMETYPE = 0,
+  /* One of the six. */
+  TPDF_EPUB_OCF_ITEM_RESERVED = 1,
+  /* A file under `META-INF/` that is not one of the six. Ignored. */
+  TPDF_EPUB_OCF_ITEM_UNRESERVED_META_INF = 2,
+  /* A directory record (APPNOTE 4.4.17.1). Holds no bytes. */
+  TPDF_EPUB_OCF_ITEM_DIRECTORY = 3,
+  /* Anything else: a publication resource, which is what milestone 4 reads. */
+  TPDF_EPUB_OCF_ITEM_RESOURCE = 4,
+} TpdfEpubOcfItemKind;
+
+static inline TpdfEpubOcfItemKind tpdf_epub_ocf_item_kind(const TpdfEpubOcfItem *of) { return (TpdfEpubOcfItemKind)tpdf_value_arm(of); }
+
+static inline TpdfEpubOcfItem *tpdf_epub_ocf_item_new_mimetype(void) {
+  TpdfEpubOcfItem *of = tpdf_value_new_record(406, 0);
+  return of;
+}
+
+/* One of the six. */
+static inline int tpdf_epub_ocf_item_reserved_value(const TpdfEpubOcfItem *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_EPUB_OCF_ITEM_RESERVED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfEpubOcfItem *tpdf_epub_ocf_item_new_reserved(int value) {
+  TpdfEpubOcfItem *of = tpdf_value_new_record(406, 1);
+  tpdf_value_push(of, tpdf_value_new_arm(413, (uint16_t)value));
+  return of;
+}
+
+static inline TpdfEpubOcfItem *tpdf_epub_ocf_item_new_unreserved_meta_inf(void) {
+  TpdfEpubOcfItem *of = tpdf_value_new_record(406, 2);
+  return of;
+}
+
+static inline TpdfEpubOcfItem *tpdf_epub_ocf_item_new_directory(void) {
+  TpdfEpubOcfItem *of = tpdf_value_new_record(406, 3);
+  return of;
+}
+
+static inline TpdfEpubOcfItem *tpdf_epub_ocf_item_new_resource(void) {
+  TpdfEpubOcfItem *of = tpdf_value_new_record(406, 4);
+  return of;
+}
+
+/* ---- epub::ocf::MimetypeDefect.
+ * Which of §4.3.2's five clauses a container broke. */
+
+typedef enum TpdfMimetypeDefectKind {
+  /* There is no entry named `mimetype` at all. */
+  TPDF_MIMETYPE_DEFECT_MISSING = 0,
+  /* It is not the first file **physically** — `header_offset != 0`. */
+  TPDF_MIMETYPE_DEFECT_NOT_FIRST = 1,
+  /* It is not stored: method 8, or a method this build does not read. */
+  TPDF_MIMETYPE_DEFECT_COMPRESSED = 2,
+  /* Its **local** header carries an extra field, which §4.3.2 forbids because it moves the media type off its fixed offset. */
+  TPDF_MIMETYPE_DEFECT_EXTRA_FIELD = 3,
+  /* Its bytes are not exactly `OCF_MEDIA_TYPE`. */
+  TPDF_MIMETYPE_DEFECT_WRONG_MEDIA_TYPE = 4,
+} TpdfMimetypeDefectKind;
+
+/* ---- epub::ocf::Obfuscated.
+ * One `<EncryptedData>` this build is willing to see. */
+
+/* The container path its `<CipherReference URI>` resolves to. */
+static inline const char *tpdf_obfuscated_path(const TpdfObfuscated *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* Which algorithm. */
+static inline int tpdf_obfuscated_algorithm(const TpdfObfuscated *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+
+static inline TpdfObfuscated *tpdf_obfuscated_new(const char *path, int algorithm) {
+  TpdfObfuscated *of = tpdf_value_new_record(408, 0);
+  tpdf_value_push(of, tpdf_value_new_text(path, strlen(path)));
+  tpdf_value_push(of, tpdf_value_new_arm(409, (uint16_t)algorithm));
+  return of;
+}
+static inline void tpdf_obfuscated_set_path(TpdfObfuscated *of, const char *path) { tpdf_value_set(of, 0, tpdf_value_new_text(path, strlen(path))); }
+static inline void tpdf_obfuscated_set_algorithm(TpdfObfuscated *of, int algorithm) { tpdf_value_set(of, 1, tpdf_value_new_arm(409, (uint16_t)algorithm)); }
+
+/* ---- epub::ocf::Obfuscation.
+ * Which of the two obfuscations covers a resource. */
+
+typedef enum TpdfObfuscationKind {
+  /* OCF §4.4.4: SHA-1 of the package's unique identifier, 1 040 bytes. */
+  TPDF_OBFUSCATION_IDPF = 0,
+  /* Adobe's: a 16-byte UUID key, 1 024 bytes. */
+  TPDF_OBFUSCATION_ADOBE = 1,
+} TpdfObfuscationKind;
+
+/* ---- epub::ocf::OcfWarning.
+ * What reading an OCF container tolerated (ruling 10). */
+
+typedef enum TpdfOcfWarningKind {
+  /* §4.3.2, per clause. */
+  TPDF_OCF_WARNING_MIMETYPE = 0,
+  /* §4.2.3 forbids a container from holding two files at one path, and this one does (gap 31, milestone 4). */
+  TPDF_OCF_WARNING_DUPLICATE_PATH = 1,
+} TpdfOcfWarningKind;
+
+static inline TpdfOcfWarningKind tpdf_ocf_warning_kind(const TpdfOcfWarning *of) { return (TpdfOcfWarningKind)tpdf_value_arm(of); }
+
+/* §4.3.2, per clause. */
+static inline int tpdf_ocf_warning_mimetype_value(const TpdfOcfWarning *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_OCF_WARNING_MIMETYPE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfOcfWarning *tpdf_ocf_warning_new_mimetype(int value) {
+  TpdfOcfWarning *of = tpdf_value_new_record(411, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(407, (uint16_t)value));
+  return of;
+}
+
+static inline TpdfOcfWarning *tpdf_ocf_warning_new_duplicate_path(void) {
+  TpdfOcfWarning *of = tpdf_value_new_record(411, 1);
+  return of;
+}
+
+/* ---- epub::ocf::PathDefect.
+ * Why a reference is not a container path. */
+
+typedef enum TpdfPathDefectKind {
+  /* Nothing, or nothing left after resolution. */
+  TPDF_PATH_DEFECT_EMPTY = 0,
+  /* Past `super::MAX_OCF_PATH_LEN`. */
+  TPDF_PATH_DEFECT_TOO_LONG = 1,
+  /* A leading `/`. §4.2.3's paths are relative to the container root and a container has no absolute one. */
+  TPDF_PATH_DEFECT_ABSOLUTE = 2,
+  /* The first segment carries a `:`, which is how a scheme is spelled — an `http:` or a `data:` reference names something outside the container, and this engine performs no I/O of any kind. */
+  TPDF_PATH_DEFECT_SCHEME = 3,
+  /* A `..` that climbs above the container root. */
+  TPDF_PATH_DEFECT_CLIMBS_OUT = 4,
+  /* An empty segment: `a//b`, or a trailing `/` naming a directory. */
+  TPDF_PATH_DEFECT_EMPTY_SEGMENT = 5,
+  /* One of §4.2.3's forbidden characters: `" * : < > ? \ |`, a C0 or C1 control, `DEL`, a `.` as a name's last character, or a `/` that arrived by percent-escape and would otherwise become a separator after the fact. */
+  TPDF_PATH_DEFECT_RESTRICTED_CHARACTER = 6,
+} TpdfPathDefectKind;
+
+/* ---- epub::ocf::Reserved.
+ * One of §4.2.6.3's six reserved names inside `META-INF`. */
+
+typedef enum TpdfReservedKind {
+  /* `container.xml`. Required, and parsed. */
+  TPDF_RESERVED_CONTAINER = 0,
+  /* `encryption.xml`. Optional, and parsed — the only other one that is. */
+  TPDF_RESERVED_ENCRYPTION = 1,
+  /* `manifest.xml`. Recognised and ignored: OCF's own abstract-container manifest, which nothing here needs, since the archive *is* the manifest. */
+  TPDF_RESERVED_MANIFEST = 2,
+  /* `metadata.xml`. Recognised and ignored: container-level metadata, where this engine reads the package document's instead (§5.5). */
+  TPDF_RESERVED_METADATA = 3,
+  /* `rights.xml`. Recognised and ignored: digital-rights information, whose format OCF deliberately does not specify. */
+  TPDF_RESERVED_RIGHTS = 4,
+  /* `signatures.xml`. Recognised and ignored: XML digital signatures over the container, which gap 31 names as a non-goal — this engine has no certificate store and verifying nothing is worse than saying nothing. */
+  TPDF_RESERVED_SIGNATURES = 5,
+} TpdfReservedKind;
+
+/* ---- epub::ocf::Rootfile.
+ * The default rendition, resolved. */
+
+/* What `container.xml` said. */
+static inline const char *tpdf_rootfile_declared(const TpdfRootfile *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* What that resolves to against the container root. */
+static inline const char *tpdf_rootfile_path(const TpdfRootfile *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* The media type, which is `PACKAGE_MEDIA_TYPE` by construction. */
+static inline const char *tpdf_rootfile_media_type(const TpdfRootfile *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* The archive entry it names. */
+static inline uint64_t tpdf_rootfile_index(const TpdfRootfile *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+static inline TpdfRootfile *tpdf_rootfile_new(const char *declared, const char *path, const char *media_type, uint64_t index) {
+  TpdfRootfile *of = tpdf_value_new_record(414, 0);
+  tpdf_value_push(of, tpdf_value_new_text(declared, strlen(declared)));
+  tpdf_value_push(of, tpdf_value_new_text(path, strlen(path)));
+  tpdf_value_push(of, tpdf_value_new_text(media_type, strlen(media_type)));
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  return of;
+}
+static inline void tpdf_rootfile_set_declared(TpdfRootfile *of, const char *declared) { tpdf_value_set(of, 0, tpdf_value_new_text(declared, strlen(declared))); }
+static inline void tpdf_rootfile_set_path(TpdfRootfile *of, const char *path) { tpdf_value_set(of, 1, tpdf_value_new_text(path, strlen(path))); }
+static inline void tpdf_rootfile_set_media_type(TpdfRootfile *of, const char *media_type) { tpdf_value_set(of, 2, tpdf_value_new_text(media_type, strlen(media_type))); }
+static inline void tpdf_rootfile_set_index(TpdfRootfile *of, uint64_t index) { tpdf_value_set(of, 3, tpdf_value_new_uint(index)); }
+
+/* ---- epub::ocf::RootfileRef.
+ * One `<rootfile>`, as `container.xml` wrote it. */
+
+/* The `full-path` attribute, unresolved. */
+static inline const char *tpdf_rootfile_ref_full_path(const TpdfRootfileRef *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The `media-type` attribute. */
+static inline const char *tpdf_rootfile_ref_media_type(const TpdfRootfileRef *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+static inline TpdfRootfileRef *tpdf_rootfile_ref_new(const char *full_path, const char *media_type) {
+  TpdfRootfileRef *of = tpdf_value_new_record(415, 0);
+  tpdf_value_push(of, tpdf_value_new_text(full_path, strlen(full_path)));
+  tpdf_value_push(of, tpdf_value_new_text(media_type, strlen(media_type)));
+  return of;
+}
+static inline void tpdf_rootfile_ref_set_full_path(TpdfRootfileRef *of, const char *full_path) { tpdf_value_set(of, 0, tpdf_value_new_text(full_path, strlen(full_path))); }
+static inline void tpdf_rootfile_ref_set_media_type(TpdfRootfileRef *of, const char *media_type) { tpdf_value_set(of, 1, tpdf_value_new_text(media_type, strlen(media_type))); }
+
+/* ---- epub::package::CoreMediaType.
+ * §3.2's core media types: the closed set every reading system must support. */
+
+typedef enum TpdfCoreMediaTypeKind {
+  /* `application/xhtml+xml` — an XHTML content document (§6.1). */
+  TPDF_CORE_MEDIA_TYPE_XHTML = 0,
+  /* `image/svg+xml` — an SVG content document, which may also be an image. */
+  TPDF_CORE_MEDIA_TYPE_SVG = 1,
+  /* `text/css`. */
+  TPDF_CORE_MEDIA_TYPE_CSS = 2,
+  /* `image/gif`. */
+  TPDF_CORE_MEDIA_TYPE_GIF = 3,
+  /* `image/jpeg`. */
+  TPDF_CORE_MEDIA_TYPE_JPEG = 4,
+  /* `image/png`. */
+  TPDF_CORE_MEDIA_TYPE_PNG = 5,
+  /* `image/webp`, added to the set in EPUB 3.3. */
+  TPDF_CORE_MEDIA_TYPE_WEB_P = 6,
+  /* `audio/mpeg`. */
+  TPDF_CORE_MEDIA_TYPE_MP3 = 7,
+  /* `audio/mp4`. */
+  TPDF_CORE_MEDIA_TYPE_MP4_AUDIO = 8,
+  /* `audio/ogg` with the Opus codec. */
+  TPDF_CORE_MEDIA_TYPE_OGG_OPUS = 9,
+  /* `font/ttf`, and `application/font-sfnt` which 3.0 spelled it. */
+  TPDF_CORE_MEDIA_TYPE_TRUE_TYPE = 10,
+  /* `font/otf`, and `application/vnd.ms-opentype`. */
+  TPDF_CORE_MEDIA_TYPE_OPEN_TYPE = 11,
+  /* `font/woff`, and `application/font-woff`. */
+  TPDF_CORE_MEDIA_TYPE_WOFF = 12,
+  /* `font/woff2`. */
+  TPDF_CORE_MEDIA_TYPE_WOFF2 = 13,
+  /* `application/javascript`, `text/javascript` and `application/ecmascript`. */
+  TPDF_CORE_MEDIA_TYPE_JAVA_SCRIPT = 14,
+  /* `application/x-dtbncx+xml` — the NCX, in the set for EPUB 2 compatibility and for no other reason. */
+  TPDF_CORE_MEDIA_TYPE_NCX = 15,
+  /* `application/smil+xml` — media overlays. */
+  TPDF_CORE_MEDIA_TYPE_SMIL = 16,
+  /* `application/pls+xml` — a pronunciation lexicon. */
+  TPDF_CORE_MEDIA_TYPE_PLS = 17,
+} TpdfCoreMediaTypeKind;
+
+/* ---- epub::package::FallbackDefect.
+ * Why a §3.5.1 fallback chain did not reach an EPUB content document. */
+
+typedef enum TpdfFallbackDefectKind {
+  /* The item is not a content document and names no `fallback`. */
+  TPDF_FALLBACK_DEFECT_NO_FALLBACK = 0,
+  /* A `fallback` names an `id` the manifest does not hold. */
+  TPDF_FALLBACK_DEFECT_UNRESOLVED = 1,
+  /* The chain revisits an item it has already been through. */
+  TPDF_FALLBACK_DEFECT_CYCLIC = 2,
+  /* The chain is longer than `MAX_EPUB_FALLBACK_DEPTH`. */
+  TPDF_FALLBACK_DEFECT_TOO_DEEP = 3,
+} TpdfFallbackDefectKind;
+
+/* ---- epub::package::Item.
+ * One `<item>` of the manifest (§5.6.1). */
+
+/* The `id`, which is what a spine `idref` and a `fallback` name. */
+static inline const char *tpdf_epub_package_item_id(const TpdfEpubPackageItem *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The `href`, exactly as the package document wrote it. */
+static inline const char *tpdf_epub_package_item_href(const TpdfEpubPackageItem *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* What that resolves to against the package document's own path, or `None` when it is not a container path at all (§4.2.3). */
+static inline const char *tpdf_epub_package_item_path(const TpdfEpubPackageItem *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* The `media-type`, as written. */
+static inline const char *tpdf_epub_package_item_media_type(const TpdfEpubPackageItem *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 3), len); }
+
+/* Which of §3.2's core media types that is, or `None` for a foreign resource — the one §3.5.1 requires a `fallback` for. */
+static inline int tpdf_epub_package_item_core(const TpdfEpubPackageItem *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 4); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
+
+/* The `properties` tokens, in document order and as written. */
+static inline const TpdfValue *tpdf_epub_package_item_properties(const TpdfEpubPackageItem *of) { return tpdf_value_at(of, 5); }
+
+/* The `fallback`, naming another item's `id` (§3.5.1). */
+static inline const char *tpdf_epub_package_item_fallback(const TpdfEpubPackageItem *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 6), len); }
+
+static inline TpdfEpubPackageItem *tpdf_epub_package_item_new(const char *id, const char *href, const char *path, const char *media_type, int has_core, int core, TpdfValue *properties, const char *fallback) {
+  TpdfEpubPackageItem *of = tpdf_value_new_record(418, 0);
+  tpdf_value_push(of, tpdf_value_new_text(id, strlen(id)));
+  tpdf_value_push(of, tpdf_value_new_text(href, strlen(href)));
+  tpdf_value_push(of, (path ? tpdf_value_new_text(path, strlen(path)) : NULL));
+  tpdf_value_push(of, tpdf_value_new_text(media_type, strlen(media_type)));
+  tpdf_value_push(of, (has_core ? tpdf_value_new_arm(416, (uint16_t)core) : NULL));
+  tpdf_value_push(of, properties);
+  tpdf_value_push(of, (fallback ? tpdf_value_new_text(fallback, strlen(fallback)) : NULL));
+  return of;
+}
+static inline void tpdf_epub_package_item_set_id(TpdfEpubPackageItem *of, const char *id) { tpdf_value_set(of, 0, tpdf_value_new_text(id, strlen(id))); }
+static inline void tpdf_epub_package_item_set_href(TpdfEpubPackageItem *of, const char *href) { tpdf_value_set(of, 1, tpdf_value_new_text(href, strlen(href))); }
+static inline void tpdf_epub_package_item_set_path(TpdfEpubPackageItem *of, const char *path) { tpdf_value_set(of, 2, (path ? tpdf_value_new_text(path, strlen(path)) : NULL)); }
+static inline void tpdf_epub_package_item_set_media_type(TpdfEpubPackageItem *of, const char *media_type) { tpdf_value_set(of, 3, tpdf_value_new_text(media_type, strlen(media_type))); }
+static inline void tpdf_epub_package_item_set_core(TpdfEpubPackageItem *of, int has_core, int core) { tpdf_value_set(of, 4, (has_core ? tpdf_value_new_arm(416, (uint16_t)core) : NULL)); }
+static inline void tpdf_epub_package_item_set_properties(TpdfEpubPackageItem *of, TpdfValue *properties) { tpdf_value_set(of, 5, properties); }
+static inline void tpdf_epub_package_item_set_fallback(TpdfEpubPackageItem *of, const char *fallback) { tpdf_value_set(of, 6, (fallback ? tpdf_value_new_text(fallback, strlen(fallback)) : NULL)); }
+
+/* ---- epub::package::PackageDefect.
+ * Which of §5.5.3.1's three required elements a package document is missing,
+ * and the other two things this milestone tolerates. */
+
+typedef enum TpdfEpubPackagePackageDefectKind {
+  /* §5.5.3.1: no `dc:title`. */
+  TPDF_EPUB_PACKAGE_PACKAGE_DEFECT_NO_TITLE = 0,
+  /* §5.5.3.1: no `dc:language`. */
+  TPDF_EPUB_PACKAGE_PACKAGE_DEFECT_NO_LANGUAGE = 1,
+  /* §5.5.3.1: no `dc:identifier` at all. */
+  TPDF_EPUB_PACKAGE_PACKAGE_DEFECT_NO_IDENTIFIER = 2,
+  /* §5.4.1's `unique-identifier` names no `dc:identifier` in the metadata — or the attribute is absent. */
+  TPDF_EPUB_PACKAGE_PACKAGE_DEFECT_UNIQUE_IDENTIFIER_UNRESOLVED = 3,
+  /* §5.6.1 makes an item's `id` unique in the document. Two items with one `id` are read as the first, and this says so. */
+  TPDF_EPUB_PACKAGE_PACKAGE_DEFECT_DUPLICATE_ITEM_ID = 4,
+  /* §8.2.1's `rendition:layout` at a value outside its two-word vocabulary. */
+  TPDF_EPUB_PACKAGE_PACKAGE_DEFECT_UNKNOWN_RENDITION_LAYOUT = 5,
+} TpdfEpubPackagePackageDefectKind;
+
+/* ---- epub::package::PackageVersion.
+ * Which version of the format a package document declares (§5.4.1). */
+
+typedef enum TpdfPackageVersionKind {
+  /* `2.0`: OPF 2.0.1, read as the compatibility surface this module's header describes. */
+  TPDF_PACKAGE_VERSION_EPUB2 = 0,
+  /* `3.0` and any other `3.x`. EPUB 3.2 and 3.3 both write `3.0`, and 3.1 — withdrawn — wrote `3.1`, so the major version is what decides. */
+  TPDF_PACKAGE_VERSION_EPUB3 = 1,
+} TpdfPackageVersionKind;
+
+/* ---- epub::package::Property.
+ * §5.6.2's manifest item properties, which is a closed vocabulary of seven. */
+
+typedef enum TpdfPropertyKind {
+  /* `cover-image`: the publication's cover. */
+  TPDF_PROPERTY_COVER_IMAGE = 0,
+  /* `mathml`: the resource contains MathML. */
+  TPDF_PROPERTY_MATH_ML = 1,
+  /* `nav`: the resource is the EPUB navigation document (§6.3). */
+  TPDF_PROPERTY_NAV = 2,
+  /* `remote-resources`: the resource references something outside the container. */
+  TPDF_PROPERTY_REMOTE_RESOURCES = 3,
+  /* `scripted`: the resource contains scripting. */
+  TPDF_PROPERTY_SCRIPTED = 4,
+  /* `svg`: the resource embeds SVG markup. */
+  TPDF_PROPERTY_SVG = 5,
+  /* `switch`: the resource uses `epub:switch`. */
+  TPDF_PROPERTY_SWITCH = 6,
+} TpdfPropertyKind;
+
+/* ---- epub::package::RenditionLayout.
+ * EPUB 3.3 §8.2's `rendition:layout`, which is **a pagination rule and not a
+ * styling option**. */
+
+typedef enum TpdfRenditionLayoutKind {
+  /* `reflowable`, §8.2.1. The default, and the one every book in both corpora declares by saying nothing. */
+  TPDF_RENDITION_LAYOUT_REFLOWABLE = 0,
+  /* `pre-paginated`, §8.2.1. */
+  TPDF_RENDITION_LAYOUT_PRE_PAGINATED = 1,
+} TpdfRenditionLayoutKind;
+
+/* ---- epub::package::SpineItem.
+ * One `<itemref>` of the spine (§5.7.2). */
+
+/* The `idref`, naming a manifest item. Empty when the attribute is absent, which §5.7.2 forbids and which still produces a page. */
+static inline const char *tpdf_spine_item_idref(const TpdfSpineItem *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* `linear="no"`: auxiliary content, outside the primary reading order. */
+static inline int tpdf_spine_item_linear(const TpdfSpineItem *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+/* The itemref's own `properties`, §8.2.2, which override the package's own `rendition:layout`. */
+static inline const TpdfValue *tpdf_spine_item_properties(const TpdfSpineItem *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfSpineItem *tpdf_spine_item_new(const char *idref, int linear, TpdfValue *properties) {
+  TpdfSpineItem *of = tpdf_value_new_record(424, 0);
+  tpdf_value_push(of, tpdf_value_new_text(idref, strlen(idref)));
+  tpdf_value_push(of, tpdf_value_new_bool(linear));
+  tpdf_value_push(of, properties);
+  return of;
+}
+static inline void tpdf_spine_item_set_idref(TpdfSpineItem *of, const char *idref) { tpdf_value_set(of, 0, tpdf_value_new_text(idref, strlen(idref))); }
+static inline void tpdf_spine_item_set_linear(TpdfSpineItem *of, int linear) { tpdf_value_set(of, 1, tpdf_value_new_bool(linear)); }
+static inline void tpdf_spine_item_set_properties(TpdfSpineItem *of, TpdfValue *properties) { tpdf_value_set(of, 2, properties); }
+
+/* ---- epub::typeface::FaceDefect.
+ * Why one `@font-face` did not become a face. */
+
+typedef enum TpdfFaceDefectKind {
+  /* The `src` entry declared a `format()` this build has no reader for, with the keyword the sheet wrote. */
+  TPDF_FACE_DEFECT_UNSUPPORTED_FORMAT = 0,
+  /* The bytes are a WOFF or WOFF2 container that would not unpack. */
+  TPDF_FACE_DEFECT_PACKED_CONTAINER = 1,
+  /* `local()`: a face installed on the reading system, which this one has none of. */
+  TPDF_FACE_DEFECT_LOCAL_UNAVAILABLE = 2,
+  /* The `url()` resolves to nothing in the container. */
+  TPDF_FACE_DEFECT_RESOURCE_MISSING = 3,
+  /* The entry is there and will not inflate. */
+  TPDF_FACE_DEFECT_UNREADABLE = 4,
+  /* `encryption.xml` covers the resource and the key could not be derived. */
+  TPDF_FACE_DEFECT_KEY_UNAVAILABLE = 5,
+  /* The bytes are not an sfnt this build reads. */
+  TPDF_FACE_DEFECT_NOT_A_FONT = 6,
+  /* Every entry of the `src` list failed, so the family has no file. */
+  TPDF_FACE_DEFECT_NO_USABLE_SOURCE = 7,
+  /* The face varies and the instance a run asked of it is one the instancer refuses, by name; that run is drawn at the face's default. */
+  TPDF_FACE_DEFECT_INSTANCE_REFUSED = 8,
+  /* The book asked its variable faces for more instances, or more bytes of them, than one book is given; each run asking for one past the bound is drawn at its face's default. */
+  TPDF_FACE_DEFECT_INSTANCES_SPENT = 9,
+} TpdfFaceDefectKind;
+
+static inline TpdfFaceDefectKind tpdf_face_defect_kind(const TpdfFaceDefect *of) { return (TpdfFaceDefectKind)tpdf_value_arm(of); }
+
+/* The `src` entry declared a `format()` this build has no reader for, with the keyword the sheet wrote. */
+static inline const char *tpdf_face_defect_unsupported_format_value(const TpdfFaceDefect *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_FACE_DEFECT_UNSUPPORTED_FORMAT ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfFaceDefect *tpdf_face_defect_new_unsupported_format(const char *value) {
+  TpdfFaceDefect *of = tpdf_value_new_record(425, 0);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* The `css-fonts-4` §4.3 keyword for the container the bytes are. */
+static inline const char *tpdf_face_defect_packed_container_format(const TpdfFaceDefect *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_FACE_DEFECT_PACKED_CONTAINER ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* What the decoder said, unabridged. */
+static inline const TpdfWoffError *tpdf_face_defect_packed_container_why(const TpdfFaceDefect *of) { return (tpdf_value_arm(of) == TPDF_FACE_DEFECT_PACKED_CONTAINER ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfFaceDefect *tpdf_face_defect_new_packed_container(const char *format, TpdfWoffError *why) {
+  TpdfFaceDefect *of = tpdf_value_new_record(425, 1);
+  tpdf_value_push(of, tpdf_value_new_text(format, strlen(format)));
+  tpdf_value_push(of, why);
+  return of;
+}
+
+static inline TpdfFaceDefect *tpdf_face_defect_new_local_unavailable(void) {
+  TpdfFaceDefect *of = tpdf_value_new_record(425, 2);
+  return of;
+}
+
+static inline TpdfFaceDefect *tpdf_face_defect_new_resource_missing(void) {
+  TpdfFaceDefect *of = tpdf_value_new_record(425, 3);
+  return of;
+}
+
+static inline TpdfFaceDefect *tpdf_face_defect_new_unreadable(void) {
+  TpdfFaceDefect *of = tpdf_value_new_record(425, 4);
+  return of;
+}
+
+/* `encryption.xml` covers the resource and the key could not be derived. */
+static inline int tpdf_face_defect_key_unavailable_value(const TpdfFaceDefect *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_FACE_DEFECT_KEY_UNAVAILABLE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfFaceDefect *tpdf_face_defect_new_key_unavailable(int value) {
+  TpdfFaceDefect *of = tpdf_value_new_record(425, 5);
+  tpdf_value_push(of, tpdf_value_new_arm(404, (uint16_t)value));
+  return of;
+}
+
+static inline TpdfFaceDefect *tpdf_face_defect_new_not_a_font(void) {
+  TpdfFaceDefect *of = tpdf_value_new_record(425, 6);
+  return of;
+}
+
+static inline TpdfFaceDefect *tpdf_face_defect_new_no_usable_source(void) {
+  TpdfFaceDefect *of = tpdf_value_new_record(425, 7);
+  return of;
+}
+
+/* The face varies and the instance a run asked of it is one the instancer refuses, by name; that run is drawn at the face's default. */
+static inline const TpdfInstanceError *tpdf_face_defect_instance_refused_value(const TpdfFaceDefect *of) { return (tpdf_value_arm(of) == TPDF_FACE_DEFECT_INSTANCE_REFUSED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfFaceDefect *tpdf_face_defect_new_instance_refused(TpdfInstanceError *value) {
+  TpdfFaceDefect *of = tpdf_value_new_record(425, 8);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfFaceDefect *tpdf_face_defect_new_instances_spent(void) {
+  TpdfFaceDefect *of = tpdf_value_new_record(425, 9);
+  return of;
+}
+
+/* ---- epub::typeface::InstanceError.
+ * Why a static instance was not written. Each names the rule the face
+ * broke; a caller embeds nothing rather than a face that is not the
+ * instance asked for. */
+
+typedef enum TpdfInstanceErrorKind {
+  /* The bytes are no sfnt. */
+  TPDF_INSTANCE_ERROR_NOT_A_FONT = 0,
+  /* The design space, or a variation table the instance reads, is one this reader refuses — or the instance names a named instance the face does not have. */
+  TPDF_INSTANCE_ERROR_VARIATION = 1,
+  /* One glyph's variation data is refused. */
+  TPDF_INSTANCE_ERROR_GLYPH = 2,
+  /* A table the instance needs is missing or too short to read. */
+  TPDF_INSTANCE_ERROR_MISSING_TABLE = 3,
+  /* A varied coordinate, the difference between two consecutive points, a composite's offset or a box edge does not fit the sixteen bits `glyf` stores it in. */
+  TPDF_INSTANCE_ERROR_COORDINATE_RANGE = 4,
+  /* The `CFF2` table is refused, or its variation store's axes are not the design space's. */
+  TPDF_INSTANCE_ERROR_CFF2 = 5,
+  /* One glyph's CFF2 charstring is refused. */
+  TPDF_INSTANCE_ERROR_CFF2_GLYPH = 6,
+  /* A glyph's charstring at the instance carries an operand no Type 2 charstring can: a whole number past sixteen bits, or a value past the 16.16 form's range. */
+  TPDF_INSTANCE_ERROR_CHARSTRING_OPERAND = 7,
+  /* More Font DICTs than a CFF's FDSelect, a byte a glyph, can name. */
+  TPDF_INSTANCE_ERROR_TOO_MANY_FONT_DICTS = 8,
+  /* More glyphs than a CFF INDEX, counting in sixteen bits, holds. */
+  TPDF_INSTANCE_ERROR_TOO_MANY_GLYPHS = 9,
+  /* The `CFF ` table written for the instance does not read back to the outline or the width the `CFF2` gives a glyph there. */
+  TPDF_INSTANCE_ERROR_CFF_REREADING = 10,
+} TpdfInstanceErrorKind;
+
+static inline TpdfInstanceErrorKind tpdf_instance_error_kind(const TpdfInstanceError *of) { return (TpdfInstanceErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfInstanceError *tpdf_instance_error_new_not_a_font(void) {
+  TpdfInstanceError *of = tpdf_value_new_record(426, 0);
+  return of;
+}
+
+/* The design space, or a variation table the instance reads, is one this reader refuses — or the instance names a named instance the face does not have. */
+static inline const TpdfVariationError *tpdf_instance_error_variation_value(const TpdfInstanceError *of) { return (tpdf_value_arm(of) == TPDF_INSTANCE_ERROR_VARIATION ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfInstanceError *tpdf_instance_error_new_variation(TpdfVariationError *value) {
+  TpdfInstanceError *of = tpdf_value_new_record(426, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The glyph. */
+static inline uint16_t tpdf_instance_error_glyph_glyph(const TpdfInstanceError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_INSTANCE_ERROR_GLYPH ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Why. */
+static inline const TpdfVariationError *tpdf_instance_error_glyph_error(const TpdfInstanceError *of) { return (tpdf_value_arm(of) == TPDF_INSTANCE_ERROR_GLYPH ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfInstanceError *tpdf_instance_error_new_glyph(uint16_t glyph, TpdfVariationError *error) {
+  TpdfInstanceError *of = tpdf_value_new_record(426, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(glyph));
+  tpdf_value_push(of, error);
+  return of;
+}
+
+/* The table. */
+static inline const uint8_t *tpdf_instance_error_missing_table_table(const TpdfInstanceError *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_INSTANCE_ERROR_MISSING_TABLE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfInstanceError *tpdf_instance_error_new_missing_table(const uint8_t *table, size_t table_len) {
+  TpdfInstanceError *of = tpdf_value_new_record(426, 3);
+  tpdf_value_push(of, tpdf_value_new_bytes(table, table_len));
+  return of;
+}
+
+/* The glyph. */
+static inline uint16_t tpdf_instance_error_coordinate_range_glyph(const TpdfInstanceError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_INSTANCE_ERROR_COORDINATE_RANGE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfInstanceError *tpdf_instance_error_new_coordinate_range(uint16_t glyph) {
+  TpdfInstanceError *of = tpdf_value_new_record(426, 4);
+  tpdf_value_push(of, tpdf_value_new_uint(glyph));
+  return of;
+}
+
+/* The `CFF2` table is refused, or its variation store's axes are not the design space's. */
+static inline const TpdfCff2Error *tpdf_instance_error_cff2_value(const TpdfInstanceError *of) { return (tpdf_value_arm(of) == TPDF_INSTANCE_ERROR_CFF2 ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfInstanceError *tpdf_instance_error_new_cff2(TpdfCff2Error *value) {
+  TpdfInstanceError *of = tpdf_value_new_record(426, 5);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The glyph. */
+static inline uint16_t tpdf_instance_error_cff2_glyph_glyph(const TpdfInstanceError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_INSTANCE_ERROR_CFF2_GLYPH ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Why. */
+static inline const TpdfCff2Error *tpdf_instance_error_cff2_glyph_error(const TpdfInstanceError *of) { return (tpdf_value_arm(of) == TPDF_INSTANCE_ERROR_CFF2_GLYPH ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfInstanceError *tpdf_instance_error_new_cff2_glyph(uint16_t glyph, TpdfCff2Error *error) {
+  TpdfInstanceError *of = tpdf_value_new_record(426, 6);
+  tpdf_value_push(of, tpdf_value_new_uint(glyph));
+  tpdf_value_push(of, error);
+  return of;
+}
+
+/* The glyph. */
+static inline uint16_t tpdf_instance_error_charstring_operand_glyph(const TpdfInstanceError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_INSTANCE_ERROR_CHARSTRING_OPERAND ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfInstanceError *tpdf_instance_error_new_charstring_operand(uint16_t glyph) {
+  TpdfInstanceError *of = tpdf_value_new_record(426, 7);
+  tpdf_value_push(of, tpdf_value_new_uint(glyph));
+  return of;
+}
+
+/* How many the `CFF2` table holds. */
+static inline uint64_t tpdf_instance_error_too_many_font_dicts_count(const TpdfInstanceError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_INSTANCE_ERROR_TOO_MANY_FONT_DICTS ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfInstanceError *tpdf_instance_error_new_too_many_font_dicts(uint64_t count) {
+  TpdfInstanceError *of = tpdf_value_new_record(426, 8);
+  tpdf_value_push(of, tpdf_value_new_uint(count));
+  return of;
+}
+
+/* How many the `CFF2` table holds. */
+static inline uint64_t tpdf_instance_error_too_many_glyphs_count(const TpdfInstanceError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_INSTANCE_ERROR_TOO_MANY_GLYPHS ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfInstanceError *tpdf_instance_error_new_too_many_glyphs(uint64_t count) {
+  TpdfInstanceError *of = tpdf_value_new_record(426, 9);
+  tpdf_value_push(of, tpdf_value_new_uint(count));
+  return of;
+}
+
+/* The glyph. */
+static inline uint16_t tpdf_instance_error_cff_rereading_glyph(const TpdfInstanceError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_INSTANCE_ERROR_CFF_REREADING ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfInstanceError *tpdf_instance_error_new_cff_rereading(uint16_t glyph) {
+  TpdfInstanceError *of = tpdf_value_new_record(426, 10);
+  tpdf_value_push(of, tpdf_value_new_uint(glyph));
+  return of;
+}
+
+/* ---- epub::typeface::WoffError.
+ * Why a WOFF did not become a font. */
+
+typedef enum TpdfWoffErrorKind {
+  /* The signature is neither `wOFF` nor `wOF2`. */
+  TPDF_WOFF_ERROR_NOT_A_WOFF = 0,
+  /* A length or offset reached past the end of the file. */
+  TPDF_WOFF_ERROR_TRUNCATED = 1,
+  /* A rule one of the two specifications states was broken. The string names the rule. */
+  TPDF_WOFF_ERROR_MALFORMED = 2,
+  /* A table's `origChecksum` disagrees with the table that came out (WOFF 1.0 §5). */
+  TPDF_WOFF_ERROR_TABLE_CHECKSUM = 3,
+  /* A table would not decompress, or decompressed to the wrong length. */
+  TPDF_WOFF_ERROR_UNPACKABLE = 4,
+  /* The transform on a table is one this build has no reverse for (WOFF 2.0 §4.1: "If a decoder encounters a table entry that specifies an unknown transformation version number the entire font MUST be rejected"). */
+  TPDF_WOFF_ERROR_UNKNOWN_TRANSFORM = 5,
+  /* The reconstructed font would be larger than the caller allowed. */
+  TPDF_WOFF_ERROR_EXCEEDS_OUTPUT_LIMIT = 6,
+} TpdfWoffErrorKind;
+
+static inline TpdfWoffErrorKind tpdf_woff_error_kind(const TpdfWoffError *of) { return (TpdfWoffErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfWoffError *tpdf_woff_error_new_not_a_woff(void) {
+  TpdfWoffError *of = tpdf_value_new_record(427, 0);
+  return of;
+}
+
+static inline TpdfWoffError *tpdf_woff_error_new_truncated(void) {
+  TpdfWoffError *of = tpdf_value_new_record(427, 1);
+  return of;
+}
+
+/* A rule one of the two specifications states was broken. The string names the rule. */
+static inline const char *tpdf_woff_error_malformed_value(const TpdfWoffError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_WOFF_ERROR_MALFORMED ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfWoffError *tpdf_woff_error_new_malformed(const char *value) {
+  TpdfWoffError *of = tpdf_value_new_record(427, 2);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* A table's `origChecksum` disagrees with the table that came out (WOFF 1.0 §5). */
+static inline uint32_t tpdf_woff_error_table_checksum_tag(const TpdfWoffError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_WOFF_ERROR_TABLE_CHECKSUM ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfWoffError *tpdf_woff_error_new_table_checksum(uint32_t tag) {
+  TpdfWoffError *of = tpdf_value_new_record(427, 3);
+  tpdf_value_push(of, tpdf_value_new_uint(tag));
+  return of;
+}
+
+/* A table would not decompress, or decompressed to the wrong length. */
+static inline uint32_t tpdf_woff_error_unpackable_tag(const TpdfWoffError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_WOFF_ERROR_UNPACKABLE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfWoffError *tpdf_woff_error_new_unpackable(uint32_t tag) {
+  TpdfWoffError *of = tpdf_value_new_record(427, 4);
+  tpdf_value_push(of, tpdf_value_new_uint(tag));
+  return of;
+}
+
+/* The transform on a table is one this build has no reverse for (WOFF 2.0 §4.1: "If a decoder encounters a table entry that specifies an unknown transformation version number the entire font MUST be rejected"). */
+static inline uint32_t tpdf_woff_error_unknown_transform_tag(const TpdfWoffError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_WOFF_ERROR_UNKNOWN_TRANSFORM ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The transform on a table is one this build has no reverse for (WOFF 2.0 §4.1: "If a decoder encounters a table entry that specifies an unknown transformation version number the entire font MUST be rejected"). */
+static inline uint8_t tpdf_woff_error_unknown_transform_version(const TpdfWoffError *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_WOFF_ERROR_UNKNOWN_TRANSFORM ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfWoffError *tpdf_woff_error_new_unknown_transform(uint32_t tag, uint8_t version) {
+  TpdfWoffError *of = tpdf_value_new_record(427, 5);
+  tpdf_value_push(of, tpdf_value_new_uint(tag));
+  tpdf_value_push(of, tpdf_value_new_uint(version));
+  return of;
+}
+
+/* The reconstructed font would be larger than the caller allowed. */
+static inline uint64_t tpdf_woff_error_exceeds_output_limit_limit(const TpdfWoffError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_WOFF_ERROR_EXCEEDS_OUTPUT_LIMIT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfWoffError *tpdf_woff_error_new_exceeds_output_limit(uint64_t limit) {
+  TpdfWoffError *of = tpdf_value_new_record(427, 6);
+  tpdf_value_push(of, tpdf_value_new_uint(limit));
+  return of;
+}
+
+/* ---- epub::xhtml::Child.
+ * What sits inside an element. */
+
+typedef enum TpdfChildKind {
+  /* A child element, by index into `Dom::nodes`. */
+  TPDF_CHILD_ELEMENT = 0,
+  /* Character data, exactly as the source wrote it. */
+  TPDF_CHILD_TEXT = 1,
+} TpdfChildKind;
+
+static inline TpdfChildKind tpdf_child_kind(const TpdfChild *of) { return (TpdfChildKind)tpdf_value_arm(of); }
+
+/* A child element, by index into `Dom::nodes`. */
+static inline uint64_t tpdf_child_element_value(const TpdfChild *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_CHILD_ELEMENT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfChild *tpdf_child_new_element(uint64_t value) {
+  TpdfChild *of = tpdf_value_new_record(428, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* Character data, exactly as the source wrote it. */
+static inline const char *tpdf_child_text_value(const TpdfChild *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CHILD_TEXT ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfChild *tpdf_child_new_text(const char *value) {
+  TpdfChild *of = tpdf_value_new_record(428, 1);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* ---- epub::xhtml::Dom.
+ * A content document as an element tree. */
+
+/* Every element, in document order, parents before children. */
+static inline const TpdfValue *tpdf_dom_nodes(const TpdfDom *of) { return tpdf_value_at(of, 0); }
+
+/* The document element's index, if the document had one. */
+static inline int tpdf_dom_root(const TpdfDom *of, uint64_t *out) { const TpdfValue *found = tpdf_value_at(of, 1); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint64_t)tpdf_value_uint(found); return 1; }
+
+/* What had to be tolerated. */
+static inline const TpdfValue *tpdf_dom_defects(const TpdfDom *of) { return tpdf_value_at(of, 2); }
+
+/* What `tinker-pdf-xml` warned about, carried so a caller can report the doctype question milestone 2 built the warning for. */
+static inline const TpdfValue *tpdf_dom_warnings(const TpdfDom *of) { return tpdf_value_at(of, 3); }
+
+static inline TpdfDom *tpdf_dom_new(TpdfValue *nodes, int has_root, uint64_t root, TpdfValue *defects, TpdfValue *warnings) {
+  TpdfDom *of = tpdf_value_new_record(429, 0);
+  tpdf_value_push(of, nodes);
+  tpdf_value_push(of, (has_root ? tpdf_value_new_uint(root) : NULL));
+  tpdf_value_push(of, defects);
+  tpdf_value_push(of, warnings);
+  return of;
+}
+static inline void tpdf_dom_set_nodes(TpdfDom *of, TpdfValue *nodes) { tpdf_value_set(of, 0, nodes); }
+static inline void tpdf_dom_set_root(TpdfDom *of, int has_root, uint64_t root) { tpdf_value_set(of, 1, (has_root ? tpdf_value_new_uint(root) : NULL)); }
+static inline void tpdf_dom_set_defects(TpdfDom *of, TpdfValue *defects) { tpdf_value_set(of, 2, defects); }
+static inline void tpdf_dom_set_warnings(TpdfDom *of, TpdfValue *warnings) { tpdf_value_set(of, 3, warnings); }
+
+/* ---- epub::xhtml::MarkupDefect.
+ * What could not be read about a content document. */
+
+typedef enum TpdfMarkupDefectKind {
+  /* The reader stopped before the end of the document: a well-formedness error, a cap, or an encoding this build does not decode. */
+  TPDF_MARKUP_DEFECT_TRUNCATED = 0,
+  /* The document has no element at all. */
+  TPDF_MARKUP_DEFECT_EMPTY = 1,
+  /* The XML reader refused the document and HTML's own parser (WHATWG §13.2), which reads every input to its end, read it instead: a loose HTML file, or HTML handed to `DocumentBuilder::from_html`. Refused for its syntax — it is not well-formed — or, beside `MarkupDefect::EncodingNotDecoded`, for an encoding XML's reader does not decode. Never said of an EPUB chapter, which is XHTML by its media type. */
+  TPDF_MARKUP_DEFECT_NOT_XML = 2,
+  /* Bytes the decoder in front of HTML's parser could not map — malformed UTF-8 or UTF-16 after its byte order mark, or a byte the single-byte table a `<meta>` or an XML declaration named leaves unmapped, as windows-1253 leaves 0xAA — each read as U+FFFD. Never windows-1252, HTML's default, whose table maps all 256 bytes. */
+  TPDF_MARKUP_DEFECT_UNDECODABLE = 3,
+  /* A `<meta charset>` or an XML declaration named an encoding this build does not decode — one of the multi-byte legacy encodings — and the bytes were read as UTF-8 where they are UTF-8 and as windows-1252 where they are not, or, where a byte order mark or UTF-16's shape had decided before the declaration was read, as that said. Beside `MarkupDefect::NotXml` when the XML reader refused a well-formed file for its declaration. */
+  TPDF_MARKUP_DEFECT_ENCODING_NOT_DECODED = 4,
+  /* Elements HTML's tree builder nested past the XML reader's depth cap, which it can do by nesting the adoption agency's clones: their text is kept, in the deepest element the cap allows, and their structure is not. */
+  TPDF_MARKUP_DEFECT_TOO_DEEP = 5,
+} TpdfMarkupDefectKind;
+
+/* ---- epub::xhtml::Node.
+ * One element of a content document. */
+
+/* The local name, without a prefix. */
+static inline const char *tpdf_epub_xhtml_node_name(const TpdfEpubXhtmlNode *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The namespace the name resolved in, or `None` for a name in no namespace at all. */
+static inline const char *tpdf_epub_xhtml_node_namespace(const TpdfEpubXhtmlNode *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* `id`, which XHTML spells with no namespace. */
+static inline const char *tpdf_epub_xhtml_node_id(const TpdfEpubXhtmlNode *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* `class`, split on white space per HTML's token-list rules. */
+static inline const TpdfValue *tpdf_epub_xhtml_node_classes(const TpdfEpubXhtmlNode *of) { return tpdf_value_at(of, 3); }
+
+/* Every attribute, under the name the source spelled — `epub:type` stays `epub:type`, because that is what an author writing `[epub|type]` would have to have written and this build has no namespace syntax in selectors. */
+static inline const TpdfValue *tpdf_epub_xhtml_node_attributes(const TpdfEpubXhtmlNode *of) { return tpdf_value_at(of, 4); }
+
+/* The parent's index, always less than this node's own. */
+static inline int tpdf_epub_xhtml_node_parent(const TpdfEpubXhtmlNode *of, uint64_t *out) { const TpdfValue *found = tpdf_value_at(of, 5); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint64_t)tpdf_value_uint(found); return 1; }
+
+/* The previous element sibling. */
+static inline int tpdf_epub_xhtml_node_previous(const TpdfEpubXhtmlNode *of, uint64_t *out) { const TpdfValue *found = tpdf_value_at(of, 6); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint64_t)tpdf_value_uint(found); return 1; }
+
+/* The next element sibling. */
+static inline int tpdf_epub_xhtml_node_next(const TpdfEpubXhtmlNode *of, uint64_t *out) { const TpdfValue *found = tpdf_value_at(of, 7); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint64_t)tpdf_value_uint(found); return 1; }
+
+/* Children, in document order, elements and text interleaved. */
+static inline const TpdfValue *tpdf_epub_xhtml_node_children(const TpdfEpubXhtmlNode *of) { return tpdf_value_at(of, 8); }
+
+/* `style=""`, unparsed. The cascade parses it, because the declarations it yields do not outlive the call that matched them. */
+static inline const char *tpdf_epub_xhtml_node_style(const TpdfEpubXhtmlNode *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 9), len); }
+
+/* HTML's **auto directionality** (§3.2.6.4, *the `dir` attribute*), for an element whose `dir` is in the auto state — `dir="auto"`, or a `<bdi>` with no valid `dir` — and `None` for every other element. */
+static inline int tpdf_epub_xhtml_node_auto_rtl(const TpdfEpubXhtmlNode *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 10); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_bool(found); return 1; }
+
+/* The rules of MathML Core's user agent stylesheet (Appendix A) that apply to a MathML element where it stands, each a block of declarations, a later one over an earlier; empty for every other element. Worked out once the whole tree is read (`read`), since most of them are about an element's place among its parent's children. */
+static inline const TpdfValue *tpdf_epub_xhtml_node_user_agent(const TpdfEpubXhtmlNode *of) { return tpdf_value_at(of, 11); }
+
+/* What the spaces and widths MathML 3 has on a table come to for one of its entries, as the declarations of a presentational hint; `None` for every other element, and where the table states none. Worked out with `Node::user_agent`. */
+static inline const char *tpdf_epub_xhtml_node_entry(const TpdfEpubXhtmlNode *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 12), len); }
+
+static inline TpdfEpubXhtmlNode *tpdf_epub_xhtml_node_new(const char *name, const char *namespace_, const char *id, TpdfValue *classes, TpdfValue *attributes, int has_parent, uint64_t parent, int has_previous, uint64_t previous, int has_next, uint64_t next, TpdfValue *children, const char *style, int has_auto_rtl, int auto_rtl, TpdfValue *user_agent, const char *entry) {
+  TpdfEpubXhtmlNode *of = tpdf_value_new_record(431, 0);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  tpdf_value_push(of, (namespace_ ? tpdf_value_new_text(namespace_, strlen(namespace_)) : NULL));
+  tpdf_value_push(of, (id ? tpdf_value_new_text(id, strlen(id)) : NULL));
+  tpdf_value_push(of, classes);
+  tpdf_value_push(of, attributes);
+  tpdf_value_push(of, (has_parent ? tpdf_value_new_uint(parent) : NULL));
+  tpdf_value_push(of, (has_previous ? tpdf_value_new_uint(previous) : NULL));
+  tpdf_value_push(of, (has_next ? tpdf_value_new_uint(next) : NULL));
+  tpdf_value_push(of, children);
+  tpdf_value_push(of, (style ? tpdf_value_new_text(style, strlen(style)) : NULL));
+  tpdf_value_push(of, (has_auto_rtl ? tpdf_value_new_bool(auto_rtl) : NULL));
+  tpdf_value_push(of, user_agent);
+  tpdf_value_push(of, (entry ? tpdf_value_new_text(entry, strlen(entry)) : NULL));
+  return of;
+}
+static inline void tpdf_epub_xhtml_node_set_name(TpdfEpubXhtmlNode *of, const char *name) { tpdf_value_set(of, 0, tpdf_value_new_text(name, strlen(name))); }
+static inline void tpdf_epub_xhtml_node_set_namespace(TpdfEpubXhtmlNode *of, const char *namespace_) { tpdf_value_set(of, 1, (namespace_ ? tpdf_value_new_text(namespace_, strlen(namespace_)) : NULL)); }
+static inline void tpdf_epub_xhtml_node_set_id(TpdfEpubXhtmlNode *of, const char *id) { tpdf_value_set(of, 2, (id ? tpdf_value_new_text(id, strlen(id)) : NULL)); }
+static inline void tpdf_epub_xhtml_node_set_classes(TpdfEpubXhtmlNode *of, TpdfValue *classes) { tpdf_value_set(of, 3, classes); }
+static inline void tpdf_epub_xhtml_node_set_attributes(TpdfEpubXhtmlNode *of, TpdfValue *attributes) { tpdf_value_set(of, 4, attributes); }
+static inline void tpdf_epub_xhtml_node_set_parent(TpdfEpubXhtmlNode *of, int has_parent, uint64_t parent) { tpdf_value_set(of, 5, (has_parent ? tpdf_value_new_uint(parent) : NULL)); }
+static inline void tpdf_epub_xhtml_node_set_previous(TpdfEpubXhtmlNode *of, int has_previous, uint64_t previous) { tpdf_value_set(of, 6, (has_previous ? tpdf_value_new_uint(previous) : NULL)); }
+static inline void tpdf_epub_xhtml_node_set_next(TpdfEpubXhtmlNode *of, int has_next, uint64_t next) { tpdf_value_set(of, 7, (has_next ? tpdf_value_new_uint(next) : NULL)); }
+static inline void tpdf_epub_xhtml_node_set_children(TpdfEpubXhtmlNode *of, TpdfValue *children) { tpdf_value_set(of, 8, children); }
+static inline void tpdf_epub_xhtml_node_set_style(TpdfEpubXhtmlNode *of, const char *style) { tpdf_value_set(of, 9, (style ? tpdf_value_new_text(style, strlen(style)) : NULL)); }
+static inline void tpdf_epub_xhtml_node_set_auto_rtl(TpdfEpubXhtmlNode *of, int has_auto_rtl, int auto_rtl) { tpdf_value_set(of, 10, (has_auto_rtl ? tpdf_value_new_bool(auto_rtl) : NULL)); }
+static inline void tpdf_epub_xhtml_node_set_user_agent(TpdfEpubXhtmlNode *of, TpdfValue *user_agent) { tpdf_value_set(of, 11, user_agent); }
+static inline void tpdf_epub_xhtml_node_set_entry(TpdfEpubXhtmlNode *of, const char *entry) { tpdf_value_set(of, 12, (entry ? tpdf_value_new_text(entry, strlen(entry)) : NULL)); }
+
+/* ---- epub::xhtml::Viewport.
+ * EPUB 3.3 §8.2.2.6's viewport dimensions, in CSS pixels. */
+
+/* The `width` of the initial containing block, in CSS pixels. */
+static inline double tpdf_epub_xhtml_viewport_width(const TpdfEpubXhtmlViewport *of) { return (double)tpdf_value_real(tpdf_value_at(of, 0)); }
+
+/* The `height`. */
+static inline double tpdf_epub_xhtml_viewport_height(const TpdfEpubXhtmlViewport *of) { return (double)tpdf_value_real(tpdf_value_at(of, 1)); }
+
+static inline TpdfEpubXhtmlViewport *tpdf_epub_xhtml_viewport_new(double width, double height) {
+  TpdfEpubXhtmlViewport *of = tpdf_value_new_record(432, 0);
+  tpdf_value_push(of, tpdf_value_new_real(width));
+  tpdf_value_push(of, tpdf_value_new_real(height));
+  return of;
+}
+static inline void tpdf_epub_xhtml_viewport_set_width(TpdfEpubXhtmlViewport *of, double width) { tpdf_value_set(of, 0, tpdf_value_new_real(width)); }
+static inline void tpdf_epub_xhtml_viewport_set_height(TpdfEpubXhtmlViewport *of, double height) { tpdf_value_set(of, 1, tpdf_value_new_real(height)); }
+
+/* ---- standalone::TranslationDefect.
+ * What translating a document written in another language into the EPUB
+ * reader's tree had to do (tier 5's Markdown and FB2 rows), reported as
+ * `ArchiveWarning::Translation` with a count. */
+
+typedef enum TpdfTranslationDefectKind {
+  /* Markdown bytes that are not UTF-8, each malformed sequence read as U+FFFD. */
+  TPDF_TRANSLATION_DEFECT_NOT_UTF8 = 0,
+  /* Raw HTML in Markdown, set as the text it is rather than passed through: a tag that is not well-formed XML would stop the reader and lose the rest of the document. Counted per tag, or per block, or per piece of one that a formula divides; a `math` element is a formula and no raw HTML. */
+  TPDF_TRANSLATION_DEFECT_RAW_HTML_AS_TEXT = 1,
+  /* A Markdown block quote or list item that would have opened past `crate::markdown::MAX_MARKDOWN_NESTING`, read as text instead; or an emphasis, strong emphasis or link that would have nested its element past the 202 elements that cap bounds a document to, set without the element and with its text, or a formula that would have, set as its source, so that the XML reader is never stopped by depth and nothing after the nest is lost. */
+  TPDF_TRANSLATION_DEFECT_NESTING_TOO_DEEP = 2,
+  /* A Markdown reference link read as the text it is written as, because the document's references had already copied `crate::markdown::MAX_MARKDOWN_REFERENCE_BYTES` — or the document's own length, if larger — out of their definitions. */
+  TPDF_TRANSLATION_DEFECT_REFERENCE_BUDGET_SPENT = 3,
+  /* An FB2 element FictionBook 2.1's schema does not define, or one in another namespace, read as its content: its text reaches the page and its structure does not. */
+  TPDF_TRANSLATION_DEFECT_UNKNOWN_ELEMENT = 4,
+  /* An FB2 `<binary>` whose base64 would not decode, so the picture that names it is not drawn. */
+  TPDF_TRANSLATION_DEFECT_BINARY_UNREADABLE = 5,
+  /* Bytes of an FB2 the single-byte encoding its declaration names leaves unmapped, each read as U+FFFD — the Encoding Standard's own *replacement* error mode. Counted per byte. */
+  TPDF_TRANSLATION_DEFECT_UNMAPPED_BYTE = 6,
+} TpdfTranslationDefectKind;
+
+/* ---- xps::Limits.
+ * Resource ceilings for reading a package and synthesising a document from it. */
+
+/* Parts admitted from one package. See `MAX_XPS_PARTS`. */
+static inline uint64_t tpdf_xps_limits_max_parts(const TpdfXpsLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Fixed pages synthesised. See `MAX_XPS_PAGES`. */
+static inline uint64_t tpdf_xps_limits_max_pages(const TpdfXpsLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Drawable markup elements across the document. See `MAX_XPS_ELEMENTS`. */
+static inline uint64_t tpdf_xps_limits_max_elements(const TpdfXpsLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* Path segments across the document. See `MAX_XPS_SEGMENTS`. */
+static inline uint64_t tpdf_xps_limits_max_segments(const TpdfXpsLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* Glyphs placed across the document. See `MAX_XPS_GLYPHS`. */
+static inline uint64_t tpdf_xps_limits_max_glyphs(const TpdfXpsLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+/* Bytes of the document handed to the parser. Shared with the comic path rather than duplicated — see `MAX_SYNTHESISED_PDF`, whose argument is about the writer and not about the container. */
+static inline uint64_t tpdf_xps_limits_max_synthesised(const TpdfXpsLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 5)); }
+
+/* What the markup reader is allowed to spend, per part. */
+static inline const TpdfXmlLimits *tpdf_xps_limits_xml(const TpdfXpsLimits *of) { return tpdf_value_at(of, 6); }
+
+/* The archive reader's own name cap. */
+static inline uint64_t tpdf_xps_limits_zip_name_len(const TpdfXpsLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 7)); }
+
+static inline TpdfXpsLimits *tpdf_xps_limits_new(uint64_t max_parts, uint64_t max_pages, uint64_t max_elements, uint64_t max_segments, uint64_t max_glyphs, uint64_t max_synthesised, TpdfXmlLimits *xml, uint64_t zip_name_len) {
+  TpdfXpsLimits *of = tpdf_value_new_record(434, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(max_parts));
+  tpdf_value_push(of, tpdf_value_new_uint(max_pages));
+  tpdf_value_push(of, tpdf_value_new_uint(max_elements));
+  tpdf_value_push(of, tpdf_value_new_uint(max_segments));
+  tpdf_value_push(of, tpdf_value_new_uint(max_glyphs));
+  tpdf_value_push(of, tpdf_value_new_uint(max_synthesised));
+  tpdf_value_push(of, xml);
+  tpdf_value_push(of, tpdf_value_new_uint(zip_name_len));
+  return of;
+}
+static inline void tpdf_xps_limits_set_max_parts(TpdfXpsLimits *of, uint64_t max_parts) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_parts)); }
+static inline void tpdf_xps_limits_set_max_pages(TpdfXpsLimits *of, uint64_t max_pages) { tpdf_value_set(of, 1, tpdf_value_new_uint(max_pages)); }
+static inline void tpdf_xps_limits_set_max_elements(TpdfXpsLimits *of, uint64_t max_elements) { tpdf_value_set(of, 2, tpdf_value_new_uint(max_elements)); }
+static inline void tpdf_xps_limits_set_max_segments(TpdfXpsLimits *of, uint64_t max_segments) { tpdf_value_set(of, 3, tpdf_value_new_uint(max_segments)); }
+static inline void tpdf_xps_limits_set_max_glyphs(TpdfXpsLimits *of, uint64_t max_glyphs) { tpdf_value_set(of, 4, tpdf_value_new_uint(max_glyphs)); }
+static inline void tpdf_xps_limits_set_max_synthesised(TpdfXpsLimits *of, uint64_t max_synthesised) { tpdf_value_set(of, 5, tpdf_value_new_uint(max_synthesised)); }
+static inline void tpdf_xps_limits_set_xml(TpdfXpsLimits *of, TpdfXmlLimits *xml) { tpdf_value_set(of, 6, xml); }
+static inline void tpdf_xps_limits_set_zip_name_len(TpdfXpsLimits *of, uint64_t zip_name_len) { tpdf_value_set(of, 7, tpdf_value_new_uint(zip_name_len)); }
+
+/* ---- xps::Routing.
+ * What one already-open archive turned out to be. */
+
+typedef enum TpdfXpsRoutingKind {
+  /* E.3's three steps held and the package was read: the synthesised PDF and what it cost. */
+  TPDF_XPS_ROUTING_DOCUMENT = 0,
+  /* E.3's three steps held and the package could not be read. Refused **by name**, which is the feature rather than the absence of one. */
+  TPDF_XPS_ROUTING_REFUSED = 1,
+  /* Not an XPS. The archive is handed back **unread** for the comic path. */
+  TPDF_XPS_ROUTING_NOT_XPS = 2,
+} TpdfXpsRoutingKind;
+
+static inline TpdfXpsRoutingKind tpdf_xps_routing_kind(const TpdfXpsRouting *of) { return (TpdfXpsRoutingKind)tpdf_value_arm(of); }
+
+/* E.3's three steps held and the package was read: the synthesised PDF and what it cost. */
+static inline const uint8_t *tpdf_xps_routing_document_value_0(const TpdfXpsRouting *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_XPS_ROUTING_DOCUMENT ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* E.3's three steps held and the package was read: the synthesised PDF and what it cost. */
+static inline const TpdfValue *tpdf_xps_routing_document_value_1(const TpdfXpsRouting *of) { return (tpdf_value_arm(of) == TPDF_XPS_ROUTING_DOCUMENT ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfXpsRouting *tpdf_xps_routing_new_document(const uint8_t *value_0, size_t value_0_len, TpdfValue *value_1) {
+  TpdfXpsRouting *of = tpdf_value_new_record(435, 0);
+  tpdf_value_push(of, tpdf_value_new_bytes(value_0, value_0_len));
+  tpdf_value_push(of, value_1);
+  return of;
+}
+
+/* E.3's three steps held and the package could not be read. Refused **by name**, which is the feature rather than the absence of one. */
+static inline int tpdf_xps_routing_refused_value(const TpdfXpsRouting *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_XPS_ROUTING_REFUSED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfXpsRouting *tpdf_xps_routing_new_refused(int value) {
+  TpdfXpsRouting *of = tpdf_value_new_record(435, 1);
+  tpdf_value_push(of, tpdf_value_new_arm(55, (uint16_t)value));
+  return of;
+}
+
+/* Not an XPS. The archive is handed back **unread** for the comic path. */
+static inline const TpdfValue *tpdf_xps_routing_not_xps_value(const TpdfXpsRouting *of) { return (tpdf_value_arm(of) == TPDF_XPS_ROUTING_NOT_XPS ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfXpsRouting *tpdf_xps_routing_new_not_xps(TpdfValue *value) {
+  TpdfXpsRouting *of = tpdf_value_new_record(435, 2);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- xps::opc::Item.
+ * What one archive entry turned out to be. */
+
+typedef enum TpdfXpsOpcItemKind {
+  /* A part, with its normalised name. */
+  TPDF_XPS_OPC_ITEM_PART = 0,
+  /* `[Content_Types].xml`: an item and never a part (7.3.7). */
+  TPDF_XPS_OPC_ITEM_CONTENT_TYPES = 1,
+  /* A directory record (APPNOTE 4.4.17.1). Holds no bytes and is no part. */
+  TPDF_XPS_OPC_ITEM_DIRECTORY = 2,
+  /* A piece of an interleaved part (7.2.4). A part whose pieces assemble is the `Item::Part` at its piece `[0]`, and every other piece of it stays this. */
+  TPDF_XPS_OPC_ITEM_PIECE = 3,
+  /* A part whose name the archive reader **truncated**, so the name in hand is not the name the package holds. Unresolvable by construction: a lookup that matched it would be matching a name nobody wrote. */
+  TPDF_XPS_OPC_ITEM_UNRESOLVABLE = 4,
+  /* An item name that is not a part name at all. */
+  TPDF_XPS_OPC_ITEM_NOT_A_PART = 5,
+} TpdfXpsOpcItemKind;
+
+static inline TpdfXpsOpcItemKind tpdf_xps_opc_item_kind(const TpdfXpsOpcItem *of) { return (TpdfXpsOpcItemKind)tpdf_value_arm(of); }
+
+/* A part, with its normalised name. */
+static inline const TpdfValue *tpdf_xps_opc_item_part_value(const TpdfXpsOpcItem *of) { return (tpdf_value_arm(of) == TPDF_XPS_OPC_ITEM_PART ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfXpsOpcItem *tpdf_xps_opc_item_new_part(TpdfValue *value) {
+  TpdfXpsOpcItem *of = tpdf_value_new_record(437, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfXpsOpcItem *tpdf_xps_opc_item_new_content_types(void) {
+  TpdfXpsOpcItem *of = tpdf_value_new_record(437, 1);
+  return of;
+}
+
+static inline TpdfXpsOpcItem *tpdf_xps_opc_item_new_directory(void) {
+  TpdfXpsOpcItem *of = tpdf_value_new_record(437, 2);
+  return of;
+}
+
+static inline TpdfXpsOpcItem *tpdf_xps_opc_item_new_piece(void) {
+  TpdfXpsOpcItem *of = tpdf_value_new_record(437, 3);
+  return of;
+}
+
+static inline TpdfXpsOpcItem *tpdf_xps_opc_item_new_unresolvable(void) {
+  TpdfXpsOpcItem *of = tpdf_value_new_record(437, 4);
+  return of;
+}
+
+static inline TpdfXpsOpcItem *tpdf_xps_opc_item_new_not_a_part(void) {
+  TpdfXpsOpcItem *of = tpdf_value_new_record(437, 5);
+  return of;
+}
+
+/* ---- xps::opc::PackageDefect.
+ * Why one part would not read. */
+
+typedef enum TpdfXpsOpcPackageDefectKind {
+  /* No part of that name — or the name was truncated by the archive reader, which makes it a different name from the one the package holds. */
+  TPDF_XPS_OPC_PACKAGE_DEFECT_MISSING = 0,
+  /* The archive refused the entry: encrypted, a checksum failure, a truncation, a method OPC 7.3.6 forbids anyway. */
+  TPDF_XPS_OPC_PACKAGE_DEFECT_ENTRY = 1,
+  /* The bytes are not the markup this part must hold. */
+  TPDF_XPS_OPC_PACKAGE_DEFECT_UNREADABLE = 2,
+} TpdfXpsOpcPackageDefectKind;
+
+static inline TpdfXpsOpcPackageDefectKind tpdf_xps_opc_package_defect_kind(const TpdfXpsOpcPackageDefect *of) { return (TpdfXpsOpcPackageDefectKind)tpdf_value_arm(of); }
+
+static inline TpdfXpsOpcPackageDefect *tpdf_xps_opc_package_defect_new_missing(void) {
+  TpdfXpsOpcPackageDefect *of = tpdf_value_new_record(439, 0);
+  return of;
+}
+
+/* The archive refused the entry: encrypted, a checksum failure, a truncation, a method OPC 7.3.6 forbids anyway. */
+static inline const TpdfZipEntryError *tpdf_xps_opc_package_defect_entry_value(const TpdfXpsOpcPackageDefect *of) { return (tpdf_value_arm(of) == TPDF_XPS_OPC_PACKAGE_DEFECT_ENTRY ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfXpsOpcPackageDefect *tpdf_xps_opc_package_defect_new_entry(TpdfZipEntryError *value) {
+  TpdfXpsOpcPackageDefect *of = tpdf_value_new_record(439, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfXpsOpcPackageDefect *tpdf_xps_opc_package_defect_new_unreadable(void) {
+  TpdfXpsOpcPackageDefect *of = tpdf_value_new_record(439, 2);
+  return of;
+}
+
+/* ---- xps::opc::PackageProblem.
+ * Why a whole package is refused, before anything is read from it. */
+
+typedef enum TpdfPackageProblemKind {
+  /* Pieces (7.2.4) that do not assemble into a part: a piece number missing or repeated, no `.last` piece or one that is not the highest, a number with a leading zero, a piece name that is not one, or a part stored both whole and in pieces. Refused rather than half-assembled, since the package does not determine the part's bytes. An interleaved package whose pieces **do** assemble is read — see the module's header. */
+  TPDF_PACKAGE_PROBLEM_INTERLEAVED = 0,
+  /* An item that is not a part name and is not the content-types item. */
+  TPDF_PACKAGE_PROBLEM_INVALID_PART_NAME = 1,
+  /* 6.2.2.3: two names equal under ASCII case folding, or one derivable from another. Refused rather than resolved to whichever came first, because "whichever came first" is directory order. */
+  TPDF_PACKAGE_PROBLEM_AMBIGUOUS_PART_NAMES = 2,
+  /* More parts than the cap allows. */
+  TPDF_PACKAGE_PROBLEM_TOO_MANY_PARTS = 3,
+} TpdfPackageProblemKind;
+
+/* ---- xps::opc::Relationship.
+ * One `<Relationship>` of a `.rels` part. */
+
+/* The `Id` attribute, unique within its part (6.5.2). */
+static inline const char *tpdf_relationship_id(const TpdfRelationship *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The `Type` attribute. **This is where the dialect is read from**: the content types are byte-identical across XPS 1.0 and OpenXPS, which milestone 1 measured, so the namespace here and on the markup's elements is the only discriminator there is. */
+static inline const char *tpdf_relationship_kind(const TpdfRelationship *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* The `Target` attribute, exactly as written — absolute or relative, and milestone 1's corpus carries both in one package. */
+static inline const char *tpdf_relationship_target(const TpdfRelationship *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* `TargetMode="External"`. Such a target is not a part of this package and is never resolved against it. */
+static inline int tpdf_relationship_external(const TpdfRelationship *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 3)); }
+
+static inline TpdfRelationship *tpdf_relationship_new(const char *id, const char *kind, const char *target, int external) {
+  TpdfRelationship *of = tpdf_value_new_record(442, 0);
+  tpdf_value_push(of, tpdf_value_new_text(id, strlen(id)));
+  tpdf_value_push(of, tpdf_value_new_text(kind, strlen(kind)));
+  tpdf_value_push(of, tpdf_value_new_text(target, strlen(target)));
+  tpdf_value_push(of, tpdf_value_new_bool(external));
+  return of;
+}
+static inline void tpdf_relationship_set_id(TpdfRelationship *of, const char *id) { tpdf_value_set(of, 0, tpdf_value_new_text(id, strlen(id))); }
+static inline void tpdf_relationship_set_kind(TpdfRelationship *of, const char *kind) { tpdf_value_set(of, 1, tpdf_value_new_text(kind, strlen(kind))); }
+static inline void tpdf_relationship_set_target(TpdfRelationship *of, const char *target) { tpdf_value_set(of, 2, tpdf_value_new_text(target, strlen(target))); }
+static inline void tpdf_relationship_set_external(TpdfRelationship *of, int external) { tpdf_value_set(of, 3, tpdf_value_new_bool(external)); }
 
 #ifdef __cplusplus
 }  /* extern "C" */

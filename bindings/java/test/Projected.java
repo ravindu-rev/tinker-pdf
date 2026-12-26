@@ -26,6 +26,13 @@ final class Projected {
         each.accept("counted", Projected::counted);
         each.accept("text-structure", Projected::textStructure);
         each.accept("ocr-layer", Projected::ocrLayer);
+        each.accept("archive-report", Projected::archiveReport);
+        each.accept("epub-package", Projected::epubPackage);
+        each.accept("epub-markup", Projected::epubMarkup);
+        each.accept("epub-faces", Projected::epubFaces);
+        each.accept("xps-package", Projected::xpsPackage);
+        each.accept("xps-fonts", Projected::xpsFonts);
+        each.accept("comic-archives", Projected::comicArchives);
     }
 
     private static void firstValues(Shown shown) {
@@ -1477,5 +1484,365 @@ final class Projected {
         shown.line(Shown.unsigned(Ocr.MAX_LAYER_CHARACTERS));
         shown.line(Shown.text(Ocr.PAGE_NAMESPACE_PREFIX));
         shown.line(Shown.bytes(Shown.givenSaved(editor_)));
+    }
+
+    private static void archiveReport(Shown shown) {
+        Document book_ = Shown.givenOpen(Shown.file("testdata/formats/book.epub"));
+        ArchiveReport report_ = book_.archive();
+        shown.line(Shown.list(report_.pages(), v0 -> v0.show()));
+        shown.line(Shown.option(report_.bookCost(), v0 -> v0.show()));
+        shown.line(Shown.option(Shown.givenOpen(Shown.file("testdata/formats/pages.xps")).archive().xpsDialect(), v0 -> Shown.arm(347, v0)));
+        Document comic_ = Shown.givenOpen(Shown.file("testdata/formats/comic.cbz"));
+        ComicInfo info_ = comic_.archive().comicInfo();
+        shown.line(Shown.option(info_.title(), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(Shown.givenOpen(Shown.file("testdata/simple-text.pdf")).archive(), v0 -> Shown.object(337)));
+        {
+            var once = BookLayout.sanitised(new Tuple2<>(1.0, 100000.0), 0.0);
+            shown.line(Shown.parts(once.v0().show(), Shown.list(once.v1(), v0 -> Shown.arm(399, v0))));
+        }
+        shown.line(Shown.list(info_.infoEntries(), v0 -> Shown.parts(Shown.bytes(v0.v0()), Shown.text(v0.v1()))));
+        shown.line(Shown.bool(info_.isEmpty()));
+        shown.line(Shown.option(info_.number(), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(info_.penciller(), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(info_.series(), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(info_.summary(), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(info_.writer(), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(report_.hostTally(), v0 -> v0.show()));
+        shown.line(Shown.option(report_.layout(), v0 -> v0.show()));
+        shown.line(Shown.unsigned(report_.parsedParts()));
+        shown.line(Shown.unsigned(report_.synthesisedBytes()));
+        shown.line(Shown.list(report_.warnings(), v0 -> v0.show()));
+        for (Container one_ : java.util.List.of(Container.ZIP, Container.RAR, Container.SEVEN_ZIP, Container.TAR)) {
+            shown.line(Shown.arm(345, one_));
+        }
+        for (Dialect one_ : java.util.List.of(Dialect.XPS1, Dialect.OPEN_XPS)) {
+            shown.line(Shown.arm(347, one_));
+            shown.line(Shown.text(one_.fixedRepresentation()));
+            shown.line(Shown.text(one_.namespace()));
+            shown.line(Shown.text(one_.requiredResource()));
+        }
+        for (XmlWarning one_ : java.util.List.of(XmlWarning.UTF16_WITHOUT_BYTE_ORDER_MARK, XmlWarning.ENCODING_DECLARATION_IGNORED, XmlWarning.PREFIX_UNDECLARED, XmlWarning.DOUBLE_HYPHEN_IN_COMMENT, XmlWarning.CDATA_CLOSE_IN_CONTENT, XmlWarning.EXTERNAL_IDENTIFIER_NOT_ALLOWED, XmlWarning.UNMAPPED_BYTE)) {
+            shown.line(Shown.arm(358, one_));
+        }
+        ComicInfo.default_();
+        shown.line(Shown.object(343));
+    }
+
+    private static void epubPackage(Shown shown) {
+        ZipArchive archive_ = Cbz.openArchive(Shown.file("testdata/formats/book.epub"), ZipLimits.defaults());
+        shown.line(Shown.bool(EpubOcf.isContainer(archive_)));
+        Ocf book_ = Ocf.open(archive_, EpubLimits.defaults());
+        shown.line(Shown.list(book_.items(), v0 -> v0.show()));
+        Rootfile root_ = book_.defaultRendition();
+        shown.line(root_.show());
+        byte[] source_ = book_.read_(root_.index());
+        EpubPackagePackage package_ = EpubPackage.parse(source_, root_.path(), EpubLimits.defaults());
+        shown.line(Shown.option(package_.title(), v0 -> Shown.text(v0)));
+        shown.line(Shown.list(package_.items(), v0 -> v0.show()));
+        shown.line(Shown.list(package_.spine(), v0 -> v0.show()));
+        shown.line(Shown.list(EpubNav.fromNavigationDocument(EpubXhtml.read_(book_.read_(book_.indexOf("EPUB/nav.xhtml")), XmlLimits.defaults())), v0 -> v0.show()));
+        Tuple2<byte[], ArchiveReport> made_ = Epub.synthesise(book_, package_, EpubLimits.defaults(), BookLayout.defaults());
+        shown.line(Shown.list(made_.v1().pages(), v0 -> v0.show()));
+        shown.line(Epub.route(archive_, EpubLimits.defaults(), BookLayout.defaults()).show());
+        shown.line(Epub.route(Cbz.openArchive(Shown.file("testdata/formats/comic.cbz"), ZipLimits.defaults()), EpubLimits.defaults(), BookLayout.defaults()).show());
+        shown.line(Shown.text(EpubOcf.resolveReference("EPUB/one.xhtml", "../two.xhtml", EpubLimits.defaults())));
+        shown.fails(() -> EpubOcf.resolveReference("EPUB/one.xhtml", "../../up", EpubLimits.defaults()), e -> Shown.arm(412, ((PathDefect) e)));
+        shown.line(Shown.bytes(EpubObfuscation.idpfKey("urn:uuid:1")));
+        shown.fails(() -> EpubObfuscation.adobeKey("no uuid"), e -> Shown.arm(404, ((KeyDefect) e)));
+        shown.line(Shown.bytes(EpubObfuscation.deobfuscate(Obfuscation.IDPF, "id", new byte[] {116, 119, 101, 108, 118, 101, 32, 98, 121, 116, 101, 115})));
+        EpubOcfEncryption said_ = EpubOcf.parseEncryption(new byte[] {60, 101, 110, 99, 114, 121, 112, 116, 105, 111, 110, 32, 120, 109, 108, 110, 115, 61, 34, 117, 114, 110, 58, 111, 97, 115, 105, 115, 58, 110, 97, 109, 101, 115, 58, 116, 99, 58, 111, 112, 101, 110, 100, 111, 99, 117, 109, 101, 110, 116, 58, 120, 109, 108, 110, 115, 58, 99, 111, 110, 116, 97, 105, 110, 101, 114, 34, 47, 62}, EpubLimits.defaults());
+        book_.archive();
+        shown.line(Shown.object(388));
+        shown.tries(() -> { var v = book_.encryption(); return Shown.object(405); }, e -> Shown.arm(55, ((ArchiveRefusal) e)));
+        shown.line(Shown.list(book_.warnings(), v0 -> v0.show()));
+        shown.tries(() -> { var v = package_.contentDocument(new EpubPackageItem("t2\u00e9", "t3\u00e9", null, "t5\u00e9", null, java.util.List.of("t8\u00e9", "t9\u00e9"), null)); return v.show(); }, e -> Shown.arm(417, ((FallbackDefect) e)));
+        shown.line(Shown.option(package_.coverImage(), v0 -> v0.show()));
+        shown.line(Shown.option(package_.creator(), v0 -> Shown.text(v0)));
+        shown.line(Shown.list(package_.defects(), v0 -> Shown.arm(420, v0)));
+        shown.line(Shown.option(package_.itemById("t11\u00e9"), v0 -> v0.show()));
+        shown.line(Shown.option(package_.language(), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(package_.nav(), v0 -> v0.show()));
+        shown.line(Shown.text(package_.path()));
+        shown.line(Shown.arm(423, package_.renditionLayout()));
+        shown.line(Shown.bool(package_.rightToLeft()));
+        shown.line(Shown.option(package_.toc(), v0 -> Shown.text(v0)));
+        shown.line(Shown.list(package_.unimplemented(), v0 -> Shown.parts(Shown.arm(422, v0.v0()), Shown.signed(v0.v1()))));
+        shown.line(Shown.option(package_.uniqueIdentifier(), v0 -> Shown.text(v0)));
+        shown.line(Shown.arm(421, package_.version()));
+        shown.line(Shown.list(said_.entries(), v0 -> v0.show()));
+        for (Reserved one_ : java.util.List.of(Reserved.CONTAINER, Reserved.ENCRYPTION, Reserved.MANIFEST, Reserved.METADATA, Reserved.RIGHTS, Reserved.SIGNATURES)) {
+            shown.line(Shown.arm(413, one_));
+        }
+        shown.line(Shown.option(Reserved.fromItem("t1\u00e9"), v0 -> Shown.arm(413, v0)));
+        for (RootfileRef one_ : java.util.List.of(new RootfileRef("t1\u00e9", "t2\u00e9"), new RootfileRef("t3\u00e9", "t4\u00e9"))) {
+            shown.line(one_.show());
+        }
+        for (CoreMediaType one_ : java.util.List.of(CoreMediaType.XHTML, CoreMediaType.SVG, CoreMediaType.CSS, CoreMediaType.GIF, CoreMediaType.JPEG, CoreMediaType.PNG, CoreMediaType.WEB_P, CoreMediaType.MP3, CoreMediaType.MP4_AUDIO, CoreMediaType.OGG_OPUS, CoreMediaType.TRUE_TYPE, CoreMediaType.OPEN_TYPE, CoreMediaType.WOFF, CoreMediaType.WOFF2, CoreMediaType.JAVA_SCRIPT, CoreMediaType.NCX, CoreMediaType.SMIL, CoreMediaType.PLS)) {
+            shown.line(Shown.arm(416, one_));
+            shown.line(Shown.bool(one_.contentDocument()));
+        }
+        shown.line(Shown.option(CoreMediaType.fromMediaType("t1\u00e9"), v0 -> Shown.arm(416, v0)));
+        for (EpubPackageItem one_ : java.util.List.of(new EpubPackageItem("t1\u00e9", "t2\u00e9", "t4\u00e9", "t5\u00e9", CoreMediaType.XHTML, java.util.List.of("t9\u00e9", "t10\u00e9"), "t12\u00e9"), new EpubPackageItem("t13\u00e9", "t14\u00e9", null, "t16\u00e9", null, java.util.List.of("t19\u00e9", "t20\u00e9"), null))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.has_(Property.MATH_ML)));
+        }
+        for (PackageVersion one_ : java.util.List.of(PackageVersion.EPUB2, PackageVersion.EPUB3)) {
+            shown.line(Shown.arm(421, one_));
+        }
+        shown.line(Shown.option(PackageVersion.fromAttribute("t1\u00e9"), v0 -> Shown.arm(421, v0)));
+        for (Property one_ : java.util.List.of(Property.COVER_IMAGE, Property.MATH_ML, Property.NAV, Property.REMOTE_RESOURCES, Property.SCRIPTED, Property.SVG, Property.SWITCH)) {
+            shown.line(Shown.arm(422, one_));
+        }
+        shown.line(Shown.option(Property.fromToken("t1\u00e9"), v0 -> Shown.arm(422, v0)));
+        for (RenditionLayout one_ : java.util.List.of(RenditionLayout.REFLOWABLE, RenditionLayout.PRE_PAGINATED)) {
+            shown.line(Shown.arm(423, one_));
+        }
+        shown.line(Shown.option(RenditionLayout.fromItemrefProperty("t1\u00e9"), v0 -> Shown.arm(423, v0)));
+        shown.line(Shown.option(RenditionLayout.fromProperty("t2\u00e9"), v0 -> Shown.arm(423, v0)));
+        for (SpineItem one_ : java.util.List.of(new SpineItem("t1\u00e9", false, java.util.List.of("t4\u00e9", "t5\u00e9")), new SpineItem("t6\u00e9", true, java.util.List.of("t9\u00e9", "t10\u00e9")))) {
+            shown.line(one_.show());
+            shown.line(Shown.arm(423, one_.layout(RenditionLayout.PRE_PAGINATED)));
+        }
+        shown.line(Shown.list(EpubNav.fromNcx(new byte[] {1, 0, -1}, new XmlLimits(3L, 4L, 5L, 6L)), v0 -> v0.show()));
+        EpubOcfEncryption.default_();
+        shown.line(Shown.object(405));
+        shown.tries(() -> { var v = EpubOcf.parseContainer(new byte[] {7, 0, -1}, new XmlLimits(9L, 10L, 11L, 12L)); return Shown.list(v, v0 -> v0.show()); }, e -> Shown.arm(55, ((ArchiveRefusal) e)));
+        shown.line(Shown.real(Epub.DEFAULT_FONT_SIZE));
+        shown.line(Shown.parts(Shown.real(Epub.DEFAULT_PAGE.v0()), Shown.real(Epub.DEFAULT_PAGE.v1())));
+        shown.line(Shown.unsigned(Epub.MAX_EPUB_FALLBACK_DEPTH));
+        shown.line(Shown.unsigned(Epub.MAX_EPUB_MANIFEST_ITEMS));
+        shown.line(Shown.unsigned(Epub.MAX_EPUB_SPINE_ITEMS));
+        shown.line(Shown.unsigned(Epub.MAX_OCF_PATH_LEN));
+        shown.line(Shown.real(Epub.MAX_PAGE_SIDE));
+        shown.line(Shown.real(Epub.PAGE_MARGIN));
+        shown.line(Shown.unsigned(EpubNav.MAX_NAV_DEPTH));
+        shown.line(Shown.unsigned(EpubNav.MAX_NAV_SIBLINGS));
+        shown.line(Shown.text(EpubNav.NCX_NAMESPACE));
+        shown.line(Shown.unsigned(EpubObfuscation.ADOBE_LENGTH));
+        shown.line(Shown.unsigned(EpubObfuscation.IDPF_LENGTH));
+        shown.line(Shown.text(EpubOcf.ADOBE_OBFUSCATION));
+        shown.line(Shown.text(EpubOcf.CONTAINER_ITEM));
+        shown.line(Shown.text(EpubOcf.CONTAINER_NAMESPACE));
+        shown.line(Shown.text(EpubOcf.ENCRYPTION_ITEM));
+        shown.line(Shown.text(EpubOcf.IDPF_OBFUSCATION));
+        shown.line(Shown.text(EpubOcf.META_INF));
+        shown.line(Shown.text(EpubOcf.MIMETYPE_ITEM));
+        shown.line(Shown.bytes(EpubOcf.OCF_MEDIA_TYPE));
+        shown.line(Shown.text(EpubOcf.OCF_ROOT));
+        shown.line(Shown.text(EpubOcf.PACKAGE_MEDIA_TYPE));
+        shown.line(Shown.text(EpubOcf.XMLENC_NAMESPACE));
+        shown.line(Shown.text(EpubPackage.DC_NAMESPACE));
+        shown.line(Shown.text(EpubPackage.OPF_NAMESPACE));
+    }
+
+    private static void epubMarkup(Shown shown) {
+        XmlLimits limits_ = XmlLimits.defaults();
+        Dom dom_ = EpubXhtml.read_(new byte[] {60, 104, 116, 109, 108, 32, 120, 109, 108, 110, 115, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 119, 51, 46, 111, 114, 103, 47, 49, 57, 57, 57, 47, 120, 104, 116, 109, 108, 34, 62, 60, 104, 101, 97, 100, 62, 60, 116, 105, 116, 108, 101, 62, 79, 110, 101, 60, 47, 116, 105, 116, 108, 101, 62, 60, 109, 101, 116, 97, 32, 110, 97, 109, 101, 61, 34, 118, 105, 101, 119, 112, 111, 114, 116, 34, 32, 99, 111, 110, 116, 101, 110, 116, 61, 34, 119, 105, 100, 116, 104, 61, 54, 48, 48, 44, 104, 101, 105, 103, 104, 116, 61, 56, 48, 48, 34, 47, 62, 60, 47, 104, 101, 97, 100, 62, 60, 98, 111, 100, 121, 32, 105, 100, 61, 34, 98, 34, 62, 60, 112, 32, 105, 100, 61, 34, 112, 34, 62, 84, 119, 111, 32, 60, 101, 109, 62, 116, 104, 114, 101, 101, 60, 47, 101, 109, 62, 60, 47, 112, 62, 60, 47, 98, 111, 100, 121, 62, 60, 47, 104, 116, 109, 108, 62}, limits_);
+        shown.line(dom_.show());
+        shown.line(Shown.option(dom_.title(), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(dom_.viewport(), v0 -> v0.show()));
+        shown.line(Shown.bool(dom_.contains(dom_.body(), dom_.byId("p"))));
+        shown.line(EpubXhtml.readMarkupOrHtml(new byte[] {60, 112, 62, 108, 111, 111, 115, 101, 60, 98, 114, 62, 101, 110, 100, 115}, limits_).show());
+        shown.fails(() -> EpubXhtml.read_(new byte[] {60, 104, 116, 109, 108, 62, 1, 60, 47, 104, 116, 109, 108, 62}, limits_), e -> ((XmlError) e).show());
+        for (Dom one_ : java.util.List.of(new Dom(java.util.List.of(new EpubXhtmlNode("t3\u00e9", null, null, java.util.List.of("t7\u00e9", "t8\u00e9"), java.util.List.of(new Tuple2<>("t11\u00e9", "t12\u00e9"), new Tuple2<>("t14\u00e9", "t15\u00e9")), null, null, null, java.util.List.of(new Child.Element(21L), new Child.Element(23L)), null, null, java.util.List.of("t27\u00e9", "t28\u00e9"), null), new EpubXhtmlNode("t31\u00e9", "t33\u00e9", "t35\u00e9", java.util.List.of("t37\u00e9", "t38\u00e9"), java.util.List.of(new Tuple2<>("t41\u00e9", "t42\u00e9"), new Tuple2<>("t44\u00e9", "t45\u00e9")), 47L, 49L, 51L, java.util.List.of(new Child.Element(54L), new Child.Element(56L)), "t58\u00e9", false, java.util.List.of("t62\u00e9", "t63\u00e9"), "t65\u00e9")), 67L, java.util.List.of(MarkupDefect.TRUNCATED, MarkupDefect.EMPTY), java.util.List.of(XmlWarning.UTF16_WITHOUT_BYTE_ORDER_MARK, XmlWarning.ENCODING_DECLARATION_IGNORED)), new Dom(java.util.List.of(new EpubXhtmlNode("t76\u00e9", "t78\u00e9", "t80\u00e9", java.util.List.of("t82\u00e9", "t83\u00e9"), java.util.List.of(new Tuple2<>("t86\u00e9", "t87\u00e9"), new Tuple2<>("t89\u00e9", "t90\u00e9")), 92L, 94L, 96L, java.util.List.of(new Child.Element(99L), new Child.Element(101L)), "t103\u00e9", true, java.util.List.of("t107\u00e9", "t108\u00e9"), "t110\u00e9"), new EpubXhtmlNode("t112\u00e9", null, null, java.util.List.of("t116\u00e9", "t117\u00e9"), java.util.List.of(new Tuple2<>("t120\u00e9", "t121\u00e9"), new Tuple2<>("t123\u00e9", "t124\u00e9")), null, null, null, java.util.List.of(new Child.Element(130L), new Child.Element(132L)), null, null, java.util.List.of("t136\u00e9", "t137\u00e9"), null)), null, java.util.List.of(MarkupDefect.EMPTY, MarkupDefect.NOT_XML), java.util.List.of(XmlWarning.ENCODING_DECLARATION_IGNORED, XmlWarning.PREFIX_UNDECLARED)))) {
+            shown.line(one_.show());
+            shown.line(Shown.option(one_.base(), v0 -> Shown.text(v0)));
+            shown.line(Shown.bool(one_.hasFormula()));
+        }
+        for (EpubXhtmlNode one_ : java.util.List.of(new EpubXhtmlNode("t1\u00e9", "t3\u00e9", "t5\u00e9", java.util.List.of("t7\u00e9", "t8\u00e9"), java.util.List.of(new Tuple2<>("t11\u00e9", "t12\u00e9"), new Tuple2<>("t14\u00e9", "t15\u00e9")), 17L, 19L, 21L, java.util.List.of(new Child.Element(24L), new Child.Text("t26\u00e9")), "t28\u00e9", false, java.util.List.of("t32\u00e9", "t33\u00e9"), "t35\u00e9"), new EpubXhtmlNode("t36\u00e9", null, null, java.util.List.of("t40\u00e9", "t41\u00e9"), java.util.List.of(new Tuple2<>("t44\u00e9", "t45\u00e9"), new Tuple2<>("t47\u00e9", "t48\u00e9")), null, null, null, java.util.List.of(new Child.Text("t54\u00e9"), new Child.Element(56L)), null, null, java.util.List.of("t60\u00e9", "t61\u00e9"), null))) {
+            shown.line(one_.show());
+            shown.line(Shown.option(one_.attr("t63\u00e9"), v0 -> Shown.text(v0)));
+            shown.line(Shown.bool(one_.isFormula()));
+            shown.line(Shown.bool(one_.isHtml()));
+            shown.line(Shown.bool(one_.isMathml()));
+        }
+        shown.line(Shown.text(EpubXhtml.XHTML_NAMESPACE));
+    }
+
+    private static void epubFaces(Shown shown) {
+        for (FaceDefect one_ : java.util.List.of(new FaceDefect.UnsupportedFormat("t1\u00e9"), new FaceDefect.PackedContainer("t2\u00e9", new WoffError.Truncated()), new FaceDefect.LocalUnavailable(), new FaceDefect.ResourceMissing(), new FaceDefect.Unreadable(), new FaceDefect.KeyUnavailable(KeyDefect.IDENTIFIER_IS_NOT_A_UUID), new FaceDefect.NotAFont(), new FaceDefect.NoUsableSource(), new FaceDefect.InstanceRefused(new InstanceError.TooManyFontDicts(6L)), new FaceDefect.InstancesSpent())) {
+            shown.line(one_.show());
+            shown.line(Shown.text(one_.describe()));
+        }
+        for (InstanceError one_ : java.util.List.of(new InstanceError.NotAFont(), new InstanceError.Variation(new VariationError.UnknownVersion(new byte[] {2, 0, -1, 7}, 3, 4)), new InstanceError.Glyph(5, new VariationError.TooManyAxes(7)), new InstanceError.MissingTable(new byte[] {8, 0, -1, 7}), new InstanceError.CoordinateRange(9), new InstanceError.Cff2(new Cff2Error.Index(Cff2Index.GLOBAL_SUBRS)), new InstanceError.Cff2Glyph(12, new Cff2Error.IndexCount(Cff2Index.FONT_DICTS, 15L)), new InstanceError.CharstringOperand(16), new InstanceError.TooManyFontDicts(17L), new InstanceError.TooManyGlyphs(18L), new InstanceError.CffRereading(19))) {
+            shown.line(one_.show());
+        }
+        for (WoffError one_ : java.util.List.of(new WoffError.NotAWoff(), new WoffError.Truncated(), new WoffError.Malformed("t1\u00e9"), new WoffError.TableChecksum(2L), new WoffError.Unpackable(3L), new WoffError.UnknownTransform(4L, 5), new WoffError.ExceedsOutputLimit(6L))) {
+            shown.line(one_.show());
+        }
+    }
+
+    private static void xpsPackage(Shown shown) {
+        ZipArchive archive_ = Cbz.openArchive(Shown.file("testdata/formats/pages.xps"), ZipLimits.defaults());
+        XpsOpcPackage package_ = XpsOpcPackage.open(archive_, 1024L, XmlLimits.defaults());
+        shown.line(Shown.list(package_.items(), v0 -> v0.show()));
+        java.util.List<Relationship> root_ = package_.relationships(null);
+        shown.line(Shown.list(root_, v0 -> v0.show()));
+        PartName sequence_ = PartName.fromAbsolute("/Sequence.fdseq");
+        shown.line(Shown.text(sequence_.itemName()));
+        shown.line(Shown.bytes(package_.readPart(sequence_)));
+        shown.line(Shown.option(package_.mediaType(sequence_), v0 -> Shown.text(v0)));
+        shown.fails(() -> package_.readPart(PartName.fromAbsolute("/Nowhere")), e -> ((XpsOpcPackageDefect) e).show());
+        ContentTypes types_ = ContentTypes.parse(package_.read_(package_.itemIndex("[Content_Types].xml")), XmlLimits.defaults());
+        shown.line(Shown.option(types_.mediaType(sequence_), v0 -> Shown.text(v0)));
+        shown.line(Shown.text(sequence_.resolve("Documents/1/FixedDocument.fdoc").asStr()));
+        shown.line(Shown.bool(sequence_.isDerivableFrom(PartName.fromAbsolute("/Sequence.fdseq/more"))));
+        shown.line(Xps.route(archive_, XpsLimits.defaults()).show());
+        package_.archive();
+        shown.line(Shown.object(388));
+        shown.line(Shown.bool(package_.has_(sequence_)));
+        shown.line(Shown.option(package_.indexOf(sequence_), v0 -> Shown.unsigned(v0)));
+        shown.line(Shown.unsigned(package_.parses()));
+        shown.line(Shown.unsigned(package_.partCount()));
+        shown.line(Shown.list(package_.parts(), v0 -> Shown.object(441)));
+        shown.tries(() -> { package_.validate(1L); return "none"; }, e -> Shown.arm(440, ((PackageProblem) e)));
+        shown.line(Shown.option(sequence_.extension(), v0 -> Shown.text(v0)));
+        shown.line(Shown.text(sequence_.folded()));
+        shown.line(Shown.option(sequence_.relationshipsPart(), v0 -> Shown.object(441)));
+        shown.line(Shown.option(Xps.dialectOf(null), v0 -> Shown.arm(347, v0)));
+        shown.line(Shown.option(Xps.fixedRepresentationDialect("t2\u00e9"), v0 -> Shown.arm(347, v0)));
+        ContentTypes.default_();
+        shown.line(Shown.object(436));
+        shown.line(Shown.option(PartName.fromItem("t3\u00e9"), v0 -> Shown.object(441)));
+        shown.tries(() -> { var v = XpsOpc.parseRelationships(new byte[] {4, 0, -1}, new XmlLimits(6L, 7L, 8L, 9L)); return Shown.list(v, v0 -> v0.show()); }, e -> ((XpsOpcPackageDefect) e).show());
+        shown.line(Shown.option(XpsOpc.resolveReference("t10\u00e9", "t11\u00e9"), v0 -> Shown.text(v0)));
+        shown.line(Shown.text(Xps.FIXED_DOCUMENT_MEDIA_TYPE));
+        shown.line(Shown.text(Xps.FIXED_DOCUMENT_SEQUENCE_MEDIA_TYPE));
+        shown.line(Shown.text(Xps.FIXED_PAGE_MEDIA_TYPE));
+        shown.line(Shown.unsigned(Xps.MAX_XPS_COLOUR_CHANNELS));
+        shown.line(Shown.unsigned(Xps.MAX_XPS_ELEMENTS));
+        shown.line(Shown.unsigned(Xps.MAX_XPS_GLYPHS));
+        shown.line(Shown.unsigned(Xps.MAX_XPS_PAGES));
+        shown.line(Shown.unsigned(Xps.MAX_XPS_PARTS));
+        shown.line(Shown.unsigned(Xps.MAX_XPS_RESOURCE_DEPTH));
+        shown.line(Shown.unsigned(Xps.MAX_XPS_SEGMENTS));
+        shown.line(Shown.unsigned(Xps.MAX_XPS_VISUAL_DEPTH));
+        shown.line(Shown.text(Xps.OPENXPS_FIXED_REPRESENTATION));
+        shown.line(Shown.text(Xps.OPENXPS_NAMESPACE));
+        shown.line(Shown.text(Xps.OPENXPS_REQUIRED_RESOURCE));
+        shown.line(Shown.real(Xps.UNITS_TO_POINTS));
+        shown.line(Shown.text(Xps.XPS_1_0_FIXED_REPRESENTATION));
+        shown.line(Shown.text(Xps.XPS_1_0_NAMESPACE));
+        shown.line(Shown.text(Xps.XPS_1_0_REQUIRED_RESOURCE));
+        shown.line(Shown.text(XpsOpc.CONTENT_TYPES_ITEM));
+        shown.line(Shown.text(XpsOpc.CONTENT_TYPES_NAMESPACE));
+        shown.line(Shown.text(XpsOpc.PACKAGE_RELATIONSHIPS_ITEM));
+        shown.line(Shown.text(XpsOpc.PACKAGE_RELATIONSHIPS_PART));
+        shown.line(Shown.text(XpsOpc.PACKAGE_ROOT));
+        shown.line(Shown.text(XpsOpc.RELATIONSHIPS_NAMESPACE));
+        shown.line(Shown.list(package_.intoArchive().entries(), v0 -> v0.show()));
+    }
+
+    private static void xpsFonts(Shown shown) {
+        PartName part_ = PartName.fromAbsolute("/Resources/0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9.odttf");
+        shown.line(Shown.option(XpsFont.obfuscationKey(part_), v0 -> Shown.bytes(v0)));
+        shown.line(Shown.option(XpsFont.deobfuscate(part_, new byte[] {116, 104, 105, 114, 116, 121, 45, 116, 119, 111, 32, 98, 121, 116, 101, 115, 32, 97, 110, 100, 32, 97, 32, 102, 101, 119, 32, 109, 111, 114, 101, 32, 111, 102, 32, 116, 104, 101, 109}), v0 -> Shown.bytes(v0)));
+        {
+            var once = XpsFont.fontUri("/Resources/a.ttc#1");
+            shown.line(Shown.parts(Shown.text(once.v0()), Shown.option(once.v1(), v0 -> Shown.text(v0))));
+        }
+        shown.line(Shown.text(XpsFont.OBFUSCATED_FONT_MEDIA_TYPE));
+    }
+
+    private static void comicArchives(Shown shown) {
+        CbzLimits limits_ = CbzLimits.defaults();
+        ZipArchive zip_ = Cbz.openArchive(Shown.file("crates/tinker-pdf/tests/cbz/python-lzma.cbz"), ZipLimits.defaults());
+        shown.line(zip_.entries().get(0).show());
+        shown.line(Shown.arm(395, zip_.route()));
+        shown.fails(() -> zip_.read_(0L), e -> ((ZipEntryError) e).show());
+        shown.line(Shown.bytes(Cbz.readEntry(zip_, 0L)));
+        {
+            var once = Cbz.pagesFromArchive(zip_, limits_);
+            shown.line(Shown.parts(Shown.bytes(once.v0()), Shown.object(337)));
+        }
+        ZipArchive stored_ = ZipArchive.open(Shown.file("testdata/formats/comic.cbz"), ZipLimits.defaults());
+        shown.line(Shown.bytes(stored_.read_(1L)));
+        shown.line(Shown.option(CbzComicInfo.parse(stored_.read_(0L), XmlLimits.defaults()).title(), v0 -> Shown.text(v0)));
+        TarArchive tar_ = Cbz.openTar(Shown.file("crates/tinker-pdf/tests/cbz/7z-tar.cbt"), TarLimits.defaults());
+        shown.line(Shown.list(tar_.entries(), v0 -> v0.show()));
+        shown.line(Shown.bytes(tar_.read_(0L)));
+        shown.line(Shown.list(Cbz.pagesFromTar(tar_, limits_).v1().pages(), v0 -> v0.show()));
+        SevenZipArchive sevenz_ = Cbz.openSevenz(Shown.file("crates/tinker-pdf/tests/cbz/7z-lzma2.cb7"), SevenZipLimits.defaults());
+        SevenZipEntry first_ = sevenz_.entries().get(0);
+        shown.line(Shown.text(first_.nameValue()));
+        shown.line(Shown.bytes(sevenz_.read_(0L)));
+        shown.line(Shown.list(Cbz.pagesFromSevenz(sevenz_, limits_).v1().pages(), v0 -> v0.show()));
+        RarArchive rar_ = Cbz.openRar(Shown.file("crates/tinker-pdf/tests/cbz/winrar-rar5.cbr"), RarLimits.defaults());
+        RarEntry entry_ = rar_.entries().get(0);
+        shown.line(Shown.text(entry_.nameValue()));
+        shown.line(Shown.bytes(rar_.read_(0L)));
+        shown.line(Shown.list(Cbz.pagesFromRar(rar_, limits_).v1().pages(), v0 -> v0.show()));
+        shown.fails(() -> Cbz.openArchive(new byte[] {112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 110, 101}, ZipLimits.defaults()), e -> Shown.arm(55, ((ArchiveRefusal) e)));
+        shown.fails(() -> RarArchive.open(new byte[] {112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 110, 101}, RarLimits.defaults()), e -> Shown.arm(370, ((RarError) e)));
+        shown.line(Shown.option(Cbz.container(Shown.file("testdata/formats/comic.cbz")), v0 -> Shown.arm(345, v0)));
+        {
+            var once = Cbz.synthesise(Container.ZIP, Shown.file("testdata/formats/comic.cbz"), limits_);
+            shown.line(Shown.parts(Shown.bytes(once.v0()), Shown.object(337)));
+        }
+        shown.line(Shown.unsigned(entry_.size()));
+        shown.line(Shown.arm(371, entry_.kind()));
+        shown.line(Shown.option(entry_.crc(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.signed(entry_.method()));
+        shown.line(Shown.bool(entry_.solid()));
+        shown.line(Shown.bool(entry_.encrypted()));
+        shown.line(Shown.unsigned(entry_.index()));
+        shown.line(Shown.bool(entry_.isDirectory()));
+        shown.line(Shown.unsigned(first_.size()));
+        shown.line(Shown.arm(378, first_.kind()));
+        shown.line(Shown.option(first_.crc(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.unsigned(first_.index()));
+        shown.line(Shown.bool(first_.isDirectory()));
+        shown.line(Shown.list(rar_.warnings(), v0 -> v0.show()));
+        shown.line(Shown.list(sevenz_.warnings(), v0 -> v0.show()));
+        shown.line(Shown.unsigned(stored_.inflated()));
+        shown.line(stored_.limits().show());
+        shown.line(Shown.option(stored_.localExtra(1L), v0 -> Shown.bytes(v0)));
+        shown.line(Shown.list(stored_.warnings(), v0 -> v0.show()));
+        shown.line(Shown.list(tar_.warnings(), v0 -> v0.show()));
+        for (ImageDefect one_ : java.util.List.of(new ImageDefect.Unresolved(), new ImageDefect.UnsupportedFormat(CbzImageFormat.PNG), new ImageDefect.Unknown(), new ImageDefect.Undecodable())) {
+            shown.line(one_.show());
+        }
+        for (SevenZipError one_ : java.util.List.of(new SevenZipError.NotA7z(), new SevenZipError.StartHeaderCorrupt(), new SevenZipError.HeaderOutOfRange(), new SevenZipError.BadHeader(), new SevenZipError.HeaderCrcMismatch(), new SevenZipError.TooManyEntries(), new SevenZipError.UnsupportedCoder(new byte[] {1, 0, -1}), new SevenZipError.Encrypted(), new SevenZipError.NotAChain(), new SevenZipError.HeaderNotDecodable())) {
+            shown.line(one_.show());
+        }
+        for (TarEntry one_ : java.util.List.of(new TarEntry("t1\u00e9", 2L, new TarKind.File(), 4L, 5L), new TarEntry("t6\u00e9", 7L, new TarKind.Directory(), 9L, 10L))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.isDirectory()));
+        }
+        for (TarError one_ : java.util.List.of(TarError.NOT_A_TAR, TarError.TOO_MANY_ENTRIES)) {
+            shown.line(Shown.arm(384, one_));
+        }
+        for (ZipEntry one_ : java.util.List.of(new ZipEntry("t1\u00e9", new ZipMethod.Stored(), 4L, 5L, 6L, true, false, 9L, 10L), new ZipEntry("t11\u00e9", new ZipMethod.Deflated(), null, 14L, 15L, false, true, 18L, 19L))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.isDirectory()));
+        }
+        for (ZipMethodFeature one_ : java.util.List.of(ZipMethodFeature.ZSTANDARD_DICTIONARY, ZipMethodFeature.BZIP2_RANDOMISED)) {
+            shown.line(Shown.arm(394, one_));
+            shown.line(Shown.signed(one_.method()));
+        }
+        shown.tries(() -> { var v = SevenZipArchive.open(new byte[] {1, 0, -1}, new SevenZipLimits(3L, 4L, 5L, 6L, 7L)); return Shown.object(374); }, e -> ((SevenZipError) e).show());
+        shown.tries(() -> { var v = TarArchive.open(new byte[] {8, 0, -1}, new TarLimits(10L, 11L)); return Shown.object(381); }, e -> Shown.arm(384, ((TarError) e)));
+        shown.line(Shown.bool(CbzComicInfo.isComicInfo("t12\u00e9")));
+        shown.line(Shown.option(Cbz.imageFormat(new byte[] {13, 0, -1}), v0 -> Shown.arm(363, v0)));
+        shown.line(Shown.unsigned(Cbz.DOCUMENT_OVERHEAD));
+        shown.line(Shown.unsigned(Cbz.MAX_CBZ_PAGES));
+        shown.line(Shown.unsigned(Cbz.MAX_COMIC_INFO_BYTES));
+        shown.line(Shown.unsigned(Cbz.MAX_SYNTHESISED_PDF));
+        shown.line(Shown.unsigned(Cbz.PAGE_OVERHEAD));
+        shown.line(Shown.unsigned(CbzRarLimits.MAX_RAR_ENTRIES));
+        shown.line(Shown.unsigned(CbzRarLimits.MAX_RAR_HEADER_BYTES));
+        shown.line(Shown.unsigned(CbzRarLimits.MAX_RAR_NAME_LEN));
+        shown.line(Shown.unsigned(CbzSevenzLimits.MAX_7Z_CODERS));
+        shown.line(Shown.unsigned(CbzSevenzLimits.MAX_7Z_ENTRIES));
+        shown.line(Shown.unsigned(CbzSevenzLimits.MAX_7Z_FOLDERS));
+        shown.line(Shown.unsigned(CbzSevenzLimits.MAX_7Z_NAME_LEN));
+        shown.line(Shown.unsigned(CbzSevenzLimits.MAX_7Z_UNPACKED));
+        shown.line(Shown.unsigned(CbzSevenzLimits.MAX_LZMA_UNPACKED));
+        shown.line(Shown.unsigned(CbzTarLimits.MAX_TAR_ENTRIES));
+        shown.line(Shown.unsigned(CbzTarLimits.MAX_TAR_NAME_LEN));
+        shown.line(Shown.unsigned(CbzZipLimits.MAX_ZIP_ENTRIES));
+        shown.line(Shown.unsigned(CbzZipLimits.MAX_ZIP_ENTRY_BYTES));
+        shown.line(Shown.unsigned(CbzZipLimits.MAX_ZIP_INFLATED));
+        shown.line(Shown.unsigned(CbzZipLimits.MAX_ZIP_NAME_LEN));
     }
 }

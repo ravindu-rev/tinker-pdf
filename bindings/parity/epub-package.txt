@@ -1,0 +1,131 @@
+true
+[406.0{}, 406.1{413.0}, 406.4{}, 406.4{}, 406.4{}, 406.4{}, 406.4{}, 406.4{}]
+414.0{"EPUB/package.opf", "EPUB/package.opf", "application/oebps-package+xml", 2}
+"Two Chapters"
+[418.0{"nav", "nav.xhtml", "EPUB/nav.xhtml", "application/xhtml+xml", 416.0, ["nav"], none}, 418.0{"one", "one.xhtml", "EPUB/one.xhtml", "application/xhtml+xml", 416.0, [], none}, 418.0{"two", "two.xhtml", "EPUB/two.xhtml", "application/xhtml+xml", 416.0, [], none}, 418.0{"style", "style.css", "EPUB/style.css", "text/css", 416.2, [], none}, 418.0{"figure", "figure.png", "EPUB/figure.png", "image/png", 416.5, [], none}]
+[424.0{"one", true, []}, 424.0{"two", true, []}]
+[403.0{"The First Chapter", "one.xhtml", []}, 403.0{"The Second Chapter", "two.xhtml", [403.0{"A Figure", "two.xhtml#figure", []}]}]
+[351.0{"EPUB/one.xhtml", none, none, none}, 351.0{"EPUB/two.xhtml", none, none, none}]
+401.0{<10097:c4ef75fff3a72316>, object 337}
+401.2{object 388}
+"two.xhtml"
+["the path climbs out of the container", 412.4]
+<20:a21a0568de42847e>
+["the package's unique identifier is no UUID", 404.1]
+<12:2cc098cba7b389a8>
+object 388
+object 405
+[]
+["the item is no content document and names no other in its place", 417.0]
+none
+"Somebody"
+[]
+none
+"en"
+418.0{"nav", "nav.xhtml", "EPUB/nav.xhtml", "application/xhtml+xml", 416.0, ["nav"], none}
+"EPUB/package.opf"
+423.0
+false
+none
+[]
+"urn:uuid:00000000-0000-4000-8000-000000000001"
+421.1
+[]
+413.0
+413.1
+413.2
+413.3
+413.4
+413.5
+none
+415.0{"t1\xc3\xa9", "t2\xc3\xa9"}
+415.0{"t3\xc3\xa9", "t4\xc3\xa9"}
+416.0
+true
+416.1
+true
+416.2
+false
+416.3
+false
+416.4
+false
+416.5
+false
+416.6
+false
+416.7
+false
+416.8
+false
+416.9
+false
+416.10
+false
+416.11
+false
+416.12
+false
+416.13
+false
+416.14
+false
+416.15
+false
+416.16
+false
+416.17
+false
+none
+418.0{"t1\xc3\xa9", "t2\xc3\xa9", "t4\xc3\xa9", "t5\xc3\xa9", 416.0, ["t9\xc3\xa9", "t10\xc3\xa9"], "t12\xc3\xa9"}
+false
+418.0{"t13\xc3\xa9", "t14\xc3\xa9", none, "t16\xc3\xa9", none, ["t19\xc3\xa9", "t20\xc3\xa9"], none}
+false
+421.0
+421.1
+none
+422.0
+422.1
+422.2
+422.3
+422.4
+422.5
+422.6
+none
+423.0
+423.1
+none
+none
+424.0{"t1\xc3\xa9", false, ["t4\xc3\xa9", "t5\xc3\xa9"]}
+423.1
+424.0{"t6\xc3\xa9", true, ["t9\xc3\xa9", "t10\xc3\xa9"]}
+423.1
+[]
+object 405
+["an OCF container whose META-INF could not be read", 55.12]
+r4028000000000000
+[r407b000000000000, r4084400000000000]
+16
+8192
+4096
+65535
+r40cc200000000000
+r4042000000000000
+8
+4096
+"http://www.daisy.org/z3986/2005/ncx/"
+1024
+1040
+"http://ns.adobe.com/pdf/enc#RC"
+"META-INF/container.xml"
+"urn:oasis:names:tc:opendocument:xmlns:container"
+"META-INF/encryption.xml"
+"http://www.idpf.org/2008/embedding"
+"META-INF/"
+"mimetype"
+<20:858d46686f0b28e8>
+""
+"application/oebps-package+xml"
+"http://www.w3.org/2001/04/xmlenc#"
+"http://purl.org/dc/elements/1.1/"
+"http://www.idpf.org/2007/opf"

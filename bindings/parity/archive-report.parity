@@ -1,0 +1,13 @@
+# What a conversion says of the file it read: a book, a comic and a page
+# description, and nothing of a PDF.
+let book = open(@testdata/formats/book.epub)
+let report = book.archive()!
+show report.pages()
+show report.book_cost()
+show open(@testdata/formats/pages.xps).archive()!.xps_dialect()
+let comic = open(@testdata/formats/comic.cbz)
+let info = comic.archive()!.comic_info()!
+show info.title()
+show open(@testdata/simple-text.pdf).archive()
+show epub::BookLayout::sanitised((1, 100000), 0)
+rest

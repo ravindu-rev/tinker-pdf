@@ -57,13 +57,14 @@ class Shown
     raise 'a call the script says fails does not'
   end
 
-  # A call that may be refused: what it answers, or that.
+  # A call that may be refused: what it answers, or that. A live object is
+  # +answer+, the number of its type, and anything else what +answer+ says.
   def tries(answer, letters)
     own = yield
   rescue TinkerPdf::Error => e
     fails(letters) { raise e }
   else
-    line(TinkerPdf::Values.show(own, answer))
+    line(answer.is_a?(Integer) ? "object #{answer}" : TinkerPdf::Values.show(own, answer))
   end
 
   def line(text)

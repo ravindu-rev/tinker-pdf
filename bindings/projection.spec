@@ -256,3 +256,64 @@ area ocr
 step SU-12.41
 cross ocr::* XmlConstruct XmlError
 script ocr-layer
+
+area reports
+step SU-12.42
+cross Document::archive ArchiveReport::* ArchiveWarning::* ComicInfo::* ComicInfoDefect::* Container::*
+cross PageDefect::* PageOrigin::* Dialect::* XpsElementDefect::* XpsPageDefect::* epub::BookCost
+cross epub::BookLayout::* epub::BookOptionDefect epub::SpineDefect cbz::ZipWarning cbz::RarWarning
+cross cbz::SevenZipWarning cbz::TarWarning
+# What those say with.
+cross BoxLayoutWarning Cff2Error Cff2Index HostRefusal HostTally ResourceName SvgReadRefusal SvgReadWarning
+cross VariationError XmlWarning standalone::TranslationDefect
+script archive-report
+
+area epub_package
+step SU-12.43
+cross epub::ocf::* epub::package::* epub::nav::* epub::obfuscation::* epub::Limits::* epub::Routing
+cross epub::route epub::synthesise epub::DEFAULT_FONT_SIZE epub::DEFAULT_PAGE epub::MAX_EPUB_FALLBACK_DEPTH
+cross epub::MAX_EPUB_MANIFEST_ITEMS epub::MAX_EPUB_SPINE_ITEMS epub::MAX_OCF_PATH_LEN epub::MAX_PAGE_SIDE
+cross epub::PAGE_MARGIN
+# They hand over what answers for a book's remote resources.
+leave epub::ocf::Ocf::host SU-12.65
+leave epub::ocf::Ocf::with_host SU-12.65
+# What its limits are of.
+cross BoxLayoutLimits::* CssLimits::* SvgLimits::* XmlLimits::*
+script epub-package
+
+area epub_markup
+step SU-12.44
+cross epub::xhtml::*
+script epub-markup
+
+area epub_faces
+step SU-12.45
+cross epub::typeface::*
+script epub-faces
+
+area xps_package
+step SU-12.46
+cross xps::opc::* xps::Limits::* xps::Routing xps::route xps::dialect_of xps::fixed_representation_dialect
+cross xps::FIXED_DOCUMENT_MEDIA_TYPE xps::FIXED_DOCUMENT_SEQUENCE_MEDIA_TYPE xps::FIXED_PAGE_MEDIA_TYPE
+cross xps::MAX_XPS_COLOUR_CHANNELS xps::MAX_XPS_ELEMENTS xps::MAX_XPS_GLYPHS xps::MAX_XPS_PAGES
+cross xps::MAX_XPS_PARTS xps::MAX_XPS_RESOURCE_DEPTH xps::MAX_XPS_SEGMENTS xps::MAX_XPS_VISUAL_DEPTH
+cross xps::OPENXPS_FIXED_REPRESENTATION xps::OPENXPS_NAMESPACE xps::OPENXPS_REQUIRED_RESOURCE
+cross xps::UNITS_TO_POINTS xps::XPS_1_0_FIXED_REPRESENTATION xps::XPS_1_0_NAMESPACE
+cross xps::XPS_1_0_REQUIRED_RESOURCE
+script xps-package
+
+area xps_fonts
+step SU-12.47
+cross xps::font::*
+script xps-fonts
+
+area comics
+step SU-12.48
+cross cbz::*
+leave cbz::InflateWarning SU-12.28
+leave cbz::InflateWarning::as_str SU-12.28
+leave cbz::ZipWarning SU-12.42
+leave cbz::RarWarning SU-12.42
+leave cbz::SevenZipWarning SU-12.42
+leave cbz::TarWarning SU-12.42
+script comic-archives

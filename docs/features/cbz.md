@@ -88,8 +88,8 @@ extended headers; the original v7 format is refused because it carries no magic
 and a reader with no signature to check accepts anything. Sparse files and
 multi-volume continuations are listed, so the page count stays honest, and
 refused at read. **Every tar entry is a contiguous byte range of the input**,
-so its `read` returns a plain borrow rather than a `Cow` — the strongest form
-of the no-copy property the whole design rests on.
+so its `read` always lends one out of bytes it was lent — the strongest form of
+the no-copy property the whole design rests on.
 
 **A `.cb7` is a 7z of page images**, read by `tinker-pdf-archive`'s `sevenz`
 module over a hand-rolled LZMA and LZMA2 decoder — no `lzma-rs`, no
@@ -416,6 +416,11 @@ let bitmap = doc.page(0).expect("a page").render(&RenderOptions::default());
   handed a `Coded` — an `LzmaStream` with 5.8.8's header already read, a
   bzip2 stream, or Zstandard frames), `read_with(index, decoder)` (method 14
   alone), `route()`, `warnings()` and `inflated()`.
+- **An archive of its own bytes.** The four `open_*` calls and each `open` take
+  bytes that are lent or handed over (`impl Into<Cow<'a, [u8]>>`). An archive
+  handed a `Vec` keeps it, so it is an `Archive<'static>`, and reads a stored
+  entry out as a copy. `cbz` exports the four archives, their entries, kinds
+  and errors under names of their own: `ZipArchive`, `RarEntry`, `TarKind`.
 - `cbz::read_entry(&mut archive, index)` — `read_coded` with this engine's
   LZMA, bzip2 and Zstandard decoders, which is what the comic path reads every
   ZIP entry through. A feature a decoder refuses by name comes back as
@@ -429,7 +434,7 @@ let bitmap = doc.page(0).expect("a page").render(&RenderOptions::default());
   declared content size and content checksum checked.
 - `cbz::open_tar` and `cbz::pages_from_tar`, the same two halves for a `.cbt`,
   over `tinker_pdf_archive::tar::Archive` — `open`, `entries()`,
-  `read(index)` (a plain borrow), `warnings()`.
+  `read(index)` (always lent out of lent bytes), `warnings()`.
 - `cbz::open_sevenz` and `cbz::pages_from_sevenz`, the same two halves for a
   `.cb7`, over `tinker_pdf_archive::sevenz::Archive` — `open`, `entries()`,
   `read(&mut self, index)` (**owned bytes**, with the recorded CRC-32 already
