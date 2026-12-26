@@ -32,6 +32,7 @@ mod beyond;
 mod columns;
 mod high;
 mod parts;
+mod standing;
 
 /// One point of advance per point of font size.
 const METRICS: FixedPitch = FixedPitch {

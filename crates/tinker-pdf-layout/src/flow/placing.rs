@@ -27,13 +27,13 @@ use std::iter::Peekable;
 use std::rc::Rc;
 
 use tinker_pdf_css::property::{
-    AlignItems, Inset, LengthPercentage, MarginValue, MaxSize, MinSize, Position, Side, Sides,
-    Size, ZIndex,
+    AlignItems, Display, Inset, LengthPercentage, MarginValue, MaxSize, MinSize, Position, Side,
+    Sides, Size, ZIndex,
 };
 
 use super::{
     definite_height, each_order, fold_tails, shift, translate, BlockRecord, Builder, FloatRecord,
-    Holder, Item, ItemKind, Reach, Sublayout,
+    Holder, Item, ItemKind, Reach, Sublayout, EPSILON,
 };
 use crate::flex;
 use crate::fragment;
@@ -152,6 +152,54 @@ pub(crate) struct Placing {
     /// What it is laid out from again, where the first time was not in what it is to be
     /// measured by.
     again: Option<Rc<Anew>>,
+}
+
+/// A box that is out of the flow and that the document has in a line.
+#[derive(Clone, Copy)]
+pub(super) struct InLine<'n> {
+    pub node: &'n BoxNode,
+    /// Which of [`Builder::placings`] it is.
+    pub placing: usize,
+    /// How many pieces of the line's text are before it.
+    pub piece: usize,
+    pub depth: usize,
+}
+
+/// Where what is out of the flow stands that a line is made of, or would be.
+pub(super) struct Standing {
+    /// The left edge of the box that the lines are in, and the line's top and bottom.
+    left: f64,
+    top: f64,
+    bottom: f64,
+    /// Where the line begins and ends across, and whether it is read from the right.
+    begins: f64,
+    ends: f64,
+    is_rtl: bool,
+    /// What is on it by its number in the reading order, and how far the line has come with
+    /// that.
+    reached: Vec<(usize, f64)>,
+}
+
+impl Standing {
+    /// Where a line would begin at `top`.
+    pub fn under(left: f64, top: f64) -> Standing {
+        Standing {
+            left,
+            top,
+            bottom: top,
+            begins: left,
+            ends: left,
+            is_rtl: false,
+            reached: Vec::new(),
+        }
+    }
+
+    /// How far across the line has come before the thing with the number `stamp`.
+    fn before(&self, stamp: usize) -> f64 {
+        let after = self.reached.partition_point(|(order, _)| *order < stamp);
+        let last = after.checked_sub(1).and_then(|at| self.reached.get(at));
+        last.map_or(self.begins, |(_, x)| *x)
+    }
 }
 
 /// What a waiting box is laid out from the second time.
@@ -313,6 +361,15 @@ fn is_of_a_height(style: &Consumed, has_its_own: bool) -> bool {
     height
         || matches!(style.min_height, MinSize::Length(length) if percent(length))
         || matches!(style.max_height, MaxSize::Length(length) if percent(length))
+}
+
+/// Whether a box would be a block in the flow, were it in that (§9.2.1): its `display` says so,
+/// which `position` makes a block's whatever it is (§9.7).
+fn is_block_level(node: &BoxNode) -> bool {
+    !matches!(
+        node.style.display,
+        Display::Inline | Display::InlineBlock | Display::InlineFlex | Display::InlineMath
+    )
 }
 
 /// Whether a positioned box is as wide as its content where that fits into what is left of
@@ -578,6 +635,95 @@ impl<M: Metrics> Builder<'_, M> {
             placing.extent = Some(extent(&placing));
         }
         placing
+    }
+
+    /// Where what stands on the last line stands, which is `room` wide from the second place
+    /// on in the box that has the lines, whose left edge the first is.
+    #[inline(never)]
+    pub(super) fn on_line(&self, (left, x, room): (f64, f64, f64), is_rtl: bool) -> Standing {
+        let mut on = Standing {
+            is_rtl,
+            ..Standing::under(left, self.y)
+        };
+        let Some(Item { y, height, kind }) = self.flow.items.last() else {
+            return on;
+        };
+        (on.top, on.bottom) = (*y, y + height);
+        let ItemKind::Line(line) = kind else {
+            return on;
+        };
+        let units = line.boxes.iter().map(|placed| &placed.unit);
+        let mut parts: Vec<(usize, f64, f64)> = line
+            .runs
+            .iter()
+            .chain(units)
+            .map(|run| (run.order, run.x, run.x + run.width))
+            .collect();
+        crate::sort::by_key(&mut parts, |(order, ..)| *order);
+        // A line with nothing on it that is seen begins where its room does.
+        let begins = parts.iter().map(|(_, left, _)| *left);
+        let ends = parts.iter().map(|(.., right)| *right);
+        (on.begins, on.ends) = match (parts.is_empty(), is_rtl) {
+            (true, false) => (x, x),
+            (true, true) => (x + room, x + room),
+            _ => (
+                begins.fold(f64::INFINITY, f64::min),
+                ends.fold(f64::NEG_INFINITY, f64::max),
+            ),
+        };
+        let mut reached = f64::NEG_INFINITY;
+        for (order, _, right) in parts {
+            reached = reached.max(right);
+            on.reached.push((order, reached));
+        }
+        on
+    }
+
+    /// Has a box that is out of the flow stand where it would be were it in the line, where
+    /// its insets leave it there (§10.3.7 and §10.6.4). A box of the line's own kind would be
+    /// on it, after what is before it there, and its **static-position rectangle** is as high
+    /// as the line (`css-position-3` §3.5.2). A block would break the line, and be under it at
+    /// the left edge of the box that the lines are in, or over them where it comes first, as
+    /// `is_after` says.
+    ///
+    /// One that is as wide as its content where there is room for that has less room here than
+    /// where the lines begin, and may have to be laid out again for it.
+    pub(super) fn stand_on(
+        &mut self,
+        one: &InLine<'_>,
+        on: &Standing,
+        is_after: bool,
+    ) -> Result<(), Refusal> {
+        let style = consume(&one.node.style);
+        let Some(placing) = self.placings.get_mut(one.placing) else {
+            return Ok(());
+        };
+        let along = on.before(placing.stamp);
+        let place = match (is_block_level(one.node), on.is_rtl) {
+            (true, _) => (on.left, if is_after { on.bottom } else { on.top }),
+            (false, false) => (along, on.top),
+            // As far from the end that it is read from, and to the left of there.
+            (false, true) => (on.begins + on.ends - along - placing.size.0, on.top),
+        };
+        placing.place = place;
+        placing.loose = None;
+        let Against::Open(at) = placing.against else {
+            return Ok(());
+        };
+        let rect = self.positioned.get(at).map(|anchor| anchor.rect);
+        let room = rect.map_or(f64::INFINITY, |rect| rect.width - (place.0 - rect.left));
+        let is_too_wide = placing.size.0 > room + EPSILON;
+        if is_too_wide && placing.again.is_none() && is_of_its_place(one.node, &style) {
+            for _ in 0..boxes_of(one.node) {
+                self.budget.spend_box()?;
+            }
+            placing.again = Some(Rc::new(Anew {
+                node: one.node.clone(),
+                depth: one.depth,
+                avoid: false,
+            }));
+        }
+        Ok(())
     }
 
     /// The outermost open box of the flow that has not begun, and where it would begin now.

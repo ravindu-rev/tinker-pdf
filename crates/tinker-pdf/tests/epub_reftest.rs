@@ -1719,48 +1719,89 @@ fn placed(style: &str, body: &str) -> Vec<(String, f64, f64)> {
 /// **An absolutely positioned box written inside a line is out of flow
 /// there too** (CSS 2.2 §9.6): it is laid out against its containing block as
 /// the same box written outside the paragraph is, and the line closes over
-/// the place it was written. With insets it is where they put it; without,
-/// it is at its static position, which for a box written at the start of a
-/// paragraph is the paragraph's top left — where the same box written before
-/// the paragraph sits. The mismatch is the box's text set in the line, which
-/// is what this build did before, warning `BlockInInline`.
+/// the place it was written. With insets it is where they put it. The
+/// mismatch is the box's text set in the line.
 #[test]
 fn a_positioned_box_inside_a_line_is_taken_out_of_it() {
-    let style = ".a { position: absolute; top: 40px; left: 10px } .s { position: absolute }";
-    let inside = placed(
-        style,
-        r#"<p>aa <span>bb<span class="a">cc</span>dd</span> ee</p>"#,
-    );
-    let written = placed(
-        style,
-        r#"<p>aa <span>bb<span>dd</span></span> ee</p><div class="a">cc</div>"#,
-    );
-    let broken = placed(style, r#"<p>aa <span>bb<span>cc</span>dd</span> ee</p>"#);
-    same("positioned with insets", inside, written, broken);
+    let style = ".a { position: absolute; top: 40px; left: 10px }";
+    let inside = r#"<p>aa <span>bb<span class="a">cc</span>dd</span> ee</p>"#;
+    let written = r#"<p>aa <span>bb<span>dd</span></span> ee</p><div class="a">cc</div>"#;
+    let broken = r#"<p>aa <span>bb<span>cc</span>dd</span> ee</p>"#;
+    let [left, right, other] = [inside, written, broken].map(|body| placed(style, body));
+    same("positioned with insets", left, right, other);
+    says_nothing(style, inside, 1000.0);
+}
 
-    let inside = placed(style, r#"<p><span class="s">cc</span>aa bb</p>"#);
-    let written = placed(style, r#"<div class="s">cc</div><p>aa bb</p>"#);
-    let broken = placed(style, r#"<p><span>cc</span>aa bb</p>"#);
-    same("positioned at its static position", inside, written, broken);
-
-    // The first is placed by its insets and names nothing; the second keeps
-    // the context's top left as its static position, and says so.
-    let warned = |body: &str| {
-        lay_out(
-            &document(body),
-            &format!("{RESET} {style}"),
-            MEASURE,
-            1000.0,
-        )
-        .2
-        .warnings
-        .iter()
-        .any(|(w, _)| *w == tinker_pdf_layout::Warning::PositionedInLine)
+/// **Without insets it stands where it would be in the flow** (CSS 2.2 §10.3.7, §10.6.4): on
+/// the line it was written in, after what is before it there and at the line's top, or, where
+/// it would be a block, under that line at the paragraph's left edge.
+///
+/// The pair states those places: a letter is 0.6 of its font's size wide in the face that
+/// every pair is measured with, so that at 20 pixels five of them are 60, and the lines are
+/// 30 high. The mismatch is the box at the top left of the paragraph.
+#[test]
+fn a_positioned_box_stands_on_the_line_that_it_is_written_in() {
+    let style = "p { font-size: 20px; line-height: 30px; width: 120px; position: relative } \
+                 .s { position: absolute } .c { text-align: center }";
+    let body = |class: &str, before: &str, apart: &str, after: &str| {
+        format!(r#"<p class="{class}">{before}{apart}{after}</p>"#)
     };
-    assert!(!warned(
-        r#"<p>aa <span>bb<span class="a">cc</span>dd</span> ee</p>"#
-    ));
-    assert!(warned(r#"<p><span class="s">cc</span>aa bb</p>"#));
+    let at = |tag: &str, inset: &str| format!(r#"<{tag} class="s" style="{inset}">x</{tag}>"#);
+    for (what, class, before, tag, after, inset) in [
+        ("first", "", "", "span", "aa bb", "left: 0; top: 0"),
+        (
+            "on the first line",
+            "",
+            "aa bb",
+            "span",
+            "cc",
+            "left: 60px; top: 0",
+        ),
+        (
+            "on the second",
+            "",
+            "aa bb cc dd ee",
+            "span",
+            "ff",
+            "left: 60px; top: 30px",
+        ),
+        (
+            "on a line that is centred",
+            "c",
+            "aa",
+            "span",
+            "bb",
+            "left: 60px; top: 0",
+        ),
+        (
+            "a block under its line",
+            "",
+            "aa bb",
+            "div",
+            "cc",
+            "left: 0; top: 30px",
+        ),
+        (
+            "a block that is first",
+            "c",
+            "",
+            "div",
+            "aa bb",
+            "left: 0; top: 0",
+        ),
+    ] {
+        let standing = body(class, before, &at(tag, ""), after);
+        same(
+            what,
+            placed(style, &standing),
+            placed(style, &body(class, before, &at(tag, inset), after)),
+            placed(
+                style,
+                &body(class, before, &at(tag, "left: 1px; top: 1px"), after),
+            ),
+        );
+        says_nothing(style, &standing, 1000.0);
+    }
 }
 
 /// `document`, and what `Document::open` synthesised for it held to the

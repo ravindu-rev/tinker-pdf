@@ -1347,16 +1347,9 @@ pub enum Warning {
     /// so is the difference between a known gap and a figure that quietly
     /// straddles a page.
     FloatBrokenAcrossPages,
-    /// An absolutely positioned or fixed box written inside a line, placed
-    /// at the top left of its inline formatting context where an inset pair
-    /// leaves it at its static position.
-    ///
-    /// The box itself is out of flow and laid out as one (CSS 2.2 §9.6),
-    /// taken out of the line as a float is; until October 2026's eighth wave
-    /// its text was set in the line instead. Its static position is where it
-    /// would have been in flow — on the line it was written in, or below that
-    /// line for a block-level box — and the lines do not exist yet when it is
-    /// taken out, so it is the context's top left, as a float's is.
+    /// An absolutely positioned or fixed box written inside a line and placed at the top left
+    /// of its inline formatting context. Nothing says this: one stands on the line that it is
+    /// written in, or under it (CSS 2.2 §10.3.7 and §10.6.4).
     PositionedInLine,
     /// A line whose content does not fit and had nowhere to break — the word
     /// is longer than the line and `overflow-wrap` is `normal`, which is what

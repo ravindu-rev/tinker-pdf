@@ -74,7 +74,7 @@ use std::sync::Arc;
 use tinker_pdf_css::cascade::ComputedStyle;
 use tinker_pdf_css::property::{
     AlignItems, BorderCollapse, BorderStyle, BoxSizing, Clear, Color, ColumnCount, ColumnFill,
-    ColumnSpan, ColumnWidth, Direction, Display, Float, Hyphens, Inset, LengthPercentage,
+    ColumnSpan, ColumnWidth, Direction, Display, Float, Hyphens, LengthPercentage,
     ListStylePosition, ListStyleType, MarginValue, OverflowWrap, PageBreak, PageBreakInside,
     Position, Side, Sides, Size, TableLayout, TextAlign, TextDecoration, TextJustify, UnicodeBidi,
     VerticalAlign,
@@ -106,7 +106,7 @@ use borders::Lines;
 use columns::{Columned, Spanner};
 pub(crate) use parts::{tell, Rows};
 use parts::{Parts, Seen};
-use placing::{Anchor, Placing};
+use placing::{Anchor, InLine, Placing, Standing};
 
 /// Slack for the comparisons a float's geometry and a line's fit need, in
 /// points.
@@ -1675,6 +1675,14 @@ struct OpenInline {
     embedded: bool,
     /// The lines that go with the text round it, where it has one of its own.
     round: Option<Arc<[Decorating]>>,
+}
+
+/// What an inline formatting context is of: the pieces of its lines, and the boxes in it that
+/// are out of the flow.
+#[derive(Default)]
+struct Gathered<'n> {
+    pieces: Vec<Piece>,
+    apart: Vec<InLine<'n>>,
 }
 
 /// A block container's children, each inline box that has a block in it taken apart
@@ -3345,7 +3353,7 @@ impl<M: Metrics> Builder<'_, M> {
             decorations: Arc::clone(&self.decorations),
         });
         self.decorations = round;
-        self.lines(&pieces, style, block, content_x, content_width)
+        self.lines(&pieces, &[], style, block, content_x, content_width)
     }
 
     /// CSS 2.2 §9.2.1.1: *"when an inline box contains an in-flow block-level
@@ -3477,9 +3485,9 @@ impl<M: Metrics> Builder<'_, M> {
         (content_x, content_width): (f64, f64),
         depth: usize,
     ) -> Result<(), Refusal> {
-        let mut pieces = Vec::new();
+        let mut gathered = Gathered::default();
         let round = self.decorate_lines(style)?;
-        self.lead_with_marker(&mut pieces);
+        self.lead_with_marker(&mut gathered.pieces);
         let mut collapser = Collapser::new();
         let mut opened: Vec<(usize, Box<Consumed>, OpenInline)> = Vec::new();
         let (over, under) = self.extents(style);
@@ -3519,7 +3527,7 @@ impl<M: Metrics> Builder<'_, M> {
             self.gather(
                 child,
                 around(&opened, container),
-                &mut pieces,
+                &mut gathered,
                 &mut collapser,
                 depth + 1,
                 content_x,
@@ -3530,7 +3538,8 @@ impl<M: Metrics> Builder<'_, M> {
             self.close_inline(open);
         }
         self.decorations = round;
-        self.lines(&pieces, style, block, content_x, content_width)
+        let Gathered { pieces, apart } = gathered;
+        self.lines(&pieces, &apart, style, block, content_x, content_width)
     }
 
     /// The lines that go with what is laid out next with `own` over them.
@@ -3767,11 +3776,11 @@ impl<M: Metrics> Builder<'_, M> {
     /// Collects one inline-level subtree's text, phase I applied **across**
     /// the whole context. It is in the box `around` it.
     #[allow(clippy::too_many_arguments)]
-    fn gather(
+    fn gather<'n>(
         &mut self,
-        node: &BoxNode,
+        node: &'n BoxNode,
         around: Around<'_>,
-        out: &mut Vec<Piece>,
+        out: &mut Gathered<'n>,
         collapser: &mut Collapser,
         depth: usize,
         content_x: f64,
@@ -3799,14 +3808,19 @@ impl<M: Metrics> Builder<'_, M> {
         // written, so one inside a line is taken out of it the way a float is
         // and laid out as the positioned box it is, against its containing
         // block. Where an inset pair leaves it at its static position, that is
-        // the context's top left — the float's limit, for the float's reason
-        // — and it is named.
+        // for the lines to say ([`Builder::stand_on`]).
         if matches!(style.position, Position::Absolute | Position::Fixed) {
-            let auto = |side| style.inset.get(side) == Inset::Auto;
-            if (auto(Side::Top) && auto(Side::Bottom)) || (auto(Side::Left) && auto(Side::Right)) {
-                self.warn(Warning::PositionedInLine);
+            let placing = self.placings.len();
+            self.positioned_box(node, content_x, depth, false)?;
+            if self.placings.len() > placing {
+                out.apart.push(InLine {
+                    node,
+                    placing,
+                    piece: out.pieces.len(),
+                    depth,
+                });
             }
-            return self.positioned_box(node, content_x, depth, false);
+            return Ok(());
         }
         self.budget.spend_box()?;
         // §9.2.2's own list: *"inline-level boxes that are not inline boxes
@@ -3823,7 +3837,8 @@ impl<M: Metrics> Builder<'_, M> {
             // block-level, so it arrives in an inline formatting context — and
             // this is where that context can give it a place on a line instead
             // of pouring its text into one.
-            let placed = self.atomic_inline(node, &style, around, out, depth, content_width);
+            let into = &mut out.pieces;
+            let placed = self.atomic_inline(node, &style, around, into, depth, content_width);
             // `css-text-3` §4.1.1: the box is not white space, so a space
             // after it does not follow the one before it, and is no line's
             // first ([`Collapser::passed_atomic`]).
@@ -3836,7 +3851,7 @@ impl<M: Metrics> Builder<'_, M> {
             // block dispatch did not claim first, and every formula.
             Content::Replaced(_) | Content::Math(_) => {}
             Content::Text(source) => {
-                self.gather_text(node, source, style, around, out, collapser)?;
+                self.gather_text(node, source, style, around, &mut out.pieces, collapser)?;
             }
             Content::Children(children) => {
                 let open = self.open_inline(&style, node.anchor, around)?;
@@ -6695,7 +6710,7 @@ impl<M: Metrics> Builder<'_, M> {
         let round = self.decorate_lines(style)?;
         self.lead_with_marker(&mut pieces);
         self.decorations = round;
-        self.lines(&pieces, style, block, content_x, content_width)
+        self.lines(&pieces, &[], style, block, content_x, content_width)
     }
 
     /// A `list-item`'s marker, on the first line of its own box.
@@ -6778,10 +6793,12 @@ impl<M: Metrics> Builder<'_, M> {
         );
     }
 
-    /// The inline formatting context: pieces in, line boxes out.
+    /// The inline formatting context: pieces in, line boxes out. The boxes in `apart`
+    /// are out of the flow and stand on those, or under them.
     fn lines(
         &mut self,
         pieces: &[Piece],
+        apart: &[InLine<'_>],
         container: &Consumed,
         block: usize,
         content_x: f64,
@@ -6867,6 +6884,11 @@ impl<M: Metrics> Builder<'_, M> {
         let mut paragraph = None;
         let mut paragraph_starts = true;
         let mut paragraph_number = 0usize;
+        let begins_at =
+            |one: &InLine<'_>| spans.get(one.piece).map_or(content.len(), |span| span.0);
+        // Where there is something to stand after.
+        let first = content.find(|c: char| !c.is_whitespace());
+        let mut apart = apart.iter().peekable();
         while start < content.len() {
             if paragraph_starts {
                 paragraph = self.paragraph_direction(container, &content, &spans, pieces, start);
@@ -6942,6 +6964,21 @@ impl<M: Metrics> Builder<'_, M> {
                 lines_here,
             );
             self.budget.spend_layout(beyond)?;
+            if apart.peek().is_some() {
+                let on = self.on_line((content_x, line_x, available), rtl);
+                // The end of the text is no break, though a line would begin after one there.
+                let last = content
+                    .get(..end)
+                    .and_then(|before| before.chars().next_back());
+                let hard = hard || last.is_some_and(breaks_lines);
+                while let Some(one) = apart.next_if(|one| {
+                    let at = begins_at(one);
+                    at < end || at == end && !hard
+                }) {
+                    let is_after = first.is_some_and(|first| begins_at(one) > first);
+                    self.stand_on(one, &on, is_after)?;
+                }
+            }
             lines_here += 1;
             first_line = false;
             paragraph_starts = hard
@@ -6950,6 +6987,11 @@ impl<M: Metrics> Builder<'_, M> {
                     .and_then(|before| before.chars().next_back())
                     .is_some_and(separates_paragraphs);
             start = end;
+        }
+        // What is after a break that nothing is under would begin a line there.
+        for one in apart {
+            let on = Standing::under(content_x, self.y);
+            self.stand_on(one, &on, true)?;
         }
         // `lines_in_block` cannot be known when a line is made, so it is
         // patched here. Rule C is about *"the number of line boxes between the
@@ -9176,6 +9218,12 @@ pub(crate) const SOFT_HYPHEN: char = '\u{AD}';
 /// face has — the standard 14 have no U+2010 — and the one a reader joining
 /// hyphenated words already looks for.
 pub(crate) const HYPHEN: char = '-';
+
+/// Whether a line ends after a character whatever comes after it: UAX #14's classes BK, CR,
+/// LF and NL.
+fn breaks_lines(c: char) -> bool {
+    matches!(c, '\n'..='\r' | '\u{85}' | '\u{2028}' | '\u{2029}')
+}
 
 /// Whether `c` is a paragraph separator, `Bidi_Class` `B`: what ends a bidi
 /// paragraph inside a block (`css-writing-modes-3` §2.4) and stops UAX #9's
