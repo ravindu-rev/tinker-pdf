@@ -269,18 +269,15 @@ fn a_sample_that_rounds_to_another_byte_keeps_its_low_bits() {
     // A `/CalGray` of no gamma has its component be the light (8.6.5.2), and IEC
     // 61966-2-1 encodes that; its white reaches sRGB's through matrices whose numbers
     // are rounded, so its samples are held to within a few of 65 535.
-    let encoded = |light: f64| match light <= 0.003_130_8 {
+    type Light = fn(f64) -> f64;
+    let encoded: Light = |light| match light <= 0.003_130_8 {
         true => 12.92 * light,
         false => 1.055 * light.powf(1.0 / 2.4) - 0.055,
     };
-    let device = |level: f64| level;
-    let spaces: [(&str, &dyn Fn(f64) -> f64, u16); 2] = [
-        ("/DeviceGray", &device, 0),
-        (
-            "[/CalGray << /WhitePoint [0.9642 1 0.8249] >>]",
-            &encoded,
-            4,
-        ),
+    let device: Light = |level| level;
+    let spaces = [
+        ("/DeviceGray", device, 0u16),
+        ("[/CalGray << /WhitePoint [0.9642 1 0.8249] >>]", encoded, 4),
     ];
     for (space, light, apart) in spaces {
         let mut kept = 0;
