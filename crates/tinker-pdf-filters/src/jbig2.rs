@@ -11,9 +11,17 @@
 //! dictionary of glyph bitmaps and then places them, and that is what an OCR
 //! pipeline emits. The **halftone** lineage stamps the patterns of a pattern
 //! dictionary over a grid. This module decodes all three, with clause 6.3's
-//! refinement beside them, and **refuses by name** what it does not decode:
-//! the colour palette segment, a generic region at Amendment 2's extended
-//! template, and every reference that does not resolve ([`Jbig2Refusal`]).
+//! refinement beside them, and **refuses by name** what it does not decode: a
+//! generic region at Amendment 2's extended template, and every reference that
+//! does not resolve ([`Jbig2Refusal`]).
+//!
+//! # Colour
+//!
+//! Amendment 3 puts a region in a colour of a palette. ISO 32000-1 7.4.7 has the
+//! filter's image be one bit a pixel, so a PDF has no room for that, and
+//! [`decode`] leaves a coloured region's shape, black on what was there, and
+//! says that its colours are gone. [`decode_coloured`] gives the same page with
+//! them, for a caller whose page is not a PDF's (`colour.rs`).
 //!
 //! # The refusal is the feature
 //!
@@ -54,14 +62,18 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use colour::{Ink, InstanceColours, Painted, Palette, Tints};
+
 use crate::mq::{MqContexts, MqDecoder, MqRun};
 use crate::{Capability, FilterError, Warning};
 
+mod colour;
 mod embedded;
 mod encode;
 mod encode_symbols;
 mod file;
 
+pub use colour::{Jbig2Colour, Jbig2ColourSpace, Jbig2Coloured};
 pub use embedded::{embedded, Jbig2Embedded, Jbig2FilePage, Jbig2PagesError};
 pub use encode::{
     generic_encode, generic_region_segment, Jbig2EncodeError, Jbig2GenericSource, Jbig2Raster,
@@ -338,9 +350,8 @@ pub enum Jbig2Refusal {
     /// terminator that depends on the region's own coding, so nothing after
     /// this segment can be located.
     UnknownDataLength,
-    /// A segment type this build does not decode, carrying content. The type
-    /// number is carried, because a halftone region and a colour palette are
-    /// different sentences to show a human.
+    /// A segment type that neither T.88 nor its amendments have (7.3), so there
+    /// is no telling what it holds. The type number is carried.
     UnhandledSegmentType(u8),
     /// Amendment 2's EXTTEMPLATE (7.4.6.2, bit 4): a generic region at template
     /// 0 with twelve adaptive pixels where 7.4.6.3 gives four. This build has
@@ -352,7 +363,10 @@ pub enum Jbig2Refusal {
     /// of a palette. One bit a pixel cannot say which, so the region is drawn
     /// as its shape — what it paints is black, and what the amendment calls
     /// transparent leaves the page as it was — and this says its colours are
-    /// gone.
+    /// gone. [`decode_coloured`] keeps them, and says this only of a region that
+    /// is not drawn but waits to be refined, of one whose data has no known end
+    /// to find its colour at, and past what its output ceiling or a list of
+    /// 65 535 colours holds.
     ColourExtension,
     /// 7.4.8: the page information segment's size disagrees with the size the
     /// caller asked for. Recorded rather than repaired — the region segments
@@ -477,6 +491,18 @@ pub enum Jbig2Refusal {
     /// A halftone region with no pattern dictionary behind it. Every cell of
     /// the grid names a pattern, so there is nothing to stamp.
     HalftoneWithoutPatterns,
+    /// A colour palette segment whose header is none that Amendment 3's
+    /// 7.4.16.1 has, or which has fewer colours than that says. The regions that
+    /// refer to it are refused with it: an id past it would name another
+    /// colour.
+    ColourPaletteMismatch,
+    /// A coloured text region whose colour section is not Amendment 3's 6.4.12:
+    /// not where its length has it be, not a T.45 codestream of one component of
+    /// one byte, or not of a colour for each instance.
+    ColourSectionMismatch,
+    /// A coloured region with an id past the thirty-two colours there are and
+    /// those of the palettes it refers to.
+    ColourIndexOutOfRange,
     /// The data ended inside something that was still being read.
     Truncated,
 
@@ -524,6 +550,9 @@ impl Jbig2Refusal {
             | Self::TextRegionWithoutSymbols
             | Self::PatternDictionaryEmpty
             | Self::HalftoneWithoutPatterns
+            | Self::ColourPaletteMismatch
+            | Self::ColourSectionMismatch
+            | Self::ColourIndexOutOfRange
             | Self::SymbolDictionaryRefused
             | Self::TextRegionRefused
             | Self::GenericRegionRefused
@@ -588,6 +617,9 @@ impl Jbig2Refusal {
                 | Self::TextRegionWithoutSymbols
                 | Self::PatternDictionaryEmpty
                 | Self::HalftoneWithoutPatterns
+                | Self::ColourPaletteMismatch
+                | Self::ColourSectionMismatch
+                | Self::ColourIndexOutOfRange
                 | Self::Truncated
         )
     }
@@ -3255,6 +3287,33 @@ struct Arith<'a, 'd> {
 /// the bit reader all three share.
 type TextHuffman<'a> = Option<(TextTables, HuffTable, BitReader<'a>)>;
 
+/// What a text region's instances are drawn into: SBREG, and where a region has
+/// colours the colour of each of its pixels.
+trait Canvas {
+    /// How often the pixels of an instance are gone over.
+    const PASSES: u64;
+
+    /// Draws the next instance's bitmap at (`x`, `y`).
+    fn instance(&mut self, symbol: &Bitmap, x: i64, y: i64, op: u8);
+}
+
+impl Canvas for Bitmap {
+    const PASSES: u64 = 1;
+
+    fn instance(&mut self, symbol: &Bitmap, x: i64, y: i64, op: u8) {
+        composite_signed(self, symbol, x, y, op);
+    }
+}
+
+impl Canvas for (&mut Bitmap, &mut Painted<'_>) {
+    const PASSES: u64 = 2;
+
+    fn instance(&mut self, symbol: &Bitmap, x: i64, y: i64, op: u8) {
+        composite_signed(self.0, symbol, x, y, op);
+        self.1.instance(symbol, x, y);
+    }
+}
+
 /// **T.88 6.4: the text region decoding procedure**, over a coder, contexts
 /// and output bitmap the caller owns.
 ///
@@ -3264,13 +3323,13 @@ type TextHuffman<'a> = Option<(TextTables, HuffTable, BitReader<'a>)>;
 /// Sharing the decoder is not an optimisation — the adaptive state a symbol
 /// leaves behind is the state the next one is coded against, so a second
 /// decoder here would decode the first aggregate correctly and then noise.
-fn text_region_procedure(
+fn text_region_procedure<C: Canvas>(
     params: &TextParams<'_>,
     arith: &mut Arith<'_, '_>,
     huffman: &mut TextHuffman<'_>,
     ceiling: usize,
     work: &mut Work,
-    region: &mut Bitmap,
+    region: &mut C,
     warnings: &mut Vec<Jbig2Refusal>,
 ) -> Option<()> {
     // The two roads, each closing over its own reader. Everything below asks
@@ -3509,11 +3568,11 @@ fn text_region_procedure(
             };
             // The placed bitmap's whole area, which is what the clipped loop in
             // `composite_signed` may visit, not the part that lands.
-            if !work.spend(area(symbol.width, symbol.height)) {
+            if !work.spend(area(symbol.width, symbol.height).saturating_mul(C::PASSES)) {
                 note(warnings, Jbig2Refusal::WorkCap);
                 return None;
             }
-            composite_signed(region, symbol, x, y, params.comb_op);
+            region.instance(symbol, x, y, params.comb_op);
 
             cur_s = cur_s.checked_add(advance - 1)?;
             placed += 1;
@@ -3523,17 +3582,30 @@ fn text_region_procedure(
     Some(())
 }
 
-fn text_region(
-    segment: &Segment<'_>,
+/// One text region segment (T.88 7.4.3), decoded onto its own bitmap: its place,
+/// the bitmap, and where the region has colours that are to be `kept` the colour
+/// of what each instance painted.
+fn text_region<'a>(
+    segment: &Segment<'a>,
     symbols: &[Bitmap],
     tables: &[&HuffTable],
     ceiling: usize,
     work: &mut Work,
+    kept: bool,
     warnings: &mut Vec<Jbig2Refusal>,
-) -> Option<(RegionInfo, Bitmap)> {
+) -> Option<(RegionInfo, Bitmap, Option<Painted<'a>>)> {
     let mut custom = CustomTables::new(tables);
     let mut reader = Reader::new(segment.data);
     let info = RegionInfo::read(&mut reader)?;
+    // Amendment 3's 6.4.12: a coloured region's data ends in its colours, which
+    // are none of the coder's.
+    let section = match info.coloured {
+        true => colour::colour_section(segment.data),
+        false => None,
+    };
+    if let Some((start, _)) = section.filter(|(start, _)| *start >= reader.at) {
+        reader.data = segment.data.get(..start)?;
+    }
     // 7.4.3.1.1.
     let flags = reader.u16()?;
     let huff = flags & 0x0001 != 0;
@@ -3611,8 +3683,25 @@ fn text_region(
         note(warnings, Jbig2Refusal::WorkCap);
         return None;
     }
-    if default_pixel {
+    // "The background colour of the segment of which COLEXTFLAG is 1 is regarded
+    // as transparent" (Amendment 3, 6.4.5's NOTE 3ter).
+    if default_pixel && !info.coloured {
         region.fill_black();
+    }
+    let mut painted = None;
+    if info.coloured && kept {
+        let colours = section.and_then(|(_, ids)| InstanceColours::read(ids, instances));
+        let Some(colours) = colours else {
+            note(warnings, Jbig2Refusal::ColourSectionMismatch);
+            return None;
+        };
+        painted = Painted::new((info.width, info.height), colours, ceiling);
+        if painted.is_none() {
+            note(warnings, Jbig2Refusal::RegionTooLarge);
+        } else if !work.spend(area(info.width, info.height)) {
+            note(warnings, Jbig2Refusal::WorkCap);
+            return None;
+        }
     }
 
     // 7.4.3.1.2: a Huffman region names its tables in a second flags field,
@@ -3646,29 +3735,29 @@ fn text_region(
         refine: template,
         code_len,
     };
-    text_region_procedure(
-        &params,
-        &mut Arith {
-            coder: &mut coder,
-            ints: &mut cx,
-            refine: &mut refine_contexts,
-        },
-        &mut huffman,
-        ceiling,
-        work,
-        &mut region,
-        warnings,
-    )?;
+    let mut arith = Arith {
+        coder: &mut coder,
+        ints: &mut cx,
+        refine: &mut refine_contexts,
+    };
+    let (arith, huffman) = (&mut arith, &mut huffman);
+    match &mut painted {
+        Some(painted) => {
+            let canvas = &mut (&mut region, painted);
+            text_region_procedure(&params, arith, huffman, ceiling, work, canvas, warnings)?;
+        }
+        None => {
+            let canvas = &mut region;
+            text_region_procedure(&params, arith, huffman, ceiling, work, canvas, warnings)?;
+        }
+    }
     // The decisions after the last placement, which no placement settled.
     if !work.settle(&mut coder) {
         note(warnings, Jbig2Refusal::WorkCap);
         return None;
     }
-    if info.coloured {
-        note(warnings, Jbig2Refusal::ColourExtension);
-    }
 
-    Some((info, region))
+    Some((info, region, painted))
 }
 
 /// 6.4.5's symbol code width: as many bits as the symbol count needs.
@@ -4127,25 +4216,9 @@ fn understood(kind: u8) -> bool {
             | kind::INTERMEDIATE_HALFTONE_REGION
             | kind::IMMEDIATE_HALFTONE_REGION
             | kind::IMMEDIATE_LOSSLESS_HALFTONE_REGION
+            | kind::COLOUR_PALETTE
             | kind::EXTENSION
     )
-}
-
-/// Whether a segment carries content this build cannot reproduce.
-///
-/// Distinguished from [`understood`] because the two answer different
-/// questions. An extension segment is skippable by design (7.4.14 makes them
-/// optional unless a necessity bit says otherwise); a colour palette is part
-/// of the picture, and a page drawn without it is missing what it says. Only
-/// the second kind is worth a warning naming the segment.
-///
-/// Intermediate regions (types 4, 36 and 40) are in [`understood`] rather
-/// than here: 7.4.6.1 sends an intermediate result to an auxiliary buffer for
-/// a later segment to refer to, and a refinement region that refers to one
-/// reads it from that buffer instead of from the page. What is listed here is
-/// what no path reproduces, which is the colour palette alone.
-fn carries_content(kind: u8) -> bool {
-    matches!(kind, kind::COLOUR_PALETTE)
 }
 
 /// Bytes a packed 1-bpp bitmap of these dimensions occupies, or `None` if it
@@ -4455,6 +4528,22 @@ impl RegionInfo {
         }
         out.push((u8::from(self.coloured) << 3) | (self.op & 0x07));
     }
+}
+
+/// Whether a segment is a region in a colour: a generic or a text one, the two
+/// that may be, with Amendment 3's COLEXTFLAG.
+fn is_coloured(segment: &Segment<'_>) -> bool {
+    let may_be = matches!(
+        segment.kind,
+        kind::INTERMEDIATE_GENERIC_REGION
+            | kind::IMMEDIATE_GENERIC_REGION
+            | kind::IMMEDIATE_LOSSLESS_GENERIC_REGION
+            | kind::INTERMEDIATE_TEXT_REGION
+            | kind::IMMEDIATE_TEXT_REGION
+            | kind::IMMEDIATE_LOSSLESS_TEXT_REGION
+    );
+    let info = RegionInfo::read(&mut Reader::new(segment.data));
+    may_be && info.is_some_and(|info| info.coloured)
 }
 
 /// Amendment 2's EXTTEMPLATE: bit 4 of 7.4.6.2's generic region flags, which
@@ -5327,7 +5416,9 @@ fn decode_generic_into(
     }
 }
 
-/// One generic region segment (T.88 7.4.6), decoded onto its own bitmap.
+/// One generic region segment (T.88 7.4.6), decoded onto its own bitmap: its
+/// place, the bitmap, and for a coloured region that has one the palette id of
+/// what it paints.
 ///
 /// `None` means nothing was drawn and the caller must not count a region —
 /// which is the whole refusal contract, so it is a return value rather than a
@@ -5337,7 +5428,7 @@ fn generic_region(
     ceiling: usize,
     work: &mut Work,
     warnings: &mut Vec<Jbig2Refusal>,
-) -> Option<(RegionInfo, Bitmap)> {
+) -> Option<(RegionInfo, Bitmap, Option<u32>)> {
     let mut reader = Reader::new(segment.data);
     let Some(info) = RegionInfo::read(&mut reader) else {
         note(warnings, Jbig2Refusal::Truncated);
@@ -5370,6 +5461,18 @@ fn generic_region(
                 return None;
             };
             *slot = (i32::from(dx), i32::from(dy));
+        }
+    }
+
+    // Amendment 3's 6.2.7: GBFGCOLID ends a coloured region's data. It is found
+    // by "the segment data length recorded in the segment header", which 7.2.7's
+    // region has none of.
+    let mut foreground = None;
+    if info.coloured && !segment.unknown_length {
+        let own = segment.data.split_last_chunk::<4>();
+        if let Some((data, id)) = own.filter(|(data, _)| data.len() >= reader.at) {
+            reader.data = data;
+            foreground = Some(u32::from_be_bytes(*id));
         }
     }
 
@@ -5407,10 +5510,7 @@ fn generic_region(
     } else {
         decode_arithmetic(reader.rest(), template, tpgdon, &at, None, &mut bitmap);
     }
-    if info.coloured {
-        note(warnings, Jbig2Refusal::ColourExtension);
-    }
-    Some((info, bitmap))
+    Some((info, bitmap, foreground))
 }
 
 /// Decodes a generic region's pixels with MMR (T.88 6.2.6).
@@ -5522,6 +5622,48 @@ pub fn decode_measured(
     max_output: usize,
     warnings: &mut Vec<Jbig2Refusal>,
 ) -> (Result<Vec<u8>, FilterError>, Jbig2SymbolExtent) {
+    let (page, extent) = decode_page(data, params, max_output, None, warnings);
+    (page.map(|page| page.bitmap.bits), extent)
+}
+
+/// [`decode_attributed`], with the colours of the page's regions (T.88 Amendment
+/// 3), which one bit a pixel has no room for.
+///
+/// The rows are the same ones, black where a region paints whatever its colour,
+/// but for a region whose colours cannot be read, which is refused here and is a
+/// shape there. Beside them is which colour each pixel is in, until a region of
+/// black and white changes it. `max_output` covers the rows and the two bytes a
+/// pixel that this takes.
+///
+/// # Errors
+/// As [`decode`]: [`FilterError::Unsupported`] when no region was composited.
+pub fn decode_coloured(
+    data: &[u8],
+    params: &Jbig2Params<'_>,
+    max_output: usize,
+    warnings: &mut Vec<Jbig2Refusal>,
+) -> Result<Jbig2Coloured, FilterError> {
+    let tints = Some(Tints::default());
+    let page = decode_page(data, params, max_output, tints, warnings).0?;
+    let Tints {
+        indices, colours, ..
+    } = page.tints.unwrap_or_default();
+    Ok(Jbig2Coloured {
+        rows: page.bitmap.bits,
+        indices,
+        colours,
+    })
+}
+
+/// Every segment of a stream, onto one page. `tints` is where the page's colours
+/// go, or `None` for a caller that has no use for them.
+fn decode_page(
+    data: &[u8],
+    params: &Jbig2Params<'_>,
+    max_output: usize,
+    tints: Option<Tints>,
+    warnings: &mut Vec<Jbig2Refusal>,
+) -> (Result<Page, FilterError>, Jbig2SymbolExtent) {
     let Some(bitmap) = Bitmap::new(params.width, params.height, max_output) else {
         note(warnings, Jbig2Refusal::RegionTooLarge);
         return (
@@ -5535,6 +5677,8 @@ pub fn decode_measured(
         retained: BTreeMap::new(),
         tables: BTreeMap::new(),
         patterns: BTreeMap::new(),
+        palettes: BTreeMap::new(),
+        tints,
         declared_content: false,
         seen: BTreeSet::new(),
         refused: BTreeSet::new(),
@@ -5561,9 +5705,7 @@ pub fn decode_measured(
             page.declared_content = true;
         }
         if !understood(segment.kind) {
-            if carries_content(segment.kind) {
-                note(warnings, Jbig2Refusal::UnhandledSegmentType(segment.kind));
-            }
+            note(warnings, Jbig2Refusal::UnhandledSegmentType(segment.kind));
             continue;
         }
         if !page.owns(segment) {
@@ -5585,6 +5727,7 @@ pub fn decode_measured(
             kind::SYMBOL_DICTIONARY => page.read_symbols(segment, max_output, warnings),
             kind::TABLES => page.read_table(segment),
             kind::PATTERN_DICTIONARY => page.read_patterns(segment, max_output, warnings),
+            kind::COLOUR_PALETTE => page.read_palette(segment, warnings),
             kind::INTERMEDIATE_HALFTONE_REGION => {
                 page.draw_halftone(segment, max_output, true, warnings);
             }
@@ -5633,7 +5776,8 @@ pub fn decode_measured(
             );
         }
     }
-    (Ok(page.bitmap.bits), page.extent)
+    let extent = page.extent;
+    (Ok(page), extent)
 }
 
 /// Whether a segment of this type is the page's *content* rather than its
@@ -5758,6 +5902,12 @@ struct Page {
     /// reference order, for the same reason a text region's symbols are: the
     /// grey values index across the concatenation.
     patterns: BTreeMap<u32, Vec<Bitmap>>,
+    /// What each colour palette (Amendment 3, 7.4.16) declared, by its segment
+    /// number: kept where the page's colours are, and a region's are its
+    /// referred-to palettes' in reference order.
+    palettes: BTreeMap<u32, Palette>,
+    /// The colours on the page, for a caller that asked for them.
+    tints: Option<Tints>,
     /// Whether any segment offered content rather than framing.
     ///
     /// See the refusal at the end of [`decode`]: a page that was offered
@@ -5829,8 +5979,10 @@ impl Page {
         }
         // 7.4.8.5 bit 2: the value every pixel starts at. A scan of a mostly
         // black page is coded as black-by-default with white regions on it,
-        // and ignoring this bit renders it as its own negative.
-        if flags & 0x04 != 0 {
+        // and ignoring this bit renders it as its own negative. Bit 7 has the
+        // page hold coloured regions, and then its background is "transparent
+        // irrespective of the value of bit 2" (Amendment 3).
+        if flags & 0x84 == 0x04 {
             // Charged, because nothing stops a stream repeating this segment
             // and the page is as large as the ceiling allows.
             if !self.work.spend((self.bitmap.bits.len() as u64).max(1)) {
@@ -5838,6 +5990,9 @@ impl Page {
                 return;
             }
             self.bitmap.bits.fill(0xFF);
+            if let Some(tints) = &mut self.tints {
+                tints.indices.fill(0);
+            }
         }
     }
 
@@ -5854,12 +6009,99 @@ impl Page {
         ceiling: usize,
         warnings: &mut Vec<Jbig2Refusal>,
     ) {
-        let Some((info, region)) = generic_region(segment, ceiling, &mut self.work, warnings)
+        let Some((info, region, id)) = generic_region(segment, ceiling, &mut self.work, warnings)
         else {
             return;
         };
-        self.bitmap.composite(&region, info.x, info.y, info.op);
+        if info.coloured {
+            let ink = id.map(Ink::One);
+            if !self.draw_coloured(segment, &info, &region, ink, ceiling, warnings) {
+                note(warnings, Jbig2Refusal::GenericRegionRefused);
+                return;
+            }
+        } else {
+            self.composite(&region, &info);
+        }
         self.regions += 1;
+    }
+
+    /// Composites a region of black and white where it says, under its own
+    /// operator (7.4.1.5).
+    fn composite(&mut self, region: &Bitmap, info: &RegionInfo) {
+        self.bitmap.composite(region, info.x, info.y, info.op);
+        if let Some(tints) = &mut self.tints {
+            tints.cover(&self.bitmap, region, (info.x, info.y), info.op);
+        }
+    }
+
+    /// Composites a coloured region (Amendment 3): its shape, black where it
+    /// paints and nothing where it does not, and where the page keeps colours
+    /// `ink`'s, `None` for a region that has lost them. Returns whether the
+    /// region was drawn, which one of a colour that is not there is not.
+    fn draw_coloured(
+        &mut self,
+        segment: &Segment<'_>,
+        info: &RegionInfo,
+        region: &Bitmap,
+        ink: Option<Ink<'_>>,
+        ceiling: usize,
+        warnings: &mut Vec<Jbig2Refusal>,
+    ) -> bool {
+        let (Some(tints), Some(ink)) = (&mut self.tints, ink) else {
+            // Black, and so no longer in the colour of what it covers.
+            note(warnings, Jbig2Refusal::ColourExtension);
+            self.composite(region, info);
+            return true;
+        };
+        // A palette that is not there, or that was refused, has every id past it
+        // be another colour.
+        let gone = |number: &u32| self.refused.contains(number) || !self.seen.contains(number);
+        if segment.referred.iter().any(gone) {
+            note(warnings, Jbig2Refusal::DanglingReference);
+            return false;
+        }
+        let palettes: Vec<&Palette> = segment
+            .referred
+            .iter()
+            .filter_map(|number| self.palettes.get(number))
+            .collect();
+        let count = colour::colour_count(&palettes);
+        let ids = ink.ids();
+        if ids.iter().any(|&id| id as usize >= count) {
+            note(warnings, Jbig2Refusal::ColourIndexOutOfRange);
+            return false;
+        }
+        // The region's pixels, what finding its colours goes over, and the page's
+        // own pixels where this is its first such region.
+        let mut spent = area(info.width, info.height);
+        spent = spent.saturating_add(colour::search_cost(ids.len(), &palettes));
+        if tints.indices.is_empty() {
+            spent = spent.saturating_add(area(self.bitmap.width, self.bitmap.height));
+        }
+        if !self.work.spend(spent) {
+            note(warnings, Jbig2Refusal::WorkCap);
+            return false;
+        }
+        let at = (info.x, info.y);
+        self.bitmap.composite(region, at.0, at.1, info.op);
+        let room = ceiling.saturating_sub(self.bitmap.bits.len());
+        if !tints.make(&self.bitmap, room) {
+            note(warnings, Jbig2Refusal::RegionTooLarge);
+            note(warnings, Jbig2Refusal::ColourExtension);
+            return true;
+        }
+        let mut places = BTreeMap::new();
+        for id in ids {
+            let place = tints.place(id as usize, &palettes);
+            if place.is_none() {
+                note(warnings, Jbig2Refusal::ColourExtension);
+            }
+            places.insert(id, place.unwrap_or(0));
+        }
+        tints.paint(&self.bitmap, region, at, &ink, |id| {
+            places.get(&id).copied().unwrap_or(0)
+        });
+        true
     }
 
     /// 7.4.7: decodes a generic refinement region and composites it.
@@ -5920,7 +6162,7 @@ impl Page {
             self.intermediate.insert(segment.number, region);
             return;
         }
-        self.bitmap.composite(&region, info.x, info.y, info.op);
+        self.composite(&region, &info);
         self.regions += 1;
     }
 
@@ -5931,10 +6173,15 @@ impl Page {
         ceiling: usize,
         warnings: &mut Vec<Jbig2Refusal>,
     ) {
-        let Some((_, region)) = generic_region(segment, ceiling, &mut self.work, warnings) else {
+        let Some((info, region, _)) = generic_region(segment, ceiling, &mut self.work, warnings)
+        else {
             note(warnings, Jbig2Refusal::GenericRegionRefused);
             return;
         };
+        // What refines it is black and white (7.4.7).
+        if info.coloured {
+            note(warnings, Jbig2Refusal::ColourExtension);
+        }
         self.intermediate.insert(segment.number, region);
     }
 
@@ -6072,13 +6319,20 @@ impl Page {
         }
         let tables = self.referred_tables(segment);
         let mut work = self.work;
-        let drawn = text_region(segment, &symbols, &tables, ceiling, &mut work, warnings);
+        // An intermediate region's colours have nowhere to go.
+        let kept = self.tints.is_some() && !intermediate;
+        let drawn = text_region(
+            segment, &symbols, &tables, ceiling, &mut work, kept, warnings,
+        );
         self.work = work;
-        let Some((info, region)) = drawn else {
+        let Some((info, region, painted)) = drawn else {
             note(warnings, Jbig2Refusal::TextRegionRefused);
             return;
         };
         if intermediate {
+            if info.coloured {
+                note(warnings, Jbig2Refusal::ColourExtension);
+            }
             // 7.4.6.1: an intermediate region is *not* drawn. It waits for the
             // segment that refers to it — here a refinement region, which takes
             // it as 6.3.2's reference — and compositing it as well would draw
@@ -6086,8 +6340,33 @@ impl Page {
             self.intermediate.insert(segment.number, region);
             return;
         }
-        self.bitmap.composite(&region, info.x, info.y, info.op);
+        if info.coloured {
+            let ink = painted.as_ref().map(Painted::ink);
+            if !self.draw_coloured(segment, &info, &region, ink, ceiling, warnings) {
+                note(warnings, Jbig2Refusal::TextRegionRefused);
+                return;
+            }
+        } else {
+            self.composite(&region, &info);
+        }
         self.regions += 1;
+    }
+
+    /// **Amendment 3's 7.4.16: a colour palette**, kept for the regions that
+    /// refer to it where the page keeps colours.
+    fn read_palette(&mut self, segment: &Segment<'_>, warnings: &mut Vec<Jbig2Refusal>) {
+        if self.tints.is_none() {
+            return;
+        }
+        match Palette::read(segment.data) {
+            Some(palette) => {
+                self.palettes.insert(segment.number, palette);
+            }
+            None => {
+                self.refused.insert(segment.number);
+                note(warnings, Jbig2Refusal::ColourPaletteMismatch);
+            }
+        }
     }
 
     /// Whether a segment's page association names this page.
@@ -6171,7 +6450,7 @@ impl Page {
             self.intermediate.insert(segment.number, region);
             return;
         }
-        self.bitmap.composite(&region, info.x, info.y, info.op);
+        self.composite(&region, &info);
         self.regions += 1;
     }
 
@@ -6563,8 +6842,9 @@ mod tests {
                 )
             })
             .expect("the page carries a generic region");
-        let (_, bitmap) = generic_region(segment, 1 << 20, &mut Work::new(1 << 20), &mut warnings)
-            .expect("the region decodes");
+        let (_, bitmap, _) =
+            generic_region(segment, 1 << 20, &mut Work::new(1 << 20), &mut warnings)
+                .expect("the region decodes");
         picture(&bitmap.bits, bitmap.width, bitmap.height)
     }
 
@@ -7986,12 +8266,13 @@ mod tests {
             unknown_length: false,
         };
         let mut warnings = Vec::new();
-        let (info, bitmap) = text_region(
+        let (info, bitmap, _) = text_region(
             &segment,
             &[],
             &[],
             1 << 20,
             &mut Work::new(1 << 20),
+            false,
             &mut warnings,
         )
         .unwrap_or_else(|| panic!("a region placing nothing refused: {warnings:?}"));
@@ -8018,6 +8299,7 @@ mod tests {
             &[],
             1 << 20,
             &mut Work::new(1 << 20),
+            false,
             &mut warnings
         )
         .is_none());
@@ -8072,6 +8354,7 @@ mod tests {
                     &[],
                     1 << 20,
                     &mut Work::new(1 << 20),
+                    false,
                     &mut warnings
                 )
                 .is_none(),
@@ -8103,6 +8386,7 @@ mod tests {
             &[],
             1 << 20,
             &mut Work::new(1 << 20),
+            false,
             &mut warnings
         )
         .is_none());
@@ -9870,6 +10154,610 @@ mod tests {
         assert!(!Jbig2Refusal::ColourExtension.is_malformed());
     }
 
+    /// [`decode_coloured`] of a page of one segment stream: a letter for each
+    /// pixel, `.` for white, `#` for black and `a`, `b` and on for the places in
+    /// the list of colours, and the list.
+    fn tinted(
+        stream: &[u8],
+        (width, height): (u32, u32),
+        ceiling: usize,
+    ) -> (Vec<String>, Vec<Jbig2Colour>, Vec<Jbig2Refusal>) {
+        let mut refusals = Vec::new();
+        let params = Jbig2Params {
+            globals: &[],
+            width,
+            height,
+            work_ceiling: None,
+        };
+        let page = decode_coloured(stream, &params, ceiling, &mut refusals)
+            .unwrap_or_else(|error| panic!("{error:?}: {refusals:?}"));
+        let pixels = (width * height) as usize;
+        assert!(page.indices.is_empty() || page.indices.len() == pixels);
+        let mut rows = picture(&page.rows, width, height);
+        for (at, &index) in page.indices.iter().enumerate() {
+            let (x, y) = (at % width as usize, at / width as usize);
+            if index != 0 {
+                assert_eq!(&rows[y][x..=x], "#", "a colour is on a painted pixel");
+                let letter = char::from(b'a' + index as u8 - 1);
+                rows[y].replace_range(x..=x, &letter.to_string());
+            }
+        }
+        (rows, page.colours, refusals)
+    }
+
+    /// Default colour `id` of Amendment 3, by its three bytes.
+    fn rgb(components: [u8; 3]) -> Jbig2Colour {
+        Jbig2Colour {
+            space: Jbig2ColourSpace::Rgb,
+            component_bytes: 1,
+            components: components.to_vec(),
+        }
+    }
+
+    /// The data of a coloured generic region (6.2.7): `source` at (`x`, `y`), and
+    /// at its end the palette id of what it paints.
+    fn tinting(source: &[&str], x: u32, y: u32, id: u32) -> Vec<u8> {
+        let mut data = replacing(&bitmap_from(source), x, y);
+        data[16] |= 0x08;
+        data.extend_from_slice(&id.to_be_bytes());
+        data
+    }
+
+    /// **A coloured generic region is one colour** (Amendment 3, 6.2.7): the
+    /// thirty-two there are and then those of the palettes it refers to, in
+    /// reference order; what it does not paint is transparent; and what it paints
+    /// covers what was there, whatever colour that was.
+    #[test]
+    fn a_coloured_generic_region_is_its_shape_in_one_colour() {
+        let page = header(0, kind::PAGE_INFORMATION, 1, &page_info(5, 3, 0));
+        // Two palettes of sRGB and of Adobe RGB, two colours and one.
+        let first = [2, 3, 1, 0, 0, 0, 2, 1, 2, 3, 4, 5, 6];
+        let second = [4, 3, 1, 0, 0, 0, 1, 7, 8, 9];
+        let stream = [
+            page,
+            header(1, kind::COLOUR_PALETTE, 1, &first),
+            header(2, kind::COLOUR_PALETTE, 1, &second),
+            header(
+                3,
+                kind::IMMEDIATE_GENERIC_REGION,
+                1,
+                &replacing(&bitmap_from(&["#####", ".....", "....."]), 0, 0),
+            ),
+            header(
+                4,
+                kind::IMMEDIATE_GENERIC_REGION,
+                1,
+                &tinting(&["##", ".#"], 1, 0, 4),
+            ),
+            header_referring(
+                5,
+                kind::IMMEDIATE_LOSSLESS_GENERIC_REGION,
+                1,
+                &[1, 2],
+                &tinting(&["##", "##"], 2, 1, 34),
+            ),
+            header_referring(
+                6,
+                kind::IMMEDIATE_GENERIC_REGION,
+                1,
+                &[2, 1],
+                &tinting(&["#.#"], 2, 2, 34),
+            ),
+            // Partly off the page.
+            header(
+                7,
+                kind::IMMEDIATE_GENERIC_REGION,
+                1,
+                &tinting(&["###"], 4, 0, 4),
+            ),
+        ]
+        .concat();
+        let (rows, colours, refusals) = tinted(&stream, (5, 3), 1 << 20);
+        assert_eq!(rows, ["#aa#a", "..bb.", "..cbc"]);
+        let of = |space, components: [u8; 3]| Jbig2Colour {
+            space,
+            component_bytes: 1,
+            components: components.to_vec(),
+        };
+        let expect = [
+            rgb([255, 0, 0]),
+            of(Jbig2ColourSpace::AdobeRgb, [7, 8, 9]),
+            // The last of three when the other palette comes first.
+            of(Jbig2ColourSpace::Srgb, [4, 5, 6]),
+        ];
+        assert_eq!(colours, expect);
+        assert_eq!(refusals, []);
+
+        // One bit a pixel has the shapes, and says that is all it has.
+        let (rows, refusals) = rows_of(&stream, (5, 3));
+        assert_eq!(rows, ["#####", "..##.", "..###"]);
+        assert_eq!(refusals, [Jbig2Refusal::ColourExtension]);
+    }
+
+    /// **A coloured text region has a colour an instance** (Amendment 3, 6.4.12),
+    /// run-length coded at the end of its data, and an instance covers what the
+    /// ones before it painted. The section is no part of what the coder reads.
+    #[test]
+    fn a_coloured_text_region_gives_each_instance_its_own() {
+        let page = header(0, kind::PAGE_INFORMATION, 1, &page_info(6, 2, 0));
+        let dictionary = symbol_dictionary_data(&[&[&["##", "#."]]], 0);
+        // Four instances a column apart, each over the end of the last.
+        let placed = |gap: Option<i32>| Instance { id: 0, gap, t: 0 };
+        let four = || {
+            let gaps = [None, Some(0), Some(0), Some(1)];
+            [(0, gaps.map(placed).into_iter().collect::<Vec<_>>())]
+        };
+        let region = |section: &[u8]| {
+            let mut data = text_region_segment(6, 2, corner::TOPLEFT, 1, 1, &[0], &four());
+            data[16] = 0x08 | 4;
+            data.extend_from_slice(section);
+            data.extend_from_slice(&(section.len() as u32 + 4).to_be_bytes());
+            data
+        };
+        let stream = |data: &[u8]| {
+            let symbols = header(1, kind::SYMBOL_DICTIONARY, 1, &dictionary);
+            let palette = [0, 3, 1, 0, 0, 0, 1, 9, 9, 9];
+            let palette = header(2, kind::COLOUR_PALETTE, 1, &palette);
+            let region = header_referring(3, kind::IMMEDIATE_TEXT_REGION, 1, &[1, 2], data);
+            [page.clone(), symbols, palette, region].concat()
+        };
+        // Blue twice, the palette's own colour, and blue again; the second run of
+        // none, and the third the long way.
+        let section = [1, 1, 0, 0, 0, 4, 2, 6, 0, 0, 0, 3, 0, 0, 1, 32, 1, 6];
+        let own = stream(&region(&section));
+        let (rows, colours, refusals) = tinted(&own, (6, 2), 1 << 20);
+        assert_eq!(rows, ["aabbaa", "aab.a."]);
+        assert_eq!(colours, [rgb([0, 0, 255]), rgb([9, 9, 9])]);
+        assert_eq!(refusals, []);
+        let (rows, refusals) = rows_of(&own, (6, 2));
+        assert_eq!(rows, ["######", "###.#."]);
+        assert_eq!(refusals, [Jbig2Refusal::ColourExtension]);
+
+        // A section that is not 6.4.12's refuses the region where the colours are
+        // wanted, and leaves its shape where they are not.
+        let long = {
+            let mut data = region(&section);
+            let end = data.len() - 4;
+            data[end..].copy_from_slice(&9999u32.to_be_bytes());
+            data
+        };
+        for (what, data, refusal) in [
+            (
+                "three values for four",
+                region(&[1, 1, 0, 0, 0, 3, 3, 6]),
+                Jbig2Refusal::ColourSectionMismatch,
+            ),
+            (
+                "runs of three",
+                region(&[1, 1, 0, 0, 0, 4, 3, 6]),
+                Jbig2Refusal::ColourSectionMismatch,
+            ),
+            (
+                "runs of five",
+                region(&[1, 1, 0, 0, 0, 4, 5, 6]),
+                Jbig2Refusal::ColourSectionMismatch,
+            ),
+            (
+                "three components",
+                region(&[3, 1, 0, 0, 0, 4, 4, 6, 6, 6]),
+                Jbig2Refusal::ColourSectionMismatch,
+            ),
+            (
+                "two bytes a component",
+                region(&[1, 2, 0, 0, 0, 4, 4, 0, 6]),
+                Jbig2Refusal::ColourSectionMismatch,
+            ),
+            ("nothing", region(&[]), Jbig2Refusal::ColourSectionMismatch),
+            (
+                "longer than the data",
+                long,
+                Jbig2Refusal::ColourSectionMismatch,
+            ),
+            (
+                "an id past the colours",
+                region(&[1, 1, 0, 0, 0, 4, 3, 6, 1, 33]),
+                Jbig2Refusal::ColourIndexOutOfRange,
+            ),
+        ] {
+            let mut refusals = Vec::new();
+            let params = Jbig2Params {
+                globals: &[],
+                width: 6,
+                height: 2,
+                work_ceiling: None,
+            };
+            let refused = decode_coloured(&stream(&data), &params, 1 << 20, &mut refusals);
+            assert!(refused.is_err(), "{what}");
+            assert_eq!(
+                refusals[..2],
+                [refusal, Jbig2Refusal::TextRegionRefused],
+                "{what}"
+            );
+            assert!(refusal.is_malformed());
+            let (rows, refusals) = rows_of(&stream(&data), (6, 2));
+            assert_eq!(rows, ["######", "###.#."], "{what}");
+            assert_eq!(refusals, [Jbig2Refusal::ColourExtension], "{what}");
+        }
+    }
+
+    /// **A region of black and white takes the colour off what it changes**, and
+    /// off what it paints black again: a pixel keeps its colour only where the
+    /// operator leaves the page as it was.
+    #[test]
+    fn a_plain_region_takes_the_colour_off_what_it_changes() {
+        for (op, expect) in [
+            (0u8, ["#aa.", "#aa."]), // OR: black on the first column
+            (1, ["a...", "a..."]),   // AND: all but the first column goes white
+            (2, [".aa.", ".aa."]),   // XOR: the first column turns over
+            (3, ["a..#", "a..#"]),   // XNOR: and here all the others do
+            (4, ["#...", "#..."]),   // REPLACE
+        ] {
+            let mut plain = replacing(&bitmap_from(&["#...", "#..."]), 0, 0);
+            plain[16] = op;
+            let stream = [
+                header(0, kind::PAGE_INFORMATION, 1, &page_info(4, 2, 0)),
+                header(
+                    1,
+                    kind::IMMEDIATE_GENERIC_REGION,
+                    1,
+                    &tinting(&["###.", "###."], 0, 0, 5),
+                ),
+                header(2, kind::IMMEDIATE_GENERIC_REGION, 1, &plain),
+            ]
+            .concat();
+            let (rows, _, refusals) = tinted(&stream, (4, 2), 1 << 20);
+            assert_eq!(rows, expect, "operator {op}");
+            assert_eq!(refusals, []);
+        }
+    }
+
+    /// **The background of a page that may hold such regions is transparent**,
+    /// "irrespective of the value of bit 2" (7.4.8.5, bit 7), and so is a coloured
+    /// text region's, whatever its default pixel.
+    #[test]
+    fn a_coloured_page_and_a_coloured_region_have_no_background() {
+        for (flags, expect) in [(0x04, "a###"), (0x84, "a..."), (0x80, "a...")] {
+            let stream = [
+                header(0, kind::PAGE_INFORMATION, 1, &page_info(4, 1, flags)),
+                header(
+                    1,
+                    kind::IMMEDIATE_GENERIC_REGION,
+                    1,
+                    &tinting(&["#.."], 0, 0, 4),
+                ),
+            ]
+            .concat();
+            assert_eq!(tinted(&stream, (4, 1), 1 << 20).0, [expect], "{flags:#x}");
+            let shape = expect.replace('a', "#");
+            assert_eq!(rows_of(&stream, (4, 1)).0, [shape], "{flags:#x}");
+        }
+
+        let dictionary = symbol_dictionary_data(&[&[&["#"]]], 0);
+        let one = [(
+            1,
+            vec![Instance {
+                id: 0,
+                gap: None,
+                t: 0,
+            }],
+        )];
+        let mut region = text_region_segment(4, 1, corner::TOPLEFT, 1, 1, &[0], &one);
+        region[16] = 0x08;
+        // SBDEFPIXEL, bit 9 of the two bytes of flags.
+        region[17] |= 0x02;
+        region.extend_from_slice(&[1, 1, 0, 0, 0, 1, 1, 6, 0, 0, 0, 12]);
+        let stream = [
+            header(0, kind::PAGE_INFORMATION, 1, &page_info(4, 1, 0)),
+            header(1, kind::SYMBOL_DICTIONARY, 1, &dictionary),
+            header_referring(2, kind::IMMEDIATE_TEXT_REGION, 1, &[1], &region),
+        ]
+        .concat();
+        assert_eq!(tinted(&stream, (4, 1), 1 << 20).0, [".a.."]);
+        assert_eq!(rows_of(&stream, (4, 1)).0, [".#.."]);
+    }
+
+    /// A palette that cannot be read, or that is not there, refuses the region
+    /// that refers to it: an id past it would be another colour. A region that
+    /// refers to neither draws, and so does every shape in one bit a pixel.
+    #[test]
+    fn a_region_is_refused_with_the_palette_it_refers_to() {
+        let params = Jbig2Params {
+            globals: &[],
+            width: 3,
+            height: 1,
+            work_ceiling: None,
+        };
+        let stream = |palette: &[u8], refers: u32| {
+            [
+                header(0, kind::PAGE_INFORMATION, 1, &page_info(3, 1, 0)),
+                header(1, kind::COLOUR_PALETTE, 1, palette),
+                header(
+                    2,
+                    kind::IMMEDIATE_GENERIC_REGION,
+                    1,
+                    &tinting(&["#"], 2, 0, 4),
+                ),
+                header_referring(
+                    3,
+                    kind::IMMEDIATE_GENERIC_REGION,
+                    1,
+                    &[refers],
+                    &tinting(&["##"], 0, 0, 32),
+                ),
+            ]
+            .concat()
+        };
+        let good = [0, 3, 1, 0, 0, 0, 1, 1, 2, 3];
+        let bad = [0, 3, 1, 0, 0, 0, 2, 1, 2, 3];
+        assert_eq!(tinted(&stream(&good, 1), (3, 1), 1 << 20).0, ["bba"]);
+        let dangling = [
+            Jbig2Refusal::DanglingReference,
+            Jbig2Refusal::GenericRegionRefused,
+        ];
+        for (palette, refers, expect) in [
+            (
+                &bad[..],
+                1u32,
+                [&[Jbig2Refusal::ColourPaletteMismatch][..], &dangling].concat(),
+            ),
+            (&good, 9, dangling.to_vec()),
+        ] {
+            let stream = stream(palette, refers);
+            let (rows, _, refusals) = tinted(&stream, (3, 1), 1 << 20);
+            assert_eq!(rows, ["..a"], "the region before it");
+            assert_eq!(refusals, expect);
+            assert_eq!(rows_of(&stream, (3, 1)).0, ["###"]);
+        }
+        // An id that no palette has, of a region that refers to none.
+        let past = [
+            header(0, kind::PAGE_INFORMATION, 1, &page_info(3, 1, 0)),
+            header(
+                1,
+                kind::IMMEDIATE_GENERIC_REGION,
+                1,
+                &tinting(&["#"], 0, 0, 32),
+            ),
+        ]
+        .concat();
+        let mut refusals = Vec::new();
+        assert!(decode_coloured(&past, &params, 1 << 20, &mut refusals).is_err());
+        assert_eq!(refusals[0], Jbig2Refusal::ColourIndexOutOfRange);
+    }
+
+    /// The colours are inside the output ceiling with the rows, two bytes a pixel
+    /// beside a bit: at one byte fewer the region is its shape, and says so. So
+    /// is the byte a pixel that a text region takes while it is drawn. And they
+    /// are inside the decode's budget, which a coloured region spends more of.
+    #[test]
+    fn the_colours_of_a_page_are_inside_its_ceiling() {
+        let stream = [
+            header(0, kind::PAGE_INFORMATION, 1, &page_info(8, 2, 0)),
+            header(
+                1,
+                kind::IMMEDIATE_GENERIC_REGION,
+                1,
+                &tinting(&["##"], 0, 0, 4),
+            ),
+        ]
+        .concat();
+        // Two rows of a byte, and sixteen pixels of two.
+        let (rows, colours, refusals) = tinted(&stream, (8, 2), 34);
+        assert_eq!((&rows[0][..], colours.len()), ("aa......", 1));
+        assert_eq!(refusals, []);
+        let (rows, colours, refusals) = tinted(&stream, (8, 2), 33);
+        assert_eq!((&rows[0][..], colours.len()), ("##......", 0));
+        let expect = [Jbig2Refusal::RegionTooLarge, Jbig2Refusal::ColourExtension];
+        assert_eq!(refusals, expect);
+
+        // Four rows of a byte each and thirty-two pixels.
+        let one = [(
+            3,
+            vec![Instance {
+                id: 0,
+                gap: None,
+                t: 0,
+            }],
+        )];
+        let mut region = text_region_segment(8, 4, corner::TOPLEFT, 1, 1, &[0], &one);
+        region[16] = 0x08;
+        region.extend_from_slice(&[1, 1, 0, 0, 0, 1, 1, 6, 0, 0, 0, 12]);
+        let dictionary = symbol_dictionary_data(&[&[&["#"]]], 0);
+        let stream = [
+            header(0, kind::PAGE_INFORMATION, 1, &page_info(8, 4, 0)),
+            header(1, kind::SYMBOL_DICTIONARY, 1, &dictionary),
+            header_referring(2, kind::IMMEDIATE_TEXT_REGION, 1, &[1], &region),
+        ]
+        .concat();
+        assert_eq!(tinted(&stream, (8, 4), 4 + 64).0[0], "...a....");
+        for ceiling in [31, 4 + 63] {
+            let (rows, _, refusals) = tinted(&stream, (8, 4), ceiling);
+            assert_eq!(rows[0], "...#....");
+            assert_eq!(refusals, expect);
+        }
+
+        let params = Jbig2Params {
+            globals: &[],
+            width: 64,
+            height: 64,
+            work_ceiling: Some(64 * 64),
+        };
+        let row = "#".repeat(64);
+        let region = tinting(&[&row[..]; 64], 0, 0, 4);
+        let mut stream = header(0, kind::PAGE_INFORMATION, 1, &page_info(64, 64, 0));
+        for number in 1..=12 {
+            stream.extend(header(number, kind::IMMEDIATE_GENERIC_REGION, 1, &region));
+        }
+        let spent = |coloured: bool| {
+            let mut refusals = Vec::new();
+            match coloured {
+                true => drop(decode_coloured(&stream, &params, 1 << 20, &mut refusals)),
+                false => drop(decode_attributed(&stream, &params, 1 << 20, &mut refusals)),
+            }
+            refusals.contains(&Jbig2Refusal::WorkCap)
+        };
+        // Sixteen times the page's pixels, of which twelve regions of its size
+        // take twelve, and twice that where each is gone over again.
+        assert_eq!(MAX_JBIG2_WORK_MULTIPLE, 16);
+        assert!(!spent(false) && spent(true));
+    }
+
+    /// Neither a region that waits to be refined, which 7.4.7 does in black and
+    /// white, nor one of an unknown length, whose colour 6.2.7 finds by the length
+    /// its header has, keeps its colour, and each says so.
+    #[test]
+    fn a_region_that_cannot_keep_its_colour_says_so() {
+        let waiting = [
+            header(0, kind::PAGE_INFORMATION, 1, &page_info(3, 1, 0)),
+            header(
+                1,
+                kind::INTERMEDIATE_GENERIC_REGION,
+                1,
+                &tinting(&["###"], 0, 0, 4),
+            ),
+            header(
+                2,
+                kind::IMMEDIATE_GENERIC_REGION,
+                1,
+                &replacing(&bitmap_from(&["#.."]), 0, 0),
+            ),
+        ]
+        .concat();
+        let (rows, colours, refusals) = tinted(&waiting, (3, 1), 1 << 20);
+        assert_eq!((rows, colours), (vec!["#..".to_owned()], vec![]));
+        assert_eq!(refusals, [Jbig2Refusal::ColourExtension]);
+
+        // 7.2.7: the region ends in its own row count, and its header has no
+        // length.
+        let mut endless = replacing(&bitmap_from(&["#.#"]), 0, 0);
+        endless[16] |= 0x08;
+        endless.extend_from_slice(&1u32.to_be_bytes());
+        let mut endless = header(2, kind::IMMEDIATE_GENERIC_REGION, 1, &endless);
+        endless[7..11].copy_from_slice(&u32::MAX.to_be_bytes());
+        let page = header(0, kind::PAGE_INFORMATION, 1, &page_info(3, 1, 0));
+        let red = tinting(&["###"], 0, 0, 4);
+        let red = header(1, kind::IMMEDIATE_GENERIC_REGION, 1, &red);
+        // What it paints is in no colour that is known, that of what it covers
+        // least of all.
+        for (under, expect) in [(&[][..], "#.#"), (&red, "#a#")] {
+            let stream = [&page[..], under, &endless].concat();
+            let (rows, _, refusals) = tinted(&stream, (3, 1), 1 << 20);
+            assert_eq!(rows, [expect]);
+            assert_eq!(refusals, [Jbig2Refusal::ColourExtension]);
+        }
+    }
+
+    /// The two streams of `fuzz/corpus/jbig2` that have colours, for a page of
+    /// eight by eight: generic regions over each other and over a black one, with
+    /// two palettes; and a text region of four instances.
+    fn coloured_seeds() -> [(&'static str, Vec<u8>); 2] {
+        let page = header(0, kind::PAGE_INFORMATION, 1, &page_info(8, 8, 0x80));
+        let first = [2, 3, 1, 0, 0, 0, 2, 1, 2, 3, 4, 5, 6];
+        let second = [4, 3, 2, 0, 0, 0, 1, 0, 7, 0, 8, 0, 9];
+        let block = ["######", "######", "##..##", "##..##"];
+        let generic = kind::IMMEDIATE_GENERIC_REGION;
+        let regions = [
+            page.clone(),
+            header(1, kind::COLOUR_PALETTE, 1, &first),
+            header(2, kind::COLOUR_PALETTE, 1, &second),
+            header(3, generic, 1, &replacing(&bitmap_from(&block), 0, 0)),
+            header(4, generic, 1, &tinting(&block, 2, 1, 16)),
+            header_referring(5, generic, 1, &[1, 2], &tinting(&["####"; 3], 1, 4, 34)),
+            header_referring(6, generic, 1, &[2, 1], &tinting(&["##"; 6], 5, 2, 34)),
+        ];
+        let dictionary = symbol_dictionary_data(&[&[&["##", "#."]]], 0);
+        let gaps = [None, Some(0), Some(0), Some(1)];
+        let placed = gaps.map(|gap| Instance { id: 0, gap, t: 0 });
+        let strips = [(0, placed.into_iter().collect::<Vec<_>>())];
+        let mut text = text_region_segment(8, 2, corner::TOPLEFT, 1, 1, &[0], &strips);
+        text[16] = 0x08 | 4;
+        text.extend_from_slice(&[1, 1, 0, 0, 0, 4, 2, 6, 0, 0, 2, 32, 0, 0, 0, 16]);
+        let text = [
+            page,
+            header(1, kind::SYMBOL_DICTIONARY, 1, &dictionary),
+            header(2, kind::COLOUR_PALETTE, 1, &first),
+            header_referring(3, kind::IMMEDIATE_TEXT_REGION, 1, &[1, 2], &text),
+        ];
+        // The target's first byte: a page of eight by eight, and no globals.
+        let seed = |segments: &[Vec<u8>]| [&[0b0101][..], &segments.concat()].concat();
+        [
+            ("coloured-generic-regions", seed(&regions)),
+            ("coloured-text-region", seed(&text)),
+        ]
+    }
+
+    /// The seeds decode to the colours they are there for, with nothing refused,
+    /// and the committed files are them.
+    #[test]
+    fn the_coloured_seeds_reach_their_colours() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fuzz/corpus/jbig2");
+        for ((name, seed), count) in coloured_seeds().into_iter().zip([3, 2]) {
+            let (_, colours, refusals) = tinted(&seed[1..], (8, 8), 1 << 16);
+            assert_eq!((colours.len(), refusals), (count, vec![]), "{name}");
+            let committed = std::fs::read(std::path::Path::new(dir).join(name));
+            assert_eq!(committed.ok(), Some(seed), "{name}: run the writer below");
+        }
+    }
+
+    #[test]
+    #[ignore = "writes two files of fuzz/corpus/jbig2, which are committed"]
+    fn write_the_coloured_seeds() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fuzz/corpus/jbig2");
+        for (name, seed) in coloured_seeds() {
+            std::fs::write(std::path::Path::new(dir).join(name), seed).expect("a seed is written");
+        }
+    }
+
+    /// **A file of a coloured region says that it has one** (Amendment 3, D.4.2's
+    /// bit 3), and one of none that it has not: `stand_alone` of the two seeds and
+    /// of a page whose refinement region has the same bit set, which means nothing
+    /// there. The file has the colours that the stream has.
+    #[test]
+    fn a_file_of_a_coloured_region_says_so_in_its_header() {
+        let flags = |stream: &[u8]| {
+            let file = super::stand_alone(stream, &[]).expect("a file");
+            assert_eq!(file[..8], FILE_HEADER);
+            (file[8], tinted(&file, (8, 8), 1 << 16).0)
+        };
+        for (name, seed) in coloured_seeds() {
+            let (own, _, _) = tinted(&seed[1..], (8, 8), 1 << 16);
+            assert_eq!(flags(&seed[1..]), (0x09, own), "{name}");
+        }
+        let plain = replacing(&bitmap_from(&["#"]), 0, 0);
+        let mut refining = plain.clone();
+        refining[16] |= 0x08;
+        let stream = [
+            header(0, kind::PAGE_INFORMATION, 1, &page_info(8, 8, 0)),
+            header(1, kind::IMMEDIATE_GENERIC_REGION, 1, &plain),
+            header(2, kind::IMMEDIATE_REFINEMENT_REGION, 1, &refining),
+        ]
+        .concat();
+        assert_eq!(flags(&stream).0, 0x01);
+    }
+
+    /// A page without a coloured region is its rows, and nothing beside them; and
+    /// a segment type that T.88 has no name for is named by its number.
+    #[test]
+    fn a_page_of_black_and_white_has_no_colours() {
+        let region = replacing(&bitmap_from(&["#.#"]), 0, 0);
+        let stream = [
+            header(0, kind::PAGE_INFORMATION, 1, &page_info(3, 1, 0)),
+            header(1, 55, 1, &[1, 2, 3]),
+            header(2, kind::IMMEDIATE_GENERIC_REGION, 1, &region),
+        ]
+        .concat();
+        let params = Jbig2Params {
+            globals: &[],
+            width: 3,
+            height: 1,
+            work_ceiling: None,
+        };
+        let mut refusals = Vec::new();
+        let page = decode_coloured(&stream, &params, 1 << 20, &mut refusals).expect("a page");
+        assert_eq!(page.rows, [0b1010_0000]);
+        assert!(page.indices.is_empty() && page.colours.is_empty());
+        assert_eq!(refusals, [Jbig2Refusal::UnhandledSegmentType(55)]);
+    }
+
     /// A file whose only dictionary is too short to read refuses, and says so,
     /// rather than drawing the page its text region could not place.
     #[test]
@@ -9936,6 +10824,8 @@ mod tests {
             retained: BTreeMap::new(),
             tables: BTreeMap::new(),
             patterns: BTreeMap::new(),
+            palettes: BTreeMap::new(),
+            tints: None,
             declared_content: false,
             seen: BTreeSet::new(),
             refused: BTreeSet::new(),
@@ -9970,6 +10860,8 @@ mod tests {
             retained: BTreeMap::new(),
             tables: BTreeMap::new(),
             patterns: BTreeMap::new(),
+            palettes: BTreeMap::new(),
+            tints: None,
             declared_content: false,
             seen: BTreeSet::new(),
             refused: BTreeSet::new(),
@@ -10809,7 +11701,7 @@ mod tests {
             data: &data,
             unknown_length: false,
         };
-        let (info, bitmap) =
+        let (info, bitmap, _) =
             generic_region(&segment, 1 << 20, &mut Work::new(1 << 20), &mut warnings)
                 .expect("the region decodes");
         assert_eq!(
@@ -11751,6 +12643,7 @@ mod tests {
                     &[],
                     1 << 20,
                     &mut Work::new(1 << 20),
+                    false,
                     &mut warnings,
                 )
                 .is_none(),

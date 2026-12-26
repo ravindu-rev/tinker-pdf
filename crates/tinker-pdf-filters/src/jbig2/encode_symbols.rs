@@ -1233,10 +1233,11 @@ mod tests {
             &[],
             1 << 24,
             &mut Work::new(1 << 24),
+            false,
             &mut refusals,
         );
         assert_eq!(refusals, []);
-        let (info, bitmap) = read.expect("the region decodes");
+        let (info, bitmap, _) = read.expect("the region decodes");
         assert_eq!((info.x, info.y, info.op), (7, 9, 2));
         bitmap
     }
@@ -1347,12 +1348,13 @@ mod tests {
         let data = text_region_segment(&source, 0, 0, 0).expect("a region");
         let segment = dictionary_segment(2, &[1], &data);
         let mut refusals = Vec::new();
-        let (_, read) = text_region(
+        let (_, read, _) = text_region(
             &segment,
             &symbols,
             &[],
             1 << 24,
             &mut Work::new(1 << 24),
+            false,
             &mut refusals,
         )
         .expect("the region decodes");

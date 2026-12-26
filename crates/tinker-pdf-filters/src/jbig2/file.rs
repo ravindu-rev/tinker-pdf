@@ -11,9 +11,9 @@
 //! touching a segment:
 //!
 //! 1. D.4's header: the eight-byte identification string (D.4.1), the flags
-//!    byte with bit 0 set — sequential — and bit 1 clear — the page count is
-//!    known — and the reserved bits clear (D.4.2), and a page count of 1
-//!    (D.4.3);
+//!    byte with bit 0 set — sequential — bit 1 clear — the page count is
+//!    known — bit 3 set where a region is in a colour (Amendment 3) and the
+//!    others clear (D.4.2), and a page count of 1 (D.4.3);
 //! 2. the globals' segments, unchanged, so that every segment the page refers
 //!    to comes before it;
 //! 3. the stream's segments, unchanged;
@@ -43,7 +43,7 @@
 //! globals, an end-of-file segment before the stream's last; and segment
 //! numbers that leave none past the largest for the end segments.
 
-use super::{kind, read_segment, Reader, FILE_HEADER};
+use super::{is_coloured, kind, read_segment, Reader, FILE_HEADER};
 use crate::Tail;
 
 /// Why an embedded stream and its globals could not be framed as a file.
@@ -93,6 +93,7 @@ struct Walked {
     number: u32,
     kind: u8,
     page: u32,
+    coloured: bool,
     end: usize,
 }
 
@@ -112,6 +113,7 @@ fn walk(data: &[u8]) -> Result<Vec<Walked>, Jbig2FileError> {
                 number: segment.number,
                 kind: segment.kind,
                 page: segment.page,
+                coloured: is_coloured(&segment),
                 end: reader.at,
             }),
             _ if !Tail::WhiteSpace.garbage(data.get(start..).unwrap_or_default()) => break,
@@ -180,8 +182,11 @@ pub fn stand_alone(stream: &[u8], globals: &[u8]) -> Result<Vec<u8>, Jbig2FileEr
         .unwrap_or_default();
     let mut out = Vec::with_capacity(13 + globals.len() + stream.len() + 2 * 14);
     out.extend_from_slice(&FILE_HEADER);
-    // D.4.2: bit 0, sequential; bit 1 clear, so D.4.3's page count follows.
-    out.push(0x01);
+    // D.4.2: bit 0, sequential; bit 1 clear, so D.4.3's page count follows; and
+    // bit 3, which "must be 1" in a file of "one or more coloured region
+    // segments".
+    let coloured = shared.iter().chain(&own).any(|segment| segment.coloured);
+    out.push(0x01 | u8::from(coloured) << 3);
     out.extend_from_slice(&1u32.to_be_bytes());
     out.extend_from_slice(globals);
     out.extend_from_slice(stream);

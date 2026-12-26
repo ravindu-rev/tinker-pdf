@@ -435,6 +435,24 @@ never chosen. A range line's offset can be 32 bits wide, and it is added in 64:
 a value outside `i32` ends the read rather than wrapping into a plausible wrong
 number.
 
+**A region in the colour of a palette** (T.88's Amendment 3, a generic region
+or a text region) is drawn by `jbig2_decode` as its shape. ISO 32000-1 7.4.7 has
+the image of the filter be one bit a pixel, so in a PDF what such a region
+paints is black whatever its colour, what it does not paint leaves the page as
+it was, and `Jbig2Refusal::ColourExtension` says that its colours are gone.
+`jbig2_decode_coloured` gives the same page with them, to a caller whose page is
+not a PDF's: the one-bit rows, for each pixel its place in a list of colours,
+and the list, each colour the space its palette names and the bytes it wrote
+there. A region has the amendment's thirty-two colours and after them those of
+every palette segment it refers to. A generic region is in one of them, and a
+text region in one for each symbol instance, run-length coded by T.45; a region
+of black and white takes the colour off every pixel that it changes. `max_output`
+covers the rows and the two bytes a pixel together. A palette that is shorter
+than it says or whose header 7.4.16.1 does not have (`ColourPaletteMismatch`), a
+colour section that is not 6.4.12's (`ColourSectionMismatch`) and an id past the
+colours there are (`ColourIndexOutOfRange`) refuse the region there, and leave
+it its shape in `jbig2_decode`, which reads none of them.
+
 Polarity is returned in JBIG2's own sense (1 = black, 6.2.2); the inversion
 belongs at the PDF boundary beside `/ImageMask` and `/Decode`. A file whose
 page composited no region at all is refused rather than returned as a blank
@@ -1500,7 +1518,8 @@ one MCU row each, and returns a `JpegFrame` — the layout, the warnings,
 write the image where it wants it without a second copy; every check is made
 before the first strip, so a decode that hands one out succeeds;
 `ccitt_decode` (takes `CcittParams`), `jbig2_decode` (takes `Jbig2Params`,
-which carries the `/JBIG2Globals` bytes) and `jpx_decode` (returns
+which carries the `/JBIG2Globals` bytes) — `jbig2_decode_coloured` the same page
+with the colours of its regions, a `Jbig2Coloured` — and `jpx_decode` (returns
 `JpxImage`, its samples scaled to eight bits or sixteen and `depth` saying what
 they were coded in) — `jpx_decode_request` the same decode asked for a
 `JpxRequest`, returning the image and a `JpxCounts`, and `jpx_decode_on` the
@@ -1638,7 +1657,9 @@ applied, so it keeps the empty dependency row it has.
 
 | What | Typed variant | Why (one line) | See |
 | --- | --- | --- | --- |
-| JBIG2's extensions in T.88's Amendments 2 and 3: a generic region at the extended template, whose twelve adaptive pixels the four here would read as coded data; the colour palette segment; and a coloured region, which is drawn as its shape, black where it paints and nothing where the amendment calls it transparent, its colours lost | `Warning::Jbig2SegmentSkipped` (`Jbig2Refusal::ExtendedTemplate`, `UnhandledSegmentType(54)`, `ColourExtension`) | A page of one bit a pixel has no colour to give, and a region read at the wrong template is noise that looks like a halftone | [ROADMAP](../ROADMAP.md) row FI-16 |
+| JBIG2's extended template (T.88's Amendment 2): a generic region whose twelve adaptive pixels the four here would read as coded data | `Warning::Jbig2SegmentSkipped` (`Jbig2Refusal::ExtendedTemplate`) | A region read at the wrong template is noise that looks like a halftone | [ROADMAP](../ROADMAP.md) row FI-16 |
+| The colours of a JBIG2 region in a PDF (T.88's Amendment 3), which is drawn as its shape: black where it paints and nothing where the amendment calls it transparent | `Warning::Jbig2SegmentSkipped` (`Jbig2Refusal::ColourExtension`) | The filter's image is one bit a pixel, which has no colour to give. `jbig2_decode_coloured` gives them to a caller whose page is not a PDF's | ISO 32000-1 7.4.7 |
+| A JBIG2 segment of a type that T.88 and its amendments do not have (7.3), which is passed over | `Warning::Jbig2SegmentSkipped` (`Jbig2Refusal::UnhandledSegmentType`) | There is no telling what it holds | T.88 7.3 |
 | JBIG2 reference that does not resolve: a retained bitmap-coding context (7.4.2) no referred-to segment left behind, a retained context of the wrong shape for the template consuming it, or a selector naming a custom table the segment did not refer to | `Warning::Jbig2VariantSkipped` | Each is a file contradicting itself rather than a lineage nobody has started. **The whole symbol lineage decodes** — arithmetic and Huffman, with and without refinement, in either combination, either placement orientation, standard tables or the file's own, adaptive state carried across dictionaries or started fresh, and a non-zero refinement delta through **B.14 and B.15** on both the text region's road and the dictionary's | T.88 7.4.2, 7.4.3.1.6 |
 | JBIG2 text region whose referred-to dictionary is absent or refused | `Warning::Jbig2VariantSkipped` | 7.4.3 numbers symbols across every referred-to dictionary, so drawing it renumbered says something else — refused whole instead | T.88 7.4.3 |
 | JBIG2 dictionary past its symbol or instance budget | `Warning::Jbig2SymbolLimitHit` | `SDNUMNEWSYMS`, `SDNUMEXSYMS` and `SBNUMINSTANCES` are attacker-controlled 32-bit counts; capped before allocation (ruling 1) | [rulings](../rulings.md) |

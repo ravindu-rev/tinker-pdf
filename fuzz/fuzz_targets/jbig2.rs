@@ -21,7 +21,9 @@
 //! short would be read past. And a decode that *failed* is the capability
 //! error rather than any other — the refusal is the whole degradation contract
 //! for this codec, and a decoder that started returning something else would
-//! change what the caller draws.
+//! change what the caller draws. The same bytes are decoded a second time for
+//! the colours of their regions, and each pixel's is held to be one there is.
+//!
 //! # What this target cannot find, and what covers it instead
 //!
 //! Every assertion above is **structural**: the ceiling held, the refusal was
@@ -41,7 +43,9 @@
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 
-use tinker_pdf_filters::{jbig2_decode, Capability, FilterError, Jbig2Params};
+use tinker_pdf_filters::{
+    jbig2_decode, jbig2_decode_coloured, Capability, FilterError, Jbig2Params,
+};
 
 fuzz_target!(|data: &[u8]| {
     let (control, body) = data.split_at(data.len().min(1));
@@ -140,6 +144,24 @@ fuzz_target!(|data: &[u8]| {
         warnings.len(),
         "a warning was recorded more than once"
     );
+
+    // The page with its regions' colours (T.88's Amendment 3): the rows are of
+    // the same size, the places beside them are inside the ceiling with them,
+    // and a pixel with a colour is one that is painted, in a colour of the list.
+    let mut refusals = Vec::new();
+    if let Ok(page) = jbig2_decode_coloured(own, &params, ceiling, &mut refusals) {
+        let stride = (width as usize).div_ceil(8);
+        let pixels = width as usize * height as usize;
+        assert_eq!(page.rows.len(), stride * height as usize);
+        assert!(page.indices.is_empty() || page.indices.len() == pixels);
+        assert!(page.rows.len() + 2 * page.indices.len() <= ceiling);
+        for (at, &index) in page.indices.iter().enumerate().filter(|(_, i)| **i != 0) {
+            let (x, y) = (at % width as usize, at / width as usize);
+            assert!(usize::from(index) <= page.colours.len(), "no such colour");
+            let painted = page.rows[y * stride + x / 8] & (0x80 >> (x % 8)) != 0;
+            assert!(painted, "a colour on a pixel that nothing paints");
+        }
+    }
 
     // The same bytes with the two streams the other way round. The globals are
     // read first and a page information segment in them changes what every

@@ -119,7 +119,7 @@ maps each onto the closed `Warning` set:
 
 | Warning | What it covers |
 | --- | --- |
-| `Jbig2SegmentSkipped` | A segment this build does not decode (the colour palette, a region at the extended template, a random-access file whose headers have no end, an unknown data length it cannot resolve), a coloured region's colours, data that is not what it claims to be, or a callee's refusal |
+| `Jbig2SegmentSkipped` | A segment this build does not decode (a type T.88 does not have, a region at the extended template, a random-access file whose headers have no end, an unknown data length it cannot resolve), a coloured region's colours, data that is not what it claims to be, or a callee's refusal |
 | `Jbig2VariantSkipped` | A reference that does not resolve — a missing or wrong-shaped retained context, a custom table the segment does not refer to, a text region whose dictionary is absent or refused — and a reserved table selector or refinement with no refinement tables |
 | `Jbig2SymbolLimitHit` | A cap, or symbol data that contradicts itself or its header |
 | `Jbig2RegionTooLarge` | A region or page above the caller's output ceiling |
@@ -350,10 +350,9 @@ Three things T.88 and its amendments define are read by their own steps. None
 of them can be in a PDF by its own rules — ISO 32000-1 7.4.7 has a stream use
 the embedded organisation, and an image of the filter is one bit a pixel — so
 each matters for a file pasted into a stream whole, or a producer that did not
-read that clause. Random access is read. The other two are not met in silence
-before their steps land: the palette and the extended template are refused by
-name (`UnhandledSegmentType(54)`, `ExtendedTemplate`), and a coloured region is
-drawn as its shape and named (`ColourExtension`).
+read that clause. Random access and colour are read. The extended template is
+not met in silence before its step lands: a region at it is refused by name
+(`ExtendedTemplate`).
 
 **Random access (FI-16.2).** D.2 is D.4's header with bit 0 of the flags byte
 clear, every segment's header in order, and then every segment's data in the
@@ -412,20 +411,27 @@ The two readings of a coloured page:
 - `jbig2_decode_coloured` gives the same page with them: the one-bit rows, a
   two-byte index for each pixel — 0 where no colour is on it, else one more than
   the colour's place in a list — and the list, each colour its space, its bytes
-  a component and its components as the palette wrote them. A pixel a plain
-  region sets after is black again and has no colour. Nothing is converted:
-  what a value of a space means is colour management's to say, and this crate
-  has none (ruling 8). The indices are made when the first coloured region is,
-  and `max_output` covers them with the rows. It has no caller outside the
-  tests until a row opens a JBIG2 file for itself.
+  a component and its components as the palette wrote them. A pixel that a plain
+  region changes or paints after has no colour any more; one that its operator
+  leaves as it was keeps it (`Tints::cover`). Nothing is converted: what a value
+  of a space means is colour management's to say, and this crate has none
+  (ruling 8). The indices are made when the first coloured region is, and
+  `max_output` covers them with the rows. It has no caller outside the tests
+  until a row opens a JBIG2 file for itself.
 
 A palette's values are in its segment, so its data bounds them and CPNVALS is
 checked against it before anything is kept; an id past the colours refuses the
-region by name (`ColourIndexOutOfRange`), and a colour section whose T.45
-header is not 6.4.12's does too (`ColourSectionMismatch`). The runs are read by
-a reader that takes any number of components and any length of them, because
-T.45's Appendix I publishes one codestream and its ten colours, of three
-components each, and it is the only example any of this has.
+region by name (`ColourIndexOutOfRange`), and a colour section that is not
+6.4.12's does too (`ColourSectionMismatch`). A palette that cannot be read
+(`ColourPaletteMismatch`) refuses every region that refers to it, since an id
+past it would be another colour. None of the three refuses anything in
+`jbig2_decode`, which has the shape to draw either way. A coloured region that
+waits to be refined loses its colours by name, for what refines it is black and
+white (7.4.7), and so does one whose data length is unknown, whose id 6.2.7
+finds by the length in the header. The runs are read by a reader that takes any
+number of components and any length of them, because T.45's Appendix I publishes
+one codestream and its ten colours, of three components each, and it is the only
+example any of this has.
 
 **The extended template (FI-16.4).** Amendment 2 gives template 0 twelve
 adaptive pixels where it had four: EXTTEMPLATE, bit 4 of 7.4.6.2's flags, read
@@ -453,7 +459,8 @@ only where MMR is 0 and GBTEMPLATE 0. Four pixels are fixed, (−1, −1), (0, �
   their nominal places takes template 0's rolled road.
 - D.4.2's flags gain two bits, 2 for a file with such regions and 3 for one
   with coloured ones. They announce and decide nothing, so neither is checked
-  against what the file holds.
+  against what a file holds; a file that is written has the second where it
+  must (`jbig2_file`).
 
 ### Bounds
 
