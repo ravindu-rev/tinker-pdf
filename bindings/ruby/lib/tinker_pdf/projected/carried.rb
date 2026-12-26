@@ -6,13 +6,17 @@ module TinkerPdf
   module Native
     extern 'int tpdf_document_take(void *value, uint32_t place, void **out)'
     extern 'int tpdf_document_value(void *document, void **out)'
+    extern 'int tpdf_builder_take(void *value, uint32_t place, void **out)'
+    extern 'int tpdf_builder_value(void *builder, void **out)'
+    extern 'int tpdf_editor_take(void *value, uint32_t place, void **out)'
+    extern 'int tpdf_editor_value(void *editor, void **out)'
   end
 
   Values.carried(17, Document, take: :tpdf_document_take, value: :tpdf_document_value)
 
-  Values.carried(18, Builder)
+  Values.carried(18, Builder, take: :tpdf_builder_take, value: :tpdf_builder_value)
 
-  Values.carried(19, Editor)
+  Values.carried(19, Editor, take: :tpdf_editor_take, value: :tpdf_editor_value)
 
   Values.carried(21, Checkpoint)
 

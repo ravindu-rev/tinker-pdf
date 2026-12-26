@@ -75,7 +75,8 @@ and what is longer than it is cut at its edges.
   every element that is on the box's page, in the order of the markup: its name, its `id` and
   its attributes, and its border box, one for each column that it is cut into, or, for one
   that is no box itself, a rectangle for each line that it is on. They are in points from the
-  lower left corner of the box, and `LaidHtml::on_page` says where on the page that is, so
+  lower left corner of the box, `LaidHtml::placed` is all of them as a list
+  (`PlacedElement`), and `LaidHtml::on_page` says where on the page that is, so
   that a form field, say, is put where the markup left room for it.
 - `rotation` turns the box about its middle, and `turned(quarters)` turns what is in it
   and leaves the box where it was, for a line that runs up a margin.
@@ -162,7 +163,10 @@ looks by methods that return it, and added to another, and a `Layout` is all of 
   `pages_with` and `in_box_with` take a provider for the URLs that styles name.
 - `Layout::stream_table(table, PageBox, &mut builder)` lays it out at the end of a builder
   that is there, with a table under it that is given its rows one at a time, for a table of
-  any number of them. The `TableStream` takes a `row`, `rows`, a whole `group`, or one that
+  any number of them. The `TableStream` borrows the builder; `HeldTableStream::new(builder)`
+  has it, begun by its own `begin`, for a caller that keeps the two from one call of its own
+  to the next, and gives it back when it ends (`a_stream_that_has_its_builder_writes_the_same`).
+  A `TableStream` takes a `row`, `rows`, a whole `group`, or one that
   is begun and ended (`begin_group`, `end_group`), and what is `below` the table; each page
   is in the document as soon as it is full, and its rows are let go of; and `finish` makes
   the last pages and has the report. On a builder that writes as it goes (`stream_to`,
@@ -1000,7 +1004,7 @@ document.finish()?;
 ```
 
 HTML in a box is `HtmlBox` (`new`, `turned`, `lay_out`, `lay_out_with`, `lay_out_tree`,
-`lay_out_tree_with`; its settings are its fields), `LaidHtml` (`scale`, `overflow`, `elements`, `on_page`, `report`, `place`),
+`lay_out_tree_with`; its settings are its fields), `LaidHtml` (`scale`, `overflow`, `elements`, `placed`, `on_page`, `report`, `place`),
 `LaidElement` (`name`, `id`, `attribute`, `rects`) and `HtmlBoxError`:
 
 ```rust

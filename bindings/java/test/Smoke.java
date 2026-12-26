@@ -1,3 +1,4 @@
+import io.github.ravindu_rev.tinkerpdf.Annotation;
 import io.github.ravindu_rev.tinkerpdf.Bitmap;
 import io.github.ravindu_rev.tinkerpdf.Builder;
 import io.github.ravindu_rev.tinkerpdf.ByteSource;
@@ -7,9 +8,21 @@ import io.github.ravindu_rev.tinkerpdf.CountingSource;
 import io.github.ravindu_rev.tinkerpdf.Document;
 import io.github.ravindu_rev.tinkerpdf.DocumentTables;
 import io.github.ravindu_rev.tinkerpdf.Editor;
+import io.github.ravindu_rev.tinkerpdf.Filled;
+import io.github.ravindu_rev.tinkerpdf.FormBatch;
+import io.github.ravindu_rev.tinkerpdf.FormBatchJoined;
+import io.github.ravindu_rev.tinkerpdf.FormTable;
+import io.github.ravindu_rev.tinkerpdf.HostResources;
+import io.github.ravindu_rev.tinkerpdf.HostTally;
+import io.github.ravindu_rev.tinkerpdf.HtmlReport;
+import io.github.ravindu_rev.tinkerpdf.MergeOptions;
+import io.github.ravindu_rev.tinkerpdf.PageBox;
 import io.github.ravindu_rev.tinkerpdf.PageBuilder;
+import io.github.ravindu_rev.tinkerpdf.PaletteChoice;
 import io.github.ravindu_rev.tinkerpdf.Parallelism;
 import io.github.ravindu_rev.tinkerpdf.RenderOptions;
+import io.github.ravindu_rev.tinkerpdf.ResourceName;
+import io.github.ravindu_rev.tinkerpdf.ResourceProvider;
 import io.github.ravindu_rev.tinkerpdf.Source;
 import io.github.ravindu_rev.tinkerpdf.TableOptions;
 import io.github.ravindu_rev.tinkerpdf.TablePage;
@@ -26,6 +39,7 @@ import io.github.ravindu_rev.tinkerpdf.TinkerPdf.ImageAnswer;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf.Usage;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdfException;
 import io.github.ravindu_rev.tinkerpdf.Tuple2;
+import io.github.ravindu_rev.tinkerpdf.Tuple4;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Graphics2D;
@@ -35,6 +49,7 @@ import java.awt.geom.Path2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -47,6 +62,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * Proves the Java binding is the engine, not merely classes that compile.
@@ -123,7 +139,7 @@ public final class Smoke {
         }
     }
 
-    public static void main(String[] args) throws IOException {
+    public static void main(String[] args) throws IOException, InterruptedException {
         if (args.length != 2) {
             System.err.println("usage: Smoke <file.pdf> <face.ttf>");
             System.exit(2);
@@ -163,6 +179,8 @@ public final class Smoke {
         systemFonts(data, args[1]);
         streamed(data);
         hostFunctions(data);
+        keptFunctions(Files.readAllBytes(fixtures.resolve("formats/picture.png")));
+        changedAndUsedUp(Files.readAllBytes(fixtures.resolve("form-fields.pdf")));
         locks(fixtures);
         edits(fixtures);
         builds(face);
@@ -225,6 +243,76 @@ public final class Smoke {
             }
         }
         System.out.println("a caller's functions: called in order, and what they throw comes out");
+    }
+
+    /** The picture for {@code one.png}, nothing for any other, and nothing where it throws. */
+    static Function<ResourceName, byte[]> files(byte[] picture, List<String> asked) {
+        return name -> {
+            String file = ((ResourceName.Beside) name).value();
+            asked.add(file);
+            if (file.equals("broken.png")) {
+                throw new IllegalStateException("no such file");
+            }
+            return file.equals("one.png") ? picture : null;
+        };
+    }
+
+    /**
+     * A function the engine keeps is asked after the call that took it, has answered nothing where it throws, and is
+     * let go of with the last that has it.
+     */
+    static void keptFunctions(byte[] picture) throws InterruptedException {
+        List<String> asked = new ArrayList<>();
+        Function<ResourceName, byte[]> own = files(picture, asked);
+        WeakReference<Object> there = new WeakReference<>(own);
+        HostResources files;
+        try (ResourceProvider provider = ResourceProvider.of(own)) {
+            files = HostResources.new_(provider);
+        }
+        own = null;
+        String markup = "<img src=\"one.png\" alt=\"\"><img src=\"broken.png\" alt=\"\"><img src=\"none.png\" alt=\"\">";
+        Tuple2<Builder, HtmlReport> made =
+                Builder.fromHtmlWith(ascii(markup), "", PageBox.new_(240, 200), files);
+        made.v0().close();
+        made.v1().close();
+        check(asked.equals(List.of("one.png", "broken.png", "none.png")), "each is asked for: " + asked);
+        HostTally tally = files.tally();
+        check(tally.answered() == 1 && tally.unanswered() == 2, "what came of them: " + tally);
+        System.gc();
+        check(there.get() != null, "the resources have it");
+        files.close();
+        for (int wait = 0; there.get() != null; wait++) {
+            check(wait < 500, "nothing has it any more");
+            System.gc();
+            Thread.sleep(10);
+        }
+        System.out.println("kept functions: asked after the call, and let go of with the last that has them");
+    }
+
+    /**
+     * A value is changed by a copy of it, one an enum has a default for is that where nothing is said, and an editor
+     * that a value took is refused.
+     */
+    static void changedAndUsedUp(byte[] form) {
+        Annotation square = Annotation.square(new Tuple4<>(20.0, 20.0, 80.0, 60.0));
+        Annotation note = square.withContents("Here");
+        check(note.contents().equals("Here") && square.contents() == null, "a copy is changed: " + note.contents());
+        check(PaletteChoice.defaults().equals(new PaletteChoice.Default()), "a default");
+
+        try (Document template = Document.open(form); FormTable table = FormTable.fromCsv("name\nAda\n")) {
+            Filled filled = FormBatch.fill(template, table.row(0));
+            try (Editor editor = filled.editor()) {
+                long pages = editor.pageCount();
+                FormBatchJoined joined = FormBatch.join(List.of(filled), MergeOptions.defaults());
+                try (Editor whole = joined.editor()) {
+                    check(whole.pageCount() == pages, "the pages of the one copy: " + whole.pageCount());
+                }
+                expectStatus(() -> editor.deletePage(0), TinkerPdf.Status.SPENT_HANDLE, "an editor that is used up");
+                expectStatus(() -> editor.catalog(), TinkerPdf.Status.SPENT_HANDLE,
+                        "an editor that is used up, by the other half");
+            }
+        }
+        System.out.println("values: changed by a copy, made with nothing said, and used up once");
     }
 
     static void streamed(byte[] data) {

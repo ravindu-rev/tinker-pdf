@@ -33,4 +33,44 @@ public record ImageRecoding(ContinuousCodec continuous, JpegProcess jpegProcess,
         w.option(thresholdPpi, (x0, v0) -> w.real(v0));
         w.arm(515, measuredAt);
     }
+
+    /** The same with another {@link #continuous}. */
+    public ImageRecoding withContinuous(ContinuousCodec continuous) {
+        return new ImageRecoding(continuous, jpegProcess, jpegHuffman, bilevel, maxPpi, resampling, thresholdPpi, measuredAt);
+    }
+
+    /** The same with another {@link #jpegProcess}. */
+    public ImageRecoding withJpegProcess(JpegProcess jpegProcess) {
+        return new ImageRecoding(continuous, jpegProcess, jpegHuffman, bilevel, maxPpi, resampling, thresholdPpi, measuredAt);
+    }
+
+    /** The same with another {@link #jpegHuffman}. */
+    public ImageRecoding withJpegHuffman(JpegHuffman jpegHuffman) {
+        return new ImageRecoding(continuous, jpegProcess, jpegHuffman, bilevel, maxPpi, resampling, thresholdPpi, measuredAt);
+    }
+
+    /** The same with another {@link #bilevel}. */
+    public ImageRecoding withBilevel(BilevelCodec bilevel) {
+        return new ImageRecoding(continuous, jpegProcess, jpegHuffman, bilevel, maxPpi, resampling, thresholdPpi, measuredAt);
+    }
+
+    /** The same with another {@link #maxPpi}. */
+    public ImageRecoding withMaxPpi(Double maxPpi) {
+        return new ImageRecoding(continuous, jpegProcess, jpegHuffman, bilevel, maxPpi, resampling, thresholdPpi, measuredAt);
+    }
+
+    /** The same with another {@link #resampling}. */
+    public ImageRecoding withResampling(Resampling resampling) {
+        return new ImageRecoding(continuous, jpegProcess, jpegHuffman, bilevel, maxPpi, resampling, thresholdPpi, measuredAt);
+    }
+
+    /** The same with another {@link #thresholdPpi}. */
+    public ImageRecoding withThresholdPpi(Double thresholdPpi) {
+        return new ImageRecoding(continuous, jpegProcess, jpegHuffman, bilevel, maxPpi, resampling, thresholdPpi, measuredAt);
+    }
+
+    /** The same with another {@link #measuredAt}. */
+    public ImageRecoding withMeasuredAt(MeasuredAt measuredAt) {
+        return new ImageRecoding(continuous, jpegProcess, jpegHuffman, bilevel, maxPpi, resampling, thresholdPpi, measuredAt);
+    }
 }

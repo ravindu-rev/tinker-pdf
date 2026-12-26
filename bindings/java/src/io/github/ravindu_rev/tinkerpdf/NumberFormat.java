@@ -37,6 +37,51 @@ public record NumberFormat(String unit, double factor, FractionStyle fraction, L
         w.arm(641, unitPlace);
     }
 
+    /** The same with another {@link #unit}. */
+    public NumberFormat withUnit(String unit) {
+        return new NumberFormat(unit, factor, fraction, precision, exact, thousands, decimalMark, beforeUnit, afterUnit, unitPlace);
+    }
+
+    /** The same with another {@link #factor}. */
+    public NumberFormat withFactor(double factor) {
+        return new NumberFormat(unit, factor, fraction, precision, exact, thousands, decimalMark, beforeUnit, afterUnit, unitPlace);
+    }
+
+    /** The same with another {@link #precision}. */
+    public NumberFormat withPrecision(Long precision) {
+        return new NumberFormat(unit, factor, fraction, precision, exact, thousands, decimalMark, beforeUnit, afterUnit, unitPlace);
+    }
+
+    /** The same with another {@link #exact}. */
+    public NumberFormat withExact(Boolean exact) {
+        return new NumberFormat(unit, factor, fraction, precision, exact, thousands, decimalMark, beforeUnit, afterUnit, unitPlace);
+    }
+
+    /** The same with another {@link #thousands}. */
+    public NumberFormat withThousands(String thousands) {
+        return new NumberFormat(unit, factor, fraction, precision, exact, thousands, decimalMark, beforeUnit, afterUnit, unitPlace);
+    }
+
+    /** The same with another {@link #decimalMark}. */
+    public NumberFormat withDecimalMark(String decimalMark) {
+        return new NumberFormat(unit, factor, fraction, precision, exact, thousands, decimalMark, beforeUnit, afterUnit, unitPlace);
+    }
+
+    /** The same with another {@link #beforeUnit}. */
+    public NumberFormat withBeforeUnit(String beforeUnit) {
+        return new NumberFormat(unit, factor, fraction, precision, exact, thousands, decimalMark, beforeUnit, afterUnit, unitPlace);
+    }
+
+    /** The same with another {@link #afterUnit}. */
+    public NumberFormat withAfterUnit(String afterUnit) {
+        return new NumberFormat(unit, factor, fraction, precision, exact, thousands, decimalMark, beforeUnit, afterUnit, unitPlace);
+    }
+
+    /** The same with another {@link #unitPlace}. */
+    public NumberFormat withUnitPlace(UnitPlace unitPlace) {
+        return new NumberFormat(unit, factor, fraction, precision, exact, thousands, decimalMark, beforeUnit, afterUnit, unitPlace);
+    }
+
     /**
      * The unit <code>unit</code>, reached by multiplying by <code>factor</code>, everything else
      * left to its default.

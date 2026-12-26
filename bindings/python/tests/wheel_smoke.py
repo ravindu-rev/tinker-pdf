@@ -23,10 +23,12 @@ Python script that imports nothing and exits 0 looks exactly like a passing
 one.
 """
 
+import gc
 import pathlib
 import sys
 import tempfile
 import threading
+import weakref
 
 import tinker_pdf
 
@@ -290,6 +292,67 @@ def host_functions(pdf):
     print("host functions: called in order, and what they raise comes out")
 
 
+def kept_functions(picture):
+    """A function the engine keeps is asked after the call that took it, has
+    answered nothing where it raises, and is let go of with the last that has
+    it."""
+    asked, raised = [], []
+
+    def fetch(name):
+        asked.append((name.kind, name.value))
+        if name.value == "broken.png":
+            raise LookupError("no such file")
+        return picture if name.value == "one.png" else None
+
+    there = weakref.ref(fetch)
+    files = tinker_pdf.HostResources.new(tinker_pdf.ResourceProvider.of(fetch))
+    del fetch
+    names = ("one.png", "broken.png", "none.png")
+    markup = "".join(f'<img src="{name}" alt="">' for name in names).encode()
+    hook = sys.unraisablehook
+    sys.unraisablehook = lambda shown: raised.append(shown.exc_type)
+    try:
+        page = tinker_pdf.PageBox.new(240, 200)
+        builder, _ = tinker_pdf.DocumentBuilder.from_html_with(markup, "", page, files)
+    finally:
+        sys.unraisablehook = hook
+    assert asked == [("beside", name) for name in names], asked
+    assert raised == [LookupError], raised
+    tally = files.tally()
+    assert (tally.answered, tally.unanswered) == (1, 2), tally
+    gc.collect()
+    assert there() is not None, "the resources have it"
+    del builder, files
+    gc.collect()
+    assert there() is None, "nothing has it any more"
+    print("kept functions: asked after the call, and let go of with the last that has them")
+
+
+def changed_and_used_up(form):
+    """A value is changed by a copy of it, one an enum has a default for is that
+    where nothing is said, and an editor that a value took is refused by its
+    name in both halves."""
+    square = tinker_pdf.Annotation.square((20, 20, 80, 60))
+    note = square._replace(contents="Here")
+    assert (note.contents, square.contents, note.rect) == ("Here", None, square.rect), note
+    assert tinker_pdf.PaletteChoice() == tinker_pdf.PaletteChoice("default")
+
+    row = tinker_pdf.FormTable.from_csv("name\nAda\n").row(0)
+    filled = tinker_pdf.form_batch.fill(tinker_pdf.Document(form), row)
+    editor = filled.editor
+    pages = editor.page_count
+    joined = tinker_pdf.form_batch.join([filled], tinker_pdf.MergeOptions())
+    assert joined.editor.page_count == pages, joined
+    for call in (lambda: editor.page_count, lambda: editor.delete_page(0), editor.catalog):
+        try:
+            call()
+        except ValueError as refused:
+            assert "consumed" in str(refused), refused
+        else:
+            raise AssertionError("an editor that is used up answers no call")
+    print("values: changed by a copy, made with nothing said, and used up once")
+
+
 def main(pdf_path, face_path):
     pdf = pathlib.Path(pdf_path).read_bytes()
     face_file = resolve_face(face_path)
@@ -348,6 +411,9 @@ def main(pdf_path, face_path):
     own_source()
     host_functions(pdf)
     operations(pdf)
+    fixtures = pathlib.Path(pdf_path).parent
+    kept_functions((fixtures / "formats" / "picture.png").read_bytes())
+    changed_and_used_up((fixtures / "form-fields.pdf").read_bytes())
 
     print("WHEEL-SMOKE: RAN, rendered, inked and opened on demand")
 

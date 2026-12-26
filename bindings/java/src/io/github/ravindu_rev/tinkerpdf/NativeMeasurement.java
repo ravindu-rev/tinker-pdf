@@ -201,8 +201,14 @@ final class NativeMeasurement {
     static final Native.Function tpdf_measure_scale_slope =
             Native.lazy("tpdf_measure_scale_slope", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_measure_viewport_axes =
+            Native.lazy("tpdf_measure_viewport_axes", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_measure_viewport_contains =
             Native.lazy("tpdf_measure_viewport_contains", Native.INT, Native.ADDRESS, Native.DOUBLE, Native.DOUBLE, Native.ADDRESS);
+
+    static final Native.Function tpdf_measure_viewport_georeference =
+            Native.lazy("tpdf_measure_viewport_georeference", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_measure_viewport_named =
             Native.lazy("tpdf_measure_viewport_named", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);

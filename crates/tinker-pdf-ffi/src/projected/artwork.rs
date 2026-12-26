@@ -986,7 +986,7 @@ pub unsafe extern "C" fn tpdf_three_d_scene_picture_free(
 /// `three_d::scene::Placed`.
 ///
 /// A model where it stands in the world.
-pub type TpdfThreeDScenePlaced = TpdfValue;
+pub type TpdfPlaced = TpdfValue;
 
 /// `three_d::scene::Placement`.
 ///

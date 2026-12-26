@@ -56,4 +56,13 @@ public sealed interface ContentPolicy extends Value {
             default -> throw BlockReader.unknown("ContentPolicy", arm);
         };
     }
+
+    /** The facade's default, to set the fields of. */
+    public static ContentPolicy defaults() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativePageAssembly.tpdf_content_policy_default, out);
+            return call.take(out, ContentPolicy::read);
+        }
+    }
 }

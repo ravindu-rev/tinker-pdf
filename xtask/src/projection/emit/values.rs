@@ -30,6 +30,21 @@ pub fn files(plan: &Plan) -> BTreeMap<String, String> {
     root.line("");
     root.line("pub use table::TYPES;");
     root.line("");
+    root.line("/// The owners of what a value of the facade's lends, each with the value's name.");
+    root.line("pub mod lend {");
+    for area in &plan.areas {
+        let twins = area.types.iter().map(|path| plan.of(path));
+        let twins: Vec<&str> = twins
+            .filter(|ty| ty.twin)
+            .map(|ty| ty.name.as_str())
+            .collect();
+        if !twins.is_empty() {
+            let twins = twins.join(", ");
+            root.line(&format!("pub use super::{}::{{{twins}}};", area.name));
+        }
+    }
+    root.line("}");
+    root.line("");
     root.line("/// The facade's default of the type numbered `of`, where it has one a host");
     root.line("/// may take.");
     root.line("#[must_use]");
@@ -153,6 +168,10 @@ fn write_type(ty: &Type, out: &mut Out) {
     }
     out.line("}");
     out.line("}");
+    if ty.twin {
+        out.line("");
+        write_twin(ty, out);
+    }
     // A value hands a share in whole, and no more than that.
     if ty.made && ty.hold != Hold::Shared {
         out.line("");
@@ -183,11 +202,85 @@ fn pattern(form: Form, fields: &[Field], names: &[String], open: bool) -> String
     }
 }
 
+/// The type that owns what a value lends, and lends the value out of it.
+fn write_twin(ty: &Type, out: &mut Out) {
+    let own = |field: &Field| field.twin.as_ref().map_or("()", |(own, _)| own).to_string();
+    let lent = |field: &Field| {
+        let (_, lent) = field.twin.as_ref()?;
+        Some(lent.replace("{}", &format!("a{}", field.place)))
+    };
+    let names = |fields: &[Field]| -> Vec<String> {
+        let each = fields.iter().map(|field| format!("a{}", field.place));
+        each.collect()
+    };
+    let lent = |fields: &[Field]| -> Vec<String> { fields.iter().filter_map(lent).collect() };
+    let owned = |fields: &[Field]| -> Vec<String> { fields.iter().map(own).collect() };
+    let (name, base) = (&ty.name, &ty.base);
+    out.line(&format!(
+        "/// Owns what a [`{name}`](tinker_pdf::{base}) lends."
+    ));
+    out.line("#[allow(missing_docs)]");
+    out.line("#[derive(Clone)]");
+    let mut arms = Vec::new();
+    match &ty.shape {
+        Shape::Struct(form, fields) => {
+            let body = pattern(*form, fields, &owned(fields), false);
+            let end = if *form == Form::Named { "" } else { ";" };
+            let body = body.replace(", ", ", pub ").replacen("{ ", "{ pub ", 1);
+            out.line(&format!("pub struct {name}<'a>{body}{end}"));
+            arms.push((String::new(), *form, fields));
+        }
+        Shape::Plain(all) | Shape::Arms(all) => {
+            out.line(&format!("pub enum {name}<'a> {{"));
+            for arm in all {
+                let body = pattern(arm.form, &arm.fields, &owned(&arm.fields), false);
+                out.line(&format!("{}{body},", arm.name));
+                arms.push((format!("::{}", arm.name), arm.form, &arm.fields));
+            }
+            out.line("}");
+        }
+        Shape::Wraps(_) | Shape::Object => {}
+    }
+    out.line("");
+    out.line(&format!("impl {name}<'_> {{"));
+    out.line(&format!("/// The [`{name}`](tinker_pdf::{base}) of them."));
+    out.line("#[must_use]");
+    out.line(&format!("pub fn lent(&self) -> tinker_pdf::{base}<'_> {{"));
+    let is_struct = matches!(ty.shape, Shape::Struct(..));
+    if !is_struct {
+        out.line("match self {");
+    }
+    for (arm, form, fields) in arms {
+        let from = pattern(form, fields, &names(fields), false);
+        let to = pattern(form, fields, &lent(fields), false);
+        if is_struct {
+            out.line(&format!("let {name}{from} = self;"));
+            out.line(&format!("tinker_pdf::{base}{to}"));
+        } else {
+            out.line(&format!(
+                "{name}{arm}{from} => tinker_pdf::{base}{arm}{to},"
+            ));
+        }
+    }
+    if !is_struct {
+        out.line("}");
+    }
+    out.line("}");
+    out.line("}");
+}
+
 fn write_make(ty: &Type, out: &mut Out) {
-    let rust = if ty.borrows && !ty.keeps && !ty.is_object() {
+    let rust = if ty.twin {
+        format!("{}<'a>", ty.name)
+    } else if ty.borrows && !ty.keeps && !ty.is_object() {
         format!("tinker_pdf::{}<'a>", ty.base)
     } else {
         ty.held()
+    };
+    let base = if ty.twin {
+        ty.name.clone()
+    } else {
+        format!("tinker_pdf::{}", ty.base)
     };
     let number = ty.number;
     out.line(&format!("impl<'a> Make<'a> for {rust} {{"));
@@ -258,7 +351,7 @@ fn write_make(ty: &Type, out: &mut Out) {
             } else {
                 let made: Vec<String> = fields.iter().map(make_field).collect();
                 let pattern = pattern(*form, fields, &made, false);
-                out.line(&format!("Ok(tinker_pdf::{}{pattern})", ty.base));
+                out.line(&format!("Ok({base}{pattern})"));
             }
         }
         Shape::Plain(arms) => {
@@ -304,7 +397,7 @@ fn write_make(ty: &Type, out: &mut Out) {
                     out.line("own");
                 } else {
                     let pattern = pattern(arm.form, &arm.fields, &made, false);
-                    out.line(&format!("tinker_pdf::{}::{}{pattern}", ty.base, arm.name));
+                    out.line(&format!("{base}::{}{pattern}", arm.name));
                 }
                 out.line("}");
             }

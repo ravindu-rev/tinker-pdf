@@ -4,8 +4,10 @@ package tinkerpdf
 #include <stdlib.h>
 #include "tinker_pdf.h"
 
-// The Go function in values_export.go.
+// The Go functions in values_export.go.
 TpdfValue *tinkerGoFunction(void *ctx, TpdfValue *args);
+TpdfValue *tinkerGoKept(void *ctx, TpdfValue *args);
+void tinkerGoLetGo(void *ctx);
 */
 import "C"
 
@@ -179,17 +181,50 @@ func (own *hostCall) ran(args *C.TpdfValue) (answer *C.TpdfValue) {
 			answer = nil
 		}
 	}()
+	return ranWith(own.run, args)
+}
+
+// keptCall is the context of a function of the caller's that the engine keeps,
+// which run is, and may call from any thread until it lets go of it. No panic
+// crosses into the engine, and nobody is there to go on with one: a function
+// that panics has answered nothing.
+func keptCall(run func(*blockReader) func(*blockWriter)) unsafe.Pointer {
+	ctx := C.malloc(C.size_t(unsafe.Sizeof(cgo.Handle(0))))
+	*(*cgo.Handle)(ctx) = cgo.NewHandle(run)
+	return ctx
+}
+
+func keptCallPointer() *[0]byte { return (*[0]byte)(C.tinkerGoKept) }
+
+func keptFreePointer() *[0]byte { return (*[0]byte)(C.tinkerGoLetGo) }
+
+func keptRan(ctx unsafe.Pointer, args *C.TpdfValue) (answer *C.TpdfValue) {
+	defer func() {
+		if recover() != nil {
+			answer = nil
+		}
+	}()
+	return ranWith((*(*cgo.Handle)(ctx)).Value().(func(*blockReader) func(*blockWriter)), args)
+}
+
+func keptLetGo(ctx unsafe.Pointer) {
+	(*(*cgo.Handle)(ctx)).Delete()
+	C.free(ctx)
+}
+
+// ranWith is what run answers to args, as the engine's own value.
+func ranWith(run func(*blockReader) func(*blockWriter), args *C.TpdfValue) *C.TpdfValue {
 	var buffer *C.TpdfBuffer
 	err := call(func() C.enum_TpdfStatus { return C.tpdf_value_encode(args, &buffer) })
 	if err != nil {
 		panic(err)
 	}
-	write := own.run(&blockReader{block: takeBuffer(buffer), value: args})
+	write := run(&blockReader{block: takeBuffer(buffer), value: args})
 	if write == nil {
 		return nil
 	}
 	c := new(crossing)
-	answer = c.value(write)
+	answer := c.value(write)
 	if c.err != nil {
 		c.free()
 		panic(c.err)

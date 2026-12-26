@@ -113,6 +113,9 @@ public final class Facade {
      */
     public static final long VISUAL_COMPARISON_FORMAT_VERSION = Integer.toUnsignedLong(Native.callInt(NativeRevisions.tpdf_visual_comparison_format_version));
 
+    /** How many bytes one page's annotation listing may copy out of the document. */
+    public static final long MAX_ANNOTATION_BYTES = Native.callLong(NativeAnnotations.tpdf_max_annotation_bytes);
+
     /** Describes this build. */
     public static BuildInfo buildInfo() {
         try (Crossing call = new Crossing()) {

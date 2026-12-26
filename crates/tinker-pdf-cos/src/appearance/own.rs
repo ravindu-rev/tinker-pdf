@@ -395,6 +395,13 @@ pub trait StandIns: Send + Sync {
     fn stand_in(&self, asked: &StandInAsked<'_>) -> Option<StandIn>;
 }
 
+/// A function that takes what [`StandIns::stand_in`] is asked is one.
+impl<F: Fn(&StandInAsked<'_>) -> Option<StandIn> + Send + Sync> StandIns for F {
+    fn stand_in(&self, asked: &StandInAsked<'_>) -> Option<StandIn> {
+        self(asked)
+    }
+}
+
 /// A face [`StandIns`] gave, under `name`.
 pub(super) fn stood_in(name: &[u8], face: &StandIn) -> Option<Rc<dyn Face>> {
     let mut own = Own::new(name, face.base_font.as_bytes(), face.program.clone())?;

@@ -14,7 +14,8 @@
 //! compiled in, so each item here brings the code behind it along.
 
 use std::any::Any;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 
 use js_sys::{Array, BigInt, Function, JsString, Number, Object, Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
@@ -118,19 +119,7 @@ impl Host {
         let Some(own) = own else {
             return T::default();
         };
-        let cx = Cx::new();
-        let run = || -> Result<T, JsValue> {
-            let args = object(Node::List(args(&cx)), self.args)?;
-            let answer = own.apply(&JsValue::UNDEFINED, &Array::from(&args))?;
-            // What a function answers that nothing is asked of is left.
-            let answer = if self.answer == "n" {
-                Node::Nothing
-            } else {
-                node(&answer, self.answer, self.name)?
-            };
-            made(&answer, self.name, &cx)
-        };
-        run().unwrap_or_else(|thrown| {
+        asked(&own, (self.name, self.args, self.answer), args).unwrap_or_else(|thrown| {
             HOSTS.with(|hosts| {
                 if let Some(Some((_, slot))) = hosts.borrow_mut().get_mut(self.at) {
                     *slot = Some(thrown);
@@ -160,6 +149,106 @@ impl Drop for Host {
             }
         });
     }
+}
+
+/// What the function `own` of the argument `name` answers when it is called
+/// with `args`, which letters say what they are and what that is.
+fn asked<T>(
+    own: &Function,
+    (name, args_are, answer_is): (&str, &str, &str),
+    args: impl FnOnce(&Cx) -> Vec<Node>,
+) -> Result<T, JsValue>
+where
+    T: for<'a> Make<'a>,
+{
+    let cx = Cx::new();
+    let args = object(Node::List(args(&cx)), args_are)?;
+    let answer = own.apply(&JsValue::UNDEFINED, &Array::from(&args))?;
+    // What a function answers that nothing is asked of is left.
+    let answer = if answer_is == "n" {
+        Node::Nothing
+    } else {
+        node(&answer, answer_is, name)?
+    };
+    made(&answer, name, &cx)
+}
+
+thread_local! {
+    /// The functions of the host's that the facade keeps, each under a number.
+    static KEEPS: RefCell<BTreeMap<u32, Function>> = const { RefCell::new(BTreeMap::new()) };
+    /// The next number.
+    static NEXT: Cell<u32> = const { Cell::new(0) };
+}
+
+/// A function of the host's that the facade keeps until it lets go of it.
+///
+/// The module has one thread, whose table has the function itself. Nobody is
+/// there to be thrown what it throws: that goes to the console, and it has
+/// answered nothing.
+pub struct Kept {
+    number: u32,
+    name: &'static str,
+    args: &'static str,
+    answer: &'static str,
+}
+
+/// The function of the argument `name`, which the call keeps.
+#[allow(dead_code)] // For the calls that keep one.
+pub fn kept(
+    own: &JsValue,
+    name: &'static str,
+    args: &'static str,
+    answer: &'static str,
+) -> Result<Kept, JsValue> {
+    let Some(own) = own.dyn_ref::<Function>().cloned() else {
+        let why = format!("{name}: a function belongs here, not {}", what(own));
+        return Err(error(&why));
+    };
+    let number = NEXT.with(|next| next.replace(next.get().wrapping_add(1)));
+    KEEPS.with(|keeps| keeps.borrow_mut().insert(number, own));
+    Ok(Kept {
+        number,
+        name,
+        args,
+        answer,
+    })
+}
+
+#[allow(dead_code)]
+impl Kept {
+    /// What it answers when it is called with `args`, and a `T`'s default where
+    /// it throws.
+    pub fn ask<T>(&self, args: impl FnOnce(&Cx) -> Vec<Node>) -> T
+    where
+        T: Default + for<'a> Make<'a>,
+    {
+        let own = KEEPS.with(|keeps| keeps.borrow().get(&self.number).cloned());
+        let Some(own) = own else {
+            return T::default();
+        };
+        asked(&own, (self.name, self.args, self.answer), args).unwrap_or_else(|thrown| {
+            show(&thrown);
+            T::default()
+        })
+    }
+}
+
+impl Drop for Kept {
+    fn drop(&mut self) {
+        // One that goes with the thread's own table has gone already.
+        let _ = KEEPS.try_with(|keeps| keeps.borrow_mut().remove(&self.number));
+    }
+}
+
+/// Writes what nobody is there to be thrown on the console, where there is one.
+fn show(thrown: &JsValue) {
+    let console = Reflect::get(&js_sys::global(), &JsValue::from_str("console"));
+    let error = console.and_then(|console| {
+        let error = Reflect::get(&console, &JsValue::from_str("error"))?;
+        error.dyn_into::<Function>()?.call1(&console, thrown)
+    });
+    // Without one there is nobody at all.
+    let _ = error;
 }
 
 /// The live object a class holds, for a call that reads it.
@@ -207,12 +296,26 @@ pub fn keep<H: Holds>(held: &H, of: u16, name: &str) -> Result<u32, JsValue>
 where
     H::Of: Clone + Send + 'static,
 {
-    let own = Live::new(of, lent(held, name)?.clone());
-    Ok(KEPT.with(|kept| {
+    Ok(put_by(Live::new(of, lent(held, name)?.clone())))
+}
+
+/// The same of an object without a clone, which goes into the value and is
+/// `held`'s no more.
+pub fn give_up<H: Holds>(held: &mut H, of: u16, name: &str) -> Result<u32, JsValue>
+where
+    H::Of: Send + 'static,
+{
+    let own = spent(held, name, "a value that has it")?;
+    Ok(put_by(Live::new(of, own)))
+}
+
+/// Puts an object by for the value being made, and says at which place.
+fn put_by(own: Live) -> u32 {
+    KEPT.with(|kept| {
         let mut kept = kept.borrow_mut();
         kept.push(own);
         kept.len() as u32
-    }))
+    })
 }
 
 /// The live object of the type `of` that `value` holds, if it holds one.
@@ -420,7 +523,22 @@ fn nodes(value: &JsValue, letters: &str) -> Result<Node, Mistake> {
                 _ if !value.is_object() || Array::is_array(value) => {
                     return Err(mistake(&format!("a {}", ty.name)));
                 }
-                Shape::Arms(_) => arm(&member("kind")).map_err(|m| m.inside("kind"))?,
+                Shape::Arms(_) => {
+                    let kind = member("kind");
+                    // An object of nothing is the facade's default, where it has one.
+                    let own = default_of_facade(number).filter(|_| {
+                        kind.is_undefined()
+                            && Object::keys(value.unchecked_ref::<Object>()).length() == 0
+                    });
+                    if let Some((arm, fields)) = own {
+                        return Ok(Node::Record {
+                            of: number,
+                            arm,
+                            fields,
+                        });
+                    }
+                    arm(&kind).map_err(|m| m.inside("kind"))?
+                }
                 Shape::Struct(_) => 0,
             };
             // A field left out is the facade's default, where it has one.
@@ -430,7 +548,7 @@ fn nodes(value: &JsValue, letters: &str) -> Result<Node, Mistake> {
                 let name = camel(field.name);
                 let own = member(&name);
                 if own.is_undefined() {
-                    let defaults = defaults.get_or_insert_with(|| default_fields(number));
+                    let defaults = defaults.get_or_insert_with(|| default_fields(number, arm));
                     if let Some(default) = defaults.get_mut(at) {
                         fields.push(std::mem::replace(default, Node::Nothing));
                         continue;
@@ -447,13 +565,19 @@ fn nodes(value: &JsValue, letters: &str) -> Result<Node, Mistake> {
     })
 }
 
-/// The fields of the facade's default of a type; none where it has no
-/// default.
-fn default_fields(number: u16) -> Vec<Node> {
-    match default_of(number, &Cx::new()) {
-        Some(Node::Record { fields, .. }) => fields,
-        _ => Vec::new(),
+/// The facade's default of a type, where it has one: its arm and its fields.
+fn default_of_facade(number: u16) -> Option<(u16, Vec<Node>)> {
+    match default_of(number, &Cx::new())? {
+        Node::Record { arm, fields, .. } => Some((arm, fields)),
+        _ => None,
     }
+}
+
+/// The fields of that default, where it is of the arm; none where there is no
+/// such default.
+fn default_fields(number: u16, arm: u16) -> Vec<Node> {
+    let own = default_of_facade(number).filter(|(own, _)| *own == arm);
+    own.map(|(_, fields)| fields).unwrap_or_default()
 }
 
 fn object(node: Node, letters: &str) -> Result<JsValue, JsValue> {

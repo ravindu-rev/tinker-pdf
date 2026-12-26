@@ -432,6 +432,12 @@ impl FdfObject {
         &self.document
     }
 
+    /// The same document, for a caller that keeps it.
+    #[must_use]
+    pub fn shared_document(&self) -> Arc<CosDocument> {
+        Arc::clone(&self.document)
+    }
+
     /// The value.
     #[must_use]
     pub fn value(&self) -> &Object {

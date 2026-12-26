@@ -2801,7 +2801,11 @@ What it does:
   [creation](creation.md)). A `shaping::Run` naming it in `colour` is written
   as its Type 3 glyphs: `write_run` shapes the run as any other, has the face
   add the procedure of each glyph the builder has none for, and writes it
-  through `colour_glyph_run`. A glyph's procedure is the first of
+  through `colour_glyph_run`. `colour_glyphs::write_texts` is all of it for a
+  face as the bytes of its file (`ColourProgram`, which has the palette and the
+  strike): it registers the face, writes each `ColourText` with its size and its
+  place, and has the warnings of the face
+  (`texts_by_a_faces_bytes_are_what_its_runs_write`). A glyph's procedure is the first of
   [the design](../design/colour-fonts.md)'s tables that describes it, in font
   units. `ColourFace::at(&FontInstance)` draws the face's colour glyphs at an
   instance of its design space, the coordinates FT-05 normalizes for

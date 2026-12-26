@@ -2103,6 +2103,24 @@ pub fn measure_scale_slope(
     )
 }
 
+/// Which way the axes that are measured along run in it, by the order of its box's
+/// corners.
+#[wasm_bindgen(js_name = measureViewportAxes, unchecked_return_type = "Axes")]
+pub fn measure_viewport_axes(
+    #[wasm_bindgen(js_name = measureViewport, unchecked_param_type = "MeasureViewport")]
+    measure_viewport: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let measure_viewport = crossing::node(measure_viewport, "#643;", "measureViewport")?;
+    let measure_viewport: tinker_pdf::measure::Viewport =
+        crossing::made(&measure_viewport, "measureViewport", &cx)?;
+    crossing::give(
+        tinker_pdf::measure::Viewport::axes(&measure_viewport),
+        "#629;",
+        &cx,
+    )
+}
+
 /// Whether the point (`x`, `y`) of default user space lies in the box, its
 /// edges included.
 #[wasm_bindgen(js_name = measureViewportContains, unchecked_return_type = "boolean")]
@@ -2123,6 +2141,24 @@ pub fn measure_viewport_contains(
     crossing::give(
         tinker_pdf::measure::Viewport::contains(&measure_viewport, x, y),
         "b",
+        &cx,
+    )
+}
+
+/// The map this viewport is a window onto, laid on the page.
+#[wasm_bindgen(js_name = measureViewportGeoreference, unchecked_return_type = "PdfGeoreference")]
+pub fn measure_viewport_georeference(
+    #[wasm_bindgen(js_name = measureViewport, unchecked_param_type = "MeasureViewport")]
+    measure_viewport: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let measure_viewport = crossing::node(measure_viewport, "#643;", "measureViewport")?;
+    let measure_viewport: tinker_pdf::measure::Viewport =
+        crossing::made(&measure_viewport, "measureViewport", &cx)?;
+    crossing::give(
+        tinker_pdf::measure::Viewport::georeference(&measure_viewport)
+            .map_err(|error| crossing::refused(error, "#604;", &cx))?,
+        "#606;",
         &cx,
     )
 }

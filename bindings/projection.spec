@@ -464,3 +464,247 @@ leave three_d::ArtworkRendering SU-12.36
 leave three_d::scene::Palette::find_mut refused
 leave three_d::scene::Staged::draw refused
 script artwork
+
+trait ResourceProvider fn
+trait StandIns fn
+methods FromHtml DocumentBuilder
+methods typeset::SetText DocumentBuilder
+made typeset::TextStyle of fonts size
+made pagination::RecordedStyle new fonts size
+generic form_data::ButtonLooks T=form_data::FdfObject
+generic form_data::ButtonLooks T=form_data::FdfNamedPage form_data::ButtonPageLooks
+generic HtmlBox::lay_out_with R=HostResources
+generic HtmlBox::lay_out_tree_with R=HostResources
+generic DocumentBuilder::from_html_with R=HostResources
+generic DocumentBuilder::from_html_tree_with R=HostResources
+generic DocumentBuilder::from_markdown_with R=HostResources
+generic layout_api::Layout::pages_with R=HostResources
+generic layout_api::Layout::in_box_with R=HostResources
+generic layout_api::Layout::add_all T=layout_api::Block
+generic layout_api::Division::add_all T=layout_api::Block
+generic layout_api::Item::add_all T=layout_api::Block
+generic layout_api::Cell::add_all T=layout_api::Block
+generic layout_api::Paragraph::add_all T=layout_api::Inline
+generic layout_api::Span::add_all T=layout_api::Inline
+generic layout_api::Row::new T=layout_api::Cell
+generic layout_api::Table::columns T=layout_api::Column
+generic layout_api::List::items T=layout_api::Item
+generic standalone::DataUrls R=HostResources
+name layout_api::Image LayoutImage
+name layout_api::Inline LayoutInline
+name layout_api::Item LayoutItem
+name layout_api::Line LayoutLine
+name layout_api::Paragraph LayoutParagraph
+from layout_api::Inline text layout_api::Span layout_api::Image
+from layout_api::Block text layout_api::Inline layout_api::Span layout_api::Paragraph layout_api::Division layout_api::Image layout_api::Break layout_api::List layout_api::Table
+from layout_api::Item layout_api::Block
+from layout_api::Cell layout_api::Block
+name Action PdfAction
+function spelling::Dictionary
+name media::Monitor MediaMonitor
+name media::Fit MediaFit
+generic media::Asked T=media::WindowAnchor media::AskedAnchor
+object media::RichMedia
+generic form_actions::FieldSelection::among R=CosDocument
+generic media::Asked T=String media::AskedText
+generic media::Asked T=media::MediaOffset media::AskedOffset
+generic media::Asked T=[i64;2] media::AskedSize
+generic media::Asked T=i64 media::AskedNumber
+generic media::Asked T=f64 media::AskedPart
+generic media::Asked T=bool media::AskedFlag
+generic media::Asked T=Option<f64> media::AskedTimes
+generic media::Asked T=[f64;3] media::AskedColour
+generic media::Asked T=media::Fit media::AskedFit
+generic media::Asked T=media::PlayDuration media::AskedDuration
+generic media::Asked T=media::PlayWindow media::AskedWindow
+generic media::Asked T=media::Monitor media::AskedMonitor
+generic media::Chosen T=media::RichMediaConfiguration media::ChosenConfiguration
+generic media::Chosen T=media::RichMediaView media::ChosenView
+generic media::Asked T=media::WindowPosition media::AskedPosition
+generic media::Asked T=media::Offscreen media::AskedOffscreen
+generic media::Asked T=media::Resizing media::AskedResizing
+generic media::Asked T=media::LanguageTexts media::AskedTexts
+
+area builder_text
+step SU-12.3
+cross PageBuilder::glyphs PageBuilder::text_pieces PageBuilder::text_pieces_stated
+cross DocumentBuilder::add_cid_font DocumentBuilder::glyph_run DocumentBuilder::add_embedded_font_at
+cross DocumentBuilder::add_cid_font_at FontInstance::* FontCoordinate::* ColourGlyph
+cross DocumentBuilder::add_colour_font DocumentBuilder::add_colour_glyph DocumentBuilder::colour_glyph_run
+cross DocumentBuilder::has_colour_glyph DocumentBuilder::decide_glyph_text DocumentBuilder::glyph_run_stated
+cross DocumentBuilder::colour_glyph_run_stated Glyph PieceText PlacedGlyph StatedGlyphs TextPiece
+cross colour_glyphs::* shaping::* DocumentBuilder::text_font DocumentBuilder::simple_text_font
+cross DocumentBuilder::cjk_font CjkFont::* CjkFontError::* DocumentBuilder::draw_on
+cross DocumentBuilder::glyph_readings DocumentBuilder::write_stated GlyphReading typeset::*
+script builder-text
+
+area annotations
+step SU-12.7
+cross DocumentEditor::import_page DocumentEditor::keep_pages DocumentEditor::part_page
+cross DocumentEditor::flatten_annotations DocumentEditor::add_annotation DocumentEditor::add_uri_link
+cross DocumentEditor::link_regions Page::annotation_list AnnotationList::* MAX_ANNOTATION_BYTES
+cross Page::annotations DocumentEditor::add_image_stamp DocumentEditor::add_popup_window
+cross DocumentEditor::set_stand_ins StandIn StandInAsked StandIns BlendMode::from_name
+cross DocumentEditor::add_annotation_stated DocumentEditor::text_version annotate::*
+cross DocumentEditor::update_annotation DocumentEditor::annotation_object DocumentEditor::remove_annotation
+cross DocumentEditor::unfit_tie DocumentEditor::unfit_change DocumentEditor::tie
+cross DocumentEditor::set_link_target DocumentEditor::has_named_destination
+cross DocumentEditor::refresh_annotations DocumentEditor::redraw_annotation
+cross DocumentEditor::set_annotation_appearance DocumentEditor::remove_annotation_appearance
+cross DocumentEditor::remove_annotations Page::annotations_from DocumentEditor::leave_files
+cross DocumentEditor::flatten FlattenPolicy::* FlattenUsage Flattened KeptAnnotation WhyKept
+cross DocumentEditor::page_of_annotation
+leave annotate::AnnotateError SU-12.70
+leave annotate::Fault SU-12.70
+# What those say with.
+cross DisplayList Page::display_list TurnedBox::*
+cross Annotation::* AnnotationKind::* AnnotationPayload::* AppearanceKind::* Border::*
+leave Annotation SU-12.70
+leave AnnotationKind SU-12.70
+leave AnnotationPayload SU-12.70
+leave AnnotationPayload::of SU-12.70
+leave AppearanceKind SU-12.70
+leave Border SU-12.70
+leave Annotation::callout_mut refused
+leave Annotation::endings_mut refused
+leave Annotation::open_mut refused
+leave Annotation::path_mut refused
+leave Annotation::quads_mut refused
+leave Annotation::strokes_mut refused
+leave Annotation::vertices_mut refused
+script annotations
+
+area forms
+step SU-12.8
+cross DocumentEditor::reset_form DocumentEditor::set_field_values DocumentEditor::set_calculated_values
+cross AddFieldError Document::calculation_order Document::form_fields DocumentEditor::add_field
+cross DocumentEditor::add_fields AddFieldRejection DocumentEditor::unique_field_name
+cross DocumentEditor::fields_within DocumentEditor::recalculate_under DocumentEditor::set_field_value Field::*
+cross FieldKind FieldValue::* NewField::* NewFieldKind FieldLook::* FieldBorder::* FieldBorderStyle
+cross ButtonFace::* CaptionPlace::* ChoiceOption::* field_flags::* DocumentEditor::select_options
+cross DocumentEditor::fill_rich_text Document::field_look Document::button_face DocumentEditor::field_look
+cross DocumentEditor::button_face form_data::FieldData form_data::FormData::from_fields
+cross form_data::FormDataError form_data::FormDataWarning form_data::MAX_FORM_DATA_BYTES
+cross form_data::XFDF_NAMESPACE form_data::apply form_data::read_fdf form_data::read_xfdf Keystroke::*
+cross DisplayString::* FieldScripts::* form_data::FdfFile::* form_data::FdfMatch form_data::FdfField::*
+cross form_data::FdfOption::* form_data::ButtonLooks::* form_data::FdfScripts::* form_data::FdfNamedFile::*
+cross form_data::FdfData::* form_data::FdfObject::* form_data::AppliedFdf::* form_data::FdfRejection
+cross form_data::UnfitEntry::* form_data::FdfEntry form_data::FdfPage::* form_data::FdfTemplate::*
+cross form_data::FdfNamedPage::* form_data::AddedPage::* form_data::AddedTemplate::*
+cross form_data::UnplacedPage::* form_data::PagePlace form_data::PageError FieldEvent::* FlagChange::*
+cross IconFit::* form_detect::* Page::detected_fields DocumentEditor::fields DocumentEditor::formatted_value
+cross DocumentEditor::keystroke DocumentEditor::recalculate Recalculation RadioButton WidgetDefect
+leave form_data::FdfObject::document refused
+# What those say with.
+cross SkippedWidget form_data::FormData
+script forms
+
+area save_options
+step SU-12.9
+cross DocumentEditor::check_save DocumentEditor::check_decrypt DocumentEditor::note_encrypted_source
+cross DocumentBuilder::holds_encrypted SaveRefusal::* DocumentEditor::set_viewer_preferences AppendError
+cross AppendOptions Appended::* Document::viewer_preferences DocumentEditor::save_update Duplex
+cross EnforcedPreference NonFullScreenPageMode PrintScaling ReadingDirection ViewerPreferences::* write::*
+cross Patch::* PatchFallback::*
+leave write::ContentOutcome SU-12.60
+leave write::ContentPolicy SU-12.60
+leave write::ContentReport SU-12.60
+leave write::ExternalFile SU-12.60
+leave write::ExternalFiles SU-12.60
+leave write::ExternalRefusal SU-12.60
+leave write::ExternalReport SU-12.60
+leave write::ExternalStreams SU-12.60
+leave write::FilterReport SU-12.60
+leave write::InternalisedStream SU-12.60
+leave write::KeptStream SU-12.60
+leave write::KeptStreamReason SU-12.60
+leave write::LeftExternal SU-12.60
+leave write::MinifiedStream SU-12.60
+leave write::Standard14Outcome SU-12.60
+leave write::Standard14Programs SU-12.60
+leave write::Type1Programs SU-12.60
+cross SubsetOutcome::removed SubsetOutcome::report
+script save-options
+
+area openers
+step SU-12.18
+cross Document::open_with Document::sniff FromHtml::* Document::open_markdown fb2::* HtmlBox::* HtmlBoxError
+cross HtmlError HtmlReport::* HtmlTree::* HtmlNode HtmlTreeError LaidHtml::* OpenOptions::* PageBox::*
+cross Standalone markdown::* standalone::* Document::open_streaming_with
+leave LaidHtml::elements refused
+leave standalone::TranslationDefect SU-12.42
+# What those say with.
+cross PlacedElement
+script openers
+
+area page_marks
+step SU-12.56
+cross toc::* pagination::* bates::* watermark::* DocumentEditor::import_pages
+cross DocumentEditor::shift_page_labels
+leave pagination::PageSet SU-12.60
+leave pagination::Parity SU-12.60
+# What those say with.
+cross Artwork::*
+script page-marks
+
+area content
+step SU-12.62
+cross content_filter::* clean::* outline_text::* recolour::* trim::*
+leave content_filter::ContentEdits::* refused
+leave content_filter::ContentFilter refused
+leave content_filter::ContentOperation::* refused
+leave content_filter::ContentState::* refused
+leave content_filter::Pass::* refused
+leave content_filter::Place::* refused
+leave content_filter::page refused
+# What those say with.
+cross Paint
+script content
+
+area host_resources
+step SU-12.65
+cross epub::ocf::Ocf::host epub::ocf::Ocf::with_host HostResources::* ResourceProvider epub::route_with
+cross DocumentEditor::external_streams DocumentEditor::external_specification
+cross DocumentEditor::check_internalise DocumentEditor::internalise_stream layout_api::*
+leave layout_api::Layout::stream_table refused
+leave layout_api::Layout::stream_table_with refused
+leave layout_api::TableStream::* refused
+cross ResourceName::as_str
+script host-resources
+
+area actions
+step SU-12.64
+cross form_actions::* Action::subtype Document::actions_of Document::action_chain DocumentEditor::perform
+cross DocumentEditor::reset_fields form_batch::*
+leave form_actions::Sender refused
+leave form_actions::submission refused
+# What those say with.
+cross Action
+script actions
+
+area review
+step SU-12.69
+cross review::* form_data::AnnotationData::* form_data::AnnotationExport form_data::AnnotationImport
+cross form_data::AnnotationRefusal form_data::ExchangedAnnotation form_data::ExportedAnnotations
+cross form_data::ImportOutcome form_data::ImportedAnnotation form_data::KnownAnnotations
+cross form_data::RefusedAnnotation form_data::export_annotations form_data::import_annotations
+cross form_data::read_fdf_annotations form_data::read_fdf_annotations_with_password
+script review
+
+area spelling
+step SU-12.75
+cross rich_text::* spelling::*
+# What those say with.
+cross AnnotationText
+script spelling
+
+area media
+step SU-12.76
+cross media::* Page::media Document::media Document::rendition Document::renditions Document::sound
+cross Document::rich_media
+script media
+
+area commands
+step SU-12.41
+cross CommandKind::*
+script commands

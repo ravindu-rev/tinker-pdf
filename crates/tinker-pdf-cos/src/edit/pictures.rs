@@ -120,6 +120,10 @@ impl DocumentEditor {
     /// Returns false, changing nothing, where that does, for a page without an area, and
     /// where something of the page has not arrived (`docs/design/streaming-open.md`, *An
     /// edit*).
+    ///
+    /// Plumbing, hidden as [`DocumentEditor::record_copy`] is and for its reason:
+    /// the facade's `annotate::set_appearance` gives it the page it takes.
+    #[doc(hidden)]
     pub fn set_annotation_drawing(
         &mut self,
         r: ObjRef,

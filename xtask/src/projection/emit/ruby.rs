@@ -90,7 +90,12 @@ fn word(name: &str) -> String {
 
 /// An enum's constant.
 pub fn constant(name: &str) -> String {
-    snake(name).to_uppercase()
+    let name = snake(name).to_uppercase();
+    // Words Ruby keeps for itself, with an underscore after them.
+    match name.as_str() {
+        "BEGIN" | "END" => format!("{name}_"),
+        _ => name,
+    }
 }
 
 fn comment(before: &str, doc: &[String], otherwise: &str, out: &mut Out) {
@@ -362,14 +367,22 @@ fn write_constant(before: &str, constant: &Constant, plan: &Plan, out: &mut Out)
 }
 
 /// How an argument is handed over.
-fn hand(own: &str, name: &str, is: &Is, plan: &Plan) -> Vec<String> {
+fn hand(own: &str, name: &str, (is, how): (&Is, Taken), plan: &Plan) -> Vec<String> {
     if let Is::Function(args, answer) = is {
         let args = letters(&Is::Tuple(args.clone()), plan);
         let answer = letters(answer, plan);
-        return vec![
-            "HostCall::FUNCTION".to_string(),
-            format!("call.host({own}, '{args}', '{answer}', '{name}')"),
-        ];
+        return if how == Taken::Kept {
+            vec![
+                "KeptCall::FUNCTION".to_string(),
+                format!("KeptCall.keep({own}, '{args}', '{answer}', '{name}')"),
+                "KeptCall::FREE".to_string(),
+            ]
+        } else {
+            vec![
+                "HostCall::FUNCTION".to_string(),
+                format!("call.host({own}, '{args}', '{answer}', '{name}')"),
+            ]
+        };
     }
     let (inner, optional) = match is {
         Is::Option(inner) => (&**inner, true),
@@ -444,12 +457,13 @@ fn method(before: &str, call: &Call, owner: Option<&Type>, plan: &Plan, out: &mu
         if is_enum {
             parameters.push("arm".to_string());
         }
-        handed.extend(hand(own, &name, &is, plan));
+        handed.extend(hand(own, &name, (&is, Taken::Made), plan));
     }
     for arg in &call.args {
         let own = word(&arg.name);
         // The last function a call takes may be its block.
-        let is_block = arg.taken == Taken::Called && std::ptr::eq(arg, last);
+        let is_function = matches!(arg.taken, Taken::Called | Taken::Kept);
+        let is_block = is_function && std::ptr::eq(arg, last);
         let left_out = if matches!(arg.is, Is::Option(_)) || is_block {
             " = nil"
         } else {
@@ -465,7 +479,7 @@ fn method(before: &str, call: &Call, owner: Option<&Type>, plan: &Plan, out: &mu
                 "{own} = Parallelism::Serial.new if {own}.is_a?(Parallelism)"
             ));
         }
-        handed.extend(hand(&own, &arg.name, &arg.is, plan));
+        handed.extend(hand(&own, &arg.name, (&arg.is, arg.taken), plan));
     }
     // A null byte may stand inside a text.
     let with_length = || {
@@ -572,7 +586,11 @@ fn native(area: &Area, plan: &Plan, out: &mut Out) {
                 c::Kind::Size => format!("size_t {name}"),
                 c::Kind::Text => format!("const char *{name}"),
                 c::Kind::Bytes => format!("const uint8_t *{name}"),
-                c::Kind::Handle(_) | c::Kind::Changed(_) | c::Kind::Function | c::Kind::Context => {
+                c::Kind::Handle(_)
+                | c::Kind::Changed(_)
+                | c::Kind::Function
+                | c::Kind::Context
+                | c::Kind::Free => {
                     format!("void *{name}")
                 }
                 c::Kind::OutNumber(number) => format!("{} *{name}", number_of(number)),

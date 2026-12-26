@@ -27,6 +27,31 @@ public record RenderMode(RenderStyle style, java.util.List<Double> edgeColour, j
         w.real(crease);
     }
 
+    /** The same with another {@link #style}. */
+    public RenderMode withStyle(RenderStyle style) {
+        return new RenderMode(style, edgeColour, faceColour, opacity, crease);
+    }
+
+    /** The same with another {@link #edgeColour}. */
+    public RenderMode withEdgeColour(java.util.List<Double> edgeColour) {
+        return new RenderMode(style, edgeColour, faceColour, opacity, crease);
+    }
+
+    /** The same with another {@link #faceColour}. */
+    public RenderMode withFaceColour(java.util.List<Double> faceColour) {
+        return new RenderMode(style, edgeColour, faceColour, opacity, crease);
+    }
+
+    /** The same with another {@link #opacity}. */
+    public RenderMode withOpacity(double opacity) {
+        return new RenderMode(style, edgeColour, faceColour, opacity, crease);
+    }
+
+    /** The same with another {@link #crease}. */
+    public RenderMode withCrease(double crease) {
+        return new RenderMode(style, edgeColour, faceColour, opacity, crease);
+    }
+
     /**
      * A style with what ISO 32000-1 Table 307 has where nothing is stated:
      * black edges, faces in the background's colour or half opaque, and

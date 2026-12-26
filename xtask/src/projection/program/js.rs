@@ -71,11 +71,12 @@ impl JavaScript<'_> {
             What::None => "undefined".to_string(),
             What::Some(one) => self.expr(one),
             What::List(parts) | What::Tuple(parts) => format!("[{}]", all(parts)),
-            What::Struct(_, set, _) => {
-                let set: Vec<String> = set
+            What::Struct(_, set, rest) => {
+                let from = rest.of().map(|one| format!("...{}", self.expr(one)));
+                let set = set
                     .iter()
-                    .map(|(field, one)| format!("{}: {}", camel(&field.name), self.expr(one)))
-                    .collect();
+                    .map(|(field, one)| format!("{}: {}", camel(&field.name), self.expr(one)));
+                let set: Vec<String> = from.into_iter().chain(set).collect();
                 if set.is_empty() {
                     return "{}".to_string();
                 }

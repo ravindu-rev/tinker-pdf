@@ -491,6 +491,16 @@ public abstract partial record OutlineMode : IValue
     /// <param name="First">What the item of the document they are put into is called.</param>
     public sealed record PerDocument(string First) : OutlineMode;
 
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static OutlineMode Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_outline_mode_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadOutlineMode);
+        }
+    }
+
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 

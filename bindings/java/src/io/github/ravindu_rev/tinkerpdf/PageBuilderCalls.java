@@ -154,4 +154,44 @@ abstract class PageBuilderCalls extends Held {
             return out.get(Native.INT, 0) != 0;
         }
     }
+
+    /**
+     * Draws glyphs **by index** with a composite font registered with
+     * <code>DocumentBuilder::add_cid_font</code>.
+     */
+    public boolean glyphs(byte[] font, double size, double x, double y, java.util.List<Glyph> glyphs) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeBuilderText.tpdf_page_builder_glyphs, call.lend(this), call.bytes(font), Crossing.length(font), size, x, y, call.value(w -> { w.list(glyphs, (x0, v0) -> w.value(v0)); }), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Writes several pieces of text on one baseline, each in its own font
+     * and at its own position, as **one** text object (9.4).
+     */
+    public boolean textPieces(double size, double y, Tuple2<Double, Double> spacing, java.util.List<TextPiece> pieces) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeBuilderText.tpdf_page_builder_text_pieces, call.lend(this), size, y, call.value(w -> { w.parts(2); w.real(spacing.v0()); w.real(spacing.v1()); }), call.value(w -> { w.list(pieces, (x0, v0) -> w.value(v0)); }), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * <code>PageBuilder::text_pieces</code>, each piece <code>stated</code> names, by its place
+     * among <code>pieces</code>, drawn inside <code>/Span &lt;&lt;/ActualText …&gt;&gt; BDC … EMC</code> in
+     * the one text object (14.9.4), its text a text string of the version
+     * this document declares: what a reader reads for the piece in place of
+     * what its codes or glyphs give back. With none this is <code>text_pieces</code>,
+     * byte for byte.
+     */
+    public boolean textPiecesStated(double size, double y, Tuple2<Double, Double> spacing, java.util.List<TextPiece> pieces, java.util.List<Tuple2<Long, String>> stated) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeBuilderText.tpdf_page_builder_text_pieces_stated, call.lend(this), size, y, call.value(w -> { w.parts(2); w.real(spacing.v0()); w.real(spacing.v1()); }), call.value(w -> { w.list(pieces, (x0, v0) -> w.value(v0)); }), call.value(w -> { w.list(stated, (x0, v0) -> { w.parts(2); w.unsigned(v0.v0()); w.text(v0.v1()); }); }), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
 }

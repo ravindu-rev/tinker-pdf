@@ -6,20 +6,71 @@
 use std::collections::BTreeMap;
 
 use super::read::{Call, Kind, Surface, Type};
-use super::spec::{Generic, Spec};
+use super::spec::{Generic, Spec, FUNCTION, TEXT};
 use super::types::{Name, Reader, Ty};
 use crate::coverage::Source;
 
 /// What stands for each parameter.
 type Args = BTreeMap<String, Ty>;
 
+/// Makes the calls of the trait `of` those of the type `ty`, which has them by
+/// it.
+fn belongs(surface: &mut Surface, of: &str, ty: &str) -> Result<(), String> {
+    if !matches!(surface.types.get(of), Some(own) if matches!(own.kind, Kind::Trait)) {
+        return Err(format!("the facade has no trait `{of}`"));
+    }
+    if !surface.types.contains_key(ty) {
+        return Err(format!("the facade has no `{ty}`"));
+    }
+    let path = |path: &str| Name::Facade(path.to_string());
+    let own = Ty::Path {
+        name: path(ty),
+        args: Vec::new(),
+    };
+    let is_self = |one: &Ty| matches!(one, Ty::Path { name, .. } if *name == path(of));
+    let replaced = |one: &Ty| is_self(one).then(|| own.clone());
+    for mut call in surface.asked.remove(of).unwrap_or_default() {
+        // It is an item of the trait's, and called on the type.
+        call.path = format!("{ty}::{}", call.name);
+        call.by = call.owner.replace(ty.to_string());
+        for (_, arg) in &mut call.args {
+            *arg = arg.with(&replaced);
+        }
+        call.answer = call.answer.with(&replaced);
+        surface.calls.insert(call.path.clone(), call);
+    }
+    // It is no type a host has anything of.
+    surface.types.remove(of);
+    Ok(())
+}
+
 /// `surface` with every item `spec` calls generic replaced by what it is of
 /// the types said, and every other trait's name by what holds an object of it.
 ///
 /// The second part is each line of the spec that names nothing.
 pub fn instantiated(surface: &Surface, spec: &Spec) -> (Surface, Vec<String>) {
-    let mut out = surface.clone();
+    let mut whole = surface.clone();
     let mut problems = Vec::new();
+    for (of, ty) in &spec.methods {
+        if let Err(why) = belongs(&mut whole, of, ty) {
+            problems.push(format!("`methods {of} {ty}`: {why}"));
+        }
+    }
+    // What a host's function is has no type there.
+    for of in &spec.functions {
+        if whole.types.remove(of).is_none() {
+            problems.push(format!("`function {of}`: the facade has no `{of}`"));
+        }
+    }
+    // What is one of a trait, or is made into a type, is a type itself.
+    for (of, own) in spec.traits.iter().chain(&spec.froms) {
+        let mut own = own.iter().filter(|one| *one != FUNCTION && *one != TEXT);
+        if let Some(one) = own.find(|one| !whole.types.contains_key(*one)) {
+            problems.push(format!("`{of}`: the facade has no `{one}` to be one"));
+        }
+    }
+    let surface = &whole;
+    let mut out = surface.clone();
     // Each instance of a generic type, by the type and what it is of.
     let mut known: Vec<(String, Vec<Ty>, String)> = Vec::new();
     for generic in &spec.generics {

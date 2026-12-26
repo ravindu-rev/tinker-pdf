@@ -102,7 +102,7 @@ public abstract partial record ImageColorSpace : IValue
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 
     /// <summary>Components in one *sample* of this space.</summary>
-    public uint ComponentsValue()
+    public uint GetComponents()
     {
         using var call = new Crossing();
         Native.Check(Native.tpdf_image_color_space_components(call.Value(w => Codec.Write(w, this)), out var answer));

@@ -439,6 +439,22 @@ pub unsafe extern "C" fn tpdf_value_free(value: *mut TpdfValue) {
     }
 }
 
+/// Another value of the same data, freed with [`tpdf_value_free`], with a copy
+/// of each live object in it: null where one has none, as an editor has not, or
+/// was taken out of the value.
+///
+/// # Safety
+///
+/// As [`tpdf_value_kind`].
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_value_copy(value: *const TpdfValue) -> *mut TpdfValue {
+    let own = match unsafe { value.as_ref() } {
+        Some(value) => value.0.copy(),
+        None => Some(Node::Nothing),
+    };
+    own.map_or(std::ptr::null_mut(), new_value)
+}
+
 // ---- one block ----------------------------------------------------------------
 
 /// The value in one block of bytes, whose form

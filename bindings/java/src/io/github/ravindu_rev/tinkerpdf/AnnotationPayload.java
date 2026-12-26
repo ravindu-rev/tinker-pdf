@@ -444,4 +444,27 @@ public sealed interface AnnotationPayload extends Value {
             return call.take(out, AnnotationPayload::read);
         }
     }
+
+    /** Whether the entries the family's table marks **required** are here. */
+    default Boolean carriesRequired() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment has = call.out(Native.INT);
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAnnotations.tpdf_annotation_payload_carries_required, call.value(this::write), has, out);
+            return has.get(Native.INT, 0) == 0 ? null : (Boolean) (out.get(Native.INT, 0) != 0);
+        }
+    }
+
+    /**
+     * Which 12.5.6 family this is, as the clause names it — the key the
+     * census counts by.
+     */
+    default String family() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeAnnotations.tpdf_annotation_payload_family, call.value(this::write), out, outLength);
+            return Native.takeText(out, outLength);
+        }
+    }
 }

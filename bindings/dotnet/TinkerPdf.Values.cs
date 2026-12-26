@@ -254,6 +254,55 @@ internal sealed class HostCall
     }
 }
 
+/// <summary>
+/// A function of the caller's that the engine keeps, and may call from any
+/// thread until it lets go of it.
+/// </summary>
+/// <remarks>
+/// No exception crosses into the engine, and nobody is there to be thrown one:
+/// a function that throws has answered nothing.
+/// </remarks>
+internal static class KeptCall
+{
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate IntPtr Callback(IntPtr ctx, IntPtr args);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void FreeCallback(IntPtr ctx);
+
+    // Held for the life of the process, as the engine calls through them.
+    private static readonly Callback RanOf = Ran;
+    private static readonly FreeCallback FreeOf = LetGo;
+
+    internal static readonly IntPtr Pointer = Marshal.GetFunctionPointerForDelegate(RanOf);
+    internal static readonly IntPtr Free = Marshal.GetFunctionPointerForDelegate(FreeOf);
+
+    /// <summary>The context of <paramref name="own"/>, which <paramref name="run"/>
+    /// calls: the engine's with the call it is handed to.</summary>
+    internal static IntPtr Context(Delegate own, Func<BlockReader, Action<BlockWriter>?> run)
+    {
+        ArgumentNullException.ThrowIfNull(own);
+        return GCHandle.ToIntPtr(GCHandle.Alloc(run));
+    }
+
+    private static IntPtr Ran(IntPtr ctx, IntPtr args)
+    {
+        try
+        {
+            var run = (Func<BlockReader, Action<BlockWriter>?>)GCHandle.FromIntPtr(ctx).Target!;
+            Native.Check(Native.tpdf_value_encode(args, out var buffer));
+            var write = run(new BlockReader(Buffers.Take(buffer), args));
+            return write is null ? IntPtr.Zero : Crossing.Made(write);
+        }
+        catch (Exception)
+        {
+            return IntPtr.Zero;
+        }
+    }
+
+    private static void LetGo(IntPtr ctx) => GCHandle.FromIntPtr(ctx).Free();
+}
+
 /// <summary>A call that takes the live object at a place out of a value.</summary>
 internal delegate int TakeObject(IntPtr value, uint place, out IntPtr handle);
 

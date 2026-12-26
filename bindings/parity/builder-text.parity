@@ -1,0 +1,43 @@
+# Text set in fonts that a document is given: a line, a box, a glyph at a time,
+# without a program, and in colour.
+let program = @crates/tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf
+let serif = typeset::TextFont::new(program)
+let kanji = CjkFont::new("HeiseiMin-W3", CharacterCollection { registry: "Adobe", ordering: "Japan1", supplement: 7 }).with_serifs()
+let style = typeset::TextStyle::new(serif, 12).or(typeset::TextFont::cjk(kanji))
+let builder = build()
+let page = begin(builder, 300, 300)
+let line = builder.set_text(page, style, 20, 250, "A line of \xE6\x97\xA5\xE6\x9C\xAC")!
+show line.width()
+let paragraph = builder.set_text_box(page, style, [20, 100, 120, 240], Alignment::Justify, "Words enough that they go on past the end of a line, and of another.")!
+let first = paragraph.lines()[0]
+show first.range()
+show line.draw(builder, page, [1, 0, 0, 1, 150, 200])
+show style.fill_from("one two three", 4, 30, 12, Alignment::Left).overflow()
+fails typeset::TextFont::new(b"no font")
+fails CjkFont::new("Name", CharacterCollection { registry: "Adobe", ordering: "Nowhere1", supplement: 0 })
+
+# Glyphs by their numbers, and what a run of them reads as.
+show builder.text_font(b"Serif", program)
+show builder.simple_text_font(b"Serif", program, [Glyph { id: 36, text: "A" }])
+show builder.add_embedded_font_at(b"E", b"Serif", program, FontInstance::default())
+show builder.add_cid_font(b"C", b"Serif", program)
+show builder.add_cid_font_at(b"D", b"Serif", program, FontInstance::default())
+show builder.decide_glyph_text(b"C", 36, "Aleph")
+show builder.glyph_readings(b"C", [Glyph { id: 36, text: "A" }, Glyph { id: 37, text: "B" }])
+show page.glyphs(b"C", 12, 20, 60, [Glyph { id: 36, text: "A" }, Glyph { id: 37, text: "B" }])
+show page.text_pieces(12, 40, (1, 0), [TextPiece { font: b"C", x: 20, text: PieceText::Glyphs([Glyph { id: 36, text: "A" }]) }])
+show page.text_pieces_stated(12, 20, (0, 0), [TextPiece { font: b"C", x: 20, text: PieceText::Glyphs([Glyph { id: 36, text: "A" }]) }], [(0, "one")])
+show shaping::at_instance(program, FontInstance::default())
+fails typeset::TextFont::at(program, 3, FontInstance::Named(2))
+
+# A letter in two colours, out of a font's own tables and drawn by hand.
+let colours = @testdata/formats/colour.ttf
+let written = colour_glyphs::write_texts(builder, colour_glyphs::ColourProgram { resource: b"T", name: b"Two", program: colours, instance: none, palette: colour_glyphs::PaletteChoice::Index(1), strike: colour_glyphs::StrikeChoice::Largest }, [colour_glyphs::ColourText { text: "A A", direction: typeset::BaseDirection::LeftToRight, size: 40, matrix: [1, 0, 0, 1, 150, 40] }])!
+show written
+show builder.draw_on(page, written.contents[0])
+show builder.add_colour_font(b"H", b"Hand", 1000)
+show builder.add_colour_glyph(b"H", ColourGlyph { id: 7, advance: 500, bbox: [0, 0, 400, 400], content: b"1 0 0 rg 0 0 400 400 re f" })
+show builder.has_colour_glyph(b"H", 7)
+rest
+do push(builder, page)
+show finish(builder)

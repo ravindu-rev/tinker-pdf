@@ -10,6 +10,7 @@
 //! strings it is made of, and a reader's warning as its arm's name beside the
 //! key or element it did not read and the field it met it in.
 
+use crate::editing;
 use js_sys::{Array, Object, Reflect};
 use wasm_bindgen::prelude::*;
 
@@ -144,7 +145,7 @@ impl PdfFormData {
     /// Appends one field: `"none"` takes no strings, `"text"` and `"state"`
     /// one each, `"many"` any number.
     #[wasm_bindgen(js_name = addField)]
-    pub fn add_field(
+    pub fn put_field(
         &mut self,
         name: String,
         kind: &str,
@@ -231,18 +232,18 @@ impl Default for PdfFormData {
 
 impl PdfEditor {
     /// `DocumentEditor::add_field` with the field built from its parts.
-    fn add_field(
+    fn put_field(
         &mut self,
         name: String,
         kind: NewFieldKind,
         flags: i64,
         font_size: f64,
     ) -> Result<Vec<u32>, JsError> {
+        let own = editing::changed(&mut self.inner)?;
         let mut spec = NewField::new(name, kind);
         spec.flags = flags;
         spec.font_size = font_size;
-        self.inner
-            .add_field(&spec)
+        own.add_field(&spec)
             .map(|r| vec![r.num, u32::from(r.gen)])
             .map_err(|e| refused("addField", &e.to_string()))
     }
@@ -276,7 +277,7 @@ impl PdfEditor {
             value,
             max_len,
         };
-        self.add_field(name, kind, flags, font_size)
+        self.put_field(name, kind, flags, font_size)
     }
 
     /// Creates a check box (12.7.4.2.3) whose on state is `exportValue`,
@@ -302,7 +303,7 @@ impl PdfEditor {
             export: export_value,
             checked,
         };
-        self.add_field(name, kind, flags, font_size)
+        self.put_field(name, kind, flags, font_size)
     }
 
     /// Creates a radio group (12.7.4.2.4): one field and one widget per
@@ -321,7 +322,7 @@ impl PdfEditor {
             buttons: buttons.into_iter().map(|button| button.inner).collect(),
             selected,
         };
-        self.add_field(name, kind, flags, font_size)
+        self.put_field(name, kind, flags, font_size)
     }
 
     /// Creates a choice field (12.7.4.4): a combo box when `combo`, a list
@@ -352,7 +353,7 @@ impl PdfEditor {
             editable,
             value,
         };
-        self.add_field(name, kind, flags, font_size)
+        self.put_field(name, kind, flags, font_size)
     }
 
     /// Imports form data: every field with a value, all of them or none
@@ -364,7 +365,8 @@ impl PdfEditor {
         &mut self,
         data: &PdfFormData,
     ) -> Result<Vec<PdfSkippedWidget>, JsError> {
-        match form_data::apply(&mut self.inner, &data.inner) {
+        let own = editing::changed(&mut self.inner)?;
+        match form_data::apply(own, &data.inner) {
             Ok(skipped) => Ok(skipped
                 .into_iter()
                 .map(|inner| PdfSkippedWidget { inner })

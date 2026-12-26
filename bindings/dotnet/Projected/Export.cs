@@ -102,7 +102,7 @@ public abstract partial record ExportBlock : IValue
     /// is was inferred. <c>None</c> for a page's start and for a list or a table,
     /// whose own blocks each have theirs.
     /// </summary>
-    public Provenance? ProvenanceValue()
+    public Provenance? GetProvenance()
     {
         using var call = new Crossing();
         Native.Check(Native.tpdf_export_block_provenance(call.Value(w => Codec.Write(w, this)), out var answer));
@@ -212,7 +212,7 @@ public abstract partial record ExportWarning : IValue
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 
     /// <summary>The page it is about, from 0.</summary>
-    public uint PageValue()
+    public uint GetPage()
     {
         using var call = new Crossing();
         Native.Check(Native.tpdf_export_warning_page(call.Value(w => Codec.Write(w, this)), out var answer));

@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use super::super::plan::{camel, pascal, Arm, Call, Constant, Field, Is, Plan, Shape, Side, Type};
+use super::super::plan::{
+    camel, pascal, Arm, Call, Constant, Field, Is, Plan, Shape, Side, Taken, Type,
+};
 use super::super::read::Receiver;
 use super::{c, said, Out, GENERATED};
 
@@ -737,12 +739,17 @@ fn write_arm(ty: &Type, arm: &Arm, plan: &Plan, out: &mut Out) {
 
 /// What an argument is handed over as: the lines before the call, and what
 /// stands in it.
-fn hand(name: &str, is: &Is, plan: &Plan) -> (Vec<String>, Vec<String>) {
+fn hand(name: &str, (is, how): (&Is, Taken), plan: &Plan) -> (Vec<String>, Vec<String>) {
     if let Is::Function(args, answer) = is {
         let each: Vec<String> = args.iter().map(|one| read(one, plan)).collect();
         let made = format!("{name}({})", each.join(", "));
+        let (door, pointers) = if how == Taken::Kept {
+            ("keptCall", ["keptCallPointer()", "keptFreePointer()"])
+        } else {
+            ("c.host", ["hostCallPointer()", ""])
+        };
         let mut lines = vec![
-            format!("c_{name} := c.host(func(r *blockReader) func(*blockWriter) {{"),
+            format!("c_{name} := {door}(func(r *blockReader) func(*blockWriter) {{"),
             format!("\tr.parts({})", args.len()),
         ];
         if **answer == Is::Nothing {
@@ -754,10 +761,14 @@ fn hand(name: &str, is: &Is, plan: &Plan) -> (Vec<String>, Vec<String>) {
             lines.push(format!("\treturn func(w *blockWriter) {{ {write} }}"));
         }
         lines.push("})".to_string());
-        return (
-            lines,
-            vec!["hostCallPointer()".to_string(), format!("c_{name}")],
+        let mut given = vec![pointers[0].to_string(), format!("c_{name}")];
+        given.extend(
+            pointers[1..]
+                .iter()
+                .filter(|own| !own.is_empty())
+                .map(ToString::to_string),
         );
+        return (lines, given);
     }
     let (inner, optional) = match is {
         Is::Option(inner) => (&**inner, true),
@@ -841,18 +852,29 @@ fn hand(name: &str, is: &Is, plan: &Plan) -> (Vec<String>, Vec<String>) {
 /// interface has none but its arms': a function takes one.
 pub fn function(call: &Call, plan: &Plan) -> (String, bool) {
     let own = pascal(&call.on(Side::Go));
+    // A package has one name for a function and a type, an arm's among them.
+    let free = |name: String| {
+        let is = |ty: &Type| {
+            let own = type_name(ty);
+            let of_arm = name.strip_prefix(own.as_str());
+            let is_arm = |arm: &Arm| of_arm == Some(arm.name.as_str());
+            name == own || matches!(&ty.shape, Shape::Arms(arms) if arms.iter().any(is_arm))
+        };
+        if plan.types.values().any(is) {
+            format!("Get{name}")
+        } else {
+            name
+        }
+    };
     let Some(ty) = call.owner.as_ref().map(|owner| plan.of(owner)) else {
         let module: String = call.module.iter().map(|segment| pascal(segment)).collect();
-        let name = format!("{module}{own}");
-        // A package has one name for a function and a type.
-        let is_type = plan.types.values().any(|ty| type_name(ty) == name);
-        return (if is_type { format!("Get{name}") } else { name }, false);
+        return (free(format!("{module}{own}")), false);
     };
     let is_method = call.receiver != Receiver::None && !matches!(ty.shape, Shape::Arms(_));
     if is_method {
         (own, true)
     } else {
-        (format!("{}{own}", type_name(ty)), false)
+        (free(format!("{}{own}", type_name(ty))), false)
     }
 }
 
@@ -872,14 +894,14 @@ fn write_call(call: &Call, plan: &Plan, out: &mut Out) {
         }
     }
     if let (Some(ty), true) = (owner, call.receiver != Receiver::None) {
-        let (before, own) = hand("v", &Is::Type(ty.path.clone()), plan);
+        let (before, own) = hand("v", (&Is::Type(ty.path.clone()), Taken::Made), plan);
         lines.extend(before);
         handed.extend(own);
     }
     for arg in &call.args {
         let own = word(&arg.name);
         parameters.push(format!("{own} {}", of(&arg.is, plan)));
-        let (before, given) = hand(&own, &arg.is, plan);
+        let (before, given) = hand(&own, (&arg.is, arg.taken), plan);
         lines.extend(before);
         handed.extend(given);
     }

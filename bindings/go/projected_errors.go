@@ -14,6 +14,12 @@ func readError(r *blockReader) any {
 		return readCalcError(r)
 	case 20:
 		return readArm[DocumentError](r, 20)
+	case 24:
+		return readArm[FillError](r, 24)
+	case 25:
+		return readFillRejection(r)
+	case 37:
+		return readPageLabelError(r)
 	case 46:
 		return readArm[ScriptError](r, 46)
 	case 51:
@@ -136,6 +142,58 @@ func readError(r *blockReader) any {
 		return readArm[SceneError](r, 801)
 	case 829:
 		return readThumbnailError(r)
+	case 849:
+		return readAddFieldError(r)
+	case 850:
+		return readAddFieldRejection(r)
+	case 853:
+		return readAppendError(r)
+	case 861:
+		return readArm[CjkFontError](r, 861)
+	case 886:
+		return readHtmlBoxError(r)
+	case 887:
+		return readArm[HtmlError](r, 887)
+	case 891:
+		return readArm[HtmlTreeError](r, 891)
+	case 912:
+		return readSaveRefusal(r)
+	case 945:
+		return readContentFilterFilterError(r)
+	case 976:
+		return readSubmitError(r)
+	case 981:
+		return readExportError(r)
+	case 986:
+		return readFormBatchImportError(r)
+	case 987:
+		return readJoinError(r)
+	case 1011:
+		return readFdfRejection(r)
+	case 1016:
+		return readFormDataError(r)
+	case 1045:
+		return readLayoutError(r)
+	case 1128:
+		return readSoundError(r)
+	case 1141:
+		return readPaginationError(r)
+	case 1144:
+		return readTokenError(r)
+	case 1155:
+		return readMigrateError(r)
+	case 1167:
+		return readSummaryError(r)
+	case 1169:
+		return readArm[RichTextError](r, 1169)
+	case 1181:
+		return readTocError(r)
+	case 1195:
+		return readTextFontError(r)
+	case 1202:
+		return readWatermarkError(r)
+	case 1205:
+		return readArm[InternaliseError](r, 1205)
 	}
 	return nil
 }

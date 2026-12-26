@@ -23,6 +23,21 @@ public record DisplayUnits(LinearUnit linear, AreaUnit area, AngularUnit angular
         w.arm(600, angular);
     }
 
+    /** The same with another {@link #linear}. */
+    public DisplayUnits withLinear(LinearUnit linear) {
+        return new DisplayUnits(linear, area, angular);
+    }
+
+    /** The same with another {@link #area}. */
+    public DisplayUnits withArea(AreaUnit area) {
+        return new DisplayUnits(linear, area, angular);
+    }
+
+    /** The same with another {@link #angular}. */
+    public DisplayUnits withAngular(AngularUnit angular) {
+        return new DisplayUnits(linear, area, angular);
+    }
+
     /** Distances in <code>linear</code>, areas in <code>area</code> and angles in <code>angular</code>. */
     public static DisplayUnits new_(LinearUnit linear, AreaUnit area, AngularUnit angular) {
         try (Crossing call = new Crossing()) {

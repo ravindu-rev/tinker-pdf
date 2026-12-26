@@ -14,6 +14,7 @@ use crate::epub::parts::{Refused, Stream};
 use crate::epub::read::{NoResources, Resources};
 use crate::epub::xhtml::Dom;
 use crate::epub::Limits;
+use crate::host_resources::HostResources;
 use crate::html::{error_of, sheet_of, HtmlError, HtmlReport, PageBox};
 use crate::standalone::DataUrls;
 
@@ -147,6 +148,8 @@ pub enum NotStreamed {
         /// What it asks by: a selector such as `:nth-last-child()`, or a counter.
         asked: &'static str,
     },
+    /// There is no table: none was begun ([`HeldTableStream::begin`]), or it is finished.
+    NotBegun,
 }
 
 impl fmt::Display for NotStreamed {
@@ -170,6 +173,7 @@ impl fmt::Display for NotStreamed {
                     "the style sheet asks by `{asked}` for rows that are still to come"
                 )
             }
+            NotStreamed::NotBegun => f.write_str("no table is begun"),
         }
     }
 }
@@ -273,6 +277,44 @@ impl From<Failure> for LayoutError {
 pub struct TableStream<'b> {
     builder: &'b mut DocumentBuilder,
     resources: Option<&'b mut (dyn Resources + 'b)>,
+    rows: Rows,
+}
+
+/// A [`TableStream`] that has its builder for its own until it gives that back: for a caller
+/// that cannot lend one for as long as rows come, as none in another language can.
+///
+/// It writes one table after the other, each begun with the layout that is over it.
+///
+/// ```
+/// use tinker_pdf::layout_api::{HeldTableStream, Layout, Row, Table};
+/// use tinker_pdf::{Document, DocumentBuilder, PageBox};
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let mut stream = HeldTableStream::new(DocumentBuilder::new());
+/// stream.begin(Layout::new(), Table::new(), PageBox::new(300.0, 200.0))?;
+/// for number in 1..=50u32 {
+///     stream.row(Row::new([number.to_string(), (number * number).to_string()]))?;
+/// }
+/// let report = stream.finish()?;
+/// let document = Document::open(stream.into_builder().finish())?;
+/// assert_eq!(document.page_count() as usize, report.pages());
+/// # Ok(())
+/// # }
+/// ```
+pub struct HeldTableStream {
+    builder: DocumentBuilder,
+    resources: Option<HostResources>,
+    rows: Option<Rows>,
+}
+
+/// What a table is written to, and who answers for what a layout's files are not.
+struct To<'r> {
+    builder: &'r mut DocumentBuilder,
+    resources: &'r mut (dyn Resources + 'r),
+}
+
+/// A table whose rows come one after the other, as far as it is not written.
+struct Rows {
     parts: Stream,
     page: PageBox,
     /// All that is before the table.
@@ -296,11 +338,16 @@ pub struct TableStream<'b> {
 
 impl fmt::Debug for TableStream<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let held: usize = self.groups.iter().map(|group| group.rows.len()).sum();
-        f.debug_struct("TableStream")
-            .field("done", &self.done)
-            .field("held", &held)
-            .finish_non_exhaustive()
+        self.rows.told_as("TableStream", f)
+    }
+}
+
+impl fmt::Debug for HeldTableStream {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.rows {
+            Some(rows) => rows.told_as("HeldTableStream", f),
+            None => f.debug_struct("HeldTableStream").finish_non_exhaustive(),
+        }
     }
 }
 
@@ -392,49 +439,27 @@ impl<'b> TableStream<'b> {
         builder: &'b mut DocumentBuilder,
         mut resources: Option<&'b mut (dyn Resources + 'b)>,
     ) -> Result<TableStream<'b>, LayoutError> {
-        let (around, rows, goes_on) = table.apart();
-        let groups = elements_of(rows).into_iter().map(Group::of);
-        let groups = groups.collect::<Result<Vec<Group>, LayoutError>>()?;
-        let mut constant = weight_of_head(&around.head)?;
-        for steps in [&layout.inside, &around.over, &around.under] {
-            constant += weight_of(steps)?;
-        }
-        // Its style sheets and its faces, which are read once.
-        let (tree, files, _) = tree_of(&layout, &around, &[], None)?;
         let mut nobody = NoResources;
-        let mut beside = Beside {
-            files,
+        let mut to = To {
+            builder: &mut *builder,
             resources: answering(&mut resources, &mut nobody),
         };
-        let parts = Stream::begin(
-            &mut DataUrls(&mut beside),
-            builder,
-            &tree,
-            &sheet_of(&layout.stylesheet, page).0,
-            &Limits::DEFAULT,
-        );
-        let parts = parts.map_err(error_of)?;
-        if let Some(title) = tree.title().filter(|_| !builder.has_info(b"Title")) {
-            builder.set_info(b"Title", &title);
-        }
-        let mut stream = TableStream {
+        let rows = Rows::begin(layout, table, page, &mut to)?;
+        Ok(TableStream {
             builder,
             resources,
-            parts,
-            page,
-            layout,
-            around,
-            below: Vec::new(),
-            new: constant + groups.iter().map(Group::weight).sum::<usize>(),
-            groups,
-            goes_on,
-            done: 0,
-            constant,
-            again: 0,
-            failure: None,
+            rows,
+        })
+    }
+
+    /// What `does` does with the table and what it is written to.
+    fn with<T>(&mut self, does: impl FnOnce(&mut Rows, &mut To<'_>) -> T) -> T {
+        let mut nobody = NoResources;
+        let mut to = To {
+            builder: &mut *self.builder,
+            resources: answering(&mut self.resources, &mut nobody),
         };
-        stream.go_on()?;
-        Ok(stream)
+        does(&mut self.rows, &mut to)
     }
 
     /// Gives it its next row, which is of the group that the last one is of
@@ -447,17 +472,7 @@ impl<'b> TableStream<'b> {
     /// [`LayoutError::Table`] for this row or one before it, [`LayoutError::Html`], and
     /// [`LayoutError::Sink`] where what the document is written to took no more.
     pub fn row(&mut self, row: Row) -> Result<(), LayoutError> {
-        self.is_going()?;
-        let row = Held::of(row.element)?;
-        self.new += row.weight;
-        if !self.goes_on {
-            self.groups.push(Group::of(Element::new("tbody"))?);
-            self.goes_on = true;
-        }
-        if let Some(last) = self.groups.last_mut() {
-            last.rows.push(row);
-        }
-        self.go_on()
+        self.with(|rows, to| rows.row(row, to))
     }
 
     /// Gives it each of `rows`, as [`TableStream::row`] does.
@@ -488,17 +503,12 @@ impl<'b> TableStream<'b> {
     ///
     /// Those of [`TableStream::group`].
     pub fn begin_group(&mut self, group: RowGroup) -> Result<(), LayoutError> {
-        self.is_going()?;
-        let group = Group::of(group.element)?;
-        self.new += group.weight();
-        self.groups.push(group);
-        self.goes_on = true;
-        self.go_on()
+        self.with(|rows, to| rows.begin_group(group, to))
     }
 
     /// Ends the group that is begun: the next row is of none.
     pub fn end_group(&mut self) {
-        self.goes_on = false;
+        self.rows.goes_on = false;
     }
 
     /// Has `more` be under the table, after what is there. It is held until the end.
@@ -508,11 +518,7 @@ impl<'b> TableStream<'b> {
     /// [`LayoutError::Style`], where `more` has it: then it is not there. The others tell again
     /// what [`TableStream::row`] did.
     pub fn below(&mut self, more: impl Into<Block>) -> Result<(), LayoutError> {
-        self.is_going()?;
-        let more = more.into().0;
-        weight_of(&more)?;
-        self.below.extend(more);
-        Ok(())
+        self.rows.below(more.into(), self.builder)
     }
 
     /// Lays out what is left, which is all of a table that has had few rows, with what is
@@ -522,18 +528,258 @@ impl<'b> TableStream<'b> {
     ///
     /// Those of [`TableStream::row`] but [`LayoutError::Style`].
     pub fn finish(mut self) -> Result<HtmlReport, LayoutError> {
-        self.is_going()?;
-        self.lay_out(false)?;
+        self.with(|rows, to| rows.end(to))?;
+        Ok(self.rows.report())
+    }
+}
+
+impl HeldTableStream {
+    /// One that writes to `builder`, which may have pages already.
+    #[must_use]
+    pub fn new(builder: DocumentBuilder) -> HeldTableStream {
+        HeldTableStream {
+            builder,
+            resources: None,
+            rows: None,
+        }
+    }
+
+    /// The same, with `resources` answering as in [`Layout::stream_table_with`].
+    #[must_use]
+    pub fn with_resources(mut self, resources: HostResources) -> HeldTableStream {
+        self.resources = Some(resources);
+        self
+    }
+
+    /// Begins a table, as [`Layout::stream_table`] does. One that is not finished is broken
+    /// off, as a [`TableStream`] that is dropped is.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Layout::stream_table`]: then there is no table.
+    pub fn begin(
+        &mut self,
+        layout: Layout,
+        table: Table,
+        page: PageBox,
+    ) -> Result<(), LayoutError> {
+        self.rows = None;
+        let mut nobody = NoResources;
+        let mut to = self.to(&mut nobody).0;
+        let rows = Rows::begin(layout, table, page, &mut to)?;
+        self.rows = Some(rows);
+        Ok(())
+    }
+
+    /// What it is written to, and the table.
+    fn to<'r>(&'r mut self, nobody: &'r mut NoResources) -> (To<'r>, Option<&'r mut Rows>) {
+        let to = To {
+            builder: &mut self.builder,
+            resources: match &mut self.resources {
+                Some(resources) => resources,
+                None => nobody,
+            },
+        };
+        (to, self.rows.as_mut())
+    }
+
+    /// What `does` does with the table and what it is written to.
+    fn with<T>(
+        &mut self,
+        does: impl FnOnce(&mut Rows, &mut To<'_>) -> Result<T, LayoutError>,
+    ) -> Result<T, LayoutError> {
+        let mut nobody = NoResources;
+        let (mut to, rows) = self.to(&mut nobody);
+        let rows = rows.ok_or(LayoutError::Table {
+            row: None,
+            why: NotStreamed::NotBegun,
+        })?;
+        does(rows, &mut to)
+    }
+
+    /// [`TableStream::row`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`TableStream::row`], and [`NotStreamed::NotBegun`] where there is no table.
+    pub fn row(&mut self, row: Row) -> Result<(), LayoutError> {
+        self.with(|rows, to| rows.row(row, to))
+    }
+
+    /// [`TableStream::rows`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`HeldTableStream::row`], at the first row that has one: none after it is
+    /// taken.
+    pub fn rows(&mut self, rows: impl IntoIterator<Item = Row>) -> Result<(), LayoutError> {
+        rows.into_iter().try_for_each(|row| self.row(row))
+    }
+
+    /// [`TableStream::group`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`TableStream::group`], and [`NotStreamed::NotBegun`] where there is no table.
+    pub fn group(&mut self, group: RowGroup) -> Result<(), LayoutError> {
+        self.begin_group(group)?;
+        self.end_group();
+        Ok(())
+    }
+
+    /// [`TableStream::begin_group`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`HeldTableStream::group`].
+    pub fn begin_group(&mut self, group: RowGroup) -> Result<(), LayoutError> {
+        self.with(|rows, to| rows.begin_group(group, to))
+    }
+
+    /// [`TableStream::end_group`].
+    pub fn end_group(&mut self) {
+        if let Some(rows) = &mut self.rows {
+            rows.goes_on = false;
+        }
+    }
+
+    /// [`TableStream::below`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`TableStream::below`], and [`NotStreamed::NotBegun`] where there is no table.
+    pub fn below(&mut self, more: impl Into<Block>) -> Result<(), LayoutError> {
+        self.with(|rows, to| rows.below(more.into(), to.builder))
+    }
+
+    /// [`TableStream::finish`]. Another table may be begun after it.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`TableStream::finish`], and [`NotStreamed::NotBegun`] where there is no table.
+    pub fn finish(&mut self) -> Result<HtmlReport, LayoutError> {
+        self.with(|rows, to| rows.end(to))?;
+        let rows = self.rows.take();
+        rows.map(Rows::report).ok_or(LayoutError::Table {
+            row: None,
+            why: NotStreamed::NotBegun,
+        })
+    }
+
+    /// The builder, with the pages that are written: all of a table that is finished, and of
+    /// one that is not those that are full.
+    #[must_use]
+    pub fn into_builder(self) -> DocumentBuilder {
+        self.builder
+    }
+}
+
+impl Rows {
+    /// Says how much there is of it, in a debug form of what has it.
+    fn told_as(&self, name: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let held: usize = self.groups.iter().map(|group| group.rows.len()).sum();
+        f.debug_struct(name)
+            .field("done", &self.done)
+            .field("held", &held)
+            .finish_non_exhaustive()
+    }
+
+    fn begin(
+        layout: Layout,
+        table: Table,
+        page: PageBox,
+        to: &mut To<'_>,
+    ) -> Result<Rows, LayoutError> {
+        let (around, rows, goes_on) = table.apart();
+        let groups = elements_of(rows).into_iter().map(Group::of);
+        let groups = groups.collect::<Result<Vec<Group>, LayoutError>>()?;
+        let mut constant = weight_of_head(&around.head)?;
+        for steps in [&layout.inside, &around.over, &around.under] {
+            constant += weight_of(steps)?;
+        }
+        // Its style sheets and its faces, which are read once.
+        let (tree, files, _) = tree_of(&layout, &around, &[], None)?;
+        let mut beside = Beside {
+            files,
+            resources: &mut *to.resources,
+        };
+        let parts = Stream::begin(
+            &mut DataUrls(&mut beside),
+            to.builder,
+            &tree,
+            &sheet_of(&layout.stylesheet, page).0,
+            &Limits::DEFAULT,
+        );
+        let parts = parts.map_err(error_of)?;
+        if let Some(title) = tree.title().filter(|_| !to.builder.has_info(b"Title")) {
+            to.builder.set_info(b"Title", &title);
+        }
+        let mut stream = Rows {
+            parts,
+            page,
+            layout,
+            around,
+            below: Vec::new(),
+            new: constant + groups.iter().map(Group::weight).sum::<usize>(),
+            groups,
+            goes_on,
+            done: 0,
+            constant,
+            again: 0,
+            failure: None,
+        };
+        stream.go_on(to)?;
+        Ok(stream)
+    }
+
+    fn row(&mut self, row: Row, to: &mut To<'_>) -> Result<(), LayoutError> {
+        self.is_going(to.builder)?;
+        let row = Held::of(row.element)?;
+        self.new += row.weight;
+        if !self.goes_on {
+            self.groups.push(Group::of(Element::new("tbody"))?);
+            self.goes_on = true;
+        }
+        if let Some(last) = self.groups.last_mut() {
+            last.rows.push(row);
+        }
+        self.go_on(to)
+    }
+
+    fn begin_group(&mut self, group: RowGroup, to: &mut To<'_>) -> Result<(), LayoutError> {
+        self.is_going(to.builder)?;
+        let group = Group::of(group.element)?;
+        self.new += group.weight();
+        self.groups.push(group);
+        self.goes_on = true;
+        self.go_on(to)
+    }
+
+    fn below(&mut self, more: Block, builder: &DocumentBuilder) -> Result<(), LayoutError> {
+        self.is_going(builder)?;
+        weight_of(&more.0)?;
+        self.below.extend(more.0);
+        Ok(())
+    }
+
+    /// Lays out what is left.
+    fn end(&mut self, to: &mut To<'_>) -> Result<(), LayoutError> {
+        self.is_going(to.builder)?;
+        self.lay_out(false, to)
+    }
+
+    /// What laying all of it out came to.
+    fn report(self) -> HtmlReport {
         let (sheet, unusable) = sheet_of(&self.layout.stylesheet, self.page);
         let (pages, mut warnings, cost) = self.parts.report();
         warnings.splice(0..0, unusable);
-        Ok(HtmlReport::of(pages, warnings, cost, &sheet))
+        HtmlReport::of(pages, warnings, cost, &sheet)
     }
 
     /// Tells again of what ended the table, if something did.
-    fn is_going(&mut self) -> Result<(), LayoutError> {
+    fn is_going(&mut self, builder: &DocumentBuilder) -> Result<(), LayoutError> {
         if self.failure.is_none() {
-            self.failure = self.builder.sink_error().map(Failure::Sink);
+            self.failure = builder.sink_error().map(Failure::Sink);
         }
         match self.failure {
             Some(failure) => Err(failure.into()),
@@ -543,27 +789,24 @@ impl<'b> TableStream<'b> {
 
     /// Lays out what there is once there is as much more of it as there is to be laid out
     /// again: so what all of it costs grows with what is given, however much is held.
-    fn go_on(&mut self) -> Result<(), LayoutError> {
+    fn go_on(&mut self, to: &mut To<'_>) -> Result<(), LayoutError> {
         match self.new >= self.again.max(FEW) {
-            true => self.lay_out(true),
-            false => self.is_going(),
+            true => self.lay_out(true, to),
+            false => self.is_going(to.builder),
         }
     }
 
     /// Lays out what there is, and lets go of the rows that are done.
-    fn lay_out(&mut self, goes_on: bool) -> Result<(), LayoutError> {
+    fn lay_out(&mut self, goes_on: bool, to: &mut To<'_>) -> Result<(), LayoutError> {
         let below = (!goes_on).then_some(&self.below[..]);
         let (tree, files, table) = tree_of(&self.layout, &self.around, &self.groups, below)?;
-        let mut nobody = NoResources;
         let mut beside = Beside {
             files,
-            resources: answering(&mut self.resources, &mut nobody),
+            resources: &mut *to.resources,
         };
         let mut resources = DataUrls(&mut beside);
-        let builder = &mut *self.builder;
-        let laid = self
-            .parts
-            .part(&mut resources, builder, tree, table, goes_on);
+        let parts = &mut self.parts;
+        let laid = parts.part(&mut resources, to.builder, tree, table, goes_on);
         match laid {
             Ok((groups, rows)) => {
                 let groups = self.groups.drain(..groups);
@@ -576,7 +819,7 @@ impl<'b> TableStream<'b> {
         }
         self.again = self.constant + self.groups.iter().map(Group::weight).sum::<usize>();
         self.new = 0;
-        self.is_going()
+        self.is_going(to.builder)
     }
 
     /// Why a part was refused, as its caller is told.

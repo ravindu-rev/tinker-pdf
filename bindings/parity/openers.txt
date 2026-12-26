@@ -1,0 +1,65 @@
+2
+<5682:62b26ce9ef3a2ee8>
+352.0{"a/picture.png"}
+[338.16{"", 430.2}]
+<6234:8419eb0283fa8903>
+<2632:e893194bb79cf348>
+352.0{"picture.png"}
+<5988:3c54541845bd7be0>
+"<p>a</p>\x0a<ul>\x0a<li>b</li>\x0a<li>c</li>\x0a</ul>\x0a"
+["<?xml version=\x221.0\x22 encoding=\x22utf-8\x22?>\x0a<html xmlns=\x22http://www.w3.org/1999/xhtml\x22><head><title></title></head><body>\x0a<p>a &lt;b&gt;c</p>\x0a</body></html>\x0a", [[433.1, 1]]]
+"<?xml version=\x221.0\x22 encoding=\x22utf-8\x22?>\x0a<html xmlns=\x22http://www.w3.org/1999/xhtml\x22><head><title>A Short Story</title></head><body>\x0a\x0a<div class=\x22body\x22>\x0a<div class=\x22title\x22><p>A Short Story</p></div>\x0a<div class=\x22section\x22>\x0a<div class=\x22title\x22><p>The Beginning</p></div>\x0a<p>It began with <em>one</em> step<a href=\x22#n1\x22 class=\x22note\x22>[1]</a>.</p>\x0a<p class=\x22empty-line\x22>\xc2\xa0</p>\x0a<p>It ended with another.</p>\x0a</div>\x0a</div>\x... <733:51dd2226f27f7215>
+none
+none
+none
+none
+none
+[object 888, object 888, object 888, object 888, object 888]
+"li"
+object 888
+"first"
+"one"
+none
+none
+[object 888, object 888, object 888, object 888]
+["the selector cannot be read", 891.5]
+["an element cannot be put inside itself", 891.2]
+none
+<1960:10d43fdf5aacb282>
+<1960:10d43fdf5aacb282>
+[905.0{"html", none, [], [[r0000000000000000, r402d47ae147ae148, r4064000000000000, r40527ae147ae147b]]}, 905.0{"body", none, [], [[r4018000000000000, r402d47ae147ae148, r4063400000000000, r40527ae147ae147b]]}, 905.0{"h1", "top", [["id", "top"]], [[r4018000000000000, r40468f5c28f5c28f, r4063400000000000, r40527ae147ae147b]]}, 905.0{"p", none, [], [[r4018000000000000, r402d47ae147ae148, r4063400000000000, r403d0a3d70a3d70a]]}]
+[r4034000000000000, r4059000000000000]
+none
+r3ff0000000000000
+[905.0{"html", none, [], [[r0000000000000000, r404bcc49ba5e3540, r4064000000000000, r4055000000000000]]}, 905.0{"body", none, [], [[r4018000000000000, r404bcc49ba5e3540, r4063400000000000, r4055000000000000]]}, 905.0{"img", none, [["src", "picture.png"]], [[r4018000000000000, r404e000000000000, r4045000000000000, r4055000000000000]]}]
+[r0000000000000000, r0000000000000000, r0000000000000000, r0000000000000000]
+["HTML cannot be put in a box with this rect", 886.0{"rect"}]
+<2396:f9bff69a62344b98>
+917.0{}
+917.3{363.1}
+<1:af63fc4c860222ec>
+<3:fa2fe219a07442eb>
+true
+352.1{"https://example.com/picture.png"}
+[object 34]
+[object 34, object 34, object 34]
+["not opened without a repair: 42: startxref-missing", 80.4{96.0{42, none, 53.46{}}}]
+[object 34, object 34, object 34]
+object 889
+397.0{0, 1, 1474, 60, 99, 60, 67, 194, 20, 2, 0, 0}
+398.0{[r4072c00000000000, r4069000000000000], r4024000000000000}
+r4034000000000000
+object 888
+object 888
+899.0{[r3ffc000000000000, r4006000000000000], r400e000000000000, none, false, 105.0{9}, none, "t12\xc3\xa9", true}
+899.0{[r3ffc000000000000, r4006000000000000], r400e000000000000, none, false, 105.0{25}, none, "t12\xc3\xa9", true}
+899.0{[r402d800000000000, r402f800000000000], r4030c00000000000, none, true, none, none, none, true}
+899.0{[r402d800000000000, r402f800000000000], r4030c00000000000, none, true, 105.0{25}, none, none, true}
+1178.0{object 884}
+1178.0{object 884}
+object 890
+"http://www.gribuser.ru/xml/fictionbook/2.0"
+".title { margin: 1em 0 0.5em 0; text-align: center; font-weight: bold } .body > .title { font-size: 1.5em } .body > .section > .title { font-size: 1.3em } .title p { margin: 0 } .subtitle { text-align: center; font-weight: bold; margin: 1em 0 } .epigraph { margin: 0.5em 0 0.5em 40%; font-style: italic } .text-author { text-align: right; font-style: italic } .poem { margin: 1em 0 1em 2em } .stanza { margin: 0.5em 0 } .v { margin: 0 } .cite { margin: 1em 2em } .empty-line { margin: 0; height: 1em } .image { ... <713:ec921638764e7b92>
+100
+102400
+4096

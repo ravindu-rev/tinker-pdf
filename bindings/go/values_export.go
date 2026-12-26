@@ -1,6 +1,6 @@
 package tinkerpdf
 
-// The function of Go's that C calls every function of a caller's through. A
+// The functions of Go's that C calls every function of a caller's through. A
 // file with //export may only declare in its preamble, never define.
 
 /*
@@ -17,3 +17,11 @@ import (
 func tinkerGoFunction(ctx unsafe.Pointer, args *C.TpdfValue) *C.TpdfValue {
 	return (*(*cgo.Handle)(ctx)).Value().(*hostCall).ran(args)
 }
+
+//export tinkerGoKept
+func tinkerGoKept(ctx unsafe.Pointer, args *C.TpdfValue) *C.TpdfValue {
+	return keptRan(ctx, args)
+}
+
+//export tinkerGoLetGo
+func tinkerGoLetGo(ctx unsafe.Pointer) { keptLetGo(ctx) }

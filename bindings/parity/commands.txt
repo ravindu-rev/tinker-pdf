@@ -1,0 +1,290 @@
+863.0
+[]
+true
+false
+"End"
+0
+863.1
+["type", "domain", "range or c0 or functions", "size or c1 or bounds or code", "bits or n or encode or numbers", "encode or operators", "decode", "samples"]
+true
+false
+"Function"
+1
+863.2
+["type", "frequency or names or width or xsquare", "angle or halftones or height or ysquare", "spot function or thresholds or second width", "spot names or transfer or second height", "accurate or thresholds", "transfer"]
+true
+false
+"Halftone"
+2
+863.3
+["rendering intent", "black-point compensation", "stroke overprint", "fill overprint", "overprint mode", "alpha is shape", "text knockout", "flatness", "smoothness", "stroke adjustment", "black generation", "undercolour removal", "transfer", "halftone", "halftone origin"]
+true
+false
+"Stored"
+3
+863.4
+["kind", "names", "tints", "own inks", "inks", "alternate", "process", "no ink and not zero"]
+true
+false
+"Colorants"
+4
+863.5
+["family", "components"]
+true
+false
+"Source"
+5
+863.6
+["ctm", "text numbers", "render mode", "font", "fill alpha", "stroke alpha", "fill colour", "stroke colour", "sixteen bits", "fill ink", "stroke ink", "fill family", "stroke family", "fill colorants", "stroke colorants", "line width", "line cap", "line join", "miter limit", "dashes", "dash phase", "fill space", "stroke space", "fill pattern", "blend", "stroke pattern", "stored", "fill source", "stroke source", "fill and stroke", "pattern space"]
+true
+false
+"State"
+6
+863.7
+[]
+true
+true
+"BeginText"
+16
+863.8
+["state", "font id", "font name", "size", "vertical", "codes", "text lengths", "text", "transforms", "advances", "baseline glyphs", "baselines"]
+true
+true
+"GlyphRun"
+17
+863.9
+[]
+true
+true
+"EndText"
+18
+863.10
+["state", "even-odd", "operators", "numbers"]
+true
+true
+"FillPath"
+19
+863.11
+["state", "operators", "numbers"]
+true
+true
+"StrokePath"
+20
+863.12
+["state", "even-odd", "operators", "numbers"]
+true
+true
+"ClipPath"
+21
+863.13
+[]
+true
+true
+"SaveState"
+22
+863.14
+[]
+true
+true
+"RestoreState"
+23
+863.15
+["state", "name", "inline", "inline dictionary", "inline data"]
+true
+true
+"DrawImage"
+24
+863.16
+["state", "name"]
+true
+true
+"DrawShading"
+25
+863.17
+["tag", "visible", "hidden layer", "props", "mcid", "actual text", "alt", "lang", "expansion", "stream", "associated files"]
+true
+true
+"BeginMarkedContent"
+26
+863.18
+[]
+true
+true
+"EndMarkedContent"
+27
+863.19
+["id", "name", "entered"]
+true
+true
+"BeginForm"
+28
+863.20
+["id"]
+true
+true
+"EndForm"
+29
+863.21
+["state", "isolated", "knockout", "space", "entered"]
+true
+true
+"BeginGroup"
+30
+863.22
+[]
+true
+true
+"EndGroup"
+31
+863.23
+["state", "content", "matrix", "bbox", "group", "isolated", "knockout", "space", "stream", "luminosity", "backdrop", "transfer", "bbox operators", "bbox numbers", "entered"]
+true
+true
+"BeginSoftMask"
+32
+863.24
+[]
+true
+true
+"EndSoftMask"
+33
+863.25
+[]
+true
+true
+"ClearSoftMask"
+34
+863.26
+[]
+true
+true
+"GroupBudgetSpent"
+35
+863.27
+[]
+true
+true
+"RecursionRefused"
+36
+863.28
+[]
+true
+true
+"NestedBudgetSpent"
+37
+863.29
+["crop box", "rotation", "group space", "usage", "page index", "user unit"]
+false
+false
+"Page"
+64
+863.30
+["scope", "widget"]
+false
+false
+"Annotation"
+65
+863.31
+["name"]
+false
+false
+"MissingFont"
+66
+863.32
+["name", "repair"]
+false
+false
+"RepairedSpace"
+67
+863.33
+["id", "parent", "name", "object"]
+false
+false
+"Scope"
+68
+863.34
+["scope", "font id", "code", "found", "operators", "numbers", "missing fonts", "damaged names", "damaged", "repaired names", "repaired"]
+false
+false
+"Outline"
+69
+863.35
+["scope", "font id", "identity", "object"]
+false
+false
+"FontIdentity"
+70
+863.36
+["bytes"]
+false
+false
+"Profile"
+71
+863.37
+["type", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"]
+false
+false
+"ColorSpace"
+72
+863.38
+["scope", "name", "intent", "frame", "width", "height", "origin x", "origin y", "levels", "opaque", "interpolate", "room"]
+false
+false
+"Image"
+73
+863.39
+["scope", "inline image", "intent", "frame", "width", "height", "origin x", "origin y", "levels", "opaque", "interpolate", "room"]
+false
+false
+"InlineImage"
+74
+863.40
+["image", "reduction", "answer", "codec", "width", "height", "rgb", "alpha", "two-colour samples", "two colours", "stencil", "interpolate", "reduced", "family", "soft-masked", "window", "missing fonts", "damaged names", "damaged", "repaired names", "repaired"]
+false
+false
+"ImageDecode"
+75
+863.41
+["type", "space", "function", "numbers", "extend", "mesh kind", "components", "positions", "values", "triangles", "patch points", "patch corners", "matrix"]
+false
+false
+"ShadingDefinition"
+76
+863.42
+["scope", "name", "answer", "type", "definition", "missing fonts", "damaged names", "damaged", "repaired names", "repaired"]
+false
+false
+"Shading"
+77
+863.43
+["scope", "name", "answer", "definition", "matrix", "bbox", "x step", "y step", "uncoloured", "missing fonts", "damaged names", "damaged", "repaired names", "repaired"]
+false
+false
+"Pattern"
+78
+863.44
+["scope", "name", "own resources", "stream"]
+false
+false
+"Cell"
+79
+863.45
+[]
+true
+true
+"DepthRefused"
+38
+863.46
+["font"]
+true
+true
+"BeginType3Glyph"
+39
+863.47
+[]
+true
+true
+"EndType3Glyph"
+40
+[863.0, 863.1, 863.2, 863.3, 863.4, 863.5, 863.6, 863.7, 863.8, 863.9, 863.10, 863.11, 863.12, 863.13, 863.14, 863.15, 863.16, 863.17, 863.18, 863.19, 863.20, 863.21, 863.22, 863.23, 863.24, 863.25, 863.26, 863.27, 863.28, 863.45, 863.46, 863.47, 863.29, 863.30, 863.31, 863.32, 863.33, 863.34, 863.35, 863.36, 863.37, 863.38, 863.39, 863.40, 863.41, 863.42, 863.43, 863.44]
+863.1

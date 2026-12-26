@@ -1,0 +1,311 @@
+[31.0{6, 0}, 31.0{7, 0}]
+1028.0{[], []}
+873.0{none, 869.0{[r0000000000000000, r0000000000000000, r3ff0000000000000], r3ff0000000000000, 870.0{}}, [r0000000000000000], 0}
+[]
+857.0{"Go"}
+"size1"
+["a field named \x22size\x22 exists", 849.1{"size"}]
+["one: no page 9", 850.0{"one", 849.3{9}}]
+true
+[913.0{31.0{7, 0}, 923.0}]
+["nowhere: no such field", 25.0{"nowhere", 24.0}]
+["the field does not accept that value", 24.1]
+31.0{5, 0}
+"name"
+872.0
+875.0{"Ada"}
+875.3{}
+0
+[31.0{6, 0}, 31.0{7, 0}]
+[]
+[]
+0
+none
+none
+32
+<14:c00e8dcf53cf6dde>
+874.0{none, none, none, none}
+none
+875.3{}
+875.0{"Ada"}
+false
+false
+none
+none
+31.0{8, 0}
+"agree"
+872.1
+875.3{}
+875.3{}
+0
+[31.0{8, 0}]
+[]
+[]
+0
+none
+none
+none
+<14:c00e8dcf53cf6dde>
+874.0{none, none, none, none}
+none
+875.3{}
+875.3{}
+false
+false
+none
+none
+31.0{11, 0}
+"colour"
+872.2
+875.1{"Off"}
+875.3{}
+32768
+[31.0{12, 0}, 31.0{13, 0}]
+[]
+[]
+0
+none
+none
+none
+<14:c00e8dcf53cf6dde>
+874.0{none, none, none, none}
+none
+875.3{}
+875.1{"Off"}
+false
+false
+none
+none
+31.0{15, 0}
+"notes"
+872.0
+875.0{"a word"}
+875.3{}
+0
+[31.0{15, 0}]
+[]
+[]
+0
+none
+none
+64
+<14:c00e8dcf53cf6dde>
+874.0{none, none, none, none}
+none
+875.3{}
+875.0{"a word"}
+false
+false
+none
+none
+31.0{16, 0}
+"size"
+872.5
+875.0{"large"}
+875.0{"small"}
+0
+[31.0{16, 0}]
+["small", "large"]
+[1]
+0
+none
+none
+none
+<14:92a18dce8e784a8b>
+874.0{none, none, none, none}
+"L"
+875.0{"small"}
+875.0{"L"}
+false
+false
+none
+none
+31.0{20, 0}
+"go"
+872.3
+875.3{}
+875.3{}
+65536
+[31.0{20, 0}]
+[]
+[]
+0
+none
+none
+none
+<14:c00e8dcf53cf6dde>
+874.0{none, none, none, none}
+none
+875.3{}
+875.3{}
+false
+false
+none
+none
+[913.0{31.0{7, 0}, 923.0}]
+<3729:d4ce64d39d7ffac1>
+[31.0{5, 0}]
+"2.00"
+23.1{}
+23.0{"3"}
+[]
+910.0{[["total", "8"]], [], [], []}
+["total: the policy does not run calculate scripts", 9.6{52.0, "total"}]
+[object 868, object 868]
+1015.0{[1014.0{"name", 875.0{"Ada"}}, 1014.0{"notes", 875.0{"kept"}}, 1014.0{"size", 875.0{"huge"}}, 1014.0{"days", 875.2{["small", "large"]}}, 1014.0{"letter", 875.0{"a word"}}, 1014.0{"go", 875.3{}}, 1014.0{"person.name", 875.0{"words of a stream"}}], "https://example.org/form.pdf", []}
+1005.2
+["size: no such field", 1011.0{25.0{"size", 24.0}}]
+996.0{[31.0{5, 0}, 31.0{8, 0}, 31.0{11, 0}, 31.0{15, 0}], [], [], [], [913.0{31.0{7, 0}, 923.0}], [], [], []}
+[848.2{<20:03e0e6ad14aa088d>}, 848.3{<9:31c4df11f8a25f42>}]
+<20:1a15641f61bc3946>
+none
+<1928:e6c61aa524d99ca7>
+["page 1 of the file: the template `ROW` is not in the document", 1011.1{1025.0{<3:a080c119ff25a27b>, 1022.0{0, 0}, 1021.0{}}}]
+["not an FDF file", 1016.0{}]
+[913.0{31.0{7, 0}, 923.0}]
+1015.0{[1014.0{"name", 875.0{"Ada Lovelace"}}, 1014.0{"agree", 875.0{"On"}}, 1014.0{"colour", 875.0{"blue"}}, 1014.0{"notes", 875.0{"Note \xe2\x80\x94 2"}}], "form-fields.pdf", [1017.0{"ids", ""}]}
+<2707:673afdc71e9264d3>
+object 59
+75.9{31.0{3, 0}}
+486.0
+false
+<20:1a15641f61bc3946>
+none
+873.0{none, none, [r0000000000000000], 0}
+857.0{"t1\xc3\xa9"}
+"t1\xc3\xa9"
+none
+857.1{31.0{3, 4}}
+none
+31.0{3, 4}
+857.2{"t5\xc3\xa9", 31.0{7, 8}, 858.2}
+"t5\xc3\xa9"
+31.0{7, 8}
+858.0
+858.1
+858.2
+858.3
+858.4
+[858.0, 858.1, 858.2, 858.3, 858.4]
+871.0
+false
+<1:af63f84c86021c20>
+871.1
+false
+<1:af64154c86024d67>
+871.2
+false
+<1:af63f94c86021dd3>
+871.3
+false
+<1:af64084c86023750>
+871.4
+false
+<2:09055907b59ea522>
+871.5
+false
+<2:09133807b5aaaa6b>
+871.6
+false
+<2:09421907b5d1e680>
+871.7
+false
+<2:09422507b5d1fae4>
+871.8
+false
+<2:09423207b5d210fb>
+871.9
+false
+<2:09421f07b5d1f0b2>
+871.10
+true
+<1:af64064c860233ea>
+871.11
+true
+<1:af63fb4c86022139>
+871.12
+true
+<1:af640b4c86023c69>
+871.13
+true
+<1:af63fe4c86022652>
+[871.0, 871.1, 871.2, 871.3, 871.4, 871.5, 871.6, 871.7, 871.8, 871.9, 871.10, 871.11, 871.12, 871.13]
+874.0{86.0{"t3\xc3\xa9"}, 86.0{"t6\xc3\xa9"}, 86.0{"t9\xc3\xa9"}, 86.0{"t12\xc3\xa9"}}
+4
+false
+874.0{none, none, none, none}
+0
+true
+875.0{"t1\xc3\xa9"}
+"t1\xc3\xa9"
+false
+875.1{"t2\xc3\xa9"}
+"t2\xc3\xa9"
+true
+875.2{["t4\xc3\xa9", "t5\xc3\xa9"]}
+"t4\xc3\xa9, t5\xc3\xa9"
+false
+875.3{}
+""
+false
+876.0{-1}
+-1
+876.0{6}
+876.1{-2, -3}
+2
+876.1{-2, -3}
+991.0{1, "t2\xc3\xa9", true, ["t5\xc3\xa9", "t6\xc3\xa9"], 7}
+"t2\xc3\xa9t15\xc3\xa9"
+991.0{8, "t9\xc3\xa9", false, ["t12\xc3\xa9", "t13\xc3\xa9"], 14}
+"t15\xc3\xa9"
+1003.0{"t1\xc3\xa9", 876.0{-4}, 876.0{-7}, [1009.0{"t11\xc3\xa9", none}, 1009.0{"t14\xc3\xa9", none}], "t17\xc3\xa9", 1006.0{"t20\xc3\xa9", true, none}, 997.0{object 1008, none, none}, 998.0{1007.0{<3:8f349418d317c98f>, none}, none, none}, 892.0{true, false, true, [r4044600000000000, r4044e00000000000], true}, object 1008, [[871.0, object 1008], [871.0, object 1008]]}
+1003.0{"t54\xc3\xa9", none, none, none, none, none, none, none, none, none, none}
+1003.0{"t65\xc3\xa9", none, none, none, none, none, none, none, none, none, none}
+1004.0{1015.0{[1014.0{"t4\xc3\xa9", 875.0{"t6\xc3\xa9"}}, 1014.0{"t8\xc3\xa9", 875.0{"t10\xc3\xa9"}}], "t12\xc3\xa9", [1017.0{"t15\xc3\xa9", "t16\xc3\xa9"}, 1017.0{"t18\xc3\xa9", "t19\xc3\xa9"}]}, [1003.0{"t22\xc3\xa9", none, none, none, none, none, none, none, none, none, none}, 1003.0{"t34\xc3\xa9", 876.0{-37}, 876.0{-40}, [], "t44\xc3\xa9", 1006.0{"t47\xc3\xa9", false, none}, 997.0{object 1008, none, none}, 998.0{1007.0{<3:a55341184e9da198>, none}, none, none}, 892.0{false, true, false, [r4050f0000000000... <1179:c4a1ec587f42118d>
+1004.0{1015.0{[1014.0{"t155\xc3\xa9", 875.0{"t157\xc3\xa9"}}, 1014.0{"t159\xc3\xa9", 875.0{"t161\xc3\xa9"}}], none, [1017.0{"t165\xc3\xa9", "t166\xc3\xa9"}, 1017.0{"t168\xc3\xa9", "t169\xc3\xa9"}]}, [1003.0{"t172\xc3\xa9", 876.0{-175}, 876.0{-178}, [], "t182\xc3\xa9", 1006.0{"t185\xc3\xa9", false, none}, 997.0{object 1008, none, none}, 998.0{1007.0{<3:35c4531c066fc802>, none}, none, none}, 892.0{false, true, false, [r4069b80000000000, r4069d80000000000], false}, object 1008, []}, 1003.0{"t214\xc3\xa9", none... <1064:dc8bc466f7b19afa>
+["not an FDF file", 1016.0{}]
+1006.0{"t1\xc3\xa9", false, object 1001}
+1006.0{"t1\xc3\xa9", false, object 1001}
+1006.0{"t5\xc3\xa9", false, none}
+1006.0{"t5\xc3\xa9", false, object 1001}
+1006.0{"t8\xc3\xa9", false, none}
+1007.0{<3:d0a30e1867264841>, 1006.0{"t4\xc3\xa9", true, none}}
+1007.0{<3:bf50bc185d576197>, none}
+1007.0{<3:15f056188e68aee9>, none}
+1010.0{[1013.0{1007.0{<3:b6a79318586fee42>, none}, false, [1014.0{"t9\xc3\xa9", 875.0{"t11\xc3\xa9"}}, 1014.0{"t13\xc3\xa9", 875.0{"t15\xc3\xa9"}}], [1003.0{"t18\xc3\xa9", none, none, none, none, none, none, none, none, none, none}, 1003.0{"t30\xc3\xa9", none, none, none, none, none, none, none, none, none, none}]}, 1013.0{1007.0{<3:12138817fb382cf3>, none}, true, [1014.0{"t48\xc3\xa9", 875.0{"t50\xc3\xa9"}}, 1014.0{"t52\xc3\xa9", 875.0{"t54\xc3\xa9"}}], [1003.0{"t57\xc3\xa9", none, none, none, none, none, ... <641:78a887d5be2a1299>
+1010.0{[1013.0{1007.0{<3:62f33a19dc054d7d>, none}, true, [1014.0{"t90\xc3\xa9", 875.0{"t92\xc3\xa9"}}, 1014.0{"t94\xc3\xa9", 875.0{"t96\xc3\xa9"}}], [1003.0{"t99\xc3\xa9", none, none, none, none, none, none, none, none, none, none}, 1003.0{"t111\xc3\xa9", none, none, none, none, none, none, none, none, none, none}]}, 1013.0{1007.0{<3:9bba8b196b2fbeda>, none}, false, [1014.0{"t129\xc3\xa9", 875.0{"t131\xc3\xa9"}}, 1014.0{"t133\xc3\xa9", 875.0{"t135\xc3\xa9"}}], [1003.0{"t138\xc3\xa9", none, none, none, none,... <642:355b395e125d4cf0>
+1010.0{[1013.0{1007.0{<3:ed8bca1a2a86b4cd>, none}, true, [1014.0{"t170\xc3\xa9", 875.0{"t172\xc3\xa9"}}, 1014.0{"t174\xc3\xa9", 875.0{"t176\xc3\xa9"}}], [1003.0{"t179\xc3\xa9", none, none, none, none, none, none, none, none, none, none}, 1003.0{"t191\xc3\xa9", none, none, none, none, none, none, none, none, none, none}]}, 1013.0{1007.0{<3:b6a79318586fee42>, none}, false, [1014.0{"t209\xc3\xa9", 875.0{"t211\xc3\xa9"}}, 1014.0{"t213\xc3\xa9", 875.0{"t215\xc3\xa9"}}], [1003.0{"t218\xc3\xa9", none, none, none, ... <647:bd15499a827774f0>
+1013.0{1007.0{<3:eaa0891875e00840>, 1006.0{"t5\xc3\xa9", false, none}}, false, [1014.0{"t11\xc3\xa9", 875.0{"t13\xc3\xa9"}}, 1014.0{"t15\xc3\xa9", 875.0{"t17\xc3\xa9"}}], [1003.0{"t20\xc3\xa9", none, none, none, none, none, none, none, none, none, none}, 1003.0{"t32\xc3\xa9", 876.0{-35}, 876.0{-38}, [], "t42\xc3\xa9", 1006.0{"t45\xc3\xa9", false, none}, 997.0{object 1008, none, none}, 998.0{1007.0{<3:9400ef1844cebaee>, none}, none, none}, 892.0{false, true, false, [r4050700000000000, r4050b00000000000], fal... <535:192bed14e2e4e28f>
+1013.0{1007.0{<3:5a4a1119d71dda28>, none}, false, [1014.0{"t79\xc3\xa9", 875.0{"t81\xc3\xa9"}}, 1014.0{"t83\xc3\xa9", 875.0{"t85\xc3\xa9"}}], [1003.0{"t88\xc3\xa9", 876.0{-91}, 876.0{-94}, [], "t98\xc3\xa9", 1006.0{"t101\xc3\xa9", false, none}, 997.0{object 1008, none, none}, 998.0{1007.0{<3:7913e719578e8b86>, none}, none, none}, 892.0{false, true, false, [r405e700000000000, r405eb00000000000], false}, object 1008, []}, 1003.0{"t130\xc3\xa9", none, none, none, none, none, none, none, none, none, none}]}
+1013.0{1007.0{<3:6203ad1afd7ede14>, none}, true, [], []}
+1015.0{[1014.0{"t3\xc3\xa9", 875.0{"t5\xc3\xa9"}}, 1014.0{"t7\xc3\xa9", 875.0{"t9\xc3\xa9"}}], "t11\xc3\xa9", [1017.0{"t14\xc3\xa9", "t15\xc3\xa9"}, 1017.1{"t17\xc3\xa9", "t18\xc3\xa9"}]}
+1015.0{[1014.0{"t21\xc3\xa9", 875.0{"t23\xc3\xa9"}}, 1014.0{"t25\xc3\xa9", 875.0{"t27\xc3\xa9"}}], none, [1017.1{"t31\xc3\xa9", "t32\xc3\xa9"}, 1017.2{"t34\xc3\xa9", "t35\xc3\xa9"}]}
+1015.0{[1014.0{"name", 875.3{}}, 1014.0{"name", 875.3{}}], none, []}
+1027.0{1029.0{false}, [r400e000000000000, r4013000000000000, r4017000000000000, r401b000000000000], 8, "t10\xc3\xa9", "t11\xc3\xa9"}
+1027.0{1029.1{13}, [r402d800000000000, r402f800000000000, r4030c00000000000, r4031c00000000000], 19, none, "t21\xc3\xa9"}
+1027.0{1029.1{23}, [r4038c00000000000, r4039c00000000000, r403ac00000000000, r403bc00000000000], 0, none, "t29\xc3\xa9"}
+[["ReadOnly", 1], ["Required", 2], ["NoExport", 4], ["NoToggleToOff", 16384], ["RadiosInUnison", 33554432]]
+object 1001
+object 1008
+["t18\xc3\xa9: a field is turned by 0, 90, 180 or 270 degrees", 850.0{"t18\xc3\xa9", 849.13{}}]
+16777216
+131072
+67108864
+8388608
+4194304
+262144
+1048576
+4096
+2097152
+4
+16384
+8192
+65536
+32768
+33554432
+1
+2
+33554432
+524288
+67108864
+"http://ns.adobe.com/xfdf/"

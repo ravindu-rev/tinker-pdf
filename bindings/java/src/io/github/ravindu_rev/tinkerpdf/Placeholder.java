@@ -23,6 +23,21 @@ public record Placeholder(String find, String value, PlaceholderAlign align) imp
         w.arm(671, align);
     }
 
+    /** The same with another {@link #find}. */
+    public Placeholder withFind(String find) {
+        return new Placeholder(find, value, align);
+    }
+
+    /** The same with another {@link #value}. */
+    public Placeholder withValue(String value) {
+        return new Placeholder(find, value, align);
+    }
+
+    /** The same with another {@link #align}. */
+    public Placeholder withAlign(PlaceholderAlign align) {
+        return new Placeholder(find, value, align);
+    }
+
     /** The same, the value standing as <code>align</code> has it. */
     public Placeholder aligned(PlaceholderAlign align) {
         try (Crossing call = new Crossing()) {

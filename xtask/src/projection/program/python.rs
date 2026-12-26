@@ -75,12 +75,15 @@ impl Python<'_> {
             What::List(parts) => format!("[{}]", all(parts)),
             What::Tuple(parts) if parts.len() == 1 => format!("({},)", all(parts)),
             What::Tuple(parts) => format!("({})", all(parts)),
-            What::Struct(ty, set, _) => {
+            What::Struct(ty, set, rest) => {
                 let set: Vec<String> = set
                     .iter()
                     .map(|(field, one)| keyword(&field.name, &self.expr(one)))
                     .collect();
-                format!("tinker_pdf.{}({})", ty.on(Side::Python), set.join(", "))
+                match rest.of() {
+                    Some(one) => format!("{}._replace({})", self.expr(one), set.join(", ")),
+                    None => format!("tinker_pdf.{}({})", ty.on(Side::Python), set.join(", ")),
+                }
             }
             What::Arm(ty, at, set) => match &ty.shape {
                 Shape::Arms(arms) => {

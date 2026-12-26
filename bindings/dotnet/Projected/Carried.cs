@@ -11,6 +11,14 @@ internal static partial class Codec
     internal static Document ReadDocument(BlockReader r) => Document.Own(r.Object(Native.tpdf_document_take));
 
     internal static void Write(BlockWriter w, Document v) => w.Object(v.Handle, Native.tpdf_document_value);
+
+    internal static DocumentBuilder ReadDocumentBuilder(BlockReader r) => DocumentBuilder.Own(r.Object(Native.tpdf_builder_take));
+
+    internal static void Write(BlockWriter w, DocumentBuilder v) => w.Object(v.Handle, Native.tpdf_builder_value);
+
+    internal static Editor ReadDocumentEditor(BlockReader r) => Editor.Own(r.Object(Native.tpdf_editor_take));
+
+    internal static void Write(BlockWriter w, Editor v) => w.Object(v.Handle, Native.tpdf_editor_value);
 }
 
 internal static partial class Native
@@ -20,4 +28,16 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_document_value(IntPtr document, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_builder_take(IntPtr value, uint place, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_builder_value(IntPtr builder, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_editor_take(IntPtr value, uint place, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_editor_value(IntPtr editor, out IntPtr @out);
 }

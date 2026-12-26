@@ -180,7 +180,7 @@ impl Given {
                 Next::End => stream.end_group(),
             }
             if (at + 1) % every == 0 {
-                stream.lay_out(true)?;
+                stream.with(|rows, to| rows.lay_out(true, to))?;
             }
         }
         for more in self.under.iter().cloned() {
@@ -1182,7 +1182,7 @@ fn ended(given: &Given, every: usize) -> (String, Option<usize>) {
             }
         };
         let laid = match (at + 1) % every {
-            0 => given.and_then(|()| stream.lay_out(true)),
+            0 => given.and_then(|()| stream.with(|rows, to| rows.lay_out(true, to))),
             _ => given,
         };
         if let Err(error) = laid {
@@ -1709,7 +1709,9 @@ fn a_table_that_is_broken_off_leaves_its_pages() {
         let stream = layout.stream_table(given.table.clone(), given.page, builder);
         let mut stream = stream.expect("it is begun");
         stream.rows((1..=30).map(row)).expect("they are rows");
-        stream.lay_out(true).expect("they are laid out");
+        stream
+            .with(|rows, to| rows.lay_out(true, to))
+            .expect("they are laid out");
         drop(stream);
         builder.add_page(100.0, 50.0, |_| {});
     });

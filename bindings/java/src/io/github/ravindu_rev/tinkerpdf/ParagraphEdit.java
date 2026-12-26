@@ -23,6 +23,21 @@ public record ParagraphEdit(WhichParagraph paragraph, String text, Quad area) im
         w.value(area);
     }
 
+    /** The same with another {@link #paragraph}. */
+    public ParagraphEdit withParagraph(WhichParagraph paragraph) {
+        return new ParagraphEdit(paragraph, text, area);
+    }
+
+    /** The same with another {@link #text}. */
+    public ParagraphEdit withText(String text) {
+        return new ParagraphEdit(paragraph, text, area);
+    }
+
+    /** The same with another {@link #area}. */
+    public ParagraphEdit withArea(Quad area) {
+        return new ParagraphEdit(paragraph, text, area);
+    }
+
     /**
      * Has the one paragraph of the page that holds <code>held</code> say <code>text</code>, all of it
      * (<code>WhichParagraph::Holding</code>).

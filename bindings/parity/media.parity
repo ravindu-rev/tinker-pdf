@@ -1,0 +1,28 @@
+# Films, sounds and what plays them: read off a page, chosen by a function of
+# the host's, and a sound's samples.
+let doc = open(b"%PDF-1.7\n1 0 obj <</Type/Catalog/Pages 2 0 R/Names<</Renditions<</Names[(Choice) 6 0 R]>>>>>> endobj\n2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 400 300]>> endobj\n3 0 obj <</Type/Page/Parent 2 0 R/Annots[4 0 R 5 0 R 11 0 R 13 0 R]>> endobj\n4 0 obj <</Type/Annot/Subtype/Screen/Rect[20 30 180 140]/T(Trailer)/A<</S/Rendition/OP 0/AN 4 0 R/R 6 0 R>>>> endobj\n5 0 obj <</Type/Annot/Subtype/Movie/Rect[10 20 170 140]/T(Harbour)/Movie<</F(harbour.mov)/Aspect[160 120]/Rotate 90/Poster true>>/A<</Volume 0.5/Mode/Repeat>>>> endobj\n6 0 obj <</Type/Rendition/S/SR/N(Choice)/R[7 0 R 8 0 R]/MH<</C<</L[(en)]>>>>>> endobj\n7 0 obj <</S/MR/N(Large)/C 9 0 R/P<</MH<</V 80/C true>>/BE<</F 2/RC 2.5>>>>/SP<</MH<</W 0/F<</D[320 200]/P 8>>>>/BE<</B[0.25 0.5 1]/O 0.75>>>>>> endobj\n8 0 obj <</S/MR/N(Small)/C 9 0 R>> endobj\n9 0 obj <</S/MCD/N(Film)/CT(video/mp4)/D 10 0 R/Alt[(en)(A film)]/PL<</NU[<</PID<</U(vnd.adobe.swname:Bad)/L[2]/H[4]>>>>]>>>> endobj\n10 0 obj <</Type/Filespec/F(film.mp4)>> endobj\n11 0 obj <</Type/Annot/Subtype/Sound/Rect[0 0 20 20]/Sound 12 0 R>> endobj\n12 0 obj <</Type/Sound/R 8000/B 16/E/Signed/Length 4>>\nstream\n\x12\x34\xFE\xDC\nendstream endobj\n13 0 obj <</Type/Annot/Subtype/RichMedia/Rect[200 20 380 140]/RichMediaContent<</Assets<</Names[(bell.wav) 14 0 R]>>/Configurations[<</Subtype/Sound/Name(Bell)/Instances[<</Subtype/Sound/Asset 14 0 R>>]>>]/Views[<</Type/3DView/XN(Bow)>>]>>/RichMediaSettings<</Activation<</Condition/PV/Presentation<</Style/Embedded/Toolbar true>>>>>>>> endobj\n14 0 obj <</Type/Filespec/F(bell.wav)>> endobj\ntrailer <</Root 1 0 R/Size 15>>\n")
+let page = doc.page(0)!
+show page.media()
+show doc.media(ObjRef { num: 5, gen: 0 })
+let named = doc.renditions()[0].rendition
+show named
+show named.choose(shown(true))
+show named.choose(shown(false))
+show doc.rendition(Object::Ref(ObjRef { num: 8, gen: 0 }))
+let player = media::Software { name: "Bad", version: [3], system: "linux" }
+show named.choose(shown(true))!.admits(player, true)
+show named.criteria.admits_language("en-GB")
+let sound = doc.sound(ObjRef { num: 12, gen: 0 })!
+let samples = sound.samples(doc)
+let rich = doc.rich_media(ObjRef { num: 13, gen: 0 })!
+show rich.configuration()
+show rich.view()
+show samples.bits()
+show samples.next()
+show samples.next()
+show samples.next()
+show sound.wave(doc)
+let files = write::ExternalFiles::new(ResourceProvider::of(shown(b"RIFF")))
+fails sound.file_data(doc, files)
+show every(media::Criteria)[1].is_empty()
+rest

@@ -1537,7 +1537,12 @@ paints, the line and the text state), unless the filter says it does not ask for
 (`ContentFilter::reads_state`), and is then only read
 (`a_filter_hears_each_operator_and_the_state_before_it`). What was written for an
 operator can be taken back when what follows shows it is not wanted
-(`ContentEdits::place`, `take_back`).
+(`ContentEdits::place`, `take_back`). `content_filter::filter_parts` is the same by a
+function, over a list of pages and streams: it is called with each operation as a value
+of its own (`ContentStep`, with its number and, where that is asked for, its
+`StepState`) and answers with a list of `ContentEdit`s, one a call of `ContentEdits`,
+`TakeBack` naming the operation it marked by its number; each part answers for itself
+(`a_function_filters_as_a_filter_does`).
 
 What is written back is what changed, stream by stream, as an edit's is: a filter
 that changes nothing writes nothing (`a_filter_that_changes_nothing_writes_nothing`,
@@ -2973,6 +2978,8 @@ which they are played together, each with its instances, each of which plays one
 the views of the 3D artworks among them, each a `three_d::View` with a picture of what
 is seen from it and how instances stand in it; and what begins and ends it, in which
 configuration and view it begins, how motions are played, and where it is shown.
+`Document::rich_media(annotation)` is the rich media of one annotation by its object,
+where it has any (`movies_and_rich_media_extract`).
 `RichMedia::configuration()` and `RichMedia::view()` are those it begins with: the
 first of each where none is named, and one that is named and in no list all the same
 (`what_is_named_and_not_listed_is_read_all_the_same`). What a Flash movie is given,
@@ -3786,7 +3793,8 @@ faces for the text of the appearances it draws: a `StandIns` is asked for the
 characters nothing of the document's and no standard text face draws, with the text
 they are in, its language, and how the font asked for is cut (`StandInAsked`), and
 answers with a program and its name (`StandIn`), whose drawn glyphs are embedded
-with the appearance. An editor from `Document::editor()` has the faces the build
+with the appearance. A function of that signature is a `StandIns`
+(`a_function_lends_as_a_type_does`). An editor from `Document::editor()` has the faces the build
 carries — in a `bundled-fonts` build the three text families and the regions', and
 with `fallback-*` the scripts' and the symbols' — and one made without them, or
 given none, has the fonts a reader has and no more. A face a `FontProvider` lends a

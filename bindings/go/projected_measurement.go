@@ -3702,6 +3702,19 @@ func (v MeasureScale) Slope(from [2]float64, to [2]float64) (answer Measurement,
 	return takeValue(out, readMeasurement)
 }
 
+// Axes: Which way the axes that are measured along run in it, by the order of its box's
+// corners.
+func (v MeasureViewport) Axes() (answer Axes, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_v := c.value(func(w *blockWriter) { v.write(w) })
+	var out C.int
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_measure_viewport_axes(c_v, &out) }); err != nil {
+		return
+	}
+	return Axes(out), nil
+}
+
 // Contains: Whether the point (`x`, `y`) of default user space lies in the box, its
 // edges included.
 func (v MeasureViewport) Contains(x float64, y float64) (answer bool, err error) {
@@ -3713,6 +3726,18 @@ func (v MeasureViewport) Contains(x float64, y float64) (answer bool, err error)
 		return
 	}
 	return out != 0, nil
+}
+
+// Georeference: The map this viewport is a window onto, laid on the page.
+func (v MeasureViewport) Georeference() (answer *Georeference, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_v := c.value(func(w *blockWriter) { v.write(w) })
+	var out *C.TpdfGeoreference
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_measure_viewport_georeference(c_v, &out) }); err != nil {
+		return
+	}
+	return ownGeoreference(out), nil
 }
 
 // Named: The same, called `name`.

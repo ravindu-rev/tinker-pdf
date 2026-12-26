@@ -814,7 +814,8 @@ no file. `submission(editor, action, sender)` gives the URL, the method, the MIM
 the body, whole, of the form as the editor has it, and what the action lists that no field
 is. What the document does not say, a `Sender` does: where its file is, what the file at a
 path holds that a field has, where the click was that set the action off, and what the server
-calls the user.
+calls the user. `submission_by` takes the four as arguments of its own, for a caller that has
+no struct to put a closure in.
 
 Sent are the fields that the action's `FieldSelection` has, by their qualified names,
 without those whose flags say `NO_EXPORT` and those that have no name. One without a `/V` is

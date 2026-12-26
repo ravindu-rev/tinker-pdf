@@ -873,6 +873,7 @@ fn what_a_program_makes_reads_as_what_it_is() {
     ))
     .expect("it reads");
     let icon = FdfObject::new(&form, Object::Ref(ObjRef::new(30, 0)));
+    assert!(std::ptr::eq(icon.document(), &*icon.shared_document()));
     let mut button = FdfField::new("go.now");
     button.flags = Some(FlagChange::To(65536));
     button.widget_flags = Some(FlagChange::By { set: 0, clear: 2 });

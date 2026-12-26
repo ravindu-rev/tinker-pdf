@@ -48,3 +48,93 @@ pub unsafe extern "C" fn tpdf_document_value(
         Ok(())
     })
 }
+
+/// The `DocumentBuilder` that stands at `place` among the live objects of a
+/// value, taken out of it: the caller's, once.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_builder_take(
+    value: *const TpdfValue,
+    place: u32,
+    out: *mut *mut TpdfBuilder,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        crossing::hand_object(
+            out,
+            Some(crossing::take_object::<tinker_pdf::DocumentBuilder>(
+                value, place,
+            )?),
+        );
+        Ok(())
+    })
+}
+
+/// A value that is a `DocumentBuilder`, for a value that holds one.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_builder_value(
+    builder: *mut TpdfBuilder,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(
+            out,
+            crossing::spent(builder, "builder", "tpdf_builder_value")?,
+            cx,
+        );
+        Ok(())
+    })
+}
+
+/// The `DocumentEditor` that stands at `place` among the live objects of a
+/// value, taken out of it: the caller's, once.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_editor_take(
+    value: *const TpdfValue,
+    place: u32,
+    out: *mut *mut TpdfEditor,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        crossing::hand_object(
+            out,
+            Some(crossing::take_object::<tinker_pdf::DocumentEditor>(
+                value, place,
+            )?),
+        );
+        Ok(())
+    })
+}
+
+/// A value that is a `DocumentEditor`, for a value that holds one.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_editor_value(
+    editor: *mut TpdfEditor,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(
+            out,
+            crossing::spent(editor, "editor", "tpdf_editor_value")?,
+            cx,
+        );
+        Ok(())
+    })
+}

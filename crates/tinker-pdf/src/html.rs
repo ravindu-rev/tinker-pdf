@@ -66,6 +66,15 @@ pub struct PageBox {
     pub font_size: f64,
 }
 
+impl Default for PageBox {
+    /// [`PageBox::new`] of the size a book is laid out at
+    /// ([`crate::epub::DEFAULT_PAGE`]).
+    fn default() -> PageBox {
+        let (width, height) = epub::DEFAULT_PAGE;
+        PageBox::new(width, height)
+    }
+}
+
 impl PageBox {
     /// A page of `width` × `height` points, with
     /// [`crate::epub::PAGE_MARGIN`]'s half inch inside it and a twelve-point

@@ -266,6 +266,13 @@ fn the_callers_sheet_is_applied_ahead_of_the_documents_own() {
 /// where the content starts, and the `<title>` is the `/Title`.
 #[test]
 fn the_page_box_and_margin_are_the_callers() {
+    // The one there is without a caller's is that of a file that is opened.
+    let opened = Document::open(document("<p>Words</p>").into_bytes()).expect("it opens");
+    let page = opened.page(0).expect("a page").size();
+    let own = PageBox::default();
+    assert_eq!(own.size, page);
+    assert_eq!(own, PageBox::new(page.0, page.1));
+
     let document = made(
         &document("<p>text</p>"),
         &format!("{MONO} body {{ margin: 0 }} p {{ margin: 0 }}"),

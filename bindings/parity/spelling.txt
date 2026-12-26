@@ -1,0 +1,51 @@
+1
+31.0{7, 0}
+"It's"
+"en-GB"
+"it's"
+"en-GB"
+"tow"
+"en-GB"
+"words"
+"en-GB"
+[[0, 4], [5, 8], [9, 14]]
+"all"
+none
+"known"
+none
+[]
+"Wrods"
+"en"
+"wrods"
+"en"
+"here"
+"en"
+1177.0{[1175.0{1176.1{0, 0, 852.0}, "Wrods here", [[0, 5], [6, 10]]}], none}
+"Wrods"
+"en"
+"wrods"
+"en"
+"here"
+"en"
+[1175.0{1176.1{0, 0, 852.0}, "Wrods here", [[0, 5], [6, 10]]}]
+"Wrods"
+"en"
+"wrods"
+"en"
+"here"
+"en"
+none
+"Wrods"
+"en"
+"wrods"
+"en"
+"here"
+"en"
+1177.0{[1175.0{1176.1{0, 0, 852.0}, "Wrods here", [[0, 5], [6, 10]]}], none}
+"p"
+"color: #f00; font-weight: bold; no-property: 1"
+1171.0{["Helvetica"], r4028000000000000, 700, false, 1168.4, 112.0{255, 0, 0, 255}, 1031.2, r0000000000000000, false, false, false}
+"Red"
+object 1170
+[1173.2{"no-property", 1}]
+object 1172

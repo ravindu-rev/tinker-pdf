@@ -56,4 +56,16 @@ public final class Epub {
             return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(r.data(), ArchiveReport.own(r.object(NativeReports.tpdf_archive_report_take)))));
         }
     }
+
+    /**
+     * <code>route</code>, with <code>host</code> answering for the book's remote resources
+     * (<code>ocf::Ocf::with_host</code>) where there is one.
+     */
+    public static EpubRouting routeWith(ZipArchive archive, EpubLimits limits, BookLayout layout, HostResources host) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeHostResources.tpdf_epub_route_with, call.lend(archive), call.value(limits::write), call.value(layout::write), call.lend(host), out);
+            return call.take(out, EpubRouting::read);
+        }
+    }
 }

@@ -77,6 +77,23 @@ pub struct Sound {
     pub compression: Option<String>,
 }
 
+impl Sound {
+    /// The sound that the stream `stream` is, with what Table 294 has it be that states
+    /// nothing: one channel of eight bits, as numbers from nought up.
+    #[must_use]
+    pub fn new(stream: ObjRef) -> Sound {
+        Sound {
+            stream,
+            file: None,
+            rate: None,
+            channels: 1,
+            bits: 8,
+            encoding: SoundEncoding::default(),
+            compression: None,
+        }
+    }
+}
+
 /// How the samples of a sound are written (Table 294's `/E`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]

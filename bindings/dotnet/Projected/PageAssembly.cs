@@ -147,6 +147,16 @@ public abstract partial record FontEmbedding : IValue
     /// <param name="Value">Embed, for each font the pages draw whose dictionary embeds no program, the face this provider answers for it — chained with the bundled faces in a <c>bundled-fonts</c> build, as a document opened with it draws — cut to the glyphs drawn.</param>
     public sealed record Embed(FontProvider Value) : FontEmbedding;
 
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static FontEmbedding Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_font_embedding_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadFontEmbedding);
+        }
+    }
+
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
@@ -224,6 +234,16 @@ public abstract partial record ImagePolicy : IValue
     /// <summary>Recode, and optionally downsample, as the recoding says.</summary>
     /// <param name="Value">Recode, and optionally downsample, as the recoding says.</param>
     public sealed record Recode(ImageRecoding Value) : ImagePolicy;
+
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static ImagePolicy Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_image_policy_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadImagePolicy);
+        }
+    }
 
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
@@ -2218,6 +2238,16 @@ public abstract partial record ContentPolicy : IValue
     /// <param name="Value"><c>ContentPolicy::Minify</c>, and coordinates with fewer decimals besides: the points of paths, where lines of text begin and what adjusts the places of glyphs, each with as few as leave it within this many points on the page of where it was, the corners of the pen that strokes a path among them. A hundredth is a hundredth of a pixel at 72 dots an inch, and a twelfth of one at 600.</param>
     public sealed record MinifyWithin(double Value) : ContentPolicy;
 
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static ContentPolicy Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_content_policy_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadContentPolicy);
+        }
+    }
+
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
@@ -2340,6 +2370,16 @@ public abstract partial record ExternalStreams : IValue
     /// <summary>Write each with the bytes of its file, taken from these.</summary>
     /// <param name="Value">Write each with the bytes of its file, taken from these.</param>
     public sealed record Internalise(ExternalFiles Value) : ExternalStreams;
+
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static ExternalStreams Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_external_streams_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadExternalStreams);
+        }
+    }
 
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }

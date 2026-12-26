@@ -8,10 +8,10 @@ use std::sync::Arc;
 use tinker_pdf::form_actions::{MovieMode, MoviePlaying, MovieTime, NamedFile, RenditionOperation};
 use tinker_pdf::media::{
     AnnotationEvent, Asked, Chosen, ClipData, Fit, MediaAnnotation, MediaContent, MediaFile,
-    MediaOffset, MediaRendition, MediaSource, Monitor, MovieAnnotation, MoviePoster, NonViable,
-    Offscreen, PlayDuration, PlayWindow, Rendition, RenditionKind, Resizing, RichMedia,
-    RichMediaBinding, RichMediaKind, Screen, Software, SoftwareIdentifier, Sound, SoundEncoding,
-    SoundError, TemporaryFiles, TextOrStream, WindowAnchor, WindowPosition,
+    MediaOffset, MediaRendition, MediaSource, MinimumDepth, MinimumSize, Monitor, MovieAnnotation,
+    MoviePoster, NonViable, Offscreen, PlayDuration, PlayWindow, Rendition, RenditionKind,
+    Resizing, RichMedia, RichMediaBinding, RichMediaKind, Screen, Software, SoftwareIdentifier,
+    Sound, SoundEncoding, SoundError, TemporaryFiles, TextOrStream, WindowAnchor, WindowPosition,
 };
 use tinker_pdf::three_d::{ActivatedBy, AnimationStyle, DeactivatedBy, WindowPlace, WindowSize};
 use tinker_pdf::write::{ExternalFiles, ExternalRefusal};
@@ -232,8 +232,10 @@ fn renditions_and_clips_parse() {
     );
     let depth = criteria.depth.expect("a depth");
     assert_eq!((depth.bits, depth.monitor), (24, Monitor::Deepest));
+    assert_eq!(MinimumDepth::new(24, Monitor::Deepest), depth);
     let size = criteria.size.expect("a size");
     assert_eq!((size.pixels, size.monitor), ([800, 600], Monitor::Primary));
+    assert_eq!(MinimumSize::new([800, 600], Monitor::Primary), size);
     assert_eq!(criteria.languages, ["de", "fr-CA"]);
     let [reader] = &criteria.software[..] else {
         panic!("{:?}", criteria.software);
@@ -373,6 +375,17 @@ fn what_is_not_stated_is_its_tables_default() {
         );
         assert_eq!(data.temporary_files, TemporaryFiles::Never);
         assert!(data.alternate.texts.is_empty());
+        // One a host makes begins with the same.
+        let mut own = ClipData::default();
+        (own.reference, own.source) = (data.reference, data.source.clone());
+        assert_eq!(*data, own);
+        let mut own = MediaRendition::default();
+        own.clip.clone_from(&medium.clip);
+        assert_eq!(*medium, own);
+        assert_eq!(
+            Rendition::new(rendition.kind.clone()).choose(&mut |_| true),
+            Some(&own)
+        );
         let play = &medium.play;
         assert_eq!((play.volume, play.controls), (best(100), best(false)));
         assert_eq!((play.fit, play.autoplay), (best(Fit::Player), best(true)));
@@ -634,6 +647,13 @@ fn players_are_admitted_by_the_algorithm() {
     assert!(!is_admitted("", "", None));
     assert!(!is_admitted(&list("A", &[&two]), "", None));
     assert!(is_admitted(&list("A", &[&two]), &list("A", &[&one]), None));
+
+    // One of which nothing is said is what a host makes to begin with.
+    let read = rendition(&[
+        "<< /S /MR /C << /S /MCD /PL << /MU [<< /PID << >> >>] >> /D << /Type /Filespec /F (a) >> >> >>",
+    ]);
+    let players = &data(medium(&read)).players;
+    assert_eq!(players.required, [SoftwareIdentifier::default()]);
 
     // A player of which more is said than is known is barred, wherever it is.
     for unknown in ["/New 1", "/L 5", "/H [(5)]", "/LI 1", "/OS (linux)"] {
@@ -1161,6 +1181,7 @@ fn a_sound_is_what_its_dictionary_states() {
     };
     let sound = doc.sound(*sound).expect("a sound");
     assert_eq!((sound.rate, sound.channels, sound.bits), (None, 1, 8));
+    assert_eq!(Sound::new(sound.stream), sound, "one a host makes");
     assert_eq!(sound.encoding, SoundEncoding::Raw);
     let samples = sound.samples(&doc).expect("samples");
     assert_eq!(samples.collect::<Vec<_>>(), [0, -1]);
@@ -1460,6 +1481,9 @@ fn movies_and_rich_media_extract() {
         assert_eq!(doc.media(named(number)), Some(alone(annotation)));
         assert!(!annotation.incomplete);
     }
+    assert_eq!(doc.rich_media(named(5)), None);
+    let own = doc.rich_media(named(6)).map(Box::new);
+    assert_eq!(own.map(MediaContent::RichMedia), Some(rich.content.clone()));
 
     // The movie.
     let MediaContent::Movie(annotation) = &movie.content else {

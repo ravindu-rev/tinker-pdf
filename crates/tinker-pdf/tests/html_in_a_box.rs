@@ -565,6 +565,26 @@ column-gap: 20px; column-rule: 2px solid"><p id="flowing">aaaa aaaa aaaa aaaa</p
             );
         }
     }
+    // Each by itself is what is told of it.
+    let mut own = laid_out.placed().into_iter();
+    laid_out.elements(|element| {
+        let own = own.next().expect("as many of them");
+        assert_eq!(
+            (own.name.as_str(), own.id.as_deref()),
+            (element.name(), element.id())
+        );
+        assert_eq!(own.rects, element.rects());
+        let mut attributes = own.attributes.iter();
+        let stated =
+            |(name, value): &(String, String)| element.attribute(name) == Some(value.as_str());
+        assert!(attributes.all(stated), "{:?}", own.attributes);
+        for name in ["href", "src", "style", "id"] {
+            let is_stated = own.attributes.iter().any(|(own, _)| own == name);
+            assert_eq!(is_stated, element.attribute(name).is_some(), "{name}");
+        }
+    });
+    assert_eq!(own.next(), None);
+
     // The elements round them have names and attributes, and no id.
     let mut others = Vec::new();
     laid_out.elements(|element| {

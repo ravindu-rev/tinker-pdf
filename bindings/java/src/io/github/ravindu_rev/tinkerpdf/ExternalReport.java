@@ -40,4 +40,13 @@ public record ExternalReport(java.util.List<InternalisedStream> internalised, ja
     public ExternalReport withLeft(java.util.List<LeftExternal> left) {
         return new ExternalReport(internalised, left);
     }
+
+    /** Whether no stream was left in another file. */
+    public boolean isSelfContained() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeSaveOptions.tpdf_external_report_is_self_contained, call.value(this::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
 }

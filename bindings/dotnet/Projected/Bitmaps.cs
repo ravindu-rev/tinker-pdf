@@ -9,7 +9,7 @@ namespace TinkerPdf;
 public sealed partial class Bitmap
 {
     /// <summary>Width in pixels.</summary>
-    public uint WidthValue()
+    public uint GetWidth()
     {
         using var call = new Crossing();
         Native.Check(Native.tpdf_bitmap_width_value(call.Lend(Handle), out var answer));
@@ -17,7 +17,7 @@ public sealed partial class Bitmap
     }
 
     /// <summary>Height in pixels.</summary>
-    public uint HeightValue()
+    public uint GetHeight()
     {
         using var call = new Crossing();
         Native.Check(Native.tpdf_bitmap_height_value(call.Lend(Handle), out var answer));
@@ -33,7 +33,7 @@ public sealed partial class Bitmap
     }
 
     /// <summary>Bytes per row.</summary>
-    public ulong StrideValue()
+    public ulong GetStride()
     {
         using var call = new Crossing();
         Native.Check(Native.tpdf_bitmap_stride_value(call.Lend(Handle), out var answer));

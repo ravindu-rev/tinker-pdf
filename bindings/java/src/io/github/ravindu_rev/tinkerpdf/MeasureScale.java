@@ -21,6 +21,16 @@ public record MeasureScale(RectilinearMeasure measure, Axes axes) implements Val
         w.arm(629, axes);
     }
 
+    /** The same with another {@link #measure}. */
+    public MeasureScale withMeasure(RectilinearMeasure measure) {
+        return new MeasureScale(measure, axes);
+    }
+
+    /** The same with another {@link #axes}. */
+    public MeasureScale withAxes(Axes axes) {
+        return new MeasureScale(measure, axes);
+    }
+
     /** The angle at <code>at</code> between the ways to <code>from</code> and to <code>to</code>, of half a turn at most. */
     public Measurement angle(Tuple2<Double, Double> from, Tuple2<Double, Double> at, Tuple2<Double, Double> to) {
         try (Crossing call = new Crossing()) {

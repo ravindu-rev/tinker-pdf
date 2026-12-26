@@ -43,6 +43,19 @@ final class Projected {
         each.accept("export", Projected::exportScript);
         each.accept("measurement", Projected::measurementScript);
         each.accept("artwork", Projected::artworkScript);
+        each.accept("builder-text", Projected::builderTextScript);
+        each.accept("annotations", Projected::annotationsScript);
+        each.accept("forms", Projected::formsScript);
+        each.accept("save-options", Projected::saveOptionsScript);
+        each.accept("openers", Projected::openersScript);
+        each.accept("page-marks", Projected::pageMarksScript);
+        each.accept("content", Projected::contentScript);
+        each.accept("host-resources", Projected::hostResourcesScript);
+        each.accept("actions", Projected::actionsScript);
+        each.accept("review", Projected::reviewScript);
+        each.accept("spelling", Projected::spellingScript);
+        each.accept("media", Projected::mediaScript);
+        each.accept("commands", Projected::commandsScript);
     }
 
     private static void firstValuesScript(Shown shown) {
@@ -2471,7 +2484,9 @@ final class Projected {
         shown.line(MeasureScale.new_(new RectilinearMeasure(null, java.util.List.of(new NumberFormat("t445\u00e9", 445.75, null, null, null, null, null, null, null, null), new NumberFormat("t456\u00e9", 456.75, null, null, null, null, null, null, null, null)), java.util.List.of(new NumberFormat("t468\u00e9", 468.75, null, null, null, null, null, null, null, null), new NumberFormat("t479\u00e9", 479.75, null, null, null, null, null, null, null, null)), java.util.List.of(new NumberFormat("t491\u00e9", 491.75, null, null, null, null, null, null, null, null), new NumberFormat("t502\u00e9", 502.75, null, null, null, null, null, null, null, null)), java.util.List.of(new NumberFormat("t514\u00e9", 514.75, null, null, null, null, null, null, null, null), new NumberFormat("t525\u00e9", 525.75, null, null, null, null, null, null, null, null)), java.util.List.of(new NumberFormat("t537\u00e9", 537.75, null, null, null, null, null, null, null, null), new NumberFormat("t548\u00e9", 548.75, null, null, null, null, null, null, null, null)), java.util.List.of(new NumberFormat("t560\u00e9", 560.75, null, null, null, null, null, null, null, null), new NumberFormat("t571\u00e9", 571.75, null, null, null, null, null, null, null, null)), null, null), Axes.QUARTER).show());
         for (MeasureViewport one_ : java.util.List.of(new MeasureViewport(java.util.List.of(1.75, 2.75, 3.75, 4.75), "t7\u00e9", new Measure.Rectilinear(new RectilinearMeasure(null, java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of(), null, null)), new PointData(java.util.List.of(new PointAxis.Latitude(), new PointAxis.Latitude()), java.util.List.of(java.util.List.of(), java.util.List.of())), false), new MeasureViewport(java.util.List.of(29.75, 30.75, 31.75, 32.75), null, null, null, true))) {
             shown.line(one_.show());
+            shown.line(Shown.arm(629, one_.axes()));
             shown.line(Shown.bool(one_.contains(37.75, 38.75)));
+            shown.tries(() -> { var v = one_.georeference(); return Shown.object(606); }, e -> ((GeoError) e).show());
         }
         shown.tries(() -> { var v = MeasureModule.captionDimension(editor_, new ObjRef(2L, 3)); return v.show(); }, e -> ((CaptionError) e).show());
         shown.tries(() -> { var v = MeasureModule.captionDimensions(editor_, 4L); return Shown.list(v, v0 -> v0.show()); }, e -> ((AnnotateError) e).show());
@@ -2701,5 +2716,1297 @@ final class Projected {
         shown.line(Shown.unsigned(ThreeDScene.MAX_DECODE_STEPS));
         shown.line(Shown.unsigned(ThreeDScene.MAX_DRAWN_SAMPLES));
         shown.line(Shown.unsigned(ThreeDScene.MAX_INSTANCES));
+    }
+
+    private static void builderTextScript(Shown shown) {
+        byte[] program_ = Shown.file("crates/tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf");
+        TextFont serif_ = TextFont.new_(program_);
+        CjkFont kanji_ = CjkFont.new_("HeiseiMin-W3", new CharacterCollection("Adobe", "Japan1", 7L)).withSerifs();
+        TextStyle style_ = TextStyle.new_(serif_, 12.0).or(TextFont.cjk(kanji_));
+        Builder builder_ = Shown.givenBuild();
+        PageBuilder page_ = Shown.givenBegin(builder_, 300.0, 300.0);
+        TypesetLine line_ = builder_.setText(page_, style_, 20.0, 250.0, "A line of \u65e5\u672c");
+        shown.line(Shown.real(line_.width()));
+        TextBox paragraph_ = builder_.setTextBox(page_, style_, java.util.List.of(20.0, 100.0, 120.0, 240.0), Alignment.JUSTIFY, "Words enough that they go on past the end of a line, and of another.");
+        BoxLine first_ = paragraph_.lines().get(0);
+        {
+            var once = first_.range();
+            shown.line(Shown.parts(Shown.unsigned(once.v0()), Shown.unsigned(once.v1())));
+        }
+        shown.line(Shown.bool(line_.draw(builder_, page_, java.util.List.of(1.0, 0.0, 0.0, 1.0, 150.0, 200.0))));
+        shown.line(Shown.option(style_.fillFrom("one two three", 4L, 30.0, 12.0, Alignment.LEFT).overflow(), v0 -> Shown.unsigned(v0)));
+        shown.fails(() -> TextFont.new_(new byte[] {110, 111, 32, 102, 111, 110, 116}), e -> ((TextFontError) e).show());
+        shown.fails(() -> CjkFont.new_("Name", new CharacterCollection("Adobe", "Nowhere1", 0L)), e -> Shown.arm(861, ((CjkFontError) e)));
+        shown.line(Shown.option(builder_.textFont(new byte[] {83, 101, 114, 105, 102}, program_), v0 -> Shown.bytes(v0)));
+        shown.line(Shown.option(builder_.simpleTextFont(new byte[] {83, 101, 114, 105, 102}, program_, java.util.List.of(new Glyph(36, "A"))), v0 -> Shown.bytes(v0)));
+        shown.line(Shown.bool(builder_.addEmbeddedFontAt(new byte[] {69}, new byte[] {83, 101, 114, 105, 102}, program_, FontInstance.defaults())));
+        shown.line(Shown.bool(builder_.addCidFont(new byte[] {67}, new byte[] {83, 101, 114, 105, 102}, program_)));
+        shown.line(Shown.bool(builder_.addCidFontAt(new byte[] {68}, new byte[] {83, 101, 114, 105, 102}, program_, FontInstance.defaults())));
+        shown.line(Shown.option(builder_.decideGlyphText(new byte[] {67}, 36, "Aleph"), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(builder_.glyphReadings(new byte[] {67}, java.util.List.of(new Glyph(36, "A"), new Glyph(37, "B"))), v0 -> Shown.list(v0, v1 -> v1.show())));
+        shown.line(Shown.bool(page_.glyphs(new byte[] {67}, 12.0, 20.0, 60.0, java.util.List.of(new Glyph(36, "A"), new Glyph(37, "B")))));
+        shown.line(Shown.bool(page_.textPieces(12.0, 40.0, new Tuple2<>(1.0, 0.0), java.util.List.of(new TextPiece(new byte[] {67}, 20.0, new PieceText.Glyphs(java.util.List.of(new Glyph(36, "A"))))))));
+        shown.line(Shown.bool(page_.textPiecesStated(12.0, 20.0, new Tuple2<>(0.0, 0.0), java.util.List.of(new TextPiece(new byte[] {67}, 20.0, new PieceText.Glyphs(java.util.List.of(new Glyph(36, "A"))))), java.util.List.of(new Tuple2<>(0L, "one")))));
+        shown.line(Shown.option(Shaping.atInstance(program_, FontInstance.defaults()), v0 -> v0.show()));
+        shown.fails(() -> TextFont.at(program_, 3L, new FontInstance.Named(2)), e -> ((TextFontError) e).show());
+        byte[] colours_ = Shown.file("testdata/formats/colour.ttf");
+        WrittenTexts written_ = ColourGlyphs.writeTexts(builder_, new ColourProgram(new byte[] {84}, new byte[] {84, 119, 111}, colours_, null, new PaletteChoice.Index(1), new StrikeChoice.Largest()), java.util.List.of(new ColourText("A A", BaseDirection.LEFT_TO_RIGHT, 40.0, java.util.List.of(1.0, 0.0, 0.0, 1.0, 150.0, 40.0))));
+        shown.line(written_.show());
+        shown.line(Shown.bool(builder_.drawOn(page_, written_.contents().get(0))));
+        shown.line(Shown.bool(builder_.addColourFont(new byte[] {72}, new byte[] {72, 97, 110, 100}, 1000)));
+        shown.line(Shown.bool(builder_.addColourGlyph(new byte[] {72}, new ColourGlyph(7, 500.0, java.util.List.of(0.0, 0.0, 400.0, 400.0), new byte[] {49, 32, 48, 32, 48, 32, 114, 103, 32, 48, 32, 48, 32, 52, 48, 48, 32, 52, 48, 48, 32, 114, 101, 32, 102}))));
+        shown.line(Shown.bool(builder_.hasColourGlyph(new byte[] {72}, 7)));
+        shown.line(Shown.option(builder_.cjkFont(kanji_), v0 -> Shown.bytes(v0)));
+        {
+            var once = builder_.colourGlyphRun(new byte[] {1, 0, -1}, new byte[] {2, 0, -1}, 2.75, java.util.List.of(4.75, 5.75, 6.75, 7.75, 8.75, 9.75), java.util.List.of(new PlacedGlyph(new Glyph(14, "t15\u00e9"), 15.75, 16.75), new PlacedGlyph(new Glyph(20, "t21\u00e9"), 21.75, 22.75)));
+            shown.line(Shown.parts(Shown.bool(once.v0()), Shown.bytes(once.v1())));
+        }
+        {
+            var once = builder_.colourGlyphRunStated(new byte[] {24, 0, -1}, new byte[] {25, 0, -1}, 25.75, java.util.List.of(27.75, 28.75, 29.75, 30.75, 31.75, 32.75), java.util.List.of(new PlacedGlyph(new Glyph(37, "t38\u00e9"), 38.75, 39.75), new PlacedGlyph(new Glyph(43, "t44\u00e9"), 44.75, 45.75)), java.util.List.of(new StatedGlyphs(new Tuple2<>(50L, 51L), "t52\u00e9"), new StatedGlyphs(new Tuple2<>(55L, 56L), "t57\u00e9")));
+            shown.line(Shown.parts(Shown.bool(once.v0()), Shown.bytes(once.v1())));
+        }
+        {
+            var once = builder_.glyphRun(new byte[] {58, 0, -1}, new byte[] {59, 0, -1}, 59.75, java.util.List.of(61.75, 62.75, 63.75, 64.75, 65.75, 66.75), java.util.List.of(new PlacedGlyph(new Glyph(71, "t72\u00e9"), 72.75, 73.75), new PlacedGlyph(new Glyph(77, "t78\u00e9"), 78.75, 79.75)));
+            shown.line(Shown.parts(Shown.bool(once.v0()), Shown.bytes(once.v1())));
+        }
+        {
+            var once = builder_.glyphRunStated(new byte[] {81, 0, -1}, new byte[] {82, 0, -1}, 82.75, java.util.List.of(84.75, 85.75, 86.75, 87.75, 88.75, 89.75), java.util.List.of(new PlacedGlyph(new Glyph(94, "t95\u00e9"), 95.75, 96.75), new PlacedGlyph(new Glyph(100, "t101\u00e9"), 101.75, 102.75)), java.util.List.of(new StatedGlyphs(new Tuple2<>(107L, 108L), "t109\u00e9"), new StatedGlyphs(new Tuple2<>(112L, 113L), "t114\u00e9")));
+            shown.line(Shown.parts(Shown.bool(once.v0()), Shown.bytes(once.v1())));
+        }
+        shown.line(Shown.bytes(builder_.writeStated(new byte[] {115, 0, -1}, "t116\u00e9", new byte[] {117, 0, -1})));
+        shown.line(Shown.real(first_.baseline()));
+        first_.line();
+        shown.line(Shown.object(1192));
+        shown.line(Shown.real(first_.width()));
+        shown.line(Shown.real(first_.x()));
+        shown.line(Shown.real(kanji_.advance(1)));
+        shown.line(kanji_.collection().show());
+        shown.line(Shown.option(kanji_.glyph(99), v0 -> Shown.signed(v0)));
+        shown.line(Shown.text(kanji_.nameValue()));
+        shown.line(Shown.real(line_.ascent()));
+        shown.line(Shown.real(line_.descent()));
+        shown.line(Shown.list(line_.missing(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.text(line_.text()));
+        {
+            var once = line_.write_(builder_, new byte[] {1, 0, -1}, java.util.List.of(2.75, 3.75, 4.75, 5.75, 6.75, 7.75));
+            shown.line(Shown.parts(Shown.bool(once.v0()), Shown.bytes(once.v1())));
+        }
+        shown.line(Shown.bool(paragraph_.draw(builder_, page_, java.util.List.of(1.75, 2.75, 3.75, 4.75, 5.75, 6.75))));
+        shown.line(Shown.real(paragraph_.height()));
+        shown.line(Shown.list(paragraph_.missing(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.real(paragraph_.width()));
+        {
+            var once = paragraph_.write_(builder_, new byte[] {8, 0, -1}, java.util.List.of(9.75, 10.75, 11.75, 12.75, 13.75, 14.75));
+            shown.line(Shown.parts(Shown.bool(once.v0()), Shown.bytes(once.v1())));
+        }
+        shown.line(Shown.real(serif_.ascent()));
+        shown.line(Shown.bool(serif_.covers("t1\u00e9")));
+        shown.line(Shown.real(serif_.descent()));
+        shown.line(Shown.real(serif_.lineGap()));
+        shown.line(Shown.text(serif_.nameValue()));
+        for (FontCoordinate one_ : java.util.List.of(new FontCoordinate(new byte[] {1, 0, -1, 7}, 1.75), new FontCoordinate(new byte[] {3, 0, -1, 7}, 3.75))) {
+            shown.line(one_.show());
+        }
+        shown.line(FontCoordinate.new_(new byte[] {5, 0, -1, 7}, 5.75).show());
+        for (CompositeMode one_ : java.util.List.of(CompositeMode.CLEAR, CompositeMode.SRC, CompositeMode.DEST, CompositeMode.SRC_OVER, CompositeMode.DEST_OVER, CompositeMode.SRC_IN, CompositeMode.DEST_IN, CompositeMode.SRC_OUT, CompositeMode.DEST_OUT, CompositeMode.SRC_ATOP, CompositeMode.DEST_ATOP, CompositeMode.XOR, CompositeMode.PLUS, CompositeMode.SCREEN, CompositeMode.OVERLAY, CompositeMode.DARKEN, CompositeMode.LIGHTEN, CompositeMode.COLOR_DODGE, CompositeMode.COLOR_BURN, CompositeMode.HARD_LIGHT, CompositeMode.SOFT_LIGHT, CompositeMode.DIFFERENCE, CompositeMode.EXCLUSION, CompositeMode.MULTIPLY, CompositeMode.HSL_HUE, CompositeMode.HSL_SATURATION, CompositeMode.HSL_COLOR, CompositeMode.HSL_LUMINOSITY)) {
+            shown.line(Shown.arm(935, one_));
+        }
+        shown.line(Shown.list(CompositeMode.all(), v0 -> Shown.arm(935, v0)));
+        shown.line(Shown.option(CompositeMode.fromRaw(1), v0 -> Shown.arm(935, v0)));
+        for (TextStyle one_ : java.util.List.of(new TextStyle(java.util.List.of(serif_, serif_), 3.75, BaseDirection.AUTO, 6.75), new TextStyle(java.util.List.of(serif_, serif_), 10.75, BaseDirection.LEFT_TO_RIGHT, null))) {
+            shown.line(one_.show());
+            one_.fill("t14\u00e9", 14.75, 15.75, Alignment.RIGHT);
+            shown.line(Shown.object(1193));
+            one_.line("t18\u00e9");
+            shown.line(Shown.object(1192));
+            shown.line(one_.withDirection(BaseDirection.LEFT_TO_RIGHT).show());
+            shown.line(one_.withLeading(23.75).show());
+        }
+        shown.line(TextStyle.of(java.util.List.of(serif_, serif_), 21.75).show());
+        shown.line(Shown.unsigned(ColourGlyphs.MAX_BITMAP_BYTES));
+        shown.line(Shown.unsigned(ColourGlyphs.MAX_DRAWN_PAINTS));
+        Shown.givenPush(builder_, page_);
+        shown.line(Shown.bytes(Shown.givenFinish(builder_)));
+    }
+
+    private static void annotationsScript(Shown shown) {
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/annotations.pdf"));
+        Page page_ = doc_.page(0L);
+        shown.line(page_.annotationList().show());
+        shown.line(page_.annotationsFrom(7L).show());
+        shown.line(Shown.option(BlendModeCalls.fromName(new byte[] {77, 117, 108, 116, 105, 112, 108, 121}), v0 -> Shown.arm(454, v0)));
+        Editor editor_ = Shown.givenEdit(doc_);
+        editor_.setStandIns(StandIns.of((p0) -> { shown.line(p0.show()); return new StandIn("Liberation", Shown.file("crates/tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf")); }));
+        ObjRef square_ = Annotate.add(editor_, 1L, Annotation.square(new Tuple4<>(20.0, 20.0, 80.0, 60.0)).withContents("Here").withColour(java.util.List.of(1.0, 0.0, 0.0)));
+        ObjRef words_ = Annotate.add(editor_, 1L, Annotation.freeText(new Tuple4<>(100.0, 100.0, 200.0, 130.0), "\u0412\u043e\u0434\u0430", "/Helv 12 Tf 0 g"));
+        Annotation read_ = Annotate.read_(editor_, square_);
+        shown.line(read_.show());
+        Annotate.update(editor_, square_, read_.withContents("There"));
+        shown.line("none");
+        shown.line(Shown.option(Annotate.read_(editor_, square_).contents(), v0 -> Shown.text(v0)));
+        ObjRef link_ = Annotate.addLink(editor_, 1L, Annotation.link(new Tuple4<>(20.0, 140.0, 90.0, 160.0)), new Target.Uri("https://example.com/"));
+        Annotate.setLinkTarget(editor_, link_, new Target.Page(0L, new DestKind.Fit()));
+        shown.line("none");
+        Annotate.setAppearance(editor_, square_, AppearanceKind.NORMAL, null, doc_.page(1L).displayList());
+        shown.line("none");
+        shown.fails(() -> Annotate.removeAppearance(editor_, square_, AppearanceKind.ROLLOVER, null), e -> ((AnnotateError) e).show());
+        Annotate.redraw(editor_, square_);
+        shown.line("none");
+        shown.line(Shown.list(Annotate.refresh(editor_, 0L), v0 -> v0.show()));
+        shown.line(Annotate.embed(editor_, EmbeddedFile.defaults().withName("").withFilename("a.txt").withData(new byte[] {97})).show());
+        shown.line(Shown.list(Annotate.onPage(editor_, 1L).annotations(), v0 -> v0.show()));
+        shown.fails(() -> Annotate.add(editor_, 9L, Annotation.square(new Tuple4<>(0.0, 0.0, 1.0, 1.0))), e -> ((AnnotateError) e).show());
+        shown.line(Shown.list(Annotate.remove(editor_, words_), v0 -> v0.show()));
+        shown.line(Shown.list(Annotate.removeFrom(editor_, java.util.List.of(new Tuple2<>(0L, java.util.List.of(0L, 1L)))), v0 -> Shown.parts(Shown.signed(v0.v0()), Shown.list(v0.v1(), v1 -> Shown.unsigned(v1)))));
+        shown.line(Shown.option(editor_.flatten(java.util.List.of(0L), new FlattenPolicy(FlattenUsage.PRINT, false, true, false)), v0 -> v0.show()));
+        shown.line(Shown.option(editor_.flattenAnnotations(1L), v0 -> Shown.unsigned(v0)));
+        shown.line(Shown.bytes(Shown.givenSaved(editor_)));
+        Editor plain_ = Shown.givenEdit(doc_);
+        Dict entries_ = Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {83, 117, 98, 116, 121, 112, 101}, new PdfObject.Name(new byte[] {83, 113, 117, 97, 114, 101})), new Tuple2<>(new byte[] {82, 101, 99, 116}, new PdfObject.Array(java.util.List.of(new PdfObject.Int(10L), new PdfObject.Int(10L), new PdfObject.Int(40L), new PdfObject.Int(40L)))), new Tuple2<>(new byte[] {67}, new PdfObject.Array(java.util.List.of(new PdfObject.Int(1L), new PdfObject.Int(0L), new PdfObject.Int(0L))))));
+        ObjRef added_ = plain_.addAnnotation(1L, entries_);
+        shown.line(Shown.option(plain_.addAnnotationStated(1L, entries_, new TurnedBox(new Rect(10.0, 10.0, 40.0, 40.0), 0.8, 0.6)), v0 -> v0.show()));
+        shown.line(Shown.option(plain_.addUriLink(1L, java.util.List.of(java.util.List.of(10.0, 60.0, 60.0, 60.0, 10.0, 50.0, 60.0, 50.0)), "https://example.com/"), v0 -> v0.show()));
+        shown.line(Shown.bool(plain_.updateAnnotation(added_, entries_, null)));
+        shown.line(Shown.bool(plain_.redrawAnnotation(added_)));
+        shown.line(Shown.option(plain_.refreshAnnotations(1L), v0 -> Shown.list(v0, v1 -> v1.show())));
+        shown.line(Shown.option(plain_.pageOfAnnotation(added_), v0 -> v0.show()));
+        shown.line(Shown.option(plain_.annotationObject(0L, 9L), v0 -> v0.show()));
+        shown.line(Shown.option(plain_.linkRegions(1L), v0 -> Shown.list(v0, v1 -> Shown.list(v1, v2 -> Shown.parts(Shown.real(v2.v0()), Shown.real(v2.v1()))))));
+        shown.line(Shown.option(plain_.removeAnnotation(added_), v0 -> Shown.list(v0, v1 -> v1.show())));
+        shown.line(Shown.option(plain_.removeAnnotations(java.util.List.of(new Tuple2<>(0L, java.util.List.of(2L)))), v0 -> Shown.list(v0, v1 -> Shown.parts(Shown.signed(v1.v0()), Shown.list(v1.v1(), v2 -> Shown.unsigned(v2))))));
+        shown.line(Shown.option(plain_.importPage(Shown.givenOpen(Shown.file("testdata/simple-text.pdf")).sharedCos(), 0L, 0L), v0 -> v0.show()));
+        shown.line(Shown.bool(plain_.keepPages(java.util.List.of(0L, 1L))));
+        for (Annotation one_ : java.util.List.of(new Annotation(new ObjRef(3L, 4), new AnnotationKind.Text(), new Tuple4<>(6.75, 7.75, 8.75, 9.75), new Turned(12.75, new Tuple4<>(14.75, 15.75, 16.75, 17.75)), "t20\u00e9", "t22\u00e9", "t24\u00e9", new Date(-27, 28, 29, 30, 31, 32, null), AnnotationFlags.fromRaw(-35L), new ObjRef(38L, 39), new ObjRef(42L, 43), false, java.util.List.of(new AnnotationAppearance(AppearanceKind.NORMAL, null, new ObjRef(50L, 51)), new AnnotationAppearance(AppearanceKind.NORMAL, "t55\u00e9", new ObjRef(57L, 58))), "t60\u00e9", "t62\u00e9", java.util.List.of(64.75, 65.75), new Border(68.75, "t70\u00e9", java.util.List.of(71.75, 72.75), null), 75.75, 77.75, "t80\u00e9", new Linked.Object(new ObjRef(84L, 85)), "t87\u00e9", java.util.List.of(new Linked.Object(new ObjRef(91L, 92)), new Linked.Direct()), -95L, new RichText.Text("t98\u00e9"), "t100\u00e9", "t102\u00e9", new Date(-105, 106, 107, 108, 109, 110, null), new ObjRef(114L, 115), "t117\u00e9", "t119\u00e9", new Linked.Object(new ObjRef(123L, 124)), new AnnotationPayload.None(), false), new Annotation(null, new AnnotationKind.Link(), new Tuple4<>(129.75, 130.75, 131.75, 132.75), null, null, null, null, null, AnnotationFlags.fromRaw(-140L), null, null, true, java.util.List.of(new AnnotationAppearance(AppearanceKind.NORMAL, "t148\u00e9", new ObjRef(150L, 151)), new AnnotationAppearance(AppearanceKind.NORMAL, null, new ObjRef(156L, 157))), null, null, null, null, null, null, null, null, null, java.util.List.of(new Linked.Direct(), new Linked.Object(new ObjRef(171L, 172))), null, null, null, null, null, null, null, null, null, new AnnotationPayload.Text(true, "t184\u00e9", null, null), true))) {
+            shown.line(one_.show());
+            shown.line(one_.dimension().show());
+            shown.line(Shown.bool(one_.isDimension()));
+            shown.line(one_.moveBy(272.75, 273.75).show());
+            shown.line(Shown.list(one_.redactionCodes(), v0 -> Shown.text(v0)));
+            {
+                var once = one_.setCreated(new Date(-342, 143, 144, 145, 146, 147, null));
+                shown.line(Shown.parts(Shown.bool(once.v0()), once.v1().show()));
+            }
+            {
+                var once = one_.setModified(new Date(-350, 151, 152, 153, 154, 155, null));
+                shown.line(Shown.parts(Shown.bool(once.v0()), once.v1().show()));
+            }
+            shown.line(one_.setRedactionCodes(java.util.List.of("t358\u00e9", "t359\u00e9")).show());
+            {
+                var once = one_.turn(422.75);
+                shown.line(Shown.parts(Shown.bool(once.v0()), once.v1().show()));
+            }
+            {
+                var once = one_.turnAbout(423.75, new Tuple2<>(425.75, 426.75));
+                shown.line(Shown.parts(Shown.bool(once.v0()), once.v1().show()));
+            }
+        }
+        shown.line(Annotation.callout(new Tuple4<>(188.75, 189.75, 190.75, 191.75), "t193\u00e9", "t194\u00e9", java.util.List.of(new Tuple2<>(196.75, 197.75), new Tuple2<>(199.75, 200.75))).show());
+        shown.line(Annotation.caret(new Tuple4<>(202.75, 203.75, 204.75, 205.75)).show());
+        shown.line(Annotation.circle(new Tuple4<>(207.75, 208.75, 209.75, 210.75)).show());
+        shown.line(Annotation.fileAttachment(new Tuple4<>(212.75, 213.75, 214.75, 215.75), new FileSpec(null, null, null)).show());
+        shown.line(Annotation.freeText(new Tuple4<>(221.75, 222.75, 223.75, 224.75), "t226\u00e9", "t227\u00e9").show());
+        shown.line(Annotation.highlight(java.util.List.of(java.util.List.of(229.75, 230.75, 231.75, 232.75, 233.75, 234.75, 235.75, 236.75), java.util.List.of(238.75, 239.75, 240.75, 241.75, 242.75, 243.75, 244.75, 245.75))).show());
+        shown.line(Annotation.ink(java.util.List.of(java.util.List.of(new Tuple2<>(249.75, 250.75), new Tuple2<>(252.75, 253.75)), java.util.List.of(new Tuple2<>(256.75, 257.75), new Tuple2<>(259.75, 260.75)))).show());
+        shown.line(Annotation.line(new Tuple2<>(262.75, 263.75), new Tuple2<>(265.75, 266.75)).show());
+        shown.line(Annotation.link(new Tuple4<>(268.75, 269.75, 270.75, 271.75)).show());
+        shown.line(Annotation.new_(new AnnotationKind.Link(), new Tuple4<>(276.75, 277.75, 278.75, 279.75), new AnnotationPayload.Text(false, "t283\u00e9", null, null)).show());
+        shown.line(Annotation.polygon(java.util.List.of(new Tuple2<>(287.75, 288.75), new Tuple2<>(290.75, 291.75))).show());
+        shown.line(Annotation.polyline(java.util.List.of(new Tuple2<>(294.75, 295.75), new Tuple2<>(297.75, 298.75))).show());
+        shown.line(Annotation.popupWindow(new ObjRef(301L, 302), new Tuple4<>(303.75, 304.75, 305.75, 306.75)).show());
+        shown.line(Annotation.projection(new Tuple4<>(308.75, 309.75, 310.75, 311.75)).show());
+        shown.line(Annotation.redact(java.util.List.of(java.util.List.of(314.75, 315.75, 316.75, 317.75, 318.75, 319.75, 320.75, 321.75), java.util.List.of(323.75, 324.75, 325.75, 326.75, 327.75, 328.75, 329.75, 330.75))).show());
+        shown.line(Annotation.redactRect(new Tuple4<>(332.75, 333.75, 334.75, 335.75)).show());
+        shown.line(Annotation.reply(new ObjRef(338L, 339), "t340\u00e9").show());
+        shown.line(Annotation.sound(new Tuple4<>(360.75, 361.75, 362.75, 363.75), new ObjRef(366L, 367)).show());
+        shown.line(Annotation.square(new Tuple4<>(368.75, 369.75, 370.75, 371.75)).show());
+        shown.line(Annotation.squiggly(java.util.List.of(java.util.List.of(374.75, 375.75, 376.75, 377.75, 378.75, 379.75, 380.75, 381.75), java.util.List.of(383.75, 384.75, 385.75, 386.75, 387.75, 388.75, 389.75, 390.75))).show());
+        shown.line(Annotation.stamp(new Tuple4<>(392.75, 393.75, 394.75, 395.75), "t397\u00e9").show());
+        shown.line(Annotation.strikeOut(java.util.List.of(java.util.List.of(399.75, 400.75, 401.75, 402.75, 403.75, 404.75, 405.75, 406.75), java.util.List.of(408.75, 409.75, 410.75, 411.75, 412.75, 413.75, 414.75, 415.75))).show());
+        shown.line(Annotation.text(new Tuple4<>(417.75, 418.75, 419.75, 420.75), "t422\u00e9").show());
+        shown.line(Annotation.typewriter(new Tuple4<>(428.75, 429.75, 430.75, 431.75), "t433\u00e9", "t434\u00e9").show());
+        shown.line(Annotation.underline(java.util.List.of(java.util.List.of(436.75, 437.75, 438.75, 439.75, 440.75, 441.75, 442.75, 443.75), java.util.List.of(445.75, 446.75, 447.75, 448.75, 449.75, 450.75, 451.75, 452.75))).show());
+        for (AnnotationKind one_ : java.util.List.of(new AnnotationKind.Text(), new AnnotationKind.Link(), new AnnotationKind.FreeText(), new AnnotationKind.Line(), new AnnotationKind.Square(), new AnnotationKind.Circle(), new AnnotationKind.Polygon(), new AnnotationKind.PolyLine(), new AnnotationKind.Highlight(), new AnnotationKind.Underline(), new AnnotationKind.Squiggly(), new AnnotationKind.StrikeOut(), new AnnotationKind.Caret(), new AnnotationKind.Stamp(), new AnnotationKind.Ink(), new AnnotationKind.Popup(), new AnnotationKind.FileAttachment(), new AnnotationKind.Sound(), new AnnotationKind.Movie(), new AnnotationKind.Screen(), new AnnotationKind.Widget(), new AnnotationKind.PrinterMark(), new AnnotationKind.TrapNet(), new AnnotationKind.Watermark(), new AnnotationKind.Redact(), new AnnotationKind.ThreeD(), new AnnotationKind.Projection(), new AnnotationKind.RichMedia(), new AnnotationKind.Other("t1\u00e9"), new AnnotationKind.Unnamed(), new AnnotationKind.Unreadable())) {
+            shown.line(one_.show());
+            shown.line(Shown.text(one_.asName()));
+            shown.line(Shown.bool(one_.isCovered()));
+            shown.line(Shown.bool(one_.isMarkup()));
+        }
+        shown.line(AnnotationKind.fromName(new byte[] {2, 0, -1}).show());
+        for (AnnotationPayload one_ : java.util.List.of(new AnnotationPayload.None(), new AnnotationPayload.Text(true, "t2\u00e9", null, null), new AnnotationPayload.Link("t5\u00e9", java.util.List.of(java.util.List.of(7.75, 8.75, 9.75, 10.75, 11.75, 12.75, 13.75, 14.75), java.util.List.of(16.75, 17.75, 18.75, 19.75, 20.75, 21.75, 22.75, 23.75))), new AnnotationPayload.FreeText(null, -26L, null, java.util.List.of(new Tuple2<>(29.75, 30.75), new Tuple2<>(32.75, 33.75)), null, null, "t37\u00e9"), new AnnotationPayload.Line(new Tuple2<>(new Tuple2<>(40.75, 41.75), new Tuple2<>(43.75, 44.75)), new Tuple2<>("t47\u00e9", "t48\u00e9"), java.util.List.of(50.75, 51.75), 52.75, 53.75, 54.75, false, "t57\u00e9", new Tuple2<>(59.75, 60.75)), new AnnotationPayload.Shape(null, null, null), new AnnotationPayload.Polygon(java.util.List.of(new Tuple2<>(66.75, 67.75), new Tuple2<>(69.75, 70.75)), java.util.List.of(new PathSegment.CurveTo(73.75, 74.75, 75.75, 76.75, 77.75, 78.75), new PathSegment.Close()), new Tuple2<>("t82\u00e9", "t83\u00e9"), java.util.List.of(85.75, 86.75), new BorderEffect("t90\u00e9", 90.75)), new AnnotationPayload.TextMarkup(java.util.List.of(java.util.List.of(93.75, 94.75, 95.75, 96.75, 97.75, 98.75, 99.75, 100.75), java.util.List.of(102.75, 103.75, 104.75, 105.75, 106.75, 107.75, 108.75, 109.75))), new AnnotationPayload.Caret(java.util.List.of(112.75, 113.75, 114.75, 115.75), "t117\u00e9"), new AnnotationPayload.Stamp("t118\u00e9"), new AnnotationPayload.Ink(java.util.List.of(java.util.List.of(new Tuple2<>(121.75, 122.75), new Tuple2<>(124.75, 125.75)), java.util.List.of(new Tuple2<>(128.75, 129.75), new Tuple2<>(131.75, 132.75))), java.util.List.of(new PathSegment.CurveTo(135.75, 136.75, 137.75, 138.75, 139.75, 140.75), new PathSegment.Close())), new AnnotationPayload.Popup(true), new AnnotationPayload.FileAttachment(new FileSpec(null, null, null), "t149\u00e9"), new AnnotationPayload.Sound(null, "t151\u00e9"), new AnnotationPayload.Movie("t153\u00e9", new Linked.Object(new ObjRef(157L, 158)), new FileSpec(null, null, null)), new AnnotationPayload.Screen(null, true), new AnnotationPayload.Widget("t166\u00e9", true, false), new AnnotationPayload.PrinterMark(null), new AnnotationPayload.TrapNet("t171\u00e9", false), new AnnotationPayload.Watermark(true), new AnnotationPayload.Redact(java.util.List.of(java.util.List.of(175.75, 176.75, 177.75, 178.75, 179.75, 180.75, 181.75, 182.75), java.util.List.of(184.75, 185.75, 186.75, 187.75, 188.75, 189.75, 190.75, 191.75)), java.util.List.of(194.75, 195.75), new Linked.Object(new ObjRef(200L, 201)), "t203\u00e9", false, "t206\u00e9", -207L), new AnnotationPayload.ThreeD(null), new AnnotationPayload.Projection(), new AnnotationPayload.RichMedia(null, null))) {
+            shown.line(one_.show());
+            shown.line(Shown.option(one_.carriesRequired(), v0 -> Shown.bool(v0)));
+            shown.line(Shown.text(one_.family()));
+        }
+        for (AppearanceKind one_ : java.util.List.of(AppearanceKind.NORMAL, AppearanceKind.ROLLOVER, AppearanceKind.DOWN)) {
+            shown.line(Shown.arm(448, one_));
+            shown.line(Shown.bytes(one_.key()));
+        }
+        shown.line(Shown.list(AppearanceKind.all(), v0 -> Shown.arm(448, v0)));
+        for (Border one_ : java.util.List.of(new Border(0.75, "t2\u00e9", java.util.List.of(3.75, 4.75), new Tuple2<>(7.75, 8.75)), new Border(9.75, "t11\u00e9", java.util.List.of(12.75, 13.75), null))) {
+            shown.line(one_.show());
+            shown.line(one_.withCornerRadii(22.75, 23.75).show());
+        }
+        shown.line(Border.dashed(15.75, java.util.List.of(17.75, 18.75)).show());
+        shown.line(Border.solid(19.75).show());
+        shown.line(Border.styled(20.75, "t22\u00e9").show());
+        shown.line(Shown.option(editor_.addImageStamp(1L, Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {5, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {8, 0, -1}, new PdfObject.Null()))), new ObjRef(11L, 12)), v0 -> v0.show()));
+        shown.line(Shown.option(editor_.addPopupWindow(new ObjRef(14L, 15)), v0 -> v0.show()));
+        shown.line(Shown.bool(editor_.hasNamedDestination(new byte[] {16, 0, -1})));
+        editor_.leaveFiles(new ObjRef(18L, 19), Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {23, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {26, 0, -1}, new PdfObject.Null()))));
+        shown.line("none");
+        shown.line(Shown.option(editor_.partPage(28L), v0 -> v0.show()));
+        shown.line(Shown.bool(editor_.removeAnnotationAppearance(new ObjRef(30L, 31), AppearanceKind.ROLLOVER, null)));
+        shown.line(Shown.bool(editor_.setAnnotationAppearance(new ObjRef(35L, 36), AppearanceKind.ROLLOVER, null, new ObjRef(40L, 41))));
+        shown.line(Shown.bool(editor_.setLinkTarget(new ObjRef(43L, 44), new Target.Uri("t46\u00e9"))));
+        {
+            var once = editor_.textVersion();
+            shown.line(Shown.parts(Shown.signed(once.v0()), Shown.signed(once.v1())));
+        }
+        editor_.tie(new ObjRef(48L, 49), Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {53, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {56, 0, -1}, new PdfObject.Null()))));
+        shown.line("none");
+        shown.line(Shown.option(editor_.unfitChange(new ObjRef(59L, 60), Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {64, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {67, 0, -1}, new PdfObject.Null()))), Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {72, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {75, 0, -1}, new PdfObject.Null())))), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(editor_.unfitTie(new ObjRef(78L, 79), Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {83, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {86, 0, -1}, new PdfObject.Null())))), v0 -> Shown.text(v0)));
+        shown.line(Shown.list(page_.annotations(), v0 -> v0.show()));
+        for (AnnotationList one_ : java.util.List.of(new AnnotationList(java.util.List.of(new Annotation(null, new AnnotationKind.Text(), new Tuple4<>(5.75, 6.75, 7.75, 8.75), null, null, null, null, null, AnnotationFlags.fromRaw(-16L), null, null, true, java.util.List.of(new AnnotationAppearance(AppearanceKind.NORMAL, null, new ObjRef(25L, 26)), new AnnotationAppearance(AppearanceKind.NORMAL, null, new ObjRef(31L, 32))), null, null, null, null, null, null, null, null, null, java.util.List.of(new Linked.Object(new ObjRef(45L, 46)), new Linked.Object(new ObjRef(49L, 50))), null, null, null, null, null, null, null, null, null, new AnnotationPayload.None(), true), new Annotation(new ObjRef(65L, 66), new AnnotationKind.Text(), new Tuple4<>(68.75, 69.75, 70.75, 71.75), new Turned(74.75, new Tuple4<>(76.75, 77.75, 78.75, 79.75)), "t82\u00e9", "t84\u00e9", "t86\u00e9", new Date(-89, 90, 91, 92, 93, 94, null), AnnotationFlags.fromRaw(-97L), new ObjRef(100L, 101), new ObjRef(104L, 105), false, java.util.List.of(new AnnotationAppearance(AppearanceKind.NORMAL, null, new ObjRef(112L, 113)), new AnnotationAppearance(AppearanceKind.NORMAL, null, new ObjRef(118L, 119))), "t121\u00e9", "t123\u00e9", java.util.List.of(), new Border(127.75, "t129\u00e9", java.util.List.of(), null), 132.75, 134.75, "t137\u00e9", new Linked.Object(new ObjRef(141L, 142)), "t144\u00e9", java.util.List.of(new Linked.Object(new ObjRef(148L, 149)), new Linked.Object(new ObjRef(152L, 153))), -155L, new RichText.Text("t158\u00e9"), "t160\u00e9", "t162\u00e9", new Date(-165, 166, 167, 168, 169, 170, null), new ObjRef(174L, 175), "t177\u00e9", "t179\u00e9", new Linked.Object(new ObjRef(183L, 184)), new AnnotationPayload.None(), false)), 187L, 188L), new AnnotationList(java.util.List.of(new Annotation(new ObjRef(193L, 194), new AnnotationKind.Text(), new Tuple4<>(196.75, 197.75, 198.75, 199.75), new Turned(202.75, new Tuple4<>(204.75, 205.75, 206.75, 207.75)), "t210\u00e9", "t212\u00e9", "t214\u00e9", new Date(-217, 18, 19, 20, 21, 22, null), AnnotationFlags.fromRaw(-225L), new ObjRef(228L, 229), new ObjRef(232L, 233), false, java.util.List.of(new AnnotationAppearance(AppearanceKind.NORMAL, null, new ObjRef(240L, 241)), new AnnotationAppearance(AppearanceKind.NORMAL, null, new ObjRef(246L, 247))), "t249\u00e9", "t251\u00e9", java.util.List.of(), new Border(255.75, "t257\u00e9", java.util.List.of(), null), 260.75, 262.75, "t265\u00e9", new Linked.Object(new ObjRef(269L, 270)), "t272\u00e9", java.util.List.of(new Linked.Object(new ObjRef(276L, 277)), new Linked.Object(new ObjRef(280L, 281))), -283L, new RichText.Text("t286\u00e9"), "t288\u00e9", "t290\u00e9", new Date(-293, 94, 95, 96, 97, 98, null), new ObjRef(302L, 303), "t305\u00e9", "t307\u00e9", new Linked.Object(new ObjRef(311L, 312)), new AnnotationPayload.None(), false), new Annotation(null, new AnnotationKind.Text(), new Tuple4<>(318.75, 319.75, 320.75, 321.75), null, null, null, null, null, AnnotationFlags.fromRaw(-329L), null, null, false, java.util.List.of(new AnnotationAppearance(AppearanceKind.NORMAL, null, new ObjRef(338L, 339)), new AnnotationAppearance(AppearanceKind.NORMAL, null, new ObjRef(344L, 345))), null, null, null, null, null, null, null, null, null, java.util.List.of(new Linked.Object(new ObjRef(358L, 359)), new Linked.Object(new ObjRef(362L, 363))), null, null, null, null, null, null, null, null, null, new AnnotationPayload.None(), false)), 375L, 376L))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.isComplete()));
+        }
+        for (TurnedBox one_ : java.util.List.of(new TurnedBox(new Rect(1.75, 2.75, 3.75, 4.75), 5.75, 6.75), new TurnedBox(new Rect(8.75, 9.75, 10.75, 11.75), 12.75, 13.75))) {
+            shown.line(one_.show());
+            shown.line(one_.around().show());
+            shown.line(Shown.list(one_.insideAround(java.util.List.of(15.75, 16.75, 17.75, 18.75)), v0 -> Shown.real(v0)));
+            shown.line(Shown.list(one_.insideBox(java.util.List.of(20.75, 21.75, 22.75, 23.75)), v0 -> Shown.real(v0)));
+        }
+        shown.line(Shown.option(Annotate.onPageFrom(editor_, 1L, 2L), v0 -> v0.show()));
+        shown.line(Shown.option(Annotate.referenceOf(editor_, 3L, 4L), v0 -> v0.show()));
+        shown.line(Shown.unsigned(Facade.MAX_ANNOTATION_BYTES));
+        shown.line(Shown.bytes(Shown.givenSaved(plain_)));
+    }
+
+    private static void formsScript(Shown shown) {
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/form-fields.pdf"));
+        Field field_ = doc_.formFields().get(0);
+        shown.line(Shown.list(field_.widgets(), v0 -> v0.show()));
+        Page page_ = doc_.page(0L);
+        shown.line(page_.detectedFields().show());
+        Editor editor_ = Shown.givenEdit(doc_);
+        Rect there_ = new Rect(100.0, 60.0, 160.0, 100.0);
+        ObjRef list_ = editor_.addField(new NewField("size", new NewFieldKind.ListBox(0L, there_, java.util.List.of(ChoiceOption.new_("small"), ChoiceOption.new_("large").exportedAs("L")), java.util.List.of(0L), 0L), 0L, 9.0, FieldLook.defaults().withBorder(FieldBorder.new_(java.util.List.of(0.0, 0.0, 1.0)))));
+        shown.line(Shown.option(editor_.fieldLook(list_), v0 -> v0.show()));
+        shown.line(Shown.list(editor_.selectOptions("size", java.util.List.of(1L)), v0 -> v0.show()));
+        ObjRef button_ = editor_.addField(NewField.new_("go", new NewFieldKind.PushButton(0L, new Rect(200.0, 60.0, 260.0, 80.0), new ButtonFace.Caption("Go"))));
+        shown.line(Shown.option(editor_.buttonFace(button_), v0 -> v0.show()));
+        shown.line(Shown.text(editor_.uniqueFieldName("size")));
+        shown.fails(() -> editor_.addField(NewField.new_("size", new NewFieldKind.Signature(0L, there_))), e -> ((AddFieldError) e).show());
+        shown.fails(() -> editor_.addFields(java.util.List.of(NewField.new_("one", new NewFieldKind.Signature(9L, there_)))), e -> ((AddFieldRejection) e).show());
+        shown.line(Shown.bool(editor_.setFieldValue("notes", "kept")));
+        shown.line(Shown.list(editor_.setFieldValues(java.util.List.of(new Tuple2<>("name", "Ada"), new Tuple2<>("notes", "a word"))), v0 -> v0.show()));
+        shown.fails(() -> editor_.setFieldValues(java.util.List.of(new Tuple2<>("name", "Ada"), new Tuple2<>("nowhere", "x"))), e -> ((FillRejection) e).show());
+        shown.fails(() -> editor_.fillRichText("notes", "a word", "<body xmlns=\"http://www.w3.org/1999/xhtml\"><p>a word</p></body>"), e -> Shown.arm(24, ((FillError) e)));
+        for (Field one_ : editor_.fields()) {
+            shown.line(one_.reference().show());
+            shown.line(Shown.text(one_.nameValue()));
+            shown.line(Shown.arm(872, one_.kind()));
+            shown.line(one_.value().show());
+            shown.line(one_.default_().show());
+            shown.line(Shown.signed(one_.flags()));
+            shown.line(Shown.list(one_.widgets(), v0 -> v0.show()));
+            shown.line(Shown.list(one_.options(), v0 -> Shown.text(v0)));
+            shown.line(Shown.list(one_.selected(), v0 -> Shown.unsigned(v0)));
+            shown.line(Shown.unsigned(one_.topIndex()));
+            shown.line(Shown.option(one_.richValue(), v0 -> Shown.text(v0)));
+            shown.line(Shown.option(one_.defaultStyle(), v0 -> Shown.text(v0)));
+            shown.line(Shown.option(one_.maxLen(), v0 -> Shown.signed(v0)));
+            shown.line(Shown.option(one_.defaultAppearance(), v0 -> Shown.bytes(v0)));
+            shown.line(one_.scripts().show());
+            shown.line(Shown.option(one_.exportOf(1L), v0 -> Shown.text(v0)));
+            shown.line(one_.exportedDefault().show());
+            shown.line(one_.exportedValue().show());
+            shown.line(Shown.bool(one_.isReadOnly()));
+            shown.line(Shown.bool(one_.isRequired()));
+            shown.line(Shown.option(one_.optionExportedAs("t2\u00e9"), v0 -> Shown.unsigned(v0)));
+            shown.line(Shown.option(one_.optionOf("t3\u00e9"), v0 -> Shown.unsigned(v0)));
+        }
+        shown.line(Shown.list(editor_.resetForm(), v0 -> v0.show()));
+        shown.line(Shown.bytes(Shown.givenSaved(editor_)));
+        Document sums_ = Shown.givenOpen(new byte[] {37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 47, 80, 97, 103, 101, 115, 32, 50, 32, 48, 32, 82, 47, 65, 99, 114, 111, 70, 111, 114, 109, 60, 60, 47, 70, 105, 101, 108, 100, 115, 91, 52, 32, 48, 32, 82, 32, 53, 32, 48, 32, 82, 93, 47, 67, 79, 91, 53, 32, 48, 32, 82, 93, 47, 68, 65, 40, 47, 72, 101, 108, 118, 32, 57, 32, 84, 102, 32, 48, 32, 103, 41, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 50, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 115, 47, 75, 105, 100, 115, 91, 51, 32, 48, 32, 82, 93, 47, 67, 111, 117, 110, 116, 32, 49, 47, 77, 101, 100, 105, 97, 66, 111, 120, 91, 48, 32, 48, 32, 50, 48, 48, 32, 49, 48, 48, 93, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 51, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 47, 80, 97, 114, 101, 110, 116, 32, 50, 32, 48, 32, 82, 47, 65, 110, 110, 111, 116, 115, 91, 52, 32, 48, 32, 82, 32, 53, 32, 48, 32, 82, 93, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 52, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 65, 110, 110, 111, 116, 47, 83, 117, 98, 116, 121, 112, 101, 47, 87, 105, 100, 103, 101, 116, 47, 70, 84, 47, 84, 120, 47, 84, 40, 99, 111, 117, 110, 116, 41, 47, 86, 40, 50, 41, 47, 82, 101, 99, 116, 91, 49, 48, 32, 49, 48, 32, 57, 48, 32, 51, 48, 93, 47, 65, 65, 60, 60, 47, 75, 60, 60, 47, 83, 47, 74, 97, 118, 97, 83, 99, 114, 105, 112, 116, 47, 74, 83, 40, 101, 118, 101, 110, 116, 46, 114, 99, 32, 61, 32, 101, 118, 101, 110, 116, 46, 99, 104, 97, 110, 103, 101, 32, 33, 61, 32, 34, 120, 34, 59, 41, 62, 62, 47, 70, 60, 60, 47, 83, 47, 74, 97, 118, 97, 83, 99, 114, 105, 112, 116, 47, 74, 83, 40, 65, 70, 78, 117, 109, 98, 101, 114, 95, 70, 111, 114, 109, 97, 116, 92, 40, 50, 44, 32, 48, 44, 32, 48, 44, 32, 48, 44, 32, 34, 34, 44, 32, 116, 114, 117, 101, 92, 41, 59, 41, 62, 62, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 53, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 65, 110, 110, 111, 116, 47, 83, 117, 98, 116, 121, 112, 101, 47, 87, 105, 100, 103, 101, 116, 47, 70, 84, 47, 84, 120, 47, 84, 40, 116, 111, 116, 97, 108, 41, 47, 82, 101, 99, 116, 91, 49, 48, 32, 52, 48, 32, 57, 48, 32, 54, 48, 93, 47, 65, 65, 60, 60, 47, 67, 60, 60, 47, 83, 47, 74, 97, 118, 97, 83, 99, 114, 105, 112, 116, 47, 74, 83, 40, 65, 70, 83, 105, 109, 112, 108, 101, 95, 67, 97, 108, 99, 117, 108, 97, 116, 101, 92, 40, 34, 83, 85, 77, 34, 44, 32, 110, 101, 119, 32, 65, 114, 114, 97, 121, 92, 40, 34, 99, 111, 117, 110, 116, 34, 44, 32, 34, 99, 111, 117, 110, 116, 34, 92, 41, 92, 41, 59, 41, 62, 62, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 116, 114, 97, 105, 108, 101, 114, 32, 60, 60, 47, 82, 111, 111, 116, 32, 49, 32, 48, 32, 82, 47, 83, 105, 122, 101, 32, 54, 62, 62, 10});
+        shown.line(Shown.list(sums_.calculationOrder(), v0 -> v0.show()));
+        Editor working_ = Shown.givenEdit(sums_);
+        DisplayString formatted_ = working_.formattedValueValue("count", ScriptPolicy.everything());
+        shown.line(Shown.text(formatted_.text()));
+        shown.line(working_.keystrokeValue("count", new Keystroke("x", new Tuple2<>(0L, 0L), false), ScriptPolicy.everything()).show());
+        shown.line(working_.keystrokeValue("count", new Keystroke("3", new Tuple2<>(0L, 1L), false), ScriptPolicy.everything()).show());
+        shown.line(Shown.list(working_.setCalculatedValues(java.util.List.of(new Tuple2<>("count", "4"))), v0 -> v0.show()));
+        shown.line(working_.recalculateValue().show());
+        shown.fails(() -> working_.recalculateUnder(ScriptPolicy.nothing()), e -> ((CalcError) e).show());
+        ScriptBudget spent_ = ScriptBudget.new_();
+        shown.line(Shown.list(working_.fieldsWithin(spent_), v0 -> Shown.object(868)));
+        FdfFile file_ = FdfFile.read_(Shown.file("fuzz/corpus/form_data/whole.fdf"));
+        shown.line(file_.data().show());
+        shown.line(Shown.arm(1005, file_.isFor(doc_)));
+        Editor filled_ = Shown.givenEdit(doc_);
+        shown.fails(() -> file_.apply(filled_), e -> ((FdfRejection) e).show());
+        shown.line(FdfFile.read_(Shown.file("fuzz/corpus/form_data/form-fields.fdf")).apply(filled_).show());
+        FdfObject action_ = file_.fields().get(5).action();
+        shown.line(Shown.list(action_.actions(), v0 -> v0.show()));
+        FdfData data_ = file_.differences();
+        shown.line(Shown.bytes(data_.read_()));
+        shown.line(Shown.option(file_.removeActions().fields().get(5).action(), v0 -> Shown.object(1008)));
+        shown.line(Shown.bytes(file_.toFdf()));
+        HostResources files_ = HostResources.new_(ResourceProvider.of((p0) -> { shown.line(p0.show()); return new byte[] {119, 104, 97, 116, 32, 105, 115, 32, 97, 115, 107, 101, 100, 32, 102, 111, 114}; }));
+        shown.fails(() -> FdfFile.read_(Shown.file("fuzz/corpus/form_data/pages.fdf")).applyWith(Shown.givenEdit(doc_), files_), e -> ((FdfRejection) e).show());
+        shown.fails(() -> FdfFile.read_(new byte[] {110, 111, 116, 104, 105, 110, 103, 32, 111, 102, 32, 116, 104, 101, 32, 107, 105, 110, 100}), e -> ((FormDataError) e).show());
+        shown.line(Shown.list(FormDataModule.apply(filled_, FormDataModule.readFdf(Shown.file("fuzz/corpus/form_data/form-fields.fdf"))), v0 -> v0.show()));
+        shown.line(FormDataModule.readXfdf(Shown.file("fuzz/corpus/form_data/form-fields.xfdf")).show());
+        shown.line(Shown.bytes(Shown.givenSaved(filled_)));
+        action_.sharedDocument();
+        shown.line(Shown.object(59));
+        shown.line(action_.value().show());
+        shown.line(Shown.arm(486, data_.checksum()));
+        shown.line(Shown.bool(data_.isEncrypted()));
+        shown.tries(() -> { var v = data_.readWithPassword("t1\u00e9"); return Shown.bytes(v); }, e -> ((FormDataError) e).show());
+        shown.line(Shown.option(doc_.buttonFace(new ObjRef(2L, 3)), v0 -> v0.show()));
+        shown.line(Shown.option(doc_.fieldLook(new ObjRef(5L, 6)), v0 -> v0.show()));
+        for (ButtonFace one_ : java.util.List.of(new ButtonFace.Caption("t1\u00e9"), new ButtonFace.Icon(new ObjRef(3L, 4)), new ButtonFace.Both("t5\u00e9", new ObjRef(7L, 8), CaptionPlace.RIGHT))) {
+            shown.line(one_.show());
+            shown.line(Shown.option(one_.captionValue(), v0 -> Shown.text(v0)));
+            shown.line(Shown.option(one_.iconValue(), v0 -> v0.show()));
+        }
+        for (CaptionPlace one_ : java.util.List.of(CaptionPlace.BELOW, CaptionPlace.ABOVE, CaptionPlace.RIGHT, CaptionPlace.LEFT, CaptionPlace.OVER)) {
+            shown.line(Shown.arm(858, one_));
+        }
+        shown.line(Shown.list(CaptionPlace.all(), v0 -> Shown.arm(858, v0)));
+        for (FieldEvent one_ : java.util.List.of(FieldEvent.ENTER, FieldEvent.EXIT, FieldEvent.DOWN, FieldEvent.UP, FieldEvent.FOCUS, FieldEvent.BLUR, FieldEvent.PAGE_OPENED, FieldEvent.PAGE_CLOSED, FieldEvent.PAGE_SHOWN, FieldEvent.PAGE_HIDDEN, FieldEvent.KEYSTROKE, FieldEvent.FORMAT, FieldEvent.VALIDATE, FieldEvent.CALCULATE)) {
+            shown.line(Shown.arm(871, one_));
+            shown.line(Shown.bool(one_.isOfTheField()));
+            shown.line(Shown.bytes(one_.key()));
+        }
+        shown.line(Shown.list(FieldEvent.all(), v0 -> Shown.arm(871, v0)));
+        for (FieldScripts one_ : java.util.List.of(new FieldScripts(new Script.Source("t3\u00e9"), new Script.Source("t6\u00e9"), new Script.Source("t9\u00e9"), new Script.Source("t12\u00e9")), new FieldScripts(null, null, null, null))) {
+            shown.line(one_.show());
+            shown.line(Shown.unsigned(one_.count()));
+            shown.line(Shown.bool(one_.isEmpty()));
+        }
+        for (FieldValue one_ : java.util.List.of(new FieldValue.Text("t1\u00e9"), new FieldValue.State("t2\u00e9"), new FieldValue.Many(java.util.List.of("t4\u00e9", "t5\u00e9")), new FieldValue.None())) {
+            shown.line(one_.show());
+            shown.line(Shown.text(one_.asText()));
+            shown.line(Shown.bool(one_.isOn()));
+        }
+        for (FlagChange one_ : java.util.List.of(new FlagChange.To(-1L), new FlagChange.By(-2L, -3L))) {
+            shown.line(one_.show());
+            shown.line(Shown.signed(one_.of(-4L)));
+            shown.line(one_.then(new FlagChange.By(-6L, -7L)).show());
+        }
+        for (AddedTemplate one_ : java.util.List.of(new AddedTemplate(1L, "t2\u00e9", true, java.util.List.of("t5\u00e9", "t6\u00e9"), 7L), new AddedTemplate(8L, "t9\u00e9", false, java.util.List.of("t12\u00e9", "t13\u00e9"), 14L))) {
+            shown.line(one_.show());
+            shown.line(Shown.text(one_.fieldName("t15\u00e9")));
+        }
+        for (FdfField one_ : java.util.List.of(new FdfField("t1\u00e9", new FlagChange.To(-4L), new FlagChange.To(-7L), java.util.List.of(new FdfOption("t11\u00e9", null), new FdfOption("t14\u00e9", null)), "t17\u00e9", new FdfNamedFile("t20\u00e9", true, null), new ButtonLooks(action_, null, null), new ButtonPageLooks(new FdfNamedPage(new byte[] {31, 0, -1}, null), null, null), new IconFit(true, false, true, new Tuple2<>(40.75, 41.75), true), action_, java.util.List.of(new Tuple2<>(FieldEvent.ENTER, action_), new Tuple2<>(FieldEvent.ENTER, action_))), new FdfField("t54\u00e9", null, null, null, null, null, null, null, null, null, null))) {
+            shown.line(one_.show());
+        }
+        shown.line(FdfField.new_("t65\u00e9").show());
+        for (FdfFile one_ : java.util.List.of(new FdfFile(new FormDataValue(java.util.List.of(new FieldData("t4\u00e9", new FieldValue.Text("t6\u00e9")), new FieldData("t8\u00e9", new FieldValue.Text("t10\u00e9"))), "t12\u00e9", java.util.List.of(new FormDataWarning.NotRead("t15\u00e9", "t16\u00e9"), new FormDataWarning.NotRead("t18\u00e9", "t19\u00e9"))), java.util.List.of(new FdfField("t22\u00e9", null, null, null, null, null, null, null, null, null, null), new FdfField("t34\u00e9", new FlagChange.To(-37L), new FlagChange.To(-40L), java.util.List.of(), "t44\u00e9", new FdfNamedFile("t47\u00e9", false, null), new ButtonLooks(action_, null, null), new ButtonPageLooks(new FdfNamedPage(new byte[] {58, 0, -1}, null), null, null), new IconFit(false, true, false, new Tuple2<>(67.75, 68.75), false), action_, java.util.List.of())), new FdfNamedFile("t77\u00e9", false, null), java.util.List.of(new byte[] {82, 0, -1}, new byte[] {83, 0, -1}), "t85\u00e9", "t87\u00e9", data_, java.util.List.of(new FdfNamedFile("t92\u00e9", true, null), new FdfNamedFile("t96\u00e9", true, data_)), new FdfScripts("t102\u00e9", "t104\u00e9", "t106\u00e9", java.util.List.of(new Tuple2<>("t109\u00e9", "t110\u00e9"), new Tuple2<>("t112\u00e9", "t113\u00e9"))), java.util.List.of(new FdfPage(java.util.List.of(new FdfTemplate(new FdfNamedPage(new byte[] {119, 0, -1}, null), true, java.util.List.of(), java.util.List.of()), new FdfTemplate(new FdfNamedPage(new byte[] {126, 0, -1}, null), false, java.util.List.of(), java.util.List.of())), null), new FdfPage(java.util.List.of(new FdfTemplate(new FdfNamedPage(new byte[] {-120, 0, -1}, null), false, java.util.List.of(), java.util.List.of()), new FdfTemplate(new FdfNamedPage(new byte[] {-113, 0, -1}, null), true, java.util.List.of(), java.util.List.of())), action_)), false, null), new FdfFile(new FormDataValue(java.util.List.of(new FieldData("t155\u00e9", new FieldValue.Text("t157\u00e9")), new FieldData("t159\u00e9", new FieldValue.Text("t161\u00e9"))), null, java.util.List.of(new FormDataWarning.NotRead("t165\u00e9", "t166\u00e9"), new FormDataWarning.NotRead("t168\u00e9", "t169\u00e9"))), java.util.List.of(new FdfField("t172\u00e9", new FlagChange.To(-175L), new FlagChange.To(-178L), java.util.List.of(), "t182\u00e9", new FdfNamedFile("t185\u00e9", false, null), new ButtonLooks(action_, null, null), new ButtonPageLooks(new FdfNamedPage(new byte[] {-60, 0, -1}, null), null, null), new IconFit(false, true, false, new Tuple2<>(205.75, 206.75), false), action_, java.util.List.of()), new FdfField("t214\u00e9", null, null, null, null, null, null, null, null, null, null)), null, null, null, null, null, java.util.List.of(new FdfNamedFile("t232\u00e9", true, data_), new FdfNamedFile("t237\u00e9", false, null)), new FdfScripts(null, null, null, java.util.List.of(new Tuple2<>("t246\u00e9", "t247\u00e9"), new Tuple2<>("t249\u00e9", "t250\u00e9"))), java.util.List.of(new FdfPage(java.util.List.of(new FdfTemplate(new FdfNamedPage(new byte[] {56, 0, -1}, null), false, java.util.List.of(), java.util.List.of()), new FdfTemplate(new FdfNamedPage(new byte[] {63, 0, -1}, null), true, java.util.List.of(), java.util.List.of())), action_), new FdfPage(java.util.List.of(new FdfTemplate(new FdfNamedPage(new byte[] {74, 0, -1}, null), false, java.util.List.of(), java.util.List.of()), new FdfTemplate(new FdfNamedPage(new byte[] {81, 0, -1}, null), true, java.util.List.of(), java.util.List.of())), null)), true, null))) {
+            shown.line(one_.show());
+        }
+        shown.tries(() -> { var v = FdfFile.readWithPassword(new byte[] {89, 0, -1}, "t290\u00e9"); return v.show(); }, e -> ((FormDataError) e).show());
+        for (FdfNamedFile one_ : java.util.List.of(new FdfNamedFile("t1\u00e9", false, data_), new FdfNamedFile("t5\u00e9", false, null))) {
+            shown.line(one_.show());
+            shown.line(one_.withData(new byte[] {9, 0, -1}).show());
+        }
+        shown.line(FdfNamedFile.new_("t8\u00e9").show());
+        for (FdfNamedPage one_ : java.util.List.of(new FdfNamedPage(new byte[] {1, 0, -1}, new FdfNamedFile("t4\u00e9", true, null)), new FdfNamedPage(new byte[] {7, 0, -1}, null))) {
+            shown.line(one_.show());
+        }
+        shown.line(FdfNamedPage.new_(new byte[] {9, 0, -1}).show());
+        for (FdfPage one_ : java.util.List.of(new FdfPage(java.util.List.of(new FdfTemplate(new FdfNamedPage(new byte[] {4, 0, -1}, null), false, java.util.List.of(new FieldData("t9\u00e9", new FieldValue.Text("t11\u00e9")), new FieldData("t13\u00e9", new FieldValue.Text("t15\u00e9"))), java.util.List.of(new FdfField("t18\u00e9", null, null, null, null, null, null, null, null, null, null), new FdfField("t30\u00e9", null, null, null, null, null, null, null, null, null, null))), new FdfTemplate(new FdfNamedPage(new byte[] {43, 0, -1}, null), true, java.util.List.of(new FieldData("t48\u00e9", new FieldValue.Text("t50\u00e9")), new FieldData("t52\u00e9", new FieldValue.Text("t54\u00e9"))), java.util.List.of(new FdfField("t57\u00e9", null, null, null, null, null, null, null, null, null, null), new FdfField("t69\u00e9", null, null, null, null, null, null, null, null, null, null)))), action_), new FdfPage(java.util.List.of(new FdfTemplate(new FdfNamedPage(new byte[] {85, 0, -1}, null), true, java.util.List.of(new FieldData("t90\u00e9", new FieldValue.Text("t92\u00e9")), new FieldData("t94\u00e9", new FieldValue.Text("t96\u00e9"))), java.util.List.of(new FdfField("t99\u00e9", null, null, null, null, null, null, null, null, null, null), new FdfField("t111\u00e9", null, null, null, null, null, null, null, null, null, null))), new FdfTemplate(new FdfNamedPage(new byte[] {124, 0, -1}, null), false, java.util.List.of(new FieldData("t129\u00e9", new FieldValue.Text("t131\u00e9")), new FieldData("t133\u00e9", new FieldValue.Text("t135\u00e9"))), java.util.List.of(new FdfField("t138\u00e9", null, null, null, null, null, null, null, null, null, null), new FdfField("t150\u00e9", null, null, null, null, null, null, null, null, null, null)))), null))) {
+            shown.line(one_.show());
+        }
+        shown.line(FdfPage.new_(java.util.List.of(new FdfTemplate(new FdfNamedPage(new byte[] {-91, 0, -1}, null), true, java.util.List.of(new FieldData("t170\u00e9", new FieldValue.Text("t172\u00e9")), new FieldData("t174\u00e9", new FieldValue.Text("t176\u00e9"))), java.util.List.of(new FdfField("t179\u00e9", null, null, null, null, null, null, null, null, null, null), new FdfField("t191\u00e9", null, null, null, null, null, null, null, null, null, null))), new FdfTemplate(new FdfNamedPage(new byte[] {4, 0, -1}, null), false, java.util.List.of(new FieldData("t209\u00e9", new FieldValue.Text("t211\u00e9")), new FieldData("t213\u00e9", new FieldValue.Text("t215\u00e9"))), java.util.List.of(new FdfField("t218\u00e9", null, null, null, null, null, null, null, null, null, null), new FdfField("t230\u00e9", null, null, null, null, null, null, null, null, null, null))))).show());
+        for (FdfTemplate one_ : java.util.List.of(new FdfTemplate(new FdfNamedPage(new byte[] {2, 0, -1}, new FdfNamedFile("t5\u00e9", false, null)), false, java.util.List.of(new FieldData("t11\u00e9", new FieldValue.Text("t13\u00e9")), new FieldData("t15\u00e9", new FieldValue.Text("t17\u00e9"))), java.util.List.of(new FdfField("t20\u00e9", null, null, null, null, null, null, null, null, null, null), new FdfField("t32\u00e9", new FlagChange.To(-35L), new FlagChange.To(-38L), java.util.List.of(), "t42\u00e9", new FdfNamedFile("t45\u00e9", false, null), new ButtonLooks(action_, null, null), new ButtonPageLooks(new FdfNamedPage(new byte[] {56, 0, -1}, null), null, null), new IconFit(false, true, false, new Tuple2<>(65.75, 66.75), false), action_, java.util.List.of()))), new FdfTemplate(new FdfNamedPage(new byte[] {74, 0, -1}, null), false, java.util.List.of(new FieldData("t79\u00e9", new FieldValue.Text("t81\u00e9")), new FieldData("t83\u00e9", new FieldValue.Text("t85\u00e9"))), java.util.List.of(new FdfField("t88\u00e9", new FlagChange.To(-91L), new FlagChange.To(-94L), java.util.List.of(), "t98\u00e9", new FdfNamedFile("t101\u00e9", false, null), new ButtonLooks(action_, null, null), new ButtonPageLooks(new FdfNamedPage(new byte[] {112, 0, -1}, null), null, null), new IconFit(false, true, false, new Tuple2<>(121.75, 122.75), false), action_, java.util.List.of()), new FdfField("t130\u00e9", null, null, null, null, null, null, null, null, null, null))))) {
+            shown.line(one_.show());
+        }
+        shown.line(FdfTemplate.new_(new FdfNamedPage(new byte[] {-114, 0, -1}, null)).show());
+        for (FormDataValue one_ : java.util.List.of(new FormDataValue(java.util.List.of(new FieldData("t3\u00e9", new FieldValue.Text("t5\u00e9")), new FieldData("t7\u00e9", new FieldValue.Text("t9\u00e9"))), "t11\u00e9", java.util.List.of(new FormDataWarning.NotRead("t14\u00e9", "t15\u00e9"), new FormDataWarning.Unreadable("t17\u00e9", "t18\u00e9"))), new FormDataValue(java.util.List.of(new FieldData("t21\u00e9", new FieldValue.Text("t23\u00e9")), new FieldData("t25\u00e9", new FieldValue.Text("t27\u00e9"))), null, java.util.List.of(new FormDataWarning.Unreadable("t31\u00e9", "t32\u00e9"), new FormDataWarning.PartUnreadable("t34\u00e9", "t35\u00e9"))))) {
+            shown.line(one_.show());
+        }
+        shown.line(FormDataValue.fromFields(java.util.List.of(field_, field_)).show());
+        for (DetectedField one_ : java.util.List.of(new DetectedField(new DetectedKind.Text(false), new Tuple4<>(3.75, 4.75, 5.75, 6.75), 8, "t10\u00e9", "t11\u00e9"), new DetectedField(new DetectedKind.Comb(13L), new Tuple4<>(14.75, 15.75, 16.75, 17.75), 19, null, "t21\u00e9"))) {
+            shown.line(one_.show());
+        }
+        shown.line(DetectedField.new_(new DetectedKind.Comb(23L), new Tuple4<>(24.75, 25.75, 26.75, 27.75), "t29\u00e9").show());
+        shown.line(Shown.list(FieldFlags.named(FieldKind.CHECKBOX), v0 -> Shown.parts(Shown.text(v0.v0()), Shown.signed(v0.v1()))));
+        FdfData.new_(new byte[] {2, 0, -1});
+        shown.line(Shown.object(1001));
+        FdfObject.new_(doc_, new PdfObject.Bool(false));
+        shown.line(Shown.object(1008));
+        shown.tries(() -> { var v = FormDetect.createFields(editor_, 5L, java.util.List.of(new DetectedField(new DetectedKind.Text(true), new Tuple4<>(10.75, 11.75, 12.75, 13.75), 15, "t17\u00e9", "t18\u00e9"), new DetectedField(new DetectedKind.Text(true), new Tuple4<>(22.75, 23.75, 24.75, 25.75), 27, null, "t29\u00e9"))); return Shown.list(v, v0 -> v0.show()); }, e -> ((AddFieldRejection) e).show());
+        shown.line(Shown.signed(FieldFlags.COMB));
+        shown.line(Shown.signed(FieldFlags.COMBO));
+        shown.line(Shown.signed(FieldFlags.COMMIT_ON_SELECTION));
+        shown.line(Shown.signed(FieldFlags.DO_NOT_SCROLL));
+        shown.line(Shown.signed(FieldFlags.DO_NOT_SPELL_CHECK));
+        shown.line(Shown.signed(FieldFlags.EDIT));
+        shown.line(Shown.signed(FieldFlags.FILE_SELECT));
+        shown.line(Shown.signed(FieldFlags.MULTILINE));
+        shown.line(Shown.signed(FieldFlags.MULTI_SELECT));
+        shown.line(Shown.signed(FieldFlags.NO_EXPORT));
+        shown.line(Shown.signed(FieldFlags.NO_TOGGLE_TO_OFF));
+        shown.line(Shown.signed(FieldFlags.PASSWORD));
+        shown.line(Shown.signed(FieldFlags.PUSH_BUTTON));
+        shown.line(Shown.signed(FieldFlags.RADIO));
+        shown.line(Shown.signed(FieldFlags.RADIOS_IN_UNISON));
+        shown.line(Shown.signed(FieldFlags.READ_ONLY));
+        shown.line(Shown.signed(FieldFlags.REQUIRED));
+        shown.line(Shown.signed(FieldFlags.RICH_TEXT));
+        shown.line(Shown.signed(FieldFlags.SORT));
+        shown.line(Shown.unsigned(FormDataModule.MAX_FORM_DATA_BYTES));
+        shown.line(Shown.text(FormDataModule.XFDF_NAMESPACE));
+    }
+
+    private static void saveOptionsScript(Shown shown) {
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/simple-text.pdf"));
+        shown.line(doc_.viewerPreferences().show());
+        Editor editor_ = Shown.givenEdit(doc_);
+        ViewerPreferences wanted_ = ViewerPreferences.defaults().withHideToolbar(true).withDirection(ReadingDirection.RIGHT_TO_LEFT).withPrintScaling(PrintScaling.NONE).withPrintPageRange(java.util.List.of(new Tuple2<>(0L, 0L))).withEnforce(java.util.List.of(EnforcedPreference.PRINT_SCALING));
+        shown.line(Shown.bool(wanted_.isWritable()));
+        shown.line(Shown.bool(editor_.setViewerPreferences(wanted_)));
+        Saved small_ = Write.snapshot(editor_, Preset.SCREEN.options());
+        shown.line(Shown.bytes(small_.bytes()));
+        shown.line(Shown.givenOpen(small_.bytes()).viewerPreferences().show());
+        shown.line(Shown.bytes(editor_.saveUpdate(WriteOptions.defaults())));
+        RenderOptions options_ = RenderOptions.defaults().withScale(0.25);
+        Bitmap picture_ = doc_.page(0L).render(options_);
+        Appended appended_ = Write.append(doc_, editor_, AppendOptions.defaults().withCompress(true));
+        shown.line(Shown.bytes(appended_.update()));
+        shown.line(Shown.list(appended_.changed(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.option(appended_.patch(0L, picture_, options_), v0 -> v0.show()));
+        shown.line(Shown.option(picture_.toPng(), v0 -> Shown.bytes(v0)));
+        shown.fails(() -> Write.append(Shown.givenOpen(Shown.file("testdata/outline-3level.pdf")), editor_, AppendOptions.defaults()), e -> ((AppendError) e).show());
+        Document beside_ = Shown.givenOpen(new byte[] {37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 47, 80, 97, 103, 101, 115, 32, 50, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 50, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 115, 47, 75, 105, 100, 115, 91, 51, 32, 48, 32, 82, 93, 47, 67, 111, 117, 110, 116, 32, 49, 47, 77, 101, 100, 105, 97, 66, 111, 120, 91, 48, 32, 48, 32, 50, 48, 48, 32, 49, 48, 48, 93, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 51, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 47, 80, 97, 114, 101, 110, 116, 32, 50, 32, 48, 32, 82, 47, 67, 111, 110, 116, 101, 110, 116, 115, 32, 52, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 52, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 76, 101, 110, 103, 116, 104, 32, 48, 47, 70, 40, 99, 111, 110, 116, 101, 110, 116, 46, 116, 120, 116, 41, 62, 62, 10, 115, 116, 114, 101, 97, 109, 10, 10, 101, 110, 100, 115, 116, 114, 101, 97, 109, 32, 101, 110, 100, 111, 98, 106, 10, 116, 114, 97, 105, 108, 101, 114, 32, 60, 60, 47, 82, 111, 111, 116, 32, 49, 32, 48, 32, 82, 47, 83, 105, 122, 101, 32, 53, 62, 62, 10});
+        ExternalFiles files_ = ExternalFiles.new_(ResourceProvider.of((p0) -> { shown.line(p0.show()); return new byte[] {49, 32, 48, 32, 48, 32, 114, 103, 32, 49, 48, 32, 49, 48, 32, 53, 48, 32, 53, 48, 32, 114, 101, 32, 102}; }));
+        shown.line(Shown.option(ExternalFiles.at(ResourceProvider.of((p0) -> { shown.line(p0.show()); return null; }), "no address"), v0 -> Shown.object(835)));
+        Saved whole_ = Write.save(Shown.givenEdit(beside_), SaveOptions.defaults().withExternal(new ExternalStreams.Internalise(files_)).withContent(new ContentPolicy.Minify()));
+        shown.line(Shown.option(whole_.external(), v0 -> v0.show()));
+        shown.line(whole_.content().show());
+        shown.line(Shown.bytes(whole_.bytes()));
+        Document locked_ = Shown.givenOpen(Shown.file("testdata/permissions-noprint.pdf"));
+        shown.line(Shown.bool(Shown.givenUnlock(locked_, "user")));
+        Editor restricted_ = Shown.givenEdit(locked_);
+        shown.fails(() -> restricted_.checkSave(WriteOptions.defaults()), e -> ((SaveRefusal) e).show());
+        shown.fails(() -> restricted_.checkDecrypt(), e -> ((SaveRefusal) e).show());
+        Builder builder_ = Shown.givenBuild();
+        for (SubsetOutcome one_ : java.util.List.of(new SubsetOutcome.Kept(), new SubsetOutcome.Cut(new SubsetReport(java.util.List.of(new Subsetted(new ObjRef(5L, 6), "t7\u00e9", 8L, 9L, 10L, true), new Subsetted(new ObjRef(14L, 15), "t16\u00e9", 17L, 18L, 19L, false)), java.util.List.of(new Untouched(new ObjRef(24L, 25), "t26\u00e9", 27L, UntouchedReason.PROGRAM_NOT_REBUILDABLE), new Untouched(new ObjRef(31L, 32), "t33\u00e9", 34L, UntouchedReason.PROGRAM_NOT_REBUILDABLE)), java.util.List.of(new Type3Subsetted(new ObjRef(39L, 40), "t41\u00e9", 42L, 43L, 44L, 45L), new Type3Subsetted(new ObjRef(48L, 49), "t50\u00e9", 51L, 52L, 53L, 54L)), java.util.List.of(new Untouched(new ObjRef(58L, 59), "t60\u00e9", 61L, UntouchedReason.PROGRAM_NOT_REBUILDABLE), new Untouched(new ObjRef(65L, 66), "t67\u00e9", 68L, UntouchedReason.PROGRAM_NOT_REBUILDABLE)), java.util.List.of(new Unconverted(new ObjRef(73L, 74), "t75\u00e9", new UnconvertedReason.Refused(Type1CffRefusal.UNREADABLE)), new Unconverted(new ObjRef(80L, 81), "t82\u00e9", new UnconvertedReason.Refused(Type1CffRefusal.UNREADABLE))), java.util.List.of(new SubsetJoined(new ObjRef(88L, 89), new ObjRef(91L, 92), "t93\u00e9", 94L), new SubsetJoined(new ObjRef(97L, 98), new ObjRef(100L, 101), "t102\u00e9", 103L)), java.util.List.of(new Apart(new ObjRef(107L, 108), "t109\u00e9", new ApartReason.Refused(UnionRefusal.FORMAT)), new Apart(new ObjRef(114L, 115), "t116\u00e9", new ApartReason.Refused(UnionRefusal.FORMAT))))), new SubsetOutcome.CutButTheOriginalsRemain(new SubsetReport(java.util.List.of(new Subsetted(new ObjRef(123L, 124), "t125\u00e9", 126L, 127L, 128L, true), new Subsetted(new ObjRef(132L, 133), "t134\u00e9", 135L, 136L, 137L, false)), java.util.List.of(new Untouched(new ObjRef(142L, 143), "t144\u00e9", 145L, UntouchedReason.PROGRAM_NOT_REBUILDABLE), new Untouched(new ObjRef(149L, 150), "t151\u00e9", 152L, UntouchedReason.PROGRAM_NOT_REBUILDABLE)), java.util.List.of(new Type3Subsetted(new ObjRef(157L, 158), "t159\u00e9", 160L, 161L, 162L, 163L), new Type3Subsetted(new ObjRef(166L, 167), "t168\u00e9", 169L, 170L, 171L, 172L)), java.util.List.of(new Untouched(new ObjRef(176L, 177), "t178\u00e9", 179L, UntouchedReason.PROGRAM_NOT_REBUILDABLE), new Untouched(new ObjRef(183L, 184), "t185\u00e9", 186L, UntouchedReason.PROGRAM_NOT_REBUILDABLE)), java.util.List.of(new Unconverted(new ObjRef(191L, 192), "t193\u00e9", new UnconvertedReason.Refused(Type1CffRefusal.UNREADABLE)), new Unconverted(new ObjRef(198L, 199), "t200\u00e9", new UnconvertedReason.Refused(Type1CffRefusal.UNREADABLE))), java.util.List.of(new SubsetJoined(new ObjRef(206L, 207), new ObjRef(209L, 210), "t211\u00e9", 212L), new SubsetJoined(new ObjRef(215L, 216), new ObjRef(218L, 219), "t220\u00e9", 221L)), java.util.List.of(new Apart(new ObjRef(225L, 226), "t227\u00e9", new ApartReason.Refused(UnionRefusal.FORMAT)), new Apart(new ObjRef(232L, 233), "t234\u00e9", new ApartReason.Refused(UnionRefusal.FORMAT))))))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.removed()));
+            shown.line(Shown.option(one_.report(), v0 -> v0.show()));
+        }
+        for (ContentOutcome one_ : java.util.List.of(new ContentOutcome.Kept(), new ContentOutcome.Minified(new ContentReport(java.util.List.of(new MinifiedStream(new ObjRef(5L, 6), 7L, 8L, true), new MinifiedStream(new ObjRef(12L, 13), 14L, 15L, false)), java.util.List.of(new ObjRef(19L, 20), new ObjRef(22L, 23)))), new ContentOutcome.MinifiedButTheOriginalsRemain(new ContentReport(java.util.List.of(new MinifiedStream(new ObjRef(28L, 29), 30L, 31L, false), new MinifiedStream(new ObjRef(35L, 36), 37L, 38L, true)), java.util.List.of(new ObjRef(42L, 43), new ObjRef(45L, 46)))))) {
+            shown.line(one_.show());
+            shown.line(Shown.option(one_.report(), v0 -> v0.show()));
+        }
+        for (ExternalReport one_ : java.util.List.of(new ExternalReport(java.util.List.of(new InternalisedStream(new ObjRef(4L, 5), new ExternalFile.Embedded(new ObjRef(8L, 9)), 10L), new InternalisedStream(new ObjRef(13L, 14), new ExternalFile.Embedded(new ObjRef(17L, 18)), 19L)), java.util.List.of(new LeftExternal(new ObjRef(23L, 24), new ExternalRefusal.Unnamed()), new LeftExternal(new ObjRef(28L, 29), new ExternalRefusal.Unnamed()))), new ExternalReport(java.util.List.of(new InternalisedStream(new ObjRef(34L, 35), new ExternalFile.Embedded(new ObjRef(38L, 39)), 40L), new InternalisedStream(new ObjRef(43L, 44), new ExternalFile.Embedded(new ObjRef(47L, 48)), 49L)), java.util.List.of(new LeftExternal(new ObjRef(53L, 54), new ExternalRefusal.Unnamed()), new LeftExternal(new ObjRef(58L, 59), new ExternalRefusal.Unnamed()))))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.isSelfContained()));
+        }
+        for (Standard14Outcome one_ : java.util.List.of(new Standard14Outcome.Kept(), new Standard14Outcome.Dropped(new Standard14Report(java.util.List.of(new DroppedProgram(new ObjRef(5L, 6), "t7\u00e9", 8L), new DroppedProgram(new ObjRef(11L, 12), "t13\u00e9", 14L)), java.util.List.of(new KeptProgram(new ObjRef(18L, 19), "t20\u00e9", new KeptReason.Claimed()), new KeptProgram(new ObjRef(24L, 25), "t26\u00e9", new KeptReason.Claimed())))), new Standard14Outcome.DroppedButTheOriginalsRemain(new Standard14Report(java.util.List.of(new DroppedProgram(new ObjRef(32L, 33), "t34\u00e9", 35L), new DroppedProgram(new ObjRef(38L, 39), "t40\u00e9", 41L)), java.util.List.of(new KeptProgram(new ObjRef(45L, 46), "t47\u00e9", new KeptReason.Claimed()), new KeptProgram(new ObjRef(51L, 52), "t53\u00e9", new KeptReason.Claimed())))))) {
+            shown.line(one_.show());
+            shown.line(Shown.option(one_.report(), v0 -> v0.show()));
+        }
+        appended_.document();
+        shown.line(Shown.object(17));
+        shown.line(Shown.option(appended_.fullOpen(), v0 -> Shown.arm(73, v0)));
+        shown.line(Shown.option(appended_.stats(), v0 -> v0.show()));
+        shown.line(Shown.bool(builder_.holdsEncrypted()));
+        editor_.noteEncryptedSource();
+        shown.line("none");
+        for (SaveRefusal one_ : java.util.List.of(new SaveRefusal.WouldDecrypt(), new SaveRefusal.OwnerAuthorityNeeded(Permissions.fromRaw(-2)), new SaveRefusal.NotEncrypted())) {
+            shown.line(one_.show());
+            shown.line(Shown.list(one_.withheld(), v0 -> Shown.text(v0)));
+        }
+        for (ViewerPreferences one_ : java.util.List.of(new ViewerPreferences(false, false, false, false, false, false, NonFullScreenPageMode.USE_NONE, ReadingDirection.LEFT_TO_RIGHT, TinkerPdf.PageBoundary.MEDIA_BOX, TinkerPdf.PageBoundary.MEDIA_BOX, TinkerPdf.PageBoundary.MEDIA_BOX, TinkerPdf.PageBoundary.MEDIA_BOX, PrintScaling.NONE, Duplex.SIMPLEX, false, java.util.List.of(new Tuple2<>(34L, 35L), new Tuple2<>(37L, 38L)), 40L, java.util.List.of(EnforcedPreference.PRINT_SCALING, EnforcedPreference.PRINT_SCALING)), new ViewerPreferences(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, java.util.List.of(EnforcedPreference.PRINT_SCALING, EnforcedPreference.PRINT_SCALING)))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.isEmpty()));
+        }
+        for (InternaliseError one_ : java.util.List.of(InternaliseError.NOT_EXTERNAL, InternaliseError.ENCRYPTED)) {
+            shown.line(Shown.arm(1205, one_));
+        }
+        for (Preset one_ : java.util.List.of(Preset.SCREEN, Preset.EBOOK, Preset.PRINT, Preset.PREPRESS)) {
+            shown.line(Shown.arm(1206, one_));
+            shown.line(Shown.text(one_.nameValue()));
+        }
+        shown.line(Shown.list(Preset.all(), v0 -> Shown.arm(1206, v0)));
+        shown.line(Shown.option(Preset.named("t1\u00e9"), v0 -> Shown.arm(1206, v0)));
+    }
+
+    private static void openersScript(Shown shown) {
+        PageBox page_ = PageBox.new_(300.0, 200.0).withMargin(20.0).withFontSize(10.0);
+        HostResources files_ = HostResources.new_(ResourceProvider.of((p0) -> { shown.line(p0.show()); return Shown.file("testdata/formats/picture.png"); }));
+        Tuple2<Builder, HtmlReport> made_ = Builder.fromHtml(Shown.file("testdata/formats/page.html"), "h1 { color: teal }", page_);
+        HtmlReport report_ = made_.v1();
+        shown.line(Shown.unsigned(report_.pages()));
+        shown.line(Shown.bytes(Shown.givenFinish(made_.v0())));
+        Tuple2<Builder, HtmlReport> pictures_ = Builder.fromHtmlWith(new byte[] {60, 112, 62, 65, 32, 112, 105, 99, 116, 117, 114, 101, 32, 60, 105, 109, 103, 32, 115, 114, 99, 61, 34, 97, 47, 112, 105, 99, 116, 117, 114, 101, 46, 112, 110, 103, 34, 32, 97, 108, 116, 61, 34, 97, 32, 114, 97, 109, 112, 34, 62, 60, 47, 112, 62}, "", page_, files_);
+        shown.line(Shown.list(pictures_.v1().warnings(), v0 -> v0.show()));
+        shown.line(Shown.bytes(Shown.givenFinish(pictures_.v0())));
+        Tuple2<Builder, HtmlReport> notes_ = Builder.fromMarkdown("# A heading\012\012Words *with* a [link](https://example.com/).\012", "", page_);
+        shown.line(Shown.bytes(Shown.givenFinish(notes_.v0())));
+        Tuple2<Builder, HtmlReport> with_ = Builder.fromMarkdownWith("![A ramp](picture.png)\012", "", page_, files_);
+        shown.line(Shown.bytes(Shown.givenFinish(with_.v0())));
+        shown.line(Shown.text(Markdown.toHtml("a\012\012- b\012- c\012")));
+        {
+            var once = Markdown.toXhtml("a <b>c\012");
+            shown.line(Shown.parts(Shown.text(once.v0()), Shown.list(once.v1(), v0 -> Shown.parts(Shown.arm(433, v0.v0()), Shown.unsigned(v0.v1())))));
+        }
+        shown.line(Shown.option(Fb2.toXhtml(Shown.file("testdata/formats/story.fb2")), v0 -> Shown.text(v0)));
+        HtmlTree tree_ = HtmlTree.read_(new byte[] {60, 117, 108, 32, 105, 100, 61, 108, 105, 115, 116, 62, 60, 108, 105, 32, 99, 108, 97, 115, 115, 61, 111, 110, 101, 62, 102, 105, 114, 115, 116, 60, 47, 108, 105, 62, 60, 108, 105, 62, 115, 101, 99, 111, 110, 100, 60, 47, 108, 105, 62, 60, 47, 117, 108, 62});
+        HtmlNode list_ = tree_.byId("list");
+        HtmlNode item_ = tree_.createElement("li");
+        tree_.append(item_, tree_.createText("third"));
+        shown.line("none");
+        tree_.append(list_, item_);
+        shown.line("none");
+        HtmlNode first_ = tree_.find("li.one").get(0);
+        tree_.setAttribute(first_, "style", "color: red");
+        shown.line("none");
+        HtmlNode copy_ = tree_.cloneNode(first_);
+        tree_.insertAfter(copy_, item_);
+        shown.line("none");
+        tree_.insertBefore(tree_.createText("between"), item_);
+        shown.line("none");
+        shown.line(Shown.list(tree_.children(list_), v0 -> Shown.object(888)));
+        shown.line(Shown.option(tree_.nameValue(first_), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(tree_.parent(first_), v0 -> Shown.object(888)));
+        shown.line(Shown.option(tree_.text(tree_.children(first_).get(0)), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(tree_.attribute(first_, "class"), v0 -> Shown.text(v0)));
+        tree_.setText(first_, "the first");
+        shown.line("none");
+        tree_.removeAttribute(first_, "class");
+        shown.line("none");
+        shown.line(Shown.list(tree_.findIn(list_, "li"), v0 -> Shown.object(888)));
+        shown.fails(() -> tree_.find("li >"), e -> Shown.arm(891, ((HtmlTreeError) e)));
+        shown.fails(() -> tree_.append(first_, list_), e -> Shown.arm(891, ((HtmlTreeError) e)));
+        tree_.remove(copy_);
+        shown.line("none");
+        Tuple2<Builder, HtmlReport> built_ = Builder.fromHtmlTree(tree_, "", page_);
+        shown.line(Shown.bytes(Shown.givenFinish(built_.v0())));
+        Tuple2<Builder, HtmlReport> again_ = Builder.fromHtmlTreeWith(tree_, "", page_, files_);
+        shown.line(Shown.bytes(Shown.givenFinish(again_.v0())));
+        HtmlBox place_ = HtmlBox.new_(java.util.List.of(20.0, 100.0, 180.0, 190.0));
+        LaidHtml laid_ = place_.layOut(new byte[] {60, 104, 49, 32, 105, 100, 61, 116, 111, 112, 62, 87, 111, 114, 100, 115, 60, 47, 104, 49, 62, 60, 112, 62, 97, 110, 100, 32, 109, 111, 114, 101, 32, 111, 102, 32, 116, 104, 101, 109, 60, 47, 112, 62}, "h1 { color: green }");
+        shown.line(Shown.list(laid_.placed(), v0 -> v0.show()));
+        {
+            var once = laid_.onPage(new Tuple2<>(0.0, 0.0));
+            shown.line(Shown.parts(Shown.real(once.v0()), Shown.real(once.v1())));
+        }
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/simple-text.pdf"));
+        Editor editor_ = Shown.givenEdit(doc_);
+        laid_.place(editor_, java.util.List.of(0L));
+        shown.line("none");
+        shown.line(Shown.real(place_.turned(1).layOutTree(tree_, "").scale()));
+        shown.line(Shown.list(place_.layOutWith(new byte[] {60, 105, 109, 103, 32, 115, 114, 99, 61, 34, 112, 105, 99, 116, 117, 114, 101, 46, 112, 110, 103, 34, 62}, "", files_).placed(), v0 -> v0.show()));
+        shown.line(Shown.list(place_.layOutTreeWith(tree_, "", files_).overflow(), v0 -> Shown.real(v0)));
+        shown.fails(() -> HtmlBox.new_(java.util.List.of(0.0, 0.0, 0.0, 0.0)).layOut(new byte[] {97}, ""), e -> ((HtmlBoxError) e).show());
+        shown.line(Shown.bytes(Shown.givenSaved(editor_)));
+        shown.line(Shown.option(StandaloneModule.sniff(Shown.file("testdata/formats/drawing.svg")), v0 -> v0.show()));
+        shown.line(Shown.option(StandaloneModule.sniff(Shown.file("testdata/formats/picture.png")), v0 -> v0.show()));
+        shown.line(Shown.option(StandaloneModule.dataUrl("data:text/plain;base64,QQ=="), v0 -> Shown.bytes(v0)));
+        shown.line(Shown.option(StandaloneModule.base64Decode(new byte[] {81, 85, 74, 68}), v0 -> Shown.bytes(v0)));
+        shown.line(Shown.bool(Document.sniff(Shown.file("testdata/simple-text.pdf"))));
+        OpenOptions options_ = OpenOptions.atPage(200.0, 200.0).withMetricMatching(false).withRepairRefused(true).withAddress("https://example.com/page.html").withResources(ResourceProvider.of((p0) -> { shown.line(p0.show()); return null; }));
+        Document drawn_ = Document.openWith(new byte[] {60, 112, 62, 87, 111, 114, 100, 115, 32, 60, 105, 109, 103, 32, 115, 114, 99, 61, 34, 112, 105, 99, 116, 117, 114, 101, 46, 112, 110, 103, 34, 62, 60, 47, 112, 62}, options_);
+        shown.line(Shown.list(drawn_.pages(), v0 -> Shown.object(34)));
+        shown.line(Shown.list(Document.openStreamingWith(SliceSource.new_(Shown.file("testdata/simple-text.pdf")).asByteSource(), OpenOptions.atPage(200.0, 200.0).withFonts(SimpleFontProvider.default_().asFontProvider())).pages(), v0 -> Shown.object(34)));
+        shown.fails(() -> Document.openWith(new byte[] {37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10}, options_), e -> ((OpenError) e).show());
+        shown.line(Shown.list(Document.openMarkdown(Shown.file("testdata/formats/notes.md"), options_).pages(), v0 -> Shown.object(34)));
+        laid_.report();
+        shown.line(Shown.object(889));
+        shown.line(report_.cost().show());
+        shown.line(report_.layout().show());
+        shown.line(Shown.real(report_.margin()));
+        shown.line(Shown.option(tree_.body(), v0 -> Shown.object(888)));
+        shown.line(Shown.option(tree_.root(), v0 -> Shown.object(888)));
+        for (OpenOptions one_ : java.util.List.of(new OpenOptions(new Tuple2<>(1.75, 2.75), 3.75, null, false, new CacheLimits(9L), null, "t12\u00e9", true), new OpenOptions(new Tuple2<>(14.75, 15.75), 16.75, null, true, null, null, null, true))) {
+            shown.line(one_.show());
+            shown.line(one_.withCacheLimits(new CacheLimits(25L)).show());
+        }
+        for (DataUrls one_ : java.util.List.of(new DataUrls(files_), new DataUrls(files_))) {
+            shown.line(one_.show());
+        }
+        HtmlTree.new_();
+        shown.line(Shown.object(890));
+        shown.line(Shown.text(Fb2.FB2_NAMESPACE));
+        shown.line(Shown.text(Fb2.STYLESHEET));
+        shown.line(Shown.unsigned(Markdown.MAX_MARKDOWN_NESTING));
+        shown.line(Shown.unsigned(Markdown.MAX_MARKDOWN_REFERENCE_BYTES));
+        shown.line(Shown.unsigned(StandaloneModule.SNIFF_WINDOW));
+    }
+
+    private static void pageMarksScript(Shown shown) {
+        TextStyle style_ = TextStyle.new_(TextFont.new_(Shown.file("crates/tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf")), 9.0);
+        Date date_ = new Date(2026, 5, 4, 3, 2, 1, 60);
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/outline-3level.pdf"));
+        Editor editor_ = Shown.givenEdit(doc_);
+        TableOfContents contents_ = TableOfContents.new_(style_);
+        shown.line(contents_.insert(editor_, 0L).show());
+        shown.fails(() -> contents_.insert(editor_, 99L), e -> ((TocError) e).show());
+        HeaderFooter heads_ = new HeaderFooter(new PaginationBand("{date}", "", "{page} of {pages}"), PaginationBand.defaults(), new Tokens(new PageSet(1L, null, Parity.ODD), 5L, date_, null, null), java.util.List.of(36.0, 36.0, 36.0, 36.0), java.util.List.of(0.0, 0.0, 1.0));
+        shown.line(heads_.add(editor_, style_).show());
+        BatesCounter counter_ = new BatesCounter("AB", "", 6, 7L);
+        shown.line(Shown.text(counter_.text(12L)));
+        BatesNumbering numbering_ = BatesNumbering.new_(counter_, date_);
+        {
+            var once = numbering_.number(editor_, style_);
+            shown.line(Shown.parts(once.v0().show(), once.v1().show()));
+        }
+        shown.line(Shown.option(heads_.tokens().expand("{page}, {date}", 1L, 4L, java.util.List.of("i", "ii", "iii", "iv")), v0 -> Shown.text(v0)));
+        shown.fails(() -> heads_.tokens().expand("{nothing}", 1L, 4L, java.util.List.of()), e -> ((TokenError) e).show());
+        Watermark marks_ = Watermark.new_(date_);
+        Artwork square_ = Artwork.svg(Shown.file("testdata/formats/drawing.svg"));
+        shown.line(marks_.add(editor_, new WatermarkSource.Text("DRAFT", style_, java.util.List.of(1.0, 0.0, 0.0))).show());
+        shown.line(Watermark.background(date_).add(editor_, new WatermarkSource.Artwork(square_)).show());
+        Editor later_ = Shown.givenEdit(Shown.givenOpen(Shown.givenSaved(editor_)));
+        RecordedHeaderFooter head_ = HeaderFooter.recorded(later_).get(0);
+        shown.line(head_.settings().show());
+        shown.line(Shown.real(head_.style().withFonts(java.util.List.of(TextFont.new_(Shown.file("crates/tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf")))).size()));
+        shown.line(head_.replace(later_, heads_, style_).show());
+        RecordedHeaderFooter numbers_ = BatesNumbering.recorded(later_).get(0);
+        numbers_.remove(later_);
+        shown.line("none");
+        java.util.List<RecordedWatermark> found_ = Watermark.recorded(later_);
+        RecordedWatermark first_ = found_.get(0);
+        shown.line(first_.settings().show());
+        shown.line(first_.shows().show());
+        shown.line(Shown.list(first_.pages(), v0 -> Shown.signed(v0)));
+        shown.line(first_.replace(later_, marks_, null).show());
+        Watermark.recorded(later_).get(0).remove(later_);
+        shown.line("none");
+        shown.line(Shown.option(later_.importPages(Shown.givenOpen(Shown.file("testdata/simple-text.pdf")).sharedCos(), java.util.List.of(0L), 0L), v0 -> Shown.list(v0, v1 -> v1.show())));
+        later_.shiftPageLabels(0L, 2L);
+        shown.line("none");
+        Builder builder_ = Shown.givenBuild();
+        shown.line(Shown.bool(square_.addTo(builder_, new byte[] {68, 114, 97, 119, 105, 110, 103})));
+        for (PageSet one_ : java.util.List.of(new PageSet(1L, 3L, Parity.ALL), new PageSet(5L, null, Parity.ODD))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.contains(8L)));
+            shown.line(Shown.list(one_.of(9L), v0 -> Shown.signed(v0)));
+        }
+        shown.line(Shown.list(head_.pages(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.option(square_.report(), v0 -> Shown.object(337)));
+        {
+            var once = square_.size();
+            shown.line(Shown.parts(Shown.real(once.v0()), Shown.real(once.v1())));
+        }
+        for (HeaderFooter one_ : java.util.List.of(new HeaderFooter(new PaginationBand("t2\u00e9", "t3\u00e9", "t4\u00e9"), new PaginationBand("t6\u00e9", "t7\u00e9", "t8\u00e9"), new Tokens(new PageSet(11L, null, Parity.ALL), 15L, new Date(-17, 18, 19, 20, 21, 22, null), "t25\u00e9", new BatesCounter("t28\u00e9", "t29\u00e9", 30, 31L)), java.util.List.of(32.75, 33.75, 34.75, 35.75), java.util.List.of(38.75, 39.75, 40.75)), new HeaderFooter(new PaginationBand("t43\u00e9", "t44\u00e9", "t45\u00e9"), new PaginationBand("t47\u00e9", "t48\u00e9", "t49\u00e9"), new Tokens(new PageSet(52L, null, Parity.ALL), null, new Date(-57, 58, 59, 60, 61, 62, null), null, null), java.util.List.of(66.75, 67.75, 68.75, 69.75), null))) {
+            shown.line(one_.show());
+        }
+        shown.line(HeaderFooter.new_(new Tokens(new PageSet(74L, null, Parity.ALL), null, new Date(-79, 80, 81, 82, 83, 84, null), null, null)).show());
+        for (RecordedStyle one_ : java.util.List.of(new RecordedStyle(java.util.List.of("t2\u00e9", "t3\u00e9"), 3.75, BaseDirection.AUTO, 6.75), new RecordedStyle(java.util.List.of("t9\u00e9", "t10\u00e9"), 10.75, BaseDirection.LEFT_TO_RIGHT, null))) {
+            shown.line(one_.show());
+        }
+        shown.line(RecordedStyle.new_(java.util.List.of("t15\u00e9", "t16\u00e9"), 16.75).show());
+        for (Tokens one_ : java.util.List.of(new Tokens(new PageSet(2L, 4L, Parity.ALL), 7L, new Date(-9, 10, 11, 12, 13, 14, -16), "t18\u00e9", new BatesCounter("t21\u00e9", "t22\u00e9", 23, 24L)), new Tokens(new PageSet(26L, null, Parity.ODD), null, new Date(-31, 32, 33, 34, 35, 36, null), null, null))) {
+            shown.line(one_.show());
+        }
+        shown.line(Tokens.new_(new Date(-41, 42, 43, 44, 45, 46, null)).show());
+        shown.line(Shown.option(Artwork.page(doc_, 1L), v0 -> Shown.object(856)));
+        shown.line(Shown.bytes(Shown.givenSaved(later_)));
+    }
+
+    private static void contentScript(Shown shown) {
+        Builder builder_ = Shown.givenBuild();
+        shown.line(Shown.unsigned(builder_.addContentTextWith(new byte[] {37, 64, 109, 101, 100, 105, 97, 32, 48, 32, 48, 32, 50, 48, 48, 32, 49, 48, 48, 10, 37, 64, 112, 97, 103, 101, 10, 37, 64, 102, 111, 110, 116, 32, 47, 70, 32, 47, 72, 101, 108, 118, 101, 116, 105, 99, 97, 10, 113, 32, 49, 32, 48, 32, 48, 32, 114, 103, 32, 50, 32, 119, 32, 49, 48, 32, 49, 48, 32, 52, 48, 32, 52, 48, 32, 114, 101, 32, 66, 32, 81, 10, 66, 84, 32, 47, 70, 32, 49, 50, 32, 84, 102, 32, 54, 48, 32, 53, 48, 32, 84, 100, 32, 40, 87, 111, 114, 100, 115, 41, 32, 84, 106, 32, 69, 84, 10, 48, 32, 48, 32, 49, 32, 82, 71, 32, 49, 53, 48, 32, 49, 48, 32, 109, 32, 49, 57, 48, 32, 57, 48, 32, 108, 32, 83, 10}, java.util.List.of())));
+        Document doc_ = Shown.givenOpen(Shown.givenFinish(builder_));
+        Editor watched_ = Shown.givenEdit(doc_);
+        shown.line(Shown.list(ContentFilter.filterParts(watched_, java.util.List.of(new FilteredPart.Page(0L), new FilteredPart.Page(9L)), true, (p0, p1) -> { shown.line(Shown.unsigned(p0)); shown.line(p1.show()); return java.util.List.of(); }), v0 -> Shown.result(v0, v1 -> v1.show(), v1 -> v1.show())));
+        Editor changed_ = Shown.givenEdit(doc_);
+        shown.line(Shown.list(ContentFilter.filterParts(changed_, java.util.List.of(new FilteredPart.Page(0L)), false, (p0, p1) -> { shown.line(Shown.unsigned(p0)); shown.line(p1.show()); return java.util.List.of(new ContentEdit.WriteFirst(java.util.List.of(new Token.Number(3.0)), new byte[] {119}), new ContentEdit.Mark(), new ContentEdit.TakeBack(2L, true)); }), v0 -> Shown.result(v0, v1 -> v1.show(), v1 -> v1.show())));
+        shown.line(Shown.bytes(Shown.givenSaved(changed_)));
+        Editor cleaned_ = Shown.givenEdit(doc_);
+        shown.line(Clean.apply(cleaned_, new CleanOptions(true, true, true, true)).show());
+        shown.line(Shown.option(Clean.page(cleaned_, 0L, CleanOptions.none()), v0 -> v0.show()));
+        shown.line(Shown.bytes(Shown.givenSaved(cleaned_)));
+        Editor outlined_ = Shown.givenEdit(doc_);
+        shown.line(OutlineText.apply(outlined_, OutlineOptions.defaults()).show());
+        shown.fails(() -> OutlineText.page(outlined_, 4L, OutlineOptions.defaults()), e -> ((ContentFilterFilterError) e).show());
+        shown.line(Shown.bytes(Shown.givenSaved(outlined_)));
+        Editor grey_ = Shown.givenEdit(doc_);
+        shown.line(Recolour.apply(grey_, RecolourOptions.to(RecolourDeviceSpace.GRAY)).show());
+        shown.line(Shown.bytes(Shown.givenSaved(grey_)));
+        Editor cut_ = Shown.givenEdit(doc_);
+        shown.line(Trim.apply(cut_, TrimOptions.to(new TrimArea.Rect(new Rect(0.0, 0.0, 100.0, 100.0)))).show());
+        shown.line(Trim.page(cut_, 0L, TrimOptions.without(new TrimArea.PageBox(TinkerPdf.PageBoundary.MEDIA_BOX, TrimMargins.all(30.0)))).show());
+        shown.line(Trim.autoCrop(cut_, CropOptions.withMargin(4.0)).show());
+        shown.line(Trim.autoCropPage(cut_, 0L, CropOptions.withMargin(8.0)).show());
+        shown.line(Shown.bytes(Shown.givenSaved(cut_)));
+        shown.line(Shown.unsigned(ContentFilter.MAX_DRAWN_BYTES));
+    }
+
+    private static void hostResourcesScript(Shown shown) {
+        ResourceProvider served_ = ResourceProvider.of((p0) -> { shown.line(p0.show()); return Shown.file("testdata/formats/picture.png"); });
+        HostResources files_ = HostResources.new_(served_);
+        PageBox page_ = PageBox.new_(240.0, 200.0).withMargin(20.0);
+        Tuple2<Builder, HtmlReport> made_ = Builder.fromHtmlWith(new byte[] {60, 112, 62, 60, 105, 109, 103, 32, 115, 114, 99, 61, 34, 111, 110, 101, 46, 112, 110, 103, 34, 32, 97, 108, 116, 61, 34, 34, 62, 60, 105, 109, 103, 32, 115, 114, 99, 61, 34, 104, 116, 116, 112, 115, 58, 47, 47, 101, 120, 97, 109, 112, 108, 101, 46, 99, 111, 109, 47, 116, 119, 111, 46, 112, 110, 103, 34, 32, 97, 108, 116, 61, 34, 34, 62, 60, 47, 112, 62}, "", page_, files_);
+        shown.line(files_.tally().show());
+        shown.line(Shown.list(files_.refusals(), v0 -> Shown.parts(v0.v0().show(), v0.v1().show())));
+        shown.line(Shown.bytes(Shown.givenFinish(made_.v0())));
+        HostResources there_ = HostResources.at(served_, "https://example.com/folder/page.html");
+        LaidHtml placed_ = HtmlBox.new_(java.util.List.of(0.0, 0.0, 100.0, 100.0)).layOutWith(new byte[] {60, 105, 109, 103, 32, 115, 114, 99, 61, 34, 46, 46, 47, 116, 104, 114, 101, 101, 46, 112, 110, 103, 34, 32, 97, 108, 116, 61, 34, 34, 62}, "", there_);
+        shown.line(Shown.list(placed_.placed(), v0 -> v0.show()));
+        shown.line(there_.tally().show());
+        for (ResourceName one_ : java.util.List.of(new ResourceName.Beside("t1\u00e9"), new ResourceName.Url("t2\u00e9"))) {
+            shown.line(one_.show());
+            shown.line(Shown.text(one_.asStr()));
+        }
+        shown.line(Shown.option(HostResources.at(served_, "no address"), v0 -> Shown.object(884)));
+        HostResources nothing_ = HostResources.new_(ResourceProvider.of((p0) -> { shown.line(p0.show()); return null; }));
+        Tuple2<Builder, HtmlReport> bare_ = Builder.fromHtmlWith(new byte[] {60, 112, 62, 60, 105, 109, 103, 32, 115, 114, 99, 61, 34, 111, 110, 101, 46, 112, 110, 103, 34, 32, 97, 108, 116, 61, 34, 110, 111, 110, 101, 34, 62, 60, 47, 112, 62}, "", page_, nothing_);
+        shown.line(Shown.list(bare_.v1().warnings(), v0 -> v0.show()));
+        shown.line(nothing_.tally().show());
+        ZipArchive archive_ = Cbz.openArchive(Shown.file("testdata/formats/book.epub"), ZipLimits.defaults());
+        Ocf book_ = Ocf.open(archive_, EpubLimits.defaults()).withHost(files_);
+        shown.line(book_.host().tally().show());
+        shown.line(Epub.routeWith(archive_, EpubLimits.defaults(), BookLayout.defaults(), files_).show());
+        Document beside_ = Shown.givenOpen(new byte[] {37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 47, 80, 97, 103, 101, 115, 32, 50, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 50, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 115, 47, 75, 105, 100, 115, 91, 51, 32, 48, 32, 82, 93, 47, 67, 111, 117, 110, 116, 32, 49, 47, 77, 101, 100, 105, 97, 66, 111, 120, 91, 48, 32, 48, 32, 50, 48, 48, 32, 49, 48, 48, 93, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 51, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 47, 80, 97, 114, 101, 110, 116, 32, 50, 32, 48, 32, 82, 47, 67, 111, 110, 116, 101, 110, 116, 115, 32, 52, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 52, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 76, 101, 110, 103, 116, 104, 32, 48, 47, 70, 40, 99, 111, 110, 116, 101, 110, 116, 46, 116, 120, 116, 41, 62, 62, 10, 115, 116, 114, 101, 97, 109, 10, 10, 101, 110, 100, 115, 116, 114, 101, 97, 109, 32, 101, 110, 100, 111, 98, 106, 10, 116, 114, 97, 105, 108, 101, 114, 32, 60, 60, 47, 82, 111, 111, 116, 32, 49, 32, 48, 32, 82, 47, 83, 105, 122, 101, 32, 53, 62, 62, 10});
+        Editor editor_ = Shown.givenEdit(beside_);
+        ObjRef content_ = new ObjRef(4L, 0);
+        shown.line(Shown.list(editor_.externalStreams(true), v0 -> v0.show()));
+        shown.line(Shown.option(editor_.externalSpecification(content_), v0 -> v0.show()));
+        editor_.checkInternalise(content_);
+        shown.line("none");
+        shown.fails(() -> editor_.checkInternalise(new ObjRef(3L, 0)), e -> Shown.arm(1205, ((InternaliseError) e)));
+        editor_.internaliseStream(content_, new byte[] {49, 32, 48, 32, 48, 32, 114, 103, 32, 49, 48, 32, 49, 48, 32, 53, 48, 32, 53, 48, 32, 114, 101, 32, 102});
+        shown.line("none");
+        shown.fails(() -> editor_.internaliseStream(content_, new byte[] {}), e -> Shown.arm(1205, ((InternaliseError) e)));
+        shown.line(Shown.bytes(Shown.givenSaved(editor_)));
+        Style style_ = Style.new_().bold().color(new Color(200, 0, 0, 255));
+        style_.and(Style.new_().italic());
+        shown.line(Shown.object(1057));
+        LayoutInline said_ = LayoutInline.of("bold");
+        Span span_ = Span.new_(said_).style(style_);
+        LayoutParagraph words_ = LayoutParagraph.new_(LayoutInline.of("Words, ")).add(span_.asInline()).id("first");
+        LayoutItem item_ = LayoutItem.new_(Block.of("three"));
+        item_.add(Block.of(", and more"));
+        shown.line(Shown.object(1043));
+        List list_ = List.numberedFrom(3).item(item_).items(java.util.List.of(Block.of("four").asItem())).markers(Marker.LOWER_ROMAN);
+        Cell cell_ = Block.of("Name").asCell();
+        cell_.add(Block.of("d"));
+        shown.line(Shown.object(1034));
+        Row head_ = Row.new_(java.util.List.of(cell_.heading(), Cell.new_(Block.of("Count"))));
+        Column column_ = Column.of(new Length.Percent(70.0));
+        Table table_ = Table.new_().caption(Block.of("A table")).columns(java.util.List.of(column_, Column.new_())).header(head_);
+        Table whole_ = table_.row(Row.new_(java.util.List.of(Block.of("one").asCell().span(1L, 1L), Block.of("1").asCell())));
+        Layout layout_ = Layout.new_().title("A layout").language("en").add(words_.asBlock()).add(list_.asBlock()).add(whole_.asBlock());
+        Tuple2<Builder, HtmlReport> laid_ = layout_.pages(page_);
+        shown.line(Shown.unsigned(laid_.v1().pages()));
+        shown.line(Shown.bytes(Shown.givenFinish(laid_.v0())));
+        Division division_ = Division.new_().add(words_.asBlock());
+        LayoutImage image_ = LayoutImage.new_(Shown.file("testdata/formats/picture.png")).alt("a ramp");
+        Layout picture_ = Layout.new_().addAll(java.util.List.of(image_.asBlock(), Break.PAGE.asBlock(), division_.asBlock()));
+        shown.line(Shown.bytes(Shown.givenFinish(picture_.pagesWith(page_, files_).v0())));
+        shown.line(Shown.list(layout_.inBox(HtmlBox.new_(java.util.List.of(0.0, 0.0, 200.0, 300.0))).placed(), v0 -> v0.show()));
+        shown.line(Shown.real(layout_.inBoxWith(HtmlBox.new_(java.util.List.of(0.0, 0.0, 200.0, 300.0)), files_).scale()));
+        shown.fails(() -> Layout.new_().style(Style.new_().declare("no-property", "1")).pages(page_), e -> ((LayoutError) e).show());
+        Font font_ = Font.new_("Own", Shown.file("crates/tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf"));
+        shown.line(Shown.bytes(Shown.givenFinish(Layout.new_().font(font_.weights(new Tuple2<>(300, 500))).add(LayoutParagraph.heading(2, LayoutInline.of("A heading")).style(Style.new_().fontFamily("Own")).asBlock()).pages(page_).v0())));
+        RowGroup group_ = RowGroup.new_(java.util.List.of(head_));
+        HeldTableStream stream_ = HeldTableStream.new_(Shown.givenBuild()).withResources(files_);
+        shown.fails(() -> stream_.row(Row.default_()), e -> ((LayoutError) e).show());
+        stream_.begin(Layout.new_(), table_, page_);
+        shown.line("none");
+        stream_.row(Row.new_(java.util.List.of(Block.of("one").asCell(), Block.of("1").asCell())));
+        shown.line("none");
+        stream_.rows(java.util.List.of(Row.new_(java.util.List.of(Block.of("two").asCell()))));
+        shown.line("none");
+        stream_.beginGroup(RowGroup.new_(java.util.List.of()));
+        shown.line("none");
+        stream_.row(Row.new_(java.util.List.of(Block.of("three").asCell())));
+        shown.line("none");
+        stream_.endGroup();
+        stream_.group(RowGroup.new_(java.util.List.of(Row.new_(java.util.List.of(Block.of("four").asCell())))));
+        shown.line("none");
+        stream_.below(Block.of("After the table."));
+        shown.line("none");
+        shown.line(Shown.unsigned(stream_.finish().pages()));
+        shown.line(Shown.bytes(Shown.givenFinish(stream_.intoBuilder())));
+        cell_.addAll(java.util.List.of());
+        shown.line(Shown.object(1034));
+        cell_.class_("t2\u00e9");
+        shown.line(Shown.object(1034));
+        cell_.id("t3\u00e9");
+        shown.line(Shown.object(1034));
+        cell_.language("t4\u00e9");
+        shown.line(Shown.object(1034));
+        cell_.style(style_);
+        shown.line(Shown.object(1034));
+        column_.class_("t1\u00e9");
+        shown.line(Shown.object(1035));
+        column_.id("t2\u00e9");
+        shown.line(Shown.object(1035));
+        column_.language("t3\u00e9");
+        shown.line(Shown.object(1035));
+        column_.style(style_);
+        shown.line(Shown.object(1035));
+        column_.times(4L);
+        shown.line(Shown.object(1035));
+        division_.addAll(java.util.List.of());
+        shown.line(Shown.object(1036));
+        division_.class_("t2\u00e9");
+        shown.line(Shown.object(1036));
+        division_.id("t3\u00e9");
+        shown.line(Shown.object(1036));
+        division_.language("t4\u00e9");
+        shown.line(Shown.object(1036));
+        division_.style(style_);
+        shown.line(Shown.object(1036));
+        font_.bold();
+        shown.line(Shown.object(1038));
+        font_.italic();
+        shown.line(Shown.object(1038));
+        group_.class_("t1\u00e9");
+        shown.line(Shown.object(1053));
+        group_.id("t2\u00e9");
+        shown.line(Shown.object(1053));
+        group_.language("t3\u00e9");
+        shown.line(Shown.object(1053));
+        group_.row(head_);
+        shown.line(Shown.object(1053));
+        group_.style(style_);
+        shown.line(Shown.object(1053));
+        head_.cell(cell_);
+        shown.line(Shown.object(1052));
+        head_.class_("t1\u00e9");
+        shown.line(Shown.object(1052));
+        head_.id("t2\u00e9");
+        shown.line(Shown.object(1052));
+        head_.language("t3\u00e9");
+        shown.line(Shown.object(1052));
+        head_.style(style_);
+        shown.line(Shown.object(1052));
+        image_.asInline();
+        shown.line(Shown.object(1042));
+        image_.class_("t1\u00e9");
+        shown.line(Shown.object(1041));
+        image_.decorative();
+        shown.line(Shown.object(1041));
+        image_.id("t2\u00e9");
+        shown.line(Shown.object(1041));
+        image_.language("t3\u00e9");
+        shown.line(Shown.object(1041));
+        image_.style(style_);
+        shown.line(Shown.object(1041));
+        item_.addAll(java.util.List.of());
+        shown.line(Shown.object(1043));
+        item_.class_("t2\u00e9");
+        shown.line(Shown.object(1043));
+        item_.id("t3\u00e9");
+        shown.line(Shown.object(1043));
+        item_.language("t4\u00e9");
+        shown.line(Shown.object(1043));
+        item_.style(style_);
+        shown.line(Shown.object(1043));
+        item_.value(-5);
+        shown.line(Shown.object(1043));
+        layout_.stylesheet("t1\u00e9");
+        shown.line(Shown.object(1044));
+        list_.class_("t1\u00e9");
+        shown.line(Shown.object(1048));
+        list_.id("t2\u00e9");
+        shown.line(Shown.object(1048));
+        list_.language("t3\u00e9");
+        shown.line(Shown.object(1048));
+        list_.style(style_);
+        shown.line(Shown.object(1048));
+        said_.asBlock();
+        shown.line(Shown.object(1032));
+        span_.asBlock();
+        shown.line(Shown.object(1032));
+        span_.add(said_);
+        shown.line(Shown.object(1056));
+        span_.addAll(java.util.List.of(said_, said_));
+        shown.line(Shown.object(1056));
+        span_.class_("t4\u00e9");
+        shown.line(Shown.object(1056));
+        span_.id("t5\u00e9");
+        shown.line(Shown.object(1056));
+        span_.language("t6\u00e9");
+        shown.line(Shown.object(1056));
+        span_.link("t7\u00e9");
+        shown.line(Shown.object(1056));
+        style_.align(Align.END);
+        shown.line(Shown.object(1057));
+        style_.background(new Color(3, 4, 5, 6));
+        shown.line(Shown.object(1057));
+        style_.border(new Rule(new Length.Percent(8.75), LayoutLine.DASHED, null));
+        shown.line(Shown.object(1057));
+        style_.borderBottom(new Rule(new Length.Percent(13.75), LayoutLine.DASHED, null));
+        shown.line(Shown.object(1057));
+        style_.borderLeft(new Rule(new Length.Percent(18.75), LayoutLine.DASHED, null));
+        shown.line(Shown.object(1057));
+        style_.borderRight(new Rule(new Length.Percent(23.75), LayoutLine.DASHED, null));
+        shown.line(Shown.object(1057));
+        style_.borderTop(new Rule(new Length.Percent(28.75), LayoutLine.DASHED, null));
+        shown.line(Shown.object(1057));
+        style_.breakAfter();
+        shown.line(Shown.object(1057));
+        style_.breakBefore();
+        shown.line(Shown.object(1057));
+        style_.cellSpacing(new Length.Percent(32.75));
+        shown.line(Shown.object(1057));
+        style_.centered();
+        shown.line(Shown.object(1057));
+        style_.clear();
+        shown.line(Shown.object(1057));
+        style_.collapsedBorders();
+        shown.line(Shown.object(1057));
+        style_.columnGap(new Length.Percent(34.75));
+        shown.line(Shown.object(1057));
+        style_.columnRule(new Rule(new Length.Percent(37.75), LayoutLine.DASHED, null));
+        shown.line(Shown.object(1057));
+        style_.columnWidth(new Length.Percent(41.75));
+        shown.line(Shown.object(1057));
+        style_.columns(43);
+        shown.line(Shown.object(1057));
+        style_.fillColumns();
+        shown.line(Shown.object(1057));
+        style_.float_(Side.RIGHT);
+        shown.line(Shown.object(1057));
+        style_.fontSize(new Length.Percent(45.75));
+        shown.line(Shown.object(1057));
+        style_.height(new Length.Percent(47.75));
+        shown.line(Shown.object(1057));
+        style_.hyphens(Hyphens.MANUAL);
+        shown.line(Shown.object(1057));
+        style_.indent(new Length.Percent(50.75));
+        shown.line(Shown.object(1057));
+        style_.keepTogether();
+        shown.line(Shown.object(1057));
+        style_.keepWhiteSpace();
+        shown.line(Shown.object(1057));
+        style_.keepWithNext();
+        shown.line(Shown.object(1057));
+        style_.keepWithPrevious();
+        shown.line(Shown.object(1057));
+        style_.letterSpacing(new Length.Percent(52.75));
+        shown.line(Shown.object(1057));
+        style_.lineHeight(53.75);
+        shown.line(Shown.object(1057));
+        style_.margin(new Edges(new Length.Percent(56.75), new Length.Percent(58.75), new Length.Percent(60.75), new Length.Percent(62.75)));
+        shown.line(Shown.object(1057));
+        style_.marginBottom(new Length.Percent(64.75));
+        shown.line(Shown.object(1057));
+        style_.marginLeft(new Length.Percent(66.75));
+        shown.line(Shown.object(1057));
+        style_.marginRight(new Length.Percent(68.75));
+        shown.line(Shown.object(1057));
+        style_.marginTop(new Length.Percent(70.75));
+        shown.line(Shown.object(1057));
+        style_.marker(Marker.DISC);
+        shown.line(Shown.object(1057));
+        style_.markerInside();
+        shown.line(Shown.object(1057));
+        style_.maxWidth(new Length.Percent(73.75));
+        shown.line(Shown.object(1057));
+        style_.minHeight(new Length.Percent(75.75));
+        shown.line(Shown.object(1057));
+        style_.noWrap();
+        shown.line(Shown.object(1057));
+        style_.orphans(77);
+        shown.line(Shown.object(1057));
+        style_.padding(new Edges(new Length.Percent(79.75), new Length.Percent(81.75), new Length.Percent(83.75), new Length.Percent(85.75)));
+        shown.line(Shown.object(1057));
+        style_.rightToLeft();
+        shown.line(Shown.object(1057));
+        style_.rounded(new Length.Percent(87.75));
+        shown.line(Shown.object(1057));
+        style_.spanColumns();
+        shown.line(Shown.object(1057));
+        style_.underline();
+        shown.line(Shown.object(1057));
+        style_.verticalAlign(new VerticalAlign.Raised(new Length.Percent(90.75)));
+        shown.line(Shown.object(1057));
+        style_.weight(92);
+        shown.line(Shown.object(1057));
+        style_.widows(93);
+        shown.line(Shown.object(1057));
+        style_.width(new Length.Percent(94.75));
+        shown.line(Shown.object(1057));
+        table_.class_("t1\u00e9");
+        shown.line(Shown.object(1058));
+        table_.footer(head_);
+        shown.line(Shown.object(1058));
+        table_.group(group_);
+        shown.line(Shown.object(1058));
+        table_.id("t2\u00e9");
+        shown.line(Shown.object(1058));
+        table_.language("t3\u00e9");
+        shown.line(Shown.object(1058));
+        table_.repeatFooter(false);
+        shown.line(Shown.object(1058));
+        table_.repeatHeader(true);
+        shown.line(Shown.object(1058));
+        table_.rows(java.util.List.of(head_, head_));
+        shown.line(Shown.object(1058));
+        table_.style(style_);
+        shown.line(Shown.object(1058));
+        table_.summary("t9\u00e9");
+        shown.line(Shown.object(1058));
+        words_.addAll(java.util.List.of(said_, said_));
+        shown.line(Shown.object(1051));
+        words_.class_("t4\u00e9");
+        shown.line(Shown.object(1051));
+        words_.language("t5\u00e9");
+        shown.line(Shown.object(1051));
+        for (Edges one_ : java.util.List.of(new Edges(new Length.Points(1.75), new Length.Points(3.75), new Length.Points(5.75), new Length.Points(7.75)), new Edges(new Length.Percent(9.75), new Length.Percent(11.75), new Length.Percent(13.75), new Length.Percent(15.75)))) {
+            shown.line(one_.show());
+        }
+        shown.line(Edges.all(new Length.Percent(17.75)).show());
+        shown.line(Edges.sides(new Length.Percent(19.75), new Length.Percent(21.75)).show());
+        for (Rule one_ : java.util.List.of(new Rule(new Length.Points(1.75), LayoutLine.SOLID, new Color(6, 7, 8, 9)), new Rule(new Length.Percent(10.75), LayoutLine.DASHED, null))) {
+            shown.line(one_.show());
+            shown.line(one_.color(new Color(15, 16, 17, 18)).show());
+        }
+        shown.line(Rule.of(LayoutLine.DASHED, new Length.Percent(20.75)).show());
+        shown.line(Rule.solid(new Length.Percent(22.75)).show());
+        LayoutInline.lineBreak();
+        shown.line(Shown.object(1042));
+        List.bulleted();
+        shown.line(Shown.object(1048));
+        List.numbered();
+        shown.line(Shown.object(1048));
+    }
+
+    private static void actionsScript(Shown shown) {
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/form-fields.pdf"));
+        Editor editor_ = Shown.givenEdit(doc_);
+        shown.line(Shown.list(editor_.setFieldValues(java.util.List.of(new Tuple2<>("name", "Ada"), new Tuple2<>("notes", "a word"))), v0 -> v0.show()));
+        FieldSelection some_ = new FieldSelection.Only(java.util.List.of(new ActionTarget.Field("name"), new ActionTarget.Field("nowhere")));
+        shown.line(some_.among(doc_.sharedCos(), doc_.formFields()).show());
+        SubmitForm asked_ = new SubmitForm("https://example.com/in?a=b", some_, true, false, null, new SubmitFormat.Html(SubmitMethod.GET, true));
+        shown.line(FormActions.submissionBy(editor_, asked_, null, new Tuple3<>(new ObjRef(8L, 0), 3.0, 4.0), "Ada", (p0) -> { shown.line(Shown.text(p0)); return null; }).show());
+        shown.line(Shown.bytes(FormActions.submissionBy(editor_, SubmitForm.defaults().withUrl("https://example.com/in").withFormat(new SubmitFormat.Fdf(false, SentAnnotations.NONE, SentFile.NAMED)), "form.pdf", null, null, (p0) -> { shown.line(Shown.text(p0)); return null; }).body()));
+        shown.fails(() -> FormActions.submissionBy(editor_, SubmitForm.defaults(), null, null, null, (p0) -> { shown.line(Shown.text(p0)); return null; }), e -> ((SubmitError) e).show());
+        shown.line(editor_.perform(new PdfAction.Hide(java.util.List.of(new ActionTarget.Field("agree")), true)).show());
+        shown.line(editor_.perform(new PdfAction.Uri(new byte[] {104, 116, 116, 112, 115, 58, 47, 47, 101, 120, 97, 109, 112, 108, 101, 46, 99, 111, 109, 47})).show());
+        shown.line(Shown.list(editor_.resetFields(some_), v0 -> v0.show()));
+        shown.line(FormActions.importData(editor_, Shown.file("fuzz/corpus/form_data/form-fields.fdf")).show());
+        shown.line(Shown.list(FormActions.importFile(editor_, FdfFile.read_(Shown.file("fuzz/corpus/form_data/whole.fdf"))).filled(), v0 -> v0.show()));
+        HostResources files_ = HostResources.new_(ResourceProvider.of((p0) -> { shown.line(p0.show()); return null; }));
+        shown.line(Shown.list(FormActions.importFileWith(editor_, FdfFile.read_(Shown.file("fuzz/corpus/form_data/pages.fdf")), files_).unplaced(), v0 -> v0.show()));
+        shown.line(FilePath.parse("/C/folder/file.pdf").show());
+        shown.line(Shown.list(doc_.actionsOf(new ObjRef(8L, 0)), v0 -> v0.show()));
+        java.util.List<PdfAction> chain_ = doc_.actionChain(new PdfObject.Dict(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {83}, new PdfObject.Name(new byte[] {78, 97, 109, 101, 100})), new Tuple2<>(new byte[] {78}, new PdfObject.Name(new byte[] {78, 101, 120, 116, 80, 97, 103, 101}))))));
+        shown.line(Shown.bytes(chain_.get(0).subtypeValue()));
+        shown.line(Shown.bytes(Shown.givenSaved(editor_)));
+        FormTable table_ = FormTable.fromCsv("name,notes,agree\012Ada,one,On\012Grace,\"two, and more\",\012");
+        shown.line(Shown.list(table_.columns(), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(table_.row(1L), v0 -> v0.show()));
+        shown.line(Shown.list(FormBatch.fillEach(doc_, table_), v0 -> Shown.result(v0, v1 -> v1.show(), v1 -> v1.show())));
+        Filled filled_ = FormBatch.fill(doc_, table_.row(0L));
+        shown.line(Shown.text(filled_.name()));
+        shown.line(Shown.bytes(Shown.givenSaved(filled_.editor())));
+        FormBatchJoined joined_ = FormBatch.join(java.util.List.of(FormBatch.fill(doc_, table_.row(0L)), FormBatch.fill(doc_, table_.row(1L))), MergeOptions.defaults());
+        {
+            var once = joined_.copies().get(1).pages();
+            shown.line(Shown.parts(Shown.signed(once.v0()), Shown.signed(once.v1())));
+        }
+        shown.line(Shown.text(joined_.copies().get(1).fieldName("name")));
+        shown.line(Shown.bytes(Shown.givenSaved(joined_.editor())));
+        shown.fails(() -> FormBatch.fill(doc_, FormDataValue.defaults().withFields(java.util.List.of(new FieldData("nowhere", new FieldValue.Text("x"))))), e -> ((FillRejection) e).show());
+        FdfFile file_ = FdfFile.read_(Shown.file("fuzz/corpus/form_data/form-fields.fdf"));
+        shown.line(FormBatch.fillFile(doc_, file_).v1().show());
+        shown.line(Shown.list(FormBatch.fillFileWith(doc_, file_, files_).v1().filled(), v0 -> v0.show()));
+        shown.line(Shown.list(FormBatch.choices(doc_, doc_.formFields().get(1)), v0 -> v0.show()));
+        shown.line(Shown.text(FormBatch.export(doc_, ExportFormat.JSON)));
+        shown.line(FormBatch.import_("name,type,value\012name,text,Ada\012", ExportFormat.of("name,type,value\012")).show());
+        shown.fails(() -> FormBatch.import_("name,notes\012Ada,b\012", ExportFormat.CSV), e -> ((FormBatchImportError) e).show());
+        shown.fails(() -> FormTable.fromJson("[{\"a\": ]"), e -> ((FormBatchImportError) e).show());
+        shown.line(Shown.list(FormBatch.fieldsFromJson("{\"format\": \"tinker-pdf/form\", \"version\": 1, \"fields\": [{\"name\": \"a\", \"type\": \"signature\", \"page\": 0, \"rect\": [0, 0, 9, 9]}]}"), v0 -> v0.show()));
+        FormTable empty_ = FormTable.default_();
+        shown.line(Shown.bool(empty_.push(FormDataValue.fromFields(doc_.formFields()))));
+        shown.line(Shown.bool(empty_.pushCopy(doc_)));
+        shown.line(Shown.text(empty_.toCsv()));
+        shown.line(Shown.bool(empty_.isEmpty()));
+        shown.line(Shown.unsigned(empty_.len()));
+        shown.tries(() -> { var v = empty_.toJson(); return Shown.text(v); }, e -> ((ExportError) e).show());
+        JoinedCopy.default_();
+        shown.line(Shown.object(989));
+        shown.line(Shown.signed(FormBatch.FORM_FORMAT_VERSION));
+    }
+
+    private static void reviewScript(Shown shown) {
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/annotations.pdf"));
+        Review said_ = ReviewModule.of(doc_);
+        shown.line(said_.show());
+        shown.line(Shown.list(said_.threads(), v0 -> Shown.list(v0, v1 -> v1.show())));
+        shown.line(Shown.option(said_.find(new ObjRef(15L, 0)), v0 -> Shown.unsigned(v0)));
+        Comment first_ = said_.comments().get(0);
+        shown.line(Shown.option(first_.author(), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(first_.date(), v0 -> v0.show()));
+        Editor editor_ = Shown.givenEdit(doc_);
+        Date date_ = new Date(2026, 5, 4, 3, 2, 1, 0);
+        ObjRef state_ = ReviewModule.setState(editor_, new ObjRef(12L, 0), "Cyd", State.ACCEPTED, date_);
+        shown.line(state_.show());
+        shown.fails(() -> ReviewModule.setState(editor_, new ObjRef(1L, 0), "Cyd", State.ACCEPTED, date_), e -> ((AnnotateError) e).show());
+        Review now_ = ReviewModule.over(editor_);
+        shown.line(Shown.list(now_.comments().get(1).states(), v0 -> v0.show()));
+        shown.line(Shown.arm(1162, now_.comments().get(1).state(StateModel.REVIEW)));
+        shown.line(Shown.arm(1162, now_.comments().get(1).stateOf("Cyd", StateModel.REVIEW)));
+        shown.line(Shown.bool(now_.comments().get(1).isIn(State.ACCEPTED)));
+        ReviewFilter filter_ = ReviewFilter.defaults().withAuthors(java.util.List.of("Ada"));
+        shown.line(Shown.bool(filter_.admits(first_)));
+        shown.line(Shown.list(now_.select(filter_, java.util.List.of(SortBy.descending(new SortKey.Date()), SortBy.ascending(new SortKey.Author()))), v0 -> Shown.unsigned(v0)));
+        shown.line(Shown.list(now_.replies(1L), v0 -> v0.show()));
+        shown.line(Shown.option(ReviewModule.overPage(editor_, 9L), v0 -> v0.show()));
+        shown.line(ReviewModule.ofPage(doc_.page(1L)).show());
+        TextStyle style_ = TextStyle.new_(TextFont.new_(Shown.file("crates/tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf")), 9.0);
+        shown.line(Summary.new_(style_).insert(editor_, 2L).show());
+        shown.fails(() -> Summary.new_(style_).insert(editor_, 99L), e -> ((SummaryError) e).show());
+        ExportedAnnotations sent_ = FormDataModule.exportAnnotations(editor_, new AnnotationExport(java.util.List.of(new Tuple2<>(0L, java.util.List.of(1L, 2L, 4L))), null));
+        AnnotationData data_ = sent_.data();
+        shown.line(Shown.list(data_.annotations(), v0 -> v0.show()));
+        byte[] file_ = data_.toFdf();
+        Editor taken_ = Shown.givenEdit(Shown.givenOpen(Shown.file("testdata/simple-text.pdf")));
+        shown.line(Shown.list(FormDataModule.importAnnotations(taken_, FormDataModule.readFdfAnnotations(file_), AnnotationImport.defaults().withPages(java.util.List.of(new Tuple2<>(0L, 0L)))), v0 -> v0.show()));
+        shown.line(Shown.list(FormDataModule.readFdfAnnotations(Shown.file("fuzz/corpus/form_data/annots-each-kind.fdf")).annotations(), v0 -> v0.show()));
+        shown.fails(() -> FormDataModule.readFdfAnnotationsWithPassword(Shown.file("fuzz/corpus/form_data/encrypted.fdf"), "no"), e -> ((FormDataError) e).show());
+        shown.line(Shown.bytes(data_.toFdfWith(FormDataValue.defaults().withFields(java.util.List.of(new FieldData("a", new FieldValue.Text("b")))))));
+        data_.removeActions();
+        shown.line(Shown.bytes(Shown.givenSaved(taken_)));
+        Editor old_ = Shown.givenEdit(Shown.givenOpen(Shown.file("testdata/versions/lease-1.pdf")));
+        shown.line(Annotate.add(old_, 0L, Annotation.highlight(java.util.List.of(java.util.List.of(60.0, 700.0, 300.0, 700.0, 60.0, 600.0, 300.0, 600.0))).withContents("Is this so?")).show());
+        Editor new_ = Shown.givenEdit(Shown.givenOpen(Shown.file("testdata/versions/lease-2.pdf")));
+        shown.line(ReviewModule.migrate(Shown.givenOpen(Shown.givenSaved(old_)), new_).show());
+        shown.line(Shown.bytes(Shown.givenSaved(new_)));
+        shown.line(Shown.bool(data_.isEmpty()));
+        shown.line(Shown.unsigned(data_.len()));
+        shown.line(Shown.list(data_.refused(), v0 -> v0.show()));
+        for (Comment one_ : java.util.List.of(new Comment(1L, 2L, new Annotation(new ObjRef(6L, 7), new AnnotationKind.Text(), new Tuple4<>(9.75, 10.75, 11.75, 12.75), new Turned(15.75, new Tuple4<>(17.75, 18.75, 19.75, 20.75)), "t23\u00e9", "t25\u00e9", "t27\u00e9", new Date(-30, 31, 32, 33, 34, 35, null), AnnotationFlags.fromRaw(-38L), new ObjRef(41L, 42), new ObjRef(45L, 46), true, java.util.List.of(new AnnotationAppearance(AppearanceKind.NORMAL, null, new ObjRef(53L, 54)), new AnnotationAppearance(AppearanceKind.NORMAL, null, new ObjRef(59L, 60))), "t62\u00e9", "t64\u00e9", java.util.List.of(66.75, 67.75), new Border(70.75, "t72\u00e9", java.util.List.of(), null), 75.75, 77.75, "t80\u00e9", new Linked.Object(new ObjRef(84L, 85)), "t87\u00e9", java.util.List.of(new Linked.Object(new ObjRef(91L, 92)), new Linked.Object(new ObjRef(95L, 96))), -98L, new RichText.Text("t101\u00e9"), "t103\u00e9", "t105\u00e9", new Date(-108, 109, 110, 111, 112, 113, null), new ObjRef(117L, 118), "t120\u00e9", "t122\u00e9", new Linked.Object(new ObjRef(126L, 127)), new AnnotationPayload.None(), true), 131L, 132L, java.util.List.of(new Subordinate(135L, new Annotation(null, new AnnotationKind.Text(), new Tuple4<>(139.75, 140.75, 141.75, 142.75), null, null, null, null, null, AnnotationFlags.fromRaw(-150L), null, null, true, java.util.List.of(), null, null, null, null, null, null, null, null, null, java.util.List.of(), null, null, null, null, null, null, null, null, null, new AnnotationPayload.None(), true)), new Subordinate(177L, new Annotation(null, new AnnotationKind.Text(), new Tuple4<>(181.75, 182.75, 183.75, 184.75), null, null, null, null, null, AnnotationFlags.fromRaw(-192L), null, null, true, java.util.List.of(), null, null, null, null, null, null, null, null, null, java.util.List.of(), null, null, null, null, null, null, null, null, null, new AnnotationPayload.None(), true))), java.util.List.of(new StateChange(null, State.UNMARKED, null, true, 224L, null), new StateChange("t228\u00e9", State.UNMARKED, new Date(-232, 33, 34, 35, 36, 37, null), true, 240L, new ObjRef(243L, 244)))), new Comment(245L, 246L, new Annotation(null, new AnnotationKind.Link(), new Tuple4<>(250.75, 251.75, 252.75, 253.75), null, null, null, null, null, AnnotationFlags.fromRaw(-261L), null, null, false, java.util.List.of(new AnnotationAppearance(AppearanceKind.NORMAL, null, new ObjRef(270L, 271)), new AnnotationAppearance(AppearanceKind.NORMAL, null, new ObjRef(276L, 277))), null, null, null, null, null, null, null, null, null, java.util.List.of(new Linked.Object(new ObjRef(290L, 291)), new Linked.Object(new ObjRef(294L, 295))), null, null, null, null, null, null, null, null, null, new AnnotationPayload.Text(false, "t307\u00e9", null, null), false), null, 312L, java.util.List.of(new Subordinate(315L, new Annotation(null, new AnnotationKind.Text(), new Tuple4<>(319.75, 320.75, 321.75, 322.75), null, null, null, null, null, AnnotationFlags.fromRaw(-330L), null, null, true, java.util.List.of(), null, null, null, null, null, null, null, null, null, java.util.List.of(), null, null, null, null, null, null, null, null, null, new AnnotationPayload.None(), true)), new Subordinate(357L, new Annotation(null, new AnnotationKind.Text(), new Tuple4<>(361.75, 362.75, 363.75, 364.75), null, null, null, null, null, AnnotationFlags.fromRaw(-372L), null, null, true, java.util.List.of(), null, null, null, null, null, null, null, null, null, java.util.List.of(), null, null, null, null, null, null, null, null, null, new AnnotationPayload.None(), true))), java.util.List.of(new StateChange("t401\u00e9", State.UNMARKED, new Date(-405, 6, 7, 8, 9, 10, null), false, 413L, new ObjRef(416L, 417)), new StateChange(null, State.UNMARKED, null, false, 423L, null))))) {
+            shown.line(one_.show());
+        }
+        shown.line(Comment.new_(425L, 426L, new Annotation(null, new AnnotationKind.Link(), new Tuple4<>(430.75, 431.75, 432.75, 433.75), null, null, null, null, null, AnnotationFlags.fromRaw(-441L), null, null, false, java.util.List.of(new AnnotationAppearance(AppearanceKind.NORMAL, null, new ObjRef(450L, 451)), new AnnotationAppearance(AppearanceKind.NORMAL, null, new ObjRef(456L, 457))), null, null, null, null, null, null, null, null, null, java.util.List.of(new Linked.Object(new ObjRef(470L, 471)), new Linked.Object(new ObjRef(474L, 475))), null, null, null, null, null, null, null, null, null, new AnnotationPayload.Text(false, "t487\u00e9", null, null), false)).show());
+        for (State one_ : java.util.List.of(State.UNMARKED, State.MARKED, State.NONE, State.ACCEPTED, State.REJECTED, State.CANCELLED, State.COMPLETED)) {
+            shown.line(Shown.arm(1162, one_));
+            shown.line(Shown.arm(1164, one_.model()));
+            shown.line(Shown.text(one_.nameValue()));
+        }
+        shown.line(Shown.list(State.all(), v0 -> Shown.arm(1162, v0)));
+        shown.line(Shown.option(State.fromEntries(null, null), v0 -> Shown.arm(1162, v0)));
+        for (StateChange one_ : java.util.List.of(new StateChange("t2\u00e9", State.UNMARKED, new Date(-6, 7, 8, 9, 10, 11, null), true, 14L, new ObjRef(17L, 18)), new StateChange(null, State.MARKED, null, false, 23L, null))) {
+            shown.line(one_.show());
+        }
+        shown.line(StateChange.new_(State.MARKED, 26L).show());
+        for (StateModel one_ : java.util.List.of(StateModel.MARKED, StateModel.REVIEW)) {
+            shown.line(Shown.arm(1164, one_));
+            shown.line(Shown.arm(1162, one_.defaultState()));
+            shown.line(Shown.text(one_.nameValue()));
+        }
+        for (Subordinate one_ : java.util.List.of(new Subordinate(1L, new Annotation(new ObjRef(5L, 6), new AnnotationKind.Text(), new Tuple4<>(8.75, 9.75, 10.75, 11.75), new Turned(14.75, new Tuple4<>(16.75, 17.75, 18.75, 19.75)), "t22\u00e9", "t24\u00e9", "t26\u00e9", new Date(-29, 30, 31, 32, 33, 34, null), AnnotationFlags.fromRaw(-37L), new ObjRef(40L, 41), new ObjRef(44L, 45), false, java.util.List.of(new AnnotationAppearance(AppearanceKind.NORMAL, null, new ObjRef(52L, 53)), new AnnotationAppearance(AppearanceKind.NORMAL, null, new ObjRef(58L, 59))), "t61\u00e9", "t63\u00e9", java.util.List.of(65.75, 66.75), new Border(69.75, "t71\u00e9", java.util.List.of(), null), 74.75, 76.75, "t79\u00e9", new Linked.Object(new ObjRef(83L, 84)), "t86\u00e9", java.util.List.of(new Linked.Object(new ObjRef(90L, 91)), new Linked.Object(new ObjRef(94L, 95))), -97L, new RichText.Text("t100\u00e9"), "t102\u00e9", "t104\u00e9", new Date(-107, 108, 109, 110, 111, 112, null), new ObjRef(116L, 117), "t119\u00e9", "t121\u00e9", new Linked.Object(new ObjRef(125L, 126)), new AnnotationPayload.None(), false)), new Subordinate(129L, new Annotation(null, new AnnotationKind.Link(), new Tuple4<>(133.75, 134.75, 135.75, 136.75), null, null, null, null, null, AnnotationFlags.fromRaw(-144L), null, null, true, java.util.List.of(new AnnotationAppearance(AppearanceKind.NORMAL, null, new ObjRef(153L, 154)), new AnnotationAppearance(AppearanceKind.NORMAL, null, new ObjRef(159L, 160))), null, null, null, null, null, null, null, null, null, java.util.List.of(new Linked.Object(new ObjRef(173L, 174)), new Linked.Object(new ObjRef(177L, 178))), null, null, null, null, null, null, null, null, null, new AnnotationPayload.Text(true, "t190\u00e9", null, null), true)))) {
+            shown.line(one_.show());
+        }
+        shown.line(Subordinate.new_(194L, new Annotation(null, new AnnotationKind.Link(), new Tuple4<>(198.75, 199.75, 200.75, 201.75), null, null, null, null, null, AnnotationFlags.fromRaw(-209L), null, null, false, java.util.List.of(new AnnotationAppearance(AppearanceKind.NORMAL, null, new ObjRef(218L, 219)), new AnnotationAppearance(AppearanceKind.NORMAL, null, new ObjRef(224L, 225))), null, null, null, null, null, null, null, null, null, java.util.List.of(new Linked.Object(new ObjRef(238L, 239)), new Linked.Object(new ObjRef(242L, 243))), null, null, null, null, null, null, null, null, null, new AnnotationPayload.Text(false, "t255\u00e9", null, null), false)).show());
+        shown.line(Shown.bytes(Shown.givenSaved(editor_)));
+    }
+
+    private static void spellingScript(Shown shown) {
+        Builder builder_ = Shown.givenBuild();
+        shown.line(Shown.unsigned(builder_.addContentTextWith(new byte[] {37, 64, 109, 101, 100, 105, 97, 32, 48, 32, 48, 32, 50, 48, 48, 32, 49, 48, 48, 10, 37, 64, 112, 97, 103, 101, 10, 37, 64, 102, 111, 110, 116, 32, 47, 70, 32, 47, 72, 101, 108, 118, 101, 116, 105, 99, 97, 10, 66, 84, 32, 47, 70, 32, 49, 50, 32, 84, 102, 32, 49, 48, 32, 53, 48, 32, 84, 100, 32, 40, 84, 111, 119, 32, 119, 111, 114, 100, 115, 41, 32, 84, 106, 32, 69, 84, 10}, java.util.List.of())));
+        Editor editor_ = Shown.givenEdit(Shown.givenOpen(Shown.givenFinish(builder_)));
+        editor_.setLanguage("en");
+        shown.line(Annotate.add(editor_, 0L, Annotation.text(new Tuple4<>(10.0, 10.0, 30.0, 30.0), "Wrods here")).show());
+        Document doc_ = Shown.givenOpen(Shown.givenSaved(editor_));
+        Page page_ = doc_.page(0L);
+        shown.line(Shown.list(SpellingModule.misspelled("It's tow words", "en-GB", (p0, p1) -> { shown.line(Shown.text(p0)); shown.line(Shown.option(p1, v0 -> Shown.text(v0))); return false; }), v0 -> Shown.parts(Shown.unsigned(v0.v0()), Shown.unsigned(v0.v1()))));
+        shown.line(Shown.list(SpellingModule.misspelled("all known", null, (p0, p1) -> { shown.line(Shown.text(p0)); shown.line(Shown.option(p1, v0 -> Shown.text(v0))); return true; }), v0 -> Shown.parts(Shown.unsigned(v0.v0()), Shown.unsigned(v0.v1()))));
+        shown.line(SpellingModule.of(doc_, (p0, p1) -> { shown.line(Shown.text(p0)); shown.line(Shown.option(p1, v0 -> Shown.text(v0))); return false; }).show());
+        shown.line(Shown.list(SpellingModule.ofPage(page_, (p0, p1) -> { shown.line(Shown.text(p0)); shown.line(Shown.option(p1, v0 -> Shown.text(v0))); return false; }).texts(), v0 -> v0.show()));
+        shown.line(Shown.option(SpellingModule.over(editor_, (p0, p1) -> { shown.line(Shown.text(p0)); shown.line(Shown.option(p1, v0 -> Shown.text(v0))); return false; }).unread(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.option(SpellingModule.overPage(editor_, 0L, (p0, p1) -> { shown.line(Shown.text(p0)); shown.line(Shown.option(p1, v0 -> Shown.text(v0))); return false; }), v0 -> v0.show()));
+        RichTextTree rich_ = RichTextTree.read_("<body xmlns=\"http://www.w3.org/1999/xhtml\"><p style=\"color: #f00; font-weight: bold; no-property: 1\">Red<span style=\"font-size: 20pt\"> and large</span></p></body>", "font: 12pt Helvetica");
+        RichTextNode root_ = rich_.root();
+        RichTextNode paragraph_ = rich_.children(root_).get(0);
+        shown.line(Shown.option(rich_.nameValue(paragraph_), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(rich_.attribute(paragraph_, "style"), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(rich_.style(paragraph_), v0 -> v0.show()));
+        shown.line(Shown.option(rich_.text(rich_.children(paragraph_).get(0)), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(rich_.parent(paragraph_), v0 -> Shown.object(1170)));
+        shown.line(Shown.list(rich_.warnings(), v0 -> v0.show()));
+        shown.tries(() -> { var v = RichTextTree.read_("no markup", null); return Shown.object(1172); }, e -> Shown.arm(1169, ((RichTextError) e)));
+    }
+
+    private static void mediaScript(Shown shown) {
+        Document doc_ = Shown.givenOpen(new byte[] {37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 47, 80, 97, 103, 101, 115, 32, 50, 32, 48, 32, 82, 47, 78, 97, 109, 101, 115, 60, 60, 47, 82, 101, 110, 100, 105, 116, 105, 111, 110, 115, 60, 60, 47, 78, 97, 109, 101, 115, 91, 40, 67, 104, 111, 105, 99, 101, 41, 32, 54, 32, 48, 32, 82, 93, 62, 62, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 50, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 115, 47, 75, 105, 100, 115, 91, 51, 32, 48, 32, 82, 93, 47, 67, 111, 117, 110, 116, 32, 49, 47, 77, 101, 100, 105, 97, 66, 111, 120, 91, 48, 32, 48, 32, 52, 48, 48, 32, 51, 48, 48, 93, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 51, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 47, 80, 97, 114, 101, 110, 116, 32, 50, 32, 48, 32, 82, 47, 65, 110, 110, 111, 116, 115, 91, 52, 32, 48, 32, 82, 32, 53, 32, 48, 32, 82, 32, 49, 49, 32, 48, 32, 82, 32, 49, 51, 32, 48, 32, 82, 93, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 52, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 65, 110, 110, 111, 116, 47, 83, 117, 98, 116, 121, 112, 101, 47, 83, 99, 114, 101, 101, 110, 47, 82, 101, 99, 116, 91, 50, 48, 32, 51, 48, 32, 49, 56, 48, 32, 49, 52, 48, 93, 47, 84, 40, 84, 114, 97, 105, 108, 101, 114, 41, 47, 65, 60, 60, 47, 83, 47, 82, 101, 110, 100, 105, 116, 105, 111, 110, 47, 79, 80, 32, 48, 47, 65, 78, 32, 52, 32, 48, 32, 82, 47, 82, 32, 54, 32, 48, 32, 82, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 53, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 65, 110, 110, 111, 116, 47, 83, 117, 98, 116, 121, 112, 101, 47, 77, 111, 118, 105, 101, 47, 82, 101, 99, 116, 91, 49, 48, 32, 50, 48, 32, 49, 55, 48, 32, 49, 52, 48, 93, 47, 84, 40, 72, 97, 114, 98, 111, 117, 114, 41, 47, 77, 111, 118, 105, 101, 60, 60, 47, 70, 40, 104, 97, 114, 98, 111, 117, 114, 46, 109, 111, 118, 41, 47, 65, 115, 112, 101, 99, 116, 91, 49, 54, 48, 32, 49, 50, 48, 93, 47, 82, 111, 116, 97, 116, 101, 32, 57, 48, 47, 80, 111, 115, 116, 101, 114, 32, 116, 114, 117, 101, 62, 62, 47, 65, 60, 60, 47, 86, 111, 108, 117, 109, 101, 32, 48, 46, 53, 47, 77, 111, 100, 101, 47, 82, 101, 112, 101, 97, 116, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 54, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 82, 101, 110, 100, 105, 116, 105, 111, 110, 47, 83, 47, 83, 82, 47, 78, 40, 67, 104, 111, 105, 99, 101, 41, 47, 82, 91, 55, 32, 48, 32, 82, 32, 56, 32, 48, 32, 82, 93, 47, 77, 72, 60, 60, 47, 67, 60, 60, 47, 76, 91, 40, 101, 110, 41, 93, 62, 62, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 55, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 83, 47, 77, 82, 47, 78, 40, 76, 97, 114, 103, 101, 41, 47, 67, 32, 57, 32, 48, 32, 82, 47, 80, 60, 60, 47, 77, 72, 60, 60, 47, 86, 32, 56, 48, 47, 67, 32, 116, 114, 117, 101, 62, 62, 47, 66, 69, 60, 60, 47, 70, 32, 50, 47, 82, 67, 32, 50, 46, 53, 62, 62, 62, 62, 47, 83, 80, 60, 60, 47, 77, 72, 60, 60, 47, 87, 32, 48, 47, 70, 60, 60, 47, 68, 91, 51, 50, 48, 32, 50, 48, 48, 93, 47, 80, 32, 56, 62, 62, 62, 62, 47, 66, 69, 60, 60, 47, 66, 91, 48, 46, 50, 53, 32, 48, 46, 53, 32, 49, 93, 47, 79, 32, 48, 46, 55, 53, 62, 62, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 56, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 83, 47, 77, 82, 47, 78, 40, 83, 109, 97, 108, 108, 41, 47, 67, 32, 57, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 57, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 83, 47, 77, 67, 68, 47, 78, 40, 70, 105, 108, 109, 41, 47, 67, 84, 40, 118, 105, 100, 101, 111, 47, 109, 112, 52, 41, 47, 68, 32, 49, 48, 32, 48, 32, 82, 47, 65, 108, 116, 91, 40, 101, 110, 41, 40, 65, 32, 102, 105, 108, 109, 41, 93, 47, 80, 76, 60, 60, 47, 78, 85, 91, 60, 60, 47, 80, 73, 68, 60, 60, 47, 85, 40, 118, 110, 100, 46, 97, 100, 111, 98, 101, 46, 115, 119, 110, 97, 109, 101, 58, 66, 97, 100, 41, 47, 76, 91, 50, 93, 47, 72, 91, 52, 93, 62, 62, 62, 62, 93, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 49, 48, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 70, 105, 108, 101, 115, 112, 101, 99, 47, 70, 40, 102, 105, 108, 109, 46, 109, 112, 52, 41, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 49, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 65, 110, 110, 111, 116, 47, 83, 117, 98, 116, 121, 112, 101, 47, 83, 111, 117, 110, 100, 47, 82, 101, 99, 116, 91, 48, 32, 48, 32, 50, 48, 32, 50, 48, 93, 47, 83, 111, 117, 110, 100, 32, 49, 50, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 49, 50, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 83, 111, 117, 110, 100, 47, 82, 32, 56, 48, 48, 48, 47, 66, 32, 49, 54, 47, 69, 47, 83, 105, 103, 110, 101, 100, 47, 76, 101, 110, 103, 116, 104, 32, 52, 62, 62, 10, 115, 116, 114, 101, 97, 109, 10, 18, 52, -2, -36, 10, 101, 110, 100, 115, 116, 114, 101, 97, 109, 32, 101, 110, 100, 111, 98, 106, 10, 49, 51, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 65, 110, 110, 111, 116, 47, 83, 117, 98, 116, 121, 112, 101, 47, 82, 105, 99, 104, 77, 101, 100, 105, 97, 47, 82, 101, 99, 116, 91, 50, 48, 48, 32, 50, 48, 32, 51, 56, 48, 32, 49, 52, 48, 93, 47, 82, 105, 99, 104, 77, 101, 100, 105, 97, 67, 111, 110, 116, 101, 110, 116, 60, 60, 47, 65, 115, 115, 101, 116, 115, 60, 60, 47, 78, 97, 109, 101, 115, 91, 40, 98, 101, 108, 108, 46, 119, 97, 118, 41, 32, 49, 52, 32, 48, 32, 82, 93, 62, 62, 47, 67, 111, 110, 102, 105, 103, 117, 114, 97, 116, 105, 111, 110, 115, 91, 60, 60, 47, 83, 117, 98, 116, 121, 112, 101, 47, 83, 111, 117, 110, 100, 47, 78, 97, 109, 101, 40, 66, 101, 108, 108, 41, 47, 73, 110, 115, 116, 97, 110, 99, 101, 115, 91, 60, 60, 47, 83, 117, 98, 116, 121, 112, 101, 47, 83, 111, 117, 110, 100, 47, 65, 115, 115, 101, 116, 32, 49, 52, 32, 48, 32, 82, 62, 62, 93, 62, 62, 93, 47, 86, 105, 101, 119, 115, 91, 60, 60, 47, 84, 121, 112, 101, 47, 51, 68, 86, 105, 101, 119, 47, 88, 78, 40, 66, 111, 119, 41, 62, 62, 93, 62, 62, 47, 82, 105, 99, 104, 77, 101, 100, 105, 97, 83, 101, 116, 116, 105, 110, 103, 115, 60, 60, 47, 65, 99, 116, 105, 118, 97, 116, 105, 111, 110, 60, 60, 47, 67, 111, 110, 100, 105, 116, 105, 111, 110, 47, 80, 86, 47, 80, 114, 101, 115, 101, 110, 116, 97, 116, 105, 111, 110, 60, 60, 47, 83, 116, 121, 108, 101, 47, 69, 109, 98, 101, 100, 100, 101, 100, 47, 84, 111, 111, 108, 98, 97, 114, 32, 116, 114, 117, 101, 62, 62, 62, 62, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 49, 52, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 70, 105, 108, 101, 115, 112, 101, 99, 47, 70, 40, 98, 101, 108, 108, 46, 119, 97, 118, 41, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 116, 114, 97, 105, 108, 101, 114, 32, 60, 60, 47, 82, 111, 111, 116, 32, 49, 32, 48, 32, 82, 47, 83, 105, 122, 101, 32, 49, 53, 62, 62, 10});
+        Page page_ = doc_.page(0L);
+        shown.line(Shown.list(page_.media(), v0 -> v0.show()));
+        shown.line(Shown.option(doc_.media(new ObjRef(5L, 0)), v0 -> v0.show()));
+        Rendition named_ = doc_.renditions().get(0).rendition();
+        shown.line(named_.show());
+        shown.line(Shown.option(named_.choose((p0) -> { shown.line(p0.show()); return true; }), v0 -> v0.show()));
+        shown.line(Shown.option(named_.choose((p0) -> { shown.line(p0.show()); return false; }), v0 -> v0.show()));
+        shown.line(Shown.option(doc_.rendition(new PdfObject.Ref(new ObjRef(8L, 0))), v0 -> v0.show()));
+        Software player_ = new Software("Bad", java.util.List.of(3L), "linux");
+        shown.line(Shown.bool(named_.choose((p0) -> { shown.line(p0.show()); return true; }).admits(player_, true)));
+        shown.line(Shown.bool(named_.criteria().admitsLanguage("en-GB")));
+        Sound sound_ = doc_.sound(new ObjRef(12L, 0));
+        Samples samples_ = sound_.samples(doc_);
+        RichMedia rich_ = doc_.richMedia(new ObjRef(13L, 0));
+        shown.line(Shown.option(rich_.configuration(), v0 -> v0.show()));
+        shown.line(Shown.option(rich_.view(), v0 -> v0.show()));
+        shown.line(Shown.signed(samples_.bits()));
+        shown.line(Shown.option(samples_.next(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.option(samples_.next(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.option(samples_.next(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.bytes(sound_.wave(doc_)));
+        ExternalFiles files_ = ExternalFiles.new_(ResourceProvider.of((p0) -> { shown.line(p0.show()); return new byte[] {82, 73, 70, 70}; }));
+        shown.fails(() -> sound_.fileData(doc_, files_), e -> ((SoundError) e).show());
+        shown.line(Shown.bool(java.util.List.of(new Criteria(false, false, false, false, -10L, new MinimumDepth(-13L, MediaMonitor.DOCUMENT), new MinimumSize(java.util.List.of(-18L, -19L), MediaMonitor.DOCUMENT), java.util.List.of(new SoftwareIdentifier(null, java.util.List.of(-25L, -26L), true, java.util.List.of(-29L, -30L), true, java.util.List.of("t33\u00e9", "t34\u00e9")), new SoftwareIdentifier("t37\u00e9", java.util.List.of(-39L, -40L), true, java.util.List.of(-43L, -44L), true, java.util.List.of("t47\u00e9", "t48\u00e9"))), new Tuple2<>(51, 52), new Tuple2<>(55, 56), java.util.List.of("t58\u00e9", "t59\u00e9")), new Criteria(null, null, null, null, null, null, null, java.util.List.of(new SoftwareIdentifier("t70\u00e9", java.util.List.of(-72L, -73L), false, java.util.List.of(-76L, -77L), false, java.util.List.of("t80\u00e9", "t81\u00e9")), new SoftwareIdentifier(null, java.util.List.of(-85L, -86L), true, java.util.List.of(-89L, -90L), true, java.util.List.of("t93\u00e9", "t94\u00e9"))), null, null, java.util.List.of("t98\u00e9", "t99\u00e9"))).get(1).isEmpty()));
+        shown.line(Shown.option(rich_.content(), v0 -> v0.show()));
+        shown.line(Shown.list(rich_.assets(), v0 -> v0.show()));
+        shown.line(Shown.list(rich_.configurations(), v0 -> v0.show()));
+        shown.line(Shown.list(rich_.views(), v0 -> v0.show()));
+        shown.line(rich_.activation().show());
+        shown.line(Shown.arm(730, rich_.deactivated()));
+        shown.line(Shown.option(rich_.units(), v0 -> v0.show()));
+        for (LanguageTexts one_ : java.util.List.of(new LanguageTexts(java.util.List.of(new Tuple2<>("t3\u00e9", "t4\u00e9"), new Tuple2<>("t6\u00e9", "t7\u00e9"))), new LanguageTexts(java.util.List.of(new Tuple2<>("t10\u00e9", "t11\u00e9"), new Tuple2<>("t13\u00e9", "t14\u00e9"))))) {
+            shown.line(one_.show());
+            shown.line(Shown.option(one_.text("t15\u00e9"), v0 -> Shown.text(v0)));
+        }
+        for (MinimumDepth one_ : java.util.List.of(new MinimumDepth(-1L, MediaMonitor.DOCUMENT), new MinimumDepth(-3L, MediaMonitor.LEAST_OF_DOCUMENT))) {
+            shown.line(one_.show());
+        }
+        shown.line(MinimumDepth.new_(-5L, MediaMonitor.LEAST_OF_DOCUMENT).show());
+        for (MinimumSize one_ : java.util.List.of(new MinimumSize(java.util.List.of(-2L, -3L), MediaMonitor.DOCUMENT), new MinimumSize(java.util.List.of(-6L, -7L), MediaMonitor.LEAST_OF_DOCUMENT))) {
+            shown.line(one_.show());
+        }
+        shown.line(MinimumSize.new_(java.util.List.of(-10L, -11L), MediaMonitor.LEAST_OF_DOCUMENT).show());
+        for (Rendition one_ : java.util.List.of(new Rendition(new ObjRef(3L, 4), "t6\u00e9", new Criteria(true, true, true, true, -17L, new MinimumDepth(-20L, MediaMonitor.DOCUMENT), new MinimumSize(java.util.List.of(-25L, -26L), MediaMonitor.DOCUMENT), java.util.List.of(new SoftwareIdentifier(null, java.util.List.of(), false, java.util.List.of(), false, java.util.List.of()), new SoftwareIdentifier(null, java.util.List.of(), true, java.util.List.of(), true, java.util.List.of())), new Tuple2<>(45, 46), new Tuple2<>(49, 50), java.util.List.of("t52\u00e9", "t53\u00e9")), new RenditionKind.Media(new MediaRendition(null, new PlayParameters(new Players(java.util.List.of(), java.util.List.of(), java.util.List.of()), new AskedNumber(-63L, false), new AskedFlag(false, true), new AskedFit(MediaFit.MEET, false), new AskedDuration(new PlayDuration.Intrinsic(), true), new AskedFlag(true, false), new AskedTimes(null, true)), new ScreenParameters(new AskedWindow(PlayWindow.FLOATING, true), null, new AskedPart(85.75, true), new AskedMonitor(MediaMonitor.DOCUMENT, false), null))), new NonViable.Kind("t94\u00e9"), true), new Rendition(null, null, new Criteria(null, null, null, null, null, null, null, java.util.List.of(new SoftwareIdentifier(null, java.util.List.of(), false, java.util.List.of(), false, java.util.List.of()), new SoftwareIdentifier(null, java.util.List.of(), true, java.util.List.of(), true, java.util.List.of())), null, null, java.util.List.of("t124\u00e9", "t125\u00e9")), new RenditionKind.Selector(java.util.List.of(new Rendition(null, null, new Criteria(null, null, null, null, null, null, null, java.util.List.of(), null, null, java.util.List.of()), new RenditionKind.Media(new MediaRendition(null, new PlayParameters(new Players(java.util.List.of(), java.util.List.of(), java.util.List.of()), new AskedNumber(-152L, true), new AskedFlag(true, false), new AskedFit(MediaFit.MEET, true), new AskedDuration(new PlayDuration.Intrinsic(), false), new AskedFlag(false, true), new AskedTimes(null, false)), new ScreenParameters(new AskedWindow(PlayWindow.FLOATING, false), null, new AskedPart(174.75, false), new AskedMonitor(MediaMonitor.DOCUMENT, true), null))), null, false), new Rendition(null, null, new Criteria(null, null, null, null, null, null, null, java.util.List.of(), null, null, java.util.List.of()), new RenditionKind.Media(new MediaRendition(null, new PlayParameters(new Players(java.util.List.of(), java.util.List.of(), java.util.List.of()), new AskedNumber(-207L, false), new AskedFlag(false, true), new AskedFit(MediaFit.MEET, false), new AskedDuration(new PlayDuration.Intrinsic(), true), new AskedFlag(true, false), new AskedTimes(null, true)), new ScreenParameters(new AskedWindow(PlayWindow.FLOATING, true), null, new AskedPart(229.75, true), new AskedMonitor(MediaMonitor.DOCUMENT, false), null))), null, true))), null, true))) {
+            shown.line(one_.show());
+        }
+        shown.line(Rendition.new_(new RenditionKind.Selector(java.util.List.of(new Rendition(null, null, new Criteria(null, null, null, null, null, null, null, java.util.List.of(), null, null, java.util.List.of()), new RenditionKind.Media(new MediaRendition(null, new PlayParameters(new Players(java.util.List.of(), java.util.List.of(), java.util.List.of()), new AskedNumber(-266L, true), new AskedFlag(true, false), new AskedFit(MediaFit.MEET, true), new AskedDuration(new PlayDuration.Intrinsic(), false), new AskedFlag(false, true), new AskedTimes(null, false)), new ScreenParameters(new AskedWindow(PlayWindow.FLOATING, false), null, new AskedPart(288.75, false), new AskedMonitor(MediaMonitor.DOCUMENT, true), null))), null, false), new Rendition(null, null, new Criteria(null, null, null, null, null, null, null, java.util.List.of(), null, null, java.util.List.of()), new RenditionKind.Media(new MediaRendition(null, new PlayParameters(new Players(java.util.List.of(), java.util.List.of(), java.util.List.of()), new AskedNumber(-321L, false), new AskedFlag(false, true), new AskedFit(MediaFit.MEET, false), new AskedDuration(new PlayDuration.Intrinsic(), true), new AskedFlag(true, false), new AskedTimes(null, true)), new ScreenParameters(new AskedWindow(PlayWindow.FLOATING, true), null, new AskedPart(343.75, true), new AskedMonitor(MediaMonitor.DOCUMENT, false), null))), null, true)))).show());
+        for (SoftwareIdentifier one_ : java.util.List.of(new SoftwareIdentifier("t2\u00e9", java.util.List.of(-4L, -5L), false, java.util.List.of(-8L, -9L), false, java.util.List.of("t12\u00e9", "t13\u00e9")), new SoftwareIdentifier(null, java.util.List.of(-16L, -17L), false, java.util.List.of(-20L, -21L), false, java.util.List.of("t24\u00e9", "t25\u00e9")))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.matches(new Software("t27\u00e9", java.util.List.of(29L, 30L), "t31\u00e9"))));
+            shown.line(Shown.option(one_.nameValue(), v0 -> Shown.text(v0)));
+        }
+        for (Sound one_ : java.util.List.of(new Sound(new ObjRef(2L, 3), new MediaFile(null, null, null, null, null), 11.75, -13L, -14L, new SoundEncoding.Raw(), "t17\u00e9"), new Sound(new ObjRef(19L, 20), null, null, -23L, -24L, new SoundEncoding.Signed(), null))) {
+            shown.line(one_.show());
+        }
+        shown.line(Sound.new_(new ObjRef(28L, 29)).show());
+        for (TemporaryFiles one_ : java.util.List.of(TemporaryFiles.NEVER, TemporaryFiles.EXTRACTION, TemporaryFiles.ACCESSIBILITY, TemporaryFiles.ALWAYS)) {
+            shown.line(Shown.arm(1129, one_));
+            shown.line(Shown.bool(one_.allowed(Permissions.fromRaw(-2))));
+        }
+    }
+
+    private static void commandsScript(Shown shown) {
+        for (TinkerPdf.CommandKind one_ : java.util.List.of(TinkerPdf.CommandKind.END, TinkerPdf.CommandKind.FUNCTION, TinkerPdf.CommandKind.HALFTONE, TinkerPdf.CommandKind.STORED, TinkerPdf.CommandKind.COLORANTS, TinkerPdf.CommandKind.SOURCE, TinkerPdf.CommandKind.STATE, TinkerPdf.CommandKind.BEGIN_TEXT, TinkerPdf.CommandKind.GLYPH_RUN, TinkerPdf.CommandKind.END_TEXT, TinkerPdf.CommandKind.FILL_PATH, TinkerPdf.CommandKind.STROKE_PATH, TinkerPdf.CommandKind.CLIP_PATH, TinkerPdf.CommandKind.SAVE_STATE, TinkerPdf.CommandKind.RESTORE_STATE, TinkerPdf.CommandKind.DRAW_IMAGE, TinkerPdf.CommandKind.DRAW_SHADING, TinkerPdf.CommandKind.BEGIN_MARKED_CONTENT, TinkerPdf.CommandKind.END_MARKED_CONTENT, TinkerPdf.CommandKind.BEGIN_FORM, TinkerPdf.CommandKind.END_FORM, TinkerPdf.CommandKind.BEGIN_GROUP, TinkerPdf.CommandKind.END_GROUP, TinkerPdf.CommandKind.BEGIN_SOFT_MASK, TinkerPdf.CommandKind.END_SOFT_MASK, TinkerPdf.CommandKind.CLEAR_SOFT_MASK, TinkerPdf.CommandKind.GROUP_BUDGET_SPENT, TinkerPdf.CommandKind.RECURSION_REFUSED, TinkerPdf.CommandKind.NESTED_BUDGET_SPENT, TinkerPdf.CommandKind.PAGE, TinkerPdf.CommandKind.ANNOTATION, TinkerPdf.CommandKind.MISSING_FONT, TinkerPdf.CommandKind.REPAIRED_SPACE, TinkerPdf.CommandKind.SCOPE, TinkerPdf.CommandKind.OUTLINE, TinkerPdf.CommandKind.FONT_IDENTITY, TinkerPdf.CommandKind.PROFILE, TinkerPdf.CommandKind.COLOR_SPACE, TinkerPdf.CommandKind.IMAGE, TinkerPdf.CommandKind.INLINE_IMAGE, TinkerPdf.CommandKind.IMAGE_DECODE, TinkerPdf.CommandKind.SHADING_DEFINITION, TinkerPdf.CommandKind.SHADING, TinkerPdf.CommandKind.PATTERN, TinkerPdf.CommandKind.CELL, TinkerPdf.CommandKind.DEPTH_REFUSED, TinkerPdf.CommandKind.BEGIN_TYPE3_GLYPH, TinkerPdf.CommandKind.END_TYPE3_GLYPH)) {
+            shown.line(Shown.arm(863, one_));
+            shown.line(Shown.list(CommandKindCalls.fields(one_), v0 -> Shown.text(v0)));
+            shown.line(Shown.bool(CommandKindCalls.isCodec(one_)));
+            shown.line(Shown.bool(CommandKindCalls.isCommand(one_)));
+            shown.line(Shown.text(CommandKindCalls.nameValue(one_)));
+            shown.line(Shown.signed(CommandKindCalls.number(one_)));
+        }
+        shown.line(Shown.list(CommandKindCalls.all(), v0 -> Shown.arm(863, v0)));
+        shown.line(Shown.option(CommandKindCalls.fromNumber(1L), v0 -> Shown.arm(863, v0)));
     }
 }

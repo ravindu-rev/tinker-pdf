@@ -37,4 +37,13 @@ public sealed interface ImagePolicy extends Value {
             default -> throw BlockReader.unknown("ImagePolicy", arm);
         };
     }
+
+    /** The facade's default, to set the fields of. */
+    public static ImagePolicy defaults() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativePageAssembly.tpdf_image_policy_default, out);
+            return call.take(out, ImagePolicy::read);
+        }
+    }
 }

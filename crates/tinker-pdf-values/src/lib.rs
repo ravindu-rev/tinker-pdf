@@ -32,7 +32,7 @@ pub use context::{Cx, Names};
 pub use holds::{Held, Holds, Spent};
 pub use make::{field, Make, Mistake};
 pub use node::{Node, Object};
-pub use projected::{default_of, TYPES};
+pub use projected::{default_of, lend, TYPES};
 pub use take::{Share, Take};
 
 /// How deeply the nodes of a value may stand in one another where a host

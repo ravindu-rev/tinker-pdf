@@ -345,6 +345,14 @@ pub(crate) struct RawItem {
 }
 
 impl RawItem {
+    /// Whether it is a type, by any name.
+    fn is_type(&self) -> bool {
+        matches!(
+            self.keyword.as_str(),
+            "struct" | "enum" | "union" | "trait" | "type"
+        )
+    }
+
     /// Whether an attribute says the item is not the surface: `#[cfg(test)]`
     /// (and not `not(test)`) or `#[doc(hidden)]`.
     pub(crate) fn hidden(&self, src: &Source) -> bool {
@@ -624,11 +632,23 @@ pub(crate) struct Facade<'a> {
 }
 
 /// One crate's public definitions by name, and the public methods of its
-/// inherent `impl` blocks by the type they name, with the file of each.
+/// inherent `impl` blocks by the type they name, with the file of each and the
+/// path it names the type by.
 #[derive(Default)]
 pub(crate) struct CrateIndex {
     pub(crate) defs: BTreeMap<String, Vec<Def>>,
-    pub(crate) impls: BTreeMap<String, Vec<(String, BTreeSet<String>)>>,
+    /// The files each name of a type is defined in, whoever may see it.
+    named: BTreeMap<String, BTreeSet<String>>,
+    impls: BTreeMap<String, Vec<Block>>,
+}
+
+/// An inherent `impl` block, or the one that makes a type an iterator.
+struct Block {
+    file: String,
+    /// The type, as it is written there.
+    of: Vec<String>,
+    /// Its public methods and constants.
+    methods: BTreeSet<String>,
 }
 
 /// The public items of the facade, by path, and the variants and fields of
@@ -673,6 +693,10 @@ impl<'a> Facade<'a> {
                     continue;
                 };
                 for (item, _) in module_items(src) {
+                    if let Some(name) = item.name.as_ref().filter(|_| item.is_type()) {
+                        let files = index.named.entry(name.clone()).or_default();
+                        files.insert(file.clone());
+                    }
                     if item.hidden(src) {
                         continue;
                     }
@@ -694,9 +718,12 @@ impl<'a> Facade<'a> {
                         "impl" => {
                             let Some(body) = item.body else { continue };
                             let steps = iterator_of(src, item.head);
-                            let Some(owner) = impl_self(src, item.head).or(steps) else {
+                            let own = impl_path(src, item.head);
+                            let Some(own) = own.or_else(|| steps.map(|own| vec![own])) else {
                                 continue;
                             };
+                            let of: Vec<String> = own.iter().map(ToString::to_string).collect();
+                            let owner = of.last().cloned().unwrap_or_default();
                             let is_own = |inner: &RawItem| match steps {
                                 Some(_) => inner.name.as_deref() == Some("next"),
                                 None => {
@@ -710,11 +737,11 @@ impl<'a> Facade<'a> {
                                 .filter(is_own)
                                 .filter_map(|inner| inner.name)
                                 .collect();
-                            index
-                                .impls
-                                .entry(owner.to_string())
-                                .or_default()
-                                .push((file.clone(), methods));
+                            index.impls.entry(owner).or_default().push(Block {
+                                file: file.clone(),
+                                of,
+                                methods,
+                            });
                         }
                         _ => {}
                     }
@@ -901,20 +928,95 @@ impl<'a> Facade<'a> {
     }
 
     /// The public inherent methods and constants of `def`, from the `impl`
-    /// blocks of its crate, and the `next` of an iterator: those in its own
-    /// file where the crate defines its name more than once, all of them
-    /// otherwise.
+    /// blocks of its crate that are of it ([`Facade::is_of`]), and the `next`
+    /// of an iterator.
     fn methods(&mut self, def: &Def) -> BTreeSet<String> {
-        let index = self.index(&def.krate);
-        let defined = index.defs.get(&def.name).map_or(0, Vec::len);
+        let blocks = self.index(&def.krate).impls.get(&def.name);
+        let blocks = blocks.into_iter().flatten();
+        let blocks: Vec<(String, Vec<String>, BTreeSet<String>)> = blocks
+            .map(|own| (own.file.clone(), own.of.clone(), own.methods.clone()))
+            .collect();
         let mut out = BTreeSet::new();
-        for (file, methods) in index.impls.get(&def.name).into_iter().flatten() {
-            if defined > 1 && *file != def.file {
-                continue;
+        for (file, of, methods) in blocks {
+            if self.is_of(def, &file, &of) {
+                out.extend(methods);
             }
-            out.extend(methods.iter().cloned());
         }
         out
+    }
+
+    /// The files with `impl` blocks of a type called as `def` is.
+    pub(crate) fn blocks(&mut self, def: &Def) -> BTreeSet<String> {
+        let blocks = self.index(&def.krate).impls.get(&def.name);
+        let blocks = blocks.into_iter().flatten();
+        blocks.map(|own| own.file.clone()).collect()
+    }
+
+    /// Whether the type that `file`, one of `def`'s crate, names `of` is `def`:
+    /// any of that name is where the crate has one type called so, and where it
+    /// has more, whoever may see them, the one the path leads to.
+    pub(crate) fn is_of(&mut self, def: &Def, file: &str, of: &[String]) -> bool {
+        let named = &self.index(&def.krate).named;
+        if named.get(&def.name).map_or(0, BTreeSet::len) < 2 {
+            return true;
+        }
+        let home = self.led(&def.krate, &module_of(file), of, 0);
+        home.as_ref() == Some(&def.file)
+    }
+
+    /// The file of the type that `path` is in module `module` of `krate`.
+    fn led(
+        &mut self,
+        krate: &str,
+        module: &[String],
+        path: &[String],
+        hops: usize,
+    ) -> Option<String> {
+        if let [name] = path {
+            return self.home(krate, module, name, hops);
+        }
+        let (target, mut at, used) = self.start(krate, module, path)?;
+        let (last, modules) = path[used..].split_last()?;
+        if target != krate {
+            return None;
+        }
+        at.extend(modules.iter().cloned());
+        self.home(krate, &at, last, hops)
+    }
+
+    /// The file of the type `name` is in module `module` of `krate`, whoever
+    /// may see it: one written there, or one a `use` brings in from elsewhere
+    /// in the crate.
+    fn home(&mut self, krate: &str, module: &[String], name: &str, hops: usize) -> Option<String> {
+        if hops > MAX_HOPS {
+            return None;
+        }
+        let loc = self.locate(krate, module)?;
+        let src = self.source(&loc.file)?;
+        let mut uses = Vec::new();
+        for item in items(src, loc.range.0, loc.range.1) {
+            if item.is_type() && item.name.as_deref() == Some(name) {
+                return Some(loc.file);
+            }
+            if item.keyword == "use" {
+                uses.extend(use_leaves(src, item.head.0, item.head.1));
+            }
+        }
+        // One by its name stands before what a glob brings in.
+        let is_named = |leaf: &&UseLeaf| !leaf.glob && leaf.name() == Some(name);
+        let named = uses.iter().find(is_named);
+        let globs = uses.iter().filter(|leaf| leaf.glob && named.is_none());
+        for leaf in named.into_iter().chain(globs) {
+            let mut path = leaf.path.clone();
+            if leaf.glob {
+                path.push(name.to_string());
+            }
+            let found = self.led(krate, module, &path, hops + 1);
+            if found.is_some() {
+                return found;
+            }
+        }
+        None
     }
 
     /// The variants of an enum, or the public fields of a struct.
@@ -951,6 +1053,18 @@ impl<'a> Facade<'a> {
         }
         out
     }
+}
+
+/// The module a file of a crate is: `src/a/b.rs` and `src/a/b/mod.rs` are
+/// `a::b`.
+pub(crate) fn module_of(file: &str) -> Vec<String> {
+    let inner = file.split_once("/src/").map_or(file, |(_, inner)| inner);
+    let inner = inner.trim_end_matches(".rs");
+    let mut module: Vec<String> = inner.split('/').map(str::to_string).collect();
+    if matches!(module.last().map(String::as_str), Some("mod" | "lib")) {
+        module.pop();
+    }
+    module
 }
 
 /// Whether a file is a test's, which is never the surface: a `tests.rs`, a
@@ -1000,6 +1114,11 @@ pub(crate) fn spoken(name: &str) -> String {
 /// The type an inherent `impl` block's head names, or `None` for a trait's
 /// (`impl Trait for Type`): the last segment of the path, its generics aside.
 pub(crate) fn impl_self(src: &Source, head: (usize, usize)) -> Option<&str> {
+    impl_path(src, head)?.pop()
+}
+
+/// The same with all of its path.
+pub(crate) fn impl_path(src: &Source, head: (usize, usize)) -> Option<Vec<&str>> {
     let (mut at, to) = head;
     // The block's own generics.
     if src.is(at, '<') {
@@ -1017,7 +1136,7 @@ pub(crate) fn impl_self(src: &Source, head: (usize, usize)) -> Option<&str> {
             at += 1;
         }
     }
-    let mut last = None;
+    let mut path = Vec::new();
     let mut depth = 0usize;
     while at < to {
         if src.is(at, '<') {
@@ -1029,13 +1148,13 @@ pub(crate) fn impl_self(src: &Source, head: (usize, usize)) -> Option<&str> {
                 Some("for") => return None,
                 Some("where") => break,
                 Some("dyn" | "mut") => {}
-                Some(name) => last = Some(name),
+                Some(name) => path.push(name),
                 None => {}
             }
         }
         at += 1;
     }
-    last
+    (!path.is_empty()).then_some(path)
 }
 
 /// The facade's public definitions, each under the shortest path that reaches
@@ -1135,6 +1254,7 @@ pub(crate) fn walk(facade: &mut Facade<'_>) -> (BTreeMap<Def, String>, BTreeMap<
 /// The facade's public items: every definition the walk finds, each type's
 /// inherent methods with it.
 pub fn facade(tree: &Tree) -> Items {
+    let tree = &macros::expanded(tree);
     let mut facade = Facade::new(tree);
     let (defs, unresolved) = walk(&mut facade);
     let mut out = Items::default();
@@ -2024,8 +2144,12 @@ pub fn join(
                     let calls = surfaces.wrappers.get(&wrapper)?;
                     let any = item.kind == Kind::Type;
                     let declared = surfaces.declared.get(&wrapper);
+                    // Its own names, and those the C ABI has it by, which a row may
+                    // give it on every surface.
+                    let given = names.iter().filter_map(|name| name.strip_prefix("Tpdf"));
                     let own = names_of(&item.path);
-                    let mut own = own.iter().flat_map(|name| [name.clone(), beside(name)]);
+                    let own = own.iter().map(String::as_str).chain(given);
+                    let mut own = own.flat_map(|name| [name.to_string(), beside(name)]);
                     let declares = declared.is_some_and(|all| own.any(|name| all.contains(&name)));
                     let has = wrapper_has(names, calls, surfaces, any);
                     (has || (any && declares)).then(|| names.clone())
@@ -2443,5 +2567,6 @@ pub fn run(root: &Path) -> Result<(), Vec<String>> {
     }
 }
 
+pub(crate) mod macros;
 #[cfg(test)]
 mod tests;

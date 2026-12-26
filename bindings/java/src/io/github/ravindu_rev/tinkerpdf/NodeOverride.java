@@ -28,6 +28,31 @@ public record NodeOverride(long node, Boolean visible, Double opacity, java.util
         w.value(mode);
     }
 
+    /** The same with another {@link #node}. */
+    public NodeOverride withNode(long node) {
+        return new NodeOverride(node, visible, opacity, matrix, mode);
+    }
+
+    /** The same with another {@link #visible}. */
+    public NodeOverride withVisible(Boolean visible) {
+        return new NodeOverride(node, visible, opacity, matrix, mode);
+    }
+
+    /** The same with another {@link #opacity}. */
+    public NodeOverride withOpacity(Double opacity) {
+        return new NodeOverride(node, visible, opacity, matrix, mode);
+    }
+
+    /** The same with another {@link #matrix}. */
+    public NodeOverride withMatrix(java.util.List<Double> matrix) {
+        return new NodeOverride(node, visible, opacity, matrix, mode);
+    }
+
+    /** The same with another {@link #mode}. */
+    public NodeOverride withMode(RenderMode mode) {
+        return new NodeOverride(node, visible, opacity, matrix, mode);
+    }
+
     /** One that leaves a node as it is. */
     public static NodeOverride new_(long node) {
         try (Crossing call = new Crossing()) {

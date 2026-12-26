@@ -20,11 +20,11 @@
 use std::ffi::{c_char, c_int};
 
 use tinker_pdf::form_data::{self, FieldData, FormData, FormDataWarning};
-use tinker_pdf::{DocumentEditor, FieldValue, NewField, NewFieldKind, RadioButton, Rect};
+use tinker_pdf::{FieldValue, NewField, NewFieldKind, RadioButton, Rect};
 
 use crate::{
-    count, fill_status, hand_over_string, required_bytes, required_str, set_error, TpdfBuffer,
-    TpdfDocument, TpdfEditor, TpdfFillReport, TpdfStatus,
+    count, edited, fill_status, hand_over_string, required_bytes, required_str, set_error,
+    TpdfBuffer, TpdfDocument, TpdfEditor, TpdfFillReport, TpdfStatus,
 };
 
 /// The shape of a field's value (12.7.4), as form data and the field tree
@@ -94,17 +94,6 @@ pub struct TpdfFormData {
     inner: FormData,
 }
 
-/// A live editor, or the refusal.
-unsafe fn editor_mut<'a>(editor: *mut TpdfEditor) -> Result<&'a mut DocumentEditor, TpdfStatus> {
-    match unsafe { editor.as_mut() } {
-        Some(editor) => Ok(&mut editor.inner),
-        None => {
-            set_error("null editor");
-            Err(TpdfStatus::BadArgument)
-        }
-    }
-}
-
 /// An optional C string, `None` for null.
 unsafe fn nullable_str(value: *const c_char, what: &str) -> Result<Option<String>, TpdfStatus> {
     if value.is_null() {
@@ -142,7 +131,7 @@ unsafe fn add(
     out_object: *mut u32,
     out_generation: *mut u16,
 ) -> TpdfStatus {
-    let editor = match unsafe { editor_mut(editor) } {
+    let editor = match unsafe { edited(editor) } {
         Ok(editor) => editor,
         Err(status) => return status,
     };
@@ -878,7 +867,7 @@ pub unsafe extern "C" fn tpdf_editor_apply_form_data(
     handle: *const TpdfFormData,
     out_report: *mut *mut TpdfFillReport,
 ) -> TpdfStatus {
-    let editor = match unsafe { editor_mut(editor) } {
+    let editor = match unsafe { edited(editor) } {
         Ok(editor) => editor,
         Err(status) => return status,
     };

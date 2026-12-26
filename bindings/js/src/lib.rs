@@ -14,6 +14,7 @@
 
 #![allow(clippy::new_without_default)]
 
+use crate::editing::Answer;
 use core::ops::Range;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -28,6 +29,7 @@ pub use read::{
 mod signatures;
 pub use signatures::{PdfSignature, PdfTrustAnchors, PdfVerdict};
 mod docops;
+mod editing;
 pub use docops::{PdfPageLabelRange, PdfSanitiseReport};
 mod forms;
 pub use forms::{PdfFormData, PdfRadioButton};
@@ -333,7 +335,7 @@ impl PdfDocument {
     #[wasm_bindgen]
     pub fn editor(&self) -> PdfEditor {
         PdfEditor {
-            inner: self.inner.editor(),
+            inner: editing::kept(self.inner.editor()),
         }
     }
 }
@@ -525,7 +527,7 @@ impl Default for PdfWriteOptions {
 /// Edits layered over an open document.
 #[wasm_bindgen]
 pub struct PdfEditor {
-    inner: tinker_pdf::DocumentEditor,
+    inner: editing::Kept,
 }
 
 /// The one place a `bool` or `None` from the facade becomes a JavaScript
@@ -541,37 +543,43 @@ fn refused(call: &str, detail: &str) -> JsError {
 impl PdfEditor {
     /// Whether anything has been changed.
     #[wasm_bindgen(getter, js_name = isDirty)]
-    pub fn is_dirty(&self) -> bool {
-        self.inner.is_dirty()
+    pub fn is_dirty(&self) -> Answer<bool> {
+        editing::reading(&self.inner, |own| own.is_dirty())
     }
 
     /// How many pages the document has as this editor sees it.
     #[wasm_bindgen(getter, js_name = pageCount)]
-    pub fn page_count(&self) -> u32 {
-        u32::try_from(self.inner.page_refs().len()).unwrap_or(u32::MAX)
+    pub fn page_count(&self) -> Answer<u32> {
+        editing::reading(&self.inner, |own| {
+            u32::try_from(own.page_refs().len()).unwrap_or(u32::MAX)
+        })
     }
 
     /// The form's field names, in document order.
     #[wasm_bindgen(js_name = fieldNames)]
-    pub fn field_names(&self) -> Vec<String> {
-        self.inner.fields().into_iter().map(|f| f.name).collect()
+    pub fn field_names(&self) -> Answer<Vec<String>> {
+        editing::reading(&self.inner, |own| {
+            own.fields().into_iter().map(|f| f.name).collect()
+        })
     }
 
     /// One field's value as text, or the empty string when it has none.
     #[wasm_bindgen(js_name = fieldValue)]
-    pub fn field_value(&self, name: &str) -> String {
-        self.inner
-            .fields()
-            .into_iter()
-            .find(|f| f.name == name)
-            .map(|f| f.value.as_text())
-            .unwrap_or_default()
+    pub fn field_value(&self, name: &str) -> Answer<String> {
+        editing::reading(&self.inner, |own| {
+            own.fields()
+                .into_iter()
+                .find(|f| f.name == name)
+                .map(|f| f.value.as_text())
+                .unwrap_or_default()
+        })
     }
 
     /// Removes a page.
     #[wasm_bindgen(js_name = deletePage)]
     pub fn delete_page(&mut self, index: u32) -> Result<(), JsError> {
-        if self.inner.delete_page(index) {
+        let own = editing::changed(&mut self.inner)?;
+        if own.delete_page(index) {
             Ok(())
         } else {
             Err(refused("deletePage", &format!("index {index}")))
@@ -581,7 +589,8 @@ impl PdfEditor {
     /// Moves a page to a new position.
     #[wasm_bindgen(js_name = movePage)]
     pub fn move_page(&mut self, from: u32, to: u32) -> Result<(), JsError> {
-        if self.inner.move_page(from, to) {
+        let own = editing::changed(&mut self.inner)?;
+        if own.move_page(from, to) {
             Ok(())
         } else {
             Err(refused("movePage", &format!("from {from} to {to}")))
@@ -592,7 +601,8 @@ impl PdfEditor {
     /// rotation.
     #[wasm_bindgen(js_name = rotatePage)]
     pub fn rotate_page(&mut self, index: u32, degrees: i64) -> Result<(), JsError> {
-        if self.inner.rotate_page(index, degrees) {
+        let own = editing::changed(&mut self.inner)?;
+        if own.rotate_page(index, degrees) {
             Ok(())
         } else {
             Err(refused(
@@ -606,7 +616,8 @@ impl PdfEditor {
     /// append.
     #[wasm_bindgen(js_name = insertPage)]
     pub fn insert_page(&mut self, index: u32, width: f64, height: f64) -> Result<(), JsError> {
-        if self.inner.insert_page(index, width, height).is_some() {
+        let own = editing::changed(&mut self.inner)?;
+        if own.insert_page(index, width, height).is_some() {
             Ok(())
         } else {
             Err(refused(
@@ -626,7 +637,8 @@ impl PdfEditor {
         x1: f64,
         y1: f64,
     ) -> Result<(), JsError> {
-        if self.inner.set_crop_box(index, x0, y0, x1, y1) {
+        let own = editing::changed(&mut self.inner)?;
+        if own.set_crop_box(index, x0, y0, x1, y1) {
             Ok(())
         } else {
             Err(refused(
@@ -639,7 +651,8 @@ impl PdfEditor {
     /// Appends operators to a page's content stream.
     #[wasm_bindgen(js_name = appendContent)]
     pub fn append_content(&mut self, page: u32, operators: &[u8]) -> Result<(), JsError> {
-        if self.inner.append_content(page, operators) {
+        let own = editing::changed(&mut self.inner)?;
+        if own.append_content(page, operators) {
             Ok(())
         } else {
             Err(refused("appendContent", &format!("page {page}")))
@@ -656,7 +669,8 @@ impl PdfEditor {
         name: &str,
         value: &str,
     ) -> Result<Vec<PdfSkippedWidget>, JsError> {
-        match self.inner.fill_field(name, value) {
+        let own = editing::changed(&mut self.inner)?;
+        match own.fill_field(name, value) {
             Ok(skipped) => Ok(skipped
                 .into_iter()
                 .map(|inner| PdfSkippedWidget { inner })
@@ -668,7 +682,8 @@ impl PdfEditor {
     /// Ticks or clears a checkbox.
     #[wasm_bindgen(js_name = setCheckbox)]
     pub fn set_checkbox(&mut self, name: &str, on: bool) -> Result<(), JsError> {
-        if self.inner.set_checkbox(name, on) {
+        let own = editing::changed(&mut self.inner)?;
+        if own.set_checkbox(name, on) {
             Ok(())
         } else {
             Err(refused("setCheckbox", &format!("field {name:?}")))
@@ -678,7 +693,8 @@ impl PdfEditor {
     /// Selects one option of a radio group (12.7.4.2).
     #[wasm_bindgen(js_name = selectRadio)]
     pub fn select_radio(&mut self, name: &str, option: &str) -> Result<(), JsError> {
-        if self.inner.select_radio(name, option) {
+        let own = editing::changed(&mut self.inner)?;
+        if own.select_radio(name, option) {
             Ok(())
         } else {
             Err(refused(
@@ -690,10 +706,10 @@ impl PdfEditor {
 
     /// Takes this editor's state as a value, for `restore` to put back.
     #[wasm_bindgen]
-    pub fn checkpoint(&self) -> PdfCheckpoint {
-        PdfCheckpoint {
-            inner: self.inner.checkpoint(),
-        }
+    pub fn checkpoint(&self) -> Answer<PdfCheckpoint> {
+        editing::reading(&self.inner, |own| PdfCheckpoint {
+            inner: own.checkpoint(),
+        })
     }
 
     /// Puts this editor back to what a checkpoint recorded.
@@ -702,8 +718,10 @@ impl PdfEditor {
     /// `finally` running after its own `catch` needs. The checkpoint is
     /// borrowed rather than consumed, so one can undo several attempts.
     #[wasm_bindgen]
-    pub fn restore(&mut self, checkpoint: &PdfCheckpoint) {
-        self.inner.restore(&checkpoint.inner);
+    pub fn restore(&mut self, checkpoint: &PdfCheckpoint) -> Answer<()> {
+        editing::changing(&mut self.inner, |own| {
+            own.restore(&checkpoint.inner);
+        })
     }
 
     /// Saves the edited document, as a copy.
@@ -713,8 +731,8 @@ impl PdfEditor {
     /// this surface, and a write API that handed one back would hand it back
     /// at exactly the moment the caller is about to allocate again.
     #[wasm_bindgen]
-    pub fn save(&self, options: &PdfWriteOptions) -> Vec<u8> {
-        self.inner.save(&options.inner)
+    pub fn save(&self, options: &PdfWriteOptions) -> Answer<Vec<u8>> {
+        editing::reading(&self.inner, |own| own.save(&options.inner))
     }
 }
 

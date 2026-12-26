@@ -193,9 +193,13 @@ none
 637.0{rc0734f4085340854, "-308 t268\xc3\xa9 266.67 t279\xc3\xa9"}
 640.0{639.0{none, [638.0{"t445\xc3\xa9", r407bdc0000000000, none, none, none, none, none, none, none, none}, 638.0{"t456\xc3\xa9", r407c8c0000000000, none, none, none, none, none, none, none, none}], [638.0{"t468\xc3\xa9", r407d4c0000000000, none, none, none, none, none, none, none, none}, 638.0{"t479\xc3\xa9", r407dfc0000000000, none, none, none, none, none, none, none, none}], [638.0{"t491\xc3\xa9", r407ebc0000000000, none, none, none, none, none, none, none, none}, 638.0{"t502\xc3\xa9", r407f6c0000000000... <1129:271fdcb2f47daca4>
 643.0{[r3ffc000000000000, r4006000000000000, r400e000000000000, r4013000000000000], "t7\xc3\xa9", 634.0{639.0{none, [], [], [], [], [], [], none, none}}, 609.0{[608.0{}, 608.0{}], [[], []]}, false}
+629.0
 false
+["there is no map here", 604.0{}]
 643.0{[r403dc00000000000, r403ec00000000000, r403fc00000000000, r4040600000000000], none, none, none, true}
+629.0
 false
+["there is no map here", 604.0{}]
 ["the annotation is no dimension", 630.0{}]
 ["the document has no such page", 576.0{}]
 ["the document has no such page", 635.0{}]

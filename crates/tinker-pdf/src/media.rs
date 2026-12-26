@@ -368,6 +368,16 @@ impl Document {
         Reader::new(doc).annotation(Some(annotation), object.as_dict()?)
     }
 
+    /// What the rich media annotation that `annotation` is has, of all that
+    /// [`Document::media`] says of it, or `None` where the reference names none.
+    #[must_use]
+    pub fn rich_media(&self, annotation: ObjRef) -> Option<RichMedia> {
+        match self.media(annotation)?.content {
+            MediaContent::RichMedia(rich) => Some(*rich),
+            _ => None,
+        }
+    }
+
     /// The rendition that `rendition` is, the dictionary itself or a reference to it, as a
     /// [`RenditionAction`](crate::form_actions::RenditionAction) names one; `None` where it
     /// is neither.

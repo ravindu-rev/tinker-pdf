@@ -11,4 +11,27 @@ public final class ExternalFiles extends Live {
     static ExternalFiles own(java.lang.foreign.MemorySegment pointer) {
         return new ExternalFiles(pointer);
     }
+
+    /**
+     * What <code>provider</code> answers for a document that lies at <code>address</code>: a path
+     * below the root it serves, or a URL, as
+     * <code>crate::OpenOptions::with_address</code> takes one. <code>None</code> where it is
+     * neither.
+     */
+    public static ExternalFiles at(ResourceProvider provider, String address) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSaveOptions.tpdf_external_files_at, call.lend(provider), call.text("address", address), out);
+            return Native.isNull(out.get(Native.ADDRESS, 0)) ? null : ExternalFiles.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /** What <code>provider</code> answers for a document that lies at the root it serves. */
+    public static ExternalFiles new_(ResourceProvider provider) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSaveOptions.tpdf_external_files_new, call.lend(provider), out);
+            return ExternalFiles.own(out.get(Native.ADDRESS, 0));
+        }
+    }
 }

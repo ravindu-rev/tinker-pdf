@@ -1,0 +1,49 @@
+# Annotations read off a page, and then added, changed, answered, given a look,
+# taken off and painted into the page.
+let doc = open(@testdata/annotations.pdf)
+let page = doc.page(0)!
+show page.annotation_list()
+show page.annotations_from(7)
+show BlendMode::from_name(b"Multiply")
+let editor = edit(doc)
+do editor.set_stand_ins(StandIns::of(shown(StandIn { base_font: "Liberation", program: @crates/tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf })))
+let square = annotate::add(editor, 1, Annotation { colour: [1, 0, 0], contents: "Here", ..Annotation::square((20, 20, 80, 60)) })
+let words = annotate::add(editor, 1, Annotation::free_text((100, 100, 200, 130), "\xD0\x92\xD0\xBE\xD0\xB4\xD0\xB0", "/Helv 12 Tf 0 g"))
+let read = annotate::read(editor, square)!
+show read
+show annotate::update(editor, square, Annotation { contents: "There", ..read })
+show annotate::read(editor, square)!.contents
+let link = annotate::add_link(editor, 1, Annotation::link((20, 140, 90, 160)), Target::Uri("https://example.com/"))
+show annotate::set_link_target(editor, link, Target::Page { index: 0, view: DestKind::Fit })
+show annotate::set_appearance(editor, square, AppearanceKind::Normal, none, doc.page(1)!.display_list())
+fails annotate::remove_appearance(editor, square, AppearanceKind::Rollover, none)
+show annotate::redraw(editor, square)
+show annotate::refresh(editor, 0)
+show annotate::embed(editor, EmbeddedFile { name: "", filename: "a.txt", data: b"a", .. })
+show annotate::on_page(editor, 1)!.annotations
+fails annotate::add(editor, 9, Annotation::square((0, 0, 1, 1)))
+show annotate::remove(editor, words)
+show annotate::remove_from(editor, [(0, [0, 1])])
+show editor.flatten([0], FlattenPolicy { usage: FlattenUsage::Print, widgets: false, others: true, covering: false })
+show editor.flatten_annotations(1)
+show saved(editor)
+
+# The same by the objects that they are.
+let plain = edit(doc)
+let entries = Dict::from_entries([(b"Subtype", Object::Name(b"Square")), (b"Rect", Object::Array([Object::Int(10), Object::Int(10), Object::Int(40), Object::Int(40)])), (b"C", Object::Array([Object::Int(1), Object::Int(0), Object::Int(0)]))])
+let added = plain.add_annotation(1, entries)!
+show plain.add_annotation_stated(1, entries, TurnedBox { rect: Rect { x0: 10, y0: 10, x1: 40, y1: 40 }, cos: 0.8, sin: 0.6 })
+show plain.add_uri_link(1, [[10, 60, 60, 60, 10, 50, 60, 50]], "https://example.com/")
+show plain.update_annotation(added, entries, none)
+show plain.redraw_annotation(added)
+show plain.refresh_annotations(1)
+show plain.page_of_annotation(added)
+show plain.annotation_object(0, 9)
+show plain.link_regions(1)
+show plain.remove_annotation(added)
+show plain.remove_annotations([(0, [2])])
+show plain.import_page(open(@testdata/simple-text.pdf).shared_cos(), 0, 0)
+show plain.keep_pages([0, 1])
+every Annotation AnnotationKind AnnotationPayload AppearanceKind Border
+rest
+show saved(plain)

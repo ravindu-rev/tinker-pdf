@@ -398,15 +398,82 @@ module TinkerPdf
     def ran(args)
       return 0 unless @raised.nil?
 
-      out = Raw.slot
-      Raw.check(Native.tpdf_value_encode(args, out))
-      answer = @own.call(*Reader.new(Raw.take_buffer(out.ptr), args).read(@args, 0))
-      # What a function answers that nothing is asked of is left.
-      @answer == 'n' ? 0 : Crossing.made(answer, @answer, @name).to_i
+      HostCall.asked(@own, args, @args, @answer, @name)
     rescue Exception => e # rubocop:disable Lint/RescueException
       @raised = e
       0
     end
+
+    # What `own` answers when it is called with the engine's own `args`, as one
+    # of the engine's own.
+    def self.asked(own, args, letters, answer, name)
+      out = Raw.slot
+      Raw.check(Native.tpdf_value_encode(args, out))
+      answered = own.call(*Reader.new(Raw.take_buffer(out.ptr), args).read(letters, 0))
+      # What a function answers that nothing is asked of is left.
+      answer == 'n' ? 0 : Crossing.made(answered, answer, name).to_i
+    end
+  end
+
+  # A function of the caller's that the engine keeps until it lets go of it.
+  #
+  # The engine lets go of one wherever the last that holds it goes, on a thread
+  # of its own for all Ruby knows, so nothing of Ruby's is called for it: a mark
+  # is set beside the number the function is kept under, and the next one kept
+  # clears away what is marked. What a function raises has nobody to be raised
+  # to: it is warned of, and the function has answered nothing.
+  module KeptCall
+    # The mark, an i32, and the number, a u64.
+    SIZE = 16
+    FREE = Native['tpdf_host_let_go']
+
+    @kept = {}
+    @next = 0
+
+    class << self
+      # The context of `own`, which `letters` say what it is called with and
+      # answers.
+      def keep(own, letters, answer, name)
+        raise ArgumentError, "#{name} is no function" unless own.respond_to?(:call)
+
+        clear
+        @next += 1
+        context = Fiddle::Pointer.malloc(SIZE)
+        context[0, SIZE] = [0, @next].pack('l<x4Q<')
+        @kept[@next] = [context, own, letters, answer, name]
+        context
+      end
+
+      # How many the engine has not let go of yet.
+      def count
+        clear
+        @kept.length
+      end
+
+      def ran(context, args)
+        number = context[8, 8].unpack1('Q<')
+        _, own, letters, answer, name = @kept.fetch(number)
+        HostCall.asked(own, args, letters, answer, name)
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        warn("#{name || 'a function'} raised #{e.class}: #{e.message}")
+        0
+      end
+
+      private
+
+      def clear
+        @kept.delete_if do |_, (context, *)|
+          is_marked = !context[0, 4].unpack1('l<').zero?
+          Fiddle.free(context.to_i) if is_marked
+          is_marked
+        end
+      end
+    end
+
+    # One for every function, as long as the process lives.
+    FUNCTION = Fiddle::Closure::BlockCaller.new(
+      Fiddle::TYPE_VOIDP, [Fiddle::TYPE_VOIDP, Fiddle::TYPE_VOIDP]
+    ) { |context, args| KeptCall.ran(context, args) }
   end
 
   # Reads the nodes of a block, each as what its place holds.

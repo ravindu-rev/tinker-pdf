@@ -1,0 +1,39 @@
+# What a file is written with: how a reader is told to show it, a preset, parts
+# that are files outside of it, and an update after the bytes that it had.
+let doc = open(@testdata/simple-text.pdf)
+show doc.viewer_preferences()
+let editor = edit(doc)
+let wanted = ViewerPreferences { hide_toolbar: true, direction: ReadingDirection::RightToLeft, print_scaling: PrintScaling::None, print_page_range: [(0, 0)], enforce: [EnforcedPreference::PrintScaling], .. }
+show wanted.is_writable()
+show editor.set_viewer_preferences(wanted)
+let small = write::snapshot(editor, write::Preset::Screen.options())
+show small.bytes
+show open(small.bytes).viewer_preferences()
+show editor.save_update(WriteOptions::default())
+let options = RenderOptions { scale: 0.25, .. }
+let picture = doc.page(0)!.render(options)
+let appended = write::append(doc, editor, AppendOptions { compress: true, .. })
+show appended.update()
+show appended.changed()
+show appended.patch(0, picture, options)
+show picture.to_png()
+fails write::append(open(@testdata/outline-3level.pdf), editor, AppendOptions::default())
+
+# A page whose content is a file beside the document, which a host has.
+let beside = open(b"%PDF-1.7\n1 0 obj <</Type/Catalog/Pages 2 0 R>> endobj\n2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 200 100]>> endobj\n3 0 obj <</Type/Page/Parent 2 0 R/Contents 4 0 R>> endobj\n4 0 obj <</Length 0/F(content.txt)>>\nstream\n\nendstream endobj\ntrailer <</Root 1 0 R/Size 5>>\n")
+let files = write::ExternalFiles::new(ResourceProvider::of(shown(b"1 0 0 rg 10 10 50 50 re f")))
+show write::ExternalFiles::at(ResourceProvider::of(shown(none)), "no address")
+let whole = write::save(edit(beside), SaveOptions { external: write::ExternalStreams::Internalise(files), content: write::ContentPolicy::Minify, .. })
+show whole.external
+show whole.content
+show whole.bytes
+
+# What may be written of a file that is encrypted.
+let locked = open(@testdata/permissions-noprint.pdf)
+show unlock(locked, "user")
+let restricted = edit(locked)
+fails restricted.check_save(WriteOptions::default())
+fails restricted.check_decrypt()
+let builder = build()
+every SubsetOutcome write::ContentOutcome write::ExternalReport write::Standard14Outcome
+rest

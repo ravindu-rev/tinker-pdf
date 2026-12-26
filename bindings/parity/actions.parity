@@ -1,0 +1,50 @@
+# What a form's buttons ask for, and one form filled for many.
+let doc = open(@testdata/form-fields.pdf)
+let editor = edit(doc)
+show editor.set_field_values([("name", "Ada"), ("notes", "a word")])
+let some = form_actions::FieldSelection::Only([form_actions::ActionTarget::Field("name"), form_actions::ActionTarget::Field("nowhere")])
+show some.among(doc.shared_cos(), doc.form_fields())
+let asked = form_actions::SubmitForm { url: "https://example.com/in?a=b", fields: some, empty_fields: true, canonical_dates: false, char_set: none, format: form_actions::SubmitFormat::Html { method: form_actions::SubmitMethod::Get, coordinates: true } }
+show form_actions::submission_by(editor, asked, none, (ObjRef { num: 8, gen: 0 }, 3, 4), "Ada", shown(none))
+show form_actions::submission_by(editor, form_actions::SubmitForm { format: form_actions::SubmitFormat::Fdf { updates: false, annotations: form_actions::SentAnnotations::None, file: form_actions::SentFile::Named }, url: "https://example.com/in", .. }, "form.pdf", none, none, shown(none)).body
+fails form_actions::submission_by(editor, form_actions::SubmitForm::default(), none, none, none, shown(none))
+show editor.perform(Action::Hide { targets: [form_actions::ActionTarget::Field("agree")], hide: true })
+show editor.perform(Action::Uri(b"https://example.com/"))
+show editor.reset_fields(some)
+show form_actions::import_data(editor, @fuzz/corpus/form_data/form-fields.fdf)
+show form_actions::import_file(editor, form_data::FdfFile::read(@fuzz/corpus/form_data/whole.fdf)).filled
+let files = HostResources::new(ResourceProvider::of(shown(none)))
+show form_actions::import_file_with(editor, form_data::FdfFile::read(@fuzz/corpus/form_data/pages.fdf), files).unplaced
+show form_actions::FilePath::parse("/C/folder/file.pdf")
+show doc.actions_of(ObjRef { num: 8, gen: 0 })
+let chain = doc.action_chain(Object::Dict(Dict::from_entries([(b"S", Object::Name(b"Named")), (b"N", Object::Name(b"NextPage"))])))
+show chain[0].subtype()
+show saved(editor)
+
+# A table of values, and a copy of the form for each of its rows.
+let table = form_batch::FormTable::from_csv("name,notes,agree\nAda,one,On\nGrace,\"two, and more\",\n")
+show table.columns()
+show table.row(1)
+show form_batch::fill_each(doc, table)
+let filled = form_batch::fill(doc, table.row(0)!)
+show filled.name
+show saved(filled.editor)
+let joined = form_batch::join([form_batch::fill(doc, table.row(0)!), form_batch::fill(doc, table.row(1)!)], MergeOptions::default())
+show joined.copies[1].pages()
+show joined.copies[1].field_name("name")
+show saved(joined.editor)
+fails form_batch::fill(doc, form_data::FormData { fields: [form_data::FieldData { name: "nowhere", value: FieldValue::Text("x") }], .. })
+let file = form_data::FdfFile::read(@fuzz/corpus/form_data/form-fields.fdf)
+show form_batch::fill_file(doc, file)[1]
+show form_batch::fill_file_with(doc, file, files)[1].filled
+show form_batch::choices(doc, doc.form_fields()[1])
+show form_batch::export(doc, form_batch::ExportFormat::Json)
+show form_batch::import("name,type,value\nname,text,Ada\n", form_batch::ExportFormat::of("name,type,value\n"))
+fails form_batch::import("name,notes\nAda,b\n", form_batch::ExportFormat::Csv)
+fails form_batch::FormTable::from_json("[{\"a\": ]")
+show form_batch::fields_from_json("{\"format\": \"tinker-pdf/form\", \"version\": 1, \"fields\": [{\"name\": \"a\", \"type\": \"signature\", \"page\": 0, \"rect\": [0, 0, 9, 9]}]}")
+let empty = form_batch::FormTable::default()
+show empty.push(form_data::FormData::from_fields(doc.form_fields()))
+show empty.push_copy(doc)
+show empty.to_csv()
+rest

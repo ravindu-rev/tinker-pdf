@@ -2082,6 +2082,645 @@ public enum Status
     /// <c>thumbnails::ThumbnailError::Unreadable</c>: The document as it is edited does not open.
     /// </summary>
     ThumbnailErrorUnreadable = 394,
+    /// <summary>
+    /// <c>AddFieldError::NameMalformed</c>: The name is empty, or one of its partial names is — a leading,
+    /// trailing or doubled period (12.7.3.2).
+    /// </summary>
+    AddFieldErrorNameMalformed = 395,
+    /// <summary>
+    /// <c>AddFieldError::NameTaken</c>: A field of that fully qualified name exists already, or a group of
+    /// them; two fields answering to one name are one field a filler cannot
+    /// address.
+    /// </summary>
+    AddFieldErrorNameTaken = 396,
+    /// <summary>
+    /// <c>AddFieldError::AncestorIsTerminal</c>: A field on the way down the name is a terminal field, which has
+    /// widgets rather than kids (12.7.3.1).
+    /// </summary>
+    AddFieldErrorAncestorIsTerminal = 397,
+    /// <summary>
+    /// <c>AddFieldError::NoSuchPage</c>: There is no page at that index.
+    /// </summary>
+    AddFieldErrorNoSuchPage = 398,
+    /// <summary>
+    /// <c>AddFieldError::RectUnusable</c>: A rectangle with no area, or with a coordinate that is not a number:
+    /// 12.5.2 Table 164 requires a real box to draw in.
+    /// </summary>
+    AddFieldErrorRectUnusable = 399,
+    /// <summary>
+    /// <c>AddFieldError::ExportUnusable</c>: A button's export value is empty, is <c>Off</c>, repeats another button's,
+    /// or cannot be a name (7.3.5: no NUL byte, and Annex C's 127 bytes).
+    /// </summary>
+    AddFieldErrorExportUnusable = 400,
+    /// <summary>
+    /// <c>AddFieldError::NoButtons</c>: A radio group with no buttons.
+    /// </summary>
+    AddFieldErrorNoButtons = 401,
+    /// <summary>
+    /// <c>AddFieldError::ValueRefused</c>: An initial value the field would refuse from a user: longer than
+    /// <c>/MaxLen</c>, not among a list's options, or not one of the radio
+    /// group's export values.
+    /// </summary>
+    AddFieldErrorValueRefused = 402,
+    /// <summary>
+    /// <c>AddFieldError::SelectionUnusable</c>: An option that is to start selected or be shown first and that a list box
+    /// does not have, or several to start selected in one that takes one.
+    /// </summary>
+    AddFieldErrorSelectionUnusable = 403,
+    /// <summary>
+    /// <c>AddFieldError::FlagsContradictKind</c>: Flags that contradict the kind: one of the four bits the kind decides,
+    /// Edit on a list box, or Comb on a text field that has no greatest length or
+    /// is multiline, a password or a file's name (12.7.4.3 Table 228).
+    /// </summary>
+    AddFieldErrorFlagsContradictKind = 404,
+    /// <summary>
+    /// <c>AddFieldError::FontSizeUnusable</c>: A font size that is negative or not a number.
+    /// </summary>
+    AddFieldErrorFontSizeUnusable = 405,
+    /// <summary>
+    /// <c>AddFieldError::ColourUnusable</c>: A colour that is not one, three or four numbers from zero to one.
+    /// </summary>
+    AddFieldErrorColourUnusable = 406,
+    /// <summary>
+    /// <c>AddFieldError::BorderUnusable</c>: A border with a width that is negative or not a number, or with dashes
+    /// that are none, or negative, or all of no length (8.4.3.6).
+    /// </summary>
+    AddFieldErrorBorderUnusable = 407,
+    /// <summary>
+    /// <c>AddFieldError::RotationUnusable</c>: A look that is turned by what is not 0, 90, 180 or 270 degrees
+    /// (12.5.6.19 Table 189).
+    /// </summary>
+    AddFieldErrorRotationUnusable = 408,
+    /// <summary>
+    /// <c>AddFieldError::IconUnusable</c>: A push button's icon that is no form XObject with a box of some size,
+    /// and no image XObject.
+    /// </summary>
+    AddFieldErrorIconUnusable = 409,
+    /// <summary>
+    /// <c>AddFieldError::NoCatalog</c>: The document has no catalog to hang a form on.
+    /// </summary>
+    AddFieldErrorNoCatalog = 410,
+    /// <summary>
+    /// <c>AddFieldRejection</c>: Which of several fields was refused, and why (<c>DocumentEditor::add_fields</c>).
+    /// </summary>
+    AddFieldRejection = 411,
+    /// <summary>
+    /// <c>AppendError::NotThisDocument</c>: The editor edits another document than the one handed in: an
+    /// update's offsets count from its own document's start, and its trailer
+    /// chains to that document's last section, so read after another
+    /// document's bytes it names nothing that is there. "The same" is the
+    /// same object layer — <c>Document::editor</c>, or a <c>DocumentEditor</c> over
+    /// <c>Document::cos</c>'s own handle — and not equal bytes opened again.
+    /// </summary>
+    AppendErrorNotThisDocument = 412,
+    /// <summary>
+    /// <c>AppendError::Reopen</c>: The document and its update did not reopen: only a reopen that opens
+    /// the whole document again can fail, as <c>crate::Document::open</c> fails,
+    /// and a streamed document whose bytes cannot all be fetched for it is
+    /// <c>crate::OpenError::SourceUnavailable</c>, naming the range.
+    /// </summary>
+    AppendErrorReopen = 413,
+    /// <summary>
+    /// <c>CjkFontError::Name</c>: The font's name is empty.
+    /// </summary>
+    CjkFontErrorName = 414,
+    /// <summary>
+    /// <c>CjkFontError::Collection</c>: The registry and ordering are of no collection a predefined CMap of
+    /// Unicode codes is over: Adobe's GB1, CNS1, Japan1 and Korea1 (9.7.5.2
+    /// Table 118).
+    /// </summary>
+    CjkFontErrorCollection = 415,
+    /// <summary>
+    /// <c>CjkFontError::Supplement</c>: No supplement is given, or one the collection does not have.
+    /// </summary>
+    CjkFontErrorSupplement = 416,
+    /// <summary>
+    /// <c>CjkFontError::NoTables</c>: This build carries no CMap tables (the font crate's <c>cmap-predefined</c>
+    /// feature is off), so it cannot tell which glyph a character has.
+    /// </summary>
+    CjkFontErrorNoTables = 417,
+    /// <summary>
+    /// <c>FillError::NoSuchField</c>: No field carries that fully qualified name (12.7.3.2).
+    /// </summary>
+    FillErrorNoSuchField = 418,
+    /// <summary>
+    /// <c>FillError::ValueRefused</c>: The field will not take this value: it is read-only (Table 227), the
+    /// value is longer than <c>/MaxLen</c>, or a non-editable list does not offer
+    /// it. Refusing beats truncating, which hides a data error inside a file
+    /// that then looks correctly filled.
+    /// </summary>
+    FillErrorValueRefused = 419,
+    /// <summary>
+    /// <c>FillError::FieldUnreadable</c>: The field's own object is not a dictionary, so there is nowhere to put
+    /// <c>/V</c>.
+    /// </summary>
+    FillErrorFieldUnreadable = 420,
+    /// <summary>
+    /// <c>FillRejection</c>: Which field refused, and why (ruling 10: a warning names its object).
+    /// </summary>
+    FillRejection = 421,
+    /// <summary>
+    /// <c>HtmlBoxError::Setting</c>: A setting is no number a box can be laid out or drawn with, is outside what it
+    /// may be, or, for <c>layer</c>, is no layer of the document's: which one.
+    /// </summary>
+    HtmlBoxErrorSetting = 422,
+    /// <summary>
+    /// <c>HtmlBoxError::Html</c>: The markup or its stylesheet was refused.
+    /// </summary>
+    HtmlBoxErrorHtml = 423,
+    /// <summary>
+    /// <c>HtmlBoxError::Refused</c>: The document claims to be PDF/A, and what was to be put on its pages is not
+    /// allowed in one: each reason.
+    /// </summary>
+    HtmlBoxErrorRefused = 424,
+    /// <summary>
+    /// <c>HtmlBoxError::Claim</c>: The document claims to keep to a standard that does not allow this on its
+    /// pages: a link that the document's structure says nothing of.
+    /// </summary>
+    HtmlBoxErrorClaim = 425,
+    /// <summary>
+    /// <c>HtmlBoxError::Unreadable</c>: The document as the editor has it could not be read.
+    /// </summary>
+    HtmlBoxErrorUnreadable = 426,
+    /// <summary>
+    /// <c>HtmlBoxError::Page</c>: A page is not there, or could not be drawn on.
+    /// </summary>
+    HtmlBoxErrorPage = 427,
+    /// <summary>
+    /// <c>HtmlError::StyleRefused</c>: The cascade refused the document: one of <c>tinker-pdf-css</c>'s caps —
+    /// elements, rules, declarations, selector matches, a sheet's length — was
+    /// spent, by the markup and its own sheets or by the stylesheet the caller
+    /// handed over, which is never dropped silently.
+    /// </summary>
+    HtmlErrorStyleRefused = 428,
+    /// <summary>
+    /// <c>HtmlError::LayoutRefused</c>: Layout or fragmentation refused it: one of <c>tinker-pdf-layout</c>'s caps
+    /// was spent.
+    /// </summary>
+    HtmlErrorLayoutRefused = 429,
+    /// <summary>
+    /// <c>HtmlTreeError::NoSuchNode</c>: The tree has no such node: it is another tree's.
+    /// </summary>
+    HtmlTreeErrorNoSuchNode = 430,
+    /// <summary>
+    /// <c>HtmlTreeError::NotAnElement</c>: Only an element has an attribute, or something in it, and the node is a text.
+    /// </summary>
+    HtmlTreeErrorNotAnElement = 431,
+    /// <summary>
+    /// <c>HtmlTreeError::InsideItself</c>: An element is not put inside itself, or inside something that is in it.
+    /// </summary>
+    HtmlTreeErrorInsideItself = 432,
+    /// <summary>
+    /// <c>HtmlTreeError::NoParent</c>: Nothing can be put beside a node that is in no element: the document element,
+    /// or one that is in no place.
+    /// </summary>
+    HtmlTreeErrorNoParent = 433,
+    /// <summary>
+    /// <c>HtmlTreeError::Name</c>: No markup can spell the name of the element, or of the attribute.
+    /// </summary>
+    HtmlTreeErrorName = 434,
+    /// <summary>
+    /// <c>HtmlTreeError::Selector</c>: The selector is not one of CSS's, or is of a kind that is not read here.
+    /// </summary>
+    HtmlTreeErrorSelector = 435,
+    /// <summary>
+    /// <c>HtmlTreeError::TooManyMatches</c>: Trying the selector on every element takes more than
+    /// <c>tinker_pdf_css::limits::MAX_SELECTOR_MATCHES</c> comparisons.
+    /// </summary>
+    HtmlTreeErrorTooManyMatches = 436,
+    /// <summary>
+    /// <c>PageLabelError::NoCatalog</c>: The trailer has no <c>/Root</c> naming a catalog to hang the tree on.
+    /// </summary>
+    PageLabelErrorNoCatalog = 437,
+    /// <summary>
+    /// <c>PageLabelError::NoFirstPage</c>: No range starts at page 0. 12.4.2: "the tree shall include a value for
+    /// page index 0", because a page before the first range has no label and
+    /// a reader shows it as nothing at all.
+    /// </summary>
+    PageLabelErrorNoFirstPage = 438,
+    /// <summary>
+    /// <c>PageLabelError::PastLastPage</c>: A range starts at a page the document does not have.
+    /// </summary>
+    PageLabelErrorPastLastPage = 439,
+    /// <summary>
+    /// <c>PageLabelError::StartBelowOne</c>: A range numbers from 0 (Table 159: <c>/St</c> shall be at least 1).
+    /// </summary>
+    PageLabelErrorStartBelowOne = 440,
+    /// <summary>
+    /// <c>PageLabelError::Tree</c>: The tree writer refused the ranges: two starting at one page, or more
+    /// than a reader walks.
+    /// </summary>
+    PageLabelErrorTree = 441,
+    /// <summary>
+    /// <c>SaveRefusal::WouldDecrypt</c>: The save would write an encrypted document's plaintext — or what was
+    /// copied in from one — with no encryption, without being asked to
+    /// decrypt.
+    /// </summary>
+    SaveRefusalWouldDecrypt = 442,
+    /// <summary>
+    /// <c>SaveRefusal::OwnerAuthorityNeeded</c>: The save would replace or remove the encryption of a document opened
+    /// with the user's authority, from whom the owner withholds permissions:
+    /// <c>permissions</c> is what the user holds, and <c>SaveRefusal::withheld</c>
+    /// names the rest.
+    /// </summary>
+    SaveRefusalOwnerAuthorityNeeded = 443,
+    /// <summary>
+    /// <c>SaveRefusal::NotEncrypted</c>: <c>DocumentEditor::check_decrypt</c> on a document that is not
+    /// encrypted.
+    /// </summary>
+    SaveRefusalNotEncrypted = 444,
+    /// <summary>
+    /// <c>content_filter::FilterError::NoSuchPage</c>: The document has no such page.
+    /// </summary>
+    ContentFilterFilterErrorNoSuchPage = 445,
+    /// <summary>
+    /// <c>content_filter::FilterError::NoSuchStream</c>: The document has no stream there that decodes.
+    /// </summary>
+    ContentFilterFilterErrorNoSuchStream = 446,
+    /// <summary>
+    /// <c>content_filter::FilterError::Unreadable</c>: The editor's document could not be read back with its edits, which a
+    /// filter that asks for the graphics state needs.
+    /// </summary>
+    ContentFilterFilterErrorUnreadable = 447,
+    /// <summary>
+    /// <c>content_filter::FilterError::TooLarge</c>: The filter writes more than 64 MiB beyond what it takes the place of
+    /// (<c>tinker_pdf_content::splice::MAX_REPLACED_BYTES</c>), or more than
+    /// <c>MAX_DRAWN_BYTES</c> with what the <c>Pass</c> wrote before. Or a rewriting of the whole
+    /// document would have more than that to copy before it begins, or more than as much
+    /// again for what stays as it was to draw what it drew.
+    /// </summary>
+    ContentFilterFilterErrorTooLarge = 448,
+    /// <summary>
+    /// <c>content_filter::FilterError::TooMany</c>: The filter changes one stream in more places than are told apart
+    /// (<c>tinker_pdf_content::filter::MAX_PLACES</c>).
+    /// </summary>
+    ContentFilterFilterErrorTooMany = 449,
+    /// <summary>
+    /// <c>content_filter::FilterError::NoArea</c>: What is to be kept of the pages, or taken out of them, has no area.
+    /// </summary>
+    ContentFilterFilterErrorNoArea = 450,
+    /// <summary>
+    /// <c>form_actions::SubmitError::NoUrl</c>: The action does not say where to.
+    /// </summary>
+    SubmitErrorNoUrl = 451,
+    /// <summary>
+    /// <c>form_actions::SubmitError::FileUnread</c>: A field is for a file, and the contents of the one it names are not to be had of
+    /// <c>Sender::read</c>.
+    /// </summary>
+    SubmitErrorFileUnread = 452,
+    /// <summary>
+    /// <c>form_actions::SubmitError::Data</c>: The data cannot be written in the format that is asked for, there are more of them than
+    /// <c>MAX_FORM_DATA_BYTES</c>, or no password has opened the document that has them.
+    /// </summary>
+    SubmitErrorData = 453,
+    /// <summary>
+    /// <c>form_actions::SubmitError::DocumentUnread</c>: The document goes along, and its bytes are not all to be had.
+    /// </summary>
+    SubmitErrorDocumentUnread = 454,
+    /// <summary>
+    /// <c>form_actions::SubmitError::Save</c>: The document goes along, and may not be written.
+    /// </summary>
+    SubmitErrorSave = 455,
+    /// <summary>
+    /// <c>form_actions::SubmitError::Flag</c>: What the flag at this position asks for (Table 237, counted from 1) is not to be told of
+    /// the document: 11, the markup annotations that the user made, where it has any and
+    /// <c>Sender::user</c> does not say who that is.
+    /// </summary>
+    SubmitErrorFlag = 456,
+    /// <summary>
+    /// <c>form_batch::ExportError::NotRepresentable</c>: What the field of this name has, or the name itself, has a character that XML has none
+    /// for: a control character other than a tab and the ends of a line. The other formats
+    /// have it.
+    /// </summary>
+    ExportErrorNotRepresentable = 457,
+    /// <summary>
+    /// <c>form_batch::ExportError::TooLarge</c>: They are more than 2^28 bytes of text.
+    /// </summary>
+    ExportErrorTooLarge = 458,
+    /// <summary>
+    /// <c>form_batch::ImportError</c>: Why a text could not be read (<c>FormTable::from_csv</c>, <c>FormTable::from_json</c>,
+    /// <c>fields_from_json</c>, <c>import</c>).
+    /// </summary>
+    FormBatchImportError = 459,
+    /// <summary>
+    /// <c>form_batch::JoinError::NoCopies</c>: There are none, and a document of nothing is no document.
+    /// </summary>
+    JoinErrorNoCopies = 460,
+    /// <summary>
+    /// <c>form_batch::JoinError::Refused</c>: One could not be put in.
+    /// </summary>
+    JoinErrorRefused = 461,
+    /// <summary>
+    /// <c>form_batch::JoinError::Unreadable</c>: One is no document once it is saved.
+    /// </summary>
+    JoinErrorUnreadable = 462,
+    /// <summary>
+    /// <c>form_data::FdfRejection::Field</c>: A field does not take its value, or there is no such field.
+    /// </summary>
+    FdfRejectionField = 463,
+    /// <summary>
+    /// <c>form_data::FdfRejection::Page</c>: A page of the file cannot be made as it has it.
+    /// </summary>
+    FdfRejectionPage = 464,
+    /// <summary>
+    /// <c>form_data::FdfRejection::Scripts</c>: The scripts of the file cannot be added to those of the document.
+    /// </summary>
+    FdfRejectionScripts = 465,
+    /// <summary>
+    /// <c>form_data::FdfRejection::Annotations</c>: The annotations of the file cannot be put beside those of the document, and why, as
+    /// <c>import_annotations</c> has it.
+    /// </summary>
+    FdfRejectionAnnotations = 466,
+    /// <summary>
+    /// <c>form_data::FormDataError::NotFdf</c>: The bytes do not parse as a PDF-syntax file at all.
+    /// </summary>
+    FormDataErrorNotFdf = 467,
+    /// <summary>
+    /// <c>form_data::FormDataError::NoFdfDictionary</c>: The file parses, but its root has no <c>/FDF</c> dictionary (12.7.7.3.1).
+    /// </summary>
+    FormDataErrorNoFdfDictionary = 468,
+    /// <summary>
+    /// <c>form_data::FormDataError::Encrypted</c>: The FDF is encrypted and does not open without its password
+    /// (<c>FdfFile::read_with_password</c>, <c>read_fdf_annotations_with_password</c>).
+    /// </summary>
+    FormDataErrorEncrypted = 469,
+    /// <summary>
+    /// <c>form_data::FormDataError::WrongPassword</c>: The FDF is encrypted, and this is not its password.
+    /// <c>FdfData::read_with_password</c> says which damage to a file looks the same.
+    /// </summary>
+    FormDataErrorWrongPassword = 470,
+    /// <summary>
+    /// <c>form_data::FormDataError::UnsupportedEncryption</c>: The FDF is encrypted, and not in a way that a password of it opens here: for the
+    /// holders of certificates, by a handler of its own, or by a revision of the encryption of
+    /// forms data that is not known (12.7.7.3.1 Table 244).
+    /// </summary>
+    FormDataErrorUnsupportedEncryption = 471,
+    /// <summary>
+    /// <c>form_data::FormDataError::Xml</c>: The XML is not well formed, or refused under the reader's bounds.
+    /// </summary>
+    FormDataErrorXml = 472,
+    /// <summary>
+    /// <c>form_data::FormDataError::NotXfdf</c>: Well-formed XML whose root is not <c>&lt;xfdf&gt;</c>.
+    /// </summary>
+    FormDataErrorNotXfdf = 473,
+    /// <summary>
+    /// <c>form_data::FormDataError::NotRepresentable</c>: A name or value XML 1.0 cannot carry — a control character other than
+    /// tab, line feed and carriage return — so no XFDF can hold it. The field
+    /// is named.
+    /// </summary>
+    FormDataErrorNotRepresentable = 474,
+    /// <summary>
+    /// <c>form_data::FormDataError::TooLarge</c>: Reading the file would hand back more than <c>MAX_FORM_DATA_BYTES</c> of
+    /// names, values and warnings. Refused whole, because part of a form's
+    /// data imports as a different form. So is what is said of annotations that
+    /// comes to more, in a file or in a document.
+    /// </summary>
+    FormDataErrorTooLarge = 475,
+    /// <summary>
+    /// <c>form_data::FormDataError::Locked</c>: The document that annotations are taken out of, or put into, or whose
+    /// form is to be submitted, is encrypted and no password has opened it.
+    /// </summary>
+    FormDataErrorLocked = 476,
+    /// <summary>
+    /// <c>form_data::FormDataError::Unreadable</c>: Bytes of the document that annotations are taken out of, or put into, have
+    /// not arrived or cannot be read.
+    /// </summary>
+    FormDataErrorUnreadable = 477,
+    /// <summary>
+    /// <c>form_data::FormDataError::NoSuchRevision</c>: The document that annotations are taken out of has no revision of the
+    /// number that they are to be new since.
+    /// </summary>
+    FormDataErrorNoSuchRevision = 478,
+    /// <summary>
+    /// <c>layout_api::LayoutError::Style</c>: A <c>Style</c> declares what CSS has no such thing as: a property it does not have,
+    /// or a value that the property does not take.
+    /// </summary>
+    LayoutErrorStyle = 479,
+    /// <summary>
+    /// <c>layout_api::LayoutError::Html</c>: The cascade or the layout refused it at one of its caps.
+    /// </summary>
+    LayoutErrorHtml = 480,
+    /// <summary>
+    /// <c>layout_api::LayoutError::Box</c>: The box it was to be laid out in is none that anything can be.
+    /// </summary>
+    LayoutErrorBox = 481,
+    /// <summary>
+    /// <c>layout_api::LayoutError::Table</c>: A table that is written as its rows come cannot be (<c>Layout::stream_table</c>).
+    /// </summary>
+    LayoutErrorTable = 482,
+    /// <summary>
+    /// <c>layout_api::LayoutError::Sink</c>: What the document goes to as it is made took no more of it
+    /// (<c>DocumentBuilder::sink_error</c>).
+    /// </summary>
+    LayoutErrorSink = 483,
+    /// <summary>
+    /// <c>media::SoundError::External</c>: It is in a file of its own (<c>Sound::file</c>), which says itself how its samples are
+    /// written.
+    /// </summary>
+    SoundErrorExternal = 484,
+    /// <summary>
+    /// <c>media::SoundError::Internal</c>: It is in the document, and no other file has it.
+    /// </summary>
+    SoundErrorInternal = 485,
+    /// <summary>
+    /// <c>media::SoundError::Compressed</c>: Its samples are compressed by something that no table has: its name.
+    /// </summary>
+    SoundErrorCompressed = 486,
+    /// <summary>
+    /// <c>media::SoundError::Encoding</c>: Its samples are written in no way that a table has: its name.
+    /// </summary>
+    SoundErrorEncoding = 487,
+    /// <summary>
+    /// <c>media::SoundError::Bits</c>: No sample has so many bits as it says that its samples have: from 1 to 32 are read.
+    /// </summary>
+    SoundErrorBits = 488,
+    /// <summary>
+    /// <c>media::SoundError::Channels</c>: No sound has so many channels, or no WAVE file has.
+    /// </summary>
+    SoundErrorChannels = 489,
+    /// <summary>
+    /// <c>media::SoundError::Rate</c>: It does not say how many samples there are to a second, or it says what no WAVE file does.
+    /// </summary>
+    SoundErrorRate = 490,
+    /// <summary>
+    /// <c>media::SoundError::Unreadable</c>: Its stream does not decode.
+    /// </summary>
+    SoundErrorUnreadable = 491,
+    /// <summary>
+    /// <c>media::SoundError::TooLong</c>: The WAVE file would be longer than the longest stream that is decoded
+    /// (<c>limits::MAX_DECODED_STREAM</c>).
+    /// </summary>
+    SoundErrorTooLong = 492,
+    /// <summary>
+    /// <c>media::SoundError::File</c>: The file it is in is not to be had.
+    /// </summary>
+    SoundErrorFile = 493,
+    /// <summary>
+    /// <c>pagination::PaginationError::Token</c>: A token in one of the texts stands for nothing.
+    /// </summary>
+    PaginationErrorToken = 494,
+    /// <summary>
+    /// <c>pagination::PaginationError::NoNumber</c>: None of the texts of a Bates numbering has the token <c>{bates}</c>.
+    /// </summary>
+    PaginationErrorNoNumber = 495,
+    /// <summary>
+    /// <c>pagination::PaginationError::Style</c>: The style's size or its leading is none text can be set with, or a
+    /// document cannot embed one of its fonts.
+    /// </summary>
+    PaginationErrorStyle = 496,
+    /// <summary>
+    /// <c>pagination::PaginationError::Refused</c>: The document claims to be PDF/A, and what was to be drawn is not
+    /// allowed in one: what the builder refused.
+    /// </summary>
+    PaginationErrorRefused = 497,
+    /// <summary>
+    /// <c>pagination::PaginationError::Unreadable</c>: The document as the editor has it could not be read.
+    /// </summary>
+    PaginationErrorUnreadable = 498,
+    /// <summary>
+    /// <c>pagination::PaginationError::Page</c>: A page could not be drawn on.
+    /// </summary>
+    PaginationErrorPage = 499,
+    /// <summary>
+    /// <c>pagination::TokenError</c>: A token that stands for nothing.
+    /// </summary>
+    TokenError = 500,
+    /// <summary>
+    /// <c>review::MigrateError::Compare</c>: The two versions cannot be compared.
+    /// </summary>
+    MigrateErrorCompare = 501,
+    /// <summary>
+    /// <c>review::MigrateError::Unreadable</c>: The new version as the editor has it cannot be read, or something of either has not
+    /// arrived (<c>OpenError::SourceUnavailable</c>).
+    /// </summary>
+    MigrateErrorUnreadable = 502,
+    /// <summary>
+    /// <c>review::SummaryError::NoComments</c>: The document has no comment, or none that is asked for.
+    /// </summary>
+    SummaryErrorNoComments = 503,
+    /// <summary>
+    /// <c>review::SummaryError::NoSuchPlace</c>: The document has no such place: it is past its last page.
+    /// </summary>
+    SummaryErrorNoSuchPlace = 504,
+    /// <summary>
+    /// <c>review::SummaryError::NoRoom</c>: The margins, or the size of the pages or of the text, leave no room for a line of a
+    /// comment.
+    /// </summary>
+    SummaryErrorNoRoom = 505,
+    /// <summary>
+    /// <c>review::SummaryError::Refused</c>: The document claims to be PDF/A, and what was to be drawn is not allowed in one:
+    /// what the builder refused.
+    /// </summary>
+    SummaryErrorRefused = 506,
+    /// <summary>
+    /// <c>review::SummaryError::Unreadable</c>: The document as the editor has it could not be read.
+    /// </summary>
+    SummaryErrorUnreadable = 507,
+    /// <summary>
+    /// <c>review::SummaryError::Labels</c>: The document's page labels could not be written.
+    /// </summary>
+    SummaryErrorLabels = 508,
+    /// <summary>
+    /// <c>rich_text::RichTextError::Empty</c>: There is nothing in it.
+    /// </summary>
+    RichTextErrorEmpty = 509,
+    /// <summary>
+    /// <c>rich_text::RichTextError::TooLarge</c>: Its elements or their styles are more than are read of one text.
+    /// </summary>
+    RichTextErrorTooLarge = 510,
+    /// <summary>
+    /// <c>toc::TocError::NoOutline</c>: The document has no outline, or one with no title in it.
+    /// </summary>
+    TocErrorNoOutline = 511,
+    /// <summary>
+    /// <c>toc::TocError::NoSuchPlace</c>: The document has no such place: it is past its last page.
+    /// </summary>
+    TocErrorNoSuchPlace = 512,
+    /// <summary>
+    /// <c>toc::TocError::NoRoom</c>: The margins, or the size of the pages or of the text, leave no room for
+    /// a line of an entry.
+    /// </summary>
+    TocErrorNoRoom = 513,
+    /// <summary>
+    /// <c>toc::TocError::Refused</c>: The document claims to be PDF/A, and what was to be drawn is not
+    /// allowed in one: what the builder refused.
+    /// </summary>
+    TocErrorRefused = 514,
+    /// <summary>
+    /// <c>toc::TocError::Unreadable</c>: The document as the editor has it could not be read.
+    /// </summary>
+    TocErrorUnreadable = 515,
+    /// <summary>
+    /// <c>toc::TocError::Labels</c>: The document's page labels could not be written.
+    /// </summary>
+    TocErrorLabels = 516,
+    /// <summary>
+    /// <c>typeset::TextFontError::NotAFont</c>: No reader of this engine takes the bytes as a font program.
+    /// </summary>
+    TextFontErrorNotAFont = 517,
+    /// <summary>
+    /// <c>typeset::TextFontError::NoSuchFace</c>: A collection has no face of the index asked for.
+    /// </summary>
+    TextFontErrorNoSuchFace = 518,
+    /// <summary>
+    /// <c>typeset::TextFontError::Container</c>: A WOFF or WOFF 2.0 container that does not decode within its limit.
+    /// </summary>
+    TextFontErrorContainer = 519,
+    /// <summary>
+    /// <c>typeset::TextFontError::NotOpenType</c>: A bare CFF or a Type 1 program, which carries no <c>cmap</c> to find a
+    /// character's glyph in and no layout tables to shape a run by.
+    /// </summary>
+    TextFontErrorNotOpenType = 520,
+    /// <summary>
+    /// <c>typeset::TextFontError::NoOutlines</c>: A face with no <c>glyf</c>, <c>CFF </c> or <c>CFF2</c> outlines, as one of bitmaps
+    /// alone: a document has no way to embed it.
+    /// </summary>
+    TextFontErrorNoOutlines = 521,
+    /// <summary>
+    /// <c>typeset::TextFontError::Instance</c>: The face does not have the instance asked for, or its variation
+    /// tables do not give one.
+    /// </summary>
+    TextFontErrorInstance = 522,
+    /// <summary>
+    /// <c>watermark::WatermarkError::Setting</c>: A setting is no number a watermark can be drawn with, or outside what
+    /// it may be: which one.
+    /// </summary>
+    WatermarkErrorSetting = 523,
+    /// <summary>
+    /// <c>watermark::WatermarkError::Source</c>: There is nothing to draw: a text without a letter, a size nothing can be
+    /// set at, an image that is not what it says it is, or a record that no
+    /// longer has what it showed.
+    /// </summary>
+    WatermarkErrorSource = 524,
+    /// <summary>
+    /// <c>watermark::WatermarkError::Refused</c>: The document claims to be PDF/A, and what was to be drawn is not
+    /// allowed in one: what the builder refuses.
+    /// </summary>
+    WatermarkErrorRefused = 525,
+    /// <summary>
+    /// <c>watermark::WatermarkError::Claim</c>: The document claims to keep to a standard that does not allow a
+    /// watermark by this <c>Carrier</c>, or on this <c>Occasion</c>.
+    /// </summary>
+    WatermarkErrorClaim = 526,
+    /// <summary>
+    /// <c>watermark::WatermarkError::Unreadable</c>: The document as the editor has it could not be read, or something of the artwork
+    /// has not arrived (<c>OpenError::SourceUnavailable</c>).
+    /// </summary>
+    WatermarkErrorUnreadable = 527,
+    /// <summary>
+    /// <c>watermark::WatermarkError::Page</c>: A page could not be drawn on.
+    /// </summary>
+    WatermarkErrorPage = 528,
+    /// <summary>
+    /// <c>write::InternaliseError::NotExternal</c>: The object is no stream whose bytes are in another file.
+    /// </summary>
+    InternaliseErrorNotExternal = 529,
+    /// <summary>
+    /// <c>write::InternaliseError::Encrypted</c>: Its <c>/FFilter</c> has a <c>/Crypt</c> filter other than <c>/Identity</c> (7.4.10): the
+    /// file is ciphertext under one of the document's crypt filters, which what is
+    /// written here need not be.
+    /// </summary>
+    InternaliseErrorEncrypted = 530,
     // </projected statuses>
 }
 

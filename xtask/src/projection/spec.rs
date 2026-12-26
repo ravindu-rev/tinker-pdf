@@ -58,6 +58,13 @@ pub struct Generic {
     pub name: Option<String>,
 }
 
+/// What a `trait` line has among its types where any function of the host's is
+/// one of the trait.
+pub const FUNCTION: &str = "fn";
+
+/// What a `from` line has among its types where a text is made into the type.
+pub const TEXT: &str = "text";
+
 /// The spec, read.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Spec {
@@ -74,8 +81,18 @@ pub struct Spec {
     /// facade holds as well.
     pub shared: BTreeSet<String>,
     /// The traits an object of which crosses as a live object, with the types
-    /// one is made of.
+    /// one is made of, [`FUNCTION`] among them where the facade has any
+    /// function for one.
     pub traits: BTreeMap<String, Vec<String>>,
+    /// The traits of one method an object of which is a function of the
+    /// host's, for the call it is handed to.
+    pub functions: BTreeSet<String>,
+    /// The types a call takes anything of that is made into one, each with what
+    /// that is: types, and [`TEXT`].
+    pub froms: BTreeMap<String, Vec<String>>,
+    /// The traits whose calls are those of a type that has them, and that
+    /// type.
+    pub methods: BTreeMap<String, String>,
     /// The generic items, and what each is of.
     pub generics: Vec<Generic>,
     /// The types made by a call of their own whose arguments are fields under
@@ -146,6 +163,15 @@ pub fn read(text: &str) -> Result<Spec, Vec<String>> {
             ("trait", [item, own @ ..], _) => {
                 let own = own.iter().map(ToString::to_string).collect();
                 spec.traits.insert((*item).to_string(), own).is_none()
+            }
+            ("function", [item], _) => spec.functions.insert((*item).to_string()),
+            ("from", [item, own @ ..], _) if !own.is_empty() => {
+                let own = own.iter().map(ToString::to_string).collect();
+                spec.froms.insert((*item).to_string(), own).is_none()
+            }
+            ("methods", [item, of], _) => {
+                let known = spec.methods.insert((*item).to_string(), (*of).to_string());
+                known.is_none()
             }
             ("generic", [item, words @ ..], _) if !words.is_empty() => {
                 let args = words.iter().filter_map(|word| word.split_once('='));

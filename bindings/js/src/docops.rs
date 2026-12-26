@@ -9,6 +9,7 @@
 //! when the date states one — six elements is an unspecified zone, which is a
 //! different date from one at UT.
 
+use crate::editing::{self, Answer};
 use js_sys::{Array, Object, Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
 
@@ -223,9 +224,9 @@ impl PdfEditor {
     /// ranges are refused.
     #[wasm_bindgen(js_name = setPageLabels)]
     pub fn set_page_labels(&mut self, ranges: Vec<PdfPageLabelRange>) -> Result<(), JsError> {
+        let own = editing::changed(&mut self.inner)?;
         let ranges: Vec<PageLabelRange> = ranges.into_iter().map(|r| r.inner).collect();
-        self.inner
-            .set_page_labels(&ranges)
+        own.set_page_labels(&ranges)
             .map_err(|e| refused("setPageLabels", &e.to_string()))
     }
 
@@ -243,6 +244,7 @@ impl PdfEditor {
         created: Option<Vec<i32>>,
         modified: Option<Vec<i32>>,
     ) -> Result<Vec<u32>, JsError> {
+        let own = editing::changed(&mut self.inner)?;
         let created = created.map(|d| date(&d, "created")).transpose()?;
         let modified = modified.map(|d| date(&d, "modified")).transpose()?;
         let file = tinker_pdf::EmbeddedFile {
@@ -254,8 +256,7 @@ impl PdfEditor {
             modified,
             data: data.to_vec(),
         };
-        self.inner
-            .attach_file(&file)
+        own.attach_file(&file)
             .map(|r| vec![r.num, u32::from(r.gen)])
             .map_err(|e| refused("attachFile", &e.to_string()))
     }
@@ -263,6 +264,7 @@ impl PdfEditor {
     /// Replaces the outline (12.3.3), **consuming** each entry.
     #[wasm_bindgen(js_name = setOutline)]
     pub fn set_outline(&mut self, entries: Vec<PdfOutlineEntry>) -> Result<(), JsError> {
+        let own = editing::changed(&mut self.inner)?;
         let mut taken = Vec::with_capacity(entries.len());
         for mut entry in entries {
             let Some(one) = entry.inner.take() else {
@@ -272,7 +274,7 @@ impl PdfEditor {
             };
             taken.push(one);
         }
-        if self.inner.set_outline(&taken) {
+        if own.set_outline(&taken) {
             Ok(())
         } else {
             Err(refused(
@@ -284,46 +286,46 @@ impl PdfEditor {
 
     /// Sets `/Info /Title`; answers `"alone"` or `"other-half-unchanged"`.
     #[wasm_bindgen(js_name = setTitle)]
-    pub fn set_title(&mut self, value: &str) -> String {
-        sync(self.inner.set_title(value))
+    pub fn set_title(&mut self, value: &str) -> Answer<String> {
+        editing::changing(&mut self.inner, |own| sync(own.set_title(value)))
     }
 
     /// Sets `/Info /Author`.
     #[wasm_bindgen(js_name = setAuthor)]
-    pub fn set_author(&mut self, value: &str) -> String {
-        sync(self.inner.set_author(value))
+    pub fn set_author(&mut self, value: &str) -> Answer<String> {
+        editing::changing(&mut self.inner, |own| sync(own.set_author(value)))
     }
 
     /// Sets `/Info /Subject`.
     #[wasm_bindgen(js_name = setSubject)]
-    pub fn set_subject(&mut self, value: &str) -> String {
-        sync(self.inner.set_subject(value))
+    pub fn set_subject(&mut self, value: &str) -> Answer<String> {
+        editing::changing(&mut self.inner, |own| sync(own.set_subject(value)))
     }
 
     /// Sets `/Info /Keywords`.
     #[wasm_bindgen(js_name = setKeywords)]
-    pub fn set_keywords(&mut self, value: &str) -> String {
-        sync(self.inner.set_keywords(value))
+    pub fn set_keywords(&mut self, value: &str) -> Answer<String> {
+        editing::changing(&mut self.inner, |own| sync(own.set_keywords(value)))
     }
 
     /// Sets `/Info /Creator`.
     #[wasm_bindgen(js_name = setCreator)]
-    pub fn set_creator(&mut self, value: &str) -> String {
-        sync(self.inner.set_creator(value))
+    pub fn set_creator(&mut self, value: &str) -> Answer<String> {
+        editing::changing(&mut self.inner, |own| sync(own.set_creator(value)))
     }
 
     /// Sets `/Info /Producer`.
     #[wasm_bindgen(js_name = setProducer)]
-    pub fn set_producer(&mut self, value: &str) -> String {
-        sync(self.inner.set_producer(value))
+    pub fn set_producer(&mut self, value: &str) -> Answer<String> {
+        editing::changing(&mut self.inner, |own| sync(own.set_producer(value)))
     }
 
     /// Sets `/Info /CreationDate`; throws when the date cannot be spelled.
     #[wasm_bindgen(js_name = setCreationDate)]
     pub fn set_creation_date(&mut self, value: Vec<i32>) -> Result<String, JsError> {
+        let own = editing::changed(&mut self.inner)?;
         let value = date(&value, "the date")?;
-        self.inner
-            .set_creation_date(value)
+        own.set_creation_date(value)
             .map(sync)
             .ok_or_else(|| refused("setCreationDate", &format!("{value:?}")))
     }
@@ -331,9 +333,9 @@ impl PdfEditor {
     /// Sets `/Info /ModDate`; throws when the date cannot be spelled.
     #[wasm_bindgen(js_name = setModificationDate)]
     pub fn set_modification_date(&mut self, value: Vec<i32>) -> Result<String, JsError> {
+        let own = editing::changed(&mut self.inner)?;
         let value = date(&value, "the date")?;
-        self.inner
-            .set_modification_date(value)
+        own.set_modification_date(value)
             .map(sync)
             .ok_or_else(|| refused("setModificationDate", &format!("{value:?}")))
     }
@@ -341,6 +343,7 @@ impl PdfEditor {
     /// Sets `/Info /Trapped`: `"true"`, `"false"` or `"unknown"`.
     #[wasm_bindgen(js_name = setTrapped)]
     pub fn set_trapped(&mut self, value: &str) -> Result<String, JsError> {
+        let own = editing::changed(&mut self.inner)?;
         let value = match value {
             "true" => Trapped::True,
             "false" => Trapped::False,
@@ -351,14 +354,14 @@ impl PdfEditor {
                 )))
             }
         };
-        Ok(sync(self.inner.set_trapped(value)))
+        Ok(sync(own.set_trapped(value)))
     }
 
     /// Makes `packet` the XMP metadata (14.3.2), verbatim and uncompressed.
     #[wasm_bindgen(js_name = setXmpMetadata)]
     pub fn set_xmp_metadata(&mut self, packet: &[u8]) -> Result<String, JsError> {
-        self.inner
-            .set_xmp_metadata(packet)
+        let own = editing::changed(&mut self.inner)?;
+        own.set_xmp_metadata(packet)
             .map(sync)
             .ok_or_else(|| refused("setXmpMetadata", "the document has no catalog"))
     }
@@ -376,8 +379,9 @@ impl PdfEditor {
         x1: f64,
         y1: f64,
     ) -> Result<(), JsError> {
+        let own = editing::changed(&mut self.inner)?;
         let which = boundary(which)?;
-        if self.inner.set_page_boundary(index, which, x0, y0, x1, y1) {
+        if own.set_page_boundary(index, which, x0, y0, x1, y1) {
             Ok(())
         } else {
             Err(refused(
@@ -435,15 +439,15 @@ impl PdfEditor {
         actions: bool,
         embedded_files: bool,
         metadata: bool,
-    ) -> PdfSanitiseReport {
-        PdfSanitiseReport {
-            inner: self.inner.sanitise(&tinker_pdf::Sanitise {
+    ) -> Answer<PdfSanitiseReport> {
+        editing::changing(&mut self.inner, |own| PdfSanitiseReport {
+            inner: own.sanitise(&tinker_pdf::Sanitise {
                 javascript,
                 actions,
                 embedded_files,
                 metadata,
             }),
-        }
+        })
     }
 }
 

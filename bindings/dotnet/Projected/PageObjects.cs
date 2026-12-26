@@ -174,7 +174,7 @@ public abstract partial record Edit : IValue
     /// The object it changes; for <c>Edit::Insert</c>, the one drawn after what it
     /// draws.
     /// </summary>
-    public ObjectId ObjectValue()
+    public ObjectId GetObject()
     {
         using var call = new Crossing();
         Native.Check(Native.tpdf_edit_object(call.Value(w => Codec.Write(w, this)), out var answer));
@@ -451,7 +451,7 @@ public abstract partial record FaceWarning : IValue
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 
     /// <summary>The run it is of.</summary>
-    public ObjectId ObjectValue()
+    public ObjectId GetObject()
     {
         using var call = new Crossing();
         Native.Check(Native.tpdf_face_warning_object(call.Value(w => Codec.Write(w, this)), out var answer));

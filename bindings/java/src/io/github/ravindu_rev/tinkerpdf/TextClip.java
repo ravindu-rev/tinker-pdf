@@ -46,4 +46,13 @@ public sealed interface TextClip extends Value {
             default -> throw BlockReader.unknown("TextClip", arm);
         };
     }
+
+    /** The facade's default, to set the fields of. */
+    public static TextClip defaults() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_text_clip_default, out);
+            return call.take(out, TextClip::read);
+        }
+    }
 }

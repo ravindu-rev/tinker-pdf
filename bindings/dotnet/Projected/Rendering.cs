@@ -679,6 +679,16 @@ public abstract partial record Parallelism : IValue
     /// <param name="Value">The operation's independent parts on this many worker threads the call starts and joins, the caller waiting; <c>Threads(0)</c> is <c>Serial</c>.</param>
     public sealed record Threads(ulong Value) : Parallelism;
 
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static Parallelism Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_parallelism_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadParallelism);
+        }
+    }
+
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 
     /// <summary>How many workers a call over <c>parts</c> independent parts starts.</summary>

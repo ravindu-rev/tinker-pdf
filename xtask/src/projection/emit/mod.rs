@@ -144,6 +144,9 @@ fn unlinked(text: &str) -> String {
     out
 }
 
+/// What makes a list of an iterator.
+const COLLECT: &str = ".collect::<Vec<_>>()";
+
 /// The facade's call as Rust writes it, on what is `lent` to it: the lines
 /// that make it, and its whole answer, what it `changed` after what the
 /// facade answers. `refused` makes what the surface answers of the facade's
@@ -156,6 +159,9 @@ pub fn answered(
     refused: &str,
     within: &str,
 ) -> (Vec<String>, String) {
+    // An iterator lends what it hands out, and is gone through where it is called.
+    let is_plain = call.error.is_none() && !call.lent && !call.wraps && call.body.is_none();
+    let is_within = call.collected && is_plain;
     let mut made = match &call.body {
         Some(body) => {
             let own = lent.first().map_or("", |own| own.as_str());
@@ -169,8 +175,14 @@ pub fn answered(
         }
         None => match within.split_once("|| {}") {
             // A closure that calls a function of nothing is that function.
-            Some((before, after)) if lent.is_empty() => format!("{before}{}{after}", call.rust),
-            _ => within.replace("{}", &format!("{}({})", call.rust, lent.join(", "))),
+            Some((before, after)) if lent.is_empty() && !is_within => {
+                format!("{before}{}{after}", call.rust)
+            }
+            _ => {
+                let collect = if is_within { COLLECT } else { "" };
+                let one = format!("{}({}){collect}", call.rust, lent.join(", "));
+                within.replace("{}", &one)
+            }
         },
     };
     if call.error.is_some() {
@@ -187,8 +199,8 @@ pub fn answered(
             format!("std::sync::Arc::new({made})")
         };
     }
-    if call.collected {
-        made.push_str(".collect::<Vec<_>>()");
+    if call.collected && !is_within {
+        made.push_str(COLLECT);
     }
     if changed.is_empty() && !call.answers {
         return (vec![format!("{made};")], "()".to_string());
@@ -241,20 +253,20 @@ pub fn lent_option(there: &str, lend: &str) -> String {
     }
 }
 
-/// The closure a host's function is to the facade: `own`, which each surface
-/// has as a `Host`, asked with what it is called with.
-pub fn closure(own: &str, is: &Is) -> String {
+/// What is lent to the facade for a host's function `own`, which each surface
+/// has as a `Host` or a `Kept`: `{}` in `lend` is the closure it is there, and
+/// `{call}` what a closure written there does, which asks it with what it is
+/// called with.
+pub fn closure(lend: &str, own: &str, is: &Is) -> String {
     let Is::Function(args, _) = is else {
         return String::new();
     };
     let names: Vec<String> = (0..args.len()).map(|at| format!("p{at}")).collect();
     let each = names.iter().map(|name| format!("Take::take({name}, all)"));
     let each: Vec<String> = each.collect();
-    format!(
-        "|{}| {own}.ask(|all| vec![{}])",
-        names.join(", "),
-        each.join(", ")
-    )
+    let call = format!("{own}.ask(|all| vec![{}])", each.join(", "));
+    let whole = format!("|{}| {call}", names.join(", "));
+    lend.replace("{}", &whole).replace("{call}", &call)
 }
 
 /// What [`answered`] writes, with each function the call takes, which is

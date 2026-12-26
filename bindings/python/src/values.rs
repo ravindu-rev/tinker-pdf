@@ -141,20 +141,27 @@ impl Value {
             }
             Ok(found)
         };
+        let mut defaults = None;
         let arm = if let Shape::Arms(_) = ty.shape {
             let kind = match take("kind")? {
-                Some(kind) => kind,
-                None if given.is_empty() => {
-                    return Err(PyTypeError::new_err(format!(
-                        "{} asks for its kind",
-                        ty.name
-                    )))
-                }
-                None => given.remove(0),
+                Some(kind) => Some(kind),
+                None if given.is_empty() => None,
+                None => Some(given.remove(0)),
             };
-            let kind: String = kind.extract()?;
-            ty.arm(&kind)
-                .ok_or_else(|| PyValueError::new_err(format!("{} has no {kind:?}", ty.name)))?
+            if let Some(kind) = kind {
+                let kind: String = kind.extract()?;
+                ty.arm(&kind)
+                    .ok_or_else(|| PyValueError::new_err(format!("{} has no {kind:?}", ty.name)))?
+            } else {
+                // One of nothing is the facade's default, where it has one.
+                let (arm, fields) = default_of_facade(number)
+                    .filter(|_| named.is_empty())
+                    .ok_or_else(|| {
+                        PyTypeError::new_err(format!("{} asks for its kind", ty.name))
+                    })?;
+                defaults = Some(fields);
+                arm
+            }
         } else {
             0
         };
@@ -167,7 +174,6 @@ impl Value {
             )));
         }
         let mut given = given.into_iter();
-        let mut defaults = None;
         let mut fields = Vec::with_capacity(known.len());
         for (at, field) in known.iter().enumerate() {
             let own = match (given.next(), take(field.name)?) {
@@ -177,7 +183,7 @@ impl Value {
                 }
                 (Some(own), None) | (None, Some(own)) => own.unbind(),
                 (None, None) => {
-                    let defaults = defaults.get_or_insert_with(|| default_fields(number));
+                    let defaults = defaults.get_or_insert_with(|| default_fields(number, arm));
                     match defaults.get_mut(at) {
                         Some(node) => {
                             let node = std::mem::replace(node, Node::Nothing);
@@ -280,13 +286,19 @@ impl Value {
     }
 }
 
-/// The fields of the facade's default of a type; none where it has no
-/// default.
-fn default_fields(number: u16) -> Vec<Node> {
-    match default_of(number, &Cx::new()) {
-        Some(Node::Record { fields, .. }) => fields,
-        _ => Vec::new(),
+/// The facade's default of a type, where it has one: its arm and its fields.
+fn default_of_facade(number: u16) -> Option<(u16, Vec<Node>)> {
+    match default_of(number, &Cx::new())? {
+        Node::Record { arm, fields, .. } => Some((arm, fields)),
+        _ => None,
     }
+}
+
+/// The fields of that default, where it is of the arm; none where there is no
+/// such default.
+fn default_fields(number: u16, arm: u16) -> Vec<Node> {
+    let own = default_of_facade(number).filter(|(own, _)| *own == arm);
+    own.map(|(_, fields)| fields).unwrap_or_default()
 }
 
 /// A call on a class, a function that takes the object first: Python binds
@@ -486,19 +498,8 @@ impl Host {
             return T::default();
         }
         Python::attach(|py| {
-            let cx = Cx::new();
-            let run = || -> PyResult<T> {
-                let args = object(py, Node::List(args(&cx)), self.args)?;
-                let answer = self.own.bind(py).call1(args.bind(py).cast::<PyTuple>()?)?;
-                // What a function answers that nothing is asked of is left.
-                let answer = if self.answer == "n" {
-                    Node::Nothing
-                } else {
-                    node(&answer, self.answer, self.name)?
-                };
-                made(&answer, self.name, &cx)
-            };
-            run().unwrap_or_else(|error| {
+            let own = self.own.bind(py);
+            asked(own, (self.name, self.args, self.answer), args).unwrap_or_else(|error| {
                 self.raised().get_or_insert(error);
                 T::default()
             })
@@ -510,6 +511,75 @@ impl Host {
         let raised = self.raised().take();
         raised.map_or(Ok(()), Err)
     }
+}
+
+/// A function of the host's that the facade keeps, and may call from any thread
+/// until it lets go of it.
+///
+/// Nobody is there to raise what it raises: that is shown as Python shows what
+/// it cannot raise, and it has answered nothing.
+pub struct Kept {
+    own: Py<PyAny>,
+    name: &'static str,
+    args: &'static str,
+    answer: &'static str,
+}
+
+/// The function of the argument `name`, which the call keeps.
+#[allow(dead_code)] // For the calls that keep one.
+pub fn kept(
+    own: &Bound<'_, PyAny>,
+    name: &'static str,
+    args: &'static str,
+    answer: &'static str,
+) -> PyResult<Kept> {
+    let Host { own, .. } = host(own, name, args, answer)?;
+    Ok(Kept {
+        own,
+        name,
+        args,
+        answer,
+    })
+}
+
+#[allow(dead_code)]
+impl Kept {
+    /// What it answers when it is called with `args`, and a `T`'s default where
+    /// it raises.
+    pub fn ask<T>(&self, args: impl FnOnce(&Cx) -> Vec<Node>) -> T
+    where
+        T: Default + for<'a> Make<'a>,
+    {
+        Python::attach(|py| {
+            let own = self.own.bind(py);
+            asked(own, (self.name, self.args, self.answer), args).unwrap_or_else(|error| {
+                error.write_unraisable(py, Some(own));
+                T::default()
+            })
+        })
+    }
+}
+
+/// What the function `own` of the argument `name` answers when it is called
+/// with `args`, which letters say what they are and what that is.
+fn asked<T>(
+    own: &Bound<'_, PyAny>,
+    (name, args_are, answer_is): (&str, &str, &str),
+    args: impl FnOnce(&Cx) -> Vec<Node>,
+) -> PyResult<T>
+where
+    T: for<'a> Make<'a>,
+{
+    let (py, cx) = (own.py(), Cx::new());
+    let args = object(py, Node::List(args(&cx)), args_are)?;
+    let answer = own.call1(args.bind(py).cast::<PyTuple>()?)?;
+    // What a function answers that nothing is asked of is left.
+    let answer = if answer_is == "n" {
+        Node::Nothing
+    } else {
+        node(&answer, answer_is, name)?
+    };
+    made(&answer, name, &cx)
 }
 
 /// The live object a class holds, for a call that reads it.

@@ -220,4 +220,376 @@ abstract class BuilderCalls extends Held {
             return out.get(Native.INT, 0) != 0;
         }
     }
+
+    /** Registers a **composite** font, embedding its program (9.7). */
+    public boolean addCidFont(byte[] resource, byte[] baseFont, byte[] program) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeBuilderText.tpdf_builder_add_cid_font, call.lend(this), call.bytes(resource), Crossing.length(resource), call.bytes(baseFont), Crossing.length(baseFont), call.bytes(program), Crossing.length(program), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Registers a composite font at one instance of a variable face,
+     * embedding the instance (9.7).
+     */
+    public boolean addCidFontAt(byte[] resource, byte[] baseFont, byte[] program, FontInstance instance) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeBuilderText.tpdf_builder_add_cid_font_at, call.lend(this), call.bytes(resource), Crossing.length(resource), call.bytes(baseFont), Crossing.length(baseFont), call.bytes(program), Crossing.length(program), call.value(instance::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Registers a **colour face**, whose glyphs are procedures the caller
+     * draws, written as Type 3 fonts (9.6.4;
+     * <code>docs/design/colour-fonts.md</code>, *The PDF object*).
+     */
+    public boolean addColourFont(byte[] resource, byte[] name, int unitsPerEm) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeBuilderText.tpdf_builder_add_colour_font, call.lend(this), call.bytes(resource), Crossing.length(resource), call.bytes(name), Crossing.length(name), (short) Crossing.unsigned("unitsPerEm", unitsPerEm, 0xFFFF), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /** Adds one glyph's procedure to the colour face registered under <code>font</code>. */
+    public boolean addColourGlyph(byte[] font, ColourGlyph glyph) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeBuilderText.tpdf_builder_add_colour_glyph, call.lend(this), call.bytes(font), Crossing.length(font), call.value(glyph::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Registers a TrueType or CFF font at one instance of a variable face,
+     * embedding the instance (9.6.6, 9.9).
+     */
+    public boolean addEmbeddedFontAt(byte[] resource, byte[] baseFont, byte[] program, FontInstance instance) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeBuilderText.tpdf_builder_add_embedded_font_at, call.lend(this), call.bytes(resource), Crossing.length(resource), call.bytes(baseFont), Crossing.length(baseFont), call.bytes(program), Crossing.length(program), call.value(instance::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * The composite font <code>font</code> names, registered the first time it is asked
+     * for, and its resource name: unembedded, under the predefined CMap of
+     * UTF-16 codes over its collection (9.7.5.2), its <code>/W</code> the advances of
+     * the glyphs the document draws in it (<code>CjkFont::advance</code>).
+     */
+    public byte[] cjkFont(CjkFont font) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeBuilderText.tpdf_builder_cjk_font, call.lend(this), call.lend(font), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * Writes one run of a colour face's glyphs into a content stream the
+     * caller is assembling, as <code>DocumentBuilder::glyph_run</code> writes a
+     * composite font's: each glyph at the caller's position, the <code>TJ</code>
+     * adjustment between where the pen is and where the caller put it worked
+     * out from the advance <code>/Widths</code> states, a rise as <code>Ts</code>, and each
+     * glyph's text recorded for <code>/ToUnicode</code>, the first non-empty text a
+     * glyph is drawn with standing.
+     */
+    public Tuple2<Boolean, byte[]> colourGlyphRun(byte[] out_, byte[] font, double size, java.util.List<Double> matrix, java.util.List<PlacedGlyph> glyphs) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeBuilderText.tpdf_builder_colour_glyph_run, call.lend(this), call.bytes(out_), Crossing.length(out_), call.bytes(font), Crossing.length(font), size, call.value(w -> { w.list(matrix, (x0, v0) -> w.real(v0)); }), call.value(w -> { w.list(glyphs, (x0, v0) -> w.value(v0)); }), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(r.bool(), r.data())));
+        }
+    }
+
+    /**
+     * <code>DocumentBuilder::colour_glyph_run</code>, the glyphs each of <code>stated</code>
+     * holds drawn inside <code>/Span &lt;&lt;/ActualText …&gt;&gt; BDC … EMC</code> in the run's
+     * own text object, as <code>DocumentBuilder::glyph_run_stated</code> draws a
+     * composite font's. With no spans this is <code>colour_glyph_run</code>, byte for
+     * byte.
+     */
+    public Tuple2<Boolean, byte[]> colourGlyphRunStated(byte[] out_, byte[] font, double size, java.util.List<Double> matrix, java.util.List<PlacedGlyph> glyphs, java.util.List<StatedGlyphs> stated) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeBuilderText.tpdf_builder_colour_glyph_run_stated, call.lend(this), call.bytes(out_), Crossing.length(out_), call.bytes(font), Crossing.length(font), size, call.value(w -> { w.list(matrix, (x0, v0) -> w.real(v0)); }), call.value(w -> { w.list(glyphs, (x0, v0) -> w.value(v0)); }), call.value(w -> { w.list(stated, (x0, v0) -> w.value(v0)); }), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(r.bool(), r.data())));
+        }
+    }
+
+    /**
+     * The text <code>/ToUnicode</code> gives glyph <code>id</code> of <code>font</code>, a registered
+     * composite or colour font, decided where nothing has decided it yet
+     * (9.10.3): the first non-empty text a run drew the glyph with — through
+     * <code>DocumentBuilder::glyph_run</code> or <code>DocumentBuilder::colour_glyph_run</code>
+     * — or the empty text where a run decided it stands for none. A glyph
+     * still undecided takes <code>text</code>, the text the caller is about to draw it
+     * with, empty or not, and keeps it whatever a later run draws it with:
+     * an empty text is a decision too, so a glyph a run draws as part of
+     * another glyph's character keeps reading as nothing.
+     */
+    public String decideGlyphText(byte[] font, int id, String text) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeBuilderText.tpdf_builder_decide_glyph_text, call.lend(this), call.bytes(font), Crossing.length(font), (short) Crossing.unsigned("id", id, 0xFFFF), call.text("text", text), out, outLength);
+            return Native.takeText(out, outLength);
+        }
+    }
+
+    /**
+     * Appends <code>operators</code> — a content stream assembled against this
+     * document, <code>DocumentBuilder::glyph_run</code>'s runs among it — to a page
+     * already begun, as <code>PageBuilder::raw</code> does, and gives the page every
+     * resource registered since it was begun, which the operators may name.
+     */
+    public boolean drawOn(PageBuilder page, byte[] operators) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeBuilderText.tpdf_builder_draw_on, call.lend(this), call.lend(page), call.bytes(operators), Crossing.length(operators), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * How a reader of the finished document reads each of <code>glyphs</code>, drawn in
+     * <code>font</code>, a composite font, a simple one text is set in
+     * (<code>DocumentBuilder::simple_text_font</code>) or a CJK font the document
+     * names (<code>DocumentBuilder::cjk_font</code>): the code
+     * <code>DocumentBuilder::glyph_run</code> shows it by, the text the document's
+     * runs have decided the code gives
+     * (<code>DocumentBuilder::decide_glyph_text</code>) — empty where none has — and
+     * the width stated for it. What a caller that reads its own content back,
+     * as one that states a line's text where a reader would order it
+     * otherwise does, reads it with. <code>None</code> for a resource that is no such
+     * font of this document, and for a glyph and text a simple or a named
+     * font has no code for.
+     */
+    public java.util.List<GlyphReading> glyphReadings(byte[] font, java.util.List<Glyph> glyphs) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeBuilderText.tpdf_builder_glyph_readings, call.lend(this), call.bytes(font), Crossing.length(font), call.value(w -> { w.list(glyphs, (x0, v0) -> w.value(v0)); }), out);
+            return call.takeOptional(out, r -> r.list(GlyphReading::read));
+        }
+    }
+
+    /**
+     * Writes one composite-font text run into a content stream the caller is
+     * assembling itself, and records its glyphs (gap 30, milestone 7).
+     */
+    public Tuple2<Boolean, byte[]> glyphRun(byte[] out_, byte[] font, double size, java.util.List<Double> matrix, java.util.List<PlacedGlyph> glyphs) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeBuilderText.tpdf_builder_glyph_run, call.lend(this), call.bytes(out_), Crossing.length(out_), call.bytes(font), Crossing.length(font), size, call.value(w -> { w.list(matrix, (x0, v0) -> w.real(v0)); }), call.value(w -> { w.list(glyphs, (x0, v0) -> w.value(v0)); }), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(r.bool(), r.data())));
+        }
+    }
+
+    /**
+     * <code>DocumentBuilder::glyph_run</code>, the glyphs each of <code>stated</code> holds drawn
+     * inside <code>/Span &lt;&lt;/ActualText …&gt;&gt; BDC … EMC</code> in the run's own text
+     * object (14.9.4), its text a text string of the version this document
+     * declares: what a reader reads for them in place of their
+     * <code>/ToUnicode</code> texts. The run stays one text object, so a reader that
+     * asks a glyph after a text object's end to continue where the last one
+     * stopped reads the run as one line, however far a mark that opens a
+     * span is drawn from its letter's pen. With no spans this is
+     * <code>glyph_run</code>, byte for byte.
+     */
+    public Tuple2<Boolean, byte[]> glyphRunStated(byte[] out_, byte[] font, double size, java.util.List<Double> matrix, java.util.List<PlacedGlyph> glyphs, java.util.List<StatedGlyphs> stated) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeBuilderText.tpdf_builder_glyph_run_stated, call.lend(this), call.bytes(out_), Crossing.length(out_), call.bytes(font), Crossing.length(font), size, call.value(w -> { w.list(matrix, (x0, v0) -> w.real(v0)); }), call.value(w -> { w.list(glyphs, (x0, v0) -> w.value(v0)); }), call.value(w -> { w.list(stated, (x0, v0) -> w.value(v0)); }), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(r.bool(), r.data())));
+        }
+    }
+
+    /**
+     * Whether the colour face registered under <code>font</code> has a procedure for
+     * glyph <code>id</code>.
+     */
+    public boolean hasColourGlyph(byte[] font, int id) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeBuilderText.tpdf_builder_has_colour_glyph, call.lend(this), call.bytes(font), Crossing.length(font), (short) Crossing.unsigned("id", id, 0xFFFF), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Sets <code>text</code> on one line of <code>page</code>, its baseline starting at <code>(x, y)</code>:
+     * shaped in <code>style</code>'s fonts, each embedded and subset, and read back as
+     * typed (<code>crate::shaping</code>'s rules). What was set, for its width and the
+     * characters no font had; <code>None</code>, drawing nothing, where <code>Line::draw</code>
+     * refuses.
+     */
+    public TypesetLine setText(PageBuilder page, TextStyle style, double x, double y, String text) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeBuilderText.tpdf_builder_set_text, call.lend(this), call.lend(page), call.value(style::write), x, y, call.text("text", text), out);
+            return Native.isNull(out.get(Native.ADDRESS, 0)) ? null : TypesetLine.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * Sets <code>text</code> in the box between the corners <code>(x0, y0)</code> and <code>(x1, y1)</code>
+     * of <code>page</code>, from its top, its lines as <code>TextStyle::fill</code> breaks them
+     * and <code>alignment</code> sets them. What was set, which says where the text the
+     * box had no room for starts (<code>TextBox::overflow</code>); <code>None</code>, drawing
+     * nothing, where <code>Line::draw</code> refuses a line.
+     */
+    public TextBox setTextBox(PageBuilder page, TextStyle style, java.util.List<Double> corners, Alignment alignment, String text) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeBuilderText.tpdf_builder_set_text_box, call.lend(this), call.lend(page), call.value(style::write), call.value(w -> { w.list(corners, (x0, v0) -> w.real(v0)); }), alignment.ordinal(), call.text("text", text), out);
+            return Native.isNull(out.get(Native.ADDRESS, 0)) ? null : TextBox.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * The simple font this document sets <code>glyphs</code> of <code>program</code> in, each a
+     * glyph and the text it stands for, where one holds them all (9.6): the
+     * resource name to hand <code>DocumentBuilder::glyph_run</code> with the same
+     * glyphs, and <code>DocumentBuilder::draw_on</code>.
+     */
+    public byte[] simpleTextFont(byte[] baseFont, byte[] program, java.util.List<Glyph> glyphs) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeBuilderText.tpdf_builder_simple_text_font, call.lend(this), call.bytes(baseFont), Crossing.length(baseFont), call.bytes(program), Crossing.length(program), call.value(w -> { w.list(glyphs, (x0, v0) -> w.value(v0)); }), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * The composite font this document sets text in <code>program</code> with,
+     * registered the first time and found again after: the resource name to
+     * hand <code>DocumentBuilder::glyph_run</code> and
+     * <code>DocumentBuilder::draw_on</code>. It draws every glyph the program has;
+     * <code>DocumentBuilder::simple_text_font</code> is the smaller one to ask for
+     * first, which draws those a glyph name reaches.
+     */
+    public byte[] textFont(byte[] baseFont, byte[] program) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeBuilderText.tpdf_builder_text_font, call.lend(this), call.bytes(baseFont), Crossing.length(baseFont), call.bytes(program), Crossing.length(program), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * Writes <code>content</code>, whole operators of a content stream, into <code>out</code>
+     * inside a marked-content sequence stating <code>text</code> as what they draw,
+     * <code>/Span &lt;&lt;/ActualText …&gt;&gt; BDC … EMC</code> (14.9.4), the text a text string of
+     * the version this document declares: a reader reads <code>text</code> in place of
+     * the glyphs. <code>PageBuilder::begin_stated</code> for a stream a caller
+     * assembles; a stretch inside one run of glyphs is stated by
+     * <code>DocumentBuilder::glyph_run_stated</code>.
+     */
+    public byte[] writeStated(byte[] out_, String text, byte[] content) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeBuilderText.tpdf_builder_write_stated, call.lend(this), call.bytes(out_), Crossing.length(out_), call.text("text", text), call.bytes(content), Crossing.length(content), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * Whether a page of an encrypted document is placed in this one
+     * (<code>DocumentBuilder::add_placed_page</code>). What it draws was read with that
+     * document's key, and <code>DocumentBuilder::finish</code> writes it in the clear:
+     * the question <code>crate::DocumentEditor::check_save</code> answers of a document
+     * that is edited, for one that is built.
+     */
+    public boolean holdsEncrypted() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeSaveOptions.tpdf_builder_holds_encrypted, call.lend(this), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * A builder holding <code>markup</code> laid out into pages of <code>page</code>, with
+     * <code>stylesheet</code> applied as an author sheet ahead of every sheet the
+     * markup links.
+     */
+    public static Tuple2<Builder, HtmlReport> fromHtml(byte[] markup, String stylesheet, PageBox page) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOpeners.tpdf_builder_from_html, call.bytes(markup), Crossing.length(markup), call.text("stylesheet", stylesheet), call.value(page::write), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(Builder.own(r.object(NativeCarried.tpdf_builder_take)), HtmlReport.own(r.object(NativeOpeners.tpdf_html_report_take)))));
+        }
+    }
+
+    /**
+     * <code>FromHtml::from_html</code> of a tree that markup was read into, or that was made
+     * with none, as it is now: the pages are those of the markup that spells it.
+     */
+    public static Tuple2<Builder, HtmlReport> fromHtmlTree(HtmlTree tree, String stylesheet, PageBox page) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOpeners.tpdf_builder_from_html_tree, call.lend(tree), call.text("stylesheet", stylesheet), call.value(page::write), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(Builder.own(r.object(NativeCarried.tpdf_builder_take)), HtmlReport.own(r.object(NativeOpeners.tpdf_html_report_take)))));
+        }
+    }
+
+    /**
+     * <code>FromHtml::from_html_tree</code>, with <code>resources</code> answering every reference the
+     * tree and its sheets make, as <code>FromHtml::from_html_with</code> says.
+     */
+    public static Tuple2<Builder, HtmlReport> fromHtmlTreeWith(HtmlTree tree, String stylesheet, PageBox page, HostResources resources) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOpeners.tpdf_builder_from_html_tree_with, call.lend(tree), call.text("stylesheet", stylesheet), call.value(page::write), call.lend(resources), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(Builder.own(r.object(NativeCarried.tpdf_builder_take)), HtmlReport.own(r.object(NativeOpeners.tpdf_html_report_take)))));
+        }
+    }
+
+    /**
+     * <code>FromHtml::from_html</code>, with <code>resources</code> answering every reference the
+     * markup and its sheets make — a <code>&lt;link href&gt;</code>, an <code>&#64;import</code>, an
+     * <code>&lt;img src&gt;</code>, an <code>&#64;font-face</code> <code>url()</code> — that is not a <code>data:</code> URL.
+     */
+    public static Tuple2<Builder, HtmlReport> fromHtmlWith(byte[] markup, String stylesheet, PageBox page, HostResources resources) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOpeners.tpdf_builder_from_html_with, call.bytes(markup), Crossing.length(markup), call.text("stylesheet", stylesheet), call.value(page::write), call.lend(resources), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(Builder.own(r.object(NativeCarried.tpdf_builder_take)), HtmlReport.own(r.object(NativeOpeners.tpdf_html_report_take)))));
+        }
+    }
+
+    /**
+     * <code>FromHtml::from_html</code> for **Markdown** (CommonMark 0.31.2, tier 5's
+     * formats row): <code>text</code> is translated by <code>crate::markdown</code> into an XHTML
+     * document and laid out exactly as that document would be, the
+     * stylesheet applied ahead of it. What the translation had to do — raw
+     * HTML other than a <code>&lt;math&gt;</code> set as text, containers past
+     * <code>crate::markdown::MAX_MARKDOWN_NESTING</code> — comes first in the report,
+     * as <code>ArchiveWarning::Translation</code>.
+     */
+    public static Tuple2<Builder, HtmlReport> fromMarkdown(String text, String stylesheet, PageBox page) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOpeners.tpdf_builder_from_markdown, call.text("text", text), call.text("stylesheet", stylesheet), call.value(page::write), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(Builder.own(r.object(NativeCarried.tpdf_builder_take)), HtmlReport.own(r.object(NativeOpeners.tpdf_html_report_take)))));
+        }
+    }
+
+    /**
+     * <code>FromHtml::from_markdown</code>, with <code>resources</code> answering for the
+     * pictures the text and the stylesheet name, as
+     * <code>FromHtml::from_html_with</code> says.
+     */
+    public static Tuple2<Builder, HtmlReport> fromMarkdownWith(String text, String stylesheet, PageBox page, HostResources resources) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOpeners.tpdf_builder_from_markdown_with, call.text("text", text), call.text("stylesheet", stylesheet), call.value(page::write), call.lend(resources), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(Builder.own(r.object(NativeCarried.tpdf_builder_take)), HtmlReport.own(r.object(NativeOpeners.tpdf_html_report_take)))));
+        }
+    }
 }

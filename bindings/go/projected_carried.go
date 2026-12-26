@@ -52,6 +52,19 @@ func (v *Builder) lent() *C.TpdfBuilder {
 	return v.ptr
 }
 
+func readBuilder(r *blockReader) *Builder {
+	var out *C.TpdfBuilder
+	r.object(func(value *C.TpdfValue, place C.uint32_t) C.enum_TpdfStatus {
+		return C.tpdf_builder_take(value, place, &out)
+	})
+	return ownBuilder(out)
+}
+
+func (v *Builder) write(w *blockWriter) {
+	defer runtime.KeepAlive(v)
+	w.object(func(out **C.TpdfValue) C.enum_TpdfStatus { return C.tpdf_builder_value(v.lent(), out) })
+}
+
 func ownEditor(ptr *C.TpdfEditor) *Editor {
 	if ptr == nil {
 		return nil
@@ -65,6 +78,19 @@ func (v *Editor) lent() *C.TpdfEditor {
 		return nil
 	}
 	return v.ptr
+}
+
+func readEditor(r *blockReader) *Editor {
+	var out *C.TpdfEditor
+	r.object(func(value *C.TpdfValue, place C.uint32_t) C.enum_TpdfStatus {
+		return C.tpdf_editor_take(value, place, &out)
+	})
+	return ownEditor(out)
+}
+
+func (v *Editor) write(w *blockWriter) {
+	defer runtime.KeepAlive(v)
+	w.object(func(out **C.TpdfValue) C.enum_TpdfStatus { return C.tpdf_editor_value(v.lent(), out) })
 }
 
 func ownCheckpoint(ptr *C.TpdfCheckpoint) *Checkpoint {

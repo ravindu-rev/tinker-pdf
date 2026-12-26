@@ -259,12 +259,13 @@ fn argument(
     plan: &Plan,
 ) -> (String, Vec<String>, String) {
     if let Is::Function(args, answer) = is {
+        let door = if how == Taken::Kept { "kept" } else { "host" };
         let line = format!(
-            "let {own} = crossing::host({own}, \"{name}\", \"{}\", \"{}\")?;",
+            "let {own} = crossing::{door}({own}, \"{name}\", \"{}\", \"{}\")?;",
             letters(&Is::Tuple(args.clone()), plan),
             letters(answer, plan)
         );
-        let given = lend.replace("{}", &closure(own, is));
+        let given = closure(lend, own, is);
         return ("&Bound<'_, PyAny>".to_string(), vec![line], given);
     }
     let (inner, optional) = match is {

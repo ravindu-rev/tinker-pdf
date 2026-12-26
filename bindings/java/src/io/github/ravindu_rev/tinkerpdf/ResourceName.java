@@ -47,4 +47,14 @@ public sealed interface ResourceName extends Value {
             default -> throw BlockReader.unknown("ResourceName", arm);
         };
     }
+
+    /** The name as text: the path or the URL. */
+    default String asStr() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeHostResources.tpdf_resource_name_as_str, call.value(this::write), out, outLength);
+            return Native.takeText(out, outLength);
+        }
+    }
 }

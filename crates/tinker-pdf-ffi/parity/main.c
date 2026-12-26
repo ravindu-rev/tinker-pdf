@@ -141,13 +141,10 @@ Bytes file(const char *path) {
 }
 
 TpdfValue *copy(const TpdfValue *value) {
-  struct TpdfBuffer *block = NULL;
-  size_t len = 0;
-  TpdfValue *own = NULL;
-  check(tpdf_value_encode(value, &block));
-  const uint8_t *data = tpdf_buffer_data(block, &len);
-  check(tpdf_value_decode(data, len, NULL, 0, &own));
-  tpdf_buffer_free(block);
+  TpdfValue *own = tpdf_value_copy(value);
+  if (own == NULL) {
+    fail("a value has no copy", "an object of it was taken, or has none");
+  }
   return own;
 }
 

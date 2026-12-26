@@ -55,7 +55,7 @@ mod style;
 mod table;
 
 pub use list::{Item, List, Marker};
-pub use stream::{NotStreamed, TableStream};
+pub use stream::{HeldTableStream, NotStreamed, TableStream};
 pub use style::{Align, Edges, Hyphens, Length, Line, Rule, Side, Style, VerticalAlign};
 pub use table::{Cell, Column, Row, RowGroup, Table};
 

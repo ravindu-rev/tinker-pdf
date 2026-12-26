@@ -16,6 +16,28 @@ impl PdfDocument {
     }
 }
 
+use crate::objects::PdfBuilder;
+
+#[wasm_bindgen]
+impl PdfBuilder {
+    /// What it holds, which a value has from then on, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&mut self) -> Result<u32, JsValue> {
+        crossing::give_up(self, 18, "documentBuilder")
+    }
+}
+
+use crate::objects::PdfEditor;
+
+#[wasm_bindgen]
+impl PdfEditor {
+    /// What it holds, which a value has from then on, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&mut self) -> Result<u32, JsValue> {
+        crossing::give_up(self, 19, "documentEditor")
+    }
+}
+
 use crate::objects::PdfCheckpoint;
 
 #[wasm_bindgen]
@@ -786,6 +808,479 @@ impl PdfExternalFiles {
     }
 }
 
+use crate::projected::save_options::PdfAppended;
+
+#[wasm_bindgen]
+impl PdfAppended {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 855, "appended")
+    }
+}
+
+use crate::projected::page_marks::PdfArtwork;
+
+#[wasm_bindgen]
+impl PdfArtwork {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 856, "artwork")
+    }
+}
+
+use crate::projected::builder_text::PdfCjkFont;
+
+#[wasm_bindgen]
+impl PdfCjkFont {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 860, "cjkFont")
+    }
+}
+
+use crate::projected::forms::PdfDisplayString;
+
+#[wasm_bindgen]
+impl PdfDisplayString {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 865, "displayString")
+    }
+}
+
+use crate::projected::forms::PdfField;
+
+#[wasm_bindgen]
+impl PdfField {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 868, "field")
+    }
+}
+
+use crate::projected::host_resources::PdfHostResources;
+
+#[wasm_bindgen]
+impl PdfHostResources {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 884, "hostResources")
+    }
+}
+
+use crate::projected::openers::PdfHtmlNode;
+
+#[wasm_bindgen]
+impl PdfHtmlNode {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 888, "htmlNode")
+    }
+}
+
+use crate::projected::openers::PdfHtmlReport;
+
+#[wasm_bindgen]
+impl PdfHtmlReport {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 889, "htmlReport")
+    }
+}
+
+use crate::projected::openers::PdfHtmlTree;
+
+#[wasm_bindgen]
+impl PdfHtmlTree {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 890, "htmlTree")
+    }
+}
+
+use crate::projected::openers::PdfLaidHtml;
+
+#[wasm_bindgen]
+impl PdfLaidHtml {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 895, "laidHtml")
+    }
+}
+
+use crate::projected::host_resources::PdfResourceProvider;
+
+#[wasm_bindgen]
+impl PdfResourceProvider {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 911, "resourceProvider")
+    }
+}
+
+use crate::projected::annotations::PdfStandIns;
+
+#[wasm_bindgen]
+impl PdfStandIns {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 916, "standIns")
+    }
+}
+
+use crate::projected::actions::PdfFormTable;
+
+#[wasm_bindgen]
+impl PdfFormTable {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 984, "formTable")
+    }
+}
+
+use crate::projected::actions::PdfJoinedCopy;
+
+#[wasm_bindgen]
+impl PdfJoinedCopy {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 989, "joinedCopy")
+    }
+}
+
+use crate::projected::review::PdfAnnotationData;
+
+#[wasm_bindgen]
+impl PdfAnnotationData {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 992, "annotationData")
+    }
+}
+
+use crate::projected::forms::PdfFdfData;
+
+#[wasm_bindgen]
+impl PdfFdfData {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1001, "fdfData")
+    }
+}
+
+use crate::projected::forms::PdfFdfObject;
+
+#[wasm_bindgen]
+impl PdfFdfObject {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1008, "fdfObject")
+    }
+}
+
+use crate::projected::host_resources::PdfBlock;
+
+#[wasm_bindgen]
+impl PdfBlock {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1032, "block")
+    }
+}
+
+use crate::projected::host_resources::PdfCell;
+
+#[wasm_bindgen]
+impl PdfCell {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1034, "cell")
+    }
+}
+
+use crate::projected::host_resources::PdfColumn;
+
+#[wasm_bindgen]
+impl PdfColumn {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1035, "column")
+    }
+}
+
+use crate::projected::host_resources::PdfDivision;
+
+#[wasm_bindgen]
+impl PdfDivision {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1036, "division")
+    }
+}
+
+use crate::projected::host_resources::PdfFont;
+
+#[wasm_bindgen]
+impl PdfFont {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1038, "font")
+    }
+}
+
+use crate::projected::host_resources::PdfLayoutImage;
+
+#[wasm_bindgen]
+impl PdfLayoutImage {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1041, "layoutImage")
+    }
+}
+
+use crate::projected::host_resources::PdfLayoutInline;
+
+#[wasm_bindgen]
+impl PdfLayoutInline {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1042, "layoutInline")
+    }
+}
+
+use crate::projected::host_resources::PdfLayoutItem;
+
+#[wasm_bindgen]
+impl PdfLayoutItem {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1043, "layoutItem")
+    }
+}
+
+use crate::projected::host_resources::PdfLayout;
+
+#[wasm_bindgen]
+impl PdfLayout {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1044, "layout")
+    }
+}
+
+use crate::projected::host_resources::PdfList;
+
+#[wasm_bindgen]
+impl PdfList {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1048, "list")
+    }
+}
+
+use crate::projected::host_resources::PdfLayoutParagraph;
+
+#[wasm_bindgen]
+impl PdfLayoutParagraph {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1051, "layoutParagraph")
+    }
+}
+
+use crate::projected::host_resources::PdfRow;
+
+#[wasm_bindgen]
+impl PdfRow {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1052, "row")
+    }
+}
+
+use crate::projected::host_resources::PdfRowGroup;
+
+#[wasm_bindgen]
+impl PdfRowGroup {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1053, "rowGroup")
+    }
+}
+
+use crate::projected::host_resources::PdfSpan;
+
+#[wasm_bindgen]
+impl PdfSpan {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1056, "span")
+    }
+}
+
+use crate::projected::host_resources::PdfStyle;
+
+#[wasm_bindgen]
+impl PdfStyle {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1057, "style")
+    }
+}
+
+use crate::projected::host_resources::PdfTable;
+
+#[wasm_bindgen]
+impl PdfTable {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1058, "table")
+    }
+}
+
+use crate::projected::media::PdfRichMedia;
+
+#[wasm_bindgen]
+impl PdfRichMedia {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1112, "richMedia")
+    }
+}
+
+use crate::projected::media::PdfSamples;
+
+#[wasm_bindgen]
+impl PdfSamples {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1121, "samples")
+    }
+}
+
+use crate::projected::page_marks::PdfRecordedHeaderFooter;
+
+#[wasm_bindgen]
+impl PdfRecordedHeaderFooter {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1142, "recordedHeaderFooter")
+    }
+}
+
+use crate::projected::spelling::PdfRichTextNode;
+
+#[wasm_bindgen]
+impl PdfRichTextNode {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1170, "richTextNode")
+    }
+}
+
+use crate::projected::spelling::PdfRichTextTree;
+
+#[wasm_bindgen]
+impl PdfRichTextTree {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1172, "richTextTree")
+    }
+}
+
+use crate::projected::builder_text::PdfBoxLine;
+
+#[wasm_bindgen]
+impl PdfBoxLine {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1191, "boxLine")
+    }
+}
+
+use crate::projected::builder_text::PdfTypesetLine;
+
+#[wasm_bindgen]
+impl PdfTypesetLine {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1192, "typesetLine")
+    }
+}
+
+use crate::projected::builder_text::PdfTextBox;
+
+#[wasm_bindgen]
+impl PdfTextBox {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1193, "textBox")
+    }
+}
+
+use crate::projected::builder_text::PdfTextFont;
+
+#[wasm_bindgen]
+impl PdfTextFont {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1194, "textFont")
+    }
+}
+
+use crate::projected::page_marks::PdfRecordedWatermark;
+
+#[wasm_bindgen]
+impl PdfRecordedWatermark {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1200, "recordedWatermark")
+    }
+}
+
 /// An object of the class that holds a live object of the facade.
 pub fn holding(object: &Object) -> Result<JsValue, JsValue> {
     match object.of {
@@ -957,6 +1452,103 @@ pub fn holding(object: &Object) -> Result<JsValue, JsValue> {
             crossing::holding::<crate::projected::artwork::PdfWeights>(object).map(JsValue::from)
         }
         835 => crossing::holding::<crate::projected::page_assembly::PdfExternalFiles>(object)
+            .map(JsValue::from),
+        855 => crossing::holding::<crate::projected::save_options::PdfAppended>(object)
+            .map(JsValue::from),
+        856 => {
+            crossing::holding::<crate::projected::page_marks::PdfArtwork>(object).map(JsValue::from)
+        }
+        860 => crossing::holding::<crate::projected::builder_text::PdfCjkFont>(object)
+            .map(JsValue::from),
+        864 => crossing::holding::<crate::projected::annotations::PdfDisplayList>(object)
+            .map(JsValue::from),
+        865 => crossing::holding::<crate::projected::forms::PdfDisplayString>(object)
+            .map(JsValue::from),
+        868 => crossing::holding::<crate::projected::forms::PdfField>(object).map(JsValue::from),
+        884 => crossing::holding::<crate::projected::host_resources::PdfHostResources>(object)
+            .map(JsValue::from),
+        888 => {
+            crossing::holding::<crate::projected::openers::PdfHtmlNode>(object).map(JsValue::from)
+        }
+        889 => {
+            crossing::holding::<crate::projected::openers::PdfHtmlReport>(object).map(JsValue::from)
+        }
+        890 => {
+            crossing::holding::<crate::projected::openers::PdfHtmlTree>(object).map(JsValue::from)
+        }
+        895 => {
+            crossing::holding::<crate::projected::openers::PdfLaidHtml>(object).map(JsValue::from)
+        }
+        911 => crossing::holding::<crate::projected::host_resources::PdfResourceProvider>(object)
+            .map(JsValue::from),
+        916 => crossing::holding::<crate::projected::annotations::PdfStandIns>(object)
+            .map(JsValue::from),
+        984 => {
+            crossing::holding::<crate::projected::actions::PdfFormTable>(object).map(JsValue::from)
+        }
+        989 => {
+            crossing::holding::<crate::projected::actions::PdfJoinedCopy>(object).map(JsValue::from)
+        }
+        992 => crossing::holding::<crate::projected::review::PdfAnnotationData>(object)
+            .map(JsValue::from),
+        1001 => crossing::holding::<crate::projected::forms::PdfFdfData>(object).map(JsValue::from),
+        1008 => {
+            crossing::holding::<crate::projected::forms::PdfFdfObject>(object).map(JsValue::from)
+        }
+        1032 => crossing::holding::<crate::projected::host_resources::PdfBlock>(object)
+            .map(JsValue::from),
+        1034 => crossing::holding::<crate::projected::host_resources::PdfCell>(object)
+            .map(JsValue::from),
+        1035 => crossing::holding::<crate::projected::host_resources::PdfColumn>(object)
+            .map(JsValue::from),
+        1036 => crossing::holding::<crate::projected::host_resources::PdfDivision>(object)
+            .map(JsValue::from),
+        1038 => crossing::holding::<crate::projected::host_resources::PdfFont>(object)
+            .map(JsValue::from),
+        1039 => crossing::holding::<crate::projected::host_resources::PdfHeldTableStream>(object)
+            .map(JsValue::from),
+        1041 => crossing::holding::<crate::projected::host_resources::PdfLayoutImage>(object)
+            .map(JsValue::from),
+        1042 => crossing::holding::<crate::projected::host_resources::PdfLayoutInline>(object)
+            .map(JsValue::from),
+        1043 => crossing::holding::<crate::projected::host_resources::PdfLayoutItem>(object)
+            .map(JsValue::from),
+        1044 => crossing::holding::<crate::projected::host_resources::PdfLayout>(object)
+            .map(JsValue::from),
+        1048 => crossing::holding::<crate::projected::host_resources::PdfList>(object)
+            .map(JsValue::from),
+        1051 => crossing::holding::<crate::projected::host_resources::PdfLayoutParagraph>(object)
+            .map(JsValue::from),
+        1052 => {
+            crossing::holding::<crate::projected::host_resources::PdfRow>(object).map(JsValue::from)
+        }
+        1053 => crossing::holding::<crate::projected::host_resources::PdfRowGroup>(object)
+            .map(JsValue::from),
+        1056 => crossing::holding::<crate::projected::host_resources::PdfSpan>(object)
+            .map(JsValue::from),
+        1057 => crossing::holding::<crate::projected::host_resources::PdfStyle>(object)
+            .map(JsValue::from),
+        1058 => crossing::holding::<crate::projected::host_resources::PdfTable>(object)
+            .map(JsValue::from),
+        1112 => {
+            crossing::holding::<crate::projected::media::PdfRichMedia>(object).map(JsValue::from)
+        }
+        1121 => crossing::holding::<crate::projected::media::PdfSamples>(object).map(JsValue::from),
+        1142 => crossing::holding::<crate::projected::page_marks::PdfRecordedHeaderFooter>(object)
+            .map(JsValue::from),
+        1170 => crossing::holding::<crate::projected::spelling::PdfRichTextNode>(object)
+            .map(JsValue::from),
+        1172 => crossing::holding::<crate::projected::spelling::PdfRichTextTree>(object)
+            .map(JsValue::from),
+        1191 => crossing::holding::<crate::projected::builder_text::PdfBoxLine>(object)
+            .map(JsValue::from),
+        1192 => crossing::holding::<crate::projected::builder_text::PdfTypesetLine>(object)
+            .map(JsValue::from),
+        1193 => crossing::holding::<crate::projected::builder_text::PdfTextBox>(object)
+            .map(JsValue::from),
+        1194 => crossing::holding::<crate::projected::builder_text::PdfTextFont>(object)
+            .map(JsValue::from),
+        1200 => crossing::holding::<crate::projected::page_marks::PdfRecordedWatermark>(object)
             .map(JsValue::from),
         _ => Err(crossing::no_class()),
     }

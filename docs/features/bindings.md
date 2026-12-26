@@ -1466,6 +1466,45 @@ What is projected:
 - 3D artwork: its views as the document states them, and its scene, of bytes by
   itself as well — nodes, meshes, materials, lights and motions — read through,
   staged by a view and drawn into a bitmap;
+- what a builder's text is set in: a variable font at an instance, a composite
+  font with the glyphs the caller laid out, each with the characters it stands
+  for, a colour font whose glyphs are drawn, a text shaped by a font file's own
+  tables (`shape`) or set in a paragraph (`typeset`), and a collection's
+  predefined characters by a font the reader has (`cjk_font`);
+- annotations: a page's, each whole with what its family has, made, changed and
+  put on a page as values, drawn again, given a look of the host's own, taken
+  out, flattened by a policy, and links by the lines of a text; pages taken in
+  out of another document; and a face for a character none of the document's
+  draws, below;
+- forms: every field with what it states, fields added, renamed, reset and
+  filled one by one or all at once, a field's own scripts, how one looks, form
+  data in XFDF and in the whole of FDF — its pages, templates, looks and
+  scripts — and the fields a flat form has places for (`form_detect`);
+- what a save takes: each of `WriteOptions`' parts with what came of it, an
+  update appended to the file it was made from, one object's patch, what
+  stands in the way of a save, and a viewer's preferences;
+- documents of other formats: HTML, Markdown and FictionBook opened, or made
+  into a builder, with what was left out, a file that stands by itself, a box of
+  HTML laid out and put on a page, and the options an open takes;
+- contents laid out on pages of their own, headers, footers, Bates numbers and
+  watermarks, each read back from a file that has them, changed and taken out;
+- a page's content, an operation at a time through a function of the host's,
+  below, cleaned, recoloured, trimmed to a rectangle, and its text turned into
+  outlines;
+- the files a document or a book names outside itself, by a function of the
+  host's, below, and a layout of the host's own paragraphs, lists, tables and
+  images (`layout_api`), a table a row at a time if it is long;
+- what a document does: its actions as data, what one comes to when it is
+  performed, what a form submits and what it takes in, and a form filled once
+  for each row of a table, each copy by itself or all in one document
+  (`form_batch`);
+- a review of a document's comments: threads with their states, filtered and in
+  an order, set out on pages as a summary, in a file of their own, and brought
+  into another version of the document;
+- rich text read, written and set, and what a dictionary of the host's does not
+  know in what is typed into a document (`spelling`);
+- media: what an annotation plays, which rendition a player has the means for, a
+  sound's samples and rich media;
 - what a reader warns of, `WarningKind` with what each arm carries, and what a
   sanitise takes away and where that stood.
 
@@ -1553,6 +1592,75 @@ in Ruby a proc or the call's block, in JavaScript a function. Python runs it
 under the interpreter's lock, and Ruby on the calling thread whatever the walk
 asks for, since no other may call into it.
 
+A content filter is one: `filter_parts` hands it each operation of the pages it
+is given as a value, and takes back what is to be done with it, a list of edits.
+
+```python
+def no_hairlines(part, step):
+    if step.operator == b"w" and step.operands and step.operands[0].value == 0:
+        return [tinker_pdf.ContentEdit("remove")]
+    return []
+
+page = tinker_pdf.FilteredPart("page", value=0)
+tinker_pdf.content_filter.filter_parts(editor, [page], False, no_hairlines)
+```
+
+**A function the engine keeps** answers for as long as anything it was handed to
+is there: `ResourceProvider.of` for the files a document names outside itself,
+and `StandIns.of` for a face where none of a document's draws a character. It is
+let go of with the last that has it, from whatever thread that is.
+
+```python
+def fetch(name):  # "beside", with a path below the folder it lies in, or "url".
+    return images.get(name.value) if name.kind == "beside" else None
+
+files = tinker_pdf.HostResources.new(tinker_pdf.ResourceProvider.of(fetch))
+builder, report = tinker_pdf.DocumentBuilder.from_html_with(page, "", box, files)
+print(files.tally(), files.refusals())
+```
+
+```c
+static TpdfValue *fetch(void *ctx, const TpdfValue *args) {
+  const TpdfResourceName *name = tpdf_value_at(args, 0);
+  const char *path = tpdf_resource_name_beside_value(name, NULL);
+  return path ? file_in(ctx, path) : NULL; /* Nothing: there is no such file. */
+}
+/* close_folder(folder) is called once, when nobody can ask it any more. */
+tpdf_resource_provider_of(fetch, folder, close_folder, &provider);
+```
+
+What it throws reaches no caller, for none may be there: it has answered nothing.
+Python and JavaScript say so where they do of anything nobody catches. A context
+that a language may not be called to let go of is let go of by
+`tpdf_host_let_go`, which sets a number the host looks at when it next may.
+
+**A value is changed by a copy of it**: an annotation begins as what
+`Annotation.square` hands out, and each language says what is different in its
+own way.
+
+```csharp
+var note = Annotation.Square((20, 20, 80, 60)) with { Contents = "Here" };
+```
+
+```python
+note = tinker_pdf.Annotation.square((20, 20, 80, 60))._replace(contents="Here")
+```
+
+```go
+note, err := tinkerpdf.AnnotationSquare([4]float64{20, 20, 80, 60})
+here := "Here"
+note.Contents = &here
+```
+
+```c
+TpdfAnnotation *note = tpdf_value_copy(read);
+tpdf_annotation_set_contents(note, "Here");
+```
+
+**What a call uses up** is used up on every surface: an editor that is handed to
+`form_batch::join` inside its `Filled` is the joined document's from then on, and
+every call on it afterwards says which one took it.
+
 Python calls the engine without holding the interpreter's lock, in both
 halves, whenever a document may be read: a source it implements is asked from
 the thread that reads, and a call that kept the lock while it waited for
@@ -1604,7 +1712,9 @@ type's name in snake case or the prefix its row gives (`DocumentEditor`
 crosses as `TpdfEditor`, its methods as `tpdf_editor_*`), a function `f` is
 `tpdf_f`, and a type is its `Tpdf` type or its methods; a wrapper has an item
 when it calls every function the C ABI crosses it by — any one, for a type —
-or, for a type the C ABI crosses alone, a function whose declaration names it.
+or, for a type the C ABI crosses alone, a function whose declaration names it,
+or where it declares a type of its name or of the one its row gives it on the C
+ABI.
 Python and JavaScript have a method when the class of its type's name has it
 — `Pdf` and the name on JavaScript, or the classes a row gives — and a
 function when the module exports it. A constant is a function of its path in
@@ -1675,7 +1785,7 @@ cargo xtask bindings-coverage
 | `Metadata` | `tpdf_document_info` | | |
 | `OutlineItem` | `tpdf_outline_item` | | |
 | `Link` | `tpdf_link_rect` | | |
-| `Action` | `tpdf_link_action` | | |
+| `Action` | `TpdfPdfAction` | `PdfAction` | `PdfAction` |
 | `Attachment` | `tpdf_attachment_name` | | |
 | `EmbeddedFile` | | `Editor.attach_file` | `PdfEditor.attach_file` |
 | `SkippedWidget` | `tpdf_fill_report_widget` | | |
@@ -1725,26 +1835,27 @@ cargo xtask bindings-coverage
 | `DocumentEditor::document` | `tpdf_editor_shared_document` | `Editor.shared_document` | `PdfEditor.sharedDocument` |
 | `GraftMap::source` | `tpdf_graft_map_shared_source` | `GraftMap.shared_source` | `PdfGraftMap.sharedSource` |
 | `fonts::BundledFonts` | `tpdf_fonts_bundled` | `fonts.bundled` | `fontsBundled` |
+| `WriteMode` | `TpdfWriteMode`, `tpdf_editor_save` | | |
+| `FromHtml` | `tpdf_builder_from_html`, `tpdf_builder_from_html_with` | `DocumentBuilder.from_html`, `DocumentBuilder.from_html_with` | `PdfBuilder.fromHtml`, `PdfBuilder.fromHtmlWith` |
+| `typeset::SetText` | `tpdf_builder_set_text`, `tpdf_builder_set_text_box` | `DocumentBuilder.set_text`, `DocumentBuilder.set_text_box` | `PdfBuilder.setText`, `PdfBuilder.setTextBox` |
+| `form_data::FdfObject::document` | `tpdf_fdf_object_shared_document` | `FdfObject.shared_document` | `PdfFdfObject.sharedDocument` |
+| `spelling::Dictionary` | `tpdf_spelling_misspelled`, `tpdf_spelling_of_page` | `spelling.misspelled`, `spelling.of_page` | `spellingMisspelled`, `spellingOfPage` |
+| `media::Asked` | `TpdfAskedAnchor`, `TpdfAskedText`, `TpdfAskedOffset`, `TpdfAskedSize`, `TpdfAskedNumber`, `TpdfAskedPart`, `TpdfAskedFlag`, `TpdfAskedTimes`, `TpdfAskedColour`, `TpdfAskedFit`, `TpdfAskedDuration`, `TpdfAskedWindow`, `TpdfAskedMonitor`, `TpdfAskedPosition`, `TpdfAskedOffscreen`, `TpdfAskedResizing`, `TpdfAskedTexts` | `AskedAnchor`, `AskedText`, `AskedOffset`, `AskedSize`, `AskedNumber`, `AskedPart`, `AskedFlag`, `AskedTimes`, `AskedColour`, `AskedFit`, `AskedDuration`, `AskedWindow`, `AskedMonitor`, `AskedPosition`, `AskedOffscreen`, `AskedResizing`, `AskedTexts` | `AskedAnchor`, `AskedText`, `AskedOffset`, `AskedSize`, `AskedNumber`, `AskedPart`, `AskedFlag`, `AskedTimes`, `AskedColour`, `AskedFit`, `AskedDuration`, `AskedWindow`, `AskedMonitor`, `AskedPosition`, `AskedOffscreen`, `AskedResizing`, `AskedTexts` |
+| `media::Chosen` | `TpdfChosenConfiguration`, `TpdfChosenView` | `ChosenConfiguration`, `ChosenView` | `ChosenConfiguration`, `ChosenView` |
+| `layout_api::Image` | `TpdfLayoutImage` | `LayoutImage` | `PdfLayoutImage` |
+| `layout_api::Inline` | `TpdfLayoutInline` | `LayoutInline` | `PdfLayoutInline` |
+| `layout_api::Item` | `TpdfLayoutItem` | `LayoutItem` | `PdfLayoutItem` |
+| `layout_api::Paragraph` | `TpdfLayoutParagraph` | `LayoutParagraph` | `PdfLayoutParagraph` |
+| `layout_api::Line` | `TpdfLayoutLine` | `LayoutLine` | `LayoutLine` |
 
 ## Owed
 
 | Step | Items | Surfaces | Why not yet |
 | --- | --- | --- | --- |
-| SU-12.3 | `PageBuilder::glyphs`, `PageBuilder::text_pieces`, `PageBuilder::text_pieces_stated`, `DocumentBuilder::add_cid_font`, `DocumentBuilder::glyph_run`, `DocumentBuilder::add_embedded_font_at`, `DocumentBuilder::add_cid_font_at`, `FontInstance::*`, `FontCoordinate::*`, `ColourGlyph`, `DocumentBuilder::add_colour_font`, `DocumentBuilder::add_colour_glyph`, `DocumentBuilder::colour_glyph_run`, `DocumentBuilder::has_colour_glyph`, `DocumentBuilder::decide_glyph_text`, `DocumentBuilder::glyph_run_stated`, `DocumentBuilder::colour_glyph_run_stated`, `Glyph`, `PieceText`, `PlacedGlyph`, `StatedGlyphs`, `TextPiece`, `colour_glyphs::*`, `shaping::*`, `DocumentBuilder::text_font`, `DocumentBuilder::simple_text_font`, `DocumentBuilder::cjk_font`, `CjkFont::*`, `CjkFontError::*`, `DocumentBuilder::draw_on`, `DocumentBuilder::glyph_readings`, `DocumentBuilder::write_stated`, `GlyphReading`, `typeset::*` | every | `glyphs` and `glyph_run` draw `Glyph`s through a composite font `add_cid_font` registers from a font program, and `text_pieces` takes them beside a simple font's codes in `TextPiece`s; `tpdf_page_builder_raw` reaches them meanwhile; the two `_at` registrations take a `FontInstance`, one arm of which carries a list of `FontCoordinate`s; `decide_glyph_text` and the two `_stated` runs are how a writer of such runs reads a glyph's text back and states a cluster that reads otherwise, the run's `StatedGlyphs` a range and a text, and `text_pieces_stated` states pieces of a line the same way, each a piece's index and its text; `typeset` is the whole call over them, a string set in fonts read from their files or, for CJK text, named by a character collection (`CjkFont`), whose `TextFont`, `Line` and `TextBox` a binding holds as handles, and the builder calls listed before it are what it draws through |
 | SU-12.5 | `PageBuilder::begin_associated_files`, `PageBuilder::end_associated_files`, `DocumentBuilder::associate_file`, `PageBuilder::associate_file`, `DocumentBuilder::add_form_with_files`, `DocumentBuilder::associate_file_with_structure`, `PageBuilder::associate_file_with_link`, `PageBuilder::with_associated_files`, `Document::associated_files_of`, `Document::structure_associated_files`, `Page::annotation_associated_files`, `Page::marked_content_associated_files`, `PageBuilder::output_intent`, `PageBuilder::link_for`, `Document::associated_files`, `Document::output_intents`, `Document::extensions`, `DeveloperExtension::*`, `DocumentBuilder::declare_extension`, `DocumentEditor::declare_extension`, `FileRelationship::*`, `MAX_ASSOCIATED_FILE_BYTES`, `MAX_OUTPUT_INTENT_BYTES`, `MarkedContentFileList`, `MarkedContentFiles`, `NewAssociatedFile::*`, `NewOutputIntent::*`, `OutputIntent`, `Page::associated_files`, `Page::output_intents` | every | each takes or returns a `NewAssociatedFile`, an `AssociatedFile` list, a `NewOutputIntent` or a `DeveloperExtension`, a shape of its own |
 | SU-12.5 | `PageBuilder::link` | JavaScript | the C ABI, its wrappers and Python carry it; JavaScript links to a page, a view or a URI by calls of its own |
 | SU-12.6 | `DocumentBuilder::finish_reporting`, `EmbeddedWhole::*`, `DocumentBuilder::stream_to`, `DocumentBuilder::sink_error`, `StreamedBuilder::*`, `SinkRefusal::*`, `DocumentBuilder::dangling_destinations`, `DocumentBuilder::archival`, `DocumentBuilder::profile`, `DocumentBuilder::refusals`, `DocumentBuilder::archival_refusal`, `DocumentBuilder::finish_archival`, `ArchivalLevel::*`, `ArchivalPart::*`, `ArchivalProfile`, `ArchivalRefusal::*`, `SubsetRefusal` | every | the archival builder takes an `ArchivalProfile` and refuses with `ArchivalRefusal`s, the reporting finish hands back a list of `EmbeddedWhole`s, and a streamed document's sink is a call the host is made for each piece of the file |
-| SU-12.7 | `DocumentEditor::import_page`, `DocumentEditor::keep_pages`, `DocumentEditor::part_page`, `DocumentEditor::flatten_annotations`, `DocumentEditor::add_annotation`, `DocumentEditor::add_uri_link`, `DocumentEditor::link_regions`, `Page::annotation_list`, `AnnotationList::*`, `AnnotationPayload::*`, `AnnotationKind::*`, `MAX_ANNOTATION_BYTES`, `Page::annotations`, `DocumentEditor::add_image_stamp`, `DocumentEditor::add_popup_window`, `DocumentEditor::add_drawn`, `DocumentEditor::set_stand_ins`, `StandIn`, `StandInAsked`, `StandIns`, `BlendMode::from_name`, `DocumentEditor::add_annotation_stated`, `DocumentEditor::text_version`, `annotate::*`, `Annotation::*`, `Border::*`, `DocumentEditor::update_annotation`, `DocumentEditor::annotation_object`, `DocumentEditor::remove_annotation`, `DocumentEditor::unfit_tie`, `DocumentEditor::unfit_change`, `DocumentEditor::tie`, `DocumentEditor::set_link_target`, `DocumentEditor::has_named_destination`, `DocumentEditor::refresh_annotations`, `DocumentEditor::redraw_annotation`, `DocumentEditor::set_annotation_appearance`, `DocumentEditor::set_annotation_drawing`, `DocumentEditor::remove_annotation_appearance`, `AppearanceKind::*`, `DocumentEditor::remove_annotations`, `Page::annotations_from`, `DocumentEditor::leave_files`, `DocumentEditor::flatten`, `FlattenPolicy::*`, `FlattenUsage`, `Flattened`, `KeptAnnotation`, `WhyKept`, `DocumentEditor::page_of_annotation` | every | a second document, a slice of indices, an annotation `Dict`, faces asked for by a call back, a display list an annotation is shown by, and the payload of every 12.5.6 family |
-| SU-12.8 | `DocumentEditor::reset_form`, `DocumentEditor::set_field_values`, `DocumentEditor::set_calculated_values`, `AddFieldError`, `Document::calculation_order`, `Document::form_fields`, `DocumentEditor::add_field`, `DocumentEditor::add_fields`, `AddFieldRejection`, `DocumentEditor::unique_field_name`, `DocumentEditor::fields_within`, `DocumentEditor::recalculate_under`, `DocumentEditor::set_field_value`, `Field::*`, `FieldKind`, `FieldValue::*`, `NewField::*`, `NewFieldKind`, `FieldLook::*`, `FieldBorder::*`, `FieldBorderStyle`, `ButtonFace::*`, `CaptionPlace::*`, `ChoiceOption::*`, `field_flags::*`, `DocumentEditor::select_options`, `DocumentEditor::fill_rich_text`, `Document::field_look`, `Document::button_face`, `DocumentEditor::field_look`, `DocumentEditor::button_face`, `form_data::FieldData`, `form_data::FormData::from_fields`, `form_data::FormDataError`, `form_data::FormDataWarning`, `form_data::MAX_FORM_DATA_BYTES`, `form_data::XFDF_NAMESPACE`, `form_data::apply`, `form_data::read_fdf`, `form_data::read_xfdf`, `Keystroke::*`, `DisplayString::*`, `FieldScripts::*` | every | each takes or returns a list of values or skipped widgets, and the script values a field and its events carry go with them; a look is a struct of colours, each a list of one, three or four numbers, and a push button's face an enum over a text and an object |
-| SU-12.8 | `form_data::FdfFile::*`, `form_data::FdfMatch`, `form_data::FdfField::*`, `form_data::FdfOption::*`, `form_data::ButtonLooks::*`, `form_data::FdfScripts::*`, `form_data::FdfNamedFile::*`, `form_data::FdfData::*`, `form_data::FdfObject::*`, `form_data::AppliedFdf::*`, `form_data::FdfRejection`, `form_data::UnfitEntry::*`, `form_data::FdfEntry`, `form_data::FdfPage::*`, `form_data::FdfTemplate::*`, `form_data::FdfNamedPage::*`, `form_data::AddedPage::*`, `form_data::AddedTemplate::*`, `form_data::UnplacedPage::*`, `form_data::PagePlace`, `form_data::PageError`, `FieldEvent::*`, `FlagChange::*`, `IconFit::*` | every | a whole FDF file is lists of fields, of options, of files and of pages, each with parts that may not be there, an enum over a value and two masks, and objects of the file that a field is given |
-| SU-12.8 | `form_detect::*`, `Page::detected_fields` | every | the places of a flat form are a list of structs, each with a kind one arm of which carries a number and a rectangle, and its warnings are an enum |
-| SU-12.8 | `DocumentEditor::fields` | C ABI, .NET, Go, Ruby, Java, JavaScript | Python carries it |
-| SU-12.8 | `DocumentEditor::formatted_value`, `DocumentEditor::keystroke`, `DocumentEditor::recalculate`, `Recalculation` | .NET, Python, JavaScript | the C ABI, Go, Ruby and Java carry them |
-| SU-12.8 | `RadioButton` | Python | the C ABI, its wrappers and JavaScript carry it |
-| SU-12.8 | `WidgetDefect` | Python, JavaScript | the C ABI and its wrappers carry it |
-| SU-12.9 | `DocumentEditor::check_save`, `DocumentEditor::check_decrypt`, `DocumentEditor::note_encrypted_source`, `DocumentBuilder::holds_encrypted`, `SaveRefusal::*`, `DocumentEditor::set_viewer_preferences`, `AppendError`, `AppendOptions`, `Appended::*`, `Document::viewer_preferences`, `DocumentEditor::save_update`, `Duplex`, `EnforcedPreference`, `NonFullScreenPageMode`, `PrintScaling`, `ReadingDirection`, `SaveOptions::metric_matching`, `Saved::filters`, `SubsetOutcome::*`, `ViewerPreferences::*`, `write::*`, `Patch::*`, `PatchFallback::*`, `SaveOptions::stats`, `Saved::stats` | every | each is a question asked before a write, answered by an enum one arm of which carries SU-12.27's `Permissions`; `Appended::patch` hands back a `Patch` over a render's options, a save's embedding of the faces a page was drawn with asks as the document does whether one is metric-matched, and a save's options and report carry its counted work; a save through the C ABI or a binding writes what it is asked to meanwhile |
-| SU-12.9 | `WriteMode` | .NET, Go, Ruby, Java, Python, JavaScript | the C ABI carries them as `TpdfEncryption` and `TpdfWriteMode`, which no call of the others names |
-| SU-12.12 | `DocumentEditor::stamp`, `DocumentEditor::add_resource`, `DocumentEditor::add_form`, `DocumentEditor::import_page_as_form`, `DocumentEditor::import_pages_as_forms`, `DocumentEditor::stamp_marked`, `DocumentEditor::page_forms`, `DocumentEditor::restamp`, `DocumentEditor::unstamp`, `DocumentEditor::delete_unreached`, `PageForm`, `Stamps::*`, `Artwork::*`, `DocumentBuilder::add_placed_page`, `Page::images`, `PageImage::*`, `ImagePath`, `FormXObject`, `ImageMask`, `ImageSpace::*`, `Page::images_counted`, `ImageOpacity::*`, `Page::image_file`, `Page::image_files`, `ImageFile::*`, `ImageFileKind::*`, `ImageFileRefusal::*`, `NotCarried::*`, `Document::image_samples`, `ImageSamples::*`, `DocumentEditor::add_image`, `DocumentEditor::import_shown_pages`, `DocumentBuilder::clear_placed_pages` | every | a `StampPlacement` and a form reference, a `PageImage` with its samples, masks and placements, counted or not, and one image's samples in its own space |
+| SU-12.12 | `DocumentEditor::stamp`, `DocumentEditor::add_resource`, `DocumentEditor::add_form`, `DocumentEditor::import_page_as_form`, `DocumentEditor::import_pages_as_forms`, `DocumentEditor::stamp_marked`, `DocumentEditor::page_forms`, `DocumentEditor::restamp`, `DocumentEditor::unstamp`, `DocumentEditor::delete_unreached`, `PageForm`, `Stamps::*`, `DocumentBuilder::add_placed_page`, `Page::images`, `PageImage::*`, `ImagePath`, `FormXObject`, `ImageMask`, `ImageSpace::*`, `Page::images_counted`, `ImageOpacity::*`, `Page::image_file`, `Page::image_files`, `ImageFile::*`, `ImageFileKind::*`, `ImageFileRefusal::*`, `NotCarried::*`, `Document::image_samples`, `ImageSamples::*`, `DocumentEditor::add_image`, `DocumentEditor::import_shown_pages`, `DocumentBuilder::clear_placed_pages` | every | a `StampPlacement` and a form reference, a `PageImage` with its samples, masks and placements, counted or not, and one image's samples in its own space |
 | SU-12.13 | `Tag::table`, `Tag::list`, `ListAttributes::*`, `ListNumbering::*`, `Tag::namespace`, `Tag::namespace_attribute`, `NamespaceAttributes::*`, `Tag::associated_file`, `PageBuilder::continue_at`, `DocumentBuilder::map_role_in`, `DocumentBuilder::add_namespace`, `DocumentBuilder::duplicate_element_ids`, `DocumentBuilder::end_elements`, `LayoutWritingMode::*`, `MATHML_NAMESPACE`, `NamespaceId`, `PDF_1_7_NAMESPACE`, `PDF_2_0_NAMESPACE`, `PageBuilder::begin_stated`, `PageBuilder::end_stated`, `PageBuilder::tagged`, `PageBuilder::tagged_keyed`, `PageBuilder::tagged_with`, `TableAttributes::*`, `TableScope::*`, `Tag::actual_text`, `Tag::alt`, `Tag::expansion`, `Tag::id`, `Tag::keyed`, `Tag::kind`, `Tag::lang`, `Tag::title`, `Tag::unlinked`, `Tag::writing_mode`, `is_language_tag`, `is_standard_namespace` | every | `TableAttributes` with its header lists and spans, a `NamespaceId` handle, a `NewAssociatedFile`, a list of identifiers, a range of keys (`PageBuilder::tagged` **is** projected, as the `open_tag` and `close_tag` pair) |
 | SU-12.13 | `Tag::keep_empty` | Python | the C ABI, its wrappers and JavaScript carry it |
 | SU-12.14 | `Signature::contents`, `Signature::signed_at`, `Signature::contact`, `Signature::filter`, `Signature::warnings` | C ABI, .NET, Go, Ruby, Java | raw bytes, a date and a list of warnings rather than another string or enum; Python and JavaScript carry them |
@@ -1755,20 +1866,11 @@ cargo xtask bindings-coverage
 | SU-12.15 | `DocumentEditor::save_timestamped`, `Timestamper::*`, `TimestampRequest::*`, `DocumentEditor::add_validation_data`, `ValidationData::*`, `Document::security_store`, `SecurityStore::*`, `SecurityStoreWarning::*`, `TimestampVerdict::*`, `Signature::validation_key`, `Stamped`, `ValidationEntry` | every | `Timestamper` is a host callback, which SG-09.4's machinery carries; the rest are lists of DER blobs, a store of references and a per-token verdict |
 | SU-12.16 | `Document::authenticate_with_recipient`, `PublicKeyEncryption::*`, `EntropySource::*`, `DocumentEditor::save_sealed`, `CosDocument::authenticate_with_recipient`, `PubSecError`, `Recipient`, `SealError` | every | the recipient callback SU-12.2 designs, and the entropy callback SG-09.4's machinery carries |
 | SU-12.17 | `SigningTarget::NewVisibleField`, `SignatureAppearance::*`, `SignatureImage`, `SigningTarget` | every | over SG-09's signing routes |
-| SU-12.18 | `Document::open_with`, `Document::sniff`, `FromHtml::*`, `Document::open_markdown`, `fb2::*`, `HtmlBox::*`, `HtmlBoxError`, `HtmlError`, `HtmlReport::*`, `HtmlTree::*`, `HtmlNode`, `HtmlTreeError`, `LaidElement::*`, `LaidHtml::*`, `OpenOptions::*`, `PageBox::*`, `Standalone`, `markdown::*`, `standalone::*`, `Document::open_streaming_with` | every | each opener takes options or a host of its own |
-| SU-12.19 | `Page::to_svg`, `DisplayList::to_svg`, `SvgOptions::*`, `Svg::*`, `SvgWarning::*`, `Rasterised::*`, `Page::display_list`, `Page::display_list_for`, `Page::display_list_with`, `DisplayList::*`, `Page::render_progressively`, `ProgressiveRender::*`, `Progress::*`, `ImageRecoding::*`, `ImageOutcome::*`, `ImageReport::*`, `JpegTables::*`, `JpegPreset::*`, `MAX_SVG_BYTES`, `Page::vector_data`, `VectorOptions::*`, `VectorPage::*`, `PathItem::*`, `Paint::*`, `ItemKind::*`, `VectorScope::*`, `VectorWarning::*`, `MAX_VECTOR_BYTES`, `Drawing::*`, `DRAWING_PADDING`, `FRAME_SHARE`, `LineCap::*`, `LineJoin::*`, `ColorFamily::*`, `GroupSpace::*` | every | an SVG with its warnings, a retained page as a handle, the recoding policy's codecs, and a page's vector items with their scopes, each a list of structs and enums |
+| SU-12.19 | `Page::to_svg`, `DisplayList::to_svg`, `SvgOptions::*`, `Svg::*`, `SvgWarning::*`, `Rasterised::*`, `Page::display_list_for`, `Page::display_list_with`, `DisplayList::*`, `Page::render_progressively`, `ProgressiveRender::*`, `Progress::*`, `ImageRecoding::*`, `ImageOutcome::*`, `ImageReport::*`, `JpegTables::*`, `JpegPreset::*`, `MAX_SVG_BYTES`, `Page::vector_data`, `VectorOptions::*`, `VectorPage::*`, `PathItem::*`, `ItemKind::*`, `VectorScope::*`, `VectorWarning::*`, `MAX_VECTOR_BYTES`, `Drawing::*`, `DRAWING_PADDING`, `FRAME_SHARE`, `LineCap::*`, `LineJoin::*`, `ColorFamily::*`, `GroupSpace::*` | every | an SVG with its warnings, a retained page as a handle, the recoding policy's codecs, and a page's vector items with their scopes, each a list of structs and enums |
 | SU-12.20 | `Document::validate_pdfa`, `Document::validate_pdfua`, `Document::validate_pdfx`, `PdfAVerdict::*`, `PdfACoverage::*`, `PdfARuleGroup::*`, `PdfUaVerdict::*`, `PdfUaCoverage::*`, `PdfUaAbstention::*`, `PdfUaAbstentionClass::*`, `PdfUaGap::*`, `PdfUaPart::*`, `PdfXVerdict::*`, `PdfXCoverage::*`, `PdfXAbstention::*`, `PdfXAbstentionClass::*`, `PdfXClaim::*`, `PdfXFlavour::*`, `PdfXGap::*`, `ConformanceFinding::*`, `Clause`, `Document::validate_pdfa_with`, `Document::validate_pdfua_with`, `Document::validate_pdfx_with`, `FindingKind`, `Flavour`, `Level::*`, `PDFA_STAGED`, `PDFUA_STAGED`, `PDFUA_UNDECIDABLE`, `PDFX_STAGED`, `PDFX_UNREAD`, `Part::*`, `StagedRule`, `Document::validate_pdfa_counted`, `Document::validate_pdfua_counted`, `Document::validate_pdfx_counted` | every | a verdict with its findings and abstentions, each with enums of its own |
-| SU-12.21 | `redact::*`, `TextPage::search`, `TextPage::search_with`, `SearchOptions::*`, `TextPage::folded_lines`, `FoldedLine::*`, `TextLine::span_quad`, `Document::search`, `DocumentSearch::*`, `DocumentSearchOptions::*`, `SearchHit::*`, `HitPlace::*`, `PageQuads::*`, `SearchPosition::*`, `SearchSources::*`, `AnnotationText::*`, `AttachmentText::*`, `Unsearched::*`, `UnsearchedReason::*`, `HIT_CONTEXT`, `MAX_ATTACHMENT_DEPTH`, `MAX_ATTACHMENT_BYTES`, `MAX_SEARCHED_ATTACHMENTS`, `TextPage::search_counted`, `SearchPattern::*`, `PatternError::*`, `PatternErrorKind`, `Syntax`, `ClassMember`, `Shorthand`, `Assertion`, `MAX_PATTERN_BYTES`, `MAX_PATTERN_NESTING`, `MAX_PATTERN_REPETITION`, `Page::detected_links`, `DetectedLink::*`, `DetectedLinkKind`, `MAX_PATTERN_STATES`, `TextIndex::*`, `IndexOptions::*`, `IndexError::*`, `DocumentId::*`, `Posting::*`, `IndexedWord::*`, `MAX_DOCUMENT_WORDS`, `create_links`, `LinkOutcome::*`, `Query::*`, `QueryError::*`, `IndexHit::*`, `HitWord::*`, `MAX_PROXIMITY`, `MAX_EDIT_DISTANCE`, `TextPage::search_pattern`, `TextPage::search_pattern_counted` | every | redaction's areas and report, and search's options and quads; a document search's cursor, which a binding steps as an iterator, its hits' places and positions, and what it could not read; a search pattern, parsed once into a handle, its refusal a status with its offset, its syntax tree, recursive, a value of its own, and its hits in a line a list of byte ranges; a page's detected links, a list of structs each with its quads, and what writing them did, an enum a link; a text index, a handle built a document at a time, its refusal a status, and its postings and words lists of structs; a query, a recursive tree of values, its refusal a status, and its hits a list of structs each with its words |
+| SU-12.21 | `redact::*`, `TextPage::search`, `TextPage::search_with`, `SearchOptions::*`, `TextPage::folded_lines`, `FoldedLine::*`, `TextLine::span_quad`, `Document::search`, `DocumentSearch::*`, `DocumentSearchOptions::*`, `SearchHit::*`, `HitPlace::*`, `PageQuads::*`, `SearchPosition::*`, `SearchSources::*`, `AttachmentText::*`, `Unsearched::*`, `UnsearchedReason::*`, `HIT_CONTEXT`, `MAX_ATTACHMENT_DEPTH`, `MAX_ATTACHMENT_BYTES`, `MAX_SEARCHED_ATTACHMENTS`, `TextPage::search_counted`, `SearchPattern::*`, `PatternError::*`, `PatternErrorKind`, `Syntax`, `ClassMember`, `Shorthand`, `Assertion`, `MAX_PATTERN_BYTES`, `MAX_PATTERN_NESTING`, `MAX_PATTERN_REPETITION`, `Page::detected_links`, `DetectedLink::*`, `DetectedLinkKind`, `MAX_PATTERN_STATES`, `TextIndex::*`, `IndexOptions::*`, `IndexError::*`, `DocumentId::*`, `Posting::*`, `IndexedWord::*`, `MAX_DOCUMENT_WORDS`, `create_links`, `LinkOutcome::*`, `Query::*`, `QueryError::*`, `IndexHit::*`, `HitWord::*`, `MAX_PROXIMITY`, `MAX_EDIT_DISTANCE`, `TextPage::search_pattern`, `TextPage::search_pattern_counted` | every | redaction's areas and report, and search's options and quads; a document search's cursor, which a binding steps as an iterator, its hits' places and positions, and what it could not read; a search pattern, parsed once into a handle, its refusal a status with its offset, its syntax tree, recursive, a value of its own, and its hits in a line a list of byte ranges; a page's detected links, a list of structs each with its quads, and what writing them did, an enum a link; a text index, a handle built a document at a time, its refusal a status, and its postings and words lists of structs; a query, a recursive tree of values, its refusal a status, and its hits a list of structs each with its words |
 | SU-12.23 | `Page::render_form`, `Page::render_annotation`, `Page::render_annotation_appearance`, `Page::annotation_text`, `RenderPartError::*`, `NotDrawn::*`, `Document::layers`, `Document::layers_in`, `OptionalGroup::*`, `Document::layer_configurations`, `LayerConfiguration::*`, `Document::layer_tree`, `LayerTree::*`, `LayerNode::*`, `SubsetReport::*`, `subset::*` | every | the part renders' refusals and an annotation's text, which shares them, the layer listings and tree, and the subset report |
 | SU-12.50 | `barcode::*` | every | a symbol is a struct of its bars, its clear space and its lines of text, made by an encoder a symbology and drawn on a page being built in a style of plain numbers and an optional font, and what its data breaks is an enum with a payload |
-| SU-12.56 | `toc::*`, `pagination::*`, `bates::*`, `watermark::*`, `DocumentEditor::import_pages`, `DocumentEditor::shift_page_labels` | every | contents are laid by a struct of styles, a heading and margins over a font the caller holds, and answer with the pages they came to |
-| SU-12.62 | `content_filter::*`, `clean::*`, `outline_text::*`, `recolour::*`, `trim::*` | every | a filter is a trait a host implements, handed each operator with its operands, a list of tokens, and the graphics state it runs in; a cleaning is a struct of options answered by one of lists of objects and counts; a conversion of text takes a host's font provider among its options and answers with objects, counts and a list of where text stays, each with a reason; a recolouring answers one device space with the same, and a trimming a rectangle and a font provider |
-| SU-12.64 | `form_actions::*`, `Action::subtype`, `Document::actions_of`, `Document::action_chain`, `DocumentEditor::perform`, `DocumentEditor::reset_fields`, `form_batch::*` | every | an action's arm holds what its type says, enums with payloads, lists of fields, annotations and layers, and numbers that may not be there; what one sends is a URL, a method, bytes and a list, made with a callback that reads a file, and what one takes in leaves lists of fields, names, refusals and warnings; a table is rows of values of each kind, a batch an iterator over editors, and an export's format and its refusals enums |
-| SU-12.65 | `epub::ocf::Ocf::host`, `epub::ocf::Ocf::with_host`, `HostResources::*`, `ResourceName::*`, `ResourceProvider`, `epub::route_with`, `SaveOptions::external`, `Saved::external`, `DocumentEditor::external_streams`, `DocumentEditor::external_specification`, `DocumentEditor::check_internalise`, `DocumentEditor::internalise_stream`, `layout_api::*` | every | a provider is a trait a host implements, handed each name, an enum over a text, and answering with bytes or nothing; the adaptor over it counts what came of them and lists what was refused, each a name with an enum one arm of which has no payload; a save asked for the streams in other files takes the same provider and answers with two lists, each stream with a file or a reason that are enums with payloads; a layout made in code is values put in one another, each with a style of declarations, and answers with a builder or with HTML laid out in a box, and a table of one that is given its rows one at a time borrows the builder it writes to until it ends |
-| SU-12.69 | `review::*` | every | a review is a list whose rows each hold an annotation with the payload of its family, a list of the subordinates of its group and one of the changes of its state, each with a user, a state and a date that may be missing; a filter is a structure of lists, some empty, with an order that is a list of its own; and a summary is two styles with their fonts, a filter, an order, sizes and lists of names, answered by a range of pages, two counts and a list of characters, or by an enum with payloads; and what became of the comments brought into another version is a list whose rows each hold a comment and an enum with payloads |
-| SU-12.69 | `form_data::AnnotationData::*`, `form_data::AnnotationExport`, `form_data::AnnotationImport`, `form_data::AnnotationRefusal`, `form_data::ExchangedAnnotation`, `form_data::ExportedAnnotations`, `form_data::ImportOutcome`, `form_data::ImportedAnnotation`, `form_data::KnownAnnotations`, `form_data::RefusedAnnotation`, `form_data::export_annotations`, `form_data::import_annotations`, `form_data::read_fdf_annotations`, `form_data::read_fdf_annotations_with_password` | every | the annotations of a file of form data are a handle whose rows each hold a page, an annotation with the payload of its family and the name of what it answers; the places that are exported, and those that a revision has of what is gone, are lists of numbers by pages; the pages that a file's go to are pairs of numbers, or none; and what became of each is a row with an enum one arm of which carries another, a page, a reference and a name that may be missing |
-| SU-12.75 | `rich_text::*`, `spelling::*` | every | a rich text is a tree whose elements each have a name, attributes and a style with a list of families, and its warnings, like the faults of a look that is drawn from one, are enums with payloads; a dictionary is a trait a host implements, asked for each word with its language, and what it does not know is a list of texts, each with a place that is an enum with payloads and a list of ranges |
-| SU-12.76 | `media::*`, `Page::media`, `Document::media`, `Document::rendition`, `Document::renditions`, `Document::sound` | every | what an annotation plays is an enum with payloads, and a rendition a tree of choices whose media are structs of enums with payloads, lists of players and lists of texts by their language, each value that is asked for with whether it must be honoured; which medium is to be played is found by a callback; a sound is a struct whose samples are an array, and whose file a host is asked for; and rich media are lists of files, of configurations with lists of instances, and of views |
 
 ## Refused by name
 
@@ -1783,8 +1885,12 @@ cargo xtask bindings-coverage
 | A security handler the engine lacks | `TpdfStatus::UnsupportedHandler` | public-key encryption is absent | [encryption](encryption.md) |
 | Streaming in Ruby over a source Ruby implements | `TinkerPdf::Document.open_streaming` takes the facade's own sources alone | `tpdf_byte_source_new` takes its vtable **by value**, and Fiddle passes no struct by value; and the engine calls `read` from whatever thread is working, where a Ruby block would run without the GVL. A by-pointer variant on the C ABI would answer the first and not the second | [opening](opening.md), [ROADMAP](../ROADMAP.md) SU-13.3 |
 | A name's number: `Name::*`, `CosDocument::intern`, `CosDocument::name_bytes` and `DocumentEditor::intern` | a name is its bytes, wherever one stands | a `Name` (7.3.5) is a number of one document's own table, which says nothing outside it; the call a name is handed to finds or makes its number itself | [design/bindings-write.md](../design/bindings-write.md), *Values* |
-| A place to change a value in: `Dict::values_mut`, `TextPage::blocks_mut` and `three_d::scene::Palette::find_mut` | `Dict` hands its entries over and is made of them, and so does a `TextPage` its blocks; what a picture has a node of a scene be otherwise is a `NodeOverride` of its `Shot` | a value crosses as a copy, so a host changes its own and hands it back | [design/bindings-write.md](../design/bindings-write.md), *Values* |
+| A place to change a value in: `Dict::values_mut`, `TextPage::blocks_mut`, `three_d::scene::Palette::find_mut`, and of an annotation `Annotation::callout_mut`, `Annotation::endings_mut`, `Annotation::open_mut`, `Annotation::path_mut`, `Annotation::quads_mut`, `Annotation::strokes_mut` and `Annotation::vertices_mut` | `Dict` hands its entries over and is made of them, and so does a `TextPage` its blocks; what a picture has a node of a scene be otherwise is a `NodeOverride` of its `Shot` | a value crosses as a copy, so a host changes its own and hands it back | [design/bindings-write.md](../design/bindings-write.md), *Values* |
 | A visitor of a page's model: `TextWalker`, `Walk` and `TextModel::walk` | `Page::text_model` and `Document::text_model` hand the model over whole, and `TextSpan::of` cuts a line into spans as the walk does | a visitor is asked at each node, down to a character, and what it is asked about is the language's own data already, which a loop goes through without a call | [content and text](content-and-text.md) |
+| A filter that is lent what it goes through: `content_filter::ContentFilter`, the page and the stream it is run over, `content_filter::page` and `content_filter::Pass::*`, and what it is handed, `content_filter::ContentOperation::*`, `content_filter::ContentState::*`, `content_filter::ContentEdits::*` and `content_filter::Place::*` | `content_filter::filter_parts` calls a function of the host's with each operation, a `ContentStep`, and takes back what it would have done to it, a list of `ContentEdit`s | an operation borrows the content it stands in, for one call, and its edits write into it | [page objects](page-objects.md), [design/bindings-write.md](../design/bindings-write.md), *Closures* |
+| A table that borrows its document: `layout_api::Layout::stream_table`, `layout_api::Layout::stream_table_with` and `layout_api::TableStream::*` | `layout_api::HeldTableStream` has the document while its rows are written, and hands it back | what a host holds from one call to the next borrows from nothing | [creation](creation.md) |
+| An element of a box that is laid out: `LaidHtml::elements` and `LaidElement::*` | `LaidHtml::placed` is all of them as a list, each a `PlacedElement` | one borrows the box, and is read a call at a time where a list is one crossing | [creation](creation.md) |
+| What a form is sent by, in a struct with a closure: `form_actions::Sender` and `form_actions::submission` | `form_actions::submission_by` takes each part as an argument, the closure that reads a file a function of the host's | a function stands in a call's arguments, and in no value | [forms](forms.md) |
 | A size asked for in advance: `Dict::with_capacity` | `Dict::new` makes one of any size | a dictionary a host builds is the language's own list, which the facade's is made of in one call | [design/bindings-write.md](../design/bindings-write.md), *Values a host builds* |
 | Swift beyond its core | the core only, no parity program, not in `bindings-parity` | never compiled; widening unverified source would only widen what nobody has run | [ROADMAP.md](../ROADMAP.md) |
 | Published packages | `pip install` / `npm install` / `dotnet add package` do not work, and Go, Ruby, Java and Swift have no package at all | `release.yml` publishes the wheels, the npm package and the NuGet package only on the owner's merge of `develop` into `main` at a workspace version with no `v<version>` tag; the Go, Ruby, Java and Swift bindings have no packaging | [ROADMAP.md](../ROADMAP.md) |
@@ -1807,6 +1913,16 @@ cargo xtask bindings-coverage
   document, a null array, a null root and a root that is not UTF-8, each
   naming what it refused, with the page still drawn through the provider
   installed before. Neither reads the machine's fonts.
+- `crates/tinker-pdf-ffi/tests/host_functions.rs` holds a function of the
+  host's: one called for its call on every thread that works for it, with its
+  context; one that is kept, let go of once, with the last object that has it or
+  by the call that is refused; and one whose answer is of another kind. Beside
+  them a value copied with the objects in it or not at all, and an editor that a
+  value took, which every call refuses until it is taken out again. The smoke
+  programs of the wrappers and of Python, and `projected_parity.mjs`, hold the
+  same in their own language: that what a call's function throws comes out of the
+  call, that what a kept one throws does not, and that nothing has the function
+  once its last holder is closed.
 - **The write surface is pinned by the same equality with the facade** that
   the signature surface is, and for the same reason: it is what makes it a
   projection rather than a second writer. The fill-and-save script and the

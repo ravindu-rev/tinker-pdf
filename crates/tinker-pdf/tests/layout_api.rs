@@ -24,9 +24,9 @@ use tinker_pdf::epub::read::{Resources, Unavailable};
 use tinker_pdf::epub::xhtml::MarkupDefect;
 use tinker_pdf::epub::Limits;
 use tinker_pdf::layout_api::{
-    Align, Block, Break, Cell, Column, Division, Edges, Font, Hyphens, Image, Inline, Item, Layout,
-    LayoutError, Length, Line, List, Marker, Paragraph, Row, RowGroup, Rule, Side, Span, Style,
-    Table, VerticalAlign,
+    Align, Block, Break, Cell, Column, Division, Edges, Font, HeldTableStream, Hyphens, Image,
+    Inline, Item, Layout, LayoutError, Length, Line, List, Marker, NotStreamed, Paragraph, Row,
+    RowGroup, Rule, Side, Span, Style, Table, VerticalAlign,
 };
 use tinker_pdf::{
     Action, ArchiveWarning, Color, Destination, Document, DocumentBuilder, FromHtml, HtmlBox,
@@ -1740,6 +1740,72 @@ fn a_table_given_its_rows_one_at_a_time_is_the_whole_one() {
         (title(&streamed), title(&whole)),
         (Some("Every line".to_owned()), Some("Every line".to_owned()))
     );
+}
+
+/// **A stream that has its builder for its own writes what one that is lent it does**, one
+/// table after another, and says so where a row comes before a table or after its end. It may
+/// go from thread to thread, as what a host in another language holds does.
+#[test]
+fn a_stream_that_has_its_builder_writes_the_same() {
+    fn apart<T: Send + Sync>(one: T) -> T {
+        one
+    }
+    let row = |number: usize| Row::new([number.to_string(), format!("line {number}")]);
+    let head = |name: &str| Layout::new().add(Paragraph::heading(1, name));
+    let table = || Table::new().header(Row::new(["No.", "What"]));
+    let page = PageBox::new(220.0, 160.0).with_margin(12.0);
+    let kept = |rows: std::ops::Range<usize>| {
+        RowGroup::new(rows.map(row)).style(Style::new().keep_together())
+    };
+
+    let mut builder = DocumentBuilder::new();
+    let mut pages = Vec::new();
+    for name in ["One", "Two"] {
+        let mut stream = head(name)
+            .stream_table(table(), page, &mut builder)
+            .expect("begun");
+        stream.rows((0..30).map(row)).expect("rows");
+        stream.group(kept(30..34)).expect("rows");
+        stream
+            .begin_group(RowGroup::new([]))
+            .expect("nothing in it");
+        stream.row(row(34)).expect("a row");
+        stream.end_group();
+        stream.below(Paragraph::new("under it")).expect("under it");
+        pages.push(stream.finish().expect("laid out").pages());
+    }
+    let lent = authored("tables of a builder that is lent", builder.finish());
+
+    let mut stream = apart(HeldTableStream::new(DocumentBuilder::new()));
+    let unbegun = |refused: Result<(), LayoutError>| match refused {
+        Err(LayoutError::Table { why, .. }) => assert_eq!(why, NotStreamed::NotBegun),
+        other => panic!("{other:?}"),
+    };
+    let mut held = Vec::new();
+    for name in ["One", "Two"] {
+        unbegun(stream.row(row(0)));
+        unbegun(stream.rows([row(0)]));
+        unbegun(stream.group(kept(0..1)));
+        unbegun(stream.begin_group(RowGroup::new([])));
+        unbegun(stream.below("nothing is over it"));
+        unbegun(stream.finish().map(|_| ()));
+        stream.begin(head(name), table(), page).expect("begun");
+        stream.rows((0..30).map(row)).expect("rows");
+        stream.group(kept(30..34)).expect("rows");
+        stream
+            .begin_group(RowGroup::new([]))
+            .expect("nothing in it");
+        stream.row(row(34)).expect("a row");
+        stream.end_group();
+        stream.below(Paragraph::new("under it")).expect("under it");
+        held.push(stream.finish().expect("laid out").pages());
+    }
+    let own = authored(
+        "tables of a builder that is held",
+        stream.into_builder().finish(),
+    );
+    assert_eq!(held, pages);
+    assert!(own.cos().bytes() == lent.cos().bytes(), "another document");
 }
 
 /// A table of `rows` rows, streamed to where nothing is kept of it: how many pages it is on,

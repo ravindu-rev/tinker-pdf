@@ -80,7 +80,7 @@ pub struct AddedPage {
 
 /// A template that is on a page which a document has got of an FDF file
 /// ([`FdfPage::templates`](super::FdfPage::templates)).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct AddedTemplate {
     /// Its place among the templates that the file has for the page.

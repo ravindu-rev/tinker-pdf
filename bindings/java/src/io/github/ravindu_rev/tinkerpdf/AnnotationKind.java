@@ -299,4 +299,44 @@ public sealed interface AnnotationKind extends Value {
             default -> throw BlockReader.unknown("AnnotationKind", arm);
         };
     }
+
+    /** The <code>/Subtype</code> name, as a file would spell it. */
+    default String asName() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeAnnotations.tpdf_annotation_kind_as_name, call.value(this::write), out, outLength);
+            return Native.takeText(out, outLength);
+        }
+    }
+
+    /**
+     * The subtype a file spells <code>name</code>, which <code>Self::as_name</code> gives back:
+     * ISO 32000-1 Table 169's, ISO 32000-2's two, or <code>Self::Other</code>.
+     */
+    static AnnotationKind fromName(byte[] name) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_kind_from_name, call.bytes(name), Crossing.length(name), out);
+            return call.take(out, AnnotationKind::read);
+        }
+    }
+
+    /** Whether the model covers this subtype, rather than merely naming it. */
+    default boolean isCovered() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAnnotations.tpdf_annotation_kind_is_covered, call.value(this::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /** Whether 12.5.6.2 makes this a *markup* annotation. */
+    default boolean isMarkup() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAnnotations.tpdf_annotation_kind_is_markup, call.value(this::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
 }

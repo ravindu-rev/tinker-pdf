@@ -91,6 +91,27 @@ pub struct Expr<'a> {
     pub what: What<'a>,
 }
 
+/// Where the fields of a struct are from that a script does not set.
+#[derive(Clone, Debug)]
+pub enum Rest<'a> {
+    /// It sets each.
+    None,
+    /// The facade's default of the type.
+    Default,
+    /// This one of the type.
+    Of(Box<Expr<'a>>),
+}
+
+impl<'a> Rest<'a> {
+    /// The one that has them, where the script says it.
+    pub fn of(&self) -> Option<&Expr<'a>> {
+        match self {
+            Rest::Of(one) => Some(one),
+            Rest::None | Rest::Default => None,
+        }
+    }
+}
+
 /// Fields, each with what it is set to.
 pub type Set<'a> = Vec<(&'a Field, Expr<'a>)>;
 
@@ -111,9 +132,8 @@ pub enum What<'a> {
     Some(Box<Expr<'a>>),
     List(Vec<Expr<'a>>),
     Tuple(Vec<Expr<'a>>),
-    /// A struct with each of its fields, or those set in the facade's
-    /// default.
-    Struct(&'a Type, Set<'a>, bool),
+    /// A struct with each of its fields, or those set in another of the type.
+    Struct(&'a Type, Set<'a>, Rest<'a>),
     /// An arm of an enum, by its place among them.
     Arm(&'a Type, usize, Set<'a>),
     Constant(&'a Constant),
@@ -193,9 +213,11 @@ fn used(expr: &Expr<'_>, plan: &Plan, found: &mut BTreeSet<String>) {
         }
         What::List(all) | What::Tuple(all) => all.iter().for_each(|one| used(one, plan, found)),
         What::Function(_, answer) => answer.iter().for_each(|one| used(one, plan, found)),
-        What::Struct(_, fields, _) | What::Arm(_, _, fields) => {
+        What::Struct(_, fields, rest) => {
             fields.iter().for_each(|(_, one)| used(one, plan, found));
+            rest.of().into_iter().for_each(|one| used(one, plan, found));
         }
+        What::Arm(_, _, fields) => fields.iter().for_each(|(_, one)| used(one, plan, found)),
         What::Constant(constant) => {
             found.insert(constant.path.clone());
         }
@@ -843,7 +865,13 @@ impl<'a> Reader<'a> {
             let is = Is::Type(path);
             let what = match &ty.shape {
                 Shape::Struct(_, fields) => {
-                    let (set, rest) = self.fields(fields)?;
+                    let (set, rest) = self.fields(fields, &is)?;
+                    if matches!(rest, Rest::Default) && !ty.default {
+                        return Err(format!(
+                            "the facade has no default of `{}`: `..` and one of it belong there",
+                            ty.path
+                        ));
+                    }
                     What::Struct(ty, set, rest)
                 }
                 _ => return Err(format!("`{}` is no struct", ty.path)),
@@ -862,7 +890,7 @@ impl<'a> Reader<'a> {
             }
             return Ok(Expr {
                 is: Is::Type(ty.path.clone()),
-                what: What::Struct(ty, Vec::new(), true),
+                what: What::Struct(ty, Vec::new(), Rest::Default),
             });
         }
         let (Shape::Plain(arms) | Shape::Arms(arms)) = &ty.shape else {
@@ -873,7 +901,10 @@ impl<'a> Reader<'a> {
         let own = &arms[at];
         let set = match self.peek() {
             _ if own.fields.is_empty() => Vec::new(),
-            Token::Mark("{") => self.fields(&own.fields)?.0,
+            Token::Mark("{") => match self.fields(&own.fields, &Is::Nothing)? {
+                (set, Rest::None) => set,
+                _ => return Err(format!("`{arm}` has each of its fields set")),
+            },
             _ => {
                 self.want("(")?;
                 let mut set = Vec::new();
@@ -985,7 +1016,13 @@ impl<'a> Reader<'a> {
             };
             let mut known = self.known.iter();
             let known = known.find(|(name, own)| *name != on && *own == is);
-            let is_kept = arg.taken == Taken::Lent || arg.taken == Taken::Held;
+            // One that the call takes for good is a copy of the host's, where it can be.
+            let is_copied = matches!(is, Is::Type(path) if self.plan.of(path).clone);
+            let is_kept = match arg.taken {
+                Taken::Lent | Taken::Held => true,
+                Taken::Spent => is_copied,
+                _ => false,
+            };
             match known.filter(|_| is_kept) {
                 Some((name, _)) => {
                     let own = Expr {
@@ -1182,14 +1219,17 @@ impl<'a> Reader<'a> {
 
     /// `{ a: 1, b: 2, .. }`: the fields set, and whether the rest is the
     /// default's.
-    fn fields(&mut self, known: &'a [Field]) -> Result<(Set<'a>, bool), String> {
+    fn fields(&mut self, known: &'a [Field], is: &Is) -> Result<(Set<'a>, Rest<'a>), String> {
         self.want("{")?;
         let mut set: Set<'a> = Vec::new();
-        let mut rest = false;
+        let mut rest = Rest::None;
         while !self.eat("}") {
             if self.eat("..") {
-                rest = true;
-                self.want("}")?;
+                rest = Rest::Default;
+                if !self.eat("}") {
+                    rest = Rest::Of(Box::new(self.expr(Some(is))?));
+                    self.want("}")?;
+                }
                 break;
             }
             let name = match self.next() {
@@ -1207,7 +1247,7 @@ impl<'a> Reader<'a> {
                 break;
             }
         }
-        if !rest && set.len() != known.len() {
+        if matches!(rest, Rest::None) && set.len() != known.len() {
             return Err(format!("{} fields of {} are set", set.len(), known.len()));
         }
         Ok((sorted(set), rest))
@@ -1261,7 +1301,7 @@ impl<'r, 'a> Samples<'r, 'a> {
                 let arm = arm.ok_or_else(|| format!("`{}` has no arm", ty.path))?;
                 What::Arm(ty, at, self.set(&arm.fields, at, depth)?)
             }
-            Shape::Struct(_, fields) => What::Struct(ty, self.set(fields, at, depth)?, false),
+            Shape::Struct(_, fields) => What::Struct(ty, self.set(fields, at, depth)?, Rest::None),
             Shape::Wraps(whole) => {
                 let call = self.reader.call(&whole.make);
                 let call = call.ok_or_else(|| format!("no area has `{}`", whole.make))?;

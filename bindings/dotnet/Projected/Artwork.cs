@@ -1121,7 +1121,7 @@ public abstract partial record ImageSource : IValue
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 
     /// <summary>The image, where the file holds it: for <c>Scene::image</c>.</summary>
-    public HeldImage? HeldValue()
+    public HeldImage? GetHeld()
     {
         using var call = new Crossing();
         Native.Check(Native.tpdf_image_source_held(call.Value(w => Codec.Write(w, this)), out var answer));
@@ -1736,7 +1736,7 @@ public abstract partial record Modifier : IValue
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 
     /// <summary>The weights it holds, where it is that one: for <c>Scene::weights</c>.</summary>
-    public global::TinkerPdf.BoneWeights? BoneWeightsValue()
+    public global::TinkerPdf.BoneWeights? GetBoneWeights()
     {
         using var call = new Crossing();
         Native.Check(Native.tpdf_modifier_bone_weights(call.Value(w => Codec.Write(w, this)), out var answer));
@@ -2154,7 +2154,7 @@ public sealed partial class ThreeDScenePicture : IDisposable
 /// <param name="Shown">Shown</param>
 /// <param name="ToWorld">Takes a place of the mesh's to the world's, as <c>Matrix</c> does.</param>
 /// <param name="Mesh">The triangles, points or lines, the same ones wherever the model is shown at the same resolution; or why there are none.</param>
-public sealed partial record ThreeDScenePlaced(ThreeDSceneName Node, ThreeDSceneShown Shown, IReadOnlyList<double> ToWorld, Result<Mesh, Refused> Mesh) : IValue
+public sealed partial record Placed(ThreeDSceneName Node, ThreeDSceneShown Shown, IReadOnlyList<double> ToWorld, Result<Mesh, Refused> Mesh) : IValue
 {
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
@@ -2162,7 +2162,7 @@ public sealed partial record ThreeDScenePlaced(ThreeDSceneName Node, ThreeDScene
 /// <summary>Every model of a scene where it stands.</summary>
 /// <param name="Models">In the order of <c>Scene::instances</c>.</param>
 /// <param name="Cut">Whether there are more, past <c>MAX_INSTANCES</c>.</param>
-public sealed partial record Placement(IReadOnlyList<ThreeDScenePlaced> Models, bool Cut) : IValue
+public sealed partial record Placement(IReadOnlyList<Placed> Models, bool Cut) : IValue
 {
     /// <summary>The facade's default, to set the fields of.</summary>
     public static Placement Default
@@ -4345,10 +4345,10 @@ internal static partial class Codec
         w.Uint(v.Original);
     }
 
-    internal static ThreeDScenePlaced ReadThreeDScenePlaced(BlockReader r)
-        => r.Done(r.Record(796) - 4, new ThreeDScenePlaced(Codec.ReadThreeDSceneName(r), Codec.ReadThreeDSceneShown(r), r.List(r => r.Real()), r.Result(Codec.ReadMesh, r => (Refused)r.Arm(799))));
+    internal static Placed ReadPlaced(BlockReader r)
+        => r.Done(r.Record(796) - 4, new Placed(Codec.ReadThreeDSceneName(r), Codec.ReadThreeDSceneShown(r), r.List(r => r.Real()), r.Result(Codec.ReadMesh, r => (Refused)r.Arm(799))));
 
-    internal static void Write(BlockWriter w, ThreeDScenePlaced v)
+    internal static void Write(BlockWriter w, Placed v)
     {
         w.Record(796, 0, 4);
         Codec.Write(w, v.Node);
@@ -4358,7 +4358,7 @@ internal static partial class Codec
     }
 
     internal static Placement ReadPlacement(BlockReader r)
-        => r.Done(r.Record(797) - 2, new Placement(r.List(Codec.ReadThreeDScenePlaced), r.Bool()));
+        => r.Done(r.Record(797) - 2, new Placement(r.List(Codec.ReadPlaced), r.Bool()));
 
     internal static void Write(BlockWriter w, Placement v)
     {

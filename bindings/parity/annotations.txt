@@ -1,0 +1,320 @@
+851.0{[443.0{31.0{9, 0}, 446.1{}, [r4034000000000000, r4063c00000000000, r4065400000000000, r4066000000000000], none, none, none, none, none, 445.0{4}, none, none, false, [], none, none, none, 455.0{r0000000000000000, "S", [], [r0000000000000000, r0000000000000000]}, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.2{"I", []}, false}, 443.0{31.0{10, 0}, 446.8{}, [r4034000000000000, r4060800000000000, r4066800000000000, r4062800000000000], none, "Which day was this?... <4647:6d41891108a499a4>
+851.0{[443.0{31.0{20, 0}, 446.5{}, [r4066800000000000, r4034000000000000, r406b800000000000, r4049000000000000], none, none, none, none, none, 445.0{36}, none, none, true, [444.0{448.0, none, 31.0{21, 0}}], none, none, [r3fb999999999999a, r3fb999999999999a, r3fe999999999999a], 455.0{r4000000000000000, "S", [r4008000000000000], none}, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.5{[r3fe999999999999a, r3fe999999999999a, r3ff0000000000000], none, none}, false}, 44... <1465:bac1ebf00b627522>
+454.1
+915.0{"\xd0\x92", "\xd0\x92\xd0\xbe\xd0\xb4\xd0\xb0", 0, none, none, "Helvetica", false, false, false, false}
+915.0{"\xd0\xbe", "\xd0\x92\xd0\xbe\xd0\xb4\xd0\xb0", 2, none, none, "Helvetica", false, false, false, false}
+915.0{"\xd0\xb4", "\xd0\x92\xd0\xbe\xd0\xb4\xd0\xb0", 4, none, none, "Helvetica", false, false, false, false}
+915.0{"\xd0\xb0", "\xd0\x92\xd0\xbe\xd0\xb4\xd0\xb0", 6, none, none, "Helvetica", false, false, false, false}
+443.0{31.0{33, 0}, 446.4{}, [r4034000000000000, r4034000000000000, r4054000000000000, r404e000000000000], none, "Here", none, none, none, 445.0{4}, none, none, true, [444.0{448.0, none, 31.0{32, 0}}], none, none, [r3ff0000000000000, r0000000000000000, r0000000000000000], none, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.5{none, none, none}, false}
+none
+"There"
+none
+none
+["/AP is required, and was not given or names nothing", 576.4{"AP", 577.0}]
+none
+[]
+487.0{"a.txt", none, 31.0{44, 0}}
+[443.0{31.0{24, 0}, 446.3{}, [r4041800000000000, r4055000000000000, r4069a00000000000, r4059000000000000], none, "It rose all day.", "Ada", none, none, 445.0{4}, none, none, false, [], none, none, [r3fe999999999999a, r3fb999999999999a, r3fb999999999999a], 455.0{r4000000000000000, "S", [r4008000000000000], none}, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.4{[[r4044000000000000, r4056000000000000], [r4069000000000000, r4058000000000000]], ["None", "None"], none... <2192:3a8b55d73810cc3d>
+["the document has no such page", 576.0{}]
+[31.0{40, 0}]
+[[0, [0, 1]]]
+879.0{4, 2, [893.0{0, 1, 922.3}]}
+1
+<7120:d26409760d7e36a8>
+31.0{35, 0}
+31.0{36, 0}
+true
+true
+[]
+31.0{4, 0}
+31.0{37, 0}
+[[[r4034000000000000, r4063c00000000000], [r4060400000000000, r4063c00000000000], [r4060400000000000, r4066000000000000], [r4034000000000000, r4066000000000000]], [[r4024000000000000, r404e000000000000], [r404e000000000000, r404e000000000000], [r4024000000000000, r4049000000000000], [r404e000000000000, r4049000000000000]]]
+[31.0{33, 0}]
+[[0, [2, 3, 4]]]
+31.0{40, 0}
+true
+443.0{31.0{3, 4}, 446.0{}, [r401b000000000000, r401f000000000000, r4021800000000000, r4023800000000000], 559.0{r4029800000000000, [r402d800000000000, r402f800000000000, r4030c00000000000, r4031c00000000000]}, "t20\xc3\xa9", "t22\xc3\xa9", "t24\xc3\xa9", 11.0{-27, 28, 29, 30, 31, 32, none}, 445.0{-35}, 31.0{38, 39}, 31.0{42, 43}, false, [444.0{448.0, none, 31.0{50, 51}}, 444.0{448.0, "t55\xc3\xa9", 31.0{57, 58}}], "t60\xc3\xa9", "t62\xc3\xa9", [r4050300000000000, r4050700000000000], 455.0{r4051300000000000, ... <883:4b45472b460f3caa>
+443.0{31.0{3, 4}, 446.0{}, [r401b000000000000, r401f000000000000, r4021800000000000, r4023800000000000], 559.0{r4029800000000000, [r402d800000000000, r402f800000000000, r4030c00000000000, r4031c00000000000]}, "t20\xc3\xa9", "t22\xc3\xa9", "t24\xc3\xa9", 11.0{-27, 28, 29, 30, 31, 32, none}, 445.0{-35}, 31.0{38, 39}, 31.0{42, 43}, false, [444.0{448.0, none, 31.0{50, 51}}, 444.0{448.0, "t55\xc3\xa9", 31.0{57, 58}}], "t60\xc3\xa9", "t62\xc3\xa9", [r4050300000000000, r4050700000000000], 455.0{r4051300000000000, ... <883:4b45472b460f3caa>
+false
+443.0{31.0{3, 4}, 446.0{}, [r4071780000000000, r4071980000000000, r4071980000000000, r4071b80000000000], 559.0{r4029800000000000, [r4071f80000000000, r4072180000000000, r4072180000000000, r4072380000000000]}, "t20\xc3\xa9", "t22\xc3\xa9", "t24\xc3\xa9", 11.0{-27, 28, 29, 30, 31, 32, none}, 445.0{-35}, 31.0{38, 39}, 31.0{42, 43}, false, [444.0{448.0, none, 31.0{50, 51}}, 444.0{448.0, "t55\xc3\xa9", 31.0{57, 58}}], "t60\xc3\xa9", "t62\xc3\xa9", [r4050300000000000, r4050700000000000], 455.0{r4051300000000000, ... <883:426755dd3b81ecca>
+[]
+[false, 443.0{31.0{3, 4}, 446.0{}, [r401b000000000000, r401f000000000000, r4021800000000000, r4023800000000000], 559.0{r4029800000000000, [r402d800000000000, r402f800000000000, r4030c00000000000, r4031c00000000000]}, "t20\xc3\xa9", "t22\xc3\xa9", "t24\xc3\xa9", 11.0{-27, 28, 29, 30, 31, 32, none}, 445.0{-35}, 31.0{38, 39}, 31.0{42, 43}, false, [444.0{448.0, none, 31.0{50, 51}}, 444.0{448.0, "t55\xc3\xa9", 31.0{57, 58}}], "t60\xc3\xa9", "t62\xc3\xa9", [r4050300000000000, r4050700000000000], 455.0{r4051300000... <892:7c3c36210bdfb225>
+[false, 443.0{31.0{3, 4}, 446.0{}, [r401b000000000000, r401f000000000000, r4021800000000000, r4023800000000000], 559.0{r4029800000000000, [r402d800000000000, r402f800000000000, r4030c00000000000, r4031c00000000000]}, "t20\xc3\xa9", "t22\xc3\xa9", "t24\xc3\xa9", 11.0{-27, 28, 29, 30, 31, 32, none}, 445.0{-35}, 31.0{38, 39}, 31.0{42, 43}, false, [444.0{448.0, none, 31.0{50, 51}}, 444.0{448.0, "t55\xc3\xa9", 31.0{57, 58}}], "t60\xc3\xa9", "t62\xc3\xa9", [r4050300000000000, r4050700000000000], 455.0{r4051300000... <892:7c3c36210bdfb225>
+443.0{31.0{3, 4}, 446.0{}, [r401b000000000000, r401f000000000000, r4021800000000000, r4023800000000000], 559.0{r4029800000000000, [r402d800000000000, r402f800000000000, r4030c00000000000, r4031c00000000000]}, "t20\xc3\xa9", "t22\xc3\xa9", "t24\xc3\xa9", 11.0{-27, 28, 29, 30, 31, 32, none}, 445.0{-35}, 31.0{38, 39}, 31.0{42, 43}, false, [444.0{448.0, none, 31.0{50, 51}}, 444.0{448.0, "t55\xc3\xa9", 31.0{57, 58}}], "t60\xc3\xa9", "t62\xc3\xa9", [r4050300000000000, r4050700000000000], 455.0{r4051300000000000, ... <883:4b45472b460f3caa>
+[true, 443.0{31.0{3, 4}, 446.0{}, [r402d101d25077f03, r402f101d25077f03, r4030f7f16d7c407f, r4031f7f16d7c407f], 559.0{r4052e00000000000, [r402d800000000000, r402f800000000000, r4030c00000000000, r4031c00000000000]}, "t20\xc3\xa9", "t22\xc3\xa9", "t24\xc3\xa9", 11.0{-27, 28, 29, 30, 31, 32, none}, 445.0{-35}, 31.0{38, 39}, 31.0{42, 43}, false, [444.0{448.0, none, 31.0{50, 51}}, 444.0{448.0, "t55\xc3\xa9", 31.0{57, 58}}], "t60\xc3\xa9", "t62\xc3\xa9", [r4050300000000000, r4050700000000000], 455.0{r40513000000... <891:6f18c5ef5fc0b44e>
+[true, 443.0{31.0{3, 4}, 446.0{}, [r40831763a0629427, rc05ee0c4a54da445, r40832aaea55a5344, rc05e466c7d90be43], 559.0{r4053200000000000, [r4083190922de778c, rc05ed398916f663e, r4083290922de778c, rc05e5398916f663e]}, "t20\xc3\xa9", "t22\xc3\xa9", "t24\xc3\xa9", 11.0{-27, 28, 29, 30, 31, 32, none}, 445.0{-35}, 31.0{38, 39}, 31.0{42, 43}, false, [444.0{448.0, none, 31.0{50, 51}}, 444.0{448.0, "t55\xc3\xa9", 31.0{57, 58}}], "t60\xc3\xa9", "t62\xc3\xa9", [r4050300000000000, r4050700000000000], 455.0{r40513000000... <891:a5f5665bae30b8c4>
+443.0{none, 446.1{}, [r4060380000000000, r4060580000000000, r4060780000000000, r4060980000000000], none, none, none, none, none, 445.0{-140}, none, none, true, [444.0{448.0, "t148\xc3\xa9", 31.0{150, 151}}, 444.0{448.0, none, 31.0{156, 157}}], none, none, none, none, none, none, none, none, none, [513.1{}, 513.0{31.0{171, 172}}], none, none, none, none, none, none, none, none, none, 447.1{true, "t184\xc3\xa9", none, none}, true}
+443.0{none, 446.1{}, [r4060380000000000, r4060580000000000, r4060780000000000, r4060980000000000], none, none, none, none, none, 445.0{-140}, none, none, true, [444.0{448.0, "t148\xc3\xa9", 31.0{150, 151}}, 444.0{448.0, none, 31.0{156, 157}}], none, none, none, none, none, none, none, none, none, [513.1{}, 513.0{31.0{171, 172}}], none, none, none, none, none, none, none, none, none, 447.1{true, "t184\xc3\xa9", none, none}, true}
+false
+443.0{none, 446.1{}, [r4079280000000000, r4079480000000000, r4079480000000000, r4079680000000000], none, none, none, none, none, 445.0{-140}, none, none, true, [444.0{448.0, "t148\xc3\xa9", 31.0{150, 151}}, 444.0{448.0, none, 31.0{156, 157}}], none, none, none, none, none, none, none, none, none, [513.1{}, 513.0{31.0{171, 172}}], none, none, none, none, none, none, none, none, none, 447.1{true, "t184\xc3\xa9", none, none}, true}
+[]
+[false, 443.0{none, 446.1{}, [r4060380000000000, r4060580000000000, r4060780000000000, r4060980000000000], none, none, none, none, none, 445.0{-140}, none, none, true, [444.0{448.0, "t148\xc3\xa9", 31.0{150, 151}}, 444.0{448.0, none, 31.0{156, 157}}], none, none, none, none, none, none, none, none, none, [513.1{}, 513.0{31.0{171, 172}}], none, none, none, none, none, none, none, none, none, 447.1{true, "t184\xc3\xa9", none, none}, true}]
+[false, 443.0{none, 446.1{}, [r4060380000000000, r4060580000000000, r4060780000000000, r4060980000000000], none, none, none, none, none, 445.0{-140}, none, none, true, [444.0{448.0, "t148\xc3\xa9", 31.0{150, 151}}, 444.0{448.0, none, 31.0{156, 157}}], none, none, none, none, none, none, none, none, none, [513.1{}, 513.0{31.0{171, 172}}], none, none, none, none, none, none, none, none, none, 447.1{true, "t184\xc3\xa9", none, none}, true}]
+443.0{none, 446.1{}, [r4060380000000000, r4060580000000000, r4060780000000000, r4060980000000000], none, none, none, none, none, 445.0{-140}, none, none, true, [444.0{448.0, "t148\xc3\xa9", 31.0{150, 151}}, 444.0{448.0, none, 31.0{156, 157}}], none, none, none, none, none, none, none, none, none, [513.1{}, 513.0{31.0{171, 172}}], none, none, none, none, none, none, none, none, none, 447.1{true, "t184\xc3\xa9", none, none}, true}
+[true, 443.0{none, 446.1{}, [r40602ce644b9dd20, r40604ce644b9dd20, r40608319bb4622e0, r4060a319bb4622e0], 559.0{r404f600000000000, [r4060380000000000, r4060580000000000, r4060780000000000, r4060980000000000]}, none, none, none, none, 445.0{-140}, none, none, true, [444.0{448.0, "t148\xc3\xa9", 31.0{150, 151}}, 444.0{448.0, none, 31.0{156, 157}}], none, none, none, none, none, none, none, none, none, [513.1{}, 513.0{31.0{171, 172}}], none, none, none, none, none, none, none, none, none, 447.1{true, "t184\xc3... <538:de3a6edf21bb6b6e>
+[true, 443.0{none, 446.1{}, [r4081741ae5d82df6, r403e5bb40e94313f, r408189881a61b3ad, r404084ad4fe499c8], 559.0{r404fe00000000000, [r408176d1801cf21d, r403eb287572fc700, r408186d1801cf21d, r40405943ab97e380]}, none, none, none, none, 445.0{-140}, none, none, true, [444.0{448.0, "t148\xc3\xa9", 31.0{150, 151}}, 444.0{448.0, none, 31.0{156, 157}}], none, none, none, none, none, none, none, none, none, [513.1{}, 513.0{31.0{171, 172}}], none, none, none, none, none, none, none, none, none, 447.1{true, "t184\xc3... <538:591f295b92a1228e>
+443.0{none, 446.2{}, [r4067980000000000, r4067b80000000000, r4067d80000000000, r4067f80000000000], none, "t193\xc3\xa9", none, none, none, 445.0{4}, none, none, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, none, none, "FreeTextCallout", none, 447.3{"t194\xc3\xa9", 0, none, [[r4068980000000000, r4068b80000000000], [r4068f80000000000, r4069180000000000]], none, none, "None"}, false}
+443.0{none, 446.12{}, [r4069580000000000, r4069780000000000, r4069980000000000, r4069b80000000000], none, none, none, none, none, 445.0{4}, none, none, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.8{none, "None"}, false}
+443.0{none, 446.5{}, [r4069f80000000000, r406a180000000000, r406a380000000000, r406a580000000000], none, none, none, none, none, 445.0{4}, none, none, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.5{none, none, none}, false}
+443.0{none, 446.16{}, [r406a980000000000, r406ab80000000000, r406ad80000000000, r406af80000000000], none, none, none, none, none, 445.0{4}, none, none, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.12{487.0{none, none, none}, "PushPin"}, false}
+443.0{none, 446.2{}, [r406bb80000000000, r406bd80000000000, r406bf80000000000, r406c180000000000], none, "t226\xc3\xa9", none, none, none, 445.0{4}, none, none, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.3{"t227\xc3\xa9", 0, none, [], none, none, "None"}, false}
+443.0{none, 446.8{}, [r0000000000000000, r0000000000000000, r0000000000000000, r0000000000000000], none, none, none, none, none, 445.0{4}, none, none, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.7{[[r406cb80000000000, r406cd80000000000, r406cf80000000000, r406d180000000000, r406d380000000000, r406d580000000000, r406d780000000000, r406d980000000000], [r406dd80000000000, r406df80000000000, r406e180000000000, r406e380000000000, ... <597:fc73141ddd14ba2c>
+443.0{none, 446.14{}, [r0000000000000000, r0000000000000000, r0000000000000000, r0000000000000000], none, none, none, none, none, 445.0{4}, none, none, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.10{[[[r406f380000000000, r406f580000000000], [r406f980000000000, r406fb80000000000]], [[r40700c0000000000, r40701c0000000000], [r40703c0000000000, r40704c0000000000]]], []}, false}
+443.0{none, 446.3{}, [r0000000000000000, r0000000000000000, r0000000000000000, r0000000000000000], none, none, none, none, none, 445.0{4}, none, none, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.4{[[r40706c0000000000, r40707c0000000000], [r40709c0000000000, r4070ac0000000000]], ["None", "None"], none, r0000000000000000, r0000000000000000, r0000000000000000, false, "Inline", [r0000000000000000, r0000000000000000]}, false}
+443.0{none, 446.1{}, [r4070cc0000000000, r4070dc0000000000, r4070ec0000000000, r4070fc0000000000], none, none, none, none, none, 445.0{4}, none, none, false, [], none, none, none, 455.0{r0000000000000000, "S", [], [r0000000000000000, r0000000000000000]}, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.2{"I", []}, false}
+443.0{none, 446.1{}, [r40714c0000000000, r40715c0000000000, r40716c0000000000, r40717c0000000000], none, none, none, none, none, 445.0{0}, none, none, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.1{false, "t283\xc3\xa9", none, none}, false}
+443.0{none, 446.6{}, [r0000000000000000, r0000000000000000, r0000000000000000, r0000000000000000], none, none, none, none, none, 445.0{4}, none, none, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.6{[[r4071fc0000000000, r40720c0000000000], [r40722c0000000000, r40723c0000000000]], [], ["None", "None"], none, none}, false}
+443.0{none, 446.7{}, [r0000000000000000, r0000000000000000, r0000000000000000, r0000000000000000], none, none, none, none, none, 445.0{4}, none, none, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.6{[[r40726c0000000000, r40727c0000000000], [r40729c0000000000, r4072ac0000000000]], [], ["None", "None"], none, none}, false}
+443.0{none, 446.15{}, [r4072fc0000000000, r40730c0000000000, r40731c0000000000, r40732c0000000000], none, none, none, none, none, 445.0{0}, none, 31.0{301, 302}, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.11{false}, false}
+443.0{none, 446.26{}, [r40734c0000000000, r40735c0000000000, r40736c0000000000, r40737c0000000000], none, none, none, none, none, 445.0{4}, none, none, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.22{}, false}
+443.0{none, 446.24{}, [r0000000000000000, r0000000000000000, r0000000000000000, r0000000000000000], none, none, none, none, none, 445.0{4}, none, none, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.20{[[r4073ac0000000000, r4073bc0000000000, r4073cc0000000000, r4073dc0000000000, r4073ec0000000000, r4073fc0000000000, r40740c0000000000, r40741c0000000000], [r40743c0000000000, r40744c0000000000, r40745c0000000000, r40746c0000000000... <633:8b50c31ad2274880>
+443.0{none, 446.24{}, [r4074cc0000000000, r4074dc0000000000, r4074ec0000000000, r4074fc0000000000], none, none, none, none, none, 445.0{4}, none, none, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.20{[], none, none, none, false, none, 0}, false}
+443.0{none, 446.0{}, [r0000000000000000, r0000000000000000, r0000000000000000, r0000000000000000], none, "t340\xc3\xa9", none, none, none, 445.0{4}, none, none, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, 31.0{338, 339}, none, none, none, 447.1{false, "Note", none, none}, false}
+443.0{none, 446.17{}, [r40768c0000000000, r40769c0000000000, r4076ac0000000000, r4076bc0000000000], none, none, none, none, none, 445.0{4}, none, none, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.13{513.0{31.0{366, 367}}, "Speaker"}, false}
+443.0{none, 446.4{}, [r40770c0000000000, r40771c0000000000, r40772c0000000000, r40773c0000000000], none, none, none, none, none, 445.0{4}, none, none, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.5{none, none, none}, false}
+443.0{none, 446.10{}, [r0000000000000000, r0000000000000000, r0000000000000000, r0000000000000000], none, none, none, none, none, 445.0{4}, none, none, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.7{[[r40776c0000000000, r40777c0000000000, r40778c0000000000, r40779c0000000000, r4077ac0000000000, r4077bc0000000000, r4077cc0000000000, r4077dc0000000000], [r4077fc0000000000, r40780c0000000000, r40781c0000000000, r40782c0000000000,... <598:77d27e8491d10cb0>
+443.0{none, 446.13{}, [r40788c0000000000, r40789c0000000000, r4078ac0000000000, r4078bc0000000000], none, none, none, none, none, 445.0{4}, none, none, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.9{"t397\xc3\xa9"}, false}
+443.0{none, 446.11{}, [r0000000000000000, r0000000000000000, r0000000000000000, r0000000000000000], none, none, none, none, none, 445.0{4}, none, none, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.7{[[r4078fc0000000000, r40790c0000000000, r40791c0000000000, r40792c0000000000, r40793c0000000000, r40794c0000000000, r40795c0000000000, r40796c0000000000], [r40798c0000000000, r40799c0000000000, r4079ac0000000000, r4079bc0000000000,... <598:e4b24fd6a0ac5575>
+443.0{none, 446.0{}, [r407a1c0000000000, r407a2c0000000000, r407a3c0000000000, r407a4c0000000000], none, "t422\xc3\xa9", none, none, none, 445.0{4}, none, none, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.1{false, "Note", none, none}, false}
+443.0{none, 446.2{}, [r407acc0000000000, r407adc0000000000, r407aec0000000000, r407afc0000000000], none, "t433\xc3\xa9", none, none, none, 445.0{4}, none, none, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, none, none, "FreeTextTypeWriter", none, 447.3{"t434\xc3\xa9", 0, none, [], none, none, "None"}, false}
+443.0{none, 446.9{}, [r0000000000000000, r0000000000000000, r0000000000000000, r0000000000000000], none, none, none, none, none, 445.0{4}, none, none, false, [], none, none, none, none, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.7{[[r407b4c0000000000, r407b5c0000000000, r407b6c0000000000, r407b7c0000000000, r407b8c0000000000, r407b9c0000000000, r407bac0000000000, r407bbc0000000000], [r407bdc0000000000, r407bec0000000000, r407bfc0000000000, r407c0c0000000000, ... <597:c0b51796b94edaa0>
+446.0{}
+"Text"
+true
+true
+446.1{}
+"Link"
+true
+false
+446.2{}
+"FreeText"
+true
+true
+446.3{}
+"Line"
+true
+true
+446.4{}
+"Square"
+true
+true
+446.5{}
+"Circle"
+true
+true
+446.6{}
+"Polygon"
+true
+true
+446.7{}
+"PolyLine"
+true
+true
+446.8{}
+"Highlight"
+true
+true
+446.9{}
+"Underline"
+true
+true
+446.10{}
+"Squiggly"
+true
+true
+446.11{}
+"StrikeOut"
+true
+true
+446.12{}
+"Caret"
+true
+true
+446.13{}
+"Stamp"
+true
+true
+446.14{}
+"Ink"
+true
+true
+446.15{}
+"Popup"
+true
+false
+446.16{}
+"FileAttachment"
+true
+true
+446.17{}
+"Sound"
+true
+true
+446.18{}
+"Movie"
+true
+false
+446.19{}
+"Screen"
+true
+false
+446.20{}
+"Widget"
+true
+false
+446.21{}
+"PrinterMark"
+true
+false
+446.22{}
+"TrapNet"
+true
+false
+446.23{}
+"Watermark"
+true
+false
+446.24{}
+"Redact"
+true
+true
+446.25{}
+"3D"
+true
+false
+446.26{}
+"Projection"
+true
+true
+446.27{}
+"RichMedia"
+true
+false
+446.28{"t1\xc3\xa9"}
+"t1\xc3\xa9"
+false
+false
+446.29{}
+""
+false
+false
+446.30{}
+""
+false
+false
+446.28{"\x02\x00\xef\xbf\xbd"}
+447.0{}
+none
+"none"
+447.1{true, "t2\xc3\xa9", none, none}
+none
+"text"
+447.2{"t5\xc3\xa9", [[r401f000000000000, r4021800000000000, r4023800000000000, r4025800000000000, r4027800000000000, r4029800000000000, r402b800000000000, r402d800000000000], [r4030c00000000000, r4031c00000000000, r4032c00000000000, r4033c00000000000, r4034c00000000000, r4035c00000000000, r4036c00000000000, r4037c00000000000]]}
+none
+"link"
+447.3{none, -26, none, [[r403dc00000000000, r403ec00000000000], [r4040600000000000, r4040e00000000000]], none, none, "t37\xc3\xa9"}
+false
+"free text"
+447.4{[[r4044600000000000, r4044e00000000000], [r4045e00000000000, r4046600000000000]], ["t47\xc3\xa9", "t48\xc3\xa9"], [r4049600000000000, r4049e00000000000], r404a600000000000, r404ae00000000000, r404b600000000000, false, "t57\xc3\xa9", [r404de00000000000, r404e600000000000]}
+true
+"line"
+447.5{none, none, none}
+none
+"square and circle"
+447.6{[[r4050b00000000000, r4050f00000000000], [r4051700000000000, r4051b00000000000]], [537.2{r4052700000000000, r4052b00000000000, r4052f00000000000, r4053300000000000, r4053700000000000, r4053b00000000000}, 537.3{}], ["t82\xc3\xa9", "t83\xc3\xa9"], [r4055700000000000, r4055b00000000000], 456.0{"t90\xc3\xa9", r4056b00000000000}}
+true
+"polygon and polyline"
+447.7{[[r4057700000000000, r4057b00000000000, r4057f00000000000, r4058300000000000, r4058700000000000, r4058b00000000000, r4058f00000000000, r4059300000000000], [r4059b00000000000, r4059f00000000000, r405a300000000000, r405a700000000000, r405ab00000000000, r405af00000000000, r405b300000000000, r405b700000000000]]}
+true
+"text markup"
+447.8{[r405c300000000000, r405c700000000000, r405cb00000000000, r405cf00000000000], "t117\xc3\xa9"}
+none
+"caret"
+447.9{"t118\xc3\xa9"}
+none
+"rubber stamp"
+447.10{[[[r405e700000000000, r405eb00000000000], [r405f300000000000, r405f700000000000]], [[r4060180000000000, r4060380000000000], [r4060780000000000, r4060980000000000]]], [537.2{r4060f80000000000, r4061180000000000, r4061380000000000, r4061580000000000, r4061780000000000, r4061980000000000}, 537.3{}]}
+true
+"ink"
+447.11{true}
+none
+"pop-up"
+447.12{487.0{none, none, none}, "t149\xc3\xa9"}
+true
+"file attachment"
+447.13{none, "t151\xc3\xa9"}
+false
+"sound"
+447.14{"t153\xc3\xa9", 513.0{31.0{157, 158}}, 487.0{none, none, none}}
+true
+"movie"
+447.15{none, true}
+none
+"screen"
+447.16{"t166\xc3\xa9", true, false}
+none
+"widget"
+447.17{none}
+none
+"printer's mark"
+447.18{"t171\xc3\xa9", false}
+true
+"trap network"
+447.19{true}
+none
+"watermark"
+447.20{[[r4065f80000000000, r4066180000000000, r4066380000000000, r4066580000000000, r4066780000000000, r4066980000000000, r4066b80000000000, r4066d80000000000], [r4067180000000000, r4067380000000000, r4067580000000000, r4067780000000000, r4067980000000000, r4067b80000000000, r4067d80000000000, r4067f80000000000]], [r4068580000000000, r4068780000000000], 513.0{31.0{200, 201}}, "t203\xc3\xa9", false, "t206\xc3\xa9", -207}
+none
+"redaction"
+447.21{none}
+false
+"3D"
+447.22{}
+none
+"projection"
+447.23{none, none}
+false
+"rich media"
+448.0
+<1:af64034c86022ed1>
+448.1
+<1:af640f4c86024335>
+448.2
+<1:af63f94c86021dd3>
+[448.0, 448.1, 448.2]
+455.0{r3fe8000000000000, "t2\xc3\xa9", [r400e000000000000, r4013000000000000], [r401f000000000000, r4021800000000000]}
+455.0{r3fe8000000000000, "t2\xc3\xa9", [], [r4036c00000000000, r4037c00000000000]}
+455.0{r4023800000000000, "t11\xc3\xa9", [r4029800000000000, r402b800000000000], none}
+455.0{r4023800000000000, "t11\xc3\xa9", [], [r4036c00000000000, r4037c00000000000]}
+455.0{r402f800000000000, "D", [r4031c00000000000, r4032c00000000000], none}
+455.0{r4033c00000000000, "S", [r4008000000000000], none}
+455.0{r4034c00000000000, "t22\xc3\xa9", [r4008000000000000], none}
+none
+31.0{34, 0}
+false
+none
+none
+false
+false
+false
+[1, 7]
+none
+none
+none
+[443.0{31.0{9, 0}, 446.1{}, [r4034000000000000, r4063c00000000000, r4065400000000000, r4066000000000000], none, none, none, none, none, 445.0{4}, none, none, false, [], none, none, none, 455.0{r0000000000000000, "S", [], [r0000000000000000, r0000000000000000]}, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.2{"I", []}, false}, 443.0{31.0{10, 0}, 446.8{}, [r4034000000000000, r4060800000000000, r4066800000000000, r4062800000000000], none, "Which day was this?", "Ad... <4634:d569bbab657527b4>
+851.0{[443.0{none, 446.0{}, [r4017000000000000, r401b000000000000, r401f000000000000, r4021800000000000], none, none, none, none, none, 445.0{-16}, none, none, true, [444.0{448.0, none, 31.0{25, 26}}, 444.0{448.0, none, 31.0{31, 32}}], none, none, none, none, none, none, none, none, none, [513.0{31.0{45, 46}}, 513.0{31.0{49, 50}}], none, none, none, none, none, none, none, none, none, 447.0{}, true}, 443.0{31.0{65, 66}, 446.0{}, [r4051300000000000, r4051700000000000, r4051b00000000000, r4051f00000000000], 5... <1253:f70fa99430a4f66e>
+false
+851.0{[443.0{31.0{193, 194}, 446.0{}, [r4068980000000000, r4068b80000000000, r4068d80000000000, r4068f80000000000], 559.0{r4069580000000000, [r4069980000000000, r4069b80000000000, r4069d80000000000, r4069f80000000000]}, "t210\xc3\xa9", "t212\xc3\xa9", "t214\xc3\xa9", 11.0{-217, 18, 19, 20, 21, 22, none}, 445.0{-225}, 31.0{228, 229}, 31.0{232, 233}, false, [444.0{448.0, none, 31.0{240, 241}}, 444.0{448.0, none, 31.0{246, 247}}], "t249\xc3\xa9", "t251\xc3\xa9", [], 455.0{r406ff80000000000, "t257\xc3\xa9", [],... <1266:e335c137a16f3752>
+false
+920.0{3.0{r3ffc000000000000, r4006000000000000, r400e000000000000, r4013000000000000}, r4017000000000000, r401b000000000000}
+3.0{rc023800000000000, rc021800000000000, r402e800000000000, r4030400000000000}
+[r406a2c0000000000, r406bbc0000000000, r406d4c0000000000, r40689c0000000000]
+[r3ffe666666666666, r3ffa8f5c28f5c28f, r3ffbd70a3d70a3d7, r3ffd1eb851eb851f]
+920.0{3.0{r4021800000000000, r4023800000000000, r4025800000000000, r4027800000000000}, r4029800000000000, r402b800000000000}
+3.0{rc030c00000000000, rc02f800000000000, r4042200000000000, r4042a00000000000}
+[r407bbe0000000000, r407d660000000000, r407f0e0000000000, r407a160000000000]
+[r3fecade304d4873f, r3fe90e7d95bc609b, r3fea439f656f1827, r3feb78c13521cfb3]
+851.0{[443.0{31.0{41, 0}, 446.1{}, [r4034000000000000, r4061800000000000, r4056800000000000, r4064000000000000], none, none, none, none, none, 445.0{4}, none, none, false, [], none, none, none, 455.0{r0000000000000000, "S", [], [r0000000000000000, r0000000000000000]}, none, none, none, none, none, [], none, none, none, none, none, none, none, none, none, 447.2{"I", []}, false}], 0, 0}
+none
+67108864
+<6007:3a1bd20f52e35a79>

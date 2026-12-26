@@ -426,6 +426,18 @@ pub struct RecordedStyle {
 }
 
 impl RecordedStyle {
+    /// A record of text in the fonts called `fonts`, the first choice first, at `size`
+    /// points, as [`TextStyle::new`] has a style otherwise.
+    #[must_use]
+    pub fn new(fonts: Vec<String>, size: f64) -> RecordedStyle {
+        RecordedStyle {
+            fonts,
+            size,
+            direction: BaseDirection::default(),
+            leading: None,
+        }
+    }
+
     /// The style again, in `fonts`.
     #[must_use]
     pub fn with_fonts(&self, fonts: Vec<TextFont>) -> TextStyle {

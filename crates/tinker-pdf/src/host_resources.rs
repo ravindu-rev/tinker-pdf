@@ -102,6 +102,13 @@ pub trait ResourceProvider: Send + Sync {
     fn resource(&self, name: &ResourceName) -> Option<Vec<u8>>;
 }
 
+/// A function that takes what [`ResourceProvider::resource`] is asked is one.
+impl<F: Fn(&ResourceName) -> Option<Vec<u8>> + Send + Sync> ResourceProvider for F {
+    fn resource(&self, name: &ResourceName) -> Option<Vec<u8>> {
+        self(name)
+    }
+}
+
 /// What a document asks its host for: a reference it wrote, resolved and in
 /// its normal form ([`crate::host_resources`]).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -213,6 +220,9 @@ impl core::fmt::Display for HostRefusal {
 /// # let _ = (builder, report);
 /// # Ok::<(), tinker_pdf::HtmlError>(())
 /// ```
+///
+/// A clone asks the same provider, and has what that has answered already.
+#[derive(Clone)]
 pub struct HostResources {
     provider: Arc<dyn ResourceProvider>,
     place: Place,
@@ -399,6 +409,7 @@ pub(crate) fn is_outside(referring: &str, reference: &str) -> bool {
 // ---- Where a document lies ---------------------------------------------------
 
 /// Where a document lies, and what its own references resolve against.
+#[derive(Clone)]
 struct Place {
     /// The document's own address.
     address: Base,

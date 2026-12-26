@@ -30,6 +30,36 @@ public record GeoMeasure(java.util.List<java.util.List<Double>> bounds, Coordina
         w.list(matrix, (x0, v0) -> w.real(v0));
     }
 
+    /** The same with another {@link #bounds}. */
+    public GeoMeasure withBounds(java.util.List<java.util.List<Double>> bounds) {
+        return new GeoMeasure(bounds, system, displaySystem, displayUnits, registration, matrix);
+    }
+
+    /** The same with another {@link #system}. */
+    public GeoMeasure withSystem(CoordinateSystem system) {
+        return new GeoMeasure(bounds, system, displaySystem, displayUnits, registration, matrix);
+    }
+
+    /** The same with another {@link #displaySystem}. */
+    public GeoMeasure withDisplaySystem(CoordinateSystem displaySystem) {
+        return new GeoMeasure(bounds, system, displaySystem, displayUnits, registration, matrix);
+    }
+
+    /** The same with another {@link #displayUnits}. */
+    public GeoMeasure withDisplayUnits(DisplayUnits displayUnits) {
+        return new GeoMeasure(bounds, system, displaySystem, displayUnits, registration, matrix);
+    }
+
+    /** The same with another {@link #registration}. */
+    public GeoMeasure withRegistration(Registration registration) {
+        return new GeoMeasure(bounds, system, displaySystem, displayUnits, registration, matrix);
+    }
+
+    /** The same with another {@link #matrix}. */
+    public GeoMeasure withMatrix(java.util.List<Double> matrix) {
+        return new GeoMeasure(bounds, system, displaySystem, displayUnits, registration, matrix);
+    }
+
     /**
      * This map laid on <code>bbox</code>, two opposite corners of the box that holds
      * it: a viewport's or a form XObject's <code>/BBox</code>, and <code>[0, 0, 1, 1]</code> for an

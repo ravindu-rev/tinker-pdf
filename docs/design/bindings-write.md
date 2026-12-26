@@ -463,7 +463,10 @@ what it says to a line:
 | `arms <type> of <type> <arm>=<arm>…` | an enum whose arms no other crate can write out, since each may grow: it is made by its `of` from an arm of the other type, the one of its own name or the one said, and its fields are set in what that hands over |
 | `object <type>` | a type that crosses as a live object though all its fields are public, since a copy of one costs what a page's pixels do |
 | `shared <type>…` | the live objects a handle has a share of, since another part of the facade has one too |
-| `trait <trait> <type>…` | a trait an object of which crosses as a live object, whatever its type, and the types one is made of |
+| `trait <trait> <type>…` | a trait an object of which crosses as a live object, whatever its type, and the types one is made of; `fn` among them is a function of the host's, which the object keeps (*Closures*) |
+| `function <trait>` | a trait whose one call a function of the host's answers while the call that takes it runs: an argument of it is that function, and the trait is no item of its own |
+| `methods <trait> <type>` | a trait whose calls are the type's own on every surface: `FromHtml` is what a `DocumentBuilder` is made by |
+| `from <type> <type>…` | what is made into a type wherever the facade takes either: each has a call that hands it out as one (`as_block`), and `text` among them is a call of the type that takes a text (`Block::of`) |
 | `generic <item> <parameter>=<type>… [<name>]` | a generic type or call with a type for each parameter, and the name of an instance that is not the first: `ImageOrientation::shown` of whole numbers and, as `shown_size`, of others |
 | `interns <type>…` | the live objects that have a table of names of their own |
 | `table <call> <argument>=<argument>` | an argument whose names are those of another of the call's objects than the one its answer is written with |
@@ -489,8 +492,20 @@ enum on every surface that has it, under the header's numbers. Any other type
 whose name a surface has already is `Value` after its own there (`DateValue`
 in Go, `TpdfDateValue` in C), and a call whose name is taken is `_value` after
 its own (`tpdf_editor_set_info_value`), so nothing a host calls today changes
-its meaning. A name every type of a language has by itself is taken as well:
-`Trigger::name` is `nameValue()` in Java, whose enums have a `name()`.
+its meaning. In .NET one that is asked of a value and takes nothing is `Get`
+before its own instead (`ButtonFace.GetCaption()`), where a property or an arm
+has the name, and in Go a function is where a type has it
+(`GetAnnotationText`). A name every type of a language has by itself is taken as
+well: `Trigger::name` is `nameValue()` in Java, whose enums have a `name()`. The
+enumeration of a type's arms in C is `Kind` after the type, and `Arm` where the
+header has that one by hand (`TpdfFieldValueArm`).
+
+**A macro of the engine's is read as what it writes.** The generator and the
+coverage check replace each use of a crate's own `macro_rules!` that has
+something `pub` in it with the text it stands for, in memory, and read that: a
+method made for several types at once is an item of each. A type is told from
+another of its name by where the path of its `impl` block leads, through the
+crate's own `use`s and globs.
 
 **The ledger**, `bindings/projection.ledger`, is what must not move: the
 number of every type, of every arm and of every status, and the place of every
@@ -630,6 +645,12 @@ Where an arm has a field called `kind` itself, that field is `kind_value` in
 Python and `kindValue` in JavaScript, and a field called as what Ruby asks of
 every object (`class`) is `_value` after its own there.
 
+**A value that lends what is lent itself** — `PieceText`, whose glyphs are a
+slice of glyphs whose texts are slices — has nothing in the block to lend the
+inner list out of. `crates/tinker-pdf-values` makes such a value as an owner of
+its parts (`tinker_pdf_values::lend::PieceText`), which the generator writes
+beside it, and the call lends the value out of that. No host sees the two apart.
+
 **A method of a value** is a call on it: the wrapper hands the value over with
 the call and takes the answer back, and nothing is kept between. A method that
 changes one (`Annotation::move_by`) hands back the value it became, beside its
@@ -651,8 +672,14 @@ frees or drops its own whenever it likes.
 - **A struct the facade marks `#[non_exhaustive]` without a default** is made
   of all its fields as any other: the facade's own constructor is called with
   those it takes, by their names or as the spec says, and the rest are set
-  after. One its constructor refuses is refused where it stands.
-- **An enum** is made of an arm and that arm's fields.
+  after. One its constructor refuses is refused where it stands. A host begins
+  with what a call of the facade's hands it (`Annotation::square`) and changes
+  that: by `with` in .NET, by its fields in Go and Ruby, `withContents(…)` in
+  Java, `_replace(contents=…)` in Python, `{ ...square, contents }` in
+  JavaScript, and `tpdf_annotation_set_contents` on the C ABI.
+- **An enum** is made of an arm and that arm's fields; one the facade has a
+  default of is that where nothing is said (`tinker_pdf.FontInstance()`,
+  `{}` in JavaScript, `FontInstance.defaults()` in Java).
 - **Text the facade has for ever** — a `&'static str` field, the name of a
   rule — is kept when a host hands one back, once however often it comes and
   up to a cap far above every name the facade has.
@@ -698,8 +725,12 @@ editor and the builder do.
   `default` in a wrapper.
 - **A value may hold one.** On the C ABI `tpdf_<type>_take` takes the object at
   a place out of a value, once, and `tpdf_<type>_value` makes a value of one,
-  which copies it where the facade can and otherwise uses the handle up. A
-  block has only their places, so `tpdf_value_decode` is handed the objects
+  which copies it where the facade can and otherwise uses the handle up: a
+  `Filled` that is handed back to `form_batch::join` has its editor for good, and
+  the editor's own handle, class or object says from then on that it was
+  consumed, whichever half of the surface is asked. `tpdf_value_copy` is another
+  value of the same data with a copy of each object, or null where one has none.
+  A block has only their places, so `tpdf_value_decode` is handed the objects
   beside it and takes each. A wrapper owns every object of what it reads.
 
 **An iterator is a live object with a call `next`**, which hands out the next
@@ -765,7 +796,8 @@ object the host makes, hands to each, and reads as `Stats` at the end.
 ### Closures
 
 A closure a call takes is a **function of the host's**, which the call calls
-before it returns and never after.
+before it returns and never after. A trait with one call is a function too, where
+the spec says so: a `Dictionary` that a check of spelling asks for each word.
 
 - **On the C ABI** it is two parameters, a function and a context the engine
   hands back to it: `TpdfValue *(*each)(void *ctx, const TpdfValue *args)`.
@@ -790,6 +822,27 @@ before it returns and never after.
 - **It may make any call that reads**, on what it is handed and on the object
   the call is on, and none that changes them.
 
+**A function the engine keeps** answers after the call returns: for the files a
+document names, `ResourceProvider::of`, and for a face where none of a
+document's draws a character, `StandIns::of`. Each makes a live object of the
+trait, that any call which takes one takes.
+
+- **On the C ABI** it is three parameters: the function, its context and a `free`
+  for that, which may be null. `free` is called once with the context, when
+  nothing that was handed the object is left, on whatever thread lets go last;
+  a call that is refused lets go of it as well, so a host never has to. In a
+  wrapper there is nothing to do: the language's own function stays reachable
+  until then.
+- **It may be called from any thread until it is let go of**, under
+  `TpdfSourceVtable`'s thread rule. Python's is asked under the interpreter's
+  lock, and Ruby's on the thread that called the engine, since every call that
+  asks for a resource or a face asks on its own; a document that Ruby opened with
+  one is read on the threads Ruby calls it from.
+- **What it throws reaches no caller**: no call is there to throw it. It has
+  answered nothing, as one that has no such file has, and the language shows it
+  where it shows what nobody catches: `sys.unraisablehook` in Python,
+  `console.error` in JavaScript.
+
 A closure that is not called for what it answers has a pair or a sibling
 instead, which the facade grows first where it has none:
 
@@ -807,6 +860,14 @@ instead, which the facade grows first where it has none:
   `open_tag` and `close_tag`.
 - **A `Merge`**, which borrows its editor from its first document to its last, is
   `merge_documents` over a list of them.
+- **A `ContentFilter`** hands its operations over by reference, and its edits are
+  calls on what it is lent: `filter_parts` calls a function with each operation as
+  a value and takes its edits back as a list, for every page and stream it is given.
+- **A `TableStream`** borrows its builder for as long as its rows come:
+  `HeldTableStream` has it, and gives it back.
+- **`LaidHtml::elements`** is `placed`, the elements as a list; and a **`Sender`**,
+  whose reader is a closure in a struct, is `submission_by`, which takes what it
+  has as arguments.
 - **`DocumentBuilder::add_content_text`** is `add_content_text_with`, which
   takes the files a text names beside it, a list of names and bytes, in place
   of a closure that fetches them.
@@ -856,6 +917,8 @@ no caller of the facade can build. Plumbing is `#[doc(hidden)]`, as
 | Area | Exported for a caller | Hidden as plumbing |
 | --- | --- | --- |
 | the object model | `Reopened`, which `CosDocument::reopen` hands back; `CosOpenError`, which an open of one answers with; `EncryptParams` and its `CryptFilterParams`, which `CosDocument::encrypt_params` does; `FilterError` and its `Capability`, which a `CosError` carries; `StreamData`, which `DocumentEditor::put_stream` takes | `CosDocument::set_decryptor`, `set_decryptor_with_key` and `file_key`, whose key is a secret operand (ruling 20); `filter_chain`, `names_table` and `prefix`, the decoder's and the writer's; `charge_objects_to` and `objects_charged`, the cache's; `warn`, `warn_object` and `warn_once`, which write into the warnings a document hands back; `stream_decoded_noting`, `stream_image_input_noting` and `stream_decoded_unrecorded`, which leave out of them what another reader has noted |
+| annotations and forms | `TurnedBox`, how an annotation's look stands turned, which `DocumentEditor::add_annotation_stated` takes | `DocumentEditor::add_drawn` and `set_annotation_drawing`, which take a picture as the engine's own readers have it, and `annotate::set_appearance` is them of a page; `FieldLook::of`, `ButtonFace::of` and `TurnedBox::can_stand`, which read of any of the engine's readers, and an editor's and a document's own calls are they |
+| colour glyphs and shaping | `ColourProgram`, `ColourText` and `WrittenTexts` of `write_texts`, and the refusals and warnings a colour face carries | `ColourFace`, `shaping::Run`, `write_run`, `place` and their like, which take a face as the font crate reads it and glyphs as the shaper leaves them; `write_texts` is they of a face's bytes and a text |
 | counted work | `Work`, the tally of `CosDocument::open_counted`, `reopen_counted`, `get_counted`, `stream_decoded_counted` and `stream_image_input_counted`, and of `DocumentEditor::work`, `save_counted`, `stream_bytes_counted` and `view_counted`; it is read as `Stats` by `Work::stats` | the calls by which the engine counts into one: `Work::add`, `decoded`, `png_held` and their like |
 
 Three kinds of item are public in Rust and have nothing to be anywhere else.
@@ -866,7 +929,7 @@ hidden, since a Rust caller uses them:
   `DocumentEditor::intern`, `Name::id` and `Name::is_preinterned`, since a
   name crosses as its bytes;
 - **a place to change a value in**: `Dict::values_mut`,
-  `Annotation::callout_mut` and `endings_mut`, `TextPage::blocks_mut`, since
+  `Annotation::quads_mut` and its like, `TextPage::blocks_mut`, since
   a host sets a field and hands the value back;
 - **a size asked for in advance**: `Dict::with_capacity`.
 
@@ -958,10 +1021,11 @@ the script has, an `every` of each type of the area and a call of each function
 of it that nothing above it calls, so that a script says by itself only what
 its area is for. `shown`, where a call takes a function, is one that writes
 down what it is called with, a line a value, and `shown(x)` one that answers
-with `x`. `x!` is what an optional `x` holds, `x[1]` a part of a tuple or an
+with `x`, whether the call or the engine keeps it. `x!` is what an optional `x` holds, `x[1]` a part of a tuple or an
 entry of a list, `@` a file of the repository as its bytes, `none`
 what is absent, and `..` in a struct the facade's default of the fields left
-out. A number takes the kind of the place it stands in. Nothing is called what
+out, or `..x` those of `x`, a copy of which each program changes in its own
+language's way. A number takes the kind of the place it stands in. Nothing is called what
 something still seen is called, since C# and Java have no two of one name.
 
 - **One text form.** What `show` writes is the same in every language, every
@@ -997,6 +1061,7 @@ something still seen is called, since C# and Java have no two of one name.
 | A renumbered enum or a moved field breaks a caller built before | The ledger appends and never renumbers, and the check generates again and compares |
 | The generated files are edited by hand | Each says that it is generated, and `cargo xtask check` fails on one that differs from what the generator writes |
 | A block handed in by a host is malformed | It is decoded as untrusted bytes are: every length held to what is there, the depth capped, a mistake named with its place |
+| The engine lets go of a host's function on a thread its language does not know | What lets go of one is the C ABI's `free`, which a language that may not be called there gives as `tpdf_host_let_go`: a number it looks at later, on a thread of its own |
 | A garbage collector frees a handle on another thread | A type that cannot move to another thread does not compile as a live object |
 | A value of a large document is copied | It is the copy the facade's caller would hold, made once: a list of records is one block, not a call a field |
 | The default JavaScript module outgrows its gate | Projected items are in a profile of their own |
@@ -1012,14 +1077,11 @@ prints its recorded hash on every surface in `cargo xtask bindings-parity`.
 | --- | --- | --- | --- |
 | SU-12.5 | associated files and their readers, page output intents, links | values; values a host builds | by its row |
 | SU-12.6 | the reporting finish and the archival builder | values; errors (`ArchivalRefusal`); closures (the streamed document's sink) | by its row |
-| SU-12.7 | editor pages and annotations, `Page::annotation_list` | values (the annotation payloads), those a host builds and those a method changes; warnings; errors | by its row |
-| SU-12.9 | `check_save`, `check_decrypt`, the save options | errors (`SaveRefusal` with its `Permissions`); values a host builds | by its row |
 | SU-12.12 | stamping, form XObjects, `Page::images` | values (the samples as bytes); live objects (`Stamps`, `Artwork`) | by its row |
 | SU-12.13 | tagged writing's tables, namespaces and identifiers | values a host builds | by its row |
 | SU-12.14 | a signature's `/Contents`, `/M`, `/ContactInfo`, `/Filter`, warnings and `modifications` | borrowed data; warnings; values | by its row |
 | SU-12.15 | timestamps and validation data | values (`TimestampVerdict`); warnings; a callback on SG-09.4's machinery | by its row |
 | SU-12.16 | public-key opening and sealing | the recipient callback | by its row |
-| SU-12.18 | the standalone openers | values a host builds; errors | by its row |
 | SU-12.19 | `to_svg`, `display_list`, recoding | retained objects; warnings; values a host builds | by its row |
 | SU-12.20 | PDF/A, PDF/UA and PDF/X verdicts | values with arms | by its row |
 | SU-12.21 | redaction and search | values; live objects (`TextIndex`, `DocumentSearch`) | by its row |

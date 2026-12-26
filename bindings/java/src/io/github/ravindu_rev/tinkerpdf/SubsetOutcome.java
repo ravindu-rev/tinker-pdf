@@ -54,4 +54,25 @@ public sealed interface SubsetOutcome extends Value {
             default -> throw BlockReader.unknown("SubsetOutcome", arm);
         };
     }
+
+    /**
+     * Whether **every** embedded program in this file was cut down to the
+     * glyphs the document still draws.
+     */
+    default boolean removed() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeSaveOptions.tpdf_subset_outcome_removed, call.value(this::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /** The report, when a pass ran. */
+    default SubsetReport report() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSaveOptions.tpdf_subset_outcome_report, call.value(this::write), out);
+            return call.takeOptional(out, SubsetReport::read);
+        }
+    }
 }

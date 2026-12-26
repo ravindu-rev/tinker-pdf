@@ -545,4 +545,72 @@ public final class Page extends Live {
             return call.take(out, r -> r.list(x0 -> ThreeDArtwork.own(r.object(NativeArtwork.tpdf_three_d_artwork_take))));
         }
     }
+
+    /**
+     * <code>Page::annotations</code>, with what the listing's two bounds left out
+     * counted in the value it returns.
+     */
+    public AnnotationList annotationList() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_page_annotation_list, call.lend(this), out);
+            return call.take(out, AnnotationList::read);
+        }
+    }
+
+    /** Every entry of the page's <code>/Annots</code>, in the array's own order (12.5). */
+    public java.util.List<Annotation> annotations() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_page_annotations, call.lend(this), out);
+            return call.take(out, r -> r.list(Annotation::read));
+        }
+    }
+
+    /**
+     * <code>Page::annotation_list</code> from the entry at <code>first</code> of the page's
+     * <code>/Annots</code> on, counted from zero: as many again, with
+     * <code>AnnotationList::dropped</code> the entries after those.
+     */
+    public AnnotationList annotationsFrom(long first) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_page_annotations_from, call.lend(this), first, out);
+            return call.take(out, AnnotationList::read);
+        }
+    }
+
+    /** Interprets the page once and keeps what it drew. */
+    public DisplayList displayList() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_page_display_list, call.lend(this), out);
+            return DisplayList.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * The places the page leaves to be filled in by hand, inferred from what it draws:
+     * boxes, lines to write on, combs and squares to tick, each with the text that says what
+     * it is for (see the module documentation of <code>form_detect</code>).
+     */
+    public DetectedFields detectedFields() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeForms.tpdf_page_detected_fields, call.lend(this), out);
+            return call.take(out, DetectedFields::read);
+        }
+    }
+
+    /**
+     * What each annotation of the page that media play on has, and each that has any played,
+     * in the order of <code>/Annots</code>.
+     */
+    public java.util.List<MediaAnnotation> media() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeMedia.tpdf_page_media, call.lend(this), out);
+            return call.take(out, r -> r.list(MediaAnnotation::read));
+        }
+    }
 }

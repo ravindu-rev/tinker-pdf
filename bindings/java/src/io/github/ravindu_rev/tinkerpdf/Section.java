@@ -26,6 +26,26 @@ public record Section(java.util.List<Double> centre, java.util.List<java.util.Li
         w.list(lines, (x0, v0) -> w.real(v0));
     }
 
+    /** The same with another {@link #centre}. */
+    public Section withCentre(java.util.List<Double> centre) {
+        return new Section(centre, axes, square, lines);
+    }
+
+    /** The same with another {@link #axes}. */
+    public Section withAxes(java.util.List<java.util.List<Double>> axes) {
+        return new Section(centre, axes, square, lines);
+    }
+
+    /** The same with another {@link #square}. */
+    public Section withSquare(Tuple2<java.util.List<Double>, Double> square) {
+        return new Section(centre, axes, square, lines);
+    }
+
+    /** The same with another {@link #lines}. */
+    public Section withLines(java.util.List<Double> lines) {
+        return new Section(centre, axes, square, lines);
+    }
+
     /** A plane through a place, which nothing shows yet (ISO 32000-1 Table 311). */
     public static Section new_(java.util.List<Double> centre, java.util.List<Double> turns) {
         try (Crossing call = new Crossing()) {

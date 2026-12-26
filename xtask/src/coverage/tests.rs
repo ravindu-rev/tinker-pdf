@@ -166,6 +166,59 @@ fn the_walk_finds_every_public_item_and_only_those() {
     );
 }
 
+/// **Methods are the type's that their block is of**, where a crate has several types of one
+/// name: the one written there, or that the block's path, a `use` or a glob leads to, a private
+/// one's methods being no item; and a macro of the crate's writes some as an `impl` does.
+#[test]
+fn a_block_is_of_the_type_its_path_leads_to() {
+    let found = facade(&tree(&[
+        (
+            "crates/tinker-pdf/src/lib.rs",
+            "pub mod layout;\npub mod paint;\nmod write;\nmod own;\n\
+             pub struct Font(u8);\n\
+             impl Font { pub fn at_the_root(&self) {} }\n",
+        ),
+        (
+            "crates/tinker-pdf/src/layout.rs",
+            "pub struct Font(u8);\npub struct Row(u8);\n\
+             macro_rules! told {\n    ($($name:ident)*) => {$(\n        impl $name {\n            \
+                 /// How it looks.\n            pub fn style(self) -> $name { self }\n        }\n    )*};\n}\n\
+             told! { Font Row }\n",
+        ),
+        (
+            "crates/tinker-pdf/src/paint.rs",
+            "use super::layout::Font;\n\
+             impl Font { pub fn by_a_use(&self) {} }\n\
+             impl crate::Font { pub fn by_a_path(&self) {} }\n",
+        ),
+        (
+            "crates/tinker-pdf/src/write.rs",
+            "use crate::layout::*;\n\
+             impl Font { pub fn by_a_glob(&self) {} }\n",
+        ),
+        (
+            "crates/tinker-pdf/src/own.rs",
+            "struct Font(u8);\n\
+             impl Font { pub fn of_nobody(&self) {} }\n",
+        ),
+    ]));
+    let paths: Vec<&str> = found.items.keys().map(String::as_str).collect();
+    assert_eq!(
+        paths,
+        vec![
+            "Font",
+            "Font::at_the_root",
+            "Font::by_a_path",
+            "layout::Font",
+            "layout::Font::by_a_glob",
+            "layout::Font::by_a_use",
+            "layout::Font::style",
+            "layout::Row",
+            "layout::Row::style",
+        ]
+    );
+}
+
 /// **A re-export the walk cannot follow is still an item**, under the name
 /// it is brought in as, so a surface is held to it rather than it being
 /// dropped.
@@ -772,6 +825,41 @@ fn a_type_has_the_name_it_is_exported_under() {
             );
         }
     }
+}
+
+/// **A type under another name on every surface is there by it**: its row says
+/// which on the C ABI, and a wrapper that no call hands one has it where it
+/// declares a type of that name.
+#[test]
+fn a_type_is_declared_under_the_name_its_row_gives() {
+    let mut items = join_items();
+    let item = Item {
+        path: "layout::Line".to_string(),
+        kind: Kind::Type,
+        name: "Line".to_string(),
+        owner: None,
+    };
+    items.items.insert(item.path.clone(), item);
+    let mut surfaces = join_surfaces();
+    surfaces.types.insert("TpdfLayoutLine".to_string());
+    for surface in WRAPPERS {
+        // Ruby has it by no name.
+        if surface != Surface::Ruby {
+            let own = surfaces.declared.entry(surface).or_default();
+            own.insert("LayoutLine".to_string());
+        }
+    }
+    let row =
+        "## Projections\n\n| Facade | C ABI | Python | JavaScript |\n| --- | --- | --- | --- |\n\
+               | `layout::Line` | `TpdfLayoutLine` | | |\n";
+    let read = ledger(row);
+    let joined = join(&items, &surfaces, &read, &BTreeSet::new());
+    let standings = &joined.standings["layout::Line"];
+    for surface in [Surface::CAbi, Surface::DotNet, Surface::Go, Surface::Java] {
+        let is_there = matches!(standings[&surface], Standing::Projected(_));
+        assert!(is_there, "{}", surface.name());
+    }
+    assert_eq!(standings[&Surface::Ruby], Standing::Missing);
 }
 
 /// **A constant crosses by its path, or by its row**: the C ABI's function of

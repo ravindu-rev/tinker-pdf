@@ -4,8 +4,8 @@
 //! leave in it (`import_data` there, and `DocumentEditor::perform`) field by field.
 
 use tinker_pdf::form_actions::{
-    import_data, submission, ActionTarget, Applied, FilePath, NamedFile, Performed, Sender,
-    Submission, SubmitError, SubmitForm, SubmitFormat, SubmitMethod,
+    import_data, submission, submission_by, ActionTarget, Applied, FilePath, NamedFile, Performed,
+    Sender, Submission, SubmitError, SubmitForm, SubmitFormat, SubmitMethod,
 };
 use tinker_pdf::form_data::{
     import_annotations, read_fdf, read_fdf_annotations, AnnotationImport, FormDataError,
@@ -543,6 +543,8 @@ fn payloads_equal_their_computation() {
         for (editor, chosen, now) in [(&blank, None, &file), (&filled, Some(CHOSEN.0), &whole)] {
             let said = submission(editor, &action, &sender)
                 .unwrap_or_else(|error| panic!("{action:?}: {error}"));
+            let parts = submission_by(editor, &action, sender.file, None, None, read);
+            assert_eq!(parts.as_ref(), Ok(&said));
             let sent = asked.sent(chosen);
             let has_file = sent.iter().any(|(_, has)| matches!(has, Has::File(_)));
             let is_get = asked.has(4);

@@ -1040,7 +1040,7 @@ module TinkerPdf
   # shown::
   # to_world:: Takes a place of the mesh's to the world's, as `Matrix` does.
   # mesh:: The triangles, points or lines, the same ones wherever the model is shown at the same resolution; or why there are none.
-  ThreeDScenePlaced = Values.struct(796, 'ThreeDScenePlaced', node: '#788;', shown: '#808;', to_world: '[r', mesh: '=#780;#799;')
+  Placed = Values.struct(796, 'Placed', node: '#788;', shown: '#808;', to_world: '[r', mesh: '=#780;#799;')
 
   # Every model of a scene where it stands.
   #

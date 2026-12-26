@@ -1,0 +1,44 @@
+# Contents, running heads, numbers and watermarks laid on a document's pages,
+# found there again, changed and taken off.
+let style = typeset::TextStyle::new(typeset::TextFont::new(@crates/tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf), 9)
+let date = Date { year: 2026, month: 5, day: 4, hour: 3, minute: 2, second: 1, utc_offset_minutes: 60 }
+let doc = open(@testdata/outline-3level.pdf)
+let editor = edit(doc)
+let contents = toc::TableOfContents::new(style)
+show contents.insert(editor, 0)
+fails contents.insert(editor, 99)
+let heads = pagination::HeaderFooter { header: pagination::Band { left: "{date}", center: "", right: "{page} of {pages}" }, tokens: pagination::Tokens { start: 5, pages: pagination::PageSet { first: 1, last: none, parity: pagination::Parity::Odd }, date: date, file: none, bates: none }, footer: pagination::Band::default(), margins: [36, 36, 36, 36], color: [0, 0, 1] }
+show heads.add(editor, style)
+let counter = pagination::BatesCounter { prefix: "AB", suffix: "", digits: 6, start: 7 }
+show counter.text(12)
+let numbering = bates::BatesNumbering::new(counter, date)
+show numbering.number(editor, style)
+show heads.tokens.expand("{page}, {date}", 1, 4, ["i", "ii", "iii", "iv"])
+fails heads.tokens.expand("{nothing}", 1, 4, [])
+let marks = watermark::Watermark::new(date)
+let square = Artwork::svg(@testdata/formats/drawing.svg)!
+show marks.add(editor, watermark::WatermarkSource::Text { text: "DRAFT", style: style, color: [1, 0, 0] })
+show watermark::Watermark::background(date).add(editor, watermark::WatermarkSource::Artwork(square))
+
+# What an editor that knows nothing of it finds.
+let later = edit(open(saved(editor)))
+let head = pagination::HeaderFooter::recorded(later)[0]
+show head.settings()
+show head.style().with_fonts([typeset::TextFont::new(@crates/tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf)]).size
+show head.replace(later, heads, style)
+let numbers = bates::BatesNumbering::recorded(later)[0]
+show numbers.remove(later)
+let found = watermark::Watermark::recorded(later)
+let first = found[0]
+show first.settings()
+show first.shows()
+show first.pages()
+show first.replace(later, marks, none)
+show watermark::Watermark::recorded(later)[0].remove(later)
+show later.import_pages(open(@testdata/simple-text.pdf).shared_cos(), [0], 0)
+show later.shift_page_labels(0, 2)
+let builder = build()
+show square.add_to(builder, b"Drawing")
+every pagination::PageSet
+rest
+show saved(later)

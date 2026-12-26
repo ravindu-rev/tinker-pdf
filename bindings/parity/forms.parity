@@ -1,0 +1,60 @@
+# A form read, given more fields, and filled.
+let doc = open(@testdata/form-fields.pdf)
+let field = doc.form_fields()[0]
+show field.widgets()
+let page = doc.page(0)!
+show page.detected_fields()
+let editor = edit(doc)
+let there = Rect { x0: 100, y0: 60, x1: 160, y1: 100 }
+let list = editor.add_field(NewField { name: "size", kind: NewFieldKind::ListBox { page: 0, rect: there, options: [ChoiceOption::new("small"), ChoiceOption::new("large").exported_as("L")], selected: [0], top: 0 }, flags: 0, font_size: 9, look: FieldLook { border: FieldBorder::new([0, 0, 1]), .. } })
+show editor.field_look(list)
+show editor.select_options("size", [1])
+let button = editor.add_field(NewField::new("go", NewFieldKind::PushButton { page: 0, rect: Rect { x0: 200, y0: 60, x1: 260, y1: 80 }, face: ButtonFace::Caption("Go") }))
+show editor.button_face(button)
+show editor.unique_field_name("size")
+fails editor.add_field(NewField::new("size", NewFieldKind::Signature { page: 0, rect: there }))
+fails editor.add_fields([NewField::new("one", NewFieldKind::Signature { page: 9, rect: there })])
+show editor.set_field_value("notes", "kept")
+show editor.set_field_values([("name", "Ada"), ("notes", "a word")])
+fails editor.set_field_values([("name", "Ada"), ("nowhere", "x")])
+fails editor.fill_rich_text("notes", "a word", "<body xmlns=\"http://www.w3.org/1999/xhtml\"><p>a word</p></body>")
+each one in editor.fields() {
+    tour one
+}
+show editor.reset_form()
+show saved(editor)
+
+# Fields that a script writes, checks and works out.
+let sums = open(b"%PDF-1.7\n1 0 obj <</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[4 0 R 5 0 R]/CO[5 0 R]/DA(/Helv 9 Tf 0 g)>>>> endobj\n2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 200 100]>> endobj\n3 0 obj <</Type/Page/Parent 2 0 R/Annots[4 0 R 5 0 R]>> endobj\n4 0 obj <</Type/Annot/Subtype/Widget/FT/Tx/T(count)/V(2)/Rect[10 10 90 30]/AA<</K<</S/JavaScript/JS(event.rc = event.change != \"x\";)>>/F<</S/JavaScript/JS(AFNumber_Format\\(2, 0, 0, 0, \"\", true\\);)>>>>>> endobj\n5 0 obj <</Type/Annot/Subtype/Widget/FT/Tx/T(total)/Rect[10 40 90 60]/AA<</C<</S/JavaScript/JS(AFSimple_Calculate\\(\"SUM\", new Array\\(\"count\", \"count\"\\)\\);)>>>>>> endobj\ntrailer <</Root 1 0 R/Size 6>>\n")
+show sums.calculation_order()
+let working = edit(sums)
+let formatted = working.formatted_value("count", ScriptPolicy::everything())!
+show formatted.text()
+show working.keystroke("count", Keystroke { change: "x", selection: (0, 0), will_commit: false }, ScriptPolicy::everything())
+show working.keystroke("count", Keystroke { change: "3", selection: (0, 1), will_commit: false }, ScriptPolicy::everything())
+show working.set_calculated_values([("count", "4")])
+show working.recalculate()
+fails working.recalculate_under(ScriptPolicy::nothing())
+let spent = ScriptBudget::new()
+show working.fields_within(spent)
+
+# Another file's data, in each form it comes in.
+let file = form_data::FdfFile::read(@fuzz/corpus/form_data/whole.fdf)
+show file.data
+show file.is_for(doc)
+let filled = edit(doc)
+fails file.apply(filled)
+show form_data::FdfFile::read(@fuzz/corpus/form_data/form-fields.fdf).apply(filled)
+let action = file.fields[5].action!
+show action.actions()
+let data = file.differences!
+show data.read()
+show file.remove_actions().fields[5].action
+show file.to_fdf()
+let files = HostResources::new(ResourceProvider::of(shown(b"what is asked for")))
+fails form_data::FdfFile::read(@fuzz/corpus/form_data/pages.fdf).apply_with(edit(doc), files)
+fails form_data::FdfFile::read(b"nothing of the kind")
+show form_data::apply(filled, form_data::read_fdf(@fuzz/corpus/form_data/form-fields.fdf))
+show form_data::read_xfdf(@fuzz/corpus/form_data/form-fields.xfdf)
+show saved(filled)
+rest

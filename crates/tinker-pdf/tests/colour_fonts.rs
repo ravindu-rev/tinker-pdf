@@ -24,7 +24,9 @@ use colour_support::{
 };
 
 use epub_support::typeface::{Colour, Face};
-use tinker_pdf::colour_glyphs::{ColourFace, ColourWarning};
+use tinker_pdf::colour_glyphs::{
+    write_texts, ColourFace, ColourProgram, ColourText, ColourWarning, StrikeChoice,
+};
 use tinker_pdf::shaping::{write_run, Run};
 use tinker_pdf::{Bitmap, Document, FontKind, RenderOptions};
 use tinker_pdf_cos::build::{ColourGlyph, DocumentBuilder, Glyph, PlacedGlyph};
@@ -911,6 +913,54 @@ fn colour_document(
     ));
     builder.add_page(900.0, 100.0, |page| page.raw(&content));
     (built("a colour run", builder), colour.warnings())
+}
+
+/// **Lines written by a face's bytes are those its runs write**: the document that
+/// [`write_texts`] makes is, byte for byte, the one of the same line through
+/// [`ColourFace`] and `shaping::write_run`, with the same warnings; and a face that cannot be
+/// registered writes nothing.
+#[test]
+fn texts_by_a_faces_bytes_are_what_its_runs_write() {
+    let face = layered_face();
+    let program = face.build();
+    for index in [0, 1] {
+        let palette = PaletteChoice::Index(index);
+        let (runs, warnings) = colour_document(&face, "AB A", palette, DocumentBuilder::new());
+        let mut builder = DocumentBuilder::new();
+        let own = ColourProgram {
+            resource: b"C0",
+            name: b"FixtureColour",
+            program: &program,
+            instance: None,
+            palette,
+            strike: StrikeChoice::Largest,
+        };
+        let line = |text| ColourText {
+            text,
+            direction: BaseDirection::LeftToRight,
+            size: RUN_SIZE,
+            matrix: [1.0, 0.0, 0.0, 1.0, RUN_ORIGIN.0, RUN_ORIGIN.1],
+        };
+        let written = write_texts(&mut builder, &own, &[line("AB A"), line("")]);
+        let written = written.expect("the face is registered");
+        assert_eq!(written.warnings, warnings);
+        let [first, empty] = &written.contents[..] else {
+            panic!("a content for each line: {}", written.contents.len());
+        };
+        assert!(empty.is_empty(), "no text is no glyphs");
+        let content = [b"0 0.5 0 rg\n", &first[..]].concat();
+        // The name is taken, and what is no font has none.
+        assert_eq!(write_texts(&mut builder, &own, &[]), None);
+        let other = ColourProgram {
+            resource: b"C1",
+            program: b"no font",
+            ..own
+        };
+        assert_eq!(write_texts(&mut builder, &other, &[]), None);
+        builder.add_page(900.0, 100.0, |page| page.raw(&content));
+        let texts = built("colour texts", builder);
+        assert!(texts == runs, "palette {index}: another document");
+    }
 }
 
 /// A point of the glyph at `pen` ems along the run, in font units.

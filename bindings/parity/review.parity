@@ -1,0 +1,51 @@
+# What people say of a document: the threads it stands in, whom it waits for,
+# all of it on pages of its own, and carried to the next version of the text.
+let doc = open(@testdata/annotations.pdf)
+let said = review::of(doc)
+show said
+show said.threads()
+show said.find(ObjRef { num: 15, gen: 0 })
+let first = said.comments[0]
+show first.author()
+show first.date()
+let editor = edit(doc)
+let date = Date { year: 2026, month: 5, day: 4, hour: 3, minute: 2, second: 1, utc_offset_minutes: 0 }
+let state = review::set_state(editor, ObjRef { num: 12, gen: 0 }, "Cyd", review::State::Accepted, date)
+show state
+fails review::set_state(editor, ObjRef { num: 1, gen: 0 }, "Cyd", review::State::Accepted, date)
+let now = review::over(editor)
+show now.comments[1].states()
+show now.comments[1].state(review::StateModel::Review)
+show now.comments[1].state_of("Cyd", review::StateModel::Review)
+show now.comments[1].is_in(review::State::Accepted)
+let filter = review::Filter { authors: ["Ada"], .. }
+show filter.admits(first)
+show now.select(filter, [review::SortBy::descending(review::SortKey::Date), review::SortBy::ascending(review::SortKey::Author)])
+show now.replies(1)
+show review::over_page(editor, 9)
+show review::of_page(doc.page(1)!)
+let style = typeset::TextStyle::new(typeset::TextFont::new(@crates/tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf), 9)
+show review::Summary::new(style).insert(editor, 2)
+fails review::Summary::new(style).insert(editor, 99)
+
+# The annotations by themselves, in a file that others read them from.
+let sent = form_data::export_annotations(editor, form_data::AnnotationExport { places: [(0, [1, 2, 4])], since: none })
+let data = sent.data
+show data.annotations()
+let file = data.to_fdf()
+let taken = edit(open(@testdata/simple-text.pdf))
+show form_data::import_annotations(taken, form_data::read_fdf_annotations(file), form_data::AnnotationImport { pages: [(0, 0)], .. })
+show form_data::read_fdf_annotations(@fuzz/corpus/form_data/annots-each-kind.fdf).annotations()
+fails form_data::read_fdf_annotations_with_password(@fuzz/corpus/form_data/encrypted.fdf, "no")
+show data.to_fdf_with(form_data::FormData { fields: [form_data::FieldData { name: "a", value: FieldValue::Text("b") }], .. })
+do data.remove_actions()
+show saved(taken)
+
+# A comment on the words of one version, where the next has them.
+let old = edit(open(@testdata/versions/lease-1.pdf))
+show annotate::add(old, 0, Annotation { contents: "Is this so?", ..Annotation::highlight([[60, 700, 300, 700, 60, 600, 300, 600]]) })
+let new = edit(open(@testdata/versions/lease-2.pdf))
+show review::migrate(open(saved(old)), new)
+show saved(new)
+rest
+show saved(editor)

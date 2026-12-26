@@ -85,9 +85,11 @@ mod drawn;
 mod glyphs;
 mod marks;
 mod objects;
+mod parts;
 mod paths;
 
 pub use drawn::MAX_DRAWN_BYTES;
+pub use parts::{filter_parts, ContentEdit, ContentStep, FilteredPart, StepState};
 
 pub(crate) use bounds::{bounds_of, corners, inverse, is_bounded, meet, union, Bounds, EVERYWHERE};
 pub(crate) use drawn::{

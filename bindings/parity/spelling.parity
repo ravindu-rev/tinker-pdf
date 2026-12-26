@@ -1,0 +1,26 @@
+# Words that a dictionary of the host's does not know, and text with a style of
+# its own as a tree.
+let builder = build()
+show builder.add_content_text_with(b"%@media 0 0 200 100\n%@page\n%@font /F /Helvetica\nBT /F 12 Tf 10 50 Td (Tow words) Tj ET\n", [])
+let editor = edit(open(finish(builder)))
+do editor.set_language("en")
+show annotate::add(editor, 0, Annotation::text((10, 10, 30, 30), "Wrods here"))
+let doc = open(saved(editor))
+let page = doc.page(0)!
+show spelling::misspelled("It's tow words", "en-GB", shown(false))
+show spelling::misspelled("all known", none, shown(true))
+show spelling::of(doc, shown(false))
+show spelling::of_page(page, shown(false)).texts
+show spelling::over(editor, shown(false)).unread
+show spelling::over_page(editor, 0, shown(false))
+let rich = rich_text::RichTextTree::read("<body xmlns=\"http://www.w3.org/1999/xhtml\"><p style=\"color: #f00; font-weight: bold; no-property: 1\">Red<span style=\"font-size: 20pt\"> and large</span></p></body>", "font: 12pt Helvetica")
+let root = rich.root()
+let paragraph = rich.children(root)[0]
+show rich.name(paragraph)
+show rich.attribute(paragraph, "style")
+show rich.style(paragraph)
+show rich.text(rich.children(paragraph)[0])
+show rich.parent(paragraph)
+show rich.warnings()
+try rich_text::RichTextTree::read("no markup", none)
+rest

@@ -8,10 +8,10 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param models In the order of <code>Scene::instances</code>.
  * @param cut Whether there are more, past <code>MAX_INSTANCES</code>.
  */
-public record Placement(java.util.List<ThreeDScenePlaced> models, boolean cut) implements Value {
+public record Placement(java.util.List<Placed> models, boolean cut) implements Value {
     static Placement read(BlockReader r) {
         r.record(797);
-        return r.done(r.more(2), new Placement(r.list(ThreeDScenePlaced::read), r.bool()));
+        return r.done(r.more(2), new Placement(r.list(Placed::read), r.bool()));
     }
 
     @Override
@@ -31,7 +31,7 @@ public record Placement(java.util.List<ThreeDScenePlaced> models, boolean cut) i
     }
 
     /** The same with another {@link #models}. */
-    public Placement withModels(java.util.List<ThreeDScenePlaced> models) {
+    public Placement withModels(java.util.List<Placed> models) {
         return new Placement(models, cut);
     }
 

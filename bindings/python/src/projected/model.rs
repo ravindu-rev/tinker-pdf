@@ -1302,8 +1302,7 @@ fn xref_table_iter(
     let this = crossing::lent(&*this, "xref_table")?;
     crossing::give(
         py,
-        py.detach(|| tinker_pdf::XrefTable::iter(this))
-            .collect::<Vec<_>>(),
+        py.detach(|| tinker_pdf::XrefTable::iter(this).collect::<Vec<_>>()),
         "[(u32#97;)",
         &cx,
     )

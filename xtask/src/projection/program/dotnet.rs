@@ -1,11 +1,13 @@
 //! .NET's leg, beside `Smoke`'s other scripts.
 
 use super::{function, object, quoted, real, speak, utf16, Speaks};
-use crate::projection::emit::dotnet::{arm_name, member, name as type_of, of, scalar};
+use crate::projection::emit::dotnet::{
+    arm_name, default_name, member, name as type_of, of, scalar,
+};
 use crate::projection::emit::{self, Out, GENERATED};
 use crate::projection::plan::{pascal, Is, Plan, Shape, Side};
 use crate::projection::read::Receiver;
-use crate::projection::script::{Expr, Script, What};
+use crate::projection::script::{Expr, Rest, Script, What};
 
 pub const FILE: &str = "bindings/dotnet/tests/Smoke/Projected.cs";
 
@@ -92,13 +94,17 @@ impl CSharp<'_> {
                 let all: Vec<String> = all.iter().map(|one| self.expr(one)).collect();
                 format!("({})", all.join(", "))
             }
-            What::Struct(ty, set, false) => {
+            What::Struct(ty, set, Rest::None) => {
                 let all: Vec<String> = set.iter().map(|(_, one)| self.expr(one)).collect();
                 format!("new {}({})", type_of(ty), all.join(", "))
             }
-            What::Struct(ty, set, true) => {
+            What::Struct(ty, set, rest) => {
+                let from = match rest.of() {
+                    Some(one) => self.expr(one),
+                    None => format!("{}.{}", type_of(ty), default_name(ty)),
+                };
                 if set.is_empty() {
-                    return format!("{}.Default", type_of(ty));
+                    return from;
                 }
                 let all = set.iter().map(|(field, one)| {
                     format!(
@@ -108,7 +114,7 @@ impl CSharp<'_> {
                     )
                 });
                 let all: Vec<String> = all.collect();
-                format!("({}.Default with {{ {} }})", type_of(ty), all.join(", "))
+                format!("({from} with {{ {} }})", all.join(", "))
             }
             What::Arm(ty, at, set) => match &ty.shape {
                 Shape::Arms(arms) => {

@@ -425,6 +425,50 @@ fn a_creation_call_takes_a_host() {
     drawn_alike("from_markdown_with", &made, &whole);
 }
 
+/// **A function is a host**: what it answers is what a type of the host's own does, and what a
+/// host knows goes with a copy of it, each asking for itself from then on.
+#[test]
+fn a_function_is_a_host() {
+    let shelf = Shelf::of(site(beside));
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let told = asked.clone();
+    let held = shelf.clone();
+    let served = move |name: &ResourceName| {
+        told.lock().expect("nothing panics").push(name.to_string());
+        held.held.get(name).cloned()
+    };
+    let page = PageBox::new(300.0, 400.0);
+    let mut resources = HostResources::new(Arc::new(served));
+    let made = |resources: &mut HostResources| {
+        let made = DocumentBuilder::from_html_with(xhtml(PAGE), "", page, resources);
+        let (builder, report) = made.expect("it lays out");
+        assert_eq!(report.warnings(), []);
+        authored("a document whose host is a function", builder.finish())
+    };
+    let own = made(&mut resources);
+    let whole = DocumentBuilder::from_html(xhtml(&page_whole()), "", page).expect("it lays out");
+    let whole = authored("a document that has all it needs", whole.0.finish());
+    drawn_alike("a function", &own, &whole);
+    let asked = |what: &str| {
+        let mut asked = asked.lock().expect("nothing panics");
+        each_once(asked.drain(..).collect(), &SITE);
+        assert!(asked.is_empty(), "{what}");
+    };
+    asked("the first document");
+    assert_eq!(shelf.asked(), [""; 0], "the function answers");
+
+    // What is known already is asked for by neither, and what is new by one of them.
+    let known = resources.tally();
+    let mut copy = resources.clone();
+    let again = made(&mut copy);
+    drawn_alike("a copy", &again, &whole);
+    assert_eq!((copy.tally(), resources.tally()), (known, known));
+    let other = "<p><img src=\"img/other.png\" alt=\"\"/></p>";
+    DocumentBuilder::from_html_with(other, "", page, &mut copy).expect("it lays out");
+    assert_eq!(copy.tally().unanswered, known.unanswered + 1);
+    assert_eq!(resources.tally(), known);
+}
+
 /// An EPUB of one chapter and the files given.
 fn book(chapter: &str, files: &[(&str, Vec<u8>)]) -> Vec<u8> {
     let mut held = vec![("c.xhtml", chapter.as_bytes().to_vec())];

@@ -468,7 +468,7 @@ impl PyDocument {
     /// first and the editor still saves correctly.
     fn editor(&self) -> PyEditor {
         away(|| PyEditor {
-            inner: self.inner.editor(),
+            inner: Some(self.inner.editor()),
         })
     }
 
@@ -584,7 +584,10 @@ impl PyTransaction {
         let _ = (exc_value, traceback);
         if exc_type.is_some() {
             if let Some(mark) = self.mark.take() {
-                self.editor.bind(py).borrow_mut().inner.restore(&mark);
+                // One that the block used up has nothing to go back to.
+                if let Some(editor) = &mut self.editor.bind(py).borrow_mut().inner {
+                    editor.restore(&mark);
+                }
             }
         }
         // False: never suppress. A rollback that also hid the reason would be
@@ -625,7 +628,20 @@ impl projected::journal::PyOpenOperation {
 /// Edits layered over an open document.
 #[pyclass(name = "Editor")]
 pub struct PyEditor {
-    inner: tinker_pdf::DocumentEditor,
+    /// Nothing once a call has used it up.
+    inner: Option<tinker_pdf::DocumentEditor>,
+}
+
+impl PyEditor {
+    /// The editor, for a call that reads it.
+    fn there(&self) -> PyResult<&tinker_pdf::DocumentEditor> {
+        self.inner.as_ref().ok_or_else(|| used_up("editor"))
+    }
+
+    /// The same, for a call that changes it.
+    fn there_mut(&mut self) -> PyResult<&mut tinker_pdf::DocumentEditor> {
+        self.inner.as_mut().ok_or_else(|| used_up("editor"))
+    }
 }
 
 /// Does `work` without the interpreter's lock.
@@ -646,6 +662,13 @@ fn away<T: Send>(work: impl FnOnce() -> T + Send) -> T {
 /// difference between a debuggable failure and a `False` nobody checked.
 fn refused(call: &str, detail: &str) -> PyErr {
     PyValueError::new_err(format!("{call} refused: {detail}"))
+}
+
+/// The refusal of an object that a call has used up.
+fn used_up(name: &str) -> PyErr {
+    PyValueError::new_err(format!(
+        "{name}: this object was consumed by an earlier call"
+    ))
 }
 
 /// A page call that named a resource nothing is registered under.
@@ -669,11 +692,11 @@ impl PyEditor {
         flags: i64,
         font_size: f64,
     ) -> PyResult<(u32, u16)> {
+        let own = self.there_mut()?;
         let mut spec = tinker_pdf::NewField::new(name, kind);
         spec.flags = flags;
         spec.font_size = font_size;
-        self.inner
-            .add_field(&spec)
+        own.add_field(&spec)
             .map(|reference| (reference.num, reference.gen))
             .map_err(|error| refused("add_field", &error.to_string()))
     }
@@ -683,32 +706,37 @@ impl PyEditor {
 impl PyEditor {
     /// Whether anything has been changed.
     #[getter]
-    fn is_dirty(&self) -> bool {
-        self.inner.is_dirty()
+    fn is_dirty(&self) -> PyResult<bool> {
+        let own = self.there()?;
+        Ok(own.is_dirty())
     }
 
     /// How many pages the document has as this editor sees it, which is not
     /// the document's own count once a page has been inserted or deleted here.
     #[getter]
-    fn page_count(&self) -> usize {
-        away(|| self.inner.page_refs().len())
+    fn page_count(&self) -> PyResult<usize> {
+        let own = self.there()?;
+        Ok(away(|| own.page_refs().len()))
     }
 
     /// The form's fields, as `(name, value)` pairs in document order.
-    fn fields(&self) -> Vec<(String, String)> {
-        away(|| {
-            self.inner
-                .fields()
-                .into_iter()
-                .map(|f| (f.name, f.value.as_text()))
-                .collect()
+    fn fields(&self) -> PyResult<Vec<(String, String)>> {
+        let own = self.there()?;
+        Ok({
+            away(|| {
+                own.fields()
+                    .into_iter()
+                    .map(|f| (f.name, f.value.as_text()))
+                    .collect()
+            })
         })
     }
 
     /// Removes a page.
     fn delete_page(&mut self, index: u32) -> PyResult<()> {
+        let own = self.there_mut()?;
         away(|| {
-            if self.inner.delete_page(index) {
+            if own.delete_page(index) {
                 Ok(())
             } else {
                 Err(refused("delete_page", &format!("index {index}")))
@@ -718,8 +746,9 @@ impl PyEditor {
 
     /// Moves a page to a new position.
     fn move_page(&mut self, from: u32, to: u32) -> PyResult<()> {
+        let own = self.there_mut()?;
         away(|| {
-            if self.inner.move_page(from, to) {
+            if own.move_page(from, to) {
                 Ok(())
             } else {
                 Err(refused("move_page", &format!("from {from} to {to}")))
@@ -730,8 +759,9 @@ impl PyEditor {
     /// Rotates a page by a quarter-turn multiple, relative to its current
     /// rotation.
     fn rotate_page(&mut self, index: u32, degrees: i64) -> PyResult<()> {
+        let own = self.there_mut()?;
         away(|| {
-            if self.inner.rotate_page(index, degrees) {
+            if own.rotate_page(index, degrees) {
                 Ok(())
             } else {
                 Err(refused(
@@ -745,8 +775,9 @@ impl PyEditor {
     /// Inserts a blank page at `index`, which may equal the page count to
     /// append.
     fn insert_page(&mut self, index: u32, width: f64, height: f64) -> PyResult<()> {
+        let own = self.there_mut()?;
         away(|| {
-            if self.inner.insert_page(index, width, height).is_some() {
+            if own.insert_page(index, width, height).is_some() {
                 Ok(())
             } else {
                 Err(refused(
@@ -759,8 +790,9 @@ impl PyEditor {
 
     /// Sets a page's `/CropBox` (14.11.2), in the page's own user space.
     fn set_crop_box(&mut self, index: u32, x0: f64, y0: f64, x1: f64, y1: f64) -> PyResult<()> {
+        let own = self.there_mut()?;
         away(|| {
-            if self.inner.set_crop_box(index, x0, y0, x1, y1) {
+            if own.set_crop_box(index, x0, y0, x1, y1) {
                 Ok(())
             } else {
                 Err(refused(
@@ -773,8 +805,9 @@ impl PyEditor {
 
     /// Appends operators to a page's content stream.
     fn append_content(&mut self, page: u32, operators: &[u8]) -> PyResult<()> {
+        let own = self.there_mut()?;
         away(|| {
-            if self.inner.append_content(page, operators) {
+            if own.append_content(page, operators) {
                 Ok(())
             } else {
                 Err(refused("append_content", &format!("page {page}")))
@@ -788,7 +821,8 @@ impl PyEditor {
     /// when the value was written. See [`PySkippedWidget`] for why an empty
     /// list and a non-empty one are both successes.
     fn fill_field(&mut self, name: &str, value: &str) -> PyResult<Vec<PySkippedWidget>> {
-        away(|| match self.inner.fill_field(name, value) {
+        let own = self.there_mut()?;
+        away(|| match own.fill_field(name, value) {
             Ok(skipped) => Ok(skipped
                 .into_iter()
                 .map(|inner| PySkippedWidget { inner })
@@ -799,8 +833,9 @@ impl PyEditor {
 
     /// Ticks or clears a checkbox.
     fn set_checkbox(&mut self, name: &str, on: bool) -> PyResult<()> {
+        let own = self.there_mut()?;
         away(|| {
-            if self.inner.set_checkbox(name, on) {
+            if own.set_checkbox(name, on) {
                 Ok(())
             } else {
                 Err(refused("set_checkbox", &format!("field {name:?}")))
@@ -810,8 +845,9 @@ impl PyEditor {
 
     /// Selects one option of a radio group (12.7.4.2).
     fn select_radio(&mut self, name: &str, option: &str) -> PyResult<()> {
+        let own = self.there_mut()?;
         away(|| {
-            if self.inner.select_radio(name, option) {
+            if own.select_radio(name, option) {
                 Ok(())
             } else {
                 Err(refused(
@@ -823,9 +859,12 @@ impl PyEditor {
     }
 
     /// Takes this editor's state as a value, for `restore` to put back.
-    fn checkpoint(&self) -> PyCheckpoint {
-        away(|| PyCheckpoint {
-            inner: self.inner.checkpoint(),
+    fn checkpoint(&self) -> PyResult<PyCheckpoint> {
+        let own = self.there()?;
+        Ok({
+            away(|| PyCheckpoint {
+                inner: own.checkpoint(),
+            })
         })
     }
 
@@ -833,10 +872,10 @@ impl PyEditor {
     ///
     /// Idempotent: restoring twice is restoring once. The checkpoint is
     /// borrowed rather than consumed, so one can undo several attempts.
-    fn restore(&mut self, checkpoint: &PyCheckpoint) {
-        away(|| {
-            self.inner.restore(&checkpoint.inner);
-        })
+    fn restore(&mut self, checkpoint: &PyCheckpoint) -> PyResult<()> {
+        let own = self.there_mut()?;
+        away(|| own.restore(&checkpoint.inner));
+        Ok(())
     }
 
     /// A `with` block whose body either lands together or not at all.
@@ -844,12 +883,12 @@ impl PyEditor {
     /// Sugar over `checkpoint` and `restore` and nothing else, so its
     /// semantics is the facade's. An exception in the body restores the editor
     /// and then propagates.
-    fn transaction(slf: Py<Self>, py: Python<'_>) -> PyTransaction {
-        let mark = slf.bind(py).borrow().inner.checkpoint();
-        PyTransaction {
+    fn transaction(slf: Py<Self>, py: Python<'_>) -> PyResult<PyTransaction> {
+        let mark = slf.bind(py).borrow().there()?.checkpoint();
+        Ok(PyTransaction {
             editor: slf,
             mark: Some(mark),
-        }
+        })
     }
 
     /// Saves the edited document.
@@ -933,7 +972,8 @@ impl PyEditor {
 
         // Writing is pure computation over owned state, so the GIL goes back
         // for the duration -- the same bargain `render` and `page_text` make.
-        let bytes = py.detach(|| self.inner.save(&options));
+        let own = self.there()?;
+        let bytes = py.detach(|| own.save(&options));
         Ok(PyBytes::new(py, &bytes))
     }
 
@@ -943,10 +983,10 @@ impl PyEditor {
     /// "none", and `prefix` `None` for no `/P`. Raises with the facade's own
     /// reason, writing nothing, when the ranges are refused.
     fn set_page_labels(&mut self, ranges: Vec<(u32, String, Option<String>, u32)>) -> PyResult<()> {
+        let own = self.there_mut()?;
         away(|| {
             let ranges = docops::label_ranges(ranges)?;
-            self.inner
-                .set_page_labels(&ranges)
+            own.set_page_labels(&ranges)
                 .map_err(|e| refused("set_page_labels", &e.to_string()))
         })
     }
@@ -970,6 +1010,7 @@ impl PyEditor {
         created: Option<docops::DateTuple>,
         modified: Option<docops::DateTuple>,
     ) -> PyResult<(u32, u16)> {
+        let own = self.there_mut()?;
         away(|| {
             let file = tinker_pdf::EmbeddedFile {
                 name,
@@ -980,8 +1021,7 @@ impl PyEditor {
                 modified: modified.map(docops::date),
                 data,
             };
-            self.inner
-                .attach_file(&file)
+            own.attach_file(&file)
                 .map(|r| (r.num, r.gen))
                 .map_err(|e| refused("attach_file", &e.to_string()))
         })
@@ -989,12 +1029,13 @@ impl PyEditor {
 
     /// Replaces the outline (12.3.3) with these entries.
     fn set_outline(&mut self, entries: Vec<PyOutlineEntry>) -> PyResult<()> {
+        let own = self.there_mut()?;
         away(|| {
             let entries = entries
                 .iter()
                 .map(PyOutlineEntry::to_facade)
                 .collect::<PyResult<Vec<_>>>()?;
-            if self.inner.set_outline(&entries) {
+            if own.set_outline(&entries) {
                 Ok(())
             } else {
                 Err(refused(
@@ -1007,40 +1048,46 @@ impl PyEditor {
 
     /// Sets `/Info /Title`; answers what it did to the XMP packet, "alone"
     /// or "other-half-unchanged".
-    fn set_title(&mut self, value: &str) -> &'static str {
-        away(|| docops::sync(self.inner.set_title(value)))
+    fn set_title(&mut self, value: &str) -> PyResult<&'static str> {
+        let own = self.there_mut()?;
+        Ok(away(|| docops::sync(own.set_title(value))))
     }
 
     /// Sets `/Info /Author`.
-    fn set_author(&mut self, value: &str) -> &'static str {
-        away(|| docops::sync(self.inner.set_author(value)))
+    fn set_author(&mut self, value: &str) -> PyResult<&'static str> {
+        let own = self.there_mut()?;
+        Ok(away(|| docops::sync(own.set_author(value))))
     }
 
     /// Sets `/Info /Subject`.
-    fn set_subject(&mut self, value: &str) -> &'static str {
-        away(|| docops::sync(self.inner.set_subject(value)))
+    fn set_subject(&mut self, value: &str) -> PyResult<&'static str> {
+        let own = self.there_mut()?;
+        Ok(away(|| docops::sync(own.set_subject(value))))
     }
 
     /// Sets `/Info /Keywords`.
-    fn set_keywords(&mut self, value: &str) -> &'static str {
-        away(|| docops::sync(self.inner.set_keywords(value)))
+    fn set_keywords(&mut self, value: &str) -> PyResult<&'static str> {
+        let own = self.there_mut()?;
+        Ok(away(|| docops::sync(own.set_keywords(value))))
     }
 
     /// Sets `/Info /Creator`.
-    fn set_creator(&mut self, value: &str) -> &'static str {
-        away(|| docops::sync(self.inner.set_creator(value)))
+    fn set_creator(&mut self, value: &str) -> PyResult<&'static str> {
+        let own = self.there_mut()?;
+        Ok(away(|| docops::sync(own.set_creator(value))))
     }
 
     /// Sets `/Info /Producer`.
-    fn set_producer(&mut self, value: &str) -> &'static str {
-        away(|| docops::sync(self.inner.set_producer(value)))
+    fn set_producer(&mut self, value: &str) -> PyResult<&'static str> {
+        let own = self.there_mut()?;
+        Ok(away(|| docops::sync(own.set_producer(value))))
     }
 
     /// Sets `/Info /CreationDate`; raises when the date cannot be spelled.
     fn set_creation_date(&mut self, date: docops::DateTuple) -> PyResult<&'static str> {
+        let own = self.there_mut()?;
         away(|| {
-            self.inner
-                .set_creation_date(docops::date(date))
+            own.set_creation_date(docops::date(date))
                 .map(docops::sync)
                 .ok_or_else(|| refused("set_creation_date", &format!("{date:?}")))
         })
@@ -1048,9 +1095,9 @@ impl PyEditor {
 
     /// Sets `/Info /ModDate`; raises when the date cannot be spelled.
     fn set_modification_date(&mut self, date: docops::DateTuple) -> PyResult<&'static str> {
+        let own = self.there_mut()?;
         away(|| {
-            self.inner
-                .set_modification_date(docops::date(date))
+            own.set_modification_date(docops::date(date))
                 .map(docops::sync)
                 .ok_or_else(|| refused("set_modification_date", &format!("{date:?}")))
         })
@@ -1058,18 +1105,15 @@ impl PyEditor {
 
     /// Sets `/Info /Trapped`: "true", "false" or "unknown".
     fn set_trapped(&mut self, value: &str) -> PyResult<&'static str> {
-        away(|| {
-            Ok(docops::sync(
-                self.inner.set_trapped(docops::trapped(value)?),
-            ))
-        })
+        let own = self.there_mut()?;
+        away(|| Ok(docops::sync(own.set_trapped(docops::trapped(value)?))))
     }
 
     /// Makes `packet` the XMP metadata (14.3.2), verbatim and uncompressed.
     fn set_xmp_metadata(&mut self, packet: &[u8]) -> PyResult<&'static str> {
+        let own = self.there_mut()?;
         away(|| {
-            self.inner
-                .set_xmp_metadata(packet)
+            own.set_xmp_metadata(packet)
                 .map(docops::sync)
                 .ok_or_else(|| refused("set_xmp_metadata", "the document has no catalog"))
         })
@@ -1087,12 +1131,10 @@ impl PyEditor {
         x1: f64,
         y1: f64,
     ) -> PyResult<()> {
+        let own = self.there_mut()?;
         away(|| {
             let boundary = docops::boundary(boundary)?;
-            if self
-                .inner
-                .set_page_boundary(index, boundary, x0, y0, x1, y1)
-            {
+            if own.set_page_boundary(index, boundary, x0, y0, x1, y1) {
                 Ok(())
             } else {
                 Err(refused(
@@ -1128,14 +1170,17 @@ impl PyEditor {
         actions: bool,
         embedded_files: bool,
         metadata: bool,
-    ) -> docops::PySanitiseReport {
-        away(|| {
-            docops::PySanitiseReport::new(self.inner.sanitise(&tinker_pdf::Sanitise {
-                javascript,
-                actions,
-                embedded_files,
-                metadata,
-            }))
+    ) -> PyResult<docops::PySanitiseReport> {
+        let own = self.there_mut()?;
+        Ok({
+            away(|| {
+                docops::PySanitiseReport::new(own.sanitise(&tinker_pdf::Sanitise {
+                    javascript,
+                    actions,
+                    embedded_files,
+                    metadata,
+                }))
+            })
         })
     }
 
@@ -1256,23 +1301,25 @@ impl PyEditor {
     /// when one would not take its value; otherwise returns the widgets that
     /// took a value and could not be drawn, as `fill_field` does.
     fn apply_form_data(&mut self, data: &forms::PyFormData) -> PyResult<Vec<PySkippedWidget>> {
-        away(
-            || match tinker_pdf::form_data::apply(&mut self.inner, &data.inner) {
-                Ok(skipped) => Ok(skipped
-                    .into_iter()
-                    .map(|inner| PySkippedWidget { inner })
-                    .collect()),
-                Err(rejection) => Err(PyValueError::new_err(format!("apply refused: {rejection}"))),
-            },
-        )
+        let own = self.there_mut()?;
+        away(|| match tinker_pdf::form_data::apply(own, &data.inner) {
+            Ok(skipped) => Ok(skipped
+                .into_iter()
+                .map(|inner| PySkippedWidget { inner })
+                .collect()),
+            Err(rejection) => Err(PyValueError::new_err(format!("apply refused: {rejection}"))),
+        })
     }
 
     fn __repr__(&self) -> String {
+        let Some(own) = &self.inner else {
+            return "<tinker_pdf.Editor used up>".to_string();
+        };
         away(|| {
             format!(
                 "<tinker_pdf.Editor pages={} dirty={}>",
-                self.inner.page_refs().len(),
-                self.inner.is_dirty()
+                own.page_refs().len(),
+                own.is_dirty()
             )
         })
     }

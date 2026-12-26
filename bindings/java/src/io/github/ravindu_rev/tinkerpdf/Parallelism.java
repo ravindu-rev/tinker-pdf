@@ -36,6 +36,15 @@ public sealed interface Parallelism extends Value {
         };
     }
 
+    /** The facade's default, to set the fields of. */
+    public static Parallelism defaults() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRendering.tpdf_parallelism_default, out);
+            return call.take(out, Parallelism::read);
+        }
+    }
+
     /** How many workers a call over <code>parts</code> independent parts starts. */
     default long workers(long parts) {
         try (Crossing call = new Crossing()) {

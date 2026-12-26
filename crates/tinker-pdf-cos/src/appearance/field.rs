@@ -89,6 +89,10 @@ pub enum FieldBorderStyle {
 impl FieldLook {
     /// How `widget`, one of a field's, looks, or `None` where it is no dictionary. An entry
     /// that is not what its table has it be is as one that is not there.
+    ///
+    /// Plumbing, hidden as [`crate::DocumentEditor::record_copy`] is and for its reason:
+    /// a document and an editor each have the call that reads theirs.
+    #[doc(hidden)]
     #[must_use]
     pub fn of(doc: &dyn Resolve, widget: ObjRef) -> Option<FieldLook> {
         let object = doc.get(widget).ok()?;

@@ -602,6 +602,10 @@ impl DocumentEditor {
 
     /// Writes a form XObject [`crate::appearance`] drew, with the objects it brings
     /// with it, and returns it.
+    ///
+    /// Plumbing, hidden as [`DocumentEditor::record_copy`] is and for its reason:
+    /// what [`crate::appearance`] drew is no caller's of the facade to have.
+    #[doc(hidden)]
     pub fn add_drawn(&mut self, drawn: Drawn) -> ObjRef {
         let _entry = self.enter("add_drawn");
         self.write_drawn(drawn, false, &mut Numbers::default())

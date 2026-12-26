@@ -5,7 +5,8 @@
 //! fingerprint fixture as it is, `determinism.rs`'s.
 
 use tinker_pdf::content_filter::{
-    self, ContentEdits, ContentFilter, ContentOperation, FilterError, Pass, Token,
+    self, filter_parts, ContentEdit, ContentEdits, ContentFilter, ContentOperation, FilterError,
+    FilteredPart, Pass, Token,
 };
 use tinker_pdf::{Document, DocumentBuilder, DocumentEditor, ObjRef, RenderOptions, WriteMode};
 use tinker_pdf_cos::{CosDocument, WriteOptions};
@@ -369,4 +370,134 @@ fn a_filtered_page_draws_what_was_written() {
         .render(&RenderOptions::default());
     let blue = |pixel: &[u8]| pixel == [0, 0, 255];
     assert!(drawn.data.chunks_exact(3).all(blue), "{:?}", drawn.format);
+}
+
+/// **A filter that is a function is handed what a filter is, and does what it says**: each
+/// operation of each part with its place, the operands and the bytes it is written by, the
+/// state before it where that is asked for; and what it answers is written as a
+/// [`ContentFilter`] writes it, one that was marked taken back from a later one, whole or but
+/// for what was written for it.
+#[test]
+fn a_function_filters_as_a_filter_does() {
+    let form = stream("/Subtype /Form /BBox [0 0 9 9]", "0 1 0 rg 1 1 2 2 re f");
+    let pages = ["/Contents 10 0 R", "/Contents 11 0 R"];
+    let objects = [
+        (10, stream("", "q 3 w 1 0 0 rg 0 0 5 5 re f Q")),
+        (11, stream("", "/Not /A /Word (a) 0 0 5 5 re f")),
+        (20, form),
+    ];
+    let parts = [
+        FilteredPart::Page(0),
+        FilteredPart::Page(7),
+        FilteredPart::Stream(at(20)),
+    ];
+
+    // What it is handed is what a filter is.
+    for reads_state in [false, true] {
+        let mut heard = Vec::new();
+        let mut hears = told(reads_state, |operation, _| {
+            let state = operation.state();
+            heard.push((
+                operation.operator().to_vec(),
+                operation.operands().to_vec(),
+                operation.written().to_vec(),
+                operation.is_complete(),
+                state.map(|state| {
+                    let sizes = (state.font_size(), state.leading(), state.horizontal_scale());
+                    let line = state.line();
+                    (state.matrix(), state.fill().light, line.width, sizes)
+                }),
+            ));
+        });
+        let mut editor = document(&pages, &objects);
+        let mut pass = Pass::new(&mut editor);
+        pass.page(0, &mut hears).expect("a page");
+        pass.stream(at(20), &mut hears).expect("a form");
+
+        let mut editor = document(&pages, &objects);
+        let mut steps = Vec::new();
+        let mut places = Vec::new();
+        let applied = filter_parts(&mut editor, &parts, reads_state, |part, step| {
+            places.push((part, step.number));
+            steps.push((
+                step.operator,
+                step.operands,
+                step.written,
+                step.is_complete,
+                step.state.map(|state| {
+                    let sizes = (state.font_size, state.leading, state.horizontal_scale);
+                    (state.matrix, state.fill.light, state.line.width, sizes)
+                }),
+            ));
+            Vec::new()
+        });
+        assert_eq!(steps, heard);
+        let first = heard.iter().position(|(operator, ..)| operator.is_empty());
+        let first = first.expect("the end of the page") + 1;
+        let expected = (0..first).map(|number| (0, number));
+        let expected = expected.chain((0..heard.len() - first).map(|number| (2, number)));
+        assert_eq!(places, expected.collect::<Vec<_>>());
+        let [Ok(page), Err(refused), Ok(stream)] = &applied[..] else {
+            panic!("{applied:?}");
+        };
+        assert!(page.written.is_empty() && stream.written.is_empty());
+        assert!(
+            matches!(refused, FilterError::NoSuchPage { .. }),
+            "{refused:?}"
+        );
+        assert_eq!(
+            contents(&editor, 0),
+            [(10, "q 3 w 1 0 0 rg 0 0 5 5 re f Q".into())]
+        );
+    }
+
+    // And what it answers is done.
+    let red = Token::Number(1.0);
+    let write = |operands: &[Token], operator: &[u8]| ContentEdit::Write {
+        operands: operands.to_vec(),
+        operator: operator.to_vec(),
+    };
+    let mut editor = document(&pages, &objects);
+    let applied = filter_parts(&mut editor, &parts[..1], false, |_, step| {
+        match step.operator.as_slice() {
+            // Written over, and what was written taken back by the fill, which has it back.
+            b"w" => vec![write(&[Token::Number(9.0)], b"w"), ContentEdit::Mark],
+            b"rg" => vec![
+                ContentEdit::Keep,
+                write(&[red.clone(), red.clone(), red.clone()], b"RG"),
+                ContentEdit::Mark,
+            ],
+            b"f" => vec![
+                ContentEdit::TakeBack {
+                    number: 1,
+                    is_written_alone: false,
+                },
+                ContentEdit::TakeBack {
+                    number: 2,
+                    is_written_alone: true,
+                },
+                // One that was never marked, and one that was taken back already.
+                ContentEdit::TakeBack {
+                    number: 0,
+                    is_written_alone: false,
+                },
+                ContentEdit::TakeBack {
+                    number: 1,
+                    is_written_alone: false,
+                },
+                ContentEdit::Remove,
+                ContentEdit::WriteBytes(b"B".to_vec()),
+            ],
+            b"Q" => vec![ContentEdit::WriteFirst {
+                operands: vec![Token::Number(4.0)],
+                operator: b"M".to_vec(),
+            }],
+            _ => Vec::new(),
+        }
+    });
+    assert!(applied[0].is_ok(), "{applied:?}");
+    let written = contents(&editor, 0).remove(0).1;
+    let words: Vec<&str> = written.split_whitespace().collect();
+    // What is written first stands before the first of the stream.
+    assert_eq!(words.join(" "), "4 M q 1 0 0 rg 0 0 5 5 re B Q");
 }

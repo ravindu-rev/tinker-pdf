@@ -79,8 +79,8 @@ impl<T> Consumable<T> {
 }
 
 kept!(TpdfDocument, Document);
-kept!(TpdfEditor, DocumentEditor);
 kept!(TpdfCheckpoint, EditCheckpoint);
 kept!(TpdfBitmap, Bitmap);
+consumed!(TpdfEditor, DocumentEditor);
 consumed!(TpdfBuilder, DocumentBuilder);
 consumed!(TpdfPageBuilder, PageBuilder);

@@ -17,4 +17,17 @@ public final class BlendModeCalls {
             return Native.takeBuffer(out.get(Native.ADDRESS, 0));
         }
     }
+
+    /**
+     * The mode a <code>/BM</code> of <code>name</code> is, <code>/Compatible</code> being <code>/Normal</code>, or <code>None</code> for a
+     * name 11.3.5 does not give one.
+     */
+    public static TinkerPdf.BlendMode fromName(byte[] name) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment has = call.out(Native.INT);
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAnnotations.tpdf_blend_mode_from_name, call.bytes(name), Crossing.length(name), has, out);
+            return has.get(Native.INT, 0) == 0 ? null : TinkerPdf.BlendMode.values()[out.get(Native.INT, 0)];
+        }
+    }
 }

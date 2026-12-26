@@ -39,6 +39,19 @@ export const SCRIPTS = {
   "export": export_script,
   "measurement": measurement_script,
   "artwork": artwork_script,
+  "builder-text": builder_text_script,
+  "annotations": annotations_script,
+  "forms": forms_script,
+  "save-options": save_options_script,
+  "openers": openers_script,
+  "page-marks": page_marks_script,
+  "content": content_script,
+  "host-resources": host_resources_script,
+  "actions": actions_script,
+  "review": review_script,
+  "spelling": spelling_script,
+  "media": media_script,
+  "commands": commands_script,
 };
 
 function first_values_script(pdf, shown) {
@@ -2362,7 +2375,9 @@ function measurement_script(pdf, shown) {
   shown.line(pdf.showValue(pdf.measureScaleNew({ ratio: undefined, x: [{ unit: "t445\u00e9", factor: 445.75, fraction: undefined, precision: undefined, exact: undefined, thousands: undefined, decimalMark: undefined, beforeUnit: undefined, afterUnit: undefined, unitPlace: undefined }, { unit: "t456\u00e9", factor: 456.75, fraction: undefined, precision: undefined, exact: undefined, thousands: undefined, decimalMark: undefined, beforeUnit: undefined, afterUnit: undefined, unitPlace: undefined }], y: [{ unit: "t468\u00e9", factor: 468.75, fraction: undefined, precision: undefined, exact: undefined, thousands: undefined, decimalMark: undefined, beforeUnit: undefined, afterUnit: undefined, unitPlace: undefined }, { unit: "t479\u00e9", factor: 479.75, fraction: undefined, precision: undefined, exact: undefined, thousands: undefined, decimalMark: undefined, beforeUnit: undefined, afterUnit: undefined, unitPlace: undefined }], distance: [{ unit: "t491\u00e9", factor: 491.75, fraction: undefined, precision: undefined, exact: undefined, thousands: undefined, decimalMark: undefined, beforeUnit: undefined, afterUnit: undefined, unitPlace: undefined }, { unit: "t502\u00e9", factor: 502.75, fraction: undefined, precision: undefined, exact: undefined, thousands: undefined, decimalMark: undefined, beforeUnit: undefined, afterUnit: undefined, unitPlace: undefined }], area: [{ unit: "t514\u00e9", factor: 514.75, fraction: undefined, precision: undefined, exact: undefined, thousands: undefined, decimalMark: undefined, beforeUnit: undefined, afterUnit: undefined, unitPlace: undefined }, { unit: "t525\u00e9", factor: 525.75, fraction: undefined, precision: undefined, exact: undefined, thousands: undefined, decimalMark: undefined, beforeUnit: undefined, afterUnit: undefined, unitPlace: undefined }], angle: [{ unit: "t537\u00e9", factor: 537.75, fraction: undefined, precision: undefined, exact: undefined, thousands: undefined, decimalMark: undefined, beforeUnit: undefined, afterUnit: undefined, unitPlace: undefined }, { unit: "t548\u00e9", factor: 548.75, fraction: undefined, precision: undefined, exact: undefined, thousands: undefined, decimalMark: undefined, beforeUnit: undefined, afterUnit: undefined, unitPlace: undefined }], slope: [{ unit: "t560\u00e9", factor: 560.75, fraction: undefined, precision: undefined, exact: undefined, thousands: undefined, decimalMark: undefined, beforeUnit: undefined, afterUnit: undefined, unitPlace: undefined }, { unit: "t571\u00e9", factor: 571.75, fraction: undefined, precision: undefined, exact: undefined, thousands: undefined, decimalMark: undefined, beforeUnit: undefined, afterUnit: undefined, unitPlace: undefined }], origin: undefined, yToX: undefined }, "quarter"), "#640;"));
   for (const one_ of [{ bbox: [1.75, 2.75, 3.75, 4.75], name: "t7\u00e9", measure: { kind: "rectilinear", value: { ratio: undefined, x: [], y: [], distance: [], area: [], angle: [], slope: [], origin: undefined, yToX: undefined } }, points: { axes: [{ kind: "latitude" }, { kind: "latitude" }], points: [[], []] }, incomplete: false }, { bbox: [29.75, 30.75, 31.75, 32.75], name: undefined, measure: undefined, points: undefined, incomplete: true }]) {
     shown.line(pdf.showValue(one_, "#643;"));
+    shown.line(pdf.showValue(pdf.measureViewportAxes(one_), "#629;"));
     shown.line(pdf.showValue(pdf.measureViewportContains(one_, 37.75, 38.75), "b"));
+    shown.tries(() => pdf.measureViewportGeoreference(one_), "#606;", "#604;");
   }
   shown.tries(() => pdf.measureCaptionDimension(editor_, { num: 2, gen: 3 }), "#637;", "#630;");
   shown.tries(() => pdf.measureCaptionDimensions(editor_, 4), "[#631;", "#576;");
@@ -2593,4 +2608,1217 @@ function artwork_script(pdf, shown) {
   shown.line(pdf.showValue(pdf.threeDSceneMaxDecodeSteps(), "u64"));
   shown.line(pdf.showValue(pdf.threeDSceneMaxDrawnSamples(), "u64"));
   shown.line(pdf.showValue(pdf.threeDSceneMaxInstances(), "z"));
+}
+
+function builder_text_script(pdf, shown) {
+  const program_ = shown.file("crates/tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf");
+  const serif_ = pdf.PdfTextFont.new(program_);
+  const kanji_ = pdf.PdfCjkFont.new("HeiseiMin-W3", { registry: "Adobe", ordering: "Japan1", supplement: 7 }).withSerifs();
+  const style_ = pdf.textStyleOr(pdf.textStyleNew(serif_, 12.0), pdf.PdfTextFont.cjk(kanji_));
+  const builder_ = shown.givenBuild();
+  const page_ = shown.givenBegin(builder_, 300.0, 300.0);
+  const line_ = builder_.setText(page_, style_, 20.0, 250.0, "A line of \u65e5\u672c");
+  shown.line(pdf.showValue(line_.width(), "r"));
+  const paragraph_ = builder_.setTextBox(page_, style_, [20.0, 100.0, 120.0, 240.0], "justify", "Words enough that they go on past the end of a line, and of another.");
+  const first_ = paragraph_.lines()[0];
+  shown.line(pdf.showValue(first_.range(), "(zz)"));
+  shown.line(pdf.showValue(line_.draw(builder_, page_, [1.0, 0.0, 0.0, 1.0, 150.0, 200.0]), "b"));
+  shown.line(pdf.showValue(pdf.textStyleFillFrom(style_, "one two three", 4, 30.0, 12.0, "left").overflow(), "?z"));
+  shown.fails(() => pdf.PdfTextFont.new(new Uint8Array([110, 111, 32, 102, 111, 110, 116])), "#1195;");
+  shown.fails(() => pdf.PdfCjkFont.new("Name", { registry: "Adobe", ordering: "Nowhere1", supplement: 0 }), "#861;");
+  shown.line(pdf.showValue(builder_.textFont(new Uint8Array([83, 101, 114, 105, 102]), program_), "?y"));
+  shown.line(pdf.showValue(builder_.simpleTextFont(new Uint8Array([83, 101, 114, 105, 102]), program_, [{ id: 36, text: "A" }]), "?y"));
+  shown.line(pdf.showValue(builder_.addEmbeddedFontAt(new Uint8Array([69]), new Uint8Array([83, 101, 114, 105, 102]), program_, {}), "b"));
+  shown.line(pdf.showValue(builder_.addCidFont(new Uint8Array([67]), new Uint8Array([83, 101, 114, 105, 102]), program_), "b"));
+  shown.line(pdf.showValue(builder_.addCidFontAt(new Uint8Array([68]), new Uint8Array([83, 101, 114, 105, 102]), program_, {}), "b"));
+  shown.line(pdf.showValue(builder_.decideGlyphText(new Uint8Array([67]), 36, "Aleph"), "?t"));
+  shown.line(pdf.showValue(builder_.glyphReadings(new Uint8Array([67]), [{ id: 36, text: "A" }, { id: 37, text: "B" }]), "?[#883;"));
+  shown.line(pdf.showValue(page_.glyphs(new Uint8Array([67]), 12.0, 20.0, 60.0, [{ id: 36, text: "A" }, { id: 37, text: "B" }]), "b"));
+  shown.line(pdf.showValue(page_.textPieces(12.0, 40.0, [1.0, 0.0], [{ font: new Uint8Array([67]), x: 20.0, text: { kind: "glyphs", value: [{ id: 36, text: "A" }] } }]), "b"));
+  shown.line(pdf.showValue(page_.textPiecesStated(12.0, 20.0, [0.0, 0.0], [{ font: new Uint8Array([67]), x: 20.0, text: { kind: "glyphs", value: [{ id: 36, text: "A" }] } }], [[0, "one"]]), "b"));
+  shown.line(pdf.showValue(pdf.shapingAtInstance(program_, {}), "?#1174;"));
+  shown.fails(() => pdf.PdfTextFont.at(program_, 3, { kind: "named", value: 2 }), "#1195;");
+  const colours_ = shown.file("testdata/formats/colour.ttf");
+  const written_ = pdf.colourGlyphsWriteTexts(builder_, { resource: new Uint8Array([84]), name: new Uint8Array([84, 119, 111]), program: colours_, instance: undefined, palette: { kind: "index", value: 1 }, strike: { kind: "largest" } }, [{ text: "A A", direction: "left_to_right", size: 40.0, matrix: [1.0, 0.0, 0.0, 1.0, 150.0, 40.0] }]);
+  shown.line(pdf.showValue(written_, "#942;"));
+  shown.line(pdf.showValue(builder_.drawOn(page_, written_.contents[0]), "b"));
+  shown.line(pdf.showValue(builder_.addColourFont(new Uint8Array([72]), new Uint8Array([72, 97, 110, 100]), 1000), "b"));
+  shown.line(pdf.showValue(builder_.addColourGlyph(new Uint8Array([72]), { id: 7, advance: 500.0, bbox: [0.0, 0.0, 400.0, 400.0], content: new Uint8Array([49, 32, 48, 32, 48, 32, 114, 103, 32, 48, 32, 48, 32, 52, 48, 48, 32, 52, 48, 48, 32, 114, 101, 32, 102]) }), "b"));
+  shown.line(pdf.showValue(builder_.hasColourGlyph(new Uint8Array([72]), 7), "b"));
+  shown.line(pdf.showValue(builder_.cjkFont(kanji_), "?y"));
+  shown.line(pdf.showValue(builder_.colourGlyphRun(new Uint8Array([1, 0, 255]), new Uint8Array([2, 0, 255]), 2.75, [4.75, 5.75, 6.75, 7.75, 8.75, 9.75], [{ glyph: { id: 14, text: "t15\u00e9" }, x: 15.75, rise: 16.75 }, { glyph: { id: 20, text: "t21\u00e9" }, x: 21.75, rise: 22.75 }]), "(by)"));
+  shown.line(pdf.showValue(builder_.colourGlyphRunStated(new Uint8Array([24, 0, 255]), new Uint8Array([25, 0, 255]), 25.75, [27.75, 28.75, 29.75, 30.75, 31.75, 32.75], [{ glyph: { id: 37, text: "t38\u00e9" }, x: 38.75, rise: 39.75 }, { glyph: { id: 43, text: "t44\u00e9" }, x: 44.75, rise: 45.75 }], [{ glyphs: [50, 51], text: "t52\u00e9" }, { glyphs: [55, 56], text: "t57\u00e9" }]), "(by)"));
+  shown.line(pdf.showValue(builder_.glyphRun(new Uint8Array([58, 0, 255]), new Uint8Array([59, 0, 255]), 59.75, [61.75, 62.75, 63.75, 64.75, 65.75, 66.75], [{ glyph: { id: 71, text: "t72\u00e9" }, x: 72.75, rise: 73.75 }, { glyph: { id: 77, text: "t78\u00e9" }, x: 78.75, rise: 79.75 }]), "(by)"));
+  shown.line(pdf.showValue(builder_.glyphRunStated(new Uint8Array([81, 0, 255]), new Uint8Array([82, 0, 255]), 82.75, [84.75, 85.75, 86.75, 87.75, 88.75, 89.75], [{ glyph: { id: 94, text: "t95\u00e9" }, x: 95.75, rise: 96.75 }, { glyph: { id: 100, text: "t101\u00e9" }, x: 101.75, rise: 102.75 }], [{ glyphs: [107, 108], text: "t109\u00e9" }, { glyphs: [112, 113], text: "t114\u00e9" }]), "(by)"));
+  shown.line(pdf.showValue(builder_.writeStated(new Uint8Array([115, 0, 255]), "t116\u00e9", new Uint8Array([117, 0, 255])), "y"));
+  shown.line(pdf.showValue(first_.baseline(), "r"));
+  first_.line();
+  shown.line("object 1192");
+  shown.line(pdf.showValue(first_.width(), "r"));
+  shown.line(pdf.showValue(first_.x(), "r"));
+  shown.line(pdf.showValue(kanji_.advance(1), "r"));
+  shown.line(pdf.showValue(kanji_.collection(), "#58;"));
+  shown.line(pdf.showValue(kanji_.glyph("c"), "?u16"));
+  shown.line(pdf.showValue(kanji_.name(), "t"));
+  shown.line(pdf.showValue(line_.ascent(), "r"));
+  shown.line(pdf.showValue(line_.descent(), "r"));
+  shown.line(pdf.showValue(line_.missing(), "[c"));
+  shown.line(pdf.showValue(line_.text(), "t"));
+  shown.line(pdf.showValue(line_.write(builder_, new Uint8Array([1, 0, 255]), [2.75, 3.75, 4.75, 5.75, 6.75, 7.75]), "(by)"));
+  shown.line(pdf.showValue(paragraph_.draw(builder_, page_, [1.75, 2.75, 3.75, 4.75, 5.75, 6.75]), "b"));
+  shown.line(pdf.showValue(paragraph_.height(), "r"));
+  shown.line(pdf.showValue(paragraph_.missing(), "[c"));
+  shown.line(pdf.showValue(paragraph_.width(), "r"));
+  shown.line(pdf.showValue(paragraph_.write(builder_, new Uint8Array([8, 0, 255]), [9.75, 10.75, 11.75, 12.75, 13.75, 14.75]), "(by)"));
+  shown.line(pdf.showValue(serif_.ascent(), "r"));
+  shown.line(pdf.showValue(serif_.covers("t1\u00e9"), "b"));
+  shown.line(pdf.showValue(serif_.descent(), "r"));
+  shown.line(pdf.showValue(serif_.lineGap(), "r"));
+  shown.line(pdf.showValue(serif_.name(), "t"));
+  for (const one_ of [{ tag: new Uint8Array([1, 0, 255, 7]), value: 1.75 }, { tag: new Uint8Array([3, 0, 255, 7]), value: 3.75 }]) {
+    shown.line(pdf.showValue(one_, "#880;"));
+  }
+  shown.line(pdf.showValue(pdf.fontCoordinateNew(new Uint8Array([5, 0, 255, 7]), 5.75), "#880;"));
+  for (const one_ of ["clear", "src", "dest", "src_over", "dest_over", "src_in", "dest_in", "src_out", "dest_out", "src_atop", "dest_atop", "xor", "plus", "screen", "overlay", "darken", "lighten", "color_dodge", "color_burn", "hard_light", "soft_light", "difference", "exclusion", "multiply", "hsl_hue", "hsl_saturation", "hsl_color", "hsl_luminosity"]) {
+    shown.line(pdf.showValue(one_, "#935;"));
+  }
+  shown.line(pdf.showValue(pdf.compositeModeAll(), "[#935;"));
+  shown.line(pdf.showValue(pdf.compositeModeFromRaw(1), "?#935;"));
+  for (const one_ of [{ fonts: [serif_, serif_], size: 3.75, direction: "auto", leading: 6.75 }, { fonts: [serif_, serif_], size: 10.75, direction: "left_to_right", leading: undefined }]) {
+    shown.line(pdf.showValue(one_, "#1196;"));
+    pdf.textStyleFill(one_, "t14\u00e9", 14.75, 15.75, "right");
+    shown.line("object 1193");
+    pdf.textStyleLine(one_, "t18\u00e9");
+    shown.line("object 1192");
+    shown.line(pdf.showValue(pdf.textStyleWithDirection(one_, "left_to_right"), "#1196;"));
+    shown.line(pdf.showValue(pdf.textStyleWithLeading(one_, 23.75), "#1196;"));
+  }
+  shown.line(pdf.showValue(pdf.textStyleOf([serif_, serif_], 21.75), "#1196;"));
+  shown.line(pdf.showValue(pdf.colourGlyphsMaxBitmapBytes(), "z"));
+  shown.line(pdf.showValue(pdf.colourGlyphsMaxDrawnPaints(), "z"));
+  shown.givenPush(builder_, page_);
+  shown.line(pdf.showValue(shown.givenFinish(builder_), "y"));
+}
+
+function annotations_script(pdf, shown) {
+  const doc_ = shown.givenOpen(shown.file("testdata/annotations.pdf"));
+  const page_ = doc_.page(0);
+  shown.line(pdf.showValue(page_.annotationList(), "#851;"));
+  shown.line(pdf.showValue(page_.annotationsFrom(7), "#851;"));
+  shown.line(pdf.showValue(pdf.blendModeFromName(new Uint8Array([77, 117, 108, 116, 105, 112, 108, 121])), "?#454;"));
+  const editor_ = shown.givenEdit(doc_);
+  editor_.setStandIns(pdf.PdfStandIns.of((p0) => { shown.line(pdf.showValue(p0, "#915;")); return { baseFont: "Liberation", program: shown.file("crates/tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf") }; }));
+  const square_ = pdf.annotateAdd(editor_, 1, { ...pdf.annotationSquare([20.0, 20.0, 80.0, 60.0]), contents: "Here", colour: [1.0, 0.0, 0.0] });
+  const words_ = pdf.annotateAdd(editor_, 1, pdf.annotationFreeText([100.0, 100.0, 200.0, 130.0], "\u0412\u043e\u0434\u0430", "/Helv 12 Tf 0 g"));
+  const read_ = pdf.annotateRead(editor_, square_);
+  shown.line(pdf.showValue(read_, "#443;"));
+  shown.line(pdf.showValue(pdf.annotateUpdate(editor_, square_, { ...read_, contents: "There" }), "n"));
+  shown.line(pdf.showValue(pdf.annotateRead(editor_, square_).contents, "?t"));
+  const link_ = pdf.annotateAddLink(editor_, 1, pdf.annotationLink([20.0, 140.0, 90.0, 160.0]), { kind: "uri", value: "https://example.com/" });
+  shown.line(pdf.showValue(pdf.annotateSetLinkTarget(editor_, link_, { kind: "page", index: 0, view: { kind: "fit" } }), "n"));
+  shown.line(pdf.showValue(pdf.annotateSetAppearance(editor_, square_, "normal", undefined, doc_.page(1).displayList()), "n"));
+  shown.fails(() => pdf.annotateRemoveAppearance(editor_, square_, "rollover", undefined), "#576;");
+  shown.line(pdf.showValue(pdf.annotateRedraw(editor_, square_), "n"));
+  shown.line(pdf.showValue(pdf.annotateRefresh(editor_, 0), "[#31;"));
+  shown.line(pdf.showValue(pdf.annotateEmbed(editor_, { name: "", filename: "a.txt", data: new Uint8Array([97]) }), "#487;"));
+  shown.line(pdf.showValue(pdf.annotateOnPage(editor_, 1).annotations, "[#443;"));
+  shown.fails(() => pdf.annotateAdd(editor_, 9, pdf.annotationSquare([0.0, 0.0, 1.0, 1.0])), "#576;");
+  shown.line(pdf.showValue(pdf.annotateRemove(editor_, words_), "[#31;"));
+  shown.line(pdf.showValue(pdf.annotateRemoveFrom(editor_, [[0, [0, 1]]]), "[(u32[z)"));
+  shown.line(pdf.showValue(editor_.flatten([0], { usage: "print", widgets: false, others: true, covering: false }), "?#879;"));
+  shown.line(pdf.showValue(editor_.flattenAnnotations(1), "?z"));
+  shown.line(pdf.showValue(shown.givenSaved(editor_), "y"));
+  const plain_ = shown.givenEdit(doc_);
+  const entries_ = pdf.dictFromEntries([[new Uint8Array([83, 117, 98, 116, 121, 112, 101]), { kind: "name", value: new Uint8Array([83, 113, 117, 97, 114, 101]) }], [new Uint8Array([82, 101, 99, 116]), { kind: "array", value: [{ kind: "int", value: 10n }, { kind: "int", value: 10n }, { kind: "int", value: 40n }, { kind: "int", value: 40n }] }], [new Uint8Array([67]), { kind: "array", value: [{ kind: "int", value: 1n }, { kind: "int", value: 0n }, { kind: "int", value: 0n }] }]]);
+  const added_ = plain_.addAnnotation(1, entries_);
+  shown.line(pdf.showValue(plain_.addAnnotationStated(1, entries_, { rect: { x0: 10.0, y0: 10.0, x1: 40.0, y1: 40.0 }, cos: 0.8, sin: 0.6 }), "?#31;"));
+  shown.line(pdf.showValue(plain_.addUriLink(1, [[10.0, 60.0, 60.0, 60.0, 10.0, 50.0, 60.0, 50.0]], "https://example.com/"), "?#31;"));
+  shown.line(pdf.showValue(plain_.updateAnnotation(added_, entries_, undefined), "b"));
+  shown.line(pdf.showValue(plain_.redrawAnnotation(added_), "b"));
+  shown.line(pdf.showValue(plain_.refreshAnnotations(1), "?[#31;"));
+  shown.line(pdf.showValue(plain_.pageOfAnnotation(added_), "?#31;"));
+  shown.line(pdf.showValue(plain_.annotationObject(0, 9), "?#31;"));
+  shown.line(pdf.showValue(plain_.linkRegions(1), "?[[(rr)"));
+  shown.line(pdf.showValue(plain_.removeAnnotation(added_), "?[#31;"));
+  shown.line(pdf.showValue(plain_.removeAnnotations([[0, [2]]]), "?[(u32[z)"));
+  shown.line(pdf.showValue(plain_.importPage(shown.givenOpen(shown.file("testdata/simple-text.pdf")).sharedCos(), 0, 0), "?#31;"));
+  shown.line(pdf.showValue(plain_.keepPages([0, 1]), "b"));
+  for (const one_ of [{ reference: { num: 3, gen: 4 }, kind: { kind: "text" }, rect: [6.75, 7.75, 8.75, 9.75], turned: { degrees: 12.75, rect: [14.75, 15.75, 16.75, 17.75] }, contents: "t20\u00e9", title: "t22\u00e9", modified: "t24\u00e9", modifiedDate: { year: -27, month: 28, day: 29, hour: 30, minute: 31, second: 32, utcOffsetMinutes: undefined }, flags: pdf.annotationFlagsFromRaw(-35n), popup: { num: 38, gen: 39 }, parent: { num: 42, gen: 43 }, hasAppearance: false, appearances: [{ kind: "normal", state: undefined, form: { num: 50, gen: 51 } }, { kind: "normal", state: "t55\u00e9", form: { num: 57, gen: 58 } }], appearanceState: "t60\u00e9", uniqueName: "t62\u00e9", colour: [64.75, 65.75], border: { width: 68.75, style: "t70\u00e9", dash: [71.75, 72.75], cornerRadii: undefined }, opacity: 75.75, fillOpacity: 77.75, blendMode: "t80\u00e9", optionalContent: { kind: "object", value: { num: 84, gen: 85 } }, language: "t87\u00e9", associatedFiles: [{ kind: "object", value: { num: 91, gen: 92 } }, { kind: "direct" }], structParent: -95n, richText: { kind: "text", value: "t98\u00e9" }, subject: "t100\u00e9", created: "t102\u00e9", createdDate: { year: -105, month: 106, day: 107, hour: 108, minute: 109, second: 110, utcOffsetMinutes: undefined }, inReplyTo: { num: 114, gen: 115 }, replyType: "t117\u00e9", intent: "t119\u00e9", externalData: { kind: "object", value: { num: 123, gen: 124 } }, payload: { kind: "none" }, incomplete: false }, { reference: undefined, kind: { kind: "link" }, rect: [129.75, 130.75, 131.75, 132.75], turned: undefined, contents: undefined, title: undefined, modified: undefined, modifiedDate: undefined, flags: pdf.annotationFlagsFromRaw(-140n), popup: undefined, parent: undefined, hasAppearance: true, appearances: [{ kind: "normal", state: "t148\u00e9", form: { num: 150, gen: 151 } }, { kind: "normal", state: undefined, form: { num: 156, gen: 157 } }], appearanceState: undefined, uniqueName: undefined, colour: undefined, border: undefined, opacity: undefined, fillOpacity: undefined, blendMode: undefined, optionalContent: undefined, language: undefined, associatedFiles: [{ kind: "direct" }, { kind: "object", value: { num: 171, gen: 172 } }], structParent: undefined, richText: undefined, subject: undefined, created: undefined, createdDate: undefined, inReplyTo: undefined, replyType: undefined, intent: undefined, externalData: undefined, payload: { kind: "text", open: true, icon: "t184\u00e9", state: undefined, stateModel: undefined }, incomplete: true }]) {
+    shown.line(pdf.showValue(one_, "#443;"));
+    shown.line(pdf.showValue(pdf.annotationDimension(one_), "#443;"));
+    shown.line(pdf.showValue(pdf.annotationIsDimension(one_), "b"));
+    shown.line(pdf.showValue(pdf.annotationMoveBy(one_, 272.75, 273.75), "#443;"));
+    shown.line(pdf.showValue(pdf.annotationRedactionCodes(one_), "[t"));
+    shown.line(pdf.showValue(pdf.annotationSetCreated(one_, { year: -342, month: 143, day: 144, hour: 145, minute: 146, second: 147, utcOffsetMinutes: undefined }), "(b#443;)"));
+    shown.line(pdf.showValue(pdf.annotationSetModified(one_, { year: -350, month: 151, day: 152, hour: 153, minute: 154, second: 155, utcOffsetMinutes: undefined }), "(b#443;)"));
+    shown.line(pdf.showValue(pdf.annotationSetRedactionCodes(one_, ["t358\u00e9", "t359\u00e9"]), "#443;"));
+    shown.line(pdf.showValue(pdf.annotationTurn(one_, 422.75), "(b#443;)"));
+    shown.line(pdf.showValue(pdf.annotationTurnAbout(one_, 423.75, [425.75, 426.75]), "(b#443;)"));
+  }
+  shown.line(pdf.showValue(pdf.annotationCallout([188.75, 189.75, 190.75, 191.75], "t193\u00e9", "t194\u00e9", [[196.75, 197.75], [199.75, 200.75]]), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationCaret([202.75, 203.75, 204.75, 205.75]), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationCircle([207.75, 208.75, 209.75, 210.75]), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationFileAttachment([212.75, 213.75, 214.75, 215.75], { name: undefined, description: undefined, embedded: undefined }), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationFreeText([221.75, 222.75, 223.75, 224.75], "t226\u00e9", "t227\u00e9"), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationHighlight([[229.75, 230.75, 231.75, 232.75, 233.75, 234.75, 235.75, 236.75], [238.75, 239.75, 240.75, 241.75, 242.75, 243.75, 244.75, 245.75]]), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationInk([[[249.75, 250.75], [252.75, 253.75]], [[256.75, 257.75], [259.75, 260.75]]]), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationLine([262.75, 263.75], [265.75, 266.75]), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationLink([268.75, 269.75, 270.75, 271.75]), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationNew({ kind: "link" }, [276.75, 277.75, 278.75, 279.75], { kind: "text", open: false, icon: "t283\u00e9", state: undefined, stateModel: undefined }), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationPolygon([[287.75, 288.75], [290.75, 291.75]]), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationPolyline([[294.75, 295.75], [297.75, 298.75]]), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationPopupWindow({ num: 301, gen: 302 }, [303.75, 304.75, 305.75, 306.75]), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationProjection([308.75, 309.75, 310.75, 311.75]), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationRedact([[314.75, 315.75, 316.75, 317.75, 318.75, 319.75, 320.75, 321.75], [323.75, 324.75, 325.75, 326.75, 327.75, 328.75, 329.75, 330.75]]), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationRedactRect([332.75, 333.75, 334.75, 335.75]), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationReply({ num: 338, gen: 339 }, "t340\u00e9"), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationSound([360.75, 361.75, 362.75, 363.75], { num: 366, gen: 367 }), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationSquare([368.75, 369.75, 370.75, 371.75]), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationSquiggly([[374.75, 375.75, 376.75, 377.75, 378.75, 379.75, 380.75, 381.75], [383.75, 384.75, 385.75, 386.75, 387.75, 388.75, 389.75, 390.75]]), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationStamp([392.75, 393.75, 394.75, 395.75], "t397\u00e9"), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationStrikeOut([[399.75, 400.75, 401.75, 402.75, 403.75, 404.75, 405.75, 406.75], [408.75, 409.75, 410.75, 411.75, 412.75, 413.75, 414.75, 415.75]]), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationText([417.75, 418.75, 419.75, 420.75], "t422\u00e9"), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationTypewriter([428.75, 429.75, 430.75, 431.75], "t433\u00e9", "t434\u00e9"), "#443;"));
+  shown.line(pdf.showValue(pdf.annotationUnderline([[436.75, 437.75, 438.75, 439.75, 440.75, 441.75, 442.75, 443.75], [445.75, 446.75, 447.75, 448.75, 449.75, 450.75, 451.75, 452.75]]), "#443;"));
+  for (const one_ of [{ kind: "text" }, { kind: "link" }, { kind: "free_text" }, { kind: "line" }, { kind: "square" }, { kind: "circle" }, { kind: "polygon" }, { kind: "poly_line" }, { kind: "highlight" }, { kind: "underline" }, { kind: "squiggly" }, { kind: "strike_out" }, { kind: "caret" }, { kind: "stamp" }, { kind: "ink" }, { kind: "popup" }, { kind: "file_attachment" }, { kind: "sound" }, { kind: "movie" }, { kind: "screen" }, { kind: "widget" }, { kind: "printer_mark" }, { kind: "trap_net" }, { kind: "watermark" }, { kind: "redact" }, { kind: "three_d" }, { kind: "projection" }, { kind: "rich_media" }, { kind: "other", value: "t1\u00e9" }, { kind: "unnamed" }, { kind: "unreadable" }]) {
+    shown.line(pdf.showValue(one_, "#446;"));
+    shown.line(pdf.showValue(pdf.annotationKindAsName(one_), "t"));
+    shown.line(pdf.showValue(pdf.annotationKindIsCovered(one_), "b"));
+    shown.line(pdf.showValue(pdf.annotationKindIsMarkup(one_), "b"));
+  }
+  shown.line(pdf.showValue(pdf.annotationKindFromName(new Uint8Array([2, 0, 255])), "#446;"));
+  for (const one_ of [{ kind: "none" }, { kind: "text", open: true, icon: "t2\u00e9", state: undefined, stateModel: undefined }, { kind: "link", highlight: "t5\u00e9", quads: [[7.75, 8.75, 9.75, 10.75, 11.75, 12.75, 13.75, 14.75], [16.75, 17.75, 18.75, 19.75, 20.75, 21.75, 22.75, 23.75]] }, { kind: "free_text", defaultAppearance: undefined, quadding: -26n, defaultStyle: undefined, callout: [[29.75, 30.75], [32.75, 33.75]], borderEffect: undefined, rectDifferences: undefined, lineEnding: "t37\u00e9" }, { kind: "line", line: [[40.75, 41.75], [43.75, 44.75]], endings: ["t47\u00e9", "t48\u00e9"], interiorColour: [50.75, 51.75], leaderLength: 52.75, leaderExtension: 53.75, leaderOffset: 54.75, caption: false, captionPosition: "t57\u00e9", captionOffset: [59.75, 60.75] }, { kind: "shape", interiorColour: undefined, borderEffect: undefined, rectDifferences: undefined }, { kind: "polygon", vertices: [[66.75, 67.75], [69.75, 70.75]], path: [{ kind: "curve_to", x1: 73.75, y1: 74.75, x2: 75.75, y2: 76.75, x3: 77.75, y3: 78.75 }, { kind: "close" }], endings: ["t82\u00e9", "t83\u00e9"], interiorColour: [85.75, 86.75], borderEffect: { style: "t90\u00e9", intensity: 90.75 } }, { kind: "text_markup", quads: [[93.75, 94.75, 95.75, 96.75, 97.75, 98.75, 99.75, 100.75], [102.75, 103.75, 104.75, 105.75, 106.75, 107.75, 108.75, 109.75]] }, { kind: "caret", rectDifferences: [112.75, 113.75, 114.75, 115.75], symbol: "t117\u00e9" }, { kind: "stamp", icon: "t118\u00e9" }, { kind: "ink", strokes: [[[121.75, 122.75], [124.75, 125.75]], [[128.75, 129.75], [131.75, 132.75]]], path: [{ kind: "curve_to", x1: 135.75, y1: 136.75, x2: 137.75, y2: 138.75, x3: 139.75, y3: 140.75 }, { kind: "close" }] }, { kind: "popup", open: true }, { kind: "file_attachment", file: { name: undefined, description: undefined, embedded: undefined }, icon: "t149\u00e9" }, { kind: "sound", sound: undefined, icon: "t151\u00e9" }, { kind: "movie", title: "t153\u00e9", movie: { kind: "object", value: { num: 157, gen: 158 } }, file: { name: undefined, description: undefined, embedded: undefined } }, { kind: "screen", title: undefined, hasAction: true }, { kind: "widget", highlight: "t166\u00e9", hasCharacteristics: true, hasAction: false }, { kind: "printer_mark", name: undefined }, { kind: "trap_net", lastModified: "t171\u00e9", hasVersion: false }, { kind: "watermark", fixedPrint: true }, { kind: "redact", quads: [[175.75, 176.75, 177.75, 178.75, 179.75, 180.75, 181.75, 182.75], [184.75, 185.75, 186.75, 187.75, 188.75, 189.75, 190.75, 191.75]], interiorColour: [194.75, 195.75], overlay: { kind: "object", value: { num: 200, gen: 201 } }, overlayText: "t203\u00e9", repeat: false, defaultAppearance: "t206\u00e9", quadding: -207n }, { kind: "three_d", artwork: undefined }, { kind: "projection" }, { kind: "rich_media", content: undefined, settings: undefined }]) {
+    shown.line(pdf.showValue(one_, "#447;"));
+    shown.line(pdf.showValue(pdf.annotationPayloadCarriesRequired(one_), "?b"));
+    shown.line(pdf.showValue(pdf.annotationPayloadFamily(one_), "t"));
+  }
+  for (const one_ of ["normal", "rollover", "down"]) {
+    shown.line(pdf.showValue(one_, "#448;"));
+    shown.line(pdf.showValue(pdf.appearanceKindKey(one_), "y"));
+  }
+  shown.line(pdf.showValue(pdf.appearanceKindAll(), "[#448;"));
+  for (const one_ of [{ width: 0.75, style: "t2\u00e9", dash: [3.75, 4.75], cornerRadii: [7.75, 8.75] }, { width: 9.75, style: "t11\u00e9", dash: [12.75, 13.75], cornerRadii: undefined }]) {
+    shown.line(pdf.showValue(one_, "#455;"));
+    shown.line(pdf.showValue(pdf.borderWithCornerRadii(one_, 22.75, 23.75), "#455;"));
+  }
+  shown.line(pdf.showValue(pdf.borderDashed(15.75, [17.75, 18.75]), "#455;"));
+  shown.line(pdf.showValue(pdf.borderSolid(19.75), "#455;"));
+  shown.line(pdf.showValue(pdf.borderStyled(20.75, "t22\u00e9"), "#455;"));
+  shown.line(pdf.showValue(editor_.addImageStamp(1, pdf.dictFromEntries([[new Uint8Array([5, 0, 255]), { kind: "null" }], [new Uint8Array([8, 0, 255]), { kind: "null" }]]), { num: 11, gen: 12 }), "?#31;"));
+  shown.line(pdf.showValue(editor_.addPopupWindow({ num: 14, gen: 15 }), "?#31;"));
+  shown.line(pdf.showValue(editor_.hasNamedDestination(new Uint8Array([16, 0, 255])), "b"));
+  shown.line(pdf.showValue(editor_.leaveFiles({ num: 18, gen: 19 }, pdf.dictFromEntries([[new Uint8Array([23, 0, 255]), { kind: "null" }], [new Uint8Array([26, 0, 255]), { kind: "null" }]])), "n"));
+  shown.line(pdf.showValue(editor_.partPage(28), "?#31;"));
+  shown.line(pdf.showValue(editor_.removeAnnotationAppearance({ num: 30, gen: 31 }, "rollover", undefined), "b"));
+  shown.line(pdf.showValue(editor_.setAnnotationAppearance({ num: 35, gen: 36 }, "rollover", undefined, { num: 40, gen: 41 }), "b"));
+  shown.line(pdf.showValue(editor_.setLinkTarget({ num: 43, gen: 44 }, { kind: "uri", value: "t46\u00e9" }), "b"));
+  shown.line(pdf.showValue(editor_.textVersion(), "(u8u8)"));
+  shown.line(pdf.showValue(editor_.tie({ num: 48, gen: 49 }, pdf.dictFromEntries([[new Uint8Array([53, 0, 255]), { kind: "null" }], [new Uint8Array([56, 0, 255]), { kind: "null" }]])), "n"));
+  shown.line(pdf.showValue(editor_.unfitChange({ num: 59, gen: 60 }, pdf.dictFromEntries([[new Uint8Array([64, 0, 255]), { kind: "null" }], [new Uint8Array([67, 0, 255]), { kind: "null" }]]), pdf.dictFromEntries([[new Uint8Array([72, 0, 255]), { kind: "null" }], [new Uint8Array([75, 0, 255]), { kind: "null" }]])), "?t"));
+  shown.line(pdf.showValue(editor_.unfitTie({ num: 78, gen: 79 }, pdf.dictFromEntries([[new Uint8Array([83, 0, 255]), { kind: "null" }], [new Uint8Array([86, 0, 255]), { kind: "null" }]])), "?t"));
+  shown.line(pdf.showValue(page_.annotations(), "[#443;"));
+  for (const one_ of [{ annotations: [{ reference: undefined, kind: { kind: "text" }, rect: [5.75, 6.75, 7.75, 8.75], turned: undefined, contents: undefined, title: undefined, modified: undefined, modifiedDate: undefined, flags: pdf.annotationFlagsFromRaw(-16n), popup: undefined, parent: undefined, hasAppearance: true, appearances: [{ kind: "normal", state: undefined, form: { num: 25, gen: 26 } }, { kind: "normal", state: undefined, form: { num: 31, gen: 32 } }], appearanceState: undefined, uniqueName: undefined, colour: undefined, border: undefined, opacity: undefined, fillOpacity: undefined, blendMode: undefined, optionalContent: undefined, language: undefined, associatedFiles: [{ kind: "object", value: { num: 45, gen: 46 } }, { kind: "object", value: { num: 49, gen: 50 } }], structParent: undefined, richText: undefined, subject: undefined, created: undefined, createdDate: undefined, inReplyTo: undefined, replyType: undefined, intent: undefined, externalData: undefined, payload: { kind: "none" }, incomplete: true }, { reference: { num: 65, gen: 66 }, kind: { kind: "text" }, rect: [68.75, 69.75, 70.75, 71.75], turned: { degrees: 74.75, rect: [76.75, 77.75, 78.75, 79.75] }, contents: "t82\u00e9", title: "t84\u00e9", modified: "t86\u00e9", modifiedDate: { year: -89, month: 90, day: 91, hour: 92, minute: 93, second: 94, utcOffsetMinutes: undefined }, flags: pdf.annotationFlagsFromRaw(-97n), popup: { num: 100, gen: 101 }, parent: { num: 104, gen: 105 }, hasAppearance: false, appearances: [{ kind: "normal", state: undefined, form: { num: 112, gen: 113 } }, { kind: "normal", state: undefined, form: { num: 118, gen: 119 } }], appearanceState: "t121\u00e9", uniqueName: "t123\u00e9", colour: [], border: { width: 127.75, style: "t129\u00e9", dash: [], cornerRadii: undefined }, opacity: 132.75, fillOpacity: 134.75, blendMode: "t137\u00e9", optionalContent: { kind: "object", value: { num: 141, gen: 142 } }, language: "t144\u00e9", associatedFiles: [{ kind: "object", value: { num: 148, gen: 149 } }, { kind: "object", value: { num: 152, gen: 153 } }], structParent: -155n, richText: { kind: "text", value: "t158\u00e9" }, subject: "t160\u00e9", created: "t162\u00e9", createdDate: { year: -165, month: 166, day: 167, hour: 168, minute: 169, second: 170, utcOffsetMinutes: undefined }, inReplyTo: { num: 174, gen: 175 }, replyType: "t177\u00e9", intent: "t179\u00e9", externalData: { kind: "object", value: { num: 183, gen: 184 } }, payload: { kind: "none" }, incomplete: false }], dropped: 187, incomplete: 188 }, { annotations: [{ reference: { num: 193, gen: 194 }, kind: { kind: "text" }, rect: [196.75, 197.75, 198.75, 199.75], turned: { degrees: 202.75, rect: [204.75, 205.75, 206.75, 207.75] }, contents: "t210\u00e9", title: "t212\u00e9", modified: "t214\u00e9", modifiedDate: { year: -217, month: 18, day: 19, hour: 20, minute: 21, second: 22, utcOffsetMinutes: undefined }, flags: pdf.annotationFlagsFromRaw(-225n), popup: { num: 228, gen: 229 }, parent: { num: 232, gen: 233 }, hasAppearance: false, appearances: [{ kind: "normal", state: undefined, form: { num: 240, gen: 241 } }, { kind: "normal", state: undefined, form: { num: 246, gen: 247 } }], appearanceState: "t249\u00e9", uniqueName: "t251\u00e9", colour: [], border: { width: 255.75, style: "t257\u00e9", dash: [], cornerRadii: undefined }, opacity: 260.75, fillOpacity: 262.75, blendMode: "t265\u00e9", optionalContent: { kind: "object", value: { num: 269, gen: 270 } }, language: "t272\u00e9", associatedFiles: [{ kind: "object", value: { num: 276, gen: 277 } }, { kind: "object", value: { num: 280, gen: 281 } }], structParent: -283n, richText: { kind: "text", value: "t286\u00e9" }, subject: "t288\u00e9", created: "t290\u00e9", createdDate: { year: -293, month: 94, day: 95, hour: 96, minute: 97, second: 98, utcOffsetMinutes: undefined }, inReplyTo: { num: 302, gen: 303 }, replyType: "t305\u00e9", intent: "t307\u00e9", externalData: { kind: "object", value: { num: 311, gen: 312 } }, payload: { kind: "none" }, incomplete: false }, { reference: undefined, kind: { kind: "text" }, rect: [318.75, 319.75, 320.75, 321.75], turned: undefined, contents: undefined, title: undefined, modified: undefined, modifiedDate: undefined, flags: pdf.annotationFlagsFromRaw(-329n), popup: undefined, parent: undefined, hasAppearance: false, appearances: [{ kind: "normal", state: undefined, form: { num: 338, gen: 339 } }, { kind: "normal", state: undefined, form: { num: 344, gen: 345 } }], appearanceState: undefined, uniqueName: undefined, colour: undefined, border: undefined, opacity: undefined, fillOpacity: undefined, blendMode: undefined, optionalContent: undefined, language: undefined, associatedFiles: [{ kind: "object", value: { num: 358, gen: 359 } }, { kind: "object", value: { num: 362, gen: 363 } }], structParent: undefined, richText: undefined, subject: undefined, created: undefined, createdDate: undefined, inReplyTo: undefined, replyType: undefined, intent: undefined, externalData: undefined, payload: { kind: "none" }, incomplete: false }], dropped: 375, incomplete: 376 }]) {
+    shown.line(pdf.showValue(one_, "#851;"));
+    shown.line(pdf.showValue(pdf.annotationListIsComplete(one_), "b"));
+  }
+  for (const one_ of [{ rect: { x0: 1.75, y0: 2.75, x1: 3.75, y1: 4.75 }, cos: 5.75, sin: 6.75 }, { rect: { x0: 8.75, y0: 9.75, x1: 10.75, y1: 11.75 }, cos: 12.75, sin: 13.75 }]) {
+    shown.line(pdf.showValue(one_, "#920;"));
+    shown.line(pdf.showValue(pdf.turnedBoxAround(one_), "#3;"));
+    shown.line(pdf.showValue(pdf.turnedBoxInsideAround(one_, [15.75, 16.75, 17.75, 18.75]), "[r"));
+    shown.line(pdf.showValue(pdf.turnedBoxInsideBox(one_, [20.75, 21.75, 22.75, 23.75]), "[r"));
+  }
+  shown.line(pdf.showValue(pdf.annotateOnPageFrom(editor_, 1, 2), "?#851;"));
+  shown.line(pdf.showValue(pdf.annotateReferenceOf(editor_, 3, 4), "?#31;"));
+  shown.line(pdf.showValue(pdf.maxAnnotationBytes(), "z"));
+  shown.line(pdf.showValue(shown.givenSaved(plain_), "y"));
+}
+
+function forms_script(pdf, shown) {
+  const doc_ = shown.givenOpen(shown.file("testdata/form-fields.pdf"));
+  const field_ = doc_.formFields()[0];
+  shown.line(pdf.showValue(field_.widgets(), "[#31;"));
+  const page_ = doc_.page(0);
+  shown.line(pdf.showValue(page_.detectedFields(), "#1028;"));
+  const editor_ = shown.givenEdit(doc_);
+  const there_ = { x0: 100.0, y0: 60.0, x1: 160.0, y1: 100.0 };
+  const list_ = editor_.addField({ name: "size", kind: { kind: "list_box", page: 0, rect: there_, options: [pdf.choiceOptionNew("small"), pdf.choiceOptionExportedAs(pdf.choiceOptionNew("large"), "L")], selected: [0], top: 0 }, flags: 0n, fontSize: 9.0, look: { border: pdf.fieldBorderNew([0.0, 0.0, 1.0]) } });
+  shown.line(pdf.showValue(editor_.fieldLook(list_), "?#873;"));
+  shown.line(pdf.showValue(editor_.selectOptions("size", [1]), "[#913;"));
+  const button_ = editor_.addField(pdf.newFieldNew("go", { kind: "push_button", page: 0, rect: { x0: 200.0, y0: 60.0, x1: 260.0, y1: 80.0 }, face: { kind: "caption", value: "Go" } }));
+  shown.line(pdf.showValue(editor_.buttonFace(button_), "?#857;"));
+  shown.line(pdf.showValue(editor_.uniqueFieldName("size"), "t"));
+  shown.fails(() => editor_.addField(pdf.newFieldNew("size", { kind: "signature", page: 0, rect: there_ })), "#849;");
+  shown.fails(() => editor_.addFields([pdf.newFieldNew("one", { kind: "signature", page: 9, rect: there_ })]), "#850;");
+  shown.line(pdf.showValue(editor_.setFieldValue("notes", "kept"), "b"));
+  shown.line(pdf.showValue(editor_.setFieldValues([["name", "Ada"], ["notes", "a word"]]), "[#913;"));
+  shown.fails(() => editor_.setFieldValues([["name", "Ada"], ["nowhere", "x"]]), "#25;");
+  shown.fails(() => editor_.fillRichText("notes", "a word", "<body xmlns=\"http://www.w3.org/1999/xhtml\"><p>a word</p></body>"), "#24;");
+  for (const one_ of editor_.fields()) {
+    shown.line(pdf.showValue(one_.reference(), "#31;"));
+    shown.line(pdf.showValue(one_.name(), "t"));
+    shown.line(pdf.showValue(one_.kind(), "#872;"));
+    shown.line(pdf.showValue(one_.value(), "#875;"));
+    shown.line(pdf.showValue(one_.default(), "#875;"));
+    shown.line(pdf.showValue(one_.flags(), "i64"));
+    shown.line(pdf.showValue(one_.widgets(), "[#31;"));
+    shown.line(pdf.showValue(one_.options(), "[t"));
+    shown.line(pdf.showValue(one_.selected(), "[z"));
+    shown.line(pdf.showValue(one_.topIndex(), "z"));
+    shown.line(pdf.showValue(one_.richValue(), "?t"));
+    shown.line(pdf.showValue(one_.defaultStyle(), "?t"));
+    shown.line(pdf.showValue(one_.maxLen(), "?i64"));
+    shown.line(pdf.showValue(one_.defaultAppearance(), "?y"));
+    shown.line(pdf.showValue(one_.scripts(), "#874;"));
+    shown.line(pdf.showValue(one_.exportOf(1), "?t"));
+    shown.line(pdf.showValue(one_.exportedDefault(), "#875;"));
+    shown.line(pdf.showValue(one_.exportedValue(), "#875;"));
+    shown.line(pdf.showValue(one_.isReadOnly(), "b"));
+    shown.line(pdf.showValue(one_.isRequired(), "b"));
+    shown.line(pdf.showValue(one_.optionExportedAs("t2\u00e9"), "?z"));
+    shown.line(pdf.showValue(one_.optionOf("t3\u00e9"), "?z"));
+  }
+  shown.line(pdf.showValue(editor_.resetForm(), "[#913;"));
+  shown.line(pdf.showValue(shown.givenSaved(editor_), "y"));
+  const sums_ = shown.givenOpen(new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 47, 80, 97, 103, 101, 115, 32, 50, 32, 48, 32, 82, 47, 65, 99, 114, 111, 70, 111, 114, 109, 60, 60, 47, 70, 105, 101, 108, 100, 115, 91, 52, 32, 48, 32, 82, 32, 53, 32, 48, 32, 82, 93, 47, 67, 79, 91, 53, 32, 48, 32, 82, 93, 47, 68, 65, 40, 47, 72, 101, 108, 118, 32, 57, 32, 84, 102, 32, 48, 32, 103, 41, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 50, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 115, 47, 75, 105, 100, 115, 91, 51, 32, 48, 32, 82, 93, 47, 67, 111, 117, 110, 116, 32, 49, 47, 77, 101, 100, 105, 97, 66, 111, 120, 91, 48, 32, 48, 32, 50, 48, 48, 32, 49, 48, 48, 93, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 51, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 47, 80, 97, 114, 101, 110, 116, 32, 50, 32, 48, 32, 82, 47, 65, 110, 110, 111, 116, 115, 91, 52, 32, 48, 32, 82, 32, 53, 32, 48, 32, 82, 93, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 52, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 65, 110, 110, 111, 116, 47, 83, 117, 98, 116, 121, 112, 101, 47, 87, 105, 100, 103, 101, 116, 47, 70, 84, 47, 84, 120, 47, 84, 40, 99, 111, 117, 110, 116, 41, 47, 86, 40, 50, 41, 47, 82, 101, 99, 116, 91, 49, 48, 32, 49, 48, 32, 57, 48, 32, 51, 48, 93, 47, 65, 65, 60, 60, 47, 75, 60, 60, 47, 83, 47, 74, 97, 118, 97, 83, 99, 114, 105, 112, 116, 47, 74, 83, 40, 101, 118, 101, 110, 116, 46, 114, 99, 32, 61, 32, 101, 118, 101, 110, 116, 46, 99, 104, 97, 110, 103, 101, 32, 33, 61, 32, 34, 120, 34, 59, 41, 62, 62, 47, 70, 60, 60, 47, 83, 47, 74, 97, 118, 97, 83, 99, 114, 105, 112, 116, 47, 74, 83, 40, 65, 70, 78, 117, 109, 98, 101, 114, 95, 70, 111, 114, 109, 97, 116, 92, 40, 50, 44, 32, 48, 44, 32, 48, 44, 32, 48, 44, 32, 34, 34, 44, 32, 116, 114, 117, 101, 92, 41, 59, 41, 62, 62, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 53, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 65, 110, 110, 111, 116, 47, 83, 117, 98, 116, 121, 112, 101, 47, 87, 105, 100, 103, 101, 116, 47, 70, 84, 47, 84, 120, 47, 84, 40, 116, 111, 116, 97, 108, 41, 47, 82, 101, 99, 116, 91, 49, 48, 32, 52, 48, 32, 57, 48, 32, 54, 48, 93, 47, 65, 65, 60, 60, 47, 67, 60, 60, 47, 83, 47, 74, 97, 118, 97, 83, 99, 114, 105, 112, 116, 47, 74, 83, 40, 65, 70, 83, 105, 109, 112, 108, 101, 95, 67, 97, 108, 99, 117, 108, 97, 116, 101, 92, 40, 34, 83, 85, 77, 34, 44, 32, 110, 101, 119, 32, 65, 114, 114, 97, 121, 92, 40, 34, 99, 111, 117, 110, 116, 34, 44, 32, 34, 99, 111, 117, 110, 116, 34, 92, 41, 92, 41, 59, 41, 62, 62, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 116, 114, 97, 105, 108, 101, 114, 32, 60, 60, 47, 82, 111, 111, 116, 32, 49, 32, 48, 32, 82, 47, 83, 105, 122, 101, 32, 54, 62, 62, 10]));
+  shown.line(pdf.showValue(sums_.calculationOrder(), "[#31;"));
+  const working_ = shown.givenEdit(sums_);
+  const formatted_ = working_.formattedValue("count", pdf.scriptPolicyEverything());
+  shown.line(pdf.showValue(formatted_.text(), "t"));
+  shown.line(pdf.showValue(working_.keystroke("count", { change: "x", selection: [0n, 0n], willCommit: false }, pdf.scriptPolicyEverything()), "#23;"));
+  shown.line(pdf.showValue(working_.keystroke("count", { change: "3", selection: [0n, 1n], willCommit: false }, pdf.scriptPolicyEverything()), "#23;"));
+  shown.line(pdf.showValue(working_.setCalculatedValues([["count", "4"]]), "[#913;"));
+  shown.line(pdf.showValue(working_.recalculate(), "#910;"));
+  shown.fails(() => working_.recalculateUnder(pdf.scriptPolicyNothing()), "#9;");
+  const spent_ = pdf.PdfScriptBudget.new();
+  shown.line(pdf.showValue(working_.fieldsWithin(spent_), "[#868;"));
+  const file_ = pdf.fdfFileRead(shown.file("fuzz/corpus/form_data/whole.fdf"));
+  shown.line(pdf.showValue(file_.data, "#1015;"));
+  shown.line(pdf.showValue(pdf.fdfFileIsFor(file_, doc_), "#1005;"));
+  const filled_ = shown.givenEdit(doc_);
+  shown.fails(() => pdf.fdfFileApply(file_, filled_), "#1011;");
+  shown.line(pdf.showValue(pdf.fdfFileApply(pdf.fdfFileRead(shown.file("fuzz/corpus/form_data/form-fields.fdf")), filled_), "#996;"));
+  const action_ = file_.fields[5].action;
+  shown.line(pdf.showValue(action_.actions(), "[#848;"));
+  const data_ = file_.differences;
+  shown.line(pdf.showValue(data_.read(), "y"));
+  shown.line(pdf.showValue(pdf.fdfFileRemoveActions(file_).fields[5].action, "?#1008;"));
+  shown.line(pdf.showValue(pdf.fdfFileToFdf(file_), "y"));
+  const files_ = pdf.PdfHostResources.new(pdf.PdfResourceProvider.of((p0) => { shown.line(pdf.showValue(p0, "#352;")); return new Uint8Array([119, 104, 97, 116, 32, 105, 115, 32, 97, 115, 107, 101, 100, 32, 102, 111, 114]); }));
+  shown.fails(() => pdf.fdfFileApplyWith(pdf.fdfFileRead(shown.file("fuzz/corpus/form_data/pages.fdf")), shown.givenEdit(doc_), files_), "#1011;");
+  shown.fails(() => pdf.fdfFileRead(new Uint8Array([110, 111, 116, 104, 105, 110, 103, 32, 111, 102, 32, 116, 104, 101, 32, 107, 105, 110, 100])), "#1016;");
+  shown.line(pdf.showValue(pdf.formDataApply(filled_, pdf.formDataReadFdf(shown.file("fuzz/corpus/form_data/form-fields.fdf"))), "[#913;"));
+  shown.line(pdf.showValue(pdf.formDataReadXfdf(shown.file("fuzz/corpus/form_data/form-fields.xfdf")), "#1015;"));
+  shown.line(pdf.showValue(shown.givenSaved(filled_), "y"));
+  action_.sharedDocument();
+  shown.line("object 59");
+  shown.line(pdf.showValue(action_.value(), "#75;"));
+  shown.line(pdf.showValue(data_.checksum(), "#486;"));
+  shown.line(pdf.showValue(data_.isEncrypted(), "b"));
+  shown.tries(() => data_.readWithPassword("t1\u00e9"), "y", "#1016;");
+  shown.line(pdf.showValue(doc_.buttonFace({ num: 2, gen: 3 }), "?#857;"));
+  shown.line(pdf.showValue(doc_.fieldLook({ num: 5, gen: 6 }), "?#873;"));
+  for (const one_ of [{ kind: "caption", value: "t1\u00e9" }, { kind: "icon", value: { num: 3, gen: 4 } }, { kind: "both", caption: "t5\u00e9", icon: { num: 7, gen: 8 }, place: "right" }]) {
+    shown.line(pdf.showValue(one_, "#857;"));
+    shown.line(pdf.showValue(pdf.buttonFaceCaption(one_), "?t"));
+    shown.line(pdf.showValue(pdf.buttonFaceIcon(one_), "?#31;"));
+  }
+  for (const one_ of ["below", "above", "right", "left", "over"]) {
+    shown.line(pdf.showValue(one_, "#858;"));
+  }
+  shown.line(pdf.showValue(pdf.captionPlaceAll(), "[#858;"));
+  for (const one_ of ["enter", "exit", "down", "up", "focus", "blur", "page_opened", "page_closed", "page_shown", "page_hidden", "keystroke", "format", "validate", "calculate"]) {
+    shown.line(pdf.showValue(one_, "#871;"));
+    shown.line(pdf.showValue(pdf.fieldEventIsOfTheField(one_), "b"));
+    shown.line(pdf.showValue(pdf.fieldEventKey(one_), "y"));
+  }
+  shown.line(pdf.showValue(pdf.fieldEventAll(), "[#871;"));
+  for (const one_ of [{ calculate: { kind: "source", value: "t3\u00e9" }, format: { kind: "source", value: "t6\u00e9" }, keystroke: { kind: "source", value: "t9\u00e9" }, validate: { kind: "source", value: "t12\u00e9" } }, { calculate: undefined, format: undefined, keystroke: undefined, validate: undefined }]) {
+    shown.line(pdf.showValue(one_, "#874;"));
+    shown.line(pdf.showValue(pdf.fieldScriptsCount(one_), "z"));
+    shown.line(pdf.showValue(pdf.fieldScriptsIsEmpty(one_), "b"));
+  }
+  for (const one_ of [{ kind: "text", value: "t1\u00e9" }, { kind: "state", value: "t2\u00e9" }, { kind: "many", value: ["t4\u00e9", "t5\u00e9"] }, { kind: "none" }]) {
+    shown.line(pdf.showValue(one_, "#875;"));
+    shown.line(pdf.showValue(pdf.fieldValueAsText(one_), "t"));
+    shown.line(pdf.showValue(pdf.fieldValueIsOn(one_), "b"));
+  }
+  for (const one_ of [{ kind: "to", value: -1n }, { kind: "by", set: -2n, clear: -3n }]) {
+    shown.line(pdf.showValue(one_, "#876;"));
+    shown.line(pdf.showValue(pdf.flagChangeOf(one_, -4n), "i64"));
+    shown.line(pdf.showValue(pdf.flagChangeThen(one_, { kind: "by", set: -6n, clear: -7n }), "#876;"));
+  }
+  for (const one_ of [{ index: 1, prefix: "t2\u00e9", isRenamed: true, moved: ["t5\u00e9", "t6\u00e9"], scripts: 7 }, { index: 8, prefix: "t9\u00e9", isRenamed: false, moved: ["t12\u00e9", "t13\u00e9"], scripts: 14 }]) {
+    shown.line(pdf.showValue(one_, "#991;"));
+    shown.line(pdf.showValue(pdf.addedTemplateFieldName(one_, "t15\u00e9"), "t"));
+  }
+  for (const one_ of [{ name: "t1\u00e9", flags: { kind: "to", value: -4n }, widgetFlags: { kind: "to", value: -7n }, options: [{ text: "t11\u00e9", appearance: undefined }, { text: "t14\u00e9", appearance: undefined }], richText: "t17\u00e9", file: { name: "t20\u00e9", isUrl: true, data: undefined }, looks: { normal: action_, rollover: undefined, down: undefined }, pageLooks: { normal: { name: new Uint8Array([31, 0, 255]), file: undefined }, rollover: undefined, down: undefined }, iconFit: { grows: true, shrinks: false, inProportion: true, share: [40.75, 41.75], whole: true }, action: action_, events: [["enter", action_], ["enter", action_]] }, { name: "t54\u00e9", flags: undefined, widgetFlags: undefined, options: undefined, richText: undefined, file: undefined, looks: undefined, pageLooks: undefined, iconFit: undefined, action: undefined, events: undefined }]) {
+    shown.line(pdf.showValue(one_, "#1003;"));
+  }
+  shown.line(pdf.showValue(pdf.fdfFieldNew("t65\u00e9"), "#1003;"));
+  for (const one_ of [{ data: { fields: [{ name: "t4\u00e9", value: { kind: "text", value: "t6\u00e9" } }, { name: "t8\u00e9", value: { kind: "text", value: "t10\u00e9" } }], source: "t12\u00e9", warnings: [{ kind: "not_read", what: "t15\u00e9", field: "t16\u00e9" }, { kind: "not_read", what: "t18\u00e9", field: "t19\u00e9" }] }, fields: [{ name: "t22\u00e9", flags: undefined, widgetFlags: undefined, options: undefined, richText: undefined, file: undefined, looks: undefined, pageLooks: undefined, iconFit: undefined, action: undefined, events: undefined }, { name: "t34\u00e9", flags: { kind: "to", value: -37n }, widgetFlags: { kind: "to", value: -40n }, options: [], richText: "t44\u00e9", file: { name: "t47\u00e9", isUrl: false, data: undefined }, looks: { normal: action_, rollover: undefined, down: undefined }, pageLooks: { normal: { name: new Uint8Array([58, 0, 255]), file: undefined }, rollover: undefined, down: undefined }, iconFit: { grows: false, shrinks: true, inProportion: false, share: [67.75, 68.75], whole: false }, action: action_, events: [] }], document: { name: "t77\u00e9", isUrl: false, data: undefined }, id: [new Uint8Array([82, 0, 255]), new Uint8Array([83, 0, 255])], status: "t85\u00e9", target: "t87\u00e9", differences: data_, embedded: [{ name: "t92\u00e9", isUrl: true, data: undefined }, { name: "t96\u00e9", isUrl: true, data: data_ }], scripts: { before: "t102\u00e9", after: "t104\u00e9", afterPermissions: "t106\u00e9", document: [["t109\u00e9", "t110\u00e9"], ["t112\u00e9", "t113\u00e9"]] }, pages: [{ templates: [{ page: { name: new Uint8Array([119, 0, 255]), file: undefined }, isRenamed: true, values: [], fields: [] }, { page: { name: new Uint8Array([126, 0, 255]), file: undefined }, isRenamed: false, values: [], fields: [] }], info: undefined }, { templates: [{ page: { name: new Uint8Array([136, 0, 255]), file: undefined }, isRenamed: false, values: [], fields: [] }, { page: { name: new Uint8Array([143, 0, 255]), file: undefined }, isRenamed: true, values: [], fields: [] }], info: action_ }], idlePages: false, annotations: undefined }, { data: { fields: [{ name: "t155\u00e9", value: { kind: "text", value: "t157\u00e9" } }, { name: "t159\u00e9", value: { kind: "text", value: "t161\u00e9" } }], source: undefined, warnings: [{ kind: "not_read", what: "t165\u00e9", field: "t166\u00e9" }, { kind: "not_read", what: "t168\u00e9", field: "t169\u00e9" }] }, fields: [{ name: "t172\u00e9", flags: { kind: "to", value: -175n }, widgetFlags: { kind: "to", value: -178n }, options: [], richText: "t182\u00e9", file: { name: "t185\u00e9", isUrl: false, data: undefined }, looks: { normal: action_, rollover: undefined, down: undefined }, pageLooks: { normal: { name: new Uint8Array([196, 0, 255]), file: undefined }, rollover: undefined, down: undefined }, iconFit: { grows: false, shrinks: true, inProportion: false, share: [205.75, 206.75], whole: false }, action: action_, events: [] }, { name: "t214\u00e9", flags: undefined, widgetFlags: undefined, options: undefined, richText: undefined, file: undefined, looks: undefined, pageLooks: undefined, iconFit: undefined, action: undefined, events: undefined }], document: undefined, id: undefined, status: undefined, target: undefined, differences: undefined, embedded: [{ name: "t232\u00e9", isUrl: true, data: data_ }, { name: "t237\u00e9", isUrl: false, data: undefined }], scripts: { before: undefined, after: undefined, afterPermissions: undefined, document: [["t246\u00e9", "t247\u00e9"], ["t249\u00e9", "t250\u00e9"]] }, pages: [{ templates: [{ page: { name: new Uint8Array([56, 0, 255]), file: undefined }, isRenamed: false, values: [], fields: [] }, { page: { name: new Uint8Array([63, 0, 255]), file: undefined }, isRenamed: true, values: [], fields: [] }], info: action_ }, { templates: [{ page: { name: new Uint8Array([74, 0, 255]), file: undefined }, isRenamed: false, values: [], fields: [] }, { page: { name: new Uint8Array([81, 0, 255]), file: undefined }, isRenamed: true, values: [], fields: [] }], info: undefined }], idlePages: true, annotations: undefined }]) {
+    shown.line(pdf.showValue(one_, "#1004;"));
+  }
+  shown.tries(() => pdf.fdfFileReadWithPassword(new Uint8Array([89, 0, 255]), "t290\u00e9"), "#1004;", "#1016;");
+  for (const one_ of [{ name: "t1\u00e9", isUrl: false, data: data_ }, { name: "t5\u00e9", isUrl: false, data: undefined }]) {
+    shown.line(pdf.showValue(one_, "#1006;"));
+    shown.line(pdf.showValue(pdf.fdfNamedFileWithData(one_, new Uint8Array([9, 0, 255])), "#1006;"));
+  }
+  shown.line(pdf.showValue(pdf.fdfNamedFileNew("t8\u00e9"), "#1006;"));
+  for (const one_ of [{ name: new Uint8Array([1, 0, 255]), file: { name: "t4\u00e9", isUrl: true, data: undefined } }, { name: new Uint8Array([7, 0, 255]), file: undefined }]) {
+    shown.line(pdf.showValue(one_, "#1007;"));
+  }
+  shown.line(pdf.showValue(pdf.fdfNamedPageNew(new Uint8Array([9, 0, 255])), "#1007;"));
+  for (const one_ of [{ templates: [{ page: { name: new Uint8Array([4, 0, 255]), file: undefined }, isRenamed: false, values: [{ name: "t9\u00e9", value: { kind: "text", value: "t11\u00e9" } }, { name: "t13\u00e9", value: { kind: "text", value: "t15\u00e9" } }], fields: [{ name: "t18\u00e9", flags: undefined, widgetFlags: undefined, options: undefined, richText: undefined, file: undefined, looks: undefined, pageLooks: undefined, iconFit: undefined, action: undefined, events: undefined }, { name: "t30\u00e9", flags: undefined, widgetFlags: undefined, options: undefined, richText: undefined, file: undefined, looks: undefined, pageLooks: undefined, iconFit: undefined, action: undefined, events: undefined }] }, { page: { name: new Uint8Array([43, 0, 255]), file: undefined }, isRenamed: true, values: [{ name: "t48\u00e9", value: { kind: "text", value: "t50\u00e9" } }, { name: "t52\u00e9", value: { kind: "text", value: "t54\u00e9" } }], fields: [{ name: "t57\u00e9", flags: undefined, widgetFlags: undefined, options: undefined, richText: undefined, file: undefined, looks: undefined, pageLooks: undefined, iconFit: undefined, action: undefined, events: undefined }, { name: "t69\u00e9", flags: undefined, widgetFlags: undefined, options: undefined, richText: undefined, file: undefined, looks: undefined, pageLooks: undefined, iconFit: undefined, action: undefined, events: undefined }] }], info: action_ }, { templates: [{ page: { name: new Uint8Array([85, 0, 255]), file: undefined }, isRenamed: true, values: [{ name: "t90\u00e9", value: { kind: "text", value: "t92\u00e9" } }, { name: "t94\u00e9", value: { kind: "text", value: "t96\u00e9" } }], fields: [{ name: "t99\u00e9", flags: undefined, widgetFlags: undefined, options: undefined, richText: undefined, file: undefined, looks: undefined, pageLooks: undefined, iconFit: undefined, action: undefined, events: undefined }, { name: "t111\u00e9", flags: undefined, widgetFlags: undefined, options: undefined, richText: undefined, file: undefined, looks: undefined, pageLooks: undefined, iconFit: undefined, action: undefined, events: undefined }] }, { page: { name: new Uint8Array([124, 0, 255]), file: undefined }, isRenamed: false, values: [{ name: "t129\u00e9", value: { kind: "text", value: "t131\u00e9" } }, { name: "t133\u00e9", value: { kind: "text", value: "t135\u00e9" } }], fields: [{ name: "t138\u00e9", flags: undefined, widgetFlags: undefined, options: undefined, richText: undefined, file: undefined, looks: undefined, pageLooks: undefined, iconFit: undefined, action: undefined, events: undefined }, { name: "t150\u00e9", flags: undefined, widgetFlags: undefined, options: undefined, richText: undefined, file: undefined, looks: undefined, pageLooks: undefined, iconFit: undefined, action: undefined, events: undefined }] }], info: undefined }]) {
+    shown.line(pdf.showValue(one_, "#1010;"));
+  }
+  shown.line(pdf.showValue(pdf.fdfPageNew([{ page: { name: new Uint8Array([165, 0, 255]), file: undefined }, isRenamed: true, values: [{ name: "t170\u00e9", value: { kind: "text", value: "t172\u00e9" } }, { name: "t174\u00e9", value: { kind: "text", value: "t176\u00e9" } }], fields: [{ name: "t179\u00e9", flags: undefined, widgetFlags: undefined, options: undefined, richText: undefined, file: undefined, looks: undefined, pageLooks: undefined, iconFit: undefined, action: undefined, events: undefined }, { name: "t191\u00e9", flags: undefined, widgetFlags: undefined, options: undefined, richText: undefined, file: undefined, looks: undefined, pageLooks: undefined, iconFit: undefined, action: undefined, events: undefined }] }, { page: { name: new Uint8Array([4, 0, 255]), file: undefined }, isRenamed: false, values: [{ name: "t209\u00e9", value: { kind: "text", value: "t211\u00e9" } }, { name: "t213\u00e9", value: { kind: "text", value: "t215\u00e9" } }], fields: [{ name: "t218\u00e9", flags: undefined, widgetFlags: undefined, options: undefined, richText: undefined, file: undefined, looks: undefined, pageLooks: undefined, iconFit: undefined, action: undefined, events: undefined }, { name: "t230\u00e9", flags: undefined, widgetFlags: undefined, options: undefined, richText: undefined, file: undefined, looks: undefined, pageLooks: undefined, iconFit: undefined, action: undefined, events: undefined }] }]), "#1010;"));
+  for (const one_ of [{ page: { name: new Uint8Array([2, 0, 255]), file: { name: "t5\u00e9", isUrl: false, data: undefined } }, isRenamed: false, values: [{ name: "t11\u00e9", value: { kind: "text", value: "t13\u00e9" } }, { name: "t15\u00e9", value: { kind: "text", value: "t17\u00e9" } }], fields: [{ name: "t20\u00e9", flags: undefined, widgetFlags: undefined, options: undefined, richText: undefined, file: undefined, looks: undefined, pageLooks: undefined, iconFit: undefined, action: undefined, events: undefined }, { name: "t32\u00e9", flags: { kind: "to", value: -35n }, widgetFlags: { kind: "to", value: -38n }, options: [], richText: "t42\u00e9", file: { name: "t45\u00e9", isUrl: false, data: undefined }, looks: { normal: action_, rollover: undefined, down: undefined }, pageLooks: { normal: { name: new Uint8Array([56, 0, 255]), file: undefined }, rollover: undefined, down: undefined }, iconFit: { grows: false, shrinks: true, inProportion: false, share: [65.75, 66.75], whole: false }, action: action_, events: [] }] }, { page: { name: new Uint8Array([74, 0, 255]), file: undefined }, isRenamed: false, values: [{ name: "t79\u00e9", value: { kind: "text", value: "t81\u00e9" } }, { name: "t83\u00e9", value: { kind: "text", value: "t85\u00e9" } }], fields: [{ name: "t88\u00e9", flags: { kind: "to", value: -91n }, widgetFlags: { kind: "to", value: -94n }, options: [], richText: "t98\u00e9", file: { name: "t101\u00e9", isUrl: false, data: undefined }, looks: { normal: action_, rollover: undefined, down: undefined }, pageLooks: { normal: { name: new Uint8Array([112, 0, 255]), file: undefined }, rollover: undefined, down: undefined }, iconFit: { grows: false, shrinks: true, inProportion: false, share: [121.75, 122.75], whole: false }, action: action_, events: [] }, { name: "t130\u00e9", flags: undefined, widgetFlags: undefined, options: undefined, richText: undefined, file: undefined, looks: undefined, pageLooks: undefined, iconFit: undefined, action: undefined, events: undefined }] }]) {
+    shown.line(pdf.showValue(one_, "#1013;"));
+  }
+  shown.line(pdf.showValue(pdf.fdfTemplateNew({ name: new Uint8Array([142, 0, 255]), file: undefined }), "#1013;"));
+  for (const one_ of [{ fields: [{ name: "t3\u00e9", value: { kind: "text", value: "t5\u00e9" } }, { name: "t7\u00e9", value: { kind: "text", value: "t9\u00e9" } }], source: "t11\u00e9", warnings: [{ kind: "not_read", what: "t14\u00e9", field: "t15\u00e9" }, { kind: "unreadable", what: "t17\u00e9", field: "t18\u00e9" }] }, { fields: [{ name: "t21\u00e9", value: { kind: "text", value: "t23\u00e9" } }, { name: "t25\u00e9", value: { kind: "text", value: "t27\u00e9" } }], source: undefined, warnings: [{ kind: "unreadable", what: "t31\u00e9", field: "t32\u00e9" }, { kind: "part_unreadable", what: "t34\u00e9", field: "t35\u00e9" }] }]) {
+    shown.line(pdf.showValue(one_, "#1015;"));
+  }
+  shown.line(pdf.showValue(pdf.formDataFromFields([field_, field_]), "#1015;"));
+  for (const one_ of [{ kind: { kind: "text", multiline: false }, rect: [3.75, 4.75, 5.75, 6.75], rotation: 8, label: "t10\u00e9", name: "t11\u00e9" }, { kind: { kind: "comb", cells: 13 }, rect: [14.75, 15.75, 16.75, 17.75], rotation: 19, label: undefined, name: "t21\u00e9" }]) {
+    shown.line(pdf.showValue(one_, "#1027;"));
+  }
+  shown.line(pdf.showValue(pdf.detectedFieldNew({ kind: "comb", cells: 23 }, [24.75, 25.75, 26.75, 27.75], "t29\u00e9"), "#1027;"));
+  shown.line(pdf.showValue(pdf.fieldFlagsNamed("checkbox"), "[(ti64)"));
+  pdf.PdfFdfData.new(new Uint8Array([2, 0, 255]));
+  shown.line("object 1001");
+  pdf.PdfFdfObject.new(doc_, { kind: "bool", value: false });
+  shown.line("object 1008");
+  shown.tries(() => pdf.formDetectCreateFields(editor_, 5, [{ kind: { kind: "text", multiline: true }, rect: [10.75, 11.75, 12.75, 13.75], rotation: 15, label: "t17\u00e9", name: "t18\u00e9" }, { kind: { kind: "text", multiline: true }, rect: [22.75, 23.75, 24.75, 25.75], rotation: 27, label: undefined, name: "t29\u00e9" }]), "[#1026;", "#850;");
+  shown.line(pdf.showValue(pdf.fieldFlagsComb(), "i64"));
+  shown.line(pdf.showValue(pdf.fieldFlagsCombo(), "i64"));
+  shown.line(pdf.showValue(pdf.fieldFlagsCommitOnSelection(), "i64"));
+  shown.line(pdf.showValue(pdf.fieldFlagsDoNotScroll(), "i64"));
+  shown.line(pdf.showValue(pdf.fieldFlagsDoNotSpellCheck(), "i64"));
+  shown.line(pdf.showValue(pdf.fieldFlagsEdit(), "i64"));
+  shown.line(pdf.showValue(pdf.fieldFlagsFileSelect(), "i64"));
+  shown.line(pdf.showValue(pdf.fieldFlagsMultiline(), "i64"));
+  shown.line(pdf.showValue(pdf.fieldFlagsMultiSelect(), "i64"));
+  shown.line(pdf.showValue(pdf.fieldFlagsNoExport(), "i64"));
+  shown.line(pdf.showValue(pdf.fieldFlagsNoToggleToOff(), "i64"));
+  shown.line(pdf.showValue(pdf.fieldFlagsPassword(), "i64"));
+  shown.line(pdf.showValue(pdf.fieldFlagsPushButton(), "i64"));
+  shown.line(pdf.showValue(pdf.fieldFlagsRadio(), "i64"));
+  shown.line(pdf.showValue(pdf.fieldFlagsRadiosInUnison(), "i64"));
+  shown.line(pdf.showValue(pdf.fieldFlagsReadOnly(), "i64"));
+  shown.line(pdf.showValue(pdf.fieldFlagsRequired(), "i64"));
+  shown.line(pdf.showValue(pdf.fieldFlagsRichText(), "i64"));
+  shown.line(pdf.showValue(pdf.fieldFlagsSort(), "i64"));
+  shown.line(pdf.showValue(pdf.formDataMaxFormDataBytes(), "z"));
+  shown.line(pdf.showValue(pdf.formDataXfdfNamespace(), "t"));
+}
+
+function save_options_script(pdf, shown) {
+  const doc_ = shown.givenOpen(shown.file("testdata/simple-text.pdf"));
+  shown.line(pdf.showValue(doc_.viewerPreferences(), "#921;"));
+  const editor_ = shown.givenEdit(doc_);
+  const wanted_ = { hideToolbar: true, direction: "right_to_left", printScaling: "none", printPageRange: [[0, 0]], enforce: ["print_scaling"] };
+  shown.line(pdf.showValue(pdf.viewerPreferencesIsWritable(wanted_), "b"));
+  shown.line(pdf.showValue(editor_.setViewerPreferences(wanted_), "b"));
+  const small_ = pdf.writeSnapshot(editor_, pdf.presetOptions("screen"));
+  shown.line(pdf.showValue(small_.bytes, "y"));
+  shown.line(pdf.showValue(shown.givenOpen(small_.bytes).viewerPreferences(), "#921;"));
+  shown.line(pdf.showValue(editor_.saveUpdate({}), "y"));
+  const options_ = { scale: 0.25 };
+  const picture_ = doc_.page(0).render(options_);
+  const appended_ = pdf.writeAppend(doc_, editor_, { compress: true });
+  shown.line(pdf.showValue(appended_.update(), "y"));
+  shown.line(pdf.showValue(appended_.changed(), "[u32"));
+  shown.line(pdf.showValue(appended_.patch(0, picture_, options_), "?#902;"));
+  shown.line(pdf.showValue(picture_.toPng(), "?y"));
+  shown.fails(() => pdf.writeAppend(shown.givenOpen(shown.file("testdata/outline-3level.pdf")), editor_, {}), "#853;");
+  const beside_ = shown.givenOpen(new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 47, 80, 97, 103, 101, 115, 32, 50, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 50, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 115, 47, 75, 105, 100, 115, 91, 51, 32, 48, 32, 82, 93, 47, 67, 111, 117, 110, 116, 32, 49, 47, 77, 101, 100, 105, 97, 66, 111, 120, 91, 48, 32, 48, 32, 50, 48, 48, 32, 49, 48, 48, 93, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 51, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 47, 80, 97, 114, 101, 110, 116, 32, 50, 32, 48, 32, 82, 47, 67, 111, 110, 116, 101, 110, 116, 115, 32, 52, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 52, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 76, 101, 110, 103, 116, 104, 32, 48, 47, 70, 40, 99, 111, 110, 116, 101, 110, 116, 46, 116, 120, 116, 41, 62, 62, 10, 115, 116, 114, 101, 97, 109, 10, 10, 101, 110, 100, 115, 116, 114, 101, 97, 109, 32, 101, 110, 100, 111, 98, 106, 10, 116, 114, 97, 105, 108, 101, 114, 32, 60, 60, 47, 82, 111, 111, 116, 32, 49, 32, 48, 32, 82, 47, 83, 105, 122, 101, 32, 53, 62, 62, 10]));
+  const files_ = pdf.PdfExternalFiles.new(pdf.PdfResourceProvider.of((p0) => { shown.line(pdf.showValue(p0, "#352;")); return new Uint8Array([49, 32, 48, 32, 48, 32, 114, 103, 32, 49, 48, 32, 49, 48, 32, 53, 48, 32, 53, 48, 32, 114, 101, 32, 102]); }));
+  shown.line(pdf.showValue(pdf.PdfExternalFiles.at(pdf.PdfResourceProvider.of((p0) => { shown.line(pdf.showValue(p0, "#352;")); return undefined; }), "no address"), "?#835;"));
+  const whole_ = pdf.writeSave(shown.givenEdit(beside_), { external: { kind: "internalise", value: files_ }, content: { kind: "minify" } });
+  shown.line(pdf.showValue(whole_.external, "?#837;"));
+  shown.line(pdf.showValue(whole_.content, "#831;"));
+  shown.line(pdf.showValue(whole_.bytes, "y"));
+  const locked_ = shown.givenOpen(shown.file("testdata/permissions-noprint.pdf"));
+  shown.line(pdf.showValue(shown.givenUnlock(locked_, "user"), "b"));
+  const restricted_ = shown.givenEdit(locked_);
+  shown.fails(() => restricted_.checkSave({}), "#912;");
+  shown.fails(() => restricted_.checkDecrypt(), "#912;");
+  const builder_ = shown.givenBuild();
+  for (const one_ of [{ kind: "kept" }, { kind: "cut", value: { subsetted: [{ program: { num: 5, gen: 6 }, baseFont: "t7\u00e9", before: 8, after: 9, glyphs: 10, converted: true }, { program: { num: 14, gen: 15 }, baseFont: "t16\u00e9", before: 17, after: 18, glyphs: 19, converted: false }], untouched: [{ program: { num: 24, gen: 25 }, baseFont: "t26\u00e9", bytes: 27, reason: "program_not_rebuildable" }, { program: { num: 31, gen: 32 }, baseFont: "t33\u00e9", bytes: 34, reason: "program_not_rebuildable" }], type3: [{ font: { num: 39, gen: 40 }, baseFont: "t41\u00e9", before: 42, after: 43, kept: 44, emptied: 45 }, { font: { num: 48, gen: 49 }, baseFont: "t50\u00e9", before: 51, after: 52, kept: 53, emptied: 54 }], type3Untouched: [{ program: { num: 58, gen: 59 }, baseFont: "t60\u00e9", bytes: 61, reason: "program_not_rebuildable" }, { program: { num: 65, gen: 66 }, baseFont: "t67\u00e9", bytes: 68, reason: "program_not_rebuildable" }], unconverted: [{ program: { num: 73, gen: 74 }, baseFont: "t75\u00e9", reason: { kind: "refused", value: "unreadable" } }, { program: { num: 80, gen: 81 }, baseFont: "t82\u00e9", reason: { kind: "refused", value: "unreadable" } }], joined: [{ program: { num: 88, gen: 89 }, into: { num: 91, gen: 92 }, baseFont: "t93\u00e9", bytes: 94 }, { program: { num: 97, gen: 98 }, into: { num: 100, gen: 101 }, baseFont: "t102\u00e9", bytes: 103 }], apart: [{ program: { num: 107, gen: 108 }, baseFont: "t109\u00e9", reason: { kind: "refused", value: "format" } }, { program: { num: 114, gen: 115 }, baseFont: "t116\u00e9", reason: { kind: "refused", value: "format" } }] } }, { kind: "cut_but_the_originals_remain", value: { subsetted: [{ program: { num: 123, gen: 124 }, baseFont: "t125\u00e9", before: 126, after: 127, glyphs: 128, converted: true }, { program: { num: 132, gen: 133 }, baseFont: "t134\u00e9", before: 135, after: 136, glyphs: 137, converted: false }], untouched: [{ program: { num: 142, gen: 143 }, baseFont: "t144\u00e9", bytes: 145, reason: "program_not_rebuildable" }, { program: { num: 149, gen: 150 }, baseFont: "t151\u00e9", bytes: 152, reason: "program_not_rebuildable" }], type3: [{ font: { num: 157, gen: 158 }, baseFont: "t159\u00e9", before: 160, after: 161, kept: 162, emptied: 163 }, { font: { num: 166, gen: 167 }, baseFont: "t168\u00e9", before: 169, after: 170, kept: 171, emptied: 172 }], type3Untouched: [{ program: { num: 176, gen: 177 }, baseFont: "t178\u00e9", bytes: 179, reason: "program_not_rebuildable" }, { program: { num: 183, gen: 184 }, baseFont: "t185\u00e9", bytes: 186, reason: "program_not_rebuildable" }], unconverted: [{ program: { num: 191, gen: 192 }, baseFont: "t193\u00e9", reason: { kind: "refused", value: "unreadable" } }, { program: { num: 198, gen: 199 }, baseFont: "t200\u00e9", reason: { kind: "refused", value: "unreadable" } }], joined: [{ program: { num: 206, gen: 207 }, into: { num: 209, gen: 210 }, baseFont: "t211\u00e9", bytes: 212 }, { program: { num: 215, gen: 216 }, into: { num: 218, gen: 219 }, baseFont: "t220\u00e9", bytes: 221 }], apart: [{ program: { num: 225, gen: 226 }, baseFont: "t227\u00e9", reason: { kind: "refused", value: "format" } }, { program: { num: 232, gen: 233 }, baseFont: "t234\u00e9", reason: { kind: "refused", value: "format" } }] } }]) {
+    shown.line(pdf.showValue(one_, "#552;"));
+    shown.line(pdf.showValue(pdf.subsetOutcomeRemoved(one_), "b"));
+    shown.line(pdf.showValue(pdf.subsetOutcomeReport(one_), "?#553;"));
+  }
+  for (const one_ of [{ kind: "kept" }, { kind: "minified", value: { minified: [{ stream: { num: 5, gen: 6 }, before: 7, after: 8, isRounded: true }, { stream: { num: 12, gen: 13 }, before: 14, after: 15, isRounded: false }], kept: [{ num: 19, gen: 20 }, { num: 22, gen: 23 }] } }, { kind: "minified_but_the_originals_remain", value: { minified: [{ stream: { num: 28, gen: 29 }, before: 30, after: 31, isRounded: false }, { stream: { num: 35, gen: 36 }, before: 37, after: 38, isRounded: true }], kept: [{ num: 42, gen: 43 }, { num: 45, gen: 46 }] } }]) {
+    shown.line(pdf.showValue(one_, "#831;"));
+    shown.line(pdf.showValue(pdf.contentOutcomeReport(one_), "?#833;"));
+  }
+  for (const one_ of [{ internalised: [{ stream: { num: 4, gen: 5 }, file: { kind: "embedded", value: { num: 8, gen: 9 } }, bytes: 10 }, { stream: { num: 13, gen: 14 }, file: { kind: "embedded", value: { num: 17, gen: 18 } }, bytes: 19 }], left: [{ stream: { num: 23, gen: 24 }, refusal: { kind: "unnamed" } }, { stream: { num: 28, gen: 29 }, refusal: { kind: "unnamed" } }] }, { internalised: [{ stream: { num: 34, gen: 35 }, file: { kind: "embedded", value: { num: 38, gen: 39 } }, bytes: 40 }, { stream: { num: 43, gen: 44 }, file: { kind: "embedded", value: { num: 47, gen: 48 } }, bytes: 49 }], left: [{ stream: { num: 53, gen: 54 }, refusal: { kind: "unnamed" } }, { stream: { num: 58, gen: 59 }, refusal: { kind: "unnamed" } }] }]) {
+    shown.line(pdf.showValue(one_, "#837;"));
+    shown.line(pdf.showValue(pdf.externalReportIsSelfContained(one_), "b"));
+  }
+  for (const one_ of [{ kind: "kept" }, { kind: "dropped", value: { dropped: [{ program: { num: 5, gen: 6 }, baseFont: "t7\u00e9", bytes: 8 }, { program: { num: 11, gen: 12 }, baseFont: "t13\u00e9", bytes: 14 }], kept: [{ program: { num: 18, gen: 19 }, baseFont: "t20\u00e9", reason: { kind: "claimed" } }, { program: { num: 24, gen: 25 }, baseFont: "t26\u00e9", reason: { kind: "claimed" } }] } }, { kind: "dropped_but_the_originals_remain", value: { dropped: [{ program: { num: 32, gen: 33 }, baseFont: "t34\u00e9", bytes: 35 }, { program: { num: 38, gen: 39 }, baseFont: "t40\u00e9", bytes: 41 }], kept: [{ program: { num: 45, gen: 46 }, baseFont: "t47\u00e9", reason: { kind: "claimed" } }, { program: { num: 51, gen: 52 }, baseFont: "t53\u00e9", reason: { kind: "claimed" } }] } }]) {
+    shown.line(pdf.showValue(one_, "#845;"));
+    shown.line(pdf.showValue(pdf.standard14OutcomeReport(one_), "?#712;"));
+  }
+  appended_.document();
+  shown.line("object 17");
+  shown.line(pdf.showValue(appended_.fullOpen(), "?#73;"));
+  shown.line(pdf.showValue(appended_.stats(), "?#185;"));
+  shown.line(pdf.showValue(builder_.holdsEncrypted(), "b"));
+  shown.line(pdf.showValue(editor_.noteEncryptedSource(), "n"));
+  for (const one_ of [{ kind: "would_decrypt" }, { kind: "owner_authority_needed", permissions: pdf.permissionsFromRaw(-2) }, { kind: "not_encrypted" }]) {
+    shown.line(pdf.showValue(one_, "#912;"));
+    shown.line(pdf.showValue(pdf.saveRefusalWithheld(one_), "[t"));
+  }
+  for (const one_ of [{ hideToolbar: false, hideMenubar: false, hideWindowUi: false, fitWindow: false, centerWindow: false, displayDocTitle: false, nonFullScreenPageMode: "use_none", direction: "left_to_right", viewArea: "media_box", viewClip: "media_box", printArea: "media_box", printClip: "media_box", printScaling: "none", duplex: "simplex", pickTrayByPdfSize: false, printPageRange: [[34, 35], [37, 38]], numCopies: 40, enforce: ["print_scaling", "print_scaling"] }, { hideToolbar: undefined, hideMenubar: undefined, hideWindowUi: undefined, fitWindow: undefined, centerWindow: undefined, displayDocTitle: undefined, nonFullScreenPageMode: undefined, direction: undefined, viewArea: undefined, viewClip: undefined, printArea: undefined, printClip: undefined, printScaling: undefined, duplex: undefined, pickTrayByPdfSize: undefined, printPageRange: undefined, numCopies: undefined, enforce: ["print_scaling", "print_scaling"] }]) {
+    shown.line(pdf.showValue(one_, "#921;"));
+    shown.line(pdf.showValue(pdf.viewerPreferencesIsEmpty(one_), "b"));
+  }
+  for (const one_ of ["not_external", "encrypted"]) {
+    shown.line(pdf.showValue(one_, "#1205;"));
+  }
+  for (const one_ of ["screen", "ebook", "print", "prepress"]) {
+    shown.line(pdf.showValue(one_, "#1206;"));
+    shown.line(pdf.showValue(pdf.presetName(one_), "t"));
+  }
+  shown.line(pdf.showValue(pdf.presetAll(), "[#1206;"));
+  shown.line(pdf.showValue(pdf.presetNamed("t1\u00e9"), "?#1206;"));
+}
+
+function openers_script(pdf, shown) {
+  const page_ = pdf.pageBoxWithFontSize(pdf.pageBoxWithMargin(pdf.pageBoxNew(300.0, 200.0), 20.0), 10.0);
+  const files_ = pdf.PdfHostResources.new(pdf.PdfResourceProvider.of((p0) => { shown.line(pdf.showValue(p0, "#352;")); return shown.file("testdata/formats/picture.png"); }));
+  const made_ = pdf.PdfBuilder.fromHtml(shown.file("testdata/formats/page.html"), "h1 { color: teal }", page_);
+  const report_ = made_[1];
+  shown.line(pdf.showValue(report_.pages(), "z"));
+  shown.line(pdf.showValue(shown.givenFinish(made_[0]), "y"));
+  const pictures_ = pdf.PdfBuilder.fromHtmlWith(new Uint8Array([60, 112, 62, 65, 32, 112, 105, 99, 116, 117, 114, 101, 32, 60, 105, 109, 103, 32, 115, 114, 99, 61, 34, 97, 47, 112, 105, 99, 116, 117, 114, 101, 46, 112, 110, 103, 34, 32, 97, 108, 116, 61, 34, 97, 32, 114, 97, 109, 112, 34, 62, 60, 47, 112, 62]), "", page_, files_);
+  shown.line(pdf.showValue(pictures_[1].warnings(), "[#338;"));
+  shown.line(pdf.showValue(shown.givenFinish(pictures_[0]), "y"));
+  const notes_ = pdf.PdfBuilder.fromMarkdown("# A heading\u000a\u000aWords *with* a [link](https://example.com/).\u000a", "", page_);
+  shown.line(pdf.showValue(shown.givenFinish(notes_[0]), "y"));
+  const with_ = pdf.PdfBuilder.fromMarkdownWith("![A ramp](picture.png)\u000a", "", page_, files_);
+  shown.line(pdf.showValue(shown.givenFinish(with_[0]), "y"));
+  shown.line(pdf.showValue(pdf.markdownToHtml("a\u000a\u000a- b\u000a- c\u000a"), "t"));
+  shown.line(pdf.showValue(pdf.markdownToXhtml("a <b>c\u000a"), "(t[(#433;z))"));
+  shown.line(pdf.showValue(pdf.fb2ToXhtml(shown.file("testdata/formats/story.fb2")), "?t"));
+  const tree_ = pdf.PdfHtmlTree.read(new Uint8Array([60, 117, 108, 32, 105, 100, 61, 108, 105, 115, 116, 62, 60, 108, 105, 32, 99, 108, 97, 115, 115, 61, 111, 110, 101, 62, 102, 105, 114, 115, 116, 60, 47, 108, 105, 62, 60, 108, 105, 62, 115, 101, 99, 111, 110, 100, 60, 47, 108, 105, 62, 60, 47, 117, 108, 62]));
+  const list_ = tree_.byId("list");
+  const item_ = tree_.createElement("li");
+  shown.line(pdf.showValue(tree_.append(item_, tree_.createText("third")), "n"));
+  shown.line(pdf.showValue(tree_.append(list_, item_), "n"));
+  const first_ = tree_.find("li.one")[0];
+  shown.line(pdf.showValue(tree_.setAttribute(first_, "style", "color: red"), "n"));
+  const copy_ = tree_.cloneNode(first_);
+  shown.line(pdf.showValue(tree_.insertAfter(copy_, item_), "n"));
+  shown.line(pdf.showValue(tree_.insertBefore(tree_.createText("between"), item_), "n"));
+  shown.line(pdf.showValue(tree_.children(list_), "[#888;"));
+  shown.line(pdf.showValue(tree_.name(first_), "?t"));
+  shown.line(pdf.showValue(tree_.parent(first_), "?#888;"));
+  shown.line(pdf.showValue(tree_.text(tree_.children(first_)[0]), "?t"));
+  shown.line(pdf.showValue(tree_.attribute(first_, "class"), "?t"));
+  shown.line(pdf.showValue(tree_.setText(first_, "the first"), "n"));
+  shown.line(pdf.showValue(tree_.removeAttribute(first_, "class"), "n"));
+  shown.line(pdf.showValue(tree_.findIn(list_, "li"), "[#888;"));
+  shown.fails(() => tree_.find("li >"), "#891;");
+  shown.fails(() => tree_.append(first_, list_), "#891;");
+  shown.line(pdf.showValue(tree_.remove(copy_), "n"));
+  const built_ = pdf.PdfBuilder.fromHtmlTree(tree_, "", page_);
+  shown.line(pdf.showValue(shown.givenFinish(built_[0]), "y"));
+  const again_ = pdf.PdfBuilder.fromHtmlTreeWith(tree_, "", page_, files_);
+  shown.line(pdf.showValue(shown.givenFinish(again_[0]), "y"));
+  const place_ = pdf.htmlBoxNew([20.0, 100.0, 180.0, 190.0]);
+  const laid_ = pdf.htmlBoxLayOut(place_, new Uint8Array([60, 104, 49, 32, 105, 100, 61, 116, 111, 112, 62, 87, 111, 114, 100, 115, 60, 47, 104, 49, 62, 60, 112, 62, 97, 110, 100, 32, 109, 111, 114, 101, 32, 111, 102, 32, 116, 104, 101, 109, 60, 47, 112, 62]), "h1 { color: green }");
+  shown.line(pdf.showValue(laid_.placed(), "[#905;"));
+  shown.line(pdf.showValue(laid_.onPage([0.0, 0.0]), "(rr)"));
+  const doc_ = shown.givenOpen(shown.file("testdata/simple-text.pdf"));
+  const editor_ = shown.givenEdit(doc_);
+  shown.line(pdf.showValue(laid_.place(editor_, [0]), "n"));
+  shown.line(pdf.showValue(pdf.htmlBoxLayOutTree(pdf.htmlBoxTurned(place_, 1), tree_, "").scale(), "r"));
+  shown.line(pdf.showValue(pdf.htmlBoxLayOutWith(place_, new Uint8Array([60, 105, 109, 103, 32, 115, 114, 99, 61, 34, 112, 105, 99, 116, 117, 114, 101, 46, 112, 110, 103, 34, 62]), "", files_).placed(), "[#905;"));
+  shown.line(pdf.showValue(pdf.htmlBoxLayOutTreeWith(place_, tree_, "", files_).overflow(), "[r"));
+  shown.fails(() => pdf.htmlBoxLayOut(pdf.htmlBoxNew([0.0, 0.0, 0.0, 0.0]), new Uint8Array([97]), ""), "#886;");
+  shown.line(pdf.showValue(shown.givenSaved(editor_), "y"));
+  shown.line(pdf.showValue(pdf.standaloneSniff(shown.file("testdata/formats/drawing.svg")), "?#917;"));
+  shown.line(pdf.showValue(pdf.standaloneSniff(shown.file("testdata/formats/picture.png")), "?#917;"));
+  shown.line(pdf.showValue(pdf.standaloneDataUrl("data:text/plain;base64,QQ=="), "?y"));
+  shown.line(pdf.showValue(pdf.standaloneBase64Decode(new Uint8Array([81, 85, 74, 68])), "?y"));
+  shown.line(pdf.showValue(pdf.PdfDocument.sniff(shown.file("testdata/simple-text.pdf")), "b"));
+  const options_ = pdf.openOptionsWithResources(pdf.openOptionsWithAddress(pdf.openOptionsWithRepairRefused(pdf.openOptionsWithMetricMatching(pdf.openOptionsAtPage(200.0, 200.0), false), true), "https://example.com/page.html"), pdf.PdfResourceProvider.of((p0) => { shown.line(pdf.showValue(p0, "#352;")); return undefined; }));
+  const drawn_ = pdf.PdfDocument.openWith(new Uint8Array([60, 112, 62, 87, 111, 114, 100, 115, 32, 60, 105, 109, 103, 32, 115, 114, 99, 61, 34, 112, 105, 99, 116, 117, 114, 101, 46, 112, 110, 103, 34, 62, 60, 47, 112, 62]), options_);
+  shown.line(pdf.showValue(drawn_.pages(), "[#34;"));
+  shown.line(pdf.showValue(pdf.PdfDocument.openStreamingWith(pdf.PdfSliceSource.new(shown.file("testdata/simple-text.pdf")).asByteSource(), pdf.openOptionsWithFonts(pdf.openOptionsAtPage(200.0, 200.0), pdf.PdfSimpleFontProvider.default().asFontProvider())).pages(), "[#34;"));
+  shown.fails(() => pdf.PdfDocument.openWith(new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10]), options_), "#80;");
+  shown.line(pdf.showValue(pdf.PdfDocument.openMarkdown(shown.file("testdata/formats/notes.md"), options_).pages(), "[#34;"));
+  laid_.report();
+  shown.line("object 889");
+  shown.line(pdf.showValue(report_.cost(), "#397;"));
+  shown.line(pdf.showValue(report_.layout(), "#398;"));
+  shown.line(pdf.showValue(report_.margin(), "r"));
+  shown.line(pdf.showValue(tree_.body(), "?#888;"));
+  shown.line(pdf.showValue(tree_.root(), "?#888;"));
+  for (const one_ of [{ page: [1.75, 2.75], fontSize: 3.75, fonts: undefined, metricMatching: false, cacheLimits: { bytes: 9n }, resources: undefined, address: "t12\u00e9", refuseRepair: true }, { page: [14.75, 15.75], fontSize: 16.75, fonts: undefined, metricMatching: true, cacheLimits: undefined, resources: undefined, address: undefined, refuseRepair: true }]) {
+    shown.line(pdf.showValue(one_, "#899;"));
+    shown.line(pdf.showValue(pdf.openOptionsWithCacheLimits(one_, { bytes: 25n }), "#899;"));
+  }
+  for (const one_ of [{ value: files_ }, { value: files_ }]) {
+    shown.line(pdf.showValue(one_, "#1178;"));
+  }
+  pdf.PdfHtmlTree.new();
+  shown.line("object 890");
+  shown.line(pdf.showValue(pdf.fb2Fb2Namespace(), "t"));
+  shown.line(pdf.showValue(pdf.fb2Stylesheet(), "t"));
+  shown.line(pdf.showValue(pdf.markdownMaxMarkdownNesting(), "z"));
+  shown.line(pdf.showValue(pdf.markdownMaxMarkdownReferenceBytes(), "z"));
+  shown.line(pdf.showValue(pdf.standaloneSniffWindow(), "z"));
+}
+
+function page_marks_script(pdf, shown) {
+  const style_ = pdf.textStyleNew(pdf.PdfTextFont.new(shown.file("crates/tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf")), 9.0);
+  const date_ = { year: 2026, month: 5, day: 4, hour: 3, minute: 2, second: 1, utcOffsetMinutes: 60 };
+  const doc_ = shown.givenOpen(shown.file("testdata/outline-3level.pdf"));
+  const editor_ = shown.givenEdit(doc_);
+  const contents_ = pdf.tableOfContentsNew(style_);
+  shown.line(pdf.showValue(pdf.tableOfContentsInsert(contents_, editor_, 0), "#1179;"));
+  shown.fails(() => pdf.tableOfContentsInsert(contents_, editor_, 99), "#1181;");
+  const heads_ = { header: { left: "{date}", center: "", right: "{page} of {pages}" }, footer: {}, tokens: { pages: { first: 1, last: undefined, parity: "odd" }, start: 5, date: date_, file: undefined, bates: undefined }, margins: [36.0, 36.0, 36.0, 36.0], color: [0.0, 0.0, 1.0] };
+  shown.line(pdf.showValue(pdf.headerFooterAdd(heads_, editor_, style_), "#1140;"));
+  const counter_ = { prefix: "AB", suffix: "", digits: 6, start: 7n };
+  shown.line(pdf.showValue(pdf.batesCounterText(counter_, 12n), "t"));
+  const numbering_ = pdf.batesNumberingNew(counter_, date_);
+  shown.line(pdf.showValue(pdf.batesNumberingNumber(numbering_, editor_, style_), "(#925;#924;)"));
+  shown.line(pdf.showValue(pdf.tokensExpand(heads_.tokens, "{page}, {date}", 1, 4, ["i", "ii", "iii", "iv"]), "?t"));
+  shown.fails(() => pdf.tokensExpand(heads_.tokens, "{nothing}", 1, 4, []), "#1144;");
+  const marks_ = pdf.watermarkNew(date_);
+  const square_ = pdf.PdfArtwork.svg(shown.file("testdata/formats/drawing.svg"));
+  shown.line(pdf.showValue(pdf.watermarkAdd(marks_, editor_, { kind: "text", text: "DRAFT", style: style_, color: [1.0, 0.0, 0.0] }), "#1204;"));
+  shown.line(pdf.showValue(pdf.watermarkAdd(pdf.watermarkBackground(date_), editor_, { kind: "artwork", value: square_ }), "#1204;"));
+  const later_ = shown.givenEdit(shown.givenOpen(shown.givenSaved(editor_)));
+  const head_ = pdf.headerFooterRecorded(later_)[0];
+  shown.line(pdf.showValue(head_.settings(), "#1139;"));
+  shown.line(pdf.showValue(pdf.recordedStyleWithFonts(head_.style(), [pdf.PdfTextFont.new(shown.file("crates/tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf"))]).size, "r"));
+  shown.line(pdf.showValue(head_.replace(later_, heads_, style_), "#1140;"));
+  const numbers_ = pdf.batesNumberingRecorded(later_)[0];
+  shown.line(pdf.showValue(numbers_.remove(later_), "n"));
+  const found_ = pdf.watermarkRecorded(later_);
+  const first_ = found_[0];
+  shown.line(pdf.showValue(first_.settings(), "#1201;"));
+  shown.line(pdf.showValue(first_.shows(), "#1199;"));
+  shown.line(pdf.showValue(first_.pages(), "[u32"));
+  shown.line(pdf.showValue(first_.replace(later_, marks_, undefined), "#1204;"));
+  shown.line(pdf.showValue(pdf.watermarkRecorded(later_)[0].remove(later_), "n"));
+  shown.line(pdf.showValue(later_.importPages(shown.givenOpen(shown.file("testdata/simple-text.pdf")).sharedCos(), [0], 0), "?[#31;"));
+  shown.line(pdf.showValue(later_.shiftPageLabels(0, 2), "n"));
+  const builder_ = shown.givenBuild();
+  shown.line(pdf.showValue(square_.addTo(builder_, new Uint8Array([68, 114, 97, 119, 105, 110, 103])), "b"));
+  for (const one_ of [{ first: 1, last: 3, parity: "all" }, { first: 5, last: undefined, parity: "odd" }]) {
+    shown.line(pdf.showValue(one_, "#690;"));
+    shown.line(pdf.showValue(pdf.pageSetContains(one_, 8), "b"));
+    shown.line(pdf.showValue(pdf.pageSetOf(one_, 9), "[u32"));
+  }
+  shown.line(pdf.showValue(head_.pages(), "[u32"));
+  shown.line(pdf.showValue(square_.report(), "?#337;"));
+  shown.line(pdf.showValue(square_.size(), "(rr)"));
+  for (const one_ of [{ header: { left: "t2\u00e9", center: "t3\u00e9", right: "t4\u00e9" }, footer: { left: "t6\u00e9", center: "t7\u00e9", right: "t8\u00e9" }, tokens: { pages: { first: 11, last: undefined, parity: "all" }, start: 15, date: { year: -17, month: 18, day: 19, hour: 20, minute: 21, second: 22, utcOffsetMinutes: undefined }, file: "t25\u00e9", bates: { prefix: "t28\u00e9", suffix: "t29\u00e9", digits: 30, start: 31n } }, margins: [32.75, 33.75, 34.75, 35.75], color: [38.75, 39.75, 40.75] }, { header: { left: "t43\u00e9", center: "t44\u00e9", right: "t45\u00e9" }, footer: { left: "t47\u00e9", center: "t48\u00e9", right: "t49\u00e9" }, tokens: { pages: { first: 52, last: undefined, parity: "all" }, start: undefined, date: { year: -57, month: 58, day: 59, hour: 60, minute: 61, second: 62, utcOffsetMinutes: undefined }, file: undefined, bates: undefined }, margins: [66.75, 67.75, 68.75, 69.75], color: undefined }]) {
+    shown.line(pdf.showValue(one_, "#1139;"));
+  }
+  shown.line(pdf.showValue(pdf.headerFooterNew({ pages: { first: 74, last: undefined, parity: "all" }, start: undefined, date: { year: -79, month: 80, day: 81, hour: 82, minute: 83, second: 84, utcOffsetMinutes: undefined }, file: undefined, bates: undefined }), "#1139;"));
+  for (const one_ of [{ fonts: ["t2\u00e9", "t3\u00e9"], size: 3.75, direction: "auto", leading: 6.75 }, { fonts: ["t9\u00e9", "t10\u00e9"], size: 10.75, direction: "left_to_right", leading: undefined }]) {
+    shown.line(pdf.showValue(one_, "#1143;"));
+  }
+  shown.line(pdf.showValue(pdf.recordedStyleNew(["t15\u00e9", "t16\u00e9"], 16.75), "#1143;"));
+  for (const one_ of [{ pages: { first: 2, last: 4, parity: "all" }, start: 7, date: { year: -9, month: 10, day: 11, hour: 12, minute: 13, second: 14, utcOffsetMinutes: -16 }, file: "t18\u00e9", bates: { prefix: "t21\u00e9", suffix: "t22\u00e9", digits: 23, start: 24n } }, { pages: { first: 26, last: undefined, parity: "odd" }, start: undefined, date: { year: -31, month: 32, day: 33, hour: 34, minute: 35, second: 36, utcOffsetMinutes: undefined }, file: undefined, bates: undefined }]) {
+    shown.line(pdf.showValue(one_, "#1146;"));
+  }
+  shown.line(pdf.showValue(pdf.tokensNew({ year: -41, month: 42, day: 43, hour: 44, minute: 45, second: 46, utcOffsetMinutes: undefined }), "#1146;"));
+  shown.line(pdf.showValue(pdf.PdfArtwork.page(doc_, 1), "?#856;"));
+  shown.line(pdf.showValue(shown.givenSaved(later_), "y"));
+}
+
+function content_script(pdf, shown) {
+  const builder_ = shown.givenBuild();
+  shown.line(pdf.showValue(builder_.addContentTextWith(new Uint8Array([37, 64, 109, 101, 100, 105, 97, 32, 48, 32, 48, 32, 50, 48, 48, 32, 49, 48, 48, 10, 37, 64, 112, 97, 103, 101, 10, 37, 64, 102, 111, 110, 116, 32, 47, 70, 32, 47, 72, 101, 108, 118, 101, 116, 105, 99, 97, 10, 113, 32, 49, 32, 48, 32, 48, 32, 114, 103, 32, 50, 32, 119, 32, 49, 48, 32, 49, 48, 32, 52, 48, 32, 52, 48, 32, 114, 101, 32, 66, 32, 81, 10, 66, 84, 32, 47, 70, 32, 49, 50, 32, 84, 102, 32, 54, 48, 32, 53, 48, 32, 84, 100, 32, 40, 87, 111, 114, 100, 115, 41, 32, 84, 106, 32, 69, 84, 10, 48, 32, 48, 32, 49, 32, 82, 71, 32, 49, 53, 48, 32, 49, 48, 32, 109, 32, 49, 57, 48, 32, 57, 48, 32, 108, 32, 83, 10]), []), "z"));
+  const doc_ = shown.givenOpen(shown.givenFinish(builder_));
+  const watched_ = shown.givenEdit(doc_);
+  shown.line(pdf.showValue(pdf.contentFilterFilterParts(watched_, [{ kind: "page", value: 0 }, { kind: "page", value: 9 }], true, (p0, p1) => { shown.line(pdf.showValue(p0, "z")); shown.line(pdf.showValue(p1, "#944;")); return []; }), "[=#647;#945;"));
+  const changed_ = shown.givenEdit(doc_);
+  shown.line(pdf.showValue(pdf.contentFilterFilterParts(changed_, [{ kind: "page", value: 0 }], false, (p0, p1) => { shown.line(pdf.showValue(p0, "z")); shown.line(pdf.showValue(p1, "#944;")); return [{ kind: "write_first", operands: [{ kind: "number", value: 3.0 }], operator: new Uint8Array([119]) }, { kind: "mark" }, { kind: "take_back", number: 2, isWrittenAlone: true }]; }), "[=#647;#945;"));
+  shown.line(pdf.showValue(shown.givenSaved(changed_), "y"));
+  const cleaned_ = shown.givenEdit(doc_);
+  shown.line(pdf.showValue(pdf.cleanApply(cleaned_, { normalise: true, balance: true, colours: true, isolate: true }), "#927;"));
+  shown.line(pdf.showValue(pdf.cleanPage(cleaned_, 0, pdf.cleanOptionsNone()), "?#927;"));
+  shown.line(pdf.showValue(shown.givenSaved(cleaned_), "y"));
+  const outlined_ = shown.givenEdit(doc_);
+  shown.line(pdf.showValue(pdf.outlineTextApply(outlined_, {}), "#1134;"));
+  shown.fails(() => pdf.outlineTextPage(outlined_, 4, {}), "#945;");
+  shown.line(pdf.showValue(shown.givenSaved(outlined_), "y"));
+  const grey_ = shown.givenEdit(doc_);
+  shown.line(pdf.showValue(pdf.recolourApply(grey_, pdf.recolourOptionsTo("gray")), "#1150;"));
+  shown.line(pdf.showValue(shown.givenSaved(grey_), "y"));
+  const cut_ = shown.givenEdit(doc_);
+  shown.line(pdf.showValue(pdf.trimApply(cut_, pdf.trimOptionsTo({ kind: "rect", value: { x0: 0.0, y0: 0.0, x1: 100.0, y1: 100.0 } })), "#1188;"));
+  shown.line(pdf.showValue(pdf.trimPage(cut_, 0, pdf.trimOptionsWithout({ kind: "page_box", value0: "media_box", value1: pdf.trimMarginsAll(30.0) })), "#1188;"));
+  shown.line(pdf.showValue(pdf.trimAutoCrop(cut_, pdf.cropOptionsWithMargin(4.0)), "#1183;"));
+  shown.line(pdf.showValue(pdf.trimAutoCropPage(cut_, 0, pdf.cropOptionsWithMargin(8.0)), "#1183;"));
+  shown.line(pdf.showValue(shown.givenSaved(cut_), "y"));
+  shown.line(pdf.showValue(pdf.contentFilterMaxDrawnBytes(), "z"));
+}
+
+function host_resources_script(pdf, shown) {
+  const served_ = pdf.PdfResourceProvider.of((p0) => { shown.line(pdf.showValue(p0, "#352;")); return shown.file("testdata/formats/picture.png"); });
+  const files_ = pdf.PdfHostResources.new(served_);
+  const page_ = pdf.pageBoxWithMargin(pdf.pageBoxNew(240.0, 200.0), 20.0);
+  const made_ = pdf.PdfBuilder.fromHtmlWith(new Uint8Array([60, 112, 62, 60, 105, 109, 103, 32, 115, 114, 99, 61, 34, 111, 110, 101, 46, 112, 110, 103, 34, 32, 97, 108, 116, 61, 34, 34, 62, 60, 105, 109, 103, 32, 115, 114, 99, 61, 34, 104, 116, 116, 112, 115, 58, 47, 47, 101, 120, 97, 109, 112, 108, 101, 46, 99, 111, 109, 47, 116, 119, 111, 46, 112, 110, 103, 34, 32, 97, 108, 116, 61, 34, 34, 62, 60, 47, 112, 62]), "", page_, files_);
+  shown.line(pdf.showValue(files_.tally(), "#349;"));
+  shown.line(pdf.showValue(files_.refusals(), "[(#352;#348;)"));
+  shown.line(pdf.showValue(shown.givenFinish(made_[0]), "y"));
+  const there_ = pdf.PdfHostResources.at(served_, "https://example.com/folder/page.html");
+  const placed_ = pdf.htmlBoxLayOutWith(pdf.htmlBoxNew([0.0, 0.0, 100.0, 100.0]), new Uint8Array([60, 105, 109, 103, 32, 115, 114, 99, 61, 34, 46, 46, 47, 116, 104, 114, 101, 101, 46, 112, 110, 103, 34, 32, 97, 108, 116, 61, 34, 34, 62]), "", there_);
+  shown.line(pdf.showValue(placed_.placed(), "[#905;"));
+  shown.line(pdf.showValue(there_.tally(), "#349;"));
+  for (const one_ of [{ kind: "beside", value: "t1\u00e9" }, { kind: "url", value: "t2\u00e9" }]) {
+    shown.line(pdf.showValue(one_, "#352;"));
+    shown.line(pdf.showValue(pdf.resourceNameAsStr(one_), "t"));
+  }
+  shown.line(pdf.showValue(pdf.PdfHostResources.at(served_, "no address"), "?#884;"));
+  const nothing_ = pdf.PdfHostResources.new(pdf.PdfResourceProvider.of((p0) => { shown.line(pdf.showValue(p0, "#352;")); return undefined; }));
+  const bare_ = pdf.PdfBuilder.fromHtmlWith(new Uint8Array([60, 112, 62, 60, 105, 109, 103, 32, 115, 114, 99, 61, 34, 111, 110, 101, 46, 112, 110, 103, 34, 32, 97, 108, 116, 61, 34, 110, 111, 110, 101, 34, 62, 60, 47, 112, 62]), "", page_, nothing_);
+  shown.line(pdf.showValue(bare_[1].warnings(), "[#338;"));
+  shown.line(pdf.showValue(nothing_.tally(), "#349;"));
+  const archive_ = pdf.cbzOpenArchive(shown.file("testdata/formats/book.epub"), {});
+  const book_ = pdf.PdfOcf.open(archive_, {}).withHost(files_);
+  shown.line(pdf.showValue(book_.host().tally(), "#349;"));
+  shown.line(pdf.showValue(pdf.epubRouteWith(archive_, {}, {}, files_), "#401;"));
+  const beside_ = shown.givenOpen(new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 47, 80, 97, 103, 101, 115, 32, 50, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 50, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 115, 47, 75, 105, 100, 115, 91, 51, 32, 48, 32, 82, 93, 47, 67, 111, 117, 110, 116, 32, 49, 47, 77, 101, 100, 105, 97, 66, 111, 120, 91, 48, 32, 48, 32, 50, 48, 48, 32, 49, 48, 48, 93, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 51, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 47, 80, 97, 114, 101, 110, 116, 32, 50, 32, 48, 32, 82, 47, 67, 111, 110, 116, 101, 110, 116, 115, 32, 52, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 52, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 76, 101, 110, 103, 116, 104, 32, 48, 47, 70, 40, 99, 111, 110, 116, 101, 110, 116, 46, 116, 120, 116, 41, 62, 62, 10, 115, 116, 114, 101, 97, 109, 10, 10, 101, 110, 100, 115, 116, 114, 101, 97, 109, 32, 101, 110, 100, 111, 98, 106, 10, 116, 114, 97, 105, 108, 101, 114, 32, 60, 60, 47, 82, 111, 111, 116, 32, 49, 32, 48, 32, 82, 47, 83, 105, 122, 101, 32, 53, 62, 62, 10]));
+  const editor_ = shown.givenEdit(beside_);
+  const content_ = { num: 4, gen: 0 };
+  shown.line(pdf.showValue(editor_.externalStreams(true), "[#31;"));
+  shown.line(pdf.showValue(editor_.externalSpecification(content_), "?#75;"));
+  shown.line(pdf.showValue(editor_.checkInternalise(content_), "n"));
+  shown.fails(() => editor_.checkInternalise({ num: 3, gen: 0 }), "#1205;");
+  shown.line(pdf.showValue(editor_.internaliseStream(content_, new Uint8Array([49, 32, 48, 32, 48, 32, 114, 103, 32, 49, 48, 32, 49, 48, 32, 53, 48, 32, 53, 48, 32, 114, 101, 32, 102])), "n"));
+  shown.fails(() => editor_.internaliseStream(content_, new Uint8Array([])), "#1205;");
+  shown.line(pdf.showValue(shown.givenSaved(editor_), "y"));
+  const style_ = pdf.PdfStyle.new().bold().color({ r: 200, g: 0, b: 0, a: 255 });
+  style_.and(pdf.PdfStyle.new().italic());
+  shown.line("object 1057");
+  const said_ = pdf.PdfLayoutInline.of("bold");
+  const span_ = pdf.PdfSpan.new(said_).style(style_);
+  const words_ = pdf.PdfLayoutParagraph.new(pdf.PdfLayoutInline.of("Words, ")).add(span_.asInline()).id("first");
+  const item_ = pdf.PdfLayoutItem.new(pdf.PdfBlock.of("three"));
+  item_.add(pdf.PdfBlock.of(", and more"));
+  shown.line("object 1043");
+  const list_ = pdf.PdfList.numberedFrom(3).item(item_).items([pdf.PdfBlock.of("four").asItem()]).markers("lower_roman");
+  const cell_ = pdf.PdfBlock.of("Name").asCell();
+  cell_.add(pdf.PdfBlock.of("d"));
+  shown.line("object 1034");
+  const head_ = pdf.PdfRow.new([cell_.heading(), pdf.PdfCell.new(pdf.PdfBlock.of("Count"))]);
+  const column_ = pdf.PdfColumn.of({ kind: "percent", value: 70.0 });
+  const table_ = pdf.PdfTable.new().caption(pdf.PdfBlock.of("A table")).columns([column_, pdf.PdfColumn.new()]).header(head_);
+  const whole_ = table_.row(pdf.PdfRow.new([pdf.PdfBlock.of("one").asCell().span(1, 1), pdf.PdfBlock.of("1").asCell()]));
+  const layout_ = pdf.PdfLayout.new().title("A layout").language("en").add(words_.asBlock()).add(list_.asBlock()).add(whole_.asBlock());
+  const laid_ = layout_.pages(page_);
+  shown.line(pdf.showValue(laid_[1].pages(), "z"));
+  shown.line(pdf.showValue(shown.givenFinish(laid_[0]), "y"));
+  const division_ = pdf.PdfDivision.new().add(words_.asBlock());
+  const image_ = pdf.PdfLayoutImage.new(shown.file("testdata/formats/picture.png")).alt("a ramp");
+  const picture_ = pdf.PdfLayout.new().addAll([image_.asBlock(), pdf.breakAsBlock("page"), division_.asBlock()]);
+  shown.line(pdf.showValue(shown.givenFinish(picture_.pagesWith(page_, files_)[0]), "y"));
+  shown.line(pdf.showValue(layout_.inBox(pdf.htmlBoxNew([0.0, 0.0, 200.0, 300.0])).placed(), "[#905;"));
+  shown.line(pdf.showValue(layout_.inBoxWith(pdf.htmlBoxNew([0.0, 0.0, 200.0, 300.0]), files_).scale(), "r"));
+  shown.fails(() => pdf.PdfLayout.new().style(pdf.PdfStyle.new().declare("no-property", "1")).pages(page_), "#1045;");
+  const font_ = pdf.PdfFont.new("Own", shown.file("crates/tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf"));
+  shown.line(pdf.showValue(shown.givenFinish(pdf.PdfLayout.new().font(font_.weights([300, 500])).add(pdf.PdfLayoutParagraph.heading(2, pdf.PdfLayoutInline.of("A heading")).style(pdf.PdfStyle.new().fontFamily("Own")).asBlock()).pages(page_)[0]), "y"));
+  const group_ = pdf.PdfRowGroup.new([head_]);
+  const stream_ = pdf.PdfHeldTableStream.new(shown.givenBuild()).withResources(files_);
+  shown.fails(() => stream_.row(pdf.PdfRow.default()), "#1045;");
+  shown.line(pdf.showValue(stream_.begin(pdf.PdfLayout.new(), table_, page_), "n"));
+  shown.line(pdf.showValue(stream_.row(pdf.PdfRow.new([pdf.PdfBlock.of("one").asCell(), pdf.PdfBlock.of("1").asCell()])), "n"));
+  shown.line(pdf.showValue(stream_.rows([pdf.PdfRow.new([pdf.PdfBlock.of("two").asCell()])]), "n"));
+  shown.line(pdf.showValue(stream_.beginGroup(pdf.PdfRowGroup.new([])), "n"));
+  shown.line(pdf.showValue(stream_.row(pdf.PdfRow.new([pdf.PdfBlock.of("three").asCell()])), "n"));
+  stream_.endGroup();
+  shown.line(pdf.showValue(stream_.group(pdf.PdfRowGroup.new([pdf.PdfRow.new([pdf.PdfBlock.of("four").asCell()])])), "n"));
+  shown.line(pdf.showValue(stream_.below(pdf.PdfBlock.of("After the table.")), "n"));
+  shown.line(pdf.showValue(stream_.finish().pages(), "z"));
+  shown.line(pdf.showValue(shown.givenFinish(stream_.intoBuilder()), "y"));
+  cell_.addAll([]);
+  shown.line("object 1034");
+  cell_.class("t2\u00e9");
+  shown.line("object 1034");
+  cell_.id("t3\u00e9");
+  shown.line("object 1034");
+  cell_.language("t4\u00e9");
+  shown.line("object 1034");
+  cell_.style(style_);
+  shown.line("object 1034");
+  column_.class("t1\u00e9");
+  shown.line("object 1035");
+  column_.id("t2\u00e9");
+  shown.line("object 1035");
+  column_.language("t3\u00e9");
+  shown.line("object 1035");
+  column_.style(style_);
+  shown.line("object 1035");
+  column_.times(4);
+  shown.line("object 1035");
+  division_.addAll([]);
+  shown.line("object 1036");
+  division_.class("t2\u00e9");
+  shown.line("object 1036");
+  division_.id("t3\u00e9");
+  shown.line("object 1036");
+  division_.language("t4\u00e9");
+  shown.line("object 1036");
+  division_.style(style_);
+  shown.line("object 1036");
+  font_.bold();
+  shown.line("object 1038");
+  font_.italic();
+  shown.line("object 1038");
+  group_.class("t1\u00e9");
+  shown.line("object 1053");
+  group_.id("t2\u00e9");
+  shown.line("object 1053");
+  group_.language("t3\u00e9");
+  shown.line("object 1053");
+  group_.row(head_);
+  shown.line("object 1053");
+  group_.style(style_);
+  shown.line("object 1053");
+  head_.cell(cell_);
+  shown.line("object 1052");
+  head_.class("t1\u00e9");
+  shown.line("object 1052");
+  head_.id("t2\u00e9");
+  shown.line("object 1052");
+  head_.language("t3\u00e9");
+  shown.line("object 1052");
+  head_.style(style_);
+  shown.line("object 1052");
+  image_.asInline();
+  shown.line("object 1042");
+  image_.class("t1\u00e9");
+  shown.line("object 1041");
+  image_.decorative();
+  shown.line("object 1041");
+  image_.id("t2\u00e9");
+  shown.line("object 1041");
+  image_.language("t3\u00e9");
+  shown.line("object 1041");
+  image_.style(style_);
+  shown.line("object 1041");
+  item_.addAll([]);
+  shown.line("object 1043");
+  item_.class("t2\u00e9");
+  shown.line("object 1043");
+  item_.id("t3\u00e9");
+  shown.line("object 1043");
+  item_.language("t4\u00e9");
+  shown.line("object 1043");
+  item_.style(style_);
+  shown.line("object 1043");
+  item_.value(-5);
+  shown.line("object 1043");
+  layout_.stylesheet("t1\u00e9");
+  shown.line("object 1044");
+  list_.class("t1\u00e9");
+  shown.line("object 1048");
+  list_.id("t2\u00e9");
+  shown.line("object 1048");
+  list_.language("t3\u00e9");
+  shown.line("object 1048");
+  list_.style(style_);
+  shown.line("object 1048");
+  said_.asBlock();
+  shown.line("object 1032");
+  span_.asBlock();
+  shown.line("object 1032");
+  span_.add(said_);
+  shown.line("object 1056");
+  span_.addAll([said_, said_]);
+  shown.line("object 1056");
+  span_.class("t4\u00e9");
+  shown.line("object 1056");
+  span_.id("t5\u00e9");
+  shown.line("object 1056");
+  span_.language("t6\u00e9");
+  shown.line("object 1056");
+  span_.link("t7\u00e9");
+  shown.line("object 1056");
+  style_.align("end");
+  shown.line("object 1057");
+  style_.background({ r: 3, g: 4, b: 5, a: 6 });
+  shown.line("object 1057");
+  style_.border({ width: { kind: "percent", value: 8.75 }, line: "dashed", color: undefined });
+  shown.line("object 1057");
+  style_.borderBottom({ width: { kind: "percent", value: 13.75 }, line: "dashed", color: undefined });
+  shown.line("object 1057");
+  style_.borderLeft({ width: { kind: "percent", value: 18.75 }, line: "dashed", color: undefined });
+  shown.line("object 1057");
+  style_.borderRight({ width: { kind: "percent", value: 23.75 }, line: "dashed", color: undefined });
+  shown.line("object 1057");
+  style_.borderTop({ width: { kind: "percent", value: 28.75 }, line: "dashed", color: undefined });
+  shown.line("object 1057");
+  style_.breakAfter();
+  shown.line("object 1057");
+  style_.breakBefore();
+  shown.line("object 1057");
+  style_.cellSpacing({ kind: "percent", value: 32.75 });
+  shown.line("object 1057");
+  style_.centered();
+  shown.line("object 1057");
+  style_.clear();
+  shown.line("object 1057");
+  style_.collapsedBorders();
+  shown.line("object 1057");
+  style_.columnGap({ kind: "percent", value: 34.75 });
+  shown.line("object 1057");
+  style_.columnRule({ width: { kind: "percent", value: 37.75 }, line: "dashed", color: undefined });
+  shown.line("object 1057");
+  style_.columnWidth({ kind: "percent", value: 41.75 });
+  shown.line("object 1057");
+  style_.columns(43);
+  shown.line("object 1057");
+  style_.fillColumns();
+  shown.line("object 1057");
+  style_.float("right");
+  shown.line("object 1057");
+  style_.fontSize({ kind: "percent", value: 45.75 });
+  shown.line("object 1057");
+  style_.height({ kind: "percent", value: 47.75 });
+  shown.line("object 1057");
+  style_.hyphens("manual");
+  shown.line("object 1057");
+  style_.indent({ kind: "percent", value: 50.75 });
+  shown.line("object 1057");
+  style_.keepTogether();
+  shown.line("object 1057");
+  style_.keepWhiteSpace();
+  shown.line("object 1057");
+  style_.keepWithNext();
+  shown.line("object 1057");
+  style_.keepWithPrevious();
+  shown.line("object 1057");
+  style_.letterSpacing({ kind: "percent", value: 52.75 });
+  shown.line("object 1057");
+  style_.lineHeight(53.75);
+  shown.line("object 1057");
+  style_.margin({ top: { kind: "percent", value: 56.75 }, right: { kind: "percent", value: 58.75 }, bottom: { kind: "percent", value: 60.75 }, left: { kind: "percent", value: 62.75 } });
+  shown.line("object 1057");
+  style_.marginBottom({ kind: "percent", value: 64.75 });
+  shown.line("object 1057");
+  style_.marginLeft({ kind: "percent", value: 66.75 });
+  shown.line("object 1057");
+  style_.marginRight({ kind: "percent", value: 68.75 });
+  shown.line("object 1057");
+  style_.marginTop({ kind: "percent", value: 70.75 });
+  shown.line("object 1057");
+  style_.marker("disc");
+  shown.line("object 1057");
+  style_.markerInside();
+  shown.line("object 1057");
+  style_.maxWidth({ kind: "percent", value: 73.75 });
+  shown.line("object 1057");
+  style_.minHeight({ kind: "percent", value: 75.75 });
+  shown.line("object 1057");
+  style_.noWrap();
+  shown.line("object 1057");
+  style_.orphans(77);
+  shown.line("object 1057");
+  style_.padding({ top: { kind: "percent", value: 79.75 }, right: { kind: "percent", value: 81.75 }, bottom: { kind: "percent", value: 83.75 }, left: { kind: "percent", value: 85.75 } });
+  shown.line("object 1057");
+  style_.rightToLeft();
+  shown.line("object 1057");
+  style_.rounded({ kind: "percent", value: 87.75 });
+  shown.line("object 1057");
+  style_.spanColumns();
+  shown.line("object 1057");
+  style_.underline();
+  shown.line("object 1057");
+  style_.verticalAlign({ kind: "raised", value: { kind: "percent", value: 90.75 } });
+  shown.line("object 1057");
+  style_.weight(92);
+  shown.line("object 1057");
+  style_.widows(93);
+  shown.line("object 1057");
+  style_.width({ kind: "percent", value: 94.75 });
+  shown.line("object 1057");
+  table_.class("t1\u00e9");
+  shown.line("object 1058");
+  table_.footer(head_);
+  shown.line("object 1058");
+  table_.group(group_);
+  shown.line("object 1058");
+  table_.id("t2\u00e9");
+  shown.line("object 1058");
+  table_.language("t3\u00e9");
+  shown.line("object 1058");
+  table_.repeatFooter(false);
+  shown.line("object 1058");
+  table_.repeatHeader(true);
+  shown.line("object 1058");
+  table_.rows([head_, head_]);
+  shown.line("object 1058");
+  table_.style(style_);
+  shown.line("object 1058");
+  table_.summary("t9\u00e9");
+  shown.line("object 1058");
+  words_.addAll([said_, said_]);
+  shown.line("object 1051");
+  words_.class("t4\u00e9");
+  shown.line("object 1051");
+  words_.language("t5\u00e9");
+  shown.line("object 1051");
+  for (const one_ of [{ top: { kind: "points", value: 1.75 }, right: { kind: "points", value: 3.75 }, bottom: { kind: "points", value: 5.75 }, left: { kind: "points", value: 7.75 } }, { top: { kind: "percent", value: 9.75 }, right: { kind: "percent", value: 11.75 }, bottom: { kind: "percent", value: 13.75 }, left: { kind: "percent", value: 15.75 } }]) {
+    shown.line(pdf.showValue(one_, "#1037;"));
+  }
+  shown.line(pdf.showValue(pdf.edgesAll({ kind: "percent", value: 17.75 }), "#1037;"));
+  shown.line(pdf.showValue(pdf.edgesSides({ kind: "percent", value: 19.75 }, { kind: "percent", value: 21.75 }), "#1037;"));
+  for (const one_ of [{ width: { kind: "points", value: 1.75 }, line: "solid", color: { r: 6, g: 7, b: 8, a: 9 } }, { width: { kind: "percent", value: 10.75 }, line: "dashed", color: undefined }]) {
+    shown.line(pdf.showValue(one_, "#1054;"));
+    shown.line(pdf.showValue(pdf.ruleColor(one_, { r: 15, g: 16, b: 17, a: 18 }), "#1054;"));
+  }
+  shown.line(pdf.showValue(pdf.ruleOf("dashed", { kind: "percent", value: 20.75 }), "#1054;"));
+  shown.line(pdf.showValue(pdf.ruleSolid({ kind: "percent", value: 22.75 }), "#1054;"));
+  pdf.PdfLayoutInline.lineBreak();
+  shown.line("object 1042");
+  pdf.PdfList.bulleted();
+  shown.line("object 1048");
+  pdf.PdfList.numbered();
+  shown.line("object 1048");
+}
+
+function actions_script(pdf, shown) {
+  const doc_ = shown.givenOpen(shown.file("testdata/form-fields.pdf"));
+  const editor_ = shown.givenEdit(doc_);
+  shown.line(pdf.showValue(editor_.setFieldValues([["name", "Ada"], ["notes", "a word"]]), "[#913;"));
+  const some_ = { kind: "only", value: [{ kind: "field", value: "name" }, { kind: "field", value: "nowhere" }] };
+  shown.line(pdf.showValue(pdf.fieldSelectionAmong(some_, doc_.sharedCos(), doc_.formFields()), "#972;"));
+  const asked_ = { url: "https://example.com/in?a=b", fields: some_, emptyFields: true, canonicalDates: false, charSet: undefined, format: { kind: "html", method: "get", coordinates: true } };
+  shown.line(pdf.showValue(pdf.formActionsSubmissionBy(editor_, asked_, undefined, [{ num: 8, gen: 0 }, 3.0, 4.0], "Ada", (p0) => { shown.line(pdf.showValue(p0, "t")); return undefined; }), "#975;"));
+  shown.line(pdf.showValue(pdf.formActionsSubmissionBy(editor_, { url: "https://example.com/in", format: { kind: "fdf", updates: false, annotations: "none", file: "named" } }, "form.pdf", undefined, undefined, (p0) => { shown.line(pdf.showValue(p0, "t")); return undefined; }).body, "y"));
+  shown.fails(() => pdf.formActionsSubmissionBy(editor_, {}, undefined, undefined, undefined, (p0) => { shown.line(pdf.showValue(p0, "t")); return undefined; }), "#976;");
+  shown.line(pdf.showValue(editor_.perform({ kind: "hide", targets: [{ kind: "field", value: "agree" }], hide: true }), "#969;"));
+  shown.line(pdf.showValue(editor_.perform({ kind: "uri", value: new Uint8Array([104, 116, 116, 112, 115, 58, 47, 47, 101, 120, 97, 109, 112, 108, 101, 46, 99, 111, 109, 47]) }), "#969;"));
+  shown.line(pdf.showValue(editor_.resetFields(some_), "[#913;"));
+  shown.line(pdf.showValue(pdf.formActionsImportData(editor_, shown.file("fuzz/corpus/form_data/form-fields.fdf")), "#959;"));
+  shown.line(pdf.showValue(pdf.formActionsImportFile(editor_, pdf.fdfFileRead(shown.file("fuzz/corpus/form_data/whole.fdf"))).filled, "[#31;"));
+  const files_ = pdf.PdfHostResources.new(pdf.PdfResourceProvider.of((p0) => { shown.line(pdf.showValue(p0, "#352;")); return undefined; }));
+  shown.line(pdf.showValue(pdf.formActionsImportFileWith(editor_, pdf.fdfFileRead(shown.file("fuzz/corpus/form_data/pages.fdf")), files_).unplaced, "[#1025;"));
+  shown.line(pdf.showValue(pdf.filePathParse("/C/folder/file.pdf"), "#958;"));
+  shown.line(pdf.showValue(doc_.actionsOf({ num: 8, gen: 0 }), "[#848;"));
+  const chain_ = doc_.actionChain({ kind: "dict", value: pdf.dictFromEntries([[new Uint8Array([83]), { kind: "name", value: new Uint8Array([78, 97, 109, 101, 100]) }], [new Uint8Array([78]), { kind: "name", value: new Uint8Array([78, 101, 120, 116, 80, 97, 103, 101]) }]]) });
+  shown.line(pdf.showValue(pdf.pdfActionSubtype(chain_[0]), "y"));
+  shown.line(pdf.showValue(shown.givenSaved(editor_), "y"));
+  const table_ = pdf.PdfFormTable.fromCsv("name,notes,agree\u000aAda,one,On\u000aGrace,\"two, and more\",\u000a");
+  shown.line(pdf.showValue(table_.columns(), "[t"));
+  shown.line(pdf.showValue(table_.row(1), "?#1015;"));
+  shown.line(pdf.showValue(pdf.formBatchFillEach(doc_, table_), "[=#983;#25;"));
+  const filled_ = pdf.formBatchFill(doc_, table_.row(0));
+  shown.line(pdf.showValue(filled_.name, "t"));
+  shown.line(pdf.showValue(shown.givenSaved(filled_.editor), "y"));
+  const joined_ = pdf.formBatchJoin([pdf.formBatchFill(doc_, table_.row(0)), pdf.formBatchFill(doc_, table_.row(1))], {});
+  shown.line(pdf.showValue(joined_.copies[1].pages(), "(u32u32)"));
+  shown.line(pdf.showValue(joined_.copies[1].fieldName("name"), "t"));
+  shown.line(pdf.showValue(shown.givenSaved(joined_.editor), "y"));
+  shown.fails(() => pdf.formBatchFill(doc_, { fields: [{ name: "nowhere", value: { kind: "text", value: "x" } }] }), "#25;");
+  const file_ = pdf.fdfFileRead(shown.file("fuzz/corpus/form_data/form-fields.fdf"));
+  shown.line(pdf.showValue(pdf.formBatchFillFile(doc_, file_)[1], "#996;"));
+  shown.line(pdf.showValue(pdf.formBatchFillFileWith(doc_, file_, files_)[1].filled, "[#31;"));
+  shown.line(pdf.showValue(pdf.formBatchChoices(doc_, doc_.formFields()[1]), "[#859;"));
+  shown.line(pdf.showValue(pdf.formBatchExport(doc_, "json"), "t"));
+  shown.line(pdf.showValue(pdf.formBatchImport("name,type,value\u000aname,text,Ada\u000a", pdf.exportFormatOf("name,type,value\u000a")), "#1015;"));
+  shown.fails(() => pdf.formBatchImport("name,notes\u000aAda,b\u000a", "csv"), "#986;");
+  shown.fails(() => pdf.PdfFormTable.fromJson("[{\"a\": ]"), "#986;");
+  shown.line(pdf.showValue(pdf.formBatchFieldsFromJson("{\"format\": \"tinker-pdf/form\", \"version\": 1, \"fields\": [{\"name\": \"a\", \"type\": \"signature\", \"page\": 0, \"rect\": [0, 0, 9, 9]}]}"), "[#896;"));
+  const empty_ = pdf.PdfFormTable.default();
+  shown.line(pdf.showValue(empty_.push(pdf.formDataFromFields(doc_.formFields())), "b"));
+  shown.line(pdf.showValue(empty_.pushCopy(doc_), "b"));
+  shown.line(pdf.showValue(empty_.toCsv(), "t"));
+  shown.line(pdf.showValue(empty_.isEmpty(), "b"));
+  shown.line(pdf.showValue(empty_.len(), "z"));
+  shown.tries(() => empty_.toJsonValue(), "t", "#981;");
+  pdf.PdfJoinedCopy.default();
+  shown.line("object 989");
+  shown.line(pdf.showValue(pdf.formBatchFormFormatVersion(), "u32"));
+}
+
+function review_script(pdf, shown) {
+  const doc_ = shown.givenOpen(shown.file("testdata/annotations.pdf"));
+  const said_ = pdf.reviewOf(doc_);
+  shown.line(pdf.showValue(said_, "#1159;"));
+  shown.line(pdf.showValue(pdf.reviewThreads(said_), "[[#1152;"));
+  shown.line(pdf.showValue(pdf.reviewFind(said_, { num: 15, gen: 0 }), "?z"));
+  const first_ = said_.comments[0];
+  shown.line(pdf.showValue(pdf.commentAuthor(first_), "?t"));
+  shown.line(pdf.showValue(pdf.commentDate(first_), "?#11;"));
+  const editor_ = shown.givenEdit(doc_);
+  const date_ = { year: 2026, month: 5, day: 4, hour: 3, minute: 2, second: 1, utcOffsetMinutes: 0 };
+  const state_ = pdf.reviewSetState(editor_, { num: 12, gen: 0 }, "Cyd", "accepted", date_);
+  shown.line(pdf.showValue(state_, "#31;"));
+  shown.fails(() => pdf.reviewSetState(editor_, { num: 1, gen: 0 }, "Cyd", "accepted", date_), "#576;");
+  const now_ = pdf.reviewOver(editor_);
+  shown.line(pdf.showValue(pdf.commentStates(now_.comments[1]), "[#1163;"));
+  shown.line(pdf.showValue(pdf.commentState(now_.comments[1], "review"), "#1162;"));
+  shown.line(pdf.showValue(pdf.commentStateOf(now_.comments[1], "Cyd", "review"), "#1162;"));
+  shown.line(pdf.showValue(pdf.commentIsIn(now_.comments[1], "accepted"), "b"));
+  const filter_ = { authors: ["Ada"] };
+  shown.line(pdf.showValue(pdf.reviewFilterAdmits(filter_, first_), "b"));
+  shown.line(pdf.showValue(pdf.reviewSelect(now_, filter_, [pdf.sortByDescending({ kind: "date" }), pdf.sortByAscending({ kind: "author" })]), "[z"));
+  shown.line(pdf.showValue(pdf.reviewReplies(now_, 1), "[#1152;"));
+  shown.line(pdf.showValue(pdf.reviewOverPage(editor_, 9), "?#1159;"));
+  shown.line(pdf.showValue(pdf.reviewOfPage(doc_.page(1)), "#1159;"));
+  const style_ = pdf.textStyleNew(pdf.PdfTextFont.new(shown.file("crates/tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf")), 9.0);
+  shown.line(pdf.showValue(pdf.summaryInsert(pdf.summaryNew(style_), editor_, 2), "#1154;"));
+  shown.fails(() => pdf.summaryInsert(pdf.summaryNew(style_), editor_, 99), "#1167;");
+  const sent_ = pdf.formDataExportAnnotations(editor_, { places: [[0, [1, 2, 4]]], since: undefined });
+  const data_ = sent_.data;
+  shown.line(pdf.showValue(data_.annotations(), "[#999;"));
+  const file_ = data_.toFdf();
+  const taken_ = shown.givenEdit(shown.givenOpen(shown.file("testdata/simple-text.pdf")));
+  shown.line(pdf.showValue(pdf.formDataImportAnnotations(taken_, pdf.formDataReadFdfAnnotations(file_), { pages: [[0, 0]] }), "[#1019;"));
+  shown.line(pdf.showValue(pdf.formDataReadFdfAnnotations(shown.file("fuzz/corpus/form_data/annots-each-kind.fdf")).annotations(), "[#999;"));
+  shown.fails(() => pdf.formDataReadFdfAnnotationsWithPassword(shown.file("fuzz/corpus/form_data/encrypted.fdf"), "no"), "#1016;");
+  shown.line(pdf.showValue(data_.toFdfWith({ fields: [{ name: "a", value: { kind: "text", value: "b" } }] }), "y"));
+  data_.removeActions();
+  shown.line(pdf.showValue(shown.givenSaved(taken_), "y"));
+  const old_ = shown.givenEdit(shown.givenOpen(shown.file("testdata/versions/lease-1.pdf")));
+  shown.line(pdf.showValue(pdf.annotateAdd(old_, 0, { ...pdf.annotationHighlight([[60.0, 700.0, 300.0, 700.0, 60.0, 600.0, 300.0, 600.0]]), contents: "Is this so?" }), "#31;"));
+  const new_ = shown.givenEdit(shown.givenOpen(shown.file("testdata/versions/lease-2.pdf")));
+  shown.line(pdf.showValue(pdf.reviewMigrate(shown.givenOpen(shown.givenSaved(old_)), new_), "#1158;"));
+  shown.line(pdf.showValue(shown.givenSaved(new_), "y"));
+  shown.line(pdf.showValue(data_.isEmpty(), "b"));
+  shown.line(pdf.showValue(data_.len(), "z"));
+  shown.line(pdf.showValue(data_.refused(), "[#1023;"));
+  for (const one_ of [{ page: 1, index: 2, annotation: { reference: { num: 6, gen: 7 }, kind: { kind: "text" }, rect: [9.75, 10.75, 11.75, 12.75], turned: { degrees: 15.75, rect: [17.75, 18.75, 19.75, 20.75] }, contents: "t23\u00e9", title: "t25\u00e9", modified: "t27\u00e9", modifiedDate: { year: -30, month: 31, day: 32, hour: 33, minute: 34, second: 35, utcOffsetMinutes: undefined }, flags: pdf.annotationFlagsFromRaw(-38n), popup: { num: 41, gen: 42 }, parent: { num: 45, gen: 46 }, hasAppearance: true, appearances: [{ kind: "normal", state: undefined, form: { num: 53, gen: 54 } }, { kind: "normal", state: undefined, form: { num: 59, gen: 60 } }], appearanceState: "t62\u00e9", uniqueName: "t64\u00e9", colour: [66.75, 67.75], border: { width: 70.75, style: "t72\u00e9", dash: [], cornerRadii: undefined }, opacity: 75.75, fillOpacity: 77.75, blendMode: "t80\u00e9", optionalContent: { kind: "object", value: { num: 84, gen: 85 } }, language: "t87\u00e9", associatedFiles: [{ kind: "object", value: { num: 91, gen: 92 } }, { kind: "object", value: { num: 95, gen: 96 } }], structParent: -98n, richText: { kind: "text", value: "t101\u00e9" }, subject: "t103\u00e9", created: "t105\u00e9", createdDate: { year: -108, month: 109, day: 110, hour: 111, minute: 112, second: 113, utcOffsetMinutes: undefined }, inReplyTo: { num: 117, gen: 118 }, replyType: "t120\u00e9", intent: "t122\u00e9", externalData: { kind: "object", value: { num: 126, gen: 127 } }, payload: { kind: "none" }, incomplete: true }, answers: 131, depth: 132, group: [{ index: 135, annotation: { reference: undefined, kind: { kind: "text" }, rect: [139.75, 140.75, 141.75, 142.75], turned: undefined, contents: undefined, title: undefined, modified: undefined, modifiedDate: undefined, flags: pdf.annotationFlagsFromRaw(-150n), popup: undefined, parent: undefined, hasAppearance: true, appearances: [], appearanceState: undefined, uniqueName: undefined, colour: undefined, border: undefined, opacity: undefined, fillOpacity: undefined, blendMode: undefined, optionalContent: undefined, language: undefined, associatedFiles: [], structParent: undefined, richText: undefined, subject: undefined, created: undefined, createdDate: undefined, inReplyTo: undefined, replyType: undefined, intent: undefined, externalData: undefined, payload: { kind: "none" }, incomplete: true } }, { index: 177, annotation: { reference: undefined, kind: { kind: "text" }, rect: [181.75, 182.75, 183.75, 184.75], turned: undefined, contents: undefined, title: undefined, modified: undefined, modifiedDate: undefined, flags: pdf.annotationFlagsFromRaw(-192n), popup: undefined, parent: undefined, hasAppearance: true, appearances: [], appearanceState: undefined, uniqueName: undefined, colour: undefined, border: undefined, opacity: undefined, fillOpacity: undefined, blendMode: undefined, optionalContent: undefined, language: undefined, associatedFiles: [], structParent: undefined, richText: undefined, subject: undefined, created: undefined, createdDate: undefined, inReplyTo: undefined, replyType: undefined, intent: undefined, externalData: undefined, payload: { kind: "none" }, incomplete: true } }], changes: [{ user: undefined, state: "unmarked", date: undefined, isLatest: true, index: 224, note: undefined }, { user: "t228\u00e9", state: "unmarked", date: { year: -232, month: 33, day: 34, hour: 35, minute: 36, second: 37, utcOffsetMinutes: undefined }, isLatest: true, index: 240, note: { num: 243, gen: 244 } }] }, { page: 245, index: 246, annotation: { reference: undefined, kind: { kind: "link" }, rect: [250.75, 251.75, 252.75, 253.75], turned: undefined, contents: undefined, title: undefined, modified: undefined, modifiedDate: undefined, flags: pdf.annotationFlagsFromRaw(-261n), popup: undefined, parent: undefined, hasAppearance: false, appearances: [{ kind: "normal", state: undefined, form: { num: 270, gen: 271 } }, { kind: "normal", state: undefined, form: { num: 276, gen: 277 } }], appearanceState: undefined, uniqueName: undefined, colour: undefined, border: undefined, opacity: undefined, fillOpacity: undefined, blendMode: undefined, optionalContent: undefined, language: undefined, associatedFiles: [{ kind: "object", value: { num: 290, gen: 291 } }, { kind: "object", value: { num: 294, gen: 295 } }], structParent: undefined, richText: undefined, subject: undefined, created: undefined, createdDate: undefined, inReplyTo: undefined, replyType: undefined, intent: undefined, externalData: undefined, payload: { kind: "text", open: false, icon: "t307\u00e9", state: undefined, stateModel: undefined }, incomplete: false }, answers: undefined, depth: 312, group: [{ index: 315, annotation: { reference: undefined, kind: { kind: "text" }, rect: [319.75, 320.75, 321.75, 322.75], turned: undefined, contents: undefined, title: undefined, modified: undefined, modifiedDate: undefined, flags: pdf.annotationFlagsFromRaw(-330n), popup: undefined, parent: undefined, hasAppearance: true, appearances: [], appearanceState: undefined, uniqueName: undefined, colour: undefined, border: undefined, opacity: undefined, fillOpacity: undefined, blendMode: undefined, optionalContent: undefined, language: undefined, associatedFiles: [], structParent: undefined, richText: undefined, subject: undefined, created: undefined, createdDate: undefined, inReplyTo: undefined, replyType: undefined, intent: undefined, externalData: undefined, payload: { kind: "none" }, incomplete: true } }, { index: 357, annotation: { reference: undefined, kind: { kind: "text" }, rect: [361.75, 362.75, 363.75, 364.75], turned: undefined, contents: undefined, title: undefined, modified: undefined, modifiedDate: undefined, flags: pdf.annotationFlagsFromRaw(-372n), popup: undefined, parent: undefined, hasAppearance: true, appearances: [], appearanceState: undefined, uniqueName: undefined, colour: undefined, border: undefined, opacity: undefined, fillOpacity: undefined, blendMode: undefined, optionalContent: undefined, language: undefined, associatedFiles: [], structParent: undefined, richText: undefined, subject: undefined, created: undefined, createdDate: undefined, inReplyTo: undefined, replyType: undefined, intent: undefined, externalData: undefined, payload: { kind: "none" }, incomplete: true } }], changes: [{ user: "t401\u00e9", state: "unmarked", date: { year: -405, month: 6, day: 7, hour: 8, minute: 9, second: 10, utcOffsetMinutes: undefined }, isLatest: false, index: 413, note: { num: 416, gen: 417 } }, { user: undefined, state: "unmarked", date: undefined, isLatest: false, index: 423, note: undefined }] }]) {
+    shown.line(pdf.showValue(one_, "#1152;"));
+  }
+  shown.line(pdf.showValue(pdf.commentNew(425, 426, { reference: undefined, kind: { kind: "link" }, rect: [430.75, 431.75, 432.75, 433.75], turned: undefined, contents: undefined, title: undefined, modified: undefined, modifiedDate: undefined, flags: pdf.annotationFlagsFromRaw(-441n), popup: undefined, parent: undefined, hasAppearance: false, appearances: [{ kind: "normal", state: undefined, form: { num: 450, gen: 451 } }, { kind: "normal", state: undefined, form: { num: 456, gen: 457 } }], appearanceState: undefined, uniqueName: undefined, colour: undefined, border: undefined, opacity: undefined, fillOpacity: undefined, blendMode: undefined, optionalContent: undefined, language: undefined, associatedFiles: [{ kind: "object", value: { num: 470, gen: 471 } }, { kind: "object", value: { num: 474, gen: 475 } }], structParent: undefined, richText: undefined, subject: undefined, created: undefined, createdDate: undefined, inReplyTo: undefined, replyType: undefined, intent: undefined, externalData: undefined, payload: { kind: "text", open: false, icon: "t487\u00e9", state: undefined, stateModel: undefined }, incomplete: false }), "#1152;"));
+  for (const one_ of ["unmarked", "marked", "none", "accepted", "rejected", "cancelled", "completed"]) {
+    shown.line(pdf.showValue(one_, "#1162;"));
+    shown.line(pdf.showValue(pdf.stateModel(one_), "#1164;"));
+    shown.line(pdf.showValue(pdf.stateName(one_), "t"));
+  }
+  shown.line(pdf.showValue(pdf.stateAll(), "[#1162;"));
+  shown.line(pdf.showValue(pdf.stateFromEntries(undefined, undefined), "?#1162;"));
+  for (const one_ of [{ user: "t2\u00e9", state: "unmarked", date: { year: -6, month: 7, day: 8, hour: 9, minute: 10, second: 11, utcOffsetMinutes: undefined }, isLatest: true, index: 14, note: { num: 17, gen: 18 } }, { user: undefined, state: "marked", date: undefined, isLatest: false, index: 23, note: undefined }]) {
+    shown.line(pdf.showValue(one_, "#1163;"));
+  }
+  shown.line(pdf.showValue(pdf.stateChangeNew("marked", 26), "#1163;"));
+  for (const one_ of ["marked", "review"]) {
+    shown.line(pdf.showValue(one_, "#1164;"));
+    shown.line(pdf.showValue(pdf.stateModelDefaultState(one_), "#1162;"));
+    shown.line(pdf.showValue(pdf.stateModelName(one_), "t"));
+  }
+  for (const one_ of [{ index: 1, annotation: { reference: { num: 5, gen: 6 }, kind: { kind: "text" }, rect: [8.75, 9.75, 10.75, 11.75], turned: { degrees: 14.75, rect: [16.75, 17.75, 18.75, 19.75] }, contents: "t22\u00e9", title: "t24\u00e9", modified: "t26\u00e9", modifiedDate: { year: -29, month: 30, day: 31, hour: 32, minute: 33, second: 34, utcOffsetMinutes: undefined }, flags: pdf.annotationFlagsFromRaw(-37n), popup: { num: 40, gen: 41 }, parent: { num: 44, gen: 45 }, hasAppearance: false, appearances: [{ kind: "normal", state: undefined, form: { num: 52, gen: 53 } }, { kind: "normal", state: undefined, form: { num: 58, gen: 59 } }], appearanceState: "t61\u00e9", uniqueName: "t63\u00e9", colour: [65.75, 66.75], border: { width: 69.75, style: "t71\u00e9", dash: [], cornerRadii: undefined }, opacity: 74.75, fillOpacity: 76.75, blendMode: "t79\u00e9", optionalContent: { kind: "object", value: { num: 83, gen: 84 } }, language: "t86\u00e9", associatedFiles: [{ kind: "object", value: { num: 90, gen: 91 } }, { kind: "object", value: { num: 94, gen: 95 } }], structParent: -97n, richText: { kind: "text", value: "t100\u00e9" }, subject: "t102\u00e9", created: "t104\u00e9", createdDate: { year: -107, month: 108, day: 109, hour: 110, minute: 111, second: 112, utcOffsetMinutes: undefined }, inReplyTo: { num: 116, gen: 117 }, replyType: "t119\u00e9", intent: "t121\u00e9", externalData: { kind: "object", value: { num: 125, gen: 126 } }, payload: { kind: "none" }, incomplete: false } }, { index: 129, annotation: { reference: undefined, kind: { kind: "link" }, rect: [133.75, 134.75, 135.75, 136.75], turned: undefined, contents: undefined, title: undefined, modified: undefined, modifiedDate: undefined, flags: pdf.annotationFlagsFromRaw(-144n), popup: undefined, parent: undefined, hasAppearance: true, appearances: [{ kind: "normal", state: undefined, form: { num: 153, gen: 154 } }, { kind: "normal", state: undefined, form: { num: 159, gen: 160 } }], appearanceState: undefined, uniqueName: undefined, colour: undefined, border: undefined, opacity: undefined, fillOpacity: undefined, blendMode: undefined, optionalContent: undefined, language: undefined, associatedFiles: [{ kind: "object", value: { num: 173, gen: 174 } }, { kind: "object", value: { num: 177, gen: 178 } }], structParent: undefined, richText: undefined, subject: undefined, created: undefined, createdDate: undefined, inReplyTo: undefined, replyType: undefined, intent: undefined, externalData: undefined, payload: { kind: "text", open: true, icon: "t190\u00e9", state: undefined, stateModel: undefined }, incomplete: true } }]) {
+    shown.line(pdf.showValue(one_, "#1165;"));
+  }
+  shown.line(pdf.showValue(pdf.subordinateNew(194, { reference: undefined, kind: { kind: "link" }, rect: [198.75, 199.75, 200.75, 201.75], turned: undefined, contents: undefined, title: undefined, modified: undefined, modifiedDate: undefined, flags: pdf.annotationFlagsFromRaw(-209n), popup: undefined, parent: undefined, hasAppearance: false, appearances: [{ kind: "normal", state: undefined, form: { num: 218, gen: 219 } }, { kind: "normal", state: undefined, form: { num: 224, gen: 225 } }], appearanceState: undefined, uniqueName: undefined, colour: undefined, border: undefined, opacity: undefined, fillOpacity: undefined, blendMode: undefined, optionalContent: undefined, language: undefined, associatedFiles: [{ kind: "object", value: { num: 238, gen: 239 } }, { kind: "object", value: { num: 242, gen: 243 } }], structParent: undefined, richText: undefined, subject: undefined, created: undefined, createdDate: undefined, inReplyTo: undefined, replyType: undefined, intent: undefined, externalData: undefined, payload: { kind: "text", open: false, icon: "t255\u00e9", state: undefined, stateModel: undefined }, incomplete: false }), "#1165;"));
+  shown.line(pdf.showValue(shown.givenSaved(editor_), "y"));
+}
+
+function spelling_script(pdf, shown) {
+  const builder_ = shown.givenBuild();
+  shown.line(pdf.showValue(builder_.addContentTextWith(new Uint8Array([37, 64, 109, 101, 100, 105, 97, 32, 48, 32, 48, 32, 50, 48, 48, 32, 49, 48, 48, 10, 37, 64, 112, 97, 103, 101, 10, 37, 64, 102, 111, 110, 116, 32, 47, 70, 32, 47, 72, 101, 108, 118, 101, 116, 105, 99, 97, 10, 66, 84, 32, 47, 70, 32, 49, 50, 32, 84, 102, 32, 49, 48, 32, 53, 48, 32, 84, 100, 32, 40, 84, 111, 119, 32, 119, 111, 114, 100, 115, 41, 32, 84, 106, 32, 69, 84, 10]), []), "z"));
+  const editor_ = shown.givenEdit(shown.givenOpen(shown.givenFinish(builder_)));
+  editor_.setLanguage("en");
+  shown.line(pdf.showValue(pdf.annotateAdd(editor_, 0, pdf.annotationText([10.0, 10.0, 30.0, 30.0], "Wrods here")), "#31;"));
+  const doc_ = shown.givenOpen(shown.givenSaved(editor_));
+  const page_ = doc_.page(0);
+  shown.line(pdf.showValue(pdf.spellingMisspelled("It's tow words", "en-GB", (p0, p1) => { shown.line(pdf.showValue(p0, "t")); shown.line(pdf.showValue(p1, "?t")); return false; }), "[(zz)"));
+  shown.line(pdf.showValue(pdf.spellingMisspelled("all known", undefined, (p0, p1) => { shown.line(pdf.showValue(p0, "t")); shown.line(pdf.showValue(p1, "?t")); return true; }), "[(zz)"));
+  shown.line(pdf.showValue(pdf.spellingOf(doc_, (p0, p1) => { shown.line(pdf.showValue(p0, "t")); shown.line(pdf.showValue(p1, "?t")); return false; }), "#1177;"));
+  shown.line(pdf.showValue(pdf.spellingOfPage(page_, (p0, p1) => { shown.line(pdf.showValue(p0, "t")); shown.line(pdf.showValue(p1, "?t")); return false; }).texts, "[#1175;"));
+  shown.line(pdf.showValue(pdf.spellingOver(editor_, (p0, p1) => { shown.line(pdf.showValue(p0, "t")); shown.line(pdf.showValue(p1, "?t")); return false; }).unread, "?u32"));
+  shown.line(pdf.showValue(pdf.spellingOverPage(editor_, 0, (p0, p1) => { shown.line(pdf.showValue(p0, "t")); shown.line(pdf.showValue(p1, "?t")); return false; }), "?#1177;"));
+  const rich_ = pdf.PdfRichTextTree.read("<body xmlns=\"http://www.w3.org/1999/xhtml\"><p style=\"color: #f00; font-weight: bold; no-property: 1\">Red<span style=\"font-size: 20pt\"> and large</span></p></body>", "font: 12pt Helvetica");
+  const root_ = rich_.root();
+  const paragraph_ = rich_.children(root_)[0];
+  shown.line(pdf.showValue(rich_.name(paragraph_), "?t"));
+  shown.line(pdf.showValue(rich_.attribute(paragraph_, "style"), "?t"));
+  shown.line(pdf.showValue(rich_.style(paragraph_), "?#1171;"));
+  shown.line(pdf.showValue(rich_.text(rich_.children(paragraph_)[0]), "?t"));
+  shown.line(pdf.showValue(rich_.parent(paragraph_), "?#1170;"));
+  shown.line(pdf.showValue(rich_.warnings(), "[#1173;"));
+  shown.tries(() => pdf.PdfRichTextTree.read("no markup", undefined), "#1172;", "#1169;");
+}
+
+function media_script(pdf, shown) {
+  const doc_ = shown.givenOpen(new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 47, 80, 97, 103, 101, 115, 32, 50, 32, 48, 32, 82, 47, 78, 97, 109, 101, 115, 60, 60, 47, 82, 101, 110, 100, 105, 116, 105, 111, 110, 115, 60, 60, 47, 78, 97, 109, 101, 115, 91, 40, 67, 104, 111, 105, 99, 101, 41, 32, 54, 32, 48, 32, 82, 93, 62, 62, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 50, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 115, 47, 75, 105, 100, 115, 91, 51, 32, 48, 32, 82, 93, 47, 67, 111, 117, 110, 116, 32, 49, 47, 77, 101, 100, 105, 97, 66, 111, 120, 91, 48, 32, 48, 32, 52, 48, 48, 32, 51, 48, 48, 93, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 51, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 47, 80, 97, 114, 101, 110, 116, 32, 50, 32, 48, 32, 82, 47, 65, 110, 110, 111, 116, 115, 91, 52, 32, 48, 32, 82, 32, 53, 32, 48, 32, 82, 32, 49, 49, 32, 48, 32, 82, 32, 49, 51, 32, 48, 32, 82, 93, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 52, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 65, 110, 110, 111, 116, 47, 83, 117, 98, 116, 121, 112, 101, 47, 83, 99, 114, 101, 101, 110, 47, 82, 101, 99, 116, 91, 50, 48, 32, 51, 48, 32, 49, 56, 48, 32, 49, 52, 48, 93, 47, 84, 40, 84, 114, 97, 105, 108, 101, 114, 41, 47, 65, 60, 60, 47, 83, 47, 82, 101, 110, 100, 105, 116, 105, 111, 110, 47, 79, 80, 32, 48, 47, 65, 78, 32, 52, 32, 48, 32, 82, 47, 82, 32, 54, 32, 48, 32, 82, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 53, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 65, 110, 110, 111, 116, 47, 83, 117, 98, 116, 121, 112, 101, 47, 77, 111, 118, 105, 101, 47, 82, 101, 99, 116, 91, 49, 48, 32, 50, 48, 32, 49, 55, 48, 32, 49, 52, 48, 93, 47, 84, 40, 72, 97, 114, 98, 111, 117, 114, 41, 47, 77, 111, 118, 105, 101, 60, 60, 47, 70, 40, 104, 97, 114, 98, 111, 117, 114, 46, 109, 111, 118, 41, 47, 65, 115, 112, 101, 99, 116, 91, 49, 54, 48, 32, 49, 50, 48, 93, 47, 82, 111, 116, 97, 116, 101, 32, 57, 48, 47, 80, 111, 115, 116, 101, 114, 32, 116, 114, 117, 101, 62, 62, 47, 65, 60, 60, 47, 86, 111, 108, 117, 109, 101, 32, 48, 46, 53, 47, 77, 111, 100, 101, 47, 82, 101, 112, 101, 97, 116, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 54, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 82, 101, 110, 100, 105, 116, 105, 111, 110, 47, 83, 47, 83, 82, 47, 78, 40, 67, 104, 111, 105, 99, 101, 41, 47, 82, 91, 55, 32, 48, 32, 82, 32, 56, 32, 48, 32, 82, 93, 47, 77, 72, 60, 60, 47, 67, 60, 60, 47, 76, 91, 40, 101, 110, 41, 93, 62, 62, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 55, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 83, 47, 77, 82, 47, 78, 40, 76, 97, 114, 103, 101, 41, 47, 67, 32, 57, 32, 48, 32, 82, 47, 80, 60, 60, 47, 77, 72, 60, 60, 47, 86, 32, 56, 48, 47, 67, 32, 116, 114, 117, 101, 62, 62, 47, 66, 69, 60, 60, 47, 70, 32, 50, 47, 82, 67, 32, 50, 46, 53, 62, 62, 62, 62, 47, 83, 80, 60, 60, 47, 77, 72, 60, 60, 47, 87, 32, 48, 47, 70, 60, 60, 47, 68, 91, 51, 50, 48, 32, 50, 48, 48, 93, 47, 80, 32, 56, 62, 62, 62, 62, 47, 66, 69, 60, 60, 47, 66, 91, 48, 46, 50, 53, 32, 48, 46, 53, 32, 49, 93, 47, 79, 32, 48, 46, 55, 53, 62, 62, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 56, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 83, 47, 77, 82, 47, 78, 40, 83, 109, 97, 108, 108, 41, 47, 67, 32, 57, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 57, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 83, 47, 77, 67, 68, 47, 78, 40, 70, 105, 108, 109, 41, 47, 67, 84, 40, 118, 105, 100, 101, 111, 47, 109, 112, 52, 41, 47, 68, 32, 49, 48, 32, 48, 32, 82, 47, 65, 108, 116, 91, 40, 101, 110, 41, 40, 65, 32, 102, 105, 108, 109, 41, 93, 47, 80, 76, 60, 60, 47, 78, 85, 91, 60, 60, 47, 80, 73, 68, 60, 60, 47, 85, 40, 118, 110, 100, 46, 97, 100, 111, 98, 101, 46, 115, 119, 110, 97, 109, 101, 58, 66, 97, 100, 41, 47, 76, 91, 50, 93, 47, 72, 91, 52, 93, 62, 62, 62, 62, 93, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 49, 48, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 70, 105, 108, 101, 115, 112, 101, 99, 47, 70, 40, 102, 105, 108, 109, 46, 109, 112, 52, 41, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 49, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 65, 110, 110, 111, 116, 47, 83, 117, 98, 116, 121, 112, 101, 47, 83, 111, 117, 110, 100, 47, 82, 101, 99, 116, 91, 48, 32, 48, 32, 50, 48, 32, 50, 48, 93, 47, 83, 111, 117, 110, 100, 32, 49, 50, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 49, 50, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 83, 111, 117, 110, 100, 47, 82, 32, 56, 48, 48, 48, 47, 66, 32, 49, 54, 47, 69, 47, 83, 105, 103, 110, 101, 100, 47, 76, 101, 110, 103, 116, 104, 32, 52, 62, 62, 10, 115, 116, 114, 101, 97, 109, 10, 18, 52, 254, 220, 10, 101, 110, 100, 115, 116, 114, 101, 97, 109, 32, 101, 110, 100, 111, 98, 106, 10, 49, 51, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 65, 110, 110, 111, 116, 47, 83, 117, 98, 116, 121, 112, 101, 47, 82, 105, 99, 104, 77, 101, 100, 105, 97, 47, 82, 101, 99, 116, 91, 50, 48, 48, 32, 50, 48, 32, 51, 56, 48, 32, 49, 52, 48, 93, 47, 82, 105, 99, 104, 77, 101, 100, 105, 97, 67, 111, 110, 116, 101, 110, 116, 60, 60, 47, 65, 115, 115, 101, 116, 115, 60, 60, 47, 78, 97, 109, 101, 115, 91, 40, 98, 101, 108, 108, 46, 119, 97, 118, 41, 32, 49, 52, 32, 48, 32, 82, 93, 62, 62, 47, 67, 111, 110, 102, 105, 103, 117, 114, 97, 116, 105, 111, 110, 115, 91, 60, 60, 47, 83, 117, 98, 116, 121, 112, 101, 47, 83, 111, 117, 110, 100, 47, 78, 97, 109, 101, 40, 66, 101, 108, 108, 41, 47, 73, 110, 115, 116, 97, 110, 99, 101, 115, 91, 60, 60, 47, 83, 117, 98, 116, 121, 112, 101, 47, 83, 111, 117, 110, 100, 47, 65, 115, 115, 101, 116, 32, 49, 52, 32, 48, 32, 82, 62, 62, 93, 62, 62, 93, 47, 86, 105, 101, 119, 115, 91, 60, 60, 47, 84, 121, 112, 101, 47, 51, 68, 86, 105, 101, 119, 47, 88, 78, 40, 66, 111, 119, 41, 62, 62, 93, 62, 62, 47, 82, 105, 99, 104, 77, 101, 100, 105, 97, 83, 101, 116, 116, 105, 110, 103, 115, 60, 60, 47, 65, 99, 116, 105, 118, 97, 116, 105, 111, 110, 60, 60, 47, 67, 111, 110, 100, 105, 116, 105, 111, 110, 47, 80, 86, 47, 80, 114, 101, 115, 101, 110, 116, 97, 116, 105, 111, 110, 60, 60, 47, 83, 116, 121, 108, 101, 47, 69, 109, 98, 101, 100, 100, 101, 100, 47, 84, 111, 111, 108, 98, 97, 114, 32, 116, 114, 117, 101, 62, 62, 62, 62, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 49, 52, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 70, 105, 108, 101, 115, 112, 101, 99, 47, 70, 40, 98, 101, 108, 108, 46, 119, 97, 118, 41, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 116, 114, 97, 105, 108, 101, 114, 32, 60, 60, 47, 82, 111, 111, 116, 32, 49, 32, 48, 32, 82, 47, 83, 105, 122, 101, 32, 49, 53, 62, 62, 10]));
+  const page_ = doc_.page(0);
+  shown.line(pdf.showValue(page_.media(), "[#1089;"));
+  shown.line(pdf.showValue(doc_.media({ num: 5, gen: 0 }), "?#1089;"));
+  const named_ = doc_.renditions()[0].rendition;
+  shown.line(pdf.showValue(named_, "#1109;"));
+  shown.line(pdf.showValue(pdf.renditionChoose(named_, (p0) => { shown.line(pdf.showValue(p0, "#1109;")); return true; }), "?#1094;"));
+  shown.line(pdf.showValue(pdf.renditionChoose(named_, (p0) => { shown.line(pdf.showValue(p0, "#1109;")); return false; }), "?#1094;"));
+  shown.line(pdf.showValue(doc_.rendition({ kind: "ref", value: { num: 8, gen: 0 } }), "?#1109;"));
+  const player_ = { name: "Bad", version: [3], system: "linux" };
+  shown.line(pdf.showValue(pdf.mediaRenditionAdmits(pdf.renditionChoose(named_, (p0) => { shown.line(pdf.showValue(p0, "#1109;")); return true; }), player_, true), "b"));
+  shown.line(pdf.showValue(pdf.criteriaAdmitsLanguage(named_.criteria, "en-GB"), "b"));
+  const sound_ = doc_.sound({ num: 12, gen: 0 });
+  const samples_ = pdf.soundSamples(sound_, doc_);
+  const rich_ = doc_.richMedia({ num: 13, gen: 0 });
+  shown.line(pdf.showValue(rich_.configuration(), "?#1116;"));
+  shown.line(pdf.showValue(rich_.view(), "?#1120;"));
+  shown.line(pdf.showValue(samples_.bits(), "u32"));
+  shown.line(pdf.showValue(samples_.next(), "?i32"));
+  shown.line(pdf.showValue(samples_.next(), "?i32"));
+  shown.line(pdf.showValue(samples_.next(), "?i32"));
+  shown.line(pdf.showValue(pdf.soundWave(sound_, doc_), "y"));
+  const files_ = pdf.PdfExternalFiles.new(pdf.PdfResourceProvider.of((p0) => { shown.line(pdf.showValue(p0, "#352;")); return new Uint8Array([82, 73, 70, 70]); }));
+  shown.fails(() => pdf.soundFileData(sound_, doc_, files_), "#1128;");
+  shown.line(pdf.showValue(pdf.criteriaIsEmpty([{ audioDescriptions: false, captions: false, overdubs: false, subtitles: false, bandwidth: -10n, depth: { bits: -13n, monitor: "document" }, size: { pixels: [-18n, -19n], monitor: "document" }, software: [{ uri: undefined, first: [-25n, -26n], withFirst: true, last: [-29n, -30n], withLast: true, systems: ["t33\u00e9", "t34\u00e9"] }, { uri: "t37\u00e9", first: [-39n, -40n], withFirst: true, last: [-43n, -44n], withLast: true, systems: ["t47\u00e9", "t48\u00e9"] }], version: [51, 52], lastVersion: [55, 56], languages: ["t58\u00e9", "t59\u00e9"] }, { audioDescriptions: undefined, captions: undefined, overdubs: undefined, subtitles: undefined, bandwidth: undefined, depth: undefined, size: undefined, software: [{ uri: "t70\u00e9", first: [-72n, -73n], withFirst: false, last: [-76n, -77n], withLast: false, systems: ["t80\u00e9", "t81\u00e9"] }, { uri: undefined, first: [-85n, -86n], withFirst: true, last: [-89n, -90n], withLast: true, systems: ["t93\u00e9", "t94\u00e9"] }], version: undefined, lastVersion: undefined, languages: ["t98\u00e9", "t99\u00e9"] }][1]), "b"));
+  shown.line(pdf.showValue(rich_.content(), "?#31;"));
+  shown.line(pdf.showValue(rich_.assets(), "[#1114;"));
+  shown.line(pdf.showValue(rich_.configurations(), "[#1116;"));
+  shown.line(pdf.showValue(rich_.views(), "[#1120;"));
+  shown.line(pdf.showValue(rich_.activation(), "#1113;"));
+  shown.line(pdf.showValue(rich_.deactivated(), "#730;"));
+  shown.line(pdf.showValue(rich_.units(), "?#741;"));
+  for (const one_ of [{ texts: [["t3\u00e9", "t4\u00e9"], ["t6\u00e9", "t7\u00e9"]] }, { texts: [["t10\u00e9", "t11\u00e9"], ["t13\u00e9", "t14\u00e9"]] }]) {
+    shown.line(pdf.showValue(one_, "#1088;"));
+    shown.line(pdf.showValue(pdf.languageTextsText(one_, "t15\u00e9"), "?t"));
+  }
+  for (const one_ of [{ bits: -1n, monitor: "document" }, { bits: -3n, monitor: "least_of_document" }]) {
+    shown.line(pdf.showValue(one_, "#1096;"));
+  }
+  shown.line(pdf.showValue(pdf.minimumDepthNew(-5n, "least_of_document"), "#1096;"));
+  for (const one_ of [{ pixels: [-2n, -3n], monitor: "document" }, { pixels: [-6n, -7n], monitor: "least_of_document" }]) {
+    shown.line(pdf.showValue(one_, "#1097;"));
+  }
+  shown.line(pdf.showValue(pdf.minimumSizeNew([-10n, -11n], "least_of_document"), "#1097;"));
+  for (const one_ of [{ reference: { num: 3, gen: 4 }, name: "t6\u00e9", criteria: { audioDescriptions: true, captions: true, overdubs: true, subtitles: true, bandwidth: -17n, depth: { bits: -20n, monitor: "document" }, size: { pixels: [-25n, -26n], monitor: "document" }, software: [{ uri: undefined, first: [], withFirst: false, last: [], withLast: false, systems: [] }, { uri: undefined, first: [], withFirst: true, last: [], withLast: true, systems: [] }], version: [45, 46], lastVersion: [49, 50], languages: ["t52\u00e9", "t53\u00e9"] }, kind: { kind: "media", value: { clip: undefined, play: { players: { required: [], allowed: [], barred: [] }, volume: { value: -63n, must: false }, controls: { value: false, must: true }, fit: { value: "meet", must: false }, duration: { value: { kind: "intrinsic" }, must: true }, autoplay: { value: true, must: false }, repeat: { value: undefined, must: true } }, screen: { window: { value: "floating", must: true }, background: undefined, opacity: { value: 85.75, must: true }, monitor: { value: "document", must: false }, floating: undefined } } }, nonViable: { kind: "kind", value: "t94\u00e9" }, incomplete: true }, { reference: undefined, name: undefined, criteria: { audioDescriptions: undefined, captions: undefined, overdubs: undefined, subtitles: undefined, bandwidth: undefined, depth: undefined, size: undefined, software: [{ uri: undefined, first: [], withFirst: false, last: [], withLast: false, systems: [] }, { uri: undefined, first: [], withFirst: true, last: [], withLast: true, systems: [] }], version: undefined, lastVersion: undefined, languages: ["t124\u00e9", "t125\u00e9"] }, kind: { kind: "selector", value: [{ reference: undefined, name: undefined, criteria: { audioDescriptions: undefined, captions: undefined, overdubs: undefined, subtitles: undefined, bandwidth: undefined, depth: undefined, size: undefined, software: [], version: undefined, lastVersion: undefined, languages: [] }, kind: { kind: "media", value: { clip: undefined, play: { players: { required: [], allowed: [], barred: [] }, volume: { value: -152n, must: true }, controls: { value: true, must: false }, fit: { value: "meet", must: true }, duration: { value: { kind: "intrinsic" }, must: false }, autoplay: { value: false, must: true }, repeat: { value: undefined, must: false } }, screen: { window: { value: "floating", must: false }, background: undefined, opacity: { value: 174.75, must: false }, monitor: { value: "document", must: true }, floating: undefined } } }, nonViable: undefined, incomplete: false }, { reference: undefined, name: undefined, criteria: { audioDescriptions: undefined, captions: undefined, overdubs: undefined, subtitles: undefined, bandwidth: undefined, depth: undefined, size: undefined, software: [], version: undefined, lastVersion: undefined, languages: [] }, kind: { kind: "media", value: { clip: undefined, play: { players: { required: [], allowed: [], barred: [] }, volume: { value: -207n, must: false }, controls: { value: false, must: true }, fit: { value: "meet", must: false }, duration: { value: { kind: "intrinsic" }, must: true }, autoplay: { value: true, must: false }, repeat: { value: undefined, must: true } }, screen: { window: { value: "floating", must: true }, background: undefined, opacity: { value: 229.75, must: true }, monitor: { value: "document", must: false }, floating: undefined } } }, nonViable: undefined, incomplete: true }] }, nonViable: undefined, incomplete: true }]) {
+    shown.line(pdf.showValue(one_, "#1109;"));
+  }
+  shown.line(pdf.showValue(pdf.renditionNew({ kind: "selector", value: [{ reference: undefined, name: undefined, criteria: { audioDescriptions: undefined, captions: undefined, overdubs: undefined, subtitles: undefined, bandwidth: undefined, depth: undefined, size: undefined, software: [], version: undefined, lastVersion: undefined, languages: [] }, kind: { kind: "media", value: { clip: undefined, play: { players: { required: [], allowed: [], barred: [] }, volume: { value: -266n, must: true }, controls: { value: true, must: false }, fit: { value: "meet", must: true }, duration: { value: { kind: "intrinsic" }, must: false }, autoplay: { value: false, must: true }, repeat: { value: undefined, must: false } }, screen: { window: { value: "floating", must: false }, background: undefined, opacity: { value: 288.75, must: false }, monitor: { value: "document", must: true }, floating: undefined } } }, nonViable: undefined, incomplete: false }, { reference: undefined, name: undefined, criteria: { audioDescriptions: undefined, captions: undefined, overdubs: undefined, subtitles: undefined, bandwidth: undefined, depth: undefined, size: undefined, software: [], version: undefined, lastVersion: undefined, languages: [] }, kind: { kind: "media", value: { clip: undefined, play: { players: { required: [], allowed: [], barred: [] }, volume: { value: -321n, must: false }, controls: { value: false, must: true }, fit: { value: "meet", must: false }, duration: { value: { kind: "intrinsic" }, must: true }, autoplay: { value: true, must: false }, repeat: { value: undefined, must: true } }, screen: { window: { value: "floating", must: true }, background: undefined, opacity: { value: 343.75, must: true }, monitor: { value: "document", must: false }, floating: undefined } } }, nonViable: undefined, incomplete: true }] }), "#1109;"));
+  for (const one_ of [{ uri: "t2\u00e9", first: [-4n, -5n], withFirst: false, last: [-8n, -9n], withLast: false, systems: ["t12\u00e9", "t13\u00e9"] }, { uri: undefined, first: [-16n, -17n], withFirst: false, last: [-20n, -21n], withLast: false, systems: ["t24\u00e9", "t25\u00e9"] }]) {
+    shown.line(pdf.showValue(one_, "#1125;"));
+    shown.line(pdf.showValue(pdf.softwareIdentifierMatches(one_, { name: "t27\u00e9", version: [29, 30], system: "t31\u00e9" }), "b"));
+    shown.line(pdf.showValue(pdf.softwareIdentifierName(one_), "?t"));
+  }
+  for (const one_ of [{ stream: { num: 2, gen: 3 }, file: { specification: undefined, filename: undefined, description: undefined, stream: undefined, outside: undefined }, rate: 11.75, channels: -13n, bits: -14n, encoding: { kind: "raw" }, compression: "t17\u00e9" }, { stream: { num: 19, gen: 20 }, file: undefined, rate: undefined, channels: -23n, bits: -24n, encoding: { kind: "signed" }, compression: undefined }]) {
+    shown.line(pdf.showValue(one_, "#1126;"));
+  }
+  shown.line(pdf.showValue(pdf.soundNew({ num: 28, gen: 29 }), "#1126;"));
+  for (const one_ of ["never", "extraction", "accessibility", "always"]) {
+    shown.line(pdf.showValue(one_, "#1129;"));
+    shown.line(pdf.showValue(pdf.temporaryFilesAllowed(one_, pdf.permissionsFromRaw(-2)), "b"));
+  }
+}
+
+function commands_script(pdf, shown) {
+  for (const one_ of ["end", "function", "halftone", "stored", "colorants", "source", "state", "begin_text", "glyph_run", "end_text", "fill_path", "stroke_path", "clip_path", "save_state", "restore_state", "draw_image", "draw_shading", "begin_marked_content", "end_marked_content", "begin_form", "end_form", "begin_group", "end_group", "begin_soft_mask", "end_soft_mask", "clear_soft_mask", "group_budget_spent", "recursion_refused", "nested_budget_spent", "page", "annotation", "missing_font", "repaired_space", "scope", "outline", "font_identity", "profile", "color_space", "image", "inline_image", "image_decode", "shading_definition", "shading", "pattern", "cell", "depth_refused", "begin_type3_glyph", "end_type3_glyph"]) {
+    shown.line(pdf.showValue(one_, "#863;"));
+    shown.line(pdf.showValue(pdf.commandKindFields(one_), "[t"));
+    shown.line(pdf.showValue(pdf.commandKindIsCodec(one_), "b"));
+    shown.line(pdf.showValue(pdf.commandKindIsCommand(one_), "b"));
+    shown.line(pdf.showValue(pdf.commandKindName(one_), "t"));
+    shown.line(pdf.showValue(pdf.commandKindNumber(one_), "u32"));
+  }
+  shown.line(pdf.showValue(pdf.commandKindAll(), "[#863;"));
+  shown.line(pdf.showValue(pdf.commandKindFromNumber(1), "?#863;"));
 }

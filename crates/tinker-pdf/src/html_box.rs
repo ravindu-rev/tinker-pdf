@@ -498,6 +498,23 @@ impl LaidHtml {
         });
     }
 
+    /// What [`LaidHtml::elements`] calls its function with, one after the other, for a caller
+    /// that keeps them.
+    #[must_use]
+    pub fn placed(&self) -> Vec<PlacedElement> {
+        let mut all = Vec::new();
+        self.elements(|element| {
+            let attributes = element.node.attributes.iter();
+            all.push(PlacedElement {
+                name: element.name().to_owned(),
+                id: element.id().map(str::to_owned),
+                attributes: attributes.cloned().collect(),
+                rects: element.rects().to_vec(),
+            });
+        });
+        all
+    }
+
     /// Where a point of the box is on a page that it is put on, as that page is shown:
     /// one in points from the lower left corner that the box has before it is turned,
     /// which is what [`LaidElement::rects`] has.
@@ -733,6 +750,20 @@ impl LaidHtml {
 pub struct LaidElement<'a> {
     node: &'a Node,
     rects: &'a [[f64; 4]],
+}
+
+/// A [`LaidElement`] by itself ([`LaidHtml::placed`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlacedElement {
+    /// [`LaidElement::name`].
+    pub name: String,
+    /// [`LaidElement::id`].
+    pub id: Option<String>,
+    /// What [`LaidElement::attribute`] answers with by its name: each with what it says, in
+    /// the order of the markup.
+    pub attributes: Vec<(String, String)>,
+    /// [`LaidElement::rects`].
+    pub rects: Vec<[f64; 4]>,
 }
 
 impl<'a> LaidElement<'a> {

@@ -13,6 +13,7 @@
 # prints RUBY-SMOKE: RAN on success, which CI greps for, because a script that
 # exits 0 having checked nothing looks exactly like a pass.
 
+require 'stringio'
 require 'tinker_pdf'
 
 def fail!(message)
@@ -699,6 +700,69 @@ def host_functions(pdf)
   puts 'host functions: called in order, and what they raise comes out'
 end
 
+# A function the engine keeps is asked after the call that took it, has answered
+# nothing where it raises, and is let go of with the last that has it.
+def kept_functions(picture)
+  asked = []
+  fetch = lambda do |name|
+    asked << name.value
+    raise KeyError, 'no such file' if name.value == 'broken.png'
+
+    name.value == 'one.png' ? picture : nil
+  end
+  before = TinkerPdf::KeptCall.count
+  provider = TinkerPdf::ResourceProvider.of(fetch)
+  files = TinkerPdf::HostResources.new(provider)
+  provider.close
+  check!(TinkerPdf::KeptCall.count == before + 1, 'the resources have it')
+  names = %w[one.png broken.png none.png]
+  markup = names.map { |name| "<img src=\"#{name}\" alt=\"\">" }.join
+  shown = $stderr
+  $stderr = StringIO.new
+  begin
+    builder, = TinkerPdf::Builder.from_html_with(markup, '', TinkerPdf::PageBox.new_value(240, 200), files)
+    said = $stderr.string
+  ensure
+    $stderr = shown
+  end
+  check!(asked == names, "each is asked for: #{asked}")
+  check!(said.include?('KeyError: no such file'), "what it raises is warned of: #{said}")
+  tally = files.tally
+  check!([tally.answered, tally.unanswered] == [1, 2], "what came of them: #{tally}")
+  builder.close
+  files.close
+  check!(TinkerPdf::KeptCall.count == before, 'nothing has it any more')
+  puts 'kept functions: asked after the call, and let go of with the last that has them'
+end
+
+# A value is changed by a copy of it, one an enum has a default for is that
+# where nothing is said, and an editor that a value took is refused.
+def changed_and_used_up(form)
+  square = TinkerPdf::Annotation.square([20, 20, 80, 60])
+  note = square.dup.tap { |own| own.contents = 'Here' }
+  check!(note.contents == 'Here' && square.contents.nil?, "a copy is changed: #{note.contents}")
+  check!(TinkerPdf::PaletteChoice.default == TinkerPdf::PaletteChoice::Default.new, 'a default')
+
+  template = TinkerPdf::Document.open(form)
+  row = TinkerPdf::FormTable.from_csv("name\nAda\n").row(0)
+  filled = TinkerPdf::FormBatch.fill(template, row)
+  editor = filled.editor
+  pages = editor.page_count
+  joined = TinkerPdf::FormBatch.join([filled], TinkerPdf::MergeOptions.default)
+  check!(joined.editor.page_count == pages, "the pages of the one copy: #{joined.editor.page_count}")
+  [-> { editor.delete_page(0) }, -> { editor.catalog }].each do |call|
+    call.call
+    fail!('an editor that is used up answers no call')
+  rescue TinkerPdf::Error => e
+    check!(e.message.include?('consumed'), "what it says: #{e.message}")
+  end
+  joined.editor.close
+  template.close
+  puts 'values: changed by a copy, made with nothing said, and used up once'
+end
+
 host_functions(File.binread(ARGV[0]))
+kept_functions(File.binread(File.join(File.dirname(ARGV[0]), 'formats', 'picture.png')))
+changed_and_used_up(File.binread(File.join(File.dirname(ARGV[0]), 'form-fields.pdf')))
 command_streams(File.dirname(fixtures))
 puts 'RUBY-SMOKE: RAN, rendered and inked, every declaration called, the command stream written back'

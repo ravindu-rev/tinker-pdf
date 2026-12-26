@@ -877,7 +877,7 @@ export interface ThreeDScenePart {
   original: number;
 }
 /** A model where it stands in the world. */
-export interface ThreeDScenePlaced {
+export interface Placed {
   /**
    * The node that shows it. One that stands in the world more than once has
    * an entry for each time.
@@ -898,7 +898,7 @@ export interface ThreeDScenePlaced {
 /** Every model of a scene where it stands. */
 export interface Placement {
   /** In the order of `Scene::instances`. */
-  models: ThreeDScenePlaced[];
+  models: Placed[];
   /** Whether there are more, past `MAX_INSTANCES`. */
   cut: boolean;
 }

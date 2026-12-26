@@ -3233,8 +3233,8 @@ func (v *ThreeDScenePicture) lent() *C.TpdfThreeDScenePicture {
 	return v.ptr
 }
 
-// ThreeDScenePlaced: A model where it stands in the world.
-type ThreeDScenePlaced struct {
+// Placed: A model where it stands in the world.
+type Placed struct {
 	// Node: The node that shows it. One that stands in the world more than once has
 	// an entry for each time.
 	Node ThreeDSceneName
@@ -3248,7 +3248,7 @@ type ThreeDScenePlaced struct {
 	Mesh Result[*Mesh, Refused]
 }
 
-func (v ThreeDScenePlaced) write(w *blockWriter) {
+func (v Placed) write(w *blockWriter) {
 	w.record(796, 0, 4)
 	v.Node.write(w)
 	v.Shown.write(w)
@@ -3256,9 +3256,9 @@ func (v ThreeDScenePlaced) write(w *blockWriter) {
 	writeResult(w, v.Mesh, func(w *blockWriter, v *Mesh) { v.write(w) }, func(w *blockWriter, v Refused) { w.arm(799, int(v)) })
 }
 
-func readThreeDScenePlaced(r *blockReader) ThreeDScenePlaced {
+func readPlaced(r *blockReader) Placed {
 	more := r.record(796, 4)
-	v := ThreeDScenePlaced{Node: readThreeDSceneName(r), Shown: readThreeDSceneShown(r), ToWorld: readList(r, (*blockReader).real), Mesh: readResult(r, readMesh, func(r *blockReader) Refused { return readArm[Refused](r, 799) })}
+	v := Placed{Node: readThreeDSceneName(r), Shown: readThreeDSceneShown(r), ToWorld: readList(r, (*blockReader).real), Mesh: readResult(r, readMesh, func(r *blockReader) Refused { return readArm[Refused](r, 799) })}
 	r.skip(more)
 	return v
 }
@@ -3266,20 +3266,20 @@ func readThreeDScenePlaced(r *blockReader) ThreeDScenePlaced {
 // Placement: Every model of a scene where it stands.
 type Placement struct {
 	// Models: In the order of `Scene::instances`.
-	Models []ThreeDScenePlaced
+	Models []Placed
 	// Cut: Whether there are more, past `MAX_INSTANCES`.
 	Cut bool
 }
 
 func (v Placement) write(w *blockWriter) {
 	w.record(797, 0, 2)
-	writeList(w, v.Models, func(w *blockWriter, v ThreeDScenePlaced) { v.write(w) })
+	writeList(w, v.Models, func(w *blockWriter, v Placed) { v.write(w) })
 	w.bool(v.Cut)
 }
 
 func readPlacement(r *blockReader) Placement {
 	more := r.record(797, 2)
-	v := Placement{Models: readList(r, readThreeDScenePlaced), Cut: r.bool()}
+	v := Placement{Models: readList(r, readPlaced), Cut: r.bool()}
 	r.skip(more)
 	return v
 }

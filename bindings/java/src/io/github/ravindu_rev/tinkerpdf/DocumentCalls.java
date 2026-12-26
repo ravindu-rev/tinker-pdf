@@ -795,4 +795,191 @@ abstract class DocumentCalls extends Held {
             return Native.isNull(out.get(Native.ADDRESS, 0)) ? null : ThreeDArtwork.own(out.get(Native.ADDRESS, 0));
         }
     }
+
+    /**
+     * What <code>widget</code>, a push button's, shows: its caption and its icon. <code>None</code> where it is
+     * no push button's.
+     */
+    public ButtonFace buttonFace(ObjRef widget) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeForms.tpdf_document_button_face, call.lend(this), call.value(widget::write), out);
+            return call.takeOptional(out, ButtonFace::read);
+        }
+    }
+
+    /**
+     * What the form's calculations depend on, in the order they run
+     * (12.7.2, table 218).
+     */
+    public java.util.List<ObjRef> calculationOrder() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeForms.tpdf_document_calculation_order, call.lend(this), out);
+            return call.take(out, r -> r.list(ObjRef::read));
+        }
+    }
+
+    /**
+     * How <code>widget</code>, one of a field's (<code>Field::widgets</code>), looks: its ground and its
+     * border, and the colour of what is in it. <code>None</code> where it is no dictionary.
+     */
+    public FieldLook fieldLook(ObjRef widget) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeForms.tpdf_document_field_look, call.lend(this), call.value(widget::write), out);
+            return call.takeOptional(out, FieldLook::read);
+        }
+    }
+
+    /** The document's interactive form fields (12.7). */
+    public java.util.List<Field> formFields() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeForms.tpdf_document_form_fields, call.lend(this), out);
+            return call.take(out, r -> r.list(x0 -> Field.own(r.object(NativeForms.tpdf_field_take))));
+        }
+    }
+
+    /** How the document asks to be shown and printed (12.2, Table 147). */
+    public ViewerPreferences viewerPreferences() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSaveOptions.tpdf_document_viewer_preferences, call.lend(this), out);
+            return call.take(out, ViewerPreferences::read);
+        }
+    }
+
+    /**
+     * Opens bytes as a **Markdown** document (CommonMark 0.31.2, tier 5's
+     * formats row), laid out as a loose XHTML file is.
+     */
+    public static Document openMarkdown(byte[] bytes, OpenOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOpeners.tpdf_document_open_markdown, call.bytes(bytes), Crossing.length(bytes), call.value(options::write), out);
+            return Document.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * <code>Document::open_streaming</code>, stating what a reflowable document needs
+     * decided before it has any pages.
+     */
+    public static Document openStreamingWith(ByteSource source, OpenOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOpeners.tpdf_document_open_streaming_with, call.lend(source), call.value(options::write), out);
+            return Document.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * Opens a document, stating what a **reflowable** one needs decided before
+     * it has any pages.
+     */
+    public static Document openWith(byte[] bytes, OpenOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOpeners.tpdf_document_open_with, call.bytes(bytes), Crossing.length(bytes), call.value(options::write), out);
+            return Document.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /** Whether the bytes look like a PDF, without opening them. */
+    public static boolean sniff(byte[] bytes) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeOpeners.tpdf_document_sniff, call.bytes(bytes), Crossing.length(bytes), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * The actions that the value of an entry sets off, as <code>Document::actions_of</code> has
+     * those of an annotation: of the catalog's <code>/OpenAction</code>, which may be a destination
+     * instead, or of an entry of an <code>/AA</code> (12.6.3).
+     */
+    public java.util.List<PdfAction> actionChain(PdfObject entry) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeActions.tpdf_document_action_chain, call.lend(this), call.value(entry::write), out);
+            return call.take(out, r -> r.list(PdfAction::read));
+        }
+    }
+
+    /**
+     * What activating the object <code>holder</code> sets off, in the order in which it is performed
+     * (12.6.2): the actions of a link, of another annotation or of an entry of the outline,
+     * which is where its <code>/Dest</code> says to go, or its <code>/A</code> and all that follows that.
+     */
+    public java.util.List<PdfAction> actionsOf(ObjRef holder) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeActions.tpdf_document_actions_of, call.lend(this), call.value(holder::write), out);
+            return call.take(out, r -> r.list(PdfAction::read));
+        }
+    }
+
+    /**
+     * What an annotation has for its host to play, or <code>None</code> where the reference names no
+     * annotation that media play on or that has any played.
+     */
+    public MediaAnnotation media(ObjRef annotation) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeMedia.tpdf_document_media, call.lend(this), call.value(annotation::write), out);
+            return call.takeOptional(out, MediaAnnotation::read);
+        }
+    }
+
+    /**
+     * The rendition that <code>rendition</code> is, the dictionary itself or a reference to it, as a
+     * <code>RenditionAction</code> names one; <code>None</code> where it
+     * is neither.
+     */
+    public Rendition rendition(PdfObject rendition) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeMedia.tpdf_document_rendition, call.lend(this), call.value(rendition::write), out);
+            return call.takeOptional(out, Rendition::read);
+        }
+    }
+
+    /**
+     * The renditions that the document has by name, for its scripts to find, in the order
+     * of their names (7.7.4 Table 31, 13.2.3.1). They end as those of <code>Page::media</code> do
+     * where there is more than a listing may copy.
+     */
+    public java.util.List<NamedRendition> renditions() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeMedia.tpdf_document_renditions, call.lend(this), out);
+            return call.take(out, r -> r.list(NamedRendition::read));
+        }
+    }
+
+    /**
+     * What the rich media annotation that <code>annotation</code> is has, of all that
+     * <code>Document::media</code> says of it, or <code>None</code> where the reference names none.
+     */
+    public RichMedia richMedia(ObjRef annotation) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeMedia.tpdf_document_rich_media, call.lend(this), call.value(annotation::write), out);
+            return Native.isNull(out.get(Native.ADDRESS, 0)) ? null : RichMedia.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * The sound that a stream is, as the action of a sound names one
+     * (<code>Action::Sound</code>); <code>None</code> where the reference names no stream.
+     */
+    public Sound sound(ObjRef sound) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeMedia.tpdf_document_sound, call.lend(this), call.value(sound::write), out);
+            return call.takeOptional(out, Sound::read);
+        }
+    }
 }

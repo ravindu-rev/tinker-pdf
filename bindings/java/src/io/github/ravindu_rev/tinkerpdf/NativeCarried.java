@@ -11,4 +11,16 @@ final class NativeCarried {
 
     static final Native.Function tpdf_document_value =
             Native.lazy("tpdf_document_value", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_builder_take =
+            Native.lazy("tpdf_builder_take", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_builder_value =
+            Native.lazy("tpdf_builder_value", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_editor_take =
+            Native.lazy("tpdf_editor_take", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_editor_value =
+            Native.lazy("tpdf_editor_value", Native.INT, Native.ADDRESS, Native.ADDRESS);
 }

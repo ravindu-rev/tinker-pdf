@@ -113,6 +113,14 @@ pub struct Subordinate {
     pub annotation: Annotation,
 }
 
+impl Subordinate {
+    /// The annotation at `index` of its page, which is `annotation`.
+    #[must_use]
+    pub fn new(index: usize, annotation: Annotation) -> Subordinate {
+        Subordinate { index, annotation }
+    }
+}
+
 /// A state that a user has set a comment to, which a text annotation of the page says
 /// (12.5.6.3).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -136,6 +144,22 @@ pub struct StateChange {
     pub index: usize,
     /// The note itself, or `None` where its page holds it in place.
     pub note: Option<ObjRef>,
+}
+
+impl StateChange {
+    /// A change to `state` that the annotation at `index` of the page makes, the latest of
+    /// its user's, who and when it does not say.
+    #[must_use]
+    pub fn new(state: State, index: usize) -> StateChange {
+        StateChange {
+            user: None,
+            state,
+            date: None,
+            is_latest: true,
+            index,
+            note: None,
+        }
+    }
 }
 
 /// A state of a comment, of one of the two models there are (12.5.6.3, Table 171).

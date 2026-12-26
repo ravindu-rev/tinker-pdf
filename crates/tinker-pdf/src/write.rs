@@ -243,6 +243,10 @@ pub use crate::external::{
 };
 pub use crate::kept::{FilterReport, KeptStream, KeptStreamReason};
 pub use crate::minify::{ContentReport, MinifiedStream};
+/// Why an editor does not take a stream in that is in a file of its own
+/// ([`DocumentEditor::internalise_stream`]).
+pub use tinker_pdf_cos::InternaliseError;
+
 pub use crate::recode::{
     BilevelCodec, ContinuousCodec, ImageCoding, ImagePolicy, ImageRecoding, ImageReport,
     JpegHuffman, JpegPreset, JpegProcess, JpegTables, MeasuredAt, Recoded, Resampling,

@@ -24,6 +24,21 @@ public record AnnotationAppearance(AppearanceKind kind, String state, ObjRef for
         w.value(form);
     }
 
+    /** The same with another {@link #kind}. */
+    public AnnotationAppearance withKind(AppearanceKind kind) {
+        return new AnnotationAppearance(kind, state, form);
+    }
+
+    /** The same with another {@link #state}. */
+    public AnnotationAppearance withState(String state) {
+        return new AnnotationAppearance(kind, state, form);
+    }
+
+    /** The same with another {@link #form}. */
+    public AnnotationAppearance withForm(ObjRef form) {
+        return new AnnotationAppearance(kind, state, form);
+    }
+
     /** The form that is shown when <code>kind</code> says, whatever the annotation's state. */
     public static AnnotationAppearance new_(AppearanceKind kind, ObjRef form) {
         try (Crossing call = new Crossing()) {

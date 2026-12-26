@@ -18,7 +18,7 @@ use look_support::{pdf_file, stream_object};
 use tinker_pdf::annotate::{self, AnnotateError, Fault};
 use tinker_pdf::review::{
     self, Comment, Filter, MigrateError, Migrated, MigratedComment, Review, SortBy, SortKey, State,
-    StateModel, Summary, SummaryError,
+    StateChange, StateModel, Subordinate, Summary, SummaryError,
 };
 use tinker_pdf::typeset::{TextFont, TextStyle};
 use tinker_pdf::write::{append, AppendOptions};
@@ -319,6 +319,20 @@ fn a_comment_that_is_held_in_place_has_states() {
     }
     let expected = ["Here (-) [Ada: Completed]", "There (-) [Ada: Completed]"];
     assert_eq!(told(&review::over(&editor)), expected);
+
+    // The first of them as a host makes it.
+    let read = review::over(&editor).comments.remove(0);
+    let mut own = Comment::new(0, read.index, read.annotation.clone());
+    let mut change = StateChange::new(State::Completed, read.changes[0].index);
+    change.user = Some("Ada".to_owned());
+    (change.date, change.note) = (Some(day(1)), read.changes[0].note);
+    own.changes.push(change);
+    assert_eq!(own, read);
+    let subordinate = Subordinate::new(4, read.annotation.clone());
+    assert_eq!(
+        (subordinate.index, subordinate.annotation),
+        (4, read.annotation)
+    );
     for saved in saved("held in place", &file, &editor) {
         assert_eq!(told(&review::of(&saved)), expected);
         // Two notes were added, and the one that stood in the page is an object now.

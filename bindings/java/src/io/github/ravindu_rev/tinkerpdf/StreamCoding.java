@@ -40,4 +40,13 @@ public sealed interface StreamCoding extends Value {
             default -> throw BlockReader.unknown("StreamCoding", arm);
         };
     }
+
+    /** The facade's default, to set the fields of. */
+    public static StreamCoding defaults() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeCounted.tpdf_stream_coding_default, out);
+            return call.take(out, StreamCoding::read);
+        }
+    }
 }

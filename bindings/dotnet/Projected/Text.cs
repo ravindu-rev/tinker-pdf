@@ -3121,6 +3121,16 @@ public abstract partial record TextClip : IValue
     /// <param name="Value">Those inside a rectangle in default user space.</param>
     public sealed record Rectangle(TextRect Value) : TextClip;
 
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static TextClip Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_text_clip_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadTextClip);
+        }
+    }
+
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
@@ -3161,6 +3171,16 @@ public abstract partial record TextEncoding : IValue
     /// </summary>
     /// <param name="Value">One of the Encoding Standard's multi-byte encodings — gb18030, GBK, Big5, EUC-JP, ISO-2022-JP, Shift_JIS and EUC-KR — through §10 to §13's encoders over their vendored indexes (<c>MultiByte::encode</c>).</param>
     public sealed record MultiByte(global::TinkerPdf.MultiByte Value) : TextEncoding;
+
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static TextEncoding Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_text_encoding_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadTextEncoding);
+        }
+    }
 
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 

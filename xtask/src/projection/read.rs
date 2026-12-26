@@ -5,9 +5,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::types::{Name, Reader, Ty};
+use crate::coverage::macros::expanded;
 use crate::coverage::{
-    impl_self, items, iterator_of, module_items, spoken, use_leaves, walk, Def, Facade, RawItem,
-    Source, Tree,
+    impl_path, items, iterator_of, module_items, module_of, spoken, use_leaves, walk, Def, Facade,
+    RawItem, Source, Tree,
 };
 
 /// A field of a struct or of an arm.
@@ -110,6 +111,8 @@ pub struct Call {
     pub name: String,
     /// The path of the type it is a method of.
     pub owner: Option<String>,
+    /// The trait it is a method of, where that type has it by one.
+    pub by: Option<String>,
     pub receiver: Receiver,
     pub args: Vec<(String, Ty)>,
     pub answer: Ty,
@@ -129,6 +132,7 @@ impl Call {
             generics: Vec::new(),
             name: name.to_string(),
             owner: Some(path.to_string()),
+            by: None,
             receiver: Receiver::None,
             args: Vec::new(),
             answer: Ty::unit(),
@@ -152,6 +156,9 @@ pub struct Constant {
 pub struct Surface {
     pub types: BTreeMap<String, Type>,
     pub calls: BTreeMap<String, Call>,
+    /// What each trait asks of a type, which is no item: what has the trait has
+    /// the calls.
+    pub asked: BTreeMap<String, Vec<Call>>,
     pub constants: BTreeMap<String, Constant>,
 }
 
@@ -162,6 +169,10 @@ struct Place {
     module: Vec<String>,
 }
 
+/// A trait a type has: the file that says so, the type as it is written there,
+/// and the trait by its last name.
+type Has = (String, Vec<String>, String);
+
 struct Walker<'a> {
     tree: &'a Tree,
     facade: Facade<'a>,
@@ -169,11 +180,12 @@ struct Walker<'a> {
     paths: BTreeMap<Def, String>,
     /// The traits each crate implements for its types: by the type's name,
     /// the file of the `impl` and the trait's last name.
-    traits: BTreeMap<String, BTreeMap<String, Vec<(String, String)>>>,
+    traits: BTreeMap<String, BTreeMap<String, Vec<Has>>>,
 }
 
 /// Reads the facade.
 pub fn read(tree: &Tree) -> Surface {
+    let tree = &expanded(tree);
     let mut facade = Facade::new(tree);
     let (paths, _) = walk(&mut facade);
     let mut walker = Walker {
@@ -202,22 +214,14 @@ pub fn read(tree: &Tree) -> Surface {
                 for call in walker.methods(&def, &path) {
                     out.calls.insert(call.path.clone(), call);
                 }
+                if def.keyword == "trait" {
+                    let asked = walker.asked(&def, &path);
+                    out.asked.insert(path, asked);
+                }
             }
         }
     }
     out
-}
-
-/// The module a file of a crate is: `src/a/b.rs` and `src/a/b/mod.rs` are
-/// `a::b`.
-fn module_of(file: &str) -> Vec<String> {
-    let inner = file.split_once("/src/").map_or(file, |(_, inner)| inner);
-    let inner = inner.trim_end_matches(".rs");
-    let mut module: Vec<String> = inner.split('/').map(str::to_string).collect();
-    if matches!(module.last().map(String::as_str), Some("mod" | "lib")) {
-        module.pop();
-    }
-    module
 }
 
 /// The doc comment that ends on the line before the one byte `offset` is on,
@@ -376,7 +380,7 @@ impl<'a> Walker<'a> {
     /// The traits `def`'s crate implements for it, by their last names.
     fn implemented(&mut self, def: &Def) -> Vec<String> {
         if !self.traits.contains_key(&def.krate) {
-            let mut found: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+            let mut found: BTreeMap<String, Vec<Has>> = BTreeMap::new();
             let dir = format!("{}/", Facade::src_dir(&def.krate));
             let files: Vec<String> = self
                 .tree
@@ -393,33 +397,44 @@ impl<'a> Walker<'a> {
                         continue;
                     }
                     if let Some((of, name)) = trait_of(src, item.head) {
-                        found.entry(of).or_default().push((file.clone(), name));
+                        let last = of.last().cloned().unwrap_or_default();
+                        found
+                            .entry(last)
+                            .or_default()
+                            .push((file.clone(), of, name));
                     }
                 }
             }
             self.traits.insert(def.krate.clone(), found);
         }
-        let several = self
-            .facade
-            .index(&def.krate)
-            .defs
-            .get(&def.name)
-            .map_or(0, Vec::len)
-            > 1;
-        let all = self
-            .traits
-            .get(&def.krate)
-            .and_then(|all| all.get(&def.name));
-        all.into_iter()
-            .flatten()
-            .filter(|(file, _)| !several || *file == def.file)
-            .map(|(_, name)| name.clone())
-            .collect()
+        let all = self.traits.get(&def.krate);
+        let all = all.and_then(|all| all.get(&def.name)).cloned();
+        let mut all = all.unwrap_or_default();
+        all.retain(|(file, of, _)| self.facade.is_of(def, file, of));
+        all.into_iter().map(|(.., name)| name).collect()
     }
 
     fn function(&mut self, def: &Def, path: &str) -> Option<Call> {
         let (item, place) = self.raw(def)?;
         self.call(&def.file, &item, &place, path, None, (false, &[]))
+    }
+
+    /// The methods of the trait `def`.
+    fn asked(&mut self, def: &Def, path: &str) -> Vec<Call> {
+        let Some((item, place)) = self.raw(def) else {
+            return Vec::new();
+        };
+        let (Some((from, to)), Some(src)) = (item.body, self.facade.source(&def.file)) else {
+            return Vec::new();
+        };
+        let mut methods = items(src, from, to);
+        methods.retain(|method| method.keyword == "fn" && !method.hidden(src));
+        let read = |method: RawItem| {
+            let name = method.name.clone().unwrap_or_default();
+            let full = format!("{path}::{name}");
+            self.call(&def.file, &method, &place, &full, Some(path), (true, &[]))
+        };
+        methods.into_iter().filter_map(read).collect()
     }
 
     /// The public methods of `def`, by the rule `bindings-coverage` finds
@@ -428,32 +443,32 @@ impl<'a> Walker<'a> {
         if !matches!(def.keyword.as_str(), "struct" | "enum" | "union") {
             return Vec::new();
         }
-        let index = self.facade.index(&def.krate);
-        let several = index.defs.get(&def.name).map_or(0, Vec::len) > 1;
-        let files: BTreeSet<String> = index
-            .impls
-            .get(&def.name)
-            .into_iter()
-            .flatten()
-            .map(|(file, _)| file.clone())
-            .filter(|file| !several || *file == def.file)
-            .collect();
+        let files = self.facade.blocks(def);
         let mut out = Vec::new();
         for file in files {
             let Some(src) = self.facade.source(&file) else {
                 continue;
             };
-            let mut found = Vec::new();
+            let own = def.name.as_str();
+            let mut blocks = Vec::new();
             for (block, inner) in module_items(src) {
                 if block.keyword != "impl" || block.hidden(src) {
                     continue;
                 }
-                let own = Some(def.name.as_str());
-                let steps = iterator_of(src, block.head) == own;
-                let is_own = steps || impl_self(src, block.head) == own;
-                let (Some(body), true) = (block.body, is_own) else {
-                    continue;
-                };
+                let steps = iterator_of(src, block.head) == Some(own);
+                let of = impl_path(src, block.head).filter(|of| of.last() == Some(&own));
+                let of = of.or(steps.then(|| vec![own]));
+                if let (Some(body), Some(of)) = (block.body, of) {
+                    let of: Vec<String> = of.iter().map(ToString::to_string).collect();
+                    blocks.push((block, inner, body, steps, of));
+                }
+            }
+            blocks.retain(|(.., of)| self.facade.is_of(def, &file, of));
+            let Some(src) = self.facade.source(&file) else {
+                continue;
+            };
+            let mut found = Vec::new();
+            for (block, inner, body, steps, _) in blocks {
                 let mut reader = Reader::new(src, block.head.0, block.head.1);
                 let generic = generics(&mut reader);
                 let inside = items(src, body.0, body.1);
@@ -618,6 +633,7 @@ impl<'a> Walker<'a> {
             parameters: held,
             written: Written::Function,
             doc: self.doc(file, item.from),
+            by: None,
         })
     }
 
@@ -905,22 +921,23 @@ fn self_of(src: &Source, from: usize, to: usize) -> Option<Receiver> {
     })
 }
 
-/// The type and the trait of `impl Trait for Type`, by their last names.
-fn trait_of(src: &Source, head: (usize, usize)) -> Option<(String, String)> {
+/// The type of `impl Trait for Type` by its path, and the trait by its last
+/// name.
+fn trait_of(src: &Source, head: (usize, usize)) -> Option<(Vec<String>, String)> {
     let mut reader = Reader::new(src, head.0, head.1);
     reader.skip_generics();
     let of = reader.ty()?;
     if !reader.eat_word("for") {
         return None;
     }
-    let last = |ty: &Ty| match ty {
+    let path = |ty: &Ty| match ty {
         Ty::Path {
             name: Name::Written(segments),
             ..
-        } => segments.last().cloned(),
+        } => Some(segments.clone()),
         _ => None,
     };
-    Some((last(&reader.ty()?)?, last(&of)?))
+    Some((path(&reader.ty()?)?, path(&of)?.pop()?))
 }
 
 /// The fields of `{ a: A, pub b: B }`, the token each begins at put in

@@ -29,6 +29,21 @@ pub struct Rendition {
     pub incomplete: bool,
 }
 
+impl Rendition {
+    /// One that is `kind`, with no object, no name and nothing asked of its host.
+    #[must_use]
+    pub fn new(kind: RenditionKind) -> Rendition {
+        Rendition {
+            reference: None,
+            name: None,
+            criteria: Criteria::default(),
+            kind,
+            non_viable: None,
+            incomplete: false,
+        }
+    }
+}
+
 /// What a rendition is (Table 266's `/S`).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -42,7 +57,7 @@ pub enum RenditionKind {
 }
 
 /// A medium, how it is to be played and where (13.2.3.2 Table 271).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct MediaRendition {
     /// `/C`: what is played. `None` where a player that needs nothing to play is what is asked
@@ -181,6 +196,14 @@ pub struct MinimumDepth {
     pub monitor: Monitor,
 }
 
+impl MinimumDepth {
+    /// `bits` on `monitor`.
+    #[must_use]
+    pub const fn new(bits: i64, monitor: Monitor) -> MinimumDepth {
+        MinimumDepth { bits, monitor }
+    }
+}
+
 /// How large a monitor is to be at the least (Table 270).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -189,6 +212,14 @@ pub struct MinimumSize {
     pub pixels: [i64; 2],
     /// `/M`: which monitor.
     pub monitor: Monitor,
+}
+
+impl MinimumSize {
+    /// `pixels`, a width and a height, on `monitor`.
+    #[must_use]
+    pub const fn new(pixels: [i64; 2], monitor: Monitor) -> MinimumSize {
+        MinimumSize { pixels, monitor }
+    }
 }
 
 /// One of the monitors a system has (13.2.7.5 Table 293).
@@ -212,7 +243,7 @@ pub enum Monitor {
 }
 
 /// A medium's data, or a part of them (13.2.4).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct MediaClip {
     /// The sections it is, each a part of the next and the last a part of the data; nothing
@@ -223,7 +254,7 @@ pub struct MediaClip {
 }
 
 /// A part of a clip (13.2.4.3 Table 277).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct ClipSection {
     /// Its object, where it is one of its own.
@@ -252,7 +283,7 @@ pub enum MediaOffset {
 }
 
 /// The data of a medium (13.2.4.2 Table 274).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct ClipData {
     /// The clip's object, where it is one of its own.
@@ -339,6 +370,8 @@ pub struct Software<'s> {
 }
 
 /// Some software, by its name, its versions and the systems it runs on (13.2.7.4 Table 292).
+///
+/// The default is any version of what no URI names, on any system.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SoftwareIdentifier {
@@ -355,6 +388,20 @@ pub struct SoftwareIdentifier {
     pub with_last: bool,
     /// `/OS`: the systems, any where there are none here.
     pub systems: Vec<String>,
+}
+
+impl Default for SoftwareIdentifier {
+    /// Table 292's own: from the version 0 on, with that, and without end.
+    fn default() -> SoftwareIdentifier {
+        SoftwareIdentifier {
+            uri: None,
+            first: vec![0],
+            with_first: true,
+            last: Vec::new(),
+            with_last: true,
+            systems: Vec::new(),
+        }
+    }
 }
 
 /// The scheme of a URI that names software (13.2.7.4.2).

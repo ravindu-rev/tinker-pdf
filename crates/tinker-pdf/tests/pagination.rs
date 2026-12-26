@@ -18,7 +18,8 @@ use pagination_support::{
 };
 use render_support::{naming_again, pixel, raw_pdf, raw_stream, same_picture};
 use tinker_pdf::pagination::{
-    Band, BatesCounter, HeaderFooter, PageSet, PaginationError, Parity, TokenProblem, Tokens,
+    Band, BatesCounter, HeaderFooter, PageSet, PaginationError, Parity, RecordedStyle,
+    TokenProblem, Tokens,
 };
 use tinker_pdf::typeset::{BaseDirection, TextStyle};
 use tinker_pdf::{
@@ -530,6 +531,9 @@ fn update_and_removal_restore_the_render() {
             assert_eq!(style_read.fonts, ["Plain"]);
             assert_eq!((style_read.size, style_read.leading), (10.0, Some(11.0)));
             assert_eq!(style_read.direction, BaseDirection::Auto);
+            let mut own = RecordedStyle::new(vec!["Plain".to_owned()], 10.0);
+            own.leading = Some(11.0);
+            assert_eq!(*style_read, own, "one a host makes");
 
             // Another header, and the footers it had.
             let mut other = recorded.settings.clone();

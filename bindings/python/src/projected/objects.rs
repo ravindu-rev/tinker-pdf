@@ -94,6 +94,59 @@ pub fn holding(py: Python<'_>, object: &Object) -> PyResult<Py<PyAny>> {
         824 => crossing::holding::<crate::projected::artwork::PyViews>(py, object),
         827 => crossing::holding::<crate::projected::artwork::PyWeights>(py, object),
         835 => crossing::holding::<crate::projected::page_assembly::PyExternalFiles>(py, object),
+        855 => crossing::holding::<crate::projected::save_options::PyAppended>(py, object),
+        856 => crossing::holding::<crate::projected::page_marks::PyArtwork>(py, object),
+        860 => crossing::holding::<crate::projected::builder_text::PyCjkFont>(py, object),
+        864 => crossing::holding::<crate::projected::annotations::PyDisplayList>(py, object),
+        865 => crossing::holding::<crate::projected::forms::PyDisplayString>(py, object),
+        868 => crossing::holding::<crate::projected::forms::PyField>(py, object),
+        884 => crossing::holding::<crate::projected::host_resources::PyHostResources>(py, object),
+        888 => crossing::holding::<crate::projected::openers::PyHtmlNode>(py, object),
+        889 => crossing::holding::<crate::projected::openers::PyHtmlReport>(py, object),
+        890 => crossing::holding::<crate::projected::openers::PyHtmlTree>(py, object),
+        895 => crossing::holding::<crate::projected::openers::PyLaidHtml>(py, object),
+        911 => {
+            crossing::holding::<crate::projected::host_resources::PyResourceProvider>(py, object)
+        }
+        916 => crossing::holding::<crate::projected::annotations::PyStandIns>(py, object),
+        984 => crossing::holding::<crate::projected::actions::PyFormTable>(py, object),
+        989 => crossing::holding::<crate::projected::actions::PyJoinedCopy>(py, object),
+        992 => crossing::holding::<crate::projected::review::PyAnnotationData>(py, object),
+        1001 => crossing::holding::<crate::projected::forms::PyFdfData>(py, object),
+        1008 => crossing::holding::<crate::projected::forms::PyFdfObject>(py, object),
+        1032 => crossing::holding::<crate::projected::host_resources::PyBlock>(py, object),
+        1034 => crossing::holding::<crate::projected::host_resources::PyCell>(py, object),
+        1035 => crossing::holding::<crate::projected::host_resources::PyColumn>(py, object),
+        1036 => crossing::holding::<crate::projected::host_resources::PyDivision>(py, object),
+        1038 => crossing::holding::<crate::projected::host_resources::PyFont>(py, object),
+        1039 => {
+            crossing::holding::<crate::projected::host_resources::PyHeldTableStream>(py, object)
+        }
+        1041 => crossing::holding::<crate::projected::host_resources::PyLayoutImage>(py, object),
+        1042 => crossing::holding::<crate::projected::host_resources::PyLayoutInline>(py, object),
+        1043 => crossing::holding::<crate::projected::host_resources::PyLayoutItem>(py, object),
+        1044 => crossing::holding::<crate::projected::host_resources::PyLayout>(py, object),
+        1048 => crossing::holding::<crate::projected::host_resources::PyList>(py, object),
+        1051 => {
+            crossing::holding::<crate::projected::host_resources::PyLayoutParagraph>(py, object)
+        }
+        1052 => crossing::holding::<crate::projected::host_resources::PyRow>(py, object),
+        1053 => crossing::holding::<crate::projected::host_resources::PyRowGroup>(py, object),
+        1056 => crossing::holding::<crate::projected::host_resources::PySpan>(py, object),
+        1057 => crossing::holding::<crate::projected::host_resources::PyStyle>(py, object),
+        1058 => crossing::holding::<crate::projected::host_resources::PyTable>(py, object),
+        1112 => crossing::holding::<crate::projected::media::PyRichMedia>(py, object),
+        1121 => crossing::holding::<crate::projected::media::PySamples>(py, object),
+        1142 => {
+            crossing::holding::<crate::projected::page_marks::PyRecordedHeaderFooter>(py, object)
+        }
+        1170 => crossing::holding::<crate::projected::spelling::PyRichTextNode>(py, object),
+        1172 => crossing::holding::<crate::projected::spelling::PyRichTextTree>(py, object),
+        1191 => crossing::holding::<crate::projected::builder_text::PyBoxLine>(py, object),
+        1192 => crossing::holding::<crate::projected::builder_text::PyTypesetLine>(py, object),
+        1193 => crossing::holding::<crate::projected::builder_text::PyTextBox>(py, object),
+        1194 => crossing::holding::<crate::projected::builder_text::PyTextFont>(py, object),
+        1200 => crossing::holding::<crate::projected::page_marks::PyRecordedWatermark>(py, object),
         _ => {
             let _ = py;
             Err(crossing::no_class())
@@ -106,6 +159,8 @@ pub fn holding(py: Python<'_>, object: &Object) -> PyResult<Py<PyAny>> {
 pub fn lent(value: &Bound<'_, PyAny>, of: u16) -> Result<Object, Refused> {
     match of {
         17 => crossing::cloned::<crate::objects::PyDocument>(value, of, "Document"),
+        18 => crossing::moved::<crate::objects::PyDocumentBuilder>(value, of, "DocumentBuilder"),
+        19 => crossing::moved::<crate::objects::PyEditor>(value, of, "Editor"),
         34 => crossing::cloned::<crate::projected::documents::PyPage>(value, of, "Page"),
         59 => crossing::cloned::<crate::projected::model::PyCosDocument>(value, of, "CosDocument"),
         71 => crossing::cloned::<crate::projected::font_seam::PyFontProvider>(
@@ -176,6 +231,62 @@ pub fn lent(value: &Bound<'_, PyAny>, of: u16) -> Result<Object, Refused> {
             value,
             of,
             "ExternalFiles",
+        ),
+        856 => crossing::cloned::<crate::projected::page_marks::PyArtwork>(value, of, "Artwork"),
+        868 => crossing::cloned::<crate::projected::forms::PyField>(value, of, "Field"),
+        884 => crossing::cloned::<crate::projected::host_resources::PyHostResources>(
+            value,
+            of,
+            "HostResources",
+        ),
+        888 => crossing::cloned::<crate::projected::openers::PyHtmlNode>(value, of, "HtmlNode"),
+        889 => crossing::cloned::<crate::projected::openers::PyHtmlReport>(value, of, "HtmlReport"),
+        911 => crossing::cloned::<crate::projected::host_resources::PyResourceProvider>(
+            value,
+            of,
+            "ResourceProvider",
+        ),
+        989 => crossing::cloned::<crate::projected::actions::PyJoinedCopy>(value, of, "JoinedCopy"),
+        992 => crossing::cloned::<crate::projected::review::PyAnnotationData>(
+            value,
+            of,
+            "AnnotationData",
+        ),
+        1001 => crossing::cloned::<crate::projected::forms::PyFdfData>(value, of, "FdfData"),
+        1008 => crossing::cloned::<crate::projected::forms::PyFdfObject>(value, of, "FdfObject"),
+        1032 => crossing::cloned::<crate::projected::host_resources::PyBlock>(value, of, "Block"),
+        1034 => crossing::cloned::<crate::projected::host_resources::PyCell>(value, of, "Cell"),
+        1035 => crossing::cloned::<crate::projected::host_resources::PyColumn>(value, of, "Column"),
+        1042 => crossing::cloned::<crate::projected::host_resources::PyLayoutInline>(
+            value,
+            of,
+            "LayoutInline",
+        ),
+        1043 => crossing::cloned::<crate::projected::host_resources::PyLayoutItem>(
+            value,
+            of,
+            "LayoutItem",
+        ),
+        1052 => crossing::cloned::<crate::projected::host_resources::PyRow>(value, of, "Row"),
+        1112 => crossing::cloned::<crate::projected::media::PyRichMedia>(value, of, "RichMedia"),
+        1142 => crossing::cloned::<crate::projected::page_marks::PyRecordedHeaderFooter>(
+            value,
+            of,
+            "RecordedHeaderFooter",
+        ),
+        1170 => crossing::cloned::<crate::projected::spelling::PyRichTextNode>(
+            value,
+            of,
+            "RichTextNode",
+        ),
+        1191 => crossing::cloned::<crate::projected::builder_text::PyBoxLine>(value, of, "BoxLine"),
+        1194 => {
+            crossing::cloned::<crate::projected::builder_text::PyTextFont>(value, of, "TextFont")
+        }
+        1200 => crossing::cloned::<crate::projected::page_marks::PyRecordedWatermark>(
+            value,
+            of,
+            "RecordedWatermark",
         ),
         _ => {
             let _ = value;

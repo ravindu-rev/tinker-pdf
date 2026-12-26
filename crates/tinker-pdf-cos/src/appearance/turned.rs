@@ -102,6 +102,10 @@ fn is_placed_by_rect(doc: &dyn Resolve, annotation: &Dict) -> bool {
 impl Turned {
     /// Whether `annotation` can stand so: its `/Rect` is what places it, the box is one
     /// something can be drawn in, and the cosine and the sine are of one angle.
+    ///
+    /// Plumbing, hidden as [`crate::DocumentEditor::record_copy`] is and for its reason:
+    /// an editor refuses what cannot.
+    #[doc(hidden)]
     #[must_use]
     pub fn can_stand(&self, doc: &dyn Resolve, annotation: &Dict) -> bool {
         let one = self.cos * self.cos + self.sin * self.sin;

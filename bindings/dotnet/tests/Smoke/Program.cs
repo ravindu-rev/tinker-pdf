@@ -29,6 +29,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Threading;
 using TinkerPdf;
 
 if (args.Length is not (2 or 3))
@@ -388,6 +391,110 @@ static void HostFunctions(byte[] pdf)
 }
 
 HostFunctions(pdf);
+
+// A function the engine keeps is asked after the call that took it, has
+// answered nothing where it throws, and is let go of with the last that has it.
+
+// Not inlined, so that nothing of the caller's has the function when it returns.
+[MethodImpl(MethodImplOptions.NoInlining)]
+static (HostResources, WeakReference) FilesOf(byte[] picture, List<string> asked)
+{
+    byte[]? Fetch(ResourceName name)
+    {
+        var file = ((ResourceName.Beside)name).Value;
+        asked.Add(file);
+        return file switch
+        {
+            "one.png" => picture,
+            "broken.png" => throw new FileNotFoundException(file),
+            _ => null,
+        };
+    }
+    Func<ResourceName, byte[]?> own = Fetch;
+    using var provider = ResourceProvider.Of(own);
+    return (HostResources.New(provider), new WeakReference(own));
+}
+
+static void KeptFunctions(byte[] picture)
+{
+    var asked = new List<string>();
+    var (files, there) = FilesOf(picture, asked);
+    using (files)
+    {
+        var markup = Encoding.ASCII.GetBytes(
+            "<img src=\"one.png\" alt=\"\"><img src=\"broken.png\" alt=\"\"><img src=\"none.png\" alt=\"\">");
+        var (builder, report) = DocumentBuilder.FromHtmlWith(markup, "", PageBox.New(240, 200), files);
+        builder.Dispose();
+        report.Dispose();
+        var found = string.Join(" ", asked);
+        var tally = files.Tally();
+        if (found != "one.png broken.png none.png" || (tally.Answered, tally.Unanswered) != (1UL, 2UL))
+        {
+            throw new Exception($"each file is asked for: {found}, {tally}");
+        }
+        GC.Collect();
+        if (!there.IsAlive)
+        {
+            throw new Exception("the resources have the function");
+        }
+    }
+    for (var wait = 0; there.IsAlive; wait++)
+    {
+        if (wait == 500)
+        {
+            throw new Exception("nothing has the function any more");
+        }
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        Thread.Sleep(10);
+    }
+    Console.WriteLine("kept functions: asked after the call, and let go of with the last that has them");
+}
+
+// A value is changed by a copy of it, one an enum has a default for is that
+// where nothing is said, and an editor that a value took is refused.
+static void ChangedAndUsedUp(byte[] form)
+{
+    var square = Annotation.Square((20, 20, 80, 60));
+    var note = square with { Contents = "Here" };
+    if (note.Contents != "Here" || square.Contents is not null || note.Rect != square.Rect)
+    {
+        throw new Exception($"a copy is changed: {note.Contents}, {square.Contents}");
+    }
+    if (PaletteChoice.DefaultValue is not PaletteChoice.Default)
+    {
+        throw new Exception($"a default: {PaletteChoice.DefaultValue}");
+    }
+
+    using var template = Document.Open(form);
+    using var table = FormTable.FromCsv("name\nAda\n");
+    var filled = FormBatch.Fill(template, table.Row(0)!);
+    using var editor = filled.Editor;
+    var pages = editor.PageCount;
+    var joined = FormBatch.Join(new[] { filled }, MergeOptions.Default);
+    using var whole = joined.Editor;
+    if (whole.PageCount != pages)
+    {
+        throw new Exception($"the pages of the one copy: {whole.PageCount}");
+    }
+    foreach (var call in new Action[] { () => editor.DeletePage(0), () => editor.Catalog() })
+    {
+        try
+        {
+            call();
+        }
+        catch (PdfException refused) when (refused.Status == Status.SpentHandle)
+        {
+            continue;
+        }
+        throw new Exception("an editor that is used up answers no call");
+    }
+    Console.WriteLine("values: changed by a copy, made with nothing said, and used up once");
+}
+
+var beside = Path.GetDirectoryName(Path.GetFullPath(args[0]))!;
+KeptFunctions(File.ReadAllBytes(Path.Combine(beside, "formats", "picture.png")));
+ChangedAndUsedUp(File.ReadAllBytes(Path.Combine(beside, "form-fields.pdf")));
 
 // ---- the command stream -------------------------------------------------------
 //

@@ -7,7 +7,7 @@ use crate::projection::emit::go::{
 };
 use crate::projection::emit::{Out, GENERATED};
 use crate::projection::plan::{camel, pascal, Is, Plan, Shape, Side};
-use crate::projection::script::{Expr, Script, What};
+use crate::projection::script::{Expr, Rest, Script, What};
 
 pub const FILE: &str = "bindings/go/cmd/parity/projected.go";
 
@@ -90,7 +90,7 @@ impl Go<'_> {
                 format!("{}{{{}}}", kind(), all.join(", "))
             }
             What::Struct(ty, set, rest) => {
-                if *rest {
+                if !matches!(rest, Rest::None) {
                     let set: Vec<String> = set
                         .iter()
                         .map(|(field, one)| {
@@ -98,13 +98,15 @@ impl Go<'_> {
                         })
                         .collect();
                     let own = &type_of(ty);
+                    let from = match rest.of() {
+                        Some(one) => self.expr(one),
+                        None => format!("got(Default{own}())"),
+                    };
                     if set.is_empty() {
-                        return format!("got(Default{own}())");
+                        return from;
                     }
-                    return format!(
-                        "with(got(Default{own}()), func(v *{own}) {{ {} }})",
-                        set.join("; ")
-                    );
+                    let set = set.join("; ");
+                    return format!("with({from}, func(v *{own}) {{ {set} }})");
                 }
                 let set: Vec<String> = set
                     .iter()

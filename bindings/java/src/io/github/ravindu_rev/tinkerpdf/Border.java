@@ -26,4 +26,59 @@ public record Border(double width, String style, java.util.List<Double> dash, Tu
         w.list(dash, (x0, v0) -> w.real(v0));
         w.option(cornerRadii, (x0, v0) -> { w.parts(2); w.real(v0.v0()); w.real(v0.v1()); });
     }
+
+    /** The same with another {@link #width}. */
+    public Border withWidth(double width) {
+        return new Border(width, style, dash, cornerRadii);
+    }
+
+    /** The same with another {@link #style}. */
+    public Border withStyle(String style) {
+        return new Border(width, style, dash, cornerRadii);
+    }
+
+    /** The same with another {@link #dash}. */
+    public Border withDash(java.util.List<Double> dash) {
+        return new Border(width, style, dash, cornerRadii);
+    }
+
+    /** A dashed border: <code>dash</code> is the lengths of its dashes and its gaps in turn. */
+    public static Border dashed(double width, java.util.List<Double> dash) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_border_dashed, width, call.value(w -> { w.list(dash, (x0, v0) -> w.real(v0)); }), out);
+            return call.take(out, Border::read);
+        }
+    }
+
+    /** A solid border. */
+    public static Border solid(double width) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_border_solid, width, out);
+            return call.take(out, Border::read);
+        }
+    }
+
+    /** A border of one of Table 166's styles: <code>S</code>, <code>D</code>, <code>B</code>, <code>I</code> or <code>U</code>. */
+    public static Border styled(double width, String style) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_border_styled, width, call.text("style", style), out);
+            return call.take(out, Border::read);
+        }
+    }
+
+    /**
+     * The same border with its corners rounded, by <code>horizontal</code> along it and
+     * <code>vertical</code> up it. It is then written as <code>/Border</code> and not as <code>/BS</code>, which has
+     * no corners to round, and is solid or dashed: <code>/Border</code> has no other style.
+     */
+    public Border withCornerRadii(double horizontal, double vertical) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_border_with_corner_radii, call.value(this::write), horizontal, vertical, out);
+            return call.take(out, Border::read);
+        }
+    }
 }

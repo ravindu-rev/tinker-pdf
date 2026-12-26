@@ -1,0 +1,40 @@
+[913.0{31.0{7, 0}, 923.0}]
+972.0{[true, false, false, false], [949.1{"nowhere"}]}
+975.0{"https://example.com/in?a=b&name=Ada&agree.x=-17&agree.y=121", 979.1, none, <0:cbf29ce484222325>, [949.1{"nowhere"}]}
+<332:c1ce892009980eaf>
+["the action does not say where to submit to", 976.0{}]
+969.0{950.0{[31.0{8, 0}], [], []}}
+969.1{848.2{<20:0c8b41cfdcb3c914>}}
+[913.0{31.0{7, 0}, 923.0}]
+959.0{[31.0{5, 0}, 31.0{8, 0}, 31.0{11, 0}, 31.0{15, 0}], [], [], [], [], [], [], none, [], none, [913.0{31.0{7, 0}, 923.0}], [], 1004.0{1015.0{[1014.0{"name", 875.0{"Ada Lovelace"}}, 1014.0{"agree", 875.1{"On"}}, 1014.0{"colour", 875.1{"blue"}}, 1014.0{"notes", 875.0{"Note \xe2\x80\x94 2"}}], "form-fields.pdf", []}, [], none, none, none, none, none, [], 1012.0{none, none, none, []}, [], false, none}}
+[31.0{5, 0}, 31.0{15, 0}]
+[1025.0{<3:a080c119ff25a27b>, 1022.0{0, 0}, 1021.0{}}, 1025.0{<4:41f9da24380bc7e0>, 1022.0{0, 1}, 1021.0{}}, 1025.0{<3:a080c119ff25a27b>, 1022.0{1, 0}, 1021.0{}}, 1025.0{<5:7b5b34c359e41998>, 1022.0{1, 1}, 1021.0{}}, 1025.0{<10:7112e29eeb356fbf>, 1022.0{1, 2}, 1021.0{}}]
+958.0{true, ["C", "folder", "file.pdf"]}
+[]
+<5:6c0ffd666198d766>
+<2938:e10873f90db8aaf5>
+["name", "notes", "agree"]
+1015.0{[1014.0{"name", 875.0{"Grace"}}, 1014.0{"notes", 875.0{"two, and more"}}], none, []}
+[0.0{983.0{object 19, "", [913.0{31.0{7, 0}, 923.0}]}}, 0.0{983.0{object 19, "", [913.0{31.0{7, 0}, 923.0}]}}]
+""
+<2675:fd0582bca32df9c1>
+[1, 2]
+"name_2"
+<5022:5275126d14042e6c>
+["nowhere: no such field", 25.0{"nowhere", 24.0}]
+996.0{[31.0{5, 0}, 31.0{8, 0}, 31.0{11, 0}, 31.0{15, 0}], [], [], [], [913.0{31.0{7, 0}, 923.0}], [], [], []}
+[31.0{5, 0}, 31.0{8, 0}, 31.0{11, 0}, 31.0{15, 0}]
+[859.0{"On", none}]
+"{\x22format\x22:\x22tinker-pdf/form\x22,\x22version\x22:1,\x22fields\x22:[\x0a{\x22name\x22:\x22name\x22,\x22type\x22:\x22text\x22,\x22widgets\x22:[{\x22page\x22:0,\x22rect\x22:[20,140,280,160]},{}],\x22maxLength\x22:32},\x0a{\x22name\x22:\x22agree\x22,\x22type\x22:\x22checkbox\x22,\x22export\x22:\x22On\x22,\x22page\x22:0,\x22rect\x22:[20,105,40,125]},\x0a{\x22name\x22:\x22colour\x22,\x22type\x22:\x22radio\x22,\x22buttons\x22:[{\x22export\x22:\x22red\x22,\x22page\x22:0,\x22rect\x22:[20,60,40,80]},{\x22expo... <736:9dacb053a98906e6>
+1015.0{[1014.0{"name", 875.0{"Ada"}}], none, []}
+["line 1: `type` is to be here", 986.0{1, 985.9{"type"}}]
+["line 1: a value was to be there", 986.0{1, 985.0{"a value"}}]
+[896.0{"a", 897.7{0, 3.0{r0000000000000000, r0000000000000000, r4022000000000000, r4022000000000000}}, 0, r0000000000000000, 873.0{none, none, [r0000000000000000], 0}}]
+true
+true
+"name,agree,colour,notes\x0d\x0a,,Off,\x0d\x0a,,Off,\x0d\x0a"
+false
+2
+"[\x0a{\x22name\x22:null,\x22agree\x22:null,\x22colour\x22:\x22Off\x22,\x22notes\x22:null},\x0a{\x22colour\x22:\x22Off\x22}\x0a]\x0a"
+object 989
+1

@@ -57,7 +57,7 @@ mod import;
 mod submit;
 
 pub use import::{import_data, import_file, import_file_with, ImportedData};
-pub use submit::{submission, ReadFile, Sender, Submission, SubmitError};
+pub use submit::{submission, submission_by, ReadFile, Sender, Submission, SubmitError};
 pub use tinker_pdf_cos::dest::{
     ActionTarget, ArtworkView, AttachedBy, AttachedTo, BeadTarget, CommandArgument, EmbeddedStep,
     FieldSelection, LayerChange, LayerState, MovieAction, MovieMode, MovieOperation, MoviePlaying,
@@ -66,6 +66,8 @@ pub use tinker_pdf_cos::dest::{
 };
 pub use tinker_pdf_cos::edit::{Applied, Performed};
 pub use tinker_pdf_cos::filespec::{FilePath, NamedFile};
+/// Which fields a [`FieldSelection`] is of ([`FieldSelection::among`]).
+pub use tinker_pdf_cos::form::Selected;
 
 use tinker_pdf_cos::{Action, ObjRef, Object, Resolver};
 

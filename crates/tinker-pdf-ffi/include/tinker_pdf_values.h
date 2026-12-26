@@ -819,7 +819,7 @@ typedef enum TpdfTypeNumber {
   TPDF_TYPE_PARENT = 793,
   TPDF_TYPE_THREE_D_SCENE_PART = 794,
   TPDF_TYPE_THREE_D_SCENE_PICTURE = 795,
-  TPDF_TYPE_THREE_D_SCENE_PLACED = 796,
+  TPDF_TYPE_PLACED = 796,
   TPDF_TYPE_PLACEMENT = 797,
   TPDF_TYPE_THREE_D_SCENE_PROJECTION = 798,
   TPDF_TYPE_REFUSED = 799,
@@ -871,6 +871,365 @@ typedef enum TpdfTypeNumber {
   TPDF_TYPE_STANDARD14_OUTCOME = 845,
   TPDF_TYPE_STANDARD14_PROGRAMS = 846,
   TPDF_TYPE_TYPE1_PROGRAMS = 847,
+  TPDF_TYPE_PDF_ACTION = 848,
+  TPDF_TYPE_ADD_FIELD_ERROR = 849,
+  TPDF_TYPE_ADD_FIELD_REJECTION = 850,
+  TPDF_TYPE_ANNOTATION_LIST = 851,
+  TPDF_TYPE_ANNOTATION_TEXT = 852,
+  TPDF_TYPE_APPEND_ERROR = 853,
+  TPDF_TYPE_APPEND_OPTIONS = 854,
+  TPDF_TYPE_APPENDED = 855,
+  TPDF_TYPE_ARTWORK = 856,
+  TPDF_TYPE_BUTTON_FACE = 857,
+  TPDF_TYPE_CAPTION_PLACE = 858,
+  TPDF_TYPE_CHOICE_OPTION = 859,
+  TPDF_TYPE_CJK_FONT = 860,
+  TPDF_TYPE_CJK_FONT_ERROR = 861,
+  TPDF_TYPE_COLOUR_GLYPH = 862,
+  TPDF_TYPE_COMMAND_KIND = 863,
+  TPDF_TYPE_DISPLAY_LIST = 864,
+  TPDF_TYPE_DISPLAY_STRING = 865,
+  TPDF_TYPE_DUPLEX = 866,
+  TPDF_TYPE_ENFORCED_PREFERENCE = 867,
+  TPDF_TYPE_FIELD = 868,
+  TPDF_TYPE_FIELD_BORDER = 869,
+  TPDF_TYPE_FIELD_BORDER_STYLE = 870,
+  TPDF_TYPE_FIELD_EVENT = 871,
+  TPDF_TYPE_FIELD_KIND = 872,
+  TPDF_TYPE_FIELD_LOOK = 873,
+  TPDF_TYPE_FIELD_SCRIPTS = 874,
+  TPDF_TYPE_FIELD_VALUE = 875,
+  TPDF_TYPE_FLAG_CHANGE = 876,
+  TPDF_TYPE_FLATTEN_POLICY = 877,
+  TPDF_TYPE_FLATTEN_USAGE = 878,
+  TPDF_TYPE_FLATTENED = 879,
+  TPDF_TYPE_FONT_COORDINATE = 880,
+  TPDF_TYPE_FONT_INSTANCE = 881,
+  TPDF_TYPE_GLYPH = 882,
+  TPDF_TYPE_GLYPH_READING = 883,
+  TPDF_TYPE_HOST_RESOURCES = 884,
+  TPDF_TYPE_HTML_BOX = 885,
+  TPDF_TYPE_HTML_BOX_ERROR = 886,
+  TPDF_TYPE_HTML_ERROR = 887,
+  TPDF_TYPE_HTML_NODE = 888,
+  TPDF_TYPE_HTML_REPORT = 889,
+  TPDF_TYPE_HTML_TREE = 890,
+  TPDF_TYPE_HTML_TREE_ERROR = 891,
+  TPDF_TYPE_ICON_FIT = 892,
+  TPDF_TYPE_KEPT_ANNOTATION = 893,
+  TPDF_TYPE_KEYSTROKE = 894,
+  TPDF_TYPE_LAID_HTML = 895,
+  TPDF_TYPE_NEW_FIELD = 896,
+  TPDF_TYPE_NEW_FIELD_KIND = 897,
+  TPDF_TYPE_NON_FULL_SCREEN_PAGE_MODE = 898,
+  TPDF_TYPE_OPEN_OPTIONS = 899,
+  TPDF_TYPE_PAGE_BOX = 900,
+  TPDF_TYPE_PAINT = 901,
+  TPDF_TYPE_PATCH = 902,
+  TPDF_TYPE_PATCH_FALLBACK = 903,
+  TPDF_TYPE_PIECE_TEXT = 904,
+  TPDF_TYPE_PLACED_ELEMENT = 905,
+  TPDF_TYPE_PLACED_GLYPH = 906,
+  TPDF_TYPE_PRINT_SCALING = 907,
+  TPDF_TYPE_RADIO_BUTTON_VALUE = 908,
+  TPDF_TYPE_READING_DIRECTION = 909,
+  TPDF_TYPE_RECALCULATION_VALUE = 910,
+  TPDF_TYPE_RESOURCE_PROVIDER = 911,
+  TPDF_TYPE_SAVE_REFUSAL = 912,
+  TPDF_TYPE_SKIPPED_WIDGET = 913,
+  TPDF_TYPE_STAND_IN = 914,
+  TPDF_TYPE_STAND_IN_ASKED = 915,
+  TPDF_TYPE_STAND_INS = 916,
+  TPDF_TYPE_STANDALONE = 917,
+  TPDF_TYPE_STATED_GLYPHS = 918,
+  TPDF_TYPE_TEXT_PIECE = 919,
+  TPDF_TYPE_TURNED_BOX = 920,
+  TPDF_TYPE_VIEWER_PREFERENCES = 921,
+  TPDF_TYPE_WHY_KEPT = 922,
+  TPDF_TYPE_WIDGET_DEFECT = 923,
+  TPDF_TYPE_BATES_NUMBERING = 924,
+  TPDF_TYPE_BATES_RANGE = 925,
+  TPDF_TYPE_CLEAN_OPTIONS = 926,
+  TPDF_TYPE_CLEAN_REPORT = 927,
+  TPDF_TYPE_BITMAP_REFUSAL = 928,
+  TPDF_TYPE_CBDT_REFUSAL = 929,
+  TPDF_TYPE_COLOUR_PROGRAM = 930,
+  TPDF_TYPE_COLOUR_TEXT = 931,
+  TPDF_TYPE_COLOUR_WARNING = 932,
+  TPDF_TYPE_COLR_REFUSAL = 933,
+  TPDF_TYPE_COLR_WARNING = 934,
+  TPDF_TYPE_COMPOSITE_MODE = 935,
+  TPDF_TYPE_GZIP_ERROR = 936,
+  TPDF_TYPE_PALETTE_CHOICE = 937,
+  TPDF_TYPE_SBIX_REFUSAL = 938,
+  TPDF_TYPE_STRIKE_CHOICE = 939,
+  TPDF_TYPE_SVG_GLYPH_REFUSAL = 940,
+  TPDF_TYPE_SVG_REFUSAL = 941,
+  TPDF_TYPE_WRITTEN_TEXTS = 942,
+  TPDF_TYPE_CONTENT_EDIT = 943,
+  TPDF_TYPE_CONTENT_STEP = 944,
+  TPDF_TYPE_CONTENT_FILTER_FILTER_ERROR = 945,
+  TPDF_TYPE_FILTERED_PART = 946,
+  TPDF_TYPE_STEP_STATE = 947,
+  TPDF_TYPE_TOKEN = 948,
+  TPDF_TYPE_ACTION_TARGET = 949,
+  TPDF_TYPE_FORM_ACTIONS_APPLIED = 950,
+  TPDF_TYPE_ARTWORK_VIEW = 951,
+  TPDF_TYPE_ATTACHED_BY = 952,
+  TPDF_TYPE_ATTACHED_TO = 953,
+  TPDF_TYPE_BEAD_TARGET = 954,
+  TPDF_TYPE_COMMAND_ARGUMENT = 955,
+  TPDF_TYPE_EMBEDDED_STEP = 956,
+  TPDF_TYPE_FIELD_SELECTION = 957,
+  TPDF_TYPE_FILE_PATH = 958,
+  TPDF_TYPE_IMPORTED_DATA = 959,
+  TPDF_TYPE_LAYER_CHANGE = 960,
+  TPDF_TYPE_LAYER_STATE = 961,
+  TPDF_TYPE_MOVIE_ACTION = 962,
+  TPDF_TYPE_MOVIE_MODE = 963,
+  TPDF_TYPE_MOVIE_OPERATION = 964,
+  TPDF_TYPE_MOVIE_PLAYING = 965,
+  TPDF_TYPE_MOVIE_TARGET = 966,
+  TPDF_TYPE_MOVIE_TIME = 967,
+  TPDF_TYPE_NAMED_FILE = 968,
+  TPDF_TYPE_PERFORMED = 969,
+  TPDF_TYPE_RENDITION_ACTION = 970,
+  TPDF_TYPE_RENDITION_OPERATION = 971,
+  TPDF_TYPE_SELECTED = 972,
+  TPDF_TYPE_SENT_ANNOTATIONS = 973,
+  TPDF_TYPE_SENT_FILE = 974,
+  TPDF_TYPE_SUBMISSION = 975,
+  TPDF_TYPE_SUBMIT_ERROR = 976,
+  TPDF_TYPE_SUBMIT_FORM = 977,
+  TPDF_TYPE_SUBMIT_FORMAT = 978,
+  TPDF_TYPE_SUBMIT_METHOD = 979,
+  TPDF_TYPE_THREAD_TARGET = 980,
+  TPDF_TYPE_EXPORT_ERROR = 981,
+  TPDF_TYPE_EXPORT_FORMAT = 982,
+  TPDF_TYPE_FILLED = 983,
+  TPDF_TYPE_FORM_TABLE = 984,
+  TPDF_TYPE_FORM_BATCH_IMPORT_DEFECT = 985,
+  TPDF_TYPE_FORM_BATCH_IMPORT_ERROR = 986,
+  TPDF_TYPE_JOIN_ERROR = 987,
+  TPDF_TYPE_FORM_BATCH_JOINED = 988,
+  TPDF_TYPE_JOINED_COPY = 989,
+  TPDF_TYPE_ADDED_PAGE = 990,
+  TPDF_TYPE_ADDED_TEMPLATE = 991,
+  TPDF_TYPE_ANNOTATION_DATA = 992,
+  TPDF_TYPE_ANNOTATION_EXPORT = 993,
+  TPDF_TYPE_ANNOTATION_IMPORT = 994,
+  TPDF_TYPE_ANNOTATION_REFUSAL = 995,
+  TPDF_TYPE_APPLIED_FDF = 996,
+  TPDF_TYPE_BUTTON_LOOKS = 997,
+  TPDF_TYPE_BUTTON_PAGE_LOOKS = 998,
+  TPDF_TYPE_EXCHANGED_ANNOTATION = 999,
+  TPDF_TYPE_EXPORTED_ANNOTATIONS = 1000,
+  TPDF_TYPE_FDF_DATA = 1001,
+  TPDF_TYPE_FDF_ENTRY = 1002,
+  TPDF_TYPE_FDF_FIELD = 1003,
+  TPDF_TYPE_FDF_FILE = 1004,
+  TPDF_TYPE_FDF_MATCH = 1005,
+  TPDF_TYPE_FDF_NAMED_FILE = 1006,
+  TPDF_TYPE_FDF_NAMED_PAGE = 1007,
+  TPDF_TYPE_FDF_OBJECT = 1008,
+  TPDF_TYPE_FDF_OPTION = 1009,
+  TPDF_TYPE_FDF_PAGE = 1010,
+  TPDF_TYPE_FDF_REJECTION = 1011,
+  TPDF_TYPE_FDF_SCRIPTS = 1012,
+  TPDF_TYPE_FDF_TEMPLATE = 1013,
+  TPDF_TYPE_FIELD_DATA = 1014,
+  TPDF_TYPE_FORM_DATA_VALUE = 1015,
+  TPDF_TYPE_FORM_DATA_ERROR = 1016,
+  TPDF_TYPE_FORM_DATA_WARNING = 1017,
+  TPDF_TYPE_IMPORT_OUTCOME = 1018,
+  TPDF_TYPE_IMPORTED_ANNOTATION = 1019,
+  TPDF_TYPE_KNOWN_ANNOTATIONS = 1020,
+  TPDF_TYPE_PAGE_ERROR = 1021,
+  TPDF_TYPE_PAGE_PLACE = 1022,
+  TPDF_TYPE_REFUSED_ANNOTATION = 1023,
+  TPDF_TYPE_UNFIT_ENTRY = 1024,
+  TPDF_TYPE_UNPLACED_PAGE = 1025,
+  TPDF_TYPE_CREATED_FIELD = 1026,
+  TPDF_TYPE_DETECTED_FIELD = 1027,
+  TPDF_TYPE_DETECTED_FIELDS = 1028,
+  TPDF_TYPE_DETECTED_KIND = 1029,
+  TPDF_TYPE_DETECTION_WARNING = 1030,
+  TPDF_TYPE_ALIGN = 1031,
+  TPDF_TYPE_BLOCK = 1032,
+  TPDF_TYPE_BREAK = 1033,
+  TPDF_TYPE_CELL = 1034,
+  TPDF_TYPE_COLUMN = 1035,
+  TPDF_TYPE_DIVISION = 1036,
+  TPDF_TYPE_EDGES = 1037,
+  TPDF_TYPE_FONT = 1038,
+  TPDF_TYPE_HELD_TABLE_STREAM = 1039,
+  TPDF_TYPE_HYPHENS = 1040,
+  TPDF_TYPE_LAYOUT_IMAGE = 1041,
+  TPDF_TYPE_LAYOUT_INLINE = 1042,
+  TPDF_TYPE_LAYOUT_ITEM = 1043,
+  TPDF_TYPE_LAYOUT = 1044,
+  TPDF_TYPE_LAYOUT_ERROR = 1045,
+  TPDF_TYPE_LENGTH = 1046,
+  TPDF_TYPE_LAYOUT_LINE = 1047,
+  TPDF_TYPE_LIST = 1048,
+  TPDF_TYPE_MARKER = 1049,
+  TPDF_TYPE_NOT_STREAMED = 1050,
+  TPDF_TYPE_LAYOUT_PARAGRAPH = 1051,
+  TPDF_TYPE_ROW = 1052,
+  TPDF_TYPE_ROW_GROUP = 1053,
+  TPDF_TYPE_RULE = 1054,
+  TPDF_TYPE_SIDE = 1055,
+  TPDF_TYPE_SPAN = 1056,
+  TPDF_TYPE_STYLE = 1057,
+  TPDF_TYPE_TABLE = 1058,
+  TPDF_TYPE_VERTICAL_ALIGN = 1059,
+  TPDF_TYPE_ANNOTATION_EVENT = 1060,
+  TPDF_TYPE_ASKED_ANCHOR = 1061,
+  TPDF_TYPE_ASKED_COLOUR = 1062,
+  TPDF_TYPE_ASKED_DURATION = 1063,
+  TPDF_TYPE_ASKED_FIT = 1064,
+  TPDF_TYPE_ASKED_FLAG = 1065,
+  TPDF_TYPE_ASKED_MONITOR = 1066,
+  TPDF_TYPE_ASKED_NUMBER = 1067,
+  TPDF_TYPE_ASKED_OFFSCREEN = 1068,
+  TPDF_TYPE_ASKED_OFFSET = 1069,
+  TPDF_TYPE_ASKED_PART = 1070,
+  TPDF_TYPE_ASKED_POSITION = 1071,
+  TPDF_TYPE_ASKED_RESIZING = 1072,
+  TPDF_TYPE_ASKED_SIZE = 1073,
+  TPDF_TYPE_ASKED_TEXT = 1074,
+  TPDF_TYPE_ASKED_TEXTS = 1075,
+  TPDF_TYPE_ASKED_TIMES = 1076,
+  TPDF_TYPE_ASKED_WINDOW = 1077,
+  TPDF_TYPE_CHOSEN_CONFIGURATION = 1078,
+  TPDF_TYPE_CHOSEN_VIEW = 1079,
+  TPDF_TYPE_CLIP_DATA = 1080,
+  TPDF_TYPE_CLIP_SECTION = 1081,
+  TPDF_TYPE_CRITERIA = 1082,
+  TPDF_TYPE_CUE_POINT = 1083,
+  TPDF_TYPE_EVENT_ACTIONS = 1084,
+  TPDF_TYPE_MEDIA_FIT = 1085,
+  TPDF_TYPE_FLOATING_WINDOW = 1086,
+  TPDF_TYPE_INSTANCE_STATE = 1087,
+  TPDF_TYPE_LANGUAGE_TEXTS = 1088,
+  TPDF_TYPE_MEDIA_ANNOTATION = 1089,
+  TPDF_TYPE_MEDIA_CLIP = 1090,
+  TPDF_TYPE_MEDIA_CONTENT = 1091,
+  TPDF_TYPE_MEDIA_FILE = 1092,
+  TPDF_TYPE_MEDIA_OFFSET = 1093,
+  TPDF_TYPE_MEDIA_RENDITION = 1094,
+  TPDF_TYPE_MEDIA_SOURCE = 1095,
+  TPDF_TYPE_MINIMUM_DEPTH = 1096,
+  TPDF_TYPE_MINIMUM_SIZE = 1097,
+  TPDF_TYPE_MEDIA_MONITOR = 1098,
+  TPDF_TYPE_MOVIE = 1099,
+  TPDF_TYPE_MOVIE_ANNOTATION = 1100,
+  TPDF_TYPE_MOVIE_POSTER = 1101,
+  TPDF_TYPE_NAMED_RENDITION = 1102,
+  TPDF_TYPE_NON_VIABLE = 1103,
+  TPDF_TYPE_OFFSCREEN = 1104,
+  TPDF_TYPE_PLAY_DURATION = 1105,
+  TPDF_TYPE_PLAY_PARAMETERS = 1106,
+  TPDF_TYPE_PLAY_WINDOW = 1107,
+  TPDF_TYPE_PLAYERS = 1108,
+  TPDF_TYPE_RENDITION = 1109,
+  TPDF_TYPE_RENDITION_KIND = 1110,
+  TPDF_TYPE_RESIZING = 1111,
+  TPDF_TYPE_RICH_MEDIA = 1112,
+  TPDF_TYPE_RICH_MEDIA_ACTIVATION = 1113,
+  TPDF_TYPE_RICH_MEDIA_ASSET = 1114,
+  TPDF_TYPE_RICH_MEDIA_BINDING = 1115,
+  TPDF_TYPE_RICH_MEDIA_CONFIGURATION = 1116,
+  TPDF_TYPE_RICH_MEDIA_INSTANCE = 1117,
+  TPDF_TYPE_RICH_MEDIA_KIND = 1118,
+  TPDF_TYPE_RICH_MEDIA_PARAMETERS = 1119,
+  TPDF_TYPE_RICH_MEDIA_VIEW = 1120,
+  TPDF_TYPE_SAMPLES = 1121,
+  TPDF_TYPE_SCREEN = 1122,
+  TPDF_TYPE_SCREEN_PARAMETERS = 1123,
+  TPDF_TYPE_SOFTWARE = 1124,
+  TPDF_TYPE_SOFTWARE_IDENTIFIER = 1125,
+  TPDF_TYPE_SOUND = 1126,
+  TPDF_TYPE_SOUND_ENCODING = 1127,
+  TPDF_TYPE_SOUND_ERROR = 1128,
+  TPDF_TYPE_TEMPORARY_FILES = 1129,
+  TPDF_TYPE_TEXT_OR_STREAM = 1130,
+  TPDF_TYPE_WINDOW_ANCHOR = 1131,
+  TPDF_TYPE_WINDOW_POSITION = 1132,
+  TPDF_TYPE_OUTLINE_OPTIONS = 1133,
+  TPDF_TYPE_OUTLINE_REPORT = 1134,
+  TPDF_TYPE_TEXT_LEFT = 1135,
+  TPDF_TYPE_OUTLINE_TEXT_WHY_LEFT = 1136,
+  TPDF_TYPE_PAGINATION_BAND = 1137,
+  TPDF_TYPE_BATES_COUNTER = 1138,
+  TPDF_TYPE_HEADER_FOOTER = 1139,
+  TPDF_TYPE_PAGINATED = 1140,
+  TPDF_TYPE_PAGINATION_ERROR = 1141,
+  TPDF_TYPE_RECORDED_HEADER_FOOTER = 1142,
+  TPDF_TYPE_RECORDED_STYLE = 1143,
+  TPDF_TYPE_TOKEN_ERROR = 1144,
+  TPDF_TYPE_TOKEN_PROBLEM = 1145,
+  TPDF_TYPE_TOKENS = 1146,
+  TPDF_TYPE_COLOUR_LEFT = 1147,
+  TPDF_TYPE_RECOLOUR_DEVICE_SPACE = 1148,
+  TPDF_TYPE_RECOLOUR_OPTIONS = 1149,
+  TPDF_TYPE_RECOLOUR_REPORT = 1150,
+  TPDF_TYPE_RECOLOUR_WHY_LEFT = 1151,
+  TPDF_TYPE_COMMENT = 1152,
+  TPDF_TYPE_REVIEW_FILTER = 1153,
+  TPDF_TYPE_INSERTED_SUMMARY = 1154,
+  TPDF_TYPE_MIGRATE_ERROR = 1155,
+  TPDF_TYPE_MIGRATED = 1156,
+  TPDF_TYPE_MIGRATED_COMMENT = 1157,
+  TPDF_TYPE_MIGRATION = 1158,
+  TPDF_TYPE_REVIEW = 1159,
+  TPDF_TYPE_SORT_BY = 1160,
+  TPDF_TYPE_SORT_KEY = 1161,
+  TPDF_TYPE_STATE = 1162,
+  TPDF_TYPE_STATE_CHANGE = 1163,
+  TPDF_TYPE_STATE_MODEL = 1164,
+  TPDF_TYPE_SUBORDINATE = 1165,
+  TPDF_TYPE_SUMMARY = 1166,
+  TPDF_TYPE_SUMMARY_ERROR = 1167,
+  TPDF_TYPE_FONT_STRETCH = 1168,
+  TPDF_TYPE_RICH_TEXT_ERROR = 1169,
+  TPDF_TYPE_RICH_TEXT_NODE = 1170,
+  TPDF_TYPE_RICH_TEXT_STYLE = 1171,
+  TPDF_TYPE_RICH_TEXT_TREE = 1172,
+  TPDF_TYPE_RICH_TEXT_WARNING = 1173,
+  TPDF_TYPE_INSTANCED = 1174,
+  TPDF_TYPE_MISSPELLED = 1175,
+  TPDF_TYPE_SPELLING_PLACE = 1176,
+  TPDF_TYPE_SPELLING = 1177,
+  TPDF_TYPE_DATA_URLS = 1178,
+  TPDF_TYPE_INSERTED_CONTENTS = 1179,
+  TPDF_TYPE_TABLE_OF_CONTENTS = 1180,
+  TPDF_TYPE_TOC_ERROR = 1181,
+  TPDF_TYPE_CROP_OPTIONS = 1182,
+  TPDF_TYPE_CROP_REPORT = 1183,
+  TPDF_TYPE_TRIM_AREA = 1184,
+  TPDF_TYPE_TRIM_LEFT = 1185,
+  TPDF_TYPE_TRIM_MARGINS = 1186,
+  TPDF_TYPE_TRIM_OPTIONS = 1187,
+  TPDF_TYPE_TRIM_REPORT = 1188,
+  TPDF_TYPE_TRIM_WHY_LEFT = 1189,
+  TPDF_TYPE_BASE_DIRECTION = 1190,
+  TPDF_TYPE_BOX_LINE = 1191,
+  TPDF_TYPE_TYPESET_LINE = 1192,
+  TPDF_TYPE_TEXT_BOX = 1193,
+  TPDF_TYPE_TEXT_FONT = 1194,
+  TPDF_TYPE_TEXT_FONT_ERROR = 1195,
+  TPDF_TYPE_TEXT_STYLE = 1196,
+  TPDF_TYPE_CARRIER = 1197,
+  TPDF_TYPE_OCCASION = 1198,
+  TPDF_TYPE_RECORDED_SOURCE = 1199,
+  TPDF_TYPE_RECORDED_WATERMARK = 1200,
+  TPDF_TYPE_WATERMARK = 1201,
+  TPDF_TYPE_WATERMARK_ERROR = 1202,
+  TPDF_TYPE_WATERMARK_SOURCE = 1203,
+  TPDF_TYPE_WATERMARKED = 1204,
+  TPDF_TYPE_INTERNALISE_ERROR = 1205,
+  TPDF_TYPE_PRESET = 1206,
 } TpdfTypeNumber;
 
 /* The types that cross inside others alone. */
@@ -887,7 +1246,6 @@ typedef TpdfValue TpdfPathStep;
 typedef TpdfValue TpdfRemovalValue;
 typedef TpdfValue TpdfRemovedEntry;
 typedef TpdfValue TpdfRichTextFault;
-typedef TpdfValue TpdfTargetValue;
 typedef TpdfValue TpdfTreeWriteError;
 typedef TpdfValue TpdfCosError;
 typedef TpdfValue TpdfCosOpenError;
@@ -972,7 +1330,6 @@ typedef TpdfValue TpdfCff2Error;
 typedef TpdfValue TpdfHostRefusal;
 typedef TpdfValue TpdfPageDefect;
 typedef TpdfValue TpdfPageOrigin;
-typedef TpdfValue TpdfResourceName;
 typedef TpdfValue TpdfSvgReadWarning;
 typedef TpdfValue TpdfVariationError;
 typedef TpdfValue TpdfImageDefect;
@@ -1001,7 +1358,6 @@ typedef TpdfValue TpdfRelationship;
 typedef TpdfValue TpdfArticleError;
 typedef TpdfValue TpdfAttachment;
 typedef TpdfValue TpdfBead;
-typedef TpdfValue TpdfBorder;
 typedef TpdfValue TpdfBorderEffect;
 typedef TpdfValue TpdfChangeFormat;
 typedef TpdfValue TpdfChangeMark;
@@ -1013,7 +1369,6 @@ typedef TpdfValue TpdfContinuousCodec;
 typedef TpdfValue TpdfEditorLayerEntry;
 typedef TpdfValue TpdfEmbedWarning;
 typedef TpdfValue TpdfEmbeddedFont;
-typedef TpdfValue TpdfFileSpec;
 typedef TpdfValue TpdfIgnoredRegion;
 typedef TpdfValue TpdfImageOutcome;
 typedef TpdfValue TpdfImageRecoding;
@@ -1038,7 +1393,6 @@ typedef TpdfValue TpdfRepairError;
 typedef TpdfValue TpdfRichText;
 typedef TpdfValue TpdfSampleRefusal;
 typedef TpdfValue TpdfSpawnError;
-typedef TpdfValue TpdfSubsetOutcome;
 typedef TpdfValue TpdfSubsetted;
 typedef TpdfValue TpdfTurned;
 typedef TpdfValue TpdfType3Subsetted;
@@ -1143,7 +1497,7 @@ typedef TpdfValue TpdfThreeDSceneMetadata;
 typedef TpdfValue TpdfMotionUse;
 typedef TpdfValue TpdfPanel;
 typedef TpdfValue TpdfParent;
-typedef TpdfValue TpdfThreeDScenePlaced;
+typedef TpdfValue TpdfPlaced;
 typedef TpdfValue TpdfThreeDSceneProjection;
 typedef TpdfValue TpdfThreeDSceneShading;
 typedef TpdfValue TpdfSphere;
@@ -1155,7 +1509,6 @@ typedef TpdfValue TpdfThreeDSceneWarning;
 typedef TpdfValue TpdfWeight;
 typedef TpdfValue TpdfEmbedded;
 typedef TpdfValue TpdfThumbnailError;
-typedef TpdfValue TpdfContentOutcome;
 typedef TpdfValue TpdfExternalFile;
 typedef TpdfValue TpdfExternalRefusal;
 typedef TpdfValue TpdfInternalisedStream;
@@ -1163,7 +1516,130 @@ typedef TpdfValue TpdfKeptStream;
 typedef TpdfValue TpdfKeptStreamReason;
 typedef TpdfValue TpdfLeftExternal;
 typedef TpdfValue TpdfMinifiedStream;
-typedef TpdfValue TpdfStandard14Outcome;
+typedef TpdfValue TpdfAddFieldError;
+typedef TpdfValue TpdfAddFieldRejection;
+typedef TpdfValue TpdfAppendError;
+typedef TpdfValue TpdfFieldBorderStyle;
+typedef TpdfValue TpdfGlyph;
+typedef TpdfValue TpdfGlyphReading;
+typedef TpdfValue TpdfHtmlBoxError;
+typedef TpdfValue TpdfKeptAnnotation;
+typedef TpdfValue TpdfPaint;
+typedef TpdfValue TpdfPieceText;
+typedef TpdfValue TpdfPlacedGlyph;
+typedef TpdfValue TpdfRadioButtonValue;
+typedef TpdfValue TpdfSkippedWidget;
+typedef TpdfValue TpdfStandIn;
+typedef TpdfValue TpdfStandInAsked;
+typedef TpdfValue TpdfStatedGlyphs;
+typedef TpdfValue TpdfTextPiece;
+typedef TpdfValue TpdfBitmapRefusal;
+typedef TpdfValue TpdfCbdtRefusal;
+typedef TpdfValue TpdfColourText;
+typedef TpdfValue TpdfColourWarning;
+typedef TpdfValue TpdfColrRefusal;
+typedef TpdfValue TpdfColrWarning;
+typedef TpdfValue TpdfGzipError;
+typedef TpdfValue TpdfSbixRefusal;
+typedef TpdfValue TpdfStrikeChoice;
+typedef TpdfValue TpdfSvgGlyphRefusal;
+typedef TpdfValue TpdfSvgRefusal;
+typedef TpdfValue TpdfContentEdit;
+typedef TpdfValue TpdfContentStep;
+typedef TpdfValue TpdfContentFilterFilterError;
+typedef TpdfValue TpdfFilteredPart;
+typedef TpdfValue TpdfStepState;
+typedef TpdfValue TpdfToken;
+typedef TpdfValue TpdfActionTarget;
+typedef TpdfValue TpdfArtworkView;
+typedef TpdfValue TpdfAttachedBy;
+typedef TpdfValue TpdfAttachedTo;
+typedef TpdfValue TpdfBeadTarget;
+typedef TpdfValue TpdfCommandArgument;
+typedef TpdfValue TpdfEmbeddedStep;
+typedef TpdfValue TpdfLayerChange;
+typedef TpdfValue TpdfMovieTarget;
+typedef TpdfValue TpdfMovieTime;
+typedef TpdfValue TpdfNamedFile;
+typedef TpdfValue TpdfSubmitError;
+typedef TpdfValue TpdfThreadTarget;
+typedef TpdfValue TpdfExportError;
+typedef TpdfValue TpdfFormBatchImportDefect;
+typedef TpdfValue TpdfFormBatchImportError;
+typedef TpdfValue TpdfJoinError;
+typedef TpdfValue TpdfAddedPage;
+typedef TpdfValue TpdfButtonLooks;
+typedef TpdfValue TpdfButtonPageLooks;
+typedef TpdfValue TpdfExchangedAnnotation;
+typedef TpdfValue TpdfFdfRejection;
+typedef TpdfValue TpdfFieldData;
+typedef TpdfValue TpdfFormDataError;
+typedef TpdfValue TpdfFormDataWarning;
+typedef TpdfValue TpdfImportOutcome;
+typedef TpdfValue TpdfImportedAnnotation;
+typedef TpdfValue TpdfPageError;
+typedef TpdfValue TpdfPagePlace;
+typedef TpdfValue TpdfRefusedAnnotation;
+typedef TpdfValue TpdfUnfitEntry;
+typedef TpdfValue TpdfUnplacedPage;
+typedef TpdfValue TpdfCreatedField;
+typedef TpdfValue TpdfLayoutError;
+typedef TpdfValue TpdfNotStreamed;
+typedef TpdfValue TpdfAskedAnchor;
+typedef TpdfValue TpdfAskedColour;
+typedef TpdfValue TpdfAskedDuration;
+typedef TpdfValue TpdfAskedFit;
+typedef TpdfValue TpdfAskedFlag;
+typedef TpdfValue TpdfAskedMonitor;
+typedef TpdfValue TpdfAskedNumber;
+typedef TpdfValue TpdfAskedOffscreen;
+typedef TpdfValue TpdfAskedOffset;
+typedef TpdfValue TpdfAskedPart;
+typedef TpdfValue TpdfAskedPosition;
+typedef TpdfValue TpdfAskedResizing;
+typedef TpdfValue TpdfAskedSize;
+typedef TpdfValue TpdfAskedText;
+typedef TpdfValue TpdfAskedTexts;
+typedef TpdfValue TpdfAskedTimes;
+typedef TpdfValue TpdfAskedWindow;
+typedef TpdfValue TpdfChosenConfiguration;
+typedef TpdfValue TpdfChosenView;
+typedef TpdfValue TpdfCuePoint;
+typedef TpdfValue TpdfEventActions;
+typedef TpdfValue TpdfInstanceState;
+typedef TpdfValue TpdfMediaContent;
+typedef TpdfValue TpdfMediaOffset;
+typedef TpdfValue TpdfMediaSource;
+typedef TpdfValue TpdfMovie;
+typedef TpdfValue TpdfMovieAnnotation;
+typedef TpdfValue TpdfNamedRendition;
+typedef TpdfValue TpdfNonViable;
+typedef TpdfValue TpdfPlayDuration;
+typedef TpdfValue TpdfRichMediaAsset;
+typedef TpdfValue TpdfRichMediaInstance;
+typedef TpdfValue TpdfRichMediaKind;
+typedef TpdfValue TpdfRichMediaParameters;
+typedef TpdfValue TpdfScreen;
+typedef TpdfValue TpdfSoundError;
+typedef TpdfValue TpdfTextOrStream;
+typedef TpdfValue TpdfTextLeft;
+typedef TpdfValue TpdfPaginationError;
+typedef TpdfValue TpdfTokenError;
+typedef TpdfValue TpdfTokenProblem;
+typedef TpdfValue TpdfColourLeft;
+typedef TpdfValue TpdfMigrateError;
+typedef TpdfValue TpdfMigrated;
+typedef TpdfValue TpdfMigratedComment;
+typedef TpdfValue TpdfSummaryError;
+typedef TpdfValue TpdfRichTextWarning;
+typedef TpdfValue TpdfMisspelled;
+typedef TpdfValue TpdfSpellingPlace;
+typedef TpdfValue TpdfDataUrls;
+typedef TpdfValue TpdfTocError;
+typedef TpdfValue TpdfTrimLeft;
+typedef TpdfValue TpdfTextFontError;
+typedef TpdfValue TpdfCarrier;
+typedef TpdfValue TpdfWatermarkError;
 
 /* ---- BuildInfo.
  * What this build is and what it can do. */
@@ -2360,16 +2836,16 @@ static inline TpdfDestKindValue *tpdf_dest_kind_value_new_fit_bv(int has_left, d
 /* ---- Destination.
  * Where a link or outline entry goes. */
 
-typedef enum TpdfDestinationValueKind {
+typedef enum TpdfDestinationValueArm {
   /* A page in this document, with a view. */
   TPDF_DESTINATION_VALUE_EXPLICIT = 0,
   /* A name to look up in `/Names /Dests` or the legacy `/Dests` dictionary. */
   TPDF_DESTINATION_VALUE_NAMED = 1,
   /* A URI. Never a named destination, however much it may look like one. */
   TPDF_DESTINATION_VALUE_URI = 2,
-} TpdfDestinationValueKind;
+} TpdfDestinationValueArm;
 
-static inline TpdfDestinationValueKind tpdf_destination_value_kind(const TpdfDestinationValue *of) { return (TpdfDestinationValueKind)tpdf_value_arm(of); }
+static inline TpdfDestinationValueArm tpdf_destination_value_kind(const TpdfDestinationValue *of) { return (TpdfDestinationValueArm)tpdf_value_arm(of); }
 
 /* Zero-based page index, when the page reference could be resolved. */
 static inline int tpdf_destination_value_explicit_page_index(const TpdfDestinationValue *of, uint32_t *out) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_DESTINATION_VALUE_EXPLICIT ? tpdf_value_at(of, 0) : NULL); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
@@ -3063,7 +3539,7 @@ static inline TpdfScriptPolicy *tpdf_script_policy_new(uint32_t value) {
 /* ---- Target.
  * Where a link annotation or an outline entry goes. */
 
-typedef enum TpdfTargetValueKind {
+typedef enum TpdfTargetValueArm {
   /* A page in this document, positioned as `view` says (12.3.2.2). */
   TPDF_TARGET_VALUE_PAGE = 0,
   /* A URI, written as the `/URI` action of 12.6.4.7, or an IRI, written as the URI it stands for: RFC 3987 3.1 maps `https://b\u{fc}cher.example/` to `https://b%C3%BCcher.example/`. `crate::dest::uri_of` is the mapping, and says what is refused. */
@@ -3072,9 +3548,9 @@ typedef enum TpdfTargetValueKind {
   TPDF_TARGET_VALUE_NAMED = 2,
   /* A place that is said later (`DocumentBuilder::place_ahead`), written as the `Target::Page` that it is said to be. */
   TPDF_TARGET_VALUE_PLACE = 3,
-} TpdfTargetValueKind;
+} TpdfTargetValueArm;
 
-static inline TpdfTargetValueKind tpdf_target_value_kind(const TpdfTargetValue *of) { return (TpdfTargetValueKind)tpdf_value_arm(of); }
+static inline TpdfTargetValueArm tpdf_target_value_kind(const TpdfTargetValue *of) { return (TpdfTargetValueArm)tpdf_value_arm(of); }
 
 /* Zero-based page index. */
 static inline uint32_t tpdf_target_value_page_index(const TpdfTargetValue *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TARGET_VALUE_PAGE ? tpdf_value_at(of, 0) : NULL)); }
@@ -17872,7 +18348,7 @@ static inline void tpdf_annotation_set_rect(TpdfAnnotation *of, TpdfValue *rect)
 static inline void tpdf_annotation_set_turned(TpdfAnnotation *of, TpdfTurned *turned) { tpdf_value_set(of, 3, turned); }
 static inline void tpdf_annotation_set_contents(TpdfAnnotation *of, const char *contents) { tpdf_value_set(of, 4, (contents ? tpdf_value_new_text(contents, strlen(contents)) : NULL)); }
 static inline void tpdf_annotation_set_title(TpdfAnnotation *of, const char *title) { tpdf_value_set(of, 5, (title ? tpdf_value_new_text(title, strlen(title)) : NULL)); }
-static inline void tpdf_annotation_set_modified(TpdfAnnotation *of, const char *modified) { tpdf_value_set(of, 6, (modified ? tpdf_value_new_text(modified, strlen(modified)) : NULL)); }
+static inline void tpdf_annotation_set_modified_value(TpdfAnnotation *of, const char *modified) { tpdf_value_set(of, 6, (modified ? tpdf_value_new_text(modified, strlen(modified)) : NULL)); }
 static inline void tpdf_annotation_set_modified_date(TpdfAnnotation *of, TpdfDateValue *modified_date) { tpdf_value_set(of, 7, modified_date); }
 static inline void tpdf_annotation_set_flags(TpdfAnnotation *of, TpdfAnnotationFlags *flags) { tpdf_value_set(of, 8, flags); }
 static inline void tpdf_annotation_set_popup(TpdfAnnotation *of, TpdfObjRef *popup) { tpdf_value_set(of, 9, popup); }
@@ -17892,7 +18368,7 @@ static inline void tpdf_annotation_set_associated_files(TpdfAnnotation *of, Tpdf
 static inline void tpdf_annotation_set_struct_parent(TpdfAnnotation *of, int has_struct_parent, int64_t struct_parent) { tpdf_value_set(of, 23, (has_struct_parent ? tpdf_value_new_int(struct_parent) : NULL)); }
 static inline void tpdf_annotation_set_rich_text(TpdfAnnotation *of, TpdfRichText *rich_text) { tpdf_value_set(of, 24, rich_text); }
 static inline void tpdf_annotation_set_subject(TpdfAnnotation *of, const char *subject) { tpdf_value_set(of, 25, (subject ? tpdf_value_new_text(subject, strlen(subject)) : NULL)); }
-static inline void tpdf_annotation_set_created(TpdfAnnotation *of, const char *created) { tpdf_value_set(of, 26, (created ? tpdf_value_new_text(created, strlen(created)) : NULL)); }
+static inline void tpdf_annotation_set_created_value(TpdfAnnotation *of, const char *created) { tpdf_value_set(of, 26, (created ? tpdf_value_new_text(created, strlen(created)) : NULL)); }
 static inline void tpdf_annotation_set_created_date(TpdfAnnotation *of, TpdfDateValue *created_date) { tpdf_value_set(of, 27, created_date); }
 static inline void tpdf_annotation_set_in_reply_to(TpdfAnnotation *of, TpdfObjRef *in_reply_to) { tpdf_value_set(of, 28, in_reply_to); }
 static inline void tpdf_annotation_set_reply_type(TpdfAnnotation *of, const char *reply_type) { tpdf_value_set(of, 29, (reply_type ? tpdf_value_new_text(reply_type, strlen(reply_type)) : NULL)); }
@@ -28954,28 +29430,28 @@ static inline void tpdf_three_d_scene_part_set_original(TpdfThreeDScenePart *of,
  * A model where it stands in the world. */
 
 /* The node that shows it. One that stands in the world more than once has an entry for each time. */
-static inline const TpdfThreeDSceneName *tpdf_three_d_scene_placed_node(const TpdfThreeDScenePlaced *of) { return tpdf_value_at(of, 0); }
+static inline const TpdfThreeDSceneName *tpdf_placed_node(const TpdfPlaced *of) { return tpdf_value_at(of, 0); }
 
-static inline const TpdfThreeDSceneShown *tpdf_three_d_scene_placed_shown(const TpdfThreeDScenePlaced *of) { return tpdf_value_at(of, 1); }
+static inline const TpdfThreeDSceneShown *tpdf_placed_shown(const TpdfPlaced *of) { return tpdf_value_at(of, 1); }
 
 /* Takes a place of the mesh's to the world's, as `Matrix` does. */
-static inline const TpdfValue *tpdf_three_d_scene_placed_to_world(const TpdfThreeDScenePlaced *of) { return tpdf_value_at(of, 2); }
+static inline const TpdfValue *tpdf_placed_to_world(const TpdfPlaced *of) { return tpdf_value_at(of, 2); }
 
 /* The triangles, points or lines, the same ones wherever the model is shown at the same resolution; or why there are none. */
-static inline const TpdfValue *tpdf_three_d_scene_placed_mesh(const TpdfThreeDScenePlaced *of) { return tpdf_value_at(of, 3); }
+static inline const TpdfValue *tpdf_placed_mesh(const TpdfPlaced *of) { return tpdf_value_at(of, 3); }
 
-static inline TpdfThreeDScenePlaced *tpdf_three_d_scene_placed_new(TpdfThreeDSceneName *node, TpdfThreeDSceneShown *shown, TpdfValue *to_world, TpdfValue *mesh) {
-  TpdfThreeDScenePlaced *of = tpdf_value_new_record(796, 0);
+static inline TpdfPlaced *tpdf_placed_new(TpdfThreeDSceneName *node, TpdfThreeDSceneShown *shown, TpdfValue *to_world, TpdfValue *mesh) {
+  TpdfPlaced *of = tpdf_value_new_record(796, 0);
   tpdf_value_push(of, node);
   tpdf_value_push(of, shown);
   tpdf_value_push(of, to_world);
   tpdf_value_push(of, mesh);
   return of;
 }
-static inline void tpdf_three_d_scene_placed_set_node(TpdfThreeDScenePlaced *of, TpdfThreeDSceneName *node) { tpdf_value_set(of, 0, node); }
-static inline void tpdf_three_d_scene_placed_set_shown(TpdfThreeDScenePlaced *of, TpdfThreeDSceneShown *shown) { tpdf_value_set(of, 1, shown); }
-static inline void tpdf_three_d_scene_placed_set_to_world(TpdfThreeDScenePlaced *of, TpdfValue *to_world) { tpdf_value_set(of, 2, to_world); }
-static inline void tpdf_three_d_scene_placed_set_mesh(TpdfThreeDScenePlaced *of, TpdfValue *mesh) { tpdf_value_set(of, 3, mesh); }
+static inline void tpdf_placed_set_node(TpdfPlaced *of, TpdfThreeDSceneName *node) { tpdf_value_set(of, 0, node); }
+static inline void tpdf_placed_set_shown(TpdfPlaced *of, TpdfThreeDSceneShown *shown) { tpdf_value_set(of, 1, shown); }
+static inline void tpdf_placed_set_to_world(TpdfPlaced *of, TpdfValue *to_world) { tpdf_value_set(of, 2, to_world); }
+static inline void tpdf_placed_set_mesh(TpdfPlaced *of, TpdfValue *mesh) { tpdf_value_set(of, 3, mesh); }
 
 /* ---- three_d::scene::Placement.
  * Every model of a scene where it stands. */
@@ -30229,6 +30705,9831 @@ typedef enum TpdfType1ProgramsKind {
   /* Each Type 1 program the font pass cuts is rewritten as a CFF — `/FontFile3 /Subtype /Type1C`, `/Length1` to `/Length3` dropped — by `tinker_pdf_font::type1_to_cff`, and cut by the CFF subsetter, where every code the pages show through its fonts reaches the glyph it drew through a CFF program's route as well. One that cannot be converted so is cut as a Type 1 program and named in `SubsetReport::unconverted`; under `FontPolicy::Keep` nothing is converted, since every program is written through as it arrived. */
   TPDF_TYPE1_PROGRAMS_CONVERT = 1,
 } TpdfType1ProgramsKind;
+
+/* ---- Action.
+ * What an annotation or outline entry does (12.6.4, 12.7.5). */
+
+typedef enum TpdfPdfActionKind {
+  /* `/GoTo`: a destination in this document. */
+  TPDF_PDF_ACTION_GO_TO = 0,
+  /* `/GoToR`: a destination in another file. */
+  TPDF_PDF_ACTION_GO_TO_R = 1,
+  /* `/URI`. */
+  TPDF_PDF_ACTION_URI = 2,
+  /* `/Named`: a viewer command such as `NextPage`. */
+  TPDF_PDF_ACTION_NAMED = 3,
+  /* `/Launch`: **reported, never executed.** Running a program because a document asked is not a service this engine provides. */
+  TPDF_PDF_ACTION_LAUNCH = 4,
+  /* `/GoToE`: a destination in a file that is embedded in this one, or in one that this is embedded in, or in another file altogether (12.6.4.4). */
+  TPDF_PDF_ACTION_GO_TO_E = 5,
+  /* `/GoToDp`: a part of this document (ISO 32000-2, 12.6.4.5). */
+  TPDF_PDF_ACTION_GO_TO_DP = 6,
+  /* `/Thread`: a bead of an article (12.6.4.6). */
+  TPDF_PDF_ACTION_THREAD = 7,
+  /* `/Sound`: a sound is played (12.6.4.8). */
+  TPDF_PDF_ACTION_SOUND = 8,
+  /* `/Movie`: a movie is played, or one that is playing is stopped (12.6.4.9). */
+  TPDF_PDF_ACTION_MOVIE = 9,
+  /* `/Hide`: annotations are hidden, or shown again (12.6.4.10). */
+  TPDF_PDF_ACTION_HIDE = 10,
+  /* `/SetOCGState`: layers are shown and hidden (12.6.4.12). */
+  TPDF_PDF_ACTION_SET_OCG_STATE = 11,
+  /* `/Rendition`: media are played (12.6.4.13). */
+  TPDF_PDF_ACTION_RENDITION = 12,
+  /* `/Trans`: what the actions before it changed comes to the screen by a transition (12.6.4.14). */
+  TPDF_PDF_ACTION_TRANS = 13,
+  /* `/GoTo3DView`: an artwork is seen in another view (12.6.4.15). */
+  TPDF_PDF_ACTION_GO_TO3D_VIEW = 14,
+  /* `/JavaScript`: a script (12.6.4.16), empty where none can be read. */
+  TPDF_PDF_ACTION_JAVA_SCRIPT = 15,
+  /* `/SubmitForm`: the data of the form are sent (12.7.5.2). */
+  TPDF_PDF_ACTION_SUBMIT_FORM = 16,
+  /* `/ResetForm`: fields take their defaults (12.7.5.3). */
+  TPDF_PDF_ACTION_RESET_FORM = 17,
+  /* `/ImportData`: fields take the values that a file of forms data has (12.7.5.4). */
+  TPDF_PDF_ACTION_IMPORT_DATA = 18,
+  /* `/RichMediaExecute`: a command to a rich media annotation (ISO 32000-2, 12.6.4.18). */
+  TPDF_PDF_ACTION_RICH_MEDIA_EXECUTE = 19,
+  /* Any other action type, preserved rather than discarded so a caller can decide what to do with it; and one of those above that cannot be performed as it says, or that there was no room to read (`WarningKind::ActionsTruncated`). */
+  TPDF_PDF_ACTION_OTHER = 20,
+} TpdfPdfActionKind;
+
+static inline TpdfPdfActionKind tpdf_pdf_action_kind(const TpdfPdfAction *of) { return (TpdfPdfActionKind)tpdf_value_arm(of); }
+
+/* `/GoTo`: a destination in this document. */
+static inline const TpdfDestinationValue *tpdf_pdf_action_go_to_value(const TpdfPdfAction *of) { return (tpdf_value_arm(of) == TPDF_PDF_ACTION_GO_TO ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPdfAction *tpdf_pdf_action_new_go_to(TpdfDestinationValue *value) {
+  TpdfPdfAction *of = tpdf_value_new_record(848, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The target file, as the file specification gave it: the bytes of its `/F`, or of the first other key it has a name under. */
+static inline const uint8_t *tpdf_pdf_action_go_to_r_file(const TpdfPdfAction *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_PDF_ACTION_GO_TO_R ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* The destination within that file. */
+static inline const TpdfDestinationValue *tpdf_pdf_action_go_to_r_dest(const TpdfPdfAction *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_PDF_ACTION_GO_TO_R ? tpdf_value_at(of, 1) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfPdfAction *tpdf_pdf_action_new_go_to_r(const uint8_t *file, size_t file_len, TpdfDestinationValue *dest) {
+  TpdfPdfAction *of = tpdf_value_new_record(848, 1);
+  tpdf_value_push(of, (file ? tpdf_value_new_bytes(file, file_len) : NULL));
+  tpdf_value_push(of, dest);
+  return of;
+}
+
+/* `/URI`. */
+static inline const uint8_t *tpdf_pdf_action_uri_value(const TpdfPdfAction *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_PDF_ACTION_URI ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfPdfAction *tpdf_pdf_action_new_uri(const uint8_t *value, size_t value_len) {
+  TpdfPdfAction *of = tpdf_value_new_record(848, 2);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+/* `/Named`: a viewer command such as `NextPage`. */
+static inline const uint8_t *tpdf_pdf_action_named_value(const TpdfPdfAction *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_PDF_ACTION_NAMED ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfPdfAction *tpdf_pdf_action_new_named(const uint8_t *value, size_t value_len) {
+  TpdfPdfAction *of = tpdf_value_new_record(848, 3);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+/* The file the document wanted opened. */
+static inline const uint8_t *tpdf_pdf_action_launch_file(const TpdfPdfAction *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_PDF_ACTION_LAUNCH ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfPdfAction *tpdf_pdf_action_new_launch(const uint8_t *file, size_t file_len) {
+  TpdfPdfAction *of = tpdf_value_new_record(848, 4);
+  tpdf_value_push(of, (file ? tpdf_value_new_bytes(file, file_len) : NULL));
+  return of;
+}
+
+/* The file that the way there begins in, or `None` for this one. */
+static inline const TpdfNamedFile *tpdf_pdf_action_go_to_e_file(const TpdfPdfAction *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_PDF_ACTION_GO_TO_E ? tpdf_value_at(of, 0) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The destination within the file it leads to. */
+static inline const TpdfDestinationValue *tpdf_pdf_action_go_to_e_dest(const TpdfPdfAction *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_PDF_ACTION_GO_TO_E ? tpdf_value_at(of, 1) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* Whether that opens in a window of its own; `None` leaves it to the host. */
+static inline int tpdf_pdf_action_go_to_e_new_window(const TpdfPdfAction *of, int *out) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_PDF_ACTION_GO_TO_E ? tpdf_value_at(of, 2) : NULL); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_bool(found); return 1; }
+
+/* The way, from file to file; the first is the last where there is no step. */
+static inline const TpdfValue *tpdf_pdf_action_go_to_e_path(const TpdfPdfAction *of) { return (tpdf_value_arm(of) == TPDF_PDF_ACTION_GO_TO_E ? tpdf_value_at(of, 3) : NULL); }
+
+static inline TpdfPdfAction *tpdf_pdf_action_new_go_to_e(TpdfNamedFile *file, TpdfDestinationValue *dest, int has_new_window, int new_window, TpdfValue *path) {
+  TpdfPdfAction *of = tpdf_value_new_record(848, 5);
+  tpdf_value_push(of, file);
+  tpdf_value_push(of, dest);
+  tpdf_value_push(of, (has_new_window ? tpdf_value_new_bool(new_window) : NULL));
+  tpdf_value_push(of, path);
+  return of;
+}
+
+/* Its document part dictionary. */
+static inline const TpdfObjRef *tpdf_pdf_action_go_to_dp_part(const TpdfPdfAction *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_PDF_ACTION_GO_TO_DP ? tpdf_value_at(of, 0) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfPdfAction *tpdf_pdf_action_new_go_to_dp(TpdfObjRef *part) {
+  TpdfPdfAction *of = tpdf_value_new_record(848, 6);
+  tpdf_value_push(of, part);
+  return of;
+}
+
+/* The file that has the article, or `None` for this one. */
+static inline const TpdfNamedFile *tpdf_pdf_action_thread_file(const TpdfPdfAction *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_PDF_ACTION_THREAD ? tpdf_value_at(of, 0) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The article. */
+static inline const TpdfThreadTarget *tpdf_pdf_action_thread_thread(const TpdfPdfAction *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_PDF_ACTION_THREAD ? tpdf_value_at(of, 1) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The bead of it, or `None` for its first. */
+static inline const TpdfBeadTarget *tpdf_pdf_action_thread_bead(const TpdfPdfAction *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_PDF_ACTION_THREAD ? tpdf_value_at(of, 2) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfPdfAction *tpdf_pdf_action_new_thread(TpdfNamedFile *file, TpdfThreadTarget *thread, TpdfBeadTarget *bead) {
+  TpdfPdfAction *of = tpdf_value_new_record(848, 7);
+  tpdf_value_push(of, file);
+  tpdf_value_push(of, thread);
+  tpdf_value_push(of, bead);
+  return of;
+}
+
+/* The sound object (13.3). */
+static inline const TpdfObjRef *tpdf_pdf_action_sound_sound(const TpdfPdfAction *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_PDF_ACTION_SOUND ? tpdf_value_at(of, 0) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* How loud, from -1 to 1. */
+static inline double tpdf_pdf_action_sound_volume(const TpdfPdfAction *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_PDF_ACTION_SOUND ? tpdf_value_at(of, 1) : NULL)); }
+
+/* Whether nothing else is done until it is over, which counts only for one that is not said to repeat or not to. */
+static inline int tpdf_pdf_action_sound_synchronous(const TpdfPdfAction *of) { return (int)tpdf_value_bool((tpdf_value_arm(of) == TPDF_PDF_ACTION_SOUND ? tpdf_value_at(of, 2) : NULL)); }
+
+/* Whether it goes on until it is stopped. */
+static inline int tpdf_pdf_action_sound_repeat(const TpdfPdfAction *of) { return (int)tpdf_value_bool((tpdf_value_arm(of) == TPDF_PDF_ACTION_SOUND ? tpdf_value_at(of, 3) : NULL)); }
+
+/* Whether what is playing goes on beside it, and is not stopped for it. */
+static inline int tpdf_pdf_action_sound_mix(const TpdfPdfAction *of) { return (int)tpdf_value_bool((tpdf_value_arm(of) == TPDF_PDF_ACTION_SOUND ? tpdf_value_at(of, 4) : NULL)); }
+
+static inline TpdfPdfAction *tpdf_pdf_action_new_sound(TpdfObjRef *sound, double volume, int synchronous, int repeat, int mix) {
+  TpdfPdfAction *of = tpdf_value_new_record(848, 8);
+  tpdf_value_push(of, sound);
+  tpdf_value_push(of, tpdf_value_new_real(volume));
+  tpdf_value_push(of, tpdf_value_new_bool(synchronous));
+  tpdf_value_push(of, tpdf_value_new_bool(repeat));
+  tpdf_value_push(of, tpdf_value_new_bool(mix));
+  return of;
+}
+
+/* `/Movie`: a movie is played, or one that is playing is stopped (12.6.4.9). */
+static inline const TpdfMovieAction *tpdf_pdf_action_movie_value(const TpdfPdfAction *of) { return (tpdf_value_arm(of) == TPDF_PDF_ACTION_MOVIE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPdfAction *tpdf_pdf_action_new_movie(TpdfMovieAction *value) {
+  TpdfPdfAction *of = tpdf_value_new_record(848, 9);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The annotations, or the fields whose widgets they are. */
+static inline const TpdfValue *tpdf_pdf_action_hide_targets(const TpdfPdfAction *of) { return (tpdf_value_arm(of) == TPDF_PDF_ACTION_HIDE ? tpdf_value_at(of, 0) : NULL); }
+
+/* Whether they are hidden. */
+static inline int tpdf_pdf_action_hide_hide(const TpdfPdfAction *of) { return (int)tpdf_value_bool((tpdf_value_arm(of) == TPDF_PDF_ACTION_HIDE ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfPdfAction *tpdf_pdf_action_new_hide(TpdfValue *targets, int hide) {
+  TpdfPdfAction *of = tpdf_value_new_record(848, 10);
+  tpdf_value_push(of, targets);
+  tpdf_value_push(of, tpdf_value_new_bool(hide));
+  return of;
+}
+
+/* What becomes of which, one after the other: a group may be there more than once. */
+static inline const TpdfValue *tpdf_pdf_action_set_ocg_state_changes(const TpdfPdfAction *of) { return (tpdf_value_arm(of) == TPDF_PDF_ACTION_SET_OCG_STATE ? tpdf_value_at(of, 0) : NULL); }
+
+/* Whether one that is shown hides the others of a group of which one is shown at a time. */
+static inline int tpdf_pdf_action_set_ocg_state_preserve_radio(const TpdfPdfAction *of) { return (int)tpdf_value_bool((tpdf_value_arm(of) == TPDF_PDF_ACTION_SET_OCG_STATE ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfPdfAction *tpdf_pdf_action_new_set_ocg_state(TpdfValue *changes, int preserve_radio) {
+  TpdfPdfAction *of = tpdf_value_new_record(848, 11);
+  tpdf_value_push(of, changes);
+  tpdf_value_push(of, tpdf_value_new_bool(preserve_radio));
+  return of;
+}
+
+/* `/Rendition`: media are played (12.6.4.13). */
+static inline const TpdfRenditionAction *tpdf_pdf_action_rendition_value(const TpdfPdfAction *of) { return (tpdf_value_arm(of) == TPDF_PDF_ACTION_RENDITION ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPdfAction *tpdf_pdf_action_new_rendition(TpdfRenditionAction *value) {
+  TpdfPdfAction *of = tpdf_value_new_record(848, 12);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* `/Trans`: what the actions before it changed comes to the screen by a transition (12.6.4.14). */
+static inline const TpdfPageTransition *tpdf_pdf_action_trans_value(const TpdfPdfAction *of) { return (tpdf_value_arm(of) == TPDF_PDF_ACTION_TRANS ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPdfAction *tpdf_pdf_action_new_trans(TpdfPageTransition *value) {
+  TpdfPdfAction *of = tpdf_value_new_record(848, 13);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The 3D annotation. */
+static inline const TpdfObjRef *tpdf_pdf_action_go_to3d_view_annotation(const TpdfPdfAction *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_PDF_ACTION_GO_TO3D_VIEW ? tpdf_value_at(of, 0) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The view. */
+static inline const TpdfArtworkView *tpdf_pdf_action_go_to3d_view_view(const TpdfPdfAction *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_PDF_ACTION_GO_TO3D_VIEW ? tpdf_value_at(of, 1) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfPdfAction *tpdf_pdf_action_new_go_to3d_view(TpdfObjRef *annotation, TpdfArtworkView *view) {
+  TpdfPdfAction *of = tpdf_value_new_record(848, 14);
+  tpdf_value_push(of, annotation);
+  tpdf_value_push(of, view);
+  return of;
+}
+
+/* `/JavaScript`: a script (12.6.4.16), empty where none can be read. */
+static inline const TpdfScript *tpdf_pdf_action_java_script_value(const TpdfPdfAction *of) { return (tpdf_value_arm(of) == TPDF_PDF_ACTION_JAVA_SCRIPT ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPdfAction *tpdf_pdf_action_new_java_script(TpdfScript *value) {
+  TpdfPdfAction *of = tpdf_value_new_record(848, 15);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* `/SubmitForm`: the data of the form are sent (12.7.5.2). */
+static inline const TpdfSubmitForm *tpdf_pdf_action_submit_form_value(const TpdfPdfAction *of) { return (tpdf_value_arm(of) == TPDF_PDF_ACTION_SUBMIT_FORM ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPdfAction *tpdf_pdf_action_new_submit_form(TpdfSubmitForm *value) {
+  TpdfPdfAction *of = tpdf_value_new_record(848, 16);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* `/ResetForm`: fields take their defaults (12.7.5.3). */
+static inline const TpdfFieldSelection *tpdf_pdf_action_reset_form_value(const TpdfPdfAction *of) { return (tpdf_value_arm(of) == TPDF_PDF_ACTION_RESET_FORM ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPdfAction *tpdf_pdf_action_new_reset_form(TpdfFieldSelection *value) {
+  TpdfPdfAction *of = tpdf_value_new_record(848, 17);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The file. */
+static inline const TpdfNamedFile *tpdf_pdf_action_import_data_file(const TpdfPdfAction *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_PDF_ACTION_IMPORT_DATA ? tpdf_value_at(of, 0) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfPdfAction *tpdf_pdf_action_new_import_data(TpdfNamedFile *file) {
+  TpdfPdfAction *of = tpdf_value_new_record(848, 18);
+  tpdf_value_push(of, file);
+  return of;
+}
+
+/* The annotation. */
+static inline const TpdfObjRef *tpdf_pdf_action_rich_media_execute_annotation(const TpdfPdfAction *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_PDF_ACTION_RICH_MEDIA_EXECUTE ? tpdf_value_at(of, 0) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* Which instance of its media is told, or `None` for the active one. */
+static inline const TpdfObjRef *tpdf_pdf_action_rich_media_execute_instance(const TpdfPdfAction *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_PDF_ACTION_RICH_MEDIA_EXECUTE ? tpdf_value_at(of, 1) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The command. */
+static inline const char *tpdf_pdf_action_rich_media_execute_command(const TpdfPdfAction *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_PDF_ACTION_RICH_MEDIA_EXECUTE ? tpdf_value_at(of, 2) : NULL), len); }
+
+/* What it is given. */
+static inline const TpdfValue *tpdf_pdf_action_rich_media_execute_arguments(const TpdfPdfAction *of) { return (tpdf_value_arm(of) == TPDF_PDF_ACTION_RICH_MEDIA_EXECUTE ? tpdf_value_at(of, 3) : NULL); }
+
+static inline TpdfPdfAction *tpdf_pdf_action_new_rich_media_execute(TpdfObjRef *annotation, TpdfObjRef *instance, const char *command, TpdfValue *arguments) {
+  TpdfPdfAction *of = tpdf_value_new_record(848, 19);
+  tpdf_value_push(of, annotation);
+  tpdf_value_push(of, instance);
+  tpdf_value_push(of, tpdf_value_new_text(command, strlen(command)));
+  tpdf_value_push(of, arguments);
+  return of;
+}
+
+/* The action's `/S` subtype. */
+static inline const uint8_t *tpdf_pdf_action_other_subtype(const TpdfPdfAction *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_PDF_ACTION_OTHER ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfPdfAction *tpdf_pdf_action_new_other(const uint8_t *subtype, size_t subtype_len) {
+  TpdfPdfAction *of = tpdf_value_new_record(848, 20);
+  tpdf_value_push(of, tpdf_value_new_bytes(subtype, subtype_len));
+  return of;
+}
+
+/* ---- AddFieldError.
+ * Why `DocumentEditor::add_field` created nothing. */
+
+typedef enum TpdfAddFieldErrorKind {
+  /* The name is empty, or one of its partial names is — a leading, trailing or doubled period (12.7.3.2). */
+  TPDF_ADD_FIELD_ERROR_NAME_MALFORMED = 0,
+  /* A field of that fully qualified name exists already, or a group of them; two fields answering to one name are one field a filler cannot address. */
+  TPDF_ADD_FIELD_ERROR_NAME_TAKEN = 1,
+  /* A field on the way down the name is a terminal field, which has widgets rather than kids (12.7.3.1). */
+  TPDF_ADD_FIELD_ERROR_ANCESTOR_IS_TERMINAL = 2,
+  /* There is no page at that index. */
+  TPDF_ADD_FIELD_ERROR_NO_SUCH_PAGE = 3,
+  /* A rectangle with no area, or with a coordinate that is not a number: 12.5.2 Table 164 requires a real box to draw in. */
+  TPDF_ADD_FIELD_ERROR_RECT_UNUSABLE = 4,
+  /* A button's export value is empty, is `Off`, repeats another button's, or cannot be a name (7.3.5: no NUL byte, and Annex C's 127 bytes). */
+  TPDF_ADD_FIELD_ERROR_EXPORT_UNUSABLE = 5,
+  /* A radio group with no buttons. */
+  TPDF_ADD_FIELD_ERROR_NO_BUTTONS = 6,
+  /* An initial value the field would refuse from a user: longer than `/MaxLen`, not among a list's options, or not one of the radio group's export values. */
+  TPDF_ADD_FIELD_ERROR_VALUE_REFUSED = 7,
+  /* An option that is to start selected or be shown first and that a list box does not have, or several to start selected in one that takes one. */
+  TPDF_ADD_FIELD_ERROR_SELECTION_UNUSABLE = 8,
+  /* Flags that contradict the kind: one of the four bits the kind decides, Edit on a list box, or Comb on a text field that has no greatest length or is multiline, a password or a file's name (12.7.4.3 Table 228). */
+  TPDF_ADD_FIELD_ERROR_FLAGS_CONTRADICT_KIND = 9,
+  /* A font size that is negative or not a number. */
+  TPDF_ADD_FIELD_ERROR_FONT_SIZE_UNUSABLE = 10,
+  /* A colour that is not one, three or four numbers from zero to one. */
+  TPDF_ADD_FIELD_ERROR_COLOUR_UNUSABLE = 11,
+  /* A border with a width that is negative or not a number, or with dashes that are none, or negative, or all of no length (8.4.3.6). */
+  TPDF_ADD_FIELD_ERROR_BORDER_UNUSABLE = 12,
+  /* A look that is turned by what is not 0, 90, 180 or 270 degrees (12.5.6.19 Table 189). */
+  TPDF_ADD_FIELD_ERROR_ROTATION_UNUSABLE = 13,
+  /* A push button's icon that is no form XObject with a box of some size, and no image XObject. */
+  TPDF_ADD_FIELD_ERROR_ICON_UNUSABLE = 14,
+  /* The document has no catalog to hang a form on. */
+  TPDF_ADD_FIELD_ERROR_NO_CATALOG = 15,
+} TpdfAddFieldErrorKind;
+
+static inline TpdfAddFieldErrorKind tpdf_add_field_error_kind(const TpdfAddFieldError *of) { return (TpdfAddFieldErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfAddFieldError *tpdf_add_field_error_new_name_malformed(void) {
+  TpdfAddFieldError *of = tpdf_value_new_record(849, 0);
+  return of;
+}
+
+/* A field of that fully qualified name exists already, or a group of them; two fields answering to one name are one field a filler cannot address. */
+static inline const char *tpdf_add_field_error_name_taken_value(const TpdfAddFieldError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ADD_FIELD_ERROR_NAME_TAKEN ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfAddFieldError *tpdf_add_field_error_new_name_taken(const char *value) {
+  TpdfAddFieldError *of = tpdf_value_new_record(849, 1);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* A field on the way down the name is a terminal field, which has widgets rather than kids (12.7.3.1). */
+static inline const char *tpdf_add_field_error_ancestor_is_terminal_value(const TpdfAddFieldError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ADD_FIELD_ERROR_ANCESTOR_IS_TERMINAL ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfAddFieldError *tpdf_add_field_error_new_ancestor_is_terminal(const char *value) {
+  TpdfAddFieldError *of = tpdf_value_new_record(849, 2);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* There is no page at that index. */
+static inline uint32_t tpdf_add_field_error_no_such_page_value(const TpdfAddFieldError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ADD_FIELD_ERROR_NO_SUCH_PAGE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfAddFieldError *tpdf_add_field_error_new_no_such_page(uint32_t value) {
+  TpdfAddFieldError *of = tpdf_value_new_record(849, 3);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+static inline TpdfAddFieldError *tpdf_add_field_error_new_rect_unusable(void) {
+  TpdfAddFieldError *of = tpdf_value_new_record(849, 4);
+  return of;
+}
+
+/* A button's export value is empty, is `Off`, repeats another button's, or cannot be a name (7.3.5: no NUL byte, and Annex C's 127 bytes). */
+static inline const char *tpdf_add_field_error_export_unusable_value(const TpdfAddFieldError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ADD_FIELD_ERROR_EXPORT_UNUSABLE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfAddFieldError *tpdf_add_field_error_new_export_unusable(const char *value) {
+  TpdfAddFieldError *of = tpdf_value_new_record(849, 5);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+static inline TpdfAddFieldError *tpdf_add_field_error_new_no_buttons(void) {
+  TpdfAddFieldError *of = tpdf_value_new_record(849, 6);
+  return of;
+}
+
+static inline TpdfAddFieldError *tpdf_add_field_error_new_value_refused(void) {
+  TpdfAddFieldError *of = tpdf_value_new_record(849, 7);
+  return of;
+}
+
+static inline TpdfAddFieldError *tpdf_add_field_error_new_selection_unusable(void) {
+  TpdfAddFieldError *of = tpdf_value_new_record(849, 8);
+  return of;
+}
+
+static inline TpdfAddFieldError *tpdf_add_field_error_new_flags_contradict_kind(void) {
+  TpdfAddFieldError *of = tpdf_value_new_record(849, 9);
+  return of;
+}
+
+static inline TpdfAddFieldError *tpdf_add_field_error_new_font_size_unusable(void) {
+  TpdfAddFieldError *of = tpdf_value_new_record(849, 10);
+  return of;
+}
+
+static inline TpdfAddFieldError *tpdf_add_field_error_new_colour_unusable(void) {
+  TpdfAddFieldError *of = tpdf_value_new_record(849, 11);
+  return of;
+}
+
+static inline TpdfAddFieldError *tpdf_add_field_error_new_border_unusable(void) {
+  TpdfAddFieldError *of = tpdf_value_new_record(849, 12);
+  return of;
+}
+
+static inline TpdfAddFieldError *tpdf_add_field_error_new_rotation_unusable(void) {
+  TpdfAddFieldError *of = tpdf_value_new_record(849, 13);
+  return of;
+}
+
+/* A push button's icon that is no form XObject with a box of some size, and no image XObject. */
+static inline const TpdfObjRef *tpdf_add_field_error_icon_unusable_value(const TpdfAddFieldError *of) { return (tpdf_value_arm(of) == TPDF_ADD_FIELD_ERROR_ICON_UNUSABLE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfAddFieldError *tpdf_add_field_error_new_icon_unusable(TpdfObjRef *value) {
+  TpdfAddFieldError *of = tpdf_value_new_record(849, 14);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfAddFieldError *tpdf_add_field_error_new_no_catalog(void) {
+  TpdfAddFieldError *of = tpdf_value_new_record(849, 15);
+  return of;
+}
+
+/* ---- AddFieldRejection.
+ * Which of several fields was refused, and why (`DocumentEditor::add_fields`). */
+
+/* The name it was to have. */
+static inline const char *tpdf_add_field_rejection_field(const TpdfAddFieldRejection *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* Why it was refused. */
+static inline const TpdfAddFieldError *tpdf_add_field_rejection_reason(const TpdfAddFieldRejection *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfAddFieldRejection *tpdf_add_field_rejection_new(const char *field, TpdfAddFieldError *reason) {
+  TpdfAddFieldRejection *of = tpdf_value_new_record(850, 0);
+  tpdf_value_push(of, tpdf_value_new_text(field, strlen(field)));
+  tpdf_value_push(of, reason);
+  return of;
+}
+static inline void tpdf_add_field_rejection_set_field(TpdfAddFieldRejection *of, const char *field) { tpdf_value_set(of, 0, tpdf_value_new_text(field, strlen(field))); }
+static inline void tpdf_add_field_rejection_set_reason(TpdfAddFieldRejection *of, TpdfAddFieldError *reason) { tpdf_value_set(of, 1, reason); }
+
+/* ---- AnnotationList.
+ * A page's annotations, and what the listing could not read (ruling 10). */
+
+/* One entry per `/Annots` entry read, in the array's order. */
+static inline const TpdfValue *tpdf_annotation_list_annotations(const TpdfAnnotationList *of) { return tpdf_value_at(of, 0); }
+
+/* How many `/Annots` entries past the listing's 4 096 were not read at all, which `crate::Page::annotations_from` reads. Zero for every page the corpus held when it was last measured, whose busiest carried 122. */
+static inline uint64_t tpdf_annotation_list_dropped(const TpdfAnnotationList *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* How many of `AnnotationList::annotations` are `Annotation::incomplete`: listed, with an entry left unread because the page spent `MAX_ANNOTATION_BYTES`. */
+static inline uint64_t tpdf_annotation_list_incomplete(const TpdfAnnotationList *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+static inline void tpdf_annotation_list_set_annotations(TpdfAnnotationList *of, TpdfValue *annotations) { tpdf_value_set(of, 0, annotations); }
+static inline void tpdf_annotation_list_set_dropped(TpdfAnnotationList *of, uint64_t dropped) { tpdf_value_set(of, 1, tpdf_value_new_uint(dropped)); }
+static inline void tpdf_annotation_list_set_incomplete(TpdfAnnotationList *of, uint64_t incomplete) { tpdf_value_set(of, 2, tpdf_value_new_uint(incomplete)); }
+
+/* ---- AnnotationText.
+ * Which of an annotation's strings a hit was found in. */
+
+typedef enum TpdfAnnotationTextKind {
+  /* `/Contents` (Table 164). */
+  TPDF_ANNOTATION_TEXT_CONTENTS = 0,
+  /* The character data of `/RC`'s rich text (Table 170). */
+  TPDF_ANNOTATION_TEXT_RICH_TEXT = 1,
+  /* `/Subj` (Table 170). */
+  TPDF_ANNOTATION_TEXT_SUBJECT = 2,
+  /* A markup annotation's `/T`, its author (Table 170). */
+  TPDF_ANNOTATION_TEXT_AUTHOR = 3,
+} TpdfAnnotationTextKind;
+
+/* ---- AppendError.
+ * Why `append` handed back no `Appended`. */
+
+typedef enum TpdfAppendErrorKind {
+  /* The editor edits another document than the one handed in: an update's offsets count from its own document's start, and its trailer chains to that document's last section, so read after another document's bytes it names nothing that is there. "The same" is the same object layer — `Document::editor`, or a `DocumentEditor` over `Document::cos`'s own handle — and not equal bytes opened again. */
+  TPDF_APPEND_ERROR_NOT_THIS_DOCUMENT = 0,
+  /* The document and its update did not reopen: only a reopen that opens the whole document again can fail, as `crate::Document::open` fails, and a streamed document whose bytes cannot all be fetched for it is `crate::OpenError::SourceUnavailable`, naming the range. */
+  TPDF_APPEND_ERROR_REOPEN = 1,
+} TpdfAppendErrorKind;
+
+static inline TpdfAppendErrorKind tpdf_append_error_kind(const TpdfAppendError *of) { return (TpdfAppendErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfAppendError *tpdf_append_error_new_not_this_document(void) {
+  TpdfAppendError *of = tpdf_value_new_record(853, 0);
+  return of;
+}
+
+/* The document and its update did not reopen: only a reopen that opens the whole document again can fail, as `crate::Document::open` fails, and a streamed document whose bytes cannot all be fetched for it is `crate::OpenError::SourceUnavailable`, naming the range. */
+static inline const TpdfOpenError *tpdf_append_error_reopen_value(const TpdfAppendError *of) { return (tpdf_value_arm(of) == TPDF_APPEND_ERROR_REOPEN ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfAppendError *tpdf_append_error_new_reopen(TpdfOpenError *value) {
+  TpdfAppendError *of = tpdf_value_new_record(853, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- AppendOptions.
+ * Options for `append`. */
+
+/* Compress the streams the update carries that the caller has not already encoded, as `WriteOptions::compress` does. Off by default. */
+static inline int tpdf_append_options_compress(const TpdfAppendOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
+
+/* The threads the writer may spend compressing them, as `WriteOptions::parallelism` spends them: every byte is the serial writer's. `Parallelism::Serial` by default. */
+static inline const TpdfParallelism *tpdf_append_options_parallelism(const TpdfAppendOptions *of) { return tpdf_value_at(of, 1); }
+
+/* Count what the reopen reads and hand it back as `Appended::stats`: the section's tokens, its cross-reference rows and the objects it parses, and all a full open reads when the reopen opens whole. On an editor `DocumentEditor::count_work` asked to count, the count is everything counted over the editor since, this reopen included. */
+static inline int tpdf_append_options_stats(const TpdfAppendOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 2)); }
+
+static inline TpdfAppendOptions *tpdf_append_options_new(int compress, TpdfParallelism *parallelism, int stats) {
+  TpdfAppendOptions *of = tpdf_value_new_record(854, 0);
+  tpdf_value_push(of, tpdf_value_new_bool(compress));
+  tpdf_value_push(of, parallelism);
+  tpdf_value_push(of, tpdf_value_new_bool(stats));
+  return of;
+}
+static inline void tpdf_append_options_set_compress(TpdfAppendOptions *of, int compress) { tpdf_value_set(of, 0, tpdf_value_new_bool(compress)); }
+static inline void tpdf_append_options_set_parallelism(TpdfAppendOptions *of, TpdfParallelism *parallelism) { tpdf_value_set(of, 1, parallelism); }
+static inline void tpdf_append_options_set_stats(TpdfAppendOptions *of, int stats) { tpdf_value_set(of, 2, tpdf_value_new_bool(stats)); }
+
+/* ---- ButtonFace.
+ * What a push button shows (12.5.6.19 Table 189): a caption, `/MK`'s `/CA`, an icon, its
+ * `/I`, or both, the one beside the other as its `/TP` has it. */
+
+typedef enum TpdfButtonFaceKind {
+  /* A caption alone (`/TP 0`). A button with an empty one is its box and nothing in it. */
+  TPDF_BUTTON_FACE_CAPTION = 0,
+  /* An icon alone (`/TP 1`): a form XObject (8.10) of the document's. A button may be created with an image XObject (8.9) too, which is then drawn by a form of its own. */
+  TPDF_BUTTON_FACE_ICON = 1,
+  /* Both. */
+  TPDF_BUTTON_FACE_BOTH = 2,
+} TpdfButtonFaceKind;
+
+static inline TpdfButtonFaceKind tpdf_button_face_kind(const TpdfButtonFace *of) { return (TpdfButtonFaceKind)tpdf_value_arm(of); }
+
+/* A caption alone (`/TP 0`). A button with an empty one is its box and nothing in it. */
+static inline const char *tpdf_button_face_caption_value(const TpdfButtonFace *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_BUTTON_FACE_CAPTION ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfButtonFace *tpdf_button_face_new_caption(const char *value) {
+  TpdfButtonFace *of = tpdf_value_new_record(857, 0);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* An icon alone (`/TP 1`): a form XObject (8.10) of the document's. A button may be created with an image XObject (8.9) too, which is then drawn by a form of its own. */
+static inline const TpdfObjRef *tpdf_button_face_icon_value(const TpdfButtonFace *of) { return (tpdf_value_arm(of) == TPDF_BUTTON_FACE_ICON ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfButtonFace *tpdf_button_face_new_icon(TpdfObjRef *value) {
+  TpdfButtonFace *of = tpdf_value_new_record(857, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The caption. */
+static inline const char *tpdf_button_face_both_caption(const TpdfButtonFace *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_BUTTON_FACE_BOTH ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* The icon, as `ButtonFace::Icon` has it. */
+static inline const TpdfObjRef *tpdf_button_face_both_icon(const TpdfButtonFace *of) { return (tpdf_value_arm(of) == TPDF_BUTTON_FACE_BOTH ? tpdf_value_at(of, 1) : NULL); }
+
+/* Where the caption is. */
+static inline int tpdf_button_face_both_place(const TpdfButtonFace *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_BUTTON_FACE_BOTH ? tpdf_value_at(of, 2) : NULL)); }
+
+static inline TpdfButtonFace *tpdf_button_face_new_both(const char *caption, TpdfObjRef *icon, int place) {
+  TpdfButtonFace *of = tpdf_value_new_record(857, 2);
+  tpdf_value_push(of, tpdf_value_new_text(caption, strlen(caption)));
+  tpdf_value_push(of, icon);
+  tpdf_value_push(of, tpdf_value_new_arm(858, (uint16_t)place));
+  return of;
+}
+
+/* ---- CaptionPlace.
+ * Where a push button's caption is beside its icon (Table 189's `/TP`). */
+
+typedef enum TpdfCaptionPlaceKind {
+  /* Below it: `/TP 2`. */
+  TPDF_CAPTION_PLACE_BELOW = 0,
+  /* Above it: `/TP 3`. */
+  TPDF_CAPTION_PLACE_ABOVE = 1,
+  /* At the right of it: `/TP 4`. */
+  TPDF_CAPTION_PLACE_RIGHT = 2,
+  /* At the left of it: `/TP 5`. */
+  TPDF_CAPTION_PLACE_LEFT = 3,
+  /* On it: `/TP 6`. */
+  TPDF_CAPTION_PLACE_OVER = 4,
+} TpdfCaptionPlaceKind;
+
+/* ---- ChoiceOption.
+ * An option of a choice field (12.7.4.4 Table 231). */
+
+/* What a user sees of it, and what the field's value is while it is the one selected. */
+static inline const char *tpdf_choice_option_text(const TpdfChoiceOption *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* What it is in data exported of the form, its text where this is `None`. */
+static inline const char *tpdf_choice_option_export(const TpdfChoiceOption *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+static inline TpdfChoiceOption *tpdf_choice_option_new_value(const char *text, const char *export) {
+  TpdfChoiceOption *of = tpdf_value_new_record(859, 0);
+  tpdf_value_push(of, tpdf_value_new_text(text, strlen(text)));
+  tpdf_value_push(of, (export ? tpdf_value_new_text(export, strlen(export)) : NULL));
+  return of;
+}
+static inline void tpdf_choice_option_set_text(TpdfChoiceOption *of, const char *text) { tpdf_value_set(of, 0, tpdf_value_new_text(text, strlen(text))); }
+static inline void tpdf_choice_option_set_export(TpdfChoiceOption *of, const char *export) { tpdf_value_set(of, 1, (export ? tpdf_value_new_text(export, strlen(export)) : NULL)); }
+
+/* ---- CjkFontError.
+ * Why no document can name a CJK font without embedding it. */
+
+typedef enum TpdfCjkFontErrorKind {
+  /* The font's name is empty. */
+  TPDF_CJK_FONT_ERROR_NAME = 0,
+  /* The registry and ordering are of no collection a predefined CMap of Unicode codes is over: Adobe's GB1, CNS1, Japan1 and Korea1 (9.7.5.2 Table 118). */
+  TPDF_CJK_FONT_ERROR_COLLECTION = 1,
+  /* No supplement is given, or one the collection does not have. */
+  TPDF_CJK_FONT_ERROR_SUPPLEMENT = 2,
+  /* This build carries no CMap tables (the font crate's `cmap-predefined` feature is off), so it cannot tell which glyph a character has. */
+  TPDF_CJK_FONT_ERROR_NO_TABLES = 3,
+} TpdfCjkFontErrorKind;
+
+/* ---- ColourGlyph.
+ * One colour glyph's procedure, for `DocumentBuilder::add_colour_glyph`
+ * (`docs/design/colour-fonts.md`, *The PDF object*). */
+
+/* The glyph index in the face. */
+static inline uint16_t tpdf_colour_glyph_id(const TpdfColourGlyph *of) { return (uint16_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Its advance, in font units: what `/Widths` and `d0` state, and what a run's pen moves by. */
+static inline double tpdf_colour_glyph_advance(const TpdfColourGlyph *of) { return (double)tpdf_value_real(tpdf_value_at(of, 1)); }
+
+/* `[x0 y0 x1 y1]`, in font units: the glyph's clip box, or the bounds of what `ColourGlyph::content` draws — its form's `/BBox`, which clips it. Read only where the content is not empty. */
+static inline const TpdfValue *tpdf_colour_glyph_bbox(const TpdfColourGlyph *of) { return tpdf_value_at(of, 2); }
+
+/* The operators that draw it, as a form's content, starting from the graphics state the text is shown in. Empty for a glyph that draws nothing — a space — whose procedure is its width alone. */
+static inline const uint8_t *tpdf_colour_glyph_content(const TpdfColourGlyph *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 3), len); }
+
+static inline TpdfColourGlyph *tpdf_colour_glyph_new(uint16_t id, double advance, TpdfValue *bbox, const uint8_t *content, size_t content_len) {
+  TpdfColourGlyph *of = tpdf_value_new_record(862, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(id));
+  tpdf_value_push(of, tpdf_value_new_real(advance));
+  tpdf_value_push(of, bbox);
+  tpdf_value_push(of, tpdf_value_new_bytes(content, content_len));
+  return of;
+}
+static inline void tpdf_colour_glyph_set_id(TpdfColourGlyph *of, uint16_t id) { tpdf_value_set(of, 0, tpdf_value_new_uint(id)); }
+static inline void tpdf_colour_glyph_set_advance(TpdfColourGlyph *of, double advance) { tpdf_value_set(of, 1, tpdf_value_new_real(advance)); }
+static inline void tpdf_colour_glyph_set_bbox(TpdfColourGlyph *of, TpdfValue *bbox) { tpdf_value_set(of, 2, bbox); }
+static inline void tpdf_colour_glyph_set_content(TpdfColourGlyph *of, const uint8_t *content, size_t content_len) { tpdf_value_set(of, 3, tpdf_value_new_bytes(content, content_len)); }
+
+/* ---- Duplex.
+ * 12.2 Table 147's `/Duplex`: the paper handling a print dialog should offer
+ * first. */
+
+typedef enum TpdfDuplexKind {
+  /* `/Simplex`: one side. */
+  TPDF_DUPLEX_SIMPLEX = 0,
+  /* `/DuplexFlipShortEdge`: both sides, flipped on the short edge. */
+  TPDF_DUPLEX_DUPLEX_FLIP_SHORT_EDGE = 1,
+  /* `/DuplexFlipLongEdge`: both sides, flipped on the long edge. */
+  TPDF_DUPLEX_DUPLEX_FLIP_LONG_EDGE = 2,
+} TpdfDuplexKind;
+
+/* ---- EnforcedPreference.
+ * A viewer preference PDF 2.0's `/Enforce` may name (12.2 Table 147). */
+
+typedef enum TpdfEnforcedPreferenceKind {
+  /* `/PrintScaling`: the print dialog shall not offer to change it. */
+  TPDF_ENFORCED_PREFERENCE_PRINT_SCALING = 0,
+} TpdfEnforcedPreferenceKind;
+
+/* ---- FieldBorder.
+ * The border of a field's widget. */
+
+/* Its colour, `/MK`'s `/BC`, as `FieldLook` has colours. */
+static inline const TpdfValue *tpdf_field_border_colour(const TpdfFieldBorder *of) { return tpdf_value_at(of, 0); }
+
+/* How wide it is in units of user space, `/BS`'s `/W` (12.5.4 Table 166). */
+static inline double tpdf_field_border_width(const TpdfFieldBorder *of) { return (double)tpdf_value_real(tpdf_value_at(of, 1)); }
+
+/* How it is drawn, `/BS`'s `/S`. */
+static inline const TpdfFieldBorderStyle *tpdf_field_border_style(const TpdfFieldBorder *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfFieldBorder *tpdf_field_border_new_value(TpdfValue *colour, double width, TpdfFieldBorderStyle *style) {
+  TpdfFieldBorder *of = tpdf_value_new_record(869, 0);
+  tpdf_value_push(of, colour);
+  tpdf_value_push(of, tpdf_value_new_real(width));
+  tpdf_value_push(of, style);
+  return of;
+}
+static inline void tpdf_field_border_set_colour(TpdfFieldBorder *of, TpdfValue *colour) { tpdf_value_set(of, 0, colour); }
+static inline void tpdf_field_border_set_width(TpdfFieldBorder *of, double width) { tpdf_value_set(of, 1, tpdf_value_new_real(width)); }
+static inline void tpdf_field_border_set_style(TpdfFieldBorder *of, TpdfFieldBorderStyle *style) { tpdf_value_set(of, 2, style); }
+
+/* ---- FieldBorderStyle.
+ * How the border of a field's widget is drawn (12.5.4 Table 166). */
+
+typedef enum TpdfFieldBorderStyleKind {
+  /* `/S`: a line round the box. */
+  TPDF_FIELD_BORDER_STYLE_SOLID = 0,
+  /* `/D`: a dashed one, by how long the dashes and the gaps between them are in turn (8.4.3.6). */
+  TPDF_FIELD_BORDER_STYLE_DASHED = 1,
+  /* `/B`: a line, and in it a band that has the box stand out of the page. */
+  TPDF_FIELD_BORDER_STYLE_BEVELED = 2,
+  /* `/I`: a line, and in it a band that has the box sunk in the page. */
+  TPDF_FIELD_BORDER_STYLE_INSET = 3,
+  /* `/U`: a line along the foot of the box and none round it. */
+  TPDF_FIELD_BORDER_STYLE_UNDERLINE = 4,
+} TpdfFieldBorderStyleKind;
+
+static inline TpdfFieldBorderStyleKind tpdf_field_border_style_kind(const TpdfFieldBorderStyle *of) { return (TpdfFieldBorderStyleKind)tpdf_value_arm(of); }
+
+static inline TpdfFieldBorderStyle *tpdf_field_border_style_new_solid(void) {
+  TpdfFieldBorderStyle *of = tpdf_value_new_record(870, 0);
+  return of;
+}
+
+/* `/D`: a dashed one, by how long the dashes and the gaps between them are in turn (8.4.3.6). */
+static inline const TpdfValue *tpdf_field_border_style_dashed_value(const TpdfFieldBorderStyle *of) { return (tpdf_value_arm(of) == TPDF_FIELD_BORDER_STYLE_DASHED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfFieldBorderStyle *tpdf_field_border_style_new_dashed(TpdfValue *value) {
+  TpdfFieldBorderStyle *of = tpdf_value_new_record(870, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfFieldBorderStyle *tpdf_field_border_style_new_beveled(void) {
+  TpdfFieldBorderStyle *of = tpdf_value_new_record(870, 2);
+  return of;
+}
+
+static inline TpdfFieldBorderStyle *tpdf_field_border_style_new_inset(void) {
+  TpdfFieldBorderStyle *of = tpdf_value_new_record(870, 3);
+  return of;
+}
+
+static inline TpdfFieldBorderStyle *tpdf_field_border_style_new_underline(void) {
+  TpdfFieldBorderStyle *of = tpdf_value_new_record(870, 4);
+  return of;
+}
+
+/* ---- FieldEvent.
+ * What an action of a field, or of one of its widgets, is done on (12.6.3 Tables 194 and
+ * 196). */
+
+typedef enum TpdfFieldEventKind {
+  /* The cursor comes into a widget: `/E`. */
+  TPDF_FIELD_EVENT_ENTER = 0,
+  /* It leaves one: `/X`. */
+  TPDF_FIELD_EVENT_EXIT = 1,
+  /* The button of the mouse is pressed in one: `/D`. */
+  TPDF_FIELD_EVENT_DOWN = 2,
+  /* It is released in one: `/U`. */
+  TPDF_FIELD_EVENT_UP = 3,
+  /* A widget receives the input focus: `/Fo`. */
+  TPDF_FIELD_EVENT_FOCUS = 4,
+  /* It loses it: `/Bl`. */
+  TPDF_FIELD_EVENT_BLUR = 5,
+  /* The page of a widget is opened: `/PO`. */
+  TPDF_FIELD_EVENT_PAGE_OPENED = 6,
+  /* It is closed: `/PC`. */
+  TPDF_FIELD_EVENT_PAGE_CLOSED = 7,
+  /* It comes to be seen: `/PV`. */
+  TPDF_FIELD_EVENT_PAGE_SHOWN = 8,
+  /* It is no longer seen: `/PI`. */
+  TPDF_FIELD_EVENT_PAGE_HIDDEN = 9,
+  /* A character of the field is changed, or what is selected of a list: `/K`. */
+  TPDF_FIELD_EVENT_KEYSTROKE = 10,
+  /* The field is formatted to show its value: `/F`. */
+  TPDF_FIELD_EVENT_FORMAT = 11,
+  /* The field's value is changed: `/V`. */
+  TPDF_FIELD_EVENT_VALIDATE = 12,
+  /* The value of another field is changed: `/C`. */
+  TPDF_FIELD_EVENT_CALCULATE = 13,
+} TpdfFieldEventKind;
+
+/* ---- FieldKind.
+ * What a field does (12.7.4). */
+
+typedef enum TpdfFieldKindKind {
+  /* Free text. */
+  TPDF_FIELD_KIND_TEXT = 0,
+  /* An on/off box. */
+  TPDF_FIELD_KIND_CHECKBOX = 1,
+  /* One of a set, where turning one on turns its siblings off. */
+  TPDF_FIELD_KIND_RADIO = 2,
+  /* A button that only acts. */
+  TPDF_FIELD_KIND_PUSH_BUTTON = 3,
+  /* A drop-down list, optionally editable. */
+  TPDF_FIELD_KIND_COMBO_BOX = 4,
+  /* A scrolling list. */
+  TPDF_FIELD_KIND_LIST_BOX = 5,
+  /* A signature field. */
+  TPDF_FIELD_KIND_SIGNATURE = 6,
+  /* A `/FT` this build does not know. */
+  TPDF_FIELD_KIND_UNKNOWN = 7,
+} TpdfFieldKindKind;
+
+/* ---- FieldLook.
+ * How the box of a field's widget is drawn, and in which colour what is in it. What is read
+ * of a widget (`FieldLook::of`) and what a field is created with are of the one type, so
+ * a look that is written reads back as itself. */
+
+/* What the box is filled with, `/MK`'s `/BG`: nothing where there is none. */
+static inline const TpdfValue *tpdf_field_look_background(const TpdfFieldLook *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The border just inside the box, none where there is none. */
+static inline const TpdfFieldBorder *tpdf_field_look_border(const TpdfFieldLook *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The colour of the field's text, or of the mark of a check box or a radio button, which its `/DA` sets (12.7.3.3): black where it sets none. */
+static inline const TpdfValue *tpdf_field_look_text(const TpdfFieldLook *of) { return tpdf_value_at(of, 2); }
+
+/* How far what is in the box is turned on the page, counter-clockwise, in degrees, `/MK`'s `/R`: 0, 90, 180 or 270. A box that is turned by a quarter is as wide as its rectangle is high. */
+static inline uint16_t tpdf_field_look_rotation(const TpdfFieldLook *of) { return (uint16_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+static inline TpdfFieldLook *tpdf_field_look_new(TpdfValue *background, TpdfFieldBorder *border, TpdfValue *text, uint16_t rotation) {
+  TpdfFieldLook *of = tpdf_value_new_record(873, 0);
+  tpdf_value_push(of, background);
+  tpdf_value_push(of, border);
+  tpdf_value_push(of, text);
+  tpdf_value_push(of, tpdf_value_new_uint(rotation));
+  return of;
+}
+static inline void tpdf_field_look_set_background(TpdfFieldLook *of, TpdfValue *background) { tpdf_value_set(of, 0, background); }
+static inline void tpdf_field_look_set_border(TpdfFieldLook *of, TpdfFieldBorder *border) { tpdf_value_set(of, 1, border); }
+static inline void tpdf_field_look_set_text(TpdfFieldLook *of, TpdfValue *text) { tpdf_value_set(of, 2, text); }
+static inline void tpdf_field_look_set_rotation(TpdfFieldLook *of, uint16_t rotation) { tpdf_value_set(of, 3, tpdf_value_new_uint(rotation)); }
+
+/* ---- FieldScripts.
+ * The scripts a field's `/AA` additional-actions dictionary carries
+ * (12.6.3, table 198). */
+
+/* `/C` — recalculate the field's value when another field changes. */
+static inline const TpdfScript *tpdf_field_scripts_calculate(const TpdfFieldScripts *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/F` — format the value for display, without changing `/V`. */
+static inline const TpdfScript *tpdf_field_scripts_format(const TpdfFieldScripts *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/K` — a keystroke as the user types, and the paste and commit events. */
+static inline const TpdfScript *tpdf_field_scripts_keystroke(const TpdfFieldScripts *of) { const TpdfValue *found = tpdf_value_at(of, 2); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/V` — validate a value the user committed. */
+static inline const TpdfScript *tpdf_field_scripts_validate(const TpdfFieldScripts *of) { const TpdfValue *found = tpdf_value_at(of, 3); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfFieldScripts *tpdf_field_scripts_new(TpdfScript *calculate, TpdfScript *format, TpdfScript *keystroke, TpdfScript *validate) {
+  TpdfFieldScripts *of = tpdf_value_new_record(874, 0);
+  tpdf_value_push(of, calculate);
+  tpdf_value_push(of, format);
+  tpdf_value_push(of, keystroke);
+  tpdf_value_push(of, validate);
+  return of;
+}
+static inline void tpdf_field_scripts_set_calculate(TpdfFieldScripts *of, TpdfScript *calculate) { tpdf_value_set(of, 0, calculate); }
+static inline void tpdf_field_scripts_set_format(TpdfFieldScripts *of, TpdfScript *format) { tpdf_value_set(of, 1, format); }
+static inline void tpdf_field_scripts_set_keystroke(TpdfFieldScripts *of, TpdfScript *keystroke) { tpdf_value_set(of, 2, keystroke); }
+static inline void tpdf_field_scripts_set_validate(TpdfFieldScripts *of, TpdfScript *validate) { tpdf_value_set(of, 3, validate); }
+
+/* ---- FieldValue.
+ * A field's value. */
+
+typedef enum TpdfFieldValueArm {
+  /* A text value, already decoded from whichever string encoding it used. */
+  TPDF_FIELD_VALUE_TEXT = 0,
+  /* A name, which is how a button records which state it is in. */
+  TPDF_FIELD_VALUE_STATE = 1,
+  /* Several values, from a list box with multiple selection. */
+  TPDF_FIELD_VALUE_MANY = 2,
+  /* No value at all, which is different from an empty one: a field that has never been filled has no `/V`, and resetting restores that. */
+  TPDF_FIELD_VALUE_NONE = 3,
+} TpdfFieldValueArm;
+
+static inline TpdfFieldValueArm tpdf_field_value_kind(const TpdfFieldValue *of) { return (TpdfFieldValueArm)tpdf_value_arm(of); }
+
+/* A text value, already decoded from whichever string encoding it used. */
+static inline const char *tpdf_field_value_text_value(const TpdfFieldValue *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_FIELD_VALUE_TEXT ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfFieldValue *tpdf_field_value_new_text(const char *value) {
+  TpdfFieldValue *of = tpdf_value_new_record(875, 0);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* A name, which is how a button records which state it is in. */
+static inline const char *tpdf_field_value_state_value(const TpdfFieldValue *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_FIELD_VALUE_STATE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfFieldValue *tpdf_field_value_new_state(const char *value) {
+  TpdfFieldValue *of = tpdf_value_new_record(875, 1);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* Several values, from a list box with multiple selection. */
+static inline const TpdfValue *tpdf_field_value_many_value(const TpdfFieldValue *of) { return (tpdf_value_arm(of) == TPDF_FIELD_VALUE_MANY ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfFieldValue *tpdf_field_value_new_many(TpdfValue *value) {
+  TpdfFieldValue *of = tpdf_value_new_record(875, 2);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfFieldValue *tpdf_field_value_new_none(void) {
+  TpdfFieldValue *of = tpdf_value_new_record(875, 3);
+  return of;
+}
+
+/* ---- FlagChange.
+ * What becomes of a set of flags (12.7.7.3.2 Table 246): those of a field, or those of its
+ * widgets. */
+
+typedef enum TpdfFlagChangeKind {
+  /* They are these: a file's `/Ff`, or `/F` for the widgets. */
+  TPDF_FLAG_CHANGE_TO = 0,
+  /* Some are turned on and some off: `/SetFf` and `/ClrFf`, or `/SetF` and `/ClrF`. */
+  TPDF_FLAG_CHANGE_BY = 1,
+} TpdfFlagChangeKind;
+
+static inline TpdfFlagChangeKind tpdf_flag_change_kind(const TpdfFlagChange *of) { return (TpdfFlagChangeKind)tpdf_value_arm(of); }
+
+/* They are these: a file's `/Ff`, or `/F` for the widgets. */
+static inline int64_t tpdf_flag_change_to_value(const TpdfFlagChange *of) { return (int64_t)tpdf_value_int((tpdf_value_arm(of) == TPDF_FLAG_CHANGE_TO ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfFlagChange *tpdf_flag_change_new_to(int64_t value) {
+  TpdfFlagChange *of = tpdf_value_new_record(876, 0);
+  tpdf_value_push(of, tpdf_value_new_int(value));
+  return of;
+}
+
+/* Those that are turned on. */
+static inline int64_t tpdf_flag_change_by_set(const TpdfFlagChange *of) { return (int64_t)tpdf_value_int((tpdf_value_arm(of) == TPDF_FLAG_CHANGE_BY ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Those that are turned off, after that. */
+static inline int64_t tpdf_flag_change_by_clear(const TpdfFlagChange *of) { return (int64_t)tpdf_value_int((tpdf_value_arm(of) == TPDF_FLAG_CHANGE_BY ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfFlagChange *tpdf_flag_change_new_by(int64_t set, int64_t clear) {
+  TpdfFlagChange *of = tpdf_value_new_record(876, 1);
+  tpdf_value_push(of, tpdf_value_new_int(set));
+  tpdf_value_push(of, tpdf_value_new_int(clear));
+  return of;
+}
+
+/* ---- FlattenPolicy.
+ * Which annotations `DocumentEditor::flatten` is for. The default is all of them. */
+
+/* Those that are seen in these uses of a page. */
+static inline int tpdf_flatten_policy_usage(const TpdfFlattenPolicy *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* The widgets of form fields, which leave the form with them. */
+static inline int tpdf_flatten_policy_widgets(const TpdfFlattenPolicy *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+/* Those that are no widgets. */
+static inline int tpdf_flatten_policy_others(const TpdfFlattenPolicy *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 2)); }
+
+/* One that is drawn over another that stays too, which is then drawn over it. It stays otherwise, for the page not to change. */
+static inline int tpdf_flatten_policy_covering(const TpdfFlattenPolicy *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 3)); }
+
+static inline TpdfFlattenPolicy *tpdf_flatten_policy_new(int usage, int widgets, int others, int covering) {
+  TpdfFlattenPolicy *of = tpdf_value_new_record(877, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(878, (uint16_t)usage));
+  tpdf_value_push(of, tpdf_value_new_bool(widgets));
+  tpdf_value_push(of, tpdf_value_new_bool(others));
+  tpdf_value_push(of, tpdf_value_new_bool(covering));
+  return of;
+}
+static inline void tpdf_flatten_policy_set_usage(TpdfFlattenPolicy *of, int usage) { tpdf_value_set(of, 0, tpdf_value_new_arm(878, (uint16_t)usage)); }
+static inline void tpdf_flatten_policy_set_widgets(TpdfFlattenPolicy *of, int widgets) { tpdf_value_set(of, 1, tpdf_value_new_bool(widgets)); }
+static inline void tpdf_flatten_policy_set_others(TpdfFlattenPolicy *of, int others) { tpdf_value_set(of, 2, tpdf_value_new_bool(others)); }
+static inline void tpdf_flatten_policy_set_covering(TpdfFlattenPolicy *of, int covering) { tpdf_value_set(of, 3, tpdf_value_new_bool(covering)); }
+
+/* ---- FlattenUsage.
+ * The uses of a page whose annotations a flattening is for, by what their `/F` says of
+ * them (12.5.3 Table 165). */
+
+typedef enum TpdfFlattenUsageKind {
+  /* Whatever is seen on a screen or in a print. */
+  TPDF_FLATTEN_USAGE_ALL = 0,
+  /* What a print of the page has. */
+  TPDF_FLATTEN_USAGE_PRINT = 1,
+  /* What a screen shows. */
+  TPDF_FLATTEN_USAGE_SCREEN = 2,
+} TpdfFlattenUsageKind;
+
+/* ---- Flattened.
+ * What `DocumentEditor::flatten` did with the annotations it was for. */
+
+/* How many are content now. */
+static inline uint64_t tpdf_flattened_painted(const TpdfFlattened *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* How many went with those: their windows, what was made for a view of them, and what answered them and is not seen. */
+static inline uint64_t tpdf_flattened_taken(const TpdfFlattened *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Those that stay. */
+static inline const TpdfValue *tpdf_flattened_kept(const TpdfFlattened *of) { return tpdf_value_at(of, 2); }
+static inline void tpdf_flattened_set_painted(TpdfFlattened *of, uint64_t painted) { tpdf_value_set(of, 0, tpdf_value_new_uint(painted)); }
+static inline void tpdf_flattened_set_taken(TpdfFlattened *of, uint64_t taken) { tpdf_value_set(of, 1, tpdf_value_new_uint(taken)); }
+static inline void tpdf_flattened_set_kept(TpdfFlattened *of, TpdfValue *kept) { tpdf_value_set(of, 2, kept); }
+
+/* ---- FontCoordinate.
+ * One axis's user coordinate in an `Instance`. */
+
+/* The axis. */
+static inline const uint8_t *tpdf_font_coordinate_tag(const TpdfFontCoordinate *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 0), len); }
+
+/* The value, in the axis's user scale: 700.0 for a bold `wght`. */
+static inline double tpdf_font_coordinate_value(const TpdfFontCoordinate *of) { return (double)tpdf_value_real(tpdf_value_at(of, 1)); }
+
+static inline TpdfFontCoordinate *tpdf_font_coordinate_new_value(const uint8_t *tag, size_t tag_len, double value) {
+  TpdfFontCoordinate *of = tpdf_value_new_record(880, 0);
+  tpdf_value_push(of, tpdf_value_new_bytes(tag, tag_len));
+  tpdf_value_push(of, tpdf_value_new_real(value));
+  return of;
+}
+static inline void tpdf_font_coordinate_set_tag(TpdfFontCoordinate *of, const uint8_t *tag, size_t tag_len) { tpdf_value_set(of, 0, tpdf_value_new_bytes(tag, tag_len)); }
+static inline void tpdf_font_coordinate_set_value(TpdfFontCoordinate *of, double value) { tpdf_value_set(of, 1, tpdf_value_new_real(value)); }
+
+/* ---- FontInstance.
+ * How a caller names an instance: by its index among `fvar`'s named
+ * instances, or by user coordinates, each with its axis's tag. */
+
+typedef enum TpdfFontInstanceKind {
+  /* A named instance, by its index in `fvar`. */
+  TPDF_FONT_INSTANCE_NAMED = 0,
+  /* User coordinates. A tag the face does not have is ignored, a tag given twice takes its last value, and an axis given none, or a NaN, stays at its default (`fvar`, 'Variation Instance Selection'). */
+  TPDF_FONT_INSTANCE_USER = 1,
+} TpdfFontInstanceKind;
+
+static inline TpdfFontInstanceKind tpdf_font_instance_kind(const TpdfFontInstance *of) { return (TpdfFontInstanceKind)tpdf_value_arm(of); }
+
+/* A named instance, by its index in `fvar`. */
+static inline uint16_t tpdf_font_instance_named_value(const TpdfFontInstance *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_FONT_INSTANCE_NAMED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfFontInstance *tpdf_font_instance_new_named(uint16_t value) {
+  TpdfFontInstance *of = tpdf_value_new_record(881, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* User coordinates. A tag the face does not have is ignored, a tag given twice takes its last value, and an axis given none, or a NaN, stays at its default (`fvar`, 'Variation Instance Selection'). */
+static inline const TpdfValue *tpdf_font_instance_user_value(const TpdfFontInstance *of) { return (tpdf_value_arm(of) == TPDF_FONT_INSTANCE_USER ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfFontInstance *tpdf_font_instance_new_user(TpdfValue *value) {
+  TpdfFontInstance *of = tpdf_value_new_record(881, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- Glyph.
+ * One glyph to draw, addressed by **index**, with the text it stands for. */
+
+/* The glyph index in the font program. */
+static inline uint16_t tpdf_glyph_id(const TpdfGlyph *of) { return (uint16_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* The characters this glyph stands for, for `/ToUnicode`. */
+static inline const char *tpdf_glyph_text(const TpdfGlyph *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+static inline TpdfGlyph *tpdf_glyph_new(uint16_t id, const char *text) {
+  TpdfGlyph *of = tpdf_value_new_record(882, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(id));
+  tpdf_value_push(of, tpdf_value_new_text(text, strlen(text)));
+  return of;
+}
+static inline void tpdf_glyph_set_id(TpdfGlyph *of, uint16_t id) { tpdf_value_set(of, 0, tpdf_value_new_uint(id)); }
+static inline void tpdf_glyph_set_text(TpdfGlyph *of, const char *text) { tpdf_value_set(of, 1, tpdf_value_new_text(text, strlen(text))); }
+
+/* ---- GlyphReading.
+ * One glyph of a font text is drawn in as a reader of the finished document
+ * reads it (`DocumentBuilder::glyph_readings`). */
+
+/* The bytes of a string that show it: two in a composite font (9.7.6.2), one in a simple one. */
+static inline const uint8_t *tpdf_glyph_reading_code(const TpdfGlyphReading *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 0), len); }
+
+/* The text the document gives the code; empty where it gives none. */
+static inline const char *tpdf_glyph_reading_text(const TpdfGlyphReading *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* How far its `/W` or `/Widths` entry moves the pen, in thousandths of an em. */
+static inline double tpdf_glyph_reading_width(const TpdfGlyphReading *of) { return (double)tpdf_value_real(tpdf_value_at(of, 2)); }
+
+static inline TpdfGlyphReading *tpdf_glyph_reading_new(const uint8_t *code, size_t code_len, const char *text, double width) {
+  TpdfGlyphReading *of = tpdf_value_new_record(883, 0);
+  tpdf_value_push(of, tpdf_value_new_bytes(code, code_len));
+  tpdf_value_push(of, tpdf_value_new_text(text, strlen(text)));
+  tpdf_value_push(of, tpdf_value_new_real(width));
+  return of;
+}
+static inline void tpdf_glyph_reading_set_code(TpdfGlyphReading *of, const uint8_t *code, size_t code_len) { tpdf_value_set(of, 0, tpdf_value_new_bytes(code, code_len)); }
+static inline void tpdf_glyph_reading_set_text(TpdfGlyphReading *of, const char *text) { tpdf_value_set(of, 1, tpdf_value_new_text(text, strlen(text))); }
+static inline void tpdf_glyph_reading_set_width(TpdfGlyphReading *of, double width) { tpdf_value_set(of, 2, tpdf_value_new_real(width)); }
+
+/* ---- HtmlBox.
+ * A box on a page that HTML is laid out in, and how it is drawn there. */
+
+/* Its left, its bottom, its right and its top, as it is before it is turned. It is from one point to `MAX_PAGE_SIDE` of them wide, and as high. */
+static inline const TpdfValue *tpdf_html_box_rect(const TpdfHtmlBox *of) { return tpdf_value_at(of, 0); }
+
+/* The size `1rem` and an unstyled paragraph resolve to, in points, where what is in it is as large as it is by itself. */
+static inline double tpdf_html_box_font_size(const TpdfHtmlBox *of) { return (double)tpdf_value_real(tpdf_value_at(of, 1)); }
+
+/* How small what does not fit may be made for it to fit: half as large at 0.5, and at 1 no smaller, so that what does not fit is cut at its edges. */
+static inline double tpdf_html_box_least_scale(const TpdfHtmlBox *of) { return (double)tpdf_value_real(tpdf_value_at(of, 2)); }
+
+/* How far it is turned about its middle, with what is in it, in degrees against the clock (`HtmlBox::turned`). */
+static inline double tpdf_html_box_rotation(const TpdfHtmlBox *of) { return (double)tpdf_value_real(tpdf_value_at(of, 3)); }
+
+/* Whether it is over what the pages draw, or under it, which hides it where a page paints a ground of its own, as a scanned one does. */
+static inline int tpdf_html_box_placement(const TpdfHtmlBox *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 4)); }
+
+/* How much it hides of what is under it: all of it at 1, and nothing at 0. It is one thing to that, so what is drawn twice in it is no darker. */
+static inline double tpdf_html_box_opacity(const TpdfHtmlBox *of) { return (double)tpdf_value_real(tpdf_value_at(of, 5)); }
+
+/* The layer (8.11) that it is in, its links with it: one that `DocumentEditor::add_layer` adds, or one the document has (`crate::Document::layers`). `None` for no layer. */
+static inline const TpdfObjRef *tpdf_html_box_layer(const TpdfHtmlBox *of) { const TpdfValue *found = tpdf_value_at(of, 6); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfHtmlBox *tpdf_html_box_new_value(TpdfValue *rect, double font_size, double least_scale, double rotation, int placement, double opacity, TpdfObjRef *layer) {
+  TpdfHtmlBox *of = tpdf_value_new_record(885, 0);
+  tpdf_value_push(of, rect);
+  tpdf_value_push(of, tpdf_value_new_real(font_size));
+  tpdf_value_push(of, tpdf_value_new_real(least_scale));
+  tpdf_value_push(of, tpdf_value_new_real(rotation));
+  tpdf_value_push(of, tpdf_value_new_arm(551, (uint16_t)placement));
+  tpdf_value_push(of, tpdf_value_new_real(opacity));
+  tpdf_value_push(of, layer);
+  return of;
+}
+static inline void tpdf_html_box_set_rect(TpdfHtmlBox *of, TpdfValue *rect) { tpdf_value_set(of, 0, rect); }
+static inline void tpdf_html_box_set_font_size(TpdfHtmlBox *of, double font_size) { tpdf_value_set(of, 1, tpdf_value_new_real(font_size)); }
+static inline void tpdf_html_box_set_least_scale(TpdfHtmlBox *of, double least_scale) { tpdf_value_set(of, 2, tpdf_value_new_real(least_scale)); }
+static inline void tpdf_html_box_set_rotation(TpdfHtmlBox *of, double rotation) { tpdf_value_set(of, 3, tpdf_value_new_real(rotation)); }
+static inline void tpdf_html_box_set_placement(TpdfHtmlBox *of, int placement) { tpdf_value_set(of, 4, tpdf_value_new_arm(551, (uint16_t)placement)); }
+static inline void tpdf_html_box_set_opacity(TpdfHtmlBox *of, double opacity) { tpdf_value_set(of, 5, tpdf_value_new_real(opacity)); }
+static inline void tpdf_html_box_set_layer(TpdfHtmlBox *of, TpdfObjRef *layer) { tpdf_value_set(of, 6, layer); }
+
+/* ---- HtmlBoxError.
+ * Why HTML was not laid out in a box, or not put on a document's pages, and
+ * nothing of the document was changed. */
+
+typedef enum TpdfHtmlBoxErrorKind {
+  /* A setting is no number a box can be laid out or drawn with, is outside what it may be, or, for `layer`, is no layer of the document's: which one. */
+  TPDF_HTML_BOX_ERROR_SETTING = 0,
+  /* The markup or its stylesheet was refused. */
+  TPDF_HTML_BOX_ERROR_HTML = 1,
+  /* The document claims to be PDF/A, and what was to be put on its pages is not allowed in one: each reason. */
+  TPDF_HTML_BOX_ERROR_REFUSED = 2,
+  /* The document claims to keep to a standard that does not allow this on its pages: a link that the document's structure says nothing of. */
+  TPDF_HTML_BOX_ERROR_CLAIM = 3,
+  /* The document as the editor has it could not be read. */
+  TPDF_HTML_BOX_ERROR_UNREADABLE = 4,
+  /* A page is not there, or could not be drawn on. */
+  TPDF_HTML_BOX_ERROR_PAGE = 5,
+} TpdfHtmlBoxErrorKind;
+
+static inline TpdfHtmlBoxErrorKind tpdf_html_box_error_kind(const TpdfHtmlBoxError *of) { return (TpdfHtmlBoxErrorKind)tpdf_value_arm(of); }
+
+/* A setting is no number a box can be laid out or drawn with, is outside what it may be, or, for `layer`, is no layer of the document's: which one. */
+static inline const char *tpdf_html_box_error_setting_value(const TpdfHtmlBoxError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_HTML_BOX_ERROR_SETTING ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfHtmlBoxError *tpdf_html_box_error_new_setting(const char *value) {
+  TpdfHtmlBoxError *of = tpdf_value_new_record(886, 0);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* The markup or its stylesheet was refused. */
+static inline int tpdf_html_box_error_html_value(const TpdfHtmlBoxError *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_HTML_BOX_ERROR_HTML ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfHtmlBoxError *tpdf_html_box_error_new_html(int value) {
+  TpdfHtmlBoxError *of = tpdf_value_new_record(886, 1);
+  tpdf_value_push(of, tpdf_value_new_arm(887, (uint16_t)value));
+  return of;
+}
+
+/* The document claims to be PDF/A, and what was to be put on its pages is not allowed in one: each reason. */
+static inline const TpdfValue *tpdf_html_box_error_refused_value(const TpdfHtmlBoxError *of) { return (tpdf_value_arm(of) == TPDF_HTML_BOX_ERROR_REFUSED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfHtmlBoxError *tpdf_html_box_error_new_refused(TpdfValue *value) {
+  TpdfHtmlBoxError *of = tpdf_value_new_record(886, 2);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The standard, `ISO 14289-1`. */
+static inline const char *tpdf_html_box_error_claim_standard(const TpdfHtmlBoxError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_HTML_BOX_ERROR_CLAIM ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* The clause of it that says so, `7.18.5`. */
+static inline const char *tpdf_html_box_error_claim_clause(const TpdfHtmlBoxError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_HTML_BOX_ERROR_CLAIM ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfHtmlBoxError *tpdf_html_box_error_new_claim(const char *standard, const char *clause) {
+  TpdfHtmlBoxError *of = tpdf_value_new_record(886, 3);
+  tpdf_value_push(of, tpdf_value_new_text(standard, strlen(standard)));
+  tpdf_value_push(of, tpdf_value_new_text(clause, strlen(clause)));
+  return of;
+}
+
+/* The document as the editor has it could not be read. */
+static inline const TpdfCosOpenError *tpdf_html_box_error_unreadable_value(const TpdfHtmlBoxError *of) { return (tpdf_value_arm(of) == TPDF_HTML_BOX_ERROR_UNREADABLE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfHtmlBoxError *tpdf_html_box_error_new_unreadable(TpdfCosOpenError *value) {
+  TpdfHtmlBoxError *of = tpdf_value_new_record(886, 4);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfHtmlBoxError *tpdf_html_box_error_new_page(void) {
+  TpdfHtmlBoxError *of = tpdf_value_new_record(886, 5);
+  return of;
+}
+
+/* ---- HtmlError.
+ * Why markup did not become a document. */
+
+typedef enum TpdfHtmlErrorKind {
+  /* The cascade refused the document: one of `tinker-pdf-css`'s caps — elements, rules, declarations, selector matches, a sheet's length — was spent, by the markup and its own sheets or by the stylesheet the caller handed over, which is never dropped silently. */
+  TPDF_HTML_ERROR_STYLE_REFUSED = 0,
+  /* Layout or fragmentation refused it: one of `tinker-pdf-layout`'s caps was spent. */
+  TPDF_HTML_ERROR_LAYOUT_REFUSED = 1,
+} TpdfHtmlErrorKind;
+
+/* ---- HtmlTreeError.
+ * Why something was not found in an `HtmlTree`, or was not done to it. */
+
+typedef enum TpdfHtmlTreeErrorKind {
+  /* The tree has no such node: it is another tree's. */
+  TPDF_HTML_TREE_ERROR_NO_SUCH_NODE = 0,
+  /* Only an element has an attribute, or something in it, and the node is a text. */
+  TPDF_HTML_TREE_ERROR_NOT_AN_ELEMENT = 1,
+  /* An element is not put inside itself, or inside something that is in it. */
+  TPDF_HTML_TREE_ERROR_INSIDE_ITSELF = 2,
+  /* Nothing can be put beside a node that is in no element: the document element, or one that is in no place. */
+  TPDF_HTML_TREE_ERROR_NO_PARENT = 3,
+  /* No markup can spell the name of the element, or of the attribute. */
+  TPDF_HTML_TREE_ERROR_NAME = 4,
+  /* The selector is not one of CSS's, or is of a kind that is not read here. */
+  TPDF_HTML_TREE_ERROR_SELECTOR = 5,
+  /* Trying the selector on every element takes more than `tinker_pdf_css::limits::MAX_SELECTOR_MATCHES` comparisons. */
+  TPDF_HTML_TREE_ERROR_TOO_MANY_MATCHES = 6,
+} TpdfHtmlTreeErrorKind;
+
+/* ---- IconFit.
+ * How the icon of a push button or of a screen is fitted into its box (12.5.6.19 Table 189):
+ * the icon fit dictionary (12.7.7.3.2 Table 247) that the `/MK` of its annotation has as its
+ * `/IF`. */
+
+/* Whether an icon that is smaller than the box is scaled up: a `/SW` of `A` or `S`. */
+static inline int tpdf_icon_fit_grows(const TpdfIconFit *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
+
+/* Whether one that is larger is scaled down: a `/SW` of `A` or `B`. */
+static inline int tpdf_icon_fit_shrinks(const TpdfIconFit *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+/* Whether it is as wide for its height as it was, a `/S` of `P`, and does not fill the box whatever that is, as `A` has it. */
+static inline int tpdf_icon_fit_in_proportion(const TpdfIconFit *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 2)); }
+
+/* How much of the room that it leaves is at the left of it, and how much under it, each from 0 to 1 (`/A`). */
+static inline const TpdfValue *tpdf_icon_fit_share(const TpdfIconFit *of) { return tpdf_value_at(of, 3); }
+
+/* Whether the box is all of the annotation's, its border's room too (`/FB`). */
+static inline int tpdf_icon_fit_whole(const TpdfIconFit *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 4)); }
+
+static inline TpdfIconFit *tpdf_icon_fit_new(int grows, int shrinks, int in_proportion, TpdfValue *share, int whole) {
+  TpdfIconFit *of = tpdf_value_new_record(892, 0);
+  tpdf_value_push(of, tpdf_value_new_bool(grows));
+  tpdf_value_push(of, tpdf_value_new_bool(shrinks));
+  tpdf_value_push(of, tpdf_value_new_bool(in_proportion));
+  tpdf_value_push(of, share);
+  tpdf_value_push(of, tpdf_value_new_bool(whole));
+  return of;
+}
+static inline void tpdf_icon_fit_set_grows(TpdfIconFit *of, int grows) { tpdf_value_set(of, 0, tpdf_value_new_bool(grows)); }
+static inline void tpdf_icon_fit_set_shrinks(TpdfIconFit *of, int shrinks) { tpdf_value_set(of, 1, tpdf_value_new_bool(shrinks)); }
+static inline void tpdf_icon_fit_set_in_proportion(TpdfIconFit *of, int in_proportion) { tpdf_value_set(of, 2, tpdf_value_new_bool(in_proportion)); }
+static inline void tpdf_icon_fit_set_share(TpdfIconFit *of, TpdfValue *share) { tpdf_value_set(of, 3, share); }
+static inline void tpdf_icon_fit_set_whole(TpdfIconFit *of, int whole) { tpdf_value_set(of, 4, tpdf_value_new_bool(whole)); }
+
+/* ---- KeptAnnotation.
+ * An annotation that a flattening was for and that stays. */
+
+/* The page it is on, counted from zero. */
+static inline uint32_t tpdf_kept_annotation_page(const TpdfKeptAnnotation *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Where it is in the page's `/Annots` now. */
+static inline uint64_t tpdf_kept_annotation_index(const TpdfKeptAnnotation *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Why it stays. */
+static inline int tpdf_kept_annotation_why(const TpdfKeptAnnotation *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 2)); }
+
+static inline TpdfKeptAnnotation *tpdf_kept_annotation_new(uint32_t page, uint64_t index, int why) {
+  TpdfKeptAnnotation *of = tpdf_value_new_record(893, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  tpdf_value_push(of, tpdf_value_new_arm(922, (uint16_t)why));
+  return of;
+}
+static inline void tpdf_kept_annotation_set_page(TpdfKeptAnnotation *of, uint32_t page) { tpdf_value_set(of, 0, tpdf_value_new_uint(page)); }
+static inline void tpdf_kept_annotation_set_index(TpdfKeptAnnotation *of, uint64_t index) { tpdf_value_set(of, 1, tpdf_value_new_uint(index)); }
+static inline void tpdf_kept_annotation_set_why(TpdfKeptAnnotation *of, int why) { tpdf_value_set(of, 2, tpdf_value_new_arm(922, (uint16_t)why)); }
+
+/* ---- Keystroke.
+ * A keystroke offered to a field's `/AA /K` action (12.6.4.16 table 196). */
+
+/* `event.change` — the text being inserted. Empty for a deletion. */
+static inline const char *tpdf_keystroke_change(const TpdfKeystroke *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* `event.selStart` and `event.selEnd`, in that order. */
+static inline const TpdfValue *tpdf_keystroke_selection(const TpdfKeystroke *of) { return tpdf_value_at(of, 1); }
+
+/* `event.willCommit` — whether this is the commit at the end of typing rather than one keystroke inside it. */
+static inline int tpdf_keystroke_will_commit(const TpdfKeystroke *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 2)); }
+
+static inline TpdfKeystroke *tpdf_keystroke_new(const char *change, TpdfValue *selection, int will_commit) {
+  TpdfKeystroke *of = tpdf_value_new_record(894, 0);
+  tpdf_value_push(of, tpdf_value_new_text(change, strlen(change)));
+  tpdf_value_push(of, selection);
+  tpdf_value_push(of, tpdf_value_new_bool(will_commit));
+  return of;
+}
+static inline void tpdf_keystroke_set_change(TpdfKeystroke *of, const char *change) { tpdf_value_set(of, 0, tpdf_value_new_text(change, strlen(change))); }
+static inline void tpdf_keystroke_set_selection(TpdfKeystroke *of, TpdfValue *selection) { tpdf_value_set(of, 1, selection); }
+static inline void tpdf_keystroke_set_will_commit(TpdfKeystroke *of, int will_commit) { tpdf_value_set(of, 2, tpdf_value_new_bool(will_commit)); }
+
+/* ---- NewField.
+ * A field for `DocumentEditor::add_field` to create. */
+
+/* The fully qualified name (12.7.3.2): the partial names of the field and its ancestors, joined by periods. An ancestor the form already has is joined; one it does not is created as a non-terminal field. */
+static inline const char *tpdf_new_field_name(const TpdfNewField *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* What kind of field, and where its widgets go. */
+static inline const TpdfNewFieldKind *tpdf_new_field_kind(const TpdfNewField *of) { return tpdf_value_at(of, 1); }
+
+/* `/Ff` bits the caller adds, those that `flags` names. The four that decide the kind — Radio, Pushbutton, Combo and Edit — are `NewFieldKind`'s to set and are refused here. */
+static inline int64_t tpdf_new_field_flags(const TpdfNewField *of) { return (int64_t)tpdf_value_int(tpdf_value_at(of, 2)); }
+
+/* The `/DA` font size of a text or choice field, or of a push button's caption; `0` auto-sizes (12.7.4.3). */
+static inline double tpdf_new_field_font_size(const TpdfNewField *of) { return (double)tpdf_value_real(tpdf_value_at(of, 3)); }
+
+/* How each of its widgets looks. A check box or a radio button that is given neither a background nor a border is drawn in a black frame; one that is given a border of no width is drawn in none, as one that is to stand in a box the page has. */
+static inline const TpdfFieldLook *tpdf_new_field_look(const TpdfNewField *of) { return tpdf_value_at(of, 4); }
+
+static inline TpdfNewField *tpdf_new_field_new_value(const char *name, TpdfNewFieldKind *kind, int64_t flags, double font_size, TpdfFieldLook *look) {
+  TpdfNewField *of = tpdf_value_new_record(896, 0);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  tpdf_value_push(of, kind);
+  tpdf_value_push(of, tpdf_value_new_int(flags));
+  tpdf_value_push(of, tpdf_value_new_real(font_size));
+  tpdf_value_push(of, look);
+  return of;
+}
+static inline void tpdf_new_field_set_name(TpdfNewField *of, const char *name) { tpdf_value_set(of, 0, tpdf_value_new_text(name, strlen(name))); }
+static inline void tpdf_new_field_set_kind(TpdfNewField *of, TpdfNewFieldKind *kind) { tpdf_value_set(of, 1, kind); }
+static inline void tpdf_new_field_set_flags(TpdfNewField *of, int64_t flags) { tpdf_value_set(of, 2, tpdf_value_new_int(flags)); }
+static inline void tpdf_new_field_set_font_size(TpdfNewField *of, double font_size) { tpdf_value_set(of, 3, tpdf_value_new_real(font_size)); }
+static inline void tpdf_new_field_set_look(TpdfNewField *of, TpdfFieldLook *look) { tpdf_value_set(of, 4, look); }
+
+/* ---- NewFieldKind.
+ * What `DocumentEditor::add_field` creates, and where its widgets go. */
+
+typedef enum TpdfNewFieldKindKind {
+  /* A text field (12.7.4.3), merged with its one widget (12.7.3.3). What it takes is said by its flags: `flags::MULTILINE`, `flags::PASSWORD`, `flags::FILE_SELECT`, `flags::RICH_TEXT`, and `flags::COMB` for one with a `max_len` and none of the first three. */
+  TPDF_NEW_FIELD_KIND_TEXT = 0,
+  /* A check box (12.7.4.2.3), merged with its one widget. */
+  TPDF_NEW_FIELD_KIND_CHECKBOX = 1,
+  /* A radio group (12.7.4.2.4): one field, and one widget per button. */
+  TPDF_NEW_FIELD_KIND_RADIO = 2,
+  /* A push button (12.7.4.2.2), merged with its one widget. It has no value: what pressing it does is its widget's `/A` to say (12.6.4), and it is made without one. */
+  TPDF_NEW_FIELD_KIND_PUSH_BUTTON = 3,
+  /* A list box (12.7.4.4), merged with its one widget: its options in a column, as many as its box has room for. `flags::MULTI_SELECT` has it take any number of them at once. */
+  TPDF_NEW_FIELD_KIND_LIST_BOX = 4,
+  /* A combo box (12.7.4.4), merged with its one widget: the text of the option that is chosen. */
+  TPDF_NEW_FIELD_KIND_COMBO_BOX = 5,
+  /* A choice field (12.7.4.4) whose options have no export values of their own, merged with its one widget: a combo box or a list box. */
+  TPDF_NEW_FIELD_KIND_CHOICE = 6,
+  /* A signature field (12.7.4.5), merged with its one widget and not signed: a place for `SigningTarget::Field` to sign. */
+  TPDF_NEW_FIELD_KIND_SIGNATURE = 7,
+} TpdfNewFieldKindKind;
+
+static inline TpdfNewFieldKindKind tpdf_new_field_kind_kind(const TpdfNewFieldKind *of) { return (TpdfNewFieldKindKind)tpdf_value_arm(of); }
+
+/* The zero-based page the widget is drawn on. */
+static inline uint32_t tpdf_new_field_kind_text_page(const TpdfNewFieldKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_TEXT ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Where on that page, in default user space. */
+static inline const TpdfRect *tpdf_new_field_kind_text_rect(const TpdfNewFieldKind *of) { return (tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_TEXT ? tpdf_value_at(of, 1) : NULL); }
+
+/* The initial value, if any. */
+static inline const char *tpdf_new_field_kind_text_value(const TpdfNewFieldKind *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_TEXT ? tpdf_value_at(of, 2) : NULL), len); }
+
+/* `/MaxLen`, the most characters the field takes, and how many cells one that is a comb is divided into. */
+static inline int tpdf_new_field_kind_text_max_len(const TpdfNewFieldKind *of, uint32_t *out) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_TEXT ? tpdf_value_at(of, 3) : NULL); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+static inline TpdfNewFieldKind *tpdf_new_field_kind_new_text(uint32_t page, TpdfRect *rect, const char *value, int has_max_len, uint32_t max_len) {
+  TpdfNewFieldKind *of = tpdf_value_new_record(897, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, rect);
+  tpdf_value_push(of, (value ? tpdf_value_new_text(value, strlen(value)) : NULL));
+  tpdf_value_push(of, (has_max_len ? tpdf_value_new_uint(max_len) : NULL));
+  return of;
+}
+
+/* The zero-based page the widget is drawn on. */
+static inline uint32_t tpdf_new_field_kind_checkbox_page(const TpdfNewFieldKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_CHECKBOX ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Where on that page, in default user space. */
+static inline const TpdfRect *tpdf_new_field_kind_checkbox_rect(const TpdfNewFieldKind *of) { return (tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_CHECKBOX ? tpdf_value_at(of, 1) : NULL); }
+
+/* The on state's name — `Yes` by convention, and anything but `Off`. */
+static inline const char *tpdf_new_field_kind_checkbox_export(const TpdfNewFieldKind *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_CHECKBOX ? tpdf_value_at(of, 2) : NULL), len); }
+
+/* Whether it starts ticked. */
+static inline int tpdf_new_field_kind_checkbox_checked(const TpdfNewFieldKind *of) { return (int)tpdf_value_bool((tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_CHECKBOX ? tpdf_value_at(of, 3) : NULL)); }
+
+static inline TpdfNewFieldKind *tpdf_new_field_kind_new_checkbox(uint32_t page, TpdfRect *rect, const char *export, int checked) {
+  TpdfNewFieldKind *of = tpdf_value_new_record(897, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, rect);
+  tpdf_value_push(of, tpdf_value_new_text(export, strlen(export)));
+  tpdf_value_push(of, tpdf_value_new_bool(checked));
+  return of;
+}
+
+/* The buttons, at least one, with export values all different. */
+static inline const TpdfValue *tpdf_new_field_kind_radio_buttons(const TpdfNewFieldKind *of) { return (tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_RADIO ? tpdf_value_at(of, 0) : NULL); }
+
+/* The export value of the button that starts selected, if any. */
+static inline const char *tpdf_new_field_kind_radio_selected(const TpdfNewFieldKind *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_RADIO ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfNewFieldKind *tpdf_new_field_kind_new_radio(TpdfValue *buttons, const char *selected) {
+  TpdfNewFieldKind *of = tpdf_value_new_record(897, 2);
+  tpdf_value_push(of, buttons);
+  tpdf_value_push(of, (selected ? tpdf_value_new_text(selected, strlen(selected)) : NULL));
+  return of;
+}
+
+/* The zero-based page the widget is drawn on. */
+static inline uint32_t tpdf_new_field_kind_push_button_page(const TpdfNewFieldKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_PUSH_BUTTON ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Where on that page, in default user space. */
+static inline const TpdfRect *tpdf_new_field_kind_push_button_rect(const TpdfNewFieldKind *of) { return (tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_PUSH_BUTTON ? tpdf_value_at(of, 1) : NULL); }
+
+/* What it shows. An icon is an XObject of this editor's or of the document's: a form, such as `DocumentEditor::add_form` writes, or an image, such as `DocumentEditor::add_image` does. */
+static inline const TpdfButtonFace *tpdf_new_field_kind_push_button_face(const TpdfNewFieldKind *of) { return (tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_PUSH_BUTTON ? tpdf_value_at(of, 2) : NULL); }
+
+static inline TpdfNewFieldKind *tpdf_new_field_kind_new_push_button(uint32_t page, TpdfRect *rect, TpdfButtonFace *face) {
+  TpdfNewFieldKind *of = tpdf_value_new_record(897, 3);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, rect);
+  tpdf_value_push(of, face);
+  return of;
+}
+
+/* The zero-based page the widget is drawn on. */
+static inline uint32_t tpdf_new_field_kind_list_box_page(const TpdfNewFieldKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_LIST_BOX ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Where on that page, in default user space. */
+static inline const TpdfRect *tpdf_new_field_kind_list_box_rect(const TpdfNewFieldKind *of) { return (tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_LIST_BOX ? tpdf_value_at(of, 1) : NULL); }
+
+/* `/Opt`: what there is to choose from. */
+static inline const TpdfValue *tpdf_new_field_kind_list_box_options(const TpdfNewFieldKind *of) { return (tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_LIST_BOX ? tpdf_value_at(of, 2) : NULL); }
+
+/* Which of `options` start selected, by their places among them. */
+static inline const TpdfValue *tpdf_new_field_kind_list_box_selected(const TpdfNewFieldKind *of) { return (tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_LIST_BOX ? tpdf_value_at(of, 3) : NULL); }
+
+/* The place of the option that is shown first, `/TI`. */
+static inline uint64_t tpdf_new_field_kind_list_box_top(const TpdfNewFieldKind *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_LIST_BOX ? tpdf_value_at(of, 4) : NULL)); }
+
+static inline TpdfNewFieldKind *tpdf_new_field_kind_new_list_box(uint32_t page, TpdfRect *rect, TpdfValue *options, TpdfValue *selected, uint64_t top) {
+  TpdfNewFieldKind *of = tpdf_value_new_record(897, 4);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, rect);
+  tpdf_value_push(of, options);
+  tpdf_value_push(of, selected);
+  tpdf_value_push(of, tpdf_value_new_uint(top));
+  return of;
+}
+
+/* The zero-based page the widget is drawn on. */
+static inline uint32_t tpdf_new_field_kind_combo_box_page(const TpdfNewFieldKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_COMBO_BOX ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Where on that page, in default user space. */
+static inline const TpdfRect *tpdf_new_field_kind_combo_box_rect(const TpdfNewFieldKind *of) { return (tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_COMBO_BOX ? tpdf_value_at(of, 1) : NULL); }
+
+/* `/Opt`: what there is to choose from. */
+static inline const TpdfValue *tpdf_new_field_kind_combo_box_options(const TpdfNewFieldKind *of) { return (tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_COMBO_BOX ? tpdf_value_at(of, 2) : NULL); }
+
+/* Whether its text may be typed as well as chosen. */
+static inline int tpdf_new_field_kind_combo_box_editable(const TpdfNewFieldKind *of) { return (int)tpdf_value_bool((tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_COMBO_BOX ? tpdf_value_at(of, 3) : NULL)); }
+
+/* The initial selection, if any: the text of one of `options`, or its export value, unless the text may be typed. */
+static inline const char *tpdf_new_field_kind_combo_box_value(const TpdfNewFieldKind *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_COMBO_BOX ? tpdf_value_at(of, 4) : NULL), len); }
+
+static inline TpdfNewFieldKind *tpdf_new_field_kind_new_combo_box(uint32_t page, TpdfRect *rect, TpdfValue *options, int editable, const char *value) {
+  TpdfNewFieldKind *of = tpdf_value_new_record(897, 5);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, rect);
+  tpdf_value_push(of, options);
+  tpdf_value_push(of, tpdf_value_new_bool(editable));
+  tpdf_value_push(of, (value ? tpdf_value_new_text(value, strlen(value)) : NULL));
+  return of;
+}
+
+/* The zero-based page the widget is drawn on. */
+static inline uint32_t tpdf_new_field_kind_choice_page(const TpdfNewFieldKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_CHOICE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Where on that page, in default user space. */
+static inline const TpdfRect *tpdf_new_field_kind_choice_rect(const TpdfNewFieldKind *of) { return (tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_CHOICE ? tpdf_value_at(of, 1) : NULL); }
+
+/* `/Opt`: each option is its own export value and display text. */
+static inline const TpdfValue *tpdf_new_field_kind_choice_options(const TpdfNewFieldKind *of) { return (tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_CHOICE ? tpdf_value_at(of, 2) : NULL); }
+
+/* A combo box (a drop-down) rather than a list box. */
+static inline int tpdf_new_field_kind_choice_combo(const TpdfNewFieldKind *of) { return (int)tpdf_value_bool((tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_CHOICE ? tpdf_value_at(of, 3) : NULL)); }
+
+/* A combo box whose text may be typed as well as picked. Refused on a list box, where 12.7.4.4 gives the flag no meaning. */
+static inline int tpdf_new_field_kind_choice_editable(const TpdfNewFieldKind *of) { return (int)tpdf_value_bool((tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_CHOICE ? tpdf_value_at(of, 4) : NULL)); }
+
+/* The initial selection, if any. One of `options` unless the field is an editable combo box. */
+static inline const char *tpdf_new_field_kind_choice_value(const TpdfNewFieldKind *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_CHOICE ? tpdf_value_at(of, 5) : NULL), len); }
+
+static inline TpdfNewFieldKind *tpdf_new_field_kind_new_choice(uint32_t page, TpdfRect *rect, TpdfValue *options, int combo, int editable, const char *value) {
+  TpdfNewFieldKind *of = tpdf_value_new_record(897, 6);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, rect);
+  tpdf_value_push(of, options);
+  tpdf_value_push(of, tpdf_value_new_bool(combo));
+  tpdf_value_push(of, tpdf_value_new_bool(editable));
+  tpdf_value_push(of, (value ? tpdf_value_new_text(value, strlen(value)) : NULL));
+  return of;
+}
+
+/* The zero-based page the widget is drawn on. */
+static inline uint32_t tpdf_new_field_kind_signature_page(const TpdfNewFieldKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_SIGNATURE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Where on that page, in default user space. One of no height and no width is of a signature that is not to be seen. */
+static inline const TpdfRect *tpdf_new_field_kind_signature_rect(const TpdfNewFieldKind *of) { return (tpdf_value_arm(of) == TPDF_NEW_FIELD_KIND_SIGNATURE ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfNewFieldKind *tpdf_new_field_kind_new_signature(uint32_t page, TpdfRect *rect) {
+  TpdfNewFieldKind *of = tpdf_value_new_record(897, 7);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, rect);
+  return of;
+}
+
+/* ---- NonFullScreenPageMode.
+ * 12.2 Table 147's `/NonFullScreenPageMode`: the page mode to use on leaving
+ * full-screen mode, when the catalog's `/PageMode` is `/FullScreen`. */
+
+typedef enum TpdfNonFullScreenPageModeKind {
+  /* `/UseNone`: neither outline nor thumbnails. The default. */
+  TPDF_NON_FULL_SCREEN_PAGE_MODE_USE_NONE = 0,
+  /* `/UseOutlines`: the outline panel. */
+  TPDF_NON_FULL_SCREEN_PAGE_MODE_USE_OUTLINES = 1,
+  /* `/UseThumbs`: the thumbnail panel. */
+  TPDF_NON_FULL_SCREEN_PAGE_MODE_USE_THUMBS = 2,
+  /* `/UseOC`: the optional content panel. */
+  TPDF_NON_FULL_SCREEN_PAGE_MODE_USE_OC = 3,
+} TpdfNonFullScreenPageModeKind;
+
+/* ---- OpenOptions.
+ * What a document is opened with: above all, what a **reflowable** one needs
+ * decided before it has any pages. */
+
+/* The page box a reflowable document is laid out into, in points. */
+static inline const TpdfValue *tpdf_open_options_page(const TpdfOpenOptions *of) { return tpdf_value_at(of, 0); }
+
+/* The base font size, in points, that `1rem` and an unstyled paragraph resolve to. `epub::DEFAULT_FONT_SIZE`. */
+static inline double tpdf_open_options_font_size(const TpdfOpenOptions *of) { return (double)tpdf_value_real(tpdf_value_at(of, 1)); }
+
+/* Faces for text the document does not embed. */
+static inline const TpdfValue *tpdf_open_options_fonts(const TpdfOpenOptions *of) { return tpdf_value_at(of, 2); }
+
+/* Whether a face `OpenOptions::fonts` substitutes for a font the document does not embed is drawn metric-matched — each glyph fitted to the width the document states and the face sheared, scaled and emboldened towards what the font's descriptor states (`docs/design/metric-substitution.md`). Off by default: `Document::with_metric_matching` says what it does. */
+static inline int tpdf_open_options_metric_matching(const TpdfOpenOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 3)); }
+
+/* The most bytes the document keeps across its renders (`CacheLimits`), or `None` — the default — to keep nothing past the render that made it, as `Document::open` does. */
+static inline const TpdfCacheLimits *tpdf_open_options_cache_limits(const TpdfOpenOptions *of) { const TpdfValue *found = tpdf_value_at(of, 4); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* What answers for the resources the document names outside itself: the style sheets, pictures and faces a loose HTML, SVG, Markdown or FB2 file names beside itself, and an EPUB's remote ones, each by its `ResourceName` and once in an open (`host_resources`). */
+static inline const TpdfValue *tpdf_open_options_resources(const TpdfOpenOptions *of) { return tpdf_value_at(of, 5); }
+
+/* Where the document lies, for the references it makes to resolve against: a path below the root `OpenOptions::resources` serves (`notes/2026/note.html`), or an absolute URL (`https://example.com/notes/note.html`). */
+static inline const char *tpdf_open_options_address(const TpdfOpenOptions *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 6), len); }
+
+/* Whether a PDF is refused where anything in it would have to be repaired to be read (`OpenError::NeedsRepair`). Off by default: a damaged file opens wherever anything can be recovered. */
+static inline int tpdf_open_options_refuse_repair(const TpdfOpenOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 7)); }
+static inline void tpdf_open_options_set_page(TpdfOpenOptions *of, TpdfValue *page) { tpdf_value_set(of, 0, page); }
+static inline void tpdf_open_options_set_font_size(TpdfOpenOptions *of, double font_size) { tpdf_value_set(of, 1, tpdf_value_new_real(font_size)); }
+static inline void tpdf_open_options_set_fonts(TpdfOpenOptions *of, TpdfValue *fonts) { tpdf_value_set(of, 2, fonts); }
+static inline void tpdf_open_options_set_metric_matching(TpdfOpenOptions *of, int metric_matching) { tpdf_value_set(of, 3, tpdf_value_new_bool(metric_matching)); }
+static inline void tpdf_open_options_set_cache_limits(TpdfOpenOptions *of, TpdfCacheLimits *cache_limits) { tpdf_value_set(of, 4, cache_limits); }
+static inline void tpdf_open_options_set_resources(TpdfOpenOptions *of, TpdfValue *resources) { tpdf_value_set(of, 5, resources); }
+static inline void tpdf_open_options_set_address(TpdfOpenOptions *of, const char *address) { tpdf_value_set(of, 6, (address ? tpdf_value_new_text(address, strlen(address)) : NULL)); }
+static inline void tpdf_open_options_set_refuse_repair(TpdfOpenOptions *of, int refuse_repair) { tpdf_value_set(of, 7, tpdf_value_new_bool(refuse_repair)); }
+
+/* ---- PageBox.
+ * The page a document made by `FromHtml::from_html` is laid into. */
+
+/* The page's width and height, in points. */
+static inline const TpdfValue *tpdf_page_box_size(const TpdfPageBox *of) { return tpdf_value_at(of, 0); }
+
+/* The margin between the page's edge and the content area, in points. */
+static inline double tpdf_page_box_margin(const TpdfPageBox *of) { return (double)tpdf_value_real(tpdf_value_at(of, 1)); }
+
+/* The size `1rem` and an unstyled paragraph resolve to, in points. */
+static inline double tpdf_page_box_font_size(const TpdfPageBox *of) { return (double)tpdf_value_real(tpdf_value_at(of, 2)); }
+static inline void tpdf_page_box_set_size(TpdfPageBox *of, TpdfValue *size) { tpdf_value_set(of, 0, size); }
+static inline void tpdf_page_box_set_margin(TpdfPageBox *of, double margin) { tpdf_value_set(of, 1, tpdf_value_new_real(margin)); }
+static inline void tpdf_page_box_set_font_size(TpdfPageBox *of, double font_size) { tpdf_value_set(of, 2, tpdf_value_new_real(font_size)); }
+
+/* ---- Paint.
+ * A fill's or a stroke's paint, as the state at the paint holds it. */
+
+/* The colour as light, `GraphicsState::fill_color` or `stroke_color`. */
+static inline const uint8_t *tpdf_paint_light(const TpdfPaint *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 0), len); }
+
+/* The same at sixteen bits a channel, `fill_wide` or `stroke_wide`. */
+static inline const TpdfValue *tpdf_paint_wide(const TpdfPaint *of) { return tpdf_value_at(of, 1); }
+
+/* The colour's own DeviceCMYK components, where it was set in DeviceCMYK (`fill_ink` or `stroke_ink`). */
+static inline const uint8_t *tpdf_paint_ink(const TpdfPaint *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 2), len); }
+
+/* The device family the colour's values are in. */
+static inline int tpdf_paint_family(const TpdfPaint *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 3)); }
+
+/* The colour space's resource name, where one was set by name. */
+static inline const uint8_t *tpdf_paint_space(const TpdfPaint *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 4), len); }
+
+/* The pattern's resource name, where one is selected (8.7.3). */
+static inline const uint8_t *tpdf_paint_pattern(const TpdfPaint *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 5), len); }
+
+/* `ca` for a fill, `CA` for a stroke: the item's own, inside any group. */
+static inline double tpdf_paint_alpha(const TpdfPaint *of) { return (double)tpdf_value_real(tpdf_value_at(of, 6)); }
+
+static inline TpdfPaint *tpdf_paint_new(const uint8_t *light, size_t light_len, TpdfValue *wide, const uint8_t *ink, size_t ink_len, int family, const uint8_t *space, size_t space_len, const uint8_t *pattern, size_t pattern_len, double alpha) {
+  TpdfPaint *of = tpdf_value_new_record(901, 0);
+  tpdf_value_push(of, tpdf_value_new_bytes(light, light_len));
+  tpdf_value_push(of, wide);
+  tpdf_value_push(of, (ink ? tpdf_value_new_bytes(ink, ink_len) : NULL));
+  tpdf_value_push(of, tpdf_value_new_arm(462, (uint16_t)family));
+  tpdf_value_push(of, (space ? tpdf_value_new_bytes(space, space_len) : NULL));
+  tpdf_value_push(of, (pattern ? tpdf_value_new_bytes(pattern, pattern_len) : NULL));
+  tpdf_value_push(of, tpdf_value_new_real(alpha));
+  return of;
+}
+static inline void tpdf_paint_set_light(TpdfPaint *of, const uint8_t *light, size_t light_len) { tpdf_value_set(of, 0, tpdf_value_new_bytes(light, light_len)); }
+static inline void tpdf_paint_set_wide(TpdfPaint *of, TpdfValue *wide) { tpdf_value_set(of, 1, wide); }
+static inline void tpdf_paint_set_ink(TpdfPaint *of, const uint8_t *ink, size_t ink_len) { tpdf_value_set(of, 2, (ink ? tpdf_value_new_bytes(ink, ink_len) : NULL)); }
+static inline void tpdf_paint_set_family(TpdfPaint *of, int family) { tpdf_value_set(of, 3, tpdf_value_new_arm(462, (uint16_t)family)); }
+static inline void tpdf_paint_set_space(TpdfPaint *of, const uint8_t *space, size_t space_len) { tpdf_value_set(of, 4, (space ? tpdf_value_new_bytes(space, space_len) : NULL)); }
+static inline void tpdf_paint_set_pattern(TpdfPaint *of, const uint8_t *pattern, size_t pattern_len) { tpdf_value_set(of, 5, (pattern ? tpdf_value_new_bytes(pattern, pattern_len) : NULL)); }
+static inline void tpdf_paint_set_alpha(TpdfPaint *of, double alpha) { tpdf_value_set(of, 6, tpdf_value_new_real(alpha)); }
+
+/* ---- Patch.
+ * What `crate::write::Appended::patch` did to the bitmap it was handed. */
+
+/* The pixels of the page rendered and written over the bitmap: the rectangle the update's annotations changed, rounded outward, widened by a pixel and grown around any image run it cut. `None` when the update changed no pixel of the page, and when the page was rendered whole. */
+static inline const TpdfPixelRegion *tpdf_patch_region(const TpdfPatch *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* Why the page was rendered whole, when it was. */
+static inline int tpdf_patch_fallback(const TpdfPatch *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 1); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
+
+/* ---- PatchFallback.
+ * Why `crate::write::Appended::patch` rendered the page whole rather than
+ * the rectangle its update changed. Each is a test of the page, the update
+ * or the bitmap handed in, and nothing else renders the page whole. */
+
+typedef enum TpdfPatchFallbackKind {
+  /* The document before the update has no page at the index asked for, or another page there: the update inserted, deleted or moved pages. */
+  TPDF_PATCH_FALLBACK_OTHER_PAGE = 0,
+  /* The update changed what the page draws besides its annotations: its dictionary in anything but `/Annots` and `/Parent`, the boxes, turn or resources it inherits, an object its `/Contents`, `/Group` or resources reach, or the optional-content configuration its layers are shown by (8.11.4.3). */
+  TPDF_PATCH_FALLBACK_CONTENT_CHANGED = 1,
+  /* The annotations the update left alone are not in the same order on the page after it, so where two of them overlap the later is another. */
+  TPDF_PATCH_FALLBACK_REORDERED = 2,
+  /* An annotation the update changed, added or removed has an appearance with no `/BBox`, which is drawn where its own `/Matrix` puts it, with nothing bounding where. */
+  TPDF_PATCH_FALLBACK_UNBOUNDED = 3,
+  /* The bitmap handed in is not the whole page at these options: its width, height, format, premultiplication, stride or bytes are not the render's, or the options name a region, whose render is the region's and not the page's. */
+  TPDF_PATCH_FALLBACK_MISMATCH = 4,
+  /* The bitmap handed in carries warnings. A render of a rectangle raises what the part of the page it draws raises, and the part outside it is taken as clean. */
+  TPDF_PATCH_FALLBACK_PREVIOUS_WARNED = 5,
+} TpdfPatchFallbackKind;
+
+/* ---- PieceText.
+ * What one piece of a `PageBuilder::text_pieces` text object shows. */
+
+typedef enum TpdfPieceTextKind {
+  /* Codes in a simple font and the characters they stand for, as `PageBuilder::encoded_text` takes them. */
+  TPDF_PIECE_TEXT_CODES = 0,
+  /* Glyphs of a composite font, as `PageBuilder::glyphs` takes them. */
+  TPDF_PIECE_TEXT_GLYPHS = 1,
+  /* Codes in a simple font whose code 32 is **not a word space** — one whose encoding puts a character of the document's there, as a `/Differences` array from 32 does (`DocumentBuilder::add_named_font`) — and the characters they stand for, as `PieceText::Codes` takes them. */
+  TPDF_PIECE_TEXT_UNSPACED_CODES = 2,
+} TpdfPieceTextKind;
+
+static inline TpdfPieceTextKind tpdf_piece_text_kind(const TpdfPieceText *of) { return (TpdfPieceTextKind)tpdf_value_arm(of); }
+
+/* The codes, written and not interpreted. */
+static inline const uint8_t *tpdf_piece_text_codes_codes(const TpdfPieceText *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_PIECE_TEXT_CODES ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* What they stand for, recorded and not written. */
+static inline const char *tpdf_piece_text_codes_characters(const TpdfPieceText *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_PIECE_TEXT_CODES ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfPieceText *tpdf_piece_text_new_codes(const uint8_t *codes, size_t codes_len, const char *characters) {
+  TpdfPieceText *of = tpdf_value_new_record(904, 0);
+  tpdf_value_push(of, tpdf_value_new_bytes(codes, codes_len));
+  tpdf_value_push(of, tpdf_value_new_text(characters, strlen(characters)));
+  return of;
+}
+
+/* Glyphs of a composite font, as `PageBuilder::glyphs` takes them. */
+static inline const TpdfValue *tpdf_piece_text_glyphs_value(const TpdfPieceText *of) { return (tpdf_value_arm(of) == TPDF_PIECE_TEXT_GLYPHS ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPieceText *tpdf_piece_text_new_glyphs(TpdfValue *value) {
+  TpdfPieceText *of = tpdf_value_new_record(904, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The codes, written and not interpreted. */
+static inline const uint8_t *tpdf_piece_text_unspaced_codes_codes(const TpdfPieceText *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_PIECE_TEXT_UNSPACED_CODES ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* What they stand for, recorded and not written. */
+static inline const char *tpdf_piece_text_unspaced_codes_characters(const TpdfPieceText *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_PIECE_TEXT_UNSPACED_CODES ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfPieceText *tpdf_piece_text_new_unspaced_codes(const uint8_t *codes, size_t codes_len, const char *characters) {
+  TpdfPieceText *of = tpdf_value_new_record(904, 2);
+  tpdf_value_push(of, tpdf_value_new_bytes(codes, codes_len));
+  tpdf_value_push(of, tpdf_value_new_text(characters, strlen(characters)));
+  return of;
+}
+
+/* ---- PlacedElement.
+ * A `LaidElement` by itself (`LaidHtml::placed`). */
+
+/* `LaidElement::name`. */
+static inline const char *tpdf_placed_element_name(const TpdfPlacedElement *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* `LaidElement::id`. */
+static inline const char *tpdf_placed_element_id(const TpdfPlacedElement *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* What `LaidElement::attribute` answers with by its name: each with what it says, in the order of the markup. */
+static inline const TpdfValue *tpdf_placed_element_attributes(const TpdfPlacedElement *of) { return tpdf_value_at(of, 2); }
+
+/* `LaidElement::rects`. */
+static inline const TpdfValue *tpdf_placed_element_rects(const TpdfPlacedElement *of) { return tpdf_value_at(of, 3); }
+
+static inline TpdfPlacedElement *tpdf_placed_element_new(const char *name, const char *id, TpdfValue *attributes, TpdfValue *rects) {
+  TpdfPlacedElement *of = tpdf_value_new_record(905, 0);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  tpdf_value_push(of, (id ? tpdf_value_new_text(id, strlen(id)) : NULL));
+  tpdf_value_push(of, attributes);
+  tpdf_value_push(of, rects);
+  return of;
+}
+static inline void tpdf_placed_element_set_name(TpdfPlacedElement *of, const char *name) { tpdf_value_set(of, 0, tpdf_value_new_text(name, strlen(name))); }
+static inline void tpdf_placed_element_set_id(TpdfPlacedElement *of, const char *id) { tpdf_value_set(of, 1, (id ? tpdf_value_new_text(id, strlen(id)) : NULL)); }
+static inline void tpdf_placed_element_set_attributes(TpdfPlacedElement *of, TpdfValue *attributes) { tpdf_value_set(of, 2, attributes); }
+static inline void tpdf_placed_element_set_rects(TpdfPlacedElement *of, TpdfValue *rects) { tpdf_value_set(of, 3, rects); }
+
+/* ---- PlacedGlyph.
+ * One glyph of a run the **caller** laid out, for
+ * `DocumentBuilder::glyph_run` (gap 30, milestone 7). */
+
+/* The glyph, and the text it stands for. */
+static inline const TpdfGlyph *tpdf_placed_glyph_glyph(const TpdfPlacedGlyph *of) { return tpdf_value_at(of, 0); }
+
+/* Its origin along the baseline, from the run's own origin. */
+static inline double tpdf_placed_glyph_x(const TpdfPlacedGlyph *of) { return (double)tpdf_value_real(tpdf_value_at(of, 1)); }
+
+/* Its origin off the baseline, positive away from the descenders — 9.4.3's `Ts`, which displaces the glyph and leaves the pen where it was. */
+static inline double tpdf_placed_glyph_rise(const TpdfPlacedGlyph *of) { return (double)tpdf_value_real(tpdf_value_at(of, 2)); }
+
+static inline TpdfPlacedGlyph *tpdf_placed_glyph_new(TpdfGlyph *glyph, double x, double rise) {
+  TpdfPlacedGlyph *of = tpdf_value_new_record(906, 0);
+  tpdf_value_push(of, glyph);
+  tpdf_value_push(of, tpdf_value_new_real(x));
+  tpdf_value_push(of, tpdf_value_new_real(rise));
+  return of;
+}
+static inline void tpdf_placed_glyph_set_glyph(TpdfPlacedGlyph *of, TpdfGlyph *glyph) { tpdf_value_set(of, 0, glyph); }
+static inline void tpdf_placed_glyph_set_x(TpdfPlacedGlyph *of, double x) { tpdf_value_set(of, 1, tpdf_value_new_real(x)); }
+static inline void tpdf_placed_glyph_set_rise(TpdfPlacedGlyph *of, double rise) { tpdf_value_set(of, 2, tpdf_value_new_real(rise)); }
+
+/* ---- PrintScaling.
+ * 12.2 Table 147's `/PrintScaling`: the scaling a print dialog should offer
+ * first. */
+
+typedef enum TpdfPrintScalingKind {
+  /* `/None`: no scaling. */
+  TPDF_PRINT_SCALING_NONE = 0,
+  /* `/AppDefault`: whatever the application would do. The default. */
+  TPDF_PRINT_SCALING_APP_DEFAULT = 1,
+} TpdfPrintScalingKind;
+
+/* ---- RadioButton.
+ * One button of a radio group `DocumentEditor::add_field` creates. */
+
+/* The button's on state — its export value, and the name `/V` holds while this button is the one selected (12.7.4.2.4). Not `Off`, which 12.7.4.2.3 reserves for the state every button also has. */
+static inline const char *tpdf_radio_button_value_export(const TpdfRadioButtonValue *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The zero-based page the button is drawn on. */
+static inline uint32_t tpdf_radio_button_value_page(const TpdfRadioButtonValue *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Where on that page, in default user space. */
+static inline const TpdfRect *tpdf_radio_button_value_rect(const TpdfRadioButtonValue *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfRadioButtonValue *tpdf_radio_button_value_new(const char *export, uint32_t page, TpdfRect *rect) {
+  TpdfRadioButtonValue *of = tpdf_value_new_record(908, 0);
+  tpdf_value_push(of, tpdf_value_new_text(export, strlen(export)));
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, rect);
+  return of;
+}
+static inline void tpdf_radio_button_value_set_export(TpdfRadioButtonValue *of, const char *export) { tpdf_value_set(of, 0, tpdf_value_new_text(export, strlen(export))); }
+static inline void tpdf_radio_button_value_set_page(TpdfRadioButtonValue *of, uint32_t page) { tpdf_value_set(of, 1, tpdf_value_new_uint(page)); }
+static inline void tpdf_radio_button_value_set_rect(TpdfRadioButtonValue *of, TpdfRect *rect) { tpdf_value_set(of, 2, rect); }
+
+/* ---- ReadingDirection.
+ * 12.2 Table 147's `/Direction`: the predominant reading order, which
+ * decides how pages are laid side by side. */
+
+typedef enum TpdfReadingDirectionKind {
+  /* `/L2R`: left to right. The default. */
+  TPDF_READING_DIRECTION_LEFT_TO_RIGHT = 0,
+  /* `/R2L`: right to left, including vertical writing systems. */
+  TPDF_READING_DIRECTION_RIGHT_TO_LEFT = 1,
+} TpdfReadingDirectionKind;
+
+/* ---- Recalculation.
+ * What a recalculation did. */
+
+/* The fields whose `/V` changed, with their new values, in the order the pass computed them. A field whose calculation produced the value it already had is not here and was not rewritten — there is no appearance to regenerate for a value that did not move. */
+static inline const TpdfValue *tpdf_recalculation_value_changed(const TpdfRecalculationValue *of) { return tpdf_value_at(of, 0); }
+
+/* Widgets left showing what they were showing, because 12.5.2's required `/Rect` is missing from them (ruling 2 degrades, ruling 10 names). */
+static inline const TpdfValue *tpdf_recalculation_value_skipped(const TpdfRecalculationValue *of) { return tpdf_value_at(of, 1); }
+
+/* Fields a later script wrote *after* their own calculation had already run in this pass. Their stored value is the later write, not their own calculation — which is the one case where one pass and a full fixed-point disagree, so it is reported rather than iterated on. */
+static inline const TpdfValue *tpdf_recalculation_value_cascades_cut(const TpdfRecalculationValue *of) { return tpdf_value_at(of, 2); }
+
+/* Fields whose computed value was written **without** their own `/AA /V` validate action being consulted, because the policy denies `Trigger::Validate`. */
+static inline const TpdfValue *tpdf_recalculation_value_refused(const TpdfRecalculationValue *of) { return tpdf_value_at(of, 3); }
+
+static inline TpdfRecalculationValue *tpdf_recalculation_value_new(TpdfValue *changed, TpdfValue *skipped, TpdfValue *cascades_cut, TpdfValue *refused) {
+  TpdfRecalculationValue *of = tpdf_value_new_record(910, 0);
+  tpdf_value_push(of, changed);
+  tpdf_value_push(of, skipped);
+  tpdf_value_push(of, cascades_cut);
+  tpdf_value_push(of, refused);
+  return of;
+}
+static inline void tpdf_recalculation_value_set_changed(TpdfRecalculationValue *of, TpdfValue *changed) { tpdf_value_set(of, 0, changed); }
+static inline void tpdf_recalculation_value_set_skipped(TpdfRecalculationValue *of, TpdfValue *skipped) { tpdf_value_set(of, 1, skipped); }
+static inline void tpdf_recalculation_value_set_cascades_cut(TpdfRecalculationValue *of, TpdfValue *cascades_cut) { tpdf_value_set(of, 2, cascades_cut); }
+static inline void tpdf_recalculation_value_set_refused(TpdfRecalculationValue *of, TpdfValue *refused) { tpdf_value_set(of, 3, refused); }
+
+/* ---- SaveRefusal.
+ * Why `DocumentEditor::check_save` or `DocumentEditor::check_decrypt`
+ * answers no. */
+
+typedef enum TpdfSaveRefusalKind {
+  /* The save would write an encrypted document's plaintext — or what was copied in from one — with no encryption, without being asked to decrypt. */
+  TPDF_SAVE_REFUSAL_WOULD_DECRYPT = 0,
+  /* The save would replace or remove the encryption of a document opened with the user's authority, from whom the owner withholds permissions: `permissions` is what the user holds, and `SaveRefusal::withheld` names the rest. */
+  TPDF_SAVE_REFUSAL_OWNER_AUTHORITY_NEEDED = 1,
+  /* `DocumentEditor::check_decrypt` on a document that is not encrypted. */
+  TPDF_SAVE_REFUSAL_NOT_ENCRYPTED = 2,
+} TpdfSaveRefusalKind;
+
+static inline TpdfSaveRefusalKind tpdf_save_refusal_kind(const TpdfSaveRefusal *of) { return (TpdfSaveRefusalKind)tpdf_value_arm(of); }
+
+static inline TpdfSaveRefusal *tpdf_save_refusal_new_would_decrypt(void) {
+  TpdfSaveRefusal *of = tpdf_value_new_record(912, 0);
+  return of;
+}
+
+/* The permissions the user holds (Table 22). */
+static inline const TpdfPermissions *tpdf_save_refusal_owner_authority_needed_permissions(const TpdfSaveRefusal *of) { return (tpdf_value_arm(of) == TPDF_SAVE_REFUSAL_OWNER_AUTHORITY_NEEDED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfSaveRefusal *tpdf_save_refusal_new_owner_authority_needed(TpdfPermissions *permissions) {
+  TpdfSaveRefusal *of = tpdf_value_new_record(912, 1);
+  tpdf_value_push(of, permissions);
+  return of;
+}
+
+static inline TpdfSaveRefusal *tpdf_save_refusal_new_not_encrypted(void) {
+  TpdfSaveRefusal *of = tpdf_value_new_record(912, 2);
+  return of;
+}
+
+/* ---- SkippedWidget.
+ * A widget whose appearance was **not** regenerated, and which object it is
+ * (ruling 10). */
+
+/* The widget annotation left as it was. */
+static inline const TpdfObjRef *tpdf_skipped_widget_widget(const TpdfSkippedWidget *of) { return tpdf_value_at(of, 0); }
+
+/* What is wrong with it. */
+static inline int tpdf_skipped_widget_reason(const TpdfSkippedWidget *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+
+static inline TpdfSkippedWidget *tpdf_skipped_widget_new(TpdfObjRef *widget, int reason) {
+  TpdfSkippedWidget *of = tpdf_value_new_record(913, 0);
+  tpdf_value_push(of, widget);
+  tpdf_value_push(of, tpdf_value_new_arm(923, (uint16_t)reason));
+  return of;
+}
+static inline void tpdf_skipped_widget_set_widget(TpdfSkippedWidget *of, TpdfObjRef *widget) { tpdf_value_set(of, 0, widget); }
+static inline void tpdf_skipped_widget_set_reason(TpdfSkippedWidget *of, int reason) { tpdf_value_set(of, 1, tpdf_value_new_arm(923, (uint16_t)reason)); }
+
+/* ---- StandIn.
+ * A face for a look's text (`StandIns::stand_in`). */
+
+/* Its name, as `/BaseFont` gives it: one name is one program. */
+static inline const char *tpdf_stand_in_base_font(const TpdfStandIn *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* Its program, `glyf` or CFF outlines in an sfnt, or a bare CFF, which the file is free to embed a subset of. */
+static inline const uint8_t *tpdf_stand_in_program(const TpdfStandIn *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 1), len); }
+
+static inline TpdfStandIn *tpdf_stand_in_new(const char *base_font, const uint8_t *program, size_t program_len) {
+  TpdfStandIn *of = tpdf_value_new_record(914, 0);
+  tpdf_value_push(of, tpdf_value_new_text(base_font, strlen(base_font)));
+  tpdf_value_push(of, tpdf_value_new_bytes(program, program_len));
+  return of;
+}
+static inline void tpdf_stand_in_set_base_font(TpdfStandIn *of, const char *base_font) { tpdf_value_set(of, 0, tpdf_value_new_text(base_font, strlen(base_font))); }
+static inline void tpdf_stand_in_set_program(TpdfStandIn *of, const uint8_t *program, size_t program_len) { tpdf_value_set(of, 1, tpdf_value_new_bytes(program, program_len)); }
+
+/* ---- StandInAsked.
+ * What a look's text asks for where neither a font of its document's nor a standard
+ * one draws some of it. */
+
+/* The characters to draw: an extended grapheme cluster, or a word of them whose letters join or form conjuncts. */
+static inline const char *tpdf_stand_in_asked_drawn(const TpdfStandInAsked *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The text they are in. */
+static inline const char *tpdf_stand_in_asked_text(const TpdfStandInAsked *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* The byte of `text` they begin at. */
+static inline uint64_t tpdf_stand_in_asked_at(const TpdfStandInAsked *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* The annotation's language, or else its document's, a BCP 47 tag (14.9.2). */
+static inline const char *tpdf_stand_in_asked_language(const TpdfStandInAsked *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 3), len); }
+
+/* The registry and ordering of the character collection the font the text asks for, its language or its script points to (9.7.3). */
+static inline const TpdfValue *tpdf_stand_in_asked_collection(const TpdfStandInAsked *of) { const TpdfValue *found = tpdf_value_at(of, 4); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The font the text asks for by name, without a subset's tag. */
+static inline const char *tpdf_stand_in_asked_base_font(const TpdfStandInAsked *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 5), len); }
+
+/* Whether that font has serifs. */
+static inline int tpdf_stand_in_asked_serif(const TpdfStandInAsked *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 6)); }
+
+/* Whether every glyph of that font is as wide as the next. */
+static inline int tpdf_stand_in_asked_fixed_pitch(const TpdfStandInAsked *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 7)); }
+
+/* Whether that font is bold. */
+static inline int tpdf_stand_in_asked_bold(const TpdfStandInAsked *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 8)); }
+
+/* Whether that font is italic. */
+static inline int tpdf_stand_in_asked_italic(const TpdfStandInAsked *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 9)); }
+
+static inline TpdfStandInAsked *tpdf_stand_in_asked_new(const char *drawn, const char *text, uint64_t at, const char *language, TpdfValue *collection, const char *base_font, int serif, int fixed_pitch, int bold, int italic) {
+  TpdfStandInAsked *of = tpdf_value_new_record(915, 0);
+  tpdf_value_push(of, tpdf_value_new_text(drawn, strlen(drawn)));
+  tpdf_value_push(of, tpdf_value_new_text(text, strlen(text)));
+  tpdf_value_push(of, tpdf_value_new_uint(at));
+  tpdf_value_push(of, (language ? tpdf_value_new_text(language, strlen(language)) : NULL));
+  tpdf_value_push(of, collection);
+  tpdf_value_push(of, tpdf_value_new_text(base_font, strlen(base_font)));
+  tpdf_value_push(of, tpdf_value_new_bool(serif));
+  tpdf_value_push(of, tpdf_value_new_bool(fixed_pitch));
+  tpdf_value_push(of, tpdf_value_new_bool(bold));
+  tpdf_value_push(of, tpdf_value_new_bool(italic));
+  return of;
+}
+static inline void tpdf_stand_in_asked_set_drawn(TpdfStandInAsked *of, const char *drawn) { tpdf_value_set(of, 0, tpdf_value_new_text(drawn, strlen(drawn))); }
+static inline void tpdf_stand_in_asked_set_text(TpdfStandInAsked *of, const char *text) { tpdf_value_set(of, 1, tpdf_value_new_text(text, strlen(text))); }
+static inline void tpdf_stand_in_asked_set_at(TpdfStandInAsked *of, uint64_t at) { tpdf_value_set(of, 2, tpdf_value_new_uint(at)); }
+static inline void tpdf_stand_in_asked_set_language(TpdfStandInAsked *of, const char *language) { tpdf_value_set(of, 3, (language ? tpdf_value_new_text(language, strlen(language)) : NULL)); }
+static inline void tpdf_stand_in_asked_set_collection(TpdfStandInAsked *of, TpdfValue *collection) { tpdf_value_set(of, 4, collection); }
+static inline void tpdf_stand_in_asked_set_base_font(TpdfStandInAsked *of, const char *base_font) { tpdf_value_set(of, 5, tpdf_value_new_text(base_font, strlen(base_font))); }
+static inline void tpdf_stand_in_asked_set_serif(TpdfStandInAsked *of, int serif) { tpdf_value_set(of, 6, tpdf_value_new_bool(serif)); }
+static inline void tpdf_stand_in_asked_set_fixed_pitch(TpdfStandInAsked *of, int fixed_pitch) { tpdf_value_set(of, 7, tpdf_value_new_bool(fixed_pitch)); }
+static inline void tpdf_stand_in_asked_set_bold(TpdfStandInAsked *of, int bold) { tpdf_value_set(of, 8, tpdf_value_new_bool(bold)); }
+static inline void tpdf_stand_in_asked_set_italic(TpdfStandInAsked *of, int italic) { tpdf_value_set(of, 9, tpdf_value_new_bool(italic)); }
+
+/* ---- Standalone.
+ * What a one-file document turned out to be. */
+
+typedef enum TpdfStandaloneKind {
+  /* An SVG document: the root element's local name is `svg`. */
+  TPDF_STANDALONE_SVG = 0,
+  /* An XHTML or HTML document: the root element is one MIME Sniffing §7.1 calls HTML — `html`, `head`, `body`, `p`, `div`, `table` and the rest of its fifteen — in any case, or the document type declaration names `html`. */
+  TPDF_STANDALONE_HTML = 1,
+  /* A FictionBook 2 document: the root element is `FictionBook`. */
+  TPDF_STANDALONE_FB2 = 2,
+  /* An image, by its magic at offset zero. */
+  TPDF_STANDALONE_IMAGE = 3,
+} TpdfStandaloneKind;
+
+static inline TpdfStandaloneKind tpdf_standalone_kind(const TpdfStandalone *of) { return (TpdfStandaloneKind)tpdf_value_arm(of); }
+
+static inline TpdfStandalone *tpdf_standalone_new_svg(void) {
+  TpdfStandalone *of = tpdf_value_new_record(917, 0);
+  return of;
+}
+
+static inline TpdfStandalone *tpdf_standalone_new_html(void) {
+  TpdfStandalone *of = tpdf_value_new_record(917, 1);
+  return of;
+}
+
+static inline TpdfStandalone *tpdf_standalone_new_fb2(void) {
+  TpdfStandalone *of = tpdf_value_new_record(917, 2);
+  return of;
+}
+
+/* An image, by its magic at offset zero. */
+static inline int tpdf_standalone_image_value(const TpdfStandalone *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_STANDALONE_IMAGE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfStandalone *tpdf_standalone_new_image(int value) {
+  TpdfStandalone *of = tpdf_value_new_record(917, 3);
+  tpdf_value_push(of, tpdf_value_new_arm(363, (uint16_t)value));
+  return of;
+}
+
+/* ---- StatedGlyphs.
+ * Glyphs of a run `DocumentBuilder::glyph_run_stated` or
+ * `DocumentBuilder::colour_glyph_run_stated` draws inside
+ * `/Span <</ActualText …>> BDC … EMC`, in the run's own text object
+ * (14.9.4): a reader reads `text` for them, in place of what their
+ * `/ToUnicode` entries say, and nothing for them where `text` is empty. */
+
+/* The glyphs it holds, by their places in the run. */
+static inline const TpdfValue *tpdf_stated_glyphs_glyphs(const TpdfStatedGlyphs *of) { return tpdf_value_at(of, 0); }
+
+/* What a reader reads for them. */
+static inline const char *tpdf_stated_glyphs_text(const TpdfStatedGlyphs *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+static inline TpdfStatedGlyphs *tpdf_stated_glyphs_new(TpdfValue *glyphs, const char *text) {
+  TpdfStatedGlyphs *of = tpdf_value_new_record(918, 0);
+  tpdf_value_push(of, glyphs);
+  tpdf_value_push(of, tpdf_value_new_text(text, strlen(text)));
+  return of;
+}
+static inline void tpdf_stated_glyphs_set_glyphs(TpdfStatedGlyphs *of, TpdfValue *glyphs) { tpdf_value_set(of, 0, glyphs); }
+static inline void tpdf_stated_glyphs_set_text(TpdfStatedGlyphs *of, const char *text) { tpdf_value_set(of, 1, tpdf_value_new_text(text, strlen(text))); }
+
+/* ---- TextPiece.
+ * One piece of a `PageBuilder::text_pieces` text object: a font, where
+ * along the baseline the piece starts, in points from the page's left, and
+ * what it shows from there. */
+
+/* The font resource, registered with the document as `PageBuilder::encoded_text` or `PageBuilder::glyphs` needs it. */
+static inline const uint8_t *tpdf_text_piece_font(const TpdfTextPiece *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 0), len); }
+
+/* Where the piece's first glyph is drawn. */
+static inline double tpdf_text_piece_x(const TpdfTextPiece *of) { return (double)tpdf_value_real(tpdf_value_at(of, 1)); }
+
+/* What it draws. */
+static inline const TpdfPieceText *tpdf_text_piece_text(const TpdfTextPiece *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfTextPiece *tpdf_text_piece_new(const uint8_t *font, size_t font_len, double x, TpdfPieceText *text) {
+  TpdfTextPiece *of = tpdf_value_new_record(919, 0);
+  tpdf_value_push(of, tpdf_value_new_bytes(font, font_len));
+  tpdf_value_push(of, tpdf_value_new_real(x));
+  tpdf_value_push(of, text);
+  return of;
+}
+static inline void tpdf_text_piece_set_font(TpdfTextPiece *of, const uint8_t *font, size_t font_len) { tpdf_value_set(of, 0, tpdf_value_new_bytes(font, font_len)); }
+static inline void tpdf_text_piece_set_x(TpdfTextPiece *of, double x) { tpdf_value_set(of, 1, tpdf_value_new_real(x)); }
+static inline void tpdf_text_piece_set_text(TpdfTextPiece *of, TpdfPieceText *text) { tpdf_value_set(of, 2, text); }
+
+/* ---- TurnedBox.
+ * How an annotation's appearance stands turned in its `/Rect`: the box it is drawn
+ * in, and the angle that box is turned by about its middle. */
+
+/* The box as it is before it is turned, in default user space. */
+static inline const TpdfRect *tpdf_turned_box_rect(const TpdfTurnedBox *of) { return tpdf_value_at(of, 0); }
+
+/* The cosine of the angle, which is counter-clockwise. */
+static inline double tpdf_turned_box_cos(const TpdfTurnedBox *of) { return (double)tpdf_value_real(tpdf_value_at(of, 1)); }
+
+/* The sine of the angle. */
+static inline double tpdf_turned_box_sin(const TpdfTurnedBox *of) { return (double)tpdf_value_real(tpdf_value_at(of, 2)); }
+
+static inline TpdfTurnedBox *tpdf_turned_box_new(TpdfRect *rect, double cos, double sin) {
+  TpdfTurnedBox *of = tpdf_value_new_record(920, 0);
+  tpdf_value_push(of, rect);
+  tpdf_value_push(of, tpdf_value_new_real(cos));
+  tpdf_value_push(of, tpdf_value_new_real(sin));
+  return of;
+}
+static inline void tpdf_turned_box_set_rect(TpdfTurnedBox *of, TpdfRect *rect) { tpdf_value_set(of, 0, rect); }
+static inline void tpdf_turned_box_set_cos(TpdfTurnedBox *of, double cos) { tpdf_value_set(of, 1, tpdf_value_new_real(cos)); }
+static inline void tpdf_turned_box_set_sin(TpdfTurnedBox *of, double sin) { tpdf_value_set(of, 2, tpdf_value_new_real(sin)); }
+
+/* ---- ViewerPreferences.
+ * A document's viewer preferences (12.2, Table 147), as the catalog's
+ * `/ViewerPreferences` states them. */
+
+/* `/HideToolbar`. */
+static inline int tpdf_viewer_preferences_hide_toolbar(const TpdfViewerPreferences *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_bool(found); return 1; }
+
+/* `/HideMenubar`. */
+static inline int tpdf_viewer_preferences_hide_menubar(const TpdfViewerPreferences *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 1); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_bool(found); return 1; }
+
+/* `/HideWindowUI`: scroll bars, navigation controls and the like. */
+static inline int tpdf_viewer_preferences_hide_window_ui(const TpdfViewerPreferences *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 2); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_bool(found); return 1; }
+
+/* `/FitWindow`: resize the window to the first page. */
+static inline int tpdf_viewer_preferences_fit_window(const TpdfViewerPreferences *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 3); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_bool(found); return 1; }
+
+/* `/CenterWindow`. */
+static inline int tpdf_viewer_preferences_center_window(const TpdfViewerPreferences *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 4); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_bool(found); return 1; }
+
+/* `/DisplayDocTitle`: title the window with `/Info /Title` (or the XMP `dc:title`) rather than the file name. */
+static inline int tpdf_viewer_preferences_display_doc_title(const TpdfViewerPreferences *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 5); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_bool(found); return 1; }
+
+/* `/NonFullScreenPageMode`. */
+static inline int tpdf_viewer_preferences_non_full_screen_page_mode(const TpdfViewerPreferences *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 6); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
+
+/* `/Direction`. */
+static inline int tpdf_viewer_preferences_direction(const TpdfViewerPreferences *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 7); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
+
+/* `/ViewArea`: the boundary a screen shows (deprecated in PDF 2.0). */
+static inline int tpdf_viewer_preferences_view_area(const TpdfViewerPreferences *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 8); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
+
+/* `/ViewClip`: the boundary a screen clips to (deprecated in PDF 2.0). */
+static inline int tpdf_viewer_preferences_view_clip(const TpdfViewerPreferences *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 9); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
+
+/* `/PrintArea`: the boundary a printer shows (deprecated in PDF 2.0). */
+static inline int tpdf_viewer_preferences_print_area(const TpdfViewerPreferences *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 10); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
+
+/* `/PrintClip`: the boundary a printer clips to (deprecated in PDF 2.0). */
+static inline int tpdf_viewer_preferences_print_clip(const TpdfViewerPreferences *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 11); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
+
+/* `/PrintScaling`. */
+static inline int tpdf_viewer_preferences_print_scaling(const TpdfViewerPreferences *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 12); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
+
+/* `/Duplex`. */
+static inline int tpdf_viewer_preferences_duplex(const TpdfViewerPreferences *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 13); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
+
+/* `/PickTrayByPDFSize`: choose the paper tray by page size. */
+static inline int tpdf_viewer_preferences_pick_tray_by_pdf_size(const TpdfViewerPreferences *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 14); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_bool(found); return 1; }
+
+/* `/PrintPageRange`: the page ranges a print dialog starts with, as first-and-last pairs **numbered from 1**, as the table numbers them. */
+static inline const TpdfValue *tpdf_viewer_preferences_print_page_range(const TpdfViewerPreferences *of) { const TpdfValue *found = tpdf_value_at(of, 15); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/NumCopies`: the copy count a print dialog starts with. */
+static inline int tpdf_viewer_preferences_num_copies(const TpdfViewerPreferences *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 16); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* `/Enforce` (PDF 2.0): the preferences a viewer shall not let a user override. Empty when the document enforces nothing. */
+static inline const TpdfValue *tpdf_viewer_preferences_enforce(const TpdfViewerPreferences *of) { return tpdf_value_at(of, 17); }
+
+static inline TpdfViewerPreferences *tpdf_viewer_preferences_new(int has_hide_toolbar, int hide_toolbar, int has_hide_menubar, int hide_menubar, int has_hide_window_ui, int hide_window_ui, int has_fit_window, int fit_window, int has_center_window, int center_window, int has_display_doc_title, int display_doc_title, int has_non_full_screen_page_mode, int non_full_screen_page_mode, int has_direction, int direction, int has_view_area, int view_area, int has_view_clip, int view_clip, int has_print_area, int print_area, int has_print_clip, int print_clip, int has_print_scaling, int print_scaling, int has_duplex, int duplex, int has_pick_tray_by_pdf_size, int pick_tray_by_pdf_size, TpdfValue *print_page_range, int has_num_copies, uint32_t num_copies, TpdfValue *enforce) {
+  TpdfViewerPreferences *of = tpdf_value_new_record(921, 0);
+  tpdf_value_push(of, (has_hide_toolbar ? tpdf_value_new_bool(hide_toolbar) : NULL));
+  tpdf_value_push(of, (has_hide_menubar ? tpdf_value_new_bool(hide_menubar) : NULL));
+  tpdf_value_push(of, (has_hide_window_ui ? tpdf_value_new_bool(hide_window_ui) : NULL));
+  tpdf_value_push(of, (has_fit_window ? tpdf_value_new_bool(fit_window) : NULL));
+  tpdf_value_push(of, (has_center_window ? tpdf_value_new_bool(center_window) : NULL));
+  tpdf_value_push(of, (has_display_doc_title ? tpdf_value_new_bool(display_doc_title) : NULL));
+  tpdf_value_push(of, (has_non_full_screen_page_mode ? tpdf_value_new_arm(898, (uint16_t)non_full_screen_page_mode) : NULL));
+  tpdf_value_push(of, (has_direction ? tpdf_value_new_arm(909, (uint16_t)direction) : NULL));
+  tpdf_value_push(of, (has_view_area ? tpdf_value_new_arm(35, (uint16_t)view_area) : NULL));
+  tpdf_value_push(of, (has_view_clip ? tpdf_value_new_arm(35, (uint16_t)view_clip) : NULL));
+  tpdf_value_push(of, (has_print_area ? tpdf_value_new_arm(35, (uint16_t)print_area) : NULL));
+  tpdf_value_push(of, (has_print_clip ? tpdf_value_new_arm(35, (uint16_t)print_clip) : NULL));
+  tpdf_value_push(of, (has_print_scaling ? tpdf_value_new_arm(907, (uint16_t)print_scaling) : NULL));
+  tpdf_value_push(of, (has_duplex ? tpdf_value_new_arm(866, (uint16_t)duplex) : NULL));
+  tpdf_value_push(of, (has_pick_tray_by_pdf_size ? tpdf_value_new_bool(pick_tray_by_pdf_size) : NULL));
+  tpdf_value_push(of, print_page_range);
+  tpdf_value_push(of, (has_num_copies ? tpdf_value_new_uint(num_copies) : NULL));
+  tpdf_value_push(of, enforce);
+  return of;
+}
+static inline void tpdf_viewer_preferences_set_hide_toolbar(TpdfViewerPreferences *of, int has_hide_toolbar, int hide_toolbar) { tpdf_value_set(of, 0, (has_hide_toolbar ? tpdf_value_new_bool(hide_toolbar) : NULL)); }
+static inline void tpdf_viewer_preferences_set_hide_menubar(TpdfViewerPreferences *of, int has_hide_menubar, int hide_menubar) { tpdf_value_set(of, 1, (has_hide_menubar ? tpdf_value_new_bool(hide_menubar) : NULL)); }
+static inline void tpdf_viewer_preferences_set_hide_window_ui(TpdfViewerPreferences *of, int has_hide_window_ui, int hide_window_ui) { tpdf_value_set(of, 2, (has_hide_window_ui ? tpdf_value_new_bool(hide_window_ui) : NULL)); }
+static inline void tpdf_viewer_preferences_set_fit_window(TpdfViewerPreferences *of, int has_fit_window, int fit_window) { tpdf_value_set(of, 3, (has_fit_window ? tpdf_value_new_bool(fit_window) : NULL)); }
+static inline void tpdf_viewer_preferences_set_center_window(TpdfViewerPreferences *of, int has_center_window, int center_window) { tpdf_value_set(of, 4, (has_center_window ? tpdf_value_new_bool(center_window) : NULL)); }
+static inline void tpdf_viewer_preferences_set_display_doc_title(TpdfViewerPreferences *of, int has_display_doc_title, int display_doc_title) { tpdf_value_set(of, 5, (has_display_doc_title ? tpdf_value_new_bool(display_doc_title) : NULL)); }
+static inline void tpdf_viewer_preferences_set_non_full_screen_page_mode(TpdfViewerPreferences *of, int has_non_full_screen_page_mode, int non_full_screen_page_mode) { tpdf_value_set(of, 6, (has_non_full_screen_page_mode ? tpdf_value_new_arm(898, (uint16_t)non_full_screen_page_mode) : NULL)); }
+static inline void tpdf_viewer_preferences_set_direction(TpdfViewerPreferences *of, int has_direction, int direction) { tpdf_value_set(of, 7, (has_direction ? tpdf_value_new_arm(909, (uint16_t)direction) : NULL)); }
+static inline void tpdf_viewer_preferences_set_view_area(TpdfViewerPreferences *of, int has_view_area, int view_area) { tpdf_value_set(of, 8, (has_view_area ? tpdf_value_new_arm(35, (uint16_t)view_area) : NULL)); }
+static inline void tpdf_viewer_preferences_set_view_clip(TpdfViewerPreferences *of, int has_view_clip, int view_clip) { tpdf_value_set(of, 9, (has_view_clip ? tpdf_value_new_arm(35, (uint16_t)view_clip) : NULL)); }
+static inline void tpdf_viewer_preferences_set_print_area(TpdfViewerPreferences *of, int has_print_area, int print_area) { tpdf_value_set(of, 10, (has_print_area ? tpdf_value_new_arm(35, (uint16_t)print_area) : NULL)); }
+static inline void tpdf_viewer_preferences_set_print_clip(TpdfViewerPreferences *of, int has_print_clip, int print_clip) { tpdf_value_set(of, 11, (has_print_clip ? tpdf_value_new_arm(35, (uint16_t)print_clip) : NULL)); }
+static inline void tpdf_viewer_preferences_set_print_scaling(TpdfViewerPreferences *of, int has_print_scaling, int print_scaling) { tpdf_value_set(of, 12, (has_print_scaling ? tpdf_value_new_arm(907, (uint16_t)print_scaling) : NULL)); }
+static inline void tpdf_viewer_preferences_set_duplex(TpdfViewerPreferences *of, int has_duplex, int duplex) { tpdf_value_set(of, 13, (has_duplex ? tpdf_value_new_arm(866, (uint16_t)duplex) : NULL)); }
+static inline void tpdf_viewer_preferences_set_pick_tray_by_pdf_size(TpdfViewerPreferences *of, int has_pick_tray_by_pdf_size, int pick_tray_by_pdf_size) { tpdf_value_set(of, 14, (has_pick_tray_by_pdf_size ? tpdf_value_new_bool(pick_tray_by_pdf_size) : NULL)); }
+static inline void tpdf_viewer_preferences_set_print_page_range(TpdfViewerPreferences *of, TpdfValue *print_page_range) { tpdf_value_set(of, 15, print_page_range); }
+static inline void tpdf_viewer_preferences_set_num_copies(TpdfViewerPreferences *of, int has_num_copies, uint32_t num_copies) { tpdf_value_set(of, 16, (has_num_copies ? tpdf_value_new_uint(num_copies) : NULL)); }
+static inline void tpdf_viewer_preferences_set_enforce(TpdfViewerPreferences *of, TpdfValue *enforce) { tpdf_value_set(of, 17, enforce); }
+
+/* ---- WhyKept.
+ * Why a flattening leaves an annotation as it is. */
+
+typedef enum TpdfWhyKeptKind {
+  /* It is the widget of a signature field, signed or not. */
+  TPDF_WHY_KEPT_SIGNATURE = 0,
+  /* It is a link. */
+  TPDF_WHY_KEPT_LINK = 1,
+  /* Nobody sees it on its page: its `/F` hides it on a screen and in a print, its `/Rect` or its form's box encloses nothing, or it is a reply to an annotation or made for a view of a 3D one, which stays too. */
+  TPDF_WHY_KEPT_UNSEEN = 2,
+  /* It has no normal appearance, or a number of them and no `/AS` that chooses one (Table 164), so nothing says what it looks like. */
+  TPDF_WHY_KEPT_NO_APPEARANCE = 3,
+  /* It is drawn over an annotation that stays, which would be drawn over it. */
+  TPDF_WHY_KEPT_COVERS = 4,
+  /* Its page has more content than is read (`crate::limits::MAX_PAGE_CONTENT`), after which nothing would be seen of it. */
+  TPDF_WHY_KEPT_UNREAD = 5,
+} TpdfWhyKeptKind;
+
+/* ---- bates::BatesNumbering.
+ * The Bates numbers of a set of documents, as far as they have come. */
+
+/* How a number is written, and the number the next page gets. */
+static inline const TpdfBatesCounter *tpdf_bates_numbering_counter(const TpdfBatesNumbering *of) { return tpdf_value_at(of, 0); }
+
+/* Where on a page the number stands: at the token `{bates}`, with whatever else is to stand at the top and the foot of the pages. The tokens' own counter is `BatesNumbering::counter`, whatever is set here, and their pages are those that are numbered, in each document. */
+static inline const TpdfHeaderFooter *tpdf_bates_numbering_texts(const TpdfBatesNumbering *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfBatesNumbering *tpdf_bates_numbering_new_value(TpdfBatesCounter *counter, TpdfHeaderFooter *texts) {
+  TpdfBatesNumbering *of = tpdf_value_new_record(924, 0);
+  tpdf_value_push(of, counter);
+  tpdf_value_push(of, texts);
+  return of;
+}
+static inline void tpdf_bates_numbering_set_counter(TpdfBatesNumbering *of, TpdfBatesCounter *counter) { tpdf_value_set(of, 0, counter); }
+static inline void tpdf_bates_numbering_set_texts(TpdfBatesNumbering *of, TpdfHeaderFooter *texts) { tpdf_value_set(of, 1, texts); }
+
+/* ---- bates::BatesRange.
+ * The numbers one document got. */
+
+/* The numbers, from the first page's to the one after the last page's: none where the document has none of the pages that are numbered. */
+static inline const TpdfValue *tpdf_bates_range_numbers(const TpdfBatesRange *of) { return tpdf_value_at(of, 0); }
+
+/* The first page's number as it stands there, or nothing where there are none. */
+static inline const char *tpdf_bates_range_first(const TpdfBatesRange *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* The last page's. */
+static inline const char *tpdf_bates_range_last(const TpdfBatesRange *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* The pages that have their number, those without room for it, and what no font has a glyph for. A page without room has a number kept for it that no other page gets, and does not bear it. */
+static inline const TpdfPaginated *tpdf_bates_range_laid(const TpdfBatesRange *of) { return tpdf_value_at(of, 3); }
+static inline void tpdf_bates_range_set_numbers(TpdfBatesRange *of, TpdfValue *numbers) { tpdf_value_set(of, 0, numbers); }
+static inline void tpdf_bates_range_set_first(TpdfBatesRange *of, const char *first) { tpdf_value_set(of, 1, tpdf_value_new_text(first, strlen(first))); }
+static inline void tpdf_bates_range_set_last(TpdfBatesRange *of, const char *last) { tpdf_value_set(of, 2, tpdf_value_new_text(last, strlen(last))); }
+static inline void tpdf_bates_range_set_laid(TpdfBatesRange *of, TpdfPaginated *laid) { tpdf_value_set(of, 3, laid); }
+
+/* ---- clean::CleanOptions.
+ * What a cleaning does; by default everything it can. */
+
+/* Writes every operator on a line of its own, its operands before it with a space between each: numbers in their shortest form, names and strings escaped where they have to be. Comments go, and operands no operator takes at the end of a stream. */
+static inline int tpdf_clean_options_normalise(const TpdfCleanOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
+
+/* Gives every `q` its `Q` (8.4.2): a `Q` that restores nothing goes, and what is still saved where the content ends is restored there, a path and a text object of a page's own left open ended first. */
+static inline int tpdf_clean_options_balance(const TpdfCleanOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+/* Takes out what sets a colour that nothing is painted in (8.6.8): one that another follows first, or its `Q`, or the end of the content, and one that was in force already. */
+static inline int tpdf_clean_options_colours(const TpdfCleanOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 2)); }
+
+/* Has the content of a page leave nothing to what is put after it. Where it sets anything outside every `q`, all of it goes in one; and what it leaves open is closed, its marked-content sequences among it (14.6.1). Balances too, whatever `CleanOptions::balance` says. */
+static inline int tpdf_clean_options_isolate(const TpdfCleanOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 3)); }
+
+static inline TpdfCleanOptions *tpdf_clean_options_new(int normalise, int balance, int colours, int isolate) {
+  TpdfCleanOptions *of = tpdf_value_new_record(926, 0);
+  tpdf_value_push(of, tpdf_value_new_bool(normalise));
+  tpdf_value_push(of, tpdf_value_new_bool(balance));
+  tpdf_value_push(of, tpdf_value_new_bool(colours));
+  tpdf_value_push(of, tpdf_value_new_bool(isolate));
+  return of;
+}
+static inline void tpdf_clean_options_set_normalise(TpdfCleanOptions *of, int normalise) { tpdf_value_set(of, 0, tpdf_value_new_bool(normalise)); }
+static inline void tpdf_clean_options_set_balance(TpdfCleanOptions *of, int balance) { tpdf_value_set(of, 1, tpdf_value_new_bool(balance)); }
+static inline void tpdf_clean_options_set_colours(TpdfCleanOptions *of, int colours) { tpdf_value_set(of, 2, tpdf_value_new_bool(colours)); }
+static inline void tpdf_clean_options_set_isolate(TpdfCleanOptions *of, int isolate) { tpdf_value_set(of, 3, tpdf_value_new_bool(isolate)); }
+
+/* ---- clean::CleanReport.
+ * What a cleaning did. */
+
+/* The objects written: each content stream that changed, or the copy made of one that other pages draw otherwise, and each page that names such a copy. Empty where everything was clean. */
+static inline const TpdfValue *tpdf_clean_report_written(const TpdfCleanReport *of) { return tpdf_value_at(of, 0); }
+
+/* The `Q`s put where the content of a page or of a stream ended with something saved. */
+static inline uint64_t tpdf_clean_report_restores_added(const TpdfCleanReport *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* The `Q`s taken out that restored nothing. */
+static inline uint64_t tpdf_clean_report_restores_dropped(const TpdfCleanReport *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* The operators taken out that set a colour nothing was painted in, or the one in force. */
+static inline uint64_t tpdf_clean_report_colours_dropped(const TpdfCleanReport *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* The marked-content sequences ended where a page's content ended. */
+static inline uint64_t tpdf_clean_report_sequences_ended(const TpdfCleanReport *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+/* How many pages had their content put in a `q` and a `Q`. Those `Q`s are not among `CleanReport::restores_added`. */
+static inline uint64_t tpdf_clean_report_wrapped(const TpdfCleanReport *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 5)); }
+
+/* The pages and the streams left as they were, because they would be more than 64 MiB longer, or changed in more places than are told apart (`tinker_pdf_content::filter::MAX_PLACES`), or come after as much was written as may be in all (`crate::content_filter::MAX_DRAWN_BYTES`). */
+static inline const TpdfValue *tpdf_clean_report_left(const TpdfCleanReport *of) { return tpdf_value_at(of, 6); }
+
+static inline TpdfCleanReport *tpdf_clean_report_new(TpdfValue *written, uint64_t restores_added, uint64_t restores_dropped, uint64_t colours_dropped, uint64_t sequences_ended, uint64_t wrapped, TpdfValue *left) {
+  TpdfCleanReport *of = tpdf_value_new_record(927, 0);
+  tpdf_value_push(of, written);
+  tpdf_value_push(of, tpdf_value_new_uint(restores_added));
+  tpdf_value_push(of, tpdf_value_new_uint(restores_dropped));
+  tpdf_value_push(of, tpdf_value_new_uint(colours_dropped));
+  tpdf_value_push(of, tpdf_value_new_uint(sequences_ended));
+  tpdf_value_push(of, tpdf_value_new_uint(wrapped));
+  tpdf_value_push(of, left);
+  return of;
+}
+static inline void tpdf_clean_report_set_written(TpdfCleanReport *of, TpdfValue *written) { tpdf_value_set(of, 0, written); }
+static inline void tpdf_clean_report_set_restores_added(TpdfCleanReport *of, uint64_t restores_added) { tpdf_value_set(of, 1, tpdf_value_new_uint(restores_added)); }
+static inline void tpdf_clean_report_set_restores_dropped(TpdfCleanReport *of, uint64_t restores_dropped) { tpdf_value_set(of, 2, tpdf_value_new_uint(restores_dropped)); }
+static inline void tpdf_clean_report_set_colours_dropped(TpdfCleanReport *of, uint64_t colours_dropped) { tpdf_value_set(of, 3, tpdf_value_new_uint(colours_dropped)); }
+static inline void tpdf_clean_report_set_sequences_ended(TpdfCleanReport *of, uint64_t sequences_ended) { tpdf_value_set(of, 4, tpdf_value_new_uint(sequences_ended)); }
+static inline void tpdf_clean_report_set_wrapped(TpdfCleanReport *of, uint64_t wrapped) { tpdf_value_set(of, 5, tpdf_value_new_uint(wrapped)); }
+static inline void tpdf_clean_report_set_left(TpdfCleanReport *of, TpdfValue *left) { tpdf_value_set(of, 6, left); }
+
+/* ---- colour_glyphs::BitmapRefusal.
+ * Why a bitmap glyph's bitmap was not drawn. */
+
+typedef enum TpdfBitmapRefusalKind {
+  /* The `sbix` reader refused the glyph's data in a strike, and no strike holds a bitmap it reads. */
+  TPDF_BITMAP_REFUSAL_SBIX = 0,
+  /* The `CBLC`/`CBDT` reader refused it likewise. */
+  TPDF_BITMAP_REFUSAL_CBDT = 1,
+  /* The graphic is no PNG, JPEG or TIFF its decoder reads, decodes past `MAX_BITMAP_BYTES`, or is one the builder refused. */
+  TPDF_BITMAP_REFUSAL_UNDECODABLE = 2,
+  /* A bitmap with nothing to place it by: a strike of no pixels an em, a `CBDT` glyph of no width or height, or one whose metrics carry no horizontal bearings — small metrics its strike's flags give vertical text alone — which a horizontal run cannot place. */
+  TPDF_BITMAP_REFUSAL_UNPLACED = 3,
+} TpdfBitmapRefusalKind;
+
+static inline TpdfBitmapRefusalKind tpdf_bitmap_refusal_kind(const TpdfBitmapRefusal *of) { return (TpdfBitmapRefusalKind)tpdf_value_arm(of); }
+
+/* The `sbix` reader refused the glyph's data in a strike, and no strike holds a bitmap it reads. */
+static inline const TpdfSbixRefusal *tpdf_bitmap_refusal_sbix_value(const TpdfBitmapRefusal *of) { return (tpdf_value_arm(of) == TPDF_BITMAP_REFUSAL_SBIX ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfBitmapRefusal *tpdf_bitmap_refusal_new_sbix(TpdfSbixRefusal *value) {
+  TpdfBitmapRefusal *of = tpdf_value_new_record(928, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The `CBLC`/`CBDT` reader refused it likewise. */
+static inline const TpdfCbdtRefusal *tpdf_bitmap_refusal_cbdt_value(const TpdfBitmapRefusal *of) { return (tpdf_value_arm(of) == TPDF_BITMAP_REFUSAL_CBDT ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfBitmapRefusal *tpdf_bitmap_refusal_new_cbdt(TpdfCbdtRefusal *value) {
+  TpdfBitmapRefusal *of = tpdf_value_new_record(928, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfBitmapRefusal *tpdf_bitmap_refusal_new_undecodable(void) {
+  TpdfBitmapRefusal *of = tpdf_value_new_record(928, 2);
+  return of;
+}
+
+static inline TpdfBitmapRefusal *tpdf_bitmap_refusal_new_unplaced(void) {
+  TpdfBitmapRefusal *of = tpdf_value_new_record(928, 3);
+  return of;
+}
+
+/* ---- colour_glyphs::CbdtRefusal.
+ * Why a glyph's data is no bitmap this reader hands back. */
+
+typedef enum TpdfCbdtRefusalKind {
+  /* A glyph data format no chapter defines for a colour bitmap: 3 and 4, which `EBDT` says OpenType does not support, 10 to 16, and 20 and above. */
+  TPDF_CBDT_REFUSAL_DATA_FORMAT = 0,
+  /* An index subtable format the chapter does not define. */
+  TPDF_CBDT_REFUSAL_INDEX_FORMAT = 1,
+  /* An index entry, an offset or a length that runs past its subtable or its table, offsets that run backwards, format 5's or 19's data under an index subtable that carries no metrics, an uncompressed bitmap shorter than its width and height ask, or a composite whose component the strike places no data for. */
+  TPDF_CBDT_REFUSAL_MALFORMED = 2,
+  /* A format `CBDT` inherits from `EBDT` in a strike whose `bitDepth` is not 32, by that depth: `EBDT`'s monochrome and greyscale bitmaps, which this reader does not hand back as colour. */
+  TPDF_CBDT_REFUSAL_BIT_DEPTH = 3,
+  /* A composite nested deeper than `MAX_COMPONENT_DEPTH` or resolving to more than `MAX_COMPONENTS` components, a component naming its own composite among them. */
+  TPDF_CBDT_REFUSAL_COMPONENT_LIMIT = 4,
+} TpdfCbdtRefusalKind;
+
+static inline TpdfCbdtRefusalKind tpdf_cbdt_refusal_kind(const TpdfCbdtRefusal *of) { return (TpdfCbdtRefusalKind)tpdf_value_arm(of); }
+
+/* A glyph data format no chapter defines for a colour bitmap: 3 and 4, which `EBDT` says OpenType does not support, 10 to 16, and 20 and above. */
+static inline uint16_t tpdf_cbdt_refusal_data_format_value(const TpdfCbdtRefusal *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_CBDT_REFUSAL_DATA_FORMAT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfCbdtRefusal *tpdf_cbdt_refusal_new_data_format(uint16_t value) {
+  TpdfCbdtRefusal *of = tpdf_value_new_record(929, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* An index subtable format the chapter does not define. */
+static inline uint16_t tpdf_cbdt_refusal_index_format_value(const TpdfCbdtRefusal *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_CBDT_REFUSAL_INDEX_FORMAT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfCbdtRefusal *tpdf_cbdt_refusal_new_index_format(uint16_t value) {
+  TpdfCbdtRefusal *of = tpdf_value_new_record(929, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+static inline TpdfCbdtRefusal *tpdf_cbdt_refusal_new_malformed(void) {
+  TpdfCbdtRefusal *of = tpdf_value_new_record(929, 2);
+  return of;
+}
+
+/* A format `CBDT` inherits from `EBDT` in a strike whose `bitDepth` is not 32, by that depth: `EBDT`'s monochrome and greyscale bitmaps, which this reader does not hand back as colour. */
+static inline uint8_t tpdf_cbdt_refusal_bit_depth_value(const TpdfCbdtRefusal *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_CBDT_REFUSAL_BIT_DEPTH ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfCbdtRefusal *tpdf_cbdt_refusal_new_bit_depth(uint8_t value) {
+  TpdfCbdtRefusal *of = tpdf_value_new_record(929, 3);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+static inline TpdfCbdtRefusal *tpdf_cbdt_refusal_new_component_limit(void) {
+  TpdfCbdtRefusal *of = tpdf_value_new_record(929, 4);
+  return of;
+}
+
+/* ---- colour_glyphs::ColourProgram.
+ * A colour face as a caller has it, by its program, and how a document draws
+ * its glyphs (`write_texts`). */
+
+/* What the document calls the face: a resource name nothing has yet. */
+static inline const uint8_t *tpdf_colour_program_resource(const TpdfColourProgram *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 0), len); }
+
+/* The name its descriptors have. */
+static inline const uint8_t *tpdf_colour_program_name(const TpdfColourProgram *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 1), len); }
+
+/* Its program, an sfnt. */
+static inline const uint8_t *tpdf_colour_program_program(const TpdfColourProgram *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 2), len); }
+
+/* Where in its design space a variable face is drawn, and `None` for where it is by itself. */
+static inline const TpdfFontInstance *tpdf_colour_program_instance(const TpdfColourProgram *of) { const TpdfValue *found = tpdf_value_at(of, 3); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The palette its glyphs are drawn in. */
+static inline const TpdfPaletteChoice *tpdf_colour_program_palette(const TpdfColourProgram *of) { return tpdf_value_at(of, 4); }
+
+/* The strike its bitmap glyphs are drawn at, of those that have them: `StrikeChoice::Largest` loses least on a page that is zoomed or printed. */
+static inline const TpdfStrikeChoice *tpdf_colour_program_strike(const TpdfColourProgram *of) { return tpdf_value_at(of, 5); }
+
+static inline TpdfColourProgram *tpdf_colour_program_new(const uint8_t *resource, size_t resource_len, const uint8_t *name, size_t name_len, const uint8_t *program, size_t program_len, TpdfFontInstance *instance, TpdfPaletteChoice *palette, TpdfStrikeChoice *strike) {
+  TpdfColourProgram *of = tpdf_value_new_record(930, 0);
+  tpdf_value_push(of, tpdf_value_new_bytes(resource, resource_len));
+  tpdf_value_push(of, tpdf_value_new_bytes(name, name_len));
+  tpdf_value_push(of, tpdf_value_new_bytes(program, program_len));
+  tpdf_value_push(of, instance);
+  tpdf_value_push(of, palette);
+  tpdf_value_push(of, strike);
+  return of;
+}
+static inline void tpdf_colour_program_set_resource(TpdfColourProgram *of, const uint8_t *resource, size_t resource_len) { tpdf_value_set(of, 0, tpdf_value_new_bytes(resource, resource_len)); }
+static inline void tpdf_colour_program_set_name(TpdfColourProgram *of, const uint8_t *name, size_t name_len) { tpdf_value_set(of, 1, tpdf_value_new_bytes(name, name_len)); }
+static inline void tpdf_colour_program_set_program(TpdfColourProgram *of, const uint8_t *program, size_t program_len) { tpdf_value_set(of, 2, tpdf_value_new_bytes(program, program_len)); }
+static inline void tpdf_colour_program_set_instance(TpdfColourProgram *of, TpdfFontInstance *instance) { tpdf_value_set(of, 3, instance); }
+static inline void tpdf_colour_program_set_palette(TpdfColourProgram *of, TpdfPaletteChoice *palette) { tpdf_value_set(of, 4, palette); }
+static inline void tpdf_colour_program_set_strike(TpdfColourProgram *of, TpdfStrikeChoice *strike) { tpdf_value_set(of, 5, strike); }
+
+/* ---- colour_glyphs::ColourText.
+ * One line of text to be drawn in a colour face. */
+
+/* The text, which is shaped. */
+static inline const char *tpdf_colour_text_text(const TpdfColourText *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The direction UAX #9 resolves the line from. */
+static inline int tpdf_colour_text_direction(const TpdfColourText *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+
+/* Its size, in points. */
+static inline double tpdf_colour_text_size(const TpdfColourText *of) { return (double)tpdf_value_real(tpdf_value_at(of, 2)); }
+
+/* Its text matrix (9.4.2), which puts it on the page. */
+static inline const TpdfValue *tpdf_colour_text_matrix(const TpdfColourText *of) { return tpdf_value_at(of, 3); }
+
+static inline TpdfColourText *tpdf_colour_text_new(const char *text, int direction, double size, TpdfValue *matrix) {
+  TpdfColourText *of = tpdf_value_new_record(931, 0);
+  tpdf_value_push(of, tpdf_value_new_text(text, strlen(text)));
+  tpdf_value_push(of, tpdf_value_new_arm(1190, (uint16_t)direction));
+  tpdf_value_push(of, tpdf_value_new_real(size));
+  tpdf_value_push(of, matrix);
+  return of;
+}
+static inline void tpdf_colour_text_set_text(TpdfColourText *of, const char *text) { tpdf_value_set(of, 0, tpdf_value_new_text(text, strlen(text))); }
+static inline void tpdf_colour_text_set_direction(TpdfColourText *of, int direction) { tpdf_value_set(of, 1, tpdf_value_new_arm(1190, (uint16_t)direction)); }
+static inline void tpdf_colour_text_set_size(TpdfColourText *of, double size) { tpdf_value_set(of, 2, tpdf_value_new_real(size)); }
+static inline void tpdf_colour_text_set_matrix(TpdfColourText *of, TpdfValue *matrix) { tpdf_value_set(of, 3, matrix); }
+
+/* ---- colour_glyphs::ColourWarning.
+ * What a colour glyph could not be drawn as its tables describe it, and what
+ * it was drawn as instead (ruling 10). Each names the glyph. */
+
+typedef enum TpdfColourWarningKind {
+  /* The glyph's description needs transparency — an alpha below one, a gradient's soft mask, or a composite's group, soft mask or blend mode — and the document's profile forbids it (ISO 19005-1 6.4): drawn as its next table, or its outline in the text's colour. */
+  TPDF_COLOUR_WARNING_TRANSPARENCY_FORBIDDEN = 0,
+  /* A `COLR` version 1 gradient the chapter calls ill-formed, which paints nothing, the rest of the graph drawn: a linear gradient whose `p0p1` or `p0p2` has no length or whose two are parallel (*Linear gradients*), a radial gradient of two equal circles or of two of no radius (*Radial gradients*), a colour line that repeats or reflects over stops at one offset (*Color lines*), and a sweep that does so over no angle (*Sweep gradients*). */
+  TPDF_COLOUR_WARNING_GRADIENT_ILL_FORMED = 1,
+  /* A `COLR` version 1 gradient whose colour line names the text's own colour, 0xFFFF: a procedure every run of the glyph shares cannot state the colour a run is shown in, and the CPAL chapter's interpolation of it in linear light has no construct that leaves it unstated. The glyph is drawn as its next table, or its outline. */
+  TPDF_COLOUR_WARNING_FOREGROUND_STOP = 2,
+  /* A `COLR` version 1 composite drawn source-over — the backdrop, then the source over it — in place of the mode it names: `COMPOSITE_SRC_ATOP`, `COMPOSITE_DEST_ATOP`, `COMPOSITE_XOR` or `COMPOSITE_PLUS`, each a sum of two terms ISO 32000-2's transparency model has no construct for. */
+  TPDF_COLOUR_WARNING_COMPOSITE_DRAWN_SOURCE_OVER = 3,
+  /* A `COLR` version 1 graph with no clip box whose paints are not all bounded by a glyph's outline (*Metrics and boundedness of color glyphs using version 1 formats*): not drawn, so the glyph is drawn as its next table, or its outline. */
+  TPDF_COLOUR_WARNING_UNBOUNDED = 4,
+  /* A `COLR` version 1 graph whose walk passed `MAX_DRAWN_PAINTS`, whose groups nest past the levels of forms below its own that this engine draws when a page's run shows it, a shared table's form that could not be written, or a gradient whose colour line is past what one calculator function holds (7.10.5, and the builder's limits on it): the glyph is drawn as its next table, or its outline. */
+  TPDF_COLOUR_WARNING_GRAPH_TOO_LARGE = 5,
+  /* A solid paint naming an entry the palette does not have: the glyph is drawn as its next table, or its outline, as a version 0 glyph missing a layer is. */
+  TPDF_COLOUR_WARNING_PALETTE_ENTRY_MISSING = 6,
+  /* A transform whose matrix is no number — a skew at a right angle — or flattens the plane: what it holds is not drawn, the rest of the graph is. */
+  TPDF_COLOUR_WARNING_TRANSFORM_UNUSABLE = 7,
+  /* What reading the glyph's graph tolerated or refused, as the font crate names it: a refused table is not drawn, the rest of the graph is (*Color glyphs as a directed acyclic graph*). */
+  TPDF_COLOUR_WARNING_READ = 8,
+  /* A bitmap glyph whose bitmap was not drawn, and why: the glyph is drawn as its next table, or its outline. */
+  TPDF_COLOUR_WARNING_BITMAP_REFUSED = 9,
+  /* An `SVG ` glyph whose document was not read — the table refused it, or the scene did: the glyph is drawn as its next table, or its outline. */
+  TPDF_COLOUR_WARNING_SVG_REFUSED = 10,
+  /* What reading an `SVG ` glyph's element passed over, as the scene names it: an element the SVG chapter forbids, a filter, a value that is not its property's grammar. The rest of the element is drawn. */
+  TPDF_COLOUR_WARNING_SVG_WARNING = 11,
+  /* Nodes of an `SVG ` glyph's scene the writer could not write — a shading the builder refused, an `<image>` no `data:` URL resolved — drawn as nothing, the rest of the element drawn. */
+  TPDF_COLOUR_WARNING_SVG_NODES_UNWRITTEN = 12,
+} TpdfColourWarningKind;
+
+static inline TpdfColourWarningKind tpdf_colour_warning_kind(const TpdfColourWarning *of) { return (TpdfColourWarningKind)tpdf_value_arm(of); }
+
+/* The glyph. */
+static inline uint16_t tpdf_colour_warning_transparency_forbidden_glyph(const TpdfColourWarning *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_COLOUR_WARNING_TRANSPARENCY_FORBIDDEN ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfColourWarning *tpdf_colour_warning_new_transparency_forbidden(uint16_t glyph) {
+  TpdfColourWarning *of = tpdf_value_new_record(932, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(glyph));
+  return of;
+}
+
+/* The glyph. */
+static inline uint16_t tpdf_colour_warning_gradient_ill_formed_glyph(const TpdfColourWarning *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_COLOUR_WARNING_GRADIENT_ILL_FORMED ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The paint format: 4 to 9. */
+static inline uint8_t tpdf_colour_warning_gradient_ill_formed_format(const TpdfColourWarning *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_COLOUR_WARNING_GRADIENT_ILL_FORMED ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfColourWarning *tpdf_colour_warning_new_gradient_ill_formed(uint16_t glyph, uint8_t format) {
+  TpdfColourWarning *of = tpdf_value_new_record(932, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(glyph));
+  tpdf_value_push(of, tpdf_value_new_uint(format));
+  return of;
+}
+
+/* The glyph. */
+static inline uint16_t tpdf_colour_warning_foreground_stop_glyph(const TpdfColourWarning *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_COLOUR_WARNING_FOREGROUND_STOP ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfColourWarning *tpdf_colour_warning_new_foreground_stop(uint16_t glyph) {
+  TpdfColourWarning *of = tpdf_value_new_record(932, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(glyph));
+  return of;
+}
+
+/* The glyph. */
+static inline uint16_t tpdf_colour_warning_composite_drawn_source_over_glyph(const TpdfColourWarning *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_COLOUR_WARNING_COMPOSITE_DRAWN_SOURCE_OVER ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The mode the table names. */
+static inline int tpdf_colour_warning_composite_drawn_source_over_mode(const TpdfColourWarning *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_COLOUR_WARNING_COMPOSITE_DRAWN_SOURCE_OVER ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfColourWarning *tpdf_colour_warning_new_composite_drawn_source_over(uint16_t glyph, int mode) {
+  TpdfColourWarning *of = tpdf_value_new_record(932, 3);
+  tpdf_value_push(of, tpdf_value_new_uint(glyph));
+  tpdf_value_push(of, tpdf_value_new_arm(935, (uint16_t)mode));
+  return of;
+}
+
+/* The glyph. */
+static inline uint16_t tpdf_colour_warning_unbounded_glyph(const TpdfColourWarning *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_COLOUR_WARNING_UNBOUNDED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfColourWarning *tpdf_colour_warning_new_unbounded(uint16_t glyph) {
+  TpdfColourWarning *of = tpdf_value_new_record(932, 4);
+  tpdf_value_push(of, tpdf_value_new_uint(glyph));
+  return of;
+}
+
+/* The glyph. */
+static inline uint16_t tpdf_colour_warning_graph_too_large_glyph(const TpdfColourWarning *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_COLOUR_WARNING_GRAPH_TOO_LARGE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfColourWarning *tpdf_colour_warning_new_graph_too_large(uint16_t glyph) {
+  TpdfColourWarning *of = tpdf_value_new_record(932, 5);
+  tpdf_value_push(of, tpdf_value_new_uint(glyph));
+  return of;
+}
+
+/* The glyph. */
+static inline uint16_t tpdf_colour_warning_palette_entry_missing_glyph(const TpdfColourWarning *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_COLOUR_WARNING_PALETTE_ENTRY_MISSING ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The entry. */
+static inline uint16_t tpdf_colour_warning_palette_entry_missing_entry(const TpdfColourWarning *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_COLOUR_WARNING_PALETTE_ENTRY_MISSING ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfColourWarning *tpdf_colour_warning_new_palette_entry_missing(uint16_t glyph, uint16_t entry) {
+  TpdfColourWarning *of = tpdf_value_new_record(932, 6);
+  tpdf_value_push(of, tpdf_value_new_uint(glyph));
+  tpdf_value_push(of, tpdf_value_new_uint(entry));
+  return of;
+}
+
+/* The glyph. */
+static inline uint16_t tpdf_colour_warning_transform_unusable_glyph(const TpdfColourWarning *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_COLOUR_WARNING_TRANSFORM_UNUSABLE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfColourWarning *tpdf_colour_warning_new_transform_unusable(uint16_t glyph) {
+  TpdfColourWarning *of = tpdf_value_new_record(932, 7);
+  tpdf_value_push(of, tpdf_value_new_uint(glyph));
+  return of;
+}
+
+/* The glyph. */
+static inline uint16_t tpdf_colour_warning_read_glyph(const TpdfColourWarning *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_COLOUR_WARNING_READ ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The reader's warning. */
+static inline const TpdfColrWarning *tpdf_colour_warning_read_warning(const TpdfColourWarning *of) { return (tpdf_value_arm(of) == TPDF_COLOUR_WARNING_READ ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfColourWarning *tpdf_colour_warning_new_read(uint16_t glyph, TpdfColrWarning *warning) {
+  TpdfColourWarning *of = tpdf_value_new_record(932, 8);
+  tpdf_value_push(of, tpdf_value_new_uint(glyph));
+  tpdf_value_push(of, warning);
+  return of;
+}
+
+/* The glyph. */
+static inline uint16_t tpdf_colour_warning_bitmap_refused_glyph(const TpdfColourWarning *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_COLOUR_WARNING_BITMAP_REFUSED ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Why. */
+static inline const TpdfBitmapRefusal *tpdf_colour_warning_bitmap_refused_refusal(const TpdfColourWarning *of) { return (tpdf_value_arm(of) == TPDF_COLOUR_WARNING_BITMAP_REFUSED ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfColourWarning *tpdf_colour_warning_new_bitmap_refused(uint16_t glyph, TpdfBitmapRefusal *refusal) {
+  TpdfColourWarning *of = tpdf_value_new_record(932, 9);
+  tpdf_value_push(of, tpdf_value_new_uint(glyph));
+  tpdf_value_push(of, refusal);
+  return of;
+}
+
+/* The glyph. */
+static inline uint16_t tpdf_colour_warning_svg_refused_glyph(const TpdfColourWarning *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_COLOUR_WARNING_SVG_REFUSED ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Which refused it, and why. */
+static inline const TpdfSvgGlyphRefusal *tpdf_colour_warning_svg_refused_refusal(const TpdfColourWarning *of) { return (tpdf_value_arm(of) == TPDF_COLOUR_WARNING_SVG_REFUSED ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfColourWarning *tpdf_colour_warning_new_svg_refused(uint16_t glyph, TpdfSvgGlyphRefusal *refusal) {
+  TpdfColourWarning *of = tpdf_value_new_record(932, 10);
+  tpdf_value_push(of, tpdf_value_new_uint(glyph));
+  tpdf_value_push(of, refusal);
+  return of;
+}
+
+/* The glyph. */
+static inline uint16_t tpdf_colour_warning_svg_warning_glyph(const TpdfColourWarning *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_COLOUR_WARNING_SVG_WARNING ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The scene's warning. */
+static inline const TpdfSvgReadWarning *tpdf_colour_warning_svg_warning_warning(const TpdfColourWarning *of) { return (tpdf_value_arm(of) == TPDF_COLOUR_WARNING_SVG_WARNING ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfColourWarning *tpdf_colour_warning_new_svg_warning(uint16_t glyph, TpdfSvgReadWarning *warning) {
+  TpdfColourWarning *of = tpdf_value_new_record(932, 11);
+  tpdf_value_push(of, tpdf_value_new_uint(glyph));
+  tpdf_value_push(of, warning);
+  return of;
+}
+
+/* The glyph. */
+static inline uint16_t tpdf_colour_warning_svg_nodes_unwritten_glyph(const TpdfColourWarning *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_COLOUR_WARNING_SVG_NODES_UNWRITTEN ? tpdf_value_at(of, 0) : NULL)); }
+
+/* How many. */
+static inline uint64_t tpdf_colour_warning_svg_nodes_unwritten_nodes(const TpdfColourWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_COLOUR_WARNING_SVG_NODES_UNWRITTEN ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfColourWarning *tpdf_colour_warning_new_svg_nodes_unwritten(uint16_t glyph, uint64_t nodes) {
+  TpdfColourWarning *of = tpdf_value_new_record(932, 12);
+  tpdf_value_push(of, tpdf_value_new_uint(glyph));
+  tpdf_value_push(of, tpdf_value_new_uint(nodes));
+  return of;
+}
+
+/* ---- colour_glyphs::ColrRefusal.
+ * Why a paint table reads as no paint (*Color glyphs as a directed acyclic
+ * graph*: the node is ignored, "considered to be visually bounded", and the
+ * rest of the graph read). */
+
+typedef enum TpdfColrRefusalKind {
+  /* The paint table at this offset in `COLR` was reached again on its own path: the graph names itself, through a `PaintColrLayers` slice, a `PaintColrGlyph` or an offset of zero. */
+  TPDF_COLR_REFUSAL_CYCLE = 0,
+  /* The path from the root passed `MAX_PAINT_DEPTH`. */
+  TPDF_COLR_REFUSAL_TOO_DEEP = 1,
+  /* The graph passed `MAX_PAINT_NODES`. */
+  TPDF_COLR_REFUSAL_TOO_LARGE = 2,
+  /* A paint format the clause does not define. */
+  TPDF_COLR_REFUSAL_UNKNOWN_FORMAT = 3,
+  /* The table at this offset runs past `COLR`, names no child or colour line where it needs one, or names layers past the `LayerList`. */
+  TPDF_COLR_REFUSAL_MALFORMED = 4,
+  /* A `PaintColrGlyph` naming a glyph the `BaseGlyphList` does not hold. */
+  TPDF_COLR_REFUSAL_MISSING_COLR_GLYPH = 5,
+} TpdfColrRefusalKind;
+
+static inline TpdfColrRefusalKind tpdf_colr_refusal_kind(const TpdfColrRefusal *of) { return (TpdfColrRefusalKind)tpdf_value_arm(of); }
+
+/* The table's offset in `COLR`. */
+static inline uint32_t tpdf_colr_refusal_cycle_at(const TpdfColrRefusal *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_COLR_REFUSAL_CYCLE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfColrRefusal *tpdf_colr_refusal_new_cycle(uint32_t at) {
+  TpdfColrRefusal *of = tpdf_value_new_record(933, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(at));
+  return of;
+}
+
+static inline TpdfColrRefusal *tpdf_colr_refusal_new_too_deep(void) {
+  TpdfColrRefusal *of = tpdf_value_new_record(933, 1);
+  return of;
+}
+
+static inline TpdfColrRefusal *tpdf_colr_refusal_new_too_large(void) {
+  TpdfColrRefusal *of = tpdf_value_new_record(933, 2);
+  return of;
+}
+
+/* A paint format the clause does not define. */
+static inline uint8_t tpdf_colr_refusal_unknown_format_value(const TpdfColrRefusal *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_COLR_REFUSAL_UNKNOWN_FORMAT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfColrRefusal *tpdf_colr_refusal_new_unknown_format(uint8_t value) {
+  TpdfColrRefusal *of = tpdf_value_new_record(933, 3);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* The table's offset in `COLR`. */
+static inline uint32_t tpdf_colr_refusal_malformed_at(const TpdfColrRefusal *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_COLR_REFUSAL_MALFORMED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfColrRefusal *tpdf_colr_refusal_new_malformed(uint32_t at) {
+  TpdfColrRefusal *of = tpdf_value_new_record(933, 4);
+  tpdf_value_push(of, tpdf_value_new_uint(at));
+  return of;
+}
+
+/* A `PaintColrGlyph` naming a glyph the `BaseGlyphList` does not hold. */
+static inline uint16_t tpdf_colr_refusal_missing_colr_glyph_value(const TpdfColrRefusal *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_COLR_REFUSAL_MISSING_COLR_GLYPH ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfColrRefusal *tpdf_colr_refusal_new_missing_colr_glyph(uint16_t value) {
+  TpdfColrRefusal *of = tpdf_value_new_record(933, 5);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* ---- colour_glyphs::ColrWarning.
+ * Something the reader tolerated in a table it still reads (ruling 10). */
+
+typedef enum TpdfColrWarningKind {
+  /* The `BaseGlyph` records are not in increasing glyph order, which *BaseGlyph and Layer records* requires: they are scanned, and the first record for a glyph answers for it. */
+  TPDF_COLR_WARNING_BASE_GLYPHS_OUT_OF_ORDER = 0,
+  /* The `BaseGlyphPaintRecord`s are not in increasing glyph order: scanned the same way. */
+  TPDF_COLR_WARNING_BASE_GLYPH_PAINTS_OUT_OF_ORDER = 1,
+  /* The `Clip` records are not sorted by `startGlyphID` with ranges that do not overlap: scanned, the first range holding a glyph answering. */
+  TPDF_COLR_WARNING_CLIPS_OUT_OF_ORDER = 2,
+  /* A colour line's extend value the enumeration does not define, read as `EXTEND_PAD`, as the clause says. */
+  TPDF_COLR_WARNING_EXTEND_READ = 3,
+  /* A `compositeMode` the enumeration does not define, read as `COMPOSITE_CLEAR`, as the clause says. */
+  TPDF_COLR_WARNING_COMPOSITE_MODE_READ = 4,
+  /* A paint table read as a refusal, the graph around it read. */
+  TPDF_COLR_WARNING_PAINT_REFUSED = 5,
+  /* The `ItemVariationStore` or the `DeltaSetIndexMap` the header names could not be read: the table is read with no variation data, every variable field at its default at any instance. */
+  TPDF_COLR_WARNING_VARIATIONS_REFUSED = 6,
+} TpdfColrWarningKind;
+
+static inline TpdfColrWarningKind tpdf_colr_warning_kind(const TpdfColrWarning *of) { return (TpdfColrWarningKind)tpdf_value_arm(of); }
+
+static inline TpdfColrWarning *tpdf_colr_warning_new_base_glyphs_out_of_order(void) {
+  TpdfColrWarning *of = tpdf_value_new_record(934, 0);
+  return of;
+}
+
+static inline TpdfColrWarning *tpdf_colr_warning_new_base_glyph_paints_out_of_order(void) {
+  TpdfColrWarning *of = tpdf_value_new_record(934, 1);
+  return of;
+}
+
+static inline TpdfColrWarning *tpdf_colr_warning_new_clips_out_of_order(void) {
+  TpdfColrWarning *of = tpdf_value_new_record(934, 2);
+  return of;
+}
+
+/* A colour line's extend value the enumeration does not define, read as `EXTEND_PAD`, as the clause says. */
+static inline uint8_t tpdf_colr_warning_extend_read_value(const TpdfColrWarning *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_COLR_WARNING_EXTEND_READ ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfColrWarning *tpdf_colr_warning_new_extend_read(uint8_t value) {
+  TpdfColrWarning *of = tpdf_value_new_record(934, 3);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* A `compositeMode` the enumeration does not define, read as `COMPOSITE_CLEAR`, as the clause says. */
+static inline uint8_t tpdf_colr_warning_composite_mode_read_value(const TpdfColrWarning *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_COLR_WARNING_COMPOSITE_MODE_READ ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfColrWarning *tpdf_colr_warning_new_composite_mode_read(uint8_t value) {
+  TpdfColrWarning *of = tpdf_value_new_record(934, 4);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* A paint table read as a refusal, the graph around it read. */
+static inline const TpdfColrRefusal *tpdf_colr_warning_paint_refused_value(const TpdfColrWarning *of) { return (tpdf_value_arm(of) == TPDF_COLR_WARNING_PAINT_REFUSED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfColrWarning *tpdf_colr_warning_new_paint_refused(TpdfColrRefusal *value) {
+  TpdfColrWarning *of = tpdf_value_new_record(934, 5);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfColrWarning *tpdf_colr_warning_new_variations_refused(void) {
+  TpdfColrWarning *of = tpdf_value_new_record(934, 6);
+  return of;
+}
+
+/* ---- colour_glyphs::CompositeMode.
+ * `PaintComposite`'s modes (*Format 32: PaintComposite*), each W3C
+ * Compositing and Blending Level 1's of the same name. */
+
+typedef enum TpdfCompositeModeKind {
+  /* 0, `COMPOSITE_CLEAR`. */
+  TPDF_COMPOSITE_MODE_CLEAR = 0,
+  /* 1, `COMPOSITE_SRC`. */
+  TPDF_COMPOSITE_MODE_SRC = 1,
+  /* 2, `COMPOSITE_DEST`. */
+  TPDF_COMPOSITE_MODE_DEST = 2,
+  /* 3, `COMPOSITE_SRC_OVER`. */
+  TPDF_COMPOSITE_MODE_SRC_OVER = 3,
+  /* 4, `COMPOSITE_DEST_OVER`. */
+  TPDF_COMPOSITE_MODE_DEST_OVER = 4,
+  /* 5, `COMPOSITE_SRC_IN`. */
+  TPDF_COMPOSITE_MODE_SRC_IN = 5,
+  /* 6, `COMPOSITE_DEST_IN`. */
+  TPDF_COMPOSITE_MODE_DEST_IN = 6,
+  /* 7, `COMPOSITE_SRC_OUT`. */
+  TPDF_COMPOSITE_MODE_SRC_OUT = 7,
+  /* 8, `COMPOSITE_DEST_OUT`. */
+  TPDF_COMPOSITE_MODE_DEST_OUT = 8,
+  /* 9, `COMPOSITE_SRC_ATOP`. */
+  TPDF_COMPOSITE_MODE_SRC_ATOP = 9,
+  /* 10, `COMPOSITE_DEST_ATOP`. */
+  TPDF_COMPOSITE_MODE_DEST_ATOP = 10,
+  /* 11, `COMPOSITE_XOR`. */
+  TPDF_COMPOSITE_MODE_XOR = 11,
+  /* 12, `COMPOSITE_PLUS`. */
+  TPDF_COMPOSITE_MODE_PLUS = 12,
+  /* 13, `COMPOSITE_SCREEN`. */
+  TPDF_COMPOSITE_MODE_SCREEN = 13,
+  /* 14, `COMPOSITE_OVERLAY`. */
+  TPDF_COMPOSITE_MODE_OVERLAY = 14,
+  /* 15, `COMPOSITE_DARKEN`. */
+  TPDF_COMPOSITE_MODE_DARKEN = 15,
+  /* 16, `COMPOSITE_LIGHTEN`. */
+  TPDF_COMPOSITE_MODE_LIGHTEN = 16,
+  /* 17, `COMPOSITE_COLOR_DODGE`. */
+  TPDF_COMPOSITE_MODE_COLOR_DODGE = 17,
+  /* 18, `COMPOSITE_COLOR_BURN`. */
+  TPDF_COMPOSITE_MODE_COLOR_BURN = 18,
+  /* 19, `COMPOSITE_HARD_LIGHT`. */
+  TPDF_COMPOSITE_MODE_HARD_LIGHT = 19,
+  /* 20, `COMPOSITE_SOFT_LIGHT`. */
+  TPDF_COMPOSITE_MODE_SOFT_LIGHT = 20,
+  /* 21, `COMPOSITE_DIFFERENCE`. */
+  TPDF_COMPOSITE_MODE_DIFFERENCE = 21,
+  /* 22, `COMPOSITE_EXCLUSION`. */
+  TPDF_COMPOSITE_MODE_EXCLUSION = 22,
+  /* 23, `COMPOSITE_MULTIPLY`. */
+  TPDF_COMPOSITE_MODE_MULTIPLY = 23,
+  /* 24, `COMPOSITE_HSL_HUE`. */
+  TPDF_COMPOSITE_MODE_HSL_HUE = 24,
+  /* 25, `COMPOSITE_HSL_SATURATION`. */
+  TPDF_COMPOSITE_MODE_HSL_SATURATION = 25,
+  /* 26, `COMPOSITE_HSL_COLOR`. */
+  TPDF_COMPOSITE_MODE_HSL_COLOR = 26,
+  /* 27, `COMPOSITE_HSL_LUMINOSITY`. */
+  TPDF_COMPOSITE_MODE_HSL_LUMINOSITY = 27,
+} TpdfCompositeModeKind;
+
+/* ---- colour_glyphs::GzipError.
+ * Why a member, or a file of them, is refused. */
+
+typedef enum TpdfGzipErrorKind {
+  /* Fewer than the ten bytes of a header, or ID1 and ID2 not 31 and 139. */
+  TPDF_GZIP_ERROR_NOT_GZIP = 0,
+  /* A compression method other than 8, deflate: 2.3.1 reserves 0 to 7 and defines nothing past 8. */
+  TPDF_GZIP_ERROR_METHOD = 1,
+  /* FLG with a reserved bit (5, 6 or 7) set, the flags as written: 2.3.1.2 makes it an error, since the bit may announce a field this reader would read as data. */
+  TPDF_GZIP_ERROR_RESERVED_FLAGS = 2,
+  /* The input ends inside the header: before XLEN's bytes, before a name's or a comment's terminating zero, or before the CRC16. */
+  TPDF_GZIP_ERROR_TRUNCATED_HEADER = 3,
+  /* FHCRC is set and the CRC16 is not the two least significant bytes of the CRC-32 of the header before it. */
+  TPDF_GZIP_ERROR_HEADER_CRC = 4,
+  /* The compressed blocks are not RFC 1951 deflate: a reserved block type, an invalid code, a distance before the data. */
+  TPDF_GZIP_ERROR_CORRUPT_DATA = 5,
+  /* The input ends inside the compressed blocks. */
+  TPDF_GZIP_ERROR_TRUNCATED_DATA = 6,
+  /* The input ends inside the eight-byte trailer. */
+  TPDF_GZIP_ERROR_TRUNCATED_TRAILER = 7,
+  /* CRC32 is not the CRC-32 of the inflated data. */
+  TPDF_GZIP_ERROR_CRC = 8,
+  /* ISIZE is not the inflated data's length modulo 2^32. */
+  TPDF_GZIP_ERROR_SIZE = 9,
+  /* The data inflates past the caller's `Limits::max_output`: refused, not cut, for a document cut short is a different document. */
+  TPDF_GZIP_ERROR_EXCEEDS_OUTPUT_LIMIT = 10,
+  /* Bytes after a member that begin no member: 2.2 puts nothing between or after the members of a file. */
+  TPDF_GZIP_ERROR_TRAILING_BYTES = 11,
+} TpdfGzipErrorKind;
+
+static inline TpdfGzipErrorKind tpdf_gzip_error_kind(const TpdfGzipError *of) { return (TpdfGzipErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfGzipError *tpdf_gzip_error_new_not_gzip(void) {
+  TpdfGzipError *of = tpdf_value_new_record(936, 0);
+  return of;
+}
+
+/* A compression method other than 8, deflate: 2.3.1 reserves 0 to 7 and defines nothing past 8. */
+static inline uint8_t tpdf_gzip_error_method_value(const TpdfGzipError *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_METHOD ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfGzipError *tpdf_gzip_error_new_method(uint8_t value) {
+  TpdfGzipError *of = tpdf_value_new_record(936, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* FLG with a reserved bit (5, 6 or 7) set, the flags as written: 2.3.1.2 makes it an error, since the bit may announce a field this reader would read as data. */
+static inline uint8_t tpdf_gzip_error_reserved_flags_value(const TpdfGzipError *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_RESERVED_FLAGS ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfGzipError *tpdf_gzip_error_new_reserved_flags(uint8_t value) {
+  TpdfGzipError *of = tpdf_value_new_record(936, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+static inline TpdfGzipError *tpdf_gzip_error_new_truncated_header(void) {
+  TpdfGzipError *of = tpdf_value_new_record(936, 3);
+  return of;
+}
+
+/* The CRC16 the member carries. */
+static inline uint16_t tpdf_gzip_error_header_crc_stated(const TpdfGzipError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_HEADER_CRC ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The CRC16 of the header as read. */
+static inline uint16_t tpdf_gzip_error_header_crc_computed(const TpdfGzipError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_HEADER_CRC ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfGzipError *tpdf_gzip_error_new_header_crc(uint16_t stated, uint16_t computed) {
+  TpdfGzipError *of = tpdf_value_new_record(936, 4);
+  tpdf_value_push(of, tpdf_value_new_uint(stated));
+  tpdf_value_push(of, tpdf_value_new_uint(computed));
+  return of;
+}
+
+static inline TpdfGzipError *tpdf_gzip_error_new_corrupt_data(void) {
+  TpdfGzipError *of = tpdf_value_new_record(936, 5);
+  return of;
+}
+
+static inline TpdfGzipError *tpdf_gzip_error_new_truncated_data(void) {
+  TpdfGzipError *of = tpdf_value_new_record(936, 6);
+  return of;
+}
+
+static inline TpdfGzipError *tpdf_gzip_error_new_truncated_trailer(void) {
+  TpdfGzipError *of = tpdf_value_new_record(936, 7);
+  return of;
+}
+
+/* The CRC32 the member carries. */
+static inline uint32_t tpdf_gzip_error_crc_stated(const TpdfGzipError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_CRC ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The CRC-32 of what inflated. */
+static inline uint32_t tpdf_gzip_error_crc_computed(const TpdfGzipError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_CRC ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfGzipError *tpdf_gzip_error_new_crc(uint32_t stated, uint32_t computed) {
+  TpdfGzipError *of = tpdf_value_new_record(936, 8);
+  tpdf_value_push(of, tpdf_value_new_uint(stated));
+  tpdf_value_push(of, tpdf_value_new_uint(computed));
+  return of;
+}
+
+/* The ISIZE the member carries. */
+static inline uint32_t tpdf_gzip_error_size_stated(const TpdfGzipError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_SIZE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* What inflated, modulo 2^32. */
+static inline uint32_t tpdf_gzip_error_size_computed(const TpdfGzipError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_SIZE ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfGzipError *tpdf_gzip_error_new_size(uint32_t stated, uint32_t computed) {
+  TpdfGzipError *of = tpdf_value_new_record(936, 9);
+  tpdf_value_push(of, tpdf_value_new_uint(stated));
+  tpdf_value_push(of, tpdf_value_new_uint(computed));
+  return of;
+}
+
+/* The caller's ceiling. */
+static inline uint64_t tpdf_gzip_error_exceeds_output_limit_limit(const TpdfGzipError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_EXCEEDS_OUTPUT_LIMIT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfGzipError *tpdf_gzip_error_new_exceeds_output_limit(uint64_t limit) {
+  TpdfGzipError *of = tpdf_value_new_record(936, 10);
+  tpdf_value_push(of, tpdf_value_new_uint(limit));
+  return of;
+}
+
+/* Where they begin. */
+static inline uint64_t tpdf_gzip_error_trailing_bytes_at(const TpdfGzipError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_TRAILING_BYTES ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfGzipError *tpdf_gzip_error_new_trailing_bytes(uint64_t at) {
+  TpdfGzipError *of = tpdf_value_new_record(936, 11);
+  tpdf_value_push(of, tpdf_value_new_uint(at));
+  return of;
+}
+
+/* ---- colour_glyphs::PaletteChoice.
+ * Which palette a colour glyph is drawn in (`docs/design/colour-fonts.md`,
+ * *CPAL and the palette*). */
+
+typedef enum TpdfPaletteChoiceKind {
+  /* Palette 0, the default palette. */
+  TPDF_PALETTE_CHOICE_DEFAULT = 0,
+  /* The palette at this index, or palette 0 where the table has fewer. */
+  TPDF_PALETTE_CHOICE_INDEX = 1,
+  /* The first palette whose type says it suits a light background, or palette 0 where none does. */
+  TPDF_PALETTE_CHOICE_LIGHT_BACKGROUND = 2,
+  /* The first palette whose type says it suits a dark background, or palette 0 where none does. */
+  TPDF_PALETTE_CHOICE_DARK_BACKGROUND = 3,
+} TpdfPaletteChoiceKind;
+
+static inline TpdfPaletteChoiceKind tpdf_palette_choice_kind(const TpdfPaletteChoice *of) { return (TpdfPaletteChoiceKind)tpdf_value_arm(of); }
+
+static inline TpdfPaletteChoice *tpdf_palette_choice_new_default(void) {
+  TpdfPaletteChoice *of = tpdf_value_new_record(937, 0);
+  return of;
+}
+
+/* The palette at this index, or palette 0 where the table has fewer. */
+static inline uint16_t tpdf_palette_choice_index_value(const TpdfPaletteChoice *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_PALETTE_CHOICE_INDEX ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfPaletteChoice *tpdf_palette_choice_new_index(uint16_t value) {
+  TpdfPaletteChoice *of = tpdf_value_new_record(937, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+static inline TpdfPaletteChoice *tpdf_palette_choice_new_light_background(void) {
+  TpdfPaletteChoice *of = tpdf_value_new_record(937, 2);
+  return of;
+}
+
+static inline TpdfPaletteChoice *tpdf_palette_choice_new_dark_background(void) {
+  TpdfPaletteChoice *of = tpdf_value_new_record(937, 3);
+  return of;
+}
+
+/* ---- colour_glyphs::SbixRefusal.
+ * Why a glyph's data is no bitmap this reader hands back. */
+
+typedef enum TpdfSbixRefusalKind {
+  /* A graphic type the chapter does not define: `mask` and `pdf `, which *Glyph data* names as not supported in OpenType, and every other tag. */
+  TPDF_SBIX_REFUSAL_GRAPHIC_TYPE = 0,
+  /* A `dupe` naming a glyph whose own data is a `dupe`: the chapter states one step, and a chain is refused rather than followed. */
+  TPDF_SBIX_REFUSAL_DUPE_CHAIN = 1,
+  /* A `dupe` naming a glyph past the face's count or one with no data, or too short to name one. */
+  TPDF_SBIX_REFUSAL_DUPE_TARGET = 2,
+  /* The glyph's data runs backwards, past the table, or is shorter than its eight-byte header. */
+  TPDF_SBIX_REFUSAL_MALFORMED = 3,
+} TpdfSbixRefusalKind;
+
+static inline TpdfSbixRefusalKind tpdf_sbix_refusal_kind(const TpdfSbixRefusal *of) { return (TpdfSbixRefusalKind)tpdf_value_arm(of); }
+
+/* A graphic type the chapter does not define: `mask` and `pdf `, which *Glyph data* names as not supported in OpenType, and every other tag. */
+static inline const uint8_t *tpdf_sbix_refusal_graphic_type_value(const TpdfSbixRefusal *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_SBIX_REFUSAL_GRAPHIC_TYPE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfSbixRefusal *tpdf_sbix_refusal_new_graphic_type(const uint8_t *value, size_t value_len) {
+  TpdfSbixRefusal *of = tpdf_value_new_record(938, 0);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+static inline TpdfSbixRefusal *tpdf_sbix_refusal_new_dupe_chain(void) {
+  TpdfSbixRefusal *of = tpdf_value_new_record(938, 1);
+  return of;
+}
+
+static inline TpdfSbixRefusal *tpdf_sbix_refusal_new_dupe_target(void) {
+  TpdfSbixRefusal *of = tpdf_value_new_record(938, 2);
+  return of;
+}
+
+static inline TpdfSbixRefusal *tpdf_sbix_refusal_new_malformed(void) {
+  TpdfSbixRefusal *of = tpdf_value_new_record(938, 3);
+  return of;
+}
+
+/* ---- colour_glyphs::StrikeChoice.
+ * Which strike a bitmap glyph is drawn at (`docs/design/colour-fonts.md`,
+ * *The strike a glyph is drawn at*). */
+
+typedef enum TpdfStrikeChoiceKind {
+  /* The most pixels per em. */
+  TPDF_STRIKE_CHOICE_LARGEST = 0,
+  /* The fewest pixels per em of at least this many; the largest where none reaches it — the "closest available larger size", which CBDT's *Scaling behavior* recommends. */
+  TPDF_STRIKE_CHOICE_AT_LEAST = 1,
+  /* The fewest pixels per em that are a whole multiple of this many — the "closest available integer-multiple larger size"; `AtLeast`'s strike where none is. */
+  TPDF_STRIKE_CHOICE_MULTIPLE = 2,
+  /* The least distance from this many pixels per em, the larger on a tie. */
+  TPDF_STRIKE_CHOICE_NEAREST = 3,
+} TpdfStrikeChoiceKind;
+
+static inline TpdfStrikeChoiceKind tpdf_strike_choice_kind(const TpdfStrikeChoice *of) { return (TpdfStrikeChoiceKind)tpdf_value_arm(of); }
+
+static inline TpdfStrikeChoice *tpdf_strike_choice_new_largest(void) {
+  TpdfStrikeChoice *of = tpdf_value_new_record(939, 0);
+  return of;
+}
+
+/* The fewest pixels per em of at least this many; the largest where none reaches it — the "closest available larger size", which CBDT's *Scaling behavior* recommends. */
+static inline uint16_t tpdf_strike_choice_at_least_value(const TpdfStrikeChoice *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_STRIKE_CHOICE_AT_LEAST ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfStrikeChoice *tpdf_strike_choice_new_at_least(uint16_t value) {
+  TpdfStrikeChoice *of = tpdf_value_new_record(939, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* The fewest pixels per em that are a whole multiple of this many — the "closest available integer-multiple larger size"; `AtLeast`'s strike where none is. */
+static inline uint16_t tpdf_strike_choice_multiple_value(const TpdfStrikeChoice *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_STRIKE_CHOICE_MULTIPLE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfStrikeChoice *tpdf_strike_choice_new_multiple(uint16_t value) {
+  TpdfStrikeChoice *of = tpdf_value_new_record(939, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* The least distance from this many pixels per em, the larger on a tie. */
+static inline uint16_t tpdf_strike_choice_nearest_value(const TpdfStrikeChoice *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_STRIKE_CHOICE_NEAREST ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfStrikeChoice *tpdf_strike_choice_new_nearest(uint16_t value) {
+  TpdfStrikeChoice *of = tpdf_value_new_record(939, 3);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* ---- colour_glyphs::SvgGlyphRefusal.
+ * Why an `SVG ` glyph's document was not read. */
+
+typedef enum TpdfSvgGlyphRefusalKind {
+  /* The document index refused it: an offset or length of zero, one past the table, or a gzip-encoded document that does not inflate within its cap. */
+  TPDF_SVG_GLYPH_REFUSAL_DOCUMENT = 0,
+  /* `tinker_pdf_svg` refused the document or the element: markup it does not read, past a limit, or no element of the glyph's id. */
+  TPDF_SVG_GLYPH_REFUSAL_SCENE = 1,
+} TpdfSvgGlyphRefusalKind;
+
+static inline TpdfSvgGlyphRefusalKind tpdf_svg_glyph_refusal_kind(const TpdfSvgGlyphRefusal *of) { return (TpdfSvgGlyphRefusalKind)tpdf_value_arm(of); }
+
+/* The document index refused it: an offset or length of zero, one past the table, or a gzip-encoded document that does not inflate within its cap. */
+static inline const TpdfSvgRefusal *tpdf_svg_glyph_refusal_document_value(const TpdfSvgGlyphRefusal *of) { return (tpdf_value_arm(of) == TPDF_SVG_GLYPH_REFUSAL_DOCUMENT ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfSvgGlyphRefusal *tpdf_svg_glyph_refusal_new_document(TpdfSvgRefusal *value) {
+  TpdfSvgGlyphRefusal *of = tpdf_value_new_record(940, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* `tinker_pdf_svg` refused the document or the element: markup it does not read, past a limit, or no element of the glyph's id. */
+static inline int tpdf_svg_glyph_refusal_scene_value(const TpdfSvgGlyphRefusal *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_SVG_GLYPH_REFUSAL_SCENE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfSvgGlyphRefusal *tpdf_svg_glyph_refusal_new_scene(int value) {
+  TpdfSvgGlyphRefusal *of = tpdf_value_new_record(940, 1);
+  tpdf_value_push(of, tpdf_value_new_arm(354, (uint16_t)value));
+  return of;
+}
+
+/* ---- colour_glyphs::SvgRefusal.
+ * Why a glyph's record names no document this reader hands back. */
+
+typedef enum TpdfSvgRefusalKind {
+  /* The record's offset or length is zero, which *SVG table formats* forbids, or the document runs past the table. */
+  TPDF_SVG_REFUSAL_MALFORMED = 0,
+  /* A gzip-encoded document RFC 1952's reader refuses. */
+  TPDF_SVG_REFUSAL_GZIP = 1,
+  /* A gzip-encoded document that inflates past `MAX_SVG_DOCUMENT`. */
+  TPDF_SVG_REFUSAL_TOO_LARGE = 2,
+} TpdfSvgRefusalKind;
+
+static inline TpdfSvgRefusalKind tpdf_svg_refusal_kind(const TpdfSvgRefusal *of) { return (TpdfSvgRefusalKind)tpdf_value_arm(of); }
+
+static inline TpdfSvgRefusal *tpdf_svg_refusal_new_malformed(void) {
+  TpdfSvgRefusal *of = tpdf_value_new_record(941, 0);
+  return of;
+}
+
+/* A gzip-encoded document RFC 1952's reader refuses. */
+static inline const TpdfGzipError *tpdf_svg_refusal_gzip_value(const TpdfSvgRefusal *of) { return (tpdf_value_arm(of) == TPDF_SVG_REFUSAL_GZIP ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfSvgRefusal *tpdf_svg_refusal_new_gzip(TpdfGzipError *value) {
+  TpdfSvgRefusal *of = tpdf_value_new_record(941, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfSvgRefusal *tpdf_svg_refusal_new_too_large(void) {
+  TpdfSvgRefusal *of = tpdf_value_new_record(941, 2);
+  return of;
+}
+
+/* ---- colour_glyphs::WrittenTexts.
+ * What `write_texts` wrote. */
+
+/* The content that draws each line, in their order, for a page's `PageBuilder::raw`: empty for one that shaped to no glyphs. */
+static inline const TpdfValue *tpdf_written_texts_contents(const TpdfWrittenTexts *of) { return tpdf_value_at(of, 0); }
+
+/* What drawing the face's glyphs met, each once, in the order met. */
+static inline const TpdfValue *tpdf_written_texts_warnings(const TpdfWrittenTexts *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfWrittenTexts *tpdf_written_texts_new(TpdfValue *contents, TpdfValue *warnings) {
+  TpdfWrittenTexts *of = tpdf_value_new_record(942, 0);
+  tpdf_value_push(of, contents);
+  tpdf_value_push(of, warnings);
+  return of;
+}
+static inline void tpdf_written_texts_set_contents(TpdfWrittenTexts *of, TpdfValue *contents) { tpdf_value_set(of, 0, contents); }
+static inline void tpdf_written_texts_set_warnings(TpdfWrittenTexts *of, TpdfValue *warnings) { tpdf_value_set(of, 1, warnings); }
+
+/* ---- content_filter::ContentEdit.
+ * Something that a filter says of the operation at hand: a call of
+ * `ContentEdits`. */
+
+typedef enum TpdfContentEditKind {
+  /* `ContentEdits::remove`. */
+  TPDF_CONTENT_EDIT_REMOVE = 0,
+  /* `ContentEdits::keep`. */
+  TPDF_CONTENT_EDIT_KEEP = 1,
+  /* `ContentEdits::write`. */
+  TPDF_CONTENT_EDIT_WRITE = 2,
+  /* `ContentEdits::write_bytes`. */
+  TPDF_CONTENT_EDIT_WRITE_BYTES = 3,
+  /* `ContentEdits::write_first`. */
+  TPDF_CONTENT_EDIT_WRITE_FIRST = 4,
+  /* `ContentEdits::place`: what stands for the operation now may be taken back later, by its number. */
+  TPDF_CONTENT_EDIT_MARK = 5,
+  /* `ContentEdits::take_back` of the operation that was marked. */
+  TPDF_CONTENT_EDIT_TAKE_BACK = 6,
+} TpdfContentEditKind;
+
+static inline TpdfContentEditKind tpdf_content_edit_kind(const TpdfContentEdit *of) { return (TpdfContentEditKind)tpdf_value_arm(of); }
+
+static inline TpdfContentEdit *tpdf_content_edit_new_remove(void) {
+  TpdfContentEdit *of = tpdf_value_new_record(943, 0);
+  return of;
+}
+
+static inline TpdfContentEdit *tpdf_content_edit_new_keep(void) {
+  TpdfContentEdit *of = tpdf_value_new_record(943, 1);
+  return of;
+}
+
+/* The operands, in their order. */
+static inline const TpdfValue *tpdf_content_edit_write_operands(const TpdfContentEdit *of) { return (tpdf_value_arm(of) == TPDF_CONTENT_EDIT_WRITE ? tpdf_value_at(of, 0) : NULL); }
+
+/* The operator after them. */
+static inline const uint8_t *tpdf_content_edit_write_operator(const TpdfContentEdit *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_CONTENT_EDIT_WRITE ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfContentEdit *tpdf_content_edit_new_write(TpdfValue *operands, const uint8_t *operator_, size_t operator_len) {
+  TpdfContentEdit *of = tpdf_value_new_record(943, 2);
+  tpdf_value_push(of, operands);
+  tpdf_value_push(of, tpdf_value_new_bytes(operator_, operator_len));
+  return of;
+}
+
+/* `ContentEdits::write_bytes`. */
+static inline const uint8_t *tpdf_content_edit_write_bytes_value(const TpdfContentEdit *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_CONTENT_EDIT_WRITE_BYTES ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfContentEdit *tpdf_content_edit_new_write_bytes(const uint8_t *value, size_t value_len) {
+  TpdfContentEdit *of = tpdf_value_new_record(943, 3);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+/* The operands, in their order. */
+static inline const TpdfValue *tpdf_content_edit_write_first_operands(const TpdfContentEdit *of) { return (tpdf_value_arm(of) == TPDF_CONTENT_EDIT_WRITE_FIRST ? tpdf_value_at(of, 0) : NULL); }
+
+/* The operator after them. */
+static inline const uint8_t *tpdf_content_edit_write_first_operator(const TpdfContentEdit *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_CONTENT_EDIT_WRITE_FIRST ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfContentEdit *tpdf_content_edit_new_write_first(TpdfValue *operands, const uint8_t *operator_, size_t operator_len) {
+  TpdfContentEdit *of = tpdf_value_new_record(943, 4);
+  tpdf_value_push(of, operands);
+  tpdf_value_push(of, tpdf_value_new_bytes(operator_, operator_len));
+  return of;
+}
+
+static inline TpdfContentEdit *tpdf_content_edit_new_mark(void) {
+  TpdfContentEdit *of = tpdf_value_new_record(943, 5);
+  return of;
+}
+
+/* The number of that operation. One that was not marked is left. */
+static inline uint64_t tpdf_content_edit_take_back_number(const TpdfContentEdit *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_CONTENT_EDIT_TAKE_BACK ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Whether what was written for it goes alone, and the operation itself stands where it stood (`Place::written`). */
+static inline int tpdf_content_edit_take_back_is_written_alone(const TpdfContentEdit *of) { return (int)tpdf_value_bool((tpdf_value_arm(of) == TPDF_CONTENT_EDIT_TAKE_BACK ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfContentEdit *tpdf_content_edit_new_take_back(uint64_t number, int is_written_alone) {
+  TpdfContentEdit *of = tpdf_value_new_record(943, 6);
+  tpdf_value_push(of, tpdf_value_new_uint(number));
+  tpdf_value_push(of, tpdf_value_new_bool(is_written_alone));
+  return of;
+}
+
+/* ---- content_filter::ContentStep.
+ * An operator of a content stream and its operands by themselves: what a
+ * `ContentOperation` is. */
+
+/* Its place among the operations of its part, the first at 0. */
+static inline uint64_t tpdf_content_step_number(const TpdfContentStep *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* `ContentOperation::operator`: empty at the end of the content. */
+static inline const uint8_t *tpdf_content_step_operator(const TpdfContentStep *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 1), len); }
+
+/* `ContentOperation::operands`. */
+static inline const TpdfValue *tpdf_content_step_operands(const TpdfContentStep *of) { return tpdf_value_at(of, 2); }
+
+/* `ContentOperation::written`. */
+static inline const uint8_t *tpdf_content_step_written(const TpdfContentStep *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 3), len); }
+
+/* `ContentOperation::is_complete`. */
+static inline int tpdf_content_step_is_complete(const TpdfContentStep *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 4)); }
+
+/* `ContentOperation::state`, where the filter reads it. */
+static inline const TpdfStepState *tpdf_content_step_state(const TpdfContentStep *of) { const TpdfValue *found = tpdf_value_at(of, 5); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfContentStep *tpdf_content_step_new(uint64_t number, const uint8_t *operator_, size_t operator_len, TpdfValue *operands, const uint8_t *written, size_t written_len, int is_complete, TpdfStepState *state) {
+  TpdfContentStep *of = tpdf_value_new_record(944, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(number));
+  tpdf_value_push(of, tpdf_value_new_bytes(operator_, operator_len));
+  tpdf_value_push(of, operands);
+  tpdf_value_push(of, tpdf_value_new_bytes(written, written_len));
+  tpdf_value_push(of, tpdf_value_new_bool(is_complete));
+  tpdf_value_push(of, state);
+  return of;
+}
+static inline void tpdf_content_step_set_number(TpdfContentStep *of, uint64_t number) { tpdf_value_set(of, 0, tpdf_value_new_uint(number)); }
+static inline void tpdf_content_step_set_operator(TpdfContentStep *of, const uint8_t *operator_, size_t operator_len) { tpdf_value_set(of, 1, tpdf_value_new_bytes(operator_, operator_len)); }
+static inline void tpdf_content_step_set_operands(TpdfContentStep *of, TpdfValue *operands) { tpdf_value_set(of, 2, operands); }
+static inline void tpdf_content_step_set_written(TpdfContentStep *of, const uint8_t *written, size_t written_len) { tpdf_value_set(of, 3, tpdf_value_new_bytes(written, written_len)); }
+static inline void tpdf_content_step_set_is_complete(TpdfContentStep *of, int is_complete) { tpdf_value_set(of, 4, tpdf_value_new_bool(is_complete)); }
+static inline void tpdf_content_step_set_state(TpdfContentStep *of, TpdfStepState *state) { tpdf_value_set(of, 5, state); }
+
+/* ---- content_filter::FilterError.
+ * Why content was not filtered. Nothing of it was written. */
+
+typedef enum TpdfContentFilterFilterErrorKind {
+  /* The document has no such page. */
+  TPDF_CONTENT_FILTER_FILTER_ERROR_NO_SUCH_PAGE = 0,
+  /* The document has no stream there that decodes. */
+  TPDF_CONTENT_FILTER_FILTER_ERROR_NO_SUCH_STREAM = 1,
+  /* The editor's document could not be read back with its edits, which a filter that asks for the graphics state needs. */
+  TPDF_CONTENT_FILTER_FILTER_ERROR_UNREADABLE = 2,
+  /* The filter writes more than 64 MiB beyond what it takes the place of (`tinker_pdf_content::splice::MAX_REPLACED_BYTES`), or more than `MAX_DRAWN_BYTES` with what the `Pass` wrote before. Or a rewriting of the whole document would have more than that to copy before it begins, or more than as much again for what stays as it was to draw what it drew. */
+  TPDF_CONTENT_FILTER_FILTER_ERROR_TOO_LARGE = 3,
+  /* The filter changes one stream in more places than are told apart (`tinker_pdf_content::filter::MAX_PLACES`). */
+  TPDF_CONTENT_FILTER_FILTER_ERROR_TOO_MANY = 4,
+  /* What is to be kept of the pages, or taken out of them, has no area. */
+  TPDF_CONTENT_FILTER_FILTER_ERROR_NO_AREA = 5,
+} TpdfContentFilterFilterErrorKind;
+
+static inline TpdfContentFilterFilterErrorKind tpdf_content_filter_filter_error_kind(const TpdfContentFilterFilterError *of) { return (TpdfContentFilterFilterErrorKind)tpdf_value_arm(of); }
+
+/* The page asked for. */
+static inline uint32_t tpdf_content_filter_filter_error_no_such_page_page(const TpdfContentFilterFilterError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_CONTENT_FILTER_FILTER_ERROR_NO_SUCH_PAGE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* How many there are. */
+static inline uint32_t tpdf_content_filter_filter_error_no_such_page_pages(const TpdfContentFilterFilterError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_CONTENT_FILTER_FILTER_ERROR_NO_SUCH_PAGE ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfContentFilterFilterError *tpdf_content_filter_filter_error_new_no_such_page(uint32_t page, uint32_t pages) {
+  TpdfContentFilterFilterError *of = tpdf_value_new_record(945, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, tpdf_value_new_uint(pages));
+  return of;
+}
+
+/* The object asked for. */
+static inline const TpdfObjRef *tpdf_content_filter_filter_error_no_such_stream_stream(const TpdfContentFilterFilterError *of) { return (tpdf_value_arm(of) == TPDF_CONTENT_FILTER_FILTER_ERROR_NO_SUCH_STREAM ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfContentFilterFilterError *tpdf_content_filter_filter_error_new_no_such_stream(TpdfObjRef *stream) {
+  TpdfContentFilterFilterError *of = tpdf_value_new_record(945, 1);
+  tpdf_value_push(of, stream);
+  return of;
+}
+
+/* The editor's document could not be read back with its edits, which a filter that asks for the graphics state needs. */
+static inline const TpdfCosOpenError *tpdf_content_filter_filter_error_unreadable_value(const TpdfContentFilterFilterError *of) { return (tpdf_value_arm(of) == TPDF_CONTENT_FILTER_FILTER_ERROR_UNREADABLE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfContentFilterFilterError *tpdf_content_filter_filter_error_new_unreadable(TpdfCosOpenError *value) {
+  TpdfContentFilterFilterError *of = tpdf_value_new_record(945, 2);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* How many bytes that is. */
+static inline uint64_t tpdf_content_filter_filter_error_too_large_bytes(const TpdfContentFilterFilterError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_CONTENT_FILTER_FILTER_ERROR_TOO_LARGE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfContentFilterFilterError *tpdf_content_filter_filter_error_new_too_large(uint64_t bytes) {
+  TpdfContentFilterFilterError *of = tpdf_value_new_record(945, 3);
+  tpdf_value_push(of, tpdf_value_new_uint(bytes));
+  return of;
+}
+
+static inline TpdfContentFilterFilterError *tpdf_content_filter_filter_error_new_too_many(void) {
+  TpdfContentFilterFilterError *of = tpdf_value_new_record(945, 4);
+  return of;
+}
+
+static inline TpdfContentFilterFilterError *tpdf_content_filter_filter_error_new_no_area(void) {
+  TpdfContentFilterFilterError *of = tpdf_value_new_record(945, 5);
+  return of;
+}
+
+/* ---- content_filter::FilteredPart.
+ * Content that a filter runs over (`filter_parts`). */
+
+typedef enum TpdfFilteredPartKind {
+  /* What a page draws itself, by the page's place, as `Pass::page` has it. */
+  TPDF_FILTERED_PART_PAGE = 0,
+  /* A content stream that is no page's own, as `Pass::stream` has it. */
+  TPDF_FILTERED_PART_STREAM = 1,
+} TpdfFilteredPartKind;
+
+static inline TpdfFilteredPartKind tpdf_filtered_part_kind(const TpdfFilteredPart *of) { return (TpdfFilteredPartKind)tpdf_value_arm(of); }
+
+/* What a page draws itself, by the page's place, as `Pass::page` has it. */
+static inline uint32_t tpdf_filtered_part_page_value(const TpdfFilteredPart *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_FILTERED_PART_PAGE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfFilteredPart *tpdf_filtered_part_new_page(uint32_t value) {
+  TpdfFilteredPart *of = tpdf_value_new_record(946, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* A content stream that is no page's own, as `Pass::stream` has it. */
+static inline const TpdfObjRef *tpdf_filtered_part_stream_value(const TpdfFilteredPart *of) { return (tpdf_value_arm(of) == TPDF_FILTERED_PART_STREAM ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfFilteredPart *tpdf_filtered_part_new_stream(TpdfObjRef *value) {
+  TpdfFilteredPart *of = tpdf_value_new_record(946, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- content_filter::StepState.
+ * The graphics state before an operation, by itself: what a `ContentState`
+ * answers with. */
+
+/* `ContentState::matrix`. */
+static inline const TpdfValue *tpdf_step_state_matrix(const TpdfStepState *of) { return tpdf_value_at(of, 0); }
+
+/* `ContentState::fill`. */
+static inline const TpdfPaint *tpdf_step_state_fill(const TpdfStepState *of) { return tpdf_value_at(of, 1); }
+
+/* `ContentState::stroke`. */
+static inline const TpdfPaint *tpdf_step_state_stroke(const TpdfStepState *of) { return tpdf_value_at(of, 2); }
+
+/* `ContentState::line`. */
+static inline const TpdfLineState *tpdf_step_state_line(const TpdfStepState *of) { return tpdf_value_at(of, 3); }
+
+/* `ContentState::blend`. */
+static inline int tpdf_step_state_blend(const TpdfStepState *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 4)); }
+
+/* `ContentState::is_soft_masked`. */
+static inline int tpdf_step_state_is_soft_masked(const TpdfStepState *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 5)); }
+
+/* `ContentState::font`. */
+static inline const uint8_t *tpdf_step_state_font(const TpdfStepState *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 6), len); }
+
+/* `ContentState::font_size`. */
+static inline double tpdf_step_state_font_size(const TpdfStepState *of) { return (double)tpdf_value_real(tpdf_value_at(of, 7)); }
+
+/* `ContentState::char_spacing`. */
+static inline double tpdf_step_state_char_spacing(const TpdfStepState *of) { return (double)tpdf_value_real(tpdf_value_at(of, 8)); }
+
+/* `ContentState::word_spacing`. */
+static inline double tpdf_step_state_word_spacing(const TpdfStepState *of) { return (double)tpdf_value_real(tpdf_value_at(of, 9)); }
+
+/* `ContentState::horizontal_scale`. */
+static inline double tpdf_step_state_horizontal_scale(const TpdfStepState *of) { return (double)tpdf_value_real(tpdf_value_at(of, 10)); }
+
+/* `ContentState::leading`. */
+static inline double tpdf_step_state_leading(const TpdfStepState *of) { return (double)tpdf_value_real(tpdf_value_at(of, 11)); }
+
+/* `ContentState::rise`. */
+static inline double tpdf_step_state_rise(const TpdfStepState *of) { return (double)tpdf_value_real(tpdf_value_at(of, 12)); }
+
+/* `ContentState::render_mode`. */
+static inline int tpdf_step_state_render_mode(const TpdfStepState *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 13)); }
+
+/* `ContentState::text_matrix`. */
+static inline const TpdfValue *tpdf_step_state_text_matrix(const TpdfStepState *of) { return tpdf_value_at(of, 14); }
+
+/* `ContentState::line_matrix`. */
+static inline const TpdfValue *tpdf_step_state_line_matrix(const TpdfStepState *of) { return tpdf_value_at(of, 15); }
+
+static inline TpdfStepState *tpdf_step_state_new(TpdfValue *matrix, TpdfPaint *fill, TpdfPaint *stroke, TpdfLineState *line, int blend, int is_soft_masked, const uint8_t *font, size_t font_len, double font_size, double char_spacing, double word_spacing, double horizontal_scale, double leading, double rise, int render_mode, TpdfValue *text_matrix, TpdfValue *line_matrix) {
+  TpdfStepState *of = tpdf_value_new_record(947, 0);
+  tpdf_value_push(of, matrix);
+  tpdf_value_push(of, fill);
+  tpdf_value_push(of, stroke);
+  tpdf_value_push(of, line);
+  tpdf_value_push(of, tpdf_value_new_arm(454, (uint16_t)blend));
+  tpdf_value_push(of, tpdf_value_new_bool(is_soft_masked));
+  tpdf_value_push(of, (font ? tpdf_value_new_bytes(font, font_len) : NULL));
+  tpdf_value_push(of, tpdf_value_new_real(font_size));
+  tpdf_value_push(of, tpdf_value_new_real(char_spacing));
+  tpdf_value_push(of, tpdf_value_new_real(word_spacing));
+  tpdf_value_push(of, tpdf_value_new_real(horizontal_scale));
+  tpdf_value_push(of, tpdf_value_new_real(leading));
+  tpdf_value_push(of, tpdf_value_new_real(rise));
+  tpdf_value_push(of, tpdf_value_new_arm(679, (uint16_t)render_mode));
+  tpdf_value_push(of, text_matrix);
+  tpdf_value_push(of, line_matrix);
+  return of;
+}
+static inline void tpdf_step_state_set_matrix(TpdfStepState *of, TpdfValue *matrix) { tpdf_value_set(of, 0, matrix); }
+static inline void tpdf_step_state_set_fill(TpdfStepState *of, TpdfPaint *fill) { tpdf_value_set(of, 1, fill); }
+static inline void tpdf_step_state_set_stroke(TpdfStepState *of, TpdfPaint *stroke) { tpdf_value_set(of, 2, stroke); }
+static inline void tpdf_step_state_set_line(TpdfStepState *of, TpdfLineState *line) { tpdf_value_set(of, 3, line); }
+static inline void tpdf_step_state_set_blend(TpdfStepState *of, int blend) { tpdf_value_set(of, 4, tpdf_value_new_arm(454, (uint16_t)blend)); }
+static inline void tpdf_step_state_set_is_soft_masked(TpdfStepState *of, int is_soft_masked) { tpdf_value_set(of, 5, tpdf_value_new_bool(is_soft_masked)); }
+static inline void tpdf_step_state_set_font(TpdfStepState *of, const uint8_t *font, size_t font_len) { tpdf_value_set(of, 6, (font ? tpdf_value_new_bytes(font, font_len) : NULL)); }
+static inline void tpdf_step_state_set_font_size(TpdfStepState *of, double font_size) { tpdf_value_set(of, 7, tpdf_value_new_real(font_size)); }
+static inline void tpdf_step_state_set_char_spacing(TpdfStepState *of, double char_spacing) { tpdf_value_set(of, 8, tpdf_value_new_real(char_spacing)); }
+static inline void tpdf_step_state_set_word_spacing(TpdfStepState *of, double word_spacing) { tpdf_value_set(of, 9, tpdf_value_new_real(word_spacing)); }
+static inline void tpdf_step_state_set_horizontal_scale(TpdfStepState *of, double horizontal_scale) { tpdf_value_set(of, 10, tpdf_value_new_real(horizontal_scale)); }
+static inline void tpdf_step_state_set_leading(TpdfStepState *of, double leading) { tpdf_value_set(of, 11, tpdf_value_new_real(leading)); }
+static inline void tpdf_step_state_set_rise(TpdfStepState *of, double rise) { tpdf_value_set(of, 12, tpdf_value_new_real(rise)); }
+static inline void tpdf_step_state_set_render_mode(TpdfStepState *of, int render_mode) { tpdf_value_set(of, 13, tpdf_value_new_arm(679, (uint16_t)render_mode)); }
+static inline void tpdf_step_state_set_text_matrix(TpdfStepState *of, TpdfValue *text_matrix) { tpdf_value_set(of, 14, text_matrix); }
+static inline void tpdf_step_state_set_line_matrix(TpdfStepState *of, TpdfValue *line_matrix) { tpdf_value_set(of, 15, line_matrix); }
+
+/* ---- content_filter::Token.
+ * One lexical item of a content stream. */
+
+typedef enum TpdfTokenKind {
+  /* An integer or real operand. */
+  TPDF_TOKEN_NUMBER = 0,
+  /* A literal or hex string operand, decoded to its bytes. */
+  TPDF_TOKEN_STRING = 1,
+  /* A name operand, without its slash. */
+  TPDF_TOKEN_NAME = 2,
+  /* `[`. */
+  TPDF_TOKEN_ARRAY_OPEN = 3,
+  /* `]`. */
+  TPDF_TOKEN_ARRAY_CLOSE = 4,
+  /* `<<`. */
+  TPDF_TOKEN_DICT_OPEN = 5,
+  /* `>>`. */
+  TPDF_TOKEN_DICT_CLOSE = 6,
+  /* `true` or `false`. */
+  TPDF_TOKEN_BOOL = 7,
+  /* `null`. */
+  TPDF_TOKEN_NULL = 8,
+  /* An operator: everything else. */
+  TPDF_TOKEN_OPERATOR = 9,
+} TpdfTokenKind;
+
+static inline TpdfTokenKind tpdf_token_kind(const TpdfToken *of) { return (TpdfTokenKind)tpdf_value_arm(of); }
+
+/* An integer or real operand. */
+static inline double tpdf_token_number_value(const TpdfToken *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_TOKEN_NUMBER ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfToken *tpdf_token_new_number(double value) {
+  TpdfToken *of = tpdf_value_new_record(948, 0);
+  tpdf_value_push(of, tpdf_value_new_real(value));
+  return of;
+}
+
+/* A literal or hex string operand, decoded to its bytes. */
+static inline const uint8_t *tpdf_token_string_value(const TpdfToken *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_TOKEN_STRING ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfToken *tpdf_token_new_string(const uint8_t *value, size_t value_len) {
+  TpdfToken *of = tpdf_value_new_record(948, 1);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+/* A name operand, without its slash. */
+static inline const uint8_t *tpdf_token_name_value(const TpdfToken *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_TOKEN_NAME ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfToken *tpdf_token_new_name(const uint8_t *value, size_t value_len) {
+  TpdfToken *of = tpdf_value_new_record(948, 2);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+static inline TpdfToken *tpdf_token_new_array_open(void) {
+  TpdfToken *of = tpdf_value_new_record(948, 3);
+  return of;
+}
+
+static inline TpdfToken *tpdf_token_new_array_close(void) {
+  TpdfToken *of = tpdf_value_new_record(948, 4);
+  return of;
+}
+
+static inline TpdfToken *tpdf_token_new_dict_open(void) {
+  TpdfToken *of = tpdf_value_new_record(948, 5);
+  return of;
+}
+
+static inline TpdfToken *tpdf_token_new_dict_close(void) {
+  TpdfToken *of = tpdf_value_new_record(948, 6);
+  return of;
+}
+
+/* `true` or `false`. */
+static inline int tpdf_token_bool_value(const TpdfToken *of) { return (int)tpdf_value_bool((tpdf_value_arm(of) == TPDF_TOKEN_BOOL ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfToken *tpdf_token_new_bool(int value) {
+  TpdfToken *of = tpdf_value_new_record(948, 7);
+  tpdf_value_push(of, tpdf_value_new_bool(value));
+  return of;
+}
+
+static inline TpdfToken *tpdf_token_new_null(void) {
+  TpdfToken *of = tpdf_value_new_record(948, 8);
+  return of;
+}
+
+/* An operator: everything else. */
+static inline const uint8_t *tpdf_token_operator_value(const TpdfToken *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_TOKEN_OPERATOR ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfToken *tpdf_token_new_operator(const uint8_t *value, size_t value_len) {
+  TpdfToken *of = tpdf_value_new_record(948, 9);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+/* ---- form_actions::ActionTarget.
+ * What an action is to act on, by the way it says so. */
+
+typedef enum TpdfActionTargetKind {
+  /* An object of the document: an annotation or a field. */
+  TPDF_ACTION_TARGET_OBJECT = 0,
+  /* The field of this fully qualified name (12.7.3.2). */
+  TPDF_ACTION_TARGET_FIELD = 1,
+} TpdfActionTargetKind;
+
+static inline TpdfActionTargetKind tpdf_action_target_kind(const TpdfActionTarget *of) { return (TpdfActionTargetKind)tpdf_value_arm(of); }
+
+/* An object of the document: an annotation or a field. */
+static inline const TpdfObjRef *tpdf_action_target_object_value(const TpdfActionTarget *of) { return (tpdf_value_arm(of) == TPDF_ACTION_TARGET_OBJECT ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfActionTarget *tpdf_action_target_new_object(TpdfObjRef *value) {
+  TpdfActionTarget *of = tpdf_value_new_record(949, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The field of this fully qualified name (12.7.3.2). */
+static inline const char *tpdf_action_target_field_value(const TpdfActionTarget *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ACTION_TARGET_FIELD ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfActionTarget *tpdf_action_target_new_field(const char *value) {
+  TpdfActionTarget *of = tpdf_value_new_record(949, 1);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* ---- form_actions::Applied.
+ * What an action on the document has done. */
+
+/* All that is otherwise than it was, each once: the annotations that are now hidden, or shown; the layers that are; or the fields that have another value. */
+static inline const TpdfValue *tpdf_form_actions_applied_changed(const TpdfFormActionsApplied *of) { return tpdf_value_at(of, 0); }
+
+/* What the action names that the document has not: no annotation, no field, or no layer. */
+static inline const TpdfValue *tpdf_form_actions_applied_missing(const TpdfFormActionsApplied *of) { return tpdf_value_at(of, 1); }
+
+/* The widgets of the fields that were reset whose look could not be drawn. */
+static inline const TpdfValue *tpdf_form_actions_applied_skipped(const TpdfFormActionsApplied *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfFormActionsApplied *tpdf_form_actions_applied_new(TpdfValue *changed, TpdfValue *missing, TpdfValue *skipped) {
+  TpdfFormActionsApplied *of = tpdf_value_new_record(950, 0);
+  tpdf_value_push(of, changed);
+  tpdf_value_push(of, missing);
+  tpdf_value_push(of, skipped);
+  return of;
+}
+static inline void tpdf_form_actions_applied_set_changed(TpdfFormActionsApplied *of, TpdfValue *changed) { tpdf_value_set(of, 0, changed); }
+static inline void tpdf_form_actions_applied_set_missing(TpdfFormActionsApplied *of, TpdfValue *missing) { tpdf_value_set(of, 1, missing); }
+static inline void tpdf_form_actions_applied_set_skipped(TpdfFormActionsApplied *of, TpdfValue *skipped) { tpdf_value_set(of, 2, skipped); }
+
+/* ---- form_actions::ArtworkView.
+ * The view that a go-to-3D-view action gives an artwork (12.6.4.15 Table 216). */
+
+typedef enum TpdfArtworkViewKind {
+  /* One of the action's own: a 3D view dictionary (13.6.4) as the file has it, a reference or the dictionary itself. */
+  TPDF_ARTWORK_VIEW_OWN = 0,
+  /* The one at this place of the artwork's `/VA`, from zero. */
+  TPDF_ARTWORK_VIEW_INDEX = 1,
+  /* The one of the artwork's `/VA` with this `/IN`. */
+  TPDF_ARTWORK_VIEW_NAME = 2,
+  /* The first of them. */
+  TPDF_ARTWORK_VIEW_FIRST = 3,
+  /* The last of them. */
+  TPDF_ARTWORK_VIEW_LAST = 4,
+  /* The one after the last that was given, round to the first. */
+  TPDF_ARTWORK_VIEW_NEXT = 5,
+  /* The one before the last that was given, round to the last. */
+  TPDF_ARTWORK_VIEW_PREVIOUS = 6,
+  /* The artwork's default. */
+  TPDF_ARTWORK_VIEW_DEFAULT = 7,
+} TpdfArtworkViewKind;
+
+static inline TpdfArtworkViewKind tpdf_artwork_view_kind(const TpdfArtworkView *of) { return (TpdfArtworkViewKind)tpdf_value_arm(of); }
+
+/* One of the action's own: a 3D view dictionary (13.6.4) as the file has it, a reference or the dictionary itself. */
+static inline const TpdfPdfObject *tpdf_artwork_view_own_value(const TpdfArtworkView *of) { return (tpdf_value_arm(of) == TPDF_ARTWORK_VIEW_OWN ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfArtworkView *tpdf_artwork_view_new_own(TpdfPdfObject *value) {
+  TpdfArtworkView *of = tpdf_value_new_record(951, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The one at this place of the artwork's `/VA`, from zero. */
+static inline uint32_t tpdf_artwork_view_index_value(const TpdfArtworkView *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARTWORK_VIEW_INDEX ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfArtworkView *tpdf_artwork_view_new_index(uint32_t value) {
+  TpdfArtworkView *of = tpdf_value_new_record(951, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* The one of the artwork's `/VA` with this `/IN`. */
+static inline const char *tpdf_artwork_view_name_value(const TpdfArtworkView *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ARTWORK_VIEW_NAME ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfArtworkView *tpdf_artwork_view_new_name(const char *value) {
+  TpdfArtworkView *of = tpdf_value_new_record(951, 2);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+static inline TpdfArtworkView *tpdf_artwork_view_new_first(void) {
+  TpdfArtworkView *of = tpdf_value_new_record(951, 3);
+  return of;
+}
+
+static inline TpdfArtworkView *tpdf_artwork_view_new_last(void) {
+  TpdfArtworkView *of = tpdf_value_new_record(951, 4);
+  return of;
+}
+
+static inline TpdfArtworkView *tpdf_artwork_view_new_next(void) {
+  TpdfArtworkView *of = tpdf_value_new_record(951, 5);
+  return of;
+}
+
+static inline TpdfArtworkView *tpdf_artwork_view_new_previous(void) {
+  TpdfArtworkView *of = tpdf_value_new_record(951, 6);
+  return of;
+}
+
+static inline TpdfArtworkView *tpdf_artwork_view_new_default(void) {
+  TpdfArtworkView *of = tpdf_value_new_record(951, 7);
+  return of;
+}
+
+/* ---- form_actions::AttachedBy.
+ * Which of a page's annotations attaches a file. */
+
+typedef enum TpdfAttachedByKind {
+  /* The one at this place of the page's `/Annots`, from zero. */
+  TPDF_ATTACHED_BY_INDEX = 0,
+  /* The one with this `/NM`. */
+  TPDF_ATTACHED_BY_NAME = 1,
+} TpdfAttachedByKind;
+
+static inline TpdfAttachedByKind tpdf_attached_by_kind(const TpdfAttachedBy *of) { return (TpdfAttachedByKind)tpdf_value_arm(of); }
+
+/* The one at this place of the page's `/Annots`, from zero. */
+static inline uint32_t tpdf_attached_by_index_value(const TpdfAttachedBy *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ATTACHED_BY_INDEX ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfAttachedBy *tpdf_attached_by_new_index(uint32_t value) {
+  TpdfAttachedBy *of = tpdf_value_new_record(952, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* The one with this `/NM`. */
+static inline const char *tpdf_attached_by_name_value(const TpdfAttachedBy *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ATTACHED_BY_NAME ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfAttachedBy *tpdf_attached_by_new_name(const char *value) {
+  TpdfAttachedBy *of = tpdf_value_new_record(952, 1);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* ---- form_actions::AttachedTo.
+ * The page of the annotation that attaches a file. */
+
+typedef enum TpdfAttachedToKind {
+  /* The page at this place, from zero. */
+  TPDF_ATTACHED_TO_PAGE = 0,
+  /* The page of the destination of this name (12.3.2.3). */
+  TPDF_ATTACHED_TO_DESTINATION = 1,
+} TpdfAttachedToKind;
+
+static inline TpdfAttachedToKind tpdf_attached_to_kind(const TpdfAttachedTo *of) { return (TpdfAttachedToKind)tpdf_value_arm(of); }
+
+/* The page at this place, from zero. */
+static inline uint32_t tpdf_attached_to_page_value(const TpdfAttachedTo *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ATTACHED_TO_PAGE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfAttachedTo *tpdf_attached_to_new_page(uint32_t value) {
+  TpdfAttachedTo *of = tpdf_value_new_record(953, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* The page of the destination of this name (12.3.2.3). */
+static inline const uint8_t *tpdf_attached_to_destination_value(const TpdfAttachedTo *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_ATTACHED_TO_DESTINATION ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfAttachedTo *tpdf_attached_to_new_destination(const uint8_t *value, size_t value_len) {
+  TpdfAttachedTo *of = tpdf_value_new_record(953, 1);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+/* ---- form_actions::BeadTarget.
+ * The bead of an article that a thread action goes to (12.6.4.6 Table 205). */
+
+typedef enum TpdfBeadTargetKind {
+  /* The one of this bead dictionary, in this document. */
+  TPDF_BEAD_TARGET_BEAD = 0,
+  /* The one at this place of its thread, from zero. */
+  TPDF_BEAD_TARGET_INDEX = 1,
+} TpdfBeadTargetKind;
+
+static inline TpdfBeadTargetKind tpdf_bead_target_kind(const TpdfBeadTarget *of) { return (TpdfBeadTargetKind)tpdf_value_arm(of); }
+
+/* The one of this bead dictionary, in this document. */
+static inline const TpdfObjRef *tpdf_bead_target_bead_value(const TpdfBeadTarget *of) { return (tpdf_value_arm(of) == TPDF_BEAD_TARGET_BEAD ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfBeadTarget *tpdf_bead_target_new_bead(TpdfObjRef *value) {
+  TpdfBeadTarget *of = tpdf_value_new_record(954, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The one at this place of its thread, from zero. */
+static inline uint32_t tpdf_bead_target_index_value(const TpdfBeadTarget *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_BEAD_TARGET_INDEX ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfBeadTarget *tpdf_bead_target_new_index(uint32_t value) {
+  TpdfBeadTarget *of = tpdf_value_new_record(954, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* ---- form_actions::CommandArgument.
+ * One argument of a command to a rich media annotation. */
+
+typedef enum TpdfCommandArgumentKind {
+  /* A text. */
+  TPDF_COMMAND_ARGUMENT_TEXT = 0,
+  /* An integer. */
+  TPDF_COMMAND_ARGUMENT_INTEGER = 1,
+  /* Another number. */
+  TPDF_COMMAND_ARGUMENT_NUMBER = 2,
+  /* True or false. */
+  TPDF_COMMAND_ARGUMENT_BOOLEAN = 3,
+} TpdfCommandArgumentKind;
+
+static inline TpdfCommandArgumentKind tpdf_command_argument_kind(const TpdfCommandArgument *of) { return (TpdfCommandArgumentKind)tpdf_value_arm(of); }
+
+/* A text. */
+static inline const char *tpdf_command_argument_text_value(const TpdfCommandArgument *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_COMMAND_ARGUMENT_TEXT ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfCommandArgument *tpdf_command_argument_new_text(const char *value) {
+  TpdfCommandArgument *of = tpdf_value_new_record(955, 0);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* An integer. */
+static inline int64_t tpdf_command_argument_integer_value(const TpdfCommandArgument *of) { return (int64_t)tpdf_value_int((tpdf_value_arm(of) == TPDF_COMMAND_ARGUMENT_INTEGER ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfCommandArgument *tpdf_command_argument_new_integer(int64_t value) {
+  TpdfCommandArgument *of = tpdf_value_new_record(955, 1);
+  tpdf_value_push(of, tpdf_value_new_int(value));
+  return of;
+}
+
+/* Another number. */
+static inline double tpdf_command_argument_number_value(const TpdfCommandArgument *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_COMMAND_ARGUMENT_NUMBER ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfCommandArgument *tpdf_command_argument_new_number(double value) {
+  TpdfCommandArgument *of = tpdf_value_new_record(955, 2);
+  tpdf_value_push(of, tpdf_value_new_real(value));
+  return of;
+}
+
+/* True or false. */
+static inline int tpdf_command_argument_boolean_value(const TpdfCommandArgument *of) { return (int)tpdf_value_bool((tpdf_value_arm(of) == TPDF_COMMAND_ARGUMENT_BOOLEAN ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfCommandArgument *tpdf_command_argument_new_boolean(int value) {
+  TpdfCommandArgument *of = tpdf_value_new_record(955, 3);
+  tpdf_value_push(of, tpdf_value_new_bool(value));
+  return of;
+}
+
+/* ---- form_actions::EmbeddedStep.
+ * One step of the way that an embedded go-to action takes to the document it is for, from
+ * one file to the next (12.6.4.4 Table 202). */
+
+typedef enum TpdfEmbeddedStepKind {
+  /* To the file that this one is embedded in. */
+  TPDF_EMBEDDED_STEP_PARENT = 0,
+  /* To a file embedded in this one, by its name in the `/EmbeddedFiles` name tree. */
+  TPDF_EMBEDDED_STEP_CHILD = 1,
+  /* To the file that an annotation of this one attaches. */
+  TPDF_EMBEDDED_STEP_ATTACHED = 2,
+} TpdfEmbeddedStepKind;
+
+static inline TpdfEmbeddedStepKind tpdf_embedded_step_kind(const TpdfEmbeddedStep *of) { return (TpdfEmbeddedStepKind)tpdf_value_arm(of); }
+
+static inline TpdfEmbeddedStep *tpdf_embedded_step_new_parent(void) {
+  TpdfEmbeddedStep *of = tpdf_value_new_record(956, 0);
+  return of;
+}
+
+/* To a file embedded in this one, by its name in the `/EmbeddedFiles` name tree. */
+static inline const uint8_t *tpdf_embedded_step_child_value(const TpdfEmbeddedStep *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_EMBEDDED_STEP_CHILD ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfEmbeddedStep *tpdf_embedded_step_new_child(const uint8_t *value, size_t value_len) {
+  TpdfEmbeddedStep *of = tpdf_value_new_record(956, 1);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+/* The page that has the annotation. */
+static inline const TpdfAttachedTo *tpdf_embedded_step_attached_page(const TpdfEmbeddedStep *of) { return (tpdf_value_arm(of) == TPDF_EMBEDDED_STEP_ATTACHED ? tpdf_value_at(of, 0) : NULL); }
+
+/* Which of the page's annotations it is. */
+static inline const TpdfAttachedBy *tpdf_embedded_step_attached_annotation(const TpdfEmbeddedStep *of) { return (tpdf_value_arm(of) == TPDF_EMBEDDED_STEP_ATTACHED ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfEmbeddedStep *tpdf_embedded_step_new_attached(TpdfAttachedTo *page, TpdfAttachedBy *annotation) {
+  TpdfEmbeddedStep *of = tpdf_value_new_record(956, 2);
+  tpdf_value_push(of, page);
+  tpdf_value_push(of, annotation);
+  return of;
+}
+
+/* ---- form_actions::FieldSelection.
+ * Which fields of the form an action is for (12.7.5.2 Table 236, 12.7.5.3 Table 238). */
+
+typedef enum TpdfFieldSelectionKind {
+  /* All of them. */
+  TPDF_FIELD_SELECTION_ALL = 0,
+  /* These, with those beneath them. */
+  TPDF_FIELD_SELECTION_ONLY = 1,
+  /* All but these and those beneath them. */
+  TPDF_FIELD_SELECTION_ALL_BUT = 2,
+} TpdfFieldSelectionKind;
+
+static inline TpdfFieldSelectionKind tpdf_field_selection_kind(const TpdfFieldSelection *of) { return (TpdfFieldSelectionKind)tpdf_value_arm(of); }
+
+static inline TpdfFieldSelection *tpdf_field_selection_new_all(void) {
+  TpdfFieldSelection *of = tpdf_value_new_record(957, 0);
+  return of;
+}
+
+/* These, with those beneath them. */
+static inline const TpdfValue *tpdf_field_selection_only_value(const TpdfFieldSelection *of) { return (tpdf_value_arm(of) == TPDF_FIELD_SELECTION_ONLY ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfFieldSelection *tpdf_field_selection_new_only(TpdfValue *value) {
+  TpdfFieldSelection *of = tpdf_value_new_record(957, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* All but these and those beneath them. */
+static inline const TpdfValue *tpdf_field_selection_all_but_value(const TpdfFieldSelection *of) { return (tpdf_value_arm(of) == TPDF_FIELD_SELECTION_ALL_BUT ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfFieldSelection *tpdf_field_selection_new_all_but(TpdfValue *value) {
+  TpdfFieldSelection *of = tpdf_value_new_record(957, 2);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- form_actions::FilePath.
+ * A file specification string, taken apart as 7.11.2.1 says. */
+
+/* Whether it begins with a SOLIDUS: it is from the root of a file system, and otherwise from where the document's own file lies (7.11.2.2). */
+static inline int tpdf_file_path_absolute(const TpdfFilePath *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
+
+/* Its components, the file's last and the folders to it before, each without the REVERSE SOLIDUS that says a SOLIDUS belongs to it. `..` is the folder above, and any may be empty. */
+static inline const TpdfValue *tpdf_file_path_names(const TpdfFilePath *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfFilePath *tpdf_file_path_new(int absolute, TpdfValue *names) {
+  TpdfFilePath *of = tpdf_value_new_record(958, 0);
+  tpdf_value_push(of, tpdf_value_new_bool(absolute));
+  tpdf_value_push(of, names);
+  return of;
+}
+static inline void tpdf_file_path_set_absolute(TpdfFilePath *of, int absolute) { tpdf_value_set(of, 0, tpdf_value_new_bool(absolute)); }
+static inline void tpdf_file_path_set_names(TpdfFilePath *of, TpdfValue *names) { tpdf_value_set(of, 1, names); }
+
+/* ---- form_actions::ImportedData.
+ * What an import has done to a form (`import_data`, `import_file`). */
+
+/* The fields that have the value that the file has for them. */
+static inline const TpdfValue *tpdf_imported_data_filled(const TpdfImportedData *of) { return tpdf_value_at(of, 0); }
+
+/* The fields, and those that others are beneath, that the file has changed otherwise: their flags, what there is to choose from, their looks and what is done with them. */
+static inline const TpdfValue *tpdf_imported_data_changed(const TpdfImportedData *of) { return tpdf_value_at(of, 1); }
+
+/* The names in the file that no field of the form has. */
+static inline const TpdfValue *tpdf_imported_data_missing(const TpdfImportedData *of) { return tpdf_value_at(of, 2); }
+
+/* The fields that the value which the file has for them is none for, and why. Each has the value that it had. */
+static inline const TpdfValue *tpdf_imported_data_refused(const TpdfImportedData *of) { return tpdf_value_at(of, 3); }
+
+/* What the file says of a field that has no place for it. */
+static inline const TpdfValue *tpdf_imported_data_unfit(const TpdfImportedData *of) { return tpdf_value_at(of, 4); }
+
+/* The pages that the document has got after its own, in their order. */
+static inline const TpdfValue *tpdf_imported_data_pages(const TpdfImportedData *of) { return tpdf_value_at(of, 5); }
+
+/* The named pages that are not where the file has them, on a page or in a button. */
+static inline const TpdfValue *tpdf_imported_data_unplaced(const TpdfImportedData *of) { return tpdf_value_at(of, 6); }
+
+/* Why the document has not got the scripts that the file has for it, where it has not. */
+static inline const TpdfTreeWriteError *tpdf_imported_data_scripts_refused(const TpdfImportedData *of) { const TpdfValue *found = tpdf_value_at(of, 7); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* What became of each annotation that the file has, as `import_annotations` says it: one that its page has already is left as it is there. */
+static inline const TpdfValue *tpdf_imported_data_annotations(const TpdfImportedData *of) { return tpdf_value_at(of, 8); }
+
+/* Why the document has got none of them, where it has none for another reason than theirs. */
+static inline const TpdfFormDataError *tpdf_imported_data_annotations_refused(const TpdfImportedData *of) { const TpdfValue *found = tpdf_value_at(of, 9); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The widgets whose look could not be drawn. */
+static inline const TpdfValue *tpdf_imported_data_skipped(const TpdfImportedData *of) { return tpdf_value_at(of, 10); }
+
+/* What of the file is not read. */
+static inline const TpdfValue *tpdf_imported_data_warnings(const TpdfImportedData *of) { return tpdf_value_at(of, 11); }
+
+/* The file, with all that is for whoever imports it and not for the document: what there is to show (`FdfFile::status`), the scripts that are for just before and just after (`FdfFile::scripts`), the files that are within it. Its warnings are in `warnings`. */
+static inline const TpdfFdfFile *tpdf_imported_data_file(const TpdfImportedData *of) { return tpdf_value_at(of, 12); }
+
+/* ---- form_actions::LayerChange.
+ * What a set-OCG-state action makes of one layer, an optional content group (12.6.4.12
+ * Table 213). */
+
+/* The group. */
+static inline const TpdfObjRef *tpdf_layer_change_layer(const TpdfLayerChange *of) { return tpdf_value_at(of, 0); }
+
+/* What becomes of it. */
+static inline int tpdf_layer_change_to(const TpdfLayerChange *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+
+static inline TpdfLayerChange *tpdf_layer_change_new(TpdfObjRef *layer, int to) {
+  TpdfLayerChange *of = tpdf_value_new_record(960, 0);
+  tpdf_value_push(of, layer);
+  tpdf_value_push(of, tpdf_value_new_arm(961, (uint16_t)to));
+  return of;
+}
+static inline void tpdf_layer_change_set_layer(TpdfLayerChange *of, TpdfObjRef *layer) { tpdf_value_set(of, 0, layer); }
+static inline void tpdf_layer_change_set_to(TpdfLayerChange *of, int to) { tpdf_value_set(of, 1, tpdf_value_new_arm(961, (uint16_t)to)); }
+
+/* ---- form_actions::LayerState.
+ * What a layer is set to. */
+
+typedef enum TpdfLayerStateKind {
+  /* Shown. */
+  TPDF_LAYER_STATE_ON = 0,
+  /* Hidden. */
+  TPDF_LAYER_STATE_OFF = 1,
+  /* The other of the two than it is. */
+  TPDF_LAYER_STATE_TOGGLE = 2,
+} TpdfLayerStateKind;
+
+/* ---- form_actions::MovieAction.
+ * What a movie action does (12.6.4.9 Table 209). */
+
+/* The movie: the annotation that has it. */
+static inline const TpdfMovieTarget *tpdf_movie_action_movie(const TpdfMovieAction *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* What is done with it. */
+static inline int tpdf_movie_action_operation(const TpdfMovieAction *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+
+/* How it is played, as far as that is not as the annotation says it is. */
+static inline const TpdfMoviePlaying *tpdf_movie_action_playing(const TpdfMovieAction *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfMovieAction *tpdf_movie_action_new(TpdfMovieTarget *movie, int operation, TpdfMoviePlaying *playing) {
+  TpdfMovieAction *of = tpdf_value_new_record(962, 0);
+  tpdf_value_push(of, movie);
+  tpdf_value_push(of, tpdf_value_new_arm(964, (uint16_t)operation));
+  tpdf_value_push(of, playing);
+  return of;
+}
+static inline void tpdf_movie_action_set_movie(TpdfMovieAction *of, TpdfMovieTarget *movie) { tpdf_value_set(of, 0, movie); }
+static inline void tpdf_movie_action_set_operation(TpdfMovieAction *of, int operation) { tpdf_value_set(of, 1, tpdf_value_new_arm(964, (uint16_t)operation)); }
+static inline void tpdf_movie_action_set_playing(TpdfMovieAction *of, TpdfMoviePlaying *playing) { tpdf_value_set(of, 2, playing); }
+
+/* ---- form_actions::MovieMode.
+ * What a movie does at its end. */
+
+typedef enum TpdfMovieModeKind {
+  /* It stops. */
+  TPDF_MOVIE_MODE_ONCE = 0,
+  /* It stops, and the controls of its player stay open. */
+  TPDF_MOVIE_MODE_OPEN = 1,
+  /* It begins again. */
+  TPDF_MOVIE_MODE_REPEAT = 2,
+  /* It is played backwards, and forwards again. */
+  TPDF_MOVIE_MODE_PALINDROME = 3,
+} TpdfMovieModeKind;
+
+/* ---- form_actions::MovieOperation.
+ * What an action does with a movie. */
+
+typedef enum TpdfMovieOperationKind {
+  /* Plays it from where it starts. */
+  TPDF_MOVIE_OPERATION_PLAY = 0,
+  /* Stops it. */
+  TPDF_MOVIE_OPERATION_STOP = 1,
+  /* Halts it where it is. */
+  TPDF_MOVIE_OPERATION_PAUSE = 2,
+  /* Goes on with it from there. */
+  TPDF_MOVIE_OPERATION_RESUME = 3,
+} TpdfMovieOperationKind;
+
+/* ---- form_actions::MoviePlaying.
+ * How a movie is played (13.4 Table 296): each entry that says so, and `None` for one that
+ * is not there. */
+
+/* Where in the movie it begins. */
+static inline const TpdfMovieTime *tpdf_movie_playing_start(const TpdfMoviePlaying *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* How much of the movie is played. */
+static inline const TpdfMovieTime *tpdf_movie_playing_duration(const TpdfMoviePlaying *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* How fast, backwards where this is negative. */
+static inline int tpdf_movie_playing_rate(const TpdfMoviePlaying *of, double *out) { const TpdfValue *found = tpdf_value_at(of, 2); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+/* How loud, from -1 to 1, and silent where this is negative. */
+static inline int tpdf_movie_playing_volume(const TpdfMoviePlaying *of, double *out) { const TpdfValue *found = tpdf_value_at(of, 3); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+/* Whether the controls of the player are shown. */
+static inline int tpdf_movie_playing_controls(const TpdfMoviePlaying *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 4); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_bool(found); return 1; }
+
+/* What comes after the end. */
+static inline int tpdf_movie_playing_mode(const TpdfMoviePlaying *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 5); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
+
+/* Whether nothing else is done until it is over. */
+static inline int tpdf_movie_playing_synchronous(const TpdfMoviePlaying *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 6); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_bool(found); return 1; }
+
+/* How much larger than it is it is shown, in a window of its own; `None` is in the rectangle of its annotation. */
+static inline int tpdf_movie_playing_window_scale(const TpdfMoviePlaying *of, double *out) { const TpdfValue *found = tpdf_value_at(of, 7); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+/* Where on the screen that window is, across and down, each from 0 to 1. */
+static inline const TpdfValue *tpdf_movie_playing_window_place(const TpdfMoviePlaying *of) { const TpdfValue *found = tpdf_value_at(of, 8); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfMoviePlaying *tpdf_movie_playing_new(TpdfMovieTime *start, TpdfMovieTime *duration, int has_rate, double rate, int has_volume, double volume, int has_controls, int controls, int has_mode, int mode, int has_synchronous, int synchronous, int has_window_scale, double window_scale, TpdfValue *window_place) {
+  TpdfMoviePlaying *of = tpdf_value_new_record(965, 0);
+  tpdf_value_push(of, start);
+  tpdf_value_push(of, duration);
+  tpdf_value_push(of, (has_rate ? tpdf_value_new_real(rate) : NULL));
+  tpdf_value_push(of, (has_volume ? tpdf_value_new_real(volume) : NULL));
+  tpdf_value_push(of, (has_controls ? tpdf_value_new_bool(controls) : NULL));
+  tpdf_value_push(of, (has_mode ? tpdf_value_new_arm(963, (uint16_t)mode) : NULL));
+  tpdf_value_push(of, (has_synchronous ? tpdf_value_new_bool(synchronous) : NULL));
+  tpdf_value_push(of, (has_window_scale ? tpdf_value_new_real(window_scale) : NULL));
+  tpdf_value_push(of, window_place);
+  return of;
+}
+static inline void tpdf_movie_playing_set_start(TpdfMoviePlaying *of, TpdfMovieTime *start) { tpdf_value_set(of, 0, start); }
+static inline void tpdf_movie_playing_set_duration(TpdfMoviePlaying *of, TpdfMovieTime *duration) { tpdf_value_set(of, 1, duration); }
+static inline void tpdf_movie_playing_set_rate(TpdfMoviePlaying *of, int has_rate, double rate) { tpdf_value_set(of, 2, (has_rate ? tpdf_value_new_real(rate) : NULL)); }
+static inline void tpdf_movie_playing_set_volume(TpdfMoviePlaying *of, int has_volume, double volume) { tpdf_value_set(of, 3, (has_volume ? tpdf_value_new_real(volume) : NULL)); }
+static inline void tpdf_movie_playing_set_controls(TpdfMoviePlaying *of, int has_controls, int controls) { tpdf_value_set(of, 4, (has_controls ? tpdf_value_new_bool(controls) : NULL)); }
+static inline void tpdf_movie_playing_set_mode(TpdfMoviePlaying *of, int has_mode, int mode) { tpdf_value_set(of, 5, (has_mode ? tpdf_value_new_arm(963, (uint16_t)mode) : NULL)); }
+static inline void tpdf_movie_playing_set_synchronous(TpdfMoviePlaying *of, int has_synchronous, int synchronous) { tpdf_value_set(of, 6, (has_synchronous ? tpdf_value_new_bool(synchronous) : NULL)); }
+static inline void tpdf_movie_playing_set_window_scale(TpdfMoviePlaying *of, int has_window_scale, double window_scale) { tpdf_value_set(of, 7, (has_window_scale ? tpdf_value_new_real(window_scale) : NULL)); }
+static inline void tpdf_movie_playing_set_window_place(TpdfMoviePlaying *of, TpdfValue *window_place) { tpdf_value_set(of, 8, window_place); }
+
+/* ---- form_actions::MovieTarget.
+ * The annotation of a movie that an action plays. */
+
+typedef enum TpdfMovieTargetKind {
+  /* This one. */
+  TPDF_MOVIE_TARGET_ANNOTATION = 0,
+  /* The one with this title. */
+  TPDF_MOVIE_TARGET_TITLE = 1,
+} TpdfMovieTargetKind;
+
+static inline TpdfMovieTargetKind tpdf_movie_target_kind(const TpdfMovieTarget *of) { return (TpdfMovieTargetKind)tpdf_value_arm(of); }
+
+/* This one. */
+static inline const TpdfObjRef *tpdf_movie_target_annotation_value(const TpdfMovieTarget *of) { return (tpdf_value_arm(of) == TPDF_MOVIE_TARGET_ANNOTATION ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfMovieTarget *tpdf_movie_target_new_annotation(TpdfObjRef *value) {
+  TpdfMovieTarget *of = tpdf_value_new_record(966, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The one with this title. */
+static inline const char *tpdf_movie_target_title_value(const TpdfMovieTarget *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_MOVIE_TARGET_TITLE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfMovieTarget *tpdf_movie_target_new_title(const char *value) {
+  TpdfMovieTarget *of = tpdf_value_new_record(966, 1);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* ---- form_actions::MovieTime.
+ * A time in a movie, or a length of it. */
+
+/* In units of the scale. */
+static inline int64_t tpdf_movie_time_units(const TpdfMovieTime *of) { return (int64_t)tpdf_value_int(tpdf_value_at(of, 0)); }
+
+/* How many units a second has, or `None` for the movie's own scale. */
+static inline int tpdf_movie_time_scale(const TpdfMovieTime *of, int64_t *out) { const TpdfValue *found = tpdf_value_at(of, 1); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int64_t)tpdf_value_int(found); return 1; }
+
+static inline TpdfMovieTime *tpdf_movie_time_new(int64_t units, int has_scale, int64_t scale) {
+  TpdfMovieTime *of = tpdf_value_new_record(967, 0);
+  tpdf_value_push(of, tpdf_value_new_int(units));
+  tpdf_value_push(of, (has_scale ? tpdf_value_new_int(scale) : NULL));
+  return of;
+}
+static inline void tpdf_movie_time_set_units(TpdfMovieTime *of, int64_t units) { tpdf_value_set(of, 0, tpdf_value_new_int(units)); }
+static inline void tpdf_movie_time_set_scale(TpdfMovieTime *of, int has_scale, int64_t scale) { tpdf_value_set(of, 1, (has_scale ? tpdf_value_new_int(scale) : NULL)); }
+
+/* ---- form_actions::NamedFile.
+ * What a file specification names. */
+
+typedef enum TpdfNamedFileKind {
+  /* A URL: the `/F` of a specification whose `/FS` is `/URL` (7.11.5). */
+  TPDF_NAMED_FILE_URL = 0,
+  /* A path. */
+  TPDF_NAMED_FILE_PATH = 1,
+} TpdfNamedFileKind;
+
+static inline TpdfNamedFileKind tpdf_named_file_kind(const TpdfNamedFile *of) { return (TpdfNamedFileKind)tpdf_value_arm(of); }
+
+/* A URL: the `/F` of a specification whose `/FS` is `/URL` (7.11.5). */
+static inline const char *tpdf_named_file_url_value(const TpdfNamedFile *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_NAMED_FILE_URL ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfNamedFile *tpdf_named_file_new_url(const char *value) {
+  TpdfNamedFile *of = tpdf_value_new_record(968, 0);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* A path. */
+static inline const TpdfFilePath *tpdf_named_file_path_value(const TpdfNamedFile *of) { return (tpdf_value_arm(of) == TPDF_NAMED_FILE_PATH ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfNamedFile *tpdf_named_file_new_path(TpdfFilePath *value) {
+  TpdfNamedFile *of = tpdf_value_new_record(968, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- form_actions::Performed.
+ * What became of an action (`DocumentEditor::perform`). */
+
+typedef enum TpdfPerformedKind {
+  /* It is on the document alone, and is done. */
+  TPDF_PERFORMED_APPLIED = 0,
+  /* It needs what the document has not: a view to turn to a place or to play something in, a file, a network, a program or an interpreter. Nothing is done, and this is what the host is asked to do. */
+  TPDF_PERFORMED_REQUEST = 1,
+} TpdfPerformedKind;
+
+static inline TpdfPerformedKind tpdf_performed_kind(const TpdfPerformed *of) { return (TpdfPerformedKind)tpdf_value_arm(of); }
+
+/* It is on the document alone, and is done. */
+static inline const TpdfFormActionsApplied *tpdf_performed_applied_value(const TpdfPerformed *of) { return (tpdf_value_arm(of) == TPDF_PERFORMED_APPLIED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPerformed *tpdf_performed_new_applied(TpdfFormActionsApplied *value) {
+  TpdfPerformed *of = tpdf_value_new_record(969, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* It needs what the document has not: a view to turn to a place or to play something in, a file, a network, a program or an interpreter. Nothing is done, and this is what the host is asked to do. */
+static inline const TpdfPdfAction *tpdf_performed_request_value(const TpdfPerformed *of) { return (tpdf_value_arm(of) == TPDF_PERFORMED_REQUEST ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPerformed *tpdf_performed_new_request(TpdfPdfAction *value) {
+  TpdfPerformed *of = tpdf_value_new_record(969, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- form_actions::RenditionAction.
+ * What a rendition action does (12.6.4.13 Table 214). */
+
+/* What is done with the rendition: instead of the script where there is one, for a host that runs none. */
+static inline int tpdf_rendition_action_operation(const TpdfRenditionAction *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
+
+/* The rendition (13.2.3) as the file has it, a reference or the dictionary itself. */
+static inline const TpdfPdfObject *tpdf_rendition_action_rendition(const TpdfRenditionAction *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The screen annotation it is played on. */
+static inline const TpdfObjRef *tpdf_rendition_action_annotation(const TpdfRenditionAction *of) { const TpdfValue *found = tpdf_value_at(of, 2); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The script that says what is done (`/JS`). */
+static inline const TpdfScript *tpdf_rendition_action_script(const TpdfRenditionAction *of) { const TpdfValue *found = tpdf_value_at(of, 3); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfRenditionAction *tpdf_rendition_action_new(int has_operation, int operation, TpdfPdfObject *rendition, TpdfObjRef *annotation, TpdfScript *script) {
+  TpdfRenditionAction *of = tpdf_value_new_record(970, 0);
+  tpdf_value_push(of, (has_operation ? tpdf_value_new_arm(971, (uint16_t)operation) : NULL));
+  tpdf_value_push(of, rendition);
+  tpdf_value_push(of, annotation);
+  tpdf_value_push(of, script);
+  return of;
+}
+static inline void tpdf_rendition_action_set_operation(TpdfRenditionAction *of, int has_operation, int operation) { tpdf_value_set(of, 0, (has_operation ? tpdf_value_new_arm(971, (uint16_t)operation) : NULL)); }
+static inline void tpdf_rendition_action_set_rendition(TpdfRenditionAction *of, TpdfPdfObject *rendition) { tpdf_value_set(of, 1, rendition); }
+static inline void tpdf_rendition_action_set_annotation(TpdfRenditionAction *of, TpdfObjRef *annotation) { tpdf_value_set(of, 2, annotation); }
+static inline void tpdf_rendition_action_set_script(TpdfRenditionAction *of, TpdfScript *script) { tpdf_value_set(of, 3, script); }
+
+/* ---- form_actions::RenditionOperation.
+ * What an action does with a rendition (12.6.4.13 Table 214). */
+
+typedef enum TpdfRenditionOperationKind {
+  /* Plays the rendition on the annotation, in the place of the one that is on it. */
+  TPDF_RENDITION_OPERATION_PLAY = 0,
+  /* Stops the one that is on the annotation, which is on it no longer. */
+  TPDF_RENDITION_OPERATION_STOP = 1,
+  /* Halts it where it is. */
+  TPDF_RENDITION_OPERATION_PAUSE = 2,
+  /* Goes on with it from there. */
+  TPDF_RENDITION_OPERATION_RESUME = 3,
+  /* Goes on with the one that is on the annotation where it is halted, and plays the rendition on it where there is none. */
+  TPDF_RENDITION_OPERATION_PLAY_OR_RESUME = 4,
+} TpdfRenditionOperationKind;
+
+/* ---- form_actions::Selected.
+ * What a `FieldSelection` is of in one form. */
+
+/* Of each of the fields asked about, whether it is one of them. */
+static inline const TpdfValue *tpdf_selected_fields(const TpdfSelected *of) { return tpdf_value_at(of, 0); }
+
+/* What the selection lists that no field is, or is beneath, in its order. */
+static inline const TpdfValue *tpdf_selected_missing(const TpdfSelected *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfSelected *tpdf_selected_new(TpdfValue *fields, TpdfValue *missing) {
+  TpdfSelected *of = tpdf_value_new_record(972, 0);
+  tpdf_value_push(of, fields);
+  tpdf_value_push(of, missing);
+  return of;
+}
+static inline void tpdf_selected_set_fields(TpdfSelected *of, TpdfValue *fields) { tpdf_value_set(of, 0, fields); }
+static inline void tpdf_selected_set_missing(TpdfSelected *of, TpdfValue *missing) { tpdf_value_set(of, 1, missing); }
+
+/* ---- form_actions::SentAnnotations.
+ * Which of the document's markup annotations go along with the data of its form. */
+
+typedef enum TpdfSentAnnotationsKind {
+  /* None. */
+  TPDF_SENT_ANNOTATIONS_NONE = 0,
+  /* All of them. */
+  TPDF_SENT_ANNOTATIONS_ALL = 1,
+  /* Those whose `/T` is the name of who sends them. */
+  TPDF_SENT_ANNOTATIONS_OWN = 2,
+} TpdfSentAnnotationsKind;
+
+/* ---- form_actions::SentFile.
+ * What the data of a form say of the file they are of. */
+
+typedef enum TpdfSentFileKind {
+  /* Where it is. */
+  TPDF_SENT_FILE_NAMED = 0,
+  /* All of it: the file goes along with them. */
+  TPDF_SENT_FILE_EMBEDDED = 1,
+  /* Nothing. */
+  TPDF_SENT_FILE_UNSAID = 2,
+} TpdfSentFileKind;
+
+/* ---- form_actions::Submission.
+ * What a submit-form action sends, where to and how. */
+
+/* The URL that the action names, with the data in its query where they are sent by GET. */
+static inline const char *tpdf_submission_url(const TpdfSubmission *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The method of the HTTP request. */
+static inline int tpdf_submission_method(const TpdfSubmission *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+
+/* The MIME type of the body, as a `Content-Type` has it; `None` where there is no body. */
+static inline const char *tpdf_submission_content_type(const TpdfSubmission *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* The body of the request. */
+static inline const uint8_t *tpdf_submission_body(const TpdfSubmission *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 3), len); }
+
+/* What the action lists that no field of the form is, in its order. */
+static inline const TpdfValue *tpdf_submission_missing(const TpdfSubmission *of) { return tpdf_value_at(of, 4); }
+
+static inline TpdfSubmission *tpdf_submission_new(const char *url, int method, const char *content_type, const uint8_t *body, size_t body_len, TpdfValue *missing) {
+  TpdfSubmission *of = tpdf_value_new_record(975, 0);
+  tpdf_value_push(of, tpdf_value_new_text(url, strlen(url)));
+  tpdf_value_push(of, tpdf_value_new_arm(979, (uint16_t)method));
+  tpdf_value_push(of, (content_type ? tpdf_value_new_text(content_type, strlen(content_type)) : NULL));
+  tpdf_value_push(of, tpdf_value_new_bytes(body, body_len));
+  tpdf_value_push(of, missing);
+  return of;
+}
+static inline void tpdf_submission_set_url(TpdfSubmission *of, const char *url) { tpdf_value_set(of, 0, tpdf_value_new_text(url, strlen(url))); }
+static inline void tpdf_submission_set_method(TpdfSubmission *of, int method) { tpdf_value_set(of, 1, tpdf_value_new_arm(979, (uint16_t)method)); }
+static inline void tpdf_submission_set_content_type(TpdfSubmission *of, const char *content_type) { tpdf_value_set(of, 2, (content_type ? tpdf_value_new_text(content_type, strlen(content_type)) : NULL)); }
+static inline void tpdf_submission_set_body(TpdfSubmission *of, const uint8_t *body, size_t body_len) { tpdf_value_set(of, 3, tpdf_value_new_bytes(body, body_len)); }
+static inline void tpdf_submission_set_missing(TpdfSubmission *of, TpdfValue *missing) { tpdf_value_set(of, 4, missing); }
+
+/* ---- form_actions::SubmitError.
+ * Why nothing is there to be sent. */
+
+typedef enum TpdfSubmitErrorKind {
+  /* The action does not say where to. */
+  TPDF_SUBMIT_ERROR_NO_URL = 0,
+  /* A field is for a file, and the contents of the one it names are not to be had of `Sender::read`. */
+  TPDF_SUBMIT_ERROR_FILE_UNREAD = 1,
+  /* The data cannot be written in the format that is asked for, there are more of them than `MAX_FORM_DATA_BYTES`, or no password has opened the document that has them. */
+  TPDF_SUBMIT_ERROR_DATA = 2,
+  /* The document goes along, and its bytes are not all to be had. */
+  TPDF_SUBMIT_ERROR_DOCUMENT_UNREAD = 3,
+  /* The document goes along, and may not be written. */
+  TPDF_SUBMIT_ERROR_SAVE = 4,
+  /* What the flag at this position asks for (Table 237, counted from 1) is not to be told of the document: 11, the markup annotations that the user made, where it has any and `Sender::user` does not say who that is. */
+  TPDF_SUBMIT_ERROR_FLAG = 5,
+} TpdfSubmitErrorKind;
+
+static inline TpdfSubmitErrorKind tpdf_submit_error_kind(const TpdfSubmitError *of) { return (TpdfSubmitErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfSubmitError *tpdf_submit_error_new_no_url(void) {
+  TpdfSubmitError *of = tpdf_value_new_record(976, 0);
+  return of;
+}
+
+/* The field's name. */
+static inline const char *tpdf_submit_error_file_unread_field(const TpdfSubmitError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_SUBMIT_ERROR_FILE_UNREAD ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* The path that it holds. */
+static inline const char *tpdf_submit_error_file_unread_path(const TpdfSubmitError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_SUBMIT_ERROR_FILE_UNREAD ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfSubmitError *tpdf_submit_error_new_file_unread(const char *field, const char *path) {
+  TpdfSubmitError *of = tpdf_value_new_record(976, 1);
+  tpdf_value_push(of, tpdf_value_new_text(field, strlen(field)));
+  tpdf_value_push(of, tpdf_value_new_text(path, strlen(path)));
+  return of;
+}
+
+/* The data cannot be written in the format that is asked for, there are more of them than `MAX_FORM_DATA_BYTES`, or no password has opened the document that has them. */
+static inline const TpdfFormDataError *tpdf_submit_error_data_value(const TpdfSubmitError *of) { return (tpdf_value_arm(of) == TPDF_SUBMIT_ERROR_DATA ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfSubmitError *tpdf_submit_error_new_data(TpdfFormDataError *value) {
+  TpdfSubmitError *of = tpdf_value_new_record(976, 2);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfSubmitError *tpdf_submit_error_new_document_unread(void) {
+  TpdfSubmitError *of = tpdf_value_new_record(976, 3);
+  return of;
+}
+
+/* The document goes along, and may not be written. */
+static inline const TpdfSaveRefusal *tpdf_submit_error_save_value(const TpdfSubmitError *of) { return (tpdf_value_arm(of) == TPDF_SUBMIT_ERROR_SAVE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfSubmitError *tpdf_submit_error_new_save(TpdfSaveRefusal *value) {
+  TpdfSubmitError *of = tpdf_value_new_record(976, 4);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* What the flag at this position asks for (Table 237, counted from 1) is not to be told of the document: 11, the markup annotations that the user made, where it has any and `Sender::user` does not say who that is. */
+static inline uint32_t tpdf_submit_error_flag_value(const TpdfSubmitError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_SUBMIT_ERROR_FLAG ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfSubmitError *tpdf_submit_error_new_flag(uint32_t value) {
+  TpdfSubmitError *of = tpdf_value_new_record(976, 5);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* ---- form_actions::SubmitForm.
+ * What a submit-form action sends, and where (12.7.5.2 Tables 236 and 237). */
+
+/* The URL it goes to (`/F`). */
+static inline const char *tpdf_submit_form_url(const TpdfSubmitForm *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The fields whose names and values are sent (`/Fields`, and the Include/Exclude flag). */
+static inline const TpdfFieldSelection *tpdf_submit_form_fields(const TpdfSubmitForm *of) { return tpdf_value_at(of, 1); }
+
+/* Whether a field that has no value is sent, by its name alone (IncludeNoValueFields). */
+static inline int tpdf_submit_form_empty_fields(const TpdfSubmitForm *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 2)); }
+
+/* Whether a value that is a date is sent as 7.9.4 writes one (CanonicalFormat). */
+static inline int tpdf_submit_form_canonical_dates(const TpdfSubmitForm *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 3)); }
+
+/* The character set that names and values are sent in, as `utf-8` or `Shift-JIS`, where what they are sent as leaves that open (`/CharSet`, ISO 32000-2). */
+static inline const char *tpdf_submit_form_char_set(const TpdfSubmitForm *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 4), len); }
+
+/* What it is all sent as. */
+static inline const TpdfSubmitFormat *tpdf_submit_form_format(const TpdfSubmitForm *of) { return tpdf_value_at(of, 5); }
+
+static inline TpdfSubmitForm *tpdf_submit_form_new(const char *url, TpdfFieldSelection *fields, int empty_fields, int canonical_dates, const char *char_set, TpdfSubmitFormat *format) {
+  TpdfSubmitForm *of = tpdf_value_new_record(977, 0);
+  tpdf_value_push(of, (url ? tpdf_value_new_text(url, strlen(url)) : NULL));
+  tpdf_value_push(of, fields);
+  tpdf_value_push(of, tpdf_value_new_bool(empty_fields));
+  tpdf_value_push(of, tpdf_value_new_bool(canonical_dates));
+  tpdf_value_push(of, (char_set ? tpdf_value_new_text(char_set, strlen(char_set)) : NULL));
+  tpdf_value_push(of, format);
+  return of;
+}
+static inline void tpdf_submit_form_set_url(TpdfSubmitForm *of, const char *url) { tpdf_value_set(of, 0, (url ? tpdf_value_new_text(url, strlen(url)) : NULL)); }
+static inline void tpdf_submit_form_set_fields(TpdfSubmitForm *of, TpdfFieldSelection *fields) { tpdf_value_set(of, 1, fields); }
+static inline void tpdf_submit_form_set_empty_fields(TpdfSubmitForm *of, int empty_fields) { tpdf_value_set(of, 2, tpdf_value_new_bool(empty_fields)); }
+static inline void tpdf_submit_form_set_canonical_dates(TpdfSubmitForm *of, int canonical_dates) { tpdf_value_set(of, 3, tpdf_value_new_bool(canonical_dates)); }
+static inline void tpdf_submit_form_set_char_set(TpdfSubmitForm *of, const char *char_set) { tpdf_value_set(of, 4, (char_set ? tpdf_value_new_text(char_set, strlen(char_set)) : NULL)); }
+static inline void tpdf_submit_form_set_format(TpdfSubmitForm *of, TpdfSubmitFormat *format) { tpdf_value_set(of, 5, format); }
+
+/* ---- form_actions::SubmitFormat.
+ * What the data of a form are sent as (12.7.5.2 Table 237), with the flags that count for
+ * that format alone. */
+
+typedef enum TpdfSubmitFormatKind {
+  /* Forms data (12.7.7): the format where no flag asks for another. */
+  TPDF_SUBMIT_FORMAT_FDF = 0,
+  /* Forms data in XML (XFDF). */
+  TPDF_SUBMIT_FORMAT_XFDF = 1,
+  /* As an HTML form's are (ExportFormat). */
+  TPDF_SUBMIT_FORMAT_HTML = 2,
+  /* The document itself, and no field apart from it (SubmitPDF). */
+  TPDF_SUBMIT_FORMAT_PDF = 3,
+} TpdfSubmitFormatKind;
+
+static inline TpdfSubmitFormatKind tpdf_submit_format_kind(const TpdfSubmitFormat *of) { return (TpdfSubmitFormatKind)tpdf_value_arm(of); }
+
+/* Whether all the updates the document has been saved with go along (IncludeAppendSaves). */
+static inline int tpdf_submit_format_fdf_updates(const TpdfSubmitFormat *of) { return (int)tpdf_value_bool((tpdf_value_arm(of) == TPDF_SUBMIT_FORMAT_FDF ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Which markup annotations go along (IncludeAnnotations, ExclNonUserAnnots). */
+static inline int tpdf_submit_format_fdf_annotations(const TpdfSubmitFormat *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_SUBMIT_FORMAT_FDF ? tpdf_value_at(of, 1) : NULL)); }
+
+/* What the data say of the file they are of (ExclFKey, EmbedForm). */
+static inline int tpdf_submit_format_fdf_file(const TpdfSubmitFormat *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_SUBMIT_FORMAT_FDF ? tpdf_value_at(of, 2) : NULL)); }
+
+static inline TpdfSubmitFormat *tpdf_submit_format_new_fdf(int updates, int annotations, int file) {
+  TpdfSubmitFormat *of = tpdf_value_new_record(978, 0);
+  tpdf_value_push(of, tpdf_value_new_bool(updates));
+  tpdf_value_push(of, tpdf_value_new_arm(973, (uint16_t)annotations));
+  tpdf_value_push(of, tpdf_value_new_arm(974, (uint16_t)file));
+  return of;
+}
+
+static inline TpdfSubmitFormat *tpdf_submit_format_new_xfdf(void) {
+  TpdfSubmitFormat *of = tpdf_value_new_record(978, 1);
+  return of;
+}
+
+/* How they are sent (GetMethod). */
+static inline int tpdf_submit_format_html_method(const TpdfSubmitFormat *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_SUBMIT_FORMAT_HTML ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Whether they say where in its widget the button was pressed (SubmitCoordinates). */
+static inline int tpdf_submit_format_html_coordinates(const TpdfSubmitFormat *of) { return (int)tpdf_value_bool((tpdf_value_arm(of) == TPDF_SUBMIT_FORMAT_HTML ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfSubmitFormat *tpdf_submit_format_new_html(int method, int coordinates) {
+  TpdfSubmitFormat *of = tpdf_value_new_record(978, 2);
+  tpdf_value_push(of, tpdf_value_new_arm(979, (uint16_t)method));
+  tpdf_value_push(of, tpdf_value_new_bool(coordinates));
+  return of;
+}
+
+/* How it is sent (GetMethod). */
+static inline int tpdf_submit_format_pdf_method(const TpdfSubmitFormat *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_SUBMIT_FORMAT_PDF ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfSubmitFormat *tpdf_submit_format_new_pdf(int method) {
+  TpdfSubmitFormat *of = tpdf_value_new_record(978, 3);
+  tpdf_value_push(of, tpdf_value_new_arm(979, (uint16_t)method));
+  return of;
+}
+
+/* ---- form_actions::SubmitMethod.
+ * How the data of a form are sent. */
+
+typedef enum TpdfSubmitMethodKind {
+  /* In the body of an HTTP POST request. */
+  TPDF_SUBMIT_METHOD_POST = 0,
+  /* In the URL of an HTTP GET request. */
+  TPDF_SUBMIT_METHOD_GET = 1,
+} TpdfSubmitMethodKind;
+
+/* ---- form_actions::ThreadTarget.
+ * The article a thread action goes to (12.6.4.6 Table 205). */
+
+typedef enum TpdfThreadTargetKind {
+  /* The one of this thread dictionary, in this document. */
+  TPDF_THREAD_TARGET_THREAD = 0,
+  /* The one at this place of its document's `/Threads`, from zero. */
+  TPDF_THREAD_TARGET_INDEX = 1,
+  /* The first that has this title. */
+  TPDF_THREAD_TARGET_TITLE = 2,
+} TpdfThreadTargetKind;
+
+static inline TpdfThreadTargetKind tpdf_thread_target_kind(const TpdfThreadTarget *of) { return (TpdfThreadTargetKind)tpdf_value_arm(of); }
+
+/* The one of this thread dictionary, in this document. */
+static inline const TpdfObjRef *tpdf_thread_target_thread_value(const TpdfThreadTarget *of) { return (tpdf_value_arm(of) == TPDF_THREAD_TARGET_THREAD ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfThreadTarget *tpdf_thread_target_new_thread(TpdfObjRef *value) {
+  TpdfThreadTarget *of = tpdf_value_new_record(980, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The one at this place of its document's `/Threads`, from zero. */
+static inline uint32_t tpdf_thread_target_index_value(const TpdfThreadTarget *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_THREAD_TARGET_INDEX ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfThreadTarget *tpdf_thread_target_new_index(uint32_t value) {
+  TpdfThreadTarget *of = tpdf_value_new_record(980, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* The first that has this title. */
+static inline const char *tpdf_thread_target_title_value(const TpdfThreadTarget *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_THREAD_TARGET_TITLE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfThreadTarget *tpdf_thread_target_new_title(const char *value) {
+  TpdfThreadTarget *of = tpdf_value_new_record(980, 2);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* ---- form_batch::ExportError.
+ * Why the fields of a form are not written (`export`). */
+
+typedef enum TpdfExportErrorKind {
+  /* What the field of this name has, or the name itself, has a character that XML has none for: a control character other than a tab and the ends of a line. The other formats have it. */
+  TPDF_EXPORT_ERROR_NOT_REPRESENTABLE = 0,
+  /* They are more than 2^28 bytes of text. */
+  TPDF_EXPORT_ERROR_TOO_LARGE = 1,
+} TpdfExportErrorKind;
+
+static inline TpdfExportErrorKind tpdf_export_error_kind(const TpdfExportError *of) { return (TpdfExportErrorKind)tpdf_value_arm(of); }
+
+/* What the field of this name has, or the name itself, has a character that XML has none for: a control character other than a tab and the ends of a line. The other formats have it. */
+static inline const char *tpdf_export_error_not_representable_value(const TpdfExportError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_EXPORT_ERROR_NOT_REPRESENTABLE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfExportError *tpdf_export_error_new_not_representable(const char *value) {
+  TpdfExportError *of = tpdf_value_new_record(981, 0);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+static inline TpdfExportError *tpdf_export_error_new_too_large(void) {
+  TpdfExportError *of = tpdf_value_new_record(981, 1);
+  return of;
+}
+
+/* ---- form_batch::ExportFormat.
+ * A text that the fields of a form are written as (`export`) and their values read from
+ * (`import`). */
+
+typedef enum TpdfExportFormatKind {
+  /* Comma-separated values (RFC 4180): the names of the columns, which are `name`, `type`, `value`, `default`, `flags`, `maxLength` and `options`, and then a record for each field. */
+  TPDF_EXPORT_FORMAT_CSV = 0,
+  /* JSON (RFC 8259): the object that `fields_from_json` makes a form of, a field a line. */
+  TPDF_EXPORT_FORMAT_JSON = 1,
+  /* XML 1.0: a `form` with the attributes `format` and `version` of the JSON object, and in it a `field` for each, with the attributes `name`, `type`, `flags`, which have a space between them, and `maxLength`. In that are a `value` for each that it has, a `default` for each that it has once it is reset, and an `option` for each there is, whose attribute `export` is what it is exported as where that is not its text. */
+  TPDF_EXPORT_FORMAT_XML = 2,
+} TpdfExportFormatKind;
+
+/* ---- form_batch::Filled.
+ * A template with values in its fields (`fill`, `fill_each`). */
+
+/* The document as it is then, to be saved or edited further. Nothing the form works out is worked out: `DocumentEditor::recalculate` does that. */
+static inline const TpdfValue *tpdf_filled_editor(const TpdfFilled *of) { return tpdf_value_at(of, 0); }
+
+/* What the copy is called where the document of several has a name for each (`join`): its item in the outline (`OutlineMode::PerDocument`), or what its names have before them (`Renaming::Named`). Empty, unless it is given one. */
+static inline const char *tpdf_filled_name(const TpdfFilled *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* The widgets that have the value and could not be drawn with it. */
+static inline const TpdfValue *tpdf_filled_skipped(const TpdfFilled *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfFilled *tpdf_filled_new(TpdfValue *editor, const char *name, TpdfValue *skipped) {
+  TpdfFilled *of = tpdf_value_new_record(983, 0);
+  tpdf_value_push(of, editor);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  tpdf_value_push(of, skipped);
+  return of;
+}
+static inline void tpdf_filled_set_editor(TpdfFilled *of, TpdfValue *editor) { tpdf_value_set(of, 0, editor); }
+static inline void tpdf_filled_set_name(TpdfFilled *of, const char *name) { tpdf_value_set(of, 1, tpdf_value_new_text(name, strlen(name))); }
+static inline void tpdf_filled_set_skipped(TpdfFilled *of, TpdfValue *skipped) { tpdf_value_set(of, 2, skipped); }
+
+/* ---- form_batch::ImportDefect.
+ * What is wrong on a line of a text that could not be read (`ImportError`). */
+
+typedef enum TpdfFormBatchImportDefectKind {
+  /* It is not of the format: what was to be there. */
+  TPDF_FORM_BATCH_IMPORT_DEFECT_SYNTAX = 0,
+  /* It is no well-formed XML, and why. */
+  TPDF_FORM_BATCH_IMPORT_DEFECT_XML = 1,
+  /* A row has more values than there are columns, or fewer, so that there is no telling which field each is for. */
+  TPDF_FORM_BATCH_IMPORT_DEFECT_WIDTH = 2,
+  /* A field is there twice, among the columns or in a row, or a key of a description, or a column of the fields of a form. */
+  TPDF_FORM_BATCH_IMPORT_DEFECT_TWICE = 3,
+  /* A field has no name. */
+  TPDF_FORM_BATCH_IMPORT_DEFECT_UNNAMED = 4,
+  /* What is there for the field of this name is no value: a list in a list. In a description, what is under this key is not what is to be there. */
+  TPDF_FORM_BATCH_IMPORT_DEFECT_VALUE = 5,
+  /* The object, or the element that is all of the XML, is not of `format` `tinker-pdf/form`. */
+  TPDF_FORM_BATCH_IMPORT_DEFECT_NOT_A_FORM = 6,
+  /* It is of another version than `FORM_FORMAT_VERSION`. */
+  TPDF_FORM_BATCH_IMPORT_DEFECT_VERSION = 7,
+  /* There is no such key here, or none in the description of a field of that type. */
+  TPDF_FORM_BATCH_IMPORT_DEFECT_UNKNOWN = 8,
+  /* There is nothing under this key, which is to have something, or no such column or attribute. */
+  TPDF_FORM_BATCH_IMPORT_DEFECT_MISSING = 9,
+  /* The table has more than 2^26 values, a row having one for each column, or more of the fields' names than `form_data::MAX_FORM_DATA_BYTES`. */
+  TPDF_FORM_BATCH_IMPORT_DEFECT_TOO_LARGE = 10,
+} TpdfFormBatchImportDefectKind;
+
+static inline TpdfFormBatchImportDefectKind tpdf_form_batch_import_defect_kind(const TpdfFormBatchImportDefect *of) { return (TpdfFormBatchImportDefectKind)tpdf_value_arm(of); }
+
+/* It is not of the format: what was to be there. */
+static inline const char *tpdf_form_batch_import_defect_syntax_value(const TpdfFormBatchImportDefect *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_FORM_BATCH_IMPORT_DEFECT_SYNTAX ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfFormBatchImportDefect *tpdf_form_batch_import_defect_new_syntax(const char *value) {
+  TpdfFormBatchImportDefect *of = tpdf_value_new_record(985, 0);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* It is no well-formed XML, and why. */
+static inline const char *tpdf_form_batch_import_defect_xml_value(const TpdfFormBatchImportDefect *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_FORM_BATCH_IMPORT_DEFECT_XML ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfFormBatchImportDefect *tpdf_form_batch_import_defect_new_xml(const char *value) {
+  TpdfFormBatchImportDefect *of = tpdf_value_new_record(985, 1);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* How many values it has. */
+static inline uint64_t tpdf_form_batch_import_defect_width_values(const TpdfFormBatchImportDefect *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_FORM_BATCH_IMPORT_DEFECT_WIDTH ? tpdf_value_at(of, 0) : NULL)); }
+
+/* How many columns there are. */
+static inline uint64_t tpdf_form_batch_import_defect_width_columns(const TpdfFormBatchImportDefect *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_FORM_BATCH_IMPORT_DEFECT_WIDTH ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfFormBatchImportDefect *tpdf_form_batch_import_defect_new_width(uint64_t values, uint64_t columns) {
+  TpdfFormBatchImportDefect *of = tpdf_value_new_record(985, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(values));
+  tpdf_value_push(of, tpdf_value_new_uint(columns));
+  return of;
+}
+
+/* A field is there twice, among the columns or in a row, or a key of a description, or a column of the fields of a form. */
+static inline const char *tpdf_form_batch_import_defect_twice_value(const TpdfFormBatchImportDefect *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_FORM_BATCH_IMPORT_DEFECT_TWICE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfFormBatchImportDefect *tpdf_form_batch_import_defect_new_twice(const char *value) {
+  TpdfFormBatchImportDefect *of = tpdf_value_new_record(985, 3);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+static inline TpdfFormBatchImportDefect *tpdf_form_batch_import_defect_new_unnamed(void) {
+  TpdfFormBatchImportDefect *of = tpdf_value_new_record(985, 4);
+  return of;
+}
+
+/* What is there for the field of this name is no value: a list in a list. In a description, what is under this key is not what is to be there. */
+static inline const char *tpdf_form_batch_import_defect_value_value(const TpdfFormBatchImportDefect *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_FORM_BATCH_IMPORT_DEFECT_VALUE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfFormBatchImportDefect *tpdf_form_batch_import_defect_new_value(const char *value) {
+  TpdfFormBatchImportDefect *of = tpdf_value_new_record(985, 5);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+static inline TpdfFormBatchImportDefect *tpdf_form_batch_import_defect_new_not_a_form(void) {
+  TpdfFormBatchImportDefect *of = tpdf_value_new_record(985, 6);
+  return of;
+}
+
+static inline TpdfFormBatchImportDefect *tpdf_form_batch_import_defect_new_version(void) {
+  TpdfFormBatchImportDefect *of = tpdf_value_new_record(985, 7);
+  return of;
+}
+
+/* There is no such key here, or none in the description of a field of that type. */
+static inline const char *tpdf_form_batch_import_defect_unknown_value(const TpdfFormBatchImportDefect *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_FORM_BATCH_IMPORT_DEFECT_UNKNOWN ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfFormBatchImportDefect *tpdf_form_batch_import_defect_new_unknown(const char *value) {
+  TpdfFormBatchImportDefect *of = tpdf_value_new_record(985, 8);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* There is nothing under this key, which is to have something, or no such column or attribute. */
+static inline const char *tpdf_form_batch_import_defect_missing_value(const TpdfFormBatchImportDefect *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_FORM_BATCH_IMPORT_DEFECT_MISSING ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfFormBatchImportDefect *tpdf_form_batch_import_defect_new_missing(const char *value) {
+  TpdfFormBatchImportDefect *of = tpdf_value_new_record(985, 9);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+static inline TpdfFormBatchImportDefect *tpdf_form_batch_import_defect_new_too_large(void) {
+  TpdfFormBatchImportDefect *of = tpdf_value_new_record(985, 10);
+  return of;
+}
+
+/* ---- form_batch::ImportError.
+ * Why a text could not be read (`FormTable::from_csv`, `FormTable::from_json`,
+ * `fields_from_json`, `import`). */
+
+/* The line it is wrong on, counted from 1. */
+static inline uint32_t tpdf_form_batch_import_error_line(const TpdfFormBatchImportError *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* What is wrong there. */
+static inline const TpdfFormBatchImportDefect *tpdf_form_batch_import_error_defect(const TpdfFormBatchImportError *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfFormBatchImportError *tpdf_form_batch_import_error_new(uint32_t line, TpdfFormBatchImportDefect *defect) {
+  TpdfFormBatchImportError *of = tpdf_value_new_record(986, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(line));
+  tpdf_value_push(of, defect);
+  return of;
+}
+static inline void tpdf_form_batch_import_error_set_line(TpdfFormBatchImportError *of, uint32_t line) { tpdf_value_set(of, 0, tpdf_value_new_uint(line)); }
+static inline void tpdf_form_batch_import_error_set_defect(TpdfFormBatchImportError *of, TpdfFormBatchImportDefect *defect) { tpdf_value_set(of, 1, defect); }
+
+/* ---- form_batch::JoinError.
+ * Why copies were not joined (`join`). */
+
+typedef enum TpdfJoinErrorKind {
+  /* There are none, and a document of nothing is no document. */
+  TPDF_JOIN_ERROR_NO_COPIES = 0,
+  /* One could not be put in. */
+  TPDF_JOIN_ERROR_REFUSED = 1,
+  /* One is no document once it is saved. */
+  TPDF_JOIN_ERROR_UNREADABLE = 2,
+} TpdfJoinErrorKind;
+
+static inline TpdfJoinErrorKind tpdf_join_error_kind(const TpdfJoinError *of) { return (TpdfJoinErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfJoinError *tpdf_join_error_new_no_copies(void) {
+  TpdfJoinError *of = tpdf_value_new_record(987, 0);
+  return of;
+}
+
+/* Which, counted from 0. */
+static inline uint64_t tpdf_join_error_refused_copy(const TpdfJoinError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_JOIN_ERROR_REFUSED ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Why. */
+static inline const TpdfMergeError *tpdf_join_error_refused_error(const TpdfJoinError *of) { return (tpdf_value_arm(of) == TPDF_JOIN_ERROR_REFUSED ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfJoinError *tpdf_join_error_new_refused(uint64_t copy, TpdfMergeError *error) {
+  TpdfJoinError *of = tpdf_value_new_record(987, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(copy));
+  tpdf_value_push(of, error);
+  return of;
+}
+
+/* Which, counted from 0. */
+static inline uint64_t tpdf_join_error_unreadable_copy(const TpdfJoinError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_JOIN_ERROR_UNREADABLE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Why. */
+static inline const TpdfOpenError *tpdf_join_error_unreadable_error(const TpdfJoinError *of) { return (tpdf_value_arm(of) == TPDF_JOIN_ERROR_UNREADABLE ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfJoinError *tpdf_join_error_new_unreadable(uint64_t copy, TpdfOpenError *error) {
+  TpdfJoinError *of = tpdf_value_new_record(987, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(copy));
+  tpdf_value_push(of, error);
+  return of;
+}
+
+/* ---- form_batch::Joined.
+ * One document of several copies of a form (`join`). */
+
+/* The document, to be saved or edited further. */
+static inline const TpdfValue *tpdf_form_batch_joined_editor(const TpdfFormBatchJoined *of) { return tpdf_value_at(of, 0); }
+
+/* Where each copy is in it, in their order. */
+static inline const TpdfValue *tpdf_form_batch_joined_copies(const TpdfFormBatchJoined *of) { return tpdf_value_at(of, 1); }
+
+/* What else is called otherwise in it, and what it has not that a copy had. The first copy is document 0 there, which the others are put into. */
+static inline const TpdfMerged *tpdf_form_batch_joined_merged(const TpdfFormBatchJoined *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfFormBatchJoined *tpdf_form_batch_joined_new(TpdfValue *editor, TpdfValue *copies, TpdfMerged *merged) {
+  TpdfFormBatchJoined *of = tpdf_value_new_record(988, 0);
+  tpdf_value_push(of, editor);
+  tpdf_value_push(of, copies);
+  tpdf_value_push(of, merged);
+  return of;
+}
+static inline void tpdf_form_batch_joined_set_editor(TpdfFormBatchJoined *of, TpdfValue *editor) { tpdf_value_set(of, 0, editor); }
+static inline void tpdf_form_batch_joined_set_copies(TpdfFormBatchJoined *of, TpdfValue *copies) { tpdf_value_set(of, 1, copies); }
+static inline void tpdf_form_batch_joined_set_merged(TpdfFormBatchJoined *of, TpdfMerged *merged) { tpdf_value_set(of, 2, merged); }
+
+/* ---- form_data::AddedPage.
+ * A page that a document has got of an FDF file (`FdfFile::pages`). */
+
+/* Its place among the pages of the file. */
+static inline uint64_t tpdf_added_page_index(const TpdfAddedPage *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* The page. */
+static inline const TpdfObjRef *tpdf_added_page_page(const TpdfAddedPage *of) { return tpdf_value_at(of, 1); }
+
+/* The templates that are on it, in their order. */
+static inline const TpdfValue *tpdf_added_page_templates(const TpdfAddedPage *of) { return tpdf_value_at(of, 2); }
+
+/* ---- form_data::AddedTemplate.
+ * A template that is on a page which a document has got of an FDF file
+ * (`FdfPage::templates`). */
+
+/* Its place among the templates that the file has for the page. */
+static inline uint64_t tpdf_added_template_index(const TpdfAddedTemplate *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* What stands in front of what its fields are called on the template that have a name of their own on the page, such as `P5.REPEAT_0.`; empty where none has. */
+static inline const char *tpdf_added_template_prefix(const TpdfAddedTemplate *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* Whether all of them have (`FdfTemplate::is_renamed`). */
+static inline int tpdf_added_template_is_renamed(const TpdfAddedTemplate *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 2)); }
+
+/* Those that have although they were to keep their names, by these: fields to sign, and those whose name something else has that is none of their kind. */
+static inline const TpdfValue *tpdf_added_template_moved(const TpdfAddedTemplate *of) { return tpdf_value_at(of, 3); }
+
+/* How many of the template's scripts say what one of its fields is called there, as `SpawnedPage::scripts` counts them. */
+static inline uint64_t tpdf_added_template_scripts(const TpdfAddedTemplate *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+static inline void tpdf_added_template_set_index(TpdfAddedTemplate *of, uint64_t index) { tpdf_value_set(of, 0, tpdf_value_new_uint(index)); }
+static inline void tpdf_added_template_set_prefix(TpdfAddedTemplate *of, const char *prefix) { tpdf_value_set(of, 1, tpdf_value_new_text(prefix, strlen(prefix))); }
+static inline void tpdf_added_template_set_is_renamed(TpdfAddedTemplate *of, int is_renamed) { tpdf_value_set(of, 2, tpdf_value_new_bool(is_renamed)); }
+static inline void tpdf_added_template_set_moved(TpdfAddedTemplate *of, TpdfValue *moved) { tpdf_value_set(of, 3, moved); }
+static inline void tpdf_added_template_set_scripts(TpdfAddedTemplate *of, uint64_t scripts) { tpdf_value_set(of, 4, tpdf_value_new_uint(scripts)); }
+
+/* ---- form_data::AnnotationExport.
+ * Which annotations `export_annotations` takes out of a document: all of them, unless a field
+ * says otherwise. */
+
+/* Those at these places of the lists of these pages, both counted from zero. */
+static inline const TpdfValue *tpdf_annotation_export_places(const TpdfAnnotationExport *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* Those that this revision of the document does not have, or has otherwise, and what answers one that is gone since, which leaves with that. It is numbered as `crate::Document::at_revision` has it, and what an editor has not saved yet came after them all. */
+static inline int tpdf_annotation_export_since(const TpdfAnnotationExport *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 1); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+static inline TpdfAnnotationExport *tpdf_annotation_export_new(TpdfValue *places, int has_since, uint32_t since) {
+  TpdfAnnotationExport *of = tpdf_value_new_record(993, 0);
+  tpdf_value_push(of, places);
+  tpdf_value_push(of, (has_since ? tpdf_value_new_uint(since) : NULL));
+  return of;
+}
+static inline void tpdf_annotation_export_set_places(TpdfAnnotationExport *of, TpdfValue *places) { tpdf_value_set(of, 0, places); }
+static inline void tpdf_annotation_export_set_since(TpdfAnnotationExport *of, int has_since, uint32_t since) { tpdf_value_set(of, 1, (has_since ? tpdf_value_new_uint(since) : NULL)); }
+
+/* ---- form_data::AnnotationImport.
+ * How `import_annotations` puts annotations into a document. */
+
+/* What becomes of an annotation that its page has already. */
+static inline int tpdf_annotation_import_known(const TpdfAnnotationImport *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* Which page of the document each page of the file is, both counted from zero, where the one is not a copy of the other: one that was cut or reordered, or whose pages went into another. A page of the file that is not there goes nowhere, and what is on it with it. `None` has each page be the one of its number. */
+static inline const TpdfValue *tpdf_annotation_import_pages(const TpdfAnnotationImport *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfAnnotationImport *tpdf_annotation_import_new(int known, TpdfValue *pages) {
+  TpdfAnnotationImport *of = tpdf_value_new_record(994, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(1020, (uint16_t)known));
+  tpdf_value_push(of, pages);
+  return of;
+}
+static inline void tpdf_annotation_import_set_known(TpdfAnnotationImport *of, int known) { tpdf_value_set(of, 0, tpdf_value_new_arm(1020, (uint16_t)known)); }
+static inline void tpdf_annotation_import_set_pages(TpdfAnnotationImport *of, TpdfValue *pages) { tpdf_value_set(of, 1, pages); }
+
+/* ---- form_data::AnnotationRefusal.
+ * Why an annotation is not in the file that is written of a document, or did not get out of a
+ * file and into one. */
+
+typedef enum TpdfAnnotationRefusalKind {
+  /* There is none at the place that was asked for. */
+  TPDF_ANNOTATION_REFUSAL_NOT_THERE = 0,
+  /* What the list has in its place is no dictionary. */
+  TPDF_ANNOTATION_REFUSAL_UNREADABLE = 1,
+  /* An FDF file may have none of its kind (Table 243). */
+  TPDF_ANNOTATION_REFUSAL_SUBTYPE = 2,
+  /* It was listed before: an annotation is on one page (12.5.2), and there once. */
+  TPDF_ANNOTATION_REFUSAL_LISTED = 3,
+  /* It is a pop-up window of nothing, or of an annotation that did not go along, and does not appear alone (12.5.6.14). */
+  TPDF_ANNOTATION_REFUSAL_WINDOW = 4,
+  /* The file does not say which page it is on. */
+  TPDF_ANNOTATION_REFUSAL_NO_PAGE = 5,
+  /* The document does not have the page that it is on, or that this goes to. */
+  TPDF_ANNOTATION_REFUSAL_NO_SUCH_PAGE = 6,
+  /* The page that it is on goes nowhere in the document (`AnnotationImport::pages`). */
+  TPDF_ANNOTATION_REFUSAL_NOWHERE = 7,
+} TpdfAnnotationRefusalKind;
+
+/* ---- form_data::AppliedFdf.
+ * What an FDF file has changed in a document (`FdfFile::apply`). */
+
+/* The fields that have the value that the file has for them. */
+static inline const TpdfValue *tpdf_applied_fdf_filled(const TpdfAppliedFdf *of) { return tpdf_value_at(of, 0); }
+
+/* The fields, and those that others are beneath, that the file has changed otherwise. */
+static inline const TpdfValue *tpdf_applied_fdf_changed(const TpdfAppliedFdf *of) { return tpdf_value_at(of, 1); }
+
+/* The names that the file says something of beside a value, and that no field has. */
+static inline const TpdfValue *tpdf_applied_fdf_missing(const TpdfAppliedFdf *of) { return tpdf_value_at(of, 2); }
+
+/* What the file says of a field that has no place for it. */
+static inline const TpdfValue *tpdf_applied_fdf_unfit(const TpdfAppliedFdf *of) { return tpdf_value_at(of, 3); }
+
+/* The widgets whose look could not be drawn. */
+static inline const TpdfValue *tpdf_applied_fdf_skipped(const TpdfAppliedFdf *of) { return tpdf_value_at(of, 4); }
+
+/* The pages that the document has got after its own, in their order. */
+static inline const TpdfValue *tpdf_applied_fdf_pages(const TpdfAppliedFdf *of) { return tpdf_value_at(of, 5); }
+
+/* The named pages that are not where the file has them: as one of the looks of a button, which has none of the file's then where it is the normal one. */
+static inline const TpdfValue *tpdf_applied_fdf_unplaced(const TpdfAppliedFdf *of) { return tpdf_value_at(of, 6); }
+
+/* What became of each annotation that the file has, as `import_annotations` says it: one that its page has already is left as it is there. */
+static inline const TpdfValue *tpdf_applied_fdf_annotations(const TpdfAppliedFdf *of) { return tpdf_value_at(of, 7); }
+
+/* ---- form_data::ButtonLooks.
+ * The looks that a push button has (12.5.5 Table 168). */
+
+/* The one it has when it is not used, and wherever it has none of the others. */
+static inline const TpdfValue *tpdf_button_looks_normal(const TpdfButtonLooks *of) { return tpdf_value_at(of, 0); }
+
+/* The one while the cursor is in it. */
+static inline const TpdfValue *tpdf_button_looks_rollover(const TpdfButtonLooks *of) { return tpdf_value_at(of, 1); }
+
+/* The one while the button of the mouse is held down in it. */
+static inline const TpdfValue *tpdf_button_looks_down(const TpdfButtonLooks *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfButtonLooks *tpdf_button_looks_new(TpdfValue *normal, TpdfValue *rollover, TpdfValue *down) {
+  TpdfButtonLooks *of = tpdf_value_new_record(997, 0);
+  tpdf_value_push(of, normal);
+  tpdf_value_push(of, rollover);
+  tpdf_value_push(of, down);
+  return of;
+}
+static inline void tpdf_button_looks_set_normal(TpdfButtonLooks *of, TpdfValue *normal) { tpdf_value_set(of, 0, normal); }
+static inline void tpdf_button_looks_set_rollover(TpdfButtonLooks *of, TpdfValue *rollover) { tpdf_value_set(of, 1, rollover); }
+static inline void tpdf_button_looks_set_down(TpdfButtonLooks *of, TpdfValue *down) { tpdf_value_set(of, 2, down); }
+
+/* ---- form_data::ButtonPageLooks.
+ * The looks that a push button has (12.5.5 Table 168). */
+
+/* The one it has when it is not used, and wherever it has none of the others. */
+static inline const TpdfFdfNamedPage *tpdf_button_page_looks_normal(const TpdfButtonPageLooks *of) { return tpdf_value_at(of, 0); }
+
+/* The one while the cursor is in it. */
+static inline const TpdfFdfNamedPage *tpdf_button_page_looks_rollover(const TpdfButtonPageLooks *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The one while the button of the mouse is held down in it. */
+static inline const TpdfFdfNamedPage *tpdf_button_page_looks_down(const TpdfButtonPageLooks *of) { const TpdfValue *found = tpdf_value_at(of, 2); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfButtonPageLooks *tpdf_button_page_looks_new(TpdfFdfNamedPage *normal, TpdfFdfNamedPage *rollover, TpdfFdfNamedPage *down) {
+  TpdfButtonPageLooks *of = tpdf_value_new_record(998, 0);
+  tpdf_value_push(of, normal);
+  tpdf_value_push(of, rollover);
+  tpdf_value_push(of, down);
+  return of;
+}
+static inline void tpdf_button_page_looks_set_normal(TpdfButtonPageLooks *of, TpdfFdfNamedPage *normal) { tpdf_value_set(of, 0, normal); }
+static inline void tpdf_button_page_looks_set_rollover(TpdfButtonPageLooks *of, TpdfFdfNamedPage *rollover) { tpdf_value_set(of, 1, rollover); }
+static inline void tpdf_button_page_looks_set_down(TpdfButtonPageLooks *of, TpdfFdfNamedPage *down) { tpdf_value_set(of, 2, down); }
+
+/* ---- form_data::ExchangedAnnotation.
+ * An annotation that a file has: what `AnnotationData::annotations` goes through. */
+
+/* Its place in the list of the file, or `None` for a pop-up window that the file has and does not list. */
+static inline int tpdf_exchanged_annotation_index(const TpdfExchangedAnnotation *of, uint64_t *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint64_t)tpdf_value_uint(found); return 1; }
+
+/* The page it is on, counted from zero. */
+static inline uint32_t tpdf_exchanged_annotation_page(const TpdfExchangedAnnotation *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* What it says. What it refers to is of the file that `AnnotationData::to_fdf` writes. */
+static inline const TpdfAnnotation *tpdf_exchanged_annotation_annotation(const TpdfExchangedAnnotation *of) { return tpdf_value_at(of, 2); }
+
+/* The name of the annotation that it answers, which an FDF file has in the place of a reference (Table 170). */
+static inline const char *tpdf_exchanged_annotation_answers(const TpdfExchangedAnnotation *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 3), len); }
+
+/* Whether it named something that is not to be had out of a file, and does no more. */
+static inline int tpdf_exchanged_annotation_is_cut(const TpdfExchangedAnnotation *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 4)); }
+
+/* Whether it does something: it has an action, or artwork that a script is run for. `AnnotationData::remove_actions` has it do nothing. */
+static inline int tpdf_exchanged_annotation_acts(const TpdfExchangedAnnotation *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 5)); }
+
+/* ---- form_data::ExportedAnnotations.
+ * The annotations that `export_annotations` took out of a document. */
+
+/* They as a file has them. */
+static inline const TpdfValue *tpdf_exported_annotations_data(const TpdfExportedAnnotations *of) { return tpdf_value_at(of, 0); }
+
+/* Those that were asked for and are not among them. */
+static inline const TpdfValue *tpdf_exported_annotations_left(const TpdfExportedAnnotations *of) { return tpdf_value_at(of, 1); }
+
+/* Those that name something of their document which the file does not say, by their pages and places: an action that is about an annotation that stayed behind, a reply to nothing. */
+static inline const TpdfValue *tpdf_exported_annotations_cut(const TpdfExportedAnnotations *of) { return tpdf_value_at(of, 2); }
+
+/* Those that are gone since `AnnotationExport::since`, which no file can say, by the pages of that revision and their places there: what `crate::annotate::remove_from` takes off it. There are only such as a file may have, and among them those that an import would take for others now, by their names, their kinds, who made them or when, which are new as well. */
+static inline const TpdfValue *tpdf_exported_annotations_removed(const TpdfExportedAnnotations *of) { return tpdf_value_at(of, 3); }
+
+/* ---- form_data::FdfEntry.
+ * What an FDF file says of a field beside its value (12.7.7.3.2 Table 246). */
+
+typedef enum TpdfFdfEntryKind {
+  /* The flags of its widgets (`FdfField::widget_flags`): it has none, or others are beneath it. */
+  TPDF_FDF_ENTRY_WIDGET_FLAGS = 0,
+  /* What there is to choose from (`FdfField::options`): it is no choice field. */
+  TPDF_FDF_ENTRY_OPTIONS = 1,
+  /* How one of its options is drawn (`FdfOption::appearance`), which no field says. */
+  TPDF_FDF_ENTRY_OPTION_APPEARANCE = 2,
+  /* Its value with styles (`FdfField::rich_text`): it is none of rich text. */
+  TPDF_FDF_ENTRY_RICH_TEXT = 3,
+  /* The looks of a push button (`FdfField::looks`, `FdfField::page_looks`): it is none, or has no widget. */
+  TPDF_FDF_ENTRY_LOOKS = 4,
+  /* How the icon of a push button is fitted (`FdfField::icon_fit`): it is none, or has no widget. */
+  TPDF_FDF_ENTRY_ICON_FIT = 5,
+  /* What is done when its widget is activated (`FdfField::action`): it has none. */
+  TPDF_FDF_ENTRY_ACTION = 6,
+  /* What is done on an event of its widget (`FdfField::events`): it has none. */
+  TPDF_FDF_ENTRY_EVENTS = 7,
+} TpdfFdfEntryKind;
+
+/* ---- form_data::FdfField.
+ * What an FDF file says of a field beside its value (12.7.7.3.2 Table 246). An entry that is
+ * there takes the place of what the field has, and of what it has from the field that it is
+ * beneath. */
+
+/* The fully qualified name (12.7.3.2), as `FieldData` has it. */
+static inline const char *tpdf_fdf_field_name(const TpdfFdfField *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* What becomes of the field's flags (`field_flags`): `/Ff`, or `/SetFf` and `/ClrFf`. */
+static inline const TpdfFlagChange *tpdf_fdf_field_flags(const TpdfFdfField *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* What becomes of the flags of each of its widgets (12.5.3): `/F`, or `/SetF` and `/ClrF`. */
+static inline const TpdfFlagChange *tpdf_fdf_field_widget_flags(const TpdfFdfField *of) { const TpdfValue *found = tpdf_value_at(of, 2); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* All that a choice field has to choose from (`/Opt`). */
+static inline const TpdfValue *tpdf_fdf_field_options(const TpdfFdfField *of) { const TpdfValue *found = tpdf_value_at(of, 3); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The value of a field of rich text with its styles (`/RV`, 12.7.3.4), which `rich_text` reads. */
+static inline const char *tpdf_fdf_field_rich_text(const TpdfFdfField *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 4), len); }
+
+/* The file that the value is the name of, where the FDF file has it within (`/V`). It counts where it is called as the value says. */
+static inline const TpdfFdfNamedFile *tpdf_fdf_field_file(const TpdfFdfField *of) { const TpdfValue *found = tpdf_value_at(of, 5); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The looks of a push button (`/AP`), each a form XObject. */
+static inline const TpdfButtonLooks *tpdf_fdf_field_looks(const TpdfFdfField *of) { const TpdfValue *found = tpdf_value_at(of, 6); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The pages that a push button looks like (`/APRef`), each as it is shown. They count where there are no `FdfField::looks`. */
+static inline const TpdfButtonPageLooks *tpdf_fdf_field_page_looks(const TpdfFdfField *of) { const TpdfValue *found = tpdf_value_at(of, 7); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* How a push button has its icon fitted into it (`/IF`, 12.7.7.3.2 Table 247). */
+static inline const TpdfIconFit *tpdf_fdf_field_icon_fit(const TpdfFdfField *of) { const TpdfValue *found = tpdf_value_at(of, 8); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* What is done when one of the field's widgets is activated (`/A`). */
+static inline const TpdfValue *tpdf_fdf_field_action(const TpdfFdfField *of) { return tpdf_value_at(of, 9); }
+
+/* What is done on each of these events (`/AA`), and nothing on any other. */
+static inline const TpdfValue *tpdf_fdf_field_events(const TpdfFdfField *of) { const TpdfValue *found = tpdf_value_at(of, 10); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+static inline void tpdf_fdf_field_set_name(TpdfFdfField *of, const char *name) { tpdf_value_set(of, 0, tpdf_value_new_text(name, strlen(name))); }
+static inline void tpdf_fdf_field_set_flags(TpdfFdfField *of, TpdfFlagChange *flags) { tpdf_value_set(of, 1, flags); }
+static inline void tpdf_fdf_field_set_widget_flags(TpdfFdfField *of, TpdfFlagChange *widget_flags) { tpdf_value_set(of, 2, widget_flags); }
+static inline void tpdf_fdf_field_set_options(TpdfFdfField *of, TpdfValue *options) { tpdf_value_set(of, 3, options); }
+static inline void tpdf_fdf_field_set_rich_text(TpdfFdfField *of, const char *rich_text) { tpdf_value_set(of, 4, (rich_text ? tpdf_value_new_text(rich_text, strlen(rich_text)) : NULL)); }
+static inline void tpdf_fdf_field_set_file(TpdfFdfField *of, TpdfFdfNamedFile *file) { tpdf_value_set(of, 5, file); }
+static inline void tpdf_fdf_field_set_looks(TpdfFdfField *of, TpdfButtonLooks *looks) { tpdf_value_set(of, 6, looks); }
+static inline void tpdf_fdf_field_set_page_looks(TpdfFdfField *of, TpdfButtonPageLooks *page_looks) { tpdf_value_set(of, 7, page_looks); }
+static inline void tpdf_fdf_field_set_icon_fit(TpdfFdfField *of, TpdfIconFit *icon_fit) { tpdf_value_set(of, 8, icon_fit); }
+static inline void tpdf_fdf_field_set_action(TpdfFdfField *of, TpdfValue *action) { tpdf_value_set(of, 9, action); }
+static inline void tpdf_fdf_field_set_events(TpdfFdfField *of, TpdfValue *events) { tpdf_value_set(of, 10, events); }
+
+/* ---- form_data::FdfFile.
+ * An FDF file, whole: the values of a form's fields and what else it says of them, and of the
+ * document that the form is in (12.7.7.3, Tables 243 to 247). */
+
+/* The fields with their values, the name of the document that the file is for, and what of the file is not read. */
+static inline const TpdfFormDataValue *tpdf_fdf_file_data(const TpdfFdfFile *of) { return tpdf_value_at(of, 0); }
+
+/* What the file says of a field beside its value, for each that it says such of. Where it names one several times the last of each entry counts, and the flags are changed by one after the other. */
+static inline const TpdfValue *tpdf_fdf_file_fields(const TpdfFdfFile *of) { return tpdf_value_at(of, 1); }
+
+/* The document that the file is for, where the file says more of it than its name: that it is at a URL, or all of it (`/F`). It counts where it is called as `FormData::source` says. */
+static inline const TpdfFdfNamedFile *tpdf_fdf_file_document(const TpdfFdfFile *of) { const TpdfValue *found = tpdf_value_at(of, 2); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The identifier of that document (`/ID`, 14.4): `FdfFile::is_for` compares it. */
+static inline const TpdfValue *tpdf_fdf_file_id(const TpdfFdfFile *of) { const TpdfValue *found = tpdf_value_at(of, 3); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* What there is to show to whoever has sent a form: what has come of it (`/Status`). */
+static inline const char *tpdf_fdf_file_status(const TpdfFdfFile *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 4), len); }
+
+/* The name of the frame of a browser that the document is to be opened in (`/Target`). */
+static inline const char *tpdf_fdf_file_target(const TpdfFdfFile *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 5), len); }
+
+/* All that had been written after the end of the document since it was opened, when the file was written (`/Differences`): the updates (7.5.6) that a signature made meanwhile is in. What is in it need not be what the fields say, and only of what is in it is such a signature. */
+static inline const TpdfValue *tpdf_fdf_file_differences(const TpdfFdfFile *of) { return tpdf_value_at(of, 6); }
+
+/* The other FDF files that are within this one (`/EmbeddedFDFs`), each for a document of its own. */
+static inline const TpdfValue *tpdf_fdf_file_embedded(const TpdfFdfFile *of) { return tpdf_value_at(of, 7); }
+
+/* The scripts of the file (`/JavaScript`). */
+static inline const TpdfFdfScripts *tpdf_fdf_file_scripts(const TpdfFdfFile *of) { return tpdf_value_at(of, 8); }
+
+/* The pages that the document gets after its own (`/Pages`, 12.7.7.3.3). */
+static inline const TpdfValue *tpdf_fdf_file_pages(const TpdfFdfFile *of) { return tpdf_value_at(of, 9); }
+
+/* Whether the pages that come out of other files do nothing in the document: they are without their actions and those of their fields and annotations, whatever these do, without the scripts of their artworks and of their rich media, and without a link that goes nowhere but by its action. No file says this, whose own word would not count: it is for whoever applies the file. */
+static inline int tpdf_fdf_file_idle_pages(const TpdfFdfFile *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 10)); }
+
+/* The annotations that the pages of the document get (`/Annots`, 12.7.7.3.4), or `None` where the file has no list of them. Those that it lists and that are none for a page are among `AnnotationData::refused`. */
+static inline const TpdfValue *tpdf_fdf_file_annotations(const TpdfFdfFile *of) { return tpdf_value_at(of, 11); }
+static inline void tpdf_fdf_file_set_data(TpdfFdfFile *of, TpdfFormDataValue *data) { tpdf_value_set(of, 0, data); }
+static inline void tpdf_fdf_file_set_fields(TpdfFdfFile *of, TpdfValue *fields) { tpdf_value_set(of, 1, fields); }
+static inline void tpdf_fdf_file_set_document(TpdfFdfFile *of, TpdfFdfNamedFile *document) { tpdf_value_set(of, 2, document); }
+static inline void tpdf_fdf_file_set_id(TpdfFdfFile *of, TpdfValue *id) { tpdf_value_set(of, 3, id); }
+static inline void tpdf_fdf_file_set_status(TpdfFdfFile *of, const char *status) { tpdf_value_set(of, 4, (status ? tpdf_value_new_text(status, strlen(status)) : NULL)); }
+static inline void tpdf_fdf_file_set_target(TpdfFdfFile *of, const char *target) { tpdf_value_set(of, 5, (target ? tpdf_value_new_text(target, strlen(target)) : NULL)); }
+static inline void tpdf_fdf_file_set_differences(TpdfFdfFile *of, TpdfValue *differences) { tpdf_value_set(of, 6, differences); }
+static inline void tpdf_fdf_file_set_embedded(TpdfFdfFile *of, TpdfValue *embedded) { tpdf_value_set(of, 7, embedded); }
+static inline void tpdf_fdf_file_set_scripts(TpdfFdfFile *of, TpdfFdfScripts *scripts) { tpdf_value_set(of, 8, scripts); }
+static inline void tpdf_fdf_file_set_pages(TpdfFdfFile *of, TpdfValue *pages) { tpdf_value_set(of, 9, pages); }
+static inline void tpdf_fdf_file_set_idle_pages(TpdfFdfFile *of, int idle_pages) { tpdf_value_set(of, 10, tpdf_value_new_bool(idle_pages)); }
+static inline void tpdf_fdf_file_set_annotations(TpdfFdfFile *of, TpdfValue *annotations) { tpdf_value_set(of, 11, annotations); }
+
+/* ---- form_data::FdfMatch.
+ * Whether a document is the one that an FDF file is for (`FdfFile::is_for`). */
+
+typedef enum TpdfFdfMatchKind {
+  /* It is, as it was when the file was written. */
+  TPDF_FDF_MATCH_SAME = 0,
+  /* It is, and has been saved since, or had been and is the one from before. */
+  TPDF_FDF_MATCH_CHANGED = 1,
+  /* It is another. */
+  TPDF_FDF_MATCH_OTHER = 2,
+  /* There is no telling: the file has no identifier, or the document has none. */
+  TPDF_FDF_MATCH_UNSAID = 3,
+} TpdfFdfMatchKind;
+
+/* ---- form_data::FdfNamedFile.
+ * A file that an FDF file names (7.11). */
+
+/* Its name: a path (7.11.2), or a URL. */
+static inline const char *tpdf_fdf_named_file_name(const TpdfFdfNamedFile *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* Whether that is a URL (7.11.5). */
+static inline int tpdf_fdf_named_file_is_url(const TpdfFdfNamedFile *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+/* The file, where the FDF file has it within. */
+static inline const TpdfValue *tpdf_fdf_named_file_data(const TpdfFdfNamedFile *of) { return tpdf_value_at(of, 2); }
+static inline void tpdf_fdf_named_file_set_name(TpdfFdfNamedFile *of, const char *name) { tpdf_value_set(of, 0, tpdf_value_new_text(name, strlen(name))); }
+static inline void tpdf_fdf_named_file_set_is_url(TpdfFdfNamedFile *of, int is_url) { tpdf_value_set(of, 1, tpdf_value_new_bool(is_url)); }
+static inline void tpdf_fdf_named_file_set_data(TpdfFdfNamedFile *of, TpdfValue *data) { tpdf_value_set(of, 2, data); }
+
+/* ---- form_data::FdfNamedPage.
+ * A page that has a name (12.7.6), as an FDF file refers to it (12.7.7.3.3 Table 250). */
+
+/* The name, as `PageTemplate::name` has it. */
+static inline const uint8_t *tpdf_fdf_named_page_name(const TpdfFdfNamedPage *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 0), len); }
+
+/* The file that the page is in (`/F`), where that is not the document that the FDF file is for. */
+static inline const TpdfFdfNamedFile *tpdf_fdf_named_page_file(const TpdfFdfNamedPage *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+static inline void tpdf_fdf_named_page_set_name(TpdfFdfNamedPage *of, const uint8_t *name, size_t name_len) { tpdf_value_set(of, 0, tpdf_value_new_bytes(name, name_len)); }
+static inline void tpdf_fdf_named_page_set_file(TpdfFdfNamedPage *of, TpdfFdfNamedFile *file) { tpdf_value_set(of, 1, file); }
+
+/* ---- form_data::FdfOption.
+ * One of what a choice field has to choose from, in an FDF file. */
+
+/* What it is shown as, and exported. */
+static inline const char *tpdf_fdf_option_text(const TpdfFdfOption *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The default appearance string (12.7.3.3) that the file has for it. No field has a place for one of an option of its own. */
+static inline const uint8_t *tpdf_fdf_option_appearance(const TpdfFdfOption *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 1), len); }
+
+static inline TpdfFdfOption *tpdf_fdf_option_new(const char *text, const uint8_t *appearance, size_t appearance_len) {
+  TpdfFdfOption *of = tpdf_value_new_record(1009, 0);
+  tpdf_value_push(of, tpdf_value_new_text(text, strlen(text)));
+  tpdf_value_push(of, (appearance ? tpdf_value_new_bytes(appearance, appearance_len) : NULL));
+  return of;
+}
+static inline void tpdf_fdf_option_set_text(TpdfFdfOption *of, const char *text) { tpdf_value_set(of, 0, tpdf_value_new_text(text, strlen(text))); }
+static inline void tpdf_fdf_option_set_appearance(TpdfFdfOption *of, const uint8_t *appearance, size_t appearance_len) { tpdf_value_set(of, 1, (appearance ? tpdf_value_new_bytes(appearance, appearance_len) : NULL)); }
+
+/* ---- form_data::FdfPage.
+ * A page that an FDF file has for a document (12.7.7.3.3 Table 248). */
+
+/* The named pages that it is made of: the first is what the page is, and each of the others is laid over those before it. With none there is no page. */
+static inline const TpdfValue *tpdf_fdf_page_templates(const TpdfFdfPage *of) { return tpdf_value_at(of, 0); }
+
+/* What else the file has for the page (`/Info`), which the standard says nothing of. */
+static inline const TpdfValue *tpdf_fdf_page_info(const TpdfFdfPage *of) { return tpdf_value_at(of, 1); }
+static inline void tpdf_fdf_page_set_templates(TpdfFdfPage *of, TpdfValue *templates) { tpdf_value_set(of, 0, templates); }
+static inline void tpdf_fdf_page_set_info(TpdfFdfPage *of, TpdfValue *info) { tpdf_value_set(of, 1, info); }
+
+/* ---- form_data::FdfRejection.
+ * Why an FDF file is not applied (`FdfFile::apply`). Nothing is written then. */
+
+typedef enum TpdfFdfRejectionKind {
+  /* A field does not take its value, or there is no such field. */
+  TPDF_FDF_REJECTION_FIELD = 0,
+  /* A page of the file cannot be made as it has it. */
+  TPDF_FDF_REJECTION_PAGE = 1,
+  /* The scripts of the file cannot be added to those of the document. */
+  TPDF_FDF_REJECTION_SCRIPTS = 2,
+  /* The annotations of the file cannot be put beside those of the document, and why, as `import_annotations` has it. */
+  TPDF_FDF_REJECTION_ANNOTATIONS = 3,
+} TpdfFdfRejectionKind;
+
+static inline TpdfFdfRejectionKind tpdf_fdf_rejection_kind(const TpdfFdfRejection *of) { return (TpdfFdfRejectionKind)tpdf_value_arm(of); }
+
+/* A field does not take its value, or there is no such field. */
+static inline const TpdfFillRejection *tpdf_fdf_rejection_field_value(const TpdfFdfRejection *of) { return (tpdf_value_arm(of) == TPDF_FDF_REJECTION_FIELD ? tpdf_value_at(of, 0) : NULL); }
+
+/* A page of the file cannot be made as it has it. */
+static inline const TpdfUnplacedPage *tpdf_fdf_rejection_page_value(const TpdfFdfRejection *of) { return (tpdf_value_arm(of) == TPDF_FDF_REJECTION_PAGE ? tpdf_value_at(of, 0) : NULL); }
+
+/* The scripts of the file cannot be added to those of the document. */
+static inline const TpdfTreeWriteError *tpdf_fdf_rejection_scripts_value(const TpdfFdfRejection *of) { return (tpdf_value_arm(of) == TPDF_FDF_REJECTION_SCRIPTS ? tpdf_value_at(of, 0) : NULL); }
+
+/* The annotations of the file cannot be put beside those of the document, and why, as `import_annotations` has it. */
+static inline const TpdfFormDataError *tpdf_fdf_rejection_annotations_value(const TpdfFdfRejection *of) { return (tpdf_value_arm(of) == TPDF_FDF_REJECTION_ANNOTATIONS ? tpdf_value_at(of, 0) : NULL); }
+
+/* ---- form_data::FdfScripts.
+ * The scripts of an FDF file (12.7.7.3.1 Table 245). None is run here. */
+
+/* The one that is for just before the file is imported. */
+static inline const char *tpdf_fdf_scripts_before(const TpdfFdfScripts *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The one that is for just after it is. */
+static inline const char *tpdf_fdf_scripts_after(const TpdfFdfScripts *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* The one that is for after it is and the usage rights of the document are known (12.8.2.3), which it takes all of the document for. */
+static inline const char *tpdf_fdf_scripts_after_permissions(const TpdfFdfScripts *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* The scripts that the document is to have from then on, each with its name: `Document::document_scripts` has them then. */
+static inline const TpdfValue *tpdf_fdf_scripts_document(const TpdfFdfScripts *of) { return tpdf_value_at(of, 3); }
+static inline void tpdf_fdf_scripts_set_before(TpdfFdfScripts *of, const char *before) { tpdf_value_set(of, 0, (before ? tpdf_value_new_text(before, strlen(before)) : NULL)); }
+static inline void tpdf_fdf_scripts_set_after(TpdfFdfScripts *of, const char *after) { tpdf_value_set(of, 1, (after ? tpdf_value_new_text(after, strlen(after)) : NULL)); }
+static inline void tpdf_fdf_scripts_set_after_permissions(TpdfFdfScripts *of, const char *after_permissions) { tpdf_value_set(of, 2, (after_permissions ? tpdf_value_new_text(after_permissions, strlen(after_permissions)) : NULL)); }
+static inline void tpdf_fdf_scripts_set_document(TpdfFdfScripts *of, TpdfValue *document) { tpdf_value_set(of, 3, document); }
+
+/* ---- form_data::FdfTemplate.
+ * A named page as a page of an FDF file has it (12.7.7.3.3 Table 249). */
+
+/* Which page it is (`/TRef`). */
+static inline const TpdfFdfNamedPage *tpdf_fdf_template_page(const TpdfFdfTemplate *of) { return tpdf_value_at(of, 0); }
+
+/* Whether its fields have a name of their own on the page (`/Rename`), as those of `DocumentEditor::spawn_page` have: `P5.REPEAT_0.` before what they are called on the template. Those of another keep their names, and the page has further widgets of the fields that there are. */
+static inline int tpdf_fdf_template_is_renamed(const TpdfFdfTemplate *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+/* The values that its fields have on the page (`/Fields`), each by what the field is called on the template. */
+static inline const TpdfValue *tpdf_fdf_template_values(const TpdfFdfTemplate *of) { return tpdf_value_at(of, 2); }
+
+/* What the file says of its fields beside that, by the same names. */
+static inline const TpdfValue *tpdf_fdf_template_fields(const TpdfFdfTemplate *of) { return tpdf_value_at(of, 3); }
+static inline void tpdf_fdf_template_set_page(TpdfFdfTemplate *of, TpdfFdfNamedPage *page) { tpdf_value_set(of, 0, page); }
+static inline void tpdf_fdf_template_set_is_renamed(TpdfFdfTemplate *of, int is_renamed) { tpdf_value_set(of, 1, tpdf_value_new_bool(is_renamed)); }
+static inline void tpdf_fdf_template_set_values(TpdfFdfTemplate *of, TpdfValue *values) { tpdf_value_set(of, 2, values); }
+static inline void tpdf_fdf_template_set_fields(TpdfFdfTemplate *of, TpdfValue *fields) { tpdf_value_set(of, 3, fields); }
+
+/* ---- form_data::FieldData.
+ * One field's value, by fully qualified name (12.7.3.2). */
+
+/* The fully qualified name: partial names joined with periods. */
+static inline const char *tpdf_field_data_name(const TpdfFieldData *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The value. `FieldValue::None` is a field the file names and gives no value, which an import leaves alone. */
+static inline const TpdfFieldValue *tpdf_field_data_value(const TpdfFieldData *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfFieldData *tpdf_field_data_new(const char *name, TpdfFieldValue *value) {
+  TpdfFieldData *of = tpdf_value_new_record(1014, 0);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  tpdf_value_push(of, value);
+  return of;
+}
+static inline void tpdf_field_data_set_name(TpdfFieldData *of, const char *name) { tpdf_value_set(of, 0, tpdf_value_new_text(name, strlen(name))); }
+static inline void tpdf_field_data_set_value(TpdfFieldData *of, TpdfFieldValue *value) { tpdf_value_set(of, 1, value); }
+
+/* ---- form_data::FormData.
+ * What an FDF or XFDF file says, or what one will be written from. */
+
+/* The fields, in the order the file's tree gives them. */
+static inline const TpdfValue *tpdf_form_data_value_fields(const TpdfFormDataValue *of) { return tpdf_value_at(of, 0); }
+
+/* The document the data belongs to: FDF's `/F` (12.7.7.3.1 Table 243), XFDF's `<f href>`. Recorded and written, never opened. */
+static inline const char *tpdf_form_data_value_source(const TpdfFormDataValue *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* What the file carried and this reader did not read, or read leniently (ruling 10). */
+static inline const TpdfValue *tpdf_form_data_value_warnings(const TpdfFormDataValue *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfFormDataValue *tpdf_form_data_value_new(TpdfValue *fields, const char *source, TpdfValue *warnings) {
+  TpdfFormDataValue *of = tpdf_value_new_record(1015, 0);
+  tpdf_value_push(of, fields);
+  tpdf_value_push(of, (source ? tpdf_value_new_text(source, strlen(source)) : NULL));
+  tpdf_value_push(of, warnings);
+  return of;
+}
+static inline void tpdf_form_data_value_set_fields(TpdfFormDataValue *of, TpdfValue *fields) { tpdf_value_set(of, 0, fields); }
+static inline void tpdf_form_data_value_set_source(TpdfFormDataValue *of, const char *source) { tpdf_value_set(of, 1, (source ? tpdf_value_new_text(source, strlen(source)) : NULL)); }
+static inline void tpdf_form_data_value_set_warnings(TpdfFormDataValue *of, TpdfValue *warnings) { tpdf_value_set(of, 2, warnings); }
+
+/* ---- form_data::FormDataError.
+ * Why a form data file could not be read, or written. */
+
+typedef enum TpdfFormDataErrorKind {
+  /* The bytes do not parse as a PDF-syntax file at all. */
+  TPDF_FORM_DATA_ERROR_NOT_FDF = 0,
+  /* The file parses, but its root has no `/FDF` dictionary (12.7.7.3.1). */
+  TPDF_FORM_DATA_ERROR_NO_FDF_DICTIONARY = 1,
+  /* The FDF is encrypted and does not open without its password (`FdfFile::read_with_password`, `read_fdf_annotations_with_password`). */
+  TPDF_FORM_DATA_ERROR_ENCRYPTED = 2,
+  /* The FDF is encrypted, and this is not its password. `FdfData::read_with_password` says which damage to a file looks the same. */
+  TPDF_FORM_DATA_ERROR_WRONG_PASSWORD = 3,
+  /* The FDF is encrypted, and not in a way that a password of it opens here: for the holders of certificates, by a handler of its own, or by a revision of the encryption of forms data that is not known (12.7.7.3.1 Table 244). */
+  TPDF_FORM_DATA_ERROR_UNSUPPORTED_ENCRYPTION = 4,
+  /* The XML is not well formed, or refused under the reader's bounds. */
+  TPDF_FORM_DATA_ERROR_XML = 5,
+  /* Well-formed XML whose root is not `<xfdf>`. */
+  TPDF_FORM_DATA_ERROR_NOT_XFDF = 6,
+  /* A name or value XML 1.0 cannot carry — a control character other than tab, line feed and carriage return — so no XFDF can hold it. The field is named. */
+  TPDF_FORM_DATA_ERROR_NOT_REPRESENTABLE = 7,
+  /* Reading the file would hand back more than `MAX_FORM_DATA_BYTES` of names, values and warnings. Refused whole, because part of a form's data imports as a different form. So is what is said of annotations that comes to more, in a file or in a document. */
+  TPDF_FORM_DATA_ERROR_TOO_LARGE = 8,
+  /* The document that annotations are taken out of, or put into, or whose form is to be submitted, is encrypted and no password has opened it. */
+  TPDF_FORM_DATA_ERROR_LOCKED = 9,
+  /* Bytes of the document that annotations are taken out of, or put into, have not arrived or cannot be read. */
+  TPDF_FORM_DATA_ERROR_UNREADABLE = 10,
+  /* The document that annotations are taken out of has no revision of the number that they are to be new since. */
+  TPDF_FORM_DATA_ERROR_NO_SUCH_REVISION = 11,
+} TpdfFormDataErrorKind;
+
+static inline TpdfFormDataErrorKind tpdf_form_data_error_kind(const TpdfFormDataError *of) { return (TpdfFormDataErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfFormDataError *tpdf_form_data_error_new_not_fdf(void) {
+  TpdfFormDataError *of = tpdf_value_new_record(1016, 0);
+  return of;
+}
+
+static inline TpdfFormDataError *tpdf_form_data_error_new_no_fdf_dictionary(void) {
+  TpdfFormDataError *of = tpdf_value_new_record(1016, 1);
+  return of;
+}
+
+static inline TpdfFormDataError *tpdf_form_data_error_new_encrypted(void) {
+  TpdfFormDataError *of = tpdf_value_new_record(1016, 2);
+  return of;
+}
+
+static inline TpdfFormDataError *tpdf_form_data_error_new_wrong_password(void) {
+  TpdfFormDataError *of = tpdf_value_new_record(1016, 3);
+  return of;
+}
+
+static inline TpdfFormDataError *tpdf_form_data_error_new_unsupported_encryption(void) {
+  TpdfFormDataError *of = tpdf_value_new_record(1016, 4);
+  return of;
+}
+
+/* The XML is not well formed, or refused under the reader's bounds. */
+static inline const char *tpdf_form_data_error_xml_value(const TpdfFormDataError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_FORM_DATA_ERROR_XML ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfFormDataError *tpdf_form_data_error_new_xml(const char *value) {
+  TpdfFormDataError *of = tpdf_value_new_record(1016, 5);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+static inline TpdfFormDataError *tpdf_form_data_error_new_not_xfdf(void) {
+  TpdfFormDataError *of = tpdf_value_new_record(1016, 6);
+  return of;
+}
+
+/* A name or value XML 1.0 cannot carry — a control character other than tab, line feed and carriage return — so no XFDF can hold it. The field is named. */
+static inline const char *tpdf_form_data_error_not_representable_value(const TpdfFormDataError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_FORM_DATA_ERROR_NOT_REPRESENTABLE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfFormDataError *tpdf_form_data_error_new_not_representable(const char *value) {
+  TpdfFormDataError *of = tpdf_value_new_record(1016, 7);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+static inline TpdfFormDataError *tpdf_form_data_error_new_too_large(void) {
+  TpdfFormDataError *of = tpdf_value_new_record(1016, 8);
+  return of;
+}
+
+static inline TpdfFormDataError *tpdf_form_data_error_new_locked(void) {
+  TpdfFormDataError *of = tpdf_value_new_record(1016, 9);
+  return of;
+}
+
+/* Bytes of the document that annotations are taken out of, or put into, have not arrived or cannot be read. */
+static inline const TpdfCosOpenError *tpdf_form_data_error_unreadable_value(const TpdfFormDataError *of) { return (tpdf_value_arm(of) == TPDF_FORM_DATA_ERROR_UNREADABLE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfFormDataError *tpdf_form_data_error_new_unreadable(TpdfCosOpenError *value) {
+  TpdfFormDataError *of = tpdf_value_new_record(1016, 10);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfFormDataError *tpdf_form_data_error_new_no_such_revision(void) {
+  TpdfFormDataError *of = tpdf_value_new_record(1016, 11);
+  return of;
+}
+
+/* ---- form_data::FormDataWarning.
+ * Something a form data file carried that was not read, or not read as
+ * written. */
+
+typedef enum TpdfFormDataWarningArm {
+  /* A key of the FDF dictionary, or of a field, or an XFDF element, that this reader does not read: `/Annots`, `/AP`, `<annots>`, `<value-richtext>`, … Named once per place it was met. */
+  TPDF_FORM_DATA_WARNING_NOT_READ = 0,
+  /* An entry that this reader reads, and that is not what the standard has it be, or for which there is no room left: nothing of it is read. Of a list of fields (`/Fields`, `/Kids`), of what a field is called (`/T`), and of what is beside the names and the values of the fields, which only `FdfFile::read` reads. */
+  TPDF_FORM_DATA_WARNING_UNREADABLE = 1,
+  /* The same of a part of an entry whose rest is read: a field that is no dictionary, an action on an event that there is none of, a script without a name, a file that is not named. */
+  TPDF_FORM_DATA_WARNING_PART_UNREADABLE = 2,
+  /* A field's `/V` that is neither a string, a stream of text, a name, an array of strings and names nor a file specification — a number, another dictionary. The field is kept with no value. */
+  TPDF_FORM_DATA_WARNING_VALUE_UNREADABLE = 3,
+  /* A `/Kids` entry already walked — or a `/Kids` array another field already has — or one past the depth cap: the tree is not a tree, and the walk stopped there. */
+  TPDF_FORM_DATA_WARNING_TREE_CUT = 4,
+  /* A field whose fully qualified name is empty — an FDF entry with no `/T` or an empty one and no named ancestor, an XFDF `<field>` with no `name` or an empty one and no named ancestor — which nothing can address. It is not read: handed to `apply` as `""`, it would land in whichever of the document's fields has no name. */
+  TPDF_FORM_DATA_WARNING_UNNAMED = 5,
+} TpdfFormDataWarningArm;
+
+static inline TpdfFormDataWarningArm tpdf_form_data_warning_kind(const TpdfFormDataWarning *of) { return (TpdfFormDataWarningArm)tpdf_value_arm(of); }
+
+/* The key or element name. */
+static inline const char *tpdf_form_data_warning_not_read_what(const TpdfFormDataWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_FORM_DATA_WARNING_NOT_READ ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* The field it was met in, or empty for the file itself. */
+static inline const char *tpdf_form_data_warning_not_read_field(const TpdfFormDataWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_FORM_DATA_WARNING_NOT_READ ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfFormDataWarning *tpdf_form_data_warning_new_not_read(const char *what, const char *field) {
+  TpdfFormDataWarning *of = tpdf_value_new_record(1017, 0);
+  tpdf_value_push(of, tpdf_value_new_text(what, strlen(what)));
+  tpdf_value_push(of, tpdf_value_new_text(field, strlen(field)));
+  return of;
+}
+
+/* The key. */
+static inline const char *tpdf_form_data_warning_unreadable_what(const TpdfFormDataWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_FORM_DATA_WARNING_UNREADABLE ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* The field it was met in, or empty for the file itself. */
+static inline const char *tpdf_form_data_warning_unreadable_field(const TpdfFormDataWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_FORM_DATA_WARNING_UNREADABLE ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfFormDataWarning *tpdf_form_data_warning_new_unreadable(const char *what, const char *field) {
+  TpdfFormDataWarning *of = tpdf_value_new_record(1017, 1);
+  tpdf_value_push(of, tpdf_value_new_text(what, strlen(what)));
+  tpdf_value_push(of, tpdf_value_new_text(field, strlen(field)));
+  return of;
+}
+
+/* The key. */
+static inline const char *tpdf_form_data_warning_part_unreadable_what(const TpdfFormDataWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_FORM_DATA_WARNING_PART_UNREADABLE ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* The field it was met in, or empty for the file itself. */
+static inline const char *tpdf_form_data_warning_part_unreadable_field(const TpdfFormDataWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_FORM_DATA_WARNING_PART_UNREADABLE ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfFormDataWarning *tpdf_form_data_warning_new_part_unreadable(const char *what, const char *field) {
+  TpdfFormDataWarning *of = tpdf_value_new_record(1017, 2);
+  tpdf_value_push(of, tpdf_value_new_text(what, strlen(what)));
+  tpdf_value_push(of, tpdf_value_new_text(field, strlen(field)));
+  return of;
+}
+
+/* The field it belongs to. */
+static inline const char *tpdf_form_data_warning_value_unreadable_field(const TpdfFormDataWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_FORM_DATA_WARNING_VALUE_UNREADABLE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfFormDataWarning *tpdf_form_data_warning_new_value_unreadable(const char *field) {
+  TpdfFormDataWarning *of = tpdf_value_new_record(1017, 3);
+  tpdf_value_push(of, tpdf_value_new_text(field, strlen(field)));
+  return of;
+}
+
+/* The field whose kids were cut. */
+static inline const char *tpdf_form_data_warning_tree_cut_field(const TpdfFormDataWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_FORM_DATA_WARNING_TREE_CUT ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfFormDataWarning *tpdf_form_data_warning_new_tree_cut(const char *field) {
+  TpdfFormDataWarning *of = tpdf_value_new_record(1017, 4);
+  tpdf_value_push(of, tpdf_value_new_text(field, strlen(field)));
+  return of;
+}
+
+static inline TpdfFormDataWarning *tpdf_form_data_warning_new_unnamed(void) {
+  TpdfFormDataWarning *of = tpdf_value_new_record(1017, 5);
+  return of;
+}
+
+/* ---- form_data::ImportOutcome.
+ * What became of an annotation of a file in a document. */
+
+typedef enum TpdfImportOutcomeKind {
+  /* It is a new one of its page. */
+  TPDF_IMPORT_OUTCOME_ADDED = 0,
+  /* Its page had it already, and has it as it was. */
+  TPDF_IMPORT_OUTCOME_KEPT = 1,
+  /* Its page had it already, and has it now as the file does. */
+  TPDF_IMPORT_OUTCOME_REPLACED = 2,
+  /* It is not in the document. */
+  TPDF_IMPORT_OUTCOME_REFUSED = 3,
+} TpdfImportOutcomeKind;
+
+static inline TpdfImportOutcomeKind tpdf_import_outcome_kind(const TpdfImportOutcome *of) { return (TpdfImportOutcomeKind)tpdf_value_arm(of); }
+
+static inline TpdfImportOutcome *tpdf_import_outcome_new_added(void) {
+  TpdfImportOutcome *of = tpdf_value_new_record(1018, 0);
+  return of;
+}
+
+static inline TpdfImportOutcome *tpdf_import_outcome_new_kept(void) {
+  TpdfImportOutcome *of = tpdf_value_new_record(1018, 1);
+  return of;
+}
+
+static inline TpdfImportOutcome *tpdf_import_outcome_new_replaced(void) {
+  TpdfImportOutcome *of = tpdf_value_new_record(1018, 2);
+  return of;
+}
+
+/* It is not in the document. */
+static inline int tpdf_import_outcome_refused_value(const TpdfImportOutcome *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_IMPORT_OUTCOME_REFUSED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfImportOutcome *tpdf_import_outcome_new_refused(int value) {
+  TpdfImportOutcome *of = tpdf_value_new_record(1018, 3);
+  tpdf_value_push(of, tpdf_value_new_arm(995, (uint16_t)value));
+  return of;
+}
+
+/* ---- form_data::ImportedAnnotation.
+ * An annotation of a file and what became of it, one of the answers of
+ * `import_annotations`. */
+
+/* Its place in the list of the file, or `None` for a pop-up window that is on none. */
+static inline int tpdf_imported_annotation_index(const TpdfImportedAnnotation *of, uint64_t *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint64_t)tpdf_value_uint(found); return 1; }
+
+/* The page that the file has it on, counted from zero, or `None` where it does not say. */
+static inline int tpdf_imported_annotation_page(const TpdfImportedAnnotation *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 1); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* What it is. */
+static inline const TpdfAnnotationKind *tpdf_imported_annotation_kind(const TpdfImportedAnnotation *of) { return tpdf_value_at(of, 2); }
+
+/* What became of it. */
+static inline const TpdfImportOutcome *tpdf_imported_annotation_outcome(const TpdfImportedAnnotation *of) { return tpdf_value_at(of, 3); }
+
+/* The page of the document that has it, counted from zero: the first, where the document has that page more than once. `None` where none has it. */
+static inline int tpdf_imported_annotation_onto(const TpdfImportedAnnotation *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 4); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* The annotation of the document that it is. `None` where it is none, where its page holds it in place, and for the window of one that its page had already and has as it was. */
+static inline const TpdfObjRef *tpdf_imported_annotation_reference(const TpdfImportedAnnotation *of) { const TpdfValue *found = tpdf_value_at(of, 5); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The name of the annotation that it says it answers, where it answers none now: neither the file nor its page has that, or that answers it in its turn. */
+static inline const char *tpdf_imported_annotation_unanswered(const TpdfImportedAnnotation *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 6), len); }
+
+/* Whether it has lost its name (`/NM`), which something else on its page has and which is one's alone there (Table 164): a link, a field, or an annotation that somebody else made. */
+static inline int tpdf_imported_annotation_is_unnamed(const TpdfImportedAnnotation *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 7)); }
+
+/* Whether it named something that is not to be had out of a file, or that did not get into the document, and does no more. */
+static inline int tpdf_imported_annotation_is_cut(const TpdfImportedAnnotation *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 8)); }
+
+/* Whether the document does something from now on that the file had for it: an action, or a script that is run for its artwork (`AnnotationData::remove_actions`). */
+static inline int tpdf_imported_annotation_acts(const TpdfImportedAnnotation *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 9)); }
+
+/* ---- form_data::KnownAnnotations.
+ * What an import does with an annotation that its page has already. */
+
+typedef enum TpdfKnownAnnotationsKind {
+  /* It leaves the page's own as that is. */
+  TPDF_KNOWN_ANNOTATIONS_KEEP = 0,
+  /* It puts the file's in its place, and the pop-up window that the file has for it in the place of the one that it had there. */
+  TPDF_KNOWN_ANNOTATIONS_REPLACE = 1,
+} TpdfKnownAnnotationsKind;
+
+/* ---- form_data::PageError.
+ * Why a named page of an FDF file is not where the file has it (`UnplacedPage`). */
+
+typedef enum TpdfPageErrorKind {
+  /* The document has no page of this name. */
+  TPDF_PAGE_ERROR_NO_SUCH_PAGE = 0,
+  /* It is in this file, which has no page of this name. */
+  TPDF_PAGE_ERROR_NOT_IN_FILE = 1,
+  /* It is in this file, which is not at hand: the FDF file has it not within, and nobody else has it either. */
+  TPDF_PAGE_ERROR_NO_SUCH_FILE = 2,
+  /* It is in this file, which is no PDF document that can be read. */
+  TPDF_PAGE_ERROR_NO_DOCUMENT = 3,
+  /* It is in this file, which is encrypted and does not open without a password. */
+  TPDF_PAGE_ERROR_NEEDS_PASSWORD = 4,
+  /* Its fields would be under one that is a field to fill in, which can have none under it (12.7.3.2). */
+  TPDF_PAGE_ERROR_NAME_TAKEN = 5,
+  /* It comes to more than there is room for: what an FDF file has pages made of, and buttons drawn with, is held to 256 MiB in all, and the other files that these are in with it. */
+  TPDF_PAGE_ERROR_TOO_MUCH = 6,
+} TpdfPageErrorKind;
+
+static inline TpdfPageErrorKind tpdf_page_error_kind(const TpdfPageError *of) { return (TpdfPageErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfPageError *tpdf_page_error_new_no_such_page(void) {
+  TpdfPageError *of = tpdf_value_new_record(1021, 0);
+  return of;
+}
+
+/* The name that the FDF file has for it. */
+static inline const char *tpdf_page_error_not_in_file_file(const TpdfPageError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_PAGE_ERROR_NOT_IN_FILE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfPageError *tpdf_page_error_new_not_in_file(const char *file) {
+  TpdfPageError *of = tpdf_value_new_record(1021, 1);
+  tpdf_value_push(of, tpdf_value_new_text(file, strlen(file)));
+  return of;
+}
+
+/* The name that the FDF file has for it. */
+static inline const char *tpdf_page_error_no_such_file_file(const TpdfPageError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_PAGE_ERROR_NO_SUCH_FILE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfPageError *tpdf_page_error_new_no_such_file(const char *file) {
+  TpdfPageError *of = tpdf_value_new_record(1021, 2);
+  tpdf_value_push(of, tpdf_value_new_text(file, strlen(file)));
+  return of;
+}
+
+/* The name that the FDF file has for it. */
+static inline const char *tpdf_page_error_no_document_file(const TpdfPageError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_PAGE_ERROR_NO_DOCUMENT ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfPageError *tpdf_page_error_new_no_document(const char *file) {
+  TpdfPageError *of = tpdf_value_new_record(1021, 3);
+  tpdf_value_push(of, tpdf_value_new_text(file, strlen(file)));
+  return of;
+}
+
+/* The name that the FDF file has for it. */
+static inline const char *tpdf_page_error_needs_password_file(const TpdfPageError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_PAGE_ERROR_NEEDS_PASSWORD ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfPageError *tpdf_page_error_new_needs_password(const char *file) {
+  TpdfPageError *of = tpdf_value_new_record(1021, 4);
+  tpdf_value_push(of, tpdf_value_new_text(file, strlen(file)));
+  return of;
+}
+
+/* What that field is called. */
+static inline const char *tpdf_page_error_name_taken_field(const TpdfPageError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_PAGE_ERROR_NAME_TAKEN ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfPageError *tpdf_page_error_new_name_taken(const char *field) {
+  TpdfPageError *of = tpdf_value_new_record(1021, 5);
+  tpdf_value_push(of, tpdf_value_new_text(field, strlen(field)));
+  return of;
+}
+
+static inline TpdfPageError *tpdf_page_error_new_too_much(void) {
+  TpdfPageError *of = tpdf_value_new_record(1021, 6);
+  return of;
+}
+
+/* ---- form_data::PagePlace.
+ * Where an FDF file has a named page. */
+
+typedef enum TpdfPagePlaceKind {
+  /* On a page of its own. */
+  TPDF_PAGE_PLACE_PAGE = 0,
+  /* In a push button, as one of its looks (`FdfField::page_looks`). */
+  TPDF_PAGE_PLACE_BUTTON = 1,
+} TpdfPagePlaceKind;
+
+static inline TpdfPagePlaceKind tpdf_page_place_kind(const TpdfPagePlace *of) { return (TpdfPagePlaceKind)tpdf_value_arm(of); }
+
+/* The place of that among the pages of the file (`FdfFile::pages`). */
+static inline uint64_t tpdf_page_place_page_page(const TpdfPagePlace *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_PAGE_PLACE_PAGE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Its place among the templates that the file has for that (`FdfPage::templates`). */
+static inline uint64_t tpdf_page_place_page_template(const TpdfPagePlace *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_PAGE_PLACE_PAGE ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfPagePlace *tpdf_page_place_new_page(uint64_t page, uint64_t template_) {
+  TpdfPagePlace *of = tpdf_value_new_record(1022, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, tpdf_value_new_uint(template_));
+  return of;
+}
+
+/* The name of the field. */
+static inline const char *tpdf_page_place_button_field(const TpdfPagePlace *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_PAGE_PLACE_BUTTON ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfPagePlace *tpdf_page_place_new_button(const char *field) {
+  TpdfPagePlace *of = tpdf_value_new_record(1022, 1);
+  tpdf_value_push(of, tpdf_value_new_text(field, strlen(field)));
+  return of;
+}
+
+/* ---- form_data::RefusedAnnotation.
+ * An annotation that did not go along, and why not. */
+
+/* Its page, counted from zero: the document's, or the one that its file says (Table 251), `None` where that says none. */
+static inline int tpdf_refused_annotation_page(const TpdfRefusedAnnotation *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* Its place in the list of its page, or in the one of its file. */
+static inline uint64_t tpdf_refused_annotation_index(const TpdfRefusedAnnotation *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* What it is. */
+static inline const TpdfAnnotationKind *tpdf_refused_annotation_kind(const TpdfRefusedAnnotation *of) { return tpdf_value_at(of, 2); }
+
+/* Why it did not go along. */
+static inline int tpdf_refused_annotation_why(const TpdfRefusedAnnotation *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 3)); }
+
+/* ---- form_data::UnfitEntry.
+ * Something that an FDF file says of a field that has no place for it. */
+
+/* The name of the field. */
+static inline const char *tpdf_unfit_entry_field(const TpdfUnfitEntry *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* What there is no place for. */
+static inline int tpdf_unfit_entry_entry(const TpdfUnfitEntry *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+
+static inline TpdfUnfitEntry *tpdf_unfit_entry_new(const char *field, int entry) {
+  TpdfUnfitEntry *of = tpdf_value_new_record(1024, 0);
+  tpdf_value_push(of, tpdf_value_new_text(field, strlen(field)));
+  tpdf_value_push(of, tpdf_value_new_arm(1002, (uint16_t)entry));
+  return of;
+}
+static inline void tpdf_unfit_entry_set_field(TpdfUnfitEntry *of, const char *field) { tpdf_value_set(of, 0, tpdf_value_new_text(field, strlen(field))); }
+static inline void tpdf_unfit_entry_set_entry(TpdfUnfitEntry *of, int entry) { tpdf_value_set(of, 1, tpdf_value_new_arm(1002, (uint16_t)entry)); }
+
+/* ---- form_data::UnplacedPage.
+ * A named page of an FDF file (`FdfNamedPage`) that is not where the file has it. */
+
+/* What it is called. */
+static inline const uint8_t *tpdf_unplaced_page_name(const TpdfUnplacedPage *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 0), len); }
+
+/* Where it was to be. */
+static inline const TpdfPagePlace *tpdf_unplaced_page_place(const TpdfUnplacedPage *of) { return tpdf_value_at(of, 1); }
+
+/* Why it is not. */
+static inline const TpdfPageError *tpdf_unplaced_page_reason(const TpdfUnplacedPage *of) { return tpdf_value_at(of, 2); }
+
+/* ---- form_detect::CreatedField.
+ * A field that `create_fields` made. */
+
+/* The name it was given. */
+static inline const char *tpdf_created_field_name(const TpdfCreatedField *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The field, which is its own widget. */
+static inline const TpdfObjRef *tpdf_created_field_reference(const TpdfCreatedField *of) { return tpdf_value_at(of, 1); }
+
+/* ---- form_detect::DetectedField.
+ * A place a page leaves to be filled in, as `Page::detected_fields` finds it. */
+
+/* What it is. */
+static inline const TpdfDetectedKind *tpdf_detected_field_kind(const TpdfDetectedField *of) { return tpdf_value_at(of, 0); }
+
+/* Where it is, `(x0, y0, x1, y1)` in default user space: what is inside the lines of a box, and the room over a line. A comb's is as wide as its cells are from the middle of one line between them to the next, so that each cell has an equal part of it. */
+static inline const TpdfValue *tpdf_detected_field_rect(const TpdfDetectedField *of) { return tpdf_value_at(of, 1); }
+
+/* The way it is written in: how far its lines are turned from the page's `x` axis, counter-clockwise, in degrees. 0, 90, 180 or 270. */
+static inline uint16_t tpdf_detected_field_rotation(const TpdfDetectedField *of) { return (uint16_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* The text of the page that says what it is for, read whole where it goes on over several lines and without the colon at its end: *First name*, or *Married? Yes* of a square that answers a question. `None` where nothing says it. */
+static inline const char *tpdf_detected_field_label(const TpdfDetectedField *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 3), len); }
+
+/* A name for a field made of it, from its label: the letters and digits of that in lower case, each run of anything else between them one `_`. `text` or `check` without a label. No field of the document has it, and no other place of the page. A caller may have it be any other before `create_fields` makes the field. */
+static inline const char *tpdf_detected_field_name(const TpdfDetectedField *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 4), len); }
+static inline void tpdf_detected_field_set_kind(TpdfDetectedField *of, TpdfDetectedKind *kind) { tpdf_value_set(of, 0, kind); }
+static inline void tpdf_detected_field_set_rect(TpdfDetectedField *of, TpdfValue *rect) { tpdf_value_set(of, 1, rect); }
+static inline void tpdf_detected_field_set_rotation(TpdfDetectedField *of, uint16_t rotation) { tpdf_value_set(of, 2, tpdf_value_new_uint(rotation)); }
+static inline void tpdf_detected_field_set_label(TpdfDetectedField *of, const char *label) { tpdf_value_set(of, 3, (label ? tpdf_value_new_text(label, strlen(label)) : NULL)); }
+static inline void tpdf_detected_field_set_name(TpdfDetectedField *of, const char *name) { tpdf_value_set(of, 4, tpdf_value_new_text(name, strlen(name))); }
+
+/* ---- form_detect::DetectedFields.
+ * The places `Page::detected_fields` found on a page. */
+
+/* The places, in rows down the page, each row in the direction the page is read. */
+static inline const TpdfValue *tpdf_detected_fields_fields(const TpdfDetectedFields *of) { return tpdf_value_at(of, 0); }
+
+/* What was not read. */
+static inline const TpdfValue *tpdf_detected_fields_warnings(const TpdfDetectedFields *of) { return tpdf_value_at(of, 1); }
+static inline void tpdf_detected_fields_set_fields(TpdfDetectedFields *of, TpdfValue *fields) { tpdf_value_set(of, 0, fields); }
+static inline void tpdf_detected_fields_set_warnings(TpdfDetectedFields *of, TpdfValue *warnings) { tpdf_value_set(of, 1, warnings); }
+
+/* ---- form_detect::DetectedKind.
+ * What a place on a flat form is. */
+
+typedef enum TpdfDetectedKindKind {
+  /* A box or a line to write a text in or on. */
+  TPDF_DETECTED_KIND_TEXT = 0,
+  /* A run of equal cells, for a character in each. */
+  TPDF_DETECTED_KIND_COMB = 1,
+  /* A square to tick. */
+  TPDF_DETECTED_KIND_CHECK_BOX = 2,
+} TpdfDetectedKindKind;
+
+static inline TpdfDetectedKindKind tpdf_detected_kind_kind(const TpdfDetectedKind *of) { return (TpdfDetectedKindKind)tpdf_value_arm(of); }
+
+/* Whether it is high enough for more than one line. */
+static inline int tpdf_detected_kind_text_multiline(const TpdfDetectedKind *of) { return (int)tpdf_value_bool((tpdf_value_arm(of) == TPDF_DETECTED_KIND_TEXT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfDetectedKind *tpdf_detected_kind_new_text(int multiline) {
+  TpdfDetectedKind *of = tpdf_value_new_record(1029, 0);
+  tpdf_value_push(of, tpdf_value_new_bool(multiline));
+  return of;
+}
+
+/* How many there are. */
+static inline uint32_t tpdf_detected_kind_comb_cells(const TpdfDetectedKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_DETECTED_KIND_COMB ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfDetectedKind *tpdf_detected_kind_new_comb(uint32_t cells) {
+  TpdfDetectedKind *of = tpdf_value_new_record(1029, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(cells));
+  return of;
+}
+
+static inline TpdfDetectedKind *tpdf_detected_kind_new_check_box(void) {
+  TpdfDetectedKind *of = tpdf_value_new_record(1029, 2);
+  return of;
+}
+
+/* ---- form_detect::DetectionWarning.
+ * Why a page, or part of one, was not read for fields (ruling 10). */
+
+typedef enum TpdfDetectionWarningKind {
+  /* It draws more lines, more filled rectangles, more shapes of another sort or more images than the `MAX_TABLE_RULES` of each that are read, or more than `crate::MAX_VECTOR_BYTES` of paths, so nothing was looked for on it. */
+  TPDF_DETECTION_WARNING_TOO_MUCH_DRAWN = 0,
+  /* Its lines divide it into more slots than four times `MAX_TABLE_RULES`, as many as a sheet of millimetre paper has, so the boxes that some of them make were not looked for. */
+  TPDF_DETECTION_WARNING_TOO_MANY_SLOTS = 1,
+} TpdfDetectionWarningKind;
+
+/* ---- layout_api::Align.
+ * Which edge the lines of a text are set to. */
+
+typedef enum TpdfAlignKind {
+  /* The one that they begin at, which is the left but for text that begins at the right. */
+  TPDF_ALIGN_START = 0,
+  /* The one that they end at. */
+  TPDF_ALIGN_END = 1,
+  /* The left. */
+  TPDF_ALIGN_LEFT = 2,
+  /* The right. */
+  TPDF_ALIGN_RIGHT = 3,
+  /* Neither: each is in the middle. */
+  TPDF_ALIGN_CENTER = 4,
+  /* Both: the room that a line leaves is between its words, or in the joins of a script whose letters are joined. The last line of a paragraph, and one that is broken by itself, is set at the start. */
+  TPDF_ALIGN_JUSTIFY = 5,
+} TpdfAlignKind;
+
+/* ---- layout_api::Break.
+ * Where what is before it ends, whatever room is left there. */
+
+typedef enum TpdfBreakKind {
+  /* The page: what is after it begins on the next. In a box there are no pages, and it is nothing. */
+  TPDF_BREAK_PAGE = 0,
+} TpdfBreakKind;
+
+/* ---- layout_api::Edges.
+ * A length for each side of a box. One length, or a number of points, is the same on
+ * all four. */
+
+/* Above it. */
+static inline const TpdfLength *tpdf_edges_top(const TpdfEdges *of) { return tpdf_value_at(of, 0); }
+
+/* To the right of it. */
+static inline const TpdfLength *tpdf_edges_right(const TpdfEdges *of) { return tpdf_value_at(of, 1); }
+
+/* Below it. */
+static inline const TpdfLength *tpdf_edges_bottom(const TpdfEdges *of) { return tpdf_value_at(of, 2); }
+
+/* To the left of it. */
+static inline const TpdfLength *tpdf_edges_left(const TpdfEdges *of) { return tpdf_value_at(of, 3); }
+
+static inline TpdfEdges *tpdf_edges_new(TpdfLength *top, TpdfLength *right, TpdfLength *bottom, TpdfLength *left) {
+  TpdfEdges *of = tpdf_value_new_record(1037, 0);
+  tpdf_value_push(of, top);
+  tpdf_value_push(of, right);
+  tpdf_value_push(of, bottom);
+  tpdf_value_push(of, left);
+  return of;
+}
+static inline void tpdf_edges_set_top(TpdfEdges *of, TpdfLength *top) { tpdf_value_set(of, 0, top); }
+static inline void tpdf_edges_set_right(TpdfEdges *of, TpdfLength *right) { tpdf_value_set(of, 1, right); }
+static inline void tpdf_edges_set_bottom(TpdfEdges *of, TpdfLength *bottom) { tpdf_value_set(of, 2, bottom); }
+static inline void tpdf_edges_set_left(TpdfEdges *of, TpdfLength *left) { tpdf_value_set(of, 3, left); }
+
+/* ---- layout_api::Hyphens.
+ * Where a word may be broken over two lines, by `Style::hyphens`. */
+
+typedef enum TpdfHyphensKind {
+  /* Nowhere, not at a soft hyphen in it either. */
+  TPDF_HYPHENS_NONE = 0,
+  /* At a soft hyphen (U+00AD) in it, which is not seen anywhere else. So it is where nothing is said. */
+  TPDF_HYPHENS_MANUAL = 1,
+  /* There, and in a word with none where its language has it broken: that of the element, or of the layout (`Layout::language`), if it is one of the eight that a build with the `hyphenation` feature knows. The report says of how many elements it is not. */
+  TPDF_HYPHENS_AUTO = 2,
+} TpdfHyphensKind;
+
+/* ---- layout_api::LayoutError.
+ * Why a layout was not laid out. */
+
+typedef enum TpdfLayoutErrorKind {
+  /* A `Style` declares what CSS has no such thing as: a property it does not have, or a value that the property does not take. */
+  TPDF_LAYOUT_ERROR_STYLE = 0,
+  /* The cascade or the layout refused it at one of its caps. */
+  TPDF_LAYOUT_ERROR_HTML = 1,
+  /* The box it was to be laid out in is none that anything can be. */
+  TPDF_LAYOUT_ERROR_BOX = 2,
+  /* A table that is written as its rows come cannot be (`Layout::stream_table`). */
+  TPDF_LAYOUT_ERROR_TABLE = 3,
+  /* What the document goes to as it is made took no more of it (`DocumentBuilder::sink_error`). */
+  TPDF_LAYOUT_ERROR_SINK = 4,
+} TpdfLayoutErrorKind;
+
+static inline TpdfLayoutErrorKind tpdf_layout_error_kind(const TpdfLayoutError *of) { return (TpdfLayoutErrorKind)tpdf_value_arm(of); }
+
+/* The property, as it was given. */
+static inline const char *tpdf_layout_error_style_property(const TpdfLayoutError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_LAYOUT_ERROR_STYLE ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* The value, as it was given. */
+static inline const char *tpdf_layout_error_style_value(const TpdfLayoutError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_LAYOUT_ERROR_STYLE ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfLayoutError *tpdf_layout_error_new_style(const char *property, const char *value) {
+  TpdfLayoutError *of = tpdf_value_new_record(1045, 0);
+  tpdf_value_push(of, tpdf_value_new_text(property, strlen(property)));
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* The cascade or the layout refused it at one of its caps. */
+static inline int tpdf_layout_error_html_value(const TpdfLayoutError *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_LAYOUT_ERROR_HTML ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfLayoutError *tpdf_layout_error_new_html(int value) {
+  TpdfLayoutError *of = tpdf_value_new_record(1045, 1);
+  tpdf_value_push(of, tpdf_value_new_arm(887, (uint16_t)value));
+  return of;
+}
+
+/* The box it was to be laid out in is none that anything can be. */
+static inline const TpdfHtmlBoxError *tpdf_layout_error_box_value(const TpdfLayoutError *of) { return (tpdf_value_arm(of) == TPDF_LAYOUT_ERROR_BOX ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfLayoutError *tpdf_layout_error_new_box(TpdfHtmlBoxError *value) {
+  TpdfLayoutError *of = tpdf_value_new_record(1045, 2);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* Which of the rows that it was given is the reason, the first being 0, where one is. */
+static inline int tpdf_layout_error_table_row(const TpdfLayoutError *of, uint64_t *out) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_LAYOUT_ERROR_TABLE ? tpdf_value_at(of, 0) : NULL); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint64_t)tpdf_value_uint(found); return 1; }
+
+/* The reason. */
+static inline const TpdfNotStreamed *tpdf_layout_error_table_why(const TpdfLayoutError *of) { return (tpdf_value_arm(of) == TPDF_LAYOUT_ERROR_TABLE ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfLayoutError *tpdf_layout_error_new_table(int has_row, uint64_t row, TpdfNotStreamed *why) {
+  TpdfLayoutError *of = tpdf_value_new_record(1045, 3);
+  tpdf_value_push(of, (has_row ? tpdf_value_new_uint(row) : NULL));
+  tpdf_value_push(of, why);
+  return of;
+}
+
+/* What the document goes to as it is made took no more of it (`DocumentBuilder::sink_error`). */
+static inline const char *tpdf_layout_error_sink_value(const TpdfLayoutError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_LAYOUT_ERROR_SINK ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfLayoutError *tpdf_layout_error_new_sink(const char *value) {
+  TpdfLayoutError *of = tpdf_value_new_record(1045, 4);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* ---- layout_api::Length.
+ * How long something is. A number is a length in points. */
+
+typedef enum TpdfLengthKind {
+  /* So many points, of which an inch has 72. */
+  TPDF_LENGTH_POINTS = 0,
+  /* So many hundredths of what the property is measured against: for a width, a margin and a padding, how wide what the element is in is. */
+  TPDF_LENGTH_PERCENT = 1,
+  /* So many font sizes of the element; for its font size, of what it is in. */
+  TPDF_LENGTH_EM = 2,
+} TpdfLengthKind;
+
+static inline TpdfLengthKind tpdf_length_kind(const TpdfLength *of) { return (TpdfLengthKind)tpdf_value_arm(of); }
+
+/* So many points, of which an inch has 72. */
+static inline double tpdf_length_points_value(const TpdfLength *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_LENGTH_POINTS ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfLength *tpdf_length_new_points(double value) {
+  TpdfLength *of = tpdf_value_new_record(1046, 0);
+  tpdf_value_push(of, tpdf_value_new_real(value));
+  return of;
+}
+
+/* So many hundredths of what the property is measured against: for a width, a margin and a padding, how wide what the element is in is. */
+static inline double tpdf_length_percent_value(const TpdfLength *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_LENGTH_PERCENT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfLength *tpdf_length_new_percent(double value) {
+  TpdfLength *of = tpdf_value_new_record(1046, 1);
+  tpdf_value_push(of, tpdf_value_new_real(value));
+  return of;
+}
+
+/* So many font sizes of the element; for its font size, of what it is in. */
+static inline double tpdf_length_em_value(const TpdfLength *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_LENGTH_EM ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfLength *tpdf_length_new_em(double value) {
+  TpdfLength *of = tpdf_value_new_record(1046, 2);
+  tpdf_value_push(of, tpdf_value_new_real(value));
+  return of;
+}
+
+/* ---- layout_api::Line.
+ * What a `Rule` is made of. */
+
+typedef enum TpdfLayoutLineKind {
+  /* One line with no gaps. */
+  TPDF_LAYOUT_LINE_SOLID = 0,
+  /* Dashes. */
+  TPDF_LAYOUT_LINE_DASHED = 1,
+  /* Dots. */
+  TPDF_LAYOUT_LINE_DOTTED = 2,
+  /* Two lines, each a third as wide as the rule, with as much between them. */
+  TPDF_LAYOUT_LINE_DOUBLE = 3,
+} TpdfLayoutLineKind;
+
+/* ---- layout_api::Marker.
+ * What stands beside the items of a list, each time as its `List` says or an item's own
+ * `Style::marker`. */
+
+typedef enum TpdfMarkerKind {
+  /* Nothing. */
+  TPDF_MARKER_NONE = 0,
+  /* A round bullet. */
+  TPDF_MARKER_DISC = 1,
+  /* A ring. */
+  TPDF_MARKER_CIRCLE = 2,
+  /* A square bullet. */
+  TPDF_MARKER_SQUARE = 3,
+  /* 1, 2, 3. */
+  TPDF_MARKER_DECIMAL = 4,
+  /* a, b, c. */
+  TPDF_MARKER_LOWER_ALPHA = 5,
+  /* A, B, C. */
+  TPDF_MARKER_UPPER_ALPHA = 6,
+  /* i, ii, iii. */
+  TPDF_MARKER_LOWER_ROMAN = 7,
+  /* I, II, III. */
+  TPDF_MARKER_UPPER_ROMAN = 8,
+} TpdfMarkerKind;
+
+/* ---- layout_api::NotStreamed.
+ * Why a table cannot be written as its rows come (`LayoutError::Table`): what is on the
+ * pages that are done would turn on rows that are not there yet. */
+
+typedef enum TpdfNotStreamedKind {
+  /* The table is not a block in the column of the page: its style has it float, be out of the flow or be displayed as something else, or has its groups in another order. */
+  TPDF_NOT_STREAMED_TABLE = 0,
+  /* The row is not displayed as one of the table's body, or the style sheet has one there that was not given, as with `tbody::before`. */
+  TPDF_NOT_STREAMED_ROW = 1,
+  /* The row has a cell past the last column. The columns are those that the header, the footer, what `Table::columns` says and the first row with a cell in it have. */
+  TPDF_NOT_STREAMED_COLUMNS = 2,
+  /* A box is out of the flow, in the row or after the table, that may be on a page before the one where it is written, or on every page. */
+  TPDF_NOT_STREAMED_POSITIONED = 3,
+  /* A box is placed or as high as it is by how high the box is that the table is in, and no style states that. */
+  TPDF_NOT_STREAMED_HEIGHT = 4,
+  /* The table is in a box that clips what is past its edges. */
+  TPDF_NOT_STREAMED_CLIPPED = 5,
+  /* The style sheet asks of the row, or of what is round it, how the table goes on. */
+  TPDF_NOT_STREAMED_STILL_TO_COME = 6,
+  /* There is no table: none was begun (`HeldTableStream::begin`), or it is finished. */
+  TPDF_NOT_STREAMED_NOT_BEGUN = 7,
+} TpdfNotStreamedKind;
+
+static inline TpdfNotStreamedKind tpdf_not_streamed_kind(const TpdfNotStreamed *of) { return (TpdfNotStreamedKind)tpdf_value_arm(of); }
+
+static inline TpdfNotStreamed *tpdf_not_streamed_new_table(void) {
+  TpdfNotStreamed *of = tpdf_value_new_record(1050, 0);
+  return of;
+}
+
+static inline TpdfNotStreamed *tpdf_not_streamed_new_row(void) {
+  TpdfNotStreamed *of = tpdf_value_new_record(1050, 1);
+  return of;
+}
+
+/* How many columns there are. */
+static inline uint64_t tpdf_not_streamed_columns_columns(const TpdfNotStreamed *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_NOT_STREAMED_COLUMNS ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfNotStreamed *tpdf_not_streamed_new_columns(uint64_t columns) {
+  TpdfNotStreamed *of = tpdf_value_new_record(1050, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(columns));
+  return of;
+}
+
+static inline TpdfNotStreamed *tpdf_not_streamed_new_positioned(void) {
+  TpdfNotStreamed *of = tpdf_value_new_record(1050, 3);
+  return of;
+}
+
+static inline TpdfNotStreamed *tpdf_not_streamed_new_height(void) {
+  TpdfNotStreamed *of = tpdf_value_new_record(1050, 4);
+  return of;
+}
+
+static inline TpdfNotStreamed *tpdf_not_streamed_new_clipped(void) {
+  TpdfNotStreamed *of = tpdf_value_new_record(1050, 5);
+  return of;
+}
+
+/* What it asks by: a selector such as `:nth-last-child()`, or a counter. */
+static inline const char *tpdf_not_streamed_still_to_come_asked(const TpdfNotStreamed *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_NOT_STREAMED_STILL_TO_COME ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfNotStreamed *tpdf_not_streamed_new_still_to_come(const char *asked) {
+  TpdfNotStreamed *of = tpdf_value_new_record(1050, 6);
+  tpdf_value_push(of, tpdf_value_new_text(asked, strlen(asked)));
+  return of;
+}
+
+static inline TpdfNotStreamed *tpdf_not_streamed_new_not_begun(void) {
+  TpdfNotStreamed *of = tpdf_value_new_record(1050, 7);
+  return of;
+}
+
+/* ---- layout_api::Rule.
+ * A line along a side of a box, or between two columns. */
+
+/* How wide it is. */
+static inline const TpdfLength *tpdf_rule_width(const TpdfRule *of) { return tpdf_value_at(of, 0); }
+
+/* What it is made of. */
+static inline int tpdf_rule_line(const TpdfRule *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+
+/* What colour it is, or `None` for the colour of the text. */
+static inline const TpdfColor *tpdf_rule_color_value(const TpdfRule *of) { const TpdfValue *found = tpdf_value_at(of, 2); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfRule *tpdf_rule_new(TpdfLength *width, int line, TpdfColor *color) {
+  TpdfRule *of = tpdf_value_new_record(1054, 0);
+  tpdf_value_push(of, width);
+  tpdf_value_push(of, tpdf_value_new_arm(1047, (uint16_t)line));
+  tpdf_value_push(of, color);
+  return of;
+}
+static inline void tpdf_rule_set_width(TpdfRule *of, TpdfLength *width) { tpdf_value_set(of, 0, width); }
+static inline void tpdf_rule_set_line(TpdfRule *of, int line) { tpdf_value_set(of, 1, tpdf_value_new_arm(1047, (uint16_t)line)); }
+static inline void tpdf_rule_set_color(TpdfRule *of, TpdfColor *color) { tpdf_value_set(of, 2, color); }
+
+/* ---- layout_api::Side.
+ * A side of what a box is in. */
+
+typedef enum TpdfSideKind {
+  /* The left. */
+  TPDF_SIDE_LEFT = 0,
+  /* The right. */
+  TPDF_SIDE_RIGHT = 1,
+} TpdfSideKind;
+
+/* ---- layout_api::VerticalAlign.
+ * Where something is across its line, or what is in a cell up and down it. */
+
+typedef enum TpdfVerticalAlignKind {
+  /* On the line that the letters stand on. In the cells of a row, their first lines on one. */
+  TPDF_VERTICAL_ALIGN_BASELINE = 0,
+  /* So much above it, or below where it is less than nothing. */
+  TPDF_VERTICAL_ALIGN_RAISED = 1,
+  /* Below it as an index is. It is no smaller for that. */
+  TPDF_VERTICAL_ALIGN_SUB = 2,
+  /* Above it as an exponent is. It is no smaller for that. */
+  TPDF_VERTICAL_ALIGN_SUPER = 3,
+  /* At the top of the line, or of the cell. */
+  TPDF_VERTICAL_ALIGN_TOP = 4,
+  /* Its middle as high as that of a small letter, or in the middle of the cell. */
+  TPDF_VERTICAL_ALIGN_MIDDLE = 5,
+  /* At the bottom of the line, or of the cell. */
+  TPDF_VERTICAL_ALIGN_BOTTOM = 6,
+} TpdfVerticalAlignKind;
+
+static inline TpdfVerticalAlignKind tpdf_vertical_align_kind(const TpdfVerticalAlign *of) { return (TpdfVerticalAlignKind)tpdf_value_arm(of); }
+
+static inline TpdfVerticalAlign *tpdf_vertical_align_new_baseline(void) {
+  TpdfVerticalAlign *of = tpdf_value_new_record(1059, 0);
+  return of;
+}
+
+/* So much above it, or below where it is less than nothing. */
+static inline const TpdfLength *tpdf_vertical_align_raised_value(const TpdfVerticalAlign *of) { return (tpdf_value_arm(of) == TPDF_VERTICAL_ALIGN_RAISED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfVerticalAlign *tpdf_vertical_align_new_raised(TpdfLength *value) {
+  TpdfVerticalAlign *of = tpdf_value_new_record(1059, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfVerticalAlign *tpdf_vertical_align_new_sub(void) {
+  TpdfVerticalAlign *of = tpdf_value_new_record(1059, 2);
+  return of;
+}
+
+static inline TpdfVerticalAlign *tpdf_vertical_align_new_super(void) {
+  TpdfVerticalAlign *of = tpdf_value_new_record(1059, 3);
+  return of;
+}
+
+static inline TpdfVerticalAlign *tpdf_vertical_align_new_top(void) {
+  TpdfVerticalAlign *of = tpdf_value_new_record(1059, 4);
+  return of;
+}
+
+static inline TpdfVerticalAlign *tpdf_vertical_align_new_middle(void) {
+  TpdfVerticalAlign *of = tpdf_value_new_record(1059, 5);
+  return of;
+}
+
+static inline TpdfVerticalAlign *tpdf_vertical_align_new_bottom(void) {
+  TpdfVerticalAlign *of = tpdf_value_new_record(1059, 6);
+  return of;
+}
+
+/* ---- media::AnnotationEvent.
+ * What happens at an annotation (12.6.3 Table 194). */
+
+typedef enum TpdfAnnotationEventKind {
+  /* `/A`: it is activated, as by a click. An annotation that has this has no `AnnotationEvent::ButtonReleased`, which it stands before. */
+  TPDF_ANNOTATION_EVENT_ACTIVATED = 0,
+  /* `/E`: the cursor comes into it. */
+  TPDF_ANNOTATION_EVENT_CURSOR_ENTERED = 1,
+  /* `/X`: the cursor leaves it. */
+  TPDF_ANNOTATION_EVENT_CURSOR_LEFT = 2,
+  /* `/D`: the button of the mouse is pressed in it. */
+  TPDF_ANNOTATION_EVENT_BUTTON_PRESSED = 3,
+  /* `/U`: the button of the mouse is let go in it. */
+  TPDF_ANNOTATION_EVENT_BUTTON_RELEASED = 4,
+  /* `/Fo`: it gains the input focus, which a widget alone does. */
+  TPDF_ANNOTATION_EVENT_FOCUS_GAINED = 5,
+  /* `/Bl`: it loses that. */
+  TPDF_ANNOTATION_EVENT_FOCUS_LOST = 6,
+  /* `/PO`: its page is opened. */
+  TPDF_ANNOTATION_EVENT_PAGE_OPENED = 7,
+  /* `/PC`: its page is closed. */
+  TPDF_ANNOTATION_EVENT_PAGE_CLOSED = 8,
+  /* `/PV`: its page comes to be seen. */
+  TPDF_ANNOTATION_EVENT_PAGE_SEEN = 9,
+  /* `/PI`: its page is seen no longer. */
+  TPDF_ANNOTATION_EVENT_PAGE_HIDDEN = 10,
+} TpdfAnnotationEventKind;
+
+/* ---- media::AskedAnchor.
+ * Something a document asks of whatever plays a medium (13.2.2). */
+
+/* What is asked for. */
+static inline int tpdf_asked_anchor_value(const TpdfAskedAnchor *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* Whether it has to be honoured (`/MH`), and what it is said of is not played where it cannot be; otherwise it is honoured as well as can be, as what `/BE` has is and what is only a default. */
+static inline int tpdf_asked_anchor_must(const TpdfAskedAnchor *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfAskedAnchor *tpdf_asked_anchor_new(int value, int must) {
+  TpdfAskedAnchor *of = tpdf_value_new_record(1061, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(1131, (uint16_t)value));
+  tpdf_value_push(of, tpdf_value_new_bool(must));
+  return of;
+}
+static inline void tpdf_asked_anchor_set_value(TpdfAskedAnchor *of, int value) { tpdf_value_set(of, 0, tpdf_value_new_arm(1131, (uint16_t)value)); }
+static inline void tpdf_asked_anchor_set_must(TpdfAskedAnchor *of, int must) { tpdf_value_set(of, 1, tpdf_value_new_bool(must)); }
+
+/* ---- media::AskedColour.
+ * Something a document asks of whatever plays a medium (13.2.2). */
+
+/* What is asked for. */
+static inline const TpdfValue *tpdf_asked_colour_value(const TpdfAskedColour *of) { return tpdf_value_at(of, 0); }
+
+/* Whether it has to be honoured (`/MH`), and what it is said of is not played where it cannot be; otherwise it is honoured as well as can be, as what `/BE` has is and what is only a default. */
+static inline int tpdf_asked_colour_must(const TpdfAskedColour *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfAskedColour *tpdf_asked_colour_new(TpdfValue *value, int must) {
+  TpdfAskedColour *of = tpdf_value_new_record(1062, 0);
+  tpdf_value_push(of, value);
+  tpdf_value_push(of, tpdf_value_new_bool(must));
+  return of;
+}
+static inline void tpdf_asked_colour_set_value(TpdfAskedColour *of, TpdfValue *value) { tpdf_value_set(of, 0, value); }
+static inline void tpdf_asked_colour_set_must(TpdfAskedColour *of, int must) { tpdf_value_set(of, 1, tpdf_value_new_bool(must)); }
+
+/* ---- media::AskedDuration.
+ * Something a document asks of whatever plays a medium (13.2.2). */
+
+/* What is asked for. */
+static inline const TpdfPlayDuration *tpdf_asked_duration_value(const TpdfAskedDuration *of) { return tpdf_value_at(of, 0); }
+
+/* Whether it has to be honoured (`/MH`), and what it is said of is not played where it cannot be; otherwise it is honoured as well as can be, as what `/BE` has is and what is only a default. */
+static inline int tpdf_asked_duration_must(const TpdfAskedDuration *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfAskedDuration *tpdf_asked_duration_new(TpdfPlayDuration *value, int must) {
+  TpdfAskedDuration *of = tpdf_value_new_record(1063, 0);
+  tpdf_value_push(of, value);
+  tpdf_value_push(of, tpdf_value_new_bool(must));
+  return of;
+}
+static inline void tpdf_asked_duration_set_value(TpdfAskedDuration *of, TpdfPlayDuration *value) { tpdf_value_set(of, 0, value); }
+static inline void tpdf_asked_duration_set_must(TpdfAskedDuration *of, int must) { tpdf_value_set(of, 1, tpdf_value_new_bool(must)); }
+
+/* ---- media::AskedFit.
+ * Something a document asks of whatever plays a medium (13.2.2). */
+
+/* What is asked for. */
+static inline int tpdf_asked_fit_value(const TpdfAskedFit *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* Whether it has to be honoured (`/MH`), and what it is said of is not played where it cannot be; otherwise it is honoured as well as can be, as what `/BE` has is and what is only a default. */
+static inline int tpdf_asked_fit_must(const TpdfAskedFit *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfAskedFit *tpdf_asked_fit_new(int value, int must) {
+  TpdfAskedFit *of = tpdf_value_new_record(1064, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(1085, (uint16_t)value));
+  tpdf_value_push(of, tpdf_value_new_bool(must));
+  return of;
+}
+static inline void tpdf_asked_fit_set_value(TpdfAskedFit *of, int value) { tpdf_value_set(of, 0, tpdf_value_new_arm(1085, (uint16_t)value)); }
+static inline void tpdf_asked_fit_set_must(TpdfAskedFit *of, int must) { tpdf_value_set(of, 1, tpdf_value_new_bool(must)); }
+
+/* ---- media::AskedFlag.
+ * Something a document asks of whatever plays a medium (13.2.2). */
+
+/* What is asked for. */
+static inline int tpdf_asked_flag_value(const TpdfAskedFlag *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
+
+/* Whether it has to be honoured (`/MH`), and what it is said of is not played where it cannot be; otherwise it is honoured as well as can be, as what `/BE` has is and what is only a default. */
+static inline int tpdf_asked_flag_must(const TpdfAskedFlag *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfAskedFlag *tpdf_asked_flag_new(int value, int must) {
+  TpdfAskedFlag *of = tpdf_value_new_record(1065, 0);
+  tpdf_value_push(of, tpdf_value_new_bool(value));
+  tpdf_value_push(of, tpdf_value_new_bool(must));
+  return of;
+}
+static inline void tpdf_asked_flag_set_value(TpdfAskedFlag *of, int value) { tpdf_value_set(of, 0, tpdf_value_new_bool(value)); }
+static inline void tpdf_asked_flag_set_must(TpdfAskedFlag *of, int must) { tpdf_value_set(of, 1, tpdf_value_new_bool(must)); }
+
+/* ---- media::AskedMonitor.
+ * Something a document asks of whatever plays a medium (13.2.2). */
+
+/* What is asked for. */
+static inline int tpdf_asked_monitor_value(const TpdfAskedMonitor *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* Whether it has to be honoured (`/MH`), and what it is said of is not played where it cannot be; otherwise it is honoured as well as can be, as what `/BE` has is and what is only a default. */
+static inline int tpdf_asked_monitor_must(const TpdfAskedMonitor *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfAskedMonitor *tpdf_asked_monitor_new(int value, int must) {
+  TpdfAskedMonitor *of = tpdf_value_new_record(1066, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(1098, (uint16_t)value));
+  tpdf_value_push(of, tpdf_value_new_bool(must));
+  return of;
+}
+static inline void tpdf_asked_monitor_set_value(TpdfAskedMonitor *of, int value) { tpdf_value_set(of, 0, tpdf_value_new_arm(1098, (uint16_t)value)); }
+static inline void tpdf_asked_monitor_set_must(TpdfAskedMonitor *of, int must) { tpdf_value_set(of, 1, tpdf_value_new_bool(must)); }
+
+/* ---- media::AskedNumber.
+ * Something a document asks of whatever plays a medium (13.2.2). */
+
+/* What is asked for. */
+static inline int64_t tpdf_asked_number_value(const TpdfAskedNumber *of) { return (int64_t)tpdf_value_int(tpdf_value_at(of, 0)); }
+
+/* Whether it has to be honoured (`/MH`), and what it is said of is not played where it cannot be; otherwise it is honoured as well as can be, as what `/BE` has is and what is only a default. */
+static inline int tpdf_asked_number_must(const TpdfAskedNumber *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfAskedNumber *tpdf_asked_number_new(int64_t value, int must) {
+  TpdfAskedNumber *of = tpdf_value_new_record(1067, 0);
+  tpdf_value_push(of, tpdf_value_new_int(value));
+  tpdf_value_push(of, tpdf_value_new_bool(must));
+  return of;
+}
+static inline void tpdf_asked_number_set_value(TpdfAskedNumber *of, int64_t value) { tpdf_value_set(of, 0, tpdf_value_new_int(value)); }
+static inline void tpdf_asked_number_set_must(TpdfAskedNumber *of, int must) { tpdf_value_set(of, 1, tpdf_value_new_bool(must)); }
+
+/* ---- media::AskedOffscreen.
+ * Something a document asks of whatever plays a medium (13.2.2). */
+
+/* What is asked for. */
+static inline int tpdf_asked_offscreen_value(const TpdfAskedOffscreen *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* Whether it has to be honoured (`/MH`), and what it is said of is not played where it cannot be; otherwise it is honoured as well as can be, as what `/BE` has is and what is only a default. */
+static inline int tpdf_asked_offscreen_must(const TpdfAskedOffscreen *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfAskedOffscreen *tpdf_asked_offscreen_new(int value, int must) {
+  TpdfAskedOffscreen *of = tpdf_value_new_record(1068, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(1104, (uint16_t)value));
+  tpdf_value_push(of, tpdf_value_new_bool(must));
+  return of;
+}
+static inline void tpdf_asked_offscreen_set_value(TpdfAskedOffscreen *of, int value) { tpdf_value_set(of, 0, tpdf_value_new_arm(1104, (uint16_t)value)); }
+static inline void tpdf_asked_offscreen_set_must(TpdfAskedOffscreen *of, int must) { tpdf_value_set(of, 1, tpdf_value_new_bool(must)); }
+
+/* ---- media::AskedOffset.
+ * Something a document asks of whatever plays a medium (13.2.2). */
+
+/* What is asked for. */
+static inline const TpdfMediaOffset *tpdf_asked_offset_value(const TpdfAskedOffset *of) { return tpdf_value_at(of, 0); }
+
+/* Whether it has to be honoured (`/MH`), and what it is said of is not played where it cannot be; otherwise it is honoured as well as can be, as what `/BE` has is and what is only a default. */
+static inline int tpdf_asked_offset_must(const TpdfAskedOffset *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfAskedOffset *tpdf_asked_offset_new(TpdfMediaOffset *value, int must) {
+  TpdfAskedOffset *of = tpdf_value_new_record(1069, 0);
+  tpdf_value_push(of, value);
+  tpdf_value_push(of, tpdf_value_new_bool(must));
+  return of;
+}
+static inline void tpdf_asked_offset_set_value(TpdfAskedOffset *of, TpdfMediaOffset *value) { tpdf_value_set(of, 0, value); }
+static inline void tpdf_asked_offset_set_must(TpdfAskedOffset *of, int must) { tpdf_value_set(of, 1, tpdf_value_new_bool(must)); }
+
+/* ---- media::AskedPart.
+ * Something a document asks of whatever plays a medium (13.2.2). */
+
+/* What is asked for. */
+static inline double tpdf_asked_part_value(const TpdfAskedPart *of) { return (double)tpdf_value_real(tpdf_value_at(of, 0)); }
+
+/* Whether it has to be honoured (`/MH`), and what it is said of is not played where it cannot be; otherwise it is honoured as well as can be, as what `/BE` has is and what is only a default. */
+static inline int tpdf_asked_part_must(const TpdfAskedPart *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfAskedPart *tpdf_asked_part_new(double value, int must) {
+  TpdfAskedPart *of = tpdf_value_new_record(1070, 0);
+  tpdf_value_push(of, tpdf_value_new_real(value));
+  tpdf_value_push(of, tpdf_value_new_bool(must));
+  return of;
+}
+static inline void tpdf_asked_part_set_value(TpdfAskedPart *of, double value) { tpdf_value_set(of, 0, tpdf_value_new_real(value)); }
+static inline void tpdf_asked_part_set_must(TpdfAskedPart *of, int must) { tpdf_value_set(of, 1, tpdf_value_new_bool(must)); }
+
+/* ---- media::AskedPosition.
+ * Something a document asks of whatever plays a medium (13.2.2). */
+
+/* What is asked for. */
+static inline int tpdf_asked_position_value(const TpdfAskedPosition *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* Whether it has to be honoured (`/MH`), and what it is said of is not played where it cannot be; otherwise it is honoured as well as can be, as what `/BE` has is and what is only a default. */
+static inline int tpdf_asked_position_must(const TpdfAskedPosition *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfAskedPosition *tpdf_asked_position_new(int value, int must) {
+  TpdfAskedPosition *of = tpdf_value_new_record(1071, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(1132, (uint16_t)value));
+  tpdf_value_push(of, tpdf_value_new_bool(must));
+  return of;
+}
+static inline void tpdf_asked_position_set_value(TpdfAskedPosition *of, int value) { tpdf_value_set(of, 0, tpdf_value_new_arm(1132, (uint16_t)value)); }
+static inline void tpdf_asked_position_set_must(TpdfAskedPosition *of, int must) { tpdf_value_set(of, 1, tpdf_value_new_bool(must)); }
+
+/* ---- media::AskedResizing.
+ * Something a document asks of whatever plays a medium (13.2.2). */
+
+/* What is asked for. */
+static inline int tpdf_asked_resizing_value(const TpdfAskedResizing *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* Whether it has to be honoured (`/MH`), and what it is said of is not played where it cannot be; otherwise it is honoured as well as can be, as what `/BE` has is and what is only a default. */
+static inline int tpdf_asked_resizing_must(const TpdfAskedResizing *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfAskedResizing *tpdf_asked_resizing_new(int value, int must) {
+  TpdfAskedResizing *of = tpdf_value_new_record(1072, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(1111, (uint16_t)value));
+  tpdf_value_push(of, tpdf_value_new_bool(must));
+  return of;
+}
+static inline void tpdf_asked_resizing_set_value(TpdfAskedResizing *of, int value) { tpdf_value_set(of, 0, tpdf_value_new_arm(1111, (uint16_t)value)); }
+static inline void tpdf_asked_resizing_set_must(TpdfAskedResizing *of, int must) { tpdf_value_set(of, 1, tpdf_value_new_bool(must)); }
+
+/* ---- media::AskedSize.
+ * Something a document asks of whatever plays a medium (13.2.2). */
+
+/* What is asked for. */
+static inline const TpdfValue *tpdf_asked_size_value(const TpdfAskedSize *of) { return tpdf_value_at(of, 0); }
+
+/* Whether it has to be honoured (`/MH`), and what it is said of is not played where it cannot be; otherwise it is honoured as well as can be, as what `/BE` has is and what is only a default. */
+static inline int tpdf_asked_size_must(const TpdfAskedSize *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfAskedSize *tpdf_asked_size_new(TpdfValue *value, int must) {
+  TpdfAskedSize *of = tpdf_value_new_record(1073, 0);
+  tpdf_value_push(of, value);
+  tpdf_value_push(of, tpdf_value_new_bool(must));
+  return of;
+}
+static inline void tpdf_asked_size_set_value(TpdfAskedSize *of, TpdfValue *value) { tpdf_value_set(of, 0, value); }
+static inline void tpdf_asked_size_set_must(TpdfAskedSize *of, int must) { tpdf_value_set(of, 1, tpdf_value_new_bool(must)); }
+
+/* ---- media::AskedText.
+ * Something a document asks of whatever plays a medium (13.2.2). */
+
+/* What is asked for. */
+static inline const char *tpdf_asked_text_value(const TpdfAskedText *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* Whether it has to be honoured (`/MH`), and what it is said of is not played where it cannot be; otherwise it is honoured as well as can be, as what `/BE` has is and what is only a default. */
+static inline int tpdf_asked_text_must(const TpdfAskedText *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfAskedText *tpdf_asked_text_new(const char *value, int must) {
+  TpdfAskedText *of = tpdf_value_new_record(1074, 0);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  tpdf_value_push(of, tpdf_value_new_bool(must));
+  return of;
+}
+static inline void tpdf_asked_text_set_value(TpdfAskedText *of, const char *value) { tpdf_value_set(of, 0, tpdf_value_new_text(value, strlen(value))); }
+static inline void tpdf_asked_text_set_must(TpdfAskedText *of, int must) { tpdf_value_set(of, 1, tpdf_value_new_bool(must)); }
+
+/* ---- media::AskedTexts.
+ * Something a document asks of whatever plays a medium (13.2.2). */
+
+/* What is asked for. */
+static inline const TpdfLanguageTexts *tpdf_asked_texts_value(const TpdfAskedTexts *of) { return tpdf_value_at(of, 0); }
+
+/* Whether it has to be honoured (`/MH`), and what it is said of is not played where it cannot be; otherwise it is honoured as well as can be, as what `/BE` has is and what is only a default. */
+static inline int tpdf_asked_texts_must(const TpdfAskedTexts *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfAskedTexts *tpdf_asked_texts_new(TpdfLanguageTexts *value, int must) {
+  TpdfAskedTexts *of = tpdf_value_new_record(1075, 0);
+  tpdf_value_push(of, value);
+  tpdf_value_push(of, tpdf_value_new_bool(must));
+  return of;
+}
+static inline void tpdf_asked_texts_set_value(TpdfAskedTexts *of, TpdfLanguageTexts *value) { tpdf_value_set(of, 0, value); }
+static inline void tpdf_asked_texts_set_must(TpdfAskedTexts *of, int must) { tpdf_value_set(of, 1, tpdf_value_new_bool(must)); }
+
+/* ---- media::AskedTimes.
+ * Something a document asks of whatever plays a medium (13.2.2). */
+
+/* What is asked for. */
+static inline int tpdf_asked_times_value(const TpdfAskedTimes *of, double *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+/* Whether it has to be honoured (`/MH`), and what it is said of is not played where it cannot be; otherwise it is honoured as well as can be, as what `/BE` has is and what is only a default. */
+static inline int tpdf_asked_times_must(const TpdfAskedTimes *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfAskedTimes *tpdf_asked_times_new(int has_value, double value, int must) {
+  TpdfAskedTimes *of = tpdf_value_new_record(1076, 0);
+  tpdf_value_push(of, (has_value ? tpdf_value_new_real(value) : NULL));
+  tpdf_value_push(of, tpdf_value_new_bool(must));
+  return of;
+}
+static inline void tpdf_asked_times_set_value(TpdfAskedTimes *of, int has_value, double value) { tpdf_value_set(of, 0, (has_value ? tpdf_value_new_real(value) : NULL)); }
+static inline void tpdf_asked_times_set_must(TpdfAskedTimes *of, int must) { tpdf_value_set(of, 1, tpdf_value_new_bool(must)); }
+
+/* ---- media::AskedWindow.
+ * Something a document asks of whatever plays a medium (13.2.2). */
+
+/* What is asked for. */
+static inline int tpdf_asked_window_value(const TpdfAskedWindow *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* Whether it has to be honoured (`/MH`), and what it is said of is not played where it cannot be; otherwise it is honoured as well as can be, as what `/BE` has is and what is only a default. */
+static inline int tpdf_asked_window_must(const TpdfAskedWindow *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfAskedWindow *tpdf_asked_window_new(int value, int must) {
+  TpdfAskedWindow *of = tpdf_value_new_record(1077, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(1107, (uint16_t)value));
+  tpdf_value_push(of, tpdf_value_new_bool(must));
+  return of;
+}
+static inline void tpdf_asked_window_set_value(TpdfAskedWindow *of, int value) { tpdf_value_set(of, 0, tpdf_value_new_arm(1107, (uint16_t)value)); }
+static inline void tpdf_asked_window_set_must(TpdfAskedWindow *of, int must) { tpdf_value_set(of, 1, tpdf_value_new_bool(must)); }
+
+/* ---- media::ChosenConfiguration.
+ * One of a list that is named for a purpose. */
+
+typedef enum TpdfChosenConfigurationKind {
+  /* The one at this place of the list. */
+  TPDF_CHOSEN_CONFIGURATION_LISTED = 0,
+  /* One that is not in the list, as it should be. */
+  TPDF_CHOSEN_CONFIGURATION_UNLISTED = 1,
+} TpdfChosenConfigurationKind;
+
+static inline TpdfChosenConfigurationKind tpdf_chosen_configuration_kind(const TpdfChosenConfiguration *of) { return (TpdfChosenConfigurationKind)tpdf_value_arm(of); }
+
+/* The one at this place of the list. */
+static inline uint64_t tpdf_chosen_configuration_listed_value(const TpdfChosenConfiguration *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_CHOSEN_CONFIGURATION_LISTED ? tpdf_value_at(of, 0) : NULL)); }
+
+/* One that is not in the list, as it should be. */
+static inline const TpdfRichMediaConfiguration *tpdf_chosen_configuration_unlisted_value(const TpdfChosenConfiguration *of) { return (tpdf_value_arm(of) == TPDF_CHOSEN_CONFIGURATION_UNLISTED ? tpdf_value_at(of, 0) : NULL); }
+
+/* ---- media::ChosenView.
+ * One of a list that is named for a purpose. */
+
+typedef enum TpdfChosenViewKind {
+  /* The one at this place of the list. */
+  TPDF_CHOSEN_VIEW_LISTED = 0,
+  /* One that is not in the list, as it should be. */
+  TPDF_CHOSEN_VIEW_UNLISTED = 1,
+} TpdfChosenViewKind;
+
+static inline TpdfChosenViewKind tpdf_chosen_view_kind(const TpdfChosenView *of) { return (TpdfChosenViewKind)tpdf_value_arm(of); }
+
+/* The one at this place of the list. */
+static inline uint64_t tpdf_chosen_view_listed_value(const TpdfChosenView *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_CHOSEN_VIEW_LISTED ? tpdf_value_at(of, 0) : NULL)); }
+
+/* One that is not in the list, as it should be. */
+static inline const TpdfRichMediaView *tpdf_chosen_view_unlisted_value(const TpdfChosenView *of) { return (tpdf_value_arm(of) == TPDF_CHOSEN_VIEW_UNLISTED ? tpdf_value_at(of, 0) : NULL); }
+
+/* ---- media::ClipData.
+ * The data of a medium (13.2.4.2 Table 274). */
+
+/* The clip's object, where it is one of its own. */
+static inline const TpdfObjRef *tpdf_clip_data_reference(const TpdfClipData *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/N`: its name, for a person. */
+static inline const char *tpdf_clip_data_name(const TpdfClipData *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* `/D`: what it is, or `None` where it names nothing that can be played. */
+static inline const TpdfMediaSource *tpdf_clip_data_source(const TpdfClipData *of) { const TpdfValue *found = tpdf_value_at(of, 2); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/CT`: what it is written in, a MIME type. What the file says of itself in the document does not count (13.2.4.2). */
+static inline const char *tpdf_clip_data_content_type(const TpdfClipData *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 3), len); }
+
+/* `/P`: when a host may write it into a file of its own to play it. */
+static inline int tpdf_clip_data_temporary_files(const TpdfClipData *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 4)); }
+
+/* `/Alt`: what is said in its place where it cannot be played. */
+static inline const TpdfLanguageTexts *tpdf_clip_data_alternate(const TpdfClipData *of) { return tpdf_value_at(of, 5); }
+
+/* `/PL`: which players may play it. */
+static inline const TpdfPlayers *tpdf_clip_data_players(const TpdfClipData *of) { return tpdf_value_at(of, 6); }
+
+/* `/BU`: the URL that relative ones in the medium start from. Where there is none and the file is in the document, that is the document's own, as well as can be. */
+static inline const TpdfAskedText *tpdf_clip_data_base_url(const TpdfClipData *of) { const TpdfValue *found = tpdf_value_at(of, 7); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+static inline void tpdf_clip_data_set_reference(TpdfClipData *of, TpdfObjRef *reference) { tpdf_value_set(of, 0, reference); }
+static inline void tpdf_clip_data_set_name(TpdfClipData *of, const char *name) { tpdf_value_set(of, 1, (name ? tpdf_value_new_text(name, strlen(name)) : NULL)); }
+static inline void tpdf_clip_data_set_source(TpdfClipData *of, TpdfMediaSource *source) { tpdf_value_set(of, 2, source); }
+static inline void tpdf_clip_data_set_content_type(TpdfClipData *of, const char *content_type) { tpdf_value_set(of, 3, (content_type ? tpdf_value_new_text(content_type, strlen(content_type)) : NULL)); }
+static inline void tpdf_clip_data_set_temporary_files(TpdfClipData *of, int temporary_files) { tpdf_value_set(of, 4, tpdf_value_new_arm(1129, (uint16_t)temporary_files)); }
+static inline void tpdf_clip_data_set_alternate(TpdfClipData *of, TpdfLanguageTexts *alternate) { tpdf_value_set(of, 5, alternate); }
+static inline void tpdf_clip_data_set_players(TpdfClipData *of, TpdfPlayers *players) { tpdf_value_set(of, 6, players); }
+static inline void tpdf_clip_data_set_base_url(TpdfClipData *of, TpdfAskedText *base_url) { tpdf_value_set(of, 7, base_url); }
+
+/* ---- media::ClipSection.
+ * A part of a clip (13.2.4.3 Table 277). */
+
+/* Its object, where it is one of its own. */
+static inline const TpdfObjRef *tpdf_clip_section_reference(const TpdfClipSection *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/N`: its name, for a person. */
+static inline const char *tpdf_clip_section_name(const TpdfClipSection *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* `/Alt`: what is said in its place where it cannot be played. */
+static inline const TpdfLanguageTexts *tpdf_clip_section_alternate(const TpdfClipSection *of) { return tpdf_value_at(of, 2); }
+
+/* `/B`: where it begins in the clip it is a part of, or `None` for where that does. Where the section it is given in has to honour one, so has each that is a part of that. */
+static inline const TpdfAskedOffset *tpdf_clip_section_begin(const TpdfClipSection *of) { const TpdfValue *found = tpdf_value_at(of, 3); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/E`: where it ends in the clip it is a part of, or `None` for where that does. */
+static inline const TpdfAskedOffset *tpdf_clip_section_end(const TpdfClipSection *of) { const TpdfValue *found = tpdf_value_at(of, 4); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+static inline void tpdf_clip_section_set_reference(TpdfClipSection *of, TpdfObjRef *reference) { tpdf_value_set(of, 0, reference); }
+static inline void tpdf_clip_section_set_name(TpdfClipSection *of, const char *name) { tpdf_value_set(of, 1, (name ? tpdf_value_new_text(name, strlen(name)) : NULL)); }
+static inline void tpdf_clip_section_set_alternate(TpdfClipSection *of, TpdfLanguageTexts *alternate) { tpdf_value_set(of, 2, alternate); }
+static inline void tpdf_clip_section_set_begin(TpdfClipSection *of, TpdfAskedOffset *begin) { tpdf_value_set(of, 3, begin); }
+static inline void tpdf_clip_section_set_end(TpdfClipSection *of, TpdfAskedOffset *end) { tpdf_value_set(of, 4, end); }
+
+/* ---- media::Criteria.
+ * What has to hold of a host for a rendition to be played, all of it (13.2.3.1 Table 268):
+ * what the rendition's `/MH` has, and of its `/BE` what that has not. */
+
+/* `/A`: that whoever plays it wants to hear audio descriptions, or wants not to. */
+static inline int tpdf_criteria_audio_descriptions(const TpdfCriteria *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_bool(found); return 1; }
+
+/* `/C`: that they want to see captions, or want not to. */
+static inline int tpdf_criteria_captions(const TpdfCriteria *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 1); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_bool(found); return 1; }
+
+/* `/O`: that they want to hear overdubs, or want not to. */
+static inline int tpdf_criteria_overdubs(const TpdfCriteria *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 2); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_bool(found); return 1; }
+
+/* `/S`: that they want to see subtitles, or want not to. */
+static inline int tpdf_criteria_subtitles(const TpdfCriteria *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 3); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_bool(found); return 1; }
+
+/* `/R`: how many bits a second the host's connection carries at the least. */
+static inline int tpdf_criteria_bandwidth(const TpdfCriteria *of, int64_t *out) { const TpdfValue *found = tpdf_value_at(of, 4); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int64_t)tpdf_value_int(found); return 1; }
+
+/* `/D`: how many colours a monitor shows at the least. */
+static inline const TpdfMinimumDepth *tpdf_criteria_depth(const TpdfCriteria *of) { const TpdfValue *found = tpdf_value_at(of, 5); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/Z`: how large a monitor is at the least. */
+static inline const TpdfMinimumSize *tpdf_criteria_size(const TpdfCriteria *of) { const TpdfValue *found = tpdf_value_at(of, 6); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/V`: which software the host is, one of these where there are any. */
+static inline const TpdfValue *tpdf_criteria_software(const TpdfCriteria *of) { return tpdf_value_at(of, 7); }
+
+/* `/P`: the version of PDF whose multimedia the host reads all of, at the least. */
+static inline const TpdfValue *tpdf_criteria_version(const TpdfCriteria *of) { const TpdfValue *found = tpdf_value_at(of, 8); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/P`: that version at the most, where there is one. */
+static inline const TpdfValue *tpdf_criteria_last_version(const TpdfCriteria *of) { const TpdfValue *found = tpdf_value_at(of, 9); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/L`: which languages the host speaks, one of these where there are any. */
+static inline const TpdfValue *tpdf_criteria_languages(const TpdfCriteria *of) { return tpdf_value_at(of, 10); }
+static inline void tpdf_criteria_set_audio_descriptions(TpdfCriteria *of, int has_audio_descriptions, int audio_descriptions) { tpdf_value_set(of, 0, (has_audio_descriptions ? tpdf_value_new_bool(audio_descriptions) : NULL)); }
+static inline void tpdf_criteria_set_captions(TpdfCriteria *of, int has_captions, int captions) { tpdf_value_set(of, 1, (has_captions ? tpdf_value_new_bool(captions) : NULL)); }
+static inline void tpdf_criteria_set_overdubs(TpdfCriteria *of, int has_overdubs, int overdubs) { tpdf_value_set(of, 2, (has_overdubs ? tpdf_value_new_bool(overdubs) : NULL)); }
+static inline void tpdf_criteria_set_subtitles(TpdfCriteria *of, int has_subtitles, int subtitles) { tpdf_value_set(of, 3, (has_subtitles ? tpdf_value_new_bool(subtitles) : NULL)); }
+static inline void tpdf_criteria_set_bandwidth(TpdfCriteria *of, int has_bandwidth, int64_t bandwidth) { tpdf_value_set(of, 4, (has_bandwidth ? tpdf_value_new_int(bandwidth) : NULL)); }
+static inline void tpdf_criteria_set_depth(TpdfCriteria *of, TpdfMinimumDepth *depth) { tpdf_value_set(of, 5, depth); }
+static inline void tpdf_criteria_set_size(TpdfCriteria *of, TpdfMinimumSize *size) { tpdf_value_set(of, 6, size); }
+static inline void tpdf_criteria_set_software(TpdfCriteria *of, TpdfValue *software) { tpdf_value_set(of, 7, software); }
+static inline void tpdf_criteria_set_version(TpdfCriteria *of, TpdfValue *version) { tpdf_value_set(of, 8, version); }
+static inline void tpdf_criteria_set_last_version(TpdfCriteria *of, TpdfValue *last_version) { tpdf_value_set(of, 9, last_version); }
+static inline void tpdf_criteria_set_languages(TpdfCriteria *of, TpdfValue *languages) { tpdf_value_set(of, 10, languages); }
+
+/* ---- media::CuePoint.
+ * Something that happens at a time of a video (`/CuePoints`). */
+
+/* `/Subtype`: whether it is there to be gone to (`/Navigation`), or to set something off (`/Event`), or `None` where that is not said. */
+static inline int tpdf_cue_point_navigation(const TpdfCuePoint *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_bool(found); return 1; }
+
+/* `/Name`. */
+static inline const char *tpdf_cue_point_name(const TpdfCuePoint *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* `/Time`, as the file has it. */
+static inline int tpdf_cue_point_time(const TpdfCuePoint *of, double *out) { const TpdfValue *found = tpdf_value_at(of, 2); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+/* `/A`: what it sets off, as `Document::actions_of` has it. */
+static inline const TpdfValue *tpdf_cue_point_actions(const TpdfCuePoint *of) { return tpdf_value_at(of, 3); }
+
+/* ---- media::EventActions.
+ * The actions that something that happens at an annotation sets off. */
+
+/* What happens. */
+static inline int tpdf_event_actions_event(const TpdfEventActions *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* The actions, in the order in which they are performed (`Document::actions_of`). */
+static inline const TpdfValue *tpdf_event_actions_actions(const TpdfEventActions *of) { return tpdf_value_at(of, 1); }
+
+/* ---- media::Fit.
+ * How a medium is fitted into the rectangle it plays in (Table 280's `/F`). */
+
+typedef enum TpdfMediaFitKind {
+  /* 0: as large as it is all seen, its shape kept. */
+  TPDF_MEDIA_FIT_MEET = 0,
+  /* 1: as small as it covers the rectangle, its shape kept, and cut to it. */
+  TPDF_MEDIA_FIT_SLICE = 1,
+  /* 2: to the rectangle, whatever becomes of its shape. */
+  TPDF_MEDIA_FIT_FILL = 2,
+  /* 3: at its own size, to be scrolled where it is larger. */
+  TPDF_MEDIA_FIT_SCROLL = 3,
+  /* 4: at its own size, and cut to the rectangle. */
+  TPDF_MEDIA_FIT_HIDDEN = 4,
+  /* 5: as the player does. */
+  TPDF_MEDIA_FIT_PLAYER = 5,
+} TpdfMediaFitKind;
+
+/* ---- media::FloatingWindow.
+ * A window of its own that a medium is played in (Table 284). */
+
+/* `/D`: how wide and how high it is in pixels, without its title bar and its edges. The table has it stated always, and `None` is where it is not. */
+static inline const TpdfAskedSize *tpdf_floating_window_size(const TpdfFloatingWindow *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/RT`: what it is placed against. */
+static inline const TpdfAskedAnchor *tpdf_floating_window_against(const TpdfFloatingWindow *of) { return tpdf_value_at(of, 1); }
+
+/* `/P`: where it is against that. */
+static inline const TpdfAskedPosition *tpdf_floating_window_position(const TpdfFloatingWindow *of) { return tpdf_value_at(of, 2); }
+
+/* `/O`: what is done where not all of it would be seen. */
+static inline const TpdfAskedOffscreen *tpdf_floating_window_offscreen(const TpdfFloatingWindow *of) { return tpdf_value_at(of, 3); }
+
+/* `/T`: whether it has a title bar. */
+static inline const TpdfAskedFlag *tpdf_floating_window_title_bar(const TpdfFloatingWindow *of) { return tpdf_value_at(of, 4); }
+
+/* `/UC`: whether that has something to close the window by. */
+static inline const TpdfAskedFlag *tpdf_floating_window_closable(const TpdfFloatingWindow *of) { return tpdf_value_at(of, 5); }
+
+/* `/R`: whether a person may make it larger and smaller. */
+static inline const TpdfAskedResizing *tpdf_floating_window_resizing(const TpdfFloatingWindow *of) { return tpdf_value_at(of, 6); }
+
+/* `/TT`: what the title bar says; `None` leaves that to the host. */
+static inline const TpdfAskedTexts *tpdf_floating_window_title(const TpdfFloatingWindow *of) { const TpdfValue *found = tpdf_value_at(of, 7); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+static inline void tpdf_floating_window_set_size(TpdfFloatingWindow *of, TpdfAskedSize *size) { tpdf_value_set(of, 0, size); }
+static inline void tpdf_floating_window_set_against(TpdfFloatingWindow *of, TpdfAskedAnchor *against) { tpdf_value_set(of, 1, against); }
+static inline void tpdf_floating_window_set_position(TpdfFloatingWindow *of, TpdfAskedPosition *position) { tpdf_value_set(of, 2, position); }
+static inline void tpdf_floating_window_set_offscreen(TpdfFloatingWindow *of, TpdfAskedOffscreen *offscreen) { tpdf_value_set(of, 3, offscreen); }
+static inline void tpdf_floating_window_set_title_bar(TpdfFloatingWindow *of, TpdfAskedFlag *title_bar) { tpdf_value_set(of, 4, title_bar); }
+static inline void tpdf_floating_window_set_closable(TpdfFloatingWindow *of, TpdfAskedFlag *closable) { tpdf_value_set(of, 5, closable); }
+static inline void tpdf_floating_window_set_resizing(TpdfFloatingWindow *of, TpdfAskedResizing *resizing) { tpdf_value_set(of, 6, resizing); }
+static inline void tpdf_floating_window_set_title(TpdfFloatingWindow *of, TpdfAskedTexts *title) { tpdf_value_set(of, 7, title); }
+
+/* ---- media::InstanceState.
+ * How an instance stands in a view (Table 345). */
+
+/* `/Instance`: the `RichMediaInstance::reference` of the instance. */
+static inline const TpdfObjRef *tpdf_instance_state_instance(const TpdfInstanceState *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/Data`: its state, in words of its own. */
+static inline const TpdfTextOrStream *tpdf_instance_state_data(const TpdfInstanceState *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* ---- media::LanguageTexts.
+ * A text in several languages (14.9.2.4). */
+
+/* Each text after the language it is in, which is empty for the text of any other, in the order of the file. */
+static inline const TpdfValue *tpdf_language_texts_texts(const TpdfLanguageTexts *of) { return tpdf_value_at(of, 0); }
+static inline void tpdf_language_texts_set_texts(TpdfLanguageTexts *of, TpdfValue *texts) { tpdf_value_set(of, 0, texts); }
+
+/* ---- media::MediaAnnotation.
+ * An annotation that media play on, or that has any played, and what it has for its host to
+ * play. */
+
+/* Its place in `/Annots`, counted from zero as `Page::annotations_from` does, or `None` where it is read by itself (`Document::media`). */
+static inline int tpdf_media_annotation_place(const TpdfMediaAnnotation *of, uint64_t *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint64_t)tpdf_value_uint(found); return 1; }
+
+/* The annotation, or `None` for one written into `/Annots` itself. */
+static inline const TpdfObjRef *tpdf_media_annotation_annotation(const TpdfMediaAnnotation *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/Rect` as `(x0, y0, x1, y1)`: where on the page a medium plays that is given no window of its own. */
+static inline const TpdfValue *tpdf_media_annotation_rect(const TpdfMediaAnnotation *of) { return tpdf_value_at(of, 2); }
+
+/* What it has. */
+static inline const TpdfMediaContent *tpdf_media_annotation_content(const TpdfMediaAnnotation *of) { return tpdf_value_at(of, 3); }
+
+/* Whether something it states was left unread, for what a listing may copy or for how deep it lies. */
+static inline int tpdf_media_annotation_incomplete(const TpdfMediaAnnotation *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 4)); }
+
+/* ---- media::MediaClip.
+ * A medium's data, or a part of them (13.2.4). */
+
+/* The sections it is, each a part of the next and the last a part of the data; nothing where it is all of them. */
+static inline const TpdfValue *tpdf_media_clip_sections(const TpdfMediaClip *of) { return tpdf_value_at(of, 0); }
+
+/* The data. `None` where the sections come to none. */
+static inline const TpdfClipData *tpdf_media_clip_data(const TpdfMediaClip *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+static inline void tpdf_media_clip_set_sections(TpdfMediaClip *of, TpdfValue *sections) { tpdf_value_set(of, 0, sections); }
+static inline void tpdf_media_clip_set_data(TpdfMediaClip *of, TpdfClipData *data) { tpdf_value_set(of, 1, data); }
+
+/* ---- media::MediaContent.
+ * What an annotation has for its host to play, by the kind of the annotation. */
+
+typedef enum TpdfMediaContentKind {
+  /* `/Screen` (12.5.6.18): what its actions play. */
+  TPDF_MEDIA_CONTENT_SCREEN = 0,
+  /* `/Sound` (12.5.6.16): the sound that its `/Sound` is, which activating it plays, or `None` where that names none. */
+  TPDF_MEDIA_CONTENT_SOUND = 1,
+  /* `/Movie` (12.5.6.17). */
+  TPDF_MEDIA_CONTENT_MOVIE = 2,
+  /* `/RichMedia` (ISO 32000-2 13.7.2), whose tables Adobe's supplement to PDF 1.7 of extension level 3 had before. */
+  TPDF_MEDIA_CONTENT_RICH_MEDIA = 3,
+  /* Any other annotation, a button or a link for one, that has something played: all that is set off at it, as `Screen::actions` has that. */
+  TPDF_MEDIA_CONTENT_TRIGGER = 4,
+} TpdfMediaContentKind;
+
+static inline TpdfMediaContentKind tpdf_media_content_kind(const TpdfMediaContent *of) { return (TpdfMediaContentKind)tpdf_value_arm(of); }
+
+/* `/Screen` (12.5.6.18): what its actions play. */
+static inline const TpdfScreen *tpdf_media_content_screen_value(const TpdfMediaContent *of) { return (tpdf_value_arm(of) == TPDF_MEDIA_CONTENT_SCREEN ? tpdf_value_at(of, 0) : NULL); }
+
+/* `/Sound` (12.5.6.16): the sound that its `/Sound` is, which activating it plays, or `None` where that names none. */
+static inline const TpdfSound *tpdf_media_content_sound_value(const TpdfMediaContent *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_MEDIA_CONTENT_SOUND ? tpdf_value_at(of, 0) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/Movie` (12.5.6.17). */
+static inline const TpdfMovieAnnotation *tpdf_media_content_movie_value(const TpdfMediaContent *of) { return (tpdf_value_arm(of) == TPDF_MEDIA_CONTENT_MOVIE ? tpdf_value_at(of, 0) : NULL); }
+
+/* `/RichMedia` (ISO 32000-2 13.7.2), whose tables Adobe's supplement to PDF 1.7 of extension level 3 had before. */
+static inline const TpdfValue *tpdf_media_content_rich_media_value(const TpdfMediaContent *of) { return (tpdf_value_arm(of) == TPDF_MEDIA_CONTENT_RICH_MEDIA ? tpdf_value_at(of, 0) : NULL); }
+
+/* Any other annotation, a button or a link for one, that has something played: all that is set off at it, as `Screen::actions` has that. */
+static inline const TpdfValue *tpdf_media_content_trigger_value(const TpdfMediaContent *of) { return (tpdf_value_arm(of) == TPDF_MEDIA_CONTENT_TRIGGER ? tpdf_value_at(of, 0) : NULL); }
+
+/* ---- media::MediaFile.
+ * A file that a medium is (7.11.3). */
+
+/* The file specification, where it is an object of its own. */
+static inline const TpdfObjRef *tpdf_media_file_specification(const TpdfMediaFile *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/UF`, or `/F` where there is none: what to call the file when it is saved. */
+static inline const char *tpdf_media_file_filename(const TpdfMediaFile *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* `/Desc`. */
+static inline const char *tpdf_media_file_description(const TpdfMediaFile *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* The stream the file is embedded in (`/EF`): `Document::embedded_file_data` has its bytes, as they were embedded. */
+static inline const TpdfObjRef *tpdf_media_file_stream(const TpdfMediaFile *of) { const TpdfValue *found = tpdf_value_at(of, 3); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* What the file is outside the document, for its host to find or to leave: a path, or a URL that it is played from. Neither is checked beyond its grammar, and both are the document's own words. */
+static inline const TpdfNamedFile *tpdf_media_file_outside(const TpdfMediaFile *of) { const TpdfValue *found = tpdf_value_at(of, 4); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+static inline void tpdf_media_file_set_specification(TpdfMediaFile *of, TpdfObjRef *specification) { tpdf_value_set(of, 0, specification); }
+static inline void tpdf_media_file_set_filename(TpdfMediaFile *of, const char *filename) { tpdf_value_set(of, 1, (filename ? tpdf_value_new_text(filename, strlen(filename)) : NULL)); }
+static inline void tpdf_media_file_set_description(TpdfMediaFile *of, const char *description) { tpdf_value_set(of, 2, (description ? tpdf_value_new_text(description, strlen(description)) : NULL)); }
+static inline void tpdf_media_file_set_stream(TpdfMediaFile *of, TpdfObjRef *stream) { tpdf_value_set(of, 3, stream); }
+static inline void tpdf_media_file_set_outside(TpdfMediaFile *of, TpdfNamedFile *outside) { tpdf_value_set(of, 4, outside); }
+
+/* ---- media::MediaOffset.
+ * A place in a medium (13.2.6.2 Tables 285 to 288). */
+
+typedef enum TpdfMediaOffsetKind {
+  /* `/T`: so many seconds from its beginning. */
+  TPDF_MEDIA_OFFSET_SECONDS = 0,
+  /* `/F`: a frame, from zero. */
+  TPDF_MEDIA_OFFSET_FRAME = 1,
+  /* `/M`: a place that the medium has a name for. */
+  TPDF_MEDIA_OFFSET_MARKER = 2,
+} TpdfMediaOffsetKind;
+
+static inline TpdfMediaOffsetKind tpdf_media_offset_kind(const TpdfMediaOffset *of) { return (TpdfMediaOffsetKind)tpdf_value_arm(of); }
+
+/* `/T`: so many seconds from its beginning. */
+static inline double tpdf_media_offset_seconds_value(const TpdfMediaOffset *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_MEDIA_OFFSET_SECONDS ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfMediaOffset *tpdf_media_offset_new_seconds(double value) {
+  TpdfMediaOffset *of = tpdf_value_new_record(1093, 0);
+  tpdf_value_push(of, tpdf_value_new_real(value));
+  return of;
+}
+
+/* `/F`: a frame, from zero. */
+static inline int64_t tpdf_media_offset_frame_value(const TpdfMediaOffset *of) { return (int64_t)tpdf_value_int((tpdf_value_arm(of) == TPDF_MEDIA_OFFSET_FRAME ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfMediaOffset *tpdf_media_offset_new_frame(int64_t value) {
+  TpdfMediaOffset *of = tpdf_value_new_record(1093, 1);
+  tpdf_value_push(of, tpdf_value_new_int(value));
+  return of;
+}
+
+/* `/M`: a place that the medium has a name for. */
+static inline const char *tpdf_media_offset_marker_value(const TpdfMediaOffset *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_MEDIA_OFFSET_MARKER ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfMediaOffset *tpdf_media_offset_new_marker(const char *value) {
+  TpdfMediaOffset *of = tpdf_value_new_record(1093, 2);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* ---- media::MediaRendition.
+ * A medium, how it is to be played and where (13.2.3.2 Table 271). */
+
+/* `/C`: what is played. `None` where a player that needs nothing to play is what is asked for. */
+static inline const TpdfMediaClip *tpdf_media_rendition_clip(const TpdfMediaRendition *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/P`: how. */
+static inline const TpdfPlayParameters *tpdf_media_rendition_play(const TpdfMediaRendition *of) { return tpdf_value_at(of, 1); }
+
+/* `/SP`: where. */
+static inline const TpdfScreenParameters *tpdf_media_rendition_screen(const TpdfMediaRendition *of) { return tpdf_value_at(of, 2); }
+static inline void tpdf_media_rendition_set_clip(TpdfMediaRendition *of, TpdfMediaClip *clip) { tpdf_value_set(of, 0, clip); }
+static inline void tpdf_media_rendition_set_play(TpdfMediaRendition *of, TpdfPlayParameters *play) { tpdf_value_set(of, 1, play); }
+static inline void tpdf_media_rendition_set_screen(TpdfMediaRendition *of, TpdfScreenParameters *screen) { tpdf_value_set(of, 2, screen); }
+
+/* ---- media::MediaSource.
+ * What a clip's data are (Table 274's `/D`). */
+
+typedef enum TpdfMediaSourceKind {
+  /* A file. */
+  TPDF_MEDIA_SOURCE_FILE = 0,
+  /* A form XObject, which whatever shows the document draws as the medium. */
+  TPDF_MEDIA_SOURCE_FORM = 1,
+} TpdfMediaSourceKind;
+
+static inline TpdfMediaSourceKind tpdf_media_source_kind(const TpdfMediaSource *of) { return (TpdfMediaSourceKind)tpdf_value_arm(of); }
+
+/* A file. */
+static inline const TpdfMediaFile *tpdf_media_source_file_value(const TpdfMediaSource *of) { return (tpdf_value_arm(of) == TPDF_MEDIA_SOURCE_FILE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfMediaSource *tpdf_media_source_new_file(TpdfMediaFile *value) {
+  TpdfMediaSource *of = tpdf_value_new_record(1095, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* A form XObject, which whatever shows the document draws as the medium. */
+static inline const TpdfObjRef *tpdf_media_source_form_value(const TpdfMediaSource *of) { return (tpdf_value_arm(of) == TPDF_MEDIA_SOURCE_FORM ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfMediaSource *tpdf_media_source_new_form(TpdfObjRef *value) {
+  TpdfMediaSource *of = tpdf_value_new_record(1095, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- media::MinimumDepth.
+ * How many colours a monitor is to show at the least (Table 269). */
+
+/* `/V`: in bits. */
+static inline int64_t tpdf_minimum_depth_bits(const TpdfMinimumDepth *of) { return (int64_t)tpdf_value_int(tpdf_value_at(of, 0)); }
+
+/* `/M`: which monitor. */
+static inline int tpdf_minimum_depth_monitor(const TpdfMinimumDepth *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+static inline void tpdf_minimum_depth_set_bits(TpdfMinimumDepth *of, int64_t bits) { tpdf_value_set(of, 0, tpdf_value_new_int(bits)); }
+static inline void tpdf_minimum_depth_set_monitor(TpdfMinimumDepth *of, int monitor) { tpdf_value_set(of, 1, tpdf_value_new_arm(1098, (uint16_t)monitor)); }
+
+/* ---- media::MinimumSize.
+ * How large a monitor is to be at the least (Table 270). */
+
+/* `/V`: its width and its height, in pixels. */
+static inline const TpdfValue *tpdf_minimum_size_pixels(const TpdfMinimumSize *of) { return tpdf_value_at(of, 0); }
+
+/* `/M`: which monitor. */
+static inline int tpdf_minimum_size_monitor(const TpdfMinimumSize *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+static inline void tpdf_minimum_size_set_pixels(TpdfMinimumSize *of, TpdfValue *pixels) { tpdf_value_set(of, 0, pixels); }
+static inline void tpdf_minimum_size_set_monitor(TpdfMinimumSize *of, int monitor) { tpdf_value_set(of, 1, tpdf_value_new_arm(1098, (uint16_t)monitor)); }
+
+/* ---- media::Monitor.
+ * One of the monitors a system has (13.2.7.5 Table 293). */
+
+typedef enum TpdfMediaMonitorKind {
+  /* 0: the one with most of the document's window. */
+  TPDF_MEDIA_MONITOR_DOCUMENT = 0,
+  /* 1: the one with least of the document's window. */
+  TPDF_MEDIA_MONITOR_LEAST_OF_DOCUMENT = 1,
+  /* 2: the primary one, or `Monitor::Document` where none is. */
+  TPDF_MEDIA_MONITOR_PRIMARY = 2,
+  /* 3: the one with most colours. */
+  TPDF_MEDIA_MONITOR_DEEPEST = 3,
+  /* 4: the one with most pixels. */
+  TPDF_MEDIA_MONITOR_LARGEST = 4,
+  /* 5: the highest, in pixels. */
+  TPDF_MEDIA_MONITOR_HIGHEST = 5,
+  /* 6: the widest. */
+  TPDF_MEDIA_MONITOR_WIDEST = 6,
+} TpdfMediaMonitorKind;
+
+/* ---- media::Movie.
+ * A movie (13.4 Table 295). */
+
+/* `/F`: the file it is in, which says itself what it holds. `None` where the dictionary names none. */
+static inline const TpdfMediaFile *tpdf_movie_file(const TpdfMovie *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/Aspect`: how wide and how high its box is, in pixels, or `None` where that is not said, as it need not be of a movie that is nothing but sound. */
+static inline const TpdfValue *tpdf_movie_size(const TpdfMovie *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/Rotate`: by how many degrees it is turned clockwise on the page: 0, 90, 180 or 270. */
+static inline uint16_t tpdf_movie_rotation(const TpdfMovie *of) { return (uint16_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* `/Poster`: what is shown where it is not being played. */
+static inline const TpdfMoviePoster *tpdf_movie_poster(const TpdfMovie *of) { return tpdf_value_at(of, 3); }
+
+/* ---- media::MovieAnnotation.
+ * A movie annotation (12.5.6.17 Table 186). */
+
+/* `/T`: its title, by which an action may name it (`MovieTarget::Title`). */
+static inline const char *tpdf_movie_annotation_title(const TpdfMovieAnnotation *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* `/Movie`: the movie, or `None` where there is no dictionary of one. */
+static inline const TpdfMovie *tpdf_movie_annotation_movie(const TpdfMovieAnnotation *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/A`: how it is played when the annotation is activated, with `None` for what is as Table 296 has it where nothing is stated. `None` for all of it where the annotation says that it is not played then; an action may play it all the same. */
+static inline const TpdfMoviePlaying *tpdf_movie_annotation_playing(const TpdfMovieAnnotation *of) { const TpdfValue *found = tpdf_value_at(of, 2); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* ---- media::MoviePoster.
+ * What stands for a movie while it is not being played (Table 295's `/Poster`). */
+
+typedef enum TpdfMoviePosterKind {
+  /* `false`: nothing. */
+  TPDF_MOVIE_POSTER_NONE = 0,
+  /* `true`: the picture that the movie's own file has for that. */
+  TPDF_MOVIE_POSTER_MOVIE = 1,
+  /* This image XObject. */
+  TPDF_MOVIE_POSTER_IMAGE = 2,
+} TpdfMoviePosterKind;
+
+static inline TpdfMoviePosterKind tpdf_movie_poster_kind(const TpdfMoviePoster *of) { return (TpdfMoviePosterKind)tpdf_value_arm(of); }
+
+static inline TpdfMoviePoster *tpdf_movie_poster_new_none(void) {
+  TpdfMoviePoster *of = tpdf_value_new_record(1101, 0);
+  return of;
+}
+
+static inline TpdfMoviePoster *tpdf_movie_poster_new_movie(void) {
+  TpdfMoviePoster *of = tpdf_value_new_record(1101, 1);
+  return of;
+}
+
+/* This image XObject. */
+static inline const TpdfObjRef *tpdf_movie_poster_image_value(const TpdfMoviePoster *of) { return (tpdf_value_arm(of) == TPDF_MOVIE_POSTER_IMAGE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfMoviePoster *tpdf_movie_poster_new_image(TpdfObjRef *value) {
+  TpdfMoviePoster *of = tpdf_value_new_record(1101, 2);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- media::NamedRendition.
+ * A rendition by the name a document has for it (7.7.4 Table 31's `/Renditions`). */
+
+/* The name, which is the rendition's own `/N` too in a document that is as it should be. */
+static inline const char *tpdf_named_rendition_name(const TpdfNamedRendition *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The rendition. */
+static inline const TpdfRendition *tpdf_named_rendition_rendition(const TpdfNamedRendition *of) { return tpdf_value_at(of, 1); }
+
+/* ---- media::NonViable.
+ * Why a rendition is not to be played, whatever its host has (13.2.2). */
+
+typedef enum TpdfNonViableKind {
+  /* The rendition, its clip, or a place or a length of time in that, is of a kind that 13.2 does not have: the `/S` it states, or nothing where it states none. */
+  TPDF_NON_VIABLE_KIND = 0,
+  /* An `/MH` has an entry that no table has, or one whose value its table does not: the entry's key. */
+  TPDF_NON_VIABLE_REQUIREMENT = 1,
+  /* Its criteria ask something of a monitor that Table 293 does not have. */
+  TPDF_NON_VIABLE_MONITOR = 2,
+  /* It has no clip, and asks for no player that needs none (13.2.3.2). */
+  TPDF_NON_VIABLE_NO_CLIP = 3,
+  /* Its clip comes to no data: it is a section of nothing, or of itself, or it names neither a file nor a form XObject. */
+  TPDF_NON_VIABLE_NO_DATA = 4,
+  /* What its clip's data are in does not state a `/Type` that is known, as a file that is given by its name alone does not (13.2.4.2). */
+  TPDF_NON_VIABLE_UNTYPED = 5,
+  /* Its clip's permissions have an entry, or a value of one, that Table 275 does not. */
+  TPDF_NON_VIABLE_PERMISSIONS = 6,
+} TpdfNonViableKind;
+
+static inline TpdfNonViableKind tpdf_non_viable_kind(const TpdfNonViable *of) { return (TpdfNonViableKind)tpdf_value_arm(of); }
+
+/* The rendition, its clip, or a place or a length of time in that, is of a kind that 13.2 does not have: the `/S` it states, or nothing where it states none. */
+static inline const char *tpdf_non_viable_kind_value(const TpdfNonViable *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_NON_VIABLE_KIND ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfNonViable *tpdf_non_viable_new_kind(const char *value) {
+  TpdfNonViable *of = tpdf_value_new_record(1103, 0);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* An `/MH` has an entry that no table has, or one whose value its table does not: the entry's key. */
+static inline const char *tpdf_non_viable_requirement_value(const TpdfNonViable *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_NON_VIABLE_REQUIREMENT ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfNonViable *tpdf_non_viable_new_requirement(const char *value) {
+  TpdfNonViable *of = tpdf_value_new_record(1103, 1);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+static inline TpdfNonViable *tpdf_non_viable_new_monitor(void) {
+  TpdfNonViable *of = tpdf_value_new_record(1103, 2);
+  return of;
+}
+
+static inline TpdfNonViable *tpdf_non_viable_new_no_clip(void) {
+  TpdfNonViable *of = tpdf_value_new_record(1103, 3);
+  return of;
+}
+
+static inline TpdfNonViable *tpdf_non_viable_new_no_data(void) {
+  TpdfNonViable *of = tpdf_value_new_record(1103, 4);
+  return of;
+}
+
+static inline TpdfNonViable *tpdf_non_viable_new_untyped(void) {
+  TpdfNonViable *of = tpdf_value_new_record(1103, 5);
+  return of;
+}
+
+static inline TpdfNonViable *tpdf_non_viable_new_permissions(void) {
+  TpdfNonViable *of = tpdf_value_new_record(1103, 6);
+  return of;
+}
+
+/* ---- media::Offscreen.
+ * What is done with a floating window not all of which would be seen (Table 284's `/O`). */
+
+typedef enum TpdfOffscreenKind {
+  /* 0: nothing. */
+  TPDF_OFFSCREEN_LEFT = 0,
+  /* 1: it is moved or made smaller, so that it is. */
+  TPDF_OFFSCREEN_MOVED = 1,
+  /* 2: the medium is not viable then. */
+  TPDF_OFFSCREEN_NOT_VIABLE = 2,
+} TpdfOffscreenKind;
+
+/* ---- media::PlayDuration.
+ * How long a medium is played (Table 281). */
+
+typedef enum TpdfPlayDurationKind {
+  /* `/I`: as long as it is. */
+  TPDF_PLAY_DURATION_INTRINSIC = 0,
+  /* `/F`: without end. */
+  TPDF_PLAY_DURATION_ENDLESS = 1,
+  /* `/T`: for so many seconds, standing still at its end where it is shorter. */
+  TPDF_PLAY_DURATION_SECONDS = 2,
+} TpdfPlayDurationKind;
+
+static inline TpdfPlayDurationKind tpdf_play_duration_kind(const TpdfPlayDuration *of) { return (TpdfPlayDurationKind)tpdf_value_arm(of); }
+
+static inline TpdfPlayDuration *tpdf_play_duration_new_intrinsic(void) {
+  TpdfPlayDuration *of = tpdf_value_new_record(1105, 0);
+  return of;
+}
+
+static inline TpdfPlayDuration *tpdf_play_duration_new_endless(void) {
+  TpdfPlayDuration *of = tpdf_value_new_record(1105, 1);
+  return of;
+}
+
+/* `/T`: for so many seconds, standing still at its end where it is shorter. */
+static inline double tpdf_play_duration_seconds_value(const TpdfPlayDuration *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_PLAY_DURATION_SECONDS ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfPlayDuration *tpdf_play_duration_new_seconds(double value) {
+  TpdfPlayDuration *of = tpdf_value_new_record(1105, 2);
+  tpdf_value_push(of, tpdf_value_new_real(value));
+  return of;
+}
+
+/* ---- media::PlayParameters.
+ * How a medium is to be played (13.2.5 Tables 279 and 280). */
+
+/* `/PL`: by which players. */
+static inline const TpdfPlayers *tpdf_play_parameters_players(const TpdfPlayParameters *of) { return tpdf_value_at(of, 0); }
+
+/* `/V`: how loud, in hundredths of how loud it was recorded. Nought is mute. */
+static inline const TpdfAskedNumber *tpdf_play_parameters_volume(const TpdfPlayParameters *of) { return tpdf_value_at(of, 1); }
+
+/* `/C`: whether the player shows its controls. */
+static inline const TpdfAskedFlag *tpdf_play_parameters_controls(const TpdfPlayParameters *of) { return tpdf_value_at(of, 2); }
+
+/* `/F`: how it is fitted into the rectangle it plays in. */
+static inline const TpdfAskedFit *tpdf_play_parameters_fit(const TpdfPlayParameters *of) { return tpdf_value_at(of, 3); }
+
+/* `/D`: how long. */
+static inline const TpdfAskedDuration *tpdf_play_parameters_duration(const TpdfPlayParameters *of) { return tpdf_value_at(of, 4); }
+
+/* `/A`: whether it plays as soon as it is there, and does not begin halted. */
+static inline const TpdfAskedFlag *tpdf_play_parameters_autoplay(const TpdfPlayParameters *of) { return tpdf_value_at(of, 5); }
+
+/* `/RC`: how many times over it is played for that long, or `None` for without end. */
+static inline const TpdfAskedTimes *tpdf_play_parameters_repeat(const TpdfPlayParameters *of) { return tpdf_value_at(of, 6); }
+static inline void tpdf_play_parameters_set_players(TpdfPlayParameters *of, TpdfPlayers *players) { tpdf_value_set(of, 0, players); }
+static inline void tpdf_play_parameters_set_volume(TpdfPlayParameters *of, TpdfAskedNumber *volume) { tpdf_value_set(of, 1, volume); }
+static inline void tpdf_play_parameters_set_controls(TpdfPlayParameters *of, TpdfAskedFlag *controls) { tpdf_value_set(of, 2, controls); }
+static inline void tpdf_play_parameters_set_fit(TpdfPlayParameters *of, TpdfAskedFit *fit) { tpdf_value_set(of, 3, fit); }
+static inline void tpdf_play_parameters_set_duration(TpdfPlayParameters *of, TpdfAskedDuration *duration) { tpdf_value_set(of, 4, duration); }
+static inline void tpdf_play_parameters_set_autoplay(TpdfPlayParameters *of, TpdfAskedFlag *autoplay) { tpdf_value_set(of, 5, autoplay); }
+static inline void tpdf_play_parameters_set_repeat(TpdfPlayParameters *of, TpdfAskedTimes *repeat) { tpdf_value_set(of, 6, repeat); }
+
+/* ---- media::PlayWindow.
+ * What a medium is played in (Table 283's `/W`). */
+
+typedef enum TpdfPlayWindowKind {
+  /* 0: a window of its own. */
+  TPDF_PLAY_WINDOW_FLOATING = 0,
+  /* 1: the whole of a monitor. */
+  TPDF_PLAY_WINDOW_FULL_SCREEN = 1,
+  /* 2: none that is seen. */
+  TPDF_PLAY_WINDOW_HIDDEN = 2,
+  /* 3: the rectangle of the annotation it is played on. */
+  TPDF_PLAY_WINDOW_ANNOTATION = 3,
+} TpdfPlayWindowKind;
+
+/* ---- media::Players.
+ * Which players may play a medium (13.2.7.2 Table 290). */
+
+/* `/MU`: those one of which has to be used, where there are any. */
+static inline const TpdfValue *tpdf_players_required(const TpdfPlayers *of) { return tpdf_value_at(of, 0); }
+
+/* `/A`: those any of which may be, where none is required. */
+static inline const TpdfValue *tpdf_players_allowed(const TpdfPlayers *of) { return tpdf_value_at(of, 1); }
+
+/* `/NU`: those that may not, whatever the others say; and those of the others that say more than is known (13.2.7.2). */
+static inline const TpdfValue *tpdf_players_barred(const TpdfPlayers *of) { return tpdf_value_at(of, 2); }
+static inline void tpdf_players_set_required(TpdfPlayers *of, TpdfValue *required) { tpdf_value_set(of, 0, required); }
+static inline void tpdf_players_set_allowed(TpdfPlayers *of, TpdfValue *allowed) { tpdf_value_set(of, 1, allowed); }
+static inline void tpdf_players_set_barred(TpdfPlayers *of, TpdfValue *barred) { tpdf_value_set(of, 2, barred); }
+
+/* ---- media::Rendition.
+ * A medium with how and where it is to be played, or a choice of several (13.2.3). */
+
+/* Its object, where it is one of its own. */
+static inline const TpdfObjRef *tpdf_rendition_reference(const TpdfRendition *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/N`: its name, for a person and among the document's own (`Document::renditions`). */
+static inline const char *tpdf_rendition_name(const TpdfRendition *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* `/C`: what has to hold of its host for it to be played. */
+static inline const TpdfCriteria *tpdf_rendition_criteria(const TpdfRendition *of) { return tpdf_value_at(of, 2); }
+
+/* What it is. */
+static inline const TpdfRenditionKind *tpdf_rendition_kind(const TpdfRendition *of) { return tpdf_value_at(of, 3); }
+
+/* Why it is not to be played whatever its host has (13.2.2), the first reason there is. `None` leaves that to the host. A choice says it of itself alone, and each rendition in it of its own. */
+static inline const TpdfNonViable *tpdf_rendition_non_viable(const TpdfRendition *of) { const TpdfValue *found = tpdf_value_at(of, 4); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* Whether something that it or a rendition in it states was left unread, for what may be copied or for how deep it lies. */
+static inline int tpdf_rendition_incomplete(const TpdfRendition *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 5)); }
+static inline void tpdf_rendition_set_reference(TpdfRendition *of, TpdfObjRef *reference) { tpdf_value_set(of, 0, reference); }
+static inline void tpdf_rendition_set_name(TpdfRendition *of, const char *name) { tpdf_value_set(of, 1, (name ? tpdf_value_new_text(name, strlen(name)) : NULL)); }
+static inline void tpdf_rendition_set_criteria(TpdfRendition *of, TpdfCriteria *criteria) { tpdf_value_set(of, 2, criteria); }
+static inline void tpdf_rendition_set_kind(TpdfRendition *of, TpdfRenditionKind *kind) { tpdf_value_set(of, 3, kind); }
+static inline void tpdf_rendition_set_non_viable(TpdfRendition *of, TpdfNonViable *non_viable) { tpdf_value_set(of, 4, non_viable); }
+static inline void tpdf_rendition_set_incomplete(TpdfRendition *of, int incomplete) { tpdf_value_set(of, 5, tpdf_value_new_bool(incomplete)); }
+
+/* ---- media::RenditionKind.
+ * What a rendition is (Table 266's `/S`). */
+
+typedef enum TpdfRenditionKindKind {
+  /* `/MR`: a medium. */
+  TPDF_RENDITION_KIND_MEDIA = 0,
+  /* `/SR`: a choice of several, the one to be preferred first (`/R`). */
+  TPDF_RENDITION_KIND_SELECTOR = 1,
+  /* Anything else, which `NonViable::Kind` names. */
+  TPDF_RENDITION_KIND_UNKNOWN = 2,
+} TpdfRenditionKindKind;
+
+static inline TpdfRenditionKindKind tpdf_rendition_kind_kind(const TpdfRenditionKind *of) { return (TpdfRenditionKindKind)tpdf_value_arm(of); }
+
+/* `/MR`: a medium. */
+static inline const TpdfMediaRendition *tpdf_rendition_kind_media_value(const TpdfRenditionKind *of) { return (tpdf_value_arm(of) == TPDF_RENDITION_KIND_MEDIA ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfRenditionKind *tpdf_rendition_kind_new_media(TpdfMediaRendition *value) {
+  TpdfRenditionKind *of = tpdf_value_new_record(1110, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* `/SR`: a choice of several, the one to be preferred first (`/R`). */
+static inline const TpdfValue *tpdf_rendition_kind_selector_value(const TpdfRenditionKind *of) { return (tpdf_value_arm(of) == TPDF_RENDITION_KIND_SELECTOR ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfRenditionKind *tpdf_rendition_kind_new_selector(TpdfValue *value) {
+  TpdfRenditionKind *of = tpdf_value_new_record(1110, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfRenditionKind *tpdf_rendition_kind_new_unknown(void) {
+  TpdfRenditionKind *of = tpdf_value_new_record(1110, 2);
+  return of;
+}
+
+/* ---- media::Resizing.
+ * Whether a person may make a floating window larger and smaller (Table 284's `/R`). */
+
+typedef enum TpdfResizingKind {
+  /* 0: no. */
+  TPDF_RESIZING_NONE = 0,
+  /* 1: where it keeps its shape. */
+  TPDF_RESIZING_KEEPING_SHAPE = 1,
+  /* 2: as they like. */
+  TPDF_RESIZING_FREE = 2,
+} TpdfResizingKind;
+
+/* ---- media::RichMediaActivation.
+ * When rich media are played, and how (Table 335). */
+
+/* `/Condition`: what begins it. */
+static inline int tpdf_rich_media_activation_activated(const TpdfRichMediaActivation *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* `/Configuration`: the one it begins with, the first where none is stated, and `None` where there is none (`RichMedia::configuration`). */
+static inline const TpdfChosenConfiguration *tpdf_rich_media_activation_configuration(const TpdfRichMediaActivation *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/View`: the view it begins with, the first where none is stated, and `None` where there is none (`RichMedia::view`). */
+static inline const TpdfChosenView *tpdf_rich_media_activation_view(const TpdfRichMediaActivation *of) { const TpdfValue *found = tpdf_value_at(of, 2); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/Animation`: how the motions of a 3D artwork are played. */
+static inline const TpdfAnimationStyle *tpdf_rich_media_activation_animation(const TpdfRichMediaActivation *of) { return tpdf_value_at(of, 3); }
+
+/* `/Style` and `/Window` of `/Presentation`: the window it is shown in, apart from the page, or `None` where it is shown in its place on it. */
+static inline const TpdfWindow *tpdf_rich_media_activation_window(const TpdfRichMediaActivation *of) { const TpdfValue *found = tpdf_value_at(of, 4); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/Transparent` of `/Presentation`: whether the page is seen behind it. */
+static inline int tpdf_rich_media_activation_transparent(const TpdfRichMediaActivation *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 5)); }
+
+/* `/NavigationPane`: whether the tree of a 3D artwork's models and views is shown. */
+static inline int tpdf_rich_media_activation_navigation(const TpdfRichMediaActivation *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 6)); }
+
+/* `/Toolbar`: whether a toolbar is shown. */
+static inline int tpdf_rich_media_activation_toolbar(const TpdfRichMediaActivation *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 7)); }
+
+/* `/PassContextClick`: whether a click of the other button is its own, and not the reader's. */
+static inline int tpdf_rich_media_activation_passes_context_click(const TpdfRichMediaActivation *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 8)); }
+
+/* `/Scripts`: the files of the scripts that are run when a 3D artwork among it is brought to life. Nothing here runs them. */
+static inline const TpdfValue *tpdf_rich_media_activation_scripts(const TpdfRichMediaActivation *of) { return tpdf_value_at(of, 9); }
+
+/* ---- media::RichMediaAsset.
+ * A file that rich media have (Table 341's `/Assets`). */
+
+/* The name by which another of the files may ask for it. */
+static inline const char *tpdf_rich_media_asset_name(const TpdfRichMediaAsset *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The file. */
+static inline const TpdfMediaFile *tpdf_rich_media_asset_file(const TpdfRichMediaAsset *of) { return tpdf_value_at(of, 1); }
+
+/* ---- media::RichMediaBinding.
+ * Where a Flash movie is seen beside a 3D artwork (`/Binding`). */
+
+typedef enum TpdfRichMediaBindingKind {
+  /* `/None`: it is not beside one. */
+  TPDF_RICH_MEDIA_BINDING_NONE = 0,
+  /* `/Foreground`: before it. */
+  TPDF_RICH_MEDIA_BINDING_FOREGROUND = 1,
+  /* `/Background`: behind it. */
+  TPDF_RICH_MEDIA_BINDING_BACKGROUND = 2,
+  /* `/Material`: on the material of it that `/BindingMaterial` names. */
+  TPDF_RICH_MEDIA_BINDING_MATERIAL = 3,
+} TpdfRichMediaBindingKind;
+
+static inline TpdfRichMediaBindingKind tpdf_rich_media_binding_kind(const TpdfRichMediaBinding *of) { return (TpdfRichMediaBindingKind)tpdf_value_arm(of); }
+
+static inline TpdfRichMediaBinding *tpdf_rich_media_binding_new_none(void) {
+  TpdfRichMediaBinding *of = tpdf_value_new_record(1115, 0);
+  return of;
+}
+
+static inline TpdfRichMediaBinding *tpdf_rich_media_binding_new_foreground(void) {
+  TpdfRichMediaBinding *of = tpdf_value_new_record(1115, 1);
+  return of;
+}
+
+static inline TpdfRichMediaBinding *tpdf_rich_media_binding_new_background(void) {
+  TpdfRichMediaBinding *of = tpdf_value_new_record(1115, 2);
+  return of;
+}
+
+/* `/Material`: on the material of it that `/BindingMaterial` names. */
+static inline const char *tpdf_rich_media_binding_material_value(const TpdfRichMediaBinding *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RICH_MEDIA_BINDING_MATERIAL ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfRichMediaBinding *tpdf_rich_media_binding_new_material(const char *value) {
+  TpdfRichMediaBinding *of = tpdf_value_new_record(1115, 3);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* ---- media::RichMediaConfiguration.
+ * Files that are played together (Table 342). */
+
+/* The configuration, where it is an object of its own. */
+static inline const TpdfObjRef *tpdf_rich_media_configuration_reference(const TpdfRichMediaConfiguration *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/Subtype`: what most of it is, or `None` where it is what its instances are. */
+static inline const TpdfRichMediaKind *tpdf_rich_media_configuration_kind(const TpdfRichMediaConfiguration *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/Name`: what a person chooses it by. */
+static inline const char *tpdf_rich_media_configuration_name(const TpdfRichMediaConfiguration *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* `/Instances`: the files. */
+static inline const TpdfValue *tpdf_rich_media_configuration_instances(const TpdfRichMediaConfiguration *of) { return tpdf_value_at(of, 3); }
+
+/* ---- media::RichMediaInstance.
+ * A file as it is played in a configuration (Table 343). */
+
+/* The instance, where it is an object of its own, by which `Action::RichMediaExecute` names it. */
+static inline const TpdfObjRef *tpdf_rich_media_instance_reference(const TpdfRichMediaInstance *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/Subtype`: what it is. */
+static inline const TpdfRichMediaKind *tpdf_rich_media_instance_kind(const TpdfRichMediaInstance *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/Asset`: the file. It is one of `RichMedia::assets` where both have the same `MediaFile::specification`, and it need not be. */
+static inline const TpdfMediaFile *tpdf_rich_media_instance_asset(const TpdfRichMediaInstance *of) { const TpdfValue *found = tpdf_value_at(of, 2); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/Params`, which PDF 2.0 has no longer: what a Flash movie is given. */
+static inline const TpdfRichMediaParameters *tpdf_rich_media_instance_parameters(const TpdfRichMediaInstance *of) { const TpdfValue *found = tpdf_value_at(of, 3); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* ---- media::RichMediaKind.
+ * What rich media are (Tables 342 and 343's `/Subtype`). */
+
+typedef enum TpdfRichMediaKindKind {
+  /* `/3D`: a 3D artwork. */
+  TPDF_RICH_MEDIA_KIND_ARTWORK = 0,
+  /* `/Sound`. */
+  TPDF_RICH_MEDIA_KIND_SOUND = 1,
+  /* `/Video`. */
+  TPDF_RICH_MEDIA_KIND_VIDEO = 2,
+  /* `/Flash`: a Flash movie, which PDF 2.0 has no longer. It is often the player of a video that its `RichMediaParameters::variables` name. */
+  TPDF_RICH_MEDIA_KIND_FLASH = 3,
+  /* Any other name. */
+  TPDF_RICH_MEDIA_KIND_OTHER = 4,
+} TpdfRichMediaKindKind;
+
+static inline TpdfRichMediaKindKind tpdf_rich_media_kind_kind(const TpdfRichMediaKind *of) { return (TpdfRichMediaKindKind)tpdf_value_arm(of); }
+
+static inline TpdfRichMediaKind *tpdf_rich_media_kind_new_artwork(void) {
+  TpdfRichMediaKind *of = tpdf_value_new_record(1118, 0);
+  return of;
+}
+
+static inline TpdfRichMediaKind *tpdf_rich_media_kind_new_sound(void) {
+  TpdfRichMediaKind *of = tpdf_value_new_record(1118, 1);
+  return of;
+}
+
+static inline TpdfRichMediaKind *tpdf_rich_media_kind_new_video(void) {
+  TpdfRichMediaKind *of = tpdf_value_new_record(1118, 2);
+  return of;
+}
+
+static inline TpdfRichMediaKind *tpdf_rich_media_kind_new_flash(void) {
+  TpdfRichMediaKind *of = tpdf_value_new_record(1118, 3);
+  return of;
+}
+
+/* Any other name. */
+static inline const char *tpdf_rich_media_kind_other_value(const TpdfRichMediaKind *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RICH_MEDIA_KIND_OTHER ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfRichMediaKind *tpdf_rich_media_kind_new_other(const char *value) {
+  TpdfRichMediaKind *of = tpdf_value_new_record(1118, 4);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* ---- media::RichMediaParameters.
+ * What a Flash movie is given (Adobe's supplement to ISO 32000-1, extension level 3). */
+
+/* `/FlashVars`: names with their values. */
+static inline const TpdfTextOrStream *tpdf_rich_media_parameters_variables(const TpdfRichMediaParameters *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/Binding`: where it is seen beside a 3D artwork. */
+static inline const TpdfRichMediaBinding *tpdf_rich_media_parameters_binding(const TpdfRichMediaParameters *of) { return tpdf_value_at(of, 1); }
+
+/* `/CuePoints`: what happens at times of a video. */
+static inline const TpdfValue *tpdf_rich_media_parameters_cue_points(const TpdfRichMediaParameters *of) { return tpdf_value_at(of, 2); }
+
+/* `/Settings`: how it was set up where the document was made. */
+static inline const TpdfTextOrStream *tpdf_rich_media_parameters_settings(const TpdfRichMediaParameters *of) { const TpdfValue *found = tpdf_value_at(of, 3); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* ---- media::RichMediaView.
+ * A view of a 3D artwork among rich media (13.6.4 and Table 344). */
+
+/* What any view has. */
+static inline const TpdfThreeDView *tpdf_rich_media_view_view(const TpdfRichMediaView *of) { return tpdf_value_at(of, 0); }
+
+/* `/Snapshot`: an image XObject of what is seen from it. */
+static inline const TpdfObjRef *tpdf_rich_media_view_snapshot(const TpdfRichMediaView *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/Params`: how instances stand in it (Table 345). */
+static inline const TpdfValue *tpdf_rich_media_view_states(const TpdfRichMediaView *of) { return tpdf_value_at(of, 2); }
+
+/* ---- media::Screen.
+ * A screen annotation (12.5.6.18 Table 187): a part of a page that media play on. */
+
+/* `/T`: its title. */
+static inline const char *tpdf_screen_title(const TpdfScreen *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* What it sets off, and when: what its `/A` says and then what its `/AA` does, in the order of Table 194. */
+static inline const TpdfValue *tpdf_screen_actions(const TpdfScreen *of) { return tpdf_value_at(of, 1); }
+
+/* ---- media::ScreenParameters.
+ * Where a medium is to be played (13.2.6 Tables 282 and 283). */
+
+/* `/W`: in what. */
+static inline const TpdfAskedWindow *tpdf_screen_parameters_window(const TpdfScreenParameters *of) { return tpdf_value_at(of, 0); }
+
+/* `/B`: over which red, green and blue, each from nought to one, where it does not cover the rectangle it plays in; `None` leaves that to the host. */
+static inline const TpdfAskedColour *tpdf_screen_parameters_background(const TpdfScreenParameters *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/O`: how opaque that is. */
+static inline const TpdfAskedPart *tpdf_screen_parameters_opacity(const TpdfScreenParameters *of) { return tpdf_value_at(of, 2); }
+
+/* `/M`: on which monitor a window of its own is. */
+static inline const TpdfAskedMonitor *tpdf_screen_parameters_monitor(const TpdfScreenParameters *of) { return tpdf_value_at(of, 3); }
+
+/* `/F`: how that window is where it is `PlayWindow::Floating`, and `None` where it is not. */
+static inline const TpdfFloatingWindow *tpdf_screen_parameters_floating(const TpdfScreenParameters *of) { const TpdfValue *found = tpdf_value_at(of, 4); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+static inline void tpdf_screen_parameters_set_window(TpdfScreenParameters *of, TpdfAskedWindow *window) { tpdf_value_set(of, 0, window); }
+static inline void tpdf_screen_parameters_set_background(TpdfScreenParameters *of, TpdfAskedColour *background) { tpdf_value_set(of, 1, background); }
+static inline void tpdf_screen_parameters_set_opacity(TpdfScreenParameters *of, TpdfAskedPart *opacity) { tpdf_value_set(of, 2, opacity); }
+static inline void tpdf_screen_parameters_set_monitor(TpdfScreenParameters *of, TpdfAskedMonitor *monitor) { tpdf_value_set(of, 3, monitor); }
+static inline void tpdf_screen_parameters_set_floating(TpdfScreenParameters *of, TpdfFloatingWindow *floating) { tpdf_value_set(of, 4, floating); }
+
+/* ---- media::Software.
+ * Software as a host knows it: what `SoftwareIdentifier::matches` is asked of. */
+
+/* Its name, `ADBE_Acrobat` for one (Annex E). */
+static inline const char *tpdf_software_name(const TpdfSoftware *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* Its version, the greatest part first. */
+static inline const TpdfValue *tpdf_software_version(const TpdfSoftware *of) { return tpdf_value_at(of, 1); }
+
+/* The system it runs on, as SMIL 2.0's `systemOperatingSystem` calls it. */
+static inline const char *tpdf_software_system(const TpdfSoftware *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+static inline TpdfSoftware *tpdf_software_new(const char *name, TpdfValue *version, const char *system) {
+  TpdfSoftware *of = tpdf_value_new_record(1124, 0);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  tpdf_value_push(of, version);
+  tpdf_value_push(of, tpdf_value_new_text(system, strlen(system)));
+  return of;
+}
+static inline void tpdf_software_set_name(TpdfSoftware *of, const char *name) { tpdf_value_set(of, 0, tpdf_value_new_text(name, strlen(name))); }
+static inline void tpdf_software_set_version(TpdfSoftware *of, TpdfValue *version) { tpdf_value_set(of, 1, version); }
+static inline void tpdf_software_set_system(TpdfSoftware *of, const char *system) { tpdf_value_set(of, 2, tpdf_value_new_text(system, strlen(system))); }
+
+/* ---- media::SoftwareIdentifier.
+ * Some software, by its name, its versions and the systems it runs on (13.2.7.4 Table 292). */
+
+/* `/U`: the URI that names it. */
+static inline const char *tpdf_software_identifier_uri(const TpdfSoftwareIdentifier *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* `/L`: the version it begins with, the greatest part first. One that is empty is later than any other. */
+static inline const TpdfValue *tpdf_software_identifier_first(const TpdfSoftwareIdentifier *of) { return tpdf_value_at(of, 1); }
+
+/* `/LI`: whether that version is one of them. */
+static inline int tpdf_software_identifier_with_first(const TpdfSoftwareIdentifier *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 2)); }
+
+/* `/H`: the version it ends with. */
+static inline const TpdfValue *tpdf_software_identifier_last(const TpdfSoftwareIdentifier *of) { return tpdf_value_at(of, 3); }
+
+/* `/HI`: whether that version is one of them. */
+static inline int tpdf_software_identifier_with_last(const TpdfSoftwareIdentifier *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 4)); }
+
+/* `/OS`: the systems, any where there are none here. */
+static inline const TpdfValue *tpdf_software_identifier_systems(const TpdfSoftwareIdentifier *of) { return tpdf_value_at(of, 5); }
+static inline void tpdf_software_identifier_set_uri(TpdfSoftwareIdentifier *of, const char *uri) { tpdf_value_set(of, 0, (uri ? tpdf_value_new_text(uri, strlen(uri)) : NULL)); }
+static inline void tpdf_software_identifier_set_first(TpdfSoftwareIdentifier *of, TpdfValue *first) { tpdf_value_set(of, 1, first); }
+static inline void tpdf_software_identifier_set_with_first(TpdfSoftwareIdentifier *of, int with_first) { tpdf_value_set(of, 2, tpdf_value_new_bool(with_first)); }
+static inline void tpdf_software_identifier_set_last(TpdfSoftwareIdentifier *of, TpdfValue *last) { tpdf_value_set(of, 3, last); }
+static inline void tpdf_software_identifier_set_with_last(TpdfSoftwareIdentifier *of, int with_last) { tpdf_value_set(of, 4, tpdf_value_new_bool(with_last)); }
+static inline void tpdf_software_identifier_set_systems(TpdfSoftwareIdentifier *of, TpdfValue *systems) { tpdf_value_set(of, 5, systems); }
+
+/* ---- media::Sound.
+ * A sound (13.3 Table 294): a stream of samples, or the name of a file that a sound is in. */
+
+/* The stream that is the sound. */
+static inline const TpdfObjRef *tpdf_sound_stream(const TpdfSound *of) { return tpdf_value_at(of, 0); }
+
+/* `/F`: the file that the sound is in, where it is in one of its own. That file says itself what it is (13.3), so that nothing below holds of it, and `Sound::file_data` asks a host for it. */
+static inline const TpdfMediaFile *tpdf_sound_file(const TpdfSound *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/R`: how many samples of each channel there are to a second. The table has it stated always, and `None` is where it is not. */
+static inline int tpdf_sound_rate(const TpdfSound *of, double *out) { const TpdfValue *found = tpdf_value_at(of, 2); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+/* `/C`: how many channels there are. */
+static inline int64_t tpdf_sound_channels(const TpdfSound *of) { return (int64_t)tpdf_value_int(tpdf_value_at(of, 3)); }
+
+/* `/B`: how many bits a sample has in the stream. One of `/muLaw` and of `/ALaw` has eight, whatever this says. */
+static inline int64_t tpdf_sound_bits(const TpdfSound *of) { return (int64_t)tpdf_value_int(tpdf_value_at(of, 4)); }
+
+/* `/E`: how a sample is written. */
+static inline const TpdfSoundEncoding *tpdf_sound_encoding(const TpdfSound *of) { return tpdf_value_at(of, 5); }
+
+/* `/CO`: what the samples are compressed by, apart from the filters of their stream. No name for that has a meaning that all readers know. */
+static inline const char *tpdf_sound_compression(const TpdfSound *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 6), len); }
+static inline void tpdf_sound_set_stream(TpdfSound *of, TpdfObjRef *stream) { tpdf_value_set(of, 0, stream); }
+static inline void tpdf_sound_set_file(TpdfSound *of, TpdfMediaFile *file) { tpdf_value_set(of, 1, file); }
+static inline void tpdf_sound_set_rate(TpdfSound *of, int has_rate, double rate) { tpdf_value_set(of, 2, (has_rate ? tpdf_value_new_real(rate) : NULL)); }
+static inline void tpdf_sound_set_channels(TpdfSound *of, int64_t channels) { tpdf_value_set(of, 3, tpdf_value_new_int(channels)); }
+static inline void tpdf_sound_set_bits(TpdfSound *of, int64_t bits) { tpdf_value_set(of, 4, tpdf_value_new_int(bits)); }
+static inline void tpdf_sound_set_encoding(TpdfSound *of, TpdfSoundEncoding *encoding) { tpdf_value_set(of, 5, encoding); }
+static inline void tpdf_sound_set_compression(TpdfSound *of, const char *compression) { tpdf_value_set(of, 6, (compression ? tpdf_value_new_text(compression, strlen(compression)) : NULL)); }
+
+/* ---- media::SoundEncoding.
+ * How the samples of a sound are written (Table 294's `/E`). */
+
+typedef enum TpdfSoundEncodingKind {
+  /* `/Raw`: from nought up, silence in the middle. */
+  TPDF_SOUND_ENCODING_RAW = 0,
+  /* `/Signed`: in two's complement, silence at nought. */
+  TPDF_SOUND_ENCODING_SIGNED = 1,
+  /* `/muLaw`: in the μ-law of ITU-T G.711. */
+  TPDF_SOUND_ENCODING_MU_LAW = 2,
+  /* `/ALaw`: in its A-law. */
+  TPDF_SOUND_ENCODING_A_LAW = 3,
+  /* Any other name. */
+  TPDF_SOUND_ENCODING_OTHER = 4,
+} TpdfSoundEncodingKind;
+
+static inline TpdfSoundEncodingKind tpdf_sound_encoding_kind(const TpdfSoundEncoding *of) { return (TpdfSoundEncodingKind)tpdf_value_arm(of); }
+
+static inline TpdfSoundEncoding *tpdf_sound_encoding_new_raw(void) {
+  TpdfSoundEncoding *of = tpdf_value_new_record(1127, 0);
+  return of;
+}
+
+static inline TpdfSoundEncoding *tpdf_sound_encoding_new_signed(void) {
+  TpdfSoundEncoding *of = tpdf_value_new_record(1127, 1);
+  return of;
+}
+
+static inline TpdfSoundEncoding *tpdf_sound_encoding_new_mu_law(void) {
+  TpdfSoundEncoding *of = tpdf_value_new_record(1127, 2);
+  return of;
+}
+
+static inline TpdfSoundEncoding *tpdf_sound_encoding_new_a_law(void) {
+  TpdfSoundEncoding *of = tpdf_value_new_record(1127, 3);
+  return of;
+}
+
+/* Any other name. */
+static inline const char *tpdf_sound_encoding_other_value(const TpdfSoundEncoding *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_SOUND_ENCODING_OTHER ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfSoundEncoding *tpdf_sound_encoding_new_other(const char *value) {
+  TpdfSoundEncoding *of = tpdf_value_new_record(1127, 4);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* ---- media::SoundError.
+ * Why the samples of a sound, or the file of one, are not to be had. */
+
+typedef enum TpdfSoundErrorKind {
+  /* It is in a file of its own (`Sound::file`), which says itself how its samples are written. */
+  TPDF_SOUND_ERROR_EXTERNAL = 0,
+  /* It is in the document, and no other file has it. */
+  TPDF_SOUND_ERROR_INTERNAL = 1,
+  /* Its samples are compressed by something that no table has: its name. */
+  TPDF_SOUND_ERROR_COMPRESSED = 2,
+  /* Its samples are written in no way that a table has: its name. */
+  TPDF_SOUND_ERROR_ENCODING = 3,
+  /* No sample has so many bits as it says that its samples have: from 1 to 32 are read. */
+  TPDF_SOUND_ERROR_BITS = 4,
+  /* No sound has so many channels, or no WAVE file has. */
+  TPDF_SOUND_ERROR_CHANNELS = 5,
+  /* It does not say how many samples there are to a second, or it says what no WAVE file does. */
+  TPDF_SOUND_ERROR_RATE = 6,
+  /* Its stream does not decode. */
+  TPDF_SOUND_ERROR_UNREADABLE = 7,
+  /* The WAVE file would be longer than the longest stream that is decoded (`limits::MAX_DECODED_STREAM`). */
+  TPDF_SOUND_ERROR_TOO_LONG = 8,
+  /* The file it is in is not to be had. */
+  TPDF_SOUND_ERROR_FILE = 9,
+} TpdfSoundErrorKind;
+
+static inline TpdfSoundErrorKind tpdf_sound_error_kind(const TpdfSoundError *of) { return (TpdfSoundErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfSoundError *tpdf_sound_error_new_external(void) {
+  TpdfSoundError *of = tpdf_value_new_record(1128, 0);
+  return of;
+}
+
+static inline TpdfSoundError *tpdf_sound_error_new_internal(void) {
+  TpdfSoundError *of = tpdf_value_new_record(1128, 1);
+  return of;
+}
+
+/* Its samples are compressed by something that no table has: its name. */
+static inline const char *tpdf_sound_error_compressed_value(const TpdfSoundError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_SOUND_ERROR_COMPRESSED ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfSoundError *tpdf_sound_error_new_compressed(const char *value) {
+  TpdfSoundError *of = tpdf_value_new_record(1128, 2);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* Its samples are written in no way that a table has: its name. */
+static inline const char *tpdf_sound_error_encoding_value(const TpdfSoundError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_SOUND_ERROR_ENCODING ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfSoundError *tpdf_sound_error_new_encoding(const char *value) {
+  TpdfSoundError *of = tpdf_value_new_record(1128, 3);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* No sample has so many bits as it says that its samples have: from 1 to 32 are read. */
+static inline int64_t tpdf_sound_error_bits_value(const TpdfSoundError *of) { return (int64_t)tpdf_value_int((tpdf_value_arm(of) == TPDF_SOUND_ERROR_BITS ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfSoundError *tpdf_sound_error_new_bits(int64_t value) {
+  TpdfSoundError *of = tpdf_value_new_record(1128, 4);
+  tpdf_value_push(of, tpdf_value_new_int(value));
+  return of;
+}
+
+/* No sound has so many channels, or no WAVE file has. */
+static inline int64_t tpdf_sound_error_channels_value(const TpdfSoundError *of) { return (int64_t)tpdf_value_int((tpdf_value_arm(of) == TPDF_SOUND_ERROR_CHANNELS ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfSoundError *tpdf_sound_error_new_channels(int64_t value) {
+  TpdfSoundError *of = tpdf_value_new_record(1128, 5);
+  tpdf_value_push(of, tpdf_value_new_int(value));
+  return of;
+}
+
+static inline TpdfSoundError *tpdf_sound_error_new_rate(void) {
+  TpdfSoundError *of = tpdf_value_new_record(1128, 6);
+  return of;
+}
+
+static inline TpdfSoundError *tpdf_sound_error_new_unreadable(void) {
+  TpdfSoundError *of = tpdf_value_new_record(1128, 7);
+  return of;
+}
+
+static inline TpdfSoundError *tpdf_sound_error_new_too_long(void) {
+  TpdfSoundError *of = tpdf_value_new_record(1128, 8);
+  return of;
+}
+
+/* The file it is in is not to be had. */
+static inline const TpdfExternalRefusal *tpdf_sound_error_file_value(const TpdfSoundError *of) { return (tpdf_value_arm(of) == TPDF_SOUND_ERROR_FILE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfSoundError *tpdf_sound_error_new_file(TpdfExternalRefusal *value) {
+  TpdfSoundError *of = tpdf_value_new_record(1128, 9);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- media::TemporaryFiles.
+ * When a host may write a medium into a file of its own to play it (Table 275's `/TF`). */
+
+typedef enum TpdfTemporaryFilesKind {
+  /* `(TEMPNEVER)`: never, which is so where nothing is said or nothing that is known. */
+  TPDF_TEMPORARY_FILES_NEVER = 0,
+  /* `(TEMPEXTRACT)`: where the document's content may be extracted. */
+  TPDF_TEMPORARY_FILES_EXTRACTION = 1,
+  /* `(TEMPACCESS)`: where it may be, if for accessibility alone. */
+  TPDF_TEMPORARY_FILES_ACCESSIBILITY = 2,
+  /* `(TEMPALWAYS)`: always. */
+  TPDF_TEMPORARY_FILES_ALWAYS = 3,
+} TpdfTemporaryFilesKind;
+
+/* ---- media::TextOrStream.
+ * A text, or the stream that has it. */
+
+typedef enum TpdfTextOrStreamKind {
+  /* The text. */
+  TPDF_TEXT_OR_STREAM_TEXT = 0,
+  /* The stream, which is not decoded. */
+  TPDF_TEXT_OR_STREAM_STREAM = 1,
+} TpdfTextOrStreamKind;
+
+static inline TpdfTextOrStreamKind tpdf_text_or_stream_kind(const TpdfTextOrStream *of) { return (TpdfTextOrStreamKind)tpdf_value_arm(of); }
+
+/* The text. */
+static inline const char *tpdf_text_or_stream_text_value(const TpdfTextOrStream *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_TEXT_OR_STREAM_TEXT ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfTextOrStream *tpdf_text_or_stream_new_text(const char *value) {
+  TpdfTextOrStream *of = tpdf_value_new_record(1130, 0);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* The stream, which is not decoded. */
+static inline const TpdfObjRef *tpdf_text_or_stream_stream_value(const TpdfTextOrStream *of) { return (tpdf_value_arm(of) == TPDF_TEXT_OR_STREAM_STREAM ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfTextOrStream *tpdf_text_or_stream_new_stream(TpdfObjRef *value) {
+  TpdfTextOrStream *of = tpdf_value_new_record(1130, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- media::WindowAnchor.
+ * What a floating window is placed against (Table 284's `/RT`). */
+
+typedef enum TpdfWindowAnchorKind {
+  /* 0: the document's window. */
+  TPDF_WINDOW_ANCHOR_DOCUMENT = 0,
+  /* 1: the application's. */
+  TPDF_WINDOW_ANCHOR_APPLICATION = 1,
+  /* 2: all monitors as one. */
+  TPDF_WINDOW_ANCHOR_DESKTOP = 2,
+  /* 3: the monitor that `ScreenParameters::monitor` says. */
+  TPDF_WINDOW_ANCHOR_MONITOR = 3,
+} TpdfWindowAnchorKind;
+
+/* ---- media::WindowPosition.
+ * Where a floating window is against its `WindowAnchor` (Table 284's `/P`). */
+
+typedef enum TpdfWindowPositionKind {
+  /* 0. */
+  TPDF_WINDOW_POSITION_UPPER_LEFT = 0,
+  /* 1. */
+  TPDF_WINDOW_POSITION_UPPER_CENTRE = 1,
+  /* 2. */
+  TPDF_WINDOW_POSITION_UPPER_RIGHT = 2,
+  /* 3. */
+  TPDF_WINDOW_POSITION_CENTRE_LEFT = 3,
+  /* 4. */
+  TPDF_WINDOW_POSITION_CENTRE = 4,
+  /* 5. */
+  TPDF_WINDOW_POSITION_CENTRE_RIGHT = 5,
+  /* 6. */
+  TPDF_WINDOW_POSITION_LOWER_LEFT = 6,
+  /* 7. */
+  TPDF_WINDOW_POSITION_LOWER_CENTRE = 7,
+  /* 8. */
+  TPDF_WINDOW_POSITION_LOWER_RIGHT = 8,
+} TpdfWindowPositionKind;
+
+/* ---- outline_text::OutlineOptions.
+ * How text is converted (`apply`). */
+
+/* Faces for the text whose font the document does not embed, as `crate::OpenOptions::fonts` gives them to a document that is opened. Text that no face is found for stays text (`WhyLeft::NoOutline`). */
+static inline const TpdfValue *tpdf_outline_options_fonts(const TpdfOutlineOptions *of) { return tpdf_value_at(of, 0); }
+
+/* Whether those glyphs are fitted to the font they stand for, as `crate::OpenOptions::metric_matching` has a render draw them. */
+static inline int tpdf_outline_options_metric_matching(const TpdfOutlineOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfOutlineOptions *tpdf_outline_options_new(TpdfValue *fonts, int metric_matching) {
+  TpdfOutlineOptions *of = tpdf_value_new_record(1133, 0);
+  tpdf_value_push(of, fonts);
+  tpdf_value_push(of, tpdf_value_new_bool(metric_matching));
+  return of;
+}
+static inline void tpdf_outline_options_set_fonts(TpdfOutlineOptions *of, TpdfValue *fonts) { tpdf_value_set(of, 0, fonts); }
+static inline void tpdf_outline_options_set_metric_matching(TpdfOutlineOptions *of, int metric_matching) { tpdf_value_set(of, 1, tpdf_value_new_bool(metric_matching)); }
+
+/* ---- outline_text::OutlineReport.
+ * What a conversion did. */
+
+/* The objects written: each content stream that changed, or the copy made of one that is drawn in more ways than one; and each page and each resource dictionary that names something else than it did. */
+static inline const TpdfValue *tpdf_outline_report_written(const TpdfOutlineReport *of) { return tpdf_value_at(of, 0); }
+
+/* How many glyphs are drawn as their outlines now, or by the operators of their procedures where the font is a Type 3 font; those of a stream that is drawn more than once counted once. */
+static inline uint64_t tpdf_outline_report_outlined(const TpdfOutlineReport *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* How many glyphs are gone that were shown and painted nothing: those of the invisible rendering mode, as a scanned page's text layer has them. */
+static inline uint64_t tpdf_outline_report_dropped(const TpdfOutlineReport *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* The text that stays text. */
+static inline const TpdfValue *tpdf_outline_report_left(const TpdfOutlineReport *of) { return tpdf_value_at(of, 3); }
+
+static inline TpdfOutlineReport *tpdf_outline_report_new(TpdfValue *written, uint64_t outlined, uint64_t dropped, TpdfValue *left) {
+  TpdfOutlineReport *of = tpdf_value_new_record(1134, 0);
+  tpdf_value_push(of, written);
+  tpdf_value_push(of, tpdf_value_new_uint(outlined));
+  tpdf_value_push(of, tpdf_value_new_uint(dropped));
+  tpdf_value_push(of, left);
+  return of;
+}
+static inline void tpdf_outline_report_set_written(TpdfOutlineReport *of, TpdfValue *written) { tpdf_value_set(of, 0, written); }
+static inline void tpdf_outline_report_set_outlined(TpdfOutlineReport *of, uint64_t outlined) { tpdf_value_set(of, 1, tpdf_value_new_uint(outlined)); }
+static inline void tpdf_outline_report_set_dropped(TpdfOutlineReport *of, uint64_t dropped) { tpdf_value_set(of, 2, tpdf_value_new_uint(dropped)); }
+static inline void tpdf_outline_report_set_left(TpdfOutlineReport *of, TpdfValue *left) { tpdf_value_set(of, 3, left); }
+
+/* ---- outline_text::TextLeft.
+ * Text that a conversion left as it was. */
+
+/* The page or the content stream it is in. */
+static inline const TpdfObjRef *tpdf_text_left_within(const TpdfTextLeft *of) { return tpdf_value_at(of, 0); }
+
+/* Why it stays. */
+static inline int tpdf_text_left_why(const TpdfTextLeft *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+
+static inline TpdfTextLeft *tpdf_text_left_new(TpdfObjRef *within, int why) {
+  TpdfTextLeft *of = tpdf_value_new_record(1135, 0);
+  tpdf_value_push(of, within);
+  tpdf_value_push(of, tpdf_value_new_arm(1136, (uint16_t)why));
+  return of;
+}
+static inline void tpdf_text_left_set_within(TpdfTextLeft *of, TpdfObjRef *within) { tpdf_value_set(of, 0, within); }
+static inline void tpdf_text_left_set_why(TpdfTextLeft *of, int why) { tpdf_value_set(of, 1, tpdf_value_new_arm(1136, (uint16_t)why)); }
+
+/* ---- outline_text::WhyLeft.
+ * Why text stays text. */
+
+typedef enum TpdfOutlineTextWhyLeftKind {
+  /* A glyph of it has no outline: its font has no program and no face stands in for it, or the program draws the glyph with something else. Or it is a procedure of a Type 3 font that is not run: it does not decode, or stands deeper in other streams than any is run. */
+  TPDF_OUTLINE_TEXT_WHY_LEFT_NO_OUTLINE = 0,
+  /* Its rendering mode adds it to the clipping path in a way that no path written at the `ET` repeats: it is shown at another flatness than is in force there, or that is under a transformation matrix without an inverse. */
+  TPDF_OUTLINE_TEXT_WHY_LEFT_CLIPS = 1,
+  /* It lets through what is under it, and its glyphs overlap in a way no paths of their own repeat, or something else is painted among them: a text object is painted as one (9.3.8). */
+  TPDF_OUTLINE_TEXT_WHY_LEFT_OVERLAPS = 2,
+  /* It is shown while a path is under construction, which another would end. */
+  TPDF_OUTLINE_TEXT_WHY_LEFT_IN_PATH = 3,
+  /* Something on the page goes on from where it ends: text that stays and is shown outside a text object, where the last one left the text matrix, or a path begun from the current point. */
+  TPDF_OUTLINE_TEXT_WHY_LEFT_FOLLOWS = 4,
+  /* A stream the page draws draws itself, which is drawn once (8.10): the procedure of a glyph that stays would draw it once more where what is around it is drawn by another stream. */
+  TPDF_OUTLINE_TEXT_WHY_LEFT_DRAWS_ITSELF = 5,
+  /* It is not read: a stream of the page does not decode, or it is shown with more operands than are read of an operator. */
+  TPDF_OUTLINE_TEXT_WHY_LEFT_UNREAD = 6,
+  /* The page or the stream, with what it draws, would come out larger than it may: `tinker_pdf_content::splice::MAX_REPLACED_BYTES` more in one stream, or `crate::content_filter::MAX_DRAWN_BYTES` in all. Or a stream has more text than places of it are told apart, `tinker_pdf_content::filter::MAX_PLACES`, four of them for each of its operators; or a text object asks for a path of more than `tinker_pdf_content::MAX_PATH_SEGMENTS`, or shows more glyphs at once than are held of one, which is a million. */
+  TPDF_OUTLINE_TEXT_WHY_LEFT_TOO_LARGE = 7,
+} TpdfOutlineTextWhyLeftKind;
+
+/* ---- pagination::Band.
+ * The texts of a header or a footer, which stand on one line: one at the left
+ * side of the page, one in its middle and one at its right side. An empty one
+ * is none. */
+
+/* The text at the left. */
+static inline const char *tpdf_pagination_band_left(const TpdfPaginationBand *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The text in the middle. */
+static inline const char *tpdf_pagination_band_center(const TpdfPaginationBand *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* The text at the right. */
+static inline const char *tpdf_pagination_band_right(const TpdfPaginationBand *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+static inline TpdfPaginationBand *tpdf_pagination_band_new(const char *left, const char *center, const char *right) {
+  TpdfPaginationBand *of = tpdf_value_new_record(1137, 0);
+  tpdf_value_push(of, tpdf_value_new_text(left, strlen(left)));
+  tpdf_value_push(of, tpdf_value_new_text(center, strlen(center)));
+  tpdf_value_push(of, tpdf_value_new_text(right, strlen(right)));
+  return of;
+}
+static inline void tpdf_pagination_band_set_left(TpdfPaginationBand *of, const char *left) { tpdf_value_set(of, 0, tpdf_value_new_text(left, strlen(left))); }
+static inline void tpdf_pagination_band_set_center(TpdfPaginationBand *of, const char *center) { tpdf_value_set(of, 1, tpdf_value_new_text(center, strlen(center))); }
+static inline void tpdf_pagination_band_set_right(TpdfPaginationBand *of, const char *right) { tpdf_value_set(of, 2, tpdf_value_new_text(right, strlen(right))); }
+
+/* ---- pagination::BatesCounter.
+ * The number a page is known by in a set of documents, whatever document it
+ * is in: every page has the number after the last one's. */
+
+/* What stands before the digits. */
+static inline const char *tpdf_bates_counter_prefix(const TpdfBatesCounter *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* What stands after them. */
+static inline const char *tpdf_bates_counter_suffix(const TpdfBatesCounter *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* How many digits there are at the least: a number with fewer has zeros before it. */
+static inline uint8_t tpdf_bates_counter_digits(const TpdfBatesCounter *of) { return (uint8_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* The number of the first page. */
+static inline uint64_t tpdf_bates_counter_start(const TpdfBatesCounter *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+static inline TpdfBatesCounter *tpdf_bates_counter_new(const char *prefix, const char *suffix, uint8_t digits, uint64_t start) {
+  TpdfBatesCounter *of = tpdf_value_new_record(1138, 0);
+  tpdf_value_push(of, tpdf_value_new_text(prefix, strlen(prefix)));
+  tpdf_value_push(of, tpdf_value_new_text(suffix, strlen(suffix)));
+  tpdf_value_push(of, tpdf_value_new_uint(digits));
+  tpdf_value_push(of, tpdf_value_new_uint(start));
+  return of;
+}
+static inline void tpdf_bates_counter_set_prefix(TpdfBatesCounter *of, const char *prefix) { tpdf_value_set(of, 0, tpdf_value_new_text(prefix, strlen(prefix))); }
+static inline void tpdf_bates_counter_set_suffix(TpdfBatesCounter *of, const char *suffix) { tpdf_value_set(of, 1, tpdf_value_new_text(suffix, strlen(suffix))); }
+static inline void tpdf_bates_counter_set_digits(TpdfBatesCounter *of, uint8_t digits) { tpdf_value_set(of, 2, tpdf_value_new_uint(digits)); }
+static inline void tpdf_bates_counter_set_start(TpdfBatesCounter *of, uint64_t start) { tpdf_value_set(of, 3, tpdf_value_new_uint(start)); }
+
+/* ---- pagination::HeaderFooter.
+ * What stands at the top and at the foot of a document's pages. */
+
+/* What stands at the top of each page. */
+static inline const TpdfPaginationBand *tpdf_header_footer_header(const TpdfHeaderFooter *of) { return tpdf_value_at(of, 0); }
+
+/* What stands at the foot of each page. */
+static inline const TpdfPaginationBand *tpdf_header_footer_footer(const TpdfHeaderFooter *of) { return tpdf_value_at(of, 1); }
+
+/* Which pages they are on, and what the tokens in them stand for. */
+static inline const TpdfTokens *tpdf_header_footer_tokens(const TpdfHeaderFooter *of) { return tpdf_value_at(of, 2); }
+
+/* How much of a page is left free around them, in points: at its left side, its bottom, its right side and its top. A header hangs from the top one, and a footer stands on the bottom one. */
+static inline const TpdfValue *tpdf_header_footer_margins(const TpdfHeaderFooter *of) { return tpdf_value_at(of, 3); }
+
+/* The colour of the text, as red, green and blue from zero to one: `None`, unless it is set, for black. */
+static inline const TpdfValue *tpdf_header_footer_color(const TpdfHeaderFooter *of) { const TpdfValue *found = tpdf_value_at(of, 4); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfHeaderFooter *tpdf_header_footer_new_value(TpdfPaginationBand *header, TpdfPaginationBand *footer, TpdfTokens *tokens, TpdfValue *margins, TpdfValue *color) {
+  TpdfHeaderFooter *of = tpdf_value_new_record(1139, 0);
+  tpdf_value_push(of, header);
+  tpdf_value_push(of, footer);
+  tpdf_value_push(of, tokens);
+  tpdf_value_push(of, margins);
+  tpdf_value_push(of, color);
+  return of;
+}
+static inline void tpdf_header_footer_set_header(TpdfHeaderFooter *of, TpdfPaginationBand *header) { tpdf_value_set(of, 0, header); }
+static inline void tpdf_header_footer_set_footer(TpdfHeaderFooter *of, TpdfPaginationBand *footer) { tpdf_value_set(of, 1, footer); }
+static inline void tpdf_header_footer_set_tokens(TpdfHeaderFooter *of, TpdfTokens *tokens) { tpdf_value_set(of, 2, tokens); }
+static inline void tpdf_header_footer_set_margins(TpdfHeaderFooter *of, TpdfValue *margins) { tpdf_value_set(of, 3, margins); }
+static inline void tpdf_header_footer_set_color(TpdfHeaderFooter *of, TpdfValue *color) { tpdf_value_set(of, 4, color); }
+
+/* ---- pagination::Paginated.
+ * What `HeaderFooter::add` put on a document's pages. */
+
+/* The pages that have it, by their places. */
+static inline const TpdfValue *tpdf_paginated_pages(const TpdfPaginated *of) { return tpdf_value_at(of, 0); }
+
+/* The pages whose margins leave no room for it, which have none. */
+static inline const TpdfValue *tpdf_paginated_without_room(const TpdfPaginated *of) { return tpdf_value_at(of, 1); }
+
+/* The characters no font of the style has a glyph for, each once: each is drawn as its font's `.notdef` glyph. */
+static inline const TpdfValue *tpdf_paginated_missing(const TpdfPaginated *of) { return tpdf_value_at(of, 2); }
+static inline void tpdf_paginated_set_pages(TpdfPaginated *of, TpdfValue *pages) { tpdf_value_set(of, 0, pages); }
+static inline void tpdf_paginated_set_without_room(TpdfPaginated *of, TpdfValue *without_room) { tpdf_value_set(of, 1, without_room); }
+static inline void tpdf_paginated_set_missing(TpdfPaginated *of, TpdfValue *missing) { tpdf_value_set(of, 2, missing); }
+
+/* ---- pagination::PaginationError.
+ * Why nothing was put on a document's pages, and nothing of it was changed. */
+
+typedef enum TpdfPaginationErrorKind {
+  /* A token in one of the texts stands for nothing. */
+  TPDF_PAGINATION_ERROR_TOKEN = 0,
+  /* None of the texts of a Bates numbering has the token `{bates}`. */
+  TPDF_PAGINATION_ERROR_NO_NUMBER = 1,
+  /* The style's size or its leading is none text can be set with, or a document cannot embed one of its fonts. */
+  TPDF_PAGINATION_ERROR_STYLE = 2,
+  /* The document claims to be PDF/A, and what was to be drawn is not allowed in one: what the builder refused. */
+  TPDF_PAGINATION_ERROR_REFUSED = 3,
+  /* The document as the editor has it could not be read. */
+  TPDF_PAGINATION_ERROR_UNREADABLE = 4,
+  /* A page could not be drawn on. */
+  TPDF_PAGINATION_ERROR_PAGE = 5,
+} TpdfPaginationErrorKind;
+
+static inline TpdfPaginationErrorKind tpdf_pagination_error_kind(const TpdfPaginationError *of) { return (TpdfPaginationErrorKind)tpdf_value_arm(of); }
+
+/* The text it is in. */
+static inline const char *tpdf_pagination_error_token_text(const TpdfPaginationError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_PAGINATION_ERROR_TOKEN ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* Which it is, and what is wrong with it. */
+static inline const TpdfTokenError *tpdf_pagination_error_token_error(const TpdfPaginationError *of) { return (tpdf_value_arm(of) == TPDF_PAGINATION_ERROR_TOKEN ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfPaginationError *tpdf_pagination_error_new_token(const char *text, TpdfTokenError *error) {
+  TpdfPaginationError *of = tpdf_value_new_record(1141, 0);
+  tpdf_value_push(of, tpdf_value_new_text(text, strlen(text)));
+  tpdf_value_push(of, error);
+  return of;
+}
+
+static inline TpdfPaginationError *tpdf_pagination_error_new_no_number(void) {
+  TpdfPaginationError *of = tpdf_value_new_record(1141, 1);
+  return of;
+}
+
+static inline TpdfPaginationError *tpdf_pagination_error_new_style(void) {
+  TpdfPaginationError *of = tpdf_value_new_record(1141, 2);
+  return of;
+}
+
+/* The document claims to be PDF/A, and what was to be drawn is not allowed in one: what the builder refused. */
+static inline const TpdfValue *tpdf_pagination_error_refused_value(const TpdfPaginationError *of) { return (tpdf_value_arm(of) == TPDF_PAGINATION_ERROR_REFUSED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPaginationError *tpdf_pagination_error_new_refused(TpdfValue *value) {
+  TpdfPaginationError *of = tpdf_value_new_record(1141, 3);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The document as the editor has it could not be read. */
+static inline const TpdfCosOpenError *tpdf_pagination_error_unreadable_value(const TpdfPaginationError *of) { return (tpdf_value_arm(of) == TPDF_PAGINATION_ERROR_UNREADABLE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPaginationError *tpdf_pagination_error_new_unreadable(TpdfCosOpenError *value) {
+  TpdfPaginationError *of = tpdf_value_new_record(1141, 4);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfPaginationError *tpdf_pagination_error_new_page(void) {
+  TpdfPaginationError *of = tpdf_value_new_record(1141, 5);
+  return of;
+}
+
+/* ---- pagination::RecordedStyle.
+ * What text on a document's pages was set in when it was put there, as its
+ * record says: a `TextStyle` but for its fonts' programs, of which it has
+ * the names. */
+
+/* The names of the fonts (`TextFont::name`), the first choice first. */
+static inline const TpdfValue *tpdf_recorded_style_fonts(const TpdfRecordedStyle *of) { return tpdf_value_at(of, 0); }
+
+/* `TextStyle::size`. */
+static inline double tpdf_recorded_style_size(const TpdfRecordedStyle *of) { return (double)tpdf_value_real(tpdf_value_at(of, 1)); }
+
+/* `TextStyle::direction`. */
+static inline int tpdf_recorded_style_direction(const TpdfRecordedStyle *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 2)); }
+
+/* `TextStyle::leading`. */
+static inline int tpdf_recorded_style_leading(const TpdfRecordedStyle *of, double *out) { const TpdfValue *found = tpdf_value_at(of, 3); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+static inline void tpdf_recorded_style_set_fonts(TpdfRecordedStyle *of, TpdfValue *fonts) { tpdf_value_set(of, 0, fonts); }
+static inline void tpdf_recorded_style_set_size(TpdfRecordedStyle *of, double size) { tpdf_value_set(of, 1, tpdf_value_new_real(size)); }
+static inline void tpdf_recorded_style_set_direction(TpdfRecordedStyle *of, int direction) { tpdf_value_set(of, 2, tpdf_value_new_arm(1190, (uint16_t)direction)); }
+static inline void tpdf_recorded_style_set_leading(TpdfRecordedStyle *of, int has_leading, double leading) { tpdf_value_set(of, 3, (has_leading ? tpdf_value_new_real(leading) : NULL)); }
+
+/* ---- pagination::TokenError.
+ * A token that stands for nothing. */
+
+/* Where in the text it starts, in bytes. */
+static inline uint64_t tpdf_token_error_at(const TpdfTokenError *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* What is wrong with it. */
+static inline const TpdfTokenProblem *tpdf_token_error_problem(const TpdfTokenError *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfTokenError *tpdf_token_error_new(uint64_t at, TpdfTokenProblem *problem) {
+  TpdfTokenError *of = tpdf_value_new_record(1144, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(at));
+  tpdf_value_push(of, problem);
+  return of;
+}
+static inline void tpdf_token_error_set_at(TpdfTokenError *of, uint64_t at) { tpdf_value_set(of, 0, tpdf_value_new_uint(at)); }
+static inline void tpdf_token_error_set_problem(TpdfTokenError *of, TpdfTokenProblem *problem) { tpdf_value_set(of, 1, problem); }
+
+/* ---- pagination::TokenProblem.
+ * What is wrong with a token. */
+
+typedef enum TpdfTokenProblemKind {
+  /* A `{` that no `}` follows. */
+  TPDF_TOKEN_PROBLEM_UNCLOSED = 0,
+  /* A `}` with no `{` before it. One meant as itself is written twice. */
+  TPDF_TOKEN_PROBLEM_UNOPENED = 1,
+  /* There is no token of this name. */
+  TPDF_TOKEN_PROBLEM_UNKNOWN = 2,
+  /* The token does not take this format. */
+  TPDF_TOKEN_PROBLEM_FORMAT = 3,
+  /* `{file}`, and there is no file name. */
+  TPDF_TOKEN_PROBLEM_NO_FILE_NAME = 4,
+  /* `{bates}`, and there is no counter. */
+  TPDF_TOKEN_PROBLEM_NO_COUNTER = 5,
+} TpdfTokenProblemKind;
+
+static inline TpdfTokenProblemKind tpdf_token_problem_kind(const TpdfTokenProblem *of) { return (TpdfTokenProblemKind)tpdf_value_arm(of); }
+
+static inline TpdfTokenProblem *tpdf_token_problem_new_unclosed(void) {
+  TpdfTokenProblem *of = tpdf_value_new_record(1145, 0);
+  return of;
+}
+
+static inline TpdfTokenProblem *tpdf_token_problem_new_unopened(void) {
+  TpdfTokenProblem *of = tpdf_value_new_record(1145, 1);
+  return of;
+}
+
+/* There is no token of this name. */
+static inline const char *tpdf_token_problem_unknown_value(const TpdfTokenProblem *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_TOKEN_PROBLEM_UNKNOWN ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfTokenProblem *tpdf_token_problem_new_unknown(const char *value) {
+  TpdfTokenProblem *of = tpdf_value_new_record(1145, 2);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* The token does not take this format. */
+static inline const char *tpdf_token_problem_format_value(const TpdfTokenProblem *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_TOKEN_PROBLEM_FORMAT ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfTokenProblem *tpdf_token_problem_new_format(const char *value) {
+  TpdfTokenProblem *of = tpdf_value_new_record(1145, 3);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+static inline TpdfTokenProblem *tpdf_token_problem_new_no_file_name(void) {
+  TpdfTokenProblem *of = tpdf_value_new_record(1145, 4);
+  return of;
+}
+
+static inline TpdfTokenProblem *tpdf_token_problem_new_no_counter(void) {
+  TpdfTokenProblem *of = tpdf_value_new_record(1145, 5);
+  return of;
+}
+
+/* ---- pagination::Tokens.
+ * What the tokens of a text stand for: which pages the text is on and how
+ * they are numbered, the date, the name of the file, and a Bates counter. */
+
+/* The pages the text is on. */
+static inline const TpdfPageSet *tpdf_tokens_pages(const TpdfTokens *of) { return tpdf_value_at(of, 0); }
+
+/* The number of the first page of the run: `None`, unless it is set, for its place in the document, counted from one. */
+static inline int tpdf_tokens_start(const TpdfTokens *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 1); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* The date. It is the caller's: nothing here asks a clock. */
+static inline const TpdfDateValue *tpdf_tokens_date(const TpdfTokens *of) { return tpdf_value_at(of, 2); }
+
+/* The name of the file. */
+static inline const char *tpdf_tokens_file(const TpdfTokens *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 3), len); }
+
+/* How the pages are numbered with a Bates number, the first of those the text is on the first. */
+static inline const TpdfBatesCounter *tpdf_tokens_bates(const TpdfTokens *of) { const TpdfValue *found = tpdf_value_at(of, 4); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfTokens *tpdf_tokens_new_value(TpdfPageSet *pages, int has_start, uint32_t start, TpdfDateValue *date, const char *file, TpdfBatesCounter *bates) {
+  TpdfTokens *of = tpdf_value_new_record(1146, 0);
+  tpdf_value_push(of, pages);
+  tpdf_value_push(of, (has_start ? tpdf_value_new_uint(start) : NULL));
+  tpdf_value_push(of, date);
+  tpdf_value_push(of, (file ? tpdf_value_new_text(file, strlen(file)) : NULL));
+  tpdf_value_push(of, bates);
+  return of;
+}
+static inline void tpdf_tokens_set_pages(TpdfTokens *of, TpdfPageSet *pages) { tpdf_value_set(of, 0, pages); }
+static inline void tpdf_tokens_set_start(TpdfTokens *of, int has_start, uint32_t start) { tpdf_value_set(of, 1, (has_start ? tpdf_value_new_uint(start) : NULL)); }
+static inline void tpdf_tokens_set_date(TpdfTokens *of, TpdfDateValue *date) { tpdf_value_set(of, 2, date); }
+static inline void tpdf_tokens_set_file(TpdfTokens *of, const char *file) { tpdf_value_set(of, 3, (file ? tpdf_value_new_text(file, strlen(file)) : NULL)); }
+static inline void tpdf_tokens_set_bates(TpdfTokens *of, TpdfBatesCounter *bates) { tpdf_value_set(of, 4, bates); }
+
+/* ---- recolour::ColourLeft.
+ * Colours that a recolouring left as they were. */
+
+/* The page, the content stream or the object they are in. */
+static inline const TpdfObjRef *tpdf_colour_left_within(const TpdfColourLeft *of) { return tpdf_value_at(of, 0); }
+
+/* Why they stay. */
+static inline int tpdf_colour_left_why(const TpdfColourLeft *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+
+static inline TpdfColourLeft *tpdf_colour_left_new(TpdfObjRef *within, int why) {
+  TpdfColourLeft *of = tpdf_value_new_record(1147, 0);
+  tpdf_value_push(of, within);
+  tpdf_value_push(of, tpdf_value_new_arm(1151, (uint16_t)why));
+  return of;
+}
+static inline void tpdf_colour_left_set_within(TpdfColourLeft *of, TpdfObjRef *within) { tpdf_value_set(of, 0, within); }
+static inline void tpdf_colour_left_set_why(TpdfColourLeft *of, int why) { tpdf_value_set(of, 1, tpdf_value_new_arm(1151, (uint16_t)why)); }
+
+/* ---- recolour::DeviceSpace.
+ * A device colour space (8.6.4). */
+
+typedef enum TpdfRecolourDeviceSpaceKind {
+  /* DeviceGray, black to white in one component. */
+  TPDF_RECOLOUR_DEVICE_SPACE_GRAY = 0,
+  /* DeviceRGB, the light of three primaries. */
+  TPDF_RECOLOUR_DEVICE_SPACE_RGB = 1,
+  /* DeviceCMYK, how much of four inks there is. */
+  TPDF_RECOLOUR_DEVICE_SPACE_CMYK = 2,
+} TpdfRecolourDeviceSpaceKind;
+
+/* ---- recolour::RecolourOptions.
+ * How a document is recoloured (`apply`). */
+
+/* The space its colours are stated in then. */
+static inline int tpdf_recolour_options_to_value(const TpdfRecolourOptions *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* Whether its output intents go (14.11.5), and those of its pages: each says what device the colours that it had were made for. */
+static inline int tpdf_recolour_options_remove_output_intents(const TpdfRecolourOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfRecolourOptions *tpdf_recolour_options_new(int to, int remove_output_intents) {
+  TpdfRecolourOptions *of = tpdf_value_new_record(1149, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(1148, (uint16_t)to));
+  tpdf_value_push(of, tpdf_value_new_bool(remove_output_intents));
+  return of;
+}
+static inline void tpdf_recolour_options_set_to(TpdfRecolourOptions *of, int to) { tpdf_value_set(of, 0, tpdf_value_new_arm(1148, (uint16_t)to)); }
+static inline void tpdf_recolour_options_set_remove_output_intents(TpdfRecolourOptions *of, int remove_output_intents) { tpdf_value_set(of, 1, tpdf_value_new_bool(remove_output_intents)); }
+
+/* ---- recolour::RecolourReport.
+ * What a recolouring did. */
+
+/* The objects written: each content stream, image and shading that changed, or the copy made of one that is drawn in more ways than one, what masks an image now and what gives a shading its colours; and each page, annotation and resource that states another colour than it did or names something else. */
+static inline const TpdfValue *tpdf_recolour_report_written(const TpdfRecolourReport *of) { return tpdf_value_at(of, 0); }
+
+/* How many times a colour is set to one that was converted; what is set in a stream that is drawn more than once counts once. */
+static inline uint64_t tpdf_recolour_report_colours(const TpdfRecolourReport *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* How many images state their samples, or the colours that those choose among, in another space than they did, or in one whose colorants others stand for. */
+static inline uint64_t tpdf_recolour_report_images(const TpdfRecolourReport *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* How many shadings do so of their colours, or patterns that hold one: each object once, and of those that are written into resources each in what brings them. */
+static inline uint64_t tpdf_recolour_report_shadings(const TpdfRecolourReport *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* How many colour spaces state what stands for their colorants, where there is no plate for one, in another space than they did: each once, however many streams name it. */
+static inline uint64_t tpdf_recolour_report_colorants(const TpdfRecolourReport *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+/* How far a colour of any of those two is at most from what it was in the space asked for, in levels of 255: none wherever a function can say what it comes to, and no more than one where that is stated by its samples, or at the vertices of a mesh. */
+static inline double tpdf_recolour_report_deviation(const TpdfRecolourReport *of) { return (double)tpdf_value_real(tpdf_value_at(of, 5)); }
+
+/* How many output intents were taken out. */
+static inline uint64_t tpdf_recolour_report_output_intents(const TpdfRecolourReport *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 6)); }
+
+/* What stays in the colours it had. */
+static inline const TpdfValue *tpdf_recolour_report_left(const TpdfRecolourReport *of) { return tpdf_value_at(of, 7); }
+
+static inline TpdfRecolourReport *tpdf_recolour_report_new(TpdfValue *written, uint64_t colours, uint64_t images, uint64_t shadings, uint64_t colorants, double deviation, uint64_t output_intents, TpdfValue *left) {
+  TpdfRecolourReport *of = tpdf_value_new_record(1150, 0);
+  tpdf_value_push(of, written);
+  tpdf_value_push(of, tpdf_value_new_uint(colours));
+  tpdf_value_push(of, tpdf_value_new_uint(images));
+  tpdf_value_push(of, tpdf_value_new_uint(shadings));
+  tpdf_value_push(of, tpdf_value_new_uint(colorants));
+  tpdf_value_push(of, tpdf_value_new_real(deviation));
+  tpdf_value_push(of, tpdf_value_new_uint(output_intents));
+  tpdf_value_push(of, left);
+  return of;
+}
+static inline void tpdf_recolour_report_set_written(TpdfRecolourReport *of, TpdfValue *written) { tpdf_value_set(of, 0, written); }
+static inline void tpdf_recolour_report_set_colours(TpdfRecolourReport *of, uint64_t colours) { tpdf_value_set(of, 1, tpdf_value_new_uint(colours)); }
+static inline void tpdf_recolour_report_set_images(TpdfRecolourReport *of, uint64_t images) { tpdf_value_set(of, 2, tpdf_value_new_uint(images)); }
+static inline void tpdf_recolour_report_set_shadings(TpdfRecolourReport *of, uint64_t shadings) { tpdf_value_set(of, 3, tpdf_value_new_uint(shadings)); }
+static inline void tpdf_recolour_report_set_colorants(TpdfRecolourReport *of, uint64_t colorants) { tpdf_value_set(of, 4, tpdf_value_new_uint(colorants)); }
+static inline void tpdf_recolour_report_set_deviation(TpdfRecolourReport *of, double deviation) { tpdf_value_set(of, 5, tpdf_value_new_real(deviation)); }
+static inline void tpdf_recolour_report_set_output_intents(TpdfRecolourReport *of, uint64_t output_intents) { tpdf_value_set(of, 6, tpdf_value_new_uint(output_intents)); }
+static inline void tpdf_recolour_report_set_left(TpdfRecolourReport *of, TpdfValue *left) { tpdf_value_set(of, 7, left); }
+
+/* ---- recolour::WhyLeft.
+ * Why colours stay as they were. */
+
+typedef enum TpdfRecolourWhyLeftKind {
+  /* It is not read: a stream of the page does not decode, or a shading, or a colorant, has no function that gives its colours. */
+  TPDF_RECOLOUR_WHY_LEFT_UNREAD = 0,
+  /* The page or the stream, with what it draws, would come out larger than it may: `tinker_pdf_content::splice::MAX_REPLACED_BYTES` more in one stream, or `crate::content_filter::MAX_DRAWN_BYTES` in all; or changed in more places than are told apart (`tinker_pdf_content::filter::MAX_PLACES`); or it is an image with more samples than are converted, or a shading, or names a colorant, that would take more of them to state. */
+  TPDF_RECOLOUR_WHY_LEFT_TOO_LARGE = 1,
+  /* It is an image with a mask that no other could have: what the samples of a JPEG 2000 codestream say of its opacity beside an `/SMask`, of which an image has one or the other (Table 89), or of an inline image, which has neither (8.9.7). */
+  TPDF_RECOLOUR_WHY_LEFT_MASKED = 2,
+} TpdfRecolourWhyLeftKind;
+
+/* ---- review::Comment.
+ * A comment: a markup annotation, with what else on its page is a part of it. */
+
+/* The page it is on, counted from zero. */
+static inline uint32_t tpdf_comment_page(const TpdfComment *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Which of the page's annotations it is, counted as `crate::Page::annotations` and `annotate::on_page` have them. */
+static inline uint64_t tpdf_comment_index(const TpdfComment *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* What it says and where. Of a group it is the primary annotation, whose text, author, dates, subject and window are the whole group's (12.5.6.2). */
+static inline const TpdfAnnotation *tpdf_comment_annotation(const TpdfComment *of) { return tpdf_value_at(of, 2); }
+
+/* The comment it is a reply to: its place in `Review::comments`, which is before this one's. `None` for one that begins a thread. */
+static inline int tpdf_comment_answers(const TpdfComment *of, uint64_t *out) { const TpdfValue *found = tpdf_value_at(of, 3); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint64_t)tpdf_value_uint(found); return 1; }
+
+/* How many comments are above it in its thread, none for the one that begins it. */
+static inline uint64_t tpdf_comment_depth(const TpdfComment *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+/* The subordinates of the group it is the primary of, in the order the page lists them. */
+static inline const TpdfValue *tpdf_comment_group(const TpdfComment *of) { return tpdf_value_at(of, 5); }
+
+/* Every state a user has set it to, in the order the page lists the notes that say so. `Comment::states` has those that hold. */
+static inline const TpdfValue *tpdf_comment_changes(const TpdfComment *of) { return tpdf_value_at(of, 6); }
+static inline void tpdf_comment_set_page(TpdfComment *of, uint32_t page) { tpdf_value_set(of, 0, tpdf_value_new_uint(page)); }
+static inline void tpdf_comment_set_index(TpdfComment *of, uint64_t index) { tpdf_value_set(of, 1, tpdf_value_new_uint(index)); }
+static inline void tpdf_comment_set_annotation(TpdfComment *of, TpdfAnnotation *annotation) { tpdf_value_set(of, 2, annotation); }
+static inline void tpdf_comment_set_answers(TpdfComment *of, int has_answers, uint64_t answers) { tpdf_value_set(of, 3, (has_answers ? tpdf_value_new_uint(answers) : NULL)); }
+static inline void tpdf_comment_set_depth(TpdfComment *of, uint64_t depth) { tpdf_value_set(of, 4, tpdf_value_new_uint(depth)); }
+static inline void tpdf_comment_set_group(TpdfComment *of, TpdfValue *group) { tpdf_value_set(of, 5, group); }
+static inline void tpdf_comment_set_changes(TpdfComment *of, TpdfValue *changes) { tpdf_value_set(of, 6, changes); }
+
+/* ---- review::Filter.
+ * Which comments are asked for: those that everything here admits. A list that is empty and
+ * an entry that is `None` admit every comment, and so `Filter::default` does. */
+
+/* Who made it (`Comment::author`): any of these names, letter for letter. An empty one stands for a comment that names nobody. */
+static inline const TpdfValue *tpdf_review_filter_authors(const TpdfReviewFilter *of) { return tpdf_value_at(of, 0); }
+
+/* Its date (`Comment::date`) is this moment or a later one, which that of a comment without a date is not. */
+static inline const TpdfDateValue *tpdf_review_filter_from(const TpdfReviewFilter *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* Its date is this moment or an earlier one, which that of a comment without a date is not. */
+static inline const TpdfDateValue *tpdf_review_filter_until(const TpdfReviewFilter *of) { const TpdfValue *found = tpdf_value_at(of, 2); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* What it is: any of these. A group is what any of its annotations is. */
+static inline const TpdfValue *tpdf_review_filter_kinds(const TpdfReviewFilter *of) { return tpdf_value_at(of, 3); }
+
+/* What state it is in: any of these. That is the state `Filter::user` has it in, or, where that is `None`, one that some user has it in (`Comment::is_in`). */
+static inline const TpdfValue *tpdf_review_filter_states(const TpdfReviewFilter *of) { return tpdf_value_at(of, 4); }
+
+/* Whose `Filter::states` are asked for. */
+static inline const char *tpdf_review_filter_user(const TpdfReviewFilter *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 5), len); }
+
+/* The pages it may be on, counted from zero. */
+static inline const TpdfValue *tpdf_review_filter_pages(const TpdfReviewFilter *of) { return tpdf_value_at(of, 6); }
+
+/* Whether it is a reply, `Some(true)`, or begins a thread, `Some(false)`. */
+static inline int tpdf_review_filter_replies(const TpdfReviewFilter *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 7); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_bool(found); return 1; }
+
+static inline TpdfReviewFilter *tpdf_review_filter_new(TpdfValue *authors, TpdfDateValue *from, TpdfDateValue *until, TpdfValue *kinds, TpdfValue *states, const char *user, TpdfValue *pages, int has_replies, int replies) {
+  TpdfReviewFilter *of = tpdf_value_new_record(1153, 0);
+  tpdf_value_push(of, authors);
+  tpdf_value_push(of, from);
+  tpdf_value_push(of, until);
+  tpdf_value_push(of, kinds);
+  tpdf_value_push(of, states);
+  tpdf_value_push(of, (user ? tpdf_value_new_text(user, strlen(user)) : NULL));
+  tpdf_value_push(of, pages);
+  tpdf_value_push(of, (has_replies ? tpdf_value_new_bool(replies) : NULL));
+  return of;
+}
+static inline void tpdf_review_filter_set_authors(TpdfReviewFilter *of, TpdfValue *authors) { tpdf_value_set(of, 0, authors); }
+static inline void tpdf_review_filter_set_from(TpdfReviewFilter *of, TpdfDateValue *from) { tpdf_value_set(of, 1, from); }
+static inline void tpdf_review_filter_set_until(TpdfReviewFilter *of, TpdfDateValue *until) { tpdf_value_set(of, 2, until); }
+static inline void tpdf_review_filter_set_kinds(TpdfReviewFilter *of, TpdfValue *kinds) { tpdf_value_set(of, 3, kinds); }
+static inline void tpdf_review_filter_set_states(TpdfReviewFilter *of, TpdfValue *states) { tpdf_value_set(of, 4, states); }
+static inline void tpdf_review_filter_set_user(TpdfReviewFilter *of, const char *user) { tpdf_value_set(of, 5, (user ? tpdf_value_new_text(user, strlen(user)) : NULL)); }
+static inline void tpdf_review_filter_set_pages(TpdfReviewFilter *of, TpdfValue *pages) { tpdf_value_set(of, 6, pages); }
+static inline void tpdf_review_filter_set_replies(TpdfReviewFilter *of, int has_replies, int replies) { tpdf_value_set(of, 7, (has_replies ? tpdf_value_new_bool(replies) : NULL)); }
+
+/* ---- review::InsertedSummary.
+ * What `Summary::insert` put into a document. */
+
+/* The pages of the summary, by their places in the document they are now in. */
+static inline const TpdfValue *tpdf_inserted_summary_pages(const TpdfInsertedSummary *of) { return tpdf_value_at(of, 0); }
+
+/* How many comments they have. */
+static inline uint64_t tpdf_inserted_summary_comments(const TpdfInsertedSummary *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* The characters no font of their style has a glyph for, each once: each is drawn as its font's `.notdef` glyph. */
+static inline const TpdfValue *tpdf_inserted_summary_missing(const TpdfInsertedSummary *of) { return tpdf_value_at(of, 2); }
+
+/* The first page whose comments are not listed, nor those of any after it, where the document has more than one review takes (`Review::unread`): its place now. */
+static inline int tpdf_inserted_summary_unread(const TpdfInsertedSummary *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 3); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* ---- review::MigrateError.
+ * Why no comments were brought into a newer version of their document. Nothing was changed. */
+
+typedef enum TpdfMigrateErrorKind {
+  /* The two versions cannot be compared. */
+  TPDF_MIGRATE_ERROR_COMPARE = 0,
+  /* The new version as the editor has it cannot be read, or something of either has not arrived (`OpenError::SourceUnavailable`). */
+  TPDF_MIGRATE_ERROR_UNREADABLE = 1,
+} TpdfMigrateErrorKind;
+
+static inline TpdfMigrateErrorKind tpdf_migrate_error_kind(const TpdfMigrateError *of) { return (TpdfMigrateErrorKind)tpdf_value_arm(of); }
+
+/* The two versions cannot be compared. */
+static inline const TpdfCompareError *tpdf_migrate_error_compare_value(const TpdfMigrateError *of) { return (tpdf_value_arm(of) == TPDF_MIGRATE_ERROR_COMPARE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfMigrateError *tpdf_migrate_error_new_compare(TpdfCompareError *value) {
+  TpdfMigrateError *of = tpdf_value_new_record(1155, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The new version as the editor has it cannot be read, or something of either has not arrived (`OpenError::SourceUnavailable`). */
+static inline const TpdfCosOpenError *tpdf_migrate_error_unreadable_value(const TpdfMigrateError *of) { return (tpdf_value_arm(of) == TPDF_MIGRATE_ERROR_UNREADABLE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfMigrateError *tpdf_migrate_error_new_unreadable(TpdfCosOpenError *value) {
+  TpdfMigrateError *of = tpdf_value_new_record(1155, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- review::Migrated.
+ * What became of a comment in a newer version of its document. The replies of a thread
+ * share what becomes of the comment that begins it, but where the new version had that
+ * already: then each of them was there too, or was placed. */
+
+typedef enum TpdfMigratedKind {
+  /* It was put in the new version, where its text is. */
+  TPDF_MIGRATED_PLACED = 0,
+  /* The new version had it already, and it was left as it is there. */
+  TPDF_MIGRATED_THERE = 1,
+  /* The new version has nothing of the text it is on, or by, nor anything in its place. It was not put anywhere. */
+  TPDF_MIGRATED_DELETED = 2,
+  /* It is on a page without text, and nothing says which page of the new version that is: the two do not have as many such pages between the pages whose text both have. It was not put anywhere. */
+  TPDF_MIGRATED_NO_TEXT = 3,
+  /* It is made for a view of a 3D annotation (13.6.6), of which a comparison of text says nothing. It was not put anywhere. */
+  TPDF_MIGRATED_ARTWORK = 4,
+  /* Too little was read to say: not its page, or not all of the new version, which has none of its text as far as it was read (`Migration::warnings`); or so many comments on such long pages came before it that it was not looked for. It was not put anywhere. */
+  TPDF_MIGRATED_UNREAD = 5,
+  /* It could not be written where it goes, and was not put anywhere. */
+  TPDF_MIGRATED_REFUSED = 6,
+} TpdfMigratedKind;
+
+static inline TpdfMigratedKind tpdf_migrated_kind(const TpdfMigrated *of) { return (TpdfMigratedKind)tpdf_value_arm(of); }
+
+/* The page it is on, counted from zero. */
+static inline uint32_t tpdf_migrated_placed_page(const TpdfMigrated *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_MIGRATED_PLACED ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The annotation it is there. */
+static inline const TpdfObjRef *tpdf_migrated_placed_annotation(const TpdfMigrated *of) { return (tpdf_value_arm(of) == TPDF_MIGRATED_PLACED ? tpdf_value_at(of, 1) : NULL); }
+
+/* Whether the new version has all of the text that the comment is on. Where it has not, the comment is on what is left of that, or on what the new version has in its place. */
+static inline int tpdf_migrated_placed_whole(const TpdfMigrated *of) { return (int)tpdf_value_bool((tpdf_value_arm(of) == TPDF_MIGRATED_PLACED ? tpdf_value_at(of, 2) : NULL)); }
+
+/* The page it is on, counted from zero. */
+static inline uint32_t tpdf_migrated_there_page(const TpdfMigrated *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_MIGRATED_THERE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The annotation it is there, or `None` where its page holds it in place. */
+static inline const TpdfObjRef *tpdf_migrated_there_annotation(const TpdfMigrated *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_MIGRATED_THERE ? tpdf_value_at(of, 1) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* It could not be written where it goes, and was not put anywhere. */
+static inline const TpdfAnnotateError *tpdf_migrated_refused_value(const TpdfMigrated *of) { return (tpdf_value_arm(of) == TPDF_MIGRATED_REFUSED ? tpdf_value_at(of, 0) : NULL); }
+
+/* ---- review::MigratedComment.
+ * A comment of the old version, and what became of it. */
+
+/* The comment as the old version has it. */
+static inline const TpdfComment *tpdf_migrated_comment_comment(const TpdfMigratedComment *of) { return tpdf_value_at(of, 0); }
+
+/* What became of it in the new one. */
+static inline const TpdfMigrated *tpdf_migrated_comment_became(const TpdfMigratedComment *of) { return tpdf_value_at(of, 1); }
+
+/* ---- review::Migration.
+ * What became of the comments of a document in a newer version of it: the answer of
+ * `migrate`. */
+
+/* Every comment of the old version, in the order `super::of` has them. */
+static inline const TpdfValue *tpdf_migration_comments(const TpdfMigration *of) { return tpdf_value_at(of, 0); }
+
+/* The first page of the old version whose comments were not read, nor those of any page after it (`Review::unread`). */
+static inline int tpdf_migration_unread(const TpdfMigration *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 1); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* What the comparison of the two versions had to leave out or could not promise. None where there was nothing to compare them for. */
+static inline const TpdfValue *tpdf_migration_warnings(const TpdfMigration *of) { return tpdf_value_at(of, 2); }
+
+/* ---- review::Review.
+ * The comments of a document, or of a page of one. */
+
+/* The comments: page after page, and on each page thread after thread, in the order the page lists what begins each. In a thread a comment is followed by the replies to it, each with those to it before the next, in the order the page lists them. */
+static inline const TpdfValue *tpdf_review_comments(const TpdfReview *of) { return tpdf_value_at(of, 0); }
+
+/* The first page that is not read, where the comments of a document are more than one review has room for: neither its comments nor those of any page after it are here. `of_page` reads them page by page. */
+static inline int tpdf_review_unread(const TpdfReview *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 1); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+static inline void tpdf_review_set_comments(TpdfReview *of, TpdfValue *comments) { tpdf_value_set(of, 0, comments); }
+static inline void tpdf_review_set_unread(TpdfReview *of, int has_unread, uint32_t unread) { tpdf_value_set(of, 1, (has_unread ? tpdf_value_new_uint(unread) : NULL)); }
+
+/* ---- review::SortBy.
+ * One order to put comments in. */
+
+/* What by. */
+static inline const TpdfSortKey *tpdf_sort_by_key(const TpdfSortBy *of) { return tpdf_value_at(of, 0); }
+
+/* Whether the last is first. */
+static inline int tpdf_sort_by_descending_value(const TpdfSortBy *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfSortBy *tpdf_sort_by_new(TpdfSortKey *key, int descending) {
+  TpdfSortBy *of = tpdf_value_new_record(1160, 0);
+  tpdf_value_push(of, key);
+  tpdf_value_push(of, tpdf_value_new_bool(descending));
+  return of;
+}
+static inline void tpdf_sort_by_set_key(TpdfSortBy *of, TpdfSortKey *key) { tpdf_value_set(of, 0, key); }
+static inline void tpdf_sort_by_set_descending(TpdfSortBy *of, int descending) { tpdf_value_set(of, 1, tpdf_value_new_bool(descending)); }
+
+/* ---- review::SortKey.
+ * What comments can be put in order by. A comment without what is asked for, a name or a
+ * date, comes after all that have it, whichever way they are in order. */
+
+typedef enum TpdfSortKeyKind {
+  /* The page it is on. */
+  TPDF_SORT_KEY_PAGE = 0,
+  /* The name of who made it, by its characters: a capital letter is before a small one. */
+  TPDF_SORT_KEY_AUTHOR = 1,
+  /* When it was last changed, or made where it does not say: the moment, whatever zone it is told in. */
+  TPDF_SORT_KEY_DATE = 2,
+  /* What it is, by the name of its `/Subtype`. A group is what its primary is. */
+  TPDF_SORT_KEY_SUBTYPE = 3,
+  /* The state of this model that it was put in last, by whichever user (`Comment::state`), in the order of `State`. */
+  TPDF_SORT_KEY_STATE = 4,
+} TpdfSortKeyKind;
+
+static inline TpdfSortKeyKind tpdf_sort_key_kind(const TpdfSortKey *of) { return (TpdfSortKeyKind)tpdf_value_arm(of); }
+
+static inline TpdfSortKey *tpdf_sort_key_new_page(void) {
+  TpdfSortKey *of = tpdf_value_new_record(1161, 0);
+  return of;
+}
+
+static inline TpdfSortKey *tpdf_sort_key_new_author(void) {
+  TpdfSortKey *of = tpdf_value_new_record(1161, 1);
+  return of;
+}
+
+static inline TpdfSortKey *tpdf_sort_key_new_date(void) {
+  TpdfSortKey *of = tpdf_value_new_record(1161, 2);
+  return of;
+}
+
+static inline TpdfSortKey *tpdf_sort_key_new_subtype(void) {
+  TpdfSortKey *of = tpdf_value_new_record(1161, 3);
+  return of;
+}
+
+/* The state of this model that it was put in last, by whichever user (`Comment::state`), in the order of `State`. */
+static inline int tpdf_sort_key_state_value(const TpdfSortKey *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_SORT_KEY_STATE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfSortKey *tpdf_sort_key_new_state(int value) {
+  TpdfSortKey *of = tpdf_value_new_record(1161, 4);
+  tpdf_value_push(of, tpdf_value_new_arm(1164, (uint16_t)value));
+  return of;
+}
+
+/* ---- review::State.
+ * A state of a comment, of one of the two models there are (12.5.6.3, Table 171). */
+
+typedef enum TpdfStateKind {
+  /* The user has not marked the comment, as every comment is to begin with. */
+  TPDF_STATE_UNMARKED = 0,
+  /* The user has marked the comment. */
+  TPDF_STATE_MARKED = 1,
+  /* The user has said nothing of the change, as is so of every comment to begin with. */
+  TPDF_STATE_NONE = 2,
+  /* The user agrees with the change. */
+  TPDF_STATE_ACCEPTED = 3,
+  /* The user disagrees with the change. */
+  TPDF_STATE_REJECTED = 4,
+  /* The change has been cancelled. */
+  TPDF_STATE_CANCELLED = 5,
+  /* The change has been completed. */
+  TPDF_STATE_COMPLETED = 6,
+} TpdfStateKind;
+
+/* ---- review::StateChange.
+ * A state that a user has set a comment to, which a text annotation of the page says
+ * (12.5.6.3). */
+
+/* Who set it (`/T`): `None` where the note names nobody, who is then one user among the others. */
+static inline const char *tpdf_state_change_user(const TpdfStateChange *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* What to, of the model it is of (`State::model`). */
+static inline int tpdf_state_change_state(const TpdfStateChange *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+
+/* When: the note's `/M`, or its `/CreationDate` where that is no date. */
+static inline const TpdfDateValue *tpdf_state_change_date(const TpdfStateChange *of) { const TpdfValue *found = tpdf_value_at(of, 2); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* Whether it is the state that this user has the comment in, by this model: the latest. */
+static inline int tpdf_state_change_is_latest(const TpdfStateChange *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 3)); }
+
+/* Which of the page's annotations the note is, counted as `Comment::index` is. */
+static inline uint64_t tpdf_state_change_index(const TpdfStateChange *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+/* The note itself, or `None` where its page holds it in place. */
+static inline const TpdfObjRef *tpdf_state_change_note(const TpdfStateChange *of) { const TpdfValue *found = tpdf_value_at(of, 5); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+static inline void tpdf_state_change_set_user(TpdfStateChange *of, const char *user) { tpdf_value_set(of, 0, (user ? tpdf_value_new_text(user, strlen(user)) : NULL)); }
+static inline void tpdf_state_change_set_state(TpdfStateChange *of, int state) { tpdf_value_set(of, 1, tpdf_value_new_arm(1162, (uint16_t)state)); }
+static inline void tpdf_state_change_set_date(TpdfStateChange *of, TpdfDateValue *date) { tpdf_value_set(of, 2, date); }
+static inline void tpdf_state_change_set_is_latest(TpdfStateChange *of, int is_latest) { tpdf_value_set(of, 3, tpdf_value_new_bool(is_latest)); }
+static inline void tpdf_state_change_set_index(TpdfStateChange *of, uint64_t index) { tpdf_value_set(of, 4, tpdf_value_new_uint(index)); }
+static inline void tpdf_state_change_set_note(TpdfStateChange *of, TpdfObjRef *note) { tpdf_value_set(of, 5, note); }
+
+/* ---- review::StateModel.
+ * A model of the states a comment can be in (12.5.6.3): a comment is in one state of each,
+ * for each user. */
+
+typedef enum TpdfStateModelKind {
+  /* Whether a user has marked the comment: `State::Marked` or `State::Unmarked`. */
+  TPDF_STATE_MODEL_MARKED = 0,
+  /* What a user says of the change the comment asks for: every other state. */
+  TPDF_STATE_MODEL_REVIEW = 1,
+} TpdfStateModelKind;
+
+/* ---- review::Subordinate.
+ * An annotation of a group that is not its primary (12.5.6.2). */
+
+/* Which of the page's annotations it is, counted as `Comment::index` is. */
+static inline uint64_t tpdf_subordinate_index(const TpdfSubordinate *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Where it is and how it looks. What it says for itself of what a group has from its primary (`Comment::annotation`) is of no account. */
+static inline const TpdfAnnotation *tpdf_subordinate_annotation(const TpdfSubordinate *of) { return tpdf_value_at(of, 1); }
+static inline void tpdf_subordinate_set_index(TpdfSubordinate *of, uint64_t index) { tpdf_value_set(of, 0, tpdf_value_new_uint(index)); }
+static inline void tpdf_subordinate_set_annotation(TpdfSubordinate *of, TpdfAnnotation *annotation) { tpdf_value_set(of, 1, annotation); }
+
+/* ---- review::Summary.
+ * How the comments of a document are set on pages of its own: thread after thread, each
+ * comment with its page, who made it and when, what it says, the states it is in and then
+ * the replies to it, and all of it a link to its place. */
+
+/* What a comment's text is set in. */
+static inline const TpdfTextStyle *tpdf_summary_style(const TpdfSummary *of) { return tpdf_value_at(of, 0); }
+
+/* What is set in it of a comment beside its text: the page, who made it, when and what it is about above the text, and its states below. */
+static inline const TpdfTextStyle *tpdf_summary_about(const TpdfSummary *of) { return tpdf_value_at(of, 1); }
+
+/* What stands above the first comment, and what it is set in. */
+static inline const TpdfValue *tpdf_summary_heading(const TpdfSummary *of) { const TpdfValue *found = tpdf_value_at(of, 2); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* Which threads are listed: those that this admits a comment of, each whole. All of them, unless it is set. */
+static inline const TpdfReviewFilter *tpdf_summary_filter(const TpdfSummary *of) { return tpdf_value_at(of, 3); }
+
+/* The order the threads are in, by the comment that begins each: that of the document, unless it is set. */
+static inline const TpdfValue *tpdf_summary_order(const TpdfSummary *of) { return tpdf_value_at(of, 4); }
+
+/* How wide and how high the pages are, in points: `None`, unless it is set, for as large as the page they are put before is shown. */
+static inline const TpdfValue *tpdf_summary_size(const TpdfSummary *of) { const TpdfValue *found = tpdf_value_at(of, 5); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* How much of a page is left free, in points: at its left side, its bottom, its right side and its top. */
+static inline const TpdfValue *tpdf_summary_margins(const TpdfSummary *of) { return tpdf_value_at(of, 6); }
+
+/* How much further in than the comment it answers a reply starts, in points. None starts further in than the middle. */
+static inline double tpdf_summary_indent(const TpdfSummary *of) { return (double)tpdf_value_real(tpdf_value_at(of, 7)); }
+
+/* How far apart two comments are, in points, beside what their lines ask. */
+static inline double tpdf_summary_spacing(const TpdfSummary *of) { return (double)tpdf_value_real(tpdf_value_at(of, 8)); }
+
+/* What a page is called, `{}` in it being its label, or its number where it has none: `Page {}`, unless it is set. */
+static inline const char *tpdf_summary_page(const TpdfSummary *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 9), len); }
+
+/* What a kind of comment is called, where that is not the name of its `/Subtype`. */
+static inline const TpdfValue *tpdf_summary_kinds(const TpdfSummary *of) { return tpdf_value_at(of, 10); }
+
+/* What a state is called, where that is not its name (`State::name`). */
+static inline const TpdfValue *tpdf_summary_states(const TpdfSummary *of) { return tpdf_value_at(of, 11); }
+
+static inline TpdfSummary *tpdf_summary_new_value(TpdfTextStyle *style, TpdfTextStyle *about, TpdfValue *heading, TpdfReviewFilter *filter, TpdfValue *order, TpdfValue *size, TpdfValue *margins, double indent, double spacing, const char *page, TpdfValue *kinds, TpdfValue *states) {
+  TpdfSummary *of = tpdf_value_new_record(1166, 0);
+  tpdf_value_push(of, style);
+  tpdf_value_push(of, about);
+  tpdf_value_push(of, heading);
+  tpdf_value_push(of, filter);
+  tpdf_value_push(of, order);
+  tpdf_value_push(of, size);
+  tpdf_value_push(of, margins);
+  tpdf_value_push(of, tpdf_value_new_real(indent));
+  tpdf_value_push(of, tpdf_value_new_real(spacing));
+  tpdf_value_push(of, tpdf_value_new_text(page, strlen(page)));
+  tpdf_value_push(of, kinds);
+  tpdf_value_push(of, states);
+  return of;
+}
+static inline void tpdf_summary_set_style(TpdfSummary *of, TpdfTextStyle *style) { tpdf_value_set(of, 0, style); }
+static inline void tpdf_summary_set_about(TpdfSummary *of, TpdfTextStyle *about) { tpdf_value_set(of, 1, about); }
+static inline void tpdf_summary_set_heading(TpdfSummary *of, TpdfValue *heading) { tpdf_value_set(of, 2, heading); }
+static inline void tpdf_summary_set_filter(TpdfSummary *of, TpdfReviewFilter *filter) { tpdf_value_set(of, 3, filter); }
+static inline void tpdf_summary_set_order(TpdfSummary *of, TpdfValue *order) { tpdf_value_set(of, 4, order); }
+static inline void tpdf_summary_set_size(TpdfSummary *of, TpdfValue *size) { tpdf_value_set(of, 5, size); }
+static inline void tpdf_summary_set_margins(TpdfSummary *of, TpdfValue *margins) { tpdf_value_set(of, 6, margins); }
+static inline void tpdf_summary_set_indent(TpdfSummary *of, double indent) { tpdf_value_set(of, 7, tpdf_value_new_real(indent)); }
+static inline void tpdf_summary_set_spacing(TpdfSummary *of, double spacing) { tpdf_value_set(of, 8, tpdf_value_new_real(spacing)); }
+static inline void tpdf_summary_set_page(TpdfSummary *of, const char *page) { tpdf_value_set(of, 9, tpdf_value_new_text(page, strlen(page))); }
+static inline void tpdf_summary_set_kinds(TpdfSummary *of, TpdfValue *kinds) { tpdf_value_set(of, 10, kinds); }
+static inline void tpdf_summary_set_states(TpdfSummary *of, TpdfValue *states) { tpdf_value_set(of, 11, states); }
+
+/* ---- review::SummaryError.
+ * Why a document was given no summary of its comments. Nothing of it was changed. */
+
+typedef enum TpdfSummaryErrorKind {
+  /* The document has no comment, or none that is asked for. */
+  TPDF_SUMMARY_ERROR_NO_COMMENTS = 0,
+  /* The document has no such place: it is past its last page. */
+  TPDF_SUMMARY_ERROR_NO_SUCH_PLACE = 1,
+  /* The margins, or the size of the pages or of the text, leave no room for a line of a comment. */
+  TPDF_SUMMARY_ERROR_NO_ROOM = 2,
+  /* The document claims to be PDF/A, and what was to be drawn is not allowed in one: what the builder refused. */
+  TPDF_SUMMARY_ERROR_REFUSED = 3,
+  /* The document as the editor has it could not be read. */
+  TPDF_SUMMARY_ERROR_UNREADABLE = 4,
+  /* The document's page labels could not be written. */
+  TPDF_SUMMARY_ERROR_LABELS = 5,
+} TpdfSummaryErrorKind;
+
+static inline TpdfSummaryErrorKind tpdf_summary_error_kind(const TpdfSummaryError *of) { return (TpdfSummaryErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfSummaryError *tpdf_summary_error_new_no_comments(void) {
+  TpdfSummaryError *of = tpdf_value_new_record(1167, 0);
+  return of;
+}
+
+/* The place asked for. */
+static inline uint32_t tpdf_summary_error_no_such_place_index(const TpdfSummaryError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_SUMMARY_ERROR_NO_SUCH_PLACE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* How many pages the document has. */
+static inline uint32_t tpdf_summary_error_no_such_place_pages(const TpdfSummaryError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_SUMMARY_ERROR_NO_SUCH_PLACE ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfSummaryError *tpdf_summary_error_new_no_such_place(uint32_t index, uint32_t pages) {
+  TpdfSummaryError *of = tpdf_value_new_record(1167, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  tpdf_value_push(of, tpdf_value_new_uint(pages));
+  return of;
+}
+
+static inline TpdfSummaryError *tpdf_summary_error_new_no_room(void) {
+  TpdfSummaryError *of = tpdf_value_new_record(1167, 2);
+  return of;
+}
+
+/* The document claims to be PDF/A, and what was to be drawn is not allowed in one: what the builder refused. */
+static inline const TpdfValue *tpdf_summary_error_refused_value(const TpdfSummaryError *of) { return (tpdf_value_arm(of) == TPDF_SUMMARY_ERROR_REFUSED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfSummaryError *tpdf_summary_error_new_refused(TpdfValue *value) {
+  TpdfSummaryError *of = tpdf_value_new_record(1167, 3);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The document as the editor has it could not be read. */
+static inline const TpdfCosOpenError *tpdf_summary_error_unreadable_value(const TpdfSummaryError *of) { return (tpdf_value_arm(of) == TPDF_SUMMARY_ERROR_UNREADABLE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfSummaryError *tpdf_summary_error_new_unreadable(TpdfCosOpenError *value) {
+  TpdfSummaryError *of = tpdf_value_new_record(1167, 4);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The document's page labels could not be written. */
+static inline const TpdfPageLabelError *tpdf_summary_error_labels_value(const TpdfSummaryError *of) { return (tpdf_value_arm(of) == TPDF_SUMMARY_ERROR_LABELS ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfSummaryError *tpdf_summary_error_new_labels(TpdfPageLabelError *value) {
+  TpdfSummaryError *of = tpdf_value_new_record(1167, 5);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- rich_text::FontStretch.
+ * How wide the letters of a face are among those of its family, the narrowest first. */
+
+typedef enum TpdfFontStretchKind {
+  /* `ultra-condensed`, the narrowest. */
+  TPDF_FONT_STRETCH_ULTRA_CONDENSED = 0,
+  /* `extra-condensed`. */
+  TPDF_FONT_STRETCH_EXTRA_CONDENSED = 1,
+  /* `condensed`. */
+  TPDF_FONT_STRETCH_CONDENSED = 2,
+  /* `semi-condensed`. */
+  TPDF_FONT_STRETCH_SEMI_CONDENSED = 3,
+  /* `normal`. */
+  TPDF_FONT_STRETCH_NORMAL = 4,
+  /* `semi-expanded`. */
+  TPDF_FONT_STRETCH_SEMI_EXPANDED = 5,
+  /* `expanded`. */
+  TPDF_FONT_STRETCH_EXPANDED = 6,
+  /* `extra-expanded`. */
+  TPDF_FONT_STRETCH_EXTRA_EXPANDED = 7,
+  /* `ultra-expanded`, the widest. */
+  TPDF_FONT_STRETCH_ULTRA_EXPANDED = 8,
+} TpdfFontStretchKind;
+
+/* ---- rich_text::RichTextError.
+ * Why a rich text was not read. */
+
+typedef enum TpdfRichTextErrorKind {
+  /* There is nothing in it. */
+  TPDF_RICH_TEXT_ERROR_EMPTY = 0,
+  /* Its elements or their styles are more than are read of one text. */
+  TPDF_RICH_TEXT_ERROR_TOO_LARGE = 1,
+} TpdfRichTextErrorKind;
+
+/* ---- rich_text::RichTextStyle.
+ * How a rich text looks. */
+
+/* The families of fonts that are asked for, the first of them that has the characters before the others. One of the kinds that CSS has a word for, such as `sans-serif`, is that word. */
+static inline const TpdfValue *tpdf_rich_text_style_families(const TpdfRichTextStyle *of) { return tpdf_value_at(of, 0); }
+
+/* The size, in points. */
+static inline double tpdf_rich_text_style_size(const TpdfRichTextStyle *of) { return (double)tpdf_value_real(tpdf_value_at(of, 1)); }
+
+/* The weight, of which 400 is a regular one and 700 is a bold one. */
+static inline uint16_t tpdf_rich_text_style_weight(const TpdfRichTextStyle *of) { return (uint16_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* Whether the letters slope. */
+static inline int tpdf_rich_text_style_italic(const TpdfRichTextStyle *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 3)); }
+
+/* How wide the letters are, of a family that has more than one width. */
+static inline int tpdf_rich_text_style_stretch(const TpdfRichTextStyle *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 4)); }
+
+/* The colour, in sRGB. */
+static inline const TpdfColor *tpdf_rich_text_style_colour(const TpdfRichTextStyle *of) { return tpdf_value_at(of, 5); }
+
+/* Which edge the lines of the paragraph are set to. */
+static inline int tpdf_rich_text_style_align(const TpdfRichTextStyle *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 6)); }
+
+/* How far above the line that the paragraph stands on, in points: less than nothing for what is below it. One that only the line or the face can tell, such as `top`, is none here. */
+static inline double tpdf_rich_text_style_rise(const TpdfRichTextStyle *of) { return (double)tpdf_value_real(tpdf_value_at(of, 7)); }
+
+/* Whether there is a line under the text. */
+static inline int tpdf_rich_text_style_underline(const TpdfRichTextStyle *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 8)); }
+
+/* Whether there is a line over the text. */
+static inline int tpdf_rich_text_style_overline(const TpdfRichTextStyle *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 9)); }
+
+/* Whether there is a line through the text. */
+static inline int tpdf_rich_text_style_line_through(const TpdfRichTextStyle *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 10)); }
+
+/* ---- rich_text::RichTextWarning.
+ * Something of a rich text that is not as its author has it. */
+
+typedef enum TpdfRichTextWarningKind {
+  /* The text is not well-formed XML, and is read as HTML, whose rules give every text a tree. */
+  TPDF_RICH_TEXT_WARNING_NOT_XML = 0,
+  /* The text goes on, or is nested deeper, past what is read of one. */
+  TPDF_RICH_TEXT_WARNING_TRUNCATED = 1,
+  /* A property that is not honoured, or not at the value that it has. */
+  TPDF_RICH_TEXT_WARNING_PROPERTY_UNSUPPORTED = 2,
+  /* A declaration that cannot be read. */
+  TPDF_RICH_TEXT_WARNING_DECLARATION_UNREADABLE = 3,
+} TpdfRichTextWarningKind;
+
+static inline TpdfRichTextWarningKind tpdf_rich_text_warning_kind(const TpdfRichTextWarning *of) { return (TpdfRichTextWarningKind)tpdf_value_arm(of); }
+
+static inline TpdfRichTextWarning *tpdf_rich_text_warning_new_not_xml(void) {
+  TpdfRichTextWarning *of = tpdf_value_new_record(1173, 0);
+  return of;
+}
+
+static inline TpdfRichTextWarning *tpdf_rich_text_warning_new_truncated(void) {
+  TpdfRichTextWarning *of = tpdf_value_new_record(1173, 1);
+  return of;
+}
+
+/* The property, as CSS or the text has it. */
+static inline const char *tpdf_rich_text_warning_property_unsupported_property(const TpdfRichTextWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RICH_TEXT_WARNING_PROPERTY_UNSUPPORTED ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* How many times it is declared, the default style's among them. */
+static inline uint64_t tpdf_rich_text_warning_property_unsupported_declarations(const TpdfRichTextWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_RICH_TEXT_WARNING_PROPERTY_UNSUPPORTED ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfRichTextWarning *tpdf_rich_text_warning_new_property_unsupported(const char *property, uint64_t declarations) {
+  TpdfRichTextWarning *of = tpdf_value_new_record(1173, 2);
+  tpdf_value_push(of, tpdf_value_new_text(property, strlen(property)));
+  tpdf_value_push(of, tpdf_value_new_uint(declarations));
+  return of;
+}
+
+/* Its property, or what is there of it where it has none. */
+static inline const char *tpdf_rich_text_warning_declaration_unreadable_property(const TpdfRichTextWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RICH_TEXT_WARNING_DECLARATION_UNREADABLE ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* How many times it is declared, the default style's among them. */
+static inline uint64_t tpdf_rich_text_warning_declaration_unreadable_declarations(const TpdfRichTextWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_RICH_TEXT_WARNING_DECLARATION_UNREADABLE ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfRichTextWarning *tpdf_rich_text_warning_new_declaration_unreadable(const char *property, uint64_t declarations) {
+  TpdfRichTextWarning *of = tpdf_value_new_record(1173, 3);
+  tpdf_value_push(of, tpdf_value_new_text(property, strlen(property)));
+  tpdf_value_push(of, tpdf_value_new_uint(declarations));
+  return of;
+}
+
+/* ---- shaping::Instanced.
+ * A variable face's static instance, as a document embeds it, and where it
+ * was written (`at_instance`). */
+
+/* The static instance's program: what `DocumentBuilder::add_cid_font_at` embeds at the instance, byte for byte, and what `DocumentBuilder::add_cid_font` registers to draw it. */
+static inline const uint8_t *tpdf_instanced_program(const TpdfInstanced *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 0), len); }
+
+/* Its normalised coordinates in the face's design space: 2.14, one an axis in `fvar`'s order, after `avar` — what a `Run::shaper` over the program is made at. Empty for a face that does not vary. */
+static inline const TpdfValue *tpdf_instanced_coordinates(const TpdfInstanced *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfInstanced *tpdf_instanced_new(const uint8_t *program, size_t program_len, TpdfValue *coordinates) {
+  TpdfInstanced *of = tpdf_value_new_record(1174, 0);
+  tpdf_value_push(of, tpdf_value_new_bytes(program, program_len));
+  tpdf_value_push(of, coordinates);
+  return of;
+}
+static inline void tpdf_instanced_set_program(TpdfInstanced *of, const uint8_t *program, size_t program_len) { tpdf_value_set(of, 0, tpdf_value_new_bytes(program, program_len)); }
+static inline void tpdf_instanced_set_coordinates(TpdfInstanced *of, TpdfValue *coordinates) { tpdf_value_set(of, 1, coordinates); }
+
+/* ---- spelling::Misspelled.
+ * A text of a document with words in it that the dictionary does not know. */
+
+/* Where the text is. */
+static inline const TpdfSpellingPlace *tpdf_misspelled_place(const TpdfMisspelled *of) { return tpdf_value_at(of, 0); }
+
+/* The text. */
+static inline const char *tpdf_misspelled_text(const TpdfMisspelled *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* The words, by their bytes in the text and in its order. */
+static inline const TpdfValue *tpdf_misspelled_words(const TpdfMisspelled *of) { return tpdf_value_at(of, 2); }
+
+/* ---- spelling::Place.
+ * Where a text is that is checked. */
+
+typedef enum TpdfSpellingPlaceKind {
+  /* It is the value of a form's field. */
+  TPDF_SPELLING_PLACE_FIELD = 0,
+  /* It is what a comment says. */
+  TPDF_SPELLING_PLACE_COMMENT = 1,
+} TpdfSpellingPlaceKind;
+
+static inline TpdfSpellingPlaceKind tpdf_spelling_place_kind(const TpdfSpellingPlace *of) { return (TpdfSpellingPlaceKind)tpdf_value_arm(of); }
+
+/* The field's fully qualified name. */
+static inline const char *tpdf_spelling_place_field_name(const TpdfSpellingPlace *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_SPELLING_PLACE_FIELD ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* The widget annotations that draw it. */
+static inline const TpdfValue *tpdf_spelling_place_field_widgets(const TpdfSpellingPlace *of) { return (tpdf_value_arm(of) == TPDF_SPELLING_PLACE_FIELD ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfSpellingPlace *tpdf_spelling_place_new_field(const char *name, TpdfValue *widgets) {
+  TpdfSpellingPlace *of = tpdf_value_new_record(1176, 0);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  tpdf_value_push(of, widgets);
+  return of;
+}
+
+/* The page that the comment is on, counted from zero. */
+static inline uint32_t tpdf_spelling_place_comment_page(const TpdfSpellingPlace *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_SPELLING_PLACE_COMMENT ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Which of the page's annotations it is, counted as `review::Comment::index` is. */
+static inline uint64_t tpdf_spelling_place_comment_index(const TpdfSpellingPlace *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_SPELLING_PLACE_COMMENT ? tpdf_value_at(of, 1) : NULL)); }
+
+/* Which of its strings: its `AnnotationText::Contents`, or the characters of its `AnnotationText::RichText`, with a line feed after each paragraph. */
+static inline int tpdf_spelling_place_comment_text(const TpdfSpellingPlace *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_SPELLING_PLACE_COMMENT ? tpdf_value_at(of, 2) : NULL)); }
+
+static inline TpdfSpellingPlace *tpdf_spelling_place_new_comment(uint32_t page, uint64_t index, int text) {
+  TpdfSpellingPlace *of = tpdf_value_new_record(1176, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  tpdf_value_push(of, tpdf_value_new_arm(852, (uint16_t)text));
+  return of;
+}
+
+/* ---- spelling::Spelling.
+ * What a dictionary does not know of the words of a document. */
+
+/* The texts that have such words: the values of fields, in the order that `Document::form_fields` has those, and then what comments say, in the order that `review::of` has them. */
+static inline const TpdfValue *tpdf_spelling_texts(const TpdfSpelling *of) { return tpdf_value_at(of, 0); }
+
+/* The first page whose comments are not checked, where those of a document say more than is read at once: neither its comments nor those of any page after it are here. `of_page` checks them page by page. */
+static inline int tpdf_spelling_unread(const TpdfSpelling *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 1); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* ---- standalone::DataUrls.
+ * RFC 2397's `data:` URLs, answered from their own bytes; every other
+ * reference handed to the provider behind. */
+
+/* RFC 2397's `data:` URLs, answered from their own bytes; every other reference handed to the provider behind. */
+static inline const TpdfValue *tpdf_data_urls_value(const TpdfDataUrls *of) { return tpdf_value_at(of, 0); }
+
+static inline TpdfDataUrls *tpdf_data_urls_new(TpdfValue *value) {
+  TpdfDataUrls *of = tpdf_value_new_record(1178, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+static inline void tpdf_data_urls_set_value(TpdfDataUrls *of, TpdfValue *value) { tpdf_value_set(of, 0, value); }
+
+/* ---- toc::InsertedContents.
+ * What `TableOfContents::insert` put into a document. */
+
+/* The pages of the contents, by their places in the document they are now in. */
+static inline const TpdfValue *tpdf_inserted_contents_pages(const TpdfInsertedContents *of) { return tpdf_value_at(of, 0); }
+
+/* How many entries they have. */
+static inline uint64_t tpdf_inserted_contents_entries(const TpdfInsertedContents *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* The characters no font of their style has a glyph for, each once: each is drawn as its font's `.notdef` glyph. */
+static inline const TpdfValue *tpdf_inserted_contents_missing(const TpdfInsertedContents *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfInsertedContents *tpdf_inserted_contents_new(TpdfValue *pages, uint64_t entries, TpdfValue *missing) {
+  TpdfInsertedContents *of = tpdf_value_new_record(1179, 0);
+  tpdf_value_push(of, pages);
+  tpdf_value_push(of, tpdf_value_new_uint(entries));
+  tpdf_value_push(of, missing);
+  return of;
+}
+static inline void tpdf_inserted_contents_set_pages(TpdfInsertedContents *of, TpdfValue *pages) { tpdf_value_set(of, 0, pages); }
+static inline void tpdf_inserted_contents_set_entries(TpdfInsertedContents *of, uint64_t entries) { tpdf_value_set(of, 1, tpdf_value_new_uint(entries)); }
+static inline void tpdf_inserted_contents_set_missing(TpdfInsertedContents *of, TpdfValue *missing) { tpdf_value_set(of, 2, missing); }
+
+/* ---- toc::TableOfContents.
+ * How a document's outline is set on pages of its own. */
+
+/* What the entries of each level are set in, the outermost level's first. A level deeper than the last style is set in the last. */
+static inline const TpdfValue *tpdf_table_of_contents_styles(const TpdfTableOfContents *of) { return tpdf_value_at(of, 0); }
+
+/* What stands above the first entry, and what it is set in. */
+static inline const TpdfValue *tpdf_table_of_contents_heading(const TpdfTableOfContents *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* How wide and how high the pages are, in points: `None`, unless it is set, for as large as the page they are put before is shown. */
+static inline const TpdfValue *tpdf_table_of_contents_size(const TpdfTableOfContents *of) { const TpdfValue *found = tpdf_value_at(of, 2); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* How much of a page is left free, in points: at its left side, its bottom, its right side and its top. */
+static inline const TpdfValue *tpdf_table_of_contents_margins(const TpdfTableOfContents *of) { return tpdf_value_at(of, 3); }
+
+/* How much further in than the level above it a level starts, in points. None starts further in than the middle. */
+static inline double tpdf_table_of_contents_indent(const TpdfTableOfContents *of) { return (double)tpdf_value_real(tpdf_value_at(of, 4)); }
+
+/* How many levels of the outline there are entries of: `None`, unless it is set, for all. */
+static inline int tpdf_table_of_contents_levels(const TpdfTableOfContents *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 5); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* How far apart two entries are, in points, beside what their lines ask. */
+static inline double tpdf_table_of_contents_spacing(const TpdfTableOfContents *of) { return (double)tpdf_value_real(tpdf_value_at(of, 6)); }
+
+static inline TpdfTableOfContents *tpdf_table_of_contents_new_value(TpdfValue *styles, TpdfValue *heading, TpdfValue *size, TpdfValue *margins, double indent, int has_levels, uint32_t levels, double spacing) {
+  TpdfTableOfContents *of = tpdf_value_new_record(1180, 0);
+  tpdf_value_push(of, styles);
+  tpdf_value_push(of, heading);
+  tpdf_value_push(of, size);
+  tpdf_value_push(of, margins);
+  tpdf_value_push(of, tpdf_value_new_real(indent));
+  tpdf_value_push(of, (has_levels ? tpdf_value_new_uint(levels) : NULL));
+  tpdf_value_push(of, tpdf_value_new_real(spacing));
+  return of;
+}
+static inline void tpdf_table_of_contents_set_styles(TpdfTableOfContents *of, TpdfValue *styles) { tpdf_value_set(of, 0, styles); }
+static inline void tpdf_table_of_contents_set_heading(TpdfTableOfContents *of, TpdfValue *heading) { tpdf_value_set(of, 1, heading); }
+static inline void tpdf_table_of_contents_set_size(TpdfTableOfContents *of, TpdfValue *size) { tpdf_value_set(of, 2, size); }
+static inline void tpdf_table_of_contents_set_margins(TpdfTableOfContents *of, TpdfValue *margins) { tpdf_value_set(of, 3, margins); }
+static inline void tpdf_table_of_contents_set_indent(TpdfTableOfContents *of, double indent) { tpdf_value_set(of, 4, tpdf_value_new_real(indent)); }
+static inline void tpdf_table_of_contents_set_levels(TpdfTableOfContents *of, int has_levels, uint32_t levels) { tpdf_value_set(of, 5, (has_levels ? tpdf_value_new_uint(levels) : NULL)); }
+static inline void tpdf_table_of_contents_set_spacing(TpdfTableOfContents *of, double spacing) { tpdf_value_set(of, 6, tpdf_value_new_real(spacing)); }
+
+/* ---- toc::TocError.
+ * Why a document was given no table of contents. Nothing of it was changed. */
+
+typedef enum TpdfTocErrorKind {
+  /* The document has no outline, or one with no title in it. */
+  TPDF_TOC_ERROR_NO_OUTLINE = 0,
+  /* The document has no such place: it is past its last page. */
+  TPDF_TOC_ERROR_NO_SUCH_PLACE = 1,
+  /* The margins, or the size of the pages or of the text, leave no room for a line of an entry. */
+  TPDF_TOC_ERROR_NO_ROOM = 2,
+  /* The document claims to be PDF/A, and what was to be drawn is not allowed in one: what the builder refused. */
+  TPDF_TOC_ERROR_REFUSED = 3,
+  /* The document as the editor has it could not be read. */
+  TPDF_TOC_ERROR_UNREADABLE = 4,
+  /* The document's page labels could not be written. */
+  TPDF_TOC_ERROR_LABELS = 5,
+} TpdfTocErrorKind;
+
+static inline TpdfTocErrorKind tpdf_toc_error_kind(const TpdfTocError *of) { return (TpdfTocErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfTocError *tpdf_toc_error_new_no_outline(void) {
+  TpdfTocError *of = tpdf_value_new_record(1181, 0);
+  return of;
+}
+
+/* The place asked for. */
+static inline uint32_t tpdf_toc_error_no_such_place_index(const TpdfTocError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TOC_ERROR_NO_SUCH_PLACE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* How many pages the document has. */
+static inline uint32_t tpdf_toc_error_no_such_place_pages(const TpdfTocError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TOC_ERROR_NO_SUCH_PLACE ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfTocError *tpdf_toc_error_new_no_such_place(uint32_t index, uint32_t pages) {
+  TpdfTocError *of = tpdf_value_new_record(1181, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  tpdf_value_push(of, tpdf_value_new_uint(pages));
+  return of;
+}
+
+static inline TpdfTocError *tpdf_toc_error_new_no_room(void) {
+  TpdfTocError *of = tpdf_value_new_record(1181, 2);
+  return of;
+}
+
+/* The document claims to be PDF/A, and what was to be drawn is not allowed in one: what the builder refused. */
+static inline const TpdfValue *tpdf_toc_error_refused_value(const TpdfTocError *of) { return (tpdf_value_arm(of) == TPDF_TOC_ERROR_REFUSED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfTocError *tpdf_toc_error_new_refused(TpdfValue *value) {
+  TpdfTocError *of = tpdf_value_new_record(1181, 3);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The document as the editor has it could not be read. */
+static inline const TpdfCosOpenError *tpdf_toc_error_unreadable_value(const TpdfTocError *of) { return (tpdf_value_arm(of) == TPDF_TOC_ERROR_UNREADABLE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfTocError *tpdf_toc_error_new_unreadable(TpdfCosOpenError *value) {
+  TpdfTocError *of = tpdf_value_new_record(1181, 4);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The document's page labels could not be written. */
+static inline const TpdfPageLabelError *tpdf_toc_error_labels_value(const TpdfTocError *of) { return (tpdf_value_arm(of) == TPDF_TOC_ERROR_LABELS ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfTocError *tpdf_toc_error_new_labels(TpdfPageLabelError *value) {
+  TpdfTocError *of = tpdf_value_new_record(1181, 5);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- trim::CropOptions.
+ * How pages are cropped to what they draw (`auto_crop`). */
+
+/* How far each side of the crop box is moved away from what the page draws. */
+static inline const TpdfTrimMargins *tpdf_crop_options_margins(const TpdfCropOptions *of) { return tpdf_value_at(of, 0); }
+
+/* What a page is taken to draw: what a render with these paints of it, as `crate::Page::analysis` reads it. Annotations count or not as `RenderOptions::annotations` says, and layers as they are shown. */
+static inline const TpdfRenderOptions *tpdf_crop_options_render(const TpdfCropOptions *of) { return tpdf_value_at(of, 1); }
+
+/* Faces for the text whose font the document does not embed, as `crate::OpenOptions::fonts` gives them to a document that is opened. A glyph that no face is found for, which a render here leaves out, counts by its em box and a fifth of an em more on every side. */
+static inline const TpdfValue *tpdf_crop_options_fonts(const TpdfCropOptions *of) { return tpdf_value_at(of, 2); }
+
+/* Whether those faces are drawn at the widths the document gives its fonts (`crate::OpenOptions::metric_matching`). */
+static inline int tpdf_crop_options_metric_matching(const TpdfCropOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 3)); }
+
+static inline TpdfCropOptions *tpdf_crop_options_new(TpdfTrimMargins *margins, TpdfRenderOptions *render, TpdfValue *fonts, int metric_matching) {
+  TpdfCropOptions *of = tpdf_value_new_record(1182, 0);
+  tpdf_value_push(of, margins);
+  tpdf_value_push(of, render);
+  tpdf_value_push(of, fonts);
+  tpdf_value_push(of, tpdf_value_new_bool(metric_matching));
+  return of;
+}
+static inline void tpdf_crop_options_set_margins(TpdfCropOptions *of, TpdfTrimMargins *margins) { tpdf_value_set(of, 0, margins); }
+static inline void tpdf_crop_options_set_render(TpdfCropOptions *of, TpdfRenderOptions *render) { tpdf_value_set(of, 1, render); }
+static inline void tpdf_crop_options_set_fonts(TpdfCropOptions *of, TpdfValue *fonts) { tpdf_value_set(of, 2, fonts); }
+static inline void tpdf_crop_options_set_metric_matching(TpdfCropOptions *of, int metric_matching) { tpdf_value_set(of, 3, tpdf_value_new_bool(metric_matching)); }
+
+/* ---- trim::CropReport.
+ * What `auto_crop` did. */
+
+/* The pages that have another crop box now, each by its place among the pages and with that box. */
+static inline const TpdfValue *tpdf_crop_report_cropped(const TpdfCropReport *of) { return tpdf_value_at(of, 0); }
+
+/* The pages that keep the one they had, for what they draw is not all read, or is nothing. */
+static inline const TpdfValue *tpdf_crop_report_left(const TpdfCropReport *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfCropReport *tpdf_crop_report_new(TpdfValue *cropped, TpdfValue *left) {
+  TpdfCropReport *of = tpdf_value_new_record(1183, 0);
+  tpdf_value_push(of, cropped);
+  tpdf_value_push(of, left);
+  return of;
+}
+static inline void tpdf_crop_report_set_cropped(TpdfCropReport *of, TpdfValue *cropped) { tpdf_value_set(of, 0, cropped); }
+static inline void tpdf_crop_report_set_left(TpdfCropReport *of, TpdfValue *left) { tpdf_value_set(of, 1, left); }
+
+/* ---- trim::TrimArea.
+ * The part of a page that a trimming is about (`TrimOptions::area`). */
+
+typedef enum TpdfTrimAreaKind {
+  /* A rectangle in the space the content of a page begins in (8.3.2.3), as `crate::Page::crop_box` states one, before the page is rotated. */
+  TPDF_TRIM_AREA_RECT = 0,
+  /* One of the boxes that each page has (14.11.2), with a margin around it. */
+  TPDF_TRIM_AREA_PAGE_BOX = 1,
+} TpdfTrimAreaKind;
+
+static inline TpdfTrimAreaKind tpdf_trim_area_kind(const TpdfTrimArea *of) { return (TpdfTrimAreaKind)tpdf_value_arm(of); }
+
+/* A rectangle in the space the content of a page begins in (8.3.2.3), as `crate::Page::crop_box` states one, before the page is rotated. */
+static inline const TpdfRect *tpdf_trim_area_rect_value(const TpdfTrimArea *of) { return (tpdf_value_arm(of) == TPDF_TRIM_AREA_RECT ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfTrimArea *tpdf_trim_area_new_rect(TpdfRect *value) {
+  TpdfTrimArea *of = tpdf_value_new_record(1184, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* One of the boxes that each page has (14.11.2), with a margin around it. */
+static inline int tpdf_trim_area_page_box_value_0(const TpdfTrimArea *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_TRIM_AREA_PAGE_BOX ? tpdf_value_at(of, 0) : NULL)); }
+
+/* One of the boxes that each page has (14.11.2), with a margin around it. */
+static inline const TpdfTrimMargins *tpdf_trim_area_page_box_value_1(const TpdfTrimArea *of) { return (tpdf_value_arm(of) == TPDF_TRIM_AREA_PAGE_BOX ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfTrimArea *tpdf_trim_area_new_page_box(int value_0, TpdfTrimMargins *value_1) {
+  TpdfTrimArea *of = tpdf_value_new_record(1184, 1);
+  tpdf_value_push(of, tpdf_value_new_arm(35, (uint16_t)value_0));
+  tpdf_value_push(of, value_1);
+  return of;
+}
+
+/* ---- trim::TrimLeft.
+ * Something that a trimming left as it was. */
+
+/* The page or the content stream it is in. */
+static inline const TpdfObjRef *tpdf_trim_left_within(const TpdfTrimLeft *of) { return tpdf_value_at(of, 0); }
+
+/* Why it stays. */
+static inline int tpdf_trim_left_why(const TpdfTrimLeft *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+
+static inline TpdfTrimLeft *tpdf_trim_left_new(TpdfObjRef *within, int why) {
+  TpdfTrimLeft *of = tpdf_value_new_record(1185, 0);
+  tpdf_value_push(of, within);
+  tpdf_value_push(of, tpdf_value_new_arm(1189, (uint16_t)why));
+  return of;
+}
+static inline void tpdf_trim_left_set_within(TpdfTrimLeft *of, TpdfObjRef *within) { tpdf_value_set(of, 0, within); }
+static inline void tpdf_trim_left_set_why(TpdfTrimLeft *of, int why) { tpdf_value_set(of, 1, tpdf_value_new_arm(1189, (uint16_t)why)); }
+
+/* ---- trim::TrimMargins.
+ * How far each side of a box is moved outward, in points, or inward where that is negative
+ * (`TrimArea::PageBox`). The sides are those of the page before it is rotated. */
+
+/* The left side. */
+static inline double tpdf_trim_margins_left(const TpdfTrimMargins *of) { return (double)tpdf_value_real(tpdf_value_at(of, 0)); }
+
+/* The lower side. */
+static inline double tpdf_trim_margins_bottom(const TpdfTrimMargins *of) { return (double)tpdf_value_real(tpdf_value_at(of, 1)); }
+
+/* The right side. */
+static inline double tpdf_trim_margins_right(const TpdfTrimMargins *of) { return (double)tpdf_value_real(tpdf_value_at(of, 2)); }
+
+/* The upper side. */
+static inline double tpdf_trim_margins_top(const TpdfTrimMargins *of) { return (double)tpdf_value_real(tpdf_value_at(of, 3)); }
+
+static inline TpdfTrimMargins *tpdf_trim_margins_new(double left, double bottom, double right, double top) {
+  TpdfTrimMargins *of = tpdf_value_new_record(1186, 0);
+  tpdf_value_push(of, tpdf_value_new_real(left));
+  tpdf_value_push(of, tpdf_value_new_real(bottom));
+  tpdf_value_push(of, tpdf_value_new_real(right));
+  tpdf_value_push(of, tpdf_value_new_real(top));
+  return of;
+}
+static inline void tpdf_trim_margins_set_left(TpdfTrimMargins *of, double left) { tpdf_value_set(of, 0, tpdf_value_new_real(left)); }
+static inline void tpdf_trim_margins_set_bottom(TpdfTrimMargins *of, double bottom) { tpdf_value_set(of, 1, tpdf_value_new_real(bottom)); }
+static inline void tpdf_trim_margins_set_right(TpdfTrimMargins *of, double right) { tpdf_value_set(of, 2, tpdf_value_new_real(right)); }
+static inline void tpdf_trim_margins_set_top(TpdfTrimMargins *of, double top) { tpdf_value_set(of, 3, tpdf_value_new_real(top)); }
+
+/* ---- trim::TrimOptions.
+ * How pages are trimmed (`apply`). */
+
+/* The part of each page that is kept, or taken out. */
+static inline const TpdfTrimArea *tpdf_trim_options_area(const TpdfTrimOptions *of) { return tpdf_value_at(of, 0); }
+
+/* Whether it is taken out: what is inside of it goes, and all around it stays. */
+static inline int tpdf_trim_options_excludes(const TpdfTrimOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+/* Faces for the text whose font the document does not embed, as `crate::OpenOptions::fonts` gives them to a document that is opened: how far a glyph reaches is read from its outline. One that no face is found for is taken to reach a fifth of an em past its em box. */
+static inline const TpdfValue *tpdf_trim_options_fonts(const TpdfTrimOptions *of) { return tpdf_value_at(of, 2); }
+
+/* Whether those glyphs are fitted to the font they stand for, as `crate::OpenOptions::metric_matching` has a render draw them. */
+static inline int tpdf_trim_options_metric_matching(const TpdfTrimOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 3)); }
+
+static inline TpdfTrimOptions *tpdf_trim_options_new(TpdfTrimArea *area, int excludes, TpdfValue *fonts, int metric_matching) {
+  TpdfTrimOptions *of = tpdf_value_new_record(1187, 0);
+  tpdf_value_push(of, area);
+  tpdf_value_push(of, tpdf_value_new_bool(excludes));
+  tpdf_value_push(of, fonts);
+  tpdf_value_push(of, tpdf_value_new_bool(metric_matching));
+  return of;
+}
+static inline void tpdf_trim_options_set_area(TpdfTrimOptions *of, TpdfTrimArea *area) { tpdf_value_set(of, 0, area); }
+static inline void tpdf_trim_options_set_excludes(TpdfTrimOptions *of, int excludes) { tpdf_value_set(of, 1, tpdf_value_new_bool(excludes)); }
+static inline void tpdf_trim_options_set_fonts(TpdfTrimOptions *of, TpdfValue *fonts) { tpdf_value_set(of, 2, fonts); }
+static inline void tpdf_trim_options_set_metric_matching(TpdfTrimOptions *of, int metric_matching) { tpdf_value_set(of, 3, tpdf_value_new_bool(metric_matching)); }
+
+/* ---- trim::TrimReport.
+ * What a trimming did. */
+
+/* The objects written: each content stream that changed, or the copy made of one that is drawn in more ways than one; and each page and each resource dictionary that names something else than it did, or less. */
+static inline const TpdfValue *tpdf_trim_report_written(const TpdfTrimReport *of) { return tpdf_value_at(of, 0); }
+
+/* How many objects are gone: paths, runs of text, images and shadings, each once for every place it was drawn at, and a form with the last of what it drew. */
+static inline uint64_t tpdf_trim_report_removed(const TpdfTrimReport *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* How many of those stay that cross the edge between what is kept and what is not: all of each is still in the page, under a clip. */
+static inline uint64_t tpdf_trim_report_clipped(const TpdfTrimReport *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* What stays that was not looked at. */
+static inline const TpdfValue *tpdf_trim_report_left(const TpdfTrimReport *of) { return tpdf_value_at(of, 3); }
+
+static inline TpdfTrimReport *tpdf_trim_report_new(TpdfValue *written, uint64_t removed, uint64_t clipped, TpdfValue *left) {
+  TpdfTrimReport *of = tpdf_value_new_record(1188, 0);
+  tpdf_value_push(of, written);
+  tpdf_value_push(of, tpdf_value_new_uint(removed));
+  tpdf_value_push(of, tpdf_value_new_uint(clipped));
+  tpdf_value_push(of, left);
+  return of;
+}
+static inline void tpdf_trim_report_set_written(TpdfTrimReport *of, TpdfValue *written) { tpdf_value_set(of, 0, written); }
+static inline void tpdf_trim_report_set_removed(TpdfTrimReport *of, uint64_t removed) { tpdf_value_set(of, 1, tpdf_value_new_uint(removed)); }
+static inline void tpdf_trim_report_set_clipped(TpdfTrimReport *of, uint64_t clipped) { tpdf_value_set(of, 2, tpdf_value_new_uint(clipped)); }
+static inline void tpdf_trim_report_set_left(TpdfTrimReport *of, TpdfValue *left) { tpdf_value_set(of, 3, left); }
+
+/* ---- trim::WhyLeft.
+ * Why something stays that may not be in what is kept. */
+
+typedef enum TpdfTrimWhyLeftKind {
+  /* Not all of it is read. Text in no font that is found, or shown with more operands than are read of an operator; a form that stands deeper in others than any is run; and an image written into the content which that ends inside: it stays, under the clip. Or a page has a stream that does not decode, beside which it is trimmed. */
+  TPDF_TRIM_WHY_LEFT_UNREAD = 0,
+  /* Something goes on from where a path ends that is not kept, or from where nothing is drawn yet: the page stays as it was. */
+  TPDF_TRIM_WHY_LEFT_FOLLOWS = 1,
+  /* What stays would be painted another way without something that is not kept: an image that is put together with others, on the edge between which a render has both, stays under the clip; and a page stays as it was where that does not do, or where text that is painted as one (9.3.8) goes on past some that is not kept. */
+  TPDF_TRIM_WHY_LEFT_TOGETHER = 2,
+  /* A stream the page draws draws itself, which is drawn once (8.10), and the procedure of a glyph would draw it once more where what is around it is drawn by another stream: the page stays as it was. */
+  TPDF_TRIM_WHY_LEFT_DRAWS_ITSELF = 3,
+  /* The page would come out larger than it may (`tinker_pdf_content::splice::MAX_REPLACED_BYTES`) or changed in more places than are told apart (`tinker_pdf_content::filter::MAX_PLACES`), and stays as it was. */
+  TPDF_TRIM_WHY_LEFT_TOO_LARGE = 4,
+  /* The part of the page that is meant has no area, as a box has none whose margins are as far into it as it is wide, and what a page draws that draws nothing: the page stays as it was. */
+  TPDF_TRIM_WHY_LEFT_NO_AREA = 5,
+} TpdfTrimWhyLeftKind;
+
+/* ---- typeset::BaseDirection.
+ * What paragraph direction the caller wants. */
+
+typedef enum TpdfBaseDirectionKind {
+  /* Rules P2 and P3: the direction of the first strong character, and left to right if there is none. What a plain text file gets, and what `dir="auto"` means. */
+  TPDF_BASE_DIRECTION_AUTO = 0,
+  /* Left to right, whatever the text says. */
+  TPDF_BASE_DIRECTION_LEFT_TO_RIGHT = 1,
+  /* Right to left, whatever the text says. */
+  TPDF_BASE_DIRECTION_RIGHT_TO_LEFT = 2,
+} TpdfBaseDirectionKind;
+
+/* ---- typeset::TextFontError.
+ * Why bytes are no font text can be set in. */
+
+typedef enum TpdfTextFontErrorKind {
+  /* No reader of this engine takes the bytes as a font program. */
+  TPDF_TEXT_FONT_ERROR_NOT_A_FONT = 0,
+  /* A collection has no face of the index asked for. */
+  TPDF_TEXT_FONT_ERROR_NO_SUCH_FACE = 1,
+  /* A WOFF or WOFF 2.0 container that does not decode within its limit. */
+  TPDF_TEXT_FONT_ERROR_CONTAINER = 2,
+  /* A bare CFF or a Type 1 program, which carries no `cmap` to find a character's glyph in and no layout tables to shape a run by. */
+  TPDF_TEXT_FONT_ERROR_NOT_OPEN_TYPE = 3,
+  /* A face with no `glyf`, `CFF ` or `CFF2` outlines, as one of bitmaps alone: a document has no way to embed it. */
+  TPDF_TEXT_FONT_ERROR_NO_OUTLINES = 4,
+  /* The face does not have the instance asked for, or its variation tables do not give one. */
+  TPDF_TEXT_FONT_ERROR_INSTANCE = 5,
+} TpdfTextFontErrorKind;
+
+static inline TpdfTextFontErrorKind tpdf_text_font_error_kind(const TpdfTextFontError *of) { return (TpdfTextFontErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfTextFontError *tpdf_text_font_error_new_not_a_font(void) {
+  TpdfTextFontError *of = tpdf_value_new_record(1195, 0);
+  return of;
+}
+
+/* How many faces it has. */
+static inline uint32_t tpdf_text_font_error_no_such_face_faces(const TpdfTextFontError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TEXT_FONT_ERROR_NO_SUCH_FACE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfTextFontError *tpdf_text_font_error_new_no_such_face(uint32_t faces) {
+  TpdfTextFontError *of = tpdf_value_new_record(1195, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(faces));
+  return of;
+}
+
+static inline TpdfTextFontError *tpdf_text_font_error_new_container(void) {
+  TpdfTextFontError *of = tpdf_value_new_record(1195, 2);
+  return of;
+}
+
+static inline TpdfTextFontError *tpdf_text_font_error_new_not_open_type(void) {
+  TpdfTextFontError *of = tpdf_value_new_record(1195, 3);
+  return of;
+}
+
+static inline TpdfTextFontError *tpdf_text_font_error_new_no_outlines(void) {
+  TpdfTextFontError *of = tpdf_value_new_record(1195, 4);
+  return of;
+}
+
+static inline TpdfTextFontError *tpdf_text_font_error_new_instance(void) {
+  TpdfTextFontError *of = tpdf_value_new_record(1195, 5);
+  return of;
+}
+
+/* ---- typeset::TextStyle.
+ * What text is set in: its fonts, its size and its direction. */
+
+/* The fonts, the first choice first: each grapheme cluster is set in the first that has it. */
+static inline const TpdfValue *tpdf_text_style_fonts(const TpdfTextStyle *of) { return tpdf_value_at(of, 0); }
+
+/* The size, in points. */
+static inline double tpdf_text_style_size(const TpdfTextStyle *of) { return (double)tpdf_value_real(tpdf_value_at(of, 1)); }
+
+/* The direction of a paragraph: which side it starts at and what UAX #9 resolves its embedding levels from. `BaseDirection::Auto`, the first strong character's, unless it is set. */
+static inline int tpdf_text_style_direction(const TpdfTextStyle *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 2)); }
+
+/* How far apart the baselines of two lines of a box are, in points: `None`, unless it is set, for as far as the fonts drawn on them ask, the descent and the gap of the upper and the ascent of the lower. */
+static inline int tpdf_text_style_leading(const TpdfTextStyle *of, double *out) { const TpdfValue *found = tpdf_value_at(of, 3); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+static inline void tpdf_text_style_set_fonts(TpdfTextStyle *of, TpdfValue *fonts) { tpdf_value_set(of, 0, fonts); }
+static inline void tpdf_text_style_set_size(TpdfTextStyle *of, double size) { tpdf_value_set(of, 1, tpdf_value_new_real(size)); }
+static inline void tpdf_text_style_set_direction(TpdfTextStyle *of, int direction) { tpdf_value_set(of, 2, tpdf_value_new_arm(1190, (uint16_t)direction)); }
+static inline void tpdf_text_style_set_leading(TpdfTextStyle *of, int has_leading, double leading) { tpdf_value_set(of, 3, (has_leading ? tpdf_value_new_real(leading) : NULL)); }
+
+/* ---- watermark::Carrier.
+ * What of a page draws a watermark. */
+
+typedef enum TpdfCarrierKind {
+  /* The page's content, as an artifact of its own (14.8.2.2), which is no part of what the page says. */
+  TPDF_CARRIER_CONTENT = 0,
+  /* A watermark annotation of the page (12.5.6.22), over what it draws. */
+  TPDF_CARRIER_ANNOTATION = 1,
+} TpdfCarrierKind;
+
+static inline TpdfCarrierKind tpdf_carrier_kind(const TpdfCarrier *of) { return (TpdfCarrierKind)tpdf_value_arm(of); }
+
+/* Whether it is over what the page draws or under it. */
+static inline int tpdf_carrier_content_placement(const TpdfCarrier *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_CARRIER_CONTENT ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The name of the layer (8.11) it is in, which a reader can hide and show: one for all the pages. `None` for no layer, but for a watermark that is seen on one `Occasion` alone, whose layer is then named `Watermark`. */
+static inline const char *tpdf_carrier_content_layer(const TpdfCarrier *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CARRIER_CONTENT ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfCarrier *tpdf_carrier_new_content(int placement, const char *layer) {
+  TpdfCarrier *of = tpdf_value_new_record(1197, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(551, (uint16_t)placement));
+  tpdf_value_push(of, (layer ? tpdf_value_new_text(layer, strlen(layer)) : NULL));
+  return of;
+}
+
+static inline TpdfCarrier *tpdf_carrier_new_annotation(void) {
+  TpdfCarrier *of = tpdf_value_new_record(1197, 1);
+  return of;
+}
+
+/* ---- watermark::Occasion.
+ * When a watermark is seen. */
+
+typedef enum TpdfOccasionKind {
+  /* On a screen and on paper. */
+  TPDF_OCCASION_ALWAYS = 0,
+  /* On a screen, and not on paper. */
+  TPDF_OCCASION_VIEWED = 1,
+  /* On paper, and not on a screen. */
+  TPDF_OCCASION_PRINTED = 2,
+} TpdfOccasionKind;
+
+/* ---- watermark::RecordedSource.
+ * What a watermark that is on a document's pages shows, as its record says. */
+
+typedef enum TpdfRecordedSourceKind {
+  /* A text. */
+  TPDF_RECORDED_SOURCE_TEXT = 0,
+  /* An image. */
+  TPDF_RECORDED_SOURCE_IMAGE = 1,
+  /* A page, or an SVG. */
+  TPDF_RECORDED_SOURCE_ARTWORK = 2,
+} TpdfRecordedSourceKind;
+
+static inline TpdfRecordedSourceKind tpdf_recorded_source_kind(const TpdfRecordedSource *of) { return (TpdfRecordedSourceKind)tpdf_value_arm(of); }
+
+/* The text. */
+static inline const char *tpdf_recorded_source_text_text(const TpdfRecordedSource *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RECORDED_SOURCE_TEXT ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* What it is set in. */
+static inline const TpdfRecordedStyle *tpdf_recorded_source_text_style(const TpdfRecordedSource *of) { return (tpdf_value_arm(of) == TPDF_RECORDED_SOURCE_TEXT ? tpdf_value_at(of, 1) : NULL); }
+
+/* Its colour, where it is not black. */
+static inline const TpdfValue *tpdf_recorded_source_text_color(const TpdfRecordedSource *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_RECORDED_SOURCE_TEXT ? tpdf_value_at(of, 2) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfRecordedSource *tpdf_recorded_source_new_text(const char *text, TpdfRecordedStyle *style, TpdfValue *color) {
+  TpdfRecordedSource *of = tpdf_value_new_record(1199, 0);
+  tpdf_value_push(of, tpdf_value_new_text(text, strlen(text)));
+  tpdf_value_push(of, style);
+  tpdf_value_push(of, color);
+  return of;
+}
+
+static inline TpdfRecordedSource *tpdf_recorded_source_new_image(void) {
+  TpdfRecordedSource *of = tpdf_value_new_record(1199, 1);
+  return of;
+}
+
+static inline TpdfRecordedSource *tpdf_recorded_source_new_artwork(void) {
+  TpdfRecordedSource *of = tpdf_value_new_record(1199, 2);
+  return of;
+}
+
+/* ---- watermark::Watermark.
+ * Where and how a watermark or a background is drawn on a document's pages. */
+
+/* The pages it is on. */
+static inline const TpdfPageSet *tpdf_watermark_pages(const TpdfWatermark *of) { return tpdf_value_at(of, 0); }
+
+/* What of a page draws it. */
+static inline const TpdfCarrier *tpdf_watermark_carrier(const TpdfWatermark *of) { return tpdf_value_at(of, 1); }
+
+/* When it is seen. */
+static inline int tpdf_watermark_occasion(const TpdfWatermark *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 2)); }
+
+/* How large it is. */
+static inline const TpdfImposeScale *tpdf_watermark_scale(const TpdfWatermark *of) { return tpdf_value_at(of, 3); }
+
+/* How far it is turned about its middle, in degrees, against the clock. */
+static inline double tpdf_watermark_rotation(const TpdfWatermark *of) { return (double)tpdf_value_real(tpdf_value_at(of, 4)); }
+
+/* Where on the page it stands, as parts of the page's width and height from zero to one: at `[0.0, 0.0]` its lower left corner is the page's, at `[1.0, 1.0]` its upper right one, and at `[0.5, 0.5]` its middle. The corners of one that is turned are those of the box around it. */
+static inline const TpdfValue *tpdf_watermark_at(const TpdfWatermark *of) { return tpdf_value_at(of, 5); }
+
+/* How far it is moved from there, in points: to the right, and up. */
+static inline const TpdfValue *tpdf_watermark_offset(const TpdfWatermark *of) { return tpdf_value_at(of, 6); }
+
+/* How much of it is seen where it is drawn, from `0.0` for nothing to `1.0` for all. */
+static inline double tpdf_watermark_opacity(const TpdfWatermark *of) { return (double)tpdf_value_real(tpdf_value_at(of, 7)); }
+
+/* The day it is put there, which its record says: nothing here asks a clock. */
+static inline const TpdfDateValue *tpdf_watermark_date(const TpdfWatermark *of) { return tpdf_value_at(of, 8); }
+
+static inline TpdfWatermark *tpdf_watermark_new_value(TpdfPageSet *pages, TpdfCarrier *carrier, int occasion, TpdfImposeScale *scale, double rotation, TpdfValue *at, TpdfValue *offset, double opacity, TpdfDateValue *date) {
+  TpdfWatermark *of = tpdf_value_new_record(1201, 0);
+  tpdf_value_push(of, pages);
+  tpdf_value_push(of, carrier);
+  tpdf_value_push(of, tpdf_value_new_arm(1198, (uint16_t)occasion));
+  tpdf_value_push(of, scale);
+  tpdf_value_push(of, tpdf_value_new_real(rotation));
+  tpdf_value_push(of, at);
+  tpdf_value_push(of, offset);
+  tpdf_value_push(of, tpdf_value_new_real(opacity));
+  tpdf_value_push(of, date);
+  return of;
+}
+static inline void tpdf_watermark_set_pages(TpdfWatermark *of, TpdfPageSet *pages) { tpdf_value_set(of, 0, pages); }
+static inline void tpdf_watermark_set_carrier(TpdfWatermark *of, TpdfCarrier *carrier) { tpdf_value_set(of, 1, carrier); }
+static inline void tpdf_watermark_set_occasion(TpdfWatermark *of, int occasion) { tpdf_value_set(of, 2, tpdf_value_new_arm(1198, (uint16_t)occasion)); }
+static inline void tpdf_watermark_set_scale(TpdfWatermark *of, TpdfImposeScale *scale) { tpdf_value_set(of, 3, scale); }
+static inline void tpdf_watermark_set_rotation(TpdfWatermark *of, double rotation) { tpdf_value_set(of, 4, tpdf_value_new_real(rotation)); }
+static inline void tpdf_watermark_set_at(TpdfWatermark *of, TpdfValue *at) { tpdf_value_set(of, 5, at); }
+static inline void tpdf_watermark_set_offset(TpdfWatermark *of, TpdfValue *offset) { tpdf_value_set(of, 6, offset); }
+static inline void tpdf_watermark_set_opacity(TpdfWatermark *of, double opacity) { tpdf_value_set(of, 7, tpdf_value_new_real(opacity)); }
+static inline void tpdf_watermark_set_date(TpdfWatermark *of, TpdfDateValue *date) { tpdf_value_set(of, 8, date); }
+
+/* ---- watermark::WatermarkError.
+ * Why nothing was put on a document's pages, and nothing of it was changed. */
+
+typedef enum TpdfWatermarkErrorKind {
+  /* A setting is no number a watermark can be drawn with, or outside what it may be: which one. */
+  TPDF_WATERMARK_ERROR_SETTING = 0,
+  /* There is nothing to draw: a text without a letter, a size nothing can be set at, an image that is not what it says it is, or a record that no longer has what it showed. */
+  TPDF_WATERMARK_ERROR_SOURCE = 1,
+  /* The document claims to be PDF/A, and what was to be drawn is not allowed in one: what the builder refuses. */
+  TPDF_WATERMARK_ERROR_REFUSED = 2,
+  /* The document claims to keep to a standard that does not allow a watermark by this `Carrier`, or on this `Occasion`. */
+  TPDF_WATERMARK_ERROR_CLAIM = 3,
+  /* The document as the editor has it could not be read, or something of the artwork has not arrived (`OpenError::SourceUnavailable`). */
+  TPDF_WATERMARK_ERROR_UNREADABLE = 4,
+  /* A page could not be drawn on. */
+  TPDF_WATERMARK_ERROR_PAGE = 5,
+} TpdfWatermarkErrorKind;
+
+static inline TpdfWatermarkErrorKind tpdf_watermark_error_kind(const TpdfWatermarkError *of) { return (TpdfWatermarkErrorKind)tpdf_value_arm(of); }
+
+/* A setting is no number a watermark can be drawn with, or outside what it may be: which one. */
+static inline const char *tpdf_watermark_error_setting_value(const TpdfWatermarkError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_WATERMARK_ERROR_SETTING ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfWatermarkError *tpdf_watermark_error_new_setting(const char *value) {
+  TpdfWatermarkError *of = tpdf_value_new_record(1202, 0);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+static inline TpdfWatermarkError *tpdf_watermark_error_new_source(void) {
+  TpdfWatermarkError *of = tpdf_value_new_record(1202, 1);
+  return of;
+}
+
+/* The document claims to be PDF/A, and what was to be drawn is not allowed in one: what the builder refuses. */
+static inline const TpdfValue *tpdf_watermark_error_refused_value(const TpdfWatermarkError *of) { return (tpdf_value_arm(of) == TPDF_WATERMARK_ERROR_REFUSED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfWatermarkError *tpdf_watermark_error_new_refused(TpdfValue *value) {
+  TpdfWatermarkError *of = tpdf_value_new_record(1202, 2);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The standard, `ISO 19005-2`. */
+static inline const char *tpdf_watermark_error_claim_standard(const TpdfWatermarkError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_WATERMARK_ERROR_CLAIM ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* The clause of it that says so, `6.9`. */
+static inline const char *tpdf_watermark_error_claim_clause(const TpdfWatermarkError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_WATERMARK_ERROR_CLAIM ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfWatermarkError *tpdf_watermark_error_new_claim(const char *standard, const char *clause) {
+  TpdfWatermarkError *of = tpdf_value_new_record(1202, 3);
+  tpdf_value_push(of, tpdf_value_new_text(standard, strlen(standard)));
+  tpdf_value_push(of, tpdf_value_new_text(clause, strlen(clause)));
+  return of;
+}
+
+/* The document as the editor has it could not be read, or something of the artwork has not arrived (`OpenError::SourceUnavailable`). */
+static inline const TpdfCosOpenError *tpdf_watermark_error_unreadable_value(const TpdfWatermarkError *of) { return (tpdf_value_arm(of) == TPDF_WATERMARK_ERROR_UNREADABLE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfWatermarkError *tpdf_watermark_error_new_unreadable(TpdfCosOpenError *value) {
+  TpdfWatermarkError *of = tpdf_value_new_record(1202, 4);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfWatermarkError *tpdf_watermark_error_new_page(void) {
+  TpdfWatermarkError *of = tpdf_value_new_record(1202, 5);
+  return of;
+}
+
+/* ---- watermark::WatermarkSource.
+ * What a watermark shows. */
+
+typedef enum TpdfWatermarkSourceKind {
+  /* A text, a line for each paragraph in it, the lines set to the middle. */
+  TPDF_WATERMARK_SOURCE_TEXT = 0,
+  /* An image. */
+  TPDF_WATERMARK_SOURCE_IMAGE = 1,
+  /* A page of a document, or an SVG. */
+  TPDF_WATERMARK_SOURCE_ARTWORK = 2,
+} TpdfWatermarkSourceKind;
+
+static inline TpdfWatermarkSourceKind tpdf_watermark_source_kind(const TpdfWatermarkSource *of) { return (TpdfWatermarkSourceKind)tpdf_value_arm(of); }
+
+/* The text. */
+static inline const char *tpdf_watermark_source_text_text(const TpdfWatermarkSource *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_WATERMARK_SOURCE_TEXT ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* What it is set in. */
+static inline const TpdfTextStyle *tpdf_watermark_source_text_style(const TpdfWatermarkSource *of) { return (tpdf_value_arm(of) == TPDF_WATERMARK_SOURCE_TEXT ? tpdf_value_at(of, 1) : NULL); }
+
+/* Its colour, as red, green and blue from zero to one: `None` for black. */
+static inline const TpdfValue *tpdf_watermark_source_text_color(const TpdfWatermarkSource *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_WATERMARK_SOURCE_TEXT ? tpdf_value_at(of, 2) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfWatermarkSource *tpdf_watermark_source_new_text(const char *text, TpdfTextStyle *style, TpdfValue *color) {
+  TpdfWatermarkSource *of = tpdf_value_new_record(1203, 0);
+  tpdf_value_push(of, tpdf_value_new_text(text, strlen(text)));
+  tpdf_value_push(of, style);
+  tpdf_value_push(of, color);
+  return of;
+}
+
+/* An image. */
+static inline const TpdfImageData *tpdf_watermark_source_image_value(const TpdfWatermarkSource *of) { return (tpdf_value_arm(of) == TPDF_WATERMARK_SOURCE_IMAGE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfWatermarkSource *tpdf_watermark_source_new_image(TpdfImageData *value) {
+  TpdfWatermarkSource *of = tpdf_value_new_record(1203, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* A page of a document, or an SVG. */
+static inline const TpdfValue *tpdf_watermark_source_artwork_value(const TpdfWatermarkSource *of) { return (tpdf_value_arm(of) == TPDF_WATERMARK_SOURCE_ARTWORK ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfWatermarkSource *tpdf_watermark_source_new_artwork(TpdfValue *value) {
+  TpdfWatermarkSource *of = tpdf_value_new_record(1203, 2);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- watermark::Watermarked.
+ * What `Watermark::add` put on a document's pages. */
+
+/* The pages that have it, by their places. */
+static inline const TpdfValue *tpdf_watermarked_pages(const TpdfWatermarked *of) { return tpdf_value_at(of, 0); }
+
+/* The characters of a text no font of its style has a glyph for, each once: each is drawn as its font's `.notdef` glyph. */
+static inline const TpdfValue *tpdf_watermarked_missing(const TpdfWatermarked *of) { return tpdf_value_at(of, 1); }
+static inline void tpdf_watermarked_set_pages(TpdfWatermarked *of, TpdfValue *pages) { tpdf_value_set(of, 0, pages); }
+static inline void tpdf_watermarked_set_missing(TpdfWatermarked *of, TpdfValue *missing) { tpdf_value_set(of, 1, missing); }
+
+/* ---- write::InternaliseError.
+ * Why `DocumentEditor::internalise_stream` leaves a stream as it is. */
+
+typedef enum TpdfInternaliseErrorKind {
+  /* The object is no stream whose bytes are in another file. */
+  TPDF_INTERNALISE_ERROR_NOT_EXTERNAL = 0,
+  /* Its `/FFilter` has a `/Crypt` filter other than `/Identity` (7.4.10): the file is ciphertext under one of the document's crypt filters, which what is written here need not be. */
+  TPDF_INTERNALISE_ERROR_ENCRYPTED = 1,
+} TpdfInternaliseErrorKind;
+
+/* ---- write::Preset.
+ * What a document is made ready for: a bundle of `SaveOptions` with a name
+ * (`docs/design/optimisation.md`). */
+
+typedef enum TpdfPresetKind {
+  /* For a display. An image of more than 144 samples an inch is left at 96, so what it shows moves by a thirty-second of an inch at the most. */
+  TPDF_PRESET_SCREEN = 0,
+  /* For a page held in the hand. One of more than 225 is left at 150, for a fiftieth of an inch. */
+  TPDF_PRESET_EBOOK = 1,
+  /* For a printer. One of more than 450 is left at 300, for a hundredth of an inch; and nothing is written that a reader older than PDF 1.5 cannot take: no object streams, and a fax coding of images of one bit. */
+  TPDF_PRESET_PRINT = 2,
+  /* For a press: every image and every font program is left in the bytes it is in, since both may be what was proofed. */
+  TPDF_PRESET_PREPRESS = 3,
+} TpdfPresetKind;
 
 #ifdef __cplusplus
 }  /* extern "C" */

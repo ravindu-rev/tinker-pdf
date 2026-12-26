@@ -252,6 +252,16 @@ public abstract partial record StreamCoding : IValue
     /// <param name="Value"><c>/BrotliDecode</c>: one RFC 7932 stream, written with the effort named.</param>
     public sealed record Brotli(BrotliLevel Value) : StreamCoding;
 
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static StreamCoding Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_stream_coding_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadStreamCoding);
+        }
+    }
+
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 

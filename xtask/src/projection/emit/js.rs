@@ -130,17 +130,36 @@ fn objects(plan: &Plan) -> String {
     out.line("use crate::values as crossing;");
     let mut all: Vec<&Type> = plan.types.values().filter(|ty| ty.is_object()).collect();
     all.sort_by_key(|ty| ty.number);
-    for ty in all.iter().filter(|ty| ty.clone) {
+    for ty in &all {
+        let is_held = plan.held.contains(&ty.path);
+        if !ty.clone && !is_held {
+            continue;
+        }
         out.line("");
         out.line(&format!("use {};", path_of(ty, plan)));
         out.line("");
         out.line("#[wasm_bindgen]");
         out.line(&format!("impl {} {{", class(ty)));
-        out.line("/// A clone of what it holds, for a value to hold, by its place.");
+        let (what, own, keep) = if ty.clone {
+            (
+                "A clone of what it holds, for a value to hold",
+                "&self",
+                "keep",
+            )
+        } else {
+            (
+                "What it holds, which a value has from then on",
+                "&mut self",
+                "give_up",
+            )
+        };
+        out.line(&format!("/// {what}, by its place."));
         out.line("#[wasm_bindgen(js_name = __held, skip_typescript)]");
-        out.line("pub fn held_for_a_value(&self) -> Result<u32, JsValue> {");
+        out.line(&format!(
+            "pub fn held_for_a_value({own}) -> Result<u32, JsValue> {{"
+        ));
         let (number, name) = (ty.number, camel(&snake(&ty.name)));
-        out.line(&format!("crossing::keep(self, {number}, \"{name}\")"));
+        out.line(&format!("crossing::{keep}(self, {number}, \"{name}\")"));
         out.line("}");
         out.line("}");
     }
@@ -435,13 +454,14 @@ fn write_call(call: &Call, plan: &Plan, out: &mut Out) {
                 "#[wasm_bindgen(js_name = {js}, unchecked_param_type = \"{}\")] {own}: &JsValue",
                 of(is, plan)
             ));
+            let door = if how == Taken::Kept { "kept" } else { "host" };
             let line = format!(
-                "let {own} = crossing::host({own}, \"{js}\", \"{}\", \"{}\")?;",
+                "let {own} = crossing::{door}({own}, \"{js}\", \"{}\", \"{}\")?;",
                 letters(&Is::Tuple(args.clone()), plan),
                 letters(answer, plan)
             );
             lines.push((own.clone(), vec![line]));
-            lent.push(lend.replace("{}", &closure(&own, is)));
+            lent.push(closure(lend, &own, is));
             return;
         }
         if let Is::Type(path) = is {

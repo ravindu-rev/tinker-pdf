@@ -16,4 +16,22 @@ public enum AppearanceKind {
     ROLLOVER,
     /** <code>/D</code>: what it is shown as while the pointer's button is held down on it. */
     DOWN;
+
+    /** Each of them, as Table 168 has them. */
+    public static java.util.List<AppearanceKind> all() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_appearance_kind_all, out);
+            return call.take(out, r -> r.list(x0 -> r.arm(448, AppearanceKind.values())));
+        }
+    }
+
+    /** The key of an appearance dictionary it is under. */
+    public byte[] key() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_appearance_kind_key, ordinal(), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
 }

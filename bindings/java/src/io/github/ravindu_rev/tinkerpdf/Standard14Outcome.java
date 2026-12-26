@@ -53,4 +53,13 @@ public sealed interface Standard14Outcome extends Value {
             default -> throw BlockReader.unknown("Standard14Outcome", arm);
         };
     }
+
+    /** The report, when the pass ran. */
+    default Standard14Report report() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSaveOptions.tpdf_standard14_outcome_report, call.value(this::write), out);
+            return call.takeOptional(out, Standard14Report::read);
+        }
+    }
 }

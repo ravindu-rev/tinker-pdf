@@ -27,6 +27,38 @@ public record MeasureViewport(java.util.List<Double> bbox, String name, Measure 
         w.bool(incomplete);
     }
 
+    /** The same with another {@link #bbox}. */
+    public MeasureViewport withBbox(java.util.List<Double> bbox) {
+        return new MeasureViewport(bbox, name, measure, points, incomplete);
+    }
+
+    /** The same with another {@link #name}. */
+    public MeasureViewport withName(String name) {
+        return new MeasureViewport(bbox, name, measure, points, incomplete);
+    }
+
+    /** The same with another {@link #points}. */
+    public MeasureViewport withPoints(PointData points) {
+        return new MeasureViewport(bbox, name, measure, points, incomplete);
+    }
+
+    /** The same with another {@link #incomplete}. */
+    public MeasureViewport withIncomplete(boolean incomplete) {
+        return new MeasureViewport(bbox, name, measure, points, incomplete);
+    }
+
+    /**
+     * Which way the axes that are measured along run in it, by the order of its box's
+     * corners.
+     */
+    public Axes axes() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeMeasurement.tpdf_measure_viewport_axes, call.value(this::write), out);
+            return Axes.values()[out.get(Native.INT, 0)];
+        }
+    }
+
     /**
      * Whether the point (<code>x</code>, <code>y</code>) of default user space lies in the box, its
      * edges included.
@@ -36,6 +68,15 @@ public record MeasureViewport(java.util.List<Double> bbox, String name, Measure 
             java.lang.foreign.MemorySegment out = call.out(Native.INT);
             Native.check(NativeMeasurement.tpdf_measure_viewport_contains, call.value(this::write), x, y, out);
             return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /** The map this viewport is a window onto, laid on the page. */
+    public Georeference georeference() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeMeasurement.tpdf_measure_viewport_georeference, call.value(this::write), out);
+            return Georeference.own(out.get(Native.ADDRESS, 0));
         }
     }
 

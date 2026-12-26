@@ -68,20 +68,26 @@ use tinker_pdf_cos::build::{
 };
 use tinker_pdf_cos::{jpeg_shape, png_image, tiff_image, ArchivalPart};
 use tinker_pdf_filters::Limits;
-use tinker_pdf_font::colr::{
-    ClipBox, ColourLine, ColrDeltas, ColrWarning, CompositeMode, Extend, Paint, PaintGraph, PaintId,
-};
+use tinker_pdf_font::colr::{ClipBox, ColourLine, ColrDeltas, Extend, Paint, PaintGraph, PaintId};
 use tinker_pdf_font::variation::gvar::Gvar;
 use tinker_pdf_font::variation::metrics::Hvar;
 use tinker_pdf_font::variation::{DesignSpace, Instance as FontInstance, Location};
 use tinker_pdf_font::{
-    glyf, CbdtImage, CbdtRefusal, Cff, Cff2, ColourBitmaps, ColourIndex, Colr, Cpal, Graphic,
-    Layer, LayerColour, Outline, PaletteChoice, Sbix, SbixRefusal, Segment, Sfnt, StrikeChoice,
-    SvgRefusal, SvgTable,
+    glyf, CbdtImage, Cff, Cff2, ColourBitmaps, ColourIndex, Colr, Cpal, Graphic, Layer,
+    LayerColour, Outline, Sbix, Segment, Sfnt, SvgTable,
 };
+use tinker_pdf_shape::bidi::BaseDirection;
+use tinker_pdf_shape::Shaper;
 use tinker_pdf_svg::{transform, Spread};
 
 use crate::epub::svg::{bisect, fold};
+use crate::shaping::{write_run, Run};
+
+/// How a face is drawn ([`ColourProgram`]), and what the tables of one say that a
+/// [`ColourWarning`] is of.
+pub use tinker_pdf_filters::GzipError;
+pub use tinker_pdf_font::colr::{ColrRefusal, ColrWarning, CompositeMode};
+pub use tinker_pdf_font::{CbdtRefusal, PaletteChoice, SbixRefusal, StrikeChoice, SvgRefusal};
 
 /// `glyf`, whose outlines a TrueType face carries.
 const GLYF: u32 = u32::from_be_bytes(*b"glyf");
@@ -323,13 +329,123 @@ pub enum BitmapRefusal {
     Unplaced,
 }
 
+/// A colour face as a caller has it, by its program, and how a document draws
+/// its glyphs ([`write_texts`]).
+#[derive(Clone, Copy, Debug)]
+pub struct ColourProgram<'a> {
+    /// What the document calls the face: a resource name nothing has yet.
+    pub resource: &'a [u8],
+    /// The name its descriptors have.
+    pub name: &'a [u8],
+    /// Its program, an sfnt.
+    pub program: &'a [u8],
+    /// Where in its design space a variable face is drawn, and `None` for where it
+    /// is by itself.
+    pub instance: Option<&'a FontInstance>,
+    /// The palette its glyphs are drawn in.
+    pub palette: PaletteChoice,
+    /// The strike its bitmap glyphs are drawn at, of those that have them:
+    /// [`StrikeChoice::Largest`] loses least on a page that is zoomed or printed.
+    pub strike: StrikeChoice,
+}
+
+/// One line of text to be drawn in a colour face.
+#[derive(Clone, Copy, Debug)]
+pub struct ColourText<'a> {
+    /// The text, which is shaped.
+    pub text: &'a str,
+    /// The direction UAX #9 resolves the line from.
+    pub direction: BaseDirection,
+    /// Its size, in points.
+    pub size: f64,
+    /// Its text matrix (9.4.2), which puts it on the page.
+    pub matrix: [f64; 6],
+}
+
+/// What [`write_texts`] wrote.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WrittenTexts {
+    /// The content that draws each line, in their order, for a page's
+    /// `PageBuilder::raw`: empty for one that shaped to no glyphs.
+    pub contents: Vec<Vec<u8>>,
+    /// What drawing the face's glyphs met, each once, in the order met.
+    pub warnings: Vec<ColourWarning>,
+}
+
+/// Registers a colour face with `builder` and writes `texts` in it, each a line
+/// of its own: every glyph they show is drawn as the face's colour tables have
+/// it, in the document's own Type 3 fonts.
+///
+/// One call for a caller that has the face's bytes and the text, however many
+/// pages the lines go on: a face is a document's once.
+///
+/// ```
+/// use tinker_pdf::colour_glyphs::{write_texts, ColourProgram, PaletteChoice, StrikeChoice};
+/// use tinker_pdf::DocumentBuilder;
+///
+/// let mut builder = DocumentBuilder::new();
+/// let face = ColourProgram {
+///     resource: b"C0",
+///     name: b"Colours",
+///     program: b"no font",
+///     instance: None,
+///     palette: PaletteChoice::Default,
+///     strike: StrikeChoice::Largest,
+/// };
+/// assert!(write_texts(&mut builder, &face, &[]).is_none());
+/// ```
+///
+/// `None`, with nothing written, for a program that is no sfnt, a resource name
+/// the document has a font under, and an instance the face does not have or whose
+/// tables are refused.
+pub fn write_texts(
+    builder: &mut DocumentBuilder,
+    face: &ColourProgram<'_>,
+    texts: &[ColourText<'_>],
+) -> Option<WrittenTexts> {
+    let sfnt = Sfnt::parse(face.program)?;
+    let mut colour = ColourFace::new(&sfnt, face.palette).with_strike(face.strike);
+    let mut coordinates = Vec::new();
+    if let Some(instance) = face.instance {
+        let location = DesignSpace::read(&sfnt).ok()?.location(instance).ok()?;
+        coordinates = location.coordinates().to_vec();
+        colour = colour.at(instance)?;
+    }
+    if !colour.register(builder, face.resource, face.name) {
+        return None;
+    }
+    let shaper = Shaper::new(&sfnt).with_coordinates(&coordinates);
+    let contents = texts.iter().map(|line| {
+        let mut out = Vec::new();
+        let run = Run {
+            font: face.resource,
+            shaper,
+            size: line.size,
+            matrix: line.matrix,
+            text: line.text,
+            direction: line.direction,
+            colour: Some(&colour),
+        };
+        write_run(builder, &mut out, &run);
+        out
+    });
+    Some(WrittenTexts {
+        contents: contents.collect(),
+        warnings: colour.warnings(),
+    })
+}
+
 /// A face's colour glyphs, read under one palette, for one document.
+///
+/// Plumbing, hidden since it reads a face that a caller of the facade alone
+/// cannot open: [`write_texts`] is it, of a face's bytes.
 ///
 /// One per face and palette, as the design has one set of Type 3 fonts per
 /// face and palette: register it under its own resource name with
 /// [`ColourFace::register`], and name it on every [`crate::shaping::Run`] in
 /// that resource. It remembers the `/ExtGState`s and forms it registered with
 /// the builder it serves, so it serves one builder.
+#[doc(hidden)]
 pub struct ColourFace<'a> {
     sfnt: &'a Sfnt<'a>,
     colr: Option<Colr<'a>>,

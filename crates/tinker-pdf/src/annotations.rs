@@ -536,7 +536,7 @@ pub enum RichText {
 /// [`crate::Page::annotation_list`]'s answer. The counts are how a cap names
 /// what it dropped **in the value it returns** — the read changes nothing,
 /// and the same page read twice says the same thing twice.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct AnnotationList {
     /// One entry per `/Annots` entry read, in the array's order.

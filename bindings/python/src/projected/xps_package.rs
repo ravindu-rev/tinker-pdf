@@ -342,8 +342,7 @@ fn xps_opc_package_parts(
     let this = crossing::lent(&*this, "xps_opc_package")?;
     crossing::give(
         py,
-        py.detach(|| tinker_pdf::xps::opc::Package::parts(this))
-            .collect::<Vec<_>>(),
+        py.detach(|| tinker_pdf::xps::opc::Package::parts(this).collect::<Vec<_>>()),
         "[#441;",
         &cx,
     )

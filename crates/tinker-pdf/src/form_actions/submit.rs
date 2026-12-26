@@ -28,6 +28,7 @@ use crate::glyph_match::locked;
 pub type ReadFile<'a> = &'a dyn Fn(&str) -> Option<Vec<u8>>;
 
 /// What of a submission the program that sends it knows, and the document does not say.
+/// [`submission_by`] takes the same with the function by itself.
 #[derive(Clone, Copy, Default)]
 pub struct Sender<'a> {
     /// Where the document's file is, its path or its URL: the file that the data say they are
@@ -204,6 +205,29 @@ pub fn submission(
         missing: selected.missing,
         ..submission
     })
+}
+
+/// [`submission`] with what a [`Sender`] is each by itself: `file`, `pressed` and `user` as it
+/// has them, and `read`, which answers with nothing for a file there is none of to be read.
+///
+/// # Errors
+///
+/// Those of [`submission`].
+pub fn submission_by(
+    editor: &DocumentEditor,
+    action: &SubmitForm,
+    file: Option<&str>,
+    pressed: Option<(ObjRef, f64, f64)>,
+    user: Option<&str>,
+    read: impl Fn(&str) -> Option<Vec<u8>>,
+) -> Result<Submission, SubmitError> {
+    let sender = Sender {
+        file,
+        read: Some(&read),
+        pressed,
+        user,
+    };
+    submission(editor, action, &sender)
 }
 
 /// A submission by POST.

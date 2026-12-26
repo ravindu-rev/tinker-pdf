@@ -9,6 +9,7 @@
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
@@ -162,6 +163,24 @@ pub(crate) fn host(
     })
 }
 
+/// What a function of the host's answers when it is called with `args`.
+fn asked<T: for<'a> Make<'a>>(
+    call: HostFunction,
+    ctx: *mut c_void,
+    args: impl FnOnce(&Cx) -> Vec<Node>,
+) -> Result<T, Mistake> {
+    let cx = Cx::new();
+    let args = TpdfValue(Node::List(args(&cx)));
+    let answer = call(ctx, &args);
+    let answer = if answer.is_null() {
+        Node::Nothing
+    } else {
+        // SAFETY: a function hands back a value of the engine's, once.
+        unsafe { Box::from_raw(answer) }.0
+    };
+    T::make(&answer, &cx)
+}
+
 impl Host {
     /// What it answers when it is called with `args`, and a `T`'s default where
     /// that is none.
@@ -169,16 +188,7 @@ impl Host {
     where
         T: Default + for<'a> Make<'a>,
     {
-        let cx = Cx::new();
-        let args = TpdfValue(Node::List(args(&cx)));
-        let answer = (self.call)(self.ctx, &args);
-        let answer = if answer.is_null() {
-            Node::Nothing
-        } else {
-            // SAFETY: a function hands back a value of the engine's, once.
-            unsafe { Box::from_raw(answer) }.0
-        };
-        T::make(&answer, &cx).unwrap_or_else(|mistake| {
+        asked(self.call, self.ctx, args).unwrap_or_else(|mistake| {
             let mut wrong = self.wrong.lock().unwrap_or_else(PoisonError::into_inner);
             wrong.get_or_insert(mistake);
             T::default()
@@ -192,6 +202,76 @@ impl Host {
             Some(mistake) => Err(bad(&mistake.inside(self.name).to_string())),
             None => Ok(()),
         }
+    }
+}
+
+/// What lets go of the context of a function a host hands over for good.
+type HostFree = extern "C" fn(*mut c_void);
+
+/// A function of the host's that the engine keeps, and may call from any thread
+/// until it lets go of it.
+///
+/// Nobody is there to be told of a wrong answer, whatever call it is asked in:
+/// one of another kind than the facade takes is as none.
+pub(crate) struct Kept {
+    call: Option<HostFunction>,
+    ctx: *mut c_void,
+    free: Option<HostFree>,
+}
+
+// SAFETY: a call that keeps a function says that any thread may call it and let
+// go of it, and the host that hands one over promises that it may.
+unsafe impl Send for Kept {}
+unsafe impl Sync for Kept {}
+
+/// A function a host hands over for good: its context is the engine's from
+/// here on, whatever comes of the call.
+pub(crate) fn kept(call: Option<HostFunction>, ctx: *mut c_void, free: Option<HostFree>) -> Kept {
+    Kept { call, ctx, free }
+}
+
+impl Kept {
+    /// The same, where the argument `name` has a function.
+    pub(crate) fn there(self, name: &str) -> Result<Kept, TpdfStatus> {
+        there(self.call, name)?;
+        Ok(self)
+    }
+
+    /// What it answers when it is called with `args`, and a `T`'s default where
+    /// that is none.
+    pub(crate) fn ask<T>(&self, args: impl FnOnce(&Cx) -> Vec<Node>) -> T
+    where
+        T: Default + for<'a> Make<'a>,
+    {
+        let answer = self.call.map(|call| asked(call, self.ctx, args));
+        answer.and_then(Result::ok).unwrap_or_default()
+    }
+}
+
+impl Drop for Kept {
+    fn drop(&mut self) {
+        if let Some(free) = self.free {
+            free(self.ctx);
+        }
+    }
+}
+
+/// Lets go of a function a host handed over for good, for a host whose own
+/// language may not be called from wherever the engine lets go of one: hand
+/// this over as its `free`, and as its context the address of an `int32_t` of
+/// the host's, which this sets to 1 and which stays there until it is.
+///
+/// # Safety
+///
+/// `ctx` is null or the address of an aligned `int32_t` that only this writes
+/// to.
+#[no_mangle]
+pub extern "C" fn tpdf_host_let_go(ctx: *mut c_void) {
+    if let Some(flag) = ptr::NonNull::new(ctx.cast::<i32>()) {
+        // SAFETY: the host says it is there, aligned, and written to by nobody
+        // else.
+        let flag = unsafe { AtomicI32::from_ptr(flag.as_ptr()) };
+        flag.store(1, Ordering::Release);
     }
 }
 

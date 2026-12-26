@@ -880,8 +880,8 @@ fn lights_iter(
         py,
         py.detach(|| {
             tinker_pdf::three_d::scene::Palette::<tinker_pdf::three_d::scene::Light>::iter(this)
-        })
-        .collect::<Vec<_>>(),
+                .collect::<Vec<_>>()
+        }),
         "[(#788;#774;)",
         &cx,
     )
@@ -1056,8 +1056,8 @@ fn materials_iter(
         py,
         py.detach(|| {
             tinker_pdf::three_d::scene::Palette::<tinker_pdf::three_d::scene::Material>::iter(this)
-        })
-        .collect::<Vec<_>>(),
+                .collect::<Vec<_>>()
+        }),
         "[(#788;#778;)",
         &cx,
     )
@@ -1506,8 +1506,8 @@ fn models_iter(
         py,
         py.detach(|| {
             tinker_pdf::three_d::scene::Palette::<tinker_pdf::three_d::scene::Model>::iter(this)
-        })
-        .collect::<Vec<_>>(),
+                .collect::<Vec<_>>()
+        }),
         "[(#788;#782;)",
         &cx,
     )
@@ -1725,8 +1725,8 @@ fn motions_iter(
         py,
         py.detach(|| {
             tinker_pdf::three_d::scene::Palette::<tinker_pdf::three_d::scene::Motion>::iter(this)
-        })
-        .collect::<Vec<_>>(),
+                .collect::<Vec<_>>()
+        }),
         "[(#788;#785;)",
         &cx,
     )
@@ -1975,8 +1975,8 @@ fn nodes_iter(
         py,
         py.detach(|| {
             tinker_pdf::three_d::scene::Palette::<tinker_pdf::three_d::scene::Node>::iter(this)
-        })
-        .collect::<Vec<_>>(),
+                .collect::<Vec<_>>()
+        }),
         "[(#788;#789;)",
         &cx,
     )
@@ -2717,8 +2717,8 @@ fn shaders_iter(
         py,
         py.detach(|| {
             tinker_pdf::three_d::scene::Palette::<tinker_pdf::three_d::scene::Shader>::iter(this)
-        })
-        .collect::<Vec<_>>(),
+                .collect::<Vec<_>>()
+        }),
         "[(#788;#803;)",
         &cx,
     )
@@ -3013,8 +3013,8 @@ fn textures_iter(
         py,
         py.detach(|| {
             tinker_pdf::three_d::scene::Palette::<tinker_pdf::three_d::scene::Texture>::iter(this)
-        })
-        .collect::<Vec<_>>(),
+                .collect::<Vec<_>>()
+        }),
         "[(#788;#814;)",
         &cx,
     )
@@ -3255,8 +3255,8 @@ fn views_iter(
         py,
         py.detach(|| {
             tinker_pdf::three_d::scene::Palette::<tinker_pdf::three_d::scene::View>::iter(this)
-        })
-        .collect::<Vec<_>>(),
+                .collect::<Vec<_>>()
+        }),
         "[(#788;#822;)",
         &cx,
     )

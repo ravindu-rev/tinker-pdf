@@ -131,3 +131,59 @@ try {
 } catch (refused) {
   if (!refused.message.startsWith('work')) throw refused;
 }
+
+// A function the engine keeps is asked after the call that took it, and what it
+// throws has nobody to be thrown to: it is shown, and has answered nothing.
+const picture = new Uint8Array(
+  readFileSync(path.join(process.env.TINKER_PDF_ROOT, 'testdata/formats/picture.png')),
+);
+const asked = [];
+const files = pdf.PdfHostResources.new(
+  pdf.PdfResourceProvider.of((name) => {
+    asked.push(`${name.kind} ${name.value}`);
+    if (name.value === 'broken.png') throw new RangeError('no such file');
+    return name.value === 'one.png' ? picture : undefined;
+  }),
+);
+const shownErrors = [];
+const shownBy = console.error;
+console.error = (...all) => shownErrors.push(all.map(String).join(' '));
+try {
+  const names = ['one.png', 'broken.png', 'none.png'];
+  const markup = names.map((name) => `<img src="${name}" alt="">`).join('');
+  pdf.PdfBuilder.fromHtmlWith(new TextEncoder().encode(markup), '', { size: [240, 200] }, files);
+  const wanted = names.map((name) => `beside ${name}`).join(', ');
+  if (asked.join(', ') !== wanted) throw new Error(`each is asked for: ${asked.join(', ')}`);
+} finally {
+  console.error = shownBy;
+}
+if (shownErrors.length !== 1 || !shownErrors[0].includes('no such file')) {
+  throw new Error(`what a kept function throws is shown: ${shownErrors.join('; ')}`);
+}
+const tally = files.tally();
+if (tally.answered !== 1 || tally.unanswered !== 2) {
+  throw new Error(`what came of them: ${tally.answered}, ${tally.unanswered}`);
+}
+
+// A value is changed by a copy of it, and an editor that a value took is
+// refused by its name, in both halves.
+const square = pdf.annotationSquare([20, 20, 80, 60]);
+const note = { ...square, contents: 'Here' };
+if (note.contents !== 'Here' || square.contents !== undefined) {
+  throw new Error(`a copy is changed: ${note.contents}`);
+}
+const form = new pdf.PdfDocument(
+  new Uint8Array(readFileSync(path.join(process.env.TINKER_PDF_ROOT, 'testdata/form-fields.pdf'))),
+);
+const filled = pdf.formBatchFill(form, pdf.PdfFormTable.fromCsv('name\nAda\n').row(0));
+const editor = filled.editor;
+pdf.formBatchJoin([filled], {});
+for (const call of [() => editor.deletePage(0), () => editor.catalog()]) {
+  try {
+    call();
+  } catch (refused) {
+    if (!String(refused.message ?? refused).includes('consumed')) throw refused;
+    continue;
+  }
+  throw new Error('an editor that is used up answers no call');
+}

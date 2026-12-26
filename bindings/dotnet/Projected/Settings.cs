@@ -508,7 +508,7 @@ public abstract partial record TransitionStyle : IValue
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 
     /// <summary>Where it goes to, for a style that goes somewhere.</summary>
-    public TransitionDirection? DirectionValue()
+    public TransitionDirection? GetDirection()
     {
         using var call = new Crossing();
         Native.Check(Native.tpdf_transition_style_direction(call.Value(w => Codec.Write(w, this)), out var has, out var answer));

@@ -13,7 +13,7 @@ use super::instances::instantiated;
 use super::ledger::Ledger;
 use super::reach;
 use super::read::{self, Form, Kind, Receiver, Surface, Written};
-use super::spec::Spec;
+use super::spec::{Spec, FUNCTION, TEXT};
 use super::types::{Name, Ty};
 
 use crate::coverage::matches;
@@ -61,6 +61,10 @@ pub struct Type {
     /// Whether it holds a live object that has what it was made of, as every
     /// handle does, so that it borrows nothing itself.
     pub keeps: bool,
+    /// Whether it lends what is lent itself, a list of glyphs whose texts are
+    /// their maker's: a host's value is made as a twin of it that owns the list,
+    /// and the type is lent out of that ([`Field::twin`]).
+    pub twin: bool,
     /// Whether the facade has a default of it, and marks it as one that may
     /// gain fields or arms.
     pub default: bool,
@@ -76,6 +80,9 @@ pub struct Type {
     pub carried: BTreeMap<Side, String>,
     /// The surfaces where another type has its name, by hand.
     pub taken: BTreeSet<Side>,
+    /// What the C header calls the enumeration of its arms after its own name:
+    /// `Kind`, where it has none of that name by hand.
+    pub arms: &'static str,
     pub doc: Vec<String>,
 }
 
@@ -141,6 +148,7 @@ impl Wraps {
             place: 0,
             is: self.is.clone(),
             lasts: false,
+            twin: None,
             counts: Vec::new(),
             doc: vec![what.to_string()],
         }
@@ -223,6 +231,9 @@ pub struct Field {
     /// outermost first, where the facade says so.
     pub counts: Vec<Option<usize>>,
     pub doc: Vec<String>,
+    /// In a type that has a twin, what the twin owns for it, and what is written
+    /// for it, `{}` a reference to that.
+    pub twin: Option<(String, String)>,
 }
 
 /// A call that crosses.
@@ -300,10 +311,14 @@ impl Call {
 
     /// What a surface calls it, in snake case.
     pub fn on(&self, surface: Side) -> String {
-        if self.taken.contains(&surface) {
-            format!("{}_value", self.name)
-        } else {
-            self.name.clone()
+        // What C# calls one that a type or a property has the name of; it has a
+        // `GetType` and a `GetHashCode` of every object's.
+        let is_own = ["type", "hash_code", "enumerator"].contains(&self.name.as_str());
+        let is_asked = self.receiver != Receiver::None && self.args.is_empty() && !is_own;
+        match surface {
+            surface if !self.taken.contains(&surface) => self.name.clone(),
+            Side::DotNet if is_asked => format!("get_{}", self.name),
+            _ => format!("{}_value", self.name),
         }
     }
 }
@@ -337,6 +352,9 @@ pub enum Taken {
     /// A function of the host's, which it calls before it answers. The type
     /// made is its answer's.
     Called,
+    /// The same, which the engine keeps, and may call from any thread until it
+    /// lets go of it.
+    Kept,
 }
 
 #[derive(Clone, Debug)]
@@ -486,12 +504,13 @@ pub fn plan(
     }
     let carried = spec.carried.keys().map(String::as_str);
     let known: BTreeSet<&str> = crossing.keys().copied().chain(carried).collect();
-    let planner = Planner {
+    let mut planner = Planner {
         surface,
         spec,
         hand,
         crossing: known.clone(),
         naming: naming(surface, spec),
+        twins: BTreeSet::new(),
     };
     let mut types = BTreeMap::new();
     for path in &known {
@@ -505,6 +524,8 @@ pub fn plan(
         }
     }
     makeable(&mut types);
+    problems.extend(planner.twin(&mut types));
+    let planner = planner;
     let mut areas = Vec::new();
     let mut errors = BTreeSet::new();
     for area in &spec.areas {
@@ -541,6 +562,26 @@ pub fn plan(
                             of.path
                         )),
                         None => problems.push(format!("no area has `{}` cross", of.0)),
+                    }
+                }
+                for (of, own) in &spec.froms {
+                    match types.get(of) {
+                        Some(of) if own.contains(&ty.base) => {
+                            planned.calls.push(as_made(ty, of));
+                        }
+                        None => problems.push(format!("no area has `{of}` cross")),
+                        Some(_) => {}
+                    }
+                }
+                let own = spec.froms.get(&ty.base);
+                if own.is_some_and(|own| own.iter().any(|of| of == TEXT)) {
+                    planned.calls.push(of_text(ty));
+                }
+                let own = spec.traits.get(path);
+                if own.is_some_and(|own| own.iter().any(|of| of == FUNCTION)) {
+                    match planner.of_function(ty) {
+                        Ok(call) => planned.calls.push(call),
+                        Err(why) => problems.push(format!("`{path}`: {why}")),
                     }
                 }
             } else if let Some(call) = surface.calls.get(path) {
@@ -843,6 +884,42 @@ fn as_trait(ty: &Type, of: &Type) -> Call {
     }
 }
 
+/// The call that hands out a value or an object as one of the type `of`, which
+/// it is made into where the facade takes either.
+fn as_made(ty: &Type, of: &Type) -> Call {
+    let name = format!("as_{}", snake(last(&of.path)));
+    Call {
+        body: Some(format!("{}::from(Clone::clone({{}}))", of.rust())),
+        doc: vec![format!(
+            "The same as a `{}`, wherever one is taken.",
+            of.name
+        )],
+        ..made_call(ty, &name, Receiver::Read, Is::Type(of.path.clone()))
+    }
+}
+
+/// The call that makes one of the type `ty` of a text.
+fn of_text(ty: &Type) -> Call {
+    Call {
+        args: vec![Arg {
+            name: "text".to_string(),
+            is: Is::Text,
+            taken: Taken::Made,
+            make: "&str".to_string(),
+            lend: format!("{}::from({{}})", ty.rust()),
+            counts: Vec::new(),
+        }],
+        body: Some("{}".to_string()),
+        doc: vec!["A text, as itself.".to_string()],
+        ..made_call(ty, "of", Receiver::None, Is::Type(ty.path.clone()))
+    }
+}
+
+/// The last segment of a path.
+fn last(path: &str) -> &str {
+    path.rsplit("::").next().unwrap_or(path)
+}
+
 /// A call on a live object that is none of the facade's own, without its
 /// body.
 fn made_call(ty: &Type, name: &str, receiver: Receiver, answer: Is) -> Call {
@@ -965,6 +1042,9 @@ fn holds_reference(kind: &Kind) -> bool {
     types.any(|ty| ty.has_reference() && !lasts(ty))
 }
 
+/// What a twin lends of itself ([`Type::twin`]).
+const LENT: &str = "{}.lent()";
+
 struct Planner<'a> {
     surface: &'a Surface,
     spec: &'a Spec,
@@ -972,6 +1052,8 @@ struct Planner<'a> {
     crossing: BTreeSet<&'a str>,
     /// The types a value of which holds a name.
     naming: BTreeSet<&'a str>,
+    /// The types that are made as their twins ([`Type::twin`]).
+    twins: BTreeSet<String>,
 }
 
 /// Whether a type holds a name (7.3.5), by those of `known` or itself.
@@ -1009,6 +1091,152 @@ fn naming<'a>(surface: &'a Surface, spec: &Spec) -> BTreeSet<&'a str> {
 }
 
 impl Planner<'_> {
+    /// Finds the types that lend what is lent itself, and says what a twin of each
+    /// owns. What no twin can be made for is a problem.
+    fn twin(&mut self, types: &mut BTreeMap<String, Type>) -> Vec<String> {
+        loop {
+            let is_new = |ty: &&Type| {
+                let is_value = ty.borrows && ty.made && !ty.is_object();
+                let fields = || fields_of(&self.surface.types[&ty.path].kind);
+                let lends = || fields().iter().any(|field| self.lends(&field.ty, types));
+                is_value && !self.twins.contains(&ty.path) && lends()
+            };
+            let new: Vec<String> = types
+                .values()
+                .filter(is_new)
+                .map(|ty| ty.path.clone())
+                .collect();
+            if new.is_empty() {
+                break;
+            }
+            self.twins.extend(new);
+        }
+        let mut problems = Vec::new();
+        for path in &self.twins {
+            let Some(mut ty) = types.get(path).cloned() else {
+                continue;
+            };
+            if ty.default || ty.maker.is_some() {
+                problems.push(format!("`{path}`: no rule makes a twin of a default"));
+            }
+            let read = fields_of(&self.surface.types[path].kind);
+            let mut read = read.into_iter();
+            // Each arm of an enum has its fields in the order of their places here.
+            let mut each = |fields: &mut Vec<Field>| {
+                let own: Vec<&read::Field> = read.by_ref().take(fields.len()).collect();
+                for field in fields {
+                    let of = own.iter().find(|own| own.name == field.rust);
+                    match of.map(|of| self.owned(&of.ty, types)) {
+                        Some(Ok(twin)) => field.twin = Some(twin),
+                        Some(Err(why)) => problems.push(format!("`{path}`: {}: {why}", field.rust)),
+                        None => problems.push(format!("`{path}`: {} is no field", field.rust)),
+                    }
+                }
+            };
+            match &mut ty.shape {
+                Shape::Struct(_, fields) => each(fields),
+                Shape::Plain(arms) | Shape::Arms(arms) => {
+                    // The arms stand in the order of their numbers, and are read in the
+                    // facade's.
+                    let Kind::Enum(order) = &self.surface.types[path].kind else {
+                        continue;
+                    };
+                    for own in order {
+                        let arm = arms.iter_mut().find(|arm| arm.name == own.name);
+                        if let Some(arm) = arm {
+                            each(&mut arm.fields);
+                        }
+                    }
+                }
+                Shape::Wraps(_) | Shape::Object => {}
+            }
+            ty.twin = true;
+            types.insert(path.clone(), ty);
+        }
+        problems
+    }
+
+    /// Whether a field of type `ty` lends a value that borrows, or has one that
+    /// does.
+    fn lends(&self, ty: &Ty, types: &BTreeMap<String, Type>) -> bool {
+        match ty {
+            Ty::Ref { to, .. } => {
+                let of = match &**to {
+                    Ty::Slice(of) => of,
+                    to => to,
+                };
+                match of {
+                    Ty::Path {
+                        name: Name::Facade(path),
+                        ..
+                    } => types
+                        .get(path)
+                        .is_some_and(|ty| ty.borrows && !ty.is_object()),
+                    _ => false,
+                }
+            }
+            Ty::Path {
+                name: Name::Facade(path),
+                ..
+            } => self.twins.contains(path),
+            Ty::Path {
+                name: Name::Std(_),
+                args,
+            } => args.iter().any(|one| self.lends(one, types)),
+            _ => false,
+        }
+    }
+
+    /// What a twin owns for a field of type `ty`, and what is lent of that, `{}` a
+    /// reference to it.
+    fn owned(&self, ty: &Ty, types: &BTreeMap<String, Type>) -> Result<(String, String), String> {
+        // A type names the lifetime that code outside of one leaves out.
+        let lasting = |text: String| text.replace("'_", "'a").replace('&', "&'a ");
+        let is_twin = |ty: &Ty| match ty {
+            Ty::Path {
+                name: Name::Facade(path),
+                ..
+            } => self.twins.contains(path),
+            _ => false,
+        };
+        let twin = |ty: &Ty| match ty {
+            Ty::Path {
+                name: Name::Facade(path),
+                ..
+            } => format!("super::lend::{}<'a>", self.name(path)),
+            _ => String::new(),
+        };
+        if !self.lends(ty, types) {
+            return Ok((lasting(self.rust(ty)?), "Clone::clone({})".to_string()));
+        }
+        match ty {
+            Ty::Ref { to, .. } => {
+                let (of, is_list) = match &**to {
+                    Ty::Slice(of) => (&**of, true),
+                    to => (to, false),
+                };
+                if is_twin(of) {
+                    return Err(format!("no rule lends `{ty}` twice over"));
+                }
+                let of = lasting(self.rust(of)?);
+                let own = if is_list { format!("Vec<{of}>") } else { of };
+                Ok((own, "{}".to_string()))
+            }
+            of if is_twin(of) => Ok((twin(of), "{}.lent()".to_string())),
+            other => match other.std() {
+                Some(("Option", [of])) if is_twin(of) => {
+                    let lend = "{}.as_ref().map(|own| own.lent())";
+                    Ok((format!("Option<{}>", twin(of)), lend.to_string()))
+                }
+                Some(("Vec", [of])) if is_twin(of) => {
+                    let lend = "{}.iter().map(|own| own.lent()).collect()";
+                    Ok((format!("Vec<{}>", twin(of)), lend.to_string()))
+                }
+                _ => Err(format!("no rule owns what `{ty}` lends")),
+            },
+        }
+    }
+
     /// The name every surface has the type at `path` under: its last where it
     /// is the only public type of that name or stands at the facade's root,
     /// and its whole path's otherwise; or the spec's.
@@ -1057,6 +1285,7 @@ impl Planner<'_> {
                     place,
                     is,
                     lasts: !ty.borrows && lasts(&field.ty),
+                    twin: None,
                     counts: counts(&field.ty),
                     doc: field.doc.clone(),
                 })
@@ -1192,6 +1421,8 @@ impl Planner<'_> {
         };
         let sides = Side::ALL.iter().map(|(side, _)| *side);
         let taken = sides.filter(is_taken).collect();
+        let is_there = self.hand.has(Side::C, &format!("{name}Kind"));
+        let arms = if is_there { "Arm" } else { "Kind" };
         let generics: Result<Vec<String>, String> =
             ty.args.iter().map(|one| self.rust(one)).collect();
         let generics = match &generics?[..] {
@@ -1206,11 +1437,13 @@ impl Planner<'_> {
             maker,
             carried,
             taken,
+            arms,
             name,
             number,
             shape,
             borrows: ty.borrows,
             keeps: false,
+            twin: false,
             default: has("Default"),
             open: ty.open,
             clone: has("Clone") || hold != Hold::Own,
@@ -1342,7 +1575,11 @@ impl Planner<'_> {
             // One of several of a generic call has a name of its own.
             Some(ty) => {
                 let name = call.base.rsplit("::").next().unwrap_or(&call.name);
-                format!("tinker_pdf::{}{}::{name}{own}", ty.base, of(&ty.args)?)
+                let whole = format!("tinker_pdf::{}{}", ty.base, of(&ty.args)?);
+                match &call.by {
+                    Some(by) => format!("<{whole} as tinker_pdf::{by}>::{name}{own}"),
+                    None => format!("{whole}::{name}{own}"),
+                }
             }
             None => format!("tinker_pdf::{}{own}", call.base),
         })
@@ -1438,6 +1675,8 @@ impl Planner<'_> {
                     Ok(Is::List(Box::new(pair)))
                 }
                 ("Duration", []) => Ok(Is::Uint(64)),
+                // What the system says of a failure, in its own words.
+                ("ErrorKind", []) => Ok(Is::Text),
                 ("Result", [right, wrong]) => Ok(Is::Result(
                     Box::new(self.is(right)?),
                     Box::new(self.is(wrong)?),
@@ -1493,6 +1732,20 @@ impl Planner<'_> {
 
     /// How a call takes an argument of the type, and what it is.
     fn arg(&self, ty: &Ty, types: &BTreeMap<String, Type>) -> Result<Arg, String> {
+        // What takes all that a type is made of takes one of the type.
+        let ty = match ty {
+            Ty::Bounds {
+                dynamic: false,
+                all,
+            } => {
+                let mut into = all.iter().filter_map(|bound| match bound.std() {
+                    Some(("Into", [of])) => Some(of),
+                    _ => None,
+                });
+                into.next().unwrap_or(ty)
+            }
+            ty => ty,
+        };
         let arg = |is: Is, taken: Taken, make: String, lend: &str| Arg {
             name: String::new(),
             is,
@@ -1513,6 +1766,11 @@ impl Planner<'_> {
             }
             let is = Is::Function(each?, Box::new(answers));
             return Ok(arg(is, Taken::Called, make, lend));
+        }
+        if let Some(path) = self.asked(ty) {
+            let (_, is, make, typed) = self.method(path)?;
+            let lend = format!("&|{typed}| {{call}}");
+            return Ok(arg(is, Taken::Called, make, &lend));
         }
         let object = |ty: &Type| (Is::Type(ty.path.clone()), ty.held());
         // What may be left out, and what is there of it.
@@ -1729,6 +1987,82 @@ impl Planner<'_> {
         })
     }
 
+    /// The one method of a trait as a function of the host's: its name, what
+    /// it is, the type its answer is made as, and the parameters of the closure
+    /// that asks it.
+    fn method(&self, path: &str) -> Result<(String, Is, String, String), String> {
+        let Some([own]) = self.surface.asked.get(path).map(Vec::as_slice) else {
+            return Err(
+                "a trait of one method is a function, and it has another number".to_string(),
+            );
+        };
+        if own.args.iter().any(|(_, ty)| names(ty, &self.naming)) {
+            return Err(format!(
+                "no table says the names `{}` is called with",
+                own.path
+            ));
+        }
+        let mut each = Vec::new();
+        let mut typed = Vec::new();
+        for (at, (_, ty)) in own.args.iter().enumerate() {
+            each.push(self.is(ty)?);
+            typed.push(format!("p{at}: {}", self.rust(ty)?));
+        }
+        let answers = self.is(&own.answer)?;
+        let make = match answers {
+            Is::Nothing => "()".to_string(),
+            _ => self.own(&own.answer)?.0,
+        };
+        let is = Is::Function(each, Box::new(answers));
+        Ok((own.name.clone(), is, make, typed.join(", ")))
+    }
+
+    /// The call that makes an object of the trait `ty` of a function of the
+    /// host's.
+    fn of_function(&self, ty: &Type) -> Result<Call, String> {
+        let (name, is, make, typed) = self.method(&ty.path)?;
+        let own = format!(
+            "std::sync::Arc::new(move |{typed}| {{call}}) as {}",
+            ty.held()
+        );
+        let doc = [
+            "One that answers as the function does, which is kept until nothing that was",
+            "handed this is left and may be called from any thread until then. What it",
+            "throws reaches no caller: it has answered nothing.",
+        ];
+        Ok(Call {
+            args: vec![Arg {
+                name,
+                is,
+                taken: Taken::Kept,
+                make,
+                lend: own,
+                counts: Vec::new(),
+            }],
+            body: Some("{}".to_string()),
+            doc: doc.map(str::to_string).to_vec(),
+            ..made_call(ty, "of", Receiver::None, Is::Type(ty.path.clone()))
+        })
+    }
+
+    /// The trait of one method that an argument is lent an object of, where
+    /// the spec says a function of the host's is one for the call.
+    fn asked<'t>(&self, ty: &'t Ty) -> Option<&'t String> {
+        let Ty::Ref { mutable: false, to } = ty else {
+            return None;
+        };
+        let Ty::Bounds { dynamic: true, all } = &**to else {
+            return None;
+        };
+        all.iter().find_map(|bound| match bound {
+            Ty::Path {
+                name: Name::Facade(path),
+                ..
+            } => self.spec.functions.contains(path).then_some(path),
+            _ => None,
+        })
+    }
+
     /// The call that makes a live object as the facade's default has it, where
     /// no call without arguments does.
     fn default_call(&self, ty: &Type) -> Option<Call> {
@@ -1770,10 +2104,9 @@ impl Planner<'_> {
                 }
                 other => {
                     let (make, lend) = self.own(other)?;
-                    if lend == "{}" {
-                        Ok((make, "&{}".to_string()))
-                    } else {
-                        no_rule()
+                    match lend.as_str() {
+                        "{}" | LENT => Ok((make, format!("&{lend}"))),
+                        _ => no_rule(),
                     }
                 }
             },
@@ -1789,6 +2122,7 @@ impl Planner<'_> {
                         Ok((make, "{}.as_deref()".to_string()))
                     }
                     "&{}" => Ok((make, "{}.as_ref()".to_string())),
+                    LENT => Ok((make, "{}.as_ref().map(|own| own.lent())".to_string())),
                     _ => no_rule(),
                 }
             }
@@ -1804,7 +2138,12 @@ impl Planner<'_> {
                         }
                         Some(("AsRef", _)) => return same("String".to_string()),
                         Some(("IntoIterator", [Ty::Bound(_, of)])) => {
-                            return same(format!("Vec<{}>", self.own(of)?.0));
+                            let (make, lend) = self.own(of)?;
+                            let make = format!("Vec<{make}>");
+                            if lend == LENT {
+                                return Ok((make, "{}.iter().map(|own| own.lent())".to_string()));
+                            }
+                            return same(make);
                         }
                         Some(("Iterator" | "DoubleEndedIterator", [Ty::Bound(_, of)])) => {
                             let make = format!("Vec<{}>", self.own(of)?.0);
@@ -1814,6 +2153,13 @@ impl Planner<'_> {
                     }
                 }
                 no_rule()
+            }
+            Ty::Path {
+                name: Name::Facade(path),
+                ..
+            } if self.twins.contains(path) => {
+                let make = format!("tinker_pdf_values::lend::{}<'_>", self.name(path));
+                Ok((make, LENT.to_string()))
             }
             other => same(self.rust(other)?),
         }
@@ -1863,6 +2209,7 @@ impl Planner<'_> {
                     "Range" | "RangeInclusive" => format!("std::ops::{name}"),
                     "BTreeMap" | "BTreeSet" => format!("std::collections::{name}"),
                     "Duration" => return Ok("std::time::Duration".to_string()),
+                    "ErrorKind" => return Ok("std::io::ErrorKind".to_string()),
                     _ => return Err(format!("no rule hands over `{ty}`")),
                 };
                 format!("{path}<{}>", list(args)?)

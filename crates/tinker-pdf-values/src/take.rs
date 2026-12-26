@@ -3,6 +3,7 @@
 use std::any::Any;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::ErrorKind;
 use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
 use std::time::Duration;
@@ -65,6 +66,7 @@ take! {
     Box<str>: |one| Node::Text(one.into_string());
     Cow<'_, str>: |one| Node::Text(one.into_owned());
     Duration: |one| Node::Uint(u64::try_from(one.as_nanos()).unwrap_or(u64::MAX));
+    ErrorKind: |one| Node::Text(one.to_string());
 }
 
 /// A name crosses as its bytes: its number is its own document's.

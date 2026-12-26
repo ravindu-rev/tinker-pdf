@@ -1050,4 +1050,708 @@ abstract class EditorCalls extends Held {
             return Native.takeText(out, outLength);
         }
     }
+
+    /** Adds an annotation to a page (12.5). */
+    public ObjRef addAnnotation(long page, Dict annotation) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_editor_add_annotation, call.lend(this), (int) Crossing.unsigned("page", page, 0xFFFFFFFFL), call.value(annotation::write), out);
+            return call.takeOptional(out, ObjRef::read);
+        }
+    }
+
+    /**
+     * <code>DocumentEditor::add_annotation</code> for a dictionary whose numbers are its
+     * caller's own, each of which is written as it is given
+     * (<code>DocumentEditor::put_stated</code>), and for one that stands <code>turned</code>, as
+     * <code>DocumentEditor::update_annotation</code> has it.
+     */
+    public ObjRef addAnnotationStated(long page, Dict annotation, TurnedBox turned) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_editor_add_annotation_stated, call.lend(this), (int) Crossing.unsigned("page", page, 0xFFFFFFFFL), call.value(annotation::write), call.optional(turned, v -> v::write), out);
+            return call.takeOptional(out, ObjRef::read);
+        }
+    }
+
+    /**
+     * Adds a rubber stamp that is an image (12.5.6.12): <code>image</code> is an image
+     * XObject of this editor's, one <code>DocumentEditor::add_image</code> wrote or one
+     * the document has.
+     */
+    public ObjRef addImageStamp(long page, Dict annotation, ObjRef image) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_editor_add_image_stamp, call.lend(this), (int) Crossing.unsigned("page", page, 0xFFFFFFFFL), call.value(annotation::write), call.value(image::write), out);
+            return call.takeOptional(out, ObjRef::read);
+        }
+    }
+
+    /**
+     * Writes the window of the pop-up annotation <code>popup</code> (12.5.6.14) as a form
+     * XObject and returns it, for <code>DocumentEditor::stamp</code> or anything else
+     * that draws one: the form's <code>/BBox</code> is the pop-up's <code>/Rect</code> and its
+     * <code>/Matrix</code> the identity, so drawn on the page as it is it stands where the
+     * annotation does.
+     */
+    public ObjRef addPopupWindow(ObjRef popup) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_editor_add_popup_window, call.lend(this), call.value(popup::write), out);
+            return call.takeOptional(out, ObjRef::read);
+        }
+    }
+
+    /**
+     * Adds a link annotation to a page that opens <code>uri</code> (12.6.4.7), live
+     * over <code>quads</code>, through <code>DocumentEditor::add_annotation</code>.
+     */
+    public ObjRef addUriLink(long page, java.util.List<java.util.List<Double>> quads, String uri) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_editor_add_uri_link, call.lend(this), (int) Crossing.unsigned("page", page, 0xFFFFFFFFL), call.value(w -> { w.list(quads, (x0, v0) -> w.list(v0, (x1, v1) -> w.real(v1))); }), call.text("uri", uri), out);
+            return call.takeOptional(out, ObjRef::read);
+        }
+    }
+
+    /**
+     * The object that annotation <code>index</code> of page <code>page</code> is, counted as its <code>/Annots</code>
+     * has them. One the array holds in place is made an object of its own (7.3.10), so
+     * that it can be changed.
+     */
+    public ObjRef annotationObject(long page, long index) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_editor_annotation_object, call.lend(this), (int) Crossing.unsigned("page", page, 0xFFFFFFFFL), index, out);
+            return call.takeOptional(out, ObjRef::read);
+        }
+    }
+
+    /**
+     * Draws the annotations of <code>pages</code> that <code>policy</code> is for into the content of their page
+     * and removes them (12.5.5).
+     */
+    public Flattened flatten(java.util.List<Long> pages, FlattenPolicy policy) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_editor_flatten, call.lend(this), call.value(w -> { w.list(pages, (x0, v0) -> w.small(v0)); }), call.value(policy::write), out);
+            return call.takeOptional(out, Flattened::read);
+        }
+    }
+
+    /**
+     * Flattens all the annotations of a page that can be, and returns how many that were:
+     * <code>DocumentEditor::flatten</code> of that page by the default <code>FlattenPolicy</code>. For a
+     * number of pages that is the call, which reads the document's form once.
+     */
+    public Long flattenAnnotations(long page) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment has = call.out(Native.INT);
+            java.lang.foreign.MemorySegment out = call.out(Native.LONG);
+            Native.check(NativeAnnotations.tpdf_editor_flatten_annotations, call.lend(this), (int) Crossing.unsigned("page", page, 0xFFFFFFFFL), has, out);
+            return has.get(Native.INT, 0) == 0 ? null : (Long) (out.get(Native.LONG, 0));
+        }
+    }
+
+    /**
+     * Whether one of the document's named destinations, those of the catalog's
+     * <code>/Names /Dests</code> tree (12.3.2.3), is <code>name</code>: whether a
+     * <code>crate::build::Target::Named</code> of that name goes anywhere.
+     */
+    public boolean hasNamedDestination(byte[] name) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAnnotations.tpdf_editor_has_named_destination, call.lend(this), call.bytes(name), Crossing.length(name), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /** Copies a page from another document into this one, at <code>index</code>. */
+    public ObjRef importPage(CosDocument source, long page, long index) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_editor_import_page, call.lend(this), call.lend(source), (int) Crossing.unsigned("page", page, 0xFFFFFFFFL), (int) Crossing.unsigned("index", index, 0xFFFFFFFFL), out);
+            return call.takeOptional(out, ObjRef::read);
+        }
+    }
+
+    /** Keeps only the pages in <code>keep</code>, in that order. */
+    public boolean keepPages(java.util.List<Long> keep) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAnnotations.tpdf_editor_keep_pages, call.lend(this), call.value(w -> { w.list(keep, (x0, v0) -> w.small(v0)); }), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Deletes the files that the annotation <code>r</code> attached when it was <code>was</code>, to a place on
+     * its page by its <code>/FS</code> (12.5.6.15) or to itself by its <code>/AF</code> (14.13), and that it does
+     * not now, where nothing else in the document has them.
+     */
+    public void leaveFiles(ObjRef r_, Dict was) {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeAnnotations.tpdf_editor_leave_files, call.lend(this), call.value(r_::write), call.value(was::write));
+        }
+    }
+
+    /**
+     * The regions a page's link annotations make live, as this editor has
+     * the page — a link it added among them — each a quadrilateral's four
+     * corners in default user space (<code>crate::dest::link_areas</code>). A link with
+     * no rectangle a reader can use makes nothing live, and one whose
+     * quadrilaterals are past <code>limits::MAX_LINK_AREAS</code> of the page is taken to
+     * be live over its rectangle, in which they lie.
+     */
+    public java.util.List<java.util.List<Tuple2<Double, Double>>> linkRegions(long page) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_editor_link_regions, call.lend(this), (int) Crossing.unsigned("page", page, 0xFFFFFFFFL), out);
+            return call.takeOptional(out, r -> r.list(x0 -> r.list(x1 -> r.parts(2, x2 -> new Tuple2<>(r.real(), r.real())))));
+        }
+    }
+
+    /**
+     * The page whose <code>/Annots</code> has the annotation <code>r</code>: the one its <code>/P</code> names, where that
+     * is so, and otherwise the first that does. <code>None</code> where no page has it.
+     */
+    public ObjRef pageOfAnnotation(ObjRef r_) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_editor_page_of_annotation, call.lend(this), call.value(r_::write), out);
+            return call.takeOptional(out, ObjRef::read);
+        }
+    }
+
+    /**
+     * Makes the page at <code>index</code> a page of its own, where the document has the
+     * same page object at another place too. What is changed on the page at
+     * <code>index</code> after this is changed at no other place, and until then nothing
+     * looks or reads otherwise than it did.
+     */
+    public ObjRef partPage(long index) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_editor_part_page, call.lend(this), (int) Crossing.unsigned("index", index, 0xFFFFFFFFL), out);
+            return call.takeOptional(out, ObjRef::read);
+        }
+    }
+
+    /**
+     * Draws the look of the annotation <code>r</code> as this engine draws it, whether or not the
+     * one it has is out of date, in the place of every appearance it has: for one the
+     * file has without any, and for one whose picture is not to be somebody else's any
+     * longer. It stands turned as it did.
+     */
+    public boolean redrawAnnotation(ObjRef r_) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAnnotations.tpdf_editor_redraw_annotation, call.lend(this), call.value(r_::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Draws again the look of each annotation of page <code>page</code> that is out of date, and of
+     * no other, and returns those annotations in the order of the page's <code>/Annots</code>.
+     */
+    public java.util.List<ObjRef> refreshAnnotations(long page) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_editor_refresh_annotations, call.lend(this), (int) Crossing.unsigned("page", page, 0xFFFFFFFFL), out);
+            return call.takeOptional(out, r -> r.list(ObjRef::read));
+        }
+    }
+
+    /**
+     * Removes the annotation <code>r</code> from its page and from the document, with what is there
+     * only for it: what answers it — its replies, and, where it is the primary of a group,
+     * the subordinates — what is made for a view of it, where it is a 3D annotation
+     * (13.6.6), and what answers that, and the pop-up window of each (12.5.6.2,
+     * 12.5.6.14). Returns the objects those were, <code>r</code> the first; one that its page held in
+     * place goes with them, and was none.
+     */
+    public java.util.List<ObjRef> removeAnnotation(ObjRef r_) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_editor_remove_annotation, call.lend(this), call.value(r_::write), out);
+            return call.takeOptional(out, r -> r.list(ObjRef::read));
+        }
+    }
+
+    /**
+     * Takes the appearance of <code>kind</code> from the annotation <code>r</code>: the one for the state
+     * <code>state</code>, or the one or all of them that it has where that is <code>None</code>. It is shown by
+     * its normal one there (Table 168). An annotation that then has no picture for any
+     * state has no <code>/AS</code>, and whatever of its look is out of date is drawn anew.
+     */
+    public boolean removeAnnotationAppearance(ObjRef r_, AppearanceKind kind, byte[] state) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAnnotations.tpdf_editor_remove_annotation_appearance, call.lend(this), call.value(r_::write), kind.ordinal(), call.bytes(state), Crossing.length(state), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Removes the annotations at places of the lists of pages, <code>which</code> having those of each
+     * page, as <code>DocumentEditor::remove_annotation</code> does each, one a page holds in place
+     * too. A page, and the document, are read once however many they are. Returns the
+     * places, in order, of all that left each page's list: those asked for, and what went
+     * with them.
+     */
+    public java.util.List<Tuple2<Long, java.util.List<Long>>> removeAnnotations(java.util.List<Tuple2<Long, java.util.List<Long>>> which) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_editor_remove_annotations, call.lend(this), call.value(w -> { w.list(which, (x0, v0) -> { w.parts(2); w.small(v0.v0()); w.list(v0.v1(), (x1, v1) -> w.unsigned(v1)); }); }), out);
+            return call.takeOptional(out, r -> r.list(x0 -> r.parts(2, x1 -> new Tuple2<>(r.unsigned(), r.list(x2 -> r.unsigned())))));
+        }
+    }
+
+    /**
+     * Has the annotation <code>r</code> shown by the form XObject <code>form</code>, as its appearance of
+     * <code>kind</code>: for the state <code>state</code>, which its <code>/AS</code> names while it is in that, or
+     * whatever its state where that is <code>None</code> (Table 168).
+     */
+    public boolean setAnnotationAppearance(ObjRef r_, AppearanceKind kind, byte[] state, ObjRef form) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAnnotations.tpdf_editor_set_annotation_appearance, call.lend(this), call.value(r_::write), kind.ordinal(), call.bytes(state), Crossing.length(state), call.value(form::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Has the link annotation <code>r</code> go to <code>target</code> (12.5.6.5), and nowhere else: its
+     * <code>/Dest</code> or its <code>/A</code> says so, one of them, and what it had of either is gone, with
+     * whatever its action went on to do. A page is counted as this editor has them.
+     */
+    public boolean setLinkTarget(ObjRef r_, Target target) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAnnotations.tpdf_editor_set_link_target, call.lend(this), call.value(r_::write), call.value(target::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Gives this editor faces for the text of an annotation it draws that no font of
+     * the document's, and none of the fourteen every reader has, holds a glyph for:
+     * what is drawn in one is embedded with it, cut down to its glyphs. Without them
+     * such an annotation is left with no appearance.
+     */
+    public void setStandIns(StandIns faces) {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeAnnotations.tpdf_editor_set_stand_ins, call.lend(this), call.lend(faces));
+        }
+    }
+
+    /**
+     * The version text strings this editor writes are encoded for
+     * (7.9.2.2): the one the document declares — the header's, or this
+     * editor's catalog <code>/Version</code> when that is later (7.7.2) — and 1.7 when
+     * it declares none.
+     */
+    public Tuple2<Integer, Integer> textVersion() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_editor_text_version, call.lend(this), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(Math.toIntExact(r.unsigned()), Math.toIntExact(r.unsigned()))));
+        }
+    }
+
+    /**
+     * Has the other annotations of its page say what the annotation <code>r</code>, which was <code>was</code>
+     * and is new where that is empty, now says of them: a window's <code>/Parent</code> is whoever
+     * has it, and that one's <code>/Popup</code> is the window. A window that nobody has any more
+     * goes, since one "shall not appear alone" (12.5.6.14).
+     */
+    public void tie(ObjRef r_, Dict was) {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeAnnotations.tpdf_editor_tie, call.lend(this), call.value(r_::write), call.value(was::write));
+        }
+    }
+
+    /**
+     * <code>DocumentEditor::unfit_tie</code> of what the annotation <code>r</code>, which is <code>was</code>, is to be
+     * made: of the ties that <code>annotation</code> changes.
+     */
+    public String unfitChange(ObjRef r_, Dict was, Dict annotation) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeAnnotations.tpdf_editor_unfit_change, call.lend(this), call.value(r_::write), call.value(was::write), call.value(annotation::write), out, outLength);
+            return Native.takeText(out, outLength);
+        }
+    }
+
+    /**
+     * Which entry of <code>annotation</code>, a dictionary to be added to page <code>page</code>, says something
+     * of the page's other annotations that cannot be: its <code>/IRT</code>, its <code>/Popup</code> or its
+     * <code>/Parent</code>. <code>None</code> where none does.
+     */
+    public String unfitTie(ObjRef page, Dict annotation) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeAnnotations.tpdf_editor_unfit_tie, call.lend(this), call.value(page::write), call.value(annotation::write), out, outLength);
+            return Native.takeText(out, outLength);
+        }
+    }
+
+    /**
+     * Changes the annotation <code>r</code> is to <code>annotation</code>, a dictionary whose numbers are its
+     * caller's own (<code>DocumentEditor::put_stated</code>), and its appearance with it.
+     */
+    public boolean updateAnnotation(ObjRef r_, Dict annotation, TurnedBox turned) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAnnotations.tpdf_editor_update_annotation, call.lend(this), call.value(r_::write), call.value(annotation::write), call.optional(turned, v -> v::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Creates an interactive form field (12.7.3), with a widget on the page
+     * and an appearance for every state the field can be in.
+     */
+    public ObjRef addField(NewField spec) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeForms.tpdf_editor_add_field, call.lend(this), call.value(spec::write), out);
+            return call.take(out, ObjRef::read);
+        }
+    }
+
+    /**
+     * Creates several fields, each as <code>DocumentEditor::add_field</code> does after the one
+     * before it, or none of them.
+     */
+    public java.util.List<ObjRef> addFields(java.util.List<NewField> specs) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeForms.tpdf_editor_add_fields, call.lend(this), call.value(w -> { w.list(specs, (x0, v0) -> w.value(v0)); }), out);
+            return call.take(out, r -> r.list(ObjRef::read));
+        }
+    }
+
+    /**
+     * What <code>widget</code>, a push button's, shows as this editor has it:
+     * <code>ButtonFace::of</code>.
+     */
+    public ButtonFace buttonFace(ObjRef widget) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeForms.tpdf_editor_button_face, call.lend(this), call.value(widget::write), out);
+            return call.takeOptional(out, ButtonFace::read);
+        }
+    }
+
+    /**
+     * How <code>widget</code>, one of a field's, looks as this editor has it:
+     * <code>FieldLook::of</code>.
+     */
+    public FieldLook fieldLook(ObjRef widget) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeForms.tpdf_editor_field_look, call.lend(this), call.value(widget::write), out);
+            return call.takeOptional(out, FieldLook::read);
+        }
+    }
+
+    /** The document's form fields (12.7), **as this editor has them**. */
+    public java.util.List<Field> fields() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeForms.tpdf_editor_fields, call.lend(this), out);
+            return call.take(out, r -> r.list(x0 -> Field.own(r.object(NativeForms.tpdf_field_take))));
+        }
+    }
+
+    /** The same field list, spending a script budget the caller owns. */
+    public java.util.List<Field> fieldsWithin(ScriptBudget budget) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeForms.tpdf_editor_fields_within, call.lend(this), call.lend(budget), out);
+            return call.take(out, r -> r.list(x0 -> Field.own(r.object(NativeForms.tpdf_field_take))));
+        }
+    }
+
+    /**
+     * Fills a rich-text field (<code>flags::RICH_TEXT</code>) with <code>rich</code>, a rich text
+     * string: an XML document whose root is XHTML's <code>&lt;body&gt;</code>, of the elements and
+     * the styles that 12.7.3.4 has. <code>value</code> is its characters alone, which are the
+     * field's value.
+     */
+    public java.util.List<SkippedWidget> fillRichText(String name, String value, String rich) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeForms.tpdf_editor_fill_rich_text, call.lend(this), call.text("name", name), call.text("value", value), call.text("rich", rich), out);
+            return call.take(out, r -> r.list(SkippedWidget::read));
+        }
+    }
+
+    /** The text a field's format action would display (12.7.3.3). */
+    public DisplayString formattedValueValue(String name, ScriptPolicy policy) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeForms.tpdf_editor_formatted_value_value, call.lend(this), call.text("name", name), call.value(policy::write), out);
+            return Native.isNull(out.get(Native.ADDRESS, 0)) ? null : DisplayString.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /** Offers a keystroke to a field's <code>/AA /K</code> action (12.6.4.16 table 196). */
+    public EventVerdict keystrokeValue(String name, Keystroke event, ScriptPolicy policy) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeForms.tpdf_editor_keystroke_value, call.lend(this), call.text("name", name), call.value(event::write), call.value(policy::write), out);
+            return call.take(out, EventVerdict::read);
+        }
+    }
+
+    /** Runs the form's calculate actions and applies the result (12.6.3). */
+    public Recalculation recalculateValue() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeForms.tpdf_editor_recalculate_value, call.lend(this), out);
+            return call.take(out, Recalculation::read);
+        }
+    }
+
+    /** The same pass, under a <code>crate::script::ScriptPolicy</code> the host chose. */
+    public Recalculation recalculateUnder(ScriptPolicy policy) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeForms.tpdf_editor_recalculate_under, call.lend(this), call.value(policy::write), out);
+            return call.take(out, Recalculation::read);
+        }
+    }
+
+    /**
+     * Restores every field to its default value (12.7.5.3): <code>DocumentEditor::reset_fields</code>
+     * for all of them.
+     */
+    public java.util.List<SkippedWidget> resetForm() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeForms.tpdf_editor_reset_form, call.lend(this), out);
+            return call.take(out, r -> r.list(SkippedWidget::read));
+        }
+    }
+
+    /**
+     * Selects those of a choice field's options that are at <code>options</code>, places
+     * among <code>form::Field::options</code>, and none but those: no place selects
+     * none.
+     */
+    public java.util.List<SkippedWidget> selectOptions(String name, java.util.List<Long> options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeForms.tpdf_editor_select_options, call.lend(this), call.text("name", name), call.value(w -> { w.list(options, (x0, v0) -> w.unsigned(v0)); }), out);
+            return call.take(out, r -> r.list(SkippedWidget::read));
+        }
+    }
+
+    /** The same all-or-nothing apply, for values a calculation produced. */
+    public java.util.List<SkippedWidget> setCalculatedValues(java.util.List<Tuple2<String, String>> values) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeForms.tpdf_editor_set_calculated_values, call.lend(this), call.value(w -> { w.list(values, (x0, v0) -> { w.parts(2); w.text(v0.v0()); w.text(v0.v1()); }); }), out);
+            return call.take(out, r -> r.list(SkippedWidget::read));
+        }
+    }
+
+    /** Fills a text or choice field, rebuilding its appearance. */
+    public boolean setFieldValue(String name, String value) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeForms.tpdf_editor_set_field_value, call.lend(this), call.text("name", name), call.text("value", value), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /** Fills several fields as one edit: all of them, or none of them. */
+    public java.util.List<SkippedWidget> setFieldValues(java.util.List<Tuple2<String, String>> values) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeForms.tpdf_editor_set_field_values, call.lend(this), call.value(w -> { w.list(values, (x0, v0) -> { w.parts(2); w.text(v0.v0()); w.text(v0.v1()); }); }), out);
+            return call.take(out, r -> r.list(SkippedWidget::read));
+        }
+    }
+
+    /**
+     * A name that no field has yet: <code>prefix</code> and the smallest number, from 1, with which it
+     * is the name of no field and of no group of them.
+     */
+    public String uniqueFieldName(String prefix) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeForms.tpdf_editor_unique_field_name, call.lend(this), call.text("prefix", prefix), out, outLength);
+            return Native.takeText(out, outLength);
+        }
+    }
+
+    /**
+     * Whether this document may be written decrypted on purpose: it is
+     * encrypted, and whoever opened it holds the owner's authority or was
+     * withheld nothing (7.6.4.2).
+     */
+    public void checkDecrypt() {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeSaveOptions.tpdf_editor_check_decrypt, call.lend(this));
+        }
+    }
+
+    /**
+     * Whether a save with <code>options</code> would undo what encryption protects
+     * without being asked to, or with less authority than that takes — the
+     * two decisions <code>tpdf</code> used to make on its own, made here so that every
+     * surface can ask the same question.
+     */
+    public void checkSave(WriteOptions options) {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeSaveOptions.tpdf_editor_check_save, call.lend(this), call.value(options::write));
+        }
+    }
+
+    /**
+     * Has <code>DocumentEditor::check_save</code> count what was brought into this
+     * document as an encrypted one's, whose plaintext a save may write. An
+     * import from one is counted without this: it is for what comes by way of
+     * a document that is not encrypted itself, as a built one that a page of
+     * one is placed in (<code>crate::DocumentBuilder::holds_encrypted</code>), or that
+     * a caller read from one and wrote here.
+     */
+    public void noteEncryptedSource() {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeSaveOptions.tpdf_editor_note_encrypted_source, call.lend(this));
+        }
+    }
+
+    /**
+     * The update an incremental save of these edits appends, **alone**: the
+     * bytes <code>DocumentEditor::save</code> writes after the document's own under
+     * <code>WriteMode::Incremental</code>, whatever <code>options.mode</code> says — the same
+     * objects, the same trailer and the same inherited encryption, with
+     * <code>WriteOptions::compress</code>, <code>WriteOptions::undo_filters</code>,
+     * <code>WriteOptions::roles</code>, <code>WriteOptions::syntax</code>,
+     * <code>WriteOptions::armour</code>, <code>WriteOptions::verbatim_metadata</code>,
+     * <code>WriteOptions::identifier</code> and <code>WriteOptions::parallelism</code> read as
+     * that save reads them.
+     */
+    public byte[] saveUpdate(WriteOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSaveOptions.tpdf_editor_save_update, call.lend(this), call.value(options::write), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /** Sets the document's viewer preferences (12.2, Table 147). */
+    public boolean setViewerPreferences(ViewerPreferences prefs) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeSaveOptions.tpdf_editor_set_viewer_preferences, call.lend(this), call.value(prefs::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Copies pages of another document into this one, in the order given,
+     * the first of them at <code>index</code>: each as
+     * <code>DocumentEditor::import_page</code> copies it, but knowing each other, as
+     * pages grafted through one map do (<code>DocumentEditor::graft_page</code>). What
+     * several of them reach — a font, an image, a form — is copied once for
+     * all of them, and a link from one to another leads there.
+     */
+    public java.util.List<ObjRef> importPages(CosDocument source, java.util.List<Long> pages, long index) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativePageMarks.tpdf_editor_import_pages, call.lend(this), call.lend(source), call.value(w -> { w.list(pages, (x0, v0) -> w.small(v0)); }), (int) Crossing.unsigned("index", index, 0xFFFFFFFFL), out);
+            return call.takeOptional(out, r -> r.list(ObjRef::read));
+        }
+    }
+
+    /**
+     * Keeps each page's label the one it has when <code>count</code> pages are about to
+     * come in at <code>index</code>.
+     */
+    public void shiftPageLabels(long index, long count) {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativePageMarks.tpdf_editor_shift_page_labels, call.lend(this), (int) Crossing.unsigned("index", index, 0xFFFFFFFFL), (int) Crossing.unsigned("count", count, 0xFFFFFFFFL));
+        }
+    }
+
+    /**
+     * Whether <code>DocumentEditor::internalise_stream</code> writes the stream <code>r</code>, which a
+     * caller asks before it asks anyone for the file.
+     */
+    public void checkInternalise(ObjRef r_) {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeHostResources.tpdf_editor_check_internalise, call.lend(this), call.value(r_::write));
+        }
+    }
+
+    /**
+     * The file specification of the file that has the bytes of the stream <code>r</code>, as
+     * its <code>/F</code> states it; <code>None</code> where <code>r</code> is no stream, or one with bytes of its
+     * own.
+     */
+    public PdfObject externalSpecification(ObjRef r_) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeHostResources.tpdf_editor_external_specification, call.lend(this), call.value(r_::write), out);
+            return call.takeOptional(out, PdfObject::read);
+        }
+    }
+
+    /**
+     * The streams whose bytes are in other files, by number: with <code>reached</code>, those
+     * something reaches from the trailer, which are what a save that collects
+     * garbage writes, and otherwise every one there is.
+     */
+    public java.util.List<ObjRef> externalStreams(boolean reached) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeHostResources.tpdf_editor_external_streams, call.lend(this), Native.flag(reached), out);
+            return call.take(out, r -> r.list(ObjRef::read));
+        }
+    }
+
+    /**
+     * Writes the stream <code>r</code> with <code>data</code> for its bytes: those of the file its <code>/F</code>
+     * names, as that file has them, still coded as its <code>/FFilter</code> says.
+     */
+    public void internaliseStream(ObjRef r_, byte[] data) {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeHostResources.tpdf_editor_internalise_stream, call.lend(this), call.value(r_::write), call.bytes(data), Crossing.length(data));
+        }
+    }
+
+    /**
+     * Performs <code>action</code> where it is on the document alone, and hands it back where it is
+     * not: the engine opens no file, asks no network, starts no program, plays nothing and
+     * runs no script.
+     */
+    public Performed perform(PdfAction action) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeActions.tpdf_editor_perform, call.lend(this), call.value(action::write), out);
+            return call.take(out, Performed::read);
+        }
+    }
+
+    /**
+     * Restores the fields that <code>fields</code> is of to their default values (12.7.5.3), with
+     * those beneath the ones it lists. What it lists that is no field is passed over:
+     * <code>DocumentEditor::perform</code> says which that is.
+     */
+    public java.util.List<SkippedWidget> resetFields(FieldSelection fields) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeActions.tpdf_editor_reset_fields, call.lend(this), call.value(fields::write), out);
+            return call.take(out, r -> r.list(SkippedWidget::read));
+        }
+    }
 }

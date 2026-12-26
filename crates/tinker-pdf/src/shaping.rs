@@ -108,6 +108,11 @@ use tinker_pdf_shape::{ShapedGlyph, ShapedRun, Shaper};
 /// The owned twin of [`tinker_pdf_cos::build::PlacedGlyph`], which borrows the
 /// text it stands for. The borrow has to come from somewhere and a run's text
 /// is assembled here, so this holds it and [`Placed::as_glyph`] lends it back.
+///
+/// Plumbing, hidden since a shaper is no type of the facade's:
+/// [`crate::typeset`] is a string in fonts read from their files, and
+/// [`crate::colour_glyphs::write_texts`] one in a colour face.
+#[doc(hidden)]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Placed {
     /// The glyph index in the face the run was shaped against.
@@ -160,6 +165,11 @@ impl Placed {
 /// The slices borrow `text`, which is the paragraph the run was shaped from,
 /// because a cluster is a byte offset into *that* and not into the run's own
 /// slice.
+///
+/// Plumbing, hidden since a shaper is no type of the facade's:
+/// [`crate::typeset`] is a string in fonts read from their files, and
+/// [`crate::colour_glyphs::write_texts`] one in a colour face.
+#[doc(hidden)]
 #[must_use]
 pub fn cluster_texts<'a>(text: &'a str, run: &ShapedRun) -> Vec<&'a str> {
     cluster_texts_from(text, run, 0)
@@ -218,6 +228,11 @@ pub(crate) fn cluster_texts_from<'a>(text: &'a str, run: &ShapedRun, floor: usiz
 /// monotonic in and the order `/ToUnicode` needs. A right-to-left run is not
 /// reversed here: reversing is per line and after breaking, and a caller that
 /// has already broken hands the reversed run in.
+///
+/// Plumbing, hidden since a shaper is no type of the facade's:
+/// [`crate::typeset`] is a string in fonts read from their files, and
+/// [`crate::colour_glyphs::write_texts`] one in a colour face.
+#[doc(hidden)]
 #[must_use]
 pub fn place(text: &str, run: &ShapedRun, size: f64) -> Vec<Placed> {
     let units = f64::from(run.units_per_em().max(1));
@@ -276,6 +291,11 @@ pub(crate) fn place_as_drawn(
 /// A struct rather than six positional arguments, for the reason the fixture
 /// face builder gives for the same choice: two of them are `f64`s in different
 /// spaces and a caller that swapped them would still compile.
+///
+/// Plumbing, hidden since a shaper is no type of the facade's:
+/// [`crate::typeset`] is a string in fonts read from their files, and
+/// [`crate::colour_glyphs::write_texts`] one in a colour face.
+#[doc(hidden)]
 #[derive(Clone, Copy, Debug)]
 pub struct Run<'a> {
     /// The resource name of a font already registered with
@@ -349,6 +369,11 @@ pub fn at_instance(program: &[u8], instance: &FontInstance) -> Option<Instanced>
 /// *`trak`*). A size that is not a positive finite number of points a 16.16
 /// integer holds sets none, and the run is not tracked. Nothing but `trak`
 /// reads the size, so a face that carries none shapes as it does without it.
+///
+/// Plumbing, hidden since a shaper is no type of the facade's:
+/// [`crate::typeset`] is a string in fonts read from their files, and
+/// [`crate::colour_glyphs::write_texts`] one in a colour face.
+#[doc(hidden)]
 #[must_use]
 pub fn at_size(shaper: Shaper<'_>, points: f64) -> Shaper<'_> {
     let fixed = (points * 65_536.0).round();
@@ -379,6 +404,11 @@ pub fn at_size(shaper: Shaper<'_>, points: f64) -> Shaper<'_> {
 /// [`DocumentBuilder::glyph_run`] returns false — and for a colour run,
 /// `DocumentBuilder::colour_glyph_run` — and for text that shaped to no
 /// glyphs at all.
+///
+/// Plumbing, hidden since a shaper is no type of the facade's:
+/// [`crate::typeset`] is a string in fonts read from their files, and
+/// [`crate::colour_glyphs::write_texts`] one in a colour face.
+#[doc(hidden)]
 pub fn write_run(builder: &mut DocumentBuilder, out: &mut Vec<u8>, run: &Run<'_>) -> bool {
     let &Run {
         font,

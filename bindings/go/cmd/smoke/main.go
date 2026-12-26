@@ -19,8 +19,10 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"time"
 
 	tp "github.com/ravindu-rev/tinker-pdf/bindings/go"
 )
@@ -123,6 +125,12 @@ func main() {
 	systemFonts(data, os.Args[2])
 	streamed(data)
 	hostFunctions(data)
+	picture, err := os.ReadFile(filepath.Join(fixtures, "formats", "picture.png"))
+	must(err)
+	keptFunctions(picture)
+	form, err := os.ReadFile(filepath.Join(fixtures, "form-fields.pdf"))
+	must(err)
+	changedAndUsedUp(form)
 	locks(fixtures)
 	edits(fixtures)
 	builds(face)
@@ -225,6 +233,108 @@ func hostFunctions(data []byte) {
 		fail("what a function panics with comes out of the call: %v after %d", why, calls)
 	}
 	fmt.Println("a caller's functions: called in order, and what they panic with comes out")
+}
+
+// held is what a caller's function has, which the collector says it let go of.
+type held struct{ picture []byte }
+
+// A function the engine keeps is asked after the call that took it, has
+// answered nothing where it panics, and is let go of with the last that has it.
+func keptFunctions(picture []byte) {
+	asked, gone := []string{}, make(chan bool, 1)
+	files := func() *tp.HostResources {
+		own := &held{picture}
+		runtime.SetFinalizer(own, func(*held) { gone <- true })
+		provider, err := tp.ResourceProviderOf(func(name tp.ResourceName) []byte {
+			file := name.(tp.ResourceNameBeside).Value
+			asked = append(asked, file)
+			switch file {
+			case "one.png":
+				return own.picture
+			case "broken.png":
+				panic("no such file")
+			}
+			return nil
+		})
+		must(err)
+		defer provider.Close()
+		files, err := tp.HostResourcesNew(provider)
+		must(err)
+		return files
+	}()
+	page, err := tp.PageBoxNew(240, 200)
+	must(err)
+	markup := `<img src="one.png" alt=""><img src="broken.png" alt=""><img src="none.png" alt="">`
+	made, err := tp.BuilderFromHtmlWith([]byte(markup), "", page, files)
+	must(err)
+	made.V0.Close()
+	made.V1.Close()
+	if found := strings.Join(asked, " "); found != "one.png broken.png none.png" {
+		fail("each file is asked for: %s", found)
+	}
+	if tally, err := files.Tally(); err != nil || tally.Answered != 1 || tally.Unanswered != 2 {
+		fail("what came of them: %v %v", tally, err)
+	}
+	runtime.GC()
+	select {
+	case <-gone:
+		fail("the resources have the function")
+	case <-time.After(10 * time.Millisecond):
+	}
+	files.Close()
+	for wait := 0; ; wait++ {
+		runtime.GC()
+		select {
+		case <-gone:
+			fmt.Println("kept functions: asked after the call, and let go of with the last that has them")
+			return
+		case <-time.After(10 * time.Millisecond):
+			if wait == 500 {
+				fail("nothing has the function any more")
+			}
+		}
+	}
+}
+
+// A value is changed by a copy of it, one an enum has a default for is that
+// where nothing is said, and an editor that a value took is refused.
+func changedAndUsedUp(form []byte) {
+	square, err := tp.AnnotationSquare([4]float64{20, 20, 80, 60})
+	must(err)
+	note, here := square, "Here"
+	note.Contents = &here
+	if square.Contents != nil || note.Rect != square.Rect {
+		fail("a copy is changed: %v", square.Contents)
+	}
+	if palette, err := tp.DefaultPaletteChoice(); err != nil || palette != (tp.PaletteChoiceDefault{}) {
+		fail("a default: %v %v", palette, err)
+	}
+
+	template, err := tp.Open(form)
+	must(err)
+	defer template.Close()
+	table, err := tp.FormTableFromCsv("name\nAda\n")
+	must(err)
+	defer table.Close()
+	row, err := table.Row(0)
+	must(err)
+	filled, err := tp.FormBatchFill(template, *row)
+	must(err)
+	editor := filled.Editor
+	defer editor.Close()
+	pages := editor.PageCount()
+	options, err := tp.DefaultMergeOptions()
+	must(err)
+	joined, err := tp.FormBatchJoin([]tp.Filled{filled}, options)
+	must(err)
+	defer joined.Editor.Close()
+	if found := joined.Editor.PageCount(); found != pages {
+		fail("the pages of the one copy: %d", found)
+	}
+	expectStatus(func() error { return editor.DeletePage(0) }, tp.StatusSpentHandle, "an editor that is used up")
+	expectStatus(func() error { _, err := editor.Catalog(); return err }, tp.StatusSpentHandle,
+		"an editor that is used up, by the other half")
+	fmt.Println("values: changed by a copy, made with nothing said, and used up once")
 }
 
 // The rest of the header, each call once, against the fixtures that answer

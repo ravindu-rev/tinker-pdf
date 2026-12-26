@@ -45,6 +45,19 @@ internal static class Projected
         ("export", RunExportScript),
         ("measurement", RunMeasurementScript),
         ("artwork", RunArtworkScript),
+        ("builder-text", RunBuilderTextScript),
+        ("annotations", RunAnnotationsScript),
+        ("forms", RunFormsScript),
+        ("save-options", RunSaveOptionsScript),
+        ("openers", RunOpenersScript),
+        ("page-marks", RunPageMarksScript),
+        ("content", RunContentScript),
+        ("host-resources", RunHostResourcesScript),
+        ("actions", RunActionsScript),
+        ("review", RunReviewScript),
+        ("spelling", RunSpellingScript),
+        ("media", RunMediaScript),
+        ("commands", RunCommandsScript),
     };
 
     private static void RunFirstValuesScript(Shown shown)
@@ -711,7 +724,7 @@ internal static class Projected
         using var @counting = CountingSource.New(@slice.AsByteSource());
         using var @doc = Document.OpenStreaming(@counting.AsByteSource());
         shown.Line(Shown.OptionValue(@doc.FirstPageEnd(), v => Shown.Uint(v)));
-        shown.Line(Shown.Bool(@doc.IsStreamedValue()));
+        shown.Line(Shown.Bool(@doc.GetIsStreamed()));
         shown.Line(Shown.Arm(27, (int)@doc.LadderLevel()));
         shown.Line(Shown.Bool(@doc.MainTableFetched()));
         shown.Line(Shown.Bool(@doc.WholeFileFetched()));
@@ -840,7 +853,7 @@ internal static class Projected
         {
             shown.Line(Value.Show(@one));
             shown.Line(Shown.Bool(@one.IsOversize()));
-            shown.Line(Shown.Option(@one.SourceValue(), v => Shown.Text(v)));
+            shown.Line(Shown.Option(@one.GetSource(), v => Shown.Text(v)));
         }
         foreach (var @one in new ScriptPolicy[] { ScriptPolicy.FromBits(1u), ScriptPolicy.FromBits(2u) })
         {
@@ -999,7 +1012,7 @@ internal static class Projected
         foreach (var @one in new ImageColorSpace[] { new ImageColorSpace.DeviceGray(), new ImageColorSpace.DeviceRgb(), new ImageColorSpace.DeviceCmyk(), new ImageColorSpace.Icc(new byte[] { 1, 0, 255 }, (byte)2), new ImageColorSpace.Tint(new byte[] { 3, 0, 255 }, (byte)4), new ImageColorSpace.Cie(new byte[] { 5, 0, 255 }, (byte)6), new ImageColorSpace.Lab(), new ImageColorSpace.Indexed(DeviceSpace.Rgb, new byte[] { 8, 0, 255 }) })
         {
             shown.Line(Value.Show(@one));
-            shown.Line(Shown.Uint(@one.ComponentsValue()));
+            shown.Line(Shown.Uint(@one.GetComponents()));
         }
         foreach (var @one in new ImageOrientation[] { ImageOrientation.TopLeft, ImageOrientation.TopRight, ImageOrientation.BottomRight, ImageOrientation.BottomLeft, ImageOrientation.LeftTop, ImageOrientation.RightTop, ImageOrientation.RightBottom, ImageOrientation.LeftBottom })
         {
@@ -1157,10 +1170,10 @@ internal static class Projected
         shown.Fails(() => { _ = Bitmap.FromPng(new byte[] { 112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 110, 101 }); }, e => Value.Show(((PngReadError)e)));
         shown.Line(Value.Show(@page.Analysis((RenderOptions.Default with { Scale = 0.25 }))));
         shown.Line(Shown.Option(@page.Greyness((RenderOptions.Default with { Scale = 0.25 }), GreyThresholds.Default), v => Value.Show(v)));
-        shown.Line(Shown.Uint(@bitmap.WidthValue()));
-        shown.Line(Shown.Uint(@bitmap.HeightValue()));
+        shown.Line(Shown.Uint(@bitmap.GetWidth()));
+        shown.Line(Shown.Uint(@bitmap.GetHeight()));
         shown.Line(Value.Show(@bitmap.Format()));
-        shown.Line(Shown.Uint(@bitmap.StrideValue()));
+        shown.Line(Shown.Uint(@bitmap.GetStride()));
         shown.Line(Shown.List(@bitmap.Warnings(), v => Value.Show(v)));
         shown.Line(Shown.Bool(@bitmap.Premultiplied()));
         shown.Line(Shown.Option(@bitmap.Stats(), v => Value.Show(v)));
@@ -2160,12 +2173,12 @@ internal static class Projected
         foreach (var @one in new Edit[] { new Edit.Remove(ObjectId.FromPath(new ulong[] { 3UL, 4UL })!), new Edit.Matrix(ObjectId.FromPath(new ulong[] { 7UL, 8UL })!, new double[] { 9.75, 10.75, 11.75, 12.75, 13.75, 14.75 }), new Edit.Fill(ObjectId.FromPath(new ulong[] { 18UL, 19UL })!, new ObjectColor.Cmyk(new double[] { 21.75, 22.75, 23.75, 24.75 })), new Edit.Stroke(ObjectId.FromPath(new ulong[] { 28UL, 29UL })!, new ObjectColor.In(new byte[] { 31, 0, 255 }, new double[] { 32.75, 33.75 }, (byte[]?)null)), new Edit.Blend(ObjectId.FromPath(new ulong[] { 38UL, 39UL })!, BlendMode.Darken), new Edit.Dash(ObjectId.FromPath(new ulong[] { 43UL, 44UL })!, new double[] { 45.75, 46.75 }, 47.75), new Edit.Layer(ObjectId.FromPath(new ulong[] { 51UL, 52UL })!, new ObjRef(54u, (ushort)55)), new Edit.Text(ObjectId.FromPath(new ulong[] { 58UL, 59UL })!, "t60\u00e9"), new Edit.Font(ObjectId.FromPath(new ulong[] { 63UL, 64UL })!, new byte[] { 65, 0, 255 }, 66.75), new Edit.Insert(ObjectId.FromPath(new ulong[] { 70UL, 71UL })!, new Inserted.Operators(new byte[] { 73, 0, 255 })), new Edit.Move(ObjectId.FromPath(new ulong[] { 76UL, 77UL })!, ObjectId.FromPath(new ulong[] { 80UL, 81UL })!) })
         {
             shown.Line(Value.Show(@one));
-            shown.Line(Value.Show(@one.ObjectValue()));
+            shown.Line(Value.Show(@one.GetObject()));
         }
         foreach (var @one in new FaceWarning[] { new FaceWarning.Fallback(ObjectId.FromPath(new ulong[] { 3UL, 4UL })!, "t5\u00e9", "t6\u00e9"), new FaceWarning.NotDrawn(ObjectId.FromPath(new ulong[] { 9UL, 10UL })!, "t11\u00e9") })
         {
             shown.Line(Value.Show(@one));
-            shown.Line(Value.Show(@one.ObjectValue()));
+            shown.Line(Value.Show(@one.GetObject()));
         }
         foreach (var @one in new ObjectId[] { ObjectId.FromPath(new ulong[] { 2UL, 3UL })!, ObjectId.FromPath(new ulong[] { 5UL, 6UL })! })
         {
@@ -2474,7 +2487,7 @@ internal static class Projected
         foreach (var @one in new TransitionStyle[] { new TransitionStyle.Split(TransitionLines.Horizontal, TransitionMotion.Inward), new TransitionStyle.Blinds(TransitionLines.Vertical), new TransitionStyle.Box(TransitionMotion.Inward), new TransitionStyle.Wipe(TransitionDirection.TopToBottom), new TransitionStyle.Dissolve(), new TransitionStyle.Glitter(TransitionDirection.LeftToRight), new TransitionStyle.Replace(), new TransitionStyle.Fly(TransitionMotion.Outward, (TransitionDirection?)null, 8.75, false), new TransitionStyle.Push(TransitionDirection.TopToBottom), new TransitionStyle.Cover(TransitionDirection.TopLeftToBottomRight), new TransitionStyle.Uncover(TransitionDirection.LeftToRight), new TransitionStyle.Fade() })
         {
             shown.Line(Value.Show(@one));
-            shown.Line(Shown.OptionValue(@one.DirectionValue(), v => Shown.Arm(555, (int)v)));
+            shown.Line(Shown.OptionValue(@one.GetDirection(), v => Shown.Arm(555, (int)v)));
             shown.Line(Shown.Text(@one.Name()));
         }
         foreach (var @one in new GenerateOptions[] { new GenerateOptions((byte)1, false), new GenerateOptions((byte)3, false) })
@@ -2561,7 +2574,7 @@ internal static class Projected
         using var @book = Shown.GivenOpen(Shown.File("testdata/formats/book.epub"));
         var @said = @book.Export(ExportOptions.Default);
         shown.Line(Shown.List(@said.Blocks, v => Value.Show(v)));
-        using var @provenance = @said.Blocks[1].ProvenanceValue()!;
+        using var @provenance = @said.Blocks[1].GetProvenance()!;
         shown.Line(Shown.List(@provenance.Boxes(), v => Value.Show(v)));
         shown.Line(Shown.Text(@said.Markdown()));
         var @chunks = @said.Chunks(new ChunkOptions(200UL));
@@ -2570,7 +2583,7 @@ internal static class Projected
         foreach (var @one in new ExportWarning[] { new ExportWarning.Untagged(1u), new ExportWarning.OrderDeclined(2u, DeclineReason.VerticalWriting), new ExportWarning.Unclaimed(4u, 5UL, 6UL), new ExportWarning.Table(7u, new TableWarning.TooManyRules(9UL)), new ExportWarning.FigureUnplaced(10u), new ExportWarning.FormulaUnread(11u), new ExportWarning.LinkHoldsNoText(12u, 13UL), new ExportWarning.LinkGoesNowhere(14u, 15UL), new ExportWarning.LinksUnread(16u) })
         {
             shown.Line(Value.Show(@one));
-            shown.Line(Shown.Uint(@one.PageValue()));
+            shown.Line(Shown.Uint(@one.GetPage()));
         }
         _ = Provenance.Default();
         shown.Line(Shown.Object(599));
@@ -2723,8 +2736,8 @@ internal static class Projected
         foreach (var @one in new Measure[] { new Measure.Rectilinear(new RectilinearMeasure("t3\u00e9", new NumberFormat[] { new NumberFormat("t6\u00e9", 6.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null), new NumberFormat("t17\u00e9", 17.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null) }, new NumberFormat[] { new NumberFormat("t29\u00e9", 29.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null), new NumberFormat("t40\u00e9", 40.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null) }, new NumberFormat[] { new NumberFormat("t52\u00e9", 52.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null), new NumberFormat("t63\u00e9", 63.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null) }, new NumberFormat[] { new NumberFormat("t75\u00e9", 75.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null), new NumberFormat("t86\u00e9", 86.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null) }, new NumberFormat[] { new NumberFormat("t98\u00e9", 98.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null), new NumberFormat("t109\u00e9", 109.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null) }, new NumberFormat[] { new NumberFormat("t121\u00e9", 121.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null), new NumberFormat("t132\u00e9", 132.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null) }, new double[] { 143.75, 144.75 }, 146.75)), new Measure.Geospatial(new GeoMeasure(new IReadOnlyList<double>[] { new double[] { 150.75, 151.75 }, new double[] { 153.75, 154.75 } }, (CoordinateSystem?)null, (CoordinateSystem?)null, (DisplayUnits?)null, new Registration.Scene(new IReadOnlyList<double>[] {  }, new IReadOnlyList<double>[] {  }), (IReadOnlyList<double>?)null)), new Measure.Other("t163\u00e9") })
         {
             shown.Line(Value.Show(@one));
-            shown.Line(Shown.Option(@one.GeospatialValue(), v => Value.Show(v)));
-            shown.Line(Shown.Option(@one.RectilinearValue(), v => Value.Show(v)));
+            shown.Line(Shown.Option(@one.GetGeospatial(), v => Value.Show(v)));
+            shown.Line(Shown.Option(@one.GetRectilinear(), v => Value.Show(v)));
         }
         foreach (var @one in new MeasureScale[] { new MeasureScale(new RectilinearMeasure("t3\u00e9", new NumberFormat[] { new NumberFormat("t6\u00e9", 6.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null), new NumberFormat("t17\u00e9", 17.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null) }, new NumberFormat[] { new NumberFormat("t29\u00e9", 29.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null), new NumberFormat("t40\u00e9", 40.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null) }, new NumberFormat[] { new NumberFormat("t52\u00e9", 52.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null), new NumberFormat("t63\u00e9", 63.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null) }, new NumberFormat[] { new NumberFormat("t75\u00e9", 75.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null), new NumberFormat("t86\u00e9", 86.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null) }, new NumberFormat[] { new NumberFormat("t98\u00e9", 98.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null), new NumberFormat("t109\u00e9", 109.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null) }, new NumberFormat[] { new NumberFormat("t121\u00e9", 121.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null), new NumberFormat("t132\u00e9", 132.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null) }, new double[] { 143.75, 144.75 }, 146.75), Axes.Upright), new MeasureScale(new RectilinearMeasure((string?)null, new NumberFormat[] { new NumberFormat("t153\u00e9", 153.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null), new NumberFormat("t164\u00e9", 164.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null) }, new NumberFormat[] { new NumberFormat("t176\u00e9", 176.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null), new NumberFormat("t187\u00e9", 187.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null) }, new NumberFormat[] { new NumberFormat("t199\u00e9", 199.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null), new NumberFormat("t210\u00e9", 210.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null) }, new NumberFormat[] { new NumberFormat("t222\u00e9", 222.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null), new NumberFormat("t233\u00e9", 233.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null) }, new NumberFormat[] { new NumberFormat("t245\u00e9", 245.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null), new NumberFormat("t256\u00e9", 256.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null) }, new NumberFormat[] { new NumberFormat("t268\u00e9", 268.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null), new NumberFormat("t279\u00e9", 279.75, (FractionStyle?)null, (long?)null, (bool?)null, (string?)null, (string?)null, (string?)null, (string?)null, (UnitPlace?)null) }, (IReadOnlyList<double>?)null, (double?)null), Axes.Quarter) })
         {
@@ -2740,7 +2753,9 @@ internal static class Projected
         foreach (var @one in new MeasureViewport[] { new MeasureViewport(new double[] { 1.75, 2.75, 3.75, 4.75 }, "t7\u00e9", new Measure.Rectilinear(new RectilinearMeasure((string?)null, new NumberFormat[] {  }, new NumberFormat[] {  }, new NumberFormat[] {  }, new NumberFormat[] {  }, new NumberFormat[] {  }, new NumberFormat[] {  }, (IReadOnlyList<double>?)null, (double?)null)), new PointData(new PointAxis[] { new PointAxis.Latitude(), new PointAxis.Latitude() }, new IReadOnlyList<double>[] { new double[] {  }, new double[] {  } }), false), new MeasureViewport(new double[] { 29.75, 30.75, 31.75, 32.75 }, (string?)null, (Measure?)null, (PointData?)null, true) })
         {
             shown.Line(Value.Show(@one));
+            shown.Line(Shown.Arm(629, (int)@one.Axes()));
             shown.Line(Shown.Bool(@one.Contains(37.75, 38.75)));
+            shown.Tries(() => { var v = @one.Georeference(); return Shown.Object(606); }, e => Value.Show(((GeoError)e)));
         }
         shown.Tries(() => { var v = MeasureModule.CaptionDimension(@editor, new ObjRef(2u, (ushort)3)); return Value.Show(v); }, e => Value.Show(((CaptionError)e)));
         shown.Tries(() => { var v = MeasureModule.CaptionDimensions(@editor, 4u); return Shown.List(v, v => Value.Show(v)); }, e => Value.Show(((AnnotateError)e)));
@@ -2778,7 +2793,7 @@ internal static class Projected
         using var @model = @models.At(0UL)!.Value.Item2;
         using var @mesh = @scene.Mesh(@model, 100u, @budget);
         shown.Line(Shown.List(@mesh.Positions(), v => Shown.List(v, v => Shown.Real(v))));
-        using var @image = @textures.At(0UL)!.Value.Item2.Images[0].Source.HeldValue()!;
+        using var @image = @textures.At(0UL)!.Value.Item2.Images[0].Source.GetHeld()!;
         shown.Line(Shown.Bytes(@scene.Image(@image)));
         var @shot = Shot.New(new uint[] { 24u, 16u }, Viewpoint.Fitting(2.0));
         using var @picture = @scene.Draw(@shot, @budget);
@@ -2798,7 +2813,7 @@ internal static class Projected
         {
             foreach (var @modifier in @chain.Item2.Modifiers())
             {
-                if (@modifier.BoneWeightsValue() is { } @weights)
+                if (@modifier.GetBoneWeights() is { } @weights)
                 {
                     shown.Line(Shown.Bool(@weights.Mesh()));
                     shown.Line(Shown.Bool(@weights.Lines()));
@@ -2982,5 +2997,1366 @@ internal static class Projected
         shown.Line(Shown.Uint(ThreeDScene.MaxDecodeSteps));
         shown.Line(Shown.Uint(ThreeDScene.MaxDrawnSamples));
         shown.Line(Shown.Uint(ThreeDScene.MaxInstances));
+    }
+
+    private static void RunBuilderTextScript(Shown shown)
+    {
+        var @program = Shown.File("crates/tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf");
+        using var @serif = TextFont.New(@program);
+        using var @kanji = CjkFont.New("HeiseiMin-W3", new CharacterCollection("Adobe", "Japan1", 7u)).WithSerifs();
+        var @style = TextStyle.New(@serif, 12.0).Or(TextFont.Cjk(@kanji));
+        using var @builder = Shown.GivenBuild();
+        using var @page = Shown.GivenBegin(@builder, 300.0, 300.0);
+        using var @line = @builder.SetText(@page, @style, 20.0, 250.0, "A line of \u65e5\u672c")!;
+        shown.Line(Shown.Real(@line.Width()));
+        using var @paragraph = @builder.SetTextBox(@page, @style, new double[] { 20.0, 100.0, 120.0, 240.0 }, Alignment.Justify, "Words enough that they go on past the end of a line, and of another.")!;
+        using var @first = @paragraph.Lines()[0];
+        {
+            var once = @first.Range();
+            shown.Line(Shown.Parts(Shown.Uint(once.Item1), Shown.Uint(once.Item2)));
+        }
+        shown.Line(Shown.Bool(@line.Draw(@builder, @page, new double[] { 1.0, 0.0, 0.0, 1.0, 150.0, 200.0 })));
+        shown.Line(Shown.OptionValue(@style.FillFrom("one two three", 4UL, 30.0, 12.0, Alignment.Left).Overflow(), v => Shown.Uint(v)));
+        shown.Fails(() => { _ = TextFont.New(new byte[] { 110, 111, 32, 102, 111, 110, 116 }); }, e => Value.Show(((TextFontError)e)));
+        shown.Fails(() => { _ = CjkFont.New("Name", new CharacterCollection("Adobe", "Nowhere1", 0u)); }, e => Shown.Arm(861, (int)((CjkFontError)e)));
+        shown.Line(Shown.Option(@builder.TextFont(new byte[] { 83, 101, 114, 105, 102 }, @program), v => Shown.Bytes(v)));
+        shown.Line(Shown.Option(@builder.SimpleTextFont(new byte[] { 83, 101, 114, 105, 102 }, @program, new Glyph[] { new Glyph((ushort)36, "A") }), v => Shown.Bytes(v)));
+        shown.Line(Shown.Bool(@builder.AddEmbeddedFontAt(new byte[] { 69 }, new byte[] { 83, 101, 114, 105, 102 }, @program, FontInstance.Default)));
+        shown.Line(Shown.Bool(@builder.AddCidFont(new byte[] { 67 }, new byte[] { 83, 101, 114, 105, 102 }, @program)));
+        shown.Line(Shown.Bool(@builder.AddCidFontAt(new byte[] { 68 }, new byte[] { 83, 101, 114, 105, 102 }, @program, FontInstance.Default)));
+        shown.Line(Shown.Option(@builder.DecideGlyphText(new byte[] { 67 }, (ushort)36, "Aleph"), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@builder.GlyphReadings(new byte[] { 67 }, new Glyph[] { new Glyph((ushort)36, "A"), new Glyph((ushort)37, "B") }), v => Shown.List(v, v => Value.Show(v))));
+        shown.Line(Shown.Bool(@page.Glyphs(new byte[] { 67 }, 12.0, 20.0, 60.0, new Glyph[] { new Glyph((ushort)36, "A"), new Glyph((ushort)37, "B") })));
+        shown.Line(Shown.Bool(@page.TextPieces(12.0, 40.0, (1.0, 0.0), new TextPiece[] { new TextPiece(new byte[] { 67 }, 20.0, new PieceText.Glyphs(new Glyph[] { new Glyph((ushort)36, "A") })) })));
+        shown.Line(Shown.Bool(@page.TextPiecesStated(12.0, 20.0, (0.0, 0.0), new TextPiece[] { new TextPiece(new byte[] { 67 }, 20.0, new PieceText.Glyphs(new Glyph[] { new Glyph((ushort)36, "A") })) }, new (ulong, string)[] { (0UL, "one") })));
+        shown.Line(Shown.Option(Shaping.AtInstance(@program, FontInstance.Default), v => Value.Show(v)));
+        shown.Fails(() => { _ = TextFont.At(@program, 3u, new FontInstance.Named((ushort)2)); }, e => Value.Show(((TextFontError)e)));
+        var @colours = Shown.File("testdata/formats/colour.ttf");
+        var @written = ColourGlyphs.WriteTexts(@builder, new ColourProgram(new byte[] { 84 }, new byte[] { 84, 119, 111 }, @colours, (FontInstance?)null, new PaletteChoice.Index((ushort)1), new StrikeChoice.Largest()), new ColourText[] { new ColourText("A A", BaseDirection.LeftToRight, 40.0, new double[] { 1.0, 0.0, 0.0, 1.0, 150.0, 40.0 }) })!;
+        shown.Line(Value.Show(@written));
+        shown.Line(Shown.Bool(@builder.DrawOn(@page, @written.Contents[0])));
+        shown.Line(Shown.Bool(@builder.AddColourFont(new byte[] { 72 }, new byte[] { 72, 97, 110, 100 }, (ushort)1000)));
+        shown.Line(Shown.Bool(@builder.AddColourGlyph(new byte[] { 72 }, new ColourGlyph((ushort)7, 500.0, new double[] { 0.0, 0.0, 400.0, 400.0 }, new byte[] { 49, 32, 48, 32, 48, 32, 114, 103, 32, 48, 32, 48, 32, 52, 48, 48, 32, 52, 48, 48, 32, 114, 101, 32, 102 }))));
+        shown.Line(Shown.Bool(@builder.HasColourGlyph(new byte[] { 72 }, (ushort)7)));
+        shown.Line(Shown.Option(@builder.CjkFont(@kanji), v => Shown.Bytes(v)));
+        {
+            var once = @builder.ColourGlyphRun(new byte[] { 1, 0, 255 }, new byte[] { 2, 0, 255 }, 2.75, new double[] { 4.75, 5.75, 6.75, 7.75, 8.75, 9.75 }, new PlacedGlyph[] { new PlacedGlyph(new Glyph((ushort)14, "t15\u00e9"), 15.75, 16.75), new PlacedGlyph(new Glyph((ushort)20, "t21\u00e9"), 21.75, 22.75) });
+            shown.Line(Shown.Parts(Shown.Bool(once.Item1), Shown.Bytes(once.Item2)));
+        }
+        {
+            var once = @builder.ColourGlyphRunStated(new byte[] { 24, 0, 255 }, new byte[] { 25, 0, 255 }, 25.75, new double[] { 27.75, 28.75, 29.75, 30.75, 31.75, 32.75 }, new PlacedGlyph[] { new PlacedGlyph(new Glyph((ushort)37, "t38\u00e9"), 38.75, 39.75), new PlacedGlyph(new Glyph((ushort)43, "t44\u00e9"), 44.75, 45.75) }, new StatedGlyphs[] { new StatedGlyphs((50UL, 51UL), "t52\u00e9"), new StatedGlyphs((55UL, 56UL), "t57\u00e9") });
+            shown.Line(Shown.Parts(Shown.Bool(once.Item1), Shown.Bytes(once.Item2)));
+        }
+        {
+            var once = @builder.GlyphRun(new byte[] { 58, 0, 255 }, new byte[] { 59, 0, 255 }, 59.75, new double[] { 61.75, 62.75, 63.75, 64.75, 65.75, 66.75 }, new PlacedGlyph[] { new PlacedGlyph(new Glyph((ushort)71, "t72\u00e9"), 72.75, 73.75), new PlacedGlyph(new Glyph((ushort)77, "t78\u00e9"), 78.75, 79.75) });
+            shown.Line(Shown.Parts(Shown.Bool(once.Item1), Shown.Bytes(once.Item2)));
+        }
+        {
+            var once = @builder.GlyphRunStated(new byte[] { 81, 0, 255 }, new byte[] { 82, 0, 255 }, 82.75, new double[] { 84.75, 85.75, 86.75, 87.75, 88.75, 89.75 }, new PlacedGlyph[] { new PlacedGlyph(new Glyph((ushort)94, "t95\u00e9"), 95.75, 96.75), new PlacedGlyph(new Glyph((ushort)100, "t101\u00e9"), 101.75, 102.75) }, new StatedGlyphs[] { new StatedGlyphs((107UL, 108UL), "t109\u00e9"), new StatedGlyphs((112UL, 113UL), "t114\u00e9") });
+            shown.Line(Shown.Parts(Shown.Bool(once.Item1), Shown.Bytes(once.Item2)));
+        }
+        shown.Line(Shown.Bytes(@builder.WriteStated(new byte[] { 115, 0, 255 }, "t116\u00e9", new byte[] { 117, 0, 255 })));
+        shown.Line(Shown.Real(@first.Baseline()));
+        _ = @first.Line();
+        shown.Line(Shown.Object(1192));
+        shown.Line(Shown.Real(@first.Width()));
+        shown.Line(Shown.Real(@first.X()));
+        shown.Line(Shown.Real(@kanji.Advance((ushort)1)));
+        shown.Line(Value.Show(@kanji.Collection()));
+        shown.Line(Shown.OptionValue(@kanji.Glyph(new System.Text.Rune(99)), v => Shown.Uint(v)));
+        shown.Line(Shown.Text(@kanji.Name()));
+        shown.Line(Shown.Real(@line.Ascent()));
+        shown.Line(Shown.Real(@line.Descent()));
+        shown.Line(Shown.List(@line.Missing(), v => Shown.Uint((ulong)v.Value)));
+        shown.Line(Shown.Text(@line.Text()));
+        {
+            var once = @line.Write(@builder, new byte[] { 1, 0, 255 }, new double[] { 2.75, 3.75, 4.75, 5.75, 6.75, 7.75 });
+            shown.Line(Shown.Parts(Shown.Bool(once.Item1), Shown.Bytes(once.Item2)));
+        }
+        shown.Line(Shown.Bool(@paragraph.Draw(@builder, @page, new double[] { 1.75, 2.75, 3.75, 4.75, 5.75, 6.75 })));
+        shown.Line(Shown.Real(@paragraph.Height()));
+        shown.Line(Shown.List(@paragraph.Missing(), v => Shown.Uint((ulong)v.Value)));
+        shown.Line(Shown.Real(@paragraph.Width()));
+        {
+            var once = @paragraph.Write(@builder, new byte[] { 8, 0, 255 }, new double[] { 9.75, 10.75, 11.75, 12.75, 13.75, 14.75 });
+            shown.Line(Shown.Parts(Shown.Bool(once.Item1), Shown.Bytes(once.Item2)));
+        }
+        shown.Line(Shown.Real(@serif.Ascent()));
+        shown.Line(Shown.Bool(@serif.Covers("t1\u00e9")));
+        shown.Line(Shown.Real(@serif.Descent()));
+        shown.Line(Shown.Real(@serif.LineGap()));
+        shown.Line(Shown.Text(@serif.Name()));
+        foreach (var @one in new FontCoordinate[] { new FontCoordinate(new byte[] { 1, 0, 255, 7 }, 1.75), new FontCoordinate(new byte[] { 3, 0, 255, 7 }, 3.75) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(FontCoordinate.New(new byte[] { 5, 0, 255, 7 }, 5.75)));
+        foreach (var @one in new CompositeMode[] { CompositeMode.Clear, CompositeMode.Src, CompositeMode.Dest, CompositeMode.SrcOver, CompositeMode.DestOver, CompositeMode.SrcIn, CompositeMode.DestIn, CompositeMode.SrcOut, CompositeMode.DestOut, CompositeMode.SrcAtop, CompositeMode.DestAtop, CompositeMode.Xor, CompositeMode.Plus, CompositeMode.Screen, CompositeMode.Overlay, CompositeMode.Darken, CompositeMode.Lighten, CompositeMode.ColorDodge, CompositeMode.ColorBurn, CompositeMode.HardLight, CompositeMode.SoftLight, CompositeMode.Difference, CompositeMode.Exclusion, CompositeMode.Multiply, CompositeMode.HslHue, CompositeMode.HslSaturation, CompositeMode.HslColor, CompositeMode.HslLuminosity })
+        {
+            shown.Line(Shown.Arm(935, (int)@one));
+        }
+        shown.Line(Shown.List(CompositeModeCalls.All(), v => Shown.Arm(935, (int)v)));
+        shown.Line(Shown.OptionValue(CompositeModeCalls.FromRaw((byte)1), v => Shown.Arm(935, (int)v)));
+        foreach (var @one in new TextStyle[] { new TextStyle(new TextFont[] { @serif, @serif }, 3.75, BaseDirection.Auto, 6.75), new TextStyle(new TextFont[] { @serif, @serif }, 10.75, BaseDirection.LeftToRight, (double?)null) })
+        {
+            shown.Line(Value.Show(@one));
+            _ = @one.Fill("t14\u00e9", 14.75, 15.75, Alignment.Right);
+            shown.Line(Shown.Object(1193));
+            _ = @one.Line("t18\u00e9");
+            shown.Line(Shown.Object(1192));
+            shown.Line(Value.Show(@one.WithDirection(BaseDirection.LeftToRight)));
+            shown.Line(Value.Show(@one.WithLeading(23.75)));
+        }
+        shown.Line(Value.Show(TextStyle.Of(new TextFont[] { @serif, @serif }, 21.75)));
+        shown.Line(Shown.Uint(ColourGlyphs.MaxBitmapBytes));
+        shown.Line(Shown.Uint(ColourGlyphs.MaxDrawnPaints));
+        Shown.GivenPush(@builder, @page);
+        shown.Line(Shown.Bytes(Shown.GivenFinish(@builder)));
+    }
+
+    private static void RunAnnotationsScript(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/annotations.pdf"));
+        using var @page = @doc.Page(0u)!;
+        shown.Line(Value.Show(@page.AnnotationList()));
+        shown.Line(Value.Show(@page.AnnotationsFrom(7UL)));
+        shown.Line(Shown.OptionValue(BlendModeCalls.FromName(new byte[] { 77, 117, 108, 116, 105, 112, 108, 121 }), v => Shown.Arm(454, (int)v)));
+        using var @editor = Shown.GivenEdit(@doc);
+        @editor.SetStandIns(StandIns.Of((p0) => { shown.Line(Value.Show(p0)); return new StandIn("Liberation", Shown.File("crates/tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf")); }));
+        var @square = Annotate.Add(@editor, 1u, (Annotation.Square((20.0, 20.0, 80.0, 60.0)) with { Contents = "Here", Colour = new double[] { 1.0, 0.0, 0.0 } }));
+        var @words = Annotate.Add(@editor, 1u, Annotation.FreeText((100.0, 100.0, 200.0, 130.0), "\u0412\u043e\u0434\u0430", "/Helv 12 Tf 0 g"));
+        var @read = Annotate.Read(@editor, @square)!;
+        shown.Line(Value.Show(@read));
+        Annotate.Update(@editor, @square, (@read with { Contents = "There" }));
+        shown.Line("none");
+        shown.Line(Shown.Option(Annotate.Read(@editor, @square)!.Contents, v => Shown.Text(v)));
+        var @link = Annotate.AddLink(@editor, 1u, Annotation.Link((20.0, 140.0, 90.0, 160.0)), new Target.Uri("https://example.com/"));
+        Annotate.SetLinkTarget(@editor, @link, new Target.Page(0u, new DestKindValue.Fit()));
+        shown.Line("none");
+        Annotate.SetAppearance(@editor, @square, AppearanceKind.Normal, (string?)null, @doc.Page(1u)!.DisplayList());
+        shown.Line("none");
+        shown.Fails(() => { Annotate.RemoveAppearance(@editor, @square, AppearanceKind.Rollover, (string?)null); }, e => Value.Show(((AnnotateError)e)));
+        Annotate.Redraw(@editor, @square);
+        shown.Line("none");
+        shown.Line(Shown.List(Annotate.Refresh(@editor, 0u), v => Value.Show(v)));
+        shown.Line(Value.Show(Annotate.Embed(@editor, (EmbeddedFileValue.Default with { Name = "", Filename = "a.txt", Data = new byte[] { 97 } }))));
+        shown.Line(Shown.List(Annotate.OnPage(@editor, 1u)!.Annotations, v => Value.Show(v)));
+        shown.Fails(() => { _ = Annotate.Add(@editor, 9u, Annotation.Square((0.0, 0.0, 1.0, 1.0))); }, e => Value.Show(((AnnotateError)e)));
+        shown.Line(Shown.List(Annotate.Remove(@editor, @words), v => Value.Show(v)));
+        shown.Line(Shown.List(Annotate.RemoveFrom(@editor, new (uint, IReadOnlyList<ulong>)[] { (0u, new ulong[] { 0UL, 1UL }) }), v => Shown.Parts(Shown.Uint(v.Item1), Shown.List(v.Item2, v => Shown.Uint(v)))));
+        shown.Line(Shown.Option(@editor.Flatten(new uint[] { 0u }, new FlattenPolicy(FlattenUsage.Print, false, true, false)), v => Value.Show(v)));
+        shown.Line(Shown.OptionValue(@editor.FlattenAnnotations(1u), v => Shown.Uint(v)));
+        shown.Line(Shown.Bytes(Shown.GivenSaved(@editor)));
+        using var @plain = Shown.GivenEdit(@doc);
+        var @entries = Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 83, 117, 98, 116, 121, 112, 101 }, new PdfObject.Name(new byte[] { 83, 113, 117, 97, 114, 101 })), (new byte[] { 82, 101, 99, 116 }, new PdfObject.Array(new PdfObject[] { new PdfObject.Int(10L), new PdfObject.Int(10L), new PdfObject.Int(40L), new PdfObject.Int(40L) })), (new byte[] { 67 }, new PdfObject.Array(new PdfObject[] { new PdfObject.Int(1L), new PdfObject.Int(0L), new PdfObject.Int(0L) })) });
+        var @added = @plain.AddAnnotation(1u, @entries)!;
+        shown.Line(Shown.Option(@plain.AddAnnotationStated(1u, @entries, new TurnedBox(new Rect(10.0, 10.0, 40.0, 40.0), 0.8, 0.6)), v => Value.Show(v)));
+        shown.Line(Shown.Option(@plain.AddUriLink(1u, new IReadOnlyList<double>[] { new double[] { 10.0, 60.0, 60.0, 60.0, 10.0, 50.0, 60.0, 50.0 } }, "https://example.com/"), v => Value.Show(v)));
+        shown.Line(Shown.Bool(@plain.UpdateAnnotation(@added, @entries, (TurnedBox?)null)));
+        shown.Line(Shown.Bool(@plain.RedrawAnnotation(@added)));
+        shown.Line(Shown.Option(@plain.RefreshAnnotations(1u), v => Shown.List(v, v => Value.Show(v))));
+        shown.Line(Shown.Option(@plain.PageOfAnnotation(@added), v => Value.Show(v)));
+        shown.Line(Shown.Option(@plain.AnnotationObject(0u, 9UL), v => Value.Show(v)));
+        shown.Line(Shown.Option(@plain.LinkRegions(1u), v => Shown.List(v, v => Shown.List(v, v => Shown.Parts(Shown.Real(v.Item1), Shown.Real(v.Item2))))));
+        shown.Line(Shown.Option(@plain.RemoveAnnotation(@added), v => Shown.List(v, v => Value.Show(v))));
+        shown.Line(Shown.Option(@plain.RemoveAnnotations(new (uint, IReadOnlyList<ulong>)[] { (0u, new ulong[] { 2UL }) }), v => Shown.List(v, v => Shown.Parts(Shown.Uint(v.Item1), Shown.List(v.Item2, v => Shown.Uint(v))))));
+        shown.Line(Shown.Option(@plain.ImportPage(Shown.GivenOpen(Shown.File("testdata/simple-text.pdf")).SharedCos(), 0u, 0u), v => Value.Show(v)));
+        shown.Line(Shown.Bool(@plain.KeepPages(new uint[] { 0u, 1u })));
+        foreach (var @one in new Annotation[] { new Annotation(new ObjRef(3u, (ushort)4), new AnnotationKind.Text(), (6.75, 7.75, 8.75, 9.75), new Turned(12.75, (14.75, 15.75, 16.75, 17.75)), "t20\u00e9", "t22\u00e9", "t24\u00e9", new Date(-27, (byte)28, (byte)29, (byte)30, (byte)31, (byte)32, (int?)null), AnnotationFlags.FromRaw(-35L), new ObjRef(38u, (ushort)39), new ObjRef(42u, (ushort)43), false, new AnnotationAppearance[] { new AnnotationAppearance(AppearanceKind.Normal, (string?)null, new ObjRef(50u, (ushort)51)), new AnnotationAppearance(AppearanceKind.Normal, "t55\u00e9", new ObjRef(57u, (ushort)58)) }, "t60\u00e9", "t62\u00e9", new double[] { 64.75, 65.75 }, new Border(68.75, "t70\u00e9", new double[] { 71.75, 72.75 }, ((double, double)?)null), 75.75, 77.75, "t80\u00e9", new Linked.Object(new ObjRef(84u, (ushort)85)), "t87\u00e9", new Linked[] { new Linked.Object(new ObjRef(91u, (ushort)92)), new Linked.Direct() }, -95L, new RichText.Text("t98\u00e9"), "t100\u00e9", "t102\u00e9", new Date(-105, (byte)106, (byte)107, (byte)108, (byte)109, (byte)110, (int?)null), new ObjRef(114u, (ushort)115), "t117\u00e9", "t119\u00e9", new Linked.Object(new ObjRef(123u, (ushort)124)), new AnnotationPayload.None(), false), new Annotation((ObjRef?)null, new AnnotationKind.Link(), (129.75, 130.75, 131.75, 132.75), (Turned?)null, (string?)null, (string?)null, (string?)null, (Date?)null, AnnotationFlags.FromRaw(-140L), (ObjRef?)null, (ObjRef?)null, true, new AnnotationAppearance[] { new AnnotationAppearance(AppearanceKind.Normal, "t148\u00e9", new ObjRef(150u, (ushort)151)), new AnnotationAppearance(AppearanceKind.Normal, (string?)null, new ObjRef(156u, (ushort)157)) }, (string?)null, (string?)null, (IReadOnlyList<double>?)null, (Border?)null, (double?)null, (double?)null, (string?)null, (Linked?)null, (string?)null, new Linked[] { new Linked.Direct(), new Linked.Object(new ObjRef(171u, (ushort)172)) }, (long?)null, (RichText?)null, (string?)null, (string?)null, (Date?)null, (ObjRef?)null, (string?)null, (string?)null, (Linked?)null, new AnnotationPayload.Text(true, "t184\u00e9", (string?)null, (string?)null), true) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Value.Show(@one.Dimension()));
+            shown.Line(Shown.Bool(@one.IsDimension()));
+            shown.Line(Value.Show(@one.MoveBy(272.75, 273.75)));
+            shown.Line(Shown.List(@one.RedactionCodes(), v => Shown.Text(v)));
+            {
+                var once = @one.SetCreated(new Date(-342, (byte)143, (byte)144, (byte)145, (byte)146, (byte)147, (int?)null));
+                shown.Line(Shown.Parts(Shown.Bool(once.Item1), Value.Show(once.Item2)));
+            }
+            {
+                var once = @one.SetModified(new Date(-350, (byte)151, (byte)152, (byte)153, (byte)154, (byte)155, (int?)null));
+                shown.Line(Shown.Parts(Shown.Bool(once.Item1), Value.Show(once.Item2)));
+            }
+            shown.Line(Value.Show(@one.SetRedactionCodes(new string[] { "t358\u00e9", "t359\u00e9" })));
+            {
+                var once = @one.Turn(422.75);
+                shown.Line(Shown.Parts(Shown.Bool(once.Item1), Value.Show(once.Item2)));
+            }
+            {
+                var once = @one.TurnAbout(423.75, (425.75, 426.75));
+                shown.Line(Shown.Parts(Shown.Bool(once.Item1), Value.Show(once.Item2)));
+            }
+        }
+        shown.Line(Value.Show(Annotation.Callout((188.75, 189.75, 190.75, 191.75), "t193\u00e9", "t194\u00e9", new (double, double)[] { (196.75, 197.75), (199.75, 200.75) })));
+        shown.Line(Value.Show(Annotation.Caret((202.75, 203.75, 204.75, 205.75))));
+        shown.Line(Value.Show(Annotation.Circle((207.75, 208.75, 209.75, 210.75))));
+        shown.Line(Value.Show(Annotation.FileAttachment((212.75, 213.75, 214.75, 215.75), new FileSpec((string?)null, (string?)null, (ObjRef?)null))));
+        shown.Line(Value.Show(Annotation.FreeText((221.75, 222.75, 223.75, 224.75), "t226\u00e9", "t227\u00e9")));
+        shown.Line(Value.Show(Annotation.Highlight(new IReadOnlyList<double>[] { new double[] { 229.75, 230.75, 231.75, 232.75, 233.75, 234.75, 235.75, 236.75 }, new double[] { 238.75, 239.75, 240.75, 241.75, 242.75, 243.75, 244.75, 245.75 } })));
+        shown.Line(Value.Show(Annotation.Ink(new IReadOnlyList<(double, double)>[] { new (double, double)[] { (249.75, 250.75), (252.75, 253.75) }, new (double, double)[] { (256.75, 257.75), (259.75, 260.75) } })));
+        shown.Line(Value.Show(Annotation.Line((262.75, 263.75), (265.75, 266.75))));
+        shown.Line(Value.Show(Annotation.Link((268.75, 269.75, 270.75, 271.75))));
+        shown.Line(Value.Show(Annotation.New(new AnnotationKind.Link(), (276.75, 277.75, 278.75, 279.75), new AnnotationPayload.Text(false, "t283\u00e9", (string?)null, (string?)null))));
+        shown.Line(Value.Show(Annotation.Polygon(new (double, double)[] { (287.75, 288.75), (290.75, 291.75) })));
+        shown.Line(Value.Show(Annotation.Polyline(new (double, double)[] { (294.75, 295.75), (297.75, 298.75) })));
+        shown.Line(Value.Show(Annotation.PopupWindow(new ObjRef(301u, (ushort)302), (303.75, 304.75, 305.75, 306.75))));
+        shown.Line(Value.Show(Annotation.Projection((308.75, 309.75, 310.75, 311.75))));
+        shown.Line(Value.Show(Annotation.Redact(new IReadOnlyList<double>[] { new double[] { 314.75, 315.75, 316.75, 317.75, 318.75, 319.75, 320.75, 321.75 }, new double[] { 323.75, 324.75, 325.75, 326.75, 327.75, 328.75, 329.75, 330.75 } })));
+        shown.Line(Value.Show(Annotation.RedactRect((332.75, 333.75, 334.75, 335.75))));
+        shown.Line(Value.Show(Annotation.Reply(new ObjRef(338u, (ushort)339), "t340\u00e9")));
+        shown.Line(Value.Show(Annotation.Sound((360.75, 361.75, 362.75, 363.75), new ObjRef(366u, (ushort)367))));
+        shown.Line(Value.Show(Annotation.Square((368.75, 369.75, 370.75, 371.75))));
+        shown.Line(Value.Show(Annotation.Squiggly(new IReadOnlyList<double>[] { new double[] { 374.75, 375.75, 376.75, 377.75, 378.75, 379.75, 380.75, 381.75 }, new double[] { 383.75, 384.75, 385.75, 386.75, 387.75, 388.75, 389.75, 390.75 } })));
+        shown.Line(Value.Show(Annotation.Stamp((392.75, 393.75, 394.75, 395.75), "t397\u00e9")));
+        shown.Line(Value.Show(Annotation.StrikeOut(new IReadOnlyList<double>[] { new double[] { 399.75, 400.75, 401.75, 402.75, 403.75, 404.75, 405.75, 406.75 }, new double[] { 408.75, 409.75, 410.75, 411.75, 412.75, 413.75, 414.75, 415.75 } })));
+        shown.Line(Value.Show(Annotation.Text((417.75, 418.75, 419.75, 420.75), "t422\u00e9")));
+        shown.Line(Value.Show(Annotation.Typewriter((428.75, 429.75, 430.75, 431.75), "t433\u00e9", "t434\u00e9")));
+        shown.Line(Value.Show(Annotation.Underline(new IReadOnlyList<double>[] { new double[] { 436.75, 437.75, 438.75, 439.75, 440.75, 441.75, 442.75, 443.75 }, new double[] { 445.75, 446.75, 447.75, 448.75, 449.75, 450.75, 451.75, 452.75 } })));
+        foreach (var @one in new AnnotationKind[] { new AnnotationKind.Text(), new AnnotationKind.Link(), new AnnotationKind.FreeText(), new AnnotationKind.Line(), new AnnotationKind.Square(), new AnnotationKind.Circle(), new AnnotationKind.Polygon(), new AnnotationKind.PolyLine(), new AnnotationKind.Highlight(), new AnnotationKind.Underline(), new AnnotationKind.Squiggly(), new AnnotationKind.StrikeOut(), new AnnotationKind.Caret(), new AnnotationKind.Stamp(), new AnnotationKind.Ink(), new AnnotationKind.Popup(), new AnnotationKind.FileAttachment(), new AnnotationKind.Sound(), new AnnotationKind.Movie(), new AnnotationKind.Screen(), new AnnotationKind.Widget(), new AnnotationKind.PrinterMark(), new AnnotationKind.TrapNet(), new AnnotationKind.Watermark(), new AnnotationKind.Redact(), new AnnotationKind.ThreeD(), new AnnotationKind.Projection(), new AnnotationKind.RichMedia(), new AnnotationKind.Other("t1\u00e9"), new AnnotationKind.Unnamed(), new AnnotationKind.Unreadable() })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Text(@one.AsName()));
+            shown.Line(Shown.Bool(@one.IsCovered()));
+            shown.Line(Shown.Bool(@one.IsMarkup()));
+        }
+        shown.Line(Value.Show(AnnotationKind.FromName(new byte[] { 2, 0, 255 })));
+        foreach (var @one in new AnnotationPayload[] { new AnnotationPayload.None(), new AnnotationPayload.Text(true, "t2\u00e9", (string?)null, (string?)null), new AnnotationPayload.Link("t5\u00e9", new IReadOnlyList<double>[] { new double[] { 7.75, 8.75, 9.75, 10.75, 11.75, 12.75, 13.75, 14.75 }, new double[] { 16.75, 17.75, 18.75, 19.75, 20.75, 21.75, 22.75, 23.75 } }), new AnnotationPayload.FreeText((string?)null, -26L, (string?)null, new (double, double)[] { (29.75, 30.75), (32.75, 33.75) }, (BorderEffect?)null, (IReadOnlyList<double>?)null, "t37\u00e9"), new AnnotationPayload.Line(((40.75, 41.75), (43.75, 44.75)), ("t47\u00e9", "t48\u00e9"), new double[] { 50.75, 51.75 }, 52.75, 53.75, 54.75, false, "t57\u00e9", (59.75, 60.75)), new AnnotationPayload.Shape((IReadOnlyList<double>?)null, (BorderEffect?)null, (IReadOnlyList<double>?)null), new AnnotationPayload.Polygon(new (double, double)[] { (66.75, 67.75), (69.75, 70.75) }, new PathSegment[] { new PathSegment.CurveTo(73.75, 74.75, 75.75, 76.75, 77.75, 78.75), new PathSegment.Close() }, ("t82\u00e9", "t83\u00e9"), new double[] { 85.75, 86.75 }, new BorderEffect("t90\u00e9", 90.75)), new AnnotationPayload.TextMarkup(new IReadOnlyList<double>[] { new double[] { 93.75, 94.75, 95.75, 96.75, 97.75, 98.75, 99.75, 100.75 }, new double[] { 102.75, 103.75, 104.75, 105.75, 106.75, 107.75, 108.75, 109.75 } }), new AnnotationPayload.Caret(new double[] { 112.75, 113.75, 114.75, 115.75 }, "t117\u00e9"), new AnnotationPayload.Stamp("t118\u00e9"), new AnnotationPayload.Ink(new IReadOnlyList<(double, double)>[] { new (double, double)[] { (121.75, 122.75), (124.75, 125.75) }, new (double, double)[] { (128.75, 129.75), (131.75, 132.75) } }, new PathSegment[] { new PathSegment.CurveTo(135.75, 136.75, 137.75, 138.75, 139.75, 140.75), new PathSegment.Close() }), new AnnotationPayload.Popup(true), new AnnotationPayload.FileAttachment(new FileSpec((string?)null, (string?)null, (ObjRef?)null), "t149\u00e9"), new AnnotationPayload.Sound((Linked?)null, "t151\u00e9"), new AnnotationPayload.Movie("t153\u00e9", new Linked.Object(new ObjRef(157u, (ushort)158)), new FileSpec((string?)null, (string?)null, (ObjRef?)null)), new AnnotationPayload.Screen((string?)null, true), new AnnotationPayload.Widget("t166\u00e9", true, false), new AnnotationPayload.PrinterMark((string?)null), new AnnotationPayload.TrapNet("t171\u00e9", false), new AnnotationPayload.Watermark(true), new AnnotationPayload.Redact(new IReadOnlyList<double>[] { new double[] { 175.75, 176.75, 177.75, 178.75, 179.75, 180.75, 181.75, 182.75 }, new double[] { 184.75, 185.75, 186.75, 187.75, 188.75, 189.75, 190.75, 191.75 } }, new double[] { 194.75, 195.75 }, new Linked.Object(new ObjRef(200u, (ushort)201)), "t203\u00e9", false, "t206\u00e9", -207L), new AnnotationPayload.ThreeD((Linked?)null), new AnnotationPayload.Projection(), new AnnotationPayload.RichMedia((Linked?)null, (Linked?)null) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.OptionValue(@one.CarriesRequired(), v => Shown.Bool(v)));
+            shown.Line(Shown.Text(@one.Family()));
+        }
+        foreach (var @one in new AppearanceKind[] { AppearanceKind.Normal, AppearanceKind.Rollover, AppearanceKind.Down })
+        {
+            shown.Line(Shown.Arm(448, (int)@one));
+            shown.Line(Shown.Bytes(@one.Key()));
+        }
+        shown.Line(Shown.List(AppearanceKindCalls.All(), v => Shown.Arm(448, (int)v)));
+        foreach (var @one in new Border[] { new Border(0.75, "t2\u00e9", new double[] { 3.75, 4.75 }, (7.75, 8.75)), new Border(9.75, "t11\u00e9", new double[] { 12.75, 13.75 }, ((double, double)?)null) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Value.Show(@one.WithCornerRadii(22.75, 23.75)));
+        }
+        shown.Line(Value.Show(Border.Dashed(15.75, new double[] { 17.75, 18.75 })));
+        shown.Line(Value.Show(Border.Solid(19.75)));
+        shown.Line(Value.Show(Border.Styled(20.75, "t22\u00e9")));
+        shown.Line(Shown.Option(@editor.AddImageStamp(1u, Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 5, 0, 255 }, new PdfObject.Null()), (new byte[] { 8, 0, 255 }, new PdfObject.Null()) }), new ObjRef(11u, (ushort)12)), v => Value.Show(v)));
+        shown.Line(Shown.Option(@editor.AddPopupWindow(new ObjRef(14u, (ushort)15)), v => Value.Show(v)));
+        shown.Line(Shown.Bool(@editor.HasNamedDestination(new byte[] { 16, 0, 255 })));
+        @editor.LeaveFiles(new ObjRef(18u, (ushort)19), Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 23, 0, 255 }, new PdfObject.Null()), (new byte[] { 26, 0, 255 }, new PdfObject.Null()) }));
+        shown.Line("none");
+        shown.Line(Shown.Option(@editor.PartPage(28u), v => Value.Show(v)));
+        shown.Line(Shown.Bool(@editor.RemoveAnnotationAppearance(new ObjRef(30u, (ushort)31), AppearanceKind.Rollover, (byte[]?)null)));
+        shown.Line(Shown.Bool(@editor.SetAnnotationAppearance(new ObjRef(35u, (ushort)36), AppearanceKind.Rollover, (byte[]?)null, new ObjRef(40u, (ushort)41))));
+        shown.Line(Shown.Bool(@editor.SetLinkTarget(new ObjRef(43u, (ushort)44), new Target.Uri("t46\u00e9"))));
+        {
+            var once = @editor.TextVersion();
+            shown.Line(Shown.Parts(Shown.Uint(once.Item1), Shown.Uint(once.Item2)));
+        }
+        @editor.Tie(new ObjRef(48u, (ushort)49), Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 53, 0, 255 }, new PdfObject.Null()), (new byte[] { 56, 0, 255 }, new PdfObject.Null()) }));
+        shown.Line("none");
+        shown.Line(Shown.Option(@editor.UnfitChange(new ObjRef(59u, (ushort)60), Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 64, 0, 255 }, new PdfObject.Null()), (new byte[] { 67, 0, 255 }, new PdfObject.Null()) }), Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 72, 0, 255 }, new PdfObject.Null()), (new byte[] { 75, 0, 255 }, new PdfObject.Null()) })), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@editor.UnfitTie(new ObjRef(78u, (ushort)79), Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 83, 0, 255 }, new PdfObject.Null()), (new byte[] { 86, 0, 255 }, new PdfObject.Null()) })), v => Shown.Text(v)));
+        shown.Line(Shown.List(@page.Annotations(), v => Value.Show(v)));
+        foreach (var @one in new AnnotationList[] { new AnnotationList(new Annotation[] { new Annotation((ObjRef?)null, new AnnotationKind.Text(), (5.75, 6.75, 7.75, 8.75), (Turned?)null, (string?)null, (string?)null, (string?)null, (Date?)null, AnnotationFlags.FromRaw(-16L), (ObjRef?)null, (ObjRef?)null, true, new AnnotationAppearance[] { new AnnotationAppearance(AppearanceKind.Normal, (string?)null, new ObjRef(25u, (ushort)26)), new AnnotationAppearance(AppearanceKind.Normal, (string?)null, new ObjRef(31u, (ushort)32)) }, (string?)null, (string?)null, (IReadOnlyList<double>?)null, (Border?)null, (double?)null, (double?)null, (string?)null, (Linked?)null, (string?)null, new Linked[] { new Linked.Object(new ObjRef(45u, (ushort)46)), new Linked.Object(new ObjRef(49u, (ushort)50)) }, (long?)null, (RichText?)null, (string?)null, (string?)null, (Date?)null, (ObjRef?)null, (string?)null, (string?)null, (Linked?)null, new AnnotationPayload.None(), true), new Annotation(new ObjRef(65u, (ushort)66), new AnnotationKind.Text(), (68.75, 69.75, 70.75, 71.75), new Turned(74.75, (76.75, 77.75, 78.75, 79.75)), "t82\u00e9", "t84\u00e9", "t86\u00e9", new Date(-89, (byte)90, (byte)91, (byte)92, (byte)93, (byte)94, (int?)null), AnnotationFlags.FromRaw(-97L), new ObjRef(100u, (ushort)101), new ObjRef(104u, (ushort)105), false, new AnnotationAppearance[] { new AnnotationAppearance(AppearanceKind.Normal, (string?)null, new ObjRef(112u, (ushort)113)), new AnnotationAppearance(AppearanceKind.Normal, (string?)null, new ObjRef(118u, (ushort)119)) }, "t121\u00e9", "t123\u00e9", new double[] {  }, new Border(127.75, "t129\u00e9", new double[] {  }, ((double, double)?)null), 132.75, 134.75, "t137\u00e9", new Linked.Object(new ObjRef(141u, (ushort)142)), "t144\u00e9", new Linked[] { new Linked.Object(new ObjRef(148u, (ushort)149)), new Linked.Object(new ObjRef(152u, (ushort)153)) }, -155L, new RichText.Text("t158\u00e9"), "t160\u00e9", "t162\u00e9", new Date(-165, (byte)166, (byte)167, (byte)168, (byte)169, (byte)170, (int?)null), new ObjRef(174u, (ushort)175), "t177\u00e9", "t179\u00e9", new Linked.Object(new ObjRef(183u, (ushort)184)), new AnnotationPayload.None(), false) }, 187UL, 188UL), new AnnotationList(new Annotation[] { new Annotation(new ObjRef(193u, (ushort)194), new AnnotationKind.Text(), (196.75, 197.75, 198.75, 199.75), new Turned(202.75, (204.75, 205.75, 206.75, 207.75)), "t210\u00e9", "t212\u00e9", "t214\u00e9", new Date(-217, (byte)18, (byte)19, (byte)20, (byte)21, (byte)22, (int?)null), AnnotationFlags.FromRaw(-225L), new ObjRef(228u, (ushort)229), new ObjRef(232u, (ushort)233), false, new AnnotationAppearance[] { new AnnotationAppearance(AppearanceKind.Normal, (string?)null, new ObjRef(240u, (ushort)241)), new AnnotationAppearance(AppearanceKind.Normal, (string?)null, new ObjRef(246u, (ushort)247)) }, "t249\u00e9", "t251\u00e9", new double[] {  }, new Border(255.75, "t257\u00e9", new double[] {  }, ((double, double)?)null), 260.75, 262.75, "t265\u00e9", new Linked.Object(new ObjRef(269u, (ushort)270)), "t272\u00e9", new Linked[] { new Linked.Object(new ObjRef(276u, (ushort)277)), new Linked.Object(new ObjRef(280u, (ushort)281)) }, -283L, new RichText.Text("t286\u00e9"), "t288\u00e9", "t290\u00e9", new Date(-293, (byte)94, (byte)95, (byte)96, (byte)97, (byte)98, (int?)null), new ObjRef(302u, (ushort)303), "t305\u00e9", "t307\u00e9", new Linked.Object(new ObjRef(311u, (ushort)312)), new AnnotationPayload.None(), false), new Annotation((ObjRef?)null, new AnnotationKind.Text(), (318.75, 319.75, 320.75, 321.75), (Turned?)null, (string?)null, (string?)null, (string?)null, (Date?)null, AnnotationFlags.FromRaw(-329L), (ObjRef?)null, (ObjRef?)null, false, new AnnotationAppearance[] { new AnnotationAppearance(AppearanceKind.Normal, (string?)null, new ObjRef(338u, (ushort)339)), new AnnotationAppearance(AppearanceKind.Normal, (string?)null, new ObjRef(344u, (ushort)345)) }, (string?)null, (string?)null, (IReadOnlyList<double>?)null, (Border?)null, (double?)null, (double?)null, (string?)null, (Linked?)null, (string?)null, new Linked[] { new Linked.Object(new ObjRef(358u, (ushort)359)), new Linked.Object(new ObjRef(362u, (ushort)363)) }, (long?)null, (RichText?)null, (string?)null, (string?)null, (Date?)null, (ObjRef?)null, (string?)null, (string?)null, (Linked?)null, new AnnotationPayload.None(), false) }, 375UL, 376UL) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.IsComplete()));
+        }
+        foreach (var @one in new TurnedBox[] { new TurnedBox(new Rect(1.75, 2.75, 3.75, 4.75), 5.75, 6.75), new TurnedBox(new Rect(8.75, 9.75, 10.75, 11.75), 12.75, 13.75) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Value.Show(@one.Around()));
+            shown.Line(Shown.List(@one.InsideAround(new double[] { 15.75, 16.75, 17.75, 18.75 }), v => Shown.Real(v)));
+            shown.Line(Shown.List(@one.InsideBox(new double[] { 20.75, 21.75, 22.75, 23.75 }), v => Shown.Real(v)));
+        }
+        shown.Line(Shown.Option(Annotate.OnPageFrom(@editor, 1u, 2UL), v => Value.Show(v)));
+        shown.Line(Shown.Option(Annotate.ReferenceOf(@editor, 3u, 4UL), v => Value.Show(v)));
+        shown.Line(Shown.Uint(Facade.MaxAnnotationBytes));
+        shown.Line(Shown.Bytes(Shown.GivenSaved(@plain)));
+    }
+
+    private static void RunFormsScript(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/form-fields.pdf"));
+        using var @field = @doc.FormFields()[0];
+        shown.Line(Shown.List(@field.Widgets(), v => Value.Show(v)));
+        using var @page = @doc.Page(0u)!;
+        shown.Line(Value.Show(@page.DetectedFields()));
+        using var @editor = Shown.GivenEdit(@doc);
+        var @there = new Rect(100.0, 60.0, 160.0, 100.0);
+        var @list = @editor.AddField(new NewField("size", new NewFieldKind.ListBox(0u, @there, new ChoiceOption[] { ChoiceOption.New("small"), ChoiceOption.New("large").ExportedAs("L") }, new ulong[] { 0UL }, 0UL), 0L, 9.0, (FieldLook.Default with { Border = FieldBorder.New(new double[] { 0.0, 0.0, 1.0 }) })));
+        shown.Line(Shown.Option(@editor.FieldLook(@list), v => Value.Show(v)));
+        shown.Line(Shown.List(@editor.SelectOptions("size", new ulong[] { 1UL }), v => Value.Show(v)));
+        var @button = @editor.AddField(NewField.New("go", new NewFieldKind.PushButton(0u, new Rect(200.0, 60.0, 260.0, 80.0), new ButtonFace.Caption("Go"))));
+        shown.Line(Shown.Option(@editor.ButtonFace(@button), v => Value.Show(v)));
+        shown.Line(Shown.Text(@editor.UniqueFieldName("size")));
+        shown.Fails(() => { _ = @editor.AddField(NewField.New("size", new NewFieldKind.Signature(0u, @there))); }, e => Value.Show(((AddFieldError)e)));
+        shown.Fails(() => { _ = @editor.AddFields(new NewField[] { NewField.New("one", new NewFieldKind.Signature(9u, @there)) }); }, e => Value.Show(((AddFieldRejection)e)));
+        shown.Line(Shown.Bool(@editor.SetFieldValue("notes", "kept")));
+        shown.Line(Shown.List(@editor.SetFieldValues(new (string, string)[] { ("name", "Ada"), ("notes", "a word") }), v => Value.Show(v)));
+        shown.Fails(() => { _ = @editor.SetFieldValues(new (string, string)[] { ("name", "Ada"), ("nowhere", "x") }); }, e => Value.Show(((FillRejection)e)));
+        shown.Fails(() => { _ = @editor.FillRichText("notes", "a word", "<body xmlns=\"http://www.w3.org/1999/xhtml\"><p>a word</p></body>"); }, e => Shown.Arm(24, (int)((FillError)e)));
+        foreach (var @one in @editor.Fields())
+        {
+            shown.Line(Value.Show(@one.Reference()));
+            shown.Line(Shown.Text(@one.Name()));
+            shown.Line(Shown.Arm(872, (int)@one.Kind()));
+            shown.Line(Value.Show(@one.Value()));
+            shown.Line(Value.Show(@one.Default()));
+            shown.Line(Shown.Int(@one.Flags()));
+            shown.Line(Shown.List(@one.Widgets(), v => Value.Show(v)));
+            shown.Line(Shown.List(@one.Options(), v => Shown.Text(v)));
+            shown.Line(Shown.List(@one.Selected(), v => Shown.Uint(v)));
+            shown.Line(Shown.Uint(@one.TopIndex()));
+            shown.Line(Shown.Option(@one.RichValue(), v => Shown.Text(v)));
+            shown.Line(Shown.Option(@one.DefaultStyle(), v => Shown.Text(v)));
+            shown.Line(Shown.OptionValue(@one.MaxLen(), v => Shown.Int(v)));
+            shown.Line(Shown.Option(@one.DefaultAppearance(), v => Shown.Bytes(v)));
+            shown.Line(Value.Show(@one.Scripts()));
+            shown.Line(Shown.Option(@one.ExportOf(1UL), v => Shown.Text(v)));
+            shown.Line(Value.Show(@one.ExportedDefault()));
+            shown.Line(Value.Show(@one.ExportedValue()));
+            shown.Line(Shown.Bool(@one.IsReadOnly()));
+            shown.Line(Shown.Bool(@one.IsRequired()));
+            shown.Line(Shown.OptionValue(@one.OptionExportedAs("t2\u00e9"), v => Shown.Uint(v)));
+            shown.Line(Shown.OptionValue(@one.OptionOf("t3\u00e9"), v => Shown.Uint(v)));
+        }
+        shown.Line(Shown.List(@editor.ResetForm(), v => Value.Show(v)));
+        shown.Line(Shown.Bytes(Shown.GivenSaved(@editor)));
+        using var @sums = Shown.GivenOpen(new byte[] { 37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 47, 80, 97, 103, 101, 115, 32, 50, 32, 48, 32, 82, 47, 65, 99, 114, 111, 70, 111, 114, 109, 60, 60, 47, 70, 105, 101, 108, 100, 115, 91, 52, 32, 48, 32, 82, 32, 53, 32, 48, 32, 82, 93, 47, 67, 79, 91, 53, 32, 48, 32, 82, 93, 47, 68, 65, 40, 47, 72, 101, 108, 118, 32, 57, 32, 84, 102, 32, 48, 32, 103, 41, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 50, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 115, 47, 75, 105, 100, 115, 91, 51, 32, 48, 32, 82, 93, 47, 67, 111, 117, 110, 116, 32, 49, 47, 77, 101, 100, 105, 97, 66, 111, 120, 91, 48, 32, 48, 32, 50, 48, 48, 32, 49, 48, 48, 93, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 51, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 47, 80, 97, 114, 101, 110, 116, 32, 50, 32, 48, 32, 82, 47, 65, 110, 110, 111, 116, 115, 91, 52, 32, 48, 32, 82, 32, 53, 32, 48, 32, 82, 93, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 52, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 65, 110, 110, 111, 116, 47, 83, 117, 98, 116, 121, 112, 101, 47, 87, 105, 100, 103, 101, 116, 47, 70, 84, 47, 84, 120, 47, 84, 40, 99, 111, 117, 110, 116, 41, 47, 86, 40, 50, 41, 47, 82, 101, 99, 116, 91, 49, 48, 32, 49, 48, 32, 57, 48, 32, 51, 48, 93, 47, 65, 65, 60, 60, 47, 75, 60, 60, 47, 83, 47, 74, 97, 118, 97, 83, 99, 114, 105, 112, 116, 47, 74, 83, 40, 101, 118, 101, 110, 116, 46, 114, 99, 32, 61, 32, 101, 118, 101, 110, 116, 46, 99, 104, 97, 110, 103, 101, 32, 33, 61, 32, 34, 120, 34, 59, 41, 62, 62, 47, 70, 60, 60, 47, 83, 47, 74, 97, 118, 97, 83, 99, 114, 105, 112, 116, 47, 74, 83, 40, 65, 70, 78, 117, 109, 98, 101, 114, 95, 70, 111, 114, 109, 97, 116, 92, 40, 50, 44, 32, 48, 44, 32, 48, 44, 32, 48, 44, 32, 34, 34, 44, 32, 116, 114, 117, 101, 92, 41, 59, 41, 62, 62, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 53, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 65, 110, 110, 111, 116, 47, 83, 117, 98, 116, 121, 112, 101, 47, 87, 105, 100, 103, 101, 116, 47, 70, 84, 47, 84, 120, 47, 84, 40, 116, 111, 116, 97, 108, 41, 47, 82, 101, 99, 116, 91, 49, 48, 32, 52, 48, 32, 57, 48, 32, 54, 48, 93, 47, 65, 65, 60, 60, 47, 67, 60, 60, 47, 83, 47, 74, 97, 118, 97, 83, 99, 114, 105, 112, 116, 47, 74, 83, 40, 65, 70, 83, 105, 109, 112, 108, 101, 95, 67, 97, 108, 99, 117, 108, 97, 116, 101, 92, 40, 34, 83, 85, 77, 34, 44, 32, 110, 101, 119, 32, 65, 114, 114, 97, 121, 92, 40, 34, 99, 111, 117, 110, 116, 34, 44, 32, 34, 99, 111, 117, 110, 116, 34, 92, 41, 92, 41, 59, 41, 62, 62, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 116, 114, 97, 105, 108, 101, 114, 32, 60, 60, 47, 82, 111, 111, 116, 32, 49, 32, 48, 32, 82, 47, 83, 105, 122, 101, 32, 54, 62, 62, 10 });
+        shown.Line(Shown.List(@sums.CalculationOrder(), v => Value.Show(v)));
+        using var @working = Shown.GivenEdit(@sums);
+        using var @formatted = @working.FormattedValue("count", ScriptPolicy.Everything())!;
+        shown.Line(Shown.Text(@formatted.Text()));
+        shown.Line(Value.Show(@working.Keystroke("count", new Keystroke("x", (0L, 0L), false), ScriptPolicy.Everything())));
+        shown.Line(Value.Show(@working.Keystroke("count", new Keystroke("3", (0L, 1L), false), ScriptPolicy.Everything())));
+        shown.Line(Shown.List(@working.SetCalculatedValues(new (string, string)[] { ("count", "4") }), v => Value.Show(v)));
+        shown.Line(Value.Show(@working.Recalculate()));
+        shown.Fails(() => { _ = @working.RecalculateUnder(ScriptPolicy.Nothing()); }, e => Value.Show(((CalcError)e)));
+        using var @spent = ScriptBudget.New();
+        shown.Line(Shown.List(@working.FieldsWithin(@spent), v => Shown.Object(868)));
+        var @file = FdfFile.Read(Shown.File("fuzz/corpus/form_data/whole.fdf"));
+        shown.Line(Value.Show(@file.Data));
+        shown.Line(Shown.Arm(1005, (int)@file.IsFor(@doc)));
+        using var @filled = Shown.GivenEdit(@doc);
+        shown.Fails(() => { _ = @file.Apply(@filled); }, e => Value.Show(((FdfRejection)e)));
+        shown.Line(Value.Show(FdfFile.Read(Shown.File("fuzz/corpus/form_data/form-fields.fdf")).Apply(@filled)));
+        using var @action = @file.Fields[5].Action!;
+        shown.Line(Shown.List(@action.Actions(), v => Value.Show(v)));
+        using var @data = @file.Differences!;
+        shown.Line(Shown.Bytes(@data.Read()));
+        shown.Line(Shown.Option(@file.RemoveActions().Fields[5].Action, v => Shown.Object(1008)));
+        shown.Line(Shown.Bytes(@file.ToFdf()));
+        using var @files = HostResources.New(ResourceProvider.Of((p0) => { shown.Line(Value.Show(p0)); return new byte[] { 119, 104, 97, 116, 32, 105, 115, 32, 97, 115, 107, 101, 100, 32, 102, 111, 114 }; }));
+        shown.Fails(() => { _ = FdfFile.Read(Shown.File("fuzz/corpus/form_data/pages.fdf")).ApplyWith(Shown.GivenEdit(@doc), @files); }, e => Value.Show(((FdfRejection)e)));
+        shown.Fails(() => { _ = FdfFile.Read(new byte[] { 110, 111, 116, 104, 105, 110, 103, 32, 111, 102, 32, 116, 104, 101, 32, 107, 105, 110, 100 }); }, e => Value.Show(((FormDataError)e)));
+        shown.Line(Shown.List(FormDataModule.Apply(@filled, FormDataModule.ReadFdf(Shown.File("fuzz/corpus/form_data/form-fields.fdf"))), v => Value.Show(v)));
+        shown.Line(Value.Show(FormDataModule.ReadXfdf(Shown.File("fuzz/corpus/form_data/form-fields.xfdf"))));
+        shown.Line(Shown.Bytes(Shown.GivenSaved(@filled)));
+        _ = @action.SharedDocument();
+        shown.Line(Shown.Object(59));
+        shown.Line(Value.Show(@action.Value()));
+        shown.Line(Shown.Arm(486, (int)@data.Checksum()));
+        shown.Line(Shown.Bool(@data.IsEncrypted()));
+        shown.Tries(() => { var v = @data.ReadWithPassword("t1\u00e9"); return Shown.Bytes(v); }, e => Value.Show(((FormDataError)e)));
+        shown.Line(Shown.Option(@doc.ButtonFace(new ObjRef(2u, (ushort)3)), v => Value.Show(v)));
+        shown.Line(Shown.Option(@doc.FieldLook(new ObjRef(5u, (ushort)6)), v => Value.Show(v)));
+        foreach (var @one in new ButtonFace[] { new ButtonFace.Caption("t1\u00e9"), new ButtonFace.Icon(new ObjRef(3u, (ushort)4)), new ButtonFace.Both("t5\u00e9", new ObjRef(7u, (ushort)8), CaptionPlace.Right) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Option(@one.GetCaption(), v => Shown.Text(v)));
+            shown.Line(Shown.Option(@one.GetIcon(), v => Value.Show(v)));
+        }
+        foreach (var @one in new CaptionPlace[] { CaptionPlace.Below, CaptionPlace.Above, CaptionPlace.Right, CaptionPlace.Left, CaptionPlace.Over })
+        {
+            shown.Line(Shown.Arm(858, (int)@one));
+        }
+        shown.Line(Shown.List(CaptionPlaceCalls.All(), v => Shown.Arm(858, (int)v)));
+        foreach (var @one in new FieldEvent[] { FieldEvent.Enter, FieldEvent.Exit, FieldEvent.Down, FieldEvent.Up, FieldEvent.Focus, FieldEvent.Blur, FieldEvent.PageOpened, FieldEvent.PageClosed, FieldEvent.PageShown, FieldEvent.PageHidden, FieldEvent.Keystroke, FieldEvent.Format, FieldEvent.Validate, FieldEvent.Calculate })
+        {
+            shown.Line(Shown.Arm(871, (int)@one));
+            shown.Line(Shown.Bool(@one.IsOfTheField()));
+            shown.Line(Shown.Bytes(@one.Key()));
+        }
+        shown.Line(Shown.List(FieldEventCalls.All(), v => Shown.Arm(871, (int)v)));
+        foreach (var @one in new FieldScripts[] { new FieldScripts(new Script.Source("t3\u00e9"), new Script.Source("t6\u00e9"), new Script.Source("t9\u00e9"), new Script.Source("t12\u00e9")), new FieldScripts((Script?)null, (Script?)null, (Script?)null, (Script?)null) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Uint(@one.Count()));
+            shown.Line(Shown.Bool(@one.IsEmpty()));
+        }
+        foreach (var @one in new FieldValue[] { new FieldValue.Text("t1\u00e9"), new FieldValue.State("t2\u00e9"), new FieldValue.Many(new string[] { "t4\u00e9", "t5\u00e9" }), new FieldValue.None() })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Text(@one.AsText()));
+            shown.Line(Shown.Bool(@one.IsOn()));
+        }
+        foreach (var @one in new FlagChange[] { new FlagChange.To(-1L), new FlagChange.By(-2L, -3L) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Int(@one.Of(-4L)));
+            shown.Line(Value.Show(@one.Then(new FlagChange.By(-6L, -7L))));
+        }
+        foreach (var @one in new AddedTemplate[] { new AddedTemplate(1UL, "t2\u00e9", true, new string[] { "t5\u00e9", "t6\u00e9" }, 7UL), new AddedTemplate(8UL, "t9\u00e9", false, new string[] { "t12\u00e9", "t13\u00e9" }, 14UL) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Text(@one.FieldName("t15\u00e9")));
+        }
+        foreach (var @one in new FdfField[] { new FdfField("t1\u00e9", new FlagChange.To(-4L), new FlagChange.To(-7L), new FdfOption[] { new FdfOption("t11\u00e9", (byte[]?)null), new FdfOption("t14\u00e9", (byte[]?)null) }, "t17\u00e9", new FdfNamedFile("t20\u00e9", true, (FdfData?)null), new ButtonLooks(@action, (FdfObject?)null, (FdfObject?)null), new ButtonPageLooks(new FdfNamedPage(new byte[] { 31, 0, 255 }, (FdfNamedFile?)null), (FdfNamedPage?)null, (FdfNamedPage?)null), new IconFit(true, false, true, (40.75, 41.75), true), @action, new (FieldEvent, FdfObject)[] { (FieldEvent.Enter, @action), (FieldEvent.Enter, @action) }), new FdfField("t54\u00e9", (FlagChange?)null, (FlagChange?)null, (IReadOnlyList<FdfOption>?)null, (string?)null, (FdfNamedFile?)null, (ButtonLooks?)null, (ButtonPageLooks?)null, (IconFit?)null, (FdfObject?)null, (IReadOnlyList<(FieldEvent, FdfObject)>?)null) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(FdfField.New("t65\u00e9")));
+        foreach (var @one in new FdfFile[] { new FdfFile(new FormDataValue(new FieldData[] { new FieldData("t4\u00e9", new FieldValue.Text("t6\u00e9")), new FieldData("t8\u00e9", new FieldValue.Text("t10\u00e9")) }, "t12\u00e9", new FormDataWarningValue[] { new FormDataWarningValue.NotRead("t15\u00e9", "t16\u00e9"), new FormDataWarningValue.NotRead("t18\u00e9", "t19\u00e9") }), new FdfField[] { new FdfField("t22\u00e9", (FlagChange?)null, (FlagChange?)null, (IReadOnlyList<FdfOption>?)null, (string?)null, (FdfNamedFile?)null, (ButtonLooks?)null, (ButtonPageLooks?)null, (IconFit?)null, (FdfObject?)null, (IReadOnlyList<(FieldEvent, FdfObject)>?)null), new FdfField("t34\u00e9", new FlagChange.To(-37L), new FlagChange.To(-40L), new FdfOption[] {  }, "t44\u00e9", new FdfNamedFile("t47\u00e9", false, (FdfData?)null), new ButtonLooks(@action, (FdfObject?)null, (FdfObject?)null), new ButtonPageLooks(new FdfNamedPage(new byte[] { 58, 0, 255 }, (FdfNamedFile?)null), (FdfNamedPage?)null, (FdfNamedPage?)null), new IconFit(false, true, false, (67.75, 68.75), false), @action, new (FieldEvent, FdfObject)[] {  }) }, new FdfNamedFile("t77\u00e9", false, (FdfData?)null), new byte[][] { new byte[] { 82, 0, 255 }, new byte[] { 83, 0, 255 } }, "t85\u00e9", "t87\u00e9", @data, new FdfNamedFile[] { new FdfNamedFile("t92\u00e9", true, (FdfData?)null), new FdfNamedFile("t96\u00e9", true, @data) }, new FdfScripts("t102\u00e9", "t104\u00e9", "t106\u00e9", new (string, string)[] { ("t109\u00e9", "t110\u00e9"), ("t112\u00e9", "t113\u00e9") }), new FdfPage[] { new FdfPage(new FdfTemplate[] { new FdfTemplate(new FdfNamedPage(new byte[] { 119, 0, 255 }, (FdfNamedFile?)null), true, new FieldData[] {  }, new FdfField[] {  }), new FdfTemplate(new FdfNamedPage(new byte[] { 126, 0, 255 }, (FdfNamedFile?)null), false, new FieldData[] {  }, new FdfField[] {  }) }, (FdfObject?)null), new FdfPage(new FdfTemplate[] { new FdfTemplate(new FdfNamedPage(new byte[] { 136, 0, 255 }, (FdfNamedFile?)null), false, new FieldData[] {  }, new FdfField[] {  }), new FdfTemplate(new FdfNamedPage(new byte[] { 143, 0, 255 }, (FdfNamedFile?)null), true, new FieldData[] {  }, new FdfField[] {  }) }, @action) }, false, (AnnotationData?)null), new FdfFile(new FormDataValue(new FieldData[] { new FieldData("t155\u00e9", new FieldValue.Text("t157\u00e9")), new FieldData("t159\u00e9", new FieldValue.Text("t161\u00e9")) }, (string?)null, new FormDataWarningValue[] { new FormDataWarningValue.NotRead("t165\u00e9", "t166\u00e9"), new FormDataWarningValue.NotRead("t168\u00e9", "t169\u00e9") }), new FdfField[] { new FdfField("t172\u00e9", new FlagChange.To(-175L), new FlagChange.To(-178L), new FdfOption[] {  }, "t182\u00e9", new FdfNamedFile("t185\u00e9", false, (FdfData?)null), new ButtonLooks(@action, (FdfObject?)null, (FdfObject?)null), new ButtonPageLooks(new FdfNamedPage(new byte[] { 196, 0, 255 }, (FdfNamedFile?)null), (FdfNamedPage?)null, (FdfNamedPage?)null), new IconFit(false, true, false, (205.75, 206.75), false), @action, new (FieldEvent, FdfObject)[] {  }), new FdfField("t214\u00e9", (FlagChange?)null, (FlagChange?)null, (IReadOnlyList<FdfOption>?)null, (string?)null, (FdfNamedFile?)null, (ButtonLooks?)null, (ButtonPageLooks?)null, (IconFit?)null, (FdfObject?)null, (IReadOnlyList<(FieldEvent, FdfObject)>?)null) }, (FdfNamedFile?)null, (IReadOnlyList<byte[]>?)null, (string?)null, (string?)null, (FdfData?)null, new FdfNamedFile[] { new FdfNamedFile("t232\u00e9", true, @data), new FdfNamedFile("t237\u00e9", false, (FdfData?)null) }, new FdfScripts((string?)null, (string?)null, (string?)null, new (string, string)[] { ("t246\u00e9", "t247\u00e9"), ("t249\u00e9", "t250\u00e9") }), new FdfPage[] { new FdfPage(new FdfTemplate[] { new FdfTemplate(new FdfNamedPage(new byte[] { 56, 0, 255 }, (FdfNamedFile?)null), false, new FieldData[] {  }, new FdfField[] {  }), new FdfTemplate(new FdfNamedPage(new byte[] { 63, 0, 255 }, (FdfNamedFile?)null), true, new FieldData[] {  }, new FdfField[] {  }) }, @action), new FdfPage(new FdfTemplate[] { new FdfTemplate(new FdfNamedPage(new byte[] { 74, 0, 255 }, (FdfNamedFile?)null), false, new FieldData[] {  }, new FdfField[] {  }), new FdfTemplate(new FdfNamedPage(new byte[] { 81, 0, 255 }, (FdfNamedFile?)null), true, new FieldData[] {  }, new FdfField[] {  }) }, (FdfObject?)null) }, true, (AnnotationData?)null) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Tries(() => { var v = FdfFile.ReadWithPassword(new byte[] { 89, 0, 255 }, "t290\u00e9"); return Value.Show(v); }, e => Value.Show(((FormDataError)e)));
+        foreach (var @one in new FdfNamedFile[] { new FdfNamedFile("t1\u00e9", false, @data), new FdfNamedFile("t5\u00e9", false, (FdfData?)null) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Value.Show(@one.WithData(new byte[] { 9, 0, 255 })));
+        }
+        shown.Line(Value.Show(FdfNamedFile.New("t8\u00e9")));
+        foreach (var @one in new FdfNamedPage[] { new FdfNamedPage(new byte[] { 1, 0, 255 }, new FdfNamedFile("t4\u00e9", true, (FdfData?)null)), new FdfNamedPage(new byte[] { 7, 0, 255 }, (FdfNamedFile?)null) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(FdfNamedPage.New(new byte[] { 9, 0, 255 })));
+        foreach (var @one in new FdfPage[] { new FdfPage(new FdfTemplate[] { new FdfTemplate(new FdfNamedPage(new byte[] { 4, 0, 255 }, (FdfNamedFile?)null), false, new FieldData[] { new FieldData("t9\u00e9", new FieldValue.Text("t11\u00e9")), new FieldData("t13\u00e9", new FieldValue.Text("t15\u00e9")) }, new FdfField[] { new FdfField("t18\u00e9", (FlagChange?)null, (FlagChange?)null, (IReadOnlyList<FdfOption>?)null, (string?)null, (FdfNamedFile?)null, (ButtonLooks?)null, (ButtonPageLooks?)null, (IconFit?)null, (FdfObject?)null, (IReadOnlyList<(FieldEvent, FdfObject)>?)null), new FdfField("t30\u00e9", (FlagChange?)null, (FlagChange?)null, (IReadOnlyList<FdfOption>?)null, (string?)null, (FdfNamedFile?)null, (ButtonLooks?)null, (ButtonPageLooks?)null, (IconFit?)null, (FdfObject?)null, (IReadOnlyList<(FieldEvent, FdfObject)>?)null) }), new FdfTemplate(new FdfNamedPage(new byte[] { 43, 0, 255 }, (FdfNamedFile?)null), true, new FieldData[] { new FieldData("t48\u00e9", new FieldValue.Text("t50\u00e9")), new FieldData("t52\u00e9", new FieldValue.Text("t54\u00e9")) }, new FdfField[] { new FdfField("t57\u00e9", (FlagChange?)null, (FlagChange?)null, (IReadOnlyList<FdfOption>?)null, (string?)null, (FdfNamedFile?)null, (ButtonLooks?)null, (ButtonPageLooks?)null, (IconFit?)null, (FdfObject?)null, (IReadOnlyList<(FieldEvent, FdfObject)>?)null), new FdfField("t69\u00e9", (FlagChange?)null, (FlagChange?)null, (IReadOnlyList<FdfOption>?)null, (string?)null, (FdfNamedFile?)null, (ButtonLooks?)null, (ButtonPageLooks?)null, (IconFit?)null, (FdfObject?)null, (IReadOnlyList<(FieldEvent, FdfObject)>?)null) }) }, @action), new FdfPage(new FdfTemplate[] { new FdfTemplate(new FdfNamedPage(new byte[] { 85, 0, 255 }, (FdfNamedFile?)null), true, new FieldData[] { new FieldData("t90\u00e9", new FieldValue.Text("t92\u00e9")), new FieldData("t94\u00e9", new FieldValue.Text("t96\u00e9")) }, new FdfField[] { new FdfField("t99\u00e9", (FlagChange?)null, (FlagChange?)null, (IReadOnlyList<FdfOption>?)null, (string?)null, (FdfNamedFile?)null, (ButtonLooks?)null, (ButtonPageLooks?)null, (IconFit?)null, (FdfObject?)null, (IReadOnlyList<(FieldEvent, FdfObject)>?)null), new FdfField("t111\u00e9", (FlagChange?)null, (FlagChange?)null, (IReadOnlyList<FdfOption>?)null, (string?)null, (FdfNamedFile?)null, (ButtonLooks?)null, (ButtonPageLooks?)null, (IconFit?)null, (FdfObject?)null, (IReadOnlyList<(FieldEvent, FdfObject)>?)null) }), new FdfTemplate(new FdfNamedPage(new byte[] { 124, 0, 255 }, (FdfNamedFile?)null), false, new FieldData[] { new FieldData("t129\u00e9", new FieldValue.Text("t131\u00e9")), new FieldData("t133\u00e9", new FieldValue.Text("t135\u00e9")) }, new FdfField[] { new FdfField("t138\u00e9", (FlagChange?)null, (FlagChange?)null, (IReadOnlyList<FdfOption>?)null, (string?)null, (FdfNamedFile?)null, (ButtonLooks?)null, (ButtonPageLooks?)null, (IconFit?)null, (FdfObject?)null, (IReadOnlyList<(FieldEvent, FdfObject)>?)null), new FdfField("t150\u00e9", (FlagChange?)null, (FlagChange?)null, (IReadOnlyList<FdfOption>?)null, (string?)null, (FdfNamedFile?)null, (ButtonLooks?)null, (ButtonPageLooks?)null, (IconFit?)null, (FdfObject?)null, (IReadOnlyList<(FieldEvent, FdfObject)>?)null) }) }, (FdfObject?)null) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(FdfPage.New(new FdfTemplate[] { new FdfTemplate(new FdfNamedPage(new byte[] { 165, 0, 255 }, (FdfNamedFile?)null), true, new FieldData[] { new FieldData("t170\u00e9", new FieldValue.Text("t172\u00e9")), new FieldData("t174\u00e9", new FieldValue.Text("t176\u00e9")) }, new FdfField[] { new FdfField("t179\u00e9", (FlagChange?)null, (FlagChange?)null, (IReadOnlyList<FdfOption>?)null, (string?)null, (FdfNamedFile?)null, (ButtonLooks?)null, (ButtonPageLooks?)null, (IconFit?)null, (FdfObject?)null, (IReadOnlyList<(FieldEvent, FdfObject)>?)null), new FdfField("t191\u00e9", (FlagChange?)null, (FlagChange?)null, (IReadOnlyList<FdfOption>?)null, (string?)null, (FdfNamedFile?)null, (ButtonLooks?)null, (ButtonPageLooks?)null, (IconFit?)null, (FdfObject?)null, (IReadOnlyList<(FieldEvent, FdfObject)>?)null) }), new FdfTemplate(new FdfNamedPage(new byte[] { 4, 0, 255 }, (FdfNamedFile?)null), false, new FieldData[] { new FieldData("t209\u00e9", new FieldValue.Text("t211\u00e9")), new FieldData("t213\u00e9", new FieldValue.Text("t215\u00e9")) }, new FdfField[] { new FdfField("t218\u00e9", (FlagChange?)null, (FlagChange?)null, (IReadOnlyList<FdfOption>?)null, (string?)null, (FdfNamedFile?)null, (ButtonLooks?)null, (ButtonPageLooks?)null, (IconFit?)null, (FdfObject?)null, (IReadOnlyList<(FieldEvent, FdfObject)>?)null), new FdfField("t230\u00e9", (FlagChange?)null, (FlagChange?)null, (IReadOnlyList<FdfOption>?)null, (string?)null, (FdfNamedFile?)null, (ButtonLooks?)null, (ButtonPageLooks?)null, (IconFit?)null, (FdfObject?)null, (IReadOnlyList<(FieldEvent, FdfObject)>?)null) }) })));
+        foreach (var @one in new FdfTemplate[] { new FdfTemplate(new FdfNamedPage(new byte[] { 2, 0, 255 }, new FdfNamedFile("t5\u00e9", false, (FdfData?)null)), false, new FieldData[] { new FieldData("t11\u00e9", new FieldValue.Text("t13\u00e9")), new FieldData("t15\u00e9", new FieldValue.Text("t17\u00e9")) }, new FdfField[] { new FdfField("t20\u00e9", (FlagChange?)null, (FlagChange?)null, (IReadOnlyList<FdfOption>?)null, (string?)null, (FdfNamedFile?)null, (ButtonLooks?)null, (ButtonPageLooks?)null, (IconFit?)null, (FdfObject?)null, (IReadOnlyList<(FieldEvent, FdfObject)>?)null), new FdfField("t32\u00e9", new FlagChange.To(-35L), new FlagChange.To(-38L), new FdfOption[] {  }, "t42\u00e9", new FdfNamedFile("t45\u00e9", false, (FdfData?)null), new ButtonLooks(@action, (FdfObject?)null, (FdfObject?)null), new ButtonPageLooks(new FdfNamedPage(new byte[] { 56, 0, 255 }, (FdfNamedFile?)null), (FdfNamedPage?)null, (FdfNamedPage?)null), new IconFit(false, true, false, (65.75, 66.75), false), @action, new (FieldEvent, FdfObject)[] {  }) }), new FdfTemplate(new FdfNamedPage(new byte[] { 74, 0, 255 }, (FdfNamedFile?)null), false, new FieldData[] { new FieldData("t79\u00e9", new FieldValue.Text("t81\u00e9")), new FieldData("t83\u00e9", new FieldValue.Text("t85\u00e9")) }, new FdfField[] { new FdfField("t88\u00e9", new FlagChange.To(-91L), new FlagChange.To(-94L), new FdfOption[] {  }, "t98\u00e9", new FdfNamedFile("t101\u00e9", false, (FdfData?)null), new ButtonLooks(@action, (FdfObject?)null, (FdfObject?)null), new ButtonPageLooks(new FdfNamedPage(new byte[] { 112, 0, 255 }, (FdfNamedFile?)null), (FdfNamedPage?)null, (FdfNamedPage?)null), new IconFit(false, true, false, (121.75, 122.75), false), @action, new (FieldEvent, FdfObject)[] {  }), new FdfField("t130\u00e9", (FlagChange?)null, (FlagChange?)null, (IReadOnlyList<FdfOption>?)null, (string?)null, (FdfNamedFile?)null, (ButtonLooks?)null, (ButtonPageLooks?)null, (IconFit?)null, (FdfObject?)null, (IReadOnlyList<(FieldEvent, FdfObject)>?)null) }) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(FdfTemplate.New(new FdfNamedPage(new byte[] { 142, 0, 255 }, (FdfNamedFile?)null))));
+        foreach (var @one in new FormDataValue[] { new FormDataValue(new FieldData[] { new FieldData("t3\u00e9", new FieldValue.Text("t5\u00e9")), new FieldData("t7\u00e9", new FieldValue.Text("t9\u00e9")) }, "t11\u00e9", new FormDataWarningValue[] { new FormDataWarningValue.NotRead("t14\u00e9", "t15\u00e9"), new FormDataWarningValue.Unreadable("t17\u00e9", "t18\u00e9") }), new FormDataValue(new FieldData[] { new FieldData("t21\u00e9", new FieldValue.Text("t23\u00e9")), new FieldData("t25\u00e9", new FieldValue.Text("t27\u00e9")) }, (string?)null, new FormDataWarningValue[] { new FormDataWarningValue.Unreadable("t31\u00e9", "t32\u00e9"), new FormDataWarningValue.PartUnreadable("t34\u00e9", "t35\u00e9") }) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(FormDataValue.FromFields(new Field[] { @field, @field })));
+        foreach (var @one in new DetectedField[] { new DetectedField(new DetectedKind.Text(false), (3.75, 4.75, 5.75, 6.75), (ushort)8, "t10\u00e9", "t11\u00e9"), new DetectedField(new DetectedKind.Comb(13u), (14.75, 15.75, 16.75, 17.75), (ushort)19, (string?)null, "t21\u00e9") })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(DetectedField.New(new DetectedKind.Comb(23u), (24.75, 25.75, 26.75, 27.75), "t29\u00e9")));
+        shown.Line(Shown.List(FieldFlags.Named(FieldKind.Checkbox), v => Shown.Parts(Shown.Text(v.Item1), Shown.Int(v.Item2))));
+        _ = FdfData.New(new byte[] { 2, 0, 255 });
+        shown.Line(Shown.Object(1001));
+        _ = FdfObject.New(@doc, new PdfObject.Bool(false));
+        shown.Line(Shown.Object(1008));
+        shown.Tries(() => { var v = FormDetect.CreateFields(@editor, 5u, new DetectedField[] { new DetectedField(new DetectedKind.Text(true), (10.75, 11.75, 12.75, 13.75), (ushort)15, "t17\u00e9", "t18\u00e9"), new DetectedField(new DetectedKind.Text(true), (22.75, 23.75, 24.75, 25.75), (ushort)27, (string?)null, "t29\u00e9") }); return Shown.List(v, v => Value.Show(v)); }, e => Value.Show(((AddFieldRejection)e)));
+        shown.Line(Shown.Int(FieldFlags.Comb));
+        shown.Line(Shown.Int(FieldFlags.Combo));
+        shown.Line(Shown.Int(FieldFlags.CommitOnSelection));
+        shown.Line(Shown.Int(FieldFlags.DoNotScroll));
+        shown.Line(Shown.Int(FieldFlags.DoNotSpellCheck));
+        shown.Line(Shown.Int(FieldFlags.Edit));
+        shown.Line(Shown.Int(FieldFlags.FileSelect));
+        shown.Line(Shown.Int(FieldFlags.Multiline));
+        shown.Line(Shown.Int(FieldFlags.MultiSelect));
+        shown.Line(Shown.Int(FieldFlags.NoExport));
+        shown.Line(Shown.Int(FieldFlags.NoToggleToOff));
+        shown.Line(Shown.Int(FieldFlags.Password));
+        shown.Line(Shown.Int(FieldFlags.PushButton));
+        shown.Line(Shown.Int(FieldFlags.Radio));
+        shown.Line(Shown.Int(FieldFlags.RadiosInUnison));
+        shown.Line(Shown.Int(FieldFlags.ReadOnly));
+        shown.Line(Shown.Int(FieldFlags.Required));
+        shown.Line(Shown.Int(FieldFlags.RichText));
+        shown.Line(Shown.Int(FieldFlags.Sort));
+        shown.Line(Shown.Uint(FormDataModule.MaxFormDataBytes));
+        shown.Line(Shown.Text(FormDataModule.XfdfNamespace));
+    }
+
+    private static void RunSaveOptionsScript(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/simple-text.pdf"));
+        shown.Line(Value.Show(@doc.ViewerPreferences()));
+        using var @editor = Shown.GivenEdit(@doc);
+        var @wanted = (ViewerPreferences.Default with { HideToolbar = true, Direction = ReadingDirection.RightToLeft, PrintScaling = PrintScaling.None, PrintPageRange = new (uint, uint)[] { (0u, 0u) }, Enforce = new EnforcedPreference[] { EnforcedPreference.PrintScaling } });
+        shown.Line(Shown.Bool(@wanted.IsWritable()));
+        shown.Line(Shown.Bool(@editor.SetViewerPreferences(@wanted)));
+        var @small = Write.Snapshot(@editor, Preset.Screen.Options());
+        shown.Line(Shown.Bytes(@small.Bytes));
+        shown.Line(Value.Show(Shown.GivenOpen(@small.Bytes).ViewerPreferences()));
+        shown.Line(Shown.Bytes(@editor.SaveUpdate(WriteOptionsValue.Default)));
+        var @options = (RenderOptions.Default with { Scale = 0.25 });
+        using var @picture = @doc.Page(0u)!.Render(@options);
+        using var @appended = Write.Append(@doc, @editor, (AppendOptions.Default with { Compress = true }));
+        shown.Line(Shown.Bytes(@appended.Update()));
+        shown.Line(Shown.List(@appended.Changed(), v => Shown.Uint(v)));
+        shown.Line(Shown.Option(@appended.Patch(0u, @picture, @options), v => Value.Show(v)));
+        shown.Line(Shown.Option(@picture.ToPng(), v => Shown.Bytes(v)));
+        shown.Fails(() => { _ = Write.Append(Shown.GivenOpen(Shown.File("testdata/outline-3level.pdf")), @editor, AppendOptions.Default); }, e => Value.Show(((AppendError)e)));
+        using var @beside = Shown.GivenOpen(new byte[] { 37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 47, 80, 97, 103, 101, 115, 32, 50, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 50, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 115, 47, 75, 105, 100, 115, 91, 51, 32, 48, 32, 82, 93, 47, 67, 111, 117, 110, 116, 32, 49, 47, 77, 101, 100, 105, 97, 66, 111, 120, 91, 48, 32, 48, 32, 50, 48, 48, 32, 49, 48, 48, 93, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 51, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 47, 80, 97, 114, 101, 110, 116, 32, 50, 32, 48, 32, 82, 47, 67, 111, 110, 116, 101, 110, 116, 115, 32, 52, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 52, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 76, 101, 110, 103, 116, 104, 32, 48, 47, 70, 40, 99, 111, 110, 116, 101, 110, 116, 46, 116, 120, 116, 41, 62, 62, 10, 115, 116, 114, 101, 97, 109, 10, 10, 101, 110, 100, 115, 116, 114, 101, 97, 109, 32, 101, 110, 100, 111, 98, 106, 10, 116, 114, 97, 105, 108, 101, 114, 32, 60, 60, 47, 82, 111, 111, 116, 32, 49, 32, 48, 32, 82, 47, 83, 105, 122, 101, 32, 53, 62, 62, 10 });
+        using var @files = ExternalFiles.New(ResourceProvider.Of((p0) => { shown.Line(Value.Show(p0)); return new byte[] { 49, 32, 48, 32, 48, 32, 114, 103, 32, 49, 48, 32, 49, 48, 32, 53, 48, 32, 53, 48, 32, 114, 101, 32, 102 }; }));
+        shown.Line(Shown.Option(ExternalFiles.At(ResourceProvider.Of((p0) => { shown.Line(Value.Show(p0)); return (byte[]?)null; }), "no address"), v => Shown.Object(835)));
+        var @whole = Write.Save(Shown.GivenEdit(@beside), (SaveOptions.Default with { External = new ExternalStreams.Internalise(@files), Content = new ContentPolicy.Minify() }));
+        shown.Line(Shown.Option(@whole.External, v => Value.Show(v)));
+        shown.Line(Value.Show(@whole.Content));
+        shown.Line(Shown.Bytes(@whole.Bytes));
+        using var @locked = Shown.GivenOpen(Shown.File("testdata/permissions-noprint.pdf"));
+        shown.Line(Shown.Bool(Shown.GivenUnlock(@locked, "user")));
+        using var @restricted = Shown.GivenEdit(@locked);
+        shown.Fails(() => { @restricted.CheckSave(WriteOptionsValue.Default); }, e => Value.Show(((SaveRefusal)e)));
+        shown.Fails(() => { @restricted.CheckDecrypt(); }, e => Value.Show(((SaveRefusal)e)));
+        using var @builder = Shown.GivenBuild();
+        foreach (var @one in new SubsetOutcome[] { new SubsetOutcome.Kept(), new SubsetOutcome.Cut(new SubsetReport(new Subsetted[] { new Subsetted(new ObjRef(5u, (ushort)6), "t7\u00e9", 8UL, 9UL, 10UL, true), new Subsetted(new ObjRef(14u, (ushort)15), "t16\u00e9", 17UL, 18UL, 19UL, false) }, new Untouched[] { new Untouched(new ObjRef(24u, (ushort)25), "t26\u00e9", 27UL, UntouchedReason.ProgramNotRebuildable), new Untouched(new ObjRef(31u, (ushort)32), "t33\u00e9", 34UL, UntouchedReason.ProgramNotRebuildable) }, new Type3Subsetted[] { new Type3Subsetted(new ObjRef(39u, (ushort)40), "t41\u00e9", 42UL, 43UL, 44UL, 45UL), new Type3Subsetted(new ObjRef(48u, (ushort)49), "t50\u00e9", 51UL, 52UL, 53UL, 54UL) }, new Untouched[] { new Untouched(new ObjRef(58u, (ushort)59), "t60\u00e9", 61UL, UntouchedReason.ProgramNotRebuildable), new Untouched(new ObjRef(65u, (ushort)66), "t67\u00e9", 68UL, UntouchedReason.ProgramNotRebuildable) }, new Unconverted[] { new Unconverted(new ObjRef(73u, (ushort)74), "t75\u00e9", new UnconvertedReason.Refused(Type1CffRefusal.Unreadable)), new Unconverted(new ObjRef(80u, (ushort)81), "t82\u00e9", new UnconvertedReason.Refused(Type1CffRefusal.Unreadable)) }, new SubsetJoined[] { new SubsetJoined(new ObjRef(88u, (ushort)89), new ObjRef(91u, (ushort)92), "t93\u00e9", 94UL), new SubsetJoined(new ObjRef(97u, (ushort)98), new ObjRef(100u, (ushort)101), "t102\u00e9", 103UL) }, new Apart[] { new Apart(new ObjRef(107u, (ushort)108), "t109\u00e9", new ApartReason.Refused(UnionRefusal.Format)), new Apart(new ObjRef(114u, (ushort)115), "t116\u00e9", new ApartReason.Refused(UnionRefusal.Format)) })), new SubsetOutcome.CutButTheOriginalsRemain(new SubsetReport(new Subsetted[] { new Subsetted(new ObjRef(123u, (ushort)124), "t125\u00e9", 126UL, 127UL, 128UL, true), new Subsetted(new ObjRef(132u, (ushort)133), "t134\u00e9", 135UL, 136UL, 137UL, false) }, new Untouched[] { new Untouched(new ObjRef(142u, (ushort)143), "t144\u00e9", 145UL, UntouchedReason.ProgramNotRebuildable), new Untouched(new ObjRef(149u, (ushort)150), "t151\u00e9", 152UL, UntouchedReason.ProgramNotRebuildable) }, new Type3Subsetted[] { new Type3Subsetted(new ObjRef(157u, (ushort)158), "t159\u00e9", 160UL, 161UL, 162UL, 163UL), new Type3Subsetted(new ObjRef(166u, (ushort)167), "t168\u00e9", 169UL, 170UL, 171UL, 172UL) }, new Untouched[] { new Untouched(new ObjRef(176u, (ushort)177), "t178\u00e9", 179UL, UntouchedReason.ProgramNotRebuildable), new Untouched(new ObjRef(183u, (ushort)184), "t185\u00e9", 186UL, UntouchedReason.ProgramNotRebuildable) }, new Unconverted[] { new Unconverted(new ObjRef(191u, (ushort)192), "t193\u00e9", new UnconvertedReason.Refused(Type1CffRefusal.Unreadable)), new Unconverted(new ObjRef(198u, (ushort)199), "t200\u00e9", new UnconvertedReason.Refused(Type1CffRefusal.Unreadable)) }, new SubsetJoined[] { new SubsetJoined(new ObjRef(206u, (ushort)207), new ObjRef(209u, (ushort)210), "t211\u00e9", 212UL), new SubsetJoined(new ObjRef(215u, (ushort)216), new ObjRef(218u, (ushort)219), "t220\u00e9", 221UL) }, new Apart[] { new Apart(new ObjRef(225u, (ushort)226), "t227\u00e9", new ApartReason.Refused(UnionRefusal.Format)), new Apart(new ObjRef(232u, (ushort)233), "t234\u00e9", new ApartReason.Refused(UnionRefusal.Format)) })) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.Removed()));
+            shown.Line(Shown.Option(@one.Report(), v => Value.Show(v)));
+        }
+        foreach (var @one in new ContentOutcome[] { new ContentOutcome.Kept(), new ContentOutcome.Minified(new ContentReport(new MinifiedStream[] { new MinifiedStream(new ObjRef(5u, (ushort)6), 7UL, 8UL, true), new MinifiedStream(new ObjRef(12u, (ushort)13), 14UL, 15UL, false) }, new ObjRef[] { new ObjRef(19u, (ushort)20), new ObjRef(22u, (ushort)23) })), new ContentOutcome.MinifiedButTheOriginalsRemain(new ContentReport(new MinifiedStream[] { new MinifiedStream(new ObjRef(28u, (ushort)29), 30UL, 31UL, false), new MinifiedStream(new ObjRef(35u, (ushort)36), 37UL, 38UL, true) }, new ObjRef[] { new ObjRef(42u, (ushort)43), new ObjRef(45u, (ushort)46) })) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Option(@one.Report(), v => Value.Show(v)));
+        }
+        foreach (var @one in new ExternalReport[] { new ExternalReport(new InternalisedStream[] { new InternalisedStream(new ObjRef(4u, (ushort)5), new ExternalFile.Embedded(new ObjRef(8u, (ushort)9)), 10UL), new InternalisedStream(new ObjRef(13u, (ushort)14), new ExternalFile.Embedded(new ObjRef(17u, (ushort)18)), 19UL) }, new LeftExternal[] { new LeftExternal(new ObjRef(23u, (ushort)24), new ExternalRefusal.Unnamed()), new LeftExternal(new ObjRef(28u, (ushort)29), new ExternalRefusal.Unnamed()) }), new ExternalReport(new InternalisedStream[] { new InternalisedStream(new ObjRef(34u, (ushort)35), new ExternalFile.Embedded(new ObjRef(38u, (ushort)39)), 40UL), new InternalisedStream(new ObjRef(43u, (ushort)44), new ExternalFile.Embedded(new ObjRef(47u, (ushort)48)), 49UL) }, new LeftExternal[] { new LeftExternal(new ObjRef(53u, (ushort)54), new ExternalRefusal.Unnamed()), new LeftExternal(new ObjRef(58u, (ushort)59), new ExternalRefusal.Unnamed()) }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.IsSelfContained()));
+        }
+        foreach (var @one in new Standard14Outcome[] { new Standard14Outcome.Kept(), new Standard14Outcome.Dropped(new Standard14Report(new DroppedProgram[] { new DroppedProgram(new ObjRef(5u, (ushort)6), "t7\u00e9", 8UL), new DroppedProgram(new ObjRef(11u, (ushort)12), "t13\u00e9", 14UL) }, new KeptProgram[] { new KeptProgram(new ObjRef(18u, (ushort)19), "t20\u00e9", new KeptReason.Claimed()), new KeptProgram(new ObjRef(24u, (ushort)25), "t26\u00e9", new KeptReason.Claimed()) })), new Standard14Outcome.DroppedButTheOriginalsRemain(new Standard14Report(new DroppedProgram[] { new DroppedProgram(new ObjRef(32u, (ushort)33), "t34\u00e9", 35UL), new DroppedProgram(new ObjRef(38u, (ushort)39), "t40\u00e9", 41UL) }, new KeptProgram[] { new KeptProgram(new ObjRef(45u, (ushort)46), "t47\u00e9", new KeptReason.Claimed()), new KeptProgram(new ObjRef(51u, (ushort)52), "t53\u00e9", new KeptReason.Claimed()) })) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Option(@one.Report(), v => Value.Show(v)));
+        }
+        _ = @appended.Document();
+        shown.Line(Shown.Object(17));
+        shown.Line(Shown.OptionValue(@appended.FullOpen(), v => Shown.Arm(73, (int)v)));
+        shown.Line(Shown.Option(@appended.Stats(), v => Value.Show(v)));
+        shown.Line(Shown.Bool(@builder.HoldsEncrypted()));
+        @editor.NoteEncryptedSource();
+        shown.Line("none");
+        foreach (var @one in new SaveRefusal[] { new SaveRefusal.WouldDecrypt(), new SaveRefusal.OwnerAuthorityNeeded(Permissions.FromRaw(-2)), new SaveRefusal.NotEncrypted() })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.List(@one.Withheld(), v => Shown.Text(v)));
+        }
+        foreach (var @one in new ViewerPreferences[] { new ViewerPreferences(false, false, false, false, false, false, NonFullScreenPageMode.UseNone, ReadingDirection.LeftToRight, PageBoundary.MediaBox, PageBoundary.MediaBox, PageBoundary.MediaBox, PageBoundary.MediaBox, PrintScaling.None, Duplex.Simplex, false, new (uint, uint)[] { (34u, 35u), (37u, 38u) }, 40u, new EnforcedPreference[] { EnforcedPreference.PrintScaling, EnforcedPreference.PrintScaling }), new ViewerPreferences((bool?)null, (bool?)null, (bool?)null, (bool?)null, (bool?)null, (bool?)null, (NonFullScreenPageMode?)null, (ReadingDirection?)null, (PageBoundary?)null, (PageBoundary?)null, (PageBoundary?)null, (PageBoundary?)null, (PrintScaling?)null, (Duplex?)null, (bool?)null, (IReadOnlyList<(uint, uint)>?)null, (uint?)null, new EnforcedPreference[] { EnforcedPreference.PrintScaling, EnforcedPreference.PrintScaling }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.IsEmpty()));
+        }
+        foreach (var @one in new InternaliseError[] { InternaliseError.NotExternal, InternaliseError.Encrypted })
+        {
+            shown.Line(Shown.Arm(1205, (int)@one));
+        }
+        foreach (var @one in new Preset[] { Preset.Screen, Preset.Ebook, Preset.Print, Preset.Prepress })
+        {
+            shown.Line(Shown.Arm(1206, (int)@one));
+            shown.Line(Shown.Text(@one.Name()));
+        }
+        shown.Line(Shown.List(PresetCalls.All(), v => Shown.Arm(1206, (int)v)));
+        shown.Line(Shown.OptionValue(PresetCalls.Named("t1\u00e9"), v => Shown.Arm(1206, (int)v)));
+    }
+
+    private static void RunOpenersScript(Shown shown)
+    {
+        var @page = PageBox.New(300.0, 200.0).WithMargin(20.0).WithFontSize(10.0);
+        using var @files = HostResources.New(ResourceProvider.Of((p0) => { shown.Line(Value.Show(p0)); return Shown.File("testdata/formats/picture.png"); }));
+        var @made = DocumentBuilder.FromHtml(Shown.File("testdata/formats/page.html"), "h1 { color: teal }", @page);
+        using var @report = @made.Item2;
+        shown.Line(Shown.Uint(@report.Pages()));
+        shown.Line(Shown.Bytes(Shown.GivenFinish(@made.Item1)));
+        var @pictures = DocumentBuilder.FromHtmlWith(new byte[] { 60, 112, 62, 65, 32, 112, 105, 99, 116, 117, 114, 101, 32, 60, 105, 109, 103, 32, 115, 114, 99, 61, 34, 97, 47, 112, 105, 99, 116, 117, 114, 101, 46, 112, 110, 103, 34, 32, 97, 108, 116, 61, 34, 97, 32, 114, 97, 109, 112, 34, 62, 60, 47, 112, 62 }, "", @page, @files);
+        shown.Line(Shown.List(@pictures.Item2.Warnings(), v => Value.Show(v)));
+        shown.Line(Shown.Bytes(Shown.GivenFinish(@pictures.Item1)));
+        var @notes = DocumentBuilder.FromMarkdown("# A heading\u000a\u000aWords *with* a [link](https://example.com/).\u000a", "", @page);
+        shown.Line(Shown.Bytes(Shown.GivenFinish(@notes.Item1)));
+        var @with = DocumentBuilder.FromMarkdownWith("![A ramp](picture.png)\u000a", "", @page, @files);
+        shown.Line(Shown.Bytes(Shown.GivenFinish(@with.Item1)));
+        shown.Line(Shown.Text(Markdown.ToHtml("a\u000a\u000a- b\u000a- c\u000a")));
+        {
+            var once = Markdown.ToXhtml("a <b>c\u000a");
+            shown.Line(Shown.Parts(Shown.Text(once.Item1), Shown.List(once.Item2, v => Shown.Parts(Shown.Arm(433, (int)v.Item1), Shown.Uint(v.Item2)))));
+        }
+        shown.Line(Shown.Option(Fb2.ToXhtml(Shown.File("testdata/formats/story.fb2")), v => Shown.Text(v)));
+        using var @tree = HtmlTree.Read(new byte[] { 60, 117, 108, 32, 105, 100, 61, 108, 105, 115, 116, 62, 60, 108, 105, 32, 99, 108, 97, 115, 115, 61, 111, 110, 101, 62, 102, 105, 114, 115, 116, 60, 47, 108, 105, 62, 60, 108, 105, 62, 115, 101, 99, 111, 110, 100, 60, 47, 108, 105, 62, 60, 47, 117, 108, 62 });
+        using var @list = @tree.ById("list")!;
+        using var @item = @tree.CreateElement("li");
+        @tree.Append(@item, @tree.CreateText("third"));
+        shown.Line("none");
+        @tree.Append(@list, @item);
+        shown.Line("none");
+        using var @first = @tree.Find("li.one")[0];
+        @tree.SetAttribute(@first, "style", "color: red");
+        shown.Line("none");
+        using var @copy = @tree.CloneNode(@first);
+        @tree.InsertAfter(@copy, @item);
+        shown.Line("none");
+        @tree.InsertBefore(@tree.CreateText("between"), @item);
+        shown.Line("none");
+        shown.Line(Shown.List(@tree.Children(@list), v => Shown.Object(888)));
+        shown.Line(Shown.Option(@tree.Name(@first), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@tree.Parent(@first), v => Shown.Object(888)));
+        shown.Line(Shown.Option(@tree.Text(@tree.Children(@first)[0]), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@tree.Attribute(@first, "class"), v => Shown.Text(v)));
+        @tree.SetText(@first, "the first");
+        shown.Line("none");
+        @tree.RemoveAttribute(@first, "class");
+        shown.Line("none");
+        shown.Line(Shown.List(@tree.FindIn(@list, "li"), v => Shown.Object(888)));
+        shown.Fails(() => { _ = @tree.Find("li >"); }, e => Shown.Arm(891, (int)((HtmlTreeError)e)));
+        shown.Fails(() => { @tree.Append(@first, @list); }, e => Shown.Arm(891, (int)((HtmlTreeError)e)));
+        @tree.Remove(@copy);
+        shown.Line("none");
+        var @built = DocumentBuilder.FromHtmlTree(@tree, "", @page);
+        shown.Line(Shown.Bytes(Shown.GivenFinish(@built.Item1)));
+        var @again = DocumentBuilder.FromHtmlTreeWith(@tree, "", @page, @files);
+        shown.Line(Shown.Bytes(Shown.GivenFinish(@again.Item1)));
+        var @place = HtmlBox.New(new double[] { 20.0, 100.0, 180.0, 190.0 });
+        using var @laid = @place.LayOut(new byte[] { 60, 104, 49, 32, 105, 100, 61, 116, 111, 112, 62, 87, 111, 114, 100, 115, 60, 47, 104, 49, 62, 60, 112, 62, 97, 110, 100, 32, 109, 111, 114, 101, 32, 111, 102, 32, 116, 104, 101, 109, 60, 47, 112, 62 }, "h1 { color: green }");
+        shown.Line(Shown.List(@laid.Placed(), v => Value.Show(v)));
+        {
+            var once = @laid.OnPage((0.0, 0.0));
+            shown.Line(Shown.Parts(Shown.Real(once.Item1), Shown.Real(once.Item2)));
+        }
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/simple-text.pdf"));
+        using var @editor = Shown.GivenEdit(@doc);
+        @laid.Place(@editor, new uint[] { 0u });
+        shown.Line("none");
+        shown.Line(Shown.Real(@place.Turned(1).LayOutTree(@tree, "").Scale()));
+        shown.Line(Shown.List(@place.LayOutWith(new byte[] { 60, 105, 109, 103, 32, 115, 114, 99, 61, 34, 112, 105, 99, 116, 117, 114, 101, 46, 112, 110, 103, 34, 62 }, "", @files).Placed(), v => Value.Show(v)));
+        shown.Line(Shown.List(@place.LayOutTreeWith(@tree, "", @files).Overflow(), v => Shown.Real(v)));
+        shown.Fails(() => { _ = HtmlBox.New(new double[] { 0.0, 0.0, 0.0, 0.0 }).LayOut(new byte[] { 97 }, ""); }, e => Value.Show(((HtmlBoxError)e)));
+        shown.Line(Shown.Bytes(Shown.GivenSaved(@editor)));
+        shown.Line(Shown.Option(StandaloneModule.Sniff(Shown.File("testdata/formats/drawing.svg")), v => Value.Show(v)));
+        shown.Line(Shown.Option(StandaloneModule.Sniff(Shown.File("testdata/formats/picture.png")), v => Value.Show(v)));
+        shown.Line(Shown.Option(StandaloneModule.DataUrl("data:text/plain;base64,QQ=="), v => Shown.Bytes(v)));
+        shown.Line(Shown.Option(StandaloneModule.Base64Decode(new byte[] { 81, 85, 74, 68 }), v => Shown.Bytes(v)));
+        shown.Line(Shown.Bool(Document.Sniff(Shown.File("testdata/simple-text.pdf"))));
+        var @options = OpenOptions.AtPage(200.0, 200.0).WithMetricMatching(false).WithRepairRefused(true).WithAddress("https://example.com/page.html").WithResources(ResourceProvider.Of((p0) => { shown.Line(Value.Show(p0)); return (byte[]?)null; }));
+        using var @drawn = Document.OpenWith(new byte[] { 60, 112, 62, 87, 111, 114, 100, 115, 32, 60, 105, 109, 103, 32, 115, 114, 99, 61, 34, 112, 105, 99, 116, 117, 114, 101, 46, 112, 110, 103, 34, 62, 60, 47, 112, 62 }, @options);
+        shown.Line(Shown.List(@drawn.Pages(), v => Shown.Object(34)));
+        shown.Line(Shown.List(Document.OpenStreamingWith(SliceSource.New(Shown.File("testdata/simple-text.pdf")).AsByteSource(), OpenOptions.AtPage(200.0, 200.0).WithFonts(SimpleFontProvider.Default().AsFontProvider())).Pages(), v => Shown.Object(34)));
+        shown.Fails(() => { _ = Document.OpenWith(new byte[] { 37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10 }, @options); }, e => Value.Show(((OpenError)e)));
+        shown.Line(Shown.List(Document.OpenMarkdown(Shown.File("testdata/formats/notes.md"), @options).Pages(), v => Shown.Object(34)));
+        _ = @laid.Report();
+        shown.Line(Shown.Object(889));
+        shown.Line(Value.Show(@report.Cost()));
+        shown.Line(Value.Show(@report.Layout()));
+        shown.Line(Shown.Real(@report.Margin()));
+        shown.Line(Shown.Option(@tree.Body(), v => Shown.Object(888)));
+        shown.Line(Shown.Option(@tree.Root(), v => Shown.Object(888)));
+        foreach (var @one in new OpenOptions[] { new OpenOptions((1.75, 2.75), 3.75, (FontProvider?)null, false, new CacheLimits(9UL), (ResourceProvider?)null, "t12\u00e9", true), new OpenOptions((14.75, 15.75), 16.75, (FontProvider?)null, true, (CacheLimits?)null, (ResourceProvider?)null, (string?)null, true) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Value.Show(@one.WithCacheLimits(new CacheLimits(25UL))));
+        }
+        foreach (var @one in new DataUrls[] { new DataUrls(@files), new DataUrls(@files) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        _ = HtmlTree.New();
+        shown.Line(Shown.Object(890));
+        shown.Line(Shown.Text(Fb2.Fb2Namespace));
+        shown.Line(Shown.Text(Fb2.Stylesheet));
+        shown.Line(Shown.Uint(Markdown.MaxMarkdownNesting));
+        shown.Line(Shown.Uint(Markdown.MaxMarkdownReferenceBytes));
+        shown.Line(Shown.Uint(StandaloneModule.SniffWindow));
+    }
+
+    private static void RunPageMarksScript(Shown shown)
+    {
+        var @style = TextStyle.New(TextFont.New(Shown.File("crates/tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf")), 9.0);
+        var @date = new Date(2026, (byte)5, (byte)4, (byte)3, (byte)2, (byte)1, 60);
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/outline-3level.pdf"));
+        using var @editor = Shown.GivenEdit(@doc);
+        var @contents = TableOfContents.New(@style);
+        shown.Line(Value.Show(@contents.Insert(@editor, 0u)));
+        shown.Fails(() => { _ = @contents.Insert(@editor, 99u); }, e => Value.Show(((TocError)e)));
+        var @heads = new HeaderFooter(new PaginationBand("{date}", "", "{page} of {pages}"), PaginationBand.Default, new Tokens(new PageSet(1u, (uint?)null, Parity.Odd), 5u, @date, (string?)null, (BatesCounter?)null), new double[] { 36.0, 36.0, 36.0, 36.0 }, new double[] { 0.0, 0.0, 1.0 });
+        shown.Line(Value.Show(@heads.Add(@editor, @style)));
+        var @counter = new BatesCounter("AB", "", (byte)6, 7UL);
+        shown.Line(Shown.Text(@counter.Text(12UL)));
+        var @numbering = BatesNumbering.New(@counter, @date);
+        {
+            var once = @numbering.Number(@editor, @style);
+            shown.Line(Shown.Parts(Value.Show(once.Item1), Value.Show(once.Item2)));
+        }
+        shown.Line(Shown.Option(@heads.Tokens.Expand("{page}, {date}", 1u, 4u, new string[] { "i", "ii", "iii", "iv" }), v => Shown.Text(v)));
+        shown.Fails(() => { _ = @heads.Tokens.Expand("{nothing}", 1u, 4u, new string[] {  }); }, e => Value.Show(((TokenError)e)));
+        var @marks = Watermark.New(@date);
+        using var @square = Artwork.Svg(Shown.File("testdata/formats/drawing.svg"))!;
+        shown.Line(Value.Show(@marks.Add(@editor, new WatermarkSource.Text("DRAFT", @style, new double[] { 1.0, 0.0, 0.0 }))));
+        shown.Line(Value.Show(Watermark.Background(@date).Add(@editor, new WatermarkSource.Artwork(@square))));
+        using var @later = Shown.GivenEdit(Shown.GivenOpen(Shown.GivenSaved(@editor)));
+        using var @head = HeaderFooter.Recorded(@later)[0];
+        shown.Line(Value.Show(@head.Settings()));
+        shown.Line(Shown.Real(@head.Style().WithFonts(new TextFont[] { TextFont.New(Shown.File("crates/tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf")) }).Size));
+        shown.Line(Value.Show(@head.Replace(@later, @heads, @style)));
+        using var @numbers = BatesNumbering.Recorded(@later)[0];
+        @numbers.Remove(@later);
+        shown.Line("none");
+        var @found = Watermark.Recorded(@later);
+        using var @first = @found[0];
+        shown.Line(Value.Show(@first.Settings()));
+        shown.Line(Value.Show(@first.Shows()));
+        shown.Line(Shown.List(@first.Pages(), v => Shown.Uint(v)));
+        shown.Line(Value.Show(@first.Replace(@later, @marks, (WatermarkSource?)null)));
+        Watermark.Recorded(@later)[0].Remove(@later);
+        shown.Line("none");
+        shown.Line(Shown.Option(@later.ImportPages(Shown.GivenOpen(Shown.File("testdata/simple-text.pdf")).SharedCos(), new uint[] { 0u }, 0u), v => Shown.List(v, v => Value.Show(v))));
+        @later.ShiftPageLabels(0u, 2u);
+        shown.Line("none");
+        using var @builder = Shown.GivenBuild();
+        shown.Line(Shown.Bool(@square.AddTo(@builder, new byte[] { 68, 114, 97, 119, 105, 110, 103 })));
+        foreach (var @one in new PageSet[] { new PageSet(1u, 3u, Parity.All), new PageSet(5u, (uint?)null, Parity.Odd) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.Contains(8u)));
+            shown.Line(Shown.List(@one.Of(9u), v => Shown.Uint(v)));
+        }
+        shown.Line(Shown.List(@head.Pages(), v => Shown.Uint(v)));
+        shown.Line(Shown.Option(@square.Report(), v => Shown.Object(337)));
+        {
+            var once = @square.Size();
+            shown.Line(Shown.Parts(Shown.Real(once.Item1), Shown.Real(once.Item2)));
+        }
+        foreach (var @one in new HeaderFooter[] { new HeaderFooter(new PaginationBand("t2\u00e9", "t3\u00e9", "t4\u00e9"), new PaginationBand("t6\u00e9", "t7\u00e9", "t8\u00e9"), new Tokens(new PageSet(11u, (uint?)null, Parity.All), 15u, new Date(-17, (byte)18, (byte)19, (byte)20, (byte)21, (byte)22, (int?)null), "t25\u00e9", new BatesCounter("t28\u00e9", "t29\u00e9", (byte)30, 31UL)), new double[] { 32.75, 33.75, 34.75, 35.75 }, new double[] { 38.75, 39.75, 40.75 }), new HeaderFooter(new PaginationBand("t43\u00e9", "t44\u00e9", "t45\u00e9"), new PaginationBand("t47\u00e9", "t48\u00e9", "t49\u00e9"), new Tokens(new PageSet(52u, (uint?)null, Parity.All), (uint?)null, new Date(-57, (byte)58, (byte)59, (byte)60, (byte)61, (byte)62, (int?)null), (string?)null, (BatesCounter?)null), new double[] { 66.75, 67.75, 68.75, 69.75 }, (IReadOnlyList<double>?)null) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(HeaderFooter.New(new Tokens(new PageSet(74u, (uint?)null, Parity.All), (uint?)null, new Date(-79, (byte)80, (byte)81, (byte)82, (byte)83, (byte)84, (int?)null), (string?)null, (BatesCounter?)null))));
+        foreach (var @one in new RecordedStyle[] { new RecordedStyle(new string[] { "t2\u00e9", "t3\u00e9" }, 3.75, BaseDirection.Auto, 6.75), new RecordedStyle(new string[] { "t9\u00e9", "t10\u00e9" }, 10.75, BaseDirection.LeftToRight, (double?)null) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(RecordedStyle.New(new string[] { "t15\u00e9", "t16\u00e9" }, 16.75)));
+        foreach (var @one in new Tokens[] { new Tokens(new PageSet(2u, 4u, Parity.All), 7u, new Date(-9, (byte)10, (byte)11, (byte)12, (byte)13, (byte)14, -16), "t18\u00e9", new BatesCounter("t21\u00e9", "t22\u00e9", (byte)23, 24UL)), new Tokens(new PageSet(26u, (uint?)null, Parity.Odd), (uint?)null, new Date(-31, (byte)32, (byte)33, (byte)34, (byte)35, (byte)36, (int?)null), (string?)null, (BatesCounter?)null) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(Tokens.New(new Date(-41, (byte)42, (byte)43, (byte)44, (byte)45, (byte)46, (int?)null))));
+        shown.Line(Shown.Option(Artwork.Page(@doc, 1u), v => Shown.Object(856)));
+        shown.Line(Shown.Bytes(Shown.GivenSaved(@later)));
+    }
+
+    private static void RunContentScript(Shown shown)
+    {
+        using var @builder = Shown.GivenBuild();
+        shown.Line(Shown.Uint(@builder.AddContentTextWith(new byte[] { 37, 64, 109, 101, 100, 105, 97, 32, 48, 32, 48, 32, 50, 48, 48, 32, 49, 48, 48, 10, 37, 64, 112, 97, 103, 101, 10, 37, 64, 102, 111, 110, 116, 32, 47, 70, 32, 47, 72, 101, 108, 118, 101, 116, 105, 99, 97, 10, 113, 32, 49, 32, 48, 32, 48, 32, 114, 103, 32, 50, 32, 119, 32, 49, 48, 32, 49, 48, 32, 52, 48, 32, 52, 48, 32, 114, 101, 32, 66, 32, 81, 10, 66, 84, 32, 47, 70, 32, 49, 50, 32, 84, 102, 32, 54, 48, 32, 53, 48, 32, 84, 100, 32, 40, 87, 111, 114, 100, 115, 41, 32, 84, 106, 32, 69, 84, 10, 48, 32, 48, 32, 49, 32, 82, 71, 32, 49, 53, 48, 32, 49, 48, 32, 109, 32, 49, 57, 48, 32, 57, 48, 32, 108, 32, 83, 10 }, new (string, byte[])[] {  })));
+        using var @doc = Shown.GivenOpen(Shown.GivenFinish(@builder));
+        using var @watched = Shown.GivenEdit(@doc);
+        shown.Line(Shown.List(ContentFilter.FilterParts(@watched, new FilteredPart[] { new FilteredPart.Page(0u), new FilteredPart.Page(9u) }, true, (p0, p1) => { shown.Line(Shown.Uint(p0)); shown.Line(Value.Show(p1)); return new ContentEdit[] {  }; }), v => Shown.Result(v, v => Value.Show(v), v => Value.Show(v))));
+        using var @changed = Shown.GivenEdit(@doc);
+        shown.Line(Shown.List(ContentFilter.FilterParts(@changed, new FilteredPart[] { new FilteredPart.Page(0u) }, false, (p0, p1) => { shown.Line(Shown.Uint(p0)); shown.Line(Value.Show(p1)); return new ContentEdit[] { new ContentEdit.WriteFirst(new Token[] { new Token.Number(3.0) }, new byte[] { 119 }), new ContentEdit.Mark(), new ContentEdit.TakeBack(2UL, true) }; }), v => Shown.Result(v, v => Value.Show(v), v => Value.Show(v))));
+        shown.Line(Shown.Bytes(Shown.GivenSaved(@changed)));
+        using var @cleaned = Shown.GivenEdit(@doc);
+        shown.Line(Value.Show(Clean.Apply(@cleaned, new CleanOptions(true, true, true, true))));
+        shown.Line(Shown.Option(Clean.Page(@cleaned, 0u, CleanOptions.None()), v => Value.Show(v)));
+        shown.Line(Shown.Bytes(Shown.GivenSaved(@cleaned)));
+        using var @outlined = Shown.GivenEdit(@doc);
+        shown.Line(Value.Show(OutlineText.Apply(@outlined, OutlineOptions.Default)));
+        shown.Fails(() => { _ = OutlineText.Page(@outlined, 4u, OutlineOptions.Default); }, e => Value.Show(((ContentFilterFilterError)e)));
+        shown.Line(Shown.Bytes(Shown.GivenSaved(@outlined)));
+        using var @grey = Shown.GivenEdit(@doc);
+        shown.Line(Value.Show(Recolour.Apply(@grey, RecolourOptions.ToValue(RecolourDeviceSpace.Gray))));
+        shown.Line(Shown.Bytes(Shown.GivenSaved(@grey)));
+        using var @cut = Shown.GivenEdit(@doc);
+        shown.Line(Value.Show(Trim.Apply(@cut, TrimOptions.To(new TrimArea.Rect(new Rect(0.0, 0.0, 100.0, 100.0))))));
+        shown.Line(Value.Show(Trim.Page(@cut, 0u, TrimOptions.Without(new TrimArea.PageBox(PageBoundary.MediaBox, TrimMargins.All(30.0))))));
+        shown.Line(Value.Show(Trim.AutoCrop(@cut, CropOptions.WithMargin(4.0))));
+        shown.Line(Value.Show(Trim.AutoCropPage(@cut, 0u, CropOptions.WithMargin(8.0))));
+        shown.Line(Shown.Bytes(Shown.GivenSaved(@cut)));
+        shown.Line(Shown.Uint(ContentFilter.MaxDrawnBytes));
+    }
+
+    private static void RunHostResourcesScript(Shown shown)
+    {
+        using var @served = ResourceProvider.Of((p0) => { shown.Line(Value.Show(p0)); return Shown.File("testdata/formats/picture.png"); });
+        using var @files = HostResources.New(@served);
+        var @page = PageBox.New(240.0, 200.0).WithMargin(20.0);
+        var @made = DocumentBuilder.FromHtmlWith(new byte[] { 60, 112, 62, 60, 105, 109, 103, 32, 115, 114, 99, 61, 34, 111, 110, 101, 46, 112, 110, 103, 34, 32, 97, 108, 116, 61, 34, 34, 62, 60, 105, 109, 103, 32, 115, 114, 99, 61, 34, 104, 116, 116, 112, 115, 58, 47, 47, 101, 120, 97, 109, 112, 108, 101, 46, 99, 111, 109, 47, 116, 119, 111, 46, 112, 110, 103, 34, 32, 97, 108, 116, 61, 34, 34, 62, 60, 47, 112, 62 }, "", @page, @files);
+        shown.Line(Value.Show(@files.Tally()));
+        shown.Line(Shown.List(@files.Refusals(), v => Shown.Parts(Value.Show(v.Item1), Value.Show(v.Item2))));
+        shown.Line(Shown.Bytes(Shown.GivenFinish(@made.Item1)));
+        using var @there = HostResources.At(@served, "https://example.com/folder/page.html")!;
+        using var @placed = HtmlBox.New(new double[] { 0.0, 0.0, 100.0, 100.0 }).LayOutWith(new byte[] { 60, 105, 109, 103, 32, 115, 114, 99, 61, 34, 46, 46, 47, 116, 104, 114, 101, 101, 46, 112, 110, 103, 34, 32, 97, 108, 116, 61, 34, 34, 62 }, "", @there);
+        shown.Line(Shown.List(@placed.Placed(), v => Value.Show(v)));
+        shown.Line(Value.Show(@there.Tally()));
+        foreach (var @one in new ResourceName[] { new ResourceName.Beside("t1\u00e9"), new ResourceName.Url("t2\u00e9") })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Text(@one.AsStr()));
+        }
+        shown.Line(Shown.Option(HostResources.At(@served, "no address"), v => Shown.Object(884)));
+        using var @nothing = HostResources.New(ResourceProvider.Of((p0) => { shown.Line(Value.Show(p0)); return (byte[]?)null; }));
+        var @bare = DocumentBuilder.FromHtmlWith(new byte[] { 60, 112, 62, 60, 105, 109, 103, 32, 115, 114, 99, 61, 34, 111, 110, 101, 46, 112, 110, 103, 34, 32, 97, 108, 116, 61, 34, 110, 111, 110, 101, 34, 62, 60, 47, 112, 62 }, "", @page, @nothing);
+        shown.Line(Shown.List(@bare.Item2.Warnings(), v => Value.Show(v)));
+        shown.Line(Value.Show(@nothing.Tally()));
+        using var @archive = Cbz.OpenArchive(Shown.File("testdata/formats/book.epub"), ZipLimits.Default);
+        using var @book = Ocf.Open(@archive, EpubLimits.Default).WithHost(@files);
+        shown.Line(Value.Show(@book.Host()!.Tally()));
+        shown.Line(Value.Show(Epub.RouteWith(@archive, EpubLimits.Default, BookLayout.Default, @files)));
+        using var @beside = Shown.GivenOpen(new byte[] { 37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 47, 80, 97, 103, 101, 115, 32, 50, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 50, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 115, 47, 75, 105, 100, 115, 91, 51, 32, 48, 32, 82, 93, 47, 67, 111, 117, 110, 116, 32, 49, 47, 77, 101, 100, 105, 97, 66, 111, 120, 91, 48, 32, 48, 32, 50, 48, 48, 32, 49, 48, 48, 93, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 51, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 47, 80, 97, 114, 101, 110, 116, 32, 50, 32, 48, 32, 82, 47, 67, 111, 110, 116, 101, 110, 116, 115, 32, 52, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 52, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 76, 101, 110, 103, 116, 104, 32, 48, 47, 70, 40, 99, 111, 110, 116, 101, 110, 116, 46, 116, 120, 116, 41, 62, 62, 10, 115, 116, 114, 101, 97, 109, 10, 10, 101, 110, 100, 115, 116, 114, 101, 97, 109, 32, 101, 110, 100, 111, 98, 106, 10, 116, 114, 97, 105, 108, 101, 114, 32, 60, 60, 47, 82, 111, 111, 116, 32, 49, 32, 48, 32, 82, 47, 83, 105, 122, 101, 32, 53, 62, 62, 10 });
+        using var @editor = Shown.GivenEdit(@beside);
+        var @content = new ObjRef(4u, (ushort)0);
+        shown.Line(Shown.List(@editor.ExternalStreams(true), v => Value.Show(v)));
+        shown.Line(Shown.Option(@editor.ExternalSpecification(@content), v => Value.Show(v)));
+        @editor.CheckInternalise(@content);
+        shown.Line("none");
+        shown.Fails(() => { @editor.CheckInternalise(new ObjRef(3u, (ushort)0)); }, e => Shown.Arm(1205, (int)((InternaliseError)e)));
+        @editor.InternaliseStream(@content, new byte[] { 49, 32, 48, 32, 48, 32, 114, 103, 32, 49, 48, 32, 49, 48, 32, 53, 48, 32, 53, 48, 32, 114, 101, 32, 102 });
+        shown.Line("none");
+        shown.Fails(() => { @editor.InternaliseStream(@content, new byte[] {  }); }, e => Shown.Arm(1205, (int)((InternaliseError)e)));
+        shown.Line(Shown.Bytes(Shown.GivenSaved(@editor)));
+        using var @style = Style.New().Bold().Color(new Color((byte)200, (byte)0, (byte)0, (byte)255));
+        _ = @style.And(Style.New().Italic());
+        shown.Line(Shown.Object(1057));
+        using var @said = LayoutInline.Of("bold");
+        using var @span = Span.New(@said).Style(@style);
+        using var @words = LayoutParagraph.New(LayoutInline.Of("Words, ")).Add(@span.AsInline()).Id("first");
+        using var @item = LayoutItem.New(Block.Of("three"));
+        _ = @item.Add(Block.Of(", and more"));
+        shown.Line(Shown.Object(1043));
+        using var @list = List.NumberedFrom(3).Item(@item).Items(new LayoutItem[] { Block.Of("four").AsItem() }).Markers(Marker.LowerRoman);
+        using var @cell = Block.Of("Name").AsCell();
+        _ = @cell.Add(Block.Of("d"));
+        shown.Line(Shown.Object(1034));
+        using var @head = Row.New(new Cell[] { @cell.Heading(), Cell.New(Block.Of("Count")) });
+        using var @column = Column.Of(new Length.Percent(70.0));
+        using var @table = Table.New().Caption(Block.Of("A table")).Columns(new Column[] { @column, Column.New() }).Header(@head);
+        using var @whole = @table.Row(Row.New(new Cell[] { Block.Of("one").AsCell().Span(1u, 1u), Block.Of("1").AsCell() }));
+        using var @layout = Layout.New().Title("A layout").Language("en").Add(@words.AsBlock()).Add(@list.AsBlock()).Add(@whole.AsBlock());
+        var @laid = @layout.Pages(@page);
+        shown.Line(Shown.Uint(@laid.Item2.Pages()));
+        shown.Line(Shown.Bytes(Shown.GivenFinish(@laid.Item1)));
+        using var @division = Division.New().Add(@words.AsBlock());
+        using var @image = LayoutImage.New(Shown.File("testdata/formats/picture.png")).Alt("a ramp");
+        using var @picture = Layout.New().AddAll(new Block[] { @image.AsBlock(), Break.Page.AsBlock(), @division.AsBlock() });
+        shown.Line(Shown.Bytes(Shown.GivenFinish(@picture.PagesWith(@page, @files).Item1)));
+        shown.Line(Shown.List(@layout.InBox(HtmlBox.New(new double[] { 0.0, 0.0, 200.0, 300.0 })).Placed(), v => Value.Show(v)));
+        shown.Line(Shown.Real(@layout.InBoxWith(HtmlBox.New(new double[] { 0.0, 0.0, 200.0, 300.0 }), @files).Scale()));
+        shown.Fails(() => { _ = Layout.New().Style(Style.New().Declare("no-property", "1")).Pages(@page); }, e => Value.Show(((LayoutError)e)));
+        using var @font = Font.New("Own", Shown.File("crates/tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf"));
+        shown.Line(Shown.Bytes(Shown.GivenFinish(Layout.New().Font(@font.Weights(((ushort)300, (ushort)500))).Add(LayoutParagraph.Heading((byte)2, LayoutInline.Of("A heading")).Style(Style.New().FontFamily("Own")).AsBlock()).Pages(@page).Item1)));
+        using var @group = RowGroup.New(new Row[] { @head });
+        using var @stream = HeldTableStream.New(Shown.GivenBuild()).WithResources(@files);
+        shown.Fails(() => { @stream.Row(Row.Default()); }, e => Value.Show(((LayoutError)e)));
+        @stream.Begin(Layout.New(), @table, @page);
+        shown.Line("none");
+        @stream.Row(Row.New(new Cell[] { Block.Of("one").AsCell(), Block.Of("1").AsCell() }));
+        shown.Line("none");
+        @stream.Rows(new Row[] { Row.New(new Cell[] { Block.Of("two").AsCell() }) });
+        shown.Line("none");
+        @stream.BeginGroup(RowGroup.New(new Row[] {  }));
+        shown.Line("none");
+        @stream.Row(Row.New(new Cell[] { Block.Of("three").AsCell() }));
+        shown.Line("none");
+        @stream.EndGroup();
+        @stream.Group(RowGroup.New(new Row[] { Row.New(new Cell[] { Block.Of("four").AsCell() }) }));
+        shown.Line("none");
+        @stream.Below(Block.Of("After the table."));
+        shown.Line("none");
+        shown.Line(Shown.Uint(@stream.Finish().Pages()));
+        shown.Line(Shown.Bytes(Shown.GivenFinish(@stream.IntoBuilder())));
+        _ = @cell.AddAll(new Block[] {  });
+        shown.Line(Shown.Object(1034));
+        _ = @cell.Class("t2\u00e9");
+        shown.Line(Shown.Object(1034));
+        _ = @cell.Id("t3\u00e9");
+        shown.Line(Shown.Object(1034));
+        _ = @cell.Language("t4\u00e9");
+        shown.Line(Shown.Object(1034));
+        _ = @cell.Style(@style);
+        shown.Line(Shown.Object(1034));
+        _ = @column.Class("t1\u00e9");
+        shown.Line(Shown.Object(1035));
+        _ = @column.Id("t2\u00e9");
+        shown.Line(Shown.Object(1035));
+        _ = @column.Language("t3\u00e9");
+        shown.Line(Shown.Object(1035));
+        _ = @column.Style(@style);
+        shown.Line(Shown.Object(1035));
+        _ = @column.Times(4u);
+        shown.Line(Shown.Object(1035));
+        _ = @division.AddAll(new Block[] {  });
+        shown.Line(Shown.Object(1036));
+        _ = @division.Class("t2\u00e9");
+        shown.Line(Shown.Object(1036));
+        _ = @division.Id("t3\u00e9");
+        shown.Line(Shown.Object(1036));
+        _ = @division.Language("t4\u00e9");
+        shown.Line(Shown.Object(1036));
+        _ = @division.Style(@style);
+        shown.Line(Shown.Object(1036));
+        _ = @font.Bold();
+        shown.Line(Shown.Object(1038));
+        _ = @font.Italic();
+        shown.Line(Shown.Object(1038));
+        _ = @group.Class("t1\u00e9");
+        shown.Line(Shown.Object(1053));
+        _ = @group.Id("t2\u00e9");
+        shown.Line(Shown.Object(1053));
+        _ = @group.Language("t3\u00e9");
+        shown.Line(Shown.Object(1053));
+        _ = @group.Row(@head);
+        shown.Line(Shown.Object(1053));
+        _ = @group.Style(@style);
+        shown.Line(Shown.Object(1053));
+        _ = @head.Cell(@cell);
+        shown.Line(Shown.Object(1052));
+        _ = @head.Class("t1\u00e9");
+        shown.Line(Shown.Object(1052));
+        _ = @head.Id("t2\u00e9");
+        shown.Line(Shown.Object(1052));
+        _ = @head.Language("t3\u00e9");
+        shown.Line(Shown.Object(1052));
+        _ = @head.Style(@style);
+        shown.Line(Shown.Object(1052));
+        _ = @image.AsInline();
+        shown.Line(Shown.Object(1042));
+        _ = @image.Class("t1\u00e9");
+        shown.Line(Shown.Object(1041));
+        _ = @image.Decorative();
+        shown.Line(Shown.Object(1041));
+        _ = @image.Id("t2\u00e9");
+        shown.Line(Shown.Object(1041));
+        _ = @image.Language("t3\u00e9");
+        shown.Line(Shown.Object(1041));
+        _ = @image.Style(@style);
+        shown.Line(Shown.Object(1041));
+        _ = @item.AddAll(new Block[] {  });
+        shown.Line(Shown.Object(1043));
+        _ = @item.Class("t2\u00e9");
+        shown.Line(Shown.Object(1043));
+        _ = @item.Id("t3\u00e9");
+        shown.Line(Shown.Object(1043));
+        _ = @item.Language("t4\u00e9");
+        shown.Line(Shown.Object(1043));
+        _ = @item.Style(@style);
+        shown.Line(Shown.Object(1043));
+        _ = @item.Value(-5);
+        shown.Line(Shown.Object(1043));
+        _ = @layout.Stylesheet("t1\u00e9");
+        shown.Line(Shown.Object(1044));
+        _ = @list.Class("t1\u00e9");
+        shown.Line(Shown.Object(1048));
+        _ = @list.Id("t2\u00e9");
+        shown.Line(Shown.Object(1048));
+        _ = @list.Language("t3\u00e9");
+        shown.Line(Shown.Object(1048));
+        _ = @list.Style(@style);
+        shown.Line(Shown.Object(1048));
+        _ = @said.AsBlock();
+        shown.Line(Shown.Object(1032));
+        _ = @span.AsBlock();
+        shown.Line(Shown.Object(1032));
+        _ = @span.Add(@said);
+        shown.Line(Shown.Object(1056));
+        _ = @span.AddAll(new LayoutInline[] { @said, @said });
+        shown.Line(Shown.Object(1056));
+        _ = @span.Class("t4\u00e9");
+        shown.Line(Shown.Object(1056));
+        _ = @span.Id("t5\u00e9");
+        shown.Line(Shown.Object(1056));
+        _ = @span.Language("t6\u00e9");
+        shown.Line(Shown.Object(1056));
+        _ = @span.Link("t7\u00e9");
+        shown.Line(Shown.Object(1056));
+        _ = @style.Align(Align.End);
+        shown.Line(Shown.Object(1057));
+        _ = @style.Background(new Color((byte)3, (byte)4, (byte)5, (byte)6));
+        shown.Line(Shown.Object(1057));
+        _ = @style.Border(new Rule(new Length.Percent(8.75), LayoutLine.Dashed, (Color?)null));
+        shown.Line(Shown.Object(1057));
+        _ = @style.BorderBottom(new Rule(new Length.Percent(13.75), LayoutLine.Dashed, (Color?)null));
+        shown.Line(Shown.Object(1057));
+        _ = @style.BorderLeft(new Rule(new Length.Percent(18.75), LayoutLine.Dashed, (Color?)null));
+        shown.Line(Shown.Object(1057));
+        _ = @style.BorderRight(new Rule(new Length.Percent(23.75), LayoutLine.Dashed, (Color?)null));
+        shown.Line(Shown.Object(1057));
+        _ = @style.BorderTop(new Rule(new Length.Percent(28.75), LayoutLine.Dashed, (Color?)null));
+        shown.Line(Shown.Object(1057));
+        _ = @style.BreakAfter();
+        shown.Line(Shown.Object(1057));
+        _ = @style.BreakBefore();
+        shown.Line(Shown.Object(1057));
+        _ = @style.CellSpacing(new Length.Percent(32.75));
+        shown.Line(Shown.Object(1057));
+        _ = @style.Centered();
+        shown.Line(Shown.Object(1057));
+        _ = @style.Clear();
+        shown.Line(Shown.Object(1057));
+        _ = @style.CollapsedBorders();
+        shown.Line(Shown.Object(1057));
+        _ = @style.ColumnGap(new Length.Percent(34.75));
+        shown.Line(Shown.Object(1057));
+        _ = @style.ColumnRule(new Rule(new Length.Percent(37.75), LayoutLine.Dashed, (Color?)null));
+        shown.Line(Shown.Object(1057));
+        _ = @style.ColumnWidth(new Length.Percent(41.75));
+        shown.Line(Shown.Object(1057));
+        _ = @style.Columns((ushort)43);
+        shown.Line(Shown.Object(1057));
+        _ = @style.FillColumns();
+        shown.Line(Shown.Object(1057));
+        _ = @style.Float(Side.Right);
+        shown.Line(Shown.Object(1057));
+        _ = @style.FontSize(new Length.Percent(45.75));
+        shown.Line(Shown.Object(1057));
+        _ = @style.Height(new Length.Percent(47.75));
+        shown.Line(Shown.Object(1057));
+        _ = @style.Hyphens(Hyphens.Manual);
+        shown.Line(Shown.Object(1057));
+        _ = @style.Indent(new Length.Percent(50.75));
+        shown.Line(Shown.Object(1057));
+        _ = @style.KeepTogether();
+        shown.Line(Shown.Object(1057));
+        _ = @style.KeepWhiteSpace();
+        shown.Line(Shown.Object(1057));
+        _ = @style.KeepWithNext();
+        shown.Line(Shown.Object(1057));
+        _ = @style.KeepWithPrevious();
+        shown.Line(Shown.Object(1057));
+        _ = @style.LetterSpacing(new Length.Percent(52.75));
+        shown.Line(Shown.Object(1057));
+        _ = @style.LineHeight(53.75);
+        shown.Line(Shown.Object(1057));
+        _ = @style.Margin(new Edges(new Length.Percent(56.75), new Length.Percent(58.75), new Length.Percent(60.75), new Length.Percent(62.75)));
+        shown.Line(Shown.Object(1057));
+        _ = @style.MarginBottom(new Length.Percent(64.75));
+        shown.Line(Shown.Object(1057));
+        _ = @style.MarginLeft(new Length.Percent(66.75));
+        shown.Line(Shown.Object(1057));
+        _ = @style.MarginRight(new Length.Percent(68.75));
+        shown.Line(Shown.Object(1057));
+        _ = @style.MarginTop(new Length.Percent(70.75));
+        shown.Line(Shown.Object(1057));
+        _ = @style.Marker(Marker.Disc);
+        shown.Line(Shown.Object(1057));
+        _ = @style.MarkerInside();
+        shown.Line(Shown.Object(1057));
+        _ = @style.MaxWidth(new Length.Percent(73.75));
+        shown.Line(Shown.Object(1057));
+        _ = @style.MinHeight(new Length.Percent(75.75));
+        shown.Line(Shown.Object(1057));
+        _ = @style.NoWrap();
+        shown.Line(Shown.Object(1057));
+        _ = @style.Orphans((ushort)77);
+        shown.Line(Shown.Object(1057));
+        _ = @style.Padding(new Edges(new Length.Percent(79.75), new Length.Percent(81.75), new Length.Percent(83.75), new Length.Percent(85.75)));
+        shown.Line(Shown.Object(1057));
+        _ = @style.RightToLeft();
+        shown.Line(Shown.Object(1057));
+        _ = @style.Rounded(new Length.Percent(87.75));
+        shown.Line(Shown.Object(1057));
+        _ = @style.SpanColumns();
+        shown.Line(Shown.Object(1057));
+        _ = @style.Underline();
+        shown.Line(Shown.Object(1057));
+        _ = @style.VerticalAlign(new VerticalAlign.Raised(new Length.Percent(90.75)));
+        shown.Line(Shown.Object(1057));
+        _ = @style.Weight((ushort)92);
+        shown.Line(Shown.Object(1057));
+        _ = @style.Widows((ushort)93);
+        shown.Line(Shown.Object(1057));
+        _ = @style.Width(new Length.Percent(94.75));
+        shown.Line(Shown.Object(1057));
+        _ = @table.Class("t1\u00e9");
+        shown.Line(Shown.Object(1058));
+        _ = @table.Footer(@head);
+        shown.Line(Shown.Object(1058));
+        _ = @table.Group(@group);
+        shown.Line(Shown.Object(1058));
+        _ = @table.Id("t2\u00e9");
+        shown.Line(Shown.Object(1058));
+        _ = @table.Language("t3\u00e9");
+        shown.Line(Shown.Object(1058));
+        _ = @table.RepeatFooter(false);
+        shown.Line(Shown.Object(1058));
+        _ = @table.RepeatHeader(true);
+        shown.Line(Shown.Object(1058));
+        _ = @table.Rows(new Row[] { @head, @head });
+        shown.Line(Shown.Object(1058));
+        _ = @table.Style(@style);
+        shown.Line(Shown.Object(1058));
+        _ = @table.Summary("t9\u00e9");
+        shown.Line(Shown.Object(1058));
+        _ = @words.AddAll(new LayoutInline[] { @said, @said });
+        shown.Line(Shown.Object(1051));
+        _ = @words.Class("t4\u00e9");
+        shown.Line(Shown.Object(1051));
+        _ = @words.Language("t5\u00e9");
+        shown.Line(Shown.Object(1051));
+        foreach (var @one in new Edges[] { new Edges(new Length.Points(1.75), new Length.Points(3.75), new Length.Points(5.75), new Length.Points(7.75)), new Edges(new Length.Percent(9.75), new Length.Percent(11.75), new Length.Percent(13.75), new Length.Percent(15.75)) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(Edges.All(new Length.Percent(17.75))));
+        shown.Line(Value.Show(Edges.Sides(new Length.Percent(19.75), new Length.Percent(21.75))));
+        foreach (var @one in new Rule[] { new Rule(new Length.Points(1.75), LayoutLine.Solid, new Color((byte)6, (byte)7, (byte)8, (byte)9)), new Rule(new Length.Percent(10.75), LayoutLine.Dashed, (Color?)null) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Value.Show(@one.ColorValue(new Color((byte)15, (byte)16, (byte)17, (byte)18))));
+        }
+        shown.Line(Value.Show(Rule.Of(LayoutLine.Dashed, new Length.Percent(20.75))));
+        shown.Line(Value.Show(Rule.Solid(new Length.Percent(22.75))));
+        _ = LayoutInline.LineBreak();
+        shown.Line(Shown.Object(1042));
+        _ = List.Bulleted();
+        shown.Line(Shown.Object(1048));
+        _ = List.Numbered();
+        shown.Line(Shown.Object(1048));
+    }
+
+    private static void RunActionsScript(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/form-fields.pdf"));
+        using var @editor = Shown.GivenEdit(@doc);
+        shown.Line(Shown.List(@editor.SetFieldValues(new (string, string)[] { ("name", "Ada"), ("notes", "a word") }), v => Value.Show(v)));
+        var @some = new FieldSelection.Only(new ActionTarget[] { new ActionTarget.Field("name"), new ActionTarget.Field("nowhere") });
+        shown.Line(Value.Show(@some.Among(@doc.SharedCos(), @doc.FormFields())));
+        var @asked = new SubmitForm("https://example.com/in?a=b", @some, true, false, (string?)null, new SubmitFormat.Html(SubmitMethod.Get, true));
+        shown.Line(Value.Show(FormActions.SubmissionBy(@editor, @asked, (string?)null, (new ObjRef(8u, (ushort)0), 3.0, 4.0), "Ada", (p0) => { shown.Line(Shown.Text(p0)); return (byte[]?)null; })));
+        shown.Line(Shown.Bytes(FormActions.SubmissionBy(@editor, (SubmitForm.Default with { Url = "https://example.com/in", Format = new SubmitFormat.Fdf(false, SentAnnotations.None, SentFile.Named) }), "form.pdf", ((ObjRef, double, double)?)null, (string?)null, (p0) => { shown.Line(Shown.Text(p0)); return (byte[]?)null; }).Body));
+        shown.Fails(() => { _ = FormActions.SubmissionBy(@editor, SubmitForm.Default, (string?)null, ((ObjRef, double, double)?)null, (string?)null, (p0) => { shown.Line(Shown.Text(p0)); return (byte[]?)null; }); }, e => Value.Show(((SubmitError)e)));
+        shown.Line(Value.Show(@editor.Perform(new PdfAction.Hide(new ActionTarget[] { new ActionTarget.Field("agree") }, true))));
+        shown.Line(Value.Show(@editor.Perform(new PdfAction.Uri(new byte[] { 104, 116, 116, 112, 115, 58, 47, 47, 101, 120, 97, 109, 112, 108, 101, 46, 99, 111, 109, 47 }))));
+        shown.Line(Shown.List(@editor.ResetFields(@some), v => Value.Show(v)));
+        shown.Line(Value.Show(FormActions.ImportData(@editor, Shown.File("fuzz/corpus/form_data/form-fields.fdf"))));
+        shown.Line(Shown.List(FormActions.ImportFile(@editor, FdfFile.Read(Shown.File("fuzz/corpus/form_data/whole.fdf"))).Filled, v => Value.Show(v)));
+        using var @files = HostResources.New(ResourceProvider.Of((p0) => { shown.Line(Value.Show(p0)); return (byte[]?)null; }));
+        shown.Line(Shown.List(FormActions.ImportFileWith(@editor, FdfFile.Read(Shown.File("fuzz/corpus/form_data/pages.fdf")), @files).Unplaced, v => Value.Show(v)));
+        shown.Line(Value.Show(FilePath.Parse("/C/folder/file.pdf")));
+        shown.Line(Shown.List(@doc.ActionsOf(new ObjRef(8u, (ushort)0)), v => Value.Show(v)));
+        var @chain = @doc.ActionChain(new PdfObject.Dict(Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 83 }, new PdfObject.Name(new byte[] { 78, 97, 109, 101, 100 })), (new byte[] { 78 }, new PdfObject.Name(new byte[] { 78, 101, 120, 116, 80, 97, 103, 101 })) })));
+        shown.Line(Shown.Bytes(@chain[0].GetSubtype()));
+        shown.Line(Shown.Bytes(Shown.GivenSaved(@editor)));
+        using var @table = FormTable.FromCsv("name,notes,agree\u000aAda,one,On\u000aGrace,\"two, and more\",\u000a");
+        shown.Line(Shown.List(@table.Columns(), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@table.Row(1UL), v => Value.Show(v)));
+        shown.Line(Shown.List(FormBatch.FillEach(@doc, @table), v => Shown.Result(v, v => Value.Show(v), v => Value.Show(v))));
+        var @filled = FormBatch.Fill(@doc, @table.Row(0UL)!);
+        shown.Line(Shown.Text(@filled.Name));
+        shown.Line(Shown.Bytes(Shown.GivenSaved(@filled.Editor)));
+        var @joined = FormBatch.Join(new Filled[] { FormBatch.Fill(@doc, @table.Row(0UL)!), FormBatch.Fill(@doc, @table.Row(1UL)!) }, MergeOptions.Default);
+        {
+            var once = @joined.Copies[1].Pages();
+            shown.Line(Shown.Parts(Shown.Uint(once.Item1), Shown.Uint(once.Item2)));
+        }
+        shown.Line(Shown.Text(@joined.Copies[1].FieldName("name")));
+        shown.Line(Shown.Bytes(Shown.GivenSaved(@joined.Editor)));
+        shown.Fails(() => { _ = FormBatch.Fill(@doc, (FormDataValue.Default with { Fields = new FieldData[] { new FieldData("nowhere", new FieldValue.Text("x")) } })); }, e => Value.Show(((FillRejection)e)));
+        var @file = FdfFile.Read(Shown.File("fuzz/corpus/form_data/form-fields.fdf"));
+        shown.Line(Value.Show(FormBatch.FillFile(@doc, @file).Item2));
+        shown.Line(Shown.List(FormBatch.FillFileWith(@doc, @file, @files).Item2.Filled, v => Value.Show(v)));
+        shown.Line(Shown.List(FormBatch.Choices(@doc, @doc.FormFields()[1]), v => Value.Show(v)));
+        shown.Line(Shown.Text(FormBatch.Export(@doc, ExportFormat.Json)));
+        shown.Line(Value.Show(FormBatch.Import("name,type,value\u000aname,text,Ada\u000a", ExportFormatCalls.Of("name,type,value\u000a"))));
+        shown.Fails(() => { _ = FormBatch.Import("name,notes\u000aAda,b\u000a", ExportFormat.Csv); }, e => Value.Show(((FormBatchImportError)e)));
+        shown.Fails(() => { _ = FormTable.FromJson("[{\"a\": ]"); }, e => Value.Show(((FormBatchImportError)e)));
+        shown.Line(Shown.List(FormBatch.FieldsFromJson("{\"format\": \"tinker-pdf/form\", \"version\": 1, \"fields\": [{\"name\": \"a\", \"type\": \"signature\", \"page\": 0, \"rect\": [0, 0, 9, 9]}]}"), v => Value.Show(v)));
+        using var @empty = FormTable.Default();
+        shown.Line(Shown.Bool(@empty.Push(FormDataValue.FromFields(@doc.FormFields()))));
+        shown.Line(Shown.Bool(@empty.PushCopy(@doc)));
+        shown.Line(Shown.Text(@empty.ToCsv()));
+        shown.Line(Shown.Bool(@empty.IsEmpty()));
+        shown.Line(Shown.Uint(@empty.Len()));
+        shown.Tries(() => { var v = @empty.ToJson(); return Shown.Text(v); }, e => Value.Show(((ExportError)e)));
+        _ = JoinedCopy.Default();
+        shown.Line(Shown.Object(989));
+        shown.Line(Shown.Uint(FormBatch.FormFormatVersion));
+    }
+
+    private static void RunReviewScript(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/annotations.pdf"));
+        var @said = ReviewModule.Of(@doc);
+        shown.Line(Value.Show(@said));
+        shown.Line(Shown.List(@said.Threads(), v => Shown.List(v, v => Value.Show(v))));
+        shown.Line(Shown.OptionValue(@said.Find(new ObjRef(15u, (ushort)0)), v => Shown.Uint(v)));
+        var @first = @said.Comments[0];
+        shown.Line(Shown.Option(@first.Author(), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@first.Date(), v => Value.Show(v)));
+        using var @editor = Shown.GivenEdit(@doc);
+        var @date = new Date(2026, (byte)5, (byte)4, (byte)3, (byte)2, (byte)1, 0);
+        var @state = ReviewModule.SetState(@editor, new ObjRef(12u, (ushort)0), "Cyd", State.Accepted, @date);
+        shown.Line(Value.Show(@state));
+        shown.Fails(() => { _ = ReviewModule.SetState(@editor, new ObjRef(1u, (ushort)0), "Cyd", State.Accepted, @date); }, e => Value.Show(((AnnotateError)e)));
+        var @now = ReviewModule.Over(@editor);
+        shown.Line(Shown.List(@now.Comments[1].States(), v => Value.Show(v)));
+        shown.Line(Shown.Arm(1162, (int)@now.Comments[1].State(StateModel.Review)));
+        shown.Line(Shown.Arm(1162, (int)@now.Comments[1].StateOf("Cyd", StateModel.Review)));
+        shown.Line(Shown.Bool(@now.Comments[1].IsIn(State.Accepted)));
+        var @filter = (ReviewFilter.Default with { Authors = new string[] { "Ada" } });
+        shown.Line(Shown.Bool(@filter.Admits(@first)));
+        shown.Line(Shown.List(@now.Select(@filter, new SortBy[] { SortBy.DescendingValue(new SortKey.Date()), SortBy.Ascending(new SortKey.Author()) }), v => Shown.Uint(v)));
+        shown.Line(Shown.List(@now.Replies(1UL), v => Value.Show(v)));
+        shown.Line(Shown.Option(ReviewModule.OverPage(@editor, 9u), v => Value.Show(v)));
+        shown.Line(Value.Show(ReviewModule.OfPage(@doc.Page(1u)!)));
+        var @style = TextStyle.New(TextFont.New(Shown.File("crates/tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf")), 9.0);
+        shown.Line(Value.Show(Summary.New(@style).Insert(@editor, 2u)));
+        shown.Fails(() => { _ = Summary.New(@style).Insert(@editor, 99u); }, e => Value.Show(((SummaryError)e)));
+        var @sent = FormDataModule.ExportAnnotations(@editor, new AnnotationExport(new (uint, IReadOnlyList<ulong>)[] { (0u, new ulong[] { 1UL, 2UL, 4UL }) }, (uint?)null));
+        using var @data = @sent.Data;
+        shown.Line(Shown.List(@data.Annotations(), v => Value.Show(v)));
+        var @file = @data.ToFdf();
+        using var @taken = Shown.GivenEdit(Shown.GivenOpen(Shown.File("testdata/simple-text.pdf")));
+        shown.Line(Shown.List(FormDataModule.ImportAnnotations(@taken, FormDataModule.ReadFdfAnnotations(@file), (AnnotationImport.Default with { Pages = new (uint, uint)[] { (0u, 0u) } })), v => Value.Show(v)));
+        shown.Line(Shown.List(FormDataModule.ReadFdfAnnotations(Shown.File("fuzz/corpus/form_data/annots-each-kind.fdf")).Annotations(), v => Value.Show(v)));
+        shown.Fails(() => { _ = FormDataModule.ReadFdfAnnotationsWithPassword(Shown.File("fuzz/corpus/form_data/encrypted.fdf"), "no"); }, e => Value.Show(((FormDataError)e)));
+        shown.Line(Shown.Bytes(@data.ToFdfWith((FormDataValue.Default with { Fields = new FieldData[] { new FieldData("a", new FieldValue.Text("b")) } }))));
+        @data.RemoveActions();
+        shown.Line(Shown.Bytes(Shown.GivenSaved(@taken)));
+        using var @old = Shown.GivenEdit(Shown.GivenOpen(Shown.File("testdata/versions/lease-1.pdf")));
+        shown.Line(Value.Show(Annotate.Add(@old, 0u, (Annotation.Highlight(new IReadOnlyList<double>[] { new double[] { 60.0, 700.0, 300.0, 700.0, 60.0, 600.0, 300.0, 600.0 } }) with { Contents = "Is this so?" }))));
+        using var @new = Shown.GivenEdit(Shown.GivenOpen(Shown.File("testdata/versions/lease-2.pdf")));
+        shown.Line(Value.Show(ReviewModule.Migrate(Shown.GivenOpen(Shown.GivenSaved(@old)), @new)));
+        shown.Line(Shown.Bytes(Shown.GivenSaved(@new)));
+        shown.Line(Shown.Bool(@data.IsEmpty()));
+        shown.Line(Shown.Uint(@data.Len()));
+        shown.Line(Shown.List(@data.Refused(), v => Value.Show(v)));
+        foreach (var @one in new Comment[] { new Comment(1u, 2UL, new Annotation(new ObjRef(6u, (ushort)7), new AnnotationKind.Text(), (9.75, 10.75, 11.75, 12.75), new Turned(15.75, (17.75, 18.75, 19.75, 20.75)), "t23\u00e9", "t25\u00e9", "t27\u00e9", new Date(-30, (byte)31, (byte)32, (byte)33, (byte)34, (byte)35, (int?)null), AnnotationFlags.FromRaw(-38L), new ObjRef(41u, (ushort)42), new ObjRef(45u, (ushort)46), true, new AnnotationAppearance[] { new AnnotationAppearance(AppearanceKind.Normal, (string?)null, new ObjRef(53u, (ushort)54)), new AnnotationAppearance(AppearanceKind.Normal, (string?)null, new ObjRef(59u, (ushort)60)) }, "t62\u00e9", "t64\u00e9", new double[] { 66.75, 67.75 }, new Border(70.75, "t72\u00e9", new double[] {  }, ((double, double)?)null), 75.75, 77.75, "t80\u00e9", new Linked.Object(new ObjRef(84u, (ushort)85)), "t87\u00e9", new Linked[] { new Linked.Object(new ObjRef(91u, (ushort)92)), new Linked.Object(new ObjRef(95u, (ushort)96)) }, -98L, new RichText.Text("t101\u00e9"), "t103\u00e9", "t105\u00e9", new Date(-108, (byte)109, (byte)110, (byte)111, (byte)112, (byte)113, (int?)null), new ObjRef(117u, (ushort)118), "t120\u00e9", "t122\u00e9", new Linked.Object(new ObjRef(126u, (ushort)127)), new AnnotationPayload.None(), true), 131UL, 132UL, new Subordinate[] { new Subordinate(135UL, new Annotation((ObjRef?)null, new AnnotationKind.Text(), (139.75, 140.75, 141.75, 142.75), (Turned?)null, (string?)null, (string?)null, (string?)null, (Date?)null, AnnotationFlags.FromRaw(-150L), (ObjRef?)null, (ObjRef?)null, true, new AnnotationAppearance[] {  }, (string?)null, (string?)null, (IReadOnlyList<double>?)null, (Border?)null, (double?)null, (double?)null, (string?)null, (Linked?)null, (string?)null, new Linked[] {  }, (long?)null, (RichText?)null, (string?)null, (string?)null, (Date?)null, (ObjRef?)null, (string?)null, (string?)null, (Linked?)null, new AnnotationPayload.None(), true)), new Subordinate(177UL, new Annotation((ObjRef?)null, new AnnotationKind.Text(), (181.75, 182.75, 183.75, 184.75), (Turned?)null, (string?)null, (string?)null, (string?)null, (Date?)null, AnnotationFlags.FromRaw(-192L), (ObjRef?)null, (ObjRef?)null, true, new AnnotationAppearance[] {  }, (string?)null, (string?)null, (IReadOnlyList<double>?)null, (Border?)null, (double?)null, (double?)null, (string?)null, (Linked?)null, (string?)null, new Linked[] {  }, (long?)null, (RichText?)null, (string?)null, (string?)null, (Date?)null, (ObjRef?)null, (string?)null, (string?)null, (Linked?)null, new AnnotationPayload.None(), true)) }, new StateChange[] { new StateChange((string?)null, State.Unmarked, (Date?)null, true, 224UL, (ObjRef?)null), new StateChange("t228\u00e9", State.Unmarked, new Date(-232, (byte)33, (byte)34, (byte)35, (byte)36, (byte)37, (int?)null), true, 240UL, new ObjRef(243u, (ushort)244)) }), new Comment(245u, 246UL, new Annotation((ObjRef?)null, new AnnotationKind.Link(), (250.75, 251.75, 252.75, 253.75), (Turned?)null, (string?)null, (string?)null, (string?)null, (Date?)null, AnnotationFlags.FromRaw(-261L), (ObjRef?)null, (ObjRef?)null, false, new AnnotationAppearance[] { new AnnotationAppearance(AppearanceKind.Normal, (string?)null, new ObjRef(270u, (ushort)271)), new AnnotationAppearance(AppearanceKind.Normal, (string?)null, new ObjRef(276u, (ushort)277)) }, (string?)null, (string?)null, (IReadOnlyList<double>?)null, (Border?)null, (double?)null, (double?)null, (string?)null, (Linked?)null, (string?)null, new Linked[] { new Linked.Object(new ObjRef(290u, (ushort)291)), new Linked.Object(new ObjRef(294u, (ushort)295)) }, (long?)null, (RichText?)null, (string?)null, (string?)null, (Date?)null, (ObjRef?)null, (string?)null, (string?)null, (Linked?)null, new AnnotationPayload.Text(false, "t307\u00e9", (string?)null, (string?)null), false), (ulong?)null, 312UL, new Subordinate[] { new Subordinate(315UL, new Annotation((ObjRef?)null, new AnnotationKind.Text(), (319.75, 320.75, 321.75, 322.75), (Turned?)null, (string?)null, (string?)null, (string?)null, (Date?)null, AnnotationFlags.FromRaw(-330L), (ObjRef?)null, (ObjRef?)null, true, new AnnotationAppearance[] {  }, (string?)null, (string?)null, (IReadOnlyList<double>?)null, (Border?)null, (double?)null, (double?)null, (string?)null, (Linked?)null, (string?)null, new Linked[] {  }, (long?)null, (RichText?)null, (string?)null, (string?)null, (Date?)null, (ObjRef?)null, (string?)null, (string?)null, (Linked?)null, new AnnotationPayload.None(), true)), new Subordinate(357UL, new Annotation((ObjRef?)null, new AnnotationKind.Text(), (361.75, 362.75, 363.75, 364.75), (Turned?)null, (string?)null, (string?)null, (string?)null, (Date?)null, AnnotationFlags.FromRaw(-372L), (ObjRef?)null, (ObjRef?)null, true, new AnnotationAppearance[] {  }, (string?)null, (string?)null, (IReadOnlyList<double>?)null, (Border?)null, (double?)null, (double?)null, (string?)null, (Linked?)null, (string?)null, new Linked[] {  }, (long?)null, (RichText?)null, (string?)null, (string?)null, (Date?)null, (ObjRef?)null, (string?)null, (string?)null, (Linked?)null, new AnnotationPayload.None(), true)) }, new StateChange[] { new StateChange("t401\u00e9", State.Unmarked, new Date(-405, (byte)6, (byte)7, (byte)8, (byte)9, (byte)10, (int?)null), false, 413UL, new ObjRef(416u, (ushort)417)), new StateChange((string?)null, State.Unmarked, (Date?)null, false, 423UL, (ObjRef?)null) }) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(Comment.New(425u, 426UL, new Annotation((ObjRef?)null, new AnnotationKind.Link(), (430.75, 431.75, 432.75, 433.75), (Turned?)null, (string?)null, (string?)null, (string?)null, (Date?)null, AnnotationFlags.FromRaw(-441L), (ObjRef?)null, (ObjRef?)null, false, new AnnotationAppearance[] { new AnnotationAppearance(AppearanceKind.Normal, (string?)null, new ObjRef(450u, (ushort)451)), new AnnotationAppearance(AppearanceKind.Normal, (string?)null, new ObjRef(456u, (ushort)457)) }, (string?)null, (string?)null, (IReadOnlyList<double>?)null, (Border?)null, (double?)null, (double?)null, (string?)null, (Linked?)null, (string?)null, new Linked[] { new Linked.Object(new ObjRef(470u, (ushort)471)), new Linked.Object(new ObjRef(474u, (ushort)475)) }, (long?)null, (RichText?)null, (string?)null, (string?)null, (Date?)null, (ObjRef?)null, (string?)null, (string?)null, (Linked?)null, new AnnotationPayload.Text(false, "t487\u00e9", (string?)null, (string?)null), false))));
+        foreach (var @one in new State[] { State.Unmarked, State.Marked, State.None, State.Accepted, State.Rejected, State.Cancelled, State.Completed })
+        {
+            shown.Line(Shown.Arm(1162, (int)@one));
+            shown.Line(Shown.Arm(1164, (int)@one.Model()));
+            shown.Line(Shown.Text(@one.Name()));
+        }
+        shown.Line(Shown.List(StateCalls.All(), v => Shown.Arm(1162, (int)v)));
+        shown.Line(Shown.OptionValue(StateCalls.FromEntries((string?)null, (string?)null), v => Shown.Arm(1162, (int)v)));
+        foreach (var @one in new StateChange[] { new StateChange("t2\u00e9", State.Unmarked, new Date(-6, (byte)7, (byte)8, (byte)9, (byte)10, (byte)11, (int?)null), true, 14UL, new ObjRef(17u, (ushort)18)), new StateChange((string?)null, State.Marked, (Date?)null, false, 23UL, (ObjRef?)null) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(StateChange.New(State.Marked, 26UL)));
+        foreach (var @one in new StateModel[] { StateModel.Marked, StateModel.Review })
+        {
+            shown.Line(Shown.Arm(1164, (int)@one));
+            shown.Line(Shown.Arm(1162, (int)@one.DefaultState()));
+            shown.Line(Shown.Text(@one.Name()));
+        }
+        foreach (var @one in new Subordinate[] { new Subordinate(1UL, new Annotation(new ObjRef(5u, (ushort)6), new AnnotationKind.Text(), (8.75, 9.75, 10.75, 11.75), new Turned(14.75, (16.75, 17.75, 18.75, 19.75)), "t22\u00e9", "t24\u00e9", "t26\u00e9", new Date(-29, (byte)30, (byte)31, (byte)32, (byte)33, (byte)34, (int?)null), AnnotationFlags.FromRaw(-37L), new ObjRef(40u, (ushort)41), new ObjRef(44u, (ushort)45), false, new AnnotationAppearance[] { new AnnotationAppearance(AppearanceKind.Normal, (string?)null, new ObjRef(52u, (ushort)53)), new AnnotationAppearance(AppearanceKind.Normal, (string?)null, new ObjRef(58u, (ushort)59)) }, "t61\u00e9", "t63\u00e9", new double[] { 65.75, 66.75 }, new Border(69.75, "t71\u00e9", new double[] {  }, ((double, double)?)null), 74.75, 76.75, "t79\u00e9", new Linked.Object(new ObjRef(83u, (ushort)84)), "t86\u00e9", new Linked[] { new Linked.Object(new ObjRef(90u, (ushort)91)), new Linked.Object(new ObjRef(94u, (ushort)95)) }, -97L, new RichText.Text("t100\u00e9"), "t102\u00e9", "t104\u00e9", new Date(-107, (byte)108, (byte)109, (byte)110, (byte)111, (byte)112, (int?)null), new ObjRef(116u, (ushort)117), "t119\u00e9", "t121\u00e9", new Linked.Object(new ObjRef(125u, (ushort)126)), new AnnotationPayload.None(), false)), new Subordinate(129UL, new Annotation((ObjRef?)null, new AnnotationKind.Link(), (133.75, 134.75, 135.75, 136.75), (Turned?)null, (string?)null, (string?)null, (string?)null, (Date?)null, AnnotationFlags.FromRaw(-144L), (ObjRef?)null, (ObjRef?)null, true, new AnnotationAppearance[] { new AnnotationAppearance(AppearanceKind.Normal, (string?)null, new ObjRef(153u, (ushort)154)), new AnnotationAppearance(AppearanceKind.Normal, (string?)null, new ObjRef(159u, (ushort)160)) }, (string?)null, (string?)null, (IReadOnlyList<double>?)null, (Border?)null, (double?)null, (double?)null, (string?)null, (Linked?)null, (string?)null, new Linked[] { new Linked.Object(new ObjRef(173u, (ushort)174)), new Linked.Object(new ObjRef(177u, (ushort)178)) }, (long?)null, (RichText?)null, (string?)null, (string?)null, (Date?)null, (ObjRef?)null, (string?)null, (string?)null, (Linked?)null, new AnnotationPayload.Text(true, "t190\u00e9", (string?)null, (string?)null), true)) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(Subordinate.New(194UL, new Annotation((ObjRef?)null, new AnnotationKind.Link(), (198.75, 199.75, 200.75, 201.75), (Turned?)null, (string?)null, (string?)null, (string?)null, (Date?)null, AnnotationFlags.FromRaw(-209L), (ObjRef?)null, (ObjRef?)null, false, new AnnotationAppearance[] { new AnnotationAppearance(AppearanceKind.Normal, (string?)null, new ObjRef(218u, (ushort)219)), new AnnotationAppearance(AppearanceKind.Normal, (string?)null, new ObjRef(224u, (ushort)225)) }, (string?)null, (string?)null, (IReadOnlyList<double>?)null, (Border?)null, (double?)null, (double?)null, (string?)null, (Linked?)null, (string?)null, new Linked[] { new Linked.Object(new ObjRef(238u, (ushort)239)), new Linked.Object(new ObjRef(242u, (ushort)243)) }, (long?)null, (RichText?)null, (string?)null, (string?)null, (Date?)null, (ObjRef?)null, (string?)null, (string?)null, (Linked?)null, new AnnotationPayload.Text(false, "t255\u00e9", (string?)null, (string?)null), false))));
+        shown.Line(Shown.Bytes(Shown.GivenSaved(@editor)));
+    }
+
+    private static void RunSpellingScript(Shown shown)
+    {
+        using var @builder = Shown.GivenBuild();
+        shown.Line(Shown.Uint(@builder.AddContentTextWith(new byte[] { 37, 64, 109, 101, 100, 105, 97, 32, 48, 32, 48, 32, 50, 48, 48, 32, 49, 48, 48, 10, 37, 64, 112, 97, 103, 101, 10, 37, 64, 102, 111, 110, 116, 32, 47, 70, 32, 47, 72, 101, 108, 118, 101, 116, 105, 99, 97, 10, 66, 84, 32, 47, 70, 32, 49, 50, 32, 84, 102, 32, 49, 48, 32, 53, 48, 32, 84, 100, 32, 40, 84, 111, 119, 32, 119, 111, 114, 100, 115, 41, 32, 84, 106, 32, 69, 84, 10 }, new (string, byte[])[] {  })));
+        using var @editor = Shown.GivenEdit(Shown.GivenOpen(Shown.GivenFinish(@builder)));
+        _ = @editor.SetLanguage("en");
+        shown.Line(Value.Show(Annotate.Add(@editor, 0u, Annotation.Text((10.0, 10.0, 30.0, 30.0), "Wrods here"))));
+        using var @doc = Shown.GivenOpen(Shown.GivenSaved(@editor));
+        using var @page = @doc.Page(0u)!;
+        shown.Line(Shown.List(SpellingModule.Misspelled("It's tow words", "en-GB", (p0, p1) => { shown.Line(Shown.Text(p0)); shown.Line(Shown.Option(p1, v => Shown.Text(v))); return false; }), v => Shown.Parts(Shown.Uint(v.Item1), Shown.Uint(v.Item2))));
+        shown.Line(Shown.List(SpellingModule.Misspelled("all known", (string?)null, (p0, p1) => { shown.Line(Shown.Text(p0)); shown.Line(Shown.Option(p1, v => Shown.Text(v))); return true; }), v => Shown.Parts(Shown.Uint(v.Item1), Shown.Uint(v.Item2))));
+        shown.Line(Value.Show(SpellingModule.Of(@doc, (p0, p1) => { shown.Line(Shown.Text(p0)); shown.Line(Shown.Option(p1, v => Shown.Text(v))); return false; })));
+        shown.Line(Shown.List(SpellingModule.OfPage(@page, (p0, p1) => { shown.Line(Shown.Text(p0)); shown.Line(Shown.Option(p1, v => Shown.Text(v))); return false; }).Texts, v => Value.Show(v)));
+        shown.Line(Shown.OptionValue(SpellingModule.Over(@editor, (p0, p1) => { shown.Line(Shown.Text(p0)); shown.Line(Shown.Option(p1, v => Shown.Text(v))); return false; }).Unread, v => Shown.Uint(v)));
+        shown.Line(Shown.Option(SpellingModule.OverPage(@editor, 0u, (p0, p1) => { shown.Line(Shown.Text(p0)); shown.Line(Shown.Option(p1, v => Shown.Text(v))); return false; }), v => Value.Show(v)));
+        using var @rich = RichTextTree.Read("<body xmlns=\"http://www.w3.org/1999/xhtml\"><p style=\"color: #f00; font-weight: bold; no-property: 1\">Red<span style=\"font-size: 20pt\"> and large</span></p></body>", "font: 12pt Helvetica");
+        using var @root = @rich.Root();
+        using var @paragraph = @rich.Children(@root)[0];
+        shown.Line(Shown.Option(@rich.Name(@paragraph), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@rich.Attribute(@paragraph, "style"), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@rich.Style(@paragraph), v => Value.Show(v)));
+        shown.Line(Shown.Option(@rich.Text(@rich.Children(@paragraph)[0]), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@rich.Parent(@paragraph), v => Shown.Object(1170)));
+        shown.Line(Shown.List(@rich.Warnings(), v => Value.Show(v)));
+        shown.Tries(() => { var v = RichTextTree.Read("no markup", (string?)null); return Shown.Object(1172); }, e => Shown.Arm(1169, (int)((RichTextError)e)));
+    }
+
+    private static void RunMediaScript(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(new byte[] { 37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 47, 80, 97, 103, 101, 115, 32, 50, 32, 48, 32, 82, 47, 78, 97, 109, 101, 115, 60, 60, 47, 82, 101, 110, 100, 105, 116, 105, 111, 110, 115, 60, 60, 47, 78, 97, 109, 101, 115, 91, 40, 67, 104, 111, 105, 99, 101, 41, 32, 54, 32, 48, 32, 82, 93, 62, 62, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 50, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 115, 47, 75, 105, 100, 115, 91, 51, 32, 48, 32, 82, 93, 47, 67, 111, 117, 110, 116, 32, 49, 47, 77, 101, 100, 105, 97, 66, 111, 120, 91, 48, 32, 48, 32, 52, 48, 48, 32, 51, 48, 48, 93, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 51, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 47, 80, 97, 114, 101, 110, 116, 32, 50, 32, 48, 32, 82, 47, 65, 110, 110, 111, 116, 115, 91, 52, 32, 48, 32, 82, 32, 53, 32, 48, 32, 82, 32, 49, 49, 32, 48, 32, 82, 32, 49, 51, 32, 48, 32, 82, 93, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 52, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 65, 110, 110, 111, 116, 47, 83, 117, 98, 116, 121, 112, 101, 47, 83, 99, 114, 101, 101, 110, 47, 82, 101, 99, 116, 91, 50, 48, 32, 51, 48, 32, 49, 56, 48, 32, 49, 52, 48, 93, 47, 84, 40, 84, 114, 97, 105, 108, 101, 114, 41, 47, 65, 60, 60, 47, 83, 47, 82, 101, 110, 100, 105, 116, 105, 111, 110, 47, 79, 80, 32, 48, 47, 65, 78, 32, 52, 32, 48, 32, 82, 47, 82, 32, 54, 32, 48, 32, 82, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 53, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 65, 110, 110, 111, 116, 47, 83, 117, 98, 116, 121, 112, 101, 47, 77, 111, 118, 105, 101, 47, 82, 101, 99, 116, 91, 49, 48, 32, 50, 48, 32, 49, 55, 48, 32, 49, 52, 48, 93, 47, 84, 40, 72, 97, 114, 98, 111, 117, 114, 41, 47, 77, 111, 118, 105, 101, 60, 60, 47, 70, 40, 104, 97, 114, 98, 111, 117, 114, 46, 109, 111, 118, 41, 47, 65, 115, 112, 101, 99, 116, 91, 49, 54, 48, 32, 49, 50, 48, 93, 47, 82, 111, 116, 97, 116, 101, 32, 57, 48, 47, 80, 111, 115, 116, 101, 114, 32, 116, 114, 117, 101, 62, 62, 47, 65, 60, 60, 47, 86, 111, 108, 117, 109, 101, 32, 48, 46, 53, 47, 77, 111, 100, 101, 47, 82, 101, 112, 101, 97, 116, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 54, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 82, 101, 110, 100, 105, 116, 105, 111, 110, 47, 83, 47, 83, 82, 47, 78, 40, 67, 104, 111, 105, 99, 101, 41, 47, 82, 91, 55, 32, 48, 32, 82, 32, 56, 32, 48, 32, 82, 93, 47, 77, 72, 60, 60, 47, 67, 60, 60, 47, 76, 91, 40, 101, 110, 41, 93, 62, 62, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 55, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 83, 47, 77, 82, 47, 78, 40, 76, 97, 114, 103, 101, 41, 47, 67, 32, 57, 32, 48, 32, 82, 47, 80, 60, 60, 47, 77, 72, 60, 60, 47, 86, 32, 56, 48, 47, 67, 32, 116, 114, 117, 101, 62, 62, 47, 66, 69, 60, 60, 47, 70, 32, 50, 47, 82, 67, 32, 50, 46, 53, 62, 62, 62, 62, 47, 83, 80, 60, 60, 47, 77, 72, 60, 60, 47, 87, 32, 48, 47, 70, 60, 60, 47, 68, 91, 51, 50, 48, 32, 50, 48, 48, 93, 47, 80, 32, 56, 62, 62, 62, 62, 47, 66, 69, 60, 60, 47, 66, 91, 48, 46, 50, 53, 32, 48, 46, 53, 32, 49, 93, 47, 79, 32, 48, 46, 55, 53, 62, 62, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 56, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 83, 47, 77, 82, 47, 78, 40, 83, 109, 97, 108, 108, 41, 47, 67, 32, 57, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 57, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 83, 47, 77, 67, 68, 47, 78, 40, 70, 105, 108, 109, 41, 47, 67, 84, 40, 118, 105, 100, 101, 111, 47, 109, 112, 52, 41, 47, 68, 32, 49, 48, 32, 48, 32, 82, 47, 65, 108, 116, 91, 40, 101, 110, 41, 40, 65, 32, 102, 105, 108, 109, 41, 93, 47, 80, 76, 60, 60, 47, 78, 85, 91, 60, 60, 47, 80, 73, 68, 60, 60, 47, 85, 40, 118, 110, 100, 46, 97, 100, 111, 98, 101, 46, 115, 119, 110, 97, 109, 101, 58, 66, 97, 100, 41, 47, 76, 91, 50, 93, 47, 72, 91, 52, 93, 62, 62, 62, 62, 93, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 49, 48, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 70, 105, 108, 101, 115, 112, 101, 99, 47, 70, 40, 102, 105, 108, 109, 46, 109, 112, 52, 41, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 49, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 65, 110, 110, 111, 116, 47, 83, 117, 98, 116, 121, 112, 101, 47, 83, 111, 117, 110, 100, 47, 82, 101, 99, 116, 91, 48, 32, 48, 32, 50, 48, 32, 50, 48, 93, 47, 83, 111, 117, 110, 100, 32, 49, 50, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 49, 50, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 83, 111, 117, 110, 100, 47, 82, 32, 56, 48, 48, 48, 47, 66, 32, 49, 54, 47, 69, 47, 83, 105, 103, 110, 101, 100, 47, 76, 101, 110, 103, 116, 104, 32, 52, 62, 62, 10, 115, 116, 114, 101, 97, 109, 10, 18, 52, 254, 220, 10, 101, 110, 100, 115, 116, 114, 101, 97, 109, 32, 101, 110, 100, 111, 98, 106, 10, 49, 51, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 65, 110, 110, 111, 116, 47, 83, 117, 98, 116, 121, 112, 101, 47, 82, 105, 99, 104, 77, 101, 100, 105, 97, 47, 82, 101, 99, 116, 91, 50, 48, 48, 32, 50, 48, 32, 51, 56, 48, 32, 49, 52, 48, 93, 47, 82, 105, 99, 104, 77, 101, 100, 105, 97, 67, 111, 110, 116, 101, 110, 116, 60, 60, 47, 65, 115, 115, 101, 116, 115, 60, 60, 47, 78, 97, 109, 101, 115, 91, 40, 98, 101, 108, 108, 46, 119, 97, 118, 41, 32, 49, 52, 32, 48, 32, 82, 93, 62, 62, 47, 67, 111, 110, 102, 105, 103, 117, 114, 97, 116, 105, 111, 110, 115, 91, 60, 60, 47, 83, 117, 98, 116, 121, 112, 101, 47, 83, 111, 117, 110, 100, 47, 78, 97, 109, 101, 40, 66, 101, 108, 108, 41, 47, 73, 110, 115, 116, 97, 110, 99, 101, 115, 91, 60, 60, 47, 83, 117, 98, 116, 121, 112, 101, 47, 83, 111, 117, 110, 100, 47, 65, 115, 115, 101, 116, 32, 49, 52, 32, 48, 32, 82, 62, 62, 93, 62, 62, 93, 47, 86, 105, 101, 119, 115, 91, 60, 60, 47, 84, 121, 112, 101, 47, 51, 68, 86, 105, 101, 119, 47, 88, 78, 40, 66, 111, 119, 41, 62, 62, 93, 62, 62, 47, 82, 105, 99, 104, 77, 101, 100, 105, 97, 83, 101, 116, 116, 105, 110, 103, 115, 60, 60, 47, 65, 99, 116, 105, 118, 97, 116, 105, 111, 110, 60, 60, 47, 67, 111, 110, 100, 105, 116, 105, 111, 110, 47, 80, 86, 47, 80, 114, 101, 115, 101, 110, 116, 97, 116, 105, 111, 110, 60, 60, 47, 83, 116, 121, 108, 101, 47, 69, 109, 98, 101, 100, 100, 101, 100, 47, 84, 111, 111, 108, 98, 97, 114, 32, 116, 114, 117, 101, 62, 62, 62, 62, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 49, 52, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 70, 105, 108, 101, 115, 112, 101, 99, 47, 70, 40, 98, 101, 108, 108, 46, 119, 97, 118, 41, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 116, 114, 97, 105, 108, 101, 114, 32, 60, 60, 47, 82, 111, 111, 116, 32, 49, 32, 48, 32, 82, 47, 83, 105, 122, 101, 32, 49, 53, 62, 62, 10 });
+        using var @page = @doc.Page(0u)!;
+        shown.Line(Shown.List(@page.Media(), v => Value.Show(v)));
+        shown.Line(Shown.Option(@doc.Media(new ObjRef(5u, (ushort)0)), v => Value.Show(v)));
+        var @named = @doc.Renditions()[0].Rendition;
+        shown.Line(Value.Show(@named));
+        shown.Line(Shown.Option(@named.Choose((p0) => { shown.Line(Value.Show(p0)); return true; }), v => Value.Show(v)));
+        shown.Line(Shown.Option(@named.Choose((p0) => { shown.Line(Value.Show(p0)); return false; }), v => Value.Show(v)));
+        shown.Line(Shown.Option(@doc.Rendition(new PdfObject.Ref(new ObjRef(8u, (ushort)0))), v => Value.Show(v)));
+        var @player = new Software("Bad", new uint[] { 3u }, "linux");
+        shown.Line(Shown.Bool(@named.Choose((p0) => { shown.Line(Value.Show(p0)); return true; })!.Admits(@player, true)));
+        shown.Line(Shown.Bool(@named.Criteria.AdmitsLanguage("en-GB")));
+        var @sound = @doc.Sound(new ObjRef(12u, (ushort)0))!;
+        using var @samples = @sound.Samples(@doc);
+        using var @rich = @doc.RichMedia(new ObjRef(13u, (ushort)0))!;
+        shown.Line(Shown.Option(@rich.Configuration(), v => Value.Show(v)));
+        shown.Line(Shown.Option(@rich.View(), v => Value.Show(v)));
+        shown.Line(Shown.Uint(@samples.Bits()));
+        shown.Line(Shown.OptionValue(@samples.Next(), v => Shown.Int(v)));
+        shown.Line(Shown.OptionValue(@samples.Next(), v => Shown.Int(v)));
+        shown.Line(Shown.OptionValue(@samples.Next(), v => Shown.Int(v)));
+        shown.Line(Shown.Bytes(@sound.Wave(@doc)));
+        using var @files = ExternalFiles.New(ResourceProvider.Of((p0) => { shown.Line(Value.Show(p0)); return new byte[] { 82, 73, 70, 70 }; }));
+        shown.Fails(() => { _ = @sound.FileData(@doc, @files); }, e => Value.Show(((SoundError)e)));
+        shown.Line(Shown.Bool(new Criteria[] { new Criteria(false, false, false, false, -10L, new MinimumDepth(-13L, MediaMonitor.Document), new MinimumSize(new long[] { -18L, -19L }, MediaMonitor.Document), new SoftwareIdentifier[] { new SoftwareIdentifier((string?)null, new long[] { -25L, -26L }, true, new long[] { -29L, -30L }, true, new string[] { "t33\u00e9", "t34\u00e9" }), new SoftwareIdentifier("t37\u00e9", new long[] { -39L, -40L }, true, new long[] { -43L, -44L }, true, new string[] { "t47\u00e9", "t48\u00e9" }) }, ((byte)51, (byte)52), ((byte)55, (byte)56), new string[] { "t58\u00e9", "t59\u00e9" }), new Criteria((bool?)null, (bool?)null, (bool?)null, (bool?)null, (long?)null, (MinimumDepth?)null, (MinimumSize?)null, new SoftwareIdentifier[] { new SoftwareIdentifier("t70\u00e9", new long[] { -72L, -73L }, false, new long[] { -76L, -77L }, false, new string[] { "t80\u00e9", "t81\u00e9" }), new SoftwareIdentifier((string?)null, new long[] { -85L, -86L }, true, new long[] { -89L, -90L }, true, new string[] { "t93\u00e9", "t94\u00e9" }) }, ((byte, byte)?)null, ((byte, byte)?)null, new string[] { "t98\u00e9", "t99\u00e9" }) }[1].IsEmpty()));
+        shown.Line(Shown.Option(@rich.Content(), v => Value.Show(v)));
+        shown.Line(Shown.List(@rich.Assets(), v => Value.Show(v)));
+        shown.Line(Shown.List(@rich.Configurations(), v => Value.Show(v)));
+        shown.Line(Shown.List(@rich.Views(), v => Value.Show(v)));
+        shown.Line(Value.Show(@rich.Activation()));
+        shown.Line(Shown.Arm(730, (int)@rich.Deactivated()));
+        shown.Line(Shown.Option(@rich.Units(), v => Value.Show(v)));
+        foreach (var @one in new LanguageTexts[] { new LanguageTexts(new (string, string)[] { ("t3\u00e9", "t4\u00e9"), ("t6\u00e9", "t7\u00e9") }), new LanguageTexts(new (string, string)[] { ("t10\u00e9", "t11\u00e9"), ("t13\u00e9", "t14\u00e9") }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Option(@one.Text("t15\u00e9"), v => Shown.Text(v)));
+        }
+        foreach (var @one in new MinimumDepth[] { new MinimumDepth(-1L, MediaMonitor.Document), new MinimumDepth(-3L, MediaMonitor.LeastOfDocument) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(MinimumDepth.New(-5L, MediaMonitor.LeastOfDocument)));
+        foreach (var @one in new MinimumSize[] { new MinimumSize(new long[] { -2L, -3L }, MediaMonitor.Document), new MinimumSize(new long[] { -6L, -7L }, MediaMonitor.LeastOfDocument) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(MinimumSize.New(new long[] { -10L, -11L }, MediaMonitor.LeastOfDocument)));
+        foreach (var @one in new Rendition[] { new Rendition(new ObjRef(3u, (ushort)4), "t6\u00e9", new Criteria(true, true, true, true, -17L, new MinimumDepth(-20L, MediaMonitor.Document), new MinimumSize(new long[] { -25L, -26L }, MediaMonitor.Document), new SoftwareIdentifier[] { new SoftwareIdentifier((string?)null, new long[] {  }, false, new long[] {  }, false, new string[] {  }), new SoftwareIdentifier((string?)null, new long[] {  }, true, new long[] {  }, true, new string[] {  }) }, ((byte)45, (byte)46), ((byte)49, (byte)50), new string[] { "t52\u00e9", "t53\u00e9" }), new RenditionKind.Media(new MediaRendition((MediaClip?)null, new PlayParameters(new Players(new SoftwareIdentifier[] {  }, new SoftwareIdentifier[] {  }, new SoftwareIdentifier[] {  }), new AskedNumber(-63L, false), new AskedFlag(false, true), new AskedFit(MediaFit.Meet, false), new AskedDuration(new PlayDuration.Intrinsic(), true), new AskedFlag(true, false), new AskedTimes((double?)null, true)), new ScreenParameters(new AskedWindow(PlayWindow.Floating, true), (AskedColour?)null, new AskedPart(85.75, true), new AskedMonitor(MediaMonitor.Document, false), (FloatingWindow?)null))), new NonViable.Kind("t94\u00e9"), true), new Rendition((ObjRef?)null, (string?)null, new Criteria((bool?)null, (bool?)null, (bool?)null, (bool?)null, (long?)null, (MinimumDepth?)null, (MinimumSize?)null, new SoftwareIdentifier[] { new SoftwareIdentifier((string?)null, new long[] {  }, false, new long[] {  }, false, new string[] {  }), new SoftwareIdentifier((string?)null, new long[] {  }, true, new long[] {  }, true, new string[] {  }) }, ((byte, byte)?)null, ((byte, byte)?)null, new string[] { "t124\u00e9", "t125\u00e9" }), new RenditionKind.Selector(new Rendition[] { new Rendition((ObjRef?)null, (string?)null, new Criteria((bool?)null, (bool?)null, (bool?)null, (bool?)null, (long?)null, (MinimumDepth?)null, (MinimumSize?)null, new SoftwareIdentifier[] {  }, ((byte, byte)?)null, ((byte, byte)?)null, new string[] {  }), new RenditionKind.Media(new MediaRendition((MediaClip?)null, new PlayParameters(new Players(new SoftwareIdentifier[] {  }, new SoftwareIdentifier[] {  }, new SoftwareIdentifier[] {  }), new AskedNumber(-152L, true), new AskedFlag(true, false), new AskedFit(MediaFit.Meet, true), new AskedDuration(new PlayDuration.Intrinsic(), false), new AskedFlag(false, true), new AskedTimes((double?)null, false)), new ScreenParameters(new AskedWindow(PlayWindow.Floating, false), (AskedColour?)null, new AskedPart(174.75, false), new AskedMonitor(MediaMonitor.Document, true), (FloatingWindow?)null))), (NonViable?)null, false), new Rendition((ObjRef?)null, (string?)null, new Criteria((bool?)null, (bool?)null, (bool?)null, (bool?)null, (long?)null, (MinimumDepth?)null, (MinimumSize?)null, new SoftwareIdentifier[] {  }, ((byte, byte)?)null, ((byte, byte)?)null, new string[] {  }), new RenditionKind.Media(new MediaRendition((MediaClip?)null, new PlayParameters(new Players(new SoftwareIdentifier[] {  }, new SoftwareIdentifier[] {  }, new SoftwareIdentifier[] {  }), new AskedNumber(-207L, false), new AskedFlag(false, true), new AskedFit(MediaFit.Meet, false), new AskedDuration(new PlayDuration.Intrinsic(), true), new AskedFlag(true, false), new AskedTimes((double?)null, true)), new ScreenParameters(new AskedWindow(PlayWindow.Floating, true), (AskedColour?)null, new AskedPart(229.75, true), new AskedMonitor(MediaMonitor.Document, false), (FloatingWindow?)null))), (NonViable?)null, true) }), (NonViable?)null, true) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(Rendition.New(new RenditionKind.Selector(new Rendition[] { new Rendition((ObjRef?)null, (string?)null, new Criteria((bool?)null, (bool?)null, (bool?)null, (bool?)null, (long?)null, (MinimumDepth?)null, (MinimumSize?)null, new SoftwareIdentifier[] {  }, ((byte, byte)?)null, ((byte, byte)?)null, new string[] {  }), new RenditionKind.Media(new MediaRendition((MediaClip?)null, new PlayParameters(new Players(new SoftwareIdentifier[] {  }, new SoftwareIdentifier[] {  }, new SoftwareIdentifier[] {  }), new AskedNumber(-266L, true), new AskedFlag(true, false), new AskedFit(MediaFit.Meet, true), new AskedDuration(new PlayDuration.Intrinsic(), false), new AskedFlag(false, true), new AskedTimes((double?)null, false)), new ScreenParameters(new AskedWindow(PlayWindow.Floating, false), (AskedColour?)null, new AskedPart(288.75, false), new AskedMonitor(MediaMonitor.Document, true), (FloatingWindow?)null))), (NonViable?)null, false), new Rendition((ObjRef?)null, (string?)null, new Criteria((bool?)null, (bool?)null, (bool?)null, (bool?)null, (long?)null, (MinimumDepth?)null, (MinimumSize?)null, new SoftwareIdentifier[] {  }, ((byte, byte)?)null, ((byte, byte)?)null, new string[] {  }), new RenditionKind.Media(new MediaRendition((MediaClip?)null, new PlayParameters(new Players(new SoftwareIdentifier[] {  }, new SoftwareIdentifier[] {  }, new SoftwareIdentifier[] {  }), new AskedNumber(-321L, false), new AskedFlag(false, true), new AskedFit(MediaFit.Meet, false), new AskedDuration(new PlayDuration.Intrinsic(), true), new AskedFlag(true, false), new AskedTimes((double?)null, true)), new ScreenParameters(new AskedWindow(PlayWindow.Floating, true), (AskedColour?)null, new AskedPart(343.75, true), new AskedMonitor(MediaMonitor.Document, false), (FloatingWindow?)null))), (NonViable?)null, true) }))));
+        foreach (var @one in new SoftwareIdentifier[] { new SoftwareIdentifier("t2\u00e9", new long[] { -4L, -5L }, false, new long[] { -8L, -9L }, false, new string[] { "t12\u00e9", "t13\u00e9" }), new SoftwareIdentifier((string?)null, new long[] { -16L, -17L }, false, new long[] { -20L, -21L }, false, new string[] { "t24\u00e9", "t25\u00e9" }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.Matches(new Software("t27\u00e9", new uint[] { 29u, 30u }, "t31\u00e9"))));
+            shown.Line(Shown.Option(@one.Name(), v => Shown.Text(v)));
+        }
+        foreach (var @one in new Sound[] { new Sound(new ObjRef(2u, (ushort)3), new MediaFile((ObjRef?)null, (string?)null, (string?)null, (ObjRef?)null, (NamedFile?)null), 11.75, -13L, -14L, new SoundEncoding.Raw(), "t17\u00e9"), new Sound(new ObjRef(19u, (ushort)20), (MediaFile?)null, (double?)null, -23L, -24L, new SoundEncoding.Signed(), (string?)null) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(Sound.New(new ObjRef(28u, (ushort)29))));
+        foreach (var @one in new TemporaryFiles[] { TemporaryFiles.Never, TemporaryFiles.Extraction, TemporaryFiles.Accessibility, TemporaryFiles.Always })
+        {
+            shown.Line(Shown.Arm(1129, (int)@one));
+            shown.Line(Shown.Bool(@one.Allowed(Permissions.FromRaw(-2))));
+        }
+    }
+
+    private static void RunCommandsScript(Shown shown)
+    {
+        foreach (var @one in new CommandKind[] { CommandKind.End, CommandKind.Function, CommandKind.Halftone, CommandKind.Stored, CommandKind.Colorants, CommandKind.Source, CommandKind.State, CommandKind.BeginText, CommandKind.GlyphRun, CommandKind.EndText, CommandKind.FillPath, CommandKind.StrokePath, CommandKind.ClipPath, CommandKind.SaveState, CommandKind.RestoreState, CommandKind.DrawImage, CommandKind.DrawShading, CommandKind.BeginMarkedContent, CommandKind.EndMarkedContent, CommandKind.BeginForm, CommandKind.EndForm, CommandKind.BeginGroup, CommandKind.EndGroup, CommandKind.BeginSoftMask, CommandKind.EndSoftMask, CommandKind.ClearSoftMask, CommandKind.GroupBudgetSpent, CommandKind.RecursionRefused, CommandKind.NestedBudgetSpent, CommandKind.Page, CommandKind.Annotation, CommandKind.MissingFont, CommandKind.RepairedSpace, CommandKind.Scope, CommandKind.Outline, CommandKind.FontIdentity, CommandKind.Profile, CommandKind.ColorSpace, CommandKind.Image, CommandKind.InlineImage, CommandKind.ImageDecode, CommandKind.ShadingDefinition, CommandKind.Shading, CommandKind.Pattern, CommandKind.Cell, CommandKind.DepthRefused, CommandKind.BeginType3Glyph, CommandKind.EndType3Glyph })
+        {
+            shown.Line(Shown.Arm(863, (int)@one));
+            shown.Line(Shown.List(@one.Fields(), v => Shown.Text(v)));
+            shown.Line(Shown.Bool(@one.IsCodec()));
+            shown.Line(Shown.Bool(@one.IsCommand()));
+            shown.Line(Shown.Text(@one.Name()));
+            shown.Line(Shown.Uint(@one.Number()));
+        }
+        shown.Line(Shown.List(CommandKindCalls.All(), v => Shown.Arm(863, (int)v)));
+        shown.Line(Shown.OptionValue(CommandKindCalls.FromNumber(1u), v => Shown.Arm(863, (int)v)));
     }
 }

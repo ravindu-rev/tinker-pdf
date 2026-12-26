@@ -562,7 +562,8 @@ answers parses nothing and counts nothing.
 
 `tinker_pdf::host_resources` is what a document names outside itself:
 `ResourceProvider`, the trait a host implements, with its one method
-`resource(&ResourceName) -> Option<Vec<u8>>`; `ResourceName::{Beside, Url}`;
+`resource(&ResourceName) -> Option<Vec<u8>>`, which a function of that signature is
+too (`a_function_is_a_host`); `ResourceName::{Beside, Url}`;
 `HostResources`, the provider as an `epub::read::Resources`, made by `new` or,
 with an address, `at`, whose `tally` and `refusals` are what a report's
 `host_tally` and `HostResourceRefused` warnings are made of; `HostTally`; and

@@ -85,6 +85,7 @@ mod read;
 mod tagging;
 mod values;
 pub use commands::*;
+pub use crossing::tpdf_host_let_go;
 pub use docops::*;
 pub use forms::*;
 pub use graphics::*;
@@ -1292,6 +1293,373 @@ pub enum TpdfStatus {
     ThumbnailErrorNoSuchPage = 393,
     /// `thumbnails::ThumbnailError::Unreadable`: The document as it is edited does not open.
     ThumbnailErrorUnreadable = 394,
+    /// `AddFieldError::NameMalformed`: The name is empty, or one of its partial names is — a leading,
+    /// trailing or doubled period (12.7.3.2).
+    AddFieldErrorNameMalformed = 395,
+    /// `AddFieldError::NameTaken`: A field of that fully qualified name exists already, or a group of
+    /// them; two fields answering to one name are one field a filler cannot
+    /// address.
+    AddFieldErrorNameTaken = 396,
+    /// `AddFieldError::AncestorIsTerminal`: A field on the way down the name is a terminal field, which has
+    /// widgets rather than kids (12.7.3.1).
+    AddFieldErrorAncestorIsTerminal = 397,
+    /// `AddFieldError::NoSuchPage`: There is no page at that index.
+    AddFieldErrorNoSuchPage = 398,
+    /// `AddFieldError::RectUnusable`: A rectangle with no area, or with a coordinate that is not a number:
+    /// 12.5.2 Table 164 requires a real box to draw in.
+    AddFieldErrorRectUnusable = 399,
+    /// `AddFieldError::ExportUnusable`: A button's export value is empty, is `Off`, repeats another button's,
+    /// or cannot be a name (7.3.5: no NUL byte, and Annex C's 127 bytes).
+    AddFieldErrorExportUnusable = 400,
+    /// `AddFieldError::NoButtons`: A radio group with no buttons.
+    AddFieldErrorNoButtons = 401,
+    /// `AddFieldError::ValueRefused`: An initial value the field would refuse from a user: longer than
+    /// `/MaxLen`, not among a list's options, or not one of the radio
+    /// group's export values.
+    AddFieldErrorValueRefused = 402,
+    /// `AddFieldError::SelectionUnusable`: An option that is to start selected or be shown first and that a list box
+    /// does not have, or several to start selected in one that takes one.
+    AddFieldErrorSelectionUnusable = 403,
+    /// `AddFieldError::FlagsContradictKind`: Flags that contradict the kind: one of the four bits the kind decides,
+    /// Edit on a list box, or Comb on a text field that has no greatest length or
+    /// is multiline, a password or a file's name (12.7.4.3 Table 228).
+    AddFieldErrorFlagsContradictKind = 404,
+    /// `AddFieldError::FontSizeUnusable`: A font size that is negative or not a number.
+    AddFieldErrorFontSizeUnusable = 405,
+    /// `AddFieldError::ColourUnusable`: A colour that is not one, three or four numbers from zero to one.
+    AddFieldErrorColourUnusable = 406,
+    /// `AddFieldError::BorderUnusable`: A border with a width that is negative or not a number, or with dashes
+    /// that are none, or negative, or all of no length (8.4.3.6).
+    AddFieldErrorBorderUnusable = 407,
+    /// `AddFieldError::RotationUnusable`: A look that is turned by what is not 0, 90, 180 or 270 degrees
+    /// (12.5.6.19 Table 189).
+    AddFieldErrorRotationUnusable = 408,
+    /// `AddFieldError::IconUnusable`: A push button's icon that is no form XObject with a box of some size,
+    /// and no image XObject.
+    AddFieldErrorIconUnusable = 409,
+    /// `AddFieldError::NoCatalog`: The document has no catalog to hang a form on.
+    AddFieldErrorNoCatalog = 410,
+    /// `AddFieldRejection`: Which of several fields was refused, and why (`DocumentEditor::add_fields`).
+    AddFieldRejection = 411,
+    /// `AppendError::NotThisDocument`: The editor edits another document than the one handed in: an
+    /// update's offsets count from its own document's start, and its trailer
+    /// chains to that document's last section, so read after another
+    /// document's bytes it names nothing that is there. "The same" is the
+    /// same object layer — `Document::editor`, or a `DocumentEditor` over
+    /// `Document::cos`'s own handle — and not equal bytes opened again.
+    AppendErrorNotThisDocument = 412,
+    /// `AppendError::Reopen`: The document and its update did not reopen: only a reopen that opens
+    /// the whole document again can fail, as `crate::Document::open` fails,
+    /// and a streamed document whose bytes cannot all be fetched for it is
+    /// `crate::OpenError::SourceUnavailable`, naming the range.
+    AppendErrorReopen = 413,
+    /// `CjkFontError::Name`: The font's name is empty.
+    CjkFontErrorName = 414,
+    /// `CjkFontError::Collection`: The registry and ordering are of no collection a predefined CMap of
+    /// Unicode codes is over: Adobe's GB1, CNS1, Japan1 and Korea1 (9.7.5.2
+    /// Table 118).
+    CjkFontErrorCollection = 415,
+    /// `CjkFontError::Supplement`: No supplement is given, or one the collection does not have.
+    CjkFontErrorSupplement = 416,
+    /// `CjkFontError::NoTables`: This build carries no CMap tables (the font crate's `cmap-predefined`
+    /// feature is off), so it cannot tell which glyph a character has.
+    CjkFontErrorNoTables = 417,
+    /// `FillError::NoSuchField`: No field carries that fully qualified name (12.7.3.2).
+    FillErrorNoSuchField = 418,
+    /// `FillError::ValueRefused`: The field will not take this value: it is read-only (Table 227), the
+    /// value is longer than `/MaxLen`, or a non-editable list does not offer
+    /// it. Refusing beats truncating, which hides a data error inside a file
+    /// that then looks correctly filled.
+    FillErrorValueRefused = 419,
+    /// `FillError::FieldUnreadable`: The field's own object is not a dictionary, so there is nowhere to put
+    /// `/V`.
+    FillErrorFieldUnreadable = 420,
+    /// `FillRejection`: Which field refused, and why (ruling 10: a warning names its object).
+    FillRejection = 421,
+    /// `HtmlBoxError::Setting`: A setting is no number a box can be laid out or drawn with, is outside what it
+    /// may be, or, for `layer`, is no layer of the document's: which one.
+    HtmlBoxErrorSetting = 422,
+    /// `HtmlBoxError::Html`: The markup or its stylesheet was refused.
+    HtmlBoxErrorHtml = 423,
+    /// `HtmlBoxError::Refused`: The document claims to be PDF/A, and what was to be put on its pages is not
+    /// allowed in one: each reason.
+    HtmlBoxErrorRefused = 424,
+    /// `HtmlBoxError::Claim`: The document claims to keep to a standard that does not allow this on its
+    /// pages: a link that the document's structure says nothing of.
+    HtmlBoxErrorClaim = 425,
+    /// `HtmlBoxError::Unreadable`: The document as the editor has it could not be read.
+    HtmlBoxErrorUnreadable = 426,
+    /// `HtmlBoxError::Page`: A page is not there, or could not be drawn on.
+    HtmlBoxErrorPage = 427,
+    /// `HtmlError::StyleRefused`: The cascade refused the document: one of `tinker-pdf-css`'s caps —
+    /// elements, rules, declarations, selector matches, a sheet's length — was
+    /// spent, by the markup and its own sheets or by the stylesheet the caller
+    /// handed over, which is never dropped silently.
+    HtmlErrorStyleRefused = 428,
+    /// `HtmlError::LayoutRefused`: Layout or fragmentation refused it: one of `tinker-pdf-layout`'s caps
+    /// was spent.
+    HtmlErrorLayoutRefused = 429,
+    /// `HtmlTreeError::NoSuchNode`: The tree has no such node: it is another tree's.
+    HtmlTreeErrorNoSuchNode = 430,
+    /// `HtmlTreeError::NotAnElement`: Only an element has an attribute, or something in it, and the node is a text.
+    HtmlTreeErrorNotAnElement = 431,
+    /// `HtmlTreeError::InsideItself`: An element is not put inside itself, or inside something that is in it.
+    HtmlTreeErrorInsideItself = 432,
+    /// `HtmlTreeError::NoParent`: Nothing can be put beside a node that is in no element: the document element,
+    /// or one that is in no place.
+    HtmlTreeErrorNoParent = 433,
+    /// `HtmlTreeError::Name`: No markup can spell the name of the element, or of the attribute.
+    HtmlTreeErrorName = 434,
+    /// `HtmlTreeError::Selector`: The selector is not one of CSS's, or is of a kind that is not read here.
+    HtmlTreeErrorSelector = 435,
+    /// `HtmlTreeError::TooManyMatches`: Trying the selector on every element takes more than
+    /// `tinker_pdf_css::limits::MAX_SELECTOR_MATCHES` comparisons.
+    HtmlTreeErrorTooManyMatches = 436,
+    /// `PageLabelError::NoCatalog`: The trailer has no `/Root` naming a catalog to hang the tree on.
+    PageLabelErrorNoCatalog = 437,
+    /// `PageLabelError::NoFirstPage`: No range starts at page 0. 12.4.2: "the tree shall include a value for
+    /// page index 0", because a page before the first range has no label and
+    /// a reader shows it as nothing at all.
+    PageLabelErrorNoFirstPage = 438,
+    /// `PageLabelError::PastLastPage`: A range starts at a page the document does not have.
+    PageLabelErrorPastLastPage = 439,
+    /// `PageLabelError::StartBelowOne`: A range numbers from 0 (Table 159: `/St` shall be at least 1).
+    PageLabelErrorStartBelowOne = 440,
+    /// `PageLabelError::Tree`: The tree writer refused the ranges: two starting at one page, or more
+    /// than a reader walks.
+    PageLabelErrorTree = 441,
+    /// `SaveRefusal::WouldDecrypt`: The save would write an encrypted document's plaintext — or what was
+    /// copied in from one — with no encryption, without being asked to
+    /// decrypt.
+    SaveRefusalWouldDecrypt = 442,
+    /// `SaveRefusal::OwnerAuthorityNeeded`: The save would replace or remove the encryption of a document opened
+    /// with the user's authority, from whom the owner withholds permissions:
+    /// `permissions` is what the user holds, and `SaveRefusal::withheld`
+    /// names the rest.
+    SaveRefusalOwnerAuthorityNeeded = 443,
+    /// `SaveRefusal::NotEncrypted`: `DocumentEditor::check_decrypt` on a document that is not
+    /// encrypted.
+    SaveRefusalNotEncrypted = 444,
+    /// `content_filter::FilterError::NoSuchPage`: The document has no such page.
+    ContentFilterFilterErrorNoSuchPage = 445,
+    /// `content_filter::FilterError::NoSuchStream`: The document has no stream there that decodes.
+    ContentFilterFilterErrorNoSuchStream = 446,
+    /// `content_filter::FilterError::Unreadable`: The editor's document could not be read back with its edits, which a
+    /// filter that asks for the graphics state needs.
+    ContentFilterFilterErrorUnreadable = 447,
+    /// `content_filter::FilterError::TooLarge`: The filter writes more than 64 MiB beyond what it takes the place of
+    /// (`tinker_pdf_content::splice::MAX_REPLACED_BYTES`), or more than
+    /// `MAX_DRAWN_BYTES` with what the `Pass` wrote before. Or a rewriting of the whole
+    /// document would have more than that to copy before it begins, or more than as much
+    /// again for what stays as it was to draw what it drew.
+    ContentFilterFilterErrorTooLarge = 448,
+    /// `content_filter::FilterError::TooMany`: The filter changes one stream in more places than are told apart
+    /// (`tinker_pdf_content::filter::MAX_PLACES`).
+    ContentFilterFilterErrorTooMany = 449,
+    /// `content_filter::FilterError::NoArea`: What is to be kept of the pages, or taken out of them, has no area.
+    ContentFilterFilterErrorNoArea = 450,
+    /// `form_actions::SubmitError::NoUrl`: The action does not say where to.
+    SubmitErrorNoUrl = 451,
+    /// `form_actions::SubmitError::FileUnread`: A field is for a file, and the contents of the one it names are not to be had of
+    /// `Sender::read`.
+    SubmitErrorFileUnread = 452,
+    /// `form_actions::SubmitError::Data`: The data cannot be written in the format that is asked for, there are more of them than
+    /// `MAX_FORM_DATA_BYTES`, or no password has opened the document that has them.
+    SubmitErrorData = 453,
+    /// `form_actions::SubmitError::DocumentUnread`: The document goes along, and its bytes are not all to be had.
+    SubmitErrorDocumentUnread = 454,
+    /// `form_actions::SubmitError::Save`: The document goes along, and may not be written.
+    SubmitErrorSave = 455,
+    /// `form_actions::SubmitError::Flag`: What the flag at this position asks for (Table 237, counted from 1) is not to be told of
+    /// the document: 11, the markup annotations that the user made, where it has any and
+    /// `Sender::user` does not say who that is.
+    SubmitErrorFlag = 456,
+    /// `form_batch::ExportError::NotRepresentable`: What the field of this name has, or the name itself, has a character that XML has none
+    /// for: a control character other than a tab and the ends of a line. The other formats
+    /// have it.
+    ExportErrorNotRepresentable = 457,
+    /// `form_batch::ExportError::TooLarge`: They are more than 2^28 bytes of text.
+    ExportErrorTooLarge = 458,
+    /// `form_batch::ImportError`: Why a text could not be read (`FormTable::from_csv`, `FormTable::from_json`,
+    /// `fields_from_json`, `import`).
+    FormBatchImportError = 459,
+    /// `form_batch::JoinError::NoCopies`: There are none, and a document of nothing is no document.
+    JoinErrorNoCopies = 460,
+    /// `form_batch::JoinError::Refused`: One could not be put in.
+    JoinErrorRefused = 461,
+    /// `form_batch::JoinError::Unreadable`: One is no document once it is saved.
+    JoinErrorUnreadable = 462,
+    /// `form_data::FdfRejection::Field`: A field does not take its value, or there is no such field.
+    FdfRejectionField = 463,
+    /// `form_data::FdfRejection::Page`: A page of the file cannot be made as it has it.
+    FdfRejectionPage = 464,
+    /// `form_data::FdfRejection::Scripts`: The scripts of the file cannot be added to those of the document.
+    FdfRejectionScripts = 465,
+    /// `form_data::FdfRejection::Annotations`: The annotations of the file cannot be put beside those of the document, and why, as
+    /// `import_annotations` has it.
+    FdfRejectionAnnotations = 466,
+    /// `form_data::FormDataError::NotFdf`: The bytes do not parse as a PDF-syntax file at all.
+    FormDataErrorNotFdf = 467,
+    /// `form_data::FormDataError::NoFdfDictionary`: The file parses, but its root has no `/FDF` dictionary (12.7.7.3.1).
+    FormDataErrorNoFdfDictionary = 468,
+    /// `form_data::FormDataError::Encrypted`: The FDF is encrypted and does not open without its password
+    /// (`FdfFile::read_with_password`, `read_fdf_annotations_with_password`).
+    FormDataErrorEncrypted = 469,
+    /// `form_data::FormDataError::WrongPassword`: The FDF is encrypted, and this is not its password.
+    /// `FdfData::read_with_password` says which damage to a file looks the same.
+    FormDataErrorWrongPassword = 470,
+    /// `form_data::FormDataError::UnsupportedEncryption`: The FDF is encrypted, and not in a way that a password of it opens here: for the
+    /// holders of certificates, by a handler of its own, or by a revision of the encryption of
+    /// forms data that is not known (12.7.7.3.1 Table 244).
+    FormDataErrorUnsupportedEncryption = 471,
+    /// `form_data::FormDataError::Xml`: The XML is not well formed, or refused under the reader's bounds.
+    FormDataErrorXml = 472,
+    /// `form_data::FormDataError::NotXfdf`: Well-formed XML whose root is not `<xfdf>`.
+    FormDataErrorNotXfdf = 473,
+    /// `form_data::FormDataError::NotRepresentable`: A name or value XML 1.0 cannot carry — a control character other than
+    /// tab, line feed and carriage return — so no XFDF can hold it. The field
+    /// is named.
+    FormDataErrorNotRepresentable = 474,
+    /// `form_data::FormDataError::TooLarge`: Reading the file would hand back more than `MAX_FORM_DATA_BYTES` of
+    /// names, values and warnings. Refused whole, because part of a form's
+    /// data imports as a different form. So is what is said of annotations that
+    /// comes to more, in a file or in a document.
+    FormDataErrorTooLarge = 475,
+    /// `form_data::FormDataError::Locked`: The document that annotations are taken out of, or put into, or whose
+    /// form is to be submitted, is encrypted and no password has opened it.
+    FormDataErrorLocked = 476,
+    /// `form_data::FormDataError::Unreadable`: Bytes of the document that annotations are taken out of, or put into, have
+    /// not arrived or cannot be read.
+    FormDataErrorUnreadable = 477,
+    /// `form_data::FormDataError::NoSuchRevision`: The document that annotations are taken out of has no revision of the
+    /// number that they are to be new since.
+    FormDataErrorNoSuchRevision = 478,
+    /// `layout_api::LayoutError::Style`: A `Style` declares what CSS has no such thing as: a property it does not have,
+    /// or a value that the property does not take.
+    LayoutErrorStyle = 479,
+    /// `layout_api::LayoutError::Html`: The cascade or the layout refused it at one of its caps.
+    LayoutErrorHtml = 480,
+    /// `layout_api::LayoutError::Box`: The box it was to be laid out in is none that anything can be.
+    LayoutErrorBox = 481,
+    /// `layout_api::LayoutError::Table`: A table that is written as its rows come cannot be (`Layout::stream_table`).
+    LayoutErrorTable = 482,
+    /// `layout_api::LayoutError::Sink`: What the document goes to as it is made took no more of it
+    /// (`DocumentBuilder::sink_error`).
+    LayoutErrorSink = 483,
+    /// `media::SoundError::External`: It is in a file of its own (`Sound::file`), which says itself how its samples are
+    /// written.
+    SoundErrorExternal = 484,
+    /// `media::SoundError::Internal`: It is in the document, and no other file has it.
+    SoundErrorInternal = 485,
+    /// `media::SoundError::Compressed`: Its samples are compressed by something that no table has: its name.
+    SoundErrorCompressed = 486,
+    /// `media::SoundError::Encoding`: Its samples are written in no way that a table has: its name.
+    SoundErrorEncoding = 487,
+    /// `media::SoundError::Bits`: No sample has so many bits as it says that its samples have: from 1 to 32 are read.
+    SoundErrorBits = 488,
+    /// `media::SoundError::Channels`: No sound has so many channels, or no WAVE file has.
+    SoundErrorChannels = 489,
+    /// `media::SoundError::Rate`: It does not say how many samples there are to a second, or it says what no WAVE file does.
+    SoundErrorRate = 490,
+    /// `media::SoundError::Unreadable`: Its stream does not decode.
+    SoundErrorUnreadable = 491,
+    /// `media::SoundError::TooLong`: The WAVE file would be longer than the longest stream that is decoded
+    /// (`limits::MAX_DECODED_STREAM`).
+    SoundErrorTooLong = 492,
+    /// `media::SoundError::File`: The file it is in is not to be had.
+    SoundErrorFile = 493,
+    /// `pagination::PaginationError::Token`: A token in one of the texts stands for nothing.
+    PaginationErrorToken = 494,
+    /// `pagination::PaginationError::NoNumber`: None of the texts of a Bates numbering has the token `{bates}`.
+    PaginationErrorNoNumber = 495,
+    /// `pagination::PaginationError::Style`: The style's size or its leading is none text can be set with, or a
+    /// document cannot embed one of its fonts.
+    PaginationErrorStyle = 496,
+    /// `pagination::PaginationError::Refused`: The document claims to be PDF/A, and what was to be drawn is not
+    /// allowed in one: what the builder refused.
+    PaginationErrorRefused = 497,
+    /// `pagination::PaginationError::Unreadable`: The document as the editor has it could not be read.
+    PaginationErrorUnreadable = 498,
+    /// `pagination::PaginationError::Page`: A page could not be drawn on.
+    PaginationErrorPage = 499,
+    /// `pagination::TokenError`: A token that stands for nothing.
+    TokenError = 500,
+    /// `review::MigrateError::Compare`: The two versions cannot be compared.
+    MigrateErrorCompare = 501,
+    /// `review::MigrateError::Unreadable`: The new version as the editor has it cannot be read, or something of either has not
+    /// arrived (`OpenError::SourceUnavailable`).
+    MigrateErrorUnreadable = 502,
+    /// `review::SummaryError::NoComments`: The document has no comment, or none that is asked for.
+    SummaryErrorNoComments = 503,
+    /// `review::SummaryError::NoSuchPlace`: The document has no such place: it is past its last page.
+    SummaryErrorNoSuchPlace = 504,
+    /// `review::SummaryError::NoRoom`: The margins, or the size of the pages or of the text, leave no room for a line of a
+    /// comment.
+    SummaryErrorNoRoom = 505,
+    /// `review::SummaryError::Refused`: The document claims to be PDF/A, and what was to be drawn is not allowed in one:
+    /// what the builder refused.
+    SummaryErrorRefused = 506,
+    /// `review::SummaryError::Unreadable`: The document as the editor has it could not be read.
+    SummaryErrorUnreadable = 507,
+    /// `review::SummaryError::Labels`: The document's page labels could not be written.
+    SummaryErrorLabels = 508,
+    /// `rich_text::RichTextError::Empty`: There is nothing in it.
+    RichTextErrorEmpty = 509,
+    /// `rich_text::RichTextError::TooLarge`: Its elements or their styles are more than are read of one text.
+    RichTextErrorTooLarge = 510,
+    /// `toc::TocError::NoOutline`: The document has no outline, or one with no title in it.
+    TocErrorNoOutline = 511,
+    /// `toc::TocError::NoSuchPlace`: The document has no such place: it is past its last page.
+    TocErrorNoSuchPlace = 512,
+    /// `toc::TocError::NoRoom`: The margins, or the size of the pages or of the text, leave no room for
+    /// a line of an entry.
+    TocErrorNoRoom = 513,
+    /// `toc::TocError::Refused`: The document claims to be PDF/A, and what was to be drawn is not
+    /// allowed in one: what the builder refused.
+    TocErrorRefused = 514,
+    /// `toc::TocError::Unreadable`: The document as the editor has it could not be read.
+    TocErrorUnreadable = 515,
+    /// `toc::TocError::Labels`: The document's page labels could not be written.
+    TocErrorLabels = 516,
+    /// `typeset::TextFontError::NotAFont`: No reader of this engine takes the bytes as a font program.
+    TextFontErrorNotAFont = 517,
+    /// `typeset::TextFontError::NoSuchFace`: A collection has no face of the index asked for.
+    TextFontErrorNoSuchFace = 518,
+    /// `typeset::TextFontError::Container`: A WOFF or WOFF 2.0 container that does not decode within its limit.
+    TextFontErrorContainer = 519,
+    /// `typeset::TextFontError::NotOpenType`: A bare CFF or a Type 1 program, which carries no `cmap` to find a
+    /// character's glyph in and no layout tables to shape a run by.
+    TextFontErrorNotOpenType = 520,
+    /// `typeset::TextFontError::NoOutlines`: A face with no `glyf`, `CFF ` or `CFF2` outlines, as one of bitmaps
+    /// alone: a document has no way to embed it.
+    TextFontErrorNoOutlines = 521,
+    /// `typeset::TextFontError::Instance`: The face does not have the instance asked for, or its variation
+    /// tables do not give one.
+    TextFontErrorInstance = 522,
+    /// `watermark::WatermarkError::Setting`: A setting is no number a watermark can be drawn with, or outside what
+    /// it may be: which one.
+    WatermarkErrorSetting = 523,
+    /// `watermark::WatermarkError::Source`: There is nothing to draw: a text without a letter, a size nothing can be
+    /// set at, an image that is not what it says it is, or a record that no
+    /// longer has what it showed.
+    WatermarkErrorSource = 524,
+    /// `watermark::WatermarkError::Refused`: The document claims to be PDF/A, and what was to be drawn is not
+    /// allowed in one: what the builder refuses.
+    WatermarkErrorRefused = 525,
+    /// `watermark::WatermarkError::Claim`: The document claims to keep to a standard that does not allow a
+    /// watermark by this `Carrier`, or on this `Occasion`.
+    WatermarkErrorClaim = 526,
+    /// `watermark::WatermarkError::Unreadable`: The document as the editor has it could not be read, or something of the artwork
+    /// has not arrived (`OpenError::SourceUnavailable`).
+    WatermarkErrorUnreadable = 527,
+    /// `watermark::WatermarkError::Page`: A page could not be drawn on.
+    WatermarkErrorPage = 528,
+    /// `write::InternaliseError::NotExternal`: The object is no stream whose bytes are in another file.
+    InternaliseErrorNotExternal = 529,
+    /// `write::InternaliseError::Encrypted`: Its `/FFilter` has a `/Crypt` filter other than `/Identity` (7.4.10): the
+    /// file is ciphertext under one of the document's crypt filters, which what is
+    /// written here need not be.
+    InternaliseErrorEncrypted = 530,
     // </projected statuses>
 }
 
@@ -3222,7 +3590,30 @@ pub unsafe extern "C" fn tpdf_verdict_weakness(
 /// there is a test called
 /// `an_editor_outlives_the_document_it_came_from`.
 pub struct TpdfEditor {
-    inner: DocumentEditor,
+    inner: Consumable<DocumentEditor>,
+}
+
+/// The editor a handle holds, for a call that reads it: null is refused, and
+/// one that a call has used up, by its name.
+unsafe fn read_by<'a>(editor: *const TpdfEditor) -> Result<&'a DocumentEditor, TpdfStatus> {
+    match unsafe { editor.as_ref() } {
+        Some(editor) => editor.inner.borrow("editor"),
+        None => {
+            set_error("null editor");
+            Err(TpdfStatus::BadArgument)
+        }
+    }
+}
+
+/// The same, for a call that changes it.
+unsafe fn edited<'a>(editor: *mut TpdfEditor) -> Result<&'a mut DocumentEditor, TpdfStatus> {
+    match unsafe { editor.as_mut() } {
+        Some(editor) => editor.inner.borrow_mut("editor"),
+        None => {
+            set_error("null editor");
+            Err(TpdfStatus::BadArgument)
+        }
+    }
 }
 
 /// An editor's state, taken as a value. Opaque to callers.
@@ -3535,7 +3926,7 @@ pub unsafe extern "C" fn tpdf_document_editor(
         return TpdfStatus::BadArgument;
     };
     let handle = Box::new(TpdfEditor {
-        inner: doc.inner.editor(),
+        inner: Consumable::new(doc.inner.editor()),
     });
     unsafe { *out = Box::into_raw(handle) };
     TpdfStatus::Ok
@@ -3564,8 +3955,8 @@ pub unsafe extern "C" fn tpdf_editor_free(editor: *mut TpdfEditor) {
 /// `editor` must be a live handle or null.
 #[no_mangle]
 pub unsafe extern "C" fn tpdf_editor_is_dirty(editor: *const TpdfEditor) -> c_int {
-    match unsafe { editor.as_ref() } {
-        Some(editor) => c_int::from(editor.inner.is_dirty()),
+    match unsafe { editor.as_ref() }.and_then(|editor| editor.inner.inner.as_ref()) {
+        Some(editor) => c_int::from(editor.is_dirty()),
         None => 0,
     }
 }
@@ -3582,8 +3973,8 @@ pub unsafe extern "C" fn tpdf_editor_is_dirty(editor: *const TpdfEditor) -> c_in
 /// `editor` must be a live handle or null.
 #[no_mangle]
 pub unsafe extern "C" fn tpdf_editor_page_count(editor: *const TpdfEditor) -> u32 {
-    match unsafe { editor.as_ref() } {
-        Some(editor) => count(editor.inner.page_refs().len()),
+    match unsafe { editor.as_ref() }.and_then(|editor| editor.inner.inner.as_ref()) {
+        Some(editor) => count(editor.page_refs().len()),
         None => 0,
     }
 }
@@ -3598,11 +3989,11 @@ pub unsafe extern "C" fn tpdf_editor_delete_page(
     editor: *mut TpdfEditor,
     index: u32,
 ) -> TpdfStatus {
-    let Some(editor) = (unsafe { editor.as_mut() }) else {
-        set_error("null editor");
-        return TpdfStatus::BadArgument;
+    let editor = match unsafe { edited(editor) } {
+        Ok(editor) => editor,
+        Err(status) => return status,
     };
-    if editor.inner.delete_page(index) {
+    if editor.delete_page(index) {
         TpdfStatus::Ok
     } else {
         refused("delete_page", &format!("index {index}"))
@@ -3620,11 +4011,11 @@ pub unsafe extern "C" fn tpdf_editor_move_page(
     from: u32,
     to: u32,
 ) -> TpdfStatus {
-    let Some(editor) = (unsafe { editor.as_mut() }) else {
-        set_error("null editor");
-        return TpdfStatus::BadArgument;
+    let editor = match unsafe { edited(editor) } {
+        Ok(editor) => editor,
+        Err(status) => return status,
     };
-    if editor.inner.move_page(from, to) {
+    if editor.move_page(from, to) {
         TpdfStatus::Ok
     } else {
         refused("move_page", &format!("from {from} to {to}"))
@@ -3644,11 +4035,11 @@ pub unsafe extern "C" fn tpdf_editor_rotate_page(
     index: u32,
     degrees: i64,
 ) -> TpdfStatus {
-    let Some(editor) = (unsafe { editor.as_mut() }) else {
-        set_error("null editor");
-        return TpdfStatus::BadArgument;
+    let editor = match unsafe { edited(editor) } {
+        Ok(editor) => editor,
+        Err(status) => return status,
     };
-    if editor.inner.rotate_page(index, degrees) {
+    if editor.rotate_page(index, degrees) {
         TpdfStatus::Ok
     } else {
         refused("rotate_page", &format!("index {index}, {degrees} degrees"))
@@ -3668,11 +4059,11 @@ pub unsafe extern "C" fn tpdf_editor_insert_page(
     width: f64,
     height: f64,
 ) -> TpdfStatus {
-    let Some(editor) = (unsafe { editor.as_mut() }) else {
-        set_error("null editor");
-        return TpdfStatus::BadArgument;
+    let editor = match unsafe { edited(editor) } {
+        Ok(editor) => editor,
+        Err(status) => return status,
     };
-    if editor.inner.insert_page(index, width, height).is_some() {
+    if editor.insert_page(index, width, height).is_some() {
         TpdfStatus::Ok
     } else {
         refused(
@@ -3696,11 +4087,11 @@ pub unsafe extern "C" fn tpdf_editor_set_crop_box(
     x1: f64,
     y1: f64,
 ) -> TpdfStatus {
-    let Some(editor) = (unsafe { editor.as_mut() }) else {
-        set_error("null editor");
-        return TpdfStatus::BadArgument;
+    let editor = match unsafe { edited(editor) } {
+        Ok(editor) => editor,
+        Err(status) => return status,
     };
-    if editor.inner.set_crop_box(index, x0, y0, x1, y1) {
+    if editor.set_crop_box(index, x0, y0, x1, y1) {
         TpdfStatus::Ok
     } else {
         refused(
@@ -3723,12 +4114,16 @@ pub unsafe extern "C" fn tpdf_editor_append_content(
     operators: *const u8,
     len: usize,
 ) -> TpdfStatus {
-    let (Some(editor), false) = (unsafe { editor.as_mut() }, operators.is_null()) else {
+    if editor.is_null() || operators.is_null() {
         set_error("null pointer");
         return TpdfStatus::BadArgument;
+    }
+    let editor = match unsafe { edited(editor) } {
+        Ok(editor) => editor,
+        Err(status) => return status,
     };
     let operators = unsafe { std::slice::from_raw_parts(operators, len) };
-    if editor.inner.append_content(page, operators) {
+    if editor.append_content(page, operators) {
         TpdfStatus::Ok
     } else {
         refused("append_content", &format!("page {page}"))
@@ -3742,8 +4137,8 @@ pub unsafe extern "C" fn tpdf_editor_append_content(
 /// `editor` must be a live handle or null.
 #[no_mangle]
 pub unsafe extern "C" fn tpdf_editor_field_count(editor: *const TpdfEditor) -> u32 {
-    match unsafe { editor.as_ref() } {
-        Some(editor) => count(editor.inner.fields().len()),
+    match unsafe { editor.as_ref() }.and_then(|editor| editor.inner.inner.as_ref()) {
+        Some(editor) => count(editor.fields().len()),
         None => 0,
     }
 }
@@ -3760,11 +4155,11 @@ pub unsafe extern "C" fn tpdf_editor_field_name(
     index: u32,
     out: *mut *mut c_char,
 ) -> TpdfStatus {
-    let Some(editor) = (unsafe { editor.as_ref() }) else {
-        set_error("null editor");
-        return TpdfStatus::BadArgument;
+    let editor = match unsafe { read_by(editor) } {
+        Ok(editor) => editor,
+        Err(status) => return status,
     };
-    let fields = editor.inner.fields();
+    let fields = editor.fields();
     let Some(field) = fields.get(index as usize) else {
         set_error("no such field");
         return TpdfStatus::NoSuchField;
@@ -3788,11 +4183,11 @@ pub unsafe extern "C" fn tpdf_editor_field_value(
     index: u32,
     out: *mut *mut c_char,
 ) -> TpdfStatus {
-    let Some(editor) = (unsafe { editor.as_ref() }) else {
-        set_error("null editor");
-        return TpdfStatus::BadArgument;
+    let editor = match unsafe { read_by(editor) } {
+        Ok(editor) => editor,
+        Err(status) => return status,
     };
-    let fields = editor.inner.fields();
+    let fields = editor.fields();
     let Some(field) = fields.get(index as usize) else {
         set_error("no such field");
         return TpdfStatus::NoSuchField;
@@ -3836,9 +4231,9 @@ pub unsafe extern "C" fn tpdf_editor_fill_field(
     value: *const c_char,
     out_report: *mut *mut TpdfFillReport,
 ) -> TpdfStatus {
-    let Some(editor) = (unsafe { editor.as_mut() }) else {
-        set_error("null editor");
-        return TpdfStatus::BadArgument;
+    let editor = match unsafe { edited(editor) } {
+        Ok(editor) => editor,
+        Err(status) => return status,
     };
     let name = match unsafe { required_str(name, "field name") } {
         Ok(name) => name,
@@ -3849,7 +4244,7 @@ pub unsafe extern "C" fn tpdf_editor_fill_field(
         Err(status) => return status,
     };
 
-    match editor.inner.fill_field(&name, &value) {
+    match editor.fill_field(&name, &value) {
         Ok(skipped) => {
             if let Some(slot) = unsafe { out_report.as_mut() } {
                 *slot = Box::into_raw(Box::new(TpdfFillReport { inner: skipped }));
@@ -3874,15 +4269,15 @@ pub unsafe extern "C" fn tpdf_editor_set_checkbox(
     name: *const c_char,
     on: c_int,
 ) -> TpdfStatus {
-    let Some(editor) = (unsafe { editor.as_mut() }) else {
-        set_error("null editor");
-        return TpdfStatus::BadArgument;
+    let editor = match unsafe { edited(editor) } {
+        Ok(editor) => editor,
+        Err(status) => return status,
     };
     let name = match unsafe { required_str(name, "field name") } {
         Ok(name) => name,
         Err(status) => return status,
     };
-    if editor.inner.set_checkbox(&name, on != 0) {
+    if editor.set_checkbox(&name, on != 0) {
         TpdfStatus::Ok
     } else {
         refused("set_checkbox", &format!("field {name:?}"))
@@ -3901,9 +4296,9 @@ pub unsafe extern "C" fn tpdf_editor_select_radio(
     name: *const c_char,
     option: *const c_char,
 ) -> TpdfStatus {
-    let Some(editor) = (unsafe { editor.as_mut() }) else {
-        set_error("null editor");
-        return TpdfStatus::BadArgument;
+    let editor = match unsafe { edited(editor) } {
+        Ok(editor) => editor,
+        Err(status) => return status,
     };
     let name = match unsafe { required_str(name, "field name") } {
         Ok(name) => name,
@@ -3913,7 +4308,7 @@ pub unsafe extern "C" fn tpdf_editor_select_radio(
         Ok(option) => option,
         Err(status) => return status,
     };
-    if editor.inner.select_radio(&name, &option) {
+    if editor.select_radio(&name, &option) {
         TpdfStatus::Ok
     } else {
         refused(
@@ -3943,12 +4338,16 @@ pub unsafe extern "C" fn tpdf_editor_checkpoint(
     editor: *const TpdfEditor,
     out: *mut *mut TpdfCheckpoint,
 ) -> TpdfStatus {
-    let (Some(editor), false) = (unsafe { editor.as_ref() }, out.is_null()) else {
+    if editor.is_null() || out.is_null() {
         set_error("null pointer");
         return TpdfStatus::BadArgument;
+    }
+    let editor = match unsafe { read_by(editor) } {
+        Ok(editor) => editor,
+        Err(status) => return status,
     };
     let handle = Box::new(TpdfCheckpoint {
-        inner: editor.inner.checkpoint(),
+        inner: editor.checkpoint(),
     });
     unsafe { *out = Box::into_raw(handle) };
     TpdfStatus::Ok
@@ -3975,13 +4374,15 @@ pub unsafe extern "C" fn tpdf_editor_restore(
     editor: *mut TpdfEditor,
     checkpoint: *const TpdfCheckpoint,
 ) -> TpdfStatus {
-    let (Some(editor), Some(checkpoint)) =
-        (unsafe { editor.as_mut() }, unsafe { checkpoint.as_ref() })
-    else {
+    let Some(checkpoint) = (unsafe { checkpoint.as_ref() }).filter(|_| !editor.is_null()) else {
         set_error("null pointer");
         return TpdfStatus::BadArgument;
     };
-    editor.inner.restore(&checkpoint.inner);
+    let editor = match unsafe { edited(editor) } {
+        Ok(editor) => editor,
+        Err(status) => return status,
+    };
+    editor.restore(&checkpoint.inner);
     TpdfStatus::Ok
 }
 
@@ -4016,15 +4417,19 @@ pub unsafe extern "C" fn tpdf_editor_save(
     options: *const TpdfWriteOptions,
     out: *mut *mut TpdfBuffer,
 ) -> TpdfStatus {
-    let (Some(editor), false) = (unsafe { editor.as_ref() }, out.is_null()) else {
+    if editor.is_null() || out.is_null() {
         set_error("null pointer");
         return TpdfStatus::BadArgument;
+    }
+    let editor = match unsafe { read_by(editor) } {
+        Ok(editor) => editor,
+        Err(status) => return status,
     };
     let options = match unsafe { write_options(options) } {
         Ok(options) => options,
         Err(status) => return status,
     };
-    let bytes = editor.inner.save(&options);
+    let bytes = editor.save(&options);
     unsafe { *out = Box::into_raw(Box::new(TpdfBuffer { inner: bytes })) };
     TpdfStatus::Ok
 }
@@ -4216,6 +4621,12 @@ struct Consumable<T> {
     spent_by: &'static str,
 }
 
+/// Refuses `what`, a handle that `by` has consumed.
+fn spent(what: &str, by: &str) -> TpdfStatus {
+    set_error(&format!("{what}: this handle was consumed by {by}"));
+    TpdfStatus::SpentHandle
+}
+
 impl<T> Consumable<T> {
     fn new(value: T) -> Consumable<T> {
         Consumable {
@@ -4225,15 +4636,15 @@ impl<T> Consumable<T> {
     }
 
     /// The value, still in place, or a refusal naming who took it.
+    fn borrow(&self, what: &str) -> Result<&T, TpdfStatus> {
+        let spent = || spent(what, self.spent_by);
+        self.inner.as_ref().ok_or_else(spent)
+    }
+
+    /// The same, to be changed.
     fn borrow_mut(&mut self, what: &str) -> Result<&mut T, TpdfStatus> {
-        if self.inner.is_none() {
-            set_error(&format!(
-                "{what}: this handle was consumed by {}",
-                self.spent_by
-            ));
-            return Err(TpdfStatus::SpentHandle);
-        }
-        Ok(self.inner.as_mut().expect("just checked"))
+        let by = self.spent_by;
+        self.inner.as_mut().ok_or_else(|| spent(what, by))
     }
 
     /// The value, taken. A second take is refused rather than repeated.
@@ -4847,11 +5258,11 @@ pub unsafe extern "C" fn tpdf_editor_recalculate(
     policy: u32,
     out_report: *mut *mut TpdfRecalculation,
 ) -> TpdfStatus {
-    let Some(editor) = (unsafe { editor.as_mut() }) else {
-        set_error("null editor");
-        return TpdfStatus::BadArgument;
+    let editor = match unsafe { edited(editor) } {
+        Ok(editor) => editor,
+        Err(status) => return status,
     };
-    match editor.inner.recalculate_under(policy_of(policy)) {
+    match editor.recalculate_under(policy_of(policy)) {
         Ok(pass) => {
             if let Some(slot) = unsafe { out_report.as_mut() } {
                 *slot = Box::into_raw(Box::new(TpdfRecalculation { inner: pass }));
@@ -5065,15 +5476,15 @@ pub unsafe extern "C" fn tpdf_editor_formatted_value(
     policy: u32,
     out: *mut *mut c_char,
 ) -> TpdfStatus {
-    let Some(editor) = (unsafe { editor.as_ref() }) else {
-        set_error("null editor");
-        return TpdfStatus::BadArgument;
+    let editor = match unsafe { read_by(editor) } {
+        Ok(editor) => editor,
+        Err(status) => return status,
     };
     let name = match unsafe { required_str(name, "field name") } {
         Ok(name) => name,
         Err(status) => return status,
     };
-    match editor.inner.formatted_value(&name, policy_of(policy)) {
+    match editor.formatted_value(&name, policy_of(policy)) {
         Ok(shown) => unsafe { hand_over_string(out, shown.as_ref().map(|s| s.text())) },
         Err(error) => {
             set_error(&format!("{error}"));
@@ -5115,9 +5526,9 @@ pub unsafe extern "C" fn tpdf_editor_keystroke(
     out_accepted: *mut c_int,
     out_change: *mut *mut c_char,
 ) -> TpdfStatus {
-    let Some(editor) = (unsafe { editor.as_ref() }) else {
-        set_error("null editor");
-        return TpdfStatus::BadArgument;
+    let editor = match unsafe { read_by(editor) } {
+        Ok(editor) => editor,
+        Err(status) => return status,
     };
     let name = match unsafe { required_str(name, "field name") } {
         Ok(name) => name,
@@ -5132,7 +5543,7 @@ pub unsafe extern "C" fn tpdf_editor_keystroke(
         selection: (sel_start, sel_end),
         will_commit: will_commit != 0,
     };
-    match editor.inner.keystroke(&name, &event, policy_of(policy)) {
+    match editor.keystroke(&name, &event, policy_of(policy)) {
         Ok(verdict) => unsafe { hand_over_verdict(&verdict, out_accepted, out_change) },
         Err(error) => {
             set_error(&format!("{error}"));
@@ -5161,9 +5572,9 @@ pub unsafe extern "C" fn tpdf_editor_validate(
     out_accepted: *mut c_int,
     out_value: *mut *mut c_char,
 ) -> TpdfStatus {
-    let Some(editor) = (unsafe { editor.as_ref() }) else {
-        set_error("null editor");
-        return TpdfStatus::BadArgument;
+    let editor = match unsafe { read_by(editor) } {
+        Ok(editor) => editor,
+        Err(status) => return status,
     };
     let name = match unsafe { required_str(name, "field name") } {
         Ok(name) => name,
@@ -5173,7 +5584,7 @@ pub unsafe extern "C" fn tpdf_editor_validate(
         Ok(value) => value,
         Err(status) => return status,
     };
-    match editor.inner.validate(&name, &value, policy_of(policy)) {
+    match editor.validate(&name, &value, policy_of(policy)) {
         Ok(verdict) => unsafe { hand_over_verdict(&verdict, out_accepted, out_value) },
         Err(error) => {
             set_error(&format!("{error}"));

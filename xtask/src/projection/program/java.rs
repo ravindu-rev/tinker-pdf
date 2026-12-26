@@ -5,7 +5,7 @@ use crate::projection::emit::java::{arm_name, constant, name as type_of, of, wor
 use crate::projection::emit::{self, Out, GENERATED};
 use crate::projection::plan::{camel, pascal, Is, Plan, Shape, Side};
 use crate::projection::read::Receiver;
-use crate::projection::script::{Expr, Script, What};
+use crate::projection::script::{Expr, Rest, Script, What};
 
 pub const FILE: &str = "bindings/java/test/Projected.java";
 
@@ -96,16 +96,19 @@ impl Java<'_> {
                 _ => format!("java.util.List.of({})", all(parts)),
             },
             What::Tuple(parts) => format!("new Tuple{}<>({})", parts.len(), all(parts)),
-            What::Struct(ty, set, false) => {
+            What::Struct(ty, set, Rest::None) => {
                 let set: Vec<String> = set.iter().map(|(_, one)| self.expr(one)).collect();
                 format!("new {}({})", type_of(ty), set.join(", "))
             }
-            What::Struct(ty, set, true) => {
+            What::Struct(ty, set, rest) => {
                 let set: String = set
                     .iter()
                     .map(|(field, one)| format!(".with{}({})", pascal(&field.name), self.expr(one)))
                     .collect();
-                format!("{}.defaults(){set}", type_of(ty))
+                match rest.of() {
+                    Some(one) => format!("{}{set}", self.expr(one)),
+                    None => format!("{}.defaults(){set}", type_of(ty)),
+                }
             }
             What::Arm(ty, at, set) => match &ty.shape {
                 Shape::Arms(arms) => {

@@ -43,6 +43,71 @@ public record Shot(java.util.List<Long> size, java.util.List<Double> toPixels, V
         w.list(nodes, (x0, v0) -> w.value(v0));
     }
 
+    /** The same with another {@link #size}. */
+    public Shot withSize(java.util.List<Long> size) {
+        return new Shot(size, toPixels, viewpoint, perspective, scale, near, far, background, mode, lighting, view, sections, nodes);
+    }
+
+    /** The same with another {@link #toPixels}. */
+    public Shot withToPixels(java.util.List<Double> toPixels) {
+        return new Shot(size, toPixels, viewpoint, perspective, scale, near, far, background, mode, lighting, view, sections, nodes);
+    }
+
+    /** The same with another {@link #viewpoint}. */
+    public Shot withViewpoint(Viewpoint viewpoint) {
+        return new Shot(size, toPixels, viewpoint, perspective, scale, near, far, background, mode, lighting, view, sections, nodes);
+    }
+
+    /** The same with another {@link #perspective}. */
+    public Shot withPerspective(boolean perspective) {
+        return new Shot(size, toPixels, viewpoint, perspective, scale, near, far, background, mode, lighting, view, sections, nodes);
+    }
+
+    /** The same with another {@link #scale}. */
+    public Shot withScale(double scale) {
+        return new Shot(size, toPixels, viewpoint, perspective, scale, near, far, background, mode, lighting, view, sections, nodes);
+    }
+
+    /** The same with another {@link #near}. */
+    public Shot withNear(Double near) {
+        return new Shot(size, toPixels, viewpoint, perspective, scale, near, far, background, mode, lighting, view, sections, nodes);
+    }
+
+    /** The same with another {@link #far}. */
+    public Shot withFar(Double far) {
+        return new Shot(size, toPixels, viewpoint, perspective, scale, near, far, background, mode, lighting, view, sections, nodes);
+    }
+
+    /** The same with another {@link #background}. */
+    public Shot withBackground(java.util.List<Double> background) {
+        return new Shot(size, toPixels, viewpoint, perspective, scale, near, far, background, mode, lighting, view, sections, nodes);
+    }
+
+    /** The same with another {@link #mode}. */
+    public Shot withMode(RenderMode mode) {
+        return new Shot(size, toPixels, viewpoint, perspective, scale, near, far, background, mode, lighting, view, sections, nodes);
+    }
+
+    /** The same with another {@link #lighting}. */
+    public Shot withLighting(LightingScheme lighting) {
+        return new Shot(size, toPixels, viewpoint, perspective, scale, near, far, background, mode, lighting, view, sections, nodes);
+    }
+
+    /** The same with another {@link #view}. */
+    public Shot withView(ThreeDSceneView view) {
+        return new Shot(size, toPixels, viewpoint, perspective, scale, near, far, background, mode, lighting, view, sections, nodes);
+    }
+
+    /** The same with another {@link #sections}. */
+    public Shot withSections(java.util.List<Section> sections) {
+        return new Shot(size, toPixels, viewpoint, perspective, scale, near, far, background, mode, lighting, view, sections, nodes);
+    }
+
+    /** The same with another {@link #nodes}. */
+    public Shot withNodes(java.util.List<NodeOverride> nodes) {
+        return new Shot(size, toPixels, viewpoint, perspective, scale, near, far, background, mode, lighting, view, sections, nodes);
+    }
+
     /**
      * A picture of so many pixels of what is seen from a place: in perspective,
      * a right angle wide, solid, in the artwork's own light, on white.

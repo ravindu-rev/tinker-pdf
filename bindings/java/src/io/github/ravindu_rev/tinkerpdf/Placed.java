@@ -10,10 +10,10 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param toWorld Takes a place of the mesh's to the world's, as <code>Matrix</code> does.
  * @param mesh The triangles, points or lines, the same ones wherever the model is shown at the same resolution; or why there are none.
  */
-public record ThreeDScenePlaced(ThreeDSceneName node, ThreeDSceneShown shown, java.util.List<Double> toWorld, Result<Mesh, Refused> mesh) implements Value {
-    static ThreeDScenePlaced read(BlockReader r) {
+public record Placed(ThreeDSceneName node, ThreeDSceneShown shown, java.util.List<Double> toWorld, Result<Mesh, Refused> mesh) implements Value {
+    static Placed read(BlockReader r) {
         r.record(796);
-        return r.done(r.more(4), new ThreeDScenePlaced(ThreeDSceneName.read(r), ThreeDSceneShown.read(r), r.list(BlockReader::real), r.result(x0 -> Mesh.own(r.object(NativeArtwork.tpdf_mesh_take)), x0 -> r.arm(799, Refused.values()))));
+        return r.done(r.more(4), new Placed(ThreeDSceneName.read(r), ThreeDSceneShown.read(r), r.list(BlockReader::real), r.result(x0 -> Mesh.own(r.object(NativeArtwork.tpdf_mesh_take)), x0 -> r.arm(799, Refused.values()))));
     }
 
     @Override

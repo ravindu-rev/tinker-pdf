@@ -1257,7 +1257,7 @@ public abstract partial record Measure : IValue
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 
     /// <summary>The map this is, when it is one.</summary>
-    public GeoMeasure? GeospatialValue()
+    public GeoMeasure? GetGeospatial()
     {
         using var call = new Crossing();
         Native.Check(Native.tpdf_measure_geospatial(call.Value(w => Codec.Write(w, this)), out var answer));
@@ -1265,7 +1265,7 @@ public abstract partial record Measure : IValue
     }
 
     /// <summary>The scale drawing this is, when it is one.</summary>
-    public RectilinearMeasure? RectilinearValue()
+    public RectilinearMeasure? GetRectilinear()
     {
         using var call = new Crossing();
         Native.Check(Native.tpdf_measure_rectilinear(call.Value(w => Codec.Write(w, this)), out var answer));
@@ -1578,6 +1578,17 @@ public sealed partial record MeasureViewport(IReadOnlyList<double> Bbox, string?
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 
     /// <summary>
+    /// Which way the axes that are measured along run in it, by the order of its box's
+    /// corners.
+    /// </summary>
+    public Axes Axes()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_measure_viewport_axes(call.Value(w => Codec.Write(w, this)), out var answer));
+        return (Axes)answer;
+    }
+
+    /// <summary>
     /// Whether the point (<c>x</c>, <c>y</c>) of default user space lies in the box, its
     /// edges included.
     /// </summary>
@@ -1586,6 +1597,14 @@ public sealed partial record MeasureViewport(IReadOnlyList<double> Bbox, string?
         using var call = new Crossing();
         Native.Check(Native.tpdf_measure_viewport_contains(call.Value(w => Codec.Write(w, this)), x, y, out var answer));
         return answer != 0;
+    }
+
+    /// <summary>The map this viewport is a window onto, laid on the page.</summary>
+    public Georeference Georeference()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_measure_viewport_georeference(call.Value(w => Codec.Write(w, this)), out var answer));
+        return global::TinkerPdf.Georeference.Own(answer);
     }
 
     /// <summary>The same, called <c>name</c>.</summary>
@@ -2923,7 +2942,13 @@ internal static partial class Native
     internal static extern int tpdf_measure_scale_slope(IntPtr measureScale, IntPtr from, IntPtr to, out IntPtr @out);
 
     [DllImport(Library)]
+    internal static extern int tpdf_measure_viewport_axes(IntPtr measureViewport, out int @out);
+
+    [DllImport(Library)]
     internal static extern int tpdf_measure_viewport_contains(IntPtr measureViewport, double x, double y, out int @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_measure_viewport_georeference(IntPtr measureViewport, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_measure_viewport_named(IntPtr measureViewport, byte[]? name, out IntPtr @out);

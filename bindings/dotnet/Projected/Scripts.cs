@@ -115,7 +115,7 @@ public abstract partial record Script : IValue
     }
 
     /// <summary>The source, when there is all of it.</summary>
-    public string? SourceValue()
+    public string? GetSource()
     {
         using var call = new Crossing();
         Native.Check(Native.tpdf_script_source(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));

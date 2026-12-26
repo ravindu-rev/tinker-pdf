@@ -2115,7 +2115,7 @@ impl Take for tinker_pdf::three_d::scene::Placed<'_> {
 
 impl<'a> Make<'a> for tinker_pdf::three_d::scene::Placed<'a> {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
-        let (_, fields) = record(node, 796, "a ThreeDScenePlaced")?;
+        let (_, fields) = record(node, 796, "a Placed")?;
         over(fields, 4)?;
         Ok(tinker_pdf::three_d::scene::Placed {
             node: field(fields, 0, "node", cx, None)?,

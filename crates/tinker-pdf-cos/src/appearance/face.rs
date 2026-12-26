@@ -82,6 +82,10 @@ impl CaptionPlace {
 impl ButtonFace {
     /// What `widget` shows, or `None` where it is no push button's. An entry that is not what
     /// the table has it be is as one that is not there.
+    ///
+    /// Plumbing, hidden as [`crate::DocumentEditor::record_copy`] is and for its reason:
+    /// a document and an editor each have the call that reads theirs.
+    #[doc(hidden)]
     #[must_use]
     pub fn of(doc: &dyn Resolve, widget: ObjRef) -> Option<ButtonFace> {
         kind_in(doc, widget).filter(|kind| *kind == FieldKind::PushButton)?;

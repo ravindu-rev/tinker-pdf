@@ -37,4 +37,13 @@ public sealed interface ExternalStreams extends Value {
             default -> throw BlockReader.unknown("ExternalStreams", arm);
         };
     }
+
+    /** The facade's default, to set the fields of. */
+    public static ExternalStreams defaults() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativePageAssembly.tpdf_external_streams_default, out);
+            return call.take(out, ExternalStreams::read);
+        }
+    }
 }

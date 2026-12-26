@@ -9,7 +9,7 @@ use crate::projection::emit::c::{
 };
 use crate::projection::emit::{Out, GENERATED};
 use crate::projection::plan::{snake, Is, Plan, Shape, Taken, Type};
-use crate::projection::script::{Expr, Script, What};
+use crate::projection::script::{Expr, Rest, Script, What};
 
 pub const FILE: &str = "crates/tinker-pdf-ffi/parity/projected.c";
 
@@ -113,8 +113,14 @@ impl C<'_> {
         let (own, of) = (prefix(ty), c_type(ty));
         let free = self.frees(ty);
         let name = format!("take_{own}");
+        // A script's value stays whole, where what it has can be copied.
+        let from = if ty.clone {
+            "keep(copy(value))"
+        } else {
+            "value"
+        };
         let text = format!(
-            "static {of} *{name}(const TpdfValue *value) {{\n  {of} *own = NULL;\n  if (is_there(value)) {{\n    check(tpdf_{own}_take(value, 0, &own));\n    later(own, {free});\n  }}\n  return own;\n}}"
+            "static {of} *{name}(const TpdfValue *value) {{\n  {of} *own = NULL;\n  if (is_there(value)) {{\n    check(tpdf_{own}_take({from}, 0, &own));\n    later(own, {free});\n  }}\n  return own;\n}}"
         );
         self.helpers.insert(name.clone(), text);
         name
@@ -164,18 +170,24 @@ impl C<'_> {
                 }
                 name
             }
-            What::Struct(ty, set, false) => {
+            What::Struct(ty, set, Rest::None) => {
                 let set: Vec<String> = set.iter().map(|(_, one)| self.own(one)).collect();
                 self.record(ty.number, 0, &set)
             }
-            What::Struct(ty, set, true) => {
+            What::Struct(ty, set, rest) => {
                 let set: Vec<(u16, String)> = set
                     .iter()
                     .map(|(field, one)| (field.place, self.own(one)))
                     .collect();
+                let of = rest.of().map(|one| self.own(one));
                 let name = self.name();
-                self.line(&format!("TpdfValue *{name} = NULL;"));
-                self.line(&format!("check(tpdf_{}_default(&{name}));", prefix(ty)));
+                match of {
+                    Some(of) => self.line(&format!("TpdfValue *{name} = {of};")),
+                    None => {
+                        self.line(&format!("TpdfValue *{name} = NULL;"));
+                        self.line(&format!("check(tpdf_{}_default(&{name}));", prefix(ty)));
+                    }
+                }
                 for (place, one) in set {
                     self.line(&format!("tpdf_value_set({name}, {place}, {one});"));
                 }
@@ -202,7 +214,11 @@ impl C<'_> {
                     },
                     Read::Text => format!("new_text({one})"),
                     Read::Bytes => format!("new_bytes({one})"),
-                    Read::Value => format!("copy({one})"),
+                    // What was made for this alone is what it takes.
+                    Read::Value => match one.strip_prefix("keep(") {
+                        Some(own) => own.trim_end_matches(')').to_string(),
+                        None => format!("copy({one})"),
+                    },
                 }
             }
         }
@@ -349,8 +365,8 @@ impl C<'_> {
                 let taken = receiver(call, self.plan).map(|(_, _, how)| how);
                 let on = on.iter().map(|on| (&**on, taken.unwrap_or(Taken::Made)));
                 let args = args.iter().zip(call.args.iter().map(|arg| arg.taken));
-                for (one, _) in on.chain(args) {
-                    handed.extend(self.hand(one));
+                for (one, how) in on.chain(args) {
+                    handed.extend(self.hand(one, how));
                 }
                 let name = self.name();
                 let (inner, optional) = match &call.answer {
@@ -422,9 +438,13 @@ impl C<'_> {
 
     /// How an argument is handed over: a value, or what a number that may be
     /// left out is.
-    fn hand(&mut self, expr: &Expr<'_>) -> Vec<String> {
+    fn hand(&mut self, expr: &Expr<'_>, how: Taken) -> Vec<String> {
         if let What::Function(..) = &expr.what {
-            return vec![self.expr(expr), "NULL".to_string()];
+            let mut own = vec![self.expr(expr), "NULL".to_string()];
+            if how == Taken::Kept {
+                own.push("NULL".to_string());
+            }
+            return own;
         }
         let (inner, optional) = match &expr.is {
             Is::Option(of) => (&**of, true),

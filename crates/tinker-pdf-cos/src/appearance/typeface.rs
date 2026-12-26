@@ -1576,4 +1576,39 @@ mod tests {
         assert!(embedded.len() < lending.program.len());
         assert_eq!(read(last).to_unicode_codes(9), [1]);
     }
+
+    /// **A function lends as a type does**: what an editor given one writes is, byte for byte,
+    /// what one given a type of the same answers does.
+    #[test]
+    fn a_function_lends_as_a_type_does() {
+        let doc = Arc::new(form_doc_saying(
+            "",
+            "/Helv 4 0 R",
+            &["<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>"],
+        ));
+        let program = Arc::new(truetype(&[('\u{416}', 900)]));
+        let lending = Lending {
+            program: Arc::clone(&program),
+            asked: std::sync::Mutex::default(),
+        };
+        let lent = move |asked: &StandInAsked<'_>| {
+            let own = StandIn {
+                base_font: "Lent".to_owned(),
+                program: Arc::clone(&program),
+            };
+            (asked.drawn == "\u{416}").then_some(own)
+        };
+        let written = |faces: Option<Arc<dyn StandIns>>| {
+            let mut editor = DocumentEditor::new(Arc::clone(&doc));
+            if let Some(faces) = faces {
+                editor.set_stand_ins(faces);
+            }
+            let annotation = free_text(&doc, "Helv", "a\u{416}", "");
+            editor.add_annotation(0, annotation).expect("added");
+            editor.save(&crate::WriteOptions::default())
+        };
+        let by_type = written(Some(Arc::new(lending)));
+        assert!(by_type == written(Some(Arc::new(lent))), "another file");
+        assert!(by_type != written(None), "neither was asked");
+    }
 }

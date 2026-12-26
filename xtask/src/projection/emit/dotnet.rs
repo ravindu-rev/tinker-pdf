@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::super::plan::{pascal, Arm, Call, Constant, Field, Is, Plan, Shape, Side, Type};
+use super::super::plan::{pascal, Arm, Call, Constant, Field, Is, Plan, Shape, Side, Taken, Type};
 use super::super::read::Receiver;
 use super::{c, holder, named, said, Out, GENERATED};
 
@@ -473,6 +473,7 @@ fn declare(ty: &Type, calls: &[&Call], plan: &Plan, out: &mut Out) {
                 ));
             }
             out.line("");
+            default(ty, out);
             out.line(&format!(
                 "    void IValue.Write(BlockWriter w) => {}.Write(w, this);",
                 helper("Codec")
@@ -501,11 +502,23 @@ fn arm_names(arms: &[Arm], within: &str) -> Vec<String> {
     each.collect()
 }
 
-fn body(ty: &Type, calls: &[&Call], plan: &Plan, out: &mut Out) {
-    out.line("{");
+/// What the facade's default of a type is called: an arm may be called so.
+pub fn default_name(ty: &Type) -> &'static str {
+    match &ty.shape {
+        Shape::Arms(arms) if arms.iter().any(|arm| arm.name == "Default") => "DefaultValue",
+        _ => "Default",
+    }
+}
+
+/// The facade's default, where it has one.
+fn default(ty: &Type, out: &mut Out) {
     if ty.default && ty.made {
         out.line("    /// <summary>The facade's default, to set the fields of.</summary>");
-        out.line(&format!("    public static {} Default", name(ty)));
+        out.line(&format!(
+            "    public static {} {}",
+            name(ty),
+            default_name(ty)
+        ));
         out.line("    {");
         out.line("        get");
         out.line("        {");
@@ -514,13 +527,19 @@ fn body(ty: &Type, calls: &[&Call], plan: &Plan, out: &mut Out) {
             c::prefix(ty)
         ));
         out.line(&format!(
-            "            return Crossing.Take(answer, Codec.Read{});",
+            "            return Crossing.Take(answer, {}.Read{});",
+            helper("Codec"),
             ty.name
         ));
         out.line("        }");
         out.line("    }");
         out.line("");
     }
+}
+
+fn body(ty: &Type, calls: &[&Call], plan: &Plan, out: &mut Out) {
+    out.line("{");
+    default(ty, out);
     out.line("    void IValue.Write(BlockWriter w) => Codec.Write(w, this);");
     for call in calls {
         method(call, Some(ty), plan, out);
@@ -634,7 +653,7 @@ fn method(call: &Call, owner: Option<&Type>, plan: &Plan, out: &mut Out) {
 
 /// How a value of a kind is handed to the C ABI: what is written for it, as
 /// one argument or several.
-fn hand(name: &str, is: &Is, plan: &Plan) -> String {
+fn hand(name: &str, (is, how): (&Is, Taken), plan: &Plan) -> String {
     if let Is::Function(args, answer) = is {
         let each: Vec<String> = args.iter().map(|one| read(one, plan)).collect();
         let made = format!("{name}({})", each.join(", "));
@@ -644,10 +663,15 @@ fn hand(name: &str, is: &Is, plan: &Plan) -> String {
             let write = braced(&write(answer, "answer", plan));
             format!("{{ var answer = {made}; return w => {write}; }}")
         };
-        return format!(
-            "HostCall.Pointer, call.Host(r => r.Parts<Action<BlockWriter>?>({}, r => {run}))",
+        let run = format!(
+            "r => r.Parts<Action<BlockWriter>?>({}, r => {run})",
             args.len()
         );
+        return if how == Taken::Kept {
+            format!("KeptCall.Pointer, KeptCall.Context({name}, {run}), KeptCall.Free")
+        } else {
+            format!("HostCall.Pointer, call.Host({run})")
+        };
     }
     let (inner, optional) = match is {
         Is::Option(inner) => (&**inner, true),
@@ -723,7 +747,7 @@ fn method_after(call: &Call, owner: Option<&Type>, blank: bool, plan: &Plan, out
         let text = if is_object {
             "call.Lend(Handle)".to_string()
         } else {
-            hand(own, &is, plan)
+            hand(own, (&is, Taken::Made), plan)
         };
         crosses |= text.contains("call.");
         handed.push(text);
@@ -731,7 +755,7 @@ fn method_after(call: &Call, owner: Option<&Type>, blank: bool, plan: &Plan, out
     for arg in &call.args {
         let own = word(&arg.name);
         parameters.push(format!("{} {own}", of(&arg.is, plan)));
-        let text = hand(&own, &arg.is, plan);
+        let text = hand(&own, (&arg.is, arg.taken), plan);
         crosses |= text.contains("call.");
         handed.push(text);
     }
@@ -994,7 +1018,14 @@ fn native(area: &super::super::plan::Area, plan: &Plan, out: &mut Out) {
         let parameters: Vec<String> = function
             .parameters
             .iter()
-            .map(|(name, kind)| format!("{} {}", parameter(kind), word(name)))
+            .map(|(name, kind)| {
+                // An argument of the facade's own called as the answer is.
+                let name = match name.as_str() {
+                    "out_" => "given".to_string(),
+                    _ => word(name),
+                };
+                format!("{} {name}", parameter(kind))
+            })
             .collect();
         out.line("    [DllImport(Library)]");
         out.line(&format!(
@@ -1013,9 +1044,11 @@ fn parameter(kind: &c::Kind) -> String {
         c::Kind::Number(number) => number_of(number).to_string(),
         c::Kind::Size => "nuint".to_string(),
         c::Kind::Text | c::Kind::Bytes => "byte[]?".to_string(),
-        c::Kind::Handle(_) | c::Kind::Changed(_) | c::Kind::Function | c::Kind::Context => {
-            "IntPtr".to_string()
-        }
+        c::Kind::Handle(_)
+        | c::Kind::Changed(_)
+        | c::Kind::Function
+        | c::Kind::Context
+        | c::Kind::Free => "IntPtr".to_string(),
         c::Kind::OutNumber(number) => format!("out {}", number_of(number)),
         c::Kind::OutSize => "out nuint".to_string(),
         c::Kind::OutPointer(_) => "out IntPtr".to_string(),

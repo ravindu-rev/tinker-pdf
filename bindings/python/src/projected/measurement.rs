@@ -1232,6 +1232,17 @@ fn measure_scale_slope(
     )
 }
 
+/// Which way the axes that are measured along run in it, by the order of its box's
+/// corners.
+#[pyfunction]
+#[pyo3(name = "axes", signature = (this))]
+fn measure_viewport_axes(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#643;", "measure_viewport")?;
+    let this: tinker_pdf::measure::Viewport = crossing::made(&this, "measure_viewport", &cx)?;
+    crossing::give(py, tinker_pdf::measure::Viewport::axes(&this), "#629;", &cx)
+}
+
 /// Whether the point (`x`, `y`) of default user space lies in the box, its
 /// edges included.
 #[pyfunction]
@@ -1253,6 +1264,22 @@ fn measure_viewport_contains(
         py,
         tinker_pdf::measure::Viewport::contains(&this, x, y),
         "b",
+        &cx,
+    )
+}
+
+/// The map this viewport is a window onto, laid on the page.
+#[pyfunction]
+#[pyo3(name = "georeference", signature = (this))]
+fn measure_viewport_georeference(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#643;", "measure_viewport")?;
+    let this: tinker_pdf::measure::Viewport = crossing::made(&this, "measure_viewport", &cx)?;
+    crossing::give(
+        py,
+        tinker_pdf::measure::Viewport::georeference(&this)
+            .map_err(|error| crossing::refused(py, error, "#604;", &cx))?,
+        "#606;",
         &cx,
     )
 }
@@ -1818,8 +1845,20 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     method(
         module,
         "MeasureViewport",
+        "axes",
+        wrap_pyfunction!(measure_viewport_axes, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MeasureViewport",
         "contains",
         wrap_pyfunction!(measure_viewport_contains, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MeasureViewport",
+        "georeference",
+        wrap_pyfunction!(measure_viewport_georeference, module)?.into_any(),
     )?;
     method(
         module,

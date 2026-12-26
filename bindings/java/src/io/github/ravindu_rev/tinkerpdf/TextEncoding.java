@@ -79,6 +79,15 @@ public sealed interface TextEncoding extends Value {
         };
     }
 
+    /** The facade's default, to set the fields of. */
+    public static TextEncoding defaults() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_text_encoding_default, out);
+            return call.take(out, TextEncoding::read);
+        }
+    }
+
     /**
      * The encoding <code>label</code> names, by the Encoding Standard's §4.2 (*get an
      * encoding*: ASCII white space trimmed, case ignored), so <code>latin1</code>,

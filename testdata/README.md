@@ -79,9 +79,12 @@ put into, so a change to one moves that fingerprint. They are in a folder of the
 own because tests that read every document beside this file hold it to more than
 these are for.
 
-`formats.py` writes the four that are not text. Like `form-fields.py` it is a layout
-aid that adjudicates nothing: the parts of each package are spelled out in it, and it
-works out offsets and checksums. Regenerate with
+`colour.ttf` beside them is a font of one letter in two colours (`COLR` and `CPAL`),
+for the calls that take a colour font: the scripts of `bindings/parity/` set it.
+
+`formats.py` writes the five that are not text. Like `form-fields.py` it is a layout
+aid that adjudicates nothing: the parts of each package and the tables of the font are
+spelled out in it, and it works out offsets and checksums. Regenerate with
 `python testdata/formats.py testdata/formats`; nothing in them is compressed and
 every date is fixed, so the bytes are the same wherever it is run.
 

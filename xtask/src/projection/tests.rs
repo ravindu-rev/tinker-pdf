@@ -339,7 +339,7 @@ const LIVE_WRITTEN: &[(&str, &[&str])] = &[
         &[
             "public sealed partial class Leaf : IDisposable\n",
             "public sealed partial class Document\n{\n",
-            "    public uint OutlineValue()\n",
+            "    public uint GetOutline()\n",
             "    public Side Side()\n",
             "global::TinkerPdf.Leaf.Own(answer)",
             // An arm that has its own type's name, and one that hides another's.
@@ -830,7 +830,7 @@ const WORDS_WRITTEN: &[(&str, &[&str])] = &[
             // An arm has the other arms' records within reach, and its fields
             // are members beside the enum's calls.
             "    public sealed record Part(string FolderValue) : Piece;\n",
-            "    public ulong PartsValue()\n",
+            "    public ulong GetParts()\n",
             "    public static Stamp First()\n",
             "public sealed partial class Pieces : IDisposable, IEnumerable<Piece>\n",
             "    public IEnumerator<Piece> GetEnumerator()\n    {\n        while (Next() is { } one)\n",
@@ -1494,6 +1494,402 @@ fn a_script_that_is_wrong_says_where() {
         assert!(
             found.iter().any(|line| line.contains(why)),
             "{script}: {found:?}"
+        );
+    }
+}
+
+/// What a host's functions are besides a call's own argument, what is made of
+/// several things, and what is lent out of what a host hands in.
+const KEPT: &str = r#"//! A facade.
+use std::sync::Arc;
+
+/// What answers for a file by its name.
+pub trait Shelf: Send + Sync {
+    /// The bytes of the file.
+    fn file(&self, name: &str) -> Option<Vec<u8>>;
+}
+
+/// What knows words.
+pub trait Words {
+    fn knows(&self, word: &str, language: Option<&str>) -> bool;
+}
+
+/// What takes in two ways, and is no function.
+pub trait Take: Send + Sync {
+    fn one(&self) -> u32;
+    fn other(&self) -> u32;
+}
+
+/// Who reads by a shelf.
+pub struct Reader(u32);
+
+impl Reader {
+    /// One that asks the shelf for as long as it is there.
+    pub fn new(shelf: Arc<dyn Shelf>) -> Reader { Reader(0) }
+    pub fn text(&self) -> String { String::new() }
+}
+
+/// What is made of a text besides.
+pub trait FromText: Sized {
+    fn from_text(text: &str, level: u32) -> Result<(Self, u32), Refusal>;
+}
+
+/// Why it is not.
+#[derive(Clone, Debug)]
+pub enum Refusal {
+    Empty,
+    Io(std::io::ErrorKind),
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { Ok(()) }
+}
+
+/// How many of the words are none, counted.
+pub fn unknown(text: &str, words: &dyn Words) -> usize { 0 }
+
+/// A letter of a font.
+#[derive(Clone, Copy)]
+pub struct Letter<'a> {
+    pub id: u16,
+    pub text: &'a str,
+}
+
+/// Letters by their codes, or each by itself.
+#[derive(Clone, Copy)]
+pub enum Letters<'a> {
+    Codes(&'a [u8]),
+    Each { all: &'a [Letter<'a>], size: f64 },
+}
+
+/// Letters in a font.
+#[derive(Clone)]
+pub struct Run<'a> {
+    pub font: &'a [u8],
+    pub letters: Letters<'a>,
+}
+
+pub fn draw(runs: &[Run<'_>], last: Option<Letters<'_>>, one: &Run<'_>) -> usize { 0 }
+
+/// What is laid out.
+#[derive(Clone)]
+pub struct Block(Vec<u8>);
+
+impl Block {
+    pub fn new() -> Block { Block(Vec::new()) }
+    /// The same with `more` under it.
+    pub fn add(self, more: impl Into<Block>) -> Block { self }
+}
+
+/// Part of a text.
+#[derive(Clone)]
+pub struct Span(Vec<u8>);
+
+impl Span {
+    pub fn new(text: &str) -> Span { Span(Vec::new()) }
+}
+
+/// Where a line ends.
+#[derive(Clone, Copy)]
+pub enum Break {
+    Line,
+    Page,
+}
+
+/// A note, which has more than it is made with.
+#[derive(Clone)]
+#[non_exhaustive]
+pub struct Note {
+    pub at: u32,
+    pub text: Option<String>,
+    pub author: Option<String>,
+}
+
+impl Note {
+    pub fn new(at: u32) -> Note { todo!() }
+    /// The same by somebody.
+    pub fn with_author(self, author: &str) -> Note { self }
+}
+
+pub fn keep(note: &Note) {}
+
+/// What a page shows, or a file of it.
+#[derive(Clone)]
+pub enum Shown {
+    Text(String),
+    Picture { text: String },
+}
+
+impl Shown {
+    /// Its text.
+    pub fn text(&self) -> &str { "" }
+}
+
+/// The first of them, and the weights it has.
+pub fn weights(of: std::ops::RangeInclusive<u16>) -> std::ops::RangeInclusive<u16> { of }
+
+/// The ones there are, each read as it is asked for.
+impl Block {
+    pub fn parts(&self) -> impl Iterator<Item = Shown> + '_ { std::iter::empty() }
+}
+
+/// How it is drawn by default.
+#[derive(Clone, Default)]
+pub enum Choice {
+    #[default]
+    First,
+    At(u16),
+    Default,
+}
+
+pub fn choose(choice: Choice) {}
+
+/// Where of a line.
+#[derive(Clone, Copy)]
+pub enum Edge {
+    Begin,
+    End,
+}
+
+pub fn letters_codes() -> u32 { 0 }
+
+/// Marks the edge under a key.
+pub fn stamp(out: &[u8], key: &[u8; 4], edge: Edge) -> u32 { 0 }
+"#;
+
+const KEPT_SPEC: &str = "trait Shelf fn\n\
+     function Words\n\
+     methods FromText Reader\n\
+     from Block text Span Break\n\
+     area kept\n\
+     step SU-2\n\
+     cross Shelf Reader::* FromText::* Refusal unknown Letter Letters Run draw Block::* Span::* Break Note::* keep \
+     Shown::* weights Choice choose Edge letters_codes stamp\n\
+     script kept\n";
+
+const KEPT_SCRIPT: &str = r#"
+let shelf = Shelf::of(shown(b"a file"))
+let reader = Reader::new(shelf)
+show reader.text()
+show Reader::from_text("words", 2)[1]
+show unknown("words", shown(true))
+show draw([Run { font: b"F", letters: Letters::Codes(b"a") }], Letters::Each { all: [Letter { id: 1, text: "a" }], size: 2 }, Run { font: b"G", letters: Letters::Codes(b"") })
+let span = Span::new("words")
+let block = Block::of("a text").add(span.as_block()).add(Break::Page.as_block())
+show block.parts()
+let note = Note::new(1).with_author("Ada")
+do keep(Note { text: "a", ..note })
+show Shown::Text("a").text()
+show weights((300, 500))
+do choose(Choice::default())
+show letters_codes()
+show stamp(b"out", b"four", Edge::End)
+every Refusal Choice Edge
+rest
+"#;
+
+/// What is written for them.
+const KEPT_WRITTEN: &[(&str, &[&str])] = &[
+    (
+        "crates/tinker-pdf-values/src/projected/kept.rs",
+        &[
+            // What lends a list of what is lent itself is made as what owns the list.
+            "pub enum Letters<'a> {",
+            "Each { all: Vec<tinker_pdf::Letter<'a>>, size: f64 }",
+            // And so is what has one of it.
+            "letters: super::lend::Letters<'a>",
+            "impl Take for tinker_pdf::Run<'_> {",
+        ],
+    ),
+    (
+        "crates/tinker-pdf-ffi/src/projected/kept.rs",
+        &[
+            // What a function that is kept comes with is let go of whatever comes of the call.
+            "file_ctx: *mut c_void, file_free: Option<extern \"C\" fn(ctx: *mut c_void)>, out:",
+            "-> TpdfStatus {\nlet file = crossing::kept(file, file_ctx, file_free);\ncrossing::call(|_| {",
+            "Arc::new(move |p0: &str| file.ask(|all| vec![Take::take(p0, all)]))",
+            // One of a trait that is asked while the call runs is a call's own.
+            "let words = crossing::host(words, words_ctx, \"words\")?;",
+            "|p0: &str, p1: Option<&str>| words.ask(|all| vec![Take::take(p0, all), Take::take(p1, all)])",
+            "<tinker_pdf::Reader as tinker_pdf::FromText>::from_text(text, level)",
+            "tinker_pdf::draw(&runs.iter().map(|one| one.lent()).collect::<Vec<_>>(), last.as_ref().map(|own| own.lent()), &one.lent())",
+            "pub unsafe extern \"C\" fn tpdf_block_of(text: *const c_char, out: *mut *mut TpdfBlock)",
+            "fn tpdf_break_as_block(break_: c_int, out: *mut *mut TpdfBlock)",
+            "fn tpdf_span_as_block(span: *const TpdfSpan, out: *mut *mut TpdfBlock)",
+            "tinker_pdf::Block::parts(block).collect::<Vec<_>>()",
+        ],
+    ),
+    (
+        "crates/tinker-pdf-ffi/parity/projected.c",
+        &[
+            "check(tpdf_shelf_of(shown_0, NULL, NULL, &m1));",
+            // A value is changed by a copy of it.
+            "= copy(the_note);",
+            // One made with nothing said is its default, by a call.
+            "check(tpdf_choice_default(",
+        ],
+    ),
+    (
+        "crates/tinker-pdf-values/examples/projected/scripts.rs",
+        &[
+            "moved(changed(copy(the_note), vec![(1, Node::Text(\"a\".to_owned()))]), cx)",
+            "moved(defaulted::<tinker_pdf::Choice>(vec![]), cx)",
+        ],
+    ),
+    (
+        "bindings/dotnet/Projected/Kept.cs",
+        &[
+            "public static Shelf Of(Func<string, byte[]?> file)",
+            "tpdf_shelf_of(KeptCall.Pointer, KeptCall.Context(file, ",
+            "public static (Reader, uint) FromText(string text, uint level)",
+            "public static ulong Unknown(string text, Func<string, string?, bool> words)",
+            "public static Block Of(string text)",
+            "public static Block AsBlock(this Break self)",
+            // A default beside an arm of the name, and a call beside an arm of its own.
+            "public static Choice DefaultValue",
+            "public string GetText()",
+            "public static uint Stamp(byte[] @out, byte[] key, Edge edge)",
+            "tpdf_stamp(byte[]? given, nuint outLen, byte[]? key, nuint keyLen, int edge, out uint @out)",
+        ],
+    ),
+    (
+        "bindings/dotnet/tests/Smoke/Projected.cs",
+        &[
+            "Facade.Keep((@note with { Text = \"a\" }));",
+            "Facade.Choose(Choice.DefaultValue);",
+        ],
+    ),
+    (
+        "bindings/go/projected_kept.go",
+        &[
+            "func ShelfOf(file func(string) []byte) (answer *Shelf, err error) {",
+            "func ReaderFromText(text string, level uint32) (answer Tuple2[*Reader, uint32], err error) {",
+            "func (v Break) AsBlock() (answer *Block, err error) {",
+            // An arm has the name of the call.
+            "type ShownText struct {",
+            "func ShownTextValue(v Shown) (answer string, err error) {",
+            // And a type that of the module's function.
+            "type LettersCodes struct {",
+            "func GetLettersCodes() (answer uint32, err error) {",
+        ],
+    ),
+    (
+        "bindings/go/cmd/parity/projected.go",
+        &[
+            "done(Keep(with(note_, func(v *Note) { v.Text = ptr(\"a\") })))",
+            "done(Choose(got(DefaultChoice())))",
+        ],
+    ),
+    (
+        "bindings/java/src/io/github/ravindu_rev/tinkerpdf/Shelf.java",
+        &[
+            "public static Shelf of(java.util.function.Function<String, byte[]> file) {",
+            "NativeKept.tpdf_shelf_of, KeptCall.FUNCTION, KeptCall.context(file, ",
+        ],
+    ),
+    (
+        "bindings/java/src/io/github/ravindu_rev/tinkerpdf/Note.java",
+        &["public Note withText(String text) {"],
+    ),
+    (
+        "bindings/java/src/io/github/ravindu_rev/tinkerpdf/Choice.java",
+        &["public static Choice defaults() {"],
+    ),
+    (
+        "bindings/java/test/Projected.java",
+        &["Facade.keep(note_.withText(\"a\"));", "Facade.choose(Choice.defaults());"],
+    ),
+    (
+        "bindings/ruby/lib/tinker_pdf/projected/kept.rb",
+        &[
+            "def self.of(file = nil, &block)",
+            "Native.tpdf_shelf_of(KeptCall::FUNCTION, KeptCall.keep(file, '(t)', '?y', 'file'), KeptCall::FREE, out)",
+            // Ruby has words of the names.
+            "BEGIN_: 0",
+            "END_: 1",
+        ],
+    ),
+    (
+        "bindings/ruby/test/projected.rb",
+        &[
+            "TinkerPdf.keep(the_note.dup.tap { |v| v.text = \"a\" })",
+            "TinkerPdf.choose(TinkerPdf::Choice.default)",
+        ],
+    ),
+    (
+        "bindings/python/src/projected/kept.rs",
+        &[
+            "let file = crossing::kept(file, \"file\", \"(t)\", \"?y\")?;",
+            "tinker_pdf::Block::parts(this).collect::<Vec<_>>()",
+            "method(module, \"Break\", \"as_block\", ",
+        ],
+    ),
+    (
+        "bindings/python/tests/projected.py",
+        &[
+            "tinker_pdf.keep(the_note._replace(text=\"a\"))",
+            "tinker_pdf.choose(tinker_pdf.Choice())",
+        ],
+    ),
+    (
+        "bindings/js/src/projected/kept.rs",
+        &[
+            "unchecked_param_type = \"(arg0: string) => Uint8Array | undefined\"",
+            "let file = crossing::kept(file, \"file\", \"(t)\", \"?y\")?;",
+            "js_name = breakAsBlock, unchecked_return_type = \"PdfBlock\"",
+        ],
+    ),
+    (
+        "bindings/js/tests/projected.mjs",
+        &["pdf.keep({ ...note_, text: \"a\" });", "pdf.choose({});"],
+    ),
+];
+
+/// That facade, its spec and its script.
+fn kept_tree(spec: &str) -> Tree {
+    let mut tree = tree(KEPT, &format!("{KEPT_SPEC}{spec}"), "");
+    let script = KEPT_SCRIPT.to_string();
+    tree.insert("bindings/parity/kept.parity".to_string(), script);
+    tree
+}
+
+#[test]
+fn a_function_is_kept_and_a_value_is_lent_out_of_its_parts() {
+    let files = written(&kept_tree("")).expect("the facade is projected");
+    for (path, wanted) in KEPT_WRITTEN {
+        let text = files.get(*path).unwrap_or_else(|| panic!("no {path}"));
+        for wanted in *wanted {
+            assert!(text.contains(wanted), "{path} has no {wanted:?}:\n{text}");
+        }
+    }
+}
+
+#[test]
+fn a_function_or_a_part_that_names_nothing_is_refused() {
+    for (line, why) in [
+        (
+            "function Nowhere\n",
+            "`function Nowhere`: the facade has no `Nowhere`",
+        ),
+        ("methods Nowhere Reader\n", "`methods Nowhere Reader`: "),
+        (
+            "from Span Nowhere\n",
+            "`Span`: the facade has no `Nowhere` to be one",
+        ),
+        (
+            "trait Nowhere fn\ncross Nowhere\n",
+            "the facade has no `Nowhere`",
+        ),
+        // What has two calls is no function.
+        (
+            "trait Take fn\ncross Take\n",
+            "`Take`: a trait of one method is a function, and it has another number",
+        ),
+    ] {
+        let found = written(&kept_tree(line)).expect_err(line);
+        assert!(
+            found.iter().any(|one| one.contains(why)),
+            "{line}: {found:?}"
         );
     }
 }

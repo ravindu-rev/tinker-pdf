@@ -5,7 +5,7 @@ use crate::projection::emit::ruby::{constant, field as called, name as type_of};
 use crate::projection::emit::values::letters;
 use crate::projection::emit::{self, Out, GENERATED};
 use crate::projection::plan::{Field, Is, Plan, Shape, Side};
-use crate::projection::script::{Expr, Script, What};
+use crate::projection::script::{Expr, Rest, Script, What};
 
 pub const FILE: &str = "bindings/ruby/test/projected.rb";
 
@@ -76,26 +76,27 @@ impl Ruby<'_> {
             What::None => "nil".to_string(),
             What::Some(one) => self.expr(one),
             What::List(parts) | What::Tuple(parts) => format!("[{}]", all(parts)),
-            What::Struct(ty, set, false) => {
+            What::Struct(ty, set, Rest::None) => {
                 let set: Vec<String> = set
                     .iter()
                     .map(|(field, one)| format!("{}: {}", named(field), self.expr(one)))
                     .collect();
                 format!("TinkerPdf::{}.new({})", type_of(ty), set.join(", "))
             }
-            What::Struct(ty, set, true) => {
+            What::Struct(ty, set, rest) => {
                 let set: Vec<String> = set
                     .iter()
                     .map(|(field, one)| format!("v.{} = {}", named(field), self.expr(one)))
                     .collect();
+                let from = match rest.of() {
+                    // One that a name stands for stays as it is.
+                    Some(one) => format!("{}.dup", self.expr(one)),
+                    None => format!("TinkerPdf::{}.default", type_of(ty)),
+                };
                 if set.is_empty() {
-                    return format!("TinkerPdf::{}.default", type_of(ty));
+                    return from;
                 }
-                format!(
-                    "TinkerPdf::{}.default.tap {{ |v| {} }}",
-                    type_of(ty),
-                    set.join("; ")
-                )
+                format!("{from}.tap {{ |v| {} }}", set.join("; "))
             }
             What::Arm(ty, at, set) => match &ty.shape {
                 Shape::Arms(arms) => {

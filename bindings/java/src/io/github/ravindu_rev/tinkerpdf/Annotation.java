@@ -88,4 +88,548 @@ public record Annotation(ObjRef reference, AnnotationKind kind, Tuple4<Double, D
         w.value(payload);
         w.bool(incomplete);
     }
+
+    /** The same with another {@link #reference}. */
+    public Annotation withReference(ObjRef reference) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #kind}. */
+    public Annotation withKind(AnnotationKind kind) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #rect}. */
+    public Annotation withRect(Tuple4<Double, Double, Double, Double> rect) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #turned}. */
+    public Annotation withTurned(Turned turned) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #contents}. */
+    public Annotation withContents(String contents) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #title}. */
+    public Annotation withTitle(String title) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #modified}. */
+    public Annotation withModified(String modified) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #modifiedDate}. */
+    public Annotation withModifiedDate(Date modifiedDate) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #flags}. */
+    public Annotation withFlags(AnnotationFlags flags) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #popup}. */
+    public Annotation withPopup(ObjRef popup) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #parent}. */
+    public Annotation withParent(ObjRef parent) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #hasAppearance}. */
+    public Annotation withHasAppearance(boolean hasAppearance) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #appearances}. */
+    public Annotation withAppearances(java.util.List<AnnotationAppearance> appearances) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #appearanceState}. */
+    public Annotation withAppearanceState(String appearanceState) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #uniqueName}. */
+    public Annotation withUniqueName(String uniqueName) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #colour}. */
+    public Annotation withColour(java.util.List<Double> colour) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #border}. */
+    public Annotation withBorder(Border border) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #opacity}. */
+    public Annotation withOpacity(Double opacity) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #fillOpacity}. */
+    public Annotation withFillOpacity(Double fillOpacity) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #blendMode}. */
+    public Annotation withBlendMode(String blendMode) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #optionalContent}. */
+    public Annotation withOptionalContent(Linked optionalContent) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #language}. */
+    public Annotation withLanguage(String language) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #associatedFiles}. */
+    public Annotation withAssociatedFiles(java.util.List<Linked> associatedFiles) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #structParent}. */
+    public Annotation withStructParent(Long structParent) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #richText}. */
+    public Annotation withRichText(RichText richText) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #subject}. */
+    public Annotation withSubject(String subject) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #created}. */
+    public Annotation withCreated(String created) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #createdDate}. */
+    public Annotation withCreatedDate(Date createdDate) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #inReplyTo}. */
+    public Annotation withInReplyTo(ObjRef inReplyTo) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #replyType}. */
+    public Annotation withReplyType(String replyType) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #intent}. */
+    public Annotation withIntent(String intent) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #externalData}. */
+    public Annotation withExternalData(Linked externalData) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #payload}. */
+    public Annotation withPayload(AnnotationPayload payload) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** The same with another {@link #incomplete}. */
+    public Annotation withIncomplete(boolean incomplete) {
+        return new Annotation(reference, kind, rect, turned, contents, title, modified, modifiedDate, flags, popup, parent, hasAppearance, appearances, appearanceState, uniqueName, colour, border, opacity, fillOpacity, blendMode, optionalContent, language, associatedFiles, structParent, richText, subject, created, createdDate, inReplyTo, replyType, intent, externalData, payload, incomplete);
+    }
+
+    /** A text box with a line to what it is about: <code>/IT /FreeTextCallout</code>. */
+    public static Annotation callout(Tuple4<Double, Double, Double, Double> rect, String contents, String defaultAppearance, java.util.List<Tuple2<Double, Double>> line) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_callout, call.value(w -> { w.parts(4); w.real(rect.v0()); w.real(rect.v1()); w.real(rect.v2()); w.real(rect.v3()); }), call.text("contents", contents), call.text("defaultAppearance", defaultAppearance), call.value(w -> { w.list(line, (x0, v0) -> { w.parts(2); w.real(v0.v0()); w.real(v0.v1()); }); }), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /** A caret where text is to be put in (12.5.6.11). */
+    public static Annotation caret(Tuple4<Double, Double, Double, Double> rect) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_caret, call.value(w -> { w.parts(4); w.real(rect.v0()); w.real(rect.v1()); w.real(rect.v2()); w.real(rect.v3()); }), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /** An ellipse in a rectangle (12.5.6.8). */
+    public static Annotation circle(Tuple4<Double, Double, Double, Double> rect) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_circle, call.value(w -> { w.parts(4); w.real(rect.v0()); w.real(rect.v1()); w.real(rect.v2()); w.real(rect.v3()); }), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /**
+     * The same line, polyline or polygon as a dimension, which shows its
+     * <code>Annotation::contents</code> as its caption: a line on the line itself, where its
+     * payload says; a polyline on top of its longest side; and a polygon in its middle.
+     * An annotation of any other kind has no such intent, and is as it was.
+     */
+    public Annotation dimension() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_dimension, call.value(this::write), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /** A file attached to a place on the page (12.5.6.15), its icon in <code>rect</code>. */
+    public static Annotation fileAttachment(Tuple4<Double, Double, Double, Double> rect, FileSpec file) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_file_attachment, call.value(w -> { w.parts(4); w.real(rect.v0()); w.real(rect.v1()); w.real(rect.v2()); w.real(rect.v3()); }), call.value(file::write), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /**
+     * A text box over <code>rect</code> that shows <code>contents</code> (12.5.6.6), its text set by
+     * <code>default_appearance</code>: a font of the document's form, a size and a colour, as
+     * <code>/Helv 12 Tf 0 g</code>.
+     */
+    public static Annotation freeText(Tuple4<Double, Double, Double, Double> rect, String contents, String defaultAppearance) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_free_text, call.value(w -> { w.parts(4); w.real(rect.v0()); w.real(rect.v1()); w.real(rect.v2()); w.real(rect.v3()); }), call.text("contents", contents), call.text("defaultAppearance", defaultAppearance), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /**
+     * A highlight over <code>quads</code> (12.5.6.10), one for each run of marked text: its
+     * upper left, upper right, lower left and lower right corners, the order files
+     * hold them in.
+     */
+    public static Annotation highlight(java.util.List<java.util.List<Double>> quads) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_highlight, call.value(w -> { w.list(quads, (x0, v0) -> w.list(v0, (x1, v1) -> w.real(v1))); }), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /** A freehand scrawl (12.5.6.13): the points each stroke of it goes through. */
+    public static Annotation ink(java.util.List<java.util.List<Tuple2<Double, Double>>> strokes) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_ink, call.value(w -> { w.list(strokes, (x0, v0) -> w.list(v0, (x1, v1) -> { w.parts(2); w.real(v1.v0()); w.real(v1.v1()); })); }), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /**
+     * Whether it is there to show what it measures: a line, a polyline or a polygon whose
+     * <code>Annotation::intent</code> is the one its table has for a dimension.
+     */
+    public boolean isDimension() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAnnotations.tpdf_annotation_is_dimension, call.value(this::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /** A line between two points (12.5.6.7). */
+    public static Annotation line(Tuple2<Double, Double> from, Tuple2<Double, Double> to) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_line, call.value(w -> { w.parts(2); w.real(from.v0()); w.real(from.v1()); }), call.value(w -> { w.parts(2); w.real(to.v0()); w.real(to.v1()); }), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /**
+     * A link over <code>rect</code> (12.5.6.5), or over the quadrilaterals it is given
+     * (<code>Annotation::quads_mut</code>), with no border: Table 164's default is a box drawn
+     * round it.
+     */
+    public static Annotation link(Tuple4<Double, Double, Double, Double> rect) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_link, call.value(w -> { w.parts(4); w.real(rect.v0()); w.real(rect.v1()); w.real(rect.v2()); w.real(rect.v3()); }), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /**
+     * Moves the annotation, with everything of it that says where it is: its rectangle,
+     * its box where it is turned, its points and its callout.
+     */
+    public Annotation moveBy(double across, double up) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_move_by, call.value(this::write), across, up, out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /**
+     * An annotation of any kind that says nothing but what it is, where, and its
+     * family's own entries: not even that it prints. Every other field is the
+     * caller's to set. The constructors by subtype below are what a new one is
+     * usually begun with.
+     */
+    public static Annotation new_(AnnotationKind kind, Tuple4<Double, Double, Double, Double> rect, AnnotationPayload payload) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_new, call.value(kind::write), call.value(w -> { w.parts(4); w.real(rect.v0()); w.real(rect.v1()); w.real(rect.v2()); w.real(rect.v3()); }), call.value(payload::write), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /** A polygon through <code>vertices</code>, closed from the last to the first (12.5.6.9). */
+    public static Annotation polygon(java.util.List<Tuple2<Double, Double>> vertices) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_polygon, call.value(w -> { w.list(vertices, (x0, v0) -> { w.parts(2); w.real(v0.v0()); w.real(v0.v1()); }); }), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /** A polyline through <code>vertices</code>, open (12.5.6.9). */
+    public static Annotation polyline(java.util.List<Tuple2<Double, Double>> vertices) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_polyline, call.value(w -> { w.list(vertices, (x0, v0) -> { w.parts(2); w.real(v0.v0()); w.real(v0.v1()); }); }), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /**
+     * The pop-up window that the markup annotation <code>parent</code> is read in (12.5.6.14),
+     * closed: its text, its title, its date and its colour are that annotation's.
+     */
+    public static Annotation popupWindow(ObjRef parent, Tuple4<Double, Double, Double, Double> rect) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_popup_window, call.value(parent::write), call.value(w -> { w.parts(4); w.real(rect.v0()); w.real(rect.v1()); w.real(rect.v2()); w.real(rect.v3()); }), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /**
+     * A projection (ISO 32000-2 12.5.6.24), its icon in <code>rect</code>: a comment on what is
+     * only in the document's external data, a measurement of a 3D artwork say, which
+     * <code>Annotation::external_data</code> names.
+     */
+    public static Annotation projection(Tuple4<Double, Double, Double, Double> rect) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_projection, call.value(w -> { w.parts(4); w.real(rect.v0()); w.real(rect.v1()); w.real(rect.v2()); w.real(rect.v3()); }), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /**
+     * A mark on what is to be redacted (12.5.6.23): the text <code>quads</code> cover, given as
+     * <code>Annotation::highlight</code>'s are. Nothing is taken away until the redaction is
+     * applied.
+     */
+    public static Annotation redact(java.util.List<java.util.List<Double>> quads) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_redact, call.value(w -> { w.list(quads, (x0, v0) -> w.list(v0, (x1, v1) -> w.real(v1))); }), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /** A mark on what is to be redacted: everything in <code>rect</code>. */
+    public static Annotation redactRect(Tuple4<Double, Double, Double, Double> rect) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_redact_rect, call.value(w -> { w.parts(4); w.real(rect.v0()); w.real(rect.v1()); w.real(rect.v2()); w.real(rect.v3()); }), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /**
+     * The codes a mark has (<code>Annotation::set_redaction_codes</code>): its words between one
+     * comma and the next, whatever program wrote it.
+     */
+    public java.util.List<String> redactionCodes() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_redaction_codes, call.value(this::write), out);
+            return call.take(out, r -> r.list(BlockReader::text));
+        }
+    }
+
+    /**
+     * A reply that says <code>contents</code> to the annotation <code>to</code> (12.5.6.2): <code>/IRT</code>, and <code>/RT</code>
+     * at its default, <code>/R</code>.
+     */
+    public static Annotation reply(ObjRef to, String contents) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_reply, call.value(to::write), call.text("contents", contents), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /**
+     * Says when the annotation was made: <code>Annotation::created</code> as 7.9.4 spells
+     * it, and <code>Annotation::created_date</code>. False as <code>Annotation::set_modified</code> is.
+     */
+    public Tuple2<Boolean, Annotation> setCreated(Date date) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_set_created, call.value(this::write), call.value(date::write), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(r.bool(), Annotation.read(r))));
+        }
+    }
+
+    /**
+     * Says when the annotation was last changed: <code>Annotation::modified</code> as 7.9.4
+     * spells it, and <code>Annotation::modified_date</code>.
+     */
+    public Tuple2<Boolean, Annotation> setModified(Date date) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_set_modified, call.value(this::write), call.value(date::write), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(r.bool(), Annotation.read(r))));
+        }
+    }
+
+    /**
+     * Has a mark say why what is under it goes, by the codes of the reasons: the numbers of
+     * a law's exemptions, as <code>FOIA_CODES</code> are, or an office's own. Once it is applied they
+     * stand over each of its regions, one after another with a comma between.
+     */
+    public Annotation setRedactionCodes(java.util.List<String> codes) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_set_redaction_codes, call.value(this::write), call.value(w -> { w.list(codes, (x0, v0) -> w.text(v0)); }), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /**
+     * A sound (12.5.6.16), its icon in <code>rect</code>: <code>sound</code> is a sound object of the
+     * document's, which is a stream (13.3).
+     */
+    public static Annotation sound(Tuple4<Double, Double, Double, Double> rect, ObjRef sound) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_sound, call.value(w -> { w.parts(4); w.real(rect.v0()); w.real(rect.v1()); w.real(rect.v2()); w.real(rect.v3()); }), call.value(sound::write), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /** A rectangle (12.5.6.8). */
+    public static Annotation square(Tuple4<Double, Double, Double, Double> rect) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_square, call.value(w -> { w.parts(4); w.real(rect.v0()); w.real(rect.v1()); w.real(rect.v2()); w.real(rect.v3()); }), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /** A jagged underline under <code>quads</code>, given as <code>Annotation::highlight</code>'s are. */
+    public static Annotation squiggly(java.util.List<java.util.List<Double>> quads) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_squiggly, call.value(w -> { w.list(quads, (x0, v0) -> w.list(v0, (x1, v1) -> w.real(v1))); }), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /**
+     * A rubber stamp (12.5.6.12): <code>icon</code> is one of Table 181's fourteen names —
+     * <code>Approved</code>, <code>Draft</code>, <code>TopSecret</code> — or one of the caller's own, which is drawn
+     * as its words.
+     */
+    public static Annotation stamp(Tuple4<Double, Double, Double, Double> rect, String icon) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_stamp, call.value(w -> { w.parts(4); w.real(rect.v0()); w.real(rect.v1()); w.real(rect.v2()); w.real(rect.v3()); }), call.text("icon", icon), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /** A line through <code>quads</code>, given as <code>Annotation::highlight</code>'s are. */
+    public static Annotation strikeOut(java.util.List<java.util.List<Double>> quads) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_strike_out, call.value(w -> { w.list(quads, (x0, v0) -> w.list(v0, (x1, v1) -> w.real(v1))); }), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /** A sticky note that says <code>contents</code> (12.5.6.4), its icon in <code>rect</code>. */
+    public static Annotation text(Tuple4<Double, Double, Double, Double> rect, String contents) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_text, call.value(w -> { w.parts(4); w.real(rect.v0()); w.real(rect.v1()); w.real(rect.v2()); w.real(rect.v3()); }), call.text("contents", contents), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /**
+     * Turns the annotation counter-clockwise about its middle:
+     * <code>Annotation::turn_about</code> the middle of its box, or the mean of its points.
+     */
+    public Tuple2<Boolean, Annotation> turn(double degrees) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_turn, call.value(this::write), degrees, out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(r.bool(), Annotation.read(r))));
+        }
+    }
+
+    /**
+     * Turns the annotation counter-clockwise about a point of the page, <code>degrees</code> more
+     * than it is.
+     */
+    public Tuple2<Boolean, Annotation> turnAbout(double degrees, Tuple2<Double, Double> centre) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_turn_about, call.value(this::write), degrees, call.value(w -> { w.parts(2); w.real(centre.v0()); w.real(centre.v1()); }), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(r.bool(), Annotation.read(r))));
+        }
+    }
+
+    /** Text typed on the page: <code>/IT /FreeTextTypeWriter</code>, which has no box round it. */
+    public static Annotation typewriter(Tuple4<Double, Double, Double, Double> rect, String contents, String defaultAppearance) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_typewriter, call.value(w -> { w.parts(4); w.real(rect.v0()); w.real(rect.v1()); w.real(rect.v2()); w.real(rect.v3()); }), call.text("contents", contents), call.text("defaultAppearance", defaultAppearance), out);
+            return call.take(out, Annotation::read);
+        }
+    }
+
+    /** An underline under <code>quads</code>, given as <code>Annotation::highlight</code>'s are. */
+    public static Annotation underline(java.util.List<java.util.List<Double>> quads) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAnnotations.tpdf_annotation_underline, call.value(w -> { w.list(quads, (x0, v0) -> w.list(v0, (x1, v1) -> w.real(v1))); }), out);
+            return call.take(out, Annotation::read);
+        }
+    }
 }

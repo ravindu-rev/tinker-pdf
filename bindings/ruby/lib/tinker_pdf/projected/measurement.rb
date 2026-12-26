@@ -69,7 +69,9 @@ module TinkerPdf
     extern 'int tpdf_measure_scale_length_of(void *measure_scale, void *annotation, void **out)'
     extern 'int tpdf_measure_scale_new(void *measure, int axes, void **out)'
     extern 'int tpdf_measure_scale_slope(void *measure_scale, void *from, void *to, void **out)'
+    extern 'int tpdf_measure_viewport_axes(void *measure_viewport, int *out)'
     extern 'int tpdf_measure_viewport_contains(void *measure_viewport, double x, double y, int *out)'
+    extern 'int tpdf_measure_viewport_georeference(void *measure_viewport, void **out)'
     extern 'int tpdf_measure_viewport_named(void *measure_viewport, const char *name, void **out)'
     extern 'int tpdf_measure_viewport_new(void *bbox, void **out)'
     extern 'int tpdf_measure_viewport_with_measure(void *measure_viewport, void *measure, void **out)'
@@ -1174,11 +1176,26 @@ module TinkerPdf
   end
 
   class MeasureViewport
+    # Which way the axes that are measured along run in it, by the order of its box's
+    # corners.
+    def axes
+      Crossing.open do |call|
+        call.answer('#629;') { |out| Native.tpdf_measure_viewport_axes(call.value(self, '#643;', 'measure_viewport'), out) }
+      end
+    end
+
     # Whether the point (`x`, `y`) of default user space lies in the box, its
     # edges included.
     def contains(x, y)
       Crossing.open do |call|
         call.answer('b') { |out| Native.tpdf_measure_viewport_contains(call.value(self, '#643;', 'measure_viewport'), x, y, out) }
+      end
+    end
+
+    # The map this viewport is a window onto, laid on the page.
+    def georeference
+      Crossing.open do |call|
+        call.answer('#606;') { |out| Native.tpdf_measure_viewport_georeference(call.value(self, '#643;', 'measure_viewport'), out) }
       end
     end
 

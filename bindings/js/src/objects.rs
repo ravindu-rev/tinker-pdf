@@ -72,9 +72,9 @@ fn spent(name: &str) -> Spent {
 }
 
 kept!(PdfDocument, Document);
-kept!(PdfEditor, DocumentEditor);
 kept!(PdfCheckpoint, EditCheckpoint);
 kept!(PdfBitmap, Bitmap);
+consumed!(PdfEditor, DocumentEditor);
 consumed!(PdfBuilder, DocumentBuilder);
 consumed!(PdfPageBuilder, PageBuilder);
 

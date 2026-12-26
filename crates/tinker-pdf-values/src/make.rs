@@ -3,7 +3,8 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::ops::Range;
+use std::io::ErrorKind;
+use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -208,6 +209,38 @@ impl<'a> Make<'a> for Duration {
     }
 }
 
+/// The kinds of failure a host says by their words: any other is
+/// [`ErrorKind::Other`].
+const KINDS: &[ErrorKind] = &[
+    ErrorKind::NotFound,
+    ErrorKind::PermissionDenied,
+    ErrorKind::ConnectionRefused,
+    ErrorKind::ConnectionReset,
+    ErrorKind::ConnectionAborted,
+    ErrorKind::NotConnected,
+    ErrorKind::AddrInUse,
+    ErrorKind::AddrNotAvailable,
+    ErrorKind::BrokenPipe,
+    ErrorKind::AlreadyExists,
+    ErrorKind::WouldBlock,
+    ErrorKind::InvalidInput,
+    ErrorKind::InvalidData,
+    ErrorKind::TimedOut,
+    ErrorKind::WriteZero,
+    ErrorKind::Interrupted,
+    ErrorKind::Unsupported,
+    ErrorKind::UnexpectedEof,
+    ErrorKind::OutOfMemory,
+];
+
+impl<'a> Make<'a> for ErrorKind {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<ErrorKind, Mistake> {
+        let said = <&str>::make(node, cx)?;
+        let known = KINDS.iter().find(|kind| kind.to_string() == said);
+        Ok(known.copied().unwrap_or(ErrorKind::Other))
+    }
+}
+
 impl<'a, T: Make<'a>> Make<'a> for Option<T> {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Option<T>, Mistake> {
         match node {
@@ -310,6 +343,12 @@ impl<'a, T: Make<'a>> Make<'a> for Range<T> {
     }
 }
 
+impl<'a, T: Make<'a>> Make<'a> for RangeInclusive<T> {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<RangeInclusive<T>, Mistake> {
+        <(T, T)>::make(node, cx).map(|(first, last)| first..=last)
+    }
+}
+
 impl<'a, T: Make<'a>> Make<'a> for Box<T> {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Box<T>, Mistake> {
         T::make(node, cx).map(Box::new)
@@ -347,3 +386,55 @@ tuple!(3, A 0 B 1 C 2);
 tuple!(4, A 0 B 1 C 2 D 3);
 tuple!(5, A 0 B 1 C 2 D 3 E 4);
 tuple!(6, A 0 B 1 C 2 D 3 E 4 F 5);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{lend, show::show, Take};
+
+    #[test]
+    fn a_kind_of_failure_is_made_of_the_words_it_is_said_with() {
+        let cx = Cx::new();
+        for kind in KINDS.iter().chain(&[ErrorKind::Other]) {
+            let node = kind.take(&cx);
+            assert_eq!(ErrorKind::make(&node, &cx), Ok(*kind));
+        }
+        let unknown = Node::Text("a failure nobody has heard of".to_owned());
+        assert_eq!(ErrorKind::make(&unknown, &cx), Ok(ErrorKind::Other));
+        assert!(ErrorKind::make(&Node::Uint(1), &cx).is_err());
+    }
+
+    #[test]
+    fn a_range_with_its_last_is_the_two_ends_of_it() {
+        let cx = Cx::new();
+        let node = Take::take(300_u16..=500, &cx);
+        assert_eq!(show(&node), show(&(300_u16, 500_u16).take(&cx)));
+        assert_eq!(RangeInclusive::<u16>::make(&node, &cx), Ok(300..=500));
+        assert!(RangeInclusive::<u16>::make(&Node::List(vec![Node::Uint(1)]), &cx).is_err());
+    }
+
+    /// What lends a list of what is lent itself is made as what owns the list,
+    /// wherever it stands, and lent out of that.
+    #[test]
+    fn a_value_with_a_list_of_lent_parts_is_lent_out_of_its_owner() {
+        let glyphs = ["f", "fi"].map(|text| tinker_pdf::Glyph { id: 7, text });
+        for text in [
+            tinker_pdf::PieceText::Glyphs(&glyphs),
+            tinker_pdf::PieceText::Codes {
+                codes: b"ab",
+                characters: "ab",
+            },
+        ] {
+            let pieces = [1.5, 20.0].map(|x| tinker_pdf::TextPiece {
+                font: b"F1",
+                x,
+                text,
+            });
+            let cx = Cx::new();
+            let node = pieces.to_vec().take(&cx);
+            let own = Vec::<lend::TextPiece<'_>>::make(&node, &cx).expect("they are made");
+            let lent: Vec<_> = own.iter().map(lend::TextPiece::lent).collect();
+            assert_eq!(lent, pieces);
+        }
+    }
+}

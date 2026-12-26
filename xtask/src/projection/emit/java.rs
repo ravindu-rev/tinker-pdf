@@ -1,10 +1,10 @@
 //! Java: `bindings/java/src/…/tinkerpdf/`, a file a public type and a file of
 //! declarations an area, over `Crossing`, `BlockReader` and `BlockWriter`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::plan::{
-    camel, pascal, snake, Arm, Call, Constant, Field, Is, Plan, Shape, Side, Type,
+    camel, pascal, snake, Arm, Call, Constant, Field, Is, Plan, Shape, Side, Taken, Type,
 };
 use super::super::read::Receiver;
 use super::{c, holder, named, said, Out, GENERATED};
@@ -547,7 +547,12 @@ fn declare(ty: &Type, calls: &[(&Call, String)], native: &str, plan: &Plan) -> O
             read_struct(own, ty.number, fields, plan, &mut out);
             write_struct("    ", (ty.number, 0), fields, plan, &mut out);
             if ty.default && ty.made {
-                default(ty, native, fields, plan, &mut out);
+                default(ty, native, &mut out);
+            }
+            // One that starts as a call of the facade's has its fields set after.
+            if ty.made && (ty.default || ty.maker.is_some()) {
+                let taken = calls.iter().map(|(call, _)| camel(&call.name));
+                changes(ty, fields, &taken.collect(), plan, &mut out);
             }
             for (call, native) in calls {
                 method(call, Some(ty), native, plan, &mut out);
@@ -562,7 +567,7 @@ fn declare(ty: &Type, calls: &[(&Call, String)], native: &str, plan: &Plan) -> O
             read_struct(own, ty.number, &fields, plan, &mut out);
             write_struct("    ", (ty.number, 0), &fields, plan, &mut out);
             if ty.default && ty.made {
-                default(ty, native, &[], plan, &mut out);
+                default(ty, native, &mut out);
             }
             for (call, native) in calls {
                 method(call, Some(ty), native, plan, &mut out);
@@ -598,6 +603,9 @@ fn declare(ty: &Type, calls: &[(&Call, String)], native: &str, plan: &Plan) -> O
             ));
             out.line("        };");
             out.line("    }");
+            if ty.default && ty.made {
+                default(ty, native, &mut out);
+            }
             for (call, native) in calls {
                 method(call, Some(ty), native, plan, &mut out);
             }
@@ -691,8 +699,8 @@ fn write_arm(ty: &Type, arm: &Arm, plan: &Plan, out: &mut Out) {
     out.line("    }");
 }
 
-/// The facade's default, and for each of `fields` a copy with another.
-fn default(ty: &Type, native: &str, fields: &[Field], plan: &Plan, out: &mut Out) {
+/// The facade's default.
+fn default(ty: &Type, native: &str, out: &mut Out) {
     let own = &name(ty);
     out.line("");
     out.line("    /** The facade's default, to set the fields of. */");
@@ -706,7 +714,16 @@ fn default(ty: &Type, native: &str, fields: &[Field], plan: &Plan, out: &mut Out
     out.line(&format!("            return call.take(out, {own}::read);"));
     out.line("        }");
     out.line("    }");
+}
+
+/// For each of `fields` a copy with another, where the type has no call of that
+/// name.
+fn changes(ty: &Type, fields: &[Field], taken: &BTreeSet<String>, plan: &Plan, out: &mut Out) {
+    let own = &name(ty);
     for field in fields {
+        if taken.contains(&format!("with{}", pascal(&field.name))) {
+            continue;
+        }
         let name = word(&field.name);
         let kind = of(&field.is, plan, false);
         let all: Vec<String> = fields.iter().map(|field| word(&field.name)).collect();
@@ -724,7 +741,7 @@ fn default(ty: &Type, native: &str, fields: &[Field], plan: &Plan, out: &mut Out
 }
 
 /// How an argument is handed over.
-fn hand(name: &str, is: &Is, plan: &Plan) -> Vec<String> {
+fn hand(name: &str, (is, how): (&Is, Taken), plan: &Plan) -> Vec<String> {
     if let Is::Function(args, answer) = is {
         let each: Vec<String> = args.iter().map(|one| read_in(one, plan, 1)).collect();
         let answers = **answer != Is::Nothing;
@@ -738,10 +755,16 @@ fn hand(name: &str, is: &Is, plan: &Plan) -> Vec<String> {
             format!("{made}; return null;")
         };
         let count = args.len();
-        return vec![
-            "HostCall.FUNCTION".to_string(),
-            format!("call.host(r -> r.parts({count}, x0 -> {{ {body} }}))"),
-        ];
+        let run = format!("r -> r.parts({count}, x0 -> {{ {body} }})");
+        return if how == Taken::Kept {
+            vec![
+                "KeptCall.FUNCTION".to_string(),
+                format!("KeptCall.context({name}, {run})"),
+                "KeptCall.FREE".to_string(),
+            ]
+        } else {
+            vec!["HostCall.FUNCTION".to_string(), format!("call.host({run})")]
+        };
     }
     let (inner, optional) = match is {
         Is::Option(inner) => (&**inner, true),
@@ -840,7 +863,7 @@ fn method(call: &Call, owner: Option<&Type>, native: &str, plan: &Plan, out: &mu
     for arg in &call.args {
         let own = word(&arg.name);
         parameters.push(format!("{} {own}", of(&arg.is, plan, false)));
-        handed.extend(hand(&own, &arg.is, plan));
+        handed.extend(hand(&own, (&arg.is, arg.taken), plan));
     }
     let interface = owner.is_some_and(|ty| matches!(ty.shape, Shape::Arms(_)));
     let modifier = match (call.receiver == Receiver::None || is_beside, interface) {

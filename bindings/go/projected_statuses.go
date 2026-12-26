@@ -1070,4 +1070,371 @@ const (
 	StatusThumbnailErrorNoSuchPage Status = C.TPDF_STATUS_THUMBNAIL_ERROR_NO_SUCH_PAGE
 	// StatusThumbnailErrorUnreadable: `thumbnails::ThumbnailError::Unreadable`: The document as it is edited does not open.
 	StatusThumbnailErrorUnreadable Status = C.TPDF_STATUS_THUMBNAIL_ERROR_UNREADABLE
+	// StatusAddFieldErrorNameMalformed: `AddFieldError::NameMalformed`: The name is empty, or one of its partial names is — a leading,
+	// trailing or doubled period (12.7.3.2).
+	StatusAddFieldErrorNameMalformed Status = C.TPDF_STATUS_ADD_FIELD_ERROR_NAME_MALFORMED
+	// StatusAddFieldErrorNameTaken: `AddFieldError::NameTaken`: A field of that fully qualified name exists already, or a group of
+	// them; two fields answering to one name are one field a filler cannot
+	// address.
+	StatusAddFieldErrorNameTaken Status = C.TPDF_STATUS_ADD_FIELD_ERROR_NAME_TAKEN
+	// StatusAddFieldErrorAncestorIsTerminal: `AddFieldError::AncestorIsTerminal`: A field on the way down the name is a terminal field, which has
+	// widgets rather than kids (12.7.3.1).
+	StatusAddFieldErrorAncestorIsTerminal Status = C.TPDF_STATUS_ADD_FIELD_ERROR_ANCESTOR_IS_TERMINAL
+	// StatusAddFieldErrorNoSuchPage: `AddFieldError::NoSuchPage`: There is no page at that index.
+	StatusAddFieldErrorNoSuchPage Status = C.TPDF_STATUS_ADD_FIELD_ERROR_NO_SUCH_PAGE
+	// StatusAddFieldErrorRectUnusable: `AddFieldError::RectUnusable`: A rectangle with no area, or with a coordinate that is not a number:
+	// 12.5.2 Table 164 requires a real box to draw in.
+	StatusAddFieldErrorRectUnusable Status = C.TPDF_STATUS_ADD_FIELD_ERROR_RECT_UNUSABLE
+	// StatusAddFieldErrorExportUnusable: `AddFieldError::ExportUnusable`: A button's export value is empty, is `Off`, repeats another button's,
+	// or cannot be a name (7.3.5: no NUL byte, and Annex C's 127 bytes).
+	StatusAddFieldErrorExportUnusable Status = C.TPDF_STATUS_ADD_FIELD_ERROR_EXPORT_UNUSABLE
+	// StatusAddFieldErrorNoButtons: `AddFieldError::NoButtons`: A radio group with no buttons.
+	StatusAddFieldErrorNoButtons Status = C.TPDF_STATUS_ADD_FIELD_ERROR_NO_BUTTONS
+	// StatusAddFieldErrorValueRefused: `AddFieldError::ValueRefused`: An initial value the field would refuse from a user: longer than
+	// `/MaxLen`, not among a list's options, or not one of the radio
+	// group's export values.
+	StatusAddFieldErrorValueRefused Status = C.TPDF_STATUS_ADD_FIELD_ERROR_VALUE_REFUSED
+	// StatusAddFieldErrorSelectionUnusable: `AddFieldError::SelectionUnusable`: An option that is to start selected or be shown first and that a list box
+	// does not have, or several to start selected in one that takes one.
+	StatusAddFieldErrorSelectionUnusable Status = C.TPDF_STATUS_ADD_FIELD_ERROR_SELECTION_UNUSABLE
+	// StatusAddFieldErrorFlagsContradictKind: `AddFieldError::FlagsContradictKind`: Flags that contradict the kind: one of the four bits the kind decides,
+	// Edit on a list box, or Comb on a text field that has no greatest length or
+	// is multiline, a password or a file's name (12.7.4.3 Table 228).
+	StatusAddFieldErrorFlagsContradictKind Status = C.TPDF_STATUS_ADD_FIELD_ERROR_FLAGS_CONTRADICT_KIND
+	// StatusAddFieldErrorFontSizeUnusable: `AddFieldError::FontSizeUnusable`: A font size that is negative or not a number.
+	StatusAddFieldErrorFontSizeUnusable Status = C.TPDF_STATUS_ADD_FIELD_ERROR_FONT_SIZE_UNUSABLE
+	// StatusAddFieldErrorColourUnusable: `AddFieldError::ColourUnusable`: A colour that is not one, three or four numbers from zero to one.
+	StatusAddFieldErrorColourUnusable Status = C.TPDF_STATUS_ADD_FIELD_ERROR_COLOUR_UNUSABLE
+	// StatusAddFieldErrorBorderUnusable: `AddFieldError::BorderUnusable`: A border with a width that is negative or not a number, or with dashes
+	// that are none, or negative, or all of no length (8.4.3.6).
+	StatusAddFieldErrorBorderUnusable Status = C.TPDF_STATUS_ADD_FIELD_ERROR_BORDER_UNUSABLE
+	// StatusAddFieldErrorRotationUnusable: `AddFieldError::RotationUnusable`: A look that is turned by what is not 0, 90, 180 or 270 degrees
+	// (12.5.6.19 Table 189).
+	StatusAddFieldErrorRotationUnusable Status = C.TPDF_STATUS_ADD_FIELD_ERROR_ROTATION_UNUSABLE
+	// StatusAddFieldErrorIconUnusable: `AddFieldError::IconUnusable`: A push button's icon that is no form XObject with a box of some size,
+	// and no image XObject.
+	StatusAddFieldErrorIconUnusable Status = C.TPDF_STATUS_ADD_FIELD_ERROR_ICON_UNUSABLE
+	// StatusAddFieldErrorNoCatalog: `AddFieldError::NoCatalog`: The document has no catalog to hang a form on.
+	StatusAddFieldErrorNoCatalog Status = C.TPDF_STATUS_ADD_FIELD_ERROR_NO_CATALOG
+	// StatusAddFieldRejection: `AddFieldRejection`: Which of several fields was refused, and why (`DocumentEditor::add_fields`).
+	StatusAddFieldRejection Status = C.TPDF_STATUS_ADD_FIELD_REJECTION
+	// StatusAppendErrorNotThisDocument: `AppendError::NotThisDocument`: The editor edits another document than the one handed in: an
+	// update's offsets count from its own document's start, and its trailer
+	// chains to that document's last section, so read after another
+	// document's bytes it names nothing that is there. "The same" is the
+	// same object layer — `Document::editor`, or a `DocumentEditor` over
+	// `Document::cos`'s own handle — and not equal bytes opened again.
+	StatusAppendErrorNotThisDocument Status = C.TPDF_STATUS_APPEND_ERROR_NOT_THIS_DOCUMENT
+	// StatusAppendErrorReopen: `AppendError::Reopen`: The document and its update did not reopen: only a reopen that opens
+	// the whole document again can fail, as `crate::Document::open` fails,
+	// and a streamed document whose bytes cannot all be fetched for it is
+	// `crate::OpenError::SourceUnavailable`, naming the range.
+	StatusAppendErrorReopen Status = C.TPDF_STATUS_APPEND_ERROR_REOPEN
+	// StatusCjkFontErrorName: `CjkFontError::Name`: The font's name is empty.
+	StatusCjkFontErrorName Status = C.TPDF_STATUS_CJK_FONT_ERROR_NAME
+	// StatusCjkFontErrorCollection: `CjkFontError::Collection`: The registry and ordering are of no collection a predefined CMap of
+	// Unicode codes is over: Adobe's GB1, CNS1, Japan1 and Korea1 (9.7.5.2
+	// Table 118).
+	StatusCjkFontErrorCollection Status = C.TPDF_STATUS_CJK_FONT_ERROR_COLLECTION
+	// StatusCjkFontErrorSupplement: `CjkFontError::Supplement`: No supplement is given, or one the collection does not have.
+	StatusCjkFontErrorSupplement Status = C.TPDF_STATUS_CJK_FONT_ERROR_SUPPLEMENT
+	// StatusCjkFontErrorNoTables: `CjkFontError::NoTables`: This build carries no CMap tables (the font crate's `cmap-predefined`
+	// feature is off), so it cannot tell which glyph a character has.
+	StatusCjkFontErrorNoTables Status = C.TPDF_STATUS_CJK_FONT_ERROR_NO_TABLES
+	// StatusFillErrorNoSuchField: `FillError::NoSuchField`: No field carries that fully qualified name (12.7.3.2).
+	StatusFillErrorNoSuchField Status = C.TPDF_STATUS_FILL_ERROR_NO_SUCH_FIELD
+	// StatusFillErrorValueRefused: `FillError::ValueRefused`: The field will not take this value: it is read-only (Table 227), the
+	// value is longer than `/MaxLen`, or a non-editable list does not offer
+	// it. Refusing beats truncating, which hides a data error inside a file
+	// that then looks correctly filled.
+	StatusFillErrorValueRefused Status = C.TPDF_STATUS_FILL_ERROR_VALUE_REFUSED
+	// StatusFillErrorFieldUnreadable: `FillError::FieldUnreadable`: The field's own object is not a dictionary, so there is nowhere to put
+	// `/V`.
+	StatusFillErrorFieldUnreadable Status = C.TPDF_STATUS_FILL_ERROR_FIELD_UNREADABLE
+	// StatusFillRejection: `FillRejection`: Which field refused, and why (ruling 10: a warning names its object).
+	StatusFillRejection Status = C.TPDF_STATUS_FILL_REJECTION
+	// StatusHtmlBoxErrorSetting: `HtmlBoxError::Setting`: A setting is no number a box can be laid out or drawn with, is outside what it
+	// may be, or, for `layer`, is no layer of the document's: which one.
+	StatusHtmlBoxErrorSetting Status = C.TPDF_STATUS_HTML_BOX_ERROR_SETTING
+	// StatusHtmlBoxErrorHtml: `HtmlBoxError::Html`: The markup or its stylesheet was refused.
+	StatusHtmlBoxErrorHtml Status = C.TPDF_STATUS_HTML_BOX_ERROR_HTML
+	// StatusHtmlBoxErrorRefused: `HtmlBoxError::Refused`: The document claims to be PDF/A, and what was to be put on its pages is not
+	// allowed in one: each reason.
+	StatusHtmlBoxErrorRefused Status = C.TPDF_STATUS_HTML_BOX_ERROR_REFUSED
+	// StatusHtmlBoxErrorClaim: `HtmlBoxError::Claim`: The document claims to keep to a standard that does not allow this on its
+	// pages: a link that the document's structure says nothing of.
+	StatusHtmlBoxErrorClaim Status = C.TPDF_STATUS_HTML_BOX_ERROR_CLAIM
+	// StatusHtmlBoxErrorUnreadable: `HtmlBoxError::Unreadable`: The document as the editor has it could not be read.
+	StatusHtmlBoxErrorUnreadable Status = C.TPDF_STATUS_HTML_BOX_ERROR_UNREADABLE
+	// StatusHtmlBoxErrorPage: `HtmlBoxError::Page`: A page is not there, or could not be drawn on.
+	StatusHtmlBoxErrorPage Status = C.TPDF_STATUS_HTML_BOX_ERROR_PAGE
+	// StatusHtmlErrorStyleRefused: `HtmlError::StyleRefused`: The cascade refused the document: one of `tinker-pdf-css`'s caps —
+	// elements, rules, declarations, selector matches, a sheet's length — was
+	// spent, by the markup and its own sheets or by the stylesheet the caller
+	// handed over, which is never dropped silently.
+	StatusHtmlErrorStyleRefused Status = C.TPDF_STATUS_HTML_ERROR_STYLE_REFUSED
+	// StatusHtmlErrorLayoutRefused: `HtmlError::LayoutRefused`: Layout or fragmentation refused it: one of `tinker-pdf-layout`'s caps
+	// was spent.
+	StatusHtmlErrorLayoutRefused Status = C.TPDF_STATUS_HTML_ERROR_LAYOUT_REFUSED
+	// StatusHtmlTreeErrorNoSuchNode: `HtmlTreeError::NoSuchNode`: The tree has no such node: it is another tree's.
+	StatusHtmlTreeErrorNoSuchNode Status = C.TPDF_STATUS_HTML_TREE_ERROR_NO_SUCH_NODE
+	// StatusHtmlTreeErrorNotAnElement: `HtmlTreeError::NotAnElement`: Only an element has an attribute, or something in it, and the node is a text.
+	StatusHtmlTreeErrorNotAnElement Status = C.TPDF_STATUS_HTML_TREE_ERROR_NOT_AN_ELEMENT
+	// StatusHtmlTreeErrorInsideItself: `HtmlTreeError::InsideItself`: An element is not put inside itself, or inside something that is in it.
+	StatusHtmlTreeErrorInsideItself Status = C.TPDF_STATUS_HTML_TREE_ERROR_INSIDE_ITSELF
+	// StatusHtmlTreeErrorNoParent: `HtmlTreeError::NoParent`: Nothing can be put beside a node that is in no element: the document element,
+	// or one that is in no place.
+	StatusHtmlTreeErrorNoParent Status = C.TPDF_STATUS_HTML_TREE_ERROR_NO_PARENT
+	// StatusHtmlTreeErrorName: `HtmlTreeError::Name`: No markup can spell the name of the element, or of the attribute.
+	StatusHtmlTreeErrorName Status = C.TPDF_STATUS_HTML_TREE_ERROR_NAME
+	// StatusHtmlTreeErrorSelector: `HtmlTreeError::Selector`: The selector is not one of CSS's, or is of a kind that is not read here.
+	StatusHtmlTreeErrorSelector Status = C.TPDF_STATUS_HTML_TREE_ERROR_SELECTOR
+	// StatusHtmlTreeErrorTooManyMatches: `HtmlTreeError::TooManyMatches`: Trying the selector on every element takes more than
+	// `tinker_pdf_css::limits::MAX_SELECTOR_MATCHES` comparisons.
+	StatusHtmlTreeErrorTooManyMatches Status = C.TPDF_STATUS_HTML_TREE_ERROR_TOO_MANY_MATCHES
+	// StatusPageLabelErrorNoCatalog: `PageLabelError::NoCatalog`: The trailer has no `/Root` naming a catalog to hang the tree on.
+	StatusPageLabelErrorNoCatalog Status = C.TPDF_STATUS_PAGE_LABEL_ERROR_NO_CATALOG
+	// StatusPageLabelErrorNoFirstPage: `PageLabelError::NoFirstPage`: No range starts at page 0. 12.4.2: "the tree shall include a value for
+	// page index 0", because a page before the first range has no label and
+	// a reader shows it as nothing at all.
+	StatusPageLabelErrorNoFirstPage Status = C.TPDF_STATUS_PAGE_LABEL_ERROR_NO_FIRST_PAGE
+	// StatusPageLabelErrorPastLastPage: `PageLabelError::PastLastPage`: A range starts at a page the document does not have.
+	StatusPageLabelErrorPastLastPage Status = C.TPDF_STATUS_PAGE_LABEL_ERROR_PAST_LAST_PAGE
+	// StatusPageLabelErrorStartBelowOne: `PageLabelError::StartBelowOne`: A range numbers from 0 (Table 159: `/St` shall be at least 1).
+	StatusPageLabelErrorStartBelowOne Status = C.TPDF_STATUS_PAGE_LABEL_ERROR_START_BELOW_ONE
+	// StatusPageLabelErrorTree: `PageLabelError::Tree`: The tree writer refused the ranges: two starting at one page, or more
+	// than a reader walks.
+	StatusPageLabelErrorTree Status = C.TPDF_STATUS_PAGE_LABEL_ERROR_TREE
+	// StatusSaveRefusalWouldDecrypt: `SaveRefusal::WouldDecrypt`: The save would write an encrypted document's plaintext — or what was
+	// copied in from one — with no encryption, without being asked to
+	// decrypt.
+	StatusSaveRefusalWouldDecrypt Status = C.TPDF_STATUS_SAVE_REFUSAL_WOULD_DECRYPT
+	// StatusSaveRefusalOwnerAuthorityNeeded: `SaveRefusal::OwnerAuthorityNeeded`: The save would replace or remove the encryption of a document opened
+	// with the user's authority, from whom the owner withholds permissions:
+	// `permissions` is what the user holds, and `SaveRefusal::withheld`
+	// names the rest.
+	StatusSaveRefusalOwnerAuthorityNeeded Status = C.TPDF_STATUS_SAVE_REFUSAL_OWNER_AUTHORITY_NEEDED
+	// StatusSaveRefusalNotEncrypted: `SaveRefusal::NotEncrypted`: `DocumentEditor::check_decrypt` on a document that is not
+	// encrypted.
+	StatusSaveRefusalNotEncrypted Status = C.TPDF_STATUS_SAVE_REFUSAL_NOT_ENCRYPTED
+	// StatusContentFilterFilterErrorNoSuchPage: `content_filter::FilterError::NoSuchPage`: The document has no such page.
+	StatusContentFilterFilterErrorNoSuchPage Status = C.TPDF_STATUS_CONTENT_FILTER_FILTER_ERROR_NO_SUCH_PAGE
+	// StatusContentFilterFilterErrorNoSuchStream: `content_filter::FilterError::NoSuchStream`: The document has no stream there that decodes.
+	StatusContentFilterFilterErrorNoSuchStream Status = C.TPDF_STATUS_CONTENT_FILTER_FILTER_ERROR_NO_SUCH_STREAM
+	// StatusContentFilterFilterErrorUnreadable: `content_filter::FilterError::Unreadable`: The editor's document could not be read back with its edits, which a
+	// filter that asks for the graphics state needs.
+	StatusContentFilterFilterErrorUnreadable Status = C.TPDF_STATUS_CONTENT_FILTER_FILTER_ERROR_UNREADABLE
+	// StatusContentFilterFilterErrorTooLarge: `content_filter::FilterError::TooLarge`: The filter writes more than 64 MiB beyond what it takes the place of
+	// (`tinker_pdf_content::splice::MAX_REPLACED_BYTES`), or more than
+	// `MAX_DRAWN_BYTES` with what the `Pass` wrote before. Or a rewriting of the whole
+	// document would have more than that to copy before it begins, or more than as much
+	// again for what stays as it was to draw what it drew.
+	StatusContentFilterFilterErrorTooLarge Status = C.TPDF_STATUS_CONTENT_FILTER_FILTER_ERROR_TOO_LARGE
+	// StatusContentFilterFilterErrorTooMany: `content_filter::FilterError::TooMany`: The filter changes one stream in more places than are told apart
+	// (`tinker_pdf_content::filter::MAX_PLACES`).
+	StatusContentFilterFilterErrorTooMany Status = C.TPDF_STATUS_CONTENT_FILTER_FILTER_ERROR_TOO_MANY
+	// StatusContentFilterFilterErrorNoArea: `content_filter::FilterError::NoArea`: What is to be kept of the pages, or taken out of them, has no area.
+	StatusContentFilterFilterErrorNoArea Status = C.TPDF_STATUS_CONTENT_FILTER_FILTER_ERROR_NO_AREA
+	// StatusSubmitErrorNoUrl: `form_actions::SubmitError::NoUrl`: The action does not say where to.
+	StatusSubmitErrorNoUrl Status = C.TPDF_STATUS_SUBMIT_ERROR_NO_URL
+	// StatusSubmitErrorFileUnread: `form_actions::SubmitError::FileUnread`: A field is for a file, and the contents of the one it names are not to be had of
+	// `Sender::read`.
+	StatusSubmitErrorFileUnread Status = C.TPDF_STATUS_SUBMIT_ERROR_FILE_UNREAD
+	// StatusSubmitErrorData: `form_actions::SubmitError::Data`: The data cannot be written in the format that is asked for, there are more of them than
+	// `MAX_FORM_DATA_BYTES`, or no password has opened the document that has them.
+	StatusSubmitErrorData Status = C.TPDF_STATUS_SUBMIT_ERROR_DATA
+	// StatusSubmitErrorDocumentUnread: `form_actions::SubmitError::DocumentUnread`: The document goes along, and its bytes are not all to be had.
+	StatusSubmitErrorDocumentUnread Status = C.TPDF_STATUS_SUBMIT_ERROR_DOCUMENT_UNREAD
+	// StatusSubmitErrorSave: `form_actions::SubmitError::Save`: The document goes along, and may not be written.
+	StatusSubmitErrorSave Status = C.TPDF_STATUS_SUBMIT_ERROR_SAVE
+	// StatusSubmitErrorFlag: `form_actions::SubmitError::Flag`: What the flag at this position asks for (Table 237, counted from 1) is not to be told of
+	// the document: 11, the markup annotations that the user made, where it has any and
+	// `Sender::user` does not say who that is.
+	StatusSubmitErrorFlag Status = C.TPDF_STATUS_SUBMIT_ERROR_FLAG
+	// StatusExportErrorNotRepresentable: `form_batch::ExportError::NotRepresentable`: What the field of this name has, or the name itself, has a character that XML has none
+	// for: a control character other than a tab and the ends of a line. The other formats
+	// have it.
+	StatusExportErrorNotRepresentable Status = C.TPDF_STATUS_EXPORT_ERROR_NOT_REPRESENTABLE
+	// StatusExportErrorTooLarge: `form_batch::ExportError::TooLarge`: They are more than 2^28 bytes of text.
+	StatusExportErrorTooLarge Status = C.TPDF_STATUS_EXPORT_ERROR_TOO_LARGE
+	// StatusFormBatchImportError: `form_batch::ImportError`: Why a text could not be read (`FormTable::from_csv`, `FormTable::from_json`,
+	// `fields_from_json`, `import`).
+	StatusFormBatchImportError Status = C.TPDF_STATUS_FORM_BATCH_IMPORT_ERROR
+	// StatusJoinErrorNoCopies: `form_batch::JoinError::NoCopies`: There are none, and a document of nothing is no document.
+	StatusJoinErrorNoCopies Status = C.TPDF_STATUS_JOIN_ERROR_NO_COPIES
+	// StatusJoinErrorRefused: `form_batch::JoinError::Refused`: One could not be put in.
+	StatusJoinErrorRefused Status = C.TPDF_STATUS_JOIN_ERROR_REFUSED
+	// StatusJoinErrorUnreadable: `form_batch::JoinError::Unreadable`: One is no document once it is saved.
+	StatusJoinErrorUnreadable Status = C.TPDF_STATUS_JOIN_ERROR_UNREADABLE
+	// StatusFdfRejectionField: `form_data::FdfRejection::Field`: A field does not take its value, or there is no such field.
+	StatusFdfRejectionField Status = C.TPDF_STATUS_FDF_REJECTION_FIELD
+	// StatusFdfRejectionPage: `form_data::FdfRejection::Page`: A page of the file cannot be made as it has it.
+	StatusFdfRejectionPage Status = C.TPDF_STATUS_FDF_REJECTION_PAGE
+	// StatusFdfRejectionScripts: `form_data::FdfRejection::Scripts`: The scripts of the file cannot be added to those of the document.
+	StatusFdfRejectionScripts Status = C.TPDF_STATUS_FDF_REJECTION_SCRIPTS
+	// StatusFdfRejectionAnnotations: `form_data::FdfRejection::Annotations`: The annotations of the file cannot be put beside those of the document, and why, as
+	// `import_annotations` has it.
+	StatusFdfRejectionAnnotations Status = C.TPDF_STATUS_FDF_REJECTION_ANNOTATIONS
+	// StatusFormDataErrorNotFdf: `form_data::FormDataError::NotFdf`: The bytes do not parse as a PDF-syntax file at all.
+	StatusFormDataErrorNotFdf Status = C.TPDF_STATUS_FORM_DATA_ERROR_NOT_FDF
+	// StatusFormDataErrorNoFdfDictionary: `form_data::FormDataError::NoFdfDictionary`: The file parses, but its root has no `/FDF` dictionary (12.7.7.3.1).
+	StatusFormDataErrorNoFdfDictionary Status = C.TPDF_STATUS_FORM_DATA_ERROR_NO_FDF_DICTIONARY
+	// StatusFormDataErrorEncrypted: `form_data::FormDataError::Encrypted`: The FDF is encrypted and does not open without its password
+	// (`FdfFile::read_with_password`, `read_fdf_annotations_with_password`).
+	StatusFormDataErrorEncrypted Status = C.TPDF_STATUS_FORM_DATA_ERROR_ENCRYPTED
+	// StatusFormDataErrorWrongPassword: `form_data::FormDataError::WrongPassword`: The FDF is encrypted, and this is not its password.
+	// `FdfData::read_with_password` says which damage to a file looks the same.
+	StatusFormDataErrorWrongPassword Status = C.TPDF_STATUS_FORM_DATA_ERROR_WRONG_PASSWORD
+	// StatusFormDataErrorUnsupportedEncryption: `form_data::FormDataError::UnsupportedEncryption`: The FDF is encrypted, and not in a way that a password of it opens here: for the
+	// holders of certificates, by a handler of its own, or by a revision of the encryption of
+	// forms data that is not known (12.7.7.3.1 Table 244).
+	StatusFormDataErrorUnsupportedEncryption Status = C.TPDF_STATUS_FORM_DATA_ERROR_UNSUPPORTED_ENCRYPTION
+	// StatusFormDataErrorXml: `form_data::FormDataError::Xml`: The XML is not well formed, or refused under the reader's bounds.
+	StatusFormDataErrorXml Status = C.TPDF_STATUS_FORM_DATA_ERROR_XML
+	// StatusFormDataErrorNotXfdf: `form_data::FormDataError::NotXfdf`: Well-formed XML whose root is not `<xfdf>`.
+	StatusFormDataErrorNotXfdf Status = C.TPDF_STATUS_FORM_DATA_ERROR_NOT_XFDF
+	// StatusFormDataErrorNotRepresentable: `form_data::FormDataError::NotRepresentable`: A name or value XML 1.0 cannot carry — a control character other than
+	// tab, line feed and carriage return — so no XFDF can hold it. The field
+	// is named.
+	StatusFormDataErrorNotRepresentable Status = C.TPDF_STATUS_FORM_DATA_ERROR_NOT_REPRESENTABLE
+	// StatusFormDataErrorTooLarge: `form_data::FormDataError::TooLarge`: Reading the file would hand back more than `MAX_FORM_DATA_BYTES` of
+	// names, values and warnings. Refused whole, because part of a form's
+	// data imports as a different form. So is what is said of annotations that
+	// comes to more, in a file or in a document.
+	StatusFormDataErrorTooLarge Status = C.TPDF_STATUS_FORM_DATA_ERROR_TOO_LARGE
+	// StatusFormDataErrorLocked: `form_data::FormDataError::Locked`: The document that annotations are taken out of, or put into, or whose
+	// form is to be submitted, is encrypted and no password has opened it.
+	StatusFormDataErrorLocked Status = C.TPDF_STATUS_FORM_DATA_ERROR_LOCKED
+	// StatusFormDataErrorUnreadable: `form_data::FormDataError::Unreadable`: Bytes of the document that annotations are taken out of, or put into, have
+	// not arrived or cannot be read.
+	StatusFormDataErrorUnreadable Status = C.TPDF_STATUS_FORM_DATA_ERROR_UNREADABLE
+	// StatusFormDataErrorNoSuchRevision: `form_data::FormDataError::NoSuchRevision`: The document that annotations are taken out of has no revision of the
+	// number that they are to be new since.
+	StatusFormDataErrorNoSuchRevision Status = C.TPDF_STATUS_FORM_DATA_ERROR_NO_SUCH_REVISION
+	// StatusLayoutErrorStyle: `layout_api::LayoutError::Style`: A `Style` declares what CSS has no such thing as: a property it does not have,
+	// or a value that the property does not take.
+	StatusLayoutErrorStyle Status = C.TPDF_STATUS_LAYOUT_ERROR_STYLE
+	// StatusLayoutErrorHtml: `layout_api::LayoutError::Html`: The cascade or the layout refused it at one of its caps.
+	StatusLayoutErrorHtml Status = C.TPDF_STATUS_LAYOUT_ERROR_HTML
+	// StatusLayoutErrorBox: `layout_api::LayoutError::Box`: The box it was to be laid out in is none that anything can be.
+	StatusLayoutErrorBox Status = C.TPDF_STATUS_LAYOUT_ERROR_BOX
+	// StatusLayoutErrorTable: `layout_api::LayoutError::Table`: A table that is written as its rows come cannot be (`Layout::stream_table`).
+	StatusLayoutErrorTable Status = C.TPDF_STATUS_LAYOUT_ERROR_TABLE
+	// StatusLayoutErrorSink: `layout_api::LayoutError::Sink`: What the document goes to as it is made took no more of it
+	// (`DocumentBuilder::sink_error`).
+	StatusLayoutErrorSink Status = C.TPDF_STATUS_LAYOUT_ERROR_SINK
+	// StatusSoundErrorExternal: `media::SoundError::External`: It is in a file of its own (`Sound::file`), which says itself how its samples are
+	// written.
+	StatusSoundErrorExternal Status = C.TPDF_STATUS_SOUND_ERROR_EXTERNAL
+	// StatusSoundErrorInternal: `media::SoundError::Internal`: It is in the document, and no other file has it.
+	StatusSoundErrorInternal Status = C.TPDF_STATUS_SOUND_ERROR_INTERNAL
+	// StatusSoundErrorCompressed: `media::SoundError::Compressed`: Its samples are compressed by something that no table has: its name.
+	StatusSoundErrorCompressed Status = C.TPDF_STATUS_SOUND_ERROR_COMPRESSED
+	// StatusSoundErrorEncoding: `media::SoundError::Encoding`: Its samples are written in no way that a table has: its name.
+	StatusSoundErrorEncoding Status = C.TPDF_STATUS_SOUND_ERROR_ENCODING
+	// StatusSoundErrorBits: `media::SoundError::Bits`: No sample has so many bits as it says that its samples have: from 1 to 32 are read.
+	StatusSoundErrorBits Status = C.TPDF_STATUS_SOUND_ERROR_BITS
+	// StatusSoundErrorChannels: `media::SoundError::Channels`: No sound has so many channels, or no WAVE file has.
+	StatusSoundErrorChannels Status = C.TPDF_STATUS_SOUND_ERROR_CHANNELS
+	// StatusSoundErrorRate: `media::SoundError::Rate`: It does not say how many samples there are to a second, or it says what no WAVE file does.
+	StatusSoundErrorRate Status = C.TPDF_STATUS_SOUND_ERROR_RATE
+	// StatusSoundErrorUnreadable: `media::SoundError::Unreadable`: Its stream does not decode.
+	StatusSoundErrorUnreadable Status = C.TPDF_STATUS_SOUND_ERROR_UNREADABLE
+	// StatusSoundErrorTooLong: `media::SoundError::TooLong`: The WAVE file would be longer than the longest stream that is decoded
+	// (`limits::MAX_DECODED_STREAM`).
+	StatusSoundErrorTooLong Status = C.TPDF_STATUS_SOUND_ERROR_TOO_LONG
+	// StatusSoundErrorFile: `media::SoundError::File`: The file it is in is not to be had.
+	StatusSoundErrorFile Status = C.TPDF_STATUS_SOUND_ERROR_FILE
+	// StatusPaginationErrorToken: `pagination::PaginationError::Token`: A token in one of the texts stands for nothing.
+	StatusPaginationErrorToken Status = C.TPDF_STATUS_PAGINATION_ERROR_TOKEN
+	// StatusPaginationErrorNoNumber: `pagination::PaginationError::NoNumber`: None of the texts of a Bates numbering has the token `{bates}`.
+	StatusPaginationErrorNoNumber Status = C.TPDF_STATUS_PAGINATION_ERROR_NO_NUMBER
+	// StatusPaginationErrorStyle: `pagination::PaginationError::Style`: The style's size or its leading is none text can be set with, or a
+	// document cannot embed one of its fonts.
+	StatusPaginationErrorStyle Status = C.TPDF_STATUS_PAGINATION_ERROR_STYLE
+	// StatusPaginationErrorRefused: `pagination::PaginationError::Refused`: The document claims to be PDF/A, and what was to be drawn is not
+	// allowed in one: what the builder refused.
+	StatusPaginationErrorRefused Status = C.TPDF_STATUS_PAGINATION_ERROR_REFUSED
+	// StatusPaginationErrorUnreadable: `pagination::PaginationError::Unreadable`: The document as the editor has it could not be read.
+	StatusPaginationErrorUnreadable Status = C.TPDF_STATUS_PAGINATION_ERROR_UNREADABLE
+	// StatusPaginationErrorPage: `pagination::PaginationError::Page`: A page could not be drawn on.
+	StatusPaginationErrorPage Status = C.TPDF_STATUS_PAGINATION_ERROR_PAGE
+	// StatusTokenError: `pagination::TokenError`: A token that stands for nothing.
+	StatusTokenError Status = C.TPDF_STATUS_TOKEN_ERROR
+	// StatusMigrateErrorCompare: `review::MigrateError::Compare`: The two versions cannot be compared.
+	StatusMigrateErrorCompare Status = C.TPDF_STATUS_MIGRATE_ERROR_COMPARE
+	// StatusMigrateErrorUnreadable: `review::MigrateError::Unreadable`: The new version as the editor has it cannot be read, or something of either has not
+	// arrived (`OpenError::SourceUnavailable`).
+	StatusMigrateErrorUnreadable Status = C.TPDF_STATUS_MIGRATE_ERROR_UNREADABLE
+	// StatusSummaryErrorNoComments: `review::SummaryError::NoComments`: The document has no comment, or none that is asked for.
+	StatusSummaryErrorNoComments Status = C.TPDF_STATUS_SUMMARY_ERROR_NO_COMMENTS
+	// StatusSummaryErrorNoSuchPlace: `review::SummaryError::NoSuchPlace`: The document has no such place: it is past its last page.
+	StatusSummaryErrorNoSuchPlace Status = C.TPDF_STATUS_SUMMARY_ERROR_NO_SUCH_PLACE
+	// StatusSummaryErrorNoRoom: `review::SummaryError::NoRoom`: The margins, or the size of the pages or of the text, leave no room for a line of a
+	// comment.
+	StatusSummaryErrorNoRoom Status = C.TPDF_STATUS_SUMMARY_ERROR_NO_ROOM
+	// StatusSummaryErrorRefused: `review::SummaryError::Refused`: The document claims to be PDF/A, and what was to be drawn is not allowed in one:
+	// what the builder refused.
+	StatusSummaryErrorRefused Status = C.TPDF_STATUS_SUMMARY_ERROR_REFUSED
+	// StatusSummaryErrorUnreadable: `review::SummaryError::Unreadable`: The document as the editor has it could not be read.
+	StatusSummaryErrorUnreadable Status = C.TPDF_STATUS_SUMMARY_ERROR_UNREADABLE
+	// StatusSummaryErrorLabels: `review::SummaryError::Labels`: The document's page labels could not be written.
+	StatusSummaryErrorLabels Status = C.TPDF_STATUS_SUMMARY_ERROR_LABELS
+	// StatusRichTextErrorEmpty: `rich_text::RichTextError::Empty`: There is nothing in it.
+	StatusRichTextErrorEmpty Status = C.TPDF_STATUS_RICH_TEXT_ERROR_EMPTY
+	// StatusRichTextErrorTooLarge: `rich_text::RichTextError::TooLarge`: Its elements or their styles are more than are read of one text.
+	StatusRichTextErrorTooLarge Status = C.TPDF_STATUS_RICH_TEXT_ERROR_TOO_LARGE
+	// StatusTocErrorNoOutline: `toc::TocError::NoOutline`: The document has no outline, or one with no title in it.
+	StatusTocErrorNoOutline Status = C.TPDF_STATUS_TOC_ERROR_NO_OUTLINE
+	// StatusTocErrorNoSuchPlace: `toc::TocError::NoSuchPlace`: The document has no such place: it is past its last page.
+	StatusTocErrorNoSuchPlace Status = C.TPDF_STATUS_TOC_ERROR_NO_SUCH_PLACE
+	// StatusTocErrorNoRoom: `toc::TocError::NoRoom`: The margins, or the size of the pages or of the text, leave no room for
+	// a line of an entry.
+	StatusTocErrorNoRoom Status = C.TPDF_STATUS_TOC_ERROR_NO_ROOM
+	// StatusTocErrorRefused: `toc::TocError::Refused`: The document claims to be PDF/A, and what was to be drawn is not
+	// allowed in one: what the builder refused.
+	StatusTocErrorRefused Status = C.TPDF_STATUS_TOC_ERROR_REFUSED
+	// StatusTocErrorUnreadable: `toc::TocError::Unreadable`: The document as the editor has it could not be read.
+	StatusTocErrorUnreadable Status = C.TPDF_STATUS_TOC_ERROR_UNREADABLE
+	// StatusTocErrorLabels: `toc::TocError::Labels`: The document's page labels could not be written.
+	StatusTocErrorLabels Status = C.TPDF_STATUS_TOC_ERROR_LABELS
+	// StatusTextFontErrorNotAFont: `typeset::TextFontError::NotAFont`: No reader of this engine takes the bytes as a font program.
+	StatusTextFontErrorNotAFont Status = C.TPDF_STATUS_TEXT_FONT_ERROR_NOT_A_FONT
+	// StatusTextFontErrorNoSuchFace: `typeset::TextFontError::NoSuchFace`: A collection has no face of the index asked for.
+	StatusTextFontErrorNoSuchFace Status = C.TPDF_STATUS_TEXT_FONT_ERROR_NO_SUCH_FACE
+	// StatusTextFontErrorContainer: `typeset::TextFontError::Container`: A WOFF or WOFF 2.0 container that does not decode within its limit.
+	StatusTextFontErrorContainer Status = C.TPDF_STATUS_TEXT_FONT_ERROR_CONTAINER
+	// StatusTextFontErrorNotOpenType: `typeset::TextFontError::NotOpenType`: A bare CFF or a Type 1 program, which carries no `cmap` to find a
+	// character's glyph in and no layout tables to shape a run by.
+	StatusTextFontErrorNotOpenType Status = C.TPDF_STATUS_TEXT_FONT_ERROR_NOT_OPEN_TYPE
+	// StatusTextFontErrorNoOutlines: `typeset::TextFontError::NoOutlines`: A face with no `glyf`, `CFF ` or `CFF2` outlines, as one of bitmaps
+	// alone: a document has no way to embed it.
+	StatusTextFontErrorNoOutlines Status = C.TPDF_STATUS_TEXT_FONT_ERROR_NO_OUTLINES
+	// StatusTextFontErrorInstance: `typeset::TextFontError::Instance`: The face does not have the instance asked for, or its variation
+	// tables do not give one.
+	StatusTextFontErrorInstance Status = C.TPDF_STATUS_TEXT_FONT_ERROR_INSTANCE
+	// StatusWatermarkErrorSetting: `watermark::WatermarkError::Setting`: A setting is no number a watermark can be drawn with, or outside what
+	// it may be: which one.
+	StatusWatermarkErrorSetting Status = C.TPDF_STATUS_WATERMARK_ERROR_SETTING
+	// StatusWatermarkErrorSource: `watermark::WatermarkError::Source`: There is nothing to draw: a text without a letter, a size nothing can be
+	// set at, an image that is not what it says it is, or a record that no
+	// longer has what it showed.
+	StatusWatermarkErrorSource Status = C.TPDF_STATUS_WATERMARK_ERROR_SOURCE
+	// StatusWatermarkErrorRefused: `watermark::WatermarkError::Refused`: The document claims to be PDF/A, and what was to be drawn is not
+	// allowed in one: what the builder refuses.
+	StatusWatermarkErrorRefused Status = C.TPDF_STATUS_WATERMARK_ERROR_REFUSED
+	// StatusWatermarkErrorClaim: `watermark::WatermarkError::Claim`: The document claims to keep to a standard that does not allow a
+	// watermark by this `Carrier`, or on this `Occasion`.
+	StatusWatermarkErrorClaim Status = C.TPDF_STATUS_WATERMARK_ERROR_CLAIM
+	// StatusWatermarkErrorUnreadable: `watermark::WatermarkError::Unreadable`: The document as the editor has it could not be read, or something of the artwork
+	// has not arrived (`OpenError::SourceUnavailable`).
+	StatusWatermarkErrorUnreadable Status = C.TPDF_STATUS_WATERMARK_ERROR_UNREADABLE
+	// StatusWatermarkErrorPage: `watermark::WatermarkError::Page`: A page could not be drawn on.
+	StatusWatermarkErrorPage Status = C.TPDF_STATUS_WATERMARK_ERROR_PAGE
+	// StatusInternaliseErrorNotExternal: `write::InternaliseError::NotExternal`: The object is no stream whose bytes are in another file.
+	StatusInternaliseErrorNotExternal Status = C.TPDF_STATUS_INTERNALISE_ERROR_NOT_EXTERNAL
+	// StatusInternaliseErrorEncrypted: `write::InternaliseError::Encrypted`: Its `/FFilter` has a `/Crypt` filter other than `/Identity` (7.4.10): the
+	// file is ciphertext under one of the document's crypt filters, which what is
+	// written here need not be.
+	StatusInternaliseErrorEncrypted Status = C.TPDF_STATUS_INTERNALISE_ERROR_ENCRYPTED
 )

@@ -10,7 +10,7 @@ use crate::projection::emit::{
     answered, arranged, closure, lend_receiver, lent_option, made_as, shared, Door, Out, GENERATED,
 };
 use crate::projection::plan::{Is, Plan, Shape, Taken, Type};
-use crate::projection::script::{Expr, Script, What};
+use crate::projection::script::{Expr, Rest, Script, What};
 
 pub const FILE: &str = "crates/tinker-pdf-values/examples/projected/scripts.rs";
 
@@ -101,14 +101,17 @@ impl Rust<'_> {
                 let all: Vec<String> = all.iter().map(|one| self.own(one)).collect();
                 format!("Node::List(vec![{}])", all.join(", "))
             }
-            What::Struct(ty, set, true) => {
+            What::Struct(ty, set, rest @ (Rest::Default | Rest::Of(_))) => {
                 let set = set
                     .iter()
                     .map(|(field, one)| format!("({}, {})", field.place, self.own(one)));
                 let set: Vec<String> = set.collect();
-                format!("defaulted::<{}>(vec![{}])", ty.rust(), set.join(", "))
+                match rest.of() {
+                    Some(one) => format!("changed({}, vec![{}])", self.own(one), set.join(", ")),
+                    None => format!("defaulted::<{}>(vec![{}])", ty.rust(), set.join(", ")),
+                }
             }
-            What::Struct(ty, set, false) => {
+            What::Struct(ty, set, Rest::None) => {
                 let set: Vec<String> = set.iter().map(|(_, one)| self.own(one)).collect();
                 format!("record({}, 0, vec![{}])", ty.number, set.join(", "))
             }
@@ -150,7 +153,7 @@ impl Rust<'_> {
                     own.to_string(),
                     vec![format!("let {own} = told({answer});")],
                 ));
-                lent.push(lend.replace("{}", &closure(own, &one.is)));
+                lent.push(closure(lend, own, &one.is));
                 return;
             }
             if let Some((ty, optional)) = object(&one.is, self.plan) {
@@ -168,7 +171,12 @@ impl Rust<'_> {
             let changes = if how == Taken::Changed { "mut " } else { "" };
             let (before, one) = self.settled(own, one);
             nodes.extend(before);
-            let line = format!("let {changes}{own}: {make} = made({one}, cx);");
+            // What nothing else has is the call's for good.
+            let made = match one.strip_prefix('&') {
+                Some(own) => format!("moved({own}, cx)"),
+                None => format!("made({one}, cx)"),
+            };
+            let line = format!("let {changes}{own}: {make} = {made};");
             lines.push((own.to_string(), vec![line]));
             lent.push(lend.replace("{}", own));
             if how == Taken::Changed {
@@ -224,9 +232,10 @@ fn makes_a_call(expr: &Expr<'_>) -> bool {
             makes_a_call(of)
         }
         What::List(all) | What::Tuple(all) => all.iter().any(makes_a_call),
-        What::Struct(_, set, _) | What::Arm(_, _, set) => {
-            set.iter().any(|(_, one)| makes_a_call(one))
+        What::Struct(_, set, rest) => {
+            set.iter().any(|(_, one)| makes_a_call(one)) || rest.of().is_some_and(makes_a_call)
         }
+        What::Arm(_, _, set) => set.iter().any(|(_, one)| makes_a_call(one)),
         _ => false,
     }
 }

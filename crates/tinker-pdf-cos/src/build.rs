@@ -54,6 +54,7 @@ use text::{text_width, Code, SimpleFont, TextRun};
 /// addition rather than a break. It is marked here rather than when it is next
 /// needed because marking it later costs the same break again for nothing, and
 /// gaps 30 and 31 each expect to add one.
+#[derive(Clone, Copy)]
 #[non_exhaustive]
 pub enum ImageData<'a> {
     /// JPEG bytes, placed **as they are**.

@@ -19,13 +19,14 @@ use std::ffi::{c_char, c_int};
 use std::ptr;
 
 use tinker_pdf::{
-    Date, DocumentEditor, EmbeddedFile, EntryHolder, LabelStyle, MetadataSync, PageBoundary,
-    PageLabelRange, PathStep, Removal, Sanitise, SanitiseReport, Trapped,
+    Date, EmbeddedFile, EntryHolder, LabelStyle, MetadataSync, PageBoundary, PageLabelRange,
+    PathStep, Removal, Sanitise, SanitiseReport, Trapped,
 };
 
 use crate::read::{TpdfInfoKey, TpdfTrapped};
 use crate::{
-    count, refused, required_str, set_error, TpdfDocument, TpdfEditor, TpdfOutlineEntry, TpdfStatus,
+    count, edited, refused, required_str, set_error, TpdfDocument, TpdfEditor, TpdfOutlineEntry,
+    TpdfStatus,
 };
 
 /// How a page-label range writes its number (12.4.2, Table 159).
@@ -292,17 +293,6 @@ pub struct TpdfSanitiseReport {
     inner: SanitiseReport,
 }
 
-/// A live editor, or the refusal.
-unsafe fn editor_mut<'a>(editor: *mut TpdfEditor) -> Result<&'a mut DocumentEditor, TpdfStatus> {
-    match unsafe { editor.as_mut() } {
-        Some(editor) => Ok(&mut editor.inner),
-        None => {
-            set_error("null editor");
-            Err(TpdfStatus::BadArgument)
-        }
-    }
-}
-
 /// Writes a sync answer through `out` when `out` is not null.
 unsafe fn hand_over_sync(out: *mut TpdfMetadataSync, sync: MetadataSync) -> TpdfStatus {
     if let Some(slot) = unsafe { out.as_mut() } {
@@ -337,7 +327,7 @@ pub unsafe extern "C" fn tpdf_editor_set_page_labels(
     ranges: *const TpdfPageLabelRange,
     count: usize,
 ) -> TpdfStatus {
-    let editor = match unsafe { editor_mut(editor) } {
+    let editor = match unsafe { edited(editor) } {
         Ok(editor) => editor,
         Err(status) => return status,
     };
@@ -388,7 +378,7 @@ pub unsafe extern "C" fn tpdf_editor_attach_file(
     out_object: *mut u32,
     out_generation: *mut u16,
 ) -> TpdfStatus {
-    let editor = match unsafe { editor_mut(editor) } {
+    let editor = match unsafe { edited(editor) } {
         Ok(editor) => editor,
         Err(status) => return status,
     };
@@ -454,7 +444,7 @@ pub unsafe extern "C" fn tpdf_editor_set_outline(
     entries: *const *mut TpdfOutlineEntry,
     count: usize,
 ) -> TpdfStatus {
-    if let Err(status) = unsafe { editor_mut(editor) } {
+    if let Err(status) = unsafe { edited(editor) } {
         return status;
     }
     if entries.is_null() && count != 0 {
@@ -473,7 +463,7 @@ pub unsafe extern "C" fn tpdf_editor_set_outline(
             Err(status) => return status,
         }
     }
-    let editor = match unsafe { editor_mut(editor) } {
+    let editor = match unsafe { edited(editor) } {
         Ok(editor) => editor,
         Err(status) => return status,
     };
@@ -507,7 +497,7 @@ pub unsafe extern "C" fn tpdf_editor_set_info(
     value: *const c_char,
     out_sync: *mut TpdfMetadataSync,
 ) -> TpdfStatus {
-    let editor = match unsafe { editor_mut(editor) } {
+    let editor = match unsafe { edited(editor) } {
         Ok(editor) => editor,
         Err(status) => return status,
     };
@@ -548,7 +538,7 @@ pub unsafe extern "C" fn tpdf_editor_set_info_date(
     date: *const TpdfDate,
     out_sync: *mut TpdfMetadataSync,
 ) -> TpdfStatus {
-    let editor = match unsafe { editor_mut(editor) } {
+    let editor = match unsafe { edited(editor) } {
         Ok(editor) => editor,
         Err(status) => return status,
     };
@@ -591,7 +581,7 @@ pub unsafe extern "C" fn tpdf_editor_set_trapped(
     trapped: c_int,
     out_sync: *mut TpdfMetadataSync,
 ) -> TpdfStatus {
-    let editor = match unsafe { editor_mut(editor) } {
+    let editor = match unsafe { edited(editor) } {
         Ok(editor) => editor,
         Err(status) => return status,
     };
@@ -624,7 +614,7 @@ pub unsafe extern "C" fn tpdf_editor_set_xmp_metadata(
     len: usize,
     out_sync: *mut TpdfMetadataSync,
 ) -> TpdfStatus {
-    let editor = match unsafe { editor_mut(editor) } {
+    let editor = match unsafe { edited(editor) } {
         Ok(editor) => editor,
         Err(status) => return status,
     };
@@ -658,7 +648,7 @@ pub unsafe extern "C" fn tpdf_editor_set_page_boundary(
     x1: f64,
     y1: f64,
 ) -> TpdfStatus {
-    let editor = match unsafe { editor_mut(editor) } {
+    let editor = match unsafe { edited(editor) } {
         Ok(editor) => editor,
         Err(status) => return status,
     };
@@ -733,7 +723,7 @@ pub unsafe extern "C" fn tpdf_editor_sanitise(
     what: *const TpdfSanitise,
     out: *mut *mut TpdfSanitiseReport,
 ) -> TpdfStatus {
-    let editor = match unsafe { editor_mut(editor) } {
+    let editor = match unsafe { edited(editor) } {
         Ok(editor) => editor,
         Err(status) => return status,
     };

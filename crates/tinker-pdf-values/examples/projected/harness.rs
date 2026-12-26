@@ -231,7 +231,13 @@ pub fn finish(builder: &Node) -> Vec<u8> {
 /// A node as the type the facade takes. What it borrows from is kept to the
 /// end, as a script's values are.
 pub fn made<T: Make<'static>>(node: &Node, cx: &Cx) -> T {
-    let node: &'static Node = Box::leak(Box::new(copy(node)));
+    moved(copy(node), cx)
+}
+
+/// The same of a node that nothing else has, and so of a live object without a
+/// clone.
+pub fn moved<T: Make<'static>>(node: Node, cx: &Cx) -> T {
+    let node: &'static Node = Box::leak(Box::new(node));
     let cx: &'static Cx = Box::leak(Box::new(cx.again()));
     T::make(node, cx).expect("a script hands in what belongs there")
 }
@@ -243,9 +249,13 @@ pub fn record(of: u16, arm: u16, fields: Vec<Node>) -> Node {
 
 /// The facade's default of a type with the fields at these places set.
 pub fn defaulted<T: Take + Default>(set: Vec<(usize, Node)>) -> Node {
-    let mut node = answer(|cx| Ok(T::default().take(cx)));
+    changed(answer(|cx| Ok(T::default().take(cx))), set)
+}
+
+/// A struct with the fields at these places set.
+pub fn changed(mut node: Node, set: Vec<(usize, Node)>) -> Node {
     let Node::Record { fields, .. } = &mut node else {
-        panic!("a default is a record");
+        panic!("a struct is a record");
     };
     for (at, value) in set {
         fields[at] = value;

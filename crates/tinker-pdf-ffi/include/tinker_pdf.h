@@ -1210,6 +1210,373 @@ typedef enum TpdfStatus {
   TPDF_STATUS_THUMBNAIL_ERROR_NO_SUCH_PAGE = 393,
   // `thumbnails::ThumbnailError::Unreadable`: The document as it is edited does not open.
   TPDF_STATUS_THUMBNAIL_ERROR_UNREADABLE = 394,
+  // `AddFieldError::NameMalformed`: The name is empty, or one of its partial names is — a leading,
+  // trailing or doubled period (12.7.3.2).
+  TPDF_STATUS_ADD_FIELD_ERROR_NAME_MALFORMED = 395,
+  // `AddFieldError::NameTaken`: A field of that fully qualified name exists already, or a group of
+  // them; two fields answering to one name are one field a filler cannot
+  // address.
+  TPDF_STATUS_ADD_FIELD_ERROR_NAME_TAKEN = 396,
+  // `AddFieldError::AncestorIsTerminal`: A field on the way down the name is a terminal field, which has
+  // widgets rather than kids (12.7.3.1).
+  TPDF_STATUS_ADD_FIELD_ERROR_ANCESTOR_IS_TERMINAL = 397,
+  // `AddFieldError::NoSuchPage`: There is no page at that index.
+  TPDF_STATUS_ADD_FIELD_ERROR_NO_SUCH_PAGE = 398,
+  // `AddFieldError::RectUnusable`: A rectangle with no area, or with a coordinate that is not a number:
+  // 12.5.2 Table 164 requires a real box to draw in.
+  TPDF_STATUS_ADD_FIELD_ERROR_RECT_UNUSABLE = 399,
+  // `AddFieldError::ExportUnusable`: A button's export value is empty, is `Off`, repeats another button's,
+  // or cannot be a name (7.3.5: no NUL byte, and Annex C's 127 bytes).
+  TPDF_STATUS_ADD_FIELD_ERROR_EXPORT_UNUSABLE = 400,
+  // `AddFieldError::NoButtons`: A radio group with no buttons.
+  TPDF_STATUS_ADD_FIELD_ERROR_NO_BUTTONS = 401,
+  // `AddFieldError::ValueRefused`: An initial value the field would refuse from a user: longer than
+  // `/MaxLen`, not among a list's options, or not one of the radio
+  // group's export values.
+  TPDF_STATUS_ADD_FIELD_ERROR_VALUE_REFUSED = 402,
+  // `AddFieldError::SelectionUnusable`: An option that is to start selected or be shown first and that a list box
+  // does not have, or several to start selected in one that takes one.
+  TPDF_STATUS_ADD_FIELD_ERROR_SELECTION_UNUSABLE = 403,
+  // `AddFieldError::FlagsContradictKind`: Flags that contradict the kind: one of the four bits the kind decides,
+  // Edit on a list box, or Comb on a text field that has no greatest length or
+  // is multiline, a password or a file's name (12.7.4.3 Table 228).
+  TPDF_STATUS_ADD_FIELD_ERROR_FLAGS_CONTRADICT_KIND = 404,
+  // `AddFieldError::FontSizeUnusable`: A font size that is negative or not a number.
+  TPDF_STATUS_ADD_FIELD_ERROR_FONT_SIZE_UNUSABLE = 405,
+  // `AddFieldError::ColourUnusable`: A colour that is not one, three or four numbers from zero to one.
+  TPDF_STATUS_ADD_FIELD_ERROR_COLOUR_UNUSABLE = 406,
+  // `AddFieldError::BorderUnusable`: A border with a width that is negative or not a number, or with dashes
+  // that are none, or negative, or all of no length (8.4.3.6).
+  TPDF_STATUS_ADD_FIELD_ERROR_BORDER_UNUSABLE = 407,
+  // `AddFieldError::RotationUnusable`: A look that is turned by what is not 0, 90, 180 or 270 degrees
+  // (12.5.6.19 Table 189).
+  TPDF_STATUS_ADD_FIELD_ERROR_ROTATION_UNUSABLE = 408,
+  // `AddFieldError::IconUnusable`: A push button's icon that is no form XObject with a box of some size,
+  // and no image XObject.
+  TPDF_STATUS_ADD_FIELD_ERROR_ICON_UNUSABLE = 409,
+  // `AddFieldError::NoCatalog`: The document has no catalog to hang a form on.
+  TPDF_STATUS_ADD_FIELD_ERROR_NO_CATALOG = 410,
+  // `AddFieldRejection`: Which of several fields was refused, and why (`DocumentEditor::add_fields`).
+  TPDF_STATUS_ADD_FIELD_REJECTION = 411,
+  // `AppendError::NotThisDocument`: The editor edits another document than the one handed in: an
+  // update's offsets count from its own document's start, and its trailer
+  // chains to that document's last section, so read after another
+  // document's bytes it names nothing that is there. "The same" is the
+  // same object layer — `Document::editor`, or a `DocumentEditor` over
+  // `Document::cos`'s own handle — and not equal bytes opened again.
+  TPDF_STATUS_APPEND_ERROR_NOT_THIS_DOCUMENT = 412,
+  // `AppendError::Reopen`: The document and its update did not reopen: only a reopen that opens
+  // the whole document again can fail, as `crate::Document::open` fails,
+  // and a streamed document whose bytes cannot all be fetched for it is
+  // `crate::OpenError::SourceUnavailable`, naming the range.
+  TPDF_STATUS_APPEND_ERROR_REOPEN = 413,
+  // `CjkFontError::Name`: The font's name is empty.
+  TPDF_STATUS_CJK_FONT_ERROR_NAME = 414,
+  // `CjkFontError::Collection`: The registry and ordering are of no collection a predefined CMap of
+  // Unicode codes is over: Adobe's GB1, CNS1, Japan1 and Korea1 (9.7.5.2
+  // Table 118).
+  TPDF_STATUS_CJK_FONT_ERROR_COLLECTION = 415,
+  // `CjkFontError::Supplement`: No supplement is given, or one the collection does not have.
+  TPDF_STATUS_CJK_FONT_ERROR_SUPPLEMENT = 416,
+  // `CjkFontError::NoTables`: This build carries no CMap tables (the font crate's `cmap-predefined`
+  // feature is off), so it cannot tell which glyph a character has.
+  TPDF_STATUS_CJK_FONT_ERROR_NO_TABLES = 417,
+  // `FillError::NoSuchField`: No field carries that fully qualified name (12.7.3.2).
+  TPDF_STATUS_FILL_ERROR_NO_SUCH_FIELD = 418,
+  // `FillError::ValueRefused`: The field will not take this value: it is read-only (Table 227), the
+  // value is longer than `/MaxLen`, or a non-editable list does not offer
+  // it. Refusing beats truncating, which hides a data error inside a file
+  // that then looks correctly filled.
+  TPDF_STATUS_FILL_ERROR_VALUE_REFUSED = 419,
+  // `FillError::FieldUnreadable`: The field's own object is not a dictionary, so there is nowhere to put
+  // `/V`.
+  TPDF_STATUS_FILL_ERROR_FIELD_UNREADABLE = 420,
+  // `FillRejection`: Which field refused, and why (ruling 10: a warning names its object).
+  TPDF_STATUS_FILL_REJECTION = 421,
+  // `HtmlBoxError::Setting`: A setting is no number a box can be laid out or drawn with, is outside what it
+  // may be, or, for `layer`, is no layer of the document's: which one.
+  TPDF_STATUS_HTML_BOX_ERROR_SETTING = 422,
+  // `HtmlBoxError::Html`: The markup or its stylesheet was refused.
+  TPDF_STATUS_HTML_BOX_ERROR_HTML = 423,
+  // `HtmlBoxError::Refused`: The document claims to be PDF/A, and what was to be put on its pages is not
+  // allowed in one: each reason.
+  TPDF_STATUS_HTML_BOX_ERROR_REFUSED = 424,
+  // `HtmlBoxError::Claim`: The document claims to keep to a standard that does not allow this on its
+  // pages: a link that the document's structure says nothing of.
+  TPDF_STATUS_HTML_BOX_ERROR_CLAIM = 425,
+  // `HtmlBoxError::Unreadable`: The document as the editor has it could not be read.
+  TPDF_STATUS_HTML_BOX_ERROR_UNREADABLE = 426,
+  // `HtmlBoxError::Page`: A page is not there, or could not be drawn on.
+  TPDF_STATUS_HTML_BOX_ERROR_PAGE = 427,
+  // `HtmlError::StyleRefused`: The cascade refused the document: one of `tinker-pdf-css`'s caps —
+  // elements, rules, declarations, selector matches, a sheet's length — was
+  // spent, by the markup and its own sheets or by the stylesheet the caller
+  // handed over, which is never dropped silently.
+  TPDF_STATUS_HTML_ERROR_STYLE_REFUSED = 428,
+  // `HtmlError::LayoutRefused`: Layout or fragmentation refused it: one of `tinker-pdf-layout`'s caps
+  // was spent.
+  TPDF_STATUS_HTML_ERROR_LAYOUT_REFUSED = 429,
+  // `HtmlTreeError::NoSuchNode`: The tree has no such node: it is another tree's.
+  TPDF_STATUS_HTML_TREE_ERROR_NO_SUCH_NODE = 430,
+  // `HtmlTreeError::NotAnElement`: Only an element has an attribute, or something in it, and the node is a text.
+  TPDF_STATUS_HTML_TREE_ERROR_NOT_AN_ELEMENT = 431,
+  // `HtmlTreeError::InsideItself`: An element is not put inside itself, or inside something that is in it.
+  TPDF_STATUS_HTML_TREE_ERROR_INSIDE_ITSELF = 432,
+  // `HtmlTreeError::NoParent`: Nothing can be put beside a node that is in no element: the document element,
+  // or one that is in no place.
+  TPDF_STATUS_HTML_TREE_ERROR_NO_PARENT = 433,
+  // `HtmlTreeError::Name`: No markup can spell the name of the element, or of the attribute.
+  TPDF_STATUS_HTML_TREE_ERROR_NAME = 434,
+  // `HtmlTreeError::Selector`: The selector is not one of CSS's, or is of a kind that is not read here.
+  TPDF_STATUS_HTML_TREE_ERROR_SELECTOR = 435,
+  // `HtmlTreeError::TooManyMatches`: Trying the selector on every element takes more than
+  // `tinker_pdf_css::limits::MAX_SELECTOR_MATCHES` comparisons.
+  TPDF_STATUS_HTML_TREE_ERROR_TOO_MANY_MATCHES = 436,
+  // `PageLabelError::NoCatalog`: The trailer has no `/Root` naming a catalog to hang the tree on.
+  TPDF_STATUS_PAGE_LABEL_ERROR_NO_CATALOG = 437,
+  // `PageLabelError::NoFirstPage`: No range starts at page 0. 12.4.2: "the tree shall include a value for
+  // page index 0", because a page before the first range has no label and
+  // a reader shows it as nothing at all.
+  TPDF_STATUS_PAGE_LABEL_ERROR_NO_FIRST_PAGE = 438,
+  // `PageLabelError::PastLastPage`: A range starts at a page the document does not have.
+  TPDF_STATUS_PAGE_LABEL_ERROR_PAST_LAST_PAGE = 439,
+  // `PageLabelError::StartBelowOne`: A range numbers from 0 (Table 159: `/St` shall be at least 1).
+  TPDF_STATUS_PAGE_LABEL_ERROR_START_BELOW_ONE = 440,
+  // `PageLabelError::Tree`: The tree writer refused the ranges: two starting at one page, or more
+  // than a reader walks.
+  TPDF_STATUS_PAGE_LABEL_ERROR_TREE = 441,
+  // `SaveRefusal::WouldDecrypt`: The save would write an encrypted document's plaintext — or what was
+  // copied in from one — with no encryption, without being asked to
+  // decrypt.
+  TPDF_STATUS_SAVE_REFUSAL_WOULD_DECRYPT = 442,
+  // `SaveRefusal::OwnerAuthorityNeeded`: The save would replace or remove the encryption of a document opened
+  // with the user's authority, from whom the owner withholds permissions:
+  // `permissions` is what the user holds, and `SaveRefusal::withheld`
+  // names the rest.
+  TPDF_STATUS_SAVE_REFUSAL_OWNER_AUTHORITY_NEEDED = 443,
+  // `SaveRefusal::NotEncrypted`: `DocumentEditor::check_decrypt` on a document that is not
+  // encrypted.
+  TPDF_STATUS_SAVE_REFUSAL_NOT_ENCRYPTED = 444,
+  // `content_filter::FilterError::NoSuchPage`: The document has no such page.
+  TPDF_STATUS_CONTENT_FILTER_FILTER_ERROR_NO_SUCH_PAGE = 445,
+  // `content_filter::FilterError::NoSuchStream`: The document has no stream there that decodes.
+  TPDF_STATUS_CONTENT_FILTER_FILTER_ERROR_NO_SUCH_STREAM = 446,
+  // `content_filter::FilterError::Unreadable`: The editor's document could not be read back with its edits, which a
+  // filter that asks for the graphics state needs.
+  TPDF_STATUS_CONTENT_FILTER_FILTER_ERROR_UNREADABLE = 447,
+  // `content_filter::FilterError::TooLarge`: The filter writes more than 64 MiB beyond what it takes the place of
+  // (`tinker_pdf_content::splice::MAX_REPLACED_BYTES`), or more than
+  // `MAX_DRAWN_BYTES` with what the `Pass` wrote before. Or a rewriting of the whole
+  // document would have more than that to copy before it begins, or more than as much
+  // again for what stays as it was to draw what it drew.
+  TPDF_STATUS_CONTENT_FILTER_FILTER_ERROR_TOO_LARGE = 448,
+  // `content_filter::FilterError::TooMany`: The filter changes one stream in more places than are told apart
+  // (`tinker_pdf_content::filter::MAX_PLACES`).
+  TPDF_STATUS_CONTENT_FILTER_FILTER_ERROR_TOO_MANY = 449,
+  // `content_filter::FilterError::NoArea`: What is to be kept of the pages, or taken out of them, has no area.
+  TPDF_STATUS_CONTENT_FILTER_FILTER_ERROR_NO_AREA = 450,
+  // `form_actions::SubmitError::NoUrl`: The action does not say where to.
+  TPDF_STATUS_SUBMIT_ERROR_NO_URL = 451,
+  // `form_actions::SubmitError::FileUnread`: A field is for a file, and the contents of the one it names are not to be had of
+  // `Sender::read`.
+  TPDF_STATUS_SUBMIT_ERROR_FILE_UNREAD = 452,
+  // `form_actions::SubmitError::Data`: The data cannot be written in the format that is asked for, there are more of them than
+  // `MAX_FORM_DATA_BYTES`, or no password has opened the document that has them.
+  TPDF_STATUS_SUBMIT_ERROR_DATA = 453,
+  // `form_actions::SubmitError::DocumentUnread`: The document goes along, and its bytes are not all to be had.
+  TPDF_STATUS_SUBMIT_ERROR_DOCUMENT_UNREAD = 454,
+  // `form_actions::SubmitError::Save`: The document goes along, and may not be written.
+  TPDF_STATUS_SUBMIT_ERROR_SAVE = 455,
+  // `form_actions::SubmitError::Flag`: What the flag at this position asks for (Table 237, counted from 1) is not to be told of
+  // the document: 11, the markup annotations that the user made, where it has any and
+  // `Sender::user` does not say who that is.
+  TPDF_STATUS_SUBMIT_ERROR_FLAG = 456,
+  // `form_batch::ExportError::NotRepresentable`: What the field of this name has, or the name itself, has a character that XML has none
+  // for: a control character other than a tab and the ends of a line. The other formats
+  // have it.
+  TPDF_STATUS_EXPORT_ERROR_NOT_REPRESENTABLE = 457,
+  // `form_batch::ExportError::TooLarge`: They are more than 2^28 bytes of text.
+  TPDF_STATUS_EXPORT_ERROR_TOO_LARGE = 458,
+  // `form_batch::ImportError`: Why a text could not be read (`FormTable::from_csv`, `FormTable::from_json`,
+  // `fields_from_json`, `import`).
+  TPDF_STATUS_FORM_BATCH_IMPORT_ERROR = 459,
+  // `form_batch::JoinError::NoCopies`: There are none, and a document of nothing is no document.
+  TPDF_STATUS_JOIN_ERROR_NO_COPIES = 460,
+  // `form_batch::JoinError::Refused`: One could not be put in.
+  TPDF_STATUS_JOIN_ERROR_REFUSED = 461,
+  // `form_batch::JoinError::Unreadable`: One is no document once it is saved.
+  TPDF_STATUS_JOIN_ERROR_UNREADABLE = 462,
+  // `form_data::FdfRejection::Field`: A field does not take its value, or there is no such field.
+  TPDF_STATUS_FDF_REJECTION_FIELD = 463,
+  // `form_data::FdfRejection::Page`: A page of the file cannot be made as it has it.
+  TPDF_STATUS_FDF_REJECTION_PAGE = 464,
+  // `form_data::FdfRejection::Scripts`: The scripts of the file cannot be added to those of the document.
+  TPDF_STATUS_FDF_REJECTION_SCRIPTS = 465,
+  // `form_data::FdfRejection::Annotations`: The annotations of the file cannot be put beside those of the document, and why, as
+  // `import_annotations` has it.
+  TPDF_STATUS_FDF_REJECTION_ANNOTATIONS = 466,
+  // `form_data::FormDataError::NotFdf`: The bytes do not parse as a PDF-syntax file at all.
+  TPDF_STATUS_FORM_DATA_ERROR_NOT_FDF = 467,
+  // `form_data::FormDataError::NoFdfDictionary`: The file parses, but its root has no `/FDF` dictionary (12.7.7.3.1).
+  TPDF_STATUS_FORM_DATA_ERROR_NO_FDF_DICTIONARY = 468,
+  // `form_data::FormDataError::Encrypted`: The FDF is encrypted and does not open without its password
+  // (`FdfFile::read_with_password`, `read_fdf_annotations_with_password`).
+  TPDF_STATUS_FORM_DATA_ERROR_ENCRYPTED = 469,
+  // `form_data::FormDataError::WrongPassword`: The FDF is encrypted, and this is not its password.
+  // `FdfData::read_with_password` says which damage to a file looks the same.
+  TPDF_STATUS_FORM_DATA_ERROR_WRONG_PASSWORD = 470,
+  // `form_data::FormDataError::UnsupportedEncryption`: The FDF is encrypted, and not in a way that a password of it opens here: for the
+  // holders of certificates, by a handler of its own, or by a revision of the encryption of
+  // forms data that is not known (12.7.7.3.1 Table 244).
+  TPDF_STATUS_FORM_DATA_ERROR_UNSUPPORTED_ENCRYPTION = 471,
+  // `form_data::FormDataError::Xml`: The XML is not well formed, or refused under the reader's bounds.
+  TPDF_STATUS_FORM_DATA_ERROR_XML = 472,
+  // `form_data::FormDataError::NotXfdf`: Well-formed XML whose root is not `<xfdf>`.
+  TPDF_STATUS_FORM_DATA_ERROR_NOT_XFDF = 473,
+  // `form_data::FormDataError::NotRepresentable`: A name or value XML 1.0 cannot carry — a control character other than
+  // tab, line feed and carriage return — so no XFDF can hold it. The field
+  // is named.
+  TPDF_STATUS_FORM_DATA_ERROR_NOT_REPRESENTABLE = 474,
+  // `form_data::FormDataError::TooLarge`: Reading the file would hand back more than `MAX_FORM_DATA_BYTES` of
+  // names, values and warnings. Refused whole, because part of a form's
+  // data imports as a different form. So is what is said of annotations that
+  // comes to more, in a file or in a document.
+  TPDF_STATUS_FORM_DATA_ERROR_TOO_LARGE = 475,
+  // `form_data::FormDataError::Locked`: The document that annotations are taken out of, or put into, or whose
+  // form is to be submitted, is encrypted and no password has opened it.
+  TPDF_STATUS_FORM_DATA_ERROR_LOCKED = 476,
+  // `form_data::FormDataError::Unreadable`: Bytes of the document that annotations are taken out of, or put into, have
+  // not arrived or cannot be read.
+  TPDF_STATUS_FORM_DATA_ERROR_UNREADABLE = 477,
+  // `form_data::FormDataError::NoSuchRevision`: The document that annotations are taken out of has no revision of the
+  // number that they are to be new since.
+  TPDF_STATUS_FORM_DATA_ERROR_NO_SUCH_REVISION = 478,
+  // `layout_api::LayoutError::Style`: A `Style` declares what CSS has no such thing as: a property it does not have,
+  // or a value that the property does not take.
+  TPDF_STATUS_LAYOUT_ERROR_STYLE = 479,
+  // `layout_api::LayoutError::Html`: The cascade or the layout refused it at one of its caps.
+  TPDF_STATUS_LAYOUT_ERROR_HTML = 480,
+  // `layout_api::LayoutError::Box`: The box it was to be laid out in is none that anything can be.
+  TPDF_STATUS_LAYOUT_ERROR_BOX = 481,
+  // `layout_api::LayoutError::Table`: A table that is written as its rows come cannot be (`Layout::stream_table`).
+  TPDF_STATUS_LAYOUT_ERROR_TABLE = 482,
+  // `layout_api::LayoutError::Sink`: What the document goes to as it is made took no more of it
+  // (`DocumentBuilder::sink_error`).
+  TPDF_STATUS_LAYOUT_ERROR_SINK = 483,
+  // `media::SoundError::External`: It is in a file of its own (`Sound::file`), which says itself how its samples are
+  // written.
+  TPDF_STATUS_SOUND_ERROR_EXTERNAL = 484,
+  // `media::SoundError::Internal`: It is in the document, and no other file has it.
+  TPDF_STATUS_SOUND_ERROR_INTERNAL = 485,
+  // `media::SoundError::Compressed`: Its samples are compressed by something that no table has: its name.
+  TPDF_STATUS_SOUND_ERROR_COMPRESSED = 486,
+  // `media::SoundError::Encoding`: Its samples are written in no way that a table has: its name.
+  TPDF_STATUS_SOUND_ERROR_ENCODING = 487,
+  // `media::SoundError::Bits`: No sample has so many bits as it says that its samples have: from 1 to 32 are read.
+  TPDF_STATUS_SOUND_ERROR_BITS = 488,
+  // `media::SoundError::Channels`: No sound has so many channels, or no WAVE file has.
+  TPDF_STATUS_SOUND_ERROR_CHANNELS = 489,
+  // `media::SoundError::Rate`: It does not say how many samples there are to a second, or it says what no WAVE file does.
+  TPDF_STATUS_SOUND_ERROR_RATE = 490,
+  // `media::SoundError::Unreadable`: Its stream does not decode.
+  TPDF_STATUS_SOUND_ERROR_UNREADABLE = 491,
+  // `media::SoundError::TooLong`: The WAVE file would be longer than the longest stream that is decoded
+  // (`limits::MAX_DECODED_STREAM`).
+  TPDF_STATUS_SOUND_ERROR_TOO_LONG = 492,
+  // `media::SoundError::File`: The file it is in is not to be had.
+  TPDF_STATUS_SOUND_ERROR_FILE = 493,
+  // `pagination::PaginationError::Token`: A token in one of the texts stands for nothing.
+  TPDF_STATUS_PAGINATION_ERROR_TOKEN = 494,
+  // `pagination::PaginationError::NoNumber`: None of the texts of a Bates numbering has the token `{bates}`.
+  TPDF_STATUS_PAGINATION_ERROR_NO_NUMBER = 495,
+  // `pagination::PaginationError::Style`: The style's size or its leading is none text can be set with, or a
+  // document cannot embed one of its fonts.
+  TPDF_STATUS_PAGINATION_ERROR_STYLE = 496,
+  // `pagination::PaginationError::Refused`: The document claims to be PDF/A, and what was to be drawn is not
+  // allowed in one: what the builder refused.
+  TPDF_STATUS_PAGINATION_ERROR_REFUSED = 497,
+  // `pagination::PaginationError::Unreadable`: The document as the editor has it could not be read.
+  TPDF_STATUS_PAGINATION_ERROR_UNREADABLE = 498,
+  // `pagination::PaginationError::Page`: A page could not be drawn on.
+  TPDF_STATUS_PAGINATION_ERROR_PAGE = 499,
+  // `pagination::TokenError`: A token that stands for nothing.
+  TPDF_STATUS_TOKEN_ERROR = 500,
+  // `review::MigrateError::Compare`: The two versions cannot be compared.
+  TPDF_STATUS_MIGRATE_ERROR_COMPARE = 501,
+  // `review::MigrateError::Unreadable`: The new version as the editor has it cannot be read, or something of either has not
+  // arrived (`OpenError::SourceUnavailable`).
+  TPDF_STATUS_MIGRATE_ERROR_UNREADABLE = 502,
+  // `review::SummaryError::NoComments`: The document has no comment, or none that is asked for.
+  TPDF_STATUS_SUMMARY_ERROR_NO_COMMENTS = 503,
+  // `review::SummaryError::NoSuchPlace`: The document has no such place: it is past its last page.
+  TPDF_STATUS_SUMMARY_ERROR_NO_SUCH_PLACE = 504,
+  // `review::SummaryError::NoRoom`: The margins, or the size of the pages or of the text, leave no room for a line of a
+  // comment.
+  TPDF_STATUS_SUMMARY_ERROR_NO_ROOM = 505,
+  // `review::SummaryError::Refused`: The document claims to be PDF/A, and what was to be drawn is not allowed in one:
+  // what the builder refused.
+  TPDF_STATUS_SUMMARY_ERROR_REFUSED = 506,
+  // `review::SummaryError::Unreadable`: The document as the editor has it could not be read.
+  TPDF_STATUS_SUMMARY_ERROR_UNREADABLE = 507,
+  // `review::SummaryError::Labels`: The document's page labels could not be written.
+  TPDF_STATUS_SUMMARY_ERROR_LABELS = 508,
+  // `rich_text::RichTextError::Empty`: There is nothing in it.
+  TPDF_STATUS_RICH_TEXT_ERROR_EMPTY = 509,
+  // `rich_text::RichTextError::TooLarge`: Its elements or their styles are more than are read of one text.
+  TPDF_STATUS_RICH_TEXT_ERROR_TOO_LARGE = 510,
+  // `toc::TocError::NoOutline`: The document has no outline, or one with no title in it.
+  TPDF_STATUS_TOC_ERROR_NO_OUTLINE = 511,
+  // `toc::TocError::NoSuchPlace`: The document has no such place: it is past its last page.
+  TPDF_STATUS_TOC_ERROR_NO_SUCH_PLACE = 512,
+  // `toc::TocError::NoRoom`: The margins, or the size of the pages or of the text, leave no room for
+  // a line of an entry.
+  TPDF_STATUS_TOC_ERROR_NO_ROOM = 513,
+  // `toc::TocError::Refused`: The document claims to be PDF/A, and what was to be drawn is not
+  // allowed in one: what the builder refused.
+  TPDF_STATUS_TOC_ERROR_REFUSED = 514,
+  // `toc::TocError::Unreadable`: The document as the editor has it could not be read.
+  TPDF_STATUS_TOC_ERROR_UNREADABLE = 515,
+  // `toc::TocError::Labels`: The document's page labels could not be written.
+  TPDF_STATUS_TOC_ERROR_LABELS = 516,
+  // `typeset::TextFontError::NotAFont`: No reader of this engine takes the bytes as a font program.
+  TPDF_STATUS_TEXT_FONT_ERROR_NOT_A_FONT = 517,
+  // `typeset::TextFontError::NoSuchFace`: A collection has no face of the index asked for.
+  TPDF_STATUS_TEXT_FONT_ERROR_NO_SUCH_FACE = 518,
+  // `typeset::TextFontError::Container`: A WOFF or WOFF 2.0 container that does not decode within its limit.
+  TPDF_STATUS_TEXT_FONT_ERROR_CONTAINER = 519,
+  // `typeset::TextFontError::NotOpenType`: A bare CFF or a Type 1 program, which carries no `cmap` to find a
+  // character's glyph in and no layout tables to shape a run by.
+  TPDF_STATUS_TEXT_FONT_ERROR_NOT_OPEN_TYPE = 520,
+  // `typeset::TextFontError::NoOutlines`: A face with no `glyf`, `CFF ` or `CFF2` outlines, as one of bitmaps
+  // alone: a document has no way to embed it.
+  TPDF_STATUS_TEXT_FONT_ERROR_NO_OUTLINES = 521,
+  // `typeset::TextFontError::Instance`: The face does not have the instance asked for, or its variation
+  // tables do not give one.
+  TPDF_STATUS_TEXT_FONT_ERROR_INSTANCE = 522,
+  // `watermark::WatermarkError::Setting`: A setting is no number a watermark can be drawn with, or outside what
+  // it may be: which one.
+  TPDF_STATUS_WATERMARK_ERROR_SETTING = 523,
+  // `watermark::WatermarkError::Source`: There is nothing to draw: a text without a letter, a size nothing can be
+  // set at, an image that is not what it says it is, or a record that no
+  // longer has what it showed.
+  TPDF_STATUS_WATERMARK_ERROR_SOURCE = 524,
+  // `watermark::WatermarkError::Refused`: The document claims to be PDF/A, and what was to be drawn is not
+  // allowed in one: what the builder refuses.
+  TPDF_STATUS_WATERMARK_ERROR_REFUSED = 525,
+  // `watermark::WatermarkError::Claim`: The document claims to keep to a standard that does not allow a
+  // watermark by this `Carrier`, or on this `Occasion`.
+  TPDF_STATUS_WATERMARK_ERROR_CLAIM = 526,
+  // `watermark::WatermarkError::Unreadable`: The document as the editor has it could not be read, or something of the artwork
+  // has not arrived (`OpenError::SourceUnavailable`).
+  TPDF_STATUS_WATERMARK_ERROR_UNREADABLE = 527,
+  // `watermark::WatermarkError::Page`: A page could not be drawn on.
+  TPDF_STATUS_WATERMARK_ERROR_PAGE = 528,
+  // `write::InternaliseError::NotExternal`: The object is no stream whose bytes are in another file.
+  TPDF_STATUS_INTERNALISE_ERROR_NOT_EXTERNAL = 529,
+  // `write::InternaliseError::Encrypted`: Its `/FFilter` has a `/Crypt` filter other than `/Identity` (7.4.10): the
+  // file is ciphertext under one of the document's crypt filters, which what is
+  // written here need not be.
+  TPDF_STATUS_INTERNALISE_ERROR_ENCRYPTED = 530,
 } TpdfStatus;
 
 // How far a password got.
@@ -1869,6 +2236,25 @@ typedef enum TpdfCommandFieldTag {
   TPDF_COMMAND_FIELD_TAG_STRINGS = 7,
 } TpdfCommandFieldTag;
 
+// `form_data::AnnotationData`.
+//
+// Annotations as a file of form data has them: those of a document that
+// `export_annotations` took out of it, or those of a file that `read_fdf_annotations`
+// read.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_annotation_data_free`].
+typedef struct TpdfAnnotationData TpdfAnnotationData;
+
+// `Appended`.
+//
+// An editor's edits written as an incremental update, and the document
+// reopened over it, by `append`.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_appended_free`].
+typedef struct TpdfAppended TpdfAppended;
+
 // `ArchiveReport`.
 //
 // What a document synthesised from a container cost, and where its pages came
@@ -1877,6 +2263,15 @@ typedef enum TpdfCommandFieldTag {
 // Opaque. One a call hands over is its caller's, and is released by
 // [`tpdf_archive_report_free`].
 typedef struct TpdfArchiveReport TpdfArchiveReport;
+
+// `Artwork`.
+//
+// Vector content to place on a page: a page of an opened document
+// (`Artwork::page`), or an SVG (`Artwork::svg`).
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_artwork_free`].
+typedef struct TpdfArtwork TpdfArtwork;
 
 // Every file attached to a document, in name order. Opaque to callers.
 //
@@ -1889,6 +2284,15 @@ typedef struct TpdfAttachments TpdfAttachments;
 // A rendered page. Opaque to callers.
 typedef struct TpdfBitmap TpdfBitmap;
 
+// `layout_api::Block`.
+//
+// What a layout holds, and a `Division`: elements that are one below another. Text
+// and what goes in it are that as well, set in lines where they are beside each other.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_block_free`].
+typedef struct TpdfBlock TpdfBlock;
+
 // `three_d::scene::BoneWeights`.
 //
 // How much each bone moves each position of a shape (ECMA-363 9.7.4).
@@ -1896,6 +2300,14 @@ typedef struct TpdfBitmap TpdfBitmap;
 // Opaque. One a call hands over is its caller's, and is released by
 // [`tpdf_bone_weights_free`].
 typedef struct TpdfBoneWeights TpdfBoneWeights;
+
+// `typeset::BoxLine`.
+//
+// One line of a `TextBox`.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_box_line_free`].
+typedef struct TpdfBoxLine TpdfBoxLine;
 
 // `three_d::scene::Budget`.
 //
@@ -1933,12 +2345,39 @@ typedef struct TpdfByteSource TpdfByteSource;
 // [`tpdf_cancel_token_free`].
 typedef struct TpdfCancelToken TpdfCancelToken;
 
+// `layout_api::Cell`.
+//
+// A cell of a `Row`: blocks, which text by itself is as well.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_cell_free`].
+typedef struct TpdfCell TpdfCell;
+
 // An editor's state, taken as a value. Opaque to callers.
 //
 // The closure-free half of `DocumentEditor::transaction`. There is no "open"
 // state here to leave dangling: taking one changes nothing, freeing one
 // commits nothing because nothing was pending, and restoring is idempotent.
 typedef struct TpdfCheckpoint TpdfCheckpoint;
+
+// `CjkFont`.
+//
+// A CJK font a document names and does not embed: its name, and the
+// registry, ordering and supplement of the character collection its glyphs
+// are numbered in (9.7.3).
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_cjk_font_free`].
+typedef struct TpdfCjkFont TpdfCjkFont;
+
+// `layout_api::Column`.
+//
+// A column of a `Table`, or some that are alike, side by side: how wide it is, and by
+// its `Style` what its ground is.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_column_free`].
+typedef struct TpdfColumn TpdfColumn;
 
 // `ComicInfo`.
 //
@@ -1983,6 +2422,31 @@ typedef struct TpdfCountingSource TpdfCountingSource;
 // Owned rather than borrowed, so this outlives the [`TpdfDocument`] it came
 // from -- the [`TpdfBitmap`] and [`TpdfSignatures`] arrangement.
 typedef struct TpdfDefects TpdfDefects;
+
+// `DisplayList`.
+//
+// A page interpreted once, to be drawn as often and at as many scales as a
+// caller likes. See `Page::display_list`.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_display_list_free`].
+typedef struct TpdfDisplayList TpdfDisplayList;
+
+// `DisplayString`.
+//
+// The text a format action produced, in a type no write door will take.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_display_string_free`].
+typedef struct TpdfDisplayString TpdfDisplayString;
+
+// `layout_api::Division`.
+//
+// Blocks that are one: with a ground, a border or a style that all of them have.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_division_free`].
+typedef struct TpdfDivision TpdfDivision;
 
 // An open document. Opaque to callers.
 typedef struct TpdfDocument TpdfDocument;
@@ -2040,6 +2504,32 @@ typedef struct TpdfEpubPackagePackage TpdfEpubPackagePackage;
 // [`tpdf_external_files_free`].
 typedef struct TpdfExternalFiles TpdfExternalFiles;
 
+// `form_data::FdfData`.
+//
+// The bytes of something that an FDF file has within it: of another file, or of the updates to
+// a document.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_fdf_data_free`].
+typedef struct TpdfFdfData TpdfFdfData;
+
+// `form_data::FdfObject`.
+//
+// An action or a look that an FDF file has for a field: a value with the document that it is
+// in, where all that it names is.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_fdf_object_free`].
+typedef struct TpdfFdfObject TpdfFdfObject;
+
+// `Field`.
+//
+// One terminal field.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_field_free`].
+typedef struct TpdfField TpdfField;
+
 // Widgets a fill wrote a value for and could not draw. Opaque to callers.
 //
 // **The fourth outcome, and it must not flatten into failure.** A field that
@@ -2051,6 +2541,14 @@ typedef struct TpdfExternalFiles TpdfExternalFiles;
 // the ordinary case and is not an error; a non-empty one is a document that
 // looks filled and is not wholly drawn.
 typedef struct TpdfFillReport TpdfFillReport;
+
+// `layout_api::Font`.
+//
+// A face that text may be set in.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_font_free`].
+typedef struct TpdfFont TpdfFont;
 
 // `FontMetrics`.
 //
@@ -2071,6 +2569,14 @@ typedef struct TpdfFontProvider TpdfFontProvider;
 // Form data: what an FDF or XFDF file says, or what one will be written
 // from. Opaque to callers.
 typedef struct TpdfFormData TpdfFormData;
+
+// `form_batch::FormTable`.
+//
+// Values for the fields of a form, a row for each copy of it.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_form_table_free`].
+typedef struct TpdfFormTable TpdfFormTable;
 
 // `geo::Georeference`.
 //
@@ -2097,6 +2603,49 @@ typedef struct TpdfGraftMap TpdfGraftMap;
 // [`tpdf_held_image_free`].
 typedef struct TpdfHeldImage TpdfHeldImage;
 
+// `layout_api::HeldTableStream`.
+//
+// A `TableStream` that has its builder for its own until it gives that back: for a caller
+// that cannot lend one for as long as rows come, as none in another language can.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_held_table_stream_free`].
+typedef struct TpdfHeldTableStream TpdfHeldTableStream;
+
+// `HostResources`.
+//
+// A `ResourceProvider` as what a content document's references are read
+// from: it names each, asks for it once, and holds what came back.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_host_resources_free`].
+typedef struct TpdfHostResources TpdfHostResources;
+
+// `HtmlNode`.
+//
+// An element or a text of an `HtmlTree`, which is the one tree it means anything
+// to, with its copies.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_html_node_free`].
+typedef struct TpdfHtmlNode TpdfHtmlNode;
+
+// `HtmlReport`.
+//
+// What making a document from HTML tolerated, and what it cost.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_html_report_free`].
+typedef struct TpdfHtmlReport TpdfHtmlReport;
+
+// `HtmlTree`.
+//
+// Markup read into a tree of elements and text, or one made with no markup.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_html_tree_free`].
+typedef struct TpdfHtmlTree TpdfHtmlTree;
+
 // `IccDestination`.
 //
 // An ICC destination compiled from a device's profile: a grey, an RGB or a
@@ -2117,6 +2666,22 @@ typedef struct TpdfIccDestination TpdfIccDestination;
 // [`tpdf_inferred_pages_free`].
 typedef struct TpdfInferredPages TpdfInferredPages;
 
+// `form_batch::JoinedCopy`.
+//
+// A copy of a form in a document of several (`Joined`).
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_joined_copy_free`].
+typedef struct TpdfJoinedCopy TpdfJoinedCopy;
+
+// `LaidHtml`.
+//
+// HTML laid out in a box (`HtmlBox::lay_out`), to be put on pages.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_laid_html_free`].
+typedef struct TpdfLaidHtml TpdfLaidHtml;
+
 // `LayerId`.
 //
 // An optional content group (8.11.2.1) a `DocumentBuilder` registered —
@@ -2129,6 +2694,48 @@ typedef struct TpdfInferredPages TpdfInferredPages;
 // [`tpdf_layer_id_free`].
 typedef struct TpdfLayerId TpdfLayerId;
 
+// `layout_api::Layout`.
+//
+// What a document says and how it looks: blocks one below another, to be laid out.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_layout_free`].
+typedef struct TpdfLayout TpdfLayout;
+
+// `layout_api::Image`.
+//
+// A picture: in the line it is put in, or a block of its own where it is put among
+// blocks.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_layout_image_free`].
+typedef struct TpdfLayoutImage TpdfLayoutImage;
+
+// `layout_api::Inline`.
+//
+// What a paragraph holds: text, `Span`s, `Image`s and line breaks, one after
+// another in its lines.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_layout_inline_free`].
+typedef struct TpdfLayoutInline TpdfLayoutInline;
+
+// `layout_api::Item`.
+//
+// An item of a `List`: blocks, which text by itself is as well.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_layout_item_free`].
+typedef struct TpdfLayoutItem TpdfLayoutItem;
+
+// `layout_api::Paragraph`.
+//
+// A paragraph, or a heading.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_layout_paragraph_free`].
+typedef struct TpdfLayoutParagraph TpdfLayoutParagraph;
+
 // `three_d::scene::Lights`.
 //
 // What a scene holds of one kind, by name.
@@ -2139,6 +2746,14 @@ typedef struct TpdfLights TpdfLights;
 
 // A page's link annotations, in `/Annots` order. Opaque to callers.
 typedef struct TpdfLinks TpdfLinks;
+
+// `layout_api::List`.
+//
+// A list: items one below another, each with a marker beside it.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_list_free`].
+typedef struct TpdfList TpdfList;
 
 // `three_d::scene::Materials`.
 //
@@ -2379,6 +2994,25 @@ typedef struct TpdfReader TpdfReader;
 // unextendable. Freed with [`tpdf_recalculation_free`].
 typedef struct TpdfRecalculation TpdfRecalculation;
 
+// `pagination::RecordedHeaderFooter`.
+//
+// Headers and footers a document's pages have, as they were put there:
+// `HeaderFooter::recorded`, and for Bates numbers
+// `crate::bates::BatesNumbering::recorded`.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_recorded_header_footer_free`].
+typedef struct TpdfRecordedHeaderFooter TpdfRecordedHeaderFooter;
+
+// `watermark::RecordedWatermark`.
+//
+// A watermark a document's pages have, as it was put there:
+// `Watermark::recorded`.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_recorded_watermark_free`].
+typedef struct TpdfRecordedWatermark TpdfRecordedWatermark;
+
 // `page_objects::Replaced`.
 //
 // What `replace_placeholders` replaced.
@@ -2386,6 +3020,68 @@ typedef struct TpdfRecalculation TpdfRecalculation;
 // Opaque. One a call hands over is its caller's, and is released by
 // [`tpdf_replaced_free`].
 typedef struct TpdfReplaced TpdfReplaced;
+
+// `ResourceProvider`.
+//
+// A host that answers for what a document names outside itself.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_resource_provider_free`].
+typedef struct TpdfResourceProvider TpdfResourceProvider;
+
+// `media::RichMedia`.
+//
+// What a rich media annotation has (Table 333).
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_rich_media_free`].
+typedef struct TpdfRichMedia TpdfRichMedia;
+
+// `rich_text::RichTextNode`.
+//
+// An element or a text of a `RichTextTree`, which is the one tree it means anything to,
+// with its copies.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_rich_text_node_free`].
+typedef struct TpdfRichTextNode TpdfRichTextNode;
+
+// `rich_text::RichTextTree`.
+//
+// A rich text as a tree of elements and text, each with the style that comes of all that
+// is said of it.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_rich_text_tree_free`].
+typedef struct TpdfRichTextTree TpdfRichTextTree;
+
+// `layout_api::Row`.
+//
+// A row of a `Table`: cells side by side, each in the next column that no cell of a row
+// above it reaches into.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_row_free`].
+typedef struct TpdfRow TpdfRow;
+
+// `layout_api::RowGroup`.
+//
+// Rows of a `Table` that are one: with a style, a class or a name that all of them
+// have.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_row_group_free`].
+typedef struct TpdfRowGroup TpdfRowGroup;
+
+// `media::Samples`.
+//
+// The samples of a sound in their order, those of one moment after one another from the first
+// channel to the last. Each is a whole number with a sign, silence at nought, in as many bits as
+// `Samples::bits` says; they are decoded as they are asked for.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_samples_free`].
+typedef struct TpdfSamples TpdfSamples;
 
 // Everything a sanitise took out. Opaque to callers.
 typedef struct TpdfSanitiseReport TpdfSanitiseReport;
@@ -2480,6 +3176,14 @@ typedef struct TpdfSliceSource TpdfSliceSource;
 // [`tpdf_soft_proof_free`].
 typedef struct TpdfSoftProof TpdfSoftProof;
 
+// `layout_api::Span`.
+//
+// Part of a text that has a style, a language or a name of its own, or goes somewhere.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_span_free`].
+typedef struct TpdfSpan TpdfSpan;
+
 // `Spots`.
 //
 // How many spot channels a `PixelFormat::Plates` canvas carries: at most
@@ -2498,6 +3202,15 @@ typedef struct TpdfSpots TpdfSpots;
 // [`tpdf_staged_free`].
 typedef struct TpdfStaged TpdfStaged;
 
+// `StandIns`.
+//
+// Faces to draw a look's text in where no font of its document's has a glyph for it,
+// each embedded in the file it is drawn into, cut down to what is drawn.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_stand_ins_free`].
+typedef struct TpdfStandIns TpdfStandIns;
+
 // `StructureTree`.
 //
 // A document's logical structure (14.7).
@@ -2505,6 +3218,23 @@ typedef struct TpdfStaged TpdfStaged;
 // Opaque. One a call hands over is its caller's, and is released by
 // [`tpdf_structure_tree_free`].
 typedef struct TpdfStructureTree TpdfStructureTree;
+
+// `layout_api::Style`.
+//
+// How an element looks: declarations of CSS, each made by a method or, for any
+// property that has none here, by `Style::declare`.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_style_free`].
+typedef struct TpdfStyle TpdfStyle;
+
+// `layout_api::Table`.
+//
+// A table: rows of cells, one below another, in columns.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_table_free`].
+typedef struct TpdfTable TpdfTable;
 
 // `TableWriter`.
 //
@@ -2536,6 +3266,23 @@ typedef struct TpdfTarArchive TpdfTarArchive;
 // Opaque. One a call hands over is its caller's, and is released by
 // [`tpdf_template_free`].
 typedef struct TpdfTemplate TpdfTemplate;
+
+// `typeset::TextBox`.
+//
+// Text laid in a box by `TextStyle::fill`, measured and ready to draw.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_text_box_free`].
+typedef struct TpdfTextBox TpdfTextBox;
+
+// `typeset::TextFont`.
+//
+// A font text is set in: an OpenType face, read once, or a CJK font a
+// document names.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_text_font_free`].
+typedef struct TpdfTextFont TpdfTextFont;
 
 // `TextPage`.
 //
@@ -2583,6 +3330,14 @@ typedef struct TpdfThreeDScenePicture TpdfThreeDScenePicture;
 
 // Certificates the caller trusts, as DER. Opaque to callers.
 typedef struct TpdfTrustAnchors TpdfTrustAnchors;
+
+// `typeset::Line`.
+//
+// One line of text, shaped, measured and ready to draw.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_typeset_line_free`].
+typedef struct TpdfTypesetLine TpdfTypesetLine;
 
 // One verdict per signature, in the order the signatures came in. Opaque to
 // callers.
@@ -3101,6 +3856,185 @@ typedef struct TpdfTransparencyGroup {
   int32_t knockout;
 } TpdfTransparencyGroup;
 
+// `form_actions::Applied`.
+//
+// What an action on the document has done.
+typedef TpdfValue TpdfFormActionsApplied;
+
+// `form_actions::FieldSelection`.
+//
+// Which fields of the form an action is for (12.7.5.2 Table 236, 12.7.5.3 Table 238).
+typedef TpdfValue TpdfFieldSelection;
+
+// `form_actions::MovieAction`.
+//
+// What a movie action does (12.6.4.9 Table 209).
+typedef TpdfValue TpdfMovieAction;
+
+// `form_actions::MoviePlaying`.
+//
+// How a movie is played (13.4 Table 296): each entry that says so, and `None` for one that
+// is not there.
+typedef TpdfValue TpdfMoviePlaying;
+
+// `form_actions::RenditionAction`.
+//
+// What a rendition action does (12.6.4.13 Table 214).
+typedef TpdfValue TpdfRenditionAction;
+
+// `form_actions::SubmitForm`.
+//
+// What a submit-form action sends, and where (12.7.5.2 Tables 236 and 237).
+typedef TpdfValue TpdfSubmitForm;
+
+// `form_actions::SubmitFormat`.
+//
+// What the data of a form are sent as (12.7.5.2 Table 237), with the flags that count for
+// that format alone.
+typedef TpdfValue TpdfSubmitFormat;
+
+// `Action`.
+//
+// What an annotation or outline entry does (12.6.4, 12.7.5).
+typedef TpdfValue TpdfPdfAction;
+
+// `Object`.
+//
+// A COS object (7.3).
+typedef TpdfValue TpdfPdfObject;
+
+// `ObjRef`.
+//
+// An indirect reference (7.3.10).
+typedef TpdfValue TpdfObjRef;
+
+// `form_actions::Performed`.
+//
+// What became of an action (`DocumentEditor::perform`).
+typedef TpdfValue TpdfPerformed;
+
+// `form_actions::Selected`.
+//
+// What a `FieldSelection` is of in one form.
+typedef TpdfValue TpdfSelected;
+
+// `form_actions::FilePath`.
+//
+// A file specification string, taken apart as 7.11.2.1 says.
+typedef TpdfValue TpdfFilePath;
+
+// `form_actions::ImportedData`.
+//
+// What an import has done to a form (`import_data`, `import_file`).
+typedef TpdfValue TpdfImportedData;
+
+// `form_data::FdfFile`.
+//
+// An FDF file, whole: the values of a form's fields and what else it says of them, and of the
+// document that the form is in (12.7.7.3, Tables 243 to 247).
+typedef TpdfValue TpdfFdfFile;
+
+// `form_actions::Submission`.
+//
+// What a submit-form action sends, where to and how.
+typedef TpdfValue TpdfSubmission;
+
+// `form_data::FormData`.
+//
+// What an FDF or XFDF file says, or what one will be written from.
+typedef TpdfValue TpdfFormDataValue;
+
+// `form_batch::Filled`.
+//
+// A template with values in its fields (`fill`, `fill_each`).
+typedef TpdfValue TpdfFilled;
+
+// `MergeOptions`.
+//
+// How documents are put into one.
+typedef TpdfValue TpdfMergeOptions;
+
+// `form_batch::Joined`.
+//
+// One document of several copies of a form (`join`).
+typedef TpdfValue TpdfFormBatchJoined;
+
+// `AnnotationList`.
+//
+// A page's annotations, and what the listing could not read (ruling 10).
+typedef TpdfValue TpdfAnnotationList;
+
+// `FlattenPolicy`.
+//
+// Which annotations `DocumentEditor::flatten` is for. The default is all of them.
+typedef TpdfValue TpdfFlattenPolicy;
+
+// `Flattened`.
+//
+// What `DocumentEditor::flatten` did with the annotations it was for.
+typedef TpdfValue TpdfFlattened;
+
+// `Annotation`.
+//
+// One entry of a page's `/Annots` array, read (12.5.2).
+typedef TpdfValue TpdfAnnotation;
+
+// `FileSpec`.
+//
+// A file specification (7.11), as a file attachment's `/FS` or a movie's
+// `/F` gives it.
+typedef TpdfValue TpdfFileSpec;
+
+// `AnnotationKind`.
+//
+// Which of 12.5.6's subtypes an annotation is.
+typedef TpdfValue TpdfAnnotationKind;
+
+// `AnnotationPayload`.
+//
+// The per-family entries of an annotation (12.5.6).
+typedef TpdfValue TpdfAnnotationPayload;
+
+// `Date`.
+//
+// A date from a `D:` string (7.9.4), with everything after the year optional
+// because producers truncate wherever they please.
+typedef TpdfValue TpdfDateValue;
+
+// `Border`.
+//
+// The border an annotation is drawn with (12.5.4): `/BS` (Table 166) where
+// the annotation has one, and the older `/Border` array (Table 164) where it
+// does not — 12.5.2 has `/BS` supersede it.
+typedef TpdfValue TpdfBorder;
+
+// `Dict`.
+//
+// A dictionary (7.3.7): insertion-ordered key/value pairs with linear lookup.
+typedef TpdfValue TpdfDict;
+
+// `TurnedBox`.
+//
+// How an annotation's appearance stands turned in its `/Rect`: the box it is drawn
+// in, and the angle that box is turned by about its middle.
+typedef TpdfValue TpdfTurnedBox;
+
+// `Target`.
+//
+// Where a link annotation or an outline entry goes.
+typedef TpdfValue TpdfTargetValue;
+
+// `Rect`.
+//
+// A rectangle in PDF units, normalized so the corners are ordered.
+typedef TpdfValue TpdfRect;
+
+// `EmbeddedFile`.
+//
+// A file to embed in the document (7.11.4), filed under `name` in the
+// catalog's `/Names /EmbeddedFiles` tree.
+typedef TpdfValue TpdfEmbeddedFileValue;
+
 // `three_d::scene::Bounds`.
 //
 // What a file says that a thing's shape lies in. It is an estimate, of use
@@ -3170,11 +4104,6 @@ typedef TpdfValue TpdfTexture;
 //
 // What a view is shown of the scene (ECMA-363 9.8.2).
 typedef TpdfValue TpdfThreeDSceneView;
-
-// `ObjRef`.
-//
-// An indirect reference (7.3.10).
-typedef TpdfValue TpdfObjRef;
 
 // `three_d::ArtworkFormat`.
 //
@@ -3251,12 +4180,6 @@ typedef TpdfValue TpdfThreeDSceneShown;
 // nothing is put in its place.
 typedef TpdfValue TpdfSection;
 
-// `EmbeddedFile`.
-//
-// A file to embed in the document (7.11.4), filed under `name` in the
-// catalog's `/Names /EmbeddedFiles` tree.
-typedef TpdfValue TpdfEmbeddedFileValue;
-
 // `EmbeddedFileInfo`.
 //
 // What an embedded file stream says of its file (7.11.4, Tables 44 and 45). An entry
@@ -3272,11 +4195,6 @@ typedef TpdfValue TpdfEmbeddedFileData;
 //
 // Four corners, in device space (9.4.4).
 typedef TpdfValue TpdfQuad;
-
-// `Rect`.
-//
-// A rectangle in PDF units, normalized so the corners are ordered.
-typedef TpdfValue TpdfRect;
 
 // `BuildInfo`.
 //
@@ -3344,6 +4262,58 @@ typedef TpdfValue TpdfRenderOptions;
 // What a page draws, read from its drawing: `Page::analysis`.
 typedef TpdfValue TpdfPageAnalysis;
 
+// `FontInstance`.
+//
+// How a caller names an instance: by its index among `fvar`'s named
+// instances, or by user coordinates, each with its axis's tag.
+typedef TpdfValue TpdfFontInstance;
+
+// `colour_glyphs::PaletteChoice`.
+//
+// Which palette a colour glyph is drawn in (`docs/design/colour-fonts.md`,
+// *CPAL and the palette*).
+typedef TpdfValue TpdfPaletteChoice;
+
+// `colour_glyphs::WrittenTexts`.
+//
+// What `write_texts` wrote.
+typedef TpdfValue TpdfWrittenTexts;
+
+// `CharacterCollection`.
+//
+// The character collection a CIDFont numbers its glyphs in (9.7.3): who
+// registered it, which ordering, and which supplement — Table 114's
+// `/CIDSystemInfo`, as `Adobe`, `Japan1` and `7`.
+typedef TpdfValue TpdfCharacterCollection;
+
+// `ColourGlyph`.
+//
+// One colour glyph's procedure, for `DocumentBuilder::add_colour_glyph`
+// (`docs/design/colour-fonts.md`, *The PDF object*).
+typedef TpdfValue TpdfColourGlyph;
+
+// `typeset::TextStyle`.
+//
+// What text is set in: its fonts, its size and its direction.
+typedef TpdfValue TpdfTextStyle;
+
+// `FontCoordinate`.
+//
+// One axis's user coordinate in an `Instance`.
+typedef TpdfValue TpdfFontCoordinate;
+
+// `colour_glyphs::ColourProgram`.
+//
+// A colour face as a caller has it, by its program, and how a document draws
+// its glyphs (`write_texts`).
+typedef TpdfValue TpdfColourProgram;
+
+// `shaping::Instanced`.
+//
+// A variable face's static instance, as a document embeds it, and where it
+// was written (`at_instance`).
+typedef TpdfValue TpdfInstanced;
+
 // `CieSpace`.
 //
 // A CIE-based colour space, as `DocumentBuilder::add_cie_color_space`
@@ -3404,6 +4374,67 @@ typedef TpdfValue TpdfZipEntry;
 // Resource ceilings, defaulting to the constants in `limits`.
 typedef TpdfValue TpdfXmlLimits;
 
+// `clean::CleanOptions`.
+//
+// What a cleaning does; by default everything it can.
+typedef TpdfValue TpdfCleanOptions;
+
+// `clean::CleanReport`.
+//
+// What a cleaning did.
+typedef TpdfValue TpdfCleanReport;
+
+// `outline_text::OutlineOptions`.
+//
+// How text is converted (`apply`).
+typedef TpdfValue TpdfOutlineOptions;
+
+// `outline_text::OutlineReport`.
+//
+// What a conversion did.
+typedef TpdfValue TpdfOutlineReport;
+
+// `recolour::RecolourReport`.
+//
+// What a recolouring did.
+typedef TpdfValue TpdfRecolourReport;
+
+// `trim::CropReport`.
+//
+// What `auto_crop` did.
+typedef TpdfValue TpdfCropReport;
+
+// `trim::TrimMargins`.
+//
+// How far each side of a box is moved outward, in points, or inward where that is negative
+// (`TrimArea::PageBox`). The sides are those of the page before it is rotated.
+typedef TpdfValue TpdfTrimMargins;
+
+// `trim::TrimReport`.
+//
+// What a trimming did.
+typedef TpdfValue TpdfTrimReport;
+
+// `recolour::RecolourOptions`.
+//
+// How a document is recoloured (`apply`).
+typedef TpdfValue TpdfRecolourOptions;
+
+// `trim::CropOptions`.
+//
+// How pages are cropped to what they draw (`auto_crop`).
+typedef TpdfValue TpdfCropOptions;
+
+// `trim::TrimArea`.
+//
+// The part of a page that a trimming is about (`TrimOptions::area`).
+typedef TpdfValue TpdfTrimArea;
+
+// `trim::TrimOptions`.
+//
+// How pages are trimmed (`apply`).
+typedef TpdfValue TpdfTrimOptions;
+
 // `StreamCoding`.
 //
 // The coding a save gives the streams it compresses
@@ -3421,22 +4452,11 @@ typedef TpdfValue TpdfStreamRoles;
 // Options for writing.
 typedef TpdfValue TpdfWriteOptionsValue;
 
-// `Object`.
-//
-// A COS object (7.3).
-typedef TpdfValue TpdfPdfObject;
-
 // `Reopened`.
 //
 // A document `CosDocument::reopen` opened over a base and an update
 // appended to it.
 typedef TpdfValue TpdfReopened;
-
-// `Date`.
-//
-// A date from a `D:` string (7.9.4), with everything after the year optional
-// because producers truncate wherever they please.
-typedef TpdfValue TpdfDateValue;
 
 // `Metadata`.
 //
@@ -3578,13 +4598,6 @@ typedef TpdfValue TpdfExportBlock;
 // What reading a document had to tolerate, or left out (ruling 10).
 typedef TpdfValue TpdfExportWarning;
 
-// `CharacterCollection`.
-//
-// The character collection a CIDFont numbers its glyphs in (9.7.3): who
-// registered it, which ordering, and which supplement — Table 114's
-// `/CIDSystemInfo`, as `Adobe`, `Japan1` and `7`.
-typedef TpdfValue TpdfCharacterCollection;
-
 // `FaceDescription`.
 //
 // One face of a font file, described from its own tables, for a host that
@@ -3597,10 +4610,135 @@ typedef TpdfValue TpdfFaceDescription;
 // What is known about a font that needs substituting.
 typedef TpdfValue TpdfFontRequest;
 
-// `Dict`.
+// `FieldLook`.
 //
-// A dictionary (7.3.7): insertion-ordered key/value pairs with linear lookup.
-typedef TpdfValue TpdfDict;
+// How the box of a field's widget is drawn, and in which colour what is in it. What is read
+// of a widget (`FieldLook::of`) and what a field is created with are of the one type, so
+// a look that is written reads back as itself.
+typedef TpdfValue TpdfFieldLook;
+
+// `FieldScripts`.
+//
+// The scripts a field's `/AA` additional-actions dictionary carries
+// (12.6.3, table 198).
+typedef TpdfValue TpdfFieldScripts;
+
+// `IconFit`.
+//
+// How the icon of a push button or of a screen is fitted into its box (12.5.6.19 Table 189):
+// the icon fit dictionary (12.7.7.3.2 Table 247) that the `/MK` of its annotation has as its
+// `/IF`.
+typedef TpdfValue TpdfIconFit;
+
+// `Keystroke`.
+//
+// A keystroke offered to a field's `/AA /K` action (12.6.4.16 table 196).
+typedef TpdfValue TpdfKeystroke;
+
+// `Recalculation`.
+//
+// What a recalculation did.
+typedef TpdfValue TpdfRecalculationValue;
+
+// `form_data::AddedTemplate`.
+//
+// A template that is on a page which a document has got of an FDF file
+// (`FdfPage::templates`).
+typedef TpdfValue TpdfAddedTemplate;
+
+// `form_data::FdfField`.
+//
+// What an FDF file says of a field beside its value (12.7.7.3.2 Table 246). An entry that is
+// there takes the place of what the field has, and of what it has from the field that it is
+// beneath.
+typedef TpdfValue TpdfFdfField;
+
+// `form_data::FdfNamedFile`.
+//
+// A file that an FDF file names (7.11).
+typedef TpdfValue TpdfFdfNamedFile;
+
+// `form_data::FdfNamedPage`.
+//
+// A page that has a name (12.7.6), as an FDF file refers to it (12.7.7.3.3 Table 250).
+typedef TpdfValue TpdfFdfNamedPage;
+
+// `form_data::FdfOption`.
+//
+// One of what a choice field has to choose from, in an FDF file.
+typedef TpdfValue TpdfFdfOption;
+
+// `form_data::FdfPage`.
+//
+// A page that an FDF file has for a document (12.7.7.3.3 Table 248).
+typedef TpdfValue TpdfFdfPage;
+
+// `form_data::FdfScripts`.
+//
+// The scripts of an FDF file (12.7.7.3.1 Table 245). None is run here.
+typedef TpdfValue TpdfFdfScripts;
+
+// `form_detect::DetectedFields`.
+//
+// The places `Page::detected_fields` found on a page.
+typedef TpdfValue TpdfDetectedFields;
+
+// `ButtonFace`.
+//
+// What a push button shows (12.5.6.19 Table 189): a caption, `/MK`'s `/CA`, an icon, its
+// `/I`, or both, the one beside the other as its `/TP` has it.
+typedef TpdfValue TpdfButtonFace;
+
+// `ChoiceOption`.
+//
+// An option of a choice field (12.7.4.4 Table 231).
+typedef TpdfValue TpdfChoiceOption;
+
+// `NewField`.
+//
+// A field for `DocumentEditor::add_field` to create.
+typedef TpdfValue TpdfNewField;
+
+// `FieldValue`.
+//
+// A field's value.
+typedef TpdfValue TpdfFieldValue;
+
+// `FieldBorder`.
+//
+// The border of a field's widget.
+typedef TpdfValue TpdfFieldBorder;
+
+// `FlagChange`.
+//
+// What becomes of a set of flags (12.7.7.3.2 Table 246): those of a field, or those of its
+// widgets.
+typedef TpdfValue TpdfFlagChange;
+
+// `NewFieldKind`.
+//
+// What `DocumentEditor::add_field` creates, and where its widgets go.
+typedef TpdfValue TpdfNewFieldKind;
+
+// `form_data::AppliedFdf`.
+//
+// What an FDF file has changed in a document (`FdfFile::apply`).
+typedef TpdfValue TpdfAppliedFdf;
+
+// `form_data::FdfTemplate`.
+//
+// A named page as a page of an FDF file has it (12.7.7.3.3 Table 249).
+typedef TpdfValue TpdfFdfTemplate;
+
+// `form_detect::DetectedKind`.
+//
+// What a place on a flat form is.
+typedef TpdfValue TpdfDetectedKind;
+
+// `form_detect::DetectedField`.
+//
+// A place a page leaves to be filled in, as `Page::detected_fields` finds it.
+typedef TpdfValue TpdfDetectedField;
 
 // `Fill`.
 //
@@ -3617,6 +4755,49 @@ typedef TpdfValue TpdfPathStyle;
 //
 // The line along a path (8.4.3).
 typedef TpdfValue TpdfStroke;
+
+// `HostTally`.
+//
+// What came of the names a document asked its host for
+// (`crate::ArchiveReport::host_tally`).
+typedef TpdfValue TpdfHostTally;
+
+// `ResourceName`.
+//
+// What a document asks its host for: a reference it wrote, resolved and in
+// its normal form (`crate::host_resources`).
+typedef TpdfValue TpdfResourceName;
+
+// `layout_api::Length`.
+//
+// How long something is. A number is a length in points.
+typedef TpdfValue TpdfLength;
+
+// `layout_api::Edges`.
+//
+// A length for each side of a box. One length, or a number of points, is the same on
+// all four.
+typedef TpdfValue TpdfEdges;
+
+// `PageBox`.
+//
+// The page a document made by `FromHtml::from_html` is laid into.
+typedef TpdfValue TpdfPageBox;
+
+// `HtmlBox`.
+//
+// A box on a page that HTML is laid out in, and how it is drawn there.
+typedef TpdfValue TpdfHtmlBox;
+
+// `layout_api::Rule`.
+//
+// A line along a side of a box, or between two columns.
+typedef TpdfValue TpdfRule;
+
+// `layout_api::VerticalAlign`.
+//
+// Where something is across its line, or what is in a cell up and down it.
+typedef TpdfValue TpdfVerticalAlign;
 
 // `CcittParams`.
 //
@@ -3734,16 +4915,6 @@ typedef TpdfValue TpdfRectilinearMeasure;
 // dictionary (Table 168), or what that has for one of its states.
 typedef TpdfValue TpdfAnnotationAppearance;
 
-// `AnnotationKind`.
-//
-// Which of 12.5.6's subtypes an annotation is.
-typedef TpdfValue TpdfAnnotationKind;
-
-// `AnnotationPayload`.
-//
-// The per-family entries of an annotation (12.5.6).
-typedef TpdfValue TpdfAnnotationPayload;
-
 // `measure::Scale`.
 //
 // What a measurement is made by: a scale drawing's measure, and the way its axes run.
@@ -3792,10 +4963,132 @@ typedef TpdfValue TpdfNumberFormat;
 // One measurement.
 typedef TpdfValue TpdfMeasurement;
 
-// `Annotation`.
+// `media::ClipData`.
 //
-// One entry of a page's `/Annots` array, read (12.5.2).
-typedef TpdfValue TpdfAnnotation;
+// The data of a medium (13.2.4.2 Table 274).
+typedef TpdfValue TpdfClipData;
+
+// `media::ClipSection`.
+//
+// A part of a clip (13.2.4.3 Table 277).
+typedef TpdfValue TpdfClipSection;
+
+// `media::Criteria`.
+//
+// What has to hold of a host for a rendition to be played, all of it (13.2.3.1 Table 268):
+// what the rendition's `/MH` has, and of its `/BE` what that has not.
+typedef TpdfValue TpdfCriteria;
+
+// `media::FloatingWindow`.
+//
+// A window of its own that a medium is played in (Table 284).
+typedef TpdfValue TpdfFloatingWindow;
+
+// `media::LanguageTexts`.
+//
+// A text in several languages (14.9.2.4).
+typedef TpdfValue TpdfLanguageTexts;
+
+// `media::MediaClip`.
+//
+// A medium's data, or a part of them (13.2.4).
+typedef TpdfValue TpdfMediaClip;
+
+// `media::MediaFile`.
+//
+// A file that a medium is (7.11.3).
+typedef TpdfValue TpdfMediaFile;
+
+// `media::MediaRendition`.
+//
+// A medium, how it is to be played and where (13.2.3.2 Table 271).
+typedef TpdfValue TpdfMediaRendition;
+
+// `media::MoviePoster`.
+//
+// What stands for a movie while it is not being played (Table 295's `/Poster`).
+typedef TpdfValue TpdfMoviePoster;
+
+// `media::PlayParameters`.
+//
+// How a medium is to be played (13.2.5 Tables 279 and 280).
+typedef TpdfValue TpdfPlayParameters;
+
+// `media::Players`.
+//
+// Which players may play a medium (13.2.7.2 Table 290).
+typedef TpdfValue TpdfPlayers;
+
+// `media::RichMediaBinding`.
+//
+// Where a Flash movie is seen beside a 3D artwork (`/Binding`).
+typedef TpdfValue TpdfRichMediaBinding;
+
+// `media::ScreenParameters`.
+//
+// Where a medium is to be played (13.2.6 Tables 282 and 283).
+typedef TpdfValue TpdfScreenParameters;
+
+// `media::SoftwareIdentifier`.
+//
+// Some software, by its name, its versions and the systems it runs on (13.2.7.4 Table 292).
+typedef TpdfValue TpdfSoftwareIdentifier;
+
+// `media::SoundEncoding`.
+//
+// How the samples of a sound are written (Table 294's `/E`).
+typedef TpdfValue TpdfSoundEncoding;
+
+// `media::MediaAnnotation`.
+//
+// An annotation that media play on, or that has any played, and what it has for its host to
+// play.
+typedef TpdfValue TpdfMediaAnnotation;
+
+// `media::Rendition`.
+//
+// A medium with how and where it is to be played, or a choice of several (13.2.3).
+typedef TpdfValue TpdfRendition;
+
+// `media::Sound`.
+//
+// A sound (13.3 Table 294): a stream of samples, or the name of a file that a sound is in.
+typedef TpdfValue TpdfSound;
+
+// `media::Software`.
+//
+// Software as a host knows it: what `SoftwareIdentifier::matches` is asked of.
+typedef TpdfValue TpdfSoftware;
+
+// `media::MinimumDepth`.
+//
+// How many colours a monitor is to show at the least (Table 269).
+typedef TpdfValue TpdfMinimumDepth;
+
+// `media::MinimumSize`.
+//
+// How large a monitor is to be at the least (Table 270).
+typedef TpdfValue TpdfMinimumSize;
+
+// `media::RenditionKind`.
+//
+// What a rendition is (Table 266's `/S`).
+typedef TpdfValue TpdfRenditionKind;
+
+// `media::RichMediaActivation`.
+//
+// When rich media are played, and how (Table 335).
+typedef TpdfValue TpdfRichMediaActivation;
+
+// `media::RichMediaConfiguration`.
+//
+// Files that are played together (Table 342).
+typedef TpdfValue TpdfRichMediaConfiguration;
+
+// `media::RichMediaView`.
+//
+// A view of a 3D artwork among rich media (13.6.4 and Table 344).
+typedef TpdfValue TpdfRichMediaView;
 
 // `CryptFilterParams`.
 //
@@ -3865,6 +5158,33 @@ typedef TpdfValue TpdfLayered;
 // A file read: its format, its pages in file order, and the warnings the
 // read raised.
 typedef TpdfValue TpdfImported;
+
+// `OpenOptions`.
+//
+// What a document is opened with: above all, what a **reflowable** one needs
+// decided before it has any pages.
+typedef TpdfValue TpdfOpenOptions;
+
+// `PlacedElement`.
+//
+// A `LaidElement` by itself (`LaidHtml::placed`).
+typedef TpdfValue TpdfPlacedElement;
+
+// `epub::BookCost`.
+//
+// What one book spent against the caps that bound it (gap 31, milestone 13).
+typedef TpdfValue TpdfBookCost;
+
+// `CacheLimits`.
+//
+// A document's cache budget: the most bytes what it keeps across its renders
+// holds at once (`docs/design/performance.md`, P-16).
+typedef TpdfValue TpdfCacheLimits;
+
+// `Standalone`.
+//
+// What a one-file document turned out to be.
+typedef TpdfValue TpdfStandalone;
 
 // `EmbedReport`.
 //
@@ -4027,6 +5347,82 @@ typedef TpdfValue TpdfPiece;
 // A saved document, and what happened to its fonts on the way out.
 typedef TpdfValue TpdfSaved;
 
+// `bates::BatesRange`.
+//
+// The numbers one document got.
+typedef TpdfValue TpdfBatesRange;
+
+// `pagination::Band`.
+//
+// The texts of a header or a footer, which stand on one line: one at the left
+// side of the page, one in its middle and one at its right side. An empty one
+// is none.
+typedef TpdfValue TpdfPaginationBand;
+
+// `pagination::BatesCounter`.
+//
+// The number a page is known by in a set of documents, whatever document it
+// is in: every page has the number after the last one's.
+typedef TpdfValue TpdfBatesCounter;
+
+// `pagination::Paginated`.
+//
+// What `HeaderFooter::add` put on a document's pages.
+typedef TpdfValue TpdfPaginated;
+
+// `watermark::Watermarked`.
+//
+// What `Watermark::add` put on a document's pages.
+typedef TpdfValue TpdfWatermarked;
+
+// `bates::BatesNumbering`.
+//
+// The Bates numbers of a set of documents, as far as they have come.
+typedef TpdfValue TpdfBatesNumbering;
+
+// `pagination::HeaderFooter`.
+//
+// What stands at the top and at the foot of a document's pages.
+typedef TpdfValue TpdfHeaderFooter;
+
+// `pagination::Tokens`.
+//
+// What the tokens of a text stand for: which pages the text is on and how
+// they are numbered, the date, the name of the file, and a Bates counter.
+typedef TpdfValue TpdfTokens;
+
+// `pagination::RecordedStyle`.
+//
+// What text on a document's pages was set in when it was put there, as its
+// record says: a `TextStyle` but for its fonts' programs, of which it has
+// the names.
+typedef TpdfValue TpdfRecordedStyle;
+
+// `toc::TableOfContents`.
+//
+// How a document's outline is set on pages of its own.
+typedef TpdfValue TpdfTableOfContents;
+
+// `toc::InsertedContents`.
+//
+// What `TableOfContents::insert` put into a document.
+typedef TpdfValue TpdfInsertedContents;
+
+// `watermark::Watermark`.
+//
+// Where and how a watermark or a background is drawn on a document's pages.
+typedef TpdfValue TpdfWatermark;
+
+// `watermark::RecordedSource`.
+//
+// What a watermark that is on a document's pages shows, as its record says.
+typedef TpdfValue TpdfRecordedSource;
+
+// `watermark::WatermarkSource`.
+//
+// What a watermark shows.
+typedef TpdfValue TpdfWatermarkSource;
+
 // `page_objects::Applied`.
 //
 // What `apply` wrote.
@@ -4129,28 +5525,83 @@ typedef TpdfValue TpdfLayerUser;
 // A page rendered to one bit a pixel (`Page::render_bilevel`).
 typedef TpdfValue TpdfBilevel;
 
-// `CacheLimits`.
-//
-// A document's cache budget: the most bytes what it keeps across its renders
-// holds at once (`docs/design/performance.md`, P-16).
-typedef TpdfValue TpdfCacheLimits;
-
 // `PixelRegion`.
 //
 // A rectangle of a page's **rendered pixels**: the unit the bitmap is in, not
 // the unit the page is in.
 typedef TpdfValue TpdfPixelRegion;
 
-// `HostTally`.
+// `form_data::AnnotationExport`.
 //
-// What came of the names a document asked its host for
-// (`crate::ArchiveReport::host_tally`).
-typedef TpdfValue TpdfHostTally;
+// Which annotations `export_annotations` takes out of a document: all of them, unless a field
+// says otherwise.
+typedef TpdfValue TpdfAnnotationExport;
 
-// `epub::BookCost`.
+// `form_data::AnnotationImport`.
 //
-// What one book spent against the caps that bound it (gap 31, milestone 13).
-typedef TpdfValue TpdfBookCost;
+// How `import_annotations` puts annotations into a document.
+typedef TpdfValue TpdfAnnotationImport;
+
+// `review::Filter`.
+//
+// Which comments are asked for: those that everything here admits. A list that is empty and
+// an entry that is `None` admit every comment, and so `Filter::default` does.
+typedef TpdfValue TpdfReviewFilter;
+
+// `review::Review`.
+//
+// The comments of a document, or of a page of one.
+typedef TpdfValue TpdfReview;
+
+// `form_data::ExportedAnnotations`.
+//
+// The annotations that `export_annotations` took out of a document.
+typedef TpdfValue TpdfExportedAnnotations;
+
+// `review::Comment`.
+//
+// A comment: a markup annotation, with what else on its page is a part of it.
+typedef TpdfValue TpdfComment;
+
+// `review::SortKey`.
+//
+// What comments can be put in order by. A comment without what is asked for, a name or a
+// date, comes after all that have it, whichever way they are in order.
+typedef TpdfValue TpdfSortKey;
+
+// `review::SortBy`.
+//
+// One order to put comments in.
+typedef TpdfValue TpdfSortBy;
+
+// `review::StateChange`.
+//
+// A state that a user has set a comment to, which a text annotation of the page says
+// (12.5.6.3).
+typedef TpdfValue TpdfStateChange;
+
+// `review::Subordinate`.
+//
+// An annotation of a group that is not its primary (12.5.6.2).
+typedef TpdfValue TpdfSubordinate;
+
+// `review::Summary`.
+//
+// How the comments of a document are set on pages of its own: thread after thread, each
+// comment with its page, who made it and when, what it says, the states it is in and then
+// the replies to it, and all of it a link to its place.
+typedef TpdfValue TpdfSummary;
+
+// `review::InsertedSummary`.
+//
+// What `Summary::insert` put into a document.
+typedef TpdfValue TpdfInsertedSummary;
+
+// `review::Migration`.
+//
+// What became of the comments of a document in a newer version of it: the answer of
+// `migrate`.
+typedef TpdfValue TpdfMigration;
 
 // `ChangeSide`.
 //
@@ -4161,11 +5612,6 @@ typedef TpdfValue TpdfChangeSide;
 //
 // What two documents differ in: the answer of `Document::compare_text`.
 typedef TpdfValue TpdfComparison;
-
-// `MergeOptions`.
-//
-// How documents are put into one.
-typedef TpdfValue TpdfMergeOptions;
 
 // `Merged`.
 //
@@ -4209,6 +5655,45 @@ typedef TpdfValue TpdfVisualSide;
 //
 // What two pages draw that is not the same on both (`crate::VisualOptions::objects`).
 typedef TpdfValue TpdfVisualObjects;
+
+// `AppendOptions`.
+//
+// Options for `append`.
+typedef TpdfValue TpdfAppendOptions;
+
+// `ViewerPreferences`.
+//
+// A document's viewer preferences (12.2, Table 147), as the catalog's
+// `/ViewerPreferences` states them.
+typedef TpdfValue TpdfViewerPreferences;
+
+// `Patch`.
+//
+// What `crate::write::Appended::patch` did to the bitmap it was handed.
+typedef TpdfValue TpdfPatch;
+
+// `SaveRefusal`.
+//
+// Why `DocumentEditor::check_save` or `DocumentEditor::check_decrypt`
+// answers no.
+typedef TpdfValue TpdfSaveRefusal;
+
+// `SubsetOutcome`.
+//
+// What the font pass did, reported by `save`.
+typedef TpdfValue TpdfSubsetOutcome;
+
+// `write::ContentOutcome`.
+//
+// What came of `SaveOptions::content`, reported by `save`:
+// `SubsetOutcome`'s three values, for the same reasons.
+typedef TpdfValue TpdfContentOutcome;
+
+// `write::Standard14Outcome`.
+//
+// What came of `SaveOptions::standard_14`, reported by `save`:
+// `SubsetOutcome`'s three values, for the same reasons.
+typedef TpdfValue TpdfStandard14Outcome;
 
 // `ScriptSummary`.
 //
@@ -4325,6 +5810,16 @@ typedef TpdfValue TpdfPortfolioField;
 //
 // A range a source could not supply.
 typedef TpdfValue TpdfSourceMiss;
+
+// `rich_text::RichTextStyle`.
+//
+// How a rich text looks.
+typedef TpdfValue TpdfRichTextStyle;
+
+// `spelling::Spelling`.
+//
+// What a dictionary does not know of the words of a document.
+typedef TpdfValue TpdfSpelling;
 
 // `CharFlags`.
 //
@@ -6480,6 +7975,17 @@ enum TpdfStatus tpdf_command_encoder_finish(const struct TpdfCommandEncoder *enc
 // be used afterwards.
 void tpdf_command_encoder_free(struct TpdfCommandEncoder *encoder);
 
+// Lets go of a function a host handed over for good, for a host whose own
+// language may not be called from wherever the engine lets go of one: hand
+// this over as its `free`, and as its context the address of an `int32_t` of
+// the host's, which this sets to 1 and which stays there until it is.
+//
+// # Safety
+//
+// `ctx` is null or the address of an aligned `int32_t` that only this writes
+// to.
+void tpdf_host_let_go(void *ctx);
+
 // Sets the document's page labels (12.4.2), replacing any it had.
 //
 // Refused as a whole -- [`TpdfStatus::EditRefused`] with the facade's own
@@ -7191,6 +8697,1749 @@ enum TpdfStatus tpdf_page_builder_set_fill_pattern(struct TpdfPageBuilder *page,
 enum TpdfStatus tpdf_page_builder_set_stroke_pattern(struct TpdfPageBuilder *page,
                                                      const uint8_t *resource,
                                                      size_t resource_len);
+
+// Releases a `form_batch::FormTable`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_form_table_free(struct TpdfFormTable *form_table);
+
+// Releases a `form_batch::JoinedCopy`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_joined_copy_free(struct TpdfJoinedCopy *joined_copy);
+
+// The `form_batch::JoinedCopy` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_joined_copy_take(const TpdfValue *value,
+                                      uint32_t place,
+                                      struct TpdfJoinedCopy **out);
+
+// A value that is a `form_batch::JoinedCopy`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_joined_copy_value(const struct TpdfJoinedCopy *joined_copy, TpdfValue **out);
+
+// The facade's default of `form_actions::Applied`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_actions_applied_default(TpdfFormActionsApplied **out);
+
+// The facade's default of `form_actions::FieldSelection`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_selection_default(TpdfFieldSelection **out);
+
+// The facade's default of `form_actions::MovieAction`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_movie_action_default(TpdfMovieAction **out);
+
+// The facade's default of `form_actions::MoviePlaying`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_movie_playing_default(TpdfMoviePlaying **out);
+
+// The facade's default of `form_actions::RenditionAction`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rendition_action_default(TpdfRenditionAction **out);
+
+// The facade's default of `form_actions::SubmitForm`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_submit_form_default(TpdfSubmitForm **out);
+
+// The facade's default of `form_actions::SubmitFormat`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_submit_format_default(TpdfSubmitFormat **out);
+
+// `Action::subtype`.
+//
+// The type of the action: its `/S`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_action_subtype(const TpdfPdfAction *pdf_action, struct TpdfBuffer **out);
+
+// `Document::action_chain`.
+//
+// The actions that the value of an entry sets off, as `Document::actions_of` has
+// those of an annotation: of the catalog's `/OpenAction`, which may be a destination
+// instead, or of an entry of an `/AA` (12.6.3).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_action_chain(const struct TpdfDocument *document,
+                                           const TpdfPdfObject *entry,
+                                           TpdfValue **out);
+
+// `Document::actions_of`.
+//
+// What activating the object `holder` sets off, in the order in which it is performed
+// (12.6.2): the actions of a link, of another annotation or of an entry of the outline,
+// which is where its `/Dest` says to go, or its `/A` and all that follows that.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_actions_of(const struct TpdfDocument *document,
+                                         const TpdfObjRef *holder,
+                                         TpdfValue **out);
+
+// `DocumentEditor::perform`.
+//
+// Performs `action` where it is on the document alone, and hands it back where it is
+// not: the engine opens no file, asks no network, starts no program, plays nothing and
+// runs no script.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_perform(struct TpdfEditor *editor,
+                                    const TpdfPdfAction *action,
+                                    TpdfPerformed **out);
+
+// `DocumentEditor::reset_fields`.
+//
+// Restores the fields that `fields` is of to their default values (12.7.5.3), with
+// those beneath the ones it lists. What it lists that is no field is passed over:
+// `DocumentEditor::perform` says which that is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_reset_fields(struct TpdfEditor *editor,
+                                         const TpdfFieldSelection *fields,
+                                         TpdfValue **out);
+
+// `form_actions::FieldSelection::among`.
+//
+// Which of `fields`, the fields of the form that `doc` has, this is of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_selection_among(const TpdfFieldSelection *field_selection,
+                                           const struct TpdfCosDocument *doc,
+                                           const TpdfValue *fields,
+                                           TpdfSelected **out);
+
+// `form_actions::FilePath::parse`.
+//
+// Takes `text` apart.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_file_path_parse(const char *text, TpdfFilePath **out);
+
+// `form_actions::import_data`.
+//
+// Imports `file`, an FDF file, into the form that `editor` has, as an import-data action does
+// with the one it names (12.7.5.4): a field is given the value that the file has under its
+// name, and all else that the file says of it, and the document gets the pages and the
+// annotations that the file has for it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_actions_import_data(struct TpdfEditor *editor,
+                                              const uint8_t *file,
+                                              size_t file_len,
+                                              TpdfImportedData **out);
+
+// `form_actions::import_file`.
+//
+// Imports `file` into the form that `editor` has, as `import_data` does with the bytes of
+// one: as much of it as the form takes, where `FdfFile::apply` takes all of the values or
+// none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_actions_import_file(struct TpdfEditor *editor,
+                                              const TpdfFdfFile *file,
+                                              TpdfImportedData **out);
+
+// `form_actions::import_file_with`.
+//
+// `import_file`, with `files` to ask for the other files that the named pages of `file` are
+// in, as `FdfFile::apply_with` asks.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_actions_import_file_with(struct TpdfEditor *editor,
+                                                   const TpdfFdfFile *file,
+                                                   struct TpdfHostResources *files,
+                                                   TpdfImportedData **out);
+
+// `form_actions::submission_by`.
+//
+// `submission` with what a `Sender` is each by itself: `file`, `pressed` and `user` as it
+// has them, and `read`, which answers with nothing for a file there is none of to be read.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_actions_submission_by(const struct TpdfEditor *editor,
+                                                const TpdfSubmitForm *action,
+                                                const char *file,
+                                                const TpdfValue *pressed,
+                                                const char *user,
+                                                TpdfValue *(*read)(void *ctx, const TpdfValue *args),
+                                                void *read_ctx,
+                                                TpdfSubmission **out);
+
+// `form_batch::ExportFormat::of`.
+//
+// The format that `text` is in: JSON where it begins with a `{` and XML where it begins
+// with a `<`, after any space, and otherwise comma-separated values, which `export`
+// begins with the name of a column.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_export_format_of(const char *text, int *out);
+
+// `form_batch::FormTable::default`.
+//
+// One as the facade's default has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_table_default(struct TpdfFormTable **out);
+
+// `form_batch::FormTable::columns`.
+//
+// The names of the fields that there is a column for, in their order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_table_columns(const struct TpdfFormTable *form_table, TpdfValue **out);
+
+// `form_batch::FormTable::from_csv`.
+//
+// Reads comma-separated values (RFC 4180): the names of the fields first, and then a
+// record for each row, with a value for every field.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_table_from_csv(const char *text, struct TpdfFormTable **out);
+
+// `form_batch::FormTable::from_json`.
+//
+// Reads JSON (RFC 8259): a list of objects, one for each row, or the object of a single
+// one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_table_from_json(const char *text, struct TpdfFormTable **out);
+
+// `form_batch::FormTable::is_empty`.
+//
+// Whether there is no row.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_table_is_empty(const struct TpdfFormTable *form_table, int *out);
+
+// `form_batch::FormTable::len`.
+//
+// How many rows there are.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_table_len(const struct TpdfFormTable *form_table, uint64_t *out);
+
+// `form_batch::FormTable::push`.
+//
+// Adds a row of what `data` has, with a column for each field that there was none for.
+// Of a field that `data` has twice, the row has what it has last, and one with no name is
+// passed over.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_table_push(struct TpdfFormTable *form_table,
+                                     const TpdfFormDataValue *data,
+                                     int *out);
+
+// `form_batch::FormTable::push_copy`.
+//
+// Adds a row of what the fields of `copy` have, a form that was filled in, as data
+// exported of it has them (`Field::exported_value`): how
+// many returned copies come to one table, whose columns are the fields of the form, and
+// those besides that any of them has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_table_push_copy(struct TpdfFormTable *form_table,
+                                          const struct TpdfDocument *copy,
+                                          int *out);
+
+// `form_batch::FormTable::row`.
+//
+// What the row at `at`, counted from 0, has: each field it says something of, with that.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_table_row(const struct TpdfFormTable *form_table,
+                                    uint64_t at,
+                                    TpdfFormDataValue **out);
+
+// `form_batch::FormTable::to_csv`.
+//
+// The table as comma-separated values (RFC 4180), as `FormTable::from_csv` reads them:
+// a record of the names of the fields, and one for each row.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_table_to_csv(const struct TpdfFormTable *form_table,
+                                       char **out,
+                                       size_t *out_len);
+
+// `form_batch::FormTable::to_json`.
+//
+// The table as JSON (RFC 8259), as `FormTable::from_json` reads it: a list of an object
+// for each row, whose members are the fields that the row has something for, each with
+// its text or the list of those that are selected. The first says of every other field
+// that it has nothing for it, so that no column is lost, nor its place.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_table_to_json(const struct TpdfFormTable *form_table,
+                                        char **out,
+                                        size_t *out_len);
+
+// `form_batch::JoinedCopy::pages`.
+//
+// The indices of its pages.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_joined_copy_pages(const struct TpdfJoinedCopy *joined_copy, TpdfValue **out);
+
+// `form_batch::JoinedCopy::default`.
+//
+// One as the facade's default has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_joined_copy_default(struct TpdfJoinedCopy **out);
+
+// `form_batch::JoinedCopy::field_name`.
+//
+// What the field `name` of the form is called in this copy.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_joined_copy_field_name(const struct TpdfJoinedCopy *joined_copy,
+                                            const char *name,
+                                            char **out,
+                                            size_t *out_len);
+
+// `form_batch::choices`.
+//
+// What there is to choose of `field`, one of `document`'s: the options of a choice field, or
+// the states that the buttons of a check box or of a radio group turn on, each once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_batch_choices(const struct TpdfDocument *document,
+                                        const struct TpdfField *field,
+                                        TpdfValue **out);
+
+// `form_batch::export`.
+//
+// The fields of `document` as a text in `format`, every one of them and in their order, whose
+// values `import` reads.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_batch_export(const struct TpdfDocument *document,
+                                       int format,
+                                       char **out,
+                                       size_t *out_len);
+
+// `form_batch::fields_from_json`.
+//
+// The fields that a form is described to have, as `DocumentEditor::add_fields` creates them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_batch_fields_from_json(const char *text, TpdfValue **out);
+
+// `form_batch::fill`.
+//
+// Fills `template` with `data`, all of it or, where a field refuses what it is given, none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_batch_fill(const struct TpdfDocument *template_,
+                                     const TpdfFormDataValue *data,
+                                     TpdfFilled **out);
+
+// `form_batch::fill_each`.
+//
+// Fills `template` once for each row of `table`, as `fill` does, one after another as they
+// are asked for.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_batch_fill_each(const struct TpdfDocument *template_,
+                                          const struct TpdfFormTable *table,
+                                          TpdfValue **out);
+
+// `form_batch::fill_file`.
+//
+// Puts `file` into `template`, all of its values or, where a field refuses the one it is given,
+// nothing, and answers the document with what has become of it. Nothing the form works out is
+// worked out.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_batch_fill_file(const struct TpdfDocument *template_,
+                                          const TpdfFdfFile *file,
+                                          TpdfValue **out);
+
+// `form_batch::fill_file_with`.
+//
+// `fill_file`, with `files` to ask for the other files that the named pages of `file` are in,
+// as `FdfFile::apply_with` asks.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_batch_fill_file_with(const struct TpdfDocument *template_,
+                                               const TpdfFdfFile *file,
+                                               struct TpdfHostResources *files,
+                                               TpdfValue **out);
+
+// `form_batch::import`.
+//
+// The values of the fields that `text` is of, written in `format` by `export`, to be filled
+// into a form (`fill`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_batch_import(const char *text, int format, TpdfFormDataValue **out);
+
+// `form_batch::join`.
+//
+// Puts copies of a form into one document, in their order, each with its fields.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_batch_join(const TpdfValue *copies,
+                                     const TpdfMergeOptions *options,
+                                     TpdfFormBatchJoined **out);
+
+// `form_batch::FORM_FORMAT_VERSION`.
+//
+// The version of the JSON object a form is described by. It changes when a key changes meaning
+// or goes away; a new key does not change it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint32_t tpdf_form_batch_form_format_version(void);
+
+// Releases a `DisplayList`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_display_list_free(struct TpdfDisplayList *display_list);
+
+// Releases a `StandIns`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_stand_ins_free(struct TpdfStandIns *stand_ins);
+
+// The facade's default of `AnnotationList`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_list_default(TpdfAnnotationList **out);
+
+// The facade's default of `FlattenPolicy`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_flatten_policy_default(TpdfFlattenPolicy **out);
+
+// The facade's default of `Flattened`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_flattened_default(TpdfFlattened **out);
+
+// `Annotation::callout`.
+//
+// A text box with a line to what it is about: `/IT /FreeTextCallout`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_callout(const TpdfValue *rect,
+                                        const char *contents,
+                                        const char *default_appearance,
+                                        const TpdfValue *line,
+                                        TpdfAnnotation **out);
+
+// `Annotation::caret`.
+//
+// A caret where text is to be put in (12.5.6.11).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_caret(const TpdfValue *rect, TpdfAnnotation **out);
+
+// `Annotation::circle`.
+//
+// An ellipse in a rectangle (12.5.6.8).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_circle(const TpdfValue *rect, TpdfAnnotation **out);
+
+// `Annotation::dimension`.
+//
+// The same line, polyline or polygon as a dimension, which shows its
+// `Annotation::contents` as its caption: a line on the line itself, where its
+// payload says; a polyline on top of its longest side; and a polygon in its middle.
+// An annotation of any other kind has no such intent, and is as it was.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_dimension(const TpdfAnnotation *annotation, TpdfAnnotation **out);
+
+// `Annotation::file_attachment`.
+//
+// A file attached to a place on the page (12.5.6.15), its icon in `rect`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_file_attachment(const TpdfValue *rect,
+                                                const TpdfFileSpec *file,
+                                                TpdfAnnotation **out);
+
+// `Annotation::free_text`.
+//
+// A text box over `rect` that shows `contents` (12.5.6.6), its text set by
+// `default_appearance`: a font of the document's form, a size and a colour, as
+// `/Helv 12 Tf 0 g`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_free_text(const TpdfValue *rect,
+                                          const char *contents,
+                                          const char *default_appearance,
+                                          TpdfAnnotation **out);
+
+// `Annotation::highlight`.
+//
+// A highlight over `quads` (12.5.6.10), one for each run of marked text: its
+// upper left, upper right, lower left and lower right corners, the order files
+// hold them in.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_highlight(const TpdfValue *quads, TpdfAnnotation **out);
+
+// `Annotation::ink`.
+//
+// A freehand scrawl (12.5.6.13): the points each stroke of it goes through.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_ink(const TpdfValue *strokes, TpdfAnnotation **out);
+
+// `Annotation::is_dimension`.
+//
+// Whether it is there to show what it measures: a line, a polyline or a polygon whose
+// `Annotation::intent` is the one its table has for a dimension.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_is_dimension(const TpdfAnnotation *annotation, int *out);
+
+// `Annotation::line`.
+//
+// A line between two points (12.5.6.7).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_line(const TpdfValue *from,
+                                     const TpdfValue *to,
+                                     TpdfAnnotation **out);
+
+// `Annotation::link`.
+//
+// A link over `rect` (12.5.6.5), or over the quadrilaterals it is given
+// (`Annotation::quads_mut`), with no border: Table 164's default is a box drawn
+// round it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_link(const TpdfValue *rect, TpdfAnnotation **out);
+
+// `Annotation::move_by`.
+//
+// Moves the annotation, with everything of it that says where it is: its rectangle,
+// its box where it is turned, its points and its callout.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_move_by(const TpdfAnnotation *annotation,
+                                        double across,
+                                        double up,
+                                        TpdfAnnotation **out);
+
+// `Annotation::new`.
+//
+// An annotation of any kind that says nothing but what it is, where, and its
+// family's own entries: not even that it prints. Every other field is the
+// caller's to set. The constructors by subtype below are what a new one is
+// usually begun with.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_new(const TpdfAnnotationKind *kind,
+                                    const TpdfValue *rect,
+                                    const TpdfAnnotationPayload *payload,
+                                    TpdfAnnotation **out);
+
+// `Annotation::polygon`.
+//
+// A polygon through `vertices`, closed from the last to the first (12.5.6.9).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_polygon(const TpdfValue *vertices, TpdfAnnotation **out);
+
+// `Annotation::polyline`.
+//
+// A polyline through `vertices`, open (12.5.6.9).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_polyline(const TpdfValue *vertices, TpdfAnnotation **out);
+
+// `Annotation::popup_window`.
+//
+// The pop-up window that the markup annotation `parent` is read in (12.5.6.14),
+// closed: its text, its title, its date and its colour are that annotation's.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_popup_window(const TpdfObjRef *parent,
+                                             const TpdfValue *rect,
+                                             TpdfAnnotation **out);
+
+// `Annotation::projection`.
+//
+// A projection (ISO 32000-2 12.5.6.24), its icon in `rect`: a comment on what is
+// only in the document's external data, a measurement of a 3D artwork say, which
+// `Annotation::external_data` names.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_projection(const TpdfValue *rect, TpdfAnnotation **out);
+
+// `Annotation::redact`.
+//
+// A mark on what is to be redacted (12.5.6.23): the text `quads` cover, given as
+// `Annotation::highlight`'s are. Nothing is taken away until the redaction is
+// applied.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_redact(const TpdfValue *quads, TpdfAnnotation **out);
+
+// `Annotation::redact_rect`.
+//
+// A mark on what is to be redacted: everything in `rect`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_redact_rect(const TpdfValue *rect, TpdfAnnotation **out);
+
+// `Annotation::redaction_codes`.
+//
+// The codes a mark has (`Annotation::set_redaction_codes`): its words between one
+// comma and the next, whatever program wrote it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_redaction_codes(const TpdfAnnotation *annotation, TpdfValue **out);
+
+// `Annotation::reply`.
+//
+// A reply that says `contents` to the annotation `to` (12.5.6.2): `/IRT`, and `/RT`
+// at its default, `/R`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_reply(const TpdfObjRef *to,
+                                      const char *contents,
+                                      TpdfAnnotation **out);
+
+// `Annotation::set_created`.
+//
+// Says when the annotation was made: `Annotation::created` as 7.9.4 spells
+// it, and `Annotation::created_date`. False as `Annotation::set_modified` is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_set_created(const TpdfAnnotation *annotation,
+                                            const TpdfDateValue *date,
+                                            TpdfValue **out);
+
+// `Annotation::set_modified`.
+//
+// Says when the annotation was last changed: `Annotation::modified` as 7.9.4
+// spells it, and `Annotation::modified_date`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_set_modified(const TpdfAnnotation *annotation,
+                                             const TpdfDateValue *date,
+                                             TpdfValue **out);
+
+// `Annotation::set_redaction_codes`.
+//
+// Has a mark say why what is under it goes, by the codes of the reasons: the numbers of
+// a law's exemptions, as `FOIA_CODES` are, or an office's own. Once it is applied they
+// stand over each of its regions, one after another with a comma between.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_set_redaction_codes(const TpdfAnnotation *annotation,
+                                                    const TpdfValue *codes,
+                                                    TpdfAnnotation **out);
+
+// `Annotation::sound`.
+//
+// A sound (12.5.6.16), its icon in `rect`: `sound` is a sound object of the
+// document's, which is a stream (13.3).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_sound(const TpdfValue *rect,
+                                      const TpdfObjRef *sound,
+                                      TpdfAnnotation **out);
+
+// `Annotation::square`.
+//
+// A rectangle (12.5.6.8).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_square(const TpdfValue *rect, TpdfAnnotation **out);
+
+// `Annotation::squiggly`.
+//
+// A jagged underline under `quads`, given as `Annotation::highlight`'s are.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_squiggly(const TpdfValue *quads, TpdfAnnotation **out);
+
+// `Annotation::stamp`.
+//
+// A rubber stamp (12.5.6.12): `icon` is one of Table 181's fourteen names —
+// `Approved`, `Draft`, `TopSecret` — or one of the caller's own, which is drawn
+// as its words.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_stamp(const TpdfValue *rect,
+                                      const char *icon,
+                                      TpdfAnnotation **out);
+
+// `Annotation::strike_out`.
+//
+// A line through `quads`, given as `Annotation::highlight`'s are.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_strike_out(const TpdfValue *quads, TpdfAnnotation **out);
+
+// `Annotation::text`.
+//
+// A sticky note that says `contents` (12.5.6.4), its icon in `rect`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_text(const TpdfValue *rect,
+                                     const char *contents,
+                                     TpdfAnnotation **out);
+
+// `Annotation::turn`.
+//
+// Turns the annotation counter-clockwise about its middle:
+// `Annotation::turn_about` the middle of its box, or the mean of its points.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_turn(const TpdfAnnotation *annotation,
+                                     double degrees,
+                                     TpdfValue **out);
+
+// `Annotation::turn_about`.
+//
+// Turns the annotation counter-clockwise about a point of the page, `degrees` more
+// than it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_turn_about(const TpdfAnnotation *annotation,
+                                           double degrees,
+                                           const TpdfValue *centre,
+                                           TpdfValue **out);
+
+// `Annotation::typewriter`.
+//
+// Text typed on the page: `/IT /FreeTextTypeWriter`, which has no box round it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_typewriter(const TpdfValue *rect,
+                                           const char *contents,
+                                           const char *default_appearance,
+                                           TpdfAnnotation **out);
+
+// `Annotation::underline`.
+//
+// An underline under `quads`, given as `Annotation::highlight`'s are.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_underline(const TpdfValue *quads, TpdfAnnotation **out);
+
+// `AnnotationKind::as_name`.
+//
+// The `/Subtype` name, as a file would spell it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_kind_as_name(const TpdfAnnotationKind *annotation_kind,
+                                             char **out,
+                                             size_t *out_len);
+
+// `AnnotationKind::from_name`.
+//
+// The subtype a file spells `name`, which `Self::as_name` gives back:
+// ISO 32000-1 Table 169's, ISO 32000-2's two, or `Self::Other`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_kind_from_name(const uint8_t *name,
+                                               size_t name_len,
+                                               TpdfAnnotationKind **out);
+
+// `AnnotationKind::is_covered`.
+//
+// Whether the model covers this subtype, rather than merely naming it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_kind_is_covered(const TpdfAnnotationKind *annotation_kind,
+                                                int *out);
+
+// `AnnotationKind::is_markup`.
+//
+// Whether 12.5.6.2 makes this a *markup* annotation.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_kind_is_markup(const TpdfAnnotationKind *annotation_kind, int *out);
+
+// `AnnotationList::is_complete`.
+//
+// Whether every entry of `/Annots` was read whole.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_list_is_complete(const TpdfAnnotationList *annotation_list,
+                                                 int *out);
+
+// `AnnotationPayload::carries_required`.
+//
+// Whether the entries the family's table marks **required** are here.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_payload_carries_required(const TpdfAnnotationPayload *annotation_payload,
+                                                         int *has_out,
+                                                         int *out);
+
+// `AnnotationPayload::family`.
+//
+// Which 12.5.6 family this is, as the clause names it — the key the
+// census counts by.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_payload_family(const TpdfAnnotationPayload *annotation_payload,
+                                               char **out,
+                                               size_t *out_len);
+
+// `AppearanceKind::ALL`.
+//
+// Each of them, as Table 168 has them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_appearance_kind_all(TpdfValue **out);
+
+// `AppearanceKind::key`.
+//
+// The key of an appearance dictionary it is under.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_appearance_kind_key(int appearance_kind, struct TpdfBuffer **out);
+
+// `BlendMode::from_name`.
+//
+// The mode a `/BM` of `name` is, `/Compatible` being `/Normal`, or `None` for a
+// name 11.3.5 does not give one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_blend_mode_from_name(const uint8_t *name,
+                                          size_t name_len,
+                                          int *has_out,
+                                          int *out);
+
+// `Border::dashed`.
+//
+// A dashed border: `dash` is the lengths of its dashes and its gaps in turn.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_border_dashed(double width, const TpdfValue *dash, TpdfBorder **out);
+
+// `Border::solid`.
+//
+// A solid border.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_border_solid(double width, TpdfBorder **out);
+
+// `Border::styled`.
+//
+// A border of one of Table 166's styles: `S`, `D`, `B`, `I` or `U`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_border_styled(double width, const char *style, TpdfBorder **out);
+
+// `Border::with_corner_radii`.
+//
+// The same border with its corners rounded, by `horizontal` along it and
+// `vertical` up it. It is then written as `/Border` and not as `/BS`, which has
+// no corners to round, and is solid or dashed: `/Border` has no other style.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_border_with_corner_radii(const TpdfBorder *border,
+                                              double horizontal,
+                                              double vertical,
+                                              TpdfBorder **out);
+
+// `DocumentEditor::add_annotation`.
+//
+// Adds an annotation to a page (12.5).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_add_annotation(struct TpdfEditor *editor,
+                                           uint32_t page,
+                                           const TpdfDict *annotation,
+                                           TpdfObjRef **out);
+
+// `DocumentEditor::add_annotation_stated`.
+//
+// `DocumentEditor::add_annotation` for a dictionary whose numbers are its
+// caller's own, each of which is written as it is given
+// (`DocumentEditor::put_stated`), and for one that stands `turned`, as
+// `DocumentEditor::update_annotation` has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_add_annotation_stated(struct TpdfEditor *editor,
+                                                  uint32_t page,
+                                                  const TpdfDict *annotation,
+                                                  const TpdfTurnedBox *turned,
+                                                  TpdfObjRef **out);
+
+// `DocumentEditor::add_image_stamp`.
+//
+// Adds a rubber stamp that is an image (12.5.6.12): `image` is an image
+// XObject of this editor's, one `DocumentEditor::add_image` wrote or one
+// the document has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_add_image_stamp(struct TpdfEditor *editor,
+                                            uint32_t page,
+                                            const TpdfDict *annotation,
+                                            const TpdfObjRef *image,
+                                            TpdfObjRef **out);
+
+// `DocumentEditor::add_popup_window`.
+//
+// Writes the window of the pop-up annotation `popup` (12.5.6.14) as a form
+// XObject and returns it, for `DocumentEditor::stamp` or anything else
+// that draws one: the form's `/BBox` is the pop-up's `/Rect` and its
+// `/Matrix` the identity, so drawn on the page as it is it stands where the
+// annotation does.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_add_popup_window(struct TpdfEditor *editor,
+                                             const TpdfObjRef *popup,
+                                             TpdfObjRef **out);
+
+// `DocumentEditor::add_uri_link`.
+//
+// Adds a link annotation to a page that opens `uri` (12.6.4.7), live
+// over `quads`, through `DocumentEditor::add_annotation`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_add_uri_link(struct TpdfEditor *editor,
+                                         uint32_t page,
+                                         const TpdfValue *quads,
+                                         const char *uri,
+                                         TpdfObjRef **out);
+
+// `DocumentEditor::annotation_object`.
+//
+// The object that annotation `index` of page `page` is, counted as its `/Annots`
+// has them. One the array holds in place is made an object of its own (7.3.10), so
+// that it can be changed.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_annotation_object(struct TpdfEditor *editor,
+                                              uint32_t page,
+                                              uint64_t index,
+                                              TpdfObjRef **out);
+
+// `DocumentEditor::flatten`.
+//
+// Draws the annotations of `pages` that `policy` is for into the content of their page
+// and removes them (12.5.5).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_flatten(struct TpdfEditor *editor,
+                                    const TpdfValue *pages,
+                                    const TpdfFlattenPolicy *policy,
+                                    TpdfFlattened **out);
+
+// `DocumentEditor::flatten_annotations`.
+//
+// Flattens all the annotations of a page that can be, and returns how many that were:
+// `DocumentEditor::flatten` of that page by the default `FlattenPolicy`. For a
+// number of pages that is the call, which reads the document's form once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_flatten_annotations(struct TpdfEditor *editor,
+                                                uint32_t page,
+                                                int *has_out,
+                                                uint64_t *out);
+
+// `DocumentEditor::has_named_destination`.
+//
+// Whether one of the document's named destinations, those of the catalog's
+// `/Names /Dests` tree (12.3.2.3), is `name`: whether a
+// `crate::build::Target::Named` of that name goes anywhere.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_has_named_destination(const struct TpdfEditor *editor,
+                                                  const uint8_t *name,
+                                                  size_t name_len,
+                                                  int *out);
+
+// `DocumentEditor::import_page`.
+//
+// Copies a page from another document into this one, at `index`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_import_page(struct TpdfEditor *editor,
+                                        const struct TpdfCosDocument *source,
+                                        uint32_t page,
+                                        uint32_t index,
+                                        TpdfObjRef **out);
+
+// `DocumentEditor::keep_pages`.
+//
+// Keeps only the pages in `keep`, in that order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_keep_pages(struct TpdfEditor *editor, const TpdfValue *keep, int *out);
+
+// `DocumentEditor::leave_files`.
+//
+// Deletes the files that the annotation `r` attached when it was `was`, to a place on
+// its page by its `/FS` (12.5.6.15) or to itself by its `/AF` (14.13), and that it does
+// not now, where nothing else in the document has them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_leave_files(struct TpdfEditor *editor,
+                                        const TpdfObjRef *r,
+                                        const TpdfDict *was);
+
+// `DocumentEditor::link_regions`.
+//
+// The regions a page's link annotations make live, as this editor has
+// the page — a link it added among them — each a quadrilateral's four
+// corners in default user space (`crate::dest::link_areas`). A link with
+// no rectangle a reader can use makes nothing live, and one whose
+// quadrilaterals are past `limits::MAX_LINK_AREAS` of the page is taken to
+// be live over its rectangle, in which they lie.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_link_regions(const struct TpdfEditor *editor,
+                                         uint32_t page,
+                                         TpdfValue **out);
+
+// `DocumentEditor::page_of_annotation`.
+//
+// The page whose `/Annots` has the annotation `r`: the one its `/P` names, where that
+// is so, and otherwise the first that does. `None` where no page has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_page_of_annotation(struct TpdfEditor *editor,
+                                               const TpdfObjRef *r,
+                                               TpdfObjRef **out);
+
+// `DocumentEditor::part_page`.
+//
+// Makes the page at `index` a page of its own, where the document has the
+// same page object at another place too. What is changed on the page at
+// `index` after this is changed at no other place, and until then nothing
+// looks or reads otherwise than it did.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_part_page(struct TpdfEditor *editor, uint32_t index, TpdfObjRef **out);
+
+// `DocumentEditor::redraw_annotation`.
+//
+// Draws the look of the annotation `r` as this engine draws it, whether or not the
+// one it has is out of date, in the place of every appearance it has: for one the
+// file has without any, and for one whose picture is not to be somebody else's any
+// longer. It stands turned as it did.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_redraw_annotation(struct TpdfEditor *editor,
+                                              const TpdfObjRef *r,
+                                              int *out);
+
+// `DocumentEditor::refresh_annotations`.
+//
+// Draws again the look of each annotation of page `page` that is out of date, and of
+// no other, and returns those annotations in the order of the page's `/Annots`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_refresh_annotations(struct TpdfEditor *editor,
+                                                uint32_t page,
+                                                TpdfValue **out);
+
+// `DocumentEditor::remove_annotation`.
+//
+// Removes the annotation `r` from its page and from the document, with what is there
+// only for it: what answers it — its replies, and, where it is the primary of a group,
+// the subordinates — what is made for a view of it, where it is a 3D annotation
+// (13.6.6), and what answers that, and the pop-up window of each (12.5.6.2,
+// 12.5.6.14). Returns the objects those were, `r` the first; one that its page held in
+// place goes with them, and was none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_remove_annotation(struct TpdfEditor *editor,
+                                              const TpdfObjRef *r,
+                                              TpdfValue **out);
+
+// `DocumentEditor::remove_annotation_appearance`.
+//
+// Takes the appearance of `kind` from the annotation `r`: the one for the state
+// `state`, or the one or all of them that it has where that is `None`. It is shown by
+// its normal one there (Table 168). An annotation that then has no picture for any
+// state has no `/AS`, and whatever of its look is out of date is drawn anew.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_remove_annotation_appearance(struct TpdfEditor *editor,
+                                                         const TpdfObjRef *r,
+                                                         int kind,
+                                                         const uint8_t *state,
+                                                         size_t state_len,
+                                                         int *out);
+
+// `DocumentEditor::remove_annotations`.
+//
+// Removes the annotations at places of the lists of pages, `which` having those of each
+// page, as `DocumentEditor::remove_annotation` does each, one a page holds in place
+// too. A page, and the document, are read once however many they are. Returns the
+// places, in order, of all that left each page's list: those asked for, and what went
+// with them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_remove_annotations(struct TpdfEditor *editor,
+                                               const TpdfValue *which,
+                                               TpdfValue **out);
+
+// `DocumentEditor::set_annotation_appearance`.
+//
+// Has the annotation `r` shown by the form XObject `form`, as its appearance of
+// `kind`: for the state `state`, which its `/AS` names while it is in that, or
+// whatever its state where that is `None` (Table 168).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_set_annotation_appearance(struct TpdfEditor *editor,
+                                                      const TpdfObjRef *r,
+                                                      int kind,
+                                                      const uint8_t *state,
+                                                      size_t state_len,
+                                                      const TpdfObjRef *form,
+                                                      int *out);
+
+// `DocumentEditor::set_link_target`.
+//
+// Has the link annotation `r` go to `target` (12.5.6.5), and nowhere else: its
+// `/Dest` or its `/A` says so, one of them, and what it had of either is gone, with
+// whatever its action went on to do. A page is counted as this editor has them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_set_link_target(struct TpdfEditor *editor,
+                                            const TpdfObjRef *r,
+                                            const TpdfTargetValue *target,
+                                            int *out);
+
+// `DocumentEditor::set_stand_ins`.
+//
+// Gives this editor faces for the text of an annotation it draws that no font of
+// the document's, and none of the fourteen every reader has, holds a glyph for:
+// what is drawn in one is embedded with it, cut down to its glyphs. Without them
+// such an annotation is left with no appearance.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_set_stand_ins(struct TpdfEditor *editor,
+                                          const struct TpdfStandIns *faces);
+
+// `DocumentEditor::text_version`.
+//
+// The version text strings this editor writes are encoded for
+// (7.9.2.2): the one the document declares — the header's, or this
+// editor's catalog `/Version` when that is later (7.7.2) — and 1.7 when
+// it declares none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_text_version(const struct TpdfEditor *editor, TpdfValue **out);
+
+// `DocumentEditor::tie`.
+//
+// Has the other annotations of its page say what the annotation `r`, which was `was`
+// and is new where that is empty, now says of them: a window's `/Parent` is whoever
+// has it, and that one's `/Popup` is the window. A window that nobody has any more
+// goes, since one "shall not appear alone" (12.5.6.14).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_tie(struct TpdfEditor *editor,
+                                const TpdfObjRef *r,
+                                const TpdfDict *was);
+
+// `DocumentEditor::unfit_change`.
+//
+// `DocumentEditor::unfit_tie` of what the annotation `r`, which is `was`, is to be
+// made: of the ties that `annotation` changes.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_unfit_change(struct TpdfEditor *editor,
+                                         const TpdfObjRef *r,
+                                         const TpdfDict *was,
+                                         const TpdfDict *annotation,
+                                         char **out,
+                                         size_t *out_len);
+
+// `DocumentEditor::unfit_tie`.
+//
+// Which entry of `annotation`, a dictionary to be added to page `page`, says something
+// of the page's other annotations that cannot be: its `/IRT`, its `/Popup` or its
+// `/Parent`. `None` where none does.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_unfit_tie(const struct TpdfEditor *editor,
+                                      const TpdfObjRef *page,
+                                      const TpdfDict *annotation,
+                                      char **out,
+                                      size_t *out_len);
+
+// `DocumentEditor::update_annotation`.
+//
+// Changes the annotation `r` is to `annotation`, a dictionary whose numbers are its
+// caller's own (`DocumentEditor::put_stated`), and its appearance with it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_update_annotation(struct TpdfEditor *editor,
+                                              const TpdfObjRef *r,
+                                              const TpdfDict *annotation,
+                                              const TpdfTurnedBox *turned,
+                                              int *out);
+
+// `Page::annotation_list`.
+//
+// `Page::annotations`, with what the listing's two bounds left out
+// counted in the value it returns.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_annotation_list(const struct TpdfPage *page, TpdfAnnotationList **out);
+
+// `Page::annotations`.
+//
+// Every entry of the page's `/Annots`, in the array's own order (12.5).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_annotations(const struct TpdfPage *page, TpdfValue **out);
+
+// `Page::annotations_from`.
+//
+// `Page::annotation_list` from the entry at `first` of the page's
+// `/Annots` on, counted from zero: as many again, with
+// `AnnotationList::dropped` the entries after those.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_annotations_from(const struct TpdfPage *page,
+                                           uint64_t first,
+                                           TpdfAnnotationList **out);
+
+// `Page::display_list`.
+//
+// Interprets the page once and keeps what it drew.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_display_list(const struct TpdfPage *page, struct TpdfDisplayList **out);
+
+// `StandIns::of`.
+//
+// One that answers as the function does, which is kept until nothing that was
+// handed this is left and may be called from any thread until then. What it
+// throws reaches no caller: it has answered nothing.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_stand_ins_of(TpdfValue *(*stand_in)(void *ctx, const TpdfValue *args),
+                                  void *stand_in_ctx,
+                                  void (*stand_in_free)(void *ctx),
+                                  struct TpdfStandIns **out);
+
+// `TurnedBox::around`.
+//
+// The upright rectangle round the box as it stands turned, to a billionth of a
+// unit: what the annotation's `/Rect` is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_turned_box_around(const TpdfTurnedBox *turned_box, TpdfRect **out);
+
+// `TurnedBox::inside_around`.
+//
+// How far inside `Turned::around` is what is `inside` the box, as `/RD` says of
+// either: exactly where the box is turned by quarters, and else as much of each side
+// as of the one of the box's that is nearest to it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_turned_box_inside_around(const TpdfTurnedBox *turned_box,
+                                              const TpdfValue *inside,
+                                              TpdfValue **out);
+
+// `TurnedBox::inside_box`.
+//
+// How far inside the box is what is `inside` `Turned::around`, the other way about
+// from `Turned::inside_around`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_turned_box_inside_box(const TpdfTurnedBox *turned_box,
+                                           const TpdfValue *inside,
+                                           TpdfValue **out);
+
+// `annotate::add`.
+//
+// Adds `annotation` to the end of page `page`'s annotations, and returns it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotate_add(struct TpdfEditor *editor,
+                                  uint32_t page,
+                                  const TpdfAnnotation *annotation,
+                                  TpdfObjRef **out);
+
+// `annotate::add_link`.
+//
+// Adds `link` (`Annotation::link`) to page `page` as `add` does, going to `target`
+// as `set_link_target` has it, and returns it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotate_add_link(struct TpdfEditor *editor,
+                                       uint32_t page,
+                                       const TpdfAnnotation *link,
+                                       const TpdfTargetValue *target,
+                                       TpdfObjRef **out);
+
+// `annotate::embed`.
+//
+// Puts `file` in the document (7.11.4), for an annotation to attach to its page: what it
+// answers with is what `Annotation::file_attachment` takes, and what the
+// `crate::AnnotationPayload::FileAttachment` of one that is to have another file is given.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotate_embed(struct TpdfEditor *editor,
+                                    const TpdfEmbeddedFileValue *file,
+                                    TpdfFileSpec **out);
+
+// `annotate::on_page`.
+//
+// The annotations of page `page`, as this editor has them, in the order they are
+// painted: `crate::Page::annotation_list` of a document that is being edited.
+// `None` where there is no such page.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotate_on_page(const struct TpdfEditor *editor,
+                                      uint32_t page,
+                                      TpdfAnnotationList **out);
+
+// `annotate::on_page_from`.
+//
+// `on_page` from the annotation at `first` of the page's list on, counted from zero:
+// `crate::Page::annotations_from` of a document that is being edited.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotate_on_page_from(const struct TpdfEditor *editor,
+                                           uint32_t page,
+                                           uint64_t first,
+                                           TpdfAnnotationList **out);
+
+// `annotate::read`.
+//
+// The annotation `reference` names, as this editor has it, or `None` where it names
+// no dictionary.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotate_read(const struct TpdfEditor *editor,
+                                   const TpdfObjRef *reference,
+                                   TpdfAnnotation **out);
+
+// `annotate::redraw`.
+//
+// Draws the appearance of the annotation `reference` names as `add` draws one, whether
+// or not the one it has is out of date, in the place of every one it has. It stands
+// turned as it did.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotate_redraw(struct TpdfEditor *editor, const TpdfObjRef *reference);
+
+// `annotate::reference_of`.
+//
+// What refers to annotation `index` of page `page`, counted as `on_page` lists them,
+// so that it can be changed: its `Annotation::reference`, or for one the page holds
+// in place an object it is made here (7.3.10), which changes nothing it says.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotate_reference_of(struct TpdfEditor *editor,
+                                           uint32_t page,
+                                           uint64_t index,
+                                           TpdfObjRef **out);
+
+// `annotate::refresh`.
+//
+// Draws again each appearance of page `page`'s annotations that is out of date, and no
+// other, and returns the annotations they are of, in the order the page has them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotate_refresh(struct TpdfEditor *editor, uint32_t page, TpdfValue **out);
+
+// `annotate::remove`.
+//
+// Removes the annotation `reference` names from its page and from the document, and with
+// it what is there only for it: the replies to it and the annotations grouped with it,
+// what answers those, and each one's pop-up window. Returns the objects they were, the
+// one that was asked for first; one that the page held in place goes with them, and was
+// none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotate_remove(struct TpdfEditor *editor,
+                                     const TpdfObjRef *reference,
+                                     TpdfValue **out);
+
+// `annotate::remove_appearance`.
+//
+// Takes from the annotation `reference` names its appearance of `kind`: the one for
+// `state`, or, for `None`, whatever it has of that kind. It is then shown by its normal
+// one while the pointer is over it, or presses it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotate_remove_appearance(struct TpdfEditor *editor,
+                                                const TpdfObjRef *reference,
+                                                int kind,
+                                                const char *state);
+
+// `annotate::remove_from`.
+//
+// Removes annotations of several pages, or several of one: those at the places of its list
+// that `which` has for each page, counted as `on_page` counts them, each as `remove`
+// does. One that a page holds in place goes too, and an entry of a list that is no
+// annotation, which is only taken off it. A page, and the document, are read once however
+// many they are. Returns the places, in order, of all that left the list of each page:
+// those asked for, and what went with them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotate_remove_from(struct TpdfEditor *editor,
+                                          const TpdfValue *which,
+                                          TpdfValue **out);
+
+// `annotate::set_appearance`.
+//
+// Has the annotation `reference` names shown by what `drawing` is of, as its appearance
+// of `kind`: always, or while it is in the state `state` (`Annotation::appearance_state`)
+// where that is given.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotate_set_appearance(struct TpdfEditor *editor,
+                                             const TpdfObjRef *reference,
+                                             int kind,
+                                             const char *state,
+                                             const struct TpdfDisplayList *drawing);
+
+// `annotate::set_link_target`.
+//
+// Has the link `reference` names go to `target` and nowhere else (12.5.6.5): a page and
+// a view of it, counted as this editor has the pages, a destination of the document's by
+// its name, or a URI, an IRI's the URI it stands for (`uri_of`). `crate::Page::links`
+// says where each goes. Everything else of a link — what it is over, its highlight, its
+// border — is `update`'s, and `remove` takes it away.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotate_set_link_target(struct TpdfEditor *editor,
+                                              const TpdfObjRef *reference,
+                                              const TpdfTargetValue *target);
+
+// `annotate::update`.
+//
+// Changes the annotation `reference` names to `annotation`: what `read` or
+// `on_page` answered, with something of it said otherwise. An annotation its page
+// holds in place has no reference until `reference_of` gives it one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotate_update(struct TpdfEditor *editor,
+                                     const TpdfObjRef *reference,
+                                     const TpdfAnnotation *annotation);
+
+// `MAX_ANNOTATION_BYTES`.
+//
+// How many bytes one page's annotation listing may copy out of the document.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_max_annotation_bytes(void);
 
 // Releases a `three_d::Artwork`. Null is fine.
 //
@@ -9932,6 +13181,1066 @@ enum TpdfStatus tpdf_page_greyness(const struct TpdfPage *page,
                                    const TpdfGreyThresholds *thresholds,
                                    TpdfGreyness **out);
 
+// Releases a `CjkFont`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_cjk_font_free(struct TpdfCjkFont *cjk_font);
+
+// Releases a `typeset::BoxLine`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_box_line_free(struct TpdfBoxLine *box_line);
+
+// The `typeset::BoxLine` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_box_line_take(const TpdfValue *value,
+                                   uint32_t place,
+                                   struct TpdfBoxLine **out);
+
+// A value that is a `typeset::BoxLine`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_box_line_value(const struct TpdfBoxLine *box_line, TpdfValue **out);
+
+// Releases a `typeset::Line`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_typeset_line_free(struct TpdfTypesetLine *typeset_line);
+
+// Releases a `typeset::TextBox`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_text_box_free(struct TpdfTextBox *text_box);
+
+// Releases a `typeset::TextFont`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_text_font_free(struct TpdfTextFont *text_font);
+
+// The `typeset::TextFont` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_font_take(const TpdfValue *value,
+                                    uint32_t place,
+                                    struct TpdfTextFont **out);
+
+// A value that is a `typeset::TextFont`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_font_value(const struct TpdfTextFont *text_font, TpdfValue **out);
+
+// The facade's default of `FontInstance`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_font_instance_default(TpdfFontInstance **out);
+
+// The facade's default of `colour_glyphs::PaletteChoice`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_palette_choice_default(TpdfPaletteChoice **out);
+
+// The facade's default of `colour_glyphs::WrittenTexts`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_written_texts_default(TpdfWrittenTexts **out);
+
+// `CjkFont::advance`.
+//
+// How far a glyph moves the pen, in thousandths of an em, which is what
+// the document states for it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cjk_font_advance(const struct TpdfCjkFont *cjk_font,
+                                      uint16_t glyph,
+                                      double *out);
+
+// `CjkFont::collection`.
+//
+// The collection its glyphs are numbered in, at its supplement.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cjk_font_collection(const struct TpdfCjkFont *cjk_font,
+                                         TpdfCharacterCollection **out);
+
+// `CjkFont::glyph`.
+//
+// The CID of the glyph that draws `c`: `None` where the CMap maps the
+// character to none, or to one of a later supplement than the font's.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cjk_font_glyph(const struct TpdfCjkFont *cjk_font,
+                                    uint32_t c,
+                                    int *has_out,
+                                    uint16_t *out);
+
+// `CjkFont::name`.
+//
+// The font's name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cjk_font_name(const struct TpdfCjkFont *cjk_font, char **out, size_t *out_len);
+
+// `CjkFont::new`.
+//
+// The font `name`, whose glyphs are `collection`'s: one of the
+// collections a predefined CMap of Unicode codes is over, at the
+// supplement the font holds.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cjk_font_new(const char *name,
+                                  const TpdfCharacterCollection *collection,
+                                  struct TpdfCjkFont **out);
+
+// `CjkFont::with_serifs`.
+//
+// The same font, its strokes ending in serifs — a Mincho, a Song, a Ming
+// or a Batang — which its descriptor says for a reader choosing another
+// in its place (Table 123), and its Latin letters spaced as a serif
+// face's are.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cjk_font_with_serifs(const struct TpdfCjkFont *cjk_font,
+                                          struct TpdfCjkFont **out);
+
+// `DocumentBuilder::add_cid_font`.
+//
+// Registers a **composite** font, embedding its program (9.7).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_add_cid_font(struct TpdfBuilder *builder,
+                                          const uint8_t *resource,
+                                          size_t resource_len,
+                                          const uint8_t *base_font,
+                                          size_t base_font_len,
+                                          const uint8_t *program,
+                                          size_t program_len,
+                                          int *out);
+
+// `DocumentBuilder::add_cid_font_at`.
+//
+// Registers a composite font at one instance of a variable face,
+// embedding the instance (9.7).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_add_cid_font_at(struct TpdfBuilder *builder,
+                                             const uint8_t *resource,
+                                             size_t resource_len,
+                                             const uint8_t *base_font,
+                                             size_t base_font_len,
+                                             const uint8_t *program,
+                                             size_t program_len,
+                                             const TpdfFontInstance *instance,
+                                             int *out);
+
+// `DocumentBuilder::add_colour_font`.
+//
+// Registers a **colour face**, whose glyphs are procedures the caller
+// draws, written as Type 3 fonts (9.6.4;
+// `docs/design/colour-fonts.md`, *The PDF object*).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_add_colour_font(struct TpdfBuilder *builder,
+                                             const uint8_t *resource,
+                                             size_t resource_len,
+                                             const uint8_t *name,
+                                             size_t name_len,
+                                             uint16_t units_per_em,
+                                             int *out);
+
+// `DocumentBuilder::add_colour_glyph`.
+//
+// Adds one glyph's procedure to the colour face registered under `font`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_add_colour_glyph(struct TpdfBuilder *builder,
+                                              const uint8_t *font,
+                                              size_t font_len,
+                                              const TpdfColourGlyph *glyph,
+                                              int *out);
+
+// `DocumentBuilder::add_embedded_font_at`.
+//
+// Registers a TrueType or CFF font at one instance of a variable face,
+// embedding the instance (9.6.6, 9.9).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_add_embedded_font_at(struct TpdfBuilder *builder,
+                                                  const uint8_t *resource,
+                                                  size_t resource_len,
+                                                  const uint8_t *base_font,
+                                                  size_t base_font_len,
+                                                  const uint8_t *program,
+                                                  size_t program_len,
+                                                  const TpdfFontInstance *instance,
+                                                  int *out);
+
+// `DocumentBuilder::cjk_font`.
+//
+// The composite font `font` names, registered the first time it is asked
+// for, and its resource name: unembedded, under the predefined CMap of
+// UTF-16 codes over its collection (9.7.5.2), its `/W` the advances of
+// the glyphs the document draws in it (`CjkFont::advance`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_cjk_font(struct TpdfBuilder *builder,
+                                      const struct TpdfCjkFont *font,
+                                      struct TpdfBuffer **out);
+
+// `DocumentBuilder::colour_glyph_run`.
+//
+// Writes one run of a colour face's glyphs into a content stream the
+// caller is assembling, as `DocumentBuilder::glyph_run` writes a
+// composite font's: each glyph at the caller's position, the `TJ`
+// adjustment between where the pen is and where the caller put it worked
+// out from the advance `/Widths` states, a rise as `Ts`, and each
+// glyph's text recorded for `/ToUnicode`, the first non-empty text a
+// glyph is drawn with standing.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_colour_glyph_run(struct TpdfBuilder *builder,
+                                              const uint8_t *out_,
+                                              size_t out_len,
+                                              const uint8_t *font,
+                                              size_t font_len,
+                                              double size,
+                                              const TpdfValue *matrix,
+                                              const TpdfValue *glyphs,
+                                              TpdfValue **out);
+
+// `DocumentBuilder::colour_glyph_run_stated`.
+//
+// `DocumentBuilder::colour_glyph_run`, the glyphs each of `stated`
+// holds drawn inside `/Span <</ActualText …>> BDC … EMC` in the run's
+// own text object, as `DocumentBuilder::glyph_run_stated` draws a
+// composite font's. With no spans this is `colour_glyph_run`, byte for
+// byte.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_colour_glyph_run_stated(struct TpdfBuilder *builder,
+                                                     const uint8_t *out_,
+                                                     size_t out_len,
+                                                     const uint8_t *font,
+                                                     size_t font_len,
+                                                     double size,
+                                                     const TpdfValue *matrix,
+                                                     const TpdfValue *glyphs,
+                                                     const TpdfValue *stated,
+                                                     TpdfValue **out);
+
+// `DocumentBuilder::decide_glyph_text`.
+//
+// The text `/ToUnicode` gives glyph `id` of `font`, a registered
+// composite or colour font, decided where nothing has decided it yet
+// (9.10.3): the first non-empty text a run drew the glyph with — through
+// `DocumentBuilder::glyph_run` or `DocumentBuilder::colour_glyph_run`
+// — or the empty text where a run decided it stands for none. A glyph
+// still undecided takes `text`, the text the caller is about to draw it
+// with, empty or not, and keeps it whatever a later run draws it with:
+// an empty text is a decision too, so a glyph a run draws as part of
+// another glyph's character keeps reading as nothing.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_decide_glyph_text(struct TpdfBuilder *builder,
+                                               const uint8_t *font,
+                                               size_t font_len,
+                                               uint16_t id,
+                                               const char *text,
+                                               char **out,
+                                               size_t *out_len);
+
+// `DocumentBuilder::draw_on`.
+//
+// Appends `operators` — a content stream assembled against this
+// document, `DocumentBuilder::glyph_run`'s runs among it — to a page
+// already begun, as `PageBuilder::raw` does, and gives the page every
+// resource registered since it was begun, which the operators may name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_draw_on(const struct TpdfBuilder *builder,
+                                     struct TpdfPageBuilder *page,
+                                     const uint8_t *operators,
+                                     size_t operators_len,
+                                     int *out);
+
+// `DocumentBuilder::glyph_readings`.
+//
+// How a reader of the finished document reads each of `glyphs`, drawn in
+// `font`, a composite font, a simple one text is set in
+// (`DocumentBuilder::simple_text_font`) or a CJK font the document
+// names (`DocumentBuilder::cjk_font`): the code
+// `DocumentBuilder::glyph_run` shows it by, the text the document's
+// runs have decided the code gives
+// (`DocumentBuilder::decide_glyph_text`) — empty where none has — and
+// the width stated for it. What a caller that reads its own content back,
+// as one that states a line's text where a reader would order it
+// otherwise does, reads it with. `None` for a resource that is no such
+// font of this document, and for a glyph and text a simple or a named
+// font has no code for.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_glyph_readings(const struct TpdfBuilder *builder,
+                                            const uint8_t *font,
+                                            size_t font_len,
+                                            const TpdfValue *glyphs,
+                                            TpdfValue **out);
+
+// `DocumentBuilder::glyph_run`.
+//
+// Writes one composite-font text run into a content stream the caller is
+// assembling itself, and records its glyphs (gap 30, milestone 7).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_glyph_run(struct TpdfBuilder *builder,
+                                       const uint8_t *out_,
+                                       size_t out_len,
+                                       const uint8_t *font,
+                                       size_t font_len,
+                                       double size,
+                                       const TpdfValue *matrix,
+                                       const TpdfValue *glyphs,
+                                       TpdfValue **out);
+
+// `DocumentBuilder::glyph_run_stated`.
+//
+// `DocumentBuilder::glyph_run`, the glyphs each of `stated` holds drawn
+// inside `/Span <</ActualText …>> BDC … EMC` in the run's own text
+// object (14.9.4), its text a text string of the version this document
+// declares: what a reader reads for them in place of their
+// `/ToUnicode` texts. The run stays one text object, so a reader that
+// asks a glyph after a text object's end to continue where the last one
+// stopped reads the run as one line, however far a mark that opens a
+// span is drawn from its letter's pen. With no spans this is
+// `glyph_run`, byte for byte.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_glyph_run_stated(struct TpdfBuilder *builder,
+                                              const uint8_t *out_,
+                                              size_t out_len,
+                                              const uint8_t *font,
+                                              size_t font_len,
+                                              double size,
+                                              const TpdfValue *matrix,
+                                              const TpdfValue *glyphs,
+                                              const TpdfValue *stated,
+                                              TpdfValue **out);
+
+// `DocumentBuilder::has_colour_glyph`.
+//
+// Whether the colour face registered under `font` has a procedure for
+// glyph `id`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_has_colour_glyph(const struct TpdfBuilder *builder,
+                                              const uint8_t *font,
+                                              size_t font_len,
+                                              uint16_t id,
+                                              int *out);
+
+// `DocumentBuilder::set_text`.
+//
+// Sets `text` on one line of `page`, its baseline starting at `(x, y)`:
+// shaped in `style`'s fonts, each embedded and subset, and read back as
+// typed (`crate::shaping`'s rules). What was set, for its width and the
+// characters no font had; `None`, drawing nothing, where `Line::draw`
+// refuses.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_set_text(struct TpdfBuilder *builder,
+                                      struct TpdfPageBuilder *page,
+                                      const TpdfTextStyle *style,
+                                      double x,
+                                      double y,
+                                      const char *text,
+                                      struct TpdfTypesetLine **out);
+
+// `DocumentBuilder::set_text_box`.
+//
+// Sets `text` in the box between the corners `(x0, y0)` and `(x1, y1)`
+// of `page`, from its top, its lines as `TextStyle::fill` breaks them
+// and `alignment` sets them. What was set, which says where the text the
+// box had no room for starts (`TextBox::overflow`); `None`, drawing
+// nothing, where `Line::draw` refuses a line.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_set_text_box(struct TpdfBuilder *builder,
+                                          struct TpdfPageBuilder *page,
+                                          const TpdfTextStyle *style,
+                                          const TpdfValue *corners,
+                                          int alignment,
+                                          const char *text,
+                                          struct TpdfTextBox **out);
+
+// `DocumentBuilder::simple_text_font`.
+//
+// The simple font this document sets `glyphs` of `program` in, each a
+// glyph and the text it stands for, where one holds them all (9.6): the
+// resource name to hand `DocumentBuilder::glyph_run` with the same
+// glyphs, and `DocumentBuilder::draw_on`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_simple_text_font(struct TpdfBuilder *builder,
+                                              const uint8_t *base_font,
+                                              size_t base_font_len,
+                                              const uint8_t *program,
+                                              size_t program_len,
+                                              const TpdfValue *glyphs,
+                                              struct TpdfBuffer **out);
+
+// `DocumentBuilder::text_font`.
+//
+// The composite font this document sets text in `program` with,
+// registered the first time and found again after: the resource name to
+// hand `DocumentBuilder::glyph_run` and
+// `DocumentBuilder::draw_on`. It draws every glyph the program has;
+// `DocumentBuilder::simple_text_font` is the smaller one to ask for
+// first, which draws those a glyph name reaches.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_text_font(struct TpdfBuilder *builder,
+                                       const uint8_t *base_font,
+                                       size_t base_font_len,
+                                       const uint8_t *program,
+                                       size_t program_len,
+                                       struct TpdfBuffer **out);
+
+// `DocumentBuilder::write_stated`.
+//
+// Writes `content`, whole operators of a content stream, into `out`
+// inside a marked-content sequence stating `text` as what they draw,
+// `/Span <</ActualText …>> BDC … EMC` (14.9.4), the text a text string of
+// the version this document declares: a reader reads `text` in place of
+// the glyphs. `PageBuilder::begin_stated` for a stream a caller
+// assembles; a stretch inside one run of glyphs is stated by
+// `DocumentBuilder::glyph_run_stated`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_write_stated(const struct TpdfBuilder *builder,
+                                          const uint8_t *out_,
+                                          size_t out_len,
+                                          const char *text,
+                                          const uint8_t *content,
+                                          size_t content_len,
+                                          struct TpdfBuffer **out);
+
+// `FontCoordinate::new`.
+//
+// A coordinate.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_font_coordinate_new(const uint8_t *tag,
+                                         size_t tag_len,
+                                         double value,
+                                         TpdfFontCoordinate **out);
+
+// `PageBuilder::glyphs`.
+//
+// Draws glyphs **by index** with a composite font registered with
+// `DocumentBuilder::add_cid_font`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_builder_glyphs(struct TpdfPageBuilder *page_builder,
+                                         const uint8_t *font,
+                                         size_t font_len,
+                                         double size,
+                                         double x,
+                                         double y,
+                                         const TpdfValue *glyphs,
+                                         int *out);
+
+// `PageBuilder::text_pieces`.
+//
+// Writes several pieces of text on one baseline, each in its own font
+// and at its own position, as **one** text object (9.4).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_builder_text_pieces(struct TpdfPageBuilder *page_builder,
+                                              double size,
+                                              double y,
+                                              const TpdfValue *spacing,
+                                              const TpdfValue *pieces,
+                                              int *out);
+
+// `PageBuilder::text_pieces_stated`.
+//
+// `PageBuilder::text_pieces`, each piece `stated` names, by its place
+// among `pieces`, drawn inside `/Span <</ActualText …>> BDC … EMC` in
+// the one text object (14.9.4), its text a text string of the version
+// this document declares: what a reader reads for the piece in place of
+// what its codes or glyphs give back. With none this is `text_pieces`,
+// byte for byte.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_builder_text_pieces_stated(struct TpdfPageBuilder *page_builder,
+                                                     double size,
+                                                     double y,
+                                                     const TpdfValue *spacing,
+                                                     const TpdfValue *pieces,
+                                                     const TpdfValue *stated,
+                                                     int *out);
+
+// `colour_glyphs::CompositeMode::ALL`.
+//
+// Every mode, in the enumeration's order: index `n` is value `n`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_composite_mode_all(TpdfValue **out);
+
+// `colour_glyphs::CompositeMode::from_raw`.
+//
+// The mode a raw `compositeMode` names, or `None` for a value the
+// enumeration does not define.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_composite_mode_from_raw(uint8_t raw, int *has_out, int *out);
+
+// `colour_glyphs::write_texts`.
+//
+// Registers a colour face with `builder` and writes `texts` in it, each a line
+// of its own: every glyph they show is drawn as the face's colour tables have
+// it, in the document's own Type 3 fonts.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_colour_glyphs_write_texts(struct TpdfBuilder *builder,
+                                               const TpdfColourProgram *face,
+                                               const TpdfValue *texts,
+                                               TpdfWrittenTexts **out);
+
+// `shaping::at_instance`.
+//
+// The static instance of the face `program` at `instance`, with the
+// coordinates it was written at, so a run drawn in it is shaped where it is
+// drawn (this module's *A variable face at an instance*).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_shaping_at_instance(const uint8_t *program,
+                                         size_t program_len,
+                                         const TpdfFontInstance *instance,
+                                         TpdfInstanced **out);
+
+// `typeset::BoxLine::baseline`.
+//
+// How far below the top of the box its baseline is, in points.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_box_line_baseline(const struct TpdfBoxLine *box_line, double *out);
+
+// `typeset::BoxLine::line`.
+//
+// The line itself.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_box_line_line(const struct TpdfBoxLine *box_line,
+                                   struct TpdfTypesetLine **out);
+
+// `typeset::BoxLine::range`.
+//
+// Which bytes of the text the box was filled with it sets: those of the
+// white space that ends it among them, and not the separator's that
+// does.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_box_line_range(const struct TpdfBoxLine *box_line, TpdfValue **out);
+
+// `typeset::BoxLine::width`.
+//
+// How wide it is, in points, without the white space that ends it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_box_line_width(const struct TpdfBoxLine *box_line, double *out);
+
+// `typeset::BoxLine::x`.
+//
+// How far right of the box's left side it starts, in points. The white
+// space that ends a right-to-left line is left of that.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_box_line_x(const struct TpdfBoxLine *box_line, double *out);
+
+// `typeset::Line::ascent`.
+//
+// How far above the baseline the line reaches, in points: the most any
+// of its fonts does, whatever its letters.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_typeset_line_ascent(const struct TpdfTypesetLine *typeset_line, double *out);
+
+// `typeset::Line::descent`.
+//
+// How far below the baseline it reaches, in points, as a positive
+// number.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_typeset_line_descent(const struct TpdfTypesetLine *typeset_line, double *out);
+
+// `typeset::Line::draw`.
+//
+// Draws the line on a page being built, in the page's fill colour,
+// `matrix` 9.4.2's text matrix: where its baseline starts, and how it is
+// turned or scaled. A page's open structure element holds it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_typeset_line_draw(const struct TpdfTypesetLine *typeset_line,
+                                       struct TpdfBuilder *builder,
+                                       struct TpdfPageBuilder *page,
+                                       const TpdfValue *matrix,
+                                       int *out);
+
+// `typeset::Line::missing`.
+//
+// The characters none of the style's fonts has a glyph for, each once,
+// in the order they are drawn: each is drawn as its font's `.notdef`
+// glyph.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_typeset_line_missing(const struct TpdfTypesetLine *typeset_line,
+                                          TpdfValue **out);
+
+// `typeset::Line::text`.
+//
+// The text the line sets, and reads as: what was typed, a tab or a
+// separator in it the space it is set as.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_typeset_line_text(const struct TpdfTypesetLine *typeset_line,
+                                       char **out,
+                                       size_t *out_len);
+
+// `typeset::Line::width`.
+//
+// How long the line is, in points: the advances of its glyphs, white
+// space at its ends included.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_typeset_line_width(const struct TpdfTypesetLine *typeset_line, double *out);
+
+// `typeset::Line::write`.
+//
+// Writes the line into a content stream the caller assembles, as
+// `Line::draw` draws it on a page: one a form, or a page begun after
+// it, shows.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_typeset_line_write(const struct TpdfTypesetLine *typeset_line,
+                                        struct TpdfBuilder *builder,
+                                        const uint8_t *out_,
+                                        size_t out_len,
+                                        const TpdfValue *matrix,
+                                        TpdfValue **out);
+
+// `typeset::TextBox::draw`.
+//
+// Draws the lines on a page being built, in the page's fill colour, the
+// top left corner of the box where `matrix` (9.4.2) puts the origin.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_box_draw(const struct TpdfTextBox *text_box,
+                                   struct TpdfBuilder *builder,
+                                   struct TpdfPageBuilder *page,
+                                   const TpdfValue *matrix,
+                                   int *out);
+
+// `typeset::TextBox::height`.
+//
+// How far below the top of the box the last line reaches, in points: how
+// high a box of these lines is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_box_height(const struct TpdfTextBox *text_box, double *out);
+
+// `typeset::TextBox::lines`.
+//
+// The lines, from the top.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_box_lines(const struct TpdfTextBox *text_box, TpdfValue **out);
+
+// `typeset::TextBox::missing`.
+//
+// The characters none of the style's fonts has a glyph for, each once
+// (`Line::missing`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_box_missing(const struct TpdfTextBox *text_box, TpdfValue **out);
+
+// `typeset::TextBox::overflow`.
+//
+// Where the text the box has no room for starts, by its byte: `None`
+// where it holds all of it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_box_overflow(const struct TpdfTextBox *text_box,
+                                       int *has_out,
+                                       uint64_t *out);
+
+// `typeset::TextBox::width`.
+//
+// How wide the widest line is, in points.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_box_width(const struct TpdfTextBox *text_box, double *out);
+
+// `typeset::TextBox::write`.
+//
+// Writes the lines into a content stream the caller assembles, as
+// `Line::write` writes one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_box_write(const struct TpdfTextBox *text_box,
+                                    struct TpdfBuilder *builder,
+                                    const uint8_t *out_,
+                                    size_t out_len,
+                                    const TpdfValue *matrix,
+                                    TpdfValue **out);
+
+// `typeset::TextFont::ascent`.
+//
+// How far the font reaches above the baseline, in ems: `hhea`'s
+// ascender, else `OS/2`'s, and a CJK font's em box.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_font_ascent(const struct TpdfTextFont *text_font, double *out);
+
+// `typeset::TextFont::at`.
+//
+// Face `face` of the collection in `bytes`, by its index in the `ttcf`
+// header, or the one face of any other program as face 0; a variable
+// face at `instance`, whose static instance is what a line is shaped
+// against and a document embeds. A coordinate on an axis the face does
+// not have is ignored.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_font_at(const uint8_t *bytes,
+                                  size_t bytes_len,
+                                  uint32_t face,
+                                  const TpdfFontInstance *instance,
+                                  struct TpdfTextFont **out);
+
+// `typeset::TextFont::cjk`.
+//
+// The CJK font `font`, which a document names and does not embed: the
+// document is a few hundred bytes the larger for it, and its text is
+// drawn in the font of that name, or of that collection, its reader has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_font_cjk(const struct TpdfCjkFont *font, struct TpdfTextFont **out);
+
+// `typeset::TextFont::covers`.
+//
+// Whether the font has a glyph for every character of `text`, a
+// character that is drawn as nothing (`Default_Ignorable_Code_Point`)
+// aside.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_font_covers(const struct TpdfTextFont *text_font,
+                                      const char *text,
+                                      int *out);
+
+// `typeset::TextFont::descent`.
+//
+// How far it reaches below the baseline, in ems, as a positive number.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_font_descent(const struct TpdfTextFont *text_font, double *out);
+
+// `typeset::TextFont::line_gap`.
+//
+// The gap the font asks for between two lines, in ems: `hhea`'s
+// `lineGap`, and half an em for a CJK font.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_font_line_gap(const struct TpdfTextFont *text_font, double *out);
+
+// `typeset::TextFont::name`.
+//
+// The name the font is embedded under: its PostScript name, or one made
+// of its family's where it states none. A CJK font's is the one it is
+// named by.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_font_name(const struct TpdfTextFont *text_font,
+                                    char **out,
+                                    size_t *out_len);
+
+// `typeset::TextFont::new`.
+//
+// The font in `bytes`: an sfnt with `glyf`, `CFF ` or `CFF2` outlines —
+// a collection's first face, a variable face at its default instance —
+// or one in a WOFF, WOFF 2.0 or Type 42 container.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_font_new(const uint8_t *bytes,
+                                   size_t bytes_len,
+                                   struct TpdfTextFont **out);
+
+// `typeset::TextStyle::fill`.
+//
+// `text` laid in a box `width` points wide and `height` high, its lines
+// from the top, each set as `alignment` says.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_style_fill(const TpdfTextStyle *text_style,
+                                     const char *text,
+                                     double width,
+                                     double height,
+                                     int alignment,
+                                     struct TpdfTextBox **out);
+
+// `typeset::TextStyle::fill_from`.
+//
+// The same, for the text from byte `from` on: what another box of
+// `text` had no room for (`TextBox::overflow`), laid in the paragraph
+// it is in, so that one that goes on from box to box keeps its
+// direction. The lines' places in the text are of the whole of it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_style_fill_from(const TpdfTextStyle *text_style,
+                                          const char *text,
+                                          uint64_t from,
+                                          double width,
+                                          double height,
+                                          int alignment,
+                                          struct TpdfTextBox **out);
+
+// `typeset::TextStyle::line`.
+//
+// `text` set on one line: shaped and measured, and drawn by
+// `Line::draw`. A line has no tab stops and does not break, so a tab
+// and each line or paragraph separator is set as a space.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_style_line(const TpdfTextStyle *text_style,
+                                     const char *text,
+                                     struct TpdfTypesetLine **out);
+
+// `typeset::TextStyle::new`.
+//
+// Text in `font` at `size` points.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_style_new(const struct TpdfTextFont *font,
+                                    double size,
+                                    TpdfTextStyle **out);
+
+// `typeset::TextStyle::of`.
+//
+// Text at `size` points in the first of `fonts` that has each character.
+// With none of them no character has a font.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_style_of(const TpdfValue *fonts, double size, TpdfTextStyle **out);
+
+// `typeset::TextStyle::or`.
+//
+// The same, with `font` for what no font before it has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_style_or(const TpdfTextStyle *text_style,
+                                   const struct TpdfTextFont *font,
+                                   TpdfTextStyle **out);
+
+// `typeset::TextStyle::with_direction`.
+//
+// The same, with every paragraph's direction `direction`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_style_with_direction(const TpdfTextStyle *text_style,
+                                               int direction,
+                                               TpdfTextStyle **out);
+
+// `typeset::TextStyle::with_leading`.
+//
+// The same, with the baselines of a box's lines `points` apart.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_text_style_with_leading(const TpdfTextStyle *text_style,
+                                             double points,
+                                             TpdfTextStyle **out);
+
+// `colour_glyphs::MAX_BITMAP_BYTES`.
+//
+// The most bytes one bitmap glyph's graphic may decode to: 64 MiB, a strike
+// of four thousand pixels to the em in RGBA, past any a face carries. One
+// past it is refused by its decoder and the glyph drawn as its next table
+// (ruling 1); a graphic passed through builds no raster and meets no cap.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_colour_glyphs_max_bitmap_bytes(void);
+
+// `colour_glyphs::MAX_DRAWN_PAINTS`.
+//
+// The most paints one glyph's version 1 graph is walked through, counting a
+// node each time a path reaches it outside a shared form.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_colour_glyphs_max_drawn_paints(void);
+
 // The `Document` that stands at `place` among the live objects of a
 // value, taken out of it: the caller's, once.
 //
@@ -9948,6 +14257,36 @@ enum TpdfStatus tpdf_document_take(const TpdfValue *value,
 //
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_document_value(const struct TpdfDocument *document, TpdfValue **out);
+
+// The `DocumentBuilder` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_take(const TpdfValue *value, uint32_t place, struct TpdfBuilder **out);
+
+// A value that is a `DocumentBuilder`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_value(struct TpdfBuilder *builder, TpdfValue **out);
+
+// The `DocumentEditor` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_take(const TpdfValue *value, uint32_t place, struct TpdfEditor **out);
+
+// A value that is a `DocumentEditor`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_value(struct TpdfEditor *editor, TpdfValue **out);
 
 // `CieSpace::components`.
 //
@@ -10961,6 +15300,330 @@ uint64_t tpdf_cbz_zip_limits_max_zip_inflated(void);
 //
 // As [`crate::projected`] says of every call in it.
 uint64_t tpdf_cbz_zip_limits_max_zip_name_len(void);
+
+// `CommandKind::ALL`.
+//
+// Every kind, in the order of their numbers.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_command_kind_all(TpdfValue **out);
+
+// `CommandKind::fields`.
+//
+// What each of the kind's fields holds, in their order: a
+// binding names a field by its place here rather than by
+// knowing the format.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_command_kind_fields(int command_kind, TpdfValue **out);
+
+// `CommandKind::from_number`.
+//
+// The kind a number names, where this build knows it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_command_kind_from_number(uint32_t number, int *has_out, int *out);
+
+// `CommandKind::is_codec`.
+//
+// Whether this module reads and writes the kind: the commands and the
+// definitions their states are made of, 0 to 37. The rest are the
+// facade's.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_command_kind_is_codec(int command_kind, int *out);
+
+// `CommandKind::is_command`.
+//
+// Whether the kind is a command — one of a page's recorded calls — rather
+// than a definition or a table.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_command_kind_is_command(int command_kind, int *out);
+
+// `CommandKind::name`.
+//
+// The kind's name, as the design names it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_command_kind_name(int command_kind, char **out, size_t *out_len);
+
+// `CommandKind::number`.
+//
+// The kind's number on the wire.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_command_kind_number(int command_kind, uint32_t *out);
+
+// The facade's default of `clean::CleanOptions`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_clean_options_default(TpdfCleanOptions **out);
+
+// The facade's default of `clean::CleanReport`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_clean_report_default(TpdfCleanReport **out);
+
+// The facade's default of `outline_text::OutlineOptions`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_outline_options_default(TpdfOutlineOptions **out);
+
+// The facade's default of `outline_text::OutlineReport`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_outline_report_default(TpdfOutlineReport **out);
+
+// The facade's default of `recolour::RecolourReport`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_recolour_report_default(TpdfRecolourReport **out);
+
+// The facade's default of `trim::CropReport`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_crop_report_default(TpdfCropReport **out);
+
+// The facade's default of `trim::TrimMargins`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_trim_margins_default(TpdfTrimMargins **out);
+
+// The facade's default of `trim::TrimReport`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_trim_report_default(TpdfTrimReport **out);
+
+// `clean::CleanOptions::NONE`.
+//
+// A cleaning that does nothing, to ask for some of it with.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_clean_options_none(TpdfCleanOptions **out);
+
+// `clean::apply`.
+//
+// Cleans the content of every page, and of every stream the pages name: their
+// forms, their soft masks' groups, their tiling patterns' cells, the procedures
+// of their Type 3 fonts and their annotations' appearances, at any remove.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_clean_apply(struct TpdfEditor *editor,
+                                 const TpdfCleanOptions *options,
+                                 TpdfCleanReport **out);
+
+// `clean::page`.
+//
+// Cleans the content of page `index`, and of every stream it names, as
+// `apply` does. `None` where there is no such page.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_clean_page(struct TpdfEditor *editor,
+                                uint32_t index,
+                                const TpdfCleanOptions *options,
+                                TpdfCleanReport **out);
+
+// `content_filter::filter_parts`.
+//
+// Runs a filter over each of `parts`, in one `Pass`: `filter` is called with
+// the place of the part and each operation of its content, and answers with
+// what is to be done of it, one thing after the other. An operation of which it
+// says nothing stays as it is written.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_content_filter_filter_parts(struct TpdfEditor *editor,
+                                                 const TpdfValue *parts,
+                                                 int reads_state,
+                                                 TpdfValue *(*filter)(void *ctx,
+                                                                      const TpdfValue *args),
+                                                 void *filter_ctx,
+                                                 TpdfValue **out);
+
+// `outline_text::apply`.
+//
+// Draws the text of every page as outlines, and that of everything the pages
+// draw: their forms, their soft masks' groups, the cells of their tiling patterns
+// and their annotations' appearances, at any remove.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_outline_text_apply(struct TpdfEditor *editor,
+                                        const TpdfOutlineOptions *options,
+                                        TpdfOutlineReport **out);
+
+// `outline_text::page`.
+//
+// Draws the text of page `index` as outlines, as `apply` does, and leaves the
+// fonts named: what other pages draw too is copied for this one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_outline_text_page(struct TpdfEditor *editor,
+                                       uint32_t index,
+                                       const TpdfOutlineOptions *options,
+                                       TpdfOutlineReport **out);
+
+// `recolour::RecolourOptions::to`.
+//
+// A recolouring to `space`, which leaves the output intents.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_recolour_options_to(int space, TpdfRecolourOptions **out);
+
+// `recolour::apply`.
+//
+// Converts the colours of every page, and those of everything the pages draw: their
+// forms, their soft masks' groups, the cells of their tiling patterns, the procedures
+// of their Type 3 fonts and their annotations' appearances, at any remove; and what
+// an annotation and a field state of the appearance that is made of them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_recolour_apply(struct TpdfEditor *editor,
+                                    const TpdfRecolourOptions *options,
+                                    TpdfRecolourReport **out);
+
+// `trim::CropOptions::with_margin`.
+//
+// Those that leave `margin` points on every side of what a render with the default
+// options paints, with no faces for text without a program.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_crop_options_with_margin(double margin, TpdfCropOptions **out);
+
+// `trim::TrimMargins::all`.
+//
+// The same for every side.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_trim_margins_all(double margin, TpdfTrimMargins **out);
+
+// `trim::TrimOptions::to`.
+//
+// Those that keep `area`, with no faces for text without a program.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_trim_options_to(const TpdfTrimArea *area, TpdfTrimOptions **out);
+
+// `trim::TrimOptions::without`.
+//
+// Those that take `area` out, with no faces for text without a program.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_trim_options_without(const TpdfTrimArea *area, TpdfTrimOptions **out);
+
+// `trim::apply`.
+//
+// Trims every page as `options` say: the objects of its content that are wholly in what is
+// not to be kept are taken out of the streams they are written in, and where one crosses
+// the edge of that the content of the page is put under a clip to the rest.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_trim_apply(struct TpdfEditor *editor,
+                                const TpdfTrimOptions *options,
+                                TpdfTrimReport **out);
+
+// `trim::auto_crop`.
+//
+// Sets the crop box of every page (14.11.2) to the box of what the page draws
+// (`crate::Page::analysis`), moved outward by `CropOptions::margins`, and to no more
+// than it was: what it hid stays hidden.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_trim_auto_crop(struct TpdfEditor *editor,
+                                    const TpdfCropOptions *options,
+                                    TpdfCropReport **out);
+
+// `trim::auto_crop_page`.
+//
+// Crops page `index` alone, as `auto_crop` does all of them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_trim_auto_crop_page(struct TpdfEditor *editor,
+                                         uint32_t index,
+                                         const TpdfCropOptions *options,
+                                         TpdfCropReport **out);
+
+// `trim::page`.
+//
+// Trims page `index` as `apply` does every page: what other pages draw too is copied for
+// this one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_trim_page(struct TpdfEditor *editor,
+                               uint32_t index,
+                               const TpdfTrimOptions *options,
+                               TpdfTrimReport **out);
+
+// `content_filter::MAX_DRAWN_BYTES`.
+//
+// The most a run over a document may write, in bytes, all its streams together: what a
+// `Pass` filters, and what a rewriting makes of everything the document draws.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_content_filter_max_drawn_bytes(void);
 
 // Releases a `Work`. Null is fine.
 //
@@ -13130,6 +17793,1358 @@ enum TpdfStatus tpdf_fonts_bundled(struct TpdfFontProvider **out);
 // As [`crate::projected`] says of every call in it.
 uint32_t tpdf_max_described_faces(void);
 
+// Releases a `DisplayString`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_display_string_free(struct TpdfDisplayString *display_string);
+
+// Releases a `Field`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_field_free(struct TpdfField *field);
+
+// The `Field` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_take(const TpdfValue *value, uint32_t place, struct TpdfField **out);
+
+// A value that is a `Field`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_value(const struct TpdfField *field, TpdfValue **out);
+
+// Releases a `form_data::FdfData`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_fdf_data_free(struct TpdfFdfData *fdf_data);
+
+// The `form_data::FdfData` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_data_take(const TpdfValue *value,
+                                   uint32_t place,
+                                   struct TpdfFdfData **out);
+
+// A value that is a `form_data::FdfData`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_data_value(const struct TpdfFdfData *fdf_data, TpdfValue **out);
+
+// Releases a `form_data::FdfObject`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_fdf_object_free(struct TpdfFdfObject *fdf_object);
+
+// The `form_data::FdfObject` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_object_take(const TpdfValue *value,
+                                     uint32_t place,
+                                     struct TpdfFdfObject **out);
+
+// A value that is a `form_data::FdfObject`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_object_value(const struct TpdfFdfObject *fdf_object, TpdfValue **out);
+
+// The facade's default of `FieldLook`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_look_default(TpdfFieldLook **out);
+
+// The facade's default of `FieldScripts`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_scripts_default(TpdfFieldScripts **out);
+
+// The facade's default of `IconFit`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_icon_fit_default(TpdfIconFit **out);
+
+// The facade's default of `Keystroke`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_keystroke_default(TpdfKeystroke **out);
+
+// The facade's default of `Recalculation`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_recalculation_value_default(TpdfRecalculationValue **out);
+
+// The facade's default of `form_data::AddedTemplate`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_added_template_default(TpdfAddedTemplate **out);
+
+// The facade's default of `form_data::FdfField`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_field_default(TpdfFdfField **out);
+
+// The facade's default of `form_data::FdfFile`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_file_default(TpdfFdfFile **out);
+
+// The facade's default of `form_data::FdfNamedFile`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_named_file_default(TpdfFdfNamedFile **out);
+
+// The facade's default of `form_data::FdfNamedPage`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_named_page_default(TpdfFdfNamedPage **out);
+
+// The facade's default of `form_data::FdfOption`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_option_default(TpdfFdfOption **out);
+
+// The facade's default of `form_data::FdfPage`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_page_default(TpdfFdfPage **out);
+
+// The facade's default of `form_data::FdfScripts`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_scripts_default(TpdfFdfScripts **out);
+
+// The facade's default of `form_data::FormData`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_data_value_default(TpdfFormDataValue **out);
+
+// The facade's default of `form_detect::DetectedFields`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_detected_fields_default(TpdfDetectedFields **out);
+
+// `ButtonFace::caption`.
+//
+// Its caption, `None` where it is an icon alone.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_button_face_caption(const TpdfButtonFace *button_face,
+                                         char **out,
+                                         size_t *out_len);
+
+// `ButtonFace::icon`.
+//
+// Its icon, `None` where it is a caption alone.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_button_face_icon(const TpdfButtonFace *button_face, TpdfObjRef **out);
+
+// `CaptionPlace::ALL`.
+//
+// Every place, in the order of `/TP`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_caption_place_all(TpdfValue **out);
+
+// `ChoiceOption::exported_as`.
+//
+// The same option, with the export value `export`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_choice_option_exported_as(const TpdfChoiceOption *choice_option,
+                                               const char *export_,
+                                               TpdfChoiceOption **out);
+
+// `ChoiceOption::new`.
+//
+// An option that is exported as its text.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_choice_option_new(const char *text, TpdfChoiceOption **out);
+
+// `DisplayString::text`.
+//
+// The characters, for showing.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_display_string_text(const struct TpdfDisplayString *display_string,
+                                         char **out,
+                                         size_t *out_len);
+
+// `Document::button_face`.
+//
+// What `widget`, a push button's, shows: its caption and its icon. `None` where it is
+// no push button's.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_button_face(const struct TpdfDocument *document,
+                                          const TpdfObjRef *widget,
+                                          TpdfButtonFace **out);
+
+// `Document::calculation_order`.
+//
+// What the form's calculations depend on, in the order they run
+// (12.7.2, table 218).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_calculation_order(const struct TpdfDocument *document,
+                                                TpdfValue **out);
+
+// `Document::field_look`.
+//
+// How `widget`, one of a field's (`Field::widgets`), looks: its ground and its
+// border, and the colour of what is in it. `None` where it is no dictionary.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_field_look(const struct TpdfDocument *document,
+                                         const TpdfObjRef *widget,
+                                         TpdfFieldLook **out);
+
+// `Document::form_fields`.
+//
+// The document's interactive form fields (12.7).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_form_fields(const struct TpdfDocument *document, TpdfValue **out);
+
+// `DocumentEditor::add_field`.
+//
+// Creates an interactive form field (12.7.3), with a widget on the page
+// and an appearance for every state the field can be in.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_add_field(struct TpdfEditor *editor,
+                                      const TpdfNewField *spec,
+                                      TpdfObjRef **out);
+
+// `DocumentEditor::add_fields`.
+//
+// Creates several fields, each as `DocumentEditor::add_field` does after the one
+// before it, or none of them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_add_fields(struct TpdfEditor *editor,
+                                       const TpdfValue *specs,
+                                       TpdfValue **out);
+
+// `DocumentEditor::button_face`.
+//
+// What `widget`, a push button's, shows as this editor has it:
+// `ButtonFace::of`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_button_face(const struct TpdfEditor *editor,
+                                        const TpdfObjRef *widget,
+                                        TpdfButtonFace **out);
+
+// `DocumentEditor::field_look`.
+//
+// How `widget`, one of a field's, looks as this editor has it:
+// `FieldLook::of`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_field_look(const struct TpdfEditor *editor,
+                                       const TpdfObjRef *widget,
+                                       TpdfFieldLook **out);
+
+// `DocumentEditor::fields`.
+//
+// The document's form fields (12.7), **as this editor has them**.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_fields(const struct TpdfEditor *editor, TpdfValue **out);
+
+// `DocumentEditor::fields_within`.
+//
+// The same field list, spending a script budget the caller owns.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_fields_within(const struct TpdfEditor *editor,
+                                          struct TpdfScriptBudget *budget,
+                                          TpdfValue **out);
+
+// `DocumentEditor::fill_rich_text`.
+//
+// Fills a rich-text field (`flags::RICH_TEXT`) with `rich`, a rich text
+// string: an XML document whose root is XHTML's `<body>`, of the elements and
+// the styles that 12.7.3.4 has. `value` is its characters alone, which are the
+// field's value.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_fill_rich_text(struct TpdfEditor *editor,
+                                           const char *name,
+                                           const char *value,
+                                           const char *rich,
+                                           TpdfValue **out);
+
+// `DocumentEditor::formatted_value`.
+//
+// The text a field's format action would display (12.7.3.3).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_formatted_value_value(const struct TpdfEditor *editor,
+                                                  const char *name,
+                                                  const TpdfScriptPolicy *policy,
+                                                  struct TpdfDisplayString **out);
+
+// `DocumentEditor::keystroke`.
+//
+// Offers a keystroke to a field's `/AA /K` action (12.6.4.16 table 196).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_keystroke_value(const struct TpdfEditor *editor,
+                                            const char *name,
+                                            const TpdfKeystroke *event,
+                                            const TpdfScriptPolicy *policy,
+                                            TpdfEventVerdict **out);
+
+// `DocumentEditor::recalculate`.
+//
+// Runs the form's calculate actions and applies the result (12.6.3).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_recalculate_value(struct TpdfEditor *editor,
+                                              TpdfRecalculationValue **out);
+
+// `DocumentEditor::recalculate_under`.
+//
+// The same pass, under a `crate::script::ScriptPolicy` the host chose.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_recalculate_under(struct TpdfEditor *editor,
+                                              const TpdfScriptPolicy *policy,
+                                              TpdfRecalculationValue **out);
+
+// `DocumentEditor::reset_form`.
+//
+// Restores every field to its default value (12.7.5.3): `DocumentEditor::reset_fields`
+// for all of them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_reset_form(struct TpdfEditor *editor, TpdfValue **out);
+
+// `DocumentEditor::select_options`.
+//
+// Selects those of a choice field's options that are at `options`, places
+// among `form::Field::options`, and none but those: no place selects
+// none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_select_options(struct TpdfEditor *editor,
+                                           const char *name,
+                                           const TpdfValue *options,
+                                           TpdfValue **out);
+
+// `DocumentEditor::set_calculated_values`.
+//
+// The same all-or-nothing apply, for values a calculation produced.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_set_calculated_values(struct TpdfEditor *editor,
+                                                  const TpdfValue *values,
+                                                  TpdfValue **out);
+
+// `DocumentEditor::set_field_value`.
+//
+// Fills a text or choice field, rebuilding its appearance.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_set_field_value(struct TpdfEditor *editor,
+                                            const char *name,
+                                            const char *value,
+                                            int *out);
+
+// `DocumentEditor::set_field_values`.
+//
+// Fills several fields as one edit: all of them, or none of them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_set_field_values(struct TpdfEditor *editor,
+                                             const TpdfValue *values,
+                                             TpdfValue **out);
+
+// `DocumentEditor::unique_field_name`.
+//
+// A name that no field has yet: `prefix` and the smallest number, from 1, with which it
+// is the name of no field and of no group of them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_unique_field_name(const struct TpdfEditor *editor,
+                                              const char *prefix,
+                                              char **out,
+                                              size_t *out_len);
+
+// `Field::reference`.
+//
+// The field's own object.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_reference(const struct TpdfField *field, TpdfObjRef **out);
+
+// `Field::name`.
+//
+// The fully qualified name: ancestors' `/T` joined with dots (12.7.3.2).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_name(const struct TpdfField *field, char **out, size_t *out_len);
+
+// `Field::kind`.
+//
+// What kind of control it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_kind(const struct TpdfField *field, int *out);
+
+// `Field::value`.
+//
+// Its current value.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_value_value(const struct TpdfField *field, TpdfFieldValue **out);
+
+// `Field::default`.
+//
+// Its default value, which is what a reset restores.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_default(const struct TpdfField *field, TpdfFieldValue **out);
+
+// `Field::flags`.
+//
+// The raw `/Ff` flags.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_flags(const struct TpdfField *field, int64_t *out);
+
+// `Field::widgets`.
+//
+// The widget annotations that draw it. A field that is its own widget
+// lists itself here, so this is never empty for a visible field.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_widgets(const struct TpdfField *field, TpdfValue **out);
+
+// `Field::options`.
+//
+// A choice field's options, as the text a user sees.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_options(const struct TpdfField *field, TpdfValue **out);
+
+// `Field::selected`.
+//
+// Which of the options are selected, by their places among them, in
+// ascending order: those that the value names. `/I` tells options of one
+// name apart, and says nothing where the value is not of those it lists.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_selected(const struct TpdfField *field, TpdfValue **out);
+
+// `Field::top_index`.
+//
+// The place of the option that a list box shows first, its `/TI`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_top_index(const struct TpdfField *field, uint64_t *out);
+
+// `Field::rich_value`.
+//
+// The value of a text field as a rich text string (12.7.3.4), its `/RV`:
+// an XHTML body, whose characters alone the value is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_rich_value(const struct TpdfField *field, char **out, size_t *out_len);
+
+// `Field::default_style`.
+//
+// The style that a rich text string's own is over, its `/DS`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_default_style(const struct TpdfField *field,
+                                         char **out,
+                                         size_t *out_len);
+
+// `Field::max_len`.
+//
+// `/MaxLen`, when a text field caps its length.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_max_len(const struct TpdfField *field, int *has_out, int64_t *out);
+
+// `Field::default_appearance`.
+//
+// The default appearance string, inherited if the field does not carry
+// one — `/Helv 12 Tf 0 g` and the like.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_default_appearance(const struct TpdfField *field,
+                                              struct TpdfBuffer **out);
+
+// `Field::scripts`.
+//
+// The `/AA` scripts, as source text. Not inherited: 12.7.3.1 makes
+// `/FT`, `/Ff`, `/V` and `/DV` inheritable and stops there, so a parent's
+// additional actions are the parent's.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_scripts(const struct TpdfField *field, TpdfFieldScripts **out);
+
+// `Field::export_of`.
+//
+// What the option at `place` is in data exported of the form: its export
+// value, or its text where it has none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_export_of(const struct TpdfField *field,
+                                     uint64_t place,
+                                     char **out,
+                                     size_t *out_len);
+
+// `Field::exported_default`.
+//
+// The field's default value, which is what a reset restores, as data exported of the
+// form has a value: `Field::exported_value` of it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_exported_default(const struct TpdfField *field, TpdfFieldValue **out);
+
+// `Field::exported_value`.
+//
+// The field's value as data exported of the form has it: of a choice field,
+// what each option that is selected is exported as.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_exported_value(const struct TpdfField *field, TpdfFieldValue **out);
+
+// `Field::is_read_only`.
+//
+// Whether the field refuses to be filled.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_is_read_only(const struct TpdfField *field, int *out);
+
+// `Field::is_required`.
+//
+// Whether the field must be filled before submitting.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_is_required(const struct TpdfField *field, int *out);
+
+// `Field::option_exported_as`.
+//
+// The place of the option that `value` stands for in data exported of the
+// form (12.7.4.4 Table 231): the one it is the export value of, or, where it
+// is none's, the text of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_option_exported_as(const struct TpdfField *field,
+                                              const char *value,
+                                              int *has_out,
+                                              uint64_t *out);
+
+// `Field::option_of`.
+//
+// The place, among the options of a choice field, of the one that a user
+// means by `value`: the one it is the text of, or, where it is no option's,
+// the export value of. What is typed into a combo box that takes any text
+// (`flags::EDIT`) is that text, and no export value.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_option_of(const struct TpdfField *field,
+                                     const char *value,
+                                     int *has_out,
+                                     uint64_t *out);
+
+// `FieldBorder::new`.
+//
+// A solid one of `colour`, one unit wide, which is Table 166's default.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_border_new(const TpdfValue *colour, TpdfFieldBorder **out);
+
+// `FieldEvent::ALL`.
+//
+// Every one there is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_event_all(TpdfValue **out);
+
+// `FieldEvent::is_of_the_field`.
+//
+// Whether it is the field's own (Table 196), whichever widget it is in, and not one of
+// an annotation (Table 194).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_event_is_of_the_field(int field_event, int *out);
+
+// `FieldEvent::key`.
+//
+// The key that its action is under in an additional-actions dictionary.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_event_key(int field_event, struct TpdfBuffer **out);
+
+// `FieldScripts::count`.
+//
+// How many of the four are present.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_scripts_count(const TpdfFieldScripts *field_scripts, uint64_t *out);
+
+// `FieldScripts::is_empty`.
+//
+// Whether the field carries no script at all, which is the common case.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_scripts_is_empty(const TpdfFieldScripts *field_scripts, int *out);
+
+// `FieldValue::as_text`.
+//
+// The value as text, for the common case of reading one out.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_value_as_text(const TpdfFieldValue *field_value,
+                                         char **out,
+                                         size_t *out_len);
+
+// `FieldValue::is_on`.
+//
+// Whether a button in this state is on.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_value_is_on(const TpdfFieldValue *field_value, int *out);
+
+// `FlagChange::of`.
+//
+// What becomes of `flags`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_flag_change_of(const TpdfFlagChange *flag_change, int64_t flags, int64_t *out);
+
+// `FlagChange::then`.
+//
+// This change and `next` after it, as one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_flag_change_then(const TpdfFlagChange *flag_change,
+                                      const TpdfFlagChange *next,
+                                      TpdfFlagChange **out);
+
+// `NewField::new`.
+//
+// A field of `kind` named `name`, with no flags of the caller's, an
+// auto-sized font and the look a field has that says nothing of one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_new_field_new(const char *name,
+                                   const TpdfNewFieldKind *kind,
+                                   TpdfNewField **out);
+
+// `Page::detected_fields`.
+//
+// The places the page leaves to be filled in by hand, inferred from what it draws:
+// boxes, lines to write on, combs and squares to tick, each with the text that says what
+// it is for (see the module documentation of `form_detect`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_detected_fields(const struct TpdfPage *page, TpdfDetectedFields **out);
+
+// `field_flags::named`.
+//
+// The flags that Table 221 and the table of a field like `kind` have, each with the name it
+// has there. Those that make it one of `kind` are not among them: Radio, Pushbutton and
+// Combo.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_field_flags_named(int kind, TpdfValue **out);
+
+// `form_data::AddedTemplate::field_name`.
+//
+// What the field is called on the page that is called `name` on the template.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_added_template_field_name(const TpdfAddedTemplate *added_template,
+                                               const char *name,
+                                               char **out,
+                                               size_t *out_len);
+
+// `form_data::FdfData::checksum`.
+//
+// How the bytes stand to the checksum that the file states of them (7.11.4 Table 46), if it
+// states one: whether they were damaged.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_data_checksum(const struct TpdfFdfData *fdf_data, int *out);
+
+// `form_data::FdfData::is_encrypted`.
+//
+// Whether these are the bytes of an FDF file that is encrypted within another (12.7.7.3.1
+// Table 244), which `FdfData::read_with_password` opens.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_data_is_encrypted(const struct TpdfFdfData *fdf_data, int *out);
+
+// `form_data::FdfData::new`.
+//
+// These bytes.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_data_new(const uint8_t *data, size_t data_len, struct TpdfFdfData **out);
+
+// `form_data::FdfData::read`.
+//
+// The bytes, as they are: of a file that is encrypted, what
+// `FdfData::read_with_password` decrypts.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_data_read(const struct TpdfFdfData *fdf_data, struct TpdfBuffer **out);
+
+// `form_data::FdfData::read_with_password`.
+//
+// The bytes of the FDF file that this is, decrypted with `password` where they
+// are encrypted, and as `FdfData::read` has them where not.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_data_read_with_password(const struct TpdfFdfData *fdf_data,
+                                                 const char *password,
+                                                 struct TpdfBuffer **out);
+
+// `form_data::FdfField::new`.
+//
+// The field `name`, of which nothing is said yet.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_field_new(const char *name, TpdfFdfField **out);
+
+// `form_data::FdfFile::apply`.
+//
+// Puts what this file says into the document that `editor` has: all of the values and the
+// pages or, where a field refuses the value there is for it, nothing at all.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_file_apply(const TpdfFdfFile *fdf_file,
+                                    struct TpdfEditor *editor,
+                                    TpdfAppliedFdf **out);
+
+// `form_data::FdfFile::apply_with`.
+//
+// `FdfFile::apply`, with `files` to ask for the other files that its named pages are in
+// and that it has not within: each by the path or the URL that this file has for it, from
+// where `files` has this one lie, and once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_file_apply_with(const TpdfFdfFile *fdf_file,
+                                         struct TpdfEditor *editor,
+                                         struct TpdfHostResources *files,
+                                         TpdfAppliedFdf **out);
+
+// `form_data::FdfFile::is_for`.
+//
+// Whether `document` is the one that this file is for, by the identifiers that both have
+// (14.4): of the two strings of one the first stays as long as there is the document, and
+// the second is another each time it is saved.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_file_is_for(const TpdfFdfFile *fdf_file,
+                                     const struct TpdfDocument *document,
+                                     int *out);
+
+// `form_data::FdfFile::read`.
+//
+// Reads an FDF file, all that `FdfFile` has a place for.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_file_read(const uint8_t *bytes, size_t bytes_len, TpdfFdfFile **out);
+
+// `form_data::FdfFile::read_with_password`.
+//
+// Reads an FDF file that is encrypted as a document is, by the `/Encrypt` entry of its
+// trailer (7.6), with the user's or the owner's `password`. One that opens without a
+// password is read whatever this is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_file_read_with_password(const uint8_t *bytes,
+                                                 size_t bytes_len,
+                                                 const char *password,
+                                                 TpdfFdfFile **out);
+
+// `form_data::FdfFile::remove_actions`.
+//
+// Takes out what would have the document do something: the actions of the fields, those of
+// its pages among them, the ones of the annotations as
+// `AnnotationData::remove_actions` does, and every script.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_file_remove_actions(const TpdfFdfFile *fdf_file, TpdfFdfFile **out);
+
+// `form_data::FdfFile::to_fdf`.
+//
+// Writes this as an FDF file (12.7.7): the values as `FormData::to_fdf` writes them,
+// and beside them all that this file says.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_file_to_fdf(const TpdfFdfFile *fdf_file, struct TpdfBuffer **out);
+
+// `form_data::FdfNamedFile::new`.
+//
+// The file at the path `name`, which is not within.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_named_file_new(const char *name, TpdfFdfNamedFile **out);
+
+// `form_data::FdfNamedFile::with_data`.
+//
+// The same with the file itself, `data`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_named_file_with_data(const TpdfFdfNamedFile *fdf_named_file,
+                                              const uint8_t *data,
+                                              size_t data_len,
+                                              TpdfFdfNamedFile **out);
+
+// `form_data::FdfNamedPage::new`.
+//
+// The page that is called `name` in the document that the file is for.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_named_page_new(const uint8_t *name,
+                                        size_t name_len,
+                                        TpdfFdfNamedPage **out);
+
+// `form_data::FdfObject::actions`.
+//
+// Where it is an action, that and what is done after it, in their order (12.6.2).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_object_actions(const struct TpdfFdfObject *fdf_object, TpdfValue **out);
+
+// `form_data::FdfObject::new`.
+//
+// `value`, one of `document`: an action dictionary, or a reference to that or to a form
+// XObject.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_object_new(const struct TpdfDocument *document,
+                                    const TpdfPdfObject *value,
+                                    struct TpdfFdfObject **out);
+
+// `form_data::FdfObject::shared_document`.
+//
+// The same document, for a caller that keeps it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_object_shared_document(const struct TpdfFdfObject *fdf_object,
+                                                struct TpdfCosDocument **out);
+
+// `form_data::FdfObject::value`.
+//
+// The value.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_object_value_value(const struct TpdfFdfObject *fdf_object,
+                                            TpdfPdfObject **out);
+
+// `form_data::FdfPage::new`.
+//
+// A page of these templates.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_page_new(const TpdfValue *templates, TpdfFdfPage **out);
+
+// `form_data::FdfTemplate::new`.
+//
+// `page`, whose fields have a name of their own and are as they are on it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fdf_template_new(const TpdfFdfNamedPage *page, TpdfFdfTemplate **out);
+
+// `form_data::FormData::from_fields`.
+//
+// The data a document's fields hold, in the tree's order: every
+// terminal field with a name, its value as the field-tree reader reads
+// it, and of a choice field what the options that are selected are
+// exported as (12.7.4.4 Table 231).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_data_value_from_fields(const TpdfValue *fields, TpdfFormDataValue **out);
+
+// `form_data::apply`.
+//
+// Imports form data into an editor: every field with a value, all of them
+// or none of them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_data_apply(struct TpdfEditor *editor,
+                                     const TpdfFormDataValue *data,
+                                     TpdfValue **out);
+
+// `form_data::read_fdf`.
+//
+// Reads an FDF file (12.7.7).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_data_read_fdf_value(const uint8_t *bytes,
+                                              size_t bytes_len,
+                                              TpdfFormDataValue **out);
+
+// `form_data::read_xfdf`.
+//
+// Reads an XFDF file: the core named in the module comment.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_data_read_xfdf_value(const uint8_t *bytes,
+                                               size_t bytes_len,
+                                               TpdfFormDataValue **out);
+
+// `form_detect::DetectedField::new`.
+//
+// A place a caller says is to be filled in, upright and with no label: for
+// a field that `create_fields` is to make where nothing was found.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_detected_field_new(const TpdfDetectedKind *kind,
+                                        const TpdfValue *rect,
+                                        const char *name,
+                                        TpdfDetectedField **out);
+
+// `form_detect::create_fields`.
+//
+// Makes a form field of each of `fields`, places that
+// `Page::detected_fields` found on page `page` of the document
+// that `editor` edits, or none of them, and says what each was made as, in their order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_detect_create_fields(struct TpdfEditor *editor,
+                                               uint32_t page,
+                                               const TpdfValue *fields,
+                                               TpdfValue **out);
+
+// `field_flags::COMB`.
+//
+// Of a text field with a greatest length: its box is divided into as many cells, and each
+// character has one. Not with `MULTILINE`, `PASSWORD` or `FILE_SELECT`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+int64_t tpdf_field_flags_comb(void);
+
+// `field_flags::COMBO`.
+//
+// A choice field that is a combo box.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+int64_t tpdf_field_flags_combo(void);
+
+// `field_flags::COMMIT_ON_SELECTION`.
+//
+// Of a choice field: a value is taken as soon as it is chosen, not when the field is left.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+int64_t tpdf_field_flags_commit_on_selection(void);
+
+// `field_flags::DO_NOT_SCROLL`.
+//
+// Of a text field: it takes no more text than its box shows.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+int64_t tpdf_field_flags_do_not_scroll(void);
+
+// `field_flags::DO_NOT_SPELL_CHECK`.
+//
+// Of a text field, or a combo box whose text is typed: its text is not spell-checked.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+int64_t tpdf_field_flags_do_not_spell_check(void);
+
+// `field_flags::EDIT`.
+//
+// A combo box whose text is typed as well as chosen.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+int64_t tpdf_field_flags_edit(void);
+
+// `field_flags::FILE_SELECT`.
+//
+// Of a text field: its text is the path of a file, and the file is what is submitted.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+int64_t tpdf_field_flags_file_select(void);
+
+// `field_flags::MULTILINE`.
+//
+// Of a text field: its text is of any number of lines.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+int64_t tpdf_field_flags_multiline(void);
+
+// `field_flags::MULTI_SELECT`.
+//
+// Of a list box: any number of its options are selected, not one at most.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+int64_t tpdf_field_flags_multi_select(void);
+
+// `field_flags::NO_EXPORT`.
+//
+// The field is not submitted.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+int64_t tpdf_field_flags_no_export(void);
+
+// `field_flags::NO_TOGGLE_TO_OFF`.
+//
+// Of a radio group: the button that is on is turned off only by turning on another.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+int64_t tpdf_field_flags_no_toggle_to_off(void);
+
+// `field_flags::PASSWORD`.
+//
+// Of a text field: its text is a password, which is shown as as many asterisks. 12.7.4.3
+// would not have a password kept in a file, so a value is written only where one is given.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+int64_t tpdf_field_flags_password(void);
+
+// `field_flags::PUSH_BUTTON`.
+//
+// A button that is a push button.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+int64_t tpdf_field_flags_push_button(void);
+
+// `field_flags::RADIO`.
+//
+// A button that is one of a radio group.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+int64_t tpdf_field_flags_radio(void);
+
+// `field_flags::RADIOS_IN_UNISON`.
+//
+// Of a radio group: buttons that turn on the same state are on together.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+int64_t tpdf_field_flags_radios_in_unison(void);
+
+// `field_flags::READ_ONLY`.
+//
+// A user does not change the value.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+int64_t tpdf_field_flags_read_only(void);
+
+// `field_flags::REQUIRED`.
+//
+// There is a value by the time the form is submitted.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+int64_t tpdf_field_flags_required(void);
+
+// `field_flags::RICH_TEXT`.
+//
+// Of a text field: its text is rich, as its `/RV` has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+int64_t tpdf_field_flags_rich_text(void);
+
+// `field_flags::SORT`.
+//
+// Of a choice field: whoever writes its options has them in alphabetical order. They are
+// shown in the order they are written in, whether or not this is set.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+int64_t tpdf_field_flags_sort(void);
+
+// `form_data::MAX_FORM_DATA_BYTES`.
+//
+// How many bytes reading one FDF or XFDF file may hand back.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_form_data_max_form_data_bytes(void);
+
+// `form_data::XFDF_NAMESPACE`.
+//
+// The XFDF namespace, which an `<xfdf>` element normally declares.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_form_data_xfdf_namespace(size_t *len);
+
 // Releases a `Path`. Null is fine.
 //
 // # Safety
@@ -13503,6 +19518,2541 @@ enum TpdfStatus tpdf_stroke_of_width(double width, TpdfStroke **out);
 //
 // As [`crate::projected`] says of every call in it.
 double tpdf_quarter_arc(void);
+
+// Releases a `HostResources`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_host_resources_free(struct TpdfHostResources *host_resources);
+
+// The `HostResources` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_host_resources_take(const TpdfValue *value,
+                                         uint32_t place,
+                                         struct TpdfHostResources **out);
+
+// A value that is a `HostResources`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_host_resources_value(const struct TpdfHostResources *host_resources,
+                                          TpdfValue **out);
+
+// Releases a `ResourceProvider`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_resource_provider_free(struct TpdfResourceProvider *resource_provider);
+
+// The `ResourceProvider` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_resource_provider_take(const TpdfValue *value,
+                                            uint32_t place,
+                                            struct TpdfResourceProvider **out);
+
+// A value that is a `ResourceProvider`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_resource_provider_value(const struct TpdfResourceProvider *resource_provider,
+                                             TpdfValue **out);
+
+// Releases a `layout_api::Block`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_block_free(struct TpdfBlock *block);
+
+// The `layout_api::Block` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_block_take(const TpdfValue *value, uint32_t place, struct TpdfBlock **out);
+
+// A value that is a `layout_api::Block`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_block_value(const struct TpdfBlock *block, TpdfValue **out);
+
+// Releases a `layout_api::Cell`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_cell_free(struct TpdfCell *cell);
+
+// The `layout_api::Cell` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cell_take(const TpdfValue *value, uint32_t place, struct TpdfCell **out);
+
+// A value that is a `layout_api::Cell`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cell_value(const struct TpdfCell *cell, TpdfValue **out);
+
+// Releases a `layout_api::Column`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_column_free(struct TpdfColumn *column);
+
+// The `layout_api::Column` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_column_take(const TpdfValue *value, uint32_t place, struct TpdfColumn **out);
+
+// A value that is a `layout_api::Column`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_column_value(const struct TpdfColumn *column, TpdfValue **out);
+
+// Releases a `layout_api::Division`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_division_free(struct TpdfDivision *division);
+
+// Releases a `layout_api::Font`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_font_free(struct TpdfFont *font);
+
+// Releases a `layout_api::HeldTableStream`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_held_table_stream_free(struct TpdfHeldTableStream *held_table_stream);
+
+// Releases a `layout_api::Image`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_layout_image_free(struct TpdfLayoutImage *layout_image);
+
+// Releases a `layout_api::Inline`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_layout_inline_free(struct TpdfLayoutInline *layout_inline);
+
+// The `layout_api::Inline` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_inline_take(const TpdfValue *value,
+                                        uint32_t place,
+                                        struct TpdfLayoutInline **out);
+
+// A value that is a `layout_api::Inline`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_inline_value(const struct TpdfLayoutInline *layout_inline,
+                                         TpdfValue **out);
+
+// Releases a `layout_api::Item`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_layout_item_free(struct TpdfLayoutItem *layout_item);
+
+// The `layout_api::Item` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_item_take(const TpdfValue *value,
+                                      uint32_t place,
+                                      struct TpdfLayoutItem **out);
+
+// A value that is a `layout_api::Item`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_item_value(const struct TpdfLayoutItem *layout_item, TpdfValue **out);
+
+// Releases a `layout_api::Layout`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_layout_free(struct TpdfLayout *layout);
+
+// Releases a `layout_api::List`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_list_free(struct TpdfList *list);
+
+// Releases a `layout_api::Paragraph`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_layout_paragraph_free(struct TpdfLayoutParagraph *layout_paragraph);
+
+// Releases a `layout_api::Row`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_row_free(struct TpdfRow *row);
+
+// The `layout_api::Row` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_row_take(const TpdfValue *value, uint32_t place, struct TpdfRow **out);
+
+// A value that is a `layout_api::Row`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_row_value(const struct TpdfRow *row, TpdfValue **out);
+
+// Releases a `layout_api::RowGroup`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_row_group_free(struct TpdfRowGroup *row_group);
+
+// Releases a `layout_api::Span`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_span_free(struct TpdfSpan *span);
+
+// Releases a `layout_api::Style`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_style_free(struct TpdfStyle *style);
+
+// Releases a `layout_api::Table`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_table_free(struct TpdfTable *table);
+
+// `DocumentEditor::check_internalise`.
+//
+// Whether `DocumentEditor::internalise_stream` writes the stream `r`, which a
+// caller asks before it asks anyone for the file.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_check_internalise(const struct TpdfEditor *editor, const TpdfObjRef *r);
+
+// `DocumentEditor::external_specification`.
+//
+// The file specification of the file that has the bytes of the stream `r`, as
+// its `/F` states it; `None` where `r` is no stream, or one with bytes of its
+// own.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_external_specification(const struct TpdfEditor *editor,
+                                                   const TpdfObjRef *r,
+                                                   TpdfPdfObject **out);
+
+// `DocumentEditor::external_streams`.
+//
+// The streams whose bytes are in other files, by number: with `reached`, those
+// something reaches from the trailer, which are what a save that collects
+// garbage writes, and otherwise every one there is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_external_streams(const struct TpdfEditor *editor,
+                                             int reached,
+                                             TpdfValue **out);
+
+// `DocumentEditor::internalise_stream`.
+//
+// Writes the stream `r` with `data` for its bytes: those of the file its `/F`
+// names, as that file has them, still coded as its `/FFilter` says.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_internalise_stream(struct TpdfEditor *editor,
+                                               const TpdfObjRef *r,
+                                               const uint8_t *data,
+                                               size_t data_len);
+
+// `HostResources::at`.
+//
+// What `provider` answers for a document that lies at `address`, as
+// `crate::OpenOptions::address` says; `None` where `address` is no
+// address.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_host_resources_at(const struct TpdfResourceProvider *provider,
+                                       const char *address,
+                                       struct TpdfHostResources **out);
+
+// `HostResources::new`.
+//
+// What `provider` answers for a document that lies at the root it serves.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_host_resources_new(const struct TpdfResourceProvider *provider,
+                                        struct TpdfHostResources **out);
+
+// `HostResources::refusals`.
+//
+// Each resource the host answered with that was not taken, and the first
+// that was not asked for, in the order they were named.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_host_resources_refusals(const struct TpdfHostResources *host_resources,
+                                             TpdfValue **out);
+
+// `HostResources::tally`.
+//
+// What came of the names asked for so far.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_host_resources_tally(const struct TpdfHostResources *host_resources,
+                                          TpdfHostTally **out);
+
+// `ResourceName::as_str`.
+//
+// The name as text: the path or the URL.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_resource_name_as_str(const TpdfResourceName *resource_name,
+                                          char **out,
+                                          size_t *out_len);
+
+// `ResourceProvider::of`.
+//
+// One that answers as the function does, which is kept until nothing that was
+// handed this is left and may be called from any thread until then. What it
+// throws reaches no caller: it has answered nothing.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_resource_provider_of(TpdfValue *(*resource)(void *ctx, const TpdfValue *args),
+                                          void *resource_ctx,
+                                          void (*resource_free)(void *ctx),
+                                          struct TpdfResourceProvider **out);
+
+// `epub::ocf::Ocf::host`.
+//
+// What answers for the book's remote resources, if anything does.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ocf_host(const struct TpdfOcf *ocf, struct TpdfHostResources **out);
+
+// `epub::ocf::Ocf::with_host`.
+//
+// The same container, with `host` answering for what its documents name
+// outside it: the remote resources of EPUB 3.3 §3.6, by their URLs.
+// Nothing the container could hold is ever asked of it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ocf_with_host(struct TpdfOcf *ocf,
+                                   const struct TpdfHostResources *host,
+                                   struct TpdfOcf **out);
+
+// `epub::route_with`.
+//
+// `route`, with `host` answering for the book's remote resources
+// (`ocf::Ocf::with_host`) where there is one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_route_with(const struct TpdfZipArchive *archive,
+                                     const TpdfEpubLimits *limits,
+                                     const TpdfBookLayout *layout,
+                                     const struct TpdfHostResources *host,
+                                     TpdfEpubRouting **out);
+
+// `layout_api::Block::as_cell`.
+//
+// The same as a `Cell`, wherever one is taken.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_block_as_cell(const struct TpdfBlock *block, struct TpdfCell **out);
+
+// `layout_api::Block::as_item`.
+//
+// The same as a `LayoutItem`, wherever one is taken.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_block_as_item(const struct TpdfBlock *block, struct TpdfLayoutItem **out);
+
+// `layout_api::Block::of`.
+//
+// A text, as itself.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_block_of(const char *text, struct TpdfBlock **out);
+
+// `layout_api::Break::as_block`.
+//
+// The same as a `Block`, wherever one is taken.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_break_as_block(int break_, struct TpdfBlock **out);
+
+// `layout_api::Cell::add`.
+//
+// The same with `more` after what is in it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cell_add(const struct TpdfCell *cell,
+                              const struct TpdfBlock *more,
+                              struct TpdfCell **out);
+
+// `layout_api::Cell::add_all`.
+//
+// The same with each of `more` after what is in it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cell_add_all(const struct TpdfCell *cell,
+                                  const TpdfValue *more,
+                                  struct TpdfCell **out);
+
+// `layout_api::Cell::class`.
+//
+// A class that it is of, with those it is of already: a style sheet has
+// rules for all of a class as `.` and its name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cell_class(const struct TpdfCell *cell,
+                                const char *class_,
+                                struct TpdfCell **out);
+
+// `layout_api::Cell::heading`.
+//
+// The same as the cell that says what its row is, set as a header of HTML is. A cell
+// of a `Table::header` row that is not told so says what its column is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cell_heading(const struct TpdfCell *cell, struct TpdfCell **out);
+
+// `layout_api::Cell::id`.
+//
+// The name that this one has and no other: a `Span::link` to `#` and the
+// name goes to it, a style sheet has rules for it as `#` and the name, and
+// `LaidHtml::elements` tells where it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cell_id(const struct TpdfCell *cell, const char *id, struct TpdfCell **out);
+
+// `layout_api::Cell::language`.
+//
+// The language that it is in, where that is not the one of what it is in: a
+// BCP 47 tag such as `de-CH`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cell_language(const struct TpdfCell *cell,
+                                   const char *tag,
+                                   struct TpdfCell **out);
+
+// `layout_api::Cell::new`.
+//
+// A cell.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cell_new(const struct TpdfBlock *content, struct TpdfCell **out);
+
+// `layout_api::Cell::span`.
+//
+// The same over so many columns, up to 1000, and so many rows of its group: over all
+// of them that are left at 0.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cell_span(const struct TpdfCell *cell,
+                               uint32_t columns,
+                               uint32_t rows,
+                               struct TpdfCell **out);
+
+// `layout_api::Cell::style`.
+//
+// How it looks: what `style` declares, over what it has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cell_style(const struct TpdfCell *cell,
+                                const struct TpdfStyle *style,
+                                struct TpdfCell **out);
+
+// `layout_api::Column::class`.
+//
+// A class that it is of, with those it is of already: a style sheet has
+// rules for all of a class as `.` and its name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_column_class(const struct TpdfColumn *column,
+                                  const char *class_,
+                                  struct TpdfColumn **out);
+
+// `layout_api::Column::id`.
+//
+// The name that this one has and no other: a `Span::link` to `#` and the
+// name goes to it, a style sheet has rules for it as `#` and the name, and
+// `LaidHtml::elements` tells where it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_column_id(const struct TpdfColumn *column,
+                               const char *id,
+                               struct TpdfColumn **out);
+
+// `layout_api::Column::language`.
+//
+// The language that it is in, where that is not the one of what it is in: a
+// BCP 47 tag such as `de-CH`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_column_language(const struct TpdfColumn *column,
+                                     const char *tag,
+                                     struct TpdfColumn **out);
+
+// `layout_api::Column::new`.
+//
+// One that is as wide as its cells need.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_column_new(struct TpdfColumn **out);
+
+// `layout_api::Column::of`.
+//
+// One that is so wide, or as much wider as something in it is that cannot be broken.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_column_of(const TpdfLength *width, struct TpdfColumn **out);
+
+// `layout_api::Column::style`.
+//
+// How it looks: what `style` declares, over what it has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_column_style(const struct TpdfColumn *column,
+                                  const struct TpdfStyle *style,
+                                  struct TpdfColumn **out);
+
+// `layout_api::Column::times`.
+//
+// The same for `columns` of them side by side, up to 1000.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_column_times(const struct TpdfColumn *column,
+                                  uint32_t columns,
+                                  struct TpdfColumn **out);
+
+// `layout_api::Division::as_block`.
+//
+// The same as a `Block`, wherever one is taken.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_division_as_block(const struct TpdfDivision *division, struct TpdfBlock **out);
+
+// `layout_api::Division::add`.
+//
+// The same with `more` after what is in it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_division_add(const struct TpdfDivision *division,
+                                  const struct TpdfBlock *more,
+                                  struct TpdfDivision **out);
+
+// `layout_api::Division::add_all`.
+//
+// The same with each of `more` after what is in it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_division_add_all(const struct TpdfDivision *division,
+                                      const TpdfValue *more,
+                                      struct TpdfDivision **out);
+
+// `layout_api::Division::class`.
+//
+// A class that it is of, with those it is of already: a style sheet has
+// rules for all of a class as `.` and its name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_division_class(const struct TpdfDivision *division,
+                                    const char *class_,
+                                    struct TpdfDivision **out);
+
+// `layout_api::Division::id`.
+//
+// The name that this one has and no other: a `Span::link` to `#` and the
+// name goes to it, a style sheet has rules for it as `#` and the name, and
+// `LaidHtml::elements` tells where it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_division_id(const struct TpdfDivision *division,
+                                 const char *id,
+                                 struct TpdfDivision **out);
+
+// `layout_api::Division::language`.
+//
+// The language that it is in, where that is not the one of what it is in: a
+// BCP 47 tag such as `de-CH`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_division_language(const struct TpdfDivision *division,
+                                       const char *tag,
+                                       struct TpdfDivision **out);
+
+// `layout_api::Division::new`.
+//
+// One with nothing in it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_division_new(struct TpdfDivision **out);
+
+// `layout_api::Division::style`.
+//
+// How it looks: what `style` declares, over what it has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_division_style(const struct TpdfDivision *division,
+                                    const struct TpdfStyle *style,
+                                    struct TpdfDivision **out);
+
+// `layout_api::Edges::all`.
+//
+// The same on every side.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_edges_all(const TpdfLength *length, TpdfEdges **out);
+
+// `layout_api::Edges::sides`.
+//
+// One above and below, and another to the left and the right.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_edges_sides(const TpdfLength *vertical,
+                                 const TpdfLength *horizontal,
+                                 TpdfEdges **out);
+
+// `layout_api::Font::bold`.
+//
+// The same as the family's bold face.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_font_bold(const struct TpdfFont *font, struct TpdfFont **out);
+
+// `layout_api::Font::italic`.
+//
+// The same as an italic face of the family.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_font_italic(const struct TpdfFont *font, struct TpdfFont **out);
+
+// `layout_api::Font::new`.
+//
+// The regular face of the family that text names `family`: a TrueType or OpenType
+// font, by itself or in a WOFF or WOFF2 file.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_font_new(const char *family,
+                              const uint8_t *program,
+                              size_t program_len,
+                              struct TpdfFont **out);
+
+// `layout_api::Font::weights`.
+//
+// The same as the family's face for text of these weights (`Style::weight`): a
+// range of them for a variable font.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_font_weights(const struct TpdfFont *font,
+                                  const TpdfValue *weights,
+                                  struct TpdfFont **out);
+
+// `layout_api::HeldTableStream::begin`.
+//
+// Begins a table, as `Layout::stream_table` does. One that is not finished is broken
+// off, as a `TableStream` that is dropped is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_held_table_stream_begin(struct TpdfHeldTableStream *held_table_stream,
+                                             const struct TpdfLayout *layout,
+                                             const struct TpdfTable *table,
+                                             const TpdfPageBox *page);
+
+// `layout_api::HeldTableStream::begin_group`.
+//
+// `TableStream::begin_group`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_held_table_stream_begin_group(struct TpdfHeldTableStream *held_table_stream,
+                                                   const struct TpdfRowGroup *group);
+
+// `layout_api::HeldTableStream::below`.
+//
+// `TableStream::below`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_held_table_stream_below(struct TpdfHeldTableStream *held_table_stream,
+                                             const struct TpdfBlock *more);
+
+// `layout_api::HeldTableStream::end_group`.
+//
+// `TableStream::end_group`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_held_table_stream_end_group(struct TpdfHeldTableStream *held_table_stream);
+
+// `layout_api::HeldTableStream::finish`.
+//
+// `TableStream::finish`. Another table may be begun after it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_held_table_stream_finish(struct TpdfHeldTableStream *held_table_stream,
+                                              struct TpdfHtmlReport **out);
+
+// `layout_api::HeldTableStream::group`.
+//
+// `TableStream::group`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_held_table_stream_group(struct TpdfHeldTableStream *held_table_stream,
+                                             const struct TpdfRowGroup *group);
+
+// `layout_api::HeldTableStream::into_builder`.
+//
+// The builder, with the pages that are written: all of a table that is finished, and of
+// one that is not those that are full.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_held_table_stream_into_builder(struct TpdfHeldTableStream *held_table_stream,
+                                                    struct TpdfBuilder **out);
+
+// `layout_api::HeldTableStream::new`.
+//
+// One that writes to `builder`, which may have pages already.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_held_table_stream_new(struct TpdfBuilder *builder,
+                                           struct TpdfHeldTableStream **out);
+
+// `layout_api::HeldTableStream::row`.
+//
+// `TableStream::row`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_held_table_stream_row(struct TpdfHeldTableStream *held_table_stream,
+                                           const struct TpdfRow *row);
+
+// `layout_api::HeldTableStream::rows`.
+//
+// `TableStream::rows`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_held_table_stream_rows(struct TpdfHeldTableStream *held_table_stream,
+                                            const TpdfValue *rows);
+
+// `layout_api::HeldTableStream::with_resources`.
+//
+// The same, with `resources` answering as in `Layout::stream_table_with`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_held_table_stream_with_resources(struct TpdfHeldTableStream *held_table_stream,
+                                                      const struct TpdfHostResources *resources,
+                                                      struct TpdfHeldTableStream **out);
+
+// `layout_api::Image::as_block`.
+//
+// The same as a `Block`, wherever one is taken.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_image_as_block(const struct TpdfLayoutImage *layout_image,
+                                           struct TpdfBlock **out);
+
+// `layout_api::Image::as_inline`.
+//
+// The same as a `LayoutInline`, wherever one is taken.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_image_as_inline(const struct TpdfLayoutImage *layout_image,
+                                            struct TpdfLayoutInline **out);
+
+// `layout_api::Image::alt`.
+//
+// What it shows, in words, for who cannot see it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_image_alt(const struct TpdfLayoutImage *layout_image,
+                                      const char *text,
+                                      struct TpdfLayoutImage **out);
+
+// `layout_api::Image::class`.
+//
+// A class that it is of, with those it is of already: a style sheet has
+// rules for all of a class as `.` and its name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_image_class(const struct TpdfLayoutImage *layout_image,
+                                        const char *class_,
+                                        struct TpdfLayoutImage **out);
+
+// `layout_api::Image::decorative`.
+//
+// The same as an ornament, which is not part of what the document says.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_image_decorative(const struct TpdfLayoutImage *layout_image,
+                                             struct TpdfLayoutImage **out);
+
+// `layout_api::Image::id`.
+//
+// The name that this one has and no other: a `Span::link` to `#` and the
+// name goes to it, a style sheet has rules for it as `#` and the name, and
+// `LaidHtml::elements` tells where it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_image_id(const struct TpdfLayoutImage *layout_image,
+                                     const char *id,
+                                     struct TpdfLayoutImage **out);
+
+// `layout_api::Image::language`.
+//
+// The language that it is in, where that is not the one of what it is in: a
+// BCP 47 tag such as `de-CH`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_image_language(const struct TpdfLayoutImage *layout_image,
+                                           const char *tag,
+                                           struct TpdfLayoutImage **out);
+
+// `layout_api::Image::new`.
+//
+// The picture that a JPEG, PNG, GIF or WebP file is. One that is shown many times
+// is in the document once, however many of these it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_image_new(const uint8_t *file,
+                                      size_t file_len,
+                                      struct TpdfLayoutImage **out);
+
+// `layout_api::Image::style`.
+//
+// How it looks: what `style` declares, over what it has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_image_style(const struct TpdfLayoutImage *layout_image,
+                                        const struct TpdfStyle *style,
+                                        struct TpdfLayoutImage **out);
+
+// `layout_api::Inline::as_block`.
+//
+// The same as a `Block`, wherever one is taken.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_inline_as_block(const struct TpdfLayoutInline *layout_inline,
+                                            struct TpdfBlock **out);
+
+// `layout_api::Inline::of`.
+//
+// A text, as itself.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_inline_of(const char *text, struct TpdfLayoutInline **out);
+
+// `layout_api::Inline::line_break`.
+//
+// The end of a line, where the text goes on in the next.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_inline_line_break(struct TpdfLayoutInline **out);
+
+// `layout_api::Item::add`.
+//
+// The same with `more` after what is in it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_item_add(const struct TpdfLayoutItem *layout_item,
+                                     const struct TpdfBlock *more,
+                                     struct TpdfLayoutItem **out);
+
+// `layout_api::Item::add_all`.
+//
+// The same with each of `more` after what is in it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_item_add_all(const struct TpdfLayoutItem *layout_item,
+                                         const TpdfValue *more,
+                                         struct TpdfLayoutItem **out);
+
+// `layout_api::Item::class`.
+//
+// A class that it is of, with those it is of already: a style sheet has
+// rules for all of a class as `.` and its name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_item_class(const struct TpdfLayoutItem *layout_item,
+                                       const char *class_,
+                                       struct TpdfLayoutItem **out);
+
+// `layout_api::Item::id`.
+//
+// The name that this one has and no other: a `Span::link` to `#` and the
+// name goes to it, a style sheet has rules for it as `#` and the name, and
+// `LaidHtml::elements` tells where it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_item_id(const struct TpdfLayoutItem *layout_item,
+                                    const char *id,
+                                    struct TpdfLayoutItem **out);
+
+// `layout_api::Item::language`.
+//
+// The language that it is in, where that is not the one of what it is in: a
+// BCP 47 tag such as `de-CH`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_item_language(const struct TpdfLayoutItem *layout_item,
+                                          const char *tag,
+                                          struct TpdfLayoutItem **out);
+
+// `layout_api::Item::new`.
+//
+// An item.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_item_new(const struct TpdfBlock *content, struct TpdfLayoutItem **out);
+
+// `layout_api::Item::style`.
+//
+// How it looks: what `style` declares, over what it has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_item_style(const struct TpdfLayoutItem *layout_item,
+                                       const struct TpdfStyle *style,
+                                       struct TpdfLayoutItem **out);
+
+// `layout_api::Item::value`.
+//
+// The same as the item of that number, from which those after it go on.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_item_value_value(const struct TpdfLayoutItem *layout_item,
+                                             int32_t number,
+                                             struct TpdfLayoutItem **out);
+
+// `layout_api::Layout::add`.
+//
+// The same with `more` after what is in it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_add(const struct TpdfLayout *layout,
+                                const struct TpdfBlock *more,
+                                struct TpdfLayout **out);
+
+// `layout_api::Layout::add_all`.
+//
+// The same with each of `more` after what is in it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_add_all(const struct TpdfLayout *layout,
+                                    const TpdfValue *more,
+                                    struct TpdfLayout **out);
+
+// `layout_api::Layout::font`.
+//
+// Adds a face that text may be set in.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_font(const struct TpdfLayout *layout,
+                                 const struct TpdfFont *font,
+                                 struct TpdfLayout **out);
+
+// `layout_api::Layout::in_box`.
+//
+// Lays it out in a box on a page that is there, as `HtmlBox::lay_out` does with
+// markup: made smaller to fit, where the box allows that, and put on the pages by
+// `LaidHtml::place`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_in_box(const struct TpdfLayout *layout,
+                                   const TpdfHtmlBox *place,
+                                   struct TpdfLaidHtml **out);
+
+// `layout_api::Layout::in_box_with`.
+//
+// `Layout::in_box`, with `resources` answering as in `Layout::pages_with`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_in_box_with(const struct TpdfLayout *layout,
+                                        const TpdfHtmlBox *place,
+                                        struct TpdfHostResources *resources,
+                                        struct TpdfLaidHtml **out);
+
+// `layout_api::Layout::language`.
+//
+// The language that it is in: a BCP 47 tag such as `en` or `de-CH`. Who has it read
+// aloud needs it, and so do the rules by which its words are broken.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_language(const struct TpdfLayout *layout,
+                                     const char *tag,
+                                     struct TpdfLayout **out);
+
+// `layout_api::Layout::new`.
+//
+// One with nothing in it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_new(struct TpdfLayout **out);
+
+// `layout_api::Layout::pages`.
+//
+// Lays it out into the pages of a new document, which begin at the margin of
+// `page`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_pages(const struct TpdfLayout *layout,
+                                  const TpdfPageBox *page,
+                                  TpdfValue **out);
+
+// `layout_api::Layout::pages_with`.
+//
+// `Layout::pages`, with `resources` answering for every URL of the styles that is
+// not a `data:` one, as `FromHtml::from_html_with`
+// says.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_pages_with(const struct TpdfLayout *layout,
+                                       const TpdfPageBox *page,
+                                       struct TpdfHostResources *resources,
+                                       TpdfValue **out);
+
+// `layout_api::Layout::style`.
+//
+// How all of it looks where nothing in it says otherwise: what `style` declares,
+// over what it has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_style(const struct TpdfLayout *layout,
+                                  const struct TpdfStyle *style,
+                                  struct TpdfLayout **out);
+
+// `layout_api::Layout::stylesheet`.
+//
+// The style sheet that the layout is under, an author's as an HTML document has
+// one: rules by an element's name, its class and its `id`. What the `Style` of an
+// element declares holds over them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_stylesheet(const struct TpdfLayout *layout,
+                                       const char *css,
+                                       struct TpdfLayout **out);
+
+// `layout_api::Layout::title`.
+//
+// What the document is called, which is its `/Title`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_title(const struct TpdfLayout *layout,
+                                  const char *title,
+                                  struct TpdfLayout **out);
+
+// `layout_api::List::as_block`.
+//
+// The same as a `Block`, wherever one is taken.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_list_as_block(const struct TpdfList *list, struct TpdfBlock **out);
+
+// `layout_api::List::bulleted`.
+//
+// One whose items have no order, with a bullet beside each: a round one, and a ring
+// or a square in a list that is in another.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_list_bulleted(struct TpdfList **out);
+
+// `layout_api::List::class`.
+//
+// A class that it is of, with those it is of already: a style sheet has
+// rules for all of a class as `.` and its name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_list_class(const struct TpdfList *list,
+                                const char *class_,
+                                struct TpdfList **out);
+
+// `layout_api::List::id`.
+//
+// The name that this one has and no other: a `Span::link` to `#` and the
+// name goes to it, a style sheet has rules for it as `#` and the name, and
+// `LaidHtml::elements` tells where it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_list_id(const struct TpdfList *list, const char *id, struct TpdfList **out);
+
+// `layout_api::List::item`.
+//
+// The same with `item` after those it has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_list_item(const struct TpdfList *list,
+                               const struct TpdfLayoutItem *item,
+                               struct TpdfList **out);
+
+// `layout_api::List::items`.
+//
+// The same with each of `items` after those it has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_list_items(const struct TpdfList *list,
+                                const TpdfValue *items,
+                                struct TpdfList **out);
+
+// `layout_api::List::language`.
+//
+// The language that it is in, where that is not the one of what it is in: a
+// BCP 47 tag such as `de-CH`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_list_language(const struct TpdfList *list,
+                                   const char *tag,
+                                   struct TpdfList **out);
+
+// `layout_api::List::markers`.
+//
+// The same with other markers.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_list_markers(const struct TpdfList *list, int marker, struct TpdfList **out);
+
+// `layout_api::List::numbered`.
+//
+// One whose items are numbered, from one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_list_numbered(struct TpdfList **out);
+
+// `layout_api::List::numbered_from`.
+//
+// One whose items are numbered from `first`, where it goes on from another.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_list_numbered_from(int32_t first, struct TpdfList **out);
+
+// `layout_api::List::style`.
+//
+// How it looks: what `style` declares, over what it has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_list_style(const struct TpdfList *list,
+                                const struct TpdfStyle *style,
+                                struct TpdfList **out);
+
+// `layout_api::Paragraph::as_block`.
+//
+// The same as a `Block`, wherever one is taken.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_paragraph_as_block(const struct TpdfLayoutParagraph *layout_paragraph,
+                                               struct TpdfBlock **out);
+
+// `layout_api::Paragraph::add`.
+//
+// The same with `more` after what is in it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_paragraph_add(const struct TpdfLayoutParagraph *layout_paragraph,
+                                          const struct TpdfLayoutInline *more,
+                                          struct TpdfLayoutParagraph **out);
+
+// `layout_api::Paragraph::add_all`.
+//
+// The same with each of `more` after what is in it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_paragraph_add_all(const struct TpdfLayoutParagraph *layout_paragraph,
+                                              const TpdfValue *more,
+                                              struct TpdfLayoutParagraph **out);
+
+// `layout_api::Paragraph::class`.
+//
+// A class that it is of, with those it is of already: a style sheet has
+// rules for all of a class as `.` and its name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_paragraph_class(const struct TpdfLayoutParagraph *layout_paragraph,
+                                            const char *class_,
+                                            struct TpdfLayoutParagraph **out);
+
+// `layout_api::Paragraph::heading`.
+//
+// A heading, from the first level, which is the highest, to the sixth: one that is
+// lower is of the sixth.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_paragraph_heading(uint8_t level,
+                                              const struct TpdfLayoutInline *content,
+                                              struct TpdfLayoutParagraph **out);
+
+// `layout_api::Paragraph::id`.
+//
+// The name that this one has and no other: a `Span::link` to `#` and the
+// name goes to it, a style sheet has rules for it as `#` and the name, and
+// `LaidHtml::elements` tells where it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_paragraph_id(const struct TpdfLayoutParagraph *layout_paragraph,
+                                         const char *id,
+                                         struct TpdfLayoutParagraph **out);
+
+// `layout_api::Paragraph::language`.
+//
+// The language that it is in, where that is not the one of what it is in: a
+// BCP 47 tag such as `de-CH`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_paragraph_language(const struct TpdfLayoutParagraph *layout_paragraph,
+                                               const char *tag,
+                                               struct TpdfLayoutParagraph **out);
+
+// `layout_api::Paragraph::new`.
+//
+// A paragraph, with as much room above and below it as a line of it is high.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_paragraph_new(const struct TpdfLayoutInline *content,
+                                          struct TpdfLayoutParagraph **out);
+
+// `layout_api::Paragraph::style`.
+//
+// How it looks: what `style` declares, over what it has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layout_paragraph_style(const struct TpdfLayoutParagraph *layout_paragraph,
+                                            const struct TpdfStyle *style,
+                                            struct TpdfLayoutParagraph **out);
+
+// `layout_api::Row::default`.
+//
+// One as the facade's default has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_row_default(struct TpdfRow **out);
+
+// `layout_api::Row::cell`.
+//
+// The same with `cell` after those it has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_row_cell(const struct TpdfRow *row,
+                              const struct TpdfCell *cell,
+                              struct TpdfRow **out);
+
+// `layout_api::Row::class`.
+//
+// A class that it is of, with those it is of already: a style sheet has
+// rules for all of a class as `.` and its name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_row_class(const struct TpdfRow *row, const char *class_, struct TpdfRow **out);
+
+// `layout_api::Row::id`.
+//
+// The name that this one has and no other: a `Span::link` to `#` and the
+// name goes to it, a style sheet has rules for it as `#` and the name, and
+// `LaidHtml::elements` tells where it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_row_id(const struct TpdfRow *row, const char *id, struct TpdfRow **out);
+
+// `layout_api::Row::language`.
+//
+// The language that it is in, where that is not the one of what it is in: a
+// BCP 47 tag such as `de-CH`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_row_language(const struct TpdfRow *row, const char *tag, struct TpdfRow **out);
+
+// `layout_api::Row::new`.
+//
+// A row of these cells.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_row_new(const TpdfValue *cells, struct TpdfRow **out);
+
+// `layout_api::Row::style`.
+//
+// How it looks: what `style` declares, over what it has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_row_style(const struct TpdfRow *row,
+                               const struct TpdfStyle *style,
+                               struct TpdfRow **out);
+
+// `layout_api::RowGroup::class`.
+//
+// A class that it is of, with those it is of already: a style sheet has
+// rules for all of a class as `.` and its name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_row_group_class(const struct TpdfRowGroup *row_group,
+                                     const char *class_,
+                                     struct TpdfRowGroup **out);
+
+// `layout_api::RowGroup::id`.
+//
+// The name that this one has and no other: a `Span::link` to `#` and the
+// name goes to it, a style sheet has rules for it as `#` and the name, and
+// `LaidHtml::elements` tells where it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_row_group_id(const struct TpdfRowGroup *row_group,
+                                  const char *id,
+                                  struct TpdfRowGroup **out);
+
+// `layout_api::RowGroup::language`.
+//
+// The language that it is in, where that is not the one of what it is in: a
+// BCP 47 tag such as `de-CH`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_row_group_language(const struct TpdfRowGroup *row_group,
+                                        const char *tag,
+                                        struct TpdfRowGroup **out);
+
+// `layout_api::RowGroup::new`.
+//
+// A group of these rows.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_row_group_new(const TpdfValue *rows, struct TpdfRowGroup **out);
+
+// `layout_api::RowGroup::row`.
+//
+// The same with `row` after the rows it has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_row_group_row(const struct TpdfRowGroup *row_group,
+                                   const struct TpdfRow *row,
+                                   struct TpdfRowGroup **out);
+
+// `layout_api::RowGroup::style`.
+//
+// How it looks: what `style` declares, over what it has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_row_group_style(const struct TpdfRowGroup *row_group,
+                                     const struct TpdfStyle *style,
+                                     struct TpdfRowGroup **out);
+
+// `layout_api::Rule::color`.
+//
+// The same line in a colour of its own.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rule_color(const TpdfRule *rule, const TpdfColor *color, TpdfRule **out);
+
+// `layout_api::Rule::of`.
+//
+// A line of so many points made of `line`, in the colour of the text.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rule_of(int line, const TpdfLength *width, TpdfRule **out);
+
+// `layout_api::Rule::solid`.
+//
+// A line with no gaps, in the colour of the text.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rule_solid(const TpdfLength *width, TpdfRule **out);
+
+// `layout_api::Span::as_block`.
+//
+// The same as a `Block`, wherever one is taken.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_span_as_block(const struct TpdfSpan *span, struct TpdfBlock **out);
+
+// `layout_api::Span::as_inline`.
+//
+// The same as a `LayoutInline`, wherever one is taken.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_span_as_inline(const struct TpdfSpan *span, struct TpdfLayoutInline **out);
+
+// `layout_api::Span::add`.
+//
+// The same with `more` after what is in it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_span_add(const struct TpdfSpan *span,
+                              const struct TpdfLayoutInline *more,
+                              struct TpdfSpan **out);
+
+// `layout_api::Span::add_all`.
+//
+// The same with each of `more` after what is in it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_span_add_all(const struct TpdfSpan *span,
+                                  const TpdfValue *more,
+                                  struct TpdfSpan **out);
+
+// `layout_api::Span::class`.
+//
+// A class that it is of, with those it is of already: a style sheet has
+// rules for all of a class as `.` and its name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_span_class(const struct TpdfSpan *span,
+                                const char *class_,
+                                struct TpdfSpan **out);
+
+// `layout_api::Span::id`.
+//
+// The name that this one has and no other: a `Span::link` to `#` and the
+// name goes to it, a style sheet has rules for it as `#` and the name, and
+// `LaidHtml::elements` tells where it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_span_id(const struct TpdfSpan *span, const char *id, struct TpdfSpan **out);
+
+// `layout_api::Span::language`.
+//
+// The language that it is in, where that is not the one of what it is in: a
+// BCP 47 tag such as `de-CH`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_span_language(const struct TpdfSpan *span,
+                                   const char *tag,
+                                   struct TpdfSpan **out);
+
+// `layout_api::Span::link`.
+//
+// The same as a link to `target`: a URI, or `#` and the name of an element of the
+// layout, as its `id` method gives it one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_span_link(const struct TpdfSpan *span,
+                               const char *target,
+                               struct TpdfSpan **out);
+
+// `layout_api::Span::new`.
+//
+// A part of a text.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_span_new(const struct TpdfLayoutInline *content, struct TpdfSpan **out);
+
+// `layout_api::Span::style`.
+//
+// How it looks: what `style` declares, over what it has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_span_style(const struct TpdfSpan *span,
+                                const struct TpdfStyle *style,
+                                struct TpdfSpan **out);
+
+// `layout_api::Style::align`.
+//
+// Which edge the lines are set to.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_align(const struct TpdfStyle *style, int align, struct TpdfStyle **out);
+
+// `layout_api::Style::and`.
+//
+// The declarations of this style, and those of `more` after them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_and(const struct TpdfStyle *style,
+                               const struct TpdfStyle *more,
+                               struct TpdfStyle **out);
+
+// `layout_api::Style::background`.
+//
+// What colour the ground of the box is, its padding with it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_background(const struct TpdfStyle *style,
+                                      const TpdfColor *color,
+                                      struct TpdfStyle **out);
+
+// `layout_api::Style::bold`.
+//
+// The letters bold.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_bold(const struct TpdfStyle *style, struct TpdfStyle **out);
+
+// `layout_api::Style::border`.
+//
+// The border round the box.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_border(const struct TpdfStyle *style,
+                                  const TpdfRule *rule,
+                                  struct TpdfStyle **out);
+
+// `layout_api::Style::border_bottom`.
+//
+// The border below the box.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_border_bottom(const struct TpdfStyle *style,
+                                         const TpdfRule *rule,
+                                         struct TpdfStyle **out);
+
+// `layout_api::Style::border_left`.
+//
+// The border to the left of the box.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_border_left(const struct TpdfStyle *style,
+                                       const TpdfRule *rule,
+                                       struct TpdfStyle **out);
+
+// `layout_api::Style::border_right`.
+//
+// The border to the right of the box.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_border_right(const struct TpdfStyle *style,
+                                        const TpdfRule *rule,
+                                        struct TpdfStyle **out);
+
+// `layout_api::Style::border_top`.
+//
+// The border above the box.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_border_top(const struct TpdfStyle *style,
+                                      const TpdfRule *rule,
+                                      struct TpdfStyle **out);
+
+// `layout_api::Style::break_after`.
+//
+// What comes after the box at the top of a page.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_break_after(const struct TpdfStyle *style, struct TpdfStyle **out);
+
+// `layout_api::Style::break_before`.
+//
+// The box at the top of a page, whatever room is left on the one before.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_break_before(const struct TpdfStyle *style, struct TpdfStyle **out);
+
+// `layout_api::Style::cell_spacing`.
+//
+// How far the cells of a table are from each other and from its edge.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_cell_spacing(const struct TpdfStyle *style,
+                                        const TpdfLength *spacing,
+                                        struct TpdfStyle **out);
+
+// `layout_api::Style::centered`.
+//
+// The box in the middle of what it is in, where it is less wide than that.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_centered(const struct TpdfStyle *style, struct TpdfStyle **out);
+
+// `layout_api::Style::clear`.
+//
+// The box under those that are at a side before it, by `Style::float`, and not beside
+// them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_clear(const struct TpdfStyle *style, struct TpdfStyle **out);
+
+// `layout_api::Style::collapsed_borders`.
+//
+// The borders of a table's cells and its own that meet as one, the widest of them,
+// and nothing between the cells.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_collapsed_borders(const struct TpdfStyle *style, struct TpdfStyle **out);
+
+// `layout_api::Style::color`.
+//
+// What colour the text is, and the borders that name none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_color(const struct TpdfStyle *style,
+                                 const TpdfColor *color,
+                                 struct TpdfStyle **out);
+
+// `layout_api::Style::column_gap`.
+//
+// How far its columns are from each other: one font size, where nothing is said.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_column_gap(const struct TpdfStyle *style,
+                                      const TpdfLength *gap,
+                                      struct TpdfStyle **out);
+
+// `layout_api::Style::column_rule`.
+//
+// A line between its columns, in the middle of the gap.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_column_rule(const struct TpdfStyle *style,
+                                       const TpdfRule *rule,
+                                       struct TpdfStyle **out);
+
+// `layout_api::Style::column_width`.
+//
+// What is in the box in as many columns as there is room for, each as wide as this at
+// the least; and with `Style::columns` in no more than those.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_column_width(const struct TpdfStyle *style,
+                                        const TpdfLength *width,
+                                        struct TpdfStyle **out);
+
+// `layout_api::Style::columns`.
+//
+// What is in the box in so many columns beside each other, from 1. They are as high as
+// each other, or as nearly as their lines have it, and where the box is higher than
+// the page they go on in as many on the next.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_columns(const struct TpdfStyle *style,
+                                   uint16_t columns,
+                                   struct TpdfStyle **out);
+
+// `layout_api::Style::declare`.
+//
+// Declares `property` to be `value`, both as a style sheet has them:
+// `declare("text-transform", "uppercase")`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_declare(const struct TpdfStyle *style,
+                                   const char *property,
+                                   const char *value,
+                                   struct TpdfStyle **out);
+
+// `layout_api::Style::fill_columns`.
+//
+// Its columns one after another, each to its end before the next is begun, where how
+// high the box is is stated: `Style::height`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_fill_columns(const struct TpdfStyle *style, struct TpdfStyle **out);
+
+// `layout_api::Style::float`.
+//
+// The box at one side of what it is in, no wider than it needs where its width is
+// not stated, and what comes after it beside it: the lines of a paragraph, and
+// another such box where there is room for one. What is to be under it, however far
+// down it reaches, is told so by `Style::clear`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_float(const struct TpdfStyle *style, int side, struct TpdfStyle **out);
+
+// `layout_api::Style::font_family`.
+//
+// The fonts that the text is set in, as CSS lists them: a name in quotes, or one
+// of its own such as `serif`, and after a comma the next one, for the characters
+// that the ones before it do not have. `"\"House Sans\", sans-serif"`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_font_family(const struct TpdfStyle *style,
+                                       const char *families,
+                                       struct TpdfStyle **out);
+
+// `layout_api::Style::font_size`.
+//
+// How large the text is, from one line to the next where they are set solid.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_font_size(const struct TpdfStyle *style,
+                                     const TpdfLength *length,
+                                     struct TpdfStyle **out);
+
+// `layout_api::Style::height`.
+//
+// How high what is in the box is, and how high a table is with its padding and
+// its border. What is higher goes on past the box's edge.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_height(const struct TpdfStyle *style,
+                                  const TpdfLength *length,
+                                  struct TpdfStyle **out);
+
+// `layout_api::Style::hyphens`.
+//
+// Where a word may be broken over two lines, with a hyphen on the first.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_hyphens(const struct TpdfStyle *style,
+                                   int hyphens,
+                                   struct TpdfStyle **out);
+
+// `layout_api::Style::indent`.
+//
+// How much further in the first line of a paragraph begins; the others do,
+// where it is less than nothing and the paragraph is as much further in.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_indent(const struct TpdfStyle *style,
+                                  const TpdfLength *length,
+                                  struct TpdfStyle **out);
+
+// `layout_api::Style::italic`.
+//
+// The letters in the family's italic.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_italic(const struct TpdfStyle *style, struct TpdfStyle **out);
+
+// `layout_api::Style::keep_together`.
+//
+// The whole box on one page, where a page has room for it: with less room left on
+// one, it is on the next. Of the rows of a `RowGroup` as well.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_keep_together(const struct TpdfStyle *style, struct TpdfStyle **out);
+
+// `layout_api::Style::keep_white_space`.
+//
+// Every space and every line break of the text as it stands, where one space is
+// what any number of them are otherwise. A line that is too long is still broken.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_keep_white_space(const struct TpdfStyle *style, struct TpdfStyle **out);
+
+// `layout_api::Style::keep_with_next`.
+//
+// The end of the box on one page with the beginning of what comes after it, as a
+// heading is over its text.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_keep_with_next(const struct TpdfStyle *style, struct TpdfStyle **out);
+
+// `layout_api::Style::keep_with_previous`.
+//
+// The beginning of the box on one page with the end of what comes before it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_keep_with_previous(const struct TpdfStyle *style,
+                                              struct TpdfStyle **out);
+
+// `layout_api::Style::letter_spacing`.
+//
+// How much further apart letters are than their font has them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_letter_spacing(const struct TpdfStyle *style,
+                                          const TpdfLength *length,
+                                          struct TpdfStyle **out);
+
+// `layout_api::Style::line_height`.
+//
+// How far it is from one line to the next, in font sizes: `1.5` for half a line of
+// room between two.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_line_height(const struct TpdfStyle *style,
+                                       double times,
+                                       struct TpdfStyle **out);
+
+// `layout_api::Style::margin`.
+//
+// How far the box is from what is round it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_margin(const struct TpdfStyle *style,
+                                  const TpdfEdges *edges,
+                                  struct TpdfStyle **out);
+
+// `layout_api::Style::margin_bottom`.
+//
+// How far the box is from what is below it. Of two that meet the larger is
+// the distance.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_margin_bottom(const struct TpdfStyle *style,
+                                         const TpdfLength *length,
+                                         struct TpdfStyle **out);
+
+// `layout_api::Style::margin_left`.
+//
+// How far the box is from what is to the left of it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_margin_left(const struct TpdfStyle *style,
+                                       const TpdfLength *length,
+                                       struct TpdfStyle **out);
+
+// `layout_api::Style::margin_right`.
+//
+// How far the box is from what is to the right of it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_margin_right(const struct TpdfStyle *style,
+                                        const TpdfLength *length,
+                                        struct TpdfStyle **out);
+
+// `layout_api::Style::margin_top`.
+//
+// How far the box is from what is above it. Of two that meet the larger is
+// the distance.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_margin_top(const struct TpdfStyle *style,
+                                      const TpdfLength *length,
+                                      struct TpdfStyle **out);
+
+// `layout_api::Style::marker`.
+//
+// What stands beside the items of a list, or beside this item of one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_marker(const struct TpdfStyle *style,
+                                  int marker,
+                                  struct TpdfStyle **out);
+
+// `layout_api::Style::marker_inside`.
+//
+// The marker of an item in its first line, and not to the left of it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_marker_inside(const struct TpdfStyle *style, struct TpdfStyle **out);
+
+// `layout_api::Style::max_width`.
+//
+// How wide what is in the box is at the most.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_max_width(const struct TpdfStyle *style,
+                                     const TpdfLength *length,
+                                     struct TpdfStyle **out);
+
+// `layout_api::Style::min_height`.
+//
+// How high what is in the box is at the least.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_min_height(const struct TpdfStyle *style,
+                                      const TpdfLength *length,
+                                      struct TpdfStyle **out);
+
+// `layout_api::Style::new`.
+//
+// A style that says nothing.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_new(struct TpdfStyle **out);
+
+// `layout_api::Style::no_wrap`.
+//
+// Lines broken where they are told to be and nowhere else.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_no_wrap(const struct TpdfStyle *style, struct TpdfStyle **out);
+
+// `layout_api::Style::orphans`.
+//
+// How many lines of a paragraph that goes on to the next page are on this one at the
+// least, from 1: with less room the paragraph begins on the next. Two, where nothing
+// is said.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_orphans(const struct TpdfStyle *style,
+                                   uint16_t lines,
+                                   struct TpdfStyle **out);
+
+// `layout_api::Style::padding`.
+//
+// How far what is in the box is from its border.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_padding(const struct TpdfStyle *style,
+                                   const TpdfEdges *edges,
+                                   struct TpdfStyle **out);
+
+// `layout_api::Style::right_to_left`.
+//
+// Text that begins at the right, as Arabic and Hebrew do: the lines of the box,
+// its columns and the start of it that an `Align::Start` is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_right_to_left(const struct TpdfStyle *style, struct TpdfStyle **out);
+
+// `layout_api::Style::rounded`.
+//
+// How far round the corners of the box are.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_rounded(const struct TpdfStyle *style,
+                                   const TpdfLength *length,
+                                   struct TpdfStyle **out);
+
+// `layout_api::Style::span_columns`.
+//
+// The box over all the columns of what it is directly in, as a heading of two of them
+// is: they end above it and begin again below.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_span_columns(const struct TpdfStyle *style, struct TpdfStyle **out);
+
+// `layout_api::Style::underline`.
+//
+// A line under the text.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_underline(const struct TpdfStyle *style, struct TpdfStyle **out);
+
+// `layout_api::Style::vertical_align`.
+//
+// How high the text or the picture is in its line, and for a cell of a table, how high
+// what is in it is in the cell.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_vertical_align(const struct TpdfStyle *style,
+                                          const TpdfVerticalAlign *align,
+                                          struct TpdfStyle **out);
+
+// `layout_api::Style::weight`.
+//
+// How bold the letters are, from 1 to 1000: 400 is regular and 700 is bold.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_weight(const struct TpdfStyle *style,
+                                  uint16_t weight,
+                                  struct TpdfStyle **out);
+
+// `layout_api::Style::widows`.
+//
+// How many lines of a paragraph that goes on to the next page are on that one at the
+// least, from 1. Two, where nothing is said.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_widows(const struct TpdfStyle *style,
+                                  uint16_t lines,
+                                  struct TpdfStyle **out);
+
+// `layout_api::Style::width`.
+//
+// How wide what is in the box is, without its padding and its border. A
+// `Table` is as wide as this with the two.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_style_width(const struct TpdfStyle *style,
+                                 const TpdfLength *length,
+                                 struct TpdfStyle **out);
+
+// `layout_api::Table::as_block`.
+//
+// The same as a `Block`, wherever one is taken.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_table_as_block(const struct TpdfTable *table, struct TpdfBlock **out);
+
+// `layout_api::Table::caption`.
+//
+// The same under a caption, which says what the table shows.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_table_caption(const struct TpdfTable *table,
+                                   const struct TpdfBlock *content,
+                                   struct TpdfTable **out);
+
+// `layout_api::Table::class`.
+//
+// A class that it is of, with those it is of already: a style sheet has
+// rules for all of a class as `.` and its name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_table_class(const struct TpdfTable *table,
+                                 const char *class_,
+                                 struct TpdfTable **out);
+
+// `layout_api::Table::columns`.
+//
+// The same with these columns after those it says something of, from the one its
+// lines begin with on. A number is how many points wide one is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_table_columns(const struct TpdfTable *table,
+                                   const TpdfValue *columns,
+                                   struct TpdfTable **out);
+
+// `layout_api::Table::footer`.
+//
+// The same with a footer row, after those it has: it is below every other row,
+// whichever is added after it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_table_footer(const struct TpdfTable *table,
+                                  const struct TpdfRow *row,
+                                  struct TpdfTable **out);
+
+// `layout_api::Table::group`.
+//
+// The same with a group of rows that has a style, a class or a name of its own, after
+// the rows it has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_table_group(const struct TpdfTable *table,
+                                 const struct TpdfRowGroup *group,
+                                 struct TpdfTable **out);
+
+// `layout_api::Table::header`.
+//
+// The same with a header row, after those it has: each of its cells says what is in
+// its column, and is set as a header of HTML is, bold and in the middle.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_table_header(const struct TpdfTable *table,
+                                  const struct TpdfRow *row,
+                                  struct TpdfTable **out);
+
+// `layout_api::Table::id`.
+//
+// The name that this one has and no other: a `Span::link` to `#` and the
+// name goes to it, a style sheet has rules for it as `#` and the name, and
+// `LaidHtml::elements` tells where it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_table_id(const struct TpdfTable *table,
+                              const char *id,
+                              struct TpdfTable **out);
+
+// `layout_api::Table::language`.
+//
+// The language that it is in, where that is not the one of what it is in: a
+// BCP 47 tag such as `de-CH`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_table_language(const struct TpdfTable *table,
+                                    const char *tag,
+                                    struct TpdfTable **out);
+
+// `layout_api::Table::new`.
+//
+// One with no rows.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_table_new(struct TpdfTable **out);
+
+// `layout_api::Table::repeat_footer`.
+//
+// Whether its footer rows are under the last of its rows on each page that it goes on
+// from, as `Table::repeat_header` says of the header. They are read on the last.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_table_repeat_footer(const struct TpdfTable *table,
+                                         int repeat,
+                                         struct TpdfTable **out);
+
+// `layout_api::Table::repeat_header`.
+//
+// Whether its header rows are over the first of its rows on each page that it goes on
+// to, which they are where nothing is said: `css-tables-3` has them there where they
+// are no higher than a quarter of the page. The report says of how many pages they are
+// not, being higher, or a row there being too high to stand under them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_table_repeat_header(const struct TpdfTable *table,
+                                         int repeat,
+                                         struct TpdfTable **out);
+
+// `layout_api::Table::row`.
+//
+// The same with `row` after the rows it has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_table_row(const struct TpdfTable *table,
+                               const struct TpdfRow *row,
+                               struct TpdfTable **out);
+
+// `layout_api::Table::rows`.
+//
+// The same with each of `rows` after the rows it has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_table_rows(const struct TpdfTable *table,
+                                const TpdfValue *rows,
+                                struct TpdfTable **out);
+
+// `layout_api::Table::style`.
+//
+// How it looks: what `style` declares, over what it has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_table_style(const struct TpdfTable *table,
+                                 const struct TpdfStyle *style,
+                                 struct TpdfTable **out);
+
+// `layout_api::Table::summary`.
+//
+// What it shows and how it is to be read, for who has it read aloud. It is not on
+// the page.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_table_summary(const struct TpdfTable *table,
+                                   const char *text,
+                                   struct TpdfTable **out);
 
 // Releases a `Picture`. Null is fine.
 //
@@ -15127,6 +23677,16 @@ enum TpdfStatus tpdf_measure_scale_slope(const TpdfMeasureScale *measure_scale,
                                          const TpdfValue *to,
                                          TpdfMeasurement **out);
 
+// `measure::Viewport::axes`.
+//
+// Which way the axes that are measured along run in it, by the order of its box's
+// corners.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_measure_viewport_axes(const TpdfMeasureViewport *measure_viewport, int *out);
+
 // `measure::Viewport::contains`.
 //
 // Whether the point (`x`, `y`) of default user space lies in the box, its
@@ -15139,6 +23699,16 @@ enum TpdfStatus tpdf_measure_viewport_contains(const TpdfMeasureViewport *measur
                                                double x,
                                                double y,
                                                int *out);
+
+// `measure::Viewport::georeference`.
+//
+// The map this viewport is a window onto, laid on the page.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_measure_viewport_georeference(const TpdfMeasureViewport *measure_viewport,
+                                                   struct TpdfGeoreference **out);
 
 // `measure::Viewport::named`.
 //
@@ -15254,6 +23824,493 @@ enum TpdfStatus tpdf_measure_set_viewport(struct TpdfEditor *editor,
 //
 // As [`crate::projected`] says of every call in it.
 uint64_t tpdf_measure_max_measure_bytes(void);
+
+// Releases a `media::RichMedia`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_rich_media_free(struct TpdfRichMedia *rich_media);
+
+// The `media::RichMedia` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rich_media_take(const TpdfValue *value,
+                                     uint32_t place,
+                                     struct TpdfRichMedia **out);
+
+// A value that is a `media::RichMedia`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rich_media_value(const struct TpdfRichMedia *rich_media, TpdfValue **out);
+
+// Releases a `media::Samples`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_samples_free(struct TpdfSamples *samples);
+
+// The facade's default of `media::ClipData`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_clip_data_default(TpdfClipData **out);
+
+// The facade's default of `media::ClipSection`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_clip_section_default(TpdfClipSection **out);
+
+// The facade's default of `media::Criteria`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_criteria_default(TpdfCriteria **out);
+
+// The facade's default of `media::FloatingWindow`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_floating_window_default(TpdfFloatingWindow **out);
+
+// The facade's default of `media::LanguageTexts`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_language_texts_default(TpdfLanguageTexts **out);
+
+// The facade's default of `media::MediaClip`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_media_clip_default(TpdfMediaClip **out);
+
+// The facade's default of `media::MediaFile`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_media_file_default(TpdfMediaFile **out);
+
+// The facade's default of `media::MediaRendition`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_media_rendition_default(TpdfMediaRendition **out);
+
+// The facade's default of `media::MoviePoster`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_movie_poster_default(TpdfMoviePoster **out);
+
+// The facade's default of `media::PlayParameters`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_play_parameters_default(TpdfPlayParameters **out);
+
+// The facade's default of `media::Players`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_players_default(TpdfPlayers **out);
+
+// The facade's default of `media::RichMediaBinding`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rich_media_binding_default(TpdfRichMediaBinding **out);
+
+// The facade's default of `media::ScreenParameters`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_screen_parameters_default(TpdfScreenParameters **out);
+
+// The facade's default of `media::SoftwareIdentifier`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_software_identifier_default(TpdfSoftwareIdentifier **out);
+
+// The facade's default of `media::SoundEncoding`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_sound_encoding_default(TpdfSoundEncoding **out);
+
+// `Document::media`.
+//
+// What an annotation has for its host to play, or `None` where the reference names no
+// annotation that media play on or that has any played.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_media(const struct TpdfDocument *document,
+                                    const TpdfObjRef *annotation,
+                                    TpdfMediaAnnotation **out);
+
+// `Document::rendition`.
+//
+// The rendition that `rendition` is, the dictionary itself or a reference to it, as a
+// `RenditionAction` names one; `None` where it
+// is neither.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_rendition(const struct TpdfDocument *document,
+                                        const TpdfPdfObject *rendition,
+                                        TpdfRendition **out);
+
+// `Document::renditions`.
+//
+// The renditions that the document has by name, for its scripts to find, in the order
+// of their names (7.7.4 Table 31, 13.2.3.1). They end as those of `Page::media` do
+// where there is more than a listing may copy.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_renditions(const struct TpdfDocument *document, TpdfValue **out);
+
+// `Document::rich_media`.
+//
+// What the rich media annotation that `annotation` is has, of all that
+// `Document::media` says of it, or `None` where the reference names none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_rich_media(const struct TpdfDocument *document,
+                                         const TpdfObjRef *annotation,
+                                         struct TpdfRichMedia **out);
+
+// `Document::sound`.
+//
+// The sound that a stream is, as the action of a sound names one
+// (`Action::Sound`); `None` where the reference names no stream.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_sound(const struct TpdfDocument *document,
+                                    const TpdfObjRef *sound,
+                                    TpdfSound **out);
+
+// `Page::media`.
+//
+// What each annotation of the page that media play on has, and each that has any played,
+// in the order of `/Annots`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_media(const struct TpdfPage *page, TpdfValue **out);
+
+// `media::Criteria::admits_language`.
+//
+// Whether a host that runs in `language`, an identifier as `fr` or `en-US` is, is one that
+// `Criteria::languages` asks for: where one of them is its own, or where it states no more
+// than what the language is and one of them is of that. Any is, where there are none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_criteria_admits_language(const TpdfCriteria *criteria,
+                                              const char *language,
+                                              int *out);
+
+// `media::Criteria::is_empty`.
+//
+// Whether nothing is asked.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_criteria_is_empty(const TpdfCriteria *criteria, int *out);
+
+// `media::LanguageTexts::text`.
+//
+// The text for someone who reads `language`, an identifier as `fr` or `en-US` is: the
+// one in that language, else the first in a language that is a part of it, as `en-US`
+// is of `en`, else the one for any other. Capitals and small letters are one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_language_texts_text(const TpdfLanguageTexts *language_texts,
+                                         const char *language,
+                                         char **out,
+                                         size_t *out_len);
+
+// `media::MediaRendition::admits`.
+//
+// Whether `player` may be used to play this (13.2.7.2), going by what its clip and
+// `MediaRendition::play` say of players. `plays` is whether it plays what the clip's
+// `content_type` is, and `None` where that is not known.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_media_rendition_admits(const TpdfMediaRendition *media_rendition,
+                                            const TpdfSoftware *player,
+                                            int has_plays,
+                                            int plays,
+                                            int *out);
+
+// `media::MinimumDepth::new`.
+//
+// `bits` on `monitor`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_minimum_depth_new(int64_t bits, int monitor, TpdfMinimumDepth **out);
+
+// `media::MinimumSize::new`.
+//
+// `pixels`, a width and a height, on `monitor`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_minimum_size_new(const TpdfValue *pixels, int monitor, TpdfMinimumSize **out);
+
+// `media::Rendition::choose`.
+//
+// The medium a host is to play: the first there is that it can, a choice searched before
+// what comes after it (13.2.3.3).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rendition_choose(const TpdfRendition *rendition,
+                                      TpdfValue *(*viable)(void *ctx, const TpdfValue *args),
+                                      void *viable_ctx,
+                                      TpdfMediaRendition **out);
+
+// `media::Rendition::new`.
+//
+// One that is `kind`, with no object, no name and nothing asked of its host.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rendition_new(const TpdfRenditionKind *kind, TpdfRendition **out);
+
+// `media::RichMedia::content`.
+//
+// `/RichMediaContent`, where it is an object of its own: several annotations may have one
+// content between them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rich_media_content(const struct TpdfRichMedia *rich_media, TpdfObjRef **out);
+
+// `media::RichMedia::assets`.
+//
+// `/Assets`: the files that are here to be played, and those that these ask for by name, in
+// the order of their names.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rich_media_assets(const struct TpdfRichMedia *rich_media, TpdfValue **out);
+
+// `media::RichMedia::configurations`.
+//
+// `/Configurations`: the ways in which files are played together. The annotation is in one
+// of them at a time.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rich_media_configurations(const struct TpdfRichMedia *rich_media,
+                                               TpdfValue **out);
+
+// `media::RichMedia::views`.
+//
+// `/Views`: where the 3D artworks among them are seen from.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rich_media_views(const struct TpdfRichMedia *rich_media, TpdfValue **out);
+
+// `media::RichMedia::activation`.
+//
+// `/Activation` of the settings.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rich_media_activation(const struct TpdfRichMedia *rich_media,
+                                           TpdfRichMediaActivation **out);
+
+// `media::RichMedia::deactivated`.
+//
+// `/Condition` of the settings' `/Deactivation`: what ends it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rich_media_deactivated(const struct TpdfRichMedia *rich_media, int *out);
+
+// `media::RichMedia::units`.
+//
+// `/3DU`: the units that its 3D artworks are in.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rich_media_units(const struct TpdfRichMedia *rich_media, TpdfUnits **out);
+
+// `media::RichMedia::configuration`.
+//
+// The configuration that the annotation is in when it is activated.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rich_media_configuration(const struct TpdfRichMedia *rich_media,
+                                              TpdfRichMediaConfiguration **out);
+
+// `media::RichMedia::view`.
+//
+// The view its 3D artwork is shown from then; `None` where there is none, and what a view
+// has that states nothing holds.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rich_media_view(const struct TpdfRichMedia *rich_media,
+                                     TpdfRichMediaView **out);
+
+// `media::Samples::bits`.
+//
+// Of how many bits a sample is: the sound's own, and 16 for one of G.711, whose decoder has
+// 14 or 13, at the top of 16 here.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_samples_bits(const struct TpdfSamples *samples, uint32_t *out);
+
+// `media::Samples::next`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_samples_next(struct TpdfSamples *samples, int *has_out, int32_t *out);
+
+// `media::SoftwareIdentifier::matches`.
+//
+// Whether this names `software` (13.2.7.4.1).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_software_identifier_matches(const TpdfSoftwareIdentifier *software_identifier,
+                                                 const TpdfSoftware *software,
+                                                 int *out);
+
+// `media::SoftwareIdentifier::name`.
+//
+// The software's name, out of `SoftwareIdentifier::uri`; `None` where that is in no scheme
+// that is known, or no URI.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_software_identifier_name(const TpdfSoftwareIdentifier *software_identifier,
+                                              char **out,
+                                              size_t *out_len);
+
+// `media::Sound::file_data`.
+//
+// The bytes of the file that a sound is in which is in one of its own, as `files` has it, or
+// as the document has it where its file specification embeds it: a file that says itself what
+// it holds, as AIFF, WAVE and AU do. What its `/FFilter` says of it is undone.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_sound_file_data(const TpdfSound *sound,
+                                     const struct TpdfDocument *document,
+                                     const struct TpdfExternalFiles *files,
+                                     struct TpdfBuffer **out);
+
+// `media::Sound::new`.
+//
+// The sound that the stream `stream` is, with what Table 294 has it be that states
+// nothing: one channel of eight bits, as numbers from nought up.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_sound_new(const TpdfObjRef *stream, TpdfSound **out);
+
+// `media::Sound::samples`.
+//
+// The samples, decoded.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_sound_samples(const TpdfSound *sound,
+                                   const struct TpdfDocument *document,
+                                   struct TpdfSamples **out);
+
+// `media::Sound::wave`.
+//
+// The sound as a WAVE file of its samples: a file that says itself what it holds, for a host
+// whose player takes one. A sample has as many whole bytes there as it needs and is at the
+// top of them, which is as loud as it is here (*Multimedia Programming Interface and Data
+// Specifications 1.0*, "Data Format of the Samples").
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_sound_wave(const TpdfSound *sound,
+                                const struct TpdfDocument *document,
+                                struct TpdfBuffer **out);
+
+// `media::TemporaryFiles::allowed`.
+//
+// Whether a host may, in a document of these permissions
+// (`Document::permissions`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_temporary_files_allowed(int temporary_files,
+                                             const TpdfPermissions *permissions,
+                                             int *out);
 
 // Releases a `CosDocument`. Null is fine.
 //
@@ -16679,6 +25736,905 @@ uint64_t tpdf_ocr_max_layer_characters(void);
 // As [`crate::projected`] says of every call in it.
 const char *tpdf_ocr_page_namespace_prefix(size_t *len);
 
+// Releases a `HtmlNode`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_html_node_free(struct TpdfHtmlNode *html_node);
+
+// The `HtmlNode` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_node_take(const TpdfValue *value,
+                                    uint32_t place,
+                                    struct TpdfHtmlNode **out);
+
+// A value that is a `HtmlNode`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_node_value(const struct TpdfHtmlNode *html_node, TpdfValue **out);
+
+// Releases a `HtmlReport`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_html_report_free(struct TpdfHtmlReport *html_report);
+
+// The `HtmlReport` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_report_take(const TpdfValue *value,
+                                      uint32_t place,
+                                      struct TpdfHtmlReport **out);
+
+// A value that is a `HtmlReport`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_report_value(const struct TpdfHtmlReport *html_report, TpdfValue **out);
+
+// Releases a `HtmlTree`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_html_tree_free(struct TpdfHtmlTree *html_tree);
+
+// Releases a `LaidHtml`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_laid_html_free(struct TpdfLaidHtml *laid_html);
+
+// The facade's default of `OpenOptions`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_open_options_default(TpdfOpenOptions **out);
+
+// The facade's default of `PageBox`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_box_default(TpdfPageBox **out);
+
+// The facade's default of `PlacedElement`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_placed_element_default(TpdfPlacedElement **out);
+
+// `Document::open_markdown`.
+//
+// Opens bytes as a **Markdown** document (CommonMark 0.31.2, tier 5's
+// formats row), laid out as a loose XHTML file is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_open_markdown(const uint8_t *bytes,
+                                            size_t bytes_len,
+                                            const TpdfOpenOptions *options,
+                                            struct TpdfDocument **out);
+
+// `Document::open_streaming_with`.
+//
+// `Document::open_streaming`, stating what a reflowable document needs
+// decided before it has any pages.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_open_streaming_with(const struct TpdfByteSource *source,
+                                                  const TpdfOpenOptions *options,
+                                                  struct TpdfDocument **out);
+
+// `Document::open_with`.
+//
+// Opens a document, stating what a **reflowable** one needs decided before
+// it has any pages.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_open_with(const uint8_t *bytes,
+                                        size_t bytes_len,
+                                        const TpdfOpenOptions *options,
+                                        struct TpdfDocument **out);
+
+// `Document::sniff`.
+//
+// Whether the bytes look like a PDF, without opening them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_sniff(const uint8_t *bytes, size_t bytes_len, int *out);
+
+// `DocumentBuilder::from_html`.
+//
+// A builder holding `markup` laid out into pages of `page`, with
+// `stylesheet` applied as an author sheet ahead of every sheet the
+// markup links.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_from_html(const uint8_t *markup,
+                                       size_t markup_len,
+                                       const char *stylesheet,
+                                       const TpdfPageBox *page,
+                                       TpdfValue **out);
+
+// `DocumentBuilder::from_html_tree`.
+//
+// `FromHtml::from_html` of a tree that markup was read into, or that was made
+// with none, as it is now: the pages are those of the markup that spells it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_from_html_tree(const struct TpdfHtmlTree *tree,
+                                            const char *stylesheet,
+                                            const TpdfPageBox *page,
+                                            TpdfValue **out);
+
+// `DocumentBuilder::from_html_tree_with`.
+//
+// `FromHtml::from_html_tree`, with `resources` answering every reference the
+// tree and its sheets make, as `FromHtml::from_html_with` says.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_from_html_tree_with(const struct TpdfHtmlTree *tree,
+                                                 const char *stylesheet,
+                                                 const TpdfPageBox *page,
+                                                 struct TpdfHostResources *resources,
+                                                 TpdfValue **out);
+
+// `DocumentBuilder::from_html_with`.
+//
+// `FromHtml::from_html`, with `resources` answering every reference the
+// markup and its sheets make — a `<link href>`, an `@import`, an
+// `<img src>`, an `@font-face` `url()` — that is not a `data:` URL.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_from_html_with(const uint8_t *markup,
+                                            size_t markup_len,
+                                            const char *stylesheet,
+                                            const TpdfPageBox *page,
+                                            struct TpdfHostResources *resources,
+                                            TpdfValue **out);
+
+// `DocumentBuilder::from_markdown`.
+//
+// `FromHtml::from_html` for **Markdown** (CommonMark 0.31.2, tier 5's
+// formats row): `text` is translated by `crate::markdown` into an XHTML
+// document and laid out exactly as that document would be, the
+// stylesheet applied ahead of it. What the translation had to do — raw
+// HTML other than a `<math>` set as text, containers past
+// `crate::markdown::MAX_MARKDOWN_NESTING` — comes first in the report,
+// as `ArchiveWarning::Translation`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_from_markdown(const char *text,
+                                           const char *stylesheet,
+                                           const TpdfPageBox *page,
+                                           TpdfValue **out);
+
+// `DocumentBuilder::from_markdown_with`.
+//
+// `FromHtml::from_markdown`, with `resources` answering for the
+// pictures the text and the stylesheet name, as
+// `FromHtml::from_html_with` says.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_from_markdown_with(const char *text,
+                                                const char *stylesheet,
+                                                const TpdfPageBox *page,
+                                                struct TpdfHostResources *resources,
+                                                TpdfValue **out);
+
+// `HtmlBox::lay_out`.
+//
+// Lays `markup` out in the box, with `stylesheet` as an author sheet ahead of
+// every sheet the markup links: read and laid out as
+// `crate::FromHtml::from_html` does it for a page of the box's size with no
+// margin, but that what is longer than the box goes on past its edge.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_box_lay_out(const TpdfHtmlBox *html_box,
+                                      const uint8_t *markup,
+                                      size_t markup_len,
+                                      const char *stylesheet,
+                                      struct TpdfLaidHtml **out);
+
+// `HtmlBox::lay_out_tree`.
+//
+// `HtmlBox::lay_out` of a tree that markup was read into, or that was made with
+// none, as it is now.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_box_lay_out_tree(const TpdfHtmlBox *html_box,
+                                           const struct TpdfHtmlTree *tree,
+                                           const char *stylesheet,
+                                           struct TpdfLaidHtml **out);
+
+// `HtmlBox::lay_out_tree_with`.
+//
+// `HtmlBox::lay_out_tree`, with `resources` answering every reference the tree
+// and its sheets make, as `HtmlBox::lay_out_with` says.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_box_lay_out_tree_with(const TpdfHtmlBox *html_box,
+                                                const struct TpdfHtmlTree *tree,
+                                                const char *stylesheet,
+                                                struct TpdfHostResources *resources,
+                                                struct TpdfLaidHtml **out);
+
+// `HtmlBox::lay_out_with`.
+//
+// `HtmlBox::lay_out`, with `resources` answering every reference the markup
+// and its sheets make that is not a `data:` URL, as
+// `crate::FromHtml::from_html_with` says. It is asked for each once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_box_lay_out_with(const TpdfHtmlBox *html_box,
+                                           const uint8_t *markup,
+                                           size_t markup_len,
+                                           const char *stylesheet,
+                                           struct TpdfHostResources *resources,
+                                           struct TpdfLaidHtml **out);
+
+// `HtmlBox::new`.
+//
+// A box over what the pages draw, upright and in no layer, that hides what it
+// draws on, with a twelve-point base size, and with what does not fit cut at
+// its edges.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_box_new(const TpdfValue *rect, TpdfHtmlBox **out);
+
+// `HtmlBox::turned`.
+//
+// The same place on the page with what is in it turned by so many quarters
+// against the clock: a box as wide as this one is high where that is an odd
+// number of them, so that a line runs up the page, or down it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_box_turned(const TpdfHtmlBox *html_box,
+                                     int32_t quarters,
+                                     TpdfHtmlBox **out);
+
+// `HtmlReport::cost`.
+//
+// What the document spent against the cascade's and the layout's caps.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_report_cost(const struct TpdfHtmlReport *html_report, TpdfBookCost **out);
+
+// `HtmlReport::layout`.
+//
+// The page box and base font size the document was laid out at, after
+// any number that could not be used was replaced.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_report_layout(const struct TpdfHtmlReport *html_report,
+                                        TpdfBookLayout **out);
+
+// `HtmlReport::margin`.
+//
+// The margin the document was laid out with, after the same check.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_report_margin(const struct TpdfHtmlReport *html_report, double *out);
+
+// `HtmlReport::pages`.
+//
+// How many pages the markup took.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_report_pages(const struct TpdfHtmlReport *html_report, uint64_t *out);
+
+// `HtmlReport::warnings`.
+//
+// Everything tolerated, in the order it happened — the vocabulary a
+// book's `crate::ArchiveReport` speaks, because it is the same reader.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_report_warnings(const struct TpdfHtmlReport *html_report,
+                                          TpdfValue **out);
+
+// `HtmlTree::append`.
+//
+// Puts a node in an element, after what is in it. One that is somewhere else is
+// taken from there.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_tree_append(struct TpdfHtmlTree *html_tree,
+                                      const struct TpdfHtmlNode *parent,
+                                      const struct TpdfHtmlNode *node);
+
+// `HtmlTree::attribute`.
+//
+// An attribute of an element, by its name as the markup spells it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_tree_attribute(const struct TpdfHtmlTree *html_tree,
+                                         const struct TpdfHtmlNode *node,
+                                         const char *name,
+                                         char **out,
+                                         size_t *out_len);
+
+// `HtmlTree::body`.
+//
+// The `<body>` of the document, or the document element where it has none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_tree_body(const struct TpdfHtmlTree *html_tree,
+                                    struct TpdfHtmlNode **out);
+
+// `HtmlTree::by_id`.
+//
+// The first element of the document whose `id` is this one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_tree_by_id(const struct TpdfHtmlTree *html_tree,
+                                     const char *id,
+                                     struct TpdfHtmlNode **out);
+
+// `HtmlTree::children`.
+//
+// What is in an element, in its order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_tree_children(const struct TpdfHtmlTree *html_tree,
+                                        const struct TpdfHtmlNode *node,
+                                        TpdfValue **out);
+
+// `HtmlTree::clone_node`.
+//
+// Copies a node, with all that is in it. The copy is in no place yet.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_tree_clone_node(struct TpdfHtmlTree *html_tree,
+                                          const struct TpdfHtmlNode *node,
+                                          struct TpdfHtmlNode **out);
+
+// `HtmlTree::create_element`.
+//
+// Makes an element with nothing in it, which is in no place yet.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_tree_create_element(struct TpdfHtmlTree *html_tree,
+                                              const char *name,
+                                              struct TpdfHtmlNode **out);
+
+// `HtmlTree::create_text`.
+//
+// Makes a text, which is in no place yet. Each character is itself: a `<` begins
+// nothing.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_tree_create_text(struct TpdfHtmlTree *html_tree,
+                                           const char *text,
+                                           struct TpdfHtmlNode **out);
+
+// `HtmlTree::find`.
+//
+// The elements of the document that a CSS selector, or one of a list of them,
+// selects, in the order of the document: `"table.lines > tbody > tr"`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_tree_find(const struct TpdfHtmlTree *html_tree,
+                                    const char *selector,
+                                    TpdfValue **out);
+
+// `HtmlTree::find_in`.
+//
+// The elements inside `node` that a selector selects, as
+// `find` says: a selector with more than one part may begin
+// outside it. `node` need be in no place in the document.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_tree_find_in(const struct TpdfHtmlTree *html_tree,
+                                       const struct TpdfHtmlNode *node,
+                                       const char *selector,
+                                       TpdfValue **out);
+
+// `HtmlTree::insert_after`.
+//
+// Puts a node after another that is in an element. One that is somewhere else is
+// taken from there.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_tree_insert_after(struct TpdfHtmlTree *html_tree,
+                                            const struct TpdfHtmlNode *node,
+                                            const struct TpdfHtmlNode *previous);
+
+// `HtmlTree::insert_before`.
+//
+// Puts a node before another that is in an element. One that is somewhere else is
+// taken from there.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_tree_insert_before(struct TpdfHtmlTree *html_tree,
+                                             const struct TpdfHtmlNode *node,
+                                             const struct TpdfHtmlNode *next);
+
+// `HtmlTree::name`.
+//
+// The name of an element: `p`. `None` for a text.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_tree_name(const struct TpdfHtmlTree *html_tree,
+                                    const struct TpdfHtmlNode *node,
+                                    char **out,
+                                    size_t *out_len);
+
+// `HtmlTree::new`.
+//
+// A document with nothing in it: `<html><head></head><body></body></html>`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_tree_new(struct TpdfHtmlTree **out);
+
+// `HtmlTree::parent`.
+//
+// The element that a node is in.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_tree_parent(const struct TpdfHtmlTree *html_tree,
+                                      const struct TpdfHtmlNode *node,
+                                      struct TpdfHtmlNode **out);
+
+// `HtmlTree::read`.
+//
+// Reads `markup` as `crate::FromHtml::from_html` does: as XML where it is XML,
+// and by HTML's own parser where it is not, which puts an `<html>` and a `<body>`
+// round what has none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_tree_read(const uint8_t *markup,
+                                    size_t markup_len,
+                                    struct TpdfHtmlTree **out);
+
+// `HtmlTree::remove`.
+//
+// Takes a node out of its place, with all that is in it. It is still the tree's,
+// and can be put in another.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_tree_remove(struct TpdfHtmlTree *html_tree,
+                                      const struct TpdfHtmlNode *node);
+
+// `HtmlTree::remove_attribute`.
+//
+// Takes an attribute from an element, if it has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_tree_remove_attribute(struct TpdfHtmlTree *html_tree,
+                                                const struct TpdfHtmlNode *node,
+                                                const char *name);
+
+// `HtmlTree::root`.
+//
+// The document element, an `<html>` as a rule. `None` where there is nothing in
+// the document.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_tree_root(const struct TpdfHtmlTree *html_tree,
+                                    struct TpdfHtmlNode **out);
+
+// `HtmlTree::set_attribute`.
+//
+// Gives an element an attribute, or the one it has another value: its `style` and
+// its `class`, its `id`, a link's `href`, a cell's `colspan`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_tree_set_attribute(struct TpdfHtmlTree *html_tree,
+                                             const struct TpdfHtmlNode *node,
+                                             const char *name,
+                                             const char *value);
+
+// `HtmlTree::set_text`.
+//
+// Changes what a text says; or what is in an element, for this text alone.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_tree_set_text(struct TpdfHtmlTree *html_tree,
+                                        const struct TpdfHtmlNode *node,
+                                        const char *text);
+
+// `HtmlTree::text`.
+//
+// The characters of a text. `None` for an element.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_html_tree_text(const struct TpdfHtmlTree *html_tree,
+                                    const struct TpdfHtmlNode *node,
+                                    char **out,
+                                    size_t *out_len);
+
+// `LaidHtml::on_page`.
+//
+// Where a point of the box is on a page that it is put on, as that page is shown:
+// one in points from the lower left corner that the box has before it is turned,
+// which is what `LaidElement::rects` has.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_laid_html_on_page(const struct TpdfLaidHtml *laid_html,
+                                       const TpdfValue *point,
+                                       TpdfValue **out);
+
+// `LaidHtml::overflow`.
+//
+// How far what is in the box reaches past its left, its bottom, its right and its
+// top edge, in points on the page: `[0.0; 4]` where all of it is in the box, and
+// otherwise how much is cut at each.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_laid_html_overflow(const struct TpdfLaidHtml *laid_html, TpdfValue **out);
+
+// `LaidHtml::place`.
+//
+// Puts it on the pages of `editor`'s document at the places `on`, counted from
+// zero: on one that is named twice, twice.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_laid_html_place(const struct TpdfLaidHtml *laid_html,
+                                     struct TpdfEditor *editor,
+                                     const TpdfValue *on);
+
+// `LaidHtml::placed`.
+//
+// What `LaidHtml::elements` calls its function with, one after the other, for a caller
+// that keeps them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_laid_html_placed(const struct TpdfLaidHtml *laid_html, TpdfValue **out);
+
+// `LaidHtml::report`.
+//
+// What laying it out tolerated, and what it cost. Its page is the box as it was
+// laid out: larger than on the page by as much as it is made smaller there.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_laid_html_report(const struct TpdfLaidHtml *laid_html,
+                                      struct TpdfHtmlReport **out);
+
+// `LaidHtml::scale`.
+//
+// How large it is of what it is by itself: 1, or as much less as had it fit
+// (`HtmlBox::least_scale`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_laid_html_scale(const struct TpdfLaidHtml *laid_html, double *out);
+
+// `OpenOptions::at_page`.
+//
+// Options laying a reflowable document into a page box, in points.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_open_options_at_page(double width, double height, TpdfOpenOptions **out);
+
+// `OpenOptions::with_address`.
+//
+// The same options with where the document lies
+// (`OpenOptions::address`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_open_options_with_address(const TpdfOpenOptions *open_options,
+                                               const char *address,
+                                               TpdfOpenOptions **out);
+
+// `OpenOptions::with_cache_limits`.
+//
+// The same options with a cache budget stated (`CacheLimits`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_open_options_with_cache_limits(const TpdfOpenOptions *open_options,
+                                                    const TpdfCacheLimits *limits,
+                                                    TpdfOpenOptions **out);
+
+// `OpenOptions::with_fonts`.
+//
+// The same options with a font provider attached.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_open_options_with_fonts(const TpdfOpenOptions *open_options,
+                                             const struct TpdfFontProvider *provider,
+                                             TpdfOpenOptions **out);
+
+// `OpenOptions::with_metric_matching`.
+//
+// The same options with metric matching on or off
+// (`OpenOptions::metric_matching`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_open_options_with_metric_matching(const TpdfOpenOptions *open_options,
+                                                       int on,
+                                                       TpdfOpenOptions **out);
+
+// `OpenOptions::with_repair_refused`.
+//
+// The same options with a PDF refused where anything in it would have to be
+// repaired to be read, or not (`OpenOptions::refuse_repair`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_open_options_with_repair_refused(const TpdfOpenOptions *open_options,
+                                                      int on,
+                                                      TpdfOpenOptions **out);
+
+// `OpenOptions::with_resources`.
+//
+// The same options with a host answering for the resources the document
+// names outside itself (`OpenOptions::resources`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_open_options_with_resources(const TpdfOpenOptions *open_options,
+                                                 const struct TpdfResourceProvider *provider,
+                                                 TpdfOpenOptions **out);
+
+// `PageBox::new`.
+//
+// A page of `width` × `height` points, with
+// `crate::epub::PAGE_MARGIN`'s half inch inside it and a twelve-point
+// base size — what a book is laid out at.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_box_new(double width, double height, TpdfPageBox **out);
+
+// `PageBox::with_font_size`.
+//
+// The same page with a different base font size, in points.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_box_with_font_size(const TpdfPageBox *page_box,
+                                             double font_size,
+                                             TpdfPageBox **out);
+
+// `PageBox::with_margin`.
+//
+// The same page with a different margin, in points.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_box_with_margin(const TpdfPageBox *page_box,
+                                          double margin,
+                                          TpdfPageBox **out);
+
+// `fb2::to_xhtml`.
+//
+// An FB2 document as the XHTML document the EPUB reader lays out, or `None`
+// when the XML reader cannot begin it (an encoding other than UTF-8 or
+// UTF-16, or a character XML 1.0 §2.2 forbids).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fb2_to_xhtml(const uint8_t *bytes,
+                                  size_t bytes_len,
+                                  char **out,
+                                  size_t *out_len);
+
+// `markdown::to_html`.
+//
+// A Markdown document as CommonMark 0.31.2's HTML, in the form its examples
+// print — raw HTML passed through, every block on its own line.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_markdown_to_html(const char *text, char **out, size_t *out_len);
+
+// `markdown::to_xhtml`.
+//
+// A Markdown document as a whole XHTML document the EPUB reader can read,
+// and what had to be done to make it one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_markdown_to_xhtml(const char *text, TpdfValue **out);
+
+// `standalone::base64_decode`.
+//
+// RFC 4648 §4's base64, decoded.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_standalone_base64_decode(const uint8_t *text,
+                                              size_t text_len,
+                                              struct TpdfBuffer **out);
+
+// `standalone::data_url`.
+//
+// The bytes a `data:` URL carries, or `None` when it is not one RFC 2397's
+// grammar admits.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_standalone_data_url(const char *url, struct TpdfBuffer **out);
+
+// `standalone::sniff`.
+//
+// Whether the bytes are a one-file document this build opens, and which.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_standalone_sniff(const uint8_t *bytes, size_t bytes_len, TpdfStandalone **out);
+
+// `fb2::FB2_NAMESPACE`.
+//
+// FictionBook 2.0's namespace, which 2.1 kept.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_fb2_fb2_namespace(size_t *len);
+
+// `fb2::STYLESHEET`.
+//
+// The reading system's sheet for FB2: how a format with no presentation of
+// its own is set.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const char *tpdf_fb2_stylesheet(size_t *len);
+
+// `markdown::MAX_MARKDOWN_NESTING`.
+//
+// The deepest a Markdown document's container blocks — block quotes, lists
+// and list items — may nest.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_markdown_max_markdown_nesting(void);
+
+// `markdown::MAX_MARKDOWN_REFERENCE_BYTES`.
+//
+// The floor of how many bytes of destination and title a document's
+// reference links may copy out of their definitions, in total.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_markdown_max_markdown_reference_bytes(void);
+
+// `standalone::SNIFF_WINDOW`.
+//
+// How many bytes `sniff` looks at.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_standalone_sniff_window(void);
+
 // Releases a `page_ranges::PageRanges`. Null is fine.
 //
 // # Safety
@@ -17392,6 +27348,537 @@ enum TpdfStatus tpdf_split_by_size(const struct TpdfDocument *document,
                                    uint64_t limit,
                                    const TpdfSaveOptions *options,
                                    TpdfSplit **out);
+
+// Releases a `Artwork`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_artwork_free(struct TpdfArtwork *artwork);
+
+// The `Artwork` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_artwork_take(const TpdfValue *value, uint32_t place, struct TpdfArtwork **out);
+
+// A value that is a `Artwork`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_artwork_value(const struct TpdfArtwork *artwork, TpdfValue **out);
+
+// Releases a `pagination::RecordedHeaderFooter`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_recorded_header_footer_free(struct TpdfRecordedHeaderFooter *recorded_header_footer);
+
+// The `pagination::RecordedHeaderFooter` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_recorded_header_footer_take(const TpdfValue *value,
+                                                 uint32_t place,
+                                                 struct TpdfRecordedHeaderFooter **out);
+
+// A value that is a `pagination::RecordedHeaderFooter`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_recorded_header_footer_value(const struct TpdfRecordedHeaderFooter *recorded_header_footer,
+                                                  TpdfValue **out);
+
+// Releases a `watermark::RecordedWatermark`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_recorded_watermark_free(struct TpdfRecordedWatermark *recorded_watermark);
+
+// The `watermark::RecordedWatermark` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_recorded_watermark_take(const TpdfValue *value,
+                                             uint32_t place,
+                                             struct TpdfRecordedWatermark **out);
+
+// A value that is a `watermark::RecordedWatermark`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_recorded_watermark_value(const struct TpdfRecordedWatermark *recorded_watermark,
+                                              TpdfValue **out);
+
+// The facade's default of `bates::BatesRange`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bates_range_default(TpdfBatesRange **out);
+
+// The facade's default of `pagination::Band`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pagination_band_default(TpdfPaginationBand **out);
+
+// The facade's default of `pagination::BatesCounter`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bates_counter_default(TpdfBatesCounter **out);
+
+// The facade's default of `pagination::Paginated`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_paginated_default(TpdfPaginated **out);
+
+// The facade's default of `watermark::Watermarked`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_watermarked_default(TpdfWatermarked **out);
+
+// `Artwork::add_to`.
+//
+// Registers it with `builder` under a resource name, with the fonts, the
+// images and everything else it is drawn with, for `PageBuilder::image`
+// to draw at any place and size, as it draws an image of pixels
+// (`DocumentBuilder::add_placed_page`). Returns whether it is there, which
+// is not so for what the builder refuses, nor before all of it has arrived.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_artwork_add_to(const struct TpdfArtwork *artwork,
+                                    struct TpdfBuilder *builder,
+                                    const uint8_t *resource,
+                                    size_t resource_len,
+                                    int *out);
+
+// `Artwork::page`.
+//
+// Page `index` of `document`, as large as it is shown. `None` past the
+// last page, for a document still locked by its password, and where what
+// says how large it is has not arrived.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_artwork_page(const struct TpdfDocument *document,
+                                  uint32_t index,
+                                  struct TpdfArtwork **out);
+
+// `Artwork::report`.
+//
+// What reading it met, for an SVG and for a page of a document made from
+// another format; `None` for a page of a PDF.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_artwork_report(const struct TpdfArtwork *artwork,
+                                    struct TpdfArchiveReport **out);
+
+// `Artwork::size`.
+//
+// How wide and how high it is as its own document shows it, in points.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_artwork_size(const struct TpdfArtwork *artwork, TpdfValue **out);
+
+// `Artwork::svg`.
+//
+// The page an SVG document is opened as (`docs/features/opening.md`),
+// as large as the SVG says it is: by its root's `width` and `height`, by
+// one of them and the shape of its `viewBox`, or by the `viewBox` alone,
+// a unit of it a CSS pixel; 300 by 150 pixels where it says nothing.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_artwork_svg(const uint8_t *bytes, size_t bytes_len, struct TpdfArtwork **out);
+
+// `DocumentEditor::import_pages`.
+//
+// Copies pages of another document into this one, in the order given,
+// the first of them at `index`: each as
+// `DocumentEditor::import_page` copies it, but knowing each other, as
+// pages grafted through one map do (`DocumentEditor::graft_page`). What
+// several of them reach — a font, an image, a form — is copied once for
+// all of them, and a link from one to another leads there.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_import_pages(struct TpdfEditor *editor,
+                                         const struct TpdfCosDocument *source,
+                                         const TpdfValue *pages,
+                                         uint32_t index,
+                                         TpdfValue **out);
+
+// `DocumentEditor::shift_page_labels`.
+//
+// Keeps each page's label the one it has when `count` pages are about to
+// come in at `index`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_shift_page_labels(struct TpdfEditor *editor,
+                                              uint32_t index,
+                                              uint32_t count);
+
+// `bates::BatesNumbering::new`.
+//
+// Numbers written as `counter` says and starting from its first, at the
+// right side of the foot of every page.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bates_numbering_new(const TpdfBatesCounter *counter,
+                                         const TpdfDateValue *date,
+                                         TpdfBatesNumbering **out);
+
+// `bates::BatesNumbering::number`.
+//
+// Numbers the pages of `editor`'s document, in `style`, and has the
+// counter go on from there: the next document's first page gets the
+// number after this one's last.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bates_numbering_number(const TpdfBatesNumbering *bates_numbering,
+                                            struct TpdfEditor *editor,
+                                            const TpdfTextStyle *style,
+                                            TpdfValue **out);
+
+// `bates::BatesNumbering::recorded`.
+//
+// The Bates numbers `BatesNumbering::number` has put on the pages of
+// `editor`'s document, whichever editor's that was: one for each time it
+// did, whose tokens have the counter as it was before it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bates_numbering_recorded(const struct TpdfEditor *editor, TpdfValue **out);
+
+// `pagination::BatesCounter::text`.
+//
+// `number` as a page bears it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bates_counter_text(const TpdfBatesCounter *bates_counter,
+                                        uint64_t number,
+                                        char **out,
+                                        size_t *out_len);
+
+// `pagination::HeaderFooter::add`.
+//
+// Sets the header and the footer on the pages of `editor`'s document,
+// over what they draw, in `style`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_header_footer_add(const TpdfHeaderFooter *header_footer,
+                                       struct TpdfEditor *editor,
+                                       const TpdfTextStyle *style,
+                                       TpdfPaginated **out);
+
+// `pagination::HeaderFooter::new`.
+//
+// Neither a header nor a footer yet, for the pages `tokens` says, in
+// black, half an inch from each side.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_header_footer_new(const TpdfTokens *tokens, TpdfHeaderFooter **out);
+
+// `pagination::HeaderFooter::recorded`.
+//
+// The headers and footers `HeaderFooter::add` has put on the pages of
+// `editor`'s document, whichever editor's that was: one for each time it
+// did, in the order of the first pages they are on.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_header_footer_recorded(const struct TpdfEditor *editor, TpdfValue **out);
+
+// `pagination::PageSet::contains`.
+//
+// Whether the page at `index` is one of them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_set_contains(const TpdfPageSet *page_set, uint32_t index, int *out);
+
+// `pagination::PageSet::of`.
+//
+// Those a document of `count` pages has, by their places.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_set_of(const TpdfPageSet *page_set, uint32_t count, TpdfValue **out);
+
+// `pagination::RecordedHeaderFooter::settings`.
+//
+// What they say, and where.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_recorded_header_footer_settings(const struct TpdfRecordedHeaderFooter *recorded_header_footer,
+                                                     TpdfHeaderFooter **out);
+
+// `pagination::RecordedHeaderFooter::style`.
+//
+// What they are set in.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_recorded_header_footer_style(const struct TpdfRecordedHeaderFooter *recorded_header_footer,
+                                                  TpdfRecordedStyle **out);
+
+// `pagination::RecordedHeaderFooter::pages`.
+//
+// The pages that have them, by their places when this was read.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_recorded_header_footer_pages(const struct TpdfRecordedHeaderFooter *recorded_header_footer,
+                                                  TpdfValue **out);
+
+// `pagination::RecordedHeaderFooter::remove`.
+//
+// Takes them off the pages, which are then what they were without them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_recorded_header_footer_remove(const struct TpdfRecordedHeaderFooter *recorded_header_footer,
+                                                   struct TpdfEditor *editor);
+
+// `pagination::RecordedHeaderFooter::replace`.
+//
+// Puts what `with` says in their place: on a page that has them, where
+// they were in the order the page is drawn in, over and under what they
+// were over and under; on the pages of `with` that had none, as
+// `HeaderFooter::add` does; and on no other page.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_recorded_header_footer_replace(const struct TpdfRecordedHeaderFooter *recorded_header_footer,
+                                                    struct TpdfEditor *editor,
+                                                    const TpdfHeaderFooter *with,
+                                                    const TpdfTextStyle *style,
+                                                    TpdfPaginated **out);
+
+// `pagination::RecordedStyle::new`.
+//
+// A record of text in the fonts called `fonts`, the first choice first, at `size`
+// points, as `TextStyle::new` has a style otherwise.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_recorded_style_new(const TpdfValue *fonts,
+                                        double size,
+                                        TpdfRecordedStyle **out);
+
+// `pagination::RecordedStyle::with_fonts`.
+//
+// The style again, in `fonts`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_recorded_style_with_fonts(const TpdfRecordedStyle *recorded_style,
+                                               const TpdfValue *fonts,
+                                               TpdfTextStyle **out);
+
+// `pagination::Tokens::expand`.
+//
+// What `text` says on the page at `index` of a document of `count` pages
+// whose labels are `labels`, as `crate::Document::page_labels` has
+// them; or `None` for a page the text is not on.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_tokens_expand(const TpdfTokens *tokens,
+                                   const char *text,
+                                   uint32_t index,
+                                   uint32_t count,
+                                   const TpdfValue *labels,
+                                   char **out,
+                                   size_t *out_len);
+
+// `pagination::Tokens::new`.
+//
+// Every page, numbered from one, on `date`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_tokens_new(const TpdfDateValue *date, TpdfTokens **out);
+
+// `toc::TableOfContents::insert`.
+//
+// Sets the outline `editor`'s document has now on new pages, and puts
+// them before page `index`, or after the last page where `index` is how
+// many there are.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_table_of_contents_insert(const TpdfTableOfContents *table_of_contents,
+                                              struct TpdfEditor *editor,
+                                              uint32_t index,
+                                              TpdfInsertedContents **out);
+
+// `toc::TableOfContents::new`.
+//
+// The whole outline with every level in `style`, set in 18 points a
+// level, on pages as large as the document's with an inch free at each
+// side.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_table_of_contents_new(const TpdfTextStyle *style, TpdfTableOfContents **out);
+
+// `watermark::RecordedWatermark::settings`.
+//
+// Where and how it is drawn.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_recorded_watermark_settings(const struct TpdfRecordedWatermark *recorded_watermark,
+                                                 TpdfWatermark **out);
+
+// `watermark::RecordedWatermark::shows`.
+//
+// What it shows.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_recorded_watermark_shows(const struct TpdfRecordedWatermark *recorded_watermark,
+                                              TpdfRecordedSource **out);
+
+// `watermark::RecordedWatermark::pages`.
+//
+// The pages that have it, by their places when this was read.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_recorded_watermark_pages(const struct TpdfRecordedWatermark *recorded_watermark,
+                                              TpdfValue **out);
+
+// `watermark::RecordedWatermark::remove`.
+//
+// Takes it off the pages, which are then what they were without it, and
+// its layer out of the document, unless something else is in it by now.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_recorded_watermark_remove(const struct TpdfRecordedWatermark *recorded_watermark,
+                                               struct TpdfEditor *editor);
+
+// `watermark::RecordedWatermark::replace`.
+//
+// Has it drawn as `with` says, showing `source`, or what it shows now
+// where that is `None`: on a page that has it, where it was in the order
+// the page is drawn in, if it is still over or under what the page draws;
+// on the pages of `with` that had none, as `Watermark::add` does; and on
+// no other page.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_recorded_watermark_replace(const struct TpdfRecordedWatermark *recorded_watermark,
+                                                struct TpdfEditor *editor,
+                                                const TpdfWatermark *with,
+                                                const TpdfWatermarkSource *source,
+                                                TpdfWatermarked **out);
+
+// `watermark::Watermark::add`.
+//
+// Draws what `source` shows on the pages of `editor`'s document.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_watermark_add(const TpdfWatermark *watermark,
+                                   struct TpdfEditor *editor,
+                                   const TpdfWatermarkSource *source,
+                                   TpdfWatermarked **out);
+
+// `watermark::Watermark::background`.
+//
+// A background: the same under what every page draws, and as large as
+// covers it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_watermark_background(const TpdfDateValue *date, TpdfWatermark **out);
+
+// `watermark::Watermark::new`.
+//
+// A watermark over what every page draws: upright in the middle, as large
+// as it is by itself, hiding what is under it, and in no layer.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_watermark_new(const TpdfDateValue *date, TpdfWatermark **out);
+
+// `watermark::Watermark::recorded`.
+//
+// The watermarks and backgrounds `Watermark::add` has put on the pages
+// of `editor`'s document, whichever editor's that was: one for each time
+// it did, in the order of the first pages they are on.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_watermark_recorded(const struct TpdfEditor *editor, TpdfValue **out);
 
 // Releases a `page_objects::ObjectCopy`. Null is fine.
 //
@@ -18987,6 +29474,509 @@ enum TpdfStatus tpdf_book_layout_sanitised(const TpdfValue *page,
                                            double font_size,
                                            TpdfValue **out);
 
+// Releases a `form_data::AnnotationData`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_annotation_data_free(struct TpdfAnnotationData *annotation_data);
+
+// The `form_data::AnnotationData` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_data_take(const TpdfValue *value,
+                                          uint32_t place,
+                                          struct TpdfAnnotationData **out);
+
+// A value that is a `form_data::AnnotationData`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_data_value(const struct TpdfAnnotationData *annotation_data,
+                                           TpdfValue **out);
+
+// The facade's default of `form_data::AnnotationExport`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_export_default(TpdfAnnotationExport **out);
+
+// The facade's default of `form_data::AnnotationImport`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_import_default(TpdfAnnotationImport **out);
+
+// The facade's default of `review::Filter`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_review_filter_default(TpdfReviewFilter **out);
+
+// The facade's default of `review::Review`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_review_default(TpdfReview **out);
+
+// `form_data::AnnotationData::annotations`.
+//
+// The annotations, in the order of the file, each read as it is asked for. What all of them
+// say is read within `MAX_ANNOTATION_BYTES`, and one that this does not do for is
+// `Annotation::incomplete`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_data_annotations(const struct TpdfAnnotationData *annotation_data,
+                                                 TpdfValue **out);
+
+// `form_data::AnnotationData::is_empty`.
+//
+// Whether there is none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_data_is_empty(const struct TpdfAnnotationData *annotation_data,
+                                              int *out);
+
+// `form_data::AnnotationData::len`.
+//
+// How many annotations there are, pop-up windows among them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_data_len(const struct TpdfAnnotationData *annotation_data,
+                                         uint64_t *out);
+
+// `form_data::AnnotationData::refused`.
+//
+// Those that the file they were read from has and that are not here. There are none of what
+// was taken out of a document, whose export says so itself
+// (`ExportedAnnotations::left`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_data_refused(const struct TpdfAnnotationData *annotation_data,
+                                             TpdfValue **out);
+
+// `form_data::AnnotationData::remove_actions`.
+//
+// Takes out what would have a document do something: the actions of the annotations and
+// those of their windows, whatever sets them off (12.6.2, 12.6.3), and the scripts that are
+// run for the artwork of a 3D annotation (13.6.3).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_data_remove_actions(struct TpdfAnnotationData *annotation_data);
+
+// `form_data::AnnotationData::to_fdf`.
+//
+// The annotations as an FDF file.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_data_to_fdf(const struct TpdfAnnotationData *annotation_data,
+                                            struct TpdfBuffer **out);
+
+// `form_data::AnnotationData::to_fdf_with`.
+//
+// The annotations in one FDF file with `fields`, which `super::read_fdf` reads out of it,
+// and `read_fdf_annotations` these.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_annotation_data_to_fdf_with(const struct TpdfAnnotationData *annotation_data,
+                                                 const TpdfFormDataValue *fields,
+                                                 struct TpdfBuffer **out);
+
+// `form_data::export_annotations`.
+//
+// Takes annotations out of the document that `editor` has, as it is now, for a file of form data
+// (12.7.7).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_data_export_annotations(const struct TpdfEditor *editor,
+                                                  const TpdfAnnotationExport *which,
+                                                  TpdfExportedAnnotations **out);
+
+// `form_data::import_annotations`.
+//
+// Puts the annotations of a file into the document that `editor` has, each on the page that the
+// file says, or that `how` has in its place, after those that this has already. Returns what
+// became of each, in the order of the file, those among them that were none when it was read
+// (`AnnotationData::refused`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_data_import_annotations(struct TpdfEditor *editor,
+                                                  const struct TpdfAnnotationData *data,
+                                                  const TpdfAnnotationImport *how,
+                                                  TpdfValue **out);
+
+// `form_data::read_fdf_annotations`.
+//
+// Reads the annotations of an FDF file, which `super::read_fdf` names in its warnings.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_data_read_fdf_annotations(const uint8_t *bytes,
+                                                    size_t bytes_len,
+                                                    struct TpdfAnnotationData **out);
+
+// `form_data::read_fdf_annotations_with_password`.
+//
+// `read_fdf_annotations` of a file that is encrypted, with a password of it, its user's or its
+// owner's. One that opens without is read whatever the password is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_form_data_read_fdf_annotations_with_password(const uint8_t *bytes,
+                                                                  size_t bytes_len,
+                                                                  const char *password,
+                                                                  struct TpdfAnnotationData **out);
+
+// `review::Comment::author`.
+//
+// Who made it (`/T`), where it says.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_comment_author(const TpdfComment *comment, char **out, size_t *out_len);
+
+// `review::Comment::date`.
+//
+// When it was last changed (`/M`), or made (`/CreationDate`) where that is no date.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_comment_date(const TpdfComment *comment, TpdfDateValue **out);
+
+// `review::Comment::is_in`.
+//
+// Whether it is in `state`: whether some user has it in that, or, for a state that every
+// comment begins in (`StateModel::default_state`), no user has it in another one of
+// that model.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_comment_is_in(const TpdfComment *comment, int state, int *out);
+
+// `review::Comment::new`.
+//
+// A comment that begins a thread, with no other part and no state: the
+// annotation at `index` of page `page`. What a review holds is read
+// (`Review`); this is for asking a `Filter` of one that is not.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_comment_new(uint32_t page,
+                                 uint64_t index,
+                                 const TpdfAnnotation *annotation,
+                                 TpdfComment **out);
+
+// `review::Comment::state`.
+//
+// The state it was put in last, by whichever user, of those `model` has: the latest of
+// all of them, as `StateChange::is_latest` finds that of one, and the one it began in
+// where nobody has set any.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_comment_state(const TpdfComment *comment, int model, int *out);
+
+// `review::Comment::state_of`.
+//
+// The state `user` has it in, by `model`: the one every comment begins in where this
+// user has set none (12.5.6.3).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_comment_state_of(const TpdfComment *comment,
+                                      const char *user,
+                                      int model,
+                                      int *out);
+
+// `review::Comment::states`.
+//
+// The state each user has it in who has set one: for every user and model the latest of
+// `Comment::changes`, which may be the one it was in to begin with.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_comment_states(const TpdfComment *comment, TpdfValue **out);
+
+// `review::Filter::admits`.
+//
+// Whether `comment` is one that is asked for.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_review_filter_admits(const TpdfReviewFilter *review_filter,
+                                          const TpdfComment *comment,
+                                          int *out);
+
+// `review::Review::find`.
+//
+// Where in `Review::comments` the comment is that `annotation` is, or that it is a part
+// of: a subordinate of its group, or a note that says a state of it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_review_find(const TpdfReview *review,
+                                 const TpdfObjRef *annotation,
+                                 int *has_out,
+                                 uint64_t *out);
+
+// `review::Review::replies`.
+//
+// The replies to the comment at `place` of `Review::comments`, without those to them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_review_replies(const TpdfReview *review, uint64_t place, TpdfValue **out);
+
+// `review::Review::select`.
+//
+// The comments that `filter` admits, each by its place in `Review::comments`, in the
+// order of the first of `order`, those alike in that by the second and so on. What is
+// alike in all of them stays in the order of the review, thread by thread, and all does
+// where `order` is empty.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_review_select(const TpdfReview *review,
+                                   const TpdfReviewFilter *filter,
+                                   const TpdfValue *order,
+                                   TpdfValue **out);
+
+// `review::Review::threads`.
+//
+// The threads, each the comment that begins it and then the replies in it. The places
+// that `Comment::answers` has are those of `Review::comments`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_review_threads(const TpdfReview *review, TpdfValue **out);
+
+// `review::SortBy::ascending`.
+//
+// By `key`, the first page, name, date or state first.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_sort_by_ascending(const TpdfSortKey *key, TpdfSortBy **out);
+
+// `review::SortBy::descending`.
+//
+// By `key`, the last page, name, date or state first.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_sort_by_descending(const TpdfSortKey *key, TpdfSortBy **out);
+
+// `review::State::ALL`.
+//
+// Every state there is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_state_all(TpdfValue **out);
+
+// `review::State::from_entries`.
+//
+// The state that a text annotation with these entries sets (Table 172): the model's
+// first where it names no state, and the state of whichever model has it where it names
+// no model. `None` where there is neither, and for what the two models do not have.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_state_from_entries(const char *state,
+                                        const char *model,
+                                        int *has_out,
+                                        int *out);
+
+// `review::State::model`.
+//
+// The model it is of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_state_model(int state, int *out);
+
+// `review::State::name`.
+//
+// The name of the state, as `/State` has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_state_name(int state, char **out, size_t *out_len);
+
+// `review::StateChange::new`.
+//
+// A change to `state` that the annotation at `index` of the page makes, the latest of
+// its user's, who and when it does not say.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_state_change_new(int state, uint64_t index, TpdfStateChange **out);
+
+// `review::StateModel::default_state`.
+//
+// The state every comment is in to begin with.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_state_model_default_state(int state_model, int *out);
+
+// `review::StateModel::name`.
+//
+// The name of the model, as `/StateModel` has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_state_model_name(int state_model, char **out, size_t *out_len);
+
+// `review::Subordinate::new`.
+//
+// The annotation at `index` of its page, which is `annotation`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_subordinate_new(uint64_t index,
+                                     const TpdfAnnotation *annotation,
+                                     TpdfSubordinate **out);
+
+// `review::Summary::insert`.
+//
+// Sets the comments `editor`'s document has now on new pages, and puts them before page
+// `index`, or after the last page where `index` is how many there are.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_summary_insert(const TpdfSummary *summary,
+                                    struct TpdfEditor *editor,
+                                    uint32_t index,
+                                    TpdfInsertedSummary **out);
+
+// `review::Summary::new`.
+//
+// Every comment in `style`, thread after thread as the document has them, a reply 18
+// points further in than what it answers, on pages as large as the document's with an
+// inch free at each side.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_summary_new(const TpdfTextStyle *style, TpdfSummary **out);
+
+// `review::migrate`.
+//
+// Brings the comments of `old` into a newer version of it, the document that `editor` has,
+// each to where the text that it is on is there.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_review_migrate(const struct TpdfDocument *old,
+                                    struct TpdfEditor *editor,
+                                    TpdfMigration **out);
+
+// `review::of`.
+//
+// The comments of `document`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_review_of(const struct TpdfDocument *document, TpdfReview **out);
+
+// `review::of_page`.
+//
+// The comments of one page, as `of` has them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_review_of_page(const struct TpdfPage *page, TpdfReview **out);
+
+// `review::over`.
+//
+// The comments of the document that `editor` has, as it has them now.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_review_over(const struct TpdfEditor *editor, TpdfReview **out);
+
+// `review::over_page`.
+//
+// The comments of page `page` as `editor` has it, or `None` where there is no such page.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_review_over_page(const struct TpdfEditor *editor,
+                                      uint32_t page,
+                                      TpdfReview **out);
+
+// `review::set_state`.
+//
+// Has `user` set the comment `comment` to `state` on `date`, by a text annotation that says
+// so (12.5.6.3), and returns that note.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_review_set_state(struct TpdfEditor *editor,
+                                      const TpdfObjRef *comment,
+                                      const char *user,
+                                      int state,
+                                      const TpdfDateValue *date,
+                                      TpdfObjRef **out);
+
 // Releases a `VisualComparison`. Null is fine.
 //
 // # Safety
@@ -19423,6 +30413,375 @@ uint64_t tpdf_max_edits_searched(void);
 //
 // As [`crate::projected`] says of every call in it.
 uint32_t tpdf_visual_comparison_format_version(void);
+
+// Releases a `Appended`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_appended_free(struct TpdfAppended *appended);
+
+// The facade's default of `AppendOptions`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_append_options_default(TpdfAppendOptions **out);
+
+// The facade's default of `ViewerPreferences`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_viewer_preferences_default(TpdfViewerPreferences **out);
+
+// `Appended::update`.
+//
+// The update section: the bytes an incremental save appends to the
+// document's own, its offsets counted from the document's start, so the
+// document's bytes followed by these are the save
+// `DocumentEditor::save` writes under `WriteMode::Incremental`, byte
+// for byte. Shared with `Appended::document`, which reads them where
+// they are.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_appended_update(const struct TpdfAppended *appended, struct TpdfBuffer **out);
+
+// `Appended::document`.
+//
+// The document's bytes followed by `Appended::update`, as
+// `Document::open` reads the two joined: the same objects, pages,
+// pixels and text, and the warnings the document had and then the
+// update's own. It carries the font provider and the archive report the
+// document had, and the security it was authenticated with; and, where
+// the document keeps a cache (`Document::cache_limits`), a cache of its
+// own under the same budget, since what the document's kept was drawn
+// from the objects before the edit.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_appended_document(const struct TpdfAppended *appended,
+                                       struct TpdfDocument **out);
+
+// `Appended::full_open`.
+//
+// Why the reopen read the whole document again rather than the update
+// alone, when it did (`FullOpen`); `None` when it read only the
+// update.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_appended_full_open(const struct TpdfAppended *appended,
+                                        int *has_out,
+                                        int *out);
+
+// `Appended::changed`.
+//
+// The numbers of the objects the update writes, ascending
+// (`DocumentEditor::changed_numbers`): what the reopen parses afresh.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_appended_changed(const struct TpdfAppended *appended, TpdfValue **out);
+
+// `Appended::stats`.
+//
+// What `AppendOptions::stats` asked to be counted: `None` unless it
+// asked.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_appended_stats(const struct TpdfAppended *appended, TpdfStats **out);
+
+// `Appended::patch`.
+//
+// Re-renders page `index` of `Appended::document` over `previous`, the
+// bitmap `crate::Page::render` gave the same page of the document
+// before the update under the same `options`, rendering only the
+// rectangle the update changed (`docs/design/performance.md`, P-17).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_appended_patch(const struct TpdfAppended *appended,
+                                    uint32_t index,
+                                    struct TpdfBitmap *previous,
+                                    const TpdfRenderOptions *options,
+                                    TpdfPatch **out);
+
+// `Document::viewer_preferences`.
+//
+// How the document asks to be shown and printed (12.2, Table 147).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_viewer_preferences(const struct TpdfDocument *document,
+                                                 TpdfViewerPreferences **out);
+
+// `DocumentBuilder::holds_encrypted`.
+//
+// Whether a page of an encrypted document is placed in this one
+// (`DocumentBuilder::add_placed_page`). What it draws was read with that
+// document's key, and `DocumentBuilder::finish` writes it in the clear:
+// the question `crate::DocumentEditor::check_save` answers of a document
+// that is edited, for one that is built.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_holds_encrypted(const struct TpdfBuilder *builder, int *out);
+
+// `DocumentEditor::check_decrypt`.
+//
+// Whether this document may be written decrypted on purpose: it is
+// encrypted, and whoever opened it holds the owner's authority or was
+// withheld nothing (7.6.4.2).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_check_decrypt(const struct TpdfEditor *editor);
+
+// `DocumentEditor::check_save`.
+//
+// Whether a save with `options` would undo what encryption protects
+// without being asked to, or with less authority than that takes — the
+// two decisions `tpdf` used to make on its own, made here so that every
+// surface can ask the same question.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_check_save(const struct TpdfEditor *editor,
+                                       const TpdfWriteOptionsValue *options);
+
+// `DocumentEditor::note_encrypted_source`.
+//
+// Has `DocumentEditor::check_save` count what was brought into this
+// document as an encrypted one's, whose plaintext a save may write. An
+// import from one is counted without this: it is for what comes by way of
+// a document that is not encrypted itself, as a built one that a page of
+// one is placed in (`crate::DocumentBuilder::holds_encrypted`), or that
+// a caller read from one and wrote here.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_note_encrypted_source(struct TpdfEditor *editor);
+
+// `DocumentEditor::save_update`.
+//
+// The update an incremental save of these edits appends, **alone**: the
+// bytes `DocumentEditor::save` writes after the document's own under
+// `WriteMode::Incremental`, whatever `options.mode` says — the same
+// objects, the same trailer and the same inherited encryption, with
+// `WriteOptions::compress`, `WriteOptions::undo_filters`,
+// `WriteOptions::roles`, `WriteOptions::syntax`,
+// `WriteOptions::armour`, `WriteOptions::verbatim_metadata`,
+// `WriteOptions::identifier` and `WriteOptions::parallelism` read as
+// that save reads them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_save_update(const struct TpdfEditor *editor,
+                                        const TpdfWriteOptionsValue *options,
+                                        struct TpdfBuffer **out);
+
+// `DocumentEditor::set_viewer_preferences`.
+//
+// Sets the document's viewer preferences (12.2, Table 147).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_set_viewer_preferences(struct TpdfEditor *editor,
+                                                   const TpdfViewerPreferences *prefs,
+                                                   int *out);
+
+// `SaveRefusal::withheld`.
+//
+// The Table 22 permissions the owner withholds, by name, in the
+// table's order; empty for every other refusal.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_save_refusal_withheld(const TpdfSaveRefusal *save_refusal, TpdfValue **out);
+
+// `SubsetOutcome::removed`.
+//
+// Whether **every** embedded program in this file was cut down to the
+// glyphs the document still draws.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_subset_outcome_removed(const TpdfSubsetOutcome *subset_outcome, int *out);
+
+// `SubsetOutcome::report`.
+//
+// The report, when a pass ran.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_subset_outcome_report(const TpdfSubsetOutcome *subset_outcome,
+                                           TpdfSubsetReport **out);
+
+// `ViewerPreferences::is_empty`.
+//
+// Whether the document states no preference at all.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_viewer_preferences_is_empty(const TpdfViewerPreferences *viewer_preferences,
+                                                 int *out);
+
+// `ViewerPreferences::is_writable`.
+//
+// Whether every stated value can be written: a page range numbered from
+// 1, each pair in order, and a copy count of at least one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_viewer_preferences_is_writable(const TpdfViewerPreferences *viewer_preferences,
+                                                    int *out);
+
+// `write::ContentOutcome::report`.
+//
+// The report, when the pass ran.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_content_outcome_report(const TpdfContentOutcome *content_outcome,
+                                            TpdfContentReport **out);
+
+// `write::ExternalFiles::at`.
+//
+// What `provider` answers for a document that lies at `address`: a path
+// below the root it serves, or a URL, as
+// `crate::OpenOptions::with_address` takes one. `None` where it is
+// neither.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_external_files_at(const struct TpdfResourceProvider *provider,
+                                       const char *address,
+                                       struct TpdfExternalFiles **out);
+
+// `write::ExternalFiles::new`.
+//
+// What `provider` answers for a document that lies at the root it serves.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_external_files_new(const struct TpdfResourceProvider *provider,
+                                        struct TpdfExternalFiles **out);
+
+// `write::ExternalReport::is_self_contained`.
+//
+// Whether no stream was left in another file.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_external_report_is_self_contained(const TpdfExternalReport *external_report,
+                                                       int *out);
+
+// `write::Preset::ALL`.
+//
+// Every preset, the lowest resolution first.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_preset_all(TpdfValue **out);
+
+// `write::Preset::name`.
+//
+// The name a command line or a settings file spells it by.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_preset_name(int preset, char **out, size_t *out_len);
+
+// `write::Preset::named`.
+//
+// The preset of that name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_preset_named(const char *name, int *has_out, int *out);
+
+// `write::Preset::options`.
+//
+// The options it stands for.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_preset_options(int preset, TpdfSaveOptions **out);
+
+// `write::Standard14Outcome::report`.
+//
+// The report, when the pass ran.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_standard14_outcome_report(const TpdfStandard14Outcome *standard14_outcome,
+                                               TpdfStandard14Report **out);
+
+// `write::append`.
+//
+// Writes an editor's edits as an incremental update and reopens the
+// document over it (`docs/design/performance.md`, P-17).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_write_append(const struct TpdfDocument *document,
+                                  const struct TpdfEditor *editor,
+                                  const TpdfAppendOptions *options,
+                                  struct TpdfAppended **out);
+
+// `write::save`.
+//
+// Saves a document, subsetting its embedded fonts unless asked not to.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_write_save(struct TpdfEditor *editor,
+                                const TpdfSaveOptions *options,
+                                TpdfSaved **out);
+
+// `write::snapshot`.
+//
+// Writes what `save` would write of the document as it stands, and leaves the editor as
+// it was: for saving in the middle of a session.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_write_snapshot(struct TpdfEditor *editor,
+                                    const TpdfSaveOptions *options,
+                                    TpdfSaved **out);
 
 // Releases a `ScriptBudget`. Null is fine.
 //
@@ -20868,6 +32227,210 @@ enum TpdfStatus tpdf_source_miss_at(const TpdfValue *range, TpdfSourceMiss **out
 //
 // As [`crate::projected`] says of every call in it.
 uint64_t tpdf_chunk_size(void);
+
+// Releases a `rich_text::RichTextNode`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_rich_text_node_free(struct TpdfRichTextNode *rich_text_node);
+
+// The `rich_text::RichTextNode` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rich_text_node_take(const TpdfValue *value,
+                                         uint32_t place,
+                                         struct TpdfRichTextNode **out);
+
+// A value that is a `rich_text::RichTextNode`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rich_text_node_value(const struct TpdfRichTextNode *rich_text_node,
+                                          TpdfValue **out);
+
+// Releases a `rich_text::RichTextTree`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_rich_text_tree_free(struct TpdfRichTextTree *rich_text_tree);
+
+// `rich_text::RichTextTree::attribute`.
+//
+// An attribute of an element by the name that the text has it under, as `style` or
+// `xfa:APIVersion`; `None` for one that it does not have, and for a text.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rich_text_tree_attribute(const struct TpdfRichTextTree *rich_text_tree,
+                                              const struct TpdfRichTextNode *node,
+                                              const char *name,
+                                              char **out,
+                                              size_t *out_len);
+
+// `rich_text::RichTextTree::children`.
+//
+// What is in an element, its elements and the texts between them in their order; and
+// nothing for a text.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rich_text_tree_children(const struct TpdfRichTextTree *rich_text_tree,
+                                             const struct TpdfRichTextNode *node,
+                                             TpdfValue **out);
+
+// `rich_text::RichTextTree::name`.
+//
+// The name of an element, as `p` or `span`; `None` for a text.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rich_text_tree_name(const struct TpdfRichTextTree *rich_text_tree,
+                                         const struct TpdfRichTextNode *node,
+                                         char **out,
+                                         size_t *out_len);
+
+// `rich_text::RichTextTree::parent`.
+//
+// The element that `node` is in; `None` for the one that everything is in.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rich_text_tree_parent(const struct TpdfRichTextTree *rich_text_tree,
+                                           const struct TpdfRichTextNode *node,
+                                           struct TpdfRichTextNode **out);
+
+// `rich_text::RichTextTree::read`.
+//
+// Reads `rich`, an annotation's `/RC` or a field's `/RV`, over `default_style`, the
+// `/DS` beside it. What neither says is as CSS has it: twelve points of black serif
+// letters, set to the start of the line.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rich_text_tree_read(const char *rich,
+                                         const char *default_style,
+                                         struct TpdfRichTextTree **out);
+
+// `rich_text::RichTextTree::root`.
+//
+// The element that everything of the text is in: its `<body>`, as a rule.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rich_text_tree_root(const struct TpdfRichTextTree *rich_text_tree,
+                                         struct TpdfRichTextNode **out);
+
+// `rich_text::RichTextTree::style`.
+//
+// How an element or a text looks. A text looks as the element that it is in.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rich_text_tree_style(const struct TpdfRichTextTree *rich_text_tree,
+                                          const struct TpdfRichTextNode *node,
+                                          TpdfRichTextStyle **out);
+
+// `rich_text::RichTextTree::text`.
+//
+// The characters of a text, with the white space that its lines are broken and
+// indented by; `None` for an element.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rich_text_tree_text(const struct TpdfRichTextTree *rich_text_tree,
+                                         const struct TpdfRichTextNode *node,
+                                         char **out,
+                                         size_t *out_len);
+
+// `rich_text::RichTextTree::warnings`.
+//
+// What of the text is not as its author has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rich_text_tree_warnings(const struct TpdfRichTextTree *rich_text_tree,
+                                             TpdfValue **out);
+
+// `spelling::misspelled`.
+//
+// The words of `text`, which is in `language`, that `dictionary` does not know, by their
+// bytes and in their order: of a text as it is typed, for one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_spelling_misspelled(const char *text,
+                                         const char *language,
+                                         TpdfValue *(*dictionary)(void *ctx, const TpdfValue *args),
+                                         void *dictionary_ctx,
+                                         TpdfValue **out);
+
+// `spelling::of`.
+//
+// Checks what is typed into `document`: the value of each text field, and of each combo box
+// whose text is typed (`flags::EDIT`) and is none of its options; and the `/Contents` and
+// the rich text of each comment (`review::of`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_spelling_of(const struct TpdfDocument *document,
+                                 TpdfValue *(*dictionary)(void *ctx, const TpdfValue *args),
+                                 void *dictionary_ctx,
+                                 TpdfSpelling **out);
+
+// `spelling::of_page`.
+//
+// Checks the comments of one page, as `of` does all of them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_spelling_of_page(const struct TpdfPage *page,
+                                      TpdfValue *(*dictionary)(void *ctx, const TpdfValue *args),
+                                      void *dictionary_ctx,
+                                      TpdfSpelling **out);
+
+// `spelling::over`.
+//
+// Checks the document that `editor` has, as it has it now (`of`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_spelling_over(const struct TpdfEditor *editor,
+                                   TpdfValue *(*dictionary)(void *ctx, const TpdfValue *args),
+                                   void *dictionary_ctx,
+                                   TpdfSpelling **out);
+
+// `spelling::over_page`.
+//
+// Checks the comments of page `page` as `editor` has it, or is `None` where there is no such
+// page.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_spelling_over_page(const struct TpdfEditor *editor,
+                                        uint32_t page,
+                                        TpdfValue *(*dictionary)(void *ctx, const TpdfValue *args),
+                                        void *dictionary_ctx,
+                                        TpdfSpelling **out);
 
 // Releases a `DocumentFont`. Null is fine.
 //
@@ -25359,6 +36922,15 @@ void tpdf_value_set(TpdfValue *of, size_t index, TpdfValue *value);
 // `value` must be null, or a value a call handed over that has not been
 // freed and that no list or record took. A node read out of one is not.
 void tpdf_value_free(TpdfValue *value);
+
+// Another value of the same data, freed with [`tpdf_value_free`], with a copy
+// of each live object in it: null where one has none, as an editor has not, or
+// was taken out of the value.
+//
+// # Safety
+//
+// As [`tpdf_value_kind`].
+TpdfValue *tpdf_value_copy(const TpdfValue *value);
 
 // The value in one block of bytes, whose form
 // `docs/design/bindings-write.md` gives, freed with `tpdf_buffer_free`.

@@ -54,4 +54,13 @@ public sealed interface ContentOutcome extends Value {
             default -> throw BlockReader.unknown("ContentOutcome", arm);
         };
     }
+
+    /** The report, when the pass ran. */
+    default ContentReport report() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSaveOptions.tpdf_content_outcome_report, call.value(this::write), out);
+            return call.takeOptional(out, ContentReport::read);
+        }
+    }
 }

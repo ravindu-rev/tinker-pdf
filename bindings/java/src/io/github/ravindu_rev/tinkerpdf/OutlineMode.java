@@ -40,4 +40,13 @@ public sealed interface OutlineMode extends Value {
             default -> throw BlockReader.unknown("OutlineMode", arm);
         };
     }
+
+    /** The facade's default, to set the fields of. */
+    public static OutlineMode defaults() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRevisions.tpdf_outline_mode_default, out);
+            return call.take(out, OutlineMode::read);
+        }
+    }
 }

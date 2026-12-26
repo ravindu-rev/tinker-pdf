@@ -24,6 +24,21 @@ public record CoordinateSystem(SystemKind kind, String text, Long epsg) implemen
         w.option(epsg, (x0, v0) -> w.small(v0));
     }
 
+    /** The same with another {@link #kind}. */
+    public CoordinateSystem withKind(SystemKind kind) {
+        return new CoordinateSystem(kind, text, epsg);
+    }
+
+    /** The same with another {@link #text}. */
+    public CoordinateSystem withText(String text) {
+        return new CoordinateSystem(kind, text, epsg);
+    }
+
+    /** The same with another {@link #epsg}. */
+    public CoordinateSystem withEpsg(Long epsg) {
+        return new CoordinateSystem(kind, text, epsg);
+    }
+
     /** The system the EPSG registry files under <code>code</code>. */
     public static CoordinateSystem fromCode(SystemKind kind, long code) {
         try (Crossing call = new Crossing()) {

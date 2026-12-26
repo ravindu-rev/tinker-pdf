@@ -294,9 +294,11 @@ pub enum Kind {
     Handle(String),
     /// An object the call changes or uses up, by its C type.
     Changed(String),
-    /// A function of the host's, and what it is called with as its own.
+    /// A function of the host's, what it is called with as its own, and the
+    /// function that lets go of that.
     Function,
     Context,
+    Free,
     /// Where a number is written.
     OutNumber(&'static str),
     OutSize,
@@ -322,6 +324,7 @@ impl Kind {
                     .to_string()
             }
             Kind::Context => "*mut c_void".to_string(),
+            Kind::Free => "Option<extern \"C\" fn(ctx: *mut c_void)>".to_string(),
             Kind::OutNumber(number) => format!("*mut {number}"),
             Kind::OutSize => "*mut usize".to_string(),
             Kind::OutPointer(of) => format!("*mut *mut {of}"),
@@ -349,6 +352,11 @@ fn taken(name: &str, is: &Is, how: Taken, plan: &Plan) -> Vec<(String, Kind)> {
     if how == Taken::Called {
         let ctx = (format!("{name}_ctx"), Kind::Context);
         return vec![(own, Kind::Function), ctx];
+    }
+    if how == Taken::Kept {
+        let ctx = (format!("{name}_ctx"), Kind::Context);
+        let free = (format!("{name}_free"), Kind::Free);
+        return vec![(own, Kind::Function), ctx, free];
     }
     match carried(of, plan) {
         Carried::Plain(number) => {
@@ -777,7 +785,11 @@ fn argument(
     };
     if how == Taken::Called {
         let line = format!("let {own} = crossing::host({own}, {name}_ctx, \"{name}\")?;");
-        return (line, lend.replace("{}", &closure(&own, is)));
+        return (line, closure(lend, &own, is));
+    }
+    if how == Taken::Kept {
+        let line = format!("let {own} = {own}.there(\"{name}\")?;");
+        return (line, closure(lend, &own, is));
     }
     let lent = lend.replace("{}", &own);
     let changes = if how == Taken::Changed { "mut " } else { "" };
@@ -834,6 +846,16 @@ fn argument(
                 format!("let {own}: {make} = {found}.map(|own| cx.named(own));")
             } else if is_name {
                 format!("let {own}: {make} = cx.named(crossing::there({found}, \"{name}\")?);")
+            } else if make.trim_start_matches("Option<").starts_with('[') {
+                // So many of them and no other number, which the host may have wrong.
+                let node = if optional {
+                    format!("{found}.map_or(Node::Nothing, |own| Node::Bytes(own.to_vec()))")
+                } else {
+                    format!("Node::Bytes(crossing::there({found}, \"{name}\")?.to_vec())")
+                };
+                format!(
+                    "let {own} = {node};\nlet {changes}{own}: {make} = crossing::made(&{own}, \"{name}\", cx)?;"
+                )
             } else if optional {
                 format!("let {own}: {make} = {found}.map(|own| own.to_vec().into());")
             } else {
@@ -952,6 +974,13 @@ fn write_call(call: &Call, plan: &Plan, out: &mut Out) {
     let whole = [arranged(call, lines), before, hand].concat();
     let uses = |line: &String| line.contains("cx)") || line.contains("cx.");
     let uses = whole.iter().any(uses);
+    // It is let go of whatever comes of the call.
+    for arg in call.args.iter().filter(|arg| arg.taken == Taken::Kept) {
+        let (own, name) = (safe(&arg.name, RESERVED), &arg.name);
+        out.line(&format!(
+            "let {own} = crossing::kept({own}, {name}_ctx, {name}_free);"
+        ));
+    }
     out.line(if uses {
         "crossing::call(|cx| {"
     } else {
@@ -1102,7 +1131,8 @@ fn read_type(ty: &Type, plan: &Plan, out: &mut Out) {
         Shape::Plain(arms) | Shape::Arms(arms) => {
             title(out);
             out.line("");
-            out.line(&format!("typedef enum {own}Kind {{"));
+            let kind = format!("{own}{}", ty.arms);
+            out.line(&format!("typedef enum {kind} {{"));
             for arm in arms {
                 let what = said(&arm.doc).join(" ");
                 if !what.is_empty() {
@@ -1114,13 +1144,13 @@ fn read_type(ty: &Type, plan: &Plan, out: &mut Out) {
                     arm.number
                 ));
             }
-            out.line(&format!("}} {own}Kind;"));
+            out.line(&format!("}} {kind};"));
             if matches!(ty.shape, Shape::Plain(_)) {
                 return;
             }
             out.line("");
             out.line(&format!(
-                "static inline {own}Kind {}(const {own} *of) {{ return ({own}Kind)tpdf_value_arm(of); }}",
+                "static inline {kind} {}(const {own} *of) {{ return ({kind})tpdf_value_arm(of); }}",
                 inline(ty, Inline::Kind, plan)
             ));
             for arm in arms {

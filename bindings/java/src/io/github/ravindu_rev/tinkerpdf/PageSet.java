@@ -47,4 +47,22 @@ public record PageSet(long first, Long last, Parity parity) implements Value {
     public PageSet withParity(Parity parity) {
         return new PageSet(first, last, parity);
     }
+
+    /** Whether the page at <code>index</code> is one of them. */
+    public boolean contains(long index) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativePageMarks.tpdf_page_set_contains, call.value(this::write), (int) Crossing.unsigned("index", index, 0xFFFFFFFFL), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /** Those a document of <code>count</code> pages has, by their places. */
+    public java.util.List<Long> of(long count) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativePageMarks.tpdf_page_set_of, call.value(this::write), (int) Crossing.unsigned("count", count, 0xFFFFFFFFL), out);
+            return call.take(out, r -> r.list(x0 -> r.unsigned()));
+        }
+    }
 }

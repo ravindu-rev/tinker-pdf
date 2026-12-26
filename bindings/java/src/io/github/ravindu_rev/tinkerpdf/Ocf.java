@@ -93,4 +93,26 @@ public final class Ocf extends Live {
             return call.take(out, r -> r.list(OcfWarning::read));
         }
     }
+
+    /** What answers for the book's remote resources, if anything does. */
+    public HostResources host() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeHostResources.tpdf_ocf_host, call.lend(this), out);
+            return Native.isNull(out.get(Native.ADDRESS, 0)) ? null : HostResources.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * The same container, with <code>host</code> answering for what its documents name
+     * outside it: the remote resources of EPUB 3.3 §3.6, by their URLs.
+     * Nothing the container could hold is ever asked of it.
+     */
+    public Ocf withHost(HostResources host) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeHostResources.tpdf_ocf_with_host, call.lend(this), call.lend(host), out);
+            return Ocf.own(out.get(Native.ADDRESS, 0));
+        }
+    }
 }

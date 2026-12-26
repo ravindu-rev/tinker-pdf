@@ -215,7 +215,7 @@ pub use host_resources::{HostRefusal, HostResources, HostTally, ResourceName, Re
 /// `DocumentBuilder::from_html(markup, stylesheet, page)` lays markup out
 /// through the EPUB reader's cascade, layout and painter.
 pub use html::{FromHtml, HtmlError, HtmlReport, PageBox};
-pub use html_box::{HtmlBox, HtmlBoxError, LaidElement, LaidHtml};
+pub use html_box::{HtmlBox, HtmlBoxError, LaidElement, LaidHtml, PlacedElement};
 pub use html_tree::{HtmlNode, HtmlTree, HtmlTreeError};
 pub use layers::{LayerConfiguration, LayerNode, LayerTree, OptionalGroup};
 /// The encodings layout text is written in ([`TextEncoding`]): the Encoding
@@ -605,6 +605,10 @@ pub use tinker_pdf_cos::appearance::AppearanceKind;
 pub use tinker_pdf_cos::appearance::IconFit;
 /// How the look of a rich text is not as that says ([`WarningKind::RichText`]).
 pub use tinker_pdf_cos::appearance::RichTextFault;
+/// How an annotation given as a dictionary stands turned
+/// ([`DocumentEditor::update_annotation`]), of which [`Turned`] is what an
+/// [`Annotation`] has.
+pub use tinker_pdf_cos::appearance::Turned as TurnedBox;
 /// How a field's widget looks and what a push button shows (12.5.6.19): what
 /// [`NewField`] has a field made with, and what [`Document::field_look`] and
 /// [`Document::button_face`] read of one.

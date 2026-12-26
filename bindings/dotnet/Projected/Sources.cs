@@ -438,7 +438,7 @@ public sealed partial class Document
     }
 
     /// <summary>Whether this document's bytes are fetched from a <c>ByteSource</c>.</summary>
-    public bool IsStreamedValue()
+    public bool GetIsStreamed()
     {
         using var call = new Crossing();
         Native.Check(Native.tpdf_document_is_streamed_value(call.Lend(Handle), out var answer));

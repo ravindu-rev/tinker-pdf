@@ -206,7 +206,7 @@ fn add_every_kind_through_the_abi(editor: *mut TpdfEditor) {
 }
 
 /// The same four, against the facade.
-fn add_every_kind_against_the_facade(editor: &mut DocumentEditor) {
+fn add_every_kind_against_the_facade(editor: &mut tinker_pdf::DocumentEditor) {
     let mut text = NewField::new(
         "person.given",
         NewFieldKind::Text {

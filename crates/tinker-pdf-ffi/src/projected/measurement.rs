@@ -2041,6 +2041,31 @@ pub unsafe extern "C" fn tpdf_measure_scale_slope(
     })
 }
 
+/// `measure::Viewport::axes`.
+///
+/// Which way the axes that are measured along run in it, by the order of its box's
+/// corners.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_measure_viewport_axes(
+    measure_viewport: *const TpdfMeasureViewport,
+    out: *mut c_int,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let measure_viewport: tinker_pdf::measure::Viewport = crossing::made(
+            crossing::given(measure_viewport, "measure_viewport")?,
+            "measure_viewport",
+            cx,
+        )?;
+        *out = crossing::arm_of(tinker_pdf::measure::Viewport::axes(&measure_viewport), cx);
+        Ok(())
+    })
+}
+
 /// `measure::Viewport::contains`.
 ///
 /// Whether the point (`x`, `y`) of default user space lies in the box, its
@@ -2072,6 +2097,36 @@ pub unsafe extern "C" fn tpdf_measure_viewport_contains(
             x,
             y,
         ));
+        Ok(())
+    })
+}
+
+/// `measure::Viewport::georeference`.
+///
+/// The map this viewport is a window onto, laid on the page.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_measure_viewport_georeference(
+    measure_viewport: *const TpdfMeasureViewport,
+    out: *mut *mut TpdfGeoreference,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let measure_viewport: tinker_pdf::measure::Viewport = crossing::made(
+            crossing::given(measure_viewport, "measure_viewport")?,
+            "measure_viewport",
+            cx,
+        )?;
+        crossing::hand_object(
+            out,
+            Some(
+                tinker_pdf::measure::Viewport::georeference(&measure_viewport)
+                    .map_err(|error| crossing::refused(error, cx))?,
+            ),
+        );
         Ok(())
     })
 }

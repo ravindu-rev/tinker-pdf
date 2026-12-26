@@ -78,9 +78,9 @@ fn spent(name: &str) -> Spent {
 }
 
 kept!(PyDocument, Document);
-kept!(PyEditor, DocumentEditor);
 kept!(PyCheckpoint, EditCheckpoint);
 kept!(PyBitmap, Bitmap);
+consumed!(PyEditor, DocumentEditor);
 consumed!(PyDocumentBuilder, DocumentBuilder);
 consumed!(PyPageBuilder, PageBuilder);
 
