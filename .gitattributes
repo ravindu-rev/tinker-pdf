@@ -117,9 +117,10 @@ crates/tinker-pdf-shape/data/** -text linguist-vendored
 crates/tinker-pdf-content/data/** -text linguist-vendored
 # The markup trees `tinker-pdf-xml` vendors (THIRDPARTY.md): the Encoding
 # Standard's indexes, which its decoders and layout text's encoders read, the
-# HTML and XHTML entity sets and the html5lib tests. `-text` and
-# `linguist-vendored` for the first tree's reasons: each file is its
-# publisher's verbatim, under its own licence.
+# standard's tests of the multi-byte decoders, the HTML and XHTML entity sets and
+# the html5lib tests. `-text` and `linguist-vendored` for the first tree's
+# reasons: each file is its publisher's verbatim, under its own licence, and a
+# page of the decoders' tests is in the encoding that it is a test of.
 crates/tinker-pdf-xml/data/** -text linguist-vendored
 # RFC 7932's static dictionary (THIRDPARTY.md). `-text` because it is binary --
 # the RFC publishes it as hexadecimal and this is that dump decoded, so it is

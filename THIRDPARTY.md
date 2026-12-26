@@ -37,6 +37,7 @@ fails the same allowlist a crate licence would.
 | `crates/tinker-pdf-content/data/ucd` | The Unicode Character Database, version 17.0.0, via [unicode-org/unicodetools](https://github.com/unicode-org/unicodetools) `unicodetools/data/ucd/17.0.0` at `0509b4b` (fetched 2026-09-26) | `Unicode-3.0` |
 | `crates/tinker-pdf-archive/data/zstd-golden` | [facebook/zstd](https://github.com/facebook/zstd) `tests/golden-decompression/` and `tests/golden-decompression-errors/`, branch `dev` as served on 2026-09-26 (no commit could be resolved; pinned by SHA-256 below) | `BSD-3-Clause` |
 | `crates/tinker-pdf-xml/data/encoding-indexes` | The WHATWG Encoding Standard's indexes, single-byte and multi-byte, and its label table, from [whatwg/encoding](https://github.com/whatwg/encoding) at `a985b62` (2026-05-21) | `BSD-3-Clause` |
+| `crates/tinker-pdf-xml/data/encoding-tests` | The Encoding Standard's tests of the legacy multi-byte decoders, `encoding/legacy-mb-*` of [web-platform-tests/wpt](https://github.com/web-platform-tests/wpt) at `632168c` (2026-12-26) | `BSD-3-Clause` |
 | `crates/tinker-pdf-xml/data/html-entities` | HTML's named character references, `entities/out/entities.json` from [whatwg/html-build](https://github.com/whatwg/html-build) at `283a353` (fetched 2026-10-03) | `BSD-3-Clause` |
 | `crates/tinker-pdf-xml/data/html5lib-tests` | [html5lib/html5lib-tests](https://github.com/html5lib/html5lib-tests) `tree-construction/`, `tokenizer/` and `encoding/` at `9329e64` (2026-06-22), the last commit holding the tree-construction tests | `MIT` |
 | `crates/tinker-pdf-layout/data/hyphenation-af` | Afrikaans hyphenation patterns, `hyph-af.tex` of the hyph-utf8 collection, [hyphenation/tex-hyphen](https://github.com/hyphenation/tex-hyphen) at `5684c0f` (fetched 2026-11-13) | `MIT` |
@@ -1711,8 +1712,10 @@ EUC-KR — are the code points of the seven multi-byte encodings' pointers.
 them: layout text in gb18030, GBK, Big5, EUC-JP, ISO-2022-JP, Shift_JIS or
 EUC-KR. Index jis0212 is the standard's for EUC-JP's decoder alone, so no
 encoder reads it, and `tests/encode_indexes.rs` holds that EUC-JP's writes
-nothing of what only it maps. Nothing decodes a multi-byte encoding, whose
-labels are recognised from `encodings.json` to say so.
+nothing of what only it maps. `MultiByte::decode` decodes by the same tables, all
+of the seven but EUC-JP and ISO-2022-JP. No document is read by it, so a file
+whose label names one of them, recognised from `encodings.json`, is said to be in
+an encoding that is not read.
 
 Cloned from `https://github.com/whatwg/encoding` on 3 October 2026, at commit
 `a985b62a9b45c17da3e17a9f0a0b4e30c34c4a8a` (committed 2026-05-21); every file
@@ -1779,6 +1782,43 @@ BSD-3-Clause's first two conditions ask. Were the reading ever judged wrong,
 the remedy is the allowlist's and not this file's: the data would leave the
 tree with the decoders and encoders that read it, and an 8-bit FB2 would be an
 empty page again.
+
+### `crates/tinker-pdf-xml/data/encoding-tests`
+
+**What the multi-byte decoders are held to besides their indexes**: the tests that
+go with the Encoding Standard, of Shift_JIS, EUC-KR, Big5, gb18030 and GBK, which
+`tests/legacy_decoders.rs` reads at test time; nothing here reaches a build. For
+each of the first three, a page of every character the encoding has, in its own
+bytes, each beside the bytes and the code point it is stated to be (for Big5 a second
+one of the characters that only its decoder has), a page of byte sequences that are no
+character, and the test that states what each of those decodes to. For gb18030 and GBK
+the scripts of their tests, whose sequences and expected characters are written in
+them, with the first character of each range of gb18030's four-byte ones.
+
+Fetched from `raw.githubusercontent.com/web-platform-tests/wpt` on 26 December 2026 at
+commit `632168c802cb34916c0400998424dbe0e4f65a9e` (committed 2026-12-26), each file the
+blob that the commit's tree has. They are the copies under the plain names,
+`sjis_chars.html` and its like: the repository holds each page again for every other
+label of its encoding, and tests of the encoders and of forms, and none of those is
+here. `ranges.js` stands in `gb18030/resources/` there. `LICENSE.md` is upstream's
+own, the three-clause BSD licence.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `LICENSE.md` | 1 500 | `5fac07febb0e2a97fb0d7b0def149ec08b642e1ba4b9c345283ab1cbd2af6570` |
+| `shift_jis/sjis_chars.html` | 369 368 | `1009e8b18f1191684494cf7e4d582cf8ba2680dd698c3f201822438cb94f76cd` |
+| `shift_jis/sjis_errors.html` | 282 | `c500d92164fed90690eb0a1a2fa5014a8167194be7c6a67c80c26d09238c21a6` |
+| `shift_jis/sjis-decode-errors.html` | 2 865 | `f2168c8c1c59d88d050ba96ffe850c5d3c27b281d20225833d192f88b9311534` |
+| `euc-kr/euckr_chars.html` | 852 307 | `1391918e232f6a0146a1a5993e24e6aa38fb3dfccb8567f955422ab53d976c96` |
+| `euc-kr/euckr_errors.html` | 246 | `bd3f3d69755753290ebf11bb5d89615e8a3d72ba012385ae8fad777d8b24e702` |
+| `euc-kr/euckr-decode-errors.html` | 2 418 | `11bbc1c1592d648a5a323b2ff22fe665231056f1e6de2faf017ae4c5c7f8adb5` |
+| `big5/big5_chars.html` | 732 797 | `d0882e654706361afb03ca855f1d02bcc884d553dedbed9e8ac88601eb7abcd6` |
+| `big5/big5_chars_extra.html` | 123 646 | `2571ddb84c895734d842e0acff0e8e88c2b977726a30032d89fa1da32b90f170` |
+| `big5/big5_errors.html` | 242 | `43510258c146da1be1c38d66ea9788ad19ed69b7b2f4f07f984fa5f71aa09ec4` |
+| `big5/big5-decode-errors.html` | 2 411 | `a85ac2e7a3cb95957e9af04c30ddc42f252804b182414090115284d5cb075475` |
+| `gb18030/gb18030-decoder.any.js` | 4 573 | `c7871d3d6fcf91b59519ae299ca620d912760f4d47d4656026f73d4a207ec11d` |
+| `gb18030/ranges.js` | 4 080 | `8b730dc548944e5923e9e94e5ea2dc2730a6d0f0de65c638c0c700f6a9d0af1a` |
+| `gbk/gbk-decoder.any.js` | 1 842 | `8ba750a62001e502135fdec8698e45744838bb1ff3008ac3e49f86fbcf8b4dbf` |
 
 ### `crates/tinker-pdf-xml/data/html-entities`
 

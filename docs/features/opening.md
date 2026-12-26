@@ -974,6 +974,13 @@ The tests that cover opening ([verification](../verification.md)):
   `hostile_input.rs`'s
   `mutated_tag_soup_never_panics_the_html_parser` and
   `fuzz/fuzz_targets/html.rs` hold the tree to being a tree.
+- **`crates/tinker-pdf-xml/tests/legacy_decoders.rs`** and
+  **`crates/tinker-pdf-xml/tests/encode_indexes.rs`** — the multi-byte decoders that
+  are there, of Shift_JIS, EUC-KR, Big5, gb18030 and GBK, which no reader of a file
+  asks: held to the tests that go with the Encoding Standard, vendored with their
+  licence (THIRDPARTY.md) — every character of its pages of them, by itself and where
+  it stands, every sequence of its pages of errors, and every sequence and range of
+  its two GB tests — and each to the whole of its index.
 - **`crates/tinker-pdf-xml/tests/complexity.rs`** — the tree builder held to
   [resource exhaustion](../design/resource-exhaustion.md)'s size-scaling law
   through `html::parse_counted`, the count `src/html/tree.rs`'s unit tests
