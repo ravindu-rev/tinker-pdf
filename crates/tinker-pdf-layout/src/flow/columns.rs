@@ -29,7 +29,7 @@ use tinker_pdf_css::property::{BorderStyle, Color, ColumnSpan, PageBreak, Sides}
 
 use super::{
     beyond, hide, translate, Abreast, Anchor, Beyond, BlockRecord, Builder, Clip, Filling,
-    FloatRecord, Item, ItemKind, MarginBreak, Meets, Name, Placing, Sublayout, EPSILON,
+    FloatRecord, Ground, Item, ItemKind, MarginBreak, Meets, Name, Placing, Sublayout, EPSILON,
 };
 use crate::floats::FloatContext;
 use crate::fragment::{room, room_after};
@@ -394,6 +394,7 @@ fn hold(
                         replaced: None,
                         order: None,
                         clip: Clip::NONE,
+                        ground: Ground::None,
                         ..round.clone()
                     });
                 }
@@ -873,6 +874,7 @@ impl<M: Metrics> Builder<'_, M> {
                     order: None,
                     paint: None,
                     clip: Clip::NONE,
+                    ground: Ground::None,
                 });
             }
             let mut pieces: Vec<(&Piece<'_>, Held)> =

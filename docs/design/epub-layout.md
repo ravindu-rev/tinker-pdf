@@ -171,6 +171,17 @@ photograph printed twice at two different heights. A box of one flow item is
 on one page, where the two agree, so the fixture is a padded box: three items,
 cut across three pages.
 
+### A column of a table is a record that nothing is painted for
+
+The background of a column is painted over its cells, each of which is in a band of its own,
+and its image is positioned in the whole column (CSS 2.2 §17.5.1), which is as high as the
+page has rows of the table. So a column with an image has a record from the first row to the
+last, as a row group has one, and it goes through every cut that a record does: a page, a
+column of a multi-column container, a table in another. Where its part is on the page is what
+the parts of the image are told, by the number that they have of it (`flow::Ground`) and the
+item that their band is. A table's header is on the page again as a page of its own, and is
+handed what this one knows.
+
 ### What is higher than a page is drawn on each page that has some of it
 
 The page cutter moves what has no room on a page to the next one, and what no page has room

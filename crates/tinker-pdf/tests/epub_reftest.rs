@@ -1074,8 +1074,7 @@ fn book_of(style: &str, body: &str, picture: Option<&[u8]>) -> Document {
 /// the column"*), and a row group's is above it: a `<col>` with a red
 /// background renders as the same table with each of that column's cells
 /// red, and under a blue `<tbody>` as the same cells blue. The mismatch is
-/// the table with no column background, which is what this build drew before,
-/// warning `ColumnBoxNotPainted`.
+/// the table with no column background.
 #[test]
 fn a_column_background_is_its_cells_backgrounds_under_the_row_group() {
     let style = "table { border-spacing: 0 } td { padding: 4px } .r { background-color: #ff0000 } \
@@ -1105,6 +1104,109 @@ fn a_column_background_is_its_cells_backgrounds_under_the_row_group() {
     )
     .2;
     assert!(laid.warnings.is_empty(), "{:?}", laid.warnings);
+}
+
+/// **A column's background image is positioned in all of the column**, and so is a column
+/// group's in the group, and each cell in it has its part (CSS 2.2 §17.5.1): the table is the
+/// one without it over a box of that place and size that has the image. On two pages it is
+/// positioned in what each has of the column, as if the rows there were a table of their own.
+/// The image of a row group is over what a column has.
+///
+/// The mismatch has the image in each cell, positioned in that alone.
+#[test]
+fn a_columns_background_image_is_that_of_a_box_under_all_its_cells() {
+    let pixel = |at: u32| [(at * 9) as u8, (at / 5 * 50) as u8, (255 - at * 7) as u8];
+    let picture: Vec<u8> = (0..20 * 20).flat_map(|at| pixel(at % 28)).collect();
+    let picture = cbz_support::rgb_png(20, 20, &picture);
+    let drawn = |style: &str, body: &str| {
+        let doc = book_of(style, body, Some(&picture));
+        let report = doc.archive().expect("a book has one");
+        assert_eq!(report.warnings(), [], "{body}");
+        pixels(&doc)
+    };
+    let sheet = |image: &str| {
+        format!(
+            "table {{ border-spacing: 0; table-layout: fixed; width: 180px }} \
+             col {{ width: 60px }} td {{ height: 40px; line-height: 40px }} \
+             .n {{ break-before: page }} .w {{ position: relative; z-index: 0 }} \
+             .u {{ position: absolute; z-index: -1; left: 0; top: 0; height: 120px }} \
+             .i {{ background: {image} }}"
+        )
+    };
+    let rows = |rows: std::ops::Range<usize>, class: &str| -> String {
+        let row = |at: usize| format!("<tr><td{class}>{at}</td><td>b</td><td>c</td></tr>");
+        rows.map(row).collect()
+    };
+    let i = r#" class="i""#;
+    let alone = format!("<col{i}/><col/><col/>");
+    let group = format!("<colgroup{i}><col/><col/></colgroup><col/>");
+    let table =
+        |columns: &str, class: &str| format!("<table>{columns}{}</table>", rows(0..3, class));
+    for (what, image) in [
+        ("one picture", "url(pic.png) no-repeat 50% 60%"),
+        (
+            "a picture again and again",
+            "url(pic.png) 3px 7px / 28px 28px",
+        ),
+        (
+            "a picture as large as the column",
+            "url(pic.png) no-repeat 0 0 / 100% 100%",
+        ),
+        ("a gradient", "linear-gradient(to bottom, #ff0000, #0000ff)"),
+        (
+            "a gradient again and again",
+            "linear-gradient(to right, #ff0000, #00ff00) 0 0 / 16px 50px",
+        ),
+    ] {
+        let style = sheet(image);
+        let one = drawn(&style, &table(&alone, ""));
+        for (columns, width) in [(&alone, 60), (&group, 120)] {
+            let written = format!(
+                r#"<div class="w"><div class="u i" style="width: {width}px"></div>{}</div>"#,
+                table("<col/><col/><col/>", "")
+            );
+            let left = drawn(&style, &table(columns, ""));
+            assert!(left == drawn(&style, &written), "{what}, {width} wide");
+        }
+        let broken = drawn(&style, &table("<col/><col/><col/>", i));
+        assert!(one != broken, "{what}: the pair could have disagreed");
+    }
+
+    // A page has room for nineteen rows.
+    let style = sheet("url(pic.png) no-repeat 50% 60%");
+    let long = drawn(
+        &style,
+        &format!("<table>{alone}{}</table>", rows(0..24, "")),
+    );
+    let written = format!(
+        r#"<table>{alone}{}</table><table class="n">{alone}{}</table>"#,
+        rows(0..19, ""),
+        rows(19..24, "")
+    );
+    assert_eq!(long.len(), 2);
+    assert!(
+        long == drawn(&style, &written),
+        "each page has the image in its part"
+    );
+
+    let style = format!(
+        "{} .r {{ background-color: #ff0000 }}",
+        sheet("url(pic.png)")
+    );
+    let over = |columns: &str| {
+        let body = rows(0..3, "");
+        drawn(
+            &style,
+            &format!("<table>{columns}<tbody{i}>{body}</tbody></table>"),
+        )
+    };
+    let red = r#"<col class="r"/><col/><col/>"#;
+    let plain = over("<col/><col/><col/>");
+    assert!(
+        over(red) == plain,
+        "the row group's image covers the column"
+    );
+    assert!(plain != drawn(&style, &table(red, "")), "and it is there");
 }
 
 /// **A block inside an inline splits the inline** (CSS 2.2 §9.2.1.1): the

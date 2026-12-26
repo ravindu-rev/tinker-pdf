@@ -126,7 +126,7 @@ pub mod part;
 mod position;
 mod sort;
 pub mod style;
-pub use style::{BackgroundLayer, Outline};
+pub use style::{BackgroundArea, BackgroundLayer, Outline};
 pub mod table;
 pub mod text;
 pub use tinker_pdf_unicode::{uax14, unicode};
@@ -646,7 +646,8 @@ pub struct BoxFragment {
     pub outline: Option<Outline>,
     /// The background image, `css-backgrounds-3` §2, drawn over
     /// [`BoxFragment::background`] and under the border, positioned against
-    /// **this fragment's** padding box for [`BoxFragment::radius`]'s reason.
+    /// **this fragment's** padding box for [`BoxFragment::radius`]'s reason, or
+    /// in [`BackgroundLayer::area`].
     pub image: Option<BackgroundLayer>,
     /// `box-shadow`, first on top, each colour resolved: the outer ones are
     /// drawn under the background and outside the border box, the `inset`
@@ -1393,13 +1394,10 @@ pub enum Warning {
     /// spans them wherever it is (`css-multicol-1` §6.1), and on another it asks for
     /// nothing.
     ColumnSpanAsNone,
-    /// A `table-column` or `table-column-group` with a background **image**,
-    /// which is not painted. Its background colour is §17.5.1's layer and is
-    /// painted under each cell that originates in it; its borders are
-    /// resolved with the cells' in the collapsing model and ignored in the
-    /// separated one, which is §17.6.1's own rule. The image would be
-    /// positioned against the column's whole box while painted only over its
-    /// cells, which is a second geometry this build does not carry.
+    /// A `table-column` or `table-column-group` with a background **image**
+    /// that is not painted. Nothing says this: the image is positioned in the
+    /// column's whole box and painted under each cell that originates in it
+    /// ([`BackgroundLayer::area`]).
     ColumnBoxNotPainted,
     /// A page that a table goes on to without its header, or one that it goes on
     /// from without its footer, though `break-inside: avoid` on that row group

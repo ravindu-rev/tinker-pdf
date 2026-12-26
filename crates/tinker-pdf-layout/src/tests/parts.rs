@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use tinker_pdf_css::property::{BorderSpacing, TableLayout};
+use tinker_pdf_css::property::{BorderSpacing, Image, ImageRef, TableLayout};
 
 use super::*;
 use crate::part::{layout_part, NotInParts, Part};
@@ -956,6 +956,14 @@ fn words_of(next: &mut Numbers, most: usize) -> String {
     words.collect::<Vec<_>>().join(" ")
 }
 
+fn pictured(mut style: ComputedStyle) -> ComputedStyle {
+    style.background_image = Some(Image::Url(ImageRef {
+        href: "picture".to_string(),
+        base: None,
+    }));
+    style
+}
+
 fn cell(next: &mut Numbers, columns: usize, rows: usize) -> BoxNode {
     let mut style = styled(Display::TableCell);
     if next.one_in(2) {
@@ -1120,6 +1128,25 @@ fn any(next: &mut Numbers) -> Doc {
     if next.one_in(4) {
         let float = next.of(&[Float::Left, Float::Right]);
         table.before.push(float_box(float, 22.0, "FG"));
+    }
+    // Columns are under the caption and over the header.
+    let is_caption = |node: &&BoxNode| node.style.display == Display::TableCaption;
+    let captions = table.head.iter().take_while(is_caption).count();
+    for at in 0..next.below(3) * next.below(2) {
+        let mut column = styled(Display::TableColumn);
+        if next.one_in(2) {
+            column.background_color.a = 90;
+        }
+        if next.one_in(2) {
+            column = pictured(column);
+        }
+        let column = BoxNode::element(column, Vec::new());
+        table.head.insert(captions + at, column);
+    }
+    for (style, _) in &mut table.groups {
+        if next.one_in(4) {
+            *style = pictured(style.clone());
+        }
     }
     table
 }

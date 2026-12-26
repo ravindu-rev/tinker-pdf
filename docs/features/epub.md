@@ -1194,7 +1194,11 @@ placement, and a repeating one a tiling pattern whose cell is the image
 (`epub::paint::tiling`), `space` spreading whole images edge to edge and
 `round` rescaling them to fit (§2.3, §2.4). A reference that names nothing,
 or bytes that are no picture, is `BackgroundImageNotDrawn`, counted by
-element. A **`linear-gradient()`** or **`radial-gradient()`** (`css-images-3`
+element. **The image of a table's column** or column group is positioned in all that the page
+has of it, from the top of the first row to the bottom of the last with the header and the
+footer that are there again, and each cell that begins in it has its part of that (CSS 2.2
+§17.5.1, `a_columns_background_image_is_that_of_a_box_under_all_its_cells`); a row group's
+ground, with its image, is over it. A **`linear-gradient()`** or **`radial-gradient()`** (`css-images-3`
 §3) is an image with no size of its own, so it is the positioning area's
 size unless `background-size` says otherwise (§5.3), and is placed and
 repeated as a raster one is, its cell an axial or radial shading

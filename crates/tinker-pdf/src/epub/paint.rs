@@ -4123,12 +4123,24 @@ pub struct Tiling {
     pub fill: (f64, f64, f64, f64),
 }
 
+impl Tiling {
+    /// The painting area filled with a pattern of the image.
+    fn filled_with(&self, pattern: &[u8]) -> Plan {
+        Plan::Tiled {
+            pattern: pattern.to_vec(),
+            fill: self.fill,
+        }
+    }
+}
+
 /// `css-backgrounds-3` §2's geometry for one image on one fragment.
 ///
 /// The positioning area is the fragment's **padding box**
 /// (`background-origin: padding-box`, the initial value) and the painting area
 /// its border box; a box cut across pages positions its image against each
-/// page's fragment, for [`BoxFragment::radius`]'s reason. `intrinsic` is the
+/// page's fragment, for [`BoxFragment::radius`]'s reason. A cell's part of its
+/// column's image is positioned in the column ([`positioning_area`]).
+/// `intrinsic` is the
 /// image's own size in CSS pixels. `None` where §2.4 sizes the image to
 /// nothing, which draws nothing.
 #[must_use]
@@ -4138,13 +4150,7 @@ pub fn tiling(
     intrinsic: (f64, f64),
     frame: &Frame,
 ) -> Option<Tiling> {
-    let border = &fragment.border_width;
-    let area = (
-        fragment.x + border.left,
-        fragment.y + border.top,
-        (fragment.width - border.left - border.right).max(0.0),
-        (fragment.height - border.top - border.bottom).max(0.0),
-    );
+    let area = positioning_area(fragment, layer);
     let (iw, ih) = intrinsic;
     if iw <= 0.0 || ih <= 0.0 {
         return None;
@@ -4265,6 +4271,21 @@ pub fn tiling(
     })
 }
 
+/// Where an image that is painted over a fragment is positioned: the left edge, the top one,
+/// the width and the height of [`BackgroundLayer::area`], or of the fragment's padding box.
+fn positioning_area(fragment: &BoxFragment, layer: &BackgroundLayer) -> (f64, f64, f64, f64) {
+    if let Some(area) = layer.area {
+        return (area.x, area.y, area.width, area.height);
+    }
+    let border = &fragment.border_width;
+    (
+        fragment.x + border.left,
+        fragment.y + border.top,
+        (fragment.width - border.left - border.right).max(0.0),
+        (fragment.height - border.top - border.bottom).max(0.0),
+    )
+}
+
 /// A gradient's geometry on one fragment: `css-images-3` §5.3's default
 /// sizing, then [`tiling`]'s.
 ///
@@ -4277,11 +4298,8 @@ fn gradient_tiling(
     layer: &BackgroundLayer,
     frame: &Frame,
 ) -> Option<Tiling> {
-    let border = &fragment.border_width;
-    let area = (
-        (fragment.width - border.left - border.right).max(0.0),
-        (fragment.height - border.top - border.bottom).max(0.0),
-    );
+    let (_, _, width, height) = positioning_area(fragment, layer);
+    let area = (width, height);
     let resolve = |length: LengthPercentage, of: f64| match length {
         LengthPercentage::Px(px) => px,
         LengthPercentage::Percent(percent) => of * percent / 100.0,
@@ -4294,14 +4312,11 @@ fn gradient_tiling(
         ),
     };
     let sized = BackgroundLayer {
-        image: layer.image.clone(),
-        repeat: layer.repeat,
-        position: layer.position,
         size: BackgroundSize::Explicit(
             Some(LengthPercentage::Px(size.0)),
             Some(LengthPercentage::Px(size.1)),
         ),
-        orientation: layer.orientation,
+        ..layer.clone()
     };
     tiling(fragment, &sized, size, frame)
 }
@@ -5053,21 +5068,37 @@ impl Effects {
         let mut plan = |page: &LayoutPage, around: Option<&LayoutPage>| {
             let mut plans = Vec::new();
             let locals = self.locals(page, around, frame);
+            // The patterns of the images that several boxes have their parts of, by whose
+            // image it is and what it is positioned in.
+            let mut shared: BTreeMap<(u32, [u64; 4]), Vec<u8>> = BTreeMap::new();
             for (index, fragment) in page.boxes.iter().enumerate() {
                 let Some(layer) = &fragment.image else {
                     continue;
                 };
+                let of = layer.area.and_then(|area| {
+                    let area = [area.x, area.y, area.width, area.height];
+                    Some((fragment.anchor?, area.map(f64::to_bits)))
+                });
                 let reference = match &layer.image {
                     Image::Url(reference) => reference,
                     Image::Gradient(gradient) => {
                         let Some(geometry) = gradient_tiling(fragment, layer, frame) else {
                             continue;
                         };
+                        if let Some(pattern) = of.and_then(|of| shared.get(&of)) {
+                            plans.push((index, geometry.filled_with(pattern)));
+                            continue;
+                        }
                         let Some(turned) = self.composed(&locals, fragment.anchor) else {
                             continue;
                         };
                         match gradient_plan(builder, gradient, &geometry, turned, counter) {
-                            Some(plan) => plans.push((index, plan)),
+                            Some(plan) => {
+                                if let (Some(of), Plan::Tiled { pattern, .. }) = (of, &plan) {
+                                    shared.insert(of, pattern.clone());
+                                }
+                                plans.push((index, plan));
+                            }
                             None => {
                                 refused.insert(fragment.anchor.unwrap_or(u32::MAX));
                             }
@@ -5090,6 +5121,10 @@ impl Effects {
                             rect: (geometry.origin.0, geometry.origin.1 - height, width, height),
                         },
                     ));
+                    continue;
+                }
+                if let Some(pattern) = of.and_then(|of| shared.get(&of)) {
+                    plans.push((index, geometry.filled_with(pattern)));
                     continue;
                 }
                 // 8.7.2 maps a pattern onto the **default** space of the
@@ -5132,13 +5167,10 @@ impl Effects {
                     },
                 );
                 if registered {
-                    plans.push((
-                        index,
-                        Plan::Tiled {
-                            pattern,
-                            fill: geometry.fill,
-                        },
-                    ));
+                    plans.push((index, geometry.filled_with(&pattern)));
+                    if let Some(of) = of {
+                        shared.insert(of, pattern);
+                    }
                 }
             }
             plans
@@ -5356,10 +5388,8 @@ impl OnPage<'_> {
 
     /// The background image the `index`-th box fragment of the page draws.
     fn background(&self, index: usize) -> Option<&Plan> {
-        self.backgrounds
-            .iter()
-            .find(|(at, _)| *at == index)
-            .map(|(_, plan)| plan)
+        let at = self.backgrounds.binary_search_by_key(&index, |(at, _)| *at);
+        self.backgrounds.get(at.ok()?).map(|(_, plan)| plan)
     }
 
     /// Opens what a fragment anchored here needs, returning whether anything

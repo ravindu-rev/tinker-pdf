@@ -518,6 +518,7 @@ pub fn consume(style: &ComputedStyle) -> Consumed {
                 image: image.clone(),
                 repeat: *background_repeat,
                 position: *background_position,
+                area: None,
                 size: *background_size,
                 orientation: *image_orientation,
             }),
@@ -890,10 +891,28 @@ pub struct BackgroundLayer {
     /// `background-position`, percentages unresolved: the positioning area
     /// they are a percentage of is a fragment's.
     pub position: BackgroundPosition,
+    /// The positioning area, where it is not the padding box of the fragment
+    /// that the image is painted over: what the page has of a table's column,
+    /// column group or row group, whose image each cell in it has its part of
+    /// (CSS 2.2 §17.5.1).
+    pub area: Option<BackgroundArea>,
     /// `background-size`, likewise.
     pub size: BackgroundSize,
     /// `image-orientation`, of a picture a `url()` names.
     pub orientation: ImageOrientation,
+}
+
+/// A rectangle on a page that a background image is positioned in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BackgroundArea {
+    /// The left edge.
+    pub x: f64,
+    /// The top edge.
+    pub y: f64,
+    /// How wide it is.
+    pub width: f64,
+    /// How high it is.
+    pub height: f64,
 }
 
 /// A box's paint beyond its background colour and border:
@@ -920,6 +939,16 @@ pub struct BoxPaint {
     /// Here and not on [`Consumed`] for [`Consumed::paint`]'s reason: a
     /// `Consumed` is in every recursion's frame.
     pub transformed: bool,
+}
+
+impl BoxPaint {
+    /// Has nothing but the background image left of it.
+    pub fn only_image(&mut self) {
+        self.radius = [Radius::ZERO; 4];
+        self.outline = None;
+        self.shadows = Vec::new();
+        self.transformed = false;
+    }
 }
 
 /// `line-break` and `word-break` as UAX #14 is tailored by them, value for

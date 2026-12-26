@@ -38,7 +38,7 @@ refusal table, and the layout engine's reach toward print-grade HTML.
 
 ## CD-02 — EPUB layout refusals
 
-**EPUB layout refusals**: a column background image; `::first-line`; `content: url()`; `@page` size and margins
+**EPUB layout refusals**: `::first-line`; `content: url()`; `@page` size and margins
 
 **Exit criterion.** each warning stops firing on a reftest pair in `epub_reftest.rs`; `@page` as H-13 rules
 
@@ -46,7 +46,6 @@ refusal table, and the layout engine's reach toward print-grade HTML.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| CD-02.5 | build | A table column's background image (`ColumnBoxNotPainted`). | `crates/tinker-pdf-layout/src/table.rs`, `crates/tinker-pdf/src/epub/paint.rs`, `crates/tinker-pdf/tests/epub_reftest.rs` | The warning stops firing on a reftest pair. | — |
 | CD-02.6 | build | `content: url()`: a replaced box inside a generated one, the painter keying pictures by pseudo-element as well as element. | `crates/tinker-pdf-layout/src/flow.rs`, `crates/tinker-pdf/src/epub/paint.rs`, `crates/tinker-pdf/tests/epub_pseudo.rs` | The warning stops firing on a reftest pair; `::before` and `::after` with different images draw both. | — |
 | CD-02.7 | test | `::first-line` closed through CD-15.3's second layout pass. | `crates/tinker-pdf/tests/epub_reftest.rs` | `PseudoElementUnsupported` stops firing for `::first-line` on a reftest pair. | CD-15.3 |
 | CD-02.8 | test | `@page`'s size and margins closed through CD-16.2 and, for EPUB, CD-16.9 as H-13 rules. | `crates/tinker-pdf/tests/epub_reftest.rs` | `AtRuleUnsupported` stops firing for `@page` on a reftest pair, the page box as H-13 rules; in the default and `bundled-fonts` builds. | CD-16.9 |

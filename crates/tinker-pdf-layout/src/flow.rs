@@ -77,7 +77,7 @@ use tinker_pdf_css::property::{
     ColumnSpan, ColumnWidth, Direction, Display, Float, Hyphens, LengthPercentage,
     ListStylePosition, ListStyleType, MarginValue, OverflowWrap, PageBreak, PageBreakInside,
     Position, Side, Sides, Size, TableLayout, TextAlign, TextDecoration, TextJustify, UnicodeBidi,
-    VerticalAlign,
+    VerticalAlign, Visibility,
 };
 
 use crate::flex;
@@ -186,6 +186,21 @@ pub(crate) struct BlockRecord {
     /// page it is on carries no clip for it: a clip that removes nothing is
     /// not written.
     pub clip: Clip,
+    /// What it has to do with the backgrounds that a table's cells have under theirs.
+    pub ground: Ground,
+}
+
+/// A box of a table whose background image each cell in it has its part of, positioned in
+/// what a page has of the box (CSS 2.2 §17.5.1), and the records of the parts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Ground {
+    #[default]
+    None,
+    /// The record is of the box, whose number this is.
+    Is(usize),
+    /// It paints the image of the box with this number, over a cell. It is one level below
+    /// that box, in a band that the box has among its items.
+    In(usize),
 }
 
 /// Which axes a box's overflow clips, `css-overflow-3` §3.1.
@@ -569,6 +584,8 @@ pub(crate) struct Flow {
 pub(crate) struct Repeats {
     /// The table's record in [`Flow::blocks`].
     pub table: usize,
+    /// How many records after that are of its columns and column groups.
+    pub columns: usize,
     /// Its header, where a page that the table goes on to has it again.
     pub header: Option<Again>,
     /// Its footer, where a page that the table goes on from has it again.
@@ -630,6 +647,17 @@ impl Again {
         }
         self.top = 0.0;
         self
+    }
+
+    /// The top of the first of them and the bottom of the last, in their room.
+    pub fn rows(&self) -> (f64, f64) {
+        let is_band = |item: &&Item| matches!(item.kind, ItemKind::Rows(_));
+        let mut bands = self.items.iter().filter(is_band);
+        let first = bands.next();
+        let last = bands.next_back().or(first);
+        let top = first.map_or(0.0, |item| item.y - self.top);
+        let bottom = last.map_or(0.0, |item| item.y + item.height - self.top);
+        (top, bottom)
     }
 }
 
@@ -705,7 +733,8 @@ impl Ends {
         (self.above.is_some() && at == self.header) || (self.below.is_some() && at == self.footer)
     }
 
-    /// What [`crate::fragment`] is told of the table, whose record is `table` and
+    /// What [`crate::fragment`] is told of the table, whose record is the first of `table`,
+    /// which has as many after it of its columns as the second says, and
     /// whose header's and footer's are `groups`, once its `bands` are items of `flow`: the
     /// spacing over the first is the item `first`, and each band has two. The first row of
     /// its body begins at `body_top` in the column. `copy` has the footer's items where the
@@ -713,7 +742,7 @@ impl Ends {
     fn placed(
         &self,
         flow: &Flow,
-        table: usize,
+        (table, columns): (usize, usize),
         groups: [Option<usize>; 2],
         (bands, first): (&[(usize, usize)], usize),
         body_top: f64,
@@ -737,6 +766,7 @@ impl Ends {
         });
         Some(Repeats {
             table,
+            columns,
             header,
             footer,
             body: body + 1..foot,
@@ -772,6 +802,18 @@ struct Ruled<'t> {
     /// The rows whose place among the others is not told by those over them here, in
     /// ascending order, and what it is ([`SetRows::tops`]).
     begins: &'t [(usize, f64)],
+    /// The boxes whose background images its cells have parts of.
+    grounds: &'t Grounds,
+}
+
+/// The numbers of a table's boxes that have a background image to be seen under or between
+/// its cells' own ([`Ground`]).
+#[derive(Default)]
+struct Grounds {
+    /// Of each column of the grid, its column group's and its own.
+    columns: Vec<[Option<usize>; 2]>,
+    /// Of each row group, in a table that has one under it.
+    groups: Vec<Option<usize>>,
 }
 
 impl Ruled<'_> {
@@ -1053,6 +1095,8 @@ struct Builder<'a, M: Metrics> {
     /// text conservation — an *ordered* comparison — would fail on a book that
     /// lost nothing at all.
     sequence: usize,
+    /// The last number that a [`Ground`] has.
+    grounds: usize,
     /// The last bidi paragraph number handed out ([`TextRun::paragraph`]):
     /// one per inline formatting context's text up to a paragraph separator
     /// (a forced break of `Bidi_Class` `B`, [`separates_paragraphs`]), counted
@@ -1872,6 +1916,7 @@ pub(crate) fn build<M: Metrics>(
         flex_pass: None,
         holder: None,
         sequence: 0,
+        grounds: 0,
         paragraphs: 0,
         inside_marker: None,
         embeddings: EmbeddingStack::default(),
@@ -2404,6 +2449,7 @@ impl<M: Metrics> Builder<'_, M> {
             order: Some(self.order()),
             paint: style.paint.clone(),
             clip: Clip::NONE,
+            ground: Ground::None,
         };
         let block = self.flow.blocks.len();
         self.flow.blocks.push(record);
@@ -4737,21 +4783,12 @@ impl<M: Metrics> Builder<'_, M> {
         // The column boxes: §17.5.2's widths. Their backgrounds are §17.5.1's
         // second and third layers, painted per cell by [`Builder::band`]; their
         // borders are §17.6.2.1's to resolve in the collapsing model, and
-        // §17.6.1 says to ignore them in the separated one. A background
-        // **image** on one is not painted, and is the one thing named.
+        // §17.6.1 says to ignore them in the separated one.
         let mut declared: Vec<Option<f64>> = vec![None; grid.columns];
         for (at, width) in declared.iter_mut().enumerate() {
             let Some(column) = tree.columns.get(at) else {
                 break;
             };
-            for described in [column.node, column.group].into_iter().flatten() {
-                if consume(&described.style)
-                    .paint
-                    .is_some_and(|paint| paint.image.is_some())
-                {
-                    self.warn(Warning::ColumnBoxNotPainted);
-                }
-            }
             let Some(described) = column.node.or(column.group) else {
                 continue;
             };
@@ -4944,6 +4981,7 @@ impl<M: Metrics> Builder<'_, M> {
             lefts.push(x);
             x += width + hspacing;
         }
+        let (grounds, column_boxes) = self.grounds(&tree, &lefts, &columns);
         // The rows of its body are where the last part had them, and the footer that pages
         // have before its place is known begins from itself.
         let bands = grid.bands();
@@ -4970,6 +5008,7 @@ impl<M: Metrics> Builder<'_, M> {
             avoid,
             in_parts,
             begins: &begins,
+            grounds: &grounds,
         };
         let mut set = self.set_rows(&table, &borders, 0..grid.rows)?;
 
@@ -4997,6 +5036,16 @@ impl<M: Metrics> Builder<'_, M> {
         // margins through it, and the first thing emitted here is not a margin.
         self.commit_margin();
         let first_item = self.flow.items.len();
+        // A column is as high as all the rows are, without the spacing over them and under
+        // them (§17.5.1).
+        let columns_of = column_boxes.len();
+        self.flow
+            .blocks
+            .extend(column_boxes.into_iter().map(|mut record| {
+                record.first = Some(first_item + 1);
+                record.last = first_item + 2 * bands.len();
+                record
+            }));
         let mut groups = [None; 2];
         let mut open_group: Option<usize> = None;
         // Where the body's rows are that the last part knew of, one after the other.
@@ -5023,6 +5072,9 @@ impl<M: Metrics> Builder<'_, M> {
                 if let Some(group_node) = tree.groups[group_index].node {
                     self.budget.spend_box()?;
                     let record = self.record(group_node, content_x, table_width);
+                    if let Some(number) = grounds.groups.get(group_index).copied().flatten() {
+                        self.flow.blocks[record].ground = Ground::Is(number);
+                    }
                     self.open.push(record);
                     open_group = Some(group_index);
                     match tree.groups[group_index].kind {
@@ -5072,7 +5124,7 @@ impl<M: Metrics> Builder<'_, M> {
         };
         let repeats = ends.placed(
             &self.flow,
-            own,
+            (own, columns_of),
             groups,
             (&bands, first_item),
             body_top,
@@ -6476,9 +6528,11 @@ impl<M: Metrics> Builder<'_, M> {
                 continue;
             }
             let column = tree.columns.get(slot.left);
+            let numbers = table.grounds.columns.get(slot.left);
+            let [of_group, own] = numbers.copied().unwrap_or_default();
             let layers = [
-                column.and_then(|column| column.group),
-                column.and_then(|column| column.node),
+                column.and_then(|column| Some((column.group?, of_group))),
+                column.and_then(|column| Some((column.node?, own))),
             ];
             let area = (
                 lefts[slot.left],
@@ -6487,12 +6541,13 @@ impl<M: Metrics> Builder<'_, M> {
                 set.height(slot.top, slot.top + slot.rows, vspacing),
             );
             let mut painted_any = false;
-            for node in layers.into_iter().flatten() {
-                painted_any |= self.background_layer(node, area, &mut items, &mut blocks)?;
+            for layer in layers.into_iter().flatten() {
+                painted_any |= self.background_layer(layer, area, &mut items, &mut blocks)?;
             }
             if painted_any {
                 if let Some(group) = tree.groups[slot.group].node {
-                    self.background_layer(group, area, &mut items, &mut blocks)?;
+                    let number = table.grounds.groups.get(slot.group).copied().flatten();
+                    self.background_layer((group, number), area, &mut items, &mut blocks)?;
                 }
             }
         }
@@ -6598,24 +6653,95 @@ impl<M: Metrics> Builder<'_, M> {
         Ok(Abreast { items, blocks })
     }
 
+    /// The boxes of the columns of the table's grid and of their groups that have an image
+    /// to be seen under the cells, and the numbers of those and of the row groups with one
+    /// that is over it. `lefts` and `widths` are the columns'.
+    #[inline(never)]
+    fn grounds(
+        &mut self,
+        tree: &TableBox<'_>,
+        lefts: &[f64],
+        widths: &[f64],
+    ) -> (Grounds, Vec<BlockRecord>) {
+        let mut grounds = Grounds::default();
+        let mut boxes: Vec<BlockRecord> = Vec::new();
+        if !tree.columns.iter().any(table::ColumnBox::has_ground) {
+            return (grounds, boxes);
+        }
+        // They are not of the reading order, whose numbers are the same in each part of a
+        // table, and a part has not all of its row groups.
+        let count = &mut self.grounds;
+        let mut next = || {
+            *count += 1;
+            *count
+        };
+        let mut numbered = |node: &BoxNode, x: f64, width: f64| {
+            let number = next();
+            let mut record = layer(node, x, width);
+            (record.painted, record.paint) = (false, None);
+            record.ground = Ground::Is(number);
+            boxes.push(record);
+            number
+        };
+        let mut group: Option<&BoxNode> = None;
+        for (at, column) in tree.columns.iter().enumerate().take(lefts.len()) {
+            let same = match (group, column.group) {
+                (Some(before), Some(this)) => std::ptr::eq(before, this),
+                _ => false,
+            };
+            group = column.group;
+            let of_group = match (group.filter(|node| has_image(node)), same) {
+                (Some(_), true) => grounds.columns.last().and_then(|last| last[0]),
+                (Some(node), false) => {
+                    // As wide as the columns after it that are in it too.
+                    let rest = tree.columns.iter().take(lefts.len()).skip(at + 1);
+                    let is_in = |column: &&table::ColumnBox<'_>| {
+                        column.group.is_some_and(|other| std::ptr::eq(other, node))
+                    };
+                    let last = at + rest.take_while(is_in).count();
+                    let right = lefts[last] + widths[last];
+                    Some(numbered(node, lefts[at], right - lefts[at]))
+                }
+                (None, _) => None,
+            };
+            let own = column.node.filter(|node| has_image(node));
+            let own = own.map(|node| numbered(node, lefts[at], widths[at]));
+            grounds.columns.push([of_group, own]);
+        }
+        let groups = tree.groups.iter().map(|group| {
+            let node = group.node.filter(|node| has_image(node));
+            node.map(|_| next())
+        });
+        grounds.groups = groups.collect();
+        (grounds, boxes)
+    }
+
     /// One of §17.5.1's layers over one cell's area — `(x, width, top,
     /// height)`, the top relative to the band — as a spacer and a record that
-    /// paints the box's background colour and nothing else. Whether anything
-    /// was painted.
+    /// paints the box's background and nothing else: its colour, and its image where it has
+    /// a number for that ([`Grounds`]). Whether anything was painted.
     fn background_layer(
         &mut self,
-        node: &BoxNode,
+        (node, number): (&BoxNode, Option<usize>),
         (x, width, top, height): (f64, f64, f64, f64),
         items: &mut Vec<Item>,
         blocks: &mut Vec<BlockRecord>,
     ) -> Result<bool, Refusal> {
         let style = consume(&node.style);
-        if !style.visible || style.background_color.a == 0 {
+        if !style.visible || (style.background_color.a == 0 && number.is_none()) {
             return Ok(false);
         }
         self.budget.spend_box()?;
         let mut record = layer(node, x, width);
-        record.paint = None;
+        match number {
+            Some(number) => {
+                record.ground = Ground::In(number);
+                if let Some(paint) = &mut record.paint {
+                    paint.only_image();
+                }
+            }
+            None => record.paint = None,
+        }
         record.painted = true;
         let spacer = items.len();
         items.push(Item {
@@ -8387,7 +8513,13 @@ fn decorated(node: &BoxNode, style: &Consumed, x: f64, width: f64) -> BlockRecor
         order: None,
         paint: style.paint.clone(),
         clip: Clip::NONE,
+        ground: Ground::None,
     }
+}
+
+/// Whether a box has a background image to be seen.
+fn has_image(node: &BoxNode) -> bool {
+    node.style.visibility == Visibility::Visible && node.style.background_image.is_some()
 }
 
 /// Content a block-axis clip hid, kept as `visibility: hidden` content is: laid

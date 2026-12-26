@@ -72,10 +72,10 @@ center {
  * arrived together because §17.2.1's generation is stated over the whole set:
  * a build with `table-cell` and no `table-row` cannot perform it.
  *
- * `colgroup` and `col` are here although nothing paints a column box: their
- * `width` is one of §17.5.2.1's three sources, and a build that did not give
- * them a display would not see them at all. What is not painted is warned
- * about by name -- `Warning::ColumnBoxNotPainted`.
+ * `colgroup` and `col` are here although nothing is laid out in a column box:
+ * their `width` is one of §17.5.2.1's three sources and their background is
+ * under their cells', and a build that did not give them a display would not
+ * see them at all.
  *
  * `border-spacing: 2px` is HTML's own default and it is not decoration -- it is
  * the gap between the cells of every unstyled table in every book, and a sheet

@@ -280,7 +280,9 @@ impl ColumnBox<'_> {
     #[must_use]
     pub fn has_ground(&self) -> bool {
         [self.node, self.group].into_iter().flatten().any(|node| {
-            node.style.visibility == Visibility::Visible && node.style.background_color.a != 0
+            let style = &node.style;
+            let is_painted = style.background_color.a != 0 || style.background_image.is_some();
+            style.visibility == Visibility::Visible && is_painted
         })
     }
 }

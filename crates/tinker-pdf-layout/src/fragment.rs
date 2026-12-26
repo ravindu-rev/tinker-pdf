@@ -48,14 +48,15 @@ mod high;
 use std::collections::BTreeMap;
 
 use crate::flow::{
-    tell, Again, BlockRecord, FloatRecord, Flow, InlineBox, Item, ItemKind, LineBox, Name, Repeats,
-    Rows,
+    tell, Again, BlockRecord, FloatRecord, Flow, Ground, InlineBox, Item, ItemKind, LineBox, Name,
+    Repeats, Rows,
 };
 use crate::part::{Laid, Mark, Next, NotInParts, Part};
 use crate::style::BoxPaint;
 use crate::{
-    AtomicFragment, BoxFragment, Budget, ClipFragment, FrameFragment, FrameKind, Layout, Limits,
-    Options, Page, Refusal, ReplacedFragment, TextRun, Warning,
+    AtomicFragment, BackgroundArea, BackgroundLayer, BoxFragment, Budget, ClipFragment,
+    FrameFragment, FrameKind, Layout, Limits, Options, Page, Refusal, ReplacedFragment, TextRun,
+    Warning,
 };
 use beside::Going;
 pub(crate) use beside::Passed;
@@ -281,8 +282,13 @@ struct Cutting {
 struct Added {
     /// The table's record in the flow.
     table: usize,
+    /// How many records after that are of its columns and column groups.
+    columns: usize,
     /// [`Again::height`].
     height: f64,
+    /// How much of that is from the far edge of the last of the rows on to the others,
+    /// which is what a column is higher by.
+    rows: f64,
 }
 
 impl Cutting {
@@ -359,6 +365,11 @@ struct Sheet<'a> {
     /// How much of each such flow is on the pages before this one, which has all that is
     /// before some place and is none of the document's ([`text_before`]).
     before: Option<&'a BTreeMap<Name, Passed>>,
+    /// What it has of each box whose background image others paint their parts of, by its
+    /// number and the first item that it has the part from ([`Ground`]).
+    grounds: BTreeMap<(usize, usize), BackgroundArea>,
+    /// Which item of the flow that a band is in the band is that is drawn.
+    on: usize,
 }
 
 impl<'a> Sheet<'a> {
@@ -386,6 +397,8 @@ impl<'a> Sheet<'a> {
             warnings: Vec::new(),
             again_cost: 0,
             before: None,
+            grounds: BTreeMap::new(),
+            on: 0,
         }
     }
 
@@ -398,7 +411,7 @@ impl<'a> Sheet<'a> {
     ) -> Result<Page, Refusal> {
         budget.spend_layout(self.again_cost)?;
         for (rows, y) in std::mem::take(&mut self.again) {
-            again(rows, y, budget, &mut self.page)?;
+            again(rows, y, budget, &mut self)?;
         }
         tell(warnings, &self.warnings);
         order(&mut self.page);
@@ -455,15 +468,18 @@ fn cost(page: &Page) -> usize {
 
 /// Draws a table's header or footer on a page that has it again, the room for it being
 /// at `y`: as a page of its own, since nothing on it is the document's a second time.
-fn again(rows: &Again, y: f64, budget: &mut Budget, out: &mut Page) -> Result<(), Refusal> {
+fn again(rows: &Again, y: f64, budget: &mut Budget, out: &mut Sheet<'_>) -> Result<(), Refusal> {
     let mut copy = Sheet::endless(Page::default());
+    // The columns that they are in are the page's.
+    std::mem::swap(&mut copy.grounds, &mut out.grounds);
     let here = Here::all(rows.items.len(), y - rows.top);
     let group = std::slice::from_ref(&rows.group);
     draw(&rows.items, group, here, &mut copy);
+    std::mem::swap(&mut copy.grounds, &mut out.grounds);
     let mut copy = copy.page;
     order(&mut copy);
     budget.spend_layout(cost(&copy))?;
-    out.repeated.push(copy);
+    out.page.repeated.push(copy);
     Ok(())
 }
 
@@ -537,14 +553,18 @@ struct Span<'a> {
 impl Span<'_> {
     /// What the page has of the flow that no range of its items says.
     fn cutting(&self) -> Cutting {
-        let added = |(table, rows): (&Repeats, &Again)| Added {
+        let added = |(table, rows): (&Repeats, &Again), far: f64| Added {
             table: table.table,
+            columns: table.columns,
             height: rows.height,
+            rows: far,
         };
+        let above = |(table, rows): (_, &Again)| added((table, rows), rows.height - rows.rows().0);
+        let below = |(table, rows): (_, &Again)| added((table, rows), rows.rows().1);
         Cutting {
             cut: self.ending.cut,
-            above: self.header.map(added),
-            below: self.footer.map(added),
+            above: self.header.map(above),
+            below: self.footer.map(below),
         }
     }
 
@@ -1039,10 +1059,10 @@ fn cut(
             &mut built,
         );
         if let Some((_, rows)) = header {
-            again(rows, 0.0, budget, &mut built.page)?;
+            again(rows, 0.0, budget, &mut built)?;
         }
         if let Some((_, rows)) = footer {
-            again(rows, ending.bottom - origin, budget, &mut built.page)?;
+            again(rows, ending.bottom - origin, budget, &mut built)?;
         }
         if span.is_without_its_rows() {
             warn(&mut warnings, Warning::TableHeaderNotRepeated);
@@ -2029,25 +2049,26 @@ fn draw_boxes<'a>(
         // table is in: the records before its own that have the item at that end
         // of the page. Its own edge is beyond it, `css-tables-3` §6.2, and
         // theirs are on other pages.
+        let is_column = |added: &Added| record <= added.table + added.columns;
         if let Some(added) = cutting.above.filter(|_| from == start) {
             if record <= added.table {
                 box_top -= added.height;
                 cut_top &= record < added.table;
+            } else if is_column(&added) {
+                box_top -= added.rows;
             }
         }
         if let Some(added) = cutting.below.filter(|_| to == end) {
             if record <= added.table {
                 box_bottom += added.height;
                 cut_bottom &= record < added.table;
+            } else if is_column(&added) {
+                box_bottom += added.rows;
             }
         }
-        draw_box(
-            block,
-            box_top + offset,
-            box_bottom - box_top,
-            (cut_top, cut_bottom),
-            &mut out.page,
-        );
+        // A page has one part of it, which each band here that is of it is in.
+        let place = (box_top + offset, box_bottom - box_top);
+        draw_box(block, place, (cut_top, cut_bottom), 0, out);
         // The picture, on the page that has the **room** it was given, and once: a box
         // cut across a page boundary has a fragment on each page, and a picture drawn
         // once per fragment would be drawn twice at two different heights. One that no
@@ -2123,6 +2144,7 @@ fn draw_items<'a>(
             ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
                 let window = cutting.of(at);
                 let held = band.as_ref().into();
+                out.on = at;
                 draw_held(held, item.y + offset, window, within, &mut met, out);
             }
             ItemKind::Margin(_)
@@ -2150,20 +2172,49 @@ fn draw_items<'a>(
 }
 
 /// Whether anything of a box is on the page: its decorations, its picture or its
-/// clip.
+/// clip, or a background that others have their parts of.
 fn draws(block: &BlockRecord) -> bool {
-    block.painted || block.replaced.is_some() || block.clip.any()
+    let is_ground = matches!(block.ground, Ground::Is(_));
+    block.painted || block.replaced.is_some() || block.clip.any() || is_ground
 }
 
 /// Draws what a page has of one box, its border box there `height` high from
 /// `top` down: its background and borders, and the clip of what is in it.
+///
+/// `from` is the first of the items that it is in this part of, or anything before that
+/// where there is no other part.
 ///
 /// `cut` says which of its two edges, the upper and the lower, are not the box's
 /// own but where a page, or the cut through a band, goes through it. It has no
 /// border there and no round corner: `css-break-3` §5.4's `slice`, the initial
 /// value of `box-decoration-break`, draws the box as if nothing broke it and
 /// cuts it then.
-fn draw_box(block: &BlockRecord, top: f64, height: f64, cut: (bool, bool), out: &mut Page) {
+fn draw_box(
+    block: &BlockRecord,
+    (top, height): (f64, f64),
+    cut: (bool, bool),
+    from: usize,
+    out: &mut Sheet<'_>,
+) {
+    let area = match block.ground {
+        Ground::None => None,
+        Ground::Is(number) => {
+            let area = BackgroundArea {
+                x: block.x,
+                y: top + block.dy,
+                width: block.width,
+                height: height.max(0.0),
+            };
+            out.grounds.insert((number, from), area);
+            None
+        }
+        Ground::In(number) => {
+            let to = out.grounds.range(..=(number, out.on)).next_back();
+            to.filter(|((of, _), _)| *of == number)
+                .map(|(_, area)| *area)
+        }
+    };
+    let out = &mut out.page;
     frame_box(block, top, height, out);
     // CSS 2.2 §9.4.3's offset, which the flow deliberately does not carry: a
     // relatively positioned box keeps its place in the column and only its ink
@@ -2197,7 +2248,9 @@ fn draw_box(block: &BlockRecord, top: f64, height: f64, cut: (bool, bool), out: 
         border_color: block.border_color,
         radius: corner_radii(paint, block.width, height, cut.0, cut.1),
         outline: paint.and_then(|paint| paint.outline),
-        image: paint.and_then(|paint| paint.image.clone()),
+        image: paint
+            .and_then(|paint| paint.image.clone())
+            .map(|image| BackgroundLayer { area, ..image }),
         shadows: paint.map_or_else(Vec::new, |paint| paint.shadows.clone()),
         anchor: block.anchor,
     });
@@ -2480,7 +2533,8 @@ fn draw_held<'a>(
         if head >= block.last || block.last > held.items.len() {
             continue;
         }
-        let head = &held.items[head];
+        let first = head;
+        let head = &held.items[first];
         let box_top = head.y.max(window.from);
         let tail = &held.items[block.last - 1];
         let box_bottom = (tail.y + tail.height).min(window.to);
@@ -2489,13 +2543,8 @@ fn draw_held<'a>(
         }
         let cut_top = box_top > head.y;
         let cut_bottom = box_bottom < tail.y + tail.height;
-        draw_box(
-            block,
-            box_top + offset,
-            box_bottom - box_top,
-            (cut_top, cut_bottom),
-            &mut out.page,
-        );
+        let place = (box_top + offset, box_bottom - box_top);
+        draw_box(block, place, (cut_top, cut_bottom), first, out);
         // A picture inside a band — a table cell, a flex item, a column — on
         // the page that has its top, and on each that has some of it where it is
         // higher than a page.
@@ -2528,6 +2577,7 @@ fn draw_held<'a>(
                 ItemKind::Rows(inner) | ItemKind::FlexLine(inner) | ItemKind::Columns(inner) => {
                     let window = window.under(item.y);
                     let held = inner.as_ref().into();
+                    out.on = at;
                     draw_held(held, item.y + offset, window, within, going, out);
                     continue;
                 }
@@ -2550,6 +2600,7 @@ fn draw_held<'a>(
             // top is on.
             ItemKind::Rows(inner) | ItemKind::FlexLine(inner) | ItemKind::Columns(inner) => {
                 let held = inner.as_ref().into();
+                out.on = at;
                 draw_held(held, item.y + offset, Slice::WHOLE, within, going, out);
             }
             ItemKind::Beyond(_) => {
