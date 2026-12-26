@@ -104,6 +104,17 @@ impl Document {
     /// Another surface's by hand.
     pub fn outline(&self) -> u32 { 0 }
     pub fn side(&self) -> Side { Side::Left }
+    pub fn fetched(&self) -> Result<u32, Miss> { Ok(0) }
+}
+
+/// What has not come yet, of which the C ABI has a status by hand.
+#[derive(Clone, Debug)]
+pub struct Miss {
+    pub at: u64,
+}
+
+impl std::fmt::Display for Miss {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { Ok(()) }
 }
 
 /// One leaf of it.
@@ -155,6 +166,20 @@ impl Kind {
     pub fn name(&self) -> &str { "" }
 }
 
+/// What holds documents, which every surface has by hand and no area has.
+#[derive(Clone)]
+pub struct Shelf(u32);
+
+/// Where a thing stands.
+#[derive(Clone)]
+pub struct Spot {
+    pub shelf: Shelf,
+    pub at: u32,
+}
+
+pub fn shelf() -> Shelf { Shelf(0) }
+pub fn spot(shelf: &Shelf) -> Spot { todo!() }
+
 /// A side, as the header has it.
 #[derive(Clone, Copy)]
 pub enum Side {
@@ -176,19 +201,22 @@ impl std::fmt::Display for ReadError {
 "#;
 
 const LIVE_SPEC: &str = "carried Document all\n\
+     carried Shelf all\n\
      interns Document\n\
      area live\n\
      step SU-1\n\
-     cross Document::* Leaf::* Binder::* Bound Label Kind::* Side ReadError\n\
+     cross Document::* Leaf::* Binder::* Bound Label Kind::* Side ReadError Miss Spot spot shelf\n\
      script live\n";
 
 const LIVE_SCRIPT: &str = r#"
 let doc = open(@a.pdf)
+let stand = shelf()
 show doc.outline()
 show doc.side()
 do doc.readable()
 fails doc.readable()
 try doc.readable()
+try doc.fetched()
 tour doc but leaves
 show doc.leaf(9)
 let binder = Binder::default()
@@ -200,6 +228,7 @@ show doc.first().turned()
 let bound = binder.finish()
 show bound.book.outline()
 show bound.left
+show spot(stand).at
 show doc.labelled(Label { name: b"Ours", rule: "r", kind: Kind::Plain })
 every Kind
 show every(Label)
@@ -211,7 +240,8 @@ const BY_HAND: &[(&str, &str)] = &[
         "crates/tinker-pdf-ffi/src/lib.rs",
         "pub struct TpdfDocument {}\npub enum TpdfSide {}\npub struct TpdfLabel {}\n\
          pub unsafe extern \"C\" fn tpdf_document_outline(doc: *const TpdfDocument) {}\n\
-         // <projected statuses>\n// </projected statuses>\n",
+         pub enum TpdfStatus {\n    Ok = 0,\n    /// A range is wanted.\n    Miss = 14,\n\
+         // <projected statuses>\n// </projected statuses>\n}\n",
     ),
     (
         "crates/tinker-pdf-ffi/include/tinker_pdf.h",
@@ -293,6 +323,18 @@ const LIVE_WRITTEN: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        // What puts one by hand into a value, and takes it out.
+        "crates/tinker-pdf-ffi/src/projected/carried.rs",
+        &[
+            "pub unsafe extern \"C\" fn tpdf_shelf_take(value: *const TpdfValue, place: u32, out: *mut *mut TpdfShelf) -> TpdfStatus {",
+            "pub unsafe extern \"C\" fn tpdf_shelf_value(shelf: *const TpdfShelf, out: *mut *mut TpdfValue) -> TpdfStatus {",
+        ],
+    ),
+    (
+        "crates/tinker-pdf-ffi/src/projected/mod.rs",
+        &["mod carried;\n"],
+    ),
+    (
         "bindings/dotnet/Projected/Live.cs",
         &[
             "public sealed partial class Leaf : IDisposable\n",
@@ -320,7 +362,12 @@ const LIVE_WRITTEN: &[(&str, &[&str])] = &[
     ),
     (
         "bindings/go/projected_statuses.go",
-        &["StatusReadErrorLocked", "StatusReadErrorTorn"],
+        // One whose name a status written by hand has is told from it.
+        &[
+            "StatusReadErrorLocked",
+            "StatusReadErrorTorn",
+            "StatusMissError",
+        ],
     ),
     (
         "bindings/java/src/io/github/ravindu_rev/tinkerpdf/DocumentCalls.java",
@@ -396,20 +443,20 @@ const LIVE_WRITTEN: &[(&str, &[&str])] = &[
     ),
     (
         "bindings/ruby/test/projected.rb",
-        &["{ the_doc.readable }", "shown.tries('n', '#7;') { the_doc.readable }"],
+        &["{ the_doc.readable }", "shown.tries('n', '#8;') { the_doc.readable }"],
     ),
     (
         "bindings/python/tests/projected.py",
         &[
             "shown.fails(lambda: the_doc.readable(), ",
-            "shown.tries(lambda: the_doc.readable(), \"n\", \"#7;\")",
+            "shown.tries(lambda: the_doc.readable(), \"n\", \"#8;\")",
         ],
     ),
     (
         "bindings/js/tests/projected.mjs",
         &[
             "shown.fails(() => doc_.readable(), ",
-            "shown.tries(() => doc_.readable(), \"n\", \"#7;\");",
+            "shown.tries(() => doc_.readable(), \"n\", \"#8;\");",
         ],
     ),
 ];
@@ -444,7 +491,10 @@ fn live_objects_and_errors_cross_and_what_is_by_hand_stays() {
 /// names are another object's, functions a call calls, an enum whose arms hold
 /// what its own calls and other arms are called, an iterator, a type's own
 /// constant, a module named as what every language has, what reads out of the
-/// bytes it has with an enum that holds one, and bytes changed in place.
+/// bytes it has with an enum that holds one, bytes changed in place, an enum
+/// each arm of which may grow, an alias, which is no item, types whose fields
+/// C would call alike and one with a field every object of Ruby's has, a list
+/// some of which is nothing, and a text that may be none.
 const WORDS: &str = r#"//! A facade.
 use std::sync::Arc;
 
@@ -490,6 +540,7 @@ impl Iterator for Pieces {
 pub mod math {
     pub fn half(one: f64) -> f64 { one / 2.0 }
     pub fn import(text: &str) -> f64 { 0.0 }
+    pub type Pair = (f64, f64);
 }
 
 /// What it is made of.
@@ -497,11 +548,14 @@ pub mod math {
 pub enum Piece {
     Folder { parts: u8 },
     Part { folder: String },
+    Codec,
 }
 
 impl Piece {
     /// Every part of it.
     pub fn parts(&self) -> u64 { 0 }
+    /// What it is itself, where that is a folder.
+    pub fn whole(&self) -> Option<Folder> { None }
 }
 
 /// What has bytes.
@@ -592,6 +646,49 @@ pub enum Found<'a> {
 
 pub fn found(roll: Roll<'_>) -> Found<'_> { Found::Roll(roll) }
 pub fn flip(bytes: &mut [u8]) {}
+pub fn begins(with: impl AsRef<[u8]>) -> bool { false }
+
+/// What a roll says.
+#[derive(Clone)]
+#[non_exhaustive]
+pub enum Said {
+    Nothing,
+    #[non_exhaustive]
+    Lines { count: u32, last: Option<String> },
+}
+
+/// What a roll may say.
+#[derive(Clone, Copy)]
+pub enum Sort {
+    Nothing,
+    Ruled,
+}
+
+impl Said {
+    pub fn of(sort: &Sort) -> Said { Said::Nothing }
+    pub fn is_long(&self) -> bool { false }
+}
+
+/// What was called something else.
+#[derive(Clone)]
+pub struct Renamed {
+    pub old: String,
+    pub new: String,
+    pub kind_of: u32,
+}
+
+/// What kind of thing that is.
+#[derive(Clone)]
+pub struct RenamedKind {
+    pub of: u32,
+    pub class: u32,
+}
+
+pub fn renamed(kind: RenamedKind) -> Renamed { todo!() }
+/// How many of them are nothing.
+pub fn gaps(of: &[Option<f64>]) -> usize { 0 }
+/// The longer of two texts.
+pub fn longer(one: &str, other: Option<&str>) -> Option<String> { None }
 "#;
 
 const WORDS_SPEC: &str = "interns Folder\n\
@@ -605,10 +702,11 @@ const WORDS_SPEC: &str = "interns Folder\n\
      generic Folder::walk T=u64\n\
      table Folder::is_as theirs=other\n\
      made Note at number words\n\
+     arms Said of Sort Lines=Ruled\n\
      area words\n\
      step SU-1\n\
      cross Entries Entries::of Folder::* Source Slice::* Counting::* Switch switches longest Stamp Stamp::FIRST Note keep Piece::* Pieces::* math::* \
-     Most::* Roll::* Found found flip\n\
+     Most::* Roll::* Found found flip begins Said::* Sort Renamed RenamedKind renamed gaps longer\n\
      wraps Entries pairs of\n\
      script words\n";
 
@@ -632,11 +730,19 @@ show Stamp::FIRST
 let pieces = folder.pieces()
 show pieces.next()
 show math::half(3)
-show math::import("3")
+show math::import("3\n")
 let roll = Roll::open(b"frames", Most::DEFAULT)
 show roll.frame(roll.count())
 show found(roll)
 show flip(b"on")
+show begins(b"on")
+show Said::Lines { count: 3, last: "a" }.is_long()
+let kind = RenamedKind { of: 3, class: 1 }
+show kind.of
+show kind.class
+show renamed(kind).new
+show gaps([1, none])
+show longer("a", none)
 "#;
 
 /// What is written for each of the spec's words.
@@ -656,6 +762,11 @@ const WORDS_WRITTEN: &[(&str, &[&str])] = &[
             "let mut own = tinker_pdf::Stamp::new(a0);",
             "set(fields, 1, \"title\", cx, &mut own.title)?;",
             "tinker_pdf::Note::at(a0, a1)",
+            // What no crate but its own can write out is set in one it made.
+            "tinker_pdf::Said::Lines { count: a0, last: a1, .. } => (1, vec![Take::take(a0, cx), Take::take(a1, cx)]),",
+            "let mut own = tinker_pdf::Said::of(&tinker_pdf::Sort::Ruled);\n\
+             if let tinker_pdf::Said::Lines { count: a0, last: a1, .. } = &mut own {\n\
+             *a0 = field(fields, 0, \"count\", cx, None)?;\n*a1 = field(fields, 1, \"last\", cx, None)?;\n}\nown\n",
             // A handle has all it reads out of, and so has what holds one.
             "impl Take for tinker_pdf::Found<'static> {",
         ],
@@ -694,8 +805,24 @@ const WORDS_WRITTEN: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        // What reads a field gives way to what makes a value, and to what
+        // reads another's of a lower number.
+        "crates/tinker-pdf-ffi/include/tinker_pdf_values.h",
+        &[
+            "static inline TpdfRenamed *tpdf_renamed_new(const char *old, const char *new_, uint32_t kind_of) {",
+            "static inline const char *tpdf_renamed_new_value(const TpdfRenamed *of, size_t *len) {",
+            "static inline uint32_t tpdf_renamed_kind_of(const TpdfRenamed *of) {",
+            "static inline uint32_t tpdf_renamed_kind_of_value(const TpdfRenamedKind *of) {",
+        ],
+    ),
+    (
         "bindings/dotnet/Projected/Words.cs",
         &[
+            // An arm has the name of what the binding writes it with, and
+            // another that of the type a call hands over.
+            "    void IValue.Write(BlockWriter w) => global::TinkerPdf.Codec.Write(w, this);\n",
+            "    public global::TinkerPdf.Folder? Whole()\n",
+            "return answer == IntPtr.Zero ? null : global::TinkerPdf.Folder.Own(answer);",
             "public sealed partial record Entries(IReadOnlyList<(byte[], uint)> Value) : IValue\n",
             "public sealed partial record StampSwitch(",
             "    public Source AsSource()\n",
@@ -709,6 +836,7 @@ const WORDS_WRITTEN: &[(&str, &[&str])] = &[
             "    public IEnumerator<Piece> GetEnumerator()\n    {\n        while (Next() is { } one)\n",
             // C# and Java have a `Math` in every file.
             "public static partial class MathModule\n",
+            "        return Native.TakeText(answer, answerLength);\n",
         ],
     ),
     (
@@ -728,6 +856,7 @@ const WORDS_WRITTEN: &[(&str, &[&str])] = &[
             "func (v *Folder) Walk(work func(uint32, *Slice) uint64, each func(uint32, uint64)) (err error) {",
             "\t\tanswer := work(readUint[uint32](r), readNilable(r, readSlice))\n",
             "func (v *Folder) EachTitle(run func(string)) (answer uint64, err error) {",
+            "\treturn takeText(out, outLen), nil\n",
         ],
     ),
     (
@@ -741,6 +870,10 @@ const WORDS_WRITTEN: &[(&str, &[&str])] = &[
     (
         "bindings/ruby/lib/tinker_pdf/projected/words.rb",
         &[
+            // What Ruby asks of every object is no field's.
+            "'RenamedKind', of: 'u32', class_value: 'u32')",
+            // A null byte may stand inside a text, whose length says so.
+            "call.answer('?t') { |out, out_length| Native.tpdf_longer(",
             // The last function is the block as well.
             "    def walk(work, each = nil, &block)\n      each ||= block\n",
             "call.host(work, '(u32?#",
@@ -784,12 +917,29 @@ const WORDS_WRITTEN: &[(&str, &[&str])] = &[
             "let a0 = told(Node::Nothing);",
             "tinker_pdf::Folder::each_title(&on, |p0| a0.ask(|all| vec![Take::take(p0, all)]))",
             // What its argument asks an object, it asks before the call has it.
-            "tinker_pdf::Roll::count(&on), cx)) }), cx); let mut on = hold::<tinker_pdf::Roll<'static>>(the_roll);",
+            "|cx| { let a0_of = answer(|cx| { let on = hold::<tinker_pdf::Roll<'static>>(the_roll); Ok(Take::take(tinker_pdf::Roll::count(&on), cx)) }); let mut on = hold::<tinker_pdf::Roll<'static>>(the_roll);",
         ],
     ),
     (
         "crates/tinker-pdf-ffi/parity/projected.c",
-        &["show_all(args);"],
+        &[
+            "show_all(args);",
+            "tpdf_renamed_kind_of_value(",
+            "\"3\\012\"",
+        ],
+    ),
+    (
+        // Java reads `\u000a` before it reads the line it stands in, and has
+        // no null in a `List.of`.
+        "bindings/java/test/Projected.java",
+        &[
+            "MathModule.import_(\"3\\012\")",
+            "Facade.gaps(java.util.Arrays.<Double>asList(1.0, (Double) null))",
+        ],
+    ),
+    (
+        "bindings/dotnet/tests/Smoke/Projected.cs",
+        &["MathModule.Import(\"3\\u000a\")"],
     ),
 ];
 
@@ -960,7 +1110,7 @@ const WRITTEN: &[(&str, &[&str])] = &[
             "tinker_pdf::rename(&mut options, title);\ncrossing::hand(out, options, cx);",
             "crossing::hand(out, tinker_pdf::Area::halves(area), cx);",
             "let door = crossing::arm(2, door);",
-            "crossing::hand_text(out, Some(tinker_pdf::Door::describe(door).to_string()))?;",
+            "crossing::hand_text(out, out_len, Some(tinker_pdf::Door::describe(door).to_string()));",
             // An argument may be named as a helper is.
             "let text: &str = crossing::there(crossing::text(text, \"text\")?, \"text\")?.into();",
             "pub unsafe extern \"C\" fn tpdf_count(text: *const c_char, of: u32, has_limit: c_int, limit: u64, out: *mut u64) -> TpdfStatus {",
@@ -1157,6 +1307,12 @@ fn an_item_no_rule_carries_is_refused_by_name() {
             "no script of first calls `uncalled`",
         ),
         (
+            "#[non_exhaustive]\npub struct Sealed { pub at: u32 }\n\
+             impl Sealed { pub fn next(&self) -> u32 { 0 } }",
+            "Sealed Sealed::next",
+            "`Sealed::next`: a host cannot make the `Sealed` it is on",
+        ),
+        (
             "pub struct Holder<T> { pub held: T }",
             "Holder",
             "`Holder`: it is generic over T",
@@ -1277,7 +1433,7 @@ fn spoken(script: &str) -> Result<String, Vec<String>> {
     let own = files.remove("crates/tinker-pdf-values/examples/projected/scripts.rs");
     let own = own.unwrap_or_default();
     Ok(own
-        .split_once("fn more(")
+        .split_once("fn more_script(")
         .map_or(String::new(), |(_, own)| own.to_string()))
 }
 
@@ -1329,6 +1485,10 @@ fn a_script_that_is_wrong_says_where() {
         ),
         ("show every(Label", "`)` belongs where End stands"),
         ("each one in Side::Left {\n}", "`each` takes no"),
+        (
+            "let side = Side::Left\nlet side = Side::Right",
+            ":2: `side` is the name of something already",
+        ),
     ] {
         let found = spoken(script).expect_err(script);
         assert!(

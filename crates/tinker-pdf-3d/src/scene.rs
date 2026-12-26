@@ -40,6 +40,12 @@ pub const MAX_INSTANCES: usize = 1 << 18;
 pub struct Name(Box<[u8]>);
 
 impl Name {
+    /// The name of these bytes.
+    #[must_use]
+    pub fn from_bytes(bytes: Vec<u8>) -> Name {
+        Name::from(bytes)
+    }
+
     /// The bytes of the name, as the file has them.
     pub fn as_bytes(&self) -> &[u8] {
         &self.0
@@ -636,6 +642,19 @@ pub enum Modifier {
     },
 }
 
+impl Modifier {
+    /// The weights it holds, where it is that one: for [`Scene::weights`].
+    ///
+    /// [`Scene::weights`]: crate::Scene::weights
+    #[must_use]
+    pub fn bone_weights(&self) -> Option<&BoneWeights> {
+        match self {
+            Modifier::BoneWeights(weights) => Some(weights),
+            _ => None,
+        }
+    }
+}
+
 /// Shapes drawn flat, such as letters (ECMA-363 9.7.1).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Glyphs {
@@ -998,6 +1017,17 @@ pub enum ImageSource {
     Addresses(Vec<Name>),
 }
 
+impl ImageSource {
+    /// The image, where the file holds it: for [`Scene::image`].
+    #[must_use]
+    pub fn held(&self) -> Option<&HeldImage> {
+        match self {
+            ImageSource::Held(image) => Some(image),
+            ImageSource::Addresses(_) => None,
+        }
+    }
+}
+
 /// An image whose bytes a scene has.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeldImage {
@@ -1280,7 +1310,11 @@ impl<'a> Scene<'a> {
     /// which is a file of its own in a format this crate does not read. Without
     /// one a picture has none of them, and [`Picture::bare`] says so.
     ///
+    /// Plumbing: whoever reads artwork out of a document gives the scene its
+    /// own decoders.
+    ///
     /// [`Picture::bare`]: crate::Picture::bare
+    #[doc(hidden)]
     #[must_use]
     pub fn with_decoder(mut self, decoder: ImageDecoder) -> Scene<'a> {
         self.decoder = Some(decoder);

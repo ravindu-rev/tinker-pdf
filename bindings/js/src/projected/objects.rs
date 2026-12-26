@@ -445,6 +445,347 @@ impl PdfPartName {
     }
 }
 
+use crate::projected::layers::PdfLayerId;
+
+#[wasm_bindgen]
+impl PdfLayerId {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 506, "layerId")
+    }
+}
+
+use crate::projected::revisions::PdfVisualComparison;
+
+#[wasm_bindgen]
+impl PdfVisualComparison {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 565, "visualComparison")
+    }
+}
+
+use crate::projected::revisions::PdfVisualPage;
+
+#[wasm_bindgen]
+impl PdfVisualPage {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 572, "visualPage")
+    }
+}
+
+use crate::projected::export::PdfProvenance;
+
+#[wasm_bindgen]
+impl PdfProvenance {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 599, "provenance")
+    }
+}
+
+use crate::projected::measurement::PdfGeoreference;
+
+#[wasm_bindgen]
+impl PdfGeoreference {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 606, "georeference")
+    }
+}
+
+use crate::projected::page_objects::PdfObjectCopy;
+
+#[wasm_bindgen]
+impl PdfObjectCopy {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 657, "objectCopy")
+    }
+}
+
+use crate::projected::page_objects::PdfPageObjects;
+
+#[wasm_bindgen]
+impl PdfPageObjects {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 663, "pageObjects")
+    }
+}
+
+use crate::projected::page_objects::PdfReader;
+
+#[wasm_bindgen]
+impl PdfReader {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 674, "reader")
+    }
+}
+
+use crate::projected::page_objects::PdfReplaced;
+
+#[wasm_bindgen]
+impl PdfReplaced {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 675, "replaced")
+    }
+}
+
+use crate::projected::page_assembly::PdfPageRanges;
+
+#[wasm_bindgen]
+impl PdfPageRanges {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 688, "pageRanges")
+    }
+}
+
+use crate::projected::artwork::PdfThreeDArtwork;
+
+#[wasm_bindgen]
+impl PdfThreeDArtwork {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 720, "threeDArtwork")
+    }
+}
+
+use crate::projected::artwork::PdfNodeName;
+
+#[wasm_bindgen]
+impl PdfNodeName {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 734, "nodeName")
+    }
+}
+
+use crate::projected::artwork::PdfBoneWeights;
+
+#[wasm_bindgen]
+impl PdfBoneWeights {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 750, "boneWeights")
+    }
+}
+
+use crate::projected::artwork::PdfBudget;
+
+#[wasm_bindgen]
+impl PdfBudget {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 752, "budget")
+    }
+}
+
+use crate::projected::artwork::PdfHeldImage;
+
+#[wasm_bindgen]
+impl PdfHeldImage {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 765, "heldImage")
+    }
+}
+
+use crate::projected::artwork::PdfLights;
+
+#[wasm_bindgen]
+impl PdfLights {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 776, "lights")
+    }
+}
+
+use crate::projected::artwork::PdfMaterials;
+
+#[wasm_bindgen]
+impl PdfMaterials {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 779, "materials")
+    }
+}
+
+use crate::projected::artwork::PdfMesh;
+
+#[wasm_bindgen]
+impl PdfMesh {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 780, "mesh")
+    }
+}
+
+use crate::projected::artwork::PdfModel;
+
+#[wasm_bindgen]
+impl PdfModel {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 782, "model")
+    }
+}
+
+use crate::projected::artwork::PdfModels;
+
+#[wasm_bindgen]
+impl PdfModels {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 783, "models")
+    }
+}
+
+use crate::projected::artwork::PdfMotion;
+
+#[wasm_bindgen]
+impl PdfMotion {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 785, "motion")
+    }
+}
+
+use crate::projected::artwork::PdfMotions;
+
+#[wasm_bindgen]
+impl PdfMotions {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 787, "motions")
+    }
+}
+
+use crate::projected::artwork::PdfNodes;
+
+#[wasm_bindgen]
+impl PdfNodes {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 791, "nodes")
+    }
+}
+
+use crate::projected::artwork::PdfThreeDScenePicture;
+
+#[wasm_bindgen]
+impl PdfThreeDScenePicture {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 795, "threeDScenePicture")
+    }
+}
+
+use crate::projected::artwork::PdfScene;
+
+#[wasm_bindgen]
+impl PdfScene {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 800, "scene")
+    }
+}
+
+use crate::projected::artwork::PdfShaders;
+
+#[wasm_bindgen]
+impl PdfShaders {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 804, "shaders")
+    }
+}
+
+use crate::projected::artwork::PdfTextures;
+
+#[wasm_bindgen]
+impl PdfTextures {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 820, "textures")
+    }
+}
+
+use crate::projected::artwork::PdfViewpoint;
+
+#[wasm_bindgen]
+impl PdfViewpoint {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 823, "viewpoint")
+    }
+}
+
+use crate::projected::artwork::PdfViews;
+
+#[wasm_bindgen]
+impl PdfViews {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 824, "views")
+    }
+}
+
+use crate::projected::artwork::PdfWeights;
+
+#[wasm_bindgen]
+impl PdfWeights {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 827, "weights")
+    }
+}
+
+use crate::projected::page_assembly::PdfExternalFiles;
+
+#[wasm_bindgen]
+impl PdfExternalFiles {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 835, "externalFiles")
+    }
+}
+
 /// An object of the class that holds a live object of the facade.
 pub fn holding(object: &Object) -> Result<JsValue, JsValue> {
     match object.of {
@@ -550,6 +891,72 @@ pub fn holding(object: &Object) -> Result<JsValue, JsValue> {
         438 => crossing::holding::<crate::projected::xps_package::PdfXpsOpcPackage>(object)
             .map(JsValue::from),
         441 => crossing::holding::<crate::projected::xps_package::PdfPartName>(object)
+            .map(JsValue::from),
+        506 => crossing::holding::<crate::projected::layers::PdfLayerId>(object).map(JsValue::from),
+        526 => crossing::holding::<crate::projected::journal::PdfOpenAttempt>(object)
+            .map(JsValue::from),
+        527 => crossing::holding::<crate::projected::journal::PdfOpenOperation>(object)
+            .map(JsValue::from),
+        565 => crossing::holding::<crate::projected::revisions::PdfVisualComparison>(object)
+            .map(JsValue::from),
+        572 => crossing::holding::<crate::projected::revisions::PdfVisualPage>(object)
+            .map(JsValue::from),
+        599 => {
+            crossing::holding::<crate::projected::export::PdfProvenance>(object).map(JsValue::from)
+        }
+        606 => crossing::holding::<crate::projected::measurement::PdfGeoreference>(object)
+            .map(JsValue::from),
+        657 => crossing::holding::<crate::projected::page_objects::PdfObjectCopy>(object)
+            .map(JsValue::from),
+        663 => crossing::holding::<crate::projected::page_objects::PdfPageObjects>(object)
+            .map(JsValue::from),
+        674 => crossing::holding::<crate::projected::page_objects::PdfReader>(object)
+            .map(JsValue::from),
+        675 => crossing::holding::<crate::projected::page_objects::PdfReplaced>(object)
+            .map(JsValue::from),
+        688 => crossing::holding::<crate::projected::page_assembly::PdfPageRanges>(object)
+            .map(JsValue::from),
+        720 => crossing::holding::<crate::projected::artwork::PdfThreeDArtwork>(object)
+            .map(JsValue::from),
+        734 => {
+            crossing::holding::<crate::projected::artwork::PdfNodeName>(object).map(JsValue::from)
+        }
+        750 => crossing::holding::<crate::projected::artwork::PdfBoneWeights>(object)
+            .map(JsValue::from),
+        752 => crossing::holding::<crate::projected::artwork::PdfBudget>(object).map(JsValue::from),
+        765 => {
+            crossing::holding::<crate::projected::artwork::PdfHeldImage>(object).map(JsValue::from)
+        }
+        776 => crossing::holding::<crate::projected::artwork::PdfLights>(object).map(JsValue::from),
+        779 => {
+            crossing::holding::<crate::projected::artwork::PdfMaterials>(object).map(JsValue::from)
+        }
+        780 => crossing::holding::<crate::projected::artwork::PdfMesh>(object).map(JsValue::from),
+        782 => crossing::holding::<crate::projected::artwork::PdfModel>(object).map(JsValue::from),
+        783 => crossing::holding::<crate::projected::artwork::PdfModels>(object).map(JsValue::from),
+        785 => crossing::holding::<crate::projected::artwork::PdfMotion>(object).map(JsValue::from),
+        787 => {
+            crossing::holding::<crate::projected::artwork::PdfMotions>(object).map(JsValue::from)
+        }
+        791 => crossing::holding::<crate::projected::artwork::PdfNodes>(object).map(JsValue::from),
+        795 => crossing::holding::<crate::projected::artwork::PdfThreeDScenePicture>(object)
+            .map(JsValue::from),
+        800 => crossing::holding::<crate::projected::artwork::PdfScene>(object).map(JsValue::from),
+        804 => {
+            crossing::holding::<crate::projected::artwork::PdfShaders>(object).map(JsValue::from)
+        }
+        811 => crossing::holding::<crate::projected::artwork::PdfStaged>(object).map(JsValue::from),
+        820 => {
+            crossing::holding::<crate::projected::artwork::PdfTextures>(object).map(JsValue::from)
+        }
+        823 => {
+            crossing::holding::<crate::projected::artwork::PdfViewpoint>(object).map(JsValue::from)
+        }
+        824 => crossing::holding::<crate::projected::artwork::PdfViews>(object).map(JsValue::from),
+        827 => {
+            crossing::holding::<crate::projected::artwork::PdfWeights>(object).map(JsValue::from)
+        }
+        835 => crossing::holding::<crate::projected::page_assembly::PdfExternalFiles>(object)
             .map(JsValue::from),
         _ => Err(crossing::no_class()),
     }

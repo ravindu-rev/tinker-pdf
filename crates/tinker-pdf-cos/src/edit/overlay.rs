@@ -318,6 +318,7 @@ impl DocumentEditor {
     ///
     /// Returns false, changing nothing, when there is no catalog to change.
     pub fn set_catalog(&mut self, catalog: Dict) -> bool {
+        let _entry = self.enter("set_catalog");
         self.update_catalog(|own| *own = catalog)
     }
 

@@ -127,8 +127,9 @@ public final class TextPage extends Live {
     public String plainText() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeText.tpdf_text_page_plain_text, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeText.tpdf_text_page_plain_text, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -155,8 +156,9 @@ public final class TextPage extends Live {
     public String rectangleText(Tuple4<Double, Double, Double, Double> rect) {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeText.tpdf_text_page_rectangle_text, call.lend(this), call.value(w -> { w.parts(4); w.real(rect.v0()); w.real(rect.v1()); w.real(rect.v2()); w.real(rect.v3()); }), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeText.tpdf_text_page_rectangle_text, call.lend(this), call.value(w -> { w.parts(4); w.real(rect.v0()); w.real(rect.v1()); w.real(rect.v2()); w.real(rect.v3()); }), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -196,8 +198,9 @@ public final class TextPage extends Live {
     public String selectionText(Selection selection) {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeText.tpdf_text_page_selection_text, call.lend(this), call.value(selection::write), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeText.tpdf_text_page_selection_text, call.lend(this), call.value(selection::write), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -205,8 +208,9 @@ public final class TextPage extends Live {
     public String serialize(TextFormat format, PageFrame frame) {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeText.tpdf_text_page_serialize, call.lend(this), format.ordinal(), call.value(frame::write), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeText.tpdf_text_page_serialize, call.lend(this), format.ordinal(), call.value(frame::write), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 }

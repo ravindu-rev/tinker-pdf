@@ -481,4 +481,318 @@ abstract class DocumentCalls extends Held {
             return Native.isNull(out.get(Native.ADDRESS, 0)) ? null : ArchiveReport.own(out.get(Native.ADDRESS, 0));
         }
     }
+
+    /**
+     * The document as revision <code>number</code> left it, opened from
+     * <code>Document::revision_bytes</code> under the settings this one has: its
+     * fonts, its metric matching and its cache budget, over a cache of its
+     * own. A streamed document's is streamed, and an encrypted document's
+     * unlocked as far as this one is.
+     */
+    public Document atRevision(long number) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRevisions.tpdf_document_at_revision, call.lend(this), (int) Crossing.unsigned("number", number, 0xFFFFFFFFL), out);
+            return Document.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /** What changed in the text from this document to <code>new</code>, word by word. */
+    public Comparison compareText(Document new_) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRevisions.tpdf_document_compare_text, call.lend(this), call.lend(new_), out);
+            return call.take(out, Comparison::read);
+        }
+    }
+
+    /** Where the pages of this document and of <code>new</code> look different. */
+    public VisualComparison compareVisually(Document new_, VisualOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRevisions.tpdf_document_compare_visually, call.lend(this), call.lend(new_), call.value(options::write), out);
+            return VisualComparison.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * The file as revision <code>number</code> left it: its own bytes from the first to
+     * the last that revision wrote (<code>Document::revision_range</code>). A streamed
+     * document is fetched whole for them.
+     */
+    public byte[] revisionBytes(long number) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRevisions.tpdf_document_revision_bytes, call.lend(this), (int) Crossing.unsigned("number", number, 0xFFFFFFFFL), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * What changed from revision <code>from</code> to revision <code>to</code>, by value: every
+     * object one has and the other has not, and every one whose value is not
+     * the same in both, with where in it they part.
+     */
+    public RevisionChanges revisionChanges(long from, long to) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRevisions.tpdf_document_revision_changes, call.lend(this), (int) Crossing.unsigned("from", from, 0xFFFFFFFFL), (int) Crossing.unsigned("to", to, 0xFFFFFFFFL), out);
+            return call.take(out, RevisionChanges::read);
+        }
+    }
+
+    /**
+     * How many revisions the file holds: the one it was first written as, and
+     * one for every update appended to it (7.5.6), numbered from 1 to this,
+     * the file as it is.
+     */
+    public long revisionCount() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeRevisions.tpdf_document_revision_count, call.lend(this), out);
+            return Integer.toUnsignedLong(out.get(Native.INT, 0));
+        }
+    }
+
+    /**
+     * The bytes revision <code>number</code> added to the file: what its save wrote,
+     * from the end of the revision before it to the end of the line its
+     * <code>%%EOF</code> is on (7.5.5).
+     */
+    public Tuple2<Long, Long> revisionRange(long number) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRevisions.tpdf_document_revision_range, call.lend(this), (int) Crossing.unsigned("number", number, 0xFFFFFFFFL), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(r.unsigned(), r.unsigned())));
+        }
+    }
+
+    /**
+     * The document rolled back to revision <code>number</code>: an editor over it as that
+     * revision left it, with every later save undone.
+     */
+    public Editor rollBack(long number) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRevisions.tpdf_document_roll_back, call.lend(this), (int) Crossing.unsigned("number", number, 0xFFFFFFFFL), out);
+            return Editor.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * The bytes of the file that <code>stream</code>, an embedded file stream (7.11.4), is, and how
+     * they stand to the checksum it states.
+     */
+    public EmbeddedFileData embeddedFileData(ObjRef stream) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAttachments.tpdf_document_embedded_file_data, call.lend(this), call.value(stream::write), out);
+            return call.take(out, EmbeddedFileData::read);
+        }
+    }
+
+    /**
+     * What <code>stream</code>, an embedded file stream (7.11.4), says of its file: its media
+     * type, its size, its dates and its checksum, none of the bytes read. <code>None</code> where
+     * it is no stream.
+     */
+    public EmbeddedFileInfo embeddedFileInfo(ObjRef stream) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAttachments.tpdf_document_embedded_file_info, call.lend(this), call.value(stream::write), out);
+            return call.takeOptional(out, EmbeddedFileInfo::read);
+        }
+    }
+
+    /**
+     * The document's article threads (12.4.3): each a text that runs on over
+     * parts of pages, with the parts in the order it is read in. Empty where the
+     * document has none.
+     */
+    public java.util.List<ArticleThread> articleThreads() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSettings.tpdf_document_article_threads, call.lend(this), out);
+            return call.take(out, r -> r.list(ArticleThread::read));
+        }
+    }
+
+    /**
+     * The first thing in the document that is read otherwise than it is written,
+     * once every object is read, or <code>None</code> where nothing is: its syntax, its
+     * cross-reference and its trailer, where an object is or how far a stream's
+     * data goes (<code>WarningKind::is_a_repair</code>).
+     */
+    public Warning firstRepair() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSettings.tpdf_document_first_repair, call.lend(this), out);
+            return call.takeOptional(out, Warning::read);
+        }
+    }
+
+    /**
+     * The language the document states for its content, the catalog's <code>/Lang</code>
+     * (14.9.2): a language tag such as <code>en-GB</code>, or an empty text where it states
+     * that the language is not known. <code>None</code> where it states none.
+     */
+    public String language() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeSettings.tpdf_document_language, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
+        }
+    }
+
+    /** What the document says of its tags, the catalog's <code>/MarkInfo</code> (14.7.1). */
+    public MarkInfo markInfo() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSettings.tpdf_document_mark_info, call.lend(this), out);
+            return call.take(out, MarkInfo::read);
+        }
+    }
+
+    /**
+     * The ranges the document labels its pages by (12.4.2), in the order of the
+     * pages, as <code>DocumentEditor::set_page_labels</code> takes them; empty when it
+     * defines no labels.
+     */
+    public java.util.List<PageLabelRange> pageLabelRanges() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSettings.tpdf_document_page_label_ranges, call.lend(this), out);
+            return call.take(out, r -> r.list(PageLabelRange::read));
+        }
+    }
+
+    /**
+     * How the document asks for its pages to be arranged when it opens, the
+     * catalog's <code>/PageLayout</code> (7.7.2). <code>None</code> where it does not say, which is
+     * <code>PageArrangement::SinglePage</code> to a viewer, or says what the standard does
+     * not have.
+     */
+    public PageArrangement pageLayout() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment has = call.out(Native.INT);
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeSettings.tpdf_document_page_layout, call.lend(this), has, out);
+            return has.get(Native.INT, 0) == 0 ? null : PageArrangement.values()[out.get(Native.INT, 0)];
+        }
+    }
+
+    /**
+     * The panel the document asks to open with, the catalog's <code>/PageMode</code>
+     * (7.7.2). <code>None</code> where it asks for none, which is <code>PageMode::UseNone</code> to a
+     * viewer, or for one the standard does not have.
+     */
+    public PageMode pageMode() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment has = call.out(Native.INT);
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeSettings.tpdf_document_page_mode, call.lend(this), has, out);
+            return has.get(Native.INT, 0) == 0 ? null : PageMode.values()[out.get(Native.INT, 0)];
+        }
+    }
+
+    /**
+     * The pages that the document has under a name, for others to be made of them (12.7.7):
+     * its page templates, those that it shows before those that are hidden, each by its
+     * name.
+     */
+    public java.util.List<PageTemplate> pageTemplates() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSettings.tpdf_document_page_templates, call.lend(this), out);
+            return call.take(out, r -> r.list(PageTemplate::read));
+        }
+    }
+
+    /**
+     * How the document is shown as a portfolio (12.3.5): what is listed of each of its
+     * files and by what they are sorted, which is opened first, and the folders they
+     * are in. <code>None</code> where it is no portfolio.
+     */
+    public Portfolio portfolio() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSettings.tpdf_document_portfolio, call.lend(this), out);
+            return call.takeOptional(out, Portfolio::read);
+        }
+    }
+
+    /**
+     * The files of the document as its portfolio has them, in the order of the names they
+     * are filed under: each of <code>Document::attachments</code>, with the folder it is in and
+     * what is listed of it. Of a document that is no portfolio each is in no folder.
+     */
+    public java.util.List<PortfolioFile> portfolioFiles() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSettings.tpdf_document_portfolio_files, call.lend(this), out);
+            return call.take(out, r -> r.list(PortfolioFile::read));
+        }
+    }
+
+    /**
+     * This document repaired before it is worked on: every object found where the
+     * file has it, whatever its cross-reference says, as a file none of whose
+     * tables can be read opens (<code>LadderLevel::Rescan</code>).
+     */
+    public Document repaired() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSettings.tpdf_document_repaired, call.lend(this), out);
+            return Document.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * The editor whose journal <code>journal</code> is, gone on with: one that
+     * <code>DocumentEditor::save_journal</code> wrote beside the bytes this document was opened from.
+     */
+    public Editor resume(byte[] journal) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeJournal.tpdf_document_resume, call.lend(this), call.bytes(journal), Crossing.length(journal), out);
+            return Editor.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * The document's text with its structure, as <code>options</code> ask: headings,
+     * paragraphs, lists, tables, images and formulas, in reading order.
+     */
+    public Export export(ExportOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeExport.tpdf_document_export, call.lend(this), call.value(options::write), out);
+            return call.take(out, Export::read);
+        }
+    }
+
+    /**
+     * What the object <code>holder</code> names says of the space it shows on its own
+     * account: an image, a form XObject or an annotation.
+     */
+    public Measured measured(ObjRef holder) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeMeasurement.tpdf_document_measured, call.lend(this), call.value(holder::write), out);
+            return call.takeOptional(out, Measured::read);
+        }
+    }
+
+    /**
+     * What a 3D annotation shows, or <code>None</code> where the reference names no 3D
+     * annotation.
+     */
+    public ThreeDArtwork artwork(ObjRef annotation) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeArtwork.tpdf_document_artwork, call.lend(this), call.value(annotation::write), out);
+            return Native.isNull(out.get(Native.ADDRESS, 0)) ? null : ThreeDArtwork.own(out.get(Native.ADDRESS, 0));
+        }
+    }
 }

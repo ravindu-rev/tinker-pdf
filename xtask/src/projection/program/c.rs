@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use super::{function, object, quoted, real, speak, Speaks};
 use crate::projection::emit::c::{
-    c_type, function as c_function, inline, prefix, read_of, receiver, Read,
+    c_type, function as c_function, inline, prefix, read_of, receiver, Inline, Read,
 };
 use crate::projection::emit::{Out, GENERATED};
 use crate::projection::plan::{snake, Is, Plan, Shape, Taken, Type};
@@ -266,8 +266,7 @@ impl C<'_> {
                     _ => return String::new(),
                 };
                 let own = self.expr(of);
-                let reader = format!("tpdf_{}_{}", prefix(ty), field.name);
-                let reader = inline(&reader, self.plan);
+                let reader = inline(ty, Inline::Read(None, field), self.plan);
                 match read_of(&field.is, self.plan) {
                     Read::Number { .. } => format!("{reader}({own})"),
                     Read::Text | Read::Bytes => {
@@ -389,11 +388,13 @@ impl C<'_> {
                     }
                     Read::Text => {
                         self.line(&format!("char *{name} = NULL;"));
+                        self.line(&format!("size_t {name}_len = 0;"));
                         handed.push(format!("&{name}"));
+                        handed.push(format!("&{name}_len"));
                         after = if optional {
-                            format!("keep(string({name}))")
+                            format!("keep(string({name}, {name}_len))")
                         } else {
-                            format!("text_of(keep(string({name})))")
+                            format!("text_of(keep(string({name}, {name}_len)))")
                         };
                     }
                     Read::Bytes => {

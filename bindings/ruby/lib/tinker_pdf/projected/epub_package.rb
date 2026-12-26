@@ -31,26 +31,26 @@ module TinkerPdf
     extern 'int tpdf_epub_ocf_is_container(void *archive, int *out)'
     extern 'int tpdf_epub_ocf_parse_container(const uint8_t *bytes, size_t bytes_len, void *limits, void **out)'
     extern 'int tpdf_epub_ocf_parse_encryption(const uint8_t *bytes, size_t bytes_len, void *limits, void **out)'
-    extern 'int tpdf_epub_ocf_resolve_reference(const char *referring, const char *reference, void *limits, void **out)'
+    extern 'int tpdf_epub_ocf_resolve_reference(const char *referring, const char *reference, void *limits, void **out, size_t *out_len)'
     extern 'int tpdf_core_media_type_content_document(int core_media_type, int *out)'
     extern 'int tpdf_core_media_type_from_media_type(const char *media_type, int *has_out, int *out)'
     extern 'int tpdf_epub_package_item_has(void *epub_package_item, int property, int *out)'
     extern 'int tpdf_epub_package_package_content_document(void *epub_package_package, void *start, void **out)'
     extern 'int tpdf_epub_package_package_cover_image(void *epub_package_package, void **out)'
-    extern 'int tpdf_epub_package_package_creator(void *epub_package_package, void **out)'
+    extern 'int tpdf_epub_package_package_creator(void *epub_package_package, void **out, size_t *out_len)'
     extern 'int tpdf_epub_package_package_defects(void *epub_package_package, void **out)'
     extern 'int tpdf_epub_package_package_item_by_id(void *epub_package_package, const char *id, void **out)'
     extern 'int tpdf_epub_package_package_items(void *epub_package_package, void **out)'
-    extern 'int tpdf_epub_package_package_language(void *epub_package_package, void **out)'
+    extern 'int tpdf_epub_package_package_language(void *epub_package_package, void **out, size_t *out_len)'
     extern 'int tpdf_epub_package_package_nav(void *epub_package_package, void **out)'
-    extern 'int tpdf_epub_package_package_path(void *epub_package_package, void **out)'
+    extern 'int tpdf_epub_package_package_path(void *epub_package_package, void **out, size_t *out_len)'
     extern 'int tpdf_epub_package_package_rendition_layout(void *epub_package_package, int *out)'
     extern 'int tpdf_epub_package_package_right_to_left(void *epub_package_package, int *out)'
     extern 'int tpdf_epub_package_package_spine(void *epub_package_package, void **out)'
-    extern 'int tpdf_epub_package_package_title(void *epub_package_package, void **out)'
-    extern 'int tpdf_epub_package_package_toc(void *epub_package_package, void **out)'
+    extern 'int tpdf_epub_package_package_title(void *epub_package_package, void **out, size_t *out_len)'
+    extern 'int tpdf_epub_package_package_toc(void *epub_package_package, void **out, size_t *out_len)'
     extern 'int tpdf_epub_package_package_unimplemented(void *epub_package_package, void **out)'
-    extern 'int tpdf_epub_package_package_unique_identifier(void *epub_package_package, void **out)'
+    extern 'int tpdf_epub_package_package_unique_identifier(void *epub_package_package, void **out, size_t *out_len)'
     extern 'int tpdf_epub_package_package_version(void *epub_package_package, int *out)'
     extern 'int tpdf_package_version_from_attribute(const char *value, int *has_out, int *out)'
     extern 'int tpdf_property_from_token(const char *token, int *has_out, int *out)'
@@ -610,7 +610,7 @@ module TinkerPdf
     # restrictions applied to the result.
     def self.resolve_reference(referring, reference, limits)
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_epub_ocf_resolve_reference(call.text(referring, 'referring'), call.text(reference, 'reference'), call.value(limits, '#400;', 'limits'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_epub_ocf_resolve_reference(call.text(referring, 'referring'), call.text(reference, 'reference'), call.value(limits, '#400;', 'limits'), out, out_length) }
       end
     end
   end
@@ -675,7 +675,7 @@ module TinkerPdf
     # synthesised document's `/Author` is a real consumer of it.
     def creator
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_epub_package_package_creator(call.lend(self, 419, 'epub_package_package'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_epub_package_package_creator(call.lend(self, 419, 'epub_package_package'), out, out_length) }
       end
     end
 
@@ -703,7 +703,7 @@ module TinkerPdf
     # The first `dc:language` (§5.5.3.1).
     def language
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_epub_package_package_language(call.lend(self, 419, 'epub_package_package'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_epub_package_package_language(call.lend(self, 419, 'epub_package_package'), out, out_length) }
       end
     end
 
@@ -719,7 +719,7 @@ module TinkerPdf
     # base every `href` resolves against.
     def path
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_epub_package_package_path(call.lend(self, 419, 'epub_package_package'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_epub_package_package_path(call.lend(self, 419, 'epub_package_package'), out, out_length) }
       end
     end
 
@@ -749,14 +749,14 @@ module TinkerPdf
     # The first `dc:title` in document order (§5.5.3.1).
     def title
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_epub_package_package_title(call.lend(self, 419, 'epub_package_package'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_epub_package_package_title(call.lend(self, 419, 'epub_package_package'), out, out_length) }
       end
     end
 
     # The `toc` attribute of `<spine>`: the `id` of the NCX, for EPUB 2.
     def toc
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_epub_package_package_toc(call.lend(self, 419, 'epub_package_package'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_epub_package_package_toc(call.lend(self, 419, 'epub_package_package'), out, out_length) }
       end
     end
 
@@ -771,7 +771,7 @@ module TinkerPdf
     # The value of the `dc:identifier` §5.4.1's `unique-identifier` names.
     def unique_identifier
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_epub_package_package_unique_identifier(call.lend(self, 419, 'epub_package_package'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_epub_package_package_unique_identifier(call.lend(self, 419, 'epub_package_package'), out, out_length) }
       end
     end
 

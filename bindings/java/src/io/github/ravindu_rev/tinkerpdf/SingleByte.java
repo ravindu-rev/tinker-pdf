@@ -116,8 +116,9 @@ public enum SingleByte {
     public String nameValue() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeText.tpdf_single_byte_name, ordinal(), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeText.tpdf_single_byte_name, ordinal(), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 }

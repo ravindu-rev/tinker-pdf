@@ -131,7 +131,7 @@ fn write_type(ty: &Type, out: &mut Out) {
                     .iter()
                     .map(|field| format!("a{}", field.place))
                     .collect();
-                let pattern = pattern(arm.form, &arm.fields, &names);
+                let pattern = pattern(arm.form, &arm.fields, &names, arm.open);
                 let each: Vec<String> = names
                     .iter()
                     .map(|name| format!("Take::take({name}, cx)"))
@@ -161,7 +161,10 @@ fn write_type(ty: &Type, out: &mut Out) {
 }
 
 /// `{ a: a0, b: a1 }` or `(a0, a1)`, in the facade's own order.
-fn pattern(form: Form, fields: &[Field], names: &[String]) -> String {
+///
+/// One of what may gain fields is `open`, and leaves room for them.
+fn pattern(form: Form, fields: &[Field], names: &[String], open: bool) -> String {
+    let rest = if open { ", .." } else { "" };
     let mut each: Vec<(&Field, &String)> = fields.iter().zip(names).collect();
     match form {
         Form::Unit => String::new(),
@@ -170,12 +173,12 @@ fn pattern(form: Form, fields: &[Field], names: &[String]) -> String {
                 .iter()
                 .map(|(field, name)| format!("{}: {name}", field.rust))
                 .collect();
-            format!(" {{ {} }}", all.join(", "))
+            format!(" {{ {}{rest} }}", all.join(", "))
         }
         Form::Tuple => {
             each.sort_by_key(|(field, _)| field.rust.parse::<usize>().unwrap_or(usize::MAX));
             let all: Vec<String> = each.iter().map(|(_, name)| (*name).clone()).collect();
-            format!("({})", all.join(", "))
+            format!("({}{rest})", all.join(", "))
         }
     }
 }
@@ -254,7 +257,7 @@ fn write_make(ty: &Type, out: &mut Out) {
                 out.line("Ok(own)");
             } else {
                 let made: Vec<String> = fields.iter().map(make_field).collect();
-                let pattern = pattern(*form, fields, &made);
+                let pattern = pattern(*form, fields, &made, false);
                 out.line(&format!("Ok(tinker_pdf::{}{pattern})", ty.base));
             }
         }
@@ -283,10 +286,26 @@ fn write_make(ty: &Type, out: &mut Out) {
             out.line("Ok(match arm {");
             for arm in arms {
                 let made: Vec<String> = arm.fields.iter().map(make_field).collect();
-                let pattern = pattern(arm.form, &arm.fields, &made);
                 out.line(&format!("{} => {{", arm.number));
                 out.line(&format!("over(fields, {})?;", arm.fields.len()));
-                out.line(&format!("tinker_pdf::{}::{}{pattern}", ty.base, arm.name));
+                if let Some(blank) = &arm.blank {
+                    let places = arm.fields.iter().map(|field| format!("a{}", field.place));
+                    let places: Vec<String> = places.collect();
+                    let pattern = pattern(arm.form, &arm.fields, &places, true);
+                    out.line(&format!("let mut own = {blank};"));
+                    out.line(&format!(
+                        "if let tinker_pdf::{}::{}{pattern} = &mut own {{",
+                        ty.base, arm.name
+                    ));
+                    for (place, made) in places.iter().zip(&made) {
+                        out.line(&format!("*{place} = {made};"));
+                    }
+                    out.line("}");
+                    out.line("own");
+                } else {
+                    let pattern = pattern(arm.form, &arm.fields, &made, false);
+                    out.line(&format!("tinker_pdf::{}::{}{pattern}", ty.base, arm.name));
+                }
                 out.line("}");
             }
             out.line(&format!(

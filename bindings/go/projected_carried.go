@@ -7,6 +7,8 @@ package tinkerpdf
 */
 import "C"
 
+import "runtime"
+
 func ownDocument(ptr *C.TpdfDocument) *Document {
 	if ptr == nil {
 		return nil
@@ -20,6 +22,19 @@ func (v *Document) lent() *C.TpdfDocument {
 		return nil
 	}
 	return v.ptr
+}
+
+func readDocument(r *blockReader) *Document {
+	var out *C.TpdfDocument
+	r.object(func(value *C.TpdfValue, place C.uint32_t) C.enum_TpdfStatus {
+		return C.tpdf_document_take(value, place, &out)
+	})
+	return ownDocument(out)
+}
+
+func (v *Document) write(w *blockWriter) {
+	defer runtime.KeepAlive(v)
+	w.object(func(out **C.TpdfValue) C.enum_TpdfStatus { return C.tpdf_document_value(v.lent(), out) })
 }
 
 func ownBuilder(ptr *C.TpdfBuilder) *Builder {

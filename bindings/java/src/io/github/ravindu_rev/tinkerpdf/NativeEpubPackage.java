@@ -88,7 +88,7 @@ final class NativeEpubPackage {
             Native.lazy("tpdf_epub_ocf_parse_encryption", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_epub_ocf_resolve_reference =
-            Native.lazy("tpdf_epub_ocf_resolve_reference", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_epub_ocf_resolve_reference", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_core_media_type_content_document =
             Native.lazy("tpdf_core_media_type_content_document", Native.INT, Native.INT, Native.ADDRESS);
@@ -106,7 +106,7 @@ final class NativeEpubPackage {
             Native.lazy("tpdf_epub_package_package_cover_image", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_epub_package_package_creator =
-            Native.lazy("tpdf_epub_package_package_creator", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_epub_package_package_creator", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_epub_package_package_defects =
             Native.lazy("tpdf_epub_package_package_defects", Native.INT, Native.ADDRESS, Native.ADDRESS);
@@ -118,13 +118,13 @@ final class NativeEpubPackage {
             Native.lazy("tpdf_epub_package_package_items", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_epub_package_package_language =
-            Native.lazy("tpdf_epub_package_package_language", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_epub_package_package_language", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_epub_package_package_nav =
             Native.lazy("tpdf_epub_package_package_nav", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_epub_package_package_path =
-            Native.lazy("tpdf_epub_package_package_path", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_epub_package_package_path", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_epub_package_package_rendition_layout =
             Native.lazy("tpdf_epub_package_package_rendition_layout", Native.INT, Native.ADDRESS, Native.ADDRESS);
@@ -136,16 +136,16 @@ final class NativeEpubPackage {
             Native.lazy("tpdf_epub_package_package_spine", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_epub_package_package_title =
-            Native.lazy("tpdf_epub_package_package_title", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_epub_package_package_title", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_epub_package_package_toc =
-            Native.lazy("tpdf_epub_package_package_toc", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_epub_package_package_toc", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_epub_package_package_unimplemented =
             Native.lazy("tpdf_epub_package_package_unimplemented", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_epub_package_package_unique_identifier =
-            Native.lazy("tpdf_epub_package_package_unique_identifier", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_epub_package_package_unique_identifier", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_epub_package_package_version =
             Native.lazy("tpdf_epub_package_package_version", Native.INT, Native.ADDRESS, Native.ADDRESS);

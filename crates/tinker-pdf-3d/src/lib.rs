@@ -48,4 +48,6 @@ pub use scene::{
     TextureUse, Track, View, Warning, Weight, Weights, IDENTITY, MAX_INSTANCES,
 };
 pub use shown::{Placed, Placement, Shown};
-pub use texture::{Image, ImageDecoder};
+pub use texture::Image;
+#[doc(hidden)]
+pub use texture::ImageDecoder;

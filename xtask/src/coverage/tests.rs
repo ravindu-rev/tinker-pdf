@@ -42,6 +42,7 @@ fn facade_tree() -> Tree {
              }\n\
              pub fn sniff(bytes: &[u8]) -> bool { bytes.starts_with(b\"%PDF\") }\n\
              pub const MAX: usize = [1, 2][0];\n\
+             pub type Bytes = Vec<u8>;\n\
              #[cfg(test)]\n\
              mod tests { pub struct Hidden; }\n\
              #[doc(hidden)]\n\
@@ -109,8 +110,8 @@ fn facade_tree() -> Tree {
 /// their public inherent methods, re-exports followed through a private
 /// module, an alias, a glob and another crate's module, methods from a second
 /// file of the defining crate; one item reached by two paths under the
-/// shorter; and never a restricted, private, hidden or test item, a trait's
-/// method or a method in a test file. The variants and public fields come
+/// shorter; and never a restricted, private, hidden or test item, an alias of
+/// a type, a trait's method or a method in a test file. The variants and public fields come
 /// with their types, for the ledger to name.
 #[test]
 fn the_walk_finds_every_public_item_and_only_those() {

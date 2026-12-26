@@ -64,12 +64,20 @@ impl Section {
             }
         }
         let mut parts = axes.iter().chain([&centre]).flatten();
-        parts.all(|part| part.is_finite()).then_some(Section {
+        let is_whole = parts.all(|part| part.is_finite());
+        is_whole.then(|| Section::of(centre, axes))
+    }
+
+    /// The plane through `centre` that `axes` stand on, as [`Self::axes`] has
+    /// them, which nothing shows yet.
+    #[must_use]
+    pub fn of(centre: [f64; 3], axes: [[f64; 3]; 3]) -> Section {
+        Section {
             centre,
             axes,
             square: None,
             lines: None,
-        })
+        }
     }
 
     /// The plane before a camera, so far out of its place to the side that is cut

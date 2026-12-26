@@ -1,0 +1,15 @@
+479.0{"text/csv", 32, 11.0{2026, 3, 1, 8, 0, 0, 0}, 11.0{2026, 3, 1, 8, 30, 0, 0}, <16:83326e26fc7979da>}
+486.2
+478.0{<32:f0c0f76bdc6d56ee>, 486.1}
+["1 0 R is not a stream", 60.0{31.0{1, 0}}]
+477.0{"readings", "readings.csv", "The level at each hour", "text/csv", 11.0{2026, 3, 1, 8, 0, 0, 0}, 11.0{2026, 3, 1, 8, 30, 0, 0}, <32:f0c0f76bdc6d56ee>}
+31.0{32, 0}
+"levels.csv"
+31.0{33, 0}
+470.0
+["no file is attached as \x22remarks\x22", 4.2{"remarks"}]
+[470.0]
+["no file is attached as \x22readings\x22", 4.2{"readings"}]
+<4996:89f33ab818cee1d1>
+451.0{"t1\xc3\xa9", "t2\xc3\xa9", "t4\xc3\xa9", 31.0{7, 8}, -10}
+451.0{"t11\xc3\xa9", "t12\xc3\xa9", none, none, none}

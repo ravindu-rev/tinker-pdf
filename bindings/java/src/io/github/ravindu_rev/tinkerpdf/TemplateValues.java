@@ -47,8 +47,9 @@ public record TemplateValues(java.util.List<TemplateValue> values, java.util.Lis
     public String get(String name) {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeText.tpdf_template_values_get, call.value(this::write), call.text("name", name), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeText.tpdf_template_values_get, call.value(this::write), call.text("name", name), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 }

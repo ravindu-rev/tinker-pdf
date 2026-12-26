@@ -16,8 +16,9 @@ public final class PartName extends Live {
     public String asStr() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeXpsPackage.tpdf_part_name_as_str, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeXpsPackage.tpdf_part_name_as_str, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -28,8 +29,9 @@ public final class PartName extends Live {
     public String extension() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeXpsPackage.tpdf_part_name_extension, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeXpsPackage.tpdf_part_name_extension, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -40,8 +42,9 @@ public final class PartName extends Live {
     public String folded() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeXpsPackage.tpdf_part_name_folded, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeXpsPackage.tpdf_part_name_folded, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -82,8 +85,9 @@ public final class PartName extends Live {
     public String itemName() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeXpsPackage.tpdf_part_name_item_name, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeXpsPackage.tpdf_part_name_item_name, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 

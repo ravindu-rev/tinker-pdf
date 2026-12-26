@@ -2384,10 +2384,11 @@ const (
 // AsStr: A short stable identifier, for a warning name or a test.
 func (v CMapSection) AsStr() (answer string, err error) {
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_c_map_section_as_str(C.int(v), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_c_map_section_as_str(C.int(v), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // CMapWarningAsStr: A short stable identifier, for a debug dump or a test name.
@@ -2396,28 +2397,31 @@ func CMapWarningAsStr(v CMapWarning) (answer string, err error) {
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { w.value(v) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_c_map_warning_as_str(c_v, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_c_map_warning_as_str(c_v, &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // AsStr: A short stable identifier.
 func (v CalculatorToken) AsStr() (answer string, err error) {
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_calculator_token_as_str(C.int(v), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_calculator_token_as_str(C.int(v), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // AsStr: A short stable identifier.
 func (v MultipleMasterInstance) AsStr() (answer string, err error) {
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_multiple_master_instance_as_str(C.int(v), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_multiple_master_instance_as_str(C.int(v), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // SanitiseValueAll: All four.
@@ -2447,10 +2451,11 @@ func WarningKindAsStr(v WarningKind) (answer string, err error) {
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { w.value(v) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_warning_kind_as_str(c_v, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_warning_kind_as_str(c_v, &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // WarningKindIsARepair: Whether it says that a file was read otherwise than as it is written: its
@@ -2472,8 +2477,9 @@ func WarningKindIsARepair(v WarningKind) (answer bool, err error) {
 // that does not change when the prose does.
 func (v InflateWarning) AsStr() (answer string, err error) {
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_inflate_warning_as_str(C.int(v), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_inflate_warning_as_str(C.int(v), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }

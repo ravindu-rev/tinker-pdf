@@ -459,6 +459,20 @@ final class Native {
         return text;
     }
 
+    /**
+     * An engine-allocated text from an out slot and the slot of its length, copied and freed;
+     * null for null. A null byte may stand inside it.
+     */
+    static String takeText(MemorySegment slot, MemorySegment lengthSlot) {
+        MemorySegment pointer = slot.get(ADDRESS, 0);
+        if (isNull(pointer)) {
+            return null;
+        }
+        byte[] text = pointer.reinterpret(lengthSlot.get(LONG, 0)).toArray(BYTE);
+        call(tpdf_string_free, pointer);
+        return new String(text, StandardCharsets.UTF_8);
+    }
+
     /** Bytes the engine lends through a data slot and a length slot, copied; null for null. */
     static byte[] borrowed(MemorySegment dataSlot, MemorySegment lengthSlot) {
         MemorySegment pointer = dataSlot.get(ADDRESS, 0);

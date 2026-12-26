@@ -237,10 +237,11 @@ func (v Dom) Base() (answer *string, err error) {
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { v.write(w) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_dom_base(c_v, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_dom_base(c_v, &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // Body: The `<body>`, or the document element when there is none.
@@ -311,10 +312,11 @@ func (v Dom) Title() (answer *string, err error) {
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { v.write(w) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_dom_title(c_v, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_dom_title(c_v, &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // Viewport: §8.2.2.6's viewport dimensions, or `None`.
@@ -336,10 +338,11 @@ func (v EpubXhtmlNode) Attr(name string) (answer *string, err error) {
 	c_v := c.value(func(w *blockWriter) { v.write(w) })
 	c_name := c.text("name", name)
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_epub_xhtml_node_attr(c_v, c_name, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_epub_xhtml_node_attr(c_v, c_name, &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // IsFormula: Whether this element is a formula: MathML's one top-level element

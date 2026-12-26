@@ -74,15 +74,20 @@ pub unsafe extern "C" fn tpdf_epub_xhtml_node_default(
 ///
 /// As [`crate::projected`] says of every call in it.
 #[no_mangle]
-pub unsafe extern "C" fn tpdf_dom_base(dom: *const TpdfDom, out: *mut *mut c_char) -> TpdfStatus {
+pub unsafe extern "C" fn tpdf_dom_base(
+    dom: *const TpdfDom,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
         let dom: tinker_pdf::epub::xhtml::Dom =
             crossing::made(crossing::given(dom, "dom")?, "dom", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::epub::xhtml::Dom::base(&dom).map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -197,15 +202,20 @@ pub unsafe extern "C" fn tpdf_dom_has_formula(dom: *const TpdfDom, out: *mut c_i
 ///
 /// As [`crate::projected`] says of every call in it.
 #[no_mangle]
-pub unsafe extern "C" fn tpdf_dom_title(dom: *const TpdfDom, out: *mut *mut c_char) -> TpdfStatus {
+pub unsafe extern "C" fn tpdf_dom_title(
+    dom: *const TpdfDom,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
         let dom: tinker_pdf::epub::xhtml::Dom =
             crossing::made(crossing::given(dom, "dom")?, "dom", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::epub::xhtml::Dom::title(&dom).map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -243,6 +253,7 @@ pub unsafe extern "C" fn tpdf_epub_xhtml_node_attr(
     epub_xhtml_node: *const TpdfEpubXhtmlNode,
     name: *const c_char,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -254,8 +265,9 @@ pub unsafe extern "C" fn tpdf_epub_xhtml_node_attr(
         let name: &str = crossing::there(crossing::text(name, "name")?, "name")?.into();
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::epub::xhtml::Node::attr(&epub_xhtml_node, name).map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }

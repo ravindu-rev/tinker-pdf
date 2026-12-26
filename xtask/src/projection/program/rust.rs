@@ -61,6 +61,26 @@ impl Rust<'_> {
         }
     }
 
+    /// The same, where working it out makes a call: that is made first, by the
+    /// lines beside it, and stands in `own_of`. What another call is asked of
+    /// an object, it is asked before this one holds the object.
+    fn settled(&self, own: &str, expr: &Expr<'_>) -> (Vec<String>, String) {
+        let within = |of: &Expr<'_>, wrap: &dyn Fn(String) -> String| {
+            let (lines, of) = self.settled(own, of);
+            (lines, wrap(of))
+        };
+        match &expr.what {
+            _ if !makes_a_call(expr) => (Vec::new(), self.lent(expr)),
+            What::Field(of, field) => within(of, &|of| format!("field({of}, {})", field.place)),
+            What::Part(of, at) => within(of, &|of| format!("field({of}, {at})")),
+            What::Held(of) => within(of, &|of| format!("held({of})")),
+            _ => {
+                let line = format!("let {own}_of = {};", self.own(expr));
+                (vec![line], format!("&{own}_of"))
+            }
+        }
+    }
+
     /// An expression that is a `Node`.
     fn own(&self, expr: &Expr<'_>) -> String {
         match &expr.what {
@@ -120,7 +140,7 @@ impl Rust<'_> {
         let mut lines = Vec::new();
         let mut lent = Vec::new();
         let mut changed = Vec::new();
-        let mut kept = Vec::new();
+        let mut nodes = Vec::new();
         let mut take = |own: &str, how: Taken, made: (&str, &str), one: &Expr<'_>| {
             let (make, lend) = made;
             if let What::Function(_, answer) = &one.what {
@@ -134,13 +154,9 @@ impl Rust<'_> {
                 return;
             }
             if let Some((ty, optional)) = object(&one.is, self.plan) {
-                let one = self.lent(one);
-                let door = Door::of(how, ty.clone);
-                let (line, given) = held(own, ty, door, optional, &one);
-                let is_copy = door == Door::Cloned || door == Door::Lent && ty.clone;
-                if !is_copy {
-                    kept.push(line.clone());
-                }
+                let (before, one) = self.settled(own, one);
+                nodes.extend(before);
+                let (line, given) = held(own, ty, Door::of(how, ty.clone), optional, &one);
                 lines.push((own.to_string(), vec![line]));
                 lent.push(if optional {
                     lent_option(&given, lend)
@@ -150,7 +166,8 @@ impl Rust<'_> {
                 return;
             }
             let changes = if how == Taken::Changed { "mut " } else { "" };
-            let one = self.lent(one);
+            let (before, one) = self.settled(own, one);
+            nodes.extend(before);
             let line = format!("let {changes}{own}: {make} = made({one}, cx);");
             lines.push((own.to_string(), vec![line]));
             lent.push(lend.replace("{}", own));
@@ -170,12 +187,7 @@ impl Rust<'_> {
         }
         let (before, answer) = answered(call, &lent, &changed, "refused(error, cx)", "{}");
         let answer = shared(call, answer);
-        // What another is made of may ask the object the call holds or uses
-        // up, so that is taken last, but where the others are made by it.
-        let first = call.names.is_some() || !call.tables.is_empty();
-        let is_first = |line: &String| first || !kept.contains(line);
-        let (lines, last): (Vec<_>, Vec<_>) = arranged(call, lines).into_iter().partition(is_first);
-        let lines = [lines, last, before].concat();
+        let lines = [nodes, arranged(call, lines), before].concat();
         format!(
             "|cx| {{ {} Ok(Take::take({answer}, cx)) }}",
             lines.join(" ")
@@ -201,6 +213,21 @@ impl Rust<'_> {
             }
             _ => String::new(),
         }
+    }
+}
+
+/// Whether working an expression out makes a call.
+fn makes_a_call(expr: &Expr<'_>) -> bool {
+    match &expr.what {
+        What::Call(..) | What::Given(..) => true,
+        What::Some(of) | What::Held(of) | What::Field(of, _) | What::Part(of, _) => {
+            makes_a_call(of)
+        }
+        What::List(all) | What::Tuple(all) => all.iter().any(makes_a_call),
+        What::Struct(_, set, _) | What::Arm(_, _, set) => {
+            set.iter().any(|(_, one)| makes_a_call(one))
+        }
+        _ => false,
     }
 }
 

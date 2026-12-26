@@ -565,14 +565,16 @@ pub unsafe extern "C" fn tpdf_comic_info_is_empty(
 pub unsafe extern "C" fn tpdf_comic_info_number(
     comic_info: *const TpdfComicInfo,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let comic_info = crossing::held(comic_info, "comic_info")?;
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::ComicInfo::number(comic_info).map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -588,14 +590,16 @@ pub unsafe extern "C" fn tpdf_comic_info_number(
 pub unsafe extern "C" fn tpdf_comic_info_penciller(
     comic_info: *const TpdfComicInfo,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let comic_info = crossing::held(comic_info, "comic_info")?;
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::ComicInfo::penciller(comic_info).map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -611,14 +615,16 @@ pub unsafe extern "C" fn tpdf_comic_info_penciller(
 pub unsafe extern "C" fn tpdf_comic_info_series(
     comic_info: *const TpdfComicInfo,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let comic_info = crossing::held(comic_info, "comic_info")?;
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::ComicInfo::series(comic_info).map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -634,14 +640,16 @@ pub unsafe extern "C" fn tpdf_comic_info_series(
 pub unsafe extern "C" fn tpdf_comic_info_summary(
     comic_info: *const TpdfComicInfo,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let comic_info = crossing::held(comic_info, "comic_info")?;
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::ComicInfo::summary(comic_info).map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -657,14 +665,16 @@ pub unsafe extern "C" fn tpdf_comic_info_summary(
 pub unsafe extern "C" fn tpdf_comic_info_title(
     comic_info: *const TpdfComicInfo,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let comic_info = crossing::held(comic_info, "comic_info")?;
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::ComicInfo::title(comic_info).map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -680,14 +690,16 @@ pub unsafe extern "C" fn tpdf_comic_info_title(
 pub unsafe extern "C" fn tpdf_comic_info_writer(
     comic_info: *const TpdfComicInfo,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let comic_info = crossing::held(comic_info, "comic_info")?;
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::ComicInfo::writer(comic_info).map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -703,6 +715,7 @@ pub unsafe extern "C" fn tpdf_comic_info_writer(
 pub unsafe extern "C" fn tpdf_dialect_fixed_representation(
     dialect: c_int,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -710,8 +723,9 @@ pub unsafe extern "C" fn tpdf_dialect_fixed_representation(
         let dialect: tinker_pdf::Dialect = crossing::made(&dialect, "dialect", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::Dialect::fixed_representation(dialect).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -727,6 +741,7 @@ pub unsafe extern "C" fn tpdf_dialect_fixed_representation(
 pub unsafe extern "C" fn tpdf_dialect_namespace(
     dialect: c_int,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -734,8 +749,9 @@ pub unsafe extern "C" fn tpdf_dialect_namespace(
         let dialect: tinker_pdf::Dialect = crossing::made(&dialect, "dialect", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::Dialect::namespace(dialect).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -751,6 +767,7 @@ pub unsafe extern "C" fn tpdf_dialect_namespace(
 pub unsafe extern "C" fn tpdf_dialect_required_resource(
     dialect: c_int,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -758,8 +775,9 @@ pub unsafe extern "C" fn tpdf_dialect_required_resource(
         let dialect: tinker_pdf::Dialect = crossing::made(&dialect, "dialect", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::Dialect::required_resource(dialect).to_string()),
-        )?;
+        );
         Ok(())
     })
 }

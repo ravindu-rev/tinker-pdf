@@ -303,7 +303,7 @@ public sealed partial class Ocf : IDisposable
     public ulong? IndexOf(string item)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_ocf_index_of(call.Lend(Handle), Native.Utf8(item), out var has, out var answer));
+        Native.Check(Native.tpdf_ocf_index_of(call.Lend(Handle), Native.Text(item, nameof(item)), out var has, out var answer));
         return has == 0 ? null : answer;
     }
 
@@ -424,7 +424,7 @@ public static partial class ReservedCalls
     /// <summary>The reserved name an item is, or <c>None</c>.</summary>
     public static Reserved? FromItem(string item)
     {
-        Native.Check(Native.tpdf_reserved_from_item(Native.Utf8(item), out var has, out var answer));
+        Native.Check(Native.tpdf_reserved_from_item(Native.Text(item, nameof(item)), out var has, out var answer));
         return has == 0 ? null : (Reserved)answer;
     }
 }
@@ -510,7 +510,7 @@ public static partial class CoreMediaTypeCalls
     /// <summary>The core media type a manifest <c>media-type</c> names, or <c>None</c>.</summary>
     public static CoreMediaType? FromMediaType(string mediaType)
     {
-        Native.Check(Native.tpdf_core_media_type_from_media_type(Native.Utf8(mediaType), out var has, out var answer));
+        Native.Check(Native.tpdf_core_media_type_from_media_type(Native.Text(mediaType, nameof(mediaType)), out var has, out var answer));
         return has == 0 ? null : (CoreMediaType)answer;
     }
 }
@@ -587,8 +587,8 @@ public sealed partial class EpubPackagePackage : IDisposable
     public string? Creator()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_epub_package_package_creator(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_epub_package_package_creator(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 
     /// <summary>Everything §5.5.3.1 and §5.6.1 tolerated.</summary>
@@ -603,7 +603,7 @@ public sealed partial class EpubPackagePackage : IDisposable
     public EpubPackageItem? ItemById(string id)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_epub_package_package_item_by_id(call.Lend(Handle), Native.Utf8(id), out var answer));
+        Native.Check(Native.tpdf_epub_package_package_item_by_id(call.Lend(Handle), Native.Text(id, nameof(id)), out var answer));
         return answer == IntPtr.Zero ? null : Crossing.Take(answer, Codec.ReadEpubPackageItem);
     }
 
@@ -619,8 +619,8 @@ public sealed partial class EpubPackagePackage : IDisposable
     public string? Language()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_epub_package_package_language(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_epub_package_package_language(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 
     /// <summary>
@@ -641,8 +641,8 @@ public sealed partial class EpubPackagePackage : IDisposable
     public string Path()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_epub_package_package_path(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_epub_package_package_path(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>
@@ -679,16 +679,16 @@ public sealed partial class EpubPackagePackage : IDisposable
     public string? Title()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_epub_package_package_title(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_epub_package_package_title(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 
     /// <summary>The <c>toc</c> attribute of <c>&lt;spine&gt;</c>: the <c>id</c> of the NCX, for EPUB 2.</summary>
     public string? Toc()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_epub_package_package_toc(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_epub_package_package_toc(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 
     /// <summary>
@@ -706,8 +706,8 @@ public sealed partial class EpubPackagePackage : IDisposable
     public string? UniqueIdentifier()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_epub_package_package_unique_identifier(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_epub_package_package_unique_identifier(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 
     /// <summary>Which version the package document declared.</summary>
@@ -769,7 +769,7 @@ public static partial class PackageVersionCalls
     /// </summary>
     public static PackageVersion? FromAttribute(string value)
     {
-        Native.Check(Native.tpdf_package_version_from_attribute(Native.Utf8(value), out var has, out var answer));
+        Native.Check(Native.tpdf_package_version_from_attribute(Native.Text(value, nameof(value)), out var has, out var answer));
         return has == 0 ? null : (PackageVersion)answer;
     }
 }
@@ -802,7 +802,7 @@ public static partial class PropertyCalls
     /// <summary>The property a <c>properties</c> token names, or <c>None</c>.</summary>
     public static Property? FromToken(string token)
     {
-        Native.Check(Native.tpdf_property_from_token(Native.Utf8(token), out var has, out var answer));
+        Native.Check(Native.tpdf_property_from_token(Native.Text(token, nameof(token)), out var has, out var answer));
         return has == 0 ? null : (Property)answer;
     }
 }
@@ -828,7 +828,7 @@ public static partial class RenditionLayoutCalls
     /// <summary>The value one <c>&lt;itemref&gt;</c>'s <c>properties</c> token states, §8.2.2.</summary>
     public static RenditionLayout? FromItemrefProperty(string token)
     {
-        Native.Check(Native.tpdf_rendition_layout_from_itemref_property(Native.Utf8(token), out var has, out var answer));
+        Native.Check(Native.tpdf_rendition_layout_from_itemref_property(Native.Text(token, nameof(token)), out var has, out var answer));
         return has == 0 ? null : (RenditionLayout)answer;
     }
 
@@ -838,7 +838,7 @@ public static partial class RenditionLayoutCalls
     /// </summary>
     public static RenditionLayout? FromProperty(string value)
     {
-        Native.Check(Native.tpdf_rendition_layout_from_property(Native.Utf8(value), out var has, out var answer));
+        Native.Check(Native.tpdf_rendition_layout_from_property(Native.Text(value, nameof(value)), out var has, out var answer));
         return has == 0 ? null : (RenditionLayout)answer;
     }
 }
@@ -961,21 +961,21 @@ public static partial class EpubObfuscation
     /// <summary>Adobe's key: the sixteen bytes of the identifier's UUID.</summary>
     public static byte[] AdobeKey(string identifier)
     {
-        Native.Check(Native.tpdf_epub_obfuscation_adobe_key(Native.Utf8(identifier), out var answer));
+        Native.Check(Native.tpdf_epub_obfuscation_adobe_key(Native.Text(identifier, nameof(identifier)), out var answer));
         return Buffers.Take(answer);
     }
 
     /// <summary>Undoes one of the two obfuscations, in place.</summary>
     public static byte[] Deobfuscate(Obfuscation algorithm, string identifier, byte[] bytes)
     {
-        Native.Check(Native.tpdf_epub_obfuscation_deobfuscate((int)algorithm, Native.Utf8(identifier), Native.Pinned(bytes), (nuint)bytes.Length, out var answer));
+        Native.Check(Native.tpdf_epub_obfuscation_deobfuscate((int)algorithm, Native.Text(identifier, nameof(identifier)), Native.Pinned(bytes), (nuint)bytes.Length, out var answer));
         return Buffers.Take(answer);
     }
 
     /// <summary>§4.4.3's key: SHA-1 of the whitespace-stripped unique identifier.</summary>
     public static byte[] IdpfKey(string identifier)
     {
-        Native.Check(Native.tpdf_epub_obfuscation_idpf_key(Native.Utf8(identifier), out var answer));
+        Native.Check(Native.tpdf_epub_obfuscation_idpf_key(Native.Text(identifier, nameof(identifier)), out var answer));
         return Buffers.Take(answer);
     }
 }
@@ -1062,8 +1062,8 @@ public static partial class EpubOcf
     public static string ResolveReference(string referring, string reference, EpubLimits limits)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_epub_ocf_resolve_reference(Native.Utf8(referring), Native.Utf8(reference), call.Value(w => Codec.Write(w, limits)), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_epub_ocf_resolve_reference(Native.Text(referring, nameof(referring)), Native.Text(reference, nameof(reference)), call.Value(w => Codec.Write(w, limits)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -1080,7 +1080,7 @@ public static partial class EpubPackage
     public static EpubPackagePackage Parse(byte[] bytes, string path, EpubLimits limits)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_epub_package_parse(Native.Pinned(bytes), (nuint)bytes.Length, Native.Utf8(path), call.Value(w => Codec.Write(w, limits)), out var answer));
+        Native.Check(Native.tpdf_epub_package_parse(Native.Pinned(bytes), (nuint)bytes.Length, Native.Text(path, nameof(path)), call.Value(w => Codec.Write(w, limits)), out var answer));
         return global::TinkerPdf.EpubPackagePackage.Own(answer);
     }
 }
@@ -1405,7 +1405,7 @@ internal static partial class Native
     internal static extern int tpdf_epub_ocf_parse_encryption(byte[]? bytes, nuint bytesLen, IntPtr limits, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_epub_ocf_resolve_reference(byte[]? referring, byte[]? reference, IntPtr limits, out IntPtr @out);
+    internal static extern int tpdf_epub_ocf_resolve_reference(byte[]? referring, byte[]? reference, IntPtr limits, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_core_media_type_content_document(int coreMediaType, out int @out);
@@ -1423,7 +1423,7 @@ internal static partial class Native
     internal static extern int tpdf_epub_package_package_cover_image(IntPtr epubPackagePackage, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_epub_package_package_creator(IntPtr epubPackagePackage, out IntPtr @out);
+    internal static extern int tpdf_epub_package_package_creator(IntPtr epubPackagePackage, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_epub_package_package_defects(IntPtr epubPackagePackage, out IntPtr @out);
@@ -1435,13 +1435,13 @@ internal static partial class Native
     internal static extern int tpdf_epub_package_package_items(IntPtr epubPackagePackage, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_epub_package_package_language(IntPtr epubPackagePackage, out IntPtr @out);
+    internal static extern int tpdf_epub_package_package_language(IntPtr epubPackagePackage, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_epub_package_package_nav(IntPtr epubPackagePackage, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_epub_package_package_path(IntPtr epubPackagePackage, out IntPtr @out);
+    internal static extern int tpdf_epub_package_package_path(IntPtr epubPackagePackage, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_epub_package_package_rendition_layout(IntPtr epubPackagePackage, out int @out);
@@ -1453,16 +1453,16 @@ internal static partial class Native
     internal static extern int tpdf_epub_package_package_spine(IntPtr epubPackagePackage, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_epub_package_package_title(IntPtr epubPackagePackage, out IntPtr @out);
+    internal static extern int tpdf_epub_package_package_title(IntPtr epubPackagePackage, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_epub_package_package_toc(IntPtr epubPackagePackage, out IntPtr @out);
+    internal static extern int tpdf_epub_package_package_toc(IntPtr epubPackagePackage, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_epub_package_package_unimplemented(IntPtr epubPackagePackage, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_epub_package_package_unique_identifier(IntPtr epubPackagePackage, out IntPtr @out);
+    internal static extern int tpdf_epub_package_package_unique_identifier(IntPtr epubPackagePackage, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_epub_package_package_version(IntPtr epubPackagePackage, out int @out);

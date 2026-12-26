@@ -7,5 +7,5 @@ final class NativeEpubFaces {
     private NativeEpubFaces() {}
 
     static final Native.Function tpdf_face_defect_describe =
-            Native.lazy("tpdf_face_defect_describe", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_face_defect_describe", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 }

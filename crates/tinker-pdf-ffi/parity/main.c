@@ -151,11 +151,11 @@ TpdfValue *copy(const TpdfValue *value) {
   return own;
 }
 
-TpdfValue *string(char *text) {
+TpdfValue *string(char *text, size_t len) {
   if (text == NULL) {
     return tpdf_value_new_nothing();
   }
-  TpdfValue *own = tpdf_value_new_text(text, strlen(text));
+  TpdfValue *own = tpdf_value_new_text(text, len);
   tpdf_string_free(text);
   return own;
 }

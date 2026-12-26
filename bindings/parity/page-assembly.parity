@@ -1,0 +1,22 @@
+# Lists of pages, and what is done to the pages they name.
+let ranges = page_ranges::PageRanges::parse("1-3,last,2")
+show ranges.pages(9)
+show ranges.items(9)
+fails page_ranges::PageRanges::parse("1-,x")
+fails ranges.check(2)
+let doc = open(@testdata/outline-3level.pdf)
+let editor = edit(doc)
+show geometry::resize(editor, [0], geometry::Resize::to(geometry::PaperSize::A4))
+show geometry::set_boxes(editor, [0], PageBoundary::TrimBox, geometry::BoxExtent::Inside { boundary: PageBoundary::MediaBox, by: geometry::Insets::all(9) })
+show geometry::add_margins(editor, [0], geometry::Insets::all(18))
+fails geometry::scale(editor, [99], 2)
+show overlay::Overlay::over(overlay::PageMap::cycling(ranges)).lay(editor, open(@testdata/simple-text.pdf))
+show saved(editor)
+let sheets = impose::Grid::n_up(2, geometry::PaperSize::A4).sheets(doc, [0, 1])
+show sheets
+show saved(impose::impose(doc, sheets))
+let split = split::by_count(doc, 1)
+show split
+show split.pieces[0].save(doc, SaveOptions::default()).bytes
+show split.pieces[0].editor(doc).page_refs()
+rest

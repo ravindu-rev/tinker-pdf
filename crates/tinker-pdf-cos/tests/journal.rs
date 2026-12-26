@@ -960,6 +960,12 @@ fn on_the_document() -> Vec<Row> {
                 catalog.insert(key, value);
             })
         }),
+        row("set_catalog", |editor, _| {
+            let (key, value) = (editor.intern(b"Lang"), object(editor, "(fr)"));
+            let mut catalog = editor.catalog().expect("it has one");
+            catalog.insert(key, value);
+            editor.set_catalog(catalog)
+        }),
         row("add_validation_data", |editor, _| {
             let mut data = ValidationData::new();
             data.certificates = vec![vec![0x30, 0]];
@@ -1687,6 +1693,46 @@ fn an_operation_of_others_is_one_entry() {
     assert_eq!(names, ["rotate_page", "rotate_page"]);
 }
 
+/// **What is done between a begin and an end is the entry a closure's is**: its name, what
+/// it holds and what it is undone to; one within another is part of that, and one that is
+/// dropped has ended.
+#[test]
+fn an_operation_that_is_begun_and_ended_is_the_entry_a_closures_is() {
+    let entries = |turn: fn(&mut DocumentEditor)| {
+        let mut editor = DocumentEditor::new(opened(furnished));
+        editor.keep_journal();
+        turn(&mut editor);
+        rotate(&mut editor, 2);
+        let journal = editor.journal().expect("it is kept");
+        let names = std::iter::from_fn(|| editor.undo()).collect::<Vec<_>>();
+        (journal, names, State::of(&editor))
+    };
+    let (journal, names, start) = entries(|editor| {
+        editor.operation("turn both pages", |editor| {
+            rotate(editor, 0);
+            editor.operation("the other", |editor| rotate(editor, 1));
+        });
+    });
+    assert_eq!(names, ["rotate_page", "turn both pages"]);
+    let (begun, called, back) = entries(|editor| {
+        let both = editor.begin_operation("turn both pages");
+        rotate(editor, 0);
+        let other = editor.begin_operation("the other");
+        rotate(editor, 1);
+        assert_eq!(
+            (editor.undo(), editor.redo()),
+            (None, None),
+            "neither has ended"
+        );
+        other.end();
+        assert_eq!(editor.undo(), None, "it is part of what has not ended");
+        drop(both);
+    });
+    assert_eq!(begun, journal);
+    assert_eq!(called, names);
+    back.is(&start, "undone whole");
+}
+
 /// A checkpoint that is restored takes back the entries since it was taken, as a rollback
 /// leaves none; and one of a state the journal does not have is an operation like others.
 #[test]
@@ -1775,8 +1821,11 @@ fn a_journal_holds_no_more_than_it_may() {
 /// What takes the editor to change it and is no operation: the journal's own doors, among them
 /// the restoring of a checkpoint, which is an entry only where the journal has not the state
 /// it is of; what one pass leaves for the next; and what is only asked.
-const NO_OPERATION: [&str; 16] = [
+const NO_OPERATION: [&str; 19] = [
+    "begin_attempt",
+    "begin_operation",
     "count_work",
+    "end_attempt",
     "end_journal",
     "enter",
     "if_whole",

@@ -25,7 +25,7 @@ module TinkerPdf
     extern 'int tpdf_rar_archive_open(const uint8_t *bytes, size_t bytes_len, void *limits, void **out)'
     extern 'int tpdf_rar_archive_read(void *rar_archive, uint64_t index, void **out)'
     extern 'int tpdf_rar_archive_warnings(void *rar_archive, void **out)'
-    extern 'int tpdf_rar_entry_name(void *rar_entry, void **out)'
+    extern 'int tpdf_rar_entry_name(void *rar_entry, void **out, size_t *out_len)'
     extern 'int tpdf_rar_entry_size(void *rar_entry, uint64_t *out)'
     extern 'int tpdf_rar_entry_kind(void *rar_entry, int *out)'
     extern 'int tpdf_rar_entry_crc(void *rar_entry, int *has_out, uint32_t *out)'
@@ -38,7 +38,7 @@ module TinkerPdf
     extern 'int tpdf_seven_zip_archive_open(const uint8_t *bytes, size_t bytes_len, void *limits, void **out)'
     extern 'int tpdf_seven_zip_archive_read(void *seven_zip_archive, uint64_t index, void **out)'
     extern 'int tpdf_seven_zip_archive_warnings(void *seven_zip_archive, void **out)'
-    extern 'int tpdf_seven_zip_entry_name(void *seven_zip_entry, void **out)'
+    extern 'int tpdf_seven_zip_entry_name(void *seven_zip_entry, void **out, size_t *out_len)'
     extern 'int tpdf_seven_zip_entry_size(void *seven_zip_entry, uint64_t *out)'
     extern 'int tpdf_seven_zip_entry_kind(void *seven_zip_entry, int *out)'
     extern 'int tpdf_seven_zip_entry_crc(void *seven_zip_entry, int *has_out, uint32_t *out)'
@@ -739,7 +739,7 @@ module TinkerPdf
     # The stored path, `\` already turned into `/`.
     def name_value
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_rar_entry_name(call.lend(self, 368, 'rar_entry'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_rar_entry_name(call.lend(self, 368, 'rar_entry'), out, out_length) }
       end
     end
 
@@ -843,7 +843,7 @@ module TinkerPdf
     # The stored path, `\` already turned into `/`.
     def name_value
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_seven_zip_entry_name(call.lend(self, 375, 'seven_zip_entry'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_seven_zip_entry_name(call.lend(self, 375, 'seven_zip_entry'), out, out_length) }
       end
     end
 

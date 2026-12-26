@@ -27,8 +27,9 @@ public enum Trigger {
     public String nameValue() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeDocuments.tpdf_trigger_name, ordinal(), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeDocuments.tpdf_trigger_name, ordinal(), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 }

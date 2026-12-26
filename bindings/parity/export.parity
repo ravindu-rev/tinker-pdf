@@ -1,0 +1,10 @@
+# A document's text with its structure, as blocks, as Markdown and in chunks.
+let book = open(@testdata/formats/book.epub)
+let said = book.export(ExportOptions::default())
+show said.blocks
+let provenance = said.blocks[1].provenance()!
+show provenance.boxes()
+show said.markdown()
+let chunks = said.chunks(export::ChunkOptions { budget: 200 })
+show chunks.to_json()
+rest

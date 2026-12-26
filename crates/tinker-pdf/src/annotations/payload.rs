@@ -312,6 +312,119 @@ pub enum AnnotationPayload {
 }
 
 impl AnnotationPayload {
+    /// What an annotation of `kind` says of its own before anything is stated:
+    /// each entry at its table's default, and [`AnnotationPayload::None`] for a
+    /// kind that has none. Its entries are then to be set, as those of one a
+    /// constructor of [`crate::Annotation`] made are.
+    #[must_use]
+    pub fn of(kind: &AnnotationKind) -> AnnotationPayload {
+        use AnnotationKind as Kind;
+        let none = || "None".to_string();
+        match kind {
+            Kind::Text => AnnotationPayload::Text {
+                open: false,
+                icon: "Note".into(),
+                state: None,
+                state_model: None,
+            },
+            Kind::Link => AnnotationPayload::Link {
+                highlight: "I".into(),
+                quads: Vec::new(),
+            },
+            Kind::FreeText => AnnotationPayload::FreeText {
+                default_appearance: None,
+                quadding: 0,
+                default_style: None,
+                callout: Vec::new(),
+                border_effect: None,
+                rect_differences: None,
+                line_ending: none(),
+            },
+            Kind::Line => AnnotationPayload::Line {
+                line: None,
+                endings: (none(), none()),
+                interior_colour: None,
+                leader_length: 0.0,
+                leader_extension: 0.0,
+                leader_offset: 0.0,
+                caption: false,
+                caption_position: "Inline".into(),
+                caption_offset: Some((0.0, 0.0)),
+            },
+            Kind::Square | Kind::Circle => AnnotationPayload::Shape {
+                interior_colour: None,
+                border_effect: None,
+                rect_differences: None,
+            },
+            Kind::Polygon | Kind::PolyLine => AnnotationPayload::Polygon {
+                vertices: Vec::new(),
+                path: Vec::new(),
+                endings: (none(), none()),
+                interior_colour: None,
+                border_effect: None,
+            },
+            Kind::Highlight | Kind::Underline | Kind::Squiggly | Kind::StrikeOut => {
+                AnnotationPayload::TextMarkup { quads: Vec::new() }
+            }
+            Kind::Caret => AnnotationPayload::Caret {
+                rect_differences: None,
+                symbol: none(),
+            },
+            Kind::Stamp => AnnotationPayload::Stamp {
+                icon: "Draft".into(),
+            },
+            Kind::Ink => AnnotationPayload::Ink {
+                strokes: Vec::new(),
+                path: Vec::new(),
+            },
+            Kind::Popup => AnnotationPayload::Popup { open: false },
+            Kind::FileAttachment => AnnotationPayload::FileAttachment {
+                file: None,
+                icon: "PushPin".into(),
+            },
+            Kind::Sound => AnnotationPayload::Sound {
+                sound: None,
+                icon: "Speaker".into(),
+            },
+            Kind::Movie => AnnotationPayload::Movie {
+                title: None,
+                movie: None,
+                file: None,
+            },
+            Kind::Screen => AnnotationPayload::Screen {
+                title: None,
+                has_action: false,
+            },
+            Kind::Widget => AnnotationPayload::Widget {
+                highlight: "I".into(),
+                has_characteristics: false,
+                has_action: false,
+            },
+            Kind::PrinterMark => AnnotationPayload::PrinterMark { name: None },
+            Kind::TrapNet => AnnotationPayload::TrapNet {
+                last_modified: None,
+                has_version: false,
+            },
+            Kind::Watermark => AnnotationPayload::Watermark { fixed_print: false },
+            Kind::Redact => AnnotationPayload::Redact {
+                quads: Vec::new(),
+                interior_colour: None,
+                overlay: None,
+                overlay_text: None,
+                repeat: false,
+                default_appearance: None,
+                quadding: 0,
+            },
+            Kind::ThreeD => AnnotationPayload::ThreeD { artwork: None },
+            Kind::Projection => AnnotationPayload::Projection,
+            Kind::RichMedia => AnnotationPayload::RichMedia {
+                content: None,
+                settings: None,
+            },
+            Kind::Other(_) | Kind::Unnamed | Kind::Unreadable => AnnotationPayload::None,
+        }
+    }
+
     /// Which 12.5.6 family this is, as the clause names it — the key the
     /// census counts by.
     #[must_use]

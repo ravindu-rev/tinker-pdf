@@ -431,4 +431,623 @@ abstract class EditorCalls extends Held {
             return call.take(out, ToUnicodeAdded::read);
         }
     }
+
+    /**
+     * Adds a layer: an optional content group named <code>name</code>, listed after the
+     * ones the document has, shown by its default configuration or hidden as
+     * <code>visible</code> says. Returns the group, which is what the <code>/OC</code> of a form,
+     * an image or an annotation names (8.11.3.3), as
+     * <code>DocumentEditor::set_layer_of</code> has it.
+     */
+    public ObjRef addLayer(String name, boolean visible, LayerUsage usage) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeLayers.tpdf_editor_add_layer, call.lend(this), call.text("name", name), Native.flag(visible), call.value(usage::write), out);
+            return call.take(out, ObjRef::read);
+        }
+    }
+
+    /**
+     * Adds another way that the document's layers may be shown than the one it opens in, after
+     * those it has in <code>/Configs</code> (8.11.4.3), and returns its index among them, which is what a
+     * render chooses it by.
+     */
+    public Long addLayerConfiguration(EditorLayerConfiguration configuration) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment has = call.out(Native.INT);
+            java.lang.foreign.MemorySegment out = call.out(Native.LONG);
+            Native.check(NativeLayers.tpdf_editor_add_layer_configuration, call.lend(this), call.value(configuration::write), has, out);
+            return has.get(Native.INT, 0) == 0 ? null : (Long) (out.get(Native.LONG, 0));
+        }
+    }
+
+    /**
+     * Adds content that several of the document's layers decide about: an optional content
+     * membership dictionary (8.11.2.2). The object returned is what the <code>/OC</code> of a form, an
+     * image or an annotation names, as it does a layer.
+     */
+    public ObjRef addLayerMembership(EditorLayerMembership membership) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeLayers.tpdf_editor_add_layer_membership, call.lend(this), call.value(membership::write), out);
+            return call.takeOptional(out, ObjRef::read);
+        }
+    }
+
+    /**
+     * Adds a named destination: <code>name</code> resolves to the page at zero-based
+     * <code>page</code> in this editor's page order, positioned as <code>view</code> says.
+     */
+    public boolean addNamedDestination(byte[] name, long page, DestKind view) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeLayers.tpdf_editor_add_named_destination, call.lend(this), call.bytes(name), Crossing.length(name), (int) Crossing.unsigned("page", page, 0xFFFFFFFFL), call.value(view::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Has the document open in the configuration at <code>index</code> of those beside the one it opens in
+     * now, which takes its place among them.
+     */
+    public boolean chooseLayerConfiguration(long index) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeLayers.tpdf_editor_choose_layer_configuration, call.lend(this), index, out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Whether <code>object</code> is what the <code>/OC</code> of an annotation, an image or a form may name, and
+     * content by a name of its own (8.11.3): a group that the document lists as one of its
+     * layers, or a membership dictionary, by which several of them decide
+     * (<code>DocumentEditor::add_layer_membership</code>). A document that lists no layers has neither.
+     */
+    public boolean isLayer(ObjRef object) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeLayers.tpdf_editor_is_layer, call.lend(this), call.value(object::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Takes the layer whose group is <code>group</code> out of the document's layers and
+     * out of every configuration it has. A document whose last layer it was
+     * has no <code>/OCProperties</code> any more.
+     */
+    public boolean removeLayer(ObjRef group) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeLayers.tpdf_editor_remove_layer, call.lend(this), call.value(group::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Takes the configuration at <code>index</code> of those beside the one the document opens in out of
+     * it (<code>/Configs</code>, 8.11.4.3), with the objects that nothing else names. The ones after it
+     * are at one less from then on.
+     */
+    public boolean removeLayerConfiguration(long index) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeLayers.tpdf_editor_remove_layer_configuration, call.lend(this), index, out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Keeps a reader's user from turning <code>group</code> on or off in a configuration, or lets them
+     * again (<code>/Locked</code>, 8.11.4.3): <code>None</code> is the configuration that the document opens in, and
+     * <code>Some</code> that of the others at this index, each of which says it for itself.
+     */
+    public boolean setLayerLocked(Long configuration, ObjRef group, boolean locked) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeLayers.tpdf_editor_set_layer_locked, call.lend(this), Native.flag(configuration != null), (configuration == null ? 0L : configuration), call.value(group::write), Native.flag(locked), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Puts an annotation, an image or a form in <code>layer</code>, or takes it out of the layer it is in
+     * where that is <code>None</code> (<code>/OC</code>, 8.11.3.3). It is drawn where the layer is shown, and an
+     * annotation where its flags let it be drawn as well.
+     */
+    public boolean setLayerOf(ObjRef object, ObjRef layer) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeLayers.tpdf_editor_set_layer_of, call.lend(this), call.value(object::write), call.optional(layer, v -> v::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Sets the order that a configuration lists the document's layers in (<code>/Order</code>, 8.11.4.3):
+     * layers under one another, and texts that are none over what stands under them. <code>None</code> is
+     * the configuration that the document opens in, and <code>Some</code> that of the others at this index.
+     */
+    public boolean setLayerOrder(Long configuration, java.util.List<EditorLayerEntry> order) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeLayers.tpdf_editor_set_layer_order, call.lend(this), Native.flag(configuration != null), (configuration == null ? 0L : configuration), call.optional(order, v -> w -> { w.list(v, (x1, v1) -> w.value(v1)); }), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Shows or hides the optional content group at <code>group</code> in the
+     * document's **default configuration** — the catalog's <code>/OCProperties</code>
+     * /D<code>, which is what a reader applies when it opens the file (8.11.4.3).</code>
+     */
+    public boolean setLayerVisible(ObjRef group, boolean visible) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeLayers.tpdf_editor_set_layer_visible, call.lend(this), call.value(group::write), Native.flag(visible), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Shows or hides the layer <code>group</code> in a configuration as
+     * <code>DocumentEditor::set_layer_visible</code> does in the one that the document opens in, which is
+     * <code>None</code> here; <code>Some</code> is that of the others at this index (<code>/Configs</code>, 8.11.4.3).
+     */
+    public boolean setLayerVisibleIn(Long configuration, ObjRef group, boolean visible) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeLayers.tpdf_editor_set_layer_visible_in, call.lend(this), Native.flag(configuration != null), (configuration == null ? 0L : configuration), call.value(group::write), Native.flag(visible), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Sets the collections of layers of which one at most is on at a time in a configuration
+     * (<code>/RBGroups</code>, 8.11.4.3): <code>None</code> is the one that the document opens in, and <code>Some</code> that of
+     * the others at this index. A reader that turns one on turns the others of it off, and so
+     * does <code>DocumentEditor::set_layer_visible</code>. A layer may be in several.
+     */
+    public boolean setRadioLayers(Long configuration, java.util.List<java.util.List<ObjRef>> radioGroups) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeLayers.tpdf_editor_set_radio_layers, call.lend(this), Native.flag(configuration != null), (configuration == null ? 0L : configuration), call.optional(radioGroups, v -> w -> { w.list(v, (x1, v1) -> w.list(v1, (x2, v2) -> w.value(v2))); }), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Puts <code>object</code> into <code>category</code> of <code>resources</code>, a resource dictionary its
+     * caller goes on to write, under a name the category does not use, and
+     * returns the name: what <code>DocumentEditor::add_resource</code> does to a page's,
+     * for a caller that decides several things before it writes any of them.
+     */
+    public Tuple2<byte[], Dict> nameResource(Dict resources, byte[] category, byte[] prefix, PdfObject object) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativePageObjects.tpdf_editor_name_resource, call.lend(this), call.value(resources::write), call.bytes(category), Crossing.length(category), call.bytes(prefix), Crossing.length(prefix), call.value(object::write), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(r.option(BlockReader::data), Dict.read(r))));
+        }
+    }
+
+    /**
+     * The streams <code>page</code>'s <code>/Contents</code> names, in order, as this editor has the
+     * page: one stream or an array of them, either behind a reference
+     * (<code>pages::contents</code>, whose rule this is).
+     */
+    public java.util.List<ObjRef> pageContents(ObjRef page) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativePageObjects.tpdf_editor_page_contents, call.lend(this), call.value(page::write), out);
+            return call.take(out, r -> r.list(ObjRef::read));
+        }
+    }
+
+    /**
+     * The <code>/Resources</code> the page <code>page</code> draws with, as this editor has it: its
+     * own, or the nearest ancestor's (7.7.3.4). A copy, whichever it is of.
+     */
+    public Dict pageResources(ObjRef page) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativePageObjects.tpdf_editor_page_resources, call.lend(this), call.value(page::write), out);
+            return call.takeOptional(out, Dict::read);
+        }
+    }
+
+    /**
+     * Which state this editor is in: 0 until something is changed, and from
+     * then on a number no other state of this editor or of any other has had.
+     */
+    public long revision() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.LONG);
+            Native.check(NativePageObjects.tpdf_editor_revision, call.lend(this), out);
+            return out.get(Native.LONG, 0);
+        }
+    }
+
+    /**
+     * The object number <code>DocumentEditor::allocate</code> hands out next, and leaves
+     * to hand out: for naming an object in what is worked out before anything
+     * is changed. The ones after it are the numbers after this.
+     */
+    public ObjRef upcoming() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativePageObjects.tpdf_editor_upcoming, call.lend(this), out);
+            return call.take(out, ObjRef::read);
+        }
+    }
+
+    /**
+     * The file that is filed under <code>name</code>, as this editor has it: what
+     * <code>DocumentEditor::attach_file</code> was handed or the document came with, to look at, or
+     * to change and hand to <code>DocumentEditor::replace_attached_file</code>.
+     */
+    public EmbeddedFile attachedFile(String name) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAttachments.tpdf_editor_attached_file, call.lend(this), call.text("name", name), out);
+            return call.take(out, EmbeddedFile::read);
+        }
+    }
+
+    /**
+     * Takes the file that is filed under <code>name</code> out of the document's files: every entry
+     * of that name in the <code>/Names /EmbeddedFiles</code> tree, and its file specification in the
+     * catalog's <code>/AF</code>, by which it is the document's too (14.13). What only the
+     * specification had is deleted with it, its stream above all.
+     */
+    public Detached detachFile(String name) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAttachments.tpdf_editor_detach_file, call.lend(this), call.text("name", name), out);
+            return Detached.values()[out.get(Native.INT, 0)];
+        }
+    }
+
+    /**
+     * Takes each of the files that are filed under <code>names</code> out of the document's as
+     * <code>DocumentEditor::detach_file</code> does, the document and its tree being read once
+     * however many they are. Returns what became of each, in the order of the names.
+     */
+    public java.util.List<Detached> detachFiles(java.util.List<String> names) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAttachments.tpdf_editor_detach_files, call.lend(this), call.value(w -> { w.list(names, (x0, v0) -> w.text(v0)); }), out);
+            return call.take(out, r -> r.list(x0 -> r.arm(470, Detached.values())));
+        }
+    }
+
+    /**
+     * Embeds a file that is not to be one of the document's own: writes the stream that
+     * <code>DocumentEditor::attach_file</code> does, and files it nowhere. It is for a file
+     * specification of the caller's, above all a file-attachment annotation's <code>/FS</code>
+     * (12.5.6.15). <code>EmbeddedFile::name</code>, which the document's own are filed by, is not
+     * read, nor is what a specification says of the file: its name and its description.
+     */
+    public ObjRef embedFile(EmbeddedFile file) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAttachments.tpdf_editor_embed_file, call.lend(this), call.value(file::write), out);
+            return call.take(out, ObjRef::read);
+        }
+    }
+
+    /** Replaces the file that is filed under <code>file.name</code> by <code>file</code>. */
+    public ObjRef replaceAttachedFile(EmbeddedFile file) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAttachments.tpdf_editor_replace_attached_file, call.lend(this), call.value(file::write), out);
+            return call.take(out, ObjRef::read);
+        }
+    }
+
+    /**
+     * Moves the file that is filed under <code>file</code> into the folder of the number <code>folder</code>, or
+     * with <code>None</code> into the one that everything is in. Returns the name it is filed under
+     * now, which says where it is (<code>PortfolioFolder::file_name</code>).
+     */
+    public String movePortfolioFile(String file, Long folder) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeSettings.tpdf_editor_move_portfolio_file, call.lend(this), call.text("file", file), Native.flag(folder != null), (int) Crossing.unsigned("folder", (folder == null ? 0L : folder), 0xFFFFFFFFL), out, outLength);
+            return Native.takeText(out, outLength);
+        }
+    }
+
+    /**
+     * The page templates of the document as this editor has it, as
+     * <code>crate::templates::page_templates</code> lists a document's.
+     */
+    public java.util.List<PageTemplate> pageTemplates() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSettings.tpdf_editor_page_templates, call.lend(this), out);
+            return call.take(out, r -> r.list(PageTemplate::read));
+        }
+    }
+
+    /**
+     * Takes the thumbnails off the pages <code>pages</code> (12.3.4), and out of the document
+     * each that nothing else has. Returns how many pages had one.
+     */
+    public long removePageThumbnails(java.util.List<Long> pages) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.LONG);
+            Native.check(NativeSettings.tpdf_editor_remove_page_thumbnails, call.lend(this), call.value(w -> { w.list(pages, (x0, v0) -> w.small(v0)); }), out);
+            return out.get(Native.LONG, 0);
+        }
+    }
+
+    /**
+     * Has the document's article threads (12.4.3) be <code>threads</code>, in their order, in
+     * the place of those it has: <code>/Threads</code> in the catalog, and the <code>/B</code> of each
+     * page, which lists the beads on it thread by thread and in a thread's order
+     * ("natural reading order", Table 30). An empty slice takes both out.
+     */
+    public void setArticleThreads(java.util.List<ArticleThread> threads) {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeSettings.tpdf_editor_set_article_threads, call.lend(this), call.value(w -> { w.list(threads, (x0, v0) -> w.value(v0)); }));
+        }
+    }
+
+    /**
+     * Sets the language the document states for its content, the catalog's
+     * <code>/Lang</code> (14.9.2): a language tag, or an empty text to state that it is not
+     * known. <code>None</code> has it state none.
+     */
+    public boolean setLanguage(String language) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeSettings.tpdf_editor_set_language, call.lend(this), call.text("language", language), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Sets what the document says of its tags, the catalog's <code>/MarkInfo</code>
+     * (14.7.1), as <code>info</code> states it: a <code>Some</code> is written and a <code>None</code> is not
+     * there. A key <code>MarkInfo</code> does not have is kept as it was.
+     */
+    public boolean setMarkInfo(MarkInfo info) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeSettings.tpdf_editor_set_mark_info, call.lend(this), call.value(info::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Sets how many seconds a page stays on the screen in a presentation before the
+     * next one comes unasked, its <code>/Dur</code> (12.4.4), or with <code>None</code> that it stays
+     * until it is left.
+     */
+    public boolean setPageDuration(long index, Double seconds) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeSettings.tpdf_editor_set_page_duration, call.lend(this), (int) Crossing.unsigned("index", index, 0xFFFFFFFFL), Native.flag(seconds != null), (seconds == null ? 0.0 : seconds), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Sets how the document's pages are arranged when it opens, the catalog's
+     * <code>/PageLayout</code> (7.7.2). <code>None</code> has it state nothing, which is
+     * <code>PageArrangement::SinglePage</code> to a viewer.
+     */
+    public boolean setPageLayout(PageArrangement arrangement) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeSettings.tpdf_editor_set_page_layout, call.lend(this), Native.flag(arrangement != null), (arrangement == null ? 0 : arrangement.ordinal()), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Sets the panel the document opens with, the catalog's <code>/PageMode</code> (7.7.2).
+     * <code>None</code> has it state none, which is <code>PageMode::UseNone</code> to a viewer.
+     */
+    public boolean setPageMode(PageMode mode) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeSettings.tpdf_editor_set_page_mode, call.lend(this), Native.flag(mode != null), (mode == null ? 0 : mode.ordinal()), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Has <code>image</code> be the thumbnail of page <code>index</code>, its picture in small
+     * (12.3.4), and returns the image it is written as. One the page has goes,
+     * and out of the document where nothing else has it.
+     */
+    public ObjRef setPageThumbnail(long index, ImageData image) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSettings.tpdf_editor_set_page_thumbnail, call.lend(this), (int) Crossing.unsigned("index", index, 0xFFFFFFFFL), call.value(image::write), out);
+            return call.takeOptional(out, ObjRef::read);
+        }
+    }
+
+    /**
+     * Sets how a page comes to the screen in a presentation, its <code>/Trans</code>
+     * (12.4.4), or with <code>None</code> takes out what it says of that. A transition it had
+     * is replaced whole.
+     */
+    public boolean setPageTransition(long index, PageTransition transition) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeSettings.tpdf_editor_set_page_transition, call.lend(this), (int) Crossing.unsigned("index", index, 0xFFFFFFFFL), call.optional(transition, v -> v::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Makes the document the portfolio that <code>portfolio</code> says (12.3.5), whether or not it
+     * is one already. With <code>None</code> it is none any longer: its files stay attached, each
+     * under the name it has.
+     */
+    public void setPortfolio(Portfolio portfolio) {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeSettings.tpdf_editor_set_portfolio, call.lend(this), call.optional(portfolio, v -> v::write));
+        }
+    }
+
+    /**
+     * Says what the portfolio lists of the file that is filed under <code>file</code>, in the place of
+     * what it says now (7.11.6): <code>details</code>, each under a field of the portfolio's and of
+     * that field's kind. One that the file has already is kept as it is stated.
+     */
+    public void setPortfolioDetails(String file, java.util.List<PortfolioDetail> details) {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeSettings.tpdf_editor_set_portfolio_details, call.lend(this), call.text("file", file), call.value(w -> { w.list(details, (x0, v0) -> w.value(v0)); }));
+        }
+    }
+
+    /**
+     * Makes a page of the template that is called <code>name</code>, and puts it before the page at
+     * <code>index</code>, or after the last.
+     */
+    public SpawnedPage spawnPage(byte[] name, long index) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSettings.tpdf_editor_spawn_page, call.lend(this), call.bytes(name), Crossing.length(name), (int) Crossing.unsigned("index", index, 0xFFFFFFFFL), out);
+            return call.take(out, SpawnedPage::read);
+        }
+    }
+
+    /**
+     * Begins an edit, one operation or several, over a document of which something may not
+     * have arrived, until <code>DocumentEditor::end_attempt</code> says whether all it read had:
+     * <code>DocumentEditor::if_arrived</code>, for a caller whose edit is not shaped like a closure.
+     */
+    public OpenAttempt beginAttempt() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeJournal.tpdf_editor_begin_attempt, call.lend(this), out);
+            return OpenAttempt.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * Begins one operation, whose entry in the journal is called <code>name</code>, which lasts until
+     * what this returns is ended or dropped: <code>DocumentEditor::operation</code>, for a caller
+     * whose operation is not shaped like a closure.
+     */
+    public OpenOperation beginOperation(String name) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeJournal.tpdf_editor_begin_operation, call.lend(this), call.text("name", name), out);
+            return OpenOperation.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * Ends an edit that <code>DocumentEditor::begin_attempt</code> of this editor began: keeps it,
+     * or, where it read something that had not arrived, puts the editor back to its state
+     * before.
+     */
+    public void endAttempt(OpenAttempt attempt) {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeJournal.tpdf_editor_end_attempt, call.lend(this), call.lend(attempt));
+        }
+    }
+
+    /**
+     * Ends the journal this editor keeps, and lets go of what is in it. The document stays
+     * as it stands.
+     */
+    public void endJournal() {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeJournal.tpdf_editor_end_journal, call.lend(this));
+        }
+    }
+
+    /**
+     * What is in the journal this editor keeps: the operations that stand and those that
+     * are undone, each by its name and with the objects it touched. <code>None</code> where it keeps
+     * none (<code>DocumentEditor::keep_journal</code>).
+     */
+    public Journal journal() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeJournal.tpdf_editor_journal, call.lend(this), out);
+            return call.takeOptional(out, Journal::read);
+        }
+    }
+
+    /**
+     * Keeps a journal from now on: every operation that changes this editor is an entry
+     * of it, which <code>DocumentEditor::undo</code> undoes and <code>DocumentEditor::redo</code> does
+     * again. An editor that keeps one already goes on with that.
+     */
+    public void keepJournal() {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeJournal.tpdf_editor_keep_journal, call.lend(this));
+        }
+    }
+
+    /**
+     * Has the journal this editor keeps hold <code>most</code> bytes at most, and lets go of what is
+     * more than that, the oldest first.
+     */
+    public void limitJournal(long most) {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeJournal.tpdf_editor_limit_journal, call.lend(this), most);
+        }
+    }
+
+    /**
+     * Does again the last operation that was undone, and returns its name. A save then
+     * writes what it wrote after it, byte for byte.
+     */
+    public String redo() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeJournal.tpdf_editor_redo, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
+        }
+    }
+
+    /**
+     * The editor whose journal <code>journal</code> is, over <code>document</code>, the bytes it was written for:
+     * it stands where that stood, and undoes and does again what that would have.
+     */
+    public static Editor resume(CosDocument document, byte[] journal) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeJournal.tpdf_editor_resume, call.lend(document), call.bytes(journal), Crossing.length(journal), out);
+            return Editor.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * The journal this editor keeps as a file, to be kept beside <code>file</code>: where the editor
+     * stands, and all it can undo and do again. <code>DocumentEditor::resume</code> goes on from
+     * it, once <code>file</code> is opened again.
+     */
+    public byte[] saveJournal(byte[] file) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeJournal.tpdf_editor_save_journal, call.lend(this), call.bytes(file), Crossing.length(file), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * Undoes the last operation in the journal that stands, and returns its name. A save
+     * then writes what it wrote before it, byte for byte.
+     */
+    public String undo() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeJournal.tpdf_editor_undo, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
+        }
+    }
 }

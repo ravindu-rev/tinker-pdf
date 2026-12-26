@@ -255,7 +255,8 @@ pub unsafe extern "C" fn tpdf_value_show(
             Some(value) => show::show(&value.0),
             None => show::show(&Node::Nothing),
         };
-        unsafe { hand_text(out, Some(text)) }
+        unsafe { hand_text(out, ptr::null_mut(), Some(text)) };
+        Ok(())
     })
 }
 

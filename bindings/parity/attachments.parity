@@ -1,0 +1,20 @@
+# The files a document carries: read, checked, replaced, added and taken off.
+let doc = open(@testdata/annotations.pdf)
+let held = ObjRef { num: 27, gen: 0 }
+let info = doc.embedded_file_info(held)!
+show info
+show info.check(b"other bytes")
+show doc.embedded_file_data(held)
+fails doc.embedded_file_data(ObjRef { num: 1, gen: 0 })
+let editor = edit(doc)
+let file = editor.attached_file("readings")
+show file
+show editor.replace_attached_file(EmbeddedFile { name: "readings", filename: "levels.csv", mime_type: "text/csv", data: b"0,1", .. })
+show editor.attached_file("readings").filename
+show editor.embed_file(EmbeddedFile { name: "", filename: "note.txt", data: b"a note", .. })
+show editor.detach_file("remarks")
+fails editor.detach_file("remarks")
+show editor.detach_files(["readings"])
+fails editor.attached_file("readings")
+show saved(editor)
+rest

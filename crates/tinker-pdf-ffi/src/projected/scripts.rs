@@ -201,6 +201,7 @@ pub unsafe extern "C" fn tpdf_script_is_oversize(
 pub unsafe extern "C" fn tpdf_script_source(
     script: *const TpdfScript,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -208,8 +209,9 @@ pub unsafe extern "C" fn tpdf_script_source(
             crossing::made(crossing::given(script, "script")?, "script", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::Script::source(&script).map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -593,6 +595,7 @@ pub unsafe extern "C" fn tpdf_script_scope_names(
 pub unsafe extern "C" fn tpdf_script_summary_describe(
     script_summary: *const TpdfScriptSummary,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -603,8 +606,9 @@ pub unsafe extern "C" fn tpdf_script_summary_describe(
         )?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::ScriptSummary::describe(&script_summary).to_string()),
-        )?;
+        );
         Ok(())
     })
 }

@@ -446,7 +446,7 @@ impl<'a> Reader<'a> {
             }
             all.push(match word.as_str() {
                 "let" => {
-                    let name = self.word()?;
+                    let name = self.new_name()?;
                     self.want("=")?;
                     let expr = self.expr(None)?;
                     self.known.insert(name.clone(), expr.is.clone());
@@ -463,7 +463,7 @@ impl<'a> Reader<'a> {
                     }
                 }
                 "each" | "with" => {
-                    let name = self.word()?;
+                    let name = self.new_name()?;
                     if word == "each" {
                         if self.word()? != "in" {
                             return Err("`in` belongs after what each entry is called".to_string());
@@ -477,12 +477,10 @@ impl<'a> Reader<'a> {
                         (is, _) => return Err(format!("`{word}` takes no {is:?}")),
                     };
                     self.want("{")?;
-                    let before = self.known.insert(name.clone(), inner);
+                    let before = self.known.clone();
+                    self.known.insert(name.clone(), inner);
                     let inside = self.statements(true)?;
-                    match before {
-                        Some(before) => self.known.insert(name.clone(), before),
-                        None => self.known.remove(&name),
-                    };
+                    self.known = before;
                     if word == "each" {
                         Statement::Each(name, expr, inside)
                     } else {
@@ -493,6 +491,25 @@ impl<'a> Reader<'a> {
             });
             self.ends()?;
         }
+    }
+
+    /// A name for something new. C# and Java have no two of one name where
+    /// both are seen.
+    fn new_name(&mut self) -> Result<String, String> {
+        let name = self.word()?;
+        if self.known.contains_key(&name) {
+            return Err(format!("`{name}` is the name of something already"));
+        }
+        Ok(name)
+    }
+
+    /// `name` where nothing has it, and the first number after it with which
+    /// nothing has.
+    fn free_name(&self, name: &str) -> String {
+        let numbered = (2..).map(|number: usize| format!("{name}{number}"));
+        let mut names = std::iter::once(name.to_string()).chain(numbered);
+        let free = names.find(|name| !self.known.contains_key(name));
+        free.unwrap_or_else(|| name.to_string())
     }
 
     /// What stands after `but`: calls, by their names or their paths.
@@ -905,14 +922,15 @@ impl<'a> Reader<'a> {
     ) -> Result<Vec<Statement<'a>>, String> {
         let mut samples = Samples::new(self);
         let all = self.every(path, &mut samples)?;
+        let name = self.free_name("one");
         let one = || Expr {
             is: Is::Type(path.to_string()),
-            what: What::Var("one".to_string()),
+            what: What::Var(name.clone()),
         };
         let mut inside = vec![Statement::Show(one())];
         let mut after = Vec::new();
         for call in self.calls_on(path).into_iter().filter(|call| wanted(call)) {
-            let Some(args) = self.arguments(call, "one", &mut samples) else {
+            let Some(args) = self.arguments(call, &name, &mut samples) else {
                 continue;
             };
             let on = (call.receiver != Receiver::None).then(|| Box::new(one()));
@@ -926,7 +944,7 @@ impl<'a> Reader<'a> {
                 what: What::Call(call, on, args),
             }));
         }
-        let each = Statement::Each("one".to_string(), all, inside);
+        let each = Statement::Each(name, all, inside);
         Ok([vec![each], after].concat())
     }
 
@@ -1248,7 +1266,10 @@ impl<'r, 'a> Samples<'r, 'a> {
                 let call = self.reader.call(&whole.make);
                 let call = call.ok_or_else(|| format!("no area has `{}`", whole.make))?;
                 let of = call.args.first().map_or(&whole.is, |arg| &arg.is);
-                let made = What::Call(call, None, vec![self.one(of, &[], at, depth)?]);
+                // One that is not made of everything is made of something.
+                let is_whole = !matches!(call.answer, Is::Option(_));
+                let counts: &[_] = if is_whole { &[] } else { &[Some(2)] };
+                let made = What::Call(call, None, vec![self.one(of, counts, at, depth)?]);
                 match &call.answer {
                     is @ Is::Option(_) => What::Held(Box::new(Expr {
                         is: is.clone(),

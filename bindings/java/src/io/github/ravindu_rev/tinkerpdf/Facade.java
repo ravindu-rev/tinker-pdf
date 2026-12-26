@@ -88,6 +88,31 @@ public final class Facade {
     /** TSV's header line: its twelve field names, a tab between each two. */
     public static final String TSV_HEADER = Crossing.lentText(NativeText.tpdf_tsv_header);
 
+    /**
+     * The version of the JSON object a comparison is written as. It changes when
+     * a key changes meaning or goes away; a new key does not change it.
+     */
+    public static final long COMPARISON_FORMAT_VERSION = Integer.toUnsignedLong(Native.callInt(NativeRevisions.tpdf_comparison_format_version));
+
+    /**
+     * The most words of a document a comparison reads: the pages after the one
+     * it is reached on are not read, which is reported
+     * (<code>CompareWarning::TooManyWords</code>).
+     */
+    public static final long MAX_COMPARED_WORDS = Native.callLong(NativeRevisions.tpdf_max_compared_words);
+
+    /**
+     * The most words deleted and inserted that the search for the fewest goes
+     * through at once (<code>Document::compare_text</code>).
+     */
+    public static final long MAX_EDITS_SEARCHED = Native.callLong(NativeRevisions.tpdf_max_edits_searched);
+
+    /**
+     * The version of the JSON object that <code>VisualComparison::serialize</code> writes. It changes when a
+     * key changes meaning or goes away; a new key does not change it.
+     */
+    public static final long VISUAL_COMPARISON_FORMAT_VERSION = Integer.toUnsignedLong(Native.callInt(NativeRevisions.tpdf_visual_comparison_format_version));
+
     /** Describes this build. */
     public static BuildInfo buildInfo() {
         try (Crossing call = new Crossing()) {
@@ -171,6 +196,18 @@ public final class Facade {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
             Native.check(NativeText.tpdf_write_matched_to_unicode, call.lend(editor), call.value(matches::write), out);
             return call.take(out, r -> r.list(x0 -> r.parts(2, x1 -> new Tuple2<>(ObjRef.read(r), CorrectionOutcome.read(r)))));
+        }
+    }
+
+    /**
+     * Puts each of <code>sources</code> into the document <code>editor</code> edits, one after another,
+     * in one merge: <code>Merge</code>, for a caller who knows them all.
+     */
+    public static MergedDocuments mergeDocuments(Editor editor, java.util.List<MergeSource> sources, MergeOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRevisions.tpdf_merge_documents, call.lend(editor), call.value(w -> { w.list(sources, (x0, v0) -> w.value(v0)); }), call.value(options::write), out);
+            return call.take(out, MergedDocuments::read);
         }
     }
 }

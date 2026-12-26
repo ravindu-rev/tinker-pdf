@@ -1152,7 +1152,9 @@ pub fn facade(tree: &Tree) -> Items {
             );
         }
     }
-    for (def, path) in defs {
+    // An alias is another name of what it stands for, and no item of its own.
+    let own = defs.into_iter().filter(|(def, _)| def.keyword != "type");
+    for (def, path) in own {
         let kind = match def.keyword.as_str() {
             "fn" => Kind::Function,
             "const" | "static" => Kind::Constant,
@@ -2312,9 +2314,10 @@ fn binding_projection(
                 .find(|class| is_default && binding.classes.contains_key(*class));
             let on_class = on_class.or_else(|| Some(vec![made?.clone()]));
             // A plain object has no methods: a function takes one.
-            let mut functions = classes
-                .iter()
-                .map(|class| format!("{}_{}", snake(class), item.name));
+            let mut functions = classes.iter().flat_map(|class| {
+                let names = [beside(&item.name), item.name.clone()];
+                names.map(|name| format!("{}_{name}", snake(class)))
+            });
             on_class.or_else(|| {
                 let found = functions.find(|name| binding.functions.contains(name));
                 found.map(|name| vec![name])

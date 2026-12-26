@@ -507,6 +507,18 @@ pub struct AnnotationAppearance {
     pub form: ObjRef,
 }
 
+impl AnnotationAppearance {
+    /// The form that is shown when `kind` says, whatever the annotation's state.
+    #[must_use]
+    pub fn new(kind: AppearanceKind, form: ObjRef) -> AnnotationAppearance {
+        AnnotationAppearance {
+            kind,
+            state: None,
+            form,
+        }
+    }
+}
+
 /// `/RC`, a markup annotation's rich text (Table 170): an XHTML body, as the
 /// file carries it.
 #[derive(Clone, Debug, PartialEq)]
@@ -789,7 +801,7 @@ pub(crate) fn read_one(read: &mut Read<'_>, entry: &Object) -> Annotation {
     let Some(dict) = resolved.as_dict() else {
         return Annotation {
             reference,
-            ..Annotation::saying(
+            ..Annotation::new(
                 AnnotationKind::Unreadable,
                 (0.0, 0.0, 0.0, 0.0),
                 AnnotationPayload::None,

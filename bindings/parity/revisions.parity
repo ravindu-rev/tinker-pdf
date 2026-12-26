@@ -1,0 +1,43 @@
+# A document's two revisions, each a document of its own.
+let twice = open(b"%PDF-1.7\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n2 0 obj\n<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 200 100]>>\nendobj\n3 0 obj\n<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>>>\nendobj\n4 0 obj\n<</Length 34>>\nstream\nBT /F 12 Tf 20 50 Td (First) Tj ET\nendstream\nendobj\n5 0 obj\n<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>\nendobj\nxref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000054 00000 n \n0000000127 00000 n \n0000000216 00000 n \n0000000298 00000 n \ntrailer\n<</Size 6/Root 1 0 R>>\nstartxref\n361\n%%EOF\n4 0 obj\n<</Length 35>>\nstream\nBT /F 12 Tf 20 50 Td (Second) Tj ET\nendstream\nendobj\n6 0 obj\n<</Title(Changed)>>\nendobj\nxref\n4 1\n0000000541 00000 n \n6 1\n0000000624 00000 n \ntrailer\n<</Size 7/Root 1 0 R/Info 6 0 R/Prev 361>>\nstartxref\n659\n%%EOF\n")
+show twice.revision_count()
+show twice.revision_range(1)
+show twice.revision_bytes(1)
+show twice.at_revision(1).pages()
+show twice.revision_changes(1, 2)
+fails twice.revision_changes(1, 99)
+show saved(twice.roll_back(1))
+
+# Two versions of a text compared, and marked on the pages of the later one.
+let old = open(@testdata/versions/lease-1.pdf)
+let new = open(@testdata/versions/lease-2.pdf)
+let comparison = old.compare_text(new)
+show comparison.changes
+show comparison.serialize(ComparisonFormat::Json)
+show comparison.serialize(ComparisonFormat::Text)
+let marked = edit(new)
+show comparison.annotate(marked, ComparedDocument::New)
+
+# Two versions of a drawing, one shape of which is another.
+let before = build()
+show before.add_content_text_with(b"%@media 0 0 100 60\n%@page\n0 0 1 rg 10 10 20 20 re f 0 g 60 10 20 20 re f\n", [])
+let after = build()
+show after.add_content_text_with(b"%@media 0 0 100 60\n%@page\n0 0 1 rg 10 10 20 20 re f 1 0 0 rg 60 30 20 20 re f\n", [])
+let drawn = open(finish(before))
+let redrawn = open(finish(after))
+let options = VisualOptions { objects: true, .. }
+let looked = drawn.compare_visually(redrawn, options)
+show looked.is_same()
+show looked.serialize(ComparisonFormat::Text)
+let laid = drawn.page(0)!.compare_overlaid(redrawn.page(0)!, options)
+let seen = laid[0]
+show seen.regions()
+show laid[1].to_png()
+show drawn.page(0)!.compare_visually(drawn.page(0)!, options).is_same()
+
+# Documents merged, and one that cannot be.
+let editor = edit(open(@testdata/outline-3level.pdf))
+show merge_documents(editor, [MergeSource { document: old, name: "lease", index: 0 }, MergeSource { document: open(@testdata/outline-3level.pdf), name: "", index: none }], MergeOptions { renaming: Renaming::Named, .. })
+fails merge_documents(editor, [MergeSource { document: old, name: "", index: 999 }], MergeOptions::default())
+show saved(editor)
+rest

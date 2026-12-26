@@ -20,7 +20,7 @@ module TinkerPdf
     extern 'int tpdf_cos_document_difference(void *cos_document, void *ours, void *other, void *theirs, void **out)'
     extern 'int tpdf_cos_document_encrypt_params(void *cos_document, void **out)'
     extern 'int tpdf_cos_document_get(void *cos_document, void *r, void **out)'
-    extern 'int tpdf_cos_document_header_version(void *cos_document, void **out)'
+    extern 'int tpdf_cos_document_header_version(void *cos_document, void **out, size_t *out_len)'
     extern 'int tpdf_cos_document_is_encrypted(void *cos_document, int *out)'
     extern 'int tpdf_cos_document_last_startxref(void *cos_document, uint64_t *out)'
     extern 'int tpdf_cos_document_max_object_number(void *cos_document, uint32_t *out)'
@@ -394,7 +394,7 @@ module TinkerPdf
     # of form data, whose header is another (12.7.7.2.2).
     def header_version
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_cos_document_header_version(call.lend(self, 59, 'cos_document'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_cos_document_header_version(call.lend(self, 59, 'cos_document'), out, out_length) }
       end
     end
 

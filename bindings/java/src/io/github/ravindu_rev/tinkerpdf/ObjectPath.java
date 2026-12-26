@@ -62,8 +62,9 @@ public record ObjectPath(EntryHolder holder, java.util.List<PathStep> steps) imp
     public String text() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeObjectEdits.tpdf_object_path_text, call.value(this::write), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeObjectEdits.tpdf_object_path_text, call.value(this::write), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 

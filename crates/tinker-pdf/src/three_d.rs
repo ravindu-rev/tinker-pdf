@@ -31,7 +31,7 @@ use tinker_pdf_cos::{decode_text_string, limits, CosDocument, Dict, ObjRef, Obje
 use crate::annotations::{rect_of, MAX_ANNOTS};
 use crate::copies::{followed, value, Copies};
 use crate::measure::{name_of, number, numbers, one_of};
-use crate::{Document, Page};
+use crate::{Bitmap, BitmapSpace, Document, Page, PixelFormat};
 
 pub use on_page::ArtworkRendering;
 pub use tinker_pdf_3d::{LightingScheme, RenderMode, RenderStyle};
@@ -613,6 +613,61 @@ fn scene_of(
     let bytes = bytes.ok_or(ArtworkError::Unreadable)?;
     let scene = scene::Scene::parse(bytes).map_err(ArtworkError::Scene)?;
     Ok(scene.with_decoder(texture::decoded))
+}
+
+/// The scene in a file of U3D (ECMA-363) that stands by itself. It decodes the
+/// images of its textures by this engine's own decoders, as one out of a
+/// document does ([`Artwork::scene`]).
+///
+/// # Errors
+///
+/// As [`scene::Scene::parse`] says.
+pub fn read_scene(bytes: Vec<u8>) -> Result<scene::Scene<'static>, scene::SceneError> {
+    let scene = scene::Scene::parse(bytes)?;
+    Ok(scene.with_decoder(texture::decoded))
+}
+
+/// A picture of a scene as a bitmap of sixteen bits a component, opaque.
+#[must_use]
+pub fn bitmap(picture: &scene::Picture) -> Bitmap {
+    of_pixels(picture.size, &picture.pixels)
+}
+
+/// A window of a picture that is made ready, as a bitmap: so many pixels wide
+/// and high, from the one so many to the right and down from the first
+/// ([`scene::Staged::draw`]). Beside it stands whether a pixel of it lacks
+/// something, as [`scene::Picture::crowded`] says of a whole one.
+///
+/// `None` for one that is larger than the picture, or than there is room for.
+#[must_use]
+pub fn window(staged: &scene::Staged, from: [u32; 2], size: [u32; 2]) -> Option<(Bitmap, bool)> {
+    let ([wide, high], [most_wide, most_high]) = (size, staged.size());
+    if wide > most_wide || high > most_high {
+        return None;
+    }
+    let count = usize::try_from(u64::from(wide) * u64::from(high)).ok()?;
+    let mut pixels: Vec<[u16; 3]> = Vec::new();
+    pixels.try_reserve_exact(count).ok()?;
+    pixels.resize(count, [0; 3]);
+    let crowded = staged.draw(from, size, &mut pixels);
+    Some((of_pixels(size, &pixels), crowded))
+}
+
+/// Pixels row by row from the top, as a bitmap has them.
+fn of_pixels([width, height]: [u32; 2], pixels: &[[u16; 3]]) -> Bitmap {
+    let format = PixelFormat::Rgb16;
+    let samples = pixels.iter().flatten();
+    Bitmap {
+        width,
+        height,
+        format,
+        stride: width as usize * format.pixel_bytes(),
+        data: samples.flat_map(|sample| sample.to_be_bytes()).collect(),
+        warnings: Vec::new(),
+        premultiplied: false,
+        stats: None,
+        space: BitmapSpace::Srgb,
+    }
 }
 
 impl Page {

@@ -34,7 +34,7 @@ final class NativeXpsPackage {
             Native.lazy("tpdf_content_types_default", Native.INT, Native.ADDRESS);
 
     static final Native.Function tpdf_content_types_media_type =
-            Native.lazy("tpdf_content_types_media_type", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_content_types_media_type", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_content_types_parse =
             Native.lazy("tpdf_content_types_parse", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS, Native.ADDRESS);
@@ -58,7 +58,7 @@ final class NativeXpsPackage {
             Native.lazy("tpdf_xps_opc_package_items", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_xps_opc_package_media_type =
-            Native.lazy("tpdf_xps_opc_package_media_type", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_xps_opc_package_media_type", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_xps_opc_package_open =
             Native.lazy("tpdf_xps_opc_package_open", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS, Native.ADDRESS);
@@ -85,13 +85,13 @@ final class NativeXpsPackage {
             Native.lazy("tpdf_xps_opc_package_validate", Native.INT, Native.ADDRESS, Native.LONG);
 
     static final Native.Function tpdf_part_name_as_str =
-            Native.lazy("tpdf_part_name_as_str", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_part_name_as_str", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_part_name_extension =
-            Native.lazy("tpdf_part_name_extension", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_part_name_extension", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_part_name_folded =
-            Native.lazy("tpdf_part_name_folded", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_part_name_folded", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_part_name_from_absolute =
             Native.lazy("tpdf_part_name_from_absolute", Native.INT, Native.ADDRESS, Native.ADDRESS);
@@ -103,7 +103,7 @@ final class NativeXpsPackage {
             Native.lazy("tpdf_part_name_is_derivable_from", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_part_name_item_name =
-            Native.lazy("tpdf_part_name_item_name", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_part_name_item_name", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_part_name_relationships_part =
             Native.lazy("tpdf_part_name_relationships_part", Native.INT, Native.ADDRESS, Native.ADDRESS);
@@ -115,7 +115,7 @@ final class NativeXpsPackage {
             Native.lazy("tpdf_xps_opc_parse_relationships", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_xps_opc_resolve_reference =
-            Native.lazy("tpdf_xps_opc_resolve_reference", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_xps_opc_resolve_reference", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_xps_route =
             Native.lazy("tpdf_xps_route", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);

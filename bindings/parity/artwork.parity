@@ -1,0 +1,59 @@
+# The 3D artwork of an annotation with a view of its own, its scene, and
+# pictures of that.
+let plain = open(b"%PDF-1.7\n1 0 obj <</Type/Catalog/Pages 2 0 R>> endobj\n2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 200 100]>> endobj\n3 0 obj <</Type/Page/Parent 2 0 R/Annots[4 0 R]>> endobj\n4 0 obj <</Type/Annot/Subtype/3D/Rect[10 10 190 90]/3DD 5 0 R/3DV 0/3DA<</A/PO>>>> endobj\n5 0 obj 0 endobj\n6 0 obj <</Type/3D/Subtype/U3D/VA[<</Type/3DView/XN(Front)/IN(front)/MS/M/C2W[1 0 0 0 0 -1 0 1 0 0 0 5]/CO 5/P<</Subtype/P/FOV 40/PS/Min>>/RM<</Type/3DRenderMode/Subtype/Transparent>>/NA[<</Type/3DNode/N(Sheet)/O 0.5/V true>>]>>]>> endobj\ntrailer <</Root 1 0 R/Size 7>>\n")
+let editor = DocumentEditor::new(plain.shared_cos())
+let entries = editor.get(ObjRef { num: 6, gen: 0 })!.as_dict()!
+do editor.put_stream(ObjRef { num: 5, gen: 0 }, StreamData { dict: entries, data: @fuzz/corpus/u3d/seen-in-its-own-light })
+let doc = open(saved(editor))
+let artwork = doc.page(0)!.artworks()[0]
+show artwork
+show doc.artwork(artwork.annotation()!)
+show artwork.initial_view()!.name
+let scene = artwork.scene(doc)
+let name = artwork.views()[0].nodes[0].node
+show name.find(scene.nodes())
+let instances = scene.instances()
+show instances
+let budget = three_d::scene::Budget::new()
+let nodes = scene.nodes()
+let models = scene.models()
+let lights = scene.lights()
+let views = scene.views()
+let shaders = scene.shaders()
+let materials = scene.materials()
+let textures = scene.textures()
+let model = models.at(0)![1]
+let mesh = scene.mesh(model, 100, budget)
+show mesh.positions()
+let image = textures.at(0)![1].images[0].source.held()!
+show scene.image(image)
+let shot = three_d::scene::Shot::new([24, 16], three_d::scene::Viewpoint::fitting(2))
+let picture = scene.draw(shot, budget)
+show three_d::bitmap(picture).to_png()
+let staged = scene.stage(shot, budget)
+show three_d::window(staged, [0, 0], [8, 8])![0].to_png()
+show three_d::window(staged, [0, 0], [99, 8])
+
+# A file by itself, with bones, shapes and motions.
+let chains = three_d::read_scene(@fuzz/corpus/u3d/warned-chains-of-every-kind)
+show chains.warnings()
+let motions = chains.motions()
+each motion in motions.iter() {
+    show motion[1].tracks()
+    show chains.tracks(motion[1], budget)
+}
+each chain in chains.models().iter() {
+    each modifier in chain[1].modifiers() {
+        with weights = modifier.bone_weights() {
+            tour weights
+            let read = chains.weights(weights, budget)
+            show read.positions()
+            show read.of(0)
+        }
+    }
+}
+fails three_d::read_scene(b"no scene")
+# How much is held is the machine's: an address is eight bytes there, or four.
+do budget.bytes()
+do staged.bytes()
+rest

@@ -37,8 +37,9 @@ public record MathZone(boolean display, Quad quad, java.util.List<TextPosition> 
     public String latex() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeText.tpdf_math_zone_latex, call.value(this::write), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeText.tpdf_math_zone_latex, call.value(this::write), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -49,8 +50,9 @@ public record MathZone(boolean display, Quad quad, java.util.List<TextPosition> 
     public String mathml() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeText.tpdf_math_zone_mathml, call.value(this::write), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeText.tpdf_math_zone_mathml, call.value(this::write), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 }

@@ -100,8 +100,9 @@ public final class CosDocument extends Live {
     public String headerVersion() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeModel.tpdf_cos_document_header_version, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeModel.tpdf_cos_document_header_version, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -531,6 +532,32 @@ public final class CosDocument extends Live {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
             Native.check(NativeCounted.tpdf_cos_document_stream_image_input_counted, call.lend(this), call.value(r_::write), call.lend(work), out);
             return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * The first thing that this document is read otherwise in than it is written
+     * (<code>WarningKind::is_a_repair</code>), once every object of it is read, or <code>None</code>
+     * where there is none: then no later read repairs anything.
+     */
+    public Warning firstRepair() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSettings.tpdf_cos_document_first_repair, call.lend(this), out);
+            return call.takeOptional(out, Warning::read);
+        }
+    }
+
+    /**
+     * This document repaired before it is worked on: its bytes opened again on the
+     * last rung of the ladder (<code>LadderLevel::Rescan</code>), whatever their
+     * cross-reference says, with every object where the file has it.
+     */
+    public CosDocument repaired() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSettings.tpdf_cos_document_repaired, call.lend(this), out);
+            return CosDocument.own(out.get(Native.ADDRESS, 0));
         }
     }
 }

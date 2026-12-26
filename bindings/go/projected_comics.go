@@ -1759,10 +1759,11 @@ func (v *RarArchive) Warnings() (answer []RarWarning, err error) {
 func (v *RarEntry) Name() (answer string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_rar_entry_name(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_rar_entry_name(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // Size: The unpacked size in bytes.
@@ -1899,10 +1900,11 @@ func (v *SevenZipArchive) Warnings() (answer []SevenZipWarning, err error) {
 func (v *SevenZipEntry) Name() (answer string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_seven_zip_entry_name(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_seven_zip_entry_name(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // Size: The unpacked size in bytes.

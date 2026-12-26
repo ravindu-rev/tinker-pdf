@@ -64,31 +64,31 @@ final class NativeReports {
             Native.lazy("tpdf_comic_info_is_empty", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_comic_info_number =
-            Native.lazy("tpdf_comic_info_number", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_comic_info_number", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_comic_info_penciller =
-            Native.lazy("tpdf_comic_info_penciller", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_comic_info_penciller", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_comic_info_series =
-            Native.lazy("tpdf_comic_info_series", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_comic_info_series", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_comic_info_summary =
-            Native.lazy("tpdf_comic_info_summary", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_comic_info_summary", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_comic_info_title =
-            Native.lazy("tpdf_comic_info_title", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_comic_info_title", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_comic_info_writer =
-            Native.lazy("tpdf_comic_info_writer", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_comic_info_writer", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_dialect_fixed_representation =
-            Native.lazy("tpdf_dialect_fixed_representation", Native.INT, Native.INT, Native.ADDRESS);
+            Native.lazy("tpdf_dialect_fixed_representation", Native.INT, Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_dialect_namespace =
-            Native.lazy("tpdf_dialect_namespace", Native.INT, Native.INT, Native.ADDRESS);
+            Native.lazy("tpdf_dialect_namespace", Native.INT, Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_dialect_required_resource =
-            Native.lazy("tpdf_dialect_required_resource", Native.INT, Native.INT, Native.ADDRESS);
+            Native.lazy("tpdf_dialect_required_resource", Native.INT, Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_document_archive =
             Native.lazy("tpdf_document_archive", Native.INT, Native.ADDRESS, Native.ADDRESS);

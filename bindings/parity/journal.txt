@@ -1,0 +1,17 @@
+none
+none
+none
+75.2{1}
+"set_entry"
+[497.0{"set two entries", [], [31.0{1, 0}], [], false, false}]
+[497.0{"set_entry", [], [31.0{1, 0}], [], false, false}]
+0
+none
+"if_arrived"
+"if_arrived"
+"if_arrived"
+[497.0{"set two entries", [], [31.0{1, 0}], [], false, false}, 497.0{"if_arrived", [], [31.0{1, 0}], [], false, false}]
+["this is no journal", 498.5{}]
+<2130:b6773054084d3abb>
+none
+none

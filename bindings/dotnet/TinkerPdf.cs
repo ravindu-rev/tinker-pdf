@@ -1362,6 +1362,726 @@ public enum Status
     /// <c>xps::opc::PackageProblem::TooManyParts</c>: More parts than the cap allows.
     /// </summary>
     PackageProblemTooManyParts = 240,
+    /// <summary>
+    /// <c>ArticleError::NoCatalog</c>: The document has no catalog to list them.
+    /// </summary>
+    ArticleErrorNoCatalog = 241,
+    /// <summary>
+    /// <c>ArticleError::NoBeads</c>: A thread with no bead, and Table 160 has each name its first.
+    /// </summary>
+    ArticleErrorNoBeads = 242,
+    /// <summary>
+    /// <c>ArticleError::NoSuchPage</c>: A bead on a page that the document does not have.
+    /// </summary>
+    ArticleErrorNoSuchPage = 243,
+    /// <summary>
+    /// <c>ArticleError::NoArea</c>: A bead whose rectangle has no area, or a side that is no number.
+    /// </summary>
+    ArticleErrorNoArea = 244,
+    /// <summary>
+    /// <c>AttachError::NoCatalog</c>: The trailer has no <c>/Root</c> naming a catalog.
+    /// </summary>
+    AttachErrorNoCatalog = 245,
+    /// <summary>
+    /// <c>AttachError::NameTaken</c>: A file is already filed under this name. Two entries under one key is
+    /// a tree a reader resolves by whichever it reaches first, so which file
+    /// the caller meant is theirs to decide.
+    /// </summary>
+    AttachErrorNameTaken = 246,
+    /// <summary>
+    /// <c>AttachError::NotAttached</c>: No file is filed under this name.
+    /// </summary>
+    AttachErrorNotAttached = 247,
+    /// <summary>
+    /// <c>AttachError::NameShared</c>: The document has more than one file filed under this name, and which of them is
+    /// meant is not to be told by it.
+    /// </summary>
+    AttachErrorNameShared = 248,
+    /// <summary>
+    /// <c>AttachError::Unreadable</c>: What is filed under this name has no bytes to read: the specification of a file that
+    /// is not in the document, or a stream that is missing or that this build cannot
+    /// decode.
+    /// </summary>
+    AttachErrorUnreadable = 249,
+    /// <summary>
+    /// <c>AttachError::MimeType</c>: The MIME type is empty or carries a byte a name should not: a space,
+    /// a control character or anything outside ASCII.
+    /// </summary>
+    AttachErrorMimeType = 250,
+    /// <summary>
+    /// <c>AttachError::Date</c>: A date with a field out of range (7.9.4): a year outside 0 to 9999, a
+    /// month outside 1 to 12, and so on.
+    /// </summary>
+    AttachErrorDate = 251,
+    /// <summary>
+    /// <c>AttachError::Tree</c>: The tree writer refused the entries: more than a reader walks, or a tree
+    /// in the document that goes on past what is read of it.
+    /// </summary>
+    AttachErrorTree = 252,
+    /// <summary>
+    /// <c>CompareError::Unreadable</c>: One of them cannot be read: it is encrypted, and no password has opened
+    /// it or no handler of this build does.
+    /// </summary>
+    CompareErrorUnreadable = 253,
+    /// <summary>
+    /// <c>JournalError::NotKept</c>: The editor keeps no journal (<c>DocumentEditor::keep_journal</c>).
+    /// </summary>
+    JournalErrorNotKept = 254,
+    /// <summary>
+    /// <c>JournalError::Unfinished</c>: An operation has begun and not ended.
+    /// </summary>
+    JournalErrorUnfinished = 255,
+    /// <summary>
+    /// <c>JournalError::OtherBytes</c>: The journal is not one of these bytes. To write: they are neither what the editor's
+    /// document was opened from nor an update of it. To read: they are not the ones the
+    /// journal was written for.
+    /// </summary>
+    JournalErrorOtherBytes = 256,
+    /// <summary>
+    /// <c>JournalError::WouldDecrypt</c>: It would write what came out of an encrypted document in the clear, beside a
+    /// document that is not encrypted, or was not opened with its password.
+    /// </summary>
+    JournalErrorWouldDecrypt = 257,
+    /// <summary>
+    /// <c>JournalError::Locked</c>: It is encrypted, and the document has not been opened with its password; or it was
+    /// written of a document that had not been, and this one is.
+    /// </summary>
+    JournalErrorLocked = 258,
+    /// <summary>
+    /// <c>JournalError::NotAJournal</c>: It is no journal.
+    /// </summary>
+    JournalErrorNotAJournal = 259,
+    /// <summary>
+    /// <c>JournalError::Version</c>: It is one of another version, this one.
+    /// </summary>
+    JournalErrorVersion = 260,
+    /// <summary>
+    /// <c>JournalError::Damaged</c>: It is not whole, or not as it was written.
+    /// </summary>
+    JournalErrorDamaged = 261,
+    /// <summary>
+    /// <c>JournalError::TooLarge</c>: It holds more than is read of one: an object larger than one of a document may be,
+    /// or more objects than <c>limits::MAX_JOURNAL_STRUCTURE</c> lets it come to.
+    /// </summary>
+    JournalErrorTooLarge = 262,
+    /// <summary>
+    /// <c>JournalError::SourceUnavailable</c>: The bytes of the document, which is streamed, cannot all be had from its source.
+    /// </summary>
+    JournalErrorSourceUnavailable = 263,
+    /// <summary>
+    /// <c>MergeRefusal</c>: Which document was not put in, and why. None was.
+    /// </summary>
+    MergeRefusal = 264,
+    /// <summary>
+    /// <c>RepairError::Locked</c>: It is encrypted and no password has opened it: what its object streams hold
+    /// cannot be found.
+    /// </summary>
+    RepairErrorLocked = 265,
+    /// <summary>
+    /// <c>RepairError::NoObjects</c>: Not one object is found in it.
+    /// </summary>
+    RepairErrorNoObjects = 266,
+    /// <summary>
+    /// <c>RepairError::SourceUnavailable</c>: The bytes of a streamed document cannot all be fetched.
+    /// </summary>
+    RepairErrorSourceUnavailable = 267,
+    /// <summary>
+    /// <c>SampleRefusal::NotAnImage</c>: The reference reaches no stream of <c>/Subtype /Image</c>.
+    /// </summary>
+    SampleRefusalNotAnImage = 268,
+    /// <summary>
+    /// <c>SampleRefusal::Geometry</c>: The dictionary states no positive 32-bit <c>/Width</c> and <c>/Height</c>, none
+    /// of the five depths 8.9.5.1 allows for an image no codec coded, or a
+    /// side past the 65 536 a fax and a JBIG2 image are read to; or, for a
+    /// page's thumbnail, more pixels than a page is rendered in.
+    /// </summary>
+    SampleRefusalGeometry = 269,
+    /// <summary>
+    /// <c>SampleRefusal::External</c>: The stream's bytes are in another file (7.3.8.2), which a save takes in
+    /// where it is asked to (<c>crate::write::SaveOptions::external</c>).
+    /// </summary>
+    SampleRefusalExternal = 270,
+    /// <summary>
+    /// <c>SampleRefusal::Filter</c>: The stream goes through a filter that gives no samples here: <c>Crypt</c>,
+    /// a name this build does not know, an image codec another filter
+    /// follows, or one past the most that are read of a stream's.
+    /// </summary>
+    SampleRefusalFilter = 271,
+    /// <summary>
+    /// <c>SampleRefusal::Codec</c>: The image codec's own decoder refused the stream.
+    /// </summary>
+    SampleRefusalCodec = 272,
+    /// <summary>
+    /// <c>SampleRefusal::Samples</c>: The filters failed, or gave fewer samples than the geometry asks for.
+    /// </summary>
+    SampleRefusalSamples = 273,
+    /// <summary>
+    /// <c>SampleRefusal::ColorSpace</c>: No colour space the samples can be read in: a <c>/ColorSpace</c> whose
+    /// components cannot be counted, or none at all where the samples do not
+    /// say what they are.
+    /// </summary>
+    SampleRefusalColorSpace = 274,
+    /// <summary>
+    /// <c>SampleRefusal::Components</c>: The <c>/ColorSpace</c> has another number of components than the codec's
+    /// samples.
+    /// </summary>
+    SampleRefusalComponents = 275,
+    /// <summary>
+    /// <c>SampleRefusal::Stencil</c>: A stencil mask (8.9.6.2) stored as a JPEG, which has no one bit a
+    /// pixel, or as a JPEG 2000 image, which is read for its colour alone.
+    /// </summary>
+    SampleRefusalStencil = 276,
+    /// <summary>
+    /// <c>SampleRefusal::CodestreamColour</c>: A JPEG 2000 image with no <c>/ColorSpace</c> over it, whose own colour
+    /// specification (7.4.9) is one no device space is.
+    /// </summary>
+    SampleRefusalCodestreamColour = 277,
+    /// <summary>
+    /// <c>SourceMiss</c>: A range a source could not supply.
+    /// </summary>
+    SourceMissError = 278,
+    /// <summary>
+    /// <c>SpawnError::NoSuchTemplate</c>: The document has no template of this name.
+    /// </summary>
+    SpawnErrorNoSuchTemplate = 279,
+    /// <summary>
+    /// <c>SpawnError::PastTheEnd</c>: The page would stand past the end of the document.
+    /// </summary>
+    SpawnErrorPastTheEnd = 280,
+    /// <summary>
+    /// <c>SpawnError::NameTaken</c>: The page's fields would be under one that is a field to fill in, which can have
+    /// none under it (12.7.3.2).
+    /// </summary>
+    SpawnErrorNameTaken = 281,
+    /// <summary>
+    /// <c>annotate::AnnotateError::NoPage</c>: The document has no such page.
+    /// </summary>
+    AnnotateErrorNoPage = 282,
+    /// <summary>
+    /// <c>annotate::AnnotateError::NoAnnotation</c>: What is to be changed is no annotation: a reference to nothing, or to something
+    /// without a <c>/Subtype</c>, which 12.5.2 requires of one.
+    /// </summary>
+    AnnotateErrorNoAnnotation = 283,
+    /// <summary>
+    /// <c>annotate::AnnotateError::Incomplete</c>: What was given was itself read incompletely (<c>Annotation::incomplete</c>), so
+    /// writing it would leave out what the reader did.
+    /// </summary>
+    AnnotateErrorIncomplete = 284,
+    /// <summary>
+    /// <c>annotate::AnnotateError::Payload</c>: <c>Annotation::payload</c> is not that of <c>Annotation::kind</c>: the entries of
+    /// another subtype.
+    /// </summary>
+    AnnotateErrorPayload = 285,
+    /// <summary>
+    /// <c>annotate::AnnotateError::Invalid</c>: An entry's value is one its table does not allow.
+    /// </summary>
+    AnnotateErrorInvalid = 286,
+    /// <summary>
+    /// <c>bookmarks::ImportError</c>: Why a text is no outline (<c>import</c>).
+    /// </summary>
+    BookmarksImportError = 287,
+    /// <summary>
+    /// <c>geo::GeoError::NoMap</c>: The viewport has no map: no measure, or one of another kind.
+    /// </summary>
+    GeoErrorNoMap = 288,
+    /// <summary>
+    /// <c>geo::GeoError::Scene</c>: The map is a scene's, whose positions are points of its own space.
+    /// </summary>
+    GeoErrorScene = 289,
+    /// <summary>
+    /// <c>geo::GeoError::NoArea</c>: The box has no area, or a corner that is not finite.
+    /// </summary>
+    GeoErrorNoArea = 290,
+    /// <summary>
+    /// <c>geo::GeoError::Unregistered</c>: The places the map states do not say where it lies: fewer than three
+    /// positions have one, or those that have are all on one line, or the
+    /// map's own projection does not hold them.
+    /// </summary>
+    GeoErrorUnregistered = 291,
+    /// <summary>
+    /// <c>geo::GeoError::NoSystem</c>: The map does not say which coordinate system it is in.
+    /// </summary>
+    GeoErrorNoSystem = 292,
+    /// <summary>
+    /// <c>geo::GeoError::Code</c>: The map states its coordinate system by this code of the EPSG registry
+    /// alone, and no copy of the registry is carried.
+    /// </summary>
+    GeoErrorCode = 293,
+    /// <summary>
+    /// <c>geo::GeoError::Definition</c>: The text that defines the map's coordinate system is not understood:
+    /// what stopped it, in words.
+    /// </summary>
+    GeoErrorDefinition = 294,
+    /// <summary>
+    /// <c>geo::GeoError::Geographic</c>: The map is in a geographic system, which has no eastings and northings.
+    /// </summary>
+    GeoErrorGeographic = 295,
+    /// <summary>
+    /// <c>geo::GeoError::OffTheMap</c>: The point shows no place, or the place is shown at no point: it is past
+    /// a pole, or where the map's projection holds nothing.
+    /// </summary>
+    GeoErrorOffTheMap = 296,
+    /// <summary>
+    /// <c>geo::GeoError::NoTransformation</c>: The definition does not say how its datum lies about WGS 84.
+    /// </summary>
+    GeoErrorNoTransformation = 297,
+    /// <summary>
+    /// <c>geometry::GeometryError::NoPage</c>: A page was named that the document does not have.
+    /// </summary>
+    GeometryErrorNoPage = 298,
+    /// <summary>
+    /// <c>geometry::GeometryError::Setting</c>: A setting, which this names, is no number, or not one a page can be
+    /// changed by.
+    /// </summary>
+    GeometryErrorSetting = 299,
+    /// <summary>
+    /// <c>geometry::GeometryError::NoRoom</c>: The box would have no room on a page, or nothing would be left of one.
+    /// </summary>
+    GeometryErrorNoRoom = 300,
+    /// <summary>
+    /// <c>geometry::GeometryError::Unreadable</c>: The document as the editor has it could not be read.
+    /// </summary>
+    GeometryErrorUnreadable = 301,
+    /// <summary>
+    /// <c>geometry::GeometryError::Page</c>: What a page is could not be written.
+    /// </summary>
+    GeometryErrorPage = 302,
+    /// <summary>
+    /// <c>impose::ImposeError::NoPage</c>: The document has no page at a place that was given.
+    /// </summary>
+    ImposeErrorNoPage = 303,
+    /// <summary>
+    /// <c>impose::ImposeError::Empty</c>: A page shows nothing: its crop box has no area.
+    /// </summary>
+    ImposeErrorEmpty = 304,
+    /// <summary>
+    /// <c>impose::ImposeError::Setting</c>: A setting, which this names, is no number, or not one a sheet can be
+    /// laid out or drawn with.
+    /// </summary>
+    ImposeErrorSetting = 305,
+    /// <summary>
+    /// <c>impose::ImposeError::NoRoom</c>: What stays blank of a sheet leaves no room for a page.
+    /// </summary>
+    ImposeErrorNoRoom = 306,
+    /// <summary>
+    /// <c>impose::ImposeError::TooMany</c>: There would be more sheets than a document can have pages.
+    /// </summary>
+    ImposeErrorTooMany = 307,
+    /// <summary>
+    /// <c>impose::ImposeError::NoSheets</c>: There are no sheets to draw.
+    /// </summary>
+    ImposeErrorNoSheets = 308,
+    /// <summary>
+    /// <c>impose::ImposeError::Unreadable</c>: The new document could not be read, or something of the pages has not arrived
+    /// (<c>OpenError::SourceUnavailable</c>).
+    /// </summary>
+    ImposeErrorUnreadable = 309,
+    /// <summary>
+    /// <c>measure::CaptionError::NotADimension</c>: The annotation is no dimension (<c>Annotation::is_dimension</c>).
+    /// </summary>
+    CaptionErrorNotADimension = 310,
+    /// <summary>
+    /// <c>measure::CaptionError::Unmeasured</c>: Nothing says what it measures.
+    /// </summary>
+    CaptionErrorUnmeasured = 311,
+    /// <summary>
+    /// <c>measure::CaptionError::Annotate</c>: The annotation cannot be written with it.
+    /// </summary>
+    CaptionErrorAnnotate = 312,
+    /// <summary>
+    /// <c>measure::MeasureError::NoPage</c>: The document has no such page.
+    /// </summary>
+    MeasureErrorNoPage = 313,
+    /// <summary>
+    /// <c>measure::MeasureError::NoViewport</c>: <c>Page::viewports</c> lists no viewport at that place.
+    /// </summary>
+    MeasureErrorNoViewport = 314,
+    /// <summary>
+    /// <c>measure::MeasureError::NoObject</c>: The reference names neither a dictionary nor a stream, or a stream
+    /// whose data cannot be read.
+    /// </summary>
+    MeasureErrorNoObject = 315,
+    /// <summary>
+    /// <c>measure::MeasureError::Incomplete</c>: What was given was itself read incompletely (<c>Viewport::incomplete</c>,
+    /// <c>Measured::incomplete</c>), so writing it would take away what the
+    /// reader left out. A caller that means to does so by clearing the flag.
+    /// </summary>
+    MeasureErrorIncomplete = 316,
+    /// <summary>
+    /// <c>measure::MeasureError::Invalid</c>: An entry's value is one its table does not allow.
+    /// </summary>
+    MeasureErrorInvalid = 317,
+    /// <summary>
+    /// <c>measure::Unmeasured::NoMeasure</c>: Nothing says what a length there stands for: no viewport holds the first point,
+    /// or the one that does has no measure.
+    /// </summary>
+    UnmeasuredNoMeasure = 318,
+    /// <summary>
+    /// <c>measure::Unmeasured::NotAScaleDrawing</c>: The measure is not a scale drawing's but of this <c>/Subtype</c>: <c>GEO</c> for a map.
+    /// </summary>
+    UnmeasuredNotAScaleDrawing = 319,
+    /// <summary>
+    /// <c>measure::Unmeasured::NoFormats</c>: The measure has no number formats at this entry of Table 262, <c>D</c> for a
+    /// distance, or has something there that converts nothing.
+    /// </summary>
+    UnmeasuredNoFormats = 320,
+    /// <summary>
+    /// <c>measure::Unmeasured::AxesDiffer</c>: The measure's axes have factors of their own and no <c>/CYX</c>, so nothing says what
+    /// a length along one is in the other's unit: time against temperature, say.
+    /// </summary>
+    UnmeasuredAxesDiffer = 321,
+    /// <summary>
+    /// <c>measure::Unmeasured::NothingThere</c>: There is nothing of the kind to measure: an annotation of another subtype than
+    /// <c>Line</c>, <c>PolyLine</c>, <c>Polygon</c>, <c>Square</c> and <c>Circle</c>, or one of those without its
+    /// points; the area of a line; too few points.
+    /// </summary>
+    UnmeasuredNothingThere = 322,
+    /// <summary>
+    /// <c>measure::Unmeasured::NoNumber</c>: It is no number: the slope of a line along <c>y</c>, or more than a number can say.
+    /// </summary>
+    UnmeasuredNoNumber = 323,
+    /// <summary>
+    /// <c>measure::Unmeasured::TooLong</c>: What would write it is longer than any text of a measurement.
+    /// </summary>
+    UnmeasuredTooLong = 324,
+    /// <summary>
+    /// <c>measure::Unmeasured::Incomplete</c>: The measure, or what is measured, was read incompletely
+    /// (<c>Viewport::incomplete</c>, <c>Annotation::incomplete</c>).
+    /// </summary>
+    UnmeasuredIncomplete = 325,
+    /// <summary>
+    /// <c>overlay::OverlayError::Pages</c>: A list of the <c>PageMap</c> says no pages its document has.
+    /// </summary>
+    OverlayErrorPages = 326,
+    /// <summary>
+    /// <c>overlay::OverlayError::Setting</c>: A setting is no number a page can be laid with, or outside what it may
+    /// be: which one.
+    /// </summary>
+    OverlayErrorSetting = 327,
+    /// <summary>
+    /// <c>overlay::OverlayError::Refused</c>: The document claims to be PDF/A, and what was to be laid on it is not
+    /// allowed in one: each reason.
+    /// </summary>
+    OverlayErrorRefused = 328,
+    /// <summary>
+    /// <c>overlay::OverlayError::Unreadable</c>: The document as the editor has it could not be read, or something of either that a
+    /// page is laid with has not arrived (<c>OpenError::SourceUnavailable</c>).
+    /// </summary>
+    OverlayErrorUnreadable = 329,
+    /// <summary>
+    /// <c>overlay::OverlayError::Page</c>: A page could not be drawn on, or one that was to be laid not be read.
+    /// </summary>
+    OverlayErrorPage = 330,
+    /// <summary>
+    /// <c>page_objects::EditError::OtherDocument</c>: The page was read from an editor of another document.
+    /// </summary>
+    EditErrorOtherDocument = 331,
+    /// <summary>
+    /// <c>page_objects::EditError::PageGone</c>: The editor no longer has the page.
+    /// </summary>
+    EditErrorPageGone = 332,
+    /// <summary>
+    /// <c>page_objects::EditError::Stale</c>: The page's content has changed since it was read, or that of a form it or
+    /// what is to be drawn on it draws: read it again.
+    /// </summary>
+    EditErrorStale = 333,
+    /// <summary>
+    /// <c>page_objects::EditError::TooLarge</c>: The edits would write more into one stream than the 64 MiB one splice
+    /// may (<c>tinker_pdf_content::splice::MAX_REPLACED_BYTES</c>), or as much into
+    /// copies of forms, one for each thing the placements of a form come to but
+    /// the first: a list for each few of them writes less at once.
+    /// </summary>
+    EditErrorTooLarge = 334,
+    /// <summary>
+    /// <c>page_objects::EditError::NoSuchObject</c>: The page draws no such object.
+    /// </summary>
+    EditErrorNoSuchObject = 335,
+    /// <summary>
+    /// <c>page_objects::EditError::NoSuchParagraph</c>: The page has no such paragraph.
+    /// </summary>
+    EditErrorNoSuchParagraph = 336,
+    /// <summary>
+    /// <c>page_objects::EditError::NotOneParagraph</c>: A text is to name the one paragraph of the page that holds it
+    /// (<c>WhichParagraph::Holding</c>), and none does or more than one.
+    /// </summary>
+    EditErrorNotOneParagraph = 337,
+    /// <summary>
+    /// <c>page_objects::EditError::Overflow</c>: There is no room for the text in the paragraph's own box, nor in the area given
+    /// for more of it (<c>ParagraphEdit::area</c>).
+    /// </summary>
+    EditErrorOverflow = 338,
+    /// <summary>
+    /// <c>page_objects::EditError::Removed</c>: An edit names an object an edit before it in the list removed, or one
+    /// drawn by a form that was.
+    /// </summary>
+    EditErrorRemoved = 339,
+    /// <summary>
+    /// <c>page_objects::EditError::AnotherStream</c>: An object is to be moved to a place in another stream than it is drawn by,
+    /// out of its form or into one: a copy drawn there and the object removed do
+    /// that.
+    /// </summary>
+    EditErrorAnotherStream = 340,
+    /// <summary>
+    /// <c>page_objects::EditError::Entangled</c>: The object cannot be taken apart from what is drawn around it, its
+    /// content written as 8.2 does not admit: another object's operators stand
+    /// inside its path, or what follows takes from it the point its own path
+    /// begins at, or a clip it left waiting. Of a form, what is drawn inside it
+    /// cannot be changed there: it is drawn inside a path, or it or a form it is
+    /// drawn with draws itself again (8.10.1), which a copy would not.
+    /// </summary>
+    EditErrorEntangled = 341,
+    /// <summary>
+    /// <c>page_objects::EditError::ClippingText</c>: The run cannot be drawn so but in a text object of its own, and the one
+    /// it stands in clips by all its outlines together (9.3.6), so that ending
+    /// it for the run would clip what follows by less.
+    /// </summary>
+    EditErrorClippingText = 342,
+    /// <summary>
+    /// <c>page_objects::EditError::SplitsSequence</c>: The run cannot be drawn so but in a text object of its own, and it stands
+    /// in a marked-content sequence opened inside the one it is in, which 14.6.1
+    /// has end before the text object does.
+    /// </summary>
+    EditErrorSplitsSequence = 343,
+    /// <summary>
+    /// <c>page_objects::EditError::Singular</c>: The object is drawn under a matrix that cannot be undone, or is asked to
+    /// be drawn under one that draws nothing.
+    /// </summary>
+    EditErrorSingular = 344,
+    /// <summary>
+    /// <c>page_objects::EditError::NotText</c>: The object shows no text, which an edit of a run's text or font asks it
+    /// to.
+    /// </summary>
+    EditErrorNotText = 345,
+    /// <summary>
+    /// <c>page_objects::EditError::NoCode</c>: The font has no code that stands for a character of the text.
+    /// </summary>
+    EditErrorNoCode = 346,
+    /// <summary>
+    /// <c>page_objects::EditError::NoGlyph</c>: The font's own program has no glyph for a character of the text: its
+    /// face never had one, or a subset left it out.
+    /// </summary>
+    EditErrorNoGlyph = 347,
+    /// <summary>
+    /// <c>page_objects::EditError::NoText</c>: The run shows a glyph nothing says the text of, so that what it says
+    /// cannot be shown in another font.
+    /// </summary>
+    EditErrorNoText = 348,
+    /// <summary>
+    /// <c>page_objects::EditError::PartlyRead</c>: The run is written with more operands than the interpreter reads of one
+    /// operator, so that all it shows is not known to show again.
+    /// </summary>
+    EditErrorPartlyRead = 349,
+    /// <summary>
+    /// <c>page_objects::EditError::BadNumber</c>: A number asked for is not one its operator admits: one that is not
+    /// finite, or a dash below zero or of nothing but zeros.
+    /// </summary>
+    EditErrorBadNumber = 350,
+    /// <summary>
+    /// <c>page_objects::EditError::BadColor</c>: A colour asked for gives its space another number of components than the
+    /// space has.
+    /// </summary>
+    EditErrorBadColor = 351,
+    /// <summary>
+    /// <c>page_objects::EditError::NoSuchResource</c>: An edit names a resource the object's stream does not have.
+    /// </summary>
+    EditErrorNoSuchResource = 352,
+    /// <summary>
+    /// <c>page_objects::EditError::NoSuchLayer</c>: What an object is to be put in is no layer of the document: neither a group that it lists
+    /// as one nor what several of them decide about (8.11.2).
+    /// </summary>
+    EditErrorNoSuchLayer = 353,
+    /// <summary>
+    /// <c>page_objects::EditError::TooDeep</c>: The object is drawn where as many graphics states are saved as the
+    /// interpreter holds, 64, so that no <c>q</c> can be opened round it; or what is to
+    /// be drawn there draws forms one inside another past the depth it goes to
+    /// (<c>tinker_pdf_content::MAX_FORM_DEPTH</c>).
+    /// </summary>
+    EditErrorTooDeep = 354,
+    /// <summary>
+    /// <c>page_objects::EditError::Clipped</c>: The place is under a clip that what is to be drawn there is not, and no
+    /// operator draws outside it (8.5.4): one that is no shape of three or four
+    /// straight sides holding the page, or all that the object paints.
+    /// </summary>
+    EditErrorClipped = 355,
+    /// <summary>
+    /// <c>page_objects::EditError::CutByClip</c>: What the run shows of a paragraph is to stand where a clip the run is drawn
+    /// under would cut it, and no operator draws outside of one (8.5.4).
+    /// </summary>
+    EditErrorCutByClip = 356,
+    /// <summary>
+    /// <c>page_objects::EditError::Hidden</c>: The place is inside a hidden layer (8.11) that what is to be drawn there
+    /// is not in, and would never show.
+    /// </summary>
+    EditErrorHidden = 357,
+    /// <summary>
+    /// <c>page_objects::EditError::SharedSequence</c>: The object shares a marked-content sequence with others that do not go
+    /// with it, and the sequence says which one it is or what it all stands for
+    /// — an <c>/MCID</c> (14.7.4.2), an <c>/ActualText</c>, an <c>/Alt</c> or an <c>/E</c> — so that
+    /// it can be neither written twice nor parted.
+    /// </summary>
+    EditErrorSharedSequence = 358,
+    /// <summary>
+    /// <c>page_objects::EditError::NotWhole</c>: The operators to be drawn do not read as whole objects: an operator
+    /// stands where 8.2 does not admit it or has other operands than Annex A
+    /// gives it, something is opened and not closed, or closed and not opened,
+    /// or nothing is drawn.
+    /// </summary>
+    EditErrorNotWhole = 359,
+    /// <summary>
+    /// <c>page_objects::EditError::TiedToPlace</c>: The object was drawn by something the place does not have and no operator
+    /// gives it there.
+    /// </summary>
+    EditErrorTiedToPlace = 360,
+    /// <summary>
+    /// <c>page_objects::ReadError::NoSuchPage</c>: The document has no such page.
+    /// </summary>
+    ReadErrorNoSuchPage = 361,
+    /// <summary>
+    /// <c>page_objects::ReadError::Unreadable</c>: The editor's document could not be read back with its edits.
+    /// </summary>
+    ReadErrorUnreadable = 362,
+    /// <summary>
+    /// <c>page_ranges::PageRangeError</c>: Why a list of pages could not be read, or is not one for a document.
+    /// </summary>
+    PageRangeError = 363,
+    /// <summary>
+    /// <c>page_ranges::UnevenSides</c>: Sides that are not the two of one stack: there is neither a back to every
+    /// front nor one to every front but the last.
+    /// </summary>
+    UnevenSides = 364,
+    /// <summary>
+    /// <c>portfolio::PortfolioError::NoCatalog</c>: The trailer has no <c>/Root</c> naming a catalog.
+    /// </summary>
+    PortfolioErrorNoCatalog = 365,
+    /// <summary>
+    /// <c>portfolio::PortfolioError::File</c>: The file that is asked for is not one of the document's, or its files cannot be
+    /// written anew.
+    /// </summary>
+    PortfolioErrorFile = 366,
+    /// <summary>
+    /// <c>portfolio::PortfolioError::FieldKey</c>: A field has no key, or one that another has or that the document needs for itself
+    /// (<c>Type</c>).
+    /// </summary>
+    PortfolioErrorFieldKey = 367,
+    /// <summary>
+    /// <c>portfolio::PortfolioError::NoSuchField</c>: What is sorted by, or listed of a file or a folder, is under a field that the
+    /// portfolio does not have.
+    /// </summary>
+    PortfolioErrorNoSuchField = 368,
+    /// <summary>
+    /// <c>portfolio::PortfolioError::WrongKind</c>: What is listed under the field of this key is not of its kind: a text, a date or a
+    /// finite number where it lists that, and nothing where it lists what is known of the
+    /// file itself.
+    /// </summary>
+    PortfolioErrorWrongKind = 369,
+    /// <summary>
+    /// <c>portfolio::PortfolioError::NoNavigator</c>: The files are to be shown by a navigator of the document's own, and it has none.
+    /// </summary>
+    PortfolioErrorNoNavigator = 370,
+    /// <summary>
+    /// <c>portfolio::PortfolioError::NoSuchFolder</c>: No folder has this number.
+    /// </summary>
+    PortfolioErrorNoSuchFolder = 371,
+    /// <summary>
+    /// <c>portfolio::PortfolioError::FolderNumber</c>: Two folders have this number.
+    /// </summary>
+    PortfolioErrorFolderNumber = 372,
+    /// <summary>
+    /// <c>portfolio::PortfolioError::FolderName</c>: A folder's name is none that a file can have: nothing, more than 255 characters, a
+    /// control character or one of <c>/ \ : * ? " &lt; &gt; |</c> in it, or a full stop at its end.
+    /// </summary>
+    PortfolioErrorFolderName = 373,
+    /// <summary>
+    /// <c>portfolio::PortfolioError::FolderTwice</c>: Two folders that are in one folder have this name, whether its letters are capitals
+    /// or not.
+    /// </summary>
+    PortfolioErrorFolderTwice = 374,
+    /// <summary>
+    /// <c>portfolio::PortfolioError::FolderInUse</c>: The folder of this number is not among those the portfolio is to have, and this file
+    /// is in it.
+    /// </summary>
+    PortfolioErrorFolderInUse = 375,
+    /// <summary>
+    /// <c>portfolio::PortfolioError::TooManyFolders</c>: More folders than are read of a document, or one that is further down than is read.
+    /// </summary>
+    PortfolioErrorTooManyFolders = 376,
+    /// <summary>
+    /// <c>portfolio::PortfolioError::Date</c>: A date with a part out of range (7.9.4).
+    /// </summary>
+    PortfolioErrorDate = 377,
+    /// <summary>
+    /// <c>split::SplitError::Setting</c>: No document can be split by the setting named.
+    /// </summary>
+    SplitErrorSetting = 378,
+    /// <summary>
+    /// <c>split::SplitError::NoItems</c>: The document has no outline, or none of its items goes to a page.
+    /// </summary>
+    SplitErrorNoItems = 379,
+    /// <summary>
+    /// <c>split::SplitError::Empty</c>: The piece has no pages.
+    /// </summary>
+    SplitErrorEmpty = 380,
+    /// <summary>
+    /// <c>split::SplitError::NoPage</c>: The document has no such page.
+    /// </summary>
+    SplitErrorNoPage = 381,
+    /// <summary>
+    /// <c>three_d::ArtworkError::NoStream</c>: The annotation names no stream.
+    /// </summary>
+    ArtworkErrorNoStream = 382,
+    /// <summary>
+    /// <c>three_d::ArtworkError::Unreadable</c>: The stream's data cannot be read.
+    /// </summary>
+    ArtworkErrorUnreadable = 383,
+    /// <summary>
+    /// <c>three_d::ArtworkError::Format</c>: It is in a format that is not read here.
+    /// </summary>
+    ArtworkErrorFormat = 384,
+    /// <summary>
+    /// <c>three_d::ArtworkError::Scene</c>: Its bytes are not what they should be.
+    /// </summary>
+    ArtworkErrorScene = 385,
+    /// <summary>
+    /// <c>three_d::scene::Refused::CutOff</c>: Its data breaks off.
+    /// </summary>
+    RefusedCutOff = 386,
+    /// <summary>
+    /// <c>three_d::scene::Refused::Broken</c>: Its data contradicts itself or points outside its own lists.
+    /// </summary>
+    RefusedBroken = 387,
+    /// <summary>
+    /// <c>three_d::scene::Refused::TooLarge</c>: It holds more than its <c>Budget</c> has left, which is
+    /// <c>MAX_DECODED_BYTES</c> at the most.
+    /// </summary>
+    RefusedTooLarge = 388,
+    /// <summary>
+    /// <c>three_d::scene::Refused::TooLong</c>: It takes more steps than its <c>Budget</c> has left, which
+    /// is <c>MAX_DECODE_STEPS</c> at the most, or a
+    /// picture more samples, which is
+    /// <c>MAX_DRAWN_SAMPLES</c>.
+    /// </summary>
+    RefusedTooLong = 389,
+    /// <summary>
+    /// <c>three_d::scene::Refused::Elsewhere</c>: It is in another file, which is not opened.
+    /// </summary>
+    RefusedElsewhere = 390,
+    /// <summary>
+    /// <c>three_d::scene::Refused::Undecoded</c>: It is in a format that nothing here decodes. See
+    /// <c>Scene::with_decoder</c>.
+    /// </summary>
+    RefusedUndecoded = 391,
+    /// <summary>
+    /// <c>three_d::scene::SceneError::NoHeader</c>: They do not begin with the header of a U3D file (ECMA-363 9.4.1).
+    /// </summary>
+    SceneErrorNoHeader = 392,
+    /// <summary>
+    /// <c>thumbnails::ThumbnailError::NoSuchPage</c>: A page was asked for that the document does not have.
+    /// </summary>
+    ThumbnailErrorNoSuchPage = 393,
+    /// <summary>
+    /// <c>thumbnails::ThumbnailError::Unreadable</c>: The document as it is edited does not open.
+    /// </summary>
+    ThumbnailErrorUnreadable = 394,
     // </projected statuses>
 }
 
@@ -1900,6 +2620,24 @@ internal static partial class Native
         }
     }
 
+    /// <summary>A text whose length was written beside it, taken and freed: a
+    /// null byte may stand inside it.</summary>
+    internal static string? TakeText(IntPtr raw, nuint length)
+    {
+        if (raw == IntPtr.Zero)
+        {
+            return null;
+        }
+        try
+        {
+            return Marshal.PtrToStringUTF8(raw, checked((int)length));
+        }
+        finally
+        {
+            tpdf_string_free(raw);
+        }
+    }
+
     internal static void Check(int status)
     {
         if (status == 0)
@@ -2135,6 +2873,13 @@ internal static partial class Native
     /// argument on this boundary is.</summary>
     internal static byte[] Utf8(string text) =>
         System.Text.Encoding.UTF8.GetBytes(text + '\0');
+
+    /// <summary>The same of the argument <paramref name="name"/>, refused
+    /// where a null character inside it would end it there.</summary>
+    internal static byte[] Text(string text, string name) =>
+        text.Contains('\0')
+            ? throw new ArgumentException("It holds a null character.", name)
+            : Utf8(text);
 }
 
 /// <summary>

@@ -131,4 +131,27 @@ abstract class PageBuilderCalls extends Held {
             return out.get(Native.INT, 0) != 0;
         }
     }
+
+    /**
+     * Begins to draw inside a layer, until <code>PageBuilder::end_optional</code>: the
+     * explicit form of <code>PageBuilder::optional</code>, for a caller whose drawing
+     * is not shaped like a closure. What is drawn between the two is written
+     * as a closure's is, byte for byte.
+     */
+    public boolean beginOptional(LayerId layer) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeLayers.tpdf_page_builder_begin_optional, call.lend(this), call.lend(layer), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /** Ends the layer <code>PageBuilder::begin_optional</code> began last. */
+    public boolean endOptional() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeLayers.tpdf_page_builder_end_optional, call.lend(this), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
 }

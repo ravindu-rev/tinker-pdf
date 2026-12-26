@@ -317,3 +317,150 @@ leave cbz::RarWarning SU-12.42
 leave cbz::SevenZipWarning SU-12.42
 leave cbz::TarWarning SU-12.42
 script comic-archives
+
+generic LayerMembership L=LayerId
+generic LayerMembership L=ObjRef EditorLayerMembership
+generic LayerExpression L=LayerId
+generic LayerExpression L=ObjRef EditorLayerExpression
+generic NewLayerConfiguration L=LayerId
+generic NewLayerConfiguration L=ObjRef EditorLayerConfiguration
+generic LayerEntry L=LayerId
+generic LayerEntry L=ObjRef EditorLayerEntry
+made page_objects::ParagraphEdit of paragraph text
+made Border styled
+# What a surface has by hand, and its comparison program, is called that.
+name three_d::scene::Blend ThreeDSceneBlend
+name three_d::scene::Shown ThreeDSceneShown
+made three_d::scene::Section of
+made geo::GeoMeasure of
+generic three_d::scene::Palette T=three_d::scene::Light three_d::scene::Lights
+generic three_d::scene::Palette T=three_d::scene::Material three_d::scene::Materials
+generic three_d::scene::Palette T=three_d::scene::Model three_d::scene::Models
+generic three_d::scene::Palette T=three_d::scene::Motion three_d::scene::Motions
+generic three_d::scene::Palette T=three_d::scene::Node three_d::scene::Nodes
+generic three_d::scene::Palette T=three_d::scene::Shader three_d::scene::Shaders
+generic three_d::scene::Palette T=three_d::scene::Texture three_d::scene::Textures
+generic three_d::scene::Palette T=three_d::scene::View three_d::scene::Views
+number AnnotationFlags raw from_raw
+arms AnnotationPayload of AnnotationKind Shape=Square TextMarkup=Highlight
+wraps three_d::scene::Name as_bytes from_bytes
+wraps page_objects::ObjectId path from_path
+object three_d::scene::Picture
+object three_d::Artwork
+object VisualComparison
+object VisualPage
+object page_objects::Replaced
+
+area layers
+step SU-12.10
+cross PageBuilder::begin_optional PageBuilder::end_optional DocumentBuilder::add_named_destination
+cross DocumentEditor::add_named_destination DocumentBuilder::add_layer DocumentBuilder::add_layer_membership
+cross DocumentBuilder::add_layer_configuration DocumentBuilder::set_layer_order
+cross DocumentBuilder::set_radio_layers DocumentBuilder::lock_layer DocumentEditor::set_layer_visible
+cross DocumentEditor::set_layer_visible_in DocumentEditor::set_layer_locked DocumentEditor::set_layer_order
+cross DocumentEditor::set_radio_layers DocumentEditor::add_layer DocumentEditor::remove_layer
+cross DocumentEditor::add_layer_membership DocumentEditor::add_layer_configuration
+cross DocumentEditor::remove_layer_configuration DocumentEditor::choose_layer_configuration
+cross DocumentEditor::set_layer_of DocumentEditor::is_layer LayerUsage PageElement PrintElement
+cross LayerMembership::* LayerPolicy LayerExpression NewLayerConfiguration::* LayerBase LayerEntry LayerId::*
+cross DestKind::is_writable
+script layers
+
+area page_objects
+step SU-12.54
+cross page_objects::* DocumentEditor::page_contents DocumentEditor::page_resources
+cross DocumentEditor::name_resource DocumentEditor::revision DocumentEditor::upcoming BlendMode::pdf_name
+# What those say with.
+cross BlendMode ColorFamily
+script page-objects
+
+area revisions
+step SU-12.57
+cross merge_documents MergeSource MergedDocuments MergeRefusal Document::revision_count
+cross Document::revision_range Document::revision_bytes Document::at_revision Document::roll_back
+cross Document::revision_changes MergeError::* MergeOptions::* Renaming::* OutlineMode::* Merged::*
+cross Renamed::* NameKind::* MergeWarning::* MergeWarningKind::* Document::compare_text Comparison
+cross Comparison::serialize Comparison::annotate ComparisonChange ComparisonFormat::* ChangeClass::*
+cross ChangeSide ChangeFormat ChangeRegion ChangeMark CompareWarning::* CompareError::* ComparedDocument::*
+cross COMPARISON_FORMAT_VERSION MAX_EDITS_SEARCHED MAX_COMPARED_WORDS Page::compare_visually
+cross Page::compare_overlaid VisualOptions IgnoredRegion OverlayColours VisualObjects VisualObject
+cross VisualObjectKind VisualObjectChange VisualObjectPlace Document::compare_visually VisualComparison
+cross VisualComparison::is_same VisualComparison::serialize VisualPair VISUAL_COMPARISON_FORMAT_VERSION
+cross VisualPage VisualPage::is_same VisualSide VisualRegion
+script revisions
+
+area attachments
+step SU-12.58
+cross DocumentEditor::attached_file DocumentEditor::replace_attached_file DocumentEditor::detach_file
+cross DocumentEditor::detach_files DocumentEditor::embed_file Detached Document::embedded_file_info
+cross Document::embedded_file_data EmbeddedFileInfo::* EmbeddedFileData FileChecksum
+# What those say with.
+cross Attachment EmbeddedFile
+script attachments
+
+area page_assembly
+step SU-12.60
+cross page_ranges::* geometry::* overlay::* impose::* split::*
+# What those say with.
+cross BilevelCodec ContinuousCodec EmbedReport EmbedWarning EmbeddedFont EmbeddedFormat FontEmbedding
+cross FontPolicy ImageCoding ImageOutcome ImagePolicy ImageRecoding ImageReport JpegHuffman JpegProcess
+cross JpegTables LeftFont LeftReason MeasuredAt Recoded Resampling SampleCodec SaveOptions Saved
+cross StampPlacement SubsetOutcome SubsetReport Subsetted Type3Subsetted Untouched UntouchedImage
+cross UntouchedImageReason UntouchedReason pagination::PageSet pagination::Parity subset::Apart
+cross subset::ApartReason subset::DroppedProgram subset::Joined subset::KeptProgram subset::KeptReason
+cross subset::Standard14Report subset::Type1CffRefusal subset::Unconverted subset::UnconvertedReason
+cross subset::UnionRefusal write::ContentOutcome write::ContentPolicy write::ContentReport write::ExternalFile
+cross write::ExternalFiles write::ExternalRefusal write::ExternalReport write::ExternalStreams
+cross write::FilterReport write::InternalisedStream write::KeptStream write::KeptStreamReason
+cross write::LeftExternal write::MinifiedStream write::Standard14Outcome write::Standard14Programs
+cross write::Type1Programs
+script page-assembly
+
+area settings
+step SU-12.63
+cross bookmarks::* Document::language Document::page_mode Document::page_layout Document::mark_info
+cross DocumentEditor::set_language DocumentEditor::set_page_mode DocumentEditor::set_page_layout
+cross DocumentEditor::set_mark_info PageMode::* PageArrangement::* MarkInfo::* Document::page_label_ranges
+cross thumbnails::* Page::thumbnail DocumentEditor::set_page_thumbnail DocumentEditor::remove_page_thumbnails
+cross Document::article_threads DocumentEditor::set_article_threads ArticleThread::* Bead::* ArticleError::*
+cross Page::transition Page::display_duration DocumentEditor::set_page_transition
+cross DocumentEditor::set_page_duration PageTransition::* TransitionStyle::* TransitionLines::*
+cross TransitionMotion::* TransitionDirection::* transitions::* Document::repaired Document::first_repair
+cross CosDocument::repaired CosDocument::first_repair RepairError::* Document::portfolio
+cross Document::portfolio_files portfolio::* DocumentEditor::set_portfolio
+cross DocumentEditor::set_portfolio_details DocumentEditor::move_portfolio_file PageTemplate::*
+cross Document::page_templates DocumentEditor::page_templates DocumentEditor::spawn_page SpawnedPage::*
+cross SpawnError::*
+# What those say with.
+cross LabelStyle OutlineEntry PageLabelRange SampleRefusal
+script settings
+
+area journal
+step SU-12.67
+cross DocumentEditor::begin_operation OpenOperation::* DocumentEditor::begin_attempt
+cross DocumentEditor::end_attempt OpenAttempt DocumentEditor::keep_journal DocumentEditor::end_journal
+cross DocumentEditor::limit_journal DocumentEditor::undo DocumentEditor::redo DocumentEditor::journal Journal
+cross JournalEntry DocumentEditor::save_journal DocumentEditor::resume Document::resume JournalError::*
+script journal
+
+area export
+step SU-12.68
+cross Document::export export::* Export::* ExportBlock::* ExportOptions ExportWarning::*
+script export
+
+area measurement
+step SU-12.70
+cross measure::* geo::* Page::viewports Page::viewport_at Page::scale_at Page::scale_of Document::measured
+# What those say with.
+cross Annotation AnnotationAppearance::* AnnotationFlags::* AnnotationKind AnnotationPayload AnnotationPayload::of AppearanceKind Border
+cross BorderEffect FileSpec LineState Linked PathSegment RichText Turned annotate::AnnotateError
+cross annotate::Fault
+script measurement
+
+area artwork
+step SU-12.74
+cross three_d::* Page::artworks Document::artwork
+leave three_d::ArtworkRendering SU-12.36
+leave three_d::scene::Palette::find_mut refused
+leave three_d::scene::Staged::draw refused
+script artwork

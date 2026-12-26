@@ -1154,12 +1154,13 @@ func EpubOcfResolveReference(referring string, reference string, limits EpubLimi
 	c_reference := c.text("reference", reference)
 	c_limits := c.value(func(w *blockWriter) { limits.write(w) })
 	var out *C.char
+	var outLen C.size_t
 	if err = c.run(func() C.enum_TpdfStatus {
-		return C.tpdf_epub_ocf_resolve_reference(c_referring, c_reference, c_limits, &out)
+		return C.tpdf_epub_ocf_resolve_reference(c_referring, c_reference, c_limits, &out, &outLen)
 	}); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // ContentDocument: Whether this is an EPUB content document (§6), which is the only thing a
@@ -1230,10 +1231,11 @@ func (v *EpubPackagePackage) CoverImage() (answer *EpubPackageItem, err error) {
 func (v *EpubPackagePackage) Creator() (answer *string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_epub_package_package_creator(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_epub_package_package_creator(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // Defects: Everything §5.5.3.1 and §5.6.1 tolerated.
@@ -1275,10 +1277,11 @@ func (v *EpubPackagePackage) Items() (answer []EpubPackageItem, err error) {
 func (v *EpubPackagePackage) Language() (answer *string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_epub_package_package_language(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_epub_package_package_language(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // Nav: The item carrying the `nav` property, which is the navigation document
@@ -1297,10 +1300,11 @@ func (v *EpubPackagePackage) Nav() (answer *EpubPackageItem, err error) {
 func (v *EpubPackagePackage) Path() (answer string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_epub_package_package_path(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_epub_package_package_path(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // RenditionLayout: EPUB 3.3 §8.2's book-wide `rendition:layout`, or
@@ -1339,20 +1343,22 @@ func (v *EpubPackagePackage) Spine() (answer []SpineItem, err error) {
 func (v *EpubPackagePackage) Title() (answer *string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_epub_package_package_title(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_epub_package_package_title(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // Toc: The `toc` attribute of `<spine>`: the `id` of the NCX, for EPUB 2.
 func (v *EpubPackagePackage) Toc() (answer *string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_epub_package_package_toc(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_epub_package_package_toc(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // Unimplemented: Every distinct §5.6.2 property in the manifest that this build does not
@@ -1375,10 +1381,13 @@ func (v *EpubPackagePackage) Unimplemented() (answer []Tuple2[Property, uint32],
 func (v *EpubPackagePackage) UniqueIdentifier() (answer *string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_epub_package_package_unique_identifier(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus {
+		return C.tpdf_epub_package_package_unique_identifier(v.lent(), &out, &outLen)
+	}); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // Version: Which version the package document declared.

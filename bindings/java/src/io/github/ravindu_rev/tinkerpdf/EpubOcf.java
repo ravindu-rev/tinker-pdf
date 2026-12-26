@@ -88,8 +88,9 @@ public final class EpubOcf {
     public static String resolveReference(String referring, String reference, EpubLimits limits) {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeEpubPackage.tpdf_epub_ocf_resolve_reference, call.text("referring", referring), call.text("reference", reference), call.value(limits::write), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeEpubPackage.tpdf_epub_ocf_resolve_reference, call.text("referring", referring), call.text("reference", reference), call.value(limits::write), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 }

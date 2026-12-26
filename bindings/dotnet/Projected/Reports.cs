@@ -648,48 +648,48 @@ public sealed partial class ComicInfo : IDisposable
     public string? Number()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_comic_info_number(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_comic_info_number(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 
     /// <summary><c>&lt;Penciller&gt;</c>.</summary>
     public string? Penciller()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_comic_info_penciller(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_comic_info_penciller(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 
     /// <summary><c>&lt;Series&gt;</c>.</summary>
     public string? Series()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_comic_info_series(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_comic_info_series(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 
     /// <summary><c>&lt;Summary&gt;</c>.</summary>
     public string? Summary()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_comic_info_summary(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_comic_info_summary(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 
     /// <summary><c>&lt;Title&gt;</c>, the issue's own name where it has one.</summary>
     public string? Title()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_comic_info_title(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_comic_info_title(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 
     /// <summary><c>&lt;Writer&gt;</c>.</summary>
     public string? Writer()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_comic_info_writer(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_comic_info_writer(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 }
 
@@ -747,22 +747,22 @@ public static partial class DialectCalls
     /// <summary>The fixed-representation relationship type this dialect uses.</summary>
     public static string FixedRepresentation(this Dialect self)
     {
-        Native.Check(Native.tpdf_dialect_fixed_representation((int)self, out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_dialect_fixed_representation((int)self, out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>The element namespace this dialect uses.</summary>
     public static string Namespace(this Dialect self)
     {
-        Native.Check(Native.tpdf_dialect_namespace((int)self, out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_dialect_namespace((int)self, out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>The required-resource relationship type this dialect uses.</summary>
     public static string RequiredResource(this Dialect self)
     {
-        Native.Check(Native.tpdf_dialect_required_resource((int)self, out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_dialect_required_resource((int)self, out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -2963,31 +2963,31 @@ internal static partial class Native
     internal static extern int tpdf_comic_info_is_empty(IntPtr comicInfo, out int @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_comic_info_number(IntPtr comicInfo, out IntPtr @out);
+    internal static extern int tpdf_comic_info_number(IntPtr comicInfo, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_comic_info_penciller(IntPtr comicInfo, out IntPtr @out);
+    internal static extern int tpdf_comic_info_penciller(IntPtr comicInfo, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_comic_info_series(IntPtr comicInfo, out IntPtr @out);
+    internal static extern int tpdf_comic_info_series(IntPtr comicInfo, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_comic_info_summary(IntPtr comicInfo, out IntPtr @out);
+    internal static extern int tpdf_comic_info_summary(IntPtr comicInfo, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_comic_info_title(IntPtr comicInfo, out IntPtr @out);
+    internal static extern int tpdf_comic_info_title(IntPtr comicInfo, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_comic_info_writer(IntPtr comicInfo, out IntPtr @out);
+    internal static extern int tpdf_comic_info_writer(IntPtr comicInfo, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_dialect_fixed_representation(int dialect, out IntPtr @out);
+    internal static extern int tpdf_dialect_fixed_representation(int dialect, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_dialect_namespace(int dialect, out IntPtr @out);
+    internal static extern int tpdf_dialect_namespace(int dialect, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_dialect_required_resource(int dialect, out IntPtr @out);
+    internal static extern int tpdf_dialect_required_resource(int dialect, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_document_archive(IntPtr document, out IntPtr @out);

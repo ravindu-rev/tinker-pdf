@@ -3756,87 +3756,96 @@ func (v *ComicInfo) IsEmpty() (answer bool, err error) {
 func (v *ComicInfo) Number() (answer *string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_comic_info_number(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_comic_info_number(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // Penciller: `<Penciller>`.
 func (v *ComicInfo) Penciller() (answer *string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_comic_info_penciller(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_comic_info_penciller(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // Series: `<Series>`.
 func (v *ComicInfo) Series() (answer *string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_comic_info_series(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_comic_info_series(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // Summary: `<Summary>`.
 func (v *ComicInfo) Summary() (answer *string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_comic_info_summary(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_comic_info_summary(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // Title: `<Title>`, the issue's own name where it has one.
 func (v *ComicInfo) Title() (answer *string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_comic_info_title(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_comic_info_title(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // Writer: `<Writer>`.
 func (v *ComicInfo) Writer() (answer *string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_comic_info_writer(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_comic_info_writer(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // FixedRepresentation: The fixed-representation relationship type this dialect uses.
 func (v Dialect) FixedRepresentation() (answer string, err error) {
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_dialect_fixed_representation(C.int(v), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_dialect_fixed_representation(C.int(v), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // Namespace: The element namespace this dialect uses.
 func (v Dialect) Namespace() (answer string, err error) {
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_dialect_namespace(C.int(v), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_dialect_namespace(C.int(v), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // RequiredResource: The required-resource relationship type this dialect uses.
 func (v Dialect) RequiredResource() (answer string, err error) {
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_dialect_required_resource(C.int(v), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_dialect_required_resource(C.int(v), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // Archive: Where this document's pages came from, when it was synthesised from a

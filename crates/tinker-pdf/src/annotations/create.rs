@@ -41,8 +41,12 @@ fn no_endings() -> (String, String) {
 /// written with the one that holds what is drawn of it. A `rect` a caller gives it is
 /// written as it is given, and what is drawn outside it is cut off (12.5.5).
 impl Annotation {
-    /// An annotation that says nothing but what it is and where.
-    pub(super) fn saying(
+    /// An annotation of any kind that says nothing but what it is, where, and its
+    /// family's own entries: not even that it prints. Every other field is the
+    /// caller's to set. The constructors by subtype below are what a new one is
+    /// usually begun with.
+    #[must_use]
+    pub fn new(
         kind: AnnotationKind,
         rect: (f64, f64, f64, f64),
         payload: AnnotationPayload,
@@ -93,7 +97,7 @@ impl Annotation {
     ) -> Annotation {
         Annotation {
             flags: AnnotationFlags::default().with_print(true),
-            ..Annotation::saying(kind, rect, payload)
+            ..Annotation::new(kind, rect, payload)
         }
     }
 
@@ -138,7 +142,7 @@ impl Annotation {
         let payload = AnnotationPayload::Popup { open: false };
         Annotation {
             parent: Some(parent),
-            ..Annotation::saying(AnnotationKind::Popup, rect, payload)
+            ..Annotation::new(AnnotationKind::Popup, rect, payload)
         }
     }
 
@@ -490,6 +494,63 @@ mod tests {
     use super::*;
 
     const RECT: (f64, f64, f64, f64) = (10.0, 10.0, 90.0, 40.0);
+
+    /// **What a kind's own entries are before anything is stated is what a file
+    /// that states none of them is read as**, for every subtype there is and one
+    /// there is not; and one made whole says no more than that.
+    #[test]
+    fn a_kinds_payload_is_that_of_an_annotation_that_states_nothing() {
+        let subtypes = [
+            "Text",
+            "Link",
+            "FreeText",
+            "Line",
+            "Square",
+            "Circle",
+            "Polygon",
+            "PolyLine",
+            "Highlight",
+            "Underline",
+            "Squiggly",
+            "StrikeOut",
+            "Caret",
+            "Stamp",
+            "Ink",
+            "Popup",
+            "FileAttachment",
+            "Sound",
+            "Movie",
+            "Screen",
+            "Widget",
+            "PrinterMark",
+            "TrapNet",
+            "Watermark",
+            "Redact",
+            "3D",
+            "Projection",
+            "RichMedia",
+            "Nonesuch",
+        ];
+        let each = subtypes.map(|name| format!("<</Subtype/{name}/Rect[10 10 90 40]>>"));
+        let file = format!(
+            "%PDF-2.0\n1 0 obj <</Type/Catalog/Pages 2 0 R>> endobj\n\
+             2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 200 100]>> endobj\n\
+             3 0 obj <</Type/Page/Parent 2 0 R/Annots[{}]>> endobj\n\
+             trailer <</Root 1 0 R/Size 4>>\n",
+            each.concat()
+        );
+        let document = crate::Document::open(file.into_bytes()).expect("it is repaired");
+        let read = document.page(0).expect("a page").annotations();
+        assert_eq!(read.len(), subtypes.len());
+        for (name, read) in subtypes.iter().zip(read) {
+            assert_eq!(read.kind, AnnotationKind::from_name(name.as_bytes()));
+            let made = Annotation::new(read.kind.clone(), RECT, AnnotationPayload::of(&read.kind));
+            assert_eq!(made, read, "{name}");
+        }
+        for kind in [AnnotationKind::Unnamed, AnnotationKind::Unreadable] {
+            assert_eq!(AnnotationPayload::of(&kind), AnnotationPayload::None);
+        }
+    }
 
     /// A date is said in both ways at once, or, where 7.9.4 cannot spell it, not at
     /// all.

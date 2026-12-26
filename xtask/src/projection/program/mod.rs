@@ -103,7 +103,8 @@ fn object(expr: &Expr<'_>, plan: &Plan) -> Option<u16> {
 
 /// A script's name as a function's: `first-values` is `first_values`.
 fn function(script: &str) -> String {
-    script.replace('-', "_")
+    // JavaScript keeps `export` for itself.
+    format!("{}_script", script.replace('-', "_"))
 }
 
 /// `text` between double quotes, in the escapes C, C#, Go, Java, Ruby,

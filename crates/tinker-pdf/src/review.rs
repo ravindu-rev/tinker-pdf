@@ -244,6 +244,22 @@ impl State {
 }
 
 impl Comment {
+    /// A comment that begins a thread, with no other part and no state: the
+    /// annotation at `index` of page `page`. What a review holds is read
+    /// ([`Review`]); this is for asking a [`Filter`] of one that is not.
+    #[must_use]
+    pub fn new(page: u32, index: usize, annotation: Annotation) -> Comment {
+        Comment {
+            page,
+            index,
+            annotation,
+            answers: None,
+            depth: 0,
+            group: Vec::new(),
+            changes: Vec::new(),
+        }
+    }
+
     /// Who made it (`/T`), where it says.
     #[must_use]
     pub fn author(&self) -> Option<&str> {
@@ -526,13 +542,9 @@ fn read_page(
         let annotation = whole(read, entries.get(index)?)?;
         *at.get_mut(index)? = Some(comments.len());
         comments.push(Comment {
-            page,
-            index,
-            annotation,
             answers: above.and_then(|above| at.get(above).copied().flatten()),
             depth,
-            group: Vec::new(),
-            changes: Vec::new(),
+            ..Comment::new(page, index, annotation)
         });
     }
     for (index, part) in threads.parts.iter().enumerate() {

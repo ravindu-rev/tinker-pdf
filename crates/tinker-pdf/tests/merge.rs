@@ -11,11 +11,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use tinker_pdf::{
-    ByteSource, Destination, DeveloperExtension, Document, DocumentEditor, FieldKind, LayerNode,
-    LayerOptions, Merge, MergeError, MergeOptions, MergeWarning, MergeWarningKind, Merged,
-    NameKind, ObjRef, OutlineItem, OutlineMode, OutputIntent, PdfACoverage, PdfUaPart, Renamed,
-    Renaming, RenderOptions, SliceSource, SourceMiss, StructElement, StructKid, Usage, WriteMode,
-    WriteOptions, CHUNK_SIZE,
+    merge_documents, ByteSource, Destination, DeveloperExtension, Document, DocumentEditor,
+    FieldKind, LayerNode, LayerOptions, Merge, MergeError, MergeOptions, MergeRefusal, MergeSource,
+    MergeWarning, MergeWarningKind, Merged, NameKind, ObjRef, OutlineItem, OutlineMode,
+    OutputIntent, PdfACoverage, PdfUaPart, Renamed, Renaming, RenderOptions, SliceSource,
+    SourceMiss, StructElement, StructKid, Usage, WriteMode, WriteOptions, CHUNK_SIZE,
 };
 use tinker_pdf_cos::{limits, trees, Dict, Name, Object, PdfString, Resolve, Resolver, StreamData};
 
@@ -731,6 +731,67 @@ impl ByteSource for Failing {
         }
         self.bytes.read(range)
     }
+}
+
+/// **A list of documents is merged as one after another are**, each where it is
+/// said to go in or after the last: the same file, the same report and the
+/// pages [`Merge::insert`] answers with. One that is refused is named by its
+/// place, and those before it are taken out.
+#[test]
+fn a_list_of_documents_is_merged_as_each_of_them_is() {
+    let bytes = linked(100);
+    let (cover, annex) = (opened(&linked(200)), opened(&linked(300)));
+    let by_one = |editor: &mut DocumentEditor| {
+        let mut merge = Merge::new(editor, MergeOptions::default());
+        let pages = [
+            merge.insert(&cover, "cover", 0),
+            merge.append(&annex, "annex"),
+            merge.insert(&cover, "", 2),
+        ];
+        (
+            pages.map(|pages| pages.expect("it is put in")),
+            merge.finish(),
+        )
+    };
+    let source = |document: &Document, name: &str, index| MergeSource {
+        document: document.clone(),
+        name: name.to_owned(),
+        index,
+    };
+    let sources = [
+        source(&cover, "cover", Some(0)),
+        source(&annex, "annex", None),
+        source(&cover, "", Some(2)),
+    ];
+    let doc = opened(&bytes);
+    let (mut one, mut all) = (doc.editor(), doc.editor());
+    let (pages, merged) = by_one(&mut one);
+    let made = merge_documents(&mut all, &sources, MergeOptions::default()).expect("they are in");
+    assert_eq!((&made.pages[..], &made.merged), (&pages[..], &merged));
+    for mode in [WriteMode::Rewrite, WriteMode::Incremental] {
+        assert_eq!(saved(&all, mode), saved(&one, mode));
+    }
+    let made = merge_documents(&mut all, &[], MergeOptions::default()).expect("none is in");
+    assert!(made.pages.is_empty() && made.merged.renamed.is_empty());
+
+    let mut editor = doc.editor();
+    let state = saved(&editor, WriteMode::Rewrite);
+    let sources = [
+        source(&cover, "cover", None),
+        source(&annex, "annex", Some(99)),
+    ];
+    let refused = merge_documents(&mut editor, &sources, MergeOptions::default());
+    let error = MergeError::PastLastPage {
+        index: 99,
+        pages: 6,
+    };
+    let refusal = MergeRefusal { source: 1, error };
+    assert_eq!(
+        refusal.to_string(),
+        "document 1: index 99 is past the end of 6 pages"
+    );
+    assert_eq!(refused, Err(refusal));
+    assert_eq!(saved(&editor, WriteMode::Rewrite), state);
 }
 
 /// Everything that keeps a document from being put in is found before anything

@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::emit::c::{declared, function as c_function};
+use super::emit::c::{declared, function as c_function, inlines};
 use super::hand::Hand;
 use super::instances::instantiated;
 use super::ledger::Ledger;
@@ -198,6 +198,11 @@ pub enum Shape {
 pub struct Arm {
     pub name: String,
     pub number: u16,
+    /// Whether it may gain fields.
+    pub open: bool,
+    /// The call that makes one no other crate can write out, its fields still
+    /// to be set.
+    pub blank: Option<String>,
     pub form: Form,
     pub fields: Vec<Field>,
     pub doc: Vec<String>,
@@ -380,11 +385,15 @@ impl Area {
         self.types.iter().chain(calls).chain(constants)
     }
 
-    /// Whether a surface has nothing of the area but what it has by hand.
+    /// Whether a surface has nothing of the area but what it has by hand. What
+    /// a value holds has the C functions that put it there and take it out,
+    /// whoever has the rest of it.
     pub fn is_bare(&self, plan: &Plan, surface: Side) -> bool {
         let mut types = self.types.iter().map(|path| plan.of(path));
         let is_by_hand = types.all(|ty| ty.is_carried(surface));
-        is_by_hand && self.calls.is_empty() && self.constants.is_empty()
+        let is_over_c = matches!(surface, Side::C | Side::DotNet | Side::Java);
+        let is_put = is_over_c && self.types.iter().any(|path| plan.held.contains(path));
+        is_by_hand && !is_put && self.calls.is_empty() && self.constants.is_empty()
     }
 }
 
@@ -399,6 +408,9 @@ pub struct Plan {
     pub statuses: Vec<Status>,
     /// The functions the C ABI exports, those by hand among them.
     pub exports: BTreeSet<String>,
+    /// The functions of the values' C header that have not the name their type
+    /// and field give, and the one each has.
+    pub inlines: BTreeMap<String, String>,
 }
 
 /// The status of an error's arm.
@@ -446,7 +458,10 @@ pub fn plan(
     let (surface, mut problems) = instantiated(surface, spec);
     let surface = &surface;
     // Every item by its path, with the one the facade has it at.
-    let types = surface.types.iter().map(|(path, ty)| (path, &ty.base));
+    // An alias is what it stands for, and none of them.
+    let own = |ty: &read::Type| !matches!(ty.kind, Kind::Alias(_));
+    let types = surface.types.iter().filter(|(_, ty)| own(ty));
+    let types = types.map(|(path, ty)| (path, &ty.base));
     let calls = surface.calls.iter().map(|(path, call)| (path, &call.base));
     let constants = surface.constants.keys().map(|path| (path, path));
     let items: Vec<(&String, &String)> = types.chain(calls).chain(constants).collect();
@@ -589,7 +604,7 @@ pub fn plan(
             let number = ledger.status(&path);
             statuses.push(Status {
                 path,
-                name,
+                name: hand.status(name),
                 number,
                 of: ty.number,
                 arm,
@@ -653,6 +668,7 @@ pub fn plan(
         held,
         statuses,
         exports: BTreeSet::new(),
+        inlines: BTreeMap::new(),
     };
     if !problems.is_empty() {
         // A type that has no plan is in the way of all that names it.
@@ -679,6 +695,7 @@ pub fn plan(
     let own = plan.areas.iter().flat_map(|area| declared(area, &plan));
     let own: BTreeSet<String> = own.map(|function| function.name).collect();
     plan.exports = hand.exports().chain(own).collect();
+    plan.inlines = inlines(&plan.types, &plan.exports);
     (plan, problems)
 }
 
@@ -1100,9 +1117,13 @@ impl Planner<'_> {
                         fields.push(planned);
                     }
                     fields.sort_by_key(|field| field.place);
+                    let blank = self.blank(ty, arm)?;
+                    made &= !arm.open || blank.is_some();
                     all.push(Arm {
                         name: arm.name.clone(),
                         number: numbers.arms.number(&arm.name),
+                        open: arm.open,
+                        blank,
                         form: arm.form,
                         fields,
                         doc: arm.doc.clone(),
@@ -1247,6 +1268,27 @@ impl Planner<'_> {
             of,
             answers,
         })
+    }
+
+    /// The call that makes an arm no other crate can write out, of the arm of
+    /// another enum the spec says.
+    fn blank(&self, ty: &read::Type, arm: &read::Arm) -> Result<Option<String>, String> {
+        let Some((call, of, names)) = self.spec.arms.get(&ty.path).filter(|_| arm.open) else {
+            return Ok(None);
+        };
+        let name = names.get(&arm.name).unwrap_or(&arm.name);
+        let own = self.surface.types.get(of).map(|of| &of.kind);
+        let is_there = |all: &[read::Arm]| all.iter().any(|one| one.name == *name);
+        if !matches!(own, Some(Kind::Enum(all)) if is_there(all)) {
+            return Err(format!("`{of}` has no arm `{name}`"));
+        }
+        let path = format!("{}::{call}", ty.path);
+        let call = self.surface.calls.get(&path);
+        let call = call.ok_or_else(|| format!("the facade has no `{path}`"))?;
+        Ok(Some(format!(
+            "{}(&tinker_pdf::{of}::{name})",
+            self.path(call)?
+        )))
     }
 
     /// The call that makes a struct no other crate can write out: the one the
@@ -1541,6 +1583,11 @@ impl Planner<'_> {
         if let Some((name, _)) = call.parameters.first() {
             return Err(format!("it is generic over `{name}`"));
         }
+        // A value is handed over again for each call on it.
+        let is_on = call.receiver != Receiver::None;
+        if let Some(ty) = owner.filter(|ty| is_on && !ty.is_object() && !ty.made) {
+            return Err(format!("a host cannot make the `{}` it is on", ty.path));
+        }
         let mut args = Vec::new();
         for (name, ty) in &call.args {
             let wrong = |why| format!("its argument `{name}`: {why}");
@@ -1752,6 +1799,9 @@ impl Planner<'_> {
                 for bound in all {
                     match bound.std() {
                         Some(("Into", [of])) => return self.own(of),
+                        Some(("AsRef", [Ty::Slice(of)])) => {
+                            return same(format!("Vec<{}>", self.rust(of)?));
+                        }
                         Some(("AsRef", _)) => return same("String".to_string()),
                         Some(("IntoIterator", [Ty::Bound(_, of)])) => {
                             return same(format!("Vec<{}>", self.own(of)?.0));

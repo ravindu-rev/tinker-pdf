@@ -963,6 +963,7 @@ pub unsafe extern "C" fn tpdf_object_path_parse(
 pub unsafe extern "C" fn tpdf_object_path_text(
     object_path: *const TpdfObjectPath,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -973,8 +974,9 @@ pub unsafe extern "C" fn tpdf_object_path_text(
         )?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::ObjectPath::text(&object_path).to_string()),
-        )?;
+        );
         Ok(())
     })
 }

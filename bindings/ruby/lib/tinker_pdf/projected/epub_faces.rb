@@ -4,7 +4,7 @@
 
 module TinkerPdf
   module Native
-    extern 'int tpdf_face_defect_describe(void *face_defect, void **out)'
+    extern 'int tpdf_face_defect_describe(void *face_defect, void **out, size_t *out_len)'
   end
 
   # Why one `@font-face` did not become a face.
@@ -87,7 +87,7 @@ module TinkerPdf
     # A short name for a report to print.
     def describe
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_face_defect_describe(call.value(self, '#425;', 'face_defect'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_face_defect_describe(call.value(self, '#425;', 'face_defect'), out, out_length) }
       end
     end
   end

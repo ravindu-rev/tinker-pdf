@@ -145,6 +145,7 @@ pub unsafe extern "C" fn tpdf_sanitise_report_value_default(
 pub unsafe extern "C" fn tpdf_c_map_section_as_str(
     c_map_section: c_int,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -153,8 +154,9 @@ pub unsafe extern "C" fn tpdf_c_map_section_as_str(
             crossing::made(&c_map_section, "c_map_section", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::CMapSection::as_str(c_map_section).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -170,6 +172,7 @@ pub unsafe extern "C" fn tpdf_c_map_section_as_str(
 pub unsafe extern "C" fn tpdf_c_map_warning_as_str(
     c_map_warning: *const TpdfCMapWarning,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -180,8 +183,9 @@ pub unsafe extern "C" fn tpdf_c_map_warning_as_str(
         )?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::CMapWarning::as_str(c_map_warning).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -197,6 +201,7 @@ pub unsafe extern "C" fn tpdf_c_map_warning_as_str(
 pub unsafe extern "C" fn tpdf_calculator_token_as_str(
     calculator_token: c_int,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -205,8 +210,9 @@ pub unsafe extern "C" fn tpdf_calculator_token_as_str(
             crossing::made(&calculator_token, "calculator_token", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::CalculatorToken::as_str(calculator_token).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -222,6 +228,7 @@ pub unsafe extern "C" fn tpdf_calculator_token_as_str(
 pub unsafe extern "C" fn tpdf_multiple_master_instance_as_str(
     multiple_master_instance: c_int,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -230,8 +237,9 @@ pub unsafe extern "C" fn tpdf_multiple_master_instance_as_str(
             crossing::made(&multiple_master_instance, "multiple_master_instance", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::MultipleMasterInstance::as_str(multiple_master_instance).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -287,6 +295,7 @@ pub unsafe extern "C" fn tpdf_sanitise_report_value_is_empty(
 pub unsafe extern "C" fn tpdf_warning_kind_as_str(
     warning_kind: *const TpdfWarningKind,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -297,8 +306,9 @@ pub unsafe extern "C" fn tpdf_warning_kind_as_str(
         )?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::WarningKind::as_str(warning_kind).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -342,6 +352,7 @@ pub unsafe extern "C" fn tpdf_warning_kind_is_a_repair(
 pub unsafe extern "C" fn tpdf_inflate_warning_as_str(
     inflate_warning: c_int,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -350,8 +361,9 @@ pub unsafe extern "C" fn tpdf_inflate_warning_as_str(
             crossing::made(&inflate_warning, "inflate_warning", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::cbz::InflateWarning::as_str(inflate_warning).to_string()),
-        )?;
+        );
         Ok(())
     })
 }

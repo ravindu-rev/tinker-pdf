@@ -506,8 +506,8 @@ public abstract partial record DefectKind : IValue
     public string AsStr()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_defect_kind_as_str(call.Value(w => Codec.Write(w, this)), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_defect_kind_as_str(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>Which half of the verdict this rule belongs to.</summary>
@@ -623,8 +623,8 @@ public abstract partial record EventVerdict : IValue
     public string? Text()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_event_verdict_text(call.Value(w => Codec.Write(w, this)), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_event_verdict_text(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 }
 
@@ -1132,8 +1132,8 @@ public static partial class TierCalls
     /// <summary>A short stable identifier for a report.</summary>
     public static string AsStr(this Tier self)
     {
-        Native.Check(Native.tpdf_tier_as_str((int)self, out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_tier_as_str((int)self, out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -1216,8 +1216,8 @@ public static partial class TriggerCalls
     /// <summary>The trigger's name, as this project writes it.</summary>
     public static string Name(this Trigger self)
     {
-        Native.Check(Native.tpdf_trigger_name((int)self, out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_trigger_name((int)self, out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -1297,7 +1297,7 @@ public sealed partial class Editor
     public void SetInfoValue(byte[] key, string value)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_editor_set_info_value(call.Lend(Handle), Native.Pinned(key), (nuint)key.Length, Native.Utf8(value)));
+        Native.Check(Native.tpdf_editor_set_info_value(call.Lend(Handle), Native.Pinned(key), (nuint)key.Length, Native.Text(value, nameof(value))));
     }
 
     /// <summary>
@@ -1307,7 +1307,7 @@ public sealed partial class Editor
     public EventVerdict Validate(string name, string value, ScriptPolicy policy)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_editor_validate_value(call.Lend(Handle), Native.Utf8(name), Native.Utf8(value), call.Value(w => Codec.Write(w, policy)), out var answer));
+        Native.Check(Native.tpdf_editor_validate_value(call.Lend(Handle), Native.Text(name, nameof(name)), Native.Text(value, nameof(value)), call.Value(w => Codec.Write(w, policy)), out var answer));
         return Crossing.Take(answer, Codec.ReadEventVerdict);
     }
 }
@@ -2121,7 +2121,7 @@ internal static partial class Native
     internal static extern int tpdf_date_value_unix_seconds(IntPtr dateValue, out long @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_defect_kind_as_str(IntPtr defectKind, out IntPtr @out);
+    internal static extern int tpdf_defect_kind_as_str(IntPtr defectKind, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_defect_kind_tier(IntPtr defectKind, out int @out);
@@ -2157,7 +2157,7 @@ internal static partial class Native
     internal static extern int tpdf_event_verdict_is_accepted(IntPtr eventVerdict, out int @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_event_verdict_text(IntPtr eventVerdict, out IntPtr @out);
+    internal static extern int tpdf_event_verdict_text(IntPtr eventVerdict, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_metadata_created(IntPtr metadata, out IntPtr @out);
@@ -2238,10 +2238,10 @@ internal static partial class Native
     internal static extern int tpdf_permissions_raw(IntPtr permissions, out int @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_tier_as_str(int tier, out IntPtr @out);
+    internal static extern int tpdf_tier_as_str(int tier, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_trigger_name(int trigger, out IntPtr @out);
+    internal static extern int tpdf_trigger_name(int trigger, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_kind_counts(IntPtr defects, out IntPtr @out);

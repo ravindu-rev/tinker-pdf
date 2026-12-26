@@ -6,14 +6,14 @@ module TinkerPdf
   module Native
     extern 'int tpdf_dom_default(void **out)'
     extern 'int tpdf_epub_xhtml_node_default(void **out)'
-    extern 'int tpdf_dom_base(void *dom, void **out)'
+    extern 'int tpdf_dom_base(void *dom, void **out, size_t *out_len)'
     extern 'int tpdf_dom_body(void *dom, int *has_out, uint64_t *out)'
     extern 'int tpdf_dom_by_id(void *dom, const char *id, int *has_out, uint64_t *out)'
     extern 'int tpdf_dom_contains(void *dom, uint64_t at, uint64_t descendant, int *out)'
     extern 'int tpdf_dom_has_formula(void *dom, int *out)'
-    extern 'int tpdf_dom_title(void *dom, void **out)'
+    extern 'int tpdf_dom_title(void *dom, void **out, size_t *out_len)'
     extern 'int tpdf_dom_viewport(void *dom, void **out)'
-    extern 'int tpdf_epub_xhtml_node_attr(void *epub_xhtml_node, const char *name, void **out)'
+    extern 'int tpdf_epub_xhtml_node_attr(void *epub_xhtml_node, const char *name, void **out, size_t *out_len)'
     extern 'int tpdf_epub_xhtml_node_is_formula(void *epub_xhtml_node, int *out)'
     extern 'int tpdf_epub_xhtml_node_is_html(void *epub_xhtml_node, int *out)'
     extern 'int tpdf_epub_xhtml_node_is_mathml(void *epub_xhtml_node, int *out)'
@@ -90,7 +90,7 @@ module TinkerPdf
     # written: the `href` of the first `base` element that has one.
     def base
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_dom_base(call.value(self, '#429;', 'dom'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_dom_base(call.value(self, '#429;', 'dom'), out, out_length) }
       end
     end
 
@@ -126,7 +126,7 @@ module TinkerPdf
     # none or the element is empty.
     def title
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_dom_title(call.value(self, '#429;', 'dom'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_dom_title(call.value(self, '#429;', 'dom'), out, out_length) }
       end
     end
 
@@ -169,7 +169,7 @@ module TinkerPdf
     # An attribute's value, by the name the source spelled.
     def attr(name)
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_epub_xhtml_node_attr(call.value(self, '#431;', 'epub_xhtml_node'), call.text(name, 'name'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_epub_xhtml_node_attr(call.value(self, '#431;', 'epub_xhtml_node'), call.text(name, 'name'), out, out_length) }
       end
     end
 

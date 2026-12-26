@@ -13,7 +13,7 @@ final class NativeEpubMarkup {
             Native.lazy("tpdf_epub_xhtml_node_default", Native.INT, Native.ADDRESS);
 
     static final Native.Function tpdf_dom_base =
-            Native.lazy("tpdf_dom_base", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_dom_base", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_dom_body =
             Native.lazy("tpdf_dom_body", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
@@ -28,13 +28,13 @@ final class NativeEpubMarkup {
             Native.lazy("tpdf_dom_has_formula", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_dom_title =
-            Native.lazy("tpdf_dom_title", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_dom_title", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_dom_viewport =
             Native.lazy("tpdf_dom_viewport", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_epub_xhtml_node_attr =
-            Native.lazy("tpdf_epub_xhtml_node_attr", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_epub_xhtml_node_attr", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_epub_xhtml_node_is_formula =
             Native.lazy("tpdf_epub_xhtml_node_is_formula", Native.INT, Native.ADDRESS, Native.ADDRESS);

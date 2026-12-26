@@ -312,6 +312,10 @@ use crate::resources::{Operation, PageResources};
 use crate::stats::{Counter, Work};
 use crate::Parallelism;
 
+/// Why a Type 1 program is not made one of CFF, why programs are not made one,
+/// and why a subset is not given another glyph, as this pass's reasons say it.
+pub use tinker_pdf_font::{ExtendRefusal, Type1CffRefusal, UnionRefusal};
+
 /// How many objects the font sweep will look at.
 ///
 /// A document whose cross-reference table claims millions of objects is a
@@ -461,7 +465,7 @@ pub struct Unconverted {
 #[non_exhaustive]
 pub enum UnconvertedReason {
     /// [`tinker_pdf_font::type1_to_cff`] refused it, by name.
-    Refused(tinker_pdf_font::Type1CffRefusal),
+    Refused(Type1CffRefusal),
     /// A code a page shows through one of its fonts reaches another glyph
     /// through a CFF program's route — the document's name, then the
     /// program's built-in encoding, then the Standard encoding's name — than
@@ -558,10 +562,10 @@ pub struct Apart {
 #[non_exhaustive]
 pub enum ApartReason {
     /// [`tinker_pdf_font::Union`] refused it, by name.
-    Refused(tinker_pdf_font::UnionRefusal),
+    Refused(UnionRefusal),
     /// It is a Type 1 program, which is made one with others as a CFF, and
     /// [`tinker_pdf_font::type1_to_cff`] refused it, by name.
-    Unconverted(tinker_pdf_font::Type1CffRefusal),
+    Unconverted(Type1CffRefusal),
     /// A code that a page shows would find another glyph in the one program.
     DrawsAnotherGlyph,
     /// One of its fonts was shown more distinct codes than the walk records, or
@@ -2843,7 +2847,7 @@ pub enum ExtendError {
     Unreadable,
     /// [`tinker_pdf_font::extend_subset`] refused, by name: most often the
     /// face is not the one the subset was cut from.
-    Refused(tinker_pdf_font::ExtendRefusal),
+    Refused(ExtendRefusal),
 }
 
 impl core::fmt::Display for ExtendError {

@@ -7,6 +7,8 @@ module TinkerPdf
     extern 'int tpdf_character_collection_default(void **out)'
     extern 'int tpdf_face_description_default(void **out)'
     extern 'void tpdf_font_provider_free(void *font_provider)'
+    extern 'int tpdf_font_provider_take(void *value, uint32_t place, void **out)'
+    extern 'int tpdf_font_provider_value(void *font_provider, void **out)'
     extern 'int tpdf_font_request_default(void **out)'
     extern 'void tpdf_simple_font_provider_free(void *simple_font_provider)'
     extern 'int tpdf_document_metric_matching(void *document, int *out)'
@@ -56,7 +58,7 @@ module TinkerPdf
   FaceDescription = Values.struct(69, 'FaceDescription', index: 'u32', family: '?t', subfamily: '?t', full_name: '?t', postscript_name: '?t', weight_class: '?u16', italic: '?b', fixed_pitch: '?b', panose: '?y', family_class: '?u16', code_page_ranges: '?[u32', unicode_ranges: '?[u32', drawn: '[(cc)')
 
   # Supplies font programs the document does not embed.
-  FontProvider = Values.object(71, free: :tpdf_font_provider_free)
+  FontProvider = Values.object(71, free: :tpdf_font_provider_free, take: :tpdf_font_provider_take, value: :tpdf_font_provider_value)
 
   # What is known about a font that needs substituting.
   #

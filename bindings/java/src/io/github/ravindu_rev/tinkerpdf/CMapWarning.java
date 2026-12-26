@@ -72,8 +72,9 @@ public sealed interface CMapWarning extends Value {
     default String asStr() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeWarnings.tpdf_c_map_warning_as_str, call.value(this::write), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeWarnings.tpdf_c_map_warning_as_str, call.value(this::write), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 }

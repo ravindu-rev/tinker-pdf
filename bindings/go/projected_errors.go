@@ -6,6 +6,8 @@ package tinkerpdf
 // know.
 func readError(r *blockReader) any {
 	switch r.typeOf() {
+	case 4:
+		return readAttachError(r)
 	case 5:
 		return readArm[AuthError](r, 5)
 	case 9:
@@ -28,6 +30,8 @@ func readError(r *blockReader) any {
 		return readOpenError(r)
 	case 85:
 		return readRevisionError(r)
+	case 93:
+		return readSourceMiss(r)
 	case 115:
 		return readContentTextError(r)
 	case 119:
@@ -80,6 +84,58 @@ func readError(r *blockReader) any {
 		return readXpsOpcPackageDefect(r)
 	case 440:
 		return readArm[PackageProblem](r, 440)
+	case 449:
+		return readArticleError(r)
+	case 463:
+		return readCompareError(r)
+	case 498:
+		return readJournalError(r)
+	case 518:
+		return readMergeRefusal(r)
+	case 542:
+		return readRepairError(r)
+	case 546:
+		return readSampleRefusal(r)
+	case 549:
+		return readSpawnError(r)
+	case 576:
+		return readAnnotateError(r)
+	case 584:
+		return readBookmarksImportError(r)
+	case 604:
+		return readGeoError(r)
+	case 614:
+		return readGeometryError(r)
+	case 620:
+		return readImposeError(r)
+	case 630:
+		return readCaptionError(r)
+	case 635:
+		return readMeasureError(r)
+	case 642:
+		return readUnmeasured(r)
+	case 645:
+		return readOverlayError(r)
+	case 650:
+		return readEditError(r)
+	case 673:
+		return readReadError(r)
+	case 686:
+		return readPageRangeError(r)
+	case 689:
+		return readUnevenSides(r)
+	case 694:
+		return readPortfolioError(r)
+	case 704:
+		return readSplitError(r)
+	case 721:
+		return readArtworkError(r)
+	case 799:
+		return readArm[Refused](r, 799)
+	case 801:
+		return readArm[SceneError](r, 801)
+	case 829:
+		return readThumbnailError(r)
 	}
 	return nil
 }

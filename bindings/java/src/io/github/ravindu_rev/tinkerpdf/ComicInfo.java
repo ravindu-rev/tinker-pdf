@@ -47,8 +47,9 @@ public final class ComicInfo extends Live {
     public String number() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeReports.tpdf_comic_info_number, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeReports.tpdf_comic_info_number, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -56,8 +57,9 @@ public final class ComicInfo extends Live {
     public String penciller() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeReports.tpdf_comic_info_penciller, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeReports.tpdf_comic_info_penciller, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -65,8 +67,9 @@ public final class ComicInfo extends Live {
     public String series() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeReports.tpdf_comic_info_series, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeReports.tpdf_comic_info_series, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -74,8 +77,9 @@ public final class ComicInfo extends Live {
     public String summary() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeReports.tpdf_comic_info_summary, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeReports.tpdf_comic_info_summary, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -83,8 +87,9 @@ public final class ComicInfo extends Live {
     public String title() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeReports.tpdf_comic_info_title, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeReports.tpdf_comic_info_title, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -92,8 +97,9 @@ public final class ComicInfo extends Live {
     public String writer() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeReports.tpdf_comic_info_writer, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeReports.tpdf_comic_info_writer, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 }

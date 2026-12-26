@@ -241,13 +241,13 @@ final class NativeText {
             Native.lazy("tpdf_document_font_kind", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_document_font_base_font =
-            Native.lazy("tpdf_document_font_base_font", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_document_font_base_font", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_document_font_name =
-            Native.lazy("tpdf_document_font_name", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_document_font_name", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_document_font_subset_tag =
-            Native.lazy("tpdf_document_font_subset_tag", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_document_font_subset_tag", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_document_font_program =
             Native.lazy("tpdf_document_font_program", Native.INT, Native.ADDRESS, Native.ADDRESS);
@@ -349,7 +349,7 @@ final class NativeText {
             Native.lazy("tpdf_font_metrics_glyph_for_name", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_font_metrics_glyph_name =
-            Native.lazy("tpdf_font_metrics_glyph_name", Native.INT, Native.ADDRESS, Native.SHORT, Native.ADDRESS);
+            Native.lazy("tpdf_font_metrics_glyph_name", Native.INT, Native.ADDRESS, Native.SHORT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_font_metrics_has_glyph =
             Native.lazy("tpdf_font_metrics_has_glyph", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS);
@@ -367,7 +367,7 @@ final class NativeText {
             Native.lazy("tpdf_image_block_placed", Native.INT, Native.ADDRESS, Native.INT, Native.INT, Native.ADDRESS);
 
     static final Native.Function tpdf_inferred_cell_plain_text =
-            Native.lazy("tpdf_inferred_cell_plain_text", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_inferred_cell_plain_text", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_inferred_order_chars =
             Native.lazy("tpdf_inferred_order_chars", Native.INT, Native.ADDRESS, Native.ADDRESS);
@@ -379,25 +379,25 @@ final class NativeText {
             Native.lazy("tpdf_inferred_order_moved", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_inferred_order_plain_text =
-            Native.lazy("tpdf_inferred_order_plain_text", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_inferred_order_plain_text", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_inferred_pages_next =
             Native.lazy("tpdf_inferred_pages_next", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_inferred_table_serialize =
-            Native.lazy("tpdf_inferred_table_serialize", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS);
+            Native.lazy("tpdf_inferred_table_serialize", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_line_ending_as_str =
-            Native.lazy("tpdf_line_ending_as_str", Native.INT, Native.INT, Native.ADDRESS);
+            Native.lazy("tpdf_line_ending_as_str", Native.INT, Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_marked_props_is_empty =
             Native.lazy("tpdf_marked_props_is_empty", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_math_zone_latex =
-            Native.lazy("tpdf_math_zone_latex", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_math_zone_latex", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_math_zone_mathml =
-            Native.lazy("tpdf_math_zone_mathml", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_math_zone_mathml", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_multi_byte_all =
             Native.lazy("tpdf_multi_byte_all", Native.INT, Native.ADDRESS);
@@ -412,7 +412,7 @@ final class NativeText {
             Native.lazy("tpdf_multi_byte_holds", Native.INT, Native.INT, Native.INT, Native.ADDRESS);
 
     static final Native.Function tpdf_multi_byte_name =
-            Native.lazy("tpdf_multi_byte_name", Native.INT, Native.INT, Native.ADDRESS);
+            Native.lazy("tpdf_multi_byte_name", Native.INT, Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_multi_byte_named =
             Native.lazy("tpdf_multi_byte_named", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
@@ -421,7 +421,7 @@ final class NativeText {
             Native.lazy("tpdf_ordered_text_order", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_ordered_text_plain_text =
-            Native.lazy("tpdf_ordered_text_plain_text", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_ordered_text_plain_text", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_page_image_blocks =
             Native.lazy("tpdf_page_image_blocks", Native.INT, Native.ADDRESS, Native.ADDRESS);
@@ -478,7 +478,7 @@ final class NativeText {
             Native.lazy("tpdf_page_word_boxes", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_page_break_as_str =
-            Native.lazy("tpdf_page_break_as_str", Native.INT, Native.INT, Native.ADDRESS);
+            Native.lazy("tpdf_page_break_as_str", Native.INT, Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_single_byte_all =
             Native.lazy("tpdf_single_byte_all", Native.INT, Native.ADDRESS);
@@ -493,13 +493,13 @@ final class NativeText {
             Native.lazy("tpdf_single_byte_encode", Native.INT, Native.INT, Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_single_byte_name =
-            Native.lazy("tpdf_single_byte_name", Native.INT, Native.INT, Native.ADDRESS);
+            Native.lazy("tpdf_single_byte_name", Native.INT, Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_stated_cell_plain_text =
-            Native.lazy("tpdf_stated_cell_plain_text", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_stated_cell_plain_text", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_stated_table_serialize =
-            Native.lazy("tpdf_stated_table_serialize", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS);
+            Native.lazy("tpdf_stated_table_serialize", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_structure_tree_kids =
             Native.lazy("tpdf_structure_tree_kids", Native.INT, Native.ADDRESS, Native.ADDRESS);
@@ -541,13 +541,13 @@ final class NativeText {
             Native.lazy("tpdf_structure_tree_text_for_page_with", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_structured_text_plain_text =
-            Native.lazy("tpdf_structured_text_plain_text", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_structured_text_plain_text", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_structured_text_plain_text_with =
             Native.lazy("tpdf_structured_text_plain_text_with", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_table_writer_finish =
-            Native.lazy("tpdf_table_writer_finish", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_table_writer_finish", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_table_writer_new =
             Native.lazy("tpdf_table_writer_new", Native.INT, Native.INT, Native.ADDRESS);
@@ -556,7 +556,7 @@ final class NativeText {
             Native.lazy("tpdf_table_writer_page", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_table_writer_take_value =
-            Native.lazy("tpdf_table_writer_take_value", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_table_writer_take_value", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_template_anchored =
             Native.lazy("tpdf_template_anchored", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
@@ -577,19 +577,19 @@ final class NativeText {
             Native.lazy("tpdf_template_with_options", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_template_values_get =
-            Native.lazy("tpdf_template_values_get", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_template_values_get", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_text_encoding_for_label =
             Native.lazy("tpdf_text_encoding_for_label", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_text_encoding_name =
-            Native.lazy("tpdf_text_encoding_name", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_text_encoding_name", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_text_line_words =
             Native.lazy("tpdf_text_line_words", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_text_model_write =
-            Native.lazy("tpdf_text_model_write", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS);
+            Native.lazy("tpdf_text_model_write", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_text_page_mcid_props =
             Native.lazy("tpdf_text_page_mcid_props", Native.INT, Native.ADDRESS, Native.ADDRESS);
@@ -622,13 +622,13 @@ final class NativeText {
             Native.lazy("tpdf_text_page_new", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_text_page_plain_text =
-            Native.lazy("tpdf_text_page_plain_text", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_text_page_plain_text", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_text_page_plain_text_with =
             Native.lazy("tpdf_text_page_plain_text_with", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_text_page_rectangle_text =
-            Native.lazy("tpdf_text_page_rectangle_text", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_text_page_rectangle_text", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_text_page_select =
             Native.lazy("tpdf_text_page_select", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.INT, Native.ADDRESS);
@@ -637,10 +637,10 @@ final class NativeText {
             Native.lazy("tpdf_text_page_select_between", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.INT, Native.ADDRESS);
 
     static final Native.Function tpdf_text_page_selection_text =
-            Native.lazy("tpdf_text_page_selection_text", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_text_page_selection_text", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_text_page_serialize =
-            Native.lazy("tpdf_text_page_serialize", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_text_page_serialize", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_text_rect_bounds =
             Native.lazy("tpdf_text_rect_bounds", Native.INT, Native.ADDRESS, Native.ADDRESS);
@@ -652,7 +652,7 @@ final class NativeText {
             Native.lazy("tpdf_text_span_of", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS);
 
     static final Native.Function tpdf_pdf_text_writer_finish =
-            Native.lazy("tpdf_pdf_text_writer_finish", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_pdf_text_writer_finish", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_pdf_text_writer_new =
             Native.lazy("tpdf_pdf_text_writer_new", Native.INT, Native.INT, Native.ADDRESS);
@@ -664,7 +664,7 @@ final class NativeText {
             Native.lazy("tpdf_pdf_text_writer_page_with_images", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_pdf_text_writer_take_value =
-            Native.lazy("tpdf_pdf_text_writer_take_value", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_pdf_text_writer_take_value", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_pdf_text_writer_with_options =
             Native.lazy("tpdf_pdf_text_writer_with_options", Native.INT, Native.INT, Native.ADDRESS, Native.ADDRESS);
@@ -718,22 +718,22 @@ final class NativeText {
             Native.lazy("tpdf_word_box_options_at_dpi", Native.INT, Native.DOUBLE, Native.ADDRESS);
 
     static final Native.Function tpdf_word_boxes_alto =
-            Native.lazy("tpdf_word_boxes_alto", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_word_boxes_alto", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_word_boxes_bbox_html =
-            Native.lazy("tpdf_word_boxes_bbox_html", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_word_boxes_bbox_html", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_word_boxes_hocr =
-            Native.lazy("tpdf_word_boxes_hocr", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_word_boxes_hocr", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_word_boxes_page_xml =
             Native.lazy("tpdf_word_boxes_page_xml", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_word_boxes_tsv =
-            Native.lazy("tpdf_word_boxes_tsv", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_word_boxes_tsv", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_math_canonical =
-            Native.lazy("tpdf_math_canonical", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_math_canonical", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_structure_check =
             Native.lazy("tpdf_structure_check", Native.INT, Native.ADDRESS, Native.ADDRESS);

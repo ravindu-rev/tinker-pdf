@@ -71,7 +71,7 @@ impl Java<'_> {
             },
             What::Real(one) => real(*one, odd),
             What::Char(one) => u32::from(*one).to_string(),
-            What::Text(text) => quoted(text, utf16),
+            What::Text(text) => quoted(text, escape),
             What::Bytes(bytes) => {
                 let all: Vec<String> = bytes
                     .iter()
@@ -82,7 +82,19 @@ impl Java<'_> {
             What::File(path) => format!("Shown.file(\"{path}\")"),
             What::None => "null".to_string(),
             What::Some(one) => self.expr(one),
-            What::List(parts) => format!("java.util.List.of({})", all(parts)),
+            What::List(parts) => match &expr.is {
+                // `List.of` takes no null, and a null alone is no list to it.
+                Is::List(inner) if matches!(**inner, Is::Option(_)) => {
+                    let boxed = of(inner, self.plan, true);
+                    let parts = parts.iter().map(|part| match part.what {
+                        What::None => format!("({boxed}) null"),
+                        _ => self.expr(part),
+                    });
+                    let parts: Vec<String> = parts.collect();
+                    format!("java.util.Arrays.<{boxed}>asList({})", parts.join(", "))
+                }
+                _ => format!("java.util.List.of({})", all(parts)),
+            },
             What::Tuple(parts) => format!("new Tuple{}<>({})", parts.len(), all(parts)),
             What::Struct(ty, set, false) => {
                 let set: Vec<String> = set.iter().map(|(_, one)| self.expr(one)).collect();
@@ -208,6 +220,15 @@ fn holder(module: &[String], plan: &Plan) -> String {
         return "Facade".to_string();
     }
     emit::holder(module, plan)
+}
+
+/// A character that is no printable ASCII. Java reads `\u000a` before it reads
+/// the line it stands in, so a control character is written in octal.
+fn escape(letter: char) -> String {
+    match u32::from(letter) {
+        code @ 0..=0x7f => format!("\\{code:03o}"),
+        _ => utf16(letter),
+    }
 }
 
 fn odd(one: f64) -> String {

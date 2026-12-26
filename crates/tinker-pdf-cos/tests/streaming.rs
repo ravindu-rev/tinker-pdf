@@ -1266,6 +1266,26 @@ fn edits_that_miss_are_put_back() {
         assert_eq!(save(&editor), made, "without {hole:?}");
         assert_eq!(editor.undo().as_deref(), Some("if_arrived"));
         assert_eq!(save(&editor), untouched, "without {hole:?}, undone");
+
+        // The same between a begin and an end.
+        let source = Arc::new(Fed::new(bytes.clone()));
+        source.feed(0..hole.start);
+        source.feed(hole.end..len);
+        let doc = opened(&source).expect("it opened above");
+        let mut editor = DocumentEditor::new(Arc::new(doc));
+        editor.keep_journal();
+        let attempt = editor.begin_attempt();
+        let edited = edit(&mut editor);
+        let ended = editor.end_attempt(attempt);
+        assert_eq!(ended.map(|()| edited), done, "without {hole:?}");
+        source.feed(hole.clone());
+        if done.is_err() {
+            assert_eq!(save(&editor), untouched, "without {hole:?}, begun");
+            assert_eq!(editor.undo(), None);
+        } else {
+            assert_eq!(save(&editor), made, "without {hole:?}, begun");
+            assert_eq!(editor.undo().as_deref(), Some("if_arrived"));
+        }
     }
     assert!(refused > 1, "{refused}");
 }

@@ -127,4 +127,97 @@ abstract class BuilderCalls extends Held {
             return out.get(Native.INT, 0) != 0;
         }
     }
+
+    /**
+     * Adds a layer: an optional content group (8.11.2.1) named <code>name</code>, shown
+     * by the document's default configuration when <code>visible</code> is true and
+     * hidden when it is false.
+     */
+    public LayerId addLayer(String name, boolean visible) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeLayers.tpdf_builder_add_layer, call.lend(this), call.text("name", name), Native.flag(visible), out);
+            return Native.isNull(out.get(Native.ADDRESS, 0)) ? null : LayerId.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * Adds another way that the document's layers may be shown than the one it is opened in, an
+     * entry of <code>/Configs</code> (8.11.4.3), and returns its index among them, which is what a render
+     * chooses it by. Layers added after this call are in it as its <code>base</code> has them.
+     */
+    public Long addLayerConfiguration(NewLayerConfiguration configuration) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment has = call.out(Native.INT);
+            java.lang.foreign.MemorySegment out = call.out(Native.LONG);
+            Native.check(NativeLayers.tpdf_builder_add_layer_configuration, call.lend(this), call.value(configuration::write), has, out);
+            return has.get(Native.INT, 0) == 0 ? null : (Long) (out.get(Native.LONG, 0));
+        }
+    }
+
+    /**
+     * Adds content that several layers decide about: an optional content membership dictionary
+     * (8.11.2.2). What it returns is drawn into with <code>super::PageBuilder::optional</code>, as a
+     * layer is, by the pages begun after this call.
+     */
+    public LayerId addLayerMembership(LayerMembership membership) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeLayers.tpdf_builder_add_layer_membership, call.lend(this), call.value(membership::write), out);
+            return Native.isNull(out.get(Native.ADDRESS, 0)) ? null : LayerId.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * Registers a named destination (12.3.2.3): <code>name</code> resolves to the page
+     * at zero-based <code>index</code>, positioned as <code>view</code> says.
+     */
+    public boolean addNamedDestination(byte[] name, long index, DestKind view) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeLayers.tpdf_builder_add_named_destination, call.lend(this), call.bytes(name), Crossing.length(name), (int) Crossing.unsigned("index", index, 0xFFFFFFFFL), call.value(view::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Keeps a reader's user from turning <code>layer</code> on or off where the document is opened
+     * (<code>/Locked</code>, 8.11.4.3). Another configuration says for itself which layers are so
+     * (<code>NewLayerConfiguration::locked</code>).
+     */
+    public boolean lockLayer(LayerId layer) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeLayers.tpdf_builder_lock_layer, call.lend(this), call.lend(layer), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Sets the order a reader lists the document's layers in where it opens it, and in each
+     * configuration that has none of its own (<code>/Order</code>, 8.11.4.3): layers under one another, and
+     * texts that are none over what stands under them. A layer it does not name is not listed,
+     * though it is as much a layer. Without this call every layer is listed, one after another
+     * as they were added.
+     */
+    public boolean setLayerOrder(java.util.List<LayerEntry> order) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeLayers.tpdf_builder_set_layer_order, call.lend(this), call.value(w -> { w.list(order, (x0, v0) -> w.value(v0)); }), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Sets the collections of layers of which one at most is on at a time (<code>/RBGroups</code>,
+     * 8.11.4.3), where the document is opened and in each configuration that has none of its
+     * own: a reader that turns one on turns the others of it off. A layer may be in several.
+     */
+    public boolean setRadioLayers(java.util.List<java.util.List<LayerId>> radioGroups) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeLayers.tpdf_builder_set_radio_layers, call.lend(this), call.value(w -> { w.list(radioGroups, (x0, v0) -> w.list(v0, (x1, v1) -> w.object(v1, NativeLayers.tpdf_layer_id_value))); }), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
 }

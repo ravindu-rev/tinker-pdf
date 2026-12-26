@@ -15,6 +15,12 @@ final class NativeFontSeam {
     static final Native.Function tpdf_font_provider_free =
             Native.lazy("tpdf_font_provider_free", Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_font_provider_take =
+            Native.lazy("tpdf_font_provider_take", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_font_provider_value =
+            Native.lazy("tpdf_font_provider_value", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_font_request_default =
             Native.lazy("tpdf_font_request_default", Native.INT, Native.ADDRESS);
 

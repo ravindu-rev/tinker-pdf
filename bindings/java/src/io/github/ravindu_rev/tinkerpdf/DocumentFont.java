@@ -37,8 +37,9 @@ public final class DocumentFont extends Live {
     public String baseFont() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeText.tpdf_document_font_base_font, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeText.tpdf_document_font_base_font, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -49,8 +50,9 @@ public final class DocumentFont extends Live {
     public String nameValue() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeText.tpdf_document_font_name, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeText.tpdf_document_font_name, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -58,8 +60,9 @@ public final class DocumentFont extends Live {
     public String subsetTag() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeText.tpdf_document_font_subset_tag, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeText.tpdf_document_font_subset_tag, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 

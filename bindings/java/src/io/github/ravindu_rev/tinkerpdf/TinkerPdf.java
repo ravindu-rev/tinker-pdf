@@ -483,6 +483,314 @@ public final class TinkerPdf {
         PACKAGE_PROBLEM_AMBIGUOUS_PART_NAMES,
         /** <code>xps::opc::PackageProblem::TooManyParts</code>: More parts than the cap allows. */
         PACKAGE_PROBLEM_TOO_MANY_PARTS,
+        /** <code>ArticleError::NoCatalog</code>: The document has no catalog to list them. */
+        ARTICLE_ERROR_NO_CATALOG,
+        /** <code>ArticleError::NoBeads</code>: A thread with no bead, and Table 160 has each name its first. */
+        ARTICLE_ERROR_NO_BEADS,
+        /** <code>ArticleError::NoSuchPage</code>: A bead on a page that the document does not have. */
+        ARTICLE_ERROR_NO_SUCH_PAGE,
+        /** <code>ArticleError::NoArea</code>: A bead whose rectangle has no area, or a side that is no number. */
+        ARTICLE_ERROR_NO_AREA,
+        /** <code>AttachError::NoCatalog</code>: The trailer has no <code>/Root</code> naming a catalog. */
+        ATTACH_ERROR_NO_CATALOG,
+        /** <code>AttachError::NameTaken</code>: A file is already filed under this name. Two entries under one key is a tree a reader resolves by whichever it reaches first, so which file the caller meant is theirs to decide. */
+        ATTACH_ERROR_NAME_TAKEN,
+        /** <code>AttachError::NotAttached</code>: No file is filed under this name. */
+        ATTACH_ERROR_NOT_ATTACHED,
+        /** <code>AttachError::NameShared</code>: The document has more than one file filed under this name, and which of them is meant is not to be told by it. */
+        ATTACH_ERROR_NAME_SHARED,
+        /** <code>AttachError::Unreadable</code>: What is filed under this name has no bytes to read: the specification of a file that is not in the document, or a stream that is missing or that this build cannot decode. */
+        ATTACH_ERROR_UNREADABLE,
+        /** <code>AttachError::MimeType</code>: The MIME type is empty or carries a byte a name should not: a space, a control character or anything outside ASCII. */
+        ATTACH_ERROR_MIME_TYPE,
+        /** <code>AttachError::Date</code>: A date with a field out of range (7.9.4): a year outside 0 to 9999, a month outside 1 to 12, and so on. */
+        ATTACH_ERROR_DATE,
+        /** <code>AttachError::Tree</code>: The tree writer refused the entries: more than a reader walks, or a tree in the document that goes on past what is read of it. */
+        ATTACH_ERROR_TREE,
+        /** <code>CompareError::Unreadable</code>: One of them cannot be read: it is encrypted, and no password has opened it or no handler of this build does. */
+        COMPARE_ERROR_UNREADABLE,
+        /** <code>JournalError::NotKept</code>: The editor keeps no journal (<code>DocumentEditor::keep_journal</code>). */
+        JOURNAL_ERROR_NOT_KEPT,
+        /** <code>JournalError::Unfinished</code>: An operation has begun and not ended. */
+        JOURNAL_ERROR_UNFINISHED,
+        /** <code>JournalError::OtherBytes</code>: The journal is not one of these bytes. To write: they are neither what the editor's document was opened from nor an update of it. To read: they are not the ones the journal was written for. */
+        JOURNAL_ERROR_OTHER_BYTES,
+        /** <code>JournalError::WouldDecrypt</code>: It would write what came out of an encrypted document in the clear, beside a document that is not encrypted, or was not opened with its password. */
+        JOURNAL_ERROR_WOULD_DECRYPT,
+        /** <code>JournalError::Locked</code>: It is encrypted, and the document has not been opened with its password; or it was written of a document that had not been, and this one is. */
+        JOURNAL_ERROR_LOCKED,
+        /** <code>JournalError::NotAJournal</code>: It is no journal. */
+        JOURNAL_ERROR_NOT_A_JOURNAL,
+        /** <code>JournalError::Version</code>: It is one of another version, this one. */
+        JOURNAL_ERROR_VERSION,
+        /** <code>JournalError::Damaged</code>: It is not whole, or not as it was written. */
+        JOURNAL_ERROR_DAMAGED,
+        /** <code>JournalError::TooLarge</code>: It holds more than is read of one: an object larger than one of a document may be, or more objects than <code>limits::MAX_JOURNAL_STRUCTURE</code> lets it come to. */
+        JOURNAL_ERROR_TOO_LARGE,
+        /** <code>JournalError::SourceUnavailable</code>: The bytes of the document, which is streamed, cannot all be had from its source. */
+        JOURNAL_ERROR_SOURCE_UNAVAILABLE,
+        /** <code>MergeRefusal</code>: Which document was not put in, and why. None was. */
+        MERGE_REFUSAL,
+        /** <code>RepairError::Locked</code>: It is encrypted and no password has opened it: what its object streams hold cannot be found. */
+        REPAIR_ERROR_LOCKED,
+        /** <code>RepairError::NoObjects</code>: Not one object is found in it. */
+        REPAIR_ERROR_NO_OBJECTS,
+        /** <code>RepairError::SourceUnavailable</code>: The bytes of a streamed document cannot all be fetched. */
+        REPAIR_ERROR_SOURCE_UNAVAILABLE,
+        /** <code>SampleRefusal::NotAnImage</code>: The reference reaches no stream of <code>/Subtype /Image</code>. */
+        SAMPLE_REFUSAL_NOT_AN_IMAGE,
+        /** <code>SampleRefusal::Geometry</code>: The dictionary states no positive 32-bit <code>/Width</code> and <code>/Height</code>, none of the five depths 8.9.5.1 allows for an image no codec coded, or a side past the 65 536 a fax and a JBIG2 image are read to; or, for a page's thumbnail, more pixels than a page is rendered in. */
+        SAMPLE_REFUSAL_GEOMETRY,
+        /** <code>SampleRefusal::External</code>: The stream's bytes are in another file (7.3.8.2), which a save takes in where it is asked to (<code>crate::write::SaveOptions::external</code>). */
+        SAMPLE_REFUSAL_EXTERNAL,
+        /** <code>SampleRefusal::Filter</code>: The stream goes through a filter that gives no samples here: <code>Crypt</code>, a name this build does not know, an image codec another filter follows, or one past the most that are read of a stream's. */
+        SAMPLE_REFUSAL_FILTER,
+        /** <code>SampleRefusal::Codec</code>: The image codec's own decoder refused the stream. */
+        SAMPLE_REFUSAL_CODEC,
+        /** <code>SampleRefusal::Samples</code>: The filters failed, or gave fewer samples than the geometry asks for. */
+        SAMPLE_REFUSAL_SAMPLES,
+        /** <code>SampleRefusal::ColorSpace</code>: No colour space the samples can be read in: a <code>/ColorSpace</code> whose components cannot be counted, or none at all where the samples do not say what they are. */
+        SAMPLE_REFUSAL_COLOR_SPACE,
+        /** <code>SampleRefusal::Components</code>: The <code>/ColorSpace</code> has another number of components than the codec's samples. */
+        SAMPLE_REFUSAL_COMPONENTS,
+        /** <code>SampleRefusal::Stencil</code>: A stencil mask (8.9.6.2) stored as a JPEG, which has no one bit a pixel, or as a JPEG 2000 image, which is read for its colour alone. */
+        SAMPLE_REFUSAL_STENCIL,
+        /** <code>SampleRefusal::CodestreamColour</code>: A JPEG 2000 image with no <code>/ColorSpace</code> over it, whose own colour specification (7.4.9) is one no device space is. */
+        SAMPLE_REFUSAL_CODESTREAM_COLOUR,
+        /** <code>SourceMiss</code>: A range a source could not supply. */
+        SOURCE_MISS_ERROR,
+        /** <code>SpawnError::NoSuchTemplate</code>: The document has no template of this name. */
+        SPAWN_ERROR_NO_SUCH_TEMPLATE,
+        /** <code>SpawnError::PastTheEnd</code>: The page would stand past the end of the document. */
+        SPAWN_ERROR_PAST_THE_END,
+        /** <code>SpawnError::NameTaken</code>: The page's fields would be under one that is a field to fill in, which can have none under it (12.7.3.2). */
+        SPAWN_ERROR_NAME_TAKEN,
+        /** <code>annotate::AnnotateError::NoPage</code>: The document has no such page. */
+        ANNOTATE_ERROR_NO_PAGE,
+        /** <code>annotate::AnnotateError::NoAnnotation</code>: What is to be changed is no annotation: a reference to nothing, or to something without a <code>/Subtype</code>, which 12.5.2 requires of one. */
+        ANNOTATE_ERROR_NO_ANNOTATION,
+        /** <code>annotate::AnnotateError::Incomplete</code>: What was given was itself read incompletely (<code>Annotation::incomplete</code>), so writing it would leave out what the reader did. */
+        ANNOTATE_ERROR_INCOMPLETE,
+        /** <code>annotate::AnnotateError::Payload</code>: <code>Annotation::payload</code> is not that of <code>Annotation::kind</code>: the entries of another subtype. */
+        ANNOTATE_ERROR_PAYLOAD,
+        /** <code>annotate::AnnotateError::Invalid</code>: An entry's value is one its table does not allow. */
+        ANNOTATE_ERROR_INVALID,
+        /** <code>bookmarks::ImportError</code>: Why a text is no outline (<code>import</code>). */
+        BOOKMARKS_IMPORT_ERROR,
+        /** <code>geo::GeoError::NoMap</code>: The viewport has no map: no measure, or one of another kind. */
+        GEO_ERROR_NO_MAP,
+        /** <code>geo::GeoError::Scene</code>: The map is a scene's, whose positions are points of its own space. */
+        GEO_ERROR_SCENE,
+        /** <code>geo::GeoError::NoArea</code>: The box has no area, or a corner that is not finite. */
+        GEO_ERROR_NO_AREA,
+        /** <code>geo::GeoError::Unregistered</code>: The places the map states do not say where it lies: fewer than three positions have one, or those that have are all on one line, or the map's own projection does not hold them. */
+        GEO_ERROR_UNREGISTERED,
+        /** <code>geo::GeoError::NoSystem</code>: The map does not say which coordinate system it is in. */
+        GEO_ERROR_NO_SYSTEM,
+        /** <code>geo::GeoError::Code</code>: The map states its coordinate system by this code of the EPSG registry alone, and no copy of the registry is carried. */
+        GEO_ERROR_CODE,
+        /** <code>geo::GeoError::Definition</code>: The text that defines the map's coordinate system is not understood: what stopped it, in words. */
+        GEO_ERROR_DEFINITION,
+        /** <code>geo::GeoError::Geographic</code>: The map is in a geographic system, which has no eastings and northings. */
+        GEO_ERROR_GEOGRAPHIC,
+        /** <code>geo::GeoError::OffTheMap</code>: The point shows no place, or the place is shown at no point: it is past a pole, or where the map's projection holds nothing. */
+        GEO_ERROR_OFF_THE_MAP,
+        /** <code>geo::GeoError::NoTransformation</code>: The definition does not say how its datum lies about WGS 84. */
+        GEO_ERROR_NO_TRANSFORMATION,
+        /** <code>geometry::GeometryError::NoPage</code>: A page was named that the document does not have. */
+        GEOMETRY_ERROR_NO_PAGE,
+        /** <code>geometry::GeometryError::Setting</code>: A setting, which this names, is no number, or not one a page can be changed by. */
+        GEOMETRY_ERROR_SETTING,
+        /** <code>geometry::GeometryError::NoRoom</code>: The box would have no room on a page, or nothing would be left of one. */
+        GEOMETRY_ERROR_NO_ROOM,
+        /** <code>geometry::GeometryError::Unreadable</code>: The document as the editor has it could not be read. */
+        GEOMETRY_ERROR_UNREADABLE,
+        /** <code>geometry::GeometryError::Page</code>: What a page is could not be written. */
+        GEOMETRY_ERROR_PAGE,
+        /** <code>impose::ImposeError::NoPage</code>: The document has no page at a place that was given. */
+        IMPOSE_ERROR_NO_PAGE,
+        /** <code>impose::ImposeError::Empty</code>: A page shows nothing: its crop box has no area. */
+        IMPOSE_ERROR_EMPTY,
+        /** <code>impose::ImposeError::Setting</code>: A setting, which this names, is no number, or not one a sheet can be laid out or drawn with. */
+        IMPOSE_ERROR_SETTING,
+        /** <code>impose::ImposeError::NoRoom</code>: What stays blank of a sheet leaves no room for a page. */
+        IMPOSE_ERROR_NO_ROOM,
+        /** <code>impose::ImposeError::TooMany</code>: There would be more sheets than a document can have pages. */
+        IMPOSE_ERROR_TOO_MANY,
+        /** <code>impose::ImposeError::NoSheets</code>: There are no sheets to draw. */
+        IMPOSE_ERROR_NO_SHEETS,
+        /** <code>impose::ImposeError::Unreadable</code>: The new document could not be read, or something of the pages has not arrived (<code>OpenError::SourceUnavailable</code>). */
+        IMPOSE_ERROR_UNREADABLE,
+        /** <code>measure::CaptionError::NotADimension</code>: The annotation is no dimension (<code>Annotation::is_dimension</code>). */
+        CAPTION_ERROR_NOT_A_DIMENSION,
+        /** <code>measure::CaptionError::Unmeasured</code>: Nothing says what it measures. */
+        CAPTION_ERROR_UNMEASURED,
+        /** <code>measure::CaptionError::Annotate</code>: The annotation cannot be written with it. */
+        CAPTION_ERROR_ANNOTATE,
+        /** <code>measure::MeasureError::NoPage</code>: The document has no such page. */
+        MEASURE_ERROR_NO_PAGE,
+        /** <code>measure::MeasureError::NoViewport</code>: <code>Page::viewports</code> lists no viewport at that place. */
+        MEASURE_ERROR_NO_VIEWPORT,
+        /** <code>measure::MeasureError::NoObject</code>: The reference names neither a dictionary nor a stream, or a stream whose data cannot be read. */
+        MEASURE_ERROR_NO_OBJECT,
+        /** <code>measure::MeasureError::Incomplete</code>: What was given was itself read incompletely (<code>Viewport::incomplete</code>, <code>Measured::incomplete</code>), so writing it would take away what the reader left out. A caller that means to does so by clearing the flag. */
+        MEASURE_ERROR_INCOMPLETE,
+        /** <code>measure::MeasureError::Invalid</code>: An entry's value is one its table does not allow. */
+        MEASURE_ERROR_INVALID,
+        /** <code>measure::Unmeasured::NoMeasure</code>: Nothing says what a length there stands for: no viewport holds the first point, or the one that does has no measure. */
+        UNMEASURED_NO_MEASURE,
+        /** <code>measure::Unmeasured::NotAScaleDrawing</code>: The measure is not a scale drawing's but of this <code>/Subtype</code>: <code>GEO</code> for a map. */
+        UNMEASURED_NOT_A_SCALE_DRAWING,
+        /** <code>measure::Unmeasured::NoFormats</code>: The measure has no number formats at this entry of Table 262, <code>D</code> for a distance, or has something there that converts nothing. */
+        UNMEASURED_NO_FORMATS,
+        /** <code>measure::Unmeasured::AxesDiffer</code>: The measure's axes have factors of their own and no <code>/CYX</code>, so nothing says what a length along one is in the other's unit: time against temperature, say. */
+        UNMEASURED_AXES_DIFFER,
+        /** <code>measure::Unmeasured::NothingThere</code>: There is nothing of the kind to measure: an annotation of another subtype than <code>Line</code>, <code>PolyLine</code>, <code>Polygon</code>, <code>Square</code> and <code>Circle</code>, or one of those without its points; the area of a line; too few points. */
+        UNMEASURED_NOTHING_THERE,
+        /** <code>measure::Unmeasured::NoNumber</code>: It is no number: the slope of a line along <code>y</code>, or more than a number can say. */
+        UNMEASURED_NO_NUMBER,
+        /** <code>measure::Unmeasured::TooLong</code>: What would write it is longer than any text of a measurement. */
+        UNMEASURED_TOO_LONG,
+        /** <code>measure::Unmeasured::Incomplete</code>: The measure, or what is measured, was read incompletely (<code>Viewport::incomplete</code>, <code>Annotation::incomplete</code>). */
+        UNMEASURED_INCOMPLETE,
+        /** <code>overlay::OverlayError::Pages</code>: A list of the <code>PageMap</code> says no pages its document has. */
+        OVERLAY_ERROR_PAGES,
+        /** <code>overlay::OverlayError::Setting</code>: A setting is no number a page can be laid with, or outside what it may be: which one. */
+        OVERLAY_ERROR_SETTING,
+        /** <code>overlay::OverlayError::Refused</code>: The document claims to be PDF/A, and what was to be laid on it is not allowed in one: each reason. */
+        OVERLAY_ERROR_REFUSED,
+        /** <code>overlay::OverlayError::Unreadable</code>: The document as the editor has it could not be read, or something of either that a page is laid with has not arrived (<code>OpenError::SourceUnavailable</code>). */
+        OVERLAY_ERROR_UNREADABLE,
+        /** <code>overlay::OverlayError::Page</code>: A page could not be drawn on, or one that was to be laid not be read. */
+        OVERLAY_ERROR_PAGE,
+        /** <code>page_objects::EditError::OtherDocument</code>: The page was read from an editor of another document. */
+        EDIT_ERROR_OTHER_DOCUMENT,
+        /** <code>page_objects::EditError::PageGone</code>: The editor no longer has the page. */
+        EDIT_ERROR_PAGE_GONE,
+        /** <code>page_objects::EditError::Stale</code>: The page's content has changed since it was read, or that of a form it or what is to be drawn on it draws: read it again. */
+        EDIT_ERROR_STALE,
+        /** <code>page_objects::EditError::TooLarge</code>: The edits would write more into one stream than the 64 MiB one splice may (<code>tinker_pdf_content::splice::MAX_REPLACED_BYTES</code>), or as much into copies of forms, one for each thing the placements of a form come to but the first: a list for each few of them writes less at once. */
+        EDIT_ERROR_TOO_LARGE,
+        /** <code>page_objects::EditError::NoSuchObject</code>: The page draws no such object. */
+        EDIT_ERROR_NO_SUCH_OBJECT,
+        /** <code>page_objects::EditError::NoSuchParagraph</code>: The page has no such paragraph. */
+        EDIT_ERROR_NO_SUCH_PARAGRAPH,
+        /** <code>page_objects::EditError::NotOneParagraph</code>: A text is to name the one paragraph of the page that holds it (<code>WhichParagraph::Holding</code>), and none does or more than one. */
+        EDIT_ERROR_NOT_ONE_PARAGRAPH,
+        /** <code>page_objects::EditError::Overflow</code>: There is no room for the text in the paragraph's own box, nor in the area given for more of it (<code>ParagraphEdit::area</code>). */
+        EDIT_ERROR_OVERFLOW,
+        /** <code>page_objects::EditError::Removed</code>: An edit names an object an edit before it in the list removed, or one drawn by a form that was. */
+        EDIT_ERROR_REMOVED,
+        /** <code>page_objects::EditError::AnotherStream</code>: An object is to be moved to a place in another stream than it is drawn by, out of its form or into one: a copy drawn there and the object removed do that. */
+        EDIT_ERROR_ANOTHER_STREAM,
+        /** <code>page_objects::EditError::Entangled</code>: The object cannot be taken apart from what is drawn around it, its content written as 8.2 does not admit: another object's operators stand inside its path, or what follows takes from it the point its own path begins at, or a clip it left waiting. Of a form, what is drawn inside it cannot be changed there: it is drawn inside a path, or it or a form it is drawn with draws itself again (8.10.1), which a copy would not. */
+        EDIT_ERROR_ENTANGLED,
+        /** <code>page_objects::EditError::ClippingText</code>: The run cannot be drawn so but in a text object of its own, and the one it stands in clips by all its outlines together (9.3.6), so that ending it for the run would clip what follows by less. */
+        EDIT_ERROR_CLIPPING_TEXT,
+        /** <code>page_objects::EditError::SplitsSequence</code>: The run cannot be drawn so but in a text object of its own, and it stands in a marked-content sequence opened inside the one it is in, which 14.6.1 has end before the text object does. */
+        EDIT_ERROR_SPLITS_SEQUENCE,
+        /** <code>page_objects::EditError::Singular</code>: The object is drawn under a matrix that cannot be undone, or is asked to be drawn under one that draws nothing. */
+        EDIT_ERROR_SINGULAR,
+        /** <code>page_objects::EditError::NotText</code>: The object shows no text, which an edit of a run's text or font asks it to. */
+        EDIT_ERROR_NOT_TEXT,
+        /** <code>page_objects::EditError::NoCode</code>: The font has no code that stands for a character of the text. */
+        EDIT_ERROR_NO_CODE,
+        /** <code>page_objects::EditError::NoGlyph</code>: The font's own program has no glyph for a character of the text: its face never had one, or a subset left it out. */
+        EDIT_ERROR_NO_GLYPH,
+        /** <code>page_objects::EditError::NoText</code>: The run shows a glyph nothing says the text of, so that what it says cannot be shown in another font. */
+        EDIT_ERROR_NO_TEXT,
+        /** <code>page_objects::EditError::PartlyRead</code>: The run is written with more operands than the interpreter reads of one operator, so that all it shows is not known to show again. */
+        EDIT_ERROR_PARTLY_READ,
+        /** <code>page_objects::EditError::BadNumber</code>: A number asked for is not one its operator admits: one that is not finite, or a dash below zero or of nothing but zeros. */
+        EDIT_ERROR_BAD_NUMBER,
+        /** <code>page_objects::EditError::BadColor</code>: A colour asked for gives its space another number of components than the space has. */
+        EDIT_ERROR_BAD_COLOR,
+        /** <code>page_objects::EditError::NoSuchResource</code>: An edit names a resource the object's stream does not have. */
+        EDIT_ERROR_NO_SUCH_RESOURCE,
+        /** <code>page_objects::EditError::NoSuchLayer</code>: What an object is to be put in is no layer of the document: neither a group that it lists as one nor what several of them decide about (8.11.2). */
+        EDIT_ERROR_NO_SUCH_LAYER,
+        /** <code>page_objects::EditError::TooDeep</code>: The object is drawn where as many graphics states are saved as the interpreter holds, 64, so that no <code>q</code> can be opened round it; or what is to be drawn there draws forms one inside another past the depth it goes to (<code>tinker_pdf_content::MAX_FORM_DEPTH</code>). */
+        EDIT_ERROR_TOO_DEEP,
+        /** <code>page_objects::EditError::Clipped</code>: The place is under a clip that what is to be drawn there is not, and no operator draws outside it (8.5.4): one that is no shape of three or four straight sides holding the page, or all that the object paints. */
+        EDIT_ERROR_CLIPPED,
+        /** <code>page_objects::EditError::CutByClip</code>: What the run shows of a paragraph is to stand where a clip the run is drawn under would cut it, and no operator draws outside of one (8.5.4). */
+        EDIT_ERROR_CUT_BY_CLIP,
+        /** <code>page_objects::EditError::Hidden</code>: The place is inside a hidden layer (8.11) that what is to be drawn there is not in, and would never show. */
+        EDIT_ERROR_HIDDEN,
+        /** <code>page_objects::EditError::SharedSequence</code>: The object shares a marked-content sequence with others that do not go with it, and the sequence says which one it is or what it all stands for — an <code>/MCID</code> (14.7.4.2), an <code>/ActualText</code>, an <code>/Alt</code> or an <code>/E</code> — so that it can be neither written twice nor parted. */
+        EDIT_ERROR_SHARED_SEQUENCE,
+        /** <code>page_objects::EditError::NotWhole</code>: The operators to be drawn do not read as whole objects: an operator stands where 8.2 does not admit it or has other operands than Annex A gives it, something is opened and not closed, or closed and not opened, or nothing is drawn. */
+        EDIT_ERROR_NOT_WHOLE,
+        /** <code>page_objects::EditError::TiedToPlace</code>: The object was drawn by something the place does not have and no operator gives it there. */
+        EDIT_ERROR_TIED_TO_PLACE,
+        /** <code>page_objects::ReadError::NoSuchPage</code>: The document has no such page. */
+        READ_ERROR_NO_SUCH_PAGE,
+        /** <code>page_objects::ReadError::Unreadable</code>: The editor's document could not be read back with its edits. */
+        READ_ERROR_UNREADABLE,
+        /** <code>page_ranges::PageRangeError</code>: Why a list of pages could not be read, or is not one for a document. */
+        PAGE_RANGE_ERROR,
+        /** <code>page_ranges::UnevenSides</code>: Sides that are not the two of one stack: there is neither a back to every front nor one to every front but the last. */
+        UNEVEN_SIDES,
+        /** <code>portfolio::PortfolioError::NoCatalog</code>: The trailer has no <code>/Root</code> naming a catalog. */
+        PORTFOLIO_ERROR_NO_CATALOG,
+        /** <code>portfolio::PortfolioError::File</code>: The file that is asked for is not one of the document's, or its files cannot be written anew. */
+        PORTFOLIO_ERROR_FILE,
+        /** <code>portfolio::PortfolioError::FieldKey</code>: A field has no key, or one that another has or that the document needs for itself (<code>Type</code>). */
+        PORTFOLIO_ERROR_FIELD_KEY,
+        /** <code>portfolio::PortfolioError::NoSuchField</code>: What is sorted by, or listed of a file or a folder, is under a field that the portfolio does not have. */
+        PORTFOLIO_ERROR_NO_SUCH_FIELD,
+        /** <code>portfolio::PortfolioError::WrongKind</code>: What is listed under the field of this key is not of its kind: a text, a date or a finite number where it lists that, and nothing where it lists what is known of the file itself. */
+        PORTFOLIO_ERROR_WRONG_KIND,
+        /** <code>portfolio::PortfolioError::NoNavigator</code>: The files are to be shown by a navigator of the document's own, and it has none. */
+        PORTFOLIO_ERROR_NO_NAVIGATOR,
+        /** <code>portfolio::PortfolioError::NoSuchFolder</code>: No folder has this number. */
+        PORTFOLIO_ERROR_NO_SUCH_FOLDER,
+        /** <code>portfolio::PortfolioError::FolderNumber</code>: Two folders have this number. */
+        PORTFOLIO_ERROR_FOLDER_NUMBER,
+        /** <code>portfolio::PortfolioError::FolderName</code>: A folder's name is none that a file can have: nothing, more than 255 characters, a control character or one of <code>/ \ : * ? " &lt; &gt; |</code> in it, or a full stop at its end. */
+        PORTFOLIO_ERROR_FOLDER_NAME,
+        /** <code>portfolio::PortfolioError::FolderTwice</code>: Two folders that are in one folder have this name, whether its letters are capitals or not. */
+        PORTFOLIO_ERROR_FOLDER_TWICE,
+        /** <code>portfolio::PortfolioError::FolderInUse</code>: The folder of this number is not among those the portfolio is to have, and this file is in it. */
+        PORTFOLIO_ERROR_FOLDER_IN_USE,
+        /** <code>portfolio::PortfolioError::TooManyFolders</code>: More folders than are read of a document, or one that is further down than is read. */
+        PORTFOLIO_ERROR_TOO_MANY_FOLDERS,
+        /** <code>portfolio::PortfolioError::Date</code>: A date with a part out of range (7.9.4). */
+        PORTFOLIO_ERROR_DATE,
+        /** <code>split::SplitError::Setting</code>: No document can be split by the setting named. */
+        SPLIT_ERROR_SETTING,
+        /** <code>split::SplitError::NoItems</code>: The document has no outline, or none of its items goes to a page. */
+        SPLIT_ERROR_NO_ITEMS,
+        /** <code>split::SplitError::Empty</code>: The piece has no pages. */
+        SPLIT_ERROR_EMPTY,
+        /** <code>split::SplitError::NoPage</code>: The document has no such page. */
+        SPLIT_ERROR_NO_PAGE,
+        /** <code>three_d::ArtworkError::NoStream</code>: The annotation names no stream. */
+        ARTWORK_ERROR_NO_STREAM,
+        /** <code>three_d::ArtworkError::Unreadable</code>: The stream's data cannot be read. */
+        ARTWORK_ERROR_UNREADABLE,
+        /** <code>three_d::ArtworkError::Format</code>: It is in a format that is not read here. */
+        ARTWORK_ERROR_FORMAT,
+        /** <code>three_d::ArtworkError::Scene</code>: Its bytes are not what they should be. */
+        ARTWORK_ERROR_SCENE,
+        /** <code>three_d::scene::Refused::CutOff</code>: Its data breaks off. */
+        REFUSED_CUT_OFF,
+        /** <code>three_d::scene::Refused::Broken</code>: Its data contradicts itself or points outside its own lists. */
+        REFUSED_BROKEN,
+        /** <code>three_d::scene::Refused::TooLarge</code>: It holds more than its <code>Budget</code> has left, which is <code>MAX_DECODED_BYTES</code> at the most. */
+        REFUSED_TOO_LARGE,
+        /** <code>three_d::scene::Refused::TooLong</code>: It takes more steps than its <code>Budget</code> has left, which is <code>MAX_DECODE_STEPS</code> at the most, or a picture more samples, which is <code>MAX_DRAWN_SAMPLES</code>. */
+        REFUSED_TOO_LONG,
+        /** <code>three_d::scene::Refused::Elsewhere</code>: It is in another file, which is not opened. */
+        REFUSED_ELSEWHERE,
+        /** <code>three_d::scene::Refused::Undecoded</code>: It is in a format that nothing here decodes. See <code>Scene::with_decoder</code>. */
+        REFUSED_UNDECODED,
+        /** <code>three_d::scene::SceneError::NoHeader</code>: They do not begin with the header of a U3D file (ECMA-363 9.4.1). */
+        SCENE_ERROR_NO_HEADER,
+        /** <code>thumbnails::ThumbnailError::NoSuchPage</code>: A page was asked for that the document does not have. */
+        THUMBNAIL_ERROR_NO_SUCH_PAGE,
+        /** <code>thumbnails::ThumbnailError::Unreadable</code>: The document as it is edited does not open. */
+        THUMBNAIL_ERROR_UNREADABLE,
         // </projected statuses>
     }
 

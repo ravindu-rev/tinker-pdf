@@ -7,7 +7,7 @@ use tinker_pdf::three_d::{
     Camera, Clipping, ConeWidth, DeactivatedBy, InitialView, Lens, LightingScheme, RenderStyle,
     View, WindowPlace, MAX_ARTWORK_BYTES,
 };
-use tinker_pdf::{Document, ObjRef};
+use tinker_pdf::{three_d, Document, ObjRef, PixelFormat};
 
 #[path = "../../tinker-pdf-3d/tests/support/mod.rs"]
 mod artwork_support;
@@ -396,6 +396,65 @@ fn an_artworks_textures_are_on_its_picture() {
     }
 }
 
+/// A file of U3D that stands by itself draws what the same file in a document
+/// does, its textures with it, and its picture is a bitmap whole and in windows.
+/// One larger than the picture is none.
+#[test]
+fn a_scene_by_itself_is_drawn_as_a_bitmap() {
+    let four = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255];
+    let four = tinker_pdf_filters::png_encode(&tinker_pdf_filters::PngSource {
+        width: 2,
+        height: 2,
+        colour: tinker_pdf_filters::PngColour::Rgb,
+        stride: 6,
+        data: &four,
+    });
+    let mut mesh = sheet("Sheet", 2.0, &[&["Paint"]]);
+    let corners = [
+        [0.0, 1.0, 0.0, 1.0],
+        [2.0, 1.0, 0.0, 1.0],
+        [0.0, -1.0, 0.0, 1.0],
+    ];
+    mesh.layers = vec![(1, corners.to_vec())];
+    let mut paint = Paint::new("Paint", [1.0; 3]);
+    (paint.lit, paint.layers) = (false, vec![Layer::new("Four")]);
+    let mut blocks = vec![model("Sheet", &[("", HERE)], "Sheet")];
+    blocks.extend(mesh.blocks());
+    blocks.extend(paint.blocks());
+    let image = four.expect("encodes");
+    blocks.extend(texture("Four", [2, 2], 0x0E, &[(2, 0x0E, &image)]));
+
+    let size = [6, 4];
+    let picture = drawn_from_above(&blocks, size);
+    let scene = three_d::read_scene(artwork_support::file(&blocks)).expect("a scene");
+    let shot = from_above(size);
+    assert_eq!(scene.draw(&shot, &mut Budget::new()), Ok(picture.clone()));
+    assert_eq!(picture.bare, []);
+
+    let bitmap = three_d::bitmap(&picture);
+    assert_eq!([bitmap.width, bitmap.height], size);
+    assert_eq!((bitmap.format, bitmap.stride), (PixelFormat::Rgb16, 36));
+    let samples = |data: &[u8]| -> Vec<u16> {
+        let pairs = data.chunks_exact(2);
+        pairs
+            .map(|two| u16::from_be_bytes([two[0], two[1]]))
+            .collect()
+    };
+    assert_eq!(samples(&bitmap.data), picture.pixels.concat());
+    assert!(bitmap.to_png().is_some(), "it is a whole bitmap");
+
+    let staged = scene.stage(&shot, &mut Budget::new()).expect("it is ready");
+    let (whole, crowded) = three_d::window(&staged, [0, 0], size).expect("all of it");
+    assert_eq!((&whole.data, crowded), (&bitmap.data, picture.crowded));
+    let (part, _) = three_d::window(&staged, [1, 2], [3, 2]).expect("a part of it");
+    let rows = [2, 3].map(|row| &picture.pixels[row * 6 + 1..row * 6 + 4]);
+    assert_eq!(samples(&part.data), rows.concat().concat());
+    for size in [[7, 4], [6, 5], [u32::MAX, u32::MAX]] {
+        assert!(three_d::window(&staged, [0, 0], size).is_none(), "{size:?}");
+    }
+    assert!(three_d::read_scene(b"no scene".to_vec()).is_err());
+}
+
 #[test]
 fn a_textures_image_is_read_as_what_it_is() {
     // Each is said to be a TIFF. The inks of a JPEG stand for themselves, or for
@@ -452,10 +511,17 @@ fn drawn_from_above(blocks: &[Vec<u8>], size: [u32; 2]) -> Picture {
     let artworks = doc.page(0).expect("a page").artworks();
     let scene = artworks[0].scene(&doc).expect("a scene");
     assert_eq!(scene.warnings, []);
+    scene
+        .draw(&from_above(size), &mut Budget::new())
+        .expect("draws")
+}
+
+/// A picture so large of what is two units across, seen from straight above.
+fn from_above(size: [u32; 2]) -> Shot {
     let [right, up, forward] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]];
     let mut shot = Shot::new(size, Viewpoint::new(right, up, forward, [0.0, 0.0, 5.0]));
     (shot.perspective, shot.scale) = (false, f64::from(size[0]) / 2.0);
-    scene.draw(&shot, &mut Budget::new()).expect("draws")
+    shot
 }
 
 #[test]

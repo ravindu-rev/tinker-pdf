@@ -182,8 +182,9 @@ public final class FontMetrics extends Live {
     public String glyphName(int glyph) {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeText.tpdf_font_metrics_glyph_name, call.lend(this), (short) Crossing.unsigned("glyph", glyph, 0xFFFF), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeText.tpdf_font_metrics_glyph_name, call.lend(this), (short) Crossing.unsigned("glyph", glyph, 0xFFFF), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 

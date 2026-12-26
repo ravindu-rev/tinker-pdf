@@ -23,15 +23,15 @@ module TinkerPdf
     extern 'int tpdf_comic_info_default(void **out)'
     extern 'int tpdf_comic_info_info_entries(void *comic_info, void **out)'
     extern 'int tpdf_comic_info_is_empty(void *comic_info, int *out)'
-    extern 'int tpdf_comic_info_number(void *comic_info, void **out)'
-    extern 'int tpdf_comic_info_penciller(void *comic_info, void **out)'
-    extern 'int tpdf_comic_info_series(void *comic_info, void **out)'
-    extern 'int tpdf_comic_info_summary(void *comic_info, void **out)'
-    extern 'int tpdf_comic_info_title(void *comic_info, void **out)'
-    extern 'int tpdf_comic_info_writer(void *comic_info, void **out)'
-    extern 'int tpdf_dialect_fixed_representation(int dialect, void **out)'
-    extern 'int tpdf_dialect_namespace(int dialect, void **out)'
-    extern 'int tpdf_dialect_required_resource(int dialect, void **out)'
+    extern 'int tpdf_comic_info_number(void *comic_info, void **out, size_t *out_len)'
+    extern 'int tpdf_comic_info_penciller(void *comic_info, void **out, size_t *out_len)'
+    extern 'int tpdf_comic_info_series(void *comic_info, void **out, size_t *out_len)'
+    extern 'int tpdf_comic_info_summary(void *comic_info, void **out, size_t *out_len)'
+    extern 'int tpdf_comic_info_title(void *comic_info, void **out, size_t *out_len)'
+    extern 'int tpdf_comic_info_writer(void *comic_info, void **out, size_t *out_len)'
+    extern 'int tpdf_dialect_fixed_representation(int dialect, void **out, size_t *out_len)'
+    extern 'int tpdf_dialect_namespace(int dialect, void **out, size_t *out_len)'
+    extern 'int tpdf_dialect_required_resource(int dialect, void **out, size_t *out_len)'
     extern 'int tpdf_document_archive(void *document, void **out)'
     extern 'int tpdf_book_layout_sanitised(void *page, double font_size, void **out)'
   end
@@ -841,42 +841,42 @@ module TinkerPdf
     # those five for no gain.
     def number
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_comic_info_number(call.lend(self, 343, 'comic_info'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_comic_info_number(call.lend(self, 343, 'comic_info'), out, out_length) }
       end
     end
 
     # `<Penciller>`.
     def penciller
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_comic_info_penciller(call.lend(self, 343, 'comic_info'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_comic_info_penciller(call.lend(self, 343, 'comic_info'), out, out_length) }
       end
     end
 
     # `<Series>`.
     def series
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_comic_info_series(call.lend(self, 343, 'comic_info'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_comic_info_series(call.lend(self, 343, 'comic_info'), out, out_length) }
       end
     end
 
     # `<Summary>`.
     def summary
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_comic_info_summary(call.lend(self, 343, 'comic_info'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_comic_info_summary(call.lend(self, 343, 'comic_info'), out, out_length) }
       end
     end
 
     # `<Title>`, the issue's own name where it has one.
     def title
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_comic_info_title(call.lend(self, 343, 'comic_info'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_comic_info_title(call.lend(self, 343, 'comic_info'), out, out_length) }
       end
     end
 
     # `<Writer>`.
     def writer
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_comic_info_writer(call.lend(self, 343, 'comic_info'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_comic_info_writer(call.lend(self, 343, 'comic_info'), out, out_length) }
       end
     end
   end
@@ -885,21 +885,21 @@ module TinkerPdf
     # The fixed-representation relationship type this dialect uses.
     def self.fixed_representation(arm)
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_dialect_fixed_representation(call.integer(arm, 'i32', 'dialect'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_dialect_fixed_representation(call.integer(arm, 'i32', 'dialect'), out, out_length) }
       end
     end
 
     # The element namespace this dialect uses.
     def self.namespace(arm)
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_dialect_namespace(call.integer(arm, 'i32', 'dialect'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_dialect_namespace(call.integer(arm, 'i32', 'dialect'), out, out_length) }
       end
     end
 
     # The required-resource relationship type this dialect uses.
     def self.required_resource(arm)
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_dialect_required_resource(call.integer(arm, 'i32', 'dialect'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_dialect_required_resource(call.integer(arm, 'i32', 'dialect'), out, out_length) }
       end
     end
   end

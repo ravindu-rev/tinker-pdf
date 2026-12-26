@@ -16,8 +16,9 @@ public final class SevenZipEntry extends Live {
     public String nameValue() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeComics.tpdf_seven_zip_entry_name, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeComics.tpdf_seven_zip_entry_name, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 

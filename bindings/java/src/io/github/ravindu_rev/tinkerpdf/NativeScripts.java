@@ -31,7 +31,7 @@ final class NativeScripts {
             Native.lazy("tpdf_script_is_oversize", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_script_source =
-            Native.lazy("tpdf_script_source", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_script_source", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_script_budget_left =
             Native.lazy("tpdf_script_budget_left", Native.INT, Native.ADDRESS, Native.ADDRESS);
@@ -85,7 +85,7 @@ final class NativeScripts {
             Native.lazy("tpdf_script_scope_names", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_script_summary_describe =
-            Native.lazy("tpdf_script_summary_describe", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_script_summary_describe", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_script_summary_is_empty =
             Native.lazy("tpdf_script_summary_is_empty", Native.INT, Native.ADDRESS, Native.ADDRESS);

@@ -105,6 +105,25 @@ pub struct DetectedField {
     pub name: String,
 }
 
+impl DetectedField {
+    /// A place a caller says is to be filled in, upright and with no label: for
+    /// a field that [`create_fields`] is to make where nothing was found.
+    #[must_use]
+    pub fn new(
+        kind: DetectedKind,
+        rect: (f64, f64, f64, f64),
+        name: impl Into<String>,
+    ) -> DetectedField {
+        DetectedField {
+            kind,
+            rect,
+            rotation: 0,
+            label: None,
+            name: name.into(),
+        }
+    }
+}
+
 /// Why a page, or part of one, was not read for fields (ruling 10).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]

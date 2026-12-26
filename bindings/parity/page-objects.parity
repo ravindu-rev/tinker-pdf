@@ -1,0 +1,29 @@
+# What a page draws, read as objects and changed as objects.
+let builder = build()
+show builder.add_content_text_with(b"%@media 0 0 300 200\n%@page\n%@font /F /Helvetica\nq 0 0.6 0.3 rg 20 20 60 40 re f Q\nq 100 20 80 40 re W n 1 0 0 RG 3 w 100 20 m 190 70 l S Q\nBT /F 12 Tf 20 150 Td (Dear NAME, your order) Tj 0 -14 Td (has been sent.) Tj ET\n", [])
+let doc = open(finish(builder))
+let editor = edit(doc)
+let reader = page_objects::Reader::new(editor)
+show reader.page_count()
+let page = reader.page(0)
+show page.walk()
+show page.paragraphs()
+show page.shaped(0, "Dear Ada", [])
+show editor.page_contents(editor.page_refs()[0])
+with resources = editor.page_resources(editor.page_refs()[0]) {
+    show editor.name_resource(resources, b"Font", b"F", Object::Null)
+}
+show editor.revision()
+show page_objects::apply(editor, page, [page_objects::Edit::Fill { object: page.walk()[0][0], color: page_objects::ObjectColor::Rgb([0.5, 0, 0.5]) }, page_objects::Edit::Insert { before: page.walk()[0][0], content: page_objects::Inserted::Object(page.copy(page.walk()[1][0])!.under([1, 0, 0, 1, 5, 5])) }])
+fails page_objects::apply(editor, page, [page_objects::Edit::Remove { object: page.walk()[0][0].child(7) }])
+let after = page_objects::read(editor, 0)
+show after.drawn()
+show page_objects::edit_paragraphs(editor, after, [page_objects::ParagraphEdit::holding("order", "Dear Ada, your order has been sent.")], [])
+let last = page_objects::read(editor, 0)
+let replaced = page_objects::replace_placeholders(editor, last, [page_objects::Placeholder::new("Ada", "Grace")], [])
+show replaced
+show replaced.count(0)
+fails page_objects::read(editor, 9)
+show editor.upcoming()
+rest
+show saved(editor)

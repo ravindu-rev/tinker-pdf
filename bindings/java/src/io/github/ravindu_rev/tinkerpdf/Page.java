@@ -422,4 +422,127 @@ public final class Page extends Live {
             return call.take(out, WordPage::read);
         }
     }
+
+    /**
+     * Where this page and <code>new</code> look different, as <code>Page::compare_visually</code> says it, and a
+     * picture of it: the two pages laid on each other, as wide as the wider of them and as high
+     * as the higher, in <code>PixelFormat::Rgb8</code>.
+     */
+    public Tuple2<VisualPage, Bitmap> compareOverlaid(Page new_, VisualOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRevisions.tpdf_page_compare_overlaid, call.lend(this), call.lend(new_), call.value(options::write), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(VisualPage.own(r.object(NativeRevisions.tpdf_visual_page_take)), Bitmap.own(r.object(NativeBitmaps.tpdf_bitmap_take)))));
+        }
+    }
+
+    /** Where this page and <code>new</code>, a page of this document or of another, look different. */
+    public VisualPage compareVisually(Page new_, VisualOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRevisions.tpdf_page_compare_visually, call.lend(this), call.lend(new_), call.value(options::write), out);
+            return VisualPage.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * How many seconds the page stays on the screen in a presentation before the
+     * next one comes unasked, its <code>/Dur</code> (12.4.4), or <code>None</code> where it stays until it
+     * is left.
+     */
+    public Double displayDuration() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment has = call.out(Native.INT);
+            java.lang.foreign.MemorySegment out = call.out(Native.DOUBLE);
+            Native.check(NativeSettings.tpdf_page_display_duration, call.lend(this), has, out);
+            return has.get(Native.INT, 0) == 0 ? null : (Double) (out.get(Native.DOUBLE, 0));
+        }
+    }
+
+    /**
+     * The thumbnail the page carries (12.3.4), or <code>None</code> where it has none: in
+     * <code>Gray8</code> where its samples are in <code>/DeviceGray</code>, and in <code>Rgb8</code> where they
+     * are in any other space, each sample converted as a render converts it.
+     */
+    public Bitmap thumbnail() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSettings.tpdf_page_thumbnail, call.lend(this), out);
+            return Native.isNull(out.get(Native.ADDRESS, 0)) ? null : Bitmap.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * How the page comes to the screen in a presentation, its <code>/Trans</code> (12.4.4), or
+     * <code>None</code> where it states nothing: it is there in the place of the one before.
+     * <code>transitions::frame</code> makes what is seen of the two meanwhile.
+     */
+    public PageTransition transition() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSettings.tpdf_page_transition, call.lend(this), out);
+            return call.takeOptional(out, PageTransition::read);
+        }
+    }
+
+    /**
+     * What a measurement that begins at (<code>x</code>, <code>y</code>) of default user space is made by: the
+     * measure of the viewport there (<code>Page::viewport_at</code>).
+     */
+    public MeasureScale scaleAt(double x, double y) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeMeasurement.tpdf_page_scale_at, call.lend(this), x, y, out);
+            return call.take(out, MeasureScale::read);
+        }
+    }
+
+    /**
+     * What the annotation at <code>index</code> of <code>Page::annotations</code> is measured by: its own
+     * <code>/Measure</code> where it has one, and that of the viewport its first point is in where
+     * it has none. A square's or a circle's first point is the lower left corner of the
+     * rectangle round it.
+     */
+    public MeasureScale scaleOf(long index) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeMeasurement.tpdf_page_scale_of, call.lend(this), index, out);
+            return call.take(out, MeasureScale::read);
+        }
+    }
+
+    /**
+     * The viewport a measurement at (<code>x</code>, <code>y</code>) of default user space goes by:
+     * of those holding the point, the last in the array, since a later one is
+     * drawn over an earlier (12.9). A measurement of several points goes by
+     * its first point's.
+     */
+    public MeasureViewport viewportAt(double x, double y) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeMeasurement.tpdf_page_viewport_at, call.lend(this), x, y, out);
+            return call.takeOptional(out, MeasureViewport::read);
+        }
+    }
+
+    /**
+     * The page's <code>/VP</code>: its viewports, in the array's order, which is the
+     * order they are drawn in (12.9).
+     */
+    public java.util.List<MeasureViewport> viewports() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeMeasurement.tpdf_page_viewports, call.lend(this), out);
+            return call.take(out, r -> r.list(MeasureViewport::read));
+        }
+    }
+
+    /** What each of the page's 3D annotations shows, in the order of <code>/Annots</code>. */
+    public java.util.List<ThreeDArtwork> artworks() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeArtwork.tpdf_page_artworks, call.lend(this), out);
+            return call.take(out, r -> r.list(x0 -> ThreeDArtwork.own(r.object(NativeArtwork.tpdf_three_d_artwork_take))));
+        }
+    }
 }

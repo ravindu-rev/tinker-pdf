@@ -309,6 +309,10 @@ internal static partial class Codec
         w.List(v.Drawn, (w, v) => { w.Parts(2); w.Rune(v.Item1); w.Rune(v.Item2); });
     }
 
+    internal static FontProvider ReadFontProvider(BlockReader r) => FontProvider.Own(r.Object(Native.tpdf_font_provider_take));
+
+    internal static void Write(BlockWriter w, FontProvider v) => w.Object(v.Handle, Native.tpdf_font_provider_value);
+
     internal static FontRequest ReadFontRequest(BlockReader r)
         => r.Done(r.Record(72) - 14, new FontRequest(r.Text(), r.Bool(), r.Bool(), r.Bool(), r.Bool(), r.Bool(), r.Option(Codec.ReadCharacterCollection), r.OptionValue(r => checked((ushort)r.Uint())), r.Option(r => r.Data()), r.Bool(), r.List(r => r.Data()), r.Bool(), r.List(r => r.Rune()), r.OptionValue(r => checked((ushort)r.Uint()))));
 
@@ -342,6 +346,12 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern void tpdf_font_provider_free(IntPtr fontProvider);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_font_provider_take(IntPtr value, uint place, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_font_provider_value(IntPtr fontProvider, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_font_request_default(out IntPtr @out);

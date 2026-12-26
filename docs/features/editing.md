@@ -2622,7 +2622,8 @@ come, it does all of it (`a_copy_is_whole_or_is_not_made`,
 `a_redaction_is_of_all_there_is_or_is_not_made`). Any other edit works from what
 is there, and so does a save, which has no error to answer with.
 `if_arrived(|editor| ...)` runs an edit, several, or the save itself on the same
-terms and answers the range, `SourceMiss`, where one was missing
+terms and answers the range, `SourceMiss`, where one was missing; without a
+closure, `begin_attempt()` begins one and `end_attempt()` ends it so
 (`an_edit_is_made_of_all_there_is_or_not_at_all`,
 `a_save_is_of_the_whole_file_or_is_not_made`). It costs nothing over a document
 whose bytes are in hand.
@@ -2643,7 +2644,9 @@ the file that was opened and forward again (`random_sequences_undo_to_the_origin
 
 *An operation made of others is one entry.* So is a transaction; a pass over many pages,
 `watermark::Watermark::add` by its name; a merge, from its making to its end; and whatever a
-caller does in `operation(name, body)`. An operation that is refused, is rolled back or
+caller does in `operation(name, body)`, or between `begin_operation(name)` and the
+`end()` of what that returns
+(`an_operation_that_is_begun_and_ended_is_the_entry_a_closures_is`). An operation that is refused, is rolled back or
 finds nothing to do is no entry, and leaves what was undone to be done again, which one that
 changes something does not (`what_changes_nothing_is_no_entry`). Within an operation nothing
 is undone. Restoring a checkpoint takes back the entries since it was taken, where the
@@ -4474,8 +4477,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `is_layer()`,
 `set_trailer_entry()`, `set_info()`,
 `view()`,
-`transaction()`, `if_arrived()`, `checkpoint()`, `restore()`, `keep_journal()`,
-`end_journal()`, `limit_journal()`, `undo()`, `redo()`, `operation()`, `journal()`, `save_journal()`,
+`transaction()`, `if_arrived()`, `begin_attempt()`, `end_attempt()`, `checkpoint()`, `restore()`, `keep_journal()`,
+`end_journal()`, `limit_journal()`, `undo()`, `redo()`, `operation()`, `begin_operation()`, `journal()`, `save_journal()`,
 `resume()`, `page_refs()`, `page_count()`,
 `page_ref()`,
 `delete_page()`,
@@ -4733,7 +4736,11 @@ for piece in by_outline(&document)?.pieces {
 `append(&document, name)`, `insert(&document, name, index)`, `editor()`, for
 asking `check_save` of what has been put in so far, and `finish()` — with
 `MergeOptions`, `Renaming`, `OutlineMode`, `MergeError`, `Merged`, `Renamed`,
-`NameKind`, `MergeWarning` and `MergeWarningKind`.
+`NameKind`, `MergeWarning` and `MergeWarningKind`. `merge_documents(&mut editor,
+&sources, options)` is one merge of a list of `MergeSource`s, each a document, its
+name and the page it goes in before; it answers with `MergedDocuments`, or with a
+`MergeRefusal` that names the document refused, having changed nothing
+(`a_list_of_documents_is_merged_as_each_of_them_is`).
 `redact::{Redaction, RedactionOptions, TextMode, ImageMode, LineArtMode, Residue,
 RedactionReport, Scrubbed, RedactionWarning, apply, apply_with, marks, apply_marks, FOIA_CODES,
 PRIVACY_ACT_CODES, flatten_to_image, FlattenedPage, FlattenError}`
@@ -4750,7 +4757,10 @@ because glyph coverage needs both the content tokenizer and font metrics
 
 `annotate::{add, update, remove, remove_from, refresh, redraw, set_appearance,
 remove_appearance, add_link, set_link_target, embed, read, on_page, on_page_from,
-reference_of, AnnotateError, Fault}` are on the facade, with `Annotation`'s constructors and what changes one, `Turned`,
+reference_of, AnnotateError, Fault}` are on the facade, with `Annotation`'s constructors —
+one for each subtype, and `new(kind, rect, payload)` for any, over
+`AnnotationPayload::of(&kind)`, the entries of a kind at their tables' defaults
+(`a_kinds_payload_is_that_of_an_annotation_that_states_nothing`) — and what changes one, `Turned`,
 `AppearanceKind`, `Border`'s constructors and `AnnotationFlags`' setters. For a caller
 that works with dictionaries, `update_annotation()`, `refresh_annotations()`,
 `redraw_annotation()`, `set_annotation_appearance()`, `set_annotation_drawing()` — over a
@@ -4796,7 +4806,11 @@ RenderMode, RenderStyle, LightingScheme, CrossSection, Activation, ActivatedBy,
 DeactivatedBy, ArtworkState, Window, WindowSize, WindowPlace, AnimationStyle,
 Playing, Units, Unit, ArtworkRendering, MAX_ARTWORK_BYTES}` are on the facade, with
 `Page::artworks()` and `Document::artwork()`, and what an artwork holds is
-`three_d::scene`.
+`three_d::scene`. `three_d::read_scene(bytes)` reads a file of U3D that stands by
+itself, with this engine's decoders for its textures, `three_d::bitmap(&picture)` is
+a picture as a `Bitmap` of sixteen bits a component, and `three_d::window(&staged,
+from, size)` a window of one made ready
+(`a_scene_by_itself_is_drawn_as_a_bitmap`).
 
 `media::{MediaAnnotation, MediaContent, Screen, EventActions, AnnotationEvent, Asked,
 NamedRendition, MediaFile, LanguageTexts, Rendition, RenditionKind, MediaRendition,

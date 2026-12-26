@@ -60,6 +60,40 @@ pub fn holding(py: Python<'_>, object: &Object) -> PyResult<Py<PyAny>> {
         436 => crossing::holding::<crate::projected::xps_package::PyContentTypes>(py, object),
         438 => crossing::holding::<crate::projected::xps_package::PyXpsOpcPackage>(py, object),
         441 => crossing::holding::<crate::projected::xps_package::PyPartName>(py, object),
+        506 => crossing::holding::<crate::projected::layers::PyLayerId>(py, object),
+        526 => crossing::holding::<crate::projected::journal::PyOpenAttempt>(py, object),
+        527 => crossing::holding::<crate::projected::journal::PyOpenOperation>(py, object),
+        565 => crossing::holding::<crate::projected::revisions::PyVisualComparison>(py, object),
+        572 => crossing::holding::<crate::projected::revisions::PyVisualPage>(py, object),
+        599 => crossing::holding::<crate::projected::export::PyProvenance>(py, object),
+        606 => crossing::holding::<crate::projected::measurement::PyGeoreference>(py, object),
+        657 => crossing::holding::<crate::projected::page_objects::PyObjectCopy>(py, object),
+        663 => crossing::holding::<crate::projected::page_objects::PyPageObjects>(py, object),
+        674 => crossing::holding::<crate::projected::page_objects::PyReader>(py, object),
+        675 => crossing::holding::<crate::projected::page_objects::PyReplaced>(py, object),
+        688 => crossing::holding::<crate::projected::page_assembly::PyPageRanges>(py, object),
+        720 => crossing::holding::<crate::projected::artwork::PyThreeDArtwork>(py, object),
+        734 => crossing::holding::<crate::projected::artwork::PyNodeName>(py, object),
+        750 => crossing::holding::<crate::projected::artwork::PyBoneWeights>(py, object),
+        752 => crossing::holding::<crate::projected::artwork::PyBudget>(py, object),
+        765 => crossing::holding::<crate::projected::artwork::PyHeldImage>(py, object),
+        776 => crossing::holding::<crate::projected::artwork::PyLights>(py, object),
+        779 => crossing::holding::<crate::projected::artwork::PyMaterials>(py, object),
+        780 => crossing::holding::<crate::projected::artwork::PyMesh>(py, object),
+        782 => crossing::holding::<crate::projected::artwork::PyModel>(py, object),
+        783 => crossing::holding::<crate::projected::artwork::PyModels>(py, object),
+        785 => crossing::holding::<crate::projected::artwork::PyMotion>(py, object),
+        787 => crossing::holding::<crate::projected::artwork::PyMotions>(py, object),
+        791 => crossing::holding::<crate::projected::artwork::PyNodes>(py, object),
+        795 => crossing::holding::<crate::projected::artwork::PyThreeDScenePicture>(py, object),
+        800 => crossing::holding::<crate::projected::artwork::PyScene>(py, object),
+        804 => crossing::holding::<crate::projected::artwork::PyShaders>(py, object),
+        811 => crossing::holding::<crate::projected::artwork::PyStaged>(py, object),
+        820 => crossing::holding::<crate::projected::artwork::PyTextures>(py, object),
+        823 => crossing::holding::<crate::projected::artwork::PyViewpoint>(py, object),
+        824 => crossing::holding::<crate::projected::artwork::PyViews>(py, object),
+        827 => crossing::holding::<crate::projected::artwork::PyWeights>(py, object),
+        835 => crossing::holding::<crate::projected::page_assembly::PyExternalFiles>(py, object),
         _ => {
             let _ = py;
             Err(crossing::no_class())
@@ -71,8 +105,14 @@ pub fn holding(py: Python<'_>, object: &Object) -> PyResult<Py<PyAny>> {
 /// `of`.
 pub fn lent(value: &Bound<'_, PyAny>, of: u16) -> Result<Object, Refused> {
     match of {
+        17 => crossing::cloned::<crate::objects::PyDocument>(value, of, "Document"),
         34 => crossing::cloned::<crate::projected::documents::PyPage>(value, of, "Page"),
         59 => crossing::cloned::<crate::projected::model::PyCosDocument>(value, of, "CosDocument"),
+        71 => crossing::cloned::<crate::projected::font_seam::PyFontProvider>(
+            value,
+            of,
+            "FontProvider",
+        ),
         101 => crossing::cloned::<crate::objects::PyBitmap>(value, of, "Bitmap"),
         108 => {
             crossing::cloned::<crate::projected::rendering::PyCancelToken>(value, of, "CancelToken")
@@ -103,6 +143,40 @@ pub fn lent(value: &Bound<'_, PyAny>, of: u16) -> Result<Object, Refused> {
         ),
         388 => crossing::cloned::<crate::projected::comics::PyZipArchive>(value, of, "ZipArchive"),
         441 => crossing::cloned::<crate::projected::xps_package::PyPartName>(value, of, "PartName"),
+        506 => crossing::cloned::<crate::projected::layers::PyLayerId>(value, of, "LayerId"),
+        572 => {
+            crossing::cloned::<crate::projected::revisions::PyVisualPage>(value, of, "VisualPage")
+        }
+        599 => crossing::cloned::<crate::projected::export::PyProvenance>(value, of, "Provenance"),
+        657 => crossing::cloned::<crate::projected::page_objects::PyObjectCopy>(
+            value,
+            of,
+            "ObjectCopy",
+        ),
+        688 => crossing::cloned::<crate::projected::page_assembly::PyPageRanges>(
+            value,
+            of,
+            "PageRanges",
+        ),
+        720 => crossing::cloned::<crate::projected::artwork::PyThreeDArtwork>(
+            value,
+            of,
+            "ThreeDArtwork",
+        ),
+        734 => crossing::cloned::<crate::projected::artwork::PyNodeName>(value, of, "NodeName"),
+        750 => {
+            crossing::cloned::<crate::projected::artwork::PyBoneWeights>(value, of, "BoneWeights")
+        }
+        765 => crossing::cloned::<crate::projected::artwork::PyHeldImage>(value, of, "HeldImage"),
+        780 => crossing::cloned::<crate::projected::artwork::PyMesh>(value, of, "Mesh"),
+        782 => crossing::cloned::<crate::projected::artwork::PyModel>(value, of, "Model"),
+        785 => crossing::cloned::<crate::projected::artwork::PyMotion>(value, of, "Motion"),
+        823 => crossing::cloned::<crate::projected::artwork::PyViewpoint>(value, of, "Viewpoint"),
+        835 => crossing::cloned::<crate::projected::page_assembly::PyExternalFiles>(
+            value,
+            of,
+            "ExternalFiles",
+        ),
         _ => {
             let _ = value;
             Err(crossing::no_class().into())

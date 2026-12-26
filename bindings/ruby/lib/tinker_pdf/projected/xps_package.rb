@@ -13,7 +13,7 @@ module TinkerPdf
     extern 'int tpdf_xps_dialect_of(const char *namespace_, int *has_out, int *out)'
     extern 'int tpdf_xps_fixed_representation_dialect(const char *kind, int *has_out, int *out)'
     extern 'int tpdf_content_types_default(void **out)'
-    extern 'int tpdf_content_types_media_type(void *content_types, void *part, void **out)'
+    extern 'int tpdf_content_types_media_type(void *content_types, void *part, void **out, size_t *out_len)'
     extern 'int tpdf_content_types_parse(const uint8_t *bytes, size_t bytes_len, void *limits, void **out)'
     extern 'int tpdf_xps_opc_package_archive(void *xps_opc_package, void **out)'
     extern 'int tpdf_xps_opc_package_has(void *xps_opc_package, void *name, int *out)'
@@ -21,7 +21,7 @@ module TinkerPdf
     extern 'int tpdf_xps_opc_package_into_archive(void *xps_opc_package, void **out)'
     extern 'int tpdf_xps_opc_package_item_index(void *xps_opc_package, const char *item, int *has_out, uint64_t *out)'
     extern 'int tpdf_xps_opc_package_items(void *xps_opc_package, void **out)'
-    extern 'int tpdf_xps_opc_package_media_type(void *xps_opc_package, void *name, void **out)'
+    extern 'int tpdf_xps_opc_package_media_type(void *xps_opc_package, void *name, void **out, size_t *out_len)'
     extern 'int tpdf_xps_opc_package_open(void *archive, uint64_t zip_name_len, void *xml, void **out)'
     extern 'int tpdf_xps_opc_package_parses(void *xps_opc_package, uint64_t *out)'
     extern 'int tpdf_xps_opc_package_part_count(void *xps_opc_package, uint64_t *out)'
@@ -30,17 +30,17 @@ module TinkerPdf
     extern 'int tpdf_xps_opc_package_read_part(void *xps_opc_package, void *name, void **out)'
     extern 'int tpdf_xps_opc_package_relationships(void *xps_opc_package, void *source, void **out)'
     extern 'int tpdf_xps_opc_package_validate(void *xps_opc_package, uint64_t max_parts)'
-    extern 'int tpdf_part_name_as_str(void *part_name, void **out)'
-    extern 'int tpdf_part_name_extension(void *part_name, void **out)'
-    extern 'int tpdf_part_name_folded(void *part_name, void **out)'
+    extern 'int tpdf_part_name_as_str(void *part_name, void **out, size_t *out_len)'
+    extern 'int tpdf_part_name_extension(void *part_name, void **out, size_t *out_len)'
+    extern 'int tpdf_part_name_folded(void *part_name, void **out, size_t *out_len)'
     extern 'int tpdf_part_name_from_absolute(const char *name, void **out)'
     extern 'int tpdf_part_name_from_item(const char *item, void **out)'
     extern 'int tpdf_part_name_is_derivable_from(void *part_name, void *other, int *out)'
-    extern 'int tpdf_part_name_item_name(void *part_name, void **out)'
+    extern 'int tpdf_part_name_item_name(void *part_name, void **out, size_t *out_len)'
     extern 'int tpdf_part_name_relationships_part(void *part_name, void **out)'
     extern 'int tpdf_part_name_resolve(void *part_name, const char *reference, void **out)'
     extern 'int tpdf_xps_opc_parse_relationships(const uint8_t *bytes, size_t bytes_len, void *limits, void **out)'
-    extern 'int tpdf_xps_opc_resolve_reference(const char *base, const char *reference, void **out)'
+    extern 'int tpdf_xps_opc_resolve_reference(const char *base, const char *reference, void **out, size_t *out_len)'
     extern 'int tpdf_xps_route(void *archive, void *limits, void **out)'
     extern 'void *tpdf_xps_fixed_document_media_type(size_t *len)'
     extern 'void *tpdf_xps_fixed_document_sequence_media_type(size_t *len)'
@@ -163,7 +163,7 @@ module TinkerPdf
     # 7.2.3.5's ordered algorithm, in its own order.
     def media_type(part)
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_content_types_media_type(call.lend(self, 436, 'content_types'), call.lend(part, 441, 'part'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_content_types_media_type(call.lend(self, 436, 'content_types'), call.lend(part, 441, 'part'), out, out_length) }
       end
     end
 
@@ -179,7 +179,7 @@ module TinkerPdf
     # The name as the package spells it, leading slash and all.
     def as_str
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_part_name_as_str(call.lend(self, 441, 'part_name'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_part_name_as_str(call.lend(self, 441, 'part_name'), out, out_length) }
       end
     end
 
@@ -187,7 +187,7 @@ module TinkerPdf
     # rightmost segment, or `None` when that segment has no dot.
     def extension
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_part_name_extension(call.lend(self, 441, 'part_name'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_part_name_extension(call.lend(self, 441, 'part_name'), out, out_length) }
       end
     end
 
@@ -195,7 +195,7 @@ module TinkerPdf
     # ASCII, and a Unicode case fold would be a different rule.
     def folded
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_part_name_folded(call.lend(self, 441, 'part_name'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_part_name_folded(call.lend(self, 441, 'part_name'), out, out_length) }
       end
     end
 
@@ -225,7 +225,7 @@ module TinkerPdf
     # 7.3.4: the part name becomes a ZIP item name.
     def item_name
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_part_name_item_name(call.lend(self, 441, 'part_name'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_part_name_item_name(call.lend(self, 441, 'part_name'), out, out_length) }
       end
     end
 
@@ -359,7 +359,7 @@ module TinkerPdf
     # RFC 3986 §5.2, for the path-only references a package can hold.
     def self.resolve_reference(base, reference)
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_xps_opc_resolve_reference(call.text(base, 'base'), call.text(reference, 'reference'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_xps_opc_resolve_reference(call.text(base, 'base'), call.text(reference, 'reference'), out, out_length) }
       end
     end
   end
@@ -414,7 +414,7 @@ module TinkerPdf
     # The media type of a part, by 7.2.3.5.
     def media_type(name)
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_xps_opc_package_media_type(call.lend(self, 438, 'xps_opc_package'), call.lend(name, 441, 'name'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_xps_opc_package_media_type(call.lend(self, 438, 'xps_opc_package'), call.lend(name, 441, 'name'), out, out_length) }
       end
     end
 

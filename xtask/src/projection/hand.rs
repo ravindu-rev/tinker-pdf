@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::emit::{c, dotnet, go, java, js, python, ruby, GENERATED};
+use super::emit::{c, dotnet, go, java, js, python, ruby, statuses, GENERATED};
 use super::plan::{snake, Call, Plan, Shape, Side, Type};
 use super::read::Receiver;
 use crate::coverage::{javascript_exports, python_exports, Binding, Tree};
@@ -19,6 +19,9 @@ pub struct Hand {
     nested: BTreeSet<String>,
     /// Every constant of the header's enums, by its name.
     constants: BTreeMap<String, u16>,
+    /// The statuses that are written by hand, before those of the facade's
+    /// errors.
+    statuses: BTreeSet<String>,
     /// The calls: each class's under its name, and a module's own under none,
     /// in snake case.
     calls: BTreeMap<Side, BTreeSet<(String, String)>>,
@@ -229,6 +232,15 @@ pub fn read(tree: &Tree) -> Hand {
         if text.contains(GENERATED) {
             continue;
         }
+        if path == "crates/tinker-pdf-ffi/src/lib.rs" {
+            let own = text.split(statuses::OPENS).next().unwrap_or_default();
+            let own = own
+                .split("pub enum TpdfStatus {")
+                .nth(1)
+                .unwrap_or_default();
+            let named = own.lines().filter_map(|line| line.trim().split_once(" = "));
+            out.statuses.extend(named.map(|(name, _)| name.to_string()));
+        }
         let (side, found) = match path.as_str() {
             path if path.starts_with("crates/tinker-pdf-ffi/src/") => {
                 let each = code(text).filter_map(|line| {
@@ -332,6 +344,16 @@ impl Hand {
         let order: BTreeSet<u16> = numbers.iter().copied().collect();
         let is_counted = (0..).zip(&order).all(|(at, number)| *number == at);
         (is_counted && order.len() == arms.len()).then_some(numbers)
+    }
+
+    /// The name a facade's error has among the statuses: its own, unless one of
+    /// those written by hand has it.
+    pub fn status(&self, name: String) -> String {
+        if self.statuses.contains(&name) {
+            format!("{name}Error")
+        } else {
+            name
+        }
     }
 
     /// The functions the C ABI exports by hand.

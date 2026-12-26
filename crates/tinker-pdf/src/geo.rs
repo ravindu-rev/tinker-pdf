@@ -117,14 +117,24 @@ impl GeoMeasure {
         GeoMeasure::over(system, Registration::Scene { places, positions })
     }
 
-    fn over(system: CoordinateSystem, registration: Registration) -> GeoMeasure {
+    /// The map whose known positions show the places `registration` says, in
+    /// a system that is still to be stated ([`Self::system`]).
+    #[must_use]
+    pub fn of(registration: Registration) -> GeoMeasure {
         GeoMeasure {
             bounds: Vec::new(),
-            system: Some(system),
+            system: None,
             display_system: None,
             display_units: None,
             registration,
             matrix: None,
+        }
+    }
+
+    fn over(system: CoordinateSystem, registration: Registration) -> GeoMeasure {
+        GeoMeasure {
+            system: Some(system),
+            ..GeoMeasure::of(registration)
         }
     }
 
@@ -249,13 +259,23 @@ const SYSTEM_KINDS: [(SystemKind, &[u8]); 2] = [
 ];
 
 impl CoordinateSystem {
+    /// A system of which nothing but its kind is stated yet: its text, its
+    /// code or both are to be.
+    #[must_use]
+    pub fn new(kind: SystemKind) -> CoordinateSystem {
+        CoordinateSystem {
+            kind,
+            text: None,
+            epsg: None,
+        }
+    }
+
     /// The system `text` defines, which is well-known text.
     #[must_use]
     pub fn from_text(kind: SystemKind, text: &str) -> CoordinateSystem {
         CoordinateSystem {
-            kind,
             text: Some(text.to_owned()),
-            epsg: None,
+            ..CoordinateSystem::new(kind)
         }
     }
 
@@ -263,9 +283,8 @@ impl CoordinateSystem {
     #[must_use]
     pub fn from_code(kind: SystemKind, code: u32) -> CoordinateSystem {
         CoordinateSystem {
-            kind,
-            text: None,
             epsg: Some(code),
+            ..CoordinateSystem::new(kind)
         }
     }
 

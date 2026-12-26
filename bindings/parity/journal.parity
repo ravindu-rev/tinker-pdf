@@ -1,0 +1,32 @@
+# An editor's journal: an operation that is begun and ended, undone and done
+# again, and kept in a file of its own.
+let doc = open(@testdata/form-fields.pdf)
+let bytes = saved(edit(doc))
+let editor = edit(open(bytes))
+do editor.keep_journal()
+let both = editor.begin_operation("set two entries")
+show editor.set_entry("/Root/Ours", Object::Int(1))
+show editor.undo()
+show editor.set_entry("/Root/Yours", Object::Int(2))
+do both.end()
+show editor.set_entry("/Root/Ours", Object::Int(3))
+show editor.undo()
+# Not how many bytes it holds, which is the machine's: an address is eight there,
+# or four.
+let kept_so_far = editor.journal()!
+show kept_so_far.done
+show kept_so_far.undone
+show kept_so_far.forgotten
+let attempt = editor.begin_attempt()
+show editor.set_entry("/Root/Theirs", Object::Int(4))
+do editor.end_attempt(attempt)
+show editor.undo()
+show editor.redo()
+let file = editor.save_journal(bytes)
+let kept = open(bytes)
+let again = kept.resume(file)
+show again.undo()
+show DocumentEditor::resume(kept.shared_cos(), file).journal()!.done
+fails kept.resume(b"no journal")
+show saved(editor)
+rest

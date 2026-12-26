@@ -12,7 +12,7 @@ module TinkerPdf
     extern 'int tpdf_document_document_scripts(void *document, void **out)'
     extern 'int tpdf_document_script_summary(void *document, void **out)'
     extern 'int tpdf_script_is_oversize(void *script, int *out)'
-    extern 'int tpdf_script_source(void *script, void **out)'
+    extern 'int tpdf_script_source(void *script, void **out, size_t *out_len)'
     extern 'int tpdf_script_budget_left(void *script_budget, uint64_t *out)'
     extern 'int tpdf_script_budget_new(void **out)'
     extern 'int tpdf_script_budget_spent(void *script_budget, uint64_t *out)'
@@ -30,7 +30,7 @@ module TinkerPdf
     extern 'int tpdf_script_scope_is_empty(void *script_scope, int *out)'
     extern 'int tpdf_script_scope_len(void *script_scope, uint64_t *out)'
     extern 'int tpdf_script_scope_names(void *script_scope, void **out)'
-    extern 'int tpdf_script_summary_describe(void *script_summary, void **out)'
+    extern 'int tpdf_script_summary_describe(void *script_summary, void **out, size_t *out_len)'
     extern 'int tpdf_script_summary_is_empty(void *script_summary, int *out)'
   end
 
@@ -241,7 +241,7 @@ module TinkerPdf
     # document.
     def describe
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_script_summary_describe(call.value(self, '#89;', 'script_summary'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_script_summary_describe(call.value(self, '#89;', 'script_summary'), out, out_length) }
       end
     end
 
@@ -265,7 +265,7 @@ module TinkerPdf
     # The source, when there is all of it.
     def source
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_script_source(call.value(self, '#86;', 'script'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_script_source(call.value(self, '#86;', 'script'), out, out_length) }
       end
     end
   end

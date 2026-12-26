@@ -690,7 +690,11 @@ the child would draw in plain view with every byte balanced. For the same
 reason the layer's closure is a scope for `open_tag`/`close_tag`, as
 `tagged_with`'s is: `close_tag` inside it cannot close an element opened
 outside it, and an element opened inside it and left open is closed when it
-returns. A layer a page
+returns. A caller whose drawing is not shaped like a closure begins one with
+`begin_optional(layer)` and ends it with `end_optional()`: what is drawn between
+is written as a closure's is, byte for byte, and one still open when its page is
+pushed is ended on it (`a_begun_layer_is_written_as_a_closures_is`,
+`a_scope_ends_what_is_in_it_and_nothing_else`). A layer a page
 cannot name — registered after the page was begun, or on another builder —
 or one nested past `MAX_NEST_DEPTH`, is refused and its closure not run:
 content drawn outside the layer it was meant for shows when the layer is
@@ -1183,7 +1187,9 @@ marked-content sequence associated with files: `/AF /AFn BDC … EMC` with a
 direct `<< /MCAF [...] >>` under `/Properties /AFn`, the shape of the
 errata's 14.13.5 EXAMPLE (Table 409a), nesting with structure elements and
 layers as `optional` does — the two share one writer, byte for byte —
-and writing nothing for a closure that drew nothing. Where the document may
+and writing nothing for a closure that drew nothing;
+`begin_associated_files(files)` and `end_associated_files()` are the same without
+a closure. Where the document may
 not carry associated files, or a file is refused, the closure still draws,
 outside any `/AF` sequence, and the call answers `false`
 (`the_new_holders_are_refused_where_an_associated_file_cannot_be_written`).

@@ -35,6 +35,9 @@ pub enum Form {
 #[derive(Clone, Debug)]
 pub struct Arm {
     pub name: String,
+    /// `#[non_exhaustive]` itself, beside its enum, which keeps another crate
+    /// from writing one out.
+    pub open: bool,
     pub form: Form,
     pub fields: Vec<Field>,
     pub doc: Vec<String>,
@@ -977,6 +980,8 @@ fn arms(src: &Source, (from, to): (usize, usize), kept: &mut Vec<usize>) -> Vec<
     while !reader.done() {
         let begins = reader.at;
         attributes(&mut reader);
+        let mut before = begins..reader.at;
+        let open = before.any(|at| src.ident(at) == Some("non_exhaustive"));
         let Some(name) = reader.ident().map(str::to_string) else {
             break;
         };
@@ -1010,6 +1015,7 @@ fn arms(src: &Source, (from, to): (usize, usize), kept: &mut Vec<usize>) -> Vec<
             .collect();
         out.push(Arm {
             name,
+            open,
             form,
             fields,
             doc: Vec::new(),

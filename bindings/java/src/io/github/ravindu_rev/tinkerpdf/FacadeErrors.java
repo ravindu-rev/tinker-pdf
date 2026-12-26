@@ -9,6 +9,7 @@ final class FacadeErrors {
     /** The error a value is, or null for one this build does not know. */
     static Object read(BlockReader r) {
         return switch (r.type()) {
+            case 4 -> AttachError.read(r);
             case 5 -> r.arm(5, AuthError.values());
             case 9 -> CalcError.read(r);
             case 20 -> r.arm(20, DocumentError.values());
@@ -20,6 +21,7 @@ final class FacadeErrors {
             case 79 -> ObjectPathError.read(r);
             case 80 -> OpenError.read(r);
             case 85 -> RevisionError.read(r);
+            case 93 -> SourceMiss.read(r);
             case 115 -> ContentTextError.read(r);
             case 119 -> DestinationError.read(r);
             case 138 -> ImagePagesError.read(r);
@@ -46,6 +48,32 @@ final class FacadeErrors {
             case 417 -> r.arm(417, FallbackDefect.values());
             case 439 -> XpsOpcPackageDefect.read(r);
             case 440 -> r.arm(440, PackageProblem.values());
+            case 449 -> ArticleError.read(r);
+            case 463 -> CompareError.read(r);
+            case 498 -> JournalError.read(r);
+            case 518 -> MergeRefusal.read(r);
+            case 542 -> RepairError.read(r);
+            case 546 -> SampleRefusal.read(r);
+            case 549 -> SpawnError.read(r);
+            case 576 -> AnnotateError.read(r);
+            case 584 -> BookmarksImportError.read(r);
+            case 604 -> GeoError.read(r);
+            case 614 -> GeometryError.read(r);
+            case 620 -> ImposeError.read(r);
+            case 630 -> CaptionError.read(r);
+            case 635 -> MeasureError.read(r);
+            case 642 -> Unmeasured.read(r);
+            case 645 -> OverlayError.read(r);
+            case 650 -> EditError.read(r);
+            case 673 -> ReadError.read(r);
+            case 686 -> PageRangeError.read(r);
+            case 689 -> UnevenSides.read(r);
+            case 694 -> PortfolioError.read(r);
+            case 704 -> SplitError.read(r);
+            case 721 -> ArtworkError.read(r);
+            case 799 -> r.arm(799, Refused.values());
+            case 801 -> r.arm(801, SceneError.values());
+            case 829 -> ThumbnailError.read(r);
             default -> null;
         };
     }

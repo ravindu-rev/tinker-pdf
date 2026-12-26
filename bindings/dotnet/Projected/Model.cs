@@ -50,7 +50,7 @@ public sealed partial class CosDocument : IDisposable
     public AuthLevel Authenticate(string password)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_cos_document_authenticate(call.Lend(Handle), Native.Utf8(password), out var answer));
+        Native.Check(Native.tpdf_cos_document_authenticate(call.Lend(Handle), Native.Text(password, nameof(password)), out var answer));
         return (AuthLevel)answer;
     }
 
@@ -107,8 +107,8 @@ public sealed partial class CosDocument : IDisposable
     public string? HeaderVersion()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_cos_document_header_version(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_cos_document_header_version(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 
     /// <summary>Whether the document declares an <c>/Encrypt</c> dictionary.</summary>
@@ -1605,7 +1605,7 @@ internal static partial class Native
     internal static extern int tpdf_cos_document_get(IntPtr cosDocument, IntPtr r, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_cos_document_header_version(IntPtr cosDocument, out IntPtr @out);
+    internal static extern int tpdf_cos_document_header_version(IntPtr cosDocument, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_cos_document_is_encrypted(IntPtr cosDocument, out int @out);

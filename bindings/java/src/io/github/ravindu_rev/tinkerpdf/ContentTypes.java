@@ -25,8 +25,9 @@ public final class ContentTypes extends Live {
     public String mediaType(PartName part) {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeXpsPackage.tpdf_content_types_media_type, call.lend(this), call.lend(part), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeXpsPackage.tpdf_content_types_media_type, call.lend(this), call.lend(part), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 

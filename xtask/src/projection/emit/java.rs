@@ -958,7 +958,13 @@ fn answered(is: &Is, plan: &Plan) -> (Vec<String>, Vec<String>, Option<String>) 
                 format!("{own}.own({get})")
             }
         }
-        Is::Text => "Native.takeString(out)".to_string(),
+        Is::Text => {
+            return (
+                vec![place("out", "ADDRESS"), place("outLength", "LONG")],
+                vec!["out".to_string(), "outLength".to_string()],
+                Some("Native.takeText(out, outLength)".to_string()),
+            )
+        }
         Is::Bytes => "Native.takeBuffer(out.get(Native.ADDRESS, 0))".to_string(),
         _ if optional => format!("call.takeOptional(out, {})", reader(inner, plan)),
         _ => format!("call.take(out, {})", reader(inner, plan)),

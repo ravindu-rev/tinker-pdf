@@ -48,8 +48,8 @@ public sealed partial record Dom(IReadOnlyList<EpubXhtmlNode> Nodes, ulong? Root
     public string? Base()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_dom_base(call.Value(w => Codec.Write(w, this)), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_dom_base(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 
     /// <summary>The <c>&lt;body&gt;</c>, or the document element when there is none.</summary>
@@ -64,7 +64,7 @@ public sealed partial record Dom(IReadOnlyList<EpubXhtmlNode> Nodes, ulong? Root
     public ulong? ById(string id)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_dom_by_id(call.Value(w => Codec.Write(w, this)), Native.Utf8(id), out var has, out var answer));
+        Native.Check(Native.tpdf_dom_by_id(call.Value(w => Codec.Write(w, this)), Native.Text(id, nameof(id)), out var has, out var answer));
         return has == 0 ? null : answer;
     }
 
@@ -91,8 +91,8 @@ public sealed partial record Dom(IReadOnlyList<EpubXhtmlNode> Nodes, ulong? Root
     public string? Title()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_dom_title(call.Value(w => Codec.Write(w, this)), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_dom_title(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 
     /// <summary>§8.2.2.6's viewport dimensions, or <c>None</c>.</summary>
@@ -183,8 +183,8 @@ public sealed partial record EpubXhtmlNode(string Name, string? Namespace, strin
     public string? Attr(string name)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_epub_xhtml_node_attr(call.Value(w => Codec.Write(w, this)), Native.Utf8(name), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_epub_xhtml_node_attr(call.Value(w => Codec.Write(w, this)), Native.Text(name, nameof(name)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 
     /// <summary>
@@ -337,7 +337,7 @@ internal static partial class Native
     internal static extern int tpdf_epub_xhtml_node_default(out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_dom_base(IntPtr dom, out IntPtr @out);
+    internal static extern int tpdf_dom_base(IntPtr dom, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_dom_body(IntPtr dom, out int hasOut, out ulong @out);
@@ -352,13 +352,13 @@ internal static partial class Native
     internal static extern int tpdf_dom_has_formula(IntPtr dom, out int @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_dom_title(IntPtr dom, out IntPtr @out);
+    internal static extern int tpdf_dom_title(IntPtr dom, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_dom_viewport(IntPtr dom, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_epub_xhtml_node_attr(IntPtr epubXhtmlNode, byte[]? name, out IntPtr @out);
+    internal static extern int tpdf_epub_xhtml_node_attr(IntPtr epubXhtmlNode, byte[]? name, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_epub_xhtml_node_is_formula(IntPtr epubXhtmlNode, out int @out);

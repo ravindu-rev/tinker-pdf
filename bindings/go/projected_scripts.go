@@ -275,10 +275,11 @@ func ScriptSourceValue(v Script) (answer *string, err error) {
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { w.value(v) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_script_source(c_v, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_script_source(c_v, &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // Left: How many bytes are left to surface.
@@ -470,10 +471,11 @@ func (v ScriptSummary) Describe() (answer string, err error) {
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { v.write(w) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_script_summary_describe(c_v, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_script_summary_describe(c_v, &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // IsEmpty: Whether `script_summary` found no script on the surfaces it reads —

@@ -1,0 +1,25 @@
+[483.0{0}, 483.1{1, [597.0{"The First Chapter"}], object 599}, 483.2{[597.0{"It begins here, and the figure is "}, 597.4{598.1{1, none}, [597.0{"in the next one"}]}, 597.0{"."}], object 599}, 483.2{[597.0{"There is more "}, 597.4{598.0{"https://example.com/"}, [597.0{"elsewhere"}]}, 597.0{"."}], object 599}, 483.0{1}, 483.1{1, [597.0{"The Second Chapter"}], object 599}, 483.2{[597.0{"It goes on here, after "}, 597.4{598.1{0, none}, [597.0{"the first"}]}, 597.0{"."}], object 599}, 483.5{594.0{"A ramp of colo... <548:286002ee464cce8a>
+[591.0{0, 2.0{[r4045000000000000, r4082c1844d013a92], [r406594ea4a8c154d, r4082c1844d013a92], [r4045000000000000, r40823b1de69ad42c], [r406594ea4a8c154d, r40823b1de69ad42c]}}]
+"<div id=\x22page-1\x22></div>\x0a\x0a# The First Chapter\x0a\x0aIt begins here, and the figure is [in the next one](#page-2).\x0a\x0aThere is more [elsewhere](<https://example.com/>).\x0a\x0a<div id=\x22page-2\x22></div>\x0a\x0a# The Second Chapter\x0a\x0aIt goes on here, after [the first](#page-1).\x0a\x0a![A ramp of colour](p0002-000)\x0a"
+"{\x22format\x22:\x22tinker-pdf/chunks\x22,\x22version\x22:1,\x22chunks\x22:[\x0a{\x22index\x22:0,\x22headings\x22:[\x22The First Chapter\x22],\x22text\x22:\x22# The First Chapter\x5cn\x5cnIt begins here, and the figure is [in the next one](#page-2).\x5cn\x5cnThere is more [elsewhere](<https://example.com/>).\x22,\x22oversize\x22:false,\x22pages\x22:[0],\x22boxes\x22:[{\x22page\x22:0,\x22quad\x22:[42,600.19,172.654,600.19,42,583.39,172.654,583.39]},{\x22page\x22:0,\x22quad\x22:[42,568.932,267.96,568.932,42,... <1136:23421a662cfaee59>
+false
+485.0{1}
+1
+485.1{2, 204.1}
+2
+485.2{4, 5, 6}
+4
+485.3{7, 283.3{9}}
+7
+485.4{10}
+10
+485.5{11}
+11
+485.6{12, 13}
+12
+485.7{14, 15}
+14
+485.8{16}
+16
+object 599
+1

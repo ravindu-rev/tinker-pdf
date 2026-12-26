@@ -597,6 +597,31 @@ impl PyTransaction {
     }
 }
 
+/// An operation that `Editor.begin_operation` began, as a `with` block's: it
+/// ends where the block is left, by an exception too, which is let through.
+/// What the block had done by then stays done, in one entry of the journal.
+#[pymethods]
+impl projected::journal::PyOpenOperation {
+    fn __enter__(slf: PyRef<'_, Self>) -> PyRef<'_, Self> {
+        slf
+    }
+
+    #[pyo3(signature = (exc_type = None, exc_value = None, traceback = None))]
+    fn __exit__(
+        &mut self,
+        exc_type: Option<Bound<'_, PyAny>>,
+        exc_value: Option<Bound<'_, PyAny>>,
+        traceback: Option<Bound<'_, PyAny>>,
+    ) -> bool {
+        let _ = (exc_type, exc_value, traceback);
+        // One that the block ended itself has nothing left to end.
+        if let Ok(open) = values::spent(self, "open_operation", "OpenOperation.__exit__") {
+            away(move || open.end());
+        }
+        false
+    }
+}
+
 /// Edits layered over an open document.
 #[pyclass(name = "Editor")]
 pub struct PyEditor {

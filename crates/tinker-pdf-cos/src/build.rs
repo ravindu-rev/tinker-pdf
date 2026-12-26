@@ -2826,6 +2826,38 @@ fn end_stated_glyphs(
     }
 }
 
+/// A sequence of marked content that a page is drawn in, from its `BDC` to its
+/// `EMC`: a layer's, or one of associated files.
+struct MarkedScope {
+    kind: ScopeKind,
+    /// What [`PageBuilder::open_tag`] and [`PageBuilder::close_tag`] reached
+    /// before it, and reach again after it.
+    floor: (usize, usize),
+    /// What it wrote, or `None` for one that was refused.
+    written: Option<WrittenScope>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ScopeKind {
+    /// [`PageBuilder::begin_optional`]'s.
+    Layer,
+    /// [`PageBuilder::begin_associated_files`]'s.
+    Files,
+}
+
+struct WrittenScope {
+    /// Whether it split an open element's sequence, which goes on after it.
+    tagged: bool,
+    /// Where its `BDC` is in the content.
+    start: usize,
+    /// Where what is drawn in it is.
+    opened: usize,
+    /// How many spans [`PageBuilder::begin_stated`] had begun before it.
+    stated: usize,
+    /// How many lists of associated files there were before its own.
+    files: usize,
+}
+
 /// A page being assembled.
 pub struct PageBuilder {
     width: f64,
@@ -2904,6 +2936,11 @@ pub struct PageBuilder {
     /// How many [`PageBuilder::optional`] and
     /// [`PageBuilder::with_associated_files`] scopes are open.
     optional_depth: usize,
+    /// Each layer and each sequence of associated files that is begun and not
+    /// yet ended, outermost first, a refused one among them.
+    scopes: Vec<MarkedScope>,
+    /// How many of them a running closure did not begin, which it cannot end.
+    scope_floor: usize,
     /// The builder this page was begun on, whose [`LayerId`]s alone it
     /// takes.
     builder: BuilderSerial,
@@ -4045,23 +4082,34 @@ impl PageBuilder {
     /// Runs `draw` as a scope for [`PageBuilder::open_tag`] and
     /// [`PageBuilder::close_tag`]: a `close_tag` inside it reaches nothing
     /// opened before it, and whatever it opens and leaves open is closed when
-    /// it returns.
+    /// it returns; and so for the layers and the sequences of associated files
+    /// it begins and does not end.
     ///
     /// What makes a closure's own marked-content sequence safe to close when
     /// it returns — a `tagged_with` element's or a layer's — because the `EMC`
     /// that closes it closes whichever sequence is innermost.
     fn scoped(&mut self, draw: impl FnOnce(&mut PageBuilder)) {
-        let floor = std::mem::replace(&mut self.floor, (self.tag_stack.len(), self.refused_opens));
+        let reach = (self.tag_stack.len(), self.refused_opens);
+        let floor = std::mem::replace(&mut self.floor, reach);
+        let scopes = std::mem::replace(&mut self.scope_floor, self.scopes.len());
         draw(self);
-        // What the closure opened and did not close, innermost first. A
-        // refused open is always innermost — nothing can be opened while one
-        // is outstanding, because the stack is still at the cap — so the
-        // count is simply put back.
+        while self.scopes.len() > self.scope_floor {
+            self.end_scope();
+        }
+        self.close_to_floor();
+        self.floor = floor;
+        self.scope_floor = scopes;
+    }
+
+    /// Closes what [`PageBuilder::open_tag`] opened in the innermost scope and
+    /// nothing closed, innermost first. A refused open is always innermost —
+    /// nothing can be opened while one is outstanding, because the stack is
+    /// still at the cap — so the count is simply put back.
+    fn close_to_floor(&mut self) {
         self.refused_opens = self.refused_opens.min(self.floor.1);
         while self.tag_stack.len() > self.floor.0 {
             self.close_top();
         }
-        self.floor = floor;
     }
 
     /// Opens the structure element `tag` describes, so that everything drawn
@@ -4232,8 +4280,15 @@ impl PageBuilder {
 
     /// Ends the innermost span [`PageBuilder::begin_stated`] began, closing
     /// the sequence open inside it and continuing it after. Returns false,
-    /// writing nothing, where no span is open or the one open was refused.
+    /// writing nothing, where no span is open or the one open was refused, and
+    /// in a layer or a sequence of associated files for one begun outside it,
+    /// which is open still when that ends.
     pub fn end_stated(&mut self) -> bool {
+        let mut around = self.scopes.iter().rev();
+        let around = around.find_map(|scope| scope.written.as_ref());
+        if self.stated.len() <= around.map_or(0, |scope| scope.stated) {
+            return false;
+        }
         if !self.stated.pop().unwrap_or(false) {
             return false;
         }
@@ -4270,6 +4325,11 @@ impl PageBuilder {
     /// so its continuation on the next page merges with it, and says what to
     /// reopen there. See [`PageBuilder::open_tag`].
     fn carry_over(&mut self, next_key: &mut u64) -> (Vec<CarriedTag>, usize) {
+        // A layer still open is ended on its page, with what was opened in it.
+        self.scope_floor = 0;
+        while !self.scopes.is_empty() {
+            self.end_scope();
+        }
         let mut carried = Vec::with_capacity(self.tag_stack.len());
         for node in &mut self.tag_stack {
             let key = match node.key {
@@ -4444,29 +4504,66 @@ impl PageBuilder {
     /// caller put it in shows when the layer is hidden, and hiding it was the
     /// point.
     pub fn optional(&mut self, layer: LayerId, draw: impl FnOnce(&mut PageBuilder)) -> bool {
-        let resource = layer.resource();
-        if layer.builder != self.builder || !holds(&self.resources.properties, &resource) {
-            return false;
+        let began = self.begin_optional(layer);
+        if began {
+            self.scoped(draw);
         }
-        if self.optional_depth >= crate::limits::MAX_NEST_DEPTH as usize {
-            return false;
-        }
-        self.marked_scope(b"/OC ", &resource, draw);
-        true
+        self.end_scope();
+        began
     }
 
-    /// Draws `draw` inside `tag resource BDC … EMC`, keeping every `/MCID`
-    /// sequence innermost as [`PageBuilder::optional`] describes, and returns
-    /// whether anything was drawn — a scope that drew nothing is unwritten.
+    /// Begins to draw inside a layer, until [`PageBuilder::end_optional`]: the
+    /// explicit form of [`PageBuilder::optional`], for a caller whose drawing
+    /// is not shaped like a closure. What is drawn between the two is written
+    /// as a closure's is, byte for byte.
+    ///
+    /// It is a scope as a closure is: an element opened inside it and left
+    /// open is closed when it ends, and one opened outside it cannot be closed
+    /// inside it. A layer still open when the page is pushed is ended on it.
+    ///
+    /// Returns false, writing nothing, where [`PageBuilder::optional`] does.
+    /// What is drawn then is in no layer, and shows whatever the layer says.
+    /// The matching `end_optional` is still owed, and ends nothing.
+    pub fn begin_optional(&mut self, layer: LayerId) -> bool {
+        let resource = layer.resource();
+        let is_known =
+            layer.builder == self.builder && holds(&self.resources.properties, &resource);
+        let has_room = self.optional_depth < crate::limits::MAX_NEST_DEPTH as usize;
+        let files = self.marked_files.len();
+        let written = (is_known && has_room).then(|| self.write_scope(b"/OC ", &resource, files));
+        self.begin_scope(ScopeKind::Layer, written)
+    }
+
+    /// Ends the layer [`PageBuilder::begin_optional`] began last.
+    ///
+    /// Returns false, ending nothing, where that one was refused, where none
+    /// is open or a sequence of associated files is open inside it, and in a
+    /// closure for one begun outside it.
+    pub fn end_optional(&mut self) -> bool {
+        self.end_innermost(ScopeKind::Layer)
+    }
+
+    /// Everything until the scope ends is inside it, whether it was written or
+    /// refused. Returns which.
+    fn begin_scope(&mut self, kind: ScopeKind, written: Option<WrittenScope>) -> bool {
+        let reach = (self.tag_stack.len(), self.refused_opens);
+        let floor = std::mem::replace(&mut self.floor, reach);
+        let began = written.is_some();
+        self.scopes.push(MarkedScope {
+            kind,
+            floor,
+            written,
+        });
+        began
+    }
+
+    /// Writes `tag resource BDC`, keeping every `/MCID` sequence innermost as
+    /// [`PageBuilder::optional`] describes.
     ///
     /// `tag` is the tag already spelled as a name token with its trailing
-    /// space (`/OC `, `/AF `); `resource` is escaped on the way out.
-    fn marked_scope(
-        &mut self,
-        tag: &[u8],
-        resource: &[u8],
-        draw: impl FnOnce(&mut PageBuilder),
-    ) -> bool {
+    /// space (`/OC `, `/AF `); `resource` is escaped on the way out. `files` is
+    /// how many lists of associated files there were before.
+    fn write_scope(&mut self, tag: &[u8], resource: &[u8], files: usize) -> WrittenScope {
         let tagged = !self.tag_stack.is_empty();
         if tagged {
             self.close_marked();
@@ -4479,26 +4576,55 @@ impl PageBuilder {
         if tagged {
             self.resume_parent();
         }
-
         self.optional_depth += 1;
-        self.scoped(draw);
-        self.optional_depth -= 1;
+        WrittenScope {
+            tagged,
+            start,
+            opened,
+            stated: self.stated.len(),
+            files,
+        }
+    }
 
-        if tagged {
+    /// Ends the innermost scope if it is of `kind` and the running closure's
+    /// own. Returns whether it ended one that was written.
+    fn end_innermost(&mut self, kind: ScopeKind) -> bool {
+        let own = self.scopes.get(self.scope_floor..);
+        let last = own.and_then(<[MarkedScope]>::last);
+        last.is_some_and(|scope| scope.kind == kind) && self.end_scope()
+    }
+
+    /// Ends the innermost scope, with what was opened in it and is open still,
+    /// and writes its `EMC`; or unwrites its `BDC` where nothing was drawn in
+    /// it. Returns whether it was written at all.
+    fn end_scope(&mut self) -> bool {
+        let Some(scope) = self.scopes.pop() else {
+            return false;
+        };
+        self.close_to_floor();
+        self.floor = scope.floor;
+        let Some(written) = scope.written else {
+            return false;
+        };
+        self.optional_depth -= 1;
+        self.stated.truncate(written.stated);
+        if written.tagged {
             self.close_marked();
         }
-        let drew = self.content.len() != opened;
-        if drew {
-            self.content.extend_from_slice(b"EMC\n");
-        } else {
+        if self.content.len() == written.opened {
             // Nothing was drawn since the `BDC`, so the bytes from `start`
-            // are exactly the ones written above.
-            self.content.truncate(start);
+            // are exactly the ones it wrote; and what a nested scope pushed
+            // sits after `files`, and one that drew something made this one
+            // draw something, so the list at `files` is this one's own.
+            self.content.truncate(written.start);
+            self.marked_files.truncate(written.files);
+        } else {
+            self.content.extend_from_slice(b"EMC\n");
         }
-        if tagged {
+        if written.tagged {
             self.resume_parent();
         }
-        drew
+        true
     }
 
     /// Draws a marked-content sequence associated with files: `/AF /AFn BDC
@@ -4546,12 +4672,26 @@ impl PageBuilder {
         files: Vec<NewAssociatedFile>,
         draw: impl FnOnce(&mut PageBuilder),
     ) -> bool {
+        let began = self.begin_associated_files(files);
+        self.scoped(draw);
+        self.end_scope();
+        began
+    }
+
+    /// Begins a marked-content sequence associated with `files`, until
+    /// [`PageBuilder::end_associated_files`]: the explicit form of
+    /// [`PageBuilder::with_associated_files`], and a scope as
+    /// [`PageBuilder::begin_optional`]'s is.
+    ///
+    /// Returns false, writing nothing, where that writes nothing. What is
+    /// drawn then is drawn without the files. The matching
+    /// `end_associated_files` is still owed, and ends nothing.
+    pub fn begin_associated_files(&mut self, files: Vec<NewAssociatedFile>) -> bool {
         if !self.associated_allowed {
             if self.archival_space.is_some() {
                 self.refusals.push(ArchivalRefusal::AssociatedFile);
             }
-            self.scoped(draw);
-            return false;
+            return self.begin_scope(ScopeKind::Files, None);
         }
         let properties = self.resources.properties.len() + self.marked_files.len();
         if files.is_empty()
@@ -4560,27 +4700,27 @@ impl PageBuilder {
             || self.optional_depth >= crate::limits::MAX_NEST_DEPTH as usize
             || properties >= crate::limits::MAX_DICT_ENTRIES
         {
-            self.scoped(draw);
-            return false;
+            return self.begin_scope(ScopeKind::Files, None);
         }
-        // Named and listed before the closure runs: a sequence it opens is
-        // then named after this one and counted against `/Properties` with
-        // it. Named from `marked_files.len()` once the closure had returned,
-        // a nested sequence took the same name as the one around it, the
-        // outer's list overwrote the inner's at `finish`, and the inner's
-        // files were written with nothing naming them. A sequence that drew
-        // nothing is taken out again and its number left unused.
+        // Named and listed before anything is drawn in it: a sequence begun
+        // inside is then named after this one and counted against
+        // `/Properties` with it. Named from `marked_files.len()` once this one
+        // had ended, a nested sequence took the same name as the one around
+        // it, the outer's list overwrote the inner's at `finish`, and the
+        // inner's files were written with nothing naming them. A sequence that
+        // drew nothing is taken out again and its number left unused.
         let resource = format!("AF{}", self.next_marked_file).into_bytes();
         self.next_marked_file += 1;
         let at = self.marked_files.len();
         self.marked_files.push((resource.clone(), files));
-        if !self.marked_scope(b"/AF ", &resource, draw) {
-            // Everything a nested call pushed sits after `at`, and a nested
-            // sequence that drew something made this one draw something, so
-            // the entry at `at` is this call's own.
-            self.marked_files.truncate(at);
-        }
-        true
+        let written = self.write_scope(b"/AF ", &resource, at);
+        self.begin_scope(ScopeKind::Files, Some(written))
+    }
+
+    /// Ends the sequence [`PageBuilder::begin_associated_files`] began last,
+    /// as [`PageBuilder::end_optional`] ends a layer.
+    pub fn end_associated_files(&mut self) -> bool {
+        self.end_innermost(ScopeKind::Files)
     }
 
     /// Writes a resource name into the content stream as a name token.
@@ -9996,6 +10136,8 @@ impl DocumentBuilder {
             archival_space: self.profile.as_ref().map(|p| p.destination_space),
             refusals: Vec::new(),
             optional_depth: 0,
+            scopes: Vec::new(),
+            scope_floor: 0,
             builder: self.serial,
             numbers: self.numbers,
             page_intents: self.declared_version() >= (2, 0) && self.profile.is_none(),
@@ -16533,6 +16675,148 @@ mod layer_tests {
              /OC /OC0 BDC\n/Span <</MCID 1>> BDC\n1 1 1 1 re f\nEMC\nEMC\n\n"
         );
         assert!(balanced(&text));
+    }
+
+    /// **What is drawn between a begin and an end is what a closure draws**,
+    /// byte for byte: layers in one another, inside elements and round them,
+    /// with sequences of associated files among them.
+    #[test]
+    fn a_begun_layer_is_written_as_a_closures_is() {
+        let file = |name: &str| {
+            let kind = FileRelationship::Data;
+            vec![NewAssociatedFile::new(
+                name,
+                "text/plain",
+                kind,
+                b"notes".to_vec(),
+            )]
+        };
+        let made = |draw: &dyn Fn(&mut PageBuilder, [LayerId; 2])| {
+            let mut builder = DocumentBuilder::with_version(2, 0);
+            let [one, two] = ["One", "Two"].map(|name| builder.add_layer(name, true));
+            let layers = [one.expect("a layer"), two.expect("a layer")];
+            builder.add_page(20.0, 20.0, |page| draw(page, layers));
+            builder.finish()
+        };
+        let closures = made(&|page, [one, two]| {
+            assert!(page.optional(one, |page| {
+                page.raw(b"0 0 1 1 re f");
+                page.tagged(b"P", |page| {
+                    page.raw(b"1 1 1 1 re f");
+                    assert!(page.optional(two, |page| page.raw(b"2 2 1 1 re f")));
+                    page.raw(b"3 3 1 1 re f");
+                });
+            }));
+            page.tagged(b"Div", |page| {
+                assert!(page.with_associated_files(file("a.txt"), |page| {
+                    assert!(page.optional(one, |page| page.raw(b"4 4 1 1 re f")));
+                    assert!(page.with_associated_files(file("b.txt"), |_| {}));
+                }));
+                assert!(page.optional(two, |_| {}));
+                assert!(!page.with_associated_files(Vec::new(), |page| page.raw(b"5 5 1 1 re f")));
+            });
+        });
+        let pairs = made(&|page, [one, two]| {
+            assert!(page.begin_optional(one));
+            page.raw(b"0 0 1 1 re f");
+            page.open_tag(&Tag::new(b"P"));
+            page.raw(b"1 1 1 1 re f");
+            assert!(page.begin_optional(two));
+            page.raw(b"2 2 1 1 re f");
+            assert!(page.end_optional());
+            page.raw(b"3 3 1 1 re f");
+            assert!(page.close_tag());
+            assert!(page.end_optional());
+            page.open_tag(&Tag::new(b"Div"));
+            assert!(page.begin_associated_files(file("a.txt")));
+            assert!(page.begin_optional(one));
+            page.raw(b"4 4 1 1 re f");
+            assert!(page.end_optional());
+            assert!(page.begin_associated_files(file("b.txt")));
+            assert!(page.end_associated_files());
+            assert!(page.end_associated_files());
+            assert!(page.begin_optional(two) && page.end_optional());
+            assert!(!page.begin_associated_files(Vec::new()));
+            page.raw(b"5 5 1 1 re f");
+            assert!(!page.end_associated_files(), "it was refused");
+            assert!(page.close_tag());
+        });
+        assert_eq!(
+            String::from_utf8_lossy(&pairs),
+            String::from_utf8_lossy(&closures)
+        );
+        assert!(content(&crate::written_support::authored("pairs", pairs)).contains("/AF /AF0 BDC"));
+    }
+
+    /// What is begun ends in the order it was begun: an end reaches no scope of
+    /// the other kind, none outside a closure, and none where none is open; an
+    /// element opened outside a layer is not closed in it, one opened in it is
+    /// closed when it ends, and what is open as the page is pushed is ended.
+    #[test]
+    fn a_scope_ends_what_is_in_it_and_nothing_else() {
+        let mut builder = DocumentBuilder::new();
+        let layer = builder.add_layer("Notes", true).expect("a layer");
+        let mut other = DocumentBuilder::new();
+        let foreign = other.add_layer("Other", true).expect("a layer");
+        builder.add_page(20.0, 20.0, |page| {
+            assert!(!page.end_optional() && !page.end_associated_files());
+            page.open_tag(&Tag::new(b"P"));
+            assert!(page.begin_optional(layer));
+            assert!(!page.close_tag(), "it was opened outside the layer");
+            assert!(!page.end_associated_files(), "a layer is no such sequence");
+            page.open_tag(&Tag::new(b"Span"));
+            page.raw(b"0 0 1 1 re f");
+            page.tagged(b"Code", |page| {
+                assert!(!page.end_optional(), "it was begun outside the closure");
+                assert!(page.begin_optional(layer));
+                page.raw(b"1 1 1 1 re f");
+            });
+            assert!(page.end_optional());
+            page.raw(b"2 2 1 1 re f");
+            assert!(page.close_tag());
+            assert!(!page.begin_optional(foreign));
+            page.raw(b"3 3 1 1 re f");
+            assert!(!page.end_optional() && !page.end_optional());
+            assert!(page.begin_optional(layer));
+            page.open_tag(&Tag::new(b"H1"));
+            page.raw(b"4 4 1 1 re f");
+        });
+        builder.add_page(20.0, 20.0, |page| page.raw(b"5 5 1 1 re f"));
+        let doc = opened(builder);
+        let text = content(&doc);
+        assert_eq!(
+            text,
+            "/OC /OC0 BDC\n/Span <</MCID 0>> BDC\n0 0 1 1 re f\nEMC\n\
+             /OC /OC0 BDC\n/Code <</MCID 1>> BDC\n1 1 1 1 re f\nEMC\nEMC\nEMC\n\
+             /P <</MCID 2>> BDC\n2 2 1 1 re f\nEMC\n3 3 1 1 re f\n\
+             /OC /OC0 BDC\n/H1 <</MCID 3>> BDC\n4 4 1 1 re f\nEMC\nEMC\n\n"
+        );
+        let pages = crate::pages::collect(&doc);
+        let second = crate::pages::content_bytes(&doc, &pages[1]);
+        assert_eq!(second, b"5 5 1 1 re f\n\n", "nothing of it goes on there");
+    }
+
+    /// A stated span begun outside a layer is not ended in it, where its `EMC`
+    /// would end the layer, and is open still when the layer has ended.
+    #[test]
+    fn a_stated_span_is_not_ended_inside_a_layer_begun_in_it() {
+        let mut builder = DocumentBuilder::new();
+        let layer = builder.add_layer("Notes", true).expect("a layer");
+        builder.add_page(20.0, 20.0, |page| {
+            assert!(page.begin_stated("said"));
+            assert!(page.begin_optional(layer));
+            assert!(!page.begin_stated("refused"));
+            page.raw(b"0 0 1 1 re f");
+            assert!(!page.end_stated() && !page.end_stated());
+            assert!(page.end_optional());
+            assert!(page.end_stated());
+        });
+        let text = content(&opened(builder));
+        assert!(balanced(&text), "{text}");
+        assert!(
+            text.ends_with("/OC /OC0 BDC\n0 0 1 1 re f\nEMC\nEMC\n\n"),
+            "{text}"
+        );
     }
 
     /// A layer a page cannot name is refused, and its closure is not run —

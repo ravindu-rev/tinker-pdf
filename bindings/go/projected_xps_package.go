@@ -513,10 +513,11 @@ func (v *ContentTypes) MediaType(part *PartName) (answer *string, err error) {
 	defer runtime.KeepAlive(v)
 	defer runtime.KeepAlive(part)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_content_types_media_type(v.lent(), part.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_content_types_media_type(v.lent(), part.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // ContentTypesParse: Parses the content-types stream.
@@ -616,10 +617,13 @@ func (v *XpsOpcPackage) MediaType(name *PartName) (answer *string, err error) {
 	defer runtime.KeepAlive(v)
 	defer runtime.KeepAlive(name)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_xps_opc_package_media_type(v.lent(), name.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus {
+		return C.tpdf_xps_opc_package_media_type(v.lent(), name.lent(), &out, &outLen)
+	}); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // XpsOpcPackageOpen: Indexes an archive as a package. **Nothing is refused here**, on
@@ -711,10 +715,11 @@ func (v *XpsOpcPackage) Validate(maxParts uint64) (err error) {
 func (v *PartName) AsStr() (answer string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_part_name_as_str(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_part_name_as_str(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // Extension: 7.2.3.5's extension: everything right of the rightmost dot in the
@@ -722,10 +727,11 @@ func (v *PartName) AsStr() (answer string, err error) {
 func (v *PartName) Extension() (answer *string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_part_name_extension(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_part_name_extension(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // Folded: The name folded for 6.2.2.3's comparison. ASCII only — the clause says
@@ -733,10 +739,11 @@ func (v *PartName) Extension() (answer *string, err error) {
 func (v *PartName) Folded() (answer string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_part_name_folded(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_part_name_folded(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // PartNameFromAbsolute: A part name that is already absolute — an `Override`'s `PartName`, or a
@@ -780,10 +787,11 @@ func (v *PartName) IsDerivableFrom(other *PartName) (answer bool, err error) {
 func (v *PartName) ItemName() (answer string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_part_name_item_name(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_part_name_item_name(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // RelationshipsPart: 6.5.2: `/a/b.xml`'s relationships part is `/a/_rels/b.xml.rels`.
@@ -831,10 +839,11 @@ func XpsOpcResolveReference(base string, reference string) (answer *string, err 
 	c_base := c.text("base", base)
 	c_reference := c.text("reference", reference)
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_xps_opc_resolve_reference(c_base, c_reference, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_xps_opc_resolve_reference(c_base, c_reference, &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // XpsRoute: Decides what an open archive is, and reads it if it is an XPS.

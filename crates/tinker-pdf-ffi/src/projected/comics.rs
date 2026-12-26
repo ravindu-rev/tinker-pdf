@@ -599,11 +599,12 @@ pub unsafe extern "C" fn tpdf_rar_archive_warnings(
 pub unsafe extern "C" fn tpdf_rar_entry_name(
     rar_entry: *const TpdfRarEntry,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let rar_entry = crossing::held(rar_entry, "rar_entry")?;
-        crossing::hand_text(out, Some(rar_entry.name.clone().to_string()))?;
+        crossing::hand_text(out, out_len, Some(rar_entry.name.clone().to_string()));
         Ok(())
     })
 }
@@ -894,11 +895,12 @@ pub unsafe extern "C" fn tpdf_seven_zip_archive_warnings(
 pub unsafe extern "C" fn tpdf_seven_zip_entry_name(
     seven_zip_entry: *const TpdfSevenZipEntry,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let seven_zip_entry = crossing::held(seven_zip_entry, "seven_zip_entry")?;
-        crossing::hand_text(out, Some(seven_zip_entry.name.clone().to_string()))?;
+        crossing::hand_text(out, out_len, Some(seven_zip_entry.name.clone().to_string()));
         Ok(())
     })
 }

@@ -80,8 +80,8 @@ public sealed partial class ContentTypes : IDisposable
     public string? MediaType(PartName part)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_content_types_media_type(call.Lend(Handle), call.Lend(part.Handle), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_content_types_media_type(call.Lend(Handle), call.Lend(part.Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 
     /// <summary>Parses the content-types stream.</summary>
@@ -186,7 +186,7 @@ public sealed partial class XpsOpcPackage : IDisposable
     public ulong? ItemIndex(string item)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_xps_opc_package_item_index(call.Lend(Handle), Native.Utf8(item), out var has, out var answer));
+        Native.Check(Native.tpdf_xps_opc_package_item_index(call.Lend(Handle), Native.Text(item, nameof(item)), out var has, out var answer));
         return has == 0 ? null : answer;
     }
 
@@ -202,8 +202,8 @@ public sealed partial class XpsOpcPackage : IDisposable
     public string? MediaType(PartName name)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_xps_opc_package_media_type(call.Lend(Handle), call.Lend(name.Handle), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_xps_opc_package_media_type(call.Lend(Handle), call.Lend(name.Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 
     /// <summary>
@@ -340,8 +340,8 @@ public sealed partial class PartName : IDisposable
     public string AsStr()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_part_name_as_str(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_part_name_as_str(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>
@@ -351,8 +351,8 @@ public sealed partial class PartName : IDisposable
     public string? Extension()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_part_name_extension(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_part_name_extension(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 
     /// <summary>
@@ -362,8 +362,8 @@ public sealed partial class PartName : IDisposable
     public string Folded()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_part_name_folded(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_part_name_folded(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>
@@ -372,14 +372,14 @@ public sealed partial class PartName : IDisposable
     /// </summary>
     public static PartName? FromAbsolute(string name)
     {
-        Native.Check(Native.tpdf_part_name_from_absolute(Native.Utf8(name), out var answer));
+        Native.Check(Native.tpdf_part_name_from_absolute(Native.Text(name, nameof(name)), out var answer));
         return answer == IntPtr.Zero ? null : global::TinkerPdf.PartName.Own(answer);
     }
 
     /// <summary>7.3.5: a ZIP item name becomes a part name.</summary>
     public static PartName? FromItem(string item)
     {
-        Native.Check(Native.tpdf_part_name_from_item(Native.Utf8(item), out var answer));
+        Native.Check(Native.tpdf_part_name_from_item(Native.Text(item, nameof(item)), out var answer));
         return answer == IntPtr.Zero ? null : global::TinkerPdf.PartName.Own(answer);
     }
 
@@ -398,8 +398,8 @@ public sealed partial class PartName : IDisposable
     public string ItemName()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_part_name_item_name(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_part_name_item_name(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>6.5.2: <c>/a/b.xml</c>'s relationships part is <c>/a/_rels/b.xml.rels</c>.</summary>
@@ -414,7 +414,7 @@ public sealed partial class PartName : IDisposable
     public PartName? Resolve(string reference)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_part_name_resolve(call.Lend(Handle), Native.Utf8(reference), out var answer));
+        Native.Check(Native.tpdf_part_name_resolve(call.Lend(Handle), Native.Text(reference, nameof(reference)), out var answer));
         return answer == IntPtr.Zero ? null : global::TinkerPdf.PartName.Own(answer);
     }
 }
@@ -492,14 +492,14 @@ public static partial class Xps
     /// <summary>Whether an element namespace is one of the two dialects.</summary>
     public static Dialect? DialectOf(string? @namespace)
     {
-        Native.Check(Native.tpdf_xps_dialect_of(@namespace is null ? null : Native.Utf8(@namespace), out var has, out var answer));
+        Native.Check(Native.tpdf_xps_dialect_of(@namespace is null ? null : Native.Text(@namespace, nameof(@namespace)), out var has, out var answer));
         return has == 0 ? null : (Dialect)answer;
     }
 
     /// <summary>Whether a relationship type is one of the two fixed-representation types.</summary>
     public static Dialect? FixedRepresentationDialect(string kind)
     {
-        Native.Check(Native.tpdf_xps_fixed_representation_dialect(Native.Utf8(kind), out var has, out var answer));
+        Native.Check(Native.tpdf_xps_fixed_representation_dialect(Native.Text(kind, nameof(kind)), out var has, out var answer));
         return has == 0 ? null : (Dialect)answer;
     }
 
@@ -547,8 +547,8 @@ public static partial class XpsOpc
     /// <summary>RFC 3986 §5.2, for the path-only references a package can hold.</summary>
     public static string? ResolveReference(string @base, string reference)
     {
-        Native.Check(Native.tpdf_xps_opc_resolve_reference(Native.Utf8(@base), Native.Utf8(reference), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_xps_opc_resolve_reference(Native.Text(@base, nameof(@base)), Native.Text(reference, nameof(reference)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 }
 
@@ -719,7 +719,7 @@ internal static partial class Native
     internal static extern int tpdf_content_types_default(out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_content_types_media_type(IntPtr contentTypes, IntPtr part, out IntPtr @out);
+    internal static extern int tpdf_content_types_media_type(IntPtr contentTypes, IntPtr part, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_content_types_parse(byte[]? bytes, nuint bytesLen, IntPtr limits, out IntPtr @out);
@@ -743,7 +743,7 @@ internal static partial class Native
     internal static extern int tpdf_xps_opc_package_items(IntPtr xpsOpcPackage, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_xps_opc_package_media_type(IntPtr xpsOpcPackage, IntPtr name, out IntPtr @out);
+    internal static extern int tpdf_xps_opc_package_media_type(IntPtr xpsOpcPackage, IntPtr name, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_xps_opc_package_open(IntPtr archive, ulong zipNameLen, IntPtr xml, out IntPtr @out);
@@ -770,13 +770,13 @@ internal static partial class Native
     internal static extern int tpdf_xps_opc_package_validate(IntPtr xpsOpcPackage, ulong maxParts);
 
     [DllImport(Library)]
-    internal static extern int tpdf_part_name_as_str(IntPtr partName, out IntPtr @out);
+    internal static extern int tpdf_part_name_as_str(IntPtr partName, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_part_name_extension(IntPtr partName, out IntPtr @out);
+    internal static extern int tpdf_part_name_extension(IntPtr partName, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_part_name_folded(IntPtr partName, out IntPtr @out);
+    internal static extern int tpdf_part_name_folded(IntPtr partName, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_part_name_from_absolute(byte[]? name, out IntPtr @out);
@@ -788,7 +788,7 @@ internal static partial class Native
     internal static extern int tpdf_part_name_is_derivable_from(IntPtr partName, IntPtr other, out int @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_part_name_item_name(IntPtr partName, out IntPtr @out);
+    internal static extern int tpdf_part_name_item_name(IntPtr partName, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_part_name_relationships_part(IntPtr partName, out IntPtr @out);
@@ -800,7 +800,7 @@ internal static partial class Native
     internal static extern int tpdf_xps_opc_parse_relationships(byte[]? bytes, nuint bytesLen, IntPtr limits, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_xps_opc_resolve_reference(byte[]? @base, byte[]? reference, out IntPtr @out);
+    internal static extern int tpdf_xps_opc_resolve_reference(byte[]? @base, byte[]? reference, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_xps_route(IntPtr archive, IntPtr limits, out IntPtr @out);

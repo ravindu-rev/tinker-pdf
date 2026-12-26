@@ -82,9 +82,9 @@ module TinkerPdf
     extern 'int tpdf_editor_add_to_unicode(void *editor, void *font, void *texts, void **out)'
     extern 'int tpdf_document_font_reference(void *document_font, void **out)'
     extern 'int tpdf_document_font_kind(void *document_font, int *out)'
-    extern 'int tpdf_document_font_base_font(void *document_font, void **out)'
-    extern 'int tpdf_document_font_name(void *document_font, void **out)'
-    extern 'int tpdf_document_font_subset_tag(void *document_font, void **out)'
+    extern 'int tpdf_document_font_base_font(void *document_font, void **out, size_t *out_len)'
+    extern 'int tpdf_document_font_name(void *document_font, void **out, size_t *out_len)'
+    extern 'int tpdf_document_font_subset_tag(void *document_font, void **out, size_t *out_len)'
     extern 'int tpdf_document_font_program(void *document_font, void **out)'
     extern 'int tpdf_document_font_resource_names(void *document_font, void **out)'
     extern 'int tpdf_document_font_is_embedded(void *document_font, int *out)'
@@ -118,31 +118,31 @@ module TinkerPdf
     extern 'int tpdf_font_metrics_glyph_count(void *font_metrics, uint16_t *out)'
     extern 'int tpdf_font_metrics_glyph_for_char(void *font_metrics, uint32_t c, int *has_out, uint16_t *out)'
     extern 'int tpdf_font_metrics_glyph_for_name(void *font_metrics, const char *name, int *has_out, uint16_t *out)'
-    extern 'int tpdf_font_metrics_glyph_name(void *font_metrics, uint16_t glyph, void **out)'
+    extern 'int tpdf_font_metrics_glyph_name(void *font_metrics, uint16_t glyph, void **out, size_t *out_len)'
     extern 'int tpdf_font_metrics_has_glyph(void *font_metrics, uint32_t c, int *out)'
     extern 'int tpdf_font_metrics_text_length(void *font_metrics, const char *text, double size, double *out)'
     extern 'int tpdf_font_metrics_units_per_em(void *font_metrics, double *out)'
     extern 'int tpdf_hyphen_counts_joins(void *hyphen_counts, uint64_t *out)'
     extern 'int tpdf_image_block_placed(void *matrix, uint32_t width, uint32_t height, void **out)'
-    extern 'int tpdf_inferred_cell_plain_text(void *inferred_cell, void **out)'
+    extern 'int tpdf_inferred_cell_plain_text(void *inferred_cell, void **out, size_t *out_len)'
     extern 'int tpdf_inferred_order_chars(void *inferred_order, void **out)'
     extern 'int tpdf_inferred_order_declined(void *inferred_order, int *has_out, int *out)'
     extern 'int tpdf_inferred_order_moved(void *inferred_order, uint64_t *out)'
-    extern 'int tpdf_inferred_order_plain_text(void *inferred_order, void **out)'
+    extern 'int tpdf_inferred_order_plain_text(void *inferred_order, void **out, size_t *out_len)'
     extern 'int tpdf_inferred_pages_next(void *inferred_pages, void **out)'
-    extern 'int tpdf_inferred_table_serialize(void *inferred_table, int format, void **out)'
-    extern 'int tpdf_line_ending_as_str(int line_ending, void **out)'
+    extern 'int tpdf_inferred_table_serialize(void *inferred_table, int format, void **out, size_t *out_len)'
+    extern 'int tpdf_line_ending_as_str(int line_ending, void **out, size_t *out_len)'
     extern 'int tpdf_marked_props_is_empty(void *marked_props, int *out)'
-    extern 'int tpdf_math_zone_latex(void *math_zone, void **out)'
-    extern 'int tpdf_math_zone_mathml(void *math_zone, void **out)'
+    extern 'int tpdf_math_zone_latex(void *math_zone, void **out, size_t *out_len)'
+    extern 'int tpdf_math_zone_mathml(void *math_zone, void **out, size_t *out_len)'
     extern 'int tpdf_multi_byte_all(void **out)'
     extern 'int tpdf_multi_byte_decode(int multi_byte, const uint8_t *bytes, size_t bytes_len, void **out)'
     extern 'int tpdf_multi_byte_encode(int multi_byte, const char *text, void **out)'
     extern 'int tpdf_multi_byte_holds(int multi_byte, uint32_t c, int *out)'
-    extern 'int tpdf_multi_byte_name(int multi_byte, void **out)'
+    extern 'int tpdf_multi_byte_name(int multi_byte, void **out, size_t *out_len)'
     extern 'int tpdf_multi_byte_named(const char *name, int *has_out, int *out)'
     extern 'int tpdf_ordered_text_order(void *ordered_text, int *out)'
-    extern 'int tpdf_ordered_text_plain_text(void *ordered_text, void **out)'
+    extern 'int tpdf_ordered_text_plain_text(void *ordered_text, void **out, size_t *out_len)'
     extern 'int tpdf_page_image_blocks(void *page, void **out)'
     extern 'int tpdf_page_inferred_order(void *page, void *options, void **out)'
     extern 'int tpdf_page_inferred_tables(void *page, void *options, void **out)'
@@ -161,14 +161,14 @@ module TinkerPdf
     extern 'int tpdf_page_user_to_view(void *page, double x, double y, double resolution, void **out)'
     extern 'int tpdf_page_view_to_user(void *page, double x, double y, double resolution, void **out)'
     extern 'int tpdf_page_word_boxes(void *page, void *options, void **out)'
-    extern 'int tpdf_page_break_as_str(int page_break, void **out)'
+    extern 'int tpdf_page_break_as_str(int page_break, void **out, size_t *out_len)'
     extern 'int tpdf_single_byte_all(void **out)'
     extern 'int tpdf_single_byte_char(int single_byte, uint8_t byte, int *has_out, uint32_t *out)'
     extern 'int tpdf_single_byte_decode(int single_byte, const uint8_t *bytes, size_t bytes_len, void **out)'
     extern 'int tpdf_single_byte_encode(int single_byte, uint32_t c, int *has_out, uint8_t *out)'
-    extern 'int tpdf_single_byte_name(int single_byte, void **out)'
-    extern 'int tpdf_stated_cell_plain_text(void *stated_cell, void **out)'
-    extern 'int tpdf_stated_table_serialize(void *stated_table, int format, void **out)'
+    extern 'int tpdf_single_byte_name(int single_byte, void **out, size_t *out_len)'
+    extern 'int tpdf_stated_cell_plain_text(void *stated_cell, void **out, size_t *out_len)'
+    extern 'int tpdf_stated_table_serialize(void *stated_table, int format, void **out, size_t *out_len)'
     extern 'int tpdf_structure_tree_kids(void *structure_tree, void **out)'
     extern 'int tpdf_structure_tree_marked(void *structure_tree, int *out)'
     extern 'int tpdf_structure_tree_suspects(void *structure_tree, int *out)'
@@ -182,23 +182,23 @@ module TinkerPdf
     extern 'int tpdf_structure_tree_object_count(void *structure_tree, uint64_t *out)'
     extern 'int tpdf_structure_tree_text_for_page(void *structure_tree, uint32_t index, void *page, void **out)'
     extern 'int tpdf_structure_tree_text_for_page_with(void *structure_tree, uint32_t index, void *page, void *options, void **out)'
-    extern 'int tpdf_structured_text_plain_text(void *structured_text, void **out)'
+    extern 'int tpdf_structured_text_plain_text(void *structured_text, void **out, size_t *out_len)'
     extern 'int tpdf_structured_text_plain_text_with(void *structured_text, void *options, void **out)'
-    extern 'int tpdf_table_writer_finish(void *table_writer, void **out)'
+    extern 'int tpdf_table_writer_finish(void *table_writer, void **out, size_t *out_len)'
     extern 'int tpdf_table_writer_new(int format, void **out)'
     extern 'int tpdf_table_writer_page(void *table_writer, void *page)'
-    extern 'int tpdf_table_writer_take_value(void *table_writer, void **out)'
+    extern 'int tpdf_table_writer_take_value(void *table_writer, void **out, size_t *out_len)'
     extern 'int tpdf_template_anchored(void *template_, const char *name, const char *label, void *region, void **out)'
     extern 'int tpdf_template_apply(void *template_, void *page, void **out)'
     extern 'int tpdf_template_columns(void *template_, const char *name, void *region, void *guides, void **out)'
     extern 'int tpdf_template_new(void **out)'
     extern 'int tpdf_template_region(void *template_, const char *name, void *region, void **out)'
     extern 'int tpdf_template_with_options(void *options, void **out)'
-    extern 'int tpdf_template_values_get(void *template_values, const char *name, void **out)'
+    extern 'int tpdf_template_values_get(void *template_values, const char *name, void **out, size_t *out_len)'
     extern 'int tpdf_text_encoding_for_label(const char *label, void **out)'
-    extern 'int tpdf_text_encoding_name(void *text_encoding, void **out)'
+    extern 'int tpdf_text_encoding_name(void *text_encoding, void **out, size_t *out_len)'
     extern 'int tpdf_text_line_words(void *text_line, void **out)'
-    extern 'int tpdf_text_model_write(void *text_model, int format, void **out)'
+    extern 'int tpdf_text_model_write(void *text_model, int format, void **out, size_t *out_len)'
     extern 'int tpdf_text_page_mcid_props(void *text_page, void **out)'
     extern 'int tpdf_text_page_stated(void *text_page, void **out)'
     extern 'int tpdf_text_page_nested(void *text_page, void **out)'
@@ -209,21 +209,21 @@ module TinkerPdf
     extern 'int tpdf_text_page_into_blocks(void *text_page, void **out)'
     extern 'int tpdf_text_page_lines(void *text_page, void **out)'
     extern 'int tpdf_text_page_new(void *blocks, void *mcid_props, void *stated, void *warnings, void **out)'
-    extern 'int tpdf_text_page_plain_text(void *text_page, void **out)'
+    extern 'int tpdf_text_page_plain_text(void *text_page, void **out, size_t *out_len)'
     extern 'int tpdf_text_page_plain_text_with(void *text_page, void *options, void **out)'
-    extern 'int tpdf_text_page_rectangle_text(void *text_page, void *rect, void **out)'
+    extern 'int tpdf_text_page_rectangle_text(void *text_page, void *rect, void **out, size_t *out_len)'
     extern 'int tpdf_text_page_select(void *text_page, void *from, void *to, int snap, void **out)'
     extern 'int tpdf_text_page_select_between(void *text_page, void *from, void *to, int snap, void **out)'
-    extern 'int tpdf_text_page_selection_text(void *text_page, void *selection, void **out)'
-    extern 'int tpdf_text_page_serialize(void *text_page, int format, void *frame, void **out)'
+    extern 'int tpdf_text_page_selection_text(void *text_page, void *selection, void **out, size_t *out_len)'
+    extern 'int tpdf_text_page_serialize(void *text_page, int format, void *frame, void **out, size_t *out_len)'
     extern 'int tpdf_text_rect_bounds(void *text_rect, void **out)'
     extern 'int tpdf_text_rect_new(double x0, double y0, double x1, double y1, void **out)'
     extern 'int tpdf_text_span_of(void *line, int unmerged, void **out)'
-    extern 'int tpdf_pdf_text_writer_finish(void *pdf_text_writer, void **out)'
+    extern 'int tpdf_pdf_text_writer_finish(void *pdf_text_writer, void **out, size_t *out_len)'
     extern 'int tpdf_pdf_text_writer_new(int format, void **out)'
     extern 'int tpdf_pdf_text_writer_page(void *pdf_text_writer, void *frame, void *page)'
     extern 'int tpdf_pdf_text_writer_page_with_images(void *pdf_text_writer, void *frame, void *page, void *images)'
-    extern 'int tpdf_pdf_text_writer_take_value(void *pdf_text_writer, void **out)'
+    extern 'int tpdf_pdf_text_writer_take_value(void *pdf_text_writer, void **out, size_t *out_len)'
     extern 'int tpdf_pdf_text_writer_with_options(int format, void *options, void **out)'
     extern 'int tpdf_unmapped_text(int unmapped, uint32_t code, int has_glyph_id, uint16_t glyph_id, int *has_out, uint32_t *out)'
     extern 'int tpdf_vector_flags_artifact(void **out)'
@@ -241,12 +241,12 @@ module TinkerPdf
     extern 'int tpdf_vector_flags_insert(void *vector_flags, void *other, void **out)'
     extern 'int tpdf_vector_flags_union(void *vector_flags, void *other, void **out)'
     extern 'int tpdf_word_box_options_at_dpi(double resolution, void **out)'
-    extern 'int tpdf_word_boxes_alto(void *word_boxes, void **out)'
-    extern 'int tpdf_word_boxes_bbox_html(void *word_boxes, void **out)'
-    extern 'int tpdf_word_boxes_hocr(void *word_boxes, void **out)'
+    extern 'int tpdf_word_boxes_alto(void *word_boxes, void **out, size_t *out_len)'
+    extern 'int tpdf_word_boxes_bbox_html(void *word_boxes, void **out, size_t *out_len)'
+    extern 'int tpdf_word_boxes_hocr(void *word_boxes, void **out, size_t *out_len)'
     extern 'int tpdf_word_boxes_page_xml(void *word_boxes, void **out)'
-    extern 'int tpdf_word_boxes_tsv(void *word_boxes, void **out)'
-    extern 'int tpdf_math_canonical(const char *mathml, void **out)'
+    extern 'int tpdf_word_boxes_tsv(void *word_boxes, void **out, size_t *out_len)'
+    extern 'int tpdf_math_canonical(const char *mathml, void **out, size_t *out_len)'
     extern 'int tpdf_structure_check(void *document, void **out)'
     extern 'int tpdf_structure_repair(void *editor, void **out)'
     extern 'int tpdf_write_matched_to_unicode(void *editor, void *matches, void **out)'
@@ -1955,7 +1955,7 @@ module TinkerPdf
     # `/BaseFont` exactly as the file wrote it, subset tag and all.
     def base_font
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_document_font_base_font(call.lend(self, 205, 'document_font'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_document_font_base_font(call.lend(self, 205, 'document_font'), out, out_length) }
       end
     end
 
@@ -1963,14 +1963,14 @@ module TinkerPdf
     # means by "which font is this".
     def name_value
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_document_font_name(call.lend(self, 205, 'document_font'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_document_font_name(call.lend(self, 205, 'document_font'), out, out_length) }
       end
     end
 
     # The six upper-case letters of 9.6.4's subset tag, without the `+`.
     def subset_tag
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_document_font_subset_tag(call.lend(self, 205, 'document_font'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_document_font_subset_tag(call.lend(self, 205, 'document_font'), out, out_length) }
       end
     end
 
@@ -2267,7 +2267,7 @@ module TinkerPdf
     # for a CFF, the `/CharStrings` key for a Type 1 or Type 42 program.
     def glyph_name(glyph)
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_font_metrics_glyph_name(call.lend(self, 212, 'font_metrics'), call.integer(glyph, 'u16', 'glyph'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_font_metrics_glyph_name(call.lend(self, 212, 'font_metrics'), call.integer(glyph, 'u16', 'glyph'), out, out_length) }
       end
     end
 
@@ -2341,7 +2341,7 @@ module TinkerPdf
     # space.
     def plain_text
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_inferred_cell_plain_text(call.value(self, '#221;', 'inferred_cell'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_inferred_cell_plain_text(call.value(self, '#221;', 'inferred_cell'), out, out_length) }
       end
     end
   end
@@ -2376,7 +2376,7 @@ module TinkerPdf
     # The text in inferred order, one line per line.
     def plain_text
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_inferred_order_plain_text(call.value(self, '#222;', 'inferred_order'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_inferred_order_plain_text(call.value(self, '#222;', 'inferred_order'), out, out_length) }
       end
     end
   end
@@ -2406,7 +2406,7 @@ module TinkerPdf
     # This table alone, written out in `format`.
     def serialize(format)
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_inferred_table_serialize(call.value(self, '#224;', 'inferred_table'), call.integer(format, 'i32', 'format'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_inferred_table_serialize(call.value(self, '#224;', 'inferred_table'), call.integer(format, 'i32', 'format'), out, out_length) }
       end
     end
   end
@@ -2436,7 +2436,7 @@ module TinkerPdf
     # The characters it writes.
     def self.as_str(arm)
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_line_ending_as_str(call.integer(arm, 'i32', 'line_ending'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_line_ending_as_str(call.integer(arm, 'i32', 'line_ending'), out, out_length) }
       end
     end
   end
@@ -2482,7 +2482,7 @@ module TinkerPdf
     # XML, or nests deeper than `MAX_MATH_DEPTH`.
     def self.canonical(mathml)
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_math_canonical(call.text(mathml, 'mathml'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_math_canonical(call.text(mathml, 'mathml'), out, out_length) }
       end
     end
   end
@@ -2500,7 +2500,7 @@ module TinkerPdf
     # line. `None` where `MathZone::tree` is.
     def latex
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_math_zone_latex(call.value(self, '#240;', 'math_zone'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_math_zone_latex(call.value(self, '#240;', 'math_zone'), out, out_length) }
       end
     end
 
@@ -2508,7 +2508,7 @@ module TinkerPdf
     # namespace. `None` where `MathZone::tree` is.
     def mathml
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_math_zone_mathml(call.value(self, '#240;', 'math_zone'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_math_zone_mathml(call.value(self, '#240;', 'math_zone'), out, out_length) }
       end
     end
   end
@@ -2559,7 +2559,7 @@ module TinkerPdf
     # The name the Encoding Standard gives this encoding.
     def self.name_value(arm)
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_multi_byte_name(call.integer(arm, 'i32', 'multi_byte'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_multi_byte_name(call.integer(arm, 'i32', 'multi_byte'), out, out_length) }
       end
     end
 
@@ -2585,7 +2585,7 @@ module TinkerPdf
     # The text, one line per line (per run, for the stated order).
     def plain_text
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_ordered_text_plain_text(call.value(self, '#247;', 'ordered_text'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_ordered_text_plain_text(call.value(self, '#247;', 'ordered_text'), out, out_length) }
       end
     end
   end
@@ -2773,7 +2773,7 @@ module TinkerPdf
     # The characters it writes.
     def self.as_str(arm)
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_page_break_as_str(call.integer(arm, 'i32', 'page_break'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_page_break_as_str(call.integer(arm, 'i32', 'page_break'), out, out_length) }
       end
     end
   end
@@ -2782,7 +2782,7 @@ module TinkerPdf
     # The rest of the document, closing markup included.
     def finish
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_pdf_text_writer_finish(call.lend(self, 304, 'pdf_text_writer'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_pdf_text_writer_finish(call.lend(self, 304, 'pdf_text_writer'), out, out_length) }
       end
     end
 
@@ -2816,7 +2816,7 @@ module TinkerPdf
     # for the next page.
     def take
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_pdf_text_writer_take_value(call.lend(self, 304, 'pdf_text_writer'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_pdf_text_writer_take_value(call.lend(self, 304, 'pdf_text_writer'), out, out_length) }
       end
     end
 
@@ -2936,7 +2936,7 @@ module TinkerPdf
     # The name the Encoding Standard gives this encoding.
     def self.name_value(arm)
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_single_byte_name(call.integer(arm, 'i32', 'single_byte'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_single_byte_name(call.integer(arm, 'i32', 'single_byte'), out, out_length) }
       end
     end
   end
@@ -2947,7 +2947,7 @@ module TinkerPdf
     # no characters spell that.
     def plain_text
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_stated_cell_plain_text(call.value(self, '#264;', 'stated_cell'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_stated_cell_plain_text(call.value(self, '#264;', 'stated_cell'), out, out_length) }
       end
     end
   end
@@ -2958,7 +2958,7 @@ module TinkerPdf
     # cells alone in a format with no spans.
     def serialize(format)
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_stated_table_serialize(call.value(self, '#265;', 'stated_table'), call.integer(format, 'i32', 'format'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_stated_table_serialize(call.value(self, '#265;', 'stated_table'), call.integer(format, 'i32', 'format'), out, out_length) }
       end
     end
   end
@@ -3093,7 +3093,7 @@ module TinkerPdf
     # The page's text in structure order, one line per run.
     def plain_text
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_structured_text_plain_text(call.value(self, '#271;', 'structured_text'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_structured_text_plain_text(call.value(self, '#271;', 'structured_text'), out, out_length) }
       end
     end
 
@@ -3131,7 +3131,7 @@ module TinkerPdf
     # The rest of what is written, closing markup included.
     def finish
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_table_writer_finish(call.lend(self, 284, 'table_writer'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_table_writer_finish(call.lend(self, 284, 'table_writer'), out, out_length) }
       end
     end
 
@@ -3153,7 +3153,7 @@ module TinkerPdf
     # the next page.
     def take
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_table_writer_take_value(call.lend(self, 284, 'table_writer'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_table_writer_take_value(call.lend(self, 284, 'table_writer'), out, out_length) }
       end
     end
   end
@@ -3288,7 +3288,7 @@ module TinkerPdf
     # so named has a value.
     def get(name)
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_template_values_get(call.value(self, '#287;', 'template_values'), call.text(name, 'name'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_template_values_get(call.value(self, '#287;', 'template_values'), call.text(name, 'name'), out, out_length) }
       end
     end
   end
@@ -3320,7 +3320,7 @@ module TinkerPdf
     # The name the Encoding Standard gives the encoding.
     def name_value
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_text_encoding_name(call.value(self, '#292;', 'text_encoding'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_text_encoding_name(call.value(self, '#292;', 'text_encoding'), out, out_length) }
       end
     end
   end
@@ -3350,7 +3350,7 @@ module TinkerPdf
     # `TextWriter::page` writes its text, to the byte.
     def write(format)
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_text_model_write(call.value(self, '#295;', 'text_model'), call.integer(format, 'i32', 'format'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_text_model_write(call.value(self, '#295;', 'text_model'), call.integer(format, 'i32', 'format'), out, out_length) }
       end
     end
   end
@@ -3447,7 +3447,7 @@ module TinkerPdf
     # The page's text, one line per line.
     def plain_text
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_text_page_plain_text(call.lend(self, 297, 'text_page'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_text_page_plain_text(call.lend(self, 297, 'text_page'), out, out_length) }
       end
     end
 
@@ -3467,7 +3467,7 @@ module TinkerPdf
     # far edge is below its near one, holds nothing.
     def rectangle_text(rect)
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_text_page_rectangle_text(call.lend(self, 297, 'text_page'), call.value(rect, '(rrrr)', 'rect'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_text_page_rectangle_text(call.lend(self, 297, 'text_page'), call.value(rect, '(rrrr)', 'rect'), out, out_length) }
       end
     end
 
@@ -3496,14 +3496,14 @@ module TinkerPdf
     # between them.
     def selection_text(selection)
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_text_page_selection_text(call.lend(self, 297, 'text_page'), call.value(selection, '#260;', 'selection'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_text_page_selection_text(call.lend(self, 297, 'text_page'), call.value(selection, '#260;', 'selection'), out, out_length) }
       end
     end
 
     # This page alone, as a whole document in `format`.
     def serialize(format, frame)
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_text_page_serialize(call.lend(self, 297, 'text_page'), call.integer(format, 'i32', 'format'), call.value(frame, '#250;', 'frame'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_text_page_serialize(call.lend(self, 297, 'text_page'), call.integer(format, 'i32', 'format'), call.value(frame, '#250;', 'frame'), out, out_length) }
       end
     end
   end
@@ -3689,7 +3689,7 @@ module TinkerPdf
     # a model of no pages, since ALTO's `Layout` holds a page at least.
     def alto
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_word_boxes_alto(call.value(self, '#313;', 'word_boxes'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_word_boxes_alto(call.value(self, '#313;', 'word_boxes'), out, out_length) }
       end
     end
 
@@ -3698,7 +3698,7 @@ module TinkerPdf
     # page to six decimals, as the module documentation says.
     def bbox_html
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_word_boxes_bbox_html(call.value(self, '#313;', 'word_boxes'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_word_boxes_bbox_html(call.value(self, '#313;', 'word_boxes'), out, out_length) }
       end
     end
 
@@ -3708,7 +3708,7 @@ module TinkerPdf
     # module documentation says.
     def hocr
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_word_boxes_hocr(call.value(self, '#313;', 'word_boxes'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_word_boxes_hocr(call.value(self, '#313;', 'word_boxes'), out, out_length) }
       end
     end
 
@@ -3724,7 +3724,7 @@ module TinkerPdf
     # paragraph, line and word, as the module documentation says.
     def tsv
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_word_boxes_tsv(call.value(self, '#313;', 'word_boxes'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_word_boxes_tsv(call.value(self, '#313;', 'word_boxes'), out, out_length) }
       end
     end
   end

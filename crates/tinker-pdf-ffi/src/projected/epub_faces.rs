@@ -38,6 +38,7 @@ pub type TpdfWoffError = TpdfValue;
 pub unsafe extern "C" fn tpdf_face_defect_describe(
     face_defect: *const TpdfFaceDefect,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -48,8 +49,9 @@ pub unsafe extern "C" fn tpdf_face_defect_describe(
         )?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::epub::typeface::FaceDefect::describe(&face_defect).to_string()),
-        )?;
+        );
         Ok(())
     })
 }

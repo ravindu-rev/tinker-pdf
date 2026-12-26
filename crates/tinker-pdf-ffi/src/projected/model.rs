@@ -495,14 +495,16 @@ pub unsafe extern "C" fn tpdf_cos_document_get(
 pub unsafe extern "C" fn tpdf_cos_document_header_version(
     cos_document: *const TpdfCosDocument,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let cos_document = crossing::held(cos_document, "cos_document")?;
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::CosDocument::header_version(cos_document).map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }

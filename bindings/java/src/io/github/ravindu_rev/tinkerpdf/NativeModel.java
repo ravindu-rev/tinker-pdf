@@ -55,7 +55,7 @@ final class NativeModel {
             Native.lazy("tpdf_cos_document_get", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_cos_document_header_version =
-            Native.lazy("tpdf_cos_document_header_version", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_cos_document_header_version", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_cos_document_is_encrypted =
             Native.lazy("tpdf_cos_document_is_encrypted", Native.INT, Native.ADDRESS, Native.ADDRESS);

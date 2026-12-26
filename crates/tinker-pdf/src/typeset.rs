@@ -571,8 +571,15 @@ impl TextStyle {
     /// Text in `font` at `size` points.
     #[must_use]
     pub fn new(font: &TextFont, size: f64) -> TextStyle {
+        TextStyle::of(vec![font.clone()], size)
+    }
+
+    /// Text at `size` points in the first of `fonts` that has each character.
+    /// With none of them no character has a font.
+    #[must_use]
+    pub fn of(fonts: Vec<TextFont>, size: f64) -> TextStyle {
         TextStyle {
-            fonts: vec![font.clone()],
+            fonts,
             size,
             direction: BaseDirection::Auto,
             leading: None,

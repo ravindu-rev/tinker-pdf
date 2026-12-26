@@ -83,7 +83,7 @@ public sealed partial record ObjectPath(EntryHolder Holder, IReadOnlyList<PathSt
     /// <summary>The path <c>text</c> spells, as <c>ObjectPath::text</c> writes one.</summary>
     public static ObjectPath Parse(string text)
     {
-        Native.Check(Native.tpdf_object_path_parse(Native.Utf8(text), out var answer));
+        Native.Check(Native.tpdf_object_path_parse(Native.Text(text, nameof(text)), out var answer));
         return Crossing.Take(answer, Codec.ReadObjectPath);
     }
 
@@ -91,8 +91,8 @@ public sealed partial record ObjectPath(EntryHolder Holder, IReadOnlyList<PathSt
     public string Text()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_object_path_text(call.Value(w => Codec.Write(w, this)), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_object_path_text(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>The trailer, before any step.</summary>
@@ -288,7 +288,7 @@ public sealed partial class Editor
     public PdfObject EntryAt(string path)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_editor_entry_at(call.Lend(Handle), Native.Utf8(path), out var answer));
+        Native.Check(Native.tpdf_editor_entry_at(call.Lend(Handle), Native.Text(path, nameof(path)), out var answer));
         return Crossing.Take(answer, Codec.ReadPdfObject);
     }
 
@@ -353,7 +353,7 @@ public sealed partial class Editor
     public PdfObject ObjectAt(string path)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_editor_object_at(call.Lend(Handle), Native.Utf8(path), out var answer));
+        Native.Check(Native.tpdf_editor_object_at(call.Lend(Handle), Native.Text(path, nameof(path)), out var answer));
         return Crossing.Take(answer, Codec.ReadPdfObject);
     }
 
@@ -399,7 +399,7 @@ public sealed partial class Editor
     public PdfObject RemoveEntry(string path)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_editor_remove_entry(call.Lend(Handle), Native.Utf8(path), out var answer));
+        Native.Check(Native.tpdf_editor_remove_entry(call.Lend(Handle), Native.Text(path, nameof(path)), out var answer));
         return Crossing.Take(answer, Codec.ReadPdfObject);
     }
 
@@ -419,7 +419,7 @@ public sealed partial class Editor
     public PdfObject? SetEntry(string path, PdfObject value)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_editor_set_entry(call.Lend(Handle), Native.Utf8(path), call.Value(w => Codec.Write(w, value)), out var answer));
+        Native.Check(Native.tpdf_editor_set_entry(call.Lend(Handle), Native.Text(path, nameof(path)), call.Value(w => Codec.Write(w, value)), out var answer));
         return answer == IntPtr.Zero ? null : Crossing.Take(answer, Codec.ReadPdfObject);
     }
 
@@ -642,7 +642,7 @@ internal static partial class Native
     internal static extern int tpdf_object_path_parse(byte[]? text, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_object_path_text(IntPtr objectPath, out IntPtr @out);
+    internal static extern int tpdf_object_path_text(IntPtr objectPath, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_object_path_trailer(out IntPtr @out);

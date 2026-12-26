@@ -787,6 +787,7 @@ pub unsafe extern "C" fn tpdf_epub_ocf_resolve_reference(
     reference: *const c_char,
     limits: *const TpdfEpubLimits,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -798,12 +799,13 @@ pub unsafe extern "C" fn tpdf_epub_ocf_resolve_reference(
             crossing::made(crossing::given(limits, "limits")?, "limits", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             Some(
                 tinker_pdf::epub::ocf::resolve_reference(referring, reference, &limits)
                     .map_err(|error| crossing::refused(error, cx))?
                     .to_string(),
             ),
-        )?;
+        );
         Ok(())
     })
 }
@@ -957,15 +959,17 @@ pub unsafe extern "C" fn tpdf_epub_package_package_cover_image(
 pub unsafe extern "C" fn tpdf_epub_package_package_creator(
     epub_package_package: *const TpdfEpubPackagePackage,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let epub_package_package = crossing::held(epub_package_package, "epub_package_package")?;
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::epub::package::Package::creator(epub_package_package)
                 .map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -1055,15 +1059,17 @@ pub unsafe extern "C" fn tpdf_epub_package_package_items(
 pub unsafe extern "C" fn tpdf_epub_package_package_language(
     epub_package_package: *const TpdfEpubPackagePackage,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let epub_package_package = crossing::held(epub_package_package, "epub_package_package")?;
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::epub::package::Package::language(epub_package_package)
                 .map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -1105,14 +1111,16 @@ pub unsafe extern "C" fn tpdf_epub_package_package_nav(
 pub unsafe extern "C" fn tpdf_epub_package_package_path(
     epub_package_package: *const TpdfEpubPackagePackage,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let epub_package_package = crossing::held(epub_package_package, "epub_package_package")?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::epub::package::Package::path(epub_package_package).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -1199,15 +1207,17 @@ pub unsafe extern "C" fn tpdf_epub_package_package_spine(
 pub unsafe extern "C" fn tpdf_epub_package_package_title(
     epub_package_package: *const TpdfEpubPackagePackage,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let epub_package_package = crossing::held(epub_package_package, "epub_package_package")?;
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::epub::package::Package::title(epub_package_package)
                 .map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -1223,15 +1233,17 @@ pub unsafe extern "C" fn tpdf_epub_package_package_title(
 pub unsafe extern "C" fn tpdf_epub_package_package_toc(
     epub_package_package: *const TpdfEpubPackagePackage,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let epub_package_package = crossing::held(epub_package_package, "epub_package_package")?;
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::epub::package::Package::toc(epub_package_package)
                 .map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -1272,15 +1284,17 @@ pub unsafe extern "C" fn tpdf_epub_package_package_unimplemented(
 pub unsafe extern "C" fn tpdf_epub_package_package_unique_identifier(
     epub_package_package: *const TpdfEpubPackagePackage,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let epub_package_package = crossing::held(epub_package_package, "epub_package_package")?;
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::epub::package::Package::unique_identifier(epub_package_package)
                 .map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }

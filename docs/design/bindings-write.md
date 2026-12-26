@@ -460,6 +460,7 @@ what it says to a line:
 | `number <type> <read> <make>` | a type that is one number behind calls: the call that reads it and the one that makes one |
 | `wraps <type> <read> <make>` | the same of a type that is any other value behind calls: a `Dict`, which is its entries |
 | `made <type> <call> <field>…` | the call that makes a struct no other crate can write out, and the field each of its arguments is, where its names are not the fields' own |
+| `arms <type> of <type> <arm>=<arm>…` | an enum whose arms no other crate can write out, since each may grow: it is made by its `of` from an arm of the other type, the one of its own name or the one said, and its fields are set in what that hands over |
 | `object <type>` | a type that crosses as a live object though all its fields are public, since a copy of one costs what a page's pixels do |
 | `shared <type>…` | the live objects a handle has a share of, since another part of the facade has one too |
 | `trait <trait> <type>…` | a trait an object of which crosses as a live object, whatever its type, and the types one is made of |
@@ -473,7 +474,9 @@ of every file — the namespaces a new .NET project has a `using` of, and
 `java.lang` — since a host that names its own would no longer compile:
 `Object` is `PdfObject` on every surface, `Path` is `PdfPath` and `TextWriter`
 `PdfTextWriter`. The class of a module's functions, which no spec names, is
-`Module` after the module there and where a type has its name (`MathModule`).
+`Module` after the module there, and where a type or a function in it has its
+name (`MathModule`, `ImposeModule`, since no class of C# has a member of its own
+name).
 
 It states nothing the sources say. An item the spec leaves to a rule that
 cannot carry it stops the generator with the item's name and the part of its
@@ -562,7 +565,17 @@ type of its own that is a value under its name (`TpdfRect`), so a declaration
 says what it takes and gives, and `tinker_pdf_values.h` reads and builds each
 by inline functions: `tpdf_rect_x0(rect)`, `tpdf_clause_kind(clause)`, a field
 of another arm answering as an absent one does. They are not exports, so a
-field costs the library nothing.
+field costs the library nothing. One whose name an export has, or another of
+them, is `_value` after its own: what reads a field gives way to what makes and
+sets a value (`tpdf_renamed_new_value` reads a `new`), and a type to those of
+lower numbers.
+
+**A text by itself** ends in a null byte, so a C program reads it as any other,
+and one may stand inside it all the same: what a call hands over has its length
+written beside it (`out_len`, which may be null), and the wrappers read it by
+that. A text a call takes has no length, so a wrapper refuses one that holds a
+null character, by the name of its argument, where the call would read less than
+was handed to it.
 
 **In one block.** `tpdf_value_encode` hands a value over as one buffer, and
 `tpdf_value_decode` makes one of such a buffer, which is how the four wrappers
@@ -614,7 +627,8 @@ code of all three hands its calls as well:
 | JavaScript | an object, with a TypeScript interface | the same, with `kind` | the arm's name, in snake case |
 
 Where an arm has a field called `kind` itself, that field is `kind_value` in
-Python and `kindValue` in JavaScript.
+Python and `kindValue` in JavaScript, and a field called as what Ruby asks of
+every object (`class`) is `_value` after its own there.
 
 **A method of a value** is a call on it: the wrapper hands the value over with
 the call and takes the answer back, and nothing is kept between. A method that
@@ -784,6 +798,15 @@ instead, which the facade grows first where it has none:
   language's sugar over them.
 - **`DocumentEditor::update_catalog`** is `catalog` and `set_catalog`, the
   catalog read and written back.
+- **`DocumentEditor::operation`** is `begin_operation`, whose answer is ended by
+  its `end` or as it is let go of, and **`if_arrived`** is `begin_attempt` and
+  `end_attempt`, which answers with the range that was missing.
+- **`PageBuilder::optional`** is `begin_optional` and `end_optional`,
+  **`with_associated_files`** `begin_associated_files` and
+  `end_associated_files`, and **`tagged`**, `tagged_keyed` and `tagged_with` are
+  `open_tag` and `close_tag`.
+- **A `Merge`**, which borrows its editor from its first document to its last, is
+  `merge_documents` over a list of them.
 - **`DocumentBuilder::add_content_text`** is `add_content_text_with`, which
   takes the files a text names beside it, a list of names and bytes, in place
   of a closure that fetches them.
@@ -938,7 +961,8 @@ down what it is called with, a line a value, and `shown(x)` one that answers
 with `x`. `x!` is what an optional `x` holds, `x[1]` a part of a tuple or an
 entry of a list, `@` a file of the repository as its bytes, `none`
 what is absent, and `..` in a struct the facade's default of the fields left
-out. A number takes the kind of the place it stands in.
+out. A number takes the kind of the place it stands in. Nothing is called what
+something still seen is called, since C# and Java have no two of one name.
 
 - **One text form.** What `show` writes is the same in every language, every
   byte of it said here: nothing is `none`, a boolean `true` or `false`, an

@@ -27,8 +27,8 @@ public static partial class CMapSectionCalls
     /// <summary>A short stable identifier, for a warning name or a test.</summary>
     public static string AsStr(this CMapSection self)
     {
-        Native.Check(Native.tpdf_c_map_section_as_str((int)self, out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_c_map_section_as_str((int)self, out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -73,8 +73,8 @@ public abstract partial record CMapWarning : IValue
     public string AsStr()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_c_map_warning_as_str(call.Value(w => Codec.Write(w, this)), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_c_map_warning_as_str(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -111,8 +111,8 @@ public static partial class CalculatorTokenCalls
     /// <summary>A short stable identifier.</summary>
     public static string AsStr(this CalculatorToken self)
     {
-        Native.Check(Native.tpdf_calculator_token_as_str((int)self, out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_calculator_token_as_str((int)self, out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -207,8 +207,8 @@ public static partial class MultipleMasterInstanceCalls
     /// <summary>A short stable identifier.</summary>
     public static string AsStr(this MultipleMasterInstance self)
     {
-        Native.Check(Native.tpdf_multiple_master_instance_as_str((int)self, out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_multiple_master_instance_as_str((int)self, out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -927,8 +927,8 @@ public abstract partial record WarningKind : IValue
     public string AsStr()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_warning_kind_as_str(call.Value(w => Codec.Write(w, this)), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_warning_kind_as_str(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>
@@ -1258,8 +1258,8 @@ public static partial class InflateWarningCalls
     /// </summary>
     public static string AsStr(this InflateWarning self)
     {
-        Native.Check(Native.tpdf_inflate_warning_as_str((int)self, out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_inflate_warning_as_str((int)self, out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -1933,16 +1933,16 @@ internal static partial class Native
     internal static extern int tpdf_sanitise_report_value_default(out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_c_map_section_as_str(int cMapSection, out IntPtr @out);
+    internal static extern int tpdf_c_map_section_as_str(int cMapSection, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_c_map_warning_as_str(IntPtr cMapWarning, out IntPtr @out);
+    internal static extern int tpdf_c_map_warning_as_str(IntPtr cMapWarning, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_calculator_token_as_str(int calculatorToken, out IntPtr @out);
+    internal static extern int tpdf_calculator_token_as_str(int calculatorToken, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_multiple_master_instance_as_str(int multipleMasterInstance, out IntPtr @out);
+    internal static extern int tpdf_multiple_master_instance_as_str(int multipleMasterInstance, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_sanitise_value_all(out IntPtr @out);
@@ -1951,11 +1951,11 @@ internal static partial class Native
     internal static extern int tpdf_sanitise_report_value_is_empty(IntPtr sanitiseReportValue, out int @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_warning_kind_as_str(IntPtr warningKind, out IntPtr @out);
+    internal static extern int tpdf_warning_kind_as_str(IntPtr warningKind, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_warning_kind_is_a_repair(IntPtr warningKind, out int @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_inflate_warning_as_str(int inflateWarning, out IntPtr @out);
+    internal static extern int tpdf_inflate_warning_as_str(int inflateWarning, out IntPtr @out, out nuint outLen);
 }

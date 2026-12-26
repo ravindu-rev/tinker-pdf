@@ -217,10 +217,14 @@ pub fn answered(
 
 /// What a language that has one calls the class of a module's functions and
 /// constants: the module's path, with `Module` after it where a type has that
-/// name or a language has one of its own.
+/// name, a language has one of its own, or a function in it is called the same,
+/// which C# has no member of a class be.
 pub fn holder(module: &[String], plan: &Plan) -> String {
     let own: String = module.iter().map(|segment| pascal(segment)).collect();
-    if reach::of(&own).is_some() || plan.types.values().any(|ty| ty.name == own) {
+    let mut calls = plan.areas.iter().flat_map(|area| &area.calls);
+    let is_member = calls
+        .any(|call| call.owner.is_none() && call.module == module && pascal(&call.name) == own);
+    if is_member || reach::of(&own).is_some() || plan.types.values().any(|ty| ty.name == own) {
         format!("{own}Module")
     } else {
         own

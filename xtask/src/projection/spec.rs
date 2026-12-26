@@ -20,6 +20,7 @@
 //! generic Rect::of R=CosDocument
 //! generic LayerEntry L=ObjRef EditorLayerEntry
 //! made RevisionLabel at number title
+//! arms AnnotationPayload of AnnotationKind Shape=Square
 //! carried DocumentEditor all=Editor
 //! carried Rect java=TinkerPdf.Rect
 //! leave Rect::from_array SU-12.29
@@ -80,6 +81,10 @@ pub struct Spec {
     /// The types made by a call of their own whose arguments are fields under
     /// other names: the call, and the field each argument is.
     pub made: BTreeMap<String, (String, Vec<String>)>,
+    /// The enums whose arms may each grow, so that no other crate writes one
+    /// out: the call that makes one of an arm of another enum, that enum, and
+    /// which arm of it stands for one where the two are not called the same.
+    pub arms: BTreeMap<String, (String, String, BTreeMap<String, String>)>,
     /// The live objects with a table of names of their own (7.3.5).
     pub interns: BTreeSet<String>,
     /// The calls an argument of which names what another live object's table
@@ -164,6 +169,12 @@ pub fn read(text: &str) -> Result<Spec, Vec<String>> {
                 let fields = fields.iter().map(ToString::to_string).collect();
                 let own = ((*call).to_string(), fields);
                 spec.made.insert((*item).to_string(), own).is_none()
+            }
+            ("arms", [item, call, of, words @ ..], _) => {
+                let own = words.iter().filter_map(|word| word.split_once('='));
+                let own = own.map(|(arm, of)| (arm.to_string(), of.to_string()));
+                let own = ((*call).to_string(), (*of).to_string(), own.collect());
+                spec.arms.insert((*item).to_string(), own).is_none()
             }
             ("number" | "wraps", [item, read, make], _) => {
                 let calls = ((*read).to_string(), (*make).to_string());

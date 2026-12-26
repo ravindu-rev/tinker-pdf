@@ -1338,7 +1338,7 @@ static string RemovalName(Removal removal) => removal switch
 // are the one stream nobody has encoded, which is what compression
 // compresses. save-linearized is the same save linearized; the linearizer
 // sets object streams and compression aside, so it is a second script.
-static byte[] SaveOptions(byte[] operated, bool linearize)
+static byte[] SaveWithOptions(byte[] operated, bool linearize)
 {
     using var source = Document.Open(operated);
     using var editor = source.CreateEditor();
@@ -1388,8 +1388,8 @@ var operatedBytes = DocumentOps(outlineBytes);
 Report("document-ops", operatedBytes);
 var (sanitisedBytes, removedText) = SanitiseScript(operatedBytes);
 Report("sanitise", sanitisedBytes);
-Report("save-options", SaveOptions(operatedBytes, false));
-Report("save-linearized", SaveOptions(operatedBytes, true));
+Report("save-options", SaveWithOptions(operatedBytes, false));
+Report("save-linearized", SaveWithOptions(operatedBytes, true));
 var removedBytes = System.Text.Encoding.UTF8.GetBytes(removedText);
 if (Environment.GetEnvironmentVariable("TINKER_PARITY_DUMP") is not null)
 {

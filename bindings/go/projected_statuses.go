@@ -658,4 +658,416 @@ const (
 	StatusPackageProblemAmbiguousPartNames Status = C.TPDF_STATUS_PACKAGE_PROBLEM_AMBIGUOUS_PART_NAMES
 	// StatusPackageProblemTooManyParts: `xps::opc::PackageProblem::TooManyParts`: More parts than the cap allows.
 	StatusPackageProblemTooManyParts Status = C.TPDF_STATUS_PACKAGE_PROBLEM_TOO_MANY_PARTS
+	// StatusArticleErrorNoCatalog: `ArticleError::NoCatalog`: The document has no catalog to list them.
+	StatusArticleErrorNoCatalog Status = C.TPDF_STATUS_ARTICLE_ERROR_NO_CATALOG
+	// StatusArticleErrorNoBeads: `ArticleError::NoBeads`: A thread with no bead, and Table 160 has each name its first.
+	StatusArticleErrorNoBeads Status = C.TPDF_STATUS_ARTICLE_ERROR_NO_BEADS
+	// StatusArticleErrorNoSuchPage: `ArticleError::NoSuchPage`: A bead on a page that the document does not have.
+	StatusArticleErrorNoSuchPage Status = C.TPDF_STATUS_ARTICLE_ERROR_NO_SUCH_PAGE
+	// StatusArticleErrorNoArea: `ArticleError::NoArea`: A bead whose rectangle has no area, or a side that is no number.
+	StatusArticleErrorNoArea Status = C.TPDF_STATUS_ARTICLE_ERROR_NO_AREA
+	// StatusAttachErrorNoCatalog: `AttachError::NoCatalog`: The trailer has no `/Root` naming a catalog.
+	StatusAttachErrorNoCatalog Status = C.TPDF_STATUS_ATTACH_ERROR_NO_CATALOG
+	// StatusAttachErrorNameTaken: `AttachError::NameTaken`: A file is already filed under this name. Two entries under one key is
+	// a tree a reader resolves by whichever it reaches first, so which file
+	// the caller meant is theirs to decide.
+	StatusAttachErrorNameTaken Status = C.TPDF_STATUS_ATTACH_ERROR_NAME_TAKEN
+	// StatusAttachErrorNotAttached: `AttachError::NotAttached`: No file is filed under this name.
+	StatusAttachErrorNotAttached Status = C.TPDF_STATUS_ATTACH_ERROR_NOT_ATTACHED
+	// StatusAttachErrorNameShared: `AttachError::NameShared`: The document has more than one file filed under this name, and which of them is
+	// meant is not to be told by it.
+	StatusAttachErrorNameShared Status = C.TPDF_STATUS_ATTACH_ERROR_NAME_SHARED
+	// StatusAttachErrorUnreadable: `AttachError::Unreadable`: What is filed under this name has no bytes to read: the specification of a file that
+	// is not in the document, or a stream that is missing or that this build cannot
+	// decode.
+	StatusAttachErrorUnreadable Status = C.TPDF_STATUS_ATTACH_ERROR_UNREADABLE
+	// StatusAttachErrorMimeType: `AttachError::MimeType`: The MIME type is empty or carries a byte a name should not: a space,
+	// a control character or anything outside ASCII.
+	StatusAttachErrorMimeType Status = C.TPDF_STATUS_ATTACH_ERROR_MIME_TYPE
+	// StatusAttachErrorDate: `AttachError::Date`: A date with a field out of range (7.9.4): a year outside 0 to 9999, a
+	// month outside 1 to 12, and so on.
+	StatusAttachErrorDate Status = C.TPDF_STATUS_ATTACH_ERROR_DATE
+	// StatusAttachErrorTree: `AttachError::Tree`: The tree writer refused the entries: more than a reader walks, or a tree
+	// in the document that goes on past what is read of it.
+	StatusAttachErrorTree Status = C.TPDF_STATUS_ATTACH_ERROR_TREE
+	// StatusCompareErrorUnreadable: `CompareError::Unreadable`: One of them cannot be read: it is encrypted, and no password has opened
+	// it or no handler of this build does.
+	StatusCompareErrorUnreadable Status = C.TPDF_STATUS_COMPARE_ERROR_UNREADABLE
+	// StatusJournalErrorNotKept: `JournalError::NotKept`: The editor keeps no journal (`DocumentEditor::keep_journal`).
+	StatusJournalErrorNotKept Status = C.TPDF_STATUS_JOURNAL_ERROR_NOT_KEPT
+	// StatusJournalErrorUnfinished: `JournalError::Unfinished`: An operation has begun and not ended.
+	StatusJournalErrorUnfinished Status = C.TPDF_STATUS_JOURNAL_ERROR_UNFINISHED
+	// StatusJournalErrorOtherBytes: `JournalError::OtherBytes`: The journal is not one of these bytes. To write: they are neither what the editor's
+	// document was opened from nor an update of it. To read: they are not the ones the
+	// journal was written for.
+	StatusJournalErrorOtherBytes Status = C.TPDF_STATUS_JOURNAL_ERROR_OTHER_BYTES
+	// StatusJournalErrorWouldDecrypt: `JournalError::WouldDecrypt`: It would write what came out of an encrypted document in the clear, beside a
+	// document that is not encrypted, or was not opened with its password.
+	StatusJournalErrorWouldDecrypt Status = C.TPDF_STATUS_JOURNAL_ERROR_WOULD_DECRYPT
+	// StatusJournalErrorLocked: `JournalError::Locked`: It is encrypted, and the document has not been opened with its password; or it was
+	// written of a document that had not been, and this one is.
+	StatusJournalErrorLocked Status = C.TPDF_STATUS_JOURNAL_ERROR_LOCKED
+	// StatusJournalErrorNotAJournal: `JournalError::NotAJournal`: It is no journal.
+	StatusJournalErrorNotAJournal Status = C.TPDF_STATUS_JOURNAL_ERROR_NOT_A_JOURNAL
+	// StatusJournalErrorVersion: `JournalError::Version`: It is one of another version, this one.
+	StatusJournalErrorVersion Status = C.TPDF_STATUS_JOURNAL_ERROR_VERSION
+	// StatusJournalErrorDamaged: `JournalError::Damaged`: It is not whole, or not as it was written.
+	StatusJournalErrorDamaged Status = C.TPDF_STATUS_JOURNAL_ERROR_DAMAGED
+	// StatusJournalErrorTooLarge: `JournalError::TooLarge`: It holds more than is read of one: an object larger than one of a document may be,
+	// or more objects than `limits::MAX_JOURNAL_STRUCTURE` lets it come to.
+	StatusJournalErrorTooLarge Status = C.TPDF_STATUS_JOURNAL_ERROR_TOO_LARGE
+	// StatusJournalErrorSourceUnavailable: `JournalError::SourceUnavailable`: The bytes of the document, which is streamed, cannot all be had from its source.
+	StatusJournalErrorSourceUnavailable Status = C.TPDF_STATUS_JOURNAL_ERROR_SOURCE_UNAVAILABLE
+	// StatusMergeRefusal: `MergeRefusal`: Which document was not put in, and why. None was.
+	StatusMergeRefusal Status = C.TPDF_STATUS_MERGE_REFUSAL
+	// StatusRepairErrorLocked: `RepairError::Locked`: It is encrypted and no password has opened it: what its object streams hold
+	// cannot be found.
+	StatusRepairErrorLocked Status = C.TPDF_STATUS_REPAIR_ERROR_LOCKED
+	// StatusRepairErrorNoObjects: `RepairError::NoObjects`: Not one object is found in it.
+	StatusRepairErrorNoObjects Status = C.TPDF_STATUS_REPAIR_ERROR_NO_OBJECTS
+	// StatusRepairErrorSourceUnavailable: `RepairError::SourceUnavailable`: The bytes of a streamed document cannot all be fetched.
+	StatusRepairErrorSourceUnavailable Status = C.TPDF_STATUS_REPAIR_ERROR_SOURCE_UNAVAILABLE
+	// StatusSampleRefusalNotAnImage: `SampleRefusal::NotAnImage`: The reference reaches no stream of `/Subtype /Image`.
+	StatusSampleRefusalNotAnImage Status = C.TPDF_STATUS_SAMPLE_REFUSAL_NOT_AN_IMAGE
+	// StatusSampleRefusalGeometry: `SampleRefusal::Geometry`: The dictionary states no positive 32-bit `/Width` and `/Height`, none
+	// of the five depths 8.9.5.1 allows for an image no codec coded, or a
+	// side past the 65 536 a fax and a JBIG2 image are read to; or, for a
+	// page's thumbnail, more pixels than a page is rendered in.
+	StatusSampleRefusalGeometry Status = C.TPDF_STATUS_SAMPLE_REFUSAL_GEOMETRY
+	// StatusSampleRefusalExternal: `SampleRefusal::External`: The stream's bytes are in another file (7.3.8.2), which a save takes in
+	// where it is asked to (`crate::write::SaveOptions::external`).
+	StatusSampleRefusalExternal Status = C.TPDF_STATUS_SAMPLE_REFUSAL_EXTERNAL
+	// StatusSampleRefusalFilter: `SampleRefusal::Filter`: The stream goes through a filter that gives no samples here: `Crypt`,
+	// a name this build does not know, an image codec another filter
+	// follows, or one past the most that are read of a stream's.
+	StatusSampleRefusalFilter Status = C.TPDF_STATUS_SAMPLE_REFUSAL_FILTER
+	// StatusSampleRefusalCodec: `SampleRefusal::Codec`: The image codec's own decoder refused the stream.
+	StatusSampleRefusalCodec Status = C.TPDF_STATUS_SAMPLE_REFUSAL_CODEC
+	// StatusSampleRefusalSamples: `SampleRefusal::Samples`: The filters failed, or gave fewer samples than the geometry asks for.
+	StatusSampleRefusalSamples Status = C.TPDF_STATUS_SAMPLE_REFUSAL_SAMPLES
+	// StatusSampleRefusalColorSpace: `SampleRefusal::ColorSpace`: No colour space the samples can be read in: a `/ColorSpace` whose
+	// components cannot be counted, or none at all where the samples do not
+	// say what they are.
+	StatusSampleRefusalColorSpace Status = C.TPDF_STATUS_SAMPLE_REFUSAL_COLOR_SPACE
+	// StatusSampleRefusalComponents: `SampleRefusal::Components`: The `/ColorSpace` has another number of components than the codec's
+	// samples.
+	StatusSampleRefusalComponents Status = C.TPDF_STATUS_SAMPLE_REFUSAL_COMPONENTS
+	// StatusSampleRefusalStencil: `SampleRefusal::Stencil`: A stencil mask (8.9.6.2) stored as a JPEG, which has no one bit a
+	// pixel, or as a JPEG 2000 image, which is read for its colour alone.
+	StatusSampleRefusalStencil Status = C.TPDF_STATUS_SAMPLE_REFUSAL_STENCIL
+	// StatusSampleRefusalCodestreamColour: `SampleRefusal::CodestreamColour`: A JPEG 2000 image with no `/ColorSpace` over it, whose own colour
+	// specification (7.4.9) is one no device space is.
+	StatusSampleRefusalCodestreamColour Status = C.TPDF_STATUS_SAMPLE_REFUSAL_CODESTREAM_COLOUR
+	// StatusSourceMissError: `SourceMiss`: A range a source could not supply.
+	StatusSourceMissError Status = C.TPDF_STATUS_SOURCE_MISS_ERROR
+	// StatusSpawnErrorNoSuchTemplate: `SpawnError::NoSuchTemplate`: The document has no template of this name.
+	StatusSpawnErrorNoSuchTemplate Status = C.TPDF_STATUS_SPAWN_ERROR_NO_SUCH_TEMPLATE
+	// StatusSpawnErrorPastTheEnd: `SpawnError::PastTheEnd`: The page would stand past the end of the document.
+	StatusSpawnErrorPastTheEnd Status = C.TPDF_STATUS_SPAWN_ERROR_PAST_THE_END
+	// StatusSpawnErrorNameTaken: `SpawnError::NameTaken`: The page's fields would be under one that is a field to fill in, which can have
+	// none under it (12.7.3.2).
+	StatusSpawnErrorNameTaken Status = C.TPDF_STATUS_SPAWN_ERROR_NAME_TAKEN
+	// StatusAnnotateErrorNoPage: `annotate::AnnotateError::NoPage`: The document has no such page.
+	StatusAnnotateErrorNoPage Status = C.TPDF_STATUS_ANNOTATE_ERROR_NO_PAGE
+	// StatusAnnotateErrorNoAnnotation: `annotate::AnnotateError::NoAnnotation`: What is to be changed is no annotation: a reference to nothing, or to something
+	// without a `/Subtype`, which 12.5.2 requires of one.
+	StatusAnnotateErrorNoAnnotation Status = C.TPDF_STATUS_ANNOTATE_ERROR_NO_ANNOTATION
+	// StatusAnnotateErrorIncomplete: `annotate::AnnotateError::Incomplete`: What was given was itself read incompletely (`Annotation::incomplete`), so
+	// writing it would leave out what the reader did.
+	StatusAnnotateErrorIncomplete Status = C.TPDF_STATUS_ANNOTATE_ERROR_INCOMPLETE
+	// StatusAnnotateErrorPayload: `annotate::AnnotateError::Payload`: `Annotation::payload` is not that of `Annotation::kind`: the entries of
+	// another subtype.
+	StatusAnnotateErrorPayload Status = C.TPDF_STATUS_ANNOTATE_ERROR_PAYLOAD
+	// StatusAnnotateErrorInvalid: `annotate::AnnotateError::Invalid`: An entry's value is one its table does not allow.
+	StatusAnnotateErrorInvalid Status = C.TPDF_STATUS_ANNOTATE_ERROR_INVALID
+	// StatusBookmarksImportError: `bookmarks::ImportError`: Why a text is no outline (`import`).
+	StatusBookmarksImportError Status = C.TPDF_STATUS_BOOKMARKS_IMPORT_ERROR
+	// StatusGeoErrorNoMap: `geo::GeoError::NoMap`: The viewport has no map: no measure, or one of another kind.
+	StatusGeoErrorNoMap Status = C.TPDF_STATUS_GEO_ERROR_NO_MAP
+	// StatusGeoErrorScene: `geo::GeoError::Scene`: The map is a scene's, whose positions are points of its own space.
+	StatusGeoErrorScene Status = C.TPDF_STATUS_GEO_ERROR_SCENE
+	// StatusGeoErrorNoArea: `geo::GeoError::NoArea`: The box has no area, or a corner that is not finite.
+	StatusGeoErrorNoArea Status = C.TPDF_STATUS_GEO_ERROR_NO_AREA
+	// StatusGeoErrorUnregistered: `geo::GeoError::Unregistered`: The places the map states do not say where it lies: fewer than three
+	// positions have one, or those that have are all on one line, or the
+	// map's own projection does not hold them.
+	StatusGeoErrorUnregistered Status = C.TPDF_STATUS_GEO_ERROR_UNREGISTERED
+	// StatusGeoErrorNoSystem: `geo::GeoError::NoSystem`: The map does not say which coordinate system it is in.
+	StatusGeoErrorNoSystem Status = C.TPDF_STATUS_GEO_ERROR_NO_SYSTEM
+	// StatusGeoErrorCode: `geo::GeoError::Code`: The map states its coordinate system by this code of the EPSG registry
+	// alone, and no copy of the registry is carried.
+	StatusGeoErrorCode Status = C.TPDF_STATUS_GEO_ERROR_CODE
+	// StatusGeoErrorDefinition: `geo::GeoError::Definition`: The text that defines the map's coordinate system is not understood:
+	// what stopped it, in words.
+	StatusGeoErrorDefinition Status = C.TPDF_STATUS_GEO_ERROR_DEFINITION
+	// StatusGeoErrorGeographic: `geo::GeoError::Geographic`: The map is in a geographic system, which has no eastings and northings.
+	StatusGeoErrorGeographic Status = C.TPDF_STATUS_GEO_ERROR_GEOGRAPHIC
+	// StatusGeoErrorOffTheMap: `geo::GeoError::OffTheMap`: The point shows no place, or the place is shown at no point: it is past
+	// a pole, or where the map's projection holds nothing.
+	StatusGeoErrorOffTheMap Status = C.TPDF_STATUS_GEO_ERROR_OFF_THE_MAP
+	// StatusGeoErrorNoTransformation: `geo::GeoError::NoTransformation`: The definition does not say how its datum lies about WGS 84.
+	StatusGeoErrorNoTransformation Status = C.TPDF_STATUS_GEO_ERROR_NO_TRANSFORMATION
+	// StatusGeometryErrorNoPage: `geometry::GeometryError::NoPage`: A page was named that the document does not have.
+	StatusGeometryErrorNoPage Status = C.TPDF_STATUS_GEOMETRY_ERROR_NO_PAGE
+	// StatusGeometryErrorSetting: `geometry::GeometryError::Setting`: A setting, which this names, is no number, or not one a page can be
+	// changed by.
+	StatusGeometryErrorSetting Status = C.TPDF_STATUS_GEOMETRY_ERROR_SETTING
+	// StatusGeometryErrorNoRoom: `geometry::GeometryError::NoRoom`: The box would have no room on a page, or nothing would be left of one.
+	StatusGeometryErrorNoRoom Status = C.TPDF_STATUS_GEOMETRY_ERROR_NO_ROOM
+	// StatusGeometryErrorUnreadable: `geometry::GeometryError::Unreadable`: The document as the editor has it could not be read.
+	StatusGeometryErrorUnreadable Status = C.TPDF_STATUS_GEOMETRY_ERROR_UNREADABLE
+	// StatusGeometryErrorPage: `geometry::GeometryError::Page`: What a page is could not be written.
+	StatusGeometryErrorPage Status = C.TPDF_STATUS_GEOMETRY_ERROR_PAGE
+	// StatusImposeErrorNoPage: `impose::ImposeError::NoPage`: The document has no page at a place that was given.
+	StatusImposeErrorNoPage Status = C.TPDF_STATUS_IMPOSE_ERROR_NO_PAGE
+	// StatusImposeErrorEmpty: `impose::ImposeError::Empty`: A page shows nothing: its crop box has no area.
+	StatusImposeErrorEmpty Status = C.TPDF_STATUS_IMPOSE_ERROR_EMPTY
+	// StatusImposeErrorSetting: `impose::ImposeError::Setting`: A setting, which this names, is no number, or not one a sheet can be
+	// laid out or drawn with.
+	StatusImposeErrorSetting Status = C.TPDF_STATUS_IMPOSE_ERROR_SETTING
+	// StatusImposeErrorNoRoom: `impose::ImposeError::NoRoom`: What stays blank of a sheet leaves no room for a page.
+	StatusImposeErrorNoRoom Status = C.TPDF_STATUS_IMPOSE_ERROR_NO_ROOM
+	// StatusImposeErrorTooMany: `impose::ImposeError::TooMany`: There would be more sheets than a document can have pages.
+	StatusImposeErrorTooMany Status = C.TPDF_STATUS_IMPOSE_ERROR_TOO_MANY
+	// StatusImposeErrorNoSheets: `impose::ImposeError::NoSheets`: There are no sheets to draw.
+	StatusImposeErrorNoSheets Status = C.TPDF_STATUS_IMPOSE_ERROR_NO_SHEETS
+	// StatusImposeErrorUnreadable: `impose::ImposeError::Unreadable`: The new document could not be read, or something of the pages has not arrived
+	// (`OpenError::SourceUnavailable`).
+	StatusImposeErrorUnreadable Status = C.TPDF_STATUS_IMPOSE_ERROR_UNREADABLE
+	// StatusCaptionErrorNotADimension: `measure::CaptionError::NotADimension`: The annotation is no dimension (`Annotation::is_dimension`).
+	StatusCaptionErrorNotADimension Status = C.TPDF_STATUS_CAPTION_ERROR_NOT_A_DIMENSION
+	// StatusCaptionErrorUnmeasured: `measure::CaptionError::Unmeasured`: Nothing says what it measures.
+	StatusCaptionErrorUnmeasured Status = C.TPDF_STATUS_CAPTION_ERROR_UNMEASURED
+	// StatusCaptionErrorAnnotate: `measure::CaptionError::Annotate`: The annotation cannot be written with it.
+	StatusCaptionErrorAnnotate Status = C.TPDF_STATUS_CAPTION_ERROR_ANNOTATE
+	// StatusMeasureErrorNoPage: `measure::MeasureError::NoPage`: The document has no such page.
+	StatusMeasureErrorNoPage Status = C.TPDF_STATUS_MEASURE_ERROR_NO_PAGE
+	// StatusMeasureErrorNoViewport: `measure::MeasureError::NoViewport`: `Page::viewports` lists no viewport at that place.
+	StatusMeasureErrorNoViewport Status = C.TPDF_STATUS_MEASURE_ERROR_NO_VIEWPORT
+	// StatusMeasureErrorNoObject: `measure::MeasureError::NoObject`: The reference names neither a dictionary nor a stream, or a stream
+	// whose data cannot be read.
+	StatusMeasureErrorNoObject Status = C.TPDF_STATUS_MEASURE_ERROR_NO_OBJECT
+	// StatusMeasureErrorIncomplete: `measure::MeasureError::Incomplete`: What was given was itself read incompletely (`Viewport::incomplete`,
+	// `Measured::incomplete`), so writing it would take away what the
+	// reader left out. A caller that means to does so by clearing the flag.
+	StatusMeasureErrorIncomplete Status = C.TPDF_STATUS_MEASURE_ERROR_INCOMPLETE
+	// StatusMeasureErrorInvalid: `measure::MeasureError::Invalid`: An entry's value is one its table does not allow.
+	StatusMeasureErrorInvalid Status = C.TPDF_STATUS_MEASURE_ERROR_INVALID
+	// StatusUnmeasuredNoMeasure: `measure::Unmeasured::NoMeasure`: Nothing says what a length there stands for: no viewport holds the first point,
+	// or the one that does has no measure.
+	StatusUnmeasuredNoMeasure Status = C.TPDF_STATUS_UNMEASURED_NO_MEASURE
+	// StatusUnmeasuredNotAScaleDrawing: `measure::Unmeasured::NotAScaleDrawing`: The measure is not a scale drawing's but of this `/Subtype`: `GEO` for a map.
+	StatusUnmeasuredNotAScaleDrawing Status = C.TPDF_STATUS_UNMEASURED_NOT_A_SCALE_DRAWING
+	// StatusUnmeasuredNoFormats: `measure::Unmeasured::NoFormats`: The measure has no number formats at this entry of Table 262, `D` for a
+	// distance, or has something there that converts nothing.
+	StatusUnmeasuredNoFormats Status = C.TPDF_STATUS_UNMEASURED_NO_FORMATS
+	// StatusUnmeasuredAxesDiffer: `measure::Unmeasured::AxesDiffer`: The measure's axes have factors of their own and no `/CYX`, so nothing says what
+	// a length along one is in the other's unit: time against temperature, say.
+	StatusUnmeasuredAxesDiffer Status = C.TPDF_STATUS_UNMEASURED_AXES_DIFFER
+	// StatusUnmeasuredNothingThere: `measure::Unmeasured::NothingThere`: There is nothing of the kind to measure: an annotation of another subtype than
+	// `Line`, `PolyLine`, `Polygon`, `Square` and `Circle`, or one of those without its
+	// points; the area of a line; too few points.
+	StatusUnmeasuredNothingThere Status = C.TPDF_STATUS_UNMEASURED_NOTHING_THERE
+	// StatusUnmeasuredNoNumber: `measure::Unmeasured::NoNumber`: It is no number: the slope of a line along `y`, or more than a number can say.
+	StatusUnmeasuredNoNumber Status = C.TPDF_STATUS_UNMEASURED_NO_NUMBER
+	// StatusUnmeasuredTooLong: `measure::Unmeasured::TooLong`: What would write it is longer than any text of a measurement.
+	StatusUnmeasuredTooLong Status = C.TPDF_STATUS_UNMEASURED_TOO_LONG
+	// StatusUnmeasuredIncomplete: `measure::Unmeasured::Incomplete`: The measure, or what is measured, was read incompletely
+	// (`Viewport::incomplete`, `Annotation::incomplete`).
+	StatusUnmeasuredIncomplete Status = C.TPDF_STATUS_UNMEASURED_INCOMPLETE
+	// StatusOverlayErrorPages: `overlay::OverlayError::Pages`: A list of the `PageMap` says no pages its document has.
+	StatusOverlayErrorPages Status = C.TPDF_STATUS_OVERLAY_ERROR_PAGES
+	// StatusOverlayErrorSetting: `overlay::OverlayError::Setting`: A setting is no number a page can be laid with, or outside what it may
+	// be: which one.
+	StatusOverlayErrorSetting Status = C.TPDF_STATUS_OVERLAY_ERROR_SETTING
+	// StatusOverlayErrorRefused: `overlay::OverlayError::Refused`: The document claims to be PDF/A, and what was to be laid on it is not
+	// allowed in one: each reason.
+	StatusOverlayErrorRefused Status = C.TPDF_STATUS_OVERLAY_ERROR_REFUSED
+	// StatusOverlayErrorUnreadable: `overlay::OverlayError::Unreadable`: The document as the editor has it could not be read, or something of either that a
+	// page is laid with has not arrived (`OpenError::SourceUnavailable`).
+	StatusOverlayErrorUnreadable Status = C.TPDF_STATUS_OVERLAY_ERROR_UNREADABLE
+	// StatusOverlayErrorPage: `overlay::OverlayError::Page`: A page could not be drawn on, or one that was to be laid not be read.
+	StatusOverlayErrorPage Status = C.TPDF_STATUS_OVERLAY_ERROR_PAGE
+	// StatusEditErrorOtherDocument: `page_objects::EditError::OtherDocument`: The page was read from an editor of another document.
+	StatusEditErrorOtherDocument Status = C.TPDF_STATUS_EDIT_ERROR_OTHER_DOCUMENT
+	// StatusEditErrorPageGone: `page_objects::EditError::PageGone`: The editor no longer has the page.
+	StatusEditErrorPageGone Status = C.TPDF_STATUS_EDIT_ERROR_PAGE_GONE
+	// StatusEditErrorStale: `page_objects::EditError::Stale`: The page's content has changed since it was read, or that of a form it or
+	// what is to be drawn on it draws: read it again.
+	StatusEditErrorStale Status = C.TPDF_STATUS_EDIT_ERROR_STALE
+	// StatusEditErrorTooLarge: `page_objects::EditError::TooLarge`: The edits would write more into one stream than the 64 MiB one splice
+	// may (`tinker_pdf_content::splice::MAX_REPLACED_BYTES`), or as much into
+	// copies of forms, one for each thing the placements of a form come to but
+	// the first: a list for each few of them writes less at once.
+	StatusEditErrorTooLarge Status = C.TPDF_STATUS_EDIT_ERROR_TOO_LARGE
+	// StatusEditErrorNoSuchObject: `page_objects::EditError::NoSuchObject`: The page draws no such object.
+	StatusEditErrorNoSuchObject Status = C.TPDF_STATUS_EDIT_ERROR_NO_SUCH_OBJECT
+	// StatusEditErrorNoSuchParagraph: `page_objects::EditError::NoSuchParagraph`: The page has no such paragraph.
+	StatusEditErrorNoSuchParagraph Status = C.TPDF_STATUS_EDIT_ERROR_NO_SUCH_PARAGRAPH
+	// StatusEditErrorNotOneParagraph: `page_objects::EditError::NotOneParagraph`: A text is to name the one paragraph of the page that holds it
+	// (`WhichParagraph::Holding`), and none does or more than one.
+	StatusEditErrorNotOneParagraph Status = C.TPDF_STATUS_EDIT_ERROR_NOT_ONE_PARAGRAPH
+	// StatusEditErrorOverflow: `page_objects::EditError::Overflow`: There is no room for the text in the paragraph's own box, nor in the area given
+	// for more of it (`ParagraphEdit::area`).
+	StatusEditErrorOverflow Status = C.TPDF_STATUS_EDIT_ERROR_OVERFLOW
+	// StatusEditErrorRemoved: `page_objects::EditError::Removed`: An edit names an object an edit before it in the list removed, or one
+	// drawn by a form that was.
+	StatusEditErrorRemoved Status = C.TPDF_STATUS_EDIT_ERROR_REMOVED
+	// StatusEditErrorAnotherStream: `page_objects::EditError::AnotherStream`: An object is to be moved to a place in another stream than it is drawn by,
+	// out of its form or into one: a copy drawn there and the object removed do
+	// that.
+	StatusEditErrorAnotherStream Status = C.TPDF_STATUS_EDIT_ERROR_ANOTHER_STREAM
+	// StatusEditErrorEntangled: `page_objects::EditError::Entangled`: The object cannot be taken apart from what is drawn around it, its
+	// content written as 8.2 does not admit: another object's operators stand
+	// inside its path, or what follows takes from it the point its own path
+	// begins at, or a clip it left waiting. Of a form, what is drawn inside it
+	// cannot be changed there: it is drawn inside a path, or it or a form it is
+	// drawn with draws itself again (8.10.1), which a copy would not.
+	StatusEditErrorEntangled Status = C.TPDF_STATUS_EDIT_ERROR_ENTANGLED
+	// StatusEditErrorClippingText: `page_objects::EditError::ClippingText`: The run cannot be drawn so but in a text object of its own, and the one
+	// it stands in clips by all its outlines together (9.3.6), so that ending
+	// it for the run would clip what follows by less.
+	StatusEditErrorClippingText Status = C.TPDF_STATUS_EDIT_ERROR_CLIPPING_TEXT
+	// StatusEditErrorSplitsSequence: `page_objects::EditError::SplitsSequence`: The run cannot be drawn so but in a text object of its own, and it stands
+	// in a marked-content sequence opened inside the one it is in, which 14.6.1
+	// has end before the text object does.
+	StatusEditErrorSplitsSequence Status = C.TPDF_STATUS_EDIT_ERROR_SPLITS_SEQUENCE
+	// StatusEditErrorSingular: `page_objects::EditError::Singular`: The object is drawn under a matrix that cannot be undone, or is asked to
+	// be drawn under one that draws nothing.
+	StatusEditErrorSingular Status = C.TPDF_STATUS_EDIT_ERROR_SINGULAR
+	// StatusEditErrorNotText: `page_objects::EditError::NotText`: The object shows no text, which an edit of a run's text or font asks it
+	// to.
+	StatusEditErrorNotText Status = C.TPDF_STATUS_EDIT_ERROR_NOT_TEXT
+	// StatusEditErrorNoCode: `page_objects::EditError::NoCode`: The font has no code that stands for a character of the text.
+	StatusEditErrorNoCode Status = C.TPDF_STATUS_EDIT_ERROR_NO_CODE
+	// StatusEditErrorNoGlyph: `page_objects::EditError::NoGlyph`: The font's own program has no glyph for a character of the text: its
+	// face never had one, or a subset left it out.
+	StatusEditErrorNoGlyph Status = C.TPDF_STATUS_EDIT_ERROR_NO_GLYPH
+	// StatusEditErrorNoText: `page_objects::EditError::NoText`: The run shows a glyph nothing says the text of, so that what it says
+	// cannot be shown in another font.
+	StatusEditErrorNoText Status = C.TPDF_STATUS_EDIT_ERROR_NO_TEXT
+	// StatusEditErrorPartlyRead: `page_objects::EditError::PartlyRead`: The run is written with more operands than the interpreter reads of one
+	// operator, so that all it shows is not known to show again.
+	StatusEditErrorPartlyRead Status = C.TPDF_STATUS_EDIT_ERROR_PARTLY_READ
+	// StatusEditErrorBadNumber: `page_objects::EditError::BadNumber`: A number asked for is not one its operator admits: one that is not
+	// finite, or a dash below zero or of nothing but zeros.
+	StatusEditErrorBadNumber Status = C.TPDF_STATUS_EDIT_ERROR_BAD_NUMBER
+	// StatusEditErrorBadColor: `page_objects::EditError::BadColor`: A colour asked for gives its space another number of components than the
+	// space has.
+	StatusEditErrorBadColor Status = C.TPDF_STATUS_EDIT_ERROR_BAD_COLOR
+	// StatusEditErrorNoSuchResource: `page_objects::EditError::NoSuchResource`: An edit names a resource the object's stream does not have.
+	StatusEditErrorNoSuchResource Status = C.TPDF_STATUS_EDIT_ERROR_NO_SUCH_RESOURCE
+	// StatusEditErrorNoSuchLayer: `page_objects::EditError::NoSuchLayer`: What an object is to be put in is no layer of the document: neither a group that it lists
+	// as one nor what several of them decide about (8.11.2).
+	StatusEditErrorNoSuchLayer Status = C.TPDF_STATUS_EDIT_ERROR_NO_SUCH_LAYER
+	// StatusEditErrorTooDeep: `page_objects::EditError::TooDeep`: The object is drawn where as many graphics states are saved as the
+	// interpreter holds, 64, so that no `q` can be opened round it; or what is to
+	// be drawn there draws forms one inside another past the depth it goes to
+	// (`tinker_pdf_content::MAX_FORM_DEPTH`).
+	StatusEditErrorTooDeep Status = C.TPDF_STATUS_EDIT_ERROR_TOO_DEEP
+	// StatusEditErrorClipped: `page_objects::EditError::Clipped`: The place is under a clip that what is to be drawn there is not, and no
+	// operator draws outside it (8.5.4): one that is no shape of three or four
+	// straight sides holding the page, or all that the object paints.
+	StatusEditErrorClipped Status = C.TPDF_STATUS_EDIT_ERROR_CLIPPED
+	// StatusEditErrorCutByClip: `page_objects::EditError::CutByClip`: What the run shows of a paragraph is to stand where a clip the run is drawn
+	// under would cut it, and no operator draws outside of one (8.5.4).
+	StatusEditErrorCutByClip Status = C.TPDF_STATUS_EDIT_ERROR_CUT_BY_CLIP
+	// StatusEditErrorHidden: `page_objects::EditError::Hidden`: The place is inside a hidden layer (8.11) that what is to be drawn there
+	// is not in, and would never show.
+	StatusEditErrorHidden Status = C.TPDF_STATUS_EDIT_ERROR_HIDDEN
+	// StatusEditErrorSharedSequence: `page_objects::EditError::SharedSequence`: The object shares a marked-content sequence with others that do not go
+	// with it, and the sequence says which one it is or what it all stands for
+	// — an `/MCID` (14.7.4.2), an `/ActualText`, an `/Alt` or an `/E` — so that
+	// it can be neither written twice nor parted.
+	StatusEditErrorSharedSequence Status = C.TPDF_STATUS_EDIT_ERROR_SHARED_SEQUENCE
+	// StatusEditErrorNotWhole: `page_objects::EditError::NotWhole`: The operators to be drawn do not read as whole objects: an operator
+	// stands where 8.2 does not admit it or has other operands than Annex A
+	// gives it, something is opened and not closed, or closed and not opened,
+	// or nothing is drawn.
+	StatusEditErrorNotWhole Status = C.TPDF_STATUS_EDIT_ERROR_NOT_WHOLE
+	// StatusEditErrorTiedToPlace: `page_objects::EditError::TiedToPlace`: The object was drawn by something the place does not have and no operator
+	// gives it there.
+	StatusEditErrorTiedToPlace Status = C.TPDF_STATUS_EDIT_ERROR_TIED_TO_PLACE
+	// StatusReadErrorNoSuchPage: `page_objects::ReadError::NoSuchPage`: The document has no such page.
+	StatusReadErrorNoSuchPage Status = C.TPDF_STATUS_READ_ERROR_NO_SUCH_PAGE
+	// StatusReadErrorUnreadable: `page_objects::ReadError::Unreadable`: The editor's document could not be read back with its edits.
+	StatusReadErrorUnreadable Status = C.TPDF_STATUS_READ_ERROR_UNREADABLE
+	// StatusPageRangeError: `page_ranges::PageRangeError`: Why a list of pages could not be read, or is not one for a document.
+	StatusPageRangeError Status = C.TPDF_STATUS_PAGE_RANGE_ERROR
+	// StatusUnevenSides: `page_ranges::UnevenSides`: Sides that are not the two of one stack: there is neither a back to every
+	// front nor one to every front but the last.
+	StatusUnevenSides Status = C.TPDF_STATUS_UNEVEN_SIDES
+	// StatusPortfolioErrorNoCatalog: `portfolio::PortfolioError::NoCatalog`: The trailer has no `/Root` naming a catalog.
+	StatusPortfolioErrorNoCatalog Status = C.TPDF_STATUS_PORTFOLIO_ERROR_NO_CATALOG
+	// StatusPortfolioErrorFile: `portfolio::PortfolioError::File`: The file that is asked for is not one of the document's, or its files cannot be
+	// written anew.
+	StatusPortfolioErrorFile Status = C.TPDF_STATUS_PORTFOLIO_ERROR_FILE
+	// StatusPortfolioErrorFieldKey: `portfolio::PortfolioError::FieldKey`: A field has no key, or one that another has or that the document needs for itself
+	// (`Type`).
+	StatusPortfolioErrorFieldKey Status = C.TPDF_STATUS_PORTFOLIO_ERROR_FIELD_KEY
+	// StatusPortfolioErrorNoSuchField: `portfolio::PortfolioError::NoSuchField`: What is sorted by, or listed of a file or a folder, is under a field that the
+	// portfolio does not have.
+	StatusPortfolioErrorNoSuchField Status = C.TPDF_STATUS_PORTFOLIO_ERROR_NO_SUCH_FIELD
+	// StatusPortfolioErrorWrongKind: `portfolio::PortfolioError::WrongKind`: What is listed under the field of this key is not of its kind: a text, a date or a
+	// finite number where it lists that, and nothing where it lists what is known of the
+	// file itself.
+	StatusPortfolioErrorWrongKind Status = C.TPDF_STATUS_PORTFOLIO_ERROR_WRONG_KIND
+	// StatusPortfolioErrorNoNavigator: `portfolio::PortfolioError::NoNavigator`: The files are to be shown by a navigator of the document's own, and it has none.
+	StatusPortfolioErrorNoNavigator Status = C.TPDF_STATUS_PORTFOLIO_ERROR_NO_NAVIGATOR
+	// StatusPortfolioErrorNoSuchFolder: `portfolio::PortfolioError::NoSuchFolder`: No folder has this number.
+	StatusPortfolioErrorNoSuchFolder Status = C.TPDF_STATUS_PORTFOLIO_ERROR_NO_SUCH_FOLDER
+	// StatusPortfolioErrorFolderNumber: `portfolio::PortfolioError::FolderNumber`: Two folders have this number.
+	StatusPortfolioErrorFolderNumber Status = C.TPDF_STATUS_PORTFOLIO_ERROR_FOLDER_NUMBER
+	// StatusPortfolioErrorFolderName: `portfolio::PortfolioError::FolderName`: A folder's name is none that a file can have: nothing, more than 255 characters, a
+	// control character or one of `/ \ : * ? " < > |` in it, or a full stop at its end.
+	StatusPortfolioErrorFolderName Status = C.TPDF_STATUS_PORTFOLIO_ERROR_FOLDER_NAME
+	// StatusPortfolioErrorFolderTwice: `portfolio::PortfolioError::FolderTwice`: Two folders that are in one folder have this name, whether its letters are capitals
+	// or not.
+	StatusPortfolioErrorFolderTwice Status = C.TPDF_STATUS_PORTFOLIO_ERROR_FOLDER_TWICE
+	// StatusPortfolioErrorFolderInUse: `portfolio::PortfolioError::FolderInUse`: The folder of this number is not among those the portfolio is to have, and this file
+	// is in it.
+	StatusPortfolioErrorFolderInUse Status = C.TPDF_STATUS_PORTFOLIO_ERROR_FOLDER_IN_USE
+	// StatusPortfolioErrorTooManyFolders: `portfolio::PortfolioError::TooManyFolders`: More folders than are read of a document, or one that is further down than is read.
+	StatusPortfolioErrorTooManyFolders Status = C.TPDF_STATUS_PORTFOLIO_ERROR_TOO_MANY_FOLDERS
+	// StatusPortfolioErrorDate: `portfolio::PortfolioError::Date`: A date with a part out of range (7.9.4).
+	StatusPortfolioErrorDate Status = C.TPDF_STATUS_PORTFOLIO_ERROR_DATE
+	// StatusSplitErrorSetting: `split::SplitError::Setting`: No document can be split by the setting named.
+	StatusSplitErrorSetting Status = C.TPDF_STATUS_SPLIT_ERROR_SETTING
+	// StatusSplitErrorNoItems: `split::SplitError::NoItems`: The document has no outline, or none of its items goes to a page.
+	StatusSplitErrorNoItems Status = C.TPDF_STATUS_SPLIT_ERROR_NO_ITEMS
+	// StatusSplitErrorEmpty: `split::SplitError::Empty`: The piece has no pages.
+	StatusSplitErrorEmpty Status = C.TPDF_STATUS_SPLIT_ERROR_EMPTY
+	// StatusSplitErrorNoPage: `split::SplitError::NoPage`: The document has no such page.
+	StatusSplitErrorNoPage Status = C.TPDF_STATUS_SPLIT_ERROR_NO_PAGE
+	// StatusArtworkErrorNoStream: `three_d::ArtworkError::NoStream`: The annotation names no stream.
+	StatusArtworkErrorNoStream Status = C.TPDF_STATUS_ARTWORK_ERROR_NO_STREAM
+	// StatusArtworkErrorUnreadable: `three_d::ArtworkError::Unreadable`: The stream's data cannot be read.
+	StatusArtworkErrorUnreadable Status = C.TPDF_STATUS_ARTWORK_ERROR_UNREADABLE
+	// StatusArtworkErrorFormat: `three_d::ArtworkError::Format`: It is in a format that is not read here.
+	StatusArtworkErrorFormat Status = C.TPDF_STATUS_ARTWORK_ERROR_FORMAT
+	// StatusArtworkErrorScene: `three_d::ArtworkError::Scene`: Its bytes are not what they should be.
+	StatusArtworkErrorScene Status = C.TPDF_STATUS_ARTWORK_ERROR_SCENE
+	// StatusRefusedCutOff: `three_d::scene::Refused::CutOff`: Its data breaks off.
+	StatusRefusedCutOff Status = C.TPDF_STATUS_REFUSED_CUT_OFF
+	// StatusRefusedBroken: `three_d::scene::Refused::Broken`: Its data contradicts itself or points outside its own lists.
+	StatusRefusedBroken Status = C.TPDF_STATUS_REFUSED_BROKEN
+	// StatusRefusedTooLarge: `three_d::scene::Refused::TooLarge`: It holds more than its `Budget` has left, which is
+	// `MAX_DECODED_BYTES` at the most.
+	StatusRefusedTooLarge Status = C.TPDF_STATUS_REFUSED_TOO_LARGE
+	// StatusRefusedTooLong: `three_d::scene::Refused::TooLong`: It takes more steps than its `Budget` has left, which
+	// is `MAX_DECODE_STEPS` at the most, or a
+	// picture more samples, which is
+	// `MAX_DRAWN_SAMPLES`.
+	StatusRefusedTooLong Status = C.TPDF_STATUS_REFUSED_TOO_LONG
+	// StatusRefusedElsewhere: `three_d::scene::Refused::Elsewhere`: It is in another file, which is not opened.
+	StatusRefusedElsewhere Status = C.TPDF_STATUS_REFUSED_ELSEWHERE
+	// StatusRefusedUndecoded: `three_d::scene::Refused::Undecoded`: It is in a format that nothing here decodes. See
+	// `Scene::with_decoder`.
+	StatusRefusedUndecoded Status = C.TPDF_STATUS_REFUSED_UNDECODED
+	// StatusSceneErrorNoHeader: `three_d::scene::SceneError::NoHeader`: They do not begin with the header of a U3D file (ECMA-363 9.4.1).
+	StatusSceneErrorNoHeader Status = C.TPDF_STATUS_SCENE_ERROR_NO_HEADER
+	// StatusThumbnailErrorNoSuchPage: `thumbnails::ThumbnailError::NoSuchPage`: A page was asked for that the document does not have.
+	StatusThumbnailErrorNoSuchPage Status = C.TPDF_STATUS_THUMBNAIL_ERROR_NO_SUCH_PAGE
+	// StatusThumbnailErrorUnreadable: `thumbnails::ThumbnailError::Unreadable`: The document as it is edited does not open.
+	StatusThumbnailErrorUnreadable Status = C.TPDF_STATUS_THUMBNAIL_ERROR_UNREADABLE
 )

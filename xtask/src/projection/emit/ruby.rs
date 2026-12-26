@@ -13,10 +13,46 @@ const DIR: &str = "bindings/ruby/lib/tinker_pdf/projected";
 
 /// Words Ruby keeps for itself, and the names the generated code uses.
 const RESERVED: &[&str] = &[
-    "alias", "and", "begin", "break", "case", "class", "def", "defined", "do", "else", "elsif",
-    "end", "ensure", "false", "for", "if", "in", "module", "next", "nil", "not", "or", "redo",
-    "rescue", "retry", "return", "self", "super", "then", "true", "undef", "unless", "until",
-    "when", "while", "yield", "call", "out", "has",
+    "alias",
+    "and",
+    "begin",
+    "break",
+    "case",
+    "class",
+    "def",
+    "defined",
+    "do",
+    "else",
+    "elsif",
+    "end",
+    "ensure",
+    "false",
+    "for",
+    "if",
+    "in",
+    "module",
+    "next",
+    "nil",
+    "not",
+    "or",
+    "redo",
+    "rescue",
+    "retry",
+    "return",
+    "self",
+    "super",
+    "then",
+    "true",
+    "undef",
+    "unless",
+    "until",
+    "when",
+    "while",
+    "yield",
+    "call",
+    "out",
+    "out_length",
+    "has",
 ];
 
 /// Every file of the library the plan writes, by its path.
@@ -73,7 +109,32 @@ fn documented(fields: &[Field], out: &mut Out) {
     out.line("  #");
     for field in fields {
         let what = said(&field.doc).join(" ");
-        out.line(&format!("  # {}:: {what}", field.name));
+        out.line(&format!("  # {}:: {what}", self::field(&field.name)));
+    }
+}
+
+/// What every object of Ruby's has, which Ruby and the binding ask of one: a
+/// field of that name is `_value` after its own.
+const ASKED: &[&str] = &[
+    "class",
+    "dup",
+    "each",
+    "freeze",
+    "hash",
+    "inspect",
+    "members",
+    "object_id",
+    "send",
+    "to_a",
+    "to_s",
+];
+
+/// What a field is called.
+pub fn field(name: &str) -> String {
+    if ASKED.contains(&name) {
+        format!("{name}_value")
+    } else {
+        name.to_string()
     }
 }
 
@@ -81,7 +142,7 @@ fn documented(fields: &[Field], out: &mut Out) {
 fn made_of(fields: &[Field], plan: &Plan) -> String {
     let each = fields.iter().map(|field| {
         let is = letters(&field.is, plan);
-        format!("{}: '{is}'", field.name)
+        format!("{}: '{is}'", self::field(&field.name))
     });
     each.collect::<Vec<_>>().join(", ")
 }
@@ -406,12 +467,19 @@ fn method(before: &str, call: &Call, owner: Option<&Type>, plan: &Plan, out: &mu
         }
         handed.extend(hand(&own, &arg.name, &arg.is, plan));
     }
+    // A null byte may stand inside a text.
+    let with_length = || {
+        let outs = vec!["out".to_string(), "out_length".to_string()];
+        (outs, "|out, out_length| ".to_string())
+    };
     let (outs, block) = match &call.answer {
         Is::Nothing => (vec![], String::new()),
         Is::Option(inner) if is_number(inner, plan) => (
             vec!["has".to_string(), "out".to_string()],
             "|has, out| ".to_string(),
         ),
+        Is::Text => with_length(),
+        Is::Option(inner) if **inner == Is::Text => with_length(),
         _ => (vec!["out".to_string()], "|out| ".to_string()),
     };
     handed.extend(outs);

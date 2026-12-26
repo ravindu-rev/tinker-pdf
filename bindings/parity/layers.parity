@@ -1,0 +1,47 @@
+# Layers of a document that is built: one shown and one hidden, what the two
+# decide about together, and a page drawn in them.
+let builder = build()
+let one = builder.add_layer("One", true)!
+let two = builder.add_layer("Two", false)!
+let either = builder.add_layer_membership(LayerMembership::new(LayerPolicy::AnyOn, [one, two]))!
+let neither = builder.add_layer_membership(LayerMembership::when(LayerExpression::Not(LayerExpression::Or([LayerExpression::Layer(one), LayerExpression::Layer(two)]))))!
+show builder.add_layer_configuration(NewLayerConfiguration { name: "Print", creator: "a script", base: LayerBase::Off, on: [one], off: [], order: [LayerEntry::Label("Both", [LayerEntry::Layer(one, [LayerEntry::Layer(two, [])])])], radio_groups: [[one, two]], locked: [two] })
+show builder.set_layer_order([LayerEntry::Layer(two, []), LayerEntry::Layer(one, [])])
+show builder.set_radio_layers([[one, two]])
+show builder.lock_layer(one)
+show builder.add_named_destination(b"top", 0, DestKind::FitH { top: 90 })
+let page = begin(builder, 100, 100)
+let square = Path::new().rectangle(10, 10, 30, 30)
+show page.begin_optional(either)
+show page.draw(square, PathStyle::filled(Fill::of_color([1, 0, 0])))
+show page.begin_optional(neither)
+show page.draw(square, PathStyle::filled(Fill::of_color([0, 0, 1])))
+show page.end_optional()
+show page.end_optional()
+show page.end_optional()
+do push(builder, page)
+let made = finish(builder)
+show made
+
+# The same document's layers as an editor has them, and one more.
+let editor = edit(open(made))
+let group = editor.add_layer("Three", true, LayerUsage { print: false, element: PageElement::Logo, .. })
+show editor.is_layer(group)
+show editor.set_layer_visible(group, false)
+show editor.set_layer_visible_in(0, group, true)
+show editor.set_layer_locked(none, group, true)
+show editor.set_layer_order(none, [EditorLayerEntry::Label("All", [EditorLayerEntry::Layer(group, [])])])
+let other = editor.add_layer("Four", false, LayerUsage::default())
+show editor.set_radio_layers(none, [[group, other]])
+let kept = editor.add_layer_membership(EditorLayerMembership::when(EditorLayerExpression::Layer(group)))!
+show editor.add_layer_configuration(EditorLayerConfiguration { name: "Screen", creator: none, base: LayerBase::Unchanged, on: [], off: [group], order: none, radio_groups: none, locked: [] })
+show editor.choose_layer_configuration(1)
+show editor.remove_layer_configuration(0)
+let drawn = editor.allocate()
+do editor.put_stream(drawn, StreamData { dict: Dict::from_entries([(b"Type", Object::Name(b"XObject")), (b"Subtype", Object::Name(b"Form"))]), data: b"" })
+show editor.set_layer_of(drawn, kept)
+show editor.add_named_destination(b"whole", 0, DestKind::Fit)
+show editor.remove_layer(group)
+show DestKind::FitR { left: 0, bottom: 0, right: nan, top: 1 }.is_writable()
+show saved(editor)
+rest

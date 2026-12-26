@@ -115,7 +115,7 @@ final class NativeObjectEdits {
             Native.lazy("tpdf_object_path_parse", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_object_path_text =
-            Native.lazy("tpdf_object_path_text", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_object_path_text", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_object_path_trailer =
             Native.lazy("tpdf_object_path_trailer", Native.INT, Native.ADDRESS);

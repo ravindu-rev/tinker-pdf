@@ -544,8 +544,8 @@ pub use images::{
 /// Documents put into one, each whole: [`Merge`], which holds the editor of the
 /// document they are put into (`docs/design/merge.md`).
 pub use merge::{
-    Merge, MergeError, MergeOptions, MergeWarning, MergeWarningKind, Merged, NameKind, OutlineMode,
-    Renamed, Renaming,
+    merge_documents, Merge, MergeError, MergeOptions, MergeRefusal, MergeSource, MergeWarning,
+    MergeWarningKind, Merged, MergedDocuments, NameKind, OutlineMode, Renamed, Renaming,
 };
 /// Which member of the Netpbm family [`Bitmap::to_netpbm`] writes, and the
 /// sink that writes one as a page's bands arrive.
@@ -983,6 +983,10 @@ pub use tinker_pdf_cos::{Journal, JournalEntry, JournalError};
 /// its text; and what they refuse. A path starts at an [`EntryHolder`] and its
 /// steps are [`PathStep`]s, as a [`RemovedEntry`]'s are.
 pub use tinker_pdf_cos::{ObjectPath, ObjectPathError};
+/// An operation, and an edit of a document that may not all have arrived, that
+/// were begun and have not ended: [`DocumentEditor::begin_operation`] and
+/// [`DocumentEditor::begin_attempt`].
+pub use tinker_pdf_cos::{OpenAttempt, OpenOperation};
 /// The page templates of a document (12.7.7), as [`Document::page_templates`] lists them,
 /// and what [`DocumentEditor::spawn_page`] makes of one, or why it makes nothing.
 pub use tinker_pdf_cos::{PageTemplate, SpawnError, SpawnedPage};

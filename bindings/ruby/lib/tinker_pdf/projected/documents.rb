@@ -12,7 +12,7 @@ module TinkerPdf
     extern 'int tpdf_page_value(void *page, void **out)'
     extern 'int tpdf_permissions_default(void **out)'
     extern 'int tpdf_date_value_unix_seconds(void *date_value, int64_t *out)'
-    extern 'int tpdf_defect_kind_as_str(void *defect_kind, void **out)'
+    extern 'int tpdf_defect_kind_as_str(void *defect_kind, void **out, size_t *out_len)'
     extern 'int tpdf_defect_kind_tier(void *defect_kind, int *out)'
     extern 'int tpdf_document_auth_level(void *document, int *out)'
     extern 'int tpdf_document_page(void *document, uint32_t index, void **out)'
@@ -24,7 +24,7 @@ module TinkerPdf
     extern 'int tpdf_editor_set_info_value(void *editor, const uint8_t *key, size_t key_len, const char *value)'
     extern 'int tpdf_editor_validate_value(void *editor, const char *name, const char *value, void *policy, void **out)'
     extern 'int tpdf_event_verdict_is_accepted(void *event_verdict, int *out)'
-    extern 'int tpdf_event_verdict_text(void *event_verdict, void **out)'
+    extern 'int tpdf_event_verdict_text(void *event_verdict, void **out, size_t *out_len)'
     extern 'int tpdf_metadata_created(void *metadata, void **out)'
     extern 'int tpdf_metadata_modified(void *metadata, void **out)'
     extern 'int tpdf_outline_item_flatten(void *items, void **out)'
@@ -51,8 +51,8 @@ module TinkerPdf
     extern 'int tpdf_permissions_print(void *permissions, int *out)'
     extern 'int tpdf_permissions_print_high_res(void *permissions, int *out)'
     extern 'int tpdf_permissions_raw(void *permissions, int *out)'
-    extern 'int tpdf_tier_as_str(int tier, void **out)'
-    extern 'int tpdf_trigger_name(int trigger, void **out)'
+    extern 'int tpdf_tier_as_str(int tier, void **out, size_t *out_len)'
+    extern 'int tpdf_trigger_name(int trigger, void **out, size_t *out_len)'
     extern 'int tpdf_kind_counts(void *defects, void **out)'
     extern 'int tpdf_tier_counts(void *defects, void **out)'
   end
@@ -554,7 +554,7 @@ module TinkerPdf
     # A short stable identifier, for a report's per-kind counts.
     def as_str
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_defect_kind_as_str(call.value(self, '#13;', 'defect_kind'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_defect_kind_as_str(call.value(self, '#13;', 'defect_kind'), out, out_length) }
       end
     end
 
@@ -651,7 +651,7 @@ module TinkerPdf
     # The accepted text, or `None` for a refusal.
     def text
       Crossing.open do |call|
-        call.answer('?t') { |out| Native.tpdf_event_verdict_text(call.value(self, '#23;', 'event_verdict'), out) }
+        call.answer('?t') { |out, out_length| Native.tpdf_event_verdict_text(call.value(self, '#23;', 'event_verdict'), out, out_length) }
       end
     end
   end
@@ -878,7 +878,7 @@ module TinkerPdf
     # A short stable identifier for a report.
     def self.as_str(arm)
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_tier_as_str(call.integer(arm, 'i32', 'tier'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_tier_as_str(call.integer(arm, 'i32', 'tier'), out, out_length) }
       end
     end
   end
@@ -887,7 +887,7 @@ module TinkerPdf
     # The trigger's name, as this project writes it.
     def self.name_value(arm)
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_trigger_name(call.integer(arm, 'i32', 'trigger'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_trigger_name(call.integer(arm, 'i32', 'trigger'), out, out_length) }
       end
     end
   end

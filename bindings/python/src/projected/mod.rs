@@ -2,6 +2,8 @@
 
 use pyo3::prelude::*;
 
+pub mod artwork;
+pub mod attachments;
 pub mod basics;
 pub mod bitmaps;
 pub mod colour_spaces;
@@ -11,18 +13,26 @@ pub mod documents;
 pub mod epub_faces;
 pub mod epub_markup;
 pub mod epub_package;
+pub mod export;
 pub mod font_seam;
 pub mod graphics_state;
 pub mod images;
+pub mod journal;
+pub mod layers;
+pub mod measurement;
 pub mod model;
 pub mod object_edits;
 pub mod objects;
 pub mod ocr;
+pub mod page_assembly;
+pub mod page_objects;
 pub mod page_walks;
 pub mod rendering;
 pub mod reports;
+pub mod revisions;
 pub mod scripts;
 pub mod separations;
+pub mod settings;
 pub mod sources;
 pub mod text;
 pub mod tints;
@@ -58,5 +68,15 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     xps_package::register(module)?;
     xps_fonts::register(module)?;
     comics::register(module)?;
+    layers::register(module)?;
+    page_objects::register(module)?;
+    revisions::register(module)?;
+    attachments::register(module)?;
+    page_assembly::register(module)?;
+    settings::register(module)?;
+    journal::register(module)?;
+    export::register(module)?;
+    measurement::register(module)?;
+    artwork::register(module)?;
     Ok(())
 }

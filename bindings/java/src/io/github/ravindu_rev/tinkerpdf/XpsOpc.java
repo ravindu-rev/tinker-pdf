@@ -40,8 +40,9 @@ public final class XpsOpc {
     public static String resolveReference(String base, String reference) {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeXpsPackage.tpdf_xps_opc_resolve_reference, call.text("base", base), call.text("reference", reference), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeXpsPackage.tpdf_xps_opc_resolve_reference, call.text("base", base), call.text("reference", reference), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 }

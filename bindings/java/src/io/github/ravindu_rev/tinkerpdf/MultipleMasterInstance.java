@@ -39,8 +39,9 @@ public enum MultipleMasterInstance {
     public String asStr() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeWarnings.tpdf_multiple_master_instance_as_str, ordinal(), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeWarnings.tpdf_multiple_master_instance_as_str, ordinal(), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 }

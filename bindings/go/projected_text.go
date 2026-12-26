@@ -5830,10 +5830,11 @@ func (v *DocumentFont) Kind() (answer FontKind, err error) {
 func (v *DocumentFont) BaseFont() (answer string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_document_font_base_font(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_document_font_base_font(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // Name: `/BaseFont` with the subset tag removed, which is the name a person
@@ -5841,20 +5842,22 @@ func (v *DocumentFont) BaseFont() (answer string, err error) {
 func (v *DocumentFont) Name() (answer string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_document_font_name(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_document_font_name(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // SubsetTag: The six upper-case letters of 9.6.4's subset tag, without the `+`.
 func (v *DocumentFont) SubsetTag() (answer *string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_document_font_subset_tag(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_document_font_subset_tag(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // Program: The embedded program, or `None` when the document embeds none.
@@ -6243,10 +6246,13 @@ func (v *FontMetrics) GlyphForName(name string) (answer *uint16, err error) {
 func (v *FontMetrics) GlyphName(glyph uint16) (answer *string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_font_metrics_glyph_name(v.lent(), C.uint16_t(glyph), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus {
+		return C.tpdf_font_metrics_glyph_name(v.lent(), C.uint16_t(glyph), &out, &outLen)
+	}); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // HasGlyph: Whether the face has a glyph for a character:
@@ -6330,10 +6336,11 @@ func (v InferredCell) PlainText() (answer string, err error) {
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { v.write(w) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_inferred_cell_plain_text(c_v, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_inferred_cell_plain_text(c_v, &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // Chars: Every character, in inferred order.
@@ -6383,10 +6390,11 @@ func (v InferredOrder) PlainText() (answer string, err error) {
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { v.write(w) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_inferred_order_plain_text(c_v, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_inferred_order_plain_text(c_v, &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // Next: the facade's InferredPages::next.
@@ -6410,19 +6418,21 @@ func (v InferredTable) Serialize(format TableFormat) (answer string, err error) 
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { v.write(w) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_inferred_table_serialize(c_v, C.int(format), &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_inferred_table_serialize(c_v, C.int(format), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // AsStr: The characters it writes.
 func (v LineEnding) AsStr() (answer string, err error) {
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_line_ending_as_str(C.int(v), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_line_ending_as_str(C.int(v), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // IsEmpty: Whether the property list said nothing this engine reads.
@@ -6445,10 +6455,11 @@ func (v MathZone) Latex() (answer *string, err error) {
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { v.write(w) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_math_zone_latex(c_v, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_math_zone_latex(c_v, &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // Mathml: The formula written as Presentation MathML: a `math` element with its
@@ -6458,10 +6469,11 @@ func (v MathZone) Mathml() (answer *string, err error) {
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { v.write(w) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_math_zone_mathml(c_v, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_math_zone_mathml(c_v, &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // MultiByteAll: Every multi-byte encoding, in the standard's order.
@@ -6524,10 +6536,11 @@ func (v MultiByte) Holds(c_ rune) (answer bool, err error) {
 // Name: The name the Encoding Standard gives this encoding.
 func (v MultiByte) Name() (answer string, err error) {
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_multi_byte_name(C.int(v), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_multi_byte_name(C.int(v), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // MultiByteNamed: The multi-byte encoding the standard names `name`, as
@@ -6568,10 +6581,11 @@ func OrderedTextPlainText(v OrderedText) (answer string, err error) {
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { w.value(v) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_ordered_text_plain_text(c_v, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_ordered_text_plain_text(c_v, &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // ImageBlocks: The images this page draws as blocks of its structured text
@@ -6835,10 +6849,11 @@ func (v *Page) WordBoxes(options WordBoxOptions) (answer WordPage, err error) {
 // AsStr: The characters it writes.
 func (v PageBreak) AsStr() (answer string, err error) {
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_page_break_as_str(C.int(v), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_page_break_as_str(C.int(v), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // SingleByteAll: Every single-byte encoding, in the standard's order.
@@ -6903,10 +6918,11 @@ func (v SingleByte) Encode(c_ rune) (answer *uint8, err error) {
 // Name: The name the Encoding Standard gives this encoding.
 func (v SingleByte) Name() (answer string, err error) {
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_single_byte_name(C.int(v), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_single_byte_name(C.int(v), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // PlainText: The cell's text as it stands in the cell, a line of it to a line, as
@@ -6917,10 +6933,11 @@ func (v StatedCell) PlainText() (answer string, err error) {
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { v.write(w) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_stated_cell_plain_text(c_v, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_stated_cell_plain_text(c_v, &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // Serialize: This table alone, written out in `format`. One that is a
@@ -6931,10 +6948,11 @@ func (v StatedTable) Serialize(format TableFormat) (answer string, err error) {
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { v.write(w) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_stated_table_serialize(c_v, C.int(format), &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_stated_table_serialize(c_v, C.int(format), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // Kids: The structure tree root's own `/K`.
@@ -7090,10 +7108,11 @@ func (v StructuredText) PlainText() (answer string, err error) {
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { v.write(w) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_structured_text_plain_text(c_v, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_structured_text_plain_text(c_v, &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // PlainTextWith: The page's text in structure order, assembled as `options` asks, with
@@ -7114,10 +7133,11 @@ func (v StructuredText) PlainTextWith(options PlainTextOptions) (answer PlainTex
 func (v *TableWriter) Finish() (answer string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_table_writer_finish(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_table_writer_finish(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // TableWriterNew: A writer with the format's opening markup already written.
@@ -7143,10 +7163,11 @@ func (v *TableWriter) Page(page TablePage) (err error) {
 func (v *TableWriter) Take() (answer string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_table_writer_take_value(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_table_writer_take_value(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // Anchored: This template with one more field, named `name`, read from `region`
@@ -7253,10 +7274,11 @@ func (v TemplateValues) Get(name string) (answer *string, err error) {
 	c_v := c.value(func(w *blockWriter) { v.write(w) })
 	c_name := c.text("name", name)
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_template_values_get(c_v, c_name, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_template_values_get(c_v, c_name, &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // TextEncodingForLabel: The encoding `label` names, by the Encoding Standard's §4.2 (*get an
@@ -7281,10 +7303,11 @@ func TextEncodingName(v TextEncoding) (answer string, err error) {
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { w.value(v) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_text_encoding_name(c_v, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_text_encoding_name(c_v, &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // Words: The line's words, on UAX #29 default word boundaries, each with its
@@ -7312,10 +7335,11 @@ func (v TextModel) Write(format TextFormat) (answer string, err error) {
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { v.write(w) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_text_model_write(c_v, C.int(format), &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_text_model_write(c_v, C.int(format), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // McidProps: The 14.9 values each marked sequence's property list carried, keyed by
@@ -7463,10 +7487,11 @@ func TextPageNew(blocks []TextBlock, mcidProps []Tuple2[Tuple2[uint64, uint32], 
 func (v *TextPage) PlainText() (answer string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_text_page_plain_text(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_text_page_plain_text(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // PlainTextWith: The page's text, assembled as `options` asks, with a count of what
@@ -7495,10 +7520,11 @@ func (v *TextPage) RectangleText(rect [4]float64) (answer string, err error) {
 	defer runtime.KeepAlive(v)
 	c_rect := c.value(func(w *blockWriter) { w.parts(4); w.real(rect[0]); w.real(rect[1]); w.real(rect[2]); w.real(rect[3]) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_text_page_rectangle_text(v.lent(), c_rect, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_text_page_rectangle_text(v.lent(), c_rect, &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // Select: The selection between the characters `from` and `to` hit, snapped as
@@ -7546,10 +7572,11 @@ func (v *TextPage) SelectionText(selection Selection) (answer string, err error)
 	defer runtime.KeepAlive(v)
 	c_selection := c.value(func(w *blockWriter) { selection.write(w) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_text_page_selection_text(v.lent(), c_selection, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_text_page_selection_text(v.lent(), c_selection, &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // Serialize: This page alone, as a whole document in `format`.
@@ -7559,10 +7586,13 @@ func (v *TextPage) Serialize(format TextFormat, frame PageFrame) (answer string,
 	defer runtime.KeepAlive(v)
 	c_frame := c.value(func(w *blockWriter) { frame.write(w) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_text_page_serialize(v.lent(), C.int(format), c_frame, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus {
+		return C.tpdf_text_page_serialize(v.lent(), C.int(format), c_frame, &out, &outLen)
+	}); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // Bounds: `(x0, y0, x1, y1)`, each axis's smaller first.
@@ -7604,10 +7634,11 @@ func TextSpanOf(line TextLine, unmerged bool) (answer []TextSpan, err error) {
 func (v *PdfTextWriter) Finish() (answer string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_pdf_text_writer_finish(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_pdf_text_writer_finish(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // PdfTextWriterNew: A writer with the format's opening markup already written, writing
@@ -7652,10 +7683,11 @@ func (v *PdfTextWriter) PageWithImages(frame PageFrame, page *TextPage, images [
 func (v *PdfTextWriter) Take() (answer string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_pdf_text_writer_take_value(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_pdf_text_writer_take_value(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // PdfTextWriterWithOptions: A writer with the format's opening markup already written, writing
@@ -7854,10 +7886,11 @@ func (v WordBoxes) Alto() (answer *string, err error) {
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { v.write(w) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_word_boxes_alto(c_v, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_word_boxes_alto(c_v, &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // BboxHtml: The document as bbox HTML: a `page` element a page, holding a `block`
@@ -7868,10 +7901,11 @@ func (v WordBoxes) BboxHtml() (answer string, err error) {
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { v.write(w) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_word_boxes_bbox_html(c_v, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_word_boxes_bbox_html(c_v, &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // Hocr: The document as hOCR 1.2: an `ocr_page` a page, holding an
@@ -7883,10 +7917,11 @@ func (v WordBoxes) Hocr() (answer string, err error) {
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { v.write(w) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_word_boxes_hocr(c_v, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_word_boxes_hocr(c_v, &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // PageXml: The document as PAGE XML 2019-07-15, one document a page, as the module
@@ -7909,10 +7944,11 @@ func (v WordBoxes) Tsv() (answer string, err error) {
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { v.write(w) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_word_boxes_tsv(c_v, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_word_boxes_tsv(c_v, &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // MathCanonical: `mathml`, one element of MathML and what it holds, in the form in which two
@@ -7923,10 +7959,11 @@ func MathCanonical(mathml string) (answer *string, err error) {
 	defer c.free()
 	c_mathml := c.text("mathml", mathml)
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_math_canonical(c_mathml, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_math_canonical(c_mathml, &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // GetStructureCheck: What is wrong with the structure tree of `document`. Nothing is where it has none.

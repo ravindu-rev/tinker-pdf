@@ -543,8 +543,9 @@ func FaceDefectDescribe(v FaceDefect) (answer string, err error) {
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { w.value(v) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_face_defect_describe(c_v, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_face_defect_describe(c_v, &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }

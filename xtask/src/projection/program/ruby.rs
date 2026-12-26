@@ -1,13 +1,18 @@
 //! Ruby's leg, beside `write_parity.rb`.
 
 use super::{function, object, quoted, real, speak, Speaks};
-use crate::projection::emit::ruby::{constant, name as type_of};
+use crate::projection::emit::ruby::{constant, field as called, name as type_of};
 use crate::projection::emit::values::letters;
 use crate::projection::emit::{self, Out, GENERATED};
-use crate::projection::plan::{Is, Plan, Shape, Side};
+use crate::projection::plan::{Field, Is, Plan, Shape, Side};
 use crate::projection::script::{Expr, Script, What};
 
 pub const FILE: &str = "bindings/ruby/test/projected.rb";
+
+/// What a field is called here.
+fn named(field: &Field) -> String {
+    called(&field.name)
+}
 
 struct Ruby<'a> {
     plan: &'a Plan,
@@ -74,14 +79,14 @@ impl Ruby<'_> {
             What::Struct(ty, set, false) => {
                 let set: Vec<String> = set
                     .iter()
-                    .map(|(field, one)| format!("{}: {}", field.name, self.expr(one)))
+                    .map(|(field, one)| format!("{}: {}", named(field), self.expr(one)))
                     .collect();
                 format!("TinkerPdf::{}.new({})", type_of(ty), set.join(", "))
             }
             What::Struct(ty, set, true) => {
                 let set: Vec<String> = set
                     .iter()
-                    .map(|(field, one)| format!("v.{} = {}", field.name, self.expr(one)))
+                    .map(|(field, one)| format!("v.{} = {}", named(field), self.expr(one)))
                     .collect();
                 if set.is_empty() {
                     return format!("TinkerPdf::{}.default", type_of(ty));
@@ -96,7 +101,7 @@ impl Ruby<'_> {
                 Shape::Arms(arms) => {
                     let set: Vec<String> = set
                         .iter()
-                        .map(|(field, one)| format!("{}: {}", field.name, self.expr(one)))
+                        .map(|(field, one)| format!("{}: {}", named(field), self.expr(one)))
                         .collect();
                     let set = if set.is_empty() {
                         String::new()
@@ -144,7 +149,7 @@ impl Ruby<'_> {
                 };
                 format!("{before}.{}{args}", call.on(Side::Ruby))
             }
-            What::Field(one, field) => format!("{}.{}", self.expr(one), field.name),
+            What::Field(one, field) => format!("{}.{}", self.expr(one), named(field)),
             What::Part(one, at) => format!("{}[{at}]", self.expr(one)),
             What::Held(one) => self.expr(one),
             What::Function(args, answer) => {

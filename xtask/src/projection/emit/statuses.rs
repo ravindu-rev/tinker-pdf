@@ -9,7 +9,7 @@ use super::super::plan::{snake, Plan, Status};
 use super::{code_as, java, said, Out, GENERATED};
 use crate::coverage::Tree;
 
-const OPENS: &str = "<projected statuses>";
+pub const OPENS: &str = "<projected statuses>";
 const CLOSES: &str = "</projected statuses>";
 
 /// How one status is written.

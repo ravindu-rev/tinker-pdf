@@ -96,6 +96,11 @@ const RESERVED: &[&str] = &[
 /// Where a type of the binding is, for one an arm hides.
 const ROOT: &str = "global::TinkerPdf.";
 
+/// One of the binding's own classes, which an arm may be called as well.
+fn helper(name: &str) -> String {
+    named(ROOT, name)
+}
+
 /// Every file of the binding the plan writes, by its path.
 pub fn files(plan: &Plan) -> BTreeMap<String, String> {
     let mut files = BTreeMap::new();
@@ -279,7 +284,7 @@ fn read(is: &Is, plan: &Plan) -> String {
             let ty = plan.of(path);
             match ty.shape {
                 Shape::Plain(_) => format!("({})r.Arm({})", of(is, plan), ty.number),
-                _ => format!("Codec.Read{}(r)", ty.name),
+                _ => format!("{}.Read{}(r)", helper("Codec"), ty.name),
             }
         }
         // It stands in no value.
@@ -291,7 +296,7 @@ fn read(is: &Is, plan: &Plan) -> String {
 fn reads(is: &Is, plan: &Plan) -> String {
     match is {
         Is::Type(path) if !matches!(plan.of(path).shape, Shape::Plain(_)) => {
-            format!("Codec.Read{}", plan.of(path).name)
+            format!("{}.Read{}", helper("Codec"), plan.of(path).name)
         }
         _ => format!("r => {}", read(is, plan)),
     }
@@ -331,7 +336,7 @@ fn write(is: &Is, one: &str, plan: &Plan) -> String {
             let ty = plan.of(path);
             match ty.shape {
                 Shape::Plain(_) => format!("w.Arm({}, (int){one})", ty.number),
-                _ => format!("Codec.Write(w, {one})"),
+                _ => format!("{}.Write(w, {one})", helper("Codec")),
             }
         }
         // It stands in no value.
@@ -343,7 +348,7 @@ fn write(is: &Is, one: &str, plan: &Plan) -> String {
 fn writes(is: &Is, plan: &Plan) -> String {
     match is {
         Is::Type(path) if !matches!(plan.of(path).shape, Shape::Plain(_)) => {
-            "Codec.Write".to_string()
+            format!("{}.Write", helper("Codec"))
         }
         Is::Tuple(_) => format!("(w, v) => {{ {}; }}", write(is, "v", plan)),
         _ => format!("(w, v) => {}", write(is, "v", plan)),
@@ -468,7 +473,10 @@ fn declare(ty: &Type, calls: &[&Call], plan: &Plan, out: &mut Out) {
                 ));
             }
             out.line("");
-            out.line("    void IValue.Write(BlockWriter w) => Codec.Write(w, this);");
+            out.line(&format!(
+                "    void IValue.Write(BlockWriter w) => {}.Write(w, this);",
+                helper("Codec")
+            ));
             for call in calls {
                 method(call, Some(ty), plan, out);
             }
@@ -655,16 +663,19 @@ fn hand(name: &str, is: &Is, plan: &Plan) -> String {
     } else {
         String::new()
     };
+    let native = helper("Native");
     match inner {
         Is::Bool => format!("{has}{one} ? 1 : 0"),
         Is::Int(_) | Is::Uint(_) | Is::Size | Is::Real => format!("{has}{one}"),
         Is::Char => format!("{has}(uint){one}.Value"),
-        Is::Text if optional => format!("{name} is null ? null : Native.Utf8({name})"),
-        Is::Text => format!("Native.Utf8({name})"),
-        Is::Bytes if optional => {
-            format!("Native.Pinned({name}), (nuint)({name}?.Length ?? 0)")
+        Is::Text if optional => {
+            format!("{name} is null ? null : {native}.Text({name}, nameof({name}))")
         }
-        Is::Bytes => format!("Native.Pinned({name}), (nuint){name}.Length"),
+        Is::Text => format!("{native}.Text({name}, nameof({name}))"),
+        Is::Bytes if optional => {
+            format!("{native}.Pinned({name}), (nuint)({name}?.Length ?? 0)")
+        }
+        Is::Bytes => format!("{native}.Pinned({name}), (nuint){name}.Length"),
         Is::Type(path) if matches!(plan.of(path).shape, Shape::Plain(_)) => {
             format!("{has}(int){one}")
         }
@@ -734,14 +745,18 @@ fn method_after(call: &Call, owner: Option<&Type>, blank: bool, plan: &Plan, out
     ));
     out.line("    {");
     if crosses {
-        out.line("        using var call = new Crossing();");
+        out.line(&format!(
+            "        using var call = new {}();",
+            helper("Crossing")
+        ));
     }
     let (outs, result) = answered(&call.answer, plan);
     handed.extend(outs);
     let function = c::function(call, plan);
-    let check = if call.calls_back() { "call" } else { "Native" };
+    let native = helper("Native");
+    let check = if call.calls_back() { "call" } else { &native };
     out.line(&format!(
-        "        {check}.Check(Native.{function}({}));",
+        "        {check}.Check({native}.{function}({}));",
         handed.join(", ")
     ));
     if let Some(result) = result {
@@ -786,6 +801,8 @@ fn answered(is: &Is, plan: &Plan) -> (Vec<String>, Option<String>) {
             (vec![answer], format!("({own})answer"))
         }
         Is::Type(path) if plan.of(path).is_object() => {
+            // A call of the same name would hide it.
+            let own = name(plan.of(path));
             let one = if optional {
                 format!("answer == IntPtr.Zero ? null : {ROOT}{own}.Own(answer)")
             } else {
@@ -796,8 +813,11 @@ fn answered(is: &Is, plan: &Plan) -> (Vec<String>, Option<String>) {
         Is::Text => {
             let end = if optional { "" } else { " ?? string.Empty" };
             return (
-                vec![answer],
-                Some(format!("Native.TakeString(answer){end}")),
+                vec![answer, "out var answerLength".to_string()],
+                Some(format!(
+                    "{}.TakeText(answer, answerLength){end}",
+                    helper("Native")
+                )),
             );
         }
         Is::Bytes => {
@@ -809,7 +829,8 @@ fn answered(is: &Is, plan: &Plan) -> (Vec<String>, Option<String>) {
             return (vec![answer], Some(one.to_string()));
         }
         _ => {
-            let read = format!("Crossing.Take(answer, {})", reads(inner, plan));
+            let crossing = helper("Crossing");
+            let read = format!("{crossing}.Take(answer, {})", reads(inner, plan));
             let one = if optional {
                 format!("answer == IntPtr.Zero ? null : {read}")
             } else {

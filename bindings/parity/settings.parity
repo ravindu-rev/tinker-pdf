@@ -1,0 +1,38 @@
+# What a document says of how it is opened, and its parts beside its pages.
+let doc = open(@testdata/outline-3level.pdf)
+let cos = doc.shared_cos()
+let page = doc.page(0)!
+let editor = edit(doc)
+show editor.set_language("en-GB")
+show editor.set_page_mode(PageMode::ALL[1])
+show editor.set_page_layout(PageArrangement::ALL[2])
+show editor.set_mark_info(MarkInfo { marked: true, .. })
+show editor.set_page_duration(0, 4)
+show editor.set_page_transition(0, PageTransition { style: TransitionStyle::Wipe { direction: TransitionDirection::ALL[1] }, duration: 2 })
+do editor.set_article_threads([ArticleThread { info: Metadata { title: "A story", .. }, beads: [Bead { page: 0, rect: Rect { x0: 10, y0: 10, x1: 90, y1: 90 } }, Bead { page: 1, rect: Rect { x0: 10, y0: 10, x1: 90, y1: 90 } }] }])
+let entries = bookmarks::import("+ One\n", bookmarks::OutlineFormat::of("+ One\n"))
+show entries
+show bookmarks::export(entries, bookmarks::OutlineFormat::of("<opml/>"))
+show bookmarks::of(doc)
+do editor.set_portfolio(portfolio::Portfolio { fields: [portfolio::PortfolioField::new("kind", "Kind", portfolio::PortfolioFieldKind::Text)], folders: portfolio::PortfolioFolder::new("Root"), .. })
+show thumbnails::embed(doc, editor, [0], thumbnails::ThumbnailOptions { longest: 24, gray: false })
+let made = open(saved(editor))
+show made.language()
+show made.page_mode()
+show made.page_layout()
+show made.mark_info()
+show made.article_threads()
+show made.portfolio()
+show made.page(0)!.transition()
+show made.page(0)!.display_duration()
+show made.page(0)!.thumbnail()
+
+# One picture on its way to another.
+let old = page.render(RenderOptions { scale: 0.1, .. })
+let new = made.page(1)!.render(RenderOptions { scale: 0.1, .. })
+with between = transitions::frame(TransitionStyle::Dissolve, old, new, 1, 3) {
+    show between.to_png()
+}
+show thumbnails::ThumbnailOptions::default().render_options(page)
+rest
+show saved(editor)

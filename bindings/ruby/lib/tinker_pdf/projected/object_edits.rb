@@ -40,7 +40,7 @@ module TinkerPdf
     extern 'int tpdf_object_path_key(void *object_path, const uint8_t *name, size_t name_len, void **out)'
     extern 'int tpdf_object_path_object(void *r, void **out)'
     extern 'int tpdf_object_path_parse(const char *text, void **out)'
-    extern 'int tpdf_object_path_text(void *object_path, void **out)'
+    extern 'int tpdf_object_path_text(void *object_path, void **out, size_t *out_len)'
     extern 'int tpdf_object_path_trailer(void **out)'
   end
 
@@ -363,7 +363,7 @@ module TinkerPdf
     # The path as text, which every call that takes one reads.
     def text
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_object_path_text(call.value(self, '#78;', 'object_path'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_object_path_text(call.value(self, '#78;', 'object_path'), out, out_length) }
       end
     end
 

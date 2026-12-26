@@ -311,8 +311,8 @@ public sealed partial class DocumentFont : IDisposable
     public string BaseFont()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_document_font_base_font(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_document_font_base_font(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>
@@ -322,16 +322,16 @@ public sealed partial class DocumentFont : IDisposable
     public string Name()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_document_font_name(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_document_font_name(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>The six upper-case letters of 9.6.4's subset tag, without the <c>+</c>.</summary>
     public string? SubsetTag()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_document_font_subset_tag(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_document_font_subset_tag(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 
     /// <summary>The embedded program, or <c>None</c> when the document embeds none.</summary>
@@ -761,7 +761,7 @@ public sealed partial class FontMetrics : IDisposable
     public ushort? GlyphForName(string name)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_font_metrics_glyph_for_name(call.Lend(Handle), Native.Utf8(name), out var has, out var answer));
+        Native.Check(Native.tpdf_font_metrics_glyph_for_name(call.Lend(Handle), Native.Text(name, nameof(name)), out var has, out var answer));
         return has == 0 ? null : answer;
     }
 
@@ -772,8 +772,8 @@ public sealed partial class FontMetrics : IDisposable
     public string? GlyphName(ushort glyph)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_font_metrics_glyph_name(call.Lend(Handle), glyph, out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_font_metrics_glyph_name(call.Lend(Handle), glyph, out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 
     /// <summary>
@@ -796,7 +796,7 @@ public sealed partial class FontMetrics : IDisposable
     public double TextLength(string text, double size)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_font_metrics_text_length(call.Lend(Handle), Native.Utf8(text), size, out var answer));
+        Native.Check(Native.tpdf_font_metrics_text_length(call.Lend(Handle), Native.Text(text, nameof(text)), size, out var answer));
         return answer;
     }
 
@@ -1051,8 +1051,8 @@ public sealed partial record InferredCell(ulong Row, ulong Column, ulong RowSpan
     public string PlainText()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_inferred_cell_plain_text(call.Value(w => Codec.Write(w, this)), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_inferred_cell_plain_text(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -1103,8 +1103,8 @@ public sealed partial record InferredOrder(IReadOnlyList<InferredBlock> Blocks, 
     public string PlainText()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_inferred_order_plain_text(call.Value(w => Codec.Write(w, this)), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_inferred_order_plain_text(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -1162,8 +1162,8 @@ public sealed partial record InferredTable(ulong Rows, ulong Columns, IReadOnlyL
     public string Serialize(TableFormat format)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_inferred_table_serialize(call.Value(w => Codec.Write(w, this)), (int)format, out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_inferred_table_serialize(call.Value(w => Codec.Write(w, this)), (int)format, out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -1302,8 +1302,8 @@ public static partial class LineEndingCalls
     /// <summary>The characters it writes.</summary>
     public static string AsStr(this LineEnding self)
     {
-        Native.Check(Native.tpdf_line_ending_as_str((int)self, out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_line_ending_as_str((int)self, out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -1518,8 +1518,8 @@ public sealed partial record MathZone(bool Display, Quad Quad, IReadOnlyList<Tex
     public string? Latex()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_math_zone_latex(call.Value(w => Codec.Write(w, this)), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_math_zone_latex(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 
     /// <summary>
@@ -1529,8 +1529,8 @@ public sealed partial record MathZone(bool Display, Quad Quad, IReadOnlyList<Tex
     public string? Mathml()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_math_zone_mathml(call.Value(w => Codec.Write(w, this)), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_math_zone_mathml(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 }
 
@@ -1638,7 +1638,7 @@ public static partial class MultiByteCalls
     /// </summary>
     public static (byte[], ulong) Encode(this MultiByte self, string text)
     {
-        Native.Check(Native.tpdf_multi_byte_encode((int)self, Native.Utf8(text), out var answer));
+        Native.Check(Native.tpdf_multi_byte_encode((int)self, Native.Text(text, nameof(text)), out var answer));
         return Crossing.Take(answer, r => r.Parts(2, r => (r.Data(), r.Uint())));
     }
 
@@ -1656,8 +1656,8 @@ public static partial class MultiByteCalls
     /// <summary>The name the Encoding Standard gives this encoding.</summary>
     public static string Name(this MultiByte self)
     {
-        Native.Check(Native.tpdf_multi_byte_name((int)self, out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_multi_byte_name((int)self, out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>
@@ -1667,7 +1667,7 @@ public static partial class MultiByteCalls
     /// </summary>
     public static MultiByte? Named(string name)
     {
-        Native.Check(Native.tpdf_multi_byte_named(Native.Utf8(name), out var has, out var answer));
+        Native.Check(Native.tpdf_multi_byte_named(Native.Text(name, nameof(name)), out var has, out var answer));
         return has == 0 ? null : (MultiByte)answer;
     }
 }
@@ -1729,8 +1729,8 @@ public abstract partial record OrderedText : IValue
     public string PlainText()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_ordered_text_plain_text(call.Value(w => Codec.Write(w, this)), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_ordered_text_plain_text(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -1778,8 +1778,8 @@ public static partial class PageBreakCalls
     /// <summary>The characters it writes.</summary>
     public static string AsStr(this PageBreak self)
     {
-        Native.Check(Native.tpdf_page_break_as_str((int)self, out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_page_break_as_str((int)self, out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -2133,8 +2133,8 @@ public static partial class SingleByteCalls
     /// <summary>The name the Encoding Standard gives this encoding.</summary>
     public static string Name(this SingleByte self)
     {
-        Native.Check(Native.tpdf_single_byte_name((int)self, out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_single_byte_name((int)self, out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -2177,8 +2177,8 @@ public sealed partial record StatedCell(ulong Row, ulong Column, ulong RowSpan, 
     public string PlainText()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_stated_cell_plain_text(call.Value(w => Codec.Write(w, this)), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_stated_cell_plain_text(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -2202,8 +2202,8 @@ public sealed partial record StatedTable(ObjRef? Element, ulong Rows, ulong Colu
     public string Serialize(TableFormat format)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_stated_table_serialize(call.Value(w => Codec.Write(w, this)), (int)format, out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_stated_table_serialize(call.Value(w => Codec.Write(w, this)), (int)format, out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -2556,8 +2556,8 @@ public sealed partial record StructuredText(IReadOnlyList<StructuredNode> Nodes,
     public string PlainText()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_structured_text_plain_text(call.Value(w => Codec.Write(w, this)), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_structured_text_plain_text(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>
@@ -2883,8 +2883,8 @@ public sealed partial class TableWriter : IDisposable
     public string Finish()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_table_writer_finish(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_table_writer_finish(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>A writer with the format's opening markup already written.</summary>
@@ -2908,8 +2908,8 @@ public sealed partial class TableWriter : IDisposable
     public string Take()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_table_writer_take_value(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_table_writer_take_value(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -2943,7 +2943,7 @@ public sealed partial class Template : IDisposable
     public Template Anchored(string name, string label, TextRect region)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_template_anchored(call.Lend(Handle), Native.Utf8(name), Native.Utf8(label), call.Lend(region.Handle), out var answer));
+        Native.Check(Native.tpdf_template_anchored(call.Lend(Handle), Native.Text(name, nameof(name)), Native.Text(label, nameof(label)), call.Lend(region.Handle), out var answer));
         return global::TinkerPdf.Template.Own(answer);
     }
 
@@ -2969,7 +2969,7 @@ public sealed partial class Template : IDisposable
     public Template Columns(string name, TextRect region, IReadOnlyList<double> guides)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_template_columns(call.Lend(Handle), Native.Utf8(name), call.Lend(region.Handle), call.Value(w => w.List(guides, (w, v) => w.Real(v))), out var answer));
+        Native.Check(Native.tpdf_template_columns(call.Lend(Handle), Native.Text(name, nameof(name)), call.Lend(region.Handle), call.Value(w => w.List(guides, (w, v) => w.Real(v))), out var answer));
         return global::TinkerPdf.Template.Own(answer);
     }
 
@@ -2990,7 +2990,7 @@ public sealed partial class Template : IDisposable
     public Template Region(string name, TextRect region)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_template_region(call.Lend(Handle), Native.Utf8(name), call.Lend(region.Handle), out var answer));
+        Native.Check(Native.tpdf_template_region(call.Lend(Handle), Native.Text(name, nameof(name)), call.Lend(region.Handle), out var answer));
         return global::TinkerPdf.Template.Own(answer);
     }
 
@@ -3040,8 +3040,8 @@ public sealed partial record TemplateValues(IReadOnlyList<TemplateValue> Values,
     public string? Get(string name)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_template_values_get(call.Value(w => Codec.Write(w, this)), Native.Utf8(name), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_template_values_get(call.Value(w => Codec.Write(w, this)), Native.Text(name, nameof(name)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 }
 
@@ -3173,7 +3173,7 @@ public abstract partial record TextEncoding : IValue
     /// </summary>
     public static TextEncoding? ForLabel(string label)
     {
-        Native.Check(Native.tpdf_text_encoding_for_label(Native.Utf8(label), out var answer));
+        Native.Check(Native.tpdf_text_encoding_for_label(Native.Text(label, nameof(label)), out var answer));
         return answer == IntPtr.Zero ? null : Crossing.Take(answer, Codec.ReadTextEncoding);
     }
 
@@ -3181,8 +3181,8 @@ public abstract partial record TextEncoding : IValue
     public string Name()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_text_encoding_name(call.Value(w => Codec.Write(w, this)), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_text_encoding_name(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -3259,8 +3259,8 @@ public sealed partial record TextModel(IReadOnlyList<ModelPage> Pages, ModelOpti
     public string Write(TextFormat format)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_text_model_write(call.Value(w => Codec.Write(w, this)), (int)format, out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_text_model_write(call.Value(w => Codec.Write(w, this)), (int)format, out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -3411,8 +3411,8 @@ public sealed partial class TextPage : IDisposable
     public string PlainText()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_text_page_plain_text(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_text_page_plain_text(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>
@@ -3437,8 +3437,8 @@ public sealed partial class TextPage : IDisposable
     public string RectangleText((double, double, double, double) rect)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_text_page_rectangle_text(call.Lend(Handle), call.Value(w => { w.Parts(4); w.Real(rect.Item1); w.Real(rect.Item2); w.Real(rect.Item3); w.Real(rect.Item4); }), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_text_page_rectangle_text(call.Lend(Handle), call.Value(w => { w.Parts(4); w.Real(rect.Item1); w.Real(rect.Item2); w.Real(rect.Item3); w.Real(rect.Item4); }), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>
@@ -3475,16 +3475,16 @@ public sealed partial class TextPage : IDisposable
     public string SelectionText(Selection selection)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_text_page_selection_text(call.Lend(Handle), call.Value(w => Codec.Write(w, selection)), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_text_page_selection_text(call.Lend(Handle), call.Value(w => Codec.Write(w, selection)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>This page alone, as a whole document in <c>format</c>.</summary>
     public string Serialize(TextFormat format, PageFrame frame)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_text_page_serialize(call.Lend(Handle), (int)format, call.Value(w => Codec.Write(w, frame)), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_text_page_serialize(call.Lend(Handle), (int)format, call.Value(w => Codec.Write(w, frame)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -3649,8 +3649,8 @@ public sealed partial class PdfTextWriter : IDisposable
     public string Finish()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_pdf_text_writer_finish(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_pdf_text_writer_finish(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>
@@ -3690,8 +3690,8 @@ public sealed partial class PdfTextWriter : IDisposable
     public string Take()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_pdf_text_writer_take_value(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_pdf_text_writer_take_value(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>
@@ -4009,8 +4009,8 @@ public sealed partial record WordBoxes(IReadOnlyList<WordPage> Pages, string? Cr
     public string? Alto()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_word_boxes_alto(call.Value(w => Codec.Write(w, this)), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_word_boxes_alto(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 
     /// <summary>
@@ -4021,8 +4021,8 @@ public sealed partial record WordBoxes(IReadOnlyList<WordPage> Pages, string? Cr
     public string BboxHtml()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_word_boxes_bbox_html(call.Value(w => Codec.Write(w, this)), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_word_boxes_bbox_html(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>
@@ -4034,8 +4034,8 @@ public sealed partial record WordBoxes(IReadOnlyList<WordPage> Pages, string? Cr
     public string Hocr()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_word_boxes_hocr(call.Value(w => Codec.Write(w, this)), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_word_boxes_hocr(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>
@@ -4056,8 +4056,8 @@ public sealed partial record WordBoxes(IReadOnlyList<WordPage> Pages, string? Cr
     public string Tsv()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_word_boxes_tsv(call.Value(w => Codec.Write(w, this)), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_word_boxes_tsv(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -4693,8 +4693,8 @@ public static partial class MathModule
     /// </summary>
     public static string? Canonical(string mathml)
     {
-        Native.Check(Native.tpdf_math_canonical(Native.Utf8(mathml), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_math_canonical(Native.Text(mathml, nameof(mathml)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 }
 
@@ -6699,13 +6699,13 @@ internal static partial class Native
     internal static extern int tpdf_document_font_kind(IntPtr documentFont, out int @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_document_font_base_font(IntPtr documentFont, out IntPtr @out);
+    internal static extern int tpdf_document_font_base_font(IntPtr documentFont, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_document_font_name(IntPtr documentFont, out IntPtr @out);
+    internal static extern int tpdf_document_font_name(IntPtr documentFont, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_document_font_subset_tag(IntPtr documentFont, out IntPtr @out);
+    internal static extern int tpdf_document_font_subset_tag(IntPtr documentFont, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_document_font_program(IntPtr documentFont, out IntPtr @out);
@@ -6807,7 +6807,7 @@ internal static partial class Native
     internal static extern int tpdf_font_metrics_glyph_for_name(IntPtr fontMetrics, byte[]? name, out int hasOut, out ushort @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_font_metrics_glyph_name(IntPtr fontMetrics, ushort glyph, out IntPtr @out);
+    internal static extern int tpdf_font_metrics_glyph_name(IntPtr fontMetrics, ushort glyph, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_font_metrics_has_glyph(IntPtr fontMetrics, uint c, out int @out);
@@ -6825,7 +6825,7 @@ internal static partial class Native
     internal static extern int tpdf_image_block_placed(IntPtr matrix, uint width, uint height, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_inferred_cell_plain_text(IntPtr inferredCell, out IntPtr @out);
+    internal static extern int tpdf_inferred_cell_plain_text(IntPtr inferredCell, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_inferred_order_chars(IntPtr inferredOrder, out IntPtr @out);
@@ -6837,25 +6837,25 @@ internal static partial class Native
     internal static extern int tpdf_inferred_order_moved(IntPtr inferredOrder, out ulong @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_inferred_order_plain_text(IntPtr inferredOrder, out IntPtr @out);
+    internal static extern int tpdf_inferred_order_plain_text(IntPtr inferredOrder, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_inferred_pages_next(IntPtr inferredPages, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_inferred_table_serialize(IntPtr inferredTable, int format, out IntPtr @out);
+    internal static extern int tpdf_inferred_table_serialize(IntPtr inferredTable, int format, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_line_ending_as_str(int lineEnding, out IntPtr @out);
+    internal static extern int tpdf_line_ending_as_str(int lineEnding, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_marked_props_is_empty(IntPtr markedProps, out int @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_math_zone_latex(IntPtr mathZone, out IntPtr @out);
+    internal static extern int tpdf_math_zone_latex(IntPtr mathZone, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_math_zone_mathml(IntPtr mathZone, out IntPtr @out);
+    internal static extern int tpdf_math_zone_mathml(IntPtr mathZone, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_multi_byte_all(out IntPtr @out);
@@ -6870,7 +6870,7 @@ internal static partial class Native
     internal static extern int tpdf_multi_byte_holds(int multiByte, uint c, out int @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_multi_byte_name(int multiByte, out IntPtr @out);
+    internal static extern int tpdf_multi_byte_name(int multiByte, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_multi_byte_named(byte[]? name, out int hasOut, out int @out);
@@ -6879,7 +6879,7 @@ internal static partial class Native
     internal static extern int tpdf_ordered_text_order(IntPtr orderedText, out int @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_ordered_text_plain_text(IntPtr orderedText, out IntPtr @out);
+    internal static extern int tpdf_ordered_text_plain_text(IntPtr orderedText, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_page_image_blocks(IntPtr page, out IntPtr @out);
@@ -6936,7 +6936,7 @@ internal static partial class Native
     internal static extern int tpdf_page_word_boxes(IntPtr page, IntPtr options, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_page_break_as_str(int pageBreak, out IntPtr @out);
+    internal static extern int tpdf_page_break_as_str(int pageBreak, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_single_byte_all(out IntPtr @out);
@@ -6951,13 +6951,13 @@ internal static partial class Native
     internal static extern int tpdf_single_byte_encode(int singleByte, uint c, out int hasOut, out byte @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_single_byte_name(int singleByte, out IntPtr @out);
+    internal static extern int tpdf_single_byte_name(int singleByte, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_stated_cell_plain_text(IntPtr statedCell, out IntPtr @out);
+    internal static extern int tpdf_stated_cell_plain_text(IntPtr statedCell, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_stated_table_serialize(IntPtr statedTable, int format, out IntPtr @out);
+    internal static extern int tpdf_stated_table_serialize(IntPtr statedTable, int format, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_structure_tree_kids(IntPtr structureTree, out IntPtr @out);
@@ -6999,13 +6999,13 @@ internal static partial class Native
     internal static extern int tpdf_structure_tree_text_for_page_with(IntPtr structureTree, uint index, IntPtr page, IntPtr options, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_structured_text_plain_text(IntPtr structuredText, out IntPtr @out);
+    internal static extern int tpdf_structured_text_plain_text(IntPtr structuredText, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_structured_text_plain_text_with(IntPtr structuredText, IntPtr options, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_table_writer_finish(IntPtr tableWriter, out IntPtr @out);
+    internal static extern int tpdf_table_writer_finish(IntPtr tableWriter, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_table_writer_new(int format, out IntPtr @out);
@@ -7014,7 +7014,7 @@ internal static partial class Native
     internal static extern int tpdf_table_writer_page(IntPtr tableWriter, IntPtr page);
 
     [DllImport(Library)]
-    internal static extern int tpdf_table_writer_take_value(IntPtr tableWriter, out IntPtr @out);
+    internal static extern int tpdf_table_writer_take_value(IntPtr tableWriter, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_template_anchored(IntPtr template, byte[]? name, byte[]? label, IntPtr region, out IntPtr @out);
@@ -7035,19 +7035,19 @@ internal static partial class Native
     internal static extern int tpdf_template_with_options(IntPtr options, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_template_values_get(IntPtr templateValues, byte[]? name, out IntPtr @out);
+    internal static extern int tpdf_template_values_get(IntPtr templateValues, byte[]? name, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_text_encoding_for_label(byte[]? label, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_text_encoding_name(IntPtr textEncoding, out IntPtr @out);
+    internal static extern int tpdf_text_encoding_name(IntPtr textEncoding, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_text_line_words(IntPtr textLine, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_text_model_write(IntPtr textModel, int format, out IntPtr @out);
+    internal static extern int tpdf_text_model_write(IntPtr textModel, int format, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_text_page_mcid_props(IntPtr textPage, out IntPtr @out);
@@ -7080,13 +7080,13 @@ internal static partial class Native
     internal static extern int tpdf_text_page_new(IntPtr blocks, IntPtr mcidProps, IntPtr stated, IntPtr warnings, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_text_page_plain_text(IntPtr textPage, out IntPtr @out);
+    internal static extern int tpdf_text_page_plain_text(IntPtr textPage, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_text_page_plain_text_with(IntPtr textPage, IntPtr options, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_text_page_rectangle_text(IntPtr textPage, IntPtr rect, out IntPtr @out);
+    internal static extern int tpdf_text_page_rectangle_text(IntPtr textPage, IntPtr rect, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_text_page_select(IntPtr textPage, IntPtr from, IntPtr to, int snap, out IntPtr @out);
@@ -7095,10 +7095,10 @@ internal static partial class Native
     internal static extern int tpdf_text_page_select_between(IntPtr textPage, IntPtr from, IntPtr to, int snap, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_text_page_selection_text(IntPtr textPage, IntPtr selection, out IntPtr @out);
+    internal static extern int tpdf_text_page_selection_text(IntPtr textPage, IntPtr selection, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_text_page_serialize(IntPtr textPage, int format, IntPtr frame, out IntPtr @out);
+    internal static extern int tpdf_text_page_serialize(IntPtr textPage, int format, IntPtr frame, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_text_rect_bounds(IntPtr textRect, out IntPtr @out);
@@ -7110,7 +7110,7 @@ internal static partial class Native
     internal static extern int tpdf_text_span_of(IntPtr line, int unmerged, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_pdf_text_writer_finish(IntPtr pdfTextWriter, out IntPtr @out);
+    internal static extern int tpdf_pdf_text_writer_finish(IntPtr pdfTextWriter, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_pdf_text_writer_new(int format, out IntPtr @out);
@@ -7122,7 +7122,7 @@ internal static partial class Native
     internal static extern int tpdf_pdf_text_writer_page_with_images(IntPtr pdfTextWriter, IntPtr frame, IntPtr page, IntPtr images);
 
     [DllImport(Library)]
-    internal static extern int tpdf_pdf_text_writer_take_value(IntPtr pdfTextWriter, out IntPtr @out);
+    internal static extern int tpdf_pdf_text_writer_take_value(IntPtr pdfTextWriter, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_pdf_text_writer_with_options(int format, IntPtr options, out IntPtr @out);
@@ -7176,22 +7176,22 @@ internal static partial class Native
     internal static extern int tpdf_word_box_options_at_dpi(double resolution, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_word_boxes_alto(IntPtr wordBoxes, out IntPtr @out);
+    internal static extern int tpdf_word_boxes_alto(IntPtr wordBoxes, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_word_boxes_bbox_html(IntPtr wordBoxes, out IntPtr @out);
+    internal static extern int tpdf_word_boxes_bbox_html(IntPtr wordBoxes, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_word_boxes_hocr(IntPtr wordBoxes, out IntPtr @out);
+    internal static extern int tpdf_word_boxes_hocr(IntPtr wordBoxes, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_word_boxes_page_xml(IntPtr wordBoxes, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_word_boxes_tsv(IntPtr wordBoxes, out IntPtr @out);
+    internal static extern int tpdf_word_boxes_tsv(IntPtr wordBoxes, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
-    internal static extern int tpdf_math_canonical(byte[]? mathml, out IntPtr @out);
+    internal static extern int tpdf_math_canonical(byte[]? mathml, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_structure_check(IntPtr document, out IntPtr @out);

@@ -245,6 +245,7 @@ pub unsafe extern "C" fn tpdf_content_types_media_type(
     content_types: *const TpdfContentTypes,
     part: *const TpdfPartName,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
@@ -252,9 +253,10 @@ pub unsafe extern "C" fn tpdf_content_types_media_type(
         let part = crossing::held(part, "part")?;
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::xps::opc::ContentTypes::media_type(content_types, part)
                 .map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -459,6 +461,7 @@ pub unsafe extern "C" fn tpdf_xps_opc_package_media_type(
     xps_opc_package: *mut TpdfXpsOpcPackage,
     name: *const TpdfPartName,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -466,10 +469,11 @@ pub unsafe extern "C" fn tpdf_xps_opc_package_media_type(
         let name = crossing::held(name, "name")?;
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::xps::opc::Package::media_type(xps_opc_package, name)
                 .map_err(|error| crossing::refused(error, cx))?
                 .map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -691,14 +695,16 @@ pub unsafe extern "C" fn tpdf_xps_opc_package_validate(
 pub unsafe extern "C" fn tpdf_part_name_as_str(
     part_name: *const TpdfPartName,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let part_name = crossing::held(part_name, "part_name")?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::xps::opc::PartName::as_str(part_name).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -715,14 +721,16 @@ pub unsafe extern "C" fn tpdf_part_name_as_str(
 pub unsafe extern "C" fn tpdf_part_name_extension(
     part_name: *const TpdfPartName,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let part_name = crossing::held(part_name, "part_name")?;
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::xps::opc::PartName::extension(part_name).map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -739,14 +747,16 @@ pub unsafe extern "C" fn tpdf_part_name_extension(
 pub unsafe extern "C" fn tpdf_part_name_folded(
     part_name: *const TpdfPartName,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let part_name = crossing::held(part_name, "part_name")?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::xps::opc::PartName::folded(part_name).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -828,14 +838,16 @@ pub unsafe extern "C" fn tpdf_part_name_is_derivable_from(
 pub unsafe extern "C" fn tpdf_part_name_item_name(
     part_name: *const TpdfPartName,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let part_name = crossing::held(part_name, "part_name")?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::xps::opc::PartName::item_name(part_name).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -932,6 +944,7 @@ pub unsafe extern "C" fn tpdf_xps_opc_resolve_reference(
     base: *const c_char,
     reference: *const c_char,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
@@ -940,8 +953,9 @@ pub unsafe extern "C" fn tpdf_xps_opc_resolve_reference(
             crossing::there(crossing::text(reference, "reference")?, "reference")?.into();
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::xps::opc::resolve_reference(base, reference).map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }

@@ -212,9 +212,8 @@ FT-29.8, FT-29.9.
 
 701–800: FT-33.1, FT-33.2, FT-33.3, FT-35.1, FT-36.1, FT-36.2, FT-37.1.
 
-1001–1030: SU-12.10, SU-12.50, SU-12.70, SU-12.54, SU-12.74, SU-12.56,
-SU-12.57, SU-12.62, SU-12.58, SU-12.60, SU-12.68, SU-12.63, SU-12.65, SU-12.64,
-SU-12.69, SU-12.67, SU-12.75, SU-12.76.
+1001–1030: SU-12.50, SU-12.56, SU-12.62, SU-12.65, SU-12.64, SU-12.69,
+SU-12.75, SU-12.76.
 
 **The end phase.** First the full test and gate run on every target, each
 failure traced to the step that wrote it and each moved pin decided by

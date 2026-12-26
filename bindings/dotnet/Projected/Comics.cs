@@ -267,8 +267,8 @@ public sealed partial class RarEntry : IDisposable
     public string Name()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_rar_entry_name(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_rar_entry_name(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>The unpacked size in bytes.</summary>
@@ -487,8 +487,8 @@ public sealed partial class SevenZipEntry : IDisposable
     public string Name()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_seven_zip_entry_name(call.Lend(Handle), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_seven_zip_entry_name(call.Lend(Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>The unpacked size in bytes.</summary>
@@ -1302,7 +1302,7 @@ public static partial class CbzComicInfo
     /// <summary>Whether a stored path is the metadata entry.</summary>
     public static bool IsComicInfo(string name)
     {
-        Native.Check(Native.tpdf_cbz_comic_info_is_comic_info(Native.Utf8(name), out var answer));
+        Native.Check(Native.tpdf_cbz_comic_info_is_comic_info(Native.Text(name, nameof(name)), out var answer));
         return answer != 0;
     }
 
@@ -1900,7 +1900,7 @@ internal static partial class Native
     internal static extern int tpdf_rar_archive_warnings(IntPtr rarArchive, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_rar_entry_name(IntPtr rarEntry, out IntPtr @out);
+    internal static extern int tpdf_rar_entry_name(IntPtr rarEntry, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_rar_entry_size(IntPtr rarEntry, out ulong @out);
@@ -1939,7 +1939,7 @@ internal static partial class Native
     internal static extern int tpdf_seven_zip_archive_warnings(IntPtr sevenZipArchive, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_seven_zip_entry_name(IntPtr sevenZipEntry, out IntPtr @out);
+    internal static extern int tpdf_seven_zip_entry_name(IntPtr sevenZipEntry, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_seven_zip_entry_size(IntPtr sevenZipEntry, out ulong @out);

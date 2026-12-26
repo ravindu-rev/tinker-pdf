@@ -40,8 +40,13 @@ pub struct ParagraphEdit {
 impl ParagraphEdit {
     /// Has the paragraph at `index` among [`PageObjects::paragraphs`] say `text`.
     pub fn new(index: usize, text: impl Into<String>) -> ParagraphEdit {
+        ParagraphEdit::of(WhichParagraph::At(index), text)
+    }
+
+    /// Has `paragraph` say `text`.
+    pub fn of(paragraph: WhichParagraph, text: impl Into<String>) -> ParagraphEdit {
         ParagraphEdit {
-            paragraph: WhichParagraph::At(index),
+            paragraph,
             text: text.into(),
             area: None,
         }
@@ -50,11 +55,7 @@ impl ParagraphEdit {
     /// Has the one paragraph of the page that holds `held` say `text`, all of it
     /// ([`WhichParagraph::Holding`]).
     pub fn holding(held: impl Into<String>, text: impl Into<String>) -> ParagraphEdit {
-        ParagraphEdit {
-            paragraph: WhichParagraph::Holding(held.into()),
-            text: text.into(),
-            area: None,
-        }
+        ParagraphEdit::of(WhichParagraph::Holding(held.into()), text)
     }
 
     /// The same with `area` for its lines as well.

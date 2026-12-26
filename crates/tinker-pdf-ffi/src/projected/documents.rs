@@ -286,6 +286,7 @@ pub unsafe extern "C" fn tpdf_date_value_unix_seconds(
 pub unsafe extern "C" fn tpdf_defect_kind_as_str(
     defect_kind: *const TpdfDefectKind,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -296,8 +297,9 @@ pub unsafe extern "C" fn tpdf_defect_kind_as_str(
         )?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::DefectKind::as_str(defect_kind).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -576,6 +578,7 @@ pub unsafe extern "C" fn tpdf_event_verdict_is_accepted(
 pub unsafe extern "C" fn tpdf_event_verdict_text(
     event_verdict: *const TpdfEventVerdict,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -586,8 +589,9 @@ pub unsafe extern "C" fn tpdf_event_verdict_text(
         )?;
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::EventVerdict::text(&event_verdict).map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -1170,12 +1174,20 @@ pub unsafe extern "C" fn tpdf_permissions_raw(
 ///
 /// As [`crate::projected`] says of every call in it.
 #[no_mangle]
-pub unsafe extern "C" fn tpdf_tier_as_str(tier: c_int, out: *mut *mut c_char) -> TpdfStatus {
+pub unsafe extern "C" fn tpdf_tier_as_str(
+    tier: c_int,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
         let tier = crossing::arm(49, tier);
         let tier: tinker_pdf::Tier = crossing::made(&tier, "tier", cx)?;
-        crossing::hand_text(out, Some(tinker_pdf::Tier::as_str(tier).to_string()))?;
+        crossing::hand_text(
+            out,
+            out_len,
+            Some(tinker_pdf::Tier::as_str(tier).to_string()),
+        );
         Ok(())
     })
 }
@@ -1188,12 +1200,20 @@ pub unsafe extern "C" fn tpdf_tier_as_str(tier: c_int, out: *mut *mut c_char) ->
 ///
 /// As [`crate::projected`] says of every call in it.
 #[no_mangle]
-pub unsafe extern "C" fn tpdf_trigger_name(trigger: c_int, out: *mut *mut c_char) -> TpdfStatus {
+pub unsafe extern "C" fn tpdf_trigger_name(
+    trigger: c_int,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
         let trigger = crossing::arm(52, trigger);
         let trigger: tinker_pdf::Trigger = crossing::made(&trigger, "trigger", cx)?;
-        crossing::hand_text(out, Some(tinker_pdf::Trigger::name(trigger).to_string()))?;
+        crossing::hand_text(
+            out,
+            out_len,
+            Some(tinker_pdf::Trigger::name(trigger).to_string()),
+        );
         Ok(())
     })
 }

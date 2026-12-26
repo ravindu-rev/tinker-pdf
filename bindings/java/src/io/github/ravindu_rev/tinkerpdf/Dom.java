@@ -61,8 +61,9 @@ public record Dom(java.util.List<EpubXhtmlNode> nodes, Long root, java.util.List
     public String base() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeEpubMarkup.tpdf_dom_base, call.value(this::write), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeEpubMarkup.tpdf_dom_base, call.value(this::write), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -111,8 +112,9 @@ public record Dom(java.util.List<EpubXhtmlNode> nodes, Long root, java.util.List
     public String title() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeEpubMarkup.tpdf_dom_title, call.value(this::write), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeEpubMarkup.tpdf_dom_title, call.value(this::write), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 

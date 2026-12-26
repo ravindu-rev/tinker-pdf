@@ -39,8 +39,9 @@ public record InferredTable(long rows, long columns, java.util.List<InferredCell
     public String serialize(TableFormat format) {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeText.tpdf_inferred_table_serialize, call.value(this::write), format.ordinal(), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeText.tpdf_inferred_table_serialize, call.value(this::write), format.ordinal(), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 }

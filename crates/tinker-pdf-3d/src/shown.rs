@@ -30,7 +30,9 @@ pub struct Shown<'s> {
     /// The resolution it is shown at, for [`Scene::mesh`]: all there is of it
     /// where nothing asks for less, or where whoever draws it is to choose.
     pub resolution: u32,
-    shading: Option<&'s Shading>,
+    /// The lists of shaders its parts are drawn by ([`Shown::shaders`]), or
+    /// `None` where nothing says one.
+    pub shading: Option<&'s Shading>,
 }
 
 impl<'s> Shown<'s> {

@@ -70,7 +70,7 @@ final class NativeComics {
             Native.lazy("tpdf_rar_archive_warnings", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_rar_entry_name =
-            Native.lazy("tpdf_rar_entry_name", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_rar_entry_name", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_rar_entry_size =
             Native.lazy("tpdf_rar_entry_size", Native.INT, Native.ADDRESS, Native.ADDRESS);
@@ -109,7 +109,7 @@ final class NativeComics {
             Native.lazy("tpdf_seven_zip_archive_warnings", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_seven_zip_entry_name =
-            Native.lazy("tpdf_seven_zip_entry_name", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_seven_zip_entry_name", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_seven_zip_entry_size =
             Native.lazy("tpdf_seven_zip_entry_size", Native.INT, Native.ADDRESS, Native.ADDRESS);

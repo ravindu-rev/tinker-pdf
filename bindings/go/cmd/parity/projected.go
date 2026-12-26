@@ -9,35 +9,45 @@ var projected = []struct {
 	name string
 	run  func(*shown)
 }{
-	{"first-values", firstValues},
-	{"warning-kinds", warningKinds},
-	{"documents", documents},
-	{"object-model", objectModel},
-	{"object-edits", objectEdits},
-	{"sources", sources},
-	{"font-seam", fontSeam},
-	{"document-scripts", documentScripts},
-	{"graphics-state", graphicsState},
-	{"colour-spaces", colourSpaces},
-	{"tints", tints},
-	{"compressed-images", compressedImages},
-	{"render-options", renderOptions},
-	{"bitmaps", bitmaps},
-	{"separations", separations},
-	{"page-walks", pageWalks},
-	{"counted", counted},
-	{"text-structure", textStructure},
-	{"ocr-layer", ocrLayer},
-	{"archive-report", archiveReport},
-	{"epub-package", epubPackage},
-	{"epub-markup", epubMarkup},
-	{"epub-faces", epubFaces},
-	{"xps-package", xpsPackage},
-	{"xps-fonts", xpsFonts},
-	{"comic-archives", comicArchives},
+	{"first-values", firstValuesScript},
+	{"warning-kinds", warningKindsScript},
+	{"documents", documentsScript},
+	{"object-model", objectModelScript},
+	{"object-edits", objectEditsScript},
+	{"sources", sourcesScript},
+	{"font-seam", fontSeamScript},
+	{"document-scripts", documentScriptsScript},
+	{"graphics-state", graphicsStateScript},
+	{"colour-spaces", colourSpacesScript},
+	{"tints", tintsScript},
+	{"compressed-images", compressedImagesScript},
+	{"render-options", renderOptionsScript},
+	{"bitmaps", bitmapsScript},
+	{"separations", separationsScript},
+	{"page-walks", pageWalksScript},
+	{"counted", countedScript},
+	{"text-structure", textStructureScript},
+	{"ocr-layer", ocrLayerScript},
+	{"archive-report", archiveReportScript},
+	{"epub-package", epubPackageScript},
+	{"epub-markup", epubMarkupScript},
+	{"epub-faces", epubFacesScript},
+	{"xps-package", xpsPackageScript},
+	{"xps-fonts", xpsFontsScript},
+	{"comic-archives", comicArchivesScript},
+	{"layers", layersScript},
+	{"page-objects", pageObjectsScript},
+	{"revisions", revisionsScript},
+	{"attachments", attachmentsScript},
+	{"page-assembly", pageAssemblyScript},
+	{"settings", settingsScript},
+	{"journal", journalScript},
+	{"export", exportScript},
+	{"measurement", measurementScript},
+	{"artwork", artworkScript},
 }
 
-func firstValues(out *shown) {
+func firstValuesScript(out *shown) {
 	{
 		v := got(GetBuildInfo()).Spec
 		out.line(showText(v))
@@ -130,7 +140,7 @@ func firstValues(out *shown) {
 	}
 }
 
-func warningKinds(out *shown) {
+func warningKindsScript(out *shown) {
 	for _, one_ := range []WarningKind{WarningKindSecurityHandler{Value: HandlerNoteDeprecatedRevision5}, WarningKindPageTreeCycle{}, WarningKindPageTreeTruncated{}, WarningKindMediaBoxMissing{}, WarningKindPageCountMismatch{}, WarningKindContentTruncated{}, WarningKindTreeCycle{}, WarningKindTreeTruncated{}, WarningKindTreeOddEntries{}, WarningKindOutlineCycle{}, WarningKindOutlineTruncated{}, WarningKindPageLabelsTruncated{}, WarningKindArticleBroken{}, WarningKindBeadUnplaced{}, WarningKindPortfolioBroken{}, WarningKindFieldTreeTruncated{}, WarningKindActionCycle{}, WarningKindActionsTruncated{}, WarningKindUnterminatedString{}, WarningKindUnterminatedHexString{}, WarningKindNonHexInHexString{}, WarningKindBadNameEscape{}, WarningKindNameTruncated{}, WarningKindIntOverflowClamped{}, WarningKindRealOverflowClamped{}, WarningKindDoubledSign{}, WarningKindExponentNumber{}, WarningKindMalformedNumberPrefix{}, WarningKindStreamKeywordBadEol{}, WarningKindStreamWithoutDict{}, WarningKindStreamLengthMissing{}, WarningKindDepthCapHit{}, WarningKindArrayCapHit{}, WarningKindDictCapHit{}, WarningKindUnterminatedArray{}, WarningKindUnterminatedDict{}, WarningKindMismatchedClose{}, WarningKindDictKeyNotName{}, WarningKindMissingDictValue{}, WarningKindDuplicateDictKey{}, WarningKindUnexpectedKeyword{}, WarningKindUnexpectedToken{}, WarningKindMissingEndobj{}, WarningKindWarningCapReached{}, WarningKindHeaderNotAtStart{}, WarningKindHeaderMissing{}, WarningKindStartxrefMissing{}, WarningKindStartxrefUnusable{}, WarningKindXrefUnreadable{}, WarningKindXrefSubsectionMalformed{}, WarningKindXrefEntryMalformed{}, WarningKindXrefTrailerMissing{}, WarningKindXrefStreamWidthsBad{}, WarningKindXrefStreamIndexBad{}, WarningKindXrefStreamTruncated{}, WarningKindXrefStreamUnknownType{}, WarningKindXrefPrevCycle{}, WarningKindXrefPrevBad{}, WarningKindXrefChainCapHit{}, WarningKindHybridXrefStmUnreadable{}, WarningKindObjectHeaderMismatch{}, WarningKindObjectRepaired{}, WarningKindObjectMissing{}, WarningKindObjectCycle{}, WarningKindLoadDepthCapHit{}, WarningKindResolveDepthCapHit{}, WarningKindObjStmNotAStream{}, WarningKindObjStmHeaderBad{}, WarningKindObjStmPairsTruncated{}, WarningKindObjStmEntryOutOfRange{}, WarningKindObjStmIndexMismatch{}, WarningKindObjStmEntryIsStream{}, WarningKindStreamLengthRecovered{Declared: ptr(uint64(3)), Actual: uint64(4)}, WarningKindStreamEndstreamMissing{}, WarningKindStreamLengthNotAnInteger{}, WarningKindFilterUnknown{}, WarningKindFilterParamsBad{}, WarningKindImageCodecNotDecoded{}, WarningKindFilter{Value: InflateWarningPredictorRowShort}, WarningKindCMap{Value: CMapWarningParentCycle{}}, WarningKindPredefinedCMapUnknown{Value: []byte("\x07\x00\xff")}, WarningKindPredefinedCMapApproximate{Value: []byte("\x08\x00\xff")}, WarningKindMultipleMasterInstance{Value: MultipleMasterInstanceDefaultAxisCount}, WarningKindType42Program{Value: ProgramKeyFontFile3}, WarningKindCalculatorTokenRefused{Value0: CalculatorTokenOperator, Value1: []byte("\x0c\x00\xff")}, WarningKindTrailerSynthesized{}, WarningKindRootSynthesized{}, WarningKindRootMissing{}, WarningKindDocumentRescanned{}, WarningKindLinearizedLengthMismatch{}, WarningKindLinearizedParametersUnusable{}, WarningKindLinearizedHintsUnusable{}, WarningKindLinearizedPageHintRejected{}, WarningKindWholeFileFetched{}, WarningKindFieldCharacterUnrepresentable{Character: rune(110)}, WarningKindRichText{Value: RichTextFaultUnread{}}, WarningKindEmbeddedFileChecksum{}, WarningKindEmbeddedFileSize{}} {
 		_ = one_
 		{
@@ -288,7 +298,7 @@ func warningKinds(out *shown) {
 	}
 }
 
-func documents(out *shown) {
+func documentsScript(out *shown) {
 	doc_ := givenOpen(file("testdata/form-fields.pdf"))
 	_ = doc_
 	defer doc_.Close()
@@ -797,7 +807,7 @@ func documents(out *shown) {
 	}
 }
 
-func objectModel(out *shown) {
+func objectModelScript(out *shown) {
 	doc_ := givenOpen(file("testdata/form-fields.pdf"))
 	_ = doc_
 	defer doc_.Close()
@@ -1558,7 +1568,7 @@ func objectModel(out *shown) {
 	}
 }
 
-func objectEdits(out *shown) {
+func objectEditsScript(out *shown) {
 	doc_ := givenOpen(file("testdata/form-fields.pdf"))
 	_ = doc_
 	defer doc_.Close()
@@ -1847,7 +1857,7 @@ func objectEdits(out *shown) {
 	}
 }
 
-func sources(out *shown) {
+func sourcesScript(out *shown) {
 	slice_ := got(SliceSourceNew(file("testdata/form-fields.pdf")))
 	_ = slice_
 	defer slice_.Close()
@@ -2018,7 +2028,7 @@ func sources(out *shown) {
 	}
 }
 
-func fontSeam(out *shown) {
+func fontSeamScript(out *shown) {
 	doc_ := givenOpen(file("testdata/simple-text.pdf"))
 	_ = doc_
 	defer doc_.Close()
@@ -2113,7 +2123,7 @@ func fontSeam(out *shown) {
 	}
 }
 
-func documentScripts(out *shown) {
+func documentScriptsScript(out *shown) {
 	doc_ := givenOpen(file("testdata/form-fields.pdf"))
 	_ = doc_
 	defer doc_.Close()
@@ -2268,7 +2278,7 @@ func documentScripts(out *shown) {
 	}
 }
 
-func graphicsState(out *shown) {
+func graphicsStateScript(out *shown) {
 	builder_ := givenBuild()
 	_ = builder_
 	defer builder_.Close()
@@ -2393,7 +2403,7 @@ func graphicsState(out *shown) {
 	}
 }
 
-func colourSpaces(out *shown) {
+func colourSpacesScript(out *shown) {
 	builder_ := givenBuild()
 	_ = builder_
 	defer builder_.Close()
@@ -2472,7 +2482,7 @@ func colourSpaces(out *shown) {
 	}
 }
 
-func tints(out *shown) {
+func tintsScript(out *shown) {
 	builder_ := givenBuild()
 	_ = builder_
 	defer builder_.Close()
@@ -2514,7 +2524,7 @@ func tints(out *shown) {
 	}
 }
 
-func compressedImages(out *shown) {
+func compressedImagesScript(out *shown) {
 	photo_ := got(PictureFileReadOwned(file("crates/tinker-pdf/tests/cbz/source/page3.jpg")))
 	_ = photo_
 	defer photo_.Close()
@@ -2676,7 +2686,7 @@ func compressedImages(out *shown) {
 	}
 }
 
-func renderOptions(out *shown) {
+func renderOptionsScript(out *shown) {
 	doc_ := givenOpen(file("testdata/annotations.pdf"))
 	_ = doc_
 	defer doc_.Close()
@@ -2948,7 +2958,7 @@ func renderOptions(out *shown) {
 	}
 }
 
-func bitmaps(out *shown) {
+func bitmapsScript(out *shown) {
 	doc_ := givenOpen(file("testdata/annotations.pdf"))
 	_ = doc_
 	defer doc_.Close()
@@ -3090,7 +3100,7 @@ func bitmaps(out *shown) {
 	}
 }
 
-func separations(out *shown) {
+func separationsScript(out *shown) {
 	doc_ := givenOpen(file("testdata/annotations.pdf"))
 	_ = doc_
 	defer doc_.Close()
@@ -3111,7 +3121,7 @@ func separations(out *shown) {
 	}
 }
 
-func pageWalks(out *shown) {
+func pageWalksScript(out *shown) {
 	doc_ := givenOpen(file("testdata/simple-text.pdf"))
 	_ = doc_
 	defer doc_.Close()
@@ -3126,7 +3136,7 @@ func pageWalks(out *shown) {
 	}, func(p0 uint32, p1 uint64) { out.line(showUint(p0)); out.line(showUint(p1)) }))
 }
 
-func counted(out *shown) {
+func countedScript(out *shown) {
 	doc_ := givenOpen(file("testdata/form-fields.pdf"))
 	_ = doc_
 	defer doc_.Close()
@@ -3254,7 +3264,7 @@ func counted(out *shown) {
 	}
 }
 
-func textStructure(out *shown) {
+func textStructureScript(out *shown) {
 	book_ := givenOpen(file("testdata/formats/book.epub"))
 	_ = book_
 	defer book_.Close()
@@ -4373,7 +4383,7 @@ func textStructure(out *shown) {
 	}
 }
 
-func ocrLayer(out *shown) {
+func ocrLayerScript(out *shown) {
 	doc_ := givenOpen(file("testdata/simple-text.pdf"))
 	_ = doc_
 	defer doc_.Close()
@@ -4443,7 +4453,7 @@ func ocrLayer(out *shown) {
 	}
 }
 
-func archiveReport(out *shown) {
+func archiveReportScript(out *shown) {
 	book_ := givenOpen(file("testdata/formats/book.epub"))
 	_ = book_
 	defer book_.Close()
@@ -4565,7 +4575,7 @@ func archiveReport(out *shown) {
 	out.line(showObject(343))
 }
 
-func epubPackage(out *shown) {
+func epubPackageScript(out *shown) {
 	archive_ := got(CbzOpenArchive(file("testdata/formats/book.epub"), got(DefaultZipLimits())))
 	_ = archive_
 	defer archive_.Close()
@@ -4931,7 +4941,7 @@ func epubPackage(out *shown) {
 	}
 }
 
-func epubMarkup(out *shown) {
+func epubMarkupScript(out *shown) {
 	limits_ := got(DefaultXmlLimits())
 	_ = limits_
 	dom_ := got(EpubXhtmlRead([]byte("\x3c\x68\x74\x6d\x6c\x20\x78\x6d\x6c\x6e\x73\x3d\x22\x68\x74\x74\x70\x3a\x2f\x2f\x77\x77\x77\x2e\x77\x33\x2e\x6f\x72\x67\x2f\x31\x39\x39\x39\x2f\x78\x68\x74\x6d\x6c\x22\x3e\x3c\x68\x65\x61\x64\x3e\x3c\x74\x69\x74\x6c\x65\x3e\x4f\x6e\x65\x3c\x2f\x74\x69\x74\x6c\x65\x3e\x3c\x6d\x65\x74\x61\x20\x6e\x61\x6d\x65\x3d\x22\x76\x69\x65\x77\x70\x6f\x72\x74\x22\x20\x63\x6f\x6e\x74\x65\x6e\x74\x3d\x22\x77\x69\x64\x74\x68\x3d\x36\x30\x30\x2c\x68\x65\x69\x67\x68\x74\x3d\x38\x30\x30\x22\x2f\x3e\x3c\x2f\x68\x65\x61\x64\x3e\x3c\x62\x6f\x64\x79\x20\x69\x64\x3d\x22\x62\x22\x3e\x3c\x70\x20\x69\x64\x3d\x22\x70\x22\x3e\x54\x77\x6f\x20\x3c\x65\x6d\x3e\x74\x68\x72\x65\x65\x3c\x2f\x65\x6d\x3e\x3c\x2f\x70\x3e\x3c\x2f\x62\x6f\x64\x79\x3e\x3c\x2f\x68\x74\x6d\x6c\x3e"), limits_))
@@ -5004,7 +5014,7 @@ func epubMarkup(out *shown) {
 	}
 }
 
-func epubFaces(out *shown) {
+func epubFacesScript(out *shown) {
 	for _, one_ := range []FaceDefect{FaceDefectUnsupportedFormat{Value: "t1\u00e9"}, FaceDefectPackedContainer{Format: "t2\u00e9", Why: WoffErrorTruncated{}}, FaceDefectLocalUnavailable{}, FaceDefectResourceMissing{}, FaceDefectUnreadable{}, FaceDefectKeyUnavailable{Value: KeyDefectIdentifierIsNotAUuid}, FaceDefectNotAFont{}, FaceDefectNoUsableSource{}, FaceDefectInstanceRefused{Value: InstanceErrorTooManyFontDicts{Count: uint64(6)}}, FaceDefectInstancesSpent{}} {
 		_ = one_
 		{
@@ -5032,7 +5042,7 @@ func epubFaces(out *shown) {
 	}
 }
 
-func xpsPackage(out *shown) {
+func xpsPackageScript(out *shown) {
 	archive_ := got(CbzOpenArchive(file("testdata/formats/pages.xps"), got(DefaultZipLimits())))
 	_ = archive_
 	defer archive_.Close()
@@ -5247,7 +5257,7 @@ func xpsPackage(out *shown) {
 	}
 }
 
-func xpsFonts(out *shown) {
+func xpsFontsScript(out *shown) {
 	part_ := got(PartNameFromAbsolute("/Resources/0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9.odttf"))
 	_ = part_
 	defer part_.Close()
@@ -5269,7 +5279,7 @@ func xpsFonts(out *shown) {
 	}
 }
 
-func comicArchives(out *shown) {
+func comicArchivesScript(out *shown) {
 	limits_ := got(DefaultCbzLimits())
 	_ = limits_
 	zip_ := got(CbzOpenArchive(file("crates/tinker-pdf/tests/cbz/python-lzma.cbz"), got(DefaultZipLimits())))
@@ -5606,6 +5616,2738 @@ func comicArchives(out *shown) {
 	}
 	{
 		v := CbzZipLimitsMaxZipNameLen()
+		out.line(showUint(v))
+	}
+}
+
+func layersScript(out *shown) {
+	builder_ := givenBuild()
+	_ = builder_
+	defer builder_.Close()
+	one_ := got(builder_.AddLayer("One", true))
+	_ = one_
+	defer one_.Close()
+	two_ := got(builder_.AddLayer("Two", false))
+	_ = two_
+	defer two_.Close()
+	either_ := got(builder_.AddLayerMembership(got(LayerMembershipNew(LayerPolicyAnyOn, []*LayerId{one_, two_}))))
+	_ = either_
+	defer either_.Close()
+	neither_ := got(builder_.AddLayerMembership(got(LayerMembershipWhen(LayerExpressionNot{Value: LayerExpressionOr{Value: []LayerExpression{LayerExpressionLayer{Value: one_}, LayerExpressionLayer{Value: two_}}}}))))
+	_ = neither_
+	defer neither_.Close()
+	{
+		v := got(builder_.AddLayerConfiguration(NewLayerConfiguration{Name: "Print", Creator: ptr("a script"), Base: LayerBaseOff, On: []*LayerId{one_}, Off: []*LayerId{}, Order: []LayerEntry{LayerEntryLabel{Value0: "Both", Value1: []LayerEntry{LayerEntryLayer{Value0: one_, Value1: []LayerEntry{LayerEntryLayer{Value0: two_, Value1: []LayerEntry{}}}}}}}, RadioGroups: [][]*LayerId{[]*LayerId{one_, two_}}, Locked: []*LayerId{two_}}))
+		out.line(showOption(v, func(v uint64) string { return showUint(v) }))
+	}
+	{
+		v := got(builder_.SetLayerOrder([]LayerEntry{LayerEntryLayer{Value0: two_, Value1: []LayerEntry{}}, LayerEntryLayer{Value0: one_, Value1: []LayerEntry{}}}))
+		out.line(showBool(v))
+	}
+	{
+		v := got(builder_.SetRadioLayers([][]*LayerId{[]*LayerId{one_, two_}}))
+		out.line(showBool(v))
+	}
+	{
+		v := got(builder_.LockLayer(one_))
+		out.line(showBool(v))
+	}
+	{
+		v := got(builder_.AddNamedDestination([]byte("\x74\x6f\x70"), uint32(0), DestKindValueFitH{Top: ptr(float64(90.0))}))
+		out.line(showBool(v))
+	}
+	page_ := givenBegin(builder_, float64(100.0), float64(100.0))
+	_ = page_
+	defer page_.Close()
+	square_ := got(got(PdfPathNew()).Rectangle(float64(10.0), float64(10.0), float64(30.0), float64(30.0)))
+	_ = square_
+	defer square_.Close()
+	{
+		v := got(page_.BeginOptional(either_))
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.Draw(square_, got(PathStyleFilled(got(FillOfColor([]float64{float64(1.0), float64(0.0), float64(0.0)}))))))
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.BeginOptional(neither_))
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.Draw(square_, got(PathStyleFilled(got(FillOfColor([]float64{float64(0.0), float64(0.0), float64(1.0)}))))))
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.EndOptional())
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.EndOptional())
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.EndOptional())
+		out.line(showBool(v))
+	}
+	givenPush(builder_, page_)
+	made_ := givenFinish(builder_)
+	_ = made_
+	{
+		v := made_
+		out.line(showBytes(v))
+	}
+	editor_ := givenEdit(givenOpen(made_))
+	_ = editor_
+	defer editor_.Close()
+	group_ := got(editor_.AddLayer("Three", true, with(got(DefaultLayerUsage()), func(v *LayerUsage) { v.Print = ptr(false); v.Element = ptr(PageElementLogo) })))
+	_ = group_
+	{
+		v := got(editor_.IsLayer(group_))
+		out.line(showBool(v))
+	}
+	{
+		v := got(editor_.SetLayerVisible(group_, false))
+		out.line(showBool(v))
+	}
+	{
+		v := got(editor_.SetLayerVisibleIn(ptr(uint64(0)), group_, true))
+		out.line(showBool(v))
+	}
+	{
+		v := got(editor_.SetLayerLocked(nil, group_, true))
+		out.line(showBool(v))
+	}
+	{
+		v := got(editor_.SetLayerOrder(nil, []EditorLayerEntry{EditorLayerEntryLabel{Value0: "All", Value1: []EditorLayerEntry{EditorLayerEntryLayer{Value0: group_, Value1: []EditorLayerEntry{}}}}}))
+		out.line(showBool(v))
+	}
+	other_ := got(editor_.AddLayer("Four", false, got(DefaultLayerUsage())))
+	_ = other_
+	{
+		v := got(editor_.SetRadioLayers(nil, [][]ObjRef{[]ObjRef{group_, other_}}))
+		out.line(showBool(v))
+	}
+	kept_ := (*got(editor_.AddLayerMembership(got(EditorLayerMembershipWhen(EditorLayerExpressionLayer{Value: group_})))))
+	_ = kept_
+	{
+		v := got(editor_.AddLayerConfiguration(EditorLayerConfiguration{Name: "Screen", Creator: nil, Base: LayerBaseUnchanged, On: []ObjRef{}, Off: []ObjRef{group_}, Order: nil, RadioGroups: nil, Locked: []ObjRef{}}))
+		out.line(showOption(v, func(v uint64) string { return showUint(v) }))
+	}
+	{
+		v := got(editor_.ChooseLayerConfiguration(uint64(1)))
+		out.line(showBool(v))
+	}
+	{
+		v := got(editor_.RemoveLayerConfiguration(uint64(0)))
+		out.line(showBool(v))
+	}
+	drawn_ := got(editor_.Allocate())
+	_ = drawn_
+	done(editor_.PutStream(drawn_, StreamData{Dict: got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x54\x79\x70\x65"), V1: PdfObjectName{Value: []byte("\x58\x4f\x62\x6a\x65\x63\x74")}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x53\x75\x62\x74\x79\x70\x65"), V1: PdfObjectName{Value: []byte("\x46\x6f\x72\x6d")}}})), Data: []byte("")}))
+	{
+		v := got(editor_.SetLayerOf(drawn_, ptr(kept_)))
+		out.line(showBool(v))
+	}
+	{
+		v := got(editor_.AddNamedDestination([]byte("\x77\x68\x6f\x6c\x65"), uint32(0), DestKindValueFit{}))
+		out.line(showBool(v))
+	}
+	{
+		v := got(editor_.RemoveLayer(group_))
+		out.line(showBool(v))
+	}
+	{
+		v := got(DestKindValueIsWritable(DestKindValueFitR{Left: float64(0.0), Bottom: float64(0.0), Right: float64(nan), Top: float64(1.0)}))
+		out.line(showBool(v))
+	}
+	{
+		v := givenSaved(editor_)
+		out.line(showBytes(v))
+	}
+	for _, one2_ := range []EditorLayerConfiguration{EditorLayerConfiguration{Name: "t1\u00e9", Creator: ptr("t3\u00e9"), Base: LayerBaseOn, On: []ObjRef{ObjRef{Num: uint32(7), Gen: uint16(8)}, ObjRef{Num: uint32(10), Gen: uint16(11)}}, Off: []ObjRef{ObjRef{Num: uint32(14), Gen: uint16(15)}, ObjRef{Num: uint32(17), Gen: uint16(18)}}, Order: []EditorLayerEntry{EditorLayerEntryLayer{Value0: ObjRef{Num: uint32(23), Gen: uint16(24)}, Value1: []EditorLayerEntry{}}, EditorLayerEntryLabel{Value0: "t27\u00e9", Value1: []EditorLayerEntry{}}}, RadioGroups: [][]ObjRef{[]ObjRef{ObjRef{Num: uint32(33), Gen: uint16(34)}, ObjRef{Num: uint32(36), Gen: uint16(37)}}, []ObjRef{ObjRef{Num: uint32(40), Gen: uint16(41)}, ObjRef{Num: uint32(43), Gen: uint16(44)}}}, Locked: []ObjRef{ObjRef{Num: uint32(47), Gen: uint16(48)}, ObjRef{Num: uint32(50), Gen: uint16(51)}}}, EditorLayerConfiguration{Name: "t52\u00e9", Creator: nil, Base: LayerBaseOff, On: []ObjRef{ObjRef{Num: uint32(57), Gen: uint16(58)}, ObjRef{Num: uint32(60), Gen: uint16(61)}}, Off: []ObjRef{ObjRef{Num: uint32(64), Gen: uint16(65)}, ObjRef{Num: uint32(67), Gen: uint16(68)}}, Order: nil, RadioGroups: nil, Locked: []ObjRef{ObjRef{Num: uint32(73), Gen: uint16(74)}, ObjRef{Num: uint32(76), Gen: uint16(77)}}}} {
+		_ = one2_
+		{
+			v := one2_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(EditorLayerConfigurationNew("t78\u00e9"))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one2_ := range []EditorLayerMembership{EditorLayerMembership{Layers: []ObjRef{ObjRef{Num: uint32(3), Gen: uint16(4)}, ObjRef{Num: uint32(6), Gen: uint16(7)}}, Policy: LayerPolicyAllOn, Expression: EditorLayerExpressionLayer{Value: ObjRef{Num: uint32(12), Gen: uint16(13)}}}, EditorLayerMembership{Layers: []ObjRef{ObjRef{Num: uint32(16), Gen: uint16(17)}, ObjRef{Num: uint32(19), Gen: uint16(20)}}, Policy: LayerPolicyAnyOn, Expression: nil}} {
+		_ = one2_
+		{
+			v := one2_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(EditorLayerMembershipNew(LayerPolicyAnyOn, []ObjRef{ObjRef{Num: uint32(26), Gen: uint16(27)}, ObjRef{Num: uint32(29), Gen: uint16(30)}}))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one2_ := range []NewLayerConfiguration{NewLayerConfiguration{Name: "t1\u00e9", Creator: ptr("t3\u00e9"), Base: LayerBaseOn, On: []*LayerId{either_, either_}, Off: []*LayerId{either_, either_}, Order: []LayerEntry{LayerEntryLayer{Value0: either_, Value1: []LayerEntry{}}, LayerEntryLabel{Value0: "t17\u00e9", Value1: []LayerEntry{}}}, RadioGroups: [][]*LayerId{[]*LayerId{either_, either_}, []*LayerId{either_, either_}}, Locked: []*LayerId{either_, either_}}, NewLayerConfiguration{Name: "t30\u00e9", Creator: nil, Base: LayerBaseOff, On: []*LayerId{either_, either_}, Off: []*LayerId{either_, either_}, Order: nil, RadioGroups: nil, Locked: []*LayerId{either_, either_}}} {
+		_ = one2_
+		{
+			v := one2_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(NewLayerConfigurationNew("t44\u00e9"))
+		out.line(got(ShowValue(v)))
+	}
+}
+
+func pageObjectsScript(out *shown) {
+	builder_ := givenBuild()
+	_ = builder_
+	defer builder_.Close()
+	{
+		v := got(builder_.AddContentTextWith([]byte("\x25\x40\x6d\x65\x64\x69\x61\x20\x30\x20\x30\x20\x33\x30\x30\x20\x32\x30\x30\x0a\x25\x40\x70\x61\x67\x65\x0a\x25\x40\x66\x6f\x6e\x74\x20\x2f\x46\x20\x2f\x48\x65\x6c\x76\x65\x74\x69\x63\x61\x0a\x71\x20\x30\x20\x30\x2e\x36\x20\x30\x2e\x33\x20\x72\x67\x20\x32\x30\x20\x32\x30\x20\x36\x30\x20\x34\x30\x20\x72\x65\x20\x66\x20\x51\x0a\x71\x20\x31\x30\x30\x20\x32\x30\x20\x38\x30\x20\x34\x30\x20\x72\x65\x20\x57\x20\x6e\x20\x31\x20\x30\x20\x30\x20\x52\x47\x20\x33\x20\x77\x20\x31\x30\x30\x20\x32\x30\x20\x6d\x20\x31\x39\x30\x20\x37\x30\x20\x6c\x20\x53\x20\x51\x0a\x42\x54\x20\x2f\x46\x20\x31\x32\x20\x54\x66\x20\x32\x30\x20\x31\x35\x30\x20\x54\x64\x20\x28\x44\x65\x61\x72\x20\x4e\x41\x4d\x45\x2c\x20\x79\x6f\x75\x72\x20\x6f\x72\x64\x65\x72\x29\x20\x54\x6a\x20\x30\x20\x2d\x31\x34\x20\x54\x64\x20\x28\x68\x61\x73\x20\x62\x65\x65\x6e\x20\x73\x65\x6e\x74\x2e\x29\x20\x54\x6a\x20\x45\x54\x0a"), []Tuple2[string, []byte]{}))
+		out.line(showUint(v))
+	}
+	doc_ := givenOpen(givenFinish(builder_))
+	_ = doc_
+	defer doc_.Close()
+	editor_ := givenEdit(doc_)
+	_ = editor_
+	defer editor_.Close()
+	reader_ := got(ReaderNew(editor_))
+	_ = reader_
+	defer reader_.Close()
+	{
+		v := got(reader_.PageCount())
+		out.line(showUint(v))
+	}
+	page_ := got(reader_.Page(uint32(0)))
+	_ = page_
+	defer page_.Close()
+	{
+		v := got(page_.Walk())
+		out.line(showList(v, func(v Tuple2[ObjectId, PageObject]) string {
+			return showParts(got(ShowValue(v.V0)), got(ShowValue(v.V1)))
+		}))
+	}
+	{
+		v := got(page_.Paragraphs())
+		out.line(showList(v, func(v PageObjectsParagraph) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(page_.Shaped(uint64(0), "Dear Ada", []*FontMetrics{}))
+		out.line(showOption(v, func(v Shaped) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(editor_.PageContents(got(editor_.PageRefs())[0]))
+		out.line(showList(v, func(v ObjRef) string { return got(ShowValue(v)) }))
+	}
+	if v := got(editor_.PageResources(got(editor_.PageRefs())[0])); v != nil {
+		resources_ := *v
+		_ = resources_
+		{
+			v := got(editor_.NameResource(resources_, []byte("\x46\x6f\x6e\x74"), []byte("\x46"), PdfObjectNull{}))
+			out.line(showParts(showNilable(v.V0, v.V0 == nil, func(v []byte) string { return showBytes(v) }), got(ShowValue(v.V1))))
+		}
+	}
+	{
+		v := got(editor_.Revision())
+		out.line(showUint(v))
+	}
+	{
+		v := got(PageObjectsApply(editor_, page_, []Edit{EditFill{Object: got(page_.Walk())[0].V0, Color: ObjectColorRgb{Value: []float64{float64(0.5), float64(0.0), float64(0.5)}}}, EditInsert{Before: got(page_.Walk())[0].V0, Content: InsertedObject{Value: got(got(page_.Copy(got(page_.Walk())[1].V0)).Under([]float64{float64(1.0), float64(0.0), float64(0.0), float64(1.0), float64(5.0), float64(5.0)}))}}}))
+		out.line(got(ShowValue(v)))
+	}
+	out.fails(func() error {
+		_, err := PageObjectsApply(editor_, page_, []Edit{EditRemove{Object: got(got(page_.Walk())[0].V0.Child(uint64(7)))}})
+		return err
+	}, func(v any) string { return got(ShowValue(v.(EditError))) })
+	after_ := got(PageObjectsRead(editor_, uint32(0)))
+	_ = after_
+	defer after_.Close()
+	{
+		v := got(after_.Drawn())
+		out.line(showUint(v))
+	}
+	{
+		v := got(PageObjectsEditParagraphs(editor_, after_, []ParagraphEdit{got(ParagraphEditHolding("order", "Dear Ada, your order has been sent."))}, []*FontMetrics{}))
+		out.line(got(ShowValue(v)))
+	}
+	last_ := got(PageObjectsRead(editor_, uint32(0)))
+	_ = last_
+	defer last_.Close()
+	replaced_ := got(PageObjectsReplacePlaceholders(editor_, last_, []Placeholder{got(PlaceholderNew("Ada", "Grace"))}, []*FontMetrics{}))
+	_ = replaced_
+	defer replaced_.Close()
+	_ = replaced_
+	out.line(showObject(675))
+	{
+		v := got(replaced_.Count(uint64(0)))
+		out.line(showUint(v))
+	}
+	out.fails(func() error { _, err := PageObjectsRead(editor_, uint32(9)); return err }, func(v any) string { return got(ShowValue(v.(ReadError))) })
+	{
+		v := got(editor_.Upcoming())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(after_.Clips())
+		out.line(showList(v, func(v ObjectClip) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(after_.Index())
+		out.line(showUint(v))
+	}
+	{
+		v := got(after_.Kept())
+		out.line(showUint(v))
+	}
+	{
+		v := got(after_.Object((*got(ObjectIdFromPath([]uint64{uint64(3), uint64(4)})))))
+		out.line(showOption(v, func(v PageObject) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(after_.Objects())
+		out.line(showList(v, func(v PageObject) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(after_.Scopes())
+		out.line(showList(v, func(v ObjectScope) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(replaced_.Applied())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(replaced_.Places())
+		out.line(showList(v, func(v PlaceholderPlace) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(replaced_.Warnings())
+		out.line(showList(v, func(v FaceWarning) string { return got(ShowValue(v)) }))
+	}
+	for _, one_ := range []BlendMode{BlendMode(0), BlendMode(1), BlendMode(2), BlendMode(3), BlendMode(4), BlendMode(5), BlendMode(6), BlendMode(7), BlendMode(8), BlendMode(9), BlendMode(10), BlendMode(11), BlendMode(12), BlendMode(13), BlendMode(14), BlendMode(15)} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(454, int(v)))
+		}
+		{
+			v := got(one_.PdfName())
+			out.line(showBytes(v))
+		}
+	}
+	for _, one_ := range []Edit{EditRemove{Object: (*got(ObjectIdFromPath([]uint64{uint64(3), uint64(4)})))}, EditMatrix{Object: (*got(ObjectIdFromPath([]uint64{uint64(7), uint64(8)}))), Matrix: []float64{float64(9.75), float64(10.75), float64(11.75), float64(12.75), float64(13.75), float64(14.75)}}, EditFill{Object: (*got(ObjectIdFromPath([]uint64{uint64(18), uint64(19)}))), Color: ObjectColorCmyk{Value: []float64{float64(21.75), float64(22.75), float64(23.75), float64(24.75)}}}, EditStroke{Object: (*got(ObjectIdFromPath([]uint64{uint64(28), uint64(29)}))), Color: ObjectColorIn{Space: []byte("\x1f\x00\xff"), Components: []float64{float64(32.75), float64(33.75)}, Pattern: nil}}, EditBlend{Object: (*got(ObjectIdFromPath([]uint64{uint64(38), uint64(39)}))), Mode: BlendMode(4)}, EditDash{Object: (*got(ObjectIdFromPath([]uint64{uint64(43), uint64(44)}))), Dashes: []float64{float64(45.75), float64(46.75)}, Phase: float64(47.75)}, EditLayer{Object: (*got(ObjectIdFromPath([]uint64{uint64(51), uint64(52)}))), Layer: ObjRef{Num: uint32(54), Gen: uint16(55)}}, EditText{Object: (*got(ObjectIdFromPath([]uint64{uint64(58), uint64(59)}))), Text: "t60\u00e9"}, EditFont{Object: (*got(ObjectIdFromPath([]uint64{uint64(63), uint64(64)}))), Font: []byte("\x41\x00\xff"), Size: ptr(float64(66.75))}, EditInsert{Before: (*got(ObjectIdFromPath([]uint64{uint64(70), uint64(71)}))), Content: InsertedOperators{Value: []byte("\x49\x00\xff")}}, EditMove{Object: (*got(ObjectIdFromPath([]uint64{uint64(76), uint64(77)}))), Before: (*got(ObjectIdFromPath([]uint64{uint64(80), uint64(81)})))}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(EditObject(one_))
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []FaceWarning{FaceWarningFallback{Object: (*got(ObjectIdFromPath([]uint64{uint64(3), uint64(4)}))), Text: "t5\u00e9", Face: "t6\u00e9"}, FaceWarningNotDrawn{Object: (*got(ObjectIdFromPath([]uint64{uint64(9), uint64(10)}))), Text: "t11\u00e9"}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(FaceWarningObject(one_))
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []ObjectId{(*got(ObjectIdFromPath([]uint64{uint64(2), uint64(3)}))), (*got(ObjectIdFromPath([]uint64{uint64(5), uint64(6)})))} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Parent())
+			out.line(showOption(v, func(v ObjectId) string { return got(ShowValue(v)) }))
+		}
+		{
+			v := got(one_.Path())
+			out.line(showList(v, func(v uint64) string { return showUint(v) }))
+		}
+	}
+	for _, one_ := range []ParagraphEdit{ParagraphEdit{Paragraph: WhichParagraphAt{Value: uint64(2)}, Text: "t3\u00e9", Area: ptr(Quad{Ul: [2]float64{float64(6.75), float64(7.75)}, Ur: [2]float64{float64(9.75), float64(10.75)}, Ll: [2]float64{float64(12.75), float64(13.75)}, Lr: [2]float64{float64(15.75), float64(16.75)}})}, ParagraphEdit{Paragraph: WhichParagraphHolding{Value: "t19\u00e9"}, Text: "t20\u00e9", Area: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.InArea(Quad{Ul: [2]float64{float64(23.75), float64(24.75)}, Ur: [2]float64{float64(26.75), float64(27.75)}, Ll: [2]float64{float64(29.75), float64(30.75)}, Lr: [2]float64{float64(32.75), float64(33.75)}}))
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(ParagraphEditNew(uint64(35), "t36\u00e9"))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(ParagraphEditOf(WhichParagraphHolding{Value: "t38\u00e9"}, "t39\u00e9"))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []Placeholder{Placeholder{Find: "t1\u00e9", Value: "t2\u00e9", Align: PlaceholderAlignStart}, Placeholder{Find: "t4\u00e9", Value: "t5\u00e9", Align: PlaceholderAlignLeft}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Aligned(PlaceholderAlignLeft))
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []TextRenderMode{TextRenderModeFill, TextRenderModeStroke, TextRenderModeFillStroke, TextRenderModeInvisible, TextRenderModeFillClip, TextRenderModeStrokeClip, TextRenderModeFillStrokeClip, TextRenderModeClip} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(679, int(v)))
+		}
+		{
+			v := got(one_.Clips())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Fills())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Paints())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Strokes())
+			out.line(showBool(v))
+		}
+	}
+	{
+		v := got(TextRenderModeFromI64(int64(-1)))
+		out.line(showArm(679, int(v)))
+	}
+	_ = got(ReplacedDefault())
+	out.line(showObject(675))
+	out.tries(func() (string, error) {
+		v, err := PageObjectsApplyWithFaces(editor_, after_, []Edit{EditMatrix{Object: (*got(ObjectIdFromPath([]uint64{uint64(5), uint64(6)}))), Matrix: []float64{float64(7.75), float64(8.75), float64(9.75), float64(10.75), float64(11.75), float64(12.75)}}, EditFill{Object: (*got(ObjectIdFromPath([]uint64{uint64(17), uint64(18)}))), Color: ObjectColorGray{Value: float64(19.75)}}}, []*FontMetrics{})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return got(ShowValue(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(EditError))) })
+	{
+		v := givenSaved(editor_)
+		out.line(showBytes(v))
+	}
+}
+
+func revisionsScript(out *shown) {
+	twice_ := givenOpen([]byte("\x25\x50\x44\x46\x2d\x31\x2e\x37\x0a\x31\x20\x30\x20\x6f\x62\x6a\x0a\x3c\x3c\x2f\x54\x79\x70\x65\x2f\x43\x61\x74\x61\x6c\x6f\x67\x2f\x50\x61\x67\x65\x73\x20\x32\x20\x30\x20\x52\x3e\x3e\x0a\x65\x6e\x64\x6f\x62\x6a\x0a\x32\x20\x30\x20\x6f\x62\x6a\x0a\x3c\x3c\x2f\x54\x79\x70\x65\x2f\x50\x61\x67\x65\x73\x2f\x4b\x69\x64\x73\x5b\x33\x20\x30\x20\x52\x5d\x2f\x43\x6f\x75\x6e\x74\x20\x31\x2f\x4d\x65\x64\x69\x61\x42\x6f\x78\x5b\x30\x20\x30\x20\x32\x30\x30\x20\x31\x30\x30\x5d\x3e\x3e\x0a\x65\x6e\x64\x6f\x62\x6a\x0a\x33\x20\x30\x20\x6f\x62\x6a\x0a\x3c\x3c\x2f\x54\x79\x70\x65\x2f\x50\x61\x67\x65\x2f\x50\x61\x72\x65\x6e\x74\x20\x32\x20\x30\x20\x52\x2f\x43\x6f\x6e\x74\x65\x6e\x74\x73\x20\x34\x20\x30\x20\x52\x2f\x52\x65\x73\x6f\x75\x72\x63\x65\x73\x3c\x3c\x2f\x46\x6f\x6e\x74\x3c\x3c\x2f\x46\x20\x35\x20\x30\x20\x52\x3e\x3e\x3e\x3e\x3e\x3e\x0a\x65\x6e\x64\x6f\x62\x6a\x0a\x34\x20\x30\x20\x6f\x62\x6a\x0a\x3c\x3c\x2f\x4c\x65\x6e\x67\x74\x68\x20\x33\x34\x3e\x3e\x0a\x73\x74\x72\x65\x61\x6d\x0a\x42\x54\x20\x2f\x46\x20\x31\x32\x20\x54\x66\x20\x32\x30\x20\x35\x30\x20\x54\x64\x20\x28\x46\x69\x72\x73\x74\x29\x20\x54\x6a\x20\x45\x54\x0a\x65\x6e\x64\x73\x74\x72\x65\x61\x6d\x0a\x65\x6e\x64\x6f\x62\x6a\x0a\x35\x20\x30\x20\x6f\x62\x6a\x0a\x3c\x3c\x2f\x54\x79\x70\x65\x2f\x46\x6f\x6e\x74\x2f\x53\x75\x62\x74\x79\x70\x65\x2f\x54\x79\x70\x65\x31\x2f\x42\x61\x73\x65\x46\x6f\x6e\x74\x2f\x48\x65\x6c\x76\x65\x74\x69\x63\x61\x3e\x3e\x0a\x65\x6e\x64\x6f\x62\x6a\x0a\x78\x72\x65\x66\x0a\x30\x20\x36\x0a\x30\x30\x30\x30\x30\x30\x30\x30\x30\x30\x20\x36\x35\x35\x33\x35\x20\x66\x20\x0a\x30\x30\x30\x30\x30\x30\x30\x30\x30\x39\x20\x30\x30\x30\x30\x30\x20\x6e\x20\x0a\x30\x30\x30\x30\x30\x30\x30\x30\x35\x34\x20\x30\x30\x30\x30\x30\x20\x6e\x20\x0a\x30\x30\x30\x30\x30\x30\x30\x31\x32\x37\x20\x30\x30\x30\x30\x30\x20\x6e\x20\x0a\x30\x30\x30\x30\x30\x30\x30\x32\x31\x36\x20\x30\x30\x30\x30\x30\x20\x6e\x20\x0a\x30\x30\x30\x30\x30\x30\x30\x32\x39\x38\x20\x30\x30\x30\x30\x30\x20\x6e\x20\x0a\x74\x72\x61\x69\x6c\x65\x72\x0a\x3c\x3c\x2f\x53\x69\x7a\x65\x20\x36\x2f\x52\x6f\x6f\x74\x20\x31\x20\x30\x20\x52\x3e\x3e\x0a\x73\x74\x61\x72\x74\x78\x72\x65\x66\x0a\x33\x36\x31\x0a\x25\x25\x45\x4f\x46\x0a\x34\x20\x30\x20\x6f\x62\x6a\x0a\x3c\x3c\x2f\x4c\x65\x6e\x67\x74\x68\x20\x33\x35\x3e\x3e\x0a\x73\x74\x72\x65\x61\x6d\x0a\x42\x54\x20\x2f\x46\x20\x31\x32\x20\x54\x66\x20\x32\x30\x20\x35\x30\x20\x54\x64\x20\x28\x53\x65\x63\x6f\x6e\x64\x29\x20\x54\x6a\x20\x45\x54\x0a\x65\x6e\x64\x73\x74\x72\x65\x61\x6d\x0a\x65\x6e\x64\x6f\x62\x6a\x0a\x36\x20\x30\x20\x6f\x62\x6a\x0a\x3c\x3c\x2f\x54\x69\x74\x6c\x65\x28\x43\x68\x61\x6e\x67\x65\x64\x29\x3e\x3e\x0a\x65\x6e\x64\x6f\x62\x6a\x0a\x78\x72\x65\x66\x0a\x34\x20\x31\x0a\x30\x30\x30\x30\x30\x30\x30\x35\x34\x31\x20\x30\x30\x30\x30\x30\x20\x6e\x20\x0a\x36\x20\x31\x0a\x30\x30\x30\x30\x30\x30\x30\x36\x32\x34\x20\x30\x30\x30\x30\x30\x20\x6e\x20\x0a\x74\x72\x61\x69\x6c\x65\x72\x0a\x3c\x3c\x2f\x53\x69\x7a\x65\x20\x37\x2f\x52\x6f\x6f\x74\x20\x31\x20\x30\x20\x52\x2f\x49\x6e\x66\x6f\x20\x36\x20\x30\x20\x52\x2f\x50\x72\x65\x76\x20\x33\x36\x31\x3e\x3e\x0a\x73\x74\x61\x72\x74\x78\x72\x65\x66\x0a\x36\x35\x39\x0a\x25\x25\x45\x4f\x46\x0a"))
+	_ = twice_
+	defer twice_.Close()
+	{
+		v := got(twice_.RevisionCount())
+		out.line(showUint(v))
+	}
+	{
+		v := got(twice_.RevisionRange(uint32(1)))
+		out.line(showParts(showUint(v[0]), showUint(v[1])))
+	}
+	{
+		v := got(twice_.RevisionBytes(uint32(1)))
+		out.line(showBytes(v))
+	}
+	{
+		v := got(got(twice_.AtRevision(uint32(1))).Pages())
+		out.line(showList(v, func(v *Page) string { return showObject(34) }))
+	}
+	{
+		v := got(twice_.RevisionChanges(uint32(1), uint32(2)))
+		out.line(got(ShowValue(v)))
+	}
+	out.fails(func() error { _, err := twice_.RevisionChanges(uint32(1), uint32(99)); return err }, func(v any) string { return got(ShowValue(v.(RevisionError))) })
+	{
+		v := givenSaved(got(twice_.RollBack(uint32(1))))
+		out.line(showBytes(v))
+	}
+	old_ := givenOpen(file("testdata/versions/lease-1.pdf"))
+	_ = old_
+	defer old_.Close()
+	new_ := givenOpen(file("testdata/versions/lease-2.pdf"))
+	_ = new_
+	defer new_.Close()
+	comparison_ := got(old_.CompareText(new_))
+	_ = comparison_
+	{
+		v := comparison_.Changes
+		out.line(showList(v, func(v ComparisonChange) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(comparison_.Serialize(ComparisonFormatJson))
+		out.line(showText(v))
+	}
+	{
+		v := got(comparison_.Serialize(ComparisonFormatText))
+		out.line(showText(v))
+	}
+	marked_ := givenEdit(new_)
+	_ = marked_
+	defer marked_.Close()
+	{
+		v := got(comparison_.Annotate(marked_, ComparedDocumentNew))
+		out.line(showList(v, func(v ChangeMark) string { return got(ShowValue(v)) }))
+	}
+	before_ := givenBuild()
+	_ = before_
+	defer before_.Close()
+	{
+		v := got(before_.AddContentTextWith([]byte("\x25\x40\x6d\x65\x64\x69\x61\x20\x30\x20\x30\x20\x31\x30\x30\x20\x36\x30\x0a\x25\x40\x70\x61\x67\x65\x0a\x30\x20\x30\x20\x31\x20\x72\x67\x20\x31\x30\x20\x31\x30\x20\x32\x30\x20\x32\x30\x20\x72\x65\x20\x66\x20\x30\x20\x67\x20\x36\x30\x20\x31\x30\x20\x32\x30\x20\x32\x30\x20\x72\x65\x20\x66\x0a"), []Tuple2[string, []byte]{}))
+		out.line(showUint(v))
+	}
+	after_ := givenBuild()
+	_ = after_
+	defer after_.Close()
+	{
+		v := got(after_.AddContentTextWith([]byte("\x25\x40\x6d\x65\x64\x69\x61\x20\x30\x20\x30\x20\x31\x30\x30\x20\x36\x30\x0a\x25\x40\x70\x61\x67\x65\x0a\x30\x20\x30\x20\x31\x20\x72\x67\x20\x31\x30\x20\x31\x30\x20\x32\x30\x20\x32\x30\x20\x72\x65\x20\x66\x20\x31\x20\x30\x20\x30\x20\x72\x67\x20\x36\x30\x20\x33\x30\x20\x32\x30\x20\x32\x30\x20\x72\x65\x20\x66\x0a"), []Tuple2[string, []byte]{}))
+		out.line(showUint(v))
+	}
+	drawn_ := givenOpen(givenFinish(before_))
+	_ = drawn_
+	defer drawn_.Close()
+	redrawn_ := givenOpen(givenFinish(after_))
+	_ = redrawn_
+	defer redrawn_.Close()
+	options_ := with(got(DefaultVisualOptions()), func(v *VisualOptions) { v.Objects = true })
+	_ = options_
+	looked_ := got(drawn_.CompareVisually(redrawn_, options_))
+	_ = looked_
+	defer looked_.Close()
+	{
+		v := got(looked_.IsSame())
+		out.line(showBool(v))
+	}
+	{
+		v := got(looked_.Serialize(ComparisonFormatText))
+		out.line(showText(v))
+	}
+	laid_ := got(got(drawn_.Page(uint32(0))).CompareOverlaid(got(redrawn_.Page(uint32(0))), options_))
+	_ = laid_
+	seen_ := laid_.V0
+	_ = seen_
+	defer seen_.Close()
+	{
+		v := got(seen_.Regions())
+		out.line(showList(v, func(v VisualRegion) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(laid_.V1.ToPng())
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	{
+		v := got(got(got(drawn_.Page(uint32(0))).CompareVisually(got(drawn_.Page(uint32(0))), options_)).IsSame())
+		out.line(showBool(v))
+	}
+	editor_ := givenEdit(givenOpen(file("testdata/outline-3level.pdf")))
+	_ = editor_
+	defer editor_.Close()
+	{
+		v := got(MergeDocuments(editor_, []MergeSource{MergeSource{Document: old_, Name: "lease", Index: ptr(uint32(0))}, MergeSource{Document: givenOpen(file("testdata/outline-3level.pdf")), Name: "", Index: nil}}, with(got(DefaultMergeOptions()), func(v *MergeOptions) { v.Renaming = RenamingNamed })))
+		out.line(got(ShowValue(v)))
+	}
+	out.fails(func() error {
+		_, err := MergeDocuments(editor_, []MergeSource{MergeSource{Document: old_, Name: "", Index: ptr(uint32(999))}}, got(DefaultMergeOptions()))
+		return err
+	}, func(v any) string { return got(ShowValue(v.(MergeRefusal))) })
+	{
+		v := givenSaved(editor_)
+		out.line(showBytes(v))
+	}
+	{
+		v := got(looked_.Pages())
+		out.line(showList(v, func(v VisualPair) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(seen_.Old())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(seen_.New())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(seen_.Scale())
+		out.line(showReal(v))
+	}
+	{
+		v := got(seen_.Gap())
+		out.line(showReal(v))
+	}
+	{
+		v := got(seen_.Shift())
+		out.line(showParts(showReal(v[0]), showReal(v[1])))
+	}
+	{
+		v := got(seen_.Objects())
+		out.line(showOption(v, func(v VisualObjects) string { return got(ShowValue(v)) }))
+	}
+	for _, one_ := range []Renamed{Renamed{Document: uint64(1), Kind: NameKindDestination{}, Old: []byte("\x03\x00\xff"), New: []byte("\x04\x00\xff")}, Renamed{Document: uint64(5), Kind: NameKindEmbeddedFile{}, Old: []byte("\x07\x00\xff"), New: []byte("\x08\x00\xff")}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.NewText())
+			out.line(showText(v))
+		}
+		{
+			v := got(one_.OldText())
+			out.line(showText(v))
+		}
+	}
+	_ = got(VisualComparisonDefault())
+	out.line(showObject(565))
+	{
+		v := ComparisonFormatVersion()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxComparedWords()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxEditsSearched()
+		out.line(showUint(v))
+	}
+	{
+		v := VisualComparisonFormatVersion()
+		out.line(showUint(v))
+	}
+}
+
+func attachmentsScript(out *shown) {
+	doc_ := givenOpen(file("testdata/annotations.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	held_ := ObjRef{Num: uint32(27), Gen: uint16(0)}
+	_ = held_
+	info_ := (*got(doc_.EmbeddedFileInfo(held_)))
+	_ = info_
+	{
+		v := info_
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(info_.Check([]byte("\x6f\x74\x68\x65\x72\x20\x62\x79\x74\x65\x73")))
+		out.line(showArm(486, int(v)))
+	}
+	{
+		v := got(doc_.EmbeddedFileData(held_))
+		out.line(got(ShowValue(v)))
+	}
+	out.fails(func() error { _, err := doc_.EmbeddedFileData(ObjRef{Num: uint32(1), Gen: uint16(0)}); return err }, func(v any) string { return got(ShowValue(v.(CosError))) })
+	editor_ := givenEdit(doc_)
+	_ = editor_
+	defer editor_.Close()
+	file_ := got(editor_.AttachedFile("readings"))
+	_ = file_
+	{
+		v := file_
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(editor_.ReplaceAttachedFile(with(got(DefaultEmbeddedFileValue()), func(v *EmbeddedFileValue) {
+			v.Name = "readings"
+			v.Filename = "levels.csv"
+			v.MimeType = ptr("text/csv")
+			v.Data = []byte("\x30\x2c\x31")
+		})))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(editor_.AttachedFile("readings")).Filename
+		out.line(showText(v))
+	}
+	{
+		v := got(editor_.EmbedFile(with(got(DefaultEmbeddedFileValue()), func(v *EmbeddedFileValue) {
+			v.Name = ""
+			v.Filename = "note.txt"
+			v.Data = []byte("\x61\x20\x6e\x6f\x74\x65")
+		})))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(editor_.DetachFile("remarks"))
+		out.line(showArm(470, int(v)))
+	}
+	out.fails(func() error { _, err := editor_.DetachFile("remarks"); return err }, func(v any) string { return got(ShowValue(v.(AttachError))) })
+	{
+		v := got(editor_.DetachFiles([]string{"readings"}))
+		out.line(showList(v, func(v Detached) string { return showArm(470, int(v)) }))
+	}
+	out.fails(func() error { _, err := editor_.AttachedFile("readings"); return err }, func(v any) string { return got(ShowValue(v.(AttachError))) })
+	{
+		v := givenSaved(editor_)
+		out.line(showBytes(v))
+	}
+	for _, one_ := range []Attachment{Attachment{Name: "t1\u00e9", Filename: "t2\u00e9", Description: ptr("t4\u00e9"), Stream: ptr(ObjRef{Num: uint32(7), Gen: uint16(8)}), Size: ptr(int64(-10))}, Attachment{Name: "t11\u00e9", Filename: "t12\u00e9", Description: nil, Stream: nil, Size: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+}
+
+func pageAssemblyScript(out *shown) {
+	ranges_ := got(PageRangesParse("1-3,last,2"))
+	_ = ranges_
+	defer ranges_.Close()
+	{
+		v := got(ranges_.Pages(uint32(9)))
+		out.line(showList(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := got(ranges_.Items(uint32(9)))
+		out.line(showList(v, func(v []uint32) string { return showList(v, func(v uint32) string { return showUint(v) }) }))
+	}
+	out.fails(func() error { _, err := PageRangesParse("1-,x"); return err }, func(v any) string { return got(ShowValue(v.(PageRangeError))) })
+	out.fails(func() error { return ranges_.Check(uint32(2)) }, func(v any) string { return got(ShowValue(v.(PageRangeError))) })
+	doc_ := givenOpen(file("testdata/outline-3level.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	editor_ := givenEdit(doc_)
+	_ = editor_
+	defer editor_.Close()
+	{
+		v := got(GeometryResize(editor_, []uint32{uint32(0)}, got(ResizeTo(got(PaperSizeA4())))))
+		out.line(showList(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := got(GeometrySetBoxes(editor_, []uint32{uint32(0)}, PageBoundary(3), BoxExtentInside{Boundary: PageBoundary(0), By: got(InsetsAll(float64(9.0)))}))
+		out.line(showList(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := got(GeometryAddMargins(editor_, []uint32{uint32(0)}, got(InsetsAll(float64(18.0)))))
+		out.line(showList(v, func(v uint32) string { return showUint(v) }))
+	}
+	out.fails(func() error { _, err := GeometryScale(editor_, []uint32{uint32(99)}, float64(2.0)); return err }, func(v any) string { return got(ShowValue(v.(GeometryError))) })
+	{
+		v := got(got(OverlayOver(got(PageMapCycling(ranges_)))).Lay(editor_, givenOpen(file("testdata/simple-text.pdf"))))
+		out.line(showList(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := givenSaved(editor_)
+		out.line(showBytes(v))
+	}
+	sheets_ := got(got(GridNUp(uint32(2), got(PaperSizeA4()))).Sheets(doc_, []uint32{uint32(0), uint32(1)}))
+	_ = sheets_
+	{
+		v := sheets_
+		out.line(showList(v, func(v Sheet) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := givenSaved(got(ImposeImpose(doc_, sheets_)))
+		out.line(showBytes(v))
+	}
+	split_ := got(SplitByCount(doc_, uint32(1)))
+	_ = split_
+	{
+		v := split_
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(split_.Pieces[0].Save(doc_, got(DefaultSaveOptions()))).Bytes
+		out.line(showBytes(v))
+	}
+	{
+		v := got(got(split_.Pieces[0].Editor(doc_)).PageRefs())
+		out.line(showList(v, func(v ObjRef) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(ranges_.Run(uint32(1)))
+		out.line(showOption(v, func(v PageSet) string { return got(ShowValue(v)) }))
+	}
+	for _, one_ := range []Bleed{BleedDrawn, BleedEnlarged} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(612, int(v)))
+		}
+	}
+	for _, one_ := range []PaperSize{PaperSize{Width: float64(0.75), Height: float64(1.75)}, PaperSize{Width: float64(2.75), Height: float64(3.75)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Turned())
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(PaperSizeLetter())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(PaperSizeInches(float64(4.75), float64(5.75)))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(PaperSizeMillimetres(float64(6.75), float64(7.75)))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(PaperSizeNamed("t9\u00e9"))
+		out.line(showOption(v, func(v PaperSize) string { return got(ShowValue(v)) }))
+	}
+	for _, one_ := range []Resize{Resize{Paper: ptr(PaperSize{Width: float64(2.75), Height: float64(3.75)}), Turns: true, Scale: ImposeScaleTimes{Value: float64(6.75)}, At: []float64{float64(8.75), float64(9.75)}}, Resize{Paper: nil, Turns: false, Scale: ImposeScaleWithin{Value: float64(13.75)}, At: []float64{float64(15.75), float64(16.75)}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(ResizeZoom(float64(17.75)))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []Booklet{Booklet{Paper: ptr(PaperSize{Width: float64(2.75), Height: float64(3.75)}), RightToLeft: true, Margins: Insets{Left: float64(6.75), Bottom: float64(7.75), Right: float64(8.75), Top: float64(9.75)}, Gap: float64(10.75), Scale: ImposeScaleTimes{Value: float64(12.75)}, Border: ptr(float64(14.75))}, Booklet{Paper: nil, RightToLeft: true, Margins: Insets{Left: float64(18.75), Bottom: float64(19.75), Right: float64(20.75), Top: float64(21.75)}, Gap: float64(22.75), Scale: ImposeScaleWithin{Value: float64(24.75)}, Border: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		out.tries(func() (string, error) {
+			v, err := one_.Sheets(doc_, []uint32{uint32(31), uint32(32)})
+			_ = v
+			if err != nil {
+				return "", err
+			}
+			return showList(v, func(v Sheet) string { return got(ShowValue(v)) }), nil
+		}, func(v any) string { return got(ShowValue(v.(ImposeError))) })
+		{
+			v := got(one_.Sides(uint32(33)))
+			out.line(showList(v, func(v []*uint32) string {
+				return showList(v, func(v *uint32) string { return showOption(v, func(v uint32) string { return showUint(v) }) })
+			}))
+		}
+	}
+	{
+		v := got(BookletOn(PaperSize{Width: float64(27.75), Height: float64(28.75)}))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []Grid{Grid{Columns: uint32(1), Rows: uint32(2), Paper: ptr(PaperSize{Width: float64(4.75), Height: float64(5.75)}), Turns: true, Order: OrderRows, RightToLeft: true, Margins: Insets{Left: float64(10.75), Bottom: float64(11.75), Right: float64(12.75), Top: float64(13.75)}, Gaps: []float64{float64(15.75), float64(16.75)}, Scale: ImposeScaleTimes{Value: float64(18.75)}, At: []float64{float64(20.75), float64(21.75)}, Border: ptr(float64(23.75))}, Grid{Columns: uint32(25), Rows: uint32(26), Paper: nil, Turns: false, Order: OrderColumns, RightToLeft: false, Margins: Insets{Left: float64(31.75), Bottom: float64(32.75), Right: float64(33.75), Top: float64(34.75)}, Gaps: []float64{float64(36.75), float64(37.75)}, Scale: ImposeScaleWithin{Value: float64(39.75)}, At: []float64{float64(41.75), float64(42.75)}, Border: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(GridOf(uint32(45), uint32(46)))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []Poster{Poster{Size: PosterSizeTimes{Value: float64(1.75)}, Paper: PaperSize{Width: float64(3.75), Height: float64(4.75)}, Turns: false, Margins: Insets{Left: float64(7.75), Bottom: float64(8.75), Right: float64(9.75), Top: float64(10.75)}, Overlap: float64(11.75), At: []float64{float64(13.75), float64(14.75)}, Marks: false}, Poster{Size: PosterSizeWithin{Value: PaperSize{Width: float64(18.75), Height: float64(19.75)}}, Paper: PaperSize{Width: float64(21.75), Height: float64(22.75)}, Turns: false, Margins: Insets{Left: float64(25.75), Bottom: float64(26.75), Right: float64(27.75), Top: float64(28.75)}, Overlap: float64(29.75), At: []float64{float64(31.75), float64(32.75)}, Marks: false}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		out.tries(func() (string, error) {
+			v, err := one_.Sheets(doc_, []uint32{uint32(43), uint32(44)})
+			_ = v
+			if err != nil {
+				return "", err
+			}
+			return showList(v, func(v Sheet) string { return got(ShowValue(v)) }), nil
+		}, func(v any) string { return got(ShowValue(v.(ImposeError))) })
+	}
+	{
+		v := got(PosterOf(PosterSizeWithin{Value: PaperSize{Width: float64(36.75), Height: float64(37.75)}}, PaperSize{Width: float64(39.75), Height: float64(40.75)}))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []PosterSize{PosterSizeTimes{Value: float64(0.75)}, PosterSizeWithin{Value: PaperSize{Width: float64(2.75), Height: float64(3.75)}}, PosterSizeSheets{Columns: uint32(5), Rows: uint32(6)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []Tiles{Tiles{Columns: uint32(1), Rows: uint32(2), Order: OrderRows, RightToLeft: false}, Tiles{Columns: uint32(5), Rows: uint32(6), Order: OrderColumns, RightToLeft: false}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		out.tries(func() (string, error) {
+			v, err := one_.Sheets(doc_, []uint32{uint32(12), uint32(13)})
+			_ = v
+			if err != nil {
+				return "", err
+			}
+			return showList(v, func(v Sheet) string { return got(ShowValue(v)) }), nil
+		}, func(v any) string { return got(ShowValue(v.(ImposeError))) })
+	}
+	{
+		v := got(TilesOf(uint32(9), uint32(10)))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []Overlay{Overlay{Map: PageMap{From: ranges_, To: ranges_, Repeat: ranges_}, Placement: StampPlacementOver, Scale: ImposeScaleTimes{Value: float64(7.75)}, At: []float64{float64(9.75), float64(10.75)}, Offset: []float64{float64(12.75), float64(13.75)}, Layer: ptr("t16\u00e9")}, Overlay{Map: PageMap{From: ranges_, To: ranges_, Repeat: nil}, Placement: StampPlacementUnder, Scale: ImposeScaleWithin{Value: float64(22.75)}, At: []float64{float64(24.75), float64(25.75)}, Offset: []float64{float64(27.75), float64(28.75)}, Layer: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(OverlayUnder(PageMap{From: ranges_, To: ranges_, Repeat: nil}))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []PageMap{PageMap{From: ranges_, To: ranges_, Repeat: ranges_}, PageMap{From: ranges_, To: ranges_, Repeat: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Pairs(uint32(10), uint32(11)))
+			out.line(showList(v, func(v [2]uint32) string { return showParts(showUint(v[0]), showUint(v[1])) }))
+		}
+	}
+	{
+		v := got(PageMapEvery(PageNumberFromEnd{Value: uint32(9)}))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []BackOrder{BackOrderReversed, BackOrderForward} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(683, int(v)))
+		}
+	}
+	for _, one_ := range []DuplexScan{DuplexScan{Fronts: uint32(1), Backs: uint32(2), Order: BackOrderReversed}, DuplexScan{Fronts: uint32(4), Backs: uint32(5), Order: BackOrderForward}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		out.tries(func() (string, error) {
+			v, err := one_.Collated()
+			_ = v
+			if err != nil {
+				return "", err
+			}
+			return showList(v, func(v uint32) string { return showUint(v) }), nil
+		}, func(v any) string { return got(ShowValue(v.(UnevenSides))) })
+	}
+	{
+		v := got(DuplexScanOf(uint32(7)))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []UnevenSides{UnevenSides{Fronts: uint32(1), Backs: uint32(2)}, UnevenSides{Fronts: uint32(3), Backs: uint32(4)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	out.tries(func() (string, error) {
+		v, err := GeometryAddBleed(editor_, []uint32{uint32(2), uint32(3)}, Insets{Left: float64(4.75), Bottom: float64(5.75), Right: float64(6.75), Top: float64(7.75)}, BleedEnlarged)
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showList(v, func(v uint32) string { return showUint(v) }), nil
+	}, func(v any) string { return got(ShowValue(v.(GeometryError))) })
+	out.tries(func() (string, error) {
+		v, err := GeometryFlattenInherited(editor_, []uint32{uint32(11), uint32(12)})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showList(v, func(v uint32) string { return showUint(v) }), nil
+	}, func(v any) string { return got(ShowValue(v.(GeometryError))) })
+	out.tries(func() (string, error) {
+		v, err := GeometryFlattenRotation(editor_, []uint32{uint32(14), uint32(15)})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showList(v, func(v uint32) string { return showUint(v) }), nil
+	}, func(v any) string { return got(ShowValue(v.(GeometryError))) })
+	out.tries(func() (string, error) {
+		v, err := GeometryNormaliseOrigins(editor_, []uint32{uint32(17), uint32(18)})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showList(v, func(v uint32) string { return showUint(v) }), nil
+	}, func(v any) string { return got(ShowValue(v.(GeometryError))) })
+	_ = got(PageRangesDefault())
+	out.line(showObject(688))
+	{
+		v := got(SplitByBlankPages(doc_))
+		out.line(got(ShowValue(v)))
+	}
+	out.tries(func() (string, error) {
+		v, err := SplitByOutline(doc_)
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return got(ShowValue(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(SplitError))) })
+	out.tries(func() (string, error) {
+		v, err := SplitBySize(doc_, uint64(19), SaveOptions{Write: WriteOptionsValue{Mode: WriteMode(0), Linearize: true, Version: [2]uint8{uint8(25), uint8(26)}, ObjectStreams: true, Compress: false, Coding: StreamCodingFlate{}, Effort: DeflateLevelFast, UndoFilters: true, Roles: StreamRoles{Fonts: true, Images: false, Others: true}, Syntax: ObjectSyntaxPlain, Armour: true, VerbatimMetadata: false, Identifier: FileIdentifierRevised, Encryption: nil, GarbageCollect: true, DeduplicateStreams: false, Parallelism: ParallelismSerial{}}, External: ExternalStreamsKeep{}, Content: ContentPolicyMinify{}, Fonts: FontPolicyKeep, Type1: Type1ProgramsConvert, UnifyFonts: false, Standard14: Standard14ProgramsDrop, Images: ImagePolicyRecode{Value: ImageRecoding{Continuous: ContinuousCodecKeep{}, JpegProcess: JpegProcessBaseline, JpegHuffman: JpegHuffmanAnnexK, Bilevel: BilevelCodecKeep, MaxPpi: nil, Resampling: ResamplingBox, ThresholdPpi: nil, MeasuredAt: MeasuredAtSmallest}}, Embed: FontEmbeddingLeave{}, MetricMatching: true, Stats: false, Parallelism: ParallelismThreads{Value: uint64(64)}})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return got(ShowValue(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(SplitError))) })
+}
+
+func settingsScript(out *shown) {
+	doc_ := givenOpen(file("testdata/outline-3level.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	cos_ := got(doc_.SharedCos())
+	_ = cos_
+	defer cos_.Close()
+	page_ := got(doc_.Page(uint32(0)))
+	_ = page_
+	defer page_.Close()
+	editor_ := givenEdit(doc_)
+	_ = editor_
+	defer editor_.Close()
+	{
+		v := got(editor_.SetLanguage(ptr("en-GB")))
+		out.line(showBool(v))
+	}
+	{
+		v := got(editor_.SetPageMode(ptr(got(PageModeAll())[1])))
+		out.line(showBool(v))
+	}
+	{
+		v := got(editor_.SetPageLayout(ptr(got(PageArrangementAll())[2])))
+		out.line(showBool(v))
+	}
+	{
+		v := got(editor_.SetMarkInfo(with(got(DefaultMarkInfo()), func(v *MarkInfo) { v.Marked = ptr(true) })))
+		out.line(showBool(v))
+	}
+	{
+		v := got(editor_.SetPageDuration(uint32(0), ptr(float64(4.0))))
+		out.line(showBool(v))
+	}
+	{
+		v := got(editor_.SetPageTransition(uint32(0), ptr(PageTransition{Style: TransitionStyleWipe{Direction: got(TransitionDirectionAll())[1]}, Duration: float64(2.0)})))
+		out.line(showBool(v))
+	}
+	done(editor_.SetArticleThreads([]ArticleThread{ArticleThread{Info: with(got(DefaultMetadata()), func(v *Metadata) { v.Title = ptr("A story") }), Beads: []Bead{Bead{Page: uint32(0), Rect: Rect{X0: float64(10.0), Y0: float64(10.0), X1: float64(90.0), Y1: float64(90.0)}}, Bead{Page: uint32(1), Rect: Rect{X0: float64(10.0), Y0: float64(10.0), X1: float64(90.0), Y1: float64(90.0)}}}}}))
+	entries_ := got(BookmarksImport("+ One\u000a", got(OutlineFormatOf("+ One\u000a"))))
+	_ = entries_
+	{
+		v := entries_
+		out.line(showList(v, func(v OutlineEntryValue) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(BookmarksExport(entries_, got(OutlineFormatOf("<opml/>"))))
+		out.line(showText(v))
+	}
+	{
+		v := got(BookmarksOf(doc_))
+		out.line(got(ShowValue(v)))
+	}
+	done(editor_.SetPortfolio(ptr(with(got(DefaultPortfolio()), func(v *Portfolio) {
+		v.Fields = []PortfolioField{got(PortfolioFieldNew("kind", "Kind", PortfolioFieldKindText))}
+		v.Folders = ptr(got(PortfolioFolderNew("Root")))
+	}))))
+	{
+		v := got(ThumbnailsEmbed(doc_, editor_, []uint32{uint32(0)}, ThumbnailOptions{Longest: uint32(24), Gray: false}))
+		out.line(showList(v, func(v Embedded) string { return got(ShowValue(v)) }))
+	}
+	made_ := givenOpen(givenSaved(editor_))
+	_ = made_
+	defer made_.Close()
+	{
+		v := got(made_.Language())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(made_.PageMode())
+		out.line(showOption(v, func(v PageMode) string { return showArm(534, int(v)) }))
+	}
+	{
+		v := got(made_.PageLayout())
+		out.line(showOption(v, func(v PageArrangement) string { return showArm(531, int(v)) }))
+	}
+	{
+		v := got(made_.MarkInfo())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(made_.ArticleThreads())
+		out.line(showList(v, func(v ArticleThread) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(made_.Portfolio())
+		out.line(showOption(v, func(v Portfolio) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(got(made_.Page(uint32(0))).Transition())
+		out.line(showOption(v, func(v PageTransition) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(got(made_.Page(uint32(0))).DisplayDuration())
+		out.line(showOption(v, func(v float64) string { return showReal(v) }))
+	}
+	{
+		v := got(got(made_.Page(uint32(0))).Thumbnail())
+		out.line(showNilable(v, v == nil, func(v *Bitmap) string { return showObject(101) }))
+	}
+	old_ := got(page_.Render(with(got(DefaultRenderOptions()), func(v *RenderOptions) { v.Scale = float64(0.1) })))
+	_ = old_
+	defer old_.Close()
+	new_ := got(got(made_.Page(uint32(1))).Render(with(got(DefaultRenderOptions()), func(v *RenderOptions) { v.Scale = float64(0.1) })))
+	_ = new_
+	defer new_.Close()
+	if v := got(TransitionsFrame(TransitionStyleDissolve{}, old_, new_, uint32(1), uint32(3))); v != nil {
+		between_ := v
+		_ = between_
+		{
+			v := got(between_.ToPng())
+			out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+		}
+	}
+	{
+		v := got(got(DefaultThumbnailOptions()).RenderOptions(page_))
+		out.line(got(ShowValue(v)))
+	}
+	out.tries(func() (string, error) {
+		v, err := cos_.FirstRepair()
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showOption(v, func(v WarningValue) string { return got(ShowValue(v)) }), nil
+	}, func(v any) string { return got(ShowValue(v.(SourceMiss))) })
+	out.tries(func() (string, error) {
+		v, err := cos_.Repaired()
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(59), nil
+	}, func(v any) string { return got(ShowValue(v.(RepairError))) })
+	out.tries(func() (string, error) {
+		v, err := doc_.FirstRepair()
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showOption(v, func(v WarningValue) string { return got(ShowValue(v)) }), nil
+	}, func(v any) string { return got(ShowValue(v.(SourceMiss))) })
+	{
+		v := got(doc_.PageLabelRanges())
+		out.line(showList(v, func(v PageLabelRangeValue) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(doc_.PageTemplates())
+		out.line(showList(v, func(v PageTemplate) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(doc_.PortfolioFiles())
+		out.line(showList(v, func(v PortfolioFile) string { return got(ShowValue(v)) }))
+	}
+	out.tries(func() (string, error) {
+		v, err := doc_.Repaired()
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(17), nil
+	}, func(v any) string { return got(ShowValue(v.(RepairError))) })
+	out.tries(func() (string, error) {
+		v, err := editor_.MovePortfolioFile("t1\u00e9", nil)
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showText(v), nil
+	}, func(v any) string { return got(ShowValue(v.(PortfolioError))) })
+	{
+		v := got(editor_.PageTemplates())
+		out.line(showList(v, func(v PageTemplate) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(editor_.RemovePageThumbnails([]uint32{uint32(4), uint32(5)}))
+		out.line(showUint(v))
+	}
+	{
+		v := got(editor_.SetPageThumbnail(uint32(6), ImageDataRgb8{Width: uint32(8), Height: uint32(9), Data: []byte("\x0a\x00\xff")}))
+		out.line(showOption(v, func(v ObjRef) string { return got(ShowValue(v)) }))
+	}
+	out.tries(func() (string, error) {
+		return "none", editor_.SetPortfolioDetails("t11\u00e9", []PortfolioDetail{PortfolioDetail{Field: "t14\u00e9", Value: PortfolioValueText{Value: "t17\u00e9"}, Prefix: ptr("t19\u00e9")}, PortfolioDetail{Field: "t21\u00e9", Value: nil, Prefix: nil}})
+	}, func(v any) string { return got(ShowValue(v.(PortfolioError))) })
+	out.tries(func() (string, error) {
+		v, err := editor_.SpawnPage([]byte("\x18\x00\xff"), uint32(25))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return got(ShowValue(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(SpawnError))) })
+	for _, one_ := range []PageArrangement{PageArrangementSinglePage, PageArrangementOneColumn, PageArrangementTwoColumnLeft, PageArrangementTwoColumnRight, PageArrangementTwoPageLeft, PageArrangementTwoPageRight} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(531, int(v)))
+		}
+		{
+			v := got(one_.Name())
+			out.line(showText(v))
+		}
+	}
+	{
+		v := got(PageArrangementFromName("t1\u00e9"))
+		out.line(showOption(v, func(v PageArrangement) string { return showArm(531, int(v)) }))
+	}
+	for _, one_ := range []PageMode{PageModeUseNone, PageModeUseOutlines, PageModeUseThumbs, PageModeFullScreen, PageModeUseOC, PageModeUseAttachments} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(534, int(v)))
+		}
+		{
+			v := got(one_.Name())
+			out.line(showText(v))
+		}
+	}
+	{
+		v := got(PageModeFromName("t1\u00e9"))
+		out.line(showOption(v, func(v PageMode) string { return showArm(534, int(v)) }))
+	}
+	for _, one_ := range []PageTemplate{PageTemplate{Name: []byte("\x01\x00\xff"), Reference: ObjRef{Num: uint32(3), Gen: uint16(4)}, Page: ptr(uint32(6))}, PageTemplate{Name: []byte("\x07\x00\xff"), Reference: ObjRef{Num: uint32(9), Gen: uint16(10)}, Page: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.IsHidden())
+			out.line(showBool(v))
+		}
+	}
+	for _, one_ := range []PageTransition{PageTransition{Style: TransitionStyleSplit{Lines: TransitionLinesHorizontal, Motion: TransitionMotionInward}, Duration: float64(3.75)}, PageTransition{Style: TransitionStyleBlinds{Lines: TransitionLinesVertical}, Duration: float64(6.75)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.IsWritable())
+			out.line(showBool(v))
+		}
+	}
+	for _, one_ := range []TransitionDirection{TransitionDirectionLeftToRight, TransitionDirectionBottomToTop, TransitionDirectionRightToLeft, TransitionDirectionTopToBottom, TransitionDirectionTopLeftToBottomRight} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(555, int(v)))
+		}
+		{
+			v := got(one_.Degrees())
+			out.line(showUint(v))
+		}
+	}
+	for _, one_ := range []TransitionStyle{TransitionStyleSplit{Lines: TransitionLinesHorizontal, Motion: TransitionMotionInward}, TransitionStyleBlinds{Lines: TransitionLinesVertical}, TransitionStyleBox{Motion: TransitionMotionInward}, TransitionStyleWipe{Direction: TransitionDirectionTopToBottom}, TransitionStyleDissolve{}, TransitionStyleGlitter{Direction: TransitionDirectionLeftToRight}, TransitionStyleReplace{}, TransitionStyleFly{Motion: TransitionMotionOutward, Direction: nil, Scale: float64(8.75), Opaque: false}, TransitionStylePush{Direction: TransitionDirectionTopToBottom}, TransitionStyleCover{Direction: TransitionDirectionTopLeftToBottomRight}, TransitionStyleUncover{Direction: TransitionDirectionLeftToRight}, TransitionStyleFade{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(TransitionStyleDirection(one_))
+			out.line(showOption(v, func(v TransitionDirection) string { return showArm(555, int(v)) }))
+		}
+		{
+			v := got(TransitionStyleName(one_))
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []GenerateOptions{GenerateOptions{Levels: uint8(1), HideStructure: false}, GenerateOptions{Levels: uint8(3), HideStructure: false}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []Generated{Generated{Entries: []OutlineEntryValue{OutlineEntryValue{Title: "t3\u00e9", Target: nil, Style: OutlineStyle{Color: nil, Italic: true, Bold: false}, Open: true, Children: []OutlineEntryValue{OutlineEntryValue{Title: "t12\u00e9", Target: nil, Style: OutlineStyle{Color: nil, Italic: false, Bold: true}, Open: false, Children: []OutlineEntryValue{}}, OutlineEntryValue{Title: "t21\u00e9", Target: nil, Style: OutlineStyle{Color: nil, Italic: true, Bold: false}, Open: true, Children: []OutlineEntryValue{}}}}, OutlineEntryValue{Title: "t30\u00e9", Target: TargetValuePage{Index: uint32(33), View: DestKindValueXyz{Left: nil, Top: nil, Zoom: nil}}, Style: OutlineStyle{Color: nil, Italic: false, Bold: true}, Open: false, Children: []OutlineEntryValue{OutlineEntryValue{Title: "t45\u00e9", Target: nil, Style: OutlineStyle{Color: nil, Italic: true, Bold: false}, Open: true, Children: []OutlineEntryValue{}}, OutlineEntryValue{Title: "t54\u00e9", Target: nil, Style: OutlineStyle{Color: nil, Italic: false, Bold: true}, Open: false, Children: []OutlineEntryValue{}}}}}, Headings: []Heading{Heading{Title: "t64\u00e9", Level: uint8(65), Target: nil, Source: HeadingSourceStated}, Heading{Title: "t69\u00e9", Level: uint8(70), Target: TargetValuePage{Index: uint32(73), View: DestKindValueXyz{Left: nil, Top: nil, Zoom: nil}}, Source: HeadingSourceStated}}}, Generated{Entries: []OutlineEntryValue{OutlineEntryValue{Title: "t81\u00e9", Target: TargetValuePage{Index: uint32(84), View: DestKindValueXyz{Left: nil, Top: nil, Zoom: nil}}, Style: OutlineStyle{Color: nil, Italic: true, Bold: false}, Open: true, Children: []OutlineEntryValue{OutlineEntryValue{Title: "t96\u00e9", Target: nil, Style: OutlineStyle{Color: nil, Italic: false, Bold: true}, Open: false, Children: []OutlineEntryValue{}}, OutlineEntryValue{Title: "t105\u00e9", Target: nil, Style: OutlineStyle{Color: nil, Italic: true, Bold: false}, Open: true, Children: []OutlineEntryValue{}}}}, OutlineEntryValue{Title: "t114\u00e9", Target: nil, Style: OutlineStyle{Color: nil, Italic: false, Bold: true}, Open: false, Children: []OutlineEntryValue{OutlineEntryValue{Title: "t123\u00e9", Target: nil, Style: OutlineStyle{Color: nil, Italic: true, Bold: false}, Open: true, Children: []OutlineEntryValue{}}, OutlineEntryValue{Title: "t132\u00e9", Target: nil, Style: OutlineStyle{Color: nil, Italic: false, Bold: true}, Open: false, Children: []OutlineEntryValue{}}}}}, Headings: []Heading{Heading{Title: "t142\u00e9", Level: uint8(143), Target: TargetValuePage{Index: uint32(146), View: DestKindValueXyz{Left: nil, Top: nil, Zoom: nil}}, Source: HeadingSourceStated}, Heading{Title: "t153\u00e9", Level: uint8(154), Target: nil, Source: HeadingSourceStated}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []Heading{Heading{Title: "t1\u00e9", Level: uint8(2), Target: TargetValuePage{Index: uint32(5), View: DestKindValueXyz{Left: nil, Top: nil, Zoom: nil}}, Source: HeadingSourceStated}, Heading{Title: "t11\u00e9", Level: uint8(12), Target: nil, Source: HeadingSourceInferred}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []HeadingSource{HeadingSourceStated, HeadingSourceInferred} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(582, int(v)))
+		}
+	}
+	for _, one_ := range []PortfolioDetail{PortfolioDetail{Field: "t1\u00e9", Value: PortfolioValueText{Value: "t4\u00e9"}, Prefix: ptr("t6\u00e9")}, PortfolioDetail{Field: "t7\u00e9", Value: nil, Prefix: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(PortfolioDetailNew("t10\u00e9", PortfolioValueDate{Value: DateValue{Year: int32(-13), Month: uint8(14), Day: uint8(15), Hour: uint8(16), Minute: uint8(17), Second: uint8(18), UtcOffsetMinutes: nil}}))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []PortfolioFieldKind{PortfolioFieldKindText, PortfolioFieldKindDate, PortfolioFieldKindNumber, PortfolioFieldKindFileName, PortfolioFieldKindDescription, PortfolioFieldKindModified, PortfolioFieldKindCreated, PortfolioFieldKindSize, PortfolioFieldKindCompressedSize} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(696, int(v)))
+		}
+		{
+			v := got(one_.IsADetail())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Name())
+			out.line(showBytes(v))
+		}
+	}
+	for _, one_ := range []PortfolioFolder{PortfolioFolder{Id: ptr(uint32(2)), Name: "t3\u00e9", Description: ptr("t5\u00e9"), Created: ptr(DateValue{Year: int32(-8), Month: uint8(9), Day: uint8(10), Hour: uint8(11), Minute: uint8(12), Second: uint8(13), UtcOffsetMinutes: nil}), Modified: ptr(DateValue{Year: int32(-17), Month: uint8(18), Day: uint8(19), Hour: uint8(20), Minute: uint8(21), Second: uint8(22), UtcOffsetMinutes: nil}), Details: []PortfolioDetail{PortfolioDetail{Field: "t26\u00e9", Value: nil, Prefix: nil}, PortfolioDetail{Field: "t30\u00e9", Value: PortfolioValueText{Value: "t33\u00e9"}, Prefix: ptr("t35\u00e9")}}, Folders: []PortfolioFolder{PortfolioFolder{Id: nil, Name: "t39\u00e9", Description: nil, Created: nil, Modified: nil, Details: []PortfolioDetail{PortfolioDetail{Field: "t45\u00e9", Value: nil, Prefix: nil}, PortfolioDetail{Field: "t49\u00e9", Value: nil, Prefix: nil}}, Folders: []PortfolioFolder{PortfolioFolder{Id: nil, Name: "t55\u00e9", Description: nil, Created: nil, Modified: nil, Details: []PortfolioDetail{}, Folders: []PortfolioFolder{}}, PortfolioFolder{Id: nil, Name: "t63\u00e9", Description: nil, Created: nil, Modified: nil, Details: []PortfolioDetail{}, Folders: []PortfolioFolder{}}}}, PortfolioFolder{Id: ptr(uint32(71)), Name: "t72\u00e9", Description: ptr("t74\u00e9"), Created: ptr(DateValue{Year: int32(-77), Month: uint8(78), Day: uint8(79), Hour: uint8(80), Minute: uint8(81), Second: uint8(82), UtcOffsetMinutes: nil}), Modified: ptr(DateValue{Year: int32(-86), Month: uint8(87), Day: uint8(88), Hour: uint8(89), Minute: uint8(90), Second: uint8(91), UtcOffsetMinutes: nil}), Details: []PortfolioDetail{PortfolioDetail{Field: "t95\u00e9", Value: nil, Prefix: nil}, PortfolioDetail{Field: "t99\u00e9", Value: nil, Prefix: nil}}, Folders: []PortfolioFolder{PortfolioFolder{Id: nil, Name: "t105\u00e9", Description: nil, Created: nil, Modified: nil, Details: []PortfolioDetail{}, Folders: []PortfolioFolder{}}, PortfolioFolder{Id: nil, Name: "t113\u00e9", Description: nil, Created: nil, Modified: nil, Details: []PortfolioDetail{}, Folders: []PortfolioFolder{}}}}}}, PortfolioFolder{Id: nil, Name: "t120\u00e9", Description: nil, Created: nil, Modified: nil, Details: []PortfolioDetail{PortfolioDetail{Field: "t126\u00e9", Value: PortfolioValueText{Value: "t129\u00e9"}, Prefix: ptr("t131\u00e9")}, PortfolioDetail{Field: "t133\u00e9", Value: nil, Prefix: nil}}, Folders: []PortfolioFolder{PortfolioFolder{Id: ptr(uint32(139)), Name: "t140\u00e9", Description: ptr("t142\u00e9"), Created: ptr(DateValue{Year: int32(-145), Month: uint8(146), Day: uint8(147), Hour: uint8(148), Minute: uint8(149), Second: uint8(150), UtcOffsetMinutes: nil}), Modified: ptr(DateValue{Year: int32(-154), Month: uint8(155), Day: uint8(156), Hour: uint8(157), Minute: uint8(158), Second: uint8(159), UtcOffsetMinutes: nil}), Details: []PortfolioDetail{PortfolioDetail{Field: "t163\u00e9", Value: nil, Prefix: nil}, PortfolioDetail{Field: "t167\u00e9", Value: nil, Prefix: nil}}, Folders: []PortfolioFolder{PortfolioFolder{Id: nil, Name: "t173\u00e9", Description: nil, Created: nil, Modified: nil, Details: []PortfolioDetail{}, Folders: []PortfolioFolder{}}, PortfolioFolder{Id: nil, Name: "t181\u00e9", Description: nil, Created: nil, Modified: nil, Details: []PortfolioDetail{}, Folders: []PortfolioFolder{}}}}, PortfolioFolder{Id: nil, Name: "t189\u00e9", Description: nil, Created: nil, Modified: nil, Details: []PortfolioDetail{PortfolioDetail{Field: "t195\u00e9", Value: nil, Prefix: nil}, PortfolioDetail{Field: "t199\u00e9", Value: nil, Prefix: nil}}, Folders: []PortfolioFolder{PortfolioFolder{Id: nil, Name: "t205\u00e9", Description: nil, Created: nil, Modified: nil, Details: []PortfolioDetail{}, Folders: []PortfolioFolder{}}, PortfolioFolder{Id: nil, Name: "t213\u00e9", Description: nil, Created: nil, Modified: nil, Details: []PortfolioDetail{}, Folders: []PortfolioFolder{}}}}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Flatten())
+			out.line(showList(v, func(v PortfolioFolder) string { return got(ShowValue(v)) }))
+		}
+	}
+	{
+		v := got(PortfolioFolderFileName(uint32(219), "t220\u00e9"))
+		out.line(showText(v))
+	}
+	for _, one_ := range []PortfolioView{PortfolioViewDetails, PortfolioViewTiles, PortfolioViewHidden, PortfolioViewNavigator} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(701, int(v)))
+		}
+		{
+			v := got(one_.Name())
+			out.line(showBytes(v))
+		}
+	}
+	{
+		v := got(BookmarksGenerate(doc_, GenerateOptions{Levels: uint8(2), HideStructure: true}))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(PortfolioPaths([]PortfolioFile{PortfolioFile{File: Attachment{Name: "t7\u00e9", Filename: "t8\u00e9", Description: nil, Stream: nil, Size: nil}, Folder: ptr(uint32(13)), Path: []string{"t15\u00e9", "t16\u00e9"}, Name: "t17\u00e9", Details: []PortfolioDetail{PortfolioDetail{Field: "t20\u00e9", Value: nil, Prefix: nil}, PortfolioDetail{Field: "t24\u00e9", Value: nil, Prefix: nil}}}, PortfolioFile{File: Attachment{Name: "t29\u00e9", Filename: "t30\u00e9", Description: nil, Stream: nil, Size: nil}, Folder: nil, Path: []string{"t36\u00e9", "t37\u00e9"}, Name: "t38\u00e9", Details: []PortfolioDetail{PortfolioDetail{Field: "t41\u00e9", Value: nil, Prefix: nil}, PortfolioDetail{Field: "t45\u00e9", Value: nil, Prefix: nil}}}}))
+		out.line(showList(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := BookmarksOutlineFormatVersion()
+		out.line(showUint(v))
+	}
+	{
+		v := givenSaved(editor_)
+		out.line(showBytes(v))
+	}
+}
+
+func journalScript(out *shown) {
+	doc_ := givenOpen(file("testdata/form-fields.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	bytes_ := givenSaved(givenEdit(doc_))
+	_ = bytes_
+	editor_ := givenEdit(givenOpen(bytes_))
+	_ = editor_
+	defer editor_.Close()
+	done(editor_.KeepJournal())
+	both_ := got(editor_.BeginOperation("set two entries"))
+	_ = both_
+	defer both_.Close()
+	{
+		v := got(editor_.SetEntry("/Root/Ours", PdfObjectInt{Value: int64(1)}))
+		out.line(showNilable(v, v == nil, func(v PdfObject) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(editor_.Undo())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(editor_.SetEntry("/Root/Yours", PdfObjectInt{Value: int64(2)}))
+		out.line(showNilable(v, v == nil, func(v PdfObject) string { return got(ShowValue(v)) }))
+	}
+	done(both_.End())
+	{
+		v := got(editor_.SetEntry("/Root/Ours", PdfObjectInt{Value: int64(3)}))
+		out.line(showNilable(v, v == nil, func(v PdfObject) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(editor_.Undo())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	keptSoFar_ := (*got(editor_.Journal()))
+	_ = keptSoFar_
+	{
+		v := keptSoFar_.Done
+		out.line(showList(v, func(v JournalEntry) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := keptSoFar_.Undone
+		out.line(showList(v, func(v JournalEntry) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := keptSoFar_.Forgotten
+		out.line(showUint(v))
+	}
+	attempt_ := got(editor_.BeginAttempt())
+	_ = attempt_
+	defer attempt_.Close()
+	{
+		v := got(editor_.SetEntry("/Root/Theirs", PdfObjectInt{Value: int64(4)}))
+		out.line(showNilable(v, v == nil, func(v PdfObject) string { return got(ShowValue(v)) }))
+	}
+	done(editor_.EndAttempt(attempt_))
+	{
+		v := got(editor_.Undo())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(editor_.Redo())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	file_ := got(editor_.SaveJournal(bytes_))
+	_ = file_
+	kept_ := givenOpen(bytes_)
+	_ = kept_
+	defer kept_.Close()
+	again_ := got(kept_.Resume(file_))
+	_ = again_
+	defer again_.Close()
+	{
+		v := got(again_.Undo())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := (*got(got(EditorResume(got(kept_.SharedCos()), file_)).Journal())).Done
+		out.line(showList(v, func(v JournalEntry) string { return got(ShowValue(v)) }))
+	}
+	out.fails(func() error { _, err := kept_.Resume([]byte("\x6e\x6f\x20\x6a\x6f\x75\x72\x6e\x61\x6c")); return err }, func(v any) string { return got(ShowValue(v.(JournalError))) })
+	{
+		v := givenSaved(editor_)
+		out.line(showBytes(v))
+	}
+	done(again_.EndJournal())
+	out.line("none")
+	done(again_.LimitJournal(uint64(1)))
+	out.line("none")
+}
+
+func exportScript(out *shown) {
+	book_ := givenOpen(file("testdata/formats/book.epub"))
+	_ = book_
+	defer book_.Close()
+	said_ := got(book_.Export(got(DefaultExportOptions())))
+	_ = said_
+	{
+		v := said_.Blocks
+		out.line(showList(v, func(v ExportBlock) string { return got(ShowValue(v)) }))
+	}
+	provenance_ := got(ExportBlockProvenance(said_.Blocks[1]))
+	_ = provenance_
+	defer provenance_.Close()
+	{
+		v := got(provenance_.Boxes())
+		out.line(showList(v, func(v ExportBox) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(said_.Markdown())
+		out.line(showText(v))
+	}
+	chunks_ := got(said_.Chunks(ChunkOptions{Budget: uint64(200)}))
+	_ = chunks_
+	{
+		v := got(chunks_.ToJson())
+		out.line(showText(v))
+	}
+	{
+		v := got(provenance_.Inferred())
+		out.line(showBool(v))
+	}
+	for _, one_ := range []ExportWarning{ExportWarningUntagged{Page: uint32(1)}, ExportWarningOrderDeclined{Page: uint32(2), Reason: DeclineReasonVerticalWriting}, ExportWarningUnclaimed{Page: uint32(4), Characters: uint64(5), Images: uint64(6)}, ExportWarningTable{Page: uint32(7), Warning: TableWarningTooManyRules{Drawn: uint64(9)}}, ExportWarningFigureUnplaced{Page: uint32(10)}, ExportWarningFormulaUnread{Page: uint32(11)}, ExportWarningLinkHoldsNoText{Page: uint32(12), Index: uint64(13)}, ExportWarningLinkGoesNowhere{Page: uint32(14), Index: uint64(15)}, ExportWarningLinksUnread{Page: uint32(16)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(ExportWarningPage(one_))
+			out.line(showUint(v))
+		}
+	}
+	_ = got(ProvenanceDefault())
+	out.line(showObject(599))
+	{
+		v := ExportChunkFormatVersion()
+		out.line(showUint(v))
+	}
+}
+
+func measurementScript(out *shown) {
+	doc_ := givenOpen(file("testdata/simple-text.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	editor_ := givenEdit(doc_)
+	_ = editor_
+	defer editor_.Close()
+	metres_ := got(got(NumberFormatNew("m", float64(0.1))).WithFraction(FractionStyleDecimal, int64(100)))
+	_ = metres_
+	square_ := got(NumberFormatNew("m2", float64(0.01)))
+	_ = square_
+	plan_ := got(RectilinearMeasureNew("1 pt = 0.1 m", []NumberFormat{metres_}, []NumberFormat{metres_}, []NumberFormat{square_}))
+	_ = plan_
+	viewport_ := got(got(got(MeasureViewportNew([]float64{float64(0.0), float64(0.0), float64(300.0), float64(300.0)})).Named("Plan")).WithMeasure(MeasureRectilinear{Value: plan_}))
+	_ = viewport_
+	{
+		v := got(MeasureAddViewport(editor_, uint32(0), viewport_))
+		out.line(showUint(v))
+	}
+	made_ := givenOpen(givenSaved(editor_))
+	_ = made_
+	defer made_.Close()
+	page_ := got(made_.Page(uint32(0)))
+	_ = page_
+	defer page_.Close()
+	{
+		v := got(page_.Viewports())
+		out.line(showList(v, func(v MeasureViewport) string { return got(ShowValue(v)) }))
+	}
+	scale_ := got(page_.ScaleAt(float64(10.0), float64(10.0)))
+	_ = scale_
+	{
+		v := got(scale_.Distance([][2]float64{[2]float64{float64(0.0), float64(0.0)}, [2]float64{float64(30.0), float64(40.0)}}))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(scale_.Area([][2]float64{[2]float64{float64(0.0), float64(0.0)}, [2]float64{float64(30.0), float64(0.0)}, [2]float64{float64(30.0), float64(40.0)}}))
+		out.line(got(ShowValue(v)))
+	}
+	system_ := got(CoordinateSystemFromText(SystemKindGeographic, "GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433]]"))
+	_ = system_
+	map_ := got(GeoMeasureNew(system_, [][]float64{[]float64{float64(59.0), float64(10.0)}, []float64{float64(60.0), float64(10.0)}, []float64{float64(60.0), float64(11.0)}, []float64{float64(59.0), float64(11.0)}}, [][]float64{[]float64{float64(0.0), float64(0.0)}, []float64{float64(0.0), float64(1.0)}, []float64{float64(1.0), float64(1.0)}, []float64{float64(1.0), float64(0.0)}}))
+	_ = map_
+	reference_ := got(map_.Georeference([]float64{float64(0.0), float64(0.0), float64(200.0), float64(100.0)}))
+	_ = reference_
+	defer reference_.Close()
+	{
+		v := got(reference_.PlaceAt(float64(50.0), float64(50.0)))
+		out.line(showList(v, func(v float64) string { return showReal(v) }))
+	}
+	{
+		v := got(reference_.PositionOf([]float64{float64(59.5), float64(10.25)}))
+		out.line(showList(v, func(v float64) string { return showReal(v) }))
+	}
+	out.fails(func() error {
+		_, err := got(GeoMeasureOf(RegistrationFlat{Places: [][]float64{}, Positions: [][]float64{}})).Georeference([]float64{float64(0.0), float64(0.0), float64(1.0), float64(1.0)})
+		return err
+	}, func(v any) string { return got(ShowValue(v.(GeoError))) })
+	{
+		v := got(doc_.Measured(ObjRef{Num: uint32(2), Gen: uint16(3)}))
+		out.line(showOption(v, func(v Measured) string { return got(ShowValue(v)) }))
+	}
+	out.tries(func() (string, error) {
+		v, err := page_.ScaleOf(uint64(1))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return got(ShowValue(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(Unmeasured))) })
+	{
+		v := got(page_.ViewportAt(float64(1.75), float64(2.75)))
+		out.line(showOption(v, func(v MeasureViewport) string { return got(ShowValue(v)) }))
+	}
+	out.tries(func() (string, error) {
+		v, err := reference_.PositionOfProjected([]float64{float64(1.75), float64(2.75)})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showList(v, func(v float64) string { return showReal(v) }), nil
+	}, func(v any) string { return got(ShowValue(v.(GeoError))) })
+	{
+		v := got(reference_.PositionOfRegistered([]float64{float64(4.75), float64(5.75)}))
+		out.line(showNilable(v, v == nil, func(v []float64) string { return showList(v, func(v float64) string { return showReal(v) }) }))
+	}
+	out.tries(func() (string, error) {
+		v, err := reference_.PositionOfWgs84([]float64{float64(7.75), float64(8.75)})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showList(v, func(v float64) string { return showReal(v) }), nil
+	}, func(v any) string { return got(ShowValue(v.(GeoError))) })
+	out.tries(func() (string, error) {
+		v, err := reference_.ProjectedAt(float64(9.75), float64(10.75))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showList(v, func(v float64) string { return showReal(v) }), nil
+	}, func(v any) string { return got(ShowValue(v.(GeoError))) })
+	{
+		v := got(reference_.RegisteredAt(float64(11.75), float64(12.75)))
+		out.line(showList(v, func(v float64) string { return showReal(v) }))
+	}
+	out.tries(func() (string, error) {
+		v, err := reference_.Wgs84At(float64(13.75), float64(14.75))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showList(v, func(v float64) string { return showReal(v) }), nil
+	}, func(v any) string { return got(ShowValue(v.(GeoError))) })
+	for _, one_ := range []Annotation{Annotation{Reference: ptr(ObjRef{Num: uint32(3), Gen: uint16(4)}), Kind: AnnotationKindText{}, Rect: [4]float64{float64(6.75), float64(7.75), float64(8.75), float64(9.75)}, Turned: ptr(Turned{Degrees: float64(12.75), Rect: [4]float64{float64(14.75), float64(15.75), float64(16.75), float64(17.75)}}), Contents: ptr("t20\u00e9"), Title: ptr("t22\u00e9"), Modified: ptr("t24\u00e9"), ModifiedDate: ptr(DateValue{Year: int32(-27), Month: uint8(28), Day: uint8(29), Hour: uint8(30), Minute: uint8(31), Second: uint8(32), UtcOffsetMinutes: nil}), Flags: got(AnnotationFlagsFromRaw(int64(-35))), Popup: ptr(ObjRef{Num: uint32(38), Gen: uint16(39)}), Parent: ptr(ObjRef{Num: uint32(42), Gen: uint16(43)}), HasAppearance: false, Appearances: []AnnotationAppearance{AnnotationAppearance{Kind: AppearanceKindNormal, State: nil, Form: ObjRef{Num: uint32(50), Gen: uint16(51)}}, AnnotationAppearance{Kind: AppearanceKindNormal, State: ptr("t55\u00e9"), Form: ObjRef{Num: uint32(57), Gen: uint16(58)}}}, AppearanceState: ptr("t60\u00e9"), UniqueName: ptr("t62\u00e9"), Colour: []float64{float64(64.75), float64(65.75)}, Border: ptr(Border{Width: float64(68.75), Style: "t70\u00e9", Dash: []float64{float64(71.75), float64(72.75)}, CornerRadii: nil}), Opacity: ptr(float64(75.75)), FillOpacity: ptr(float64(77.75)), BlendMode: ptr("t80\u00e9"), OptionalContent: LinkedObject{Value: ObjRef{Num: uint32(84), Gen: uint16(85)}}, Language: ptr("t87\u00e9"), AssociatedFiles: []Linked{LinkedObject{Value: ObjRef{Num: uint32(91), Gen: uint16(92)}}, LinkedDirect{}}, StructParent: ptr(int64(-95)), RichText: RichTextText{Value: "t98\u00e9"}, Subject: ptr("t100\u00e9"), Created: ptr("t102\u00e9"), CreatedDate: ptr(DateValue{Year: int32(-105), Month: uint8(106), Day: uint8(107), Hour: uint8(108), Minute: uint8(109), Second: uint8(110), UtcOffsetMinutes: nil}), InReplyTo: ptr(ObjRef{Num: uint32(114), Gen: uint16(115)}), ReplyType: ptr("t117\u00e9"), Intent: ptr("t119\u00e9"), ExternalData: LinkedObject{Value: ObjRef{Num: uint32(123), Gen: uint16(124)}}, Payload: AnnotationPayloadNone{}, Incomplete: false}, Annotation{Reference: nil, Kind: AnnotationKindLink{}, Rect: [4]float64{float64(129.75), float64(130.75), float64(131.75), float64(132.75)}, Turned: nil, Contents: nil, Title: nil, Modified: nil, ModifiedDate: nil, Flags: got(AnnotationFlagsFromRaw(int64(-140))), Popup: nil, Parent: nil, HasAppearance: true, Appearances: []AnnotationAppearance{AnnotationAppearance{Kind: AppearanceKindNormal, State: ptr("t148\u00e9"), Form: ObjRef{Num: uint32(150), Gen: uint16(151)}}, AnnotationAppearance{Kind: AppearanceKindNormal, State: nil, Form: ObjRef{Num: uint32(156), Gen: uint16(157)}}}, AppearanceState: nil, UniqueName: nil, Colour: nil, Border: nil, Opacity: nil, FillOpacity: nil, BlendMode: nil, OptionalContent: nil, Language: nil, AssociatedFiles: []Linked{LinkedDirect{}, LinkedObject{Value: ObjRef{Num: uint32(171), Gen: uint16(172)}}}, StructParent: nil, RichText: nil, Subject: nil, Created: nil, CreatedDate: nil, InReplyTo: nil, ReplyType: nil, Intent: nil, ExternalData: nil, Payload: AnnotationPayloadText{Open: true, Icon: "t184\u00e9", State: nil, StateModel: nil}, Incomplete: true}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []AnnotationAppearance{AnnotationAppearance{Kind: AppearanceKindNormal, State: ptr("t3\u00e9"), Form: ObjRef{Num: uint32(5), Gen: uint16(6)}}, AnnotationAppearance{Kind: AppearanceKindRollover, State: nil, Form: ObjRef{Num: uint32(10), Gen: uint16(11)}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(AnnotationAppearanceNew(AppearanceKindRollover, ObjRef{Num: uint32(14), Gen: uint16(15)}))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []AnnotationFlags{got(AnnotationFlagsFromRaw(int64(-1))), got(AnnotationFlagsFromRaw(int64(-2)))} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Hidden())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Invisible())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Locked())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.LockedContents())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.NoRotate())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.NoView())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.NoZoom())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Print())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Raw())
+			out.line(showInt(v))
+		}
+		{
+			v := got(one_.ReadOnly())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.ToggleNoView())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.WithHidden(false))
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.WithInvisible(true))
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.WithLocked(false))
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.WithLockedContents(true))
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.WithNoRotate(false))
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.WithNoView(true))
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.WithNoZoom(false))
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.WithPrint(true))
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.WithReadOnly(false))
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.WithToggleNoView(true))
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(AnnotationFlagsFromRaw(int64(-3)))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []AnnotationKind{AnnotationKindText{}, AnnotationKindLink{}, AnnotationKindFreeText{}, AnnotationKindLine{}, AnnotationKindSquare{}, AnnotationKindCircle{}, AnnotationKindPolygon{}, AnnotationKindPolyLine{}, AnnotationKindHighlight{}, AnnotationKindUnderline{}, AnnotationKindSquiggly{}, AnnotationKindStrikeOut{}, AnnotationKindCaret{}, AnnotationKindStamp{}, AnnotationKindInk{}, AnnotationKindPopup{}, AnnotationKindFileAttachment{}, AnnotationKindSound{}, AnnotationKindMovie{}, AnnotationKindScreen{}, AnnotationKindWidget{}, AnnotationKindPrinterMark{}, AnnotationKindTrapNet{}, AnnotationKindWatermark{}, AnnotationKindRedact{}, AnnotationKindThreeD{}, AnnotationKindProjection{}, AnnotationKindRichMedia{}, AnnotationKindOther{Value: "t1\u00e9"}, AnnotationKindUnnamed{}, AnnotationKindUnreadable{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []AnnotationPayload{AnnotationPayloadNone{}, AnnotationPayloadText{Open: true, Icon: "t2\u00e9", State: nil, StateModel: nil}, AnnotationPayloadLink{Highlight: "t5\u00e9", Quads: [][]float64{[]float64{float64(7.75), float64(8.75), float64(9.75), float64(10.75), float64(11.75), float64(12.75), float64(13.75), float64(14.75)}, []float64{float64(16.75), float64(17.75), float64(18.75), float64(19.75), float64(20.75), float64(21.75), float64(22.75), float64(23.75)}}}, AnnotationPayloadFreeText{DefaultAppearance: nil, Quadding: int64(-26), DefaultStyle: nil, Callout: [][2]float64{[2]float64{float64(29.75), float64(30.75)}, [2]float64{float64(32.75), float64(33.75)}}, BorderEffect: nil, RectDifferences: nil, LineEnding: "t37\u00e9"}, AnnotationPayloadLine{Line: ptr([2][2]float64{[2]float64{float64(40.75), float64(41.75)}, [2]float64{float64(43.75), float64(44.75)}}), Endings: [2]string{"t47\u00e9", "t48\u00e9"}, InteriorColour: []float64{float64(50.75), float64(51.75)}, LeaderLength: float64(52.75), LeaderExtension: float64(53.75), LeaderOffset: float64(54.75), Caption: false, CaptionPosition: "t57\u00e9", CaptionOffset: ptr([2]float64{float64(59.75), float64(60.75)})}, AnnotationPayloadShape{InteriorColour: nil, BorderEffect: nil, RectDifferences: nil}, AnnotationPayloadPolygon{Vertices: [][2]float64{[2]float64{float64(66.75), float64(67.75)}, [2]float64{float64(69.75), float64(70.75)}}, Path: []PathSegment{PathSegmentCurveTo{X1: float64(73.75), Y1: float64(74.75), X2: float64(75.75), Y2: float64(76.75), X3: float64(77.75), Y3: float64(78.75)}, PathSegmentClose{}}, Endings: [2]string{"t82\u00e9", "t83\u00e9"}, InteriorColour: []float64{float64(85.75), float64(86.75)}, BorderEffect: ptr(BorderEffect{Style: "t90\u00e9", Intensity: float64(90.75)})}, AnnotationPayloadTextMarkup{Quads: [][]float64{[]float64{float64(93.75), float64(94.75), float64(95.75), float64(96.75), float64(97.75), float64(98.75), float64(99.75), float64(100.75)}, []float64{float64(102.75), float64(103.75), float64(104.75), float64(105.75), float64(106.75), float64(107.75), float64(108.75), float64(109.75)}}}, AnnotationPayloadCaret{RectDifferences: []float64{float64(112.75), float64(113.75), float64(114.75), float64(115.75)}, Symbol: "t117\u00e9"}, AnnotationPayloadStamp{Icon: "t118\u00e9"}, AnnotationPayloadInk{Strokes: [][][2]float64{[][2]float64{[2]float64{float64(121.75), float64(122.75)}, [2]float64{float64(124.75), float64(125.75)}}, [][2]float64{[2]float64{float64(128.75), float64(129.75)}, [2]float64{float64(131.75), float64(132.75)}}}, Path: []PathSegment{PathSegmentCurveTo{X1: float64(135.75), Y1: float64(136.75), X2: float64(137.75), Y2: float64(138.75), X3: float64(139.75), Y3: float64(140.75)}, PathSegmentClose{}}}, AnnotationPayloadPopup{Open: true}, AnnotationPayloadFileAttachment{File: ptr(FileSpec{Name: nil, Description: nil, Embedded: nil}), Icon: "t149\u00e9"}, AnnotationPayloadSound{Sound: nil, Icon: "t151\u00e9"}, AnnotationPayloadMovie{Title: ptr("t153\u00e9"), Movie: LinkedObject{Value: ObjRef{Num: uint32(157), Gen: uint16(158)}}, File: ptr(FileSpec{Name: nil, Description: nil, Embedded: nil})}, AnnotationPayloadScreen{Title: nil, HasAction: true}, AnnotationPayloadWidget{Highlight: "t166\u00e9", HasCharacteristics: true, HasAction: false}, AnnotationPayloadPrinterMark{Name: nil}, AnnotationPayloadTrapNet{LastModified: ptr("t171\u00e9"), HasVersion: false}, AnnotationPayloadWatermark{FixedPrint: true}, AnnotationPayloadRedact{Quads: [][]float64{[]float64{float64(175.75), float64(176.75), float64(177.75), float64(178.75), float64(179.75), float64(180.75), float64(181.75), float64(182.75)}, []float64{float64(184.75), float64(185.75), float64(186.75), float64(187.75), float64(188.75), float64(189.75), float64(190.75), float64(191.75)}}, InteriorColour: []float64{float64(194.75), float64(195.75)}, Overlay: LinkedObject{Value: ObjRef{Num: uint32(200), Gen: uint16(201)}}, OverlayText: ptr("t203\u00e9"), Repeat: false, DefaultAppearance: ptr("t206\u00e9"), Quadding: int64(-207)}, AnnotationPayloadThreeD{Artwork: nil}, AnnotationPayloadProjection{}, AnnotationPayloadRichMedia{Content: nil, Settings: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(AnnotationPayloadOf(AnnotationKindLink{}))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []AppearanceKind{AppearanceKindNormal, AppearanceKindRollover, AppearanceKindDown} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(448, int(v)))
+		}
+	}
+	for _, one_ := range []Border{Border{Width: float64(0.75), Style: "t2\u00e9", Dash: []float64{float64(3.75), float64(4.75)}, CornerRadii: ptr([2]float64{float64(7.75), float64(8.75)})}, Border{Width: float64(9.75), Style: "t11\u00e9", Dash: []float64{float64(12.75), float64(13.75)}, CornerRadii: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []BorderEffect{BorderEffect{Style: "t1\u00e9", Intensity: float64(1.75)}, BorderEffect{Style: "t3\u00e9", Intensity: float64(3.75)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []FileSpec{FileSpec{Name: ptr("t2\u00e9"), Description: ptr("t4\u00e9"), Embedded: ptr(ObjRef{Num: uint32(7), Gen: uint16(8)})}, FileSpec{Name: nil, Description: nil, Embedded: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []LineState{LineState{Width: float64(0.75), Cap: LineCapButt, Join: LineJoinMiter, MiterLimit: float64(3.75), Dashes: []float64{float64(5.75), float64(6.75)}, DashPhase: float64(7.75)}, LineState{Width: float64(8.75), Cap: LineCapRound, Join: LineJoinRound, MiterLimit: float64(11.75), Dashes: []float64{float64(13.75), float64(14.75)}, DashPhase: float64(15.75)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []Linked{LinkedObject{Value: ObjRef{Num: uint32(2), Gen: uint16(3)}}, LinkedDirect{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []PathSegment{PathSegmentMoveTo{X: float64(0.75), Y: float64(1.75)}, PathSegmentLineTo{X: float64(2.75), Y: float64(3.75)}, PathSegmentCurveTo{X1: float64(4.75), Y1: float64(5.75), X2: float64(6.75), Y2: float64(7.75), X3: float64(8.75), Y3: float64(9.75)}, PathSegmentClose{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []RichText{RichTextText{Value: "t1\u00e9"}, RichTextStream{Value: ObjRef{Num: uint32(3), Gen: uint16(4)}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []Turned{Turned{Degrees: float64(0.75), Rect: [4]float64{float64(2.75), float64(3.75), float64(4.75), float64(5.75)}}, Turned{Degrees: float64(6.75), Rect: [4]float64{float64(8.75), float64(9.75), float64(10.75), float64(11.75)}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []AnnotateError{AnnotateErrorNoPage{}, AnnotateErrorNoAnnotation{}, AnnotateErrorIncomplete{}, AnnotateErrorPayload{}, AnnotateErrorInvalid{Key: "t1\u00e9", Fault: AnnotateFaultUnread}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []AnnotateFault{AnnotateFaultMissing, AnnotateFaultNotFinite, AnnotateFaultOutOfRange, AnnotateFaultNotAllowed, AnnotateFaultUnread, AnnotateFaultElsewhere} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(577, int(v)))
+		}
+	}
+	for _, one_ := range []CoordinateSystem{CoordinateSystem{Kind: SystemKindGeographic, Text: ptr("t3\u00e9"), Epsg: ptr(uint32(5))}, CoordinateSystem{Kind: SystemKindProjected, Text: nil, Epsg: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(CoordinateSystemFromCode(SystemKindProjected, uint32(10)))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(CoordinateSystemNew(SystemKindProjected))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []DisplayUnits{DisplayUnits{Linear: LinearUnitMetre, Area: AreaUnitSquareMetre, Angular: AngularUnitDegree}, DisplayUnits{Linear: LinearUnitKilometre, Area: AreaUnitHectare, Angular: AngularUnitGrad}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(DisplayUnitsNew(LinearUnitKilometre, AreaUnitHectare, AngularUnitGrad))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []GeoMeasure{GeoMeasure{Bounds: [][]float64{[]float64{float64(2.75), float64(3.75)}, []float64{float64(5.75), float64(6.75)}}, System: ptr(CoordinateSystem{Kind: SystemKindGeographic, Text: nil, Epsg: nil}), DisplaySystem: ptr(CoordinateSystem{Kind: SystemKindGeographic, Text: nil, Epsg: nil}), DisplayUnits: ptr(DisplayUnits{Linear: LinearUnitMetre, Area: AreaUnitSquareMetre, Angular: AngularUnitDegree}), Registration: RegistrationFlat{Places: [][]float64{[]float64{float64(25.75), float64(26.75)}, []float64{float64(28.75), float64(29.75)}}, Positions: [][]float64{[]float64{float64(32.75), float64(33.75)}, []float64{float64(35.75), float64(36.75)}}}, Matrix: []float64{float64(39.75), float64(40.75), float64(41.75), float64(42.75), float64(43.75), float64(44.75), float64(45.75), float64(46.75), float64(47.75), float64(48.75), float64(49.75), float64(50.75)}}, GeoMeasure{Bounds: [][]float64{[]float64{float64(53.75), float64(54.75)}, []float64{float64(56.75), float64(57.75)}}, System: nil, DisplaySystem: nil, DisplayUnits: nil, Registration: RegistrationScene{Places: [][]float64{[]float64{float64(64.75), float64(65.75), float64(66.75)}, []float64{float64(68.75), float64(69.75), float64(70.75)}}, Positions: [][]float64{[]float64{float64(73.75), float64(74.75), float64(75.75)}, []float64{float64(77.75), float64(78.75), float64(79.75)}}}, Matrix: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(GeoMeasureOfScene(CoordinateSystem{Kind: SystemKindProjected, Text: nil, Epsg: nil}, [][]float64{[]float64{float64(87.75), float64(88.75), float64(89.75)}, []float64{float64(91.75), float64(92.75), float64(93.75)}}, [][]float64{[]float64{float64(96.75), float64(97.75), float64(98.75)}, []float64{float64(100.75), float64(101.75), float64(102.75)}}))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []PointData{PointData{Axes: []PointAxis{PointAxisLatitude{}, PointAxisLongitude{}}, Points: [][]float64{[]float64{float64(5.75), float64(6.75)}, []float64{float64(8.75), float64(9.75)}}}, PointData{Axes: []PointAxis{PointAxisLongitude{}, PointAxisAltitude{}}, Points: [][]float64{[]float64{float64(15.75), float64(16.75)}, []float64{float64(18.75), float64(19.75)}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(PointDataNew([]PointAxis{PointAxisLongitude{}, PointAxisAltitude{}}, [][]float64{[]float64{float64(25.75), float64(26.75)}, []float64{float64(28.75), float64(29.75)}}))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []CaptionError{CaptionErrorNotADimension{}, CaptionErrorUnmeasured{Value: UnmeasuredNotAScaleDrawing{Value: "t2\u00e9"}}, CaptionErrorAnnotate{Value: AnnotateErrorIncomplete{}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []Measure{MeasureRectilinear{Value: RectilinearMeasure{Ratio: ptr("t3\u00e9"), X: []NumberFormat{NumberFormat{Unit: "t6\u00e9", Factor: float64(6.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t17\u00e9", Factor: float64(17.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Y: []NumberFormat{NumberFormat{Unit: "t29\u00e9", Factor: float64(29.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t40\u00e9", Factor: float64(40.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Distance: []NumberFormat{NumberFormat{Unit: "t52\u00e9", Factor: float64(52.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t63\u00e9", Factor: float64(63.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Area: []NumberFormat{NumberFormat{Unit: "t75\u00e9", Factor: float64(75.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t86\u00e9", Factor: float64(86.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Angle: []NumberFormat{NumberFormat{Unit: "t98\u00e9", Factor: float64(98.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t109\u00e9", Factor: float64(109.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Slope: []NumberFormat{NumberFormat{Unit: "t121\u00e9", Factor: float64(121.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t132\u00e9", Factor: float64(132.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Origin: []float64{float64(143.75), float64(144.75)}, YToX: ptr(float64(146.75))}}, MeasureGeospatial{Value: GeoMeasure{Bounds: [][]float64{[]float64{float64(150.75), float64(151.75)}, []float64{float64(153.75), float64(154.75)}}, System: nil, DisplaySystem: nil, DisplayUnits: nil, Registration: RegistrationScene{Places: [][]float64{}, Positions: [][]float64{}}, Matrix: nil}}, MeasureOther{Value: "t163\u00e9"}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(MeasureGeospatialValue(one_))
+			out.line(showOption(v, func(v GeoMeasure) string { return got(ShowValue(v)) }))
+		}
+		{
+			v := got(MeasureRectilinearValue(one_))
+			out.line(showOption(v, func(v RectilinearMeasure) string { return got(ShowValue(v)) }))
+		}
+	}
+	for _, one_ := range []MeasureScale{MeasureScale{Measure: RectilinearMeasure{Ratio: ptr("t3\u00e9"), X: []NumberFormat{NumberFormat{Unit: "t6\u00e9", Factor: float64(6.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t17\u00e9", Factor: float64(17.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Y: []NumberFormat{NumberFormat{Unit: "t29\u00e9", Factor: float64(29.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t40\u00e9", Factor: float64(40.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Distance: []NumberFormat{NumberFormat{Unit: "t52\u00e9", Factor: float64(52.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t63\u00e9", Factor: float64(63.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Area: []NumberFormat{NumberFormat{Unit: "t75\u00e9", Factor: float64(75.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t86\u00e9", Factor: float64(86.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Angle: []NumberFormat{NumberFormat{Unit: "t98\u00e9", Factor: float64(98.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t109\u00e9", Factor: float64(109.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Slope: []NumberFormat{NumberFormat{Unit: "t121\u00e9", Factor: float64(121.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t132\u00e9", Factor: float64(132.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Origin: []float64{float64(143.75), float64(144.75)}, YToX: ptr(float64(146.75))}, Axes: AxesUpright}, MeasureScale{Measure: RectilinearMeasure{Ratio: nil, X: []NumberFormat{NumberFormat{Unit: "t153\u00e9", Factor: float64(153.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t164\u00e9", Factor: float64(164.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Y: []NumberFormat{NumberFormat{Unit: "t176\u00e9", Factor: float64(176.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t187\u00e9", Factor: float64(187.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Distance: []NumberFormat{NumberFormat{Unit: "t199\u00e9", Factor: float64(199.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t210\u00e9", Factor: float64(210.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Area: []NumberFormat{NumberFormat{Unit: "t222\u00e9", Factor: float64(222.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t233\u00e9", Factor: float64(233.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Angle: []NumberFormat{NumberFormat{Unit: "t245\u00e9", Factor: float64(245.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t256\u00e9", Factor: float64(256.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Slope: []NumberFormat{NumberFormat{Unit: "t268\u00e9", Factor: float64(268.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t279\u00e9", Factor: float64(279.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Origin: nil, YToX: nil}, Axes: AxesQuarter}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		out.tries(func() (string, error) {
+			v, err := one_.Angle([2]float64{float64(292.75), float64(293.75)}, [2]float64{float64(295.75), float64(296.75)}, [2]float64{float64(298.75), float64(299.75)})
+			_ = v
+			if err != nil {
+				return "", err
+			}
+			return got(ShowValue(v)), nil
+		}, func(v any) string { return got(ShowValue(v.(Unmeasured))) })
+		out.tries(func() (string, error) {
+			v, err := one_.AreaOf(Annotation{Reference: nil, Kind: AnnotationKindLink{}, Rect: [4]float64{float64(304.75), float64(305.75), float64(306.75), float64(307.75)}, Turned: nil, Contents: nil, Title: nil, Modified: nil, ModifiedDate: nil, Flags: got(AnnotationFlagsFromRaw(int64(-315))), Popup: nil, Parent: nil, HasAppearance: false, Appearances: []AnnotationAppearance{AnnotationAppearance{Kind: AppearanceKindNormal, State: nil, Form: ObjRef{Num: uint32(324), Gen: uint16(325)}}, AnnotationAppearance{Kind: AppearanceKindNormal, State: nil, Form: ObjRef{Num: uint32(330), Gen: uint16(331)}}}, AppearanceState: nil, UniqueName: nil, Colour: nil, Border: nil, Opacity: nil, FillOpacity: nil, BlendMode: nil, OptionalContent: nil, Language: nil, AssociatedFiles: []Linked{LinkedObject{Value: ObjRef{Num: uint32(344), Gen: uint16(345)}}, LinkedObject{Value: ObjRef{Num: uint32(348), Gen: uint16(349)}}}, StructParent: nil, RichText: nil, Subject: nil, Created: nil, CreatedDate: nil, InReplyTo: nil, ReplyType: nil, Intent: nil, ExternalData: nil, Payload: AnnotationPayloadText{Open: false, Icon: "t361\u00e9", State: nil, StateModel: nil}, Incomplete: false})
+			_ = v
+			if err != nil {
+				return "", err
+			}
+			return got(ShowValue(v)), nil
+		}, func(v any) string { return got(ShowValue(v.(Unmeasured))) })
+		out.tries(func() (string, error) {
+			v, err := one_.ChangeInX([2]float64{float64(365.75), float64(366.75)}, [2]float64{float64(368.75), float64(369.75)})
+			_ = v
+			if err != nil {
+				return "", err
+			}
+			return got(ShowValue(v)), nil
+		}, func(v any) string { return got(ShowValue(v.(Unmeasured))) })
+		out.tries(func() (string, error) {
+			v, err := one_.ChangeInY([2]float64{float64(371.75), float64(372.75)}, [2]float64{float64(374.75), float64(375.75)})
+			_ = v
+			if err != nil {
+				return "", err
+			}
+			return got(ShowValue(v)), nil
+		}, func(v any) string { return got(ShowValue(v.(Unmeasured))) })
+		out.tries(func() (string, error) {
+			v, err := one_.LengthOf(Annotation{Reference: nil, Kind: AnnotationKindLink{}, Rect: [4]float64{float64(380.75), float64(381.75), float64(382.75), float64(383.75)}, Turned: nil, Contents: nil, Title: nil, Modified: nil, ModifiedDate: nil, Flags: got(AnnotationFlagsFromRaw(int64(-391))), Popup: nil, Parent: nil, HasAppearance: false, Appearances: []AnnotationAppearance{AnnotationAppearance{Kind: AppearanceKindNormal, State: nil, Form: ObjRef{Num: uint32(400), Gen: uint16(401)}}, AnnotationAppearance{Kind: AppearanceKindNormal, State: nil, Form: ObjRef{Num: uint32(406), Gen: uint16(407)}}}, AppearanceState: nil, UniqueName: nil, Colour: nil, Border: nil, Opacity: nil, FillOpacity: nil, BlendMode: nil, OptionalContent: nil, Language: nil, AssociatedFiles: []Linked{LinkedObject{Value: ObjRef{Num: uint32(420), Gen: uint16(421)}}, LinkedObject{Value: ObjRef{Num: uint32(424), Gen: uint16(425)}}}, StructParent: nil, RichText: nil, Subject: nil, Created: nil, CreatedDate: nil, InReplyTo: nil, ReplyType: nil, Intent: nil, ExternalData: nil, Payload: AnnotationPayloadText{Open: false, Icon: "t437\u00e9", State: nil, StateModel: nil}, Incomplete: false})
+			_ = v
+			if err != nil {
+				return "", err
+			}
+			return got(ShowValue(v)), nil
+		}, func(v any) string { return got(ShowValue(v.(Unmeasured))) })
+		out.tries(func() (string, error) {
+			v, err := one_.Slope([2]float64{float64(584.75), float64(585.75)}, [2]float64{float64(587.75), float64(588.75)})
+			_ = v
+			if err != nil {
+				return "", err
+			}
+			return got(ShowValue(v)), nil
+		}, func(v any) string { return got(ShowValue(v.(Unmeasured))) })
+	}
+	{
+		v := got(MeasureScaleNew(RectilinearMeasure{Ratio: nil, X: []NumberFormat{NumberFormat{Unit: "t445\u00e9", Factor: float64(445.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t456\u00e9", Factor: float64(456.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Y: []NumberFormat{NumberFormat{Unit: "t468\u00e9", Factor: float64(468.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t479\u00e9", Factor: float64(479.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Distance: []NumberFormat{NumberFormat{Unit: "t491\u00e9", Factor: float64(491.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t502\u00e9", Factor: float64(502.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Area: []NumberFormat{NumberFormat{Unit: "t514\u00e9", Factor: float64(514.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t525\u00e9", Factor: float64(525.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Angle: []NumberFormat{NumberFormat{Unit: "t537\u00e9", Factor: float64(537.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t548\u00e9", Factor: float64(548.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Slope: []NumberFormat{NumberFormat{Unit: "t560\u00e9", Factor: float64(560.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}, NumberFormat{Unit: "t571\u00e9", Factor: float64(571.75), Fraction: nil, Precision: nil, Exact: nil, Thousands: nil, DecimalMark: nil, BeforeUnit: nil, AfterUnit: nil, UnitPlace: nil}}, Origin: nil, YToX: nil}, AxesQuarter))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []MeasureViewport{MeasureViewport{Bbox: []float64{float64(1.75), float64(2.75), float64(3.75), float64(4.75)}, Name: ptr("t7\u00e9"), Measure: MeasureRectilinear{Value: RectilinearMeasure{Ratio: nil, X: []NumberFormat{}, Y: []NumberFormat{}, Distance: []NumberFormat{}, Area: []NumberFormat{}, Angle: []NumberFormat{}, Slope: []NumberFormat{}, Origin: nil, YToX: nil}}, Points: ptr(PointData{Axes: []PointAxis{PointAxisLatitude{}, PointAxisLatitude{}}, Points: [][]float64{[]float64{}, []float64{}}}), Incomplete: false}, MeasureViewport{Bbox: []float64{float64(29.75), float64(30.75), float64(31.75), float64(32.75)}, Name: nil, Measure: nil, Points: nil, Incomplete: true}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Contains(float64(37.75), float64(38.75)))
+			out.line(showBool(v))
+		}
+	}
+	out.tries(func() (string, error) {
+		v, err := MeasureCaptionDimension(editor_, ObjRef{Num: uint32(2), Gen: uint16(3)})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return got(ShowValue(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(CaptionError))) })
+	out.tries(func() (string, error) {
+		v, err := MeasureCaptionDimensions(editor_, uint32(4))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showList(v, func(v Captioned) string { return got(ShowValue(v)) }), nil
+	}, func(v any) string { return got(ShowValue(v.(AnnotateError))) })
+	out.tries(func() (string, error) { return "none", MeasureRemoveViewport(editor_, uint32(5), uint64(6)) }, func(v any) string { return got(ShowValue(v.(MeasureError))) })
+	out.tries(func() (string, error) {
+		return "none", MeasureSetMeasured(editor_, ObjRef{Num: uint32(8), Gen: uint16(9)}, Measured{Measure: nil, Points: nil, Incomplete: true})
+	}, func(v any) string { return got(ShowValue(v.(MeasureError))) })
+	out.tries(func() (string, error) {
+		return "none", MeasureSetViewport(editor_, uint32(14), uint64(15), MeasureViewport{Bbox: []float64{float64(17.75), float64(18.75), float64(19.75), float64(20.75)}, Name: nil, Measure: nil, Points: nil, Incomplete: true})
+	}, func(v any) string { return got(ShowValue(v.(MeasureError))) })
+	{
+		v := MeasureMaxMeasureBytes()
+		out.line(showUint(v))
+	}
+}
+
+func artworkScript(out *shown) {
+	plain_ := givenOpen([]byte("\x25\x50\x44\x46\x2d\x31\x2e\x37\x0a\x31\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x54\x79\x70\x65\x2f\x43\x61\x74\x61\x6c\x6f\x67\x2f\x50\x61\x67\x65\x73\x20\x32\x20\x30\x20\x52\x3e\x3e\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x32\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x54\x79\x70\x65\x2f\x50\x61\x67\x65\x73\x2f\x4b\x69\x64\x73\x5b\x33\x20\x30\x20\x52\x5d\x2f\x43\x6f\x75\x6e\x74\x20\x31\x2f\x4d\x65\x64\x69\x61\x42\x6f\x78\x5b\x30\x20\x30\x20\x32\x30\x30\x20\x31\x30\x30\x5d\x3e\x3e\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x33\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x54\x79\x70\x65\x2f\x50\x61\x67\x65\x2f\x50\x61\x72\x65\x6e\x74\x20\x32\x20\x30\x20\x52\x2f\x41\x6e\x6e\x6f\x74\x73\x5b\x34\x20\x30\x20\x52\x5d\x3e\x3e\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x34\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x54\x79\x70\x65\x2f\x41\x6e\x6e\x6f\x74\x2f\x53\x75\x62\x74\x79\x70\x65\x2f\x33\x44\x2f\x52\x65\x63\x74\x5b\x31\x30\x20\x31\x30\x20\x31\x39\x30\x20\x39\x30\x5d\x2f\x33\x44\x44\x20\x35\x20\x30\x20\x52\x2f\x33\x44\x56\x20\x30\x2f\x33\x44\x41\x3c\x3c\x2f\x41\x2f\x50\x4f\x3e\x3e\x3e\x3e\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x35\x20\x30\x20\x6f\x62\x6a\x20\x30\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x36\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x54\x79\x70\x65\x2f\x33\x44\x2f\x53\x75\x62\x74\x79\x70\x65\x2f\x55\x33\x44\x2f\x56\x41\x5b\x3c\x3c\x2f\x54\x79\x70\x65\x2f\x33\x44\x56\x69\x65\x77\x2f\x58\x4e\x28\x46\x72\x6f\x6e\x74\x29\x2f\x49\x4e\x28\x66\x72\x6f\x6e\x74\x29\x2f\x4d\x53\x2f\x4d\x2f\x43\x32\x57\x5b\x31\x20\x30\x20\x30\x20\x30\x20\x30\x20\x2d\x31\x20\x30\x20\x31\x20\x30\x20\x30\x20\x30\x20\x35\x5d\x2f\x43\x4f\x20\x35\x2f\x50\x3c\x3c\x2f\x53\x75\x62\x74\x79\x70\x65\x2f\x50\x2f\x46\x4f\x56\x20\x34\x30\x2f\x50\x53\x2f\x4d\x69\x6e\x3e\x3e\x2f\x52\x4d\x3c\x3c\x2f\x54\x79\x70\x65\x2f\x33\x44\x52\x65\x6e\x64\x65\x72\x4d\x6f\x64\x65\x2f\x53\x75\x62\x74\x79\x70\x65\x2f\x54\x72\x61\x6e\x73\x70\x61\x72\x65\x6e\x74\x3e\x3e\x2f\x4e\x41\x5b\x3c\x3c\x2f\x54\x79\x70\x65\x2f\x33\x44\x4e\x6f\x64\x65\x2f\x4e\x28\x53\x68\x65\x65\x74\x29\x2f\x4f\x20\x30\x2e\x35\x2f\x56\x20\x74\x72\x75\x65\x3e\x3e\x5d\x3e\x3e\x5d\x3e\x3e\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x74\x72\x61\x69\x6c\x65\x72\x20\x3c\x3c\x2f\x52\x6f\x6f\x74\x20\x31\x20\x30\x20\x52\x2f\x53\x69\x7a\x65\x20\x37\x3e\x3e\x0a"))
+	_ = plain_
+	defer plain_.Close()
+	editor_ := got(EditorNew(got(plain_.SharedCos())))
+	_ = editor_
+	defer editor_.Close()
+	entries_ := (*got(PdfObjectAsDict(got(editor_.Get(ObjRef{Num: uint32(6), Gen: uint16(0)})))))
+	_ = entries_
+	done(editor_.PutStream(ObjRef{Num: uint32(5), Gen: uint16(0)}, StreamData{Dict: entries_, Data: file("fuzz/corpus/u3d/seen-in-its-own-light")}))
+	doc_ := givenOpen(givenSaved(editor_))
+	_ = doc_
+	defer doc_.Close()
+	artwork_ := got(got(doc_.Page(uint32(0))).Artworks())[0]
+	_ = artwork_
+	defer artwork_.Close()
+	_ = artwork_
+	out.line(showObject(720))
+	{
+		v := got(doc_.Artwork((*got(artwork_.Annotation()))))
+		out.line(showNilable(v, v == nil, func(v *ThreeDArtwork) string { return showObject(720) }))
+	}
+	{
+		v := (*got(artwork_.InitialView())).Name
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	scene_ := got(artwork_.Scene(doc_))
+	_ = scene_
+	defer scene_.Close()
+	name_ := got(artwork_.Views())[0].Nodes[0].Node
+	_ = name_
+	defer name_.Close()
+	{
+		v := got(name_.Find(got(scene_.Nodes())))
+		out.line(showOption(v, func(v uint64) string { return showUint(v) }))
+	}
+	instances_ := got(scene_.Instances())
+	_ = instances_
+	{
+		v := instances_
+		out.line(got(ShowValue(v)))
+	}
+	budget_ := got(BudgetNew())
+	_ = budget_
+	defer budget_.Close()
+	nodes_ := got(scene_.Nodes())
+	_ = nodes_
+	defer nodes_.Close()
+	models_ := got(scene_.Models())
+	_ = models_
+	defer models_.Close()
+	lights_ := got(scene_.Lights())
+	_ = lights_
+	defer lights_.Close()
+	views_ := got(scene_.Views())
+	_ = views_
+	defer views_.Close()
+	shaders_ := got(scene_.Shaders())
+	_ = shaders_
+	defer shaders_.Close()
+	materials_ := got(scene_.Materials())
+	_ = materials_
+	defer materials_.Close()
+	textures_ := got(scene_.Textures())
+	_ = textures_
+	defer textures_.Close()
+	model_ := (*got(models_.At(uint64(0)))).V1
+	_ = model_
+	defer model_.Close()
+	mesh_ := got(scene_.Mesh(model_, uint32(100), budget_))
+	_ = mesh_
+	defer mesh_.Close()
+	{
+		v := got(mesh_.Positions())
+		out.line(showList(v, func(v []float64) string { return showList(v, func(v float64) string { return showReal(v) }) }))
+	}
+	image_ := got(ImageSourceHeldValue((*got(textures_.At(uint64(0)))).V1.Images[0].Source))
+	_ = image_
+	defer image_.Close()
+	{
+		v := got(scene_.Image(image_))
+		out.line(showBytes(v))
+	}
+	shot_ := got(ShotNew([]uint32{uint32(24), uint32(16)}, got(ViewpointFitting(float64(2.0)))))
+	_ = shot_
+	picture_ := got(scene_.Draw(shot_, budget_))
+	_ = picture_
+	defer picture_.Close()
+	{
+		v := got(got(ThreeDBitmap(picture_)).ToPng())
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	staged_ := got(scene_.Stage(shot_, budget_))
+	_ = staged_
+	defer staged_.Close()
+	{
+		v := got((*got(ThreeDWindow(staged_, []uint32{uint32(0), uint32(0)}, []uint32{uint32(8), uint32(8)}))).V0.ToPng())
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	{
+		v := got(ThreeDWindow(staged_, []uint32{uint32(0), uint32(0)}, []uint32{uint32(99), uint32(8)}))
+		out.line(showOption(v, func(v Tuple2[*Bitmap, bool]) string { return showParts(showObject(101), showBool(v.V1)) }))
+	}
+	chains_ := got(ThreeDReadScene(file("fuzz/corpus/u3d/warned-chains-of-every-kind")))
+	_ = chains_
+	defer chains_.Close()
+	{
+		v := got(chains_.Warnings())
+		out.line(showList(v, func(v ThreeDSceneWarning) string { return got(ShowValue(v)) }))
+	}
+	motions_ := got(chains_.Motions())
+	_ = motions_
+	defer motions_.Close()
+	for _, motion_ := range got(motions_.Iter()) {
+		_ = motion_
+		{
+			v := got(motion_.V1.Tracks())
+			out.line(showUint(v))
+		}
+		{
+			v := got(chains_.Tracks(motion_.V1, budget_))
+			out.line(showList(v, func(v Track) string { return got(ShowValue(v)) }))
+		}
+	}
+	for _, chain_ := range got(got(chains_.Models()).Iter()) {
+		_ = chain_
+		for _, modifier_ := range got(chain_.V1.Modifiers()) {
+			_ = modifier_
+			if v := got(ModifierBoneWeightsValue(modifier_)); v != nil {
+				weights_ := v
+				_ = weights_
+				{
+					v := got(weights_.Mesh())
+					out.line(showBool(v))
+				}
+				{
+					v := got(weights_.Lines())
+					out.line(showBool(v))
+				}
+				{
+					v := got(weights_.Points())
+					out.line(showBool(v))
+				}
+				{
+					v := got(weights_.Positions())
+					out.line(showUint(v))
+				}
+				read_ := got(chains_.Weights(weights_, budget_))
+				_ = read_
+				defer read_.Close()
+				{
+					v := got(read_.Positions())
+					out.line(showUint(v))
+				}
+				{
+					v := got(read_.Of(uint64(0)))
+					out.line(showList(v, func(v Weight) string { return got(ShowValue(v)) }))
+				}
+			}
+		}
+	}
+	out.fails(func() error { _, err := ThreeDReadScene([]byte("\x6e\x6f\x20\x73\x63\x65\x6e\x65")); return err }, func(v any) string { return showArm(801, int(v.(SceneError))) })
+	_ = got(budget_.Bytes())
+	_ = got(staged_.Bytes())
+	{
+		v := got(artwork_.Stream())
+		out.line(showOption(v, func(v ObjRef) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(artwork_.Shared())
+		out.line(showOption(v, func(v ObjRef) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(artwork_.Format())
+		out.line(showNilable(v, v == nil, func(v ArtworkFormat) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(artwork_.ViewBox())
+		out.line(showList(v, func(v float64) string { return showReal(v) }))
+	}
+	{
+		v := got(artwork_.Interactive())
+		out.line(showBool(v))
+	}
+	{
+		v := got(artwork_.Activation())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(artwork_.Initial())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(artwork_.Animation())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(artwork_.Units())
+		out.line(showOption(v, func(v Units) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(artwork_.Script())
+		out.line(showOption(v, func(v ObjRef) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(artwork_.Incomplete())
+		out.line(showBool(v))
+	}
+	_ = got(budget_.Drawing(uint64(1)))
+	out.line(showObject(752))
+	_ = got(budget_.Free(uint64(2)))
+	out.line(showObject(752))
+	out.tries(func() (string, error) { return "none", budget_.Sample(uint64(3)) }, func(v any) string { return showArm(799, int(v.(Refused))) })
+	{
+		v := got(chains_.Version())
+		out.line(showList(v, func(v int16) string { return showInt(v) }))
+	}
+	{
+		v := got(chains_.Units())
+		out.line(showOption(v, func(v float64) string { return showReal(v) }))
+	}
+	{
+		v := got(chains_.Metadata())
+		out.line(showList(v, func(v ThreeDSceneMetadata) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(chains_.References())
+		out.line(showList(v, func(v FileReference) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(chains_.Extensions())
+		out.line(showList(v, func(v ThreeDSceneExtension) string { return got(ShowValue(v)) }))
+	}
+	_ = got(chains_.IntoOwned())
+	out.line(showObject(800))
+	{
+		v := got(chains_.Placed(budget_))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(chains_.Posed([]NodeOverride{NodeOverride{Node: uint64(3), Visible: ptr(true), Opacity: ptr(float64(6.75)), Matrix: []float64{float64(9.75), float64(10.75), float64(11.75), float64(12.75), float64(13.75), float64(14.75), float64(15.75), float64(16.75), float64(17.75), float64(18.75), float64(19.75), float64(20.75), float64(21.75), float64(22.75), float64(23.75), float64(24.75)}, Mode: ptr(RenderMode{Style: RenderStyleSolid, EdgeColour: []float64{float64(29.75), float64(30.75), float64(31.75)}, FaceColour: nil, Opacity: float64(33.75), Crease: float64(34.75)})}, NodeOverride{Node: uint64(37), Visible: nil, Opacity: nil, Matrix: nil, Mode: nil}}))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(chains_.Shown(ThreeDSceneNode{Parents: []Parent{Parent{Name: got(ThreeDSceneNameFromBytes([]byte("\x2e\x00\xff"))), Matrix: []float64{float64(47.75), float64(48.75), float64(49.75), float64(50.75), float64(51.75), float64(52.75), float64(53.75), float64(54.75), float64(55.75), float64(56.75), float64(57.75), float64(58.75), float64(59.75), float64(60.75), float64(61.75), float64(62.75)}}, Parent{Name: got(ThreeDSceneNameFromBytes([]byte("\x42\x00\xff"))), Matrix: []float64{float64(67.75), float64(68.75), float64(69.75), float64(70.75), float64(71.75), float64(72.75), float64(73.75), float64(74.75), float64(75.75), float64(76.75), float64(77.75), float64(78.75), float64(79.75), float64(80.75), float64(81.75), float64(82.75)}}}, Content: ContentModel{Resource: got(ThreeDSceneNameFromBytes([]byte("\x56\x00\xff"))), Sides: SidesNeither}, Modifiers: []Modifier{ModifierGlyphs{Value: Glyphs{Billboard: true, OneShading: false, Commands: []GlyphCommand{}, Matrix: []float64{float64(94.75), float64(95.75), float64(96.75), float64(97.75), float64(98.75), float64(99.75), float64(100.75), float64(101.75), float64(102.75), float64(103.75), float64(104.75), float64(105.75), float64(106.75), float64(107.75), float64(108.75), float64(109.75)}}}, ModifierGlyphs{Value: Glyphs{Billboard: true, OneShading: false, Commands: []GlyphCommand{}, Matrix: []float64{float64(116.75), float64(117.75), float64(118.75), float64(119.75), float64(120.75), float64(121.75), float64(122.75), float64(123.75), float64(124.75), float64(125.75), float64(126.75), float64(127.75), float64(128.75), float64(129.75), float64(130.75), float64(131.75)}}}}, Metadata: []ThreeDSceneMetadata{ThreeDSceneMetadata{Attributes: uint32(135), Key: got(ThreeDSceneNameFromBytes([]byte("\x89\x00\xff"))), Value: []byte("\x8a\x00\xff")}, ThreeDSceneMetadata{Attributes: uint32(140), Key: got(ThreeDSceneNameFromBytes([]byte("\x8e\x00\xff"))), Value: []byte("\x8f\x00\xff")}}, Bounds: Bounds{Sphere: nil, Corners: nil}}))
+		out.line(showOption(v, func(v ThreeDSceneShown) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(image_.Stated())
+		out.line(showUint(v))
+	}
+	{
+		v := got(lights_.At(uint64(1)))
+		out.line(showOption(v, func(v Tuple2[ThreeDSceneName, Light]) string {
+			return showParts(got(ShowValue(v.V0)), got(ShowValue(v.V1)))
+		}))
+	}
+	{
+		v := got(lights_.DefaultEntry())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(lights_.Find([]byte("\x02\x00\xff")))
+		out.line(showOption(v, func(v Light) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(lights_.Get([]byte("\x03\x00\xff")))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(lights_.IsEmpty())
+		out.line(showBool(v))
+	}
+	{
+		v := got(lights_.Iter())
+		out.line(showList(v, func(v Tuple2[ThreeDSceneName, Light]) string {
+			return showParts(got(ShowValue(v.V0)), got(ShowValue(v.V1)))
+		}))
+	}
+	{
+		v := got(lights_.Len())
+		out.line(showUint(v))
+	}
+	{
+		v := got(lights_.Place([]byte("\x04\x00\xff")))
+		out.line(showOption(v, func(v uint64) string { return showUint(v) }))
+	}
+	{
+		v := got(materials_.At(uint64(1)))
+		out.line(showOption(v, func(v Tuple2[ThreeDSceneName, Material]) string {
+			return showParts(got(ShowValue(v.V0)), got(ShowValue(v.V1)))
+		}))
+	}
+	{
+		v := got(materials_.DefaultEntry())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(materials_.Find([]byte("\x02\x00\xff")))
+		out.line(showOption(v, func(v Material) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(materials_.Get([]byte("\x03\x00\xff")))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(materials_.IsEmpty())
+		out.line(showBool(v))
+	}
+	{
+		v := got(materials_.Iter())
+		out.line(showList(v, func(v Tuple2[ThreeDSceneName, Material]) string {
+			return showParts(got(ShowValue(v.V0)), got(ShowValue(v.V1)))
+		}))
+	}
+	{
+		v := got(materials_.Len())
+		out.line(showUint(v))
+	}
+	{
+		v := got(materials_.Place([]byte("\x04\x00\xff")))
+		out.line(showOption(v, func(v uint64) string { return showUint(v) }))
+	}
+	{
+		v := got(mesh_.Shape())
+		out.line(showArm(806, int(v)))
+	}
+	{
+		v := got(mesh_.Normals())
+		out.line(showList(v, func(v []float64) string { return showList(v, func(v float64) string { return showReal(v) }) }))
+	}
+	{
+		v := got(mesh_.Diffuse())
+		out.line(showList(v, func(v []float64) string { return showList(v, func(v float64) string { return showReal(v) }) }))
+	}
+	{
+		v := got(mesh_.Specular())
+		out.line(showList(v, func(v []float64) string { return showList(v, func(v float64) string { return showReal(v) }) }))
+	}
+	{
+		v := got(mesh_.Texture())
+		out.line(showList(v, func(v []float64) string { return showList(v, func(v float64) string { return showReal(v) }) }))
+	}
+	{
+		v := got(mesh_.Stopped())
+		out.line(showOption(v, func(v Refused) string { return showArm(799, int(v)) }))
+	}
+	{
+		v := got(mesh_.Corner(uint64(1), uint64(2)))
+		out.line(showOption(v, func(v Corner) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(mesh_.Corners())
+		out.line(showUint(v))
+	}
+	{
+		v := got(mesh_.IsEmpty())
+		out.line(showBool(v))
+	}
+	{
+		v := got(mesh_.Len())
+		out.line(showUint(v))
+	}
+	{
+		v := got(mesh_.Part(uint64(3)))
+		out.line(showOption(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := got(model_.Geometry())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(model_.Metadata())
+		out.line(showList(v, func(v ThreeDSceneMetadata) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(model_.Bounds())
+		out.line(got(ShowValue(v)))
+	}
+	_ = got(models_.DefaultEntry())
+	out.line(showObject(782))
+	{
+		v := got(models_.Find([]byte("\x01\x00\xff")))
+		out.line(showNilable(v, v == nil, func(v *Model) string { return showObject(782) }))
+	}
+	_ = got(models_.Get([]byte("\x02\x00\xff")))
+	out.line(showObject(782))
+	{
+		v := got(models_.IsEmpty())
+		out.line(showBool(v))
+	}
+	{
+		v := got(models_.Len())
+		out.line(showUint(v))
+	}
+	{
+		v := got(models_.Place([]byte("\x03\x00\xff")))
+		out.line(showOption(v, func(v uint64) string { return showUint(v) }))
+	}
+	{
+		v := got(motions_.At(uint64(1)))
+		out.line(showOption(v, func(v Tuple2[ThreeDSceneName, *Motion]) string {
+			return showParts(got(ShowValue(v.V0)), showObject(785))
+		}))
+	}
+	_ = got(motions_.DefaultEntry())
+	out.line(showObject(785))
+	{
+		v := got(motions_.Find([]byte("\x02\x00\xff")))
+		out.line(showNilable(v, v == nil, func(v *Motion) string { return showObject(785) }))
+	}
+	_ = got(motions_.Get([]byte("\x03\x00\xff")))
+	out.line(showObject(785))
+	{
+		v := got(motions_.IsEmpty())
+		out.line(showBool(v))
+	}
+	{
+		v := got(motions_.Len())
+		out.line(showUint(v))
+	}
+	{
+		v := got(motions_.Place([]byte("\x04\x00\xff")))
+		out.line(showOption(v, func(v uint64) string { return showUint(v) }))
+	}
+	{
+		v := got(name_.Text())
+		out.line(showText(v))
+	}
+	{
+		v := got(nodes_.At(uint64(1)))
+		out.line(showOption(v, func(v Tuple2[ThreeDSceneName, ThreeDSceneNode]) string {
+			return showParts(got(ShowValue(v.V0)), got(ShowValue(v.V1)))
+		}))
+	}
+	{
+		v := got(nodes_.DefaultEntry())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(nodes_.Find([]byte("\x02\x00\xff")))
+		out.line(showOption(v, func(v ThreeDSceneNode) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(nodes_.Get([]byte("\x03\x00\xff")))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(nodes_.IsEmpty())
+		out.line(showBool(v))
+	}
+	{
+		v := got(nodes_.Iter())
+		out.line(showList(v, func(v Tuple2[ThreeDSceneName, ThreeDSceneNode]) string {
+			return showParts(got(ShowValue(v.V0)), got(ShowValue(v.V1)))
+		}))
+	}
+	{
+		v := got(nodes_.Len())
+		out.line(showUint(v))
+	}
+	{
+		v := got(nodes_.Place([]byte("\x04\x00\xff")))
+		out.line(showOption(v, func(v uint64) string { return showUint(v) }))
+	}
+	{
+		v := got(picture_.Size())
+		out.line(showList(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := got(picture_.Pixels())
+		out.line(showList(v, func(v []uint16) string { return showList(v, func(v uint16) string { return showUint(v) }) }))
+	}
+	{
+		v := got(picture_.Lost())
+		out.line(showList(v, func(v Tuple2[ThreeDSceneName, Refused]) string {
+			return showParts(got(ShowValue(v.V0)), showArm(799, int(v.V1)))
+		}))
+	}
+	{
+		v := got(picture_.Bare())
+		out.line(showList(v, func(v Tuple2[ThreeDSceneName, Refused]) string {
+			return showParts(got(ShowValue(v.V0)), showArm(799, int(v.V1)))
+		}))
+	}
+	{
+		v := got(picture_.Cut())
+		out.line(showBool(v))
+	}
+	{
+		v := got(picture_.Crowded())
+		out.line(showBool(v))
+	}
+	{
+		v := got(shaders_.At(uint64(1)))
+		out.line(showOption(v, func(v Tuple2[ThreeDSceneName, Shader]) string {
+			return showParts(got(ShowValue(v.V0)), got(ShowValue(v.V1)))
+		}))
+	}
+	{
+		v := got(shaders_.DefaultEntry())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(shaders_.Find([]byte("\x02\x00\xff")))
+		out.line(showOption(v, func(v Shader) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(shaders_.Get([]byte("\x03\x00\xff")))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(shaders_.IsEmpty())
+		out.line(showBool(v))
+	}
+	{
+		v := got(shaders_.Iter())
+		out.line(showList(v, func(v Tuple2[ThreeDSceneName, Shader]) string {
+			return showParts(got(ShowValue(v.V0)), got(ShowValue(v.V1)))
+		}))
+	}
+	{
+		v := got(shaders_.Len())
+		out.line(showUint(v))
+	}
+	{
+		v := got(shaders_.Place([]byte("\x04\x00\xff")))
+		out.line(showOption(v, func(v uint64) string { return showUint(v) }))
+	}
+	{
+		v := got(staged_.Lost())
+		out.line(showList(v, func(v Tuple2[ThreeDSceneName, Refused]) string {
+			return showParts(got(ShowValue(v.V0)), showArm(799, int(v.V1)))
+		}))
+	}
+	{
+		v := got(staged_.Bare())
+		out.line(showList(v, func(v Tuple2[ThreeDSceneName, Refused]) string {
+			return showParts(got(ShowValue(v.V0)), showArm(799, int(v.V1)))
+		}))
+	}
+	{
+		v := got(staged_.Cut())
+		out.line(showBool(v))
+	}
+	{
+		v := got(staged_.Size())
+		out.line(showList(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := got(textures_.DefaultEntry())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(textures_.Find([]byte("\x01\x00\xff")))
+		out.line(showOption(v, func(v Texture) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(textures_.Get([]byte("\x02\x00\xff")))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(textures_.IsEmpty())
+		out.line(showBool(v))
+	}
+	{
+		v := got(textures_.Iter())
+		out.line(showList(v, func(v Tuple2[ThreeDSceneName, Texture]) string {
+			return showParts(got(ShowValue(v.V0)), got(ShowValue(v.V1)))
+		}))
+	}
+	{
+		v := got(textures_.Len())
+		out.line(showUint(v))
+	}
+	{
+		v := got(textures_.Place([]byte("\x03\x00\xff")))
+		out.line(showOption(v, func(v uint64) string { return showUint(v) }))
+	}
+	{
+		v := got(views_.At(uint64(1)))
+		out.line(showOption(v, func(v Tuple2[ThreeDSceneName, ThreeDSceneView]) string {
+			return showParts(got(ShowValue(v.V0)), got(ShowValue(v.V1)))
+		}))
+	}
+	{
+		v := got(views_.DefaultEntry())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(views_.Find([]byte("\x02\x00\xff")))
+		out.line(showOption(v, func(v ThreeDSceneView) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(views_.Get([]byte("\x03\x00\xff")))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(views_.IsEmpty())
+		out.line(showBool(v))
+	}
+	{
+		v := got(views_.Iter())
+		out.line(showList(v, func(v Tuple2[ThreeDSceneName, ThreeDSceneView]) string {
+			return showParts(got(ShowValue(v.V0)), got(ShowValue(v.V1)))
+		}))
+	}
+	{
+		v := got(views_.Len())
+		out.line(showUint(v))
+	}
+	{
+		v := got(views_.Place([]byte("\x04\x00\xff")))
+		out.line(showOption(v, func(v uint64) string { return showUint(v) }))
+	}
+	for _, one_ := range []RenderMode{RenderMode{Style: RenderStyleSolid, EdgeColour: []float64{float64(2.75), float64(3.75), float64(4.75)}, FaceColour: []float64{float64(7.75), float64(8.75), float64(9.75)}, Opacity: float64(10.75), Crease: float64(11.75)}, RenderMode{Style: RenderStyleSolidWireframe, EdgeColour: []float64{float64(14.75), float64(15.75), float64(16.75)}, FaceColour: nil, Opacity: float64(18.75), Crease: float64(19.75)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(RenderModeNew(RenderStyleSolidWireframe))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []ThreeDSceneImage{ThreeDSceneImage{Width: uint32(1), Height: uint32(2), Channels: TextureChannelsAlpha, Samples: []byte("\x04\x00\xff")}, ThreeDSceneImage{Width: uint32(5), Height: uint32(6), Channels: TextureChannelsRgb, Samples: []byte("\x08\x00\xff")}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []ThreeDSceneName{got(ThreeDSceneNameFromBytes([]byte("\x01\x00\xff"))), got(ThreeDSceneNameFromBytes([]byte("\x02\x00\xff")))} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.AsBytes())
+			out.line(showBytes(v))
+		}
+		{
+			v := got(one_.IsEmpty())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Text())
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []NodeOverride{NodeOverride{Node: uint64(1), Visible: ptr(true), Opacity: ptr(float64(4.75)), Matrix: []float64{float64(7.75), float64(8.75), float64(9.75), float64(10.75), float64(11.75), float64(12.75), float64(13.75), float64(14.75), float64(15.75), float64(16.75), float64(17.75), float64(18.75), float64(19.75), float64(20.75), float64(21.75), float64(22.75)}, Mode: ptr(RenderMode{Style: RenderStyleSolid, EdgeColour: []float64{float64(27.75), float64(28.75), float64(29.75)}, FaceColour: nil, Opacity: float64(31.75), Crease: float64(32.75)})}, NodeOverride{Node: uint64(34), Visible: nil, Opacity: nil, Matrix: nil, Mode: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(NodeOverrideNew(uint64(39)))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []Section{Section{Centre: []float64{float64(1.75), float64(2.75), float64(3.75)}, Axes: [][]float64{[]float64{float64(6.75), float64(7.75), float64(8.75)}, []float64{float64(10.75), float64(11.75), float64(12.75)}, []float64{float64(14.75), float64(15.75), float64(16.75)}}, Square: ptr(Tuple2[[]float64, float64]{V0: []float64{float64(20.75), float64(21.75), float64(22.75)}, V1: float64(23.75)}), Lines: []float64{float64(26.75), float64(27.75), float64(28.75)}}, Section{Centre: []float64{float64(30.75), float64(31.75), float64(32.75)}, Axes: [][]float64{[]float64{float64(35.75), float64(36.75), float64(37.75)}, []float64{float64(39.75), float64(40.75), float64(41.75)}, []float64{float64(43.75), float64(44.75), float64(45.75)}}, Square: nil, Lines: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(SectionNew([]float64{float64(49.75), float64(50.75), float64(51.75)}, []*float64{ptr(float64(54.75)), nil, ptr(float64(57.75))}))
+		out.line(showOption(v, func(v Section) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(SectionOf([]float64{float64(59.75), float64(60.75), float64(61.75)}, [][]float64{[]float64{float64(64.75), float64(65.75), float64(66.75)}, []float64{float64(68.75), float64(69.75), float64(70.75)}, []float64{float64(72.75), float64(73.75), float64(74.75)}}))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []ThreeDSceneShown{ThreeDSceneShown{Name: got(ThreeDSceneNameFromBytes([]byte("\x02\x00\xff"))), Model: model_, Sides: SidesNeither, Resolution: uint32(5), Shading: ptr(ThreeDSceneShading{Mesh: false, Lines: true, Points: false, Glyphs: true, Parts: [][]ThreeDSceneName{[]ThreeDSceneName{}, []ThreeDSceneName{}}})}, ThreeDSceneShown{Name: got(ThreeDSceneNameFromBytes([]byte("\x10\x00\xff"))), Model: model_, Sides: SidesFront, Resolution: uint32(19), Shading: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Shaders(uint32(21)))
+			out.line(showList(v, func(v ThreeDSceneName) string { return got(ShowValue(v)) }))
+		}
+	}
+	_ = got(BudgetOf(uint64(1), uint64(2)))
+	out.line(showObject(752))
+	_ = got(MeshDefault())
+	out.line(showObject(780))
+	_ = got(ModelDefault())
+	out.line(showObject(782))
+	_ = got(MotionDefault())
+	out.line(showObject(785))
+	out.tries(func() (string, error) {
+		v, err := SceneParse([]byte("\x03\x00\xff"))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(800), nil
+	}, func(v any) string { return showArm(801, int(v.(SceneError))) })
+	_ = got(ViewpointNew([]float64{float64(4.75), float64(5.75), float64(6.75)}, []float64{float64(8.75), float64(9.75), float64(10.75)}, []float64{float64(12.75), float64(13.75), float64(14.75)}, []float64{float64(16.75), float64(17.75), float64(18.75)}))
+	out.line(showObject(823))
+	_ = got(ViewpointOfNode([]float64{float64(20.75), float64(21.75), float64(22.75), float64(23.75), float64(24.75), float64(25.75), float64(26.75), float64(27.75), float64(28.75), float64(29.75), float64(30.75), float64(31.75), float64(32.75), float64(33.75), float64(34.75), float64(35.75)}))
+	out.line(showObject(823))
+	_ = got(WeightsDefault())
+	out.line(showObject(827))
+	{
+		v := ThreeDMaxArtworkBytes()
+		out.line(showUint(v))
+	}
+	{
+		v := got(ThreeDSceneIdentity())
+		out.line(showList(v, func(v float64) string { return showReal(v) }))
+	}
+	{
+		v := ThreeDSceneMaxDecodedBytes()
+		out.line(showUint(v))
+	}
+	{
+		v := ThreeDSceneMaxDecodeSteps()
+		out.line(showUint(v))
+	}
+	{
+		v := ThreeDSceneMaxDrawnSamples()
+		out.line(showUint(v))
+	}
+	{
+		v := ThreeDSceneMaxInstances()
 		out.line(showUint(v))
 	}
 }

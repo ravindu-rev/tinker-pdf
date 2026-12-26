@@ -123,4 +123,13 @@ public sealed interface DestKind extends Value {
             default -> throw BlockReader.unknown("DestKind", arm);
         };
     }
+
+    /** Whether this view can be written to a file. */
+    default boolean isWritable() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeLayers.tpdf_dest_kind_value_is_writable, call.value(this::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
 }

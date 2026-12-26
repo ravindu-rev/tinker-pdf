@@ -1,0 +1,23 @@
+# A page's scale, set, read and measured by.
+let doc = open(@testdata/simple-text.pdf)
+let editor = edit(doc)
+let metres = measure::NumberFormat::new("m", 0.1).with_fraction(measure::FractionStyle::Decimal, 100)
+let square = measure::NumberFormat::new("m2", 0.01)
+let plan = measure::RectilinearMeasure::new("1 pt = 0.1 m", [metres], [metres], [square])
+let viewport = measure::Viewport::new([0, 0, 300, 300]).named("Plan").with_measure(measure::Measure::Rectilinear(plan))
+show measure::add_viewport(editor, 0, viewport)
+let made = open(saved(editor))
+let page = made.page(0)!
+show page.viewports()
+let scale = page.scale_at(10, 10)
+show scale.distance([(0, 0), (30, 40)])
+show scale.area([(0, 0), (30, 0), (30, 40)])
+
+# A map, whose places are where three known positions say.
+let system = geo::CoordinateSystem::from_text(geo::SystemKind::Geographic, "GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433]]")
+let map = geo::GeoMeasure::new(system, [[59, 10], [60, 10], [60, 11], [59, 11]], [[0, 0], [0, 1], [1, 1], [1, 0]])
+let reference = map.georeference([0, 0, 200, 100])
+show reference.place_at(50, 50)
+show reference.position_of([59.5, 10.25])
+fails geo::GeoMeasure::of(geo::Registration::Flat { places: [], positions: [] }).georeference([0, 0, 1, 1])
+rest

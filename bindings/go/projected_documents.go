@@ -2447,10 +2447,11 @@ func DefectKindAsStr(v DefectKind) (answer string, err error) {
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { w.value(v) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_defect_kind_as_str(c_v, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_defect_kind_as_str(c_v, &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // DefectKindTier: Which half of the verdict this rule belongs to.
@@ -2588,10 +2589,11 @@ func EventVerdictText(v EventVerdict) (answer *string, err error) {
 	defer c.free()
 	c_v := c.value(func(w *blockWriter) { w.value(v) })
 	var out *C.char
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_event_verdict_text(c_v, &out) }); err != nil {
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_event_verdict_text(c_v, &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // Created: `/CreationDate` parsed, when it parses.
@@ -2900,19 +2902,21 @@ func (v Permissions) Raw() (answer int32, err error) {
 // AsStr: A short stable identifier for a report.
 func (v Tier) AsStr() (answer string, err error) {
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_tier_as_str(C.int(v), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_tier_as_str(C.int(v), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // Name: The trigger's name, as this project writes it.
 func (v Trigger) Name() (answer string, err error) {
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_trigger_name(C.int(v), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_trigger_name(C.int(v), &out, &outLen) }); err != nil {
 		return
 	}
-	return *takeString(out), nil
+	return *takeText(out, outLen), nil
 }
 
 // KindCounts: How many defects of each kind a verdict holds, by label.

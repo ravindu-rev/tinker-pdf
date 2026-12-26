@@ -110,6 +110,17 @@ func takeString(p *C.char) *string {
 	return &s
 }
 
+// takeText is takeString for a text whose length was written beside it: a null
+// byte may stand inside it.
+func takeText(p *C.char, length C.size_t) *string {
+	if p == nil {
+		return nil
+	}
+	s := string(unsafe.Slice((*byte)(unsafe.Pointer(p)), int(length)))
+	C.tpdf_string_free(p)
+	return &s
+}
+
 // cString allocates a C copy of s; the caller frees it.
 func cString(s string) *C.char {
 	return C.CString(s)

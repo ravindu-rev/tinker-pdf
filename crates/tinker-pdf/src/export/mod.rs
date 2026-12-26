@@ -130,6 +130,24 @@ pub enum ExportBlock {
     },
 }
 
+impl ExportBlock {
+    /// Where what it says stands on the pages, and whether that it is what it
+    /// is was inferred. `None` for a page's start and for a list or a table,
+    /// whose own blocks each have theirs.
+    #[must_use]
+    pub fn provenance(&self) -> Option<&Provenance> {
+        match self {
+            ExportBlock::Heading { provenance, .. }
+            | ExportBlock::Paragraph { provenance, .. }
+            | ExportBlock::Image { provenance, .. }
+            | ExportBlock::Formula { provenance, .. } => Some(provenance),
+            ExportBlock::PageStart { .. }
+            | ExportBlock::List { .. }
+            | ExportBlock::Table { .. } => None,
+        }
+    }
+}
+
 /// A part of what a block says.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]

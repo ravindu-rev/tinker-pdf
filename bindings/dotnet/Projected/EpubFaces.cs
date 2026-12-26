@@ -65,8 +65,8 @@ public abstract partial record FaceDefect : IValue
     public string Describe()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_face_defect_describe(call.Value(w => Codec.Write(w, this)), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_face_defect_describe(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 }
 
@@ -380,5 +380,5 @@ internal static partial class Codec
 internal static partial class Native
 {
     [DllImport(Library)]
-    internal static extern int tpdf_face_defect_describe(IntPtr faceDefect, out IntPtr @out);
+    internal static extern int tpdf_face_defect_describe(IntPtr faceDefect, out IntPtr @out, out nuint outLen);
 }

@@ -19,8 +19,9 @@ public final class TableWriter extends Live {
     public String finish() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeText.tpdf_table_writer_finish, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeText.tpdf_table_writer_finish, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -47,8 +48,9 @@ public final class TableWriter extends Live {
     public String take() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeText.tpdf_table_writer_take_value, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeText.tpdf_table_writer_take_value, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 }

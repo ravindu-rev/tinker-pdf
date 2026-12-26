@@ -224,6 +224,30 @@ def own_source():
     print(f"own source: {memory.reads} reads, 8 threads")
 
 
+def operations(pdf):
+    """An operation of an editor's journal ends where its `with` block does, by
+    an exception too, which comes out of it: one entry either way, which `undo`
+    takes back whole."""
+    editor = tinker_pdf.Document(pdf).editor()
+    editor.keep_journal()
+    with editor.begin_operation("two entries"):
+        editor.set_entry("/Root/Ours", tinker_pdf.PdfObject("int", value=1))
+        editor.set_entry("/Root/Yours", tinker_pdf.PdfObject("int", value=2))
+    try:
+        with editor.begin_operation("one entry"):
+            editor.set_entry("/Root/Ours", tinker_pdf.PdfObject("int", value=3))
+            raise LookupError("stopped")
+    except LookupError as raised:
+        assert str(raised) == "stopped", raised
+    else:
+        raise AssertionError("what the block raises comes out of it")
+    with editor.begin_operation("ended inside") as open_operation:
+        open_operation.end()
+    editor.set_entry("/Root/Ours", tinker_pdf.PdfObject("int", value=4))
+    taken = [editor.undo(), editor.undo(), editor.undo()]
+    assert taken == ["set_entry", "one entry", "two entries"], taken
+
+
 def host_functions(pdf):
     """A function handed to a call runs where the facade runs it, on its worker
     threads too, and what it raises comes out of the call, which calls it no
@@ -323,6 +347,7 @@ def main(pdf_path, face_path):
     on_demand()
     own_source()
     host_functions(pdf)
+    operations(pdf)
 
     print("WHEEL-SMOKE: RAN, rendered, inked and opened on demand")
 

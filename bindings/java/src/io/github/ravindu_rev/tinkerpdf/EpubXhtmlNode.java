@@ -121,8 +121,9 @@ public record EpubXhtmlNode(String name, String namespace, String id, java.util.
     public String attr(String name) {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeEpubMarkup.tpdf_epub_xhtml_node_attr, call.value(this::write), call.text("name", name), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeEpubMarkup.tpdf_epub_xhtml_node_attr, call.value(this::write), call.text("name", name), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 

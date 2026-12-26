@@ -98,8 +98,9 @@ public sealed interface TextEncoding extends Value {
     default String nameValue() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeText.tpdf_text_encoding_name, call.value(this::write), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeText.tpdf_text_encoding_name, call.value(this::write), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 }

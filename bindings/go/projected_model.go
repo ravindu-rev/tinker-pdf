@@ -1232,10 +1232,11 @@ func (v *CosDocument) Get(r_ ObjRef) (answer PdfObject, err error) {
 func (v *CosDocument) HeaderVersion() (answer *string, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.char
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_cos_document_header_version(v.lent(), &out) }); err != nil {
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_cos_document_header_version(v.lent(), &out, &outLen) }); err != nil {
 		return
 	}
-	return takeString(out), nil
+	return takeText(out, outLen), nil
 }
 
 // IsEncrypted: Whether the document declares an `/Encrypt` dictionary.

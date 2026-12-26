@@ -15,7 +15,7 @@ use std::time::Duration;
 use tinker_pdf_values::{Cx, Holds, Make, Mistake, Node, Spent, Take};
 
 use crate::projected::status_of;
-use crate::{hand_over_string, set_error, TpdfBuffer, TpdfStatus, TpdfValue};
+use crate::{set_error, text_for_host, TpdfBuffer, TpdfStatus, TpdfValue};
 
 thread_local! {
     /// The facade's error the last refused call on this thread answered with.
@@ -413,18 +413,20 @@ pub(crate) unsafe fn hand(out: *mut *mut TpdfValue, answer: impl Take, cx: &Cx) 
     unsafe { *out = answer };
 }
 
-/// Hands `answer` over as text, null where it is nothing.
+/// Hands `answer` over as text, null where it is nothing, and how long it is
+/// where that is asked: a null byte may stand inside it.
 ///
 /// # Safety
 ///
-/// As [`hand`].
-pub(crate) unsafe fn hand_text(
-    out: *mut *mut c_char,
-    answer: Option<String>,
-) -> Result<(), TpdfStatus> {
-    match unsafe { hand_over_string(out, answer.as_deref()) } {
-        TpdfStatus::Ok => Ok(()),
-        status => Err(status),
+/// As [`hand`]; `len` is null or can be written to.
+pub(crate) unsafe fn hand_text(out: *mut *mut c_char, len: *mut usize, answer: Option<String>) {
+    let how_long = answer.as_ref().map_or(0, String::len);
+    let answer = answer.map_or(ptr::null_mut(), |text| text_for_host(&text));
+    unsafe {
+        *out = answer;
+        if !len.is_null() {
+            *len = how_long;
+        }
     }
 }
 
@@ -487,6 +489,42 @@ mod tests {
     }
 
     tinker_pdf_values::holds!(Handle, String);
+
+    /// A null byte inside a text is one of its own: its length says so, and it
+    /// is freed whole.
+    #[test]
+    fn a_text_is_handed_over_whole_whatever_is_in_it() {
+        let (mut out, mut len) = (ptr::null_mut(), usize::MAX);
+        for text in ["", "a", "a\0b", "\0\0", "é\0"] {
+            unsafe { hand_text(&mut out, &mut len, Some(text.to_owned())) };
+            assert_eq!(len, text.len());
+            let own = unsafe { std::slice::from_raw_parts(out.cast::<u8>(), len + 1) };
+            assert_eq!(own, [text.as_bytes(), &[0]].concat());
+            unsafe { crate::tpdf_string_free(out) };
+        }
+        unsafe {
+            hand_text(
+                &mut out,
+                ptr::null_mut(),
+                Some("no length asked".to_owned()),
+            )
+        };
+        assert_eq!(
+            unsafe { CStr::from_ptr(out) }.to_str(),
+            Ok("no length asked")
+        );
+        unsafe { crate::tpdf_string_free(out) };
+        unsafe { hand_text(&mut out, &mut len, None) };
+        assert!(out.is_null());
+        assert_eq!(len, 0);
+    }
+
+    /// What a message quotes may have a null byte, and it is said all the same.
+    #[test]
+    fn a_message_with_a_null_byte_in_it_is_said() {
+        assert_eq!(bad("no `a\0b` here"), TpdfStatus::BadArgument);
+        assert_eq!(message(), "no `a b` here");
+    }
 
     fn message() -> String {
         let text = unsafe { crate::tpdf_last_error_message() };

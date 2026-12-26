@@ -118,8 +118,8 @@ public abstract partial record Script : IValue
     public string? SourceValue()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_script_source(call.Value(w => Codec.Write(w, this)), out var answer));
-        return Native.TakeString(answer);
+        Native.Check(Native.tpdf_script_source(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
     }
 }
 
@@ -185,7 +185,7 @@ public sealed partial class ScriptScope : IDisposable
     public ulong Define(string source)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_script_scope_define(call.Lend(Handle), Native.Utf8(source), out var answer));
+        Native.Check(Native.tpdf_script_scope_define(call.Lend(Handle), Native.Text(source, nameof(source)), out var answer));
         return answer;
     }
 
@@ -196,7 +196,7 @@ public sealed partial class ScriptScope : IDisposable
     public bool Defines(string name)
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_script_scope_defines(call.Lend(Handle), Native.Utf8(name), out var answer));
+        Native.Check(Native.tpdf_script_scope_defines(call.Lend(Handle), Native.Text(name, nameof(name)), out var answer));
         return answer != 0;
     }
 
@@ -264,8 +264,8 @@ public sealed partial record ScriptSummary(ulong FieldsWithScripts, ulong Calcul
     public string Describe()
     {
         using var call = new Crossing();
-        Native.Check(Native.tpdf_script_summary_describe(call.Value(w => Codec.Write(w, this)), out var answer));
-        return Native.TakeString(answer) ?? string.Empty;
+        Native.Check(Native.tpdf_script_summary_describe(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>
@@ -400,7 +400,7 @@ internal static partial class Native
     internal static extern int tpdf_script_is_oversize(IntPtr script, out int @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_script_source(IntPtr script, out IntPtr @out);
+    internal static extern int tpdf_script_source(IntPtr script, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_script_budget_left(IntPtr scriptBudget, out ulong @out);
@@ -454,7 +454,7 @@ internal static partial class Native
     internal static extern int tpdf_script_scope_names(IntPtr scriptScope, out IntPtr @out);
 
     [DllImport(Library)]
-    internal static extern int tpdf_script_summary_describe(IntPtr scriptSummary, out IntPtr @out);
+    internal static extern int tpdf_script_summary_describe(IntPtr scriptSummary, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_script_summary_is_empty(IntPtr scriptSummary, out int @out);

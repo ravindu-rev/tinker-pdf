@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::plan::{
-    snake, Area, Call, Constant, Field, Hold, Is, Plan, Shape, Side, Taken, Type,
+    snake, Area, Arm, Call, Constant, Field, Hold, Is, Plan, Shape, Side, Taken, Type,
 };
 use super::super::read::Receiver;
 use super::{
@@ -44,6 +44,7 @@ const RESERVED: &[&str] = &[
     "new",
     "operator",
     "out",
+    "out_len",
     "private",
     "protected",
     "public",
@@ -91,14 +92,111 @@ pub fn function(call: &Call, plan: &Plan) -> String {
     }
 }
 
-/// A function of the values' header, which exports nothing: one whose name an
-/// export has is `_value` after its own.
-pub fn inline(name: &str, plan: &Plan) -> String {
-    if plan.exports.contains(name) {
-        format!("{name}_value")
-    } else {
-        name.to_string()
+/// What a function of the values' header does with a type, for [`inline`].
+#[derive(Clone, Copy, Debug)]
+pub enum Inline<'a> {
+    /// Says which arm a value is.
+    Kind,
+    /// Makes a value, of an arm where it has them.
+    New(Option<&'a Arm>),
+    /// Sets a field.
+    Set(&'a Field),
+    /// Reads a field, of an arm where it is one's.
+    Read(Option<&'a Arm>, &'a Field),
+    /// Reads what a type that wraps a value wraps.
+    Whole,
+}
+
+impl Inline<'_> {
+    /// The name it has where nothing else has it.
+    fn name(self, ty: &Type) -> String {
+        let of = prefix(ty);
+        match self {
+            Inline::Kind => format!("tpdf_{of}_kind"),
+            Inline::New(None) => format!("tpdf_{of}_new"),
+            Inline::New(Some(arm)) => format!("tpdf_{of}_new_{}", snake(&arm.name)),
+            Inline::Set(field) => format!("tpdf_{of}_set_{}", field.name),
+            Inline::Read(None, field) => format!("tpdf_{of}_{}", field.name),
+            Inline::Read(Some(arm), field) => {
+                format!("tpdf_{of}_{}_{}", snake(&arm.name), field.name)
+            }
+            Inline::Whole => format!("tpdf_{of}_value"),
+        }
     }
+
+    /// What it is, for no other function of the header.
+    fn key(self, ty: &Type) -> String {
+        let what = match self {
+            Inline::Kind => "kind".to_string(),
+            Inline::New(None) => "new".to_string(),
+            Inline::New(Some(arm)) => format!("new {}", arm.name),
+            Inline::Set(field) => format!("set {}", field.name),
+            Inline::Read(None, field) => format!("read {}", field.name),
+            Inline::Read(Some(arm), field) => format!("read {} {}", arm.name, field.name),
+            Inline::Whole => "read".to_string(),
+        };
+        format!("{} {what}", ty.path)
+    }
+}
+
+/// The name of a function of the values' header, which exports nothing.
+pub fn inline(ty: &Type, what: Inline, plan: &Plan) -> String {
+    let own = plan.inlines.get(&what.key(ty)).cloned();
+    own.unwrap_or_else(|| what.name(ty))
+}
+
+/// The functions of the values' header whose names an export or another of them
+/// has: such a one is `_value` after its own. What reads a field gives way to
+/// what makes a value and what sets one, and a type to those of lower numbers.
+pub fn inlines(
+    types: &BTreeMap<String, Type>,
+    exports: &BTreeSet<String>,
+) -> BTreeMap<String, String> {
+    let mut types: Vec<&Type> = types.values().filter(|ty| ty.is_record()).collect();
+    types.sort_by_key(|ty| ty.number);
+    let mut makes = Vec::new();
+    let mut reads = Vec::new();
+    for ty in types {
+        match &ty.shape {
+            Shape::Object | Shape::Plain(_) => {}
+            Shape::Arms(arms) => {
+                makes.push((ty, Inline::Kind));
+                for arm in arms {
+                    if ty.made {
+                        makes.push((ty, Inline::New(Some(arm))));
+                    }
+                    let fields = arm.fields.iter();
+                    reads.extend(fields.map(|field| (ty, Inline::Read(Some(arm), field))));
+                }
+            }
+            Shape::Struct(_, fields) => {
+                if ty.made && !ty.open {
+                    makes.push((ty, Inline::New(None)));
+                }
+                if ty.made {
+                    makes.extend(fields.iter().map(|field| (ty, Inline::Set(field))));
+                }
+                reads.extend(fields.iter().map(|field| (ty, Inline::Read(None, field))));
+            }
+            Shape::Wraps(_) => {
+                makes.push((ty, Inline::New(None)));
+                reads.push((ty, Inline::Whole));
+            }
+        }
+    }
+    let mut taken = exports.clone();
+    let mut moved = BTreeMap::new();
+    for (ty, what) in makes.into_iter().chain(reads) {
+        let mut name = what.name(ty);
+        if taken.contains(&name) {
+            while taken.contains(&name) {
+                name.push_str("_value");
+            }
+            moved.insert(what.key(ty), name.clone());
+        }
+        taken.insert(name);
+    }
+    moved
 }
 
 /// The C type a facade type crosses as. One the ABI has a struct of its own
@@ -308,7 +406,10 @@ fn given(is: &Is, plan: &Plan) -> Vec<(String, Kind)> {
                 vec![out(Kind::OutNumber(number))]
             }
         }
-        Carried::Text => vec![out(Kind::OutPointer("c_char".to_string()))],
+        Carried::Text => vec![
+            out(Kind::OutPointer("c_char".to_string())),
+            ("out_len".to_string(), Kind::OutSize),
+        ],
         Carried::Bytes => vec![out(Kind::OutPointer("TpdfBuffer".to_string()))],
         Carried::Value(of) | Carried::Object(of) => vec![out(Kind::OutPointer(of))],
     }
@@ -450,7 +551,8 @@ pub fn files(plan: &Plan) -> BTreeMap<String, String> {
     root.line("//! argument may be left out, and otherwise valid for the call; a value is one a");
     root.line("//! call handed over and nobody has freed; a text ends in a null byte; and the");
     root.line("//! pointer an answer is written to can be written to. What it hands over is the");
-    root.line("//! caller's to free.");
+    root.line("//! caller's to free. A text it hands over ends in a null byte and may hold one:");
+    root.line("//! `out_len` is written how many bytes it is, and may be null.");
     root.line("");
     let areas = plan.areas.iter();
     let areas: Vec<&Area> = areas.filter(|area| !area.is_bare(plan, Side::C)).collect();
@@ -776,9 +878,9 @@ fn handed(is: &Is, spells: bool, plan: &Plan) -> String {
             .to_string()
         }
         Carried::Text if optional => {
-            "crossing::hand_text(out, {}.map(|own| own.to_string()))?;".to_string()
+            "crossing::hand_text(out, out_len, {}.map(|own| own.to_string()));".to_string()
         }
-        Carried::Text => "crossing::hand_text(out, Some({}.to_string()))?;".to_string(),
+        Carried::Text => "crossing::hand_text(out, out_len, Some({}.to_string()));".to_string(),
         Carried::Bytes if spells && optional => {
             "crossing::hand_bytes(out, {}.map(|own| cx.spelled(own)));".to_string()
         }
@@ -1019,19 +1121,18 @@ fn read_type(ty: &Type, plan: &Plan, out: &mut Out) {
             out.line("");
             out.line(&format!(
                 "static inline {own}Kind {}(const {own} *of) {{ return ({own}Kind)tpdf_value_arm(of); }}",
-                inline(&format!("tpdf_{name}_kind"), plan)
+                inline(ty, Inline::Kind, plan)
             ));
             for arm in arms {
                 let arm_name = snake(&arm.name);
                 for field in &arm.fields {
                     let only = Some(format!("TPDF_{upper}_{}", arm_name.to_uppercase()));
-                    let reader = inline(&format!("tpdf_{name}_{arm_name}_{}", field.name), plan);
+                    let reader = inline(ty, Inline::Read(Some(arm), field), plan);
                     read_field(&reader, &own, field, only, plan, out);
                 }
                 if ty.made {
-                    let maker = inline(&format!("tpdf_{name}_new_{arm_name}"), plan);
                     make(
-                        &maker,
+                        &inline(ty, Inline::New(Some(arm)), plan),
                         &own,
                         (ty.number, arm.number),
                         &arm.fields,
@@ -1044,12 +1145,12 @@ fn read_type(ty: &Type, plan: &Plan, out: &mut Out) {
         Shape::Struct(_, fields) => {
             title(out);
             for field in fields {
-                let reader = inline(&format!("tpdf_{name}_{}", field.name), plan);
+                let reader = inline(ty, Inline::Read(None, field), plan);
                 read_field(&reader, &own, field, None, plan, out);
             }
             if ty.made && !ty.open {
                 make(
-                    &inline(&format!("tpdf_{name}_new"), plan),
+                    &inline(ty, Inline::New(None), plan),
                     &own,
                     (ty.number, 0),
                     fields,
@@ -1059,7 +1160,7 @@ fn read_type(ty: &Type, plan: &Plan, out: &mut Out) {
             }
             if ty.made {
                 for field in fields {
-                    let setter = inline(&format!("tpdf_{name}_set_{}", field.name), plan);
+                    let setter = inline(ty, Inline::Set(field), plan);
                     let (args, node) = maker(field, plan);
                     out.line(&format!(
                         "static inline void {setter}({own} *of, {args}) {{ tpdf_value_set(of, {}, {node}); }}",
@@ -1071,10 +1172,10 @@ fn read_type(ty: &Type, plan: &Plan, out: &mut Out) {
         Shape::Wraps(whole) => {
             title(out);
             let field = whole.field();
-            let reader = inline(&format!("tpdf_{name}_value"), plan);
+            let reader = inline(ty, Inline::Whole, plan);
             read_field(&reader, &own, &field, None, plan, out);
             make(
-                &inline(&format!("tpdf_{name}_new"), plan),
+                &inline(ty, Inline::New(None), plan),
                 &own,
                 (ty.number, 0),
                 &[field],

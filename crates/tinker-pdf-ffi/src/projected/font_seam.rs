@@ -50,6 +50,51 @@ pub unsafe extern "C" fn tpdf_font_provider_free(font_provider: *mut TpdfFontPro
     crossing::free(font_provider);
 }
 
+/// The `FontProvider` that stands at `place` among the live objects of a
+/// value, taken out of it: the caller's, once.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_font_provider_take(
+    value: *const TpdfValue,
+    place: u32,
+    out: *mut *mut TpdfFontProvider,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        crossing::hand_object(
+            out,
+            Some(crossing::take_object::<
+                std::sync::Arc<dyn tinker_pdf::FontProvider>,
+            >(value, place)?),
+        );
+        Ok(())
+    })
+}
+
+/// A value that is a `FontProvider`, for a value that holds one.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_font_provider_value(
+    font_provider: *const TpdfFontProvider,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(
+            out,
+            crossing::held(font_provider, "font_provider")?.clone(),
+            cx,
+        );
+        Ok(())
+    })
+}
+
 /// `FontRequest`.
 ///
 /// What is known about a font that needs substituting.

@@ -323,7 +323,8 @@ module TinkerPdf
       out = Raw.slot
       whole = letter == '#' && (Values::TYPES.key?(bits) || Values::OBJECTS.key?(bits))
       has = Raw.slot if optional && 'biuzrc#'.include?(letter) && !whole
-      check(has ? yield(has, out) : yield(out))
+      length = Raw.slot if letter == 't'
+      check(has ? yield(has, out) : yield(*[out, length].compact))
       return nil if has && Raw.i32(has).zero?
 
       case letter
@@ -333,7 +334,7 @@ module TinkerPdf
       when 'z' then Raw.u64(out)
       when 'r' then Raw.f64(out)
       when 'c' then [Raw.u32(out)].pack('U')
-      when 't' then Raw.take_string(out)
+      when 't' then Raw.take_text(out, length)
       when 'y' then Raw.take_buffer(out.ptr)
       when '#'
         if whole && optional && out.ptr.null?

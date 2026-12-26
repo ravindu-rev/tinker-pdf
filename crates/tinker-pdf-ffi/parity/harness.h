@@ -73,7 +73,7 @@ Bytes file(const char *path);
 TpdfValue *copy(const TpdfValue *value);
 
 /* What a call handed over, as a value: null is nothing. */
-TpdfValue *string(char *text);
+TpdfValue *string(char *text, size_t len);
 TpdfValue *buffer(struct TpdfBuffer *bytes);
 
 /* Text as a call takes it: null-terminated, and held to the end. */

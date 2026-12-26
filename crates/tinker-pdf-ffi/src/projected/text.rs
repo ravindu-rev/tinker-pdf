@@ -2251,11 +2251,16 @@ pub unsafe extern "C" fn tpdf_document_font_kind(
 pub unsafe extern "C" fn tpdf_document_font_base_font(
     document_font: *const TpdfDocumentFont,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let document_font = crossing::held(document_font, "document_font")?;
-        crossing::hand_text(out, Some(document_font.base_font.clone().to_string()))?;
+        crossing::hand_text(
+            out,
+            out_len,
+            Some(document_font.base_font.clone().to_string()),
+        );
         Ok(())
     })
 }
@@ -2272,11 +2277,12 @@ pub unsafe extern "C" fn tpdf_document_font_base_font(
 pub unsafe extern "C" fn tpdf_document_font_name(
     document_font: *const TpdfDocumentFont,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let document_font = crossing::held(document_font, "document_font")?;
-        crossing::hand_text(out, Some(document_font.name.clone().to_string()))?;
+        crossing::hand_text(out, out_len, Some(document_font.name.clone().to_string()));
         Ok(())
     })
 }
@@ -2292,14 +2298,16 @@ pub unsafe extern "C" fn tpdf_document_font_name(
 pub unsafe extern "C" fn tpdf_document_font_subset_tag(
     document_font: *const TpdfDocumentFont,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let document_font = crossing::held(document_font, "document_font")?;
         crossing::hand_text(
             out,
+            out_len,
             document_font.subset_tag.clone().map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -3068,6 +3076,7 @@ pub unsafe extern "C" fn tpdf_font_metrics_glyph_name(
     font_metrics: *const TpdfFontMetrics,
     glyph: u16,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -3076,8 +3085,9 @@ pub unsafe extern "C" fn tpdf_font_metrics_glyph_name(
         let glyph: u16 = crossing::made(&glyph, "glyph", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::FontMetrics::glyph_name(font_metrics, glyph).map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -3233,6 +3243,7 @@ pub unsafe extern "C" fn tpdf_image_block_placed(
 pub unsafe extern "C" fn tpdf_inferred_cell_plain_text(
     inferred_cell: *const TpdfInferredCell,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -3243,8 +3254,9 @@ pub unsafe extern "C" fn tpdf_inferred_cell_plain_text(
         )?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::InferredCell::plain_text(&inferred_cell).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -3339,6 +3351,7 @@ pub unsafe extern "C" fn tpdf_inferred_order_moved(
 pub unsafe extern "C" fn tpdf_inferred_order_plain_text(
     inferred_order: *const TpdfInferredOrder,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -3349,8 +3362,9 @@ pub unsafe extern "C" fn tpdf_inferred_order_plain_text(
         )?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::InferredOrder::plain_text(&inferred_order).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -3389,6 +3403,7 @@ pub unsafe extern "C" fn tpdf_inferred_table_serialize(
     inferred_table: *const TpdfInferredTable,
     format: c_int,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -3401,8 +3416,9 @@ pub unsafe extern "C" fn tpdf_inferred_table_serialize(
         let format: tinker_pdf::TableFormat = crossing::made(&format, "format", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::InferredTable::serialize(&inferred_table, format).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -3418,6 +3434,7 @@ pub unsafe extern "C" fn tpdf_inferred_table_serialize(
 pub unsafe extern "C" fn tpdf_line_ending_as_str(
     line_ending: c_int,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -3425,8 +3442,9 @@ pub unsafe extern "C" fn tpdf_line_ending_as_str(
         let line_ending: tinker_pdf::LineEnding = crossing::made(&line_ending, "line_ending", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::LineEnding::as_str(line_ending).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -3468,6 +3486,7 @@ pub unsafe extern "C" fn tpdf_marked_props_is_empty(
 pub unsafe extern "C" fn tpdf_math_zone_latex(
     math_zone: *const TpdfMathZone,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -3475,8 +3494,9 @@ pub unsafe extern "C" fn tpdf_math_zone_latex(
             crossing::made(crossing::given(math_zone, "math_zone")?, "math_zone", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::MathZone::latex(&math_zone).map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -3493,6 +3513,7 @@ pub unsafe extern "C" fn tpdf_math_zone_latex(
 pub unsafe extern "C" fn tpdf_math_zone_mathml(
     math_zone: *const TpdfMathZone,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -3500,8 +3521,9 @@ pub unsafe extern "C" fn tpdf_math_zone_mathml(
             crossing::made(crossing::given(math_zone, "math_zone")?, "math_zone", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::MathZone::mathml(&math_zone).map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -3613,6 +3635,7 @@ pub unsafe extern "C" fn tpdf_multi_byte_holds(
 pub unsafe extern "C" fn tpdf_multi_byte_name(
     multi_byte: c_int,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -3620,8 +3643,9 @@ pub unsafe extern "C" fn tpdf_multi_byte_name(
         let multi_byte: tinker_pdf::MultiByte = crossing::made(&multi_byte, "multi_byte", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::MultiByte::name(multi_byte).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -3690,6 +3714,7 @@ pub unsafe extern "C" fn tpdf_ordered_text_order(
 pub unsafe extern "C" fn tpdf_ordered_text_plain_text(
     ordered_text: *const TpdfOrderedText,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -3700,8 +3725,9 @@ pub unsafe extern "C" fn tpdf_ordered_text_plain_text(
         )?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::OrderedText::plain_text(&ordered_text).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -4180,6 +4206,7 @@ pub unsafe extern "C" fn tpdf_page_word_boxes(
 pub unsafe extern "C" fn tpdf_page_break_as_str(
     page_break: c_int,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -4187,8 +4214,9 @@ pub unsafe extern "C" fn tpdf_page_break_as_str(
         let page_break: tinker_pdf::PageBreak = crossing::made(&page_break, "page_break", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::PageBreak::as_str(page_break).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -4313,6 +4341,7 @@ pub unsafe extern "C" fn tpdf_single_byte_encode(
 pub unsafe extern "C" fn tpdf_single_byte_name(
     single_byte: c_int,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -4320,8 +4349,9 @@ pub unsafe extern "C" fn tpdf_single_byte_name(
         let single_byte: tinker_pdf::SingleByte = crossing::made(&single_byte, "single_byte", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::SingleByte::name(single_byte).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -4339,6 +4369,7 @@ pub unsafe extern "C" fn tpdf_single_byte_name(
 pub unsafe extern "C" fn tpdf_stated_cell_plain_text(
     stated_cell: *const TpdfStatedCell,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -4349,8 +4380,9 @@ pub unsafe extern "C" fn tpdf_stated_cell_plain_text(
         )?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::StatedCell::plain_text(&stated_cell).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -4369,6 +4401,7 @@ pub unsafe extern "C" fn tpdf_stated_table_serialize(
     stated_table: *const TpdfStatedTable,
     format: c_int,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -4381,8 +4414,9 @@ pub unsafe extern "C" fn tpdf_stated_table_serialize(
         let format: tinker_pdf::TableFormat = crossing::made(&format, "format", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::StatedTable::serialize(&stated_table, format).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -4695,6 +4729,7 @@ pub unsafe extern "C" fn tpdf_structure_tree_text_for_page_with(
 pub unsafe extern "C" fn tpdf_structured_text_plain_text(
     structured_text: *const TpdfStructuredText,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -4705,8 +4740,9 @@ pub unsafe extern "C" fn tpdf_structured_text_plain_text(
         )?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::StructuredText::plain_text(&structured_text).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -4754,6 +4790,7 @@ pub unsafe extern "C" fn tpdf_structured_text_plain_text_with(
 pub unsafe extern "C" fn tpdf_table_writer_finish(
     table_writer: *mut TpdfTableWriter,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
@@ -4761,8 +4798,9 @@ pub unsafe extern "C" fn tpdf_table_writer_finish(
             crossing::spent(table_writer, "table_writer", "tpdf_table_writer_finish")?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::TableWriter::finish(table_writer).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -4821,14 +4859,16 @@ pub unsafe extern "C" fn tpdf_table_writer_page(
 pub unsafe extern "C" fn tpdf_table_writer_take_value(
     table_writer: *mut TpdfTableWriter,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let table_writer = crossing::changed(table_writer, "table_writer")?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::TableWriter::take(table_writer).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -5010,6 +5050,7 @@ pub unsafe extern "C" fn tpdf_template_values_get(
     template_values: *const TpdfTemplateValues,
     name: *const c_char,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -5021,8 +5062,9 @@ pub unsafe extern "C" fn tpdf_template_values_get(
         let name: &str = crossing::there(crossing::text(name, "name")?, "name")?.into();
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::TemplateValues::get(&template_values, name).map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -5062,6 +5104,7 @@ pub unsafe extern "C" fn tpdf_text_encoding_for_label(
 pub unsafe extern "C" fn tpdf_text_encoding_name(
     text_encoding: *const TpdfTextEncoding,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -5072,8 +5115,9 @@ pub unsafe extern "C" fn tpdf_text_encoding_name(
         )?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::TextEncoding::name(text_encoding).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -5118,6 +5162,7 @@ pub unsafe extern "C" fn tpdf_text_model_write(
     text_model: *const TpdfTextModel,
     format: c_int,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -5127,8 +5172,9 @@ pub unsafe extern "C" fn tpdf_text_model_write(
         let format: tinker_pdf::TextFormat = crossing::made(&format, "format", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::TextModel::write(&text_model, format).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -5367,14 +5413,16 @@ pub unsafe extern "C" fn tpdf_text_page_new(
 pub unsafe extern "C" fn tpdf_text_page_plain_text(
     text_page: *const TpdfTextPage,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let text_page = crossing::held(text_page, "text_page")?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::TextPage::plain_text(text_page).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -5424,6 +5472,7 @@ pub unsafe extern "C" fn tpdf_text_page_rectangle_text(
     text_page: *const TpdfTextPage,
     rect: *const TpdfValue,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -5432,8 +5481,9 @@ pub unsafe extern "C" fn tpdf_text_page_rectangle_text(
             crossing::made(crossing::given(rect, "rect")?, "rect", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::TextPage::rectangle_text(text_page, rect).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -5521,6 +5571,7 @@ pub unsafe extern "C" fn tpdf_text_page_selection_text(
     text_page: *const TpdfTextPage,
     selection: *const TpdfSelection,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -5529,8 +5580,9 @@ pub unsafe extern "C" fn tpdf_text_page_selection_text(
             crossing::made(crossing::given(selection, "selection")?, "selection", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::TextPage::selection_text(text_page, &selection).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -5548,6 +5600,7 @@ pub unsafe extern "C" fn tpdf_text_page_serialize(
     format: c_int,
     frame: *const TpdfPageFrame,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -5558,8 +5611,9 @@ pub unsafe extern "C" fn tpdf_text_page_serialize(
             crossing::made(crossing::given(frame, "frame")?, "frame", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::TextPage::serialize(text_page, format, &frame).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -5651,6 +5705,7 @@ pub unsafe extern "C" fn tpdf_text_span_of(
 pub unsafe extern "C" fn tpdf_pdf_text_writer_finish(
     pdf_text_writer: *mut TpdfPdfTextWriter,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
@@ -5661,8 +5716,9 @@ pub unsafe extern "C" fn tpdf_pdf_text_writer_finish(
         )?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::TextWriter::finish(pdf_text_writer).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -5754,14 +5810,16 @@ pub unsafe extern "C" fn tpdf_pdf_text_writer_page_with_images(
 pub unsafe extern "C" fn tpdf_pdf_text_writer_take_value(
     pdf_text_writer: *mut TpdfPdfTextWriter,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let pdf_text_writer = crossing::changed(pdf_text_writer, "pdf_text_writer")?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::TextWriter::take(pdf_text_writer).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -6149,6 +6207,7 @@ pub unsafe extern "C" fn tpdf_word_box_options_at_dpi(
 pub unsafe extern "C" fn tpdf_word_boxes_alto(
     word_boxes: *const TpdfWordBoxes,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -6156,8 +6215,9 @@ pub unsafe extern "C" fn tpdf_word_boxes_alto(
             crossing::made(crossing::given(word_boxes, "word_boxes")?, "word_boxes", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::WordBoxes::alto(&word_boxes).map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -6175,6 +6235,7 @@ pub unsafe extern "C" fn tpdf_word_boxes_alto(
 pub unsafe extern "C" fn tpdf_word_boxes_bbox_html(
     word_boxes: *const TpdfWordBoxes,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -6182,8 +6243,9 @@ pub unsafe extern "C" fn tpdf_word_boxes_bbox_html(
             crossing::made(crossing::given(word_boxes, "word_boxes")?, "word_boxes", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::WordBoxes::bbox_html(&word_boxes).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -6202,6 +6264,7 @@ pub unsafe extern "C" fn tpdf_word_boxes_bbox_html(
 pub unsafe extern "C" fn tpdf_word_boxes_hocr(
     word_boxes: *const TpdfWordBoxes,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -6209,8 +6272,9 @@ pub unsafe extern "C" fn tpdf_word_boxes_hocr(
             crossing::made(crossing::given(word_boxes, "word_boxes")?, "word_boxes", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::WordBoxes::hocr(&word_boxes).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -6249,6 +6313,7 @@ pub unsafe extern "C" fn tpdf_word_boxes_page_xml(
 pub unsafe extern "C" fn tpdf_word_boxes_tsv(
     word_boxes: *const TpdfWordBoxes,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|cx| {
         crossing::ready(out)?;
@@ -6256,8 +6321,9 @@ pub unsafe extern "C" fn tpdf_word_boxes_tsv(
             crossing::made(crossing::given(word_boxes, "word_boxes")?, "word_boxes", cx)?;
         crossing::hand_text(
             out,
+            out_len,
             Some(tinker_pdf::WordBoxes::tsv(&word_boxes).to_string()),
-        )?;
+        );
         Ok(())
     })
 }
@@ -6275,14 +6341,16 @@ pub unsafe extern "C" fn tpdf_word_boxes_tsv(
 pub unsafe extern "C" fn tpdf_math_canonical(
     mathml: *const c_char,
     out: *mut *mut c_char,
+    out_len: *mut usize,
 ) -> TpdfStatus {
     crossing::call(|_| {
         crossing::ready(out)?;
         let mathml: &str = crossing::there(crossing::text(mathml, "mathml")?, "mathml")?.into();
         crossing::hand_text(
             out,
+            out_len,
             tinker_pdf::math::canonical(mathml).map(|own| own.to_string()),
-        )?;
+        );
         Ok(())
     })
 }

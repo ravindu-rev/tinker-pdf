@@ -13,16 +13,16 @@ final class NativeWarnings {
             Native.lazy("tpdf_sanitise_report_value_default", Native.INT, Native.ADDRESS);
 
     static final Native.Function tpdf_c_map_section_as_str =
-            Native.lazy("tpdf_c_map_section_as_str", Native.INT, Native.INT, Native.ADDRESS);
+            Native.lazy("tpdf_c_map_section_as_str", Native.INT, Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_c_map_warning_as_str =
-            Native.lazy("tpdf_c_map_warning_as_str", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_c_map_warning_as_str", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_calculator_token_as_str =
-            Native.lazy("tpdf_calculator_token_as_str", Native.INT, Native.INT, Native.ADDRESS);
+            Native.lazy("tpdf_calculator_token_as_str", Native.INT, Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_multiple_master_instance_as_str =
-            Native.lazy("tpdf_multiple_master_instance_as_str", Native.INT, Native.INT, Native.ADDRESS);
+            Native.lazy("tpdf_multiple_master_instance_as_str", Native.INT, Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_sanitise_value_all =
             Native.lazy("tpdf_sanitise_value_all", Native.INT, Native.ADDRESS);
@@ -31,11 +31,11 @@ final class NativeWarnings {
             Native.lazy("tpdf_sanitise_report_value_is_empty", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_warning_kind_as_str =
-            Native.lazy("tpdf_warning_kind_as_str", Native.INT, Native.ADDRESS, Native.ADDRESS);
+            Native.lazy("tpdf_warning_kind_as_str", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_warning_kind_is_a_repair =
             Native.lazy("tpdf_warning_kind_is_a_repair", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_inflate_warning_as_str =
-            Native.lazy("tpdf_inflate_warning_as_str", Native.INT, Native.INT, Native.ADDRESS);
+            Native.lazy("tpdf_inflate_warning_as_str", Native.INT, Native.INT, Native.ADDRESS, Native.ADDRESS);
 }

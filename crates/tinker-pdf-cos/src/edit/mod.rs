@@ -90,7 +90,7 @@ pub use flatten::{FlattenPolicy, FlattenUsage, Flattened, KeptAnnotation, WhyKep
 pub use graft::GraftMap;
 #[doc(hidden)]
 pub use journal::Entered;
-pub use journal::{Journal, JournalEntry, JournalError};
+pub use journal::{Journal, JournalEntry, JournalError, OpenOperation};
 pub use layers::{LayerUsage, PageElement, PrintElement};
 pub use metadata::MetadataSync;
 pub use paths::{EntryHolder, ObjectPath, ObjectPathError, PathStep};
@@ -234,6 +234,16 @@ pub struct DocumentEditor {
 /// The next revision any editor's change makes: one count for them all, so
 /// that no two states are ever given the same one.
 static REVISIONS: AtomicU64 = AtomicU64::new(1);
+
+/// An edit that [`DocumentEditor::begin_attempt`] began, for
+/// [`DocumentEditor::end_attempt`] to end.
+#[must_use = "an attempt that is dropped is not put back"]
+pub struct OpenAttempt {
+    read: ReadSince,
+    /// The state before it, of a document that may lack something.
+    saved: Option<EditCheckpoint>,
+    _entry: Entered,
+}
 
 /// Everything a rollback restores: an editor's state, taken as a value.
 ///
@@ -726,6 +736,40 @@ impl DocumentEditor {
         let _entry = self.enter("if_arrived");
         let doc = Arc::clone(&self.doc);
         self.if_whole(&doc, edit)
+    }
+
+    /// Begins an edit, one operation or several, over a document of which something may not
+    /// have arrived, until [`DocumentEditor::end_attempt`] says whether all it read had:
+    /// [`DocumentEditor::if_arrived`], for a caller whose edit is not shaped like a closure.
+    ///
+    /// In a journal it is one entry, under that call's name. One that is dropped and not
+    /// ended ends there, with what was done as it is.
+    pub fn begin_attempt(&mut self) -> OpenAttempt {
+        let entry = self.enter("if_arrived");
+        let read = self.doc.misses().from_now();
+        let saved = self.doc.is_streamed().then(|| self.checkpoint());
+        OpenAttempt {
+            read,
+            saved,
+            _entry: entry,
+        }
+    }
+
+    /// Ends an edit that [`DocumentEditor::begin_attempt`] of this editor began: keeps it,
+    /// or, where it read something that had not arrived, puts the editor back to its state
+    /// before.
+    ///
+    /// # Errors
+    ///
+    /// The range that had not arrived, or the last of several.
+    pub fn end_attempt(&mut self, attempt: OpenAttempt) -> Result<(), SourceMiss> {
+        let Some(miss) = attempt.read.missed() else {
+            return Ok(());
+        };
+        if let Some(saved) = &attempt.saved {
+            self.put_back(saved);
+        }
+        Err(miss)
     }
 
     /// Takes this editor's state as a value, for

@@ -987,12 +987,15 @@ fn answered(is: &Is, plan: &Plan) -> (Vec<String>, Vec<String>, Option<Vec<Strin
             )
         }
         Is::Text => (
-            vec!["var out *C.char".to_string()],
-            out(),
+            vec![
+                "var out *C.char".to_string(),
+                "var outLen C.size_t".to_string(),
+            ],
+            vec!["&out".to_string(), "&outLen".to_string()],
             Some(vec![if optional {
-                "return takeString(out), nil".to_string()
+                "return takeText(out, outLen), nil".to_string()
             } else {
-                "return *takeString(out), nil".to_string()
+                "return *takeText(out, outLen), nil".to_string()
             }]),
         ),
         Is::Bytes => (

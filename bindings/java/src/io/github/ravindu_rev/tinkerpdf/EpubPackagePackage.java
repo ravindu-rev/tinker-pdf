@@ -40,8 +40,9 @@ public final class EpubPackagePackage extends Live {
     public String creator() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeEpubPackage.tpdf_epub_package_package_creator, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeEpubPackage.tpdf_epub_package_package_creator, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -76,8 +77,9 @@ public final class EpubPackagePackage extends Live {
     public String language() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeEpubPackage.tpdf_epub_package_package_language, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeEpubPackage.tpdf_epub_package_package_language, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -100,8 +102,9 @@ public final class EpubPackagePackage extends Live {
     public String path() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeEpubPackage.tpdf_epub_package_package_path, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeEpubPackage.tpdf_epub_package_package_path, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -142,8 +145,9 @@ public final class EpubPackagePackage extends Live {
     public String title() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeEpubPackage.tpdf_epub_package_package_title, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeEpubPackage.tpdf_epub_package_package_title, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -151,8 +155,9 @@ public final class EpubPackagePackage extends Live {
     public String toc() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeEpubPackage.tpdf_epub_package_package_toc, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeEpubPackage.tpdf_epub_package_package_toc, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -172,8 +177,9 @@ public final class EpubPackagePackage extends Live {
     public String uniqueIdentifier() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeEpubPackage.tpdf_epub_package_package_unique_identifier, call.lend(this), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeEpubPackage.tpdf_epub_package_package_unique_identifier, call.lend(this), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 

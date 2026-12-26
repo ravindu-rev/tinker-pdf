@@ -88,6 +88,17 @@ impl Entry {
 #[must_use]
 pub struct Entered(Option<Arc<AtomicU32>>);
 
+/// An operation that [`DocumentEditor::begin_operation`] began, until it is ended or dropped.
+#[must_use = "the operation ends as this is dropped"]
+pub struct OpenOperation(Entered);
+
+impl OpenOperation {
+    /// Ends the operation: what was done since it began is one entry of the journal.
+    pub fn end(self) {
+        drop(self.0);
+    }
+}
+
 impl Drop for Entered {
     fn drop(&mut self) {
         if let Some(within) = &self.0 {
@@ -303,6 +314,16 @@ impl DocumentEditor {
     pub fn operation<T>(&mut self, name: &str, body: impl FnOnce(&mut DocumentEditor) -> T) -> T {
         let _entry = self.begin(|| Cow::Owned(cut(name).to_owned()));
         body(self)
+    }
+
+    /// Begins one operation, whose entry in the journal is called `name`, which lasts until
+    /// what this returns is ended or dropped: [`DocumentEditor::operation`], for a caller
+    /// whose operation is not shaped like a closure.
+    ///
+    /// Until then nothing that is done is an entry of its own, and nothing is undone or done
+    /// again.
+    pub fn begin_operation(&mut self, name: &str) -> OpenOperation {
+        OpenOperation(self.begin(|| Cow::Owned(cut(name).to_owned())))
     }
 
     /// Begins an operation called `name`, which lasts until what this returns is dropped.

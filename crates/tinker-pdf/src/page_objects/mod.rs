@@ -100,11 +100,19 @@ use crate::{BlendMode, Quad};
 /// let inside = ObjectId::from(4).child(0);
 /// assert_eq!(inside.path(), [4, 0]);
 /// assert_eq!(inside.to_string(), "4/0");
+/// assert_eq!(ObjectId::from_path(vec![4, 0]), Some(inside));
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectId(Vec<usize>);
 
 impl ObjectId {
+    /// The object whose places are `path`, outermost first, as
+    /// [`ObjectId::path`] has them. `None` for no place at all.
+    #[must_use]
+    pub fn from_path(path: Vec<usize>) -> Option<ObjectId> {
+        (!path.is_empty()).then_some(ObjectId(path))
+    }
+
     /// The object at `place` among what this one, a form, draws.
     #[must_use]
     pub fn child(&self, place: usize) -> ObjectId {

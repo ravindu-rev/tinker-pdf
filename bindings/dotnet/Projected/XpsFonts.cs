@@ -23,7 +23,7 @@ public static partial class XpsFont
     /// <summary>9.1.7's <c>FontUri</c>, split into the part reference and the face selector.</summary>
     public static (string, string?) FontUri(string uri)
     {
-        Native.Check(Native.tpdf_xps_font_font_uri(Native.Utf8(uri), out var answer));
+        Native.Check(Native.tpdf_xps_font_font_uri(Native.Text(uri, nameof(uri)), out var answer));
         return Crossing.Take(answer, r => r.Parts(2, r => (r.Text(), r.Option(r => r.Text()))));
     }
 

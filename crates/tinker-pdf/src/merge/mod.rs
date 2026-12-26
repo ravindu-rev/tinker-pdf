@@ -287,6 +287,73 @@ impl<'e> Merge<'e> {
     }
 }
 
+/// A document that [`merge_documents`] puts into another.
+#[derive(Clone)]
+pub struct MergeSource {
+    /// The document, read as it was opened.
+    pub document: Document,
+    /// What it is called where something is called after it, as [`Merge::insert`]
+    /// takes it; it may be empty.
+    pub name: String,
+    /// The page it goes in before, among those there are by then, or `None` for
+    /// after the last.
+    pub index: Option<u32>,
+}
+
+/// What [`merge_documents`] made.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MergedDocuments {
+    /// The indices the pages of each document had once it was in, before those
+    /// after it were: what [`Merge::insert`] answers for each.
+    pub pages: Vec<Range<u32>>,
+    /// What became of them.
+    pub merged: Merged,
+}
+
+/// Which document was not put in, and why. None was.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MergeRefusal {
+    /// Its place among those given.
+    pub source: usize,
+    /// Why it was not.
+    pub error: MergeError,
+}
+
+impl fmt::Display for MergeRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "document {}: {}", self.source, self.error)
+    }
+}
+
+impl std::error::Error for MergeRefusal {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.error)
+    }
+}
+
+/// Puts each of `sources` into the document `editor` edits, one after another,
+/// in one merge: [`Merge`], for a caller who knows them all.
+///
+/// # Errors
+///
+/// [`MergeRefusal`], and then nothing was changed.
+pub fn merge_documents(
+    editor: &mut DocumentEditor,
+    sources: &[MergeSource],
+    options: MergeOptions,
+) -> Result<MergedDocuments, MergeRefusal> {
+    let _entry = editor.enter("merge::merge_documents");
+    let mut merge = Merge::new(editor, options);
+    let mut pages = Vec::with_capacity(sources.len());
+    for (source, each) in sources.iter().enumerate() {
+        let index = each.index.unwrap_or_else(|| merge.editor().page_count());
+        let put_in = merge.insert(&each.document, &each.name, index);
+        pages.push(put_in.map_err(|error| MergeRefusal { source, error })?);
+    }
+    let merged = merge.finish();
+    Ok(MergedDocuments { pages, merged })
+}
+
 impl Drop for Merge<'_> {
     fn drop(&mut self) {
         if let Some(joined) = self.joined.take() {

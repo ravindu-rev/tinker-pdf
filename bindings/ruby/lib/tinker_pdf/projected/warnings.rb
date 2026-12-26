@@ -6,15 +6,15 @@ module TinkerPdf
   module Native
     extern 'int tpdf_sanitise_value_default(void **out)'
     extern 'int tpdf_sanitise_report_value_default(void **out)'
-    extern 'int tpdf_c_map_section_as_str(int c_map_section, void **out)'
-    extern 'int tpdf_c_map_warning_as_str(void *c_map_warning, void **out)'
-    extern 'int tpdf_calculator_token_as_str(int calculator_token, void **out)'
-    extern 'int tpdf_multiple_master_instance_as_str(int multiple_master_instance, void **out)'
+    extern 'int tpdf_c_map_section_as_str(int c_map_section, void **out, size_t *out_len)'
+    extern 'int tpdf_c_map_warning_as_str(void *c_map_warning, void **out, size_t *out_len)'
+    extern 'int tpdf_calculator_token_as_str(int calculator_token, void **out, size_t *out_len)'
+    extern 'int tpdf_multiple_master_instance_as_str(int multiple_master_instance, void **out, size_t *out_len)'
     extern 'int tpdf_sanitise_value_all(void **out)'
     extern 'int tpdf_sanitise_report_value_is_empty(void *sanitise_report_value, int *out)'
-    extern 'int tpdf_warning_kind_as_str(void *warning_kind, void **out)'
+    extern 'int tpdf_warning_kind_as_str(void *warning_kind, void **out, size_t *out_len)'
     extern 'int tpdf_warning_kind_is_a_repair(void *warning_kind, int *out)'
-    extern 'int tpdf_inflate_warning_as_str(int inflate_warning, void **out)'
+    extern 'int tpdf_inflate_warning_as_str(int inflate_warning, void **out, size_t *out_len)'
   end
 
   # One of the mapping sections a CMap body is built from (9.7.5.3).
@@ -545,7 +545,7 @@ module TinkerPdf
     # A short stable identifier, for a warning name or a test.
     def self.as_str(arm)
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_c_map_section_as_str(call.integer(arm, 'i32', 'c_map_section'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_c_map_section_as_str(call.integer(arm, 'i32', 'c_map_section'), out, out_length) }
       end
     end
   end
@@ -554,7 +554,7 @@ module TinkerPdf
     # A short stable identifier, for a debug dump or a test name.
     def as_str
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_c_map_warning_as_str(call.value(self, '#8;', 'c_map_warning'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_c_map_warning_as_str(call.value(self, '#8;', 'c_map_warning'), out, out_length) }
       end
     end
   end
@@ -563,7 +563,7 @@ module TinkerPdf
     # A short stable identifier.
     def self.as_str(arm)
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_calculator_token_as_str(call.integer(arm, 'i32', 'calculator_token'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_calculator_token_as_str(call.integer(arm, 'i32', 'calculator_token'), out, out_length) }
       end
     end
   end
@@ -574,7 +574,7 @@ module TinkerPdf
     # that does not change when the prose does.
     def self.as_str(arm)
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_inflate_warning_as_str(call.integer(arm, 'i32', 'inflate_warning'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_inflate_warning_as_str(call.integer(arm, 'i32', 'inflate_warning'), out, out_length) }
       end
     end
   end
@@ -583,7 +583,7 @@ module TinkerPdf
     # A short stable identifier.
     def self.as_str(arm)
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_multiple_master_instance_as_str(call.integer(arm, 'i32', 'multiple_master_instance'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_multiple_master_instance_as_str(call.integer(arm, 'i32', 'multiple_master_instance'), out, out_length) }
       end
     end
   end
@@ -620,7 +620,7 @@ module TinkerPdf
     # A short stable identifier, suitable for a debug dump or a test name.
     def as_str
       Crossing.open do |call|
-        call.answer('t') { |out| Native.tpdf_warning_kind_as_str(call.value(self, '#53;', 'warning_kind'), out) }
+        call.answer('t') { |out, out_length| Native.tpdf_warning_kind_as_str(call.value(self, '#53;', 'warning_kind'), out, out_length) }
       end
     end
 

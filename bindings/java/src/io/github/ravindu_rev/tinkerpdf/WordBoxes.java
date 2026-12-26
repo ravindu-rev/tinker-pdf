@@ -55,8 +55,9 @@ public record WordBoxes(java.util.List<WordPage> pages, String created, String m
     public String alto() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeText.tpdf_word_boxes_alto, call.value(this::write), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeText.tpdf_word_boxes_alto, call.value(this::write), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -68,8 +69,9 @@ public record WordBoxes(java.util.List<WordPage> pages, String created, String m
     public String bboxHtml() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeText.tpdf_word_boxes_bbox_html, call.value(this::write), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeText.tpdf_word_boxes_bbox_html, call.value(this::write), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -82,8 +84,9 @@ public record WordBoxes(java.util.List<WordPage> pages, String created, String m
     public String hocr() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeText.tpdf_word_boxes_hocr, call.value(this::write), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeText.tpdf_word_boxes_hocr, call.value(this::write), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -106,8 +109,9 @@ public record WordBoxes(java.util.List<WordPage> pages, String created, String m
     public String tsv() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeText.tpdf_word_boxes_tsv, call.value(this::write), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeText.tpdf_word_boxes_tsv, call.value(this::write), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 }

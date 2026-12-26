@@ -13,8 +13,9 @@ public enum Dialect {
     public String fixedRepresentation() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeReports.tpdf_dialect_fixed_representation, ordinal(), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeReports.tpdf_dialect_fixed_representation, ordinal(), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -22,8 +23,9 @@ public enum Dialect {
     public String namespace() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeReports.tpdf_dialect_namespace, ordinal(), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeReports.tpdf_dialect_namespace, ordinal(), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
@@ -31,8 +33,9 @@ public enum Dialect {
     public String requiredResource() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeReports.tpdf_dialect_required_resource, ordinal(), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeReports.tpdf_dialect_required_resource, ordinal(), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 }

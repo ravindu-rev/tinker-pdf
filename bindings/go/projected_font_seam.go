@@ -169,6 +169,19 @@ func (v *FontProvider) lent() *C.TpdfFontProvider {
 	return v.ptr
 }
 
+func readFontProvider(r *blockReader) *FontProvider {
+	var out *C.TpdfFontProvider
+	r.object(func(value *C.TpdfValue, place C.uint32_t) C.enum_TpdfStatus {
+		return C.tpdf_font_provider_take(value, place, &out)
+	})
+	return ownFontProvider(out)
+}
+
+func (v *FontProvider) write(w *blockWriter) {
+	defer runtime.KeepAlive(v)
+	w.object(func(out **C.TpdfValue) C.enum_TpdfStatus { return C.tpdf_font_provider_value(v.lent(), out) })
+}
+
 // FontRequest: What is known about a font that needs substituting.
 type FontRequest struct {
 	// BaseFont: `/BaseFont` with any subset prefix removed — `Helvetica-Bold` rather

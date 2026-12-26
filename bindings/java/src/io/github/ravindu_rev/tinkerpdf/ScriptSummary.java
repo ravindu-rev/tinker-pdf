@@ -75,8 +75,9 @@ public record ScriptSummary(long fieldsWithScripts, long calculateActions, long 
     public String describe() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeScripts.tpdf_script_summary_describe, call.value(this::write), out);
-            return Native.takeString(out);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeScripts.tpdf_script_summary_describe, call.value(this::write), out, outLength);
+            return Native.takeText(out, outLength);
         }
     }
 
