@@ -9,15 +9,15 @@
 //!
 //! # On trusting this
 //!
-//! Implementing MD5, RC4, SHA-2, SHA-3, AES, DES, RSA and ECDSA verification and
-//! the RSA private operation by hand is unusual and deserves the scrutiny it
-//! invites. The honest framing, also recorded in `SECURITY.md`: the scope is
+//! Implementing MD5, RC4, SHA-2, SHA-3, AES, DES, RSA, DSA and ECDSA
+//! verification and the RSA private operation by hand is unusual and deserves
+//! the scrutiny it invites. The honest framing, also recorded in `SECURITY.md`: the scope is
 //! document decryption, encryption-on-save (to a password or to a recipient's
 //! public key), signature verification and RSA signing with a key the
 //! caller hands over, not a protocol;
 //! correctness is gated on published vectors (FIPS 197, FIPS 180-4, FIPS 46-3,
 //! RFC 6229, RFC 1321, and NIST CAVP for Triple DES, for SHA-224, SHA-512/224
-//! and SHA-512/256, for SHA-3, and for the two signature schemes) as merge
+//! and SHA-512/256, for SHA-3, and for the three signature schemes) as merge
 //! requirements rather than aspirations; password comparison is constant-time.
 //! PDF's own older revisions are weak by design — RC4 at 40 bits protects
 //! nothing — and its permission flags are advisory: a document saying
@@ -26,7 +26,7 @@
 //!
 //! # Public keys, and the one private key
 //!
-//! [`ecdsa`] verifies, and [`rsa`] verifies and encrypts to a public key
+//! [`ecdsa`] and [`dsa`] verify, and [`rsa`] verifies and encrypts to a public key
 //! (RSAES-PKCS1-v1_5, for a public-key encrypted save). Every key those touch
 //! is published, in the document being checked or in a recipient's
 //! certificate, which is what lets [`bignum`]'s public path skip the
@@ -53,6 +53,7 @@
 pub mod aes;
 pub mod bignum;
 pub mod des;
+pub mod dsa;
 pub mod ecdsa;
 pub mod handler;
 pub mod md5;
@@ -62,6 +63,7 @@ pub mod sha1;
 pub mod sha2;
 pub mod sha3;
 
+pub use dsa::{DsaPublicKey, DsaRefusal};
 pub use ecdsa::{Curve, EcPublicKey, EcdsaRefusal};
 pub use handler::{authenticate, AuthOutcome, CryptMethod, FileKey, HandlerNote, HandlerParams};
 pub use rsa::{

@@ -40,8 +40,8 @@ that is a very interesting report.
 
 This project implements MD5, RC4, SHA-2, AES-CBC and DES-EDE3-CBC itself, along
 with the PDF standard security handler and — for signature verification —
-SHA-3, big-integer modular arithmetic, RSASSA-PKCS1-v1_5, RSASSA-PSS and ECDSA
-over P-256 and P-384, because
+SHA-3, big-integer modular arithmetic, RSASSA-PKCS1-v1_5, RSASSA-PSS, ECDSA
+over P-256 and P-384, and DSA, because
 the project's design mandate is that no third-party crate implements engine
 functionality. That is an unusual choice and it deserves an unusual amount of
 scrutiny, so here is the honest framing:
@@ -95,8 +95,8 @@ scrutiny, so here is the honest framing:
   8192-bit key and signatures OpenSSL made under keys of up to 16 384), `SigGen15` and `SigGenPSS` vectors
   for RSA signing (every SHA-2 digest, reproduced octet for octet, PSS with
   the salts the files print) beside Wycheproof's generation vectors,
-  `SigVer` vectors and `PKV` points for ECDSA, and RFC 6979's appendix A.2
-  signatures. The vector files are committed under
+  `SigVer` vectors and `PKV` points for ECDSA, `SigVer` vectors for DSA, and
+  RFC 6979's appendix A.2 signatures. The vector files are committed under
   `crates/tinker-pdf-crypto/tests/data/` with their provenance in each CAVP
   file's header and in `THIRDPARTY.md`.
 - **Password comparison is constant-time.**

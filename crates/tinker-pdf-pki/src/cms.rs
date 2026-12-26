@@ -254,6 +254,8 @@ pub enum SignatureAlgorithm {
     /// ECDSA with the digest the OID names (RFC 5758 §3.2, RFC 9688 §3.2,
     /// RFC 8702 §3.2.2).
     Ecdsa { digest: DigestAlgorithm },
+    /// DSA with the digest the OID names (RFC 3279 §2.2.2, RFC 5758 §3.1).
+    Dsa { digest: DigestAlgorithm },
     /// RSASSA-PSS. The salt length, the mask generation function and the
     /// digest live in an `RSASSA-PSS-params` structure rather than in the
     /// OID — or, for `id-RSASSA-PSS-SHAKE256`, are fixed by it — and
@@ -307,6 +309,19 @@ const ECDSA_WITH: &[(Oid<'static>, DigestAlgorithm)] = &[
     (oid::ECDSA_WITH_SHAKE256, DigestAlgorithm::Shake256),
 ];
 
+/// The identifiers that name DSA and its digest at once, which every one of
+/// them does.
+const DSA_WITH: &[(Oid<'static>, DigestAlgorithm)] = &[
+    (oid::DSA_WITH_SHA1, DigestAlgorithm::Sha1),
+    (oid::DSA_WITH_SHA224, DigestAlgorithm::Sha224),
+    (oid::DSA_WITH_SHA256, DigestAlgorithm::Sha256),
+    (oid::DSA_WITH_SHA384, DigestAlgorithm::Sha384),
+    (oid::DSA_WITH_SHA512, DigestAlgorithm::Sha512),
+    (oid::DSA_WITH_SHA3_256, DigestAlgorithm::Sha3_256),
+    (oid::DSA_WITH_SHA3_384, DigestAlgorithm::Sha3_384),
+    (oid::DSA_WITH_SHA3_512, DigestAlgorithm::Sha3_512),
+];
+
 /// The digest `algorithm` has in one of the tables above.
 fn named(table: &[(Oid<'static>, DigestAlgorithm)], algorithm: Oid<'_>) -> Option<DigestAlgorithm> {
     table
@@ -343,6 +358,9 @@ pub fn signature_algorithm(algorithm: Oid<'_>) -> Option<SignatureAlgorithm> {
         return Some(SignatureAlgorithm::RsaPkcs1v15 {
             digest: Some(digest),
         });
+    }
+    if let Some(digest) = named(DSA_WITH, algorithm) {
+        return Some(SignatureAlgorithm::Dsa { digest });
     }
     named(ECDSA_WITH, algorithm).map(|digest| SignatureAlgorithm::Ecdsa { digest })
 }
@@ -385,6 +403,18 @@ pub fn ecdsa_signature_value(signature: &[u8]) -> Result<(&[u8], &[u8]), CmsErro
     let s = fields.expect(Tag::Integer)?.as_integer()?;
     fields.finish()?;
     Ok((r.magnitude()?, s.magnitude()?))
+}
+
+/// Splits a DSA signature value into `r` and `s` (RFC 3279 §2.2.2).
+///
+/// `Dss-Sig-Value` is [`ecdsa_signature_value`]'s `SEQUENCE` under another
+/// name, with `r` first as well, and is read by the same rules.
+///
+/// # Errors
+///
+/// As [`ecdsa_signature_value`].
+pub fn dsa_signature_value(signature: &[u8]) -> Result<(&[u8], &[u8]), CmsError> {
+    ecdsa_signature_value(signature)
 }
 
 /// One `Attribute` (§5.3): a type OID and a `SET OF` values.
@@ -1098,7 +1128,8 @@ impl<'a> SignerInfo<'a> {
     pub fn effective_digest(&self) -> Result<DigestAlgorithm, CmsError> {
         match self.signature_algorithm()? {
             SignatureAlgorithm::RsaPkcs1v15 { digest: Some(one) }
-            | SignatureAlgorithm::Ecdsa { digest: one } => Ok(one),
+            | SignatureAlgorithm::Ecdsa { digest: one }
+            | SignatureAlgorithm::Dsa { digest: one } => Ok(one),
             SignatureAlgorithm::RsaPkcs1v15 { digest: None } | SignatureAlgorithm::RsaPss => {
                 self.digest_algorithm()
             }
@@ -2087,13 +2118,38 @@ mod tests {
     }
 
     #[test]
-    fn the_sha_with_rsa_oids_name_their_own_digest() {
+    fn an_oid_that_names_a_digest_with_its_scheme_is_believed() {
         assert_eq!(RSA_WITH.len(), DIGESTS.len() - 1, "all but SHAKE256");
         assert_eq!(
             RSA_WITH.first(),
             Some(&(oid::SHA1_WITH_RSA, DigestAlgorithm::Sha1))
         );
-        for &(algorithm, expected) in RSA_WITH {
+        for (table, scheme) in [
+            (RSA_WITH, SignatureAlgorithm::RsaPkcs1v15 { digest: None }),
+            (
+                ECDSA_WITH,
+                SignatureAlgorithm::Ecdsa {
+                    digest: DigestAlgorithm::Sha1,
+                },
+            ),
+            (
+                DSA_WITH,
+                SignatureAlgorithm::Dsa {
+                    digest: DigestAlgorithm::Sha1,
+                },
+            ),
+        ] {
+            for &(algorithm, _) in table {
+                let read = signature_algorithm(algorithm).expect("in a table");
+                assert_eq!(
+                    core::mem::discriminant(&read),
+                    core::mem::discriminant(&scheme),
+                    "{}",
+                    algorithm.to_dotted()
+                );
+            }
+        }
+        for &(algorithm, expected) in [RSA_WITH, ECDSA_WITH, DSA_WITH].concat().iter() {
             let der = Build {
                 signature_algorithm: algorithm,
                 // Deliberately disagreeing with the OID above, so that the

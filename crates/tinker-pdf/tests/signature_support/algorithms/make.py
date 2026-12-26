@@ -14,7 +14,12 @@ OpenSSL 3.0.13 has no identifier to write for ECDSA or RSASSA-PSS over SHA-3 or
 SHAKE256, so for those this aid writes the structure (`assembled`), from RFC
 5652 and the RFC that gives each identifier, round a signature value OpenSSL
 made over the signed attributes. That half is one author's reading of the RFCs
-on both sides; the key, the certificates and the signature are not.
+on both sides; the key, the certificates and the signature are not. Nor does
+OpenSSL make a certificate whose DSA key leaves its parameters to its issuer's
+(RFC 3279 2.3.2): there it signs a `TBSCertificate` this aid took them out of.
+
+**The one forgery**, `dsa-inherited-forged`, is this aid's own arithmetic, and
+what it is for is to be refused (`dsa_forged`).
 
     SIGNED_BYTES=<work-dir>/covered.bin cargo test -p tinker-pdf \\
         --test signature_algorithms write_what_is_signed -- --ignored --exact
@@ -85,6 +90,26 @@ def fresh_rsa(name):
 def ec(name, curve):
     return key(name, "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:" + curve,
                "-pkeyopt", "ec_param_enc:named_curve")
+
+
+def dsa(name, bits, order):
+    """A fresh DSA key, in a group of its own."""
+    path = w(name + ".key")
+    if not os.path.exists(path):
+        group = w(name + ".group")
+        run("openssl", "genpkey", "-genparam", "-algorithm", "DSA",
+            "-pkeyopt", "dsa_paramgen_bits:%d" % bits,
+            "-pkeyopt", "dsa_paramgen_q_bits:%d" % order, "-out", group)
+        run("openssl", "genpkey", "-paramfile", group, "-out", path)
+    return path
+
+
+def dsa_beside(name, other):
+    """A fresh DSA key in the group of the key named `other`."""
+    path = w(name + ".key")
+    if not os.path.exists(path):
+        run("openssl", "genpkey", "-paramfile", w(other + ".group"), "-out", path)
+    return path
 
 
 def chain(name, root_key, leaf_key, root_digest):
@@ -167,15 +192,27 @@ DATA, SIGNED_DATA = "1.2.840.113549.1.7.1", "1.2.840.113549.1.7.2"
 CONTENT_TYPE, MESSAGE_DIGEST = "1.2.840.113549.1.9.3", "1.2.840.113549.1.9.4"
 
 
+def to_be_signed(cert):
+    """The fields of a certificate's `TBSCertificate` from its serial number
+    on. RFC 5280 4.1: a version 1 certificate, which `openssl x509 -req` makes
+    where it is asked for no extension, has no [0] version in front of it."""
+    fields = elements(inside(elements(inside(cert))[0]))
+    return fields[1:] if fields[0][0] == 0xA0 else fields
+
+
 def assembled(name, root_key, leaf_key, root_digest, digest, digest_id, signature_id, value):
     """The same, the structure written here: `digest` computes the document's
     digest, `digest_id` and `signature_id` are the two algorithm identifiers,
     and `value` has OpenSSL sign the octets it is given with the leaf's key."""
     root, leaf = chain(name, root_key, leaf_key, root_digest)
-    # RFC 5280 4.1: a version 1 certificate, which `openssl x509 -req` makes
-    # where it is asked for no extension, has no [0] version in front.
-    tbs = elements(inside(elements(inside(certificate(leaf)))[0]))
-    serial, _, issuer = tbs[1:4] if tbs[0][0] == 0xA0 else tbs[:3]
+    root, leaf = certificate(root), certificate(leaf)
+    save(name + ".cms", message(leaf, root, digest, digest_id, signature_id, value))
+    save(name + "-root.der", root)
+
+
+def message(leaf, issuer_certificate, digest, digest_id, signature_id, value):
+    """The `ContentInfo` a signer whose certificate is `leaf` makes."""
+    serial, _, issuer = to_be_signed(leaf)[:3]
     # X.690 11.6: the attributes in the order of their encodings.
     attributes = b"".join(sorted([
         der(0x30, oid(CONTENT_TYPE), der(0x31, oid(DATA))),
@@ -184,11 +221,10 @@ def assembled(name, root_key, leaf_key, root_digest, digest, digest_id, signatur
     signer = der(
         0x30, integer(1), der(0x30, issuer, serial), digest_id, der(0xA0, attributes),
         signature_id, der(0x04, value(der(0x31, attributes))))
-    message = der(
+    signed_data = der(
         0x30, integer(1), der(0x31, digest_id), der(0x30, oid(DATA)),
-        der(0xA0, certificate(leaf), certificate(root)), der(0x31, signer))
-    save(name + ".cms", der(0x30, oid(SIGNED_DATA), der(0xA0, message)))
-    save(name + "-root.der", certificate(root))
+        der(0xA0, leaf, issuer_certificate), der(0x31, signer))
+    return der(0x30, oid(SIGNED_DATA), der(0xA0, signed_data))
 
 
 def digest_and_sign(leaf_key, digest, *options):
@@ -227,6 +263,7 @@ def pss_over_shake256(leaf_key):
     return sign
 
 
+SHA256 = "2.16.840.1.101.3.4.2.1"
 SHA3_256, SHA3_384 = "2.16.840.1.101.3.4.2.8", "2.16.840.1.101.3.4.2.9"
 SHAKE256 = "2.16.840.1.101.3.4.2.12"
 
@@ -275,6 +312,108 @@ def ecdsa_shake(name):
               identifier(SHAKE256), identifier("1.3.6.1.5.5.7.6.33"), ecdsa_over_shake256(leaf))
 
 
+# ---- DSA, and parameters a certificate leaves to its issuer's ---------------
+
+ID_DSA, DSA_WITH_SHA256 = "1.2.840.10040.4.1", "2.16.840.1.101.3.4.3.2"
+
+
+def key_info(certificate_der):
+    """The `SubjectPublicKeyInfo` of a certificate."""
+    return to_be_signed(certificate_der)[5]
+
+
+def number(element):
+    return int.from_bytes(inside(element), "big")
+
+
+def dsa_numbers(certificate_der):
+    """p, q, g (or nothing) and y."""
+    algorithm, bits = elements(inside(key_info(certificate_der)))
+    parameters = elements(inside(algorithm))[1:]
+    group = [number(n) for n in elements(inside(parameters[0]))] if parameters else None
+    return group, number(inside(bits)[1:])
+
+
+def with_key_info(certificate_der, info, sign):
+    """The certificate with another key, signed again by `sign`."""
+    tbs, signature_id, _ = elements(inside(certificate_der))
+    fields = elements(inside(tbs))
+    at = len(fields) - len(to_be_signed(certificate_der)) + 5
+    fields[at] = info
+    tbs = der(0x30, *fields)
+    return der(0x30, tbs, signature_id, der(0x03, b"\x00", sign(tbs)))
+
+
+def dsa_inheriting(name):
+    """The root, and a signer it issued whose key names no parameters."""
+    root_key = dsa(name + "-root", 2048, 256)
+    leaf_key = dsa_beside(name, name + "-root")
+    if not os.path.exists(w(name + "-leaf.der")):
+        root, leaf = chain(name, root_key, leaf_key, "sha256")
+        leaf = certificate(leaf)
+        _, bits = elements(inside(key_info(leaf)))
+        info = der(0x30, identifier(ID_DSA), bits)
+        write(name + "-leaf.der", with_key_info(leaf, info, digest_and_sign(root_key, "sha256")))
+        write(name + "-root.der", certificate(root))
+    return read(name + "-root.der"), read(name + "-leaf.der"), leaf_key
+
+
+def sha256(octets):
+    return hashlib.sha256(octets).digest()
+
+
+def dsa_inherited(name):
+    root, leaf, leaf_key = dsa_inheriting(name)
+    save(name + ".cms", message(leaf, root, sha256, identifier(SHA256),
+                                identifier(DSA_WITH_SHA256), digest_and_sign(leaf_key, "sha256")))
+    save(name + "-root.der", root)
+
+
+def dsa_forged(name):
+    """A signature by nobody the root certified, under its signer's name.
+
+    The signer's certificate is genuine and says only `y`; the group is its
+    issuer's to say. Whoever may say it chooses a generator of which they know
+    `y`'s logarithm, and has a private key for `y`. The message then carries, in
+    the issuer's place and under its name, a certificate with that generator
+    and with the key under which the root's own signature over the genuine
+    certificate still verifies. A verifier that takes the group from it, and
+    the trust from the root it was given, accepts the forgery.
+    """
+    root, leaf, _ = dsa_inheriting("dsa-inherited")
+    (p, q, g), y_root = dsa_numbers(root)
+    _, y = dsa_numbers(leaf)
+    inverse = lambda value: pow(value, -1, q)
+
+    # y = generator^x, for an x of our own.
+    e = int.from_bytes(os.urandom(40), "big") % q
+    generator, x = pow(y, e, p), inverse(e)
+
+    # What the root's signature over the certificate is a signature of, and a
+    # key that makes it one under the new generator.
+    tbs, _, bits = elements(inside(leaf))
+    r, s = [number(n) for n in elements(inside(inside(bits)[1:]))]
+    z = int.from_bytes(sha256(tbs), "big")
+    u1, u2 = z * inverse(s) % q, r * inverse(s) % q
+    point = pow(g, u1, p) * pow(y_root, u2, p) % p
+    assert point % q == r, "the genuine signature"
+    y_other = pow(point * pow(pow(generator, u1, p), -1, p) % p, inverse(u2), p)
+    assert pow(generator, u1, p) * pow(y_other, u2, p) % p % q == r, "and under the other key"
+
+    group = der(0x30, integer(p), integer(q), integer(generator))
+    info = der(0x30, identifier(ID_DSA, group), der(0x03, b"\x00", integer(y_other)))
+    other = with_key_info(root, info, lambda _: der(0x30, integer(1), integer(1)))
+
+    def sign(octets):
+        k = int.from_bytes(os.urandom(40), "big") % q
+        r = pow(generator, k, p) % q
+        return der(0x30, integer(r),
+                   integer(inverse(k) * (int.from_bytes(sha256(octets), "big") + x * r) % q))
+
+    save(name + ".cms", message(leaf, other, sha256, identifier(SHA256),
+                                identifier(DSA_WITH_SHA256), sign))
+
+
 BUILDERS = {
     "rsa-16384": lambda name: signed(name, rsa(8192), rsa(16384)),
     "rsa-sha3-256": rsa_sha3,
@@ -283,6 +422,11 @@ BUILDERS = {
     "rsa-pss-shake256": rsa_pss_shake,
     "ecdsa-sha3-256": ecdsa_sha3,
     "ecdsa-shake256": ecdsa_shake,
+    "dsa-1024-sha1": lambda name: signed(
+        name, dsa(name + "-root", 2048, 224), dsa(name, 1024, 160), "sha224", "sha1"),
+    "dsa-3072-sha256": lambda name: signed(name, ec(name + "-root", "P-256"), dsa(name, 3072, 256)),
+    "dsa-inherited": dsa_inherited,
+    "dsa-inherited-forged": dsa_forged,
 }
 
 for wanted in sys.argv[2:] or BUILDERS:

@@ -549,11 +549,11 @@ impl<const N: usize> Modulus<N> {
     /// The multiplicative inverse of `a`, **only correct for a prime modulus**.
     ///
     /// Fermat's little theorem: `a^(m-2) = a^-1` when `m` is prime. Every
-    /// modulus this is called with is one of the four NIST constants — two
-    /// field primes and two group orders — so the extended Euclidean
-    /// algorithm, which would work for any modulus and is longer to write
-    /// without a division, buys nothing. Zero has no inverse and returns
-    /// `None`.
+    /// modulus this is called with is a curve's own constant or the order `q`
+    /// of a DSA key's group, which its certificate's issuer vouches for
+    /// ([`crate::dsa`]), so the extended Euclidean algorithm, which would work
+    /// for any modulus and is longer to write without a division, buys
+    /// nothing. Zero has no inverse and returns `None`.
     #[must_use]
     pub fn inverse_prime(&self, a: &Uint<N>) -> Option<Uint<N>> {
         if a.is_zero() {

@@ -546,7 +546,7 @@ fn find_signer_certificate<'c, 'a>(
 fn rsa_key(certificate: &Certificate<'_>) -> Option<RsaPublicKey> {
     match certificate.subject_public_key_info().public_key() {
         PublicKey::Rsa { modulus, exponent } => RsaPublicKey::new(modulus, exponent).ok(),
-        PublicKey::Ec { .. } | PublicKey::Unrecognised => None,
+        PublicKey::Ec { .. } | PublicKey::Dsa { .. } | PublicKey::Unrecognised => None,
     }
 }
 

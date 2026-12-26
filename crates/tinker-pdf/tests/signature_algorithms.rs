@@ -215,6 +215,7 @@ fn a_callers_digest_is_the_signers() {
         (&RSA_PSS_SHAKE256, DigestAlgorithm::Shake256),
         (&RSA_SHA512_256, DigestAlgorithm::Sha512_256),
         (&RSA_16384, DigestAlgorithm::Sha256),
+        (&DSA_1024_SHA1, DigestAlgorithm::Sha1),
     ] {
         let document = Document::open(signed(made.cms)).expect("opens");
         let signature = document.signatures().remove(0);
@@ -283,6 +284,150 @@ fn a_key_restricted_to_pss_under_shake256_signs_nothing_else() {
     assert_eq!(restricted(&RSA_SHA3_256).signature, SignatureCheck::Failed);
 }
 
+// ---- DSA --------------------------------------------------------------------
+
+const DSA_1024_SHA1: Made = made!("dsa-1024-sha1");
+const DSA_3072_SHA256: Made = made!("dsa-3072-sha256");
+const DSA_INHERITED: Made = made!("dsa-inherited");
+/// A signature nobody the root certified made, under the name of
+/// `DSA_INHERITED`'s signer: `make.py`'s `dsa_forged` says how.
+const DSA_INHERITED_FORGED: &[u8] =
+    include_bytes!("signature_support/algorithms/dsa-inherited-forged.cms");
+
+/// SG-04.4 on whole documents: the algorithm as old signatures have it, 1 024
+/// bits with SHA-1, under a root of 2 048 and 224 bits with SHA-224; and as
+/// FIPS 186-4 §4.2 last had it, under a root of another algorithm.
+#[test]
+fn documents_signed_with_dsa_verify() {
+    verifies(
+        "dsa-1024-sha1",
+        &DSA_1024_SHA1,
+        &[Weakness::Sha1Digest, Weakness::Sha1Signature],
+    );
+    verifies("dsa-3072-sha256", &DSA_3072_SHA256, &[]);
+}
+
+/// Why a signature was not checked, where it is the key's fault.
+fn unsupported_key(verdict: &tinker_pdf::Verdict) -> &str {
+    match &verdict.signature {
+        SignatureCheck::NotChecked(Unchecked::UnsupportedKey(why)) => why,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// RFC 3279 §2.3.2: a certificate that gives its key no parameters leaves them
+/// to its issuer's. They come from the certificate the caller trusts, or from
+/// one the message carries where nobody is trusted; and where neither is there
+/// the key cannot be used, which is said.
+#[test]
+fn a_dsa_key_without_parameters_has_its_issuers() {
+    verifies("dsa-inherited", &DSA_INHERITED, &[]);
+    let signer = certificate_named(DSA_INHERITED.cms, "Signer");
+    let info = key_info(&signer);
+    let (_, _, contents) = element(&info);
+    assert_eq!(
+        children(contents)[0],
+        [0x30, 0x09, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x38, 0x04, 0x01],
+        "the identifier and nothing after it"
+    );
+
+    let (alone, count) = replaced(DSA_INHERITED.cms, DSA_INHERITED.root, &[]);
+    assert_eq!(count, 1);
+    let alone = signed(&alone);
+    let verdict = verdict_of(&alone, &[DSA_INHERITED.root]);
+    assert!(
+        verdict.is_trusted(),
+        "the caller has the issuer: {verdict:?}"
+    );
+    let verdict = verdict_of(&alone, &[]);
+    assert!(unsupported_key(&verdict).contains("left to its issuer's"));
+    assert_eq!(verdict.document_digest, DocumentDigest::Matches);
+}
+
+/// Whoever says a key's group can sign for it, so the group is taken from the
+/// certificate the trust is taken from, whatever else the message carries under
+/// the issuer's name.
+///
+/// Where nobody is trusted the message's own issuer is asked, and there the
+/// forgery holds: which shows that it is one, and is worth what every
+/// signature is whose chain is `NoAnchors`.
+#[test]
+fn a_group_is_taken_from_nobody_but_the_issuer_who_is_trusted() {
+    let forged = signed(DSA_INHERITED_FORGED);
+    let verdict = verdict_of(&forged, &[]);
+    assert_eq!(verdict.document_digest, DocumentDigest::Matches);
+    assert_eq!(verdict.signature, SignatureCheck::Verified);
+    assert_eq!(verdict.chain, Chain::NoAnchors);
+
+    let verdict = verdict_of(&forged, &[DSA_INHERITED.root]);
+    assert_eq!(verdict.signature, SignatureCheck::Failed);
+    assert!(matches!(verdict.chain, Chain::AnchoredTo { .. }));
+    assert!(!verdict.is_trusted());
+
+    // The signer's certificate trusted by itself vouches for no issuer, and
+    // so for no group: neither for the forgery nor for the signer's own.
+    let signer = certificate_named(DSA_INHERITED.cms, "Signer");
+    for document in [forged, signed(DSA_INHERITED.cms)] {
+        let verdict = verdict_of(&document, &[&signer]);
+        assert!(unsupported_key(&verdict).contains("left to its issuer's"));
+        assert!(!verdict.is_trusted());
+    }
+}
+
+/// A key in a group that is not one is named and never used: under a generator
+/// of 1 everything verifies.
+#[test]
+fn a_dsa_key_that_cannot_be_one_is_named() {
+    let signer = certificate_named(DSA_3072_SHA256.cms, "Signer");
+    let info = key_info(&signer);
+    let (_, _, contents) = element(&info);
+    let parts = children(contents);
+    let (_, _, algorithm) = element(parts[0]);
+    let fields = children(algorithm);
+    let (_, _, group) = element(fields[1]);
+    let [p, q, g] = <[&[u8]; 3]>::try_from(children(group)).expect("three numbers");
+
+    let with = |algorithm: Vec<u8>, key: &[u8]| {
+        let other = sequence(&[&algorithm, key]);
+        let (other, count) = replaced(&signer, &info, &other);
+        assert_eq!(count, 1);
+        let (cms, count) = replaced(DSA_3072_SHA256.cms, &signer, &other);
+        assert_eq!(count, 1);
+        verdict_of(&signed(&cms), &[DSA_3072_SHA256.root])
+    };
+    let group_of = |p: &[u8], q: &[u8], g: &[u8]| sequence(&[fields[0], &sequence(&[p, q, g])]);
+
+    let verdict = with(group_of(p, q, g), parts[1]);
+    assert_eq!(verdict.signature, SignatureCheck::Verified, "put together");
+    assert!(matches!(verdict.chain, Chain::AnchoredTo { .. }));
+
+    let one = positive(&[1]);
+    let wide = positive(&vec![0xff; 513]);
+    for (algorithm, key, why) in [
+        (group_of(p, q, &one), parts[1], "GeneratorUnusable"),
+        (group_of(p, p, g), parts[1], "SubgroupUnusable"),
+        (group_of(q, q, g), parts[1], "PrimeUnusable"),
+        (group_of(&wide, q, g), parts[1], "wider than the 4096 bits"),
+        (
+            group_of(p, q, g),
+            &tlv(0x03, &[&[0], &one[..]].concat()),
+            "KeyUnusable",
+        ),
+        (
+            group_of(p, q, g),
+            &tlv(0x03, &[&[0], &sequence(&[&one])[..]].concat()),
+            "not in the form",
+        ),
+    ] {
+        let verdict = with(algorithm, key);
+        assert!(
+            unsupported_key(&verdict).contains(why),
+            "{why}: {verdict:?}"
+        );
+        assert!(!verdict.is_trusted());
+    }
+}
+
 /// The instant the verdicts are asked at is one every certificate is valid at,
 /// so none of them is judged on a window by accident.
 #[test]
@@ -295,6 +440,9 @@ fn every_certificate_is_valid_when_it_is_asked() {
         &ECDSA_SHA3_256,
         &ECDSA_SHAKE256,
         &RSA_SHA512_256,
+        &DSA_1024_SHA1,
+        &DSA_3072_SHA256,
+        &DSA_INHERITED,
     ] {
         let document = Document::open(signed(made.cms)).expect("opens");
         let mut anchors = TrustAnchors::new();

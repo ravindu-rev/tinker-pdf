@@ -40,8 +40,8 @@ macro_rules! oids {
 }
 
 oids! {
-    // ---- Signature algorithms (RFC 4055, RFC 5480, RFC 5758, and for SHA-3
-    //      and SHAKE256 RFC 9688 and RFC 8702) ----
+    // ---- Signature algorithms (RFC 3279, RFC 4055, RFC 5480, RFC 5758, and
+    //      for SHA-3 and SHAKE256 RFC 9688 and RFC 8702) ----
 
     /// PKCS#1's key transport algorithm, and the SubjectPublicKeyInfo
     /// algorithm under which the key is an `RSAPublicKey`.
@@ -108,6 +108,29 @@ oids! {
         [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x0C];
     ECDSA_WITH_SHAKE256 = "1.3.6.1.5.5.7.6.33",
         [0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x21];
+
+    /// The SubjectPublicKeyInfo algorithm of a DSA key, whose parameters are
+    /// the group it is in or, left out, are its issuer's (RFC 3279 §2.3.2).
+    DSA = "1.2.840.10040.4.1",
+        [0x2A, 0x86, 0x48, 0xCE, 0x38, 0x04, 0x01];
+    DSA_WITH_SHA1 = "1.2.840.10040.4.3",
+        [0x2A, 0x86, 0x48, 0xCE, 0x38, 0x04, 0x03];
+    DSA_WITH_SHA224 = "2.16.840.1.101.3.4.3.1",
+        [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x01];
+    DSA_WITH_SHA256 = "2.16.840.1.101.3.4.3.2",
+        [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x02];
+    /// This and the four after it are in no RFC: NIST's register of algorithms
+    /// gives them beside the two RFC 5758 §3.1 names.
+    DSA_WITH_SHA384 = "2.16.840.1.101.3.4.3.3",
+        [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x03];
+    DSA_WITH_SHA512 = "2.16.840.1.101.3.4.3.4",
+        [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x04];
+    DSA_WITH_SHA3_256 = "2.16.840.1.101.3.4.3.6",
+        [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x06];
+    DSA_WITH_SHA3_384 = "2.16.840.1.101.3.4.3.7",
+        [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x07];
+    DSA_WITH_SHA3_512 = "2.16.840.1.101.3.4.3.8",
+        [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x08];
 
     // ---- Named curves (RFC 5480 §2.1.1.1) ----
 

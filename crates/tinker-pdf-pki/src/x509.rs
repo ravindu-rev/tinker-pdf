@@ -230,10 +230,32 @@ pub enum PublicKey<'a> {
         curve: Option<Oid<'a>>,
         point: &'a [u8],
     },
-    /// An algorithm OID this crate does not decode. The certificate is
-    /// perfectly readable and its key is not; DSA certificates land here, as
-    /// do Ed25519 ones.
+    /// `id-dsa` (RFC 3279 §2.3.2): the number `y`, as an unsigned magnitude,
+    /// and the group it is in.
+    ///
+    /// `group` is `None` where the certificate leaves it out, which says that
+    /// it is the issuer's: only who has the issuer's certificate can use the
+    /// key. RFC 5280 §6.1.4 (e) has a `NULL` in its place mean the same.
+    Dsa {
+        group: Option<DssParameters<'a>>,
+        key: &'a [u8],
+    },
+    /// An algorithm OID this crate does not decode, or a DSA key that is not
+    /// what RFC 3279 §2.3.2 makes one. The certificate is perfectly readable
+    /// and its key is not; Ed25519 certificates land here.
     Unrecognised,
+}
+
+/// The group a DSA key is in: RFC 3279 §2.3.2's `Dss-Parms`, as unsigned
+/// magnitudes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DssParameters<'a> {
+    /// The prime modulus.
+    pub p: &'a [u8],
+    /// The prime order of the subgroup.
+    pub q: &'a [u8],
+    /// The subgroup's generator.
+    pub g: &'a [u8],
 }
 
 /// A `SubjectPublicKeyInfo` (§4.1.2.7).
@@ -279,6 +301,10 @@ impl<'a> SubjectPublicKeyInfo<'a> {
                 curve,
                 point: bytes,
             }
+        } else if algorithm.oid == oid::DSA {
+            // A key in another shape leaves the certificate's name, its serial
+            // and its dates to be read, as an algorithm with no reader does.
+            parse_dsa(algorithm.parameters, bytes).unwrap_or(PublicKey::Unrecognised)
         } else {
             PublicKey::Unrecognised
         };
@@ -339,6 +365,34 @@ fn parse_rsa<'a>(bytes: &'a [u8], budget: &Budget) -> Result<PublicKey<'a>, X509
         .magnitude()
         .map_err(|_| X509Error::BadPublicKey(KeyFault::RsaNegative))?;
     Ok(PublicKey::Rsa { modulus, exponent })
+}
+
+/// Reads a DSA key and the group its certificate gives it.
+///
+/// Each from its own first byte and under ceilings of its own, for
+/// [`crate::cms::ecdsa_signature_value`]'s reason: one is an integer, and the
+/// other three of them in a sequence.
+fn parse_dsa<'a>(parameters: Option<Tlv<'a>>, bytes: &'a [u8]) -> Result<PublicKey<'a>, DerError> {
+    let budget = Budget::new(Limits::new(2, 8));
+    let mut cursor = Cursor::new(bytes, &budget);
+    let key = cursor.expect(Tag::Integer)?.as_integer()?.magnitude()?;
+    cursor.finish()?;
+    let group = match parameters {
+        Some(parameters) if parameters.require(Tag::Null).is_err() => {
+            let sequence = Cursor::new(parameters.raw(), &budget).expect(Tag::Sequence)?;
+            let mut fields = sequence.children(&budget)?;
+            let mut number = || fields.expect(Tag::Integer)?.as_integer()?.magnitude();
+            let group = DssParameters {
+                p: number()?,
+                q: number()?,
+                g: number()?,
+            };
+            fields.finish()?;
+            Some(group)
+        }
+        _ => None,
+    };
+    Ok(PublicKey::Dsa { group, key })
 }
 
 /// `basicConstraints` (§4.2.1.9).
@@ -1637,10 +1691,10 @@ pub(crate) mod tests {
 
     #[test]
     fn an_unrecognised_key_algorithm_leaves_the_certificate_readable() {
-        // The DSA OID 1.2.840.10040.4.1 in place of rsaEncryption, which is
-        // the shape RFC 5280's own Appendix C.3 certificate has. Two octets
-        // shorter, so the two containers above it shrink to match.
-        let mut der = c1_with(206, 11, &unhex("06 07 2A 86 48 CE 38 04 01"));
+        // `dhpublicnumber`, 1.2.840.10046.2.1, in place of rsaEncryption: a key
+        // to agree on a secret with (RFC 3279 §2.3.3), which signs nothing.
+        // Two octets shorter, so the two containers above it shrink to match.
+        let mut der = c1_with(206, 11, &unhex("06 07 2A 86 48 CE 3E 02 01"));
         der[203] -= 2; // SubjectPublicKeyInfo, whose length is a long form
         der[205] -= 2; // its AlgorithmIdentifier
         let certificate = Certificate::parse(&der).expect("still a certificate");
@@ -1653,6 +1707,110 @@ pub(crate) mod tests {
         // still has a name, a serial and a validity window to report.
         assert_eq!(certificate.serial().as_u64(), Ok(17));
         assert_eq!(certificate.subject().common_name(), Some("Example CA"));
+    }
+
+    /// The numbers of RFC 5280 Appendix C.3's certificate, with the sign
+    /// octets its dump shows.
+    const C3_P: &str = "00
+        B6 8B 0F 94 2B 9A CE A5 25 C6 F2 ED FC FB 95 32 AC 01 12 33 B9 E0 1C AD
+        90 9B BC 48 54 9E F3 94 77 3C 2C 71 35 55 E6 FE 4F 22 CB D5 D8 3E 89 93
+        33 4D FC BD 4F 41 64 3E A2 98 70 EC 31 B4 50 DE EB F1 98 28 0A C9 3E 44
+        B3 FD 22 97 96 83 D0 18 A3 E3 BD 35 5B FF EE A3 21 72 6A 7B 96 DA B9 3F
+        1E 5A 90 AF 24 D6 20 F0 0D 21 A7 D4 02 B9 1A FC AC 21 FB 9E 94 9E 4B 42
+        45 9E 6A B2 48 63 FE 43";
+    const C3_Q: &str = "00
+        B2 0D B0 B1 01 DF 0C 66 24 FC 13 92 BA 55 F7 7D 57 74 81 E5";
+    const C3_G: &str = "00
+        9A BF 46 B1 F5 3F 44 3D C9 A5 65 FB 91 C0 8E 47 F1 0A C3 01 47 C2 44 42
+        36 A9 92 81 DE 57 C5 E0 68 86 58 00 7B 1F F9 9B 77 A1 C5 10 A5 80 91 78
+        51 51 3C F6 FC FC CC 46 C6 81 78 92 84 3D F4 93 3D 0C 38 7E 1A 5B 99 4E
+        AB 14 64 F6 0C 21 22 4E 28 08 9C 92 B9 66 9F 40 E8 95 F6 D5 31 2A EF 39
+        A2 62 C7 B2 6D 9E 58 C4 3A A8 11 81 84 6D AF F8 B4 19 B4 C2 11 AE D0 22
+        3B AA 20 7F EE 1E 57 18";
+    const C3_Y: &str = "
+        30 B6 75 F7 7C 20 31 AE 38 BB 7E 0D 2B AB A0 9C 4B DF 20 D5 24 13 3C CD
+        98 E5 5F 6C B7 C1 BA 4A BA A9 95 80 53 F0 0D 72 DC 33 37 F4 01 0B F5 04
+        1F 9D 2E 1F 62 D8 84 3A 9B 25 09 5A 2D C8 46 8E 2B D4 F5 0D 3B C7 2D C6
+        6C B9 98 C1 25 3A 44 4E 8E CA 95 61 35 7C CE 15 31 5C 23 13 1E A2 05 D1
+        7A 24 1C CB D3 72 09 90 FF 9B 9D 28 C0 A1 0A EC 46 9F 0D B8 D0 DC D0 18
+        A6 2B 5E F9 8F B5 95 BE";
+
+    /// A `SubjectPublicKeyInfo` under `id-dsa` with these parameters after the
+    /// identifier and this inside the BIT STRING.
+    fn dsa_info(parameters: &[u8], key: &[u8]) -> Vec<u8> {
+        let mut algorithm = unhex("06 07 2A 86 48 CE 38 04 01");
+        algorithm.extend_from_slice(parameters);
+        let mut info = tlv(0x30, &algorithm);
+        info.extend(tlv(0x03, &[&[0], key].concat()));
+        tlv(0x30, &info)
+    }
+
+    fn tlv(tag: u8, contents: &[u8]) -> Vec<u8> {
+        let length = contents.len();
+        let mut out = vec![tag];
+        match length {
+            0..=0x7F => out.push(length as u8),
+            0x80..=0xFF => out.extend([0x81, length as u8]),
+            _ => out.extend([0x82, (length >> 8) as u8, length as u8]),
+        }
+        out.extend_from_slice(contents);
+        out
+    }
+
+    /// RFC 5280 Appendix C.3's key, published with a dump of every number in
+    /// it: which of the three parameters is which has no tag to say it, and
+    /// `tinker-pdf-crypto` finds the group a group only in this order.
+    #[test]
+    fn a_dsa_key_is_read_with_its_group() {
+        let number = |text: &str| tlv(0x02, &unhex(text));
+        let group = tlv(0x30, &[number(C3_P), number(C3_Q), number(C3_G)].concat());
+        let read = |der: &[u8]| {
+            let budget = Budget::new(Limits::CERTIFICATE);
+            let mut cursor = Cursor::new(der, &budget);
+            let info = SubjectPublicKeyInfo::parse(&cursor.read().expect("one"), &budget);
+            match info.expect("readable").public_key() {
+                PublicKey::Dsa { group, key } => Some((
+                    group.map(|group| (group.p.to_vec(), group.q.to_vec(), group.g.to_vec())),
+                    key.to_vec(),
+                )),
+                PublicKey::Unrecognised => None,
+                other => panic!("{other:?}"),
+            }
+        };
+
+        let numbers = [C3_P, C3_Q, C3_G].map(|text| unhex(text)[1..].to_vec());
+        let [p, q, g] = numbers;
+        let key = number(C3_Y);
+        let (group_read, key_read) = read(&dsa_info(&group, &key)).expect("a key");
+        assert_eq!(key_read, unhex(C3_Y));
+        assert_eq!(group_read, Some((p.clone(), q.clone(), g.clone())));
+        let key_in_it = tinker_pdf_crypto::DsaPublicKey::new(&p, &q, &g, &key_read);
+        assert_eq!(key_in_it.expect("a key in its group").prime_bits(), 1024);
+
+        // Left to the issuer, by saying nothing or by RFC 5280's NULL.
+        for absent in [&[][..], &[0x05, 0x00]] {
+            let read = read(&dsa_info(absent, &key));
+            assert_eq!(read, Some((None, unhex(C3_Y))), "{absent:02x?}");
+        }
+
+        // What is not in the shape is not a key, and no fault of the
+        // certificate's: two parameters, four, a negative one, a parameter
+        // that is no sequence, a negative key, a key in a sequence, two keys.
+        let two = tlv(0x30, &[number(C3_P), number(C3_Q)].concat());
+        let four = tlv(0x30, &[&group[4..], &number(C3_Q)].concat());
+        let negative = tlv(0x30, &[number(C3_P), number("80"), number(C3_G)].concat());
+        for (parameters, key, what) in [
+            (&two[..], &key[..], "two"),
+            (&four, &key, "four"),
+            (&negative, &key, "a negative q"),
+            (&number(C3_P), &key, "p alone"),
+            (&group, &number("80"), "a negative key"),
+            (&group, &tlv(0x30, &key), "a sequence"),
+            (&group, &[&key[..], &key].concat(), "two keys"),
+            (&group, &[], "none"),
+        ] {
+            assert_eq!(read(&dsa_info(parameters, key)), None, "{what}");
+        }
     }
 
     #[test]
@@ -1804,7 +1962,7 @@ pub(crate) mod tests {
 
         // An algorithm OID nothing here decodes, so `PublicKey::Unrecognised`
         // is reached from a certificate that is otherwise entirely valid.
-        let mut unrecognised = c1_with(206, 11, &unhex("06 07 2A 86 48 CE 38 04 01"));
+        let mut unrecognised = c1_with(206, 11, &unhex("06 07 2A 86 48 CE 3E 02 01"));
         unrecognised[203] -= 2;
         unrecognised[205] -= 2;
 

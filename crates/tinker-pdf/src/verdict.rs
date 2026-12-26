@@ -59,6 +59,7 @@
 //! `crates/tinker-pdf/tests/signature_shapes.rs` makes the same split for PSS,
 //! whose arithmetic is CAVP's and RSA Laboratories'.
 
+use tinker_pdf_crypto::dsa::{DsaPublicKey, DsaRefusal, MAX_DSA_PRIME_BITS};
 use tinker_pdf_crypto::rsa::MAX_RSA_MODULUS_BITS;
 use tinker_pdf_crypto::{Curve, DigestAlgorithm, EcPublicKey, RsaPublicKey, RsaRefusal};
 use tinker_pdf_pki::{
@@ -128,13 +129,15 @@ pub enum Unchecked {
     /// The signer's certificate is not in the blob, so there is no key.
     SignerCertificateMissing,
     /// The certificate's public key is not one this build verifies with —
-    /// not RSA, an RSA modulus wider than 16 384 bits, not an elliptic-curve
-    /// point on P-256 or P-384, or a point this build declines to read. The
-    /// string says which.
+    /// not one of the algorithm the signature names, an RSA modulus wider than
+    /// 16 384 bits, a DSA prime wider than 4 096, a DSA key whose group is not
+    /// one or that no certificate says, or an elliptic-curve point that is not
+    /// on P-256 or P-384 or is not in the form this build reads. The string
+    /// says which.
     UnsupportedKey(String),
     /// The `signatureValue` did not hold the structure its algorithm's
-    /// signature is encoded in — today, an ECDSA signature that is not RFC
-    /// 3279 §2.2.3's `SEQUENCE { r INTEGER, s INTEGER }`.
+    /// signature is encoded in — today, an ECDSA or a DSA signature that is
+    /// not RFC 3279 §2.2's `SEQUENCE { r INTEGER, s INTEGER }`.
     ///
     /// Distinct from [`SignatureCheck::Failed`] on purpose, and the
     /// distinction is the module's own: `Failed` means the arithmetic ran and
@@ -212,9 +215,9 @@ pub enum Weakness {
     /// Twelve of the corpus's seventeen signatures are, so it is read — and
     /// said.
     Sha1Digest,
-    /// The signature algorithm digests with SHA-1 — `sha1WithRSAEncryption`
-    /// or `ecdsa-with-SHA1`. The curve or the modulus may be fine; what the
-    /// signer committed to is a 160-bit digest either way.
+    /// The signature algorithm digests with SHA-1 — `sha1WithRSAEncryption`,
+    /// `ecdsa-with-SHA1` or `id-dsa-with-sha1`. The curve or the modulus may be
+    /// fine; what the signer committed to is a 160-bit digest either way.
     Sha1Signature,
     /// The signer's RSA modulus is under 2 048 bits.
     ShortRsaKey {
@@ -436,6 +439,14 @@ impl TrustAnchors {
     pub fn is_empty(&self) -> bool {
         self.certificates.is_empty()
     }
+
+    /// The certificates, read.
+    fn read(&self) -> Vec<Certificate<'_>> {
+        self.certificates
+            .iter()
+            .filter_map(|der| Certificate::parse(der).ok())
+            .collect()
+    }
 }
 
 /// The verdict for one signature.
@@ -496,6 +507,11 @@ pub(crate) fn verdict(
         .x509_certificates()
         .filter_map(|der| Certificate::parse(der).ok())
         .collect();
+    let trusted = anchors.read();
+    let issuers = Issuers {
+        trusted: &trusted,
+        carried: &certificates,
+    };
 
     verdict.document_digest =
         check_document_digest(document, signature, signed, signer, &mut verdict.weaknesses);
@@ -514,9 +530,13 @@ pub(crate) fn verdict(
 
     let message = Signed::of(signer, signed, document, signature);
     verdict.signature = match signer_certificate {
-        Some(certificate) => {
-            check_signature(signer, certificate, &message, &mut verdict.weaknesses)
-        }
+        Some(certificate) => check_signature(
+            signer,
+            certificate,
+            issuers,
+            &message,
+            &mut verdict.weaknesses,
+        ),
         None => SignatureCheck::NotChecked(Unchecked::SignerCertificateMissing),
     };
     // RFC 5652 §5.4's other case: with no signed attributes on a detached
@@ -535,13 +555,7 @@ pub(crate) fn verdict(
         verdict.document_digest = DocumentDigest::Matches;
     }
     verdict.chain = match signer_certificate {
-        Some(certificate) => walk(
-            certificate,
-            &certificates,
-            anchors,
-            at,
-            &mut verdict.weaknesses,
-        ),
+        Some(certificate) => walk(certificate, issuers, at, &mut verdict.weaknesses),
         None => Chain::NoSignerCertificate,
     };
     // RFC 3161 Appendix A: a token in the signer's unsigned attributes stamps
@@ -647,6 +661,11 @@ fn timestamp(
         .x509_certificates()
         .filter_map(|der| Certificate::parse(der).ok())
         .collect();
+    let trusted = anchors.read();
+    let issuers = Issuers {
+        trusted: &trusted,
+        carried: &certificates,
+    };
     let certificate = find_signer(signer, &certificates);
     verdict.authority = info
         .tsa()
@@ -676,19 +695,23 @@ fn timestamp(
         }
         (Some(_), Err(_)) => Some(false),
     };
-    verdict.signature =
-        match check_signature(signer, certificate, &message, &mut verdict.weaknesses) {
-            SignatureCheck::Verified if bound.is_none() => {
-                SignatureCheck::NotChecked(Unchecked::NoMessageDigest)
-            }
-            SignatureCheck::Verified if bound == Some(false) => SignatureCheck::Failed,
-            other => other,
-        };
+    verdict.signature = match check_signature(
+        signer,
+        certificate,
+        issuers,
+        &message,
+        &mut verdict.weaknesses,
+    ) {
+        SignatureCheck::Verified if bound.is_none() => {
+            SignatureCheck::NotChecked(Unchecked::NoMessageDigest)
+        }
+        SignatureCheck::Verified if bound == Some(false) => SignatureCheck::Failed,
+        other => other,
+    };
     verdict.authority_certificate = authority_certificate(signer, certificate);
     verdict.chain = walk(
         certificate,
-        &certificates,
-        anchors,
+        issuers,
         Some(info.time()),
         &mut verdict.weaknesses,
     );
@@ -911,6 +934,7 @@ fn check_encapsulated_sha1(
 fn check_signature(
     signer: &SignerInfo<'_>,
     certificate: &Certificate<'_>,
+    issuers: Issuers<'_, '_>,
     message: &Signed<'_>,
     weaknesses: &mut Vec<Weakness>,
 ) -> SignatureCheck {
@@ -989,6 +1013,32 @@ fn check_signature(
                 Err(why) => return SignatureCheck::NotChecked(Unchecked::UnsupportedKey(why)),
             };
             let (r, s) = match tinker_pdf_pki::cms::ecdsa_signature_value(signer.signature()) {
+                Ok(pair) => pair,
+                Err(error) => {
+                    return SignatureCheck::NotChecked(Unchecked::MalformedSignatureValue(format!(
+                        "{error}"
+                    )))
+                }
+            };
+            let Some(digest_value) = message.digest(digest) else {
+                return SignatureCheck::NotChecked(Unchecked::CoverageUnusable);
+            };
+            match key.verify(&digest_value, r, s) {
+                Ok(()) => SignatureCheck::Verified,
+                Err(_) => SignatureCheck::Failed,
+            }
+        }
+        // As ECDSA, in a group the certificate gives and not the signature
+        // (RFC 5758 §3.1): its own, or its issuer's where it leaves that out.
+        SignatureAlgorithm::Dsa { .. } => {
+            if digest == DigestAlgorithm::Sha1 {
+                weaknesses.push(Weakness::Sha1Signature);
+            }
+            let key = match dsa_key(certificate, issuers) {
+                Ok(key) => key,
+                Err(why) => return SignatureCheck::NotChecked(Unchecked::UnsupportedKey(why)),
+            };
+            let (r, s) = match tinker_pdf_pki::cms::dsa_signature_value(signer.signature()) {
                 Ok(pair) => pair,
                 Err(error) => {
                     return SignatureCheck::NotChecked(Unchecked::MalformedSignatureValue(format!(
@@ -1090,6 +1140,110 @@ fn key_permits_pss(
         && signature.salt_length >= key.salt_length
 }
 
+/// How many certificates a path may have above the signer's.
+///
+/// Bounded because a certificate set is attacker-supplied and two certificates
+/// can name each other as issuer. Eight is past any real hierarchy; the web's
+/// longest are four.
+const MAX_LINKS: usize = 8;
+
+/// The certificates a path is built from: those the caller trusts, and those
+/// the message carries.
+///
+/// One rule, [`Issuers::of`], says whose word is taken for a certificate, and
+/// both that ask go by it: [`walk`], which checks that the issuer signed the
+/// certificate, and [`dsa_key`], for a DSA key that leaves its group to its
+/// issuer's certificate (RFC 3279 §2.3.2). Were the trust taken from one
+/// certificate and the group from another under the same name, anybody could
+/// sign for such a key: whoever may choose its generator can choose one under
+/// which they know the private key, and can compute a second key for the
+/// issuer under which the issuer's real signature over the certificate still
+/// verifies.
+#[derive(Clone, Copy)]
+struct Issuers<'b, 'a> {
+    trusted: &'b [Certificate<'a>],
+    carried: &'b [Certificate<'a>],
+}
+
+/// Who vouches for a certificate.
+enum Issuer<'b, 'a> {
+    /// A certificate the caller trusts has the issuer's name.
+    Trusted(&'b Certificate<'a>),
+    /// The caller trusts the certificate itself, so nobody has to.
+    Itself,
+    /// It is its own issuer, and the caller does not trust it.
+    SelfIssued,
+    /// A certificate the message carries has the issuer's name.
+    Carried(&'b Certificate<'a>),
+    /// No certificate has.
+    Missing,
+}
+
+impl<'b, 'a> Issuers<'b, 'a> {
+    /// What the caller trusts comes first, and what the message carries is
+    /// asked last, for a certificate that needs somebody's word.
+    fn of(&self, certificate: &Certificate<'_>) -> Issuer<'b, 'a> {
+        let issued = |issuer: &&'b Certificate<'a>| issuer.subject().matches(certificate.issuer());
+        if let Some(anchor) = self.trusted.iter().find(issued) {
+            return Issuer::Trusted(anchor);
+        }
+        if self
+            .trusted
+            .iter()
+            .any(|anchor| anchor.der() == certificate.der())
+        {
+            return Issuer::Itself;
+        }
+        if certificate.is_self_issued() {
+            return Issuer::SelfIssued;
+        }
+        self.carried
+            .iter()
+            .find(issued)
+            .map_or(Issuer::Missing, Issuer::Carried)
+    }
+
+    /// The group of a DSA key whose certificate leaves it out: the issuer's,
+    /// or that one's issuer's (RFC 3279 §2.3.2, RFC 5280 §6.1.4 (d) to (f)).
+    ///
+    /// `None` where no certificate here says, and where an issuer's key is of
+    /// another algorithm, for which RFC 3279 has the certificate rejected.
+    fn group_of(&self, certificate: &Certificate<'_>) -> Option<DsaGroup> {
+        let own = |certificate: &Certificate<'_>| match certificate
+            .subject_public_key_info()
+            .public_key()
+        {
+            PublicKey::Dsa { group, .. } => Some(group.map(|group| DsaGroup {
+                p: group.p.to_vec(),
+                q: group.q.to_vec(),
+                g: group.g.to_vec(),
+            })),
+            _ => None,
+        };
+        if let Some(group) = own(certificate)? {
+            return Some(group);
+        }
+        let mut issuer = self.of(certificate);
+        for _ in 0..MAX_LINKS {
+            let (Issuer::Trusted(above) | Issuer::Carried(above)) = issuer else {
+                return None;
+            };
+            if let Some(group) = own(above)? {
+                return Some(group);
+            }
+            issuer = self.of(above);
+        }
+        None
+    }
+}
+
+/// The three numbers a DSA key is used under.
+struct DsaGroup {
+    p: Vec<u8>,
+    q: Vec<u8>,
+    g: Vec<u8>,
+}
+
 /// Question 4: how far up does the chain go?
 ///
 /// Each link is verified: the issuer's key must actually have signed the
@@ -1097,83 +1251,54 @@ fn key_permits_pss(
 /// certificates, not a chain, and the difference is the whole point.
 fn walk(
     signer: &Certificate<'_>,
-    blob: &[Certificate<'_>],
-    anchors: &TrustAnchors,
+    issuers: Issuers<'_, '_>,
     at: Option<i64>,
     weaknesses: &mut Vec<Weakness>,
 ) -> Chain {
-    if anchors.is_empty() {
+    if issuers.trusted.is_empty() {
         return Chain::NoAnchors;
     }
-    let parsed_anchors: Vec<Certificate<'_>> = anchors
-        .certificates
-        .iter()
-        .filter_map(|der| Certificate::parse(der).ok())
-        .collect();
-
-    let mut current = signer.clone();
-    // Bounded because a certificate set is attacker-supplied and two
-    // certificates can name each other as issuer. Eight is past any real
-    // hierarchy; the web's longest are four.
-    const MAX_LINKS: usize = 8;
+    let mut current = signer;
     for links in 0..MAX_LINKS {
-        if let Some(anchor) = parsed_anchors
-            .iter()
-            .find(|anchor| anchor.subject().matches(current.issuer()))
-        {
-            if !verifies(&current, anchor) {
-                return Chain::Broken {
-                    at: anchor.subject().to_rfc4514(),
-                };
-            }
-            if let Some(instant) = at {
-                if !anchor.validity().contains(instant) {
-                    weaknesses.push(Weakness::OutsideValidity {
-                        subject: anchor.subject().to_rfc4514(),
-                    });
+        let issuer = issuers.of(current);
+        let above = match issuer {
+            Issuer::Trusted(certificate) | Issuer::Carried(certificate) => certificate,
+            Issuer::Itself => {
+                return Chain::AnchoredTo {
+                    anchor: current.subject().to_rfc4514(),
+                    links,
                 }
             }
-            return Chain::AnchoredTo {
-                anchor: anchor.subject().to_rfc4514(),
-                links,
-            };
-        }
-        // An anchor may be the signer's certificate itself.
-        if parsed_anchors
-            .iter()
-            .any(|anchor| anchor.der() == current.der())
-        {
-            return Chain::AnchoredTo {
-                anchor: current.subject().to_rfc4514(),
-                links,
-            };
-        }
-        if current.is_self_issued() {
-            return Chain::SelfSigned {
-                subject: current.subject().to_rfc4514(),
-            };
-        }
-        let Some(issuer) = blob
-            .iter()
-            .find(|candidate| candidate.subject().matches(current.issuer()))
-        else {
-            return Chain::Incomplete {
-                missing_issuer: current.issuer().to_rfc4514(),
-            };
+            Issuer::SelfIssued => {
+                return Chain::SelfSigned {
+                    subject: current.subject().to_rfc4514(),
+                }
+            }
+            Issuer::Missing => {
+                return Chain::Incomplete {
+                    missing_issuer: current.issuer().to_rfc4514(),
+                }
+            }
         };
-        if !verifies(&current, issuer) {
+        if !verifies(current, above, issuers) {
             return Chain::Broken {
-                at: issuer.subject().to_rfc4514(),
+                at: above.subject().to_rfc4514(),
             };
         }
         if let Some(instant) = at {
-            if !issuer.validity().contains(instant) {
+            if !above.validity().contains(instant) {
                 weaknesses.push(Weakness::OutsideValidity {
-                    subject: issuer.subject().to_rfc4514(),
+                    subject: above.subject().to_rfc4514(),
                 });
             }
         }
-        current = issuer.clone();
+        if matches!(issuer, Issuer::Trusted(_)) {
+            return Chain::AnchoredTo {
+                anchor: above.subject().to_rfc4514(),
+                links,
+            };
+        }
+        current = above;
     }
     Chain::Incomplete {
         missing_issuer: format!("more than {MAX_LINKS} links from the signer"),
@@ -1185,7 +1310,10 @@ fn walk(
 /// Over `child.tbs()`, which is the *stored* encoding: re-encoding it would
 /// produce different bytes for any certificate whose DER is not exactly what
 /// this engine would emit, and the signature is over what the issuer saw.
-fn verifies(child: &Certificate<'_>, issuer: &Certificate<'_>) -> bool {
+///
+/// `issuers` is for an issuer whose own DSA key leaves its group to the one
+/// above it.
+fn verifies(child: &Certificate<'_>, issuer: &Certificate<'_>, issuers: Issuers<'_, '_>) -> bool {
     // A certificate's `signatureAlgorithm` is a *signature* OID —
     // `sha256WithRSAEncryption` — not a digest one, and resolving it through
     // the digest table returns nothing for every certificate ever issued.
@@ -1213,6 +1341,15 @@ fn verifies(child: &Certificate<'_>, issuer: &Certificate<'_>) -> bool {
                 return false;
             };
             let Ok((r, s)) = tinker_pdf_pki::cms::ecdsa_signature_value(signature) else {
+                return false;
+            };
+            key.verify_message(digest, child.tbs(), r, s).is_ok()
+        }
+        Some(SignatureAlgorithm::Dsa { digest }) => {
+            let Ok(key) = dsa_key(issuer, issuers) else {
+                return false;
+            };
+            let Ok((r, s)) = tinker_pdf_pki::cms::dsa_signature_value(signature) else {
                 return false;
             };
             key.verify_message(digest, child.tbs(), r, s).is_ok()
@@ -1258,6 +1395,40 @@ fn rsa_key(certificate: &Certificate<'_>) -> Result<RsaPublicKey, String> {
             "the RSA modulus is wider than the {MAX_RSA_MODULUS_BITS} bits this build verifies with"
         ),
         other => format!("the RSA key was refused: {other:?}"),
+    })
+}
+
+/// The certificate's DSA key in the group it is used in, or why it is not one
+/// to verify with.
+///
+/// The group comes with the key, so what an elliptic-curve key's curve is
+/// known to be has to be checked of it, and [`DsaPublicKey::new`] does: that
+/// `q` divides `p - 1`, and that the generator and the key are of order `q`.
+/// Under a generator of 1 anybody could sign.
+fn dsa_key(
+    certificate: &Certificate<'_>,
+    issuers: Issuers<'_, '_>,
+) -> Result<DsaPublicKey, String> {
+    let info = certificate.subject_public_key_info();
+    let PublicKey::Dsa { key, .. } = info.public_key() else {
+        return Err(if info.algorithm().oid() == oid::DSA {
+            "the DSA key is not in the form RFC 3279 §2.3.2 gives one".to_string()
+        } else {
+            "the subject public key is not DSA".to_string()
+        });
+    };
+    let Some(group) = issuers.group_of(certificate) else {
+        return Err(
+            "the DSA key's parameters are left to its issuer's certificate, and none that has \
+             them is there (RFC 3279 §2.3.2)"
+                .to_string(),
+        );
+    };
+    DsaPublicKey::new(&group.p, &group.q, &group.g, key).map_err(|refusal| match refusal {
+        DsaRefusal::PrimeTooWide => format!(
+            "the DSA prime is wider than the {MAX_DSA_PRIME_BITS} bits this build verifies with"
+        ),
+        other => format!("the DSA key was refused: {other:?}"),
     })
 }
 

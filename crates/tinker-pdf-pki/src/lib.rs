@@ -109,7 +109,7 @@ pub use tsp::{Accuracy, TimeStampToken, TstError, TstInfo};
 /// [`cms::Attribute`] keeps the name RFC 5652 gives it.
 pub use cms::Attribute as CmsAttribute;
 pub use x509::{
-    AlgorithmIdentifier, AuthorityKeyIdentifier, BasicConstraints, Certificate, ExtendedKeyUsage,
-    Extension, ExtensionFault, Extensions, KeyFault, KeyUsage, PublicKey, SubjectPublicKeyInfo,
-    Validity, Version, X509Error,
+    AlgorithmIdentifier, AuthorityKeyIdentifier, BasicConstraints, Certificate, DssParameters,
+    ExtendedKeyUsage, Extension, ExtensionFault, Extensions, KeyFault, KeyUsage, PublicKey,
+    SubjectPublicKeyInfo, Validity, Version, X509Error,
 };

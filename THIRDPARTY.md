@@ -2410,10 +2410,10 @@ repository's own; see [`testdata/README.md`](testdata/README.md). They are
 inputs to tests and are not redistributed in any built artefact.
 
 `crates/tinker-pdf-crypto/tests/data/cavp/` holds NIST CAVP known-answer
-vectors for RSA and ECDSA signature verification, for RSA signature generation,
-for Triple DES, for AES-128 and AES-256 in CBC mode, for SHA-224, SHA-256,
-SHA-512/224 and SHA-512/256, and for SHA3-256, SHA3-384, SHA3-512 and SHAKE256,
-from the DSS, block-cipher and secure-hashing test-vector archives at
+vectors for RSA, ECDSA and DSA signature verification, for RSA signature
+generation, for Triple DES, for AES-128 and AES-256 in CBC mode, for SHA-224,
+SHA-256, SHA-512/224 and SHA-512/256, and for SHA3-256, SHA3-384, SHA3-512 and
+SHAKE256, from the DSS, block-cipher and secure-hashing test-vector archives at
 csrc.nist.gov (the AES files are AESAVS's, from `aes/KAT_AES.zip`,
 `aes/aesmmt.zip` and `aes/aesmct.zip`; the hashing ones are from
 `shs/shabytetestvectors.zip`, its byte-oriented SHAVS files, and from
@@ -2423,13 +2423,14 @@ Government and carry no copyright, so there is no licence to reproduce. Each
 file's own header comment records the archive it came from, the date it was
 fetched, the SHA-256 of that archive, the SHA-256 of the file inside it, and
 what was taken — for the two ECDSA files, which curve groups were dropped and
-why; for the seven Triple DES files, the twelve AES files, the twelve SHA-2
-files and the four signature-generation files, that nothing was dropped at all;
-and of the thirteen SHA-3 files, that eight are whole, that the four of long
-messages keep the shortest eight of a hundred, and that SHAKE256's variable
-outputs keep one record in twenty-five, which is one for every fifth length.
-They are `cargo test` inputs, compiled in only under `#[cfg(test)]` or into
-`tests/`, and are not in any built artefact.
+why; for the DSA file, that five signatures of each group's fifteen are kept,
+one of each result, and no private key; for the seven Triple DES files, the
+twelve AES files, the twelve SHA-2 files and the four signature-generation
+files, that nothing was dropped at all; and of the thirteen SHA-3 files, that
+eight are whole, that the four of long messages keep the shortest eight of a
+hundred, and that SHAKE256's variable outputs keep one record in twenty-five,
+which is one for every fifth length. They are `cargo test` inputs, compiled in
+only under `#[cfg(test)]` or into `tests/`, and are not in any built artefact.
 
 The four signature-generation files — `rsa_siggen15.rsp`,
 `rsa_siggen15_truncated.rsp`, `rsa_siggen_pss.rsp` and
@@ -2495,6 +2496,9 @@ how many tests it had and how many of each combination were taken:
 | `ecdsa_secp384r1_sha3_384.selection.json` | 1 | `4f0de3f8591ca70913996585f4699e96b909ab69f50cb6af70c20697ce4f8e64` |
 | `ecdsa_secp384r1_sha3_512.selection.json` | 1 | `52ed6a0138408346a5886fe9135700d3e76407308fa9ef685fa4e28d1c343446` |
 | `ecdsa_secp384r1_shake256.selection.json` | 1 | `72b780ca3cef8985c25cd7c5ccffcdb1d6f5b2ee12cb9374362ee41a2a4057ac` |
+| `dsa_2048_224_sha224.selection.json` | 1 | `b7d1838d85e539985b4de37d363e66cfb9f47af1d0817efd07901046c2040fb7` |
+| `dsa_2048_224_sha256.selection.json` | 1 | `892abcf306947823a979597c15452db6a21f5ab4b6d2cd85960ec7744067f4da` |
+| `dsa_3072_256_sha256.selection.json` | 1 | `a21e6d1fb4201b80f8b4fc1b8c263eff8fc3b5015f2d2a6c5ff86b2b8d64aebd` |
 
 `crates/tinker-pdf-crypto/tests/data/pkcs1/pss-vect.txt` is RSA Laboratories'
 PKCS #1 v2.1 RSASSA-PSS test vectors (`pkcs-1v2-1d2-vec.zip`), which RSA no

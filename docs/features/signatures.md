@@ -17,7 +17,7 @@ any digest but SHA-1 the caller names, on a constant-time path
 
 Every primitive is the project's own: DER, X.509 and CMS in the
 `tinker-pdf-pki` leaf crate, and big-integer arithmetic, RSASSA-PKCS1-v1_5,
-RSASSA-PSS and ECDSA in `tinker-pdf-crypto` beside the ciphers
+RSASSA-PSS, ECDSA and DSA in `tinker-pdf-crypto` beside the ciphers
 ([encryption](encryption.md)).
 
 **There is no boolean.** A verdict answers four questions separately, because
@@ -67,8 +67,27 @@ and SHAKE256 with 64 octets of output. Each is read under the identifiers its
 RFC gives it for the digest alone and together with RSASSA-PKCS1-v1_5 and ECDSA
 (RFC 5754, 5758, 9688 and 8702), and RSASSA-PSS names it in its parameters, but
 for SHAKE256, whose identifier says the digest, the mask generation function,
-which is SHAKE256 itself, and the salt. `DigestAlgorithm` has them all, so a
-caller can ask `Signature::digest` for any, and a `Signer` can be handed any.
+which is SHAKE256 itself, and the salt. DSA has the identifiers of RFC 3279 and
+5758 and of NIST's register, for SHA-1 and for SHA-224 to SHA-512 and SHA-3.
+`DigestAlgorithm` has them all, so a caller can ask `Signature::digest` for any,
+and a `Signer` can be handed any.
+
+**DSA is read for the signatures that were made with it**, and nothing signs
+with it: `tinker_pdf_crypto::dsa` verifies (FIPS 186-4 §4.7) under primes of 512
+to 4 096 bits, ISO 32000-1's Table 257 stopping there too, and subgroups of 160,
+224 and 256. A DSA key comes with the group it is in, and before a signature is
+looked at the group is checked to be one: `q` divides `p - 1`, and the generator
+and the key are of order `q`. Under a generator of 1 anybody could sign.
+
+A certificate may leave the group out, and then it is its issuer's (RFC 3279
+§2.3.2). **It is taken from the certificate the trust is taken from**: one rule
+says who issued a certificate — somebody the caller trusts, by name, before
+anybody the message carries — and both the chain and the group go by it. Whoever
+may name a key's group knows a private key for it, and can compute a second key
+under which the issuer's real signature over the certificate still verifies; so
+a group believed from any certificate with the issuer's name is a forgery
+accepted under a trusted chain. A signer's certificate that is itself what the
+caller trusts vouches for no issuer, and leaves such a key with no group.
 
 `SignedData` is read as BER, which RFC 5652 §5.1 permits and real producers
 write — Acrobat Distiller, Adobe LiveCycle and LibreOffice all emit indefinite
@@ -320,6 +339,8 @@ let crl = document.cos().stream_decoded(store.crls[0]);
 | An elliptic curve that is not P-256 or P-384 | `Unchecked::UnsupportedKey`, naming the curve's OID | each curve needs its own constants and its own vectors; P-521, the Brainpool curves and EdDSA are roadmap rows | RFC 5480 §2.1.1; [ROADMAP](../ROADMAP.md) SG-02…SG-04 |
 | An RSA modulus wider than 16 384 bits | `Unchecked::UnsupportedKey`, naming the limit | a verification costs with the square of a number the document chose, so the widest key's cost is a stated bound, and a wider key is refused before any arithmetic. Beside a modulus of more than 4 096 bits a public exponent has at most 256 (FIPS 186-4 B.3.1), or the cost would grow with the cube | `MAX_RSA_MODULUS_BITS`, `crates/tinker-pdf-crypto/src/rsa.rs` |
 | RSASSA-PKCS1-v1_5 over SHAKE256 | `Unchecked::UnsupportedAlgorithm` | no standard gives SHAKE256 a `DigestInfo`; it signs by RSASSA-PSS and ECDSA | RFC 8702 §3.2 |
+| A DSA key whose prime is wider than 4 096 bits, whose group is not one, or whose group no certificate at hand says | `Unchecked::UnsupportedKey`, saying which | the widest prime is a stated cost, ISO 32000-1's own; the group is the certificate's to state and is checked before it is used; and RFC 3279 §2.3.2 has a certificate rejected whose parameters are neither in it nor its issuer's to give | `MAX_DSA_PRIME_BITS`, `crates/tinker-pdf-crypto/src/dsa.rs` |
+| Saying that a DSA key is short | no `Weakness` for it; its SHA-1 digests are named as anybody's are | `Weakness` names a short RSA key and has no arm for this one: a caller to whom 1 024 bits are too few looks at the certificate | FIPS 186-4 §4.2 |
 | A compressed elliptic-curve point | `Unchecked::UnsupportedKey`, naming the form octet | recovering `y` means a square root in the field and guessing its sign, which would produce a different key half the time | SEC 1 §2.3.3; [ROADMAP](../ROADMAP.md) SG-02 |
 | What the signatures of a document say past 256 MiB: the gaps their `/ByteRange`s leave, their texts and names, and the fields they lock | `CoverageDefect::Unread`, and no contents to verify | any number of signatures may state one gap or name one text, and each has a copy | [rulings](../rulings.md) ruling 1 |
 | What a security store lists past 256 MiB of references | read as empty; `SecurityStoreWarning::Truncated` | any number of `/VRI` entries may name one array of streams, and each has a copy | [rulings](../rulings.md) ruling 1 |
@@ -341,7 +362,11 @@ low-exponent forgery; hand-built negatives cover it by choosing a modulus that
 makes the verifier recover any chosen block without a private key. Signatures
 over SHA-3 and SHAKE256 are held to Wycheproof's vectors, for RSASSA-PKCS1-v1_5
 and RSASSA-PSS (`tinker-pdf-crypto/tests/sha3.rs`) and for ECDSA through the DER
-a signature arrives in (`tinker-pdf-pki/tests/wycheproof.rs`). Four more
+a signature arrives in (`tinker-pdf-pki/tests/wycheproof.rs`). DSA is held to
+CAVP's `SigVer` (`tinker-pdf-crypto/tests/dsa.rs`), all four pairs of sizes with
+SHA-1 and SHA-224 to SHA-512, valid signatures and ones with the message, the
+key, `r` or `s` changed, and through the DER to Wycheproof's; and its key is read
+as RFC 5280's Appendix C.3 prints it. Four more
 PSS signatures, which no published set has, are OpenSSL's: an MGF1 hash other
 than the message hash — SHA-256 under MGF1-SHA-1 among them — each verified
 under its own parameters and refused when unmasked with the message hash
@@ -385,6 +410,11 @@ more are over SHA3-256, SHA3-384, SHAKE256 and SHA-512/256, by
 RSASSA-PKCS1-v1_5, RSASSA-PSS and ECDSA, under roots that sign with SHA-3 and
 with SHA-224; four of the six have a `SignedData` the script wrote round
 OpenSSL's signature, because OpenSSL 3.0.13 has no identifier to write there.
+Three are DSA's: 1 024 bits with SHA-1 under a DSA root, 3 072 with SHA-256
+under an ECDSA one, and a key whose certificate leaves its group to its
+issuer's. Beside that one stands a forgery made as the paragraph on DSA above
+says, which verifies where nobody is trusted and `Failed` where the root is
+(`a_group_is_taken_from_nobody_but_the_issuer_who_is_trusted`).
 
 **ECDSA** is wired against published vectors — the curve arithmetic is NIST
 CAVP's — and two committed fixtures (`tests/signature_support/ecdsa-p256.pdf`

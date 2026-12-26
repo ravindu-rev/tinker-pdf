@@ -29,6 +29,7 @@ RSA_GROUP = ["type", "keySize", "sha"]
 RSA_KEY = ["modulus", "publicExponent"]
 EC_GROUP = ["type", "sha"]
 EC_KEY = ["curve", "uncompressed"]
+DSA_KEY = ["p", "q", "g", "y"]
 TEST = ["tcId", "comment", "flags", "msg", "sig", "result"]
 
 # name: (tests of each combination, the fields kept of a group, of its key and
@@ -43,6 +44,9 @@ SELECTED = {
     "ecdsa_secp384r1_sha3_384_test": (1, EC_GROUP, EC_KEY, TEST),
     "ecdsa_secp384r1_sha3_512_test": (1, EC_GROUP, EC_KEY, TEST),
     "ecdsa_secp384r1_shake256_test": (1, EC_GROUP, EC_KEY, TEST),
+    "dsa_2048_224_sha224_test": (1, ["type", "sha"], DSA_KEY, TEST),
+    "dsa_2048_224_sha256_test": (1, ["type", "sha"], DSA_KEY, TEST),
+    "dsa_3072_256_sha256_test": (1, ["type", "sha"], DSA_KEY, TEST),
 }
 
 

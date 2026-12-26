@@ -10,8 +10,8 @@
 #[path = "../../tinker-pdf-crypto/tests/vectors/mod.rs"]
 mod vectors;
 
-use tinker_pdf_crypto::{Curve, DigestAlgorithm, EcPublicKey};
-use tinker_pdf_pki::cms::ecdsa_signature_value;
+use tinker_pdf_crypto::{Curve, DigestAlgorithm, DsaPublicKey, EcPublicKey};
+use tinker_pdf_pki::cms::{dsa_signature_value, ecdsa_signature_value};
 use vectors::{unhex, Case, Selection, Tally};
 
 macro_rules! selection {
@@ -104,5 +104,50 @@ fn ecdsa_over_sha3_and_shake256() {
     ] {
         let tally = run_ecdsa(&selection, curve, named, digest);
         assert_eq!(counts(&tally), expected, "{named} with {digest:?}");
+    }
+}
+
+/// DSA, its signatures as RFC 3279 §2.2.2's `SEQUENCE` and each key with a
+/// group of its own: a digest as long as `q`, and one longer that is cut to it.
+#[test]
+fn dsa() {
+    for (selection, bits, digest, expected) in [
+        (
+            selection!("dsa_2048_224_sha224"),
+            2048,
+            DigestAlgorithm::Sha224,
+            (5, 8),
+        ),
+        (
+            selection!("dsa_2048_224_sha256"),
+            2048,
+            DigestAlgorithm::Sha256,
+            (5, 8),
+        ),
+        (
+            selection!("dsa_3072_256_sha256"),
+            3072,
+            DigestAlgorithm::Sha256,
+            (5, 8),
+        ),
+    ] {
+        let mut tally = Tally::default();
+        for group in selection.groups() {
+            let key = group.field("publicKey");
+            let [p, q, g, y] = ["p", "q", "g", "y"].map(|name| unhex(key.field(name).text()));
+            let key = DsaPublicKey::new(&p, &q, &g, &y).expect("a key in its group");
+            assert_eq!(key.prime_bits(), bits);
+            for case in Selection::cases(group) {
+                let signature = case.octets("sig");
+                let verified = dsa_signature_value(&signature).is_ok_and(|(r, s)| {
+                    key.verify_message(digest, &case.octets("msg"), r, s)
+                        .is_ok()
+                });
+                assert_case("DSA", &case, verified);
+                tally.count(&case);
+            }
+        }
+        println!("RAN Wycheproof, DSA of {bits} bits with {digest:?}: {tally:?}");
+        assert_eq!(counts(&tally), expected, "{bits} bits with {digest:?}");
     }
 }

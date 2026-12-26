@@ -69,7 +69,6 @@ deterministic by default.
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
 | SG-04.3 | build | Brainpool P256r1, P384r1 and P512r1 for verification, retiring `Unchecked::UnsupportedKey` for them. | `crates/tinker-pdf-crypto/src/ecdsa.rs`, `docs/features/signatures.md` | The parameters equal RFC 5639's; Wycheproof's Brainpool verification vectors pass. | H-92 |
-| SG-04.4 | build | DSA verification for legacy signatures. | `crates/tinker-pdf-crypto/src/dsa.rs` (new), `crates/tinker-pdf-pki/src/cms.rs` | CAVP's DSA verification vectors pass. | H-92 |
 
 ## SG-05 — Key import
 

@@ -335,4 +335,12 @@ its own `signingTime`.
 | `rsa-pss-sha3-384` | RSA, RSASSA-PSS with SHA3-384 and a 48-octet salt; structure by the script | RSA with SHA3-256 |
 | `rsa-pss-shake256` | RSA, RSASSA-PSS under SHAKE256; structure by the script, and the block OpenSSL applied the private key to | RSA with SHA-256 |
 | `ecdsa-sha3-256` | ECDSA on P-256 with SHA3-256; structure by the script | ECDSA on P-384 with SHA3-384 |
+| `dsa-1024-sha1` | DSA, 1 024 and 160 bits, with SHA-1 | DSA, 2 048 and 224 bits, with SHA-224 |
+| `dsa-3072-sha256` | DSA, 3 072 and 256 bits, with SHA-256 | ECDSA on P-256 with SHA-256 |
+| `dsa-inherited` | DSA, 2 048 and 256 bits, with SHA-256; the certificate leaves its parameters out, which the script took from the one OpenSSL made and had it sign again, and structure by the script | DSA with SHA-256, in the same group |
 | `ecdsa-shake256` | ECDSA on P-384 with SHAKE256; structure by the script, and the digest OpenSSL signed | ECDSA on P-256 with SHA3-512 |
+
+`dsa-inherited-forged.cms` is no signature of OpenSSL's: the script makes it, to
+be refused. It is what somebody can write who knows only `dsa-inherited`'s two
+certificates — under the signer's genuine one, and with a certificate in the
+root's place, under the root's name, whose parameters they chose.

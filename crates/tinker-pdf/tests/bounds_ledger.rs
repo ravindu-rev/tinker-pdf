@@ -17,6 +17,14 @@
 //! byte past it — and its three yardsticks are zeros, because no container is
 //! told this way: each has a signature at a fixed place.
 //!
+//! *Amended, DSA (SG-04.4).* **One more row, `MAX_DSA_PRIME_BITS`, the widest
+//! prime a DSA key's group may have.** The group is the certificate's to state,
+//! as an RSA modulus is, and four exponentiations are computed in it for one
+//! signature; ISO 32000-1's Table 257 stops at the same width. Past the cap the
+//! key is refused by name, `DsaRefusal::PrimeTooWide`, before any arithmetic.
+//! Its `fixtures` is the widest NIST and Wycheproof have vectors of, and its
+//! yardsticks are zeros for `MAX_RSA_MODULUS_BITS`'s reason.
+//!
 //! *Amended, RSA wider than 4 096 bits (SG-04.5).* **One more row,
 //! `MAX_RSA_MODULUS_BITS`, the widest modulus a signature is verified under.**
 //! A signer's certificate states its modulus, and what a verification takes
@@ -838,6 +846,7 @@ use tinker_pdf_color::icc::{
     MAX_SPECTRAL_STEPS,
 };
 use tinker_pdf_content::{filter, objects, splice};
+use tinker_pdf_crypto::dsa::MAX_DSA_PRIME_BITS;
 use tinker_pdf_crypto::rsa::MAX_RSA_MODULUS_BITS;
 use tinker_pdf_css::limits as css_limits;
 use tinker_pdf_filters::{
@@ -1033,6 +1042,9 @@ const MATH: &str = include_str!("../src/math.rs");
 /// that crate's suite over wide keys.
 const CRYPTO_RSA: &str = include_str!("../../tinker-pdf-crypto/src/rsa.rs");
 const CRYPTO_RSA_WIDE_TESTS: &str = include_str!("../../tinker-pdf-crypto/tests/rsa_wide.rs");
+/// The widest prime of a DSA key's group, the same way.
+const CRYPTO_DSA: &str = include_str!("../../tinker-pdf-crypto/src/dsa.rs");
+const CRYPTO_DSA_TESTS: &str = include_str!("../../tinker-pdf-crypto/tests/dsa.rs");
 /// How many bytes are read of what a document's signatures say, which is what
 /// stands in front of the widest key: private to `signature.rs`.
 const SIGNATURE: &str = include_str!("../src/signature.rs");
@@ -4052,6 +4064,25 @@ fn ledger() -> Vec<Bound> {
                 CRYPTO_RSA_WIDE_TESTS,
             ),
         },
+        Bound {
+            name: "MAX_DSA_PRIME_BITS",
+            cap: MAX_DSA_PRIME_BITS as u128,
+            published: "4096",
+            // NIST's and Wycheproof's vectors under primes of 3 072 bits, and
+            // OpenSSL's document under one.
+            fixtures: 3072,
+            comic: 0,
+            document: 0,
+            book: 0,
+            reachable: signatures_said() * 8,
+            reachable_because: "a `/Contents` as long as all that is read of what a document's \
+                                signatures say, nearly all of it one key's prime",
+            declared_in: CRYPTO_DSA,
+            fires_in: (
+                "a_group_that_is_not_one_is_refused_by_name",
+                CRYPTO_DSA_TESTS,
+            ),
+        },
     ]
 }
 
@@ -4183,7 +4214,7 @@ fn segment_size() -> u128 {
 /// and the sniff of a one-file document adds `MAX_PROLOG_BYTES`; and a
 /// document in a gzip file `MAX_GUNZIPPED_BYTES` and `MAX_GZIP_NESTING`; and
 /// and the widest RSA key adds `MAX_RSA_MODULUS_BITS`. All **one hundred and
-/// ten** are here, and a bound added without a row fails this. fails this.
+/// eleven** are here, and a bound added without a row fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
     let names: Vec<&str> = ledger().iter().map(|b| b.name).collect();
@@ -4300,6 +4331,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_GUNZIPPED_BYTES",
             "MAX_GZIP_NESTING",
             "MAX_RSA_MODULUS_BITS",
+            "MAX_DSA_PRIME_BITS",
         ],
         "a bound was added or renamed without a row in this sweep"
     );
@@ -4405,7 +4437,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 110, "the ledger is one hundred and ten rows");
+    assert_eq!(measured, 111, "the ledger is one hundred and eleven rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -4439,8 +4471,8 @@ fn no_bound_refuses_a_real_book() {
     // A sweep that found nothing to sweep is a sweep that does not run.
     assert_eq!(
         ledger().len(),
-        110,
-        "the ledger is one hundred and ten rows"
+        111,
+        "the ledger is one hundred and eleven rows"
     );
 }
 
