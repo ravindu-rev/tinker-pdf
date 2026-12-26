@@ -985,7 +985,11 @@ fn the_rest_is_inert(data: &[u8], mut at: usize, steps: &mut u64) -> bool {
         };
         at += 2;
         match marker {
-            0x01 | 0xD0..=0xD7 | 0xFF => continue,
+            0xFF => {
+                at -= 1;
+                continue;
+            }
+            0x01 | 0xD0..=0xD7 => continue,
             0xD9 => return true,
             _ => {}
         }
@@ -1450,8 +1454,14 @@ fn scan_frame_counted(
         at += 2;
 
         match marker {
-            // Padding and standalone markers.
-            0x01 | 0xD0..=0xD7 | 0xFF => continue,
+            // B.1.1.2: any number of X'FF' may stand before a marker, and the
+            // last of them is its own.
+            0xFF => {
+                at -= 1;
+                continue;
+            }
+            // The markers that stand alone.
+            0x01 | 0xD0..=0xD7 => continue,
             // EOI
             0xD9 => {
                 ended = true;
@@ -5809,6 +5819,42 @@ mod tests {
             image.data.iter().all(|&s| s == 128),
             "a zero DC difference after every restart is mid-grey"
         );
+    }
+
+    /// **Any number of fill bytes may stand before a marker** (B.1.1.2): one, two
+    /// or three `X'FF'` before every marker of a stream change nothing of what it
+    /// decodes to, streaming and buffered, Huffman-coded and arithmetic.
+    #[test]
+    fn fill_bytes_before_a_marker_are_passed_over_whatever_their_number() {
+        let mut whole = 0;
+        for (name, file) in streams::encoded().into_iter().chain(streams::seeds()) {
+            let plain = decode(&file, CEILING).expect("it decodes");
+            for fill in 1..=3 {
+                // The marker segments up to the first scan's data, and the end.
+                let mut filled = file[..2].to_vec();
+                let mut at = 2;
+                loop {
+                    filled.extend(std::iter::repeat_n(0xFF, fill));
+                    let length = u16::from_be_bytes([file[at + 2], file[at + 3]]);
+                    let end = at + 2 + usize::from(length);
+                    filled.extend_from_slice(&file[at..end]);
+                    let is_scan = file[at + 1] == 0xDA;
+                    at = end;
+                    if is_scan {
+                        break;
+                    }
+                }
+                filled.extend_from_slice(&file[at..file.len() - 2]);
+                filled.extend(std::iter::repeat_n(0xFF, fill));
+                filled.extend_from_slice(&[0xFF, 0xD9]);
+                let read = decode(&filled, CEILING).expect("it decodes");
+                let what = format!("{name}, {fill} before each marker");
+                assert_eq!(read.warnings, plain.warnings, "{what}");
+                assert!(read.data == plain.data, "{what}");
+                whole += 1;
+            }
+        }
+        assert!(whole > 30, "{whole} streams");
     }
 
     /// The counted door answers what the uncounted one does, on every frame

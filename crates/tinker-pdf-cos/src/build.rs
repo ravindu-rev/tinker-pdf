@@ -5608,8 +5608,14 @@ fn jpeg_segment(data: &[u8], mut at: usize) -> Option<(u8, usize, usize)> {
             continue;
         }
         let marker = *data.get(at + 1)?;
+        if marker == 0xFF {
+            // T.81 B.1.1.2: any number may stand before a marker, and the last
+            // of them is its own.
+            at += 1;
+            continue;
+        }
         at += 2;
-        if matches!(marker, 0x01 | 0xD0..=0xD9 | 0xFF) {
+        if matches!(marker, 0x01 | 0xD0..=0xD9) {
             continue;
         }
         let length = data
@@ -12315,6 +12321,10 @@ mod image_tests {
             let jpeg = header(components, app14);
             assert_eq!(jpeg_shape(&jpeg), Some((4, 3, components)));
             assert_eq!(jpeg_precision(&jpeg), Some(8));
+            for fill in 1..=3 {
+                let filled = [&jpeg[..2], &vec![0xFF; fill], &jpeg[2..]].concat();
+                assert_eq!(jpeg_shape(&filled), Some((4, 3, components)), "{fill}");
+            }
             assert_eq!(jpeg_complemented(&jpeg), complemented, "{components}");
             let named = CompressedImage {
                 width: 4,
