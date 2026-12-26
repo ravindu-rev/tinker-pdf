@@ -1438,7 +1438,7 @@ fn what_is_past_a_box_is_on_the_pages_that_it_would_be_on_alone() {
 /// two-column container with a spanning paragraph in the middle lays out as a
 /// two-column container, the paragraph, and a second two-column container —
 /// the three written out. The mismatch is the paragraph laid out in its
-/// column, which is what this build drew before, warning `ColumnSpanAsNone`.
+/// column.
 #[test]
 fn a_spanning_child_is_the_column_sets_either_side_of_a_block() {
     let style = ".mc { column-count: 2; column-gap: 0 } .s { column-span: all }";
@@ -1455,6 +1455,38 @@ fn a_spanning_child_is_the_column_sets_either_side_of_a_block() {
         r#"<div class="mc"><p>aa</p><p>bb</p><p>span</p><p>cc</p><p>dd</p></div>"#,
     );
     same("column-span: all", spanning, written, broken);
+}
+
+/// **So does a box further down in it** (`css-multicol-1` §6.1): one that spans the columns
+/// from in a section is the section written out twice, before the box and after it, with its
+/// ground and its borders at the sides on both, and the box between the two containers as wide
+/// as they are. The mismatch is the box in its column, and nothing is said of any.
+#[test]
+fn a_box_deep_in_the_columns_is_the_box_that_it_is_in_written_twice() {
+    let style = ".mc { column-count: 2; column-gap: 20px } .s { column-span: all } \
+                 section { display: block; margin: 0; background-color: #ccddee; \
+                 border-left: 3px solid #336699; padding-left: 4px } h2 { margin: 7px 0 }";
+    let span = |class: &str| format!("<h2{class}>a heading over both of them</h2>");
+    let (over, under) = ("<p>aa</p><p>bb</p><p>cc</p><p>dd</p>", "<p>ee</p><p>ff</p>");
+    let within = |heading: &str| {
+        format!(r#"<div class="mc"><section><div>{over}{heading}{under}</div></section></div>"#)
+    };
+    let written = format!(
+        r#"<div class="mc"><section>{over}</section></div>{}<div class="mc"><section>{under}</section></div>"#,
+        span("")
+    );
+    let spanning = within(&span(r#" class="s""#));
+    let broken = within(&span(""));
+    same(
+        "column-span: all further down",
+        lay(style, &spanning),
+        lay(style, &written),
+        lay(style, &broken),
+    );
+    let (left, right) = (rendered(style, &spanning), rendered(style, &written));
+    assert!(left == right, "the two are not painted alike");
+    assert!(left != rendered(style, &broken), "and could have differed");
+    says_nothing(style, &spanning, 1000.0);
 }
 
 /// **What no page has room for is on each page that has some of it** (`css-break-3` §4.4:

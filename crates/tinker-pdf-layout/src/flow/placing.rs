@@ -58,6 +58,8 @@ pub(super) struct Anchor {
     /// Whether it is a table's cell, which is settled with its row
     /// ([`Builder::settle_cell`]).
     is_cell: bool,
+    /// Whether it is one because it is transformed.
+    turns: bool,
     /// How many flows were put aside when it was opened ([`Builder::aside`]). What is met in
     /// a further one stands somewhere in that, and nothing says yet where that is.
     aside: usize,
@@ -85,8 +87,14 @@ impl Anchor {
             },
             from: 0,
             is_cell: false,
+            turns: false,
             aside: 0,
         }
+    }
+
+    /// Whether it is a containing block for what is `fixed` in it as well.
+    pub fn turns(&self) -> bool {
+        self.turns
     }
 }
 
@@ -215,6 +223,11 @@ impl Placing {
         if self.stamp >= begins && stands && self.within.is_none() {
             self.within = Some(stamp);
         }
+    }
+
+    /// Its number in the reading order.
+    pub fn stamp(&self) -> usize {
+        self.stamp
     }
 
     /// [`FloatRecord::within`].
@@ -359,6 +372,7 @@ impl<M: Metrics> Builder<'_, M> {
             },
             from: self.placings.len(),
             is_cell,
+            turns: style.transformed(),
             aside: self.aside,
         });
     }

@@ -38,7 +38,7 @@ refusal table, and the layout engine's reach toward print-grade HTML.
 
 ## CD-02 — EPUB layout refusals
 
-**EPUB layout refusals**: `ColumnSpanAsNone` below a container's children; a positioned box's static position inside a line (`PositionedInLine`); a column background image; `::first-line`; `content: url()`; `@page` size and margins
+**EPUB layout refusals**: a positioned box's static position inside a line (`PositionedInLine`); a column background image; `::first-line`; `content: url()`; `@page` size and margins
 
 **Exit criterion.** each warning stops firing on a reftest pair in `epub_reftest.rs`; `@page` as H-13 rules
 
@@ -46,7 +46,6 @@ refusal table, and the layout engine's reach toward print-grade HTML.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| CD-02.3 | build | `ColumnSpanAsNone`: `column-span: all` on a box below a multi-column container's own children, lifted out and the columns balanced before and after it. | `crates/tinker-pdf-layout/src/flow.rs`, `crates/tinker-pdf/tests/epub_reftest.rs` | The warning stops firing on a reftest pair. | — |
 | CD-02.4 | build | `PositionedInLine`: an absolutely positioned box's static position on the line it was written in, the lines placed before positioned boxes are. | `crates/tinker-pdf-layout/src/position.rs`, `crates/tinker-pdf-layout/src/floats.rs`, `crates/tinker-pdf/tests/epub_reftest.rs` | The warning stops firing on a reftest pair, the box at the line's position the test computes. | — |
 | CD-02.5 | build | A table column's background image (`ColumnBoxNotPainted`). | `crates/tinker-pdf-layout/src/table.rs`, `crates/tinker-pdf/src/epub/paint.rs`, `crates/tinker-pdf/tests/epub_reftest.rs` | The warning stops firing on a reftest pair. | — |
 | CD-02.6 | build | `content: url()`: a replaced box inside a generated one, the painter keying pictures by pseudo-element as well as element. | `crates/tinker-pdf-layout/src/flow.rs`, `crates/tinker-pdf/src/epub/paint.rs`, `crates/tinker-pdf/tests/epub_pseudo.rs` | The warning stops firing on a reftest pair; `::before` and `::after` with different images draw both. | — |

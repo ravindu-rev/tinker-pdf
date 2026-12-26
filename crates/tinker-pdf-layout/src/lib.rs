@@ -1395,17 +1395,10 @@ pub enum Warning {
     MaxHeightAsAuto,
     /// The same of a column of a multi-column container, which nothing says either.
     ColumnTallerThanPage,
-    /// `column-span: all` on a box **below** a multi-column container's own
-    /// children, laid out in its column.
-    ///
-    /// `css-multicol-1` §6: a spanning box interrupts the columns, is laid out
-    /// across the full width of the container, and the columns resume beneath
-    /// it. On a child of the container that is done — a column set either
-    /// side, the spanner a block between — and this is not raised. A spanner
-    /// inside one of the children would split that child round itself, which
-    /// this build does not, so that box is laid out in the column it fell in
-    /// and the fact is named. Counted per box, for `UnimplementedProperty`'s
-    /// reason: the same declaration on four hundred figures is four hundred.
+    /// `column-span: all` on a box in a multi-column container that did not span the
+    /// columns. Nothing says this: one that is in the formatting context of the columns
+    /// spans them wherever it is (`css-multicol-1` §6.1), and on another it asks for
+    /// nothing.
     ColumnSpanAsNone,
     /// A `table-column` or `table-column-group` with a background **image**,
     /// which is not painted. Its background colour is §17.5.1's layer and is

@@ -103,6 +103,7 @@ use crate::{
 };
 pub(crate) use beyond::{Beyond, Name};
 use borders::Lines;
+use columns::{Columned, Spanner};
 pub(crate) use parts::{tell, Rows};
 use parts::{Parts, Seen};
 use placing::{Anchor, Placing};
@@ -1112,6 +1113,10 @@ struct Builder<'a, M: Metrics> {
     /// [`Builder::fill_height`]'s reason: a `FloatContext` in `block`'s frame
     /// is twenty-four bytes at every level of the depth cap.
     outer_floats: Vec<FloatContext>,
+    /// The multi-column container whose content is being laid out, where one is.
+    columned: Option<Columned>,
+    /// What spans the columns of the one whose content the flow has.
+    spanners: Vec<Spanner>,
     /// The boxes that clip and are open, **across** sub-flows — a float's, a
     /// cell's, an `inline-block`'s — which [`Builder::subflow`] does not swap: of each,
     /// how many boxes were waiting in its flow when it was opened
@@ -1189,6 +1194,13 @@ impl Measured {
         Measured {
             widest,
             open: vec![Holding::default()],
+        }
+    }
+
+    /// The innermost open box holds something `width` wide.
+    fn hold(&mut self, width: f64) {
+        if let Some(holding) = self.open.last_mut() {
+            holding.width = holding.width.max(width);
         }
     }
 
@@ -1863,6 +1875,8 @@ pub(crate) fn build<M: Metrics>(
         reached: options.paginate.then(Reached::default),
         formulas: HashMap::new(),
         outer_floats: Vec::new(),
+        columned: None,
+        spanners: Vec::new(),
         clipped: Vec::new(),
         deferred: None,
         overhang: 0.0,
@@ -2089,6 +2103,9 @@ impl<M: Metrics> Builder<'_, M> {
             && !std::mem::take(&mut self.placed)
         {
             return self.positioned_box(node, x, depth, avoid);
+        }
+        if self.is_across(node) {
+            return self.spanner(node, x, depth, avoid);
         }
         self.spend_box()?;
         let avoid = avoid || style.page_break_inside == PageBreakInside::Avoid;
@@ -2832,6 +2849,7 @@ impl<M: Metrics> Builder<'_, M> {
                 .iter()
                 .position(|item| item.y >= line - EPSILON)
                 .unwrap_or(self.flow.items.len() - from);
+        self.hide_spanners(keep);
         let mut tail = self.flow.items.split_off(keep);
         if !tail.is_empty() {
             hide(&mut tail, &mut [], Some(line));
@@ -5398,6 +5416,7 @@ impl<M: Metrics> Builder<'_, M> {
             _ => (1, 0.0),
         };
         let count = f64::from(count.max(1));
+        let across = across.max(self.columned.map_or(0.0, |columned| columned.across));
         if let Some(measured) = &mut self.measured {
             let columns = column.max(least) * count + gap * (count - 1.0);
             measured.reach(content_x + columns.max(across));
@@ -5450,12 +5469,31 @@ impl<M: Metrics> Builder<'_, M> {
         depth: usize,
         avoid: bool,
     ) -> Result<(), Refusal> {
+        if self.measured.is_some() {
+            let outer = self.open_columns(content_width, 0);
+            let laid = self.columns_measured(node, style, content_x, content_width, depth, avoid);
+            self.columned = outer;
+            return laid;
+        }
+        let outer = self.open_columns(content_width, 1);
+        let laid = self.columns_laid(node, style, content_x, content_width, depth, avoid);
+        self.columned = outer;
+        laid
+    }
+
+    /// The same in a flow that is not measured.
+    fn columns_laid(
+        &mut self,
+        node: &BoxNode,
+        style: &Consumed,
+        content_x: f64,
+        content_width: f64,
+        depth: usize,
+        avoid: bool,
+    ) -> Result<(), Refusal> {
         // §5.1's gap is `css-align-3` §8.1's, and `normal` is one em **because
         // this box turned out to be multi-column** — which is why the value is
         // carried unresolved as far as here.
-        if self.measured.is_some() {
-            return self.columns_measured(node, style, content_x, content_width, depth, avoid);
-        }
         let gap = style.gap_px(style.column_gap, content_width);
         let (count, width) = column_geometry(style, content_width, gap);
         let geometry = (count, width, gap);
@@ -5469,14 +5507,13 @@ impl<M: Metrics> Builder<'_, M> {
         // several column sets, one per run of the children between them, each
         // balanced on its own, with the spanners as ordinary blocks between.
         // A spanner is an in-flow block-level **child** here; one deeper in
-        // the tree is laid out in its column and counted.
+        // the tree interrupts the set that it is met in ([`Builder::spanner`]).
         let Content::Children(children) = &node.content else {
             let filling = Filling::of(style, 0.0);
             return self.column_set(
                 node, None, style, content_x, depth, avoid, geometry, filling,
             );
         };
-        self.note_deep_spanners(children, depth)?;
         if !children.iter().any(spans_columns) {
             let filling = Filling::of(style, 0.0);
             return self.column_set(
@@ -5556,36 +5593,6 @@ impl<M: Metrics> Builder<'_, M> {
             geometry,
             filling,
         )
-    }
-
-    /// `column-span: all` below a multi-column container's own children,
-    /// counted per box and laid out in its column: a spanner nested in a
-    /// child is §6's too, and splitting the container round a box inside one
-    /// of its children would split that child, which this build does not.
-    /// Nested multi-column containers are their own question and are not
-    /// entered. Every node visited is charged to the layout work.
-    fn note_deep_spanners(&mut self, children: &[BoxNode], depth: usize) -> Result<(), Refusal> {
-        if depth > self.limits.max_depth {
-            return Err(Refusal::TooDeep { depth });
-        }
-        for child in children {
-            let Content::Children(inner) = &child.content else {
-                continue;
-            };
-            if child.style.display == Display::None || consume(&child.style).is_multicol() {
-                continue;
-            }
-            self.budget.spend_layout(inner.len())?;
-            for grandchild in inner {
-                if grandchild.style.column_span == ColumnSpan::All
-                    && grandchild.style.display != Display::None
-                {
-                    self.warn(Warning::ColumnSpanAsNone);
-                }
-            }
-            self.note_deep_spanners(inner, depth + 1)?;
-        }
-        Ok(())
     }
 
     /// A `display: flex` box's content, `css-flexbox-1` §9.
@@ -8692,6 +8699,17 @@ impl Filling {
         Filling::InTurn {
             limit,
             left: limit - held,
+        }
+    }
+
+    /// The same of the columns that are `held` further down the container.
+    fn under(self, held: f64) -> Filling {
+        match self {
+            Filling::Balanced => self,
+            Filling::InTurn { limit, left } => Filling::InTurn {
+                limit,
+                left: left - held,
+            },
         }
     }
 

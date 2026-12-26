@@ -816,6 +816,9 @@ impl Dice {
         style.margin.bottom = px(self.pick(&[0.0, 0.0, 4.0, 8.0]));
         style.padding.top = LengthPercentage::Px(self.pick(&[0.0, 0.0, 2.0]));
         style.padding.bottom = LengthPercentage::Px(self.pick(&[0.0, 0.0, 2.0]));
+        if self.roll(8) == 0 {
+            style.column_span = ColumnSpan::All;
+        }
         let children = |dice: &mut Dice| {
             let count = 1 + dice.roll(3);
             (0..count).map(|_| dice.node(depth - 1)).collect()

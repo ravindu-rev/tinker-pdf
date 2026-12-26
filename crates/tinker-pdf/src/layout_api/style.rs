@@ -281,8 +281,8 @@ impl Style {
         self.with("column-fill", "auto")
     }
 
-    /// The box over all the columns of what it is directly in, as a heading of two of them
-    /// is: they end above it and begin again below.
+    /// The box over all the columns that it is in, as a heading of two of them is: they end
+    /// above it and begin again below.
     #[must_use]
     pub fn span_columns(self) -> Style {
         self.with("column-span", "all")

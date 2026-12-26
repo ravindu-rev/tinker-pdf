@@ -144,8 +144,8 @@ looks by methods that return it, and added to another, and a `Layout` is all of 
   `break_after`, `orphans` and `widows` say more, of a row and a row group as of a block.
 - `Style::float` has a box at the left or the right with what comes after it beside it, and
   `clear` a box under those. `columns` and `column_width` have what is in a box in columns,
-  as high as each other or filled in turn, with a rule between them, and `span_columns` one
-  of its own boxes over all of them.
+  as high as each other or filled in turn, with a rule between them, and `span_columns` a box
+  in it over all of them.
 - `Align::Justify` has the lines of a text end at both edges, and `Style::hyphens` says where
   its words are broken: at soft hyphens, or with `Hyphens::Auto` where their language has it
   in a build with the `hyphenation` feature. The report counts the elements for whose

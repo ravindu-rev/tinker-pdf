@@ -203,7 +203,7 @@ thousand pages is refused by the cap that holds every other product of two numbe
 
 `Style::float` and `clear` are CSS's, on any block. `Style::columns`,
 `column_width`, `column_gap` and `column_rule` make a division a multi-column
-container, and `span_columns` one of its children a box over all of them. Its columns
+container, and `span_columns` a box in it one over all of them. Its columns
 are balanced, or with `fill_columns` filled one after another where its height is
 stated (`column-fill: auto`). What they do not hold at that height, or in what is left
 of the page, goes on in as many columns under them or on the next page, and only those

@@ -376,6 +376,7 @@ impl<M: Metrics> Builder<'_, M> {
             let together = !self.open_avoid.is_empty();
             self.emit(cut - top, ItemKind::Room { together }, true);
         }
+        self.move_spanners(start);
     }
 
     /// Has what floats in the content that `beyond` is of, and what is positioned in it,

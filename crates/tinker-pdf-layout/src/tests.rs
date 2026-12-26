@@ -29,6 +29,7 @@ use crate::{
 };
 
 mod beyond;
+mod columns;
 mod high;
 mod parts;
 
@@ -3625,63 +3626,31 @@ fn auto_margins_of_flex_items_have_what_is_left() {
 
 // ---- warnings ---------------------------------------------------------------
 
-/// `display: inline-block` is named rather than laid out, and is **not**
-/// mapped onto its nearest implemented neighbour.
-///
-/// Until milestone 10 this fixture was about `float`, which is now laid out
-/// where it was named. What it is about has changed; what it says has not: a
-/// property this build cannot honour is reported by name, because a page that
-/// is plausible and wrong is the failure this whole plan is organised against.
+/// What a style asks for and is not done is named rather than approximated: a page that is
+/// plausible and wrong is the failure that this crate is organised against. Here a page
+/// break is asked for between two rows that a cell spans, where a page would cut the cell.
 #[test]
-fn an_unimplemented_property_is_named_rather_than_approximated() {
-    // `column-span: all` **below a child** of the container rather than
-    // `display: inline-block`, which used to stand here and is now built — and
-    // below a child because on a child it is built too, since October 2026.
-    // The claim is about the **shape** and not about either property: a value
-    // this build does not implement reaches the caller by name instead of
-    // being approximated into something plausible.
-    let mut spanning = block();
-    spanning.column_span = ColumnSpan::All;
-    let tree = BoxNode::element(
-        block(),
-        vec![BoxNode::element(
-            multicol(Some(2), None, Some(0.0)),
-            vec![BoxNode::element(
-                block(),
-                vec![BoxNode::element(spanning, vec![text("a")])],
-            )],
-        )],
-    );
+fn what_is_not_done_is_named_rather_than_approximated() {
+    let mut tall = cell_of("a");
+    tall.span.rows = 2;
+    let mut second = row_of(vec![cell_of("c")]);
+    second.style.page_break_before = PageBreak::Always;
+    let tree = table_of(vec![row_of(vec![tall, cell_of("b")]), second]);
     let laid = run(&tree, 200.0, 400.0);
-    assert!(laid
-        .warnings
-        .iter()
-        .any(|(w, _)| *w == Warning::ColumnSpanAsNone));
+    assert_eq!(laid.pages.len(), 1);
+    assert_eq!(laid.warnings, [(Warning::BreakAcrossARowspan, 1)]);
 }
 
 /// A warning is counted, not repeated — ruling 10's shape and
 /// `tinker_pdf_css::parser::Report`'s.
 #[test]
 fn warnings_are_deduplicated_with_a_count() {
-    let mut spanning = block();
-    spanning.column_span = ColumnSpan::All;
-    let children: Vec<BoxNode> = (0..5)
-        .map(|_| BoxNode::element(spanning.clone(), vec![text("a")]))
-        .collect();
-    let tree = BoxNode::element(
-        block(),
-        vec![BoxNode::element(
-            multicol(Some(2), None, Some(0.0)),
-            vec![BoxNode::element(block(), children)],
-        )],
-    );
+    let mut narrow = block();
+    narrow.width = basis(5.0);
+    let children = (0..5).map(|_| BoxNode::element(narrow.clone(), vec![text("a")]));
+    let tree = BoxNode::element(block(), children.collect());
     let laid = run(&tree, 200.0, 400.0);
-    let entry = laid
-        .warnings
-        .iter()
-        .find(|(w, _)| *w == Warning::ColumnSpanAsNone)
-        .expect("the value was named");
-    assert_eq!(entry.1, 5);
+    assert_eq!(laid.warnings, [(Warning::LineOverflowed, 5)]);
 }
 
 // ---- bounds -----------------------------------------------------------------

@@ -15,15 +15,23 @@
 //! **What no page has room for is in a set of its own**, whose one column is as high as it is:
 //! the pages go through that ([`crate::fragment`]), and would go through what is beside it in
 //! other columns, which is not read down the pages but down each column.
+//!
+//! **A box that spans the columns interrupts them wherever in the content it is** (§6.1), as
+//! long as it is in the formatting context that they are of: the content over it is balanced
+//! above it, and what is under it begins columns of its own ([`Builder::spanner`]). Nothing
+//! is laid out in two for that. The box is laid out where it is met, as wide as the container,
+//! and the place is one more where the content is cut, so each box that it is in has a
+//! fragment on both sides as it has in two columns.
 
 use std::collections::BTreeMap;
 
-use tinker_pdf_css::property::{BorderStyle, Color, Sides};
+use tinker_pdf_css::property::{BorderStyle, Color, ColumnSpan, PageBreak, Sides};
 
 use super::{
-    beyond, translate, Abreast, Beyond, BlockRecord, Builder, Clip, Filling, FloatRecord, Item,
-    ItemKind, MarginBreak, Name, Placing, Sublayout, EPSILON,
+    beyond, hide, translate, Abreast, Anchor, Beyond, BlockRecord, Builder, Clip, Filling,
+    FloatRecord, Item, ItemKind, MarginBreak, Meets, Name, Placing, Sublayout, EPSILON,
 };
+use crate::floats::FloatContext;
 use crate::fragment::{room, room_after};
 use crate::metrics::Metrics;
 use crate::style::Consumed;
@@ -268,7 +276,7 @@ fn begins(own: Open<'_>, count: usize, filling: Filling, room: f64, page: f64) -
         .iter()
         .filter(|item| matches!(item.kind, ItemKind::Line(_)));
     let lines = lines.count();
-    let parted = match own.items.get(first.len()).map(|item| &item.kind) {
+    let parted = match own.items.get(own.next + first.len()).map(|item| &item.kind) {
         Some(ItemKind::Line(line)) => {
             line.index_in_block == lines && lines > 0 && lines < usize::from(line.orphans)
         }
@@ -457,10 +465,199 @@ fn hold(
     held
 }
 
+/// The multi-column container whose content is being laid out, for a box in that which spans
+/// its columns.
+#[derive(Clone, Copy)]
+pub(super) struct Columned {
+    /// How wide its content box is, which is the spanning box's containing block.
+    width: f64,
+    /// How many flows are put aside for the one that has the content, how many formatting
+    /// contexts are interrupted in that and how many containing blocks are open: a box in a
+    /// further one of the first two is in another formatting context, and the third is what a
+    /// spanning box is in.
+    aside: usize,
+    contexts: usize,
+    anchors: usize,
+    /// How wide what spans the columns has to be, where that is what is asked.
+    pub across: f64,
+}
+
+/// A box that spans the columns, laid out.
+pub(super) struct Spanner {
+    /// How many items of the content are over it.
+    pub at: usize,
+    /// Its number in the reading order.
+    stamp: usize,
+    pub laid: Sublayout,
+}
+
 impl<M: Metrics> Builder<'_, M> {
+    /// Has what is laid out next be the content of a multi-column container `width` wide,
+    /// `aside` flows further in, and returns what it was before.
+    pub(super) fn open_columns(&mut self, width: f64, aside: usize) -> Option<Columned> {
+        self.columned.replace(Columned {
+            width,
+            aside: self.aside + aside,
+            contexts: self.outer_floats.len(),
+            anchors: self.positioned.len(),
+            across: 0.0,
+        })
+    }
+
+    /// Whether a box is one that spans the columns that its content is in: it asks to and is
+    /// in the formatting context that they are of, with no box between that is a containing
+    /// block for what is `fixed` in it (`css-multicol-1` §6.1).
+    pub(super) fn is_across(&self, node: &BoxNode) -> bool {
+        if node.style.column_span != ColumnSpan::All {
+            return false;
+        }
+        let columned = self.columned.filter(|columned| {
+            columned.aside == self.aside && columned.contexts == self.outer_floats.len()
+        });
+        let between = columned.and_then(|columned| self.positioned.get(columned.anchors..));
+        between.is_some_and(|between| !between.iter().any(Anchor::turns))
+    }
+
+    /// Lays out a box that spans the columns, for [`Builder::column_set`] to put under those
+    /// that have what is over it. In what is laid out to find how wide it is, it says how
+    /// wide the container has to be for it.
+    ///
+    /// The columns are formatting contexts, so no margin of theirs collapses with its own,
+    /// and what floats over it is over it alone.
+    #[inline(never)]
+    pub(super) fn spanner(
+        &mut self,
+        node: &BoxNode,
+        x: f64,
+        depth: usize,
+        avoid: bool,
+    ) -> Result<(), Refusal> {
+        let Some(columned) = self.columned.take() else {
+            return Ok(());
+        };
+        if self.measured.is_some() {
+            let width = self.take_width();
+            let laid = self.block(node, columned.width, x, depth, avoid, 0);
+            let across = columned.across.max(self.take_width());
+            if let Some(measured) = &mut self.measured {
+                measured.hold(width);
+            }
+            self.columned = Some(Columned { across, ..columned });
+            return laid;
+        }
+        self.commit_margin();
+        self.floats = FloatContext::default();
+        // Its containing block is the container, whatever boxes are between the two.
+        let between = self.positioned.split_off(columned.anchors);
+        let laid = self.sublayout(node, columned.width, depth, avoid);
+        self.positioned.extend(between);
+        self.columned = Some(columned);
+        let laid = laid?;
+        let record = laid.blocks.first();
+        self.spanners.push(Spanner {
+            at: self.flow.items.len(),
+            stamp: record.and_then(|record| record.order).unwrap_or_default(),
+            laid,
+        });
+        Ok(())
+    }
+
+    /// Has what spans the columns in the content of a box past its height, which was the
+    /// flow's items from the one at `start` on, be under the columns that have the box: the
+    /// content is beside what is after that, and has no place for it.
+    pub(super) fn move_spanners(&mut self, start: usize) {
+        let end = self.flow.items.len();
+        for spanner in &mut self.spanners {
+            if spanner.at > start {
+                spanner.at = end;
+            }
+        }
+    }
+
+    /// Hides what spans the columns among the flow's items from the one at `keep` on, which
+    /// a box that clips has cut off.
+    pub(super) fn hide_spanners(&mut self, keep: usize) {
+        if keep >= self.flow.items.len() {
+            return;
+        }
+        for spanner in self
+            .spanners
+            .iter_mut()
+            .filter(|spanner| spanner.at >= keep)
+        {
+            spanner.at = keep;
+            let laid = &mut spanner.laid;
+            hide(&mut laid.items, &mut laid.blocks, Some(0.0));
+            for float in &mut laid.floats {
+                hide(&mut float.items, &mut float.blocks, Some(0.0));
+                (float.top, float.bottom) = (0.0, 0.0);
+            }
+        }
+    }
+
+    /// Goes on in the flow with a box that spans the columns, at `x`: as if it were laid out
+    /// here, so its margins are the flow's at both ends, and collapse with those of another
+    /// under it or over it (§6.1).
+    fn emit_spanner(&mut self, laid: Sublayout, x: f64) {
+        let Sublayout {
+            items,
+            mut blocks,
+            floats,
+            placings,
+            ..
+        } = laid;
+        let is_margin = |item: &Item| matches!(item.kind, ItemKind::Margin(_));
+        let mut items = items.into_iter().peekable();
+        let (mut above, mut before) = (0.0, 0);
+        if let Some(over) = items.next_if(is_margin) {
+            (above, before) = (over.height, 1);
+            self.await_margin(&over, Meets::Begins);
+        }
+        self.commit_margin();
+        let (base, top) = (self.flow.items.len(), self.y - above);
+        while let Some(mut item) = items.next() {
+            if items.peek().is_none() && is_margin(&item) {
+                self.await_margin(&item, Meets::Ends);
+                break;
+            }
+            translate(std::slice::from_mut(&mut item), &mut [], x, 0.0);
+            self.emit(item.height, item.kind, true);
+        }
+        translate(&mut [], &mut blocks, x, 0.0);
+        for mut record in blocks {
+            record.first = record.first.map(|first| first + base - before);
+            record.last = (record.last + base).saturating_sub(before);
+            self.flow.blocks.push(record);
+        }
+        for mut float in floats {
+            translate(&mut float.items, &mut float.blocks, x, top);
+            float.top += top;
+            float.bottom += top;
+            float.follows = float.follows.map(|after| after + base - before);
+            self.flow.floats.push(float);
+        }
+        self.adopt(placings, x, top);
+    }
+
+    /// Has the margin that a flow of its own begins or ends with wait in this one.
+    fn await_margin(&mut self, margin: &Item, meets: Meets) {
+        let ItemKind::Margin(place) = &margin.kind else {
+            return;
+        };
+        let value = match (place.forced, place.allowed_by_a) {
+            (true, _) => PageBreak::Always,
+            (false, false) => PageBreak::Avoid,
+            (false, true) => PageBreak::Auto,
+        };
+        self.pending.breaks.push((meets, value));
+        self.pending.meet(&self.open_avoid.clone());
+        self.pending.add(margin.height);
+    }
+
     /// One column set: `node`'s children — or `run`, a run of them — laid out
     /// once at one column's width, sliced as `filling` has it and placed side
-    /// by side. See [`Builder::columns`].
+    /// by side; and one more under each box in them that spans the columns. See
+    /// [`Builder::columns`].
     #[allow(clippy::too_many_arguments)]
     pub(super) fn column_set(
         &mut self,
@@ -470,22 +667,114 @@ impl<M: Metrics> Builder<'_, M> {
         content_x: f64,
         depth: usize,
         avoid: bool,
-        (count, width, gap): (usize, f64, f64),
+        geometry: (usize, f64, f64),
         filling: Filling,
     ) -> Result<(), Refusal> {
-        let sub = self.subflow(node, Some(style), run, width, depth, avoid)?;
-        if sub.items.is_empty() {
-            self.adopt_alone(sub.placings, content_x);
-            return Ok(());
-        }
+        let outer = std::mem::take(&mut self.spanners);
+        let sub = self.subflow(node, Some(style), run, geometry.1, depth, avoid);
+        let spanners = std::mem::replace(&mut self.spanners, outer);
+        let sub = sub?;
         let Sublayout {
             items: inner,
             blocks,
-            floats,
-            placings,
+            mut floats,
+            mut placings,
             ..
         } = sub;
+        let begins = self.y;
+        let mut from = 0;
+        for Spanner {
+            at: to,
+            stamp,
+            laid,
+        } in spanners
+        {
+            // What is over it by the order that the document has them in, for a place alone
+            // may be on both sides.
+            let is_over = |order: Option<usize>| order.is_none_or(|order| order < stamp);
+            let order = |float: &FloatRecord| float.blocks.first().and_then(|block| block.order);
+            let of = |float: &FloatRecord| match float.follows {
+                Some(after) => after <= to,
+                None => is_over(order(float)),
+            };
+            let (over, under) = floats.into_iter().partition(of);
+            floats = under;
+            let (waiting, rest) = placings
+                .into_iter()
+                .partition(|one: &Placing| is_over(Some(one.stamp())));
+            placings = rest;
+            let own = Open {
+                next: from,
+                ..Open::own(inner.get(..to).unwrap_or_default(), &blocks)
+            };
+            self.columns_of(
+                node,
+                style,
+                content_x,
+                avoid,
+                geometry,
+                (own, Filling::Balanced),
+                (over, waiting),
+            );
+            self.emit_spanner(laid, content_x);
+            from = to;
+        }
+        let own = Open {
+            next: from,
+            ..Open::own(&inner, &blocks)
+        };
+        let filling = filling.under(self.y - begins);
+        self.columns_of(
+            node,
+            style,
+            content_x,
+            avoid,
+            geometry,
+            (own, filling),
+            (floats, placings),
+        );
+        // A margin under the last box that spans them is the container's content.
+        self.commit_margin();
+        Ok(())
+    }
 
+    /// The columns of some of a container's content, which is `own`, with what floats in that
+    /// and what waits in it for its place.
+    #[allow(clippy::too_many_arguments)]
+    fn columns_of(
+        &mut self,
+        node: &BoxNode,
+        style: &Consumed,
+        content_x: f64,
+        avoid: bool,
+        (count, width, gap): (usize, f64, f64),
+        (own, filling): (Open<'_>, Filling),
+        (floats, placings): (Vec<FloatRecord>, Vec<Placing>),
+    ) {
+        let is_nothing =
+            |item: &Item| matches!(item.kind, ItemKind::Margin(_)) && item.height == 0.0;
+        let rest = own.items.get(own.next..).unwrap_or_default();
+        if rest.is_empty() || !floats.is_empty() && rest.iter().all(is_nothing) {
+            // Nothing but what floats, which the container is as high as (§10.6.7).
+            let last = own.items.last();
+            let begins = last.map_or(0.0, |item| item.y + item.height);
+            let bottom = floats.iter().map(|float| float.bottom);
+            let height = bottom.fold(begins, f64::max) - begins;
+            if height > 0.0 {
+                self.commit_margin();
+            }
+            self.adopt_alone(placings, content_x);
+            for mut float in floats {
+                let down = self.y - begins;
+                translate(&mut float.items, &mut float.blocks, content_x, down);
+                (float.top, float.bottom) = (float.top + down, float.bottom + down);
+                self.flow.floats.push(float);
+            }
+            if height > 0.0 {
+                self.emit(height, ItemKind::Edge, true);
+            }
+            return;
+        }
         // §7: `balance` is the shortest height that still fits; `auto` fills
         // each column in turn, and a container with no stated height has no
         // bottom for the first column to reach — so all of it is the first
@@ -509,7 +798,6 @@ impl<M: Metrics> Builder<'_, M> {
         // fragmentainer boundary.
         self.commit_margin();
         let page = self.page.1.max(EPSILON);
-        let own = Open::own(&inner, &blocks);
         let (mut filled, height) = sets(own, count, filling, page, page);
         let mut kept = avoid && height <= page + EPSILON;
         if let Some(reached) = &mut self.reached {
@@ -624,6 +912,5 @@ impl<M: Metrics> Builder<'_, M> {
             }
             self.emit(height, ItemKind::Columns(Box::new(band)), true);
         }
-        Ok(())
     }
 }
