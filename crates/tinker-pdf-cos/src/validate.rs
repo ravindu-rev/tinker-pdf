@@ -3769,15 +3769,7 @@ impl Validator<'_> {
         let mut boundaries: Vec<u64> = offsets.values().copied().collect();
         boundaries.extend(sections.iter().map(|section| section.at));
         crate::sort::ascending(&mut boundaries);
-
-        crate::sort::map(offsets.iter().map(|(num, at)| {
-            let next = boundaries
-                .iter()
-                .copied()
-                .find(|other| *other > *at)
-                .unwrap_or(self.buf.len() as u64);
-            (*num, (*at, next.saturating_sub(*at)))
-        }))
+        gaps(&offsets, &boundaries, self.buf.len() as u64)
     }
 
     /// The first indirect object in the file, by position rather than by
@@ -3810,6 +3802,17 @@ impl Validator<'_> {
         let parsed = parse_indirect_at(self.buf, offset, self.doc.names_table(), &mut sink)?;
         Some((reference, parsed.object))
     }
+}
+
+/// Each of `offsets` with how far it is to the next of `boundaries`, which are in their order, or
+/// to `end`. The next is looked for by halves: a table may have a million entries, and so many
+/// looks through all of them have no end.
+fn gaps(offsets: &BTreeMap<u32, u64>, boundaries: &[u64], end: u64) -> BTreeMap<u32, (u64, u64)> {
+    crate::sort::map(offsets.iter().map(|(num, at)| {
+        let next = boundaries.partition_point(|other| other <= at);
+        let next = boundaries.get(next).copied().unwrap_or(end);
+        (*num, (*at, next.saturating_sub(*at)))
+    }))
 }
 
 /// The first reference in `object` to one that is at another generation, `held` having
@@ -4170,6 +4173,23 @@ mod tests {
         assert_eq!(counts[&DefectCategory::StreamData], 2);
         assert_eq!(counts[&DefectCategory::FileFrame], 1);
         assert_eq!(counts[&DefectCategory::CrossReference], 0);
+    }
+
+    /// An object reaches to what the file holds next, in whatever order the objects are numbered
+    /// and wherever two of them are said to be: of as many as a table may have, too.
+    #[test]
+    fn an_object_reaches_to_what_the_file_holds_next() {
+        let offsets = BTreeMap::from([(1, 90), (2, 10), (3, 40), (4, 40), (5, 200)]);
+        let boundaries = [10, 40, 40, 70, 90, 200];
+        let of = gaps(&offsets, &boundaries, 150);
+        let wanted = [(90, 110), (10, 30), (40, 30), (40, 30), (200, 0)];
+        assert_eq!(of.into_values().collect::<Vec<_>>(), wanted);
+
+        let count = 1u32 << 20;
+        let offsets: BTreeMap<u32, u64> = (0..count).map(|num| (num, u64::from(num) * 9)).collect();
+        let boundaries: Vec<u64> = offsets.values().copied().collect();
+        let of = gaps(&offsets, &boundaries, u64::from(count) * 9);
+        assert!(of.values().all(|(_, long)| *long == 9));
     }
 
     /// A container's numbers are read once, however many objects it holds,
