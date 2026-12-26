@@ -408,7 +408,7 @@ mod tests {
     /// **`tpdf --help` lists the verb and its flags.**
     #[test]
     fn the_usage_names_the_verb_and_its_flags() {
-        assert!(crate::USAGE.contains("tpdf grep"));
+        assert!(crate::help().contains("tpdf grep"));
         for flag in [
             "--case-sensitive",
             "--whole-word",
@@ -418,10 +418,10 @@ mod tests {
             "--keep-hyphens",
             "--sources",
         ] {
-            assert!(crate::USAGE.contains(flag), "{flag}");
+            assert!(crate::help().contains(flag), "{flag}");
         }
         for name in SOURCES {
-            assert!(crate::USAGE.contains(name), "{name}");
+            assert!(crate::help().contains(name), "{name}");
         }
     }
 

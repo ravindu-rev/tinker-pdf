@@ -928,7 +928,7 @@ mod tests {
             Err("unknown option `--align`".to_string())
         );
         assert!(!std::path::Path::new(&out).exists(), "nothing is written");
-        assert!(crate::USAGE.contains("tpdf compare --text"));
-        assert!(crate::USAGE.contains("tpdf compare --visual"));
+        assert!(crate::help().contains("tpdf compare --text"));
+        assert!(crate::help().contains("tpdf compare --visual"));
     }
 }

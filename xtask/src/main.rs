@@ -1583,6 +1583,13 @@ const SPAWNERS: &[(&str, &str)] = &[
          and adjudicates nothing: what is printed is read back by the test",
     ),
     (
+        "tools/tpdf/tests/verbs.rs",
+        "PERMANENT: runs this revision's own `tpdf` binary, which cargo builds \
+         for the test, once a verb and over no document, to hold the verbs that \
+         it lists and runs to the table they are written in. It hosts this \
+         repository's own code and adjudicates nothing about a document",
+    ),
+    (
         "xtask/src/projection/mod.rs",
         "PERMANENT: `rustfmt` lays out the Rust this repository's own generator \
          writes, as the `fmt` gate holds every file to be. Build machinery, \

@@ -18,9 +18,9 @@
 //! they take what nobody is to read out of it, and `barcode` is how one makes a
 //! symbol.
 //!
-//! Argument parsing is hand-rolled along with everything else. It is a
-//! sub-command, of two words for one of [`FAMILIES`], plus flags, which needs
-//! no library.
+//! Argument parsing is hand-rolled along with everything else. It is the name of
+//! one of [`VERBS`], the table that this tool runs, prints its help from and is
+//! tested by, and then files and flags, which needs no library.
 
 mod annots;
 mod attachments;
@@ -44,6 +44,7 @@ mod writing;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::{StderrLock, StdoutLock};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -76,215 +77,968 @@ use tinker_pdf::{MathOptions, MathSource};
 use tinker_pdf::{TextClip, TextOptions, TextRect};
 use tinker_pdf_sysfonts::SystemFontProvider;
 
-const USAGE: &str = "\
-tpdf — inspect and convert PDFs with the tinker-pdf engine
+/// Where in the help a usage stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    /// With what reads a document, or says something of this tool.
+    Reading,
+    /// With what writes one.
+    Writing,
+    /// With what makes a page of something that is no document.
+    Making,
+}
 
-usage:
-  tpdf info    <file.pdf> [--password P]
-  tpdf text    <file.pdf> [--page N | --pages LIST] [--password P]
-                          [--json | --xml | --html | --order ORDER
-                           | --tables [--format FORMAT] | --regions | --math FORM]
-                          [--layout [--raw] [--pitch P] [--leading L] [--eol E]
-                           [--no-page-break] [--encoding LABEL] [--no-diagonal]
-                           [--region X0,Y0,X1,Y1]]
-  tpdf render  <file.pdf> --out DIR [--page N | --pages LIST] [--dpi D]
-                                    [--jobs N] [--no-annotations] [--overprint]
-                                    [--format FORMAT [--screening S]]
-  tpdf fields  <file.pdf> [--password P]
-  tpdf fonts   <file.pdf> [--out DIR] [--password P]
-  tpdf images  <file.pdf> [--out DIR [--files]] [--page N | --pages LIST]
-                          [--password P]
-  tpdf outline <file.pdf> [--password P]
-  tpdf bookmarks get <file.pdf> [--json] [--headings [--levels N]]
-                          [--password P]
-  tpdf labels get <file.pdf>... [--password P]
-  tpdf metadata get <file.pdf>... [--password P]
-  tpdf metadata get <file.pdf> --xmp [--password P]
-  tpdf annots list <file.pdf>... [--page N | --pages LIST]
-                          [--number LIST] [--subtype LIST] [--password P]
-  tpdf annots export <file.pdf> --out FILE [--page N | --pages LIST]
-                          [--number LIST] [--subtype LIST] [--since N]
-                          [--password P]
-  tpdf attachments list <file.pdf>... [--name NAME | --page N | --pages LIST]
-                          [--number LIST] [--password P]
-  tpdf attachments extract <file.pdf> --out DIR [--folders]
-                          [--name NAME | --page N | --pages LIST]
-                          [--number LIST] [--password P]
-  tpdf forms list <file.pdf>... [--password P]
-  tpdf forms list <file.pdf> --csv | --json | --xml [--password P]
-  tpdf forms detect <flat.pdf>... [--page N | --pages LIST] [--password P]
-  tpdf forms export <copy.pdf>... [--json] [--password P]
-  tpdf layers list <file.pdf>... [--configuration N] [--password P]
-  tpdf media list <file.pdf>... [--page N | --pages LIST]
-                          [--number LIST] [--password P]
-  tpdf media extract <file.pdf> --out DIR [--page N | --pages LIST]
-                          [--number LIST] [--password P]
-  tpdf objects <file.pdf> [--object N [--stream [--raw]]] [--password P]
-  tpdf revisions <file.pdf>... [--diff M,N] [--password P]
-  tpdf revisions <file.pdf> --extract N | --roll-back N --out FILE
-                          [--password P]
-  tpdf compare --text <old.pdf> <new.pdf> | <file.pdf> --revision N
-                          [--json | --mark old|new --out FILE] [--password P]
-  tpdf compare --visual <old.pdf> <new.pdf> | <file.pdf> --revision N
-                          [--json] [--out DIR] [--dpi D] [--threshold N]
-                          [--gap G] [--align A]
-                          [--ignore [PAGE:]X0,Y0,X1,Y1]... [--objects]
-                          [--no-annotations] [--fonts PATH]
-                          [--metric-matching on|off] [--password P]
-  tpdf check   <file.pdf>... [--strict] [--pdfa] [--pdfua] [--pdfx]
-  tpdf grep    <needle> <file.pdf>... [--case-sensitive] [--whole-word]
-                          [--ignore-diacritics] [--keep-lines] [--keep-paragraphs]
-                          [--keep-hyphens] [--sources LIST] [--password P]
-  tpdf probe   <file.pdf>... [--dpi D] [--fonts PATH] [--metric-matching on|off]
-                          [--stages [--stage-limit S]]
+impl Part {
+    /// The three, in the help's order.
+    const ALL: [Part; 3] = [Part::Reading, Part::Writing, Part::Making];
 
+    /// The lines over the usages that stand here.
+    fn heading(self) -> &'static str {
+        match self {
+            Part::Reading => "usage:\n",
+            Part::Writing => {
+                "\
 writing (each writes a new file, and takes --font-policy; each but create
 takes the image flags too):
-  tpdf create   <page.txt>... --out FILE
-  tpdf merge    <a.pdf> <b.pdf>... --out FILE [--renaming numbered|named]
-                           [--outline joined|per-document]
-  tpdf convert  <file> --out FILE [--page-size W,H] [--font-size S]
-                           [--insert FILE [--before N] [--renaming numbered|named]
-                            [--outline joined|per-document]]
-  tpdf split    <file.pdf> --out DIR [--pages LIST | --by count --each N
-                           | --by outline | --by size --limit SIZE | --by blank]
-  tpdf collate  <scan.pdf> --out FILE [--backs reversed|forward]
-  tpdf collate  <fronts.pdf> <backs.pdf> --out FILE [--backs reversed|forward]
-  tpdf rotate   <file.pdf> --by DEGREES --out FILE [--page N | --pages LIST]
-  tpdf encrypt  <file.pdf> --out FILE [--user-password U] [--owner-password O]
-                           [--permissions P] [--entropy FILE] [--password P]
-  tpdf decrypt  <file.pdf> --out FILE [--password P]
-  tpdf attach   <file.pdf> --attach FILE --out FILE [--name NAME]
-                           [--mime TYPE] [--description TEXT]
-  tpdf stamp    <file.pdf> --stamp FILE --out FILE [--stamp-page N] [--under]
-                           [--page N | --pages LIST]
-  tpdf overlay  <file.pdf> --stamp FILE --out FILE [--stamp-pages LIST]
-                           [--repeat LIST] [--page N | --pages LIST]
-                           [--over | --under] [--scale X | --fit X | --cover]
-                           [--at X,Y] [--offset X,Y] [--layer NAME]
-  tpdf impose   <file.pdf> --out FILE [--page N | --pages LIST]
-                           with one of these, and the flags that are its own:
-    --n-up N               --paper SIZE [--turn auto|never] [--margins M]
-                           [--gap X,Y] [--columns-first] [--right-to-left]
-                           [--border W] [--scale X | --fit X | --cover]
-                           [--at X,Y]
-    --grid CxR             [--paper SIZE] [the other flags of --n-up]
-    --booklet              [--paper SIZE] [--margins M] [--gap G]
-                           [--right-to-left] [--border W]
-                           [--scale X | --fit X | --cover]
-    --tiles CxR            [--columns-first] [--right-to-left]
-    --poster SIZE          --paper SIZE [--turn auto|never] [--margins M]
-                           [--overlap W] [--at X,Y] [--no-marks]
-  tpdf sanitise <file.pdf> --out FILE [--javascript] [--actions]
-                           [--embedded-files] [--metadata] [--all]
-  tpdf header-footer <file.pdf> --out FILE --font FILE --size N
-                           [--header-left TEXT] [--header-center TEXT]
-                           [--header-right TEXT] [--footer-left TEXT]
-                           [--footer-center TEXT] [--footer-right TEXT]
-                           [--margins M] [--color RRGGBB] [--date DATE]
-                           [--start N] [--page N | --pages RANGE]
-                           [--odd | --even] [--update | --remove]
-  tpdf bates <a.pdf> <b.pdf>... --out DIR --font FILE --size N
-                           [--prefix TEXT] [--suffix TEXT] [--digits N]
-                           [--from N] [the other flags of header-footer]
-  tpdf bates <a.pdf> <b.pdf>... --out DIR --remove [--page N | --pages RANGE]
-                           [--odd | --even]
-  tpdf watermark <file.pdf> --out FILE
-                           [--text TEXT --font FILE --size N [--color RRGGBB]
-                            | --stamp FILE [--stamp-page N]]
-                           [--scale X | --fit X | --cover] [--rotate DEGREES]
-                           [--at X,Y] [--offset X,Y] [--opacity X]
-                           [--over | --under | --annotation] [--layer NAME]
-                           [--when always|view|print] [--date DATE]
-                           [--page N | --pages RANGE] [--odd | --even]
-                           [--update | --remove]
-  tpdf clean    <file.pdf> --out FILE [--normalise] [--balance] [--colours]
-                           [--isolate] [the other flags of linearize]
-  tpdf linearize <file.pdf> --out FILE [--decompress]
-                           [--compress [--coding flate|brotli]
-                            [--effort fast|ratio|dense]] [--streams LIST]
-                           [--syntax plain|pretty|compact] [--ascii]
-                           [--keep-metadata]
-                           [--identifier revised|kept|regenerated]
-  tpdf repair   <file.pdf> --out FILE [--structure]
-  tpdf outline-text <file.pdf> --out FILE [--fonts PATH]
-                           [--metric-matching on|off]
-  tpdf recolour <file.pdf> --to gray|rgb|cmyk --out FILE
-                           [--remove-output-intents]
-  tpdf trim     <file.pdf> --area AREA --out FILE [--margin M] [--exclude]
-                           [--page N | --pages LIST] [--fonts PATH]
-                           [--metric-matching on|off]
-  tpdf trim     <file.pdf> --auto --out FILE [--margin M]
-                           [--page N | --pages LIST] [--fonts PATH]
-                           [--metric-matching on|off]
-  tpdf optimise <file.pdf> --preset screen|ebook|print|prepress --out FILE
-                           [--within P] [--drop-standard-14]
-  tpdf redact   <file.pdf> --out FILE [--area X0,Y0,X1,Y1]... [--areas FILE]
-                           [--search TEXT]... [--page N | --pages LIST]
-                           [--text remove|none]
-                           [--images remove|blank|unless-invisible|none]
-                           [--line-art covered|touched|none] [--no-marks]
-                           [--leave LIST] [--flatten [--dpi D] [--fonts PATH]
-                           [--metric-matching on|off]]
-  tpdf redact   <file.pdf> --out FILE --invisible-text [--page N | --pages LIST]
-                           [--area X0,Y0,X1,Y1]... [--areas FILE]
-                           [--search TEXT]... [--leave LIST]
-  tpdf redact   <file.pdf> --out FILE --mark [--area X0,Y0,X1,Y1]... [--areas FILE]
-                           [--search TEXT]... [--page N | --pages LIST]
-                           [--fill RRGGBB] [--overlay TEXT | --code CODE...]
-                           [--repeat]
-  tpdf redact   <file.pdf> --out FILE --apply [--page N | --pages LIST]
-                           [--text remove|none]
-                           [--images remove|blank|unless-invisible|none]
-                           [--line-art covered|touched|none] [--leave LIST]
-                           [--flatten [--dpi D] [--fonts PATH]
-                           [--metric-matching on|off]]
-  tpdf annots import <file.pdf> <data.fdf> --out FILE [--page-map LIST]
-                           [--replace] [--data-password PASSWORD]
-  tpdf annots remove <file.pdf> --out FILE [--page N | --pages LIST]
-                           [--number LIST] [--subtype LIST] [--all]
-  tpdf annots flatten <file.pdf> --out FILE [--page N | --pages LIST]
-                           [--usage USAGE] [--covering]
-  tpdf forms detect <flat.pdf> --out FILE [--page N | --pages LIST]
-  tpdf forms fill <form.pdf> --out FILE --field NAME=VALUE... [--calculate]
-  tpdf forms fill <form.pdf> --out FILE|DIR --data FILE [--calculate]
-                           [--data-password PASSWORD] [--pages-from DIR]
-                           [--join [--renaming numbered|named]
-                                   [--outline joined|per-document]]
-  tpdf forms reset <file.pdf> --out FILE [--field NAME... [--exclude]]
-                           [--calculate]
-  tpdf forms flatten <file.pdf> --out FILE [--page N | --pages LIST]
-                           [--usage USAGE] [--covering]
-  tpdf bake     <file.pdf> --out FILE [--page N | --pages LIST]
-                           [--usage USAGE] [--covering]
-  tpdf attachments add <file.pdf> --attach FILE --out FILE [--name NAME]
-                           [--mime TYPE] [--description TEXT] [--replace]
-  tpdf attachments remove <file.pdf> --out FILE [--name NAME] [--all]
-  tpdf layers add <file.pdf> --name NAME --out FILE
-                           [--hidden | --when always|view|print]
-                           [--page N | --pages LIST] [--number LIST]
-                           [--subtype LIST]
-  tpdf layers set <file.pdf> --out FILE [--show LAYERS]... [--hide LAYERS]...
-                           [--configuration N]
-  tpdf layers choose <file.pdf> --configuration N --out FILE
-  tpdf bookmarks set <file.pdf> --out FILE
-                           --bookmarks FILE | --headings [--levels N] | --remove
-  tpdf labels set <file.pdf> --out FILE --label PAGE=LABEL... | --remove
-  tpdf metadata set <file.pdf> --out FILE [--title TEXT] [--author TEXT]
-                           [--subject TEXT] [--keywords TEXT] [--creator TEXT]
-                           [--producer TEXT] [--created DATE] [--modified DATE]
-                           [--trapped true|false|unknown] [--language TAG]
-                           [--page-mode MODE] [--page-layout LAYOUT]
-                           [--marked true|false] [--user-properties true|false]
-                           [--suspects true|false] [--xmp FILE] [--clear LIST]
+"
+            }
+            Part::Making => "making (a page the size of one symbol, from the symbology's data):\n",
+        }
+    }
+}
 
-making (a page the size of one symbol, from the symbology's data):
-  tpdf barcode <symbology> <data>... --out FILE [--scale S] [--text SIZE]
-    intelligent-mail TRACKING [ROUTING]
-    australia-post   SORTING-CODE [--digits D | --characters C | --bars B]
-                                  [--format 11|59|62]
-    japan-post       POSTCODE [ADDRESS-NUMBER]
+/// What runs a verb: the function that does, by what it takes and hands back.
+#[derive(Clone, Copy)]
+enum Run {
+    /// Each file it is given by itself, opened on demand ([`run`]).
+    Each(EachFile),
+    /// The same, each file read whole ([`run_whole`]).
+    EachWhole(EachFile),
+    /// All that it is given at once; it prints what it has to say.
+    All(fn(&Options) -> Result<(), String>),
+    /// The same for one that writes a file: what it has to say is handed back, and
+    /// printed unless `--quiet` ([`writing::print`]).
+    Writes(fn(&Options) -> Result<Vec<String>, String>),
+    /// The same for one whose exit status says more than whether it failed.
+    Status(fn(&Options, &mut StdoutLock<'static>, &mut StderrLock<'static>) -> u8),
+    /// The words after it, which are not the files and flags of [`Options`]; what it
+    /// has to say is handed back and printed.
+    Words(fn(&[String]) -> Result<Vec<String>, String>),
+}
 
+/// What a verb does with one of the files it is given: the options, the file's path
+/// and the document it opened as.
+type EachFile = fn(&Options, &str, &Document) -> Result<(), String>;
+
+/// What `tpdf` does by one name.
+struct Verb {
+    /// What is typed after `tpdf`: one word, or the word of a family and then the
+    /// one that says what is done.
+    name: &'static str,
+    /// The row of the roadmap that owns it, whose capability it runs. A row leaves
+    /// the roadmap with its last step, and is named here all the same.
+    #[cfg_attr(not(test), allow(dead_code, reason = "the tests alone ask for it"))]
+    row: &'static str,
+    /// Its usage, under the part of the help it stands in: lines that begin with
+    /// `tpdf` and the name, each with the ones that go on with it, as far in as they
+    /// are under it.
+    usage: &'static [(Part, &'static str)],
+    /// What runs it.
+    run: Run,
+}
+
+/// The verbs of `tpdf`, each once. What is not here is no command: [`main`] runs
+/// what the entry it finds says and knows no verb itself, and the help is printed
+/// from the same entries ([`help`], [`help_of`]). `tests/verbs.rs` holds the binary
+/// to them.
+///
+/// **A verb is added** by its entry here, by what its flags mean in [`OPTIONS`] and
+/// by what there is to say of it in [`NOTES`]. The order is that of the help, one part
+/// after another, and that in which a family's words are told (`tpdf annots`). A part
+/// of the help has the verbs of a family together, at the place of the first of them
+/// that stands in it.
+const VERBS: &[Verb] = &[
+    Verb {
+        name: "info",
+        row: "SU-05",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf info    <file.pdf> [--password P]
+",
+        )],
+        run: Run::Each(info),
+    },
+    Verb {
+        name: "text",
+        row: "FT-19",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf text    <file.pdf> [--page N | --pages LIST] [--password P]
+                        [--json | --xml | --html | --order ORDER
+                         | --tables [--format FORMAT] | --regions | --math FORM]
+                        [--layout [--raw] [--pitch P] [--leading L] [--eol E]
+                         [--no-page-break] [--encoding LABEL] [--no-diagonal]
+                         [--region X0,Y0,X1,Y1]]
+",
+        )],
+        run: Run::Each(text),
+    },
+    Verb {
+        name: "render",
+        row: "FO-01",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf render  <file.pdf> --out DIR [--page N | --pages LIST] [--dpi D]
+                                  [--jobs N] [--no-annotations] [--overprint]
+                                  [--format FORMAT [--screening S]]
+",
+        )],
+        run: Run::Each(render),
+    },
+    Verb {
+        name: "fields",
+        row: "AN-22",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf fields  <file.pdf> [--password P]
+",
+        )],
+        run: Run::Each(fields),
+    },
+    Verb {
+        name: "fonts",
+        row: "SU-05",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf fonts   <file.pdf> [--out DIR] [--password P]
+",
+        )],
+        run: Run::Each(fonts),
+    },
+    Verb {
+        name: "images",
+        row: "FT-28",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf images  <file.pdf> [--out DIR [--files]] [--page N | --pages LIST]
+                        [--password P]
+",
+        )],
+        run: Run::Each(images::images),
+    },
+    Verb {
+        name: "outline",
+        row: "ED-17",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf outline <file.pdf> [--password P]
+",
+        )],
+        run: Run::Each(outline),
+    },
+    Verb {
+        name: "bookmarks get",
+        row: "ED-17",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf bookmarks get <file.pdf> [--json] [--headings [--levels N]]
+                        [--password P]
+",
+        )],
+        run: Run::All(settings::bookmarks),
+    },
+    Verb {
+        name: "labels get",
+        row: "ED-17",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf labels get <file.pdf>... [--password P]
+",
+        )],
+        run: Run::Each(settings::labels),
+    },
+    Verb {
+        name: "metadata get",
+        row: "ED-17",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf metadata get <file.pdf>... [--password P]
+tpdf metadata get <file.pdf> --xmp [--password P]
+",
+        )],
+        run: Run::All(settings::metadata),
+    },
+    Verb {
+        name: "annots list",
+        row: "AN-06",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf annots list <file.pdf>... [--page N | --pages LIST]
+                        [--number LIST] [--subtype LIST] [--password P]
+",
+        )],
+        run: Run::Each(annots::list),
+    },
+    Verb {
+        name: "annots export",
+        row: "AN-08",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf annots export <file.pdf> --out FILE [--page N | --pages LIST]
+                        [--number LIST] [--subtype LIST] [--since N]
+                        [--password P]
+",
+        )],
+        run: Run::Writes(annots::export),
+    },
+    Verb {
+        name: "attachments list",
+        row: "ED-39",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf attachments list <file.pdf>... [--name NAME | --page N | --pages LIST]
+                        [--number LIST] [--password P]
+",
+        )],
+        run: Run::Each(attachments::list),
+    },
+    Verb {
+        name: "forms list",
+        row: "AN-22",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf forms list <file.pdf>... [--password P]
+tpdf forms list <file.pdf> --csv | --json | --xml [--password P]
+",
+        )],
+        run: Run::All(forms::list),
+    },
+    Verb {
+        name: "layers list",
+        row: "ED-40",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf layers list <file.pdf>... [--configuration N] [--password P]
+",
+        )],
+        run: Run::Each(layers::list),
+    },
+    Verb {
+        name: "media list",
+        row: "AN-12",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf media list <file.pdf>... [--page N | --pages LIST]
+                        [--number LIST] [--password P]
+",
+        )],
+        run: Run::Each(media::list),
+    },
+    Verb {
+        name: "media extract",
+        row: "AN-12",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf media extract <file.pdf> --out DIR [--page N | --pages LIST]
+                        [--number LIST] [--password P]
+",
+        )],
+        run: Run::Writes(media::extract),
+    },
+    Verb {
+        name: "objects",
+        row: "SU-05",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf objects <file.pdf> [--object N [--stream [--raw]]] [--password P]
+",
+        )],
+        run: Run::EachWhole(objects),
+    },
+    Verb {
+        name: "revisions",
+        row: "ED-31",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf revisions <file.pdf>... [--diff M,N] [--password P]
+tpdf revisions <file.pdf> --extract N | --roll-back N --out FILE
+                        [--password P]
+",
+        )],
+        run: Run::All(revisions::revisions),
+    },
+    Verb {
+        name: "compare",
+        row: "ED-23",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf compare --text <old.pdf> <new.pdf> | <file.pdf> --revision N
+                        [--json | --mark old|new --out FILE] [--password P]
+tpdf compare --visual <old.pdf> <new.pdf> | <file.pdf> --revision N
+                        [--json] [--out DIR] [--dpi D] [--threshold N]
+                        [--gap G] [--align A]
+                        [--ignore [PAGE:]X0,Y0,X1,Y1]... [--objects]
+                        [--no-annotations] [--fonts PATH]
+                        [--metric-matching on|off] [--password P]
+",
+        )],
+        run: Run::Status(compare::run),
+    },
+    Verb {
+        name: "check",
+        row: "SU-04",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf check   <file.pdf>... [--strict] [--pdfa] [--pdfua] [--pdfx]
+",
+        )],
+        run: Run::All(check),
+    },
+    Verb {
+        name: "grep",
+        row: "FT-21",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf grep    <needle> <file.pdf>... [--case-sensitive] [--whole-word]
+                        [--ignore-diacritics] [--keep-lines] [--keep-paragraphs]
+                        [--keep-hyphens] [--sources LIST] [--password P]
+",
+        )],
+        run: Run::Status(grep::run),
+    },
+    Verb {
+        name: "probe",
+        row: "MS-13",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf probe   <file.pdf>... [--dpi D] [--fonts PATH] [--metric-matching on|off]
+                        [--stages [--stage-limit S]]
+",
+        )],
+        run: Run::All(probe),
+    },
+    Verb {
+        name: "help",
+        row: "SU-01",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf help    [<command>]
+",
+        )],
+        run: Run::Words(help_lines),
+    },
+    Verb {
+        name: "create",
+        row: "ED-51",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf create   <page.txt>... --out FILE
+",
+        )],
+        run: Run::Writes(writing::create),
+    },
+    Verb {
+        name: "merge",
+        row: "ED-13",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf merge    <a.pdf> <b.pdf>... --out FILE [--renaming numbered|named]
+                         [--outline joined|per-document]
+",
+        )],
+        run: Run::Writes(writing::merge),
+    },
+    Verb {
+        name: "convert",
+        row: "FO-17",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf convert  <file> --out FILE [--page-size W,H] [--font-size S]
+                         [--insert FILE [--before N] [--renaming numbered|named]
+                          [--outline joined|per-document]]
+",
+        )],
+        run: Run::Writes(writing::convert),
+    },
+    Verb {
+        name: "split",
+        row: "ED-12",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf split    <file.pdf> --out DIR [--pages LIST | --by count --each N
+                         | --by outline | --by size --limit SIZE | --by blank]
+",
+        )],
+        run: Run::Writes(writing::split),
+    },
+    Verb {
+        name: "collate",
+        row: "ED-11",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf collate  <scan.pdf> --out FILE [--backs reversed|forward]
+tpdf collate  <fronts.pdf> <backs.pdf> --out FILE [--backs reversed|forward]
+",
+        )],
+        run: Run::Writes(writing::collate),
+    },
+    Verb {
+        name: "rotate",
+        row: "ED-09",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf rotate   <file.pdf> --by DEGREES --out FILE [--page N | --pages LIST]
+",
+        )],
+        run: Run::Writes(writing::rotate),
+    },
+    Verb {
+        name: "encrypt",
+        row: "SE-01",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf encrypt  <file.pdf> --out FILE [--user-password U] [--owner-password O]
+                         [--permissions P] [--entropy FILE] [--password P]
+",
+        )],
+        run: Run::Writes(writing::encrypt),
+    },
+    Verb {
+        name: "decrypt",
+        row: "SE-06",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf decrypt  <file.pdf> --out FILE [--password P]
+",
+        )],
+        run: Run::Writes(writing::decrypt),
+    },
+    Verb {
+        name: "attach",
+        row: "ED-39",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf attach   <file.pdf> --attach FILE --out FILE [--name NAME]
+                         [--mime TYPE] [--description TEXT]
+",
+        )],
+        run: Run::Writes(writing::attach),
+    },
+    Verb {
+        name: "stamp",
+        row: "ED-10",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf stamp    <file.pdf> --stamp FILE --out FILE [--stamp-page N] [--under]
+                         [--page N | --pages LIST]
+",
+        )],
+        run: Run::Writes(writing::stamp),
+    },
+    Verb {
+        name: "overlay",
+        row: "ED-10",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf overlay  <file.pdf> --stamp FILE --out FILE [--stamp-pages LIST]
+                         [--repeat LIST] [--page N | --pages LIST]
+                         [--over | --under] [--scale X | --fit X | --cover]
+                         [--at X,Y] [--offset X,Y] [--layer NAME]
+",
+        )],
+        run: Run::Writes(writing::overlay),
+    },
+    Verb {
+        name: "impose",
+        row: "ED-08",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf impose   <file.pdf> --out FILE [--page N | --pages LIST]
+                         with one of these, and the flags that are its own:
+  --n-up N               --paper SIZE [--turn auto|never] [--margins M]
+                         [--gap X,Y] [--columns-first] [--right-to-left]
+                         [--border W] [--scale X | --fit X | --cover]
+                         [--at X,Y]
+  --grid CxR             [--paper SIZE] [the other flags of --n-up]
+  --booklet              [--paper SIZE] [--margins M] [--gap G]
+                         [--right-to-left] [--border W]
+                         [--scale X | --fit X | --cover]
+  --tiles CxR            [--columns-first] [--right-to-left]
+  --poster SIZE          --paper SIZE [--turn auto|never] [--margins M]
+                         [--overlap W] [--at X,Y] [--no-marks]
+",
+        )],
+        run: Run::Writes(writing::impose),
+    },
+    Verb {
+        name: "sanitise",
+        row: "SE-13",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf sanitise <file.pdf> --out FILE [--javascript] [--actions]
+                         [--embedded-files] [--metadata] [--all]
+",
+        )],
+        run: Run::Writes(writing::sanitise),
+    },
+    Verb {
+        name: "header-footer",
+        row: "ED-15",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf header-footer <file.pdf> --out FILE --font FILE --size N
+                         [--header-left TEXT] [--header-center TEXT]
+                         [--header-right TEXT] [--footer-left TEXT]
+                         [--footer-center TEXT] [--footer-right TEXT]
+                         [--margins M] [--color RRGGBB] [--date DATE]
+                         [--start N] [--page N | --pages RANGE]
+                         [--odd | --even] [--update | --remove]
+",
+        )],
+        run: Run::Writes(writing::header_footer),
+    },
+    Verb {
+        name: "bates",
+        row: "ED-14",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf bates <a.pdf> <b.pdf>... --out DIR --font FILE --size N
+                         [--prefix TEXT] [--suffix TEXT] [--digits N]
+                         [--from N] [the other flags of header-footer]
+tpdf bates <a.pdf> <b.pdf>... --out DIR --remove [--page N | --pages RANGE]
+                         [--odd | --even]
+",
+        )],
+        run: Run::Writes(writing::bates),
+    },
+    Verb {
+        name: "watermark",
+        row: "ED-16",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf watermark <file.pdf> --out FILE
+                         [--text TEXT --font FILE --size N [--color RRGGBB]
+                          | --stamp FILE [--stamp-page N]]
+                         [--scale X | --fit X | --cover] [--rotate DEGREES]
+                         [--at X,Y] [--offset X,Y] [--opacity X]
+                         [--over | --under | --annotation] [--layer NAME]
+                         [--when always|view|print] [--date DATE]
+                         [--page N | --pages RANGE] [--odd | --even]
+                         [--update | --remove]
+",
+        )],
+        run: Run::Writes(writing::watermark),
+    },
+    Verb {
+        name: "clean",
+        row: "ED-37",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf clean    <file.pdf> --out FILE [--normalise] [--balance] [--colours]
+                         [--isolate] [the other flags of linearize]
+",
+        )],
+        run: Run::Writes(writing::clean),
+    },
+    Verb {
+        name: "linearize",
+        row: "ED-37",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf linearize <file.pdf> --out FILE [--decompress]
+                         [--compress [--coding flate|brotli]
+                          [--effort fast|ratio|dense]] [--streams LIST]
+                         [--syntax plain|pretty|compact] [--ascii]
+                         [--keep-metadata]
+                         [--identifier revised|kept|regenerated]
+",
+        )],
+        run: Run::Writes(writing::linearize),
+    },
+    Verb {
+        name: "repair",
+        row: "ED-32",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf repair   <file.pdf> --out FILE [--structure]
+",
+        )],
+        run: Run::Writes(writing::repair),
+    },
+    Verb {
+        name: "outline-text",
+        row: "ED-05",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf outline-text <file.pdf> --out FILE [--fonts PATH]
+                         [--metric-matching on|off]
+",
+        )],
+        run: Run::Writes(writing::outline_text),
+    },
+    Verb {
+        name: "recolour",
+        row: "ED-06a",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf recolour <file.pdf> --to gray|rgb|cmyk --out FILE
+                         [--remove-output-intents]
+",
+        )],
+        run: Run::Writes(writing::recolour),
+    },
+    Verb {
+        name: "trim",
+        row: "ED-07",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf trim     <file.pdf> --area AREA --out FILE [--margin M] [--exclude]
+                         [--page N | --pages LIST] [--fonts PATH]
+                         [--metric-matching on|off]
+tpdf trim     <file.pdf> --auto --out FILE [--margin M]
+                         [--page N | --pages LIST] [--fonts PATH]
+                         [--metric-matching on|off]
+",
+        )],
+        run: Run::Writes(writing::trim),
+    },
+    Verb {
+        name: "optimise",
+        row: "ED-24",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf optimise <file.pdf> --preset screen|ebook|print|prepress --out FILE
+                         [--within P] [--drop-standard-14]
+",
+        )],
+        run: Run::Writes(writing::optimise),
+    },
+    Verb {
+        name: "redact",
+        row: "ED-36d",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf redact   <file.pdf> --out FILE [--area X0,Y0,X1,Y1]... [--areas FILE]
+                         [--search TEXT]... [--page N | --pages LIST]
+                         [--text remove|none]
+                         [--images remove|blank|unless-invisible|none]
+                         [--line-art covered|touched|none] [--no-marks]
+                         [--leave LIST] [--flatten [--dpi D] [--fonts PATH]
+                         [--metric-matching on|off]]
+tpdf redact   <file.pdf> --out FILE --invisible-text [--page N | --pages LIST]
+                         [--area X0,Y0,X1,Y1]... [--areas FILE]
+                         [--search TEXT]... [--leave LIST]
+tpdf redact   <file.pdf> --out FILE --mark [--area X0,Y0,X1,Y1]... [--areas FILE]
+                         [--search TEXT]... [--page N | --pages LIST]
+                         [--fill RRGGBB] [--overlay TEXT | --code CODE...]
+                         [--repeat]
+tpdf redact   <file.pdf> --out FILE --apply [--page N | --pages LIST]
+                         [--text remove|none]
+                         [--images remove|blank|unless-invisible|none]
+                         [--line-art covered|touched|none] [--leave LIST]
+                         [--flatten [--dpi D] [--fonts PATH]
+                         [--metric-matching on|off]]
+",
+        )],
+        run: Run::Writes(redact::redact),
+    },
+    Verb {
+        name: "annots import",
+        row: "AN-08",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf annots import <file.pdf> <data.fdf> --out FILE [--page-map LIST]
+                         [--replace] [--data-password PASSWORD]
+",
+        )],
+        run: Run::Writes(annots::import),
+    },
+    Verb {
+        name: "annots remove",
+        row: "AN-06",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf annots remove <file.pdf> --out FILE [--page N | --pages LIST]
+                         [--number LIST] [--subtype LIST] [--all]
+",
+        )],
+        run: Run::Writes(annots::remove),
+    },
+    Verb {
+        name: "annots flatten",
+        row: "AN-13",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf annots flatten <file.pdf> --out FILE [--page N | --pages LIST]
+                         [--usage USAGE] [--covering]
+",
+        )],
+        run: Run::Writes(flatten::annotations),
+    },
+    Verb {
+        name: "forms detect",
+        row: "AN-25",
+        usage: &[
+            (
+                Part::Reading,
+                "\
+tpdf forms detect <flat.pdf>... [--page N | --pages LIST] [--password P]
+",
+            ),
+            (
+                Part::Writing,
+                "\
+tpdf forms detect <flat.pdf> --out FILE [--page N | --pages LIST]
+",
+            ),
+        ],
+        run: Run::All(forms::detect),
+    },
+    Verb {
+        name: "forms export",
+        row: "AN-22",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf forms export <copy.pdf>... [--json] [--password P]
+",
+        )],
+        run: Run::All(forms::export),
+    },
+    Verb {
+        name: "forms fill",
+        row: "AN-21",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf forms fill <form.pdf> --out FILE --field NAME=VALUE... [--calculate]
+tpdf forms fill <form.pdf> --out FILE|DIR --data FILE [--calculate]
+                         [--data-password PASSWORD] [--pages-from DIR]
+                         [--join [--renaming numbered|named]
+                                 [--outline joined|per-document]]
+",
+        )],
+        run: Run::Writes(forms::fill),
+    },
+    Verb {
+        name: "forms reset",
+        row: "AN-21",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf forms reset <file.pdf> --out FILE [--field NAME... [--exclude]]
+                         [--calculate]
+",
+        )],
+        run: Run::Writes(forms::reset),
+    },
+    Verb {
+        name: "forms flatten",
+        row: "AN-13",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf forms flatten <file.pdf> --out FILE [--page N | --pages LIST]
+                         [--usage USAGE] [--covering]
+",
+        )],
+        run: Run::Writes(flatten::forms),
+    },
+    Verb {
+        name: "bake",
+        row: "AN-13",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf bake     <file.pdf> --out FILE [--page N | --pages LIST]
+                         [--usage USAGE] [--covering]
+",
+        )],
+        run: Run::Writes(flatten::bake),
+    },
+    Verb {
+        name: "attachments add",
+        row: "ED-39",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf attachments add <file.pdf> --attach FILE --out FILE [--name NAME]
+                         [--mime TYPE] [--description TEXT] [--replace]
+",
+        )],
+        run: Run::Writes(attachments::add),
+    },
+    Verb {
+        name: "attachments remove",
+        row: "ED-39",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf attachments remove <file.pdf> --out FILE [--name NAME] [--all]
+",
+        )],
+        run: Run::Writes(attachments::remove),
+    },
+    Verb {
+        name: "attachments extract",
+        row: "ED-39",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf attachments extract <file.pdf> --out DIR [--folders]
+                        [--name NAME | --page N | --pages LIST]
+                        [--number LIST] [--password P]
+",
+        )],
+        run: Run::Writes(attachments::extract),
+    },
+    Verb {
+        name: "layers add",
+        row: "ED-40",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf layers add <file.pdf> --name NAME --out FILE
+                         [--hidden | --when always|view|print]
+                         [--page N | --pages LIST] [--number LIST]
+                         [--subtype LIST]
+",
+        )],
+        run: Run::Writes(layers::add),
+    },
+    Verb {
+        name: "layers set",
+        row: "ED-40",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf layers set <file.pdf> --out FILE [--show LAYERS]... [--hide LAYERS]...
+                         [--configuration N]
+",
+        )],
+        run: Run::Writes(layers::set),
+    },
+    Verb {
+        name: "layers choose",
+        row: "ED-40",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf layers choose <file.pdf> --configuration N --out FILE
+",
+        )],
+        run: Run::Writes(layers::choose),
+    },
+    Verb {
+        name: "bookmarks set",
+        row: "ED-17",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf bookmarks set <file.pdf> --out FILE
+                         --bookmarks FILE | --headings [--levels N] | --remove
+",
+        )],
+        run: Run::Writes(settings::set_bookmarks),
+    },
+    Verb {
+        name: "labels set",
+        row: "ED-17",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf labels set <file.pdf> --out FILE --label PAGE=LABEL... | --remove
+",
+        )],
+        run: Run::Writes(settings::set_labels),
+    },
+    Verb {
+        name: "metadata set",
+        row: "ED-17",
+        usage: &[(
+            Part::Writing,
+            "\
+tpdf metadata set <file.pdf> --out FILE [--title TEXT] [--author TEXT]
+                         [--subject TEXT] [--keywords TEXT] [--creator TEXT]
+                         [--producer TEXT] [--created DATE] [--modified DATE]
+                         [--trapped true|false|unknown] [--language TAG]
+                         [--page-mode MODE] [--page-layout LAYOUT]
+                         [--marked true|false] [--user-properties true|false]
+                         [--suspects true|false] [--xmp FILE] [--clear LIST]
+",
+        )],
+        run: Run::Writes(settings::set_metadata),
+    },
+    Verb {
+        name: "barcode",
+        row: "ED-49",
+        usage: &[(
+            Part::Making,
+            "\
+tpdf barcode <symbology> <data>... --out FILE [--scale S] [--text SIZE]
+  intelligent-mail TRACKING [ROUTING]
+  australia-post   SORTING-CODE [--digits D | --characters C | --bars B]
+                                [--format 11|59|62]
+  japan-post       POSTCODE [ADDRESS-NUMBER]
+",
+        )],
+        run: Run::Words(barcode::run),
+    },
+];
+
+/// What the flags mean, by the verbs that take them.
+const OPTIONS: &str = "\
 options:
   --page N     one page, 1-based; the default is every page
   --pages LIST pages and ranges, 1-based: `1-3,5`, acted on in that order.
@@ -915,11 +1669,38 @@ barcode options:
                with australia-post, the format control code (default the
                shortest format that holds the customer information)
   --           what follows is data, whatever it starts with
+";
 
+/// A part of what the help says after the flags.
+struct Note {
+    /// The verbs it is about, which `tpdf help <command>` prints it for; none where it
+    /// is about every verb, or every one that writes.
+    of: &'static [&'static str],
+    /// Its lines.
+    text: &'static str,
+}
+
+/// What there is to say of the verbs beyond their usage and their flags, in the
+/// help's order.
+const NOTES: &[Note] = &[
+    Note {
+        of: &["help"],
+        text: "\
+`help` prints all of this, and with the name of a command what is said here of that
+one: `help check`, `help forms fill`, or `help forms` for every one of its commands.
+",
+    },
+    Note {
+        of: &[],
+        text: "\
 Passwords are taken on the command line, where another user of the machine
 can read a running process's arguments and a shell may keep them in its
 history. There is no file, environment or prompt alternative yet.
-
+",
+    },
+    Note {
+        of: &["render"],
+        text: "\
 `--jobs` is the one flag that is meant to change nothing but the clock. The
 pages of one document are independent — each writes its own file — so
 `render` walks them on the engine's own pool, `Document::walk_pages` with
@@ -928,11 +1709,19 @@ which writes its page before it takes the next, so at most `--jobs` bitmaps
 are in flight, and its lines are handed back in page order and printed after
 the walk, so `--jobs 8` and `--jobs 1` write the same bytes to the same files
 and to stdout. The default is 1.
-
+",
+    },
+    Note {
+        of: &["check"],
+        text: "\
 `check` opens each file and reports its warnings, exiting non-zero if any
 file failed to open at all. It never renders, so it is the fast pass over a
 corpus.
-
+",
+    },
+    Note {
+        of: &["grep"],
+        text: "\
 `grep` searches each file for the needle, its first argument: the page text
 joined across lines, blocks and pages, then the annotations, the form fields'
 values, the outline, the attachments' names and descriptions and the PDFs
@@ -944,7 +1733,11 @@ a hit is inside. A file that does not open, or that its password does not
 open, is named on standard error, and so is each attachment it did not read.
 It exits 0 when it found a hit and read everything, 1 when it found none and
 read everything, and 2 when anything could not be read.
-
+",
+    },
+    Note {
+        of: &["annots list", "annots remove"],
+        text: "\
 `annots list` prints a line for each annotation of the pages asked for: its
 number on its page, its subtype, its object, its rectangle, its flags, the
 annotation it answers and the pop-up window it has, who made it, what it is
@@ -955,7 +1748,11 @@ comment, the subordinates of a group's first and each one's pop-up window.
 What only they referred to is not written either. A form's widget is its
 field's and stays: asked for by its number or its subtype it is refused, and
 otherwise left and counted.
-
+",
+    },
+    Note {
+        of: &["annots export", "annots import"],
+        text: "\
 `annots export` writes the annotations of a file, or those its flags name, as an
 FDF file, each with all it has: its look, its window, the file it attaches. `annots
 import` puts those of such a file into another copy of the document, each on its
@@ -967,7 +1764,11 @@ annotations since a revision. That one is gone it cannot say, so this is printed
 with the `annots remove` that takes it out of an older copy; after that `annots
 import --replace` makes the rest what they are now. The data of an encrypted file
 is not encrypted.
-
+",
+    },
+    Note {
+        of: &["annots flatten", "forms flatten", "bake"],
+        text: "\
 `annots flatten` writes the file with its annotations made a part of what its
 pages draw, so that nobody can move one, hide one or open one any more; `forms
 flatten` does so with the widgets of its form, whose fields are then gone, and
@@ -976,7 +1777,11 @@ cannot be made a part of them so stays, and is named with why, by the number
 it has in the file that is written: a link, the widget of a signature, an
 annotation that nobody sees, one that has no appearance, and one that lies
 over an annotation that stays.
-
+",
+    },
+    Note {
+        of: &["layers list", "layers add", "layers set", "layers choose"],
+        text: "\
 `layers list` prints a line for each layer of a file: its number, its name, its
 object, whether it is hidden as the file is opened, whether the file keeps its
 readers from turning it, and whether it is unlisted, in no list that a reader is
@@ -990,14 +1795,22 @@ Of a collection of layers of which one at most is shown at a time, showing one
 hides the others, which are printed too. `layers choose` writes it to open in
 another configuration, whose place the one it opened in takes. What a layer hides
 is still in the file.
-
+",
+    },
+    Note {
+        of: &["check"],
+        text: "\
 `--strict` adds the validator of ruling 13: the file is read again with the
 leniency ladder off and held to the structures a tolerant read never consults
 -- the cross-reference sections as the bytes spell them, stream extents
 against `endstream`, the trailer against Table 15. Any defect exits non-zero,
 because the question `--strict` asks is not whether it opened but whether it
 is right.
-
+",
+    },
+    Note {
+        of: &["check"],
+        text: "\
 `--pdfa` asks a different question again: not whether the file is a valid
 PDF but whether it is a valid *archival* one. A file can be one and not the
 other in both directions, which is why this is a separate flag rather than a
@@ -1006,56 +1819,92 @@ with its clause, and which rule groups ran -- the last of those because this
 build does not implement all of ISO 19005, and \"no findings\" from a partial
 sweep is not \"it conforms\". A file claiming no flavour is reported and is not
 a failure: most PDFs are not PDF/A and are not pretending to be.
-
+",
+    },
+    Note {
+        of: &["check"],
+        text: "\
 `--pdfua` asks the accessibility question of ISO 14289 the same way, with
 one line more: most of that standard is a judgement about meaning no reader
 can make, so each file also prints how many clauses this build abstained on,
 staged and undecidable, beside the groups that ran. A file claiming no part
 is reported, numbered as part 1 numbers it, and is not a failure.
-
+",
+    },
+    Note {
+        of: &["check"],
+        text: "\
 `--pdfx` asks the print-exchange question of ISO 15930. Rules run under
 PDF/X-1a:2003 and PDF/X-3:2003 only, transcribed from the CGATS application
 notes because the standard's own text is not in hand; any other level a file
 claims is named and not checked, and the line beside the findings counts the
 clauses abstained on, staged and unread. A file claiming no level is reported
 and is not a failure.
-
+",
+    },
+    Note {
+        of: &["probe"],
+        text: "\
 `probe` is the one the corpus runner spawns, one child process per file. It
 opens the file, renders every page, rewrites it and validates the rewrite, and
 writes a line-oriented record of what happened to stdout, ending in `done`. That last line is the whole point: a
 child that panicked, aborted or was killed for hanging leaves a record with no
 `done` in it, so the runner can tell a file that failed from a file that never
 finished, which a summary line printed at the end could not.
-
+",
+    },
+    Note {
+        of: &["probe"],
+        text: "\
 Two of its lines are times, in microseconds by its own clock: `time open`,
 opening the document and counting its pages, with the read left out; and
 `time page N` after each page, that page's render alone. The rewrite, its
 validation and the metamorphic renders are outside both; `ms` spans them all.
-
+",
+    },
+    Note {
+        of: &["probe"],
+        text: "\
 It exits 0 whenever it finished, including for a file that would not open — a
 file that fails to open is a result to be counted, not an error in the tool,
 and an exit code that conflated them would make every unopenable file look
 like a crashed run.
-
+",
+    },
+    Note {
+        of: &["fonts"],
+        text: "\
 `fonts` lists every font the pages of a document can reach — once each,
 whatever number of pages and resource names arrive at it — with its family,
 its subset tag, whether the file carries its program, and the names it
 answered to. `--out DIR` additionally writes each embedded program to that
 directory, which is the only thing here that pays for a font program: the
 listing itself reads names and never a stream.
-
+",
+    },
+    Note {
+        of: &["fonts"],
+        text: "\
 Do not confuse it with the `--fonts` flag above. `fonts` *reads* the faces a
 document carries; `--fonts` *supplies* faces to `render`, `probe`,
 `outline-text` and `trim` for a document that carries none, which is the
 opposite direction.
-
+",
+    },
+    Note {
+        of: &["objects"],
+        text: "\
 `objects` is the view underneath every other command: what the engine
 actually parsed, object by object. It is what a corpus failure gets looked
 at with, which is why it prints the cross-reference kind alongside each
 object — an object the table says lives in an object stream and an object
 found by the repair scanner read the same afterwards, and the difference
 is usually the bug.
-
+",
+    },
+    Note {
+        of: &["revisions"],
+        text: "\
 `revisions` lists the revisions a file holds, numbered from 1, each with the
 length it left the file at. An incremental save appends what it changed, so
 the file still begins with all it was before. `--diff M,N` lists the objects
@@ -1067,7 +1916,11 @@ undone, which are the same bytes where they open as a document, and refused
 where they do not. Neither makes a new document, as the writing commands do:
 a signature over all of that revision is again one over all of the file, and
 an encrypted file stays as encrypted as it was.
-
+",
+    },
+    Note {
+        of: &["compare"],
+        text: "\
 `compare --text` says what changed in the text from one file to the other, or
 with `--revision N` from revision N of one file to the file as it is. A change
 is a line that says where it is and what, `page 2, now page 3: replaced`, then
@@ -1082,7 +1935,11 @@ it, so a signature over it covers what it covered and an encrypted one stays
 encrypted. `--password` opens whichever of the two is encrypted. It exits 0
 when nothing differs, 1 when something does, and 2 when the two were not
 compared or the marked file was not written; `--quiet` leaves only that.
-
+",
+    },
+    Note {
+        of: &["images"],
+        text: "\
 `images` lists every image each page draws — once however often it is drawn,
 with how many times — and its geometry, depth, component count, the codec
 that produced its samples and the colour space they are in. Where any of its
@@ -1102,7 +1959,11 @@ A separation's tint transform is not written; the engine does not hand it
 over. Nothing is converted to a picture format, because that would mean
 evaluating the colour space; the listing and those files are what reading
 the bytes needs instead.
-
+",
+    },
+    Note {
+        of: &["images"],
+        text: "\
 `--out DIR --files` writes each image instead as the file the engine hands
 back, `<stem>-pNNNN-NNN.<extension>`: a coded image's own bytes as a JPEG
 (`.jpg`), a JPEG 2000 file (`.jp2`, `.jpf`, `.j2c`), a fax wrapped in a TIFF
@@ -1112,7 +1973,11 @@ PNG cannot hold as it stands has no file. Under each image's line it gives each
 placement's resolution, `placement N: X × Y samples per inch`, what the file
 does not carry of the image's dictionary, `not carried: <what>`, and an image
 the engine hands back no file for, `no file: <why>`.
-
+",
+    },
+    Note {
+        of: &[],
+        text: "\
 The writing commands each make the editor calls their name says and save
 through the library's own save door, so each takes `--font-policy`, and each
 subsets the embedded fonts by default as the library does: a program cut down
@@ -1124,19 +1989,31 @@ on the same door, off unless one is given: a coding per kind of image and a
 resolution, each image recoded or named with why it was left as stored. JPEG
 codes with the tables `--jpeg-preset` or `--jpeg-tables` names, because the
 library takes the caller's and this tool chooses none.
-
+",
+    },
+    Note {
+        of: &[],
+        text: "\
 Every one of them writes the whole file afresh, never an update appended to
 the old bytes: an update keeps the original as its prefix, so the pages a
 split left out or the scripts a sanitise removed would still be in the file.
 A signature over the original bytes does not cover the new ones.
-
+",
+    },
+    Note {
+        of: &[],
+        text: "\
 A writing command refuses a flag it would ignore rather than writing the file
 without it — `--fonts` but with `outline-text`, `trim` and `redact --flatten`
 (faces to draw with; the font policy is `--font-policy`), another command's
 flags, or `--password` on an input that is not encrypted — and refuses a page
 `--pages` names twice, which `rotate` would turn twice and `stamp` stamp twice.
 `split` pieces may overlap; the same piece twice is refused.
-
+",
+    },
+    Note {
+        of: &["create"],
+        text: "\
 `create` makes a document of the text of its pages: the operators of their
 content as they are typed, and in comments that begin with %@ what a page has
 beside them. %@page begins one, %@media X0 Y0 X1 Y1 is its media box, %@rotate
@@ -1145,7 +2022,11 @@ DEGREES turns it, and %@font /F /Helvetica, %@font /F (face.ttf), %@cjk /F
 docs/features/creation.md has all of it, under Pages from text. A file is
 looked for beside the text that names it. The pages of one text follow those of
 the one before, and a slip in any is reported by its line, with nothing written.
-
+",
+    },
+    Note {
+        of: &["merge", "convert", "split"],
+        text: "\
 `merge` appends the pages of each later file to the first one's and joins what
 the files have beside their pages: outlines, forms, named destinations,
 attachments, scripts, tags, page labels, layers, output intents. A link leads
@@ -1164,14 +2045,29 @@ links leading where they led, and joins the two as `merge` does.
 one per part of the document. A piece keeps of the outline, the named
 destinations, the links, the fields and the structure what is about its own
 pages, so that it names no other and none stays in the file.
-
+",
+    },
+    Note {
+        of: &[
+            "bookmarks get",
+            "bookmarks set",
+            "labels get",
+            "labels set",
+            "metadata get",
+            "metadata set",
+        ],
+        text: "\
 `bookmarks`, `labels` and `metadata` are what a file says of the whole of it: `get`
 prints it, and `set` writes a file that says it as it is given. What `bookmarks get`
 prints is a file for `--bookmarks`, to be changed by hand between the two, and what
 the outline says beside it, such as a script that an entry runs, is named on standard
 error. The title, the author and the rest are in a file twice where it has a packet of
 XMP, and `metadata set` changes the one it is given and says that the other may differ.
-
+",
+    },
+    Note {
+        of: &["forms list", "forms export"],
+        text: "\
 `forms list` prints a line for each field of a form: its name, its type, its flags,
 what it has and what a reset leaves it with, and under it what there is to choose.
 With one of `--csv`, `--json` and `--xml` it prints them for a program, of one form,
@@ -1180,19 +2076,31 @@ fields of copies of a form have as one table: a row for each file, in the order 
 are given, and a column for each field, as comma-separated values or with `--json`.
 `forms fill --data` takes the table back. A file that cannot be read, or has no
 fields, is named, and no table is printed that is short of it.
-
+",
+    },
+    Note {
+        of: &["forms detect"],
+        text: "\
 `forms detect` looks for what the pages of a form without fields leave to be filled
 in by hand: boxes, lines to write on, combs of a cell for each character and squares
 to tick. It prints a line for each, with the name a field there would have, what it
 is, where it is, and the text beside it that says what it is for. With `--out` it
 writes the form with a field made of each. No file says that a rectangle is there to
 be written in, so that is told from what is drawn: see what it prints first.
-
+",
+    },
+    Note {
+        of: &["media list", "media extract"],
+        text: "\
 `media list` prints a line for each file and each sound that a document has to be
 played, by the annotation or the name it is played by, and `media extract` writes those
 that the document carries into a directory: the files as they were put into it, and the
 sounds as WAVE files. Nothing is played, and nothing is fetched that is elsewhere.
-
+",
+    },
+    Note {
+        of: &["forms fill", "forms reset"],
+        text: "\
 `forms fill` writes a form with its fields filled in and drawn so. Of a table each
 row is a file, `<stem>-NNNN.pdf` by its number, in the directory that `--out` is, or
 with `--join` a copy among the others in one document. Where a row has nothing for a
@@ -1203,12 +2111,20 @@ it, with the pages that it has made of those of the form that have a name; and w
 form has no place for is listed, as is what the file says to whoever has sent the form.
 `forms reset` gives the fields the values they began with in the form, and none to those
 that began without.
-
+",
+    },
+    Note {
+        of: &["clean"],
+        text: "\
 `clean` changes nothing that is drawn or read: it writes the content of every
 page, and of every stream the pages name, plainly, with every `q` given its
 `Q`, without the colours nothing is painted in, and with what a page's content
 leaves set or open closed at its end. It prints how much of each it did.
-
+",
+    },
+    Note {
+        of: &["repair"],
+        text: "\
 `repair` makes a file that is read as it is written of one that is not. Every
 object is read, and where any of it, or of the tables that say where it is, had
 to be repaired to be read, the tables are left aside, each object is taken from
@@ -1217,19 +2133,31 @@ damaged file too; what it does not find out is what is wrong with what it had no
 need to read. Of a file with nothing wrong the tables are kept. `--structure`
 holds its structure tree to what a structure tree is, too, and lists what was
 wrong with that by the element it was wrong with.
-
+",
+    },
+    Note {
+        of: &["linearize"],
+        text: "\
 `linearize` lays a file out for its first page to arrive first, the web's fast
 view: a reader that is sent the file piece by piece shows that page before it has
 the rest. It changes nothing that is in the file, and takes the flags that say how
 it is written, as `clean` does.
-
+",
+    },
+    Note {
+        of: &["outline-text"],
+        text: "\
 `outline-text` draws the text of every page, and of all that the pages draw, as
 the outlines of its glyphs: the file shows the same, reads as no text and holds
 no font but those its form fields are filled in with. Text whose font the file
 does not carry is drawn in the faces `--fonts` names, as `render` draws it. Text
 it cannot draw so stays text, and each page or stream that keeps some is printed
 with the reason.
-
+",
+    },
+    Note {
+        of: &["recolour"],
+        text: "\
 `recolour` states the colours of every page, and of all that the pages draw, in
 one device space: those that operators set, those of images and those of
 shadings. Each is the colour it is drawn in, by the relations of the device
@@ -1237,21 +2165,33 @@ spaces and no profile, and in gray the one that is as light. A spot colour stays
 on its plate, and what stands for it where there is none is converted. It prints
 how much it converted, how far the furthest of a shading's colours or a spot's
 is off, where any is, and each object that keeps its colours with the reason.
-
+",
+    },
+    Note {
+        of: &["trim"],
+        text: "\
 `trim` takes out of each page what is not in the part of it that `--area` keeps,
 or what is in it with `--exclude`, and puts what crosses the edge of that under a
 clip: the page draws there what it drew. What crosses it is still in the file
 whole, so `trim` is not a redaction. With `--auto` the page's crop box is set to
 what the page draws. It prints how much was taken out, or each page's box, and
 what stays that it could not judge with the reason.
-
+",
+    },
+    Note {
+        of: &["optimise"],
+        text: "\
 `optimise` writes the file smaller by the library's preset of the name `--preset`
 gives, which loses nothing but resolution: content in fewer bytes, images deflated
 and brought down, the subsets of one face made one program, programs cut to the
 glyphs drawn, identical streams written once and what nothing reaches left out.
 `--font-policy` and the image flags stand in the place of what the preset says of
 the same thing. It prints how large the file was and is, and what each pass did.
-
+",
+    },
+    Note {
+        of: &["redact"],
+        text: "\
 `redact` takes what stands under rectangles of the pages out of the file, and not
 only out of sight: the text, the images and the paths, in the page's own content and
 in what it draws, and it draws a black mark over each rectangle. An image that one
@@ -1269,19 +2209,31 @@ nothing and puts a mark over each place, which `annots list` lists and `annots r
 takes off; `--apply` then does what the marks of a file ask for. With `--flatten`
 each page that it redacts is one image in the end, drawn as `render` draws it: no text
 can be found on it or copied from it any more. What could not be drawn is named.
-
+",
+    },
+    Note {
+        of: &["collate"],
+        text: "\
 `collate` puts the two sides of a stack of sheets together that a scanner read
 one side at a time: every front, and after them every back, in one file, or the
 fronts in one file and the backs in another. There may be one back fewer than
 there are fronts, the last sheet's; any other difference is refused, since a
 page was fed twice or not at all.
-
+",
+    },
+    Note {
+        of: &["impose"],
+        text: "\
 `impose` puts the pages of a file on sheets of paper, and what it writes is a new
 file, with the title and the colours of the old one and without its outline, its
 form and its links: a page on a sheet is a picture of itself. `--pages` has them in
 its order, and one that it names twice is there twice. A booklet is printed on both
 sides, turned at the short edge.
-
+",
+    },
+    Note {
+        of: &["overlay", "stamp"],
+        text: "\
 `overlay` lays pages on pages: the first page of the `--stamp` file on the first
 of the file, the second on the second and so on until either ends, or as
 `--stamp-pages`, `--repeat` and `--pages` have it. `--repeat 1` puts a letter on
@@ -1289,7 +2241,11 @@ the paper it is written on, and `--stamp-pages 1 --repeat 2` on a first sheet an
 on others. Each is laid as it is shown, turned and cropped as it is, with its
 annotations, and stands on the page as that is shown. What `stamp` puts on pages
 is the content of one page alone, where its own coordinates have it.
-
+",
+    },
+    Note {
+        of: &["encrypt", "decrypt"],
+        text: "\
 An encrypted input is refused by every writing command but `encrypt` and
 `decrypt`, because a rewrite that asks for no encryption writes the
 plaintext; so is an encrypted later input to `merge`, or `--insert` or
@@ -1298,161 +2254,162 @@ over a file that already is, need the owner password unless the owner withheld
 nothing from the user: they would lift the restrictions, which the library
 reports rather than enforcing. Both are the library's answers, which this tool
 asks before it writes; the library's own save, and its bindings, do not ask yet.
-";
+",
+    },
+];
+
+/// All of the help: every verb's usage, what the flags mean, and the notes.
+fn help() -> String {
+    let mut out = String::from("tpdf — inspect and convert PDFs with the tinker-pdf engine\n");
+    for part in Part::ALL {
+        out.push('\n');
+        out.push_str(part.heading());
+        out.extend(usages(part).into_iter().map(shown));
+    }
+    out.push('\n');
+    out.push_str(OPTIONS);
+    for note in NOTES {
+        out.push('\n');
+        out.push_str(note.text);
+    }
+    out
+}
+
+/// The usages that stand under `part`, in the order [`VERBS`] says.
+fn usages(part: Part) -> Vec<&'static str> {
+    let mut places: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut usages: Vec<(usize, &str)> = Vec::new();
+    for verb in VERBS {
+        for (_, usage) in verb.usage.iter().filter(|(at, _)| *at == part) {
+            let next = places.len();
+            let place = *places.entry(verb.words().0).or_insert(next);
+            usages.push((place, usage));
+        }
+    }
+    usages.sort_by_key(|(place, _)| *place);
+    usages.into_iter().map(|(_, usage)| usage).collect()
+}
+
+/// `usage` as the help has it, under a heading: each of its lines two spaces in.
+fn shown(usage: &str) -> String {
+    usage.lines().map(|line| format!("  {line}\n")).collect()
+}
+
+/// What the help says of the verb that `words` name, or of every verb of the family
+/// that they name: the usage, and the notes that are about it.
+fn help_of(words: &[String]) -> Result<String, String> {
+    let name = words.join(" ");
+    let verbs: Vec<&Verb> = VERBS
+        .iter()
+        .filter(|verb| {
+            verb.name == name || matches!(verb.words(), (family, Some(_)) if family == name)
+        })
+        .collect();
+    if verbs.is_empty() {
+        return Err(unknown(&name));
+    }
+    let mut out = String::from(Part::Reading.heading());
+    let usages = verbs.iter().flat_map(|verb| verb.usage);
+    out.extend(usages.map(|(_, usage)| shown(usage)));
+    let about = |note: &&Note| verbs.iter().any(|verb| note.of.contains(&verb.name));
+    for note in NOTES.iter().filter(about) {
+        out.push('\n');
+        out.push_str(note.text);
+    }
+    out.push_str("\n`tpdf help` says what each flag means.\n");
+    Ok(out)
+}
+
+/// `tpdf help [<command>]`: all of the help, or what it says of one command or of one
+/// family of them.
+fn help_lines(words: &[String]) -> Result<Vec<String>, String> {
+    let text = if words.is_empty() {
+        help()
+    } else {
+        help_of(words)?
+    };
+    Ok(text.lines().map(str::to_string).collect())
+}
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
-        print!("{USAGE}");
+        print!("{}", help());
         return ExitCode::SUCCESS;
     }
-
-    // A symbology's data is no list of files, so the command reads its own
-    // arguments.
-    if args[0] == "barcode" {
-        return match barcode::run(&args[1..]) {
-            Ok(lines) => {
-                for line in lines {
-                    println!("{line}");
-                }
-                ExitCode::SUCCESS
-            }
-            Err(message) => {
-                eprintln!("tpdf: {message}");
-                ExitCode::FAILURE
-            }
-        };
-    }
-
-    let parsed = command(&args).and_then(|(command, rest)| {
-        let options = Options::of(&command, rest)?;
-        Ok((command, options))
-    });
-    let (command, options) = match parsed {
-        Ok(parsed) => parsed,
-        Err(message) => {
+    match command(&args).and_then(|(verb, rest)| verb.run(rest)) {
+        Ok(status) => ExitCode::from(status),
+        Err((status, message)) => {
             eprintln!("tpdf: {message}");
-            return ExitCode::from(2);
-        }
-    };
-
-    // The two whose status says more than whether they failed.
-    if command == "grep" || command == "compare" {
-        let (mut out, mut err) = (std::io::stdout().lock(), std::io::stderr().lock());
-        return ExitCode::from(match command.as_str() {
-            "grep" => grep::run(&options, &mut out, &mut err),
-            _ => compare::run(&options, &mut out, &mut err),
-        });
-    }
-
-    let result = match command.as_str() {
-        "info" => run(&options, info),
-        "text" => run(&options, text),
-        "render" => run(&options, render),
-        "fields" => run(&options, fields),
-        "fonts" => run(&options, fonts),
-        "images" => run(&options, images::images),
-        "outline" => run(&options, outline),
-        "annots list" => run(&options, annots::list),
-        "annots export" => writing::print(&options, annots::export(&options)),
-        "attachments list" => run(&options, attachments::list),
-        "attachments extract" => writing::print(&options, attachments::extract(&options)),
-        "forms list" => forms::list(&options),
-        "forms detect" => forms::detect(&options),
-        "forms export" => forms::export(&options),
-        "media list" => run(&options, media::list),
-        "media extract" => writing::print(&options, media::extract(&options)),
-        "bookmarks get" => settings::bookmarks(&options),
-        "labels get" => run(&options, settings::labels),
-        "layers list" => run(&options, layers::list),
-        "metadata get" => settings::metadata(&options),
-        "objects" => run_whole(&options, objects),
-        "revisions" => revisions::revisions(&options),
-        "check" => check(&options),
-        "probe" => probe(&options),
-        "create" => writing::print(&options, writing::create(&options)),
-        "merge" => writing::print(&options, writing::merge(&options)),
-        "convert" => writing::print(&options, writing::convert(&options)),
-        "split" => writing::print(&options, writing::split(&options)),
-        "collate" => writing::print(&options, writing::collate(&options)),
-        "rotate" => writing::print(&options, writing::rotate(&options)),
-        "encrypt" => writing::print(&options, writing::encrypt(&options)),
-        "decrypt" => writing::print(&options, writing::decrypt(&options)),
-        "attach" => writing::print(&options, writing::attach(&options)),
-        "stamp" => writing::print(&options, writing::stamp(&options)),
-        "overlay" => writing::print(&options, writing::overlay(&options)),
-        "impose" => writing::print(&options, writing::impose(&options)),
-        "sanitise" => writing::print(&options, writing::sanitise(&options)),
-        "header-footer" => writing::print(&options, writing::header_footer(&options)),
-        "bates" => writing::print(&options, writing::bates(&options)),
-        "watermark" => writing::print(&options, writing::watermark(&options)),
-        "clean" => writing::print(&options, writing::clean(&options)),
-        "linearize" => writing::print(&options, writing::linearize(&options)),
-        "repair" => writing::print(&options, writing::repair(&options)),
-        "outline-text" => writing::print(&options, writing::outline_text(&options)),
-        "recolour" => writing::print(&options, writing::recolour(&options)),
-        "trim" => writing::print(&options, writing::trim(&options)),
-        "optimise" => writing::print(&options, writing::optimise(&options)),
-        "redact" => writing::print(&options, redact::redact(&options)),
-        "annots import" => writing::print(&options, annots::import(&options)),
-        "annots remove" => writing::print(&options, annots::remove(&options)),
-        "annots flatten" => writing::print(&options, flatten::annotations(&options)),
-        "forms fill" => writing::print(&options, forms::fill(&options)),
-        "forms reset" => writing::print(&options, forms::reset(&options)),
-        "forms flatten" => writing::print(&options, flatten::forms(&options)),
-        "bake" => writing::print(&options, flatten::bake(&options)),
-        "attachments add" => writing::print(&options, attachments::add(&options)),
-        "attachments remove" => writing::print(&options, attachments::remove(&options)),
-        "bookmarks set" => writing::print(&options, settings::set_bookmarks(&options)),
-        "labels set" => writing::print(&options, settings::set_labels(&options)),
-        "layers add" => writing::print(&options, layers::add(&options)),
-        "layers set" => writing::print(&options, layers::set(&options)),
-        "layers choose" => writing::print(&options, layers::choose(&options)),
-        "metadata set" => writing::print(&options, settings::set_metadata(&options)),
-        other => Err(format!("unknown command `{other}`; try --help")),
-    };
-
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(message) => {
-            eprintln!("tpdf: {message}");
-            ExitCode::FAILURE
+            ExitCode::from(status)
         }
     }
 }
 
-/// The commands whose second word says what is done, each with those words.
-const FAMILIES: [(&str, &[&str]); 8] = [
-    ("annots", &["list", "export", "import", "remove", "flatten"]),
-    ("attachments", &["list", "add", "remove", "extract"]),
-    ("bookmarks", &["get", "set"]),
-    (
-        "forms",
-        &["list", "detect", "export", "fill", "reset", "flatten"],
-    ),
-    ("labels", &["get", "set"]),
-    ("layers", &["list", "add", "set", "choose"]),
-    ("media", &["list", "extract"]),
-    ("metadata", &["get", "set"]),
-];
+/// What is said of a name that no verb has.
+fn unknown(name: &str) -> String {
+    format!("unknown command `{name}`; try --help")
+}
 
-/// The command `args` begin with — its first word, or, for one of [`FAMILIES`],
-/// its first two — and what follows it.
-fn command(args: &[String]) -> Result<(String, &[String]), String> {
+/// The verb that `args` begin with, by its first word or, of a family, by its first
+/// two, and what follows it. Where they begin with none, the status to exit with and
+/// what to say.
+fn command(args: &[String]) -> Result<(&'static Verb, &[String]), (u8, String)> {
     let Some((first, rest)) = args.split_first() else {
-        return Err("no command".to_string());
+        return Err((2, "no command".to_string()));
     };
-    let Some((_, words)) = FAMILIES.iter().find(|(family, _)| family == first) else {
-        return Ok((first.clone(), rest));
-    };
-    match rest.split_first() {
-        Some((word, rest)) if words.contains(&word.as_str()) => {
-            Ok((format!("{first} {word}"), rest))
+    let mut of_family = Vec::new();
+    for verb in VERBS {
+        match verb.words() {
+            (word, None) if word == first => return Ok((verb, rest)),
+            (family, Some(word)) if family == first => match rest.split_first() {
+                Some((given, rest)) if given == word => return Ok((verb, rest)),
+                _ => of_family.push(word),
+            },
+            _ => {}
         }
-        _ => Err(format!(
-            "{first} is followed by what it does: {}",
-            words.join(" or ")
-        )),
+    }
+    if of_family.is_empty() {
+        return Err((1, unknown(first)));
+    }
+    let words = of_family.join(" or ");
+    Err((2, format!("{first} is followed by what it does: {words}")))
+}
+
+impl Verb {
+    /// Its first word, and the second where it is one of a family.
+    fn words(&self) -> (&'static str, Option<&'static str>) {
+        match self.name.split_once(' ') {
+            Some((family, word)) => (family, Some(word)),
+            None => (self.name, None),
+        }
+    }
+
+    /// Runs it over what the command line has after its name, and gives the status to
+    /// exit with, or that and what to say: 2 where it is not given what it takes, 1
+    /// where it failed, and one of its own where it has those.
+    fn run(&self, args: &[String]) -> Result<u8, (u8, String)> {
+        let options = || Options::of(self.name, args).map_err(|message| (2, message));
+        let done = match self.run {
+            Run::Each(each) => run(&options()?, each),
+            Run::EachWhole(each) => run_whole(&options()?, each),
+            Run::All(all) => all(&options()?),
+            Run::Writes(writes) => {
+                let options = options()?;
+                writing::print(&options, writes(&options))
+            }
+            Run::Status(status) => {
+                let options = options()?;
+                let (mut out, mut err) = (std::io::stdout().lock(), std::io::stderr().lock());
+                return Ok(status(&options, &mut out, &mut err));
+            }
+            Run::Words(words) => words(args).map(|lines| {
+                for line in lines {
+                    println!("{line}");
+                }
+            }),
+        };
+        done.map(|()| 0).map_err(|message| (1, message))
     }
 }
 
@@ -6967,7 +7924,7 @@ mod tests {
             "a path is still a path"
         );
         assert!(
-            USAGE.contains("--fonts system\n               the faces this machine has installed"),
+            help().contains("--fonts system\n               the faces this machine has installed"),
             "the usage names the word"
         );
     }
@@ -6992,7 +7949,7 @@ mod tests {
             Options::parse(&args(&["--metric-matching", "yes", "a.pdf"])).err(),
             Some("`--metric-matching yes` is not on or off".to_string())
         );
-        assert!(USAGE.contains("--metric-matching on|off\n               a face drawn for a font"));
+        assert!(help().contains("--metric-matching on|off\n               a face drawn for a font"));
 
         let mut builder = tinker_pdf::DocumentBuilder::new();
         builder.add_page(100.0, 100.0, |_| {});
@@ -7053,11 +8010,11 @@ mod tests {
             }
         }
         assert!(
-            USAGE.contains("[--jobs N] [--no-annotations] [--overprint]"),
+            help().contains("[--jobs N] [--no-annotations] [--overprint]"),
             "render's line names it"
         );
         assert!(
-            USAGE.contains("--overprint  with render, each page drawn with overprint simulated"),
+            help().contains("--overprint  with render, each page drawn with overprint simulated"),
             "the options say what it does"
         );
         let rotating = Options::parse(&args(&[
@@ -7222,11 +8179,11 @@ mod tests {
             );
         }
         assert!(
-            USAGE.contains("| --regions | --math FORM]"),
+            help().contains("| --regions | --math FORM]"),
             "text's line names it"
         );
         assert!(
-            USAGE.contains("--math mathml|latex\n               with text, each page's formulas"),
+            help().contains("--math mathml|latex\n               with text, each page's formulas"),
             "the options say what it does"
         );
     }
@@ -8018,23 +8975,135 @@ mod tests {
             (&["forms", "flatten", "bake"], "forms flatten", &["bake"]),
             (&["forms", "fill", "a.pdf"], "forms fill", &["a.pdf"]),
             (&["bake", "a.pdf"], "bake", &["a.pdf"]),
-            (&["list", "annots"], "list", &["annots"]),
+            (&["help", "annots", "list"], "help", &["annots", "list"]),
         ] {
             let given = args(given);
-            assert_eq!(command(&given), Ok((name.to_string(), &args(rest)[..])));
+            let found = command(&given).map(|(verb, rest)| (verb.name, rest));
+            assert_eq!(found, Ok((name, &args(rest)[..])));
         }
+        let told = |given: &[&str]| command(&args(given)).map(|(verb, _)| verb.name);
         let how = "annots is followed by what it does: \
                    list or export or import or remove or flatten";
         for given in [&["annots"][..], &["annots", "a.pdf"], &["annots", "--all"]] {
-            assert_eq!(command(&args(given)), Err(how.to_string()), "{given:?}");
+            assert_eq!(told(given), Err((2, how.to_string())), "{given:?}");
         }
-        for (family, words) in FAMILIES {
-            for word in words {
-                assert!(
-                    USAGE.contains(&format!("\n  tpdf {family} {word} ")),
-                    "{word}"
-                );
+        let how = "attachments is followed by what it does: list or add or remove or extract";
+        assert_eq!(told(&["attachments"]), Err((2, how.to_string())));
+        for given in [&["list", "annots"][..], &["list"], &["annot", "list"]] {
+            let how = format!("unknown command `{}`; try --help", given[0]);
+            assert_eq!(told(given), Err((1, how)), "{given:?}");
+        }
+        assert_eq!(told(&[]), Err((2, "no command".to_string())));
+    }
+
+    /// **The table is sound**: no two of its verbs are called the same, none of one
+    /// word is a family too, each has the row that owns it, every usage begins with the
+    /// verb it is of, and a note is about verbs there are.
+    #[test]
+    fn every_verb_has_a_name_a_row_and_a_usage_of_its_own() {
+        let mut names = BTreeSet::new();
+        for verb in VERBS {
+            let name = verb.name;
+            assert!(names.insert(name), "{name} is there twice");
+            let words: Vec<&str> = name.split(' ').collect();
+            let word = |word: &&str| {
+                word.starts_with(|c: char| c.is_ascii_lowercase())
+                    && word.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+            };
+            assert!(words.len() < 3 && words.iter().all(word), "{name}");
+
+            // `ED-36d`: the tier's prefix, the row's number, and the letter of a row
+            // that is in parts.
+            let (tier, number) = verb.row.split_once('-').expect(name);
+            let digits = number.trim_end_matches(|c: char| c.is_ascii_lowercase());
+            let numbered = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
+            assert!(numbered && number.len() - digits.len() < 2, "{}", verb.row);
+            let steps = format!("../../docs/roadmap/{tier}.md");
+            let steps = Path::new(env!("CARGO_MANIFEST_DIR")).join(steps);
+            assert!(steps.is_file(), "{name}: the roadmap has no tier {tier}");
+
+            assert!(!verb.usage.is_empty(), "{name} has no usage");
+            for (_, usage) in verb.usage {
+                assert!(usage.ends_with('\n'), "{usage}");
+                for (at, line) in usage.lines().enumerate() {
+                    let begins = line.strip_prefix("tpdf ");
+                    assert!(at > 0 || begins.is_some(), "{line}");
+                    let of_it = match begins {
+                        Some(rest) => rest.strip_prefix(name),
+                        None => Some(line),
+                    };
+                    assert!(of_it.is_some_and(|rest| rest.starts_with(' ')), "{line}");
+                }
             }
+        }
+        for verb in VERBS {
+            if let (family, Some(_)) = verb.words() {
+                assert!(!names.contains(family), "{family} is a verb and a family");
+            }
+        }
+        for note in NOTES {
+            let there = note.of.iter().all(|name| names.contains(name));
+            assert!(there, "a note about {:?}", note.of);
+            assert!(note.text.ends_with('\n') && !note.text.ends_with("\n\n"));
+        }
+    }
+
+    /// **The help is printed from the table**: each part has the usages that stand in it
+    /// and nothing else, a family's together; and of one command, or of one family, there
+    /// is its usage and what is said of it.
+    #[test]
+    fn the_help_is_printed_from_the_table() {
+        let help = help();
+        let parts = Part::ALL.map(|part| {
+            let from = help.find(part.heading()).expect("the part is there");
+            let of = &help[from + part.heading().len()..];
+            (part, &of[..of.find("\n\n").expect("the part ends") + 1])
+        });
+        for (part, lines) in parts {
+            let mut long = 0;
+            for verb in VERBS {
+                for (_, usage) in verb.usage.iter().filter(|(at, _)| *at == part) {
+                    assert_eq!(lines.matches(&shown(usage)).count(), 1, "{part:?}: {usage}");
+                    long += shown(usage).len();
+                }
+            }
+            assert_eq!(
+                long,
+                lines.len(),
+                "{part:?} has more than the usages of the table"
+            );
+            let begun = lines
+                .lines()
+                .filter_map(|line| line.strip_prefix("  tpdf "));
+            let mut first: Vec<&str> = begun.filter_map(|line| line.split(' ').next()).collect();
+            first.dedup();
+            let apart: BTreeSet<&str> = first.iter().copied().collect();
+            assert_eq!(
+                apart.len(),
+                first.len(),
+                "{part:?} has a family apart: {first:?}"
+            );
+        }
+
+        let of = |words: &[&str]| {
+            let words: Vec<String> = words.iter().map(|word| word.to_string()).collect();
+            help_of(&words)
+        };
+        let clean = of(&["clean"]).expect("it is a command");
+        assert!(clean.starts_with("usage:\n  tpdf clean    <file.pdf> --out FILE "));
+        assert!(clean.contains("\n\n`clean` changes nothing that is drawn or read"));
+        assert!(!clean.contains("tpdf linearize") && !clean.contains("`repair` makes"));
+        let layers = of(&["layers"]).expect("it is a family");
+        assert_eq!(layers.matches("\n  tpdf layers ").count(), 4);
+        assert_eq!(layers.matches("`layers list` prints a line").count(), 1);
+        for name in [
+            &["frobnicate"][..],
+            &["layers", "list", "all"],
+            &["list"],
+            &[""],
+        ] {
+            let how = format!("unknown command `{}`; try --help", name.join(" "));
+            assert_eq!(of(name), Err(how));
         }
     }
 
@@ -8980,7 +10049,7 @@ trailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n110\n%%EOF\n"
             );
         }
         assert!(
-            USAGE.contains("[--format FORMAT [--screening S]]"),
+            help().contains("[--format FORMAT [--screening S]]"),
             "render's line names them"
         );
     }

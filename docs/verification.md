@@ -1250,8 +1250,8 @@ so the caps are properties of inputs, not of machines.
   `info`, `text`, `grep`, `render`, `fields`, `fonts`, `images`, `outline`,
   `bookmarks get`, `labels get`, `metadata get`, `annots list`, `annots export`,
   `attachments list`, `attachments extract`, `forms list`, `forms detect`, `forms export`,
-  `layers list`, `media list`, `media extract`, `objects`, `revisions`, `compare`, `check`
-  and `probe`,
+  `layers list`, `media list`, `media extract`, `objects`, `revisions`, `compare`, `check`,
+  `probe` and `help`,
   and its write commands `create`, `merge`, `convert`, `split`, `collate`, `rotate`,
   `encrypt`, `decrypt`, `attach`, `stamp`, `overlay`, `impose`, `sanitise`, `clean`,
   `linearize`, `repair`, `outline-text`, `recolour`, `trim`, `optimise`, `redact`,
@@ -1259,6 +1259,12 @@ so the caps are properties of inputs, not of machines.
   `annots flatten`, `forms fill`, `forms reset`, `forms flatten`, `bake`, `attachments add`,
   `attachments remove`, `layers add`, `layers set`, `layers choose`, `bookmarks set`,
   `labels set`, `metadata set` and `barcode`.
+  They are one table, `VERBS` in `tools/tpdf/src/main.rs`: an entry has a command's
+  name, the roadmap row that owns it, its usage and the function that runs it, and
+  `tpdf` runs what the entry says and prints its help from the same entries, `tpdf help`
+  all of it and `tpdf help <command>` what it says of one command or one family.
+  `tools/tpdf/tests/verbs.rs` holds the binary to the table: the help lists its commands
+  and no other, each is run, and nothing is run that has no entry.
   `check --strict` runs the validator and exits by its verdict; `probe` is what the
   corpus runner spawns, and its record carries the strict pass.
   `render` writes `<stem>-NNNN.png` through `Bitmap::to_png`, or the portable

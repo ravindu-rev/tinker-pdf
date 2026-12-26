@@ -420,7 +420,7 @@ mod tests {
             "--digits D, --characters C, --bars B",
             "--format 11|59|62",
         ] {
-            assert!(crate::USAGE.contains(named), "{named}");
+            assert!(crate::help().contains(named), "{named}");
         }
     }
 }
