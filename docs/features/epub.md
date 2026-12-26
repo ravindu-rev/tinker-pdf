@@ -1115,6 +1115,9 @@ states and keeps its first line inside the clip
 (`a_clip_measures_its_height_from_where_its_content_starts`), and a box that
 does not clip is as tall as it says
 (`a_stated_height_is_measured_below_the_margin_that_collapses_into_the_box`).
+The margin under its last child is in that height and adds nothing to it: that is
+under the box as well only where the box's `height` is `auto` and it has no padding
+or border there (`a_last_childs_margin_is_no_part_of_a_stated_height`).
 With `box-sizing: border-box` the height it says is its border box's, as its width is.
 A flex item that `css-flexbox-1` §9.4 stretches to its line is laid out a
 second time and keeps the reading-order place its first layout had

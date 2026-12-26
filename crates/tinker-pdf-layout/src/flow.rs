@@ -851,6 +851,14 @@ impl Pending {
         }
     }
 
+    /// Has one margin of `value` stand here in place of those that do, and returns
+    /// those: the largest positive one and the most negative.
+    fn stand(&mut self, value: f64) -> (f64, f64) {
+        let margins = (self.positive, self.negative);
+        (self.positive, self.negative) = (value.max(0.0), value.min(0.0));
+        margins
+    }
+
     /// Narrows the common-ancestor set by one contributing box.
     fn meet(&mut self, open_avoid: &[usize]) {
         self.avoid_common = Some(match self.avoid_common.take() {
@@ -2501,6 +2509,13 @@ impl<M: Metrics> Builder<'_, M> {
     /// containing block has an `auto` height at this point in the pass, so a
     /// percentage `min-height` or `max-height` behaves as `auto` and `none`.
     ///
+    /// **The margin under the last child is some of that height, or is under the
+    /// box.** §8.3.1 has it be adjoining the box's own where the box's computed
+    /// `height` is `auto` and neither padding nor border is between the two, and
+    /// §10.7 that a `min-height` changes nothing of that. Otherwise it is in the
+    /// box: it adds nothing to a height that is stated, and there is no more of it
+    /// than that has room for.
+    ///
     /// **A box that clips its block axis is the exception, and makes both
     /// halves implementable.** `css-overflow-3` §3.1 clips its content to its
     /// padding box, so the content past the used height is not drawn and the
@@ -2519,12 +2534,25 @@ impl<M: Metrics> Builder<'_, M> {
         let stated_height = definite_height(style);
         let min_height = crate::style::min_length(style.min_height, None);
         let max_height = crate::style::max_length(style.max_height, None);
-        let wanted = crate::style::clamp_size(
-            stated_height.unwrap_or(content_height),
-            min_height,
-            max_height,
-        );
-        if wanted > content_height {
+        let has_lower_edge = padding_bottom + style.border_width.bottom > 0.0;
+        let adjoins = stated_height.is_none() && !has_lower_edge;
+        // Before there is anything in the box what stands here is over it.
+        let is_under = self.flow.blocks[block].first.is_some();
+        let margin = match is_under && !adjoins {
+            true => self.pending.value(),
+            false => 0.0,
+        };
+        let tentative = stated_height.unwrap_or(content_height + margin);
+        let wanted = crate::style::clamp_size(tentative, min_height, max_height);
+        let gap = wanted - content_height;
+        // As high as its content with the margin, which goes in with the lower edge.
+        let is_left = stated_height.is_none() && has_lower_edge && wanted == tentative;
+        if gap > 0.0 && !is_left {
+            let held = margin.min(gap);
+            let margins = match is_under {
+                true => self.pending.stand(held),
+                false => (0.0, 0.0),
+            };
             let inside = self.pending.avoided_inside();
             let said = self.pending.take_last();
             let ended = self.pending.exists && self.pending.breaks.is_empty();
@@ -2540,8 +2568,19 @@ impl<M: Metrics> Builder<'_, M> {
                 over.allowed_by_a |= over.ends_rows || ended;
                 over.allowed_by_b |= ended && !inside;
             }
-            self.emit(wanted - content_height, ItemKind::Edge, true);
-        } else if clip.y && content_height > wanted + EPSILON {
+            if gap > held {
+                self.emit(gap - held, ItemKind::Edge, true);
+            }
+            if adjoins && margins != (0.0, 0.0) {
+                (self.pending.positive, self.pending.negative) = margins;
+                self.pending.exists = true;
+            }
+            return;
+        }
+        if is_under && !adjoins && !is_left {
+            self.pending.stand(0.0);
+        }
+        if clip.y && content_height > wanted + EPSILON {
             let cut = self.y - content_height + wanted;
             self.clip_tail(block, floats_before, (cut, cut + padding_bottom), clip);
         } else if max_height.is_some_and(|max| content_height > max + EPSILON) {

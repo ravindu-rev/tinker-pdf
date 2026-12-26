@@ -12177,6 +12177,74 @@ fn a_stated_height_is_measured_below_the_margin_that_collapses_into_the_box() {
     assert_eq!(placed(&laid, "after"), (0.0, 43.0));
 }
 
+/// **The margin under a box's last child adds nothing to a height that the box states**
+/// (CSS 2.2 §10.6.3), and is under the box as well only where §8.3.1 has it be: where the
+/// box's `height` is `auto`, whatever its `min-height` is, and it has no lower edge.
+#[test]
+fn a_last_childs_margin_is_no_part_of_a_stated_height() {
+    // The box's ground, and where the paragraph after it begins: the box holds a line of
+    // twelve points with ten of margin under it.
+    let laid = |set: &dyn Fn(&mut ComputedStyle)| {
+        let mut style = tinted(block());
+        set(&mut style);
+        let mut child = para("aaaa");
+        child.style.margin.bottom = px(10.0);
+        let tree = BoxNode::element(
+            block(),
+            vec![BoxNode::element(style, vec![child]), para("z")],
+        );
+        let laid = run(&tree, 100.0, 400.0);
+        conserved(&tree, &laid);
+        (painted_grounds(&laid, 0)[0].3, placed(&laid, "z").1)
+    };
+    let high = |height: f64| move |style: &mut ComputedStyle| style.height = basis(height);
+    let least = |height: f64| move |style: &mut ComputedStyle| style.min_height = min_px(height);
+    let most = |height: f64| move |style: &mut ComputedStyle| style.max_height = max_px(height);
+    let edged = |style: &mut ComputedStyle| style.padding.bottom = LengthPercentage::Px(2.0);
+
+    assert_eq!(laid(&|_| {}), (12.0, 22.0));
+    for height in [12.0, 15.0, 22.0, 50.0] {
+        assert_eq!(laid(&high(height)), (height, height));
+    }
+    // §10.7: a least or a greatest height leaves the computed one `auto`.
+    assert_eq!(laid(&least(50.0)), (50.0, 60.0));
+    assert_eq!(laid(&most(50.0)), (12.0, 22.0));
+
+    let with_an_edge = |set: &dyn Fn(&mut ComputedStyle)| {
+        laid(&|style| {
+            set(style);
+            edged(style);
+        })
+    };
+    assert_eq!(with_an_edge(&|_| {}), (24.0, 24.0));
+    for height in [12.0, 15.0, 22.0, 50.0] {
+        let whole = height + 2.0;
+        assert_eq!(with_an_edge(&high(height)), (whole, whole));
+    }
+    assert_eq!(with_an_edge(&least(50.0)), (52.0, 52.0));
+    assert_eq!(with_an_edge(&most(15.0)), (17.0, 17.0));
+    assert_eq!(with_an_edge(&most(12.0)), (14.0, 14.0));
+
+    // In a box that nothing is in, the margins that stand are those over it.
+    for with_a_child in [false, true] {
+        let mut style = tinted(block());
+        style.margin = Sides::all(px(10.0));
+        style.height = basis(40.0);
+        let mut child = BoxNode::element(block(), Vec::new());
+        child.style.margin.bottom = px(15.0);
+        let children = Vec::from_iter(with_a_child.then_some(child));
+        let tree = BoxNode::element(
+            block(),
+            vec![para("a"), BoxNode::element(style, children), para("z")],
+        );
+        let laid = run(&tree, 100.0, 400.0);
+        let over = if with_a_child { 15.0 } else { 10.0 };
+        let ground = painted_grounds(&laid, 0)[0];
+        assert_eq!(ground, (10.0, 12.0 + over, 80.0, 40.0));
+        assert_eq!(placed(&laid, "z").1, 12.0 + over + 50.0);
+    }
+}
+
 /// **A hidden tail in the column is drawn on the page of the line it
 /// follows**, and not on the page its height falls on — the two disagree
 /// once a negative margin takes the column's `y` back up.
