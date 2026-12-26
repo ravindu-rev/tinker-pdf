@@ -3118,6 +3118,64 @@ fn associated_alpha_is_divided_back_out_of_the_colour() {
     assert_eq!(img.data, vec![128, 128, 128, 128]);
 }
 
+/// The alpha is divided out once, however the image is cut up: in strips, in
+/// tiles, and in planes, of which the alpha's is the last.
+#[test]
+fn associated_alpha_is_divided_out_once_however_many_segments_there_are() {
+    let pixel = |at: usize| {
+        let own = [(at * 7 % 200) as u8, 90, 200, [255, 128, 51][at % 3]];
+        let stored = own.map(|v| (u16::from(v) * u16::from(own[3]) / 255) as u8);
+        [stored[0], stored[1], stored[2], own[3]]
+    };
+    let file = |width: u32, height: u32| {
+        TiffFile::new(true)
+            .tag(long(TAG_IMAGE_WIDTH, width))
+            .tag(long(TAG_IMAGE_LENGTH, height))
+            .tag(shorts(TAG_BITS_PER_SAMPLE, &[8, 8, 8, 8]))
+            .tag(short(TAG_COMPRESSION, 1))
+            .tag(short(TAG_PHOTOMETRIC, 2))
+            .tag(short(TAG_SAMPLES_PER_PIXEL, 4))
+            .tag(short(TAG_EXTRA_SAMPLES, 1))
+    };
+    // One strip of it all, which the others are held to.
+    let whole = |width: u32, height: u32| {
+        let samples = (0..(width * height) as usize).flat_map(pixel).collect();
+        let file = file(width, height).tag(long(TAG_ROWS_PER_STRIP, height));
+        let img = tiff_decode(&file.segments(vec![samples], false).build(), &CAP);
+        img.expect("decodes").data
+    };
+
+    let strips = (0..6).map(|y| (0..4).flat_map(|x| pixel(y * 4 + x)).collect());
+    let strips = file(4, 6)
+        .tag(long(TAG_ROWS_PER_STRIP, 1))
+        .segments(strips.collect(), false)
+        .build();
+    let planes = (0..4).map(|c| (0..24).map(|at| pixel(at)[c]).collect());
+    let planes = file(4, 6)
+        .tag(long(TAG_ROWS_PER_STRIP, 6))
+        .tag(short(TAG_PLANAR_CONFIGURATION, 2))
+        .segments(planes.collect(), false)
+        .build();
+    let tiles = (0..4).map(|tile| {
+        let at = |y: usize, x: usize| (tile / 2 * 16 + y) * 32 + tile % 2 * 16 + x;
+        let rows = (0..16).flat_map(|y| (0..16).map(move |x| (y, x)));
+        rows.flat_map(|(y, x)| pixel(at(y, x))).collect()
+    });
+    let tiles = file(32, 32)
+        .tag(long(TAG_TILE_WIDTH, 16))
+        .tag(long(TAG_TILE_LENGTH, 16))
+        .segments(tiles.collect(), true)
+        .build();
+    for (what, file, expect) in [
+        ("strips", strips, whole(4, 6)),
+        ("planes", planes, whole(4, 6)),
+        ("tiles", tiles, whole(32, 32)),
+    ] {
+        let img = tiff_decode(&file, &CAP).expect("decodes");
+        assert_eq!(img.data, expect, "{what}");
+    }
+}
+
 // ---- bounds ------------------------------------------------------------
 
 /// Twenty-six bytes of tag data can ask for 2^62 samples, which is what makes

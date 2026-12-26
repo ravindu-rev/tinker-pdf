@@ -854,6 +854,12 @@ impl TiffScan<'_> {
             let ok = self.segment_into(&mut raster, segment, &place, limits, &mut w);
             complete &= ok;
         }
+        // p.31: associated alpha is premultiplied into the colour, and PDF's
+        // `/SMask` is not. Undone in integer arithmetic, which is exact on
+        // every target (ruling 4), and once, when every segment is in place.
+        if raster.components > 1 && matches!(self.alpha_sample(), Some((_, true))) {
+            raster.unpremultiply();
+        }
 
         w.step_len(raster.data.len());
         *steps = w.steps();
@@ -1418,13 +1424,6 @@ impl TiffScan<'_> {
                     }
                 }
             }
-        }
-
-        // p.31: associated alpha is premultiplied into the colour, and PDF's
-        // `/SMask` is not. Undone in integer arithmetic, which is exact on
-        // every target (ruling 4).
-        if raster.components > 1 && matches!(alpha, Some((_, true))) {
-            raster.unpremultiply();
         }
     }
 
