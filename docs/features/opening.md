@@ -212,18 +212,19 @@ tag, read by the HTML parser and laid out as the same element in a book is
 **A format of the host's opens too.** `OpenOptions::handlers` (`with_handler`) is a
 list of `DocumentHandler`s, each the reader of a format that this engine has none for:
 it is asked whether a file may be its own by the first 4 096 bytes, and then, with all
-of them, for the document it is, made with a `DocumentBuilder`, or for nothing. **It is
-asked last**, for a file that would be refused — bytes no signature tells and no object
-is found in, and a container the engine knows and cannot open, a RAR 4 or a ZIP with no
-picture in it, as an office document is — so a handler takes nothing away from a reader
-that is there, and every PDF stays one, however damaged
-(`a_handler_is_asked_last_and_for_nothing_that_opens`). The first that makes a document
-has made this one, and `Document::handled_by` says which it was; where none does, the
-refusal is what it was without them. What a gzip file wraps is offered before the file
-that wraps it. What a handler makes is opened as a PDF is, by the same options, so
-everything that reads, draws, edits and saves a document takes it. A streamed open
-fetches a file whole for a handler that knows its beginning, and for no other. What a
-handler spends on an untrusted file is its own to bound.
+of them, for the document it is, as a PDF that a `DocumentBuilder` or a converter of the
+host's made, or for nothing. **It is asked last**, for a file that would be refused —
+bytes no signature tells and no object is found in, and a container the engine knows and
+cannot open, a RAR 4 or a ZIP with no picture in it, as an office document is — so a
+handler takes nothing away from a reader that is there, and every PDF stays one, however
+damaged (`a_handler_is_asked_last_and_for_nothing_that_opens`). The first that makes a
+document has made this one, and `Document::handled_by` says which it was; where none
+does, the refusal is what it was without them. What a gzip file wraps is offered before
+the file that wraps it. What a handler makes is opened as a PDF is, by the same options,
+so everything that reads, draws, edits and saves a document takes it, and as nothing
+else: an answer that is no PDF is refused (`an_answer_that_is_no_pdf_is_refused`). A
+streamed open fetches a file whole for a handler that knows its beginning, and for no
+other. What a handler spends on an untrusted file is its own to bound.
 
 **What a document names outside itself is asked of its host.** The engine
 performs no I/O. A `ResourceProvider` in `OpenOptions::resources`
@@ -639,7 +640,7 @@ pictures), `STYLESHEET` and `FB2_NAMESPACE`; `Standalone::Fb2` is the sniff's
 answer.
 
 `tinker_pdf::DocumentHandler` is the trait a host implements for a format of its own,
-`document(&[u8]) -> Option<DocumentBuilder>` and, where it can tell its files by how
+`document(&[u8]) -> Option<Vec<u8>>`, a PDF, and, where it can tell its files by how
 they begin, `recognises(&[u8]) -> bool`, which is true of every file unless it says
 otherwise; a function of the first's signature is one too (`a_function_is_a_handler`).
 

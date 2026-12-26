@@ -3261,10 +3261,8 @@ impl Document {
         // What was wrapped last says what the file is, before what wraps it.
         for (gzip_layers, bytes) in met.iter().enumerate().rev() {
             if let Some((place, pdf)) = document_handlers::made(&options.handlers, bytes) {
-                // This repository's own writer made them a moment ago: see
-                // `Document::synthesised`.
-                let inner = CosDocument::open(pdf)
-                    .map_err(|_| OpenError::UnsupportedArchive(ArchiveRefusal::Damaged))?;
+                // What a host answers with is a PDF or nothing this opens.
+                let inner = CosDocument::open(pdf).map_err(|_| OpenError::NotAPdf)?;
                 let mut document = Document::parsed(inner, options)?;
                 document.gzip_layers = gzip_layers;
                 document.handled_by = Some(place);

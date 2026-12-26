@@ -5,9 +5,10 @@
 //! A host that reads a format of its own, or one this engine has no reader for,
 //! gives [`crate::OpenOptions::handlers`] a [`DocumentHandler`], and
 //! [`crate::Document::open_with`] asks it for what no reader here opens. The host
-//! makes the document with a [`DocumentBuilder`], as it makes any other, so that
-//! what is opened is a real one, with a catalog, a page tree and fonts, which
-//! everything that reads, draws, searches, edits and saves a document takes.
+//! answers with a PDF, made with a [`crate::DocumentBuilder`] as it makes any other
+//! or by a converter of its own, so that what is opened is a real document, with a
+//! catalog, a page tree and fonts, which everything that reads, draws, searches,
+//! edits and saves one takes.
 //!
 //! # When it is asked, and what for
 //!
@@ -22,8 +23,6 @@
 //! open fetches a file whole for a handler that says so, and for no other.
 
 use std::sync::Arc;
-
-use tinker_pdf_cos::DocumentBuilder;
 
 use crate::standalone::{first, SNIFF_WINDOW};
 
@@ -41,13 +40,13 @@ use crate::standalone::{first, SNIFF_WINDOW};
 ///         head.starts_with(b"CARDS\n")
 ///     }
 ///
-///     fn document(&self, bytes: &[u8]) -> Option<DocumentBuilder> {
+///     fn document(&self, bytes: &[u8]) -> Option<Vec<u8>> {
 ///         let mut builder = DocumentBuilder::new();
 ///         for line in std::str::from_utf8(bytes).ok()?.lines().skip(1) {
 ///             let (width, height) = line.split_once(' ')?;
 ///             builder.add_page(width.parse().ok()?, height.parse().ok()?, |_| {});
 ///         }
-///         Some(builder)
+///         Some(builder.finish())
 ///     }
 /// }
 ///
@@ -68,18 +67,20 @@ pub trait DocumentHandler: Send + Sync {
         true
     }
 
-    /// The document that the file `bytes` hold is, made with a builder, or `None`
-    /// where it is none of this format after all, and the next handler is asked.
+    /// The document that the file `bytes` hold is, as a PDF, or `None` where it is
+    /// none of this format after all, and the next handler is asked.
     ///
     /// **The bytes are an untrusted file's.** What is made of them is opened as any
-    /// other document is, and what they may cost to read is the host's to bound.
-    fn document(&self, bytes: &[u8]) -> Option<DocumentBuilder>;
+    /// other PDF is, and as nothing else: an answer that is none is
+    /// [`crate::OpenError::NotAPdf`]. What the file may cost to read is the host's to
+    /// bound.
+    fn document(&self, bytes: &[u8]) -> Option<Vec<u8>>;
 }
 
 /// A function that takes what [`DocumentHandler::document`] is asked is one, asked
 /// of every file that nothing else opens.
-impl<F: Fn(&[u8]) -> Option<DocumentBuilder> + Send + Sync> DocumentHandler for F {
-    fn document(&self, bytes: &[u8]) -> Option<DocumentBuilder> {
+impl<F: Fn(&[u8]) -> Option<Vec<u8>> + Send + Sync> DocumentHandler for F {
+    fn document(&self, bytes: &[u8]) -> Option<Vec<u8>> {
         self(bytes)
     }
 }
@@ -98,10 +99,10 @@ pub(crate) fn made(
 ) -> Option<(usize, Vec<u8>)> {
     let head = first(bytes, SNIFF_WINDOW);
     handlers.iter().enumerate().find_map(|(place, handler)| {
-        let builder = handler
+        let pdf = handler
             .recognises(head)
             .then(|| handler.document(bytes))
             .flatten()?;
-        Some((place, builder.finish()))
+        Some((place, pdf))
     })
 }

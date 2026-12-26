@@ -30,7 +30,7 @@ struct Notices;
 const MAGIC: &[u8] = b"NOTICE\n";
 
 /// The document a file of the format is, as the test makes one by itself.
-fn notices(bytes: &[u8]) -> Option<DocumentBuilder> {
+fn notices(bytes: &[u8]) -> Option<Vec<u8>> {
     let text = std::str::from_utf8(bytes.strip_prefix(MAGIC)?).ok()?;
     let mut builder = DocumentBuilder::new();
     builder.add_base_font(b"F", b"Helvetica");
@@ -39,7 +39,7 @@ fn notices(bytes: &[u8]) -> Option<DocumentBuilder> {
             page.text(b"F", 18.0, 36.0, 120.0, line);
         });
     }
-    Some(builder)
+    Some(builder.finish())
 }
 
 impl DocumentHandler for Notices {
@@ -47,7 +47,7 @@ impl DocumentHandler for Notices {
         head.starts_with(MAGIC)
     }
 
-    fn document(&self, bytes: &[u8]) -> Option<DocumentBuilder> {
+    fn document(&self, bytes: &[u8]) -> Option<Vec<u8>> {
         notices(bytes)
     }
 }
@@ -66,7 +66,7 @@ impl DocumentHandler for Asked {
         true
     }
 
-    fn document(&self, bytes: &[u8]) -> Option<DocumentBuilder> {
+    fn document(&self, bytes: &[u8]) -> Option<Vec<u8>> {
         self.files.lock().expect("the files").push(bytes.to_vec());
         None
     }
@@ -108,7 +108,7 @@ fn gzip(data: &[u8]) -> Vec<u8> {
 fn a_test_handlers_format_opens() {
     let file = b"NOTICE\nThe lift is out of order.\n# not for the wall\nBack on Monday.\n";
     let options = with(Arc::new(Notices));
-    let made = notices(file).expect("a file of the format").finish();
+    let made = notices(file).expect("a file of the format");
     authored("the notices", &made);
     let wrapped = gzip(file);
     for (how, opened, gzips) in [
@@ -149,6 +149,31 @@ fn a_function_is_a_handler() {
     assert_eq!(document.page_count(), 1);
     let refusal = Document::open_with(b"something else".as_slice(), &options).err();
     assert_eq!(refusal, Some(OpenError::NotAPdf));
+}
+
+/// **What a handler answers with is opened as a PDF and as nothing else**: the file it
+/// was asked of again, a file of its own format, a picture and no bytes at all are
+/// each no PDF, and no handler is asked of them.
+#[test]
+fn an_answer_that_is_no_pdf_is_refused() {
+    let picture = std::fs::read(root().join("testdata/formats/picture.png"));
+    let answers = [
+        b"something else".to_vec(),
+        b"NOTICE\none\n".to_vec(),
+        picture.expect("the committed picture"),
+        Vec::new(),
+    ];
+    for answer in answers {
+        let count = Arc::new(Mutex::new(0));
+        let asked = Arc::clone(&count);
+        let options = with(Arc::new(move |_: &[u8]| {
+            *asked.lock().expect("the count") += 1;
+            Some(answer.clone())
+        }));
+        let refusal = Document::open_with(b"something else".as_slice(), &options).err();
+        assert_eq!(refusal, Some(OpenError::NotAPdf));
+        assert_eq!(*count.lock().expect("the count"), 1, "asked once");
+    }
 }
 
 fn root() -> PathBuf {
@@ -236,7 +261,7 @@ fn a_container_that_is_refused_is_handed_over() {
     let one_page = |bytes: &[u8]| {
         let mut builder = DocumentBuilder::new();
         builder.add_page(bytes.len() as f64, 100.0, |_| {});
-        Some(builder)
+        Some(builder.finish())
     };
     let options = with(Arc::new(one_page));
     for (what, bytes, why) in [
@@ -272,7 +297,7 @@ fn handlers_are_asked_in_order() {
         fn recognises(&self, _: &[u8]) -> bool {
             false
         }
-        fn document(&self, bytes: &[u8]) -> Option<DocumentBuilder> {
+        fn document(&self, bytes: &[u8]) -> Option<Vec<u8>> {
             self.0.document(bytes)
         }
     }
