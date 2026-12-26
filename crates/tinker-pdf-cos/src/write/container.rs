@@ -138,7 +138,7 @@ impl Filling {
     fn state(&mut self, num: u32, at: usize, speller: Speller<'_>) {
         let end = match speller.spelling.syntax {
             ObjectSyntax::Pretty => '\n',
-            ObjectSyntax::Plain | ObjectSyntax::Compact => ' ',
+            ObjectSyntax::Plain | ObjectSyntax::Compact | ObjectSyntax::Line => ' ',
         };
         let stated = format!("{num} {at}{end}");
         self.prologue.extend_from_slice(stated.as_bytes());

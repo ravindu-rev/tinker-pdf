@@ -886,7 +886,8 @@ fn reached(doc: &Document) -> BTreeMap<u32, (Vec<u8>, Vec<u8>)> {
 /// Saves what `editor` returns, which shows what `source` does, by `options`,
 /// which are `how`, in each syntax: holds that every file has the objects of
 /// the first, and that the compact one is no longer than it. Answers how long
-/// each is, the default one first and the compact one last.
+/// each is, the default one first and the compact one last, but for the one of
+/// a line for each object.
 #[track_caller]
 fn in_each_syntax(
     source: &Source,
@@ -898,8 +899,9 @@ fn in_each_syntax(
         ObjectSyntax::Plain,
         ObjectSyntax::Pretty,
         ObjectSyntax::Compact,
+        ObjectSyntax::Line,
     ];
-    let [plain, pretty, compact] = every.map(|syntax| {
+    let [plain, pretty, compact, line] = every.map(|syntax| {
         let options = WriteOptions {
             syntax,
             ..options.clone()
@@ -914,14 +916,16 @@ fn in_each_syntax(
         "{label}: pretty"
     );
     assert!(compact.1 == plain.1, "{label}: compact");
+    assert!(line.1 == plain.1, "{label}: a line each");
     assert!(compact.0 <= plain.0, "{label}: {} bytes", compact.0);
     [plain.0, pretty.0, compact.0]
 }
 
-/// **A file for people to read and one in as few bytes as it takes are the
-/// document that one written by default is** ([`ObjectSyntax`]): the same
-/// objects, in every committed document; and in each layout, compressed, as
-/// text and in an update. The compact one is never longer.
+/// **A file for people to read, one of a line for each object and one in as few
+/// bytes as it takes are the document that one written by default is**
+/// ([`ObjectSyntax`]): the same objects, in every committed document; and in
+/// each layout, compressed, as text and in an update. The compact one is never
+/// longer.
 #[test]
 fn pretty_and_compact_syntax() {
     let mut totals = [0; 3];

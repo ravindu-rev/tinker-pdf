@@ -259,6 +259,14 @@ fn asked() -> Vec<(&'static str, WriteOptions)> {
             },
         ),
         (
+            "a line for each object, that says what it was, which is nothing",
+            WriteOptions {
+                syntax: ObjectSyntax::Line,
+                original_numbers: true,
+                ..plain()
+            },
+        ),
+        (
             "compact, for PDF 2.0",
             WriteOptions {
                 syntax: ObjectSyntax::Compact,

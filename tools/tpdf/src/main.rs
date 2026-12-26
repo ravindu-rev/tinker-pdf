@@ -691,7 +691,8 @@ tpdf clean    <file.pdf> --out FILE [--normalise] [--balance] [--colours]
 tpdf linearize <file.pdf> --out FILE [--decompress]
                          [--compress [--coding flate|brotli]
                           [--effort fast|ratio|dense]] [--streams LIST]
-                         [--syntax plain|pretty|compact] [--ascii]
+                         [--syntax plain|pretty|compact|line]
+                         [--original-numbers] [--ascii]
                          [--no-newline-before-endstream] [--keep-metadata]
                          [--identifier revised|kept|regenerated|static]
 ",
@@ -1521,10 +1522,14 @@ writing options:
   --streams LIST
                with --compress and --decompress, only the streams that are fonts,
                images or others, `fonts,images`
-  --syntax plain|pretty|compact
+  --syntax plain|pretty|compact|line
                with linearize and clean, how the objects are spelled: as every
-               command spells them (the default), a line for each entry, or with no
-               more white space than it takes to read them
+               command spells them (the default), a line for each entry, with no
+               more white space than it takes to read them, or a line for each
+               object, whatever is in it, to search or compare a file by
+  --original-numbers
+               with the same, after each object the number and the generation that
+               it had in the file it came from, as a comment
   --ascii      with the same, the file as text: what is not text in its streams and
                its strings in hexadecimal digits, two for a byte
   --no-newline-before-endstream

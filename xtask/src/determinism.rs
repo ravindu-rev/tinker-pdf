@@ -881,6 +881,11 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "each_write_switch_is_the_same_bytes_on_every_target",
     },
+    // SU-03.1: the normalised form of a file of odd values and of one in object streams.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "the_normalised_form_is_the_same_bytes_on_every_target",
+    },
     // AN-14.4: a page with a form field of every type, laid out by the editor and drawn:
     // the file it writes, and its pixels.
     Fingerprint {

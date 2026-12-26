@@ -241,6 +241,14 @@ fn kept_streams_go_with_the_other_options() {
         ),
         (
             WriteOptions {
+                syntax: ObjectSyntax::Line,
+                original_numbers: true,
+                ..keep()
+            },
+            &same,
+        ),
+        (
+            WriteOptions {
                 garbage_collect: true,
                 deduplicate_streams: true,
                 ..keep()

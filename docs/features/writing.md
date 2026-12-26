@@ -311,20 +311,35 @@ file that is encrypted nothing is put in digits: the cipher's bytes stand
 outside every filter (7.6.2) and are no text whatever they are made of.
 
 **How the objects are spelled.** `WriteOptions::syntax` lays out the text of
-each object in one of three ways, which read back as the same objects.
+each object in one of four ways, which read back as the same objects.
 `ObjectSyntax::Plain`, the default, has an object on one line, a space before
 the value of each key and between the items of an array. `Pretty` is for people
 to read: each entry of a dictionary is on a line of its own, indented by two
 spaces for each level it is deep, to the sixteenth, and an array fills as many
 lines of seventy-eight characters as it takes. `Compact` has white space only
 where two tokens would read as one without it (7.2.3), and no zero before the
-point of a real below one (7.3.3). A string is spelled as it came in all of them
+point of a real below one (7.3.3). `Line` is for tools that take a file line by
+line, and for a file that is to be edited: an object is on one line from its
+number to its `endobj`, whatever is in it, with a space before each entry of a
+dictionary, and the data of a stream stands between the line that ends in
+`stream` and that of `endstream endobj`. A string is spelled as it came in all
+of them, in hexadecimal digits or between parentheses; between those `Line` has
+printable characters alone, and any other byte as an escape
 (`each_syntax_lays_an_object_out_its_own_way`,
 `every_syntax_reads_back_as_the_object_it_spells`,
-`a_pretty_line_is_filled_and_no_more`). The dictionaries of streams, trailers,
-the objects in a container and the parameters of a linearized file are laid out
-so too. The lines that frame an object are not, for ISO 19005 has each on its
-own, nor is the dictionary of a signature, which is patched where it lies.
+`a_pretty_line_is_filled_and_no_more`, `a_line_has_no_byte_that_is_not_printed`).
+The dictionaries of streams, trailers, the objects in a container and the
+parameters of a linearized file are laid out so too. The lines that frame an
+object are not but in `Line`, for ISO 19005 has each on its own, nor is the
+dictionary of a signature, which is patched where it lies.
+
+A real is written to fifteen digits, and one that is a whole number without a
+point, so that it reads back as an integer. `Line` loses neither: a real has a
+point there, and the fewest digits that read back as that very double. Those are
+most often the fewest that tell it from every other, and where the reader makes
+another of them, which rounds more than once what has more digits than a double
+holds or is out of a page's range, they are looked for by reading them
+(`a_line_has_every_digit_of_a_real`).
 
 A compact file is never longer than one written by default. Two things would
 have it so. Shorter text may come to more once it is coded, so a container that
@@ -335,7 +350,31 @@ lengths differ by, which is one more for all of them where only the least is
 shorter: the writer counts what the tables take more and what the objects spare,
 and lays the file out both ways where the one could be the greater
 (`a_compact_file_is_not_longer_for_its_hint_tables`). `/ID` is made of the
-objects as the default spells them, so it is the same in all three.
+objects as the default spells them, so it is the same in all four.
+
+**What each object was.** With `WriteOptions::original_numbers` a comment after
+each object says the number and the generation that it had in the file the
+document was read from, `endobj % was 12 3`. A rewrite has every object at
+generation zero, and a linearized one gives each another number. Nothing is said
+of an object that an edit added, of the writer's own, or of one in an object
+stream, where only the objects themselves have a place (7.5.7).
+
+**The normalised form** is the one in which a file is read, searched, compared and
+edited as text. `WriteOptions::normalised()` are its options: every stream
+decompressed (`undo_filters`), `ObjectSyntax::Line`, `original_numbers`, no object
+stream, and the identifier kept. From the header to the cross-reference table
+there is nothing but the lines of the objects and the data of the streams. Read
+again, the file has the objects that the document had, each equal to the one it
+was down to the last bit of a real, but for what the dictionary of a stream says
+of how its data is stored; and written so once more it is the same file. That is
+held over every committed document, and over one made of what is easily mistaken
+for something else: strings and data that look like comments and like the end of
+an object, streams with a filter that nothing undoes, which keep it, objects that
+came in object streams, and an encrypted file, which is written in the clear
+(`every_committed_document_is_the_same_objects_a_line_each`,
+`what_is_easily_mistaken_reads_again_as_it_was`,
+`a_line_says_all_that_there_is`). It is a form to work on, and no archival one:
+ISO 19005 has the words that frame an object on lines of their own.
 
 **Metadata as it came, where it is asked for.** `WriteOptions::verbatim_metadata`
 leaves the document's metadata as it is, for a file whose metadata is evidence
@@ -554,7 +593,8 @@ the objects of a file are written (`tools/tpdf/src/writing/saving.rs`):
 `--decompress` is `undo_filters`, and `--compress` is `compress`, with `--coding
 flate|brotli` and `--effort fast|ratio|dense` beside it, the effort that of
 whichever coding is asked for. `--streams` is `roles`, one of `fonts`, `images` and
-`others` or several, `--syntax plain|pretty|compact` is `syntax`, `--ascii` is
+`others` or several, `--syntax plain|pretty|compact|line` is `syntax`,
+`--original-numbers` is `original_numbers`, `--ascii` is
 `armour`, `--no-newline-before-endstream` takes `newline_before_endstream` away,
 `--keep-metadata` is `verbatim_metadata`, and `--identifier
 revised|kept|regenerated|static` is `identifier`. `tpdf clean`, whose file is not laid out
@@ -578,7 +618,7 @@ traits in the core, because `wasm32-unknown-unknown` has no files.
 `keep_object_streams`,
 `compress`, `coding` (`StreamCoding::Flate`), `effort` (`DeflateLevel::Ratio`),
 `undo_filters`, `roles` (`StreamRoles::ALL`), `syntax`
-(`ObjectSyntax::Plain`), `armour`, `newline_before_endstream` (on),
+(`ObjectSyntax::Plain`), `original_numbers`, `armour`, `newline_before_endstream` (on),
 `verbatim_metadata`, `identifier`
 (`FileIdentifier::Revised`), `encryption` (`Option<Encryption>`),
 `garbage_collect`, `deduplicate_streams` and `parallelism`

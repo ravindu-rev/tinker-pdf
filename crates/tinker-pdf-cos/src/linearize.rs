@@ -123,11 +123,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object};
+use crate::resolve::Looked;
 use crate::write::coding;
 use crate::write::{
-    write_entry, write_ready, Clear, Codings, Enclosing, Making, Metadata, ObjectCipher, ObjectSet,
-    ObjectSyntax, Passes, Ready, ReadyStream, Roles, Room, Speller, Spelling, StreamCipher,
-    WriteOptions, Written,
+    write_entry, write_ready, Clear, Codings, Enclosing, Lookup, Making, Metadata, ObjectCipher,
+    ObjectSet, ObjectSyntax, Passes, Ready, ReadyStream, Roles, Room, Speller, Spelling,
+    StreamCipher, WriteOptions, Written,
 };
 
 /// How many digits every patchable integer in the parameter dictionary gets.
@@ -302,6 +303,44 @@ struct Placed {
     bytes: Vec<u8>,
     /// How many more it would have spelled plainly ([`Speller::spared`]).
     spared: usize,
+}
+
+/// What the objects of the file were before it numbered them, by the numbers it gave
+/// them, where it is to say so. It refers to every object at generation zero, and looks at
+/// none that way.
+struct Renumbered(BTreeMap<u32, ObjRef>);
+
+impl Renumbered {
+    /// Those of a write by `making` whose objects have the numbers that `mapping` gives
+    /// them.
+    fn of(mapping: &BTreeMap<u32, u32>, making: &Making<'_>) -> Renumbered {
+        let was = |(from, to): (&u32, &u32)| Some((*to, making.lookup.original(*from)?));
+        Renumbered(match making.spelling.says_what_was {
+            true => mapping.iter().filter_map(was).collect(),
+            false => BTreeMap::new(),
+        })
+    }
+}
+
+impl Lookup for Renumbered {
+    fn look<'a>(&'a self, object: &'a Object) -> Looked<'a> {
+        match self.finds(object) {
+            true => Looked::Held(object),
+            false => Looked::NULL,
+        }
+    }
+
+    fn finds(&self, object: &Object) -> bool {
+        !matches!(object, Object::Ref(_))
+    }
+
+    fn generation(&self, _: ObjRef) -> u16 {
+        0
+    }
+
+    fn original(&self, num: u32) -> Option<ObjRef> {
+        self.0.get(&num).copied()
+    }
 }
 
 impl Plan {
@@ -555,10 +594,10 @@ impl Plan {
         let stated = making
             .metadata
             .map(|metadata| metadata.renumbered(&mapping));
-        // What is renumbered refers to every object at generation zero.
+        let renumbered = Renumbered::of(&mapping, making);
         let speller = Speller {
             stated: stated.as_ref(),
-            lookup: None,
+            lookup: Some(&renumbered),
             ..making.speller()
         };
 
@@ -1018,9 +1057,10 @@ impl Plan {
         // The number is the head group's first, not a reserved one. It is a
         // `Plan` field, so both builds of this dictionary produce the same
         // length and `emit`'s assertion holds.
-        let mut out = format!("{} 0 obj\n", self.parameters_object).into_bytes();
+        let mut out = Vec::new();
+        speller.begin(&mut out, self.parameters_object, 0);
         speller.dict_with(&mut out, &Dict::new(), &parameters);
-        out.extend_from_slice(b"\nendobj\n");
+        speller.end(&mut out, self.parameters_object);
         out
     }
 

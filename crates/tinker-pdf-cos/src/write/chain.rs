@@ -10,6 +10,7 @@ use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object};
 use crate::resolve::{Looked, Resolve};
 use crate::streams::{one_each, parameters_of};
+use crate::xref::XrefEntry;
 use crate::CosDocument;
 
 /// Where a write finds what its objects refer to: the entries of a stream's dictionary,
@@ -28,6 +29,12 @@ pub(crate) trait Lookup: Sync {
     /// The generation that the object `r` names is at in the file that is written, which a
     /// reference to it has to state (7.3.10).
     fn generation(&self, r: ObjRef) -> u16;
+
+    /// The number and the generation that object `num` of what is written had in the file
+    /// that the document was read from, where it had any.
+    fn original(&self, _num: u32) -> Option<ObjRef> {
+        None
+    }
 }
 
 /// What the write writes. A stream among it has no value of its own to give, and is null,
@@ -50,6 +57,10 @@ impl Lookup for ObjectSet {
     fn generation(&self, _: ObjRef) -> u16 {
         0
     }
+
+    fn original(&self, num: u32) -> Option<ObjRef> {
+        self.originals.get(&num).copied()
+    }
 }
 
 /// What the document has, changed or not, each at the generation it had: an update writes
@@ -67,6 +78,12 @@ impl Lookup for DocumentEditor {
             0 => r.gen,
             at => at,
         }
+    }
+
+    fn original(&self, num: u32) -> Option<ObjRef> {
+        let entry = self.document().xref().get(num)?;
+        let is_there = !matches!(entry, XrefEntry::Free { .. });
+        is_there.then(|| ObjRef::new(num, self.document().generation(num)))
     }
 }
 

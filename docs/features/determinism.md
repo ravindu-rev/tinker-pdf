@@ -786,6 +786,12 @@ files to a committed value (`WRITE_SWITCHES`). Before it hashes, it holds both d
 to `FileIdentifier::STATIC` where that is asked for, and to strings of their own, the same
 in every save, where it is not.
 
+**The normalised form is pinned as two files.**
+`the_normalised_form_is_the_same_bytes_on_every_target` writes a file of odd values and one
+whose objects lie in object streams in it ([writing](writing.md)), and holds the SHA-256 of
+the two to a committed value (`NORMALISED_FORMS`). The digits of a real that fifteen do not
+say are looked for by reading them, so this pins what the reader makes of a decimal too.
+
 **An annotation's text is pinned by its JSON.**
 `annotation_text_is_stable_across_targets` reads every annotation of the
 subtype fixture page `annotation_text.rs` reads — one of each subtype but

@@ -4,12 +4,15 @@
 
 use super::chain::Lookup;
 use super::metadata::StatedObjects;
+use crate::lexer::{Lexer, TokenKind};
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object, PdfString};
+use crate::warn::WarningSink;
 
 /// How a save lays out the text of its objects
 /// ([`WriteOptions::syntax`](super::WriteOptions::syntax)). Each way reads back
-/// as the same objects, and a string is spelled as it came in all of them.
+/// as the same objects, and a string is spelled as it came in all of them, in
+/// hexadecimal digits or between parentheses.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ObjectSyntax {
@@ -24,6 +27,16 @@ pub enum ObjectSyntax {
     /// In as few bytes as tell each token from the next (7.2.3), a real below
     /// one without the zero before its point (7.3.3).
     Compact,
+    /// For tools that read a file line by line, and for people who edit one: an
+    /// object on one line from its number to its `endobj`, whatever is in it, with
+    /// a space before each entry of a dictionary. A stream has two, its data between
+    /// them: the first ends in `stream`, and the second is `endstream endobj`.
+    ///
+    /// Nothing is lost in it. A string between parentheses has only printable
+    /// characters, and every other as an escape (7.3.4.2); and a real reads back as
+    /// a real and as the very one, with a point where it is a whole number and with
+    /// as many digits as it takes, where the others round it to fifteen.
+    Line,
 }
 
 /// How a write spells its objects.
@@ -38,6 +51,9 @@ pub(crate) struct Spelling {
     /// Whether `endstream` follows the data of a stream on its last line
     /// ([`WriteOptions::newline_before_endstream`](super::WriteOptions::newline_before_endstream)).
     pub(crate) runs_on: bool,
+    /// Whether a comment after each object says what it was in the file it is from
+    /// ([`WriteOptions::original_numbers`](super::WriteOptions::original_numbers)).
+    pub(crate) says_what_was: bool,
 }
 
 impl Spelling {
@@ -48,6 +64,7 @@ impl Spelling {
             syntax: options.syntax,
             ascii: false,
             runs_on: !options.newline_before_endstream,
+            says_what_was: options.original_numbers,
         }
     }
 }
@@ -59,8 +76,8 @@ pub(crate) struct Speller<'a> {
     pub(crate) spelling: Spelling,
     /// The dictionaries that are spelled as they were, by number.
     pub(crate) stated: Option<&'a StatedObjects>,
-    /// What knows the generation each object is at in the file. A reference is spelled as
-    /// it is where nothing does.
+    /// What knows the generation each object is at in the file, and what it was in the one
+    /// it is from. A reference is spelled as it is where nothing does.
     pub(crate) lookup: Option<&'a dyn Lookup>,
 }
 
@@ -83,6 +100,44 @@ impl<'a> Speller<'a> {
     /// The reference that object `num` of the file is written under.
     pub(crate) fn at(self, num: u32) -> ObjRef {
         ObjRef::new(num, self.generation(ObjRef::new(num, 0)))
+    }
+
+    /// Begins object `num` of the file, at generation `gen` (7.3.10). Its value is what is
+    /// written next.
+    pub(crate) fn begin(self, out: &mut Vec<u8>, num: u32, gen: u16) {
+        out.extend_from_slice(format!("{num} {gen} obj").as_bytes());
+        self.set_off(out);
+    }
+
+    /// Writes the data of a stream after its dictionary (7.3.8.1).
+    pub(crate) fn data(self, out: &mut Vec<u8>, data: &[u8]) {
+        self.set_off(out);
+        out.extend_from_slice(b"stream\n");
+        out.extend_from_slice(data);
+        if !self.spelling.runs_on {
+            out.push(b'\n');
+        }
+        out.extend_from_slice(b"endstream");
+    }
+
+    /// Ends object `num`, whose value is what was written last, and says after it what it
+    /// was in the file it is from, where the write is to and there is one.
+    pub(crate) fn end(self, out: &mut Vec<u8>, num: u32) {
+        self.set_off(out);
+        out.extend_from_slice(b"endobj");
+        let originals = self.lookup.filter(|_| self.spelling.says_what_was);
+        if let Some(was) = originals.and_then(|originals| originals.original(num)) {
+            out.extend_from_slice(format!(" % was {} {}", was.num, was.gen).as_bytes());
+        }
+        out.push(b'\n');
+    }
+
+    /// Sets the value of an object off from the words it is framed by.
+    fn set_off(self, out: &mut Vec<u8>) {
+        out.push(match self.spelling.syntax {
+            ObjectSyntax::Line => b' ',
+            _ => b'\n',
+        });
     }
 
     /// Writes one object.
@@ -132,7 +187,7 @@ impl<'a> Speller<'a> {
         self.entries_at(out, dict, 0);
         for (key, value) in spelled {
             match self.spelling.syntax {
-                ObjectSyntax::Plain => out.push(b' '),
+                ObjectSyntax::Plain | ObjectSyntax::Line => out.push(b' '),
                 ObjectSyntax::Pretty => new_line(out, 1),
                 ObjectSyntax::Compact => {}
             }
@@ -140,7 +195,7 @@ impl<'a> Speller<'a> {
             self.value_at(out, |out| out.extend_from_slice(value));
         }
         match self.spelling.syntax {
-            ObjectSyntax::Plain => out.push(b' '),
+            ObjectSyntax::Plain | ObjectSyntax::Line => out.push(b' '),
             ObjectSyntax::Pretty => new_line(out, 0),
             ObjectSyntax::Compact => {}
         }
@@ -155,7 +210,7 @@ impl<'a> Speller<'a> {
         self.numbered(out, num, object);
         match self.spelling.syntax {
             ObjectSyntax::Plain => out.push(b' '),
-            ObjectSyntax::Pretty => out.push(b'\n'),
+            ObjectSyntax::Pretty | ObjectSyntax::Line => out.push(b'\n'),
             ObjectSyntax::Compact => return at + usize::from(set_apart(out, at)),
         }
         at
@@ -277,6 +332,32 @@ pub fn write_literal(out: &mut Vec<u8>, bytes: &[u8]) {
     out.push(b')');
 }
 
+/// Writes a literal string as [`write_literal`] does, of printable characters alone: any
+/// other byte by its escape in Table 3, or by its code in three octal digits.
+fn write_escaped(out: &mut Vec<u8>, bytes: &[u8]) {
+    out.push(b'(');
+    for &byte in bytes {
+        let escape = match byte {
+            b'(' | b')' | b'\\' => byte,
+            b'\n' => b'n',
+            b'\r' => b'r',
+            b'\t' => b't',
+            0x08 => b'b',
+            0x0C => b'f',
+            b' '..=b'~' => {
+                out.push(byte);
+                continue;
+            }
+            _ => {
+                out.extend_from_slice(format!("\\{byte:03o}").as_bytes());
+                continue;
+            }
+        };
+        out.extend_from_slice(&[b'\\', escape]);
+    }
+    out.push(b')');
+}
+
 /// Writes a name, escaping what 7.3.5 requires, so that a reader takes back
 /// exactly `bytes`.
 pub fn write_name(out: &mut Vec<u8>, bytes: &[u8]) {
@@ -325,6 +406,88 @@ pub(crate) fn write_real(out: &mut Vec<u8>, value: f64) {
     // which still makes it a real ("4." is one).
     if value.abs() >= INTEGER_TOKEN_LIMIT && !trimmed.contains('.') {
         out.push(b'.');
+    }
+}
+
+/// Writes `value` so that a reader takes back that real and no other, and as a real:
+/// with a point whether it is whole or not, and in as many digits as it takes, where
+/// [`write_real`] stops at fifteen. One that is not finite is zero, as it is there.
+///
+/// The fewest digits that tell a double from every other are most often it. But this
+/// engine reads nineteen digits of a decimal at most and may round what they say more than
+/// once, so a double that a file states in seventeen digits or more may be read of other
+/// ones than those: they are looked for by reading them ([`read_as`]). There are some for
+/// every real that a file can state. A caller may put one that there are none for, and has
+/// the nearest that there are.
+fn write_exact_real(out: &mut Vec<u8>, value: f64) {
+    let value = if value.is_finite() { value } else { 0.0 };
+    if value.is_sign_negative() {
+        out.push(b'-');
+    }
+    let magnitude = value.abs();
+    let mut fewest = format!("{magnitude}");
+    if !fewest.contains('.') {
+        fewest.push_str(".0");
+    }
+    let is_read = read_real(&fewest).to_bits() == magnitude.to_bits();
+    let looked_for = (!is_read).then(|| read_as(magnitude)).flatten();
+    out.extend_from_slice(looked_for.unwrap_or(fewest).as_bytes());
+}
+
+/// The real that `text`, a number with a point, is read as.
+fn read_real(text: &str) -> f64 {
+    let mut lexer = Lexer::new(text.as_bytes());
+    match lexer.next_token(&mut WarningSink::new()).kind {
+        TokenKind::Real(value) => value,
+        _ => f64::NAN,
+    }
+}
+
+/// How many digits of a decimal the reader takes.
+const DIGITS_READ: usize = 19;
+
+/// The shortest decimal that is read as `value`, which is above zero, where there is one.
+///
+/// Of a decimal's digits and its power of ten the reader makes a real in steps that round,
+/// each of which leaves the greater the greater: so of all the decimals of so many digits and
+/// one power the least that is read as `value` or more is found by halves, close to the one
+/// that is nearest to it.
+fn read_as(value: f64) -> Option<String> {
+    (1..=DIGITS_READ).find_map(|digits| {
+        let nearest = format!("{value:.*e}", digits - 1);
+        let (stated, power) = nearest.split_once('e')?;
+        let stated: u64 = stated.replace('.', "").parse().ok()?;
+        let after = i32::try_from(digits - 1).ok()?;
+        let power = power.parse::<i32>().ok()?.checked_sub(after)?;
+
+        // A few of the last places that a double has, which are of sixteen digits or
+        // seventeen.
+        let places = digits.saturating_sub(16);
+        let close = 4 * 10u64.pow(u32::try_from(places).ok()?);
+        let mut least = stated.saturating_sub(close);
+        let mut most = stated.saturating_add(close);
+        while least < most {
+            let middle = least + (most - least) / 2;
+            match read_real(&decimal(middle, power)) < value {
+                true => least = middle + 1,
+                false => most = middle,
+            }
+        }
+        let found = decimal(least, power);
+        (read_real(&found) == value).then_some(found)
+    })
+}
+
+/// `digits` times ten to the `power`, written out with a point (7.3.3).
+fn decimal(digits: u64, power: i32) -> String {
+    let digits = digits.to_string();
+    let moved = usize::try_from(power.unsigned_abs()).unwrap_or(0);
+    if power >= 0 {
+        return format!("{digits}{}.", "0".repeat(moved));
+    }
+    match digits.split_at_checked(digits.len().wrapping_sub(moved)) {
+        Some((whole, rest)) if !whole.is_empty() => format!("{whole}.{rest}"),
+        _ => format!("0.{}{digits}", "0".repeat(moved - digits.len())),
     }
 }
 
@@ -490,6 +653,9 @@ impl Speller<'_> {
             Object::String(s) if self.spelling.ascii && !is_text(&s.bytes) => {
                 write_hex(out, &s.bytes);
             }
+            Object::String(s) if self.spelling.syntax == ObjectSyntax::Line && !s.hex => {
+                write_escaped(out, &s.bytes);
+            }
             Object::String(s) => write_string(out, s),
             Object::Name(n) => self.name(out, *n),
             Object::Ref(r) => {
@@ -521,7 +687,7 @@ impl Speller<'_> {
                 _ if in_lines => new_line(out, depth + 1),
                 _ if i == 0 => {}
                 ObjectSyntax::Pretty if is_full(out) => new_line(out, depth + 1),
-                ObjectSyntax::Plain | ObjectSyntax::Pretty => out.push(b' '),
+                ObjectSyntax::Plain | ObjectSyntax::Pretty | ObjectSyntax::Line => out.push(b' '),
                 ObjectSyntax::Compact => {}
             }
             self.object_at(out, item, depth + 1);
@@ -548,8 +714,11 @@ impl Speller<'_> {
     fn dict_at(self, out: &mut Vec<u8>, dict: &Dict, depth: u32) {
         out.extend_from_slice(b"<<");
         self.entries_at(out, dict, depth);
-        if self.spelling.syntax == ObjectSyntax::Pretty && !dict.is_empty() {
-            new_line(out, depth);
+        match self.spelling.syntax {
+            _ if dict.is_empty() => {}
+            ObjectSyntax::Pretty => new_line(out, depth),
+            ObjectSyntax::Line => out.push(b' '),
+            ObjectSyntax::Plain | ObjectSyntax::Compact => {}
         }
         out.extend_from_slice(b">>");
     }
@@ -557,8 +726,10 @@ impl Speller<'_> {
     /// The entries of a dictionary that is `depth` deep.
     fn entries_at(self, out: &mut Vec<u8>, dict: &Dict, depth: u32) {
         for (key, value) in dict.iter() {
-            if self.spelling.syntax == ObjectSyntax::Pretty {
-                new_line(out, depth + 1);
+            match self.spelling.syntax {
+                ObjectSyntax::Pretty => new_line(out, depth + 1),
+                ObjectSyntax::Line => out.push(b' '),
+                ObjectSyntax::Plain | ObjectSyntax::Compact => {}
             }
             self.name(out, *key);
             self.value_at(out, |out| self.object_at(out, value, depth + 1));
@@ -578,6 +749,9 @@ impl Speller<'_> {
     }
 
     fn real(self, out: &mut Vec<u8>, value: f64) {
+        if self.spelling.syntax == ObjectSyntax::Line {
+            return write_exact_real(out, value);
+        }
         let at = out.len();
         write_real(out, value);
         if self.spelling.syntax == ObjectSyntax::Compact {
@@ -628,11 +802,12 @@ mod tests {
         out
     }
 
-    /// The three of them.
-    const EVERY: [ObjectSyntax; 3] = [
+    /// The four of them.
+    const EVERY: [ObjectSyntax; 4] = [
         ObjectSyntax::Plain,
         ObjectSyntax::Pretty,
         ObjectSyntax::Compact,
+        ObjectSyntax::Line,
     ];
 
     #[test]
@@ -654,6 +829,12 @@ mod tests {
             "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595.5 -.5]/Resources\
              <</Font<</F1 5 0 R>>/ExtGState<<>>>>/Contents[6 0 R 7 0 R]/Tabs/S\
              /AA[<</S/JavaScript/JS(1)>>null]/Hidden true/ID[<AB><CD>(e)]>>"
+        );
+        assert_eq!(
+            text(ObjectSyntax::Line),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.5 -0.5] /Resources \
+             << /Font << /F1 5 0 R >> /ExtGState <<>> >> /Contents [6 0 R 7 0 R] /Tabs /S \
+             /AA [<< /S /JavaScript /JS (1) >> null] /Hidden true /ID [<AB> <CD> (e)] >>"
         );
         let pretty = "\
 <<
@@ -682,24 +863,115 @@ mod tests {
     }
 
     /// A real has a point and no more digits than say it, but the compact one
-    /// has none before the point either; a whole one has no point in any.
+    /// has none before the point either; a whole one has no point in any but
+    /// the one that has every object read back as it was.
     #[test]
     fn a_compact_real_has_no_digit_that_says_nothing() {
         let names = names();
-        for (real, plain, compact) in [
-            (0.5, "0.5", ".5"),
-            (-0.25, "-0.25", "-.25"),
-            (10.5, "10.5", "10.5"),
-            (0.0, "0", "0"),
-            (-3.0, "-3", "-3"),
-            (100.0, "100", "100"),
+        for (real, plain, compact, line) in [
+            (0.5, "0.5", ".5", "0.5"),
+            (-0.25, "-0.25", "-.25", "-0.25"),
+            (10.5, "10.5", "10.5", "10.5"),
+            (0.0, "0", "0", "0.0"),
+            (-3.0, "-3", "-3", "-3.0"),
+            (100.0, "100", "100", "100.0"),
         ] {
             let text = EVERY.map(|syntax| spelled(&Object::Real(real), syntax, &names));
             assert_eq!(
                 text,
-                [plain, plain, compact].map(|text| text.as_bytes().to_vec())
+                [plain, plain, compact, line].map(|text| text.as_bytes().to_vec())
             );
         }
+    }
+
+    /// **A real on a line of its own reads back as itself, to the last bit**, and as a real:
+    /// each that a file can state, of as many digits as the reader takes and however small
+    /// or large; one that is nothing keeps its sign.
+    #[test]
+    fn a_line_has_every_digit_of_a_real() {
+        let names = names();
+        let read = |text: &str| match parsed(text.as_bytes(), &names) {
+            Object::Real(value) => value,
+            other => panic!("{text} is {other:?}"),
+        };
+        let line = |value: f64| {
+            let text = spelled(&Object::Real(value), ObjectSyntax::Line, &names);
+            String::from_utf8(text).expect("ASCII")
+        };
+        let mut stated: Vec<String> = [
+            "5.",
+            "-0.0",
+            "595.2755905511811",
+            "0.3333333333333333",
+            // Of digits that are read as another real than they are nearest to.
+            "90271859097.674279",
+            "7800309926355649.",
+            "249912535893323.7811",
+            "9283.8270114338177",
+            "0.000000000000000000001234",
+            "1234567890123456789012.5",
+        ]
+        .map(str::to_string)
+        .to_vec();
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut next = |below: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % below
+        };
+        for _ in 0..20_000 {
+            let most = 10u64.pow(1 + next(19) as u32);
+            let digits = next(most).to_string();
+            let zeros = "0".repeat(next(40) as usize);
+            let at = next(digits.len() as u64 + 1) as usize;
+            stated.push(match (at, next(4)) {
+                (0, _) => format!("0.{zeros}{digits}"),
+                (_, 0) => format!("-{digits}{zeros}."),
+                _ => format!("{}.{}", &digits[..at], &digits[at..]),
+            });
+        }
+        for stated in stated {
+            let value = read(&stated);
+            let written = line(value);
+            assert_eq!(
+                read(&written).to_bits(),
+                value.to_bits(),
+                "{stated} as {written}"
+            );
+        }
+        // The digits are no more than it takes, and what is no number of a file's is none.
+        assert_eq!(line(0.1), "0.1");
+        assert_eq!(line(1.0 / 3.0), "0.3333333333333333");
+        assert_eq!(line(1e20), "100000000000000000000.0");
+        assert_eq!(line(f64::NAN), "0.0");
+        assert_eq!(line(f64::NEG_INFINITY), "0.0");
+        assert_eq!(read(&line(f64::MAX)), f64::MAX);
+    }
+
+    /// **A string on a line of its own is of printable characters**, whatever its bytes are,
+    /// and reads back as those.
+    #[test]
+    fn a_line_has_no_byte_that_is_not_printed() {
+        let names = names();
+        let line = |bytes: &[u8]| {
+            let string = Object::String(PdfString::literal(bytes.to_vec()));
+            let text = spelled(&string, ObjectSyntax::Line, &names);
+            assert!(text.iter().all(|byte| matches!(byte, b' '..=b'~')));
+            assert_eq!(parsed(&text, &names), string);
+            String::from_utf8(text).expect("ASCII")
+        };
+        let every: Vec<u8> = (0..=255).collect();
+        line(&every);
+        let backwards: Vec<u8> = every.into_iter().rev().collect();
+        line(&backwards);
+        // A code has three digits, so that one after it is none of its own.
+        assert_eq!(line(b"\x0012\xFF7\x08"), r"(\00012\3777\b)");
+        assert_eq!(line(b"a\r\nb\nc\td\x0C"), r"(a\r\nb\nc\td\f)");
+        assert_eq!(line(b"endobj % (was) \\"), r"(endobj % \(was\) \\)");
+        // One in hexadecimal digits stays so.
+        let hex = Object::String(PdfString::hex(b"\n".to_vec()));
+        assert_eq!(spelled(&hex, ObjectSyntax::Line, &names), b"<0A>");
     }
 
     /// **Whatever stands beside whatever, each syntax reads back as the object
@@ -820,6 +1092,10 @@ mod tests {
             (
                 ObjectSyntax::Compact,
                 "<</Size 3/Prev 0000000012/H[00 01]>>",
+            ),
+            (
+                ObjectSyntax::Line,
+                "<< /Size 3 /Prev 0000000012 /H [00 01] >>",
             ),
         ] {
             let mut out = Vec::new();

@@ -708,6 +708,13 @@ impl DocumentEditor {
                 if options.keep_object_streams {
                     self.state_object_streams(&mut all);
                 }
+                if options.original_numbers {
+                    for num in all.numbers() {
+                        if let Some(was) = write::Lookup::original(self, num) {
+                            all.state_original(num, was);
+                        }
+                    }
+                }
                 write::rewrite_sealed(
                     &all,
                     &trailer,

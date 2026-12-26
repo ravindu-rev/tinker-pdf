@@ -25,13 +25,14 @@ use super::{
 use crate::Options;
 
 /// The flags that say how a file is written.
-pub(super) const WRITTEN: [&str; 10] = [
+pub(super) const WRITTEN: [&str; 11] = [
     "--decompress",
     "--compress",
     "--coding",
     "--effort",
     "--streams",
     "--syntax",
+    "--original-numbers",
     "--ascii",
     "--no-newline-before-endstream",
     "--keep-metadata",
@@ -55,8 +56,10 @@ pub(crate) struct Saving {
     effort: Option<Effort>,
     /// `--streams LIST`: the streams that those four are of.
     roles: Option<StreamRoles>,
-    /// `--syntax plain|pretty|compact`.
+    /// `--syntax plain|pretty|compact|line`.
     syntax: ObjectSyntax,
+    /// `--original-numbers`: each object followed by what it was.
+    original_numbers: bool,
     /// `--ascii`: the file as text.
     ascii: bool,
     /// `--no-newline-before-endstream`: the data of a stream ended by that word alone.
@@ -125,11 +128,13 @@ impl Saving {
                     "plain" => Some(ObjectSyntax::Plain),
                     "pretty" => Some(ObjectSyntax::Pretty),
                     "compact" => Some(ObjectSyntax::Compact),
+                    "line" => Some(ObjectSyntax::Line),
                     _ => None,
                 };
-                let what = "`plain`, `pretty` or `compact`";
+                let what = "`plain`, `pretty`, `compact` or `line`";
                 self.syntax = read(flag, &value()?, what, syntax)?;
             }
+            "--original-numbers" => self.original_numbers = true,
             "--ascii" => self.ascii = true,
             "--no-newline-before-endstream" => self.runs_on = true,
             "--keep-metadata" => self.keep_metadata = true,
@@ -183,6 +188,7 @@ impl Saving {
             effort: flate,
             roles: self.roles.unwrap_or(usual.roles),
             syntax: self.syntax,
+            original_numbers: self.original_numbers,
             armour: self.ascii,
             newline_before_endstream: !self.runs_on,
             verbatim_metadata: self.keep_metadata,
@@ -273,7 +279,7 @@ mod tests {
     type Asked = (&'static [&'static str], fn(&mut WriteOptions), bool);
 
     /// Every flag with each of its values.
-    const ASKED: [Asked; 22] = [
+    const ASKED: [Asked; 24] = [
         (&["--decompress"], |o| o.undo_filters = true, true),
         (&["--compress"], |o| o.compress = true, true),
         (
@@ -348,6 +354,12 @@ mod tests {
             |o| o.syntax = ObjectSyntax::Compact,
             true,
         ),
+        (
+            &["--syntax", "line"],
+            |o| o.syntax = ObjectSyntax::Line,
+            true,
+        ),
+        (&["--original-numbers"], |o| o.original_numbers = true, true),
         (&["--ascii"], |o| o.armour = true, true),
         (
             &["--no-newline-before-endstream"],
@@ -617,7 +629,7 @@ mod tests {
                 "fonts,faces",
                 "`fonts`, `images` or `others`, or several of them, `fonts,images`",
             ),
-            ("--syntax", "", "`plain`, `pretty` or `compact`"),
+            ("--syntax", "", "`plain`, `pretty`, `compact` or `line`"),
             (
                 "--identifier",
                 "none",

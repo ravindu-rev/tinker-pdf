@@ -105,6 +105,10 @@ mod plates;
 #[path = "../../tinker-pdf-cos/tests/packed_support/mod.rs"]
 mod packed_support;
 
+/// The file of values that are easily spelled as others, that the normalised form's own
+/// tests save.
+mod odd_support;
+
 /// The report made in code that the layout group times, and its markup.
 #[path = "../benches/support/made.rs"]
 mod made;
@@ -15351,6 +15355,44 @@ fn each_write_switch_is_the_same_bytes_on_every_target() {
          determinism bug; if how a file is written changed on purpose, read it first, \
          then paste:\n\n\
          const WRITE_SWITCHES: &str = \"{hash}\";\n"
+    );
+}
+
+/// What `the_normalised_form_is_the_same_bytes_on_every_target` hashes: the normalised form of
+/// a file of odd values and of one whose objects lie in object streams, one after the other,
+/// recorded from the first target it runs on, which prints the line to paste, and held on
+/// every other.
+const NORMALISED_FORMS: &str = "eccb148f0945d02f8b614e7d4094a86c1b4a6e74ecd525ee64186dd6175b2590";
+
+/// **The normalised form of a file is the same bytes on every target** (SU-03.1), by the SHA-256
+/// of that of two files made by hand. The first has reals that no fifteen digits say, whose
+/// digits are looked for by reading them, so that it holds how a real is read and written on
+/// each target to one answer. Before it hashes, it holds each to be its own normalised form.
+#[test]
+fn the_normalised_form_is_the_same_bytes_on_every_target() {
+    use tinker_pdf::WriteOptions;
+
+    let mut all = Vec::new();
+    for (name, input) in [
+        ("odd values", odd_support::odd()),
+        ("objects in streams", packed_support::packed()),
+    ] {
+        let saved = |document: &Document| document.editor().save(&WriteOptions::normalised());
+        let form = saved(&Document::open(input.clone()).expect("it opens"));
+        let read = written_support::rewritten(name, input, form.clone());
+        let again = String::from_utf8_lossy(&saved(&read)).into_owned();
+        // But for the one object that was at another generation, once.
+        let once = String::from_utf8_lossy(&form).replace("% was 9 3\n", "% was 9 0\n");
+        assert_eq!(again, once, "{name}");
+        all.extend_from_slice(&form);
+    }
+    let hash = sha(&all);
+    assert_eq!(
+        hash, NORMALISED_FORMS,
+        "the files are not the bytes they were. If two targets disagree, this is a \
+         determinism bug; if how a file is written changed on purpose, read it first, \
+         then paste:\n\n\
+         const NORMALISED_FORMS: &str = \"{hash}\";\n"
     );
 }
 

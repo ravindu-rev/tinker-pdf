@@ -45,7 +45,6 @@ is checked for breaks and documented by examples that run.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| SU-03.1 | build | The normalised form: every stream decompressed through `WriteOptions::undo_filters`, the syntax normalised through `ObjectSyntax::Pretty`, one object per line, each object's original number and generation kept as a comment. | `crates/tinker-pdf-cos/src/write.rs`, `crates/tinker-pdf/tests/normalised_form.rs` (new) | `normalised_form.rs` (new): every committed fixture writes one object per line and re-opens to an equal object graph. | ED-37.1, ED-37.5 |
 | SU-03.2 | build | A fix-offsets pass that makes hand edits valid again: cross-reference offsets, stream lengths and the trailer recomputed; `tpdf normalise` writes the form and `tpdf normalise --fix` repairs an edited one. | `crates/tinker-pdf-cos/src/write.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/normalised_form.rs` (new) | A normalised fixture hand-edited in the test and fixed re-opens with the edit and passes the strict validator; the command does both on `testdata/` fixtures. | SU-03.1 |
 
 ## SU-04 — A structural check with an exit-code contract

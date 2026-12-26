@@ -768,7 +768,7 @@ pub(crate) fn write_ready(
     sealed: Option<Vec<u8>>,
 ) {
     let at = speller.at(num);
-    out.extend_from_slice(format!("{num} {} obj\n", at.gen).as_bytes());
+    speller.begin(out, num, at.gen);
     match entry {
         Ready::Object(object) => match crypt {
             // 7.6.2: every string in the file is encrypted too, not only the
@@ -808,15 +808,10 @@ pub(crate) fn write_ready(
                 }
                 None => speller.numbered(out, num, &Object::Dict(dict)),
             }
-            out.extend_from_slice(b"\nstream\n");
-            out.extend_from_slice(&data);
-            if !speller.spelling.runs_on {
-                out.push(b'\n');
-            }
-            out.extend_from_slice(b"endstream");
+            speller.data(out, &data);
         }
     }
-    out.extend_from_slice(b"\nendobj\n");
+    speller.end(out, num);
 }
 
 #[cfg(test)]

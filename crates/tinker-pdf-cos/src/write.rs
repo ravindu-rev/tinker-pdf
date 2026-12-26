@@ -27,7 +27,7 @@ use tinker_pdf_filters::DeflateLevel;
 use tinker_pdf_pool::Parallelism;
 
 use crate::name::{Name, NameTable};
-use crate::object::{Dict, Object, PdfString};
+use crate::object::{Dict, ObjRef, Object, PdfString};
 use crate::xref::unused_from;
 
 mod chain;
@@ -43,8 +43,7 @@ mod undo;
 mod update;
 mod xref;
 
-use chain::Lookup;
-pub(crate) use chain::{stating_filters, Clear, Enclosing};
+pub(crate) use chain::{stating_filters, Clear, Enclosing, Lookup};
 pub(crate) use coding::Codings;
 pub use coding::{Coder, StreamCoding};
 pub(crate) use metadata::{holders, Metadata, Stated};
@@ -279,11 +278,22 @@ pub struct WriteOptions {
     ///
     /// The file holds the same objects in every one, under the same
     /// identifier (14.4), and written as [`ObjectSyntax::Compact`] it is never
-    /// longer than by default. What frames an object — the lines of `obj`,
-    /// `stream` and `endobj` — and the cross-reference table are the same in
-    /// all of them, and so is the dictionary of a signature, which is patched
-    /// where it lies once the file is whole.
+    /// longer than by default. What frames an object, `obj`, `stream` and
+    /// `endobj`, has lines of its own in all of them but
+    /// [`ObjectSyntax::Line`]. The cross-reference table is the same in all of
+    /// them, and so is the dictionary of a signature, which is patched where it
+    /// lies once the file is whole.
     pub syntax: ObjectSyntax,
+    /// Say after each object, in a comment (7.2.4), what it was in the file that the
+    /// document was read from: `endobj % was 12 3`, its number there and its
+    /// generation. Off by default.
+    ///
+    /// A rewrite has every object at generation zero, and one laid out for its first page
+    /// ([`WriteOptions::linearize`]) gives each another number too. Nothing is said of an
+    /// object that was in no such file, of what the save writes for itself, as the
+    /// cross-reference stream, or of an object in an object stream, which has its numbers
+    /// ahead of its objects and no comments (7.5.7).
+    pub original_numbers: bool,
     /// Write the file as ASCII text: a stream that is not text as the
     /// hexadecimal digits of its bytes, behind `/ASCIIHexDecode` (7.4.2) ahead
     /// of the filters it has, and a string that is not text in digits too.
@@ -392,6 +402,7 @@ impl Default for WriteOptions {
             undo_filters: false,
             roles: StreamRoles::ALL,
             syntax: ObjectSyntax::Plain,
+            original_numbers: false,
             armour: false,
             newline_before_endstream: true,
             verbatim_metadata: false,
@@ -400,6 +411,29 @@ impl Default for WriteOptions {
             garbage_collect: false,
             deduplicate_streams: false,
             parallelism: Parallelism::Serial,
+        }
+    }
+}
+
+impl WriteOptions {
+    /// The form of a file that is read, searched, compared and edited as text: every
+    /// stream decompressed ([`WriteOptions::undo_filters`]), each object on a line that
+    /// loses nothing ([`ObjectSyntax::Line`]) and says what it was
+    /// ([`WriteOptions::original_numbers`]), none in an object stream, and the identifier
+    /// of the file it is made from ([`FileIdentifier::Kept`]). The rest is by default.
+    ///
+    /// Read again, the file has the objects that the document has, each equal to the one
+    /// it was, but for what says how the data of a stream is stored. A document that was
+    /// opened with a password is written without its encryption, and a stream whose
+    /// filters cannot be undone keeps them.
+    #[must_use]
+    pub fn normalised() -> WriteOptions {
+        WriteOptions {
+            undo_filters: true,
+            syntax: ObjectSyntax::Line,
+            original_numbers: true,
+            identifier: FileIdentifier::Kept,
+            ..WriteOptions::default()
         }
     }
 }
@@ -481,6 +515,9 @@ pub struct ObjectSet {
     /// Where those lay that came in an object stream, for a write that keeps them
     /// there ([`WriteOptions::keep_object_streams`]).
     came_in: BTreeMap<u32, CameIn>,
+    /// What those were that came out of a file, for a write that says so
+    /// ([`WriteOptions::original_numbers`]).
+    originals: BTreeMap<u32, ObjRef>,
 }
 
 impl ObjectSet {
@@ -553,6 +590,11 @@ impl ObjectSet {
     /// Records the object stream that object `num` came in.
     pub(crate) fn state_came_in(&mut self, num: u32, place: CameIn) {
         self.came_in.insert(num, place);
+    }
+
+    /// Records what object `num` was in the file it came out of.
+    pub(crate) fn state_original(&mut self, num: u32, was: ObjRef) {
+        self.originals.insert(num, was);
     }
 
     /// Takes out every object from number `first` on.
