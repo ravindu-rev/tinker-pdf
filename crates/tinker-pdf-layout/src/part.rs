@@ -18,10 +18,11 @@
 //! ([`NotInParts`]), in the first part or in a later one but whatever the parts are: it
 //! is what the document says that is refused, and not where a part was cut.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use crate::flow::{self, Collapsed};
-use crate::fragment::{self, FloatCursor};
+use crate::fragment::{self, FloatCursor, Passed};
 use crate::metrics::Metrics;
 use crate::{BoxNode, Budget, Layout, Limits, Options, Refusal, Warning};
 
@@ -93,6 +94,9 @@ pub struct Mark {
     /// How much is drawn of what is positioned and has been begun: each box by its
     /// number in the reading order, and by which of that number it is.
     pub(crate) placed: Vec<((usize, usize), FloatCursor)>,
+    /// How far what goes on beside the column has got, and beside what is in it: the
+    /// content of each box past its height, by the box's number in the reading order.
+    pub(crate) beside: BTreeMap<flow::Name, Passed>,
     /// Where the pages begin that have what is before the table's rows, where a box on
     /// every page stands on one of them.
     pub(crate) tops: Vec<f64>,
@@ -162,7 +166,8 @@ pub enum NotInParts {
     /// that is not in its own cell.
     Positioned(Option<u32>),
     /// A box is placed or sized by how high a box is that the table is in, which no
-    /// style states.
+    /// style states; or the rows go on past a height that a style does state of one, whose
+    /// edge or what is after it is on a page that is done by then.
     Height(Option<u32>),
     /// The table is in a box that clips what is beyond its edges: whether there is
     /// anything to clip, which the pages that are done show, turns on every row.
@@ -184,7 +189,8 @@ impl std::fmt::Display for NotInParts {
                 "a box out of the flow may be on a page before the one that it is written on",
             ),
             NotInParts::Height(_) => f.write_str(
-                "a box is placed by how high the box is that the table is in, which is not stated",
+                "what is on a page before the last rows turns on how high the box is that \
+                 the table is in",
             ),
             NotInParts::Clipped => {
                 f.write_str("it is in a box that clips what is beyond its edges")

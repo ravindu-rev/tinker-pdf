@@ -26,6 +26,8 @@ struct Doc {
     groups: Vec<(ComputedStyle, Vec<BoxNode>)>,
     footer: Option<BoxNode>,
     after: Vec<BoxNode>,
+    /// What is after the box that the table is in.
+    under: Vec<BoxNode>,
     page: (f64, f64),
 }
 
@@ -46,6 +48,7 @@ fn doc(rows: Vec<BoxNode>) -> Doc {
         groups: vec![(styled(Display::TableRowGroup), rows)],
         footer: None,
         after: Vec::new(),
+        under: Vec::new(),
         page: (100.0, 60.0),
     }
 }
@@ -91,7 +94,15 @@ impl Doc {
         if is_last {
             children.extend(self.after.iter().cloned());
         }
-        BoxNode::element(self.body.clone(), children)
+        let body = BoxNode::element(self.body.clone(), children);
+        if self.under.is_empty() {
+            return body;
+        }
+        let mut children = vec![body];
+        if is_last {
+            children.extend(self.under.iter().cloned());
+        }
+        BoxNode::element(block(), children)
     }
 
     fn whole(&self) -> Layout {
@@ -741,12 +752,87 @@ fn what_turns_on_the_rows_to_come_is_refused_by_name() {
     let mut table = plain();
     table.body.height = Size::Length(LengthPercentage::Px(100.0));
     table.is_the_same_in(&STEPS, "in a box lower than it");
+    // One that is higher ends where it does in the whole table's column, which has all of
+    // the rows, and is as good as one that says nothing.
+    let mut higher = tinted(block());
+    higher.height = Size::Length(LengthPercentage::Px(300.0));
+    let mut round = table.clone();
+    round.body = higher;
+    round.under = vec![para("z")];
+    round.is_the_same_in(&STEPS, "in a box higher than it");
+    // Where a lower one ends is seen by its own ground, and by whatever is after it.
+    let mut ground = table.clone();
+    ground.body.background_color = tinted(block()).background_color;
+    assert_eq!(ground.refused(), NotInParts::Height(None));
+    let mut painted = tinted(block());
+    painted.height = Size::Length(LengthPercentage::Px(5.0));
+    let picture = BoxNode::replaced(block(), Intrinsic::raster(20.0, 10.0));
+    for after in [para("z"), BoxNode::element(painted, Vec::new()), picture] {
+        let mut table = table.clone();
+        table.under = vec![after];
+        assert_eq!(table.refused(), NotInParts::Height(None));
+    }
     table.body.overflow_y = Overflow::Clip;
     assert_eq!(table.refused(), NotInParts::Clipped);
     table.body.height = Size::Auto;
     table.body.overflow_y = Overflow::Visible;
     table.body.overflow_x = Overflow::Clip;
     assert_eq!(table.refused(), NotInParts::Clipped);
+}
+
+/// **What boxes hold past their height goes on from one part to the next** as it does over the
+/// pages of the whole table: from a cell, from a box before the table, from another of its
+/// own kind, with what floats and what is positioned in it; and under the header, where a
+/// page has that again.
+#[test]
+fn what_is_past_a_box_goes_on_in_the_parts_after_it() {
+    let lines = |count: usize| -> String {
+        let letters = ('a'..='z').cycle().take(count);
+        letters.flat_map(|letter| [letter, ' ']).collect()
+    };
+    let low = |height: f64, children: Vec<BoxNode>| {
+        let mut style = tinted(block());
+        style.height = basis(height);
+        style.width = basis(20.0);
+        BoxNode::element(style, children)
+    };
+    let row = |cell: Vec<BoxNode>| {
+        let cell = BoxNode::element(styled(Display::TableCell), cell);
+        row_of(vec![cell, cell_of("n")])
+    };
+    let mut zero = placed_at(Position::Absolute, None, None, None);
+    zero.width = basis(10.0);
+    let inner = vec![
+        text(&lines(9)),
+        BoxNode::element(
+            placed_at(Position::Relative, None, None, None),
+            vec![
+                float_box(Float::Right, 10.0, "F G H I J K"),
+                BoxNode::element(zero, vec![text("P Q R")]),
+                text(&lines(12)),
+            ],
+        ),
+        low(6.0, vec![text(&lines(26))]),
+        para("Z"),
+    ];
+    let mut rows: Vec<BoxNode> = (0..24).map(|at| row(vec![para(&at.to_string())])).collect();
+    rows[2] = row(vec![low(12.0, inner)]);
+    rows[9] = row(vec![low(0.0, vec![text(&lines(24))]), para("M")]);
+    // One that is higher than a page.
+    rows[14] = row(vec![low(18.0, vec![text(&lines(30))]), text(&lines(26))]);
+    let mut table = doc(rows);
+    table.is_the_same_in(&STEPS, "cells that hold more than their height");
+    table.before = vec![low(24.0, vec![text(&lines(40))]), para("B")];
+    table.is_the_same_in(&STEPS, "and a box before the table");
+    table.after = vec![low(6.0, vec![text(&lines(26))]), para("A")];
+    table.is_the_same_in(&STEPS, "and one after it");
+    let head = row_of(vec![cell_of("H"), cell_of("I")]);
+    table.head = vec![BoxNode::element(
+        kept(Display::TableHeaderGroup),
+        vec![head],
+    )];
+    table.page = (100.0, 84.0);
+    table.is_the_same_in(&STEPS, "under a header on each page");
 }
 
 /// **What a box clips is known in each part that has the box**, whichever page it clips on:

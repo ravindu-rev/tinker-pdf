@@ -42,10 +42,13 @@
 //! first is blank. With it, the break happens and [`Warning::BreakForcedPastTheRules`]
 //! says where the rules had to be given up.
 
+mod beside;
+
 use std::collections::BTreeMap;
 
 use crate::flow::{
-    tell, Abreast, Again, BlockRecord, FloatRecord, Flow, Item, ItemKind, LineBox, Repeats, Rows,
+    tell, Abreast, Again, BlockRecord, FloatRecord, Flow, Item, ItemKind, LineBox, Name, Repeats,
+    Rows,
 };
 use crate::part::{Laid, Mark, Next, NotInParts, Part};
 use crate::style::BoxPaint;
@@ -53,6 +56,8 @@ use crate::{
     AtomicFragment, BoxFragment, Budget, ClipFragment, FrameFragment, FrameKind, Layout, Limits,
     Options, Page, Refusal, ReplacedFragment, Warning,
 };
+use beside::Going;
+pub(crate) use beside::Passed;
 use tinker_pdf_css::property::{LengthPercentage, Sides};
 
 /// Slack for a comparison against a page height, in points.
@@ -73,6 +78,19 @@ struct Cut {
     /// consumed by the break rather than appearing at the top of the next
     /// page, which is what stops a chapter opening a page one margin down.
     next: usize,
+    /// Whether each of the rules allows it.
+    by_rules: bool,
+}
+
+impl Cut {
+    /// Between the item at this index and the one before it.
+    fn at(index: usize) -> Cut {
+        Cut {
+            end: index,
+            next: index,
+            by_rules: true,
+        }
+    }
 }
 
 /// Which of §13.3.3's rules are still standing.
@@ -105,6 +123,33 @@ impl Column {
         reach: f64::INFINITY,
         done: usize::MAX,
     };
+}
+
+/// Where a flow beside the column is on a page.
+#[derive(Clone, Copy, Debug)]
+struct On {
+    /// How far down the column what is at the top of the page is there.
+    top: f64,
+    /// Where it goes on, if there is something of it on an earlier page: what stands over
+    /// that is on that page.
+    from: Option<f64>,
+    column: Column,
+}
+
+/// How much of one float has been drawn, and what goes on beside it ([`Going`]).
+#[derive(Clone, Debug, Default)]
+struct Drawn<'a> {
+    cursor: FloatCursor,
+    going: Vec<Going<'a>>,
+}
+
+impl Drawn<'_> {
+    /// None of any of so many.
+    fn none_of(count: usize) -> Vec<Self> {
+        let mut none = Vec::with_capacity(count);
+        none.resize_with(count, Drawn::default);
+        none
+    }
 }
 
 /// How much of one float has been drawn.
@@ -168,13 +213,14 @@ impl Slice {
     }
 }
 
-/// What of a page a half-open **index** range cannot describe: the one band of it
-/// that is cut across pages, and what a table has on it again over the first item
-/// or under the last.
+/// What of a page a half-open **index** range cannot describe: the items of it that
+/// are cut across pages, and what a table has on it again over the first item or
+/// under the last.
 #[derive(Clone, Copy, Debug)]
 struct Cutting {
-    /// The band's index into the flow, and the part of it this page draws.
-    cut: (usize, Slice),
+    /// The index into the flow of an item that began on an earlier page, or goes on on
+    /// a later one, and the part of it this page draws.
+    cut: [(usize, Slice); 2],
     /// A table's header over the page's first item.
     above: Option<Added>,
     /// A table's footer under its last.
@@ -194,18 +240,116 @@ struct Added {
 impl Cutting {
     /// A page cut only between items, which is nearly all of them.
     const NONE: Cutting = Cutting {
-        cut: (usize::MAX, Slice::WHOLE),
+        cut: [(usize::MAX, Slice::WHOLE); 2],
         above: None,
         below: None,
     };
 
+    /// [`Cutting::cut`] where one item is cut and no other.
+    fn first(index: usize, part: Slice) -> [(usize, Slice); 2] {
+        let [_, none] = Cutting::NONE.cut;
+        [(index, part), none]
+    }
+
     /// What of the item at this index the page draws.
     fn of(self, index: usize) -> Slice {
-        if index == self.cut.0 {
-            self.cut.1
-        } else {
-            Slice::WHOLE
+        let cut = self.cut.iter().find(|(at, _)| *at == index);
+        cut.map_or(Slice::WHOLE, |(_, part)| *part)
+    }
+}
+
+/// What of a flow is on a page, and where.
+#[derive(Clone, Copy, Debug)]
+struct Here {
+    /// Its first item there, and one past the last.
+    start: usize,
+    end: usize,
+    /// How far down the page from its own place each of them is.
+    offset: f64,
+    /// How far down the column the place is that the flow's items are measured from,
+    /// which is none for the column and for what is placed in it.
+    place: f64,
+    cutting: Cutting,
+}
+
+impl Here {
+    /// All of so many items, from `offset` down the page.
+    fn all(count: usize, offset: f64) -> Here {
+        Here {
+            start: 0,
+            end: count,
+            offset,
+            place: 0.0,
+            cutting: Cutting::NONE,
         }
+    }
+
+    /// How far down the column what is at the top of the page is.
+    fn top(&self) -> f64 {
+        self.place - self.offset
+    }
+}
+
+/// A page as it is drawn, and what is met on the way.
+struct Sheet<'a> {
+    page: Page,
+    /// How far down it there is room for what goes on beside the column, which has no end
+    /// where the flow is not cut.
+    height: f64,
+    /// Whether it ends where a break is forced.
+    paginate: bool,
+    /// How far down the column what is at its top is, for the flow that is being drawn.
+    top: f64,
+    /// Where each flow beside the column is on it.
+    beside: BTreeMap<Name, On>,
+    /// The rows of a table in such a flow that are on it again, and how far down.
+    again: Vec<(&'a Again, f64)>,
+    warnings: Vec<(Warning, usize)>,
+    /// How much of each such flow is on the pages before this one, which has all that is
+    /// before some place and is none of the document's ([`text_before`]).
+    before: Option<&'a BTreeMap<Name, Passed>>,
+}
+
+impl<'a> Sheet<'a> {
+    /// An empty one, of a flow that `options` say how to cut.
+    fn new(options: &Options) -> Sheet<'a> {
+        Sheet {
+            height: match options.paginate {
+                true => options.height,
+                false => f64::INFINITY,
+            },
+            paginate: options.paginate,
+            ..Sheet::endless(blank(options))
+        }
+    }
+
+    /// One that has room for all there is.
+    fn endless(page: Page) -> Sheet<'a> {
+        Sheet {
+            page,
+            height: f64::INFINITY,
+            paginate: false,
+            top: 0.0,
+            beside: BTreeMap::new(),
+            again: Vec::new(),
+            warnings: Vec::new(),
+            before: None,
+        }
+    }
+
+    /// Draws the rows that are on it again, and hands it out with its text in the order
+    /// that it is read in.
+    fn done(
+        mut self,
+        budget: &mut Budget,
+        warnings: &mut Vec<(Warning, usize)>,
+    ) -> Result<Page, Refusal> {
+        for (rows, y) in std::mem::take(&mut self.again) {
+            again(rows, y, budget, &mut self.page)?;
+        }
+        tell(warnings, &self.warnings);
+        order(&mut self.page);
+        Ok(self.page)
     }
 }
 
@@ -215,7 +359,7 @@ struct Ending {
     /// One past the last item on the page.
     end: usize,
     /// [`Cutting::cut`].
-    cut: (usize, Slice),
+    cut: [(usize, Slice); 2],
     /// How far down the column the page's last item reaches.
     bottom: f64,
     /// How far the column has got.
@@ -259,16 +403,11 @@ fn cost(page: &Page) -> usize {
 /// Draws a table's header or footer on a page that has it again, the room for it being
 /// at `y`: as a page of its own, since nothing on it is the document's a second time.
 fn again(rows: &Again, y: f64, budget: &mut Budget, out: &mut Page) -> Result<(), Refusal> {
-    let mut copy = Page::default();
-    emit(
-        &rows.items,
-        std::slice::from_ref(&rows.group),
-        0,
-        rows.items.len(),
-        y - rows.top,
-        Cutting::NONE,
-        &mut copy,
-    );
+    let mut copy = Sheet::endless(Page::default());
+    let here = Here::all(rows.items.len(), y - rows.top);
+    let group = std::slice::from_ref(&rows.group);
+    draw(&rows.items, group, here, &mut copy);
+    let mut copy = copy.page;
     order(&mut copy);
     budget.spend_layout(cost(&copy))?;
     out.repeated.push(copy);
@@ -306,7 +445,10 @@ fn slice(band: &Abreast, from: f64, available: f64) -> (f64, bool) {
             | ItemKind::Rows(_)
             | ItemKind::FlexLine(_)
             | ItemKind::Columns(_) => {}
-            ItemKind::Margin(_) | ItemKind::Edge => continue,
+            // What goes on beside what is in the band is cut by itself.
+            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Room { .. } | ItemKind::Beyond(_) => {
+                continue
+            }
         }
         if item.y + item.height <= limit + EPSILON {
             continue;
@@ -344,10 +486,34 @@ struct Span<'a> {
     /// The item that says so where something of the column is beyond it. None after the
     /// next was looked at to find where the page ends.
     stop: Option<usize>,
+    /// Whether each rule allows for where it ends, and all that is on it has room there.
+    by_rules: bool,
+}
+
+impl Span<'_> {
+    /// What the page has of the flow that no range of its items says.
+    fn cutting(&self) -> Cutting {
+        let added = |(table, rows): (&Repeats, &Again)| Added {
+            table: table.table,
+            height: rows.height,
+        };
+        Cutting {
+            cut: self.ending.cut,
+            above: self.header.map(added),
+            below: self.footer.map(added),
+        }
+    }
+
+    /// Whether a table goes on to it without the header or the footer that it is to have on
+    /// each page.
+    fn is_without_its_rows(&self) -> bool {
+        self.onto.is_some_and(|table| self.alone || table.refused)
+    }
 }
 
 /// The page that begins with the item `cursor`, of which `drawn` is on an earlier one,
-/// and is `fragmentainer` high. The items before `seen` are known to be on it.
+/// and has `room` for the flow, of the `fragmentainer` that a whole one has. The items
+/// before `seen` are known to be on it.
 ///
 /// `drawn` is zero whenever `cursor` names anything but a band, and zero again the
 /// moment that moves, which is what keeps one `f64` enough for a whole book: only the
@@ -356,7 +522,7 @@ fn span<'a>(
     flow: &'a Flow,
     (cursor, drawn): (usize, f64),
     seen: usize,
-    fragmentainer: f64,
+    (room, fragmentainer): (f64, f64),
     paginate: bool,
     warnings: &mut Vec<(Warning, usize)>,
 ) -> Span<'a> {
@@ -372,7 +538,7 @@ fn span<'a>(
             .filter(has_again)
             .and_then(|table| Some((table, table.header.as_ref()?)));
         let origin = top - header.map_or(0.0, |(_, rows)| rows.height);
-        let limit = origin + fragmentainer;
+        let limit = origin + room;
         let mut forced_at = None;
         let mut overflow_at = None;
         // The first margin beyond the page that is between a box's edge and what is in
@@ -390,7 +556,14 @@ fn span<'a>(
                 forced_at = Some(index);
                 break;
             }
-            if flow.items[index].y + flow.items[index].height > limit + EPSILON {
+            let item = &flow.items[index];
+            let is_past = match &item.kind {
+                ItemKind::Beyond(beyond) => {
+                    index > cursor && !beside::has_room(beyond, limit - item.y, fragmentainer)
+                }
+                _ => item.y + item.height > limit + EPSILON,
+            };
+            if is_past {
                 if let ItemKind::Margin(margin) = &flow.items[index].kind {
                     if index > cursor && !margin.is_place() {
                         beyond = beyond.or(Some(index));
@@ -435,8 +608,13 @@ fn span<'a>(
             ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
                 Some((at, &**band))
             }
-            ItemKind::Line(_) | ItemKind::Margin(_) | ItemKind::Edge => None,
+            ItemKind::Line(_)
+            | ItemKind::Margin(_)
+            | ItemKind::Edge
+            | ItemKind::Room { .. }
+            | ItemKind::Beyond(_) => None,
         });
+        let mut by_rules = true;
         let mut ending = None;
         if let Some((at, band)) = overflowing {
             // What a page has again beside a row of the table that this is one of.
@@ -464,6 +642,7 @@ fn span<'a>(
                     alone = true;
                     continue;
                 }
+                by_rules = !forced;
                 if forced {
                     // **Narrowed, not gone.** What overflows a page now is one
                     // box *inside* the band that is itself taller than a page,
@@ -488,7 +667,7 @@ fn span<'a>(
                     // zero held it on no page at all. Each later slice begins
                     // where the one before it ended, so every item is drawn
                     // exactly once.
-                    cut: (
+                    cut: Cutting::first(
                         at,
                         Slice {
                             from: if from > 0.0 { from } else { f64::NEG_INFINITY },
@@ -507,6 +686,39 @@ fn span<'a>(
                 });
             }
         }
+        // Room with nothing in it is filled to the end of the page, and the next one has
+        // the rest: where it is not to be parted, only if it begins the page.
+        let filled = overflow_at.filter(|at| match flow.items[*at].kind {
+            ItemKind::Room { together } => !together || *at == cursor,
+            _ => false,
+        });
+        if let Some(at) = filled {
+            let from = if at == cursor { drawn } else { 0.0 };
+            let end = limit - flow.items[at].y;
+            if end > from + EPSILON {
+                let begun = Slice {
+                    from: drawn,
+                    to: f64::INFINITY,
+                };
+                let ended = Slice {
+                    from: if from > 0.0 { from } else { f64::NEG_INFINITY },
+                    to: end,
+                };
+                ending = Some(Ending {
+                    end: at + 1,
+                    cut: match at > cursor && drawn > 0.0 {
+                        true => [(cursor, begun), (at, ended)],
+                        false => Cutting::first(at, ended),
+                    },
+                    bottom: limit,
+                    column: Column {
+                        reach: limit,
+                        done: at,
+                    },
+                    next: (at, end),
+                });
+            }
+        }
         let ending = match ending {
             Some(ending) => ending,
             None => {
@@ -514,13 +726,16 @@ fn span<'a>(
                     (Some(at), _) => Cut {
                         end: at,
                         next: at + 1,
+                        by_rules: true,
                     },
                     (None, None) => Cut {
                         end: flow.items.len(),
                         next: flow.items.len(),
+                        by_rules: true,
                     },
                     (None, Some(at)) => choose(flow, cursor, at, warnings),
                 };
+                by_rules = cut.by_rules;
                 let end = beyond.map_or(cut.end, |at| cut.end.min(at));
                 let last = &flow.items[end - 1];
                 Ending {
@@ -529,7 +744,7 @@ fn span<'a>(
                     // on this page: `drawn` is where its remainder starts and
                     // there is nothing below it left to clip.
                     cut: match drawn > 0.0 {
-                        true => (
+                        true => Cutting::first(
                             cursor,
                             Slice {
                                 from: drawn,
@@ -568,17 +783,20 @@ fn span<'a>(
             footer,
             ending,
             stop,
+            by_rules,
         };
     }
 }
 
 /// The page that the column has come to while it is made ([`room`]).
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Reached {
     /// Its first item, and how much of that is on an earlier page.
     start: (usize, f64),
     /// One past the last item that is known to be on it.
     seen: usize,
+    /// Where the pages before it begin that it was come to by.
+    before: Vec<(usize, f64)>,
 }
 
 impl Reached {
@@ -587,7 +805,17 @@ impl Reached {
         Reached {
             start,
             seen: start.0,
+            before: Vec::new(),
         }
+    }
+
+    /// Goes back to the page that the item before the one at `end` is on, where the column
+    /// goes on after it by other items.
+    pub(crate) fn go_back(&mut self, end: usize) {
+        while self.start.0 >= end && self.start != (0, 0.0) {
+            self.start = self.before.pop().unwrap_or_default();
+        }
+        self.seen = self.seen.min(end);
     }
 }
 
@@ -600,11 +828,13 @@ pub(crate) fn room(flow: &Flow, y: f64, height: f64, reached: &mut Reached) -> f
     // `paginate` says what there is to say of the pages.
     let mut unsaid = Vec::new();
     while reached.start.0 < flow.items.len() {
-        let page = span(flow, reached.start, reached.seen, height, true, &mut unsaid);
+        let whole = (height, height);
+        let page = span(flow, reached.start, reached.seen, whole, true, &mut unsaid);
         if page.stop.is_none() {
             reached.seen = flow.items.len();
             return page.origin + height - y;
         }
+        reached.before.push(reached.start);
         reached.start = page.ending.next;
         reached.seen = page.ending.next.0;
     }
@@ -613,7 +843,7 @@ pub(crate) fn room(flow: &Flow, y: f64, height: f64, reached: &mut Reached) -> f
 
 /// How much of the page after `reached` there is for what is to come at `y`, where none
 /// of it goes on that one: over it is what is not to be parted from it.
-pub(crate) fn room_after(flow: &Flow, y: f64, height: f64, reached: Reached) -> f64 {
+pub(crate) fn room_after(flow: &Flow, y: f64, height: f64, reached: &Reached) -> f64 {
     let cut = choose(flow, reached.start.0, flow.items.len(), &mut Vec::new());
     let top = flow.items.get(cut.next).map_or(y, |item| item.y);
     top + height - y
@@ -627,7 +857,8 @@ pub(crate) fn tops(flow: &Flow, height: f64) -> Vec<f64> {
     let mut tops = Vec::new();
     let mut start = (0usize, 0.0f64);
     while start.0 < flow.items.len() {
-        let page = span(flow, start, start.0, height, true, &mut unsaid);
+        let whole = (height, height);
+        let page = span(flow, start, start.0, whole, true, &mut unsaid);
         tops.push(page.origin);
         if page.ending.next <= start {
             break;
@@ -694,21 +925,15 @@ fn cut(
     // floats': they are drawn **after** every float, which is §9.9.1's painting
     // order, and they are never pushed.
     //
-    // The page's first item, and how much of it is on an earlier page.
-    let Begun {
-        mut start,
-        mut floats,
-        mut placed,
-    } = Begun::of(flow, from);
+    let mut begun = Begun::of(flow, from);
     if flow.items.is_empty() && flow.floats.is_empty() && flow.positioned.is_empty() {
         // A book with nothing in it is one page rather than none, with what is on
         // every page: a caller that got zero pages would have to invent one, and
         // inventing one is where a page of the wrong size comes from.
         if !goes_on {
-            let mut only = blank(options);
+            let mut only = Sheet::endless(blank(options));
             fixed(flow, (&Copies::default(), 0), &mut only);
-            order(&mut only);
-            pages.push(only);
+            pages.push(only.done(budget, &mut warnings)?);
         }
         let whole = 0..pages.len();
         return Ok(Laid {
@@ -718,15 +943,15 @@ fn cut(
         });
     }
     if from.is_some() {
-        pages.push(text_before(flow, start, &floats, &placed));
+        pages.push(text_before(flow, &begun));
     }
     let first = pages.len();
 
     // What is on every page, for its cost on each after the first.
-    let mut everywhere = Page::default();
+    let mut everywhere = Sheet::endless(Page::default());
     fixed(flow, (&Copies::default(), 0), &mut everywhere);
-    let copies = Copies::of(&everywhere, flow.paragraphs);
-    let everywhere = cost(&everywhere);
+    let copies = Copies::of(&everywhere.page, flow.paragraphs);
+    let everywhere = cost(&everywhere.page);
 
     let rows = flow.rows.as_deref();
     let certain = match (goes_on, rows) {
@@ -736,16 +961,11 @@ fn cut(
     let mut reach = from.map_or(f64::NEG_INFINITY, |mark| mark.reach);
     let mut tops = from.map_or(Vec::new(), |mark| mark.tops.clone());
     let mut after = 0.0;
-    while start.0 < flow.items.len() {
+    while begun.start.0 < flow.items.len() {
         let mut said = Vec::new();
-        let span = span(
-            flow,
-            start,
-            start.0,
-            fragmentainer,
-            options.paginate,
-            &mut said,
-        );
+        let start = begun.start;
+        let whole = (fragmentainer, fragmentainer);
+        let span = span(flow, start, start.0, whole, options.paginate, &mut said);
         if goes_on && span.stop.is_none_or(|stop| stop + 1 >= certain) {
             break;
         }
@@ -753,57 +973,50 @@ fn cut(
         after = span.origin + fragmentainer;
         let Span {
             origin,
-            onto,
-            alone,
             header,
             footer,
             ending,
             ..
         } = span;
-        let added = |(table, rows): (&Repeats, &Again)| Added {
-            table: table.table,
-            height: rows.height,
+        let mut built = Sheet::new(options);
+        let here = Here {
+            start: start.0,
+            end: ending.end,
+            offset: -origin,
+            place: 0.0,
+            cutting: span.cutting(),
         };
-        let cutting = Cutting {
-            cut: ending.cut,
-            above: header.map(added),
-            below: footer.map(added),
-        };
-        let mut built = blank(options);
-        page(flow, start.0, ending.end, origin, cutting, &mut built);
+        emit(
+            &flow.items,
+            &flow.blocks,
+            here,
+            &mut begun.going,
+            &mut built,
+        );
         if let Some((_, rows)) = header {
-            again(rows, 0.0, budget, &mut built)?;
+            again(rows, 0.0, budget, &mut built.page)?;
         }
         if let Some((_, rows)) = footer {
-            again(rows, ending.bottom - origin, budget, &mut built)?;
+            again(rows, ending.bottom - origin, budget, &mut built.page)?;
         }
-        if onto.is_some_and(|table| alone || table.refused) {
+        if span.is_without_its_rows() {
             warn(&mut warnings, Warning::TableHeaderNotRepeated);
         }
         if !pages.is_empty() {
             budget.spend_layout(everywhere)?;
         }
-        let met = [&floats, &placed].map(|cursors| met(cursors));
-        outside(
-            flow,
-            &mut floats,
-            &mut placed,
-            &mut built,
-            origin,
-            fragmentainer,
-            ending.column,
-            &mut warnings,
-            (&copies, pages.len()),
-        );
+        let met = [&begun.floats, &begun.placed].map(|drawn| met(drawn));
+        let on = (origin, ending.column);
+        outside(flow, &mut begun, &mut built, on, (&copies, pages.len()));
         if let Some(rows) = rows {
             // What is not in the column is not on a page before the one that it is
             // written on, which may be done when it comes.
-            for (records, cursors, before) in [
-                (&flow.floats, &floats, &met[0]),
-                (&flow.positioned, &placed, &met[1]),
+            for (records, drawn, before) in [
+                (&flow.floats, &begun.floats, &met[0]),
+                (&flow.positioned, &begun.placed, &met[1]),
             ] {
-                let new = cursors.iter().zip(before).enumerate();
-                let new = new.filter(|(_, (cursor, before))| cursor.is_met() && !**before);
+                let new = drawn.iter().zip(before).enumerate();
+                let new = new.filter(|(_, (drawn, before))| drawn.cursor.is_met() && !**before);
                 for (at, record) in new.filter_map(|(at, _)| Some((at, records.get(at)?))) {
                     let item = match record.stamp {
                         0 if at < rows.floats => 0,
@@ -811,6 +1024,10 @@ fn cut(
                         stamp => rows.item_of(stamp),
                     };
                     let top = record.items.first().map_or(f64::INFINITY, |item| item.y);
+                    let on = record
+                        .within
+                        .and_then(|of| built.beside.get(&Name::Past(of)));
+                    let reach = on.and_then(|on| on.from).unwrap_or(reach);
                     if item >= ending.end || top < reach - EPSILON {
                         let anchor = record.blocks.first().and_then(|block| block.anchor);
                         return Err(Refusal::NotInParts(NotInParts::Positioned(anchor)));
@@ -818,8 +1035,7 @@ fn cut(
                 }
             }
         }
-        order(&mut built);
-        pages.push(built);
+        pages.push(built.done(budget, &mut warnings)?);
         if pages.len() > limits.max_pages {
             return Err(Refusal::TooManyPages { pages: pages.len() });
         }
@@ -831,14 +1047,9 @@ fn cut(
             tops.push(origin);
         }
         reach = ending.column.reach;
-        start = ending.next;
+        begun.start = ending.next;
     }
     if goes_on {
-        let begun = Begun {
-            start,
-            floats,
-            placed,
-        };
         return Ok(goes_on_from(
             flow, pages, first, warnings, begun, reach, tops, from,
         ));
@@ -851,30 +1062,37 @@ fn cut(
     // the pages stop where the text does and the rest of the float is simply
     // never drawn — which is text conservation's own example of the defect it
     // exists for, and it renders beautifully.
+    //
+    // So can what a box holds past its height, which `css-break-3` §2.1 has
+    // generate as many pages as it takes.
     let mut top = after;
-    while unfinished(&floats, &flow.floats) || unfinished(&placed, &flow.positioned) {
-        let mut built = blank(options);
+    while begun.is_unfinished(flow) {
+        let mut built = Sheet::new(options);
         if !pages.is_empty() {
             budget.spend_layout(everywhere)?;
         }
-        outside(
-            flow,
-            &mut floats,
-            &mut placed,
-            &mut built,
-            top,
-            fragmentainer,
-            // **Everything.** The column has run out, so there is no next one
-            // for a float to belong to instead -- and holding one back here
-            // would be a loop that never ends rather than a page that is
-            // wrong: these pages exist only to finish the floats, and a float
-            // that is never started never finishes.
-            Column::FINISHED,
-            &mut warnings,
-            (&copies, pages.len()),
-        );
-        order(&mut built);
-        pages.push(built);
+        if !begun.going.is_empty() {
+            let end = flow.items.len();
+            let here = Here {
+                start: end,
+                ..Here::all(end, -top)
+            };
+            emit(
+                &flow.items,
+                &flow.blocks,
+                here,
+                &mut begun.going,
+                &mut built,
+            );
+        }
+        // **Everything.** The column has run out, so there is no next one
+        // for a float to belong to instead -- and holding one back here
+        // would be a loop that never ends rather than a page that is
+        // wrong: these pages exist only to finish the floats, and a float
+        // that is never started never finishes.
+        let on = (top, Column::FINISHED);
+        outside(flow, &mut begun, &mut built, on, (&copies, pages.len()));
+        pages.push(built.done(budget, &mut warnings)?);
         if pages.len() > limits.max_pages {
             return Err(Refusal::TooManyPages { pages: pages.len() });
         }
@@ -890,39 +1108,65 @@ fn cut(
 }
 
 /// How far the pages have got that are done.
-struct Begun {
+struct Begun<'a> {
     /// The first item that is not all on them, and how much of it is.
     start: (usize, f64),
     /// How much of each float is.
-    floats: Vec<FloatCursor>,
+    floats: Vec<Drawn<'a>>,
     /// And of each positioned box.
-    placed: Vec<FloatCursor>,
+    placed: Vec<Drawn<'a>>,
+    /// What goes on beside the column.
+    going: Vec<Going<'a>>,
 }
 
-impl Begun {
+impl<'a> Begun<'a> {
     /// Where the pages begin of a flow that goes on from the pages that `mark` is of.
-    fn of(flow: &Flow, mark: Option<&Mark>) -> Begun {
-        let mut begun = Begun {
-            start: (0, 0.0),
-            floats: vec![FloatCursor::default(); flow.floats.len()],
-            placed: vec![FloatCursor::default(); flow.positioned.len()],
-        };
+    fn of(flow: &'a Flow, mark: Option<&Mark>) -> Begun<'a> {
         let Some(mark) = mark else {
-            return begun;
+            return Begun {
+                start: (0, 0.0),
+                floats: Drawn::none_of(flow.floats.len()),
+                placed: Drawn::none_of(flow.positioned.len()),
+                going: Vec::new(),
+            };
         };
         let body = flow.rows.as_deref().map_or(0, |rows| rows.body);
-        begun.start = match mark.next {
+        let start = match mark.next {
             Next::Before(item, drawn) => (item, drawn),
             Next::Rows(item, drawn) => (body + item, drawn),
         };
-        for (cursor, was) in begun.floats.iter_mut().zip(&mark.floats) {
-            *cursor = *was;
-        }
         let known: BTreeMap<(usize, usize), FloatCursor> = mark.placed.iter().copied().collect();
-        for (cursor, name) in begun.placed.iter_mut().zip(names(&flow.positioned)) {
-            *cursor = known.get(&name).copied().unwrap_or_default();
+        let placed = names(&flow.positioned);
+        let placed = placed.map(|name| known.get(&name).copied().unwrap_or_default());
+        let placed: Vec<FloatCursor> = placed.collect();
+        Begun {
+            start,
+            floats: beside::resume_floats(&flow.floats, &mark.floats, &mark.beside),
+            placed: beside::resume_floats(&flow.positioned, &placed, &mark.beside),
+            going: beside::resume(&flow.items, &mark.beside),
         }
-        begun
+    }
+
+    /// Whether something that is not in the column has still something left to draw.
+    fn is_unfinished(&self, flow: &Flow) -> bool {
+        !self.going.is_empty()
+            || unfinished(&self.floats, &flow.floats)
+            || unfinished(&self.placed, &flow.positioned)
+    }
+
+    /// All that goes on beside the column, and beside what is not in it.
+    fn all_going(&self) -> impl Iterator<Item = &Going<'a>> {
+        let floats = self.floats.iter().chain(&self.placed);
+        self.going
+            .iter()
+            .chain(floats.flat_map(|float| &float.going))
+    }
+
+    /// How far each of those has got.
+    fn passed(&self) -> BTreeMap<Name, Passed> {
+        let mut passed = BTreeMap::new();
+        self.all_going().for_each(|going| going.note(&mut passed));
+        passed
     }
 }
 
@@ -940,41 +1184,45 @@ fn names(records: &[FloatRecord]) -> impl Iterator<Item = (usize, usize)> + '_ {
 }
 
 /// Which of them a page has come to.
-fn met(cursors: &[FloatCursor]) -> Vec<bool> {
-    cursors.iter().map(FloatCursor::is_met).collect()
+fn met(drawn: &[Drawn<'_>]) -> Vec<bool> {
+    drawn.iter().map(|drawn| drawn.cursor.is_met()).collect()
 }
 
-/// The text of a flow that is on the pages before the one that begins at `start`, on one
-/// page and where it is in the column.
-fn text_before(
-    flow: &Flow,
-    (at, drawn): (usize, f64),
-    floats: &[FloatCursor],
-    placed: &[FloatCursor],
-) -> Page {
-    let mut out = Page::default();
+/// The text of a flow that is on the pages which are done, on one page and where it is in the
+/// column.
+fn text_before(flow: &Flow, begun: &Begun<'_>) -> Page {
+    let passed = begun.passed();
+    let mut out = Sheet::endless(Page::default());
+    out.before = Some(&passed);
+    let (at, drawn) = begun.start;
     let cut = Slice {
         from: f64::NEG_INFINITY,
         to: drawn,
     };
     let cutting = Cutting {
-        cut: (at, cut),
+        cut: Cutting::first(at, cut),
         ..Cutting::NONE
     };
-    let end = at + usize::from(drawn > 0.0);
-    emit(&flow.items, &flow.blocks, 0, end, 0.0, cutting, &mut out);
-    for (records, cursors) in [(&flow.floats, floats), (&flow.positioned, placed)] {
-        for (record, cursor) in records.iter().zip(cursors) {
-            let (items, blocks) = (&record.items, &record.blocks);
-            emit(items, blocks, 0, cursor.next, 0.0, Cutting::NONE, &mut out);
+    let here = Here {
+        cutting,
+        ..Here::all(at + usize::from(drawn > 0.0), 0.0)
+    };
+    draw(&flow.items, &flow.blocks, here, &mut out);
+    for (records, drawn) in [
+        (&flow.floats, &begun.floats),
+        (&flow.positioned, &begun.placed),
+    ] {
+        for (record, drawn) in records.iter().zip(drawn) {
+            let here = Here::all(drawn.cursor.next, 0.0);
+            draw(&record.items, &record.blocks, here, &mut out);
         }
     }
-    text_of(out)
+    text_of(out.page)
 }
 
 /// The text that is on the pages from the one that begins at `begun` on.
-fn text_after(flow: &Flow, begun: &Begun) -> Page {
-    let mut out = Page::default();
+fn text_after<'a>(flow: &'a Flow, begun: &Begun<'a>) -> Page {
+    let mut out = Sheet::endless(Page::default());
     let (at, drawn) = begun.start;
     let cut = Slice {
         from: match drawn > 0.0 {
@@ -983,30 +1231,30 @@ fn text_after(flow: &Flow, begun: &Begun) -> Page {
         },
         to: f64::INFINITY,
     };
-    let cutting = Cutting {
-        cut: (at, cut),
-        ..Cutting::NONE
+    let here = Here {
+        start: at,
+        cutting: Cutting {
+            cut: Cutting::first(at, cut),
+            ..Cutting::NONE
+        },
+        ..Here::all(flow.items.len(), 0.0)
     };
-    let end = flow.items.len();
-    emit(&flow.items, &flow.blocks, at, end, 0.0, cutting, &mut out);
-    for (records, cursors) in [
+    let mut going = begun.going.clone();
+    draw_with(&flow.items, &flow.blocks, here, &mut going, &mut out);
+    for (records, drawn) in [
         (&flow.floats, &begun.floats),
         (&flow.positioned, &begun.placed),
     ] {
-        for (record, cursor) in records.iter().zip(cursors) {
-            let (items, blocks, end) = (&record.items, &record.blocks, record.items.len());
-            emit(
-                items,
-                blocks,
-                cursor.next,
-                end,
-                0.0,
-                Cutting::NONE,
-                &mut out,
-            );
+        for (record, drawn) in records.iter().zip(drawn) {
+            let here = Here {
+                start: drawn.cursor.next,
+                ..Here::all(record.items.len(), 0.0)
+            };
+            let mut going = drawn.going.clone();
+            draw_with(&record.items, &record.blocks, here, &mut going, &mut out);
         }
     }
-    text_of(out)
+    text_of(out.page)
 }
 
 /// A page of nothing but the text of `page`, its pictures, the boxes that stand in it and
@@ -1033,7 +1281,7 @@ fn goes_on_from(
     mut pages: Vec<Page>,
     first: usize,
     mut warnings: Vec<(Warning, usize)>,
-    begun: Begun,
+    begun: Begun<'_>,
     reach: f64,
     tops: Vec<f64>,
     from: Option<&Mark>,
@@ -1050,12 +1298,16 @@ fn goes_on_from(
         };
     };
     let mut unfinished = at.saturating_sub(rows.body) / 2;
-    for (record, cursor) in flow.positioned.iter().zip(&begun.placed) {
-        if cursor.next < record.items.len() {
-            let band = rows.band_of(record.stamp);
-            unfinished = band.map_or(unfinished, |band| unfinished.min(band));
+    let mut goes_on = |stamp: usize| {
+        let band = rows.band_of(stamp);
+        unfinished = band.map_or(unfinished, |band| unfinished.min(band));
+    };
+    for (record, drawn) in flow.positioned.iter().zip(&begun.placed) {
+        if drawn.cursor.next < record.items.len() {
+            goes_on(record.stamp);
         }
     }
+    begun.all_going().for_each(|going| going.each(&mut goes_on));
     let mut over = rows.bands.iter().take(unfinished);
     let keep = over.rposition(|band| band.solid).unwrap_or(0);
     let mut clamped = from.is_some_and(|mark| mark.clamped);
@@ -1069,9 +1321,8 @@ fn goes_on_from(
     // The band after the last that is certain is where it is whatever comes after it.
     let last = rows.certain.saturating_sub(rows.body) / 2;
     let bands = rows.bands.get(keep..=last).unwrap_or_default().to_vec();
-    let placed = names(&flow.positioned).zip(&begun.placed);
-    let placed = placed.filter(|(_, cursor)| cursor.is_met());
-    let placed = placed.map(|(name, cursor)| (name, *cursor)).collect();
+    let placed = names(&flow.positioned).zip(begun.placed.iter().map(|drawn| drawn.cursor));
+    let placed = placed.filter(|(_, cursor)| cursor.is_met()).collect();
     let whole = first..pages.len();
     pages.push(text_after(flow, &begun));
     let mark = Mark {
@@ -1086,8 +1337,9 @@ fn goes_on_from(
             false => Next::Before(at, drawn),
         },
         reach,
-        floats: begun.floats,
+        floats: begun.floats.iter().map(|drawn| drawn.cursor).collect(),
         placed,
+        beside: begun.passed(),
         tops,
     };
     Laid {
@@ -1106,12 +1358,11 @@ fn order(page: &mut Page) {
     crate::sort::by_key(&mut page.runs, |run| run.order);
 }
 
-/// Whether any of these records still has something left to draw.
-fn unfinished(cursors: &[FloatCursor], records: &[FloatRecord]) -> bool {
-    cursors
-        .iter()
-        .zip(records)
-        .any(|(cursor, record)| cursor.next < record.items.len())
+/// Whether any of these records still has something left to draw, or what goes on beside
+/// one has.
+fn unfinished(drawn: &[Drawn<'_>], records: &[FloatRecord]) -> bool {
+    let mut each = drawn.iter().zip(records);
+    each.any(|(drawn, record)| drawn.cursor.next < record.items.len() || !drawn.going.is_empty())
 }
 
 /// Everything on a page that is not in the column, in CSS 2.2 §9.9.1's order.
@@ -1122,20 +1373,23 @@ fn unfinished(cursors: &[FloatCursor], records: &[FloatRecord]) -> bool {
 /// them. The reading-order stamp still decides where its **text** goes: `order`
 /// sorts the runs afterwards, so a running header printed on every page reads
 /// where the document wrote it and not where the page drew it.
-#[allow(clippy::too_many_arguments)]
-fn outside(
-    flow: &Flow,
-    floats: &mut [FloatCursor],
-    placed: &mut [FloatCursor],
-    out: &mut Page,
-    top: f64,
-    height: f64,
-    column: Column,
-    warnings: &mut Vec<(Warning, usize)>,
+///
+/// What floats in what goes on beside the column is among the floats, and `on` says how
+/// far down the column the top of the page is and how far that has come.
+fn outside<'a>(
+    flow: &'a Flow,
+    begun: &mut Begun<'a>,
+    out: &mut Sheet<'a>,
+    on: (f64, Column),
     copies: (&Copies, usize),
 ) {
-    beside(&flow.floats, floats, out, top, height, column, warnings);
-    beside(&flow.positioned, placed, out, top, height, column, warnings);
+    let (top, column) = on;
+    beside(&flow.floats, &mut begun.floats, out, top, column);
+    for going in &mut begun.going {
+        going.draw_floats(out);
+    }
+    begun.going.retain_mut(Going::is_going);
+    beside(&flow.positioned, &mut begun.placed, out, top, column);
     fixed(flow, copies, out);
 }
 
@@ -1181,22 +1435,19 @@ impl Copies {
 /// **What is in one is a paragraph again on each page**, `page` being its index: a
 /// caller resolves a paragraph over the text of all its runs, wherever they are, and one
 /// that a page break cut goes on from one page to the next. Two copies of a line do not.
-fn fixed(flow: &Flow, (copies, page): (&Copies, usize), out: &mut Page) {
-    let (runs, atomics) = (out.runs.len(), out.atomics.len());
+fn fixed<'a>(flow: &'a Flow, (copies, page): (&Copies, usize), out: &mut Sheet<'a>) {
+    let (runs, atomics) = (out.page.runs.len(), out.page.atomics.len());
+    // Whole on each, with no other for the rest of one.
+    let height = std::mem::replace(&mut out.height, f64::INFINITY);
+    let paginate = std::mem::replace(&mut out.paginate, false);
     for record in &flow.fixed {
-        emit(
-            &record.items,
-            &record.blocks,
-            0,
-            record.items.len(),
-            0.0,
-            Cutting::NONE,
-            out,
-        );
+        let here = Here::all(record.items.len(), 0.0);
+        draw(&record.items, &record.blocks, here, out);
     }
-    let units = out.atomics.iter_mut().skip(atomics);
+    (out.height, out.paginate) = (height, paginate);
+    let units = out.page.atomics.iter_mut().skip(atomics);
     let units = units.map(|atomic| &mut atomic.unit);
-    for run in out.runs.iter_mut().skip(runs).chain(units) {
+    for run in out.page.runs.iter_mut().skip(runs).chain(units) {
         run.paragraph = copies.number(run.paragraph, page);
     }
 }
@@ -1209,19 +1460,39 @@ fn fixed(flow: &Flow, (copies, page): (&Copies, usize), out: &mut Page) {
 /// top of the next page. `css-break-3` would push the whole box instead, which
 /// is a different layout of the text beside it and not a different position for
 /// the box — see [`Warning::FloatBrokenAcrossPages`].
-fn beside(
-    records: &[FloatRecord],
-    cursors: &mut [FloatCursor],
-    out: &mut Page,
+///
+/// What a box in one holds past its height goes on beside it ([`Going`]), and over the
+/// pages after its last where it takes them.
+fn beside<'a>(
+    records: &'a [FloatRecord],
+    drawn: &mut [Drawn<'a>],
+    out: &mut Sheet<'a>,
     top: f64,
-    height: f64,
     column: Column,
-    warnings: &mut Vec<(Warning, usize)>,
 ) {
-    for (float, cursor) in records.iter().zip(cursors.iter_mut()) {
-        if cursor.next >= float.items.len() {
+    let height = out.height;
+    for (float, drawn) in records.iter().zip(drawn.iter_mut()) {
+        let Drawn { cursor, going } = drawn;
+        let all = float.items.len();
+        if cursor.next >= all {
+            if !going.is_empty() {
+                let here = Here {
+                    start: all,
+                    ..Here::all(all, -top)
+                };
+                draw_with(&float.items, &float.blocks, here, going, out);
+                going.retain_mut(Going::is_going);
+            }
             continue;
         }
+        // One that stands in what goes on beside the column goes by that. Where a page has
+        // none of that any more, there is nothing after it on any.
+        let on = float.within.and_then(|of| out.beside.get(&Name::Past(of)));
+        let (top, column) = match (on, float.within) {
+            (Some(on), _) => (on.top, on.column),
+            (None, Some(_)) if column.done < usize::MAX => continue,
+            (None, _) => (top, column),
+        };
         // **A clip's hidden tail is drawn whole, on the page that holds the
         // item it follows**: it is the rest of the text whose first lines
         // that item ends, under the same reading-order stamp, so this page or
@@ -1231,16 +1502,12 @@ fn beside(
         // has no height to break, and breaking it spent a page an item.
         if let Some(after) = float.follows {
             if after <= column.done {
-                emit(
-                    &float.items,
-                    &float.blocks,
-                    cursor.next,
-                    float.items.len(),
-                    -top,
-                    Cutting::NONE,
-                    out,
-                );
-                cursor.next = float.items.len();
+                let here = Here {
+                    start: cursor.next,
+                    ..Here::all(all, -top)
+                };
+                draw_with(&float.items, &float.blocks, here, going, out);
+                cursor.next = all;
                 cursor.started = true;
             }
             continue;
@@ -1304,20 +1571,17 @@ fn beside(
         while cursor.next < float.items.len() {
             let item = &float.items[cursor.next];
             if item.y + offset + item.height > height + EPSILON && cursor.next > start {
-                warn(warnings, Warning::FloatBrokenAcrossPages);
+                warn(&mut out.warnings, Warning::FloatBrokenAcrossPages);
                 break;
             }
             cursor.next += 1;
         }
-        emit(
-            &float.items,
-            &float.blocks,
+        let here = Here {
             start,
-            cursor.next,
-            offset,
-            Cutting::NONE,
-            out,
-        );
+            ..Here::all(cursor.next, offset)
+        };
+        draw_with(&float.items, &float.blocks, here, going, out);
+        going.retain_mut(Going::is_going);
     }
 }
 
@@ -1349,7 +1613,10 @@ fn choose(
         let mut best: Option<Cut> = None;
         for index in (cursor + 1)..=overflow {
             if let Some(cut) = permitted(flow, index, tier) {
-                best = Some(cut);
+                best = Some(Cut {
+                    by_rules: tier == Tier::All,
+                    ..cut
+                });
             }
         }
         if let Some(cut) = best {
@@ -1367,6 +1634,7 @@ fn choose(
     Cut {
         end: (overflow).max(cursor + 1),
         next: (overflow).max(cursor + 1),
+        by_rules: false,
     }
 }
 
@@ -1374,10 +1642,7 @@ fn choose(
 /// a band that is still to come ([`room_after`]).
 fn permitted(flow: &Flow, index: usize, tier: Tier) -> Option<Cut> {
     let Some(item) = flow.items.get(index) else {
-        return (tier == Tier::WithoutAc).then_some(Cut {
-            end: index,
-            next: index,
-        });
+        return (tier == Tier::WithoutAc).then_some(Cut::at(index));
     };
     match &item.kind {
         ItemKind::Margin(margin) => {
@@ -1391,8 +1656,8 @@ fn permitted(flow: &Flow, index: usize, tier: Tier) -> Option<Cut> {
             let after = flow.items.get(index + 1).map(|item| &item.kind);
             let both = margin.ends_rows && matches!(after, Some(ItemKind::Margin(_)));
             ok.then_some(Cut {
-                end: index,
                 next: index + 1 + usize::from(both),
+                ..Cut::at(index)
             })
         }
         ItemKind::Line(line) => {
@@ -1405,11 +1670,11 @@ fn permitted(flow: &Flow, index: usize, tier: Tier) -> Option<Cut> {
                 Tier::WithoutBd => rule_c,
                 Tier::WithoutAc => true,
             };
-            ok.then_some(Cut {
-                end: index,
-                next: index,
-            })
+            ok.then_some(Cut::at(index))
         }
+        // `css-break-3` §4.1's class C: the gap between what is in a box and the edge of its
+        // content, which rule 4 there has go by the same as rule B here.
+        ItemKind::Room { together } => (tier != Tier::All || !together).then_some(Cut::at(index)),
         // §13.3.3 gives no break position between a block container's content
         // edge and its child content — that is `css-break-3`'s addition and
         // not CSS 2.2's — so a border or a padding is not a break position
@@ -1426,12 +1691,16 @@ fn permitted(flow: &Flow, index: usize, tier: Tier) -> Option<Cut> {
         // anyway -- when the choice is a crossed `rowspan` or a page drawn
         // over its own bottom edge -- and never when moving the band whole to
         // the next page would do.
-        ItemKind::Edge | ItemKind::Rows(_) | ItemKind::FlexLine(_) | ItemKind::Columns(_) => {
-            (tier == Tier::WithoutAc).then_some(Cut {
-                end: index,
-                next: index,
-            })
-        }
+        //
+        // What goes on beside the column is broken from what is before it in its
+        // box where that may be, and the column goes on without it then
+        // ([`beside::has_room`]): so where it is the item that a page ends before,
+        // that is none of these places either.
+        ItemKind::Edge
+        | ItemKind::Rows(_)
+        | ItemKind::FlexLine(_)
+        | ItemKind::Columns(_)
+        | ItemKind::Beyond(_) => (tier == Tier::WithoutAc).then_some(Cut::at(index)),
     }
 }
 
@@ -1442,14 +1711,6 @@ fn blank(options: &Options) -> Page {
         frames: options.framed.then(Vec::new),
         ..Page::default()
     }
-}
-
-/// Draws a half-open range of the column's items on one page.
-///
-/// `cutting` says what the range cannot: which band of it this page draws only
-/// part of, and how much of the page a table's header and footer take.
-fn page(flow: &Flow, start: usize, end: usize, top: f64, cutting: Cutting, out: &mut Page) {
-    emit(&flow.items, &flow.blocks, start, end, -top, cutting, out);
 }
 
 /// The box a line is in, for the line's frame.
@@ -1546,24 +1807,129 @@ fn frame_line(line: &LineBox, (y, height): (f64, f64), within: Within, out: &mut
     });
 }
 
+/// Draws a half-open range of one flow's items at a stated offset, and all that goes on
+/// beside them, for a page that there is no other of.
+fn draw<'a>(items: &'a [Item], blocks: &'a [BlockRecord], here: Here, out: &mut Sheet<'a>) {
+    draw_with(items, blocks, here, &mut Vec::new(), out);
+}
+
+/// The same with what is `going` on beside the flow, and what floats in that.
+fn draw_with<'a>(
+    items: &'a [Item],
+    blocks: &'a [BlockRecord],
+    here: Here,
+    going: &mut Vec<Going<'a>>,
+    out: &mut Sheet<'a>,
+) {
+    emit(items, blocks, here, going, out);
+    for beside in going {
+        beside.draw_floats(out);
+    }
+}
+
 /// Draws a half-open range of one flow's items at a stated offset.
 ///
 /// One function for the column and for every float, because they are the same
 /// thing at different origins — and because a second copy of it is where a
 /// float's backgrounds would quietly stop being clipped to the page.
-fn emit(
+///
+/// What is `going` on beside the flow is drawn as well, but for what floats in it, and
+/// what begins here is added to it.
+fn emit<'a>(
+    items: &'a [Item],
+    blocks: &'a [BlockRecord],
+    here: Here,
+    going: &mut Vec<Going<'a>>,
+    out: &mut Sheet<'a>,
+) {
+    begin(items, blocks, here, going, out);
+    draw_boxes(items, blocks, here, going, out);
+    draw_items(items, blocks, here, Within::default(), going, out);
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many items were looked at on this thread for a flow that begins beside them, and
+    /// how many times one was gone on with on a page: what a test holds to what there is of
+    /// both, so that a page which looks at all of a document's again fails and is not slow.
+    pub(crate) static BESIDE_LOOKED: core::cell::Cell<usize> =
+        const { core::cell::Cell::new(0) };
+}
+
+/// Counts what [`begin`] looks at, for a test alone.
+#[inline]
+fn look_beside(_count: usize) {
+    #[cfg(test)]
+    BESIDE_LOOKED.with(|looked| looked.set(looked.get().saturating_add(_count)));
+}
+
+/// Finds what of the flows beside this one is on the page: of those that were `going` on
+/// already, and of those that begin among its items here.
+///
+/// One that is in a table goes on under the table's header, where the page has that again.
+fn begin<'a>(
+    items: &'a [Item],
+    blocks: &[BlockRecord],
+    here: Here,
+    going: &mut Vec<Going<'a>>,
+    out: &mut Sheet<'a>,
+) {
+    look_beside(going.len() + here.end.saturating_sub(here.start));
+    let outer = std::mem::replace(&mut out.top, here.top());
+    let header = here.cutting.above;
+    let header = header.and_then(|added| Some((blocks.get(added.table)?, added.height)));
+    for beside in going.iter_mut() {
+        let is_in = |table: &BlockRecord| {
+            let begun = table.first.is_some_and(|first| first <= beside.at);
+            begun && beside.at < table.last
+        };
+        let under = header.filter(|(table, _)| is_in(table));
+        beside.go_on(under.map_or(0.0, |(_, height)| height), out);
+    }
+    for (at, item) in items.iter().enumerate().take(here.end).skip(here.start) {
+        if let ItemKind::Beyond(beyond) = &item.kind {
+            going.push(Going::begin(beyond, at, item.y + here.offset, out));
+        }
+    }
+    out.top = outer;
+}
+
+/// Draws the boxes that a half-open range of one flow's items is in, and those of what is
+/// `going` on beside it.
+///
+/// **In tree order**, so an ancestor's background is under its descendants', and what a box
+/// holds past its height, being in the box, is over that and under the boxes after it (CSS
+/// 2.2 Appendix E).
+fn draw_boxes<'a>(
     items: &[Item],
     blocks: &[BlockRecord],
-    start: usize,
-    end: usize,
-    offset: f64,
-    cutting: Cutting,
-    out: &mut Page,
+    here: Here,
+    going: &[Going<'a>],
+    out: &mut Sheet<'a>,
 ) {
-    // Decorations first and in tree order, so an ancestor's background is
-    // under its descendants'.
+    let Here {
+        start,
+        end,
+        offset,
+        cutting,
+        ..
+    } = here;
+    let beside = going
+        .iter()
+        .filter(|beside| !beside.is_with_its_item(start));
+    let mut beside = beside.peekable();
+    // Of a flow that is all on earlier pages there is nothing here but what goes on.
+    let blocks = match start < end {
+        true => blocks,
+        false => &[],
+    };
     for (record, block) in blocks.iter().enumerate() {
-        if out.frames.is_none() && !draws(block) {
+        if let Some(head) = block.first {
+            while let Some(before) = beside.next_if(|before| before.at < head) {
+                before.draw_boxes(out);
+            }
+        }
+        if out.page.frames.is_none() && !draws(block) {
             continue;
         }
         let Some(head) = block.first else {
@@ -1612,7 +1978,7 @@ fn emit(
             box_top + offset,
             box_bottom - box_top,
             (cut_top, cut_bottom),
-            out,
+            &mut out.page,
         );
         // The picture, once, on the page its box **begins** on. `from == head`
         // is that condition: a box cut across a page boundary has a fragment on
@@ -1620,7 +1986,7 @@ fn emit(
         // at two different heights. See [`crate::ReplacedFragment::height`].
         if let Some(replaced) = &block.replaced {
             if from == head {
-                out.replaced.push(ReplacedFragment {
+                out.page.replaced.push(ReplacedFragment {
                     x: block.x + replaced.left,
                     y: items[head].y + offset + block.dy + replaced.top,
                     width: replaced.width,
@@ -1630,13 +1996,42 @@ fn emit(
             }
         }
     }
-    let inside = within(blocks, (start, end), Within::default(), out);
-    for (at, item) in items[start..end].iter().enumerate() {
-        let within = inside.get(at).copied().unwrap_or_default();
+    beside.for_each(|beside| beside.draw_boxes(out));
+}
+
+/// Draws a half-open range of one flow's items, and those of what is `going` on beside it,
+/// to which what begins in one of them is added. The flow is in the box that `outer` is of.
+fn draw_items<'a>(
+    items: &'a [Item],
+    blocks: &'a [BlockRecord],
+    here: Here,
+    outer: Within,
+    going: &mut Vec<Going<'a>>,
+    out: &mut Sheet<'a>,
+) {
+    let Here {
+        start,
+        end,
+        offset,
+        cutting,
+        ..
+    } = here;
+    let above = std::mem::replace(&mut out.top, here.top());
+    let inside = within(blocks, (start, end), outer, &out.page);
+    let mut met = Vec::new();
+    let mut beside = 0;
+    while let Some(going) = going.get_mut(beside).filter(|going| going.at < start) {
+        going.draw_items(None, out);
+        beside += 1;
+    }
+    for (at, item) in items.iter().enumerate().take(end).skip(start) {
+        let within = inside.get(at - start).copied().unwrap_or_default();
+        let before = met.len();
         match &item.kind {
             ItemKind::Line(line) => {
-                frame_line(line, (item.y + offset, item.height), within, out);
-                draw_line(line, item.y + offset + line.baseline, out);
+                let place = (item.y + offset, item.height);
+                frame_line(line, place, within, &mut out.page);
+                draw_line(line, item.y + offset + line.baseline, &mut met, out);
             }
             // A band is a flow of its own at the band's origin, and it is cut
             // by height where this one is cut by index -- so it has its own
@@ -1646,11 +2041,27 @@ fn emit(
             // backgrounds cannot quietly stop being drawn and a cut band's
             // cannot quietly stop being clipped.
             ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
-                draw_band(band, item.y + offset, cutting.of(start + at), within, out);
+                let window = cutting.of(at);
+                draw_band(band, item.y + offset, window, within, &mut met, out);
             }
-            ItemKind::Margin(_) | ItemKind::Edge => {}
+            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Room { .. } | ItemKind::Beyond(_) => {}
+        }
+        for inner in met.iter_mut().skip(before) {
+            (inner.at, inner.is_in) = (at, true);
+        }
+        while let Some(going) = going.get_mut(beside).filter(|going| going.at == at) {
+            if going.is_in {
+                going.draw_boxes(out);
+            }
+            going.draw_items((!going.is_in).then_some(within), out);
+            beside += 1;
         }
     }
+    if !met.is_empty() {
+        going.append(&mut met);
+        crate::sort::by_key(going, |going| going.at);
+    }
+    out.top = above;
 }
 
 /// Whether anything of a box is on the page: its decorations, its picture or its
@@ -1733,7 +2144,14 @@ fn frame_box(block: &BlockRecord, y: f64, height: f64, out: &mut Page) {
 ///
 /// One function for the column's lines and a band's, so that neither of the two
 /// walks gets to forget one of the three.
-fn draw_line(line: &LineBox, baseline: f64, out: &mut Page) {
+///
+/// What goes on beside a flow in one of the boxes is added to `going`.
+fn draw_line<'a>(
+    line: &'a LineBox,
+    baseline: f64,
+    going: &mut Vec<Going<'a>>,
+    out: &mut Sheet<'a>,
+) {
     for run in &line.runs {
         let mut run = run.clone();
         // **Added, not assigned.** A run's `y` inside a line box is CSS 2.2
@@ -1744,10 +2162,11 @@ fn draw_line(line: &LineBox, baseline: f64, out: &mut Page) {
             run.rise = 0.0 - run.y;
         }
         run.y += baseline;
-        out.runs.push(run);
+        out.page.runs.push(run);
     }
     if let Some(formula) = &line.math {
-        out.boxes
+        out.page
+            .boxes
             .extend(formula.decorations.iter().map(|decoration| BoxFragment {
                 y: decoration.y + baseline,
                 ..decoration.clone()
@@ -1760,17 +2179,16 @@ fn draw_line(line: &LineBox, baseline: f64, out: &mut Page) {
         // A box inside a formula is a part of the formula's, and the formula
         // is what stands on a line.
         if line.math.is_none() {
-            out.atomics.push(atomic_on(placed, baseline));
+            out.page.atomics.push(atomic_on(placed, baseline));
         }
-        emit(
-            &placed.items,
-            &placed.blocks,
-            0,
-            placed.items.len(),
-            baseline + placed.dy,
-            Cutting::NONE,
-            out,
-        );
+        let offset = baseline + placed.dy;
+        let here = Here {
+            place: out.top + offset,
+            ..Here::all(placed.items.len(), offset)
+        };
+        let mut own = Vec::new();
+        emit(&placed.items, &placed.blocks, here, &mut own, out);
+        going.append(&mut own);
     }
 }
 
@@ -1926,9 +2344,33 @@ pub(crate) fn corner_radii(
 /// that began on an earlier page gets a **negative** one, which is what lands
 /// the item at band-local `window.from` on this page's top edge. `outer` is the
 /// box the band is in.
-fn draw_band(band: &Abreast, offset: f64, window: Slice, outer: Within, out: &mut Page) {
+///
+/// What goes on beside a flow in it is added to `going`.
+fn draw_band<'a>(
+    band: &'a Abreast,
+    offset: f64,
+    window: Slice,
+    outer: Within,
+    going: &mut Vec<Going<'a>>,
+    out: &mut Sheet<'a>,
+) {
+    let mut own = Vec::new();
+    look_beside(band.items.len());
+    for (at, item) in band.items.iter().enumerate() {
+        if let ItemKind::Beyond(beyond) = &item.kind {
+            if window.holds(item.y) {
+                own.push(Going::begin(beyond, at, item.y + offset, out));
+            }
+        }
+    }
+    let mut beside = own.iter().peekable();
     for block in &band.blocks {
-        if out.frames.is_none() && !draws(block) {
+        if let Some(head) = block.first {
+            while let Some(before) = beside.next_if(|before| before.at < head) {
+                before.draw_boxes(out);
+            }
+        }
+        if out.page.frames.is_none() && !draws(block) {
             continue;
         }
         let Some(head) = block.first else {
@@ -1950,7 +2392,7 @@ fn draw_band(band: &Abreast, offset: f64, window: Slice, outer: Within, out: &mu
             box_top + offset,
             box_bottom - box_top,
             (cut_top, cut_bottom),
-            out,
+            &mut out.page,
         );
         // A picture inside a band — a table cell, a flex item, a column — on
         // the page the band's own top is on, which is `window.from`'s job: a
@@ -1958,7 +2400,7 @@ fn draw_band(band: &Abreast, offset: f64, window: Slice, outer: Within, out: &mu
         // this page at all.
         if let Some(replaced) = &block.replaced {
             if band.items[head].y >= window.from {
-                out.replaced.push(ReplacedFragment {
+                out.page.replaced.push(ReplacedFragment {
                     x: block.x + replaced.left,
                     y: band.items[head].y + offset + block.dy + replaced.top,
                     width: replaced.width,
@@ -1968,7 +2410,9 @@ fn draw_band(band: &Abreast, offset: f64, window: Slice, outer: Within, out: &mu
             }
         }
     }
-    let inside = within(&band.blocks, (0, band.items.len()), outer, out);
+    beside.for_each(|beside| beside.draw_boxes(out));
+    let inside = within(&band.blocks, (0, band.items.len()), outer, &out.page);
+    let mut own = own.into_iter();
     for (at, item) in band.items.iter().enumerate() {
         if !window.holds(item.y) {
             continue;
@@ -1976,8 +2420,9 @@ fn draw_band(band: &Abreast, offset: f64, window: Slice, outer: Within, out: &mu
         let within = inside.get(at).copied().unwrap_or_default();
         match &item.kind {
             ItemKind::Line(line) => {
-                frame_line(line, (item.y + offset, item.height), within, out);
-                draw_line(line, item.y + offset + line.baseline, out);
+                let place = (item.y + offset, item.height);
+                frame_line(line, place, within, &mut out.page);
+                draw_line(line, item.y + offset + line.baseline, going, out);
             }
             // A band inside a band is atomic here for a line box's reason:
             // this cut is one height across every cell of the outer band, and
@@ -1986,9 +2431,15 @@ fn draw_band(band: &Abreast, offset: f64, window: Slice, outer: Within, out: &mu
             // top is on -- and if that overflows, [`slice`] has already said
             // so by name.
             ItemKind::Rows(inner) | ItemKind::FlexLine(inner) | ItemKind::Columns(inner) => {
-                draw_band(inner, item.y + offset, Slice::WHOLE, within, out);
+                draw_band(inner, item.y + offset, Slice::WHOLE, within, going, out);
             }
-            ItemKind::Margin(_) | ItemKind::Edge => {}
+            ItemKind::Beyond(_) => {
+                if let Some(mut beside) = own.next() {
+                    beside.draw_items(Some(within), out);
+                    going.push(beside);
+                }
+            }
+            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Room { .. } => {}
         }
     }
 }

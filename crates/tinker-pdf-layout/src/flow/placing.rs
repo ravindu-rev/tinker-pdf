@@ -138,6 +138,8 @@ pub(crate) struct Placing {
     /// Its number in the reading order, which its text follows and by which two boxes in one
     /// layer are ordered.
     stamp: usize,
+    /// [`FloatRecord::within`].
+    within: Option<usize>,
     is_fixed: bool,
     /// What it is laid out from again, where the first time was not in what it is to be
     /// measured by.
@@ -205,6 +207,27 @@ impl Placing {
         }
     }
 
+    /// Has it be on the pages that the content past a box's height goes on over, which that
+    /// is known by as `stamp` and whose first number in the reading order is `begins`, if it
+    /// is one of the boxes in it and nothing outside says where it is down.
+    pub fn go_with(&mut self, stamp: usize, begins: usize) {
+        let stands = self.against == Against::Settled || !self.stated().1;
+        if self.stamp >= begins && stands && self.within.is_none() {
+            self.within = Some(stamp);
+        }
+    }
+
+    /// [`FloatRecord::within`].
+    pub fn within(&self) -> Option<usize> {
+        self.within
+    }
+
+    /// Has it go by the flow that it waits in, which has the content that it stands in as
+    /// its own.
+    pub fn leave(&mut self) {
+        self.within = None;
+    }
+
     /// Whether its insets say where it is across, and whether they say where it is down.
     fn stated(&self) -> (bool, bool) {
         let auto = |side| self.inset.get(side) == Inset::Auto;
@@ -241,12 +264,13 @@ impl Placing {
             pushable: false,
             follows: None,
             stamp: 0,
+            within: None,
         };
-        let stamp = self.stamp;
+        let (stamp, within) = (self.stamp, self.within);
         std::iter::once(own)
             .chain(self.floats)
             .map(move |mut record| {
-                record.stamp = stamp;
+                (record.stamp, record.within) = (stamp, within);
                 translate(&mut record.items, &mut record.blocks, at.0, at.1);
                 record.top += at.1;
                 record.bottom += at.1;
@@ -532,6 +556,7 @@ impl<M: Metrics> Builder<'_, M> {
             loose: None,
             z: style.z_index,
             stamp,
+            within: None,
             is_fixed: false,
             again: None,
         };
@@ -792,6 +817,7 @@ impl<M: Metrics> Builder<'_, M> {
             moved: placing.moved,
             against: placing.against,
             loose: placing.loose,
+            within: placing.within,
             is_fixed: placing.is_fixed,
             ..laid
         };

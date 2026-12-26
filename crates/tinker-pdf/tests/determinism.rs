@@ -13692,7 +13692,7 @@ fn merged_documents_are_the_same_bytes_on_every_target() {
 /// What `pages_of_every_format_put_into_a_pdf_are_the_same_bytes_on_every_target`
 /// hashes: the saved file. Recorded from the first target it runs on, which prints
 /// what to paste, and held on every other.
-const INSERTED_FORMATS: &str = "6b2ca6936f05ee0abdcc4fd1869b722acf8a42e3855953970b0bc842e07a9186";
+const INSERTED_FORMATS: &str = "a49094ff817bd89aa0029fa96175f64d41015ebc048a48a0a6dc271d3a263877";
 
 /// **A PDF with pages of every other format among its own is the same bytes on
 /// every target** (ED-42.2, `docs/design/merge.md`): the documents of

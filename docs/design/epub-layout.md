@@ -70,13 +70,6 @@ drops one of these looks finished, which is the whole argument for the table.
   named. `::first-letter` needs no second pass: its letter is found while the
   box tree is built. `::first-line`'s second pass is [ROADMAP](../ROADMAP.md)
   row CD-15.
-- **`max-height` shorter than its content, on a box that does not clip.** The
-  flow is one column whose `y` never goes backwards, so a box already emitted
-  cannot be shortened while what it held is still drawn. `MaxHeightAsAuto`
-  says so. A box that clips its block axis is the exception: what is past its
-  padding box is not drawn, so it leaves the column — laid out and not
-  painted, its text still conserved — and the box is the height it says.
-  [ROADMAP](../ROADMAP.md) row CD-02 would change this.
 - **A tree whose depth is unbounded.** `Builder::block` recurses once per level
   of the document, so the frame of that one function is what the depth cap is
   measured in stack against — which is why its steps are methods rather than
@@ -176,6 +169,31 @@ across a page boundary with a picture emitted per fragment is the same
 photograph printed twice at two different heights. A box of one flow item is
 on one page, where the two agree, so the fixture is a padded box: three items,
 cut across three pages.
+
+### What a box holds past its height is a flow beside the column
+
+The column is one flow whose `y` never goes backwards, and a box that is lower than its
+content asks for just that: what is after the box begins above the end of what is in it.
+So the column goes on from the box's edge, and the rest of the box's content is taken out
+of it (`flow::Beyond`) with its items, its records and its floats. In the column it is one
+item of no height, where the first thing of it is, which is what keeps it at that place
+through a float, a band, a line and a relative offset, as a record keeps a picture. A box
+that clips needs none of this: what is past its padding box is not drawn, so it leaves the
+column for good, laid out and not painted, its text still conserved.
+
+**It is cut by the function that cuts the column** (`fragment::span`), from the place on the
+page where it begins and at the top of each page after that. It is the column's own kind of
+content: its lines are kept together by `orphans` and `widows`, its tables have their header
+on each page, and a break may be asked for in it. `fragment::beside` keeps how far each such
+flow has come from one page to the next, and there may be one in another. A column of a
+multi-column container is cut the same way, when the container is laid out
+(`flow::columns`), so nothing is left of it there but what each column has.
+
+**Nothing is taken apart to be taken out.** A child that the edge goes through goes with
+the rest as a whole, since it is one box, and the room that it leaves in the box is an item
+that a page may cut anywhere: there is nothing in it. A page ends before the first line of
+what is past a box only where it could if the box had room for that line; where it could
+not, the box goes on to the next page with it.
 
 ### `Options::paginate`, and why it is a local rather than a branch
 

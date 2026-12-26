@@ -28,6 +28,7 @@ use crate::{
     Intrinsic, Layout, Limits, Options, Refusal, Warning,
 };
 
+mod beyond;
 mod parts;
 
 /// One point of advance per point of font size.
@@ -6869,9 +6870,9 @@ fn a_box_is_sized_by_how_high_its_containing_block_comes_to_be() {
 /// it is said once.
 #[test]
 fn a_box_that_is_laid_out_again_reads_and_warns_as_one_that_is_not() {
-    let mut low = block();
-    low.max_height = max_px(6.0);
-    let children = vec![BoxNode::element(low, vec![text("x")]), para("y")];
+    let mut narrow = block();
+    narrow.width = basis(5.0);
+    let children = vec![BoxNode::element(narrow, vec![text("x")]), para("y")];
     let laid = |insets: [Option<f64>; 4]| {
         let style = inset_by(Position::Absolute, insets);
         let away = BoxNode::element(style, children.clone());
@@ -6884,7 +6885,7 @@ fn a_box_that_is_laid_out_again_reads_and_warns_as_one_that_is_not() {
     );
     for laid in [twice, once] {
         assert_eq!(laid.text(), "axybc");
-        assert_eq!(laid.warnings, [(Warning::MaxHeightAsAuto, 1)]);
+        assert_eq!(laid.warnings, [(Warning::LineOverflowed, 1)]);
     }
 }
 
@@ -8901,8 +8902,8 @@ fn box_sizing_measures_the_heights_from_the_border_box() {
         style.padding = Sides::all(LengthPercentage::Percent(10.0));
     };
     assert_eq!(of(&percent), [150.0, 100.0]);
-    // Its edges alone are higher than what it states.
-    assert_eq!(of(&|style| style.height = basis(20.0)), [66.0, 66.0]);
+    // Its edges alone are higher than what it states, and its content is.
+    assert_eq!(of(&|style| style.height = basis(20.0)), [50.0, 30.0]);
 
     // An item of a flex container, along it and across it, and the container.
     for direction in [FlexDirection::Row, FlexDirection::Column] {
@@ -9010,28 +9011,17 @@ fn a_max_height_clamps_the_height_it_would_have_padded_to() {
     assert_eq!(laid.pages[0].boxes[0].height, 100.0);
 }
 
-/// And a `max-height` **shorter** than the content is named rather than half
-/// honoured.
-///
-/// This module's flow is one column whose `y` never goes backwards, so by the
-/// time a box's height is known its items are emitted and there is no negative
-/// edge to shorten it with. The box is its content's height and the
-/// declaration did nothing — which is [`Warning::MaxHeightAsAuto`]'s whole
-/// sentence, and `InlineBlockAsInline`'s shape.
+/// And a `max-height` **shorter** than the content is how high the box is, and there is
+/// nothing to say of it: the content is all drawn ([`beyond`]).
 #[test]
-fn a_max_height_shorter_than_the_content_says_so() {
+fn a_max_height_shorter_than_the_content_is_how_high_the_box_is() {
     let mut style = tinted(block());
     style.max_height = max_px(6.0);
     let tree = BoxNode::element(block(), vec![BoxNode::element(style, vec![text("x")])]);
     let laid = run(&tree, 200.0, 400.0);
-    assert!(
-        laid.warnings
-            .iter()
-            .any(|(w, _)| *w == Warning::MaxHeightAsAuto),
-        "{:?}",
-        laid.warnings
-    );
-    assert_eq!(laid.pages[0].boxes[0].height, 12.0, "and it is its content");
+    assert_eq!(laid.pages[0].boxes[0].height, 6.0);
+    assert_eq!(placed(&laid, "x"), (0.0, 0.0));
+    assert_eq!(laid.warnings, []);
 }
 
 /// §10.5: a percentage `min-height` against a containing block whose height is
@@ -9047,14 +9037,6 @@ fn a_percentage_min_height_against_an_auto_height_is_auto() {
     let tree = BoxNode::element(block(), vec![BoxNode::element(style, vec![text("x")])]);
     let laid = run(&tree, 200.0, 400.0);
     assert_eq!(laid.pages[0].boxes[0].height, 12.0);
-    assert!(
-        !laid
-            .warnings
-            .iter()
-            .any(|(w, _)| *w == Warning::MaxHeightAsAuto),
-        "an `auto` minimum is not a maximum that did nothing: {:?}",
-        laid.warnings
-    );
 }
 
 // ---- CSS 2.2 §10.3.2, §10.6.2 and §10.4's table, the replaced box ----------
@@ -11013,7 +10995,7 @@ fn a_containers_least_height_is_there_for_its_items() {
 
 /// §9.2 and §9.3: `max-height` is the most a column container has for its items, which
 /// wrap at it where it says that they may, and give way to it where they can. What does
-/// not fit has the container as high as it needs, which is said.
+/// not fit goes on past the container, at the end that the items are not laid from (§9.5).
 #[test]
 fn a_column_containers_greatest_height_is_what_its_items_have() {
     let laid_out = |direction, wrap, least: Option<f64>| {
@@ -11038,12 +11020,12 @@ fn a_column_containers_greatest_height_is_what_its_items_have() {
     assert_eq!(tops(&given_way), [12.0, 32.0, 52.0, 72.0]);
     assert!(given_way.warnings.is_empty(), "{:?}", given_way.warnings);
     for (direction, expected) in [
-        (FlexDirection::Column, [12.0, 42.0, 72.0, 102.0]),
-        (FlexDirection::ColumnReverse, [72.0, 42.0, 12.0, 102.0]),
+        (FlexDirection::Column, [12.0, 42.0, 72.0, 72.0]),
+        (FlexDirection::ColumnReverse, [42.0, 12.0, -18.0, 72.0]),
     ] {
         let laid = laid_out(direction, FlexWrap::NoWrap, Some(30.0));
         assert_eq!(tops(&laid), expected, "{direction:?}");
-        assert_eq!(laid.warnings, [(Warning::MaxHeightAsAuto, 1)]);
+        assert!(laid.warnings.is_empty(), "{:?}", laid.warnings);
     }
 }
 

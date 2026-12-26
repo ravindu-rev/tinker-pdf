@@ -1313,8 +1313,7 @@ fn a_br_is_a_preserved_line_feed() {
 /// lines in an `overflow: hidden` box lays out as a 24-pixel `height` — the
 /// box ends there and the paragraph after it follows, and the lines past the
 /// clip are laid out, not painted, in the same places on both sides. The
-/// mismatch is the box with no clamp, as tall as its content, which is where
-/// `MaxHeightAsAuto` leaves a box that does not clip.
+/// mismatch is the box with no clamp, as tall as its content.
 #[test]
 fn max_height_on_a_clipping_box_is_the_height_it_clamps_to() {
     let body = |rule: &str| {
@@ -1326,6 +1325,102 @@ fn max_height_on_a_clipping_box_is_the_height_it_clamps_to() {
     let written = lay("", &body("height: 24px"));
     let broken = lay("", &body(""));
     same("max-height on a clipping box", clamped, written, broken);
+}
+
+/// What `lay` lays out has nothing to say of itself.
+#[track_caller]
+fn says_nothing(style: &str, body: &str, height: f64) {
+    let author = format!("{RESET} {style}");
+    let laid = lay_out(&document(body), &author, MEASURE, height).2;
+    assert!(laid.warnings.is_empty(), "{:?}", laid.warnings);
+}
+
+/// **On a box that does not clip `max-height` is its height as well** (CSS 2.2 §10.7), and
+/// what the box holds past that is drawn where it would be if there were room for it
+/// (§11.1): over the paragraph after the box, which begins where the box ends.
+///
+/// The pair writes that out in margins: the box with nothing in it, over that its content in
+/// a box of no stated height, moved up by the first one's height, and the paragraph moved up
+/// by what the second is higher. A child that the edge goes through is one box on both
+/// sides, with its ground over the first box's and under the paragraph's (Appendix E). The
+/// mismatch is a box that is as high as its content.
+#[test]
+fn max_height_is_the_height_of_a_box_and_its_content_goes_on_past_it() {
+    let style = "div, p { font-size: 10px; line-height: 12px; width: 40px } \
+                 .g { background-color: #88ccff } \
+                 .r { background-color: #ffcc88; border: 1px solid #aa0000; width: 38px }";
+    let lines = "aaaa bbbb cccc dddd";
+    let child = r#"<p>aaaa</p><p class="r">bbbb cccc</p><p>dddd</p>"#;
+    for (held, higher) in [(lines, 24), (child, 26)] {
+        let body = |rule: &str| {
+            format!(r#"<div class="g" style="{rule}">{held}</div><p class="r">after</p>"#)
+        };
+        let written = format!(
+            r#"<div class="g" style="height: 24px"></div><div style="margin: -24px 0 -{higher}px">{held}</div><p class="r">after</p>"#
+        );
+        for rule in ["max-height: 24px", "height: 24px"] {
+            let clamped = body(rule);
+            same(
+                rule,
+                lay(style, &clamped),
+                lay(style, &written),
+                lay(style, &body("")),
+            );
+            let (left, right) = (rendered(style, &clamped), rendered(style, &written));
+            assert!(left == right, "{rule}: the two are not painted alike");
+            assert!(
+                left != rendered(style, &body("")),
+                "{rule}: nothing differs"
+            );
+            says_nothing(style, &clamped, 1000.0);
+        }
+    }
+    // Four lines twelve apart, and the paragraph where the box ends, twenty-four down.
+    let laid = lay(
+        style,
+        r#"<div style="max-height: 24px">aaaa bbbb cccc dddd</div><p>after</p>"#,
+    );
+    let first = laid[0].2;
+    let places: Vec<(&str, f64)> = laid
+        .iter()
+        .map(|(text, _, y)| (&text[..], y - first))
+        .collect();
+    let expected = [
+        ("aaaa", 0.0),
+        ("bbbb", 12.0),
+        ("cccc", 24.0),
+        ("dddd", 36.0),
+        ("after", 24.0),
+    ];
+    assert_eq!(places, expected);
+}
+
+/// **What is past a box goes on over the pages beside what is after it** (`css-break-3`
+/// §2.1: the two are parallel flows, and each is broken by itself): the document is the two
+/// of them laid over one another, one with nothing after the box and one with nothing in it.
+/// The mismatch is a box as high as its content, after which the paragraphs begin.
+#[test]
+fn what_is_past_a_box_is_on_the_pages_that_it_would_be_on_alone() {
+    let style = "div, p { font-size: 10px; line-height: 12px } div { width: 40px }";
+    let lines = "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll";
+    let after = "<p>one</p><p>two</p><p>three</p><p>four</p><p>five</p><p>six</p>";
+    let held = |rule: &str, held: &str, after: &str| {
+        paged(
+            style,
+            &format!(r#"<div style="{rule}">{held}</div>{after}"#),
+            60.0,
+        )
+    };
+    let both = held("max-height: 24px", lines, after);
+    let mut overlaid = held("", lines, "");
+    overlaid.extend(held("height: 24px", "", after));
+    overlaid.sort_by_key(|line| line.0);
+    same_pages("content past a box", both, overlaid, held("", lines, after));
+    says_nothing(
+        style,
+        &format!(r#"<div style="max-height: 24px">{lines}</div>{after}"#),
+        60.0,
+    );
 }
 
 /// **`column-span: all` interrupts the columns** (`css-multicol-1` §6): a

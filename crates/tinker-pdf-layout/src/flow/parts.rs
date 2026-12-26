@@ -4,7 +4,7 @@
 //! left, and there is no other difference to a table that is laid out at once: the rows
 //! that are kept are set where the mark has them, and the rest follows from there.
 
-use super::{Band, Builder, Collapsed, Ends, Ruled, SetRows};
+use super::{Band, BlockRecord, Builder, Collapsed, Ends, Item, ItemKind, Ruled, SetRows};
 use crate::fragment::Reached;
 use crate::metrics::Metrics;
 use crate::part::{Mark, Next, NotInParts, Part};
@@ -19,6 +19,19 @@ pub(super) struct Parts<'a> {
     holders: Vec<usize>,
     /// [`Mark::under`].
     under: Option<f64>,
+    /// The first of those boxes to end whose height is less than its rows have made its
+    /// content.
+    past: Option<Lower>,
+}
+
+/// A box round the table that has ended and is lower than its content, and how much there
+/// was of the flow then.
+#[derive(Clone, Copy)]
+struct Lower {
+    block: usize,
+    items: usize,
+    floats: usize,
+    placings: usize,
 }
 
 /// Where the layout is.
@@ -96,6 +109,7 @@ impl<'a> Parts<'a> {
             at: At::Before,
             holders: Vec::new(),
             under: of.from.and_then(|mark| mark.under),
+            past: None,
         }
     }
 }
@@ -118,6 +132,74 @@ impl<'a, M: Metrics> Builder<'a, M> {
     pub(super) fn holds_rows(&self, block: usize) -> bool {
         let holds = |part: &Parts<'_>| part.holders.contains(&block);
         self.aside == 0 && self.part.as_deref().is_some_and(holds)
+    }
+
+    /// How high the rows are that are done and that the box with the record `block` begins
+    /// with: they are not in the flow, whose first row is where the column has it.
+    pub(super) fn over_rows(&self, block: usize) -> f64 {
+        let first = self.flow.blocks.get(block).and_then(|record| record.first);
+        let first = first.and_then(|first| self.flow.items.get(first));
+        let band = self.mark().and_then(|mark| mark.bands.first());
+        match (first, band) {
+            (Some(first), Some(band)) if self.holds_rows(block) && first.y >= band.y => band.top,
+            _ => 0.0,
+        }
+    }
+
+    /// Notes that the rows go on past the height of the box with the record `block`, which
+    /// the table is in and which ends here.
+    ///
+    /// The pages that the rows go on over are the same whether the box is as high as it says
+    /// or as they are, so it is as high as they are; and what turns on its edge would be on
+    /// pages that are done ([`Builder::end_past`]).
+    pub(super) fn note_past(&mut self, block: usize) {
+        let ended = Lower {
+            block,
+            items: self.flow.items.len(),
+            floats: self.flow.floats.len(),
+            placings: self.placings.len(),
+        };
+        if let Some(part) = self.part.as_deref_mut() {
+            part.past.get_or_insert(ended);
+        }
+    }
+
+    /// Refuses the table where a box round it is lower than its rows and something shows
+    /// that: what is after the box, or a box that is drawn and ends with it.
+    pub(super) fn end_past(&mut self) {
+        let Some((part, past)) = self
+            .part
+            .as_deref()
+            .and_then(|part| Some((part, part.past?)))
+        else {
+            return;
+        };
+        let round = part.holders.iter().filter(|holder| **holder <= past.block);
+        let mut round = round.filter_map(|holder| self.flow.blocks.get(*holder));
+        let is_drawn = round.any(|record| record.painted || record.clip.any());
+        let after = self.flow.items.get(past.items..).unwrap_or_default();
+        let is_text = |item: &Item| {
+            matches!(
+                item.kind,
+                ItemKind::Line(_)
+                    | ItemKind::Rows(_)
+                    | ItemKind::FlexLine(_)
+                    | ItemKind::Columns(_)
+                    | ItemKind::Beyond(_)
+            )
+        };
+        let is_seen = |record: &BlockRecord| {
+            let is_after = record.first.is_some_and(|first| first >= past.items);
+            is_after && (record.painted || record.replaced.is_some())
+        };
+        let goes_on = after.iter().any(is_text)
+            || self.flow.blocks.iter().any(is_seen)
+            || self.flow.floats.len() > past.floats
+            || self.placings.len() > past.placings;
+        if is_drawn || goes_on {
+            let anchor = self.flow.blocks[past.block].anchor;
+            self.refuse_parts(NotInParts::Height(anchor));
+        }
     }
 
     /// Has the table be refused at the next box, or at the end of the flow.

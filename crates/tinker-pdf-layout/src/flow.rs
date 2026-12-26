@@ -60,7 +60,9 @@
 //! ordinary book right and every negative margin wrong, and a negative margin
 //! is what a book uses to pull a drop cap up.
 
+mod beyond;
 mod borders;
+mod columns;
 mod parts;
 mod placing;
 
@@ -80,7 +82,7 @@ use tinker_pdf_css::property::{
 
 use crate::flex;
 use crate::floats::{Ceilings, FloatContext, Placed};
-use crate::fragment::{room, room_after, Reached};
+use crate::fragment::Reached;
 use crate::grapheme;
 use crate::hyphenate::{self, Dictionary};
 use crate::limits::MAX_EMBEDDING_DEPTH;
@@ -99,6 +101,7 @@ use crate::{
     BoxFragment, BoxNode, Budget, Content, Decoration, Embedding, EmbeddingKind, Intrinsic,
     Justified, Limits, Options, Refusal, TextRun, Warning,
 };
+pub(crate) use beyond::{Beyond, Name};
 use borders::Lines;
 pub(crate) use parts::{tell, Rows};
 use parts::{Parts, Seen};
@@ -216,6 +219,35 @@ impl Clip {
     /// Either axis.
     pub fn any(self) -> bool {
         self.x || self.y
+    }
+}
+
+/// What becomes of what a box holds past the height that it states, or that its
+/// `max-height` leaves it.
+#[derive(Clone, Copy, Debug)]
+enum Past {
+    /// The box is as high as that is: what it states is the least that it has.
+    Kept,
+    /// It is cut off at the padding edge, `css-overflow-3` §3.1.
+    Hidden(Clip),
+    /// It goes on past the box and is painted there, CSS 2.2 §11.1.
+    Seen,
+}
+
+impl Past {
+    /// What a box with this style does with it, which cuts off what `clip` says.
+    ///
+    /// The `height` of a table and of a cell is a least one (§17.5.3), and what a
+    /// `max-height` does to either is undefined (§10.7). A multi-column container
+    /// has what its columns do not hold in more of them, which `css-multicol-1` §8.2
+    /// puts beside the container and this build under the others, where a page shows
+    /// it: the container is as high as all of them.
+    fn of(style: &Consumed, clip: Clip, is_cell: bool) -> Past {
+        match clip.y {
+            true => Past::Hidden(clip),
+            false if is_cell || style.is_table() || style.is_multicol() => Past::Kept,
+            false => Past::Seen,
+        }
     }
 }
 
@@ -409,6 +441,13 @@ pub(crate) enum ItemKind {
     Margin(MarginBreak),
     /// A border or a padding edge. Nothing may break inside one.
     Edge,
+    /// What is left of a box's height beside the content that goes on past it
+    /// ([`Beyond`]): nothing is in it, and a page that has no room for all of it has
+    /// some and the next one the rest (`css-break-3` §5.3).
+    Room {
+        /// Whether the box, or one that it is in, has `page-break-inside: avoid`.
+        together: bool,
+    },
     /// A line box. Breaking before one is §13.3.3's case (2).
     Line(Box<LineBox>),
     /// One band of table rows, whole. §13.3.3 gives no break position inside
@@ -424,6 +463,10 @@ pub(crate) enum ItemKind {
     /// again -- and being one item is what lets [`crate::fragment`] cut a
     /// container taller than a page at one height across every column of it.
     Columns(Box<Abreast>),
+    /// What a box holds past its own height, CSS 2.2 §11.1. The column has no more
+    /// of it than the place where it begins: the item has no height, and what is
+    /// after it in the column is beside what is in it.
+    Beyond(Box<Beyond>),
 }
 
 /// One piece of the continuous column.
@@ -483,6 +526,9 @@ pub(crate) struct FloatRecord {
     /// The number in the reading order of a positioned box, which the floats in it have
     /// as well; zero for a float.
     pub stamp: usize,
+    /// The content past a box's height that a positioned box stands in, by the
+    /// number of [`beyond::Name::Past`]: it is on the pages which that goes on over.
+    pub within: Option<usize>,
 }
 
 /// A whole book as one continuous column, before it is cut into pages.
@@ -1822,6 +1868,7 @@ pub(crate) fn build<M: Metrics>(
     if !builder.has_met_parts() {
         builder.refuse_parts(NotInParts::Table);
     }
+    builder.end_past();
     if let Some(refusal) = builder.deferred.take() {
         return Err(refusal);
     }
@@ -2112,6 +2159,7 @@ impl<M: Metrics> Builder<'_, M> {
             self.open_anchor(&style, (left, border_box_width), containing, is_cell);
         }
         let floats_before = self.flow.floats.len();
+        let placings_before = self.placings.len();
         let edges = Sides {
             top: border.top + padding.top,
             right: border.right + padding.right,
@@ -2205,10 +2253,10 @@ impl<M: Metrics> Builder<'_, M> {
         // §10.6.3's height and §10.7's clamp. See [`Builder::fill_height`].
         self.fill_height(
             &style,
-            self.y - begins,
+            self.y - begins + self.over_rows(own),
             own,
-            floats_before,
-            clip,
+            (floats_before, placings_before),
+            Past::of(&style, clip, is_cell),
             padding.bottom,
         );
 
@@ -2490,20 +2538,12 @@ impl<M: Metrics> Builder<'_, M> {
     /// `a_tree_of_blocks_past_the_depth_cap_is_refused_by_name` overflowed the
     /// stack again.
     ///
-    /// A specified height is honoured by padding the flow out to it; a content
-    /// taller than the height overflows, which CSS 2.2 §10.6.3's `overflow:
-    /// visible` initial value asks for.
-    ///
-    /// §10.7 then clamps that tentative height, and the two halves of the clamp
-    /// are not equally implementable here. `min-height` is padding and is
-    /// exactly what `height` already does. `max-height` can only make a box
-    /// **shorter**, and this module has already emitted the items its content
-    /// came to — the flow is one column whose `y` never goes backwards, so
-    /// there is no negative edge to emit. So it clamps the padding, which is
-    /// the whole of its effect on a box whose content fits, and says
-    /// `MaxHeightAsAuto` by name on the box whose content does not. A build
-    /// that stayed silent would draw a `max-height: 4em` figure at whatever
-    /// height its caption came to and nothing anywhere would say so.
+    /// A height that is more than the content comes to, a `min-height` or a
+    /// `height`, is honoured by padding the flow out to it. One that is less, a
+    /// `height` or a `max-height`, is the box's all the same, and `past` says what
+    /// becomes of the content beyond it: it is taken out of the column, which goes
+    /// on from the box's edge, and is hidden there ([`Builder::clip_tail`]) or goes
+    /// on beside what is after the box ([`Builder::go_beyond`]).
     ///
     /// The percentages resolve against `None` for §10.5's reason: this box's
     /// containing block has an `auto` height at this point in the pass, so a
@@ -2512,23 +2552,16 @@ impl<M: Metrics> Builder<'_, M> {
     /// **The margin under the last child is some of that height, or is under the
     /// box.** §8.3.1 has it be adjoining the box's own where the box's computed
     /// `height` is `auto` and neither padding nor border is between the two, and
-    /// §10.7 that a `min-height` changes nothing of that. Otherwise it is in the
-    /// box: it adds nothing to a height that is stated, and there is no more of it
-    /// than that has room for.
-    ///
-    /// **A box that clips its block axis is the exception, and makes both
-    /// halves implementable.** `css-overflow-3` §3.1 clips its content to its
-    /// padding box, so the content past the used height is not drawn and the
-    /// box that follows is placed after the used height and not after the
-    /// content: [`Builder::clip_tail`] takes it back out of the flow, and a
-    /// `max-height: 4em; overflow: hidden` box is exactly four ems tall.
+    /// §10.7 that a `min-height` or a `max-height` changes nothing of that.
+    /// Otherwise it is in the box: it adds nothing to a height that is stated, and
+    /// there is no more of it than that has room for.
     fn fill_height(
         &mut self,
         style: &Consumed,
         content_height: f64,
         block: usize,
-        floats_before: usize,
-        clip: Clip,
+        before: (usize, usize),
+        past: Past,
         padding_bottom: f64,
     ) {
         let stated_height = definite_height(style);
@@ -2580,11 +2613,19 @@ impl<M: Metrics> Builder<'_, M> {
         if is_under && !adjoins && !is_left {
             self.pending.stand(0.0);
         }
-        if clip.y && content_height > wanted + EPSILON {
+        if content_height > wanted + EPSILON {
             let cut = self.y - content_height + wanted;
-            self.clip_tail(block, floats_before, (cut, cut + padding_bottom), clip);
-        } else if max_height.is_some_and(|max| content_height > max + EPSILON) {
-            self.warn(Warning::MaxHeightAsAuto);
+            match past {
+                Past::Hidden(clip) => {
+                    self.clip_tail(block, before.0, (cut, cut + padding_bottom), clip);
+                }
+                // How high a flow is that is measured is nothing to how wide it is, and a
+                // negative margin under the last child takes the edge up by itself.
+                Past::Seen if self.measured.is_none() && !is_left => {
+                    self.go_beyond(block, cut, before);
+                }
+                Past::Seen | Past::Kept => {}
+            }
         }
     }
 
@@ -2819,6 +2860,7 @@ impl<M: Metrics> Builder<'_, M> {
                     pushable: false,
                     follows: Some(keep),
                     stamp: 0,
+                    within: None,
                 },
             );
         }
@@ -2901,9 +2943,11 @@ impl<M: Metrics> Builder<'_, M> {
         let record = &self.flow.blocks[block];
         let first = record.first.unwrap_or(self.flow.items.len());
         let last = record.last.min(self.flow.items.len());
+        let held = self.flow.items.get(first..last).unwrap_or_default();
         if !self.clipped.is_empty() {
             let spent = self.budget.spend_layout(
-                last.saturating_sub(first)
+                held.len()
+                    + beyond::size(held)
                     + (self.flow.blocks.len() - block)
                     + (self.flow.floats.len() - floats_before)
                     + self.placings.len().saturating_sub(placings_before),
@@ -2913,8 +2957,17 @@ impl<M: Metrics> Builder<'_, M> {
                 return;
             }
         }
+        if first >= last {
+            return;
+        }
+        // What boxes in it have past their own height is cut off where its own is.
+        let is_cut = clip.y && {
+            let tail = &self.flow.items[last - 1];
+            let edge = tail.y + tail.height - border.bottom;
+            beyond::cut_off(&mut self.flow.items[first..last], edge)
+        };
         let record = &self.flow.blocks[block];
-        if record.clip.any() || first >= last {
+        if record.clip.any() {
             return;
         }
         let left = record.x + border.left - EPSILON;
@@ -2927,7 +2980,7 @@ impl<M: Metrics> Builder<'_, M> {
         let (top, bottom) = edges(first, last);
         let (top, bottom) = (top + border.top - EPSILON, bottom - border.bottom + EPSILON);
         let mut reach = Reach::default();
-        let mut down = false;
+        let mut down = is_cut;
         reach.items(&self.flow.items[first..last]);
         for descendant in &self.flow.blocks[block + 1..] {
             let Some(from) = descendant.first else {
@@ -4022,6 +4075,7 @@ impl<M: Metrics> Builder<'_, M> {
             pushable: true,
             follows: None,
             stamp: 0,
+            within: None,
         });
         self.flow.floats.append(&mut nested);
         Ok(())
@@ -5532,228 +5586,6 @@ impl<M: Metrics> Builder<'_, M> {
         Ok(())
     }
 
-    /// One column set: `node`'s children — or `run`, a run of them — laid out
-    /// once at one column's width, sliced as `filling` has it and placed side
-    /// by side. See [`Builder::columns`].
-    #[allow(clippy::too_many_arguments)]
-    fn column_set(
-        &mut self,
-        node: &BoxNode,
-        run: Option<&[BoxNode]>,
-        style: &Consumed,
-        content_x: f64,
-        depth: usize,
-        avoid: bool,
-        (count, width, gap): (usize, f64, f64),
-        filling: Filling,
-    ) -> Result<(), Refusal> {
-        let sub = self.subflow(node, Some(style), run, width, depth, avoid)?;
-        if sub.items.is_empty() {
-            self.adopt_alone(sub.placings, content_x);
-            return Ok(());
-        }
-        let Sublayout {
-            items: inner,
-            blocks: records,
-            floats: inner_floats,
-            placings,
-            ..
-        } = sub;
-
-        // §7: `balance` is the shortest height that still fits; `auto` fills
-        // each column in turn, and a container with no stated height has no
-        // bottom for the first column to reach — so all of it is the first
-        // column.
-        //
-        // **And both are capped at the page.** [`crate::fragment`]'s slicer
-        // cuts a band at one height across every column of it, which is right
-        // for a table row and wrong for a column set: it puts the top of
-        // column one and the top of column two on one page and the bottoms of
-        // both on the next, so the book reads *across* the columns instead of
-        // down them. The geometry it draws is right — that is what a
-        // multi-column container looks like over two pages — and the reading
-        // order is not, and a page's runs are sorted by a stamp that cannot
-        // repair it.
-        //
-        // So the slicer is never handed a band it has to cut. A container that
-        // goes on over pages becomes **several bands** stacked down the flow, one
-        // column set each: the first no higher than what is left of the page that
-        // the container begins on, the others than a page. That is what §8.1 and
-        // `css-break-3` §5 make of a multi-column container across a
-        // fragmentainer boundary.
-        self.commit_margin();
-        let page = self.page.1.max(EPSILON);
-        let (mut starts, height) = sets(&inner, count, filling, page, page);
-        let mut kept = avoid && height <= page + EPSILON;
-        if let Some(reached) = &mut self.reached {
-            let here = room(&self.flow, self.y, page, reached);
-            if height > here + EPSILON && here + EPSILON < page {
-                let next = room_after(&self.flow, self.y, page, *reached);
-                kept &= height <= next + EPSILON;
-                if !kept {
-                    let first = match begins(&inner, count, filling, here) {
-                        true => here,
-                        false => next,
-                    };
-                    (starts, _) = sets(&inner, count, filling, first, page);
-                }
-            }
-        }
-
-        // Every column's half-open range of items and its own top, in document
-        // order — which is the order the sets are emitted in and therefore the
-        // order the book reads in.
-        let mut ranges: Vec<(usize, usize, f64)> = Vec::with_capacity(starts.len());
-        for (column, &from) in starts.iter().enumerate() {
-            let to = starts.get(column + 1).copied().unwrap_or(inner.len());
-            ranges.push((from, to, inner[from].y));
-        }
-        // A float inside a column stays inside it: its formatting context is
-        // the container's own flow, so it belongs to the column its top fell
-        // in and there is nothing for the page cutter to carry forward. The
-        // same sentence a cell's float already carries. Decided once, here,
-        // because each column belongs to exactly one set below.
-        //
-        // **A clip's hidden tail belongs to the column of the item it
-        // follows**, and not to the one its height falls in
-        // ([`FloatRecord::follows`]). It is drawn after its column's items,
-        // and it is the end of the text whose first lines that item ends, so
-        // it reads in order only in that column or a later one. Its height is
-        // the clip's padding edge, and a negative margin can put that above
-        // the top of the kept line's own column.
-        let mut per_column: Vec<Vec<FloatRecord>> = (0..ranges.len()).map(|_| Vec::new()).collect();
-        for float in inner_floats {
-            let column = match float.follows {
-                Some(after) => ranges.iter().rposition(|(from, _, _)| *from < after),
-                None => ranges
-                    .iter()
-                    .rposition(|(_, _, top)| float.top + EPSILON >= *top),
-            }
-            .unwrap_or(0);
-            if let Some(slot) = per_column.get_mut(column) {
-                slot.push(float);
-            }
-        }
-
-        // What is out of the flow is in the column that its place is in, and may reach out
-        // of it: it is nobody's content.
-        let mut waiting: Vec<Vec<Placing>> = (0..ranges.len()).map(|_| Vec::new()).collect();
-        for placing in placings {
-            let column = ranges.partition_point(|(_, _, top)| *top <= placing.top() + EPSILON);
-            if let Some(slot) = waiting.get_mut(column.saturating_sub(1)) {
-                slot.push(placing);
-            }
-        }
-
-        for (set, chunk) in ranges.chunks(count).enumerate() {
-            if set > 0 {
-                // A page may end between two sets, where nothing that is read is cut.
-                let place = MarginBreak {
-                    allowed_by_a: true,
-                    allowed_by_b: !kept,
-                    ..MarginBreak::default()
-                };
-                self.emit(0.0, ItemKind::Margin(place), true);
-            }
-            let mut band = Abreast {
-                items: Vec::new(),
-                blocks: Vec::new(),
-            };
-            let mut height = 0.0f64;
-            for &(_, to, top) in chunk {
-                let tail = &inner[to - 1];
-                height = height.max(tail.y + tail.height - top);
-            }
-            // The rules first, so a column's own backgrounds are drawn over
-            // them rather than under. Their spacers are `Edge` items: nothing
-            // to read, divisible by the page cutter, and the anchor a
-            // `BlockRecord` needs for its height — the same device a table
-            // row's spacer is. One fewer than the set has columns, because a
-            // rule goes **between** two of them.
-            let ruled = style.column_rule_width > 0.0 && style.column_rule_color.a != 0;
-            let rules = if ruled {
-                chunk.len().saturating_sub(1)
-            } else {
-                0
-            };
-            for rule in 0..rules {
-                let spacer = band.items.len();
-                band.items.push(Item {
-                    y: 0.0,
-                    height,
-                    kind: ItemKind::Edge,
-                });
-                // §5.1: *"the column rule is drawn in the middle of the gap"*,
-                // so it is centred in the gap and not laid against either
-                // column.
-                let gap_left = content_x + (rule + 1) as f64 * width + rule as f64 * gap;
-                band.blocks.push(BlockRecord {
-                    x: gap_left + (gap - style.column_rule_width) / 2.0,
-                    width: style.column_rule_width,
-                    first: Some(spacer),
-                    last: spacer + 1,
-                    tail: 0,
-                    background: style.column_rule_color,
-                    border_width: Sides::all(0.0),
-                    border_style: Sides::all(BorderStyle::None),
-                    border_color: Sides::all(Color::TRANSPARENT),
-                    painted: true,
-                    replaced: None,
-                    dy: 0.0,
-                    // The rule belongs to the container: an `opacity` on it
-                    // fades its rules with its text.
-                    anchor: node.anchor,
-                    order: None,
-                    paint: None,
-                    clip: Clip::NONE,
-                });
-            }
-            for (at, &(from, to, top)) in chunk.iter().enumerate() {
-                let base = band.items.len();
-                let dx = content_x + at as f64 * (width + gap);
-                let mut slice: Vec<Item> = inner[from..to].to_vec();
-                let mut copies: Vec<BlockRecord> = Vec::new();
-                // A box that spans a column boundary is two fragments, which is
-                // the page cutter's own rule met one level down: its record is
-                // clipped to the slice and copied into each column it reaches.
-                for record in &records {
-                    let Some(first) = record.first else {
-                        continue;
-                    };
-                    let lo = first.max(from);
-                    let hi = record.last.min(to);
-                    if lo >= hi {
-                        continue;
-                    }
-                    let mut copy = record.clone();
-                    copy.first = Some(lo - from + base);
-                    copy.last = hi - from + base;
-                    copies.push(copy);
-                }
-                translate(&mut slice, &mut copies, dx, -top);
-                band.items.append(&mut slice);
-                band.blocks.append(&mut copies);
-
-                let column = set * count + at;
-                self.adopt(std::mem::take(&mut waiting[column]), dx, self.y - top);
-                for mut float in std::mem::take(&mut per_column[column]) {
-                    translate(&mut float.items, &mut float.blocks, dx, -top);
-                    let float_base = band.items.len();
-                    for mut record in float.blocks {
-                        if let Some(first) = record.first {
-                            record.first = Some(first + float_base);
-                            record.last += float_base;
-                        }
-                        band.blocks.push(record);
-                    }
-                    band.items.extend(float.items);
-                }
-            }
-            self.emit(height, ItemKind::Columns(Box::new(band)), true);
-        }
-        Ok(())
-    }
-
     /// A `display: flex` box's content, `css-flexbox-1` §9.
     ///
     /// §9's own numbered order, and every step is separable:
@@ -6083,13 +5915,14 @@ impl<M: Metrics> Builder<'_, M> {
         // container sized to its own content distributes nothing, which is what
         // using the sum of the hypothetical sizes as the measure produces, with the
         // gaps between them, which are no room to give way to. Its `min-height`
-        // makes some, and its `max-height` leaves less.
+        // makes some, and its `max-height` leaves less: what does not give way to
+        // that goes on past the container, as it does past a height that is stated.
         let own_main = sizes
             .iter()
             .map(flex::Item::outer_hypothetical)
             .sum::<f64>()
             + gaps_between(sizes.len(), main_gap);
-        let mut available_main =
+        let available_main =
             container_main_definite.unwrap_or_else(|| clamp_size(own_main, least, most));
         let ranges = flex::lines(&sizes, available_main, wrap, main_gap);
         let mut used_main = vec![0.0f64; sizes.len()];
@@ -6104,9 +5937,7 @@ impl<M: Metrics> Builder<'_, M> {
                 used_main[from + offset] = size;
             }
         }
-        // How long each line comes to. One that is longer than a `max-height` has the
-        // container as high as it is, as any box that its content does not fit
-        // ([`Builder::fill_height`]).
+        // How long each line comes to.
         let used: Vec<f64> = ranges
             .iter()
             .map(|&(from, to)| {
@@ -6116,9 +5947,6 @@ impl<M: Metrics> Builder<'_, M> {
                     + gaps_between(to - from, main_gap)
             })
             .collect();
-        if container_main_definite.is_none() {
-            available_main = used.iter().copied().fold(available_main, f64::max);
-        }
         // Position in `placement` for each item, so the two loops below can
         // walk the same items in their two different orders.
         let mut slot = vec![0usize; items.len()];
@@ -6198,10 +6026,10 @@ impl<M: Metrics> Builder<'_, M> {
             // came to. A build without it makes `align-items: center` in a
             // `height: 300px` container centre nothing, because the line is
             // exactly as tall as its tallest item. One with a `min-height` alone
-            // gives it no less than that.
+            // gives it no less than that, and one with a `max-height` no more.
             let cross = match (single, container_cross_definite) {
                 (true, Some(definite)) => definite,
-                (true, None) => clamp_size(content, least, None),
+                (true, None) => clamp_size(content, least, most),
                 _ => content,
             };
             line_cross.push(cross);
@@ -6230,7 +6058,7 @@ impl<M: Metrics> Builder<'_, M> {
             );
         }
         let container_cross =
-            container_cross_definite.unwrap_or_else(|| clamp_size(lines_total, least, None));
+            container_cross_definite.unwrap_or_else(|| clamp_size(lines_total, least, most));
         let (lead, gap, extra) = flex::align_content(
             style.align_content,
             container_cross - lines_total,
@@ -6253,8 +6081,10 @@ impl<M: Metrics> Builder<'_, M> {
                 {
                     continue;
                 }
+                // Of a line that a stated height has be lower than the item it is
+                // less, and what the item holds goes on past it.
                 let wanted = line_cross[line];
-                if wanted <= outer_cross[at] + EPSILON {
+                if (wanted - outer_cross[at]).abs() <= EPSILON {
                     continue;
                 }
                 let inner = (wanted - item.cross_extra).max(0.0);
@@ -6279,8 +6109,13 @@ impl<M: Metrics> Builder<'_, M> {
                 let sub = self.sublayout(boxes[at].node(), content_width, depth + 1, avoid)?;
                 self.sequence = self.sequence.max(resume);
                 baseline[at] = first_baseline(&sub).unwrap_or(wanted);
+                // Held to its own `min-height` and `max-height`, it is as high as they
+                // have it.
+                outer_cross[at] = match row && (sub.height - wanted).abs() > EPSILON {
+                    true => sub.height,
+                    false => wanted,
+                };
                 laid[at] = Some(sub);
-                outer_cross[at] = wanted;
             }
         }
 
@@ -6292,9 +6127,10 @@ impl<M: Metrics> Builder<'_, M> {
         for (line, &(from, to)) in ranges.iter().enumerate() {
             // §9 has no `overflow` in it: a line whose items do not fit is
             // drawn where they were put. Saying so is the difference between a
-            // known gap and a figure that quietly runs off the page.
+            // known gap and a figure that quietly runs off the page. One that goes
+            // down the page goes on over as many as it takes.
             let used = used[line];
-            if used > available_main + EPSILON {
+            if row && used > available_main + EPSILON {
                 self.warn(Warning::ContentOverflowedPage);
             }
             // §8.1: the `auto` margins on a line take what is left on it in equal parts,
@@ -6488,18 +6324,27 @@ impl<M: Metrics> Builder<'_, M> {
                 items: Vec::new(),
                 blocks: Vec::new(),
             };
+            // An item may be higher than the line where that is as high as the container
+            // says. Then the container's content is that high, and goes on past it.
+            let mut height = line_cross[line];
             for &at in &placement[from..to] {
+                let bottom = cross_at[at] + outer_cross[at];
+                if bottom > height + EPSILON {
+                    height = bottom;
+                }
                 self.adopt_from(&mut laid[at], (content_x + main_at[at], cross_at[at]));
                 place_flex_item(
                     &mut band,
                     laid[at].take(),
-                    content_x + main_at[at],
-                    cross_at[at],
-                    cross_at[at] + items[at].cross_lead,
-                    (outer_cross[at] - items[at].cross_margins).max(0.0),
+                    (content_x + main_at[at], cross_at[at]),
+                    (
+                        cross_at[at] + items[at].cross_lead,
+                        (outer_cross[at] - items[at].cross_margins).max(0.0),
+                    ),
+                    line_cross[line],
                 );
             }
-            self.emit(line_cross[line], ItemKind::FlexLine(Box::new(band)), true);
+            self.emit(height, ItemKind::FlexLine(Box::new(band)), true);
         }
     }
 
@@ -6524,19 +6369,23 @@ impl<M: Metrics> Builder<'_, M> {
             items: Vec::new(),
             blocks: Vec::new(),
         };
-        let mut height = 0.0f64;
         self.commit_margin();
+        let outer = |position: usize| used_main[position] + sizes[position].extra;
+        let ends = placement.iter().enumerate();
+        let ends = ends.map(|(position, &at)| main_at[at] + outer(position));
+        let height = ends.fold(0.0, f64::max);
         for (position, &at) in placement.iter().enumerate() {
-            let outer_main = used_main[position] + sizes[position].extra;
-            height = height.max(main_at[at] + outer_main);
+            let outer_main = outer(position);
             self.adopt_from(&mut laid[at], (content_x + cross_at[at], main_at[at]));
             place_flex_item(
                 &mut band,
                 laid[at].take(),
-                content_x + cross_at[at],
-                main_at[at],
-                main_at[at] + items[at].main_lead,
-                (outer_main - items[at].main_margins).max(0.0),
+                (content_x + cross_at[at], main_at[at]),
+                (
+                    main_at[at] + items[at].main_lead,
+                    (outer_main - items[at].main_margins).max(0.0),
+                ),
+                height,
             );
         }
         self.emit(height, ItemKind::FlexLine(Box::new(band)), true);
@@ -6714,20 +6563,9 @@ impl<M: Metrics> Builder<'_, M> {
             items.append(&mut inner);
             // A float inside a cell stays inside the band: its own
             // formatting context is the cell's, so it cannot reach past the
-            // row it is in and there is nothing for the page cutter to
-            // carry forward.
-            for mut float in floats {
-                translate(&mut float.items, &mut float.blocks, cell_x, cell_top + lead);
-                let float_base = items.len();
-                for mut record in float.blocks {
-                    if let Some(first) = record.first {
-                        record.first = Some(first + float_base);
-                        record.last += float_base;
-                    }
-                    blocks.push(record);
-                }
-                items.extend(float.items);
-            }
+            // row it is in.
+            let corner = (cell_x, cell_top + lead);
+            beyond::fold(floats, (&mut items, &mut blocks), corner, f64::INFINITY);
         }
         Ok(Abreast { items, blocks })
     }
@@ -6866,65 +6704,65 @@ impl<M: Metrics> Builder<'_, M> {
         };
         let font = style.font();
         let width = self.advance_of(&text, &font);
-        for index in first..self.flow.blocks[block].last {
-            if let ItemKind::Line(line) = &mut self.flow.items[index].kind {
-                // The marker reads before the first word of its own item, and
-                // the stamp says so: sorting a page's runs into document order
-                // is a **stable** sort, so a marker sharing the first run's
-                // number stays in front of it.
-                let order = line.runs.first().map_or(0, |run| run.order);
-                line.runs.insert(
-                    0,
-                    TextRun {
-                        // Outside the content box, half an em clear of it,
-                        // which is `list-style-position: outside`'s initial
-                        // value.
-                        // On the item's start side: the left in a
-                        // left-to-right item and the right in a right-to-left
-                        // one (`css-lists-3` §3.1's marker box stands outside
-                        // the principal box on its inline-start side).
-                        x: if style.direction == Direction::Rtl {
-                            content_x + content_width + style.font_size * 0.5
-                        } else {
-                            content_x - width - style.font_size * 0.5
-                        },
-                        y: 0.0,
-                        rise: 0.0,
-                        width,
-                        text,
-                        font_size: style.font_size,
-                        families: style.families.clone(),
-                        weight: style.font_weight,
-                        style: style.font_style,
-                        variant: style.font_variant,
-                        kerning: style.font_kerning,
-                        features: style.font_features.clone(),
-                        variations: style.font_variations.clone(),
-                        optical_sizing: style.font_optical_sizing,
-                        language: style.language.clone(),
-                        paragraph_rtl: Some(style.direction == Direction::Rtl),
-                        paragraph: 0,
-                        embeddings: Arc::default(),
-                        bidi_level: None,
-                        bidi_gap: None,
-                        bidi_line_rtl: false,
-                        hyphenated: false,
-                        color: style.color,
-                        decorations: own_decoration(style),
-                        painted: style.visible,
-                        letter_spacing: 0.0,
-                        word_spacing: 0.0,
-                        justified: None,
-                        generated: true,
-                        // The item's, for the painter; see `arm_marker`.
-                        anchor: node.anchor,
-                        order,
-                        math: None,
-                    },
-                );
-                return;
-            }
-        }
+        let held = first..self.flow.blocks[block].last;
+        let held = self.flow.items.get_mut(held).unwrap_or_default();
+        let Some(line) = beyond::line_in(held) else {
+            return;
+        };
+        // The marker reads before the first word of its own item, and
+        // the stamp says so: sorting a page's runs into document order
+        // is a **stable** sort, so a marker sharing the first run's
+        // number stays in front of it.
+        let order = line.runs.first().map_or(0, |run| run.order);
+        line.runs.insert(
+            0,
+            TextRun {
+                // Outside the content box, half an em clear of it,
+                // which is `list-style-position: outside`'s initial
+                // value.
+                // On the item's start side: the left in a
+                // left-to-right item and the right in a right-to-left
+                // one (`css-lists-3` §3.1's marker box stands outside
+                // the principal box on its inline-start side).
+                x: if style.direction == Direction::Rtl {
+                    content_x + content_width + style.font_size * 0.5
+                } else {
+                    content_x - width - style.font_size * 0.5
+                },
+                y: 0.0,
+                rise: 0.0,
+                width,
+                text,
+                font_size: style.font_size,
+                families: style.families.clone(),
+                weight: style.font_weight,
+                style: style.font_style,
+                variant: style.font_variant,
+                kerning: style.font_kerning,
+                features: style.font_features.clone(),
+                variations: style.font_variations.clone(),
+                optical_sizing: style.font_optical_sizing,
+                language: style.language.clone(),
+                paragraph_rtl: Some(style.direction == Direction::Rtl),
+                paragraph: 0,
+                embeddings: Arc::default(),
+                bidi_level: None,
+                bidi_gap: None,
+                bidi_line_rtl: false,
+                hyphenated: false,
+                color: style.color,
+                decorations: own_decoration(style),
+                painted: style.visible,
+                letter_spacing: 0.0,
+                word_spacing: 0.0,
+                justified: None,
+                generated: true,
+                // The item's, for the painter; see `arm_marker`.
+                anchor: node.anchor,
+                order,
+                math: None,
+            },
+        );
     }
 
     /// The inline formatting context: pieces in, line boxes out.
@@ -8534,7 +8372,8 @@ fn hide(items: &mut [Item], blocks: &mut [BlockRecord], at: Option<f64>) {
                 let Abreast { items, blocks, .. } = &mut **band;
                 hide(items, blocks, None);
             }
-            ItemKind::Margin(_) | ItemKind::Edge => {}
+            ItemKind::Beyond(beyond) => beyond.hide(),
+            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Room { .. } => {}
         }
     }
 }
@@ -8656,13 +8495,24 @@ impl Reach {
                     }
                 }
                 ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
-                    self.items(&band.items);
-                    for record in &band.blocks {
-                        self.span(record.x, record.x + record.width);
+                    self.held(&band.items, &band.blocks);
+                }
+                ItemKind::Beyond(beyond) => {
+                    self.held(&beyond.flow.items, &beyond.flow.blocks);
+                    for float in &beyond.flow.floats {
+                        self.held(&float.items, &float.blocks);
                     }
                 }
-                ItemKind::Margin(_) | ItemKind::Edge => {}
+                ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Room { .. } => {}
             }
+        }
+    }
+
+    /// Every run in some items, and every box that is recorded beside them.
+    fn held(&mut self, items: &[Item], blocks: &[BlockRecord]) {
+        self.items(items);
+        for record in blocks {
+            self.span(record.x, record.x + record.width);
         }
     }
 }
@@ -8846,152 +8696,6 @@ impl Filling {
     }
 }
 
-/// Fills at most `count` columns `height` high, greedily, and returns the first item
-/// index of each and one past the last item that is in them.
-///
-/// A column ends **before** the first item that would take it past the height,
-/// which is `css-break-3`'s class-2 break — between line boxes — with a box's
-/// own padding edge allowed as well, exactly as [`crate::fragment`]'s last tier
-/// allows it.
-///
-/// A column always takes at least one item, however tall it is. Without that
-/// clause a box taller than the target starts a new column for ever, which is
-/// §9.3's own `"if the very first uncollected item wouldn't fit, collect just
-/// it"` met in a different specification.
-fn fill(items: &[Item], height: f64, count: usize) -> (Vec<usize>, usize) {
-    let mut starts = vec![0usize];
-    let Some(first) = items.first() else {
-        return (starts, 0);
-    };
-    let mut bottom = first.y + height;
-    for (at, item) in items.iter().enumerate().skip(1) {
-        if item.y + item.height > bottom + EPSILON {
-            if starts.len() >= count {
-                return (starts, at);
-            }
-            bottom = item.y + height;
-            starts.push(at);
-        }
-    }
-    (starts, items.len())
-}
-
-/// The columns of a whole container, the first item index of each, in sets of `count`
-/// under one another, and how high those are together: the first set no higher than
-/// `first`, and each further one than `page`.
-fn sets(
-    items: &[Item],
-    count: usize,
-    filling: Filling,
-    first: f64,
-    page: f64,
-) -> (Vec<usize>, f64) {
-    let mut starts = Vec::new();
-    let (mut from, mut total, mut held, mut room) = (0, 0.0, 0.0, first);
-    while let Some(rest) = items.get(from..).filter(|rest| !rest.is_empty()) {
-        let height = filling.height(held).min(room);
-        let (mut set, mut to) = fill(rest, height, count);
-        if to == rest.len() && matches!(filling, Filling::Balanced) {
-            (set, to) = fill(rest, balance(rest, count).min(room), count);
-        }
-        total += tallest(&rest[..to], &set);
-        starts.extend(set.into_iter().map(|at| from + at));
-        from += to;
-        held += height;
-        room = page;
-    }
-    (starts, total)
-}
-
-/// Whether a container can begin where there is `room` for its first set of columns:
-/// each has something in it that fits, and the first is not one line of a paragraph
-/// that has more of them to be together (§13.3.2's `orphans`).
-fn begins(items: &[Item], count: usize, filling: Filling, room: f64) -> bool {
-    let (set, to) = fill(items, filling.height(0.0).min(room), count);
-    let first = &items[..set.get(1).copied().unwrap_or(to)];
-    let lines = first
-        .iter()
-        .filter(|item| matches!(item.kind, ItemKind::Line(_)));
-    let lines = lines.count();
-    let parted = match items.get(first.len()).map(|item| &item.kind) {
-        Some(ItemKind::Line(line)) => {
-            line.index_in_block == lines && lines > 0 && lines < usize::from(line.orphans)
-        }
-        _ => false,
-    };
-    !parted && tallest(&items[..to], &set) <= room + EPSILON
-}
-
-/// `css-multicol-1` §7's `balance`: the shortest height that still fits the
-/// content in `count` columns.
-///
-/// **A search and not a division.** `total / count` is the answer only when the
-/// content can be cut anywhere, and it cannot: the cuts are between items, so
-/// the even share usually needs one more column than there is. The predicate
-/// — *does this height fit in `count` columns* — is monotone in the height, so
-/// a bisection finds the boundary.
-///
-/// Sixty-four halvings, which takes an interval of any real page height below
-/// the last bit of an `f64`. The number is stated rather than tuned: the value
-/// returned is only ever fed back through [`fill`], whose comparisons
-/// carry `EPSILON`, so the last bits cannot reach the page.
-///
-/// Ruling 4: `floor` and halving are exact in IEEE-754 and identical on every
-/// target, which is why the balance is arithmetic rather than a transcendental.
-fn balance(items: &[Item], count: usize) -> f64 {
-    let (Some(first), Some(last)) = (items.first(), items.last()) else {
-        return 0.0;
-    };
-    let total = last.y + last.height - first.y;
-    if count <= 1 || total <= 0.0 {
-        return total.max(0.0);
-    }
-    let mut lo = 0.0f64;
-    let mut hi = total;
-    for _ in 0..64 {
-        let mid = lo + (hi - lo) / 2.0;
-        if fill(items, mid, count).1 == items.len() {
-            hi = mid;
-        } else {
-            lo = mid;
-        }
-    }
-    // **The bisection's answer is a hair too small and the hair is visible.**
-    // `fill` keeps a line whose bottom lands on the boundary to within
-    // `EPSILON`, so the smallest height it *accepts* is a hair under the height
-    // it then comes to -- and at that height the first column drops its last
-    // line while the second still takes it. Seven lines into two columns split
-    // three and four instead of four and three, which is a page that looks
-    // deliberate.
-    //
-    // So the height is settled by asking the fill what it actually came to and
-    // filling again at that. The second answer is a fixed point of the first,
-    // and the loop is bounded rather than trusted.
-    let mut height = hi;
-    for _ in 0..4 {
-        let actual = tallest(items, &fill(items, height, count).0);
-        if actual <= height + EPSILON {
-            break;
-        }
-        height = actual;
-    }
-    height
-}
-
-/// The tallest of the columns a fill of all of `items` produced.
-fn tallest(items: &[Item], starts: &[usize]) -> f64 {
-    let mut height = 0.0f64;
-    for (column, &from) in starts.iter().enumerate() {
-        let to = starts.get(column + 1).copied().unwrap_or(items.len());
-        if from >= to {
-            continue;
-        }
-        let bottom = items[to - 1].y + items[to - 1].height;
-        height = height.max(bottom - items[from].y);
-    }
-    height
-}
-
 /// `css-align-3` §8.1: what `count` things cost in gaps.
 ///
 /// A gap goes **between** two things and not after the last, so `n` of them
@@ -9069,17 +8773,12 @@ fn one_thing(sub: Sublayout, is_flex: bool, width: f64) -> Atomic {
     // rather than escaping to the paragraph's.
     let mut items = sub.items;
     let mut blocks = sub.blocks;
-    for float in sub.floats {
-        let base = items.len();
-        for mut record in float.blocks {
-            if let Some(first) = record.first {
-                record.first = Some(first + base);
-                record.last += base;
-            }
-            blocks.push(record);
-        }
-        items.extend(float.items);
-    }
+    beyond::fold(
+        sub.floats,
+        (&mut items, &mut blocks),
+        (0.0, 0.0),
+        sub.height,
+    );
     Atomic {
         items,
         blocks,
@@ -9098,8 +8797,13 @@ fn one_thing(sub: Sublayout, is_flex: bool, width: f64) -> Atomic {
 /// paragraph's, and every book that puts a two-line caption inline looks
 /// broken in a way nothing names.
 fn last_baseline(sub: &Sublayout) -> Option<f64> {
+    last_line(&sub.items)
+}
+
+/// Where the baseline of the last line in `items` is.
+fn last_line(items: &[Item]) -> Option<f64> {
     let mut found = None;
-    for item in &sub.items {
+    for item in items {
         match &item.kind {
             ItemKind::Line(line) => found = Some(item.y + line.baseline),
             ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
@@ -9109,7 +8813,11 @@ fn last_baseline(sub: &Sublayout) -> Option<f64> {
                     }
                 }
             }
-            ItemKind::Margin(_) | ItemKind::Edge => {}
+            ItemKind::Beyond(beyond) => {
+                let last = last_line(&beyond.flow.items);
+                found = last.map(|baseline| item.y + baseline).or(found);
+            }
+            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Room { .. } => {}
         }
     }
     found
@@ -9134,7 +8842,10 @@ fn first_line(items: &[Item]) -> Option<f64> {
         ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
             first_line(&band.items).map(|baseline| item.y + baseline)
         }
-        ItemKind::Margin(_) | ItemKind::Edge => None,
+        ItemKind::Beyond(beyond) => {
+            first_line(&beyond.flow.items).map(|baseline| item.y + baseline)
+        }
+        ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Room { .. } => None,
     })
 }
 
@@ -9150,13 +8861,14 @@ fn first_line(items: &[Item]) -> Option<f64> {
 /// which are two different edges and differ by the item's cross-start margin. A
 /// build that used one for both paints every item that has a margin on it in
 /// the wrong place.
+///
+/// The line is as high as `line`, if none of its items makes it higher.
 fn place_flex_item(
     band: &mut Abreast,
     sub: Option<Sublayout>,
-    x: f64,
-    top: f64,
-    box_top: f64,
-    box_height: f64,
+    (x, top): (f64, f64),
+    (box_top, box_height): (f64, f64),
+    line: f64,
 ) {
     let Some(Sublayout {
         items: mut inner,
@@ -9190,20 +8902,8 @@ fn place_flex_item(
     }
     band.items.append(&mut inner);
     // A float inside a flex item stays inside the line: §3 makes a flex item
-    // establish a formatting context of its own, so nothing it contains can
-    // reach past the item.
-    for mut float in floats {
-        translate(&mut float.items, &mut float.blocks, x, top);
-        let float_base = band.items.len();
-        for mut record in float.blocks {
-            if let Some(first) = record.first {
-                record.first = Some(first + float_base);
-                record.last += float_base;
-            }
-            band.blocks.push(record);
-        }
-        band.items.extend(float.items);
-    }
+    // establish a formatting context of its own.
+    beyond::fold(floats, (&mut band.items, &mut band.blocks), (x, top), line);
 }
 
 /// How many items the floats of a cell or a flex item come to in the band it is in.
@@ -9260,7 +8960,8 @@ fn shift(items: &mut [Item], dx: f64, dy: f64) {
                     record.dy += dy;
                 }
             }
-            ItemKind::Margin(_) | ItemKind::Edge => {}
+            ItemKind::Beyond(beyond) => beyond.shift(dx, dy),
+            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Room { .. } => {}
         }
     }
 }
@@ -9292,7 +8993,8 @@ pub(crate) fn translate(items: &mut [Item], blocks: &mut [BlockRecord], dx: f64,
             ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
                 translate(&mut band.items, &mut band.blocks, dx, 0.0);
             }
-            ItemKind::Margin(_) | ItemKind::Edge => {}
+            ItemKind::Beyond(beyond) => beyond.translate(dx),
+            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Room { .. } => {}
         }
     }
     for block in blocks {
@@ -9316,7 +9018,8 @@ fn each_order(items: &mut [Item], visit: &mut dyn FnMut(&mut usize)) {
             ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
                 each_order(&mut band.items, visit);
             }
-            ItemKind::Margin(_) | ItemKind::Edge => {}
+            ItemKind::Beyond(beyond) => beyond.each_order(visit),
+            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Room { .. } => {}
         }
     }
 }

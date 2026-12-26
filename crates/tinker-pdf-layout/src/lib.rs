@@ -1389,20 +1389,8 @@ pub enum Warning {
     /// is one line whatever its length, so this is the warning a long
     /// `flex-direction: column` raises.
     FlexLineTallerThanPage,
-    /// A `max-height` shorter than the content, which did **not** shorten the
-    /// box. CSS 2.2 §10.7.
-    ///
-    /// §10.7's clamp is one sentence and its two halves land differently here.
-    /// `min-height` is padding, which [`flow`] already does for `height`.
-    /// `max-height` makes a box shorter, and by the time it is known this
-    /// module has emitted the items the content came to -- the flow is one
-    /// column whose `y` never goes backwards, and there is no negative edge.
-    /// So the clamp is applied to the padding, which is its whole effect on a
-    /// box whose content fits, and this is raised on the box whose content does
-    /// not. **The box is its content's height and the declaration did nothing**,
-    /// which is this crate's shape for a half-honoured value: what was done,
-    /// named, rather
-    /// than a property quietly half-honoured.
+    /// A `max-height` shorter than the content (CSS 2.2 §10.7). Nothing says this: such a
+    /// box is as high as its `max-height`, and its content goes on past it.
     MaxHeightAsAuto,
     /// A column of a multi-column container that is taller than a page.
     ///

@@ -139,7 +139,8 @@ pub enum NotStreamed {
     /// the one where it is written, or on every page.
     Positioned,
     /// A box is placed or as high as it is by how high the box is that the table is in, and
-    /// no style states that.
+    /// no style states that; or what is stated is less than the rows take, and the box's
+    /// ground or what is after it shows where it ends.
     Height,
     /// The table is in a box that clips what is past its edges.
     Clipped,
@@ -163,9 +164,10 @@ impl fmt::Display for NotStreamed {
             NotStreamed::Positioned => {
                 f.write_str("a box out of the flow may be on a page that is written before it")
             }
-            NotStreamed::Height => {
-                f.write_str("a box is placed by the height of the one that the table is in")
-            }
+            NotStreamed::Height => f.write_str(
+                "what is on a page before the last rows turns on how high the box is that \
+                 the table is in",
+            ),
             NotStreamed::Clipped => f.write_str("it is in a box that clips what is past its edges"),
             NotStreamed::StillToCome { asked } => {
                 write!(

@@ -342,7 +342,7 @@ What the pages that are done would have to know of the rows to come is
 | `Row` | a row that is not displayed as one of the table's body; one that a style sheet makes, `tbody::before` |
 | `Columns` | a cell past the last column. The columns are as many as the header, the footer, `Table::columns` and the first row with a cell in it have, and their widths are on the pages that are done |
 | `Positioned` | a box out of the flow that is on every page, or on one before that of its row: `position: fixed`, or `absolute` against something outside its cell |
-| `Height` | a box that is placed by the height of what the table is in, which no style states |
+| `Height` | a box that is placed by the height of what the table is in, which no style states; or a height that is stated of that and is less than the rows', where its ground or what is after it shows where it ends |
 | `Clipped` | a table in a box with `overflow: hidden`: whether there is anything past its edges turns on every row |
 | `StillToCome` | a selector that counts from the last, `:nth-last-child()`, or asks for the last group, `tbody:last-child`; a counter that the rows change and the footer shows |
 

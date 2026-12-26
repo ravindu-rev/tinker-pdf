@@ -242,7 +242,8 @@ the context round it.
 **A flex container is held to its `min-height` and `max-height`** (§9.2 and §9.4). A
 row's one line is no lower than the first, and its items are aligned in that; a
 column's items share what the first leaves over, or stand in it as `justify-content`
-says, and wrap at the second or give way to it where they can. One that states no
+says, and wrap at the second or give way to it where they can. Items that are higher than
+it all the same go on past it, as what any box holds does. One that states no
 height is as high as its items and the gaps between them, and a percentage of a height
 that nothing states is no height (CSS 2.2 §10.5).
 
@@ -1120,6 +1121,22 @@ The margin under its last child is in that height and adds nothing to it: that i
 under the box as well only where the box's `height` is `auto` and it has no padding
 or border there (`a_last_childs_margin_is_no_part_of_a_stated_height`).
 With `box-sizing: border-box` the height it says is its border box's, as its width is.
+
+**A box that does not clip is as high as its `height` or its `max-height` says as well**
+(§10.6.3, §10.7), and what is after it begins there. What it holds past that is painted
+where it would be if there were room for it (§11.1), a child that the edge goes through
+in one piece: its text over what is after the box, and its grounds and borders under those
+of the boxes after it, which the document has later (Appendix E). It is a flow beside the
+one that the box is in (`css-break-3` §2.1): it begins on the page that its place is on, is
+broken there by the rules that break the rest of the document, and goes on over as many
+pages as it takes, with what floats in it and what is positioned in it, whatever what is
+after the box does (`what_is_past_a_box_goes_on_over_pages_beside_what_is_after_it`). In a
+multi-column container it goes on in the next column, and the columns are as high and as
+many as the two of them take. So does a float in a flex item or an `inline-block` that is
+lower than the float. A box round it that clips cuts it off where it cuts off the rest of
+what it holds, and then no page is there for it. A table and a cell are never lower than
+what they hold (§17.5.3).
+
 A flex item that `css-flexbox-1` §9.4 stretches to its line is laid out a
 second time and keeps the reading-order place its first layout had
 (`a_stretched_flex_item_keeps_its_place_in_reading_order`: `a` beside a taller
@@ -1603,7 +1620,6 @@ inside its `Link` element, with no `/Contents` and no `/Alt`, on a page with no
 | `column-span: all` below a multi-column container's own children | `tinker_pdf_layout::Warning::ColumnSpanAsNone` | `css-multicol-1` §6: a spanning box interrupts the columns and resumes them below itself. **On a child of the container it does**: the children either side are column sets of their own, each balanced, and the spanner is a block across the container between them. A spanner inside one of the children would split that child round itself, which this build does not; it is laid out in the column it fell in, counted per box | [ROADMAP.md](../ROADMAP.md) |
 | What does not fit the columns of a container whose `height` or `max-height` is stated — **a stated answer** | — | `css-multicol-1` §8.2 has it go on in more columns beside the container, which no page shows. It goes on in as many columns under them, as it does where a page ends, and the box is as high as both: `column-fill: auto` fills each to the stated height, or to what is left of it under a `column-span: all`, and `balance` makes them no higher than they need to be | `crates/tinker-pdf-layout/src/tests.rs` |
 | A single box taller than a page inside a multi-column container | `tinker_pdf_layout::Warning::ColumnTallerThanPage` | the third of the three `Abreast` shapes and the same sentence as the other two: the container is cut across pages, and what is left is one atomic box no cut can halve | [ROADMAP.md](../ROADMAP.md) |
-| A `max-height` shorter than the content, on a box whose `overflow-y` is `visible` | `tinker_pdf_layout::Warning::MaxHeightAsAuto` | CSS 2.2 §10.7's clamp, and its two halves land differently here: `min-height` pads the flow out and `max-height` would have to shorten it, which a column whose `y` never goes backwards cannot do once the items are emitted. So the box is its content's height and the declaration is named rather than half honoured, which is this build's shape for a value it honours in one direction only. A box that clips its block axis is exact: the content past its padding box is clipped and leaves the column, kept as text laid out and not painted, so its `max-height` is its height (`a_block_axis_clip_drops_the_content_past_the_used_height`, and the reftest pair `max_height_on_a_clipping_box_is_the_height_it_clamps_to`) | [ROADMAP.md](../ROADMAP.md) |
 | `overflow: scroll` and `overflow: auto` — **a stated answer** | — | a page has no scrolling mechanism, so a scroll container is printed at its initial scroll position — its padding box from the top left — which CSS 2.2 §11.1.1 permits for print and a browser's own print does. What is past it is clipped, and along the block axis out of the column, laid out and not painted | `crates/tinker-pdf/tests/epub_paint.rs` |
 | A scroll container, a table, a flex or a multi-column container or a picture that is a block, beside a float — **a stated answer** | — | CSS 2.2 §9.5: its border box must not overlap the float, and *"implementations should clear the said element by placing it below any preceding floats, but may place it adjacent to such floats if there is sufficient space"*. This build takes the *should*, and a browser the *may*: a picture floated beside a table or an `overflow: hidden` box of text sets that below the picture here and beside it there. One that stands clear of the floats, as a narrow table does beside a picture on the right, stays beside them. Only the floats crossing the box's top edge are looked for, the box's height being unknown when it is placed | `crates/tinker-pdf-layout/src/tests.rs` |
 | Ink past a clipping box's padding box that no advance reaches — **a stated answer** | — | whether a box overflowed is decided on its content's extents, `css-overflow-3` §2.2's scrollable overflow, and not on its ink (§2.1): an italic's overhang past the last advance of a box whose advances fit is drawn rather than cut, since the box writes no clip | — |
