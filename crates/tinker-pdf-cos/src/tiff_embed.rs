@@ -19,7 +19,18 @@
 //!
 //! A CMYK file (`PhotometricInterpretation` 5, `InkSet` 1) takes the same
 //! routes into `/DeviceCMYK`: §16's samples are ink amounts with zero as none,
-//! which is what 8.6.4.4 means by a CMYK component, so nothing is converted.
+//! which is what 8.6.4.4 means by a CMYK component, so nothing is converted —
+//! unless a `DotRange` gives them a scale of their own, which the decoder undoes.
+//! One of other inks (`InkSet` 2) is decoded, and its inks have to be told by
+//! their names, since a TIFF says nothing else of what an ink looks like and a
+//! PDF image of inks has to: the four of CMYK go into `/DeviceCMYK` by their
+//! names, whatever order they come in, and with §16's red, green and blue inks
+//! among them the image is `/DeviceRGB`, of the light that is left. An ink of
+//! any other name is left out and the image is not complete; where there is no
+//! other the file is refused.
+//!
+//! A YCbCr file (`PhotometricInterpretation` 6) is decoded into `/DeviceRGB`, but
+//! for a JPEG strip whose colours are what `/DCTDecode` makes of it.
 //!
 //! A CIE `L*a*b*` file (`PhotometricInterpretation` 8, §23) is always
 //! decoded — its `a*` and `b*` are two's complement and a PDF sample is not —
@@ -50,6 +61,8 @@
 //! | 16-bit samples in an `II` file | 8.9.5.2's samples are big-endian; a little-endian file's are not | decode (swapped) |
 //! | `SampleFormat` 2 or 3, or 32 bits | a signed or floating-point sample is a number, not an intensity, and Table 89 stops at 16 bits; `tiff.rs`'s `TiffSampleRange` maps it | decode |
 //! | `ExtraSamples` | PDF wants a separate `/SMask` image, so the samples have to be split | decode, split, `/SMask` |
+//! | A `DotRange` that is not all of the codes, or inks other than CMYK's | no component of a device space is on a scale of its own, and none is an ink but those four | decode |
+//! | YCbCr under any coding but a JPEG's, or by other numbers than JFIF's | a filter undoes a coding, and only `/DCTDecode` converts, by JFIF's numbers | decode |
 //! | Tiles | an edge tile is stored padded out to the tile size (p.67), so even one tile is not the raster its dictionary would declare | decode |
 //! | Everything else | — | **pass through** |
 //!
@@ -415,7 +428,7 @@ fn choose(scan: &TiffScan<'_>) -> Option<Placed> {
     }
     // `ExtraSamples` is a per-sample opacity, which PDF wants as a separate
     // image; splitting it means having the samples.
-    if u32::from(scan.samples_per_pixel) > scan.photometric.colour_channels() {
+    if usize::from(scan.samples_per_pixel) > scan.colour_channels() {
         return None;
     }
     // 8.9.5.2: a 16-bit sample is big-endian. A `II` file's is not.
@@ -520,10 +533,13 @@ fn choose(scan: &TiffScan<'_>) -> Option<Placed> {
             {
                 return None;
             }
+            let transform = scan.jpeg_transform(stream);
+            if transform == JpegTransform::Coded {
+                return None;
+            }
             // What is no luminance coding, with nothing in it that tells the
             // filter.
-            let says_so = scan.jpeg_transform(stream) == JpegTransform::None
-                && jpeg_transform_flag(stream).is_none();
+            let says_so = transform == JpegTransform::None && jpeg_transform_flag(stream).is_none();
             let around = match says_so {
                 true => {
                     let (head, rest) = stream.split_at_checked(2)?;
@@ -547,7 +563,11 @@ fn choose(scan: &TiffScan<'_>) -> Option<Placed> {
             let (space, colors) = match (scan.photometric, scan.samples_per_pixel) {
                 (TiffPhotometric::BlackIsZero, 1) => (PlacedSpace::Gray, 1),
                 (TiffPhotometric::Rgb, 3) => (PlacedSpace::Rgb, 3),
-                (TiffPhotometric::Separated, 4) => (PlacedSpace::Cmyk, 4),
+                (TiffPhotometric::Separated, 4)
+                    if scan.inks.is_none() && scan.inks_have_whole_range() =>
+                {
+                    (PlacedSpace::Cmyk, 4)
+                }
                 // 8.6.6.3 caps `/hival` at 255, so an indexed image is at most
                 // eight bits whatever TIFF would allow.
                 (TiffPhotometric::Palette, 1) if scan.bits_per_sample <= 8 => {
@@ -755,8 +775,22 @@ fn one_fax(scan: &TiffScan<'_>, limits: &Limits) -> Option<TiffImageData> {
 /// rather than in the writer so the buffer this value holds for the document's
 /// life is the compressed one.
 fn decode(scan: &TiffScan<'_>, limits: &Limits) -> Result<TiffImageData, TiffError> {
+    let lights = scan.inks.as_deref().map(|inks| {
+        let lights = inks.iter().map(|ink| light_of(ink));
+        lights.collect::<Vec<Option<[bool; 3]>>>()
+    });
+    if lights
+        .as_ref()
+        .is_some_and(|of| of.iter().all(Option::is_none))
+    {
+        return Err(TiffError::UnsupportedInkSet(2));
+    }
     let image = scan.decode(limits)?;
-    let (space, samples, alpha) = split(&image);
+    let (mut space, mut samples, alpha) = split(&image);
+    if let Some(lights) = &lights {
+        (space, samples) = of_inks(lights, &samples, usize::from(image.bits_per_component / 8));
+    }
+    let all_known = lights.is_none_or(|of| of.iter().all(Option::is_some));
 
     Ok(TiffImageData {
         width: image.width,
@@ -775,9 +809,83 @@ fn decode(scan: &TiffScan<'_>, limits: &Limits) -> Result<TiffImageData, TiffErr
         route: TiffRoute::Decoded,
         orientation: None,
         resolution: None,
-        complete: image.complete,
+        complete: image.complete && all_known,
         warnings: image.warnings,
     })
+}
+
+/// Which of red, green and blue an ink lets through, by its name: the four inks
+/// of CMYK, and the three that §16 has beside them in "an image made up of a
+/// cyan, magenta, yellow, red, green, blue, and black inks".
+fn light_of(ink: &str) -> Option<[bool; 3]> {
+    Some(match ink.to_ascii_lowercase().as_str() {
+        "cyan" => [false, true, true],
+        "magenta" => [true, false, true],
+        "yellow" => [true, true, false],
+        "black" => [false, false, false],
+        "red" => [true, false, false],
+        "green" => [false, true, false],
+        "blue" => [false, false, true],
+        _ => return None,
+    })
+}
+
+/// The amounts of so many inks, `unit` bytes each, as the samples of a space
+/// that a PDF image has. `lights` is [`light_of`] each, `None` for an ink that is
+/// left out.
+///
+/// CMYK's inks are `/DeviceCMYK`'s components as they stand, with none of one
+/// that is not there. With others among them the image is of the light that is
+/// left: each ink takes its amount of what the ones before it let through, which
+/// is what 8.6.4.4's relation is for those four, `(1 - c)(1 - k)` of the red.
+fn of_inks(lights: &[Option<[bool; 3]>], samples: &[u8], unit: usize) -> (OwnedSpace, Vec<u8>) {
+    let process = [
+        [false, true, true],
+        [true, false, true],
+        [true, true, false],
+        [false, false, false],
+    ];
+    // Where each of CMYK's four is among the samples of a pixel.
+    let at = process.map(|own| lights.iter().position(|light| *light == Some(own)));
+    let known = lights.iter().flatten().count();
+    let of_cmyk = at.iter().flatten().count() == known;
+    let pixels = samples.chunks_exact((lights.len() * unit).max(1));
+    if of_cmyk {
+        let mut out = Vec::with_capacity(samples.len() / lights.len() * 4);
+        for pixel in pixels {
+            for ink in at {
+                let own = ink.and_then(|ink| pixel.get(ink * unit..(ink + 1) * unit));
+                out.extend_from_slice(own.unwrap_or(&[0; 2][..unit]));
+            }
+        }
+        return (OwnedSpace::Cmyk, out);
+    }
+    let most = if unit == 2 { 65_535.0 } else { 255.0 };
+    let mut out = Vec::with_capacity(samples.len() / lights.len() * 3);
+    for pixel in pixels {
+        let mut left = [1.0f64; 3];
+        for (amount, light) in pixel.chunks_exact(unit).zip(lights) {
+            let Some(light) = light else {
+                continue;
+            };
+            let amount = amount
+                .iter()
+                .fold(0u32, |held, &b| held << 8 | u32::from(b));
+            for (left, passes) in left.iter_mut().zip(light) {
+                if !passes {
+                    *left *= 1.0 - f64::from(amount) / most;
+                }
+            }
+        }
+        for left in left {
+            let level = (left * most + 0.5).floor() as u16;
+            match unit {
+                2 => out.extend_from_slice(&level.to_be_bytes()),
+                _ => out.push(level as u8),
+            }
+        }
+    }
+    (OwnedSpace::Rgb, out)
 }
 
 /// Separates an interleaved alpha channel from the colour it came with.
@@ -798,6 +906,9 @@ fn split(image: &TiffImage) -> (OwnedSpace, Vec<u8>, Option<Vec<u8>>) {
         TiffColour::CmykAlpha => (4, true),
         TiffColour::Lab => (3, false),
         TiffColour::LabAlpha => (3, true),
+        // Whose space [`of_inks`] finds.
+        TiffColour::Inks(inks) => (usize::from(inks), false),
+        TiffColour::InksAlpha(inks) => (usize::from(inks), true),
     };
     let space = match (image.colour, colour_components) {
         (TiffColour::Lab | TiffColour::LabAlpha, _) => OwnedSpace::Lab,

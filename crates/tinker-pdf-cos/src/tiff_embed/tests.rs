@@ -602,6 +602,173 @@ fn a_jpeg_strip_of_rgb_goes_in_behind_the_marker_that_says_so() {
     }
 }
 
+/// One row of a separated image of eight bits, with `InkNames` where it has
+/// other inks than CMYK's.
+fn separated(samples: u16, names: Option<&[u8]>, more: Vec<Tag>, strip: Vec<u8>) -> Vec<u8> {
+    let width = strip.len() as u32 / u32::from(samples);
+    let mut tags = base(width, 1, 8, samples, 5, 1);
+    if let Some(names) = names {
+        tags.push(short(332, 2));
+        tags.push(Tag {
+            tag: 333,
+            kind: 2,
+            count: names.len() as u32,
+            payload: names.to_vec(),
+        });
+    }
+    tags.extend(more);
+    build(tags, vec![strip])
+}
+
+/// **Inks are told by their names**, which are all that a TIFF says of what they
+/// look like: CMYK's go into `/DeviceCMYK` in its order, whatever order they come
+/// in and however many there are; with §16's red, green and blue inks among them
+/// the image is of the light they leave; one of any other name is left out, and
+/// the image is not complete; and with no other the file is refused.
+#[test]
+fn an_image_of_other_inks_goes_in_by_their_names() {
+    let read = |samples, names: &[u8], strip: &[u8]| {
+        tiff_image(
+            &separated(samples, Some(names), vec![], strip.to_vec()),
+            &CAP,
+        )
+    };
+    let raw = |image: &TiffImageData| {
+        let (dict, data) = image_stream(&write_one(image));
+        (
+            dict,
+            flate_decode(&data, &CAP, None).expect("inflates").data,
+        )
+    };
+
+    // Black, yellow, cyan and magenta; and yellow and cyan alone.
+    let image = read(
+        4,
+        b"Black\0YELLOW\0cyan\0Magenta\0",
+        &[1, 2, 3, 4, 5, 6, 7, 8],
+    );
+    let image = image.expect("reads");
+    let (dict, data) = raw(&image);
+    assert!(dict.contains("/DeviceCMYK"), "{dict}");
+    assert_eq!(data, [3, 4, 2, 1, 7, 8, 6, 5]);
+    assert!(image.complete());
+    let (_, data) = raw(&read(2, b"Yellow\0Cyan\0", &[9, 8]).expect("reads"));
+    assert_eq!(data, [8, 0, 9, 0]);
+
+    // A whole dot of red lets red through and nothing else, half a dot of black
+    // on it half of that, and a whole one of green none of what is left.
+    let names = b"Cyan\0Magenta\0Yellow\0Black\0Red\0Green\0Blue\0";
+    let pixels = [
+        [0u8, 0, 0, 0, 255, 0, 0],
+        [0, 0, 0, 51, 255, 0, 0],
+        [0, 0, 0, 0, 255, 255, 0],
+        [0, 0, 0, 0, 0, 0, 51],
+        [51, 0, 0, 51, 0, 0, 0],
+        [0; 7],
+    ];
+    let image = read(7, names, &pixels.concat()).expect("reads");
+    let (dict, data) = raw(&image);
+    assert!(dict.contains("/DeviceRGB"), "{dict}");
+    let expect = [
+        [255u8, 0, 0],
+        [204, 0, 0],
+        [0, 0, 0],
+        [204, 204, 255],
+        // 8.6.4.4's `(1 - c)(1 - k)` of the red: four fifths of four fifths.
+        [163, 204, 204],
+        [255, 255, 255],
+    ];
+    assert_eq!(data, expect.concat());
+    assert!(image.complete());
+
+    let image = read(
+        5,
+        b"Cyan\0Magenta\0Yellow\0Black\0Varnish\0",
+        &[1, 2, 3, 4, 200],
+    );
+    let image = image.expect("reads");
+    assert_eq!(raw(&image).1, [1, 2, 3, 4]);
+    assert!(!image.complete(), "an ink is left out");
+    for names in [&b"Varnish\0Gold\0"[..], b"\0\0"] {
+        let refused = read(2, names, &[1, 2]).err();
+        assert_eq!(refused, Some(TiffError::UnsupportedInkSet(2)));
+    }
+
+    // An opacity beside the inks is a soft mask as it is anywhere.
+    let tags = vec![short(TAG_EXTRA_SAMPLES, 2), short(334, 1)];
+    let file = separated(2, Some(b"Black\0"), tags, vec![7, 9, 5, 3]);
+    let image = tiff_image(&file, &CAP).expect("reads");
+    let ImageData::Compressed(c) = image.image() else {
+        panic!("compressed");
+    };
+    let mask = c.soft_mask.expect("a soft mask");
+    assert_eq!(
+        flate_decode(mask.data, &CAP, None).expect("inflates").data,
+        [9, 3]
+    );
+    assert_eq!(
+        flate_decode(c.data, &CAP, None).expect("inflates").data,
+        [0, 0, 0, 7, 0, 0, 0, 5]
+    );
+}
+
+/// What a device space cannot say of a strip's samples sends it to the decoder:
+/// ink on a scale of its own, luminance and chrominance under a coding that only
+/// undoes itself, and a JPEG's by other numbers than the filter's.
+#[test]
+fn samples_on_a_scale_of_their_own_are_not_placed() {
+    let cmyk = |range: Option<[u16; 2]>| {
+        let mut tags = base(2, 1, 8, 4, 5, 8);
+        tags.extend(range.map(|range| shorts(336, &range)));
+        let strip = zlib_compress(&[0, 20, 120, 220, 20, 20, 20, 20]);
+        tiff_image(&build(tags, vec![strip]), &CAP).expect("reads")
+    };
+    assert_eq!(cmyk(None).route(), TiffRoute::Placed);
+    assert_eq!(cmyk(Some([0, 255])).route(), TiffRoute::Placed);
+    let image = cmyk(Some([20, 220]));
+    assert_eq!(image.route(), TiffRoute::Decoded);
+    let (dict, data) = image_stream(&write_one(&image));
+    assert!(dict.contains("/DeviceCMYK"), "{dict}");
+    let data = flate_decode(&data, &CAP, None).expect("inflates").data;
+    assert_eq!(data, [0, 0, 128, 255, 0, 0, 0, 0]);
+
+    // A grey, by the field's default groups of two by two.
+    let strip = zlib_compress(&[10, 20, 30, 40, 128, 128]);
+    let image = tiff_image(&build(base(2, 2, 8, 3, 6, 8), vec![strip]), &CAP).expect("reads");
+    assert_eq!(image.route(), TiffRoute::Decoded);
+    let (dict, data) = image_stream(&write_one(&image));
+    assert!(dict.contains("/DeviceRGB"), "{dict}");
+    let data = flate_decode(&data, &CAP, None).expect("inflates").data;
+    assert_eq!(data, [10, 20, 30, 40].map(|v| [v; 3]).concat());
+
+    let jpeg = tinker_pdf_filters::jpeg_encode(
+        &tinker_pdf_filters::JpegSource {
+            width: 8,
+            height: 8,
+            colour: tinker_pdf_filters::JpegSourceColour::Rgb,
+            stride: 24,
+            data: &[90; 192],
+        },
+        &tinker_pdf_filters::JpegOptions::default(),
+    );
+    let jpeg = jpeg.expect("it encodes");
+    for (codes, route) in [
+        ([0u32, 255, 128, 255, 128, 255], TiffRoute::Placed),
+        ([15, 235, 128, 240, 128, 240], TiffRoute::Decoded),
+    ] {
+        let mut tags = base(8, 8, 8, 3, 6, 7);
+        let rationals = codes.iter().flat_map(|&code| [code, 1]);
+        tags.push(Tag {
+            tag: 532,
+            kind: 5,
+            count: 6,
+            payload: rationals.flat_map(u32::to_be_bytes).collect(),
+        });
+        let image = tiff_image(&build(tags, vec![jpeg.clone()]), &CAP).expect("reads");
+        assert_eq!(image.route(), route, "{codes:?}");
+    }
+}
+
 /// **A strip that `/DCTDecode` does not read is decoded**: an arithmetic-coded
 /// JPEG (T.81 Annex D).
 #[test]

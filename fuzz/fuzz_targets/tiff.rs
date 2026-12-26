@@ -119,6 +119,17 @@ fuzz_target!(|data: &[u8]| {
             "a scan that succeeded promised {needed} segments and found {}",
             scan.segments.len()
         );
+        // Inks are named where there are others than CMYK's, and a group of
+        // luminance is of one chrominance or of 2 or 4 columns and rows.
+        assert!(scan.inks.is_none() || scan.photometric == TiffPhotometric::Separated);
+        assert_eq!(
+            scan.ycbcr.is_some(),
+            scan.photometric == TiffPhotometric::YCbCr
+        );
+        assert!(scan.ycbcr.is_none_or(|ycbcr| {
+            let known = |factor| matches!(factor, 1 | 2 | 4);
+            known(ycbcr.subsampling.0) && known(ycbcr.subsampling.1)
+        }));
         assert_eq!(
             scan.color_map.is_empty(),
             scan.photometric != TiffPhotometric::Palette,
@@ -151,7 +162,7 @@ fuzz_target!(|data: &[u8]| {
             assert_eq!(img.colour, scan.colour(), "the layout the scan promised");
             assert_eq!(
                 img.colour.has_alpha(),
-                u32::from(scan.samples_per_pixel) > scan.photometric.colour_channels(),
+                usize::from(scan.samples_per_pixel) > scan.colour_channels(),
                 "an alpha channel exists exactly when ExtraSamples says one does"
             );
 

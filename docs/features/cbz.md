@@ -249,9 +249,13 @@ datastreams end to end are not a JPEG. It costs less than it sounds, because
 `RowsPerStrip` defaults to 2^32-1 (TIFF 6.0 p.39) and a writer that does not
 set it has written exactly one strip.
 
-**Four more shapes of TIFF.** A CMYK file takes the same routes into
+**Five more shapes of TIFF.** A CMYK file takes the same routes into
 `/DeviceCMYK` — a deflated or LZW strip placed, anything else decoded — since
-§16's samples are ink amounts and that is what a CMYK component is. A
+§16's samples are ink amounts and that is what a CMYK component is; one of other
+inks (`InkSet` 2) is decoded into `/DeviceCMYK` or `/DeviceRGB` by their names,
+and says `DegradedImage` where one of them has no name it knows. A YCbCr file is
+decoded into `/DeviceRGB`, but for a JPEG strip that `/DCTDecode` converts by the
+same numbers. A
 single-strip JPEG 2000 file (compression 34712) is placed as `/JPXDecode`, the
 strip's own codestream in the JP2 file that 7.4.9 has the filter read, once its
 header agrees with the directory, and a tiled one is decoded. BigTIFF is recognised by its own magic and read. Signed

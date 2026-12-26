@@ -279,7 +279,7 @@ it.
 
 ## FI-11 — Image-container refusals
 
-**Image-container refusals**: TIFF SGI LogLuv and ThunderScan, `PhotometricInterpretation` 6 outside compression 7, CIELab at other depths and sample formats, `InkSet` other than 1
+**Image-container refusals**: TIFF SGI LogLuv and ThunderScan
 
 **Exit criterion.** per refusal, a fixture built from the TIFF 6.0 or BMP description (or generated once, dated) decodes to its known samples
 
@@ -288,7 +288,6 @@ it.
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
 | FI-11.2 | build | SGI LogLuv and ThunderScan. | `crates/tinker-pdf-filters/src/tiff.rs` | Unit tests: fixtures built from their descriptions decode to their known samples. | — |
-| FI-11.3 | build | `PhotometricInterpretation` 6 outside compression 7, CIELab at other depths and sample formats, and `InkSet` other than 1. | `crates/tinker-pdf-filters/src/tiff.rs` | Unit tests: fixtures built from TIFF 6.0's description decode to their known samples. | — |
 
 ## FI-12 — JPEG XR's named refusals
 

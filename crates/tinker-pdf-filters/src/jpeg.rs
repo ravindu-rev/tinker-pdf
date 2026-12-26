@@ -108,7 +108,7 @@ pub enum JpegColor {
 ///
 /// The stream says so in the transform flag of an Adobe `APP14` marker
 /// (T.872 6.5.3), 0 for components coded as they are and anything else for a
-/// luminance coding, and that outranks this.
+/// luminance coding, and that outranks this, but for [`JpegTransform::Coded`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum JpegTransform {
     /// Nothing says so, and T.872 6.1's reading stands: three components are
@@ -119,6 +119,9 @@ pub enum JpegTransform {
     None,
     /// The components are a luminance coding: YCbCr, or YCCK.
     Luminance,
+    /// The components are handed out as they are coded whatever a marker says:
+    /// what carries the stream converts them, by numbers of its own.
+    Coded,
 }
 
 impl JpegTransform {
@@ -126,6 +129,7 @@ impl JpegTransform {
     /// the transform flag of the stream's Adobe marker where it has one.
     fn converts(self, components: usize, flag: Option<u8>) -> bool {
         match (components, flag, self) {
+            (_, _, JpegTransform::Coded) => false,
             (3 | 4, Some(flag), _) => flag != 0,
             (3 | 4, None, JpegTransform::Luminance) => true,
             (3, None, JpegTransform::Unstated) => true,

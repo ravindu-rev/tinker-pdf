@@ -1307,56 +1307,620 @@ fn a_cielab_image_is_handed_back_in_offset_binary() {
     assert_eq!(words, want);
 }
 
-/// A CIE L\*a\*b\* directory this build cannot read exactly is refused by
-/// name rather than read as something else: at a depth §23 does not define,
-/// under a `SampleFormat` (one tag cannot say §23's two number lines), and
-/// under a compression whose coder hands back samples of its own colour model.
-#[test]
-fn a_cielab_image_it_cannot_read_exactly_is_refused_by_name() {
-    let lab = |depth: u16, compression: u16| {
-        image(
-            Simple {
-                little: true,
-                width: 1,
-                height: 1,
-                depth,
-                samples: 3,
-                photometric: 8,
-                compression,
-            },
-            vec![0; 6],
-        )
+/// A file of three samples a pixel, `bits` bits each, under `fields` as well.
+fn three(bits: u16, size: (u32, u32), photometric: u16, fields: Vec<Tag>) -> TiffFile {
+    let file = TiffFile::new(false)
+        .tag(long(TAG_IMAGE_WIDTH, size.0))
+        .tag(long(TAG_IMAGE_LENGTH, size.1))
+        .tag(shorts(TAG_BITS_PER_SAMPLE, &[bits; 3]))
+        .tag(short(TAG_PHOTOMETRIC, photometric))
+        .tag(short(TAG_SAMPLES_PER_PIXEL, 3));
+    fields.into_iter().fold(file, TiffFile::tag)
+}
+
+/// `values` of `bits` bits each, most significant first, padded to a byte.
+fn in_bits(bits: u32, values: &[u64]) -> Vec<u8> {
+    let ones = values
+        .iter()
+        .flat_map(|v| (0..bits).rev().map(move |bit| v >> bit & 1));
+    let ones: Vec<u64> = ones.collect();
+    let byte = |eight: &[u64]| {
+        let held = eight.iter().fold(0, |held, bit| held << 1 | bit);
+        (held << (8 - eight.len())) as u8
     };
+    ones.chunks(8).map(byte).collect()
+}
+
+/// The samples of an image, whichever of a byte or two each is.
+fn samples_of(img: &TiffImage) -> Vec<u32> {
+    let bytes = usize::from(img.bits_per_component / 8);
+    let each = img.data.chunks_exact(bytes);
+    each.map(|s| s.iter().fold(0, |held, &b| held << 8 | u32::from(b)))
+        .collect()
+}
+
+/// **`L*a*b*` at another depth is the same two lines in other steps** (§23):
+/// `L*` 0 to 100 over all of its codes, and `a*` and `b*` 256 units from end to
+/// end, whose code of nought is in the middle, 128 of the 256 there are at eight
+/// bits.
+#[test]
+fn a_cielab_image_is_read_at_every_depth() {
+    // Depth; codes of L*, a* and b*; and the samples they are, at 8 or 16 bits.
+    for (bits, codes, expect) in [
+        (1u16, [1u64, 0, 1], [255u32, 128, 0]),
+        // 10 of 15 is 170 of 255; 7 is 112 units; -8 is -128.
+        (4, [10, 7, 8], [170, 128 + 112, 0]),
+        (2, [1, 1, 2], [85, 128 + 64, 0]),
+        (8, [200, 0xFB, 20], [200, 128 - 5, 128 + 20]),
+        (16, [1000, 0xFF00, 300], [1000, 32_768 - 256, 32_768 + 300]),
+        // The most L* there is; -1 of 2^31 is nought in 2^15; and a half of one
+        // sixteen-bit step more than 300 of them rounds up.
+        (
+            32,
+            [0xFFFF_FFFF, 0xFFFF_FFFF, (300 << 16) + 0x8000],
+            [65_535, 32_768, 32_768 + 301],
+        ),
+    ] {
+        let fields = vec![short(TAG_COMPRESSION, 1), long(TAG_ROWS_PER_STRIP, 1)];
+        let file = three(bits, (1, 1), 8, fields);
+        let file = file.segments(vec![in_bits(u32::from(bits), &codes)], false);
+        let img = tiff_decode(&file.build(), &CAP).expect("decodes");
+        assert_eq!(img.colour, TiffColour::Lab, "{bits} bits");
+        assert_eq!(img.bits_per_component, if bits > 8 { 16 } else { 8 });
+        assert_eq!(samples_of(&img), expect, "{bits} bits");
+    }
+}
+
+/// **`SampleFormat` says nothing of `L*a*b*` that §23 does not**: unsigned for
+/// all, signed for all, the one for `L*` and the other for the rest, and no
+/// field at all are one image. In floating point a sample is `L*`, `a*` or `b*`
+/// itself, held to the lines' ends.
+#[test]
+fn a_cielab_image_is_read_under_every_sample_format() {
+    let own = |formats: Option<[u16; 3]>| {
+        let mut fields = vec![short(TAG_COMPRESSION, 1), long(TAG_ROWS_PER_STRIP, 1)];
+        fields.extend(formats.map(|formats| shorts(TAG_SAMPLE_FORMAT, &formats)));
+        let file = three(8, (2, 1), 8, fields);
+        file.segments(vec![vec![200, 0xFB, 20, 255, 127, 0x80]], false)
+            .build()
+    };
+    for formats in [
+        None,
+        Some([1; 3]),
+        Some([4; 3]),
+        Some([2; 3]),
+        Some([1, 2, 2]),
+    ] {
+        let img = tiff_decode(&own(formats), &CAP).expect("decodes");
+        assert_eq!(img.data, [200, 123, 148, 255, 255, 0], "{formats:?}");
+    }
+
+    let float = |bits: u16, strip: Vec<u8>| {
+        let fields = vec![
+            short(TAG_COMPRESSION, 1),
+            long(TAG_ROWS_PER_STRIP, 1),
+            shorts(TAG_SAMPLE_FORMAT, &[3; 3]),
+        ];
+        three(bits, (2, 1), 8, fields)
+            .segments(vec![strip], false)
+            .build()
+    };
+    let numbers = [50.0f32, -10.5, 64.0, 120.0, -300.0, 128.0];
+    let expect = [
+        // Half of 65 535 rounds up; 117.5 and 192 units above the bottom of 256.
+        32_768u32,
+        (128 * 256 - 10 * 256 - 128),
+        192 * 256,
+        // Past the ends.
+        65_535,
+        0,
+        65_535,
+    ];
+    let singles: Vec<u8> = numbers.iter().flat_map(|v| v.to_be_bytes()).collect();
+    let doubles = numbers.iter().flat_map(|&v| f64::from(v).to_be_bytes());
+    // binary16: 1.5625 x 2^5, -1.3125 x 2^3, 2^6, 1.875 x 2^6, -1.171875 x 2^8
+    // and 2^7.
+    let halves = [0x5240u16, 0xC940, 0x5400, 0x5780, 0xDCB0, 0x5800];
+    let halves = halves.iter().flat_map(|v| v.to_be_bytes());
+    for (bits, strip) in [
+        (32, singles),
+        (64, doubles.collect()),
+        (16, halves.collect()),
+    ] {
+        let img = tiff_decode(&float(bits, strip), &CAP).expect("decodes");
+        assert_eq!(samples_of(&img), expect, "{bits} bits");
+    }
+
+    // Two number lines that no reading of §23 has.
     assert_eq!(
-        tiff_decode(&lab(4, 1), &CAP).unwrap_err(),
-        TiffError::UnsupportedBitDepth(4)
-    );
-    assert_eq!(
-        tiff_decode(&lab(8, 7), &CAP).unwrap_err(),
-        TiffError::UnsupportedCompression(7)
-    );
-    let signed = TiffFile::new(true)
-        .tag(long(TAG_IMAGE_WIDTH, 1))
-        .tag(long(TAG_IMAGE_LENGTH, 1))
-        .tag(shorts(TAG_BITS_PER_SAMPLE, &[8, 8, 8]))
-        .tag(short(TAG_COMPRESSION, 1))
-        .tag(short(TAG_PHOTOMETRIC, 8))
-        .tag(short(TAG_SAMPLES_PER_PIXEL, 3))
-        .tag(long(TAG_ROWS_PER_STRIP, 1))
-        .tag(shorts(TAG_SAMPLE_FORMAT, &[2, 2, 2]))
-        .segments(vec![vec![0; 3]], false)
-        .build();
-    assert_eq!(
-        tiff_decode(&signed, &CAP).unwrap_err(),
-        TiffError::UnsupportedSampleFormat(2)
+        tiff_decode(&own(Some([1, 3, 3])), &CAP).unwrap_err(),
+        TiffError::UnsupportedSampleFormat(3)
     );
 }
 
+/// "1 implies L* only, for monochrome data" (§23): the lightness, and no chroma;
+/// with an extra sample beside it, an opacity.
+#[test]
+fn a_cielab_image_of_one_sample_is_its_lightness() {
+    let file = |samples: u16, strip: Vec<u8>| {
+        TiffFile::new(true)
+            .tag(long(TAG_IMAGE_WIDTH, 2))
+            .tag(long(TAG_IMAGE_LENGTH, 1))
+            .tag(shorts(TAG_BITS_PER_SAMPLE, &vec![8; usize::from(samples)]))
+            .tag(short(TAG_COMPRESSION, 1))
+            .tag(short(TAG_PHOTOMETRIC, 8))
+            .tag(short(TAG_SAMPLES_PER_PIXEL, samples))
+            .segments(vec![strip], false)
+            .build()
+    };
+    let img = tiff_decode(&file(1, vec![10, 240]), &CAP).expect("decodes");
+    assert_eq!(img.colour, TiffColour::Lab);
+    assert_eq!(img.data, [10, 128, 128, 240, 128, 128]);
+    assert!(img.warnings.is_empty());
+    let img = tiff_decode(&file(2, vec![10, 7, 240, 9]), &CAP).expect("decodes");
+    assert_eq!(img.colour, TiffColour::LabAlpha);
+    assert_eq!(img.data, [10, 128, 128, 7, 240, 128, 128, 9]);
+}
+
+/// "JPEG compression applies" (§23), to "the same data that would be stored in
+/// the TIFF file if no compression were used" (Technical Note 2): the codes of
+/// two's complement, converted from no luminance coding whatever a marker says.
+/// JPEG 2000 is the same.
+#[test]
+fn a_cielab_image_is_read_out_of_a_coded_picture() {
+    let codes = [90u8, 0xFB, 20];
+    let frame = flat_frame((8, 8), 3, |_, _, c| codes[c]);
+    let adobe = marker(0xEE, b"Adobe\x00\x64\x00\x00\x00\x00\x01");
+    let jpeg = whole_jpeg(&adobe, &frame);
+    let samples = codes.repeat(64);
+    let source = crate::JpxSource {
+        width: 8,
+        height: 8,
+        components: 3,
+        precision: 8,
+        signed: false,
+        colour: crate::JpxColour::Srgb,
+        stride: 24,
+        data: &samples,
+    };
+    let codestream = crate::jpx_encode(&source, &crate::JpxOptions::default());
+    for (compression, strip) in [(7u16, jpeg), (34712, codestream.expect("it encodes"))] {
+        let fields = vec![
+            short(TAG_COMPRESSION, compression),
+            long(TAG_ROWS_PER_STRIP, 8),
+        ];
+        let file = three(8, (8, 8), 8, fields).segments(vec![strip], false);
+        let img = tiff_decode(&file.build(), &CAP).expect("decodes");
+        assert_eq!(img.colour, TiffColour::Lab);
+        for pixel in img.data.chunks_exact(3) {
+            let near = |c: usize, own: u8| pixel[c].abs_diff(own) <= 1;
+            assert!(
+                near(0, 90) && near(1, 128 - 5) && near(2, 128 + 20),
+                "{compression}: {pixel:?}"
+            );
+        }
+    }
+    // A fax has bits, and no colours.
+    for (photometric, compression) in [(8, 3), (6, 4), (6, 2)] {
+        let fields = vec![short(TAG_COMPRESSION, compression)];
+        let file = three(8, (8, 1), photometric, fields).segments(vec![vec![0; 24]], false);
+        assert_eq!(
+            tiff_decode(&file.build(), &CAP).unwrap_err(),
+            TiffError::UnsupportedCompression(compression)
+        );
+    }
+}
+
+// ---- YCbCr -------------------------------------------------------------
+
+/// The colour of one Y, Cb and Cr by §20's `FullRangeValue` and §21's formulas,
+/// at `bits` bits a sample in and 8 or 16 out.
+fn section_21(codes: [u32; 3], bits: u32, luma: [f64; 3], reference: [f64; 6]) -> [u32; 3] {
+    let coding = [
+        (1u32 << bits) - 1,
+        (1 << (bits - 1)) - 1,
+        (1 << (bits - 1)) - 1,
+    ];
+    let full = |c: usize| {
+        let (black, white) = (reference[2 * c], reference[2 * c + 1]);
+        (f64::from(codes[c]) - black) * f64::from(coding[c]) / (white - black)
+    };
+    let (y, cb, cr) = (full(0), full(1), full(2));
+    let [luma_red, luma_green, luma_blue] = luma;
+    let red = cr * (2.0 - 2.0 * luma_red) + y;
+    let blue = cb * (2.0 - 2.0 * luma_blue) + y;
+    let green = (y - luma_blue * blue - luma_red * red) / luma_green;
+    let most = if bits > 8 { 65_535.0 } else { 255.0 };
+    [red, green, blue].map(|v| {
+        let level = (v / f64::from(coding[0])).clamp(0.0, 1.0);
+        (level * most).round() as u32
+    })
+}
+
+const CCIR_601: [f64; 3] = [0.299, 0.587, 0.114];
+const NO_HEADROOM: [f64; 6] = [0.0, 255.0, 128.0, 255.0, 128.0, 255.0];
+
+/// Tag 532 of six codes, each over one.
+fn reference(codes: [u32; 6]) -> Tag {
+    Tag {
+        tag: 532,
+        kind: 5,
+        values: Values::Rationals(codes.map(|code| (code, 1)).to_vec()),
+    }
+}
+
+/// Tag 529 of three parts of `of`.
+fn coefficients(parts: [u32; 3], of: u32) -> Tag {
+    Tag {
+        tag: 529,
+        kind: 5,
+        values: Values::Rationals(parts.map(|part| (part, of)).to_vec()),
+    }
+}
+
+/// **A YCbCr image is the colour that §21's formulas have it be**, with the
+/// luminance of CCIR 601-1 or of 709, with codes kept above white and below
+/// black or none, at eight bits and at sixteen, in either byte order.
+#[test]
+fn a_ycbcr_image_is_the_colour_section_21_has() {
+    let pixels = [
+        [100u32, 128, 128],
+        [235, 128, 128],
+        [15, 128, 128],
+        [76, 85, 255],
+        [150, 44, 21],
+        [29, 255, 107],
+        [200, 90, 160],
+        [255, 0, 0],
+    ];
+    // What a grey, a white and a red are, from the text and not the formula.
+    let known = section_21(pixels[0], 8, CCIR_601, NO_HEADROOM);
+    assert_eq!(known, [100; 3], "no chrominance is a grey");
+    let video = [15, 235, 128, 240, 128, 240];
+    let video_f = video.map(f64::from);
+    assert_eq!(section_21(pixels[1], 8, CCIR_601, video_f), [255; 3]);
+    assert_eq!(section_21(pixels[2], 8, CCIR_601, video_f), [0; 3]);
+    assert_eq!(section_21(pixels[3], 8, CCIR_601, NO_HEADROOM), [254, 0, 0]);
+
+    let bt709 = [0.2125, 0.7154, 0.0721];
+    let headless = NO_HEADROOM.map(|code| code as u32);
+    for (what, fields, luma, codes) in [
+        (
+            "as most are",
+            vec![reference(headless)],
+            CCIR_601,
+            NO_HEADROOM,
+        ),
+        ("no field", vec![], CCIR_601, NO_HEADROOM),
+        // §20's default, which "is inappropriate for Class Y".
+        (
+            "an RGB image's",
+            vec![reference([0, 255, 0, 255, 0, 255])],
+            CCIR_601,
+            NO_HEADROOM,
+        ),
+        ("video's codes", vec![reference(video)], CCIR_601, video_f),
+        (
+            "709 in video's codes",
+            vec![coefficients([2125, 7154, 721], 10_000), reference(video)],
+            bt709,
+            video_f,
+        ),
+    ] {
+        for little in [true, false] {
+            let mut file = three(8, (8, 1), 6, fields.clone())
+                .tag(short(TAG_COMPRESSION, 1))
+                .tag(shorts(530, &[1, 1]));
+            file.little = little;
+            let strip = pixels.iter().flatten().map(|&code| code as u8).collect();
+            let img = tiff_decode(&file.segments(vec![strip], false).build(), &CAP);
+            let img = img.expect("decodes");
+            assert_eq!((img.colour, img.bits_per_component), (TiffColour::Rgb, 8));
+            let expect = pixels.map(|codes_of| section_21(codes_of, 8, luma, codes));
+            assert_eq!(samples_of(&img), expect.concat(), "{what}");
+        }
+    }
+
+    // Sixteen bits: 257 times as many codes, and as many of the coding range.
+    let wide = [0.0, 65_535.0, 32_768.0, 65_535.0, 32_768.0, 65_535.0];
+    for little in [true, false] {
+        let mut file = three(16, (8, 1), 6, vec![shorts(530, &[1, 1])]);
+        file.little = little;
+        let strip = pixels.iter().flatten().flat_map(|&code| match little {
+            true => (code as u16 * 257).to_le_bytes(),
+            false => (code as u16 * 257).to_be_bytes(),
+        });
+        let img = tiff_decode(&file.segments(vec![strip.collect()], false).build(), &CAP);
+        let img = img.expect("decodes");
+        assert_eq!(img.bits_per_component, 16);
+        let expect = pixels.map(|codes| section_21(codes.map(|c| c * 257), 16, CCIR_601, wide));
+        assert_eq!(samples_of(&img), expect.concat());
+    }
+}
+
+/// **A subsampled image is in data units, or in planes of fewer samples** (§21,
+/// and Technical Note 2's changes to it): a group of luminance row by row, the
+/// Cb and the Cr of all of it, padded to whole groups at the right and the
+/// bottom; "Y00, Y01, Y02, Y03, Y10, Y11, Y12, Y13, Cb00, Cr00, Y04, Y05" of one
+/// of 4 by 2. In strips and in tiles, with each coding of bytes.
+#[test]
+fn a_subsampled_image_puts_each_group_of_luminance_with_its_chrominance() {
+    let (width, height) = (18usize, 11usize);
+    let luminance = |x: usize, y: usize| (30 + (x * 11 + y * 17) % 200) as u8;
+    let chrominance = |c: usize, x: usize, y: usize| (60 + (c * 31 + x * 23 + y * 41) % 140) as u8;
+    for (across, down) in [
+        (2usize, 2usize),
+        (2, 1),
+        (4, 1),
+        (4, 2),
+        (4, 4),
+        (1, 1),
+        (1, 2),
+    ] {
+        // The rows and columns of a segment of so many from (x, y) on, in units.
+        let units = |x: usize, y: usize, w: usize, h: usize| -> Vec<u8> {
+            let mut out = Vec::new();
+            for uy in 0..h.div_ceil(down) {
+                for ux in 0..w.div_ceil(across) {
+                    for row in 0..down {
+                        for col in 0..across {
+                            let at = (x + ux * across + col, y + uy * down + row);
+                            out.push(luminance(at.0, at.1));
+                        }
+                    }
+                    let (cx, cy) = (x / across + ux, y / down + uy);
+                    out.extend([chrominance(0, cx, cy), chrominance(1, cx, cy)]);
+                }
+            }
+            out
+        };
+        let plane = |c: usize, x: usize, y: usize, w: usize, h: usize| -> Vec<u8> {
+            let (sx, sy) = if c == 0 { (1, 1) } else { (across, down) };
+            let rows = (0..h.div_ceil(sy))
+                .flat_map(|row| (0..w.div_ceil(sx)).map(move |col| (x / sx + col, y / sy + row)));
+            rows.map(|(x, y)| match c {
+                0 => luminance(x, y),
+                _ => chrominance(c - 1, x, y),
+            })
+            .collect()
+        };
+        let expect: Vec<u32> = (0..height)
+            .flat_map(|y| (0..width).map(move |x| (x, y)))
+            .flat_map(|(x, y)| {
+                let (cx, cy) = (x / across, y / down);
+                let codes = [
+                    luminance(x, y),
+                    chrominance(0, cx, cy),
+                    chrominance(1, cx, cy),
+                ];
+                section_21(codes.map(u32::from), 8, CCIR_601, NO_HEADROOM)
+            })
+            .collect();
+
+        // Strips of four rows, the last of three; and tiles of 16 by 16.
+        let strips: Vec<(usize, usize)> = vec![(0, 4), (4, 4), (8, 3)];
+        let tiles: Vec<(usize, usize)> = vec![(0, 0), (16, 0)];
+        for (tiled, planar) in [(false, false), (true, false), (false, true), (true, true)] {
+            let segments: Vec<Vec<u8>> = match (tiled, planar) {
+                (false, false) => strips.iter().map(|&(y, h)| units(0, y, width, h)).collect(),
+                (true, false) => tiles.iter().map(|&(x, y)| units(x, y, 16, 16)).collect(),
+                (false, true) => (0..3)
+                    .flat_map(|c| strips.iter().map(move |&(y, h)| plane(c, 0, y, width, h)))
+                    .collect(),
+                (true, true) => (0..3)
+                    .flat_map(|c| tiles.iter().map(move |&(x, y)| plane(c, x, y, 16, 16)))
+                    .collect(),
+            };
+            for compression in [1u16, 5, 8, 32773] {
+                let coded = segments.iter().map(|segment| match compression {
+                    5 => encode_lzw(segment, true, true),
+                    8 => crate::zlib_compress(segment),
+                    32773 => encode_packbits(segment),
+                    _ => segment.clone(),
+                });
+                let mut file = three(8, (18, 11), 6, vec![short(TAG_COMPRESSION, compression)])
+                    .tag(shorts(530, &[across as u16, down as u16]))
+                    .tag(short(TAG_PLANAR_CONFIGURATION, 1 + u16::from(planar)));
+                file = match tiled {
+                    false => file.tag(long(TAG_ROWS_PER_STRIP, 4)),
+                    true => file
+                        .tag(long(TAG_TILE_WIDTH, 16))
+                        .tag(long(TAG_TILE_LENGTH, 16)),
+                };
+                let file = file.segments(coded.collect(), tiled).build();
+                let img = tiff_decode(&file, &CAP).expect("decodes");
+                let what = format!("{across} by {down}, {compression}, {tiled}, {planar}");
+                assert!(img.complete, "{what}");
+                assert_eq!(samples_of(&img), expect, "{what}");
+            }
+        }
+    }
+}
+
+/// The field's default is 2 and 2, and a strip that is not there is black, not
+/// the green that code zero would be.
+#[test]
+fn a_ycbcr_image_defaults_to_groups_of_two_by_two_and_lacks_to_black() {
+    let file = three(8, (2, 4), 6, vec![long(TAG_ROWS_PER_STRIP, 2)]);
+    let unit = vec![90, 100, 110, 120, 128, 128];
+    let file = file.segments(vec![unit, Vec::new()], false).build();
+    let img = tiff_decode(&file, &CAP).expect("decodes");
+    let grey = [90, 100, 110, 120].map(|v| [v; 3]).concat();
+    assert_eq!(img.data, [grey, vec![0; 12]].concat());
+    assert!(!img.complete);
+}
+
+/// **A JPEG's YCbCr is converted by the file's numbers** where they are not
+/// JFIF's, which its decoder has; and a plane of chrominance that is a JPEG of
+/// its own has as many samples as its header says (Technical Note 2, "Special
+/// considerations for PlanarConfiguration 2").
+#[test]
+fn a_jpeg_strip_of_ycbcr_is_converted_by_the_files_numbers() {
+    let codes = [120u8, 90, 180];
+    let whole = whole_jpeg(&[], &flat_frame((16, 16), 3, |_, _, c| codes[c]));
+    let video = [15u32, 235, 128, 240, 128, 240];
+    let expect = section_21(codes.map(u32::from), 8, CCIR_601, video.map(f64::from));
+    let near = |img: &TiffImage, expect: [u32; 3]| {
+        let each = img.data.chunks_exact(3);
+        each.into_iter().all(|pixel| {
+            let apart = |c: usize| u32::from(pixel[c]).abs_diff(expect[c]);
+            // A level of the transform's rounding, and what the formulas make
+            // of it.
+            (0..3).all(|c| apart(c) <= 4)
+        })
+    };
+    let strip = |fields: Vec<Tag>, segments: Vec<Vec<u8>>| {
+        let file = three(8, (16, 16), 6, fields).tag(short(TAG_COMPRESSION, 7));
+        let file = file
+            .tag(long(TAG_ROWS_PER_STRIP, 16))
+            .segments(segments, false);
+        tiff_decode(&file.build(), &CAP).expect("decodes")
+    };
+    let img = strip(vec![reference(video)], vec![whole.clone()]);
+    assert!(near(&img, expect), "{:?} for {expect:?}", &img.data[..3]);
+    let plain = section_21(codes.map(u32::from), 8, CCIR_601, NO_HEADROOM);
+    assert!(!near(&img, plain), "the two are apart");
+    let img = strip(vec![], vec![whole]);
+    assert!(near(&img, plain));
+
+    // Three planes: the chrominance at half the columns and rows, which the
+    // field says; and at all of them, which it does not say.
+    let grey = |size: u16, value: u8| {
+        whole_jpeg(
+            &[],
+            &flat_frame((size, size), 1, |bx, _, _| value + bx as u8 * 10),
+        )
+    };
+    let planar = short(TAG_PLANAR_CONFIGURATION, 2);
+    for (size, fields) in [
+        (8, vec![planar.clone(), shorts(530, &[2, 2])]),
+        (16, vec![planar.clone(), shorts(530, &[1, 1])]),
+        (16, vec![planar]),
+    ] {
+        let planes = vec![grey(16, 120), grey(size, 90), grey(size, 180)];
+        let img = strip(fields, planes);
+        assert!(img.complete, "{size}");
+        for (at, pixel) in img.data.chunks_exact(3).enumerate() {
+            let block = |size: u16| (at % 16) as u32 / if size == 16 { 8 } else { 16 } * 10;
+            let codes = [120 + block(16), 90 + block(size), 180 + block(size)];
+            let own = section_21(codes, 8, CCIR_601, NO_HEADROOM);
+            let apart = (0..3).map(|c| u32::from(pixel[c]).abs_diff(own[c]));
+            assert!(
+                apart.max() <= Some(4),
+                "{size}: {pixel:?} for {own:?} at {at}"
+            );
+        }
+    }
+}
+
+/// What a YCbCr image cannot be, by name.
+#[test]
+fn a_ycbcr_image_that_cannot_be_read_is_refused_by_name() {
+    let refused = |bits: u16, fields: Vec<Tag>| {
+        let file = three(bits, (4, 4), 6, fields).segments(vec![vec![0; 256]], false);
+        tiff_decode(&file.build(), &CAP).unwrap_err()
+    };
+    let subsampling = |horizontal, vertical| TiffError::UnsupportedSubsampling {
+        horizontal,
+        vertical,
+    };
+    let units = shorts(530, &[2, 2]);
+    assert_eq!(refused(8, vec![shorts(530, &[3, 1])]), subsampling(3, 1));
+    assert_eq!(refused(8, vec![shorts(530, &[2, 0])]), subsampling(2, 0));
+    assert_eq!(refused(32, vec![]), TiffError::UnsupportedBitDepth(32));
+    assert_eq!(
+        refused(8, vec![shorts(TAG_SAMPLE_FORMAT, &[2; 3])]),
+        TiffError::UnsupportedSampleFormat(2)
+    );
+    // Which sample of a data unit is differenced from which, nothing says.
+    assert_eq!(
+        refused(8, vec![units.clone(), short(TAG_PREDICTOR, 2)]),
+        TiffError::UnsupportedPredictor(2)
+    );
+    // Nor where an extra sample goes in one; in planes it has its own.
+    let extra = |planar: u16, segments: Vec<Vec<u8>>| {
+        let file = TiffFile::new(true)
+            .tag(long(TAG_IMAGE_WIDTH, 2))
+            .tag(long(TAG_IMAGE_LENGTH, 2))
+            .tag(shorts(TAG_BITS_PER_SAMPLE, &[8; 4]))
+            .tag(short(TAG_PHOTOMETRIC, 6))
+            .tag(short(TAG_SAMPLES_PER_PIXEL, 4))
+            .tag(short(TAG_EXTRA_SAMPLES, 2))
+            .tag(short(TAG_PLANAR_CONFIGURATION, planar))
+            .tag(units.clone());
+        tiff_decode(&file.segments(segments, false).build(), &CAP)
+    };
+    let one = extra(1, vec![vec![0; 16]]);
+    assert_eq!(one.unwrap_err(), subsampling(2, 2));
+    let planes = vec![vec![10, 20, 30, 40], vec![128], vec![128], vec![1, 2, 3, 4]];
+    let img = extra(2, planes).expect("decodes");
+    assert_eq!(img.colour, TiffColour::Rgba);
+    let expect = [
+        [10, 10, 10, 1],
+        [20, 20, 20, 2],
+        [30, 30, 30, 3],
+        [40, 40, 40, 4],
+    ];
+    assert_eq!(img.data, expect.concat());
+}
+
+/// `Predictor` 2 differences the samples of a plane, whatever plane it is, and
+/// those of a pixel where each has a chrominance of its own.
+#[test]
+fn a_ycbcr_image_is_unpredicted_where_its_samples_are_a_pixel_each() {
+    let differenced = |rows: &[u8], columns: usize, samples: usize| -> Vec<u8> {
+        let row = columns * samples;
+        let each = rows.chunks_exact(row).flat_map(|row| {
+            let left = |at: usize| at.checked_sub(samples).map_or(0, |at| row[at]);
+            let own = row.iter().enumerate();
+            own.map(|(at, v)| v.wrapping_sub(left(at)))
+                .collect::<Vec<u8>>()
+        });
+        crate::zlib_compress(&each.collect::<Vec<u8>>())
+    };
+    let y: Vec<u8> = (0..16).map(|at| 40 + at * 9).collect();
+    let (cb, cr) = ([100u8, 140, 120, 90], [130u8, 110, 150, 170]);
+    let fields = |planar: u16, factor: u16| {
+        vec![
+            short(TAG_COMPRESSION, 8),
+            short(TAG_PREDICTOR, 2),
+            short(TAG_PLANAR_CONFIGURATION, planar),
+            shorts(530, &[factor, factor]),
+        ]
+    };
+    let expect: Vec<u32> = (0..16usize)
+        .flat_map(|at| {
+            let group = at / 4 / 2 * 2 + at % 4 / 2;
+            let codes = [y[at], cb[group], cr[group]].map(u32::from);
+            section_21(codes, 8, CCIR_601, NO_HEADROOM)
+        })
+        .collect();
+    let planes = vec![
+        differenced(&y, 4, 1),
+        differenced(&cb, 2, 1),
+        differenced(&cr, 2, 1),
+    ];
+    let file = three(8, (4, 4), 6, fields(2, 2)).segments(planes, false);
+    let img = tiff_decode(&file.build(), &CAP).expect("decodes");
+    assert_eq!(samples_of(&img), expect);
+
+    let pixels: Vec<u8> = (0..16usize)
+        .flat_map(|at| {
+            let group = at / 4 / 2 * 2 + at % 4 / 2;
+            [y[at], cb[group], cr[group]]
+        })
+        .collect();
+    let strip = vec![differenced(&pixels, 4, 3)];
+    let file = three(8, (4, 4), 6, fields(1, 1)).segments(strip, false);
+    let img = tiff_decode(&file.build(), &CAP).expect("decodes");
+    assert_eq!(samples_of(&img), expect);
+}
+
 /// 4 is a transparency mask for another image and 32803 a colour filter array,
-/// both permanent refusals. 8, CIELab, was on this list until October 2026.
+/// both permanent refusals.
 #[test]
 fn the_photometrics_this_build_does_not_read_are_named() {
-    for code in [4u16, 32803] {
+    for code in [4u16, 9, 32803] {
         let file = image(
             Simple {
                 little: true,
@@ -1375,23 +1939,6 @@ fn the_photometrics_this_build_does_not_read_are_named() {
             "photometric {code}"
         );
     }
-    // 6 is YCbCr, which is read only where a JPEG has already undone it.
-    let file = image(
-        Simple {
-            little: true,
-            width: 1,
-            height: 1,
-            depth: 8,
-            samples: 3,
-            photometric: 6,
-            compression: 1,
-        },
-        vec![0, 0, 0],
-    );
-    assert_eq!(
-        tiff_decode(&file, &CAP).unwrap_err(),
-        TiffError::UnsupportedPhotometric(6)
-    );
 }
 
 // ---- bit depths --------------------------------------------------------
@@ -1676,9 +2223,9 @@ fn the_floating_point_predictor_is_undone_into_big_endian_samples() {
 }
 
 /// `PhotometricInterpretation` 5 is four ink amounts handed back as they are,
-/// and an `InkSet` that is not CMYK is refused by name.
+/// and an `InkSet` that is neither of §16's is refused by name.
 #[test]
-fn a_separated_image_is_cmyk_and_other_inks_are_refused() {
+fn a_separated_image_is_cmyk_unless_it_says_otherwise() {
     let cmyk = |ink_set: Option<u16>| {
         let mut file = TiffFile::new(true)
             .tag(long(TAG_IMAGE_WIDTH, 2))
@@ -1699,10 +2246,169 @@ fn a_separated_image_is_cmyk_and_other_inks_are_refused() {
         assert_eq!(img.colour, TiffColour::Cmyk);
         assert_eq!(img.data, [1, 2, 3, 4, 250, 0, 9, 255]);
     }
+    for set in [0, 3] {
+        assert_eq!(
+            tiff_decode(&cmyk(Some(set)), &CAP).unwrap_err(),
+            TiffError::UnsupportedInkSet(set)
+        );
+    }
+}
+
+/// A separated image of `samples` a pixel, `bits` bits each, in one row.
+fn separated(bits: u16, samples: u16, strip: Vec<u8>, fields: Vec<Tag>) -> Vec<u8> {
+    let width = strip.len() * 8 / usize::from(bits * samples);
+    let file = TiffFile::new(false)
+        .tag(long(TAG_IMAGE_WIDTH, width as u32))
+        .tag(long(TAG_IMAGE_LENGTH, 1))
+        .tag(shorts(
+            TAG_BITS_PER_SAMPLE,
+            &vec![bits; usize::from(samples)],
+        ))
+        .tag(short(TAG_COMPRESSION, 1))
+        .tag(short(TAG_PHOTOMETRIC, 5))
+        .tag(short(TAG_SAMPLES_PER_PIXEL, samples));
+    let file = fields.into_iter().fold(file, TiffFile::tag);
+    file.segments(vec![strip], false).build()
+}
+
+/// **`InkSet` 2 is as many inks as there are** (§16): "the names ... written as
+/// a list of concatenated, NUL-terminated ASCII strings", in the samples' order,
+/// `NumberOfInks` of them "unless there are extra samples"; and each sample as
+/// the file has it.
+#[test]
+fn an_image_of_other_inks_is_handed_back_with_their_names() {
+    let names = |list: &[u8]| Tag {
+        tag: 333,
+        kind: 2,
+        values: Values::Bytes(list.to_vec()),
+    };
+    let set = short(TAG_INK_SET, 2);
+    let strip: Vec<u8> = (0..30).map(|at| at * 8).collect();
+    let list = b"Cyan\0Magenta\0Yellow\0Black\0Orange\0";
+    let own = ["Cyan", "Magenta", "Yellow", "Black", "Orange"];
+    for (what, fields, inks, alpha) in [
+        (
+            "five of six",
+            vec![set.clone(), names(list), short(334, 5), short(338, 2)],
+            own.to_vec(),
+            true,
+        ),
+        (
+            "no number",
+            vec![set.clone(), names(list), short(338, 2)],
+            own.to_vec(),
+            true,
+        ),
+        (
+            "a name too few",
+            vec![set.clone(), names(b"Red\0Green"), short(334, 6)],
+            vec!["Red", "Green", "", "", "", ""],
+            false,
+        ),
+        ("no names", vec![set.clone()], vec![""; 6], false),
+        (
+            "no names, and an extra sample",
+            vec![set.clone(), short(338, 0)],
+            vec![""; 5],
+            true,
+        ),
+        (
+            "more than there are",
+            vec![set.clone(), short(334, 900)],
+            vec![""; 6],
+            false,
+        ),
+    ] {
+        let file = separated(8, 6, strip.clone(), fields);
+        let scan = tiff_scan(&file).expect("scans");
+        let read = scan.inks.as_deref().expect("inks of its own");
+        assert_eq!(read, inks, "{what}");
+        assert_eq!(scan.colour_channels(), inks.len(), "{what}");
+        let img = scan.decode(&CAP).expect("decodes");
+        let count = inks.len() as u16;
+        let colour = match alpha {
+            true => TiffColour::InksAlpha(count),
+            false => TiffColour::Inks(count),
+        };
+        assert_eq!(img.colour, colour, "{what}");
+        assert_eq!(img.colour.components(), 6, "{what}");
+        assert_eq!(img.colour.has_alpha(), alpha, "{what}");
+        assert_eq!(img.data, strip, "{what}");
+    }
+    // Three inks in a JPEG are not a luminance and two chrominances.
+    let codes = [90u8, 200, 30];
+    let strip = whole_jpeg(&[], &flat_frame((8, 8), 3, |_, _, c| codes[c]));
+    let file = three(8, (8, 8), 5, vec![short(TAG_COMPRESSION, 7), set]);
+    let file = file.segments(vec![strip], false).build();
+    let img = tiff_decode(&file, &CAP).expect("decodes");
+    assert_eq!(img.colour, TiffColour::Inks(3));
+    let near = |(got, own): (&u8, &u8)| got.abs_diff(*own) <= 1;
+    assert!(img.data.iter().zip(codes.iter().cycle()).all(near));
+}
+
+/// **`DotRange` is the codes "that correspond to a 0% dot and 100% dot"** (§16),
+/// one pair for every ink or a pair for each: a dot of none is zero and a whole
+/// one the largest sample there is, and past either the nearer of them.
+#[test]
+fn an_ink_on_a_scale_of_its_own_is_put_on_the_whole_one() {
+    let range = |codes: &[u16]| shorts(336, codes);
+    let bytes = |codes: &[u8]| undefined(336, codes);
+    let strip = vec![0u8, 20, 120, 220, 255, 16, 235, 100];
+    let level = |code: u8, none: f64, full: f64| {
+        let dot = (f64::from(code) - none) / (full - none);
+        (dot.clamp(0.0, 1.0) * 255.0).round() as u32
+    };
+    let of = |ranges: [(f64, f64); 4]| -> Vec<u32> {
+        let each = strip.iter().zip(ranges.iter().cycle());
+        each.map(|(&code, &(none, full))| level(code, none, full))
+            .collect()
+    };
+    let whole = (0.0, 255.0);
+    let mut of_a_byte = bytes(&[20, 220]);
+    of_a_byte.kind = 1;
+    for (what, fields, ranges) in [
+        ("no field", vec![], [whole; 4]),
+        ("all of the codes", vec![range(&[0, 255])], [whole; 4]),
+        ("one pair", vec![range(&[20, 220])], [(20.0, 220.0); 4]),
+        ("one pair of bytes", vec![of_a_byte], [(20.0, 220.0); 4]),
+        (
+            "a pair for each",
+            vec![range(&[0, 255, 20, 220, 10, 210, 16, 235])],
+            [whole, (20.0, 220.0), (10.0, 210.0), (16.0, 235.0)],
+        ),
+        // "It is strongly recommended" not to, and a file that does says so.
+        ("turned about", vec![range(&[255, 0])], [(255.0, 0.0); 4]),
+        ("of no codes", vec![range(&[90, 90])], [whole; 4]),
+        ("past the depth's", vec![range(&[0, 256])], [whole; 4]),
+    ] {
+        let file = separated(8, 4, strip.clone(), fields);
+        let scan = tiff_scan(&file).expect("scans");
+        assert_eq!(scan.inks_have_whole_range(), ranges == [whole; 4], "{what}");
+        let img = scan.decode(&CAP).expect("decodes");
+        assert_eq!(img.colour, TiffColour::Cmyk, "{what}");
+        assert_eq!(samples_of(&img), of(ranges), "{what}");
+    }
+
+    // An opacity beside the inks is no ink.
+    let fields = vec![short(TAG_EXTRA_SAMPLES, 2), range(&[20, 220])];
+    let file = separated(8, 5, vec![20, 220, 120, 0, 100], fields);
+    let img = tiff_decode(&file, &CAP).expect("decodes");
     assert_eq!(
-        tiff_decode(&cmyk(Some(2)), &CAP).unwrap_err(),
-        TiffError::UnsupportedInkSet(2)
+        (img.colour, &img.data[..]),
+        (TiffColour::CmykAlpha, &[0, 255, 128, 0, 100][..])
     );
+
+    // Sixteen bits: codes of their own, and codes of a byte, which no writer
+    // means by themselves: the whole dot would be 220 of 65 535.
+    let strip: Vec<u8> = [0u16, 5140, 30_840, 56_540]
+        .iter()
+        .flat_map(|v| v.to_be_bytes())
+        .collect();
+    for codes in [[5140, 56_540], [20, 220]] {
+        let file = separated(16, 4, strip.clone(), vec![range(&codes)]);
+        let img = tiff_decode(&file, &CAP).expect("decodes");
+        assert_eq!(samples_of(&img), [0, 0, 32_768, 65_535], "{codes:?}");
+    }
 }
 
 /// `tiff_scan_directory` reaches every directory of the chain, carries each
@@ -3613,7 +4319,7 @@ fn mutated_fixtures_never_panic() {
 
 // ---- the fuzz corpus ---------------------------------------------------
 
-/// Writes eight of the seeds `fuzz/corpus/tiff/` carries, so the seeds and the
+/// Writes twelve of the seeds `fuzz/corpus/tiff/` carries, so the seeds and the
 /// fixtures here cannot drift apart.
 ///
 /// Run with `--ignored` when a fixture changes; the corpus is committed, and a
@@ -3704,7 +4410,7 @@ fn write_the_fuzz_seeds() {
             .build()
     };
 
-    let three = |width, compression| Simple {
+    let coloured = |width, compression| Simple {
         little: true,
         width,
         height: 9,
@@ -3714,12 +4420,48 @@ fn write_the_fuzz_seeds() {
         compression,
     };
     let frame = |width| flat_frame((width, 9), 3, |bx, by, c| (60 * c + 9 * bx + by) as u8);
-    let jpeg = image(three(20, 7), whole_jpeg(&[], &frame(24)));
-    let old_jpeg = old_style(three(12, 6), &whole_jpeg(&[], &frame(12)), |at| {
+    let jpeg = image(coloured(20, 7), whole_jpeg(&[], &frame(24)));
+    let old_jpeg = old_style(coloured(12, 6), &whole_jpeg(&[], &frame(12)), |at| {
         vec![short(512, 1), long(513, at)]
     });
 
+    // Four data units of 2 by 2, two planes of chrominance beside a luminance's,
+    // and the codes of `L*a*b*` in four bits.
+    let unit = |at: u8| [40 + at, 90, 200 - at, 30, 100 + 9 * at, 160 - 7 * at];
+    let units = encode_lzw(&(0..4).flat_map(unit).collect::<Vec<u8>>(), true, true);
+    let units = three(8, (4, 4), 6, vec![short(TAG_COMPRESSION, 5)])
+        .tag(reference([15, 235, 128, 240, 128, 240]))
+        .segments(vec![units], false)
+        .build();
+    let planes = vec![
+        (0..16).map(|at| at * 15).collect(),
+        vec![90; 4],
+        vec![170; 4],
+    ];
+    let planes = three(8, (4, 4), 6, vec![short(TAG_PLANAR_CONFIGURATION, 2)])
+        .segments(planes, false)
+        .build();
+    let lab = three(4, (2, 1), 8, vec![shorts(TAG_SAMPLE_FORMAT, &[1, 2, 2])])
+        .segments(vec![vec![0xA7, 0x8F, 0x10]], false)
+        .build();
+    let inks = Tag {
+        tag: 333,
+        kind: 2,
+        values: Values::Bytes(b"Cyan\0Black\0Orange\0".to_vec()),
+    };
+    let inks = vec![
+        short(TAG_INK_SET, 2),
+        inks,
+        shorts(336, &[20, 220]),
+        short(338, 2),
+    ];
+    let inks = separated(8, 4, (0..16).map(|at| at * 16).collect(), inks);
+
     for (name, bytes) in [
+        ("ycbcr-data-units", [&[0x03u8][..], &units].concat()),
+        ("ycbcr-planes", [&[0x03][..], &planes].concat()),
+        ("cielab4", [&[0x03][..], &lab].concat()),
+        ("inks-dot-range", [&[0x03][..], &inks].concat()),
         ("jpeg-strip", [&[0x03u8][..], &jpeg].concat()),
         ("jpeg-interchange-stream", [&[0x03][..], &old_jpeg].concat()),
         ("lzw-rgb-strip", [&[0x03u8][..], &strip_lzw].concat()),

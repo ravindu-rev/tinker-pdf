@@ -1089,7 +1089,7 @@ PackBits (§9), is TIFF's own (`packbits.rs`). What the module adds beyond the
 codecs is the part that is actually TIFF: both byte orders, the image file
 directory with a cycle guard on the `NextIFD` chain, strips and tiles
 (including edge tiles stored full size and padded), `PlanarConfiguration` 2,
-`PhotometricInterpretation` 0 through 3 with the inversion 0 asks for, and a
+`PhotometricInterpretation` 0 through 3, 5, 6 and 8, with the inversion 0 asks for, and a
 `ColorMap` transposed out of p.23's three consecutive arrays into the RGB
 triples every other palette in this engine is. A JPEG strip is read at its
 frame's own precision, which Technical Note 2 has `BitsPerSample` say, 2 to 16
@@ -1112,6 +1112,30 @@ module note. `PhotometricInterpretation` 5 with
 `InkSet` 1 is read as `TiffColour::Cmyk` — ink amounts with zero as none, which
 is what `/DeviceCMYK` means by a component, so nothing is converted, a
 four-component JPEG strip's samples among them, under Adobe's marker or none.
+With `InkSet` 2 the samples are `TiffColour::Inks`, the amounts of as many inks
+as `NumberOfInks` or `InkNames` has, and `TiffScan::inks` their names. A
+`DotRange` other than the whole range is undone in both, so that zero is no dot
+and the largest sample a whole one, with what lies past either end held to it; a
+range that fits a byte under wider samples is taken for one of eight bits. The
+embed door tells other inks by their names, which are all a TIFF says of what
+they look like: cyan, magenta, yellow and black go into `/DeviceCMYK` in
+whatever order they come, with none of one that is not there; with §16's red,
+green and blue inks among them the image is `/DeviceRGB`, each ink taking its
+amount of the light the others leave, as `(1 − c)(1 − k)` is for the four; an ink
+of any other name is left out and the image not complete; and a file with no
+other is refused.
+**`PhotometricInterpretation` 6, YCbCr** (§21), is handed back as RGB under every
+coding that holds more than bits, at up to sixteen of them. The chrominance is in
+data units with its group of 1, 2 or 4 columns and rows of luminance, or in
+planes of so many fewer samples, and each of its samples is the whole group's.
+`YCbCrCoefficients` are CCIR 601-1's by default, `YCbCrSubSampling` 2 and 2, and
+`ReferenceBlackWhite`, which §20 defaults to what §21 calls inappropriate, is
+read as JFIF's where there is none or where it has no chrominance at code zero;
+its coding range of a chrominance, 127, is `2^(bits − 1) − 1` at another depth.
+`YCbCrPositioning` is not read: a chrominance is laid under its group and not
+interpolated, as a JPEG's is. A JPEG strip under JFIF's numbers is converted by
+its own decoder and may be placed; one under others, one in planes and everything
+else is converted here, in double arithmetic, and decoded.
 **BigTIFF** is read by the
 same walk as the classic layout, with eight-byte counts and offsets and
 twenty-byte entries chosen once at the header. **`Compression` 34712** is a JPEG
@@ -1127,18 +1151,22 @@ range — an offset by half of it — and a float is read as the intensity itsel
 on [0, 1], the range ISO 32000-2 8.6.4 gives a device colour component, and
 clamped; explicit `SMinSampleValue`/`SMaxSampleValue` override either.
 **`PhotometricInterpretation` 8, CIE `L*a*b*`** (§23) is read
-at 8 and 16 bits as `TiffColour::Lab` (and `LabAlpha`): `L*` as the file holds
+as `TiffColour::Lab` (and `LabAlpha`): `L*` as the file holds
 it and `a*`, `b*` — two's complement in the file — with the top bit flipped,
-which is offset binary and exact. The embed door always decodes it and writes
+which is offset binary and exact. §23 has eight bits; at another depth `L*` is
+0 to 100 over all of its codes and `a*` and `b*` 256 units from end to end, so an
+`L*` is scaled and an `a*` or `b*` shifted, into eight bits or into sixteen. The
+number lines are §23's whatever integer `SampleFormat` the file states, for all
+three or apart, and a floating-point sample is `L*`, `a*` or `b*` itself, held to
+the ends. One sample a pixel is `L*` alone, with no chroma. A JPEG or a JPEG 2000
+codestream holds the codes as an uncompressed strip would, and is converted from
+no colour model of its own. The embed door always decodes it and writes
 `ImageColorSpace::Lab`, a `/Lab` array whose `/Range` is `[-128, 128 −
 256/2^bits]`, so that Table 90 reads every sample as its own value: exactly at
 8 bits, and at 16 to the writer's six decimals (4 × 10⁻⁷ of a unit of `a*`).
 That is a byte transform and no conversion of colour, which is what the row
 asked for; the colour crate's floating-point `lab_to_srgb` is not involved.
-Refused by name: another depth (`UnsupportedBitDepth`), a `SampleFormat` other
-than unsigned (§23 fixes `L*` unsigned and `a*`, `b*` signed, which one tag
-cannot say) and a JPEG or JPEG 2000 coding, whose coders hand back samples of
-their own colour model (`UnsupportedCompression`). The white point written is
+The white point written is
 D50; a TIFF `WhitePoint` tag is not read. `image_fixtures.rs` holds the decode
 to tifffile's files from authored pixels and `cbz_images.rs` holds the page to
 8.6.5.4's arithmetic.
@@ -1625,11 +1653,11 @@ applied, so it keeps the empty dependency row it has.
 | JPEG precision its process does not have | `JpegError::UnsupportedPrecision` | B.2.2 allows 8 bits in a baseline frame, 8 or 12 in the other DCT-based ones and 2 to 16 in a lossless one; anything else is a header this build will not guess at | — |
 | TIFF `PhotometricInterpretation` 4 (transparency mask) — **permanent** | `TiffError::UnsupportedPhotometric` | p.37: the image "is used to define an irregularly shaped region of another image in the same TIFF file". It is not a picture; drawn alone it is a black-and-white stencil of one. The comic path skips such a directory rather than paging it | — |
 | TIFF `PhotometricInterpretation` 32803 (colour filter array) — **permanent** | `TiffError::UnsupportedPhotometric` | TIFF/EP's raw sensor mosaic. Turning it into a picture is demosaicing, which is an algorithm chosen, not a format read, and no data adjudicates one choice over another | — |
-| TIFF `PhotometricInterpretation` 6 outside compression 7 | `TiffError::UnsupportedPhotometric` | YCbCr is read only where a JPEG has already undone it: §21's subsampling and `ReferenceBlackWhite` are not decoded here | — |
-| TIFF CIELab at a depth other than 8 or 16, under a signed or float `SampleFormat`, or under a JPEG or JPEG 2000 coding | `TiffError::UnsupportedBitDepth`, `UnsupportedSampleFormat`, `UnsupportedCompression` | §23 defines 8 and 16 bits, and fixes the number lines itself — `L*` unsigned, `a*` and `b*` signed — which one `SampleFormat` cannot say; a coder hands back samples of its own colour model | — |
-| TIFF `PhotometricInterpretation` 5 with `InkSet` other than 1 | `TiffError::UnsupportedInkSet` | §16: separated inks that are not CMYK, which no device space names | — |
+| TIFF YCbCr with a `YCbCrSubSampling` factor other than 1, 2 and 4, or with an extra sample or a `Predictor` 2 over data units of more than one luminance | `TiffError::UnsupportedSubsampling`, `UnsupportedPredictor` | §21 has those three factors, and says neither where an extra sample goes in a data unit nor which of its samples is differenced from which; in planes, or with a chrominance to each pixel, both are read | — |
+| TIFF YCbCr past sixteen bits or in signed or floating-point samples, and YCbCr or CIELab in a fax coding | `TiffError::UnsupportedBitDepth`, `UnsupportedSampleFormat`, `UnsupportedCompression` | `ReferenceBlackWhite` is of codes, which a number is not, and a fax holds bits and no colours | — |
+| TIFF `InkSet` other than §16's 1 and 2, and an image of other inks not one of whose names says what it looks like | `TiffError::UnsupportedInkSet` | §16 has two sets. Of the second it has names and nothing of how they look, and a PDF image of inks has to say that of each; the decoder hands the samples and the names back, and the embed door refuses the file | — |
 | TIFF `Compression` 6 whose file has no whole JPEG for `JPEGInterchangeFormat` to point at — **permanent** — and every code not above | `TiffError::UnsupportedCompression` | §22 then has a reader put a JPEG together from seven fields of tables and parameters and from strips that are none, and does not say whether a strip has restart markers at its ends, how they are numbered, or whether its length is a multiple of the interval (Technical Note 2, "Ambiguities", which replaced it with compression 7 for that). The rest are named by code, so a refusal says which | — |
-| TIFF `SampleFormat` outside 1–4, two formats in one image, or signed/float on a palette or a JPEG, JPEG 2000 or fax coding | `TiffError::UnsupportedSampleFormat` | Nothing in the sample path carries two number lines at once, and a coder's output is unsigned whatever the tag says | — |
+| TIFF `SampleFormat` outside 1–4, two formats in one image that is not CIELab, or signed/float on a palette or a JPEG, JPEG 2000 or fax coding | `TiffError::UnsupportedSampleFormat` | Nothing in the sample path carries two number lines at once, and a coder's output is unsigned whatever the tag says | — |
 | TIFF `Predictor` 3 on non-float samples or 2 on float ones, `PlanarConfiguration` past 2, a `BitsPerSample` its `SampleFormat` cannot carry or, under a JPEG coding, no frame has, two depths in one image | `TiffError::UnsupportedPredictor`, `UnsupportedPlanarConfiguration`, `UnsupportedBitDepth`, `UnequalBitDepths` | Technical Note 3's predictor is defined for floating point only; nothing in the sample path carries two depths at once | — |
 | A magic-43 header whose offset size is not 8 | `TiffError::BigTiff` | BigTIFF is read; a header claiming it with any other offset width is not one | — |
 | TIFF past `MAX_TIFF_SAMPLES`, `MAX_TIFF_SEGMENTS` or the caller's ceiling | `TiffError::TooManySamples`, `TooManySegments`, `ExceedsOutputLimit` | Width, height and `StripOffsets`'s count are attacker-controlled 32-bit values; refused before allocation (ruling 1) | [rulings](../rulings.md) |

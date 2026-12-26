@@ -74,23 +74,43 @@
 //! # What the archive row added, and the two display mappings it had to choose
 //!
 //! - **CMYK** (`PhotometricInterpretation` 5 with `InkSet` 1, §16) is read
-//!   and handed back as [`TiffColour::Cmyk`]: the samples as the file holds
-//!   them, ink amounts with zero as no ink, which is exactly what PDF's
-//!   `/DeviceCMYK` means by a component (ISO 32000-2 8.6.4.4). No conversion
-//!   happens here; the embedder names the space. An `InkSet` of 2 is not CMYK
-//!   and is refused by name.
+//!   and handed back as [`TiffColour::Cmyk`]: ink amounts with zero as no ink,
+//!   which is exactly what PDF's `/DeviceCMYK` means by a component (ISO 32000-2
+//!   8.6.4.4). No conversion happens here; the embedder names the space. An
+//!   `InkSet` of 2 is not CMYK: its samples are [`TiffColour::Inks`], amounts of
+//!   as many inks as there are, which [`TiffScan::inks`] has the names of. In
+//!   both a `DotRange` other than the whole range is undone, so that zero is no
+//!   dot and the largest sample a whole one, whatever codes the file has for
+//!   them; §16 leaves what lies past either to the reader, and it is held to it.
+//! - **YCbCr** (`PhotometricInterpretation` 6, §21) is handed back as RGB, by
+//!   `YCbCrCoefficients` and `ReferenceBlackWhite` as §21 and §20 have it, under
+//!   any coding that holds more than bits. The chrominance is subsampled in the
+//!   file, in data units where the samples are together and in planes of fewer
+//!   samples where they are apart, and each of its samples is that of the whole
+//!   group of luminance "it is associated with". §20's coding range of a
+//!   chrominance, 127, is that of eight bits, `2^(bits - 1) - 1` at another
+//!   depth. `ReferenceBlackWhite` has a default, which §21 calls "inappropriate
+//!   for Class Y", so a file without the field, or whose chrominance has its
+//!   black at code zero, is read by the numbers that Technical Note 2 gives as
+//!   JFIF's. A JPEG strip under those numbers is converted by its decoder.
 //! - **BigTIFF** — the magic 43 header, eight-byte offsets and counts, the
 //!   twenty-byte directory entry and the `LONG8`/`IFD8` types — is read by the
 //!   same walk as the classic layout, with the widths chosen once at the
 //!   header.
 //! - **`Compression` 34712**, JPEG 2000: each strip or tile is a codestream
 //!   and is decoded by `jpx`, the decoder `/JPXDecode` already has.
-//! - **CIE `L*a*b*`** (`PhotometricInterpretation` 8, §23; 4 October 2026)
-//!   at 8 and 16 bits, handed back as [`TiffColour::Lab`] with `a*` and `b*`
-//!   turned from the file's two's complement into offset binary by flipping
-//!   their top bit — exact, and a number line PDF's `/Lab` reads as it stands
-//!   over the right `/Range`, which is how the embed door writes it. No colour
-//!   is converted here, for CMYK's reason.
+//! - **CIE `L*a*b*`** (`PhotometricInterpretation` 8, §23) is handed back as
+//!   [`TiffColour::Lab`] with `a*` and `b*` turned from the file's two's
+//!   complement into offset binary by flipping their top bit — exact, and a
+//!   number line PDF's `/Lab` reads as it stands over the right `/Range`, which
+//!   is how the embed door writes it. No colour is converted here, for CMYK's
+//!   reason. §23 has eight bits: `L*` is 0 to 100 over the whole range, and a
+//!   step of `a*` or `b*` is one unit. At another depth `L*` is still 0 to 100
+//!   and `a*` and `b*` still 256 units from end to end, in more steps or in
+//!   fewer. §23 fixes the number lines, so a `SampleFormat` of unsigned, of
+//!   signed, or of the one for `L*` and the other for the rest, says nothing
+//!   more; a floating-point sample is the number `L*`, `a*` or `b*` itself. One
+//!   sample a pixel "implies L* only", without chroma.
 //! - **Directories after the first**: [`tiff_scan_directory`] scans any
 //!   directory on the `NextIFD` chain, and [`TiffScan::subfile`] carries
 //!   `NewSubfileType` so a caller paging a multi-page file can tell a page from
@@ -115,7 +135,7 @@
 use crate::exif::{ImageOrientation, ImageResolution, LengthUnit, PictureShown};
 use crate::jpeg::JpegTransform;
 use crate::jpx;
-use crate::raster::scale_to_16;
+use crate::raster::{scale_to_16, scale_to_8};
 use crate::{
     ccitt, inflate, jpeg, lzw, packbits, predictors, CcittParams, Limits, PredictorParams, Tail,
     Warning, Warnings,
@@ -231,6 +251,9 @@ const TAG_TILE_LENGTH: u16 = 323;
 const TAG_TILE_OFFSETS: u16 = 324;
 const TAG_TILE_BYTE_COUNTS: u16 = 325;
 const TAG_INK_SET: u16 = 332;
+const TAG_INK_NAMES: u16 = 333;
+const TAG_NUMBER_OF_INKS: u16 = 334;
+const TAG_DOT_RANGE: u16 = 336;
 const TAG_EXTRA_SAMPLES: u16 = 338;
 const TAG_SAMPLE_FORMAT: u16 = 339;
 const TAG_S_MIN_SAMPLE_VALUE: u16 = 340;
@@ -238,6 +261,9 @@ const TAG_S_MAX_SAMPLE_VALUE: u16 = 341;
 const TAG_JPEG_TABLES: u16 = 347;
 const TAG_JPEG_INTERCHANGE_FORMAT: u16 = 513;
 const TAG_JPEG_INTERCHANGE_FORMAT_LENGTH: u16 = 514;
+const TAG_YCBCR_COEFFICIENTS: u16 = 529;
+const TAG_YCBCR_SUBSAMPLING: u16 = 530;
+const TAG_REFERENCE_BLACK_WHITE: u16 = 532;
 
 // --- the refusals -------------------------------------------------------
 
@@ -270,31 +296,37 @@ pub enum TiffError {
     /// where the restart intervals of a strip begin (TIFF Technical Note 2,
     /// "Ambiguities").
     UnsupportedCompression(u16),
-    /// A `PhotometricInterpretation` outside {0, 1, 2, 3, 5, 8} — and 6, which
-    /// is read only when `Compression` is 7 and the JPEG has already undone it.
-    /// 4 (a transparency mask for another image) and 32803 (a colour filter
-    /// array) are permanent refusals: the first is not a picture and the
-    /// second needs a demosaicing choice no file adjudicates.
+    /// A `PhotometricInterpretation` outside {0, 1, 2, 3, 5, 6, 8}. 4 (a
+    /// transparency mask for another image) and 32803 (a colour filter array)
+    /// are permanent refusals: the first is not a picture and the second needs a
+    /// demosaicing choice no file adjudicates.
     UnsupportedPhotometric(u16),
-    /// `PhotometricInterpretation` 5 with an `InkSet` other than 1: separated
-    /// inks that are not cyan, magenta, yellow and black, which no device
-    /// space names.
+    /// An `InkSet` that is neither of §16's two: 1, cyan, magenta, yellow and
+    /// black, and 2, the inks that `InkNames` names. Or, from the embed door, 2
+    /// with not one name that says what the ink looks like.
     UnsupportedInkSet(u16),
+    /// A `YCbCrSubSampling` with a factor other than 1, 2 and 4 (§21), or one of
+    /// more than 1 in data units that have an extra sample too, whose place in
+    /// the unit nothing says.
+    UnsupportedSubsampling { horizontal: u16, vertical: u16 },
     /// A `BitsPerSample` its `SampleFormat` cannot carry: unsigned outside
     /// {1, 2, 4, 8, 16, 32} — or under `Compression` 7 outside 2 to 16, the
     /// precisions a JPEG frame has — signed outside {8, 16, 32}, floating point
-    /// outside {16, 32, 64}, or a palette index past sixteen bits.
+    /// outside {16, 32, 64}, or a palette index or a YCbCr sample past sixteen
+    /// bits.
     UnsupportedBitDepth(u16),
     /// `BitsPerSample` gave different depths for different samples. TIFF 6.0
     /// permits it; nothing in this decoder's sample path carries two depths at
     /// once, and half-expanding one would be worse than saying so.
     UnequalBitDepths,
-    /// A `SampleFormat` outside {1, 2, 3, 4}, two formats in one image, or a
-    /// signed or floating-point sample on a palette or a fax coding.
+    /// A `SampleFormat` outside {1, 2, 3, 4}, two formats in one image that is
+    /// not `L*a*b*`, or a signed or floating-point sample on a palette, in
+    /// YCbCr, or under a coding of its own number line.
     UnsupportedSampleFormat(u16),
     /// `Predictor` other than 1, 2 or 3 — or 3, the floating-point predictor
     /// of Photoshop TIFF Technical Note 3, on samples that are not floating
-    /// point.
+    /// point, or 2 on the data units of a subsampled image, where nothing says
+    /// which sample is differenced from which.
     UnsupportedPredictor(u16),
     /// `PlanarConfiguration` other than 1 or 2.
     UnsupportedPlanarConfiguration(u16),
@@ -334,6 +366,10 @@ impl core::fmt::Display for TiffError {
             Self::UnsupportedCompression(c) => write!(f, "Compression {c}"),
             Self::UnsupportedPhotometric(p) => write!(f, "PhotometricInterpretation {p}"),
             Self::UnsupportedInkSet(i) => write!(f, "InkSet {i}"),
+            Self::UnsupportedSubsampling {
+                horizontal,
+                vertical,
+            } => write!(f, "YCbCrSubSampling {horizontal}, {vertical}"),
             Self::UnsupportedBitDepth(b) => write!(f, "BitsPerSample {b}"),
             Self::UnequalBitDepths => f.write_str("BitsPerSample gave two depths for one image"),
             Self::UnsupportedSampleFormat(s) => write!(f, "SampleFormat {s}"),
@@ -431,21 +467,18 @@ pub enum TiffPhotometric {
     Rgb,
     /// 3: the sample is an index into `ColorMap`.
     Palette,
-    /// 5 with `InkSet` 1: cyan, magenta, yellow and black ink amounts (§16),
-    /// zero being no ink.
+    /// 5: amounts of ink (§16), zero being none: cyan, magenta, yellow and black
+    /// with `InkSet` 1, and [`TiffScan::inks`] with 2.
     Separated,
-    /// 6: YCbCr — **only** with `Compression` 7, where T.81's own colour
-    /// transform has already run by the time this module sees a sample. TIFF
-    /// 6.0 §21's subsampled YCbCr over any other compression is refused, since
-    /// nothing here would undo the subsampling.
+    /// 6: YCbCr (§21), handed back as RGB: by a JPEG's own colour transform where
+    /// that is the file's, and by [`TiffScan::ycbcr`] otherwise.
     YCbCr,
     /// 8: CIE L*a*b* (§23) — `L*` unsigned over 0..100, `a*` and `b*` signed
-    /// two's complement — at 8 or 16 bits, unsigned `SampleFormat`, and a
-    /// compression whose samples are the file's own (none, LZW, deflate,
-    /// PackBits). Handed back as [`TiffColour::Lab`] with `a*` and `b*`
-    /// **offset by half their range** — the top bit flipped, which turns two's
-    /// complement into offset binary exactly — so that every channel is an
-    /// unsigned number like every other colour this module returns.
+    /// two's complement, or each the number itself in floating point. Handed
+    /// back as [`TiffColour::Lab`] with `a*` and `b*` **offset by half their
+    /// range** — the top bit flipped, which turns two's complement into offset
+    /// binary exactly — so that every channel is an unsigned number like every
+    /// other colour this module returns.
     CieLab,
 }
 
@@ -496,6 +529,11 @@ pub enum TiffColour {
     Lab,
     /// The same, and an opacity last.
     LabAlpha,
+    /// So many inks (§16, `InkSet` 2), each an amount and zero for none, in the
+    /// order of [`TiffScan::inks`].
+    Inks(u16),
+    /// The same, and an opacity last.
+    InksAlpha(u16),
 }
 
 impl TiffColour {
@@ -507,6 +545,8 @@ impl TiffColour {
             Self::Rgb | Self::Lab => 3,
             Self::Rgba | Self::Cmyk | Self::LabAlpha => 4,
             Self::CmykAlpha => 5,
+            Self::Inks(inks) => inks as u32,
+            Self::InksAlpha(inks) => inks as u32 + 1,
         }
     }
 
@@ -515,7 +555,7 @@ impl TiffColour {
     pub const fn has_alpha(self) -> bool {
         matches!(
             self,
-            Self::GreyAlpha | Self::Rgba | Self::CmykAlpha | Self::LabAlpha
+            Self::GreyAlpha | Self::Rgba | Self::CmykAlpha | Self::LabAlpha | Self::InksAlpha(_)
         )
     }
 }
@@ -557,6 +597,52 @@ impl PartialEq for TiffSampleRange {
 }
 
 impl Eq for TiffSampleRange {}
+
+/// How the three samples of a YCbCr image are a colour (§21), by the fields
+/// that say it or by what stands for each that the file leaves out.
+///
+/// Equality compares the numbers bit for bit, as [`TiffSampleRange`]'s does.
+#[derive(Clone, Copy, Debug)]
+pub struct TiffYcbcr {
+    /// `YCbCrCoefficients` (529): the proportions of red, green and blue in the
+    /// luminance. CCIR Recommendation 601-1's by default, 299, 587 and 114 of a
+    /// thousand.
+    pub coefficients: [f64; 3],
+    /// `YCbCrSubSampling` (530): the columns and the rows of luminance that one
+    /// sample of each chrominance is of, 2 and 2 by default. Under a JPEG or
+    /// JPEG 2000 coding of all three together it is 1 and 1, whatever the field
+    /// says: the coded header has the sampling, and its decoder undoes it.
+    pub subsampling: (u16, u16),
+    /// `ReferenceBlackWhite` (532): the codes of the luminance's black and
+    /// white, and of no chrominance and the most there is.
+    pub reference: [TiffSampleRange; 3],
+}
+
+impl PartialEq for TiffYcbcr {
+    fn eq(&self, other: &Self) -> bool {
+        self.coefficients.map(f64::to_bits) == other.coefficients.map(f64::to_bits)
+            && self.subsampling == other.subsampling
+            && self.reference == other.reference
+    }
+}
+
+impl Eq for TiffYcbcr {}
+
+impl TiffYcbcr {
+    /// The numbers of JFIF at `bits` a sample: 601-1's luminance, and no codes
+    /// kept above white or below black.
+    fn jfif(bits: u16, subsampling: (u16, u16)) -> TiffYcbcr {
+        let bits = bits.clamp(1, 16);
+        let max = f64::from((1u32 << bits) - 1);
+        let middle = f64::from(1u32 << (bits - 1));
+        let chrominance = TiffSampleRange { min: middle, max };
+        TiffYcbcr {
+            coefficients: [0.299, 0.587, 0.114],
+            subsampling,
+            reference: [TiffSampleRange { min: 0.0, max }, chrominance, chrominance],
+        }
+    }
+}
 
 /// `XResolution` / `YResolution` (282, 283) and `ResolutionUnit` (296).
 ///
@@ -623,12 +709,19 @@ pub struct TiffScan<'a> {
     /// How a sample of that depth is a number.
     pub sample_format: TiffSampleFormat,
     /// Per sample, the values the darkest and brightest intensities stand
-    /// for. Consulted only for signed and floating-point samples.
+    /// for: of a signed or a floating-point one, and of an amount of ink, whose
+    /// `DotRange` (336) it is.
     pub sample_ranges: Vec<TiffSampleRange>,
     /// `SamplesPerPixel`, colour channels **and** extras.
     pub samples_per_pixel: u16,
     pub compression: TiffCompression,
     pub photometric: TiffPhotometric,
+    /// `PhotometricInterpretation` 5 with `InkSet` 2: the inks the samples are
+    /// amounts of, in the samples' order, by `InkNames` (333); empty for one
+    /// that has no name there.
+    pub inks: Option<Vec<String>>,
+    /// Present exactly when `photometric` is [`TiffPhotometric::YCbCr`].
+    pub ycbcr: Option<TiffYcbcr>,
     pub planar: TiffPlanar,
     /// 1, 2, or 3 on floating-point samples; anything else is refused.
     pub predictor: u16,
@@ -841,6 +934,13 @@ impl TiffScan<'_> {
             unit,
             data: vec![0u8; bytes as usize],
         };
+        let converted = self.own_ycbcr();
+        // What no segment covers is black, which in these is not code zero.
+        if self.photometric == TiffPhotometric::CieLab {
+            raster.fill([0, 1 << (8 * unit - 1), 1 << (8 * unit - 1)]);
+        } else if let Some(ycbcr) = converted {
+            raster.fill(ycbcr.reference.map(|codes| codes.min.max(0.0) as u32));
+        }
 
         let mut complete = true;
         for (index, segment) in self.segments.iter().enumerate() {
@@ -853,6 +953,9 @@ impl TiffScan<'_> {
             w.step_by(1);
             let ok = self.segment_into(&mut raster, segment, &place, limits, &mut w);
             complete &= ok;
+        }
+        if let Some(ycbcr) = converted {
+            raster.convert(ycbcr, self.bits_per_sample);
         }
         // p.31: associated alpha is premultiplied into the colour, and PDF's
         // `/SMask` is not. Undone in integer arithmetic, which is exact on
@@ -878,6 +981,13 @@ impl TiffScan<'_> {
     #[must_use]
     pub fn colour(&self) -> TiffColour {
         let alpha = self.alpha_sample().is_some();
+        if let Some(inks) = &self.inks {
+            let inks = u16::try_from(inks.len()).unwrap_or(u16::MAX);
+            return match alpha {
+                false => TiffColour::Inks(inks),
+                true => TiffColour::InksAlpha(inks),
+            };
+        }
         match (self.photometric, alpha) {
             (TiffPhotometric::WhiteIsZero | TiffPhotometric::BlackIsZero, false) => {
                 TiffColour::Grey
@@ -894,6 +1004,15 @@ impl TiffScan<'_> {
         }
     }
 
+    /// Samples a pixel has of its colour, before any `ExtraSamples`: what
+    /// `PhotometricInterpretation` has, or as many as there are inks, or the one
+    /// of an `L*a*b*` image that has no more ("1 implies L* only", §23).
+    #[must_use]
+    pub fn colour_channels(&self) -> usize {
+        let inks = self.inks.as_deref();
+        colour_channels(self.photometric, inks, self.samples_per_pixel)
+    }
+
     /// Which sample index carries alpha, and whether it is premultiplied.
     ///
     /// TIFF 6.0 p.31: `ExtraSamples` 1 is "associated alpha", which is
@@ -901,7 +1020,7 @@ impl TiffScan<'_> {
     /// ("unspecified") is treated as unassociated, which is what the tag is
     /// for when a writer had an extra channel and no opinion about it.
     fn alpha_sample(&self) -> Option<(usize, bool)> {
-        let colour_channels = self.photometric.colour_channels() as usize;
+        let colour_channels = self.colour_channels();
         let extras = usize::from(self.samples_per_pixel).saturating_sub(colour_channels);
         if extras == 0 {
             return None;
@@ -1033,19 +1152,55 @@ impl TiffScan<'_> {
     #[must_use]
     pub fn jpeg_transform(&self, stream: &[u8]) -> JpegTransform {
         match self.photometric {
+            // Converted here, or not to be converted at all.
+            TiffPhotometric::CieLab => JpegTransform::Coded,
+            TiffPhotometric::Separated if self.inks.is_some() => JpegTransform::Coded,
+            TiffPhotometric::YCbCr if self.own_ycbcr().is_some() => JpegTransform::Coded,
             TiffPhotometric::YCbCr => JpegTransform::Luminance,
             TiffPhotometric::Rgb if !jpeg::is_jfif(stream) => JpegTransform::None,
             _ => JpegTransform::Unstated,
         }
     }
 
+    /// What this module converts the samples of a YCbCr image by: `None` where
+    /// there are none, and where a JPEG's decoder does it, by the same numbers.
+    fn own_ycbcr(&self) -> Option<TiffYcbcr> {
+        let ycbcr = self.ycbcr?;
+        let jfif = TiffYcbcr::jfif(self.bits_per_sample, ycbcr.subsampling);
+        let by_the_jpeg = self.compression == TiffCompression::Jpeg
+            && self.planar == TiffPlanar::Chunky
+            && ycbcr == jfif;
+        (!by_the_jpeg).then_some(ycbcr)
+    }
+
+    /// The columns and rows of luminance that a sample of plane `plane` is of,
+    /// or a data unit where the samples are together: 1 and 1 but where the
+    /// chrominance is subsampled and has a part in it.
+    fn subsampling(&self, plane: usize) -> (usize, usize) {
+        let (across, down) = match (self.ycbcr, self.planar) {
+            (Some(ycbcr), TiffPlanar::Chunky) => ycbcr.subsampling,
+            (Some(ycbcr), TiffPlanar::Planar) if matches!(plane, 1 | 2) => ycbcr.subsampling,
+            _ => (1, 1),
+        };
+        (usize::from(across).max(1), usize::from(down).max(1))
+    }
+
+    /// Samples in one stored row of a segment. §21's data unit has a group of
+    /// luminance, row by row, and then its two samples of chrominance.
+    fn segment_row_samples(&self, place: &Placement) -> usize {
+        let (across, down) = self.subsampling(place.plane);
+        let samples = match (self.planar, (across, down)) {
+            (TiffPlanar::Chunky, (1, 1)) | (TiffPlanar::Planar, _) => self.segment_samples(),
+            (TiffPlanar::Chunky, _) => across * down + 2,
+        };
+        place.stored_width.div_ceil(across).saturating_mul(samples)
+    }
+
     /// Bytes one stored row of a segment occupies, rounded up (p.39: "each row
     /// begins on a byte boundary").
     fn segment_row_bytes(&self, place: &Placement) -> usize {
-        let bits = place
-            .stored_width
-            .saturating_mul(self.segment_samples())
-            .saturating_mul(usize::from(self.segment_depth()));
+        let samples = self.segment_row_samples(place);
+        let bits = samples.saturating_mul(usize::from(self.segment_depth()));
         bits.div_ceil(8)
     }
 
@@ -1066,7 +1221,8 @@ impl TiffScan<'_> {
             TiffLayout::Strips { .. } => place.height,
             TiffLayout::Tiles { height, .. } => height.max(1) as usize,
         };
-        let expected = row_bytes.saturating_mul(stored_rows);
+        let down = self.subsampling(place.plane).1;
+        let expected = row_bytes.saturating_mul(stored_rows.div_ceil(down));
 
         // A segment cannot be asked to produce more than the raster it lands
         // in, and never more than the caller's own ceiling.
@@ -1109,12 +1265,26 @@ impl TiffScan<'_> {
             let Some(picture) = picture else {
                 return false;
             };
-            let row = picture.width * picture.components * usize::from(self.segment_depth() / 8);
-            self.place_samples(raster, &picture.data, place, row, picture.components);
+            let unit = usize::from(self.segment_depth() / 8);
+            // A plane of chrominance has as many samples as its own header says:
+            // the group each is of, or a pixel.
+            let (across, down) = match picture.width >= place.stored_width {
+                true => (1, 1),
+                false => self.subsampling(place.plane),
+            };
+            let stored = Stored {
+                row_bytes: picture.width * picture.components * unit,
+                samples: picture.components,
+                depth: self.segment_depth(),
+                bits: picture.bits,
+                subsampling: (across, down),
+                codes: self.own_ycbcr().is_some(),
+            };
+            self.place_samples(raster, &picture.data, place, &stored);
             return picture.whole
-                && picture.width >= place.width
+                && picture.width >= place.width.div_ceil(across)
                 && picture.components >= self.segment_samples()
-                && picture.data.len() >= row * place.height;
+                && picture.data.len() >= stored.row_bytes * place.height.div_ceil(down);
         }
 
         let (mut packed, mut ok) = self.byte_segment(coded, place, expected, &segment_limits, w);
@@ -1156,7 +1326,7 @@ impl TiffScan<'_> {
                 predictor: 2,
                 colors: samples_here as u32,
                 bits_per_component: u32::from(self.bits_per_sample),
-                columns: place.stored_width as u32,
+                columns: (self.segment_row_samples(place) / samples_here.max(1)) as u32,
             };
             match predictors::unpredict(&packed, &params, &Limits::new(packed.len().max(1)), w) {
                 Ok((out, row_ok)) => {
@@ -1170,7 +1340,15 @@ impl TiffScan<'_> {
             }
         }
 
-        self.place_samples(raster, &packed, place, row_bytes, samples_here);
+        let stored = Stored {
+            row_bytes,
+            samples: samples_here,
+            depth: self.bits_per_sample,
+            bits: self.bits_per_sample,
+            subsampling: self.subsampling(place.plane),
+            codes: self.own_ycbcr().is_some(),
+        };
+        self.place_samples(raster, &packed, place, &stored);
         ok
     }
 
@@ -1254,10 +1432,11 @@ impl TiffScan<'_> {
     /// The columns and the components of what comes back are the JPEG's own
     /// rather than `ImageWidth` and `SamplesPerPixel` — they agree in every file
     /// worth decoding and a disagreement is the JPEG's to win, since it is the
-    /// thing that produced the bytes. A sample is eight bits, or sixteen, scaled
-    /// to nearest, where `BitsPerSample` is more than eight: the Note has that be
-    /// the frame's own precision, twelve in an extended frame and up to sixteen
-    /// in a lossless one. Its colour is [`TiffScan::jpeg_transform`]'s.
+    /// thing that produced the bytes. So is the precision of a sample, which the
+    /// Note has `BitsPerSample` be: twelve in an extended frame and 2 to 16 in a
+    /// lossless one, but for a frame of more than eight under a directory of
+    /// eight, which is narrowed as one is anywhere. Its colour is
+    /// [`TiffScan::jpeg_transform`]'s.
     fn jpeg_segment(&self, coded: &[u8], most: usize, w: &mut Warnings) -> Option<Picture> {
         let spliced;
         let stream = match self.jpeg_tables {
@@ -1277,19 +1456,22 @@ impl TiffScan<'_> {
             _ => coded,
         };
         let transform = self.jpeg_transform(stream);
-        let decoded = if self.segment_depth() == 16 {
-            jpeg::decode_wide(stream, most, transform).map(|image| {
-                let top = (1u32 << image.precision.min(16)) - 1;
-                let samples = image.samples.iter();
-                let samples = samples.flat_map(|&s| scale_to_16(u32::from(s), top).to_be_bytes());
-                (samples.collect(), image.width, image.color, image.warnings)
-            })
-        } else {
+        let decoded = if self.bits_per_sample == 8 {
             jpeg::decode_as(stream, most, transform)
-                .map(|image| (image.data, image.width, image.color, image.warnings))
+                .map(|image| (image.data, 8, image.width, image.color, image.warnings))
+        } else {
+            jpeg::decode_wide(stream, most, transform).map(|image| {
+                let samples = image.samples.iter();
+                let data = match self.segment_depth() {
+                    8 => samples.map(|&s| s.min(0xFF) as u8).collect(),
+                    _ => samples.flat_map(|s| s.to_be_bytes()).collect(),
+                };
+                let bits = u16::from(image.precision).min(self.segment_depth());
+                (data, bits, image.width, image.color, image.warnings)
+            })
         };
         match decoded {
-            Ok((data, width, colour, warnings)) => {
+            Ok((data, bits, width, colour, warnings)) => {
                 let whole = !warnings.contains(&Warning::TruncatedInput);
                 for warning in warnings {
                     w.push(warning);
@@ -1299,6 +1481,7 @@ impl TiffScan<'_> {
                 // Adobe's marker or none.
                 Some(Picture {
                     data,
+                    bits,
                     width: width as usize,
                     components: colour.components(),
                     whole,
@@ -1341,6 +1524,7 @@ impl TiffScan<'_> {
         };
         Some(Picture {
             data,
+            bits: self.segment_depth(),
             width: image.width as usize,
             components: usize::from(image.components),
             whole: !image.truncated,
@@ -1353,19 +1537,20 @@ impl TiffScan<'_> {
         raster: &mut Raster,
         packed: &[u8],
         place: &Placement,
-        row_bytes: usize,
-        samples_here: usize,
+        stored: &Stored,
     ) {
-        let depth = self.segment_depth();
-        let colour_channels = self.photometric.colour_channels() as usize;
+        let colour_channels = self.colour_channels();
         let alpha = self.alpha_sample();
         let out_components = raster.components;
+        let (across, down) = stored.subsampling;
+        // §21's data unit, where the samples are together.
+        let units = self.planar == TiffPlanar::Chunky && (across, down) != (1, 1);
 
         for row in 0..place.height {
-            let Some(src) = packed.get(row * row_bytes..) else {
+            let Some(src) = packed.get(row / down * stored.row_bytes..) else {
                 break;
             };
-            let src = src.get(..row_bytes).unwrap_or(src);
+            let src = src.get(..stored.row_bytes).unwrap_or(src);
             let y = place.y + row;
             if y >= raster.height {
                 break;
@@ -1375,8 +1560,19 @@ impl TiffScan<'_> {
                 if x >= raster.width {
                     break;
                 }
-                for sample in 0..samples_here {
-                    let Some(raw) = sample_at(src, col * samples_here + sample, depth) else {
+                for sample in 0..stored.samples {
+                    let index = match (units, sample) {
+                        (false, _) => col / across * stored.samples + sample,
+                        (true, 0) => {
+                            let unit = col / across * (across * down + 2);
+                            unit + row % down * across + col % across
+                        }
+                        (true, _) => {
+                            let unit = col / across * (across * down + 2);
+                            unit + across * down + sample - 1
+                        }
+                    };
+                    let Some(raw) = sample_at(src, index, stored.depth) else {
                         continue;
                     };
                     let channel = match self.planar {
@@ -1385,7 +1581,7 @@ impl TiffScan<'_> {
                     };
                     if let Some((index, _)) = alpha {
                         if channel == index {
-                            let a = self.intensity(raw, channel, raster.unit, false);
+                            let a = self.intensity(raw, channel, stored.bits, raster.unit);
                             raster.put(x, y, out_components - 1, a);
                             continue;
                         }
@@ -1403,23 +1599,10 @@ impl TiffScan<'_> {
                             raster.put(x, y, c, u32::from(v));
                         }
                     } else {
-                        // §23: `a*` and `b*` are two's complement. Flipping the
-                        // top bit is offset binary, the same number line moved
-                        // up by half its length, and it is exact — so the
-                        // channel becomes an unsigned sample like every other.
-                        let raw = if self.photometric == TiffPhotometric::CieLab
-                            && (channel == 1 || channel == 2)
-                        {
-                            raw ^ (1u64 << (depth.clamp(1, 64) - 1))
-                        } else {
-                            raw
+                        let v = match stored.codes {
+                            true => self.code(raw, stored.bits),
+                            false => self.level(raw, channel, stored.bits, raster.unit),
                         };
-                        let v = self.intensity(
-                            raw,
-                            channel,
-                            raster.unit,
-                            self.photometric == TiffPhotometric::WhiteIsZero,
-                        );
                         raster.put(x, y, channel, v);
                     }
                 }
@@ -1427,31 +1610,52 @@ impl TiffScan<'_> {
         }
     }
 
-    /// Maps a raw sample of channel `channel` to an output intensity, and
-    /// inverts it for `WhiteIsZero`.
+    /// What a raw sample of `bits` bits is in the raster, `unit` bytes wide, as
+    /// the photometric has channel `channel`.
+    fn level(&self, raw: u64, channel: usize, bits: u16, unit: usize) -> u32 {
+        match self.photometric {
+            TiffPhotometric::WhiteIsZero => {
+                let max = if unit == 2 { 0xFFFFu32 } else { 0xFFu32 };
+                max - self.intensity(raw, channel, bits, unit)
+            }
+            TiffPhotometric::CieLab => self.lab(raw, channel, bits, unit),
+            _ => self.intensity(raw, channel, bits, unit),
+        }
+    }
+
+    /// A raw sample of `bits` bits as a code of the directory's depth, which is
+    /// what `ReferenceBlackWhite` has codes of.
+    fn code(&self, raw: u64, bits: u16) -> u32 {
+        let top = |bits: u16| (1u64 << bits.clamp(1, 16)) - 1;
+        let (from, to) = (top(bits), top(self.bits_per_sample));
+        match from == to {
+            true => raw as u32,
+            false => ((raw * to + from / 2) / from) as u32,
+        }
+    }
+
+    /// Maps a raw sample of channel `channel` to an output intensity.
     ///
-    /// Unsigned samples up to sixteen bits are scaled as they always were;
-    /// 1, 2 and 4 bits by multiplication, which is exactly the division
-    /// 255/1, 255/3 and 255/15 reduce to — 255, 85 and 17. Everything else —
-    /// signed, floating point, and unsigned at 32 bits — goes through
-    /// [`TiffSampleRange`], the mapping the module note argues for.
-    fn intensity(&self, raw: u64, channel: usize, unit: usize, invert: bool) -> u32 {
+    /// Unsigned samples up to sixteen bits are scaled to nearest, which for 1,
+    /// 2 and 4 bits is the multiplication that the division 255/1, 255/3 and
+    /// 255/15 reduces to — 255, 85 and 17. Everything else — signed, floating
+    /// point, unsigned at 32 bits, and an ink whose `DotRange` is not all of its
+    /// codes — goes through [`TiffSampleRange`], the mapping the module note
+    /// argues for.
+    fn intensity(&self, raw: u64, channel: usize, bits: u16, unit: usize) -> u32 {
         let max = if unit == 2 { 0xFFFFu32 } else { 0xFFu32 };
-        let scaled = match (self.sample_format, self.segment_depth()) {
-            (TiffSampleFormat::Unsigned, bits) if bits <= 16 => {
+        let scaled = match self.sample_format {
+            TiffSampleFormat::Unsigned if bits <= 16 && !self.has_dot_range(channel) => {
                 // At most sixteen bits wide, so the sample fits a `u32`.
                 let raw = raw as u32;
                 match (bits, unit) {
                     (16, 2) | (8, 1) => raw,
-                    (16, 1) => raw >> 8,
-                    (8, 2) => raw * 257,
-                    (4, _) => raw * 17 * if unit == 2 { 257 } else { 1 },
-                    (2, _) => raw * 85 * if unit == 2 { 257 } else { 1 },
-                    // 1 bit.
-                    (_, _) => raw * max,
+                    (16, _) => raw >> 8,
+                    (_, 2) => u32::from(scale_to_16(raw, (1 << bits) - 1)),
+                    (_, _) => u32::from(scale_to_8(raw, (1 << bits) - 1)),
                 }
             }
-            (format, bits) => {
+            format => {
                 let range = self
                     .sample_ranges
                     .get(channel)
@@ -1461,11 +1665,65 @@ impl TiffScan<'_> {
                 map_sample(raw, format, bits, range, max)
             }
         };
-        let scaled = scaled.min(max);
-        if invert {
-            max - scaled
-        } else {
-            scaled
+        scaled.min(max)
+    }
+
+    /// Whether the samples of channel `channel` are amounts of an ink on a scale
+    /// of its own.
+    fn has_dot_range(&self, channel: usize) -> bool {
+        self.photometric == TiffPhotometric::Separated
+            && self.sample_format == TiffSampleFormat::Unsigned
+            && self.sample_ranges.get(channel).is_some_and(|range| {
+                let max = ((1u64 << self.bits_per_sample.clamp(1, 63)) - 1) as f64;
+                *range != TiffSampleRange { min: 0.0, max }
+            })
+    }
+
+    /// Whether every sample of ink is on the scale of its whole depth, zero for
+    /// none: whether `DotRange` says nothing.
+    #[must_use]
+    pub fn inks_have_whole_range(&self) -> bool {
+        !(0..self.colour_channels()).any(|channel| self.has_dot_range(channel))
+    }
+
+    /// A sample of `L*`, `a*` or `b*` (§23) at the output's depth: `L*` over
+    /// 0..100, and `a*` and `b*` in offset binary, 256 units from end to end.
+    fn lab(&self, raw: u64, channel: usize, bits: u16, unit: usize) -> u32 {
+        let depth = 8 * unit as u32;
+        let max = (1u32 << depth) - 1;
+        let bits = u32::from(bits.clamp(1, 64));
+        match (self.sample_format, channel) {
+            (TiffSampleFormat::Float, 0) => {
+                let range = TiffSampleRange {
+                    min: 0.0,
+                    max: 100.0,
+                };
+                map_sample(raw, TiffSampleFormat::Float, bits as u16, range, max)
+            }
+            (TiffSampleFormat::Float, _) => {
+                // The last code is a step short of 128.
+                let step = 256.0 / f64::from(1u32 << depth);
+                let range = TiffSampleRange {
+                    min: -128.0,
+                    max: 128.0 - step,
+                };
+                map_sample(raw, TiffSampleFormat::Float, bits as u16, range, max)
+            }
+            (_, 0) => {
+                let top = (1u128 << bits) - 1;
+                ((u128::from(raw) * u128::from(max) + top / 2) / top) as u32
+            }
+            // Two's complement. Flipping the top bit is offset binary, the same
+            // number line moved up by half its length, and it is exact.
+            (_, _) => {
+                let offset = raw ^ (1u64 << (bits - 1));
+                let level = match bits.checked_sub(depth) {
+                    None => offset << (depth - bits),
+                    Some(0) => offset,
+                    Some(past) => (offset + (1 << (past - 1))) >> past,
+                };
+                level.min(u64::from(max)) as u32
+            }
         }
     }
 }
@@ -1484,7 +1742,9 @@ impl TiffPhotometric {
         })
     }
 
-    /// Colour channels before any `ExtraSamples`.
+    /// Colour channels before any `ExtraSamples`, of an image whose inks are
+    /// CMYK's and whose `L*` has its chroma beside it:
+    /// [`TiffScan::colour_channels`] knows of the others.
     #[must_use]
     pub const fn colour_channels(self) -> u32 {
         match self {
@@ -1523,11 +1783,27 @@ struct Picture {
     /// Interleaved samples from the top row, of a byte each or of two, the most
     /// significant first.
     data: Vec<u8>,
+    /// Bits that a sample has, of the eight or the sixteen it is in.
+    bits: u16,
     /// Samples a row has of each component, by the coded header.
     width: usize,
     components: usize,
     /// Whether the coded data was all there.
     whole: bool,
+}
+
+/// How the samples of a decompressed segment lie.
+struct Stored {
+    row_bytes: usize,
+    /// Samples of a pixel that are together.
+    samples: usize,
+    /// Bits from one sample to the next, and how many of them it has.
+    depth: u16,
+    bits: u16,
+    /// [`TiffScan::subsampling`]'s.
+    subsampling: (usize, usize),
+    /// Whether they are the codes that [`Raster::convert`] is given.
+    codes: bool,
 }
 
 struct Raster {
@@ -1551,6 +1827,47 @@ impl Raster {
             }
         } else if let Some(b) = self.data.get_mut(at) {
             *b = value as u8;
+        }
+    }
+
+    /// Gives the first three components of every pixel `values`.
+    fn fill(&mut self, values: [u32; 3]) {
+        let stride = self.components * self.unit;
+        for pixel in self.data.chunks_exact_mut(stride) {
+            for (c, value) in values.into_iter().enumerate() {
+                write_component(pixel, c, self.unit, value);
+            }
+        }
+    }
+
+    /// Turns the first three components of every pixel, codes of `bits` bits,
+    /// into the red, the green and the blue they are (§21), once §20's
+    /// `FullRangeValue` has taken what is kept above white and below black out
+    /// of them.
+    fn convert(&mut self, ycbcr: TiffYcbcr, bits: u16) {
+        let bits = bits.clamp(1, 16);
+        let top = f64::from((1u32 << bits) - 1);
+        // §20's 127, at eight bits.
+        let chrominance = f64::from((1u32 << (bits - 1)) - 1);
+        let ranges = [top, chrominance, chrominance];
+        let [red, green, blue] = ycbcr.coefficients;
+        let most = if self.unit == 2 { 65_535.0 } else { 255.0 };
+        let stride = self.components * self.unit;
+        for pixel in self.data.chunks_exact_mut(stride) {
+            let mut full = [0.0; 3];
+            for (c, full) in full.iter_mut().enumerate() {
+                let code = f64::from(read_component(pixel, c, self.unit));
+                let TiffSampleRange { min, max } = ycbcr.reference[c];
+                *full = (code - min) * ranges[c] / (max - min);
+            }
+            let [y, cb, cr] = full;
+            let r = cr * (2.0 - 2.0 * red) + y;
+            let b = cb * (2.0 - 2.0 * blue) + y;
+            let g = (y - blue * b - red * r) / green;
+            for (c, value) in [r, g, b].into_iter().enumerate() {
+                let level = (value / top).clamp(0.0, 1.0) * most;
+                write_component(pixel, c, self.unit, (level + 0.5).floor() as u32);
+            }
         }
     }
 
@@ -2114,41 +2431,41 @@ fn build_scan<'a>(
         .ok_or(TiffError::UnsupportedPhotometric(
             photometric_code.min(u32::from(u16::MAX)) as u16,
         ))?;
-    if photometric == TiffPhotometric::YCbCr && compression != TiffCompression::Jpeg {
-        // §21's subsampled YCbCr needs `YCbCrSubSampling` and the
-        // `ReferenceBlackWhite` transform, neither of which is decoded here.
-        // Under compression 7 the JPEG has already done all of it.
-        return Err(TiffError::UnsupportedPhotometric(6));
-    }
-    if photometric == TiffPhotometric::CieLab
-        && !matches!(
-            compression,
-            TiffCompression::None
-                | TiffCompression::Lzw
-                | TiffCompression::Deflate
-                | TiffCompression::PackBits
-        )
-    {
-        // A JPEG or JPEG 2000 coder hands back samples of its own colour
-        // model, and §23's signed `a*` and `b*` are not among them.
+    let of_colours = matches!(
+        photometric,
+        TiffPhotometric::YCbCr | TiffPhotometric::CieLab
+    );
+    let of_bits = matches!(
+        compression,
+        TiffCompression::ModifiedHuffman | TiffCompression::CcittG3 | TiffCompression::CcittG4
+    );
+    if of_colours && of_bits {
+        // §23: "Compression: same as other multi-bit formats". A fax is none.
         return Err(TiffError::UnsupportedCompression(
             compression_code.min(u32::from(u16::MAX)) as u16,
         ));
     }
-    if photometric == TiffPhotometric::Separated {
-        // §16: "InkSet ... 1 = CMYK ... Default is 1". Any other set of inks
-        // is not a device space, and reading it as CMYK draws other colours.
-        let ink_set = first_integer(fields, file, TAG_INK_SET).unwrap_or(1);
-        if ink_set != 1 {
-            return Err(TiffError::UnsupportedInkSet(
-                ink_set.min(u32::from(u16::MAX)) as u16,
-            ));
-        }
-    }
 
     let samples_per_pixel =
         u16::try_from(first_integer(fields, file, TAG_SAMPLES_PER_PIXEL).unwrap_or(1)).unwrap_or(1);
-    let colour_channels = photometric.colour_channels() as usize;
+    let extra_samples: Vec<u16> = fields
+        .iter()
+        .find(|f| f.tag == TAG_EXTRA_SAMPLES)
+        .map(|f| {
+            integers(file, f)
+                .into_iter()
+                .map(|v| u16::try_from(v).unwrap_or(0))
+                .collect()
+        })
+        .unwrap_or_default();
+    let inks = match photometric {
+        TiffPhotometric::Separated => {
+            let colours = usize::from(samples_per_pixel).saturating_sub(extra_samples.len());
+            ink_names(fields, file, usize::from(samples_per_pixel), colours)?
+        }
+        _ => None,
+    };
+    let colour_channels = colour_channels(photometric, inks.as_deref(), samples_per_pixel);
     let samples_per_pixel = if usize::from(samples_per_pixel) < colour_channels {
         // A file that says RGB and one sample cannot mean both. The photometric
         // is the stronger claim — it decides how many arrays `ColorMap` has and
@@ -2184,7 +2501,7 @@ fn build_scan<'a>(
 
     // p.80: 1 unsigned, 2 two's complement, 3 IEEE float, 4 undefined — which
     // "a reader would typically treat ... as if the field were not present".
-    let sample_format = sample_format(fields, file, samples_per_pixel)?;
+    let sample_format = sample_format(fields, file, samples_per_pixel, photometric)?;
     let depth_ok = match sample_format {
         // Technical Note 2: a JPEG frame's precision "shall agree with the TIFF
         // BitsPerSample field", which is T.81 Table B.2's.
@@ -2195,22 +2512,19 @@ fn build_scan<'a>(
         TiffSampleFormat::Signed => matches!(bits_per_sample, 8 | 16 | 32),
         TiffSampleFormat::Float => matches!(bits_per_sample, 16 | 32 | 64),
     };
-    if !depth_ok
-        || (photometric == TiffPhotometric::Palette && bits_per_sample > 16)
-        || (photometric == TiffPhotometric::CieLab && !matches!(bits_per_sample, 8 | 16))
-    {
-        // §23 defines `L*a*b*` at 8 and 16 bits and no other depth.
+    let sixteen_at_most = matches!(
+        photometric,
+        TiffPhotometric::Palette | TiffPhotometric::YCbCr
+    );
+    if !depth_ok || (sixteen_at_most && bits_per_sample > 16) {
         return Err(TiffError::UnsupportedBitDepth(bits_per_sample));
     }
     // A number line other than the unsigned one means nothing to an index, to
-    // a fax coding's black and white, or to a JPEG or JPEG 2000 coder, which
-    // produce unsigned samples whatever the tag says.
+    // the codes that `ReferenceBlackWhite` is of, to a fax coding's black and
+    // white, or to a JPEG or JPEG 2000 coder, which produce unsigned samples
+    // whatever the tag says.
     if sample_format != TiffSampleFormat::Unsigned
-        && (photometric == TiffPhotometric::Palette
-            // §23 fixes `L*a*b*`'s number lines itself: `L*` unsigned and
-            // `a*`, `b*` signed whatever `SampleFormat` says, and one tag for
-            // three channels cannot say both.
-            || photometric == TiffPhotometric::CieLab
+        && (sixteen_at_most
             || !matches!(
                 compression,
                 TiffCompression::None
@@ -2224,13 +2538,22 @@ fn build_scan<'a>(
             _ => 3,
         }));
     }
-    let sample_ranges = sample_ranges(
+    let mut sample_ranges = sample_ranges(
         fields,
         file,
         samples_per_pixel,
         sample_format,
         bits_per_sample,
     );
+    if photometric == TiffPhotometric::Separated && sample_format == TiffSampleFormat::Unsigned {
+        dot_ranges(
+            fields,
+            file,
+            bits_per_sample,
+            colour_channels,
+            &mut sample_ranges,
+        );
+    }
 
     let predictor =
         u16::try_from(first_integer(fields, file, TAG_PREDICTOR).unwrap_or(1)).unwrap_or(u16::MAX);
@@ -2267,17 +2590,31 @@ fn build_scan<'a>(
         w.push(Warning::TiffFillOrderIgnored);
     }
 
+    let coder_made = matches!(
+        compression,
+        TiffCompression::Jpeg | TiffCompression::Jpeg2000
+    );
+    let ycbcr = match photometric {
+        TiffPhotometric::YCbCr => {
+            let sampled = !(coder_made && planar == TiffPlanar::Chunky);
+            Some(ycbcr(fields, file, bits_per_sample, sampled)?)
+        }
+        _ => None,
+    };
+    if let Some(TiffYcbcr { subsampling, .. }) = ycbcr {
+        let units = planar == TiffPlanar::Chunky && subsampling != (1, 1);
+        if units && usize::from(samples_per_pixel) > colour_channels {
+            return Err(TiffError::UnsupportedSubsampling {
+                horizontal: subsampling.0,
+                vertical: subsampling.1,
+            });
+        }
+        if units && predictor != 1 {
+            return Err(TiffError::UnsupportedPredictor(predictor));
+        }
+    }
+
     let color_map = read_color_map(file, fields, photometric, bits_per_sample, &mut w)?;
-    let extra_samples: Vec<u16> = fields
-        .iter()
-        .find(|f| f.tag == TAG_EXTRA_SAMPLES)
-        .map(|f| {
-            integers(file, f)
-                .into_iter()
-                .map(|v| u16::try_from(v).unwrap_or(0))
-                .collect()
-        })
-        .unwrap_or_default();
 
     let orientation = orientation(fields, file);
     let resolution = resolution(fields, file);
@@ -2298,10 +2635,10 @@ fn build_scan<'a>(
 
     // The sample cap is charged on the widest raster the directory can produce
     // — a palette expands one sample into three — and before any of it exists.
-    let widest = if photometric == TiffPhotometric::Palette {
-        4u64
-    } else {
-        u64::from(colour_channels as u32).saturating_add(1)
+    let widest = match photometric {
+        // Nor is `L*` alone handed back alone.
+        TiffPhotometric::Palette | TiffPhotometric::CieLab => 4u64,
+        _ => (colour_channels as u64).saturating_add(1),
     };
     // **And on what the decode reads, which is not the same number.** TIFF 6.0
     // p.31 lets `ExtraSamples` carry channels the photometric does not name;
@@ -2338,6 +2675,8 @@ fn build_scan<'a>(
         samples_per_pixel,
         compression,
         photometric,
+        inks,
+        ycbcr,
         planar,
         predictor,
         fill_order,
@@ -2369,13 +2708,155 @@ fn interchange<'a>(fields: &[Field], file: &Cursor<'a>) -> Option<(&'a [u8], u8)
     jpeg::interchange(file.bytes.get(at as usize..)?, stated)
 }
 
+/// [`TiffScan::colour_channels`], of an image with these inks and so many samples
+/// a pixel.
+fn colour_channels(photometric: TiffPhotometric, inks: Option<&[String]>, samples: u16) -> usize {
+    match (inks, photometric) {
+        (Some(inks), _) => inks.len(),
+        // §23: "3 for L*a*b*, 1 implies L* only".
+        (None, TiffPhotometric::CieLab) if samples < 3 => 1,
+        (None, photometric) => photometric.colour_channels() as usize,
+    }
+}
+
+/// The names of an `InkSet` of 2, as many as there are inks: `NumberOfInks`,
+/// or the names, or the `colours` that the `samples` of a pixel have left when
+/// the extra ones are taken away. `None` for CMYK, §16's default.
+fn ink_names(
+    fields: &[Field],
+    file: &Cursor<'_>,
+    samples: usize,
+    colours: usize,
+) -> Result<Option<Vec<String>>, TiffError> {
+    match first_integer(fields, file, TAG_INK_SET).unwrap_or(1) {
+        1 => return Ok(None),
+        2 => {}
+        other => {
+            return Err(TiffError::UnsupportedInkSet(
+                other.min(u32::from(u16::MAX)) as u16
+            ))
+        }
+    }
+    // "a list of concatenated, NUL-terminated ASCII strings".
+    let list = fields
+        .iter()
+        .find(|f| f.tag == TAG_INK_NAMES)
+        .and_then(|f| file.slice(f.at, usize::try_from(f.count).ok()?))
+        .unwrap_or_default();
+    let list = list.strip_suffix(&[0]).unwrap_or(list);
+    let mut names: Vec<String> = match list {
+        [] => Vec::new(),
+        list => list
+            .split(|&byte| byte == 0)
+            .take(samples)
+            .map(|name| String::from_utf8_lossy(name).trim().to_owned())
+            .collect(),
+    };
+    let stated = first_integer(fields, file, TAG_NUMBER_OF_INKS).filter(|&n| n != 0);
+    let count = match (stated, names.len()) {
+        (Some(count), _) => count as usize,
+        (None, 0) => colours,
+        (None, named) => named,
+    };
+    names.resize(count.clamp(1, samples.max(1)), String::new());
+    Ok(Some(names))
+}
+
+/// `DotRange` (336, §16): the codes of no dot and of a whole one, a pair for
+/// every ink or one for them all, in place of the first `inks` ranges. A pair
+/// that is of no codes, or of none of the depth's, says nothing; and one that
+/// fits a byte where the samples do not is one of eight bits, as a `ColorMap`
+/// that does is.
+fn dot_ranges(
+    fields: &[Field],
+    file: &Cursor<'_>,
+    bits: u16,
+    inks: usize,
+    ranges: &mut [TiffSampleRange],
+) {
+    let most = ((1u64 << bits.clamp(1, 63)) - 1) as f64;
+    let whole = TiffSampleRange {
+        min: 0.0,
+        max: most,
+    };
+    let codes = fields
+        .iter()
+        .find(|f| f.tag == TAG_DOT_RANGE)
+        .map(|f| integers(file, f))
+        .unwrap_or_default();
+    let of_a_byte = bits > 8 && codes.iter().all(|&code| code <= 255);
+    let scale = if of_a_byte { most / 255.0 } else { 1.0 };
+    let pair = |ink: usize| {
+        let at = if codes.len() >= 2 * inks { 2 * ink } else { 0 };
+        let &[none, full] = codes.get(at..at + 2)? else {
+            return None;
+        };
+        let (min, max) = (none as f64 * scale, full as f64 * scale);
+        (min != max && min <= most && max <= most).then_some(TiffSampleRange { min, max })
+    };
+    for (ink, range) in ranges.iter_mut().take(inks).enumerate() {
+        *range = pair(ink).unwrap_or(whole);
+    }
+}
+
+/// §21's three fields and §20's, where each says something that can be, and
+/// what [`TiffYcbcr`] says stands for it otherwise. `sampled` is whether the
+/// samples are the file's to subsample.
+fn ycbcr(
+    fields: &[Field],
+    file: &Cursor<'_>,
+    bits: u16,
+    sampled: bool,
+) -> Result<TiffYcbcr, TiffError> {
+    let read = |tag: u16| {
+        let field = fields.iter().find(|f| f.tag == tag);
+        field.map(|f| numbers(file, f)).unwrap_or_default()
+    };
+    let subsampling = match read(TAG_YCBCR_SUBSAMPLING)[..] {
+        _ if !sampled => (1, 1),
+        [horizontal, vertical, ..] => (horizontal as u16, vertical as u16),
+        _ => (2, 2),
+    };
+    let known = |factor: u16| matches!(factor, 1 | 2 | 4);
+    if !known(subsampling.0) || !known(subsampling.1) {
+        return Err(TiffError::UnsupportedSubsampling {
+            horizontal: subsampling.0,
+            vertical: subsampling.1,
+        });
+    }
+    let mut ycbcr = TiffYcbcr::jfif(bits, subsampling);
+    if let [red, green, blue, ..] = read(TAG_YCBCR_COEFFICIENTS)[..] {
+        if [red, green, blue]
+            .iter()
+            .all(|&part| part > 0.0 && part < 1.0)
+        {
+            ycbcr.coefficients = [red, green, blue];
+        }
+    }
+    let codes = read(TAG_REFERENCE_BLACK_WHITE);
+    for (c, range) in ycbcr.reference.iter_mut().enumerate() {
+        let Some(&[min, max]) = codes.get(2 * c..2 * c + 2) else {
+            break;
+        };
+        // No chrominance is at code zero: there is some on either side of none.
+        let can_be = min.is_finite() && max.is_finite() && max > min && (c == 0 || min > 0.0);
+        if can_be {
+            *range = TiffSampleRange { min, max };
+        }
+    }
+    Ok(ycbcr)
+}
+
 /// `SampleFormat` for the whole image. §19 gives one value per sample and
 /// nothing in the sample path carries two number lines at once, so a file
-/// that states two is refused by the first that differs.
+/// that states two is refused by the first that differs — but for `L*a*b*`,
+/// whose number lines are §23's, `L*`'s unsigned and the others' signed, whether
+/// the field says so, says the one for all, or says the other.
 fn sample_format(
     fields: &[Field],
     file: &Cursor<'_>,
     samples_per_pixel: u16,
+    photometric: TiffPhotometric,
 ) -> Result<TiffSampleFormat, TiffError> {
     let Some(field) = fields.iter().find(|f| f.tag == TAG_SAMPLE_FORMAT) else {
         return Ok(TiffSampleFormat::Unsigned);
@@ -2387,6 +2868,7 @@ fn sample_format(
     {
         let format = match value {
             1 | 4 => TiffSampleFormat::Unsigned,
+            2 if photometric == TiffPhotometric::CieLab => TiffSampleFormat::Unsigned,
             2 => TiffSampleFormat::Signed,
             3 => TiffSampleFormat::Float,
             other => {

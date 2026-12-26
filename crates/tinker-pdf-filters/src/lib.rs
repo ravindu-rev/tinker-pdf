@@ -149,7 +149,7 @@ pub use tiff::{
     tiff_decode, tiff_decode_counted, tiff_fax, tiff_scan, tiff_scan_directory, TiffCcitt,
     TiffColour, TiffCompression, TiffError, TiffFax, TiffFaxError, TiffImage, TiffLayout,
     TiffPhotometric, TiffPlanar, TiffResolution, TiffSampleFormat, TiffSampleRange, TiffScan,
-    MAX_TIFF_SAMPLES,
+    TiffYcbcr, MAX_TIFF_SAMPLES,
 };
 pub use webp::{webp_decode, webp_decode_counted, WebpError, WebpImage, MAX_WEBP_SAMPLES};
 pub use xxhash::xxh64;

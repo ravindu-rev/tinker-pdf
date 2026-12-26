@@ -57,6 +57,7 @@ fn tiff(bytes: &[u8], most: usize) -> (Result<Image, Refused>, u64) {
         TiffError::UnsupportedCompression(_)
         | TiffError::UnsupportedPhotometric(_)
         | TiffError::UnsupportedInkSet(_)
+        | TiffError::UnsupportedSubsampling { .. }
         | TiffError::UnsupportedBitDepth(_)
         | TiffError::UnequalBitDepths
         | TiffError::UnsupportedSampleFormat(_)
@@ -77,6 +78,8 @@ fn tiff(bytes: &[u8], most: usize) -> (Result<Image, Refused>, u64) {
             TiffColour::CmykAlpha => (TextureChannels::Rgba, seen(&samples, 5, ink)),
             TiffColour::Lab => (TextureChannels::Rgb, seen(&samples, 3, lab)),
             TiffColour::LabAlpha => (TextureChannels::Rgba, seen(&samples, 4, lab)),
+            // What inks look like that are not CMYK's, nothing here says.
+            TiffColour::Inks(_) | TiffColour::InksAlpha(_) => return Err(Refused::Undecoded),
         };
         Ok(Image {
             width: image.width,
