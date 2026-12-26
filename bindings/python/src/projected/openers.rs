@@ -42,6 +42,55 @@ pub struct PyLaidHtml {
 
 tinker_pdf_values::holds!(PyLaidHtml, tinker_pdf::LaidHtml);
 
+/// A host that makes the documents of a format.
+#[pyclass(name = "DocumentHandler", module = "tinker_pdf")]
+pub struct PyDocumentHandler {
+    held: Held<std::sync::Arc<dyn tinker_pdf::DocumentHandler>>,
+}
+
+tinker_pdf_values::holds!(
+    PyDocumentHandler,
+    std::sync::Arc<dyn tinker_pdf::DocumentHandler>
+);
+
+/// How many gzip files, one inside the other, this document was taken out of:
+/// none where the bytes it was opened from are the document.
+#[pyfunction]
+#[pyo3(name = "gzip_layers", signature = (this))]
+fn document_gzip_layers(
+    py: Python<'_>,
+    this: &Bound<'_, crate::objects::PyDocument>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "document")?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::Document::gzip_layers(this)),
+        "z",
+        &cx,
+    )
+}
+
+/// Which of `OpenOptions::handlers` made this document, by its place among
+/// them; `None` where a reader of the engine's opened it.
+#[pyfunction]
+#[pyo3(name = "handled_by", signature = (this))]
+fn document_handled_by(
+    py: Python<'_>,
+    this: &Bound<'_, crate::objects::PyDocument>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "document")?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::Document::handled_by(this)),
+        "?z",
+        &cx,
+    )
+}
+
 /// Opens bytes as a **Markdown** document (CommonMark 0.31.2, tier 5's
 /// formats row), laid out as a loose XHTML file is.
 #[pyfunction]
@@ -319,6 +368,23 @@ fn document_builder_from_markdown_with(
         })
         .map_err(|error| crossing::refused(py, error, "#887;", &cx))?,
         "(#18;#889;)",
+        &cx,
+    )
+}
+
+/// One that answers as the function does, which is kept until nothing that was
+/// handed this is left and may be called from any thread until then. What it
+/// throws reaches no caller: it has answered nothing.
+#[pyfunction]
+#[pyo3(name = "of", signature = (document))]
+fn document_handler_of(py: Python<'_>, document: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let document = crossing::kept(document, "document", "(y)", "?y")?;
+    crossing::give(
+        py,
+        std::sync::Arc::new(move |p0: &[u8]| document.ask(|all| vec![Take::take(p0, all)]))
+            as std::sync::Arc<dyn tinker_pdf::DocumentHandler>,
+        "#1364;",
         &cx,
     )
 }
@@ -1237,6 +1303,28 @@ fn open_options_with_fonts(
     )
 }
 
+/// The same options with one more maker of documents, asked after those there
+/// are (`OpenOptions::handlers`).
+#[pyfunction]
+#[pyo3(name = "with_handler", signature = (this, handler))]
+fn open_options_with_handler(
+    py: Python<'_>,
+    this: &Bound<'_, PyAny>,
+    handler: &Bound<'_, crate::projected::openers::PyDocumentHandler>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#899;", "open_options")?;
+    let this: tinker_pdf::OpenOptions = crossing::made(&this, "open_options", &cx)?;
+    let handler = handler.try_borrow()?;
+    let handler = crossing::lent(&*handler, "handler")?.clone();
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::OpenOptions::with_handler(this, handler)),
+        "#899;",
+        &cx,
+    )
+}
+
 /// The same options with metric matching on or off
 /// (`OpenOptions::metric_matching`).
 #[pyfunction]
@@ -1464,6 +1552,19 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyHtmlReport>()?;
     module.add_class::<PyHtmlTree>()?;
     module.add_class::<PyLaidHtml>()?;
+    module.add_class::<PyDocumentHandler>()?;
+    method(
+        module,
+        "Document",
+        "gzip_layers",
+        wrap_pyfunction!(document_gzip_layers, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "Document",
+        "handled_by",
+        wrap_pyfunction!(document_handled_by, module)?.into_any(),
+    )?;
     static_method(
         module,
         "Document",
@@ -1523,6 +1624,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "DocumentBuilder",
         "from_markdown_with",
         wrap_pyfunction!(document_builder_from_markdown_with, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "DocumentHandler",
+        "of",
+        wrap_pyfunction!(document_handler_of, module)?.into_any(),
     )?;
     method(
         module,
@@ -1785,6 +1892,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     method(
         module,
         "OpenOptions",
+        "with_handler",
+        wrap_pyfunction!(open_options_with_handler, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OpenOptions",
         "with_metric_matching",
         wrap_pyfunction!(open_options_with_metric_matching, module)?.into_any(),
     )?;
@@ -1856,6 +1969,25 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     add(
         module,
+        "",
+        "MAX_GUNZIPPED_BYTES",
+        crossing::give(
+            module.py(),
+            tinker_pdf::MAX_GUNZIPPED_BYTES,
+            "z",
+            &Cx::new(),
+        )?
+        .into_bound(module.py()),
+    )?;
+    add(
+        module,
+        "",
+        "MAX_GZIP_NESTING",
+        crossing::give(module.py(), tinker_pdf::MAX_GZIP_NESTING, "z", &Cx::new())?
+            .into_bound(module.py()),
+    )?;
+    add(
+        module,
         "fb2",
         "FB2_NAMESPACE",
         crossing::give(module.py(), tinker_pdf::fb2::FB2_NAMESPACE, "t", &Cx::new())?
@@ -1887,6 +2019,18 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         crossing::give(
             module.py(),
             tinker_pdf::markdown::MAX_MARKDOWN_REFERENCE_BYTES,
+            "z",
+            &Cx::new(),
+        )?
+        .into_bound(module.py()),
+    )?;
+    add(
+        module,
+        "standalone",
+        "MAX_PROLOG_BYTES",
+        crossing::give(
+            module.py(),
+            tinker_pdf::standalone::MAX_PROLOG_BYTES,
             "z",
             &Cx::new(),
         )?

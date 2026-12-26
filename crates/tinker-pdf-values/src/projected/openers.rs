@@ -208,6 +208,7 @@ impl Take for tinker_pdf::OpenOptions {
                 Take::take(self.resources, cx),
                 Take::take(self.address, cx),
                 Take::take(self.refuse_repair, cx),
+                Take::take(self.handlers, cx),
             ],
         }
     }
@@ -216,7 +217,7 @@ impl Take for tinker_pdf::OpenOptions {
 impl<'a> Make<'a> for tinker_pdf::OpenOptions {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 899, "a OpenOptions")?;
-        over(fields, 8)?;
+        over(fields, 9)?;
         let mut own = <tinker_pdf::OpenOptions>::default();
         set(fields, 0, "page", cx, &mut own.page)?;
         set(fields, 1, "font_size", cx, &mut own.font_size)?;
@@ -226,6 +227,7 @@ impl<'a> Make<'a> for tinker_pdf::OpenOptions {
         set(fields, 5, "resources", cx, &mut own.resources)?;
         set(fields, 6, "address", cx, &mut own.address)?;
         set(fields, 7, "refuse_repair", cx, &mut own.refuse_repair)?;
+        set(fields, 8, "handlers", cx, &mut own.handlers)?;
         Ok(own)
     }
 }
@@ -343,5 +345,159 @@ impl<'a> Make<'a> for tinker_pdf::standalone::DataUrls<tinker_pdf::HostResources
         Ok(tinker_pdf::standalone::DataUrls(field(
             fields, 0, "value", cx, None,
         )?))
+    }
+}
+
+impl Take for std::sync::Arc<dyn tinker_pdf::DocumentHandler> {
+    fn take(self, _: &Cx) -> Node {
+        Node::Object(Object::cloneable(1364, self))
+    }
+}
+
+impl<'a> Make<'a> for std::sync::Arc<dyn tinker_pdf::DocumentHandler> {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        object(node, 1364, "a DocumentHandler")
+    }
+}
+
+impl Take for tinker_pdf::GzipError {
+    fn take(self, cx: &Cx) -> Node {
+        let (arm, fields) = match self {
+            tinker_pdf::GzipError::NotGzip => (0, vec![]),
+            tinker_pdf::GzipError::Method(a0) => (1, vec![Take::take(a0, cx)]),
+            tinker_pdf::GzipError::ReservedFlags(a0) => (2, vec![Take::take(a0, cx)]),
+            tinker_pdf::GzipError::TruncatedHeader => (3, vec![]),
+            tinker_pdf::GzipError::HeaderCrc {
+                stated: a0,
+                computed: a1,
+            } => (4, vec![Take::take(a0, cx), Take::take(a1, cx)]),
+            tinker_pdf::GzipError::CorruptData => (5, vec![]),
+            tinker_pdf::GzipError::TruncatedData => (6, vec![]),
+            tinker_pdf::GzipError::TruncatedTrailer => (7, vec![]),
+            tinker_pdf::GzipError::Crc {
+                stated: a0,
+                computed: a1,
+            } => (8, vec![Take::take(a0, cx), Take::take(a1, cx)]),
+            tinker_pdf::GzipError::Size {
+                stated: a0,
+                computed: a1,
+            } => (9, vec![Take::take(a0, cx), Take::take(a1, cx)]),
+            tinker_pdf::GzipError::ExceedsOutputLimit { limit: a0 } => {
+                (10, vec![Take::take(a0, cx)])
+            }
+            tinker_pdf::GzipError::TrailingBytes { at: a0 } => (11, vec![Take::take(a0, cx)]),
+        };
+        Node::Record {
+            of: 1365,
+            arm,
+            fields,
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::GzipError {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (arm, fields) = record(node, 1365, "a GzipError")?;
+        Ok(match arm {
+            0 => {
+                over(fields, 0)?;
+                tinker_pdf::GzipError::NotGzip
+            }
+            1 => {
+                over(fields, 1)?;
+                tinker_pdf::GzipError::Method(field(fields, 0, "value", cx, None)?)
+            }
+            2 => {
+                over(fields, 1)?;
+                tinker_pdf::GzipError::ReservedFlags(field(fields, 0, "value", cx, None)?)
+            }
+            3 => {
+                over(fields, 0)?;
+                tinker_pdf::GzipError::TruncatedHeader
+            }
+            4 => {
+                over(fields, 2)?;
+                tinker_pdf::GzipError::HeaderCrc {
+                    stated: field(fields, 0, "stated", cx, None)?,
+                    computed: field(fields, 1, "computed", cx, None)?,
+                }
+            }
+            5 => {
+                over(fields, 0)?;
+                tinker_pdf::GzipError::CorruptData
+            }
+            6 => {
+                over(fields, 0)?;
+                tinker_pdf::GzipError::TruncatedData
+            }
+            7 => {
+                over(fields, 0)?;
+                tinker_pdf::GzipError::TruncatedTrailer
+            }
+            8 => {
+                over(fields, 2)?;
+                tinker_pdf::GzipError::Crc {
+                    stated: field(fields, 0, "stated", cx, None)?,
+                    computed: field(fields, 1, "computed", cx, None)?,
+                }
+            }
+            9 => {
+                over(fields, 2)?;
+                tinker_pdf::GzipError::Size {
+                    stated: field(fields, 0, "stated", cx, None)?,
+                    computed: field(fields, 1, "computed", cx, None)?,
+                }
+            }
+            10 => {
+                over(fields, 1)?;
+                tinker_pdf::GzipError::ExceedsOutputLimit {
+                    limit: field(fields, 0, "limit", cx, None)?,
+                }
+            }
+            11 => {
+                over(fields, 1)?;
+                tinker_pdf::GzipError::TrailingBytes {
+                    at: field(fields, 0, "at", cx, None)?,
+                }
+            }
+            other => return Err(no_arm(other, "a GzipError")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::GzipRefusal {
+    fn take(self, cx: &Cx) -> Node {
+        let (arm, fields) = match self {
+            tinker_pdf::GzipRefusal::Unreadable(a0) => (0, vec![Take::take(a0, cx)]),
+            tinker_pdf::GzipRefusal::TooDeep => (1, vec![]),
+            tinker_pdf::GzipRefusal::TooLarge => (2, vec![]),
+            _ => return Node::Nothing,
+        };
+        Node::Record {
+            of: 1366,
+            arm,
+            fields,
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::GzipRefusal {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (arm, fields) = record(node, 1366, "a GzipRefusal")?;
+        Ok(match arm {
+            0 => {
+                over(fields, 1)?;
+                tinker_pdf::GzipRefusal::Unreadable(field(fields, 0, "value", cx, None)?)
+            }
+            1 => {
+                over(fields, 0)?;
+                tinker_pdf::GzipRefusal::TooDeep
+            }
+            2 => {
+                over(fields, 0)?;
+                tinker_pdf::GzipRefusal::TooLarge
+            }
+            other => return Err(no_arm(other, "a GzipRefusal")),
+        })
     }
 }

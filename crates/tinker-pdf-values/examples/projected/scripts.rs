@@ -4772,6 +4772,7 @@ fn sources_script(out: &mut Shown) {
                 ],
             )],
         ),
+        record(80, 5, vec![record(1366, 2, vec![])]),
     ])) {
         out.show(the_one);
     }
@@ -19088,13 +19089,16 @@ fn page_assembly_script(out: &mut Shown) {
                             Node::Bool(true),
                             Node::Bool(false),
                             record(154, 0, vec![]),
+                            Node::Bool(false),
+                            Node::Bool(true),
+                            Node::Bool(false),
                         ],
                     ),
                     record(838, 0, vec![]),
                     record(832, 1, vec![]),
                     Node::Arm { of: 489, arm: 1 },
                     Node::Arm { of: 847, arm: 1 },
-                    Node::Bool(false),
+                    Node::Bool(true),
                     Node::Arm { of: 846, arm: 1 },
                     record(
                         493,
@@ -19115,9 +19119,9 @@ fn page_assembly_script(out: &mut Shown) {
                         )],
                     ),
                     record(488, 0, vec![]),
-                    Node::Bool(true),
                     Node::Bool(false),
-                    record(154, 1, vec![Node::Uint(64)]),
+                    Node::Bool(true),
+                    record(154, 1, vec![Node::Uint(67)]),
                 ],
             ),
             cx,
@@ -32249,6 +32253,80 @@ fn save_options_script(out: &mut Shown) {
         }));
     }
     out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::WriteOptions::normalised(), cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::FileIdentifier::STATIC, cx))
+    }));
+    let the_source = &answer(|cx| {
+        Ok(Take::take(
+            open(&Node::Bytes(file("testdata/simple-text.pdf"))),
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let on_of = answer(|cx| Ok(Take::take(edit(the_source), cx)));
+        let a0_of = answer(|cx| Ok(Take::take(tinker_pdf::WriteOptions::normalised(), cx)));
+        let a1_of = answer(|cx| {
+            Ok(Take::take(
+                Share::<195, _>(std::sync::Arc::new(tinker_pdf::Work::new())),
+                cx,
+            ))
+        });
+        let on = hold::<tinker_pdf::DocumentEditor>(&on_of);
+        let a0: tinker_pdf::WriteOptions = moved(a0_of, cx);
+        let a1 = there(&a1_of).map(cloned::<std::sync::Arc<tinker_pdf::Work>>);
+        Ok(Take::take(
+            tinker_pdf::DocumentEditor::save_counted(&on, &a0, a1.as_deref()),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on_of = answer(|cx| Ok(Take::take(edit(the_source), cx)));
+        let a1_of = answer(|cx| {
+            Ok(Take::take(
+                Share::<195, _>(std::sync::Arc::new(tinker_pdf::Work::new())),
+                cx,
+            ))
+        });
+        let on = hold::<tinker_pdf::DocumentEditor>(&on_of);
+        let a0: tinker_pdf::WriteOptions = moved(
+            defaulted::<tinker_pdf::WriteOptions>(vec![
+                (12, Node::Arm { of: 123, arm: 3 }),
+                (17, Node::Bool(true)),
+                (19, Node::Bool(false)),
+            ]),
+            cx,
+        );
+        let a1 = there(&a1_of).map(cloned::<std::sync::Arc<tinker_pdf::Work>>);
+        Ok(Take::take(
+            tinker_pdf::DocumentEditor::save_counted(&on, &a0, a1.as_deref()),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on_of = answer(|cx| Ok(Take::take(edit(the_source), cx)));
+        let a1_of = answer(|cx| {
+            Ok(Take::take(
+                Share::<195, _>(std::sync::Arc::new(tinker_pdf::Work::new())),
+                cx,
+            ))
+        });
+        let on = hold::<tinker_pdf::DocumentEditor>(&on_of);
+        let a0: tinker_pdf::WriteOptions = moved(
+            defaulted::<tinker_pdf::WriteOptions>(vec![
+                (9, Node::Arm { of: 151, arm: 3 }),
+                (18, Node::Bool(true)),
+            ]),
+            cx,
+        );
+        let a1 = there(&a1_of).map(cloned::<std::sync::Arc<tinker_pdf::Work>>);
+        Ok(Take::take(
+            tinker_pdf::DocumentEditor::save_counted(&on, &a0, a1.as_deref()),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
         let on = cloned::<tinker_pdf::Appended>(the_appended);
         Ok(Take::take(on.document.clone(), cx))
     }));
@@ -32998,6 +33076,108 @@ fn openers_script(out: &mut Shown) {
         let on = cloned::<tinker_pdf::Document>(&on_of);
         Ok(Take::take(tinker_pdf::Document::pages(&on), cx))
     }));
+    let the_cards = &answer(|cx| {
+        let a0 = told(Node::Bytes(file("testdata/simple-text.pdf")));
+        Ok(Take::take(
+            std::sync::Arc::new(move |p0: &[u8]| a0.ask(|all| vec![Take::take(p0, all)]))
+                as std::sync::Arc<dyn tinker_pdf::DocumentHandler>,
+            cx,
+        ))
+    });
+    let the_handled = &answer(|cx| {
+        let a1_of = answer(|cx| {
+            let on: tinker_pdf::OpenOptions =
+                moved(defaulted::<tinker_pdf::OpenOptions>(vec![]), cx);
+            let a0 = cloned::<std::sync::Arc<dyn tinker_pdf::DocumentHandler>>(the_cards);
+            Ok(Take::take(
+                tinker_pdf::OpenOptions::with_handler(on, a0),
+                cx,
+            ))
+        });
+        let a0: std::sync::Arc<[u8]> = moved(Node::Bytes(vec![67, 65, 82, 68, 83, 10, 49, 10]), cx);
+        let a1: tinker_pdf::OpenOptions = moved(a1_of, cx);
+        Ok(Take::take(
+            tinker_pdf::Document::open_with(a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::Document>(the_handled);
+        Ok(Take::take(tinker_pdf::Document::pages(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::Document>(the_handled);
+        Ok(Take::take(tinker_pdf::Document::handled_by(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::Document>(the_handled);
+        Ok(Take::take(tinker_pdf::Document::gzip_layers(&on), cx))
+    }));
+    let the_silent = &changed(
+        defaulted::<tinker_pdf::OpenOptions>(vec![]),
+        vec![(
+            8,
+            Node::List(vec![
+                answer(|cx| {
+                    let a0 = told(Node::Nothing);
+                    Ok(Take::take(
+                        std::sync::Arc::new(move |p0: &[u8]| {
+                            a0.ask(|all| vec![Take::take(p0, all)])
+                        })
+                            as std::sync::Arc<dyn tinker_pdf::DocumentHandler>,
+                        cx,
+                    ))
+                }),
+                copy(the_cards),
+            ]),
+        )],
+    );
+    out.show(&answer(|cx| {
+        let on_of = answer(|cx| {
+            let a0: std::sync::Arc<[u8]> =
+                moved(Node::Bytes(vec![67, 65, 82, 68, 83, 10, 50, 10]), cx);
+            let a1: tinker_pdf::OpenOptions = made(the_silent, cx);
+            Ok(Take::take(
+                tinker_pdf::Document::open_with(a0, &a1).map_err(|error| refused(error, cx))?,
+                cx,
+            ))
+        });
+        let on = cloned::<tinker_pdf::Document>(&on_of);
+        Ok(Take::take(tinker_pdf::Document::handled_by(&on), cx))
+    }));
+    out.fails(|cx| {
+        let a1_of = answer(|cx| {
+            let a0_of = answer(|cx| {
+                let a0 = told(Node::Bytes(vec![110, 111, 32, 112, 100, 102]));
+                Ok(Take::take(
+                    std::sync::Arc::new(move |p0: &[u8]| a0.ask(|all| vec![Take::take(p0, all)]))
+                        as std::sync::Arc<dyn tinker_pdf::DocumentHandler>,
+                    cx,
+                ))
+            });
+            let on: tinker_pdf::OpenOptions =
+                moved(defaulted::<tinker_pdf::OpenOptions>(vec![]), cx);
+            let a0 = cloned::<std::sync::Arc<dyn tinker_pdf::DocumentHandler>>(&a0_of);
+            Ok(Take::take(
+                tinker_pdf::OpenOptions::with_handler(on, a0),
+                cx,
+            ))
+        });
+        let a0: std::sync::Arc<[u8]> = moved(Node::Bytes(vec![67, 65, 82, 68, 83, 10, 51, 10]), cx);
+        let a1: tinker_pdf::OpenOptions = moved(a1_of, cx);
+        Ok(Take::take(
+            tinker_pdf::Document::open_with(a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.fails(|cx| {
+        let a0: std::sync::Arc<[u8]> = moved(Node::Bytes(vec![31, 139, 8]), cx);
+        let a1: tinker_pdf::OpenOptions = moved(defaulted::<tinker_pdf::OpenOptions>(vec![]), cx);
+        Ok(Take::take(
+            tinker_pdf::Document::open_with(a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
     out.show(&answer(|cx| {
         let on = cloned::<tinker_pdf::LaidHtml>(the_laid);
         Ok(Take::take(tinker_pdf::LaidHtml::report(&on).clone(), cx))
@@ -33035,27 +33215,29 @@ fn openers_script(out: &mut Shown) {
                 Node::Nothing,
                 Node::Text("t12\u{e9}".to_owned()),
                 Node::Bool(true),
+                Node::List(vec![copy(the_cards), copy(the_cards)]),
             ],
         ),
         record(
             899,
             0,
             vec![
-                Node::List(vec![Node::Real(14.75), Node::Real(15.75)]),
-                Node::Real(16.75),
+                Node::List(vec![Node::Real(17.75), Node::Real(18.75)]),
+                Node::Real(19.75),
                 Node::Nothing,
-                Node::Bool(true),
+                Node::Bool(false),
                 Node::Nothing,
                 Node::Nothing,
                 Node::Nothing,
-                Node::Bool(true),
+                Node::Bool(false),
+                Node::List(vec![copy(the_cards), copy(the_cards)]),
             ],
         ),
     ])) {
         out.show(the_one);
         out.show(&answer(|cx| {
             let on: tinker_pdf::OpenOptions = made(the_one, cx);
-            let a0: tinker_pdf::CacheLimits = moved(record(105, 0, vec![Node::Uint(25)]), cx);
+            let a0: tinker_pdf::CacheLimits = moved(record(105, 0, vec![Node::Uint(31)]), cx);
             Ok(Take::take(
                 tinker_pdf::OpenOptions::with_cache_limits(on, a0),
                 cx,
@@ -33072,6 +33254,12 @@ fn openers_script(out: &mut Shown) {
         Ok(Take::take(tinker_pdf::HtmlTree::new(), cx))
     }));
     out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::MAX_GUNZIPPED_BYTES, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::MAX_GZIP_NESTING, cx))
+    }));
+    out.show(&answer(|cx| {
         Ok(Take::take(tinker_pdf::fb2::FB2_NAMESPACE, cx))
     }));
     out.show(&answer(|cx| {
@@ -33085,6 +33273,9 @@ fn openers_script(out: &mut Shown) {
             tinker_pdf::markdown::MAX_MARKDOWN_REFERENCE_BYTES,
             cx,
         ))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::standalone::MAX_PROLOG_BYTES, cx))
     }));
     out.show(&answer(|cx| {
         Ok(Take::take(tinker_pdf::standalone::SNIFF_WINDOW, cx))
@@ -40530,6 +40721,9 @@ fn finishing_script(out: &mut Shown) {
                     Node::Bool(false),
                     Node::Bool(true),
                     record(154, 1, vec![Node::Uint(25)]),
+                    Node::Bool(false),
+                    Node::Bool(true),
+                    Node::Bool(false),
                 ],
             ),
             cx,

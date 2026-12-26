@@ -83,6 +83,7 @@ impl Take for tinker_pdf::OpenError {
             tinker_pdf::OpenError::UnsupportedArchive(a0) => (2, vec![Take::take(a0, cx)]),
             tinker_pdf::OpenError::SourceUnavailable(a0) => (3, vec![Take::take(a0, cx)]),
             tinker_pdf::OpenError::NeedsRepair(a0) => (4, vec![Take::take(a0, cx)]),
+            tinker_pdf::OpenError::Gzip(a0) => (5, vec![Take::take(a0, cx)]),
             _ => return Node::Nothing,
         };
         Node::Record {
@@ -116,6 +117,10 @@ impl<'a> Make<'a> for tinker_pdf::OpenError {
             4 => {
                 over(fields, 1)?;
                 tinker_pdf::OpenError::NeedsRepair(field(fields, 0, "value", cx, None)?)
+            }
+            5 => {
+                over(fields, 1)?;
+                tinker_pdf::OpenError::Gzip(field(fields, 0, "value", cx, None)?)
             }
             other => return Err(no_arm(other, "a OpenError")),
         })

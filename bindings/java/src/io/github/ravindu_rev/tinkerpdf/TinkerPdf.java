@@ -1171,6 +1171,8 @@ public final class TinkerPdf {
         EXTEND_ERROR_UNREADABLE,
         /** <code>subset::ExtendError::Refused</code>: <code>tinker_pdf_font::extend_subset</code> refused, by name: most often the face is not the one the subset was cut from. */
         EXTEND_ERROR_REFUSED,
+        /** <code>OpenError::Gzip</code>: The bytes are a gzip file (RFC 1952) that does not read, or that wraps more than one open takes out of it. What a whole one wraps is opened as any other bytes are, and refused by that one's error. */
+        OPEN_ERROR_GZIP,
         // </projected statuses>
     }
 

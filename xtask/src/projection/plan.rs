@@ -1999,13 +1999,17 @@ impl Planner<'_> {
         })
     }
 
-    /// The one method of a trait as a function of the host's: its name, what
-    /// it is, the type its answer is made as, and the parameters of the closure
-    /// that asks it.
+    /// The one method a trait asks of a type as a function of the host's: its
+    /// name, what it is, the type its answer is made as, and the parameters of
+    /// the closure that asks it. What the trait answers itself is asked of no
+    /// host.
     fn method(&self, path: &str) -> Result<(String, Is, String, String), String> {
-        let Some([own]) = self.surface.asked.get(path).map(Vec::as_slice) else {
+        let asked = self.surface.asked.get(path).into_iter().flatten();
+        let mut own = asked.filter(|call| !self.surface.provided.contains(&call.path));
+        let (Some(own), None) = (own.next(), own.next()) else {
             return Err(
-                "a trait of one method is a function, and it has another number".to_string(),
+                "a trait that asks for one method is a function, and it asks for another number"
+                    .to_string(),
             );
         };
         if own.args.iter().any(|(_, ty)| names(ty, &self.naming)) {

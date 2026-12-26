@@ -54,6 +54,9 @@ final class NativeSaveOptions {
     static final Native.Function tpdf_editor_set_viewer_preferences =
             Native.lazy("tpdf_editor_set_viewer_preferences", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_file_identifier_static =
+            Native.lazy("tpdf_file_identifier_static", Native.INT, Native.ADDRESS);
+
     static final Native.Function tpdf_save_refusal_withheld =
             Native.lazy("tpdf_save_refusal_withheld", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
@@ -68,6 +71,9 @@ final class NativeSaveOptions {
 
     static final Native.Function tpdf_viewer_preferences_is_writable =
             Native.lazy("tpdf_viewer_preferences_is_writable", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_write_options_value_normalised =
+            Native.lazy("tpdf_write_options_value_normalised", Native.INT, Native.ADDRESS);
 
     static final Native.Function tpdf_content_outcome_report =
             Native.lazy("tpdf_content_outcome_report", Native.INT, Native.ADDRESS, Native.ADDRESS);

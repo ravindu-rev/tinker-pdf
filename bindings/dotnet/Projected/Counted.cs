@@ -101,12 +101,15 @@ public enum FileIdentifier
     Kept = 1,
     /// <summary>Both are made, and are the same, as those of a file first written are.</summary>
     Regenerated = 2,
+    /// <summary>Both are <c>FileIdentifier::STATIC</c>, whatever the file says.</summary>
+    Static = 3,
 }
 
 /// <summary>
 /// How a save lays out the text of its objects
 /// (<c>WriteOptions::syntax</c>). Each way reads back
-/// as the same objects, and a string is spelled as it came in all of them.
+/// as the same objects, and a string is spelled as it came in all of them, in
+/// hexadecimal digits or between parentheses.
 /// </summary>
 public enum ObjectSyntax
 {
@@ -126,6 +129,13 @@ public enum ObjectSyntax
     /// one without the zero before its point (7.3.3).
     /// </summary>
     Compact = 2,
+    /// <summary>
+    /// For tools that read a file line by line, and for people who edit one: an
+    /// object on one line from its number to its <c>endobj</c>, whatever is in it, with
+    /// a space before each entry of a dictionary. A stream has two, its data between
+    /// them: the first ends in <c>stream</c>, and the second is <c>endstream endobj</c>.
+    /// </summary>
+    Line = 3,
 }
 
 /// <summary>What one operation counted: the value a door hands back when asked.</summary>
@@ -352,12 +362,15 @@ public sealed partial class Work : IDisposable
 /// <param name="Syntax">How the text of each object the save writes is laid out, a stream's dictionary and a trailer among them. <c>ObjectSyntax::Plain</c> by default.</param>
 /// <param name="Armour">Write the file as ASCII text: a stream that is not text as the hexadecimal digits of its bytes, behind <c>/ASCIIHexDecode</c> (7.4.2) ahead of the filters it has, and a string that is not text in digits too.</param>
 /// <param name="VerbatimMetadata">Write the document's metadata as it came: every metadata stream, the catalog's and those of its other objects (14.3.2), with the filters and the bytes it has, and the information dictionary (14.3.3) in the text the document spells it with, as the dictionaries of those streams are.</param>
-/// <param name="Identifier">What becomes of the file's identifier (14.4). By default <c>FileIdentifier::Revised</c>.</param>
+/// <param name="Identifier">What becomes of the file's identifier (14.4). By default <c>FileIdentifier::Revised</c>, whose strings are kept or made of what the file says, and of nothing else: one document saved twice by the same options is one file, whenever and wherever it is saved.</param>
 /// <param name="Encryption">Encrypt on save. Requires an entropy source at the call site.</param>
 /// <param name="GarbageCollect">Drop objects nothing reaches from the trailer, on a rewrite.</param>
 /// <param name="DeduplicateStreams">Merge identical streams into one object, on a rewrite.</param>
 /// <param name="Parallelism">The threads the writer may spend compressing. <c>Parallelism::Serial</c> by default.</param>
-public sealed partial record WriteOptionsValue(WriteMode Mode, bool Linearize, (byte, byte) Version, bool ObjectStreams, bool Compress, StreamCoding Coding, DeflateLevel Effort, bool UndoFilters, StreamRoles Roles, ObjectSyntax Syntax, bool Armour, bool VerbatimMetadata, FileIdentifier Identifier, EncryptionValue? Encryption, bool GarbageCollect, bool DeduplicateStreams, Parallelism Parallelism) : IValue
+/// <param name="KeepObjectStreams">Keep each object in the object stream that it came in (7.5.7), on a rewrite of a document that was read from a file.</param>
+/// <param name="OriginalNumbers">Say after each object, in a comment (7.2.4), what it was in the file that the document was read from: <c>endobj % was 12 3</c>, its number there and its generation. Off by default.</param>
+/// <param name="NewlineBeforeEndstream">End the line that the data of a stream ends on before <c>endstream</c>, in every stream the save writes, its containers and its cross-reference stream among them. On by default, as 7.3.8.1 has it that there should be an end of line there and ISO 19005 that there has to be.</param>
+public sealed partial record WriteOptionsValue(WriteMode Mode, bool Linearize, (byte, byte) Version, bool ObjectStreams, bool Compress, StreamCoding Coding, DeflateLevel Effort, bool UndoFilters, StreamRoles Roles, ObjectSyntax Syntax, bool Armour, bool VerbatimMetadata, FileIdentifier Identifier, EncryptionValue? Encryption, bool GarbageCollect, bool DeduplicateStreams, Parallelism Parallelism, bool KeepObjectStreams, bool OriginalNumbers, bool NewlineBeforeEndstream) : IValue
 {
     /// <summary>The facade's default, to set the fields of.</summary>
     public static WriteOptionsValue Default
@@ -698,11 +711,11 @@ internal static partial class Codec
     }
 
     internal static WriteOptionsValue ReadWriteOptions(BlockReader r)
-        => r.Done(r.Record(197) - 17, new WriteOptionsValue((WriteMode)r.Arm(196), r.Bool(), r.Parts(2, r => (checked((byte)r.Uint()), checked((byte)r.Uint()))), r.Bool(), r.Bool(), Codec.ReadStreamCoding(r), (DeflateLevel)r.Arm(118), r.Bool(), Codec.ReadStreamRoles(r), (ObjectSyntax)r.Arm(151), r.Bool(), r.Bool(), (FileIdentifier)r.Arm(123), r.Option(Codec.ReadEncryption), r.Bool(), r.Bool(), Codec.ReadParallelism(r)));
+        => r.Done(r.Record(197) - 20, new WriteOptionsValue((WriteMode)r.Arm(196), r.Bool(), r.Parts(2, r => (checked((byte)r.Uint()), checked((byte)r.Uint()))), r.Bool(), r.Bool(), Codec.ReadStreamCoding(r), (DeflateLevel)r.Arm(118), r.Bool(), Codec.ReadStreamRoles(r), (ObjectSyntax)r.Arm(151), r.Bool(), r.Bool(), (FileIdentifier)r.Arm(123), r.Option(Codec.ReadEncryption), r.Bool(), r.Bool(), Codec.ReadParallelism(r), r.Bool(), r.Bool(), r.Bool()));
 
     internal static void Write(BlockWriter w, WriteOptionsValue v)
     {
-        w.Record(197, 0, 17);
+        w.Record(197, 0, 20);
         w.Arm(196, (int)v.Mode);
         w.Bool(v.Linearize);
         w.Parts(2); w.Uint(v.Version.Item1); w.Uint(v.Version.Item2);
@@ -720,6 +733,9 @@ internal static partial class Codec
         w.Bool(v.GarbageCollect);
         w.Bool(v.DeduplicateStreams);
         Codec.Write(w, v.Parallelism);
+        w.Bool(v.KeepObjectStreams);
+        w.Bool(v.OriginalNumbers);
+        w.Bool(v.NewlineBeforeEndstream);
     }
 }
 

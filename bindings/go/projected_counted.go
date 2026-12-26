@@ -97,11 +97,14 @@ const (
 	FileIdentifierKept FileIdentifier = 1
 	// FileIdentifierRegenerated: Both are made, and are the same, as those of a file first written are.
 	FileIdentifierRegenerated FileIdentifier = 2
+	// FileIdentifierStatic: Both are `FileIdentifier::STATIC`, whatever the file says.
+	FileIdentifierStatic FileIdentifier = 3
 )
 
 // ObjectSyntax: How a save lays out the text of its objects
 // (`WriteOptions::syntax`). Each way reads back
-// as the same objects, and a string is spelled as it came in all of them.
+// as the same objects, and a string is spelled as it came in all of them, in
+// hexadecimal digits or between parentheses.
 type ObjectSyntax int
 
 // The arms of ObjectSyntax.
@@ -116,6 +119,11 @@ const (
 	// ObjectSyntaxCompact: In as few bytes as tell each token from the next (7.2.3), a real below
 	// one without the zero before its point (7.3.3).
 	ObjectSyntaxCompact ObjectSyntax = 2
+	// ObjectSyntaxLine: For tools that read a file line by line, and for people who edit one: an
+	// object on one line from its number to its `endobj`, whatever is in it, with
+	// a space before each entry of a dictionary. A stream has two, its data between
+	// them: the first ends in `stream`, and the second is `endstream endobj`.
+	ObjectSyntaxLine ObjectSyntax = 3
 )
 
 // Stats: What one operation counted: the value a door hands back when asked.
@@ -756,7 +764,9 @@ type WriteOptionsValue struct {
 	// the document spells it with, as the dictionaries of those streams are.
 	VerbatimMetadata bool
 	// Identifier: What becomes of the file's identifier (14.4). By default
-	// `FileIdentifier::Revised`.
+	// `FileIdentifier::Revised`, whose strings are kept or made of what the file
+	// says, and of nothing else: one document saved twice by the same options is one
+	// file, whenever and wherever it is saved.
 	Identifier FileIdentifier
 	// Encryption: Encrypt on save. Requires an entropy source at the call site.
 	Encryption *EncryptionValue
@@ -767,10 +777,22 @@ type WriteOptionsValue struct {
 	// Parallelism: The threads the writer may spend compressing. `Parallelism::Serial`
 	// by default.
 	Parallelism Parallelism
+	// KeepObjectStreams: Keep each object in the object stream that it came in (7.5.7), on a rewrite of
+	// a document that was read from a file.
+	KeepObjectStreams bool
+	// OriginalNumbers: Say after each object, in a comment (7.2.4), what it was in the file that the
+	// document was read from: `endobj % was 12 3`, its number there and its
+	// generation. Off by default.
+	OriginalNumbers bool
+	// NewlineBeforeEndstream: End the line that the data of a stream ends on before `endstream`, in every
+	// stream the save writes, its containers and its cross-reference stream among
+	// them. On by default, as 7.3.8.1 has it that there should be an end of line
+	// there and ISO 19005 that there has to be.
+	NewlineBeforeEndstream bool
 }
 
 func (v WriteOptionsValue) write(w *blockWriter) {
-	w.record(197, 0, 17)
+	w.record(197, 0, 20)
 	w.arm(196, int(v.Mode))
 	w.bool(v.Linearize)
 	w.parts(2)
@@ -790,11 +812,14 @@ func (v WriteOptionsValue) write(w *blockWriter) {
 	w.bool(v.GarbageCollect)
 	w.bool(v.DeduplicateStreams)
 	w.value(v.Parallelism)
+	w.bool(v.KeepObjectStreams)
+	w.bool(v.OriginalNumbers)
+	w.bool(v.NewlineBeforeEndstream)
 }
 
 func readWriteOptionsValue(r *blockReader) WriteOptionsValue {
-	more := r.record(197, 17)
-	v := WriteOptionsValue{Mode: readArm[WriteMode](r, 196), Linearize: r.bool(), Version: (func(r *blockReader) [2]uint8 { r.parts(2); return [2]uint8{readUint[uint8](r), readUint[uint8](r)} })(r), ObjectStreams: r.bool(), Compress: r.bool(), Coding: readStreamCoding(r), Effort: readArm[DeflateLevel](r, 118), UndoFilters: r.bool(), Roles: readStreamRoles(r), Syntax: readArm[ObjectSyntax](r, 151), Armour: r.bool(), VerbatimMetadata: r.bool(), Identifier: readArm[FileIdentifier](r, 123), Encryption: readOption(r, readEncryptionValue), GarbageCollect: r.bool(), DeduplicateStreams: r.bool(), Parallelism: readParallelism(r)}
+	more := r.record(197, 20)
+	v := WriteOptionsValue{Mode: readArm[WriteMode](r, 196), Linearize: r.bool(), Version: (func(r *blockReader) [2]uint8 { r.parts(2); return [2]uint8{readUint[uint8](r), readUint[uint8](r)} })(r), ObjectStreams: r.bool(), Compress: r.bool(), Coding: readStreamCoding(r), Effort: readArm[DeflateLevel](r, 118), UndoFilters: r.bool(), Roles: readStreamRoles(r), Syntax: readArm[ObjectSyntax](r, 151), Armour: r.bool(), VerbatimMetadata: r.bool(), Identifier: readArm[FileIdentifier](r, 123), Encryption: readOption(r, readEncryptionValue), GarbageCollect: r.bool(), DeduplicateStreams: r.bool(), Parallelism: readParallelism(r), KeepObjectStreams: r.bool(), OriginalNumbers: r.bool(), NewlineBeforeEndstream: r.bool()}
 	r.skip(more)
 	return v
 }

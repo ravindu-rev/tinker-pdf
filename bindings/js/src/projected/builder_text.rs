@@ -468,54 +468,6 @@ export type CompositeMode =
   | "hsl_color"
   /** 27, `COMPOSITE_HSL_LUMINOSITY`. */
   | "hsl_luminosity";
-/** Why a member, or a file of them, is refused. */
-export type GzipError =
-  /** Fewer than the ten bytes of a header, or ID1 and ID2 not 31 and 139. */
-  | { kind: "not_gzip" }
-  /**
-   * A compression method other than 8, deflate: 2.3.1 reserves 0 to 7 and
-   * defines nothing past 8.
-   */
-  | { kind: "method"; value: number }
-  /**
-   * FLG with a reserved bit (5, 6 or 7) set, the flags as written: 2.3.1.2
-   * makes it an error, since the bit may announce a field this reader
-   * would read as data.
-   */
-  | { kind: "reserved_flags"; value: number }
-  /**
-   * The input ends inside the header: before XLEN's bytes, before a name's
-   * or a comment's terminating zero, or before the CRC16.
-   */
-  | { kind: "truncated_header" }
-  /**
-   * FHCRC is set and the CRC16 is not the two least significant bytes of
-   * the CRC-32 of the header before it.
-   */
-  | { kind: "header_crc"; stated: number; computed: number }
-  /**
-   * The compressed blocks are not RFC 1951 deflate: a reserved block type,
-   * an invalid code, a distance before the data.
-   */
-  | { kind: "corrupt_data" }
-  /** The input ends inside the compressed blocks. */
-  | { kind: "truncated_data" }
-  /** The input ends inside the eight-byte trailer. */
-  | { kind: "truncated_trailer" }
-  /** CRC32 is not the CRC-32 of the inflated data. */
-  | { kind: "crc"; stated: number; computed: number }
-  /** ISIZE is not the inflated data's length modulo 2^32. */
-  | { kind: "size"; stated: number; computed: number }
-  /**
-   * The data inflates past the caller's `Limits::max_output`: refused,
-   * not cut, for a document cut short is a different document.
-   */
-  | { kind: "exceeds_output_limit"; limit: number }
-  /**
-   * Bytes after a member that begin no member: 2.2 puts nothing between
-   * or after the members of a file.
-   */
-  | { kind: "trailing_bytes"; at: number };
 /**
  * Which palette a colour glyph is drawn in (`docs/design/colour-fonts.md`,
  * *CPAL and the palette*).

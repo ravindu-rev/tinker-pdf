@@ -65,6 +65,21 @@ public sealed interface OpenError extends Value {
         }
     }
 
+    /**
+     * The bytes are a gzip file (RFC 1952) that does not read, or that wraps more
+     * than one open takes out of it. What a whole one wraps is opened as any other
+     * bytes are, and refused by that one's error.
+     *
+     * @param value The bytes are a gzip file (RFC 1952) that does not read, or that wraps more than one open takes out of it. What a whole one wraps is opened as any other bytes are, and refused by that one's error.
+     */
+    record Gzip(GzipRefusal value) implements OpenError {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(80, 5, 1);
+            w.value(value);
+        }
+    }
+
     /** Reads one, which a call that answers with it does. */
     static OpenError read(BlockReader r) {
         int arm = r.record(80);
@@ -74,6 +89,7 @@ public sealed interface OpenError extends Value {
             case 2 -> r.done(r.more(1), new UnsupportedArchive(r.arm(55, ArchiveRefusal.values())));
             case 3 -> r.done(r.more(1), new SourceUnavailable(SourceMiss.read(r)));
             case 4 -> r.done(r.more(1), new NeedsRepair(Warning.read(r)));
+            case 5 -> r.done(r.more(1), new Gzip(GzipRefusal.read(r)));
             default -> throw BlockReader.unknown("OpenError", arm);
         };
     }

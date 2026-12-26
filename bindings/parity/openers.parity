@@ -69,4 +69,15 @@ show drawn.pages()
 show Document::open_streaming_with(SliceSource::new(@testdata/simple-text.pdf).as_byte_source(), OpenOptions::at_page(200, 200).with_fonts(SimpleFontProvider::default().as_font_provider())).pages()
 fails Document::open_with(b"%PDF-1.7\n1 0 obj <</Type/Catalog>> endobj\n", options)
 show Document::open_markdown(@testdata/formats/notes.md, options).pages()
+
+# A format of the host's, whose handler answers with a PDF, and a gzip file.
+let cards = DocumentHandler::of(shown(@testdata/simple-text.pdf))
+let handled = Document::open_with(b"CARDS\n1\n", OpenOptions::default().with_handler(cards))
+show handled.pages()
+show handled.handled_by()
+show handled.gzip_layers()
+let silent = OpenOptions { handlers: [DocumentHandler::of(shown(none)), cards], ..OpenOptions::default() }
+show Document::open_with(b"CARDS\n2\n", silent).handled_by()
+fails Document::open_with(b"CARDS\n3\n", OpenOptions::default().with_handler(DocumentHandler::of(shown(b"no pdf"))))
+fails Document::open_with(b"\x1f\x8b\x08", OpenOptions::default())
 rest

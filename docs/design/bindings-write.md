@@ -796,8 +796,10 @@ object the host makes, hands to each, and reads as `Stats` at the end.
 ### Closures
 
 A closure a call takes is a **function of the host's**, which the call calls
-before it returns and never after. A trait with one call is a function too, where
-the spec says so: a `Dictionary` that a check of spelling asks for each word.
+before it returns and never after. A trait that asks for one call is a function
+too, where the spec says so: a `Dictionary` that a check of spelling asks for each
+word. What the trait answers itself is not asked of a host, `DocumentHandler`'s
+`recognises` for one.
 
 - **On the C ABI** it is two parameters, a function and a context the engine
   hands back to it: `TpdfValue *(*each)(void *ctx, const TpdfValue *args)`.
@@ -823,8 +825,9 @@ the spec says so: a `Dictionary` that a check of spelling asks for each word.
   the call is on, and none that changes them.
 
 **A function the engine keeps** answers after the call returns: for the files a
-document names, `ResourceProvider::of`, and for a face where none of a
-document's draws a character, `StandIns::of`. Each makes a live object of the
+document names, `ResourceProvider::of`, for the documents of a format of the
+host's, `DocumentHandler::of`, and for a face where none of a document's draws a
+character, `StandIns::of`. Each makes a live object of the
 trait, that any call which takes one takes.
 
 - **On the C ABI** it is three parameters: the function, its context and a `free`

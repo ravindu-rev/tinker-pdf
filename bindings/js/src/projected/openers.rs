@@ -167,6 +167,13 @@ export interface OpenOptions {
    * wherever anything can be recovered.
    */
   refuseRepair: boolean;
+  /**
+   * The host's own makers of documents, asked in this order for a file that
+   * nothing here opens (`DocumentHandler`): a format the engine does not read,
+   * or a container it knows and refuses. The first that makes a document of it
+   * has made this one, and `Document::handled_by` says which it was.
+   */
+  handlers: PdfDocumentHandler[];
 }
 /** The page a document made by `FromHtml::from_html` is laid into. */
 export interface PageBox {
@@ -217,6 +224,65 @@ export interface DataUrls {
    */
   value: PdfHostResources;
 }
+/** Why a member, or a file of them, is refused. */
+export type GzipError =
+  /** Fewer than the ten bytes of a header, or ID1 and ID2 not 31 and 139. */
+  | { kind: "not_gzip" }
+  /**
+   * A compression method other than 8, deflate: 2.3.1 reserves 0 to 7 and
+   * defines nothing past 8.
+   */
+  | { kind: "method"; value: number }
+  /**
+   * FLG with a reserved bit (5, 6 or 7) set, the flags as written: 2.3.1.2
+   * makes it an error, since the bit may announce a field this reader
+   * would read as data.
+   */
+  | { kind: "reserved_flags"; value: number }
+  /**
+   * The input ends inside the header: before XLEN's bytes, before a name's
+   * or a comment's terminating zero, or before the CRC16.
+   */
+  | { kind: "truncated_header" }
+  /**
+   * FHCRC is set and the CRC16 is not the two least significant bytes of
+   * the CRC-32 of the header before it.
+   */
+  | { kind: "header_crc"; stated: number; computed: number }
+  /**
+   * The compressed blocks are not RFC 1951 deflate: a reserved block type,
+   * an invalid code, a distance before the data.
+   */
+  | { kind: "corrupt_data" }
+  /** The input ends inside the compressed blocks. */
+  | { kind: "truncated_data" }
+  /** The input ends inside the eight-byte trailer. */
+  | { kind: "truncated_trailer" }
+  /** CRC32 is not the CRC-32 of the inflated data. */
+  | { kind: "crc"; stated: number; computed: number }
+  /** ISIZE is not the inflated data's length modulo 2^32. */
+  | { kind: "size"; stated: number; computed: number }
+  /**
+   * The data inflates past the caller's `Limits::max_output`: refused,
+   * not cut, for a document cut short is a different document.
+   */
+  | { kind: "exceeds_output_limit"; limit: number }
+  /**
+   * Bytes after a member that begin no member: 2.2 puts nothing between
+   * or after the members of a file.
+   */
+  | { kind: "trailing_bytes"; at: number };
+/** Why a gzip file did not open as the document it wraps. */
+export type GzipRefusal =
+  /**
+   * It does not read: its header or its data is damaged or cut off, or what
+   * inflated is not what its checksum and its size say (RFC 1952 2.3).
+   */
+  | { kind: "unreadable"; value: GzipError }
+  /** It is wrapped in more gzip files than `MAX_GZIP_NESTING`. */
+  | { kind: "too_deep" }
+  /** What it wraps is past `MAX_GUNZIPPED_BYTES`. */
+  | { kind: "too_large" };
 "##;
 
 /// An element or a text of an `HtmlTree`, which is the one tree it means anything
@@ -252,10 +318,39 @@ pub struct PdfLaidHtml {
 
 tinker_pdf_values::holds!(PdfLaidHtml, tinker_pdf::LaidHtml);
 
+/// A host that makes the documents of a format.
+#[wasm_bindgen]
+pub struct PdfDocumentHandler {
+    held: Held<std::sync::Arc<dyn tinker_pdf::DocumentHandler>>,
+}
+
+tinker_pdf_values::holds!(
+    PdfDocumentHandler,
+    std::sync::Arc<dyn tinker_pdf::DocumentHandler>
+);
+
 use crate::objects::PdfDocument;
 
 #[wasm_bindgen]
 impl PdfDocument {
+    /// How many gzip files, one inside the other, this document was taken out of:
+    /// none where the bytes it was opened from are the document.
+    #[wasm_bindgen(js_name = gzipLayers, unchecked_return_type = "number")]
+    pub fn gzip_layers(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "document")?;
+        crossing::give(tinker_pdf::Document::gzip_layers(own), "z", &cx)
+    }
+
+    /// Which of `OpenOptions::handlers` made this document, by its place among
+    /// them; `None` where a reader of the engine's opened it.
+    #[wasm_bindgen(js_name = handledBy, unchecked_return_type = "number | undefined")]
+    pub fn handled_by(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "document")?;
+        crossing::give(tinker_pdf::Document::handled_by(own), "?z", &cx)
+    }
+
     /// Opens bytes as a **Markdown** document (CommonMark 0.31.2, tier 5's
     /// formats row), laid out as a loose XHTML file is.
     #[wasm_bindgen(js_name = openMarkdown, unchecked_return_type = "PdfDocument")]
@@ -495,6 +590,27 @@ impl PdfBuilder {
             >(text, stylesheet, page, resources)
             .map_err(|error| crossing::refused(error, "#887;", &cx))?,
             "(#18;#889;)",
+            &cx,
+        )
+    }
+}
+
+#[wasm_bindgen]
+impl PdfDocumentHandler {
+    /// One that answers as the function does, which is kept until nothing that was
+    /// handed this is left and may be called from any thread until then. What it
+    /// throws reaches no caller: it has answered nothing.
+    #[wasm_bindgen(js_name = of, unchecked_return_type = "PdfDocumentHandler")]
+    pub fn of(
+        #[wasm_bindgen(js_name = document, unchecked_param_type = "(arg0: Uint8Array) => Uint8Array | undefined")]
+        document: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let document = crossing::kept(document, "document", "(y)", "?y")?;
+        crossing::give(
+            std::sync::Arc::new(move |p0: &[u8]| document.ask(|all| vec![Take::take(p0, all)]))
+                as std::sync::Arc<dyn tinker_pdf::DocumentHandler>,
+            "#1364;",
             &cx,
         )
     }
@@ -1160,6 +1276,25 @@ pub fn open_options_with_fonts(
     )
 }
 
+/// The same options with one more maker of documents, asked after those there
+/// are (`OpenOptions::handlers`).
+#[wasm_bindgen(js_name = openOptionsWithHandler, unchecked_return_type = "OpenOptions")]
+pub fn open_options_with_handler(
+    #[wasm_bindgen(js_name = openOptions, unchecked_param_type = "Partial<OpenOptions>")]
+    open_options: &JsValue,
+    #[wasm_bindgen(js_name = handler)] handler: &crate::projected::openers::PdfDocumentHandler,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let open_options = crossing::node(open_options, "#899;", "openOptions")?;
+    let open_options: tinker_pdf::OpenOptions = crossing::made(&open_options, "openOptions", &cx)?;
+    let handler = crossing::lent(handler, "handler")?.clone();
+    crossing::give(
+        tinker_pdf::OpenOptions::with_handler(open_options, handler),
+        "#899;",
+        &cx,
+    )
+}
+
 /// The same options with metric matching on or off
 /// (`OpenOptions::metric_matching`).
 #[wasm_bindgen(js_name = openOptionsWithMetricMatching, unchecked_return_type = "OpenOptions")]
@@ -1345,6 +1480,19 @@ pub fn standalone_sniff(
     crossing::give(tinker_pdf::standalone::sniff(&bytes), "?#917;", &cx)
 }
 
+/// The most bytes that taking one document out of its gzip files may inflate, over
+/// every member of them and every wrapping.
+#[wasm_bindgen(js_name = maxGunzippedBytes, unchecked_return_type = "number")]
+pub fn constant_max_gunzipped_bytes() -> Result<JsValue, JsValue> {
+    crossing::give(tinker_pdf::MAX_GUNZIPPED_BYTES, "z", &Cx::new())
+}
+
+/// How many gzip files, one inside the other, a document is taken out of.
+#[wasm_bindgen(js_name = maxGzipNesting, unchecked_return_type = "number")]
+pub fn constant_max_gzip_nesting() -> Result<JsValue, JsValue> {
+    crossing::give(tinker_pdf::MAX_GZIP_NESTING, "z", &Cx::new())
+}
+
 /// FictionBook 2.0's namespace, which 2.1 kept.
 #[wasm_bindgen(js_name = fb2Fb2Namespace, unchecked_return_type = "string")]
 pub fn constant_fb2_fb2_namespace() -> Result<JsValue, JsValue> {
@@ -1376,7 +1524,15 @@ pub fn constant_markdown_max_markdown_reference_bytes() -> Result<JsValue, JsVal
     )
 }
 
-/// How many bytes `sniff` looks at.
+/// How many bytes of a file are walked for the root element of a markup document:
+/// the longest prolog a document may have, with the name of its root, and open as
+/// one.
+#[wasm_bindgen(js_name = standaloneMaxPrologBytes, unchecked_return_type = "number")]
+pub fn constant_standalone_max_prolog_bytes() -> Result<JsValue, JsValue> {
+    crossing::give(tinker_pdf::standalone::MAX_PROLOG_BYTES, "z", &Cx::new())
+}
+
+/// How many bytes of a file say what it is before the PDF parser is asked.
 #[wasm_bindgen(js_name = standaloneSniffWindow, unchecked_return_type = "number")]
 pub fn constant_standalone_sniff_window() -> Result<JsValue, JsValue> {
     crossing::give(tinker_pdf::standalone::SNIFF_WINDOW, "z", &Cx::new())

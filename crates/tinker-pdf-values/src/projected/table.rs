@@ -949,6 +949,7 @@ pub static TYPES: &[Type] = &[
             (a(2, "UnsupportedArchive"), &[f("value", "#55;")]),
             (a(3, "SourceUnavailable"), &[f("value", "#93;")]),
             (a(4, "NeedsRepair"), &[f("value", "#96;")]),
+            (a(5, "Gzip"), &[f("value", "#1366;")]),
         ]),
     ),
     Type::new(
@@ -1269,7 +1270,12 @@ pub static TYPES: &[Type] = &[
     Type::new(
         123,
         "FileIdentifier",
-        Shape::Plain(&[a(0, "Revised"), a(1, "Kept"), a(2, "Regenerated")]),
+        Shape::Plain(&[
+            a(0, "Revised"),
+            a(1, "Kept"),
+            a(2, "Regenerated"),
+            a(3, "Static"),
+        ]),
     ),
     Type::new(
         124,
@@ -1541,7 +1547,7 @@ pub static TYPES: &[Type] = &[
     Type::new(
         151,
         "ObjectSyntax",
-        Shape::Plain(&[a(0, "Plain"), a(1, "Pretty"), a(2, "Compact")]),
+        Shape::Plain(&[a(0, "Plain"), a(1, "Pretty"), a(2, "Compact"), a(3, "Line")]),
     ),
     Type::new(
         152,
@@ -2101,6 +2107,9 @@ pub static TYPES: &[Type] = &[
             f("garbage_collect", "b"),
             f("deduplicate_streams", "b"),
             f("parallelism", "#154;"),
+            f("keep_object_streams", "b"),
+            f("original_numbers", "b"),
+            f("newline_before_endstream", "b"),
         ]),
     ),
     Type::new(
@@ -8902,6 +8911,7 @@ pub static TYPES: &[Type] = &[
             f("resources", "?#911;"),
             f("address", "?t"),
             f("refuse_repair", "b"),
+            f("handlers", "[#1364;"),
         ]),
     ),
     Type::new(
@@ -9271,27 +9281,6 @@ pub static TYPES: &[Type] = &[
         ]),
     ),
     Type::new(
-        936,
-        "GzipError",
-        Shape::Arms(&[
-            (a(0, "NotGzip"), &[]),
-            (a(1, "Method"), &[f("value", "u8")]),
-            (a(2, "ReservedFlags"), &[f("value", "u8")]),
-            (a(3, "TruncatedHeader"), &[]),
-            (
-                a(4, "HeaderCrc"),
-                &[f("stated", "u16"), f("computed", "u16")],
-            ),
-            (a(5, "CorruptData"), &[]),
-            (a(6, "TruncatedData"), &[]),
-            (a(7, "TruncatedTrailer"), &[]),
-            (a(8, "Crc"), &[f("stated", "u32"), f("computed", "u32")]),
-            (a(9, "Size"), &[f("stated", "u32"), f("computed", "u32")]),
-            (a(10, "ExceedsOutputLimit"), &[f("limit", "z")]),
-            (a(11, "TrailingBytes"), &[f("at", "z")]),
-        ]),
-    ),
-    Type::new(
         937,
         "PaletteChoice",
         Shape::Arms(&[
@@ -9334,7 +9323,7 @@ pub static TYPES: &[Type] = &[
         "SvgRefusal",
         Shape::Arms(&[
             (a(0, "Malformed"), &[]),
-            (a(1, "Gzip"), &[f("value", "#936;")]),
+            (a(1, "Gzip"), &[f("value", "#1365;")]),
             (a(2, "TooLarge"), &[]),
         ]),
     ),
@@ -13227,6 +13216,37 @@ pub static TYPES: &[Type] = &[
             f("base_font", "t"),
             f("before", "z"),
             f("after", "z"),
+        ]),
+    ),
+    Type::new(1364, "DocumentHandler", Shape::Object),
+    Type::new(
+        1365,
+        "GzipError",
+        Shape::Arms(&[
+            (a(0, "NotGzip"), &[]),
+            (a(1, "Method"), &[f("value", "u8")]),
+            (a(2, "ReservedFlags"), &[f("value", "u8")]),
+            (a(3, "TruncatedHeader"), &[]),
+            (
+                a(4, "HeaderCrc"),
+                &[f("stated", "u16"), f("computed", "u16")],
+            ),
+            (a(5, "CorruptData"), &[]),
+            (a(6, "TruncatedData"), &[]),
+            (a(7, "TruncatedTrailer"), &[]),
+            (a(8, "Crc"), &[f("stated", "u32"), f("computed", "u32")]),
+            (a(9, "Size"), &[f("stated", "u32"), f("computed", "u32")]),
+            (a(10, "ExceedsOutputLimit"), &[f("limit", "z")]),
+            (a(11, "TrailingBytes"), &[f("at", "z")]),
+        ]),
+    ),
+    Type::new(
+        1366,
+        "GzipRefusal",
+        Shape::Arms(&[
+            (a(0, "Unreadable"), &[f("value", "#1365;")]),
+            (a(1, "TooDeep"), &[]),
+            (a(2, "TooLarge"), &[]),
         ]),
     ),
 ];

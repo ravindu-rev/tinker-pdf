@@ -36,4 +36,11 @@ fails restricted.check_save(WriteOptions::default())
 fails restricted.check_decrypt()
 let builder = build()
 every SubsetOutcome write::ContentOutcome write::ExternalReport write::Standard14Outcome
+# How a rewrite is written: the form a person reads, and the object streams kept.
+show WriteOptions::normalised()
+show FileIdentifier::STATIC
+let source = open(@testdata/simple-text.pdf)
+show edit(source).save_counted(WriteOptions::normalised(), Work::new())
+show edit(source).save_counted(WriteOptions { keep_object_streams: true, newline_before_endstream: false, identifier: FileIdentifier::Static, .. }, Work::new())
+show edit(source).save_counted(WriteOptions { syntax: ObjectSyntax::Line, original_numbers: true, .. }, Work::new())
 rest

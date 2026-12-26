@@ -39,6 +39,21 @@ final class NativeOpeners {
     static final Native.Function tpdf_placed_element_default =
             Native.lazy("tpdf_placed_element_default", Native.INT, Native.ADDRESS);
 
+    static final Native.Function tpdf_document_handler_free =
+            Native.lazy("tpdf_document_handler_free", Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_document_handler_take =
+            Native.lazy("tpdf_document_handler_take", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_document_handler_value =
+            Native.lazy("tpdf_document_handler_value", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_document_gzip_layers =
+            Native.lazy("tpdf_document_gzip_layers", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_document_handled_by =
+            Native.lazy("tpdf_document_handled_by", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_document_open_markdown =
             Native.lazy("tpdf_document_open_markdown", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS, Native.ADDRESS);
 
@@ -68,6 +83,9 @@ final class NativeOpeners {
 
     static final Native.Function tpdf_builder_from_markdown_with =
             Native.lazy("tpdf_builder_from_markdown_with", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_document_handler_of =
+            Native.lazy("tpdf_document_handler_of", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_html_box_lay_out =
             Native.lazy("tpdf_html_box_lay_out", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.LONG, Native.ADDRESS, Native.ADDRESS);
@@ -198,6 +216,9 @@ final class NativeOpeners {
     static final Native.Function tpdf_open_options_with_fonts =
             Native.lazy("tpdf_open_options_with_fonts", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_open_options_with_handler =
+            Native.lazy("tpdf_open_options_with_handler", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_open_options_with_metric_matching =
             Native.lazy("tpdf_open_options_with_metric_matching", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS);
 
@@ -234,6 +255,12 @@ final class NativeOpeners {
     static final Native.Function tpdf_standalone_sniff =
             Native.lazy("tpdf_standalone_sniff", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS);
 
+    static final Native.Function tpdf_max_gunzipped_bytes =
+            Native.lazy("tpdf_max_gunzipped_bytes", Native.LONG);
+
+    static final Native.Function tpdf_max_gzip_nesting =
+            Native.lazy("tpdf_max_gzip_nesting", Native.LONG);
+
     static final Native.Function tpdf_fb2_fb2_namespace =
             Native.lazy("tpdf_fb2_fb2_namespace", Native.ADDRESS, Native.ADDRESS);
 
@@ -245,6 +272,9 @@ final class NativeOpeners {
 
     static final Native.Function tpdf_markdown_max_markdown_reference_bytes =
             Native.lazy("tpdf_markdown_max_markdown_reference_bytes", Native.LONG);
+
+    static final Native.Function tpdf_standalone_max_prolog_bytes =
+            Native.lazy("tpdf_standalone_max_prolog_bytes", Native.LONG);
 
     static final Native.Function tpdf_standalone_sniff_window =
             Native.lazy("tpdf_standalone_sniff_window", Native.LONG);

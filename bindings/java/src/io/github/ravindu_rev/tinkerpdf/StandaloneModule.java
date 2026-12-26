@@ -6,7 +6,14 @@ package io.github.ravindu_rev.tinkerpdf;
 public final class StandaloneModule {
     private StandaloneModule() {}
 
-    /** How many bytes <code>sniff</code> looks at. */
+    /**
+     * How many bytes of a file are walked for the root element of a markup document:
+     * the longest prolog a document may have, with the name of its root, and open as
+     * one.
+     */
+    public static final long MAX_PROLOG_BYTES = Native.callLong(NativeOpeners.tpdf_standalone_max_prolog_bytes);
+
+    /** How many bytes of a file say what it is before the PDF parser is asked. */
     public static final long SNIFF_WINDOW = Native.callLong(NativeOpeners.tpdf_standalone_sniff_window);
 
     /** RFC 4648 §4's base64, decoded. */

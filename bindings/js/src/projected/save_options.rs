@@ -485,6 +485,14 @@ impl PdfEditor {
     }
 }
 
+/// The string that every file has under `FileIdentifier::Static`: the sixteen
+/// characters `tinker-pdf/fixed`.
+#[wasm_bindgen(js_name = fileIdentifierStatic, unchecked_return_type = "Uint8Array")]
+pub fn file_identifier_static() -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    crossing::give(tinker_pdf::FileIdentifier::STATIC, "y", &cx)
+}
+
 /// The Table 22 permissions the owner withholds, by name, in the
 /// table's order; empty for every other refusal.
 #[wasm_bindgen(js_name = saveRefusalWithheld, unchecked_return_type = "string[]")]
@@ -564,6 +572,17 @@ pub fn viewer_preferences_is_writable(
         "b",
         &cx,
     )
+}
+
+/// The form of a file that is read, searched, compared and edited as text: every
+/// stream decompressed (`WriteOptions::undo_filters`), each object on a line that
+/// loses nothing (`ObjectSyntax::Line`) and says what it was
+/// (`WriteOptions::original_numbers`), none in an object stream, and the identifier
+/// of the file it is made from (`FileIdentifier::Kept`). The rest is by default.
+#[wasm_bindgen(js_name = writeOptionsNormalised, unchecked_return_type = "WriteOptions")]
+pub fn write_options_normalised() -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    crossing::give(tinker_pdf::WriteOptions::normalised(), "#197;", &cx)
 }
 
 /// The report, when the pass ran.

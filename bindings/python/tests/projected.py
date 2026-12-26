@@ -600,7 +600,7 @@ def sources_script(shown):
         pass
         shown.line(tinker_pdf.show_value(the_one, "#93;"))
     shown.line(tinker_pdf.show_value(tinker_pdf.SourceMiss.at((8, 9)), "#93;"))
-    for the_one in [tinker_pdf.OpenError("not_a_pdf"), tinker_pdf.OpenError("empty"), tinker_pdf.OpenError("unsupported_archive", value="encrypted"), tinker_pdf.OpenError("source_unavailable", value=tinker_pdf.SourceMiss(needed=(4, 5))), tinker_pdf.OpenError("needs_repair", value=tinker_pdf.WarningValue(offset=7, object=tinker_pdf.ObjRef(num=10, gen=11), kind=tinker_pdf.WarningKind("page_count_mismatch")))]:
+    for the_one in [tinker_pdf.OpenError("not_a_pdf"), tinker_pdf.OpenError("empty"), tinker_pdf.OpenError("unsupported_archive", value="encrypted"), tinker_pdf.OpenError("source_unavailable", value=tinker_pdf.SourceMiss(needed=(4, 5))), tinker_pdf.OpenError("needs_repair", value=tinker_pdf.WarningValue(offset=7, object=tinker_pdf.ObjRef(num=10, gen=11), kind=tinker_pdf.WarningKind("page_count_mismatch"))), tinker_pdf.OpenError("gzip", value=tinker_pdf.GzipRefusal("too_large"))]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#80;"))
     for the_one in ["not_a_zip", "damaged", "encrypted", "multi_disk", "zip64_out_of_bounds", "no_images", "too_large", "unreadable_package", "interleaved", "invalid_part_name", "ambiguous_part_names", "no_fixed_pages", "unreadable_container", "rootfile_missing", "encrypted_resources", "unpaginated_book", "unreadable_package_document", "unsupported_package_version", "empty_spine"]:
@@ -2032,7 +2032,7 @@ def page_assembly_script(shown):
     shown.line("object 688")
     shown.line(tinker_pdf.show_value(tinker_pdf.split.by_blank_pages(the_doc), "#703;"))
     shown.tries(lambda: tinker_pdf.split.by_outline(the_doc), "#703;", "#704;")
-    shown.tries(lambda: tinker_pdf.split.by_size(the_doc, 19, tinker_pdf.SaveOptions(write=tinker_pdf.WriteOptions(mode="rewrite", linearize=True, version=(25, 26), object_streams=True, compress=False, coding=tinker_pdf.StreamCoding("flate"), effort="fast", undo_filters=True, roles=tinker_pdf.StreamRoles(fonts=True, images=False, others=True), syntax="plain", armour=True, verbatim_metadata=False, identifier="revised", encryption=None, garbage_collect=True, deduplicate_streams=False, parallelism=tinker_pdf.Parallelism("serial")), external=tinker_pdf.ExternalStreams("keep"), content=tinker_pdf.ContentPolicy("minify"), fonts="keep", type1="convert", unify_fonts=False, standard_14="drop", images=tinker_pdf.ImagePolicy("recode", value=tinker_pdf.ImageRecoding(continuous=tinker_pdf.ContinuousCodec("keep"), jpeg_process="baseline", jpeg_huffman="annex_k", bilevel="keep", max_ppi=None, resampling="box", threshold_ppi=None, measured_at="smallest")), embed=tinker_pdf.FontEmbedding("leave"), metric_matching=True, stats=False, parallelism=tinker_pdf.Parallelism("threads", value=64))), "#703;", "#704;")
+    shown.tries(lambda: tinker_pdf.split.by_size(the_doc, 19, tinker_pdf.SaveOptions(write=tinker_pdf.WriteOptions(mode="rewrite", linearize=True, version=(25, 26), object_streams=True, compress=False, coding=tinker_pdf.StreamCoding("flate"), effort="fast", undo_filters=True, roles=tinker_pdf.StreamRoles(fonts=True, images=False, others=True), syntax="plain", armour=True, verbatim_metadata=False, identifier="revised", encryption=None, garbage_collect=True, deduplicate_streams=False, parallelism=tinker_pdf.Parallelism("serial"), keep_object_streams=False, original_numbers=True, newline_before_endstream=False), external=tinker_pdf.ExternalStreams("keep"), content=tinker_pdf.ContentPolicy("minify"), fonts="keep", type1="convert", unify_fonts=True, standard_14="drop", images=tinker_pdf.ImagePolicy("recode", value=tinker_pdf.ImageRecoding(continuous=tinker_pdf.ContinuousCodec("keep"), jpeg_process="baseline", jpeg_huffman="annex_k", bilevel="keep", max_ppi=None, resampling="box", threshold_ppi=None, measured_at="smallest")), embed=tinker_pdf.FontEmbedding("leave"), metric_matching=False, stats=True, parallelism=tinker_pdf.Parallelism("threads", value=67))), "#703;", "#704;")
 
 
 def settings_script(shown):
@@ -3023,6 +3023,12 @@ def save_options_script(shown):
         pass
         shown.line(tinker_pdf.show_value(the_one, "#845;"))
         shown.line(tinker_pdf.show_value(the_one.report(), "?#712;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.WriteOptions.normalised(), "#197;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.FileIdentifier.static(), "y"))
+    the_source = shown.given_open(shown.file("testdata/simple-text.pdf"))
+    shown.line(tinker_pdf.show_value(shown.given_edit(the_source).save_counted(tinker_pdf.WriteOptions.normalised(), tinker_pdf.Work.new()), "y"))
+    shown.line(tinker_pdf.show_value(shown.given_edit(the_source).save_counted(tinker_pdf.WriteOptions(identifier="static", keep_object_streams=True, newline_before_endstream=False), tinker_pdf.Work.new()), "y"))
+    shown.line(tinker_pdf.show_value(shown.given_edit(the_source).save_counted(tinker_pdf.WriteOptions(syntax="line", original_numbers=True), tinker_pdf.Work.new()), "y"))
     the_appended.document()
     shown.line("object 17")
     shown.line(tinker_pdf.show_value(the_appended.full_open(), "?#73;"))
@@ -3113,6 +3119,15 @@ def openers_script(shown):
     shown.line(tinker_pdf.show_value(tinker_pdf.Document.open_streaming_with(tinker_pdf.SliceSource.new(shown.file("testdata/simple-text.pdf")).as_byte_source(), tinker_pdf.OpenOptions.at_page(200.0, 200.0).with_fonts(tinker_pdf.SimpleFontProvider.default().as_font_provider())).pages(), "[#34;"))
     shown.fails(lambda: tinker_pdf.Document.open_with(b"\x25\x50\x44\x46\x2d\x31\x2e\x37\x0a\x31\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x54\x79\x70\x65\x2f\x43\x61\x74\x61\x6c\x6f\x67\x3e\x3e\x20\x65\x6e\x64\x6f\x62\x6a\x0a", the_options), "#80;")
     shown.line(tinker_pdf.show_value(tinker_pdf.Document.open_markdown(shown.file("testdata/formats/notes.md"), the_options).pages(), "[#34;"))
+    the_cards = tinker_pdf.DocumentHandler.of(lambda p0: (shown.line(tinker_pdf.show_value(p0, "y")), shown.file("testdata/simple-text.pdf"))[-1])
+    the_handled = tinker_pdf.Document.open_with(b"\x43\x41\x52\x44\x53\x0a\x31\x0a", tinker_pdf.OpenOptions().with_handler(the_cards))
+    shown.line(tinker_pdf.show_value(the_handled.pages(), "[#34;"))
+    shown.line(tinker_pdf.show_value(the_handled.handled_by(), "?z"))
+    shown.line(tinker_pdf.show_value(the_handled.gzip_layers(), "z"))
+    the_silent = tinker_pdf.OpenOptions()._replace(handlers=[tinker_pdf.DocumentHandler.of(lambda p0: (shown.line(tinker_pdf.show_value(p0, "y")), None)[-1]), the_cards])
+    shown.line(tinker_pdf.show_value(tinker_pdf.Document.open_with(b"\x43\x41\x52\x44\x53\x0a\x32\x0a", the_silent).handled_by(), "?z"))
+    shown.fails(lambda: tinker_pdf.Document.open_with(b"\x43\x41\x52\x44\x53\x0a\x33\x0a", tinker_pdf.OpenOptions().with_handler(tinker_pdf.DocumentHandler.of(lambda p0: (shown.line(tinker_pdf.show_value(p0, "y")), b"\x6e\x6f\x20\x70\x64\x66")[-1]))), "#80;")
+    shown.fails(lambda: tinker_pdf.Document.open_with(b"\x1f\x8b\x08", tinker_pdf.OpenOptions()), "#80;")
     the_laid.report()
     shown.line("object 889")
     shown.line(tinker_pdf.show_value(the_report.cost(), "#397;"))
@@ -3120,19 +3135,22 @@ def openers_script(shown):
     shown.line(tinker_pdf.show_value(the_report.margin(), "r"))
     shown.line("none" if the_tree.body() is None else "object 888")
     shown.line("none" if the_tree.root() is None else "object 888")
-    for the_one in [tinker_pdf.OpenOptions(page=(1.75, 2.75), font_size=3.75, fonts=None, metric_matching=False, cache_limits=tinker_pdf.CacheLimits(bytes=9), resources=None, address="t12\u00e9", refuse_repair=True), tinker_pdf.OpenOptions(page=(14.75, 15.75), font_size=16.75, fonts=None, metric_matching=True, cache_limits=None, resources=None, address=None, refuse_repair=True)]:
+    for the_one in [tinker_pdf.OpenOptions(page=(1.75, 2.75), font_size=3.75, fonts=None, metric_matching=False, cache_limits=tinker_pdf.CacheLimits(bytes=9), resources=None, address="t12\u00e9", refuse_repair=True, handlers=[the_cards, the_cards]), tinker_pdf.OpenOptions(page=(17.75, 18.75), font_size=19.75, fonts=None, metric_matching=False, cache_limits=None, resources=None, address=None, refuse_repair=False, handlers=[the_cards, the_cards])]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#899;"))
-        shown.line(tinker_pdf.show_value(the_one.with_cache_limits(tinker_pdf.CacheLimits(bytes=25)), "#899;"))
+        shown.line(tinker_pdf.show_value(the_one.with_cache_limits(tinker_pdf.CacheLimits(bytes=31)), "#899;"))
     for the_one in [tinker_pdf.DataUrls(value=the_files), tinker_pdf.DataUrls(value=the_files)]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#1178;"))
     tinker_pdf.HtmlTree.new()
     shown.line("object 890")
+    shown.line(tinker_pdf.show_value(tinker_pdf.MAX_GUNZIPPED_BYTES, "z"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.MAX_GZIP_NESTING, "z"))
     shown.line(tinker_pdf.show_value(tinker_pdf.fb2.FB2_NAMESPACE, "t"))
     shown.line(tinker_pdf.show_value(tinker_pdf.fb2.STYLESHEET, "t"))
     shown.line(tinker_pdf.show_value(tinker_pdf.markdown.MAX_MARKDOWN_NESTING, "z"))
     shown.line(tinker_pdf.show_value(tinker_pdf.markdown.MAX_MARKDOWN_REFERENCE_BYTES, "z"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.standalone.MAX_PROLOG_BYTES, "z"))
     shown.line(tinker_pdf.show_value(tinker_pdf.standalone.SNIFF_WINDOW, "z"))
 
 
@@ -3881,7 +3899,7 @@ def finishing_script(shown):
     for the_one in ["update", "linearized", "object_streams", "garbage_collection", "deduplication", "roles", "brotli", "undone_filters", "verbatim_metadata", "streamed"]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#1312;"))
-    shown.line(tinker_pdf.show_value(tinker_pdf.SinkRefusal.of(tinker_pdf.WriteOptions(mode="incremental", linearize=True, version=(5, 6), object_streams=True, compress=False, coding=tinker_pdf.StreamCoding("brotli", value="fast"), effort="ratio", undo_filters=False, roles=tinker_pdf.StreamRoles(fonts=False, images=True, others=False), syntax="pretty", armour=False, verbatim_metadata=True, identifier="kept", encryption=None, garbage_collect=False, deduplicate_streams=True, parallelism=tinker_pdf.Parallelism("threads", value=25))), "?#1312;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.SinkRefusal.of(tinker_pdf.WriteOptions(mode="incremental", linearize=True, version=(5, 6), object_streams=True, compress=False, coding=tinker_pdf.StreamCoding("brotli", value="fast"), effort="ratio", undo_filters=False, roles=tinker_pdf.StreamRoles(fonts=False, images=True, others=False), syntax="pretty", armour=False, verbatim_metadata=True, identifier="kept", encryption=None, garbage_collect=False, deduplicate_streams=True, parallelism=tinker_pdf.Parallelism("threads", value=25), keep_object_streams=False, original_numbers=True, newline_before_endstream=False)), "?#1312;"))
     for the_one in ["no_glyph_resolved", "program_not_rebuildable", "subset_not_smaller"]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#1317;"))

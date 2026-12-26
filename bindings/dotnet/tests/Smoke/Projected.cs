@@ -781,7 +781,7 @@ internal static class Projected
             shown.Line(Value.Show(@one));
         }
         shown.Line(Value.Show(SourceMiss.At((8UL, 9UL))));
-        foreach (var @one in new OpenError[] { new OpenError.NotAPdf(), new OpenError.Empty(), new OpenError.UnsupportedArchive(ArchiveRefusal.Encrypted), new OpenError.SourceUnavailable(new SourceMiss((4UL, 5UL))), new OpenError.NeedsRepair(new Warning(7UL, new ObjRef(10u, (ushort)11), new WarningKind.PageCountMismatch())) })
+        foreach (var @one in new OpenError[] { new OpenError.NotAPdf(), new OpenError.Empty(), new OpenError.UnsupportedArchive(ArchiveRefusal.Encrypted), new OpenError.SourceUnavailable(new SourceMiss((4UL, 5UL))), new OpenError.NeedsRepair(new Warning(7UL, new ObjRef(10u, (ushort)11), new WarningKind.PageCountMismatch())), new OpenError.Gzip(new GzipRefusal.TooLarge()) })
         {
             shown.Line(Value.Show(@one));
         }
@@ -2416,7 +2416,7 @@ internal static class Projected
         shown.Line(Shown.Object(688));
         shown.Line(Value.Show(SplitModule.ByBlankPages(@doc)));
         shown.Tries(() => { var v = SplitModule.ByOutline(@doc); return Value.Show(v); }, e => Value.Show(((SplitError)e)));
-        shown.Tries(() => { var v = SplitModule.BySize(@doc, 19UL, new SaveOptions(new WriteOptionsValue(WriteMode.Rewrite, true, ((byte)25, (byte)26), true, false, new StreamCoding.Flate(), DeflateLevel.Fast, true, new StreamRoles(true, false, true), ObjectSyntax.Plain, true, false, FileIdentifier.Revised, (EncryptionValue?)null, true, false, new Parallelism.Serial()), new ExternalStreams.Keep(), new ContentPolicy.Minify(), FontPolicy.Keep, Type1Programs.Convert, false, Standard14Programs.Drop, new ImagePolicy.Recode(new ImageRecoding(new ContinuousCodec.Keep(), JpegProcess.Baseline, JpegHuffman.AnnexK, BilevelCodec.Keep, (double?)null, Resampling.Box, (double?)null, MeasuredAt.Smallest)), new FontEmbedding.Leave(), true, false, new Parallelism.Threads(64UL))); return Value.Show(v); }, e => Value.Show(((SplitError)e)));
+        shown.Tries(() => { var v = SplitModule.BySize(@doc, 19UL, new SaveOptions(new WriteOptionsValue(WriteMode.Rewrite, true, ((byte)25, (byte)26), true, false, new StreamCoding.Flate(), DeflateLevel.Fast, true, new StreamRoles(true, false, true), ObjectSyntax.Plain, true, false, FileIdentifier.Revised, (EncryptionValue?)null, true, false, new Parallelism.Serial(), false, true, false), new ExternalStreams.Keep(), new ContentPolicy.Minify(), FontPolicy.Keep, Type1Programs.Convert, true, Standard14Programs.Drop, new ImagePolicy.Recode(new ImageRecoding(new ContinuousCodec.Keep(), JpegProcess.Baseline, JpegHuffman.AnnexK, BilevelCodec.Keep, (double?)null, Resampling.Box, (double?)null, MeasuredAt.Smallest)), new FontEmbedding.Leave(), false, true, new Parallelism.Threads(67UL))); return Value.Show(v); }, e => Value.Show(((SplitError)e)));
     }
 
     private static void RunSettingsScript(Shown shown)
@@ -3538,6 +3538,12 @@ internal static class Projected
             shown.Line(Value.Show(@one));
             shown.Line(Shown.Option(@one.Report(), v => Value.Show(v)));
         }
+        shown.Line(Value.Show(WriteOptionsValue.Normalised()));
+        shown.Line(Shown.Bytes(FileIdentifierCalls.StaticValue()));
+        using var @source = Shown.GivenOpen(Shown.File("testdata/simple-text.pdf"));
+        shown.Line(Shown.Bytes(Shown.GivenEdit(@source).SaveCounted(WriteOptionsValue.Normalised(), Work.New())));
+        shown.Line(Shown.Bytes(Shown.GivenEdit(@source).SaveCounted((WriteOptionsValue.Default with { Identifier = FileIdentifier.Static, KeepObjectStreams = true, NewlineBeforeEndstream = false }), Work.New())));
+        shown.Line(Shown.Bytes(Shown.GivenEdit(@source).SaveCounted((WriteOptionsValue.Default with { Syntax = ObjectSyntax.Line, OriginalNumbers = true }), Work.New())));
         _ = @appended.Document();
         shown.Line(Shown.Object(17));
         shown.Line(Shown.OptionValue(@appended.FullOpen(), v => Shown.Arm(73, (int)v)));
@@ -3649,6 +3655,15 @@ internal static class Projected
         shown.Line(Shown.List(Document.OpenStreamingWith(SliceSource.New(Shown.File("testdata/simple-text.pdf")).AsByteSource(), OpenOptions.AtPage(200.0, 200.0).WithFonts(SimpleFontProvider.Default().AsFontProvider())).Pages(), v => Shown.Object(34)));
         shown.Fails(() => { _ = Document.OpenWith(new byte[] { 37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10 }, @options); }, e => Value.Show(((OpenError)e)));
         shown.Line(Shown.List(Document.OpenMarkdown(Shown.File("testdata/formats/notes.md"), @options).Pages(), v => Shown.Object(34)));
+        using var @cards = DocumentHandler.Of((p0) => { shown.Line(Shown.Bytes(p0)); return Shown.File("testdata/simple-text.pdf"); });
+        using var @handled = Document.OpenWith(new byte[] { 67, 65, 82, 68, 83, 10, 49, 10 }, OpenOptions.Default.WithHandler(@cards));
+        shown.Line(Shown.List(@handled.Pages(), v => Shown.Object(34)));
+        shown.Line(Shown.OptionValue(@handled.HandledBy(), v => Shown.Uint(v)));
+        shown.Line(Shown.Uint(@handled.GzipLayers()));
+        var @silent = (OpenOptions.Default with { Handlers = new DocumentHandler[] { DocumentHandler.Of((p0) => { shown.Line(Shown.Bytes(p0)); return (byte[]?)null; }), @cards } });
+        shown.Line(Shown.OptionValue(Document.OpenWith(new byte[] { 67, 65, 82, 68, 83, 10, 50, 10 }, @silent).HandledBy(), v => Shown.Uint(v)));
+        shown.Fails(() => { _ = Document.OpenWith(new byte[] { 67, 65, 82, 68, 83, 10, 51, 10 }, OpenOptions.Default.WithHandler(DocumentHandler.Of((p0) => { shown.Line(Shown.Bytes(p0)); return new byte[] { 110, 111, 32, 112, 100, 102 }; }))); }, e => Value.Show(((OpenError)e)));
+        shown.Fails(() => { _ = Document.OpenWith(new byte[] { 31, 139, 8 }, OpenOptions.Default); }, e => Value.Show(((OpenError)e)));
         _ = @laid.Report();
         shown.Line(Shown.Object(889));
         shown.Line(Value.Show(@report.Cost()));
@@ -3656,10 +3671,10 @@ internal static class Projected
         shown.Line(Shown.Real(@report.Margin()));
         shown.Line(Shown.Option(@tree.Body(), v => Shown.Object(888)));
         shown.Line(Shown.Option(@tree.Root(), v => Shown.Object(888)));
-        foreach (var @one in new OpenOptions[] { new OpenOptions((1.75, 2.75), 3.75, (FontProvider?)null, false, new CacheLimits(9UL), (ResourceProvider?)null, "t12\u00e9", true), new OpenOptions((14.75, 15.75), 16.75, (FontProvider?)null, true, (CacheLimits?)null, (ResourceProvider?)null, (string?)null, true) })
+        foreach (var @one in new OpenOptions[] { new OpenOptions((1.75, 2.75), 3.75, (FontProvider?)null, false, new CacheLimits(9UL), (ResourceProvider?)null, "t12\u00e9", true, new DocumentHandler[] { @cards, @cards }), new OpenOptions((17.75, 18.75), 19.75, (FontProvider?)null, false, (CacheLimits?)null, (ResourceProvider?)null, (string?)null, false, new DocumentHandler[] { @cards, @cards }) })
         {
             shown.Line(Value.Show(@one));
-            shown.Line(Value.Show(@one.WithCacheLimits(new CacheLimits(25UL))));
+            shown.Line(Value.Show(@one.WithCacheLimits(new CacheLimits(31UL))));
         }
         foreach (var @one in new DataUrls[] { new DataUrls(@files), new DataUrls(@files) })
         {
@@ -3667,10 +3682,13 @@ internal static class Projected
         }
         _ = HtmlTree.New();
         shown.Line(Shown.Object(890));
+        shown.Line(Shown.Uint(Facade.MaxGunzippedBytes));
+        shown.Line(Shown.Uint(Facade.MaxGzipNesting));
         shown.Line(Shown.Text(Fb2.Fb2Namespace));
         shown.Line(Shown.Text(Fb2.Stylesheet));
         shown.Line(Shown.Uint(Markdown.MaxMarkdownNesting));
         shown.Line(Shown.Uint(Markdown.MaxMarkdownReferenceBytes));
+        shown.Line(Shown.Uint(StandaloneModule.MaxPrologBytes));
         shown.Line(Shown.Uint(StandaloneModule.SniffWindow));
     }
 
@@ -4478,7 +4496,7 @@ internal static class Projected
         {
             shown.Line(Shown.Arm(1312, (int)@one));
         }
-        shown.Line(Shown.OptionValue(SinkRefusalCalls.Of(new WriteOptionsValue(WriteMode.Incremental, true, ((byte)5, (byte)6), true, false, new StreamCoding.Brotli(BrotliLevel.Fast), DeflateLevel.Ratio, false, new StreamRoles(false, true, false), ObjectSyntax.Pretty, false, true, FileIdentifier.Kept, (EncryptionValue?)null, false, true, new Parallelism.Threads(25UL))), v => Shown.Arm(1312, (int)v)));
+        shown.Line(Shown.OptionValue(SinkRefusalCalls.Of(new WriteOptionsValue(WriteMode.Incremental, true, ((byte)5, (byte)6), true, false, new StreamCoding.Brotli(BrotliLevel.Fast), DeflateLevel.Ratio, false, new StreamRoles(false, true, false), ObjectSyntax.Pretty, false, true, FileIdentifier.Kept, (EncryptionValue?)null, false, true, new Parallelism.Threads(25UL), false, true, false)), v => Shown.Arm(1312, (int)v)));
         foreach (var @one in new SubsetRefusal[] { SubsetRefusal.NoGlyphResolved, SubsetRefusal.ProgramNotRebuildable, SubsetRefusal.SubsetNotSmaller })
         {
             shown.Line(Shown.Arm(1317, (int)@one));

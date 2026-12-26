@@ -851,6 +851,31 @@ abstract class DocumentCalls extends Held {
     }
 
     /**
+     * How many gzip files, one inside the other, this document was taken out of:
+     * none where the bytes it was opened from are the document.
+     */
+    public long gzipLayers() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.LONG);
+            Native.check(NativeOpeners.tpdf_document_gzip_layers, call.lend(this), out);
+            return out.get(Native.LONG, 0);
+        }
+    }
+
+    /**
+     * Which of <code>OpenOptions::handlers</code> made this document, by its place among
+     * them; <code>None</code> where a reader of the engine's opened it.
+     */
+    public Long handledBy() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment has = call.out(Native.INT);
+            java.lang.foreign.MemorySegment out = call.out(Native.LONG);
+            Native.check(NativeOpeners.tpdf_document_handled_by, call.lend(this), has, out);
+            return has.get(Native.INT, 0) == 0 ? null : (Long) (out.get(Native.LONG, 0));
+        }
+    }
+
+    /**
      * Opens bytes as a **Markdown** document (CommonMark 0.31.2, tier 5's
      * formats row), laid out as a loose XHTML file is.
      */

@@ -97,11 +97,14 @@ export type FileIdentifier =
   /** Both stay as they were, in a file that is encrypted too. */
   | "kept"
   /** Both are made, and are the same, as those of a file first written are. */
-  | "regenerated";
+  | "regenerated"
+  /** Both are `FileIdentifier::STATIC`, whatever the file says. */
+  | "static";
 /**
  * How a save lays out the text of its objects
  * (`WriteOptions::syntax`). Each way reads back
- * as the same objects, and a string is spelled as it came in all of them.
+ * as the same objects, and a string is spelled as it came in all of them, in
+ * hexadecimal digits or between parentheses.
  */
 export type ObjectSyntax =
   /**
@@ -119,7 +122,14 @@ export type ObjectSyntax =
    * In as few bytes as tell each token from the next (7.2.3), a real below
    * one without the zero before its point (7.3.3).
    */
-  | "compact";
+  | "compact"
+  /**
+   * For tools that read a file line by line, and for people who edit one: an
+   * object on one line from its number to its `endobj`, whatever is in it, with
+   * a space before each entry of a dictionary. A stream has two, its data between
+   * them: the first ends in `stream`, and the second is `endstream endobj`.
+   */
+  | "line";
 /** What one operation counted: the value a door hands back when asked. */
 export interface Stats {
   /**
@@ -722,7 +732,9 @@ export interface WriteOptions {
   verbatimMetadata: boolean;
   /**
    * What becomes of the file's identifier (14.4). By default
-   * `FileIdentifier::Revised`.
+   * `FileIdentifier::Revised`, whose strings are kept or made of what the file
+   * says, and of nothing else: one document saved twice by the same options is one
+   * file, whenever and wherever it is saved.
    */
   identifier: FileIdentifier;
   /** Encrypt on save. Requires an entropy source at the call site. */
@@ -736,6 +748,24 @@ export interface WriteOptions {
    * by default.
    */
   parallelism: Parallelism;
+  /**
+   * Keep each object in the object stream that it came in (7.5.7), on a rewrite of
+   * a document that was read from a file.
+   */
+  keepObjectStreams: boolean;
+  /**
+   * Say after each object, in a comment (7.2.4), what it was in the file that the
+   * document was read from: `endobj % was 12 3`, its number there and its
+   * generation. Off by default.
+   */
+  originalNumbers: boolean;
+  /**
+   * End the line that the data of a stream ends on before `endstream`, in every
+   * stream the save writes, its containers and its cross-reference stream among
+   * them. On by default, as 7.3.8.1 has it that there should be an end of line
+   * there and ISO 19005 that there has to be.
+   */
+  newlineBeforeEndstream: boolean;
 }
 "##;
 

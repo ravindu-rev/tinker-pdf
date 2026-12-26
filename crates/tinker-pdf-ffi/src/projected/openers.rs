@@ -231,6 +231,87 @@ pub type TpdfStandalone = TpdfValue;
 /// reference handed to the provider behind.
 pub type TpdfDataUrls = TpdfValue;
 
+/// `DocumentHandler`.
+///
+/// A host that makes the documents of a format.
+///
+/// Opaque. One a call hands over is its caller's, and is released by
+/// [`tpdf_document_handler_free`].
+pub struct TpdfDocumentHandler {
+    held: Held<std::sync::Arc<dyn tinker_pdf::DocumentHandler>>,
+}
+
+tinker_pdf_values::holds!(
+    TpdfDocumentHandler,
+    std::sync::Arc<dyn tinker_pdf::DocumentHandler>
+);
+crossing::shared!(TpdfDocumentHandler);
+
+/// Releases a `DocumentHandler`. Null is fine.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_document_handler_free(document_handler: *mut TpdfDocumentHandler) {
+    crossing::free(document_handler);
+}
+
+/// The `DocumentHandler` that stands at `place` among the live objects of a
+/// value, taken out of it: the caller's, once.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_document_handler_take(
+    value: *const TpdfValue,
+    place: u32,
+    out: *mut *mut TpdfDocumentHandler,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        crossing::hand_object(
+            out,
+            Some(crossing::take_object::<
+                std::sync::Arc<dyn tinker_pdf::DocumentHandler>,
+            >(value, place)?),
+        );
+        Ok(())
+    })
+}
+
+/// A value that is a `DocumentHandler`, for a value that holds one.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_document_handler_value(
+    document_handler: *const TpdfDocumentHandler,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(
+            out,
+            crossing::held(document_handler, "document_handler")?.clone(),
+            cx,
+        );
+        Ok(())
+    })
+}
+
+/// `GzipError`.
+///
+/// Why a member, or a file of them, is refused.
+pub type TpdfGzipError = TpdfValue;
+
+/// `GzipRefusal`.
+///
+/// Why a gzip file did not open as the document it wraps.
+pub type TpdfGzipRefusal = TpdfValue;
+
 /// The facade's default of `OpenOptions`, to set the fields of.
 ///
 /// # Safety
@@ -271,6 +352,54 @@ pub unsafe extern "C" fn tpdf_placed_element_default(
     crossing::call(|cx| {
         crossing::ready(out)?;
         crossing::hand(out, <tinker_pdf::PlacedElement>::default(), cx);
+        Ok(())
+    })
+}
+
+/// `Document::gzip_layers`.
+///
+/// How many gzip files, one inside the other, this document was taken out of:
+/// none where the bytes it was opened from are the document.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_document_gzip_layers(
+    document: *const TpdfDocument,
+    out: *mut u64,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let document = crossing::held(document, "document")?;
+        *out = crossing::plain(tinker_pdf::Document::gzip_layers(document));
+        Ok(())
+    })
+}
+
+/// `Document::handled_by`.
+///
+/// Which of `OpenOptions::handlers` made this document, by its place among
+/// them; `None` where a reader of the engine's opened it.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_document_handled_by(
+    document: *const TpdfDocument,
+    has_out: *mut c_int,
+    out: *mut u64,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(has_out)?;
+        crossing::ready(out)?;
+        let document = crossing::held(document, "document")?;
+        crossing::hand_option(
+            has_out,
+            out,
+            tinker_pdf::Document::handled_by(document).map(crossing::plain),
+        );
         Ok(())
     })
 }
@@ -609,6 +738,37 @@ pub unsafe extern "C" fn tpdf_builder_from_markdown_with(
             >(text, stylesheet, page, resources)
             .map_err(|error| crossing::refused(error, cx))?,
             cx,
+        );
+        Ok(())
+    })
+}
+
+/// `DocumentHandler::of`.
+///
+/// One that answers as the function does, which is kept until nothing that was
+/// handed this is left and may be called from any thread until then. What it
+/// throws reaches no caller: it has answered nothing.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_document_handler_of(
+    document: Option<extern "C" fn(ctx: *mut c_void, args: *const TpdfValue) -> *mut TpdfValue>,
+    document_ctx: *mut c_void,
+    document_free: Option<extern "C" fn(ctx: *mut c_void)>,
+    out: *mut *mut TpdfDocumentHandler,
+) -> TpdfStatus {
+    let document = crossing::kept(document, document_ctx, document_free);
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let document = document.there("document")?;
+        crossing::hand_object(
+            out,
+            Some(
+                std::sync::Arc::new(move |p0: &[u8]| document.ask(|all| vec![Take::take(p0, all)]))
+                    as std::sync::Arc<dyn tinker_pdf::DocumentHandler>,
+            ),
         );
         Ok(())
     })
@@ -1707,6 +1867,37 @@ pub unsafe extern "C" fn tpdf_open_options_with_fonts(
     })
 }
 
+/// `OpenOptions::with_handler`.
+///
+/// The same options with one more maker of documents, asked after those there
+/// are (`OpenOptions::handlers`).
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_open_options_with_handler(
+    open_options: *const TpdfOpenOptions,
+    handler: *const TpdfDocumentHandler,
+    out: *mut *mut TpdfOpenOptions,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let open_options: tinker_pdf::OpenOptions = crossing::made(
+            crossing::given(open_options, "open_options")?,
+            "open_options",
+            cx,
+        )?;
+        let handler = crossing::held(handler, "handler")?.clone();
+        crossing::hand(
+            out,
+            tinker_pdf::OpenOptions::with_handler(open_options, handler),
+            cx,
+        );
+        Ok(())
+    })
+}
+
 /// `OpenOptions::with_metric_matching`.
 ///
 /// The same options with metric matching on or off
@@ -2030,6 +2221,31 @@ pub unsafe extern "C" fn tpdf_standalone_sniff(
     })
 }
 
+/// `MAX_GUNZIPPED_BYTES`.
+///
+/// The most bytes that taking one document out of its gzip files may inflate, over
+/// every member of them and every wrapping.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_max_gunzipped_bytes() -> u64 {
+    tinker_pdf::MAX_GUNZIPPED_BYTES as u64
+}
+
+/// `MAX_GZIP_NESTING`.
+///
+/// How many gzip files, one inside the other, a document is taken out of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_max_gzip_nesting() -> u64 {
+    tinker_pdf::MAX_GZIP_NESTING as u64
+}
+
 /// `fb2::FB2_NAMESPACE`.
 ///
 /// FictionBook 2.0's namespace, which 2.1 kept.
@@ -2081,9 +2297,23 @@ pub unsafe extern "C" fn tpdf_markdown_max_markdown_reference_bytes() -> u64 {
     tinker_pdf::markdown::MAX_MARKDOWN_REFERENCE_BYTES as u64
 }
 
+/// `standalone::MAX_PROLOG_BYTES`.
+///
+/// How many bytes of a file are walked for the root element of a markup document:
+/// the longest prolog a document may have, with the name of its root, and open as
+/// one.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_standalone_max_prolog_bytes() -> u64 {
+    tinker_pdf::standalone::MAX_PROLOG_BYTES as u64
+}
+
 /// `standalone::SNIFF_WINDOW`.
 ///
-/// How many bytes `sniff` looks at.
+/// How many bytes of a file say what it is before the PDF parser is asked.
 ///
 /// # Safety
 ///

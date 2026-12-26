@@ -5,7 +5,8 @@ package io.github.ravindu_rev.tinkerpdf;
 /**
  * How a save lays out the text of its objects
  * (<code>WriteOptions::syntax</code>). Each way reads back
- * as the same objects, and a string is spelled as it came in all of them.
+ * as the same objects, and a string is spelled as it came in all of them, in
+ * hexadecimal digits or between parentheses.
  */
 public enum ObjectSyntax {
     /**
@@ -23,5 +24,12 @@ public enum ObjectSyntax {
      * In as few bytes as tell each token from the next (7.2.3), a real below
      * one without the zero before its point (7.3.3).
      */
-    COMPACT;
+    COMPACT,
+    /**
+     * For tools that read a file line by line, and for people who edit one: an
+     * object on one line from its number to its <code>endobj</code>, whatever is in it, with
+     * a space before each entry of a dictionary. A stream has two, its data between
+     * them: the first ends in <code>stream</code>, and the second is <code>endstream endobj</code>.
+     */
+    LINE;
 }

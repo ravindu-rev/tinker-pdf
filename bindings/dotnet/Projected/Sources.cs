@@ -240,6 +240,14 @@ public abstract partial record OpenError : IValue
     /// <param name="Value">The document is one that is read otherwise than it is written, and <c>OpenOptions::refuse_repair</c> asks for one that is not: the first thing that had to be repaired, and where it is.</param>
     public sealed record NeedsRepair(Warning Value) : OpenError;
 
+    /// <summary>
+    /// The bytes are a gzip file (RFC 1952) that does not read, or that wraps more
+    /// than one open takes out of it. What a whole one wraps is opened as any other
+    /// bytes are, and refused by that one's error.
+    /// </summary>
+    /// <param name="Value">The bytes are a gzip file (RFC 1952) that does not read, or that wraps more than one open takes out of it. What a whole one wraps is opened as any other bytes are, and refused by that one's error.</param>
+    public sealed record Gzip(GzipRefusal Value) : OpenError;
+
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
@@ -500,6 +508,7 @@ internal static partial class Codec
             2 => r.Done<OpenError>(fields - 1, new OpenError.UnsupportedArchive((ArchiveRefusal)r.Arm(55))),
             3 => r.Done<OpenError>(fields - 1, new OpenError.SourceUnavailable(Codec.ReadSourceMiss(r))),
             4 => r.Done<OpenError>(fields - 1, new OpenError.NeedsRepair(Codec.ReadWarning(r))),
+            5 => r.Done<OpenError>(fields - 1, new OpenError.Gzip(Codec.ReadGzipRefusal(r))),
             _ => throw r.Unknown("OpenError", arm),
         };
     }
@@ -524,6 +533,10 @@ internal static partial class Codec
                 break;
             case OpenError.NeedsRepair arm:
                 w.Record(80, 4, 1);
+                Codec.Write(w, arm.Value);
+                break;
+            case OpenError.Gzip arm:
+                w.Record(80, 5, 1);
                 Codec.Write(w, arm.Value);
                 break;
         }

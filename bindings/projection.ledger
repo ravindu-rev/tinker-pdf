@@ -757,6 +757,8 @@ type 80 OpenError
     field value
   arm NeedsRepair
     field value
+  arm Gzip
+    field value
 type 81 PdfString
   field bytes
   field hex
@@ -1006,6 +1008,7 @@ type 123 FileIdentifier
   arm Revised
   arm Kept
   arm Regenerated
+  arm Static
 type 124 Fill
   field color
   field even_odd
@@ -1196,6 +1199,7 @@ type 151 ObjectSyntax
   arm Plain
   arm Pretty
   arm Compact
+  arm Line
 type 152 Overprint
   field fills
   field strokes
@@ -1624,6 +1628,9 @@ type 197 WriteOptions
   field garbage_collect
   field deduplicate_streams
   field parallelism
+  field keep_object_streams
+  field original_numbers
+  field newline_before_endstream
 type 198 three_d::ArtworkRendering
   arm Activated
   arm Always
@@ -6415,6 +6422,7 @@ type 899 OpenOptions
   field resources
   field address
   field refuse_repair
+  field handlers
 type 900 PageBox
   field size
   field margin
@@ -9420,6 +9428,35 @@ type 1363 subset::Extension
   field base_font
   field before
   field after
+type 1364 DocumentHandler
+type 1365 GzipError
+  arm NotGzip
+  arm Method
+    field value
+  arm ReservedFlags
+    field value
+  arm TruncatedHeader
+  arm HeaderCrc
+    field stated
+    field computed
+  arm CorruptData
+  arm TruncatedData
+  arm TruncatedTrailer
+  arm Crc
+    field stated
+    field computed
+  arm Size
+    field stated
+    field computed
+  arm ExceedsOutputLimit
+    field limit
+  arm TrailingBytes
+    field at
+type 1366 GzipRefusal
+  arm Unreadable
+    field value
+  arm TooDeep
+  arm TooLarge
 status 18 CalcError::Script
 status 19 CalcError::Rejected
 status 20 CalcError::TooManyFields
@@ -9987,3 +10024,4 @@ status 581 redact::FlattenError::Unreadable
 status 582 subset::ExtendError::NoProgram
 status 583 subset::ExtendError::Unreadable
 status 584 subset::ExtendError::Refused
+status 585 OpenError::Gzip

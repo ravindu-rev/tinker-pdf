@@ -1728,6 +1728,10 @@ typedef enum TpdfStatus {
   // `subset::ExtendError::Refused`: `tinker_pdf_font::extend_subset` refused, by name: most often the
   // face is not the one the subset was cut from.
   TPDF_STATUS_EXTEND_ERROR_REFUSED = 584,
+  // `OpenError::Gzip`: The bytes are a gzip file (RFC 1952) that does not read, or that wraps more
+  // than one open takes out of it. What a whole one wraps is opened as any other
+  // bytes are, and refused by that one's error.
+  TPDF_STATUS_OPEN_ERROR_GZIP = 585,
 } TpdfStatus;
 
 // How far a password got.
@@ -2609,6 +2613,14 @@ typedef struct TpdfDocument TpdfDocument;
 // Opaque. One a call hands over is its caller's, and is released by
 // [`tpdf_document_font_free`].
 typedef struct TpdfDocumentFont TpdfDocumentFont;
+
+// `DocumentHandler`.
+//
+// A host that makes the documents of a format.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_document_handler_free`].
+typedef struct TpdfDocumentHandler TpdfDocumentHandler;
 
 // `DocumentSearch`.
 //
@@ -27055,6 +27067,31 @@ void tpdf_html_tree_free(struct TpdfHtmlTree *html_tree);
 // As [`crate::projected`] says of every call in it.
 void tpdf_laid_html_free(struct TpdfLaidHtml *laid_html);
 
+// Releases a `DocumentHandler`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_document_handler_free(struct TpdfDocumentHandler *document_handler);
+
+// The `DocumentHandler` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_handler_take(const TpdfValue *value,
+                                           uint32_t place,
+                                           struct TpdfDocumentHandler **out);
+
+// A value that is a `DocumentHandler`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_handler_value(const struct TpdfDocumentHandler *document_handler,
+                                            TpdfValue **out);
+
 // The facade's default of `OpenOptions`, to set the fields of.
 //
 // # Safety
@@ -27075,6 +27112,28 @@ enum TpdfStatus tpdf_page_box_default(TpdfPageBox **out);
 //
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_placed_element_default(TpdfPlacedElement **out);
+
+// `Document::gzip_layers`.
+//
+// How many gzip files, one inside the other, this document was taken out of:
+// none where the bytes it was opened from are the document.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_gzip_layers(const struct TpdfDocument *document, uint64_t *out);
+
+// `Document::handled_by`.
+//
+// Which of `OpenOptions::handlers` made this document, by its place among
+// them; `None` where a reader of the engine's opened it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_handled_by(const struct TpdfDocument *document,
+                                         int *has_out,
+                                         uint64_t *out);
 
 // `Document::open_markdown`.
 //
@@ -27213,6 +27272,20 @@ enum TpdfStatus tpdf_builder_from_markdown_with(const char *text,
                                                 const TpdfPageBox *page,
                                                 struct TpdfHostResources *resources,
                                                 TpdfValue **out);
+
+// `DocumentHandler::of`.
+//
+// One that answers as the function does, which is kept until nothing that was
+// handed this is left and may be called from any thread until then. What it
+// throws reaches no caller: it has answered nothing.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_handler_of(TpdfValue *(*document)(void *ctx, const TpdfValue *args),
+                                         void *document_ctx,
+                                         void (*document_free)(void *ctx),
+                                         struct TpdfDocumentHandler **out);
 
 // `HtmlBox::lay_out`.
 //
@@ -27711,6 +27784,18 @@ enum TpdfStatus tpdf_open_options_with_fonts(const TpdfOpenOptions *open_options
                                              const struct TpdfFontProvider *provider,
                                              TpdfOpenOptions **out);
 
+// `OpenOptions::with_handler`.
+//
+// The same options with one more maker of documents, asked after those there
+// are (`OpenOptions::handlers`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_open_options_with_handler(const TpdfOpenOptions *open_options,
+                                               const struct TpdfDocumentHandler *handler,
+                                               TpdfOpenOptions **out);
+
 // `OpenOptions::with_metric_matching`.
 //
 // The same options with metric matching on or off
@@ -27844,6 +27929,25 @@ enum TpdfStatus tpdf_standalone_data_url(const char *url, struct TpdfBuffer **ou
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_standalone_sniff(const uint8_t *bytes, size_t bytes_len, TpdfStandalone **out);
 
+// `MAX_GUNZIPPED_BYTES`.
+//
+// The most bytes that taking one document out of its gzip files may inflate, over
+// every member of them and every wrapping.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_max_gunzipped_bytes(void);
+
+// `MAX_GZIP_NESTING`.
+//
+// How many gzip files, one inside the other, a document is taken out of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_max_gzip_nesting(void);
+
 // `fb2::FB2_NAMESPACE`.
 //
 // FictionBook 2.0's namespace, which 2.1 kept.
@@ -27883,9 +27987,20 @@ uint64_t tpdf_markdown_max_markdown_nesting(void);
 // As [`crate::projected`] says of every call in it.
 uint64_t tpdf_markdown_max_markdown_reference_bytes(void);
 
+// `standalone::MAX_PROLOG_BYTES`.
+//
+// How many bytes of a file are walked for the root element of a markup document:
+// the longest prolog a document may have, with the name of its root, and open as
+// one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_standalone_max_prolog_bytes(void);
+
 // `standalone::SNIFF_WINDOW`.
 //
-// How many bytes `sniff` looks at.
+// How many bytes of a file say what it is before the PDF parser is asked.
 //
 // # Safety
 //
@@ -32662,6 +32777,16 @@ enum TpdfStatus tpdf_editor_set_viewer_preferences(struct TpdfEditor *editor,
                                                    const TpdfViewerPreferences *prefs,
                                                    int *out);
 
+// `FileIdentifier::STATIC`.
+//
+// The string that every file has under `FileIdentifier::Static`: the sixteen
+// characters `tinker-pdf/fixed`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_file_identifier_static(struct TpdfBuffer **out);
+
 // `SaveRefusal::withheld`.
 //
 // The Table 22 permissions the owner withholds, by name, in the
@@ -32712,6 +32837,19 @@ enum TpdfStatus tpdf_viewer_preferences_is_empty(const TpdfViewerPreferences *vi
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_viewer_preferences_is_writable(const TpdfViewerPreferences *viewer_preferences,
                                                     int *out);
+
+// `WriteOptions::normalised`.
+//
+// The form of a file that is read, searched, compared and edited as text: every
+// stream decompressed (`WriteOptions::undo_filters`), each object on a line that
+// loses nothing (`ObjectSyntax::Line`) and says what it was
+// (`WriteOptions::original_numbers`), none in an object stream, and the identifier
+// of the file it is made from (`FileIdentifier::Kept`). The rest is by default.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_write_options_value_normalised(TpdfWriteOptionsValue **out);
 
 // `write::ContentOutcome::report`.
 //

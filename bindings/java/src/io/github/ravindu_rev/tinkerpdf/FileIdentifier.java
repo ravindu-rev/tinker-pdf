@@ -16,5 +16,19 @@ public enum FileIdentifier {
     /** Both stay as they were, in a file that is encrypted too. */
     KEPT,
     /** Both are made, and are the same, as those of a file first written are. */
-    REGENERATED;
+    REGENERATED,
+    /** Both are <code>FileIdentifier::STATIC</code>, whatever the file says. */
+    STATIC;
+
+    /**
+     * The string that every file has under <code>FileIdentifier::Static</code>: the sixteen
+     * characters <code>tinker-pdf/fixed</code>.
+     */
+    public static byte[] static_() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSaveOptions.tpdf_file_identifier_static, out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
 }

@@ -628,6 +628,16 @@ func (v *Editor) SetViewerPreferences(prefs ViewerPreferences) (answer bool, err
 	return out != 0, nil
 }
 
+// FileIdentifierStaticValue: The string that every file has under `FileIdentifier::Static`: the sixteen
+// characters `tinker-pdf/fixed`.
+func FileIdentifierStaticValue() (answer []byte, err error) {
+	var out *C.TpdfBuffer
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_file_identifier_static(&out) }); err != nil {
+		return
+	}
+	return takeBuffer(out), nil
+}
+
 // SaveRefusalWithheld: The Table 22 permissions the owner withholds, by name, in the
 // table's order; empty for every other refusal.
 func SaveRefusalWithheld(v SaveRefusal) (answer []string, err error) {
@@ -689,6 +699,19 @@ func (v ViewerPreferences) IsWritable() (answer bool, err error) {
 		return
 	}
 	return out != 0, nil
+}
+
+// WriteOptionsValueNormalised: The form of a file that is read, searched, compared and edited as text: every
+// stream decompressed (`WriteOptions::undo_filters`), each object on a line that
+// loses nothing (`ObjectSyntax::Line`) and says what it was
+// (`WriteOptions::original_numbers`), none in an object stream, and the identifier
+// of the file it is made from (`FileIdentifier::Kept`). The rest is by default.
+func WriteOptionsValueNormalised() (answer WriteOptionsValue, err error) {
+	var out *C.TpdfWriteOptionsValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_write_options_value_normalised(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readWriteOptionsValue)
 }
 
 // ContentOutcomeReport: The report, when the pass ran.

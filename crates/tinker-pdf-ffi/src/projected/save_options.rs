@@ -468,6 +468,23 @@ pub unsafe extern "C" fn tpdf_editor_set_viewer_preferences(
     })
 }
 
+/// `FileIdentifier::STATIC`.
+///
+/// The string that every file has under `FileIdentifier::Static`: the sixteen
+/// characters `tinker-pdf/fixed`.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_file_identifier_static(out: *mut *mut TpdfBuffer) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        crossing::hand_bytes(out, Some(tinker_pdf::FileIdentifier::STATIC.to_vec()));
+        Ok(())
+    })
+}
+
 /// `SaveRefusal::withheld`.
 ///
 /// The Table 22 permissions the owner withholds, by name, in the
@@ -589,6 +606,28 @@ pub unsafe extern "C" fn tpdf_viewer_preferences_is_writable(
         *out = crossing::plain(tinker_pdf::ViewerPreferences::is_writable(
             &viewer_preferences,
         ));
+        Ok(())
+    })
+}
+
+/// `WriteOptions::normalised`.
+///
+/// The form of a file that is read, searched, compared and edited as text: every
+/// stream decompressed (`WriteOptions::undo_filters`), each object on a line that
+/// loses nothing (`ObjectSyntax::Line`) and says what it was
+/// (`WriteOptions::original_numbers`), none in an object stream, and the identifier
+/// of the file it is made from (`FileIdentifier::Kept`). The rest is by default.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_write_options_value_normalised(
+    out: *mut *mut TpdfWriteOptionsValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, tinker_pdf::WriteOptions::normalised(), cx);
         Ok(())
     })
 }

@@ -125,7 +125,13 @@ export type OpenError =
    * `OpenOptions::refuse_repair` asks for one that is not: the first thing
    * that had to be repaired, and where it is.
    */
-  | { kind: "needs_repair"; value: Warning };
+  | { kind: "needs_repair"; value: Warning }
+  /**
+   * The bytes are a gzip file (RFC 1952) that does not read, or that wraps more
+   * than one open takes out of it. What a whole one wraps is opened as any other
+   * bytes are, and refused by that one's error.
+   */
+  | { kind: "gzip"; value: GzipRefusal };
 /** A range a source could not supply. */
 export interface SourceMiss {
   /** The bytes the engine asked for and did not get. */

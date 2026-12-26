@@ -2036,7 +2036,7 @@ func sourcesScript(out *shown) {
 		v := got(SourceMissAt([2]uint64{uint64(8), uint64(9)}))
 		out.line(got(ShowValue(v)))
 	}
-	for _, one_ := range []OpenError{OpenErrorNotAPdf{}, OpenErrorEmpty{}, OpenErrorUnsupportedArchive{Value: ArchiveRefusalEncrypted}, OpenErrorSourceUnavailable{Value: SourceMiss{Needed: [2]uint64{uint64(4), uint64(5)}}}, OpenErrorNeedsRepair{Value: WarningValue{Offset: uint64(7), Object: ptr(ObjRef{Num: uint32(10), Gen: uint16(11)}), Kind: WarningKindPageCountMismatch{}}}} {
+	for _, one_ := range []OpenError{OpenErrorNotAPdf{}, OpenErrorEmpty{}, OpenErrorUnsupportedArchive{Value: ArchiveRefusalEncrypted}, OpenErrorSourceUnavailable{Value: SourceMiss{Needed: [2]uint64{uint64(4), uint64(5)}}}, OpenErrorNeedsRepair{Value: WarningValue{Offset: uint64(7), Object: ptr(ObjRef{Num: uint32(10), Gen: uint16(11)}), Kind: WarningKindPageCountMismatch{}}}, OpenErrorGzip{Value: GzipRefusalTooLarge{}}} {
 		_ = one_
 		{
 			v := one_
@@ -6630,7 +6630,7 @@ func pageAssemblyScript(out *shown) {
 		return got(ShowValue(v)), nil
 	}, func(v any) string { return got(ShowValue(v.(SplitError))) })
 	out.tries(func() (string, error) {
-		v, err := SplitBySize(doc_, uint64(19), SaveOptions{Write: WriteOptionsValue{Mode: WriteMode(0), Linearize: true, Version: [2]uint8{uint8(25), uint8(26)}, ObjectStreams: true, Compress: false, Coding: StreamCodingFlate{}, Effort: DeflateLevelFast, UndoFilters: true, Roles: StreamRoles{Fonts: true, Images: false, Others: true}, Syntax: ObjectSyntaxPlain, Armour: true, VerbatimMetadata: false, Identifier: FileIdentifierRevised, Encryption: nil, GarbageCollect: true, DeduplicateStreams: false, Parallelism: ParallelismSerial{}}, External: ExternalStreamsKeep{}, Content: ContentPolicyMinify{}, Fonts: FontPolicyKeep, Type1: Type1ProgramsConvert, UnifyFonts: false, Standard14: Standard14ProgramsDrop, Images: ImagePolicyRecode{Value: ImageRecoding{Continuous: ContinuousCodecKeep{}, JpegProcess: JpegProcessBaseline, JpegHuffman: JpegHuffmanAnnexK, Bilevel: BilevelCodecKeep, MaxPpi: nil, Resampling: ResamplingBox, ThresholdPpi: nil, MeasuredAt: MeasuredAtSmallest}}, Embed: FontEmbeddingLeave{}, MetricMatching: true, Stats: false, Parallelism: ParallelismThreads{Value: uint64(64)}})
+		v, err := SplitBySize(doc_, uint64(19), SaveOptions{Write: WriteOptionsValue{Mode: WriteMode(0), Linearize: true, Version: [2]uint8{uint8(25), uint8(26)}, ObjectStreams: true, Compress: false, Coding: StreamCodingFlate{}, Effort: DeflateLevelFast, UndoFilters: true, Roles: StreamRoles{Fonts: true, Images: false, Others: true}, Syntax: ObjectSyntaxPlain, Armour: true, VerbatimMetadata: false, Identifier: FileIdentifierRevised, Encryption: nil, GarbageCollect: true, DeduplicateStreams: false, Parallelism: ParallelismSerial{}, KeepObjectStreams: false, OriginalNumbers: true, NewlineBeforeEndstream: false}, External: ExternalStreamsKeep{}, Content: ContentPolicyMinify{}, Fonts: FontPolicyKeep, Type1: Type1ProgramsConvert, UnifyFonts: true, Standard14: Standard14ProgramsDrop, Images: ImagePolicyRecode{Value: ImageRecoding{Continuous: ContinuousCodecKeep{}, JpegProcess: JpegProcessBaseline, JpegHuffman: JpegHuffmanAnnexK, Bilevel: BilevelCodecKeep, MaxPpi: nil, Resampling: ResamplingBox, ThresholdPpi: nil, MeasuredAt: MeasuredAtSmallest}}, Embed: FontEmbeddingLeave{}, MetricMatching: false, Stats: true, Parallelism: ParallelismThreads{Value: uint64(67)}})
 		_ = v
 		if err != nil {
 			return "", err
@@ -9923,6 +9923,33 @@ func saveOptionsScript(out *shown) {
 			out.line(showOption(v, func(v Standard14Report) string { return got(ShowValue(v)) }))
 		}
 	}
+	{
+		v := got(WriteOptionsValueNormalised())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(FileIdentifierStaticValue())
+		out.line(showBytes(v))
+	}
+	source_ := givenOpen(file("testdata/simple-text.pdf"))
+	_ = source_
+	defer source_.Close()
+	{
+		v := got(givenEdit(source_).SaveCounted(got(WriteOptionsValueNormalised()), got(WorkNew())))
+		out.line(showBytes(v))
+	}
+	{
+		v := got(givenEdit(source_).SaveCounted(with(got(DefaultWriteOptionsValue()), func(v *WriteOptionsValue) {
+			v.Identifier = FileIdentifierStatic
+			v.KeepObjectStreams = true
+			v.NewlineBeforeEndstream = false
+		}), got(WorkNew())))
+		out.line(showBytes(v))
+	}
+	{
+		v := got(givenEdit(source_).SaveCounted(with(got(DefaultWriteOptionsValue()), func(v *WriteOptionsValue) { v.Syntax = ObjectSyntaxLine; v.OriginalNumbers = true }), got(WorkNew())))
+		out.line(showBytes(v))
+	}
 	_ = got(appended_.Document())
 	out.line(showObject(17))
 	{
@@ -10198,6 +10225,40 @@ func openersScript(out *shown) {
 		v := got(got(DocumentOpenMarkdown(file("testdata/formats/notes.md"), options_)).Pages())
 		out.line(showList(v, func(v *Page) string { return showObject(34) }))
 	}
+	cards_ := got(DocumentHandlerOf(func(p0 []byte) []byte { out.line(showBytes(p0)); return file("testdata/simple-text.pdf") }))
+	_ = cards_
+	defer cards_.Close()
+	handled_ := got(DocumentOpenWith([]byte("\x43\x41\x52\x44\x53\x0a\x31\x0a"), got(got(DefaultOpenOptions()).WithHandler(cards_))))
+	_ = handled_
+	defer handled_.Close()
+	{
+		v := got(handled_.Pages())
+		out.line(showList(v, func(v *Page) string { return showObject(34) }))
+	}
+	{
+		v := got(handled_.HandledBy())
+		out.line(showOption(v, func(v uint64) string { return showUint(v) }))
+	}
+	{
+		v := got(handled_.GzipLayers())
+		out.line(showUint(v))
+	}
+	silent_ := with(got(DefaultOpenOptions()), func(v *OpenOptions) {
+		v.Handlers = []*DocumentHandler{got(DocumentHandlerOf(func(p0 []byte) []byte { out.line(showBytes(p0)); return nil })), cards_}
+	})
+	_ = silent_
+	{
+		v := got(got(DocumentOpenWith([]byte("\x43\x41\x52\x44\x53\x0a\x32\x0a"), silent_)).HandledBy())
+		out.line(showOption(v, func(v uint64) string { return showUint(v) }))
+	}
+	out.fails(func() error {
+		_, err := DocumentOpenWith([]byte("\x43\x41\x52\x44\x53\x0a\x33\x0a"), got(got(DefaultOpenOptions()).WithHandler(got(DocumentHandlerOf(func(p0 []byte) []byte { out.line(showBytes(p0)); return []byte("\x6e\x6f\x20\x70\x64\x66") })))))
+		return err
+	}, func(v any) string { return got(ShowValue(v.(OpenError))) })
+	out.fails(func() error {
+		_, err := DocumentOpenWith([]byte("\x1f\x8b\x08"), got(DefaultOpenOptions()))
+		return err
+	}, func(v any) string { return got(ShowValue(v.(OpenError))) })
 	_ = got(laid_.Report())
 	out.line(showObject(889))
 	{
@@ -10220,14 +10281,14 @@ func openersScript(out *shown) {
 		v := got(tree_.Root())
 		out.line(showNilable(v, v == nil, func(v *HtmlNode) string { return showObject(888) }))
 	}
-	for _, one_ := range []OpenOptions{OpenOptions{Page: [2]float64{float64(1.75), float64(2.75)}, FontSize: float64(3.75), Fonts: nil, MetricMatching: false, CacheLimits: ptr(CacheLimits{Bytes: uint64(9)}), Resources: nil, Address: ptr("t12\u00e9"), RefuseRepair: true}, OpenOptions{Page: [2]float64{float64(14.75), float64(15.75)}, FontSize: float64(16.75), Fonts: nil, MetricMatching: true, CacheLimits: nil, Resources: nil, Address: nil, RefuseRepair: true}} {
+	for _, one_ := range []OpenOptions{OpenOptions{Page: [2]float64{float64(1.75), float64(2.75)}, FontSize: float64(3.75), Fonts: nil, MetricMatching: false, CacheLimits: ptr(CacheLimits{Bytes: uint64(9)}), Resources: nil, Address: ptr("t12\u00e9"), RefuseRepair: true, Handlers: []*DocumentHandler{cards_, cards_}}, OpenOptions{Page: [2]float64{float64(17.75), float64(18.75)}, FontSize: float64(19.75), Fonts: nil, MetricMatching: false, CacheLimits: nil, Resources: nil, Address: nil, RefuseRepair: false, Handlers: []*DocumentHandler{cards_, cards_}}} {
 		_ = one_
 		{
 			v := one_
 			out.line(got(ShowValue(v)))
 		}
 		{
-			v := got(one_.WithCacheLimits(CacheLimits{Bytes: uint64(25)}))
+			v := got(one_.WithCacheLimits(CacheLimits{Bytes: uint64(31)}))
 			out.line(got(ShowValue(v)))
 		}
 	}
@@ -10240,6 +10301,14 @@ func openersScript(out *shown) {
 	}
 	_ = got(HtmlTreeNew())
 	out.line(showObject(890))
+	{
+		v := MaxGunzippedBytes()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxGzipNesting()
+		out.line(showUint(v))
+	}
 	{
 		v := Fb2Fb2Namespace()
 		out.line(showText(v))
@@ -10254,6 +10323,10 @@ func openersScript(out *shown) {
 	}
 	{
 		v := MarkdownMaxMarkdownReferenceBytes()
+		out.line(showUint(v))
+	}
+	{
+		v := StandaloneMaxPrologBytes()
 		out.line(showUint(v))
 	}
 	{
@@ -12123,7 +12196,7 @@ func finishingScript(out *shown) {
 		}
 	}
 	{
-		v := got(SinkRefusalOf(WriteOptionsValue{Mode: WriteMode(1), Linearize: true, Version: [2]uint8{uint8(5), uint8(6)}, ObjectStreams: true, Compress: false, Coding: StreamCodingBrotli{Value: BrotliLevelFast}, Effort: DeflateLevelRatio, UndoFilters: false, Roles: StreamRoles{Fonts: false, Images: true, Others: false}, Syntax: ObjectSyntaxPretty, Armour: false, VerbatimMetadata: true, Identifier: FileIdentifierKept, Encryption: nil, GarbageCollect: false, DeduplicateStreams: true, Parallelism: ParallelismThreads{Value: uint64(25)}}))
+		v := got(SinkRefusalOf(WriteOptionsValue{Mode: WriteMode(1), Linearize: true, Version: [2]uint8{uint8(5), uint8(6)}, ObjectStreams: true, Compress: false, Coding: StreamCodingBrotli{Value: BrotliLevelFast}, Effort: DeflateLevelRatio, UndoFilters: false, Roles: StreamRoles{Fonts: false, Images: true, Others: false}, Syntax: ObjectSyntaxPretty, Armour: false, VerbatimMetadata: true, Identifier: FileIdentifierKept, Encryption: nil, GarbageCollect: false, DeduplicateStreams: true, Parallelism: ParallelismThreads{Value: uint64(25)}, KeepObjectStreams: false, OriginalNumbers: true, NewlineBeforeEndstream: false}))
 		out.line(showOption(v, func(v SinkRefusal) string { return showArm(1312, int(v)) }))
 	}
 	for _, one_ := range []SubsetRefusal{SubsetRefusalNoGlyphResolved, SubsetRefusalProgramNotRebuildable, SubsetRefusalSubsetNotSmaller} {

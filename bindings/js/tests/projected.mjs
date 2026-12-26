@@ -656,7 +656,7 @@ function sources_script(pdf, shown) {
     shown.line(pdf.showValue(one_, "#93;"));
   }
   shown.line(pdf.showValue(pdf.sourceMissAt([8n, 9n]), "#93;"));
-  for (const one_ of [{ kind: "not_a_pdf" }, { kind: "empty" }, { kind: "unsupported_archive", value: "encrypted" }, { kind: "source_unavailable", value: { needed: [4n, 5n] } }, { kind: "needs_repair", value: { offset: 7n, object: { num: 10, gen: 11 }, kind: { kind: "page_count_mismatch" } } }]) {
+  for (const one_ of [{ kind: "not_a_pdf" }, { kind: "empty" }, { kind: "unsupported_archive", value: "encrypted" }, { kind: "source_unavailable", value: { needed: [4n, 5n] } }, { kind: "needs_repair", value: { offset: 7n, object: { num: 10, gen: 11 }, kind: { kind: "page_count_mismatch" } } }, { kind: "gzip", value: { kind: "too_large" } }]) {
     shown.line(pdf.showValue(one_, "#80;"));
   }
   for (const one_ of ["not_a_zip", "damaged", "encrypted", "multi_disk", "zip64_out_of_bounds", "no_images", "too_large", "unreadable_package", "interleaved", "invalid_part_name", "ambiguous_part_names", "no_fixed_pages", "unreadable_container", "rootfile_missing", "encrypted_resources", "unpaginated_book", "unreadable_package_document", "unsupported_package_version", "empty_spine"]) {
@@ -2084,7 +2084,7 @@ function page_assembly_script(pdf, shown) {
   shown.line("object 688");
   shown.line(pdf.showValue(pdf.splitByBlankPages(doc_), "#703;"));
   shown.tries(() => pdf.splitByOutline(doc_), "#703;", "#704;");
-  shown.tries(() => pdf.splitBySize(doc_, 19, { write: { mode: "rewrite", linearize: true, version: [25, 26], objectStreams: true, compress: false, coding: { kind: "flate" }, effort: "fast", undoFilters: true, roles: { fonts: true, images: false, others: true }, syntax: "plain", armour: true, verbatimMetadata: false, identifier: "revised", encryption: undefined, garbageCollect: true, deduplicateStreams: false, parallelism: { kind: "serial" } }, external: { kind: "keep" }, content: { kind: "minify" }, fonts: "keep", type1: "convert", unifyFonts: false, standard14: "drop", images: { kind: "recode", value: { continuous: { kind: "keep" }, jpegProcess: "baseline", jpegHuffman: "annex_k", bilevel: "keep", maxPpi: undefined, resampling: "box", thresholdPpi: undefined, measuredAt: "smallest" } }, embed: { kind: "leave" }, metricMatching: true, stats: false, parallelism: { kind: "threads", value: 64 } }), "#703;", "#704;");
+  shown.tries(() => pdf.splitBySize(doc_, 19, { write: { mode: "rewrite", linearize: true, version: [25, 26], objectStreams: true, compress: false, coding: { kind: "flate" }, effort: "fast", undoFilters: true, roles: { fonts: true, images: false, others: true }, syntax: "plain", armour: true, verbatimMetadata: false, identifier: "revised", encryption: undefined, garbageCollect: true, deduplicateStreams: false, parallelism: { kind: "serial" }, keepObjectStreams: false, originalNumbers: true, newlineBeforeEndstream: false }, external: { kind: "keep" }, content: { kind: "minify" }, fonts: "keep", type1: "convert", unifyFonts: true, standard14: "drop", images: { kind: "recode", value: { continuous: { kind: "keep" }, jpegProcess: "baseline", jpegHuffman: "annex_k", bilevel: "keep", maxPpi: undefined, resampling: "box", thresholdPpi: undefined, measuredAt: "smallest" } }, embed: { kind: "leave" }, metricMatching: false, stats: true, parallelism: { kind: "threads", value: 67 } }), "#703;", "#704;");
 }
 
 function settings_script(pdf, shown) {
@@ -3073,6 +3073,12 @@ function save_options_script(pdf, shown) {
     shown.line(pdf.showValue(one_, "#845;"));
     shown.line(pdf.showValue(pdf.standard14OutcomeReport(one_), "?#712;"));
   }
+  shown.line(pdf.showValue(pdf.writeOptionsNormalised(), "#197;"));
+  shown.line(pdf.showValue(pdf.fileIdentifierStatic(), "y"));
+  const source_ = shown.givenOpen(shown.file("testdata/simple-text.pdf"));
+  shown.line(pdf.showValue(shown.givenEdit(source_).saveCounted(pdf.writeOptionsNormalised(), pdf.PdfWork.new()), "y"));
+  shown.line(pdf.showValue(shown.givenEdit(source_).saveCounted({ identifier: "static", keepObjectStreams: true, newlineBeforeEndstream: false }, pdf.PdfWork.new()), "y"));
+  shown.line(pdf.showValue(shown.givenEdit(source_).saveCounted({ syntax: "line", originalNumbers: true }, pdf.PdfWork.new()), "y"));
   appended_.document();
   shown.line("object 17");
   shown.line(pdf.showValue(appended_.fullOpen(), "?#73;"));
@@ -3163,6 +3169,15 @@ function openers_script(pdf, shown) {
   shown.line(pdf.showValue(pdf.PdfDocument.openStreamingWith(pdf.PdfSliceSource.new(shown.file("testdata/simple-text.pdf")).asByteSource(), pdf.openOptionsWithFonts(pdf.openOptionsAtPage(200.0, 200.0), pdf.PdfSimpleFontProvider.default().asFontProvider())).pages(), "[#34;"));
   shown.fails(() => pdf.PdfDocument.openWith(new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10]), options_), "#80;");
   shown.line(pdf.showValue(pdf.PdfDocument.openMarkdown(shown.file("testdata/formats/notes.md"), options_).pages(), "[#34;"));
+  const cards_ = pdf.PdfDocumentHandler.of((p0) => { shown.line(pdf.showValue(p0, "y")); return shown.file("testdata/simple-text.pdf"); });
+  const handled_ = pdf.PdfDocument.openWith(new Uint8Array([67, 65, 82, 68, 83, 10, 49, 10]), pdf.openOptionsWithHandler({}, cards_));
+  shown.line(pdf.showValue(handled_.pages(), "[#34;"));
+  shown.line(pdf.showValue(handled_.handledBy(), "?z"));
+  shown.line(pdf.showValue(handled_.gzipLayers(), "z"));
+  const silent_ = { ...{}, handlers: [pdf.PdfDocumentHandler.of((p0) => { shown.line(pdf.showValue(p0, "y")); return undefined; }), cards_] };
+  shown.line(pdf.showValue(pdf.PdfDocument.openWith(new Uint8Array([67, 65, 82, 68, 83, 10, 50, 10]), silent_).handledBy(), "?z"));
+  shown.fails(() => pdf.PdfDocument.openWith(new Uint8Array([67, 65, 82, 68, 83, 10, 51, 10]), pdf.openOptionsWithHandler({}, pdf.PdfDocumentHandler.of((p0) => { shown.line(pdf.showValue(p0, "y")); return new Uint8Array([110, 111, 32, 112, 100, 102]); }))), "#80;");
+  shown.fails(() => pdf.PdfDocument.openWith(new Uint8Array([31, 139, 8]), {}), "#80;");
   laid_.report();
   shown.line("object 889");
   shown.line(pdf.showValue(report_.cost(), "#397;"));
@@ -3170,19 +3185,22 @@ function openers_script(pdf, shown) {
   shown.line(pdf.showValue(report_.margin(), "r"));
   shown.line(tree_.body() === undefined ? "none" : "object 888");
   shown.line(tree_.root() === undefined ? "none" : "object 888");
-  for (const one_ of [{ page: [1.75, 2.75], fontSize: 3.75, fonts: undefined, metricMatching: false, cacheLimits: { bytes: 9n }, resources: undefined, address: "t12\u00e9", refuseRepair: true }, { page: [14.75, 15.75], fontSize: 16.75, fonts: undefined, metricMatching: true, cacheLimits: undefined, resources: undefined, address: undefined, refuseRepair: true }]) {
+  for (const one_ of [{ page: [1.75, 2.75], fontSize: 3.75, fonts: undefined, metricMatching: false, cacheLimits: { bytes: 9n }, resources: undefined, address: "t12\u00e9", refuseRepair: true, handlers: [cards_, cards_] }, { page: [17.75, 18.75], fontSize: 19.75, fonts: undefined, metricMatching: false, cacheLimits: undefined, resources: undefined, address: undefined, refuseRepair: false, handlers: [cards_, cards_] }]) {
     shown.line(pdf.showValue(one_, "#899;"));
-    shown.line(pdf.showValue(pdf.openOptionsWithCacheLimits(one_, { bytes: 25n }), "#899;"));
+    shown.line(pdf.showValue(pdf.openOptionsWithCacheLimits(one_, { bytes: 31n }), "#899;"));
   }
   for (const one_ of [{ value: files_ }, { value: files_ }]) {
     shown.line(pdf.showValue(one_, "#1178;"));
   }
   pdf.PdfHtmlTree.new();
   shown.line("object 890");
+  shown.line(pdf.showValue(pdf.maxGunzippedBytes(), "z"));
+  shown.line(pdf.showValue(pdf.maxGzipNesting(), "z"));
   shown.line(pdf.showValue(pdf.fb2Fb2Namespace(), "t"));
   shown.line(pdf.showValue(pdf.fb2Stylesheet(), "t"));
   shown.line(pdf.showValue(pdf.markdownMaxMarkdownNesting(), "z"));
   shown.line(pdf.showValue(pdf.markdownMaxMarkdownReferenceBytes(), "z"));
+  shown.line(pdf.showValue(pdf.standaloneMaxPrologBytes(), "z"));
   shown.line(pdf.showValue(pdf.standaloneSniffWindow(), "z"));
 }
 
@@ -3931,7 +3949,7 @@ function finishing_script(pdf, shown) {
   for (const one_ of ["update", "linearized", "object_streams", "garbage_collection", "deduplication", "roles", "brotli", "undone_filters", "verbatim_metadata", "streamed"]) {
     shown.line(pdf.showValue(one_, "#1312;"));
   }
-  shown.line(pdf.showValue(pdf.sinkRefusalOf({ mode: "incremental", linearize: true, version: [5, 6], objectStreams: true, compress: false, coding: { kind: "brotli", value: "fast" }, effort: "ratio", undoFilters: false, roles: { fonts: false, images: true, others: false }, syntax: "pretty", armour: false, verbatimMetadata: true, identifier: "kept", encryption: undefined, garbageCollect: false, deduplicateStreams: true, parallelism: { kind: "threads", value: 25 } }), "?#1312;"));
+  shown.line(pdf.showValue(pdf.sinkRefusalOf({ mode: "incremental", linearize: true, version: [5, 6], objectStreams: true, compress: false, coding: { kind: "brotli", value: "fast" }, effort: "ratio", undoFilters: false, roles: { fonts: false, images: true, others: false }, syntax: "pretty", armour: false, verbatimMetadata: true, identifier: "kept", encryption: undefined, garbageCollect: false, deduplicateStreams: true, parallelism: { kind: "threads", value: 25 }, keepObjectStreams: false, originalNumbers: true, newlineBeforeEndstream: false }), "?#1312;"));
   for (const one_ of ["no_glyph_resolved", "program_not_rebuildable", "subset_not_smaller"]) {
     shown.line(pdf.showValue(one_, "#1317;"));
   }

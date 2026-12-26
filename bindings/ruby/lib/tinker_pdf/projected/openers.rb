@@ -15,6 +15,11 @@ module TinkerPdf
     extern 'int tpdf_open_options_default(void **out)'
     extern 'int tpdf_page_box_default(void **out)'
     extern 'int tpdf_placed_element_default(void **out)'
+    extern 'void tpdf_document_handler_free(void *document_handler)'
+    extern 'int tpdf_document_handler_take(void *value, uint32_t place, void **out)'
+    extern 'int tpdf_document_handler_value(void *document_handler, void **out)'
+    extern 'int tpdf_document_gzip_layers(void *document, uint64_t *out)'
+    extern 'int tpdf_document_handled_by(void *document, int *has_out, uint64_t *out)'
     extern 'int tpdf_document_open_markdown(const uint8_t *bytes, size_t bytes_len, void *options, void **out)'
     extern 'int tpdf_document_open_streaming_with(void *source, void *options, void **out)'
     extern 'int tpdf_document_open_with(const uint8_t *bytes, size_t bytes_len, void *options, void **out)'
@@ -25,6 +30,7 @@ module TinkerPdf
     extern 'int tpdf_builder_from_html_with(const uint8_t *markup, size_t markup_len, const char *stylesheet, void *page, void *resources, void **out)'
     extern 'int tpdf_builder_from_markdown(const char *text, const char *stylesheet, void *page, void **out)'
     extern 'int tpdf_builder_from_markdown_with(const char *text, const char *stylesheet, void *page, void *resources, void **out)'
+    extern 'int tpdf_document_handler_of(void *document, void *document_ctx, void *document_free, void **out)'
     extern 'int tpdf_html_box_lay_out(void *html_box, const uint8_t *markup, size_t markup_len, const char *stylesheet, void **out)'
     extern 'int tpdf_html_box_lay_out_tree(void *html_box, void *tree, const char *stylesheet, void **out)'
     extern 'int tpdf_html_box_lay_out_tree_with(void *html_box, void *tree, const char *stylesheet, void *resources, void **out)'
@@ -68,6 +74,7 @@ module TinkerPdf
     extern 'int tpdf_open_options_with_address(void *open_options, const char *address, void **out)'
     extern 'int tpdf_open_options_with_cache_limits(void *open_options, void *limits, void **out)'
     extern 'int tpdf_open_options_with_fonts(void *open_options, void *provider, void **out)'
+    extern 'int tpdf_open_options_with_handler(void *open_options, void *handler, void **out)'
     extern 'int tpdf_open_options_with_metric_matching(void *open_options, int on, void **out)'
     extern 'int tpdf_open_options_with_repair_refused(void *open_options, int on, void **out)'
     extern 'int tpdf_open_options_with_resources(void *open_options, void *provider, void **out)'
@@ -80,10 +87,13 @@ module TinkerPdf
     extern 'int tpdf_standalone_base64_decode(const uint8_t *text, size_t text_len, void **out)'
     extern 'int tpdf_standalone_data_url(const char *url, void **out)'
     extern 'int tpdf_standalone_sniff(const uint8_t *bytes, size_t bytes_len, void **out)'
+    extern 'uint64_t tpdf_max_gunzipped_bytes(void)'
+    extern 'uint64_t tpdf_max_gzip_nesting(void)'
     extern 'void *tpdf_fb2_fb2_namespace(size_t *len)'
     extern 'void *tpdf_fb2_stylesheet(size_t *len)'
     extern 'uint64_t tpdf_markdown_max_markdown_nesting(void)'
     extern 'uint64_t tpdf_markdown_max_markdown_reference_bytes(void)'
+    extern 'uint64_t tpdf_standalone_max_prolog_bytes(void)'
     extern 'uint64_t tpdf_standalone_sniff_window(void)'
   end
 
@@ -169,7 +179,8 @@ module TinkerPdf
   # resources:: What answers for the resources the document names outside itself: the style sheets, pictures and faces a loose HTML, SVG, Markdown or FB2 file names beside itself, and an EPUB's remote ones, each by its `ResourceName` and once in an open (`host_resources`).
   # address:: Where the document lies, for the references it makes to resolve against: a path below the root `OpenOptions::resources` serves (`notes/2026/note.html`), or an absolute URL (`https://example.com/notes/note.html`).
   # refuse_repair:: Whether a PDF is refused where anything in it would have to be repaired to be read (`OpenError::NeedsRepair`). Off by default: a damaged file opens wherever anything can be recovered.
-  OpenOptions = Values.struct(899, 'OpenOptions', page: '(rr)', font_size: 'r', fonts: '?#71;', metric_matching: 'b', cache_limits: '?#105;', resources: '?#911;', address: '?t', refuse_repair: 'b')
+  # handlers:: The host's own makers of documents, asked in this order for a file that nothing here opens (`DocumentHandler`): a format the engine does not read, or a container it knows and refuses. The first that makes a document of it has made this one, and `Document::handled_by` says which it was.
+  OpenOptions = Values.struct(899, 'OpenOptions', page: '(rr)', font_size: 'r', fonts: '?#71;', metric_matching: 'b', cache_limits: '?#105;', resources: '?#911;', address: '?t', refuse_repair: 'b', handlers: '[#1364;')
 
   # The page a document made by `FromHtml::from_html` is laid into.
   #
@@ -205,6 +216,58 @@ module TinkerPdf
   #
   # value:: RFC 2397's `data:` URLs, answered from their own bytes; every other reference handed to the provider behind.
   DataUrls = Values.struct(1178, 'DataUrls', value: '#884;')
+
+  # A host that makes the documents of a format.
+  DocumentHandler = Values.object(1364, free: :tpdf_document_handler_free, take: :tpdf_document_handler_take, value: :tpdf_document_handler_value)
+
+  # Why a member, or a file of them, is refused.
+  #
+  # NotGzip:: Fewer than the ten bytes of a header, or ID1 and ID2 not 31 and 139.
+  # Method:: A compression method other than 8, deflate: 2.3.1 reserves 0 to 7 and defines nothing past 8.
+  # ReservedFlags:: FLG with a reserved bit (5, 6 or 7) set, the flags as written: 2.3.1.2 makes it an error, since the bit may announce a field this reader would read as data.
+  # TruncatedHeader:: The input ends inside the header: before XLEN's bytes, before a name's or a comment's terminating zero, or before the CRC16.
+  # HeaderCrc:: FHCRC is set and the CRC16 is not the two least significant bytes of the CRC-32 of the header before it.
+  # CorruptData:: The compressed blocks are not RFC 1951 deflate: a reserved block type, an invalid code, a distance before the data.
+  # TruncatedData:: The input ends inside the compressed blocks.
+  # TruncatedTrailer:: The input ends inside the eight-byte trailer.
+  # Crc:: CRC32 is not the CRC-32 of the inflated data.
+  # Size:: ISIZE is not the inflated data's length modulo 2^32.
+  # ExceedsOutputLimit:: The data inflates past the caller's `Limits::max_output`: refused, not cut, for a document cut short is a different document.
+  # TrailingBytes:: Bytes after a member that begin no member: 2.2 puts nothing between or after the members of a file.
+  GzipError = Values.arms(
+    1365, 'GzipError',
+    NotGzip: [0, {}],
+    Method: [1, { value: 'u8' }],
+    ReservedFlags: [2, { value: 'u8' }],
+    TruncatedHeader: [3, {}],
+    HeaderCrc: [4, { stated: 'u16', computed: 'u16' }],
+    CorruptData: [5, {}],
+    TruncatedData: [6, {}],
+    TruncatedTrailer: [7, {}],
+    Crc: [8, { stated: 'u32', computed: 'u32' }],
+    Size: [9, { stated: 'u32', computed: 'u32' }],
+    ExceedsOutputLimit: [10, { limit: 'z' }],
+    TrailingBytes: [11, { at: 'z' }]
+  )
+
+  # Why a gzip file did not open as the document it wraps.
+  #
+  # Unreadable:: It does not read: its header or its data is damaged or cut off, or what inflated is not what its checksum and its size say (RFC 1952 2.3).
+  # TooDeep:: It is wrapped in more gzip files than `MAX_GZIP_NESTING`.
+  # TooLarge:: What it wraps is past `MAX_GUNZIPPED_BYTES`.
+  GzipRefusal = Values.arms(
+    1366, 'GzipRefusal',
+    Unreadable: [0, { value: '#1365;' }],
+    TooDeep: [1, {}],
+    TooLarge: [2, {}]
+  )
+
+  # The most bytes that taking one document out of its gzip files may inflate, over
+  # every member of them and every wrapping.
+  MAX_GUNZIPPED_BYTES = Native.tpdf_max_gunzipped_bytes
+
+  # How many gzip files, one inside the other, a document is taken out of.
+  MAX_GZIP_NESTING = Native.tpdf_max_gzip_nesting
 
   class Builder
     # A builder holding `markup` laid out into pages of `page`, with
@@ -265,6 +328,22 @@ module TinkerPdf
   end
 
   class Document
+    # How many gzip files, one inside the other, this document was taken out of:
+    # none where the bytes it was opened from are the document.
+    def gzip_layers
+      Crossing.open do |call|
+        call.answer('z') { |out| Native.tpdf_document_gzip_layers(call.lend(self, 17, 'document'), out) }
+      end
+    end
+
+    # Which of `OpenOptions::handlers` made this document, by its place among
+    # them; `None` where a reader of the engine's opened it.
+    def handled_by
+      Crossing.open do |call|
+        call.answer('?z') { |has, out| Native.tpdf_document_handled_by(call.lend(self, 17, 'document'), has, out) }
+      end
+    end
+
     # Opens bytes as a **Markdown** document (CommonMark 0.31.2, tier 5's
     # formats row), laid out as a loose XHTML file is.
     def self.open_markdown(bytes, options)
@@ -293,6 +372,18 @@ module TinkerPdf
     def self.sniff(bytes)
       Crossing.open do |call|
         call.answer('b') { |out| Native.tpdf_document_sniff(call.bytes(bytes, 'bytes'), bytes.bytesize, out) }
+      end
+    end
+  end
+
+  class DocumentHandler
+    # One that answers as the function does, which is kept until nothing that was
+    # handed this is left and may be called from any thread until then. What it
+    # throws reaches no caller: it has answered nothing.
+    def self.of(document = nil, &block)
+      document ||= block
+      Crossing.open do |call|
+        call.answer('#1364;') { |out| Native.tpdf_document_handler_of(KeptCall::FUNCTION, KeptCall.keep(document, '(y)', '?y', 'document'), KeptCall::FREE, out) }
       end
     end
   end
@@ -690,6 +781,14 @@ module TinkerPdf
       end
     end
 
+    # The same options with one more maker of documents, asked after those there
+    # are (`OpenOptions::handlers`).
+    def with_handler(handler)
+      Crossing.open do |call|
+        call.answer('#899;') { |out| Native.tpdf_open_options_with_handler(call.value(self, '#899;', 'open_options'), call.lend(handler, 1364, 'handler'), out) }
+      end
+    end
+
     # The same options with metric matching on or off
     # (`OpenOptions::metric_matching`).
     def with_metric_matching(on)
@@ -753,7 +852,12 @@ module TinkerPdf
   end
 
   module StandaloneModule
-    # How many bytes `sniff` looks at.
+    # How many bytes of a file are walked for the root element of a markup document:
+    # the longest prolog a document may have, with the name of its root, and open as
+    # one.
+    MAX_PROLOG_BYTES = Native.tpdf_standalone_max_prolog_bytes
+
+    # How many bytes of a file say what it is before the PDF parser is asked.
     SNIFF_WINDOW = Native.tpdf_standalone_sniff_window
 
     # RFC 4648 §4's base64, decoded.

@@ -530,6 +530,20 @@ public sealed partial class Editor
     }
 }
 
+/// <summary>The calls of <see cref="FileIdentifier"/>.</summary>
+public static partial class FileIdentifierCalls
+{
+    /// <summary>
+    /// The string that every file has under <c>FileIdentifier::Static</c>: the sixteen
+    /// characters <c>tinker-pdf/fixed</c>.
+    /// </summary>
+    public static byte[] StaticValue()
+    {
+        Native.Check(Native.tpdf_file_identifier_static(out var answer));
+        return Buffers.Take(answer);
+    }
+}
+
 public abstract partial record SubsetOutcome
 {
     /// <summary>
@@ -549,6 +563,22 @@ public abstract partial record SubsetOutcome
         using var call = new Crossing();
         Native.Check(Native.tpdf_subset_outcome_report(call.Value(w => Codec.Write(w, this)), out var answer));
         return answer == IntPtr.Zero ? null : Crossing.Take(answer, Codec.ReadSubsetReport);
+    }
+}
+
+public sealed partial record WriteOptionsValue
+{
+    /// <summary>
+    /// The form of a file that is read, searched, compared and edited as text: every
+    /// stream decompressed (<c>WriteOptions::undo_filters</c>), each object on a line that
+    /// loses nothing (<c>ObjectSyntax::Line</c>) and says what it was
+    /// (<c>WriteOptions::original_numbers</c>), none in an object stream, and the identifier
+    /// of the file it is made from (<c>FileIdentifier::Kept</c>). The rest is by default.
+    /// </summary>
+    public static WriteOptionsValue Normalised()
+    {
+        Native.Check(Native.tpdf_write_options_value_normalised(out var answer));
+        return Crossing.Take(answer, Codec.ReadWriteOptions);
     }
 }
 
@@ -798,6 +828,9 @@ internal static partial class Native
     internal static extern int tpdf_editor_set_viewer_preferences(IntPtr editor, IntPtr prefs, out int @out);
 
     [DllImport(Library)]
+    internal static extern int tpdf_file_identifier_static(out IntPtr @out);
+
+    [DllImport(Library)]
     internal static extern int tpdf_save_refusal_withheld(IntPtr saveRefusal, out IntPtr @out);
 
     [DllImport(Library)]
@@ -811,6 +844,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_viewer_preferences_is_writable(IntPtr viewerPreferences, out int @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_write_options_value_normalised(out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_content_outcome_report(IntPtr contentOutcome, out IntPtr @out);

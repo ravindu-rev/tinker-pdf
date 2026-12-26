@@ -17,21 +17,24 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param syntax How the text of each object the save writes is laid out, a stream's dictionary and a trailer among them. <code>ObjectSyntax::Plain</code> by default.
  * @param armour Write the file as ASCII text: a stream that is not text as the hexadecimal digits of its bytes, behind <code>/ASCIIHexDecode</code> (7.4.2) ahead of the filters it has, and a string that is not text in digits too.
  * @param verbatimMetadata Write the document's metadata as it came: every metadata stream, the catalog's and those of its other objects (14.3.2), with the filters and the bytes it has, and the information dictionary (14.3.3) in the text the document spells it with, as the dictionaries of those streams are.
- * @param identifier What becomes of the file's identifier (14.4). By default <code>FileIdentifier::Revised</code>.
+ * @param identifier What becomes of the file's identifier (14.4). By default <code>FileIdentifier::Revised</code>, whose strings are kept or made of what the file says, and of nothing else: one document saved twice by the same options is one file, whenever and wherever it is saved.
  * @param encryption Encrypt on save. Requires an entropy source at the call site.
  * @param garbageCollect Drop objects nothing reaches from the trailer, on a rewrite.
  * @param deduplicateStreams Merge identical streams into one object, on a rewrite.
  * @param parallelism The threads the writer may spend compressing. <code>Parallelism::Serial</code> by default.
+ * @param keepObjectStreams Keep each object in the object stream that it came in (7.5.7), on a rewrite of a document that was read from a file.
+ * @param originalNumbers Say after each object, in a comment (7.2.4), what it was in the file that the document was read from: <code>endobj % was 12 3</code>, its number there and its generation. Off by default.
+ * @param newlineBeforeEndstream End the line that the data of a stream ends on before <code>endstream</code>, in every stream the save writes, its containers and its cross-reference stream among them. On by default, as 7.3.8.1 has it that there should be an end of line there and ISO 19005 that there has to be.
  */
-public record WriteOptions(TinkerPdf.WriteMode mode, boolean linearize, Tuple2<Integer, Integer> version, boolean objectStreams, boolean compress, StreamCoding coding, DeflateLevel effort, boolean undoFilters, StreamRoles roles, ObjectSyntax syntax, boolean armour, boolean verbatimMetadata, FileIdentifier identifier, Encryption encryption, boolean garbageCollect, boolean deduplicateStreams, Parallelism parallelism) implements Value {
+public record WriteOptions(TinkerPdf.WriteMode mode, boolean linearize, Tuple2<Integer, Integer> version, boolean objectStreams, boolean compress, StreamCoding coding, DeflateLevel effort, boolean undoFilters, StreamRoles roles, ObjectSyntax syntax, boolean armour, boolean verbatimMetadata, FileIdentifier identifier, Encryption encryption, boolean garbageCollect, boolean deduplicateStreams, Parallelism parallelism, boolean keepObjectStreams, boolean originalNumbers, boolean newlineBeforeEndstream) implements Value {
     static WriteOptions read(BlockReader r) {
         r.record(197);
-        return r.done(r.more(17), new WriteOptions(r.arm(196, TinkerPdf.WriteMode.values()), r.bool(), r.parts(2, x0 -> new Tuple2<>(Math.toIntExact(r.unsigned()), Math.toIntExact(r.unsigned()))), r.bool(), r.bool(), StreamCoding.read(r), r.arm(118, DeflateLevel.values()), r.bool(), StreamRoles.read(r), r.arm(151, ObjectSyntax.values()), r.bool(), r.bool(), r.arm(123, FileIdentifier.values()), r.option(Encryption::read), r.bool(), r.bool(), Parallelism.read(r)));
+        return r.done(r.more(20), new WriteOptions(r.arm(196, TinkerPdf.WriteMode.values()), r.bool(), r.parts(2, x0 -> new Tuple2<>(Math.toIntExact(r.unsigned()), Math.toIntExact(r.unsigned()))), r.bool(), r.bool(), StreamCoding.read(r), r.arm(118, DeflateLevel.values()), r.bool(), StreamRoles.read(r), r.arm(151, ObjectSyntax.values()), r.bool(), r.bool(), r.arm(123, FileIdentifier.values()), r.option(Encryption::read), r.bool(), r.bool(), Parallelism.read(r), r.bool(), r.bool(), r.bool()));
     }
 
     @Override
     public void write(BlockWriter w) {
-        w.record(197, 0, 17);
+        w.record(197, 0, 20);
         w.arm(196, mode);
         w.bool(linearize);
         w.parts(2);
@@ -51,6 +54,9 @@ public record WriteOptions(TinkerPdf.WriteMode mode, boolean linearize, Tuple2<I
         w.bool(garbageCollect);
         w.bool(deduplicateStreams);
         w.value(parallelism);
+        w.bool(keepObjectStreams);
+        w.bool(originalNumbers);
+        w.bool(newlineBeforeEndstream);
     }
 
     /** The facade's default, to set the fields of. */
@@ -64,86 +70,116 @@ public record WriteOptions(TinkerPdf.WriteMode mode, boolean linearize, Tuple2<I
 
     /** The same with another {@link #mode}. */
     public WriteOptions withMode(TinkerPdf.WriteMode mode) {
-        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism);
+        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism, keepObjectStreams, originalNumbers, newlineBeforeEndstream);
     }
 
     /** The same with another {@link #linearize}. */
     public WriteOptions withLinearize(boolean linearize) {
-        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism);
+        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism, keepObjectStreams, originalNumbers, newlineBeforeEndstream);
     }
 
     /** The same with another {@link #version}. */
     public WriteOptions withVersion(Tuple2<Integer, Integer> version) {
-        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism);
+        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism, keepObjectStreams, originalNumbers, newlineBeforeEndstream);
     }
 
     /** The same with another {@link #objectStreams}. */
     public WriteOptions withObjectStreams(boolean objectStreams) {
-        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism);
+        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism, keepObjectStreams, originalNumbers, newlineBeforeEndstream);
     }
 
     /** The same with another {@link #compress}. */
     public WriteOptions withCompress(boolean compress) {
-        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism);
+        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism, keepObjectStreams, originalNumbers, newlineBeforeEndstream);
     }
 
     /** The same with another {@link #coding}. */
     public WriteOptions withCoding(StreamCoding coding) {
-        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism);
+        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism, keepObjectStreams, originalNumbers, newlineBeforeEndstream);
     }
 
     /** The same with another {@link #effort}. */
     public WriteOptions withEffort(DeflateLevel effort) {
-        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism);
+        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism, keepObjectStreams, originalNumbers, newlineBeforeEndstream);
     }
 
     /** The same with another {@link #undoFilters}. */
     public WriteOptions withUndoFilters(boolean undoFilters) {
-        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism);
+        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism, keepObjectStreams, originalNumbers, newlineBeforeEndstream);
     }
 
     /** The same with another {@link #roles}. */
     public WriteOptions withRoles(StreamRoles roles) {
-        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism);
+        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism, keepObjectStreams, originalNumbers, newlineBeforeEndstream);
     }
 
     /** The same with another {@link #syntax}. */
     public WriteOptions withSyntax(ObjectSyntax syntax) {
-        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism);
+        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism, keepObjectStreams, originalNumbers, newlineBeforeEndstream);
     }
 
     /** The same with another {@link #armour}. */
     public WriteOptions withArmour(boolean armour) {
-        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism);
+        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism, keepObjectStreams, originalNumbers, newlineBeforeEndstream);
     }
 
     /** The same with another {@link #verbatimMetadata}. */
     public WriteOptions withVerbatimMetadata(boolean verbatimMetadata) {
-        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism);
+        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism, keepObjectStreams, originalNumbers, newlineBeforeEndstream);
     }
 
     /** The same with another {@link #identifier}. */
     public WriteOptions withIdentifier(FileIdentifier identifier) {
-        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism);
+        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism, keepObjectStreams, originalNumbers, newlineBeforeEndstream);
     }
 
     /** The same with another {@link #encryption}. */
     public WriteOptions withEncryption(Encryption encryption) {
-        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism);
+        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism, keepObjectStreams, originalNumbers, newlineBeforeEndstream);
     }
 
     /** The same with another {@link #garbageCollect}. */
     public WriteOptions withGarbageCollect(boolean garbageCollect) {
-        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism);
+        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism, keepObjectStreams, originalNumbers, newlineBeforeEndstream);
     }
 
     /** The same with another {@link #deduplicateStreams}. */
     public WriteOptions withDeduplicateStreams(boolean deduplicateStreams) {
-        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism);
+        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism, keepObjectStreams, originalNumbers, newlineBeforeEndstream);
     }
 
     /** The same with another {@link #parallelism}. */
     public WriteOptions withParallelism(Parallelism parallelism) {
-        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism);
+        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism, keepObjectStreams, originalNumbers, newlineBeforeEndstream);
+    }
+
+    /** The same with another {@link #keepObjectStreams}. */
+    public WriteOptions withKeepObjectStreams(boolean keepObjectStreams) {
+        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism, keepObjectStreams, originalNumbers, newlineBeforeEndstream);
+    }
+
+    /** The same with another {@link #originalNumbers}. */
+    public WriteOptions withOriginalNumbers(boolean originalNumbers) {
+        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism, keepObjectStreams, originalNumbers, newlineBeforeEndstream);
+    }
+
+    /** The same with another {@link #newlineBeforeEndstream}. */
+    public WriteOptions withNewlineBeforeEndstream(boolean newlineBeforeEndstream) {
+        return new WriteOptions(mode, linearize, version, objectStreams, compress, coding, effort, undoFilters, roles, syntax, armour, verbatimMetadata, identifier, encryption, garbageCollect, deduplicateStreams, parallelism, keepObjectStreams, originalNumbers, newlineBeforeEndstream);
+    }
+
+    /**
+     * The form of a file that is read, searched, compared and edited as text: every
+     * stream decompressed (<code>WriteOptions::undo_filters</code>), each object on a line that
+     * loses nothing (<code>ObjectSyntax::Line</code>) and says what it was
+     * (<code>WriteOptions::original_numbers</code>), none in an object stream, and the identifier
+     * of the file it is made from (<code>FileIdentifier::Kept</code>). The rest is by default.
+     */
+    public static WriteOptions normalised() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSaveOptions.tpdf_write_options_value_normalised, out);
+            return call.take(out, WriteOptions::read);
+        }
     }
 }

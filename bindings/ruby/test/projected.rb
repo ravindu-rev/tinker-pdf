@@ -657,7 +657,7 @@ module Projected
       shown.line(TinkerPdf::Values.show(the_one, '#93;'))
     end
     shown.line(TinkerPdf::Values.show(TinkerPdf::SourceMiss.at([8, 9]), '#93;'))
-    [TinkerPdf::OpenError::NotAPdf.new, TinkerPdf::OpenError::Empty.new, TinkerPdf::OpenError::UnsupportedArchive.new(value: TinkerPdf::ArchiveRefusal::ENCRYPTED), TinkerPdf::OpenError::SourceUnavailable.new(value: TinkerPdf::SourceMiss.new(needed: [4, 5])), TinkerPdf::OpenError::NeedsRepair.new(value: TinkerPdf::WarningValue.new(offset: 7, object: TinkerPdf::ObjRef.new(num: 10, gen: 11), kind: TinkerPdf::WarningKind::PageCountMismatch.new))].each do |the_one|
+    [TinkerPdf::OpenError::NotAPdf.new, TinkerPdf::OpenError::Empty.new, TinkerPdf::OpenError::UnsupportedArchive.new(value: TinkerPdf::ArchiveRefusal::ENCRYPTED), TinkerPdf::OpenError::SourceUnavailable.new(value: TinkerPdf::SourceMiss.new(needed: [4, 5])), TinkerPdf::OpenError::NeedsRepair.new(value: TinkerPdf::WarningValue.new(offset: 7, object: TinkerPdf::ObjRef.new(num: 10, gen: 11), kind: TinkerPdf::WarningKind::PageCountMismatch.new)), TinkerPdf::OpenError::Gzip.new(value: TinkerPdf::GzipRefusal::TooLarge.new)].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#80;'))
     end
     [TinkerPdf::ArchiveRefusal::NOT_A_ZIP, TinkerPdf::ArchiveRefusal::DAMAGED, TinkerPdf::ArchiveRefusal::ENCRYPTED, TinkerPdf::ArchiveRefusal::MULTI_DISK, TinkerPdf::ArchiveRefusal::ZIP64_OUT_OF_BOUNDS, TinkerPdf::ArchiveRefusal::NO_IMAGES, TinkerPdf::ArchiveRefusal::TOO_LARGE, TinkerPdf::ArchiveRefusal::UNREADABLE_PACKAGE, TinkerPdf::ArchiveRefusal::INTERLEAVED, TinkerPdf::ArchiveRefusal::INVALID_PART_NAME, TinkerPdf::ArchiveRefusal::AMBIGUOUS_PART_NAMES, TinkerPdf::ArchiveRefusal::NO_FIXED_PAGES, TinkerPdf::ArchiveRefusal::UNREADABLE_CONTAINER, TinkerPdf::ArchiveRefusal::ROOTFILE_MISSING, TinkerPdf::ArchiveRefusal::ENCRYPTED_RESOURCES, TinkerPdf::ArchiveRefusal::UNPAGINATED_BOOK, TinkerPdf::ArchiveRefusal::UNREADABLE_PACKAGE_DOCUMENT, TinkerPdf::ArchiveRefusal::UNSUPPORTED_PACKAGE_VERSION, TinkerPdf::ArchiveRefusal::EMPTY_SPINE].each do |the_one|
@@ -2084,7 +2084,7 @@ module Projected
     shown.line('object 688')
     shown.line(TinkerPdf::Values.show(TinkerPdf::SplitModule.by_blank_pages(the_doc), '#703;'))
     shown.tries('#703;', '#704;') { TinkerPdf::SplitModule.by_outline(the_doc) }
-    shown.tries('#703;', '#704;') { TinkerPdf::SplitModule.by_size(the_doc, 19, TinkerPdf::SaveOptions.new(write: TinkerPdf::WriteOptionsValue.new(mode: TinkerPdf::WriteMode::REWRITE, linearize: true, version: [25, 26], object_streams: true, compress: false, coding: TinkerPdf::StreamCoding::Flate.new, effort: TinkerPdf::DeflateLevel::FAST, undo_filters: true, roles: TinkerPdf::StreamRoles.new(fonts: true, images: false, others: true), syntax: TinkerPdf::ObjectSyntax::PLAIN, armour: true, verbatim_metadata: false, identifier: TinkerPdf::FileIdentifier::REVISED, encryption: nil, garbage_collect: true, deduplicate_streams: false, parallelism: TinkerPdf::Parallelism::Serial.new), external: TinkerPdf::ExternalStreams::Keep.new, content: TinkerPdf::ContentPolicy::Minify.new, fonts: TinkerPdf::FontPolicy::KEEP, type1: TinkerPdf::Type1Programs::CONVERT, unify_fonts: false, standard_14: TinkerPdf::Standard14Programs::DROP, images: TinkerPdf::ImagePolicy::Recode.new(value: TinkerPdf::ImageRecoding.new(continuous: TinkerPdf::ContinuousCodec::Keep.new, jpeg_process: TinkerPdf::JpegProcess::BASELINE, jpeg_huffman: TinkerPdf::JpegHuffman::ANNEX_K, bilevel: TinkerPdf::BilevelCodec::KEEP, max_ppi: nil, resampling: TinkerPdf::Resampling::BOX, threshold_ppi: nil, measured_at: TinkerPdf::MeasuredAt::SMALLEST)), embed: TinkerPdf::FontEmbedding::Leave.new, metric_matching: true, stats: false, parallelism: TinkerPdf::Parallelism::Threads.new(value: 64))) }
+    shown.tries('#703;', '#704;') { TinkerPdf::SplitModule.by_size(the_doc, 19, TinkerPdf::SaveOptions.new(write: TinkerPdf::WriteOptionsValue.new(mode: TinkerPdf::WriteMode::REWRITE, linearize: true, version: [25, 26], object_streams: true, compress: false, coding: TinkerPdf::StreamCoding::Flate.new, effort: TinkerPdf::DeflateLevel::FAST, undo_filters: true, roles: TinkerPdf::StreamRoles.new(fonts: true, images: false, others: true), syntax: TinkerPdf::ObjectSyntax::PLAIN, armour: true, verbatim_metadata: false, identifier: TinkerPdf::FileIdentifier::REVISED, encryption: nil, garbage_collect: true, deduplicate_streams: false, parallelism: TinkerPdf::Parallelism::Serial.new, keep_object_streams: false, original_numbers: true, newline_before_endstream: false), external: TinkerPdf::ExternalStreams::Keep.new, content: TinkerPdf::ContentPolicy::Minify.new, fonts: TinkerPdf::FontPolicy::KEEP, type1: TinkerPdf::Type1Programs::CONVERT, unify_fonts: true, standard_14: TinkerPdf::Standard14Programs::DROP, images: TinkerPdf::ImagePolicy::Recode.new(value: TinkerPdf::ImageRecoding.new(continuous: TinkerPdf::ContinuousCodec::Keep.new, jpeg_process: TinkerPdf::JpegProcess::BASELINE, jpeg_huffman: TinkerPdf::JpegHuffman::ANNEX_K, bilevel: TinkerPdf::BilevelCodec::KEEP, max_ppi: nil, resampling: TinkerPdf::Resampling::BOX, threshold_ppi: nil, measured_at: TinkerPdf::MeasuredAt::SMALLEST)), embed: TinkerPdf::FontEmbedding::Leave.new, metric_matching: false, stats: true, parallelism: TinkerPdf::Parallelism::Threads.new(value: 67))) }
   end
 
   def self.settings_script(shown)
@@ -3072,6 +3072,12 @@ module Projected
       shown.line(TinkerPdf::Values.show(the_one, '#845;'))
       shown.line(TinkerPdf::Values.show(the_one.report, '?#712;'))
     end
+    shown.line(TinkerPdf::Values.show(TinkerPdf::WriteOptionsValue.normalised, '#197;'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::FileIdentifier.static, 'y'))
+    the_source = Shown.given_open(Shown.file('testdata/simple-text.pdf'))
+    shown.line(TinkerPdf::Values.show(Shown.given_edit(the_source).save_counted(TinkerPdf::WriteOptionsValue.normalised, TinkerPdf::Work.new), 'y'))
+    shown.line(TinkerPdf::Values.show(Shown.given_edit(the_source).save_counted(TinkerPdf::WriteOptionsValue.default.tap { |v| v.identifier = TinkerPdf::FileIdentifier::STATIC; v.keep_object_streams = true; v.newline_before_endstream = false }, TinkerPdf::Work.new), 'y'))
+    shown.line(TinkerPdf::Values.show(Shown.given_edit(the_source).save_counted(TinkerPdf::WriteOptionsValue.default.tap { |v| v.syntax = TinkerPdf::ObjectSyntax::LINE; v.original_numbers = true }, TinkerPdf::Work.new), 'y'))
     the_appended.document
     shown.line('object 17')
     shown.line(TinkerPdf::Values.show(the_appended.full_open, '?#73;'))
@@ -3162,6 +3168,15 @@ module Projected
     shown.line(TinkerPdf::Values.show(TinkerPdf::Document.open_streaming_with(TinkerPdf::SliceSource.new(Shown.file('testdata/simple-text.pdf')).as_byte_source, TinkerPdf::OpenOptions.at_page(200.0, 200.0).with_fonts(TinkerPdf::SimpleFontProvider.default.as_font_provider)).pages, '[#34;'))
     shown.fails('#80;') { TinkerPdf::Document.open_with("\x25\x50\x44\x46\x2d\x31\x2e\x37\x0a\x31\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x54\x79\x70\x65\x2f\x43\x61\x74\x61\x6c\x6f\x67\x3e\x3e\x20\x65\x6e\x64\x6f\x62\x6a\x0a".b, the_options) }
     shown.line(TinkerPdf::Values.show(TinkerPdf::Document.open_markdown(Shown.file('testdata/formats/notes.md'), the_options).pages, '[#34;'))
+    the_cards = TinkerPdf::DocumentHandler.of(->(p0) { shown.line(TinkerPdf::Values.show(p0, 'y')); Shown.file('testdata/simple-text.pdf') })
+    the_handled = TinkerPdf::Document.open_with("\x43\x41\x52\x44\x53\x0a\x31\x0a".b, TinkerPdf::OpenOptions.default.with_handler(the_cards))
+    shown.line(TinkerPdf::Values.show(the_handled.pages, '[#34;'))
+    shown.line(TinkerPdf::Values.show(the_handled.handled_by, '?z'))
+    shown.line(TinkerPdf::Values.show(the_handled.gzip_layers, 'z'))
+    the_silent = TinkerPdf::OpenOptions.default.dup.tap { |v| v.handlers = [TinkerPdf::DocumentHandler.of(->(p0) { shown.line(TinkerPdf::Values.show(p0, 'y')); nil }), the_cards] }
+    shown.line(TinkerPdf::Values.show(TinkerPdf::Document.open_with("\x43\x41\x52\x44\x53\x0a\x32\x0a".b, the_silent).handled_by, '?z'))
+    shown.fails('#80;') { TinkerPdf::Document.open_with("\x43\x41\x52\x44\x53\x0a\x33\x0a".b, TinkerPdf::OpenOptions.default.with_handler(TinkerPdf::DocumentHandler.of(->(p0) { shown.line(TinkerPdf::Values.show(p0, 'y')); "\x6e\x6f\x20\x70\x64\x66".b }))) }
+    shown.fails('#80;') { TinkerPdf::Document.open_with("\x1f\x8b\x08".b, TinkerPdf::OpenOptions.default) }
     the_laid.report
     shown.line('object 889')
     shown.line(TinkerPdf::Values.show(the_report.cost, '#397;'))
@@ -3169,19 +3184,22 @@ module Projected
     shown.line(TinkerPdf::Values.show(the_report.margin, 'r'))
     shown.line(the_tree.body.nil? ? 'none' : 'object 888')
     shown.line(the_tree.root.nil? ? 'none' : 'object 888')
-    [TinkerPdf::OpenOptions.new(page: [1.75, 2.75], font_size: 3.75, fonts: nil, metric_matching: false, cache_limits: TinkerPdf::CacheLimits.new(bytes: 9), resources: nil, address: "t12\u{e9}", refuse_repair: true), TinkerPdf::OpenOptions.new(page: [14.75, 15.75], font_size: 16.75, fonts: nil, metric_matching: true, cache_limits: nil, resources: nil, address: nil, refuse_repair: true)].each do |the_one|
+    [TinkerPdf::OpenOptions.new(page: [1.75, 2.75], font_size: 3.75, fonts: nil, metric_matching: false, cache_limits: TinkerPdf::CacheLimits.new(bytes: 9), resources: nil, address: "t12\u{e9}", refuse_repair: true, handlers: [the_cards, the_cards]), TinkerPdf::OpenOptions.new(page: [17.75, 18.75], font_size: 19.75, fonts: nil, metric_matching: false, cache_limits: nil, resources: nil, address: nil, refuse_repair: false, handlers: [the_cards, the_cards])].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#899;'))
-      shown.line(TinkerPdf::Values.show(the_one.with_cache_limits(TinkerPdf::CacheLimits.new(bytes: 25)), '#899;'))
+      shown.line(TinkerPdf::Values.show(the_one.with_cache_limits(TinkerPdf::CacheLimits.new(bytes: 31)), '#899;'))
     end
     [TinkerPdf::DataUrls.new(value: the_files), TinkerPdf::DataUrls.new(value: the_files)].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#1178;'))
     end
     TinkerPdf::HtmlTree.new
     shown.line('object 890')
+    shown.line(TinkerPdf::Values.show(TinkerPdf::MAX_GUNZIPPED_BYTES, 'z'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::MAX_GZIP_NESTING, 'z'))
     shown.line(TinkerPdf::Values.show(TinkerPdf::Fb2::FB2_NAMESPACE, 't'))
     shown.line(TinkerPdf::Values.show(TinkerPdf::Fb2::STYLESHEET, 't'))
     shown.line(TinkerPdf::Values.show(TinkerPdf::Markdown::MAX_MARKDOWN_NESTING, 'z'))
     shown.line(TinkerPdf::Values.show(TinkerPdf::Markdown::MAX_MARKDOWN_REFERENCE_BYTES, 'z'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::StandaloneModule::MAX_PROLOG_BYTES, 'z'))
     shown.line(TinkerPdf::Values.show(TinkerPdf::StandaloneModule::SNIFF_WINDOW, 'z'))
   end
 
@@ -3930,7 +3948,7 @@ module Projected
     [TinkerPdf::SinkRefusal::UPDATE, TinkerPdf::SinkRefusal::LINEARIZED, TinkerPdf::SinkRefusal::OBJECT_STREAMS, TinkerPdf::SinkRefusal::GARBAGE_COLLECTION, TinkerPdf::SinkRefusal::DEDUPLICATION, TinkerPdf::SinkRefusal::ROLES, TinkerPdf::SinkRefusal::BROTLI, TinkerPdf::SinkRefusal::UNDONE_FILTERS, TinkerPdf::SinkRefusal::VERBATIM_METADATA, TinkerPdf::SinkRefusal::STREAMED].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#1312;'))
     end
-    shown.line(TinkerPdf::Values.show(TinkerPdf::SinkRefusal.of(TinkerPdf::WriteOptionsValue.new(mode: TinkerPdf::WriteMode::INCREMENTAL, linearize: true, version: [5, 6], object_streams: true, compress: false, coding: TinkerPdf::StreamCoding::Brotli.new(value: TinkerPdf::BrotliLevel::FAST), effort: TinkerPdf::DeflateLevel::RATIO, undo_filters: false, roles: TinkerPdf::StreamRoles.new(fonts: false, images: true, others: false), syntax: TinkerPdf::ObjectSyntax::PRETTY, armour: false, verbatim_metadata: true, identifier: TinkerPdf::FileIdentifier::KEPT, encryption: nil, garbage_collect: false, deduplicate_streams: true, parallelism: TinkerPdf::Parallelism::Threads.new(value: 25))), '?#1312;'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::SinkRefusal.of(TinkerPdf::WriteOptionsValue.new(mode: TinkerPdf::WriteMode::INCREMENTAL, linearize: true, version: [5, 6], object_streams: true, compress: false, coding: TinkerPdf::StreamCoding::Brotli.new(value: TinkerPdf::BrotliLevel::FAST), effort: TinkerPdf::DeflateLevel::RATIO, undo_filters: false, roles: TinkerPdf::StreamRoles.new(fonts: false, images: true, others: false), syntax: TinkerPdf::ObjectSyntax::PRETTY, armour: false, verbatim_metadata: true, identifier: TinkerPdf::FileIdentifier::KEPT, encryption: nil, garbage_collect: false, deduplicate_streams: true, parallelism: TinkerPdf::Parallelism::Threads.new(value: 25), keep_object_streams: false, original_numbers: true, newline_before_endstream: false)), '?#1312;'))
     [TinkerPdf::SubsetRefusal::NO_GLYPH_RESOLVED, TinkerPdf::SubsetRefusal::PROGRAM_NOT_REBUILDABLE, TinkerPdf::SubsetRefusal::SUBSET_NOT_SMALLER].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#1317;'))
     end

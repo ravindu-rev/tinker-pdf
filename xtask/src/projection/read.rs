@@ -159,6 +159,9 @@ pub struct Surface {
     /// What each trait asks of a type, which is no item: what has the trait has
     /// the calls.
     pub asked: BTreeMap<String, Vec<Call>>,
+    /// Those of them that the trait answers itself where a type does not, by
+    /// their paths.
+    pub provided: BTreeSet<String>,
     pub constants: BTreeMap<String, Constant>,
 }
 
@@ -216,6 +219,10 @@ pub fn read(tree: &Tree) -> Surface {
                 }
                 if def.keyword == "trait" {
                     let asked = walker.asked(&def, &path);
+                    let provided = asked.iter().filter(|(_, provided)| *provided);
+                    out.provided
+                        .extend(provided.map(|(call, _)| call.path.clone()));
+                    let asked = asked.into_iter().map(|(call, _)| call).collect();
                     out.asked.insert(path, asked);
                 }
             }
@@ -419,8 +426,9 @@ impl<'a> Walker<'a> {
         self.call(&def.file, &item, &place, path, None, (false, &[]))
     }
 
-    /// The methods of the trait `def`.
-    fn asked(&mut self, def: &Def, path: &str) -> Vec<Call> {
+    /// The methods of the trait `def`, each with whether the trait has an answer
+    /// of its own to it.
+    fn asked(&mut self, def: &Def, path: &str) -> Vec<(Call, bool)> {
         let Some((item, place)) = self.raw(def) else {
             return Vec::new();
         };
@@ -432,7 +440,9 @@ impl<'a> Walker<'a> {
         let read = |method: RawItem| {
             let name = method.name.clone().unwrap_or_default();
             let full = format!("{path}::{name}");
+            let provided = method.body.is_some();
             self.call(&def.file, &method, &place, &full, Some(path), (true, &[]))
+                .map(|call| (call, provided))
         };
         methods.into_iter().filter_map(read).collect()
     }

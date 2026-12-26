@@ -80,6 +80,7 @@ impl Take for tinker_pdf::FileIdentifier {
             tinker_pdf::FileIdentifier::Revised => 0,
             tinker_pdf::FileIdentifier::Kept => 1,
             tinker_pdf::FileIdentifier::Regenerated => 2,
+            tinker_pdf::FileIdentifier::Static => 3,
             _ => return Node::Nothing,
         };
         Node::Arm { of: 123, arm }
@@ -92,6 +93,7 @@ impl<'a> Make<'a> for tinker_pdf::FileIdentifier {
             0 => tinker_pdf::FileIdentifier::Revised,
             1 => tinker_pdf::FileIdentifier::Kept,
             2 => tinker_pdf::FileIdentifier::Regenerated,
+            3 => tinker_pdf::FileIdentifier::Static,
             other => return Err(no_arm(other, "a FileIdentifier")),
         })
     }
@@ -103,6 +105,7 @@ impl Take for tinker_pdf::ObjectSyntax {
             tinker_pdf::ObjectSyntax::Plain => 0,
             tinker_pdf::ObjectSyntax::Pretty => 1,
             tinker_pdf::ObjectSyntax::Compact => 2,
+            tinker_pdf::ObjectSyntax::Line => 3,
             _ => return Node::Nothing,
         };
         Node::Arm { of: 151, arm }
@@ -115,6 +118,7 @@ impl<'a> Make<'a> for tinker_pdf::ObjectSyntax {
             0 => tinker_pdf::ObjectSyntax::Plain,
             1 => tinker_pdf::ObjectSyntax::Pretty,
             2 => tinker_pdf::ObjectSyntax::Compact,
+            3 => tinker_pdf::ObjectSyntax::Line,
             other => return Err(no_arm(other, "a ObjectSyntax")),
         })
     }
@@ -657,6 +661,9 @@ impl Take for tinker_pdf::WriteOptions {
                 Take::take(self.garbage_collect, cx),
                 Take::take(self.deduplicate_streams, cx),
                 Take::take(self.parallelism, cx),
+                Take::take(self.keep_object_streams, cx),
+                Take::take(self.original_numbers, cx),
+                Take::take(self.newline_before_endstream, cx),
             ],
         }
     }
@@ -665,7 +672,7 @@ impl Take for tinker_pdf::WriteOptions {
 impl<'a> Make<'a> for tinker_pdf::WriteOptions {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 197, "a WriteOptions")?;
-        over(fields, 17)?;
+        over(fields, 20)?;
         let mut own = <tinker_pdf::WriteOptions>::default();
         set(fields, 0, "mode", cx, &mut own.mode)?;
         set(fields, 1, "linearize", cx, &mut own.linearize)?;
@@ -696,6 +703,27 @@ impl<'a> Make<'a> for tinker_pdf::WriteOptions {
             &mut own.deduplicate_streams,
         )?;
         set(fields, 16, "parallelism", cx, &mut own.parallelism)?;
+        set(
+            fields,
+            17,
+            "keep_object_streams",
+            cx,
+            &mut own.keep_object_streams,
+        )?;
+        set(
+            fields,
+            18,
+            "original_numbers",
+            cx,
+            &mut own.original_numbers,
+        )?;
+        set(
+            fields,
+            19,
+            "newline_before_endstream",
+            cx,
+            &mut own.newline_before_endstream,
+        )?;
         Ok(own)
     }
 }

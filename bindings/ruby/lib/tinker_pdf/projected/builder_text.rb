@@ -369,36 +369,6 @@ module TinkerPdf
     HSL_LUMINOSITY: 27
   )
 
-  # Why a member, or a file of them, is refused.
-  #
-  # NotGzip:: Fewer than the ten bytes of a header, or ID1 and ID2 not 31 and 139.
-  # Method:: A compression method other than 8, deflate: 2.3.1 reserves 0 to 7 and defines nothing past 8.
-  # ReservedFlags:: FLG with a reserved bit (5, 6 or 7) set, the flags as written: 2.3.1.2 makes it an error, since the bit may announce a field this reader would read as data.
-  # TruncatedHeader:: The input ends inside the header: before XLEN's bytes, before a name's or a comment's terminating zero, or before the CRC16.
-  # HeaderCrc:: FHCRC is set and the CRC16 is not the two least significant bytes of the CRC-32 of the header before it.
-  # CorruptData:: The compressed blocks are not RFC 1951 deflate: a reserved block type, an invalid code, a distance before the data.
-  # TruncatedData:: The input ends inside the compressed blocks.
-  # TruncatedTrailer:: The input ends inside the eight-byte trailer.
-  # Crc:: CRC32 is not the CRC-32 of the inflated data.
-  # Size:: ISIZE is not the inflated data's length modulo 2^32.
-  # ExceedsOutputLimit:: The data inflates past the caller's `Limits::max_output`: refused, not cut, for a document cut short is a different document.
-  # TrailingBytes:: Bytes after a member that begin no member: 2.2 puts nothing between or after the members of a file.
-  GzipError = Values.arms(
-    936, 'GzipError',
-    NotGzip: [0, {}],
-    Method: [1, { value: 'u8' }],
-    ReservedFlags: [2, { value: 'u8' }],
-    TruncatedHeader: [3, {}],
-    HeaderCrc: [4, { stated: 'u16', computed: 'u16' }],
-    CorruptData: [5, {}],
-    TruncatedData: [6, {}],
-    TruncatedTrailer: [7, {}],
-    Crc: [8, { stated: 'u32', computed: 'u32' }],
-    Size: [9, { stated: 'u32', computed: 'u32' }],
-    ExceedsOutputLimit: [10, { limit: 'z' }],
-    TrailingBytes: [11, { at: 'z' }]
-  )
-
   # Which palette a colour glyph is drawn in (`docs/design/colour-fonts.md`,
   # *CPAL and the palette*).
   #
@@ -461,7 +431,7 @@ module TinkerPdf
   SvgRefusal = Values.arms(
     941, 'SvgRefusal',
     Malformed: [0, {}],
-    Gzip: [1, { value: '#936;' }],
+    Gzip: [1, { value: '#1365;' }],
     TooLarge: [2, {}]
   )
 

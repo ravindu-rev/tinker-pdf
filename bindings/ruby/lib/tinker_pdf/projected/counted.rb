@@ -73,23 +73,28 @@ module TinkerPdf
   # REVISED:: The first string, which is the document's through every revision of it, stays, and the second is made anew.
   # KEPT:: Both stay as they were, in a file that is encrypted too.
   # REGENERATED:: Both are made, and are the same, as those of a file first written are.
+  # STATIC:: Both are `FileIdentifier::STATIC`, whatever the file says.
   FileIdentifier = Values.constants(
     REVISED: 0,
     KEPT: 1,
-    REGENERATED: 2
+    REGENERATED: 2,
+    STATIC: 3
   )
 
   # How a save lays out the text of its objects
   # (`WriteOptions::syntax`). Each way reads back
-  # as the same objects, and a string is spelled as it came in all of them.
+  # as the same objects, and a string is spelled as it came in all of them, in
+  # hexadecimal digits or between parentheses.
   #
   # PLAIN:: An object on one line, a space before the value of each key and between the items of an array.
   # PRETTY:: For people to read: each entry of a dictionary on a line of its own, indented by how deep it is, and an array over as many lines as it fills.
   # COMPACT:: In as few bytes as tell each token from the next (7.2.3), a real below one without the zero before its point (7.3.3).
+  # LINE:: For tools that read a file line by line, and for people who edit one: an object on one line from its number to its `endobj`, whatever is in it, with a space before each entry of a dictionary. A stream has two, its data between them: the first ends in `stream`, and the second is `endstream endobj`.
   ObjectSyntax = Values.constants(
     PLAIN: 0,
     PRETTY: 1,
-    COMPACT: 2
+    COMPACT: 2,
+    LINE: 3
   )
 
   # What one operation counted: the value a door hands back when asked.
@@ -212,12 +217,15 @@ module TinkerPdf
   # syntax:: How the text of each object the save writes is laid out, a stream's dictionary and a trailer among them. `ObjectSyntax::Plain` by default.
   # armour:: Write the file as ASCII text: a stream that is not text as the hexadecimal digits of its bytes, behind `/ASCIIHexDecode` (7.4.2) ahead of the filters it has, and a string that is not text in digits too.
   # verbatim_metadata:: Write the document's metadata as it came: every metadata stream, the catalog's and those of its other objects (14.3.2), with the filters and the bytes it has, and the information dictionary (14.3.3) in the text the document spells it with, as the dictionaries of those streams are.
-  # identifier:: What becomes of the file's identifier (14.4). By default `FileIdentifier::Revised`.
+  # identifier:: What becomes of the file's identifier (14.4). By default `FileIdentifier::Revised`, whose strings are kept or made of what the file says, and of nothing else: one document saved twice by the same options is one file, whenever and wherever it is saved.
   # encryption:: Encrypt on save. Requires an entropy source at the call site.
   # garbage_collect:: Drop objects nothing reaches from the trailer, on a rewrite.
   # deduplicate_streams:: Merge identical streams into one object, on a rewrite.
   # parallelism:: The threads the writer may spend compressing. `Parallelism::Serial` by default.
-  WriteOptionsValue = Values.struct(197, 'WriteOptionsValue', mode: '#196;', linearize: 'b', version: '(u8u8)', object_streams: 'b', compress: 'b', coding: '#186;', effort: '#118;', undo_filters: 'b', roles: '#187;', syntax: '#151;', armour: 'b', verbatim_metadata: 'b', identifier: '#123;', encryption: '?#122;', garbage_collect: 'b', deduplicate_streams: 'b', parallelism: '#154;')
+  # keep_object_streams:: Keep each object in the object stream that it came in (7.5.7), on a rewrite of a document that was read from a file.
+  # original_numbers:: Say after each object, in a comment (7.2.4), what it was in the file that the document was read from: `endobj % was 12 3`, its number there and its generation. Off by default.
+  # newline_before_endstream:: End the line that the data of a stream ends on before `endstream`, in every stream the save writes, its containers and its cross-reference stream among them. On by default, as 7.3.8.1 has it that there should be an end of line there and ISO 19005 that there has to be.
+  WriteOptionsValue = Values.struct(197, 'WriteOptionsValue', mode: '#196;', linearize: 'b', version: '(u8u8)', object_streams: 'b', compress: 'b', coding: '#186;', effort: '#118;', undo_filters: 'b', roles: '#187;', syntax: '#151;', armour: 'b', verbatim_metadata: 'b', identifier: '#123;', encryption: '?#122;', garbage_collect: 'b', deduplicate_streams: 'b', parallelism: '#154;', keep_object_streams: 'b', original_numbers: 'b', newline_before_endstream: 'b')
 
   class Bitmap
     # `Bitmap::to_png`, counting: the file, and what writing it held

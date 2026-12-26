@@ -20,11 +20,13 @@ module TinkerPdf
     extern 'int tpdf_editor_note_encrypted_source(void *editor)'
     extern 'int tpdf_editor_save_update(void *editor, void *options, void **out)'
     extern 'int tpdf_editor_set_viewer_preferences(void *editor, void *prefs, int *out)'
+    extern 'int tpdf_file_identifier_static(void **out)'
     extern 'int tpdf_save_refusal_withheld(void *save_refusal, void **out)'
     extern 'int tpdf_subset_outcome_removed(void *subset_outcome, int *out)'
     extern 'int tpdf_subset_outcome_report(void *subset_outcome, void **out)'
     extern 'int tpdf_viewer_preferences_is_empty(void *viewer_preferences, int *out)'
     extern 'int tpdf_viewer_preferences_is_writable(void *viewer_preferences, int *out)'
+    extern 'int tpdf_write_options_value_normalised(void **out)'
     extern 'int tpdf_content_outcome_report(void *content_outcome, void **out)'
     extern 'int tpdf_external_files_at(void *provider, const char *address, void **out)'
     extern 'int tpdf_external_files_new(void *provider, void **out)'
@@ -381,6 +383,16 @@ module TinkerPdf
     end
   end
 
+  module FileIdentifier
+    # The string that every file has under `FileIdentifier::Static`: the sixteen
+    # characters `tinker-pdf/fixed`.
+    def self.static
+      Crossing.open do |call|
+        call.answer('y') { |out| Native.tpdf_file_identifier_static(out) }
+      end
+    end
+  end
+
   module Preset
     # Every preset, the lowest resolution first.
     def self.all
@@ -490,6 +502,19 @@ module TinkerPdf
     def self.snapshot(editor, options)
       Crossing.open do |call|
         call.answer('#548;') { |out| Native.tpdf_write_snapshot(call.lend(editor, 19, 'editor'), call.value(options, '#547;', 'options'), out) }
+      end
+    end
+  end
+
+  class WriteOptionsValue
+    # The form of a file that is read, searched, compared and edited as text: every
+    # stream decompressed (`WriteOptions::undo_filters`), each object on a line that
+    # loses nothing (`ObjectSyntax::Line`) and says what it was
+    # (`WriteOptions::original_numbers`), none in an object stream, and the identifier
+    # of the file it is made from (`FileIdentifier::Kept`). The rest is by default.
+    def self.normalised
+      Crossing.open do |call|
+        call.answer('#197;') { |out| Native.tpdf_write_options_value_normalised(out) }
       end
     end
   end

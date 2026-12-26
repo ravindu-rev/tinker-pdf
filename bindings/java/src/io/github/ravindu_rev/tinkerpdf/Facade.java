@@ -117,6 +117,15 @@ public final class Facade {
     public static final long MAX_ANNOTATION_BYTES = Native.callLong(NativeAnnotations.tpdf_max_annotation_bytes);
 
     /**
+     * The most bytes that taking one document out of its gzip files may inflate, over
+     * every member of them and every wrapping.
+     */
+    public static final long MAX_GUNZIPPED_BYTES = Native.callLong(NativeOpeners.tpdf_max_gunzipped_bytes);
+
+    /** How many gzip files, one inside the other, a document is taken out of. */
+    public static final long MAX_GZIP_NESTING = Native.callLong(NativeOpeners.tpdf_max_gzip_nesting);
+
+    /**
      * How many bytes one <code>Document::associated_files</code> or
      * <code>Page::associated_files</code> listing may copy out of the document.
      */

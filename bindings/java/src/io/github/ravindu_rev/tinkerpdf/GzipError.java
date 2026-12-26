@@ -8,7 +8,7 @@ public sealed interface GzipError extends Value {
     record NotGzip() implements GzipError {
         @Override
         public void write(BlockWriter w) {
-            w.record(936, 0, 0);
+            w.record(1365, 0, 0);
         }
     }
 
@@ -21,7 +21,7 @@ public sealed interface GzipError extends Value {
     record Method(int value) implements GzipError {
         @Override
         public void write(BlockWriter w) {
-            w.record(936, 1, 1);
+            w.record(1365, 1, 1);
             w.small(value);
         }
     }
@@ -36,7 +36,7 @@ public sealed interface GzipError extends Value {
     record ReservedFlags(int value) implements GzipError {
         @Override
         public void write(BlockWriter w) {
-            w.record(936, 2, 1);
+            w.record(1365, 2, 1);
             w.small(value);
         }
     }
@@ -48,7 +48,7 @@ public sealed interface GzipError extends Value {
     record TruncatedHeader() implements GzipError {
         @Override
         public void write(BlockWriter w) {
-            w.record(936, 3, 0);
+            w.record(1365, 3, 0);
         }
     }
 
@@ -62,7 +62,7 @@ public sealed interface GzipError extends Value {
     record HeaderCrc(int stated, int computed) implements GzipError {
         @Override
         public void write(BlockWriter w) {
-            w.record(936, 4, 2);
+            w.record(1365, 4, 2);
             w.small(stated);
             w.small(computed);
         }
@@ -75,7 +75,7 @@ public sealed interface GzipError extends Value {
     record CorruptData() implements GzipError {
         @Override
         public void write(BlockWriter w) {
-            w.record(936, 5, 0);
+            w.record(1365, 5, 0);
         }
     }
 
@@ -83,7 +83,7 @@ public sealed interface GzipError extends Value {
     record TruncatedData() implements GzipError {
         @Override
         public void write(BlockWriter w) {
-            w.record(936, 6, 0);
+            w.record(1365, 6, 0);
         }
     }
 
@@ -91,7 +91,7 @@ public sealed interface GzipError extends Value {
     record TruncatedTrailer() implements GzipError {
         @Override
         public void write(BlockWriter w) {
-            w.record(936, 7, 0);
+            w.record(1365, 7, 0);
         }
     }
 
@@ -104,7 +104,7 @@ public sealed interface GzipError extends Value {
     record Crc(long stated, long computed) implements GzipError {
         @Override
         public void write(BlockWriter w) {
-            w.record(936, 8, 2);
+            w.record(1365, 8, 2);
             w.small(stated);
             w.small(computed);
         }
@@ -119,7 +119,7 @@ public sealed interface GzipError extends Value {
     record Size(long stated, long computed) implements GzipError {
         @Override
         public void write(BlockWriter w) {
-            w.record(936, 9, 2);
+            w.record(1365, 9, 2);
             w.small(stated);
             w.small(computed);
         }
@@ -134,7 +134,7 @@ public sealed interface GzipError extends Value {
     record ExceedsOutputLimit(long limit) implements GzipError {
         @Override
         public void write(BlockWriter w) {
-            w.record(936, 10, 1);
+            w.record(1365, 10, 1);
             w.unsigned(limit);
         }
     }
@@ -148,14 +148,14 @@ public sealed interface GzipError extends Value {
     record TrailingBytes(long at) implements GzipError {
         @Override
         public void write(BlockWriter w) {
-            w.record(936, 11, 1);
+            w.record(1365, 11, 1);
             w.unsigned(at);
         }
     }
 
     /** Reads one, which a call that answers with it does. */
     static GzipError read(BlockReader r) {
-        int arm = r.record(936);
+        int arm = r.record(1365);
         return switch (arm) {
             case 0 -> r.done(r.more(0), new NotGzip());
             case 1 -> r.done(r.more(1), new Method(Math.toIntExact(r.unsigned())));

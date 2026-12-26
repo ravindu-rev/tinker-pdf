@@ -959,7 +959,6 @@ typedef enum TpdfTypeNumber {
   TPDF_TYPE_COLR_REFUSAL = 933,
   TPDF_TYPE_COLR_WARNING = 934,
   TPDF_TYPE_COMPOSITE_MODE = 935,
-  TPDF_TYPE_GZIP_ERROR = 936,
   TPDF_TYPE_PALETTE_CHOICE = 937,
   TPDF_TYPE_SBIX_REFUSAL = 938,
   TPDF_TYPE_STRIKE_CHOICE = 939,
@@ -1386,6 +1385,9 @@ typedef enum TpdfTypeNumber {
   TPDF_TYPE_EXTEND_ERROR = 1361,
   TPDF_TYPE_EXTEND_REFUSAL = 1362,
   TPDF_TYPE_SUBSET_EXTENSION = 1363,
+  TPDF_TYPE_DOCUMENT_HANDLER = 1364,
+  TPDF_TYPE_GZIP_ERROR = 1365,
+  TPDF_TYPE_GZIP_REFUSAL = 1366,
 } TpdfTypeNumber;
 
 /* The types that cross inside others alone. */
@@ -1689,7 +1691,6 @@ typedef TpdfValue TpdfColourText;
 typedef TpdfValue TpdfColourWarning;
 typedef TpdfValue TpdfColrRefusal;
 typedef TpdfValue TpdfColrWarning;
-typedef TpdfValue TpdfGzipError;
 typedef TpdfValue TpdfSbixRefusal;
 typedef TpdfValue TpdfStrikeChoice;
 typedef TpdfValue TpdfSvgGlyphRefusal;
@@ -1847,6 +1848,8 @@ typedef TpdfValue TpdfText;
 typedef TpdfValue TpdfFlattenError;
 typedef TpdfValue TpdfFlattenedPage;
 typedef TpdfValue TpdfExtendError;
+typedef TpdfValue TpdfGzipError;
+typedef TpdfValue TpdfGzipRefusal;
 
 /* ---- BuildInfo.
  * What this build is and what it can do. */
@@ -5579,6 +5582,8 @@ typedef enum TpdfOpenErrorKind {
   TPDF_OPEN_ERROR_SOURCE_UNAVAILABLE = 3,
   /* The document is one that is read otherwise than it is written, and `OpenOptions::refuse_repair` asks for one that is not: the first thing that had to be repaired, and where it is. */
   TPDF_OPEN_ERROR_NEEDS_REPAIR = 4,
+  /* The bytes are a gzip file (RFC 1952) that does not read, or that wraps more than one open takes out of it. What a whole one wraps is opened as any other bytes are, and refused by that one's error. */
+  TPDF_OPEN_ERROR_GZIP = 5,
 } TpdfOpenErrorKind;
 
 static inline TpdfOpenErrorKind tpdf_open_error_kind(const TpdfOpenError *of) { return (TpdfOpenErrorKind)tpdf_value_arm(of); }
@@ -5616,6 +5621,15 @@ static inline const TpdfWarning *tpdf_open_error_needs_repair_value(const TpdfOp
 
 static inline TpdfOpenError *tpdf_open_error_new_needs_repair(TpdfWarning *value) {
   TpdfOpenError *of = tpdf_value_new_record(80, 4);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The bytes are a gzip file (RFC 1952) that does not read, or that wraps more than one open takes out of it. What a whole one wraps is opened as any other bytes are, and refused by that one's error. */
+static inline const TpdfGzipRefusal *tpdf_open_error_gzip_value(const TpdfOpenError *of) { return (tpdf_value_arm(of) == TPDF_OPEN_ERROR_GZIP ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfOpenError *tpdf_open_error_new_gzip(TpdfGzipRefusal *value) {
+  TpdfOpenError *of = tpdf_value_new_record(80, 5);
   tpdf_value_push(of, value);
   return of;
 }
@@ -6890,6 +6904,8 @@ typedef enum TpdfFileIdentifierKind {
   TPDF_FILE_IDENTIFIER_KEPT = 1,
   /* Both are made, and are the same, as those of a file first written are. */
   TPDF_FILE_IDENTIFIER_REGENERATED = 2,
+  /* Both are `FileIdentifier::STATIC`, whatever the file says. */
+  TPDF_FILE_IDENTIFIER_STATIC = 3,
 } TpdfFileIdentifierKind;
 
 /* ---- Fill.
@@ -7852,7 +7868,8 @@ static inline TpdfNetpbmKind *tpdf_netpbm_kind_new_pkm(int value) {
 /* ---- ObjectSyntax.
  * How a save lays out the text of its objects
  * (`WriteOptions::syntax`). Each way reads back
- * as the same objects, and a string is spelled as it came in all of them. */
+ * as the same objects, and a string is spelled as it came in all of them, in
+ * hexadecimal digits or between parentheses. */
 
 typedef enum TpdfObjectSyntaxKind {
   /* An object on one line, a space before the value of each key and between the items of an array. */
@@ -7861,6 +7878,8 @@ typedef enum TpdfObjectSyntaxKind {
   TPDF_OBJECT_SYNTAX_PRETTY = 1,
   /* In as few bytes as tell each token from the next (7.2.3), a real below one without the zero before its point (7.3.3). */
   TPDF_OBJECT_SYNTAX_COMPACT = 2,
+  /* For tools that read a file line by line, and for people who edit one: an object on one line from its number to its `endobj`, whatever is in it, with a space before each entry of a dictionary. A stream has two, its data between them: the first ends in `stream`, and the second is `endstream endobj`. */
+  TPDF_OBJECT_SYNTAX_LINE = 3,
 } TpdfObjectSyntaxKind;
 
 /* ---- Overprint.
@@ -9884,7 +9903,7 @@ static inline int tpdf_write_options_value_armour(const TpdfWriteOptionsValue *o
 /* Write the document's metadata as it came: every metadata stream, the catalog's and those of its other objects (14.3.2), with the filters and the bytes it has, and the information dictionary (14.3.3) in the text the document spells it with, as the dictionaries of those streams are. */
 static inline int tpdf_write_options_value_verbatim_metadata(const TpdfWriteOptionsValue *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 11)); }
 
-/* What becomes of the file's identifier (14.4). By default `FileIdentifier::Revised`. */
+/* What becomes of the file's identifier (14.4). By default `FileIdentifier::Revised`, whose strings are kept or made of what the file says, and of nothing else: one document saved twice by the same options is one file, whenever and wherever it is saved. */
 static inline int tpdf_write_options_value_identifier(const TpdfWriteOptionsValue *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 12)); }
 
 /* Encrypt on save. Requires an entropy source at the call site. */
@@ -9899,7 +9918,16 @@ static inline int tpdf_write_options_value_deduplicate_streams(const TpdfWriteOp
 /* The threads the writer may spend compressing. `Parallelism::Serial` by default. */
 static inline const TpdfParallelism *tpdf_write_options_value_parallelism(const TpdfWriteOptionsValue *of) { return tpdf_value_at(of, 16); }
 
-static inline TpdfWriteOptionsValue *tpdf_write_options_value_new(int mode, int linearize, TpdfValue *version, int object_streams, int compress, TpdfStreamCoding *coding, int effort, int undo_filters, TpdfStreamRoles *roles, int syntax, int armour, int verbatim_metadata, int identifier, TpdfEncryptionValue *encryption, int garbage_collect, int deduplicate_streams, TpdfParallelism *parallelism) {
+/* Keep each object in the object stream that it came in (7.5.7), on a rewrite of a document that was read from a file. */
+static inline int tpdf_write_options_value_keep_object_streams(const TpdfWriteOptionsValue *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 17)); }
+
+/* Say after each object, in a comment (7.2.4), what it was in the file that the document was read from: `endobj % was 12 3`, its number there and its generation. Off by default. */
+static inline int tpdf_write_options_value_original_numbers(const TpdfWriteOptionsValue *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 18)); }
+
+/* End the line that the data of a stream ends on before `endstream`, in every stream the save writes, its containers and its cross-reference stream among them. On by default, as 7.3.8.1 has it that there should be an end of line there and ISO 19005 that there has to be. */
+static inline int tpdf_write_options_value_newline_before_endstream(const TpdfWriteOptionsValue *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 19)); }
+
+static inline TpdfWriteOptionsValue *tpdf_write_options_value_new(int mode, int linearize, TpdfValue *version, int object_streams, int compress, TpdfStreamCoding *coding, int effort, int undo_filters, TpdfStreamRoles *roles, int syntax, int armour, int verbatim_metadata, int identifier, TpdfEncryptionValue *encryption, int garbage_collect, int deduplicate_streams, TpdfParallelism *parallelism, int keep_object_streams, int original_numbers, int newline_before_endstream) {
   TpdfWriteOptionsValue *of = tpdf_value_new_record(197, 0);
   tpdf_value_push(of, tpdf_value_new_arm(196, (uint16_t)mode));
   tpdf_value_push(of, tpdf_value_new_bool(linearize));
@@ -9918,6 +9946,9 @@ static inline TpdfWriteOptionsValue *tpdf_write_options_value_new(int mode, int 
   tpdf_value_push(of, tpdf_value_new_bool(garbage_collect));
   tpdf_value_push(of, tpdf_value_new_bool(deduplicate_streams));
   tpdf_value_push(of, parallelism);
+  tpdf_value_push(of, tpdf_value_new_bool(keep_object_streams));
+  tpdf_value_push(of, tpdf_value_new_bool(original_numbers));
+  tpdf_value_push(of, tpdf_value_new_bool(newline_before_endstream));
   return of;
 }
 static inline void tpdf_write_options_value_set_mode(TpdfWriteOptionsValue *of, int mode) { tpdf_value_set(of, 0, tpdf_value_new_arm(196, (uint16_t)mode)); }
@@ -9937,6 +9968,9 @@ static inline void tpdf_write_options_value_set_encryption(TpdfWriteOptionsValue
 static inline void tpdf_write_options_value_set_garbage_collect(TpdfWriteOptionsValue *of, int garbage_collect) { tpdf_value_set(of, 14, tpdf_value_new_bool(garbage_collect)); }
 static inline void tpdf_write_options_value_set_deduplicate_streams(TpdfWriteOptionsValue *of, int deduplicate_streams) { tpdf_value_set(of, 15, tpdf_value_new_bool(deduplicate_streams)); }
 static inline void tpdf_write_options_value_set_parallelism(TpdfWriteOptionsValue *of, TpdfParallelism *parallelism) { tpdf_value_set(of, 16, parallelism); }
+static inline void tpdf_write_options_value_set_keep_object_streams(TpdfWriteOptionsValue *of, int keep_object_streams) { tpdf_value_set(of, 17, tpdf_value_new_bool(keep_object_streams)); }
+static inline void tpdf_write_options_value_set_original_numbers(TpdfWriteOptionsValue *of, int original_numbers) { tpdf_value_set(of, 18, tpdf_value_new_bool(original_numbers)); }
+static inline void tpdf_write_options_value_set_newline_before_endstream(TpdfWriteOptionsValue *of, int newline_before_endstream) { tpdf_value_set(of, 19, tpdf_value_new_bool(newline_before_endstream)); }
 
 /* ---- three_d::ArtworkRendering.
  * Whether a render draws the artwork of a 3D annotation or the annotation's
@@ -32510,6 +32544,9 @@ static inline const char *tpdf_open_options_address(const TpdfOpenOptions *of, s
 
 /* Whether a PDF is refused where anything in it would have to be repaired to be read (`OpenError::NeedsRepair`). Off by default: a damaged file opens wherever anything can be recovered. */
 static inline int tpdf_open_options_refuse_repair(const TpdfOpenOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 7)); }
+
+/* The host's own makers of documents, asked in this order for a file that nothing here opens (`DocumentHandler`): a format the engine does not read, or a container it knows and refuses. The first that makes a document of it has made this one, and `Document::handled_by` says which it was. */
+static inline const TpdfValue *tpdf_open_options_handlers(const TpdfOpenOptions *of) { return tpdf_value_at(of, 8); }
 static inline void tpdf_open_options_set_page(TpdfOpenOptions *of, TpdfValue *page) { tpdf_value_set(of, 0, page); }
 static inline void tpdf_open_options_set_font_size(TpdfOpenOptions *of, double font_size) { tpdf_value_set(of, 1, tpdf_value_new_real(font_size)); }
 static inline void tpdf_open_options_set_fonts(TpdfOpenOptions *of, TpdfValue *fonts) { tpdf_value_set(of, 2, fonts); }
@@ -32518,6 +32555,7 @@ static inline void tpdf_open_options_set_cache_limits(TpdfOpenOptions *of, TpdfC
 static inline void tpdf_open_options_set_resources(TpdfOpenOptions *of, TpdfValue *resources) { tpdf_value_set(of, 5, resources); }
 static inline void tpdf_open_options_set_address(TpdfOpenOptions *of, const char *address) { tpdf_value_set(of, 6, (address ? tpdf_value_new_text(address, strlen(address)) : NULL)); }
 static inline void tpdf_open_options_set_refuse_repair(TpdfOpenOptions *of, int refuse_repair) { tpdf_value_set(of, 7, tpdf_value_new_bool(refuse_repair)); }
+static inline void tpdf_open_options_set_handlers(TpdfOpenOptions *of, TpdfValue *handlers) { tpdf_value_set(of, 8, handlers); }
 
 /* ---- PageBox.
  * The page a document made by `FromHtml::from_html` is laid into. */
@@ -33795,138 +33833,6 @@ typedef enum TpdfCompositeModeKind {
   /* 27, `COMPOSITE_HSL_LUMINOSITY`. */
   TPDF_COMPOSITE_MODE_HSL_LUMINOSITY = 27,
 } TpdfCompositeModeKind;
-
-/* ---- colour_glyphs::GzipError.
- * Why a member, or a file of them, is refused. */
-
-typedef enum TpdfGzipErrorKind {
-  /* Fewer than the ten bytes of a header, or ID1 and ID2 not 31 and 139. */
-  TPDF_GZIP_ERROR_NOT_GZIP = 0,
-  /* A compression method other than 8, deflate: 2.3.1 reserves 0 to 7 and defines nothing past 8. */
-  TPDF_GZIP_ERROR_METHOD = 1,
-  /* FLG with a reserved bit (5, 6 or 7) set, the flags as written: 2.3.1.2 makes it an error, since the bit may announce a field this reader would read as data. */
-  TPDF_GZIP_ERROR_RESERVED_FLAGS = 2,
-  /* The input ends inside the header: before XLEN's bytes, before a name's or a comment's terminating zero, or before the CRC16. */
-  TPDF_GZIP_ERROR_TRUNCATED_HEADER = 3,
-  /* FHCRC is set and the CRC16 is not the two least significant bytes of the CRC-32 of the header before it. */
-  TPDF_GZIP_ERROR_HEADER_CRC = 4,
-  /* The compressed blocks are not RFC 1951 deflate: a reserved block type, an invalid code, a distance before the data. */
-  TPDF_GZIP_ERROR_CORRUPT_DATA = 5,
-  /* The input ends inside the compressed blocks. */
-  TPDF_GZIP_ERROR_TRUNCATED_DATA = 6,
-  /* The input ends inside the eight-byte trailer. */
-  TPDF_GZIP_ERROR_TRUNCATED_TRAILER = 7,
-  /* CRC32 is not the CRC-32 of the inflated data. */
-  TPDF_GZIP_ERROR_CRC = 8,
-  /* ISIZE is not the inflated data's length modulo 2^32. */
-  TPDF_GZIP_ERROR_SIZE = 9,
-  /* The data inflates past the caller's `Limits::max_output`: refused, not cut, for a document cut short is a different document. */
-  TPDF_GZIP_ERROR_EXCEEDS_OUTPUT_LIMIT = 10,
-  /* Bytes after a member that begin no member: 2.2 puts nothing between or after the members of a file. */
-  TPDF_GZIP_ERROR_TRAILING_BYTES = 11,
-} TpdfGzipErrorKind;
-
-static inline TpdfGzipErrorKind tpdf_gzip_error_kind(const TpdfGzipError *of) { return (TpdfGzipErrorKind)tpdf_value_arm(of); }
-
-static inline TpdfGzipError *tpdf_gzip_error_new_not_gzip(void) {
-  TpdfGzipError *of = tpdf_value_new_record(936, 0);
-  return of;
-}
-
-/* A compression method other than 8, deflate: 2.3.1 reserves 0 to 7 and defines nothing past 8. */
-static inline uint8_t tpdf_gzip_error_method_value(const TpdfGzipError *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_METHOD ? tpdf_value_at(of, 0) : NULL)); }
-
-static inline TpdfGzipError *tpdf_gzip_error_new_method(uint8_t value) {
-  TpdfGzipError *of = tpdf_value_new_record(936, 1);
-  tpdf_value_push(of, tpdf_value_new_uint(value));
-  return of;
-}
-
-/* FLG with a reserved bit (5, 6 or 7) set, the flags as written: 2.3.1.2 makes it an error, since the bit may announce a field this reader would read as data. */
-static inline uint8_t tpdf_gzip_error_reserved_flags_value(const TpdfGzipError *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_RESERVED_FLAGS ? tpdf_value_at(of, 0) : NULL)); }
-
-static inline TpdfGzipError *tpdf_gzip_error_new_reserved_flags(uint8_t value) {
-  TpdfGzipError *of = tpdf_value_new_record(936, 2);
-  tpdf_value_push(of, tpdf_value_new_uint(value));
-  return of;
-}
-
-static inline TpdfGzipError *tpdf_gzip_error_new_truncated_header(void) {
-  TpdfGzipError *of = tpdf_value_new_record(936, 3);
-  return of;
-}
-
-/* The CRC16 the member carries. */
-static inline uint16_t tpdf_gzip_error_header_crc_stated(const TpdfGzipError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_HEADER_CRC ? tpdf_value_at(of, 0) : NULL)); }
-
-/* The CRC16 of the header as read. */
-static inline uint16_t tpdf_gzip_error_header_crc_computed(const TpdfGzipError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_HEADER_CRC ? tpdf_value_at(of, 1) : NULL)); }
-
-static inline TpdfGzipError *tpdf_gzip_error_new_header_crc(uint16_t stated, uint16_t computed) {
-  TpdfGzipError *of = tpdf_value_new_record(936, 4);
-  tpdf_value_push(of, tpdf_value_new_uint(stated));
-  tpdf_value_push(of, tpdf_value_new_uint(computed));
-  return of;
-}
-
-static inline TpdfGzipError *tpdf_gzip_error_new_corrupt_data(void) {
-  TpdfGzipError *of = tpdf_value_new_record(936, 5);
-  return of;
-}
-
-static inline TpdfGzipError *tpdf_gzip_error_new_truncated_data(void) {
-  TpdfGzipError *of = tpdf_value_new_record(936, 6);
-  return of;
-}
-
-static inline TpdfGzipError *tpdf_gzip_error_new_truncated_trailer(void) {
-  TpdfGzipError *of = tpdf_value_new_record(936, 7);
-  return of;
-}
-
-/* The CRC32 the member carries. */
-static inline uint32_t tpdf_gzip_error_crc_stated(const TpdfGzipError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_CRC ? tpdf_value_at(of, 0) : NULL)); }
-
-/* The CRC-32 of what inflated. */
-static inline uint32_t tpdf_gzip_error_crc_computed(const TpdfGzipError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_CRC ? tpdf_value_at(of, 1) : NULL)); }
-
-static inline TpdfGzipError *tpdf_gzip_error_new_crc(uint32_t stated, uint32_t computed) {
-  TpdfGzipError *of = tpdf_value_new_record(936, 8);
-  tpdf_value_push(of, tpdf_value_new_uint(stated));
-  tpdf_value_push(of, tpdf_value_new_uint(computed));
-  return of;
-}
-
-/* The ISIZE the member carries. */
-static inline uint32_t tpdf_gzip_error_size_stated(const TpdfGzipError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_SIZE ? tpdf_value_at(of, 0) : NULL)); }
-
-/* What inflated, modulo 2^32. */
-static inline uint32_t tpdf_gzip_error_size_computed(const TpdfGzipError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_SIZE ? tpdf_value_at(of, 1) : NULL)); }
-
-static inline TpdfGzipError *tpdf_gzip_error_new_size(uint32_t stated, uint32_t computed) {
-  TpdfGzipError *of = tpdf_value_new_record(936, 9);
-  tpdf_value_push(of, tpdf_value_new_uint(stated));
-  tpdf_value_push(of, tpdf_value_new_uint(computed));
-  return of;
-}
-
-/* The caller's ceiling. */
-static inline uint64_t tpdf_gzip_error_exceeds_output_limit_limit(const TpdfGzipError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_EXCEEDS_OUTPUT_LIMIT ? tpdf_value_at(of, 0) : NULL)); }
-
-static inline TpdfGzipError *tpdf_gzip_error_new_exceeds_output_limit(uint64_t limit) {
-  TpdfGzipError *of = tpdf_value_new_record(936, 10);
-  tpdf_value_push(of, tpdf_value_new_uint(limit));
-  return of;
-}
-
-/* Where they begin. */
-static inline uint64_t tpdf_gzip_error_trailing_bytes_at(const TpdfGzipError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_TRAILING_BYTES ? tpdf_value_at(of, 0) : NULL)); }
-
-static inline TpdfGzipError *tpdf_gzip_error_new_trailing_bytes(uint64_t at) {
-  TpdfGzipError *of = tpdf_value_new_record(936, 11);
-  tpdf_value_push(of, tpdf_value_new_uint(at));
-  return of;
-}
 
 /* ---- colour_glyphs::PaletteChoice.
  * Which palette a colour glyph is drawn in (`docs/design/colour-fonts.md`,
@@ -47035,6 +46941,171 @@ static inline void tpdf_subset_extension_set_program(TpdfSubsetExtension *of, Tp
 static inline void tpdf_subset_extension_set_base_font(TpdfSubsetExtension *of, const char *base_font) { tpdf_value_set(of, 1, tpdf_value_new_text(base_font, strlen(base_font))); }
 static inline void tpdf_subset_extension_set_before(TpdfSubsetExtension *of, uint64_t before) { tpdf_value_set(of, 2, tpdf_value_new_uint(before)); }
 static inline void tpdf_subset_extension_set_after(TpdfSubsetExtension *of, uint64_t after) { tpdf_value_set(of, 3, tpdf_value_new_uint(after)); }
+
+/* ---- GzipError.
+ * Why a member, or a file of them, is refused. */
+
+typedef enum TpdfGzipErrorKind {
+  /* Fewer than the ten bytes of a header, or ID1 and ID2 not 31 and 139. */
+  TPDF_GZIP_ERROR_NOT_GZIP = 0,
+  /* A compression method other than 8, deflate: 2.3.1 reserves 0 to 7 and defines nothing past 8. */
+  TPDF_GZIP_ERROR_METHOD = 1,
+  /* FLG with a reserved bit (5, 6 or 7) set, the flags as written: 2.3.1.2 makes it an error, since the bit may announce a field this reader would read as data. */
+  TPDF_GZIP_ERROR_RESERVED_FLAGS = 2,
+  /* The input ends inside the header: before XLEN's bytes, before a name's or a comment's terminating zero, or before the CRC16. */
+  TPDF_GZIP_ERROR_TRUNCATED_HEADER = 3,
+  /* FHCRC is set and the CRC16 is not the two least significant bytes of the CRC-32 of the header before it. */
+  TPDF_GZIP_ERROR_HEADER_CRC = 4,
+  /* The compressed blocks are not RFC 1951 deflate: a reserved block type, an invalid code, a distance before the data. */
+  TPDF_GZIP_ERROR_CORRUPT_DATA = 5,
+  /* The input ends inside the compressed blocks. */
+  TPDF_GZIP_ERROR_TRUNCATED_DATA = 6,
+  /* The input ends inside the eight-byte trailer. */
+  TPDF_GZIP_ERROR_TRUNCATED_TRAILER = 7,
+  /* CRC32 is not the CRC-32 of the inflated data. */
+  TPDF_GZIP_ERROR_CRC = 8,
+  /* ISIZE is not the inflated data's length modulo 2^32. */
+  TPDF_GZIP_ERROR_SIZE = 9,
+  /* The data inflates past the caller's `Limits::max_output`: refused, not cut, for a document cut short is a different document. */
+  TPDF_GZIP_ERROR_EXCEEDS_OUTPUT_LIMIT = 10,
+  /* Bytes after a member that begin no member: 2.2 puts nothing between or after the members of a file. */
+  TPDF_GZIP_ERROR_TRAILING_BYTES = 11,
+} TpdfGzipErrorKind;
+
+static inline TpdfGzipErrorKind tpdf_gzip_error_kind(const TpdfGzipError *of) { return (TpdfGzipErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfGzipError *tpdf_gzip_error_new_not_gzip(void) {
+  TpdfGzipError *of = tpdf_value_new_record(1365, 0);
+  return of;
+}
+
+/* A compression method other than 8, deflate: 2.3.1 reserves 0 to 7 and defines nothing past 8. */
+static inline uint8_t tpdf_gzip_error_method_value(const TpdfGzipError *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_METHOD ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfGzipError *tpdf_gzip_error_new_method(uint8_t value) {
+  TpdfGzipError *of = tpdf_value_new_record(1365, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* FLG with a reserved bit (5, 6 or 7) set, the flags as written: 2.3.1.2 makes it an error, since the bit may announce a field this reader would read as data. */
+static inline uint8_t tpdf_gzip_error_reserved_flags_value(const TpdfGzipError *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_RESERVED_FLAGS ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfGzipError *tpdf_gzip_error_new_reserved_flags(uint8_t value) {
+  TpdfGzipError *of = tpdf_value_new_record(1365, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+static inline TpdfGzipError *tpdf_gzip_error_new_truncated_header(void) {
+  TpdfGzipError *of = tpdf_value_new_record(1365, 3);
+  return of;
+}
+
+/* The CRC16 the member carries. */
+static inline uint16_t tpdf_gzip_error_header_crc_stated(const TpdfGzipError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_HEADER_CRC ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The CRC16 of the header as read. */
+static inline uint16_t tpdf_gzip_error_header_crc_computed(const TpdfGzipError *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_HEADER_CRC ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfGzipError *tpdf_gzip_error_new_header_crc(uint16_t stated, uint16_t computed) {
+  TpdfGzipError *of = tpdf_value_new_record(1365, 4);
+  tpdf_value_push(of, tpdf_value_new_uint(stated));
+  tpdf_value_push(of, tpdf_value_new_uint(computed));
+  return of;
+}
+
+static inline TpdfGzipError *tpdf_gzip_error_new_corrupt_data(void) {
+  TpdfGzipError *of = tpdf_value_new_record(1365, 5);
+  return of;
+}
+
+static inline TpdfGzipError *tpdf_gzip_error_new_truncated_data(void) {
+  TpdfGzipError *of = tpdf_value_new_record(1365, 6);
+  return of;
+}
+
+static inline TpdfGzipError *tpdf_gzip_error_new_truncated_trailer(void) {
+  TpdfGzipError *of = tpdf_value_new_record(1365, 7);
+  return of;
+}
+
+/* The CRC32 the member carries. */
+static inline uint32_t tpdf_gzip_error_crc_stated(const TpdfGzipError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_CRC ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The CRC-32 of what inflated. */
+static inline uint32_t tpdf_gzip_error_crc_computed(const TpdfGzipError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_CRC ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfGzipError *tpdf_gzip_error_new_crc(uint32_t stated, uint32_t computed) {
+  TpdfGzipError *of = tpdf_value_new_record(1365, 8);
+  tpdf_value_push(of, tpdf_value_new_uint(stated));
+  tpdf_value_push(of, tpdf_value_new_uint(computed));
+  return of;
+}
+
+/* The ISIZE the member carries. */
+static inline uint32_t tpdf_gzip_error_size_stated(const TpdfGzipError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_SIZE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* What inflated, modulo 2^32. */
+static inline uint32_t tpdf_gzip_error_size_computed(const TpdfGzipError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_SIZE ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfGzipError *tpdf_gzip_error_new_size(uint32_t stated, uint32_t computed) {
+  TpdfGzipError *of = tpdf_value_new_record(1365, 9);
+  tpdf_value_push(of, tpdf_value_new_uint(stated));
+  tpdf_value_push(of, tpdf_value_new_uint(computed));
+  return of;
+}
+
+/* The caller's ceiling. */
+static inline uint64_t tpdf_gzip_error_exceeds_output_limit_limit(const TpdfGzipError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_EXCEEDS_OUTPUT_LIMIT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfGzipError *tpdf_gzip_error_new_exceeds_output_limit(uint64_t limit) {
+  TpdfGzipError *of = tpdf_value_new_record(1365, 10);
+  tpdf_value_push(of, tpdf_value_new_uint(limit));
+  return of;
+}
+
+/* Where they begin. */
+static inline uint64_t tpdf_gzip_error_trailing_bytes_at(const TpdfGzipError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_GZIP_ERROR_TRAILING_BYTES ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfGzipError *tpdf_gzip_error_new_trailing_bytes(uint64_t at) {
+  TpdfGzipError *of = tpdf_value_new_record(1365, 11);
+  tpdf_value_push(of, tpdf_value_new_uint(at));
+  return of;
+}
+
+/* ---- GzipRefusal.
+ * Why a gzip file did not open as the document it wraps. */
+
+typedef enum TpdfGzipRefusalKind {
+  /* It does not read: its header or its data is damaged or cut off, or what inflated is not what its checksum and its size say (RFC 1952 2.3). */
+  TPDF_GZIP_REFUSAL_UNREADABLE = 0,
+  /* It is wrapped in more gzip files than `MAX_GZIP_NESTING`. */
+  TPDF_GZIP_REFUSAL_TOO_DEEP = 1,
+  /* What it wraps is past `MAX_GUNZIPPED_BYTES`. */
+  TPDF_GZIP_REFUSAL_TOO_LARGE = 2,
+} TpdfGzipRefusalKind;
+
+static inline TpdfGzipRefusalKind tpdf_gzip_refusal_kind(const TpdfGzipRefusal *of) { return (TpdfGzipRefusalKind)tpdf_value_arm(of); }
+
+/* It does not read: its header or its data is damaged or cut off, or what inflated is not what its checksum and its size say (RFC 1952 2.3). */
+static inline const TpdfGzipError *tpdf_gzip_refusal_unreadable_value(const TpdfGzipRefusal *of) { return (tpdf_value_arm(of) == TPDF_GZIP_REFUSAL_UNREADABLE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfGzipRefusal *tpdf_gzip_refusal_new_unreadable(TpdfGzipError *value) {
+  TpdfGzipRefusal *of = tpdf_value_new_record(1366, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfGzipRefusal *tpdf_gzip_refusal_new_too_deep(void) {
+  TpdfGzipRefusal *of = tpdf_value_new_record(1366, 1);
+  return of;
+}
+
+static inline TpdfGzipRefusal *tpdf_gzip_refusal_new_too_large(void) {
+  TpdfGzipRefusal *of = tpdf_value_new_record(1366, 2);
+  return of;
+}
 
 #ifdef __cplusplus
 }  /* extern "C" */

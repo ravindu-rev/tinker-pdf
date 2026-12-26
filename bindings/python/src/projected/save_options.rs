@@ -276,6 +276,15 @@ fn document_editor_set_viewer_preferences(
     )
 }
 
+/// The string that every file has under `FileIdentifier::Static`: the sixteen
+/// characters `tinker-pdf/fixed`.
+#[pyfunction]
+#[pyo3(name = "static", signature = ())]
+fn file_identifier_static(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    crossing::give(py, tinker_pdf::FileIdentifier::STATIC, "y", &cx)
+}
+
 /// The Table 22 permissions the owner withholds, by name, in the
 /// table's order; empty for every other refusal.
 #[pyfunction]
@@ -332,6 +341,18 @@ fn viewer_preferences_is_writable(py: Python<'_>, this: &Bound<'_, PyAny>) -> Py
         "b",
         &cx,
     )
+}
+
+/// The form of a file that is read, searched, compared and edited as text: every
+/// stream decompressed (`WriteOptions::undo_filters`), each object on a line that
+/// loses nothing (`ObjectSyntax::Line`) and says what it was
+/// (`WriteOptions::original_numbers`), none in an object stream, and the identifier
+/// of the file it is made from (`FileIdentifier::Kept`). The rest is by default.
+#[pyfunction]
+#[pyo3(name = "normalised", signature = ())]
+fn write_options_normalised(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    crossing::give(py, tinker_pdf::WriteOptions::normalised(), "#197;", &cx)
 }
 
 /// The report, when the pass ran.
@@ -614,6 +635,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "set_viewer_preferences",
         wrap_pyfunction!(document_editor_set_viewer_preferences, module)?.into_any(),
     )?;
+    static_method(
+        module,
+        "FileIdentifier",
+        "static",
+        wrap_pyfunction!(file_identifier_static, module)?.into_any(),
+    )?;
     method(
         module,
         "SaveRefusal",
@@ -643,6 +670,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "ViewerPreferences",
         "is_writable",
         wrap_pyfunction!(viewer_preferences_is_writable, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "WriteOptions",
+        "normalised",
+        wrap_pyfunction!(write_options_normalised, module)?.into_any(),
     )?;
     method(
         module,

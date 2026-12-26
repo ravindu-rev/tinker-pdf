@@ -41,7 +41,8 @@ pub type TpdfFileIdentifier = TpdfValue;
 ///
 /// How a save lays out the text of its objects
 /// (`WriteOptions::syntax`). Each way reads back
-/// as the same objects, and a string is spelled as it came in all of them.
+/// as the same objects, and a string is spelled as it came in all of them, in
+/// hexadecimal digits or between parentheses.
 pub type TpdfObjectSyntax = TpdfValue;
 
 /// `Stats`.

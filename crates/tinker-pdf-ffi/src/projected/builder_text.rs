@@ -140,11 +140,6 @@ pub type TpdfColrWarning = TpdfValue;
 /// Compositing and Blending Level 1's of the same name.
 pub type TpdfCompositeMode = TpdfValue;
 
-/// `colour_glyphs::GzipError`.
-///
-/// Why a member, or a file of them, is refused.
-pub type TpdfGzipError = TpdfValue;
-
 /// `colour_glyphs::PaletteChoice`.
 ///
 /// Which palette a colour glyph is drawn in (`docs/design/colour-fonts.md`,

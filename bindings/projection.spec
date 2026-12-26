@@ -466,6 +466,7 @@ leave three_d::scene::Staged::draw refused
 script artwork
 
 trait ResourceProvider fn
+trait DocumentHandler fn
 trait StandIns fn
 methods FromHtml DocumentBuilder
 methods typeset::SetText DocumentBuilder
@@ -624,6 +625,7 @@ leave write::Standard14Outcome SU-12.60
 leave write::Standard14Programs SU-12.60
 leave write::Type1Programs SU-12.60
 cross SubsetOutcome::removed SubsetOutcome::report
+cross WriteOptions::normalised FileIdentifier::STATIC
 script save-options
 
 area openers
@@ -635,8 +637,9 @@ leave LaidHtml::elements refused
 leave standalone::TranslationDefect SU-12.42
 # What those say with.
 cross PlacedElement
+cross DocumentHandler GzipRefusal GzipError MAX_GUNZIPPED_BYTES MAX_GZIP_NESTING Document::gzip_layers
+cross Document::handled_by standalone::MAX_PROLOG_BYTES
 script openers
-
 area page_marks
 step SU-12.56
 cross toc::* pagination::* bates::* watermark::* DocumentEditor::import_pages

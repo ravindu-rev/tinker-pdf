@@ -45,21 +45,34 @@ true
 [object 34, object 34, object 34]
 ["not opened without a repair: 42: startxref-missing", 80.4{96.0{42, none, 53.46{}}}]
 [object 34, object 34, object 34]
+<8:d34af2a3e9252c11>
+[object 34, object 34, object 34]
+0
+0
+<8:d340b0a3e91c6766>
+<8:d340b0a3e91c6766>
+1
+<8:d34412a3e91f43c3>
+["not a PDF: no indirect objects found", 80.0{}]
+["not opened as a document: not a gzip member: no 1F 8B header", 80.5{1366.0{1365.0{}}}]
 object 889
 397.0{0, 1, 1474, 60, 99, 60, 67, 194, 20, 2, 0, 0}
 398.0{[r4072c00000000000, r4069000000000000], r4024000000000000}
 r4034000000000000
 object 888
 object 888
-899.0{[r3ffc000000000000, r4006000000000000], r400e000000000000, none, false, 105.0{9}, none, "t12\xc3\xa9", true}
-899.0{[r3ffc000000000000, r4006000000000000], r400e000000000000, none, false, 105.0{25}, none, "t12\xc3\xa9", true}
-899.0{[r402d800000000000, r402f800000000000], r4030c00000000000, none, true, none, none, none, true}
-899.0{[r402d800000000000, r402f800000000000], r4030c00000000000, none, true, 105.0{25}, none, none, true}
+899.0{[r3ffc000000000000, r4006000000000000], r400e000000000000, none, false, 105.0{9}, none, "t12\xc3\xa9", true, [object 1364, object 1364]}
+899.0{[r3ffc000000000000, r4006000000000000], r400e000000000000, none, false, 105.0{31}, none, "t12\xc3\xa9", true, [object 1364, object 1364]}
+899.0{[r4031c00000000000, r4032c00000000000], r4033c00000000000, none, false, none, none, none, false, [object 1364, object 1364]}
+899.0{[r4031c00000000000, r4032c00000000000], r4033c00000000000, none, false, 105.0{31}, none, none, false, [object 1364, object 1364]}
 1178.0{object 884}
 1178.0{object 884}
 object 890
+536870912
+4
 "http://www.gribuser.ru/xml/fictionbook/2.0"
 ".title { margin: 1em 0 0.5em 0; text-align: center; font-weight: bold } .body > .title { font-size: 1.5em } .body > .section > .title { font-size: 1.3em } .title p { margin: 0 } .subtitle { text-align: center; font-weight: bold; margin: 1em 0 } .epigraph { margin: 0.5em 0 0.5em 40%; font-style: italic } .text-author { text-align: right; font-style: italic } .poem { margin: 1em 0 1em 2em } .stanza { margin: 0.5em 0 } .v { margin: 0 } .cite { margin: 1em 2em } .empty-line { margin: 0; height: 1em } .image { ... <713:ec921638764e7b92>
 100
 102400
+1048576
 4096

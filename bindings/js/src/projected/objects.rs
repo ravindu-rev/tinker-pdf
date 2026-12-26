@@ -1369,6 +1369,17 @@ impl PdfTrustAnchors {
     }
 }
 
+use crate::projected::openers::PdfDocumentHandler;
+
+#[wasm_bindgen]
+impl PdfDocumentHandler {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1364, "documentHandler")
+    }
+}
+
 /// An object of the class that holds a live object of the facade.
 pub fn holding(object: &Object) -> Result<JsValue, JsValue> {
     match object.of {
@@ -1662,6 +1673,8 @@ pub fn holding(object: &Object) -> Result<JsValue, JsValue> {
             crossing::holding::<crate::projected::search::PdfTextIndex>(object).map(JsValue::from)
         }
         1326 => crossing::holding::<crate::objects::PdfTrustAnchors>(object).map(JsValue::from),
+        1364 => crossing::holding::<crate::projected::openers::PdfDocumentHandler>(object)
+            .map(JsValue::from),
         _ => Err(crossing::no_class()),
     }
 }

@@ -1505,6 +1505,8 @@ use std::sync::Arc;
 
 /// What answers for a file by its name.
 pub trait Shelf: Send + Sync {
+    /// Whether it may have the file, which one that does not say may.
+    fn may_have(&self, name: &str) -> bool { let _ = name; true }
     /// The bytes of the file.
     fn file(&self, name: &str) -> Option<Vec<u8>>;
 }
@@ -1929,7 +1931,7 @@ fn a_function_or_a_part_that_names_nothing_is_refused() {
         // What has two calls is no function.
         (
             "trait Take fn\ncross Take\n",
-            "`Take`: a trait of one method is a function, and it has another number",
+            "`Take`: a trait that asks for one method is a function, and it asks for another number",
         ),
     ] {
         let found = written(&kept_tree(line)).expect_err(line);

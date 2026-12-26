@@ -158,6 +158,7 @@ pub fn holding(py: Python<'_>, object: &Object) -> PyResult<Py<PyAny>> {
         1322 => crossing::holding::<crate::objects::PyTag>(py, object),
         1323 => crossing::holding::<crate::projected::search::PyTextIndex>(py, object),
         1326 => crossing::holding::<crate::objects::PyTrustAnchors>(py, object),
+        1364 => crossing::holding::<crate::projected::openers::PyDocumentHandler>(py, object),
         _ => {
             let _ = py;
             Err(crossing::no_class())
@@ -300,6 +301,11 @@ pub fn lent(value: &Bound<'_, PyAny>, of: u16) -> Result<Object, Refused> {
             "RecordedWatermark",
         ),
         1273 => crossing::cloned::<crate::projected::stamping::PyPageImage>(value, of, "PageImage"),
+        1364 => crossing::cloned::<crate::projected::openers::PyDocumentHandler>(
+            value,
+            of,
+            "DocumentHandler",
+        ),
         _ => {
             let _ = value;
             Err(crossing::no_class().into())

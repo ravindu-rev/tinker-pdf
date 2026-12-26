@@ -411,10 +411,15 @@ type OpenOptions struct {
 	// be read (`OpenError::NeedsRepair`). Off by default: a damaged file opens
 	// wherever anything can be recovered.
 	RefuseRepair bool
+	// Handlers: The host's own makers of documents, asked in this order for a file that
+	// nothing here opens (`DocumentHandler`): a format the engine does not read,
+	// or a container it knows and refuses. The first that makes a document of it
+	// has made this one, and `Document::handled_by` says which it was.
+	Handlers []*DocumentHandler
 }
 
 func (v OpenOptions) write(w *blockWriter) {
-	w.record(899, 0, 8)
+	w.record(899, 0, 9)
 	w.parts(2)
 	w.real(v.Page[0])
 	w.real(v.Page[1])
@@ -433,11 +438,12 @@ func (v OpenOptions) write(w *blockWriter) {
 	}
 	writeOption(w, v.Address, func(w *blockWriter, v string) { w.text(v) })
 	w.bool(v.RefuseRepair)
+	writeList(w, v.Handlers, func(w *blockWriter, v *DocumentHandler) { v.write(w) })
 }
 
 func readOpenOptions(r *blockReader) OpenOptions {
-	more := r.record(899, 8)
-	v := OpenOptions{Page: (func(r *blockReader) [2]float64 { r.parts(2); return [2]float64{r.real(), r.real()} })(r), FontSize: r.real(), Fonts: readNilable(r, readFontProvider), MetricMatching: r.bool(), CacheLimits: readOption(r, readCacheLimits), Resources: readNilable(r, readResourceProvider), Address: readOption(r, (*blockReader).text), RefuseRepair: r.bool()}
+	more := r.record(899, 9)
+	v := OpenOptions{Page: (func(r *blockReader) [2]float64 { r.parts(2); return [2]float64{r.real(), r.real()} })(r), FontSize: r.real(), Fonts: readNilable(r, readFontProvider), MetricMatching: r.bool(), CacheLimits: readOption(r, readCacheLimits), Resources: readNilable(r, readResourceProvider), Address: readOption(r, (*blockReader).text), RefuseRepair: r.bool(), Handlers: readList(r, readDocumentHandler)}
 	r.skip(more)
 	return v
 }
@@ -615,6 +621,359 @@ func readDataUrls(r *blockReader) DataUrls {
 	v := DataUrls{Value: readHostResources(r)}
 	r.skip(more)
 	return v
+}
+
+// DocumentHandler: A host that makes the documents of a format.
+//
+// It is the engine's own, released by Close, or by the garbage collector
+// where nobody did.
+type DocumentHandler struct {
+	ptr *C.TpdfDocumentHandler
+}
+
+// Close releases it. A second call does nothing.
+func (v *DocumentHandler) Close() {
+	if v != nil && v.ptr != nil {
+		C.tpdf_document_handler_free(v.ptr)
+		v.ptr = nil
+		runtime.SetFinalizer(v, nil)
+	}
+}
+
+func ownDocumentHandler(ptr *C.TpdfDocumentHandler) *DocumentHandler {
+	if ptr == nil {
+		return nil
+	}
+	v := &DocumentHandler{ptr: ptr}
+	runtime.SetFinalizer(v, (*DocumentHandler).Close)
+	return v
+}
+
+// lent is the engine's own, nil for none, which a call refuses by its name.
+func (v *DocumentHandler) lent() *C.TpdfDocumentHandler {
+	if v == nil {
+		return nil
+	}
+	return v.ptr
+}
+
+func readDocumentHandler(r *blockReader) *DocumentHandler {
+	var out *C.TpdfDocumentHandler
+	r.object(func(value *C.TpdfValue, place C.uint32_t) C.enum_TpdfStatus {
+		return C.tpdf_document_handler_take(value, place, &out)
+	})
+	return ownDocumentHandler(out)
+}
+
+func (v *DocumentHandler) write(w *blockWriter) {
+	defer runtime.KeepAlive(v)
+	w.object(func(out **C.TpdfValue) C.enum_TpdfStatus { return C.tpdf_document_handler_value(v.lent(), out) })
+}
+
+// GzipError: Why a member, or a file of them, is refused.
+//
+// It is one of GzipErrorNotGzip, GzipErrorMethod, GzipErrorReservedFlags, GzipErrorTruncatedHeader, GzipErrorHeaderCrc, GzipErrorCorruptData, GzipErrorTruncatedData, GzipErrorTruncatedTrailer, GzipErrorCrc, GzipErrorSize, GzipErrorExceedsOutputLimit, GzipErrorTrailingBytes.
+type GzipError interface {
+	Value
+	isGzipError()
+}
+
+// GzipErrorNotGzip: Fewer than the ten bytes of a header, or ID1 and ID2 not 31 and 139.
+type GzipErrorNotGzip struct{}
+
+func (GzipErrorNotGzip) isGzipError() {}
+
+func (v GzipErrorNotGzip) write(w *blockWriter) {
+	w.record(1365, 0, 0)
+}
+
+// GzipErrorMethod: A compression method other than 8, deflate: 2.3.1 reserves 0 to 7 and
+// defines nothing past 8.
+type GzipErrorMethod struct {
+	// Value: A compression method other than 8, deflate: 2.3.1 reserves 0 to 7 and
+	// defines nothing past 8.
+	Value uint8
+}
+
+func (GzipErrorMethod) isGzipError() {}
+
+func (v GzipErrorMethod) write(w *blockWriter) {
+	w.record(1365, 1, 1)
+	w.uint(uint64(v.Value))
+}
+
+// GzipErrorReservedFlags: FLG with a reserved bit (5, 6 or 7) set, the flags as written: 2.3.1.2
+// makes it an error, since the bit may announce a field this reader
+// would read as data.
+type GzipErrorReservedFlags struct {
+	// Value: FLG with a reserved bit (5, 6 or 7) set, the flags as written: 2.3.1.2
+	// makes it an error, since the bit may announce a field this reader
+	// would read as data.
+	Value uint8
+}
+
+func (GzipErrorReservedFlags) isGzipError() {}
+
+func (v GzipErrorReservedFlags) write(w *blockWriter) {
+	w.record(1365, 2, 1)
+	w.uint(uint64(v.Value))
+}
+
+// GzipErrorTruncatedHeader: The input ends inside the header: before XLEN's bytes, before a name's
+// or a comment's terminating zero, or before the CRC16.
+type GzipErrorTruncatedHeader struct{}
+
+func (GzipErrorTruncatedHeader) isGzipError() {}
+
+func (v GzipErrorTruncatedHeader) write(w *blockWriter) {
+	w.record(1365, 3, 0)
+}
+
+// GzipErrorHeaderCrc: FHCRC is set and the CRC16 is not the two least significant bytes of
+// the CRC-32 of the header before it.
+type GzipErrorHeaderCrc struct {
+	// Stated: The CRC16 the member carries.
+	Stated uint16
+	// Computed: The CRC16 of the header as read.
+	Computed uint16
+}
+
+func (GzipErrorHeaderCrc) isGzipError() {}
+
+func (v GzipErrorHeaderCrc) write(w *blockWriter) {
+	w.record(1365, 4, 2)
+	w.uint(uint64(v.Stated))
+	w.uint(uint64(v.Computed))
+}
+
+// GzipErrorCorruptData: The compressed blocks are not RFC 1951 deflate: a reserved block type,
+// an invalid code, a distance before the data.
+type GzipErrorCorruptData struct{}
+
+func (GzipErrorCorruptData) isGzipError() {}
+
+func (v GzipErrorCorruptData) write(w *blockWriter) {
+	w.record(1365, 5, 0)
+}
+
+// GzipErrorTruncatedData: The input ends inside the compressed blocks.
+type GzipErrorTruncatedData struct{}
+
+func (GzipErrorTruncatedData) isGzipError() {}
+
+func (v GzipErrorTruncatedData) write(w *blockWriter) {
+	w.record(1365, 6, 0)
+}
+
+// GzipErrorTruncatedTrailer: The input ends inside the eight-byte trailer.
+type GzipErrorTruncatedTrailer struct{}
+
+func (GzipErrorTruncatedTrailer) isGzipError() {}
+
+func (v GzipErrorTruncatedTrailer) write(w *blockWriter) {
+	w.record(1365, 7, 0)
+}
+
+// GzipErrorCrc: CRC32 is not the CRC-32 of the inflated data.
+type GzipErrorCrc struct {
+	// Stated: The CRC32 the member carries.
+	Stated uint32
+	// Computed: The CRC-32 of what inflated.
+	Computed uint32
+}
+
+func (GzipErrorCrc) isGzipError() {}
+
+func (v GzipErrorCrc) write(w *blockWriter) {
+	w.record(1365, 8, 2)
+	w.uint(uint64(v.Stated))
+	w.uint(uint64(v.Computed))
+}
+
+// GzipErrorSize: ISIZE is not the inflated data's length modulo 2^32.
+type GzipErrorSize struct {
+	// Stated: The ISIZE the member carries.
+	Stated uint32
+	// Computed: What inflated, modulo 2^32.
+	Computed uint32
+}
+
+func (GzipErrorSize) isGzipError() {}
+
+func (v GzipErrorSize) write(w *blockWriter) {
+	w.record(1365, 9, 2)
+	w.uint(uint64(v.Stated))
+	w.uint(uint64(v.Computed))
+}
+
+// GzipErrorExceedsOutputLimit: The data inflates past the caller's `Limits::max_output`: refused,
+// not cut, for a document cut short is a different document.
+type GzipErrorExceedsOutputLimit struct {
+	// Limit: The caller's ceiling.
+	Limit uint64
+}
+
+func (GzipErrorExceedsOutputLimit) isGzipError() {}
+
+func (v GzipErrorExceedsOutputLimit) write(w *blockWriter) {
+	w.record(1365, 10, 1)
+	w.uint(v.Limit)
+}
+
+// GzipErrorTrailingBytes: Bytes after a member that begin no member: 2.2 puts nothing between
+// or after the members of a file.
+type GzipErrorTrailingBytes struct {
+	// At: Where they begin.
+	At uint64
+}
+
+func (GzipErrorTrailingBytes) isGzipError() {}
+
+func (v GzipErrorTrailingBytes) write(w *blockWriter) {
+	w.record(1365, 11, 1)
+	w.uint(v.At)
+}
+
+func readGzipError(r *blockReader) GzipError {
+	arm, fields := r.arms(1365)
+	switch arm {
+	case 0:
+		v := GzipErrorNotGzip{}
+		r.skip(fields - 0)
+		return v
+	case 1:
+		v := GzipErrorMethod{Value: readUint[uint8](r)}
+		r.skip(fields - 1)
+		return v
+	case 2:
+		v := GzipErrorReservedFlags{Value: readUint[uint8](r)}
+		r.skip(fields - 1)
+		return v
+	case 3:
+		v := GzipErrorTruncatedHeader{}
+		r.skip(fields - 0)
+		return v
+	case 4:
+		v := GzipErrorHeaderCrc{Stated: readUint[uint16](r), Computed: readUint[uint16](r)}
+		r.skip(fields - 2)
+		return v
+	case 5:
+		v := GzipErrorCorruptData{}
+		r.skip(fields - 0)
+		return v
+	case 6:
+		v := GzipErrorTruncatedData{}
+		r.skip(fields - 0)
+		return v
+	case 7:
+		v := GzipErrorTruncatedTrailer{}
+		r.skip(fields - 0)
+		return v
+	case 8:
+		v := GzipErrorCrc{Stated: readUint[uint32](r), Computed: readUint[uint32](r)}
+		r.skip(fields - 2)
+		return v
+	case 9:
+		v := GzipErrorSize{Stated: readUint[uint32](r), Computed: readUint[uint32](r)}
+		r.skip(fields - 2)
+		return v
+	case 10:
+		v := GzipErrorExceedsOutputLimit{Limit: readUint[uint64](r)}
+		r.skip(fields - 1)
+		return v
+	case 11:
+		v := GzipErrorTrailingBytes{At: readUint[uint64](r)}
+		r.skip(fields - 1)
+		return v
+	}
+	panic(r.unknown("GzipError", arm))
+}
+
+// GzipRefusal: Why a gzip file did not open as the document it wraps.
+//
+// It is one of GzipRefusalUnreadable, GzipRefusalTooDeep, GzipRefusalTooLarge.
+type GzipRefusal interface {
+	Value
+	isGzipRefusal()
+}
+
+// GzipRefusalUnreadable: It does not read: its header or its data is damaged or cut off, or what
+// inflated is not what its checksum and its size say (RFC 1952 2.3).
+type GzipRefusalUnreadable struct {
+	// Value: It does not read: its header or its data is damaged or cut off, or what
+	// inflated is not what its checksum and its size say (RFC 1952 2.3).
+	Value GzipError
+}
+
+func (GzipRefusalUnreadable) isGzipRefusal() {}
+
+func (v GzipRefusalUnreadable) write(w *blockWriter) {
+	w.record(1366, 0, 1)
+	w.value(v.Value)
+}
+
+// GzipRefusalTooDeep: It is wrapped in more gzip files than `MAX_GZIP_NESTING`.
+type GzipRefusalTooDeep struct{}
+
+func (GzipRefusalTooDeep) isGzipRefusal() {}
+
+func (v GzipRefusalTooDeep) write(w *blockWriter) {
+	w.record(1366, 1, 0)
+}
+
+// GzipRefusalTooLarge: What it wraps is past `MAX_GUNZIPPED_BYTES`.
+type GzipRefusalTooLarge struct{}
+
+func (GzipRefusalTooLarge) isGzipRefusal() {}
+
+func (v GzipRefusalTooLarge) write(w *blockWriter) {
+	w.record(1366, 2, 0)
+}
+
+func readGzipRefusal(r *blockReader) GzipRefusal {
+	arm, fields := r.arms(1366)
+	switch arm {
+	case 0:
+		v := GzipRefusalUnreadable{Value: readGzipError(r)}
+		r.skip(fields - 1)
+		return v
+	case 1:
+		v := GzipRefusalTooDeep{}
+		r.skip(fields - 0)
+		return v
+	case 2:
+		v := GzipRefusalTooLarge{}
+		r.skip(fields - 0)
+		return v
+	}
+	panic(r.unknown("GzipRefusal", arm))
+}
+
+// GzipLayers: How many gzip files, one inside the other, this document was taken out of:
+// none where the bytes it was opened from are the document.
+func (v *Document) GzipLayers() (answer uint64, err error) {
+	defer runtime.KeepAlive(v)
+	var out C.uint64_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_document_gzip_layers(v.lent(), &out) }); err != nil {
+		return
+	}
+	return uint64(out), nil
+}
+
+// HandledBy: Which of `OpenOptions::handlers` made this document, by its place among
+// them; `None` where a reader of the engine's opened it.
+func (v *Document) HandledBy() (answer *uint64, err error) {
+	defer runtime.KeepAlive(v)
+	var has C.int
+	var out C.uint64_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_document_handled_by(v.lent(), &has, &out) }); err != nil {
+		return
+	}
+	if has != 0 {
+		one := uint64(out)
+		answer = &one
+	}
+	return
 }
 
 // DocumentOpenMarkdown: Opens bytes as a **Markdown** document (CommonMark 0.31.2, tier 5's
@@ -796,6 +1155,30 @@ func BuilderFromMarkdownWith(text string, stylesheet string, page PageBox, resou
 		r.parts(2)
 		return Tuple2[*Builder, *HtmlReport]{readBuilder(r), readHtmlReport(r)}
 	})
+}
+
+// DocumentHandlerOf: One that answers as the function does, which is kept until nothing that was
+// handed this is left and may be called from any thread until then. What it
+// throws reaches no caller: it has answered nothing.
+func DocumentHandlerOf(document func([]byte) []byte) (answer *DocumentHandler, err error) {
+	c_document := keptCall(func(r *blockReader) func(*blockWriter) {
+		r.parts(1)
+		answer := document(r.data())
+		return func(w *blockWriter) {
+			if answer == nil {
+				w.nothing()
+			} else {
+				w.data(answer)
+			}
+		}
+	})
+	var out *C.TpdfDocumentHandler
+	if err = call(func() C.enum_TpdfStatus {
+		return C.tpdf_document_handler_of(keptCallPointer(), c_document, keptFreePointer(), &out)
+	}); err != nil {
+		return
+	}
+	return ownDocumentHandler(out), nil
 }
 
 // LayOut: Lays `markup` out in the box, with `stylesheet` as an author sheet ahead of
@@ -1324,6 +1707,20 @@ func (v OpenOptions) WithFonts(provider *FontProvider) (answer OpenOptions, err 
 	return takeValue(out, readOpenOptions)
 }
 
+// WithHandler: The same options with one more maker of documents, asked after those there
+// are (`OpenOptions::handlers`).
+func (v OpenOptions) WithHandler(handler *DocumentHandler) (answer OpenOptions, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_v := c.value(func(w *blockWriter) { v.write(w) })
+	defer runtime.KeepAlive(handler)
+	var out *C.TpdfOpenOptions
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_open_options_with_handler(c_v, handler.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, readOpenOptions)
+}
+
 // WithMetricMatching: The same options with metric matching on or off
 // (`OpenOptions::metric_matching`).
 func (v OpenOptions) WithMetricMatching(on bool) (answer OpenOptions, err error) {
@@ -1478,6 +1875,13 @@ func StandaloneSniff(bytes []byte) (answer Standalone, err error) {
 	return takeValue(out, func(r *blockReader) Standalone { return readNilable(r, readStandalone) })
 }
 
+// MaxGunzippedBytes: The most bytes that taking one document out of its gzip files may inflate, over
+// every member of them and every wrapping.
+func MaxGunzippedBytes() uint64 { return uint64(C.tpdf_max_gunzipped_bytes()) }
+
+// MaxGzipNesting: How many gzip files, one inside the other, a document is taken out of.
+func MaxGzipNesting() uint64 { return uint64(C.tpdf_max_gzip_nesting()) }
+
 // Fb2Fb2Namespace: FictionBook 2.0's namespace, which 2.1 kept.
 func Fb2Fb2Namespace() string {
 	var length C.size_t
@@ -1503,5 +1907,10 @@ func MarkdownMaxMarkdownReferenceBytes() uint64 {
 	return uint64(C.tpdf_markdown_max_markdown_reference_bytes())
 }
 
-// StandaloneSniffWindow: How many bytes `sniff` looks at.
+// StandaloneMaxPrologBytes: How many bytes of a file are walked for the root element of a markup document:
+// the longest prolog a document may have, with the name of its root, and open as
+// one.
+func StandaloneMaxPrologBytes() uint64 { return uint64(C.tpdf_standalone_max_prolog_bytes()) }
+
+// StandaloneSniffWindow: How many bytes of a file say what it is before the PDF parser is asked.
 func StandaloneSniffWindow() uint64 { return uint64(C.tpdf_standalone_sniff_window()) }

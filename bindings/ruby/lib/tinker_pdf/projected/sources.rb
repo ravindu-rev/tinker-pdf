@@ -98,13 +98,15 @@ module TinkerPdf
   # UnsupportedArchive:: The bytes are a container this build recognises and cannot open as a document.
   # SourceUnavailable:: A `ByteSource` could not supply the bytes an open must have.
   # NeedsRepair:: The document is one that is read otherwise than it is written, and `OpenOptions::refuse_repair` asks for one that is not: the first thing that had to be repaired, and where it is.
+  # Gzip:: The bytes are a gzip file (RFC 1952) that does not read, or that wraps more than one open takes out of it. What a whole one wraps is opened as any other bytes are, and refused by that one's error.
   OpenError = Values.arms(
     80, 'OpenError',
     NotAPdf: [0, {}],
     Empty: [1, {}],
     UnsupportedArchive: [2, { value: '#55;' }],
     SourceUnavailable: [3, { value: '#93;' }],
-    NeedsRepair: [4, { value: '#96;' }]
+    NeedsRepair: [4, { value: '#96;' }],
+    Gzip: [5, { value: '#1366;' }]
   )
 
   # The most hostile source that still conforms.

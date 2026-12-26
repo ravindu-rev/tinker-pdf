@@ -695,7 +695,7 @@ final class Projected {
             shown.line(one_.show());
         }
         shown.line(SourceMiss.at(new Tuple2<>(8L, 9L)).show());
-        for (OpenError one_ : java.util.List.of(new OpenError.NotAPdf(), new OpenError.Empty(), new OpenError.UnsupportedArchive(ArchiveRefusal.ENCRYPTED), new OpenError.SourceUnavailable(new SourceMiss(new Tuple2<>(4L, 5L))), new OpenError.NeedsRepair(new Warning(7L, new ObjRef(10L, 11), new WarningKind.PageCountMismatch())))) {
+        for (OpenError one_ : java.util.List.of(new OpenError.NotAPdf(), new OpenError.Empty(), new OpenError.UnsupportedArchive(ArchiveRefusal.ENCRYPTED), new OpenError.SourceUnavailable(new SourceMiss(new Tuple2<>(4L, 5L))), new OpenError.NeedsRepair(new Warning(7L, new ObjRef(10L, 11), new WarningKind.PageCountMismatch())), new OpenError.Gzip(new GzipRefusal.TooLarge()))) {
             shown.line(one_.show());
         }
         for (ArchiveRefusal one_ : java.util.List.of(ArchiveRefusal.NOT_A_ZIP, ArchiveRefusal.DAMAGED, ArchiveRefusal.ENCRYPTED, ArchiveRefusal.MULTI_DISK, ArchiveRefusal.ZIP64_OUT_OF_BOUNDS, ArchiveRefusal.NO_IMAGES, ArchiveRefusal.TOO_LARGE, ArchiveRefusal.UNREADABLE_PACKAGE, ArchiveRefusal.INTERLEAVED, ArchiveRefusal.INVALID_PART_NAME, ArchiveRefusal.AMBIGUOUS_PART_NAMES, ArchiveRefusal.NO_FIXED_PAGES, ArchiveRefusal.UNREADABLE_CONTAINER, ArchiveRefusal.ROOTFILE_MISSING, ArchiveRefusal.ENCRYPTED_RESOURCES, ArchiveRefusal.UNPAGINATED_BOOK, ArchiveRefusal.UNREADABLE_PACKAGE_DOCUMENT, ArchiveRefusal.UNSUPPORTED_PACKAGE_VERSION, ArchiveRefusal.EMPTY_SPINE)) {
@@ -2191,7 +2191,7 @@ final class Projected {
         shown.line(Shown.object(688));
         shown.line(SplitModule.byBlankPages(doc_).show());
         shown.tries(() -> { var v = SplitModule.byOutline(doc_); return v.show(); }, e -> ((SplitError) e).show());
-        shown.tries(() -> { var v = SplitModule.bySize(doc_, 19L, new SaveOptions(new WriteOptions(TinkerPdf.WriteMode.REWRITE, true, new Tuple2<>(25, 26), true, false, new StreamCoding.Flate(), DeflateLevel.FAST, true, new StreamRoles(true, false, true), ObjectSyntax.PLAIN, true, false, FileIdentifier.REVISED, null, true, false, new Parallelism.Serial()), new ExternalStreams.Keep(), new ContentPolicy.Minify(), FontPolicy.KEEP, Type1Programs.CONVERT, false, Standard14Programs.DROP, new ImagePolicy.Recode(new ImageRecoding(new ContinuousCodec.Keep(), JpegProcess.BASELINE, JpegHuffman.ANNEX_K, BilevelCodec.KEEP, null, Resampling.BOX, null, MeasuredAt.SMALLEST)), new FontEmbedding.Leave(), true, false, new Parallelism.Threads(64L))); return v.show(); }, e -> ((SplitError) e).show());
+        shown.tries(() -> { var v = SplitModule.bySize(doc_, 19L, new SaveOptions(new WriteOptions(TinkerPdf.WriteMode.REWRITE, true, new Tuple2<>(25, 26), true, false, new StreamCoding.Flate(), DeflateLevel.FAST, true, new StreamRoles(true, false, true), ObjectSyntax.PLAIN, true, false, FileIdentifier.REVISED, null, true, false, new Parallelism.Serial(), false, true, false), new ExternalStreams.Keep(), new ContentPolicy.Minify(), FontPolicy.KEEP, Type1Programs.CONVERT, true, Standard14Programs.DROP, new ImagePolicy.Recode(new ImageRecoding(new ContinuousCodec.Keep(), JpegProcess.BASELINE, JpegHuffman.ANNEX_K, BilevelCodec.KEEP, null, Resampling.BOX, null, MeasuredAt.SMALLEST)), new FontEmbedding.Leave(), false, true, new Parallelism.Threads(67L))); return v.show(); }, e -> ((SplitError) e).show());
     }
 
     private static void settingsScript(Shown shown) {
@@ -3223,6 +3223,12 @@ final class Projected {
             shown.line(one_.show());
             shown.line(Shown.option(one_.report(), v0 -> v0.show()));
         }
+        shown.line(WriteOptions.normalised().show());
+        shown.line(Shown.bytes(FileIdentifier.static_()));
+        Document source_ = Shown.givenOpen(Shown.file("testdata/simple-text.pdf"));
+        shown.line(Shown.bytes(Shown.givenEdit(source_).saveCounted(WriteOptions.normalised(), Work.new_())));
+        shown.line(Shown.bytes(Shown.givenEdit(source_).saveCounted(WriteOptions.defaults().withIdentifier(FileIdentifier.STATIC).withKeepObjectStreams(true).withNewlineBeforeEndstream(false), Work.new_())));
+        shown.line(Shown.bytes(Shown.givenEdit(source_).saveCounted(WriteOptions.defaults().withSyntax(ObjectSyntax.LINE).withOriginalNumbers(true), Work.new_())));
         appended_.document();
         shown.line(Shown.object(17));
         shown.line(Shown.option(appended_.fullOpen(), v0 -> Shown.arm(73, v0)));
@@ -3329,6 +3335,15 @@ final class Projected {
         shown.line(Shown.list(Document.openStreamingWith(SliceSource.new_(Shown.file("testdata/simple-text.pdf")).asByteSource(), OpenOptions.atPage(200.0, 200.0).withFonts(SimpleFontProvider.default_().asFontProvider())).pages(), v0 -> Shown.object(34)));
         shown.fails(() -> Document.openWith(new byte[] {37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10}, options_), e -> ((OpenError) e).show());
         shown.line(Shown.list(Document.openMarkdown(Shown.file("testdata/formats/notes.md"), options_).pages(), v0 -> Shown.object(34)));
+        DocumentHandler cards_ = DocumentHandler.of((p0) -> { shown.line(Shown.bytes(p0)); return Shown.file("testdata/simple-text.pdf"); });
+        Document handled_ = Document.openWith(new byte[] {67, 65, 82, 68, 83, 10, 49, 10}, OpenOptions.defaults().withHandler(cards_));
+        shown.line(Shown.list(handled_.pages(), v0 -> Shown.object(34)));
+        shown.line(Shown.option(handled_.handledBy(), v0 -> Shown.unsigned(v0)));
+        shown.line(Shown.unsigned(handled_.gzipLayers()));
+        OpenOptions silent_ = OpenOptions.defaults().withHandlers(java.util.List.of(DocumentHandler.of((p0) -> { shown.line(Shown.bytes(p0)); return null; }), cards_));
+        shown.line(Shown.option(Document.openWith(new byte[] {67, 65, 82, 68, 83, 10, 50, 10}, silent_).handledBy(), v0 -> Shown.unsigned(v0)));
+        shown.fails(() -> Document.openWith(new byte[] {67, 65, 82, 68, 83, 10, 51, 10}, OpenOptions.defaults().withHandler(DocumentHandler.of((p0) -> { shown.line(Shown.bytes(p0)); return new byte[] {110, 111, 32, 112, 100, 102}; }))), e -> ((OpenError) e).show());
+        shown.fails(() -> Document.openWith(new byte[] {31, -117, 8}, OpenOptions.defaults()), e -> ((OpenError) e).show());
         laid_.report();
         shown.line(Shown.object(889));
         shown.line(report_.cost().show());
@@ -3336,19 +3351,22 @@ final class Projected {
         shown.line(Shown.real(report_.margin()));
         shown.line(Shown.option(tree_.body(), v0 -> Shown.object(888)));
         shown.line(Shown.option(tree_.root(), v0 -> Shown.object(888)));
-        for (OpenOptions one_ : java.util.List.of(new OpenOptions(new Tuple2<>(1.75, 2.75), 3.75, null, false, new CacheLimits(9L), null, "t12\u00e9", true), new OpenOptions(new Tuple2<>(14.75, 15.75), 16.75, null, true, null, null, null, true))) {
+        for (OpenOptions one_ : java.util.List.of(new OpenOptions(new Tuple2<>(1.75, 2.75), 3.75, null, false, new CacheLimits(9L), null, "t12\u00e9", true, java.util.List.of(cards_, cards_)), new OpenOptions(new Tuple2<>(17.75, 18.75), 19.75, null, false, null, null, null, false, java.util.List.of(cards_, cards_)))) {
             shown.line(one_.show());
-            shown.line(one_.withCacheLimits(new CacheLimits(25L)).show());
+            shown.line(one_.withCacheLimits(new CacheLimits(31L)).show());
         }
         for (DataUrls one_ : java.util.List.of(new DataUrls(files_), new DataUrls(files_))) {
             shown.line(one_.show());
         }
         HtmlTree.new_();
         shown.line(Shown.object(890));
+        shown.line(Shown.unsigned(Facade.MAX_GUNZIPPED_BYTES));
+        shown.line(Shown.unsigned(Facade.MAX_GZIP_NESTING));
         shown.line(Shown.text(Fb2.FB2_NAMESPACE));
         shown.line(Shown.text(Fb2.STYLESHEET));
         shown.line(Shown.unsigned(Markdown.MAX_MARKDOWN_NESTING));
         shown.line(Shown.unsigned(Markdown.MAX_MARKDOWN_REFERENCE_BYTES));
+        shown.line(Shown.unsigned(StandaloneModule.MAX_PROLOG_BYTES));
         shown.line(Shown.unsigned(StandaloneModule.SNIFF_WINDOW));
     }
 
@@ -4121,7 +4139,7 @@ final class Projected {
         for (SinkRefusal one_ : java.util.List.of(SinkRefusal.UPDATE, SinkRefusal.LINEARIZED, SinkRefusal.OBJECT_STREAMS, SinkRefusal.GARBAGE_COLLECTION, SinkRefusal.DEDUPLICATION, SinkRefusal.ROLES, SinkRefusal.BROTLI, SinkRefusal.UNDONE_FILTERS, SinkRefusal.VERBATIM_METADATA, SinkRefusal.STREAMED)) {
             shown.line(Shown.arm(1312, one_));
         }
-        shown.line(Shown.option(SinkRefusal.of(new WriteOptions(TinkerPdf.WriteMode.INCREMENTAL, true, new Tuple2<>(5, 6), true, false, new StreamCoding.Brotli(BrotliLevel.FAST), DeflateLevel.RATIO, false, new StreamRoles(false, true, false), ObjectSyntax.PRETTY, false, true, FileIdentifier.KEPT, null, false, true, new Parallelism.Threads(25L))), v0 -> Shown.arm(1312, v0)));
+        shown.line(Shown.option(SinkRefusal.of(new WriteOptions(TinkerPdf.WriteMode.INCREMENTAL, true, new Tuple2<>(5, 6), true, false, new StreamCoding.Brotli(BrotliLevel.FAST), DeflateLevel.RATIO, false, new StreamRoles(false, true, false), ObjectSyntax.PRETTY, false, true, FileIdentifier.KEPT, null, false, true, new Parallelism.Threads(25L), false, true, false)), v0 -> Shown.arm(1312, v0)));
         for (SubsetRefusal one_ : java.util.List.of(SubsetRefusal.NO_GLYPH_RESOLVED, SubsetRefusal.PROGRAM_NOT_REBUILDABLE, SubsetRefusal.SUBSET_NOT_SMALLER)) {
             shown.line(Shown.arm(1317, one_));
         }

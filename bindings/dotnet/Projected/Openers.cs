@@ -555,7 +555,8 @@ public sealed partial class LaidHtml : IDisposable
 /// <param name="Resources">What answers for the resources the document names outside itself: the style sheets, pictures and faces a loose HTML, SVG, Markdown or FB2 file names beside itself, and an EPUB's remote ones, each by its <c>ResourceName</c> and once in an open (<c>host_resources</c>).</param>
 /// <param name="Address">Where the document lies, for the references it makes to resolve against: a path below the root <c>OpenOptions::resources</c> serves (<c>notes/2026/note.html</c>), or an absolute URL (<c>https://example.com/notes/note.html</c>).</param>
 /// <param name="RefuseRepair">Whether a PDF is refused where anything in it would have to be repaired to be read (<c>OpenError::NeedsRepair</c>). Off by default: a damaged file opens wherever anything can be recovered.</param>
-public sealed partial record OpenOptions((double, double) Page, double FontSize, FontProvider? Fonts, bool MetricMatching, CacheLimits? CacheLimits, ResourceProvider? Resources, string? Address, bool RefuseRepair) : IValue
+/// <param name="Handlers">The host's own makers of documents, asked in this order for a file that nothing here opens (<c>DocumentHandler</c>): a format the engine does not read, or a container it knows and refuses. The first that makes a document of it has made this one, and <c>Document::handled_by</c> says which it was.</param>
+public sealed partial record OpenOptions((double, double) Page, double FontSize, FontProvider? Fonts, bool MetricMatching, CacheLimits? CacheLimits, ResourceProvider? Resources, string? Address, bool RefuseRepair, IReadOnlyList<DocumentHandler> Handlers) : IValue
 {
     /// <summary>The facade's default, to set the fields of.</summary>
     public static OpenOptions Default
@@ -600,6 +601,17 @@ public sealed partial record OpenOptions((double, double) Page, double FontSize,
     {
         using var call = new Crossing();
         Native.Check(Native.tpdf_open_options_with_fonts(call.Value(w => Codec.Write(w, this)), call.Lend(provider.Handle), out var answer));
+        return Crossing.Take(answer, Codec.ReadOpenOptions);
+    }
+
+    /// <summary>
+    /// The same options with one more maker of documents, asked after those there
+    /// are (<c>OpenOptions::handlers</c>).
+    /// </summary>
+    public OpenOptions WithHandler(DocumentHandler handler)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_open_options_with_handler(call.Value(w => Codec.Write(w, this)), call.Lend(handler.Handle), out var answer));
         return Crossing.Take(answer, Codec.ReadOpenOptions);
     }
 
@@ -739,8 +751,151 @@ public sealed partial record DataUrls(HostResources Value) : IValue
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
+/// <summary>A host that makes the documents of a format.</summary>
+public sealed partial class DocumentHandler : IDisposable
+{
+    private DocumentHandler(IntPtr raw) => Handle = new LiveHandle(raw, Native.tpdf_document_handler_free);
+
+    internal SafeHandle Handle { get; }
+
+    internal static DocumentHandler Own(IntPtr raw) => new(raw);
+
+    /// <summary>Releases it. A second call does nothing.</summary>
+    public void Dispose() => Handle.Dispose();
+
+    /// <summary>
+    /// One that answers as the function does, which is kept until nothing that was
+    /// handed this is left and may be called from any thread until then. What it
+    /// throws reaches no caller: it has answered nothing.
+    /// </summary>
+    public static DocumentHandler Of(Func<byte[], byte[]?> document)
+    {
+        Native.Check(Native.tpdf_document_handler_of(KeptCall.Pointer, KeptCall.Context(document, r => r.Parts<Action<BlockWriter>?>(1, r => { var answer = document(r.Data()); return w => w.Option(answer, (w, v) => w.Data(v)); })), KeptCall.Free, out var answer));
+        return global::TinkerPdf.DocumentHandler.Own(answer);
+    }
+}
+
+/// <summary>Why a member, or a file of them, is refused.</summary>
+public abstract partial record GzipError : IValue
+{
+    private GzipError() { }
+
+    /// <summary>Fewer than the ten bytes of a header, or ID1 and ID2 not 31 and 139.</summary>
+    public sealed record NotGzip() : GzipError;
+
+    /// <summary>
+    /// A compression method other than 8, deflate: 2.3.1 reserves 0 to 7 and
+    /// defines nothing past 8.
+    /// </summary>
+    /// <param name="Value">A compression method other than 8, deflate: 2.3.1 reserves 0 to 7 and defines nothing past 8.</param>
+    public sealed record Method(byte Value) : GzipError;
+
+    /// <summary>
+    /// FLG with a reserved bit (5, 6 or 7) set, the flags as written: 2.3.1.2
+    /// makes it an error, since the bit may announce a field this reader
+    /// would read as data.
+    /// </summary>
+    /// <param name="Value">FLG with a reserved bit (5, 6 or 7) set, the flags as written: 2.3.1.2 makes it an error, since the bit may announce a field this reader would read as data.</param>
+    public sealed record ReservedFlags(byte Value) : GzipError;
+
+    /// <summary>
+    /// The input ends inside the header: before XLEN's bytes, before a name's
+    /// or a comment's terminating zero, or before the CRC16.
+    /// </summary>
+    public sealed record TruncatedHeader() : GzipError;
+
+    /// <summary>
+    /// FHCRC is set and the CRC16 is not the two least significant bytes of
+    /// the CRC-32 of the header before it.
+    /// </summary>
+    /// <param name="Stated">The CRC16 the member carries.</param>
+    /// <param name="Computed">The CRC16 of the header as read.</param>
+    public sealed record HeaderCrc(ushort Stated, ushort Computed) : GzipError;
+
+    /// <summary>
+    /// The compressed blocks are not RFC 1951 deflate: a reserved block type,
+    /// an invalid code, a distance before the data.
+    /// </summary>
+    public sealed record CorruptData() : GzipError;
+
+    /// <summary>The input ends inside the compressed blocks.</summary>
+    public sealed record TruncatedData() : GzipError;
+
+    /// <summary>The input ends inside the eight-byte trailer.</summary>
+    public sealed record TruncatedTrailer() : GzipError;
+
+    /// <summary>CRC32 is not the CRC-32 of the inflated data.</summary>
+    /// <param name="Stated">The CRC32 the member carries.</param>
+    /// <param name="Computed">The CRC-32 of what inflated.</param>
+    public sealed record Crc(uint Stated, uint Computed) : GzipError;
+
+    /// <summary>ISIZE is not the inflated data's length modulo 2^32.</summary>
+    /// <param name="Stated">The ISIZE the member carries.</param>
+    /// <param name="Computed">What inflated, modulo 2^32.</param>
+    public sealed record Size(uint Stated, uint Computed) : GzipError;
+
+    /// <summary>
+    /// The data inflates past the caller's <c>Limits::max_output</c>: refused,
+    /// not cut, for a document cut short is a different document.
+    /// </summary>
+    /// <param name="Limit">The caller's ceiling.</param>
+    public sealed record ExceedsOutputLimit(ulong Limit) : GzipError;
+
+    /// <summary>
+    /// Bytes after a member that begin no member: 2.2 puts nothing between
+    /// or after the members of a file.
+    /// </summary>
+    /// <param name="At">Where they begin.</param>
+    public sealed record TrailingBytes(ulong At) : GzipError;
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>Why a gzip file did not open as the document it wraps.</summary>
+public abstract partial record GzipRefusal : IValue
+{
+    private GzipRefusal() { }
+
+    /// <summary>
+    /// It does not read: its header or its data is damaged or cut off, or what
+    /// inflated is not what its checksum and its size say (RFC 1952 2.3).
+    /// </summary>
+    /// <param name="Value">It does not read: its header or its data is damaged or cut off, or what inflated is not what its checksum and its size say (RFC 1952 2.3).</param>
+    public sealed record Unreadable(GzipError Value) : GzipRefusal;
+
+    /// <summary>It is wrapped in more gzip files than <c>MAX_GZIP_NESTING</c>.</summary>
+    public sealed record TooDeep() : GzipRefusal;
+
+    /// <summary>What it wraps is past <c>MAX_GUNZIPPED_BYTES</c>.</summary>
+    public sealed record TooLarge() : GzipRefusal;
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
 public sealed partial class Document
 {
+    /// <summary>
+    /// How many gzip files, one inside the other, this document was taken out of:
+    /// none where the bytes it was opened from are the document.
+    /// </summary>
+    public ulong GzipLayers()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_document_gzip_layers(call.Lend(Handle), out var answer));
+        return answer;
+    }
+
+    /// <summary>
+    /// Which of <c>OpenOptions::handlers</c> made this document, by its place among
+    /// them; <c>None</c> where a reader of the engine's opened it.
+    /// </summary>
+    public ulong? HandledBy()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_document_handled_by(call.Lend(Handle), out var has, out var answer));
+        return has == 0 ? null : answer;
+    }
+
     /// <summary>
     /// Opens bytes as a **Markdown** document (CommonMark 0.31.2, tier 5's
     /// formats row), laid out as a loose XHTML file is.
@@ -859,6 +1014,19 @@ public sealed partial class DocumentBuilder
     }
 }
 
+/// <summary>What the facade has beside its types.</summary>
+public static partial class Facade
+{
+    /// <summary>
+    /// The most bytes that taking one document out of its gzip files may inflate, over
+    /// every member of them and every wrapping.
+    /// </summary>
+    public static ulong MaxGunzippedBytes => Native.tpdf_max_gunzipped_bytes();
+
+    /// <summary>How many gzip files, one inside the other, a document is taken out of.</summary>
+    public static ulong MaxGzipNesting => Native.tpdf_max_gzip_nesting();
+}
+
 /// <summary>The facade's <c>fb2</c>.</summary>
 public static partial class Fb2
 {
@@ -922,7 +1090,14 @@ public static partial class Markdown
 /// <summary>The facade's <c>standalone</c>.</summary>
 public static partial class StandaloneModule
 {
-    /// <summary>How many bytes <c>sniff</c> looks at.</summary>
+    /// <summary>
+    /// How many bytes of a file are walked for the root element of a markup document:
+    /// the longest prolog a document may have, with the name of its root, and open as
+    /// one.
+    /// </summary>
+    public static ulong MaxPrologBytes => Native.tpdf_standalone_max_prolog_bytes();
+
+    /// <summary>How many bytes of a file say what it is before the PDF parser is asked.</summary>
     public static ulong SniffWindow => Native.tpdf_standalone_sniff_window();
 
     /// <summary>RFC 4648 §4's base64, decoded.</summary>
@@ -1022,11 +1197,11 @@ internal static partial class Codec
     internal static void Write(BlockWriter w, HtmlReport v) => w.Object(v.Handle, Native.tpdf_html_report_value);
 
     internal static OpenOptions ReadOpenOptions(BlockReader r)
-        => r.Done(r.Record(899) - 8, new OpenOptions(r.Parts(2, r => (r.Real(), r.Real())), r.Real(), r.Option(Codec.ReadFontProvider), r.Bool(), r.Option(Codec.ReadCacheLimits), r.Option(Codec.ReadResourceProvider), r.Option(r => r.Text()), r.Bool()));
+        => r.Done(r.Record(899) - 9, new OpenOptions(r.Parts(2, r => (r.Real(), r.Real())), r.Real(), r.Option(Codec.ReadFontProvider), r.Bool(), r.Option(Codec.ReadCacheLimits), r.Option(Codec.ReadResourceProvider), r.Option(r => r.Text()), r.Bool(), r.List(Codec.ReadDocumentHandler)));
 
     internal static void Write(BlockWriter w, OpenOptions v)
     {
-        w.Record(899, 0, 8);
+        w.Record(899, 0, 9);
         w.Parts(2); w.Real(v.Page.Item1); w.Real(v.Page.Item2);
         w.Real(v.FontSize);
         w.Option(v.Fonts, Codec.Write);
@@ -1035,6 +1210,7 @@ internal static partial class Codec
         w.Option(v.Resources, Codec.Write);
         w.Option(v.Address, (w, v) => w.Text(v));
         w.Bool(v.RefuseRepair);
+        w.List(v.Handlers, Codec.Write);
     }
 
     internal static PageBox ReadPageBox(BlockReader r)
@@ -1101,6 +1277,113 @@ internal static partial class Codec
         w.Record(1178, 0, 1);
         Codec.Write(w, v.Value);
     }
+
+    internal static DocumentHandler ReadDocumentHandler(BlockReader r) => DocumentHandler.Own(r.Object(Native.tpdf_document_handler_take));
+
+    internal static void Write(BlockWriter w, DocumentHandler v) => w.Object(v.Handle, Native.tpdf_document_handler_value);
+
+    internal static GzipError ReadGzipError(BlockReader r)
+    {
+        var (arm, fields) = r.Arms(1365);
+        return arm switch
+        {
+            0 => r.Done<GzipError>(fields - 0, new GzipError.NotGzip()),
+            1 => r.Done<GzipError>(fields - 1, new GzipError.Method(checked((byte)r.Uint()))),
+            2 => r.Done<GzipError>(fields - 1, new GzipError.ReservedFlags(checked((byte)r.Uint()))),
+            3 => r.Done<GzipError>(fields - 0, new GzipError.TruncatedHeader()),
+            4 => r.Done<GzipError>(fields - 2, new GzipError.HeaderCrc(checked((ushort)r.Uint()), checked((ushort)r.Uint()))),
+            5 => r.Done<GzipError>(fields - 0, new GzipError.CorruptData()),
+            6 => r.Done<GzipError>(fields - 0, new GzipError.TruncatedData()),
+            7 => r.Done<GzipError>(fields - 0, new GzipError.TruncatedTrailer()),
+            8 => r.Done<GzipError>(fields - 2, new GzipError.Crc(checked((uint)r.Uint()), checked((uint)r.Uint()))),
+            9 => r.Done<GzipError>(fields - 2, new GzipError.Size(checked((uint)r.Uint()), checked((uint)r.Uint()))),
+            10 => r.Done<GzipError>(fields - 1, new GzipError.ExceedsOutputLimit(r.Uint())),
+            11 => r.Done<GzipError>(fields - 1, new GzipError.TrailingBytes(r.Uint())),
+            _ => throw r.Unknown("GzipError", arm),
+        };
+    }
+
+    internal static void Write(BlockWriter w, GzipError v)
+    {
+        switch (v)
+        {
+            case GzipError.NotGzip arm:
+                w.Record(1365, 0, 0);
+                break;
+            case GzipError.Method arm:
+                w.Record(1365, 1, 1);
+                w.Uint(arm.Value);
+                break;
+            case GzipError.ReservedFlags arm:
+                w.Record(1365, 2, 1);
+                w.Uint(arm.Value);
+                break;
+            case GzipError.TruncatedHeader arm:
+                w.Record(1365, 3, 0);
+                break;
+            case GzipError.HeaderCrc arm:
+                w.Record(1365, 4, 2);
+                w.Uint(arm.Stated);
+                w.Uint(arm.Computed);
+                break;
+            case GzipError.CorruptData arm:
+                w.Record(1365, 5, 0);
+                break;
+            case GzipError.TruncatedData arm:
+                w.Record(1365, 6, 0);
+                break;
+            case GzipError.TruncatedTrailer arm:
+                w.Record(1365, 7, 0);
+                break;
+            case GzipError.Crc arm:
+                w.Record(1365, 8, 2);
+                w.Uint(arm.Stated);
+                w.Uint(arm.Computed);
+                break;
+            case GzipError.Size arm:
+                w.Record(1365, 9, 2);
+                w.Uint(arm.Stated);
+                w.Uint(arm.Computed);
+                break;
+            case GzipError.ExceedsOutputLimit arm:
+                w.Record(1365, 10, 1);
+                w.Uint(arm.Limit);
+                break;
+            case GzipError.TrailingBytes arm:
+                w.Record(1365, 11, 1);
+                w.Uint(arm.At);
+                break;
+        }
+    }
+
+    internal static GzipRefusal ReadGzipRefusal(BlockReader r)
+    {
+        var (arm, fields) = r.Arms(1366);
+        return arm switch
+        {
+            0 => r.Done<GzipRefusal>(fields - 1, new GzipRefusal.Unreadable(Codec.ReadGzipError(r))),
+            1 => r.Done<GzipRefusal>(fields - 0, new GzipRefusal.TooDeep()),
+            2 => r.Done<GzipRefusal>(fields - 0, new GzipRefusal.TooLarge()),
+            _ => throw r.Unknown("GzipRefusal", arm),
+        };
+    }
+
+    internal static void Write(BlockWriter w, GzipRefusal v)
+    {
+        switch (v)
+        {
+            case GzipRefusal.Unreadable arm:
+                w.Record(1366, 0, 1);
+                Codec.Write(w, arm.Value);
+                break;
+            case GzipRefusal.TooDeep arm:
+                w.Record(1366, 1, 0);
+                break;
+            case GzipRefusal.TooLarge arm:
+                w.Record(1366, 2, 0);
+                break;
+        }
+    }
 }
 
 internal static partial class Native
@@ -1139,6 +1422,21 @@ internal static partial class Native
     internal static extern int tpdf_placed_element_default(out IntPtr @out);
 
     [DllImport(Library)]
+    internal static extern void tpdf_document_handler_free(IntPtr documentHandler);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_document_handler_take(IntPtr value, uint place, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_document_handler_value(IntPtr documentHandler, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_document_gzip_layers(IntPtr document, out ulong @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_document_handled_by(IntPtr document, out int hasOut, out ulong @out);
+
+    [DllImport(Library)]
     internal static extern int tpdf_document_open_markdown(byte[]? bytes, nuint bytesLen, IntPtr options, out IntPtr @out);
 
     [DllImport(Library)]
@@ -1167,6 +1465,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_builder_from_markdown_with(byte[]? text, byte[]? stylesheet, IntPtr page, IntPtr resources, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_document_handler_of(IntPtr document, IntPtr documentCtx, IntPtr documentFree, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_html_box_lay_out(IntPtr htmlBox, byte[]? markup, nuint markupLen, byte[]? stylesheet, out IntPtr @out);
@@ -1298,6 +1599,9 @@ internal static partial class Native
     internal static extern int tpdf_open_options_with_fonts(IntPtr openOptions, IntPtr provider, out IntPtr @out);
 
     [DllImport(Library)]
+    internal static extern int tpdf_open_options_with_handler(IntPtr openOptions, IntPtr handler, out IntPtr @out);
+
+    [DllImport(Library)]
     internal static extern int tpdf_open_options_with_metric_matching(IntPtr openOptions, int on, out IntPtr @out);
 
     [DllImport(Library)]
@@ -1334,6 +1638,12 @@ internal static partial class Native
     internal static extern int tpdf_standalone_sniff(byte[]? bytes, nuint bytesLen, out IntPtr @out);
 
     [DllImport(Library)]
+    internal static extern ulong tpdf_max_gunzipped_bytes();
+
+    [DllImport(Library)]
+    internal static extern ulong tpdf_max_gzip_nesting();
+
+    [DllImport(Library)]
     internal static extern IntPtr tpdf_fb2_fb2_namespace(out nuint len);
 
     [DllImport(Library)]
@@ -1344,6 +1654,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern ulong tpdf_markdown_max_markdown_reference_bytes();
+
+    [DllImport(Library)]
+    internal static extern ulong tpdf_standalone_max_prolog_bytes();
 
     [DllImport(Library)]
     internal static extern ulong tpdf_standalone_sniff_window();

@@ -1811,6 +1811,10 @@ pub enum TpdfStatus {
     /// `subset::ExtendError::Refused`: `tinker_pdf_font::extend_subset` refused, by name: most often the
     /// face is not the one the subset was cut from.
     ExtendErrorRefused = 584,
+    /// `OpenError::Gzip`: The bytes are a gzip file (RFC 1952) that does not read, or that wraps more
+    /// than one open takes out of it. What a whole one wraps is opened as any other
+    /// bytes are, and refused by that one's error.
+    OpenErrorGzip = 585,
     // </projected statuses>
 }
 

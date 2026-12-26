@@ -143,7 +143,7 @@ func (v *CountingSource) lent() *C.TpdfCountingSource {
 
 // OpenError: Why a document could not be opened.
 //
-// It is one of OpenErrorNotAPdf, OpenErrorEmpty, OpenErrorUnsupportedArchive, OpenErrorSourceUnavailable, OpenErrorNeedsRepair.
+// It is one of OpenErrorNotAPdf, OpenErrorEmpty, OpenErrorUnsupportedArchive, OpenErrorSourceUnavailable, OpenErrorNeedsRepair, OpenErrorGzip.
 type OpenError interface {
 	Value
 	isOpenError()
@@ -213,6 +213,23 @@ func (v OpenErrorNeedsRepair) write(w *blockWriter) {
 	v.Value.write(w)
 }
 
+// OpenErrorGzip: The bytes are a gzip file (RFC 1952) that does not read, or that wraps more
+// than one open takes out of it. What a whole one wraps is opened as any other
+// bytes are, and refused by that one's error.
+type OpenErrorGzip struct {
+	// Value: The bytes are a gzip file (RFC 1952) that does not read, or that wraps more
+	// than one open takes out of it. What a whole one wraps is opened as any other
+	// bytes are, and refused by that one's error.
+	Value GzipRefusal
+}
+
+func (OpenErrorGzip) isOpenError() {}
+
+func (v OpenErrorGzip) write(w *blockWriter) {
+	w.record(80, 5, 1)
+	w.value(v.Value)
+}
+
 func readOpenError(r *blockReader) OpenError {
 	arm, fields := r.arms(80)
 	switch arm {
@@ -234,6 +251,10 @@ func readOpenError(r *blockReader) OpenError {
 		return v
 	case 4:
 		v := OpenErrorNeedsRepair{Value: readWarningValue(r)}
+		r.skip(fields - 1)
+		return v
+	case 5:
+		v := OpenErrorGzip{Value: readGzipRefusal(r)}
 		r.skip(fields - 1)
 		return v
 	}
