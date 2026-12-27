@@ -361,7 +361,9 @@ nothing in the columns, and with those of another right under it where the two a
 **A multi-column container goes on over pages** (`css-multicol-1` §7 and §8.1) in
 columns as high as each page has room for: what is left of the one that it begins on,
 then a page. Each page's are read down one after another, and only the last page's are
-balanced. It begins the next page where a line has no room in each column, or as many
+balanced. A column neither begins nor ends in a margin, for a break takes those that it is
+in (`css-break-3` §5.2); the one over the first thing in the container goes with that. The
+container begins the next page where a line has no room in each column, or as many
 lines of a paragraph as `orphans` keeps together, and what is not to be parted from it
 goes there with it. With `break-inside: avoid` it is moved whole to a page that holds
 it. One in a cell, a float, a flex item or another container's column, whose pages

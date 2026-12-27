@@ -15978,7 +15978,7 @@ fn a_detected_form_is_stable_across_targets() {
 /// the pixels of its first chapter, recorded from the first target it runs on, which
 /// prints the line to paste, and held on every other.
 const LAYOUT_MADE_IN_CODE: &str =
-    "130cfeadba3dddaf29d024c3051d56829a34f14c27c31851ad1d8908b76d9a54";
+    "6d2504058b7e8470d1a4bb56b346b9c5883dd1806e4aac06e2df1aa96584a314";
 
 /// **A layout made in code is the same bytes and the same pixels on every target**
 /// (ED-44.8): the report of twenty pages that the benchmark set lays out, in two embedded

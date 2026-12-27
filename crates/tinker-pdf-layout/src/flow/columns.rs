@@ -50,6 +50,8 @@ struct Open<'a> {
     /// [`ItemKind::Room`] is there ever any.
     next: usize,
     used: f64,
+    /// Whether any of it is in them.
+    is_begun: bool,
     /// How far down the container's own flow its top is.
     y: f64,
 }
@@ -64,6 +66,7 @@ impl<'a> Open<'a> {
             blocks,
             next: 0,
             used: 0.0,
+            is_begun: false,
             y: 0.0,
         }
     }
@@ -167,6 +170,10 @@ impl Set<'_> {
 /// allows it. Room with nothing in it is filled to the end of the column, as it is to that
 /// of a page, and the next one has the rest.
 ///
+/// The margins either side of such a break are none (`css-break-3` §5.2: *"any margins
+/// adjoining the break are truncated to zero"*): a column neither ends in one nor begins with
+/// one. That over the first thing in a flow is no place for a break, and is with it.
+///
 /// A column always takes at least one item of a flow that begins or goes on at its top,
 /// however tall the item is. Without that clause a box taller than the target starts a new
 /// column for ever, which is §9.3's own `"if the very first uncollected item wouldn't fit,
@@ -175,10 +182,19 @@ impl Set<'_> {
 fn fill<'a>(open: &[Open<'a>], height: f64, count: usize, page: f64) -> Set<'a> {
     let mut set = Set::default();
     let mut flows: Vec<(Open<'a>, usize, f64)> = open.iter().map(|flow| (*flow, 0, 0.0)).collect();
+    let is_margin = |item: &&Item| matches!(item.kind, ItemKind::Margin(_));
     let mut at = 0;
     while let Some((mut flow, mut column, mut down)) = flows.get(at).copied() {
         at += 1;
-        while let Some(first) = flow.items.get(flow.next).filter(|_| column < count) {
+        loop {
+            let rest = flow.items.get(flow.next..).unwrap_or(&[]).iter();
+            let mut margins = rest.take_while(is_margin).count();
+            if flow.is_begun {
+                flow.next += std::mem::take(&mut margins);
+            }
+            let Some(first) = flow.items.get(flow.next).filter(|_| column < count) else {
+                break;
+            };
             if flow.high(page).is_some_and(|high| high > height + EPSILON) {
                 break;
             }
@@ -193,13 +209,25 @@ fn fill<'a>(open: &[Open<'a>], height: f64, count: usize, page: f64) -> Set<'a> 
                 Some(bottom - item.y).filter(|until| is_cut && *until > used + EPSILON)
             };
             let is_past = |item: &Item| item.y + item.height > bottom + EPSILON;
-            let least = flow.next + usize::from(down <= 0.0 && cut(flow.next).is_none());
+            // The margin over the first thing, and that, where a page has room for both.
+            let under = flow.items.get(flow.next + margins).filter(|_| margins > 0);
+            let with = under.filter(|item| item.y + item.height - top <= page + EPSILON);
+            let least = match (down <= 0.0, with) {
+                (false, _) => flow.next,
+                (true, Some(_)) => flow.next + margins + 1,
+                (true, None) => flow.next + usize::from(cut(flow.next).is_none()),
+            };
             let rest = flow.items.get(least..).unwrap_or(&[]);
             let whole = least + rest.iter().position(is_past).unwrap_or(rest.len());
             let until = cut(whole);
+            let own = flow.items.get(flow.next..whole).unwrap_or(&[]).iter();
+            let under = match until.is_none() && whole < flow.items.len() {
+                true => own.rev().take_while(is_margin).count(),
+                false => 0,
+            };
             let piece = Piece {
                 flow,
-                to: whole + usize::from(until.is_some()),
+                to: whole - under + usize::from(until.is_some()),
                 until,
                 column,
                 down,
@@ -213,6 +241,7 @@ fn fill<'a>(open: &[Open<'a>], height: f64, count: usize, page: f64) -> Set<'a> 
                         blocks: &beyond.flow.blocks,
                         next: 0,
                         used: 0.0,
+                        is_begun: false,
                         y: flow.y + item.y,
                     };
                     flows.push((inner, column, down + item.y - top));
@@ -221,6 +250,7 @@ fn fill<'a>(open: &[Open<'a>], height: f64, count: usize, page: f64) -> Set<'a> 
             if piece.to > flow.next {
                 set.pieces.push(piece);
             }
+            flow.is_begun |= piece.to > flow.next;
             (flow.next, flow.used) = (whole, until.unwrap_or(0.0));
             (column, down) = (column + 1, 0.0);
         }

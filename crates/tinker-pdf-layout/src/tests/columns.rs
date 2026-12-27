@@ -294,3 +294,40 @@ fn a_container_of_nothing_but_floats_holds_them() {
     let expected = [(0.0, 0.0), (0.0, 12.0), (0.0, 24.0), (0.0, 48.0)];
     assert_eq!(places(&laid, ["a", "s", "f", "z"]), expected);
 }
+
+/// **A break between two columns takes the margins that it is in** (`css-break-3` §5.2), so
+/// that of two boxes with a margin between them each begins at the top of its column, and
+/// the container is as high as the higher; and the margin over the first box is no place for
+/// a break, with which a column would have nothing in it that is read.
+#[test]
+fn a_column_neither_begins_nor_ends_in_a_margin() {
+    let spaced = |body: &str, top: f64, bottom: f64| {
+        let mut own = para(body);
+        (own.style.margin.top, own.style.margin.bottom) = (px(top), px(bottom));
+        own
+    };
+    let set = |inside: Vec<BoxNode>| {
+        let tree = BoxNode::element(block(), vec![two_columns(inside), para("z")]);
+        let laid = run(&tree, 100.0, 400.0);
+        conserved(&tree, &laid);
+        laid
+    };
+    let two = set(vec![spaced("a", 0.0, 8.0), spaced("b", 8.0, 0.0)]);
+    assert_eq!(
+        places(&two, ["a", "b", "z"]),
+        [(0.0, 0.0), (55.0, 0.0), (0.0, 12.0)]
+    );
+    // One in the middle of a column is there, and one over all of the content.
+    let three = set(vec![
+        spaced("a", 5.0, 0.0),
+        spaced("b", 8.0, 0.0),
+        spaced("c", 8.0, 0.0),
+    ]);
+    let expected = [(0.0, 5.0), (55.0, 0.0), (55.0, 20.0), (0.0, 32.0)];
+    assert_eq!(places(&three, ["a", "b", "c", "z"]), expected);
+    let alone = set(vec![spaced("a", 20.0, 0.0)]);
+    assert_eq!(places(&alone, ["a", "z"]), [(0.0, 20.0), (0.0, 32.0)]);
+    let lines = set(vec![spaced("aaaa bbbb", 20.0, 0.0)]);
+    let expected = [(0.0, 20.0), (55.0, 0.0), (0.0, 32.0)];
+    assert_eq!(places(&lines, ["aaaa", "bbbb", "z"]), expected);
+}
