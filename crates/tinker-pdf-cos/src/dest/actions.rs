@@ -24,6 +24,33 @@ use crate::transition::PageTransition;
 use crate::warn::WarningKind;
 
 /// What an action is to act on, by the way it says so.
+///
+/// A field that is hidden, by its name, and what no field is called:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, NewField, NewFieldKind, Rect,
+/// # };
+/// use tinker_pdf_cos::dest::ActionTarget;
+/// use tinker_pdf_cos::edit::Performed;
+/// use tinker_pdf_cos::Action;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 80.0, y1: 40.0 };
+/// # let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// # editor.add_field(&NewField::new("total", kind))?;
+/// let targets = ["total", "discount"].map(|name| ActionTarget::Field(name.to_string()));
+/// let hide = Action::Hide { targets: targets.to_vec(), hide: true };
+/// let Performed::Applied(done) = editor.perform(hide) else {
+///     return Err("it is no action of a viewer's".into());
+/// };
+/// assert_eq!(done.changed.len(), 1);
+/// assert_eq!(done.missing, [ActionTarget::Field("discount".to_string())]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ActionTarget {
     /// An object of the document: an annotation or a field.
@@ -45,6 +72,37 @@ pub enum FieldSelection {
 }
 
 /// What a submit-form action sends, and where (12.7.5.2 Tables 236 and 237).
+///
+/// A button that sends the form to an address in XML, with the fields that nobody filled in:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::appearance::ButtonFace;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, NewField, NewFieldKind, Rect,
+/// # };
+/// use tinker_pdf_cos::dest::{SubmitForm, SubmitFormat};
+/// use tinker_pdf_cos::{actions_at, Action, ActionPlace, FieldEvent};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 80.0, y1: 40.0 };
+/// # let kind =
+/// #     NewFieldKind::PushButton { page: 0, rect, face: ButtonFace::Caption("Send".into()) };
+/// # editor.add_field(&NewField::new("send", kind))?;
+/// let send = Action::SubmitForm(SubmitForm {
+///     url: Some("https://example.org/orders".to_string()),
+///     empty_fields: true,
+///     format: SubmitFormat::Xfdf,
+///     ..SubmitForm::default()
+/// });
+/// let pressed = ActionPlace::Field { name: "send".to_string(), event: FieldEvent::Up };
+/// editor.set_actions(&pressed, &[send.clone()])?;
+/// let doc = editor.view()?;
+/// assert_eq!(actions_at(&doc, &pressed), [send]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SubmitForm {
     /// The URL it goes to (`/F`).
@@ -64,6 +122,31 @@ pub struct SubmitForm {
 
 /// What the data of a form are sent as (12.7.5.2 Table 237), with the flags that count for
 /// that format alone.
+///
+/// What a server gets is said by how the data come, for one that knows no more than what a
+/// page of the web sends:
+///
+/// ```
+/// use tinker_pdf_cos::dest::{SentAnnotations, SentFile, SubmitFormat, SubmitMethod};
+///
+/// let media_type = |format: SubmitFormat| match format {
+///     SubmitFormat::Fdf { .. } => "application/vnd.fdf",
+///     SubmitFormat::Xfdf => "application/vnd.adobe.xfdf",
+///     SubmitFormat::Html { .. } => "application/x-www-form-urlencoded",
+///     SubmitFormat::Pdf { .. } => "application/pdf",
+///     _ => "application/octet-stream",
+/// };
+/// let as_the_web = SubmitFormat::Html { method: SubmitMethod::Post, coordinates: false };
+/// assert_eq!(media_type(as_the_web), "application/x-www-form-urlencoded");
+///
+/// // Where an action does not say, it is forms data, and nothing goes along with it.
+/// let plain = SubmitFormat::Fdf {
+///     updates: false,
+///     annotations: SentAnnotations::None,
+///     file: SentFile::Named,
+/// };
+/// assert_eq!(SubmitFormat::default(), plain);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SubmitFormat {
@@ -105,6 +188,29 @@ impl Default for SubmitFormat {
 }
 
 /// How the data of a form are sent.
+///
+/// A search form, whose answers are part of the address that is asked for:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     Action, ActionPlace, CosDocument, DocumentBuilder, DocumentEditor, Object,
+/// # };
+/// use tinker_pdf_cos::dest::{SubmitForm, SubmitFormat, SubmitMethod};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let search = SubmitForm {
+///     url: Some("https://example.org/search".to_string()),
+///     format: SubmitFormat::Html { method: SubmitMethod::Get, coordinates: false },
+///     ..SubmitForm::default()
+/// };
+/// editor.set_actions(&ActionPlace::Open, &[Action::SubmitForm(search)])?;
+/// // Table 237: the third flag is for HTML, and the fourth for GET.
+/// assert_eq!(editor.object_at("/Root/OpenAction/Flags")?, Object::Int(0b1100));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum SubmitMethod {
     /// In the body of an HTTP POST request.
@@ -115,6 +221,30 @@ pub enum SubmitMethod {
 }
 
 /// Which of the document's markup annotations go along with the data of its form.
+///
+/// The comments that a reviewer made go along with what they filled in, and nobody else's:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+/// use tinker_pdf_cos::dest::{SentAnnotations, SentFile, SubmitForm, SubmitFormat};
+/// use tinker_pdf_cos::{actions_at, Action, ActionPlace};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let format = SubmitFormat::Fdf {
+///     updates: false,
+///     annotations: SentAnnotations::Own,
+///     file: SentFile::Named,
+/// };
+/// let url = Some("https://example.org/review".to_string());
+/// let review = Action::SubmitForm(SubmitForm { url, format, ..SubmitForm::default() });
+/// editor.set_actions(&ActionPlace::Open, &[review.clone()])?;
+/// let doc = editor.view()?;
+/// assert_eq!(actions_at(&doc, &ActionPlace::Open), [review]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum SentAnnotations {
     /// None.
@@ -127,6 +257,30 @@ pub enum SentAnnotations {
 }
 
 /// What the data of a form say of the file they are of.
+///
+/// Data for somebody who has not got the form, so that all of the file goes along:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+/// use tinker_pdf_cos::dest::{SentAnnotations, SentFile, SubmitForm, SubmitFormat};
+/// use tinker_pdf_cos::{actions_at, Action, ActionPlace};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let format = SubmitFormat::Fdf {
+///     updates: false,
+///     annotations: SentAnnotations::None,
+///     file: SentFile::Embedded,
+/// };
+/// let url = Some("https://example.org/archive".to_string());
+/// let archive = Action::SubmitForm(SubmitForm { url, format, ..SubmitForm::default() });
+/// editor.set_actions(&ActionPlace::Open, &[archive.clone()])?;
+/// let doc = editor.view()?;
+/// assert_eq!(actions_at(&doc, &ActionPlace::Open), [archive]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum SentFile {
     /// Where it is.
@@ -140,6 +294,33 @@ pub enum SentFile {
 
 /// What a set-OCG-state action makes of one layer, an optional content group (12.6.4.12
 /// Table 213).
+///
+/// A button that shows the German text of a page and hides the English one, as the engine
+/// does it to the document:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{Action, CosDocument, DocumentBuilder, DocumentEditor, Object};
+/// use tinker_pdf_cos::dest::{LayerChange, LayerState};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_layer("English", true);
+/// # builder.add_layer("Deutsch", false);
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let layers = editor.object_at("/Root/OCProperties/OCGs")?;
+/// # let layers = layers.as_array().ok_or("no layers")?;
+/// # let layer = |at: usize| layers[at].as_objref().ok_or("no layer");
+/// let (english, german) = (layer(0)?, layer(1)?);
+/// let changes = vec![
+///     LayerChange { layer: german, to: LayerState::On },
+///     LayerChange { layer: english, to: LayerState::Off },
+/// ];
+/// editor.perform(Action::SetOcgState { changes, preserve_radio: true });
+/// let hidden = editor.object_at("/Root/OCProperties/D/OFF")?;
+/// assert_eq!(hidden, Object::Array(vec![Object::Ref(english)]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct LayerChange {
     /// The group.
@@ -149,6 +330,30 @@ pub struct LayerChange {
 }
 
 /// What a layer is set to.
+///
+/// A button that turns a layer on, and pressed again turns it off:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{Action, CosDocument, DocumentBuilder, DocumentEditor};
+/// use tinker_pdf_cos::dest::{LayerChange, LayerState};
+/// use tinker_pdf_cos::edit::Performed;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_layer("Notes", false);
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let layer = editor.entry_at("/Root/OCProperties/OCGs/0")?.as_objref().ok_or("no layer")?;
+/// let changes = vec![LayerChange { layer, to: LayerState::Toggle }];
+/// let press = Action::SetOcgState { changes, preserve_radio: true };
+/// for _ in 0..2 {
+///     let Performed::Applied(done) = editor.perform(press.clone()) else {
+///         return Err("it is no action of a viewer's".into());
+///     };
+///     assert_eq!(done.changed, [layer]);
+/// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LayerState {
     /// Shown.
@@ -161,6 +366,31 @@ pub enum LayerState {
 
 /// One step of the way that an embedded go-to action takes to the document it is for, from
 /// one file to the next (12.6.4.4 Table 202).
+///
+/// A link to the first page of a document that is attached to this one:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DestKind, Destination, DocumentBuilder, DocumentEditor};
+/// use tinker_pdf_cos::dest::EmbeddedStep;
+/// use tinker_pdf_cos::{actions_at, Action, ActionPlace};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let kind = DestKind::Fit;
+/// # let first_page = Destination::Explicit { page_index: Some(0), page_ref: None, kind };
+/// let open = Action::GoToE {
+///     file: None,
+///     dest: Some(first_page),
+///     new_window: Some(true),
+///     path: vec![EmbeddedStep::Child(b"terms.pdf".to_vec())],
+/// };
+/// editor.set_actions(&ActionPlace::Open, &[open.clone()])?;
+/// let doc = editor.view()?;
+/// assert_eq!(actions_at(&doc, &ActionPlace::Open), [open]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EmbeddedStep {
     /// To the file that this one is embedded in.
@@ -177,6 +407,33 @@ pub enum EmbeddedStep {
 }
 
 /// The page of the annotation that attaches a file.
+///
+/// A document that hangs on a page by a paper clip, on the page where the annexes begin:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, Destination, DocumentBuilder, DocumentEditor};
+/// use tinker_pdf_cos::dest::{AttachedBy, AttachedTo, EmbeddedStep};
+/// use tinker_pdf_cos::{actions_at, Action, ActionPlace};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let clip = EmbeddedStep::Attached {
+///     page: AttachedTo::Destination(b"annexes".to_vec()),
+///     annotation: AttachedBy::Index(0),
+/// };
+/// let open = Action::GoToE {
+///     file: None,
+///     dest: Some(Destination::Named(b"summary".to_vec())),
+///     new_window: None,
+///     path: vec![clip],
+/// };
+/// editor.set_actions(&ActionPlace::Open, &[open.clone()])?;
+/// let doc = editor.view()?;
+/// assert_eq!(actions_at(&doc, &ActionPlace::Open), [open]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AttachedTo {
     /// The page at this place, from zero.
@@ -186,6 +443,33 @@ pub enum AttachedTo {
 }
 
 /// Which of a page's annotations attaches a file.
+///
+/// An annotation that has a name is found by it whatever is put before it on its page:
+///
+/// ```
+/// # use tinker_pdf_cos::{Dict, NameTable, Object, PdfString};
+/// use tinker_pdf_cos::dest::{AttachedBy, AttachedTo, EmbeddedStep};
+///
+/// # let names = NameTable::new();
+/// # let name = Object::String(PdfString::literal(b"clip".to_vec()));
+/// # let other = Object::Dict(Dict::new());
+/// # let annotations = [other, Object::Dict(Dict::from_entries([(names.intern(b"NM"), name)]))];
+/// let place = |wanted: &AttachedBy| match wanted {
+///     AttachedBy::Index(place) => usize::try_from(*place).ok(),
+///     AttachedBy::Name(wanted) => annotations.iter().position(|annotation| {
+///         let name = annotation.as_dict().and_then(|dict| dict.get_string(names.intern(b"NM")));
+///         name.is_some_and(|name| name.bytes == wanted.as_bytes())
+///     }),
+/// };
+/// let step = EmbeddedStep::Attached {
+///     page: AttachedTo::Page(2),
+///     annotation: AttachedBy::Name("clip".to_string()),
+/// };
+/// if let EmbeddedStep::Attached { annotation, .. } = &step {
+///     assert_eq!(place(annotation), Some(1));
+/// }
+/// assert_eq!(place(&AttachedBy::Index(0)), Some(0));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AttachedBy {
     /// The one at this place of the page's `/Annots`, from zero.
@@ -195,6 +479,28 @@ pub enum AttachedBy {
 }
 
 /// The article a thread action goes to (12.6.4.6 Table 205).
+///
+/// A document that opens at the second part of one of its articles:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+/// use tinker_pdf_cos::dest::{BeadTarget, ThreadTarget};
+/// use tinker_pdf_cos::{actions_at, Action, ActionPlace};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let read = Action::Thread {
+///     file: None,
+///     thread: Some(ThreadTarget::Title("Harbours".to_string())),
+///     bead: Some(BeadTarget::Index(1)),
+/// };
+/// editor.set_actions(&ActionPlace::Open, &[read.clone()])?;
+/// let doc = editor.view()?;
+/// assert_eq!(actions_at(&doc, &ActionPlace::Open), [read]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ThreadTarget {
     /// The one of this thread dictionary, in this document.
@@ -206,6 +512,23 @@ pub enum ThreadTarget {
 }
 
 /// The bead of an article that a thread action goes to (12.6.4.6 Table 205).
+///
+/// Where in an article an action goes, for a host that has its beads by their places and by
+/// their objects:
+///
+/// ```
+/// # use tinker_pdf_cos::ObjRef;
+/// use tinker_pdf_cos::dest::BeadTarget;
+///
+/// # let beads = [ObjRef::new(10, 0), ObjRef::new(12, 0), ObjRef::new(14, 0)];
+/// let place = |bead: Option<BeadTarget>| match bead {
+///     Some(BeadTarget::Bead(wanted)) => beads.iter().position(|bead| *bead == wanted),
+///     Some(BeadTarget::Index(place)) => usize::try_from(place).ok(),
+///     None => Some(0),
+/// };
+/// assert_eq!(place(Some(BeadTarget::Bead(beads[2]))), Some(2));
+/// assert_eq!((place(Some(BeadTarget::Index(1))), place(None)), (Some(1), Some(0)));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BeadTarget {
     /// The one of this bead dictionary, in this document.
@@ -215,6 +538,29 @@ pub enum BeadTarget {
 }
 
 /// What a movie action does (12.6.4.9 Table 209).
+///
+/// A button that halts the movie of a page, which goes on from there when it is told to:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+/// use tinker_pdf_cos::dest::{MovieAction, MovieOperation, MovieTarget};
+/// use tinker_pdf_cos::{actions_at, Action, ActionPlace, PageEvent};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let movie = |operation| {
+///     let movie = Some(MovieTarget::Title("Harbour".to_string()));
+///     Action::Movie(MovieAction { movie, operation, ..MovieAction::default() })
+/// };
+/// let on = |event| ActionPlace::Page { page: 0, event };
+/// editor.set_actions(&on(PageEvent::Closed), &[movie(MovieOperation::Pause)])?;
+/// editor.set_actions(&on(PageEvent::Opened), &[movie(MovieOperation::Resume)])?;
+/// let doc = editor.view()?;
+/// assert_eq!(actions_at(&doc, &on(PageEvent::Closed)), [movie(MovieOperation::Pause)]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MovieAction {
     /// The movie: the annotation that has it.
@@ -226,6 +572,24 @@ pub struct MovieAction {
 }
 
 /// The annotation of a movie that an action plays.
+///
+/// The movie that an action is about: the annotation itself, or the first with its title.
+///
+/// ```
+/// # use tinker_pdf_cos::ObjRef;
+/// use tinker_pdf_cos::dest::MovieTarget;
+///
+/// # let (harbour, lighthouse) = (ObjRef::new(7, 0), ObjRef::new(9, 0));
+/// let movies = [("Harbour", harbour), ("Lighthouse", lighthouse)];
+/// let found = |target: &MovieTarget| match target {
+///     MovieTarget::Annotation(annotation) => Some(*annotation),
+///     MovieTarget::Title(title) => {
+///         movies.iter().find(|(own, _)| own == title).map(|(_, annotation)| *annotation)
+///     }
+/// };
+/// assert_eq!(found(&MovieTarget::Title("Lighthouse".to_string())), Some(lighthouse));
+/// assert_eq!(found(&MovieTarget::Annotation(harbour)), Some(harbour));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MovieTarget {
     /// This one.
@@ -235,6 +599,21 @@ pub enum MovieTarget {
 }
 
 /// What an action does with a movie.
+///
+/// What a player is told by an action that says nothing of it, and by one that does:
+///
+/// ```
+/// use tinker_pdf_cos::dest::{MovieAction, MovieOperation};
+///
+/// let mut is_playing = false;
+/// let mut tell = |action: &MovieAction| {
+///     is_playing = matches!(action.operation, MovieOperation::Play | MovieOperation::Resume);
+///     is_playing
+/// };
+/// assert!(tell(&MovieAction::default()));
+/// let halt = MovieAction { operation: MovieOperation::Pause, ..MovieAction::default() };
+/// assert!(!tell(&halt));
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum MovieOperation {
     /// Plays it from where it starts.
@@ -250,6 +629,31 @@ pub enum MovieOperation {
 
 /// How a movie is played (13.4 Table 296): each entry that says so, and `None` for one that
 /// is not there.
+///
+/// A movie that is played from its third second on, over and over and not loud:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+/// use tinker_pdf_cos::dest::{MovieAction, MovieMode, MoviePlaying, MovieTarget, MovieTime};
+/// use tinker_pdf_cos::{actions_at, Action, ActionPlace};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let playing = MoviePlaying {
+///     start: Some(MovieTime { units: 90, scale: Some(30) }),
+///     mode: Some(MovieMode::Repeat),
+///     volume: Some(0.25),
+///     ..MoviePlaying::default()
+/// };
+/// let movie = Some(MovieTarget::Title("Harbour".to_string()));
+/// let play = Action::Movie(MovieAction { movie, playing, ..MovieAction::default() });
+/// editor.set_actions(&ActionPlace::Open, &[play.clone()])?;
+/// let doc = editor.view()?;
+/// assert_eq!(actions_at(&doc, &ActionPlace::Open), [play]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MoviePlaying {
     /// Where in the movie it begins.
@@ -274,6 +678,16 @@ pub struct MoviePlaying {
 }
 
 /// A time in a movie, or a length of it.
+///
+/// In seconds, for a movie whose own scale is of 600 units each:
+///
+/// ```
+/// use tinker_pdf_cos::dest::MovieTime;
+///
+/// let seconds = |time: MovieTime| time.units as f64 / time.scale.unwrap_or(600) as f64;
+/// assert_eq!(seconds(MovieTime { units: 90, scale: Some(30) }), 3.0);
+/// assert_eq!(seconds(MovieTime { units: 900, scale: None }), 1.5);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct MovieTime {
     /// In units of the scale.
@@ -283,6 +697,19 @@ pub struct MovieTime {
 }
 
 /// What a movie does at its end.
+///
+/// Whether a player has anything to do once it is at the end:
+///
+/// ```
+/// use tinker_pdf_cos::dest::{MovieMode, MoviePlaying};
+///
+/// let goes_on = |playing: &MoviePlaying| {
+///     let mode = playing.mode.unwrap_or_default();
+///     matches!(mode, MovieMode::Repeat | MovieMode::Palindrome)
+/// };
+/// assert!(!goes_on(&MoviePlaying::default()));
+/// assert!(goes_on(&MoviePlaying { mode: Some(MovieMode::Repeat), ..MoviePlaying::default() }));
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum MovieMode {
     /// It stops.
@@ -297,6 +724,41 @@ pub enum MovieMode {
 }
 
 /// What a rendition action does (12.6.4.13 Table 214).
+///
+/// A clip that begins as its page is opened, or goes on where it was halted:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     parse_object_at, CosDocument, DocumentBuilder, DocumentEditor, WarningSink,
+/// # };
+/// use tinker_pdf_cos::dest::{RenditionAction, RenditionOperation};
+/// use tinker_pdf_cos::{actions_at, Action, ActionPlace, Object, PageEvent};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let mut add = |text: &[u8]| {
+/// #     let r = editor.allocate();
+/// #     let names = editor.name_table();
+/// #     let object = parse_object_at(text, 0, &names, &mut WarningSink::new()).object;
+/// #     editor.put(r, object);
+/// #     r
+/// # };
+/// # let clip = add(b"<< /Type /Rendition /S /MR /N (Harbour) >>");
+/// # let screen = add(b"<< /Type /Annot /Subtype /Screen /Rect [20 20 80 60] >>");
+/// let play = Action::Rendition(RenditionAction {
+///     operation: Some(RenditionOperation::PlayOrResume),
+///     rendition: Some(Object::Ref(clip)),
+///     annotation: Some(screen),
+///     script: None,
+/// });
+/// let opened = ActionPlace::Page { page: 0, event: PageEvent::Opened };
+/// editor.set_actions(&opened, &[play.clone()])?;
+/// let doc = editor.view()?;
+/// assert_eq!(actions_at(&doc, &opened), [play]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RenditionAction {
     /// What is done with the rendition: instead of the script where there is one, for a host
@@ -311,6 +773,29 @@ pub struct RenditionAction {
 }
 
 /// What an action does with a rendition (12.6.4.13 Table 214).
+///
+/// An action that plays something has to say what; one that stops what is there has not:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     Action, ActionPlace, CosDocument, DocumentBuilder, DocumentEditor, ObjRef,
+/// # };
+/// use tinker_pdf_cos::dest::{RenditionAction, RenditionOperation};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let screen = ObjRef::new(7, 0);
+/// let mut set = |operation| {
+///     let operation = Some(operation);
+///     let action = RenditionAction { operation, annotation: Some(screen), ..Default::default() };
+///     editor.set_actions(&ActionPlace::Open, &[Action::Rendition(action)])
+/// };
+/// assert!(set(RenditionOperation::Stop).is_ok());
+/// assert!(set(RenditionOperation::Play).is_err());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RenditionOperation {
     /// Plays the rendition on the annotation, in the place of the one that is on it.
@@ -327,6 +812,25 @@ pub enum RenditionOperation {
 }
 
 /// The view that a go-to-3D-view action gives an artwork (12.6.4.15 Table 216).
+///
+/// A button that turns a model from view to view:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, ObjRef};
+/// use tinker_pdf_cos::dest::ArtworkView;
+/// use tinker_pdf_cos::{actions_at, Action, ActionPlace};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let artwork = ObjRef::new(7, 0);
+/// let turn = Action::GoTo3dView { annotation: Some(artwork), view: Some(ArtworkView::Next) };
+/// editor.set_actions(&ActionPlace::Open, &[turn.clone()])?;
+/// let doc = editor.view()?;
+/// assert_eq!(actions_at(&doc, &ActionPlace::Open), [turn]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub enum ArtworkView {
     /// One of the action's own: a 3D view dictionary (13.6.4) as the file has it, a reference
@@ -349,6 +853,30 @@ pub enum ArtworkView {
 }
 
 /// One argument of a command to a rich media annotation.
+///
+/// What a player that a page has is told: a name of its own, a time and whether to go on.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, ObjRef};
+/// use tinker_pdf_cos::dest::CommandArgument;
+/// use tinker_pdf_cos::{actions_at, Action, ActionPlace};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let player = ObjRef::new(7, 0);
+/// let seek = Action::RichMediaExecute {
+///     annotation: Some(player),
+///     instance: None,
+///     command: "seek".to_string(),
+///     arguments: vec![CommandArgument::Number(12.5), CommandArgument::Boolean(true)],
+/// };
+/// editor.set_actions(&ActionPlace::Open, &[seek.clone()])?;
+/// let doc = editor.view()?;
+/// assert_eq!(actions_at(&doc, &ActionPlace::Open), [seek]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub enum CommandArgument {
     /// A text.

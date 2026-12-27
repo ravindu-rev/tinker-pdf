@@ -24,6 +24,28 @@ use crate::text_string::encode_text_string;
 
 /// An action that no dictionary can be written for
 /// ([`crate::DocumentEditor::set_actions`]).
+///
+/// A button that is to send the form, and does not say where:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+/// use tinker_pdf_cos::dest::SubmitForm;
+/// use tinker_pdf_cos::{Action, ActionError, ActionPlace, UnwritableAction};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let send = Action::SubmitForm(SubmitForm::default());
+/// let Err(ActionError::Unwritable(refused)) = editor.set_actions(&ActionPlace::Open, &[send])
+/// else {
+///     return Err("nothing was refused".into());
+/// };
+/// let UnwritableAction { subtype, entry, .. } = &refused;
+/// assert_eq!((subtype.as_str(), *entry), ("SubmitForm", "F"));
+/// assert!(!editor.is_dirty(), "nothing is changed");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct UnwritableAction {

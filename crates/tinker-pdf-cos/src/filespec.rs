@@ -14,6 +14,29 @@ use crate::resolve::Resolve;
 use crate::text_string::decode_text_string;
 
 /// What a file specification names.
+///
+/// What a specification of a file has whoever is asked for it look for:
+///
+/// ```
+/// # use tinker_pdf_cos::{parse_object_at, CosDocument, DocumentBuilder, WarningSink};
+/// use tinker_pdf_cos::filespec::{named_file, FilePath, NamedFile};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let doc = CosDocument::open(builder.finish())?;
+/// # let object =
+/// #     |text: &[u8]| parse_object_at(text, 0, doc.names_table(), &mut WarningSink::new()).object;
+/// let address = object(b"<< /FS /URL /F (https://example.org/data.fdf) >>");
+/// let path = object(b"<< /F (data/orders.fdf) >>");
+/// let said = [address, path].map(|file| match named_file(&doc, &file) {
+///     Some(NamedFile::Url(url)) => format!("from the network: {url}"),
+///     Some(NamedFile::Path(FilePath { names, .. })) => format!("beside it: {}", names.join("/")),
+///     _ => "nothing".to_string(),
+/// });
+/// assert_eq!(said[0], "from the network: https://example.org/data.fdf");
+/// assert_eq!(said[1], "beside it: data/orders.fdf");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum NamedFile {
@@ -24,6 +47,22 @@ pub enum NamedFile {
 }
 
 /// A file specification string, taken apart as 7.11.2.1 says.
+///
+/// A path from the root of a file system, and one from the folder above the document's, with
+/// a solidus that is part of a name:
+///
+/// ```
+/// use tinker_pdf_cos::filespec::FilePath;
+///
+/// let sums = FilePath::parse("/accounts/sums.xls");
+/// assert!(sums.absolute);
+/// assert_eq!(sums.names, ["accounts", "sums.xls"]);
+///
+/// let mut half = FilePath::parse("../part 1\\/2.pdf");
+/// assert!(!half.absolute);
+/// assert_eq!(half.names.pop().as_deref(), Some("part 1/2.pdf"));
+/// assert_eq!(half.names, [".."]);
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FilePath {
     /// Whether it begins with a SOLIDUS: it is from the root of a file system,

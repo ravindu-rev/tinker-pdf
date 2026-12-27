@@ -37,6 +37,24 @@ pub use actions::{
 };
 
 /// How a destination positions the page it names (12.3.2.2, Table 151).
+///
+/// A place for a link to go to, at the page's top and half again as large as it is, and two
+/// that no viewer could show:
+///
+/// ```
+/// use tinker_pdf_cos::{DestKind, DocumentBuilder};
+///
+/// let view = DestKind::Xyz { left: None, top: Some(100.0), zoom: Some(1.5) };
+/// let smaller_than_nothing = DestKind::Xyz { left: None, top: None, zoom: Some(-1.0) };
+/// let empty = DestKind::FitR { left: 10.0, bottom: 10.0, right: 10.0, top: 90.0 };
+/// assert!(view.is_writable());
+/// assert!(!smaller_than_nothing.is_writable() && !empty.is_writable());
+///
+/// let mut builder = DocumentBuilder::new();
+/// builder.add_page(200.0, 100.0, |_| {});
+/// assert!(builder.add_named_destination(b"terms", 0, view));
+/// assert!(!builder.add_named_destination(b"annex", 0, empty));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum DestKind {
     /// `/XYZ left top zoom`; any component may be null, meaning "unchanged".
@@ -90,6 +108,33 @@ pub enum DestKind {
 /// Three genuinely different things, kept apart: an explicit page and view, a
 /// name to be looked up in the document's own tables, and a URI that leaves
 /// the document altogether.
+///
+/// A link that goes to a name is read as that name, and the document says where it is:
+///
+/// ```
+/// # use tinker_pdf_cos::{links, pages, CosDocument, DocumentBuilder, Target};
+/// use tinker_pdf_cos::{Action, DestKind, Destination, Resolver};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.link(20.0, 20.0, 80.0, 40.0, &Target::Named(b"terms".to_vec()));
+/// # });
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_named_destination(b"terms", 1, DestKind::Fit);
+/// # let doc = CosDocument::open(builder.finish())?;
+/// # let page = pages::references(&doc)[0];
+/// let Some(Action::GoTo(place)) = links(&doc, page)[0].target.clone() else {
+///     return Err("it goes nowhere".into());
+/// };
+/// assert_eq!(place, Destination::Named(b"terms".to_vec()));
+///
+/// let there = Resolver::new(&doc).resolve_named(b"terms");
+/// let Some(Destination::Explicit { page_index, kind, .. }) = there else {
+///     return Err("no place of that name".into());
+/// };
+/// assert_eq!((page_index, kind), (Some(1), DestKind::Fit));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub enum Destination {
     /// A page in this document, with a view.
@@ -112,6 +157,40 @@ pub enum Destination {
 /// **Read, and performed by nobody here.** An entry that its action does not have, or that
 /// is not what the table of its type has it be, is the default of that table, or `None`
 /// where it has none.
+///
+/// What the links of a page do: those that leave the document, those that turn to a page of
+/// it, and of any other the type of its action.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{links, pages, CosDocument, DocumentBuilder, DocumentEditor, Target};
+/// use tinker_pdf_cos::{Action, ActionPlace, DestKind, Destination};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.link(20.0, 60.0, 80.0, 80.0, &Target::Uri("https://example.org/".into()));
+/// #     page.link(20.0, 40.0, 80.0, 60.0, &Target::Page { index: 0, view: DestKind::Fit });
+/// #     page.link(20.0, 20.0, 80.0, 40.0, &Target::Page { index: 0, view: DestKind::Fit });
+/// # });
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let third = editor.annotation_object(0, 2).ok_or("no link")?;
+/// # editor.set_actions(&ActionPlace::Annotation(third), &[Action::Named(b"Print".to_vec())])?;
+/// # let doc = editor.view()?;
+/// # let page = pages::references(&doc)[0];
+/// let mut said = Vec::new();
+/// for link in links(&doc, page) {
+///     said.push(match link.target {
+///         Some(Action::Uri(uri)) => String::from_utf8(uri)?,
+///         Some(Action::GoTo(Destination::Explicit { page_index: Some(page), .. })) => {
+///             format!("page {}", page + 1)
+///         }
+///         Some(other) => String::from_utf8_lossy(other.subtype()).into_owned(),
+///         None => "nothing".to_string(),
+///     });
+/// }
+/// assert_eq!(said, ["https://example.org/", "page 1", "Named"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Action {
@@ -650,6 +729,29 @@ impl<'d> Resolver<'d> {
 }
 
 /// One link annotation on a page (12.5.6.5).
+///
+/// The link that is under a point of the page, the last that has it:
+///
+/// ```
+/// # use tinker_pdf_cos::{links, pages, Action, CosDocument, DocumentBuilder, Link, Target};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.link(20.0, 20.0, 80.0, 40.0, &Target::Uri("https://example.org/".into()));
+/// # });
+/// # let doc = CosDocument::open(builder.finish())?;
+/// # let page = pages::references(&doc)[0];
+/// let all: Vec<Link> = links(&doc, page);
+/// let under = |x: f64, y: f64| {
+///     all.iter().rfind(|link| {
+///         let rect = link.rect;
+///         (rect.x0..=rect.x1).contains(&x) && (rect.y0..=rect.y1).contains(&y)
+///     })
+/// };
+/// let link: &Link = under(50.0, 30.0).ok_or("no link there")?;
+/// assert_eq!(link.target, Some(Action::Uri(b"https://example.org/".to_vec())));
+/// assert!(under(50.0, 60.0).is_none());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Link {
     /// The annotation object, when `/Annots` named it indirectly.

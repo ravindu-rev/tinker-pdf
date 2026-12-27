@@ -246,9 +246,6 @@ tinker_pdf_cos::calc
 tinker_pdf_cos::collection
 tinker_pdf_cos::compare
 tinker_pdf_cos::decrypt
-tinker_pdf_cos::dest
-tinker_pdf_cos::dest::actions
-tinker_pdf_cos::dest::written
 tinker_pdf_cos::doc
 tinker_pdf_cos::edit
 tinker_pdf_cos::edit::actions
@@ -293,7 +290,6 @@ tinker_pdf_cos::edit::unstamp
 tinker_pdf_cos::edit::view
 tinker_pdf_cos::embedded
 tinker_pdf_cos::extensions
-tinker_pdf_cos::filespec
 tinker_pdf_cos::font
 tinker_pdf_cos::form
 tinker_pdf_cos::form::flags
