@@ -60,9 +60,6 @@ tinker_pdf::geo::georeference
 tinker_pdf::geometry
 tinker_pdf::gunzip
 tinker_pdf::host_resources
-tinker_pdf::html
-tinker_pdf::html_box
-tinker_pdf::html_tree
 tinker_pdf::icc_destination
 tinker_pdf::images
 tinker_pdf::inspect
@@ -153,7 +150,6 @@ tinker_pdf::thumbnails
 tinker_pdf::trace_out
 tinker_pdf::typeset
 tinker_pdf::typeset::text_box
-tinker_pdf::typography
 tinker_pdf::vector
 tinker_pdf::verdict
 tinker_pdf::word_boxes

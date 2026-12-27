@@ -14,15 +14,22 @@ pub use tinker_pdf_layout::LineBreaking;
 /// How finely text is set, for a document whose pages its own file does not have.
 ///
 /// ```
-/// use tinker_pdf::{DocumentBuilder, FromHtml, LineBreaking, PageBox};
+/// use tinker_pdf::{Document, DocumentBuilder, FromHtml, LineBreaking, PageBox};
 ///
-/// let mut page = PageBox::new(300.0, 400.0);
-/// page.typography.line_breaking = LineBreaking::Optimal;
-/// page.typography.optical_margins = true;
-/// let (builder, _) =
-///     DocumentBuilder::from_markdown("A paragraph of some length.", "p { text-align: justify }", page)?;
-/// # let _ = builder;
-/// # Ok::<(), tinker_pdf::HtmlError>(())
+/// let text = "The old mill at a riverside stood for a hundred years, notwithstanding floods.";
+/// let mut page = PageBox::new(204.0, 200.0).with_margin(24.0);
+/// for (breaking, first) in [
+///     (LineBreaking::Greedy, "The old mill at a riverside stood"),
+///     // A word fewer on it, and the line after it is not so much shorter than it is.
+///     (LineBreaking::Optimal, "The old mill at a riverside"),
+/// ] {
+///     page.typography.line_breaking = breaking;
+///     let (builder, _) = DocumentBuilder::from_markdown(text, "body { margin: 0 }", page)?;
+///     let document = Document::open(builder.finish())?;
+///     let read = document.page(0).ok_or("a page")?.text().plain_text();
+///     assert_eq!(read.lines().next(), Some(first));
+/// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]

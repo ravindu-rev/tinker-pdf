@@ -56,6 +56,38 @@ use crate::typography::Typography;
 /// system's half of the box and is **not** the `<body>`'s: HTML's own
 /// `body { margin: 8px }` still applies inside it, and a stylesheet that sets
 /// `body { margin: 0 }` puts the text at the margin rather than at the edge.
+///
+/// Where no rule says anything, the text begins at the margin and is as large
+/// as the page says:
+///
+/// ```
+/// use tinker_pdf::{Document, DocumentBuilder, FromHtml, PageBox};
+///
+/// let page = PageBox::new(300.0, 200.0).with_margin(24.0).with_font_size(9.0);
+/// let (builder, _) = DocumentBuilder::from_html("<p>A note.</p>", "body { margin: 0 }", page)?;
+/// let document = Document::open(builder.finish())?;
+/// let text = document.page(0).ok_or("a page")?.text();
+/// let first = &text.lines()[0].chars[0];
+/// assert_eq!((first.origin.0, first.size), (24.0, 9.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// A quotation mark at the beginning of a line may stand a little out of the
+/// column, into the margin:
+///
+/// ```
+/// use tinker_pdf::{Document, DocumentBuilder, FromHtml, PageBox, Typography};
+///
+/// let mut typography = Typography::default();
+/// typography.optical_margins = true;
+/// let page = PageBox::new(300.0, 200.0).with_margin(24.0).with_typography(typography);
+/// let said = "<p>“It is gone,” he said.</p>";
+/// let (builder, _) = DocumentBuilder::from_html(said, "body { margin: 0 }", page)?;
+/// let document = Document::open(builder.finish())?;
+/// let text = document.page(0).ok_or("a page")?.text();
+/// assert!(text.lines()[0].chars[0].origin.0 < 24.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PageBox {
@@ -115,6 +147,29 @@ impl PageBox {
 }
 
 /// What making a document from HTML tolerated, and what it cost.
+///
+/// A picture that nobody has, and a margin that leaves the page no room:
+///
+/// ```
+/// use tinker_pdf::cbz::ImageDefect;
+/// use tinker_pdf::epub::BookOptionDefect;
+/// use tinker_pdf::{ArchiveWarning, DocumentBuilder, FromHtml, PageBox};
+///
+/// let markup = r#"<html xmlns="http://www.w3.org/1999/xhtml">
+///   <body><p>A note.</p><img src="seal.png"/></body></html>"#;
+/// let page = PageBox::new(300.0, 200.0).with_margin(150.0).with_font_size(10.0);
+/// let (_, report) = DocumentBuilder::from_html(markup, "", page)?;
+/// let [margin, picture] = report.warnings() else {
+///     return Err("two warnings".into());
+/// };
+/// assert_eq!(*margin, ArchiveWarning::UnusableOption(BookOptionDefect::Margin));
+/// let missing = ImageDefect::Unresolved;
+/// assert!(matches!(picture, ArchiveWarning::ImageNotDrawn { defect, .. } if *defect == missing));
+/// // It was laid out on what the report says, and came to one page.
+/// assert_eq!((report.margin(), report.layout().font_size), (36.0, 10.0));
+/// assert_eq!((report.pages(), report.cost().pages), (1, 1));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct HtmlReport {
     warnings: Vec<ArchiveWarning>,
@@ -176,6 +231,16 @@ impl HtmlReport {
 }
 
 /// Why markup did not become a document.
+///
+/// A style sheet that is longer than one may be is not left out, but refused:
+///
+/// ```
+/// use tinker_pdf::{CssLimits, DocumentBuilder, FromHtml, HtmlError, PageBox};
+///
+/// let sheet = " ".repeat(CssLimits::DEFAULT.max_bytes + 1);
+/// let refused = DocumentBuilder::from_html("<p>A note.</p>", &sheet, PageBox::default());
+/// assert_eq!(refused.err(), Some(HtmlError::StyleRefused));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum HtmlError {

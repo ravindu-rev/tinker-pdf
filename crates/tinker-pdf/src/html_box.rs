@@ -122,6 +122,19 @@ impl HtmlBox {
     /// The same place on the page with what is in it turned by so many quarters
     /// against the clock: a box as wide as this one is high where that is an odd
     /// number of them, so that a line runs up the page, or down it.
+    ///
+    /// The word on the edge of a copy, whose line runs up the page:
+    ///
+    /// ```
+    /// use tinker_pdf::HtmlBox;
+    ///
+    /// let edge = HtmlBox::new([12.0, 100.0, 36.0, 300.0]).turned(1);
+    /// let laid = edge.lay_out("<p>Copy</p>", "* { margin: 0 }")?;
+    /// // Where a line begins that is at the bottom of what was laid out, and where it ends.
+    /// assert_eq!(laid.on_page((0.0, 0.0)), (36.0, 100.0));
+    /// assert_eq!(laid.on_page((200.0, 0.0)), (36.0, 300.0));
+    /// # Ok::<(), tinker_pdf::HtmlBoxError>(())
+    /// ```
     #[must_use]
     pub fn turned(mut self, quarters: i32) -> HtmlBox {
         let quarters = quarters.rem_euclid(4);
@@ -164,6 +177,36 @@ impl HtmlBox {
     /// and its sheets make that is not a `data:` URL, as
     /// [`crate::FromHtml::from_html_with`] says. It is asked for each once.
     ///
+    /// A seal that the host has, on each page of a letter:
+    ///
+    /// ```
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+    /// # let seal = std::fs::read(file)?;
+    /// use std::sync::Arc;
+    /// use tinker_pdf::{
+    ///     Document, DocumentBuilder, HostResources, HtmlBox, ResourceName, WriteOptions,
+    /// };
+    ///
+    /// # let mut letter = DocumentBuilder::new();
+    /// # letter.add_page(420.0, 595.0, |_| {});
+    /// # letter.add_page(420.0, 595.0, |_| {});
+    /// let letter = Document::open(letter.finish())?;
+    /// let shelf = move |name: &ResourceName| (name.as_str() == "seal.png").then(|| seal.clone());
+    /// let mut shelf = HostResources::new(Arc::new(shelf));
+    /// let place = HtmlBox::new([340.0, 20.0, 400.0, 60.0]);
+    /// let laid = place.lay_out_with(
+    ///     r#"<img src="seal.png" width="80">"#,
+    ///     "* { margin: 0 }",
+    ///     &mut shelf,
+    /// )?;
+    /// let mut editor = letter.editor();
+    /// laid.place(&mut editor, &[0, 1])?;
+    /// let saved = Document::open(editor.save(&WriteOptions::default()))?;
+    /// let pictures: Vec<usize> = saved.pages().iter().map(|page| page.images().len()).collect();
+    /// assert_eq!(pictures, [1, 1]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// Those of [`HtmlBox::lay_out`].
@@ -181,6 +224,21 @@ impl HtmlBox {
     /// [`HtmlBox::lay_out`] of a tree that markup was read into, or that was made with
     /// none, as it is now.
     ///
+    /// A label whose text is put into the markup before it is laid out:
+    ///
+    /// ```
+    /// use tinker_pdf::{HtmlBox, HtmlTree};
+    ///
+    /// let mut label = HtmlTree::read("<p>To <b id=name></b></p>");
+    /// let name = label.by_id("name").ok_or("a place for the name")?;
+    /// label.set_text(name, "Marsh & Co")?;
+    /// let laid = HtmlBox::new([0.0, 0.0, 200.0, 30.0]).lay_out_tree(&label, "* { margin: 0 }")?;
+    /// let placed = laid.placed();
+    /// let name = placed.iter().find(|one| one.name == "b").ok_or("the name")?;
+    /// assert!(name.rects[0][2] < 200.0 && laid.overflow() == [0.0; 4]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// Those of [`HtmlBox::lay_out`].
@@ -194,6 +252,27 @@ impl HtmlBox {
 
     /// [`HtmlBox::lay_out_tree`], with `resources` answering every reference the tree
     /// and its sheets make, as [`HtmlBox::lay_out_with`] says.
+    ///
+    /// A label that is given a picture of the host's before it is laid out:
+    ///
+    /// ```
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+    /// # let seal = std::fs::read(file)?;
+    /// use std::sync::Arc;
+    /// use tinker_pdf::{HostResources, HtmlBox, HtmlTree, ResourceName};
+    ///
+    /// let mut label = HtmlTree::read("<p>Marsh & Co</p>");
+    /// let picture = label.create_element("img")?;
+    /// label.set_attribute(picture, "src", "seal.png")?;
+    /// label.append(label.body().ok_or("a body")?, picture)?;
+    ///
+    /// let shelf = move |name: &ResourceName| (name.as_str() == "seal.png").then(|| seal.clone());
+    /// let mut shelf = HostResources::new(Arc::new(shelf));
+    /// let place = HtmlBox::new([0.0, 0.0, 200.0, 60.0]);
+    /// let laid = place.lay_out_tree_with(&label, "* { margin: 0 }", &mut shelf)?;
+    /// assert!(laid.placed().iter().any(|one| one.name == "img"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///
@@ -411,6 +490,32 @@ impl<R: Resources> Resources for Once<R> {
 }
 
 /// HTML laid out in a box ([`HtmlBox::lay_out`]), to be put on pages.
+///
+/// A note with more in it than its box has room for, and the same made as much
+/// smaller as it takes:
+///
+/// ```
+/// use tinker_pdf::{Document, DocumentBuilder, HtmlBox, WriteOptions};
+///
+/// # let mut letter = DocumentBuilder::new();
+/// # letter.add_page(420.0, 595.0, |_| {});
+/// let note = "<p>Paid on 9 March, by hand, in the presence of J. Marsh.</p>";
+/// let mut place = HtmlBox::new([36.0, 36.0, 156.0, 60.0]);
+/// let laid = place.lay_out(note, "* { margin: 0 }")?;
+/// let [_, below, _, _] = laid.overflow();
+/// assert!(laid.scale() == 1.0 && below > 0.0);
+///
+/// place.least_scale = 0.5;
+/// let laid = place.lay_out(note, "* { margin: 0 }")?;
+/// assert!(laid.scale() < 1.0 && laid.overflow() == [0.0; 4]);
+/// assert!(laid.placed().iter().all(|one| one.rects[0][1] >= 0.0));
+/// assert!(laid.report().warnings().is_empty());
+/// let mut editor = Document::open(letter.finish())?.editor();
+/// laid.place(&mut editor, &[0])?;
+/// let saved = Document::open(editor.save(&WriteOptions::default()))?;
+/// assert!(saved.page(0).ok_or("a page")?.text().plain_text().contains("9 March"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone)]
 pub struct LaidHtml {
     how: HtmlBox,
@@ -748,6 +853,29 @@ impl LaidHtml {
 }
 
 /// An element of markup laid out in a box, and where it is ([`LaidHtml::elements`]).
+///
+/// Where the links of a note are, and what they lead to:
+///
+/// ```
+/// use tinker_pdf::HtmlBox;
+///
+/// let note = r#"<p>By <a id="terms" href="https://example.org/terms">our terms</a>.</p>"#;
+/// let laid = HtmlBox::new([0.0, 0.0, 200.0, 30.0]).lay_out(note, "* { margin: 0 }")?;
+/// let mut links = Vec::new();
+/// laid.elements(|element| {
+///     if let ("a", Some(address)) = (element.name(), element.attribute("href")) {
+///         links.push((
+///             element.id().map(str::to_owned),
+///             address.to_owned(),
+///             element.rects().len(),
+///         ));
+///     }
+/// });
+/// // It is on one line.
+/// let terms = (Some("terms".to_owned()), "https://example.org/terms".to_owned(), 1);
+/// assert_eq!(links, [terms]);
+/// # Ok::<(), tinker_pdf::HtmlBoxError>(())
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct LaidElement<'a> {
     node: &'a Node,
@@ -755,6 +883,29 @@ pub struct LaidElement<'a> {
 }
 
 /// A [`LaidElement`] by itself ([`LaidHtml::placed`]).
+///
+/// A form that is drawn as HTML, and a box of the page for each place that is
+/// to be filled in:
+///
+/// ```
+/// use tinker_pdf::{HtmlBox, PlacedElement};
+///
+/// let form = r#"<p>Name <span class="field" id="name">………………</span></p>
+/// <p>Town <span class="field" id="town">………………</span></p>"#;
+/// let laid = HtmlBox::new([36.0, 400.0, 236.0, 500.0]).lay_out(form, "* { margin: 0 }")?;
+/// let is_field = |one: &PlacedElement| {
+///     one.attributes.iter().any(|(name, value)| name == "class" && value == "field")
+/// };
+/// let fields: Vec<PlacedElement> = laid.placed().into_iter().filter(is_field).collect();
+/// assert_eq!(
+///     fields.iter().filter_map(|one| one.id.as_deref()).collect::<Vec<_>>(),
+///     ["name", "town"]
+/// );
+/// // The first is above the second.
+/// let [upper, lower] = [0, 1].map(|at| laid.on_page((0.0, fields[at].rects[0][1])).1);
+/// assert!(upper > lower && lower > 400.0);
+/// # Ok::<(), tinker_pdf::HtmlBoxError>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlacedElement {
     /// [`LaidElement::name`].
@@ -837,6 +988,26 @@ fn through([a, b, c, d, e, f]: [f64; 6], (x, y): (f64, f64)) -> (f64, f64) {
 
 /// Why HTML was not laid out in a box, or not put on a document's pages, and
 /// nothing of the document was changed.
+///
+/// A setting that is no share of a size, and a page that the letter does not
+/// have:
+///
+/// ```
+/// use tinker_pdf::{Document, DocumentBuilder, HtmlBox, HtmlBoxError};
+///
+/// let mut place = HtmlBox::new([36.0, 36.0, 156.0, 60.0]);
+/// place.least_scale = 0.0;
+/// let refused = place.lay_out("<p>Paid</p>", "").err();
+/// assert!(matches!(refused, Some(HtmlBoxError::Setting("least scale"))));
+///
+/// # let mut letter = DocumentBuilder::new();
+/// # letter.add_page(420.0, 595.0, |_| {});
+/// place.least_scale = 1.0;
+/// let mut editor = Document::open(letter.finish())?.editor();
+/// let refused = place.lay_out("<p>Paid</p>", "")?.place(&mut editor, &[4]).err();
+/// assert!(matches!(refused, Some(HtmlBoxError::Page)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum HtmlBoxError {

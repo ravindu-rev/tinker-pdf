@@ -52,6 +52,51 @@ use crate::epub::Limits;
 /// An element or a text of it is an [`HtmlNode`], which stays the same one wherever
 /// it is moved, and after it is taken out: what is in no place of the document is
 /// not laid out, and can be put in one again.
+///
+/// One made with no markup, a paragraph for each line of a program's data:
+///
+/// ```
+/// use tinker_pdf::{Document, DocumentBuilder, FromHtml, HtmlTree, PageBox};
+///
+/// let mut note = HtmlTree::new();
+/// let body = note.body().ok_or("it has a body")?;
+/// for line in ["Paper < Ink", "Ink & Glue"] {
+///     let paragraph = note.create_element("p")?;
+///     let text = note.create_text(line);
+///     note.append(paragraph, text)?;
+///     note.set_attribute(paragraph, "class", "line")?;
+///     note.append(body, paragraph)?;
+/// }
+/// let page = PageBox::new(300.0, 200.0);
+/// let (made, _) = DocumentBuilder::from_html_tree(&note, ".line { margin: 0 }", page)?;
+/// let document = Document::open(made.finish())?;
+/// let text = document.page(0).ok_or("a page")?.text().plain_text();
+/// assert_eq!(text, "Paper < Ink\nInk & Glue\n");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// What was read may be gone through from its root:
+///
+/// ```
+/// use tinker_pdf::{HtmlNode, HtmlTree};
+///
+/// fn write(tree: &HtmlTree, node: HtmlNode, out: &mut String) {
+///     match tree.name(node) {
+///         Some(name) => {
+///             out.push_str(&format!("({name}"));
+///             tree.children(node).for_each(|child| write(tree, child, out));
+///             out.push(')');
+///         }
+///         None => out.push_str(tree.text(node).unwrap_or_default()),
+///     }
+/// }
+///
+/// let tree = HtmlTree::read("<p>Paid <b>in full");
+/// let mut out = String::new();
+/// write(&tree, tree.root().ok_or("a document")?, &mut out);
+/// assert_eq!(out, "(html(head)(body(pPaid (bin full))))");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct HtmlTree {
     slots: Vec<Slot>,
@@ -63,6 +108,21 @@ pub struct HtmlTree {
 
 /// An element or a text of an [`HtmlTree`], which is the one tree it means anything
 /// to, with its copies.
+///
+/// One that is moved is the same one, at another place:
+///
+/// ```
+/// use tinker_pdf::{HtmlNode, HtmlTree};
+///
+/// let mut letter = HtmlTree::read("<div id=top></div><div id=end><p>J. Marsh</p></div>");
+/// let name: HtmlNode = letter.find("#end > p")?[0];
+/// let top = letter.by_id("top").ok_or("a place at the top")?;
+/// letter.append(top, name)?;
+/// assert_eq!(letter.parent(name), Some(top));
+/// assert_eq!(letter.parent(name).and_then(|parent| letter.attribute(parent, "id")), Some("top"));
+/// assert!(letter.find("#end > p")?.is_empty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HtmlNode(usize);
 
@@ -89,6 +149,22 @@ struct Element {
 }
 
 /// Why something was not found in an [`HtmlTree`], or was not done to it.
+///
+/// What no markup can say is not done, and the tree is as it was:
+///
+/// ```
+/// use tinker_pdf::{HtmlTree, HtmlTreeError};
+///
+/// let mut tree = HtmlTree::read("<div><p>Paid</p></div>");
+/// let (outer, inner) = (tree.find("div")?[0], tree.find("p")?[0]);
+/// assert_eq!(tree.append(inner, outer), Err(HtmlTreeError::InsideItself));
+/// assert_eq!(tree.create_element("two words"), Err(HtmlTreeError::Name));
+/// let text = tree.children(inner).next().ok_or("a text")?;
+/// assert_eq!(tree.set_attribute(text, "class", "paid"), Err(HtmlTreeError::NotAnElement));
+/// assert_eq!(tree.find("p:"), Err(HtmlTreeError::Selector));
+/// assert_eq!(tree.parent(inner), Some(outer));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum HtmlTreeError {
@@ -400,6 +476,32 @@ impl HtmlTree {
 
     /// Puts a node after another that is in an element. One that is somewhere else is
     /// taken from there.
+    ///
+    /// A mark after each link that leads out of the document, which then opens
+    /// where it is:
+    ///
+    /// ```
+    /// use tinker_pdf::HtmlTree;
+    ///
+    /// let links =
+    ///     "<p><a href=https://example.org target=_blank>A site</a>, <a href=#end>the end</a>";
+    /// let mut page = HtmlTree::read(links);
+    /// for link in page.find("a")? {
+    ///     let leads_out = page.attribute(link, "href").is_some_and(|to| to.starts_with("https:"));
+    ///     page.remove_attribute(link, "target")?;
+    ///     if leads_out {
+    ///         let mark = page.create_text(" (outside)");
+    ///         page.insert_after(mark, link)?;
+    ///         assert_eq!(page.parent(mark), page.parent(link));
+    ///     }
+    /// }
+    /// assert!(page.find("a[target]")?.is_empty());
+    /// let paragraph = page.find("p")?[0];
+    /// let texts: Vec<&str> =
+    ///     page.children(paragraph).filter_map(|node| page.text(node)).collect();
+    /// assert_eq!(texts, [" (outside)", ", "]);
+    /// # Ok::<(), tinker_pdf::HtmlTreeError>(())
+    /// ```
     ///
     /// # Errors
     ///
