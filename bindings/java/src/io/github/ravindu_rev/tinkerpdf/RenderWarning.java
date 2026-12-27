@@ -416,6 +416,19 @@ public sealed interface RenderWarning extends Value {
         }
     }
 
+    /**
+     * A transparency group — the page's own, a form's or the group of a soft
+     * mask — has <code>/Lab</code> for its colour space, which 11.3.4 and Table 147 do not
+     * have one composite in, and is composited in Lab as it asks (ruling 23,
+     * H-14).
+     */
+    record LabGroup() implements RenderWarning {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(173, 28, 0);
+        }
+    }
+
     /** Reads one, which a call that answers with it does. */
     static RenderWarning read(BlockReader r) {
         int arm = r.record(173);
@@ -448,6 +461,7 @@ public sealed interface RenderWarning extends Value {
             case 25 -> r.done(r.more(2), new UndrawnArtwork(r.unsigned(), r.text()));
             case 26 -> r.done(r.more(2), new IncompleteArtwork(r.unsigned(), r.text()));
             case 27 -> r.done(r.more(1), new ChangedArtwork(r.unsigned()));
+            case 28 -> r.done(r.more(0), new LabGroup());
             default -> throw BlockReader.unknown("RenderWarning", arm);
         };
     }

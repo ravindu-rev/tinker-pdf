@@ -456,6 +456,7 @@ module TinkerPdf
   # UndrawnArtwork:: A 3D annotation's artwork was to be drawn and cannot be, so the annotation has its normal appearance, or nothing where it has none (`docs/design/3d.md`, "On a page"; rulings 2 and 10).
   # IncompleteArtwork:: A 3D annotation's artwork is drawn without something it has (`docs/design/3d.md`, "On a page"; ruling 10).
   # ChangedArtwork:: A markup annotation made for a view of a 3D annotation is drawn with that view, and the artwork there is not the one it was made for: the checksum it has of that (13.6.6, `/MD5`) is of other data. What it points at may no longer be there. Reported once a render for each annotation.
+  # LabGroup:: A transparency group — the page's own, a form's or the group of a soft mask — has `/Lab` for its colour space, which 11.3.4 and Table 147 do not have one composite in, and is composited in Lab as it asks (ruling 23, H-14).
   RenderWarning = Values.arms(
     173, 'RenderWarning',
     ApproximatedGroupBlend: [0, {}],
@@ -485,7 +486,8 @@ module TinkerPdf
     ScriptNotDrawn: [24, { font: 't', script: 't' }],
     UndrawnArtwork: [25, { annotation: 'z', reason: 't' }],
     IncompleteArtwork: [26, { annotation: 'z', reason: 't' }],
-    ChangedArtwork: [27, { annotation: 'z' }]
+    ChangedArtwork: [27, { annotation: 'z' }],
+    LabGroup: [28, {}]
   )
 
   # How a 1-bit render decides each pixel.

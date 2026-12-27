@@ -5,6 +5,7 @@
 require_relative 'projected/basics'
 require_relative 'projected/warnings'
 require_relative 'projected/documents'
+require_relative 'projected/xmp'
 require_relative 'projected/model'
 require_relative 'projected/object_edits'
 require_relative 'projected/sources'

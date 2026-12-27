@@ -238,6 +238,10 @@ func readError(r *blockReader) any {
 		return readActionError(r)
 	case 1483:
 		return readJsonFormError(r)
+	case 1489:
+		return readXmpError(r)
+	case 1494:
+		return readAssociateError(r)
 	}
 	return nil
 }

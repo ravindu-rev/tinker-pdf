@@ -1325,6 +1325,30 @@ public final class TinkerPdf {
         JSON_FORM_ERROR_UNREADABLE,
         /** <code>json_form::JsonFormError::TooLarge</code>: It would have more than <code>MAX_JSON_MULTIPLE</code> bytes for each byte of the file. */
         JSON_FORM_ERROR_TOO_LARGE,
+        /** <code>xmp::XmpError::NoNamespace</code>: The name is in no namespace (6.2). */
+        XMP_ERROR_NO_NAMESPACE,
+        /** <code>xmp::XmpError::BadName</code>: The name is none that XML has: it is empty, or has a character such as a space or a colon that no name has. */
+        XMP_ERROR_BAD_NAME,
+        /** <code>xmp::XmpError::ReservedName</code>: The name is one of RDF's or of XML's own, of which XMP has <code>rdf:type</code> and no other (6.2). The language of a value is <code>XmpValue::language</code>. */
+        XMP_ERROR_RESERVED_NAME,
+        /** <code>xmp::XmpError::Repeated</code>: Two fields of a structure, or two qualifiers of a value, have one name. */
+        XMP_ERROR_REPEATED,
+        /** <code>xmp::XmpError::BadCharacter</code>: A text has a character that XML does not have, not by a reference either: a control character but for the tab and the two that end a line, or U+FFFE or U+FFFF. */
+        XMP_ERROR_BAD_CHARACTER,
+        /** <code>xmp::XmpError::BadLanguage</code>: The language of a value is no language tag. */
+        XMP_ERROR_BAD_LANGUAGE,
+        /** <code>xmp::XmpError::TooDeep</code>: The values stand deeper in one another than are read of a packet, of which there are sixty at the most. */
+        XMP_ERROR_TOO_DEEP,
+        /** <code>AssociateError::Version</code>: The document declares this version. Associated files came with 2.0, and before it with PDF/A-3, which a document says that it is in its metadata. */
+        ASSOCIATE_ERROR_VERSION,
+        /** <code>AssociateError::NoSuchHolder</code>: The document has no such page, no structure tree, or no such object; or the object is none that has files. */
+        ASSOCIATE_ERROR_NO_SUCH_HOLDER,
+        /** <code>AssociateError::Unwritable</code>: <code>NewAssociatedFile::is_writable</code> refuses the file. */
+        ASSOCIATE_ERROR_UNWRITABLE,
+        /** <code>AssociateError::TooMany</code>: The holder would have more files than are read of one. */
+        ASSOCIATE_ERROR_TOO_MANY,
+        /** <code>AssociateError::NoSuchFile</code>: The holder has no file at this place. */
+        ASSOCIATE_ERROR_NO_SUCH_FILE,
         // </projected statuses>
     }
 

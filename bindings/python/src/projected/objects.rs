@@ -172,6 +172,7 @@ pub fn holding(py: Python<'_>, object: &Object) -> PyResult<Py<PyAny>> {
             crossing::holding::<crate::projected::security_handlers::PySecurityHandler>(py, object)
         }
         1451 => crossing::holding::<crate::projected::outputs::PyPwgRaster>(py, object),
+        1492 => crossing::holding::<crate::projected::xmp::PyXmpPacket>(py, object),
         _ => {
             let _ = py;
             Err(crossing::no_class())

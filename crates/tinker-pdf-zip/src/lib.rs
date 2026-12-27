@@ -759,6 +759,7 @@ impl<'a> Archive<'a> {
     /// # Errors
     ///
     /// [`ArchiveError`], as [`Archive::open`].
+    #[doc(hidden)]
     pub fn open_ranges(
         source: Arc<dyn Ranges>,
         limits: &Limits,

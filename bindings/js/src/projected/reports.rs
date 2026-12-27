@@ -229,7 +229,14 @@ export type ArchiveWarning =
    * A file of a book's container is encrypted, and this build has no key to it
    * (OCF, EPUB 3.3 §4.2.6.3.2).
    */
-  | { kind: "encrypted_resource"; item: string };
+  | { kind: "encrypted_resource"; item: string }
+  /**
+   * The pages of a container that is read by ranges
+   * (`crate::Document::open_streaming`) are not in one document, for they pass a total
+   * together that one may not: this one, for which the same bytes are refused as
+   * `ArchiveRefusal::TooLarge` where they are opened whole.
+   */
+  | { kind: "pages_apart"; value: ArchiveTotal };
 /** What this crate could not honour, said out loud. */
 export type BoxLayoutWarning =
   /**
@@ -1328,6 +1335,26 @@ export type TranslationDefect =
   | "parts_not_found"
   /** Parts of a mail past `crate::MAX_MAIL_PARTS`, left out. */
   | "parts_left_out";
+/**
+ * A total that the pages of a container come to together, and that one document of them may
+ * not pass (`ArchiveWarning::PagesApart`).
+ */
+export type ArchiveTotal =
+  /** How many pages there are (`MAX_CBZ_PAGES`). */
+  | "pages"
+  /** How many bytes the document has (`MAX_SYNTHESISED_PDF`). */
+  | "bytes"
+  /**
+   * How many elements the markup of a fixed document's pages has
+   * (`crate::xps::MAX_XPS_ELEMENTS`).
+   */
+  | "elements"
+  /** How many segments the paths on them have (`crate::xps::MAX_XPS_SEGMENTS`). */
+  | "segments"
+  /** How many glyphs they show (`crate::xps::MAX_XPS_GLYPHS`). */
+  | "glyphs"
+  /** How many parts of the package one of them names (`crate::xps::MAX_XPS_PARTS`). */
+  | "parts";
 "##;
 
 /// What a document synthesised from a container cost, and where its pages came

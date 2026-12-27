@@ -13,52 +13,82 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param registryName <code>/RegistryName</code>: the registry the identifier is in.
  * @param info <code>/Info</code>.
  * @param destinationProfile <code>/DestOutputProfile</code>: an ICC profile's bytes and the kind of device it characterises, which gives the stream's <code>/N</code> — declared, not read out of the bytes, for the reason <code>ArchivalProfile::destination_space</code> gives.
+ * @param profileReference <code>/DestOutputProfileRef</code>: a profile that the document does not hold.
+ * @param mixingHints <code>/MixingHints</code>: how the inks are laid over one another.
+ * @param spectralData <code>/SpectralData</code>: what light each of some inks sends back.
  */
-public record NewOutputIntent(byte[] subtype, String outputConditionIdentifier, String outputCondition, String registryName, String info, Tuple2<byte[], TinkerPdf.DeviceSpace> destinationProfile) implements Value {
+public record NewOutputIntent(byte[] subtype, String outputConditionIdentifier, String outputCondition, String registryName, String info, Tuple2<byte[], TinkerPdf.DeviceSpace> destinationProfile, ProfileReference profileReference, MixingHints mixingHints, java.util.List<NewSpectralData> spectralData) implements Value {
     static NewOutputIntent read(BlockReader r) {
         r.record(1267);
-        return r.done(r.more(6), new NewOutputIntent(r.data(), r.text(), r.option(BlockReader::text), r.option(BlockReader::text), r.option(BlockReader::text), r.option(x0 -> r.parts(2, x1 -> new Tuple2<>(r.data(), r.arm(121, TinkerPdf.DeviceSpace.values()))))));
+        return r.done(r.more(9), new NewOutputIntent(r.data(), r.text(), r.option(BlockReader::text), r.option(BlockReader::text), r.option(BlockReader::text), r.option(x0 -> r.parts(2, x1 -> new Tuple2<>(r.data(), r.arm(121, TinkerPdf.DeviceSpace.values())))), r.option(ProfileReference::read), r.option(MixingHints::read), r.list(NewSpectralData::read)));
     }
 
     @Override
     public void write(BlockWriter w) {
-        w.record(1267, 0, 6);
+        w.record(1267, 0, 9);
         w.data(subtype);
         w.text(outputConditionIdentifier);
         w.text(outputCondition);
         w.text(registryName);
         w.text(info);
         w.option(destinationProfile, (x0, v0) -> { w.parts(2); w.data(v0.v0()); w.arm(121, v0.v1()); });
+        w.value(profileReference);
+        w.value(mixingHints);
+        w.list(spectralData, (x0, v0) -> w.value(v0));
     }
 
     /** The same with another {@link #subtype}. */
     public NewOutputIntent withSubtype(byte[] subtype) {
-        return new NewOutputIntent(subtype, outputConditionIdentifier, outputCondition, registryName, info, destinationProfile);
+        return new NewOutputIntent(subtype, outputConditionIdentifier, outputCondition, registryName, info, destinationProfile, profileReference, mixingHints, spectralData);
     }
 
     /** The same with another {@link #outputConditionIdentifier}. */
     public NewOutputIntent withOutputConditionIdentifier(String outputConditionIdentifier) {
-        return new NewOutputIntent(subtype, outputConditionIdentifier, outputCondition, registryName, info, destinationProfile);
+        return new NewOutputIntent(subtype, outputConditionIdentifier, outputCondition, registryName, info, destinationProfile, profileReference, mixingHints, spectralData);
     }
 
     /** The same with another {@link #outputCondition}. */
     public NewOutputIntent withOutputCondition(String outputCondition) {
-        return new NewOutputIntent(subtype, outputConditionIdentifier, outputCondition, registryName, info, destinationProfile);
+        return new NewOutputIntent(subtype, outputConditionIdentifier, outputCondition, registryName, info, destinationProfile, profileReference, mixingHints, spectralData);
     }
 
     /** The same with another {@link #registryName}. */
     public NewOutputIntent withRegistryName(String registryName) {
-        return new NewOutputIntent(subtype, outputConditionIdentifier, outputCondition, registryName, info, destinationProfile);
+        return new NewOutputIntent(subtype, outputConditionIdentifier, outputCondition, registryName, info, destinationProfile, profileReference, mixingHints, spectralData);
     }
 
     /** The same with another {@link #info}. */
     public NewOutputIntent withInfo(String info) {
-        return new NewOutputIntent(subtype, outputConditionIdentifier, outputCondition, registryName, info, destinationProfile);
+        return new NewOutputIntent(subtype, outputConditionIdentifier, outputCondition, registryName, info, destinationProfile, profileReference, mixingHints, spectralData);
     }
 
     /** The same with another {@link #destinationProfile}. */
     public NewOutputIntent withDestinationProfile(Tuple2<byte[], TinkerPdf.DeviceSpace> destinationProfile) {
-        return new NewOutputIntent(subtype, outputConditionIdentifier, outputCondition, registryName, info, destinationProfile);
+        return new NewOutputIntent(subtype, outputConditionIdentifier, outputCondition, registryName, info, destinationProfile, profileReference, mixingHints, spectralData);
+    }
+
+    /** The same with another {@link #profileReference}. */
+    public NewOutputIntent withProfileReference(ProfileReference profileReference) {
+        return new NewOutputIntent(subtype, outputConditionIdentifier, outputCondition, registryName, info, destinationProfile, profileReference, mixingHints, spectralData);
+    }
+
+    /** The same with another {@link #mixingHints}. */
+    public NewOutputIntent withMixingHints(MixingHints mixingHints) {
+        return new NewOutputIntent(subtype, outputConditionIdentifier, outputCondition, registryName, info, destinationProfile, profileReference, mixingHints, spectralData);
+    }
+
+    /** The same with another {@link #spectralData}. */
+    public NewOutputIntent withSpectralData(java.util.List<NewSpectralData> spectralData) {
+        return new NewOutputIntent(subtype, outputConditionIdentifier, outputCondition, registryName, info, destinationProfile, profileReference, mixingHints, spectralData);
+    }
+
+    /** <code>/DestOutputProfileRef</code>: the profile is not in the document, and this is which it is. */
+    public NewOutputIntent byReference(ProfileReference profile) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAssociatedFiles.tpdf_new_output_intent_by_reference, call.value(this::write), call.value(profile::write), out);
+            return call.take(out, NewOutputIntent::read);
+        }
     }
 
     /** <code>/OutputCondition</code>. */
@@ -75,6 +105,15 @@ public record NewOutputIntent(byte[] subtype, String outputConditionIdentifier, 
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
             Native.check(NativeAssociatedFiles.tpdf_new_output_intent_info, call.value(this::write), call.text("text", text), out);
+            return call.take(out, NewOutputIntent::read);
+        }
+    }
+
+    /** <code>/MixingHints</code>. */
+    public NewOutputIntent mixing(MixingHints hints) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAssociatedFiles.tpdf_new_output_intent_mixing, call.value(this::write), call.value(hints::write), out);
             return call.take(out, NewOutputIntent::read);
         }
     }
@@ -102,6 +141,15 @@ public record NewOutputIntent(byte[] subtype, String outputConditionIdentifier, 
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
             Native.check(NativeAssociatedFiles.tpdf_new_output_intent_registry, call.value(this::write), call.text("text", text), out);
+            return call.take(out, NewOutputIntent::read);
+        }
+    }
+
+    /** Adds the file <code>data</code> to <code>/SpectralData</code>, for the ink <code>colorant</code>. */
+    public NewOutputIntent spectrum(String colorant, byte[] data) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAssociatedFiles.tpdf_new_output_intent_spectrum, call.value(this::write), call.text("colorant", colorant), call.bytes(data), Crossing.length(data), out);
             return call.take(out, NewOutputIntent::read);
         }
     }

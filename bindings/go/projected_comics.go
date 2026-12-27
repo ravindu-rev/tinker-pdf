@@ -2024,6 +2024,18 @@ func (v TarEntry) IsDirectory() (answer bool, err error) {
 	return out != 0, nil
 }
 
+// Charge: Spends on an entry what a read of it spends of the archive's total
+// (`Limits::max_inflated_total`), by what the directory says of it, and reads nothing.
+// For a caller who reads one entry of many as it is read when those before it have been;
+// `accepts` is the methods beyond stored and deflated that it has a decoder for.
+func (v *ZipArchive) Charge(index uint64, accepts []uint16) (err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(v)
+	c_accepts := c.value(func(w *blockWriter) { writeList(w, accepts, func(w *blockWriter, v uint16) { w.uint(uint64(v)) }) })
+	return c.run(func() C.enum_TpdfStatus { return C.tpdf_zip_archive_charge(v.lent(), C.uint64_t(index), c_accepts) })
+}
+
 // Entries: The entries, in the archive's own order.
 func (v *ZipArchive) Entries() (answer []ZipEntry, err error) {
 	defer runtime.KeepAlive(v)
@@ -2076,6 +2088,21 @@ func ZipArchiveOpen(bytes []byte, limits ZipLimits) (answer *ZipArchive, err err
 		return
 	}
 	return ownZipArchive(out), nil
+}
+
+// Peek: What the data of an entry begins with: `most` bytes of it, or all there are of a
+// shorter one. For a caller who tells by that what an entry is, and who reads of an
+// archive that comes by ranges (`Archive::open_ranges`) the front of each entry and no
+// more.
+func (v *ZipArchive) Peek(index uint64, most uint64) (answer []byte, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfBuffer
+	if err = call(func() C.enum_TpdfStatus {
+		return C.tpdf_zip_archive_peek(v.lent(), C.uint64_t(index), C.uint64_t(most), &out)
+	}); err != nil {
+		return
+	}
+	return takeBuffer(out), nil
 }
 
 // Read: Reads one entry, checked.

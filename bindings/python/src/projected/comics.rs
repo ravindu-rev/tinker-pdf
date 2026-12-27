@@ -517,6 +517,30 @@ fn tar_entry_is_directory(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<P
     crossing::give(py, tinker_pdf::cbz::TarEntry::is_directory(&this), "b", &cx)
 }
 
+/// Spends on an entry what a read of it spends of the archive's total
+/// (`Limits::max_inflated_total`), by what the directory says of it, and reads nothing.
+/// For a caller who reads one entry of many as it is read when those before it have been;
+/// `accepts` is the methods beyond stored and deflated that it has a decoder for.
+#[pyfunction]
+#[pyo3(name = "charge", signature = (this, index, accepts))]
+fn zip_archive_charge(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::comics::PyZipArchive>,
+    index: &Bound<'_, PyAny>,
+    accepts: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let mut this = this.try_borrow_mut()?;
+    let this = crossing::changed(&mut *this, "zip_archive")?;
+    let index = crossing::node(index, "z", "index")?;
+    let index: usize = crossing::made(&index, "index", &cx)?;
+    let accepts = crossing::node(accepts, "[u16", "accepts")?;
+    let accepts: Vec<u16> = crossing::made(&accepts, "accepts", &cx)?;
+    py.detach(|| tinker_pdf::cbz::ZipArchive::charge(this, index, &accepts))
+        .map_err(|error| crossing::refused(py, error, "#390;", &cx))?;
+    crossing::give(py, (), "n", &cx)
+}
+
 /// The entries, in the archive's own order.
 #[pyfunction]
 #[pyo3(name = "entries", signature = (this))]
@@ -611,6 +635,34 @@ fn zip_archive_open(
         py.detach(|| tinker_pdf::cbz::ZipArchive::open(bytes, &limits))
             .map_err(|error| crossing::refused(py, error, "#391;", &cx))?,
         "#388;",
+        &cx,
+    )
+}
+
+/// What the data of an entry begins with: `most` bytes of it, or all there are of a
+/// shorter one. For a caller who tells by that what an entry is, and who reads of an
+/// archive that comes by ranges (`Archive::open_ranges`) the front of each entry and no
+/// more.
+#[pyfunction]
+#[pyo3(name = "peek", signature = (this, index, most))]
+fn zip_archive_peek(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::comics::PyZipArchive>,
+    index: &Bound<'_, PyAny>,
+    most: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "zip_archive")?;
+    let index = crossing::node(index, "z", "index")?;
+    let index: usize = crossing::made(&index, "index", &cx)?;
+    let most = crossing::node(most, "z", "most")?;
+    let most: usize = crossing::made(&most, "most", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::cbz::ZipArchive::peek(this, index, most))
+            .map_err(|error| crossing::refused(py, error, "#390;", &cx))?,
+        "?y",
         &cx,
     )
 }
@@ -1176,6 +1228,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     method(
         module,
         "ZipArchive",
+        "charge",
+        wrap_pyfunction!(zip_archive_charge, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "ZipArchive",
         "entries",
         wrap_pyfunction!(zip_archive_entries, module)?.into_any(),
     )?;
@@ -1202,6 +1260,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "ZipArchive",
         "open",
         wrap_pyfunction!(zip_archive_open, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "ZipArchive",
+        "peek",
+        wrap_pyfunction!(zip_archive_peek, module)?.into_any(),
     )?;
     method(
         module,

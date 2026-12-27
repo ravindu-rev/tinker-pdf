@@ -88,6 +88,19 @@ abstract class DocumentCalls extends Held {
     }
 
     /**
+     * The document's XMP metadata as the properties it states: <code>None</code> where
+     * the catalog has no <code>/Metadata</code> stream (14.3.2), or one whose filters do
+     * not give its data.
+     */
+    public XmpPacket xmp() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeXmp.tpdf_document_xmp, call.lend(this), out);
+            return Native.isNull(out.get(Native.ADDRESS, 0)) ? null : XmpPacket.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
      * The same object model, as the share of it this document holds: for a
      * caller that keeps it longer than a borrow of the document lasts.
      */

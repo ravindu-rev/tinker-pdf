@@ -159,24 +159,33 @@ type NewOutputIntent struct {
 	// out of the bytes, for the reason `ArchivalProfile::destination_space`
 	// gives.
 	DestinationProfile *Tuple2[[]byte, DeviceSpace]
+	// ProfileReference: `/DestOutputProfileRef`: a profile that the document does not hold.
+	ProfileReference *ProfileReference
+	// MixingHints: `/MixingHints`: how the inks are laid over one another.
+	MixingHints *MixingHints
+	// SpectralData: `/SpectralData`: what light each of some inks sends back.
+	SpectralData []NewSpectralData
 }
 
 func (v NewOutputIntent) write(w *blockWriter) {
-	w.record(1267, 0, 6)
+	w.record(1267, 0, 9)
 	w.data(v.Subtype)
 	w.text(v.OutputConditionIdentifier)
 	writeOption(w, v.OutputCondition, func(w *blockWriter, v string) { w.text(v) })
 	writeOption(w, v.RegistryName, func(w *blockWriter, v string) { w.text(v) })
 	writeOption(w, v.Info, func(w *blockWriter, v string) { w.text(v) })
 	writeOption(w, v.DestinationProfile, func(w *blockWriter, v Tuple2[[]byte, DeviceSpace]) { w.parts(2); w.data(v.V0); w.arm(121, int(v.V1)) })
+	writeOption(w, v.ProfileReference, func(w *blockWriter, v ProfileReference) { v.write(w) })
+	writeOption(w, v.MixingHints, func(w *blockWriter, v MixingHints) { v.write(w) })
+	writeList(w, v.SpectralData, func(w *blockWriter, v NewSpectralData) { v.write(w) })
 }
 
 func readNewOutputIntent(r *blockReader) NewOutputIntent {
-	more := r.record(1267, 6)
+	more := r.record(1267, 9)
 	v := NewOutputIntent{Subtype: r.data(), OutputConditionIdentifier: r.text(), OutputCondition: readOption(r, (*blockReader).text), RegistryName: readOption(r, (*blockReader).text), Info: readOption(r, (*blockReader).text), DestinationProfile: readOption(r, func(r *blockReader) Tuple2[[]byte, DeviceSpace] {
 		r.parts(2)
 		return Tuple2[[]byte, DeviceSpace]{r.data(), readArm[DeviceSpace](r, 121)}
-	})}
+	}), ProfileReference: readOption(r, readProfileReference), MixingHints: readOption(r, readMixingHints), SpectralData: readList(r, readNewSpectralData)}
 	r.skip(more)
 	return v
 }
@@ -200,15 +209,26 @@ type OutputIntent struct {
 	DestinationProfile *ObjRef
 	// Components: That stream's `/N`: how many components its colour space has.
 	Components *uint32
-	// Incomplete: Whether a string or name this entry carries was left unread because
-	// the listing had spent `MAX_OUTPUT_INTENT_BYTES`. The fields it would
-	// have filled read `None`; the profile and its `/N` are read regardless,
-	// because neither is a copy.
+	// Incomplete: Whether something this entry says was left unread because the listing
+	// had spent `MAX_OUTPUT_INTENT_BYTES`. The fields it would have filled
+	// read `None`, or are short of it; the profile and its `/N` are read
+	// regardless, because neither is a copy.
 	Incomplete bool
+	// ProfileReference: `/DestOutputProfileRef` (PDF 2.0): a profile that is not in the
+	// document, by what tells it from others.
+	ProfileReference *ProfileReference
+	// MixingHints: `/MixingHints` (PDF 2.0): how the inks are laid over one another. The
+	// curve of a `tinker_pdf_cos::DotGain` has the function's own samples
+	// where it is a table of them along a tint, and otherwise what it gives
+	// for each tint of eight bits; one of no values is of a function that
+	// cannot be read. Nothing here that draws or proofs a page goes by them.
+	MixingHints *MixingHints
+	// SpectralData: `/SpectralData` (PDF 2.0): what light each of some inks sends back.
+	SpectralData []SpectralData
 }
 
 func (v OutputIntent) write(w *blockWriter) {
-	w.record(1271, 0, 8)
+	w.record(1271, 0, 11)
 	writeOption(w, v.Subtype, func(w *blockWriter, v string) { w.text(v) })
 	writeOption(w, v.OutputConditionIdentifier, func(w *blockWriter, v string) { w.text(v) })
 	writeOption(w, v.OutputCondition, func(w *blockWriter, v string) { w.text(v) })
@@ -217,11 +237,365 @@ func (v OutputIntent) write(w *blockWriter) {
 	writeOption(w, v.DestinationProfile, func(w *blockWriter, v ObjRef) { v.write(w) })
 	writeOption(w, v.Components, func(w *blockWriter, v uint32) { w.uint(uint64(v)) })
 	w.bool(v.Incomplete)
+	writeOption(w, v.ProfileReference, func(w *blockWriter, v ProfileReference) { v.write(w) })
+	writeOption(w, v.MixingHints, func(w *blockWriter, v MixingHints) { v.write(w) })
+	writeList(w, v.SpectralData, func(w *blockWriter, v SpectralData) { v.write(w) })
 }
 
 func readOutputIntent(r *blockReader) OutputIntent {
-	more := r.record(1271, 8)
-	v := OutputIntent{Subtype: readOption(r, (*blockReader).text), OutputConditionIdentifier: readOption(r, (*blockReader).text), OutputCondition: readOption(r, (*blockReader).text), RegistryName: readOption(r, (*blockReader).text), Info: readOption(r, (*blockReader).text), DestinationProfile: readOption(r, readObjRef), Components: readOption(r, readUint[uint32]), Incomplete: r.bool()}
+	more := r.record(1271, 11)
+	v := OutputIntent{Subtype: readOption(r, (*blockReader).text), OutputConditionIdentifier: readOption(r, (*blockReader).text), OutputCondition: readOption(r, (*blockReader).text), RegistryName: readOption(r, (*blockReader).text), Info: readOption(r, (*blockReader).text), DestinationProfile: readOption(r, readObjRef), Components: readOption(r, readUint[uint32]), Incomplete: r.bool(), ProfileReference: readOption(r, readProfileReference), MixingHints: readOption(r, readMixingHints), SpectralData: readList(r, readSpectralData)}
+	r.skip(more)
+	return v
+}
+
+// AssociateError: Why a file was not associated with something (`DocumentEditor::associate_file`), or was not
+// taken from it (`DocumentEditor::remove_associated_file`). Nothing is changed then.
+//
+// It is one of AssociateErrorVersion, AssociateErrorNoSuchHolder, AssociateErrorUnwritable, AssociateErrorTooMany, AssociateErrorNoSuchFile.
+type AssociateError interface {
+	Value
+	isAssociateError()
+}
+
+// AssociateErrorVersion: The document declares this version. Associated files came with 2.0, and before it with
+// PDF/A-3, which a document says that it is in its metadata.
+type AssociateErrorVersion struct {
+	// Value: The document declares this version. Associated files came with 2.0, and before it with
+	// PDF/A-3, which a document says that it is in its metadata.
+	Value [2]uint8
+}
+
+func (AssociateErrorVersion) isAssociateError() {}
+
+func (v AssociateErrorVersion) write(w *blockWriter) {
+	w.record(1494, 0, 1)
+	w.parts(2)
+	w.uint(uint64(v.Value[0]))
+	w.uint(uint64(v.Value[1]))
+}
+
+// AssociateErrorNoSuchHolder: The document has no such page, no structure tree, or no such object; or the object is none
+// that has files.
+type AssociateErrorNoSuchHolder struct {
+	// Value: The document has no such page, no structure tree, or no such object; or the object is none
+	// that has files.
+	Value FileHolder
+}
+
+func (AssociateErrorNoSuchHolder) isAssociateError() {}
+
+func (v AssociateErrorNoSuchHolder) write(w *blockWriter) {
+	w.record(1494, 1, 1)
+	w.value(v.Value)
+}
+
+// AssociateErrorUnwritable: `NewAssociatedFile::is_writable` refuses the file.
+type AssociateErrorUnwritable struct{}
+
+func (AssociateErrorUnwritable) isAssociateError() {}
+
+func (v AssociateErrorUnwritable) write(w *blockWriter) {
+	w.record(1494, 2, 0)
+}
+
+// AssociateErrorTooMany: The holder would have more files than are read of one.
+type AssociateErrorTooMany struct{}
+
+func (AssociateErrorTooMany) isAssociateError() {}
+
+func (v AssociateErrorTooMany) write(w *blockWriter) {
+	w.record(1494, 3, 0)
+}
+
+// AssociateErrorNoSuchFile: The holder has no file at this place.
+type AssociateErrorNoSuchFile struct {
+	// Value: The holder has no file at this place.
+	Value uint64
+}
+
+func (AssociateErrorNoSuchFile) isAssociateError() {}
+
+func (v AssociateErrorNoSuchFile) write(w *blockWriter) {
+	w.record(1494, 4, 1)
+	w.uint(v.Value)
+}
+
+func readAssociateError(r *blockReader) AssociateError {
+	arm, fields := r.arms(1494)
+	switch arm {
+	case 0:
+		v := AssociateErrorVersion{Value: (func(r *blockReader) [2]uint8 { r.parts(2); return [2]uint8{readUint[uint8](r), readUint[uint8](r)} })(r)}
+		r.skip(fields - 1)
+		return v
+	case 1:
+		v := AssociateErrorNoSuchHolder{Value: readFileHolder(r)}
+		r.skip(fields - 1)
+		return v
+	case 2:
+		v := AssociateErrorUnwritable{}
+		r.skip(fields - 0)
+		return v
+	case 3:
+		v := AssociateErrorTooMany{}
+		r.skip(fields - 0)
+		return v
+	case 4:
+		v := AssociateErrorNoSuchFile{Value: readUint[uint64](r)}
+		r.skip(fields - 1)
+		return v
+	}
+	panic(r.unknown("AssociateError", arm))
+}
+
+// DotGain: How much the dots of an ink grow as it spreads in the paper (`MixingHints::dot_gains`).
+type DotGain struct {
+	// Colorant: The ink.
+	Colorant string
+	// Curve: What is printed of as many tints as there are values, evenly apart from none of the ink
+	// to all of it, each from 0 to 1; and what is between two tints is between their values.
+	Curve []float64
+}
+
+func (v DotGain) write(w *blockWriter) {
+	w.record(1495, 0, 2)
+	w.text(v.Colorant)
+	writeList(w, v.Curve, func(w *blockWriter, v float64) { w.real(v) })
+}
+
+func readDotGain(r *blockReader) DotGain {
+	more := r.record(1495, 2)
+	v := DotGain{Colorant: r.text(), Curve: readList(r, (*blockReader).real)}
+	r.skip(more)
+	return v
+}
+
+// FileHolder: What a file is associated with (`DocumentEditor::associate_file`).
+//
+// It is one of FileHolderDocument, FileHolderStructure, FileHolderPage, FileHolderObject.
+type FileHolder interface {
+	Value
+	isFileHolder()
+}
+
+// FileHolderDocument: The document as a whole: its catalog.
+type FileHolderDocument struct{}
+
+func (FileHolderDocument) isFileHolder() {}
+
+func (v FileHolderDocument) write(w *blockWriter) {
+	w.record(1496, 0, 0)
+}
+
+// FileHolderStructure: Its logical structure as a whole: the structure tree's root.
+type FileHolderStructure struct{}
+
+func (FileHolderStructure) isFileHolder() {}
+
+func (v FileHolderStructure) write(w *blockWriter) {
+	w.record(1496, 1, 0)
+}
+
+// FileHolderPage: The page at this place, from zero.
+type FileHolderPage struct {
+	// Value: The page at this place, from zero.
+	Value uint32
+}
+
+func (FileHolderPage) isFileHolder() {}
+
+func (v FileHolderPage) write(w *blockWriter) {
+	w.record(1496, 2, 1)
+	w.uint(uint64(v.Value))
+}
+
+// FileHolderObject: An annotation, a structure element, or a form or an image XObject.
+type FileHolderObject struct {
+	// Value: An annotation, a structure element, or a form or an image XObject.
+	Value ObjRef
+}
+
+func (FileHolderObject) isFileHolder() {}
+
+func (v FileHolderObject) write(w *blockWriter) {
+	w.record(1496, 3, 1)
+	v.Value.write(w)
+}
+
+func readFileHolder(r *blockReader) FileHolder {
+	arm, fields := r.arms(1496)
+	switch arm {
+	case 0:
+		v := FileHolderDocument{}
+		r.skip(fields - 0)
+		return v
+	case 1:
+		v := FileHolderStructure{}
+		r.skip(fields - 0)
+		return v
+	case 2:
+		v := FileHolderPage{Value: readUint[uint32](r)}
+		r.skip(fields - 1)
+		return v
+	case 3:
+		v := FileHolderObject{Value: readObjRef(r)}
+		r.skip(fields - 1)
+		return v
+	}
+	panic(r.unknown("FileHolder", arm))
+}
+
+// MixingHints: How inks are laid over one another where what is printed of them is reckoned (ISO 32000-1,
+// Table 73): an output intent's `/MixingHints`.
+type MixingHints struct {
+	// Solidities: `/Solidities`: how much of what is beneath an ink it hides.
+	Solidities []Solidity
+	// PrintingOrder: `/PrintingOrder`: the inks as they are laid down, the first first. It is required where
+	// there are solidities.
+	PrintingOrder []string
+	// DotGains: `/DotGain`: how much the dots of an ink grow in print.
+	DotGains []DotGain
+}
+
+func (v MixingHints) write(w *blockWriter) {
+	w.record(1497, 0, 3)
+	writeList(w, v.Solidities, func(w *blockWriter, v Solidity) { v.write(w) })
+	writeList(w, v.PrintingOrder, func(w *blockWriter, v string) { w.text(v) })
+	writeList(w, v.DotGains, func(w *blockWriter, v DotGain) { v.write(w) })
+}
+
+func readMixingHints(r *blockReader) MixingHints {
+	more := r.record(1497, 3)
+	v := MixingHints{Solidities: readList(r, readSolidity), PrintingOrder: readList(r, (*blockReader).text), DotGains: readList(r, readDotGain)}
+	r.skip(more)
+	return v
+}
+
+// DefaultMixingHints is the facade's default MixingHints, to set the fields of.
+func DefaultMixingHints() (answer MixingHints, err error) {
+	var out *C.TpdfMixingHints
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_mixing_hints_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readMixingHints)
+}
+
+// NewSpectralData: What light an ink sends back, for an output intent's `/SpectralData`: a file that measures it,
+// as the one who prints with it wants it.
+type NewSpectralData struct {
+	// Colorant: The ink.
+	Colorant string
+	// Data: The file.
+	Data []byte
+}
+
+func (v NewSpectralData) write(w *blockWriter) {
+	w.record(1498, 0, 2)
+	w.text(v.Colorant)
+	w.data(v.Data)
+}
+
+func readNewSpectralData(r *blockReader) NewSpectralData {
+	more := r.record(1498, 2)
+	v := NewSpectralData{Colorant: r.text(), Data: r.data()}
+	r.skip(more)
+	return v
+}
+
+// ProfileReference: A destination profile that the document does not hold, by what tells it from others: an
+// output intent's `/DestOutputProfileRef` (ISO 32000-2, Table 402).
+type ProfileReference struct {
+	// Checksum: `/CheckSum`, its bytes.
+	Checksum []byte
+	// Colorants: `/ColorantTable`: the inks of the profile's device.
+	Colorants []string
+	// IccVersion: `/ICCVersion`, its bytes.
+	IccVersion []byte
+	// ColourSpace: `/ProfileCS`: the profile's colour space, its bytes.
+	ColourSpace []byte
+	// Name: `/ProfileName`.
+	Name *string
+	// Urls: `/URLs`: where the profile is to be had. What is no URI is written as the one it stands
+	// for (`uri_of`).
+	Urls []string
+}
+
+func (v ProfileReference) write(w *blockWriter) {
+	w.record(1499, 0, 6)
+	if v.Checksum == nil {
+		w.nothing()
+	} else {
+		w.data(v.Checksum)
+	}
+	writeList(w, v.Colorants, func(w *blockWriter, v string) { w.text(v) })
+	if v.IccVersion == nil {
+		w.nothing()
+	} else {
+		w.data(v.IccVersion)
+	}
+	if v.ColourSpace == nil {
+		w.nothing()
+	} else {
+		w.data(v.ColourSpace)
+	}
+	writeOption(w, v.Name, func(w *blockWriter, v string) { w.text(v) })
+	writeList(w, v.Urls, func(w *blockWriter, v string) { w.text(v) })
+}
+
+func readProfileReference(r *blockReader) ProfileReference {
+	more := r.record(1499, 6)
+	v := ProfileReference{Checksum: readNilable(r, (*blockReader).data), Colorants: readList(r, (*blockReader).text), IccVersion: readNilable(r, (*blockReader).data), ColourSpace: readNilable(r, (*blockReader).data), Name: readOption(r, (*blockReader).text), Urls: readList(r, (*blockReader).text)}
+	r.skip(more)
+	return v
+}
+
+// DefaultProfileReference is the facade's default ProfileReference, to set the fields of.
+func DefaultProfileReference() (answer ProfileReference, err error) {
+	var out *C.TpdfProfileReference
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_profile_reference_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readProfileReference)
+}
+
+// Solidity: How much of what is beneath an ink it hides (`MixingHints::solidities`).
+type Solidity struct {
+	// Colorant: The ink.
+	Colorant string
+	// Solidity: From 0, for one that hides nothing, to 1, for one that hides all.
+	Solidity float64
+}
+
+func (v Solidity) write(w *blockWriter) {
+	w.record(1500, 0, 2)
+	w.text(v.Colorant)
+	w.real(v.Solidity)
+}
+
+func readSolidity(r *blockReader) Solidity {
+	more := r.record(1500, 2)
+	v := Solidity{Colorant: r.text(), Solidity: r.real()}
+	r.skip(more)
+	return v
+}
+
+// SpectralData: What light an ink sends back (`OutputIntent::spectral_data`): a file that measures it.
+type SpectralData struct {
+	// Colorant: The ink.
+	Colorant string
+	// Stream: The file, a stream: read its bytes through `Document::cos`.
+	Stream ObjRef
+}
+
+func (v SpectralData) write(w *blockWriter) {
+	w.record(1501, 0, 2)
+	w.text(v.Colorant)
+	v.Stream.write(w)
+}
+
+func readSpectralData(r *blockReader) SpectralData {
+	more := r.record(1501, 2)
+	v := SpectralData{Colorant: r.text(), Stream: readObjRef(r)}
 	r.skip(more)
 	return v
 }
@@ -364,6 +738,26 @@ func (v *Builder) AddFormWithFiles(resource []byte, form FormXObject, files []Ne
 	return out != 0, nil
 }
 
+// AddImageWithFiles: `DocumentBuilder::add_image`, with `files` associated with the image:
+// its `/AF` (ISO 32000-2 14.13; the Arlington model lists the image
+// XObject among `/AF`'s holders), each written once, in order — the
+// numbers a chart was drawn from, say. No files is `add_image` exactly.
+func (v *Builder) AddImageWithFiles(resource []byte, image ImageData, files []NewAssociatedFile) (answer bool, err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(v)
+	c_resource, c_resource_len := bytesArg(resource)
+	c_image := c.value(func(w *blockWriter) { w.value(image) })
+	c_files := c.value(func(w *blockWriter) { writeList(w, files, func(w *blockWriter, v NewAssociatedFile) { v.write(w) }) })
+	var out C.int
+	if err = c.run(func() C.enum_TpdfStatus {
+		return C.tpdf_builder_add_image_with_files(v.lent(), c_resource, c_resource_len, c_image, c_files, &out)
+	}); err != nil {
+		return
+	}
+	return out != 0, nil
+}
+
 // AssociateFile: Associates `file` with the document as a whole: the catalog's `/AF`
 // (ISO 32000-2 14.13.1 as the approved errata quote it — *"an AF entry
 // that shall be an array of file specification dictionaries … that
@@ -411,6 +805,22 @@ func (v *Builder) DeclareExtension(extension DeveloperExtension) (answer bool, e
 	return out != 0, nil
 }
 
+// AssociateFile: Associates `file` with `holder` (ISO 32000-2 14.13): it is embedded, and is the last of
+// the holder's `/AF`. Returns its file specification, which
+// `crate::embedded::embedded_stream` finds the bytes by.
+func (v *Editor) AssociateFile(holder FileHolder, file NewAssociatedFile) (answer ObjRef, err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(v)
+	c_holder := c.value(func(w *blockWriter) { w.value(holder) })
+	c_file := c.value(func(w *blockWriter) { file.write(w) })
+	var out *C.TpdfObjRef
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_editor_associate_file(v.lent(), c_holder, c_file, &out) }); err != nil {
+		return
+	}
+	return takeValue(out, readObjRef)
+}
+
 // DeclareExtension: Declares a developer extension in the catalog's `/Extensions` (7.12),
 // as an edit like any other.
 func (v *Editor) DeclareExtension(extension DeveloperExtension) (answer bool, err error) {
@@ -423,6 +833,24 @@ func (v *Editor) DeclareExtension(extension DeveloperExtension) (answer bool, er
 		return
 	}
 	return out != 0, nil
+}
+
+// RemoveAssociatedFile: Takes the file at the place `at`, from zero, from those that `holder` has, in the order
+// that `crate::DocumentEditor::associate_file` and a reader have them. What of it nothing
+// else has is deleted, its bytes above all: a save that appends to the file leaves them in
+// the revisions before.
+func (v *Editor) RemoveAssociatedFile(holder FileHolder, at uint64) (answer Detached, err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(v)
+	c_holder := c.value(func(w *blockWriter) { w.value(holder) })
+	var out C.int
+	if err = c.run(func() C.enum_TpdfStatus {
+		return C.tpdf_editor_remove_associated_file(v.lent(), c_holder, C.uint64_t(at), &out)
+	}); err != nil {
+		return
+	}
+	return Detached(out), nil
 }
 
 // FileRelationshipAll: Every value, in the Arlington model's order.
@@ -458,6 +886,20 @@ func (v FileRelationship) Name() (answer []byte, err error) {
 		return
 	}
 	return takeBuffer(out), nil
+}
+
+// IsWritable: Whether they say anything, and nothing that cannot be written: an ink without a name or
+// named twice in one list, solidities without a printing order, a number outside 0 to 1,
+// or a curve of fewer than two values.
+func (v MixingHints) IsWritable() (answer bool, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_v := c.value(func(w *blockWriter) { v.write(w) })
+	var out C.int
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_mixing_hints_is_writable(c_v, &out) }); err != nil {
+		return
+	}
+	return out != 0, nil
 }
 
 // DescriptionValue: `/Desc`.
@@ -522,6 +964,19 @@ func NewAssociatedFileNew(filename string, mimeType string, relationship FileRel
 	return takeValue(out, readNewAssociatedFile)
 }
 
+// ByReference: `/DestOutputProfileRef`: the profile is not in the document, and this is which it is.
+func (v NewOutputIntent) ByReference(profile ProfileReference) (answer NewOutputIntent, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_v := c.value(func(w *blockWriter) { v.write(w) })
+	c_profile := c.value(func(w *blockWriter) { profile.write(w) })
+	var out *C.TpdfNewOutputIntent
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_new_output_intent_by_reference(c_v, c_profile, &out) }); err != nil {
+		return
+	}
+	return takeValue(out, readNewOutputIntent)
+}
+
 // Condition: `/OutputCondition`.
 func (v NewOutputIntent) Condition(text string) (answer NewOutputIntent, err error) {
 	c := new(crossing)
@@ -543,6 +998,19 @@ func (v NewOutputIntent) InfoValue(text string) (answer NewOutputIntent, err err
 	c_text := c.text("text", text)
 	var out *C.TpdfNewOutputIntent
 	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_new_output_intent_info(c_v, c_text, &out) }); err != nil {
+		return
+	}
+	return takeValue(out, readNewOutputIntent)
+}
+
+// Mixing: `/MixingHints`.
+func (v NewOutputIntent) Mixing(hints MixingHints) (answer NewOutputIntent, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_v := c.value(func(w *blockWriter) { v.write(w) })
+	c_hints := c.value(func(w *blockWriter) { hints.write(w) })
+	var out *C.TpdfNewOutputIntent
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_new_output_intent_mixing(c_v, c_hints, &out) }); err != nil {
 		return
 	}
 	return takeValue(out, readNewOutputIntent)
@@ -586,6 +1054,22 @@ func (v NewOutputIntent) Registry(text string) (answer NewOutputIntent, err erro
 	c_text := c.text("text", text)
 	var out *C.TpdfNewOutputIntent
 	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_new_output_intent_registry(c_v, c_text, &out) }); err != nil {
+		return
+	}
+	return takeValue(out, readNewOutputIntent)
+}
+
+// Spectrum: Adds the file `data` to `/SpectralData`, for the ink `colorant`.
+func (v NewOutputIntent) Spectrum(colorant string, data []byte) (answer NewOutputIntent, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_v := c.value(func(w *blockWriter) { v.write(w) })
+	c_colorant := c.text("colorant", colorant)
+	c_data, c_data_len := bytesArg(data)
+	var out *C.TpdfNewOutputIntent
+	if err = c.run(func() C.enum_TpdfStatus {
+		return C.tpdf_new_output_intent_spectrum(c_v, c_colorant, c_data, c_data_len, &out)
+	}); err != nil {
 		return
 	}
 	return takeValue(out, readNewOutputIntent)
@@ -745,6 +1229,19 @@ func (v *PageBuilder) OutputIntent(intent NewOutputIntent) (answer bool, err err
 	c_intent := c.value(func(w *blockWriter) { intent.write(w) })
 	var out C.int
 	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_page_builder_output_intent(v.lent(), c_intent, &out) }); err != nil {
+		return
+	}
+	return out != 0, nil
+}
+
+// IsWritable: Whether it says anything, and nothing that cannot be written: an ink without a name, or
+// an address that `uri_of` has no URI for.
+func (v ProfileReference) IsWritable() (answer bool, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_v := c.value(func(w *blockWriter) { v.write(w) })
+	var out C.int
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_profile_reference_is_writable(c_v, &out) }); err != nil {
 		return
 	}
 	return out != 0, nil

@@ -59,6 +59,7 @@ mod text;
 mod tints;
 mod validation;
 mod warnings;
+mod xmp;
 mod xps_package;
 
 pub use table::TYPES;
@@ -337,6 +338,10 @@ pub fn default_of(of: u16, cx: &crate::Cx) -> Option<crate::Node> {
         1472 => <tinker_pdf::epub::overlays::OverlayText>::default().take(cx),
         1474 => <tinker_pdf::space_audit::SpaceAudit>::default().take(cx),
         1482 => <tinker_pdf::TraceOptions>::default().take(cx),
+        1490 => <tinker_pdf::xmp::XmpForm>::default().take(cx),
+        1493 => <tinker_pdf::xmp::XmpValue>::default().take(cx),
+        1497 => <tinker_pdf::MixingHints>::default().take(cx),
+        1499 => <tinker_pdf::ProfileReference>::default().take(cx),
         _ => return None,
     })
 }

@@ -610,6 +610,20 @@ abstract class BuilderCalls extends Held {
     }
 
     /**
+     * <code>DocumentBuilder::add_image</code>, with <code>files</code> associated with the image:
+     * its <code>/AF</code> (ISO 32000-2 14.13; the Arlington model lists the image
+     * XObject among <code>/AF</code>'s holders), each written once, in order — the
+     * numbers a chart was drawn from, say. No files is <code>add_image</code> exactly.
+     */
+    public boolean addImageWithFiles(byte[] resource, ImageData image, java.util.List<NewAssociatedFile> files) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAssociatedFiles.tpdf_builder_add_image_with_files, call.lend(this), call.bytes(resource), Crossing.length(resource), call.value(image::write), call.value(w -> { w.list(files, (x0, v0) -> w.value(v0)); }), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
      * Associates <code>file</code> with the document as a whole: the catalog's <code>/AF</code>
      * (ISO 32000-2 14.13.1 as the approved errata quote it — *"an AF entry
      * that shall be an array of file specification dictionaries … that

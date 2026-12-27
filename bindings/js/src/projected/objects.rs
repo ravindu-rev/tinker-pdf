@@ -1490,6 +1490,17 @@ impl PdfPwgRaster {
     }
 }
 
+use crate::projected::xmp::PdfXmpPacket;
+
+#[wasm_bindgen]
+impl PdfXmpPacket {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1492, "xmpPacket")
+    }
+}
+
 /// An object of the class that holds a live object of the facade.
 pub fn holding(object: &Object) -> Result<JsValue, JsValue> {
     match object.of {
@@ -1815,6 +1826,7 @@ pub fn holding(object: &Object) -> Result<JsValue, JsValue> {
         1451 => {
             crossing::holding::<crate::projected::outputs::PdfPwgRaster>(object).map(JsValue::from)
         }
+        1492 => crossing::holding::<crate::projected::xmp::PdfXmpPacket>(object).map(JsValue::from),
         _ => Err(crossing::no_class()),
     }
 }

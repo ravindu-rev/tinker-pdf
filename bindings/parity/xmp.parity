@@ -1,0 +1,29 @@
+# The metadata of a document as XMP has it: read as data, edited, and written back.
+let packet = xmp::XmpPacket::read(b"<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:format>application/pdf</dc:format><dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">Tides</rdf:li><rdf:li xml:lang=\"fr\">Mar\xc3\xa9es</rdf:li></rdf:Alt></dc:title></rdf:Description></rdf:RDF>")
+let dc = "http://purl.org/dc/elements/1.1/"
+show packet.properties()
+show packet.about()
+show packet.is_edited()
+let title = packet.property(dc, "title")!
+show title.in_language("fr-CA")
+show title.items()
+show title.as_text()
+do packet.set(xmp::XmpName::new(dc, "source"), xmp::XmpValue::text("The harbour's log"))
+do packet.set(xmp::XmpName::new(dc, "creator"), xmp::XmpValue::array(xmp::XmpArrayKind::Seq, [xmp::XmpValue::text("A. Pilot")]))
+fails packet.set(xmp::XmpName::new("", "source"), xmp::XmpValue::text("nowhere"))
+show packet.remove(dc, "format")
+show packet.remove(dc, "format")
+do packet.set_about("urn:tides")
+show packet.is_edited()
+show packet.to_bytes()
+show xmp::XmpPacket::read(b"<rdf:RDF>").defects()
+# What a document says of itself.
+let profile = ArchivalProfile { part: ArchivalPart::Two, level: ArchivalLevel::B, destination_profile: SRGB_PROFILE, destination_space: DeviceSpace::Rgb, output_condition: "sRGB", language: none }
+let archival = DocumentBuilder::archival(profile)
+do push(archival, begin(archival, 100, 100))
+let kept = open(archival.finish_archival())
+let said = kept.xmp()!
+show said.properties()
+show said.to_bytes()
+show open(@testdata/simple-text.pdf).xmp()
+rest

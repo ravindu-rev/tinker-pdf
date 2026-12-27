@@ -6,6 +6,7 @@ export const SCRIPTS = {
   "first-values": first_values_script,
   "warning-kinds": warning_kinds_script,
   "documents": documents_script,
+  "xmp": xmp_script,
   "object-model": object_model_script,
   "object-edits": object_edits_script,
   "sources": sources_script,
@@ -361,6 +362,50 @@ function documents_script(pdf, shown) {
   for (const one_ of [{ kind: "duplicate_name", value: new Uint8Array([1, 0, 255]) }, { kind: "duplicate_number", value: -2n }, { kind: "too_many_entries", value: 3 }, { kind: "read_short" }]) {
     shown.line(pdf.showValue(one_, "#51;"));
   }
+}
+
+function xmp_script(pdf, shown) {
+  const packet_ = pdf.PdfXmpPacket.read(new Uint8Array([60, 114, 100, 102, 58, 82, 68, 70, 32, 120, 109, 108, 110, 115, 58, 114, 100, 102, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 119, 51, 46, 111, 114, 103, 47, 49, 57, 57, 57, 47, 48, 50, 47, 50, 50, 45, 114, 100, 102, 45, 115, 121, 110, 116, 97, 120, 45, 110, 115, 35, 34, 62, 60, 114, 100, 102, 58, 68, 101, 115, 99, 114, 105, 112, 116, 105, 111, 110, 32, 114, 100, 102, 58, 97, 98, 111, 117, 116, 61, 34, 34, 32, 120, 109, 108, 110, 115, 58, 100, 99, 61, 34, 104, 116, 116, 112, 58, 47, 47, 112, 117, 114, 108, 46, 111, 114, 103, 47, 100, 99, 47, 101, 108, 101, 109, 101, 110, 116, 115, 47, 49, 46, 49, 47, 34, 62, 60, 100, 99, 58, 102, 111, 114, 109, 97, 116, 62, 97, 112, 112, 108, 105, 99, 97, 116, 105, 111, 110, 47, 112, 100, 102, 60, 47, 100, 99, 58, 102, 111, 114, 109, 97, 116, 62, 60, 100, 99, 58, 116, 105, 116, 108, 101, 62, 60, 114, 100, 102, 58, 65, 108, 116, 62, 60, 114, 100, 102, 58, 108, 105, 32, 120, 109, 108, 58, 108, 97, 110, 103, 61, 34, 120, 45, 100, 101, 102, 97, 117, 108, 116, 34, 62, 84, 105, 100, 101, 115, 60, 47, 114, 100, 102, 58, 108, 105, 62, 60, 114, 100, 102, 58, 108, 105, 32, 120, 109, 108, 58, 108, 97, 110, 103, 61, 34, 102, 114, 34, 62, 77, 97, 114, 195, 169, 101, 115, 60, 47, 114, 100, 102, 58, 108, 105, 62, 60, 47, 114, 100, 102, 58, 65, 108, 116, 62, 60, 47, 100, 99, 58, 116, 105, 116, 108, 101, 62, 60, 47, 114, 100, 102, 58, 68, 101, 115, 99, 114, 105, 112, 116, 105, 111, 110, 62, 60, 47, 114, 100, 102, 58, 82, 68, 70, 62]));
+  const dc_ = "http://purl.org/dc/elements/1.1/";
+  shown.line(pdf.showValue(packet_.properties(), "[#1488;"));
+  shown.line(pdf.showValue(packet_.about(), "t"));
+  shown.line(pdf.showValue(packet_.isEdited(), "b"));
+  const title_ = packet_.property(dc_, "title");
+  shown.line(pdf.showValue(pdf.xmpValueInLanguage(title_, "fr-CA"), "?#1493;"));
+  shown.line(pdf.showValue(pdf.xmpValueItems(title_), "[#1493;"));
+  shown.line(pdf.showValue(pdf.xmpValueAsText(title_), "?t"));
+  packet_.set(pdf.xmpNameNew(dc_, "source"), pdf.xmpValueText("The harbour's log"));
+  packet_.set(pdf.xmpNameNew(dc_, "creator"), pdf.xmpValueArray("seq", [pdf.xmpValueText("A. Pilot")]));
+  shown.fails(() => packet_.set(pdf.xmpNameNew("", "source"), pdf.xmpValueText("nowhere")), "#1489;");
+  shown.line(pdf.showValue(packet_.remove(dc_, "format"), "b"));
+  shown.line(pdf.showValue(packet_.remove(dc_, "format"), "b"));
+  packet_.setAbout("urn:tides");
+  shown.line(pdf.showValue(packet_.isEdited(), "b"));
+  shown.line(pdf.showValue(packet_.toBytes(), "y"));
+  shown.line(pdf.showValue(pdf.PdfXmpPacket.read(new Uint8Array([60, 114, 100, 102, 58, 82, 68, 70, 62])).defects(), "[#1486;"));
+  const profile_ = { part: "two", level: "b", destinationProfile: pdf.srgbProfile(), destinationSpace: "rgb", outputCondition: "sRGB", language: undefined };
+  const archival_ = pdf.PdfBuilder.archival(profile_);
+  shown.givenPush(archival_, shown.givenBegin(archival_, 100.0, 100.0));
+  const kept_ = shown.givenOpen(archival_.finishArchival());
+  const said_ = kept_.xmp();
+  shown.line(pdf.showValue(said_.properties(), "[#1488;"));
+  shown.line(pdf.showValue(said_.toBytes(), "y"));
+  shown.line(shown.givenOpen(shown.file("testdata/simple-text.pdf")).xmp() === undefined ? "none" : "object 1492");
+  for (const one_ of [{ name: { namespace: "t2\u00e9", prefix: "t3\u00e9", local: "t4\u00e9" }, value: { form: { kind: "text", value: "t7\u00e9" }, language: "t9\u00e9", qualifiers: [{ name: { namespace: "t13\u00e9", prefix: "t14\u00e9", local: "t15\u00e9" }, value: { form: { kind: "text", value: "t18\u00e9" }, language: undefined, qualifiers: [] } }, { name: { namespace: "t23\u00e9", prefix: "t24\u00e9", local: "t25\u00e9" }, value: { form: { kind: "text", value: "t28\u00e9" }, language: undefined, qualifiers: [] } }] } }, { name: { namespace: "t32\u00e9", prefix: "t33\u00e9", local: "t34\u00e9" }, value: { form: { kind: "uri", value: "t37\u00e9" }, language: undefined, qualifiers: [{ name: { namespace: "t42\u00e9", prefix: "t43\u00e9", local: "t44\u00e9" }, value: { form: { kind: "text", value: "t47\u00e9" }, language: undefined, qualifiers: [] } }, { name: { namespace: "t52\u00e9", prefix: "t53\u00e9", local: "t54\u00e9" }, value: { form: { kind: "text", value: "t57\u00e9" }, language: undefined, qualifiers: [] } }] } }]) {
+    shown.line(pdf.showValue(one_, "#1488;"));
+  }
+  shown.line(pdf.showValue(pdf.xmpEntryNew({ namespace: "t61\u00e9", prefix: "t62\u00e9", local: "t63\u00e9" }, { form: { kind: "uri", value: "t66\u00e9" }, language: undefined, qualifiers: [{ name: { namespace: "t71\u00e9", prefix: "t72\u00e9", local: "t73\u00e9" }, value: { form: { kind: "text", value: "t76\u00e9" }, language: undefined, qualifiers: [] } }, { name: { namespace: "t81\u00e9", prefix: "t82\u00e9", local: "t83\u00e9" }, value: { form: { kind: "text", value: "t86\u00e9" }, language: undefined, qualifiers: [] } }] }), "#1488;"));
+  for (const one_ of [{ form: { kind: "text", value: "t2\u00e9" }, language: "t4\u00e9", qualifiers: [{ name: { namespace: "t8\u00e9", prefix: "t9\u00e9", local: "t10\u00e9" }, value: { form: { kind: "text", value: "t13\u00e9" }, language: undefined, qualifiers: [] } }, { name: { namespace: "t18\u00e9", prefix: "t19\u00e9", local: "t20\u00e9" }, value: { form: { kind: "text", value: "t23\u00e9" }, language: undefined, qualifiers: [] } }] }, { form: { kind: "uri", value: "t27\u00e9" }, language: undefined, qualifiers: [{ name: { namespace: "t32\u00e9", prefix: "t33\u00e9", local: "t34\u00e9" }, value: { form: { kind: "text", value: "t37\u00e9" }, language: undefined, qualifiers: [] } }, { name: { namespace: "t42\u00e9", prefix: "t43\u00e9", local: "t44\u00e9" }, value: { form: { kind: "text", value: "t47\u00e9" }, language: undefined, qualifiers: [] } }] }]) {
+    shown.line(pdf.showValue(one_, "#1493;"));
+    shown.line(pdf.showValue(pdf.xmpValueField(one_, "t50\u00e9", "t51\u00e9"), "?#1493;"));
+    shown.line(pdf.showValue(pdf.xmpValueFields(one_), "[#1488;"));
+    shown.line(pdf.showValue(pdf.xmpValueQualifier(one_, "t59\u00e9", "t60\u00e9"), "?#1493;"));
+  }
+  shown.line(pdf.showValue(pdf.xmpValueLanguages([["t54\u00e9", "t55\u00e9"], ["t57\u00e9", "t58\u00e9"]]), "#1493;"));
+  shown.line(pdf.showValue(pdf.xmpValueStructure([{ name: { namespace: "t64\u00e9", prefix: "t65\u00e9", local: "t66\u00e9" }, value: { form: { kind: "text", value: "t69\u00e9" }, language: undefined, qualifiers: [] } }, { name: { namespace: "t74\u00e9", prefix: "t75\u00e9", local: "t76\u00e9" }, value: { form: { kind: "text", value: "t79\u00e9" }, language: undefined, qualifiers: [] } }]), "#1493;"));
+  shown.line(pdf.showValue(pdf.xmpValueUri("t82\u00e9"), "#1493;"));
+  pdf.PdfXmpPacket.new();
+  shown.line("object 1492");
 }
 
 function object_model_script(pdf, shown) {
@@ -1811,9 +1856,11 @@ function comic_archives_script(pdf, shown) {
   shown.line(pdf.showValue(first_.isDirectory(), "b"));
   shown.line(pdf.showValue(rar_.warnings(), "[#373;"));
   shown.line(pdf.showValue(sevenz_.warnings(), "[#380;"));
+  shown.tries(() => stored_.charge(1, [3, 4]), "n", "#390;");
   shown.line(pdf.showValue(stored_.inflated(), "z"));
   shown.line(pdf.showValue(stored_.limits(), "#392;"));
-  shown.line(pdf.showValue(stored_.localExtra(1), "?y"));
+  shown.line(pdf.showValue(stored_.localExtra(5), "?y"));
+  shown.tries(() => stored_.peek(6, 7), "?y", "#390;");
   shown.line(pdf.showValue(stored_.warnings(), "[#396;"));
   shown.line(pdf.showValue(tar_.warnings(), "[#387;"));
   for (const one_ of [{ kind: "unresolved" }, { kind: "unsupported_format", value: "png" }, { kind: "unknown" }, { kind: "undecodable" }]) {
@@ -4268,6 +4315,7 @@ function associated_files_script(pdf, shown) {
   shown.line(pdf.showValue(builder_.associateFile(note_), "b"));
   shown.line(pdf.showValue(builder_.associateFileWithStructure(data_), "b"));
   shown.line(pdf.showValue(builder_.addFormWithFiles(new Uint8Array([70, 109]), { bbox: [0.0, 0.0, 20.0, 20.0], matrix: undefined, group: undefined, content: new Uint8Array([48, 32, 48, 32, 50, 48, 32, 50, 48, 32, 114, 101, 32, 102]) }, [data_]), "b"));
+  shown.line(pdf.showValue(builder_.addImageWithFiles(new Uint8Array([73, 109]), { kind: "rgb8", width: 1, height: 1, data: new Uint8Array([97, 98, 99]) }, [data_]), "b"));
   const ours_ = pdf.developerExtensionWithRevision(pdf.developerExtensionWithUrl(pdf.developerExtensionNew("ADBE", [1, 7], 3n), "https://example.com/"), ":2022");
   shown.line(pdf.showValue(builder_.declareExtension(ours_), "b"));
   shown.line(pdf.showValue(builder_.declareExtension(pdf.developerExtensionNamespaceInclusion()), "b"));
@@ -4286,6 +4334,12 @@ function associated_files_script(pdf, shown) {
   const intent_ = pdf.newOutputIntentProfile(pdf.newOutputIntentInfo(pdf.newOutputIntentRegistry(pdf.newOutputIntentCondition(pdf.newOutputIntentNew(new Uint8Array([71, 84, 83, 95, 80, 68, 70, 88]), "FOGRA39"), "Coated"), "http://www.color.org"), "ISO Coated"), pdf.srgbProfile(), "rgb");
   shown.line(pdf.showValue(intent_, "#1267;"));
   shown.line(pdf.showValue(page_.outputIntent(intent_), "b"));
+  const elsewhere_ = { colorants: ["Cyan"], name: "Paper", urls: ["https://example.com/paper.icc"] };
+  shown.line(pdf.showValue(pdf.profileReferenceIsWritable(elsewhere_), "b"));
+  const hints_ = { solidities: [{ colorant: "Cyan", solidity: 0.25 }], printingOrder: ["Cyan"], dotGains: [{ colorant: "Cyan", curve: [0.0, 0.75, 1.0] }] };
+  shown.line(pdf.showValue(pdf.mixingHintsIsWritable(hints_), "b"));
+  shown.line(pdf.showValue(pdf.mixingHintsIsWritable({}), "b"));
+  shown.line(pdf.showValue(page_.outputIntent(pdf.newOutputIntentSpectrum(pdf.newOutputIntentMixing(pdf.newOutputIntentByReference(pdf.newOutputIntentNew(new Uint8Array([71, 84, 83, 95, 80, 68, 70, 88]), "Paper"), elsewhere_), hints_), "Cyan", new Uint8Array([67, 71, 65, 84, 83, 46, 49, 55]))), "b"));
   shown.givenPush(builder_, page_);
   const made_ = shown.givenOpen(shown.givenFinish(builder_));
   shown.line(pdf.showValue(made_.associatedFiles(), "[#200;"));
@@ -4301,12 +4355,26 @@ function associated_files_script(pdf, shown) {
   const editor_ = shown.givenEdit(made_);
   shown.line(pdf.showValue(editor_.declareExtension(pdf.developerExtensionNew("ISO_", [2, 0], 24064n)), "b"));
   shown.line(pdf.showValue(shown.givenOpen(shown.givenSaved(editor_)).extensions(), "[#1225;"));
+  const given_ = shown.givenEdit(made_);
+  shown.line(pdf.showValue(given_.associateFile({ kind: "document" }, note_), "#31;"));
+  shown.line(pdf.showValue(given_.associateFile({ kind: "page", value: 0 }, data_), "#31;"));
+  shown.fails(() => given_.associateFile({ kind: "page", value: 7 }, data_), "#1494;");
+  shown.fails(() => given_.associateFile({ kind: "object", value: { num: 9999, gen: 0 } }, data_), "#1494;");
+  shown.line(pdf.showValue(given_.removeAssociatedFile({ kind: "document" }, 0), "#470;"));
+  shown.fails(() => given_.removeAssociatedFile({ kind: "structure" }, 9), "#1494;");
+  const later_ = shown.givenOpen(shown.givenSaved(given_));
+  shown.line(pdf.showValue(later_.associatedFiles(), "[#200;"));
+  shown.line(pdf.showValue(later_.page(0).associatedFiles(), "[#200;"));
+  shown.fails(() => shown.givenEdit(shown.givenOpen(shown.file("testdata/simple-text.pdf"))).associateFile({ kind: "document" }, note_), "#1494;");
   for (const one_ of ["source", "data", "alternative", "supplement", "encrypted_payload", "form_data", "schema", "unspecified"]) {
     shown.line(pdf.showValue(one_, "#208;"));
     shown.line(pdf.showValue(pdf.fileRelationshipName(one_), "y"));
   }
   shown.line(pdf.showValue(pdf.fileRelationshipAll(), "[#208;"));
   shown.line(pdf.showValue(pdf.fileRelationshipFromName(new Uint8Array([1, 0, 255])), "?#208;"));
+  for (const one_ of [{ kind: "document" }, { kind: "structure" }, { kind: "page", value: 1 }, { kind: "object", value: { num: 3, gen: 4 } }]) {
+    shown.line(pdf.showValue(one_, "#1496;"));
+  }
   shown.line(pdf.showValue(pdf.maxAssociatedFileBytes(), "z"));
   shown.line(pdf.showValue(pdf.maxOutputIntentBytes(), "z"));
 }

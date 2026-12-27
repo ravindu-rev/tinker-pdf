@@ -228,6 +228,38 @@ fn document_builder_add_form_with_files(
     )
 }
 
+/// `DocumentBuilder::add_image`, with `files` associated with the image:
+/// its `/AF` (ISO 32000-2 14.13; the Arlington model lists the image
+/// XObject among `/AF`'s holders), each written once, in order — the
+/// numbers a chart was drawn from, say. No files is `add_image` exactly.
+#[pyfunction]
+#[pyo3(name = "add_image_with_files", signature = (this, resource, image, files))]
+fn document_builder_add_image_with_files(
+    py: Python<'_>,
+    this: &Bound<'_, crate::objects::PyDocumentBuilder>,
+    resource: &Bound<'_, PyAny>,
+    image: &Bound<'_, PyAny>,
+    files: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let mut this = this.try_borrow_mut()?;
+    let this = crossing::changed(&mut *this, "builder")?;
+    let resource = crossing::node(resource, "y", "resource")?;
+    let resource: Vec<u8> = crossing::made(&resource, "resource", &cx)?;
+    let image = crossing::node(image, "#134;", "image")?;
+    let image: tinker_pdf::ImageData<'_> = crossing::made(&image, "image", &cx)?;
+    let files = crossing::node(files, "[#1266;", "files")?;
+    let files: Vec<tinker_pdf::NewAssociatedFile> = crossing::made(&files, "files", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| {
+            tinker_pdf::DocumentBuilder::add_image_with_files(this, &resource, &image, &files)
+        }),
+        "b",
+        &cx,
+    )
+}
+
 /// Associates `file` with the document as a whole: the catalog's `/AF`
 /// (ISO 32000-2 14.13.1 as the approved errata quote it — *"an AF entry
 /// that shall be an array of file specification dictionaries … that
@@ -299,6 +331,33 @@ fn document_builder_declare_extension(
     )
 }
 
+/// Associates `file` with `holder` (ISO 32000-2 14.13): it is embedded, and is the last of
+/// the holder's `/AF`. Returns its file specification, which
+/// `crate::embedded::embedded_stream` finds the bytes by.
+#[pyfunction]
+#[pyo3(name = "associate_file", signature = (this, holder, file))]
+fn document_editor_associate_file(
+    py: Python<'_>,
+    this: &Bound<'_, crate::objects::PyEditor>,
+    holder: &Bound<'_, PyAny>,
+    file: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let mut this = this.try_borrow_mut()?;
+    let this = crossing::changed(&mut *this, "editor")?;
+    let holder = crossing::node(holder, "#1496;", "holder")?;
+    let holder: tinker_pdf::FileHolder = crossing::made(&holder, "holder", &cx)?;
+    let file = crossing::node(file, "#1266;", "file")?;
+    let file: tinker_pdf::NewAssociatedFile = crossing::made(&file, "file", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::DocumentEditor::associate_file(this, &holder, &file))
+            .map_err(|error| crossing::refused(py, error, "#1494;", &cx))?,
+        "#31;",
+        &cx,
+    )
+}
+
 /// Declares a developer extension in the catalog's `/Extensions` (7.12),
 /// as an edit like any other.
 #[pyfunction]
@@ -317,6 +376,34 @@ fn document_editor_declare_extension(
         py,
         py.detach(|| tinker_pdf::DocumentEditor::declare_extension(this, &extension)),
         "b",
+        &cx,
+    )
+}
+
+/// Takes the file at the place `at`, from zero, from those that `holder` has, in the order
+/// that `crate::DocumentEditor::associate_file` and a reader have them. What of it nothing
+/// else has is deleted, its bytes above all: a save that appends to the file leaves them in
+/// the revisions before.
+#[pyfunction]
+#[pyo3(name = "remove_associated_file", signature = (this, holder, at))]
+fn document_editor_remove_associated_file(
+    py: Python<'_>,
+    this: &Bound<'_, crate::objects::PyEditor>,
+    holder: &Bound<'_, PyAny>,
+    at: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let mut this = this.try_borrow_mut()?;
+    let this = crossing::changed(&mut *this, "editor")?;
+    let holder = crossing::node(holder, "#1496;", "holder")?;
+    let holder: tinker_pdf::FileHolder = crossing::made(&holder, "holder", &cx)?;
+    let at = crossing::node(at, "z", "at")?;
+    let at: usize = crossing::made(&at, "at", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::DocumentEditor::remove_associated_file(this, &holder, at))
+            .map_err(|error| crossing::refused(py, error, "#1494;", &cx))?,
+        "#470;",
         &cx,
     )
 }
@@ -352,6 +439,18 @@ fn file_relationship_name(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<P
     let this = crossing::node(this, "#208;", "file_relationship")?;
     let this: tinker_pdf::FileRelationship = crossing::made(&this, "file_relationship", &cx)?;
     crossing::give(py, tinker_pdf::FileRelationship::name(this), "y", &cx)
+}
+
+/// Whether they say anything, and nothing that cannot be written: an ink without a name or
+/// named twice in one list, solidities without a printing order, a number outside 0 to 1,
+/// or a curve of fewer than two values.
+#[pyfunction]
+#[pyo3(name = "is_writable", signature = (this))]
+fn mixing_hints_is_writable(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#1497;", "mixing_hints")?;
+    let this: tinker_pdf::MixingHints = crossing::made(&this, "mixing_hints", &cx)?;
+    crossing::give(py, tinker_pdf::MixingHints::is_writable(&this), "b", &cx)
 }
 
 /// `/Desc`.
@@ -447,6 +546,27 @@ fn new_associated_file_new(
     )
 }
 
+/// `/DestOutputProfileRef`: the profile is not in the document, and this is which it is.
+#[pyfunction]
+#[pyo3(name = "by_reference", signature = (this, profile))]
+fn new_output_intent_by_reference(
+    py: Python<'_>,
+    this: &Bound<'_, PyAny>,
+    profile: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#1267;", "new_output_intent")?;
+    let this: tinker_pdf::NewOutputIntent = crossing::made(&this, "new_output_intent", &cx)?;
+    let profile = crossing::node(profile, "#1499;", "profile")?;
+    let profile: tinker_pdf::ProfileReference = crossing::made(&profile, "profile", &cx)?;
+    crossing::give(
+        py,
+        tinker_pdf::NewOutputIntent::by_reference(this, profile),
+        "#1267;",
+        &cx,
+    )
+}
+
 /// `/OutputCondition`.
 #[pyfunction]
 #[pyo3(name = "condition", signature = (this, text))]
@@ -484,6 +604,27 @@ fn new_output_intent_info_value(
     crossing::give(
         py,
         tinker_pdf::NewOutputIntent::info(this, text),
+        "#1267;",
+        &cx,
+    )
+}
+
+/// `/MixingHints`.
+#[pyfunction]
+#[pyo3(name = "mixing", signature = (this, hints))]
+fn new_output_intent_mixing(
+    py: Python<'_>,
+    this: &Bound<'_, PyAny>,
+    hints: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#1267;", "new_output_intent")?;
+    let this: tinker_pdf::NewOutputIntent = crossing::made(&this, "new_output_intent", &cx)?;
+    let hints = crossing::node(hints, "#1497;", "hints")?;
+    let hints: tinker_pdf::MixingHints = crossing::made(&hints, "hints", &cx)?;
+    crossing::give(
+        py,
+        tinker_pdf::NewOutputIntent::mixing(this, hints),
         "#1267;",
         &cx,
     )
@@ -550,6 +691,30 @@ fn new_output_intent_registry(
     crossing::give(
         py,
         tinker_pdf::NewOutputIntent::registry(this, text),
+        "#1267;",
+        &cx,
+    )
+}
+
+/// Adds the file `data` to `/SpectralData`, for the ink `colorant`.
+#[pyfunction]
+#[pyo3(name = "spectrum", signature = (this, colorant, data))]
+fn new_output_intent_spectrum(
+    py: Python<'_>,
+    this: &Bound<'_, PyAny>,
+    colorant: &Bound<'_, PyAny>,
+    data: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#1267;", "new_output_intent")?;
+    let this: tinker_pdf::NewOutputIntent = crossing::made(&this, "new_output_intent", &cx)?;
+    let colorant = crossing::node(colorant, "t", "colorant")?;
+    let colorant: &str = crossing::made(&colorant, "colorant", &cx)?;
+    let data = crossing::node(data, "y", "data")?;
+    let data: Vec<u8> = crossing::made(&data, "data", &cx)?;
+    crossing::give(
+        py,
+        tinker_pdf::NewOutputIntent::spectrum(this, colorant, data),
         "#1267;",
         &cx,
     )
@@ -824,6 +989,22 @@ fn page_builder_output_intent(
     )
 }
 
+/// Whether it says anything, and nothing that cannot be written: an ink without a name, or
+/// an address that `uri_of` has no URI for.
+#[pyfunction]
+#[pyo3(name = "is_writable", signature = (this))]
+fn profile_reference_is_writable(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#1499;", "profile_reference")?;
+    let this: tinker_pdf::ProfileReference = crossing::made(&this, "profile_reference", &cx)?;
+    crossing::give(
+        py,
+        tinker_pdf::ProfileReference::is_writable(&this),
+        "b",
+        &cx,
+    )
+}
+
 /// Puts what the area has in the module.
 pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     static_method(
@@ -889,6 +1070,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     method(
         module,
         "DocumentBuilder",
+        "add_image_with_files",
+        wrap_pyfunction!(document_builder_add_image_with_files, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "DocumentBuilder",
         "associate_file",
         wrap_pyfunction!(document_builder_associate_file, module)?.into_any(),
     )?;
@@ -907,8 +1094,20 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     method(
         module,
         "Editor",
+        "associate_file",
+        wrap_pyfunction!(document_editor_associate_file, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "Editor",
         "declare_extension",
         wrap_pyfunction!(document_editor_declare_extension, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "Editor",
+        "remove_associated_file",
+        wrap_pyfunction!(document_editor_remove_associated_file, module)?.into_any(),
     )?;
     static_method(
         module,
@@ -927,6 +1126,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "FileRelationship",
         "name",
         wrap_pyfunction!(file_relationship_name, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "MixingHints",
+        "is_writable",
+        wrap_pyfunction!(mixing_hints_is_writable, module)?.into_any(),
     )?;
     method(
         module,
@@ -955,6 +1160,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     method(
         module,
         "NewOutputIntent",
+        "by_reference",
+        wrap_pyfunction!(new_output_intent_by_reference, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "NewOutputIntent",
         "condition",
         wrap_pyfunction!(new_output_intent_condition, module)?.into_any(),
     )?;
@@ -963,6 +1174,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "NewOutputIntent",
         "info_value",
         wrap_pyfunction!(new_output_intent_info_value, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "NewOutputIntent",
+        "mixing",
+        wrap_pyfunction!(new_output_intent_mixing, module)?.into_any(),
     )?;
     static_method(
         module,
@@ -981,6 +1198,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "NewOutputIntent",
         "registry",
         wrap_pyfunction!(new_output_intent_registry, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "NewOutputIntent",
+        "spectrum",
+        wrap_pyfunction!(new_output_intent_spectrum, module)?.into_any(),
     )?;
     method(
         module,
@@ -1047,6 +1270,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "PageBuilder",
         "output_intent",
         wrap_pyfunction!(page_builder_output_intent, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "ProfileReference",
+        "is_writable",
+        wrap_pyfunction!(profile_reference_is_writable, module)?.into_any(),
     )?;
     add(
         module,

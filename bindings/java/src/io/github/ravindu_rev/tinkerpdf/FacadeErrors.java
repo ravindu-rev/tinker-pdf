@@ -125,6 +125,8 @@ final class FacadeErrors {
             case 1460 -> ClearSignatureError.read(r);
             case 1477 -> ActionError.read(r);
             case 1483 -> JsonFormError.read(r);
+            case 1489 -> XmpError.read(r);
+            case 1494 -> AssociateError.read(r);
             default -> null;
         };
     }

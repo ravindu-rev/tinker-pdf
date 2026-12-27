@@ -157,9 +157,20 @@ public sealed partial record NewAssociatedFile(string Filename, string MimeType,
 /// <param name="RegistryName"><c>/RegistryName</c>: the registry the identifier is in.</param>
 /// <param name="Info"><c>/Info</c>.</param>
 /// <param name="DestinationProfile"><c>/DestOutputProfile</c>: an ICC profile's bytes and the kind of device it characterises, which gives the stream's <c>/N</c> — declared, not read out of the bytes, for the reason <c>ArchivalProfile::destination_space</c> gives.</param>
-public sealed partial record NewOutputIntent(byte[] Subtype, string OutputConditionIdentifier, string? OutputCondition, string? RegistryName, string? Info, (byte[], DeviceSpace)? DestinationProfile) : IValue
+/// <param name="ProfileReference"><c>/DestOutputProfileRef</c>: a profile that the document does not hold.</param>
+/// <param name="MixingHints"><c>/MixingHints</c>: how the inks are laid over one another.</param>
+/// <param name="SpectralData"><c>/SpectralData</c>: what light each of some inks sends back.</param>
+public sealed partial record NewOutputIntent(byte[] Subtype, string OutputConditionIdentifier, string? OutputCondition, string? RegistryName, string? Info, (byte[], DeviceSpace)? DestinationProfile, ProfileReference? ProfileReference, MixingHints? MixingHints, IReadOnlyList<NewSpectralData> SpectralData) : IValue
 {
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+
+    /// <summary><c>/DestOutputProfileRef</c>: the profile is not in the document, and this is which it is.</summary>
+    public NewOutputIntent ByReference(ProfileReference profile)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_new_output_intent_by_reference(call.Value(w => Codec.Write(w, this)), call.Value(w => Codec.Write(w, profile)), out var answer));
+        return Crossing.Take(answer, Codec.ReadNewOutputIntent);
+    }
 
     /// <summary><c>/OutputCondition</c>.</summary>
     public NewOutputIntent Condition(string text)
@@ -174,6 +185,14 @@ public sealed partial record NewOutputIntent(byte[] Subtype, string OutputCondit
     {
         using var call = new Crossing();
         Native.Check(Native.tpdf_new_output_intent_info(call.Value(w => Codec.Write(w, this)), Native.Text(text, nameof(text)), out var answer));
+        return Crossing.Take(answer, Codec.ReadNewOutputIntent);
+    }
+
+    /// <summary><c>/MixingHints</c>.</summary>
+    public NewOutputIntent Mixing(MixingHints hints)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_new_output_intent_mixing(call.Value(w => Codec.Write(w, this)), call.Value(w => Codec.Write(w, hints)), out var answer));
         return Crossing.Take(answer, Codec.ReadNewOutputIntent);
     }
 
@@ -199,6 +218,14 @@ public sealed partial record NewOutputIntent(byte[] Subtype, string OutputCondit
         Native.Check(Native.tpdf_new_output_intent_registry(call.Value(w => Codec.Write(w, this)), Native.Text(text, nameof(text)), out var answer));
         return Crossing.Take(answer, Codec.ReadNewOutputIntent);
     }
+
+    /// <summary>Adds the file <c>data</c> to <c>/SpectralData</c>, for the ink <c>colorant</c>.</summary>
+    public NewOutputIntent Spectrum(string colorant, byte[] data)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_new_output_intent_spectrum(call.Value(w => Codec.Write(w, this)), Native.Text(colorant, nameof(colorant)), Native.Pinned(data), (nuint)data.Length, out var answer));
+        return Crossing.Take(answer, Codec.ReadNewOutputIntent);
+    }
 }
 
 /// <summary>One output intent dictionary (ISO 32000-1 14.11.5 Table 365).</summary>
@@ -209,8 +236,173 @@ public sealed partial record NewOutputIntent(byte[] Subtype, string OutputCondit
 /// <param name="Info"><c>/Info</c>.</param>
 /// <param name="DestinationProfile"><c>/DestOutputProfile</c>, the ICC profile stream, by reference — read its bytes through <c>Document::cos</c>. A profile written directly rather than as Table 365's indirect stream names nothing and is <c>None</c>.</param>
 /// <param name="Components">That stream's <c>/N</c>: how many components its colour space has.</param>
-/// <param name="Incomplete">Whether a string or name this entry carries was left unread because the listing had spent <c>MAX_OUTPUT_INTENT_BYTES</c>. The fields it would have filled read <c>None</c>; the profile and its <c>/N</c> are read regardless, because neither is a copy.</param>
-public sealed partial record OutputIntent(string? Subtype, string? OutputConditionIdentifier, string? OutputCondition, string? RegistryName, string? Info, ObjRef? DestinationProfile, uint? Components, bool Incomplete) : IValue
+/// <param name="Incomplete">Whether something this entry says was left unread because the listing had spent <c>MAX_OUTPUT_INTENT_BYTES</c>. The fields it would have filled read <c>None</c>, or are short of it; the profile and its <c>/N</c> are read regardless, because neither is a copy.</param>
+/// <param name="ProfileReference"><c>/DestOutputProfileRef</c> (PDF 2.0): a profile that is not in the document, by what tells it from others.</param>
+/// <param name="MixingHints"><c>/MixingHints</c> (PDF 2.0): how the inks are laid over one another. The curve of a <c>tinker_pdf_cos::DotGain</c> has the function's own samples where it is a table of them along a tint, and otherwise what it gives for each tint of eight bits; one of no values is of a function that cannot be read. Nothing here that draws or proofs a page goes by them.</param>
+/// <param name="SpectralData"><c>/SpectralData</c> (PDF 2.0): what light each of some inks sends back.</param>
+public sealed partial record OutputIntent(string? Subtype, string? OutputConditionIdentifier, string? OutputCondition, string? RegistryName, string? Info, ObjRef? DestinationProfile, uint? Components, bool Incomplete, ProfileReference? ProfileReference, MixingHints? MixingHints, IReadOnlyList<SpectralData> SpectralData) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>
+/// Why a file was not associated with something (<c>DocumentEditor::associate_file</c>), or was not
+/// taken from it (<c>DocumentEditor::remove_associated_file</c>). Nothing is changed then.
+/// </summary>
+public abstract partial record AssociateError : IValue
+{
+    private AssociateError() { }
+
+    /// <summary>
+    /// The document declares this version. Associated files came with 2.0, and before it with
+    /// PDF/A-3, which a document says that it is in its metadata.
+    /// </summary>
+    /// <param name="Value">The document declares this version. Associated files came with 2.0, and before it with PDF/A-3, which a document says that it is in its metadata.</param>
+    public sealed record Version((byte, byte) Value) : AssociateError;
+
+    /// <summary>
+    /// The document has no such page, no structure tree, or no such object; or the object is none
+    /// that has files.
+    /// </summary>
+    /// <param name="Value">The document has no such page, no structure tree, or no such object; or the object is none that has files.</param>
+    public sealed record NoSuchHolder(FileHolder Value) : AssociateError;
+
+    /// <summary><c>NewAssociatedFile::is_writable</c> refuses the file.</summary>
+    public sealed record Unwritable() : AssociateError;
+
+    /// <summary>The holder would have more files than are read of one.</summary>
+    public sealed record TooMany() : AssociateError;
+
+    /// <summary>The holder has no file at this place.</summary>
+    /// <param name="Value">The holder has no file at this place.</param>
+    public sealed record NoSuchFile(ulong Value) : AssociateError;
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>How much the dots of an ink grow as it spreads in the paper (<c>MixingHints::dot_gains</c>).</summary>
+/// <param name="Colorant">The ink.</param>
+/// <param name="Curve">What is printed of as many tints as there are values, evenly apart from none of the ink to all of it, each from 0 to 1; and what is between two tints is between their values.</param>
+public sealed partial record DotGain(string Colorant, IReadOnlyList<double> Curve) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>What a file is associated with (<c>DocumentEditor::associate_file</c>).</summary>
+public abstract partial record FileHolder : IValue
+{
+    private FileHolder() { }
+
+    /// <summary>The document as a whole: its catalog.</summary>
+    public sealed record Document() : FileHolder;
+
+    /// <summary>Its logical structure as a whole: the structure tree's root.</summary>
+    public sealed record Structure() : FileHolder;
+
+    /// <summary>The page at this place, from zero.</summary>
+    /// <param name="Value">The page at this place, from zero.</param>
+    public sealed record Page(uint Value) : FileHolder;
+
+    /// <summary>An annotation, a structure element, or a form or an image XObject.</summary>
+    /// <param name="Value">An annotation, a structure element, or a form or an image XObject.</param>
+    public sealed record Object(ObjRef Value) : FileHolder;
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>
+/// How inks are laid over one another where what is printed of them is reckoned (ISO 32000-1,
+/// Table 73): an output intent's <c>/MixingHints</c>.
+/// </summary>
+/// <param name="Solidities"><c>/Solidities</c>: how much of what is beneath an ink it hides.</param>
+/// <param name="PrintingOrder"><c>/PrintingOrder</c>: the inks as they are laid down, the first first. It is required where there are solidities.</param>
+/// <param name="DotGains"><c>/DotGain</c>: how much the dots of an ink grow in print.</param>
+public sealed partial record MixingHints(IReadOnlyList<Solidity> Solidities, IReadOnlyList<string> PrintingOrder, IReadOnlyList<DotGain> DotGains) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static MixingHints Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_mixing_hints_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadMixingHints);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+
+    /// <summary>
+    /// Whether they say anything, and nothing that cannot be written: an ink without a name or
+    /// named twice in one list, solidities without a printing order, a number outside 0 to 1,
+    /// or a curve of fewer than two values.
+    /// </summary>
+    public bool IsWritable()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_mixing_hints_is_writable(call.Value(w => Codec.Write(w, this)), out var answer));
+        return answer != 0;
+    }
+}
+
+/// <summary>
+/// What light an ink sends back, for an output intent's <c>/SpectralData</c>: a file that measures it,
+/// as the one who prints with it wants it.
+/// </summary>
+/// <param name="Colorant">The ink.</param>
+/// <param name="Data">The file.</param>
+public sealed partial record NewSpectralData(string Colorant, byte[] Data) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>
+/// A destination profile that the document does not hold, by what tells it from others: an
+/// output intent's <c>/DestOutputProfileRef</c> (ISO 32000-2, Table 402).
+/// </summary>
+/// <param name="Checksum"><c>/CheckSum</c>, its bytes.</param>
+/// <param name="Colorants"><c>/ColorantTable</c>: the inks of the profile's device.</param>
+/// <param name="IccVersion"><c>/ICCVersion</c>, its bytes.</param>
+/// <param name="ColourSpace"><c>/ProfileCS</c>: the profile's colour space, its bytes.</param>
+/// <param name="Name"><c>/ProfileName</c>.</param>
+/// <param name="Urls"><c>/URLs</c>: where the profile is to be had. What is no URI is written as the one it stands for (<c>uri_of</c>).</param>
+public sealed partial record ProfileReference(byte[]? Checksum, IReadOnlyList<string> Colorants, byte[]? IccVersion, byte[]? ColourSpace, string? Name, IReadOnlyList<string> Urls) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static ProfileReference Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_profile_reference_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadProfileReference);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+
+    /// <summary>
+    /// Whether it says anything, and nothing that cannot be written: an ink without a name, or
+    /// an address that <c>uri_of</c> has no URI for.
+    /// </summary>
+    public bool IsWritable()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_profile_reference_is_writable(call.Value(w => Codec.Write(w, this)), out var answer));
+        return answer != 0;
+    }
+}
+
+/// <summary>How much of what is beneath an ink it hides (<c>MixingHints::solidities</c>).</summary>
+/// <param name="Colorant">The ink.</param>
+/// <param name="SolidityValue">From 0, for one that hides nothing, to 1, for one that hides all.</param>
+public sealed partial record Solidity(string Colorant, double SolidityValue) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>What light an ink sends back (<c>OutputIntent::spectral_data</c>): a file that measures it.</summary>
+/// <param name="Colorant">The ink.</param>
+/// <param name="Stream">The file, a stream: read its bytes through <c>Document::cos</c>.</param>
+public sealed partial record SpectralData(string Colorant, ObjRef Stream) : IValue
 {
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
@@ -292,6 +484,19 @@ public sealed partial class DocumentBuilder
     }
 
     /// <summary>
+    /// <c>DocumentBuilder::add_image</c>, with <c>files</c> associated with the image:
+    /// its <c>/AF</c> (ISO 32000-2 14.13; the Arlington model lists the image
+    /// XObject among <c>/AF</c>'s holders), each written once, in order — the
+    /// numbers a chart was drawn from, say. No files is <c>add_image</c> exactly.
+    /// </summary>
+    public bool AddImageWithFiles(byte[] resource, ImageData image, IReadOnlyList<NewAssociatedFile> files)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_builder_add_image_with_files(call.Lend(Handle), Native.Pinned(resource), (nuint)resource.Length, call.Value(w => Codec.Write(w, image)), call.Value(w => w.List(files, Codec.Write)), out var answer));
+        return answer != 0;
+    }
+
+    /// <summary>
     /// Associates <c>file</c> with the document as a whole: the catalog's <c>/AF</c>
     /// (ISO 32000-2 14.13.1 as the approved errata quote it — *"an AF entry
     /// that shall be an array of file specification dictionaries … that
@@ -333,6 +538,18 @@ public sealed partial class DocumentBuilder
 public sealed partial class Editor
 {
     /// <summary>
+    /// Associates <c>file</c> with <c>holder</c> (ISO 32000-2 14.13): it is embedded, and is the last of
+    /// the holder's <c>/AF</c>. Returns its file specification, which
+    /// <c>crate::embedded::embedded_stream</c> finds the bytes by.
+    /// </summary>
+    public ObjRef AssociateFile(FileHolder holder, NewAssociatedFile file)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_editor_associate_file(call.Lend(Handle), call.Value(w => Codec.Write(w, holder)), call.Value(w => Codec.Write(w, file)), out var answer));
+        return Crossing.Take(answer, Codec.ReadObjRef);
+    }
+
+    /// <summary>
     /// Declares a developer extension in the catalog's <c>/Extensions</c> (7.12),
     /// as an edit like any other.
     /// </summary>
@@ -341,6 +558,19 @@ public sealed partial class Editor
         using var call = new Crossing();
         Native.Check(Native.tpdf_editor_declare_extension(call.Lend(Handle), call.Value(w => Codec.Write(w, extension)), out var answer));
         return answer != 0;
+    }
+
+    /// <summary>
+    /// Takes the file at the place <c>at</c>, from zero, from those that <c>holder</c> has, in the order
+    /// that <c>crate::DocumentEditor::associate_file</c> and a reader have them. What of it nothing
+    /// else has is deleted, its bytes above all: a save that appends to the file leaves them in
+    /// the revisions before.
+    /// </summary>
+    public Detached RemoveAssociatedFile(FileHolder holder, ulong at)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_editor_remove_associated_file(call.Lend(Handle), call.Value(w => Codec.Write(w, holder)), at, out var answer));
+        return (Detached)answer;
     }
 }
 
@@ -572,25 +802,28 @@ internal static partial class Codec
     }
 
     internal static NewOutputIntent ReadNewOutputIntent(BlockReader r)
-        => r.Done(r.Record(1267) - 6, new NewOutputIntent(r.Data(), r.Text(), r.Option(r => r.Text()), r.Option(r => r.Text()), r.Option(r => r.Text()), r.OptionValue(r => r.Parts(2, r => (r.Data(), (DeviceSpace)r.Arm(121))))));
+        => r.Done(r.Record(1267) - 9, new NewOutputIntent(r.Data(), r.Text(), r.Option(r => r.Text()), r.Option(r => r.Text()), r.Option(r => r.Text()), r.OptionValue(r => r.Parts(2, r => (r.Data(), (DeviceSpace)r.Arm(121)))), r.Option(Codec.ReadProfileReference), r.Option(Codec.ReadMixingHints), r.List(Codec.ReadNewSpectralData)));
 
     internal static void Write(BlockWriter w, NewOutputIntent v)
     {
-        w.Record(1267, 0, 6);
+        w.Record(1267, 0, 9);
         w.Data(v.Subtype);
         w.Text(v.OutputConditionIdentifier);
         w.Option(v.OutputCondition, (w, v) => w.Text(v));
         w.Option(v.RegistryName, (w, v) => w.Text(v));
         w.Option(v.Info, (w, v) => w.Text(v));
         w.OptionValue(v.DestinationProfile, (w, v) => { w.Parts(2); w.Data(v.Item1); w.Arm(121, (int)v.Item2); });
+        w.Option(v.ProfileReference, Codec.Write);
+        w.Option(v.MixingHints, Codec.Write);
+        w.List(v.SpectralData, Codec.Write);
     }
 
     internal static OutputIntent ReadOutputIntent(BlockReader r)
-        => r.Done(r.Record(1271) - 8, new OutputIntent(r.Option(r => r.Text()), r.Option(r => r.Text()), r.Option(r => r.Text()), r.Option(r => r.Text()), r.Option(r => r.Text()), r.Option(Codec.ReadObjRef), r.OptionValue(r => checked((uint)r.Uint())), r.Bool()));
+        => r.Done(r.Record(1271) - 11, new OutputIntent(r.Option(r => r.Text()), r.Option(r => r.Text()), r.Option(r => r.Text()), r.Option(r => r.Text()), r.Option(r => r.Text()), r.Option(Codec.ReadObjRef), r.OptionValue(r => checked((uint)r.Uint())), r.Bool(), r.Option(Codec.ReadProfileReference), r.Option(Codec.ReadMixingHints), r.List(Codec.ReadSpectralData)));
 
     internal static void Write(BlockWriter w, OutputIntent v)
     {
-        w.Record(1271, 0, 8);
+        w.Record(1271, 0, 11);
         w.Option(v.Subtype, (w, v) => w.Text(v));
         w.Option(v.OutputConditionIdentifier, (w, v) => w.Text(v));
         w.Option(v.OutputCondition, (w, v) => w.Text(v));
@@ -599,11 +832,158 @@ internal static partial class Codec
         w.Option(v.DestinationProfile, Codec.Write);
         w.OptionValue(v.Components, (w, v) => w.Uint(v));
         w.Bool(v.Incomplete);
+        w.Option(v.ProfileReference, Codec.Write);
+        w.Option(v.MixingHints, Codec.Write);
+        w.List(v.SpectralData, Codec.Write);
+    }
+
+    internal static AssociateError ReadAssociateError(BlockReader r)
+    {
+        var (arm, fields) = r.Arms(1494);
+        return arm switch
+        {
+            0 => r.Done<AssociateError>(fields - 1, new AssociateError.Version(r.Parts(2, r => (checked((byte)r.Uint()), checked((byte)r.Uint()))))),
+            1 => r.Done<AssociateError>(fields - 1, new AssociateError.NoSuchHolder(Codec.ReadFileHolder(r))),
+            2 => r.Done<AssociateError>(fields - 0, new AssociateError.Unwritable()),
+            3 => r.Done<AssociateError>(fields - 0, new AssociateError.TooMany()),
+            4 => r.Done<AssociateError>(fields - 1, new AssociateError.NoSuchFile(r.Uint())),
+            _ => throw r.Unknown("AssociateError", arm),
+        };
+    }
+
+    internal static void Write(BlockWriter w, AssociateError v)
+    {
+        switch (v)
+        {
+            case AssociateError.Version arm:
+                w.Record(1494, 0, 1);
+                w.Parts(2); w.Uint(arm.Value.Item1); w.Uint(arm.Value.Item2);
+                break;
+            case AssociateError.NoSuchHolder arm:
+                w.Record(1494, 1, 1);
+                Codec.Write(w, arm.Value);
+                break;
+            case AssociateError.Unwritable arm:
+                w.Record(1494, 2, 0);
+                break;
+            case AssociateError.TooMany arm:
+                w.Record(1494, 3, 0);
+                break;
+            case AssociateError.NoSuchFile arm:
+                w.Record(1494, 4, 1);
+                w.Uint(arm.Value);
+                break;
+        }
+    }
+
+    internal static DotGain ReadDotGain(BlockReader r)
+        => r.Done(r.Record(1495) - 2, new DotGain(r.Text(), r.List(r => r.Real())));
+
+    internal static void Write(BlockWriter w, DotGain v)
+    {
+        w.Record(1495, 0, 2);
+        w.Text(v.Colorant);
+        w.List(v.Curve, (w, v) => w.Real(v));
+    }
+
+    internal static FileHolder ReadFileHolder(BlockReader r)
+    {
+        var (arm, fields) = r.Arms(1496);
+        return arm switch
+        {
+            0 => r.Done<FileHolder>(fields - 0, new FileHolder.Document()),
+            1 => r.Done<FileHolder>(fields - 0, new FileHolder.Structure()),
+            2 => r.Done<FileHolder>(fields - 1, new FileHolder.Page(checked((uint)r.Uint()))),
+            3 => r.Done<FileHolder>(fields - 1, new FileHolder.Object(Codec.ReadObjRef(r))),
+            _ => throw r.Unknown("FileHolder", arm),
+        };
+    }
+
+    internal static void Write(BlockWriter w, FileHolder v)
+    {
+        switch (v)
+        {
+            case FileHolder.Document arm:
+                w.Record(1496, 0, 0);
+                break;
+            case FileHolder.Structure arm:
+                w.Record(1496, 1, 0);
+                break;
+            case FileHolder.Page arm:
+                w.Record(1496, 2, 1);
+                w.Uint(arm.Value);
+                break;
+            case FileHolder.Object arm:
+                w.Record(1496, 3, 1);
+                Codec.Write(w, arm.Value);
+                break;
+        }
+    }
+
+    internal static MixingHints ReadMixingHints(BlockReader r)
+        => r.Done(r.Record(1497) - 3, new MixingHints(r.List(Codec.ReadSolidity), r.List(r => r.Text()), r.List(Codec.ReadDotGain)));
+
+    internal static void Write(BlockWriter w, MixingHints v)
+    {
+        w.Record(1497, 0, 3);
+        w.List(v.Solidities, Codec.Write);
+        w.List(v.PrintingOrder, (w, v) => w.Text(v));
+        w.List(v.DotGains, Codec.Write);
+    }
+
+    internal static NewSpectralData ReadNewSpectralData(BlockReader r)
+        => r.Done(r.Record(1498) - 2, new NewSpectralData(r.Text(), r.Data()));
+
+    internal static void Write(BlockWriter w, NewSpectralData v)
+    {
+        w.Record(1498, 0, 2);
+        w.Text(v.Colorant);
+        w.Data(v.Data);
+    }
+
+    internal static ProfileReference ReadProfileReference(BlockReader r)
+        => r.Done(r.Record(1499) - 6, new ProfileReference(r.Option(r => r.Data()), r.List(r => r.Text()), r.Option(r => r.Data()), r.Option(r => r.Data()), r.Option(r => r.Text()), r.List(r => r.Text())));
+
+    internal static void Write(BlockWriter w, ProfileReference v)
+    {
+        w.Record(1499, 0, 6);
+        w.Option(v.Checksum, (w, v) => w.Data(v));
+        w.List(v.Colorants, (w, v) => w.Text(v));
+        w.Option(v.IccVersion, (w, v) => w.Data(v));
+        w.Option(v.ColourSpace, (w, v) => w.Data(v));
+        w.Option(v.Name, (w, v) => w.Text(v));
+        w.List(v.Urls, (w, v) => w.Text(v));
+    }
+
+    internal static Solidity ReadSolidity(BlockReader r)
+        => r.Done(r.Record(1500) - 2, new Solidity(r.Text(), r.Real()));
+
+    internal static void Write(BlockWriter w, Solidity v)
+    {
+        w.Record(1500, 0, 2);
+        w.Text(v.Colorant);
+        w.Real(v.SolidityValue);
+    }
+
+    internal static SpectralData ReadSpectralData(BlockReader r)
+        => r.Done(r.Record(1501) - 2, new SpectralData(r.Text(), Codec.ReadObjRef(r)));
+
+    internal static void Write(BlockWriter w, SpectralData v)
+    {
+        w.Record(1501, 0, 2);
+        w.Text(v.Colorant);
+        Codec.Write(w, v.Stream);
     }
 }
 
 internal static partial class Native
 {
+    [DllImport(Library)]
+    internal static extern int tpdf_mixing_hints_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_profile_reference_default(out IntPtr @out);
+
     [DllImport(Library)]
     internal static extern int tpdf_developer_extension_namespace_inclusion(out IntPtr @out);
 
@@ -635,6 +1015,9 @@ internal static partial class Native
     internal static extern int tpdf_builder_add_form_with_files(IntPtr builder, byte[]? resource, nuint resourceLen, IntPtr form, IntPtr files, out int @out);
 
     [DllImport(Library)]
+    internal static extern int tpdf_builder_add_image_with_files(IntPtr builder, byte[]? resource, nuint resourceLen, IntPtr image, IntPtr files, out int @out);
+
+    [DllImport(Library)]
     internal static extern int tpdf_builder_associate_file(IntPtr builder, IntPtr file, out int @out);
 
     [DllImport(Library)]
@@ -644,7 +1027,13 @@ internal static partial class Native
     internal static extern int tpdf_builder_declare_extension(IntPtr builder, IntPtr extension, out int @out);
 
     [DllImport(Library)]
+    internal static extern int tpdf_editor_associate_file(IntPtr editor, IntPtr holder, IntPtr file, out IntPtr @out);
+
+    [DllImport(Library)]
     internal static extern int tpdf_editor_declare_extension(IntPtr editor, IntPtr extension, out int @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_editor_remove_associated_file(IntPtr editor, IntPtr holder, ulong at, out int @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_file_relationship_all(out IntPtr @out);
@@ -654,6 +1043,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_file_relationship_name(int fileRelationship, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_mixing_hints_is_writable(IntPtr mixingHints, out int @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_new_associated_file_description(IntPtr newAssociatedFile, byte[]? text, out IntPtr @out);
@@ -668,10 +1060,16 @@ internal static partial class Native
     internal static extern int tpdf_new_associated_file_new(byte[]? filename, byte[]? mimeType, int relationship, byte[]? data, nuint dataLen, out IntPtr @out);
 
     [DllImport(Library)]
+    internal static extern int tpdf_new_output_intent_by_reference(IntPtr newOutputIntent, IntPtr profile, out IntPtr @out);
+
+    [DllImport(Library)]
     internal static extern int tpdf_new_output_intent_condition(IntPtr newOutputIntent, byte[]? text, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_new_output_intent_info(IntPtr newOutputIntent, byte[]? text, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_new_output_intent_mixing(IntPtr newOutputIntent, IntPtr hints, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_new_output_intent_new(byte[]? subtype, nuint subtypeLen, byte[]? identifier, out IntPtr @out);
@@ -681,6 +1079,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_new_output_intent_registry(IntPtr newOutputIntent, byte[]? text, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_new_output_intent_spectrum(IntPtr newOutputIntent, byte[]? colorant, byte[]? data, nuint dataLen, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_page_annotation_associated_files(IntPtr page, out IntPtr @out);
@@ -714,6 +1115,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_page_builder_output_intent(IntPtr pageBuilder, IntPtr intent, out int @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_profile_reference_is_writable(IntPtr profileReference, out int @out);
 
     [DllImport(Library)]
     internal static extern ulong tpdf_max_associated_file_bytes();

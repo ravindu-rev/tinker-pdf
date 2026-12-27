@@ -65,6 +65,11 @@ number Permissions raw from_raw
 number ScriptPolicy bits from_bits
 script documents
 
+area xmp
+step SU-12.27
+cross Document::xmp xmp::*
+script xmp
+
 area model
 step SU-12.29
 cross Document::shared_cos CosDocument CosDocument::auth_level CosDocument::authenticate CosDocument::bytes
@@ -264,7 +269,7 @@ script ocr-layer
 
 area reports
 step SU-12.42
-cross Document::archive ArchiveReport::* ArchiveWarning::* ComicInfo::* ComicInfoDefect::* Container::*
+cross Document::archive ArchiveReport::* ArchiveWarning::* ArchiveTotal::* ComicInfo::* ComicInfoDefect::* Container::*
 cross PageDefect::* PageOrigin::* Dialect::* XpsElementDefect::* XpsPageDefect::* epub::BookCost
 cross epub::BookLayout::* epub::BookOptionDefect epub::SpineDefect cbz::ZipWarning cbz::RarWarning
 cross cbz::SevenZipWarning cbz::TarWarning
@@ -755,7 +760,9 @@ cross Document::associated_files Document::output_intents Document::extensions D
 cross DocumentBuilder::declare_extension DocumentEditor::declare_extension FileRelationship::*
 cross MAX_ASSOCIATED_FILE_BYTES MAX_OUTPUT_INTENT_BYTES MarkedContentFileList MarkedContentFiles
 cross NewAssociatedFile::* NewOutputIntent::* OutputIntent Page::associated_files Page::output_intents
-cross PageBuilder::link
+cross PageBuilder::link DocumentEditor::associate_file DocumentEditor::remove_associated_file
+cross AssociateError::* FileHolder::* DocumentBuilder::add_image_with_files ProfileReference::* MixingHints::*
+cross Solidity DotGain NewSpectralData SpectralData
 leave FileRelationship SU-12.22
 script associated-files
 

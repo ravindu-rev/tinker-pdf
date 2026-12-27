@@ -101,6 +101,9 @@ impl Take for tinker_pdf::NewOutputIntent {
                 Take::take(self.registry_name, cx),
                 Take::take(self.info, cx),
                 Take::take(self.destination_profile, cx),
+                Take::take(self.profile_reference, cx),
+                Take::take(self.mixing_hints, cx),
+                Take::take(self.spectral_data, cx),
             ],
         }
     }
@@ -109,7 +112,7 @@ impl Take for tinker_pdf::NewOutputIntent {
 impl<'a> Make<'a> for tinker_pdf::NewOutputIntent {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 1267, "a NewOutputIntent")?;
-        over(fields, 6)?;
+        over(fields, 9)?;
         let a0: Vec<u8> = field(fields, 0, "subtype", cx, None)?;
         let a1: &str = field(fields, 1, "output_condition_identifier", cx, None)?;
         let mut own = tinker_pdf::NewOutputIntent::new(&a0, a1);
@@ -123,6 +126,15 @@ impl<'a> Make<'a> for tinker_pdf::NewOutputIntent {
             cx,
             &mut own.destination_profile,
         )?;
+        set(
+            fields,
+            6,
+            "profile_reference",
+            cx,
+            &mut own.profile_reference,
+        )?;
+        set(fields, 7, "mixing_hints", cx, &mut own.mixing_hints)?;
+        set(fields, 8, "spectral_data", cx, &mut own.spectral_data)?;
         Ok(own)
     }
 }
@@ -141,7 +153,241 @@ impl Take for tinker_pdf::OutputIntent {
                 Take::take(self.destination_profile, cx),
                 Take::take(self.components, cx),
                 Take::take(self.incomplete, cx),
+                Take::take(self.profile_reference, cx),
+                Take::take(self.mixing_hints, cx),
+                Take::take(self.spectral_data, cx),
             ],
         }
+    }
+}
+
+impl Take for tinker_pdf::AssociateError {
+    fn take(self, cx: &Cx) -> Node {
+        let (arm, fields) = match self {
+            tinker_pdf::AssociateError::Version(a0) => (0, vec![Take::take(a0, cx)]),
+            tinker_pdf::AssociateError::NoSuchHolder(a0) => (1, vec![Take::take(a0, cx)]),
+            tinker_pdf::AssociateError::Unwritable => (2, vec![]),
+            tinker_pdf::AssociateError::TooMany => (3, vec![]),
+            tinker_pdf::AssociateError::NoSuchFile(a0) => (4, vec![Take::take(a0, cx)]),
+            _ => return Node::Nothing,
+        };
+        Node::Record {
+            of: 1494,
+            arm,
+            fields,
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::AssociateError {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (arm, fields) = record(node, 1494, "a AssociateError")?;
+        Ok(match arm {
+            0 => {
+                over(fields, 1)?;
+                tinker_pdf::AssociateError::Version(field(fields, 0, "value", cx, None)?)
+            }
+            1 => {
+                over(fields, 1)?;
+                tinker_pdf::AssociateError::NoSuchHolder(field(fields, 0, "value", cx, None)?)
+            }
+            2 => {
+                over(fields, 0)?;
+                tinker_pdf::AssociateError::Unwritable
+            }
+            3 => {
+                over(fields, 0)?;
+                tinker_pdf::AssociateError::TooMany
+            }
+            4 => {
+                over(fields, 1)?;
+                tinker_pdf::AssociateError::NoSuchFile(field(fields, 0, "value", cx, None)?)
+            }
+            other => return Err(no_arm(other, "a AssociateError")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::DotGain {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1495,
+            arm: 0,
+            fields: vec![Take::take(self.colorant, cx), Take::take(self.curve, cx)],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::DotGain {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1495, "a DotGain")?;
+        over(fields, 2)?;
+        Ok(tinker_pdf::DotGain {
+            colorant: field(fields, 0, "colorant", cx, None)?,
+            curve: field(fields, 1, "curve", cx, None)?,
+        })
+    }
+}
+
+impl Take for tinker_pdf::FileHolder {
+    fn take(self, cx: &Cx) -> Node {
+        let (arm, fields) = match self {
+            tinker_pdf::FileHolder::Document => (0, vec![]),
+            tinker_pdf::FileHolder::Structure => (1, vec![]),
+            tinker_pdf::FileHolder::Page(a0) => (2, vec![Take::take(a0, cx)]),
+            tinker_pdf::FileHolder::Object(a0) => (3, vec![Take::take(a0, cx)]),
+            _ => return Node::Nothing,
+        };
+        Node::Record {
+            of: 1496,
+            arm,
+            fields,
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::FileHolder {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (arm, fields) = record(node, 1496, "a FileHolder")?;
+        Ok(match arm {
+            0 => {
+                over(fields, 0)?;
+                tinker_pdf::FileHolder::Document
+            }
+            1 => {
+                over(fields, 0)?;
+                tinker_pdf::FileHolder::Structure
+            }
+            2 => {
+                over(fields, 1)?;
+                tinker_pdf::FileHolder::Page(field(fields, 0, "value", cx, None)?)
+            }
+            3 => {
+                over(fields, 1)?;
+                tinker_pdf::FileHolder::Object(field(fields, 0, "value", cx, None)?)
+            }
+            other => return Err(no_arm(other, "a FileHolder")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::MixingHints {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1497,
+            arm: 0,
+            fields: vec![
+                Take::take(self.solidities, cx),
+                Take::take(self.printing_order, cx),
+                Take::take(self.dot_gains, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::MixingHints {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1497, "a MixingHints")?;
+        over(fields, 3)?;
+        let mut own = <tinker_pdf::MixingHints>::default();
+        set(fields, 0, "solidities", cx, &mut own.solidities)?;
+        set(fields, 1, "printing_order", cx, &mut own.printing_order)?;
+        set(fields, 2, "dot_gains", cx, &mut own.dot_gains)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::NewSpectralData {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1498,
+            arm: 0,
+            fields: vec![Take::take(self.colorant, cx), Take::take(self.data, cx)],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::NewSpectralData {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1498, "a NewSpectralData")?;
+        over(fields, 2)?;
+        Ok(tinker_pdf::NewSpectralData {
+            colorant: field(fields, 0, "colorant", cx, None)?,
+            data: field(fields, 1, "data", cx, None)?,
+        })
+    }
+}
+
+impl Take for tinker_pdf::ProfileReference {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1499,
+            arm: 0,
+            fields: vec![
+                Take::take(self.checksum, cx),
+                Take::take(self.colorants, cx),
+                Take::take(self.icc_version, cx),
+                Take::take(self.colour_space, cx),
+                Take::take(self.name, cx),
+                Take::take(self.urls, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ProfileReference {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1499, "a ProfileReference")?;
+        over(fields, 6)?;
+        let mut own = <tinker_pdf::ProfileReference>::default();
+        set(fields, 0, "checksum", cx, &mut own.checksum)?;
+        set(fields, 1, "colorants", cx, &mut own.colorants)?;
+        set(fields, 2, "icc_version", cx, &mut own.icc_version)?;
+        set(fields, 3, "colour_space", cx, &mut own.colour_space)?;
+        set(fields, 4, "name", cx, &mut own.name)?;
+        set(fields, 5, "urls", cx, &mut own.urls)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::Solidity {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1500,
+            arm: 0,
+            fields: vec![Take::take(self.colorant, cx), Take::take(self.solidity, cx)],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::Solidity {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1500, "a Solidity")?;
+        over(fields, 2)?;
+        Ok(tinker_pdf::Solidity {
+            colorant: field(fields, 0, "colorant", cx, None)?,
+            solidity: field(fields, 1, "solidity", cx, None)?,
+        })
+    }
+}
+
+impl Take for tinker_pdf::SpectralData {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1501,
+            arm: 0,
+            fields: vec![Take::take(self.colorant, cx), Take::take(self.stream, cx)],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::SpectralData {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1501, "a SpectralData")?;
+        over(fields, 2)?;
+        Ok(tinker_pdf::SpectralData {
+            colorant: field(fields, 0, "colorant", cx, None)?,
+            stream: field(fields, 1, "stream", cx, None)?,
+        })
     }
 }

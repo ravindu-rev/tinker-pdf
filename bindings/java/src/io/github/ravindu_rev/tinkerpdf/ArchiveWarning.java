@@ -592,6 +592,22 @@ public sealed interface ArchiveWarning extends Value {
         }
     }
 
+    /**
+     * The pages of a container that is read by ranges
+     * (<code>crate::Document::open_streaming</code>) are not in one document, for they pass a total
+     * together that one may not: this one, for which the same bytes are refused as
+     * <code>ArchiveRefusal::TooLarge</code> where they are opened whole.
+     *
+     * @param value The pages of a container that is read by ranges (<code>crate::Document::open_streaming</code>) are not in one document, for they pass a total together that one may not: this one, for which the same bytes are refused as <code>ArchiveRefusal::TooLarge</code> where they are opened whole.
+     */
+    record PagesApart(ArchiveTotal value) implements ArchiveWarning {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(338, 37, 1);
+            w.arm(1484, value);
+        }
+    }
+
     /** Reads one, which a call that answers with it does. */
     static ArchiveWarning read(BlockReader r) {
         int arm = r.record(338);
@@ -633,6 +649,7 @@ public sealed interface ArchiveWarning extends Value {
             case 34 -> r.done(r.more(2), new ElementNamesUnmapped(r.text(), r.unsigned()));
             case 35 -> r.done(r.more(1), new FramesLeftOut(r.unsigned()));
             case 36 -> r.done(r.more(1), new EncryptedResource(r.text()));
+            case 37 -> r.done(r.more(1), new PagesApart(r.arm(1484, ArchiveTotal.values())));
             default -> throw BlockReader.unknown("ArchiveWarning", arm);
         };
     }

@@ -59,7 +59,7 @@ func (v *ArchiveReport) write(w *blockWriter) {
 
 // ArchiveWarning: What synthesising a document from an archive tolerated (ruling 10).
 //
-// It is one of ArchiveWarningZip, ArchiveWarningTar, ArchiveWarningSevenZip, ArchiveWarningRar, ArchiveWarningPlaceholderPage, ArchiveWarningDegradedImage, ArchiveWarningComicInfo, ArchiveWarningXpsPage, ArchiveWarningXpsElement, ArchiveWarningOcf, ArchiveWarningPackage, ArchiveWarningUnwritableTextRun, ArchiveWarningSpinePage, ArchiveWarningUnimplementedFeature, ArchiveWarningUnusableOption, ArchiveWarningFontsAttachedAfterPagination, ArchiveWarningMarkup, ArchiveWarningSvg, ArchiveWarningSvgImageUnresolved, ArchiveWarningImageNotDrawn, ArchiveWarningBackgroundImageNotDrawn, ArchiveWarningStylesheetUnresolved, ArchiveWarningStylesheetRefused, ArchiveWarningHostResourceRefused, ArchiveWarningTranslation, ArchiveWarningUnimplementedProperty, ArchiveWarningLayout, ArchiveWarningUnrepresentedCharacters, ArchiveWarningUncoveredCharacters, ArchiveWarningFontFace, ArchiveWarningFixedLayoutWithoutViewport, ArchiveWarningFixedLayoutContentClipped, ArchiveWarningOutlineUnwritable, ArchiveWarningLanguageTagIgnored, ArchiveWarningElementNamesUnmapped, ArchiveWarningFramesLeftOut, ArchiveWarningEncryptedResource.
+// It is one of ArchiveWarningZip, ArchiveWarningTar, ArchiveWarningSevenZip, ArchiveWarningRar, ArchiveWarningPlaceholderPage, ArchiveWarningDegradedImage, ArchiveWarningComicInfo, ArchiveWarningXpsPage, ArchiveWarningXpsElement, ArchiveWarningOcf, ArchiveWarningPackage, ArchiveWarningUnwritableTextRun, ArchiveWarningSpinePage, ArchiveWarningUnimplementedFeature, ArchiveWarningUnusableOption, ArchiveWarningFontsAttachedAfterPagination, ArchiveWarningMarkup, ArchiveWarningSvg, ArchiveWarningSvgImageUnresolved, ArchiveWarningImageNotDrawn, ArchiveWarningBackgroundImageNotDrawn, ArchiveWarningStylesheetUnresolved, ArchiveWarningStylesheetRefused, ArchiveWarningHostResourceRefused, ArchiveWarningTranslation, ArchiveWarningUnimplementedProperty, ArchiveWarningLayout, ArchiveWarningUnrepresentedCharacters, ArchiveWarningUncoveredCharacters, ArchiveWarningFontFace, ArchiveWarningFixedLayoutWithoutViewport, ArchiveWarningFixedLayoutContentClipped, ArchiveWarningOutlineUnwritable, ArchiveWarningLanguageTagIgnored, ArchiveWarningElementNamesUnmapped, ArchiveWarningFramesLeftOut, ArchiveWarningEncryptedResource, ArchiveWarningPagesApart.
 type ArchiveWarning interface {
 	Value
 	isArchiveWarning()
@@ -690,6 +690,25 @@ func (v ArchiveWarningEncryptedResource) write(w *blockWriter) {
 	w.text(v.Item)
 }
 
+// ArchiveWarningPagesApart: The pages of a container that is read by ranges
+// (`crate::Document::open_streaming`) are not in one document, for they pass a total
+// together that one may not: this one, for which the same bytes are refused as
+// `ArchiveRefusal::TooLarge` where they are opened whole.
+type ArchiveWarningPagesApart struct {
+	// Value: The pages of a container that is read by ranges
+	// (`crate::Document::open_streaming`) are not in one document, for they pass a total
+	// together that one may not: this one, for which the same bytes are refused as
+	// `ArchiveRefusal::TooLarge` where they are opened whole.
+	Value ArchiveTotal
+}
+
+func (ArchiveWarningPagesApart) isArchiveWarning() {}
+
+func (v ArchiveWarningPagesApart) write(w *blockWriter) {
+	w.record(338, 37, 1)
+	w.arm(1484, int(v.Value))
+}
+
 func readArchiveWarning(r *blockReader) ArchiveWarning {
 	arm, fields := r.arms(338)
 	switch arm {
@@ -839,6 +858,10 @@ func readArchiveWarning(r *blockReader) ArchiveWarning {
 		return v
 	case 36:
 		v := ArchiveWarningEncryptedResource{Item: r.text()}
+		r.skip(fields - 1)
+		return v
+	case 37:
+		v := ArchiveWarningPagesApart{Value: readArm[ArchiveTotal](r, 1484)}
 		r.skip(fields - 1)
 		return v
 	}
@@ -3696,6 +3719,27 @@ const (
 	TranslationDefectPartsNotFound TranslationDefect = 13
 	// TranslationDefectPartsLeftOut: Parts of a mail past `crate::MAX_MAIL_PARTS`, left out.
 	TranslationDefectPartsLeftOut TranslationDefect = 14
+)
+
+// ArchiveTotal: A total that the pages of a container come to together, and that one document of them may
+// not pass (`ArchiveWarning::PagesApart`).
+type ArchiveTotal int
+
+// The arms of ArchiveTotal.
+const (
+	// ArchiveTotalPages: How many pages there are (`MAX_CBZ_PAGES`).
+	ArchiveTotalPages ArchiveTotal = 0
+	// ArchiveTotalBytes: How many bytes the document has (`MAX_SYNTHESISED_PDF`).
+	ArchiveTotalBytes ArchiveTotal = 1
+	// ArchiveTotalElements: How many elements the markup of a fixed document's pages has
+	// (`crate::xps::MAX_XPS_ELEMENTS`).
+	ArchiveTotalElements ArchiveTotal = 2
+	// ArchiveTotalSegments: How many segments the paths on them have (`crate::xps::MAX_XPS_SEGMENTS`).
+	ArchiveTotalSegments ArchiveTotal = 3
+	// ArchiveTotalGlyphs: How many glyphs they show (`crate::xps::MAX_XPS_GLYPHS`).
+	ArchiveTotalGlyphs ArchiveTotal = 4
+	// ArchiveTotalParts: How many parts of the package one of them names (`crate::xps::MAX_XPS_PARTS`).
+	ArchiveTotalParts ArchiveTotal = 5
 )
 
 // BookCost: What a **reflowable** book spent against the ten caps its reading path

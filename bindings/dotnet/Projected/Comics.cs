@@ -870,6 +870,18 @@ public sealed partial class ZipArchive : IDisposable
     /// <summary>Releases it. A second call does nothing.</summary>
     public void Dispose() => Handle.Dispose();
 
+    /// <summary>
+    /// Spends on an entry what a read of it spends of the archive's total
+    /// (<c>Limits::max_inflated_total</c>), by what the directory says of it, and reads nothing.
+    /// For a caller who reads one entry of many as it is read when those before it have been;
+    /// <c>accepts</c> is the methods beyond stored and deflated that it has a decoder for.
+    /// </summary>
+    public void Charge(ulong index, IReadOnlyList<ushort> accepts)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_zip_archive_charge(call.Lend(Handle), index, call.Value(w => w.List(accepts, (w, v) => w.Uint(v)))));
+    }
+
     /// <summary>The entries, in the archive's own order.</summary>
     public IReadOnlyList<ZipEntry> Entries()
     {
@@ -911,6 +923,19 @@ public sealed partial class ZipArchive : IDisposable
         using var call = new Crossing();
         Native.Check(Native.tpdf_zip_archive_open(Native.Pinned(bytes), (nuint)bytes.Length, call.Value(w => Codec.Write(w, limits)), out var answer));
         return global::TinkerPdf.ZipArchive.Own(answer);
+    }
+
+    /// <summary>
+    /// What the data of an entry begins with: <c>most</c> bytes of it, or all there are of a
+    /// shorter one. For a caller who tells by that what an entry is, and who reads of an
+    /// archive that comes by ranges (<c>Archive::open_ranges</c>) the front of each entry and no
+    /// more.
+    /// </summary>
+    public byte[]? Peek(ulong index, ulong most)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_zip_archive_peek(call.Lend(Handle), index, most, out var answer));
+        return answer == IntPtr.Zero ? null : Buffers.Take(answer);
     }
 
     /// <summary>Reads one entry, checked.</summary>
@@ -1979,6 +2004,9 @@ internal static partial class Native
     internal static extern int tpdf_tar_entry_is_directory(IntPtr tarEntry, out int @out);
 
     [DllImport(Library)]
+    internal static extern int tpdf_zip_archive_charge(IntPtr zipArchive, ulong index, IntPtr accepts);
+
+    [DllImport(Library)]
     internal static extern int tpdf_zip_archive_entries(IntPtr zipArchive, out IntPtr @out);
 
     [DllImport(Library)]
@@ -1992,6 +2020,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_zip_archive_open(byte[]? bytes, nuint bytesLen, IntPtr limits, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_zip_archive_peek(IntPtr zipArchive, ulong index, ulong most, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_zip_archive_read(IntPtr zipArchive, ulong index, out IntPtr @out);

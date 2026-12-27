@@ -1141,6 +1141,34 @@ pub unsafe extern "C" fn tpdf_tar_entry_is_directory(
     })
 }
 
+/// `cbz::ZipArchive::charge`.
+///
+/// Spends on an entry what a read of it spends of the archive's total
+/// (`Limits::max_inflated_total`), by what the directory says of it, and reads nothing.
+/// For a caller who reads one entry of many as it is read when those before it have been;
+/// `accepts` is the methods beyond stored and deflated that it has a decoder for.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_zip_archive_charge(
+    zip_archive: *mut TpdfZipArchive,
+    index: u64,
+    accepts: *const TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        let zip_archive = crossing::changed(zip_archive, "zip_archive")?;
+        let index = Node::Uint(index);
+        let index: usize = crossing::made(&index, "index", cx)?;
+        let accepts: Vec<u16> =
+            crossing::made(crossing::given(accepts, "accepts")?, "accepts", cx)?;
+        tinker_pdf::cbz::ZipArchive::charge(zip_archive, index, &accepts)
+            .map_err(|error| crossing::refused(error, cx))?;
+        Ok(())
+    })
+}
+
 /// `cbz::ZipArchive::entries`.
 ///
 /// The entries, in the archive's own order.
@@ -1256,6 +1284,40 @@ pub unsafe extern "C" fn tpdf_zip_archive_open(
                 tinker_pdf::cbz::ZipArchive::open(bytes, &limits)
                     .map_err(|error| crossing::refused(error, cx))?,
             ),
+        );
+        Ok(())
+    })
+}
+
+/// `cbz::ZipArchive::peek`.
+///
+/// What the data of an entry begins with: `most` bytes of it, or all there are of a
+/// shorter one. For a caller who tells by that what an entry is, and who reads of an
+/// archive that comes by ranges (`Archive::open_ranges`) the front of each entry and no
+/// more.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_zip_archive_peek(
+    zip_archive: *const TpdfZipArchive,
+    index: u64,
+    most: u64,
+    out: *mut *mut TpdfBuffer,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let zip_archive = crossing::held(zip_archive, "zip_archive")?;
+        let index = Node::Uint(index);
+        let index: usize = crossing::made(&index, "index", cx)?;
+        let most = Node::Uint(most);
+        let most: usize = crossing::made(&most, "most", cx)?;
+        crossing::hand_bytes(
+            out,
+            tinker_pdf::cbz::ZipArchive::peek(zip_archive, index, most)
+                .map_err(|error| crossing::refused(error, cx))?
+                .map(|own| own.to_vec()),
         );
         Ok(())
     })

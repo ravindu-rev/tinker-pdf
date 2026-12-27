@@ -141,6 +141,7 @@ impl Take for tinker_pdf::ArchiveWarning {
             tinker_pdf::ArchiveWarning::EncryptedResource { item: a0 } => {
                 (36, vec![Take::take(a0, cx)])
             }
+            tinker_pdf::ArchiveWarning::PagesApart(a0) => (37, vec![Take::take(a0, cx)]),
             _ => return Node::Nothing,
         };
         Node::Record {
@@ -380,6 +381,10 @@ impl<'a> Make<'a> for tinker_pdf::ArchiveWarning {
                 tinker_pdf::ArchiveWarning::EncryptedResource {
                     item: field(fields, 0, "item", cx, None)?,
                 }
+            }
+            37 => {
+                over(fields, 1)?;
+                tinker_pdf::ArchiveWarning::PagesApart(field(fields, 0, "value", cx, None)?)
             }
             other => return Err(no_arm(other, "a ArchiveWarning")),
         })
@@ -1981,6 +1986,35 @@ impl<'a> Make<'a> for tinker_pdf::standalone::TranslationDefect {
             13 => tinker_pdf::standalone::TranslationDefect::PartsNotFound,
             14 => tinker_pdf::standalone::TranslationDefect::PartsLeftOut,
             other => return Err(no_arm(other, "a TranslationDefect")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::ArchiveTotal {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::ArchiveTotal::Pages => 0,
+            tinker_pdf::ArchiveTotal::Bytes => 1,
+            tinker_pdf::ArchiveTotal::Elements => 2,
+            tinker_pdf::ArchiveTotal::Segments => 3,
+            tinker_pdf::ArchiveTotal::Glyphs => 4,
+            tinker_pdf::ArchiveTotal::Parts => 5,
+            _ => return Node::Nothing,
+        };
+        Node::Arm { of: 1484, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ArchiveTotal {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1484, "a ArchiveTotal")? {
+            0 => tinker_pdf::ArchiveTotal::Pages,
+            1 => tinker_pdf::ArchiveTotal::Bytes,
+            2 => tinker_pdf::ArchiveTotal::Elements,
+            3 => tinker_pdf::ArchiveTotal::Segments,
+            4 => tinker_pdf::ArchiveTotal::Glyphs,
+            5 => tinker_pdf::ArchiveTotal::Parts,
+            other => return Err(no_arm(other, "a ArchiveTotal")),
         })
     }
 }

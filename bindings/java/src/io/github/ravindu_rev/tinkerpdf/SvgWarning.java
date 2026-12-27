@@ -98,8 +98,8 @@ public sealed interface SvgWarning extends Value {
      * A soft mask (11.6.5) written as one picture of its values at
      * <code>SvgOptions::raster_scale</code> rather than as vectors: one whose <code>/TR</code> is
      * no straight line, whose group has a blend mode or a knockout that its
-     * values depend on, or whose content is more than a reader of the file
-     * would expand for everything it masks.
+     * values depend on, or whose content is more than is kept of a page or than a
+     * reader of the file would expand for everything it masks.
      *
      * @param group The mask's transparency group, the <code>/SMask</code> dictionary's <code>/G</code>, by reference; <code>None</code> for one reached without one. The group rather than the <code>ExtGState</code> that installed it, because a device is handed the state a <code>gs</code> made and never the <code>gs</code>.
      */

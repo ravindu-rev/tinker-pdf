@@ -12,6 +12,7 @@ var projected = []struct {
 	{"first-values", firstValuesScript},
 	{"warning-kinds", warningKindsScript},
 	{"documents", documentsScript},
+	{"xmp", xmpScript},
 	{"object-model", objectModelScript},
 	{"object-edits", objectEditsScript},
 	{"sources", sourcesScript},
@@ -937,6 +938,132 @@ func documentsScript(out *shown) {
 			out.line(got(ShowValue(v)))
 		}
 	}
+}
+
+func xmpScript(out *shown) {
+	packet_ := got(XmpPacketRead([]byte("\x3c\x72\x64\x66\x3a\x52\x44\x46\x20\x78\x6d\x6c\x6e\x73\x3a\x72\x64\x66\x3d\x22\x68\x74\x74\x70\x3a\x2f\x2f\x77\x77\x77\x2e\x77\x33\x2e\x6f\x72\x67\x2f\x31\x39\x39\x39\x2f\x30\x32\x2f\x32\x32\x2d\x72\x64\x66\x2d\x73\x79\x6e\x74\x61\x78\x2d\x6e\x73\x23\x22\x3e\x3c\x72\x64\x66\x3a\x44\x65\x73\x63\x72\x69\x70\x74\x69\x6f\x6e\x20\x72\x64\x66\x3a\x61\x62\x6f\x75\x74\x3d\x22\x22\x20\x78\x6d\x6c\x6e\x73\x3a\x64\x63\x3d\x22\x68\x74\x74\x70\x3a\x2f\x2f\x70\x75\x72\x6c\x2e\x6f\x72\x67\x2f\x64\x63\x2f\x65\x6c\x65\x6d\x65\x6e\x74\x73\x2f\x31\x2e\x31\x2f\x22\x3e\x3c\x64\x63\x3a\x66\x6f\x72\x6d\x61\x74\x3e\x61\x70\x70\x6c\x69\x63\x61\x74\x69\x6f\x6e\x2f\x70\x64\x66\x3c\x2f\x64\x63\x3a\x66\x6f\x72\x6d\x61\x74\x3e\x3c\x64\x63\x3a\x74\x69\x74\x6c\x65\x3e\x3c\x72\x64\x66\x3a\x41\x6c\x74\x3e\x3c\x72\x64\x66\x3a\x6c\x69\x20\x78\x6d\x6c\x3a\x6c\x61\x6e\x67\x3d\x22\x78\x2d\x64\x65\x66\x61\x75\x6c\x74\x22\x3e\x54\x69\x64\x65\x73\x3c\x2f\x72\x64\x66\x3a\x6c\x69\x3e\x3c\x72\x64\x66\x3a\x6c\x69\x20\x78\x6d\x6c\x3a\x6c\x61\x6e\x67\x3d\x22\x66\x72\x22\x3e\x4d\x61\x72\xc3\xa9\x65\x73\x3c\x2f\x72\x64\x66\x3a\x6c\x69\x3e\x3c\x2f\x72\x64\x66\x3a\x41\x6c\x74\x3e\x3c\x2f\x64\x63\x3a\x74\x69\x74\x6c\x65\x3e\x3c\x2f\x72\x64\x66\x3a\x44\x65\x73\x63\x72\x69\x70\x74\x69\x6f\x6e\x3e\x3c\x2f\x72\x64\x66\x3a\x52\x44\x46\x3e")))
+	_ = packet_
+	defer packet_.Close()
+	dc_ := "http://purl.org/dc/elements/1.1/"
+	_ = dc_
+	{
+		v := got(packet_.Properties())
+		out.line(showList(v, func(v XmpEntry) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(packet_.About())
+		out.line(showText(v))
+	}
+	{
+		v := got(packet_.IsEdited())
+		out.line(showBool(v))
+	}
+	title_ := (*got(packet_.Property(dc_, "title")))
+	_ = title_
+	{
+		v := got(title_.InLanguage("fr-CA"))
+		out.line(showOption(v, func(v XmpValue) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(title_.Items())
+		out.line(showList(v, func(v XmpValue) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(title_.AsText())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	done(packet_.Set(got(XmpNameNew(dc_, "source")), got(XmpValueText("The harbour's log"))))
+	done(packet_.Set(got(XmpNameNew(dc_, "creator")), got(XmpValueArray(XmpArrayKindSeq, []XmpValue{got(XmpValueText("A. Pilot"))}))))
+	out.fails(func() error { return packet_.Set(got(XmpNameNew("", "source")), got(XmpValueText("nowhere"))) }, func(v any) string { return got(ShowValue(v.(XmpError))) })
+	{
+		v := got(packet_.Remove(dc_, "format"))
+		out.line(showBool(v))
+	}
+	{
+		v := got(packet_.Remove(dc_, "format"))
+		out.line(showBool(v))
+	}
+	done(packet_.SetAbout("urn:tides"))
+	{
+		v := got(packet_.IsEdited())
+		out.line(showBool(v))
+	}
+	{
+		v := got(packet_.ToBytes())
+		out.line(showBytes(v))
+	}
+	{
+		v := got(got(XmpPacketRead([]byte("\x3c\x72\x64\x66\x3a\x52\x44\x46\x3e"))).Defects())
+		out.line(showList(v, func(v XmpDefect) string { return got(ShowValue(v)) }))
+	}
+	profile_ := ArchivalProfile{Part: ArchivalPartTwo, Level: ptr(ArchivalLevelB), DestinationProfile: SrgbProfile(), DestinationSpace: DeviceSpace(1), OutputCondition: "sRGB", Language: nil}
+	_ = profile_
+	archival_ := got(BuilderArchival(profile_))
+	_ = archival_
+	defer archival_.Close()
+	givenPush(archival_, givenBegin(archival_, float64(100.0), float64(100.0)))
+	kept_ := givenOpen(got(archival_.FinishArchival()))
+	_ = kept_
+	defer kept_.Close()
+	said_ := got(kept_.Xmp())
+	_ = said_
+	defer said_.Close()
+	{
+		v := got(said_.Properties())
+		out.line(showList(v, func(v XmpEntry) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(said_.ToBytes())
+		out.line(showBytes(v))
+	}
+	{
+		v := got(givenOpen(file("testdata/simple-text.pdf")).Xmp())
+		out.line(showNilable(v, v == nil, func(v *XmpPacket) string { return showObject(1492) }))
+	}
+	for _, one_ := range []XmpEntry{XmpEntry{Name: XmpName{Namespace: "t2\u00e9", Prefix: "t3\u00e9", Local: "t4\u00e9"}, Value: XmpValue{Form: XmpFormText{Value: "t7\u00e9"}, Language: ptr("t9\u00e9"), Qualifiers: []XmpEntry{XmpEntry{Name: XmpName{Namespace: "t13\u00e9", Prefix: "t14\u00e9", Local: "t15\u00e9"}, Value: XmpValue{Form: XmpFormText{Value: "t18\u00e9"}, Language: nil, Qualifiers: []XmpEntry{}}}, XmpEntry{Name: XmpName{Namespace: "t23\u00e9", Prefix: "t24\u00e9", Local: "t25\u00e9"}, Value: XmpValue{Form: XmpFormText{Value: "t28\u00e9"}, Language: nil, Qualifiers: []XmpEntry{}}}}}}, XmpEntry{Name: XmpName{Namespace: "t32\u00e9", Prefix: "t33\u00e9", Local: "t34\u00e9"}, Value: XmpValue{Form: XmpFormUri{Value: "t37\u00e9"}, Language: nil, Qualifiers: []XmpEntry{XmpEntry{Name: XmpName{Namespace: "t42\u00e9", Prefix: "t43\u00e9", Local: "t44\u00e9"}, Value: XmpValue{Form: XmpFormText{Value: "t47\u00e9"}, Language: nil, Qualifiers: []XmpEntry{}}}, XmpEntry{Name: XmpName{Namespace: "t52\u00e9", Prefix: "t53\u00e9", Local: "t54\u00e9"}, Value: XmpValue{Form: XmpFormText{Value: "t57\u00e9"}, Language: nil, Qualifiers: []XmpEntry{}}}}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(XmpEntryNew(XmpName{Namespace: "t61\u00e9", Prefix: "t62\u00e9", Local: "t63\u00e9"}, XmpValue{Form: XmpFormUri{Value: "t66\u00e9"}, Language: nil, Qualifiers: []XmpEntry{XmpEntry{Name: XmpName{Namespace: "t71\u00e9", Prefix: "t72\u00e9", Local: "t73\u00e9"}, Value: XmpValue{Form: XmpFormText{Value: "t76\u00e9"}, Language: nil, Qualifiers: []XmpEntry{}}}, XmpEntry{Name: XmpName{Namespace: "t81\u00e9", Prefix: "t82\u00e9", Local: "t83\u00e9"}, Value: XmpValue{Form: XmpFormText{Value: "t86\u00e9"}, Language: nil, Qualifiers: []XmpEntry{}}}}}))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []XmpValue{XmpValue{Form: XmpFormText{Value: "t2\u00e9"}, Language: ptr("t4\u00e9"), Qualifiers: []XmpEntry{XmpEntry{Name: XmpName{Namespace: "t8\u00e9", Prefix: "t9\u00e9", Local: "t10\u00e9"}, Value: XmpValue{Form: XmpFormText{Value: "t13\u00e9"}, Language: nil, Qualifiers: []XmpEntry{}}}, XmpEntry{Name: XmpName{Namespace: "t18\u00e9", Prefix: "t19\u00e9", Local: "t20\u00e9"}, Value: XmpValue{Form: XmpFormText{Value: "t23\u00e9"}, Language: nil, Qualifiers: []XmpEntry{}}}}}, XmpValue{Form: XmpFormUri{Value: "t27\u00e9"}, Language: nil, Qualifiers: []XmpEntry{XmpEntry{Name: XmpName{Namespace: "t32\u00e9", Prefix: "t33\u00e9", Local: "t34\u00e9"}, Value: XmpValue{Form: XmpFormText{Value: "t37\u00e9"}, Language: nil, Qualifiers: []XmpEntry{}}}, XmpEntry{Name: XmpName{Namespace: "t42\u00e9", Prefix: "t43\u00e9", Local: "t44\u00e9"}, Value: XmpValue{Form: XmpFormText{Value: "t47\u00e9"}, Language: nil, Qualifiers: []XmpEntry{}}}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Field("t50\u00e9", "t51\u00e9"))
+			out.line(showOption(v, func(v XmpValue) string { return got(ShowValue(v)) }))
+		}
+		{
+			v := got(one_.Fields())
+			out.line(showList(v, func(v XmpEntry) string { return got(ShowValue(v)) }))
+		}
+		{
+			v := got(one_.Qualifier("t59\u00e9", "t60\u00e9"))
+			out.line(showOption(v, func(v XmpValue) string { return got(ShowValue(v)) }))
+		}
+	}
+	{
+		v := got(XmpValueLanguages([][2]string{[2]string{"t54\u00e9", "t55\u00e9"}, [2]string{"t57\u00e9", "t58\u00e9"}}))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(XmpValueStructure([]XmpEntry{XmpEntry{Name: XmpName{Namespace: "t64\u00e9", Prefix: "t65\u00e9", Local: "t66\u00e9"}, Value: XmpValue{Form: XmpFormText{Value: "t69\u00e9"}, Language: nil, Qualifiers: []XmpEntry{}}}, XmpEntry{Name: XmpName{Namespace: "t74\u00e9", Prefix: "t75\u00e9", Local: "t76\u00e9"}, Value: XmpValue{Form: XmpFormText{Value: "t79\u00e9"}, Language: nil, Qualifiers: []XmpEntry{}}}}))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(XmpValueUri("t82\u00e9"))
+		out.line(got(ShowValue(v)))
+	}
+	_ = got(XmpPacketNew())
+	out.line(showObject(1492))
 }
 
 func objectModelScript(out *shown) {
@@ -5731,6 +5858,7 @@ func comicArchivesScript(out *shown) {
 		v := got(sevenz_.Warnings())
 		out.line(showList(v, func(v SevenZipWarning) string { return got(ShowValue(v)) }))
 	}
+	out.tries(func() (string, error) { return "none", stored_.Charge(uint64(1), []uint16{uint16(3), uint16(4)}) }, func(v any) string { return got(ShowValue(v.(ZipEntryError))) })
 	{
 		v := got(stored_.Inflated())
 		out.line(showUint(v))
@@ -5740,9 +5868,17 @@ func comicArchivesScript(out *shown) {
 		out.line(got(ShowValue(v)))
 	}
 	{
-		v := got(stored_.LocalExtra(uint64(1)))
+		v := got(stored_.LocalExtra(uint64(5)))
 		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
 	}
+	out.tries(func() (string, error) {
+		v, err := stored_.Peek(uint64(6), uint64(7))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }), nil
+	}, func(v any) string { return got(ShowValue(v.(ZipEntryError))) })
 	{
 		v := got(stored_.Warnings())
 		out.line(showList(v, func(v ZipWarning) string { return got(ShowValue(v)) }))
@@ -13253,6 +13389,10 @@ func associatedFilesScript(out *shown) {
 		v := got(builder_.AddFormWithFiles([]byte("\x46\x6d"), FormXObject{Bbox: []float64{float64(0.0), float64(0.0), float64(20.0), float64(20.0)}, Matrix: nil, Group: nil, Content: []byte("\x30\x20\x30\x20\x32\x30\x20\x32\x30\x20\x72\x65\x20\x66")}, []NewAssociatedFile{data_}))
 		out.line(showBool(v))
 	}
+	{
+		v := got(builder_.AddImageWithFiles([]byte("\x49\x6d"), ImageDataRgb8{Width: uint32(1), Height: uint32(1), Data: []byte("\x61\x62\x63")}, []NewAssociatedFile{data_}))
+		out.line(showBool(v))
+	}
 	ours_ := got(got(got(DeveloperExtensionNew("ADBE", [2]uint8{uint8(1), uint8(7)}, int64(3))).WithUrl("https://example.com/")).WithRevision(":2022"))
 	_ = ours_
 	{
@@ -13312,6 +13452,30 @@ func associatedFilesScript(out *shown) {
 		v := got(page_.OutputIntent(intent_))
 		out.line(showBool(v))
 	}
+	elsewhere_ := with(got(DefaultProfileReference()), func(v *ProfileReference) {
+		v.Colorants = []string{"Cyan"}
+		v.Name = ptr("Paper")
+		v.Urls = []string{"https://example.com/paper.icc"}
+	})
+	_ = elsewhere_
+	{
+		v := got(elsewhere_.IsWritable())
+		out.line(showBool(v))
+	}
+	hints_ := MixingHints{Solidities: []Solidity{Solidity{Colorant: "Cyan", Solidity: float64(0.25)}}, PrintingOrder: []string{"Cyan"}, DotGains: []DotGain{DotGain{Colorant: "Cyan", Curve: []float64{float64(0.0), float64(0.75), float64(1.0)}}}}
+	_ = hints_
+	{
+		v := got(hints_.IsWritable())
+		out.line(showBool(v))
+	}
+	{
+		v := got(got(DefaultMixingHints()).IsWritable())
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.OutputIntent(got(got(got(got(NewOutputIntentNew([]byte("\x47\x54\x53\x5f\x50\x44\x46\x58"), "Paper")).ByReference(elsewhere_)).Mixing(hints_)).Spectrum("Cyan", []byte("\x43\x47\x41\x54\x53\x2e\x31\x37")))))
+		out.line(showBool(v))
+	}
 	givenPush(builder_, page_)
 	made_ := givenOpen(givenFinish(builder_))
 	_ = made_
@@ -13368,6 +13532,42 @@ func associatedFilesScript(out *shown) {
 		v := got(givenOpen(givenSaved(editor_)).Extensions())
 		out.line(showList(v, func(v DeveloperExtension) string { return got(ShowValue(v)) }))
 	}
+	given_ := givenEdit(made_)
+	_ = given_
+	defer given_.Close()
+	{
+		v := got(given_.AssociateFile(FileHolderDocument{}, note_))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(given_.AssociateFile(FileHolderPage{Value: uint32(0)}, data_))
+		out.line(got(ShowValue(v)))
+	}
+	out.fails(func() error { _, err := given_.AssociateFile(FileHolderPage{Value: uint32(7)}, data_); return err }, func(v any) string { return got(ShowValue(v.(AssociateError))) })
+	out.fails(func() error {
+		_, err := given_.AssociateFile(FileHolderObject{Value: ObjRef{Num: uint32(9999), Gen: uint16(0)}}, data_)
+		return err
+	}, func(v any) string { return got(ShowValue(v.(AssociateError))) })
+	{
+		v := got(given_.RemoveAssociatedFile(FileHolderDocument{}, uint64(0)))
+		out.line(showArm(470, int(v)))
+	}
+	out.fails(func() error { _, err := given_.RemoveAssociatedFile(FileHolderStructure{}, uint64(9)); return err }, func(v any) string { return got(ShowValue(v.(AssociateError))) })
+	later_ := givenOpen(givenSaved(given_))
+	_ = later_
+	defer later_.Close()
+	{
+		v := got(later_.AssociatedFiles())
+		out.line(showList(v, func(v AssociatedFile) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(got(later_.Page(uint32(0))).AssociatedFiles())
+		out.line(showList(v, func(v AssociatedFile) string { return got(ShowValue(v)) }))
+	}
+	out.fails(func() error {
+		_, err := givenEdit(givenOpen(file("testdata/simple-text.pdf"))).AssociateFile(FileHolderDocument{}, note_)
+		return err
+	}, func(v any) string { return got(ShowValue(v.(AssociateError))) })
 	for _, one_ := range []FileRelationship{FileRelationshipSource, FileRelationshipData, FileRelationshipAlternative, FileRelationshipSupplement, FileRelationshipEncryptedPayload, FileRelationshipFormData, FileRelationshipSchema, FileRelationshipUnspecified} {
 		_ = one_
 		{
@@ -13386,6 +13586,13 @@ func associatedFilesScript(out *shown) {
 	{
 		v := got(FileRelationshipFromName([]byte("\x01\x00\xff")))
 		out.line(showOption(v, func(v FileRelationship) string { return showArm(208, int(v)) }))
+	}
+	for _, one_ := range []FileHolder{FileHolderDocument{}, FileHolderStructure{}, FileHolderPage{Value: uint32(1)}, FileHolderObject{Value: ObjRef{Num: uint32(3), Gen: uint16(4)}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
 	}
 	{
 		v := MaxAssociatedFileBytes()

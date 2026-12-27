@@ -10,6 +10,7 @@ final class Projected {
         each.accept("first-values", Projected::firstValuesScript);
         each.accept("warning-kinds", Projected::warningKindsScript);
         each.accept("documents", Projected::documentsScript);
+        each.accept("xmp", Projected::xmpScript);
         each.accept("object-model", Projected::objectModelScript);
         each.accept("object-edits", Projected::objectEditsScript);
         each.accept("sources", Projected::sourcesScript);
@@ -383,6 +384,50 @@ final class Projected {
         for (TreeWriteError one_ : java.util.List.of(new TreeWriteError.DuplicateName(new byte[] {1, 0, -1}), new TreeWriteError.DuplicateNumber(-2L), new TreeWriteError.TooManyEntries(3L), new TreeWriteError.ReadShort())) {
             shown.line(one_.show());
         }
+    }
+
+    private static void xmpScript(Shown shown) {
+        XmpPacket packet_ = XmpPacket.read_(new byte[] {60, 114, 100, 102, 58, 82, 68, 70, 32, 120, 109, 108, 110, 115, 58, 114, 100, 102, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 119, 51, 46, 111, 114, 103, 47, 49, 57, 57, 57, 47, 48, 50, 47, 50, 50, 45, 114, 100, 102, 45, 115, 121, 110, 116, 97, 120, 45, 110, 115, 35, 34, 62, 60, 114, 100, 102, 58, 68, 101, 115, 99, 114, 105, 112, 116, 105, 111, 110, 32, 114, 100, 102, 58, 97, 98, 111, 117, 116, 61, 34, 34, 32, 120, 109, 108, 110, 115, 58, 100, 99, 61, 34, 104, 116, 116, 112, 58, 47, 47, 112, 117, 114, 108, 46, 111, 114, 103, 47, 100, 99, 47, 101, 108, 101, 109, 101, 110, 116, 115, 47, 49, 46, 49, 47, 34, 62, 60, 100, 99, 58, 102, 111, 114, 109, 97, 116, 62, 97, 112, 112, 108, 105, 99, 97, 116, 105, 111, 110, 47, 112, 100, 102, 60, 47, 100, 99, 58, 102, 111, 114, 109, 97, 116, 62, 60, 100, 99, 58, 116, 105, 116, 108, 101, 62, 60, 114, 100, 102, 58, 65, 108, 116, 62, 60, 114, 100, 102, 58, 108, 105, 32, 120, 109, 108, 58, 108, 97, 110, 103, 61, 34, 120, 45, 100, 101, 102, 97, 117, 108, 116, 34, 62, 84, 105, 100, 101, 115, 60, 47, 114, 100, 102, 58, 108, 105, 62, 60, 114, 100, 102, 58, 108, 105, 32, 120, 109, 108, 58, 108, 97, 110, 103, 61, 34, 102, 114, 34, 62, 77, 97, 114, -61, -87, 101, 115, 60, 47, 114, 100, 102, 58, 108, 105, 62, 60, 47, 114, 100, 102, 58, 65, 108, 116, 62, 60, 47, 100, 99, 58, 116, 105, 116, 108, 101, 62, 60, 47, 114, 100, 102, 58, 68, 101, 115, 99, 114, 105, 112, 116, 105, 111, 110, 62, 60, 47, 114, 100, 102, 58, 82, 68, 70, 62});
+        String dc_ = "http://purl.org/dc/elements/1.1/";
+        shown.line(Shown.list(packet_.properties(), v0 -> v0.show()));
+        shown.line(Shown.text(packet_.about()));
+        shown.line(Shown.bool(packet_.isEdited()));
+        XmpValue title_ = packet_.property(dc_, "title");
+        shown.line(Shown.option(title_.inLanguage("fr-CA"), v0 -> v0.show()));
+        shown.line(Shown.list(title_.items(), v0 -> v0.show()));
+        shown.line(Shown.option(title_.asText(), v0 -> Shown.text(v0)));
+        packet_.set(XmpName.new_(dc_, "source"), XmpValue.text("The harbour's log"));
+        packet_.set(XmpName.new_(dc_, "creator"), XmpValue.array(XmpArrayKind.SEQ, java.util.List.of(XmpValue.text("A. Pilot"))));
+        shown.fails(() -> packet_.set(XmpName.new_("", "source"), XmpValue.text("nowhere")), e -> ((XmpError) e).show());
+        shown.line(Shown.bool(packet_.remove(dc_, "format")));
+        shown.line(Shown.bool(packet_.remove(dc_, "format")));
+        packet_.setAbout("urn:tides");
+        shown.line(Shown.bool(packet_.isEdited()));
+        shown.line(Shown.bytes(packet_.toBytes()));
+        shown.line(Shown.list(XmpPacket.read_(new byte[] {60, 114, 100, 102, 58, 82, 68, 70, 62}).defects(), v0 -> v0.show()));
+        ArchivalProfile profile_ = new ArchivalProfile(ArchivalPart.TWO, ArchivalLevel.B, Facade.SRGB_PROFILE, TinkerPdf.DeviceSpace.RGB, "sRGB", null);
+        Builder archival_ = Builder.archival(profile_);
+        Shown.givenPush(archival_, Shown.givenBegin(archival_, 100.0, 100.0));
+        Document kept_ = Shown.givenOpen(archival_.finishArchival());
+        XmpPacket said_ = kept_.xmp();
+        shown.line(Shown.list(said_.properties(), v0 -> v0.show()));
+        shown.line(Shown.bytes(said_.toBytes()));
+        shown.line(Shown.option(Shown.givenOpen(Shown.file("testdata/simple-text.pdf")).xmp(), v0 -> Shown.object(1492)));
+        for (XmpEntry one_ : java.util.List.of(new XmpEntry(new XmpName("t2\u00e9", "t3\u00e9", "t4\u00e9"), new XmpValue(new XmpForm.Text("t7\u00e9"), "t9\u00e9", java.util.List.of(new XmpEntry(new XmpName("t13\u00e9", "t14\u00e9", "t15\u00e9"), new XmpValue(new XmpForm.Text("t18\u00e9"), null, java.util.List.of())), new XmpEntry(new XmpName("t23\u00e9", "t24\u00e9", "t25\u00e9"), new XmpValue(new XmpForm.Text("t28\u00e9"), null, java.util.List.of()))))), new XmpEntry(new XmpName("t32\u00e9", "t33\u00e9", "t34\u00e9"), new XmpValue(new XmpForm.Uri("t37\u00e9"), null, java.util.List.of(new XmpEntry(new XmpName("t42\u00e9", "t43\u00e9", "t44\u00e9"), new XmpValue(new XmpForm.Text("t47\u00e9"), null, java.util.List.of())), new XmpEntry(new XmpName("t52\u00e9", "t53\u00e9", "t54\u00e9"), new XmpValue(new XmpForm.Text("t57\u00e9"), null, java.util.List.of()))))))) {
+            shown.line(one_.show());
+        }
+        shown.line(XmpEntry.new_(new XmpName("t61\u00e9", "t62\u00e9", "t63\u00e9"), new XmpValue(new XmpForm.Uri("t66\u00e9"), null, java.util.List.of(new XmpEntry(new XmpName("t71\u00e9", "t72\u00e9", "t73\u00e9"), new XmpValue(new XmpForm.Text("t76\u00e9"), null, java.util.List.of())), new XmpEntry(new XmpName("t81\u00e9", "t82\u00e9", "t83\u00e9"), new XmpValue(new XmpForm.Text("t86\u00e9"), null, java.util.List.of()))))).show());
+        for (XmpValue one_ : java.util.List.of(new XmpValue(new XmpForm.Text("t2\u00e9"), "t4\u00e9", java.util.List.of(new XmpEntry(new XmpName("t8\u00e9", "t9\u00e9", "t10\u00e9"), new XmpValue(new XmpForm.Text("t13\u00e9"), null, java.util.List.of())), new XmpEntry(new XmpName("t18\u00e9", "t19\u00e9", "t20\u00e9"), new XmpValue(new XmpForm.Text("t23\u00e9"), null, java.util.List.of())))), new XmpValue(new XmpForm.Uri("t27\u00e9"), null, java.util.List.of(new XmpEntry(new XmpName("t32\u00e9", "t33\u00e9", "t34\u00e9"), new XmpValue(new XmpForm.Text("t37\u00e9"), null, java.util.List.of())), new XmpEntry(new XmpName("t42\u00e9", "t43\u00e9", "t44\u00e9"), new XmpValue(new XmpForm.Text("t47\u00e9"), null, java.util.List.of())))))) {
+            shown.line(one_.show());
+            shown.line(Shown.option(one_.field("t50\u00e9", "t51\u00e9"), v0 -> v0.show()));
+            shown.line(Shown.list(one_.fields(), v0 -> v0.show()));
+            shown.line(Shown.option(one_.qualifier("t59\u00e9", "t60\u00e9"), v0 -> v0.show()));
+        }
+        shown.line(XmpValue.languages(java.util.List.of(new Tuple2<>("t54\u00e9", "t55\u00e9"), new Tuple2<>("t57\u00e9", "t58\u00e9"))).show());
+        shown.line(XmpValue.structure(java.util.List.of(new XmpEntry(new XmpName("t64\u00e9", "t65\u00e9", "t66\u00e9"), new XmpValue(new XmpForm.Text("t69\u00e9"), null, java.util.List.of())), new XmpEntry(new XmpName("t74\u00e9", "t75\u00e9", "t76\u00e9"), new XmpValue(new XmpForm.Text("t79\u00e9"), null, java.util.List.of())))).show());
+        shown.line(XmpValue.uri("t82\u00e9").show());
+        XmpPacket.new_();
+        shown.line(Shown.object(1492));
     }
 
     private static void objectModelScript(Shown shown) {
@@ -1910,9 +1955,11 @@ final class Projected {
         shown.line(Shown.bool(first_.isDirectory()));
         shown.line(Shown.list(rar_.warnings(), v0 -> v0.show()));
         shown.line(Shown.list(sevenz_.warnings(), v0 -> v0.show()));
+        shown.tries(() -> { stored_.charge(1L, java.util.List.of(3, 4)); return "none"; }, e -> ((ZipEntryError) e).show());
         shown.line(Shown.unsigned(stored_.inflated()));
         shown.line(stored_.limits().show());
-        shown.line(Shown.option(stored_.localExtra(1L), v0 -> Shown.bytes(v0)));
+        shown.line(Shown.option(stored_.localExtra(5L), v0 -> Shown.bytes(v0)));
+        shown.tries(() -> { var v = stored_.peek(6L, 7L); return Shown.option(v, v0 -> Shown.bytes(v0)); }, e -> ((ZipEntryError) e).show());
         shown.line(Shown.list(stored_.warnings(), v0 -> v0.show()));
         shown.line(Shown.list(tar_.warnings(), v0 -> v0.show()));
         for (ImageDefect one_ : java.util.List.of(new ImageDefect.Unresolved(), new ImageDefect.UnsupportedFormat(CbzImageFormat.PNG), new ImageDefect.Unknown(), new ImageDefect.Undecodable())) {
@@ -4452,6 +4499,7 @@ final class Projected {
         shown.line(Shown.bool(builder_.associateFile(note_)));
         shown.line(Shown.bool(builder_.associateFileWithStructure(data_)));
         shown.line(Shown.bool(builder_.addFormWithFiles(new byte[] {70, 109}, new FormXObject(java.util.List.of(0.0, 0.0, 20.0, 20.0), null, null, new byte[] {48, 32, 48, 32, 50, 48, 32, 50, 48, 32, 114, 101, 32, 102}), java.util.List.of(data_))));
+        shown.line(Shown.bool(builder_.addImageWithFiles(new byte[] {73, 109}, new ImageData.Rgb8(1L, 1L, new byte[] {97, 98, 99}), java.util.List.of(data_))));
         DeveloperExtension ours_ = DeveloperExtension.new_("ADBE", new Tuple2<>(1, 7), 3L).withUrl("https://example.com/").withRevision(":2022");
         shown.line(Shown.bool(builder_.declareExtension(ours_)));
         shown.line(Shown.bool(builder_.declareExtension(DeveloperExtension.namespaceInclusion())));
@@ -4470,6 +4518,12 @@ final class Projected {
         NewOutputIntent intent_ = NewOutputIntent.new_(new byte[] {71, 84, 83, 95, 80, 68, 70, 88}, "FOGRA39").condition("Coated").registry("http://www.color.org").info("ISO Coated").profile(Facade.SRGB_PROFILE, TinkerPdf.DeviceSpace.RGB);
         shown.line(intent_.show());
         shown.line(Shown.bool(page_.outputIntent(intent_)));
+        ProfileReference elsewhere_ = ProfileReference.defaults().withColorants(java.util.List.of("Cyan")).withName("Paper").withUrls(java.util.List.of("https://example.com/paper.icc"));
+        shown.line(Shown.bool(elsewhere_.isWritable()));
+        MixingHints hints_ = new MixingHints(java.util.List.of(new Solidity("Cyan", 0.25)), java.util.List.of("Cyan"), java.util.List.of(new DotGain("Cyan", java.util.List.of(0.0, 0.75, 1.0))));
+        shown.line(Shown.bool(hints_.isWritable()));
+        shown.line(Shown.bool(MixingHints.defaults().isWritable()));
+        shown.line(Shown.bool(page_.outputIntent(NewOutputIntent.new_(new byte[] {71, 84, 83, 95, 80, 68, 70, 88}, "Paper").byReference(elsewhere_).mixing(hints_).spectrum("Cyan", new byte[] {67, 71, 65, 84, 83, 46, 49, 55}))));
         Shown.givenPush(builder_, page_);
         Document made_ = Shown.givenOpen(Shown.givenFinish(builder_));
         shown.line(Shown.list(made_.associatedFiles(), v0 -> v0.show()));
@@ -4485,12 +4539,26 @@ final class Projected {
         Editor editor_ = Shown.givenEdit(made_);
         shown.line(Shown.bool(editor_.declareExtension(DeveloperExtension.new_("ISO_", new Tuple2<>(2, 0), 24064L))));
         shown.line(Shown.list(Shown.givenOpen(Shown.givenSaved(editor_)).extensions(), v0 -> v0.show()));
+        Editor given_ = Shown.givenEdit(made_);
+        shown.line(given_.associateFile(new FileHolder.Document(), note_).show());
+        shown.line(given_.associateFile(new FileHolder.Page(0L), data_).show());
+        shown.fails(() -> given_.associateFile(new FileHolder.Page(7L), data_), e -> ((AssociateError) e).show());
+        shown.fails(() -> given_.associateFile(new FileHolder.Object(new ObjRef(9999L, 0)), data_), e -> ((AssociateError) e).show());
+        shown.line(Shown.arm(470, given_.removeAssociatedFile(new FileHolder.Document(), 0L)));
+        shown.fails(() -> given_.removeAssociatedFile(new FileHolder.Structure(), 9L), e -> ((AssociateError) e).show());
+        Document later_ = Shown.givenOpen(Shown.givenSaved(given_));
+        shown.line(Shown.list(later_.associatedFiles(), v0 -> v0.show()));
+        shown.line(Shown.list(later_.page(0L).associatedFiles(), v0 -> v0.show()));
+        shown.fails(() -> Shown.givenEdit(Shown.givenOpen(Shown.file("testdata/simple-text.pdf"))).associateFile(new FileHolder.Document(), note_), e -> ((AssociateError) e).show());
         for (FileRelationship one_ : java.util.List.of(FileRelationship.SOURCE, FileRelationship.DATA, FileRelationship.ALTERNATIVE, FileRelationship.SUPPLEMENT, FileRelationship.ENCRYPTED_PAYLOAD, FileRelationship.FORM_DATA, FileRelationship.SCHEMA, FileRelationship.UNSPECIFIED)) {
             shown.line(Shown.arm(208, one_));
             shown.line(Shown.bytes(one_.nameValue()));
         }
         shown.line(Shown.list(FileRelationship.all(), v0 -> Shown.arm(208, v0)));
         shown.line(Shown.option(FileRelationship.fromName(new byte[] {1, 0, -1}), v0 -> Shown.arm(208, v0)));
+        for (FileHolder one_ : java.util.List.of(new FileHolder.Document(), new FileHolder.Structure(), new FileHolder.Page(1L), new FileHolder.Object(new ObjRef(3L, 4)))) {
+            shown.line(one_.show());
+        }
         shown.line(Shown.unsigned(Facade.MAX_ASSOCIATED_FILE_BYTES));
         shown.line(Shown.unsigned(Facade.MAX_OUTPUT_INTENT_BYTES));
     }

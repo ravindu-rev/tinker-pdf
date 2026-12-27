@@ -1818,6 +1818,19 @@ abstract class EditorCalls extends Held {
     }
 
     /**
+     * Associates <code>file</code> with <code>holder</code> (ISO 32000-2 14.13): it is embedded, and is the last of
+     * the holder's <code>/AF</code>. Returns its file specification, which
+     * <code>crate::embedded::embedded_stream</code> finds the bytes by.
+     */
+    public ObjRef associateFile(FileHolder holder, NewAssociatedFile file) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAssociatedFiles.tpdf_editor_associate_file, call.lend(this), call.value(holder::write), call.value(file::write), out);
+            return call.take(out, ObjRef::read);
+        }
+    }
+
+    /**
      * Declares a developer extension in the catalog's <code>/Extensions</code> (7.12),
      * as an edit like any other.
      */
@@ -1826,6 +1839,20 @@ abstract class EditorCalls extends Held {
             java.lang.foreign.MemorySegment out = call.out(Native.INT);
             Native.check(NativeAssociatedFiles.tpdf_editor_declare_extension, call.lend(this), call.value(extension::write), out);
             return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Takes the file at the place <code>at</code>, from zero, from those that <code>holder</code> has, in the order
+     * that <code>crate::DocumentEditor::associate_file</code> and a reader have them. What of it nothing
+     * else has is deleted, its bytes above all: a save that appends to the file leaves them in
+     * the revisions before.
+     */
+    public Detached removeAssociatedFile(FileHolder holder, long at) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAssociatedFiles.tpdf_editor_remove_associated_file, call.lend(this), call.value(holder::write), at, out);
+            return Detached.values()[out.get(Native.INT, 0)];
         }
     }
 

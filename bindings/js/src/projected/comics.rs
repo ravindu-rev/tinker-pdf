@@ -1025,6 +1025,27 @@ pub fn tar_entry_is_directory(
 
 #[wasm_bindgen]
 impl PdfZipArchive {
+    /// Spends on an entry what a read of it spends of the archive's total
+    /// (`Limits::max_inflated_total`), by what the directory says of it, and reads nothing.
+    /// For a caller who reads one entry of many as it is read when those before it have been;
+    /// `accepts` is the methods beyond stored and deflated that it has a decoder for.
+    #[wasm_bindgen(js_name = charge, unchecked_return_type = "undefined")]
+    pub fn charge(
+        &mut self,
+        #[wasm_bindgen(js_name = index, unchecked_param_type = "number")] index: &JsValue,
+        #[wasm_bindgen(js_name = accepts, unchecked_param_type = "number[]")] accepts: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::changed(self, "zipArchive")?;
+        let index = crossing::node(index, "z", "index")?;
+        let index: usize = crossing::made(&index, "index", &cx)?;
+        let accepts = crossing::node(accepts, "[u16", "accepts")?;
+        let accepts: Vec<u16> = crossing::made(&accepts, "accepts", &cx)?;
+        tinker_pdf::cbz::ZipArchive::charge(own, index, &accepts)
+            .map_err(|error| crossing::refused(error, "#390;", &cx))?;
+        crossing::give((), "n", &cx)
+    }
+
     /// The entries, in the archive's own order.
     #[wasm_bindgen(js_name = entries, unchecked_return_type = "ZipEntry[]")]
     pub fn entries(&self) -> Result<JsValue, JsValue> {
@@ -1083,6 +1104,30 @@ impl PdfZipArchive {
             tinker_pdf::cbz::ZipArchive::open(bytes, &limits)
                 .map_err(|error| crossing::refused(error, "#391;", &cx))?,
             "#388;",
+            &cx,
+        )
+    }
+
+    /// What the data of an entry begins with: `most` bytes of it, or all there are of a
+    /// shorter one. For a caller who tells by that what an entry is, and who reads of an
+    /// archive that comes by ranges (`Archive::open_ranges`) the front of each entry and no
+    /// more.
+    #[wasm_bindgen(js_name = peek, unchecked_return_type = "Uint8Array | undefined")]
+    pub fn peek(
+        &self,
+        #[wasm_bindgen(js_name = index, unchecked_param_type = "number")] index: &JsValue,
+        #[wasm_bindgen(js_name = most, unchecked_param_type = "number")] most: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "zipArchive")?;
+        let index = crossing::node(index, "z", "index")?;
+        let index: usize = crossing::made(&index, "index", &cx)?;
+        let most = crossing::node(most, "z", "most")?;
+        let most: usize = crossing::made(&most, "most", &cx)?;
+        crossing::give(
+            tinker_pdf::cbz::ZipArchive::peek(own, index, most)
+                .map_err(|error| crossing::refused(error, "#390;", &cx))?,
+            "?y",
             &cx,
         )
     }

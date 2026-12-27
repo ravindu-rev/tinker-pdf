@@ -294,13 +294,15 @@ static void free_weights(void *of) { tpdf_weights_free((TpdfWeights *)of); }
 
 static void free_work(void *of) { tpdf_work_free((TpdfWork *)of); }
 
+static void free_xmp_packet(void *of) { tpdf_xmp_packet_free((TpdfXmpPacket *)of); }
+
 static void free_xps_opc_package(void *of) { tpdf_xps_opc_package_free((TpdfXpsOpcPackage *)of); }
 
 static void free_xref_table(void *of) { tpdf_xref_table_free((TpdfXrefTable *)of); }
 
 static void free_zip_archive(void *of) { tpdf_zip_archive_free((TpdfZipArchive *)of); }
 
-static TpdfValue *shown_117(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_119(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   TpdfValue *m1 = tpdf_value_new_record(914, 0);
@@ -309,81 +311,81 @@ static TpdfValue *shown_117(void *ctx, const TpdfValue *args) {
   return m1;
 }
 
-static TpdfValue *shown_127(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_129(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   return new_bytes(bytes_from("\167\150\141\164\040\151\163\040\141\163\153\145\144\040\146\157\162", 17));
 }
 
-static TpdfValue *shown_135(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_137(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   return new_bytes(bytes_from("\061\040\060\040\060\040\162\147\040\061\060\040\061\060\040\065\060\040\065\060\040\162\145\040\146", 25));
 }
 
-static TpdfValue *shown_137(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_139(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   return NULL;
 }
 
-static TpdfValue *shown_140(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_142(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   return new_bytes(file("testdata/formats/picture.png"));
 }
 
-static TpdfValue *shown_149(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_150(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   return NULL;
 }
 
-static TpdfValue *shown_150(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_151(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   return new_bytes(file("testdata/simple-text.pdf"));
 }
 
-static TpdfValue *shown_152(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_153(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   return NULL;
-}
-
-static TpdfValue *shown_154(void *ctx, const TpdfValue *args) {
-  (void)ctx;
-  show_all(args);
-  return new_bytes(bytes_from("\156\157\040\160\144\146", 6));
 }
 
 static TpdfValue *shown_155(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
-  TpdfValue *m1 = tpdf_value_new_record(1428, 0);
-  return m1;
+  return new_bytes(bytes_from("\156\157\040\160\144\146", 6));
 }
 
 static TpdfValue *shown_156(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
+  TpdfValue *m1 = tpdf_value_new_record(1428, 0);
+  return m1;
+}
+
+static TpdfValue *shown_157(void *ctx, const TpdfValue *args) {
+  (void)ctx;
+  show_all(args);
   return NULL;
 }
 
-static TpdfValue *shown_170(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_171(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   TpdfValue *m1 = tpdf_value_new_record(1428, 0);
   return m1;
 }
 
-static TpdfValue *shown_171(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_172(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   return NULL;
 }
 
-static TpdfValue *shown_172(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_173(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   TpdfValue *m1 = tpdf_value_new_record(1428, 2);
@@ -391,13 +393,13 @@ static TpdfValue *shown_172(void *ctx, const TpdfValue *args) {
   return m1;
 }
 
-static TpdfValue *shown_173(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_174(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   return new_bytes(bytes_from("\061\040\060\040\060\040\162\147\040\060\040\060\040\065\060\040\065\060\040\162\145\040\146", 23));
 }
 
-static TpdfValue *shown_174(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_175(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   Bytes m1 = bytes_from("\060\061\062\063\064\065\066\067\070\071\141\142\143\144\145\146", 16);
@@ -408,13 +410,13 @@ static TpdfValue *shown_174(void *ctx, const TpdfValue *args) {
   return m3;
 }
 
-static TpdfValue *shown_175(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_176(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   return NULL;
 }
 
-static TpdfValue *shown_176(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_177(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   Bytes m1 = bytes_from("\163\150\157\162\164", 5);
@@ -425,33 +427,33 @@ static TpdfValue *shown_176(void *ctx, const TpdfValue *args) {
   return m3;
 }
 
-static TpdfValue *shown_177(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_178(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   return NULL;
 }
 
-static TpdfValue *shown_178(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_179(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   TpdfValue *m1 = tpdf_value_new_record(1428, 0);
   return m1;
 }
 
-static TpdfValue *shown_179(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_180(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   return NULL;
 }
 
-static TpdfValue *shown_186(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_187(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   TpdfValue *m1 = tpdf_value_new_list();
   return m1;
 }
 
-static TpdfValue *shown_187(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_188(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   TpdfValue *m1 = tpdf_value_new_list();
@@ -472,19 +474,13 @@ static TpdfValue *shown_187(void *ctx, const TpdfValue *args) {
   return m1;
 }
 
-static TpdfValue *shown_188(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_189(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   return new_bytes(file("testdata/formats/picture.png"));
 }
 
-static TpdfValue *shown_189(void *ctx, const TpdfValue *args) {
-  (void)ctx;
-  show_all(args);
-  return NULL;
-}
-
-static TpdfValue *shown_213(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_190(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   return NULL;
@@ -508,22 +504,22 @@ static TpdfValue *shown_216(void *ctx, const TpdfValue *args) {
   return NULL;
 }
 
-static TpdfValue *shown_223(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_217(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
-  return tpdf_value_new_bool(0);
+  return NULL;
 }
 
 static TpdfValue *shown_224(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
-  return tpdf_value_new_bool(1);
+  return tpdf_value_new_bool(0);
 }
 
 static TpdfValue *shown_225(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
-  return tpdf_value_new_bool(0);
+  return tpdf_value_new_bool(1);
 }
 
 static TpdfValue *shown_226(void *ctx, const TpdfValue *args) {
@@ -544,40 +540,34 @@ static TpdfValue *shown_228(void *ctx, const TpdfValue *args) {
   return tpdf_value_new_bool(0);
 }
 
-static TpdfValue *shown_232(void *ctx, const TpdfValue *args) {
-  (void)ctx;
-  show_all(args);
-  return tpdf_value_new_bool(1);
-}
-
-static TpdfValue *shown_233(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_229(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   return tpdf_value_new_bool(0);
 }
 
-static TpdfValue *shown_234(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_233(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   return tpdf_value_new_bool(1);
 }
 
-static TpdfValue *shown_237(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_234(void *ctx, const TpdfValue *args) {
+  (void)ctx;
+  show_all(args);
+  return tpdf_value_new_bool(0);
+}
+
+static TpdfValue *shown_235(void *ctx, const TpdfValue *args) {
+  (void)ctx;
+  show_all(args);
+  return tpdf_value_new_bool(1);
+}
+
+static TpdfValue *shown_238(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   return new_bytes(bytes_from("\122\111\106\106", 4));
-}
-
-static TpdfValue *shown_29(void *ctx, const TpdfValue *args) {
-  (void)ctx;
-  show_all(args);
-  return NULL;
-}
-
-static TpdfValue *shown_30(void *ctx, const TpdfValue *args) {
-  (void)ctx;
-  show_all(args);
-  return tpdf_value_new_uint(7);
 }
 
 static TpdfValue *shown_31(void *ctx, const TpdfValue *args) {
@@ -586,7 +576,19 @@ static TpdfValue *shown_31(void *ctx, const TpdfValue *args) {
   return NULL;
 }
 
-static TpdfValue *shown_44(void *ctx, const TpdfValue *args) {
+static TpdfValue *shown_32(void *ctx, const TpdfValue *args) {
+  (void)ctx;
+  show_all(args);
+  return tpdf_value_new_uint(7);
+}
+
+static TpdfValue *shown_33(void *ctx, const TpdfValue *args) {
+  (void)ctx;
+  show_all(args);
+  return NULL;
+}
+
+static TpdfValue *shown_46(void *ctx, const TpdfValue *args) {
   (void)ctx;
   show_all(args);
   return NULL;
@@ -3315,6 +3317,415 @@ static void documents_script(void) {
     (void)the_one;
     show(the_one);
   }
+}
+
+static void xmp_script(void) {
+  Bytes m1 = bytes_from("\074\162\144\146\072\122\104\106\040\170\155\154\156\163\072\162\144\146\075\042\150\164\164\160\072\057\057\167\167\167\056\167\063\056\157\162\147\057\061\071\071\071\057\060\062\057\062\062\055\162\144\146\055\163\171\156\164\141\170\055\156\163\043\042\076\074\162\144\146\072\104\145\163\143\162\151\160\164\151\157\156\040\162\144\146\072\141\142\157\165\164\075\042\042\040\170\155\154\156\163\072\144\143\075\042\150\164\164\160\072\057\057\160\165\162\154\056\157\162\147\057\144\143\057\145\154\145\155\145\156\164\163\057\061\056\061\057\042\076\074\144\143\072\146\157\162\155\141\164\076\141\160\160\154\151\143\141\164\151\157\156\057\160\144\146\074\057\144\143\072\146\157\162\155\141\164\076\074\144\143\072\164\151\164\154\145\076\074\162\144\146\072\101\154\164\076\074\162\144\146\072\154\151\040\170\155\154\072\154\141\156\147\075\042\170\055\144\145\146\141\165\154\164\042\076\124\151\144\145\163\074\057\162\144\146\072\154\151\076\074\162\144\146\072\154\151\040\170\155\154\072\154\141\156\147\075\042\146\162\042\076\115\141\162\303\251\145\163\074\057\162\144\146\072\154\151\076\074\057\162\144\146\072\101\154\164\076\074\057\144\143\072\164\151\164\154\145\076\074\057\162\144\146\072\104\145\163\143\162\151\160\164\151\157\156\076\074\057\162\144\146\072\122\104\106\076", 326);
+  TpdfXmpPacket *m2 = NULL;
+  check(tpdf_xmp_packet_read(m1.data, m1.len, &m2));
+  later(m2, free_xmp_packet);
+  TpdfXmpPacket *the_packet = m2;
+  (void)the_packet;
+  Text the_dc = text_from("http://purl.org/dc/elements/1.1/", 32);
+  (void)the_dc;
+  TpdfValue *m3 = NULL;
+  check(tpdf_xmp_packet_properties(the_packet, &m3));
+  show(keep(m3));
+  char *m4 = NULL;
+  size_t m4_len = 0;
+  check(tpdf_xmp_packet_about(the_packet, &m4, &m4_len));
+  show(keep(new_text(text_of(keep(string(m4, m4_len))))));
+  int m5 = 0;
+  check(tpdf_xmp_packet_is_edited(the_packet, &m5));
+  show(keep(tpdf_value_new_bool(m5)));
+  TpdfValue *m6 = NULL;
+  check(tpdf_xmp_packet_property(the_packet, c_text(the_dc), c_text(text_from("title", 5)), &m6));
+  const TpdfValue *the_title = held(keep(m6));
+  (void)the_title;
+  TpdfValue *m7 = NULL;
+  check(tpdf_xmp_value_in_language(the_title, c_text(text_from("fr-CA", 5)), &m7));
+  show(keep(m7));
+  TpdfValue *m8 = NULL;
+  check(tpdf_xmp_value_items(the_title, &m8));
+  show(keep(m8));
+  char *m9 = NULL;
+  size_t m9_len = 0;
+  check(tpdf_xmp_value_as_text(the_title, &m9, &m9_len));
+  show(keep(string(m9, m9_len)));
+  TpdfValue *m10 = NULL;
+  check(tpdf_xmp_name_new(c_text(the_dc), c_text(text_from("source", 6)), &m10));
+  TpdfValue *m11 = NULL;
+  check(tpdf_xmp_value_text(c_text(text_from("The harbour's log", 17)), &m11));
+  check(tpdf_xmp_packet_set(the_packet, keep(m10), keep(m11)));
+  (void)NULL;
+  TpdfValue *m13 = NULL;
+  check(tpdf_xmp_name_new(c_text(the_dc), c_text(text_from("creator", 7)), &m13));
+  TpdfValue *m14 = tpdf_value_new_list();
+  TpdfValue *m15 = NULL;
+  check(tpdf_xmp_value_text(c_text(text_from("A. Pilot", 8)), &m15));
+  tpdf_value_push(m14, m15);
+  const TpdfValue *m16 = keep(m14);
+  TpdfValue *m17 = NULL;
+  check(tpdf_xmp_value_array(TPDF_XMP_ARRAY_KIND_SEQ, m16, &m17));
+  check(tpdf_xmp_packet_set(the_packet, keep(m13), keep(m17)));
+  (void)NULL;
+  TpdfValue *m19 = NULL;
+  check(tpdf_xmp_name_new(c_text(text_from("", 0)), c_text(text_from("source", 6)), &m19));
+  TpdfValue *m20 = NULL;
+  check(tpdf_xmp_value_text(c_text(text_from("nowhere", 7)), &m20));
+  refused(tpdf_xmp_packet_set(the_packet, keep(m19), keep(m20)));
+  (void)NULL;
+  int m22 = 0;
+  check(tpdf_xmp_packet_remove(the_packet, c_text(the_dc), c_text(text_from("format", 6)), &m22));
+  show(keep(tpdf_value_new_bool(m22)));
+  int m23 = 0;
+  check(tpdf_xmp_packet_remove(the_packet, c_text(the_dc), c_text(text_from("format", 6)), &m23));
+  show(keep(tpdf_value_new_bool(m23)));
+  check(tpdf_xmp_packet_set_about(the_packet, c_text(text_from("urn:tides", 9))));
+  (void)NULL;
+  int m25 = 0;
+  check(tpdf_xmp_packet_is_edited(the_packet, &m25));
+  show(keep(tpdf_value_new_bool(m25)));
+  struct TpdfBuffer *m26 = NULL;
+  check(tpdf_xmp_packet_to_bytes(the_packet, &m26));
+  show(keep(new_bytes(bytes_of(keep(buffer(m26))))));
+  Bytes m27 = bytes_from("\074\162\144\146\072\122\104\106\076", 9);
+  TpdfXmpPacket *m28 = NULL;
+  check(tpdf_xmp_packet_read(m27.data, m27.len, &m28));
+  later(m28, free_xmp_packet);
+  TpdfValue *m29 = NULL;
+  check(tpdf_xmp_packet_defects(m28, &m29));
+  show(keep(m29));
+  Bytes m30;
+  m30.data = tpdf_srgb_profile(&m30.len);
+  TpdfValue *m31 = tpdf_value_new_record(1210, 0);
+  tpdf_value_push(m31, tpdf_value_new_arm(1209, TPDF_ARCHIVAL_PART_TWO));
+  tpdf_value_push(m31, tpdf_value_new_arm(1208, TPDF_ARCHIVAL_LEVEL_B));
+  tpdf_value_push(m31, new_bytes(m30));
+  tpdf_value_push(m31, tpdf_value_new_arm(121, TPDF_DEVICE_SPACE_RGB));
+  tpdf_value_push(m31, new_text(text_from("sRGB", 4)));
+  tpdf_value_push(m31, NULL);
+  const TpdfValue *m32 = keep(m31);
+  const TpdfValue *the_profile = m32;
+  (void)the_profile;
+  TpdfBuilder *m33 = NULL;
+  check(tpdf_builder_archival(the_profile, &m33));
+  later(m33, free_builder);
+  TpdfBuilder *the_archival = m33;
+  (void)the_archival;
+  (void)given_push(the_archival, given_begin(the_archival, 100.0, 100.0));
+  struct TpdfBuffer *m34 = NULL;
+  check(tpdf_builder_finish_archival(the_archival, &m34));
+  TpdfDocument *the_kept = given_open(bytes_of(keep(buffer(m34))));
+  (void)the_kept;
+  TpdfXmpPacket *m35 = NULL;
+  check(tpdf_document_xmp(the_kept, &m35));
+  later(m35, free_xmp_packet);
+  TpdfXmpPacket *the_said = m35;
+  (void)the_said;
+  TpdfValue *m36 = NULL;
+  check(tpdf_xmp_packet_properties(the_said, &m36));
+  show(keep(m36));
+  struct TpdfBuffer *m37 = NULL;
+  check(tpdf_xmp_packet_to_bytes(the_said, &m37));
+  show(keep(new_bytes(bytes_of(keep(buffer(m37))))));
+  TpdfXmpPacket *m38 = NULL;
+  check(tpdf_document_xmp(given_open(file("testdata/simple-text.pdf")), &m38));
+  later(m38, free_xmp_packet);
+  show_object(m38 == NULL ? 0 : 1492);
+  TpdfValue *m39 = tpdf_value_new_list();
+  TpdfValue *m40 = tpdf_value_new_record(1491, 0);
+  tpdf_value_push(m40, new_text(text_from("t2\303\251", 4)));
+  tpdf_value_push(m40, new_text(text_from("t3\303\251", 4)));
+  tpdf_value_push(m40, new_text(text_from("t4\303\251", 4)));
+  TpdfValue *m41 = tpdf_value_new_record(1490, 0);
+  tpdf_value_push(m41, new_text(text_from("t7\303\251", 4)));
+  TpdfValue *m42 = tpdf_value_new_list();
+  TpdfValue *m43 = tpdf_value_new_record(1491, 0);
+  tpdf_value_push(m43, new_text(text_from("t13\303\251", 5)));
+  tpdf_value_push(m43, new_text(text_from("t14\303\251", 5)));
+  tpdf_value_push(m43, new_text(text_from("t15\303\251", 5)));
+  TpdfValue *m44 = tpdf_value_new_record(1490, 0);
+  tpdf_value_push(m44, new_text(text_from("t18\303\251", 5)));
+  TpdfValue *m45 = tpdf_value_new_list();
+  TpdfValue *m46 = tpdf_value_new_record(1493, 0);
+  tpdf_value_push(m46, m44);
+  tpdf_value_push(m46, NULL);
+  tpdf_value_push(m46, m45);
+  TpdfValue *m47 = tpdf_value_new_record(1488, 0);
+  tpdf_value_push(m47, m43);
+  tpdf_value_push(m47, m46);
+  tpdf_value_push(m42, m47);
+  TpdfValue *m48 = tpdf_value_new_record(1491, 0);
+  tpdf_value_push(m48, new_text(text_from("t23\303\251", 5)));
+  tpdf_value_push(m48, new_text(text_from("t24\303\251", 5)));
+  tpdf_value_push(m48, new_text(text_from("t25\303\251", 5)));
+  TpdfValue *m49 = tpdf_value_new_record(1490, 0);
+  tpdf_value_push(m49, new_text(text_from("t28\303\251", 5)));
+  TpdfValue *m50 = tpdf_value_new_list();
+  TpdfValue *m51 = tpdf_value_new_record(1493, 0);
+  tpdf_value_push(m51, m49);
+  tpdf_value_push(m51, NULL);
+  tpdf_value_push(m51, m50);
+  TpdfValue *m52 = tpdf_value_new_record(1488, 0);
+  tpdf_value_push(m52, m48);
+  tpdf_value_push(m52, m51);
+  tpdf_value_push(m42, m52);
+  TpdfValue *m53 = tpdf_value_new_record(1493, 0);
+  tpdf_value_push(m53, m41);
+  tpdf_value_push(m53, new_text(text_from("t9\303\251", 4)));
+  tpdf_value_push(m53, m42);
+  TpdfValue *m54 = tpdf_value_new_record(1488, 0);
+  tpdf_value_push(m54, m40);
+  tpdf_value_push(m54, m53);
+  tpdf_value_push(m39, m54);
+  TpdfValue *m55 = tpdf_value_new_record(1491, 0);
+  tpdf_value_push(m55, new_text(text_from("t32\303\251", 5)));
+  tpdf_value_push(m55, new_text(text_from("t33\303\251", 5)));
+  tpdf_value_push(m55, new_text(text_from("t34\303\251", 5)));
+  TpdfValue *m56 = tpdf_value_new_record(1490, 1);
+  tpdf_value_push(m56, new_text(text_from("t37\303\251", 5)));
+  TpdfValue *m57 = tpdf_value_new_list();
+  TpdfValue *m58 = tpdf_value_new_record(1491, 0);
+  tpdf_value_push(m58, new_text(text_from("t42\303\251", 5)));
+  tpdf_value_push(m58, new_text(text_from("t43\303\251", 5)));
+  tpdf_value_push(m58, new_text(text_from("t44\303\251", 5)));
+  TpdfValue *m59 = tpdf_value_new_record(1490, 0);
+  tpdf_value_push(m59, new_text(text_from("t47\303\251", 5)));
+  TpdfValue *m60 = tpdf_value_new_list();
+  TpdfValue *m61 = tpdf_value_new_record(1493, 0);
+  tpdf_value_push(m61, m59);
+  tpdf_value_push(m61, NULL);
+  tpdf_value_push(m61, m60);
+  TpdfValue *m62 = tpdf_value_new_record(1488, 0);
+  tpdf_value_push(m62, m58);
+  tpdf_value_push(m62, m61);
+  tpdf_value_push(m57, m62);
+  TpdfValue *m63 = tpdf_value_new_record(1491, 0);
+  tpdf_value_push(m63, new_text(text_from("t52\303\251", 5)));
+  tpdf_value_push(m63, new_text(text_from("t53\303\251", 5)));
+  tpdf_value_push(m63, new_text(text_from("t54\303\251", 5)));
+  TpdfValue *m64 = tpdf_value_new_record(1490, 0);
+  tpdf_value_push(m64, new_text(text_from("t57\303\251", 5)));
+  TpdfValue *m65 = tpdf_value_new_list();
+  TpdfValue *m66 = tpdf_value_new_record(1493, 0);
+  tpdf_value_push(m66, m64);
+  tpdf_value_push(m66, NULL);
+  tpdf_value_push(m66, m65);
+  TpdfValue *m67 = tpdf_value_new_record(1488, 0);
+  tpdf_value_push(m67, m63);
+  tpdf_value_push(m67, m66);
+  tpdf_value_push(m57, m67);
+  TpdfValue *m68 = tpdf_value_new_record(1493, 0);
+  tpdf_value_push(m68, m56);
+  tpdf_value_push(m68, NULL);
+  tpdf_value_push(m68, m57);
+  TpdfValue *m69 = tpdf_value_new_record(1488, 0);
+  tpdf_value_push(m69, m55);
+  tpdf_value_push(m69, m68);
+  tpdf_value_push(m39, m69);
+  const TpdfValue *m70 = keep(m39);
+  const TpdfValue *m71 = m70;
+  for (size_t at_m71 = 0; at_m71 < tpdf_value_count(m71); at_m71++) {
+    const TpdfValue *the_one = tpdf_value_at(m71, at_m71);
+    (void)the_one;
+    show(the_one);
+  }
+  TpdfValue *m72 = tpdf_value_new_record(1491, 0);
+  tpdf_value_push(m72, new_text(text_from("t61\303\251", 5)));
+  tpdf_value_push(m72, new_text(text_from("t62\303\251", 5)));
+  tpdf_value_push(m72, new_text(text_from("t63\303\251", 5)));
+  const TpdfValue *m73 = keep(m72);
+  TpdfValue *m74 = tpdf_value_new_record(1490, 1);
+  tpdf_value_push(m74, new_text(text_from("t66\303\251", 5)));
+  TpdfValue *m75 = tpdf_value_new_list();
+  TpdfValue *m76 = tpdf_value_new_record(1491, 0);
+  tpdf_value_push(m76, new_text(text_from("t71\303\251", 5)));
+  tpdf_value_push(m76, new_text(text_from("t72\303\251", 5)));
+  tpdf_value_push(m76, new_text(text_from("t73\303\251", 5)));
+  TpdfValue *m77 = tpdf_value_new_record(1490, 0);
+  tpdf_value_push(m77, new_text(text_from("t76\303\251", 5)));
+  TpdfValue *m78 = tpdf_value_new_list();
+  TpdfValue *m79 = tpdf_value_new_record(1493, 0);
+  tpdf_value_push(m79, m77);
+  tpdf_value_push(m79, NULL);
+  tpdf_value_push(m79, m78);
+  TpdfValue *m80 = tpdf_value_new_record(1488, 0);
+  tpdf_value_push(m80, m76);
+  tpdf_value_push(m80, m79);
+  tpdf_value_push(m75, m80);
+  TpdfValue *m81 = tpdf_value_new_record(1491, 0);
+  tpdf_value_push(m81, new_text(text_from("t81\303\251", 5)));
+  tpdf_value_push(m81, new_text(text_from("t82\303\251", 5)));
+  tpdf_value_push(m81, new_text(text_from("t83\303\251", 5)));
+  TpdfValue *m82 = tpdf_value_new_record(1490, 0);
+  tpdf_value_push(m82, new_text(text_from("t86\303\251", 5)));
+  TpdfValue *m83 = tpdf_value_new_list();
+  TpdfValue *m84 = tpdf_value_new_record(1493, 0);
+  tpdf_value_push(m84, m82);
+  tpdf_value_push(m84, NULL);
+  tpdf_value_push(m84, m83);
+  TpdfValue *m85 = tpdf_value_new_record(1488, 0);
+  tpdf_value_push(m85, m81);
+  tpdf_value_push(m85, m84);
+  tpdf_value_push(m75, m85);
+  TpdfValue *m86 = tpdf_value_new_record(1493, 0);
+  tpdf_value_push(m86, m74);
+  tpdf_value_push(m86, NULL);
+  tpdf_value_push(m86, m75);
+  const TpdfValue *m87 = keep(m86);
+  TpdfValue *m88 = NULL;
+  check(tpdf_xmp_entry_new(m73, m87, &m88));
+  show(keep(m88));
+  TpdfValue *m89 = tpdf_value_new_list();
+  TpdfValue *m90 = tpdf_value_new_record(1490, 0);
+  tpdf_value_push(m90, new_text(text_from("t2\303\251", 4)));
+  TpdfValue *m91 = tpdf_value_new_list();
+  TpdfValue *m92 = tpdf_value_new_record(1491, 0);
+  tpdf_value_push(m92, new_text(text_from("t8\303\251", 4)));
+  tpdf_value_push(m92, new_text(text_from("t9\303\251", 4)));
+  tpdf_value_push(m92, new_text(text_from("t10\303\251", 5)));
+  TpdfValue *m93 = tpdf_value_new_record(1490, 0);
+  tpdf_value_push(m93, new_text(text_from("t13\303\251", 5)));
+  TpdfValue *m94 = tpdf_value_new_list();
+  TpdfValue *m95 = tpdf_value_new_record(1493, 0);
+  tpdf_value_push(m95, m93);
+  tpdf_value_push(m95, NULL);
+  tpdf_value_push(m95, m94);
+  TpdfValue *m96 = tpdf_value_new_record(1488, 0);
+  tpdf_value_push(m96, m92);
+  tpdf_value_push(m96, m95);
+  tpdf_value_push(m91, m96);
+  TpdfValue *m97 = tpdf_value_new_record(1491, 0);
+  tpdf_value_push(m97, new_text(text_from("t18\303\251", 5)));
+  tpdf_value_push(m97, new_text(text_from("t19\303\251", 5)));
+  tpdf_value_push(m97, new_text(text_from("t20\303\251", 5)));
+  TpdfValue *m98 = tpdf_value_new_record(1490, 0);
+  tpdf_value_push(m98, new_text(text_from("t23\303\251", 5)));
+  TpdfValue *m99 = tpdf_value_new_list();
+  TpdfValue *m100 = tpdf_value_new_record(1493, 0);
+  tpdf_value_push(m100, m98);
+  tpdf_value_push(m100, NULL);
+  tpdf_value_push(m100, m99);
+  TpdfValue *m101 = tpdf_value_new_record(1488, 0);
+  tpdf_value_push(m101, m97);
+  tpdf_value_push(m101, m100);
+  tpdf_value_push(m91, m101);
+  TpdfValue *m102 = tpdf_value_new_record(1493, 0);
+  tpdf_value_push(m102, m90);
+  tpdf_value_push(m102, new_text(text_from("t4\303\251", 4)));
+  tpdf_value_push(m102, m91);
+  tpdf_value_push(m89, m102);
+  TpdfValue *m103 = tpdf_value_new_record(1490, 1);
+  tpdf_value_push(m103, new_text(text_from("t27\303\251", 5)));
+  TpdfValue *m104 = tpdf_value_new_list();
+  TpdfValue *m105 = tpdf_value_new_record(1491, 0);
+  tpdf_value_push(m105, new_text(text_from("t32\303\251", 5)));
+  tpdf_value_push(m105, new_text(text_from("t33\303\251", 5)));
+  tpdf_value_push(m105, new_text(text_from("t34\303\251", 5)));
+  TpdfValue *m106 = tpdf_value_new_record(1490, 0);
+  tpdf_value_push(m106, new_text(text_from("t37\303\251", 5)));
+  TpdfValue *m107 = tpdf_value_new_list();
+  TpdfValue *m108 = tpdf_value_new_record(1493, 0);
+  tpdf_value_push(m108, m106);
+  tpdf_value_push(m108, NULL);
+  tpdf_value_push(m108, m107);
+  TpdfValue *m109 = tpdf_value_new_record(1488, 0);
+  tpdf_value_push(m109, m105);
+  tpdf_value_push(m109, m108);
+  tpdf_value_push(m104, m109);
+  TpdfValue *m110 = tpdf_value_new_record(1491, 0);
+  tpdf_value_push(m110, new_text(text_from("t42\303\251", 5)));
+  tpdf_value_push(m110, new_text(text_from("t43\303\251", 5)));
+  tpdf_value_push(m110, new_text(text_from("t44\303\251", 5)));
+  TpdfValue *m111 = tpdf_value_new_record(1490, 0);
+  tpdf_value_push(m111, new_text(text_from("t47\303\251", 5)));
+  TpdfValue *m112 = tpdf_value_new_list();
+  TpdfValue *m113 = tpdf_value_new_record(1493, 0);
+  tpdf_value_push(m113, m111);
+  tpdf_value_push(m113, NULL);
+  tpdf_value_push(m113, m112);
+  TpdfValue *m114 = tpdf_value_new_record(1488, 0);
+  tpdf_value_push(m114, m110);
+  tpdf_value_push(m114, m113);
+  tpdf_value_push(m104, m114);
+  TpdfValue *m115 = tpdf_value_new_record(1493, 0);
+  tpdf_value_push(m115, m103);
+  tpdf_value_push(m115, NULL);
+  tpdf_value_push(m115, m104);
+  tpdf_value_push(m89, m115);
+  const TpdfValue *m116 = keep(m89);
+  const TpdfValue *m117 = m116;
+  for (size_t at_m117 = 0; at_m117 < tpdf_value_count(m117); at_m117++) {
+    const TpdfValue *the_one = tpdf_value_at(m117, at_m117);
+    (void)the_one;
+    show(the_one);
+    TpdfValue *m118 = NULL;
+    check(tpdf_xmp_value_field(the_one, c_text(text_from("t50\303\251", 5)), c_text(text_from("t51\303\251", 5)), &m118));
+    show(keep(m118));
+    TpdfValue *m119 = NULL;
+    check(tpdf_xmp_value_fields(the_one, &m119));
+    show(keep(m119));
+    TpdfValue *m120 = NULL;
+    check(tpdf_xmp_value_qualifier(the_one, c_text(text_from("t59\303\251", 5)), c_text(text_from("t60\303\251", 5)), &m120));
+    show(keep(m120));
+  }
+  TpdfValue *m121 = tpdf_value_new_list();
+  TpdfValue *m122 = tpdf_value_new_list();
+  tpdf_value_push(m122, new_text(text_from("t54\303\251", 5)));
+  tpdf_value_push(m122, new_text(text_from("t55\303\251", 5)));
+  tpdf_value_push(m121, m122);
+  TpdfValue *m123 = tpdf_value_new_list();
+  tpdf_value_push(m123, new_text(text_from("t57\303\251", 5)));
+  tpdf_value_push(m123, new_text(text_from("t58\303\251", 5)));
+  tpdf_value_push(m121, m123);
+  const TpdfValue *m124 = keep(m121);
+  TpdfValue *m125 = NULL;
+  check(tpdf_xmp_value_languages(m124, &m125));
+  show(keep(m125));
+  TpdfValue *m126 = tpdf_value_new_list();
+  TpdfValue *m127 = tpdf_value_new_record(1491, 0);
+  tpdf_value_push(m127, new_text(text_from("t64\303\251", 5)));
+  tpdf_value_push(m127, new_text(text_from("t65\303\251", 5)));
+  tpdf_value_push(m127, new_text(text_from("t66\303\251", 5)));
+  TpdfValue *m128 = tpdf_value_new_record(1490, 0);
+  tpdf_value_push(m128, new_text(text_from("t69\303\251", 5)));
+  TpdfValue *m129 = tpdf_value_new_list();
+  TpdfValue *m130 = tpdf_value_new_record(1493, 0);
+  tpdf_value_push(m130, m128);
+  tpdf_value_push(m130, NULL);
+  tpdf_value_push(m130, m129);
+  TpdfValue *m131 = tpdf_value_new_record(1488, 0);
+  tpdf_value_push(m131, m127);
+  tpdf_value_push(m131, m130);
+  tpdf_value_push(m126, m131);
+  TpdfValue *m132 = tpdf_value_new_record(1491, 0);
+  tpdf_value_push(m132, new_text(text_from("t74\303\251", 5)));
+  tpdf_value_push(m132, new_text(text_from("t75\303\251", 5)));
+  tpdf_value_push(m132, new_text(text_from("t76\303\251", 5)));
+  TpdfValue *m133 = tpdf_value_new_record(1490, 0);
+  tpdf_value_push(m133, new_text(text_from("t79\303\251", 5)));
+  TpdfValue *m134 = tpdf_value_new_list();
+  TpdfValue *m135 = tpdf_value_new_record(1493, 0);
+  tpdf_value_push(m135, m133);
+  tpdf_value_push(m135, NULL);
+  tpdf_value_push(m135, m134);
+  TpdfValue *m136 = tpdf_value_new_record(1488, 0);
+  tpdf_value_push(m136, m132);
+  tpdf_value_push(m136, m135);
+  tpdf_value_push(m126, m136);
+  const TpdfValue *m137 = keep(m126);
+  TpdfValue *m138 = NULL;
+  check(tpdf_xmp_value_structure(m137, &m138));
+  show(keep(m138));
+  TpdfValue *m139 = NULL;
+  check(tpdf_xmp_value_uri(c_text(text_from("t82\303\251", 5)), &m139));
+  show(keep(m139));
+  TpdfXmpPacket *m140 = NULL;
+  check(tpdf_xmp_packet_new(&m140));
+  later(m140, free_xmp_packet);
+  (void)m140;
+  show_object(1492);
 }
 
 static void object_model_script(void) {
@@ -8175,7 +8586,7 @@ static void page_walks_script(void) {
   check(tpdf_render_options_default(&m3));
   tpdf_value_set(m3, 0, tpdf_value_new_real(0.1));
   const TpdfValue *m4 = keep(m3);
-  check(tpdf_document_render_pages(the_doc, m2, m4, shown_29, NULL));
+  check(tpdf_document_render_pages(the_doc, m2, m4, shown_31, NULL));
   (void)NULL;
   TpdfValue *m6 = tpdf_value_new_list();
   tpdf_value_push(m6, tpdf_value_new_uint(1));
@@ -8184,7 +8595,7 @@ static void page_walks_script(void) {
   const TpdfValue *m7 = keep(m6);
   TpdfValue *m8 = tpdf_value_new_record(154, 0);
   const TpdfValue *m9 = keep(m8);
-  check(tpdf_document_walk_pages(the_doc, m7, m9, shown_30, NULL, shown_31, NULL));
+  check(tpdf_document_walk_pages(the_doc, m7, m9, shown_32, NULL, shown_33, NULL));
   (void)NULL;
 }
 
@@ -8704,7 +9115,7 @@ static void text_structure_script(void) {
   tpdf_value_push(m112, m111);
   tpdf_value_push(m112, tpdf_value_new_bool(0));
   const TpdfValue *m113 = keep(m112);
-  check(tpdf_document_text_pages(the_book, m109, m113, shown_44, NULL));
+  check(tpdf_document_text_pages(the_book, m109, m113, shown_46, NULL));
   (void)NULL;
   show_object(0);
   TpdfValue *m115 = tpdf_value_new_list();
@@ -15805,189 +16216,203 @@ static void comic_archives_script(void) {
   TpdfValue *m75 = NULL;
   check(tpdf_seven_zip_archive_warnings(the_sevenz, &m75));
   show(keep(m75));
-  uint64_t m76 = 0;
-  check(tpdf_zip_archive_inflated(the_stored, &m76));
-  show(keep(tpdf_value_new_uint(m76)));
-  TpdfValue *m77 = NULL;
-  check(tpdf_zip_archive_limits(the_stored, &m77));
-  show(keep(m77));
-  struct TpdfBuffer *m78 = NULL;
-  check(tpdf_zip_archive_local_extra(the_stored, 1, &m78));
-  show(keep(buffer(m78)));
-  TpdfValue *m79 = NULL;
-  check(tpdf_zip_archive_warnings(the_stored, &m79));
-  show(keep(m79));
-  TpdfValue *m80 = NULL;
-  check(tpdf_tar_archive_warnings(the_tar, &m80));
-  show(keep(m80));
-  TpdfValue *m81 = tpdf_value_new_list();
-  TpdfValue *m82 = tpdf_value_new_record(362, 0);
-  tpdf_value_push(m81, m82);
-  TpdfValue *m83 = tpdf_value_new_record(362, 1);
-  tpdf_value_push(m83, tpdf_value_new_arm(363, TPDF_CBZ_IMAGE_FORMAT_PNG));
-  tpdf_value_push(m81, m83);
-  TpdfValue *m84 = tpdf_value_new_record(362, 2);
-  tpdf_value_push(m81, m84);
-  TpdfValue *m85 = tpdf_value_new_record(362, 3);
-  tpdf_value_push(m81, m85);
-  const TpdfValue *m86 = keep(m81);
-  const TpdfValue *m87 = m86;
-  for (size_t at_m87 = 0; at_m87 < tpdf_value_count(m87); at_m87++) {
-    const TpdfValue *the_one = tpdf_value_at(m87, at_m87);
+  TpdfValue *m77 = tpdf_value_new_list();
+  tpdf_value_push(m77, tpdf_value_new_uint(3));
+  tpdf_value_push(m77, tpdf_value_new_uint(4));
+  const TpdfValue *m78 = keep(m77);
+  int went76 = went(tpdf_zip_archive_charge(the_stored, 1, m78));
+  if (went76) {
+    show_object(0);
+  }
+  uint64_t m80 = 0;
+  check(tpdf_zip_archive_inflated(the_stored, &m80));
+  show(keep(tpdf_value_new_uint(m80)));
+  TpdfValue *m81 = NULL;
+  check(tpdf_zip_archive_limits(the_stored, &m81));
+  show(keep(m81));
+  struct TpdfBuffer *m82 = NULL;
+  check(tpdf_zip_archive_local_extra(the_stored, 5, &m82));
+  show(keep(buffer(m82)));
+  struct TpdfBuffer *m84 = NULL;
+  int went83 = went(tpdf_zip_archive_peek(the_stored, 6, 7, &m84));
+  if (went83) {
+    const TpdfValue *the_made84 = keep(buffer(m84));
+    show(the_made84);
+  }
+  TpdfValue *m85 = NULL;
+  check(tpdf_zip_archive_warnings(the_stored, &m85));
+  show(keep(m85));
+  TpdfValue *m86 = NULL;
+  check(tpdf_tar_archive_warnings(the_tar, &m86));
+  show(keep(m86));
+  TpdfValue *m87 = tpdf_value_new_list();
+  TpdfValue *m88 = tpdf_value_new_record(362, 0);
+  tpdf_value_push(m87, m88);
+  TpdfValue *m89 = tpdf_value_new_record(362, 1);
+  tpdf_value_push(m89, tpdf_value_new_arm(363, TPDF_CBZ_IMAGE_FORMAT_PNG));
+  tpdf_value_push(m87, m89);
+  TpdfValue *m90 = tpdf_value_new_record(362, 2);
+  tpdf_value_push(m87, m90);
+  TpdfValue *m91 = tpdf_value_new_record(362, 3);
+  tpdf_value_push(m87, m91);
+  const TpdfValue *m92 = keep(m87);
+  const TpdfValue *m93 = m92;
+  for (size_t at_m93 = 0; at_m93 < tpdf_value_count(m93); at_m93++) {
+    const TpdfValue *the_one = tpdf_value_at(m93, at_m93);
     (void)the_one;
     show(the_one);
   }
-  TpdfValue *m88 = tpdf_value_new_list();
-  TpdfValue *m89 = tpdf_value_new_record(377, 0);
-  tpdf_value_push(m88, m89);
-  TpdfValue *m90 = tpdf_value_new_record(377, 1);
-  tpdf_value_push(m88, m90);
-  TpdfValue *m91 = tpdf_value_new_record(377, 2);
-  tpdf_value_push(m88, m91);
-  TpdfValue *m92 = tpdf_value_new_record(377, 3);
-  tpdf_value_push(m88, m92);
-  TpdfValue *m93 = tpdf_value_new_record(377, 4);
-  tpdf_value_push(m88, m93);
-  TpdfValue *m94 = tpdf_value_new_record(377, 5);
-  tpdf_value_push(m88, m94);
-  TpdfValue *m95 = tpdf_value_new_record(377, 6);
-  tpdf_value_push(m95, new_bytes(bytes_from("\001\000\377", 3)));
-  tpdf_value_push(m88, m95);
-  TpdfValue *m96 = tpdf_value_new_record(377, 7);
-  tpdf_value_push(m88, m96);
-  TpdfValue *m97 = tpdf_value_new_record(377, 8);
-  tpdf_value_push(m88, m97);
-  TpdfValue *m98 = tpdf_value_new_record(377, 9);
-  tpdf_value_push(m88, m98);
-  const TpdfValue *m99 = keep(m88);
-  const TpdfValue *m100 = m99;
-  for (size_t at_m100 = 0; at_m100 < tpdf_value_count(m100); at_m100++) {
-    const TpdfValue *the_one = tpdf_value_at(m100, at_m100);
+  TpdfValue *m94 = tpdf_value_new_list();
+  TpdfValue *m95 = tpdf_value_new_record(377, 0);
+  tpdf_value_push(m94, m95);
+  TpdfValue *m96 = tpdf_value_new_record(377, 1);
+  tpdf_value_push(m94, m96);
+  TpdfValue *m97 = tpdf_value_new_record(377, 2);
+  tpdf_value_push(m94, m97);
+  TpdfValue *m98 = tpdf_value_new_record(377, 3);
+  tpdf_value_push(m94, m98);
+  TpdfValue *m99 = tpdf_value_new_record(377, 4);
+  tpdf_value_push(m94, m99);
+  TpdfValue *m100 = tpdf_value_new_record(377, 5);
+  tpdf_value_push(m94, m100);
+  TpdfValue *m101 = tpdf_value_new_record(377, 6);
+  tpdf_value_push(m101, new_bytes(bytes_from("\001\000\377", 3)));
+  tpdf_value_push(m94, m101);
+  TpdfValue *m102 = tpdf_value_new_record(377, 7);
+  tpdf_value_push(m94, m102);
+  TpdfValue *m103 = tpdf_value_new_record(377, 8);
+  tpdf_value_push(m94, m103);
+  TpdfValue *m104 = tpdf_value_new_record(377, 9);
+  tpdf_value_push(m94, m104);
+  const TpdfValue *m105 = keep(m94);
+  const TpdfValue *m106 = m105;
+  for (size_t at_m106 = 0; at_m106 < tpdf_value_count(m106); at_m106++) {
+    const TpdfValue *the_one = tpdf_value_at(m106, at_m106);
     (void)the_one;
     show(the_one);
   }
-  TpdfValue *m101 = tpdf_value_new_list();
-  TpdfValue *m102 = tpdf_value_new_record(385, 0);
-  TpdfValue *m103 = tpdf_value_new_record(382, 0);
-  tpdf_value_push(m103, new_text(text_from("t1\303\251", 4)));
-  tpdf_value_push(m103, tpdf_value_new_uint(2));
-  tpdf_value_push(m103, m102);
-  tpdf_value_push(m103, tpdf_value_new_uint(4));
-  tpdf_value_push(m103, tpdf_value_new_uint(5));
-  tpdf_value_push(m101, m103);
-  TpdfValue *m104 = tpdf_value_new_record(385, 1);
-  TpdfValue *m105 = tpdf_value_new_record(382, 0);
-  tpdf_value_push(m105, new_text(text_from("t6\303\251", 4)));
-  tpdf_value_push(m105, tpdf_value_new_uint(7));
-  tpdf_value_push(m105, m104);
-  tpdf_value_push(m105, tpdf_value_new_uint(9));
-  tpdf_value_push(m105, tpdf_value_new_uint(10));
-  tpdf_value_push(m101, m105);
-  const TpdfValue *m106 = keep(m101);
-  const TpdfValue *m107 = m106;
-  for (size_t at_m107 = 0; at_m107 < tpdf_value_count(m107); at_m107++) {
-    const TpdfValue *the_one = tpdf_value_at(m107, at_m107);
+  TpdfValue *m107 = tpdf_value_new_list();
+  TpdfValue *m108 = tpdf_value_new_record(385, 0);
+  TpdfValue *m109 = tpdf_value_new_record(382, 0);
+  tpdf_value_push(m109, new_text(text_from("t1\303\251", 4)));
+  tpdf_value_push(m109, tpdf_value_new_uint(2));
+  tpdf_value_push(m109, m108);
+  tpdf_value_push(m109, tpdf_value_new_uint(4));
+  tpdf_value_push(m109, tpdf_value_new_uint(5));
+  tpdf_value_push(m107, m109);
+  TpdfValue *m110 = tpdf_value_new_record(385, 1);
+  TpdfValue *m111 = tpdf_value_new_record(382, 0);
+  tpdf_value_push(m111, new_text(text_from("t6\303\251", 4)));
+  tpdf_value_push(m111, tpdf_value_new_uint(7));
+  tpdf_value_push(m111, m110);
+  tpdf_value_push(m111, tpdf_value_new_uint(9));
+  tpdf_value_push(m111, tpdf_value_new_uint(10));
+  tpdf_value_push(m107, m111);
+  const TpdfValue *m112 = keep(m107);
+  const TpdfValue *m113 = m112;
+  for (size_t at_m113 = 0; at_m113 < tpdf_value_count(m113); at_m113++) {
+    const TpdfValue *the_one = tpdf_value_at(m113, at_m113);
     (void)the_one;
     show(the_one);
-    int m108 = 0;
-    check(tpdf_tar_entry_is_directory(the_one, &m108));
-    show(keep(tpdf_value_new_bool(m108)));
+    int m114 = 0;
+    check(tpdf_tar_entry_is_directory(the_one, &m114));
+    show(keep(tpdf_value_new_bool(m114)));
   }
-  TpdfValue *m109 = tpdf_value_new_list();
-  tpdf_value_push(m109, tpdf_value_new_arm(384, TPDF_TAR_ERROR_NOT_A_TAR));
-  tpdf_value_push(m109, tpdf_value_new_arm(384, TPDF_TAR_ERROR_TOO_MANY_ENTRIES));
-  const TpdfValue *m110 = keep(m109);
-  const TpdfValue *m111 = m110;
-  for (size_t at_m111 = 0; at_m111 < tpdf_value_count(m111); at_m111++) {
-    int the_one = (int)tpdf_value_arm(tpdf_value_at(m111, at_m111));
+  TpdfValue *m115 = tpdf_value_new_list();
+  tpdf_value_push(m115, tpdf_value_new_arm(384, TPDF_TAR_ERROR_NOT_A_TAR));
+  tpdf_value_push(m115, tpdf_value_new_arm(384, TPDF_TAR_ERROR_TOO_MANY_ENTRIES));
+  const TpdfValue *m116 = keep(m115);
+  const TpdfValue *m117 = m116;
+  for (size_t at_m117 = 0; at_m117 < tpdf_value_count(m117); at_m117++) {
+    int the_one = (int)tpdf_value_arm(tpdf_value_at(m117, at_m117));
     (void)the_one;
     show(keep(tpdf_value_new_arm(384, (uint16_t)the_one)));
   }
-  TpdfValue *m112 = tpdf_value_new_list();
-  TpdfValue *m113 = tpdf_value_new_record(393, 0);
-  TpdfValue *m114 = tpdf_value_new_record(389, 0);
-  tpdf_value_push(m114, new_text(text_from("t1\303\251", 4)));
-  tpdf_value_push(m114, m113);
-  tpdf_value_push(m114, tpdf_value_new_uint(4));
-  tpdf_value_push(m114, tpdf_value_new_uint(5));
-  tpdf_value_push(m114, tpdf_value_new_uint(6));
-  tpdf_value_push(m114, tpdf_value_new_bool(1));
-  tpdf_value_push(m114, tpdf_value_new_bool(0));
-  tpdf_value_push(m114, tpdf_value_new_uint(9));
-  tpdf_value_push(m114, tpdf_value_new_uint(10));
-  tpdf_value_push(m112, m114);
-  TpdfValue *m115 = tpdf_value_new_record(393, 1);
-  TpdfValue *m116 = tpdf_value_new_record(389, 0);
-  tpdf_value_push(m116, new_text(text_from("t11\303\251", 5)));
-  tpdf_value_push(m116, m115);
-  tpdf_value_push(m116, NULL);
-  tpdf_value_push(m116, tpdf_value_new_uint(14));
-  tpdf_value_push(m116, tpdf_value_new_uint(15));
-  tpdf_value_push(m116, tpdf_value_new_bool(0));
-  tpdf_value_push(m116, tpdf_value_new_bool(1));
-  tpdf_value_push(m116, tpdf_value_new_uint(18));
-  tpdf_value_push(m116, tpdf_value_new_uint(19));
-  tpdf_value_push(m112, m116);
-  const TpdfValue *m117 = keep(m112);
-  const TpdfValue *m118 = m117;
-  for (size_t at_m118 = 0; at_m118 < tpdf_value_count(m118); at_m118++) {
-    const TpdfValue *the_one = tpdf_value_at(m118, at_m118);
+  TpdfValue *m118 = tpdf_value_new_list();
+  TpdfValue *m119 = tpdf_value_new_record(393, 0);
+  TpdfValue *m120 = tpdf_value_new_record(389, 0);
+  tpdf_value_push(m120, new_text(text_from("t1\303\251", 4)));
+  tpdf_value_push(m120, m119);
+  tpdf_value_push(m120, tpdf_value_new_uint(4));
+  tpdf_value_push(m120, tpdf_value_new_uint(5));
+  tpdf_value_push(m120, tpdf_value_new_uint(6));
+  tpdf_value_push(m120, tpdf_value_new_bool(1));
+  tpdf_value_push(m120, tpdf_value_new_bool(0));
+  tpdf_value_push(m120, tpdf_value_new_uint(9));
+  tpdf_value_push(m120, tpdf_value_new_uint(10));
+  tpdf_value_push(m118, m120);
+  TpdfValue *m121 = tpdf_value_new_record(393, 1);
+  TpdfValue *m122 = tpdf_value_new_record(389, 0);
+  tpdf_value_push(m122, new_text(text_from("t11\303\251", 5)));
+  tpdf_value_push(m122, m121);
+  tpdf_value_push(m122, NULL);
+  tpdf_value_push(m122, tpdf_value_new_uint(14));
+  tpdf_value_push(m122, tpdf_value_new_uint(15));
+  tpdf_value_push(m122, tpdf_value_new_bool(0));
+  tpdf_value_push(m122, tpdf_value_new_bool(1));
+  tpdf_value_push(m122, tpdf_value_new_uint(18));
+  tpdf_value_push(m122, tpdf_value_new_uint(19));
+  tpdf_value_push(m118, m122);
+  const TpdfValue *m123 = keep(m118);
+  const TpdfValue *m124 = m123;
+  for (size_t at_m124 = 0; at_m124 < tpdf_value_count(m124); at_m124++) {
+    const TpdfValue *the_one = tpdf_value_at(m124, at_m124);
     (void)the_one;
     show(the_one);
-    int m119 = 0;
-    check(tpdf_zip_entry_is_directory(the_one, &m119));
-    show(keep(tpdf_value_new_bool(m119)));
+    int m125 = 0;
+    check(tpdf_zip_entry_is_directory(the_one, &m125));
+    show(keep(tpdf_value_new_bool(m125)));
   }
-  TpdfValue *m120 = tpdf_value_new_list();
-  tpdf_value_push(m120, tpdf_value_new_arm(394, TPDF_ZIP_METHOD_FEATURE_ZSTANDARD_DICTIONARY));
-  tpdf_value_push(m120, tpdf_value_new_arm(394, TPDF_ZIP_METHOD_FEATURE_BZIP2_RANDOMISED));
-  const TpdfValue *m121 = keep(m120);
-  const TpdfValue *m122 = m121;
-  for (size_t at_m122 = 0; at_m122 < tpdf_value_count(m122); at_m122++) {
-    int the_one = (int)tpdf_value_arm(tpdf_value_at(m122, at_m122));
+  TpdfValue *m126 = tpdf_value_new_list();
+  tpdf_value_push(m126, tpdf_value_new_arm(394, TPDF_ZIP_METHOD_FEATURE_ZSTANDARD_DICTIONARY));
+  tpdf_value_push(m126, tpdf_value_new_arm(394, TPDF_ZIP_METHOD_FEATURE_BZIP2_RANDOMISED));
+  const TpdfValue *m127 = keep(m126);
+  const TpdfValue *m128 = m127;
+  for (size_t at_m128 = 0; at_m128 < tpdf_value_count(m128); at_m128++) {
+    int the_one = (int)tpdf_value_arm(tpdf_value_at(m128, at_m128));
     (void)the_one;
     show(keep(tpdf_value_new_arm(394, (uint16_t)the_one)));
-    uint16_t m123 = 0;
-    check(tpdf_zip_method_feature_method(the_one, &m123));
-    show(keep(tpdf_value_new_uint(m123)));
+    uint16_t m129 = 0;
+    check(tpdf_zip_method_feature_method(the_one, &m129));
+    show(keep(tpdf_value_new_uint(m129)));
   }
-  Bytes m125 = bytes_from("\001\000\377", 3);
-  TpdfValue *m126 = tpdf_value_new_record(379, 0);
-  tpdf_value_push(m126, tpdf_value_new_uint(3));
-  tpdf_value_push(m126, tpdf_value_new_uint(4));
-  tpdf_value_push(m126, tpdf_value_new_uint(5));
-  tpdf_value_push(m126, tpdf_value_new_uint(6));
-  tpdf_value_push(m126, tpdf_value_new_uint(7));
-  const TpdfValue *m127 = keep(m126);
-  TpdfSevenZipArchive *m128 = NULL;
-  int went124 = went(tpdf_seven_zip_archive_open(m125.data, m125.len, m127, &m128));
-  later(m128, free_seven_zip_archive);
-  if (went124) {
-    TpdfSevenZipArchive *the_made128 = m128;
-    (void)the_made128;
+  Bytes m131 = bytes_from("\001\000\377", 3);
+  TpdfValue *m132 = tpdf_value_new_record(379, 0);
+  tpdf_value_push(m132, tpdf_value_new_uint(3));
+  tpdf_value_push(m132, tpdf_value_new_uint(4));
+  tpdf_value_push(m132, tpdf_value_new_uint(5));
+  tpdf_value_push(m132, tpdf_value_new_uint(6));
+  tpdf_value_push(m132, tpdf_value_new_uint(7));
+  const TpdfValue *m133 = keep(m132);
+  TpdfSevenZipArchive *m134 = NULL;
+  int went130 = went(tpdf_seven_zip_archive_open(m131.data, m131.len, m133, &m134));
+  later(m134, free_seven_zip_archive);
+  if (went130) {
+    TpdfSevenZipArchive *the_made134 = m134;
+    (void)the_made134;
     show_object(374);
   }
-  Bytes m130 = bytes_from("\010\000\377", 3);
-  TpdfValue *m131 = tpdf_value_new_record(386, 0);
-  tpdf_value_push(m131, tpdf_value_new_uint(10));
-  tpdf_value_push(m131, tpdf_value_new_uint(11));
-  const TpdfValue *m132 = keep(m131);
-  TpdfTarArchive *m133 = NULL;
-  int went129 = went(tpdf_tar_archive_open(m130.data, m130.len, m132, &m133));
-  later(m133, free_tar_archive);
-  if (went129) {
-    TpdfTarArchive *the_made133 = m133;
-    (void)the_made133;
+  Bytes m136 = bytes_from("\010\000\377", 3);
+  TpdfValue *m137 = tpdf_value_new_record(386, 0);
+  tpdf_value_push(m137, tpdf_value_new_uint(10));
+  tpdf_value_push(m137, tpdf_value_new_uint(11));
+  const TpdfValue *m138 = keep(m137);
+  TpdfTarArchive *m139 = NULL;
+  int went135 = went(tpdf_tar_archive_open(m136.data, m136.len, m138, &m139));
+  later(m139, free_tar_archive);
+  if (went135) {
+    TpdfTarArchive *the_made139 = m139;
+    (void)the_made139;
     show_object(381);
   }
-  int m134 = 0;
-  check(tpdf_cbz_comic_info_is_comic_info(c_text(text_from("t12\303\251", 5)), &m134));
-  show(keep(tpdf_value_new_bool(m134)));
-  Bytes m135 = bytes_from("\015\000\377", 3);
-  int has_m136 = 0;
-  int m136 = 0;
-  check(tpdf_cbz_image_format(m135.data, m135.len, &has_m136, &m136));
-  show(keep(has_m136 ? tpdf_value_new_arm(363, (uint16_t)m136) : tpdf_value_new_nothing()));
+  int m140 = 0;
+  check(tpdf_cbz_comic_info_is_comic_info(c_text(text_from("t12\303\251", 5)), &m140));
+  show(keep(tpdf_value_new_bool(m140)));
+  Bytes m141 = bytes_from("\015\000\377", 3);
+  int has_m142 = 0;
+  int m142 = 0;
+  check(tpdf_cbz_image_format(m141.data, m141.len, &has_m142, &m142));
+  show(keep(has_m142 ? tpdf_value_new_arm(363, (uint16_t)m142) : tpdf_value_new_nothing()));
   show(keep(tpdf_value_new_uint(tpdf_cbz_document_overhead())));
   show(keep(tpdf_value_new_uint(tpdf_cbz_max_cbz_pages())));
   show(keep(tpdf_value_new_uint(tpdf_cbz_max_comic_info_bytes())));
@@ -23940,7 +24365,7 @@ static void annotations_script(void) {
   TpdfEditor *the_editor = given_edit(the_doc);
   (void)the_editor;
   TpdfStandIns *m6 = NULL;
-  check(tpdf_stand_ins_of(shown_117, NULL, NULL, &m6));
+  check(tpdf_stand_ins_of(shown_119, NULL, NULL, &m6));
   later(m6, free_stand_ins);
   check(tpdf_editor_set_stand_ins(the_editor, m6));
   (void)NULL;
@@ -26297,7 +26722,7 @@ static void forms_script(void) {
   check(tpdf_fdf_file_to_fdf(the_file, &m112));
   show(keep(new_bytes(bytes_of(keep(buffer(m112))))));
   TpdfResourceProvider *m113 = NULL;
-  check(tpdf_resource_provider_of(shown_127, NULL, NULL, &m113));
+  check(tpdf_resource_provider_of(shown_129, NULL, NULL, &m113));
   later(m113, free_resource_provider);
   TpdfHostResources *m114 = NULL;
   check(tpdf_host_resources_new(m113, &m114));
@@ -27847,7 +28272,7 @@ static void save_options_script(void) {
   TpdfDocument *the_beside = given_open(bytes_from("\045\120\104\106\055\061\056\067\012\061\040\060\040\157\142\152\040\074\074\057\124\171\160\145\057\103\141\164\141\154\157\147\057\120\141\147\145\163\040\062\040\060\040\122\076\076\040\145\156\144\157\142\152\012\062\040\060\040\157\142\152\040\074\074\057\124\171\160\145\057\120\141\147\145\163\057\113\151\144\163\133\063\040\060\040\122\135\057\103\157\165\156\164\040\061\057\115\145\144\151\141\102\157\170\133\060\040\060\040\062\060\060\040\061\060\060\135\076\076\040\145\156\144\157\142\152\012\063\040\060\040\157\142\152\040\074\074\057\124\171\160\145\057\120\141\147\145\057\120\141\162\145\156\164\040\062\040\060\040\122\057\103\157\156\164\145\156\164\163\040\064\040\060\040\122\076\076\040\145\156\144\157\142\152\012\064\040\060\040\157\142\152\040\074\074\057\114\145\156\147\164\150\040\060\057\106\050\143\157\156\164\145\156\164\056\164\170\164\051\076\076\012\163\164\162\145\141\155\012\012\145\156\144\163\164\162\145\141\155\040\145\156\144\157\142\152\012\164\162\141\151\154\145\162\040\074\074\057\122\157\157\164\040\061\040\060\040\122\057\123\151\172\145\040\065\076\076\012", 278));
   (void)the_beside;
   TpdfResourceProvider *m29 = NULL;
-  check(tpdf_resource_provider_of(shown_135, NULL, NULL, &m29));
+  check(tpdf_resource_provider_of(shown_137, NULL, NULL, &m29));
   later(m29, free_resource_provider);
   TpdfExternalFiles *m30 = NULL;
   check(tpdf_external_files_new(m29, &m30));
@@ -27855,7 +28280,7 @@ static void save_options_script(void) {
   TpdfExternalFiles *the_files = m30;
   (void)the_files;
   TpdfResourceProvider *m31 = NULL;
-  check(tpdf_resource_provider_of(shown_137, NULL, NULL, &m31));
+  check(tpdf_resource_provider_of(shown_139, NULL, NULL, &m31));
   later(m31, free_resource_provider);
   TpdfExternalFiles *m32 = NULL;
   check(tpdf_external_files_at(m31, c_text(text_from("no address", 10)), &m32));
@@ -28823,7 +29248,7 @@ static void openers_script(void) {
   const TpdfValue *the_page = keep(m3);
   (void)the_page;
   TpdfResourceProvider *m4 = NULL;
-  check(tpdf_resource_provider_of(shown_140, NULL, NULL, &m4));
+  check(tpdf_resource_provider_of(shown_142, NULL, NULL, &m4));
   later(m4, free_resource_provider);
   TpdfHostResources *m5 = NULL;
   check(tpdf_host_resources_new(m4, &m5));
@@ -29065,7 +29490,7 @@ static void openers_script(void) {
   TpdfValue *m82 = NULL;
   check(tpdf_open_options_with_address(keep(m81), c_text(text_from("https://example.com/page.html", 29)), &m82));
   TpdfResourceProvider *m83 = NULL;
-  check(tpdf_resource_provider_of(shown_149, NULL, NULL, &m83));
+  check(tpdf_resource_provider_of(shown_150, NULL, NULL, &m83));
   later(m83, free_resource_provider);
   TpdfValue *m84 = NULL;
   check(tpdf_open_options_with_resources(keep(m82), m83, &m84));
@@ -29116,7 +29541,7 @@ static void openers_script(void) {
   check(tpdf_document_pages(m100, &m101));
   show(keep(m101));
   TpdfDocumentHandler *m102 = NULL;
-  check(tpdf_document_handler_of(shown_150, NULL, NULL, &m102));
+  check(tpdf_document_handler_of(shown_151, NULL, NULL, &m102));
   later(m102, free_document_handler);
   TpdfDocumentHandler *the_cards = m102;
   (void)the_cards;
@@ -29143,7 +29568,7 @@ static void openers_script(void) {
   show(keep(tpdf_value_new_uint(m110)));
   TpdfValue *m111 = tpdf_value_new_list();
   TpdfDocumentHandler *m112 = NULL;
-  check(tpdf_document_handler_of(shown_152, NULL, NULL, &m112));
+  check(tpdf_document_handler_of(shown_153, NULL, NULL, &m112));
   later(m112, free_document_handler);
   tpdf_value_push(m111, value_document_handler(m112));
   tpdf_value_push(m111, value_document_handler(the_cards));
@@ -29167,7 +29592,7 @@ static void openers_script(void) {
   check(tpdf_open_options_default(&m120));
   const TpdfValue *m121 = keep(m120);
   TpdfDocumentHandler *m122 = NULL;
-  check(tpdf_document_handler_of(shown_154, NULL, NULL, &m122));
+  check(tpdf_document_handler_of(shown_155, NULL, NULL, &m122));
   later(m122, free_document_handler);
   TpdfValue *m123 = NULL;
   check(tpdf_open_options_with_handler(m121, m122, &m123));
@@ -29188,7 +29613,7 @@ static void openers_script(void) {
   check(tpdf_open_options_default(&m130));
   const TpdfValue *m131 = keep(m130);
   TpdfSecurityHandler *m132 = NULL;
-  check(tpdf_security_handler_of(shown_155, NULL, NULL, shown_156, NULL, NULL, &m132));
+  check(tpdf_security_handler_of(shown_156, NULL, NULL, shown_157, NULL, NULL, &m132));
   later(m132, free_security_handler);
   TpdfValue *m133 = NULL;
   check(tpdf_open_options_with_security_handler(m131, m132, &m133));
@@ -30867,7 +31292,7 @@ static void security_handlers_script(void) {
   check(tpdf_document_shared_cos(the_locked, &m2));
   later(m2, free_cos_document);
   TpdfSecurityHandler *m3 = NULL;
-  check(tpdf_security_handler_of(shown_170, NULL, NULL, shown_171, NULL, NULL, &m3));
+  check(tpdf_security_handler_of(shown_171, NULL, NULL, shown_172, NULL, NULL, &m3));
   later(m3, free_security_handler);
   int has_m4 = 0;
   int m4 = 0;
@@ -30876,7 +31301,7 @@ static void security_handlers_script(void) {
   refused(tpdf_document_readable(the_locked));
   (void)NULL;
   TpdfSecurityHandler *m6 = NULL;
-  check(tpdf_security_handler_of(shown_172, NULL, NULL, shown_173, NULL, NULL, &m6));
+  check(tpdf_security_handler_of(shown_173, NULL, NULL, shown_174, NULL, NULL, &m6));
   later(m6, free_security_handler);
   TpdfSecurityHandler *the_each = m6;
   (void)the_each;
@@ -30910,7 +31335,7 @@ static void security_handlers_script(void) {
   check(tpdf_open_options_default(&m18));
   const TpdfValue *m19 = keep(m18);
   TpdfSecurityHandler *m20 = NULL;
-  check(tpdf_security_handler_of(shown_174, NULL, NULL, shown_175, NULL, NULL, &m20));
+  check(tpdf_security_handler_of(shown_175, NULL, NULL, shown_176, NULL, NULL, &m20));
   later(m20, free_security_handler);
   TpdfValue *m21 = NULL;
   check(tpdf_open_options_with_security_handler(m19, m20, &m21));
@@ -30925,7 +31350,7 @@ static void security_handlers_script(void) {
   check(tpdf_open_options_default(&m25));
   const TpdfValue *m26 = keep(m25);
   TpdfSecurityHandler *m27 = NULL;
-  check(tpdf_security_handler_of(shown_176, NULL, NULL, shown_177, NULL, NULL, &m27));
+  check(tpdf_security_handler_of(shown_177, NULL, NULL, shown_178, NULL, NULL, &m27));
   later(m27, free_security_handler);
   TpdfValue *m28 = NULL;
   check(tpdf_open_options_with_security_handler(m26, m27, &m28));
@@ -30938,7 +31363,7 @@ static void security_handlers_script(void) {
   check(tpdf_open_options_default(&m31));
   const TpdfValue *m32 = keep(m31);
   TpdfSecurityHandler *m33 = NULL;
-  check(tpdf_security_handler_of(shown_178, NULL, NULL, shown_179, NULL, NULL, &m33));
+  check(tpdf_security_handler_of(shown_179, NULL, NULL, shown_180, NULL, NULL, &m33));
   later(m33, free_security_handler);
   TpdfValue *m34 = NULL;
   check(tpdf_open_options_with_security_handler(m32, m33, &m34));
@@ -31693,7 +32118,7 @@ static void content_script(void) {
   tpdf_value_push(m5, m7);
   const TpdfValue *m8 = keep(m5);
   TpdfValue *m9 = NULL;
-  check(tpdf_content_filter_filter_parts(the_watched, m8, 1, shown_186, NULL, &m9));
+  check(tpdf_content_filter_filter_parts(the_watched, m8, 1, shown_187, NULL, &m9));
   show(keep(m9));
   TpdfEditor *the_changed = given_edit(the_doc);
   (void)the_changed;
@@ -31703,7 +32128,7 @@ static void content_script(void) {
   tpdf_value_push(m10, m11);
   const TpdfValue *m12 = keep(m10);
   TpdfValue *m13 = NULL;
-  check(tpdf_content_filter_filter_parts(the_changed, m12, 0, shown_187, NULL, &m13));
+  check(tpdf_content_filter_filter_parts(the_changed, m12, 0, shown_188, NULL, &m13));
   show(keep(m13));
   show(keep(new_bytes(given_saved(the_changed))));
   TpdfEditor *the_cleaned = given_edit(the_doc);
@@ -31788,7 +32213,7 @@ static void content_script(void) {
 
 static void host_resources_script(void) {
   TpdfResourceProvider *m1 = NULL;
-  check(tpdf_resource_provider_of(shown_188, NULL, NULL, &m1));
+  check(tpdf_resource_provider_of(shown_189, NULL, NULL, &m1));
   later(m1, free_resource_provider);
   TpdfResourceProvider *the_served = m1;
   (void)the_served;
@@ -31863,7 +32288,7 @@ static void host_resources_script(void) {
   later(m23, free_host_resources);
   show_object(m23 == NULL ? 0 : 884);
   TpdfResourceProvider *m24 = NULL;
-  check(tpdf_resource_provider_of(shown_189, NULL, NULL, &m24));
+  check(tpdf_resource_provider_of(shown_190, NULL, NULL, &m24));
   later(m24, free_resource_provider);
   TpdfHostResources *m25 = NULL;
   check(tpdf_host_resources_new(m24, &m25));
@@ -33328,7 +33753,7 @@ static void actions_script(void) {
   const TpdfValue *m20 = keep(m18);
   const TpdfValue *m21 = keep(new_text(text_from("Ada", 3)));
   TpdfValue *m22 = NULL;
-  check(tpdf_form_actions_submission_by(the_editor, the_asked, (is_there(m17) ? c_text(text_of(m17)) : NULL), (is_there(m20) ? m20 : NULL), (is_there(m21) ? c_text(text_of(m21)) : NULL), shown_213, NULL, &m22));
+  check(tpdf_form_actions_submission_by(the_editor, the_asked, (is_there(m17) ? c_text(text_of(m17)) : NULL), (is_there(m20) ? m20 : NULL), (is_there(m21) ? c_text(text_of(m21)) : NULL), shown_214, NULL, &m22));
   show(keep(m22));
   TpdfValue *m23 = tpdf_value_new_record(978, 0);
   tpdf_value_push(m23, tpdf_value_new_bool(0));
@@ -33343,7 +33768,7 @@ static void actions_script(void) {
   const TpdfValue *m27 = keep(tpdf_value_new_nothing());
   const TpdfValue *m28 = keep(tpdf_value_new_nothing());
   TpdfValue *m29 = NULL;
-  check(tpdf_form_actions_submission_by(the_editor, m25, (is_there(m26) ? c_text(text_of(m26)) : NULL), (is_there(m27) ? m27 : NULL), (is_there(m28) ? c_text(text_of(m28)) : NULL), shown_214, NULL, &m29));
+  check(tpdf_form_actions_submission_by(the_editor, m25, (is_there(m26) ? c_text(text_of(m26)) : NULL), (is_there(m27) ? m27 : NULL), (is_there(m28) ? c_text(text_of(m28)) : NULL), shown_215, NULL, &m29));
   show(keep(new_bytes(bytes_of(tpdf_value_at(keep(m29), 3)))));
   TpdfValue *m30 = NULL;
   check(tpdf_submit_form_default(&m30));
@@ -33352,7 +33777,7 @@ static void actions_script(void) {
   const TpdfValue *m33 = keep(tpdf_value_new_nothing());
   const TpdfValue *m34 = keep(tpdf_value_new_nothing());
   TpdfValue *m35 = NULL;
-  refused(tpdf_form_actions_submission_by(the_editor, m31, (is_there(m32) ? c_text(text_of(m32)) : NULL), (is_there(m33) ? m33 : NULL), (is_there(m34) ? c_text(text_of(m34)) : NULL), shown_215, NULL, &m35));
+  refused(tpdf_form_actions_submission_by(the_editor, m31, (is_there(m32) ? c_text(text_of(m32)) : NULL), (is_there(m33) ? m33 : NULL), (is_there(m34) ? c_text(text_of(m34)) : NULL), shown_216, NULL, &m35));
   (void)keep(m35);
   TpdfValue *m36 = tpdf_value_new_list();
   TpdfValue *m37 = tpdf_value_new_record(949, 1);
@@ -33385,7 +33810,7 @@ static void actions_script(void) {
   check(tpdf_form_actions_import_file(the_editor, keep(m48), &m49));
   show(tpdf_imported_data_filled(keep(m49)));
   TpdfResourceProvider *m50 = NULL;
-  check(tpdf_resource_provider_of(shown_216, NULL, NULL, &m50));
+  check(tpdf_resource_provider_of(shown_217, NULL, NULL, &m50));
   later(m50, free_resource_provider);
   TpdfHostResources *m51 = NULL;
   check(tpdf_host_resources_new(m50, &m51));
@@ -34961,23 +35386,23 @@ static void spelling_script(void) {
   (void)the_page;
   const TpdfValue *m12 = keep(new_text(text_from("en-GB", 5)));
   TpdfValue *m13 = NULL;
-  check(tpdf_spelling_misspelled(c_text(text_from("It's tow words", 14)), (is_there(m12) ? c_text(text_of(m12)) : NULL), shown_223, NULL, &m13));
+  check(tpdf_spelling_misspelled(c_text(text_from("It's tow words", 14)), (is_there(m12) ? c_text(text_of(m12)) : NULL), shown_224, NULL, &m13));
   show(keep(m13));
   const TpdfValue *m14 = keep(tpdf_value_new_nothing());
   TpdfValue *m15 = NULL;
-  check(tpdf_spelling_misspelled(c_text(text_from("all known", 9)), (is_there(m14) ? c_text(text_of(m14)) : NULL), shown_224, NULL, &m15));
+  check(tpdf_spelling_misspelled(c_text(text_from("all known", 9)), (is_there(m14) ? c_text(text_of(m14)) : NULL), shown_225, NULL, &m15));
   show(keep(m15));
   TpdfValue *m16 = NULL;
-  check(tpdf_spelling_of(the_doc, shown_225, NULL, &m16));
+  check(tpdf_spelling_of(the_doc, shown_226, NULL, &m16));
   show(keep(m16));
   TpdfValue *m17 = NULL;
-  check(tpdf_spelling_of_page(the_page, shown_226, NULL, &m17));
+  check(tpdf_spelling_of_page(the_page, shown_227, NULL, &m17));
   show(tpdf_spelling_texts(keep(m17)));
   TpdfValue *m18 = NULL;
-  check(tpdf_spelling_over(the_editor, shown_227, NULL, &m18));
+  check(tpdf_spelling_over(the_editor, shown_228, NULL, &m18));
   show(tpdf_value_at(keep(m18), 1));
   TpdfValue *m19 = NULL;
-  check(tpdf_spelling_over_page(the_editor, 0, shown_228, NULL, &m19));
+  check(tpdf_spelling_over_page(the_editor, 0, shown_229, NULL, &m19));
   show(keep(m19));
   const TpdfValue *m20 = keep(new_text(text_from("font: 12pt Helvetica", 20)));
   TpdfRichTextTree *m21 = NULL;
@@ -35053,10 +35478,10 @@ static void media_script(void) {
   (void)the_named;
   show(the_named);
   TpdfValue *m7 = NULL;
-  check(tpdf_rendition_choose(the_named, shown_232, NULL, &m7));
+  check(tpdf_rendition_choose(the_named, shown_233, NULL, &m7));
   show(keep(m7));
   TpdfValue *m8 = NULL;
-  check(tpdf_rendition_choose(the_named, shown_233, NULL, &m8));
+  check(tpdf_rendition_choose(the_named, shown_234, NULL, &m8));
   show(keep(m8));
   TpdfValue *m9 = tpdf_value_new_record(31, 0);
   tpdf_value_push(m9, tpdf_value_new_uint(8));
@@ -35077,7 +35502,7 @@ static void media_script(void) {
   const TpdfValue *the_player = m15;
   (void)the_player;
   TpdfValue *m16 = NULL;
-  check(tpdf_rendition_choose(the_named, shown_234, NULL, &m16));
+  check(tpdf_rendition_choose(the_named, shown_235, NULL, &m16));
   const TpdfValue *m17 = keep(tpdf_value_new_bool(1));
   int m18 = 0;
   check(tpdf_media_rendition_admits(held(keep(m16)), the_player, is_there(m17), (int)tpdf_value_bool(m17), &m18));
@@ -35132,7 +35557,7 @@ static void media_script(void) {
   check(tpdf_sound_wave(the_sound, the_doc, &m33));
   show(keep(new_bytes(bytes_of(keep(buffer(m33))))));
   TpdfResourceProvider *m34 = NULL;
-  check(tpdf_resource_provider_of(shown_237, NULL, NULL, &m34));
+  check(tpdf_resource_provider_of(shown_238, NULL, NULL, &m34));
   later(m34, free_resource_provider);
   TpdfExternalFiles *m35 = NULL;
   check(tpdf_external_files_new(m34, &m35));
@@ -36119,180 +36544,327 @@ static void associated_files_script(void) {
   int m20 = 0;
   check(tpdf_builder_add_form_with_files(the_builder, m14.data, m14.len, m17, m19, &m20));
   show(keep(tpdf_value_new_bool(m20)));
-  TpdfValue *m21 = tpdf_value_new_list();
-  tpdf_value_push(m21, tpdf_value_new_uint(1));
-  tpdf_value_push(m21, tpdf_value_new_uint(7));
-  const TpdfValue *m22 = keep(m21);
-  TpdfValue *m23 = NULL;
-  check(tpdf_developer_extension_new(c_text(text_from("ADBE", 4)), m22, 3, &m23));
-  TpdfValue *m24 = NULL;
-  check(tpdf_developer_extension_with_url(keep(m23), c_text(text_from("https://example.com/", 20)), &m24));
-  TpdfValue *m25 = NULL;
-  check(tpdf_developer_extension_with_revision(keep(m24), c_text(text_from(":2022", 5)), &m25));
-  const TpdfValue *the_ours = keep(m25);
-  (void)the_ours;
+  Bytes m21 = bytes_from("\111\155", 2);
+  TpdfValue *m22 = tpdf_value_new_record(134, 1);
+  tpdf_value_push(m22, tpdf_value_new_uint(1));
+  tpdf_value_push(m22, tpdf_value_new_uint(1));
+  tpdf_value_push(m22, new_bytes(bytes_from("\141\142\143", 3)));
+  const TpdfValue *m23 = keep(m22);
+  TpdfValue *m24 = tpdf_value_new_list();
+  tpdf_value_push(m24, copy(the_data));
+  const TpdfValue *m25 = keep(m24);
   int m26 = 0;
-  check(tpdf_builder_declare_extension(the_builder, the_ours, &m26));
+  check(tpdf_builder_add_image_with_files(the_builder, m21.data, m21.len, m23, m25, &m26));
   show(keep(tpdf_value_new_bool(m26)));
-  TpdfValue *m27 = NULL;
-  check(tpdf_developer_extension_namespace_inclusion(&m27));
-  int m28 = 0;
-  check(tpdf_builder_declare_extension(the_builder, keep(m27), &m28));
-  show(keep(tpdf_value_new_bool(m28)));
+  TpdfValue *m27 = tpdf_value_new_list();
+  tpdf_value_push(m27, tpdf_value_new_uint(1));
+  tpdf_value_push(m27, tpdf_value_new_uint(7));
+  const TpdfValue *m28 = keep(m27);
+  TpdfValue *m29 = NULL;
+  check(tpdf_developer_extension_new(c_text(text_from("ADBE", 4)), m28, 3, &m29));
+  TpdfValue *m30 = NULL;
+  check(tpdf_developer_extension_with_url(keep(m29), c_text(text_from("https://example.com/", 20)), &m30));
+  TpdfValue *m31 = NULL;
+  check(tpdf_developer_extension_with_revision(keep(m30), c_text(text_from(":2022", 5)), &m31));
+  const TpdfValue *the_ours = keep(m31);
+  (void)the_ours;
+  int m32 = 0;
+  check(tpdf_builder_declare_extension(the_builder, the_ours, &m32));
+  show(keep(tpdf_value_new_bool(m32)));
+  TpdfValue *m33 = NULL;
+  check(tpdf_developer_extension_namespace_inclusion(&m33));
+  int m34 = 0;
+  check(tpdf_builder_declare_extension(the_builder, keep(m33), &m34));
+  show(keep(tpdf_value_new_bool(m34)));
   TpdfPageBuilder *the_page = given_begin(the_builder, 200.0, 200.0);
   (void)the_page;
-  int m29 = 0;
-  check(tpdf_page_builder_associate_file(the_page, the_data, &m29));
-  show(keep(tpdf_value_new_bool(m29)));
-  TpdfTag *m30 = NULL;
-  check(tpdf_tag_alt(given_tag(bytes_from("\106\151\147\165\162\145", 6)), c_text(text_from("A square", 8)), &m30));
-  later(m30, free_tag);
-  (void)given_opened(the_page, m30);
-  TpdfValue *m31 = tpdf_value_new_list();
-  tpdf_value_push(m31, copy(the_note));
-  const TpdfValue *m32 = keep(m31);
-  int m33 = 0;
-  check(tpdf_page_builder_begin_associated_files(the_page, m32, &m33));
-  show(keep(tpdf_value_new_bool(m33)));
-  TpdfPdfPath *m34 = NULL;
-  check(tpdf_pdf_path_new(&m34));
-  later(m34, free_pdf_path);
-  TpdfPdfPath *m35 = NULL;
-  check(tpdf_pdf_path_rectangle(m34, 10.0, 10.0, 30.0, 30.0, &m35));
-  later(m35, free_pdf_path);
-  TpdfValue *m36 = tpdf_value_new_list();
-  tpdf_value_push(m36, tpdf_value_new_real(1.0));
-  tpdf_value_push(m36, tpdf_value_new_real(0.0));
-  tpdf_value_push(m36, tpdf_value_new_real(0.0));
-  const TpdfValue *m37 = keep(m36);
-  TpdfValue *m38 = NULL;
-  check(tpdf_fill_of_color(m37, &m38));
-  TpdfValue *m39 = NULL;
-  check(tpdf_path_style_filled(keep(m38), &m39));
-  int m40 = 0;
-  check(tpdf_page_builder_draw(the_page, m35, keep(m39), &m40));
-  show(keep(tpdf_value_new_bool(m40)));
-  int m41 = 0;
-  check(tpdf_page_builder_end_associated_files(the_page, &m41));
-  show(keep(tpdf_value_new_bool(m41)));
-  (void)given_closed(the_page);
-  int m42 = 0;
-  check(tpdf_page_builder_end_associated_files(the_page, &m42));
-  show(keep(tpdf_value_new_bool(m42)));
-  TpdfValue *m43 = tpdf_value_new_record(48, 1);
-  tpdf_value_push(m43, new_text(text_from("https://example.com/", 20)));
-  const TpdfValue *m44 = keep(m43);
-  const TpdfValue *the_target = m44;
-  (void)the_target;
-  int m45 = 0;
-  check(tpdf_page_builder_link_value(the_page, 10.0, 10.0, 50.0, 30.0, the_target, &m45));
-  show(keep(tpdf_value_new_bool(m45)));
+  int m35 = 0;
+  check(tpdf_page_builder_associate_file(the_page, the_data, &m35));
+  show(keep(tpdf_value_new_bool(m35)));
+  TpdfTag *m36 = NULL;
+  check(tpdf_tag_alt(given_tag(bytes_from("\106\151\147\165\162\145", 6)), c_text(text_from("A square", 8)), &m36));
+  later(m36, free_tag);
+  (void)given_opened(the_page, m36);
+  TpdfValue *m37 = tpdf_value_new_list();
+  tpdf_value_push(m37, copy(the_note));
+  const TpdfValue *m38 = keep(m37);
+  int m39 = 0;
+  check(tpdf_page_builder_begin_associated_files(the_page, m38, &m39));
+  show(keep(tpdf_value_new_bool(m39)));
+  TpdfPdfPath *m40 = NULL;
+  check(tpdf_pdf_path_new(&m40));
+  later(m40, free_pdf_path);
+  TpdfPdfPath *m41 = NULL;
+  check(tpdf_pdf_path_rectangle(m40, 10.0, 10.0, 30.0, 30.0, &m41));
+  later(m41, free_pdf_path);
+  TpdfValue *m42 = tpdf_value_new_list();
+  tpdf_value_push(m42, tpdf_value_new_real(1.0));
+  tpdf_value_push(m42, tpdf_value_new_real(0.0));
+  tpdf_value_push(m42, tpdf_value_new_real(0.0));
+  const TpdfValue *m43 = keep(m42);
+  TpdfValue *m44 = NULL;
+  check(tpdf_fill_of_color(m43, &m44));
+  TpdfValue *m45 = NULL;
+  check(tpdf_path_style_filled(keep(m44), &m45));
   int m46 = 0;
-  check(tpdf_page_builder_link_for(the_page, 7, 10.0, 40.0, 50.0, 60.0, the_target, &m46));
+  check(tpdf_page_builder_draw(the_page, m41, keep(m45), &m46));
   show(keep(tpdf_value_new_bool(m46)));
   int m47 = 0;
-  check(tpdf_page_builder_associate_file_with_link(the_page, 0, the_note, &m47));
+  check(tpdf_page_builder_end_associated_files(the_page, &m47));
   show(keep(tpdf_value_new_bool(m47)));
-  Bytes m48 = bytes_from("\107\124\123\137\120\104\106\130", 8);
-  TpdfValue *m49 = NULL;
-  check(tpdf_new_output_intent_new(m48.data, m48.len, c_text(text_from("FOGRA39", 7)), &m49));
-  TpdfValue *m50 = NULL;
-  check(tpdf_new_output_intent_condition(keep(m49), c_text(text_from("Coated", 6)), &m50));
-  TpdfValue *m51 = NULL;
-  check(tpdf_new_output_intent_registry(keep(m50), c_text(text_from("http://www.color.org", 20)), &m51));
-  TpdfValue *m52 = NULL;
-  check(tpdf_new_output_intent_info(keep(m51), c_text(text_from("ISO Coated", 10)), &m52));
-  Bytes m53;
-  m53.data = tpdf_srgb_profile(&m53.len);
-  Bytes m54 = m53;
+  (void)given_closed(the_page);
+  int m48 = 0;
+  check(tpdf_page_builder_end_associated_files(the_page, &m48));
+  show(keep(tpdf_value_new_bool(m48)));
+  TpdfValue *m49 = tpdf_value_new_record(48, 1);
+  tpdf_value_push(m49, new_text(text_from("https://example.com/", 20)));
+  const TpdfValue *m50 = keep(m49);
+  const TpdfValue *the_target = m50;
+  (void)the_target;
+  int m51 = 0;
+  check(tpdf_page_builder_link_value(the_page, 10.0, 10.0, 50.0, 30.0, the_target, &m51));
+  show(keep(tpdf_value_new_bool(m51)));
+  int m52 = 0;
+  check(tpdf_page_builder_link_for(the_page, 7, 10.0, 40.0, 50.0, 60.0, the_target, &m52));
+  show(keep(tpdf_value_new_bool(m52)));
+  int m53 = 0;
+  check(tpdf_page_builder_associate_file_with_link(the_page, 0, the_note, &m53));
+  show(keep(tpdf_value_new_bool(m53)));
+  Bytes m54 = bytes_from("\107\124\123\137\120\104\106\130", 8);
   TpdfValue *m55 = NULL;
-  check(tpdf_new_output_intent_profile(keep(m52), m54.data, m54.len, TPDF_DEVICE_SPACE_RGB, &m55));
-  const TpdfValue *the_intent = keep(m55);
+  check(tpdf_new_output_intent_new(m54.data, m54.len, c_text(text_from("FOGRA39", 7)), &m55));
+  TpdfValue *m56 = NULL;
+  check(tpdf_new_output_intent_condition(keep(m55), c_text(text_from("Coated", 6)), &m56));
+  TpdfValue *m57 = NULL;
+  check(tpdf_new_output_intent_registry(keep(m56), c_text(text_from("http://www.color.org", 20)), &m57));
+  TpdfValue *m58 = NULL;
+  check(tpdf_new_output_intent_info(keep(m57), c_text(text_from("ISO Coated", 10)), &m58));
+  Bytes m59;
+  m59.data = tpdf_srgb_profile(&m59.len);
+  Bytes m60 = m59;
+  TpdfValue *m61 = NULL;
+  check(tpdf_new_output_intent_profile(keep(m58), m60.data, m60.len, TPDF_DEVICE_SPACE_RGB, &m61));
+  const TpdfValue *the_intent = keep(m61);
   (void)the_intent;
   show(the_intent);
-  int m56 = 0;
-  check(tpdf_page_builder_output_intent(the_page, the_intent, &m56));
-  show(keep(tpdf_value_new_bool(m56)));
+  int m62 = 0;
+  check(tpdf_page_builder_output_intent(the_page, the_intent, &m62));
+  show(keep(tpdf_value_new_bool(m62)));
+  TpdfValue *m63 = tpdf_value_new_list();
+  tpdf_value_push(m63, new_text(text_from("Cyan", 4)));
+  TpdfValue *m64 = tpdf_value_new_list();
+  tpdf_value_push(m64, new_text(text_from("https://example.com/paper.icc", 29)));
+  TpdfValue *m65 = NULL;
+  check(tpdf_profile_reference_default(&m65));
+  tpdf_value_set(m65, 1, m63);
+  tpdf_value_set(m65, 4, new_text(text_from("Paper", 5)));
+  tpdf_value_set(m65, 5, m64);
+  const TpdfValue *m66 = keep(m65);
+  const TpdfValue *the_elsewhere = m66;
+  (void)the_elsewhere;
+  int m67 = 0;
+  check(tpdf_profile_reference_is_writable(the_elsewhere, &m67));
+  show(keep(tpdf_value_new_bool(m67)));
+  TpdfValue *m68 = tpdf_value_new_list();
+  TpdfValue *m69 = tpdf_value_new_record(1500, 0);
+  tpdf_value_push(m69, new_text(text_from("Cyan", 4)));
+  tpdf_value_push(m69, tpdf_value_new_real(0.25));
+  tpdf_value_push(m68, m69);
+  TpdfValue *m70 = tpdf_value_new_list();
+  tpdf_value_push(m70, new_text(text_from("Cyan", 4)));
+  TpdfValue *m71 = tpdf_value_new_list();
+  TpdfValue *m72 = tpdf_value_new_list();
+  tpdf_value_push(m72, tpdf_value_new_real(0.0));
+  tpdf_value_push(m72, tpdf_value_new_real(0.75));
+  tpdf_value_push(m72, tpdf_value_new_real(1.0));
+  TpdfValue *m73 = tpdf_value_new_record(1495, 0);
+  tpdf_value_push(m73, new_text(text_from("Cyan", 4)));
+  tpdf_value_push(m73, m72);
+  tpdf_value_push(m71, m73);
+  TpdfValue *m74 = tpdf_value_new_record(1497, 0);
+  tpdf_value_push(m74, m68);
+  tpdf_value_push(m74, m70);
+  tpdf_value_push(m74, m71);
+  const TpdfValue *m75 = keep(m74);
+  const TpdfValue *the_hints = m75;
+  (void)the_hints;
+  int m76 = 0;
+  check(tpdf_mixing_hints_is_writable(the_hints, &m76));
+  show(keep(tpdf_value_new_bool(m76)));
+  TpdfValue *m77 = NULL;
+  check(tpdf_mixing_hints_default(&m77));
+  const TpdfValue *m78 = keep(m77);
+  int m79 = 0;
+  check(tpdf_mixing_hints_is_writable(m78, &m79));
+  show(keep(tpdf_value_new_bool(m79)));
+  Bytes m80 = bytes_from("\107\124\123\137\120\104\106\130", 8);
+  TpdfValue *m81 = NULL;
+  check(tpdf_new_output_intent_new(m80.data, m80.len, c_text(text_from("Paper", 5)), &m81));
+  TpdfValue *m82 = NULL;
+  check(tpdf_new_output_intent_by_reference(keep(m81), the_elsewhere, &m82));
+  TpdfValue *m83 = NULL;
+  check(tpdf_new_output_intent_mixing(keep(m82), the_hints, &m83));
+  Bytes m84 = bytes_from("\103\107\101\124\123\056\061\067", 8);
+  TpdfValue *m85 = NULL;
+  check(tpdf_new_output_intent_spectrum(keep(m83), c_text(text_from("Cyan", 4)), m84.data, m84.len, &m85));
+  int m86 = 0;
+  check(tpdf_page_builder_output_intent(the_page, keep(m85), &m86));
+  show(keep(tpdf_value_new_bool(m86)));
   (void)given_push(the_builder, the_page);
   TpdfDocument *the_made = given_open(given_finish(the_builder));
   (void)the_made;
-  TpdfValue *m57 = NULL;
-  check(tpdf_document_associated_files(the_made, &m57));
-  show(keep(m57));
-  TpdfValue *m58 = NULL;
-  check(tpdf_document_structure_associated_files(the_made, &m58));
-  show(keep(m58));
-  TpdfValue *m59 = NULL;
-  check(tpdf_document_extensions(the_made, &m59));
-  show(keep(m59));
-  TpdfValue *m60 = NULL;
-  check(tpdf_document_output_intents(the_made, &m60));
-  show(keep(m60));
-  TpdfPage *m61 = NULL;
-  check(tpdf_document_page(the_made, 0, &m61));
-  later(m61, free_page);
-  TpdfPage *the_first = m61;
+  TpdfValue *m87 = NULL;
+  check(tpdf_document_associated_files(the_made, &m87));
+  show(keep(m87));
+  TpdfValue *m88 = NULL;
+  check(tpdf_document_structure_associated_files(the_made, &m88));
+  show(keep(m88));
+  TpdfValue *m89 = NULL;
+  check(tpdf_document_extensions(the_made, &m89));
+  show(keep(m89));
+  TpdfValue *m90 = NULL;
+  check(tpdf_document_output_intents(the_made, &m90));
+  show(keep(m90));
+  TpdfPage *m91 = NULL;
+  check(tpdf_document_page(the_made, 0, &m91));
+  later(m91, free_page);
+  TpdfPage *the_first = m91;
   (void)the_first;
-  TpdfValue *m62 = NULL;
-  check(tpdf_page_associated_files(the_first, &m62));
-  show(keep(m62));
-  TpdfValue *m63 = NULL;
-  check(tpdf_page_annotation_associated_files(the_first, &m63));
-  show(keep(m63));
-  TpdfValue *m64 = NULL;
-  check(tpdf_page_marked_content_associated_files(the_first, &m64));
-  show(keep(m64));
-  TpdfValue *m65 = NULL;
-  check(tpdf_page_output_intents(the_first, &m65));
-  show(keep(m65));
-  TpdfValue *m66 = tpdf_value_new_record(31, 0);
-  tpdf_value_push(m66, tpdf_value_new_uint(1));
-  tpdf_value_push(m66, tpdf_value_new_uint(0));
-  const TpdfValue *m67 = keep(m66);
-  TpdfValue *m68 = NULL;
-  check(tpdf_document_associated_files_of(the_made, m67, &m68));
-  show(keep(m68));
+  TpdfValue *m92 = NULL;
+  check(tpdf_page_associated_files(the_first, &m92));
+  show(keep(m92));
+  TpdfValue *m93 = NULL;
+  check(tpdf_page_annotation_associated_files(the_first, &m93));
+  show(keep(m93));
+  TpdfValue *m94 = NULL;
+  check(tpdf_page_marked_content_associated_files(the_first, &m94));
+  show(keep(m94));
+  TpdfValue *m95 = NULL;
+  check(tpdf_page_output_intents(the_first, &m95));
+  show(keep(m95));
+  TpdfValue *m96 = tpdf_value_new_record(31, 0);
+  tpdf_value_push(m96, tpdf_value_new_uint(1));
+  tpdf_value_push(m96, tpdf_value_new_uint(0));
+  const TpdfValue *m97 = keep(m96);
+  TpdfValue *m98 = NULL;
+  check(tpdf_document_associated_files_of(the_made, m97, &m98));
+  show(keep(m98));
   TpdfEditor *the_editor = given_edit(the_made);
   (void)the_editor;
-  TpdfValue *m69 = tpdf_value_new_list();
-  tpdf_value_push(m69, tpdf_value_new_uint(2));
-  tpdf_value_push(m69, tpdf_value_new_uint(0));
-  const TpdfValue *m70 = keep(m69);
-  TpdfValue *m71 = NULL;
-  check(tpdf_developer_extension_new(c_text(text_from("ISO_", 4)), m70, 24064, &m71));
-  int m72 = 0;
-  check(tpdf_editor_declare_extension(the_editor, keep(m71), &m72));
-  show(keep(tpdf_value_new_bool(m72)));
-  TpdfValue *m73 = NULL;
-  check(tpdf_document_extensions(given_open(given_saved(the_editor)), &m73));
-  show(keep(m73));
-  TpdfValue *m74 = tpdf_value_new_list();
-  tpdf_value_push(m74, tpdf_value_new_arm(208, TPDF_FILE_RELATIONSHIP_SOURCE));
-  tpdf_value_push(m74, tpdf_value_new_arm(208, TPDF_FILE_RELATIONSHIP_DATA));
-  tpdf_value_push(m74, tpdf_value_new_arm(208, TPDF_FILE_RELATIONSHIP_ALTERNATIVE));
-  tpdf_value_push(m74, tpdf_value_new_arm(208, TPDF_FILE_RELATIONSHIP_SUPPLEMENT));
-  tpdf_value_push(m74, tpdf_value_new_arm(208, TPDF_FILE_RELATIONSHIP_ENCRYPTED_PAYLOAD));
-  tpdf_value_push(m74, tpdf_value_new_arm(208, TPDF_FILE_RELATIONSHIP_FORM_DATA));
-  tpdf_value_push(m74, tpdf_value_new_arm(208, TPDF_FILE_RELATIONSHIP_SCHEMA));
-  tpdf_value_push(m74, tpdf_value_new_arm(208, TPDF_FILE_RELATIONSHIP_UNSPECIFIED));
-  const TpdfValue *m75 = keep(m74);
-  const TpdfValue *m76 = m75;
-  for (size_t at_m76 = 0; at_m76 < tpdf_value_count(m76); at_m76++) {
-    int the_one = (int)tpdf_value_arm(tpdf_value_at(m76, at_m76));
+  TpdfValue *m99 = tpdf_value_new_list();
+  tpdf_value_push(m99, tpdf_value_new_uint(2));
+  tpdf_value_push(m99, tpdf_value_new_uint(0));
+  const TpdfValue *m100 = keep(m99);
+  TpdfValue *m101 = NULL;
+  check(tpdf_developer_extension_new(c_text(text_from("ISO_", 4)), m100, 24064, &m101));
+  int m102 = 0;
+  check(tpdf_editor_declare_extension(the_editor, keep(m101), &m102));
+  show(keep(tpdf_value_new_bool(m102)));
+  TpdfValue *m103 = NULL;
+  check(tpdf_document_extensions(given_open(given_saved(the_editor)), &m103));
+  show(keep(m103));
+  TpdfEditor *the_given = given_edit(the_made);
+  (void)the_given;
+  TpdfValue *m104 = tpdf_value_new_record(1496, 0);
+  const TpdfValue *m105 = keep(m104);
+  TpdfValue *m106 = NULL;
+  check(tpdf_editor_associate_file(the_given, m105, the_note, &m106));
+  show(keep(m106));
+  TpdfValue *m107 = tpdf_value_new_record(1496, 2);
+  tpdf_value_push(m107, tpdf_value_new_uint(0));
+  const TpdfValue *m108 = keep(m107);
+  TpdfValue *m109 = NULL;
+  check(tpdf_editor_associate_file(the_given, m108, the_data, &m109));
+  show(keep(m109));
+  TpdfValue *m110 = tpdf_value_new_record(1496, 2);
+  tpdf_value_push(m110, tpdf_value_new_uint(7));
+  const TpdfValue *m111 = keep(m110);
+  TpdfValue *m112 = NULL;
+  refused(tpdf_editor_associate_file(the_given, m111, the_data, &m112));
+  (void)keep(m112);
+  TpdfValue *m113 = tpdf_value_new_record(31, 0);
+  tpdf_value_push(m113, tpdf_value_new_uint(9999));
+  tpdf_value_push(m113, tpdf_value_new_uint(0));
+  TpdfValue *m114 = tpdf_value_new_record(1496, 3);
+  tpdf_value_push(m114, m113);
+  const TpdfValue *m115 = keep(m114);
+  TpdfValue *m116 = NULL;
+  refused(tpdf_editor_associate_file(the_given, m115, the_data, &m116));
+  (void)keep(m116);
+  TpdfValue *m117 = tpdf_value_new_record(1496, 0);
+  const TpdfValue *m118 = keep(m117);
+  int m119 = 0;
+  check(tpdf_editor_remove_associated_file(the_given, m118, 0, &m119));
+  show(keep(tpdf_value_new_arm(470, (uint16_t)m119)));
+  TpdfValue *m120 = tpdf_value_new_record(1496, 1);
+  const TpdfValue *m121 = keep(m120);
+  int m122 = 0;
+  refused(tpdf_editor_remove_associated_file(the_given, m121, 9, &m122));
+  (void)m122;
+  TpdfDocument *the_later = given_open(given_saved(the_given));
+  (void)the_later;
+  TpdfValue *m123 = NULL;
+  check(tpdf_document_associated_files(the_later, &m123));
+  show(keep(m123));
+  TpdfPage *m124 = NULL;
+  check(tpdf_document_page(the_later, 0, &m124));
+  later(m124, free_page);
+  TpdfValue *m125 = NULL;
+  check(tpdf_page_associated_files(m124, &m125));
+  show(keep(m125));
+  TpdfValue *m126 = tpdf_value_new_record(1496, 0);
+  const TpdfValue *m127 = keep(m126);
+  TpdfValue *m128 = NULL;
+  refused(tpdf_editor_associate_file(given_edit(given_open(file("testdata/simple-text.pdf"))), m127, the_note, &m128));
+  (void)keep(m128);
+  TpdfValue *m129 = tpdf_value_new_list();
+  tpdf_value_push(m129, tpdf_value_new_arm(208, TPDF_FILE_RELATIONSHIP_SOURCE));
+  tpdf_value_push(m129, tpdf_value_new_arm(208, TPDF_FILE_RELATIONSHIP_DATA));
+  tpdf_value_push(m129, tpdf_value_new_arm(208, TPDF_FILE_RELATIONSHIP_ALTERNATIVE));
+  tpdf_value_push(m129, tpdf_value_new_arm(208, TPDF_FILE_RELATIONSHIP_SUPPLEMENT));
+  tpdf_value_push(m129, tpdf_value_new_arm(208, TPDF_FILE_RELATIONSHIP_ENCRYPTED_PAYLOAD));
+  tpdf_value_push(m129, tpdf_value_new_arm(208, TPDF_FILE_RELATIONSHIP_FORM_DATA));
+  tpdf_value_push(m129, tpdf_value_new_arm(208, TPDF_FILE_RELATIONSHIP_SCHEMA));
+  tpdf_value_push(m129, tpdf_value_new_arm(208, TPDF_FILE_RELATIONSHIP_UNSPECIFIED));
+  const TpdfValue *m130 = keep(m129);
+  const TpdfValue *m131 = m130;
+  for (size_t at_m131 = 0; at_m131 < tpdf_value_count(m131); at_m131++) {
+    int the_one = (int)tpdf_value_arm(tpdf_value_at(m131, at_m131));
     (void)the_one;
     show(keep(tpdf_value_new_arm(208, (uint16_t)the_one)));
-    struct TpdfBuffer *m77 = NULL;
-    check(tpdf_file_relationship_name(the_one, &m77));
-    show(keep(new_bytes(bytes_of(keep(buffer(m77))))));
+    struct TpdfBuffer *m132 = NULL;
+    check(tpdf_file_relationship_name(the_one, &m132));
+    show(keep(new_bytes(bytes_of(keep(buffer(m132))))));
   }
-  TpdfValue *m78 = NULL;
-  check(tpdf_file_relationship_all(&m78));
-  show(keep(m78));
-  Bytes m79 = bytes_from("\001\000\377", 3);
-  int has_m80 = 0;
-  int m80 = 0;
-  check(tpdf_file_relationship_from_name(m79.data, m79.len, &has_m80, &m80));
-  show(keep(has_m80 ? tpdf_value_new_arm(208, (uint16_t)m80) : tpdf_value_new_nothing()));
+  TpdfValue *m133 = NULL;
+  check(tpdf_file_relationship_all(&m133));
+  show(keep(m133));
+  Bytes m134 = bytes_from("\001\000\377", 3);
+  int has_m135 = 0;
+  int m135 = 0;
+  check(tpdf_file_relationship_from_name(m134.data, m134.len, &has_m135, &m135));
+  show(keep(has_m135 ? tpdf_value_new_arm(208, (uint16_t)m135) : tpdf_value_new_nothing()));
+  TpdfValue *m136 = tpdf_value_new_list();
+  TpdfValue *m137 = tpdf_value_new_record(1496, 0);
+  tpdf_value_push(m136, m137);
+  TpdfValue *m138 = tpdf_value_new_record(1496, 1);
+  tpdf_value_push(m136, m138);
+  TpdfValue *m139 = tpdf_value_new_record(1496, 2);
+  tpdf_value_push(m139, tpdf_value_new_uint(1));
+  tpdf_value_push(m136, m139);
+  TpdfValue *m140 = tpdf_value_new_record(31, 0);
+  tpdf_value_push(m140, tpdf_value_new_uint(3));
+  tpdf_value_push(m140, tpdf_value_new_uint(4));
+  TpdfValue *m141 = tpdf_value_new_record(1496, 3);
+  tpdf_value_push(m141, m140);
+  tpdf_value_push(m136, m141);
+  const TpdfValue *m142 = keep(m136);
+  const TpdfValue *m143 = m142;
+  for (size_t at_m143 = 0; at_m143 < tpdf_value_count(m143); at_m143++) {
+    const TpdfValue *the_one = tpdf_value_at(m143, at_m143);
+    (void)the_one;
+    show(the_one);
+  }
   show(keep(tpdf_value_new_uint(tpdf_max_associated_file_bytes())));
   show(keep(tpdf_value_new_uint(tpdf_max_output_intent_bytes())));
 }
@@ -42942,6 +43514,7 @@ const Script SCRIPTS[] = {
   {"first-values", first_values_script},
   {"warning-kinds", warning_kinds_script},
   {"documents", documents_script},
+  {"xmp", xmp_script},
   {"object-model", object_model_script},
   {"object-edits", object_edits_script},
   {"sources", sources_script},

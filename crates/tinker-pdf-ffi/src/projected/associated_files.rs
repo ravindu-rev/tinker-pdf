@@ -48,6 +48,80 @@ pub type TpdfNewOutputIntent = TpdfValue;
 /// One output intent dictionary (ISO 32000-1 14.11.5 Table 365).
 pub type TpdfOutputIntent = TpdfValue;
 
+/// `AssociateError`.
+///
+/// Why a file was not associated with something (`DocumentEditor::associate_file`), or was not
+/// taken from it (`DocumentEditor::remove_associated_file`). Nothing is changed then.
+pub type TpdfAssociateError = TpdfValue;
+
+/// `DotGain`.
+///
+/// How much the dots of an ink grow as it spreads in the paper (`MixingHints::dot_gains`).
+pub type TpdfDotGain = TpdfValue;
+
+/// `FileHolder`.
+///
+/// What a file is associated with (`DocumentEditor::associate_file`).
+pub type TpdfFileHolder = TpdfValue;
+
+/// `MixingHints`.
+///
+/// How inks are laid over one another where what is printed of them is reckoned (ISO 32000-1,
+/// Table 73): an output intent's `/MixingHints`.
+pub type TpdfMixingHints = TpdfValue;
+
+/// `NewSpectralData`.
+///
+/// What light an ink sends back, for an output intent's `/SpectralData`: a file that measures it,
+/// as the one who prints with it wants it.
+pub type TpdfNewSpectralData = TpdfValue;
+
+/// `ProfileReference`.
+///
+/// A destination profile that the document does not hold, by what tells it from others: an
+/// output intent's `/DestOutputProfileRef` (ISO 32000-2, Table 402).
+pub type TpdfProfileReference = TpdfValue;
+
+/// `Solidity`.
+///
+/// How much of what is beneath an ink it hides (`MixingHints::solidities`).
+pub type TpdfSolidity = TpdfValue;
+
+/// `SpectralData`.
+///
+/// What light an ink sends back (`OutputIntent::spectral_data`): a file that measures it.
+pub type TpdfSpectralData = TpdfValue;
+
+/// The facade's default of `MixingHints`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mixing_hints_default(out: *mut *mut TpdfMixingHints) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::MixingHints>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `ProfileReference`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_profile_reference_default(
+    out: *mut *mut TpdfProfileReference,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::ProfileReference>::default(), cx);
+        Ok(())
+    })
+}
+
 /// `DeveloperExtension::namespace_inclusion`.
 ///
 /// ISO/TS 32005:2023, *PDF 1.7 and 2.0 structure namespace inclusion in
@@ -327,6 +401,43 @@ pub unsafe extern "C" fn tpdf_builder_add_form_with_files(
     })
 }
 
+/// `DocumentBuilder::add_image_with_files`.
+///
+/// `DocumentBuilder::add_image`, with `files` associated with the image:
+/// its `/AF` (ISO 32000-2 14.13; the Arlington model lists the image
+/// XObject among `/AF`'s holders), each written once, in order — the
+/// numbers a chart was drawn from, say. No files is `add_image` exactly.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_builder_add_image_with_files(
+    builder: *mut TpdfBuilder,
+    resource: *const u8,
+    resource_len: usize,
+    image: *const TpdfImageData,
+    files: *const TpdfValue,
+    out: *mut c_int,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let builder = crossing::changed(builder, "builder")?;
+        let resource: Vec<u8> =
+            crossing::there(crossing::bytes(resource, resource_len), "resource")?
+                .to_vec()
+                .into();
+        let image: tinker_pdf::ImageData<'_> =
+            crossing::made(crossing::given(image, "image")?, "image", cx)?;
+        let files: Vec<tinker_pdf::NewAssociatedFile> =
+            crossing::made(crossing::given(files, "files")?, "files", cx)?;
+        *out = crossing::plain(tinker_pdf::DocumentBuilder::add_image_with_files(
+            builder, &resource, &image, &files,
+        ));
+        Ok(())
+    })
+}
+
 /// `DocumentBuilder::associate_file`.
 ///
 /// Associates `file` with the document as a whole: the catalog's `/AF`
@@ -408,6 +519,39 @@ pub unsafe extern "C" fn tpdf_builder_declare_extension(
     })
 }
 
+/// `DocumentEditor::associate_file`.
+///
+/// Associates `file` with `holder` (ISO 32000-2 14.13): it is embedded, and is the last of
+/// the holder's `/AF`. Returns its file specification, which
+/// `crate::embedded::embedded_stream` finds the bytes by.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_editor_associate_file(
+    editor: *mut TpdfEditor,
+    holder: *const TpdfFileHolder,
+    file: *const TpdfNewAssociatedFile,
+    out: *mut *mut TpdfObjRef,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let editor = crossing::changed(editor, "editor")?;
+        let holder: tinker_pdf::FileHolder =
+            crossing::made(crossing::given(holder, "holder")?, "holder", cx)?;
+        let file: tinker_pdf::NewAssociatedFile =
+            crossing::made(crossing::given(file, "file")?, "file", cx)?;
+        crossing::hand(
+            out,
+            tinker_pdf::DocumentEditor::associate_file(editor, &holder, &file)
+                .map_err(|error| crossing::refused(error, cx))?,
+            cx,
+        );
+        Ok(())
+    })
+}
+
 /// `DocumentEditor::declare_extension`.
 ///
 /// Declares a developer extension in the catalog's `/Extensions` (7.12),
@@ -430,6 +574,39 @@ pub unsafe extern "C" fn tpdf_editor_declare_extension(
         *out = crossing::plain(tinker_pdf::DocumentEditor::declare_extension(
             editor, &extension,
         ));
+        Ok(())
+    })
+}
+
+/// `DocumentEditor::remove_associated_file`.
+///
+/// Takes the file at the place `at`, from zero, from those that `holder` has, in the order
+/// that `crate::DocumentEditor::associate_file` and a reader have them. What of it nothing
+/// else has is deleted, its bytes above all: a save that appends to the file leaves them in
+/// the revisions before.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_editor_remove_associated_file(
+    editor: *mut TpdfEditor,
+    holder: *const TpdfFileHolder,
+    at: u64,
+    out: *mut c_int,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let editor = crossing::changed(editor, "editor")?;
+        let holder: tinker_pdf::FileHolder =
+            crossing::made(crossing::given(holder, "holder")?, "holder", cx)?;
+        let at = Node::Uint(at);
+        let at: usize = crossing::made(&at, "at", cx)?;
+        *out = crossing::arm_of(
+            tinker_pdf::DocumentEditor::remove_associated_file(editor, &holder, at)
+                .map_err(|error| crossing::refused(error, cx))?,
+            cx,
+        );
         Ok(())
     })
 }
@@ -500,6 +677,32 @@ pub unsafe extern "C" fn tpdf_file_relationship_name(
             out,
             Some(tinker_pdf::FileRelationship::name(file_relationship).to_vec()),
         );
+        Ok(())
+    })
+}
+
+/// `MixingHints::is_writable`.
+///
+/// Whether they say anything, and nothing that cannot be written: an ink without a name or
+/// named twice in one list, solidities without a printing order, a number outside 0 to 1,
+/// or a curve of fewer than two values.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_mixing_hints_is_writable(
+    mixing_hints: *const TpdfMixingHints,
+    out: *mut c_int,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let mixing_hints: tinker_pdf::MixingHints = crossing::made(
+            crossing::given(mixing_hints, "mixing_hints")?,
+            "mixing_hints",
+            cx,
+        )?;
+        *out = crossing::plain(tinker_pdf::MixingHints::is_writable(&mixing_hints));
         Ok(())
     })
 }
@@ -636,6 +839,37 @@ pub unsafe extern "C" fn tpdf_new_associated_file_new(
     })
 }
 
+/// `NewOutputIntent::by_reference`.
+///
+/// `/DestOutputProfileRef`: the profile is not in the document, and this is which it is.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_new_output_intent_by_reference(
+    new_output_intent: *const TpdfNewOutputIntent,
+    profile: *const TpdfProfileReference,
+    out: *mut *mut TpdfNewOutputIntent,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let new_output_intent: tinker_pdf::NewOutputIntent = crossing::made(
+            crossing::given(new_output_intent, "new_output_intent")?,
+            "new_output_intent",
+            cx,
+        )?;
+        let profile: tinker_pdf::ProfileReference =
+            crossing::made(crossing::given(profile, "profile")?, "profile", cx)?;
+        crossing::hand(
+            out,
+            tinker_pdf::NewOutputIntent::by_reference(new_output_intent, profile),
+            cx,
+        );
+        Ok(())
+    })
+}
+
 /// `NewOutputIntent::condition`.
 ///
 /// `/OutputCondition`.
@@ -690,6 +924,37 @@ pub unsafe extern "C" fn tpdf_new_output_intent_info(
         crossing::hand(
             out,
             tinker_pdf::NewOutputIntent::info(new_output_intent, text),
+            cx,
+        );
+        Ok(())
+    })
+}
+
+/// `NewOutputIntent::mixing`.
+///
+/// `/MixingHints`.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_new_output_intent_mixing(
+    new_output_intent: *const TpdfNewOutputIntent,
+    hints: *const TpdfMixingHints,
+    out: *mut *mut TpdfNewOutputIntent,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let new_output_intent: tinker_pdf::NewOutputIntent = crossing::made(
+            crossing::given(new_output_intent, "new_output_intent")?,
+            "new_output_intent",
+            cx,
+        )?;
+        let hints: tinker_pdf::MixingHints =
+            crossing::made(crossing::given(hints, "hints")?, "hints", cx)?;
+        crossing::hand(
+            out,
+            tinker_pdf::NewOutputIntent::mixing(new_output_intent, hints),
             cx,
         );
         Ok(())
@@ -786,6 +1051,42 @@ pub unsafe extern "C" fn tpdf_new_output_intent_registry(
         crossing::hand(
             out,
             tinker_pdf::NewOutputIntent::registry(new_output_intent, text),
+            cx,
+        );
+        Ok(())
+    })
+}
+
+/// `NewOutputIntent::spectrum`.
+///
+/// Adds the file `data` to `/SpectralData`, for the ink `colorant`.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_new_output_intent_spectrum(
+    new_output_intent: *const TpdfNewOutputIntent,
+    colorant: *const c_char,
+    data: *const u8,
+    data_len: usize,
+    out: *mut *mut TpdfNewOutputIntent,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let new_output_intent: tinker_pdf::NewOutputIntent = crossing::made(
+            crossing::given(new_output_intent, "new_output_intent")?,
+            "new_output_intent",
+            cx,
+        )?;
+        let colorant: &str =
+            crossing::there(crossing::text(colorant, "colorant")?, "colorant")?.into();
+        let data: Vec<u8> = crossing::there(crossing::bytes(data, data_len), "data")?
+            .to_vec()
+            .into();
+        crossing::hand(
+            out,
+            tinker_pdf::NewOutputIntent::spectrum(new_output_intent, colorant, data),
             cx,
         );
         Ok(())
@@ -1105,6 +1406,33 @@ pub unsafe extern "C" fn tpdf_page_builder_output_intent(
         let intent: tinker_pdf::NewOutputIntent =
             crossing::made(crossing::given(intent, "intent")?, "intent", cx)?;
         *out = crossing::plain(tinker_pdf::PageBuilder::output_intent(page_builder, intent));
+        Ok(())
+    })
+}
+
+/// `ProfileReference::is_writable`.
+///
+/// Whether it says anything, and nothing that cannot be written: an ink without a name, or
+/// an address that `uri_of` has no URI for.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_profile_reference_is_writable(
+    profile_reference: *const TpdfProfileReference,
+    out: *mut c_int,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let profile_reference: tinker_pdf::ProfileReference = crossing::made(
+            crossing::given(profile_reference, "profile_reference")?,
+            "profile_reference",
+            cx,
+        )?;
+        *out = crossing::plain(tinker_pdf::ProfileReference::is_writable(
+            &profile_reference,
+        ));
         Ok(())
     })
 }

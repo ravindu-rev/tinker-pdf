@@ -198,7 +198,7 @@ module TinkerPdf
   # AppearanceKnockoutRefused:: An annotation's appearance that is a knockout group (12.5.5), drawn as an ordinary one.
   # Truncated:: The markup reached its budget — `SvgOptions::max_bytes`, at most `MAX_SVG_BYTES` — and what the page drew from that point on is not in it. The document is well-formed and ends there.
   # Render:: What a render of the page says, in the renderer's own words, about something the writer met too: a font with no outline, an image this build cannot decode (a grey placeholder stands in for it, as on a render), a shading or pattern it does not paint, an image decoded with damage tolerated, a hidden layer, a text clip with no glyphs — and whatever the renderer said while drawing a rasterised paint.
-  # SoftMaskRasterised:: A soft mask (11.6.5) written as one picture of its values at `SvgOptions::raster_scale` rather than as vectors: one whose `/TR` is no straight line, whose group has a blend mode or a knockout that its values depend on, or whose content is more than a reader of the file would expand for everything it masks.
+  # SoftMaskRasterised:: A soft mask (11.6.5) written as one picture of its values at `SvgOptions::raster_scale` rather than as vectors: one whose `/TR` is no straight line, whose group has a blend mode or a knockout that its values depend on, or whose content is more than is kept of a page or than a reader of the file would expand for everything it masks.
   SvgWarning = Values.arms(
     1320, 'SvgWarning',
     Rasterised: [0, { what: '#1300;', name: 't' }],

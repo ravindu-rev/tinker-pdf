@@ -9,23 +9,37 @@ true
 true
 true
 true
+true
 false
 true
 true
 true
-1267.0{<8:6d60f7f9684838e2>, "FOGRA39", "Coated", "http://www.color.org", "ISO Coated", [<2624:bcb6edcbb6ade395>, 121.1]}
+1267.0{<8:6d60f7f9684838e2>, "FOGRA39", "Coated", "http://www.color.org", "ISO Coated", [<2624:bcb6edcbb6ade395>, 121.1], none, none, []}
 true
-[200.0{31.0{19, 0}, "note.txt", "What it says", 208.3, "Supplement", 31.0{18, 0}, "text/plain", 6, false}]
-[200.0{31.0{24, 0}, "data.csv", none, 208.1, "Data", 31.0{23, 0}, "text/csv", 3, false}]
+true
+true
+false
+true
+[200.0{31.0{24, 0}, "note.txt", "What it says", 208.3, "Supplement", 31.0{23, 0}, "text/plain", 6, false}]
+[200.0{31.0{29, 0}, "data.csv", none, 208.1, "Data", 31.0{28, 0}, "text/csv", 3, false}]
 [1225.0{"ADBE", [1, 7], 3, "https://example.com/", ":2022"}, 1225.0{"ISO_", [2, 0], 32005, "https://www.iso.org/standard/45878.html", ":2023"}]
 []
-[200.0{31.0{13, 0}, "data.csv", none, 208.1, "Data", 31.0{12, 0}, "text/csv", 3, false}]
-[[200.0{31.0{15, 0}, "note.txt", "What it says", 208.3, "Supplement", 31.0{14, 0}, "text/plain", 6, false}], []]
-1261.0{[1262.0{<3:fa221b19a068666a>, none, [200.0{31.0{10, 0}, "note.txt", "What it says", 208.3, "Supplement", 31.0{9, 0}, "text/plain", 6, false}], false}], 0}
-[1271.0{"GTS_PDFX", "FOGRA39", "Coated", "http://www.color.org", "ISO Coated", 31.0{11, 0}, 3, false}]
-[200.0{31.0{19, 0}, "note.txt", "What it says", 208.3, "Supplement", 31.0{18, 0}, "text/plain", 6, false}]
+[200.0{31.0{18, 0}, "data.csv", none, 208.1, "Data", 31.0{17, 0}, "text/csv", 3, false}]
+[[200.0{31.0{20, 0}, "note.txt", "What it says", 208.3, "Supplement", 31.0{19, 0}, "text/plain", 6, false}], []]
+1261.0{[1262.0{<3:fa221b19a068666a>, none, [200.0{31.0{13, 0}, "note.txt", "What it says", 208.3, "Supplement", 31.0{12, 0}, "text/plain", 6, false}], false}], 0}
+[1271.0{"GTS_PDFX", "FOGRA39", "Coated", "http://www.color.org", "ISO Coated", 31.0{14, 0}, 3, false, none, none, []}, 1271.0{"GTS_PDFX", "Paper", none, none, none, none, none, false, 1499.0{none, ["Cyan"], none, none, "Paper", ["https://example.com/paper.icc"]}, 1497.0{[1500.0{"Cyan", r3fd0000000000000}], ["Cyan"], [1495.0{"Cyan", [r0000000000000000, r3fe7fff7fff7fff8, r3ff0000000000000]}]}, [1501.0{"Cyan", 31.0{16, 0}}]}]
+[200.0{31.0{24, 0}, "note.txt", "What it says", 208.3, "Supplement", 31.0{23, 0}, "text/plain", 6, false}]
 true
 [1225.0{"ADBE", [1, 7], 3, "https://example.com/", ":2022"}, 1225.0{"ISO_", [2, 0], 32005, "https://www.iso.org/standard/45878.html", ":2023"}, 1225.0{"ISO_", [2, 0], 24064, none, none}]
+31.0{31, 0}
+31.0{33, 0}
+["the document has no page 7", 1494.1{1496.2{7}}]
+["9999 0 R is nothing that has files", 1494.1{1496.3{31.0{9999, 0}}}]
+470.0
+["no file at place 9", 1494.4{9}]
+[200.0{31.0{31, 0}, "note.txt", "What it says", 208.3, "Supplement", 31.0{30, 0}, "text/plain", 6, false}]
+[200.0{31.0{18, 0}, "data.csv", none, 208.1, "Data", 31.0{17, 0}, "text/csv", 3, false}, 200.0{31.0{33, 0}, "data.csv", none, 208.1, "Data", 31.0{32, 0}, "text/csv", 3, false}]
+["a document of version 1.7 that is not PDF/A-3 has no associated files", 1494.0{[1, 7]}]
 208.0
 <6:5f43af3669b1e098>
 208.1
@@ -44,5 +58,9 @@ true
 <11:ee7e5431ccf76ccc>
 [208.0, 208.1, 208.2, 208.3, 208.4, 208.5, 208.6, 208.7]
 none
+1496.0{}
+1496.1{}
+1496.2{1}
+1496.3{31.0{3, 4}}
 67108864
 67108864

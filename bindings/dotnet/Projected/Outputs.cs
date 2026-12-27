@@ -370,8 +370,8 @@ public abstract partial record SvgWarning : IValue
     /// A soft mask (11.6.5) written as one picture of its values at
     /// <c>SvgOptions::raster_scale</c> rather than as vectors: one whose <c>/TR</c> is
     /// no straight line, whose group has a blend mode or a knockout that its
-    /// values depend on, or whose content is more than a reader of the file
-    /// would expand for everything it masks.
+    /// values depend on, or whose content is more than is kept of a page or than a
+    /// reader of the file would expand for everything it masks.
     /// </summary>
     /// <param name="Group">The mask's transparency group, the <c>/SMask</c> dictionary's <c>/G</c>, by reference; <c>None</c> for one reached without one. The group rather than the <c>ExtGState</c> that installed it, because a device is handed the state a <c>gs</c> made and never the <c>gs</c>.</param>
     public sealed record SoftMaskRasterised(ObjRef? Group) : SvgWarning;

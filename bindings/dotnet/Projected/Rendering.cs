@@ -1270,6 +1270,14 @@ public abstract partial record RenderWarning : IValue
     /// <param name="Annotation">The markup annotation, by its place in the page's <c>/Annots</c>.</param>
     public sealed record ChangedArtwork(ulong Annotation) : RenderWarning;
 
+    /// <summary>
+    /// A transparency group — the page's own, a form's or the group of a soft
+    /// mask — has <c>/Lab</c> for its colour space, which 11.3.4 and Table 147 do not
+    /// have one composite in, and is composited in Lab as it asks (ruling 23,
+    /// H-14).
+    /// </summary>
+    public sealed record LabGroup() : RenderWarning;
+
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
@@ -2118,6 +2126,7 @@ internal static partial class Codec
             25 => r.Done<RenderWarning>(fields - 2, new RenderWarning.UndrawnArtwork(r.Uint(), r.Text())),
             26 => r.Done<RenderWarning>(fields - 2, new RenderWarning.IncompleteArtwork(r.Uint(), r.Text())),
             27 => r.Done<RenderWarning>(fields - 1, new RenderWarning.ChangedArtwork(r.Uint())),
+            28 => r.Done<RenderWarning>(fields - 0, new RenderWarning.LabGroup()),
             _ => throw r.Unknown("RenderWarning", arm),
         };
     }
@@ -2241,6 +2250,9 @@ internal static partial class Codec
             case RenderWarning.ChangedArtwork arm:
                 w.Record(173, 27, 1);
                 w.Uint(arm.Annotation);
+                break;
+            case RenderWarning.LabGroup arm:
+                w.Record(173, 28, 0);
                 break;
         }
     }

@@ -1828,6 +1828,7 @@ pub static TYPES: &[Type] = &[
                 &[f("annotation", "z"), f("reason", "t")],
             ),
             (a(27, "ChangedArtwork"), &[f("annotation", "z")]),
+            (a(28, "LabGroup"), &[]),
         ]),
     ),
     Type::new(
@@ -3445,6 +3446,7 @@ pub static TYPES: &[Type] = &[
             ),
             (a(35, "FramesLeftOut"), &[f("frames", "z")]),
             (a(36, "EncryptedResource"), &[f("item", "t")]),
+            (a(37, "PagesApart"), &[f("value", "#1484;")]),
         ]),
     ),
     Type::new(
@@ -12306,6 +12308,9 @@ pub static TYPES: &[Type] = &[
             f("registry_name", "?t"),
             f("info", "?t"),
             f("destination_profile", "?(y#121;)"),
+            f("profile_reference", "?#1499;"),
+            f("mixing_hints", "?#1497;"),
+            f("spectral_data", "[#1498;"),
         ]),
     ),
     Type::new(
@@ -12365,6 +12370,9 @@ pub static TYPES: &[Type] = &[
             f("destination_profile", "?#31;"),
             f("components", "?u32"),
             f("incomplete", "b"),
+            f("profile_reference", "?#1499;"),
+            f("mixing_hints", "?#1497;"),
+            f("spectral_data", "[#1501;"),
         ]),
     ),
     Type::new(
@@ -14375,5 +14383,150 @@ pub static TYPES: &[Type] = &[
             (a(0, "Unreadable"), &[f("value", "#20;")]),
             (a(1, "TooLarge"), &[]),
         ]),
+    ),
+    Type::new(
+        1484,
+        "ArchiveTotal",
+        Shape::Plain(&[
+            a(0, "Pages"),
+            a(1, "Bytes"),
+            a(2, "Elements"),
+            a(3, "Segments"),
+            a(4, "Glyphs"),
+            a(5, "Parts"),
+        ]),
+    ),
+    Type::new(
+        1485,
+        "XmpArrayKind",
+        Shape::Plain(&[a(0, "Bag"), a(1, "Seq"), a(2, "Alt")]),
+    ),
+    Type::new(
+        1486,
+        "XmpDefect",
+        Shape::Struct(&[f("kind", "#1487;"), f("what", "t"), f("offset", "z")]),
+    ),
+    Type::new(
+        1487,
+        "XmpDefectKind",
+        Shape::Plain(&[
+            a(0, "BadCharacters"),
+            a(1, "BreaksOff"),
+            a(2, "TooMuch"),
+            a(3, "NoGraph"),
+            a(4, "OtherRdf"),
+            a(5, "Unread"),
+            a(6, "Irregular"),
+            a(7, "Repeated"),
+            a(8, "OtherResource"),
+        ]),
+    ),
+    Type::new(
+        1488,
+        "XmpEntry",
+        Shape::Struct(&[f("name", "#1491;"), f("value", "#1493;")]),
+    ),
+    Type::new(
+        1489,
+        "XmpError",
+        Shape::Arms(&[
+            (a(0, "NoNamespace"), &[f("name", "t")]),
+            (a(1, "BadName"), &[f("name", "t")]),
+            (a(2, "ReservedName"), &[f("name", "t")]),
+            (a(3, "Repeated"), &[f("name", "t")]),
+            (a(4, "BadCharacter"), &[f("name", "t"), f("character", "c")]),
+            (a(5, "BadLanguage"), &[f("language", "t")]),
+            (a(6, "TooDeep"), &[f("name", "t")]),
+        ]),
+    ),
+    Type::new(
+        1490,
+        "XmpForm",
+        Shape::Arms(&[
+            (a(0, "Text"), &[f("value", "t")]),
+            (a(1, "Uri"), &[f("value", "t")]),
+            (a(2, "Structure"), &[f("value", "[#1488;")]),
+            (
+                a(3, "Array"),
+                &[f("kind_value", "#1485;"), f("items", "[#1493;")],
+            ),
+        ]),
+    ),
+    Type::new(
+        1491,
+        "XmpName",
+        Shape::Struct(&[f("namespace", "t"), f("prefix", "t"), f("local", "t")]),
+    ),
+    Type::new(1492, "XmpPacket", Shape::Object),
+    Type::new(
+        1493,
+        "XmpValue",
+        Shape::Struct(&[
+            f("form", "#1490;"),
+            f("language", "?t"),
+            f("qualifiers", "[#1488;"),
+        ]),
+    ),
+    Type::new(
+        1494,
+        "AssociateError",
+        Shape::Arms(&[
+            (a(0, "Version"), &[f("value", "(u8u8)")]),
+            (a(1, "NoSuchHolder"), &[f("value", "#1496;")]),
+            (a(2, "Unwritable"), &[]),
+            (a(3, "TooMany"), &[]),
+            (a(4, "NoSuchFile"), &[f("value", "z")]),
+        ]),
+    ),
+    Type::new(
+        1495,
+        "DotGain",
+        Shape::Struct(&[f("colorant", "t"), f("curve", "[r")]),
+    ),
+    Type::new(
+        1496,
+        "FileHolder",
+        Shape::Arms(&[
+            (a(0, "Document"), &[]),
+            (a(1, "Structure"), &[]),
+            (a(2, "Page"), &[f("value", "u32")]),
+            (a(3, "Object"), &[f("value", "#31;")]),
+        ]),
+    ),
+    Type::new(
+        1497,
+        "MixingHints",
+        Shape::Struct(&[
+            f("solidities", "[#1500;"),
+            f("printing_order", "[t"),
+            f("dot_gains", "[#1495;"),
+        ]),
+    ),
+    Type::new(
+        1498,
+        "NewSpectralData",
+        Shape::Struct(&[f("colorant", "t"), f("data", "y")]),
+    ),
+    Type::new(
+        1499,
+        "ProfileReference",
+        Shape::Struct(&[
+            f("checksum", "?y"),
+            f("colorants", "[t"),
+            f("icc_version", "?y"),
+            f("colour_space", "?y"),
+            f("name", "?t"),
+            f("urls", "[t"),
+        ]),
+    ),
+    Type::new(
+        1500,
+        "Solidity",
+        Shape::Struct(&[f("colorant", "t"), f("solidity", "r")]),
+    ),
+    Type::new(
+        1501,
+        "SpectralData",
+        Shape::Struct(&[f("colorant", "t"), f("stream", "#31;")]),
     ),
 ];

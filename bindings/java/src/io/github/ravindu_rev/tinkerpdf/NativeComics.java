@@ -141,6 +141,9 @@ final class NativeComics {
     static final Native.Function tpdf_tar_entry_is_directory =
             Native.lazy("tpdf_tar_entry_is_directory", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_zip_archive_charge =
+            Native.lazy("tpdf_zip_archive_charge", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS);
+
     static final Native.Function tpdf_zip_archive_entries =
             Native.lazy("tpdf_zip_archive_entries", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
@@ -155,6 +158,9 @@ final class NativeComics {
 
     static final Native.Function tpdf_zip_archive_open =
             Native.lazy("tpdf_zip_archive_open", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_zip_archive_peek =
+            Native.lazy("tpdf_zip_archive_peek", Native.INT, Native.ADDRESS, Native.LONG, Native.LONG, Native.ADDRESS);
 
     static final Native.Function tpdf_zip_archive_read =
             Native.lazy("tpdf_zip_archive_read", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS);

@@ -1788,4 +1788,34 @@ const (
 	StatusJsonFormErrorUnreadable Status = C.TPDF_STATUS_JSON_FORM_ERROR_UNREADABLE
 	// StatusJsonFormErrorTooLarge: `json_form::JsonFormError::TooLarge`: It would have more than `MAX_JSON_MULTIPLE` bytes for each byte of the file.
 	StatusJsonFormErrorTooLarge Status = C.TPDF_STATUS_JSON_FORM_ERROR_TOO_LARGE
+	// StatusXmpErrorNoNamespace: `xmp::XmpError::NoNamespace`: The name is in no namespace (6.2).
+	StatusXmpErrorNoNamespace Status = C.TPDF_STATUS_XMP_ERROR_NO_NAMESPACE
+	// StatusXmpErrorBadName: `xmp::XmpError::BadName`: The name is none that XML has: it is empty, or has a character such as a space or a
+	// colon that no name has.
+	StatusXmpErrorBadName Status = C.TPDF_STATUS_XMP_ERROR_BAD_NAME
+	// StatusXmpErrorReservedName: `xmp::XmpError::ReservedName`: The name is one of RDF's or of XML's own, of which XMP has `rdf:type` and no other
+	// (6.2). The language of a value is `XmpValue::language`.
+	StatusXmpErrorReservedName Status = C.TPDF_STATUS_XMP_ERROR_RESERVED_NAME
+	// StatusXmpErrorRepeated: `xmp::XmpError::Repeated`: Two fields of a structure, or two qualifiers of a value, have one name.
+	StatusXmpErrorRepeated Status = C.TPDF_STATUS_XMP_ERROR_REPEATED
+	// StatusXmpErrorBadCharacter: `xmp::XmpError::BadCharacter`: A text has a character that XML does not have, not by a reference either: a control
+	// character but for the tab and the two that end a line, or U+FFFE or U+FFFF.
+	StatusXmpErrorBadCharacter Status = C.TPDF_STATUS_XMP_ERROR_BAD_CHARACTER
+	// StatusXmpErrorBadLanguage: `xmp::XmpError::BadLanguage`: The language of a value is no language tag.
+	StatusXmpErrorBadLanguage Status = C.TPDF_STATUS_XMP_ERROR_BAD_LANGUAGE
+	// StatusXmpErrorTooDeep: `xmp::XmpError::TooDeep`: The values stand deeper in one another than are read of a packet, of which there are
+	// sixty at the most.
+	StatusXmpErrorTooDeep Status = C.TPDF_STATUS_XMP_ERROR_TOO_DEEP
+	// StatusAssociateErrorVersion: `AssociateError::Version`: The document declares this version. Associated files came with 2.0, and before it with
+	// PDF/A-3, which a document says that it is in its metadata.
+	StatusAssociateErrorVersion Status = C.TPDF_STATUS_ASSOCIATE_ERROR_VERSION
+	// StatusAssociateErrorNoSuchHolder: `AssociateError::NoSuchHolder`: The document has no such page, no structure tree, or no such object; or the object is none
+	// that has files.
+	StatusAssociateErrorNoSuchHolder Status = C.TPDF_STATUS_ASSOCIATE_ERROR_NO_SUCH_HOLDER
+	// StatusAssociateErrorUnwritable: `AssociateError::Unwritable`: `NewAssociatedFile::is_writable` refuses the file.
+	StatusAssociateErrorUnwritable Status = C.TPDF_STATUS_ASSOCIATE_ERROR_UNWRITABLE
+	// StatusAssociateErrorTooMany: `AssociateError::TooMany`: The holder would have more files than are read of one.
+	StatusAssociateErrorTooMany Status = C.TPDF_STATUS_ASSOCIATE_ERROR_TOO_MANY
+	// StatusAssociateErrorNoSuchFile: `AssociateError::NoSuchFile`: The holder has no file at this place.
+	StatusAssociateErrorNoSuchFile Status = C.TPDF_STATUS_ASSOCIATE_ERROR_NO_SUCH_FILE
 )

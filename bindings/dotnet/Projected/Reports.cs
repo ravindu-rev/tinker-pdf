@@ -425,6 +425,15 @@ public abstract partial record ArchiveWarning : IValue
     /// <param name="Item">Its container path.</param>
     public sealed record EncryptedResource(string Item) : ArchiveWarning;
 
+    /// <summary>
+    /// The pages of a container that is read by ranges
+    /// (<c>crate::Document::open_streaming</c>) are not in one document, for they pass a total
+    /// together that one may not: this one, for which the same bytes are refused as
+    /// <c>ArchiveRefusal::TooLarge</c> where they are opened whole.
+    /// </summary>
+    /// <param name="Value">The pages of a container that is read by ranges (<c>crate::Document::open_streaming</c>) are not in one document, for they pass a total together that one may not: this one, for which the same bytes are refused as <c>ArchiveRefusal::TooLarge</c> where they are opened whole.</param>
+    public sealed record PagesApart(ArchiveTotal Value) : ArchiveWarning;
+
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
@@ -1929,6 +1938,29 @@ public enum TranslationDefect
     PartsLeftOut = 14,
 }
 
+/// <summary>
+/// A total that the pages of a container come to together, and that one document of them may
+/// not pass (<c>ArchiveWarning::PagesApart</c>).
+/// </summary>
+public enum ArchiveTotal
+{
+    /// <summary>How many pages there are (<c>MAX_CBZ_PAGES</c>).</summary>
+    Pages = 0,
+    /// <summary>How many bytes the document has (<c>MAX_SYNTHESISED_PDF</c>).</summary>
+    Bytes = 1,
+    /// <summary>
+    /// How many elements the markup of a fixed document's pages has
+    /// (<c>crate::xps::MAX_XPS_ELEMENTS</c>).
+    /// </summary>
+    Elements = 2,
+    /// <summary>How many segments the paths on them have (<c>crate::xps::MAX_XPS_SEGMENTS</c>).</summary>
+    Segments = 3,
+    /// <summary>How many glyphs they show (<c>crate::xps::MAX_XPS_GLYPHS</c>).</summary>
+    Glyphs = 4,
+    /// <summary>How many parts of the package one of them names (<c>crate::xps::MAX_XPS_PARTS</c>).</summary>
+    Parts = 5,
+}
+
 public sealed partial class Document
 {
     /// <summary>
@@ -1991,6 +2023,7 @@ internal static partial class Codec
             34 => r.Done<ArchiveWarning>(fields - 2, new ArchiveWarning.ElementNamesUnmapped(r.Text(), r.Uint())),
             35 => r.Done<ArchiveWarning>(fields - 1, new ArchiveWarning.FramesLeftOut(r.Uint())),
             36 => r.Done<ArchiveWarning>(fields - 1, new ArchiveWarning.EncryptedResource(r.Text())),
+            37 => r.Done<ArchiveWarning>(fields - 1, new ArchiveWarning.PagesApart((ArchiveTotal)r.Arm(1484))),
             _ => throw r.Unknown("ArchiveWarning", arm),
         };
     }
@@ -2168,6 +2201,10 @@ internal static partial class Codec
             case ArchiveWarning.EncryptedResource arm:
                 w.Record(338, 36, 1);
                 w.Text(arm.Item);
+                break;
+            case ArchiveWarning.PagesApart arm:
+                w.Record(338, 37, 1);
+                w.Arm(1484, (int)arm.Value);
                 break;
         }
     }

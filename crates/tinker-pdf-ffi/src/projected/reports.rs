@@ -247,6 +247,12 @@ pub type TpdfSpineDefect = TpdfValue;
 /// `ArchiveWarning::Translation` with a count.
 pub type TpdfTranslationDefect = TpdfValue;
 
+/// `ArchiveTotal`.
+///
+/// A total that the pages of a container come to together, and that one document of them may
+/// not pass (`ArchiveWarning::PagesApart`).
+pub type TpdfArchiveTotal = TpdfValue;
+
 /// The facade's default of `HostTally`, to set the fields of.
 ///
 /// # Safety

@@ -59,5 +59,6 @@ pub mod text;
 pub mod tints;
 pub mod validation;
 pub mod warnings;
+pub mod xmp;
 pub mod xps_fonts;
 pub mod xps_package;

@@ -1504,6 +1504,24 @@ typedef enum TpdfTypeNumber {
   TPDF_TYPE_UNWRITABLE_ACTION = 1481,
   TPDF_TYPE_TRACE_OPTIONS = 1482,
   TPDF_TYPE_JSON_FORM_ERROR = 1483,
+  TPDF_TYPE_ARCHIVE_TOTAL = 1484,
+  TPDF_TYPE_XMP_ARRAY_KIND = 1485,
+  TPDF_TYPE_XMP_DEFECT = 1486,
+  TPDF_TYPE_XMP_DEFECT_KIND = 1487,
+  TPDF_TYPE_XMP_ENTRY = 1488,
+  TPDF_TYPE_XMP_ERROR = 1489,
+  TPDF_TYPE_XMP_FORM = 1490,
+  TPDF_TYPE_XMP_NAME = 1491,
+  TPDF_TYPE_XMP_PACKET = 1492,
+  TPDF_TYPE_XMP_VALUE = 1493,
+  TPDF_TYPE_ASSOCIATE_ERROR = 1494,
+  TPDF_TYPE_DOT_GAIN = 1495,
+  TPDF_TYPE_FILE_HOLDER = 1496,
+  TPDF_TYPE_MIXING_HINTS = 1497,
+  TPDF_TYPE_NEW_SPECTRAL_DATA = 1498,
+  TPDF_TYPE_PROFILE_REFERENCE = 1499,
+  TPDF_TYPE_SOLIDITY = 1500,
+  TPDF_TYPE_SPECTRAL_DATA = 1501,
 } TpdfTypeNumber;
 
 /* The types that cross inside others alone. */
@@ -1999,6 +2017,13 @@ typedef TpdfValue TpdfSpaceTaken;
 typedef TpdfValue TpdfActionError;
 typedef TpdfValue TpdfUnwritableAction;
 typedef TpdfValue TpdfJsonFormError;
+typedef TpdfValue TpdfXmpDefect;
+typedef TpdfValue TpdfXmpError;
+typedef TpdfValue TpdfAssociateError;
+typedef TpdfValue TpdfDotGain;
+typedef TpdfValue TpdfNewSpectralData;
+typedef TpdfValue TpdfSolidity;
+typedef TpdfValue TpdfSpectralData;
 
 /* ---- BuildInfo.
  * What this build is and what it can do. */
@@ -9014,6 +9039,8 @@ typedef enum TpdfRenderWarningKind {
   TPDF_RENDER_WARNING_INCOMPLETE_ARTWORK = 26,
   /* A markup annotation made for a view of a 3D annotation is drawn with that view, and the artwork there is not the one it was made for: the checksum it has of that (13.6.6, `/MD5`) is of other data. What it points at may no longer be there. Reported once a render for each annotation. */
   TPDF_RENDER_WARNING_CHANGED_ARTWORK = 27,
+  /* A transparency group — the page's own, a form's or the group of a soft mask — has `/Lab` for its colour space, which 11.3.4 and Table 147 do not have one composite in, and is composited in Lab as it asks (ruling 23, H-14). */
+  TPDF_RENDER_WARNING_LAB_GROUP = 28,
 } TpdfRenderWarningKind;
 
 static inline TpdfRenderWarningKind tpdf_render_warning_kind(const TpdfRenderWarning *of) { return (TpdfRenderWarningKind)tpdf_value_arm(of); }
@@ -9283,6 +9310,11 @@ static inline uint64_t tpdf_render_warning_changed_artwork_annotation(const Tpdf
 static inline TpdfRenderWarning *tpdf_render_warning_new_changed_artwork(uint64_t annotation) {
   TpdfRenderWarning *of = tpdf_value_new_record(173, 27);
   tpdf_value_push(of, tpdf_value_new_uint(annotation));
+  return of;
+}
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_lab_group(void) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 28);
   return of;
 }
 
@@ -14374,6 +14406,8 @@ typedef enum TpdfArchiveWarningKind {
   TPDF_ARCHIVE_WARNING_FRAMES_LEFT_OUT = 35,
   /* A file of a book's container is encrypted, and this build has no key to it (OCF, EPUB 3.3 §4.2.6.3.2). */
   TPDF_ARCHIVE_WARNING_ENCRYPTED_RESOURCE = 36,
+  /* The pages of a container that is read by ranges (`crate::Document::open_streaming`) are not in one document, for they pass a total together that one may not: this one, for which the same bytes are refused as `ArchiveRefusal::TooLarge` where they are opened whole. */
+  TPDF_ARCHIVE_WARNING_PAGES_APART = 37,
 } TpdfArchiveWarningKind;
 
 static inline TpdfArchiveWarningKind tpdf_archive_warning_kind(const TpdfArchiveWarning *of) { return (TpdfArchiveWarningKind)tpdf_value_arm(of); }
@@ -14796,6 +14830,15 @@ static inline const char *tpdf_archive_warning_encrypted_resource_item(const Tpd
 static inline TpdfArchiveWarning *tpdf_archive_warning_new_encrypted_resource(const char *item) {
   TpdfArchiveWarning *of = tpdf_value_new_record(338, 36);
   tpdf_value_push(of, tpdf_value_new_text(item, strlen(item)));
+  return of;
+}
+
+/* The pages of a container that is read by ranges (`crate::Document::open_streaming`) are not in one document, for they pass a total together that one may not: this one, for which the same bytes are refused as `ArchiveRefusal::TooLarge` where they are opened whole. */
+static inline int tpdf_archive_warning_pages_apart_value(const TpdfArchiveWarning *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_PAGES_APART ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_pages_apart(int value) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 37);
+  tpdf_value_push(of, tpdf_value_new_arm(1484, (uint16_t)value));
   return of;
 }
 
@@ -44135,12 +44178,24 @@ static inline const char *tpdf_new_output_intent_info_value(const TpdfNewOutputI
 
 /* `/DestOutputProfile`: an ICC profile's bytes and the kind of device it characterises, which gives the stream's `/N` — declared, not read out of the bytes, for the reason `ArchivalProfile::destination_space` gives. */
 static inline const TpdfValue *tpdf_new_output_intent_destination_profile(const TpdfNewOutputIntent *of) { const TpdfValue *found = tpdf_value_at(of, 5); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/DestOutputProfileRef`: a profile that the document does not hold. */
+static inline const TpdfProfileReference *tpdf_new_output_intent_profile_reference(const TpdfNewOutputIntent *of) { const TpdfValue *found = tpdf_value_at(of, 6); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/MixingHints`: how the inks are laid over one another. */
+static inline const TpdfMixingHints *tpdf_new_output_intent_mixing_hints(const TpdfNewOutputIntent *of) { const TpdfValue *found = tpdf_value_at(of, 7); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/SpectralData`: what light each of some inks sends back. */
+static inline const TpdfValue *tpdf_new_output_intent_spectral_data(const TpdfNewOutputIntent *of) { return tpdf_value_at(of, 8); }
 static inline void tpdf_new_output_intent_set_subtype(TpdfNewOutputIntent *of, const uint8_t *subtype, size_t subtype_len) { tpdf_value_set(of, 0, tpdf_value_new_bytes(subtype, subtype_len)); }
 static inline void tpdf_new_output_intent_set_output_condition_identifier(TpdfNewOutputIntent *of, const char *output_condition_identifier) { tpdf_value_set(of, 1, tpdf_value_new_text(output_condition_identifier, strlen(output_condition_identifier))); }
 static inline void tpdf_new_output_intent_set_output_condition(TpdfNewOutputIntent *of, const char *output_condition) { tpdf_value_set(of, 2, (output_condition ? tpdf_value_new_text(output_condition, strlen(output_condition)) : NULL)); }
 static inline void tpdf_new_output_intent_set_registry_name(TpdfNewOutputIntent *of, const char *registry_name) { tpdf_value_set(of, 3, (registry_name ? tpdf_value_new_text(registry_name, strlen(registry_name)) : NULL)); }
 static inline void tpdf_new_output_intent_set_info(TpdfNewOutputIntent *of, const char *info) { tpdf_value_set(of, 4, (info ? tpdf_value_new_text(info, strlen(info)) : NULL)); }
 static inline void tpdf_new_output_intent_set_destination_profile(TpdfNewOutputIntent *of, TpdfValue *destination_profile) { tpdf_value_set(of, 5, destination_profile); }
+static inline void tpdf_new_output_intent_set_profile_reference(TpdfNewOutputIntent *of, TpdfProfileReference *profile_reference) { tpdf_value_set(of, 6, profile_reference); }
+static inline void tpdf_new_output_intent_set_mixing_hints(TpdfNewOutputIntent *of, TpdfMixingHints *mixing_hints) { tpdf_value_set(of, 7, mixing_hints); }
+static inline void tpdf_new_output_intent_set_spectral_data(TpdfNewOutputIntent *of, TpdfValue *spectral_data) { tpdf_value_set(of, 8, spectral_data); }
 
 /* ---- NotCarried.
  * One thing an image's dictionary says that its `ImageFile` does not
@@ -44254,8 +44309,17 @@ static inline const TpdfObjRef *tpdf_output_intent_destination_profile(const Tpd
 /* That stream's `/N`: how many components its colour space has. */
 static inline int tpdf_output_intent_components(const TpdfOutputIntent *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 6); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
 
-/* Whether a string or name this entry carries was left unread because the listing had spent `MAX_OUTPUT_INTENT_BYTES`. The fields it would have filled read `None`; the profile and its `/N` are read regardless, because neither is a copy. */
+/* Whether something this entry says was left unread because the listing had spent `MAX_OUTPUT_INTENT_BYTES`. The fields it would have filled read `None`, or are short of it; the profile and its `/N` are read regardless, because neither is a copy. */
 static inline int tpdf_output_intent_incomplete(const TpdfOutputIntent *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 7)); }
+
+/* `/DestOutputProfileRef` (PDF 2.0): a profile that is not in the document, by what tells it from others. */
+static inline const TpdfProfileReference *tpdf_output_intent_profile_reference(const TpdfOutputIntent *of) { const TpdfValue *found = tpdf_value_at(of, 8); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/MixingHints` (PDF 2.0): how the inks are laid over one another. The curve of a `tinker_pdf_cos::DotGain` has the function's own samples where it is a table of them along a tint, and otherwise what it gives for each tint of eight bits; one of no values is of a function that cannot be read. Nothing here that draws or proofs a page goes by them. */
+static inline const TpdfMixingHints *tpdf_output_intent_mixing_hints(const TpdfOutputIntent *of) { const TpdfValue *found = tpdf_value_at(of, 9); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/SpectralData` (PDF 2.0): what light each of some inks sends back. */
+static inline const TpdfValue *tpdf_output_intent_spectral_data(const TpdfOutputIntent *of) { return tpdf_value_at(of, 10); }
 
 /* ---- PageForm.
  * A page of another document to be made a form XObject of
@@ -45553,7 +45617,7 @@ typedef enum TpdfSvgWarningKind {
   TPDF_SVG_WARNING_TRUNCATED = 5,
   /* What a render of the page says, in the renderer's own words, about something the writer met too: a font with no outline, an image this build cannot decode (a grey placeholder stands in for it, as on a render), a shading or pattern it does not paint, an image decoded with damage tolerated, a hidden layer, a text clip with no glyphs — and whatever the renderer said while drawing a rasterised paint. */
   TPDF_SVG_WARNING_RENDER = 6,
-  /* A soft mask (11.6.5) written as one picture of its values at `SvgOptions::raster_scale` rather than as vectors: one whose `/TR` is no straight line, whose group has a blend mode or a knockout that its values depend on, or whose content is more than a reader of the file would expand for everything it masks. */
+  /* A soft mask (11.6.5) written as one picture of its values at `SvgOptions::raster_scale` rather than as vectors: one whose `/TR` is no straight line, whose group has a blend mode or a knockout that its values depend on, or whose content is more than is kept of a page or than a reader of the file would expand for everything it masks. */
   TPDF_SVG_WARNING_SOFT_MASK_RASTERISED = 7,
 } TpdfSvgWarningKind;
 
@@ -50817,6 +50881,530 @@ static inline TpdfJsonFormError *tpdf_json_form_error_new_too_large(void) {
   TpdfJsonFormError *of = tpdf_value_new_record(1483, 1);
   return of;
 }
+
+/* ---- ArchiveTotal.
+ * A total that the pages of a container come to together, and that one document of them may
+ * not pass (`ArchiveWarning::PagesApart`). */
+
+typedef enum TpdfArchiveTotalKind {
+  /* How many pages there are (`MAX_CBZ_PAGES`). */
+  TPDF_ARCHIVE_TOTAL_PAGES = 0,
+  /* How many bytes the document has (`MAX_SYNTHESISED_PDF`). */
+  TPDF_ARCHIVE_TOTAL_BYTES = 1,
+  /* How many elements the markup of a fixed document's pages has (`crate::xps::MAX_XPS_ELEMENTS`). */
+  TPDF_ARCHIVE_TOTAL_ELEMENTS = 2,
+  /* How many segments the paths on them have (`crate::xps::MAX_XPS_SEGMENTS`). */
+  TPDF_ARCHIVE_TOTAL_SEGMENTS = 3,
+  /* How many glyphs they show (`crate::xps::MAX_XPS_GLYPHS`). */
+  TPDF_ARCHIVE_TOTAL_GLYPHS = 4,
+  /* How many parts of the package one of them names (`crate::xps::MAX_XPS_PARTS`). */
+  TPDF_ARCHIVE_TOTAL_PARTS = 5,
+} TpdfArchiveTotalKind;
+
+/* ---- xmp::XmpArrayKind.
+ * What the order of the items in an array says (6.3.4). */
+
+typedef enum TpdfXmpArrayKindKind {
+  /* Nothing: an unordered array (`rdf:Bag`), such as the keywords of a document. */
+  TPDF_XMP_ARRAY_KIND_BAG = 0,
+  /* Whatever the property has it say: an ordered array (`rdf:Seq`), such as the authors of a document. */
+  TPDF_XMP_ARRAY_KIND_SEQ = 1,
+  /* Which is taken where nothing else decides, the first before the others: an alternative array (`rdf:Alt`), such as a title in several languages. */
+  TPDF_XMP_ARRAY_KIND_ALT = 2,
+} TpdfXmpArrayKindKind;
+
+/* ---- xmp::XmpDefect.
+ * What a packet has that is not as XMP has it, and what was made of it. */
+
+/* What is wrong. */
+static inline int tpdf_xmp_defect_kind(const TpdfXmpDefect *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* What it is about: the name of an element or an attribute, as the packet writes it, or what the reader of XML says. */
+static inline const char *tpdf_xmp_defect_what(const TpdfXmpDefect *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* Where: how many characters of the packet stand before it, its byte-order mark not counted. */
+static inline uint64_t tpdf_xmp_defect_offset(const TpdfXmpDefect *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+static inline TpdfXmpDefect *tpdf_xmp_defect_new(int kind, const char *what, uint64_t offset) {
+  TpdfXmpDefect *of = tpdf_value_new_record(1486, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(1487, (uint16_t)kind));
+  tpdf_value_push(of, tpdf_value_new_text(what, strlen(what)));
+  tpdf_value_push(of, tpdf_value_new_uint(offset));
+  return of;
+}
+static inline void tpdf_xmp_defect_set_kind(TpdfXmpDefect *of, int kind) { tpdf_value_set(of, 0, tpdf_value_new_arm(1487, (uint16_t)kind)); }
+static inline void tpdf_xmp_defect_set_what(TpdfXmpDefect *of, const char *what) { tpdf_value_set(of, 1, tpdf_value_new_text(what, strlen(what))); }
+static inline void tpdf_xmp_defect_set_offset(TpdfXmpDefect *of, uint64_t offset) { tpdf_value_set(of, 2, tpdf_value_new_uint(offset)); }
+
+/* ---- xmp::XmpDefectKind.
+ * How a packet is not as XMP has it. */
+
+typedef enum TpdfXmpDefectKindKind {
+  /* Bytes that are no character of the encoding, or characters that XML does not have. Each is read as U+FFFD. This is told of once, where the first is. */
+  TPDF_XMP_DEFECT_KIND_BAD_CHARACTERS = 0,
+  /* The markup is no XML from here on, or ends where an element does not. What is after it is not read, and a packet that is edited is written without it. */
+  TPDF_XMP_DEFECT_KIND_BREAKS_OFF = 1,
+  /* The packet has more elements, or deeper ones, than are read of one packet. What is after that is not read, and stands in a packet that is edited as it did. */
+  TPDF_XMP_DEFECT_KIND_TOO_MUCH = 2,
+  /* There is no `rdf:RDF`, so the packet has no properties. */
+  TPDF_XMP_DEFECT_KIND_NO_GRAPH = 3,
+  /* The prefix `rdf` stands for another namespace than RDF's. It is read as RDF's. */
+  TPDF_XMP_DEFECT_KIND_OTHER_RDF = 4,
+  /* Something that RDF or XML may have there and XMP does not. The model has nothing of it, and a packet that is edited keeps it where it is in no property that is changed. */
+  TPDF_XMP_DEFECT_KIND_UNREAD = 5,
+  /* Something is written in a way that XMP does not have. It is read as what it says. */
+  TPDF_XMP_DEFECT_KIND_IRREGULAR = 6,
+  /* A name that is there twice where each is of one name. Both are read. */
+  TPDF_XMP_DEFECT_KIND_REPEATED = 7,
+  /* A part of the packet is about another resource than the packet is (`rdf:about`). It is read as if it were about the packet's. */
+  TPDF_XMP_DEFECT_KIND_OTHER_RESOURCE = 8,
+} TpdfXmpDefectKindKind;
+
+/* ---- xmp::XmpEntry.
+ * A name with the value it has: a property of a packet, a field of a structure, or a
+ * qualifier of a value. */
+
+/* What it is called. */
+static inline const TpdfXmpName *tpdf_xmp_entry_name(const TpdfXmpEntry *of) { return tpdf_value_at(of, 0); }
+
+/* What it says. */
+static inline const TpdfXmpValue *tpdf_xmp_entry_value(const TpdfXmpEntry *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfXmpEntry *tpdf_xmp_entry_new_value(TpdfXmpName *name, TpdfXmpValue *value) {
+  TpdfXmpEntry *of = tpdf_value_new_record(1488, 0);
+  tpdf_value_push(of, name);
+  tpdf_value_push(of, value);
+  return of;
+}
+static inline void tpdf_xmp_entry_set_name(TpdfXmpEntry *of, TpdfXmpName *name) { tpdf_value_set(of, 0, name); }
+static inline void tpdf_xmp_entry_set_value(TpdfXmpEntry *of, TpdfXmpValue *value) { tpdf_value_set(of, 1, value); }
+
+/* ---- xmp::XmpError.
+ * Why a property is not set: a packet that said it would be none of XMP's. */
+
+typedef enum TpdfXmpErrorKind {
+  /* The name is in no namespace (6.2). */
+  TPDF_XMP_ERROR_NO_NAMESPACE = 0,
+  /* The name is none that XML has: it is empty, or has a character such as a space or a colon that no name has. */
+  TPDF_XMP_ERROR_BAD_NAME = 1,
+  /* The name is one of RDF's or of XML's own, of which XMP has `rdf:type` and no other (6.2). The language of a value is `XmpValue::language`. */
+  TPDF_XMP_ERROR_RESERVED_NAME = 2,
+  /* Two fields of a structure, or two qualifiers of a value, have one name. */
+  TPDF_XMP_ERROR_REPEATED = 3,
+  /* A text has a character that XML does not have, not by a reference either: a control character but for the tab and the two that end a line, or U+FFFE or U+FFFF. */
+  TPDF_XMP_ERROR_BAD_CHARACTER = 4,
+  /* The language of a value is no language tag. */
+  TPDF_XMP_ERROR_BAD_LANGUAGE = 5,
+  /* The values stand deeper in one another than are read of a packet, of which there are sixty at the most. */
+  TPDF_XMP_ERROR_TOO_DEEP = 6,
+} TpdfXmpErrorKind;
+
+static inline TpdfXmpErrorKind tpdf_xmp_error_kind(const TpdfXmpError *of) { return (TpdfXmpErrorKind)tpdf_value_arm(of); }
+
+/* The name. */
+static inline const char *tpdf_xmp_error_no_namespace_name(const TpdfXmpError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_XMP_ERROR_NO_NAMESPACE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfXmpError *tpdf_xmp_error_new_no_namespace(const char *name) {
+  TpdfXmpError *of = tpdf_value_new_record(1489, 0);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  return of;
+}
+
+/* The name. */
+static inline const char *tpdf_xmp_error_bad_name_name(const TpdfXmpError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_XMP_ERROR_BAD_NAME ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfXmpError *tpdf_xmp_error_new_bad_name(const char *name) {
+  TpdfXmpError *of = tpdf_value_new_record(1489, 1);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  return of;
+}
+
+/* The name. */
+static inline const char *tpdf_xmp_error_reserved_name_name(const TpdfXmpError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_XMP_ERROR_RESERVED_NAME ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfXmpError *tpdf_xmp_error_new_reserved_name(const char *name) {
+  TpdfXmpError *of = tpdf_value_new_record(1489, 2);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  return of;
+}
+
+/* The name. */
+static inline const char *tpdf_xmp_error_repeated_name(const TpdfXmpError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_XMP_ERROR_REPEATED ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfXmpError *tpdf_xmp_error_new_repeated(const char *name) {
+  TpdfXmpError *of = tpdf_value_new_record(1489, 3);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  return of;
+}
+
+/* The name of what has it. */
+static inline const char *tpdf_xmp_error_bad_character_name(const TpdfXmpError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_XMP_ERROR_BAD_CHARACTER ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* The character. */
+static inline uint32_t tpdf_xmp_error_bad_character_character(const TpdfXmpError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_XMP_ERROR_BAD_CHARACTER ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfXmpError *tpdf_xmp_error_new_bad_character(const char *name, uint32_t character) {
+  TpdfXmpError *of = tpdf_value_new_record(1489, 4);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  tpdf_value_push(of, tpdf_value_new_uint(character));
+  return of;
+}
+
+/* What it says. */
+static inline const char *tpdf_xmp_error_bad_language_language(const TpdfXmpError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_XMP_ERROR_BAD_LANGUAGE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfXmpError *tpdf_xmp_error_new_bad_language(const char *language) {
+  TpdfXmpError *of = tpdf_value_new_record(1489, 5);
+  tpdf_value_push(of, tpdf_value_new_text(language, strlen(language)));
+  return of;
+}
+
+/* The name of what is deepest. */
+static inline const char *tpdf_xmp_error_too_deep_name(const TpdfXmpError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_XMP_ERROR_TOO_DEEP ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfXmpError *tpdf_xmp_error_new_too_deep(const char *name) {
+  TpdfXmpError *of = tpdf_value_new_record(1489, 6);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  return of;
+}
+
+/* ---- xmp::XmpForm.
+ * What a value is made of (6.3). */
+
+typedef enum TpdfXmpFormKind {
+  /* A text. */
+  TPDF_XMP_FORM_TEXT = 0,
+  /* A URI, which is written as a reference to a resource (`rdf:resource`). */
+  TPDF_XMP_FORM_URI = 1,
+  /* Named fields, whose order says nothing (6.3.3). */
+  TPDF_XMP_FORM_STRUCTURE = 2,
+  /* Any number of values (6.3.4). */
+  TPDF_XMP_FORM_ARRAY = 3,
+} TpdfXmpFormKind;
+
+static inline TpdfXmpFormKind tpdf_xmp_form_kind(const TpdfXmpForm *of) { return (TpdfXmpFormKind)tpdf_value_arm(of); }
+
+/* A text. */
+static inline const char *tpdf_xmp_form_text_value(const TpdfXmpForm *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_XMP_FORM_TEXT ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfXmpForm *tpdf_xmp_form_new_text(const char *value) {
+  TpdfXmpForm *of = tpdf_value_new_record(1490, 0);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* A URI, which is written as a reference to a resource (`rdf:resource`). */
+static inline const char *tpdf_xmp_form_uri_value(const TpdfXmpForm *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_XMP_FORM_URI ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfXmpForm *tpdf_xmp_form_new_uri(const char *value) {
+  TpdfXmpForm *of = tpdf_value_new_record(1490, 1);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* Named fields, whose order says nothing (6.3.3). */
+static inline const TpdfValue *tpdf_xmp_form_structure_value(const TpdfXmpForm *of) { return (tpdf_value_arm(of) == TPDF_XMP_FORM_STRUCTURE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfXmpForm *tpdf_xmp_form_new_structure(TpdfValue *value) {
+  TpdfXmpForm *of = tpdf_value_new_record(1490, 2);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* What their order says. */
+static inline int tpdf_xmp_form_array_kind(const TpdfXmpForm *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_XMP_FORM_ARRAY ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The values, in their order. */
+static inline const TpdfValue *tpdf_xmp_form_array_items(const TpdfXmpForm *of) { return (tpdf_value_arm(of) == TPDF_XMP_FORM_ARRAY ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfXmpForm *tpdf_xmp_form_new_array(int kind, TpdfValue *items) {
+  TpdfXmpForm *of = tpdf_value_new_record(1490, 3);
+  tpdf_value_push(of, tpdf_value_new_arm(1485, (uint16_t)kind));
+  tpdf_value_push(of, items);
+  return of;
+}
+
+/* ---- xmp::XmpName.
+ * The name of a property, of a field of a structure, or of a qualifier (6.2). */
+
+/* The namespace: a URI that says whose the name is, such as `http://purl.org/dc/elements/1.1/` for Dublin Core's. */
+static inline const char *tpdf_xmp_name_namespace(const TpdfXmpName *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The prefix that the packet has it under, which is empty where the packet has it under none. For a name that is to be written it is the one that is asked for: an empty one is the packet's own for the namespace, or the one that the namespace is known by. */
+static inline const char *tpdf_xmp_name_prefix(const TpdfXmpName *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* The name in the namespace, such as `title`. */
+static inline const char *tpdf_xmp_name_local(const TpdfXmpName *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+static inline TpdfXmpName *tpdf_xmp_name_new_value(const char *namespace_, const char *prefix, const char *local) {
+  TpdfXmpName *of = tpdf_value_new_record(1491, 0);
+  tpdf_value_push(of, tpdf_value_new_text(namespace_, strlen(namespace_)));
+  tpdf_value_push(of, tpdf_value_new_text(prefix, strlen(prefix)));
+  tpdf_value_push(of, tpdf_value_new_text(local, strlen(local)));
+  return of;
+}
+static inline void tpdf_xmp_name_set_namespace(TpdfXmpName *of, const char *namespace_) { tpdf_value_set(of, 0, tpdf_value_new_text(namespace_, strlen(namespace_))); }
+static inline void tpdf_xmp_name_set_prefix(TpdfXmpName *of, const char *prefix) { tpdf_value_set(of, 1, tpdf_value_new_text(prefix, strlen(prefix))); }
+static inline void tpdf_xmp_name_set_local(TpdfXmpName *of, const char *local) { tpdf_value_set(of, 2, tpdf_value_new_text(local, strlen(local))); }
+
+/* ---- xmp::XmpValue.
+ * A value, with what is said of it (6.3 and 6.4). The default is a text of no characters. */
+
+/* The value. */
+static inline const TpdfXmpForm *tpdf_xmp_value_form(const TpdfXmpValue *of) { return tpdf_value_at(of, 0); }
+
+/* The language that it is in, `xml:lang`: a language tag such as `en-GB`, or `x-default` for the text that is meant where no other is asked for. What it says of a structure or an array is said of whatever is in that and does not say otherwise. */
+static inline const char *tpdf_xmp_value_language(const TpdfXmpValue *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* Its other qualifiers. They are no part of the value: a text with qualifiers is a text. */
+static inline const TpdfValue *tpdf_xmp_value_qualifiers(const TpdfXmpValue *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfXmpValue *tpdf_xmp_value_new(TpdfXmpForm *form, const char *language, TpdfValue *qualifiers) {
+  TpdfXmpValue *of = tpdf_value_new_record(1493, 0);
+  tpdf_value_push(of, form);
+  tpdf_value_push(of, (language ? tpdf_value_new_text(language, strlen(language)) : NULL));
+  tpdf_value_push(of, qualifiers);
+  return of;
+}
+static inline void tpdf_xmp_value_set_form(TpdfXmpValue *of, TpdfXmpForm *form) { tpdf_value_set(of, 0, form); }
+static inline void tpdf_xmp_value_set_language(TpdfXmpValue *of, const char *language) { tpdf_value_set(of, 1, (language ? tpdf_value_new_text(language, strlen(language)) : NULL)); }
+static inline void tpdf_xmp_value_set_qualifiers(TpdfXmpValue *of, TpdfValue *qualifiers) { tpdf_value_set(of, 2, qualifiers); }
+
+/* ---- AssociateError.
+ * Why a file was not associated with something (`DocumentEditor::associate_file`), or was not
+ * taken from it (`DocumentEditor::remove_associated_file`). Nothing is changed then. */
+
+typedef enum TpdfAssociateErrorKind {
+  /* The document declares this version. Associated files came with 2.0, and before it with PDF/A-3, which a document says that it is in its metadata. */
+  TPDF_ASSOCIATE_ERROR_VERSION = 0,
+  /* The document has no such page, no structure tree, or no such object; or the object is none that has files. */
+  TPDF_ASSOCIATE_ERROR_NO_SUCH_HOLDER = 1,
+  /* `NewAssociatedFile::is_writable` refuses the file. */
+  TPDF_ASSOCIATE_ERROR_UNWRITABLE = 2,
+  /* The holder would have more files than are read of one. */
+  TPDF_ASSOCIATE_ERROR_TOO_MANY = 3,
+  /* The holder has no file at this place. */
+  TPDF_ASSOCIATE_ERROR_NO_SUCH_FILE = 4,
+} TpdfAssociateErrorKind;
+
+static inline TpdfAssociateErrorKind tpdf_associate_error_kind(const TpdfAssociateError *of) { return (TpdfAssociateErrorKind)tpdf_value_arm(of); }
+
+/* The document declares this version. Associated files came with 2.0, and before it with PDF/A-3, which a document says that it is in its metadata. */
+static inline const TpdfValue *tpdf_associate_error_version_value(const TpdfAssociateError *of) { return (tpdf_value_arm(of) == TPDF_ASSOCIATE_ERROR_VERSION ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfAssociateError *tpdf_associate_error_new_version(TpdfValue *value) {
+  TpdfAssociateError *of = tpdf_value_new_record(1494, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The document has no such page, no structure tree, or no such object; or the object is none that has files. */
+static inline const TpdfFileHolder *tpdf_associate_error_no_such_holder_value(const TpdfAssociateError *of) { return (tpdf_value_arm(of) == TPDF_ASSOCIATE_ERROR_NO_SUCH_HOLDER ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfAssociateError *tpdf_associate_error_new_no_such_holder(TpdfFileHolder *value) {
+  TpdfAssociateError *of = tpdf_value_new_record(1494, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfAssociateError *tpdf_associate_error_new_unwritable(void) {
+  TpdfAssociateError *of = tpdf_value_new_record(1494, 2);
+  return of;
+}
+
+static inline TpdfAssociateError *tpdf_associate_error_new_too_many(void) {
+  TpdfAssociateError *of = tpdf_value_new_record(1494, 3);
+  return of;
+}
+
+/* The holder has no file at this place. */
+static inline uint64_t tpdf_associate_error_no_such_file_value(const TpdfAssociateError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ASSOCIATE_ERROR_NO_SUCH_FILE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfAssociateError *tpdf_associate_error_new_no_such_file(uint64_t value) {
+  TpdfAssociateError *of = tpdf_value_new_record(1494, 4);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* ---- DotGain.
+ * How much the dots of an ink grow as it spreads in the paper (`MixingHints::dot_gains`). */
+
+/* The ink. */
+static inline const char *tpdf_dot_gain_colorant(const TpdfDotGain *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* What is printed of as many tints as there are values, evenly apart from none of the ink to all of it, each from 0 to 1; and what is between two tints is between their values. */
+static inline const TpdfValue *tpdf_dot_gain_curve(const TpdfDotGain *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfDotGain *tpdf_dot_gain_new(const char *colorant, TpdfValue *curve) {
+  TpdfDotGain *of = tpdf_value_new_record(1495, 0);
+  tpdf_value_push(of, tpdf_value_new_text(colorant, strlen(colorant)));
+  tpdf_value_push(of, curve);
+  return of;
+}
+static inline void tpdf_dot_gain_set_colorant(TpdfDotGain *of, const char *colorant) { tpdf_value_set(of, 0, tpdf_value_new_text(colorant, strlen(colorant))); }
+static inline void tpdf_dot_gain_set_curve(TpdfDotGain *of, TpdfValue *curve) { tpdf_value_set(of, 1, curve); }
+
+/* ---- FileHolder.
+ * What a file is associated with (`DocumentEditor::associate_file`). */
+
+typedef enum TpdfFileHolderKind {
+  /* The document as a whole: its catalog. */
+  TPDF_FILE_HOLDER_DOCUMENT = 0,
+  /* Its logical structure as a whole: the structure tree's root. */
+  TPDF_FILE_HOLDER_STRUCTURE = 1,
+  /* The page at this place, from zero. */
+  TPDF_FILE_HOLDER_PAGE = 2,
+  /* An annotation, a structure element, or a form or an image XObject. */
+  TPDF_FILE_HOLDER_OBJECT = 3,
+} TpdfFileHolderKind;
+
+static inline TpdfFileHolderKind tpdf_file_holder_kind(const TpdfFileHolder *of) { return (TpdfFileHolderKind)tpdf_value_arm(of); }
+
+static inline TpdfFileHolder *tpdf_file_holder_new_document(void) {
+  TpdfFileHolder *of = tpdf_value_new_record(1496, 0);
+  return of;
+}
+
+static inline TpdfFileHolder *tpdf_file_holder_new_structure(void) {
+  TpdfFileHolder *of = tpdf_value_new_record(1496, 1);
+  return of;
+}
+
+/* The page at this place, from zero. */
+static inline uint32_t tpdf_file_holder_page_value(const TpdfFileHolder *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_FILE_HOLDER_PAGE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfFileHolder *tpdf_file_holder_new_page(uint32_t value) {
+  TpdfFileHolder *of = tpdf_value_new_record(1496, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* An annotation, a structure element, or a form or an image XObject. */
+static inline const TpdfObjRef *tpdf_file_holder_object_value(const TpdfFileHolder *of) { return (tpdf_value_arm(of) == TPDF_FILE_HOLDER_OBJECT ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfFileHolder *tpdf_file_holder_new_object(TpdfObjRef *value) {
+  TpdfFileHolder *of = tpdf_value_new_record(1496, 3);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- MixingHints.
+ * How inks are laid over one another where what is printed of them is reckoned (ISO 32000-1,
+ * Table 73): an output intent's `/MixingHints`. */
+
+/* `/Solidities`: how much of what is beneath an ink it hides. */
+static inline const TpdfValue *tpdf_mixing_hints_solidities(const TpdfMixingHints *of) { return tpdf_value_at(of, 0); }
+
+/* `/PrintingOrder`: the inks as they are laid down, the first first. It is required where there are solidities. */
+static inline const TpdfValue *tpdf_mixing_hints_printing_order(const TpdfMixingHints *of) { return tpdf_value_at(of, 1); }
+
+/* `/DotGain`: how much the dots of an ink grow in print. */
+static inline const TpdfValue *tpdf_mixing_hints_dot_gains(const TpdfMixingHints *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfMixingHints *tpdf_mixing_hints_new(TpdfValue *solidities, TpdfValue *printing_order, TpdfValue *dot_gains) {
+  TpdfMixingHints *of = tpdf_value_new_record(1497, 0);
+  tpdf_value_push(of, solidities);
+  tpdf_value_push(of, printing_order);
+  tpdf_value_push(of, dot_gains);
+  return of;
+}
+static inline void tpdf_mixing_hints_set_solidities(TpdfMixingHints *of, TpdfValue *solidities) { tpdf_value_set(of, 0, solidities); }
+static inline void tpdf_mixing_hints_set_printing_order(TpdfMixingHints *of, TpdfValue *printing_order) { tpdf_value_set(of, 1, printing_order); }
+static inline void tpdf_mixing_hints_set_dot_gains(TpdfMixingHints *of, TpdfValue *dot_gains) { tpdf_value_set(of, 2, dot_gains); }
+
+/* ---- NewSpectralData.
+ * What light an ink sends back, for an output intent's `/SpectralData`: a file that measures it,
+ * as the one who prints with it wants it. */
+
+/* The ink. */
+static inline const char *tpdf_new_spectral_data_colorant(const TpdfNewSpectralData *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The file. */
+static inline const uint8_t *tpdf_new_spectral_data_data(const TpdfNewSpectralData *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 1), len); }
+
+static inline TpdfNewSpectralData *tpdf_new_spectral_data_new(const char *colorant, const uint8_t *data, size_t data_len) {
+  TpdfNewSpectralData *of = tpdf_value_new_record(1498, 0);
+  tpdf_value_push(of, tpdf_value_new_text(colorant, strlen(colorant)));
+  tpdf_value_push(of, tpdf_value_new_bytes(data, data_len));
+  return of;
+}
+static inline void tpdf_new_spectral_data_set_colorant(TpdfNewSpectralData *of, const char *colorant) { tpdf_value_set(of, 0, tpdf_value_new_text(colorant, strlen(colorant))); }
+static inline void tpdf_new_spectral_data_set_data(TpdfNewSpectralData *of, const uint8_t *data, size_t data_len) { tpdf_value_set(of, 1, tpdf_value_new_bytes(data, data_len)); }
+
+/* ---- ProfileReference.
+ * A destination profile that the document does not hold, by what tells it from others: an
+ * output intent's `/DestOutputProfileRef` (ISO 32000-2, Table 402). */
+
+/* `/CheckSum`, its bytes. */
+static inline const uint8_t *tpdf_profile_reference_checksum(const TpdfProfileReference *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 0), len); }
+
+/* `/ColorantTable`: the inks of the profile's device. */
+static inline const TpdfValue *tpdf_profile_reference_colorants(const TpdfProfileReference *of) { return tpdf_value_at(of, 1); }
+
+/* `/ICCVersion`, its bytes. */
+static inline const uint8_t *tpdf_profile_reference_icc_version(const TpdfProfileReference *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 2), len); }
+
+/* `/ProfileCS`: the profile's colour space, its bytes. */
+static inline const uint8_t *tpdf_profile_reference_colour_space(const TpdfProfileReference *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 3), len); }
+
+/* `/ProfileName`. */
+static inline const char *tpdf_profile_reference_name(const TpdfProfileReference *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 4), len); }
+
+/* `/URLs`: where the profile is to be had. What is no URI is written as the one it stands for (`uri_of`). */
+static inline const TpdfValue *tpdf_profile_reference_urls(const TpdfProfileReference *of) { return tpdf_value_at(of, 5); }
+
+static inline TpdfProfileReference *tpdf_profile_reference_new(const uint8_t *checksum, size_t checksum_len, TpdfValue *colorants, const uint8_t *icc_version, size_t icc_version_len, const uint8_t *colour_space, size_t colour_space_len, const char *name, TpdfValue *urls) {
+  TpdfProfileReference *of = tpdf_value_new_record(1499, 0);
+  tpdf_value_push(of, (checksum ? tpdf_value_new_bytes(checksum, checksum_len) : NULL));
+  tpdf_value_push(of, colorants);
+  tpdf_value_push(of, (icc_version ? tpdf_value_new_bytes(icc_version, icc_version_len) : NULL));
+  tpdf_value_push(of, (colour_space ? tpdf_value_new_bytes(colour_space, colour_space_len) : NULL));
+  tpdf_value_push(of, (name ? tpdf_value_new_text(name, strlen(name)) : NULL));
+  tpdf_value_push(of, urls);
+  return of;
+}
+static inline void tpdf_profile_reference_set_checksum(TpdfProfileReference *of, const uint8_t *checksum, size_t checksum_len) { tpdf_value_set(of, 0, (checksum ? tpdf_value_new_bytes(checksum, checksum_len) : NULL)); }
+static inline void tpdf_profile_reference_set_colorants(TpdfProfileReference *of, TpdfValue *colorants) { tpdf_value_set(of, 1, colorants); }
+static inline void tpdf_profile_reference_set_icc_version(TpdfProfileReference *of, const uint8_t *icc_version, size_t icc_version_len) { tpdf_value_set(of, 2, (icc_version ? tpdf_value_new_bytes(icc_version, icc_version_len) : NULL)); }
+static inline void tpdf_profile_reference_set_colour_space(TpdfProfileReference *of, const uint8_t *colour_space, size_t colour_space_len) { tpdf_value_set(of, 3, (colour_space ? tpdf_value_new_bytes(colour_space, colour_space_len) : NULL)); }
+static inline void tpdf_profile_reference_set_name(TpdfProfileReference *of, const char *name) { tpdf_value_set(of, 4, (name ? tpdf_value_new_text(name, strlen(name)) : NULL)); }
+static inline void tpdf_profile_reference_set_urls(TpdfProfileReference *of, TpdfValue *urls) { tpdf_value_set(of, 5, urls); }
+
+/* ---- Solidity.
+ * How much of what is beneath an ink it hides (`MixingHints::solidities`). */
+
+/* The ink. */
+static inline const char *tpdf_solidity_colorant(const TpdfSolidity *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* From 0, for one that hides nothing, to 1, for one that hides all. */
+static inline double tpdf_solidity_solidity(const TpdfSolidity *of) { return (double)tpdf_value_real(tpdf_value_at(of, 1)); }
+
+static inline TpdfSolidity *tpdf_solidity_new(const char *colorant, double solidity) {
+  TpdfSolidity *of = tpdf_value_new_record(1500, 0);
+  tpdf_value_push(of, tpdf_value_new_text(colorant, strlen(colorant)));
+  tpdf_value_push(of, tpdf_value_new_real(solidity));
+  return of;
+}
+static inline void tpdf_solidity_set_colorant(TpdfSolidity *of, const char *colorant) { tpdf_value_set(of, 0, tpdf_value_new_text(colorant, strlen(colorant))); }
+static inline void tpdf_solidity_set_solidity(TpdfSolidity *of, double solidity) { tpdf_value_set(of, 1, tpdf_value_new_real(solidity)); }
+
+/* ---- SpectralData.
+ * What light an ink sends back (`OutputIntent::spectral_data`): a file that measures it. */
+
+/* The ink. */
+static inline const char *tpdf_spectral_data_colorant(const TpdfSpectralData *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The file, a stream: read its bytes through `Document::cos`. */
+static inline const TpdfObjRef *tpdf_spectral_data_stream(const TpdfSpectralData *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfSpectralData *tpdf_spectral_data_new(const char *colorant, TpdfObjRef *stream) {
+  TpdfSpectralData *of = tpdf_value_new_record(1501, 0);
+  tpdf_value_push(of, tpdf_value_new_text(colorant, strlen(colorant)));
+  tpdf_value_push(of, stream);
+  return of;
+}
+static inline void tpdf_spectral_data_set_colorant(TpdfSpectralData *of, const char *colorant) { tpdf_value_set(of, 0, tpdf_value_new_text(colorant, strlen(colorant))); }
+static inline void tpdf_spectral_data_set_stream(TpdfSpectralData *of, TpdfObjRef *stream) { tpdf_value_set(of, 1, stream); }
 
 #ifdef __cplusplus
 }  /* extern "C" */

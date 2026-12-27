@@ -4,6 +4,8 @@
 
 module TinkerPdf
   module Native
+    extern 'int tpdf_mixing_hints_default(void **out)'
+    extern 'int tpdf_profile_reference_default(void **out)'
     extern 'int tpdf_developer_extension_namespace_inclusion(void **out)'
     extern 'int tpdf_developer_extension_new(const char *prefix, void *base_version, int64_t level, void **out)'
     extern 'int tpdf_developer_extension_with_revision(void *developer_extension, const char *revision, void **out)'
@@ -14,22 +16,29 @@ module TinkerPdf
     extern 'int tpdf_document_output_intents(void *document, void **out)'
     extern 'int tpdf_document_structure_associated_files(void *document, void **out)'
     extern 'int tpdf_builder_add_form_with_files(void *builder, const uint8_t *resource, size_t resource_len, void *form, void *files, int *out)'
+    extern 'int tpdf_builder_add_image_with_files(void *builder, const uint8_t *resource, size_t resource_len, void *image, void *files, int *out)'
     extern 'int tpdf_builder_associate_file(void *builder, void *file, int *out)'
     extern 'int tpdf_builder_associate_file_with_structure(void *builder, void *file, int *out)'
     extern 'int tpdf_builder_declare_extension(void *builder, void *extension, int *out)'
+    extern 'int tpdf_editor_associate_file(void *editor, void *holder, void *file, void **out)'
     extern 'int tpdf_editor_declare_extension(void *editor, void *extension, int *out)'
+    extern 'int tpdf_editor_remove_associated_file(void *editor, void *holder, uint64_t at, int *out)'
     extern 'int tpdf_file_relationship_all(void **out)'
     extern 'int tpdf_file_relationship_from_name(const uint8_t *name, size_t name_len, int *has_out, int *out)'
     extern 'int tpdf_file_relationship_name(int file_relationship, void **out)'
+    extern 'int tpdf_mixing_hints_is_writable(void *mixing_hints, int *out)'
     extern 'int tpdf_new_associated_file_description(void *new_associated_file, const char *text, void **out)'
     extern 'int tpdf_new_associated_file_encrypted_by(void *new_associated_file, void *encryption, void **out)'
     extern 'int tpdf_new_associated_file_is_writable(void *new_associated_file, int *out)'
     extern 'int tpdf_new_associated_file_new(const char *filename, const char *mime_type, int relationship, const uint8_t *data, size_t data_len, void **out)'
+    extern 'int tpdf_new_output_intent_by_reference(void *new_output_intent, void *profile, void **out)'
     extern 'int tpdf_new_output_intent_condition(void *new_output_intent, const char *text, void **out)'
     extern 'int tpdf_new_output_intent_info(void *new_output_intent, const char *text, void **out)'
+    extern 'int tpdf_new_output_intent_mixing(void *new_output_intent, void *hints, void **out)'
     extern 'int tpdf_new_output_intent_new(const uint8_t *subtype, size_t subtype_len, const char *identifier, void **out)'
     extern 'int tpdf_new_output_intent_profile(void *new_output_intent, const uint8_t *bytes, size_t bytes_len, int space, void **out)'
     extern 'int tpdf_new_output_intent_registry(void *new_output_intent, const char *text, void **out)'
+    extern 'int tpdf_new_output_intent_spectrum(void *new_output_intent, const char *colorant, const uint8_t *data, size_t data_len, void **out)'
     extern 'int tpdf_page_annotation_associated_files(void *page, void **out)'
     extern 'int tpdf_page_associated_files(void *page, void **out)'
     extern 'int tpdf_page_marked_content_associated_files(void *page, void **out)'
@@ -41,6 +50,7 @@ module TinkerPdf
     extern 'int tpdf_page_builder_link_value(void *page_builder, double x0, double y0, double x1, double y1, void *target, int *out)'
     extern 'int tpdf_page_builder_link_for(void *page_builder, uint64_t key, double x0, double y0, double x1, double y1, void *target, int *out)'
     extern 'int tpdf_page_builder_output_intent(void *page_builder, void *intent, int *out)'
+    extern 'int tpdf_profile_reference_is_writable(void *profile_reference, int *out)'
     extern 'uint64_t tpdf_max_associated_file_bytes(void)'
     extern 'uint64_t tpdf_max_output_intent_bytes(void)'
   end
@@ -94,7 +104,10 @@ module TinkerPdf
   # registry_name:: `/RegistryName`: the registry the identifier is in.
   # info:: `/Info`.
   # destination_profile:: `/DestOutputProfile`: an ICC profile's bytes and the kind of device it characterises, which gives the stream's `/N` — declared, not read out of the bytes, for the reason `ArchivalProfile::destination_space` gives.
-  NewOutputIntent = Values.struct(1267, 'NewOutputIntent', subtype: 'y', output_condition_identifier: 't', output_condition: '?t', registry_name: '?t', info: '?t', destination_profile: '?(y#121;)')
+  # profile_reference:: `/DestOutputProfileRef`: a profile that the document does not hold.
+  # mixing_hints:: `/MixingHints`: how the inks are laid over one another.
+  # spectral_data:: `/SpectralData`: what light each of some inks sends back.
+  NewOutputIntent = Values.struct(1267, 'NewOutputIntent', subtype: 'y', output_condition_identifier: 't', output_condition: '?t', registry_name: '?t', info: '?t', destination_profile: '?(y#121;)', profile_reference: '?#1499;', mixing_hints: '?#1497;', spectral_data: '[#1498;')
 
   # One output intent dictionary (ISO 32000-1 14.11.5 Table 365).
   #
@@ -105,8 +118,86 @@ module TinkerPdf
   # info:: `/Info`.
   # destination_profile:: `/DestOutputProfile`, the ICC profile stream, by reference — read its bytes through `Document::cos`. A profile written directly rather than as Table 365's indirect stream names nothing and is `None`.
   # components:: That stream's `/N`: how many components its colour space has.
-  # incomplete:: Whether a string or name this entry carries was left unread because the listing had spent `MAX_OUTPUT_INTENT_BYTES`. The fields it would have filled read `None`; the profile and its `/N` are read regardless, because neither is a copy.
-  OutputIntent = Values.struct(1271, 'OutputIntent', subtype: '?t', output_condition_identifier: '?t', output_condition: '?t', registry_name: '?t', info: '?t', destination_profile: '?#31;', components: '?u32', incomplete: 'b')
+  # incomplete:: Whether something this entry says was left unread because the listing had spent `MAX_OUTPUT_INTENT_BYTES`. The fields it would have filled read `None`, or are short of it; the profile and its `/N` are read regardless, because neither is a copy.
+  # profile_reference:: `/DestOutputProfileRef` (PDF 2.0): a profile that is not in the document, by what tells it from others.
+  # mixing_hints:: `/MixingHints` (PDF 2.0): how the inks are laid over one another. The curve of a `tinker_pdf_cos::DotGain` has the function's own samples where it is a table of them along a tint, and otherwise what it gives for each tint of eight bits; one of no values is of a function that cannot be read. Nothing here that draws or proofs a page goes by them.
+  # spectral_data:: `/SpectralData` (PDF 2.0): what light each of some inks sends back.
+  OutputIntent = Values.struct(1271, 'OutputIntent', subtype: '?t', output_condition_identifier: '?t', output_condition: '?t', registry_name: '?t', info: '?t', destination_profile: '?#31;', components: '?u32', incomplete: 'b', profile_reference: '?#1499;', mixing_hints: '?#1497;', spectral_data: '[#1501;')
+
+  # Why a file was not associated with something (`DocumentEditor::associate_file`), or was not
+  # taken from it (`DocumentEditor::remove_associated_file`). Nothing is changed then.
+  #
+  # Version:: The document declares this version. Associated files came with 2.0, and before it with PDF/A-3, which a document says that it is in its metadata.
+  # NoSuchHolder:: The document has no such page, no structure tree, or no such object; or the object is none that has files.
+  # Unwritable:: `NewAssociatedFile::is_writable` refuses the file.
+  # TooMany:: The holder would have more files than are read of one.
+  # NoSuchFile:: The holder has no file at this place.
+  AssociateError = Values.arms(
+    1494, 'AssociateError',
+    Version: [0, { value: '(u8u8)' }],
+    NoSuchHolder: [1, { value: '#1496;' }],
+    Unwritable: [2, {}],
+    TooMany: [3, {}],
+    NoSuchFile: [4, { value: 'z' }]
+  )
+
+  # How much the dots of an ink grow as it spreads in the paper (`MixingHints::dot_gains`).
+  #
+  # colorant:: The ink.
+  # curve:: What is printed of as many tints as there are values, evenly apart from none of the ink to all of it, each from 0 to 1; and what is between two tints is between their values.
+  DotGain = Values.struct(1495, 'DotGain', colorant: 't', curve: '[r')
+
+  # What a file is associated with (`DocumentEditor::associate_file`).
+  #
+  # Document:: The document as a whole: its catalog.
+  # Structure:: Its logical structure as a whole: the structure tree's root.
+  # Page:: The page at this place, from zero.
+  # Object:: An annotation, a structure element, or a form or an image XObject.
+  FileHolder = Values.arms(
+    1496, 'FileHolder',
+    Document: [0, {}],
+    Structure: [1, {}],
+    Page: [2, { value: 'u32' }],
+    Object: [3, { value: '#31;' }]
+  )
+
+  # How inks are laid over one another where what is printed of them is reckoned (ISO 32000-1,
+  # Table 73): an output intent's `/MixingHints`.
+  #
+  # solidities:: `/Solidities`: how much of what is beneath an ink it hides.
+  # printing_order:: `/PrintingOrder`: the inks as they are laid down, the first first. It is required where there are solidities.
+  # dot_gains:: `/DotGain`: how much the dots of an ink grow in print.
+  MixingHints = Values.struct(1497, 'MixingHints', solidities: '[#1500;', printing_order: '[t', dot_gains: '[#1495;')
+
+  # What light an ink sends back, for an output intent's `/SpectralData`: a file that measures it,
+  # as the one who prints with it wants it.
+  #
+  # colorant:: The ink.
+  # data:: The file.
+  NewSpectralData = Values.struct(1498, 'NewSpectralData', colorant: 't', data: 'y')
+
+  # A destination profile that the document does not hold, by what tells it from others: an
+  # output intent's `/DestOutputProfileRef` (ISO 32000-2, Table 402).
+  #
+  # checksum:: `/CheckSum`, its bytes.
+  # colorants:: `/ColorantTable`: the inks of the profile's device.
+  # icc_version:: `/ICCVersion`, its bytes.
+  # colour_space:: `/ProfileCS`: the profile's colour space, its bytes.
+  # name:: `/ProfileName`.
+  # urls:: `/URLs`: where the profile is to be had. What is no URI is written as the one it stands for (`uri_of`).
+  ProfileReference = Values.struct(1499, 'ProfileReference', checksum: '?y', colorants: '[t', icc_version: '?y', colour_space: '?y', name: '?t', urls: '[t')
+
+  # How much of what is beneath an ink it hides (`MixingHints::solidities`).
+  #
+  # colorant:: The ink.
+  # solidity:: From 0, for one that hides nothing, to 1, for one that hides all.
+  Solidity = Values.struct(1500, 'Solidity', colorant: 't', solidity: 'r')
+
+  # What light an ink sends back (`OutputIntent::spectral_data`): a file that measures it.
+  #
+  # colorant:: The ink.
+  # stream:: The file, a stream: read its bytes through `Document::cos`.
+  SpectralData = Values.struct(1501, 'SpectralData', colorant: 't', stream: '#31;')
 
   # How many bytes one `Document::associated_files` or
   # `Page::associated_files` listing may copy out of the document.
@@ -124,6 +215,16 @@ module TinkerPdf
     def add_form_with_files(resource, form, files)
       Crossing.open do |call|
         call.answer('b') { |out| Native.tpdf_builder_add_form_with_files(call.lend(self, 18, 'builder'), call.bytes(resource, 'resource'), resource.bytesize, call.value(form, '#1237;', 'form'), call.value(files, '[#1266;', 'files'), out) }
+      end
+    end
+
+    # `DocumentBuilder::add_image`, with `files` associated with the image:
+    # its `/AF` (ISO 32000-2 14.13; the Arlington model lists the image
+    # XObject among `/AF`'s holders), each written once, in order — the
+    # numbers a chart was drawn from, say. No files is `add_image` exactly.
+    def add_image_with_files(resource, image, files)
+      Crossing.open do |call|
+        call.answer('b') { |out| Native.tpdf_builder_add_image_with_files(call.lend(self, 18, 'builder'), call.bytes(resource, 'resource'), resource.bytesize, call.value(image, '#134;', 'image'), call.value(files, '[#1266;', 'files'), out) }
       end
     end
 
@@ -240,11 +341,30 @@ module TinkerPdf
   end
 
   class Editor
+    # Associates `file` with `holder` (ISO 32000-2 14.13): it is embedded, and is the last of
+    # the holder's `/AF`. Returns its file specification, which
+    # `crate::embedded::embedded_stream` finds the bytes by.
+    def associate_file(holder, file)
+      Crossing.open do |call|
+        call.answer('#31;') { |out| Native.tpdf_editor_associate_file(call.lend(self, 19, 'editor'), call.value(holder, '#1496;', 'holder'), call.value(file, '#1266;', 'file'), out) }
+      end
+    end
+
     # Declares a developer extension in the catalog's `/Extensions` (7.12),
     # as an edit like any other.
     def declare_extension(extension)
       Crossing.open do |call|
         call.answer('b') { |out| Native.tpdf_editor_declare_extension(call.lend(self, 19, 'editor'), call.value(extension, '#1225;', 'extension'), out) }
+      end
+    end
+
+    # Takes the file at the place `at`, from zero, from those that `holder` has, in the order
+    # that `crate::DocumentEditor::associate_file` and a reader have them. What of it nothing
+    # else has is deleted, its bytes above all: a save that appends to the file leaves them in
+    # the revisions before.
+    def remove_associated_file(holder, at)
+      Crossing.open do |call|
+        call.answer('#470;') { |out| Native.tpdf_editor_remove_associated_file(call.lend(self, 19, 'editor'), call.value(holder, '#1496;', 'holder'), call.integer(at, 'z', 'at'), out) }
       end
     end
   end
@@ -268,6 +388,22 @@ module TinkerPdf
     def self.name_value(arm)
       Crossing.open do |call|
         call.answer('y') { |out| Native.tpdf_file_relationship_name(call.integer(arm, 'i32', 'file_relationship'), out) }
+      end
+    end
+  end
+
+  class MixingHints
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1497;') { |out| Native.tpdf_mixing_hints_default(out) } }
+    end
+
+    # Whether they say anything, and nothing that cannot be written: an ink without a name or
+    # named twice in one list, solidities without a printing order, a number outside 0 to 1,
+    # or a curve of fewer than two values.
+    def is_writable
+      Crossing.open do |call|
+        call.answer('b') { |out| Native.tpdf_mixing_hints_is_writable(call.value(self, '#1497;', 'mixing_hints'), out) }
       end
     end
   end
@@ -311,6 +447,13 @@ module TinkerPdf
   end
 
   class NewOutputIntent
+    # `/DestOutputProfileRef`: the profile is not in the document, and this is which it is.
+    def by_reference(profile)
+      Crossing.open do |call|
+        call.answer('#1267;') { |out| Native.tpdf_new_output_intent_by_reference(call.value(self, '#1267;', 'new_output_intent'), call.value(profile, '#1499;', 'profile'), out) }
+      end
+    end
+
     # `/OutputCondition`.
     def condition(text)
       Crossing.open do |call|
@@ -322,6 +465,13 @@ module TinkerPdf
     def info_value(text)
       Crossing.open do |call|
         call.answer('#1267;') { |out| Native.tpdf_new_output_intent_info(call.value(self, '#1267;', 'new_output_intent'), call.text(text, 'text'), out) }
+      end
+    end
+
+    # `/MixingHints`.
+    def mixing(hints)
+      Crossing.open do |call|
+        call.answer('#1267;') { |out| Native.tpdf_new_output_intent_mixing(call.value(self, '#1267;', 'new_output_intent'), call.value(hints, '#1497;', 'hints'), out) }
       end
     end
 
@@ -343,6 +493,13 @@ module TinkerPdf
     def registry(text)
       Crossing.open do |call|
         call.answer('#1267;') { |out| Native.tpdf_new_output_intent_registry(call.value(self, '#1267;', 'new_output_intent'), call.text(text, 'text'), out) }
+      end
+    end
+
+    # Adds the file `data` to `/SpectralData`, for the ink `colorant`.
+    def spectrum(colorant, data)
+      Crossing.open do |call|
+        call.answer('#1267;') { |out| Native.tpdf_new_output_intent_spectrum(call.value(self, '#1267;', 'new_output_intent'), call.text(colorant, 'colorant'), call.bytes(data, 'data'), data.bytesize, out) }
       end
     end
   end
@@ -447,6 +604,21 @@ module TinkerPdf
     def output_intent(intent)
       Crossing.open do |call|
         call.answer('b') { |out| Native.tpdf_page_builder_output_intent(call.lend(self, 36, 'page_builder'), call.value(intent, '#1267;', 'intent'), out) }
+      end
+    end
+  end
+
+  class ProfileReference
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1499;') { |out| Native.tpdf_profile_reference_default(out) } }
+    end
+
+    # Whether it says anything, and nothing that cannot be written: an ink without a name, or
+    # an address that `uri_of` has no URI for.
+    def is_writable
+      Crossing.open do |call|
+        call.answer('b') { |out| Native.tpdf_profile_reference_is_writable(call.value(self, '#1499;', 'profile_reference'), out) }
       end
     end
   end

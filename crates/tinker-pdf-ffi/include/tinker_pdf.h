@@ -1928,6 +1928,36 @@ typedef enum TpdfStatus {
   TPDF_STATUS_JSON_FORM_ERROR_UNREADABLE = 660,
   // `json_form::JsonFormError::TooLarge`: It would have more than `MAX_JSON_MULTIPLE` bytes for each byte of the file.
   TPDF_STATUS_JSON_FORM_ERROR_TOO_LARGE = 661,
+  // `xmp::XmpError::NoNamespace`: The name is in no namespace (6.2).
+  TPDF_STATUS_XMP_ERROR_NO_NAMESPACE = 662,
+  // `xmp::XmpError::BadName`: The name is none that XML has: it is empty, or has a character such as a space or a
+  // colon that no name has.
+  TPDF_STATUS_XMP_ERROR_BAD_NAME = 663,
+  // `xmp::XmpError::ReservedName`: The name is one of RDF's or of XML's own, of which XMP has `rdf:type` and no other
+  // (6.2). The language of a value is `XmpValue::language`.
+  TPDF_STATUS_XMP_ERROR_RESERVED_NAME = 664,
+  // `xmp::XmpError::Repeated`: Two fields of a structure, or two qualifiers of a value, have one name.
+  TPDF_STATUS_XMP_ERROR_REPEATED = 665,
+  // `xmp::XmpError::BadCharacter`: A text has a character that XML does not have, not by a reference either: a control
+  // character but for the tab and the two that end a line, or U+FFFE or U+FFFF.
+  TPDF_STATUS_XMP_ERROR_BAD_CHARACTER = 666,
+  // `xmp::XmpError::BadLanguage`: The language of a value is no language tag.
+  TPDF_STATUS_XMP_ERROR_BAD_LANGUAGE = 667,
+  // `xmp::XmpError::TooDeep`: The values stand deeper in one another than are read of a packet, of which there are
+  // sixty at the most.
+  TPDF_STATUS_XMP_ERROR_TOO_DEEP = 668,
+  // `AssociateError::Version`: The document declares this version. Associated files came with 2.0, and before it with
+  // PDF/A-3, which a document says that it is in its metadata.
+  TPDF_STATUS_ASSOCIATE_ERROR_VERSION = 669,
+  // `AssociateError::NoSuchHolder`: The document has no such page, no structure tree, or no such object; or the object is none
+  // that has files.
+  TPDF_STATUS_ASSOCIATE_ERROR_NO_SUCH_HOLDER = 670,
+  // `AssociateError::Unwritable`: `NewAssociatedFile::is_writable` refuses the file.
+  TPDF_STATUS_ASSOCIATE_ERROR_UNWRITABLE = 671,
+  // `AssociateError::TooMany`: The holder would have more files than are read of one.
+  TPDF_STATUS_ASSOCIATE_ERROR_TOO_MANY = 672,
+  // `AssociateError::NoSuchFile`: The holder has no file at this place.
+  TPDF_STATUS_ASSOCIATE_ERROR_NO_SUCH_FILE = 673,
 } TpdfStatus;
 
 // How far a password got.
@@ -3940,6 +3970,15 @@ typedef struct TpdfWeights TpdfWeights;
 // [`tpdf_work_free`].
 typedef struct TpdfWork TpdfWork;
 
+// `xmp::XmpPacket`.
+//
+// The metadata of a document, or of a part of one, as XMP has it: properties, each a name
+// and a value.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_xmp_packet_free`].
+typedef struct TpdfXmpPacket TpdfXmpPacket;
+
 // `xps::opc::Package`.
 //
 // A ZIP read as an OPC package: an index of parts, and a read-once cache.
@@ -4727,6 +4766,18 @@ typedef TpdfValue TpdfThreeDSceneShown;
 // nothing is put in its place.
 typedef TpdfValue TpdfSection;
 
+// `MixingHints`.
+//
+// How inks are laid over one another where what is printed of them is reckoned (ISO 32000-1,
+// Table 73): an output intent's `/MixingHints`.
+typedef TpdfValue TpdfMixingHints;
+
+// `ProfileReference`.
+//
+// A destination profile that the document does not hold, by what tells it from others: an
+// output intent's `/DestOutputProfileRef` (ISO 32000-2, Table 402).
+typedef TpdfValue TpdfProfileReference;
+
 // `DeveloperExtension`.
 //
 // One developer extension a document declares: an entry of a developer
@@ -4739,12 +4790,22 @@ typedef TpdfValue TpdfDeveloperExtension;
 // A form XObject (8.10).
 typedef TpdfValue TpdfFormXObject;
 
+// `ImageData`.
+//
+// Image data to embed.
+typedef TpdfValue TpdfImageData;
+
 // `NewAssociatedFile`.
 //
 // A file to associate with the document, a page or a structure element
 // (ISO 32000-2 14.13): embedded, and connected to its holder by the holder's
 // `/AF` array.
 typedef TpdfValue TpdfNewAssociatedFile;
+
+// `FileHolder`.
+//
+// What a file is associated with (`DocumentEditor::associate_file`).
+typedef TpdfValue TpdfFileHolder;
 
 // `PayloadEncryption`.
 //
@@ -5478,11 +5539,6 @@ typedef TpdfValue TpdfImageColorSpace;
 // How many samples a picture says it has to a length, across its rows and down
 // its columns: as it states them, each a numerator and a denominator.
 typedef TpdfValue TpdfImageResolution;
-
-// `ImageData`.
-//
-// Image data to embed.
-typedef TpdfValue TpdfImageData;
 
 // `Journal`.
 //
@@ -7254,6 +7310,27 @@ typedef TpdfValue TpdfCMapWarning;
 //
 // The closed set of repairs the lexer and object parser can perform.
 typedef TpdfValue TpdfWarningKind;
+
+// `xmp::XmpForm`.
+//
+// What a value is made of (6.3).
+typedef TpdfValue TpdfXmpForm;
+
+// `xmp::XmpValue`.
+//
+// A value, with what is said of it (6.3 and 6.4). The default is a text of no characters.
+typedef TpdfValue TpdfXmpValue;
+
+// `xmp::XmpName`.
+//
+// The name of a property, of a field of a structure, or of a qualifier (6.2).
+typedef TpdfValue TpdfXmpName;
+
+// `xmp::XmpEntry`.
+//
+// A name with the value it has: a property of a packet, a field of a structure, or a
+// qualifier of a value.
+typedef TpdfValue TpdfXmpEntry;
 
 // `xps::Limits`.
 //
@@ -13796,6 +13873,20 @@ uint64_t tpdf_three_d_scene_max_drawn_samples(void);
 // As [`crate::projected`] says of every call in it.
 uint64_t tpdf_three_d_scene_max_instances(void);
 
+// The facade's default of `MixingHints`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mixing_hints_default(TpdfMixingHints **out);
+
+// The facade's default of `ProfileReference`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_profile_reference_default(TpdfProfileReference **out);
+
 // `DeveloperExtension::namespace_inclusion`.
 //
 // ISO/TS 32005:2023, *PDF 1.7 and 2.0 structure namespace inclusion in
@@ -13920,6 +14011,23 @@ enum TpdfStatus tpdf_builder_add_form_with_files(struct TpdfBuilder *builder,
                                                  const TpdfValue *files,
                                                  int *out);
 
+// `DocumentBuilder::add_image_with_files`.
+//
+// `DocumentBuilder::add_image`, with `files` associated with the image:
+// its `/AF` (ISO 32000-2 14.13; the Arlington model lists the image
+// XObject among `/AF`'s holders), each written once, in order — the
+// numbers a chart was drawn from, say. No files is `add_image` exactly.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_add_image_with_files(struct TpdfBuilder *builder,
+                                                  const uint8_t *resource,
+                                                  size_t resource_len,
+                                                  const TpdfImageData *image,
+                                                  const TpdfValue *files,
+                                                  int *out);
+
 // `DocumentBuilder::associate_file`.
 //
 // Associates `file` with the document as a whole: the catalog's `/AF`
@@ -13961,6 +14069,20 @@ enum TpdfStatus tpdf_builder_declare_extension(struct TpdfBuilder *builder,
                                                const TpdfDeveloperExtension *extension,
                                                int *out);
 
+// `DocumentEditor::associate_file`.
+//
+// Associates `file` with `holder` (ISO 32000-2 14.13): it is embedded, and is the last of
+// the holder's `/AF`. Returns its file specification, which
+// `crate::embedded::embedded_stream` finds the bytes by.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_associate_file(struct TpdfEditor *editor,
+                                           const TpdfFileHolder *holder,
+                                           const TpdfNewAssociatedFile *file,
+                                           TpdfObjRef **out);
+
 // `DocumentEditor::declare_extension`.
 //
 // Declares a developer extension in the catalog's `/Extensions` (7.12),
@@ -13972,6 +14094,21 @@ enum TpdfStatus tpdf_builder_declare_extension(struct TpdfBuilder *builder,
 enum TpdfStatus tpdf_editor_declare_extension(struct TpdfEditor *editor,
                                               const TpdfDeveloperExtension *extension,
                                               int *out);
+
+// `DocumentEditor::remove_associated_file`.
+//
+// Takes the file at the place `at`, from zero, from those that `holder` has, in the order
+// that `crate::DocumentEditor::associate_file` and a reader have them. What of it nothing
+// else has is deleted, its bytes above all: a save that appends to the file leaves them in
+// the revisions before.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_remove_associated_file(struct TpdfEditor *editor,
+                                                   const TpdfFileHolder *holder,
+                                                   uint64_t at,
+                                                   int *out);
 
 // `FileRelationship::ALL`.
 //
@@ -14002,6 +14139,17 @@ enum TpdfStatus tpdf_file_relationship_from_name(const uint8_t *name,
 //
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_file_relationship_name(int file_relationship, struct TpdfBuffer **out);
+
+// `MixingHints::is_writable`.
+//
+// Whether they say anything, and nothing that cannot be written: an ink without a name or
+// named twice in one list, solidities without a printing order, a number outside 0 to 1,
+// or a curve of fewer than two values.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_mixing_hints_is_writable(const TpdfMixingHints *mixing_hints, int *out);
 
 // `NewAssociatedFile::description`.
 //
@@ -14057,6 +14205,17 @@ enum TpdfStatus tpdf_new_associated_file_new(const char *filename,
                                              size_t data_len,
                                              TpdfNewAssociatedFile **out);
 
+// `NewOutputIntent::by_reference`.
+//
+// `/DestOutputProfileRef`: the profile is not in the document, and this is which it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_new_output_intent_by_reference(const TpdfNewOutputIntent *new_output_intent,
+                                                    const TpdfProfileReference *profile,
+                                                    TpdfNewOutputIntent **out);
+
 // `NewOutputIntent::condition`.
 //
 // `/OutputCondition`.
@@ -14078,6 +14237,17 @@ enum TpdfStatus tpdf_new_output_intent_condition(const TpdfNewOutputIntent *new_
 enum TpdfStatus tpdf_new_output_intent_info(const TpdfNewOutputIntent *new_output_intent,
                                             const char *text,
                                             TpdfNewOutputIntent **out);
+
+// `NewOutputIntent::mixing`.
+//
+// `/MixingHints`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_new_output_intent_mixing(const TpdfNewOutputIntent *new_output_intent,
+                                              const TpdfMixingHints *hints,
+                                              TpdfNewOutputIntent **out);
 
 // `NewOutputIntent::new`.
 //
@@ -14113,6 +14283,19 @@ enum TpdfStatus tpdf_new_output_intent_profile(const TpdfNewOutputIntent *new_ou
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_new_output_intent_registry(const TpdfNewOutputIntent *new_output_intent,
                                                 const char *text,
+                                                TpdfNewOutputIntent **out);
+
+// `NewOutputIntent::spectrum`.
+//
+// Adds the file `data` to `/SpectralData`, for the ink `colorant`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_new_output_intent_spectrum(const TpdfNewOutputIntent *new_output_intent,
+                                                const char *colorant,
+                                                const uint8_t *data,
+                                                size_t data_len,
                                                 TpdfNewOutputIntent **out);
 
 // `Page::annotation_associated_files`.
@@ -14260,6 +14443,17 @@ enum TpdfStatus tpdf_page_builder_link_for(struct TpdfPageBuilder *page_builder,
 enum TpdfStatus tpdf_page_builder_output_intent(struct TpdfPageBuilder *page_builder,
                                                 const TpdfNewOutputIntent *intent,
                                                 int *out);
+
+// `ProfileReference::is_writable`.
+//
+// Whether it says anything, and nothing that cannot be written: an ink without a name, or
+// an address that `uri_of` has no URI for.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_profile_reference_is_writable(const TpdfProfileReference *profile_reference,
+                                                   int *out);
 
 // `MAX_ASSOCIATED_FILE_BYTES`.
 //
@@ -16617,6 +16811,20 @@ enum TpdfStatus tpdf_tar_archive_warnings(const struct TpdfTarArchive *tar_archi
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_tar_entry_is_directory(const TpdfTarEntry *tar_entry, int *out);
 
+// `cbz::ZipArchive::charge`.
+//
+// Spends on an entry what a read of it spends of the archive's total
+// (`Limits::max_inflated_total`), by what the directory says of it, and reads nothing.
+// For a caller who reads one entry of many as it is read when those before it have been;
+// `accepts` is the methods beyond stored and deflated that it has a decoder for.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_zip_archive_charge(struct TpdfZipArchive *zip_archive,
+                                        uint64_t index,
+                                        const TpdfValue *accepts);
+
 // `cbz::ZipArchive::entries`.
 //
 // The entries, in the archive's own order.
@@ -16668,6 +16876,21 @@ enum TpdfStatus tpdf_zip_archive_open(const uint8_t *bytes,
                                       size_t bytes_len,
                                       const TpdfZipLimits *limits,
                                       struct TpdfZipArchive **out);
+
+// `cbz::ZipArchive::peek`.
+//
+// What the data of an entry begins with: `most` bytes of it, or all there are of a
+// shorter one. For a caller who tells by that what an entry is, and who reads of an
+// archive that comes by ranges (`Archive::open_ranges`) the front of each entry and no
+// more.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_zip_archive_peek(const struct TpdfZipArchive *zip_archive,
+                                      uint64_t index,
+                                      uint64_t most,
+                                      struct TpdfBuffer **out);
 
 // `cbz::ZipArchive::read`.
 //
@@ -43141,6 +43364,288 @@ enum TpdfStatus tpdf_warning_kind_is_a_repair(const TpdfWarningKind *warning_kin
 //
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_inflate_warning_as_str(int inflate_warning, char **out, size_t *out_len);
+
+// Releases a `xmp::XmpPacket`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_xmp_packet_free(struct TpdfXmpPacket *xmp_packet);
+
+// The facade's default of `xmp::XmpForm`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_form_default(TpdfXmpForm **out);
+
+// The facade's default of `xmp::XmpValue`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_value_default(TpdfXmpValue **out);
+
+// `Document::xmp`.
+//
+// The document's XMP metadata as the properties it states: `None` where
+// the catalog has no `/Metadata` stream (14.3.2), or one whose filters do
+// not give its data.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_xmp(const struct TpdfDocument *document, struct TpdfXmpPacket **out);
+
+// `xmp::XmpEntry::new`.
+//
+// `value` under `name`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_entry_new(const TpdfXmpName *name,
+                                   const TpdfXmpValue *value,
+                                   TpdfXmpEntry **out);
+
+// `xmp::XmpName::new`.
+//
+// The name `local` in `namespace`, written with the prefix that the packet has for it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_name_new(const char *namespace_, const char *local, TpdfXmpName **out);
+
+// `xmp::XmpPacket::about`.
+//
+// The resource that the packet says it is about (6.1), which is empty where it is about
+// what it is in.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_packet_about(const struct TpdfXmpPacket *xmp_packet,
+                                      char **out,
+                                      size_t *out_len);
+
+// `xmp::XmpPacket::defects`.
+//
+// What the packet had that is not as XMP has it, in the order that it stands in. A
+// packet of none is as it should be.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_packet_defects(const struct TpdfXmpPacket *xmp_packet, TpdfValue **out);
+
+// `xmp::XmpPacket::is_edited`.
+//
+// Whether the packet says something else than what was read.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_packet_is_edited(const struct TpdfXmpPacket *xmp_packet, int *out);
+
+// `xmp::XmpPacket::new`.
+//
+// A packet of no properties, about the resource that it is in.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_packet_new(struct TpdfXmpPacket **out);
+
+// `xmp::XmpPacket::properties`.
+//
+// The properties, in the order that the packet has them in, which says nothing.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_packet_properties(const struct TpdfXmpPacket *xmp_packet, TpdfValue **out);
+
+// `xmp::XmpPacket::property`.
+//
+// The property `local` in `namespace`: the first of them where a packet has it twice.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_packet_property(const struct TpdfXmpPacket *xmp_packet,
+                                         const char *namespace_,
+                                         const char *local,
+                                         TpdfXmpValue **out);
+
+// `xmp::XmpPacket::read`.
+//
+// Reads `packet`, in whichever of Unicode's encodings it is (7.1), with an
+// `<?xpacket?>` wrapper and an `x:xmpmeta` element round it or without them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_packet_read(const uint8_t *packet,
+                                     size_t packet_len,
+                                     struct TpdfXmpPacket **out);
+
+// `xmp::XmpPacket::remove`.
+//
+// Takes the property `local` in `namespace` out of the packet, and says whether it was
+// there.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_packet_remove(struct TpdfXmpPacket *xmp_packet,
+                                       const char *namespace_,
+                                       const char *local,
+                                       int *out);
+
+// `xmp::XmpPacket::set`.
+//
+// Has the packet state `value` as its property `name`, in place of whatever it says of
+// that. One that is new stands beside those of its namespace.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_packet_set(struct TpdfXmpPacket *xmp_packet,
+                                    const TpdfXmpName *name,
+                                    const TpdfXmpValue *value);
+
+// `xmp::XmpPacket::set_about`.
+//
+// Has the packet say that it is about `about`, a URI, or about what it is in where that
+// is empty.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_packet_set_about(struct TpdfXmpPacket *xmp_packet, const char *about);
+
+// `xmp::XmpPacket::to_bytes`.
+//
+// The packet, written: the bytes that were read where nothing was changed.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_packet_to_bytes(const struct TpdfXmpPacket *xmp_packet,
+                                         struct TpdfBuffer **out);
+
+// `xmp::XmpValue::array`.
+//
+// An array of `items`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_value_array(int kind, const TpdfValue *items, TpdfXmpValue **out);
+
+// `xmp::XmpValue::as_text`.
+//
+// The text or the URI that it is, where it is one of them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_value_as_text(const TpdfXmpValue *xmp_value, char **out, size_t *out_len);
+
+// `xmp::XmpValue::field`.
+//
+// The field `local` in `namespace` of the structure that it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_value_field(const TpdfXmpValue *xmp_value,
+                                     const char *namespace_,
+                                     const char *local,
+                                     TpdfXmpValue **out);
+
+// `xmp::XmpValue::fields`.
+//
+// The fields of the structure that it is: none where it is no structure.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_value_fields(const TpdfXmpValue *xmp_value, TpdfValue **out);
+
+// `xmp::XmpValue::in_language`.
+//
+// Of an array of alternatives, the item that is for `language`: the one in it, else the
+// one in the language with fewer subtags that is nearest, else the first in one that has
+// more; and where there is none, the one that is `x-default`, else the first (6.3.4 and
+// 8.2.2.4). Tags are compared whatever their letters' case is (6.4).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_value_in_language(const TpdfXmpValue *xmp_value,
+                                           const char *language,
+                                           TpdfXmpValue **out);
+
+// `xmp::XmpValue::items`.
+//
+// The items of the array that it is: none where it is no array.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_value_items(const TpdfXmpValue *xmp_value, TpdfValue **out);
+
+// `xmp::XmpValue::languages`.
+//
+// One text in several languages (8.2.2.4), each a language tag and the text in it. The
+// first is the one that is meant where none is asked for, and may be `x-default`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_value_languages(const TpdfValue *texts, TpdfXmpValue **out);
+
+// `xmp::XmpValue::qualifier`.
+//
+// The qualifier `local` in `namespace` of the value. The language is
+// `XmpValue::language`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_value_qualifier(const TpdfXmpValue *xmp_value,
+                                         const char *namespace_,
+                                         const char *local,
+                                         TpdfXmpValue **out);
+
+// `xmp::XmpValue::structure`.
+//
+// A structure of `fields`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_value_structure(const TpdfValue *fields, TpdfXmpValue **out);
+
+// `xmp::XmpValue::text`.
+//
+// A text.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_value_text(const char *text, TpdfXmpValue **out);
+
+// `xmp::XmpValue::uri`.
+//
+// A URI.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xmp_value_uri(const char *uri, TpdfXmpValue **out);
 
 // `xps::font::deobfuscate`.
 //

@@ -79,6 +79,7 @@ module TinkerPdf
   # ElementNamesUnmapped:: Element names this build wrote as their standard structure type rather than as themselves, because the document's `/RoleMap` (ISO 32000-1 14.7.3) already held `MAX_DICT_ENTRIES` names — the most entries of one dictionary this engine's reader keeps, so a mapping past it would be written and then dropped on read, and its elements would read as types no standard defines.
   # FramesLeftOut:: An animated GIF or WebP that was opened by itself, of which each frame is a page, has more frames than there are pages. A bound came first: on the pages of a document (`MAX_CBZ_PAGES`), on its size (`MAX_SYNTHESISED_PDF`), on the samples of an animation's frames together (`tinker_pdf_filters::MAX_ANIMATION_SAMPLES`), or on those of one picture, where the canvas that the frames are put on is past it. The pages before the bound are all there, so the document is one that stops short.
   # EncryptedResource:: A file of a book's container is encrypted, and this build has no key to it (OCF, EPUB 3.3 §4.2.6.3.2).
+  # PagesApart:: The pages of a container that is read by ranges (`crate::Document::open_streaming`) are not in one document, for they pass a total together that one may not: this one, for which the same bytes are refused as `ArchiveRefusal::TooLarge` where they are opened whole.
   ArchiveWarning = Values.arms(
     338, 'ArchiveWarning',
     Zip: [0, { value: '#396;' }],
@@ -117,7 +118,8 @@ module TinkerPdf
     LanguageTagIgnored: [33, { item: 't', tags: 'z' }],
     ElementNamesUnmapped: [34, { item: 't', names: 'z' }],
     FramesLeftOut: [35, { frames: 'z' }],
-    EncryptedResource: [36, { item: 't' }]
+    EncryptedResource: [36, { item: 't' }],
+    PagesApart: [37, { value: '#1484;' }]
   )
 
   # What this crate could not honour, said out loud.
@@ -739,6 +741,24 @@ module TinkerPdf
     CHARSET_NOT_DECODED: 12,
     PARTS_NOT_FOUND: 13,
     PARTS_LEFT_OUT: 14
+  )
+
+  # A total that the pages of a container come to together, and that one document of them may
+  # not pass (`ArchiveWarning::PagesApart`).
+  #
+  # PAGES:: How many pages there are (`MAX_CBZ_PAGES`).
+  # BYTES:: How many bytes the document has (`MAX_SYNTHESISED_PDF`).
+  # ELEMENTS:: How many elements the markup of a fixed document's pages has (`crate::xps::MAX_XPS_ELEMENTS`).
+  # SEGMENTS:: How many segments the paths on them have (`crate::xps::MAX_XPS_SEGMENTS`).
+  # GLYPHS:: How many glyphs they show (`crate::xps::MAX_XPS_GLYPHS`).
+  # PARTS:: How many parts of the package one of them names (`crate::xps::MAX_XPS_PARTS`).
+  ArchiveTotal = Values.constants(
+    PAGES: 0,
+    BYTES: 1,
+    ELEMENTS: 2,
+    SEGMENTS: 3,
+    GLYPHS: 4,
+    PARTS: 5
   )
 
   class ArchiveReport

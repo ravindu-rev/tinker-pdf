@@ -302,6 +302,50 @@ def documents_script(shown):
         shown.line(tinker_pdf.show_value(the_one, "#51;"))
 
 
+def xmp_script(shown):
+    the_packet = tinker_pdf.XmpPacket.read(b"\x3c\x72\x64\x66\x3a\x52\x44\x46\x20\x78\x6d\x6c\x6e\x73\x3a\x72\x64\x66\x3d\x22\x68\x74\x74\x70\x3a\x2f\x2f\x77\x77\x77\x2e\x77\x33\x2e\x6f\x72\x67\x2f\x31\x39\x39\x39\x2f\x30\x32\x2f\x32\x32\x2d\x72\x64\x66\x2d\x73\x79\x6e\x74\x61\x78\x2d\x6e\x73\x23\x22\x3e\x3c\x72\x64\x66\x3a\x44\x65\x73\x63\x72\x69\x70\x74\x69\x6f\x6e\x20\x72\x64\x66\x3a\x61\x62\x6f\x75\x74\x3d\x22\x22\x20\x78\x6d\x6c\x6e\x73\x3a\x64\x63\x3d\x22\x68\x74\x74\x70\x3a\x2f\x2f\x70\x75\x72\x6c\x2e\x6f\x72\x67\x2f\x64\x63\x2f\x65\x6c\x65\x6d\x65\x6e\x74\x73\x2f\x31\x2e\x31\x2f\x22\x3e\x3c\x64\x63\x3a\x66\x6f\x72\x6d\x61\x74\x3e\x61\x70\x70\x6c\x69\x63\x61\x74\x69\x6f\x6e\x2f\x70\x64\x66\x3c\x2f\x64\x63\x3a\x66\x6f\x72\x6d\x61\x74\x3e\x3c\x64\x63\x3a\x74\x69\x74\x6c\x65\x3e\x3c\x72\x64\x66\x3a\x41\x6c\x74\x3e\x3c\x72\x64\x66\x3a\x6c\x69\x20\x78\x6d\x6c\x3a\x6c\x61\x6e\x67\x3d\x22\x78\x2d\x64\x65\x66\x61\x75\x6c\x74\x22\x3e\x54\x69\x64\x65\x73\x3c\x2f\x72\x64\x66\x3a\x6c\x69\x3e\x3c\x72\x64\x66\x3a\x6c\x69\x20\x78\x6d\x6c\x3a\x6c\x61\x6e\x67\x3d\x22\x66\x72\x22\x3e\x4d\x61\x72\xc3\xa9\x65\x73\x3c\x2f\x72\x64\x66\x3a\x6c\x69\x3e\x3c\x2f\x72\x64\x66\x3a\x41\x6c\x74\x3e\x3c\x2f\x64\x63\x3a\x74\x69\x74\x6c\x65\x3e\x3c\x2f\x72\x64\x66\x3a\x44\x65\x73\x63\x72\x69\x70\x74\x69\x6f\x6e\x3e\x3c\x2f\x72\x64\x66\x3a\x52\x44\x46\x3e")
+    the_dc = "http://purl.org/dc/elements/1.1/"
+    shown.line(tinker_pdf.show_value(the_packet.properties(), "[#1488;"))
+    shown.line(tinker_pdf.show_value(the_packet.about(), "t"))
+    shown.line(tinker_pdf.show_value(the_packet.is_edited(), "b"))
+    the_title = the_packet.property(the_dc, "title")
+    shown.line(tinker_pdf.show_value(the_title.in_language("fr-CA"), "?#1493;"))
+    shown.line(tinker_pdf.show_value(the_title.items(), "[#1493;"))
+    shown.line(tinker_pdf.show_value(the_title.as_text(), "?t"))
+    the_packet.set(tinker_pdf.XmpName.new(the_dc, "source"), tinker_pdf.XmpValue.text("The harbour's log"))
+    the_packet.set(tinker_pdf.XmpName.new(the_dc, "creator"), tinker_pdf.XmpValue.array("seq", [tinker_pdf.XmpValue.text("A. Pilot")]))
+    shown.fails(lambda: the_packet.set(tinker_pdf.XmpName.new("", "source"), tinker_pdf.XmpValue.text("nowhere")), "#1489;")
+    shown.line(tinker_pdf.show_value(the_packet.remove(the_dc, "format"), "b"))
+    shown.line(tinker_pdf.show_value(the_packet.remove(the_dc, "format"), "b"))
+    the_packet.set_about("urn:tides")
+    shown.line(tinker_pdf.show_value(the_packet.is_edited(), "b"))
+    shown.line(tinker_pdf.show_value(the_packet.to_bytes(), "y"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.XmpPacket.read(b"\x3c\x72\x64\x66\x3a\x52\x44\x46\x3e").defects(), "[#1486;"))
+    the_profile = tinker_pdf.ArchivalProfile(part="two", level="b", destination_profile=tinker_pdf.SRGB_PROFILE, destination_space="rgb", output_condition="sRGB", language=None)
+    the_archival = tinker_pdf.DocumentBuilder.archival(the_profile)
+    shown.given_push(the_archival, shown.given_begin(the_archival, 100.0, 100.0))
+    the_kept = shown.given_open(the_archival.finish_archival())
+    the_said = the_kept.xmp()
+    shown.line(tinker_pdf.show_value(the_said.properties(), "[#1488;"))
+    shown.line(tinker_pdf.show_value(the_said.to_bytes(), "y"))
+    shown.line("none" if shown.given_open(shown.file("testdata/simple-text.pdf")).xmp() is None else "object 1492")
+    for the_one in [tinker_pdf.XmpEntry(name=tinker_pdf.XmpName(namespace="t2\u00e9", prefix="t3\u00e9", local="t4\u00e9"), value=tinker_pdf.XmpValue(form=tinker_pdf.XmpForm("text", value="t7\u00e9"), language="t9\u00e9", qualifiers=[tinker_pdf.XmpEntry(name=tinker_pdf.XmpName(namespace="t13\u00e9", prefix="t14\u00e9", local="t15\u00e9"), value=tinker_pdf.XmpValue(form=tinker_pdf.XmpForm("text", value="t18\u00e9"), language=None, qualifiers=[])), tinker_pdf.XmpEntry(name=tinker_pdf.XmpName(namespace="t23\u00e9", prefix="t24\u00e9", local="t25\u00e9"), value=tinker_pdf.XmpValue(form=tinker_pdf.XmpForm("text", value="t28\u00e9"), language=None, qualifiers=[]))])), tinker_pdf.XmpEntry(name=tinker_pdf.XmpName(namespace="t32\u00e9", prefix="t33\u00e9", local="t34\u00e9"), value=tinker_pdf.XmpValue(form=tinker_pdf.XmpForm("uri", value="t37\u00e9"), language=None, qualifiers=[tinker_pdf.XmpEntry(name=tinker_pdf.XmpName(namespace="t42\u00e9", prefix="t43\u00e9", local="t44\u00e9"), value=tinker_pdf.XmpValue(form=tinker_pdf.XmpForm("text", value="t47\u00e9"), language=None, qualifiers=[])), tinker_pdf.XmpEntry(name=tinker_pdf.XmpName(namespace="t52\u00e9", prefix="t53\u00e9", local="t54\u00e9"), value=tinker_pdf.XmpValue(form=tinker_pdf.XmpForm("text", value="t57\u00e9"), language=None, qualifiers=[]))]))]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#1488;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.XmpEntry.new(tinker_pdf.XmpName(namespace="t61\u00e9", prefix="t62\u00e9", local="t63\u00e9"), tinker_pdf.XmpValue(form=tinker_pdf.XmpForm("uri", value="t66\u00e9"), language=None, qualifiers=[tinker_pdf.XmpEntry(name=tinker_pdf.XmpName(namespace="t71\u00e9", prefix="t72\u00e9", local="t73\u00e9"), value=tinker_pdf.XmpValue(form=tinker_pdf.XmpForm("text", value="t76\u00e9"), language=None, qualifiers=[])), tinker_pdf.XmpEntry(name=tinker_pdf.XmpName(namespace="t81\u00e9", prefix="t82\u00e9", local="t83\u00e9"), value=tinker_pdf.XmpValue(form=tinker_pdf.XmpForm("text", value="t86\u00e9"), language=None, qualifiers=[]))])), "#1488;"))
+    for the_one in [tinker_pdf.XmpValue(form=tinker_pdf.XmpForm("text", value="t2\u00e9"), language="t4\u00e9", qualifiers=[tinker_pdf.XmpEntry(name=tinker_pdf.XmpName(namespace="t8\u00e9", prefix="t9\u00e9", local="t10\u00e9"), value=tinker_pdf.XmpValue(form=tinker_pdf.XmpForm("text", value="t13\u00e9"), language=None, qualifiers=[])), tinker_pdf.XmpEntry(name=tinker_pdf.XmpName(namespace="t18\u00e9", prefix="t19\u00e9", local="t20\u00e9"), value=tinker_pdf.XmpValue(form=tinker_pdf.XmpForm("text", value="t23\u00e9"), language=None, qualifiers=[]))]), tinker_pdf.XmpValue(form=tinker_pdf.XmpForm("uri", value="t27\u00e9"), language=None, qualifiers=[tinker_pdf.XmpEntry(name=tinker_pdf.XmpName(namespace="t32\u00e9", prefix="t33\u00e9", local="t34\u00e9"), value=tinker_pdf.XmpValue(form=tinker_pdf.XmpForm("text", value="t37\u00e9"), language=None, qualifiers=[])), tinker_pdf.XmpEntry(name=tinker_pdf.XmpName(namespace="t42\u00e9", prefix="t43\u00e9", local="t44\u00e9"), value=tinker_pdf.XmpValue(form=tinker_pdf.XmpForm("text", value="t47\u00e9"), language=None, qualifiers=[]))])]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#1493;"))
+        shown.line(tinker_pdf.show_value(the_one.field("t50\u00e9", "t51\u00e9"), "?#1493;"))
+        shown.line(tinker_pdf.show_value(the_one.fields(), "[#1488;"))
+        shown.line(tinker_pdf.show_value(the_one.qualifier("t59\u00e9", "t60\u00e9"), "?#1493;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.XmpValue.languages([("t54\u00e9", "t55\u00e9"), ("t57\u00e9", "t58\u00e9")]), "#1493;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.XmpValue.structure([tinker_pdf.XmpEntry(name=tinker_pdf.XmpName(namespace="t64\u00e9", prefix="t65\u00e9", local="t66\u00e9"), value=tinker_pdf.XmpValue(form=tinker_pdf.XmpForm("text", value="t69\u00e9"), language=None, qualifiers=[])), tinker_pdf.XmpEntry(name=tinker_pdf.XmpName(namespace="t74\u00e9", prefix="t75\u00e9", local="t76\u00e9"), value=tinker_pdf.XmpValue(form=tinker_pdf.XmpForm("text", value="t79\u00e9"), language=None, qualifiers=[]))]), "#1493;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.XmpValue.uri("t82\u00e9"), "#1493;"))
+    tinker_pdf.XmpPacket.new()
+    shown.line("object 1492")
+
+
 def object_model_script(shown):
     the_doc = shown.given_open(shown.file("testdata/form-fields.pdf"))
     the_cos = the_doc.shared_cos()
@@ -1755,9 +1799,11 @@ def comic_archives_script(shown):
     shown.line(tinker_pdf.show_value(the_first.is_directory(), "b"))
     shown.line(tinker_pdf.show_value(the_rar.warnings(), "[#373;"))
     shown.line(tinker_pdf.show_value(the_sevenz.warnings(), "[#380;"))
+    shown.tries(lambda: the_stored.charge(1, [3, 4]), "n", "#390;")
     shown.line(tinker_pdf.show_value(the_stored.inflated(), "z"))
     shown.line(tinker_pdf.show_value(the_stored.limits(), "#392;"))
-    shown.line(tinker_pdf.show_value(the_stored.local_extra(1), "?y"))
+    shown.line(tinker_pdf.show_value(the_stored.local_extra(5), "?y"))
+    shown.tries(lambda: the_stored.peek(6, 7), "?y", "#390;")
     shown.line(tinker_pdf.show_value(the_stored.warnings(), "[#396;"))
     shown.line(tinker_pdf.show_value(the_tar.warnings(), "[#387;"))
     for the_one in [tinker_pdf.ImageDefect("unresolved"), tinker_pdf.ImageDefect("unsupported_format", value="png"), tinker_pdf.ImageDefect("unknown"), tinker_pdf.ImageDefect("undecodable")]:
@@ -4215,6 +4261,7 @@ def associated_files_script(shown):
     shown.line(tinker_pdf.show_value(the_builder.associate_file(the_note), "b"))
     shown.line(tinker_pdf.show_value(the_builder.associate_file_with_structure(the_data), "b"))
     shown.line(tinker_pdf.show_value(the_builder.add_form_with_files(b"\x46\x6d", tinker_pdf.FormXObject(bbox=[0.0, 0.0, 20.0, 20.0], matrix=None, group=None, content=b"\x30\x20\x30\x20\x32\x30\x20\x32\x30\x20\x72\x65\x20\x66"), [the_data]), "b"))
+    shown.line(tinker_pdf.show_value(the_builder.add_image_with_files(b"\x49\x6d", tinker_pdf.ImageData("rgb8", width=1, height=1, data=b"\x61\x62\x63"), [the_data]), "b"))
     the_ours = tinker_pdf.DeveloperExtension.new("ADBE", (1, 7), 3).with_url("https://example.com/").with_revision(":2022")
     shown.line(tinker_pdf.show_value(the_builder.declare_extension(the_ours), "b"))
     shown.line(tinker_pdf.show_value(the_builder.declare_extension(tinker_pdf.DeveloperExtension.namespace_inclusion()), "b"))
@@ -4233,6 +4280,12 @@ def associated_files_script(shown):
     the_intent = tinker_pdf.NewOutputIntent.new(b"\x47\x54\x53\x5f\x50\x44\x46\x58", "FOGRA39").condition("Coated").registry("http://www.color.org").info_value("ISO Coated").profile(tinker_pdf.SRGB_PROFILE, "rgb")
     shown.line(tinker_pdf.show_value(the_intent, "#1267;"))
     shown.line(tinker_pdf.show_value(the_page.output_intent(the_intent), "b"))
+    the_elsewhere = tinker_pdf.ProfileReference(colorants=["Cyan"], name="Paper", urls=["https://example.com/paper.icc"])
+    shown.line(tinker_pdf.show_value(the_elsewhere.is_writable(), "b"))
+    the_hints = tinker_pdf.MixingHints(solidities=[tinker_pdf.Solidity(colorant="Cyan", solidity=0.25)], printing_order=["Cyan"], dot_gains=[tinker_pdf.DotGain(colorant="Cyan", curve=[0.0, 0.75, 1.0])])
+    shown.line(tinker_pdf.show_value(the_hints.is_writable(), "b"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.MixingHints().is_writable(), "b"))
+    shown.line(tinker_pdf.show_value(the_page.output_intent(tinker_pdf.NewOutputIntent.new(b"\x47\x54\x53\x5f\x50\x44\x46\x58", "Paper").by_reference(the_elsewhere).mixing(the_hints).spectrum("Cyan", b"\x43\x47\x41\x54\x53\x2e\x31\x37")), "b"))
     shown.given_push(the_builder, the_page)
     the_made = shown.given_open(shown.given_finish(the_builder))
     shown.line(tinker_pdf.show_value(the_made.associated_files(), "[#200;"))
@@ -4248,12 +4301,26 @@ def associated_files_script(shown):
     the_editor = shown.given_edit(the_made)
     shown.line(tinker_pdf.show_value(the_editor.declare_extension(tinker_pdf.DeveloperExtension.new("ISO_", (2, 0), 24064)), "b"))
     shown.line(tinker_pdf.show_value(shown.given_open(shown.given_saved(the_editor)).extensions(), "[#1225;"))
+    the_given = shown.given_edit(the_made)
+    shown.line(tinker_pdf.show_value(the_given.associate_file(tinker_pdf.FileHolder("document"), the_note), "#31;"))
+    shown.line(tinker_pdf.show_value(the_given.associate_file(tinker_pdf.FileHolder("page", value=0), the_data), "#31;"))
+    shown.fails(lambda: the_given.associate_file(tinker_pdf.FileHolder("page", value=7), the_data), "#1494;")
+    shown.fails(lambda: the_given.associate_file(tinker_pdf.FileHolder("object", value=tinker_pdf.ObjRef(num=9999, gen=0)), the_data), "#1494;")
+    shown.line(tinker_pdf.show_value(the_given.remove_associated_file(tinker_pdf.FileHolder("document"), 0), "#470;"))
+    shown.fails(lambda: the_given.remove_associated_file(tinker_pdf.FileHolder("structure"), 9), "#1494;")
+    the_later = shown.given_open(shown.given_saved(the_given))
+    shown.line(tinker_pdf.show_value(the_later.associated_files(), "[#200;"))
+    shown.line(tinker_pdf.show_value(the_later.page(0).associated_files(), "[#200;"))
+    shown.fails(lambda: shown.given_edit(shown.given_open(shown.file("testdata/simple-text.pdf"))).associate_file(tinker_pdf.FileHolder("document"), the_note), "#1494;")
     for the_one in ["source", "data", "alternative", "supplement", "encrypted_payload", "form_data", "schema", "unspecified"]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#208;"))
         shown.line(tinker_pdf.show_value(tinker_pdf.FileRelationship.name(the_one), "y"))
     shown.line(tinker_pdf.show_value(tinker_pdf.FileRelationship.all(), "[#208;"))
     shown.line(tinker_pdf.show_value(tinker_pdf.FileRelationship.from_name(b"\x01\x00\xff"), "?#208;"))
+    for the_one in [tinker_pdf.FileHolder("document"), tinker_pdf.FileHolder("structure"), tinker_pdf.FileHolder("page", value=1), tinker_pdf.FileHolder("object", value=tinker_pdf.ObjRef(num=3, gen=4))]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#1496;"))
     shown.line(tinker_pdf.show_value(tinker_pdf.MAX_ASSOCIATED_FILE_BYTES, "z"))
     shown.line(tinker_pdf.show_value(tinker_pdf.MAX_OUTPUT_INTENT_BYTES, "z"))
 
@@ -5105,6 +5172,7 @@ SCRIPTS = {
     "first-values": first_values_script,
     "warning-kinds": warning_kinds_script,
     "documents": documents_script,
+    "xmp": xmp_script,
     "object-model": object_model_script,
     "object-edits": object_edits_script,
     "sources": sources_script,

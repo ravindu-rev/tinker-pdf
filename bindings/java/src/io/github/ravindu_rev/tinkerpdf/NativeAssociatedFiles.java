@@ -6,6 +6,12 @@ package io.github.ravindu_rev.tinkerpdf;
 final class NativeAssociatedFiles {
     private NativeAssociatedFiles() {}
 
+    static final Native.Function tpdf_mixing_hints_default =
+            Native.lazy("tpdf_mixing_hints_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_profile_reference_default =
+            Native.lazy("tpdf_profile_reference_default", Native.INT, Native.ADDRESS);
+
     static final Native.Function tpdf_developer_extension_namespace_inclusion =
             Native.lazy("tpdf_developer_extension_namespace_inclusion", Native.INT, Native.ADDRESS);
 
@@ -36,6 +42,9 @@ final class NativeAssociatedFiles {
     static final Native.Function tpdf_builder_add_form_with_files =
             Native.lazy("tpdf_builder_add_form_with_files", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.LONG, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_builder_add_image_with_files =
+            Native.lazy("tpdf_builder_add_image_with_files", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.LONG, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_builder_associate_file =
             Native.lazy("tpdf_builder_associate_file", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
@@ -45,8 +54,14 @@ final class NativeAssociatedFiles {
     static final Native.Function tpdf_builder_declare_extension =
             Native.lazy("tpdf_builder_declare_extension", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_editor_associate_file =
+            Native.lazy("tpdf_editor_associate_file", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_editor_declare_extension =
             Native.lazy("tpdf_editor_declare_extension", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_editor_remove_associated_file =
+            Native.lazy("tpdf_editor_remove_associated_file", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.LONG, Native.ADDRESS);
 
     static final Native.Function tpdf_file_relationship_all =
             Native.lazy("tpdf_file_relationship_all", Native.INT, Native.ADDRESS);
@@ -56,6 +71,9 @@ final class NativeAssociatedFiles {
 
     static final Native.Function tpdf_file_relationship_name =
             Native.lazy("tpdf_file_relationship_name", Native.INT, Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_mixing_hints_is_writable =
+            Native.lazy("tpdf_mixing_hints_is_writable", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_new_associated_file_description =
             Native.lazy("tpdf_new_associated_file_description", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
@@ -69,11 +87,17 @@ final class NativeAssociatedFiles {
     static final Native.Function tpdf_new_associated_file_new =
             Native.lazy("tpdf_new_associated_file_new", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS);
 
+    static final Native.Function tpdf_new_output_intent_by_reference =
+            Native.lazy("tpdf_new_output_intent_by_reference", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_new_output_intent_condition =
             Native.lazy("tpdf_new_output_intent_condition", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_new_output_intent_info =
             Native.lazy("tpdf_new_output_intent_info", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_new_output_intent_mixing =
+            Native.lazy("tpdf_new_output_intent_mixing", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_new_output_intent_new =
             Native.lazy("tpdf_new_output_intent_new", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS, Native.ADDRESS);
@@ -83,6 +107,9 @@ final class NativeAssociatedFiles {
 
     static final Native.Function tpdf_new_output_intent_registry =
             Native.lazy("tpdf_new_output_intent_registry", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_new_output_intent_spectrum =
+            Native.lazy("tpdf_new_output_intent_spectrum", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.LONG, Native.ADDRESS);
 
     static final Native.Function tpdf_page_annotation_associated_files =
             Native.lazy("tpdf_page_annotation_associated_files", Native.INT, Native.ADDRESS, Native.ADDRESS);
@@ -116,6 +143,9 @@ final class NativeAssociatedFiles {
 
     static final Native.Function tpdf_page_builder_output_intent =
             Native.lazy("tpdf_page_builder_output_intent", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_profile_reference_is_writable =
+            Native.lazy("tpdf_profile_reference_is_writable", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_max_associated_file_bytes =
             Native.lazy("tpdf_max_associated_file_bytes", Native.LONG);

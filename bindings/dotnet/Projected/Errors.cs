@@ -123,6 +123,8 @@ internal static partial class Codec
         1460 => Codec.ReadClearSignatureError(r),
         1477 => Codec.ReadActionError(r),
         1483 => Codec.ReadJsonFormError(r),
+        1489 => Codec.ReadXmpError(r),
+        1494 => Codec.ReadAssociateError(r),
         _ => null,
     };
 }

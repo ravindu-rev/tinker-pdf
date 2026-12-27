@@ -1000,6 +1000,7 @@ impl Take for tinker_pdf::RenderWarning {
             tinker_pdf::RenderWarning::ChangedArtwork { annotation: a0 } => {
                 (27, vec![Take::take(a0, cx)])
             }
+            tinker_pdf::RenderWarning::LabGroup => (28, vec![]),
         };
         Node::Record {
             of: 173,
@@ -1176,6 +1177,10 @@ impl<'a> Make<'a> for tinker_pdf::RenderWarning {
                 tinker_pdf::RenderWarning::ChangedArtwork {
                     annotation: field(fields, 0, "annotation", cx, None)?,
                 }
+            }
+            28 => {
+                over(fields, 0)?;
+                tinker_pdf::RenderWarning::LabGroup
             }
             other => return Err(no_arm(other, "a RenderWarning")),
         })

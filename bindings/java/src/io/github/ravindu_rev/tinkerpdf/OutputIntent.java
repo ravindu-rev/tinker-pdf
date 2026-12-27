@@ -12,17 +12,20 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param info <code>/Info</code>.
  * @param destinationProfile <code>/DestOutputProfile</code>, the ICC profile stream, by reference — read its bytes through <code>Document::cos</code>. A profile written directly rather than as Table 365's indirect stream names nothing and is <code>None</code>.
  * @param components That stream's <code>/N</code>: how many components its colour space has.
- * @param incomplete Whether a string or name this entry carries was left unread because the listing had spent <code>MAX_OUTPUT_INTENT_BYTES</code>. The fields it would have filled read <code>None</code>; the profile and its <code>/N</code> are read regardless, because neither is a copy.
+ * @param incomplete Whether something this entry says was left unread because the listing had spent <code>MAX_OUTPUT_INTENT_BYTES</code>. The fields it would have filled read <code>None</code>, or are short of it; the profile and its <code>/N</code> are read regardless, because neither is a copy.
+ * @param profileReference <code>/DestOutputProfileRef</code> (PDF 2.0): a profile that is not in the document, by what tells it from others.
+ * @param mixingHints <code>/MixingHints</code> (PDF 2.0): how the inks are laid over one another. The curve of a <code>tinker_pdf_cos::DotGain</code> has the function's own samples where it is a table of them along a tint, and otherwise what it gives for each tint of eight bits; one of no values is of a function that cannot be read. Nothing here that draws or proofs a page goes by them.
+ * @param spectralData <code>/SpectralData</code> (PDF 2.0): what light each of some inks sends back.
  */
-public record OutputIntent(String subtype, String outputConditionIdentifier, String outputCondition, String registryName, String info, ObjRef destinationProfile, Long components, boolean incomplete) implements Value {
+public record OutputIntent(String subtype, String outputConditionIdentifier, String outputCondition, String registryName, String info, ObjRef destinationProfile, Long components, boolean incomplete, ProfileReference profileReference, MixingHints mixingHints, java.util.List<SpectralData> spectralData) implements Value {
     static OutputIntent read(BlockReader r) {
         r.record(1271);
-        return r.done(r.more(8), new OutputIntent(r.option(BlockReader::text), r.option(BlockReader::text), r.option(BlockReader::text), r.option(BlockReader::text), r.option(BlockReader::text), r.option(ObjRef::read), r.option(x0 -> r.unsigned()), r.bool()));
+        return r.done(r.more(11), new OutputIntent(r.option(BlockReader::text), r.option(BlockReader::text), r.option(BlockReader::text), r.option(BlockReader::text), r.option(BlockReader::text), r.option(ObjRef::read), r.option(x0 -> r.unsigned()), r.bool(), r.option(ProfileReference::read), r.option(MixingHints::read), r.list(SpectralData::read)));
     }
 
     @Override
     public void write(BlockWriter w) {
-        w.record(1271, 0, 8);
+        w.record(1271, 0, 11);
         w.text(subtype);
         w.text(outputConditionIdentifier);
         w.text(outputCondition);
@@ -31,5 +34,8 @@ public record OutputIntent(String subtype, String outputConditionIdentifier, Str
         w.value(destinationProfile);
         w.option(components, (x0, v0) -> w.small(v0));
         w.bool(incomplete);
+        w.value(profileReference);
+        w.value(mixingHints);
+        w.list(spectralData, (x0, v0) -> w.value(v0));
     }
 }

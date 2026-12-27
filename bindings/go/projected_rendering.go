@@ -1694,7 +1694,7 @@ func DefaultRenderOptions() (answer RenderOptions, err error) {
 
 // RenderWarning: the facade's RenderWarning.
 //
-// It is one of RenderWarningApproximatedGroupBlend, RenderWarningUnsupportedImage, RenderWarningDamagedImage, RenderWarningReducedImage, RenderWarningRepairedColorSpace, RenderWarningPageScaledDown, RenderWarningEmptyTextClip, RenderWarningUnreadableFont, RenderWarningUnsupportedShading, RenderWarningUnsupportedPattern, RenderWarningHiddenOptionalContent, RenderWarningGroupBudgetSpent, RenderWarningRecursiveContent, RenderWarningNestedBudgetSpent, RenderWarningNestedTooDeep, RenderWarningCancelled, RenderWarningDeviceParametersSpent, RenderWarningUnsupportedHalftone, RenderWarningRegionClamped, RenderWarningUnreadableLayerConfiguration, RenderWarningLockedLayer, RenderWarningPlatesCapped, RenderWarningProofUnavailable, RenderWarningUnhintedFont, RenderWarningScriptNotDrawn, RenderWarningUndrawnArtwork, RenderWarningIncompleteArtwork, RenderWarningChangedArtwork.
+// It is one of RenderWarningApproximatedGroupBlend, RenderWarningUnsupportedImage, RenderWarningDamagedImage, RenderWarningReducedImage, RenderWarningRepairedColorSpace, RenderWarningPageScaledDown, RenderWarningEmptyTextClip, RenderWarningUnreadableFont, RenderWarningUnsupportedShading, RenderWarningUnsupportedPattern, RenderWarningHiddenOptionalContent, RenderWarningGroupBudgetSpent, RenderWarningRecursiveContent, RenderWarningNestedBudgetSpent, RenderWarningNestedTooDeep, RenderWarningCancelled, RenderWarningDeviceParametersSpent, RenderWarningUnsupportedHalftone, RenderWarningRegionClamped, RenderWarningUnreadableLayerConfiguration, RenderWarningLockedLayer, RenderWarningPlatesCapped, RenderWarningProofUnavailable, RenderWarningUnhintedFont, RenderWarningScriptNotDrawn, RenderWarningUndrawnArtwork, RenderWarningIncompleteArtwork, RenderWarningChangedArtwork, RenderWarningLabGroup.
 type RenderWarning interface {
 	Value
 	isRenderWarning()
@@ -2135,6 +2135,18 @@ func (v RenderWarningChangedArtwork) write(w *blockWriter) {
 	w.uint(v.Annotation)
 }
 
+// RenderWarningLabGroup: A transparency group — the page's own, a form's or the group of a soft
+// mask — has `/Lab` for its colour space, which 11.3.4 and Table 147 do not
+// have one composite in, and is composited in Lab as it asks (ruling 23,
+// H-14).
+type RenderWarningLabGroup struct{}
+
+func (RenderWarningLabGroup) isRenderWarning() {}
+
+func (v RenderWarningLabGroup) write(w *blockWriter) {
+	w.record(173, 28, 0)
+}
+
 func readRenderWarning(r *blockReader) RenderWarning {
 	arm, fields := r.arms(173)
 	switch arm {
@@ -2249,6 +2261,10 @@ func readRenderWarning(r *blockReader) RenderWarning {
 	case 27:
 		v := RenderWarningChangedArtwork{Annotation: readUint[uint64](r)}
 		r.skip(fields - 1)
+		return v
+	case 28:
+		v := RenderWarningLabGroup{}
+		r.skip(fields - 0)
 		return v
 	}
 	panic(r.unknown("RenderWarning", arm))

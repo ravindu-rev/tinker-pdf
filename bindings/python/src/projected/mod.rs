@@ -61,6 +61,7 @@ pub mod text;
 pub mod tints;
 pub mod validation;
 pub mod warnings;
+pub mod xmp;
 pub mod xps_fonts;
 pub mod xps_package;
 
@@ -69,6 +70,7 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     basics::register(module)?;
     warnings::register(module)?;
     documents::register(module)?;
+    xmp::register(module)?;
     model::register(module)?;
     object_edits::register(module)?;
     sources::register(module)?;

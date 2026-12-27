@@ -8,6 +8,7 @@ module Projected
     'first-values' => :first_values_script,
     'warning-kinds' => :warning_kinds_script,
     'documents' => :documents_script,
+    'xmp' => :xmp_script,
     'object-model' => :object_model_script,
     'object-edits' => :object_edits_script,
     'sources' => :sources_script,
@@ -362,6 +363,50 @@ module Projected
     [TinkerPdf::TreeWriteError::DuplicateName.new(value: "\x01\x00\xff".b), TinkerPdf::TreeWriteError::DuplicateNumber.new(value: -2), TinkerPdf::TreeWriteError::TooManyEntries.new(value: 3), TinkerPdf::TreeWriteError::ReadShort.new].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#51;'))
     end
+  end
+
+  def self.xmp_script(shown)
+    the_packet = TinkerPdf::XmpPacket.read("\x3c\x72\x64\x66\x3a\x52\x44\x46\x20\x78\x6d\x6c\x6e\x73\x3a\x72\x64\x66\x3d\x22\x68\x74\x74\x70\x3a\x2f\x2f\x77\x77\x77\x2e\x77\x33\x2e\x6f\x72\x67\x2f\x31\x39\x39\x39\x2f\x30\x32\x2f\x32\x32\x2d\x72\x64\x66\x2d\x73\x79\x6e\x74\x61\x78\x2d\x6e\x73\x23\x22\x3e\x3c\x72\x64\x66\x3a\x44\x65\x73\x63\x72\x69\x70\x74\x69\x6f\x6e\x20\x72\x64\x66\x3a\x61\x62\x6f\x75\x74\x3d\x22\x22\x20\x78\x6d\x6c\x6e\x73\x3a\x64\x63\x3d\x22\x68\x74\x74\x70\x3a\x2f\x2f\x70\x75\x72\x6c\x2e\x6f\x72\x67\x2f\x64\x63\x2f\x65\x6c\x65\x6d\x65\x6e\x74\x73\x2f\x31\x2e\x31\x2f\x22\x3e\x3c\x64\x63\x3a\x66\x6f\x72\x6d\x61\x74\x3e\x61\x70\x70\x6c\x69\x63\x61\x74\x69\x6f\x6e\x2f\x70\x64\x66\x3c\x2f\x64\x63\x3a\x66\x6f\x72\x6d\x61\x74\x3e\x3c\x64\x63\x3a\x74\x69\x74\x6c\x65\x3e\x3c\x72\x64\x66\x3a\x41\x6c\x74\x3e\x3c\x72\x64\x66\x3a\x6c\x69\x20\x78\x6d\x6c\x3a\x6c\x61\x6e\x67\x3d\x22\x78\x2d\x64\x65\x66\x61\x75\x6c\x74\x22\x3e\x54\x69\x64\x65\x73\x3c\x2f\x72\x64\x66\x3a\x6c\x69\x3e\x3c\x72\x64\x66\x3a\x6c\x69\x20\x78\x6d\x6c\x3a\x6c\x61\x6e\x67\x3d\x22\x66\x72\x22\x3e\x4d\x61\x72\xc3\xa9\x65\x73\x3c\x2f\x72\x64\x66\x3a\x6c\x69\x3e\x3c\x2f\x72\x64\x66\x3a\x41\x6c\x74\x3e\x3c\x2f\x64\x63\x3a\x74\x69\x74\x6c\x65\x3e\x3c\x2f\x72\x64\x66\x3a\x44\x65\x73\x63\x72\x69\x70\x74\x69\x6f\x6e\x3e\x3c\x2f\x72\x64\x66\x3a\x52\x44\x46\x3e".b)
+    the_dc = "http://purl.org/dc/elements/1.1/"
+    shown.line(TinkerPdf::Values.show(the_packet.properties, '[#1488;'))
+    shown.line(TinkerPdf::Values.show(the_packet.about, 't'))
+    shown.line(TinkerPdf::Values.show(the_packet.is_edited, 'b'))
+    the_title = the_packet.property(the_dc, "title")
+    shown.line(TinkerPdf::Values.show(the_title.in_language("fr-CA"), '?#1493;'))
+    shown.line(TinkerPdf::Values.show(the_title.items, '[#1493;'))
+    shown.line(TinkerPdf::Values.show(the_title.as_text, '?t'))
+    the_packet.set(TinkerPdf::XmpName.new_value(the_dc, "source"), TinkerPdf::XmpValue.text("The harbour's log"))
+    the_packet.set(TinkerPdf::XmpName.new_value(the_dc, "creator"), TinkerPdf::XmpValue.array(TinkerPdf::XmpArrayKind::SEQ, [TinkerPdf::XmpValue.text("A. Pilot")]))
+    shown.fails('#1489;') { the_packet.set(TinkerPdf::XmpName.new_value("", "source"), TinkerPdf::XmpValue.text("nowhere")) }
+    shown.line(TinkerPdf::Values.show(the_packet.remove(the_dc, "format"), 'b'))
+    shown.line(TinkerPdf::Values.show(the_packet.remove(the_dc, "format"), 'b'))
+    the_packet.set_about("urn:tides")
+    shown.line(TinkerPdf::Values.show(the_packet.is_edited, 'b'))
+    shown.line(TinkerPdf::Values.show(the_packet.to_bytes, 'y'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::XmpPacket.read("\x3c\x72\x64\x66\x3a\x52\x44\x46\x3e".b).defects, '[#1486;'))
+    the_profile = TinkerPdf::ArchivalProfile.new(part: TinkerPdf::ArchivalPart::TWO, level: TinkerPdf::ArchivalLevel::B, destination_profile: TinkerPdf::SRGB_PROFILE, destination_space: TinkerPdf::DeviceSpace::RGB, output_condition: "sRGB", language: nil)
+    the_archival = TinkerPdf::Builder.archival(the_profile)
+    Shown.given_push(the_archival, Shown.given_begin(the_archival, 100.0, 100.0))
+    the_kept = Shown.given_open(the_archival.finish_archival)
+    the_said = the_kept.xmp
+    shown.line(TinkerPdf::Values.show(the_said.properties, '[#1488;'))
+    shown.line(TinkerPdf::Values.show(the_said.to_bytes, 'y'))
+    shown.line(Shown.given_open(Shown.file('testdata/simple-text.pdf')).xmp.nil? ? 'none' : 'object 1492')
+    [TinkerPdf::XmpEntry.new(name: TinkerPdf::XmpName.new(namespace: "t2\u{e9}", prefix: "t3\u{e9}", local: "t4\u{e9}"), value: TinkerPdf::XmpValue.new(form: TinkerPdf::XmpForm::Text.new(value: "t7\u{e9}"), language: "t9\u{e9}", qualifiers: [TinkerPdf::XmpEntry.new(name: TinkerPdf::XmpName.new(namespace: "t13\u{e9}", prefix: "t14\u{e9}", local: "t15\u{e9}"), value: TinkerPdf::XmpValue.new(form: TinkerPdf::XmpForm::Text.new(value: "t18\u{e9}"), language: nil, qualifiers: [])), TinkerPdf::XmpEntry.new(name: TinkerPdf::XmpName.new(namespace: "t23\u{e9}", prefix: "t24\u{e9}", local: "t25\u{e9}"), value: TinkerPdf::XmpValue.new(form: TinkerPdf::XmpForm::Text.new(value: "t28\u{e9}"), language: nil, qualifiers: []))])), TinkerPdf::XmpEntry.new(name: TinkerPdf::XmpName.new(namespace: "t32\u{e9}", prefix: "t33\u{e9}", local: "t34\u{e9}"), value: TinkerPdf::XmpValue.new(form: TinkerPdf::XmpForm::Uri.new(value: "t37\u{e9}"), language: nil, qualifiers: [TinkerPdf::XmpEntry.new(name: TinkerPdf::XmpName.new(namespace: "t42\u{e9}", prefix: "t43\u{e9}", local: "t44\u{e9}"), value: TinkerPdf::XmpValue.new(form: TinkerPdf::XmpForm::Text.new(value: "t47\u{e9}"), language: nil, qualifiers: [])), TinkerPdf::XmpEntry.new(name: TinkerPdf::XmpName.new(namespace: "t52\u{e9}", prefix: "t53\u{e9}", local: "t54\u{e9}"), value: TinkerPdf::XmpValue.new(form: TinkerPdf::XmpForm::Text.new(value: "t57\u{e9}"), language: nil, qualifiers: []))]))].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#1488;'))
+    end
+    shown.line(TinkerPdf::Values.show(TinkerPdf::XmpEntry.new_value(TinkerPdf::XmpName.new(namespace: "t61\u{e9}", prefix: "t62\u{e9}", local: "t63\u{e9}"), TinkerPdf::XmpValue.new(form: TinkerPdf::XmpForm::Uri.new(value: "t66\u{e9}"), language: nil, qualifiers: [TinkerPdf::XmpEntry.new(name: TinkerPdf::XmpName.new(namespace: "t71\u{e9}", prefix: "t72\u{e9}", local: "t73\u{e9}"), value: TinkerPdf::XmpValue.new(form: TinkerPdf::XmpForm::Text.new(value: "t76\u{e9}"), language: nil, qualifiers: [])), TinkerPdf::XmpEntry.new(name: TinkerPdf::XmpName.new(namespace: "t81\u{e9}", prefix: "t82\u{e9}", local: "t83\u{e9}"), value: TinkerPdf::XmpValue.new(form: TinkerPdf::XmpForm::Text.new(value: "t86\u{e9}"), language: nil, qualifiers: []))])), '#1488;'))
+    [TinkerPdf::XmpValue.new(form: TinkerPdf::XmpForm::Text.new(value: "t2\u{e9}"), language: "t4\u{e9}", qualifiers: [TinkerPdf::XmpEntry.new(name: TinkerPdf::XmpName.new(namespace: "t8\u{e9}", prefix: "t9\u{e9}", local: "t10\u{e9}"), value: TinkerPdf::XmpValue.new(form: TinkerPdf::XmpForm::Text.new(value: "t13\u{e9}"), language: nil, qualifiers: [])), TinkerPdf::XmpEntry.new(name: TinkerPdf::XmpName.new(namespace: "t18\u{e9}", prefix: "t19\u{e9}", local: "t20\u{e9}"), value: TinkerPdf::XmpValue.new(form: TinkerPdf::XmpForm::Text.new(value: "t23\u{e9}"), language: nil, qualifiers: []))]), TinkerPdf::XmpValue.new(form: TinkerPdf::XmpForm::Uri.new(value: "t27\u{e9}"), language: nil, qualifiers: [TinkerPdf::XmpEntry.new(name: TinkerPdf::XmpName.new(namespace: "t32\u{e9}", prefix: "t33\u{e9}", local: "t34\u{e9}"), value: TinkerPdf::XmpValue.new(form: TinkerPdf::XmpForm::Text.new(value: "t37\u{e9}"), language: nil, qualifiers: [])), TinkerPdf::XmpEntry.new(name: TinkerPdf::XmpName.new(namespace: "t42\u{e9}", prefix: "t43\u{e9}", local: "t44\u{e9}"), value: TinkerPdf::XmpValue.new(form: TinkerPdf::XmpForm::Text.new(value: "t47\u{e9}"), language: nil, qualifiers: []))])].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#1493;'))
+      shown.line(TinkerPdf::Values.show(the_one.field("t50\u{e9}", "t51\u{e9}"), '?#1493;'))
+      shown.line(TinkerPdf::Values.show(the_one.fields, '[#1488;'))
+      shown.line(TinkerPdf::Values.show(the_one.qualifier("t59\u{e9}", "t60\u{e9}"), '?#1493;'))
+    end
+    shown.line(TinkerPdf::Values.show(TinkerPdf::XmpValue.languages([["t54\u{e9}", "t55\u{e9}"], ["t57\u{e9}", "t58\u{e9}"]]), '#1493;'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::XmpValue.structure([TinkerPdf::XmpEntry.new(name: TinkerPdf::XmpName.new(namespace: "t64\u{e9}", prefix: "t65\u{e9}", local: "t66\u{e9}"), value: TinkerPdf::XmpValue.new(form: TinkerPdf::XmpForm::Text.new(value: "t69\u{e9}"), language: nil, qualifiers: [])), TinkerPdf::XmpEntry.new(name: TinkerPdf::XmpName.new(namespace: "t74\u{e9}", prefix: "t75\u{e9}", local: "t76\u{e9}"), value: TinkerPdf::XmpValue.new(form: TinkerPdf::XmpForm::Text.new(value: "t79\u{e9}"), language: nil, qualifiers: []))]), '#1493;'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::XmpValue.uri("t82\u{e9}"), '#1493;'))
+    TinkerPdf::XmpPacket.new
+    shown.line('object 1492')
   end
 
   def self.object_model_script(shown)
@@ -1812,9 +1857,11 @@ module Projected
     shown.line(TinkerPdf::Values.show(the_first.is_directory, 'b'))
     shown.line(TinkerPdf::Values.show(the_rar.warnings, '[#373;'))
     shown.line(TinkerPdf::Values.show(the_sevenz.warnings, '[#380;'))
+    shown.tries('n', '#390;') { the_stored.charge(1, [3, 4]) }
     shown.line(TinkerPdf::Values.show(the_stored.inflated, 'z'))
     shown.line(TinkerPdf::Values.show(the_stored.limits, '#392;'))
-    shown.line(TinkerPdf::Values.show(the_stored.local_extra(1), '?y'))
+    shown.line(TinkerPdf::Values.show(the_stored.local_extra(5), '?y'))
+    shown.tries('?y', '#390;') { the_stored.peek(6, 7) }
     shown.line(TinkerPdf::Values.show(the_stored.warnings, '[#396;'))
     shown.line(TinkerPdf::Values.show(the_tar.warnings, '[#387;'))
     [TinkerPdf::ImageDefect::Unresolved.new, TinkerPdf::ImageDefect::UnsupportedFormat.new(value: TinkerPdf::CbzImageFormat::PNG), TinkerPdf::ImageDefect::Unknown.new, TinkerPdf::ImageDefect::Undecodable.new].each do |the_one|
@@ -4264,6 +4311,7 @@ module Projected
     shown.line(TinkerPdf::Values.show(the_builder.associate_file(the_note), 'b'))
     shown.line(TinkerPdf::Values.show(the_builder.associate_file_with_structure(the_data), 'b'))
     shown.line(TinkerPdf::Values.show(the_builder.add_form_with_files("\x46\x6d".b, TinkerPdf::FormXObject.new(bbox: [0.0, 0.0, 20.0, 20.0], matrix: nil, group: nil, content: "\x30\x20\x30\x20\x32\x30\x20\x32\x30\x20\x72\x65\x20\x66".b), [the_data]), 'b'))
+    shown.line(TinkerPdf::Values.show(the_builder.add_image_with_files("\x49\x6d".b, TinkerPdf::ImageData::Rgb8.new(width: 1, height: 1, data: "\x61\x62\x63".b), [the_data]), 'b'))
     the_ours = TinkerPdf::DeveloperExtension.new_value("ADBE", [1, 7], 3).with_url("https://example.com/").with_revision(":2022")
     shown.line(TinkerPdf::Values.show(the_builder.declare_extension(the_ours), 'b'))
     shown.line(TinkerPdf::Values.show(the_builder.declare_extension(TinkerPdf::DeveloperExtension.namespace_inclusion), 'b'))
@@ -4282,6 +4330,12 @@ module Projected
     the_intent = TinkerPdf::NewOutputIntent.new_value("\x47\x54\x53\x5f\x50\x44\x46\x58".b, "FOGRA39").condition("Coated").registry("http://www.color.org").info_value("ISO Coated").profile(TinkerPdf::SRGB_PROFILE, TinkerPdf::DeviceSpace::RGB)
     shown.line(TinkerPdf::Values.show(the_intent, '#1267;'))
     shown.line(TinkerPdf::Values.show(the_page.output_intent(the_intent), 'b'))
+    the_elsewhere = TinkerPdf::ProfileReference.default.tap { |v| v.colorants = ["Cyan"]; v.name = "Paper"; v.urls = ["https://example.com/paper.icc"] }
+    shown.line(TinkerPdf::Values.show(the_elsewhere.is_writable, 'b'))
+    the_hints = TinkerPdf::MixingHints.new(solidities: [TinkerPdf::Solidity.new(colorant: "Cyan", solidity: 0.25)], printing_order: ["Cyan"], dot_gains: [TinkerPdf::DotGain.new(colorant: "Cyan", curve: [0.0, 0.75, 1.0])])
+    shown.line(TinkerPdf::Values.show(the_hints.is_writable, 'b'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::MixingHints.default.is_writable, 'b'))
+    shown.line(TinkerPdf::Values.show(the_page.output_intent(TinkerPdf::NewOutputIntent.new_value("\x47\x54\x53\x5f\x50\x44\x46\x58".b, "Paper").by_reference(the_elsewhere).mixing(the_hints).spectrum("Cyan", "\x43\x47\x41\x54\x53\x2e\x31\x37".b)), 'b'))
     Shown.given_push(the_builder, the_page)
     the_made = Shown.given_open(Shown.given_finish(the_builder))
     shown.line(TinkerPdf::Values.show(the_made.associated_files, '[#200;'))
@@ -4297,12 +4351,26 @@ module Projected
     the_editor = Shown.given_edit(the_made)
     shown.line(TinkerPdf::Values.show(the_editor.declare_extension(TinkerPdf::DeveloperExtension.new_value("ISO_", [2, 0], 24064)), 'b'))
     shown.line(TinkerPdf::Values.show(Shown.given_open(Shown.given_saved(the_editor)).extensions, '[#1225;'))
+    the_given = Shown.given_edit(the_made)
+    shown.line(TinkerPdf::Values.show(the_given.associate_file(TinkerPdf::FileHolder::Document.new, the_note), '#31;'))
+    shown.line(TinkerPdf::Values.show(the_given.associate_file(TinkerPdf::FileHolder::Page.new(value: 0), the_data), '#31;'))
+    shown.fails('#1494;') { the_given.associate_file(TinkerPdf::FileHolder::Page.new(value: 7), the_data) }
+    shown.fails('#1494;') { the_given.associate_file(TinkerPdf::FileHolder::Object.new(value: TinkerPdf::ObjRef.new(num: 9999, gen: 0)), the_data) }
+    shown.line(TinkerPdf::Values.show(the_given.remove_associated_file(TinkerPdf::FileHolder::Document.new, 0), '#470;'))
+    shown.fails('#1494;') { the_given.remove_associated_file(TinkerPdf::FileHolder::Structure.new, 9) }
+    the_later = Shown.given_open(Shown.given_saved(the_given))
+    shown.line(TinkerPdf::Values.show(the_later.associated_files, '[#200;'))
+    shown.line(TinkerPdf::Values.show(the_later.page(0).associated_files, '[#200;'))
+    shown.fails('#1494;') { Shown.given_edit(Shown.given_open(Shown.file('testdata/simple-text.pdf'))).associate_file(TinkerPdf::FileHolder::Document.new, the_note) }
     [TinkerPdf::FileRelationship::SOURCE, TinkerPdf::FileRelationship::DATA, TinkerPdf::FileRelationship::ALTERNATIVE, TinkerPdf::FileRelationship::SUPPLEMENT, TinkerPdf::FileRelationship::ENCRYPTED_PAYLOAD, TinkerPdf::FileRelationship::FORM_DATA, TinkerPdf::FileRelationship::SCHEMA, TinkerPdf::FileRelationship::UNSPECIFIED].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#208;'))
       shown.line(TinkerPdf::Values.show(TinkerPdf::FileRelationship.name_value(the_one), 'y'))
     end
     shown.line(TinkerPdf::Values.show(TinkerPdf::FileRelationship.all, '[#208;'))
     shown.line(TinkerPdf::Values.show(TinkerPdf::FileRelationship.from_name("\x01\x00\xff".b), '?#208;'))
+    [TinkerPdf::FileHolder::Document.new, TinkerPdf::FileHolder::Structure.new, TinkerPdf::FileHolder::Page.new(value: 1), TinkerPdf::FileHolder::Object.new(value: TinkerPdf::ObjRef.new(num: 3, gen: 4))].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#1496;'))
+    end
     shown.line(TinkerPdf::Values.show(TinkerPdf::MAX_ASSOCIATED_FILE_BYTES, 'z'))
     shown.line(TinkerPdf::Values.show(TinkerPdf::MAX_OUTPUT_INTENT_BYTES, 'z'))
   end

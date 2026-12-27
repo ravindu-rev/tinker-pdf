@@ -12,6 +12,7 @@ internal static class Projected
         ("first-values", RunFirstValuesScript),
         ("warning-kinds", RunWarningKindsScript),
         ("documents", RunDocumentsScript),
+        ("xmp", RunXmpScript),
         ("object-model", RunObjectModelScript),
         ("object-edits", RunObjectEditsScript),
         ("sources", RunSourcesScript),
@@ -443,6 +444,53 @@ internal static class Projected
         {
             shown.Line(Value.Show(@one));
         }
+    }
+
+    private static void RunXmpScript(Shown shown)
+    {
+        using var @packet = XmpPacket.Read(new byte[] { 60, 114, 100, 102, 58, 82, 68, 70, 32, 120, 109, 108, 110, 115, 58, 114, 100, 102, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 119, 51, 46, 111, 114, 103, 47, 49, 57, 57, 57, 47, 48, 50, 47, 50, 50, 45, 114, 100, 102, 45, 115, 121, 110, 116, 97, 120, 45, 110, 115, 35, 34, 62, 60, 114, 100, 102, 58, 68, 101, 115, 99, 114, 105, 112, 116, 105, 111, 110, 32, 114, 100, 102, 58, 97, 98, 111, 117, 116, 61, 34, 34, 32, 120, 109, 108, 110, 115, 58, 100, 99, 61, 34, 104, 116, 116, 112, 58, 47, 47, 112, 117, 114, 108, 46, 111, 114, 103, 47, 100, 99, 47, 101, 108, 101, 109, 101, 110, 116, 115, 47, 49, 46, 49, 47, 34, 62, 60, 100, 99, 58, 102, 111, 114, 109, 97, 116, 62, 97, 112, 112, 108, 105, 99, 97, 116, 105, 111, 110, 47, 112, 100, 102, 60, 47, 100, 99, 58, 102, 111, 114, 109, 97, 116, 62, 60, 100, 99, 58, 116, 105, 116, 108, 101, 62, 60, 114, 100, 102, 58, 65, 108, 116, 62, 60, 114, 100, 102, 58, 108, 105, 32, 120, 109, 108, 58, 108, 97, 110, 103, 61, 34, 120, 45, 100, 101, 102, 97, 117, 108, 116, 34, 62, 84, 105, 100, 101, 115, 60, 47, 114, 100, 102, 58, 108, 105, 62, 60, 114, 100, 102, 58, 108, 105, 32, 120, 109, 108, 58, 108, 97, 110, 103, 61, 34, 102, 114, 34, 62, 77, 97, 114, 195, 169, 101, 115, 60, 47, 114, 100, 102, 58, 108, 105, 62, 60, 47, 114, 100, 102, 58, 65, 108, 116, 62, 60, 47, 100, 99, 58, 116, 105, 116, 108, 101, 62, 60, 47, 114, 100, 102, 58, 68, 101, 115, 99, 114, 105, 112, 116, 105, 111, 110, 62, 60, 47, 114, 100, 102, 58, 82, 68, 70, 62 });
+        var @dc = "http://purl.org/dc/elements/1.1/";
+        shown.Line(Shown.List(@packet.Properties(), v => Value.Show(v)));
+        shown.Line(Shown.Text(@packet.About()));
+        shown.Line(Shown.Bool(@packet.IsEdited()));
+        var @title = @packet.Property(@dc, "title")!;
+        shown.Line(Shown.Option(@title.InLanguage("fr-CA"), v => Value.Show(v)));
+        shown.Line(Shown.List(@title.Items(), v => Value.Show(v)));
+        shown.Line(Shown.Option(@title.AsText(), v => Shown.Text(v)));
+        @packet.Set(XmpName.New(@dc, "source"), XmpValue.Text("The harbour's log"));
+        @packet.Set(XmpName.New(@dc, "creator"), XmpValue.Array(XmpArrayKind.Seq, new XmpValue[] { XmpValue.Text("A. Pilot") }));
+        shown.Fails(() => { @packet.Set(XmpName.New("", "source"), XmpValue.Text("nowhere")); }, e => Value.Show(((XmpError)e)));
+        shown.Line(Shown.Bool(@packet.Remove(@dc, "format")));
+        shown.Line(Shown.Bool(@packet.Remove(@dc, "format")));
+        @packet.SetAbout("urn:tides");
+        shown.Line(Shown.Bool(@packet.IsEdited()));
+        shown.Line(Shown.Bytes(@packet.ToBytes()));
+        shown.Line(Shown.List(XmpPacket.Read(new byte[] { 60, 114, 100, 102, 58, 82, 68, 70, 62 }).Defects(), v => Value.Show(v)));
+        var @profile = new ArchivalProfile(ArchivalPart.Two, ArchivalLevel.B, Facade.SrgbProfile, DeviceSpace.Rgb, "sRGB", (string?)null);
+        using var @archival = DocumentBuilder.Archival(@profile);
+        Shown.GivenPush(@archival, Shown.GivenBegin(@archival, 100.0, 100.0));
+        using var @kept = Shown.GivenOpen(@archival.FinishArchival());
+        using var @said = @kept.Xmp()!;
+        shown.Line(Shown.List(@said.Properties(), v => Value.Show(v)));
+        shown.Line(Shown.Bytes(@said.ToBytes()));
+        shown.Line(Shown.Option(Shown.GivenOpen(Shown.File("testdata/simple-text.pdf")).Xmp(), v => Shown.Object(1492)));
+        foreach (var @one in new XmpEntry[] { new XmpEntry(new XmpName("t2\u00e9", "t3\u00e9", "t4\u00e9"), new XmpValue(new XmpForm.Text("t7\u00e9"), "t9\u00e9", new XmpEntry[] { new XmpEntry(new XmpName("t13\u00e9", "t14\u00e9", "t15\u00e9"), new XmpValue(new XmpForm.Text("t18\u00e9"), (string?)null, new XmpEntry[] {  })), new XmpEntry(new XmpName("t23\u00e9", "t24\u00e9", "t25\u00e9"), new XmpValue(new XmpForm.Text("t28\u00e9"), (string?)null, new XmpEntry[] {  })) })), new XmpEntry(new XmpName("t32\u00e9", "t33\u00e9", "t34\u00e9"), new XmpValue(new XmpForm.Uri("t37\u00e9"), (string?)null, new XmpEntry[] { new XmpEntry(new XmpName("t42\u00e9", "t43\u00e9", "t44\u00e9"), new XmpValue(new XmpForm.Text("t47\u00e9"), (string?)null, new XmpEntry[] {  })), new XmpEntry(new XmpName("t52\u00e9", "t53\u00e9", "t54\u00e9"), new XmpValue(new XmpForm.Text("t57\u00e9"), (string?)null, new XmpEntry[] {  })) })) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(XmpEntry.New(new XmpName("t61\u00e9", "t62\u00e9", "t63\u00e9"), new XmpValue(new XmpForm.Uri("t66\u00e9"), (string?)null, new XmpEntry[] { new XmpEntry(new XmpName("t71\u00e9", "t72\u00e9", "t73\u00e9"), new XmpValue(new XmpForm.Text("t76\u00e9"), (string?)null, new XmpEntry[] {  })), new XmpEntry(new XmpName("t81\u00e9", "t82\u00e9", "t83\u00e9"), new XmpValue(new XmpForm.Text("t86\u00e9"), (string?)null, new XmpEntry[] {  })) }))));
+        foreach (var @one in new XmpValue[] { new XmpValue(new XmpForm.Text("t2\u00e9"), "t4\u00e9", new XmpEntry[] { new XmpEntry(new XmpName("t8\u00e9", "t9\u00e9", "t10\u00e9"), new XmpValue(new XmpForm.Text("t13\u00e9"), (string?)null, new XmpEntry[] {  })), new XmpEntry(new XmpName("t18\u00e9", "t19\u00e9", "t20\u00e9"), new XmpValue(new XmpForm.Text("t23\u00e9"), (string?)null, new XmpEntry[] {  })) }), new XmpValue(new XmpForm.Uri("t27\u00e9"), (string?)null, new XmpEntry[] { new XmpEntry(new XmpName("t32\u00e9", "t33\u00e9", "t34\u00e9"), new XmpValue(new XmpForm.Text("t37\u00e9"), (string?)null, new XmpEntry[] {  })), new XmpEntry(new XmpName("t42\u00e9", "t43\u00e9", "t44\u00e9"), new XmpValue(new XmpForm.Text("t47\u00e9"), (string?)null, new XmpEntry[] {  })) }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Option(@one.Field("t50\u00e9", "t51\u00e9"), v => Value.Show(v)));
+            shown.Line(Shown.List(@one.Fields(), v => Value.Show(v)));
+            shown.Line(Shown.Option(@one.Qualifier("t59\u00e9", "t60\u00e9"), v => Value.Show(v)));
+        }
+        shown.Line(Value.Show(XmpValue.Languages(new (string, string)[] { ("t54\u00e9", "t55\u00e9"), ("t57\u00e9", "t58\u00e9") })));
+        shown.Line(Value.Show(XmpValue.Structure(new XmpEntry[] { new XmpEntry(new XmpName("t64\u00e9", "t65\u00e9", "t66\u00e9"), new XmpValue(new XmpForm.Text("t69\u00e9"), (string?)null, new XmpEntry[] {  })), new XmpEntry(new XmpName("t74\u00e9", "t75\u00e9", "t76\u00e9"), new XmpValue(new XmpForm.Text("t79\u00e9"), (string?)null, new XmpEntry[] {  })) })));
+        shown.Line(Value.Show(XmpValue.Uri("t82\u00e9")));
+        _ = XmpPacket.New();
+        shown.Line(Shown.Object(1492));
     }
 
     private static void RunObjectModelScript(Shown shown)
@@ -2108,9 +2156,11 @@ internal static class Projected
         shown.Line(Shown.Bool(@first.IsDirectory()));
         shown.Line(Shown.List(@rar.Warnings(), v => Value.Show(v)));
         shown.Line(Shown.List(@sevenz.Warnings(), v => Value.Show(v)));
+        shown.Tries(() => { @stored.Charge(1UL, new ushort[] { (ushort)3, (ushort)4 }); return "none"; }, e => Value.Show(((ZipEntryError)e)));
         shown.Line(Shown.Uint(@stored.Inflated()));
         shown.Line(Value.Show(@stored.Limits()));
-        shown.Line(Shown.Option(@stored.LocalExtra(1UL), v => Shown.Bytes(v)));
+        shown.Line(Shown.Option(@stored.LocalExtra(5UL), v => Shown.Bytes(v)));
+        shown.Tries(() => { var v = @stored.Peek(6UL, 7UL); return Shown.Option(v, v => Shown.Bytes(v)); }, e => Value.Show(((ZipEntryError)e)));
         shown.Line(Shown.List(@stored.Warnings(), v => Value.Show(v)));
         shown.Line(Shown.List(@tar.Warnings(), v => Value.Show(v)));
         foreach (var @one in new ImageDefect[] { new ImageDefect.Unresolved(), new ImageDefect.UnsupportedFormat(CbzImageFormat.Png), new ImageDefect.Unknown(), new ImageDefect.Undecodable() })
@@ -4862,6 +4912,7 @@ internal static class Projected
         shown.Line(Shown.Bool(@builder.AssociateFile(@note)));
         shown.Line(Shown.Bool(@builder.AssociateFileWithStructure(@data)));
         shown.Line(Shown.Bool(@builder.AddFormWithFiles(new byte[] { 70, 109 }, new FormXObject(new double[] { 0.0, 0.0, 20.0, 20.0 }, (IReadOnlyList<double>?)null, (TransparencyGroupValue?)null, new byte[] { 48, 32, 48, 32, 50, 48, 32, 50, 48, 32, 114, 101, 32, 102 }), new NewAssociatedFile[] { @data })));
+        shown.Line(Shown.Bool(@builder.AddImageWithFiles(new byte[] { 73, 109 }, new ImageData.Rgb8(1u, 1u, new byte[] { 97, 98, 99 }), new NewAssociatedFile[] { @data })));
         var @ours = DeveloperExtension.New("ADBE", ((byte)1, (byte)7), 3L).WithUrl("https://example.com/").WithRevision(":2022");
         shown.Line(Shown.Bool(@builder.DeclareExtension(@ours)));
         shown.Line(Shown.Bool(@builder.DeclareExtension(DeveloperExtension.NamespaceInclusion())));
@@ -4880,6 +4931,12 @@ internal static class Projected
         var @intent = NewOutputIntent.New(new byte[] { 71, 84, 83, 95, 80, 68, 70, 88 }, "FOGRA39").Condition("Coated").Registry("http://www.color.org").InfoValue("ISO Coated").Profile(Facade.SrgbProfile, DeviceSpace.Rgb);
         shown.Line(Value.Show(@intent));
         shown.Line(Shown.Bool(@page.OutputIntent(@intent)));
+        var @elsewhere = (ProfileReference.Default with { Colorants = new string[] { "Cyan" }, Name = "Paper", Urls = new string[] { "https://example.com/paper.icc" } });
+        shown.Line(Shown.Bool(@elsewhere.IsWritable()));
+        var @hints = new MixingHints(new Solidity[] { new Solidity("Cyan", 0.25) }, new string[] { "Cyan" }, new DotGain[] { new DotGain("Cyan", new double[] { 0.0, 0.75, 1.0 }) });
+        shown.Line(Shown.Bool(@hints.IsWritable()));
+        shown.Line(Shown.Bool(MixingHints.Default.IsWritable()));
+        shown.Line(Shown.Bool(@page.OutputIntent(NewOutputIntent.New(new byte[] { 71, 84, 83, 95, 80, 68, 70, 88 }, "Paper").ByReference(@elsewhere).Mixing(@hints).Spectrum("Cyan", new byte[] { 67, 71, 65, 84, 83, 46, 49, 55 }))));
         Shown.GivenPush(@builder, @page);
         using var @made = Shown.GivenOpen(Shown.GivenFinish(@builder));
         shown.Line(Shown.List(@made.AssociatedFiles(), v => Value.Show(v)));
@@ -4895,6 +4952,17 @@ internal static class Projected
         using var @editor = Shown.GivenEdit(@made);
         shown.Line(Shown.Bool(@editor.DeclareExtension(DeveloperExtension.New("ISO_", ((byte)2, (byte)0), 24064L))));
         shown.Line(Shown.List(Shown.GivenOpen(Shown.GivenSaved(@editor)).Extensions(), v => Value.Show(v)));
+        using var @given = Shown.GivenEdit(@made);
+        shown.Line(Value.Show(@given.AssociateFile(new FileHolder.Document(), @note)));
+        shown.Line(Value.Show(@given.AssociateFile(new FileHolder.Page(0u), @data)));
+        shown.Fails(() => { _ = @given.AssociateFile(new FileHolder.Page(7u), @data); }, e => Value.Show(((AssociateError)e)));
+        shown.Fails(() => { _ = @given.AssociateFile(new FileHolder.Object(new ObjRef(9999u, (ushort)0)), @data); }, e => Value.Show(((AssociateError)e)));
+        shown.Line(Shown.Arm(470, (int)@given.RemoveAssociatedFile(new FileHolder.Document(), 0UL)));
+        shown.Fails(() => { _ = @given.RemoveAssociatedFile(new FileHolder.Structure(), 9UL); }, e => Value.Show(((AssociateError)e)));
+        using var @later = Shown.GivenOpen(Shown.GivenSaved(@given));
+        shown.Line(Shown.List(@later.AssociatedFiles(), v => Value.Show(v)));
+        shown.Line(Shown.List(@later.Page(0u)!.AssociatedFiles(), v => Value.Show(v)));
+        shown.Fails(() => { _ = Shown.GivenEdit(Shown.GivenOpen(Shown.File("testdata/simple-text.pdf"))).AssociateFile(new FileHolder.Document(), @note); }, e => Value.Show(((AssociateError)e)));
         foreach (var @one in new FileRelationship[] { FileRelationship.Source, FileRelationship.Data, FileRelationship.Alternative, FileRelationship.Supplement, FileRelationship.EncryptedPayload, FileRelationship.FormData, FileRelationship.Schema, FileRelationship.Unspecified })
         {
             shown.Line(Shown.Arm(208, (int)@one));
@@ -4902,6 +4970,10 @@ internal static class Projected
         }
         shown.Line(Shown.List(FileRelationshipCalls.All(), v => Shown.Arm(208, (int)v)));
         shown.Line(Shown.OptionValue(FileRelationshipCalls.FromName(new byte[] { 1, 0, 255 }), v => Shown.Arm(208, (int)v)));
+        foreach (var @one in new FileHolder[] { new FileHolder.Document(), new FileHolder.Structure(), new FileHolder.Page(1u), new FileHolder.Object(new ObjRef(3u, (ushort)4)) })
+        {
+            shown.Line(Value.Show(@one));
+        }
         shown.Line(Shown.Uint(Facade.MaxAssociatedFileBytes));
         shown.Line(Shown.Uint(Facade.MaxOutputIntentBytes));
     }

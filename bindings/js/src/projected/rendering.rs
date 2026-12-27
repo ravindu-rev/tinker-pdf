@@ -906,7 +906,14 @@ export type RenderWarning =
    * has of that (13.6.6, `/MD5`) is of other data. What it points at may no
    * longer be there. Reported once a render for each annotation.
    */
-  | { kind: "changed_artwork"; annotation: number };
+  | { kind: "changed_artwork"; annotation: number }
+  /**
+   * A transparency group — the page's own, a form's or the group of a soft
+   * mask — has `/Lab` for its colour space, which 11.3.4 and Table 147 do not
+   * have one composite in, and is composited in Lab as it asks (ruling 23,
+   * H-14).
+   */
+  | { kind: "lab_group" };
 /** How a 1-bit render decides each pixel. */
 export type Screening =
   /**

@@ -1438,6 +1438,7 @@ type 173 RenderWarning
     field reason
   arm ChangedArtwork
     field annotation
+  arm LabGroup
 type 174 Screening
   arm OrderedDither
   arm ErrorDiffusion
@@ -2592,6 +2593,8 @@ type 338 ArchiveWarning
     field frames
   arm EncryptedResource
     field item
+  arm PagesApart
+    field value
 type 339 BoxLayoutLimits
   field max_depth
   field max_boxes
@@ -8824,6 +8827,9 @@ type 1267 NewOutputIntent
   field registry_name
   field info
   field destination_profile
+  field profile_reference
+  field mixing_hints
+  field spectral_data
 type 1268 NotCarried
   arm Decode
   arm ColorSpace
@@ -8863,6 +8869,9 @@ type 1271 OutputIntent
   field destination_profile
   field components
   field incomplete
+  field profile_reference
+  field mixing_hints
+  field spectral_data
 type 1272 PageForm
   field page
   field matrix
@@ -10289,6 +10298,108 @@ type 1483 json_form::JsonFormError
   arm Unreadable
     field value
   arm TooLarge
+type 1484 ArchiveTotal
+  arm Pages
+  arm Bytes
+  arm Elements
+  arm Segments
+  arm Glyphs
+  arm Parts
+type 1485 xmp::XmpArrayKind
+  arm Bag
+  arm Seq
+  arm Alt
+type 1486 xmp::XmpDefect
+  field kind
+  field what
+  field offset
+type 1487 xmp::XmpDefectKind
+  arm BadCharacters
+  arm BreaksOff
+  arm TooMuch
+  arm NoGraph
+  arm OtherRdf
+  arm Unread
+  arm Irregular
+  arm Repeated
+  arm OtherResource
+type 1488 xmp::XmpEntry
+  field name
+  field value
+type 1489 xmp::XmpError
+  arm NoNamespace
+    field name
+  arm BadName
+    field name
+  arm ReservedName
+    field name
+  arm Repeated
+    field name
+  arm BadCharacter
+    field name
+    field character
+  arm BadLanguage
+    field language
+  arm TooDeep
+    field name
+type 1490 xmp::XmpForm
+  arm Text
+    field value
+  arm Uri
+    field value
+  arm Structure
+    field value
+  arm Array
+    field kind
+    field items
+type 1491 xmp::XmpName
+  field namespace
+  field prefix
+  field local
+type 1492 xmp::XmpPacket
+type 1493 xmp::XmpValue
+  field form
+  field language
+  field qualifiers
+type 1494 AssociateError
+  arm Version
+    field value
+  arm NoSuchHolder
+    field value
+  arm Unwritable
+  arm TooMany
+  arm NoSuchFile
+    field value
+type 1495 DotGain
+  field colorant
+  field curve
+type 1496 FileHolder
+  arm Document
+  arm Structure
+  arm Page
+    field value
+  arm Object
+    field value
+type 1497 MixingHints
+  field solidities
+  field printing_order
+  field dot_gains
+type 1498 NewSpectralData
+  field colorant
+  field data
+type 1499 ProfileReference
+  field checksum
+  field colorants
+  field icc_version
+  field colour_space
+  field name
+  field urls
+type 1500 Solidity
+  field colorant
+  field solidity
+type 1501 SpectralData
+  field colorant
+  field stream
 status 18 CalcError::Script
 status 19 CalcError::Rejected
 status 20 CalcError::TooManyFields
@@ -10933,3 +11044,15 @@ status 658 form_actions::ActionError::Unwritable
 status 659 form_actions::ActionError::Scripts
 status 660 json_form::JsonFormError::Unreadable
 status 661 json_form::JsonFormError::TooLarge
+status 662 xmp::XmpError::NoNamespace
+status 663 xmp::XmpError::BadName
+status 664 xmp::XmpError::ReservedName
+status 665 xmp::XmpError::Repeated
+status 666 xmp::XmpError::BadCharacter
+status 667 xmp::XmpError::BadLanguage
+status 668 xmp::XmpError::TooDeep
+status 669 AssociateError::Version
+status 670 AssociateError::NoSuchHolder
+status 671 AssociateError::Unwritable
+status 672 AssociateError::TooMany
+status 673 AssociateError::NoSuchFile

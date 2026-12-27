@@ -134,6 +134,12 @@ export interface NewOutputIntent {
    * gives.
    */
   destinationProfile?: [Uint8Array, DeviceSpace];
+  /** `/DestOutputProfileRef`: a profile that the document does not hold. */
+  profileReference?: ProfileReference;
+  /** `/MixingHints`: how the inks are laid over one another. */
+  mixingHints?: MixingHints;
+  /** `/SpectralData`: what light each of some inks sends back. */
+  spectralData: NewSpectralData[];
 }
 /** One output intent dictionary (ISO 32000-1 14.11.5 Table 365). */
 export interface OutputIntent {
@@ -159,12 +165,128 @@ export interface OutputIntent {
   /** That stream's `/N`: how many components its colour space has. */
   components?: number;
   /**
-   * Whether a string or name this entry carries was left unread because
-   * the listing had spent `MAX_OUTPUT_INTENT_BYTES`. The fields it would
-   * have filled read `None`; the profile and its `/N` are read regardless,
-   * because neither is a copy.
+   * Whether something this entry says was left unread because the listing
+   * had spent `MAX_OUTPUT_INTENT_BYTES`. The fields it would have filled
+   * read `None`, or are short of it; the profile and its `/N` are read
+   * regardless, because neither is a copy.
    */
   incomplete: boolean;
+  /**
+   * `/DestOutputProfileRef` (PDF 2.0): a profile that is not in the
+   * document, by what tells it from others.
+   */
+  profileReference?: ProfileReference;
+  /**
+   * `/MixingHints` (PDF 2.0): how the inks are laid over one another. The
+   * curve of a `tinker_pdf_cos::DotGain` has the function's own samples
+   * where it is a table of them along a tint, and otherwise what it gives
+   * for each tint of eight bits; one of no values is of a function that
+   * cannot be read. Nothing here that draws or proofs a page goes by them.
+   */
+  mixingHints?: MixingHints;
+  /** `/SpectralData` (PDF 2.0): what light each of some inks sends back. */
+  spectralData: SpectralData[];
+}
+/**
+ * Why a file was not associated with something (`DocumentEditor::associate_file`), or was not
+ * taken from it (`DocumentEditor::remove_associated_file`). Nothing is changed then.
+ */
+export type AssociateError =
+  /**
+   * The document declares this version. Associated files came with 2.0, and before it with
+   * PDF/A-3, which a document says that it is in its metadata.
+   */
+  | { kind: "version"; value: [number, number] }
+  /**
+   * The document has no such page, no structure tree, or no such object; or the object is none
+   * that has files.
+   */
+  | { kind: "no_such_holder"; value: FileHolder }
+  /** `NewAssociatedFile::is_writable` refuses the file. */
+  | { kind: "unwritable" }
+  /** The holder would have more files than are read of one. */
+  | { kind: "too_many" }
+  /** The holder has no file at this place. */
+  | { kind: "no_such_file"; value: number };
+/** How much the dots of an ink grow as it spreads in the paper (`MixingHints::dot_gains`). */
+export interface DotGain {
+  /** The ink. */
+  colorant: string;
+  /**
+   * What is printed of as many tints as there are values, evenly apart from none of the ink
+   * to all of it, each from 0 to 1; and what is between two tints is between their values.
+   */
+  curve: number[];
+}
+/** What a file is associated with (`DocumentEditor::associate_file`). */
+export type FileHolder =
+  /** The document as a whole: its catalog. */
+  | { kind: "document" }
+  /** Its logical structure as a whole: the structure tree's root. */
+  | { kind: "structure" }
+  /** The page at this place, from zero. */
+  | { kind: "page"; value: number }
+  /** An annotation, a structure element, or a form or an image XObject. */
+  | { kind: "object"; value: ObjRef };
+/**
+ * How inks are laid over one another where what is printed of them is reckoned (ISO 32000-1,
+ * Table 73): an output intent's `/MixingHints`.
+ */
+export interface MixingHints {
+  /** `/Solidities`: how much of what is beneath an ink it hides. */
+  solidities: Solidity[];
+  /**
+   * `/PrintingOrder`: the inks as they are laid down, the first first. It is required where
+   * there are solidities.
+   */
+  printingOrder: string[];
+  /** `/DotGain`: how much the dots of an ink grow in print. */
+  dotGains: DotGain[];
+}
+/**
+ * What light an ink sends back, for an output intent's `/SpectralData`: a file that measures it,
+ * as the one who prints with it wants it.
+ */
+export interface NewSpectralData {
+  /** The ink. */
+  colorant: string;
+  /** The file. */
+  data: Uint8Array;
+}
+/**
+ * A destination profile that the document does not hold, by what tells it from others: an
+ * output intent's `/DestOutputProfileRef` (ISO 32000-2, Table 402).
+ */
+export interface ProfileReference {
+  /** `/CheckSum`, its bytes. */
+  checksum?: Uint8Array;
+  /** `/ColorantTable`: the inks of the profile's device. */
+  colorants: string[];
+  /** `/ICCVersion`, its bytes. */
+  iccVersion?: Uint8Array;
+  /** `/ProfileCS`: the profile's colour space, its bytes. */
+  colourSpace?: Uint8Array;
+  /** `/ProfileName`. */
+  name?: string;
+  /**
+   * `/URLs`: where the profile is to be had. What is no URI is written as the one it stands
+   * for (`uri_of`).
+   */
+  urls: string[];
+}
+/** How much of what is beneath an ink it hides (`MixingHints::solidities`). */
+export interface Solidity {
+  /** The ink. */
+  colorant: string;
+  /** From 0, for one that hides nothing, to 1, for one that hides all. */
+  solidity: number;
+}
+/** What light an ink sends back (`OutputIntent::spectral_data`): a file that measures it. */
+export interface SpectralData {
+  /** The ink. */
+  colorant: string;
+  /** The file, a stream: read its bytes through `Document::cos`. */
+  stream: ObjRef;
 }
 "##;
 
@@ -344,6 +466,33 @@ impl PdfBuilder {
         )
     }
 
+    /// `DocumentBuilder::add_image`, with `files` associated with the image:
+    /// its `/AF` (ISO 32000-2 14.13; the Arlington model lists the image
+    /// XObject among `/AF`'s holders), each written once, in order — the
+    /// numbers a chart was drawn from, say. No files is `add_image` exactly.
+    #[wasm_bindgen(js_name = addImageWithFiles, unchecked_return_type = "boolean")]
+    pub fn add_image_with_files(
+        &mut self,
+        #[wasm_bindgen(js_name = resource, unchecked_param_type = "Uint8Array")] resource: &JsValue,
+        #[wasm_bindgen(js_name = image, unchecked_param_type = "ImageData")] image: &JsValue,
+        #[wasm_bindgen(js_name = files, unchecked_param_type = "NewAssociatedFile[]")]
+        files: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::changed(self, "builder")?;
+        let resource = crossing::node(resource, "y", "resource")?;
+        let resource: Vec<u8> = crossing::made(&resource, "resource", &cx)?;
+        let image = crossing::node(image, "#134;", "image")?;
+        let image: tinker_pdf::ImageData<'_> = crossing::made(&image, "image", &cx)?;
+        let files = crossing::node(files, "[#1266;", "files")?;
+        let files: Vec<tinker_pdf::NewAssociatedFile> = crossing::made(&files, "files", &cx)?;
+        crossing::give(
+            tinker_pdf::DocumentBuilder::add_image_with_files(own, &resource, &image, &files),
+            "b",
+            &cx,
+        )
+    }
+
     /// Associates `file` with the document as a whole: the catalog's `/AF`
     /// (ISO 32000-2 14.13.1 as the approved errata quote it — *"an AF entry
     /// that shall be an array of file specification dictionaries … that
@@ -409,6 +558,29 @@ use crate::objects::PdfEditor;
 
 #[wasm_bindgen]
 impl PdfEditor {
+    /// Associates `file` with `holder` (ISO 32000-2 14.13): it is embedded, and is the last of
+    /// the holder's `/AF`. Returns its file specification, which
+    /// `crate::embedded::embedded_stream` finds the bytes by.
+    #[wasm_bindgen(js_name = associateFile, unchecked_return_type = "ObjRef")]
+    pub fn associate_file(
+        &mut self,
+        #[wasm_bindgen(js_name = holder, unchecked_param_type = "FileHolder")] holder: &JsValue,
+        #[wasm_bindgen(js_name = file, unchecked_param_type = "NewAssociatedFile")] file: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::changed(self, "editor")?;
+        let holder = crossing::node(holder, "#1496;", "holder")?;
+        let holder: tinker_pdf::FileHolder = crossing::made(&holder, "holder", &cx)?;
+        let file = crossing::node(file, "#1266;", "file")?;
+        let file: tinker_pdf::NewAssociatedFile = crossing::made(&file, "file", &cx)?;
+        crossing::give(
+            tinker_pdf::DocumentEditor::associate_file(own, &holder, &file)
+                .map_err(|error| crossing::refused(error, "#1494;", &cx))?,
+            "#31;",
+            &cx,
+        )
+    }
+
     /// Declares a developer extension in the catalog's `/Extensions` (7.12),
     /// as an edit like any other.
     #[wasm_bindgen(js_name = declareExtension, unchecked_return_type = "boolean")]
@@ -424,6 +596,30 @@ impl PdfEditor {
         crossing::give(
             tinker_pdf::DocumentEditor::declare_extension(own, &extension),
             "b",
+            &cx,
+        )
+    }
+
+    /// Takes the file at the place `at`, from zero, from those that `holder` has, in the order
+    /// that `crate::DocumentEditor::associate_file` and a reader have them. What of it nothing
+    /// else has is deleted, its bytes above all: a save that appends to the file leaves them in
+    /// the revisions before.
+    #[wasm_bindgen(js_name = removeAssociatedFile, unchecked_return_type = "Detached")]
+    pub fn remove_associated_file(
+        &mut self,
+        #[wasm_bindgen(js_name = holder, unchecked_param_type = "FileHolder")] holder: &JsValue,
+        #[wasm_bindgen(js_name = at, unchecked_param_type = "number")] at: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::changed(self, "editor")?;
+        let holder = crossing::node(holder, "#1496;", "holder")?;
+        let holder: tinker_pdf::FileHolder = crossing::made(&holder, "holder", &cx)?;
+        let at = crossing::node(at, "z", "at")?;
+        let at: usize = crossing::made(&at, "at", &cx)?;
+        crossing::give(
+            tinker_pdf::DocumentEditor::remove_associated_file(own, &holder, at)
+                .map_err(|error| crossing::refused(error, "#1494;", &cx))?,
+            "#470;",
             &cx,
         )
     }
@@ -464,6 +660,24 @@ pub fn file_relationship_name(
     crossing::give(
         tinker_pdf::FileRelationship::name(file_relationship),
         "y",
+        &cx,
+    )
+}
+
+/// Whether they say anything, and nothing that cannot be written: an ink without a name or
+/// named twice in one list, solidities without a printing order, a number outside 0 to 1,
+/// or a curve of fewer than two values.
+#[wasm_bindgen(js_name = mixingHintsIsWritable, unchecked_return_type = "boolean")]
+pub fn mixing_hints_is_writable(
+    #[wasm_bindgen(js_name = mixingHints, unchecked_param_type = "Partial<MixingHints>")]
+    mixing_hints: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let mixing_hints = crossing::node(mixing_hints, "#1497;", "mixingHints")?;
+    let mixing_hints: tinker_pdf::MixingHints = crossing::made(&mixing_hints, "mixingHints", &cx)?;
+    crossing::give(
+        tinker_pdf::MixingHints::is_writable(&mixing_hints),
+        "b",
         &cx,
     )
 }
@@ -559,6 +773,26 @@ pub fn new_associated_file_new(
     )
 }
 
+/// `/DestOutputProfileRef`: the profile is not in the document, and this is which it is.
+#[wasm_bindgen(js_name = newOutputIntentByReference, unchecked_return_type = "NewOutputIntent")]
+pub fn new_output_intent_by_reference(
+    #[wasm_bindgen(js_name = newOutputIntent, unchecked_param_type = "NewOutputIntent")]
+    new_output_intent: &JsValue,
+    #[wasm_bindgen(js_name = profile, unchecked_param_type = "Partial<ProfileReference>")] profile: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let new_output_intent = crossing::node(new_output_intent, "#1267;", "newOutputIntent")?;
+    let new_output_intent: tinker_pdf::NewOutputIntent =
+        crossing::made(&new_output_intent, "newOutputIntent", &cx)?;
+    let profile = crossing::node(profile, "#1499;", "profile")?;
+    let profile: tinker_pdf::ProfileReference = crossing::made(&profile, "profile", &cx)?;
+    crossing::give(
+        tinker_pdf::NewOutputIntent::by_reference(new_output_intent, profile),
+        "#1267;",
+        &cx,
+    )
+}
+
 /// `/OutputCondition`.
 #[wasm_bindgen(js_name = newOutputIntentCondition, unchecked_return_type = "NewOutputIntent")]
 pub fn new_output_intent_condition(
@@ -594,6 +828,26 @@ pub fn new_output_intent_info(
     let text: &str = crossing::made(&text, "text", &cx)?;
     crossing::give(
         tinker_pdf::NewOutputIntent::info(new_output_intent, text),
+        "#1267;",
+        &cx,
+    )
+}
+
+/// `/MixingHints`.
+#[wasm_bindgen(js_name = newOutputIntentMixing, unchecked_return_type = "NewOutputIntent")]
+pub fn new_output_intent_mixing(
+    #[wasm_bindgen(js_name = newOutputIntent, unchecked_param_type = "NewOutputIntent")]
+    new_output_intent: &JsValue,
+    #[wasm_bindgen(js_name = hints, unchecked_param_type = "Partial<MixingHints>")] hints: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let new_output_intent = crossing::node(new_output_intent, "#1267;", "newOutputIntent")?;
+    let new_output_intent: tinker_pdf::NewOutputIntent =
+        crossing::made(&new_output_intent, "newOutputIntent", &cx)?;
+    let hints = crossing::node(hints, "#1497;", "hints")?;
+    let hints: tinker_pdf::MixingHints = crossing::made(&hints, "hints", &cx)?;
+    crossing::give(
+        tinker_pdf::NewOutputIntent::mixing(new_output_intent, hints),
         "#1267;",
         &cx,
     )
@@ -655,6 +909,29 @@ pub fn new_output_intent_registry(
     let text: &str = crossing::made(&text, "text", &cx)?;
     crossing::give(
         tinker_pdf::NewOutputIntent::registry(new_output_intent, text),
+        "#1267;",
+        &cx,
+    )
+}
+
+/// Adds the file `data` to `/SpectralData`, for the ink `colorant`.
+#[wasm_bindgen(js_name = newOutputIntentSpectrum, unchecked_return_type = "NewOutputIntent")]
+pub fn new_output_intent_spectrum(
+    #[wasm_bindgen(js_name = newOutputIntent, unchecked_param_type = "NewOutputIntent")]
+    new_output_intent: &JsValue,
+    #[wasm_bindgen(js_name = colorant, unchecked_param_type = "string")] colorant: &JsValue,
+    #[wasm_bindgen(js_name = data, unchecked_param_type = "Uint8Array")] data: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let new_output_intent = crossing::node(new_output_intent, "#1267;", "newOutputIntent")?;
+    let new_output_intent: tinker_pdf::NewOutputIntent =
+        crossing::made(&new_output_intent, "newOutputIntent", &cx)?;
+    let colorant = crossing::node(colorant, "t", "colorant")?;
+    let colorant: &str = crossing::made(&colorant, "colorant", &cx)?;
+    let data = crossing::node(data, "y", "data")?;
+    let data: Vec<u8> = crossing::made(&data, "data", &cx)?;
+    crossing::give(
+        tinker_pdf::NewOutputIntent::spectrum(new_output_intent, colorant, data),
         "#1267;",
         &cx,
     )
@@ -869,6 +1146,24 @@ impl PdfPageBuilder {
             &cx,
         )
     }
+}
+
+/// Whether it says anything, and nothing that cannot be written: an ink without a name, or
+/// an address that `uri_of` has no URI for.
+#[wasm_bindgen(js_name = profileReferenceIsWritable, unchecked_return_type = "boolean")]
+pub fn profile_reference_is_writable(
+    #[wasm_bindgen(js_name = profileReference, unchecked_param_type = "Partial<ProfileReference>")]
+    profile_reference: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let profile_reference = crossing::node(profile_reference, "#1499;", "profileReference")?;
+    let profile_reference: tinker_pdf::ProfileReference =
+        crossing::made(&profile_reference, "profileReference", &cx)?;
+    crossing::give(
+        tinker_pdf::ProfileReference::is_writable(&profile_reference),
+        "b",
+        &cx,
+    )
 }
 
 /// How many bytes one `Document::associated_files` or
