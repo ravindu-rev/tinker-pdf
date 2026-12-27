@@ -846,6 +846,10 @@ it was.
   (`several_files_are_detached_together`). A `/GoToE` action or a
   collection's `/D` that names the file is left naming it: a reader finds
   nothing there, and for a collection shows the document it is in.
+- `attach_encrypted_payload(&EmbeddedFile, &PayloadEncryption)` attaches an
+  encrypted document as one, with what decrypts it said in its specification, and
+  puts it in the catalog's `/AF`; `wrapper::wrap` makes a whole wrapper with it
+  ([document-model](document-model.md), *Unencrypted wrappers*).
 - `embed_file(&EmbeddedFile)` writes a file's stream and files it nowhere, for a
   file specification that is not the document's own; `annotate::embed` is that
   for an annotation (below).
@@ -4518,7 +4522,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `set_art_box()`,
 `set_bleed_box()`, `set_page_labels()`, `shift_page_labels()`,
 `attach_file()`, `attached_file()`, `replace_attached_file()`, `detach_file()`,
-`detach_files()`, `embed_file()`, `set_portfolio()`, `set_portfolio_details()`,
+`detach_files()`, `attach_encrypted_payload()`, `embed_file()`,
+`set_portfolio()`, `set_portfolio_details()`,
 `move_portfolio_file()`, `set_outline()`, `set_article_threads()`,
 `set_title()`, `set_author()`, `set_subject()`, `set_keywords()`,
 `set_creator()`, `set_producer()`, `set_creation_date()`,

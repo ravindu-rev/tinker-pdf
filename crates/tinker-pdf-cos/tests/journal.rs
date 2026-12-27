@@ -30,10 +30,10 @@ use tinker_pdf_cos::{
     JournalEntry, JournalError, LabelStyle, LaidTemplate, LayerMembership, LayerPolicy, LayerUsage,
     MarkInfo, Metadata, NewField, NewFieldKind, NewLayerConfiguration, ObjRef, Object,
     OutlineEntry, PageArrangement, PageBoundary, PageForm, PageLabelRange, PageLayout, PageMode,
-    PageTransition, Rect, Resolve, Sanitise, ScriptPolicy, SignRefused, Signer, SigningRequest,
-    SigningTarget, StampPlacement, StreamData, Target, TemplateSource, TimestampRequest,
-    Timestamper, TransitionStyle, Trapped, ValidationData, ViewerPreferences, WarningSink,
-    WriteMode, WriteOptions,
+    PageTransition, PayloadEncryption, Rect, Resolve, Sanitise, ScriptPolicy, SignRefused, Signer,
+    SigningRequest, SigningTarget, StampPlacement, StreamData, Target, TemplateSource,
+    TimestampRequest, Timestamper, TransitionStyle, Trapped, ValidationData, ViewerPreferences,
+    WarningSink, WriteMode, WriteOptions,
 };
 
 // ---- the document ------------------------------------------------------------
@@ -824,6 +824,11 @@ fn on_the_document() -> Vec<Row> {
         }),
         row("attach_file", |editor, _| {
             editor.attach_file(&file("d.txt", b"d")).is_ok()
+        }),
+        row("attach_encrypted_payload", |editor, _| {
+            let encryption = PayloadEncryption::new("Standard");
+            let attached = editor.attach_encrypted_payload(&file("d.pdf", b"d"), &encryption);
+            attached.is_ok()
         }),
         row("embed_file", |editor, _| {
             editor.embed_file(&file("d.txt", b"d")).is_ok()

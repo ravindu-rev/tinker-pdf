@@ -170,6 +170,7 @@ mod vector;
 pub mod verdict;
 pub mod watermark;
 mod word_boxes;
+pub mod wrapper;
 pub mod write;
 pub mod xps;
 
@@ -953,7 +954,9 @@ pub use tinker_pdf_cos::{
 pub use tinker_pdf_cos::{Difference, DifferenceKind, GraftMap};
 /// An embedded file read (7.11.4): what [`Document::embedded_file_info`] and
 /// [`Document::embedded_file_data`] answer with.
-pub use tinker_pdf_cos::{EmbeddedFileData, EmbeddedFileInfo, FileChecksum};
+pub use tinker_pdf_cos::{
+    EmbeddedFileData, EmbeddedFileInfo, EncryptedPayload, FileChecksum, PayloadEncryption,
+};
 pub use tinker_pdf_cos::{
     EncryptedItem, EncryptedKind, EncryptionDictionary, EncryptionEntry, EncryptionValue,
     HandlerFault, HostKey, SecurityHandler, Unlocked,
@@ -4489,6 +4492,19 @@ impl Document {
     #[must_use]
     pub fn portfolio_files(&self) -> Vec<portfolio::PortfolioFile> {
         tinker_pdf_cos::collection::portfolio_files(self.inner.as_ref())
+    }
+
+    /// The encrypted document this one is a wrapper of ([`wrapper`]), or `None`
+    /// where it carries none: an attached file whose file specification says that
+    /// it is an encrypted payload, the one the document's collection opens first
+    /// where there are several.
+    ///
+    /// Its bytes are [`Document::embedded_file_data`]'s to read, and are opened as
+    /// any document's are, with a password or by a security handler of the host's
+    /// ([`OpenOptions::security_handler`]).
+    #[must_use]
+    pub fn encrypted_payload(&self) -> Option<EncryptedPayload> {
+        tinker_pdf_cos::encrypted_payload(self.inner.as_ref())
     }
 
     /// What `stream`, an embedded file stream (7.11.4), says of its file: its media

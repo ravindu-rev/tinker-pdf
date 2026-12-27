@@ -5996,9 +5996,9 @@ pub enum FileRelationship {
     Alternative,
     /// `/Supplement`: material that adds to the content.
     Supplement,
-    /// `/EncryptedPayload` (2.0): an encrypted payload document. Read, and
-    /// never written: such a specification also needs an `/EP` dictionary
-    /// this writer has no API for.
+    /// `/EncryptedPayload` (2.0): an encrypted document that an unencrypted one
+    /// carries, whose specification has an `/EP` dictionary too
+    /// ([`PayloadEncryption`]).
     EncryptedPayload,
     /// `/FormData` (2.0): the data of a form.
     FormData,
@@ -6046,6 +6046,54 @@ impl FileRelationship {
     }
 }
 
+/// What a file specification says of an encrypted document it is of: its `/EP`,
+/// an encrypted payload dictionary (ISO 32000-2 7.6.7).
+///
+/// The two say which filter is needed to decrypt the document, and which version of
+/// it. What a filter's name is there is Table 28's to say, whose text is not at
+/// hand; the Arlington model has both as names, and the first as required.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PayloadEncryption {
+    /// `/Subtype`.
+    pub subtype: String,
+    /// `/Version`.
+    pub version: Option<String>,
+}
+
+impl PayloadEncryption {
+    /// One of `subtype`, without a version.
+    #[must_use]
+    pub fn new(subtype: &str) -> PayloadEncryption {
+        PayloadEncryption {
+            subtype: subtype.to_owned(),
+            version: None,
+        }
+    }
+
+    /// Whether both entries can be written as names: neither is empty, nor has a
+    /// NUL (7.3.5).
+    #[must_use]
+    pub fn is_writable(&self) -> bool {
+        let is_name = |text: &str| !text.is_empty() && !text.contains('\0');
+        is_name(&self.subtype) && self.version.as_deref().is_none_or(is_name)
+    }
+
+    /// The dictionary.
+    pub(crate) fn dictionary(&self, name: impl Fn(&[u8]) -> Name) -> Dict {
+        let mut out = Dict::new();
+        out.insert(Name::TYPE, Object::Name(name(b"EncryptedPayload")));
+        out.insert(
+            name(b"Subtype"),
+            Object::Name(name(self.subtype.as_bytes())),
+        );
+        if let Some(version) = &self.version {
+            out.insert(name(b"Version"), Object::Name(name(version.as_bytes())));
+        }
+        out
+    }
+}
+
 /// A file to associate with the document, a page or a structure element
 /// (ISO 32000-2 14.13): embedded, and connected to its holder by the holder's
 /// `/AF` array.
@@ -6069,6 +6117,8 @@ pub struct NewAssociatedFile {
     pub relationship: FileRelationship,
     /// `/Desc`.
     pub description: Option<String>,
+    /// `/EP`, which a file that is an encrypted payload has and no other.
+    pub encryption: Option<PayloadEncryption>,
     /// The file's bytes.
     pub data: Vec<u8>,
 }
@@ -6088,8 +6138,18 @@ impl NewAssociatedFile {
             mime_type: mime_type.to_owned(),
             relationship,
             description: None,
+            encryption: None,
             data,
         }
+    }
+
+    /// The same file as an encrypted payload, encrypted as `encryption` says:
+    /// its relationship is [`FileRelationship::EncryptedPayload`].
+    #[must_use]
+    pub fn encrypted_by(mut self, encryption: PayloadEncryption) -> NewAssociatedFile {
+        self.relationship = FileRelationship::EncryptedPayload;
+        self.encryption = Some(encryption);
+        self
     }
 
     /// `/Desc`.
@@ -6103,9 +6163,9 @@ impl NewAssociatedFile {
     /// veraPDF's published PDF/A rules 6.8-1 (part 3) and 6.9-1 (part 4)
     /// test — `^[-\w+\.]+\/[-\w+\.]+$`, so one `/` between two runs of
     /// letters, digits, `_`, `-`, `+` and `.`, which also keeps out the
-    /// `;`, `=` and `#` the errata's Table 44 forbids — and not
-    /// [`FileRelationship::EncryptedPayload`], which needs an `/EP`
-    /// dictionary this writer does not write.
+    /// `;`, `=` and `#` the errata's Table 44 forbids — and an `/EP` that can
+    /// be written where it is an encrypted payload
+    /// ([`FileRelationship::EncryptedPayload`]), and none where it is not.
     #[must_use]
     pub fn is_writable(&self) -> bool {
         let token = |part: &str| {
@@ -6118,7 +6178,12 @@ impl NewAssociatedFile {
             .mime_type
             .split_once('/')
             .is_some_and(|(kind, sub)| token(kind) && token(sub));
-        !self.filename.is_empty() && mime && self.relationship != FileRelationship::EncryptedPayload
+        let is_payload = self.relationship == FileRelationship::EncryptedPayload;
+        let encryption = match &self.encryption {
+            Some(encryption) => is_payload && encryption.is_writable(),
+            None => !is_payload,
+        };
+        !self.filename.is_empty() && mime && encryption
     }
 }
 
@@ -6980,6 +7045,10 @@ impl DocumentBuilder {
             self.names.intern(b"AFRelationship"),
             Object::Name(self.names.intern(file.relationship.name())),
         );
+        if let Some(encryption) = &file.encryption {
+            let payload = encryption.dictionary(|name| self.names.intern(name));
+            spec.insert(self.names.intern(b"EP"), Object::Dict(payload));
+        }
         let spec_ref = self.allocate();
         self.objects.insert(spec_ref.num, Object::Dict(spec));
         spec_ref

@@ -130,11 +130,11 @@ pub use build::{
     FileRelationship, Fill, FormXObject, Function, Glyph, GlyphReading, ImageColorSpace, ImageData,
     ImageFilter, ImagePages, ImagePagesError, ImagePagesProblem, Jbig2Image, LayerId,
     LayoutWritingMode, LineCap, LineJoin, ListAttributes, ListNumbering, MaskKind, NamespaceId,
-    NewAssociatedFile, NewOutputIntent, OutlineEntry, PageBuilder, Path, PathStyle, PieceText,
-    PlacedGlyph, Shading, ShadingPattern, SoftMask, StateMask, StatedGlyphs, StreamedBuilder,
-    Stroke, SubsetRefusal, TableAttributes, TableScope, Tag, Target, TextPiece, TilingPattern,
-    TilingType, TransparencyGroup, MATHML_NAMESPACE, PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE,
-    QUARTER_ARC, STANDARD_STRUCTURE_TYPES,
+    NewAssociatedFile, NewOutputIntent, OutlineEntry, PageBuilder, Path, PathStyle,
+    PayloadEncryption, PieceText, PlacedGlyph, Shading, ShadingPattern, SoftMask, StateMask,
+    StatedGlyphs, StreamedBuilder, Stroke, SubsetRefusal, TableAttributes, TableScope, Tag, Target,
+    TextPiece, TilingPattern, TilingType, TransparencyGroup, MATHML_NAMESPACE, PDF_1_7_NAMESPACE,
+    PDF_2_0_NAMESPACE, QUARTER_ARC, STANDARD_STRUCTURE_TYPES,
 };
 pub use build_text::{ContentTextError, ContentTextProblem};
 // `calc::keystroke` and `calc::validate` are deliberately *not* re-exported
@@ -184,7 +184,8 @@ pub use compare::HeldTo;
 pub use compare::{Difference, DifferenceKind};
 pub use edit::{GraftMap, ObjectPath, ObjectPathError};
 pub use embedded::{
-    embedded_file_data, embedded_file_info, EmbeddedFileData, EmbeddedFileInfo, FileChecksum,
+    embedded_file_data, embedded_file_info, encrypted_payload, EmbeddedFileData, EmbeddedFileInfo,
+    EncryptedPayload, FileChecksum,
 };
 pub use extensions::{extensions, DeveloperExtension};
 pub use fill::{text_appearance, TextLayout};

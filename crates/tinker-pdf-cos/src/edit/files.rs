@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use super::docops::{byte_file_name, pdf_date};
 use super::save::refs_in;
 use super::{without, DocumentEditor};
+use crate::build::{FileRelationship, PayloadEncryption};
 use crate::embedded::{self, EmbeddedFileInfo, FileChecksum};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object, PdfString};
@@ -173,6 +174,33 @@ impl DocumentEditor {
     /// or would be longer than a reader walks, or there is no catalog.
     pub fn attach_file(&mut self, file: &EmbeddedFile) -> Result<ObjRef, AttachError> {
         let _entry = self.enter("attach_file");
+        self.attach(file, None)
+    }
+
+    /// Attaches `file`, an encrypted document, as an encrypted payload of this one
+    /// (ISO 32000-2 7.6.7): as [`DocumentEditor::attach_file`] does, with
+    /// `/AFRelationship /EncryptedPayload` in its file specification and an
+    /// `/EP` that says of its encryption what `encryption` does, and in the
+    /// catalog's `/AF` as well. The facade's `wrapper::wrap` makes a whole wrapper
+    /// with it.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`DocumentEditor::attach_file`].
+    pub fn attach_encrypted_payload(
+        &mut self,
+        file: &EmbeddedFile,
+        encryption: &PayloadEncryption,
+    ) -> Result<ObjRef, AttachError> {
+        let _entry = self.enter("attach_encrypted_payload");
+        self.attach(file, Some(encryption))
+    }
+
+    fn attach(
+        &mut self,
+        file: &EmbeddedFile,
+        encryption: Option<&PayloadEncryption>,
+    ) -> Result<ObjRef, AttachError> {
         let mut entries = self.files_to_change()?;
         let stated = self.file_stream(file, None)?;
         if entries.iter().any(|(key, _)| is_name(key, &file.name)) {
@@ -182,14 +210,39 @@ impl DocumentEditor {
         // transaction puts back the two objects written before it if it does.
         self.transaction(|editor| {
             let stream = editor.put_file(stated, &file.data);
-            let spec = editor.file_specification(&Dict::new(), file, Some(stream));
+            let mut spec = editor.file_specification(&Dict::new(), file, Some(stream));
+            if let Some(encryption) = encryption {
+                let relationship = editor.name_object(FileRelationship::EncryptedPayload.name());
+                spec.insert(editor.intern(b"AFRelationship"), relationship);
+                let payload = encryption.dictionary(|name| editor.intern(name));
+                spec.insert(editor.intern(b"EP"), Object::Dict(payload));
+            }
             let r = editor.allocate();
             editor.put(r, Object::Dict(spec));
             let key = encode_text_string(&file.name, editor.text_version());
             entries.push((key.bytes, Object::Ref(r)));
             editor.file_entries(entries)?;
+            if encryption.is_some() {
+                editor.associate(r);
+            }
             Ok(stream)
         })
+    }
+
+    /// Adds the file specification that is the object `r` to the catalog's `/AF`
+    /// (14.13), after whatever is there.
+    fn associate(&mut self, r: ObjRef) {
+        let key = self.intern(b"AF");
+        let Some(catalog) = self.catalog() else {
+            return;
+        };
+        let listed = Resolve::resolve_key(self, &catalog, key);
+        let mut listed = listed.as_array().unwrap_or_default().to_vec();
+        listed.push(Object::Ref(r));
+        self.update_catalog(|catalog| {
+            catalog.insert(key, Object::Array(listed));
+        });
+        self.let_go(catalog.get_ref(key).into_iter().collect());
     }
 
     /// Embeds a file that is not to be one of the document's own: writes the stream that

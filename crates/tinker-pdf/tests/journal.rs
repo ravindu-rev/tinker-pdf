@@ -31,13 +31,14 @@ use tinker_pdf::thumbnails::{self, ThumbnailOptions};
 use tinker_pdf::toc::TableOfContents;
 use tinker_pdf::typeset::{SetText, TextStyle};
 use tinker_pdf::watermark::{Watermark, WatermarkSource};
+use tinker_pdf::wrapper::{self, NewEncryptedPayload};
 use tinker_pdf::write::ContentPolicy;
 use tinker_pdf::{
     annotate, bates, clean, outline_text, redact, trim, write, Annotation, ArchivalLevel,
     ArchivalPart, ArchivalProfile, DestKind, Dict, Document, DocumentBuilder, DocumentEditor,
-    FieldKind, FieldValue, HostResources, JournalError, Merge, MergeOptions, ObjRef, Object,
-    OutlineEntry, PageBoundary, PdfString, Rect, ResourceName, ResourceProvider, SaveOptions,
-    StampPlacement, Stamps, Target, WriteMode, WriteOptions,
+    Encryption, FieldKind, FieldValue, HostResources, JournalError, Merge, MergeOptions, ObjRef,
+    Object, OutlineEntry, PageBoundary, PdfString, Rect, ResourceName, ResourceProvider,
+    SaveOptions, StampPlacement, Stamps, Target, WriteMode, WriteOptions,
 };
 
 /// A pass over a document that changes something.
@@ -359,6 +360,20 @@ fn passes() -> Vec<Row> {
             let source = report("what is laid over it", 1, false);
             let laid = Overlay::over(PageMap::default()).lay(editor, &source);
             laid.expect("it is laid");
+        }),
+        row("wrapper::wrap", |_, editor| {
+            let sealed = report("what is wrapped", 1, false).editor();
+            let sealed = sealed.save(&WriteOptions {
+                encryption: Some(Encryption {
+                    user_password: "open".into(),
+                    owner_password: "own".into(),
+                    permissions: -1,
+                    entropy: [7; 48],
+                }),
+                ..WriteOptions::default()
+            });
+            let payload = NewEncryptedPayload::new(sealed, "Standard");
+            wrapper::wrap(editor, &payload).expect("a cover");
         }),
         row("merge::Merge", |document, editor| {
             let mut merge = Merge::new(editor, MergeOptions::default());

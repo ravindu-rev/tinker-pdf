@@ -58,18 +58,6 @@ reconstruction — each a typed report before it is a removal.
 | --- | --- | --- | --- | --- | --- |
 | SE-04.2 | build | Crypt filters on write: embedded files only (`/EFF`), named filters, `/Identity`, and `/EncryptMetadata false`. *Note:* How a stream is read whose own `/Crypt` filter names one of `/CF`'s has to be settled here first: 7.4.10 has it decrypted by the named filter's cipher with the key as it is, and the reader takes `/StmF`'s cipher with a key for each object (7.6.2, Algorithm 1). | `crates/tinker-pdf-cos/src/security.rs`, `crates/tinker-pdf/tests/crypt_filters.rs` (new), `docs/features/encryption.md` | Fixtures per configuration reopen with exactly the expected streams in clear. | SE-04.1 |
 
-## SE-05 — Unencrypted wrapper documents
-
-**Unencrypted wrapper documents** (2.0 7.6.7): a cover document carrying an `/EncryptedPayload` collection item, created and opened
-
-**Exit criterion.** a wrapper built and reopened yields its payload byte for byte
-
-**Doc:** — · **Depends on:** ED-21
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| SE-05.1 | build | Unencrypted wrappers (2.0 7.6.7): a cover document with an `/EncryptedPayload` collection item and its `/EP` dictionary created, and on open the payload found and offered, retiring the associated-file refusal. | `crates/tinker-pdf/src/wrapper.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/encrypted_wrapper.rs` (new), `docs/features/document-model.md` | `encrypted_wrapper.rs` (new): a wrapper built and reopened yields its payload byte for byte. | ED-21 |
-
 ## SE-06 — Password robustness and introspection
 
 **Password robustness and introspection**: a password tried in alternative encodings for R2–R4, the user password recovered from the owner password for R2–R4, open by a raw file key, report the computed key, which password matched and the crypt parameters, and copy encryption parameters from another document

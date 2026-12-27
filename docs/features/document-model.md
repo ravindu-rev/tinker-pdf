@@ -370,6 +370,27 @@ out, a folder whose number another has, or that has none, has no file in it, and
 that come round on themselves are read as far as they go, all with
 `WarningKind::PortfolioBroken` (`a_portfolio_that_is_damaged_reads_as_far_as_it_goes`).
 
+**Unencrypted wrappers** (ISO 32000-2 7.6.7). A document that anybody can open may
+carry an encrypted one, as a cover that says what it is and what opens it.
+`Document::encrypted_payload()` finds it: the attached file whose specification says
+`/AFRelationship /EncryptedPayload`, and of several the one that the collection opens
+first. It has the file's names and description, its stream, whose bytes
+`embedded_file_data` reads, and what `/EP` says of its encryption, `/Subtype` and
+`/Version`, as they are written. Those bytes are a document to open as any other, with a
+password or by a host's `SecurityHandler` ([encryption](encryption.md)).
+`wrapper::wrap(&mut editor, &NewEncryptedPayload::new(bytes, subtype))` makes a wrapper
+of the document an editor has: the file attached and in the catalog's `/AF`, with those
+entries, and a collection that opens it first (`/D`) and does not show a list
+(`/View /H`). It is filed as `payload.pdf` unless the caller has another name for it,
+which is not to be made of the document's own (7.7.4): anybody can read it. What the
+cover has attached already stays. It refuses a cover that is encrypted itself, and to
+carry what is no encrypted PDF. The entries are 2.0's, so the document is saved as that.
+A builder writes the same specification for an associated file by
+`NewAssociatedFile::encrypted_by`. What names `/Subtype` and `/Version` are to have is
+not decided here: Table 28 says it, and neither of the sources at hand quotes that
+([pdf20-deltas](../pdf20-deltas.md)), so the caller gives them; H-95 is the row for
+the text.
+
 **XMP.** The catalog's `/Metadata` stream
 (14.3.2) comes back as decoded raw bytes: XMP is RDF/XML, and a caller that
 wants it parsed already has a reader.
@@ -764,7 +785,8 @@ a question about targets rather than about annotations (ruling 6).
 | A page-level output intent below 2.0 or under an archival profile | `PageBuilder::output_intent` → `false` | before 2.0 a page has no such entry; a profile writes the catalog's intent and judges every device colour against that one profile, which a page naming another would bypass | [creation](creation.md) |
 | `/AF` written on an annotation other than a link, an image XObject or a document part, or on an existing document | none — read by `associated_files_of`, written only where the builder makes the holder | the builder writes the catalog, a page, a structure element, the tree root, a link annotation, a form XObject and a marked-content sequence; it makes no other annotation, writes images without one and has no document parts, and the editor has no `/AF` setter | ISO 32000-2 14.13 |
 | An associated file below 2.0 without ISO 19005-3, or under another archival part | `associate_file` → `false`; under a profile `ArchivalRefusal::AssociatedFile`; a `Tag`'s file is dropped and its element written | `/AF` is a 2.0 key that part 3 carried on 1.7 first; parts 1, 2 and 4 forbid embedded files or require the file itself to conform, which nothing here can check | [creation](creation.md) |
-| An associated file whose MIME type is not one `/` between two runs of letters, digits, `_`, `-`, `+` and `.`, or whose relationship is `EncryptedPayload` | `NewAssociatedFile::is_writable` → `false` | veraPDF's PDF/A rule 6.8-1 tests that shape, which also keeps out the `;`, `=` and `#` the errata's Table 44 forbids; an encrypted payload needs an `/EP` dictionary this writer does not write | ISO 32000-2 7.11.4 |
+| An associated file whose MIME type is not one `/` between two runs of letters, digits, `_`, `-`, `+` and `.`, or whose relationship is `EncryptedPayload` without a `PayloadEncryption`, or another with one | `NewAssociatedFile::is_writable` → `false` | veraPDF's PDF/A rule 6.8-1 tests that shape, which also keeps out the `;`, `=` and `#` the errata's Table 44 forbids; an encrypted payload needs an `/EP` dictionary, and no other file has one | ISO 32000-2 7.11.4 |
+| A cover that is encrypted, or a payload that is no PDF or opens to anybody | `WrapError::CoverEncrypted`, `WrapError::NotEncrypted` | a wrapper is an unencrypted document round an encrypted one | ISO 32000-2 7.6.7 |
 | A `/Count` that disagrees with the walk | `WarningKind::PageCountMismatch` | the count is a claim; the walk is the fact | [ruling 10](../rulings.md) |
 | What a page's content holds past `limits::MAX_PAGE_CONTENT` (512 MiB), from the first of its streams on that there is no room for | `WarningKind::ContentTruncated`; the page is drawn, read and measured without it. Nothing is written after it, where it would not be seen: `append_content` and a stamp over the page answer that they did nothing, and a flattening leaves the annotations there (`WhyKept::Unread`). A redaction writes the page without it | an array of a few kilobytes may name one stream any number of times | [ruling 1](../rulings.md); 7.7.3.3 |
 | An outline `/First`/`/Next` loop, or one past the caps | `WarningKind::OutlineCycle`, `OutlineTruncated` | a looping sibling chain never ends on its own | [ruling 1](../rulings.md) |
@@ -838,6 +860,11 @@ a question about targets rather than about annotations (ruling 6).
 - `crates/tinker-pdf/tests/attachments.rs` — each way a specification names its
   stream and its file, a checksum and a size that are and are not the file's, with
   the warnings they raise, and the files of `testdata/annotations.pdf`.
+- `crates/tinker-pdf/tests/encrypted_wrapper.rs` — a cover that carries a document of
+  a vendor's handler, and one of the standard's, gives it back byte for byte in every
+  layout of a save and opens for whoever has its key; what a cover has of its own stays
+  beside it, what cannot be wrapped is refused, and a payload is found by what its file
+  says in documents that no writer here laid out.
 - `crates/tinker-pdf/tests/threads.rs` — articles over several pages, two of them on
   one, are read back as they were written and hold to 12.4.3 object by object: each bead
   leads to the next and the one before, round and round, and each page has its own.

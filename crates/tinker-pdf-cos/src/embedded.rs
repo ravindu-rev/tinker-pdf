@@ -3,6 +3,7 @@
 //!
 //! Feature documentation: `docs/features/document-model.md`.
 
+use crate::build::FileRelationship;
 use crate::doc::CosError;
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object};
@@ -42,6 +43,73 @@ pub fn embedded_stream<R: Resolve + ?Sized>(doc: &R, specification: &Dict) -> Op
         named()
             .find_map(|value| doc.stream_named(value))
             .or_else(|| named().find_map(Object::as_objref))
+    })
+}
+
+/// The encrypted document that an unencrypted one carries
+/// ([`encrypted_payload`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct EncryptedPayload {
+    /// The name it is filed under in `/Names /EmbeddedFiles`.
+    pub name: String,
+    /// `/UF`, or `/F` where there is none (7.11.3): the name to offer when it is
+    /// saved out.
+    pub filename: String,
+    /// `/Desc`.
+    pub description: Option<String>,
+    /// The document's own bytes, an embedded file stream
+    /// ([`embedded_file_data`]); `None` for one that is not in the file.
+    pub stream: Option<ObjRef>,
+    /// `/EP /Subtype`, as it is written.
+    pub subtype: Option<String>,
+    /// `/EP /Version`, as it is written.
+    pub version: Option<String>,
+    /// Whether it is the file that the document's collection opens first (`/D`),
+    /// as a wrapper has it be.
+    pub is_initial: bool,
+}
+
+/// The encrypted document that `doc` is a wrapper of (ISO 32000-2 7.6.7): the
+/// attached file whose specification says that it is one, by an
+/// `/AFRelationship` of `/EncryptedPayload`. Of several, the one that the
+/// document's collection opens first, or else the first there is.
+#[must_use]
+pub fn encrypted_payload<R: Resolve + ?Sized>(doc: &R) -> Option<EncryptedPayload> {
+    let name_at = |dict: &Dict, key: &[u8]| -> Option<Vec<u8>> {
+        let name = doc.resolve_key(dict, doc.intern(key)).as_name()?;
+        Some(doc.name_bytes(name)?.to_vec())
+    };
+    let payloads: Vec<_> = crate::outline::attachments_specified(doc)
+        .into_iter()
+        .filter(|(_, spec)| {
+            let relationship = spec
+                .as_dict()
+                .and_then(|dict| name_at(dict, b"AFRelationship"));
+            relationship.as_deref() == Some(FileRelationship::EncryptedPayload.name())
+        })
+        .collect();
+    let initial = match payloads.is_empty() {
+        true => None,
+        false => crate::collection::portfolio(doc).and_then(|portfolio| portfolio.initial),
+    };
+    let opened = payloads
+        .iter()
+        .position(|(file, _)| Some(&file.name) == initial.as_ref());
+    let (file, spec) = payloads.into_iter().nth(opened.unwrap_or(0))?;
+    let ep = doc.resolve_key(spec.as_dict()?, doc.intern(b"EP"));
+    let said = |key: &[u8]| {
+        let name = name_at(ep.as_dict()?, key)?;
+        Some(String::from_utf8_lossy(&name).into_owned())
+    };
+    Some(EncryptedPayload {
+        name: file.name,
+        filename: file.filename,
+        description: file.description,
+        stream: file.stream,
+        subtype: said(b"Subtype"),
+        version: said(b"Version"),
+        is_initial: opened.is_some(),
     })
 }
 
