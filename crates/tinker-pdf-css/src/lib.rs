@@ -337,6 +337,20 @@ impl ImportResolver for NoImports {
 /// which is threaded through a whole book rather than through one sheet.
 /// Reading a per-item cap as the total is the mistake `MAX_SCRIPT_TOTAL`,
 /// `MAX_TILE_WORK` and `tinker_pdf_xml::Limits::max_tokens` each exist to name.
+///
+/// ```
+/// use tinker_pdf_css::media::MediaContext;
+/// use tinker_pdf_css::{parse, Budget, Limits, NoImports, Refusal};
+///
+/// // A book that may have one rule, over all of its sheets together.
+/// let limits = Limits { max_rules: 1, ..Limits::DEFAULT };
+/// let (mut budget, screen) = (Budget::new(&limits), MediaContext::screen(600.0, 800.0));
+/// let mut rules = |sheet: &[u8]| {
+///     parse(sheet, None, &NoImports, &screen, &limits, &mut budget).map(|sheet| sheet.rules.len())
+/// };
+/// assert_eq!(rules(b"p { color: red }"), Ok(1));
+/// assert_eq!(rules(b"b { color: blue }"), Err(Refusal::TooManyRules { rules: 2 }));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// One stylesheet's source. See [`limits::MAX_CSS_BYTES`].
