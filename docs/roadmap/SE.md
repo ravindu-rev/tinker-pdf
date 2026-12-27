@@ -56,7 +56,7 @@ reconstruction — each a typed report before it is a removal.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| SE-04.2 | build | Crypt filters on write: embedded files only (`/EFF`), named filters, `/Identity`, and `/EncryptMetadata false`. | `crates/tinker-pdf-cos/src/security.rs`, `crates/tinker-pdf/tests/crypt_filters.rs` (new), `docs/features/encryption.md` | Fixtures per configuration reopen with exactly the expected streams in clear. | SE-04.1 |
+| SE-04.2 | build | Crypt filters on write: embedded files only (`/EFF`), named filters, `/Identity`, and `/EncryptMetadata false`. *Note:* How a stream is read whose own `/Crypt` filter names one of `/CF`'s has to be settled here first: 7.4.10 has it decrypted by the named filter's cipher with the key as it is, and the reader takes `/StmF`'s cipher with a key for each object (7.6.2, Algorithm 1). | `crates/tinker-pdf-cos/src/security.rs`, `crates/tinker-pdf/tests/crypt_filters.rs` (new), `docs/features/encryption.md` | Fixtures per configuration reopen with exactly the expected streams in clear. | SE-04.1 |
 
 ## SE-05 — Unencrypted wrapper documents
 
