@@ -33,6 +33,7 @@ use crate::pdfua::{self, UaPart};
 use crate::placing::{about, turn};
 use crate::stamps::{alike, as_shown, is_marked, part_pages, profile_of, turned, InPlace};
 use crate::standalone::DataUrls;
+use crate::typography::Typography;
 
 /// The shortest side of a box, in points: what is laid out is at least as wide
 /// and as high.
@@ -312,6 +313,7 @@ impl<'a, R: Resources> Reading<'a, R> {
                 page: (width / scale, height / scale),
                 font_size: self.how.font_size,
             },
+            typography: Typography::default(),
             margin: 0.0,
             paginated: false,
         }

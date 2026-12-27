@@ -48,6 +48,7 @@ use crate::epub::{
 };
 use crate::html_tree::HtmlTree;
 use crate::standalone::DataUrls;
+use crate::typography::Typography;
 
 /// The page a document made by [`FromHtml::from_html`] is laid into.
 ///
@@ -64,6 +65,8 @@ pub struct PageBox {
     pub margin: f64,
     /// The size `1rem` and an unstyled paragraph resolve to, in points.
     pub font_size: f64,
+    /// How finely the text on it is set.
+    pub typography: Typography,
 }
 
 impl Default for PageBox {
@@ -85,6 +88,7 @@ impl PageBox {
             size: (width, height),
             margin: PAGE_MARGIN,
             font_size: DEFAULT_FONT_SIZE,
+            typography: Typography::default(),
         }
     }
 
@@ -99,6 +103,13 @@ impl PageBox {
     #[must_use]
     pub fn with_font_size(mut self, font_size: f64) -> PageBox {
         self.font_size = font_size;
+        self
+    }
+
+    /// The same page with its text set so finely ([`PageBox::typography`]).
+    #[must_use]
+    pub fn with_typography(mut self, typography: Typography) -> PageBox {
+        self.typography = typography;
         self
     }
 }
@@ -375,6 +386,7 @@ pub(crate) fn sheet_of(
     let sheet = epub::Sheet {
         author: stylesheet,
         layout,
+        typography: page.typography,
         margin,
         paginated: true,
     };

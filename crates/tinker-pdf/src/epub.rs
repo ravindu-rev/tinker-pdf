@@ -133,6 +133,7 @@ use crate::cbz::{
     MAX_SYNTHESISED_PDF, PAGE_OVERHEAD, PLACEHOLDER_GREY,
 };
 use crate::host_resources::HostResources;
+use crate::typography::{LineBreaking, Typography};
 use ocf::resolve_reference;
 use package::{FallbackDefect, Package, RenditionLayout};
 use paint::{draw_page_tagged, page_target, run_rect, BookMetrics, Fonts, Frame};
@@ -677,6 +678,17 @@ pub fn route_with<'a>(
     layout: &BookLayout,
     host: Option<HostResources>,
 ) -> Routing<'a> {
+    route_set(archive, limits, layout, Typography::default(), host)
+}
+
+/// [`route_with`], the text of what flows set so finely.
+pub(crate) fn route_set<'a>(
+    archive: Archive<'a>,
+    limits: &Limits,
+    layout: &BookLayout,
+    typography: Typography,
+    host: Option<HostResources>,
+) -> Routing<'a> {
     if !ocf::is_container(&archive) {
         return Routing::NotEpub(archive);
     }
@@ -684,7 +696,7 @@ pub fn route_with<'a>(
     if let Some(host) = host {
         book = book.with_host(host);
     }
-    match read(&mut book, limits, layout) {
+    match read(&mut book, limits, layout, typography) {
         Ok((pdf, report)) => Routing::Document(pdf, report),
         Err(why) => Routing::Refused(why),
     }
@@ -703,6 +715,7 @@ fn read(
     book: &mut ocf::Ocf<'_>,
     limits: &Limits,
     layout: &BookLayout,
+    typography: Typography,
 ) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
     // The rootfile is resolved as well as parsed: a container naming a package
     // document the book does not hold is a different sentence from one whose
@@ -721,7 +734,7 @@ fn read(
         Ok(bytes) => package::parse(bytes, &path, limits)?,
         Err(_) => return Err(ArchiveRefusal::UnreadablePackageDocument),
     };
-    synthesise(book, &package, limits, layout)
+    synthesise_set(book, &package, limits, layout, typography)
 }
 
 /// One spine item, read as far as it went.
@@ -909,6 +922,17 @@ pub fn synthesise(
     limits: &Limits,
     layout: &BookLayout,
 ) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
+    synthesise_set(book, package, limits, layout, Typography::default())
+}
+
+/// [`synthesise`], the text of what flows set so finely.
+fn synthesise_set(
+    book: &mut ocf::Ocf<'_>,
+    package: &Package,
+    limits: &Limits,
+    layout: &BookLayout,
+    typography: Typography,
+) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
     // Charged before anything is built, on what the pages have undertaken to
     // contribute — `tinker-pdf-zip`'s `Budget` posture, where a permit is what
     // has been promised rather than what happened to arrive.
@@ -939,7 +963,10 @@ pub fn synthesise(
     let book_layout = package.rendition_layout();
     let (content_width, content_height) = frame.content_px();
     let media = MediaContext::screen(content_width, content_height);
-    let options = LayoutOptions::new(content_width, content_height);
+    let options = LayoutOptions {
+        line_breaking: typography.line_breaking,
+        ..LayoutOptions::new(content_width, content_height)
+    };
     let mut css_budget = CssBudget::new(&limits.css);
     let mut layout_budget = LayoutBudget::new(&limits.layout);
     let ua = ua_sheet(&media, &limits.css, &mut css_budget);
@@ -1535,6 +1562,8 @@ pub(crate) struct Sheet<'a> {
     pub author: &'a str,
     /// The page, and the size an unstyled paragraph is set at.
     pub layout: BookLayout,
+    /// How finely its text is set.
+    pub typography: Typography,
     /// The margin inside the page for a reflowable document, and ignored for an
     /// SVG, which is its own page.
     pub margin: f64,
@@ -1600,6 +1629,7 @@ impl Setting {
             frame,
             options: LayoutOptions {
                 framed: !sheet.paginated,
+                line_breaking: sheet.typography.line_breaking,
                 ..LayoutOptions::new(width, height)
             },
             media,
@@ -2137,6 +2167,11 @@ fn lay_chapters(
                 width: chapter_width,
                 height: chapter_height,
                 paginate: false,
+                // One that states its own layout is as its publisher set it.
+                line_breaking: match chapter.fixed {
+                    true => LineBreaking::default(),
+                    false => options.line_breaking,
+                },
                 ..*options
             }
         };

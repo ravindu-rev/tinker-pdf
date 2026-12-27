@@ -43,6 +43,7 @@ use crate::epub::read::{NoResources, Reading, PX_TO_PT};
 use crate::epub::xhtml::{self, Child, Dom, MarkupDefect};
 use crate::epub::{self, BookLayout, Limits, Sheet};
 use crate::layout_api::Align;
+use crate::typography::Typography;
 use crate::Color;
 use declared::{Declared, Stretched};
 
@@ -262,6 +263,7 @@ impl RichTextTree {
         let sheet = Sheet {
             author: STYLESHEET,
             layout: BookLayout::default(),
+            typography: Typography::default(),
             margin: 0.0,
             paginated: false,
         };

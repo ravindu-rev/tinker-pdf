@@ -179,7 +179,15 @@ held to every case of Unicode's own `GraphemeBreakTest.txt` by
 `tinker-pdf-unicode/tests/grapheme_conformance.rs`;
 `no_break_parts_a_typographic_character_unit`). Both algorithms are
 `tinker-pdf-unicode`'s, a leaf below the layout that `tinker-pdf-cos` wraps a
-free text annotation by too. Advances come from the face
+free text annotation by too. **A line has as much as it has room for, unless
+`OpenOptions::typography` or `PageBox::typography` asks for
+`LineBreaking::Optimal`**: then a paragraph is broken into all of its lines at
+once, those with the least demerits in all — how loose each is, and whether it
+ends in a hyphen that the break puts there — so a line gives up a word where the
+next is the better for it (`line_breaking.rs`'s
+`no_way_to_break_a_paragraph_is_better`, which tries every way;
+`docs/design/epub-layout.md` has the measure and its bounds). A pre-paginated
+page is as its publisher set it. Advances come from the face
 (embedded, host-provided, or the standard-14 metrics for an unembedded
 family), one per character. Which face a character is drawn in is
 `css-fonts-4` §5's per-character walk of its run's `font-family` list — the
@@ -1478,8 +1486,9 @@ let outline = doc.outline();                // from the nav document or NCX
 let pdf = doc.editor().save(&Default::default());
 ```
 
-`OpenOptions { page, font_size, fonts, resources }` (`#[non_exhaustive]`;
-`at_page`, `with_fonts`, `with_resources`), `Document::open_with`,
+`OpenOptions { page, font_size, fonts, resources, typography }`
+(`#[non_exhaustive]`; `at_page`, `with_fonts`, `with_resources`,
+`with_typography`), `Typography { line_breaking }`, `Document::open_with`,
 `Document::archive() -> Option<&ArchiveReport>`. `tinker_pdf::epub` exposes
 `DEFAULT_PAGE`, `DEFAULT_FONT_SIZE`, `PAGE_MARGIN`, `MAX_PAGE_SIDE`, `Limits`,
 `BookLayout`, `BookCost`, `BookOptionDefect`, `SpineDefect` and the `ocf`,

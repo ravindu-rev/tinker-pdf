@@ -37,7 +37,8 @@ from XHTML and the cascade, and paints the fragments into a PDF — and
   that is one page however tall it comes to — EPUB RS 3.3 §8.1's one page per
   spine itemref.
 - **Line breaking by UAX #14** over vendored Unicode 17.0.0, checked against
-  every case of Unicode's own `LineBreakTest.txt`, and **never inside a
+  every case of Unicode's own `LineBreakTest.txt`, line by line or, by
+  `Options::line_breaking`, for a paragraph at once, and **never inside a
   typographic character unit** (`css-text-3` §5.5): UAX #29's extended
   grapheme clusters, a mark never starting one, checked against every case of
   `GraphemeBreakTest.txt`, hold every opportunity — UAX #14's under each
@@ -223,6 +224,40 @@ the rest as a whole, since it is one box, and the room that it leaves in the box
 that a page may cut anywhere: there is nothing in it. A page ends before the first line of
 what is past a box only where it could if the box had room for that line; where it could
 not, the box goes on to the next page with it.
+
+### The lines of a paragraph may be chosen together
+
+A line that is filled with all it has room for leaves the next one what is left, so the loose
+line of a paragraph comes of a full one before it. With `Options::line_breaking` at `Optimal`
+(the facade's `Typography::line_breaking`) the lines of a paragraph are the best together, by
+the method of D. E. Knuth and M. F. Plass (*Breaking Paragraphs into Lines*, Software: Practice
+and Experience 11, 1981): of all the ways to break it at the places where it may be broken —
+UAX #14's opportunities and the points of its words, just as a line is filled up to — the one
+whose **demerits** are the least in all. For each place the least of what comes to it is kept,
+from the first of them to the last (`flow::optimal`).
+
+| Of a line | Is | Because |
+| --- | --- | --- |
+| Slack | what it is short of its measure | no line is wider than that: a space is never made narrower than its font has it, so a word that has no room is on the next line whichever way the lines are found |
+| Stretch | half the width of each of its spaces where it is justified; an em where it is ragged, and two where it is centred | a gap that is half as wide again is still one between two words; a ragged edge is even to the eye within about an em, and a centred line has two |
+| Badness | a hundred times the cube of the slack over the stretch, and 10,000 at the most | by the cube one line that is far too loose is worse than several that are a little loose, which is what makes them share it |
+| Penalty | 50 where it ends in a hyphen that the break puts there | a broken word is worth a line that uses four fifths of its stretch |
+| Demerits | the square of one more than the two together | the one has fewer lines win among those that are as even |
+| Demerits after a line that ends in such a hyphen, where it does too | 3,000 more | two broken words above each other are a flaw that neither is alone |
+| Demerits of the last line | 1 | it ends where the text does, and nothing stretches it |
+
+A break that is forced ends one paragraph for this and begins another, and so does a piece that
+no line has room for, which is a line by itself. Lines beside a float have their own measures:
+a place is then looked at once for each height down the page that a line may begin at there. A
+line that is higher than the strut, and so has another measure than it was taken to have, has
+the lines from it on chosen again. How wide a box is that nothing says the width of is found
+without any of this, so what it holds is as wide as it was.
+
+**The work is as much as there is text.** From a place no more lines are looked at than its
+measure has room for, and each 16 are charged to the layout's budget as one break is. Three
+bounds hold that for any text: a line is looked at to 256 places, a place at 32 heights, and
+the lines of a paragraph are chosen eight times. Past any of them the paragraph is broken line
+by line, from the line that was to be found to its end or to the next break that is forced.
 
 ### `Options::paginate`, and why it is a local rather than a branch
 

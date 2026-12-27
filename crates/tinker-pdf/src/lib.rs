@@ -167,6 +167,7 @@ pub mod toc;
 pub mod transitions;
 pub mod trim;
 pub mod typeset;
+mod typography;
 mod vector;
 pub mod verdict;
 pub mod watermark;
@@ -1091,6 +1092,9 @@ pub use tinker_pdf_render::Hinting;
 /// ([`RenderWarning::ProofUnavailable`]).
 pub use tinker_pdf_render::ProofUnavailable;
 pub use tinker_pdf_render::{CancelToken, PixelRegion, PlateUse, RenderWarning, MAX_PLATE_BYTES};
+/// How finely the text of a reflowable document is set, and how its paragraphs are broken
+/// into lines ([`OpenOptions::typography`], [`PageBox::typography`]).
+pub use typography::{LineBreaking, Typography};
 /// Vector graphics as data — a page's fills, strokes and clips, each with its
 /// paint, line state and context, clustered into drawings — behind
 /// [`Page::vector_data`] and [`DisplayList::vector_data`]
@@ -2952,6 +2956,9 @@ pub struct OpenOptions {
     /// not asked for. An address that is neither a path nor such a URL is read
     /// as `None` and named, by [`epub::BookOptionDefect::Address`].
     pub address: Option<String>,
+    /// How finely the text of a reflowable document is set ([`Typography`]). A page of a
+    /// book that states its own layout, a pre-paginated one, is as its publisher set it.
+    pub typography: Typography,
     /// Whether a PDF is refused where anything in it would have to be repaired to
     /// be read ([`OpenError::NeedsRepair`]). Off by default: a damaged file opens
     /// wherever anything can be recovered.
@@ -2997,6 +3004,7 @@ impl Default for OpenOptions {
             cache_limits: None,
             resources: None,
             address: None,
+            typography: Typography::default(),
             refuse_repair: false,
             handlers: Vec::new(),
             security_handler: None,
@@ -3049,6 +3057,14 @@ impl OpenOptions {
     #[must_use]
     pub fn with_address(mut self, address: impl Into<String>) -> OpenOptions {
         self.address = Some(address.into());
+        self
+    }
+
+    /// The same options with the text of a reflowable document set so finely
+    /// ([`OpenOptions::typography`]).
+    #[must_use]
+    pub fn with_typography(mut self, typography: Typography) -> OpenOptions {
+        self.typography = typography;
         self
     }
 
@@ -3141,6 +3157,7 @@ impl core::fmt::Debug for OpenOptions {
             .field("cache_limits", &self.cache_limits)
             .field("resources", &self.resources.is_some())
             .field("address", &self.address)
+            .field("typography", &self.typography)
             .field("refuse_repair", &self.refuse_repair)
             .field("handlers", &self.handlers.len())
             .field("security_handler", &self.security_handler.is_some())
@@ -3244,7 +3261,8 @@ fn open_container(
     let (layout, mut unusable) = epub::BookLayout::sanitised(options.page, options.font_size);
     let (host, unplaced) = options.host();
     unusable.extend(unplaced);
-    let archive = match epub::route_with(archive, &epub::Limits::DEFAULT, &layout, host) {
+    let (limits, typography) = (epub::Limits::DEFAULT, options.typography);
+    let archive = match epub::route_set(archive, &limits, &layout, typography, host) {
         epub::Routing::Document(pdf, mut report) => {
             for defect in unusable {
                 report.warn(ArchiveWarning::UnusableOption(defect));
@@ -3274,7 +3292,7 @@ fn open_container(
             if standalone::sniff(&inner) == Some(Standalone::Fb2) {
                 let (host, _) = options.host();
                 let (pdf, mut report) =
-                    standalone::synthesise(Standalone::Fb2, &inner, &layout, host)?;
+                    standalone::synthesise(Standalone::Fb2, &inner, &layout, typography, host)?;
                 for warning in archive.warnings() {
                     report.warn(ArchiveWarning::Zip(*warning));
                 }
@@ -3495,8 +3513,8 @@ impl Document {
         let (layout, mut unusable) = epub::BookLayout::sanitised(options.page, options.font_size);
         let (host, unplaced) = options.host();
         unusable.extend(unplaced);
-        let (pdf, mut report) = standalone::synthesise(kind, bytes, &layout, host)
-            .map_err(OpenError::UnsupportedArchive)?;
+        let made = standalone::synthesise(kind, bytes, &layout, options.typography, host);
+        let (pdf, mut report) = made.map_err(OpenError::UnsupportedArchive)?;
         // A bare image's page is its own pixels and never the caller's
         // box, so a bad box is only news for a document laid out into one.
         if report.layout().is_some() {
@@ -3617,8 +3635,8 @@ impl Document {
         let (layout, mut unusable) = epub::BookLayout::sanitised(options.page, options.font_size);
         let (host, unplaced) = options.host();
         unusable.extend(unplaced);
-        let (pdf, mut report) =
-            standalone::markdown(&bytes, &layout, host).map_err(OpenError::UnsupportedArchive)?;
+        let (pdf, mut report) = standalone::markdown(&bytes, &layout, options.typography, host)
+            .map_err(OpenError::UnsupportedArchive)?;
         for defect in unusable {
             report.warn(ArchiveWarning::UnusableOption(defect));
         }
@@ -3691,7 +3709,11 @@ impl Document {
     fn open_named(
         bytes: Arc<[u8]>,
         options: &OpenOptions,
-        translate: fn(&[u8], &epub::BookLayout) -> Result<standalone::Made, ArchiveRefusal>,
+        translate: fn(
+            &[u8],
+            &epub::BookLayout,
+            Typography,
+        ) -> Result<standalone::Made, ArchiveRefusal>,
     ) -> Result<Document, OpenError> {
         let unwrapped = Unwrapping::new().innermost(bytes);
         let (bytes, gzip_layers) = unwrapped.map_err(OpenError::Gzip)?;
@@ -3699,7 +3721,7 @@ impl Document {
             return Err(OpenError::Empty);
         }
         let (layout, unusable) = epub::BookLayout::sanitised(options.page, options.font_size);
-        let translated = translate(&bytes, &layout);
+        let translated = translate(&bytes, &layout, options.typography);
         let (pdf, mut report) = translated.map_err(OpenError::UnsupportedArchive)?;
         for defect in unusable {
             report.warn(ArchiveWarning::UnusableOption(defect));

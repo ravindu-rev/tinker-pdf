@@ -22,8 +22,9 @@ document its tree is and the report says `MarkupDefect::NotXml`
 (`tag_soup_makes_the_document_its_tree_is`) — applies `stylesheet` as an author
 sheet **ahead of** every sheet the markup links (so the markup's own `<style>`
 wins a tie, as after a `<link>` at the top of `<head>`), lays it out into
-pages of the `PageBox` — a size, a margin inside it (default half an inch)
-and a base font size — and hands back a builder holding the pages, every face
+pages of the `PageBox` — a size, a margin inside it (default half an inch),
+a base font size and how finely the text is set (`Typography`,
+[epub](epub.md)) — and hands back a builder holding the pages, every face
 the layout used registered and the `<title>` as `/Title`, so a caller can add
 information or pages and `finish` as usual. It is the EPUB path with the book
 taken away: `epub::lay_out_one`, the same cascade, layout and painter, which
@@ -946,7 +947,8 @@ and so are `FontInstance` and `FontCoordinate`, the font crate's `Instance`
 and `UserCoordinate` under the names a document's caller reads them by.
 The HTML half is `FromHtml` (`from_html`, `from_html_with`, `from_markdown`,
 `from_markdown_with`), `PageBox`
-(`new`, `with_margin`, `with_font_size`; `#[non_exhaustive]`), `HtmlReport`
+(`new`, `with_margin`, `with_font_size`, `with_typography`;
+`#[non_exhaustive]`), `Typography`, `LineBreaking`, `HtmlReport`
 (`warnings`, `pages`, `layout`, `margin`, `cost`) and `HtmlError`, all on the
 facade:
 

@@ -107,6 +107,7 @@ use crate::cbz::{image_format, ArchiveRefusal, ArchiveReport, ArchiveWarning, Im
 use crate::epub::read::{Resources, Unavailable};
 use crate::epub::{self, BookLayout, Loose};
 use crate::host_resources::HostResources;
+use crate::typography::Typography;
 
 /// The PDF that a document was made into, and the report of what that took.
 pub(crate) type Made = (Vec<u8>, ArchiveReport);
@@ -526,6 +527,7 @@ pub(crate) fn synthesise(
     kind: Standalone,
     bytes: &[u8],
     layout: &BookLayout,
+    typography: Typography,
     host: Option<HostResources>,
 ) -> Result<Made, ArchiveRefusal> {
     let limits = epub::Limits::DEFAULT;
@@ -539,9 +541,9 @@ pub(crate) fn synthesise(
             Vec::new(),
             None,
             host,
-            Page::plain(layout),
+            Page::plain(layout, typography),
         ),
-        Standalone::Fb2 => fb2(bytes, layout, host),
+        Standalone::Fb2 => fb2(bytes, layout, typography, host),
         Standalone::Html => laid_out(
             vec![(
                 String::new(),
@@ -550,7 +552,7 @@ pub(crate) fn synthesise(
             Vec::new(),
             None,
             host,
-            Page::plain(layout),
+            Page::plain(layout, typography),
         ),
     }
 }
@@ -564,6 +566,7 @@ pub(crate) fn synthesise(
 pub(crate) fn markdown(
     bytes: &[u8],
     layout: &BookLayout,
+    typography: Typography,
     host: Option<HostResources>,
 ) -> Result<Made, ArchiveRefusal> {
     let limits = epub::Limits::DEFAULT;
@@ -577,7 +580,7 @@ pub(crate) fn markdown(
         before,
         None,
         host,
-        Page::plain(layout),
+        Page::plain(layout, typography),
     )
 }
 
@@ -588,7 +591,11 @@ pub(crate) fn markdown(
 /// # Errors
 /// [`synthesise`]'s, and [`ArchiveRefusal::TooLarge`] for a text past
 /// [`crate::MAX_TEXT_CHARACTERS`] or of more pages than one layout has.
-pub(crate) fn text(bytes: &[u8], layout: &BookLayout) -> Result<Made, ArchiveRefusal> {
+pub(crate) fn text(
+    bytes: &[u8],
+    layout: &BookLayout,
+    typography: Typography,
+) -> Result<Made, ArchiveRefusal> {
     let set = crate::plain_text::set(bytes, layout)?;
     laid_out(
         vec![(String::new(), Loose::Markup(set.tree))],
@@ -601,7 +608,7 @@ pub(crate) fn text(bytes: &[u8], layout: &BookLayout) -> Result<Made, ArchiveRef
             // Nothing in a text is wrong that it could be a page about: a layout ends
             // where there is too much of one.
             refuses: true,
-            ..Page::plain(layout)
+            ..Page::plain(layout, typography)
         },
     )
 }
@@ -611,7 +618,11 @@ pub(crate) fn text(bytes: &[u8], layout: &BookLayout) -> Result<Made, ArchiveRef
 ///
 /// # Errors
 /// [`synthesise`]'s, and those of [`crate::mail::made`].
-pub(crate) fn mail(bytes: &[u8], layout: &BookLayout) -> Result<Made, ArchiveRefusal> {
+pub(crate) fn mail(
+    bytes: &[u8],
+    layout: &BookLayout,
+    typography: Typography,
+) -> Result<Made, ArchiveRefusal> {
     let made = crate::mail::made(bytes, layout)?;
     let chapters = made.chapters.into_iter();
     laid_out(
@@ -627,7 +638,7 @@ pub(crate) fn mail(bytes: &[u8], layout: &BookLayout) -> Result<Made, ArchiveRef
             author: made.author.as_deref(),
             limits: made.limits,
             files: made.files,
-            ..Page::plain(layout)
+            ..Page::plain(layout, typography)
         },
     )
 }
@@ -651,6 +662,7 @@ fn translated(
 fn fb2(
     bytes: &[u8],
     layout: &BookLayout,
+    typography: Typography,
     host: Option<HostResources>,
 ) -> Result<Made, ArchiveRefusal> {
     let limits = epub::Limits::DEFAULT;
@@ -681,7 +693,7 @@ fn fb2(
             before,
             None,
             host,
-            Page::plain(layout),
+            Page::plain(layout, typography),
         );
     };
     before.extend(self::translated(translated.defects.iter().copied()));
@@ -695,7 +707,7 @@ fn fb2(
             sheet: crate::fb2::STYLESHEET,
             author: translated.author.as_deref(),
             limits,
-            ..Page::plain(layout)
+            ..Page::plain(layout, typography)
         },
     )
 }
@@ -719,6 +731,8 @@ pub(crate) fn lossy_utf8(bytes: &[u8]) -> (String, usize) {
 struct Page<'a> {
     /// The page box and base font size.
     layout: &'a BookLayout,
+    /// How finely the text is set.
+    typography: Typography,
     /// A reading system's sheet for the format, ahead of the document's own.
     sheet: &'a str,
     /// `/Title`, where the format names one outside its markup.
@@ -735,9 +749,10 @@ struct Page<'a> {
 }
 
 impl<'a> Page<'a> {
-    fn plain(layout: &'a BookLayout) -> Page<'a> {
+    fn plain(layout: &'a BookLayout, typography: Typography) -> Page<'a> {
         Page {
             layout,
+            typography,
             sheet: "",
             title: None,
             author: None,
@@ -787,6 +802,7 @@ fn laid_out(
 ) -> Result<Made, ArchiveRefusal> {
     let Page {
         layout,
+        typography,
         sheet,
         title,
         author,
@@ -816,6 +832,7 @@ fn laid_out(
         &epub::Sheet {
             author: sheet,
             layout: *layout,
+            typography,
             margin: epub::PAGE_MARGIN,
             paginated: true,
         },

@@ -63,6 +63,7 @@
 mod beyond;
 mod borders;
 mod columns;
+pub(crate) mod optimal;
 mod parts;
 mod placing;
 
@@ -100,7 +101,7 @@ use crate::uax14;
 use crate::unicode;
 use crate::{
     BoxFragment, BoxNode, Budget, Content, Decoration, Embedding, EmbeddingKind, Intrinsic,
-    Justified, Limits, Options, Refusal, TextRun, Warning,
+    Justified, Limits, LineBreaking, Options, Refusal, TextRun, Warning,
 };
 pub(crate) use beyond::{Beyond, Name};
 use borders::Lines;
@@ -1154,6 +1155,8 @@ struct Builder<'a, M: Metrics> {
     sequence: usize,
     /// The last number that a [`Ground`] has.
     grounds: usize,
+    /// [`Options::line_breaking`].
+    breaking: LineBreaking,
     /// The last bidi paragraph number handed out ([`TextRun::paragraph`]):
     /// one per inline formatting context's text up to a paragraph separator
     /// (a forced break of `Bidi_Class` `B`, [`separates_paragraphs`]), counted
@@ -1974,6 +1977,7 @@ pub(crate) fn build<M: Metrics>(
         holder: None,
         sequence: 0,
         grounds: 0,
+        breaking: options.line_breaking,
         paragraphs: 0,
         inside_marker: None,
         embeddings: EmbeddingStack::default(),
@@ -7105,6 +7109,9 @@ impl<M: Metrics> Builder<'_, M> {
         // Where there is something to stand after.
         let first = content.find(|c: char| !c.is_whitespace());
         let mut apart = apart.iter().peekable();
+        // What a trial asks is how wide the text is, and not how it is broken.
+        let is_optimal = self.breaking == LineBreaking::Optimal && self.measured.is_none();
+        let mut plan = optimal::Plan::default();
         while start < content.len() {
             if paragraph_starts {
                 paragraph = self.paragraph_direction(container, &content, &spans, pieces, start);
@@ -7142,14 +7149,29 @@ impl<M: Metrics> Builder<'_, M> {
                 &opportunities[cursor..],
                 start,
             )?;
-            let (end, hard) = self.fit(
-                &content,
-                &spans,
-                pieces,
-                (&opportunities[cursor..], &automatic, &units),
-                start,
-                available,
-            );
+            let left = &opportunities[cursor..];
+            let planned = match is_optimal {
+                true => {
+                    let text = optimal::Context {
+                        content: &content,
+                        spans: &spans,
+                        pieces,
+                        container,
+                        automatic: &automatic,
+                        left: content_x,
+                        width: content_width,
+                    };
+                    self.planned(&mut plan, &text, left, start, available)?
+                }
+                false => None,
+            };
+            let (end, hard) = match planned {
+                Some(end) => end,
+                None => {
+                    let breaks = (left, &automatic[..], &units[..]);
+                    self.fit(&content, &spans, pieces, breaks, start, available)
+                }
+            };
             let (trim_start, trim_end) = self.trim(&content, &spans, pieces, start, end);
             // §6: the last line of a paragraph is not justified, and a
             // preserved newline ends a paragraph exactly as the end of the

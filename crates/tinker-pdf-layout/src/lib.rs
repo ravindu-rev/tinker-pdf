@@ -464,6 +464,20 @@ pub struct Options {
     /// A caller that asks how far its content reaches, or where on a page an
     /// element of it is, needs the rest.
     pub framed: bool,
+    /// How paragraphs are broken into lines.
+    pub line_breaking: LineBreaking,
+}
+
+/// How a paragraph is broken into lines.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LineBreaking {
+    /// Line by line, each with as much as it has room for.
+    #[default]
+    Greedy,
+    /// All of its lines at once, so that they are as evenly filled as they can be: the least
+    /// total demerits of all the ways to break it (`docs/design/epub-layout.md`).
+    Optimal,
 }
 
 impl Options {
@@ -475,6 +489,7 @@ impl Options {
             height,
             paginate: true,
             framed: false,
+            line_breaking: LineBreaking::Greedy,
         }
     }
 

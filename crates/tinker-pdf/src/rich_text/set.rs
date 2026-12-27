@@ -31,6 +31,7 @@ use crate::epub::typeface::{style_distance, weight_distance};
 use crate::epub::xhtml::{Child, Dom, Node};
 use crate::epub::{self, BookLayout, Composed, Limits, Loose, Sheet, MAX_PAGE_SIDE};
 use crate::standalone::DataUrls;
+use crate::typography::Typography;
 
 /// What sets the rich text of the editors that this crate hands out.
 #[derive(Debug)]
@@ -305,6 +306,7 @@ fn on(page: (f64, f64), author: &str) -> Sheet<'_> {
             page,
             ..BookLayout::default()
         },
+        typography: Typography::default(),
         margin: 0.0,
         paginated: false,
     }

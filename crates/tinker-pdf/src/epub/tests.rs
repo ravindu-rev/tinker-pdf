@@ -4151,6 +4151,7 @@ fn a_colour_that_may_not_be_seen_through_is_counted() {
         let sheet = super::Sheet {
             author: &format!("{COLOURS} {more}"),
             layout: BookLayout::default(),
+            typography: super::Typography::default(),
             margin: 36.0,
             paginated: true,
         };
