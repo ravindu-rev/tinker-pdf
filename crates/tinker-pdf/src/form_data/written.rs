@@ -26,6 +26,18 @@ impl FdfFile {
     /// [`FdfTemplate::values`]. A page of no template is not there.
     ///
     /// [`FormData::to_fdf`]: super::FormData::to_fdf
+    ///
+    /// ```
+    /// # use tinker_pdf::form_data::FdfFile;
+    /// // What a server answers that a form was sent to.
+    /// let mut answer = FdfFile::default();
+    /// answer.status = Some("Thank you".to_string());
+    /// answer.target = Some("_blank".to_string());
+    /// let file = answer.to_fdf();
+    /// assert!(file.starts_with(b"%FDF-"));
+    /// assert_eq!(FdfFile::read(&file)?, answer);
+    /// # Ok::<(), tinker_pdf::form_data::FormDataError>(())
+    /// ```
     #[must_use]
     pub fn to_fdf(&self) -> Vec<u8> {
         let mut sheet = Sheet::default();

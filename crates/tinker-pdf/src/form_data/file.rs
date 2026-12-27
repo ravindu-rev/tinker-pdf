@@ -109,6 +109,20 @@ pub struct FdfFile {
 }
 
 /// Whether a document is the one that an FDF file is for ([`FdfFile::is_for`]).
+///
+/// ```
+/// # use tinker_pdf::form_data::{FdfFile, FdfMatch};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let form = Document::open(builder.finish())?;
+/// let mut file = FdfFile::default();
+/// assert_eq!(file.is_for(&form), FdfMatch::Unsaid);
+/// // A file that says which document it is for, and it is not this one.
+/// file.id = Some([b"another".to_vec(), b"another".to_vec()]);
+/// assert_eq!(file.is_for(&form), FdfMatch::Other);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FdfMatch {
     /// It is, as it was when the file was written.
@@ -129,6 +143,32 @@ impl FdfFile {
     /// A file can say what it likes, and a document that a program made may have the identifier
     /// of the one it was made from: this finds the wrong document, and proves nothing of the
     /// right one.
+    ///
+    /// Whether what was sent in is for the form that it is being put into, as that is now:
+    ///
+    /// ```
+    /// # use tinker_pdf::form_data::{FdfFile, FdfMatch};
+    /// # use tinker_pdf::{Document, DocumentBuilder, WriteMode, WriteOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let form = Document::open(builder.finish())?;
+    /// # let id = |document: &Document| -> Option<[Vec<u8>; 2]> {
+    /// #     let cos = document.cos();
+    /// #     let id = cos.resolve_key(cos.trailer(), cos.intern(b"ID"));
+    /// #     let part = |at: usize| Some(cos.resolve(id.as_array()?.get(at)?));
+    /// #     let bytes = |at: usize| Some(part(at)?.as_string()?.bytes.clone());
+    /// #     Some([bytes(0)?, bytes(1)?])
+    /// # };
+    /// # let mut editor = form.editor();
+    /// # editor.rotate_page(0, 90);
+    /// # let update = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+    /// # let saved_since = Document::open(editor.save(&update))?;
+    /// let mut file = FdfFile::default();
+    /// file.id = id(&form); // the two strings of the form's `/ID`
+    /// assert_eq!(file.is_for(&form), FdfMatch::Same);
+    /// assert_eq!(file.is_for(&saved_since), FdfMatch::Changed);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn is_for(&self, document: &Document) -> FdfMatch {
         let doc = document.cos();
@@ -173,6 +213,34 @@ impl FdfFile {
 /// What an FDF file says of a field beside its value (12.7.7.3.2 Table 246). An entry that is
 /// there takes the place of what the field has, and of what it has from the field that it is
 /// beneath.
+///
+/// What a program says of a field beside its value: that it is to be filled in, and with what:
+///
+/// ```
+/// # use tinker_pdf::form_data::{FdfField, FdfFile, FdfOption};
+/// # use tinker_pdf::{
+/// #     ChoiceOption, Document, DocumentBuilder, FlagChange, NewField, NewFieldKind, Rect,
+/// #     field_flags,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 100.0, y1: 80.0 };
+/// # let options = vec![ChoiceOption::new("Small")];
+/// # let kind = NewFieldKind::ListBox { page: 0, rect, options, selected: vec![], top: 0 };
+/// # editor.add_field(&NewField::new("size", kind))?;
+/// let mut size = FdfField::new("size");
+/// size.flags = Some(FlagChange::By { set: field_flags::REQUIRED, clear: 0 });
+/// let option = |text: &str| FdfOption { text: text.to_string(), appearance: None };
+/// size.options = Some(vec![option("Small"), option("Large")]);
+/// let mut file = FdfFile::default();
+/// file.fields.push(size);
+/// assert_eq!(file.apply(&mut editor)?.changed.len(), 1);
+/// let size = editor.fields().remove(0);
+/// assert_eq!(size.options.len(), 2);
+/// assert_eq!(size.flags & field_flags::REQUIRED, field_flags::REQUIRED);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct FdfField {
@@ -216,6 +284,21 @@ impl FdfField {
 }
 
 /// One of what a choice field has to choose from, in an FDF file.
+///
+/// ```
+/// # use tinker_pdf::form_data::{FdfFile, FdfOption};
+/// let file = b"%FDF-1.2
+/// 1 0 obj
+/// << /FDF << /Fields [<< /T (size) /Opt [(Small) (Large)] >>] >> >>
+/// endobj
+/// trailer
+/// << /Root 1 0 R >>
+/// %%EOF";
+/// let mut file = FdfFile::read(file)?;
+/// let options: Vec<FdfOption> = file.fields.remove(0).options.unwrap_or_default();
+/// assert_eq!(options.iter().map(|one| one.text.as_str()).collect::<Vec<_>>(), ["Small", "Large"]);
+/// # Ok::<(), tinker_pdf::form_data::FormDataError>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FdfOption {
     /// What it is shown as, and exported.
@@ -226,6 +309,41 @@ pub struct FdfOption {
 }
 
 /// The looks that a push button has (12.5.5 Table 168).
+///
+/// A button that looks as one stamp of another document does, and as another while it is pressed:
+///
+/// ```
+/// # use tinker_pdf::form_data::{ButtonLooks, FdfField, FdfFile, FdfObject};
+/// # use tinker_pdf::{
+/// #     Annotation, ButtonFace, Document, DocumentBuilder, NewField, NewFieldKind, Object, Rect,
+/// #     annotate,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 100.0, y1: 44.0 };
+/// # let face = ButtonFace::Caption("Send".to_string());
+/// # editor.add_field(&NewField::new("send", NewFieldKind::PushButton { page: 0, rect, face }))?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut drawn = Document::open(builder.finish())?.editor();
+/// # for name in ["Approved", "Draft"] {
+/// #     annotate::add(&mut drawn, 0, &Annotation::stamp((20.0, 20.0, 100.0, 44.0), name))?;
+/// # }
+/// # let stamps = Document::open(drawn.save(&Default::default()))?;
+/// let looks = stamps.page(0).ok_or("no page")?.annotations().into_iter().map(|stamp| {
+///     FdfObject::new(&stamps, Object::Ref(stamp.appearances[0].form))
+/// });
+/// let [normal, pressed] = &looks.collect::<Vec<_>>()[..] else { return Err("not two".into()) };
+/// let mut send = FdfField::new("send");
+/// let (normal, down) = (normal.clone(), Some(pressed.clone()));
+/// send.looks = Some(ButtonLooks { normal, rollover: None, down });
+/// let mut file = FdfFile::default();
+/// file.fields.push(send);
+/// let done = file.apply(&mut editor)?;
+/// assert!(done.unfit.is_empty() && done.changed.len() == 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ButtonLooks<T> {
     /// The one it has when it is not used, and wherever it has none of the others.
@@ -240,6 +358,24 @@ pub struct ButtonLooks<T> {
 ///
 /// A program that runs them runs those of [`FdfScripts::document`] once they are added to the
 /// document, then `before`, and imports the file then; and `after` when that is done.
+///
+/// A script that a form is to have from now on, beside those that it has:
+///
+/// ```
+/// # use tinker_pdf::form_data::{FdfFile, FdfScripts};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let mut scripts = FdfScripts::default();
+/// scripts.document.push(("vat".to_string(), "var vat = 0.2;".to_string()));
+/// let mut file = FdfFile::default();
+/// file.scripts = scripts;
+/// file.apply(&mut editor)?;
+/// let document = Document::open(editor.save(&Default::default()))?;
+/// assert_eq!(document.document_scripts()[0].name, "vat");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct FdfScripts {
@@ -256,6 +392,24 @@ pub struct FdfScripts {
 }
 
 /// A file that an FDF file names (7.11).
+///
+/// Two filled in forms in one file, each for a document of its own:
+///
+/// ```
+/// # use tinker_pdf::form_data::{FdfFile, FdfNamedFile};
+/// let mut both = FdfFile::default();
+/// for name in ["order.fdf", "invoice.fdf"] {
+///     let mut one = FdfFile::default();
+///     one.status = Some(format!("from {name}"));
+///     both.embedded.push(FdfNamedFile::new(name).with_data(one.to_fdf()));
+/// }
+/// let read = FdfFile::read(&both.to_fdf())?;
+/// let FdfNamedFile { name, is_url, data, .. } = &read.embedded[1];
+/// assert_eq!((name.as_str(), *is_url), ("invoice.fdf", false));
+/// let inner = FdfFile::read(&data.as_ref().ok_or("it is elsewhere")?.read()?)?;
+/// assert_eq!(inner.status.as_deref(), Some("from invoice.fdf"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct FdfNamedFile {
@@ -290,6 +444,36 @@ impl FdfNamedFile {
 ///
 /// What a file that was read has stays in it until it is asked for: it may be as large as any
 /// file, and is not held to [`MAX_FORM_DATA_BYTES`](super::MAX_FORM_DATA_BYTES).
+///
+/// A file that a field for one has within it, and whether it came through whole:
+///
+/// ```
+/// # use tinker_pdf::form_data::{FdfData, FdfFile};
+/// # use tinker_pdf::FileChecksum;
+/// # let file = b"%FDF-1.2
+/// # 1 0 obj
+/// # << /FDF << /Fields [
+/// # << /T (cv) /V << /Type /Filespec /F (cv.txt) /EF << /F 2 0 R >> >> >>
+/// # ] >> >>
+/// # endobj
+/// # 2 0 obj
+/// # << /Type /EmbeddedFile /Length 6 /Params << /CheckSum <CD75550A12D89AD5FDD5DFD8FA7F0D5E> >> >>
+/// # stream
+/// # a life
+/// # endstream
+/// # endobj
+/// # trailer
+/// # << /Root 1 0 R >>
+/// # %%EOF";
+/// let file = FdfFile::read(file)?;
+/// let cv = file.fields[0].file.as_ref().ok_or("no file")?;
+/// let data: &FdfData = cv.data.as_ref().ok_or("it is elsewhere")?;
+/// assert_eq!(data.read()?, b"a life");
+/// assert_eq!(data.checksum(), FileChecksum::Matches);
+/// // Bytes of a program's own say nothing of a checksum.
+/// assert_eq!(FdfData::new(b"a life".to_vec()).checksum(), FileChecksum::Absent);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone)]
 pub struct FdfData(Contents);
 
@@ -405,6 +589,28 @@ impl fmt::Debug for FdfData {
 /// in, where all that it names is.
 ///
 /// Applying the file copies it into the document, with all that it reaches.
+///
+/// What a file has a button do, looked at before it is put into a form:
+///
+/// ```
+/// # use tinker_pdf::form_data::{FdfFile, FdfObject};
+/// # use tinker_pdf::Action;
+/// let file = b"%FDF-1.2
+/// 1 0 obj
+/// << /FDF << /Fields [<< /T (help) /A << /S /URI /URI (https://example.com/) >> >>] >> >>
+/// endobj
+/// trailer
+/// << /Root 1 0 R >>
+/// %%EOF";
+/// let file = FdfFile::read(file)?;
+/// let action: &FdfObject = file.fields[0].action.as_ref().ok_or("it does nothing")?;
+/// assert_eq!(action.actions().len(), 1);
+/// // As the file has it, with the document that the names in it are of.
+/// let entries = action.value().as_dict().ok_or("no action")?;
+/// let uri = entries.get_string(action.document().intern(b"URI"));
+/// assert_eq!(uri.map(|uri| uri.bytes.as_slice()), Some(&b"https://example.com/"[..]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone)]
 pub struct FdfObject {
     pub(super) document: Arc<CosDocument>,
@@ -414,6 +620,33 @@ pub struct FdfObject {
 impl FdfObject {
     /// `value`, one of `document`: an action dictionary, or a reference to that or to a form
     /// XObject.
+    ///
+    /// A button is to turn to the next page from now on:
+    ///
+    /// ```
+    /// # use tinker_pdf::form_data::{FdfField, FdfFile, FdfObject};
+    /// # use tinker_pdf::{ButtonFace, Dict, Document, DocumentBuilder};
+    /// # use tinker_pdf::{NewField, NewFieldKind, Object, Rect};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = Document::open(builder.finish())?;
+    /// # let mut editor = document.editor();
+    /// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 100.0, y1: 44.0 };
+    /// # let face = ButtonFace::Caption("Next".to_string());
+    /// # let kind = NewFieldKind::PushButton { page: 0, rect, face };
+    /// # editor.add_field(&NewField::new("next", kind))?;
+    /// let name = |name: &[u8]| document.cos().intern(name);
+    /// let entries = [(name(b"S"), name(b"Named")), (name(b"N"), name(b"NextPage"))];
+    /// let turn = Dict::from_entries(entries.map(|(key, value)| (key, Object::Name(value))));
+    /// let mut next = FdfField::new("next");
+    /// next.action = Some(FdfObject::new(&document, Object::Dict(turn)));
+    /// let mut file = FdfFile::default();
+    /// file.fields.push(next);
+    /// assert!(file.apply(&mut editor)?.unfit.is_empty());
+    /// let turned = editor.object_at("/Root/AcroForm/Fields/0/A/N")?;
+    /// assert_eq!(turned, Object::Name(editor.intern(b"NextPage")));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn new(document: &Document, value: Object) -> FdfObject {
         FdfObject::of(&document.inner, value)
@@ -433,6 +666,26 @@ impl FdfObject {
     }
 
     /// The same document, for a caller that keeps it.
+    ///
+    /// ```
+    /// # use tinker_pdf::form_data::FdfFile;
+    /// # let file = b"%FDF-1.2
+    /// # 1 0 obj
+    /// # << /FDF << /Fields [<< /T (help) /A << /S /Named /N /NextPage >> >>] >> >>
+    /// # endobj
+    /// # trailer
+    /// # << /Root 1 0 R >>
+    /// # %%EOF";
+    /// // The file goes, and what is kept of it can still be read.
+    /// let mut file = FdfFile::read(file)?;
+    /// let action = file.fields.remove(0).action.ok_or("it does nothing")?;
+    /// drop(file);
+    /// let document = action.shared_document();
+    /// let entries = action.value().as_dict().ok_or("no action")?;
+    /// let kind = entries.get_name(document.intern(b"S"));
+    /// assert_eq!(kind.and_then(|kind| document.name_bytes(kind)).as_deref(), Some(&b"Named"[..]));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn shared_document(&self) -> Arc<CosDocument> {
         Arc::clone(&self.document)

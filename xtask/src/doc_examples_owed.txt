@@ -20,15 +20,6 @@ tinker_pdf::form_batch
 tinker_pdf::form_batch::description
 tinker_pdf::form_batch::export
 tinker_pdf::form_batch::table
-tinker_pdf::form_data
-tinker_pdf::form_data::annotations
-tinker_pdf::form_data::annotations::import
-tinker_pdf::form_data::applied
-tinker_pdf::form_data::encrypted
-tinker_pdf::form_data::file
-tinker_pdf::form_data::pages
-tinker_pdf::form_data::whole
-tinker_pdf::form_data::written
 tinker_pdf::form_detect
 tinker_pdf::form_detect::create
 tinker_pdf::geo

@@ -119,6 +119,21 @@ use encrypted::opened;
 use whole::Whole;
 
 /// The XFDF namespace, which an `<xfdf>` element normally declares.
+///
+/// ```
+/// # use tinker_pdf::form_data::{self, FieldData, XFDF_NAMESPACE};
+/// # use tinker_pdf::FieldValue;
+/// // What a program writes that has the values of a form and nothing to write XFDF by.
+/// let xfdf = [
+///     "<xfdf xmlns='",
+///     XFDF_NAMESPACE,
+///     "'><fields><field name='notes'><value>By post</value></field></fields></xfdf>",
+/// ];
+/// let data = form_data::read_xfdf(xfdf.concat().as_bytes())?;
+/// let (name, value) = ("notes".to_string(), FieldValue::Text("By post".to_string()));
+/// assert_eq!(data.fields, [FieldData { name, value }]);
+/// # Ok::<(), form_data::FormDataError>(())
+/// ```
 pub const XFDF_NAMESPACE: &str = "http://ns.adobe.com/xfdf/";
 
 /// How many bytes reading one FDF or XFDF file may hand back.
@@ -173,9 +188,46 @@ pub const XFDF_NAMESPACE: &str = "http://ns.adobe.com/xfdf/";
 /// fields could give each a sixty-byte name and a six-kilobyte value and
 /// still be read. `a_file_that_asks_for_more_than_the_budget_is_refused` in
 /// `tests/form_data.rs` builds each of the shapes above and is what fires it.
+///
+/// A small file that asks for a great deal: its sixty fields are beneath 120 others, each beneath
+/// the one before, which share one name of twelve kilobytes:
+///
+/// ```
+/// # use tinker_pdf::form_data::{self, FormDataError, MAX_FORM_DATA_BYTES};
+/// let name = "x".repeat(12 << 10);
+/// let last = "<< /T (a) /V (1) >>".repeat(60);
+/// let fields = "<< /T 2 0 R /Kids [".repeat(120) + &last + &"] >>".repeat(120);
+/// let file = format!(
+///     "%FDF-1.2\n1 0 obj\n<< /FDF << /Fields [{fields}] >> >>\nendobj\n\
+///      2 0 obj\n({name})\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF"
+/// );
+/// assert!(file.len() < 20 << 10);
+/// // What the names of the sixty come to, each with all that it is beneath.
+/// assert!(60 * 120 * name.len() > MAX_FORM_DATA_BYTES);
+/// assert_eq!(form_data::read_fdf(file.as_bytes()), Err(FormDataError::TooLarge));
+/// ```
 pub const MAX_FORM_DATA_BYTES: usize = 64 << 20;
 
 /// One field's value, by fully qualified name (12.7.3.2).
+///
+/// ```
+/// # use tinker_pdf::form_data::{self, FieldData, FormData};
+/// # use tinker_pdf::{Document, FieldValue};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+/// # let form = Document::open(std::fs::read(file)?)?;
+/// // Values that a program has from somewhere else, for two fields of a form.
+/// let field = |name: &str, value: FieldValue| FieldData { name: name.to_string(), value };
+/// let notes = field("notes", FieldValue::Text("By post".to_string()));
+/// let agree = field("agree", FieldValue::State("On".to_string()));
+/// let data = FormData { fields: vec![notes, agree], ..FormData::default() };
+/// let mut editor = form.editor();
+/// form_data::apply(&mut editor, &data)?;
+/// let is_filled = |field: &FieldData| {
+///     editor.fields().iter().any(|one| one.name == field.name && one.value == field.value)
+/// };
+/// assert!(data.fields.iter().all(is_filled));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct FieldData {
     /// The fully qualified name: partial names joined with periods.
@@ -186,6 +238,26 @@ pub struct FieldData {
 }
 
 /// What an FDF or XFDF file says, or what one will be written from.
+///
+/// What somebody has filled in goes into another copy of the form:
+///
+/// ```
+/// # use tinker_pdf::form_data::{self, FormData};
+/// # use tinker_pdf::Document;
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+/// # let form = Document::open(std::fs::read(file)?)?;
+/// let mut filled = form.editor();
+/// filled.fill_field("notes", "By post")?;
+/// let sent: Vec<u8> = FormData::from_fields(&filled.fields()).to_fdf();
+///
+/// let received: FormData = form_data::read_fdf(&sent)?;
+/// assert!(received.warnings.is_empty());
+/// let mut copy = form.editor();
+/// form_data::apply(&mut copy, &received)?;
+/// let notes = copy.fields().into_iter().find(|field| field.name == "notes");
+/// assert_eq!(notes.map(|field| field.value.as_text().to_string()).as_deref(), Some("By post"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FormData {
     /// The fields, in the order the file's tree gives them.
@@ -200,6 +272,19 @@ pub struct FormData {
 
 /// Something a form data file carried that was not read, or not read as
 /// written.
+///
+/// ```
+/// # use tinker_pdf::form_data::{self, FormDataWarning};
+/// // A file with comments beside the values, which are read by another call.
+/// let xfdf = "<xfdf xmlns='http://ns.adobe.com/xfdf/'><annots/><fields/></xfdf>";
+/// let data = form_data::read_xfdf(xfdf.as_bytes())?;
+/// let left = data.warnings.iter().filter_map(|warning| match warning {
+///     FormDataWarning::NotRead { what, .. } => Some(what.as_str()),
+///     _ => None,
+/// });
+/// assert_eq!(left.collect::<Vec<_>>(), ["annots"]);
+/// # Ok::<(), form_data::FormDataError>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FormDataWarning {
@@ -296,6 +381,19 @@ impl core::fmt::Display for FormDataWarning {
 }
 
 /// Why a form data file could not be read, or written.
+///
+/// What a file is that somebody hands in, by which of the two readers takes it:
+///
+/// ```
+/// # use tinker_pdf::form_data::{self, FormDataError};
+/// let read = |file: &[u8]| match form_data::read_fdf(file) {
+///     Err(FormDataError::NotFdf | FormDataError::NoFdfDictionary) => form_data::read_xfdf(file),
+///     read => read,
+/// };
+/// let xfdf = b"<xfdf xmlns='http://ns.adobe.com/xfdf/'><fields/></xfdf>";
+/// assert!(read(xfdf).is_ok());
+/// assert_eq!(read(b"<html/>"), Err(FormDataError::NotXfdf));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FormDataError {
@@ -400,6 +498,17 @@ impl FormData {
     ///
     /// A field with no name — no `/T` anywhere up its tree — cannot be
     /// addressed by an import and is left out.
+    ///
+    /// ```
+    /// # use tinker_pdf::form_data::FormData;
+    /// # use tinker_pdf::Document;
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+    /// # let form = Document::open(std::fs::read(file)?)?;
+    /// let data = FormData::from_fields(&form.form_fields());
+    /// let names: Vec<&str> = data.fields.iter().map(|field| field.name.as_str()).collect();
+    /// assert_eq!(names, ["name", "agree", "colour", "notes"]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn from_fields(fields: &[Field]) -> FormData {
         FormData {
@@ -423,6 +532,23 @@ impl FormData {
     /// a text string (7.9.2.2), a state a name, several selections an array
     /// of text strings. A cross-reference table is written although FDF makes
     /// it optional, so the file opens without a repair.
+    ///
+    /// ```
+    /// # use tinker_pdf::form_data::{self, FieldData, FormData};
+    /// # use tinker_pdf::FieldValue;
+    /// let value = |name: &str, value: &str| FieldData {
+    ///     name: name.to_string(),
+    ///     value: FieldValue::Text(value.to_string()),
+    /// };
+    /// let fields = vec![value("home.street", "Elm Row"), value("home.town", "Leeds")];
+    /// let source = Some("order.pdf".to_string());
+    /// let data = FormData { fields, source, ..FormData::default() };
+    /// let file = data.to_fdf();
+    /// assert!(file.starts_with(b"%FDF-"));
+    /// // The two are beneath one field there, and are what they were when it is read.
+    /// assert_eq!(form_data::read_fdf(&file)?, data);
+    /// # Ok::<(), form_data::FormDataError>(())
+    /// ```
     #[must_use]
     pub fn to_fdf(&self) -> Vec<u8> {
         self.to_fdf_with(Beside::default())
@@ -460,6 +586,24 @@ impl FormData {
     /// a line feed on the way in (2.11) and the value would come back
     /// changed; tab, line feed and carriage return in a name, which sits in
     /// an attribute, likewise, because 3.3.3 turns those into spaces.
+    ///
+    /// ```
+    /// # use tinker_pdf::form_data::{self, FieldData, FormData, FormDataError};
+    /// # use tinker_pdf::FieldValue;
+    /// let data = |text: &str| FormData {
+    ///     fields: vec![FieldData {
+    ///         name: "notes".to_string(),
+    ///         value: FieldValue::Text(text.to_string()),
+    ///     }],
+    ///     ..FormData::default()
+    /// };
+    /// let file = data("Fish & chips\rTwice").to_xfdf()?;
+    /// assert!(file.contains("Fish &amp; chips&#13;Twice"));
+    /// // A bell, which no XML has a character for.
+    /// let refused = data("Ring\u{7}").to_xfdf();
+    /// assert_eq!(refused, Err(FormDataError::NotRepresentable("notes".to_string())));
+    /// # Ok::<(), form_data::FormDataError>(())
+    /// ```
     ///
     /// # Errors
     ///
@@ -509,6 +653,21 @@ impl FormData {
 }
 
 /// Reads an FDF file (12.7.7).
+///
+/// ```
+/// # use tinker_pdf::form_data::self;
+/// let file = b"%FDF-1.2
+/// 1 0 obj
+/// << /FDF << /F (order.pdf) /Fields [<< /T (size) /V (Large) >>] >> >>
+/// endobj
+/// trailer
+/// << /Root 1 0 R >>
+/// %%EOF";
+/// let data = form_data::read_fdf(file)?;
+/// assert_eq!(data.source.as_deref(), Some("order.pdf"));
+/// assert_eq!(data.fields[0].value.as_text(), "Large");
+/// # Ok::<(), form_data::FormDataError>(())
+/// ```
 ///
 /// # Errors
 ///
@@ -583,6 +742,18 @@ fn read_fields(
 }
 
 /// Reads an XFDF file: the core named in the module comment.
+///
+/// ```
+/// # use tinker_pdf::form_data::self;
+/// # use tinker_pdf::FieldValue;
+/// let file = "<xfdf xmlns='http://ns.adobe.com/xfdf/'><fields><field name='extras'>\
+///             <value>Nuts</value><value>Milk</value></field></fields></xfdf>";
+/// let data = form_data::read_xfdf(file.as_bytes())?;
+/// // A field of which two options are selected.
+/// let extras = FieldValue::Many(vec!["Nuts".to_string(), "Milk".to_string()]);
+/// assert_eq!(data.fields[0].value, extras);
+/// # Ok::<(), form_data::FormDataError>(())
+/// ```
 ///
 /// # Errors
 ///
@@ -890,6 +1061,25 @@ pub(crate) fn value_cost(value: &FieldValue) -> usize {
 /// ([`DocumentEditor::select_options`]). A field the data names with no value is
 /// left alone. Of several values for one field the last stays, and each of the
 /// others has to be one that it takes.
+///
+/// ```
+/// # use tinker_pdf::form_data::{self, FieldData, FormData};
+/// # use tinker_pdf::{Document, FieldValue, FillError};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+/// # let form = Document::open(std::fs::read(file)?)?;
+/// let field = |name: &str, value: &str| FieldData {
+///     name: name.to_string(),
+///     value: FieldValue::Text(value.to_string()),
+/// };
+/// // The second field is not in the form, and then the first keeps what it had.
+/// let fields = vec![field("notes", "By post"), field("fax", "none")];
+/// let mut editor = form.editor();
+/// let refused = form_data::apply(&mut editor, &FormData { fields, ..FormData::default() });
+/// let refused = refused.err().ok_or("it has a fax")?;
+/// assert_eq!((refused.field.as_str(), refused.reason), ("fax", FillError::NoSuchField));
+/// assert!(!editor.is_dirty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 ///

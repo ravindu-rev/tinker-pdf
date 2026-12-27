@@ -53,6 +53,31 @@ const LOOKED_AT: usize = size_of::<Object>();
 /// it reaches: what it looks like, the pop-up window it is read in, a file, a sound, a picture,
 /// the layer it is on. It has nothing of the pages, the fields and the structure tree of its
 /// document.
+///
+/// The comments of a file, read before any of them is put anywhere:
+///
+/// ```
+/// # use tinker_pdf::form_data::{self, AnnotationData, AnnotationExport};
+/// # use tinker_pdf::{Annotation, Document, DocumentBuilder, annotate};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let original = Document::open(builder.finish())?;
+/// # let mut reviewed = original.editor();
+/// # let place = (20.0, 60.0, 40.0, 80.0);
+/// # let note = annotate::add(&mut reviewed, 0, &Annotation::text(place, "Is this so?"))?;
+/// # annotate::add(&mut reviewed, 1, &Annotation::stamp(place, "Draft"))?;
+/// # let exported = form_data::export_annotations(&reviewed, &AnnotationExport::default())?;
+/// let file: Vec<u8> = exported.data.to_fdf();
+/// let mut data: AnnotationData = form_data::read_fdf_annotations(&file)?;
+/// assert_eq!((data.len(), data.is_empty(), data.refused().len()), (2, false, 0));
+/// let said: Vec<_> = data.annotations().map(|one| (one.page, one.annotation.contents)).collect();
+/// assert_eq!(said[0], (0, Some("Is this so?".to_string())));
+/// // Of a file that came from somebody else, without what any of them would do.
+/// data.remove_actions();
+/// assert!(data.annotations().all(|one| !one.acts));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone)]
 pub struct AnnotationData {
     /// The file that [`mod@write`] made of them.
@@ -83,6 +108,24 @@ struct Kept {
 }
 
 /// An annotation that did not go along, and why not.
+///
+/// ```
+/// # use tinker_pdf::form_data::{self, AnnotationRefusal, RefusedAnnotation};
+/// # use tinker_pdf::AnnotationKind;
+/// // A file that has a comment on no page.
+/// let file = b"%FDF-1.2
+/// 1 0 obj
+/// << /FDF << /Annots [<< /Subtype /Text /Rect [0 0 20 20] /Contents (Where?) >>] >> >>
+/// endobj
+/// trailer
+/// << /Root 1 0 R >>
+/// %%EOF";
+/// let data = form_data::read_fdf_annotations(file)?;
+/// let refused: &RefusedAnnotation = &data.refused()[0];
+/// assert_eq!((refused.index, refused.page), (0, None));
+/// assert_eq!((&refused.kind, refused.why), (&AnnotationKind::Text, AnnotationRefusal::NoPage));
+/// # Ok::<(), form_data::FormDataError>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct RefusedAnnotation {
@@ -99,6 +142,26 @@ pub struct RefusedAnnotation {
 
 /// Why an annotation is not in the file that is written of a document, or did not get out of a
 /// file and into one.
+///
+/// ```
+/// # use tinker_pdf::form_data::{self, AnnotationExport, AnnotationRefusal};
+/// # use tinker_pdf::{Annotation, Document, DocumentBuilder, Target, annotate};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let original = Document::open(builder.finish())?;
+/// # let mut reviewed = original.editor();
+/// # let place = (20.0, 60.0, 40.0, 80.0);
+/// # let note = annotate::add(&mut reviewed, 0, &Annotation::text(place, "Is this so?"))?;
+/// # annotate::add(&mut reviewed, 1, &Annotation::stamp(place, "Draft"))?;
+/// # let target = Target::Uri("https://example.com/".to_string());
+/// # annotate::add_link(&mut reviewed, 0, &Annotation::link(place), &target)?;
+/// // A page has a link too, of which no such file may have any.
+/// let left = form_data::export_annotations(&reviewed, &AnnotationExport::default())?.left;
+/// let why: Vec<AnnotationRefusal> = left.iter().map(|one| one.why).collect();
+/// assert_eq!(why, [AnnotationRefusal::Subtype]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum AnnotationRefusal {
@@ -157,6 +220,26 @@ impl core::fmt::Display for AnnotationRefusal {
 
 /// Which annotations [`export_annotations`] takes out of a document: all of them, unless a field
 /// says otherwise.
+///
+/// ```
+/// # use std::collections::BTreeMap;
+/// # use tinker_pdf::form_data::{self, AnnotationExport};
+/// # use tinker_pdf::{Annotation, Document, DocumentBuilder, annotate};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let original = Document::open(builder.finish())?;
+/// # let mut reviewed = original.editor();
+/// # let place = (20.0, 60.0, 40.0, 80.0);
+/// # let note = annotate::add(&mut reviewed, 0, &Annotation::text(place, "Is this so?"))?;
+/// # annotate::add(&mut reviewed, 1, &Annotation::stamp(place, "Draft"))?;
+/// // The first comment on the second page, and nothing else.
+/// let places = Some(BTreeMap::from([(1, vec![0])]));
+/// let one = AnnotationExport { places, ..AnnotationExport::default() };
+/// let exported = form_data::export_annotations(&reviewed, &one)?;
+/// assert_eq!(exported.data.annotations().map(|one| one.page).collect::<Vec<_>>(), [1]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AnnotationExport {
     /// Those at these places of the lists of these pages, both counted from zero.
@@ -169,6 +252,32 @@ pub struct AnnotationExport {
 }
 
 /// The annotations that [`export_annotations`] took out of a document.
+///
+/// What became of the comments since a document was last saved, for somebody who has it as it was:
+///
+/// ```
+/// # use tinker_pdf::form_data::{self, AnnotationExport, ExportedAnnotations};
+/// # use tinker_pdf::{Annotation, Document, DocumentBuilder, WriteMode, WriteOptions, annotate};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let original = Document::open(builder.finish())?;
+/// # let mut reviewed = original.editor();
+/// # let place = (20.0, 60.0, 40.0, 80.0);
+/// # let note = annotate::add(&mut reviewed, 0, &Annotation::text(place, "Is this so?"))?;
+/// # annotate::add(&mut reviewed, 1, &Annotation::stamp(place, "Draft"))?;
+/// # let saved = Document::open(reviewed.save(&WriteOptions::default()))?;
+/// # let mut editor = saved.editor();
+/// # let note = saved.pages()[0].annotations()[0].reference.ok_or("held in the page")?;
+/// annotate::remove(&mut editor, note)?;
+/// annotate::add(&mut editor, 1, &Annotation::text(place, "And this?"))?;
+/// let since = AnnotationExport { since: Some(1), ..AnnotationExport::default() };
+/// let ExportedAnnotations { data, removed, .. } =
+///     form_data::export_annotations(&editor, &since)?;
+/// assert_eq!(data.len(), 1);
+/// assert_eq!(removed[&0], [0], "the first of the first page is gone, which no file says");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct ExportedAnnotations {
@@ -187,6 +296,30 @@ pub struct ExportedAnnotations {
 }
 
 /// An annotation that a file has: what [`AnnotationData::annotations`] goes through.
+///
+/// ```
+/// # use tinker_pdf::form_data::{self, AnnotationExport, ExchangedAnnotation};
+/// # use tinker_pdf::{Annotation, Document, DocumentBuilder, annotate};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let original = Document::open(builder.finish())?;
+/// # let mut reviewed = original.editor();
+/// # let place = (20.0, 60.0, 40.0, 80.0);
+/// # let note = annotate::add(&mut reviewed, 0, &Annotation::text(place, "Is this so?"))?;
+/// # annotate::add(&mut reviewed, 1, &Annotation::stamp(place, "Draft"))?;
+/// # let mut asked = annotate::read(&reviewed, note).ok_or("no note")?;
+/// # asked.unique_name = Some("q1".to_string());
+/// # annotate::update(&mut reviewed, note, &asked)?;
+/// # annotate::add(&mut reviewed, 0, &Annotation::reply(note, "It is."))?;
+/// # let exported = form_data::export_annotations(&reviewed, &AnnotationExport::default())?;
+/// // A file says what a comment answers by the name of that.
+/// let answers: Vec<ExchangedAnnotation> =
+///     exported.data.annotations().filter(|one| one.answers.is_some()).collect();
+/// assert_eq!(answers[0].answers.as_deref(), Some("q1"));
+/// assert_eq!((answers[0].page, answers[0].acts), (0, false));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ExchangedAnnotation {
@@ -372,6 +505,26 @@ fn read_whole<T>(
 /// written by somebody else may have anything in it: what is read is written anew, without what
 /// would lead out of it, and bounded by the file's own size and [`MAX_FORM_DATA_BYTES`].
 ///
+/// ```
+/// # use tinker_pdf::form_data::{self, AnnotationExport};
+/// # use tinker_pdf::{Annotation, Document, DocumentBuilder, annotate};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let original = Document::open(builder.finish())?;
+/// # let mut reviewed = original.editor();
+/// # let place = (20.0, 60.0, 40.0, 80.0);
+/// # let note = annotate::add(&mut reviewed, 0, &Annotation::text(place, "Is this so?"))?;
+/// # annotate::add(&mut reviewed, 1, &Annotation::stamp(place, "Draft"))?;
+/// # let exported = form_data::export_annotations(&reviewed, &AnnotationExport::default())?;
+/// let file = exported.data.to_fdf();
+/// let data = form_data::read_fdf_annotations(&file)?;
+/// assert!(data.annotations().eq(exported.data.annotations()));
+/// // The reader of values says that there are comments, and has none of them.
+/// assert_eq!(form_data::read_fdf(&file)?.warnings.len(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
 /// # Errors
 ///
 /// [`FormDataError::NotFdf`], [`FormDataError::NoFdfDictionary`] and
@@ -383,6 +536,37 @@ pub fn read_fdf_annotations(bytes: &[u8]) -> Result<AnnotationData, FormDataErro
 
 /// [`read_fdf_annotations`] of a file that is encrypted, with a password of it, its user's or its
 /// owner's. One that opens without is read whatever the password is.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf::form_data::{self, AnnotationExport, FormDataError};
+/// # use tinker_pdf::{
+/// #     Annotation, CosDocument, Document, DocumentBuilder, DocumentEditor, Encryption,
+/// #     WriteOptions, annotate,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let original = Document::open(builder.finish())?;
+/// # let mut reviewed = original.editor();
+/// # let place = (20.0, 60.0, 40.0, 80.0);
+/// # let note = annotate::add(&mut reviewed, 0, &Annotation::text(place, "Is this so?"))?;
+/// # annotate::add(&mut reviewed, 1, &Annotation::stamp(place, "Draft"))?;
+/// # let exported = form_data::export_annotations(&reviewed, &AnnotationExport::default())?;
+/// # let encryption = Encryption {
+/// #     user_password: "open".into(),
+/// #     owner_password: "own".into(),
+/// #     permissions: -1,
+/// #     entropy: [7; 48],
+/// # };
+/// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(exported.data.to_fdf())?));
+/// # let encryption = Some(encryption);
+/// # let sealed = editor.save(&WriteOptions { encryption, ..WriteOptions::default() });
+/// assert!(matches!(form_data::read_fdf_annotations(&sealed), Err(FormDataError::Encrypted)));
+/// let data = form_data::read_fdf_annotations_with_password(&sealed, "open")?;
+/// assert_eq!(data.len(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 ///
@@ -545,6 +729,24 @@ impl AnnotationData {
 
     /// The annotations in one FDF file with `fields`, which [`super::read_fdf`] reads out of it,
     /// and [`read_fdf_annotations`] these.
+    ///
+    /// The comments and the values of a form in one file:
+    ///
+    /// ```
+    /// # use tinker_pdf::form_data::{self, AnnotationExport, FormData};
+    /// # use tinker_pdf::{Annotation, Document, annotate};
+    /// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+    /// # let form = Document::open(std::fs::read(file)?)?;
+    /// let mut editor = form.editor();
+    /// editor.fill_field("notes", "By post")?;
+    /// annotate::add(&mut editor, 0, &Annotation::text((20.0, 20.0, 40.0, 40.0), "In time?"))?;
+    /// let comments = form_data::export_annotations(&editor, &AnnotationExport::default())?.data;
+    /// let file = comments.to_fdf_with(&FormData::from_fields(&editor.fields()));
+    /// assert_eq!(form_data::read_fdf_annotations(&file)?.len(), comments.len());
+    /// let values = form_data::read_fdf(&file)?.fields;
+    /// assert!(values.iter().any(|field| field.value.as_text() == "By post"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn to_fdf_with(&self, fields: &FormData) -> Vec<u8> {
         let mut beside = Beside::default();

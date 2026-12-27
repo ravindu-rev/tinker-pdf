@@ -81,6 +81,29 @@ impl FdfFile {
     ///
     /// The password is not kept. [`FdfFile::to_fdf`] writes what was read in the clear.
     ///
+    /// ```
+    /// # use tinker_pdf::form_data::{FdfFile, FormDataError};
+    /// # use tinker_pdf::{CosDocument, DocumentEditor, Encryption, WriteOptions};
+    /// # use std::sync::Arc;
+    /// # let mut plain = FdfFile::default();
+    /// # plain.status = Some("Thank you".to_string());
+    /// # let encryption = Encryption {
+    /// #     user_password: "open".into(),
+    /// #     owner_password: "own".into(),
+    /// #     permissions: -1,
+    /// #     entropy: [7; 48],
+    /// # };
+    /// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(plain.to_fdf())?));
+    /// # let encryption = Some(encryption);
+    /// # let sealed = editor.save(&WriteOptions { encryption, ..WriteOptions::default() });
+    /// assert_eq!(FdfFile::read(&sealed), Err(FormDataError::Encrypted));
+    /// let wrong = FdfFile::read_with_password(&sealed, "guess");
+    /// assert_eq!(wrong, Err(FormDataError::WrongPassword));
+    /// let file = FdfFile::read_with_password(&sealed, "open")?;
+    /// assert_eq!(file.status.as_deref(), Some("Thank you"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// As [`FdfFile::read`], and [`FormDataError::WrongPassword`] for

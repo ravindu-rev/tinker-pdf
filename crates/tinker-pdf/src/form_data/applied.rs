@@ -43,6 +43,26 @@ pub(crate) fn as_stated<'v>(
 }
 
 /// What an FDF file has changed in a document ([`FdfFile::apply`]).
+///
+/// What somebody is told of a file that was put into a form:
+///
+/// ```
+/// # use tinker_pdf::form_data::{AppliedFdf, FdfField, FdfFile, FieldData};
+/// # use tinker_pdf::{Document, FieldValue, FlagChange};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+/// # let form = Document::open(std::fs::read(file)?)?;
+/// let mut file = FdfFile::default();
+/// let (name, value) = ("notes".to_string(), FieldValue::Text("By post".to_string()));
+/// file.data.fields.push(FieldData { name, value });
+/// let mut fax = FdfField::new("fax");
+/// fax.flags = Some(FlagChange::To(1));
+/// file.fields.push(fax);
+/// let mut editor = form.editor();
+/// let done: AppliedFdf = file.apply(&mut editor)?;
+/// assert_eq!(done.filled.len(), 1);
+/// assert_eq!(done.missing, ["fax"], "of which the file says something, and the form has none");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct AppliedFdf {
@@ -67,6 +87,30 @@ pub struct AppliedFdf {
 }
 
 /// A page that a document has got of an FDF file ([`FdfFile::pages`]).
+///
+/// ```
+/// # use tinker_pdf::form_data::{AddedPage, FdfFile, FdfNamedPage, FdfPage, FdfTemplate};
+/// # use tinker_pdf::{Dict, Document, DocumentBuilder, NewField, NewFieldKind, Object, Rect};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.fill_rect(20.0, 20.0, 160.0, 4.0, 0.5));
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let rect = Rect { x0: 20.0, y0: 40.0, x1: 180.0, y1: 60.0 };
+/// # let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// # editor.add_field(&NewField::new("guest", kind))?;
+/// # let page = editor.page_ref(0).ok_or("no page")?;
+/// # let tree = editor.add_name_tree(vec![(b"GUEST".to_vec(), Object::Ref(page))])?;
+/// # let names = Dict::from_entries([(editor.intern(b"Pages"), Object::Ref(tree))]);
+/// # editor.set_entry("/Root/Names", Object::Dict(names))?;
+/// # let form = Document::open(editor.save(&Default::default()))?;
+/// # let mut file = FdfFile::default();
+/// # file.pages.push(FdfPage::new(vec![FdfTemplate::new(FdfNamedPage::new("GUEST"))]));
+/// # let mut editor = form.editor();
+/// // `file` has one page for the form, which becomes its second.
+/// let added: AddedPage = file.apply(&mut editor)?.pages.remove(0);
+/// assert_eq!(editor.page_ref(1), Some(added.page));
+/// assert_eq!((added.index, added.templates.len()), (0, 1));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct AddedPage {
@@ -80,6 +124,34 @@ pub struct AddedPage {
 
 /// A template that is on a page which a document has got of an FDF file
 /// ([`FdfPage::templates`](super::FdfPage::templates)).
+///
+/// ```
+/// # use tinker_pdf::form_data::{AddedTemplate, FdfFile, FdfNamedPage, FdfPage, FdfTemplate};
+/// # use tinker_pdf::{Dict, Document, DocumentBuilder, NewField, NewFieldKind, Object, Rect};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.fill_rect(20.0, 20.0, 160.0, 4.0, 0.5));
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let rect = Rect { x0: 20.0, y0: 40.0, x1: 180.0, y1: 60.0 };
+/// # let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// # editor.add_field(&NewField::new("guest", kind))?;
+/// # let page = editor.page_ref(0).ok_or("no page")?;
+/// # let tree = editor.add_name_tree(vec![(b"GUEST".to_vec(), Object::Ref(page))])?;
+/// # let names = Dict::from_entries([(editor.intern(b"Pages"), Object::Ref(tree))]);
+/// # editor.set_entry("/Root/Names", Object::Dict(names))?;
+/// # let form = Document::open(editor.save(&Default::default()))?;
+/// # let mut file = FdfFile::default();
+/// # file.pages.push(FdfPage::new(vec![FdfTemplate::new(FdfNamedPage::new("GUEST"))]));
+/// # let mut editor = form.editor();
+/// // The field of a page that was added is filled in by the name that it has there.
+/// let mut added = file.apply(&mut editor)?.pages.remove(0);
+/// let template: AddedTemplate = added.templates.remove(0);
+/// let name = template.field_name("guest");
+/// assert_eq!(name, format!("{}guest", template.prefix));
+/// editor.fill_field(&name, "Ada")?;
+/// let filled = editor.fields().into_iter().find(|field| field.name == name);
+/// assert_eq!(filled.map(|field| field.value.as_text().to_string()).as_deref(), Some("Ada"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct AddedTemplate {
@@ -110,6 +182,30 @@ impl AddedTemplate {
 }
 
 /// A named page of an FDF file ([`FdfNamedPage`]) that is not where the file has it.
+///
+/// ```
+/// # use tinker_pdf::form_data::{
+/// #     ButtonLooks, FdfField, FdfFile, FdfNamedPage, PageError, PagePlace, UnplacedPage,
+/// # };
+/// # use tinker_pdf::{ButtonFace, Document, DocumentBuilder, NewField, NewFieldKind, Object, Rect};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 100.0, y1: 44.0 };
+/// # let face = ButtonFace::Caption("Send".to_string());
+/// # editor.add_field(&NewField::new("send", NewFieldKind::PushButton { page: 0, rect, face }))?;
+/// // A button that is to look like a page, which the document has not.
+/// let mut send = FdfField::new("send");
+/// let normal = FdfNamedPage::new("SEAL");
+/// send.page_looks = Some(ButtonLooks { normal, rollover: None, down: None });
+/// let mut file = FdfFile::default();
+/// file.fields.push(send);
+/// let unplaced: UnplacedPage = file.apply(&mut editor)?.unplaced.remove(0);
+/// assert_eq!(unplaced.name, b"SEAL");
+/// assert_eq!(unplaced.place, PagePlace::Button { field: "send".to_string() });
+/// assert_eq!(unplaced.reason, PageError::NoSuchPage);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct UnplacedPage {
@@ -122,6 +218,34 @@ pub struct UnplacedPage {
 }
 
 /// Where an FDF file has a named page.
+///
+/// ```
+/// # use tinker_pdf::form_data::{
+/// #     FdfFile, FdfNamedPage, FdfPage, FdfRejection, FdfTemplate, PagePlace,
+/// # };
+/// # use tinker_pdf::{Dict, Document, DocumentBuilder, NewField, NewFieldKind, Object, Rect};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.fill_rect(20.0, 20.0, 160.0, 4.0, 0.5));
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let rect = Rect { x0: 20.0, y0: 40.0, x1: 180.0, y1: 60.0 };
+/// # let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// # editor.add_field(&NewField::new("guest", kind))?;
+/// # let page = editor.page_ref(0).ok_or("no page")?;
+/// # let tree = editor.add_name_tree(vec![(b"GUEST".to_vec(), Object::Ref(page))])?;
+/// # let names = Dict::from_entries([(editor.intern(b"Pages"), Object::Ref(tree))]);
+/// # editor.set_entry("/Root/Names", Object::Dict(names))?;
+/// # let form = Document::open(editor.save(&Default::default()))?;
+/// // Which page of a file cannot be made, of two.
+/// let mut file = FdfFile::default();
+/// for name in ["GUEST", "GHOST"] {
+///     file.pages.push(FdfPage::new(vec![FdfTemplate::new(FdfNamedPage::new(name))]));
+/// }
+/// let Err(FdfRejection::Page(refused)) = file.apply(&mut form.editor()) else {
+///     return Err("both of them are there".into());
+/// };
+/// assert_eq!(refused.place, PagePlace::Page { page: 1, template: 0 });
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PagePlace {
@@ -141,6 +265,30 @@ pub enum PagePlace {
 }
 
 /// Why a named page of an FDF file is not where the file has it ([`UnplacedPage`]).
+///
+/// ```
+/// # use tinker_pdf::form_data::{
+/// #     FdfFile, FdfNamedFile, FdfNamedPage, FdfPage, FdfRejection, FdfTemplate, PageError,
+/// # };
+/// # use tinker_pdf::Document;
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+/// # let form = Document::open(std::fs::read(file)?)?;
+/// let refused = |page: FdfNamedPage| {
+///     let mut file = FdfFile::default();
+///     file.pages.push(FdfPage::new(vec![FdfTemplate::new(page)]));
+///     match file.apply(&mut form.editor()) {
+///         Err(FdfRejection::Page(page)) => Some(page.reason),
+///         _ => None,
+///     }
+/// };
+/// assert_eq!(refused(FdfNamedPage::new("GUEST")), Some(PageError::NoSuchPage));
+/// // One in another file, which nobody has handed in.
+/// let mut elsewhere = FdfNamedPage::new("GUEST");
+/// elsewhere.file = Some(FdfNamedFile::new("guests.pdf"));
+/// let file = "guests.pdf".to_string();
+/// assert_eq!(refused(elsewhere), Some(PageError::NoSuchFile { file }));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PageError {
@@ -223,6 +371,23 @@ impl fmt::Display for UnplacedPage {
 }
 
 /// Why an FDF file is not applied ([`FdfFile::apply`]). Nothing is written then.
+///
+/// ```
+/// # use tinker_pdf::form_data::{FdfFile, FdfRejection, FieldData};
+/// # use tinker_pdf::{Document, FieldValue, FillError};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+/// # let form = Document::open(std::fs::read(file)?)?;
+/// let mut file = FdfFile::default();
+/// let (name, value) = ("fax".to_string(), FieldValue::Text("none".to_string()));
+/// file.data.fields.push(FieldData { name, value });
+/// let mut editor = form.editor();
+/// let Err(FdfRejection::Field(refused)) = file.apply(&mut editor) else {
+///     return Err("it has a fax".into());
+/// };
+/// assert_eq!((refused.field.as_str(), refused.reason), ("fax", FillError::NoSuchField));
+/// assert!(!editor.is_dirty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FdfRejection {
@@ -254,6 +419,21 @@ impl fmt::Display for FdfRejection {
 impl std::error::Error for FdfRejection {}
 
 /// Something that an FDF file says of a field that has no place for it.
+///
+/// ```
+/// # use tinker_pdf::form_data::{FdfEntry, FdfField, FdfFile, FdfOption, UnfitEntry};
+/// # use tinker_pdf::Document;
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+/// # let form = Document::open(std::fs::read(file)?)?;
+/// // A field that text is typed into has nothing to choose from.
+/// let mut notes = FdfField::new("notes");
+/// notes.options = Some(vec![FdfOption::default()]);
+/// let mut file = FdfFile::default();
+/// file.fields.push(notes);
+/// let unfit: Vec<UnfitEntry> = file.apply(&mut form.editor())?.unfit;
+/// assert_eq!(unfit, [UnfitEntry { field: "notes".to_string(), entry: FdfEntry::Options }]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct UnfitEntry {
     /// The name of the field.
@@ -269,6 +449,22 @@ impl fmt::Display for UnfitEntry {
 }
 
 /// What an FDF file says of a field beside its value (12.7.7.3.2 Table 246).
+///
+/// ```
+/// # use tinker_pdf::form_data::{FdfEntry, FdfField, FdfFile};
+/// # use tinker_pdf::Document;
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+/// # let form = Document::open(std::fs::read(file)?)?;
+/// let mut notes = FdfField::new("notes");
+/// notes.rich_text = Some("<body><p>By <b>post</b></p></body>".to_string());
+/// let mut file = FdfFile::default();
+/// file.fields.push(notes);
+/// let done = file.apply(&mut form.editor())?;
+/// // Whether the styles of a value were lost, the field being one of plain text.
+/// let lost = done.unfit.iter().filter(|unfit| unfit.entry == FdfEntry::RichText);
+/// assert_eq!(lost.map(|unfit| unfit.field.as_str()).collect::<Vec<_>>(), ["notes"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum FdfEntry {
@@ -364,6 +560,44 @@ impl FdfFile {
     ///
     /// Whoever wrote this file says which are asked for, and gets what is on their pages into the
     /// document.
+    ///
+    /// A page out of a file that the program has, and the form data only names:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf::form_data::{FdfFile, FdfNamedFile, FdfNamedPage, FdfPage, FdfTemplate};
+    /// # use tinker_pdf::{
+    /// #     Dict, Document, DocumentBuilder, HostResources, NewField, NewFieldKind, Object,
+    /// #     Rect, ResourceName,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.fill_rect(20.0, 20.0, 160.0, 4.0, 0.5));
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let rect = Rect { x0: 20.0, y0: 40.0, x1: 180.0, y1: 60.0 };
+    /// # let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+    /// # editor.add_field(&NewField::new("guest", kind))?;
+    /// # let page = editor.page_ref(0).ok_or("no page")?;
+    /// # let tree = editor.add_name_tree(vec![(b"GUEST".to_vec(), Object::Ref(page))])?;
+    /// # let names = Dict::from_entries([(editor.intern(b"Pages"), Object::Ref(tree))]);
+    /// # editor.set_entry("/Root/Names", Object::Dict(names))?;
+    /// # let form = Document::open(editor.save(&Default::default()))?;
+    /// # let bytes = editor.save(&Default::default());
+    /// # let mut guest = FdfNamedPage::new("GUEST");
+    /// # guest.file = Some(FdfNamedFile::new("guests.pdf"));
+    /// # let mut file = FdfFile::default();
+    /// # file.pages.push(FdfPage::new(vec![FdfTemplate::new(guest)]));
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// // `file` has a page for the form that is in `guests.pdf`.
+    /// let ours = move |name: &ResourceName| {
+    ///     name.as_str().ends_with("guests.pdf").then(|| bytes.clone())
+    /// };
+    /// let mut files = HostResources::new(Arc::new(ours));
+    /// assert_eq!(file.apply_with(&mut editor, &mut files)?.pages.len(), 1);
+    /// assert_eq!(files.tally().unanswered, 0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///

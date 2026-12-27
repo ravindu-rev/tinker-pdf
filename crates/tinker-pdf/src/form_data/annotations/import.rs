@@ -22,6 +22,38 @@ use crate::glyph_match::locked;
 use crate::layers;
 
 /// What an import does with an annotation that its page has already.
+///
+/// ```
+/// # use tinker_pdf::form_data::{
+/// #     self, AnnotationExport, AnnotationImport, ImportOutcome, KnownAnnotations,
+/// # };
+/// # use tinker_pdf::{Annotation, Document, DocumentBuilder, annotate};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let original = Document::open(builder.finish())?;
+/// # let mut reviewed = original.editor();
+/// # let place = (20.0, 60.0, 40.0, 80.0);
+/// # let note = annotate::add(&mut reviewed, 0, &Annotation::text(place, "Is this so?"))?;
+/// # annotate::add(&mut reviewed, 1, &Annotation::stamp(place, "Draft"))?;
+/// # let mut asked = annotate::read(&reviewed, note).ok_or("no note")?;
+/// # asked.unique_name = Some("q1".to_string());
+/// # annotate::update(&mut reviewed, note, &asked)?;
+/// # let export = |editor: &_| form_data::export_annotations(editor, &AnnotationExport::default());
+/// # let first = export(&reviewed)?.data;
+/// # asked.contents = Some("Is this so, still?".to_string());
+/// # annotate::update(&mut reviewed, note, &asked)?;
+/// # let second = export(&reviewed)?.data;
+/// # let mut editor = original.editor();
+/// # form_data::import_annotations(&mut editor, &first, &AnnotationImport::default())?;
+/// // The document has the comments, one of which says something else by now.
+/// let how = AnnotationImport { known: KnownAnnotations::Replace, ..AnnotationImport::default() };
+/// let done = form_data::import_annotations(&mut editor, &second, &how)?;
+/// assert_eq!(done[0].outcome, ImportOutcome::Replaced);
+/// let page = annotate::on_page(&editor, 0).ok_or("no page")?;
+/// assert_eq!(page.annotations[0].contents.as_deref(), Some("Is this so, still?"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum KnownAnnotations {
@@ -34,6 +66,34 @@ pub enum KnownAnnotations {
 }
 
 /// How [`import_annotations`] puts annotations into a document.
+///
+/// Comments on a report that became a part of another document, whose first pages are not its own:
+///
+/// ```
+/// # use std::collections::BTreeMap;
+/// # use tinker_pdf::form_data::{self, AnnotationExport, AnnotationImport};
+/// # use tinker_pdf::{Annotation, Document, DocumentBuilder, annotate};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let original = Document::open(builder.finish())?;
+/// # let mut reviewed = original.editor();
+/// # let place = (20.0, 60.0, 40.0, 80.0);
+/// # let note = annotate::add(&mut reviewed, 0, &Annotation::text(place, "Is this so?"))?;
+/// # annotate::add(&mut reviewed, 1, &Annotation::stamp(place, "Draft"))?;
+/// # let exported = form_data::export_annotations(&reviewed, &AnnotationExport::default())?;
+/// # let data = exported.data;
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..5 {
+/// #     builder.add_page(200.0, 100.0, |_| {});
+/// # }
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let pages = Some(BTreeMap::from([(0, 3), (1, 4)]));
+/// let how = AnnotationImport { pages, ..AnnotationImport::default() };
+/// let done = form_data::import_annotations(&mut editor, &data, &how)?;
+/// assert_eq!(done.iter().map(|one| one.onto).collect::<Vec<_>>(), [Some(3), Some(4)]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AnnotationImport {
     /// What becomes of an annotation that its page has already.
@@ -56,6 +116,35 @@ impl AnnotationImport {
 }
 
 /// What became of an annotation of a file in a document.
+///
+/// ```
+/// # use tinker_pdf::form_data::{
+/// #     self, AnnotationExport, AnnotationImport, AnnotationRefusal, ImportOutcome,
+/// # };
+/// # use tinker_pdf::{Annotation, Document, DocumentBuilder, annotate};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let original = Document::open(builder.finish())?;
+/// # let mut reviewed = original.editor();
+/// # let place = (20.0, 60.0, 40.0, 80.0);
+/// # let note = annotate::add(&mut reviewed, 0, &Annotation::text(place, "Is this so?"))?;
+/// # annotate::add(&mut reviewed, 1, &Annotation::stamp(place, "Draft"))?;
+/// # let exported = form_data::export_annotations(&reviewed, &AnnotationExport::default())?;
+/// # let data = exported.data;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// // Into a document that has only the first of the two pages, and then once more.
+/// let mut outcomes = || -> Result<Vec<ImportOutcome>, form_data::FormDataError> {
+///     let done = form_data::import_annotations(&mut editor, &data, &AnnotationImport::default())?;
+///     Ok(done.into_iter().map(|one| one.outcome).collect())
+/// };
+/// let gone = ImportOutcome::Refused(AnnotationRefusal::NoSuchPage);
+/// assert_eq!(outcomes()?, [ImportOutcome::Added, gone]);
+/// assert_eq!(outcomes()?, [ImportOutcome::Kept, gone]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ImportOutcome {
@@ -71,6 +160,30 @@ pub enum ImportOutcome {
 
 /// An annotation of a file and what became of it, one of the answers of
 /// [`import_annotations`].
+///
+/// ```
+/// # use tinker_pdf::form_data::{self, AnnotationExport, AnnotationImport, ImportedAnnotation};
+/// # use tinker_pdf::{Annotation, AnnotationKind, Document, DocumentBuilder, annotate};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let original = Document::open(builder.finish())?;
+/// # let mut reviewed = original.editor();
+/// # let place = (20.0, 60.0, 40.0, 80.0);
+/// # let note = annotate::add(&mut reviewed, 0, &Annotation::text(place, "Is this so?"))?;
+/// # annotate::add(&mut reviewed, 1, &Annotation::stamp(place, "Draft"))?;
+/// # let exported = form_data::export_annotations(&reviewed, &AnnotationExport::default())?;
+/// # let data = exported.data;
+/// let mut editor = original.editor();
+/// let how = AnnotationImport::default();
+/// let done = form_data::import_annotations(&mut editor, &data, &how)?;
+/// // What it is in the document, for a program that turns to it.
+/// let ImportedAnnotation { kind, onto, reference, .. } = &done[1];
+/// assert_eq!((kind, *onto), (&AnnotationKind::Stamp, Some(1)));
+/// let stamp = annotate::read(&editor, reference.ok_or("held in the page")?);
+/// assert!(stamp.is_some_and(|stamp| stamp.has_appearance));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ImportedAnnotation {
@@ -142,6 +255,29 @@ impl ImportedAnnotation {
 /// said there as well. So a file put in again changes nothing.
 ///
 /// This is one change of the document, and is undone as one.
+///
+/// ```
+/// # use tinker_pdf::form_data::{self, AnnotationExport, AnnotationImport};
+/// # use tinker_pdf::{Annotation, Document, DocumentBuilder, annotate};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let original = Document::open(builder.finish())?;
+/// # let mut reviewed = original.editor();
+/// # let place = (20.0, 60.0, 40.0, 80.0);
+/// # let note = annotate::add(&mut reviewed, 0, &Annotation::text(place, "Is this so?"))?;
+/// # annotate::add(&mut reviewed, 1, &Annotation::stamp(place, "Draft"))?;
+/// # let exported = form_data::export_annotations(&reviewed, &AnnotationExport::default())?;
+/// # let data = exported.data;
+/// let mut editor = original.editor();
+/// let how = AnnotationImport::default();
+/// assert_eq!(form_data::import_annotations(&mut editor, &data, &how)?.len(), 2);
+/// let first = editor.save(&Default::default());
+/// // Put in again, a file changes nothing.
+/// form_data::import_annotations(&mut editor, &data, &how)?;
+/// assert_eq!(editor.save(&Default::default()), first);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 ///

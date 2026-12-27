@@ -72,6 +72,30 @@ impl FdfData {
     /// The password is that of the file and not of the one it is within; it is taken in
     /// PDFDocEncoding, and in UTF-8 where that is not it. It is not kept.
     ///
+    /// ```
+    /// # use tinker_pdf::form_data::{FdfFile, FormDataError};
+    /// # let mut plain = FdfFile::default();
+    /// # plain.status = Some("Thank you".to_string());
+    /// # let key = tinker_pdf_crypto::handler::form_data_key(b"open");
+    /// # let sealed = tinker_pdf_crypto::rc4::rc4(&key, &plain.to_fdf());
+    /// # let hex: String = sealed.iter().map(|byte| format!("{byte:02X}")).collect();
+    /// # let file = format!(
+    /// #     "%FDF-1.2\n1 0 obj\n<< /FDF << /EmbeddedFDFs [<< /Type /Filespec /F (inner.fdf) \
+    /// #      /EF << /F 2 0 R >> >>] >> >>\nendobj\n2 0 obj\n<< /Type /EmbeddedFile \
+    /// #      /EncryptionRevision 1 /Filter /ASCIIHexDecode /Length {} >>\nstream\n{hex}>\n\
+    /// #      endstream\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF",
+    /// #     hex.len() + 1
+    /// # );
+    /// # let file = FdfFile::read(file.as_bytes())?;
+    /// // A file within another, which has a password of its own.
+    /// let inner = file.embedded[0].data.as_ref().ok_or("it is elsewhere")?;
+    /// assert!(inner.is_encrypted());
+    /// assert_eq!(inner.read_with_password("guess"), Err(FormDataError::WrongPassword));
+    /// let inner = FdfFile::read(&inner.read_with_password("open")?)?;
+    /// assert_eq!(inner.status.as_deref(), Some("Thank you"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// [`FormDataError::WrongPassword`] where what comes out neither begins as an FDF file does
