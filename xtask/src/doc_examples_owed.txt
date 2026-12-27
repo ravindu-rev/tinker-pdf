@@ -230,7 +230,6 @@ tinker_pdf_cos::appearance::placed
 tinker_pdf_cos::appearance::poster
 tinker_pdf_cos::appearance::rich
 tinker_pdf_cos::appearance::turned
-tinker_pdf_cos::build
 tinker_pdf_cos::compare
 tinker_pdf_cos::decrypt
 tinker_pdf_cos::doc

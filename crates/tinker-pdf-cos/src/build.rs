@@ -3505,6 +3505,31 @@ struct WrittenScope {
 const USER_UNIT_SINCE: (u8, u8) = (1, 6);
 
 /// A page being assembled.
+///
+/// A ticket: a band of colour with its title in white, a line of small print and all of it a
+/// link.
+///
+/// ```
+/// # use tinker_pdf_cos::{links, pages, CosDocument};
+/// use tinker_pdf_cos::{DocumentBuilder, Target};
+///
+/// let mut builder = DocumentBuilder::new();
+/// builder.add_base_font(b"Bold", b"Helvetica-Bold");
+/// builder.add_page(200.0, 100.0, |page| {
+///     page.set_fill_rgb(0.1, 0.3, 0.6);
+///     page.raw(b"0 55 200 45 re f");
+///     page.set_fill_rgb(1.0, 1.0, 1.0);
+///     page.text(b"Bold", 18.0, 20.0, 72.0, "Harbour ferry");
+///     page.fill_rect(20.0, 40.0, 160.0, 0.5, 0.4);
+///     page.set_fill_rgb(0.0, 0.0, 0.0);
+///     page.text(b"Bold", 7.0, 20.0, 25.0, "Valid on the day of issue");
+///     let ferry = Target::Uri("https://example.org/ferry".to_string());
+///     assert!(page.link(0.0, 0.0, 200.0, 100.0, &ferry));
+/// });
+/// let ticket = CosDocument::open(builder.finish())?;
+/// assert_eq!(links(&ticket, pages::references(&ticket)[0]).len(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct PageBuilder {
     width: f64,
     height: f64,
@@ -4577,6 +4602,32 @@ impl Tag {
     /// [`DocumentBuilder::associate_file`] — the element is opened without
     /// them, and under an archival profile [`PageBuilder::open_tag`] records
     /// [`ArchivalRefusal::AssociatedFile`].
+    ///
+    /// A list from left to right with the spreadsheet that it was made from:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{
+    /// #     DocumentBuilder, FileRelationship, LayoutWritingMode, ListAttributes, ListNumbering,
+    /// #     NewAssociatedFile, Tag,
+    /// # };
+    /// # let sheet = b"Buoys;3\nLamps;7\n".to_vec();
+    /// let kind = FileRelationship::Source;
+    /// let source = NewAssociatedFile::new("stores.csv", "text/csv", kind, sheet);
+    /// let mut numbered = ListAttributes::default();
+    /// numbered.numbering = Some(ListNumbering::Decimal);
+    /// let list = Tag::new(b"L")
+    ///     .list(numbered)
+    ///     .writing_mode(LayoutWritingMode::LrTb)
+    ///     .associated_file(source);
+    ///
+    /// let mut builder = DocumentBuilder::with_version(2, 0);
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     page.tagged_with(&list, |page| page.tagged(b"LI", |page| page.raw(b"20 40 90 9 re f")));
+    /// });
+    /// # let file = builder.finish();
+    /// # let holds = |text: &str| file.windows(text.len()).any(|part| part == text.as_bytes());
+    /// # assert!(holds("/AFRelationship /Source") && holds("/WritingMode /LrTb"));
+    /// ```
     #[must_use]
     pub fn associated_file(mut self, file: NewAssociatedFile) -> Tag {
         if file.is_writable() {
@@ -5013,6 +5064,25 @@ impl PageBuilder {
     ///
     /// Returns false, changing nothing, for a corner that is no finite number
     /// and for a box with no area, as the file would state it.
+    ///
+    /// A drawing whose middle is the origin:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, Path, PathStyle, Stroke};
+    /// # let mut builder = DocumentBuilder::new();
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     assert!(page.set_media_box(-100.0, -50.0, 100.0, 50.0));
+    ///     page.draw(
+    ///         &Path::new().circle([0.0, 0.0], 40.0),
+    ///         &PathStyle::stroked(Stroke::default()),
+    ///     );
+    ///     assert!(!page.set_media_box(0.0, 0.0, 200.0, 0.0), "it is no page");
+    /// });
+    /// let doc = CosDocument::open(builder.finish())?;
+    /// let page = pages::at(&doc, 0).ok_or("no page")?;
+    /// assert_eq!((page.media_box.x0, page.size()), (-100.0, (200.0, 100.0)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_media_box(&mut self, x0: f64, y0: f64, x1: f64, y1: f64) -> bool {
         let corners = box_between([x0, y0, x1, y1]);
         if corners.is_some() {
@@ -5027,6 +5097,22 @@ impl PageBuilder {
     /// coordinates whatever it is turned by.
     ///
     /// Returns false, changing nothing, for any other number of degrees.
+    ///
+    /// A wide table on a page that is printed upright and read turned:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// builder.add_page(200.0, 300.0, |page| {
+    ///     assert!(page.set_rotation(90));
+    ///     page.raw(b"q 0 1 -1 0 200 0 cm 20 20 260 160 re S Q"); // Along the longer side.
+    ///     assert!(!page.set_rotation(45));
+    /// });
+    /// let doc = CosDocument::open(builder.finish())?;
+    /// let page = pages::at(&doc, 0).ok_or("no page")?;
+    /// assert_eq!((page.rotation, page.size()), (90, (300.0, 200.0)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_rotation(&mut self, degrees: i64) -> bool {
         if degrees % 90 != 0 {
             return false;
@@ -5044,6 +5130,22 @@ impl PageBuilder {
     /// Returns false, changing nothing, for a number that is not finite and
     /// positive as the file would state it, and on a page of a version before 1.6,
     /// which has no such entry.
+    ///
+    /// A banner of ten metres by one, in units of ten points:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder};
+    /// let metres = |length: f64| length / 0.0254 * 72.0;
+    /// # let mut builder = DocumentBuilder::new();
+    /// builder.add_page(metres(10.0) / 10.0, metres(1.0) / 10.0, |page| {
+    ///     assert!(page.set_user_unit(10.0));
+    ///     assert!(!page.set_user_unit(0.0));
+    /// });
+    /// let doc = CosDocument::open(builder.finish())?;
+    /// let (width, _) = pages::at(&doc, 0).ok_or("no page")?.size();
+    /// assert!((width - metres(10.0)).abs() < 0.01);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_user_unit(&mut self, points: f64) -> bool {
         let points = crate::write::written_real(points);
         let is_one = self.version >= USER_UNIT_SINCE && points > 0.0;
@@ -5103,6 +5205,27 @@ impl PageBuilder {
     /// Past [`MAX_TAG_DEPTH`] the content is drawn untagged rather than
     /// refused (ruling 2). The reader caps its own walk at the same depth, so
     /// an element written below it is one this engine could not read back.
+    ///
+    /// A paragraph with a word in it that is set apart, which reads in the middle of it:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// # builder.add_base_font(b"Bold", b"Helvetica-Bold");
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     page.tagged(b"P", |page| {
+    ///         page.text(b"F", 12.0, 20.0, 40.0, "Moor at the ");
+    ///         page.tagged(b"Span", |page| page.text(b"Bold", 12.0, 84.0, 40.0, "north"));
+    ///         page.text(b"F", 12.0, 116.0, 40.0, " quay.");
+    ///     });
+    /// });
+    /// let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let pieces = editor.object_at("/Root/StructTreeRoot/K/0/K/0/K")?;
+    /// assert_eq!(pieces.as_array().map(|pieces| pieces.len()), Some(3));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn tagged(&mut self, tag: &[u8], draw: impl FnOnce(&mut PageBuilder)) {
         self.tagged_with(&Tag::new(tag), draw);
     }
@@ -5121,6 +5244,28 @@ impl PageBuilder {
     /// pages fell. Nothing here checks that they ascend: an order is the
     /// caller's statement about its own document, the way
     /// [`crate::PageBuilder::tagged`]'s nesting already is.
+    ///
+    /// A paragraph that a page break goes through, by the number it has in the caller's own text:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// for (number, line) in
+    ///     [(7, "The tide comes in"), (7, "twice a day."), (8, "So does the ferry.")]
+    /// {
+    ///     builder.add_page(200.0, 100.0, |page| {
+    ///         page.tagged_keyed(b"P", number, number, |page| {
+    ///             page.text(b"F", 12.0, 20.0, 40.0, line);
+    ///         });
+    ///     });
+    /// }
+    /// let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let paragraphs = editor.object_at("/Root/StructTreeRoot/K/0/K")?;
+    /// assert_eq!(paragraphs.as_array().map(|all| all.len()), Some(2));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn tagged_keyed(
         &mut self,
         tag: &[u8],
@@ -5145,6 +5290,21 @@ impl PageBuilder {
     /// An element that draws nothing is kept when it says something — see
     /// [`Tag::keep_empty`] — and dropped when it does not, which is what
     /// [`PageBuilder::tagged`] has always done.
+    ///
+    /// A picture, and what is said to whoever does not see it:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, Tag};
+    /// # let mut builder = DocumentBuilder::new();
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     page.tagged_with(&Tag::new(b"Figure").alt("The harbour at low tide"), |page| {
+    ///         page.fill_rect(20.0, 20.0, 160.0, 60.0, 0.6);
+    ///     });
+    /// });
+    /// let file = builder.finish();
+    /// let alt = b"/Alt (The harbour at low tide)";
+    /// assert!(file.windows(alt.len()).any(|part| part == alt));
+    /// ```
     pub fn tagged_with(&mut self, tag: &Tag, draw: impl FnOnce(&mut PageBuilder)) {
         let opened = self.open_tag(tag);
         self.scoped(draw);
@@ -5213,6 +5373,27 @@ impl PageBuilder {
     /// — the depth this crate's reader walks to — and what is drawn is then
     /// drawn into the element around it (ruling 2). The matching `close_tag`
     /// is still owed, and closes nothing.
+    ///
+    /// A layout that is told where a paragraph begins and where it ends, two pages apart:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Tag};
+    /// # let mut builder = DocumentBuilder::new();
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     assert!(page.open_tag(&Tag::new(b"P")));
+    ///     page.raw(b"20 40 160 12 re f");
+    /// });
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     page.raw(b"20 60 160 12 re f"); // Of the same paragraph.
+    ///     assert!(page.close_tag());
+    ///     assert!(!page.close_tag(), "nothing is open");
+    /// });
+    /// let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let elements = editor.object_at("/Root/StructTreeRoot/K/0/K")?;
+    /// assert_eq!(elements.as_array().map(|all| all.len()), Some(1));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn open_tag(&mut self, tag: &Tag) -> bool {
         if self.tag_stack.len() >= MAX_TAG_DEPTH || self.refused_opens > 0 {
             self.refused_opens += 1;
@@ -5305,6 +5486,30 @@ impl PageBuilder {
     /// A sequence with nothing drawn in it is taken back as usual, so a call
     /// that splits nothing writes nothing. Returns false, doing nothing, when
     /// no element is open or an open was refused past the depth cap.
+    ///
+    /// A picture that is drawn first, under the text, and that reads between two of its words:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Tag};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     page.tagged_keyed(b"P", 1, 0, |page| {
+    ///         page.tagged_with(&Tag::new(b"Figure").alt("an anchor").keyed(2, 1), |page| {
+    ///             page.fill_rect(58.0, 38.0, 12.0, 12.0, 0.8);
+    ///         });
+    ///         page.continue_at(0);
+    ///         page.text(b"F", 12.0, 20.0, 40.0, "Look for ");
+    ///         assert!(page.continue_at(2));
+    ///         page.text(b"F", 12.0, 72.0, 40.0, " on the wall.");
+    ///     });
+    /// });
+    /// let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let middle = editor.object_at("/Root/StructTreeRoot/K/0/K/0/K/1")?;
+    /// assert!(middle.as_dict().is_some(), "the figure, between two pieces of the text");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn continue_at(&mut self, order: u64) -> bool {
         if self.refused_opens > 0 {
             return false;
@@ -5337,6 +5542,27 @@ impl PageBuilder {
     /// [`PageBuilder::with_associated_files`] scope, whose sequence this does
     /// not close; its `end_stated` ends nothing. A span still open when the
     /// page is pushed is ended on it.
+    ///
+    /// Letters that are set far apart, and that read as the word they are:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     assert!(page.begin_stated("HARBOUR"));
+    ///     for (place, letter) in ["H", "A", "R", "B", "O", "U", "R"].iter().enumerate() {
+    ///         page.text(b"F", 12.0, 20.0 + 22.0 * place as f64, 40.0, letter);
+    ///     }
+    ///     assert!(page.end_stated());
+    ///     assert!(!page.end_stated(), "none is begun");
+    /// });
+    /// # let doc = CosDocument::open(builder.finish())?;
+    /// # let page = pages::at(&doc, 0).ok_or("no page")?;
+    /// # let content = String::from_utf8(pages::content_bytes(&doc, &page))?;
+    /// # assert!(content.starts_with("/Span <</ActualText (HARBOUR)>> BDC"), "{content}");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn begin_stated(&mut self, text: &str) -> bool {
         if self.optional_depth > 0 {
             self.stated.push(false);
@@ -5489,6 +5715,25 @@ impl PageBuilder {
     /// Returns false, adding nothing, where [`DocumentBuilder::associate_file`]
     /// would, and for the same reasons; under a profile that refuses it the
     /// refusal is recorded as [`ArchivalRefusal::AssociatedFile`].
+    ///
+    /// A page that was scanned, with the picture that came off the scanner:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, FileRelationship, NewAssociatedFile,
+    /// #     Object,
+    /// # };
+    /// # let scan = b"II*\0 and the rest of a TIFF".to_vec();
+    /// let kind = FileRelationship::Source;
+    /// let original = NewAssociatedFile::new("page-1.tif", "image/tiff", kind, scan);
+    /// let mut builder = DocumentBuilder::with_version(2, 0);
+    /// builder.add_page(200.0, 100.0, |page| assert!(page.associate_file(original)));
+    /// let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let written = editor.object_at("/Root/Pages/Kids/0/AF/0/AFRelationship")?;
+    /// assert_eq!(written, Object::Name(editor.intern(kind.name())));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn associate_file(&mut self, file: NewAssociatedFile) -> bool {
         if !self.associated_allowed {
             if self.archival_space.is_some() {
@@ -5526,6 +5771,22 @@ impl PageBuilder {
     ///   another cannot be written ([`ProfileReference::is_writable`],
     ///   [`MixingHints::is_writable`]), or its spectral data names an ink
     ///   twice or by no name, or has no bytes for one.
+    ///
+    /// A cover that is printed on another paper than the pages inside:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DeviceSpace, DocumentBuilder, NewOutputIntent};
+    /// # let coated = b"an ICC profile".to_vec();
+    /// let intent = NewOutputIntent::new(b"GTS_PDFX", "FOGRA51")
+    ///     .registry("https://registry.color.org")
+    ///     .profile(coated, DeviceSpace::Cmyk);
+    /// let mut builder = DocumentBuilder::with_version(2, 0);
+    /// builder.add_page(200.0, 100.0, |cover| assert!(cover.output_intent(intent.clone())));
+    /// builder.add_page(200.0, 100.0, |_| {});
+    ///
+    /// let mut older = DocumentBuilder::new();
+    /// older.add_page(200.0, 100.0, |page| assert!(!page.output_intent(intent)));
+    /// ```
     pub fn output_intent(&mut self, intent: NewOutputIntent) -> bool {
         if !self.page_intents
             || !intent.has_writable_inks()
@@ -5584,6 +5845,26 @@ impl PageBuilder {
     /// than the content unmarked, because content drawn outside the layer its
     /// caller put it in shows when the layer is hidden, and hiding it was the
     /// point.
+    ///
+    /// A plan with its measurements on a layer of their own:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder};
+    /// let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// let measurements = builder.add_layer("Measurements", true).ok_or("no layers")?;
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     page.raw(b"20 20 160 60 re S");
+    ///     assert!(page.optional(measurements, |page| {
+    ///         page.text(b"F", 8.0, 90.0, 10.0, "16 m");
+    ///     }));
+    /// });
+    /// # let doc = CosDocument::open(builder.finish())?;
+    /// # let page = pages::at(&doc, 0).ok_or("no page")?;
+    /// # let content = String::from_utf8(pages::content_bytes(&doc, &page))?;
+    /// # assert_eq!(content.matches("/OC /").count(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn optional(&mut self, layer: LayerId, draw: impl FnOnce(&mut PageBuilder)) -> bool {
         let began = self.begin_optional(layer);
         if began {
@@ -5605,6 +5886,26 @@ impl PageBuilder {
     /// Returns false, writing nothing, where [`PageBuilder::optional`] does.
     /// What is drawn then is in no layer, and shows whatever the layer says.
     /// The matching `end_optional` is still owed, and ends nothing.
+    ///
+    /// A drawing that comes operator by operator, and says itself where a layer begins:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::DocumentBuilder;
+    /// let mut builder = DocumentBuilder::new();
+    /// let notes = builder.add_layer("Notes", true).ok_or("no layers")?;
+    /// let drawing = ["20 20 160 60 re S", "begin notes", "30 30 9 9 re f", "end", "0 0 9 9 re f"];
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     for line in drawing {
+    ///         match line {
+    ///             "begin notes" => assert!(page.begin_optional(notes)),
+    ///             "end" => assert!(page.end_optional()),
+    ///             operators => page.raw(operators.as_bytes()),
+    ///         }
+    ///     }
+    ///     assert!(!page.end_optional(), "none is open");
+    /// });
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn begin_optional(&mut self, layer: LayerId) -> bool {
         let resource = layer.resource();
         let is_known =
@@ -5748,6 +6049,28 @@ impl PageBuilder {
     ///   already open, or the page's `/Properties` would pass
     ///   [`crate::limits::MAX_DICT_ENTRIES`], the most entries this crate's
     ///   reader keeps of one dictionary.
+    ///
+    /// A chart among the text of a page, with the figures it was drawn from:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{
+    /// #     pages, CosDocument, DocumentBuilder, FileRelationship, NewAssociatedFile,
+    /// # };
+    /// let kind = FileRelationship::Data;
+    /// let figures =
+    ///     NewAssociatedFile::new("tides.csv", "text/csv", kind, b"1,4.2\n2,4.5\n".to_vec());
+    /// let mut builder = DocumentBuilder::with_version(2, 0);
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     assert!(page.with_associated_files(vec![figures.clone()], |page| {
+    ///         page.fill_rect(20.0, 20.0, 20.0, 42.0, 0.4);
+    ///         page.fill_rect(50.0, 20.0, 20.0, 45.0, 0.4);
+    ///     }));
+    /// });
+    /// # let doc = CosDocument::open(builder.finish())?;
+    /// # let page = pages::at(&doc, 0).ok_or("no page")?;
+    /// # assert!(pages::content_bytes(&doc, &page).starts_with(b"/AF /AF0 BDC"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn with_associated_files(
         &mut self,
         files: Vec<NewAssociatedFile>,
@@ -5767,6 +6090,25 @@ impl PageBuilder {
     /// Returns false, writing nothing, where that writes nothing. What is
     /// drawn then is drawn without the files. The matching
     /// `end_associated_files` is still owed, and ends nothing.
+    ///
+    /// A chart whose bars are drawn as they are worked out:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, FileRelationship, NewAssociatedFile};
+    /// # let figures = |data: Vec<u8>| {
+    /// #     NewAssociatedFile::new("tides.csv", "text/csv", FileRelationship::Data, data)
+    /// # };
+    /// let heights = [42.0, 45.0, 39.0];
+    /// let mut builder = DocumentBuilder::with_version(2, 0);
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     assert!(page.begin_associated_files(vec![figures(b"42,45,39".to_vec())]));
+    ///     for (place, height) in heights.iter().enumerate() {
+    ///         page.fill_rect(20.0 + 30.0 * place as f64, 20.0, 20.0, *height, 0.4);
+    ///     }
+    ///     assert!(page.end_associated_files());
+    ///     assert!(!page.end_associated_files(), "none is begun");
+    /// });
+    /// ```
     pub fn begin_associated_files(&mut self, files: Vec<NewAssociatedFile>) -> bool {
         if !self.associated_allowed {
             if self.archival_space.is_some() {
@@ -5878,6 +6220,25 @@ impl PageBuilder {
 
     /// Sets `/TrimBox` (14.11.2), what is left of the page once it is cut, in the
     /// same coordinates as [`PageBuilder::set_crop_box`].
+    ///
+    /// A card to be cut out of a larger sheet, whose colour goes nine units over the edge, and of
+    /// which a viewer shows no more than is left:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// builder.add_page(240.0, 140.0, |page| {
+    ///     page.set_trim_box(20.0, 20.0, 220.0, 120.0);
+    ///     page.set_bleed_box(11.0, 11.0, 229.0, 129.0);
+    ///     page.set_crop_box(20.0, 20.0, 220.0, 120.0);
+    ///     page.fill_rect(11.0, 11.0, 218.0, 118.0, 0.9);
+    /// });
+    /// let doc = CosDocument::open(builder.finish())?;
+    /// let page = pages::at(&doc, 0).ok_or("no page")?;
+    /// assert_eq!((page.trim_box.width(), page.bleed_box.width()), (200.0, 218.0));
+    /// assert_eq!(page.size(), (200.0, 100.0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_trim_box(&mut self, x0: f64, y0: f64, x1: f64, y1: f64) {
         self.trim_box = Some([x0, y0, x1, y1]);
     }
@@ -5885,6 +6246,26 @@ impl PageBuilder {
     /// Writes text at a position, in points from the bottom-left.
     ///
     /// `font` names a font registered with [`DocumentBuilder::add_base_font`].
+    ///
+    /// Two lines, the second fifteen points below the first:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{pages, CosDocument};
+    /// use tinker_pdf_cos::DocumentBuilder;
+    ///
+    /// let mut builder = DocumentBuilder::new();
+    /// builder.add_base_font(b"Text", b"Times-Roman");
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     for (line, words) in ["The ferry leaves", "from the north quay."].iter().enumerate() {
+    ///         page.text(b"Text", 12.0, 20.0, 60.0 - 15.0 * line as f64, words);
+    ///     }
+    /// });
+    /// let doc = CosDocument::open(builder.finish())?;
+    /// let page = pages::at(&doc, 0).ok_or("no page")?;
+    /// let content = String::from_utf8(pages::content_bytes(&doc, &page))?;
+    /// assert!(content.contains("20 45 Td (from the north quay.) Tj"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn text(&mut self, font: &[u8], size: f64, x: f64, y: f64, text: &str) {
         // Recorded so `finish` can subset an embedded font to what the
         // document actually draws: each of the builder's own calls records
@@ -5924,6 +6305,20 @@ impl PageBuilder {
     /// interpreted. A caller that passes a `characters` its `codes` do not
     /// spell gets a document whose subset is wrong, which is why they are two
     /// parameters rather than one derived from the other.
+    ///
+    /// A word with a letter that ASCII has not, by its code in `WinAnsiEncoding`, set wide:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::DocumentBuilder;
+    /// # let mut builder = DocumentBuilder::new();
+    /// builder.add_base_font(b"F", b"Helvetica");
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     let (letters, words) = (1.5, 0.0);
+    ///     page.encoded_text(b"F", 12.0, 20.0, 40.0, (letters, words), b"Caf\xe9", "Café");
+    /// });
+    /// # let file = builder.finish();
+    /// # assert!(file.windows(6).any(|part| part == b"1.5 Tc"));
+    /// ```
     #[allow(clippy::too_many_arguments)]
     pub fn encoded_text(
         &mut self,
@@ -6011,6 +6406,27 @@ impl PageBuilder {
     /// this document declares: what a reader reads for the piece in place of
     /// what its codes or glyphs give back. With none this is `text_pieces`,
     /// byte for byte.
+    ///
+    /// An abbreviation that is read out in full, in the middle of its line:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, PieceText, TextPiece};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// let piece = |x, codes: &'static [u8], characters| TextPiece {
+    ///     font: b"F",
+    ///     x,
+    ///     text: PieceText::Codes { codes, characters },
+    /// };
+    /// let line = [piece(20.0, b"at ", "at "), piece(33.0, b"12 kn", "12 kn")];
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     let stated = [(1, "twelve knots")];
+    ///     assert!(page.text_pieces_stated(12.0, 40.0, (0.0, 0.0), &line, &stated));
+    ///     assert!(page.text_pieces(12.0, 20.0, (0.0, 0.0), &line), "and as it stands");
+    /// });
+    /// # let file = builder.finish();
+    /// # assert!(file.windows(26).any(|part| part == b"/ActualText (twelve knots)"));
+    /// ```
     pub fn text_pieces_stated(
         &mut self,
         size: f64,
@@ -6154,6 +6570,24 @@ impl PageBuilder {
     /// as large as its own document shows it, and is scaled from that. An image
     /// the document was told the orientation of
     /// ([`DocumentBuilder::orient_image`]) fills the rectangle as it is shown.
+    ///
+    /// A picture as wide as its column, and as high as that makes it:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, PictureFile};
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+    /// # let bytes = std::fs::read(path)?;
+    /// let picture = PictureFile::read(&bytes)?.picture(0)?;
+    /// let (across, down) = picture.size();
+    /// let width = 160.0;
+    /// let height = width * f64::from(down) / f64::from(across);
+    /// let mut builder = DocumentBuilder::new();
+    /// assert!(builder.add_image(b"Photo", &picture.image()));
+    /// builder.add_page(200.0, 200.0, |page| {
+    ///     page.image(b"Photo", 20.0, 180.0 - height, width, height);
+    /// });
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn image(&mut self, resource: &[u8], x: f64, y: f64, w: f64, h: f64) {
         let [a, b, c, d, e, f] = self.resources.placing(resource, [x, y, w, h]);
         self.content
@@ -6198,6 +6632,27 @@ impl PageBuilder {
     /// Returns false for a name no `/ICCBased` space was registered under,
     /// which is the one case where writing anything at all would name a
     /// resource the page does not carry.
+    ///
+    /// A box in the inks of one press, whatever a reader's screen makes of them, and its edge in
+    /// black alone:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder};
+    /// # let profile = b"an ICC profile";
+    /// let mut builder = DocumentBuilder::new();
+    /// assert!(builder.add_icc_color_space(b"Press", profile, 4));
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     assert!(page.set_fill_icc(b"Press", &[0.0, 0.8, 0.9, 0.1]));
+    ///     assert!(page.set_stroke_icc(b"Press", &[0.0, 0.0, 0.0, 1.0]));
+    ///     page.raw(b"20 20 160 60 re B");
+    ///     assert!(!page.set_fill_icc(b"Screen", &[1.0, 0.0, 0.0]), "there is none");
+    /// });
+    /// # let doc = CosDocument::open(builder.finish())?;
+    /// # let page = pages::at(&doc, 0).ok_or("no page")?;
+    /// # let content = String::from_utf8(pages::content_bytes(&doc, &page))?;
+    /// # assert!(content.contains("/Press cs\n0 0.8 0.9 0.1 scn"), "{content}");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_fill_icc(&mut self, resource: &[u8], components: &[f64]) -> bool {
         self.set_icc(resource, components, false)
     }
@@ -6240,6 +6695,26 @@ impl PageBuilder {
     /// cannot share the 0..1 clamp every other setter applies.
     ///
     /// Returns false for a name no CIE-based space was registered under.
+    ///
+    /// A swatch of a colour that was measured, and a line round it in one that no screen shows:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{pages, CieSpace, CosDocument, DocumentBuilder};
+    /// let range = [-128.0, 127.0, -128.0, 127.0];
+    /// let lab = CieSpace::Lab { white: [0.9642, 1.0, 0.8249], black: [0.0; 3], range };
+    /// let mut builder = DocumentBuilder::new();
+    /// builder.add_cie_color_space(b"Lab", &lab);
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     assert!(page.set_fill_cie(b"Lab", &[52.0, 48.0, 31.0]));
+    ///     assert!(page.set_stroke_cie(b"Lab", &[60.0, 300.0, 0.0])); // As far as the range goes.
+    ///     page.raw(b"20 20 160 60 re B");
+    /// });
+    /// # let doc = CosDocument::open(builder.finish())?;
+    /// # let page = pages::at(&doc, 0).ok_or("no page")?;
+    /// # let content = String::from_utf8(pages::content_bytes(&doc, &page))?;
+    /// # assert!(content.contains("/Lab CS\n60 127 0 SC"), "{content}");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_fill_cie(&mut self, resource: &[u8], components: &[f64]) -> bool {
         self.set_cie(resource, components, false)
     }
@@ -6282,6 +6757,26 @@ impl PageBuilder {
     /// for a reader to guess about.
     ///
     /// Returns false for a name no such space was registered under.
+    ///
+    /// A label in an ink of its own, pale within and full round the edge:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DeviceSpace, DocumentBuilder, Function};
+    /// let gold = Function::Exponential {
+    ///     domain: [0.0, 1.0],
+    ///     c0: vec![0.0; 4],
+    ///     c1: vec![0.0, 0.2, 0.7, 0.3],
+    ///     n: 1.0,
+    /// };
+    /// let mut builder = DocumentBuilder::new();
+    /// builder.add_separation_color_space(b"Gold", b"Gold 871", DeviceSpace::Cmyk, &gold);
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     assert!(page.set_fill_tint(b"Gold", &[0.2]));
+    ///     assert!(page.set_stroke_tint(b"Gold", &[1.0]));
+    ///     page.raw(b"20 20 160 60 re B");
+    ///     assert!(!page.set_fill_tint(b"Silver", &[1.0]), "there is none");
+    /// });
+    /// ```
     pub fn set_fill_tint(&mut self, resource: &[u8], tints: &[f64]) -> bool {
         self.set_tint(resource, tints, false)
     }
@@ -6336,6 +6831,25 @@ impl PageBuilder {
     /// and always have been; only this writer conflated them, by having one.
     /// Refused under a profile on the same terms as
     /// [`PageBuilder::set_fill_rgb`], and for the same clause.
+    ///
+    /// A red line round a grey box:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     assert!(page.set_fill_rgb(0.9, 0.9, 0.9) && page.set_stroke_rgb(0.8, 0.1, 0.1));
+    ///     page.raw(b"20 20 160 60 re B");
+    /// });
+    /// # let doc = CosDocument::open(builder.finish())?;
+    /// # let page = pages::at(&doc, 0).ok_or("no page")?;
+    /// # let content = String::from_utf8(pages::content_bytes(&doc, &page))?;
+    /// # assert!(
+    /// #     content.contains("0.9 0.9 0.9 rg") && content.contains("0.8 0.1 0.1 RG"),
+    /// #     "{content}"
+    /// # );
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_stroke_rgb(&mut self, r: f64, g: f64, b: f64) -> bool {
         if self.refuses_device_space(DeviceSpace::Rgb) {
             return false;
@@ -6357,6 +6871,24 @@ impl PageBuilder {
     ///
     /// Returns false when nothing is registered under `resource`, rather than
     /// writing a `gs` naming a resource the page does not carry.
+    ///
+    /// A stamp that is faint, and a line after it that is not:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, ExtGState};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica-Bold");
+    /// let faint = ExtGState { fill_alpha: Some(0.2), ..ExtGState::default() };
+    /// builder.add_ext_gstate(b"Faint", &faint);
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     page.raw(b"q");
+    ///     assert!(page.set_ext_gstate(b"Faint"));
+    ///     page.text(b"F", 48.0, 20.0, 30.0, "DRAFT");
+    ///     page.raw(b"Q");
+    ///     page.text(b"F", 12.0, 20.0, 80.0, "Harbour rules");
+    ///     assert!(!page.set_ext_gstate(b"Loud"), "there is none");
+    /// });
+    /// ```
     pub fn set_ext_gstate(&mut self, resource: &[u8]) -> bool {
         if !holds(&self.resources.ext_gstates, resource) {
             return false;
@@ -6371,6 +6903,23 @@ impl PageBuilder {
     /// The form's own `/Matrix` and `/BBox` place and clip it, so this writes
     /// the `Do` and nothing else; a caller wanting it somewhere else brackets
     /// the call with a `cm` through [`PageBuilder::raw`].
+    ///
+    /// One drawing three times, smaller each time and further on:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, FormXObject};
+    /// # let mut builder = DocumentBuilder::new();
+    /// let content = b"0 0 m 20 40 l 40 0 l h f";
+    /// let tree = FormXObject { bbox: [0.0, 0.0, 40.0, 40.0], matrix: None, group: None, content };
+    /// builder.add_form(b"Tree", &tree);
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     for (x, size) in [(20.0, 1.5), (90.0, 1.0), (140.0, 0.6)] {
+    ///         page.raw(format!("q {size} 0 0 {size} {x} 20 cm").as_bytes());
+    ///         assert!(page.form(b"Tree"));
+    ///         page.raw(b"Q");
+    ///     }
+    /// });
+    /// ```
     pub fn form(&mut self, resource: &[u8]) -> bool {
         if !holds(&self.resources.forms, resource) {
             return false;
@@ -6387,6 +6936,24 @@ impl PageBuilder {
     /// [`PageBuilder::set_fill_pattern`] over a shading pattern, which this
     /// writer does not emit; the equivalent here is a clip set with `W n`
     /// through [`PageBuilder::raw`] before the call.
+    ///
+    /// A round button, the shading within the circle and nowhere else:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DeviceSpace, DocumentBuilder, Function, Shading};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # let function =
+    /// #     Function::Exponential { domain: [0.0, 1.0], c0: vec![0.4], c1: vec![0.9], n: 1.0 };
+    /// let coords = [0.0, 20.0, 0.0, 80.0];
+    /// let color_space = DeviceSpace::Gray;
+    /// let metal = Shading::Axial { color_space, coords, function, extend: (true, true) };
+    /// builder.add_shading(b"Metal", &metal);
+    /// builder.add_page(100.0, 100.0, |page| {
+    ///     page.raw(b"q 80 50 m 80 90 20 90 20 50 c 20 10 80 10 80 50 c W n");
+    ///     assert!(page.shading(b"Metal"));
+    ///     page.raw(b"Q");
+    /// });
+    /// ```
     pub fn shading(&mut self, resource: &[u8]) -> bool {
         if !holds(&self.resources.shadings, resource) {
             return false;
@@ -6403,6 +6970,28 @@ impl PageBuilder {
     /// name can be an `scn` operand, so both operators are written together —
     /// a `scn` without its `cs` is a name in whatever space was in force, and
     /// the reader is entitled to read it as a number.
+    ///
+    /// A bar of a chart that is dotted, for whoever prints it in black, and so is the line round
+    /// the next:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, TilingPattern, TilingType};
+    /// # let mut builder = DocumentBuilder::new();
+    /// let dots = TilingPattern {
+    ///     bbox: [0.0, 0.0, 4.0, 4.0],
+    ///     x_step: 4.0,
+    ///     y_step: 4.0,
+    ///     matrix: None,
+    ///     tiling_type: TilingType::ConstantSpacing,
+    ///     content: b"1 1 1.5 1.5 re f",
+    /// };
+    /// builder.add_tiling_pattern(b"Dots", &dots);
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     assert!(page.set_fill_pattern(b"Dots") && page.set_stroke_pattern(b"Dots"));
+    ///     page.raw(b"20 20 40 60 re f 6 w 90 20 40 40 re S");
+    ///     assert!(!page.set_fill_pattern(b"Stripes"), "there is none");
+    /// });
+    /// ```
     pub fn set_fill_pattern(&mut self, resource: &[u8]) -> bool {
         if !holds(&self.resources.patterns, resource) {
             return false;
@@ -6440,6 +7029,23 @@ impl PageBuilder {
     /// rather than writing two-byte codes into a font whose codes are one byte
     /// — which would draw the wrong glyphs at the wrong widths and look like a
     /// font problem rather than an encoding one.
+    ///
+    /// Two glyphs of a font by their numbers, and a font that has no such codes:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, Glyph};
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+    /// # let program = std::fs::read(path)?;
+    /// let mut builder = DocumentBuilder::new();
+    /// builder.add_cid_font(b"Composite", b"TwoColours", &program);
+    /// builder.add_embedded_font(b"Simple", b"TwoColours", &program);
+    /// let line = [Glyph { id: 1, text: "A" }, Glyph { id: 4, text: " " }];
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     assert!(page.glyphs(b"Composite", 12.0, 20.0, 40.0, &line));
+    ///     assert!(!page.glyphs(b"Simple", 12.0, 20.0, 40.0, &line));
+    /// });
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn glyphs(&mut self, font: &[u8], size: f64, x: f64, y: f64, glyphs: &[Glyph<'_>]) -> bool {
         let Some(composite) = self.composite.get(font) else {
             return false;
@@ -6482,6 +7088,23 @@ impl PageBuilder {
     /// font's through `/Identity-H`, which also states their widths in `/W`.
     /// A CJK font's the document names ([`DocumentBuilder::cjk_font`]) are the
     /// text in UTF-16, and `/W` states the widths of its characters.
+    ///
+    /// A drawing that is stretched, turned by a little and clipped to a box, which is all in what
+    /// the operators say:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     page.raw(b"q 20 20 160 60 re W n 2 0.1 -0.1 1 10 10 cm");
+    ///     page.fill_rect(0.0, 0.0, 60.0, 60.0, 0.5);
+    ///     page.raw(b"Q");
+    /// });
+    /// let doc = CosDocument::open(builder.finish())?;
+    /// let page = pages::at(&doc, 0).ok_or("no page")?;
+    /// assert!(pages::content_bytes(&doc, &page).starts_with(b"q 20 20 160 60 re W n"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn raw(&mut self, operators: &[u8]) {
         let start = self.content.len();
         self.content.extend_from_slice(operators);
@@ -6526,6 +7149,27 @@ impl PageBuilder {
     /// object reference to the annotation that makes it go somewhere — and
     /// what ISO 14289-1 asks of every annotation in a tagged file. Outside any
     /// element the annotation is written as it always was, in no structure.
+    ///
+    /// A line of a contents page that goes to its chapter, and that is a link to whoever hears the
+    /// document as well:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{links, pages, CosDocument, DestKind, DocumentBuilder, Tag, Target};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// let chapter = Target::Page { index: 1, view: DestKind::Fit };
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     page.tagged_with(&Tag::new(b"Link"), |page| {
+    ///         page.text(b"F", 12.0, 20.0, 40.0, "Tides");
+    ///         assert!(page.link(20.0, 36.0, 52.0, 52.0, &chapter));
+    ///     });
+    ///     assert!(!page.link(20.0, 36.0, 20.0, 52.0, &chapter), "nobody could click it");
+    /// });
+    /// builder.add_page(200.0, 100.0, |_| {});
+    /// let doc = CosDocument::open(builder.finish())?;
+    /// assert_eq!(links(&doc, pages::references(&doc)[0]).len(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn link(&mut self, x0: f64, y0: f64, x1: f64, y1: f64, target: &Target) -> bool {
         if !self.push_link(x0, y0, x1, y1, target, None) {
             return false;
@@ -6548,6 +7192,27 @@ impl PageBuilder {
     /// writes the association [`PageBuilder::link`] describes; an annotation
     /// whose key names no element is written in no structure, as an
     /// untagged one is. Refused for the same reasons `link` refuses.
+    ///
+    /// A link whose place is known once the line is laid out, for the element that was drawn
+    /// before:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Tag, Target};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// let address = Target::Uri("https://example.org/ferry".to_string());
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     page.tagged_with(&Tag::new(b"Link").keyed(12, 0), |page| {
+    ///         page.text(b"F", 12.0, 20.0, 40.0, "the timetable");
+    ///     });
+    ///     assert!(page.link_for(12, 20.0, 36.0, 92.0, 52.0, &address));
+    /// });
+    /// let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let of_the_link = editor.object_at("/Root/StructTreeRoot/K/0/K/0/K")?;
+    /// assert_eq!(of_the_link.as_array().map(|all| all.len()), Some(2));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn link_for(
         &mut self,
         key: u64,
@@ -6601,6 +7266,28 @@ impl PageBuilder {
     ///
     /// Returns false, adding nothing, for a `link` this page does not have,
     /// and where [`PageBuilder::associate_file`] would, for the same reasons.
+    ///
+    /// A link to a page of the web, with a copy of the page for when it is gone:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, FileRelationship, NewAssociatedFile,
+    /// #     Target,
+    /// # };
+    /// let kind = FileRelationship::Supplement;
+    /// let copy = NewAssociatedFile::new("ferry.html", "text/html", kind, b"<p>At 8.15.".to_vec());
+    /// let mut builder = DocumentBuilder::with_version(2, 0);
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     let ferry = Target::Uri("https://example.org/ferry".to_string());
+    ///     assert!(page.link(20.0, 36.0, 92.0, 52.0, &ferry));
+    ///     assert!(page.associate_file_with_link(0, copy.clone()));
+    ///     assert!(!page.associate_file_with_link(1, copy), "the page has one link");
+    /// });
+    /// let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// assert!(editor.object_at("/Root/Pages/Kids/0/Annots/0/AF/0").is_ok());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn associate_file_with_link(&mut self, link: usize, file: NewAssociatedFile) -> bool {
         if link >= self.links.len() {
             return false;
@@ -6781,6 +7468,30 @@ pub(crate) fn complemented_decode() -> Object {
 /// shape 12.3.3 gives a heading. [`DocumentBuilder::dangling_destinations`]
 /// names every such name before the document is finished, so the refusal is
 /// not silent.
+///
+/// The three ways that a link goes: to a page, to a place by its name, and out of the document.
+///
+/// ```
+/// use tinker_pdf_cos::{DestKind, DocumentBuilder, Target};
+///
+/// let targets = [
+///     Target::Page { index: 1, view: DestKind::Fit },
+///     Target::Named(b"timetable".to_vec()),
+///     Target::Uri("https://example.org/ferry".to_string()),
+/// ];
+/// let mut builder = DocumentBuilder::new();
+/// builder.add_page(200.0, 100.0, |page| {
+///     for (line, target) in targets.iter().enumerate() {
+///         let y = 20.0 * line as f64;
+///         assert!(page.link(20.0, y, 180.0, y + 15.0, target));
+///     }
+///     let nowhere = Target::Uri(" ".to_string());
+///     assert!(!page.link(20.0, 80.0, 180.0, 95.0, &nowhere));
+/// });
+/// builder.add_page(200.0, 100.0, |_| {});
+/// builder.add_named_destination(b"timetable", 1, DestKind::FitH { top: Some(60.0) });
+/// assert!(builder.dangling_destinations().is_empty());
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Target {
@@ -6897,6 +7608,33 @@ struct LinkAnnotation {
 }
 
 /// One outline entry to write (12.3.3).
+///
+/// Two chapters under a heading that goes nowhere itself, open as the document is:
+///
+/// ```
+/// use tinker_pdf_cos::{outline, CosDocument, DestKind, DocumentBuilder, OutlineEntry, Target};
+///
+/// let chapter = |title: &str, index| OutlineEntry {
+///     title: title.to_string(),
+///     target: Some(Target::Page { index, view: DestKind::Fit }),
+///     ..OutlineEntry::default()
+/// };
+/// let part = OutlineEntry {
+///     title: "The coast".to_string(),
+///     open: true,
+///     children: vec![chapter("Tides", 0), chapter("Lights", 1)],
+///     ..OutlineEntry::default()
+/// };
+/// let mut builder = DocumentBuilder::new();
+/// builder.add_page(200.0, 100.0, |_| {});
+/// builder.add_page(200.0, 100.0, |_| {});
+/// assert!(builder.set_outline(vec![part]));
+///
+/// let read = outline(&CosDocument::open(builder.finish())?);
+/// assert!(read[0].open && read[0].destination.is_none());
+/// assert_eq!(read[0].children[1].title, "Lights");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OutlineEntry {
     /// The visible text.
@@ -6973,6 +7711,26 @@ pub(crate) fn outline_is_writable(entries: &[OutlineEntry]) -> bool {
 /// Association's example file for it describes as able to *"override the
 /// output intent for the document in the catalog"*; the Arlington model lists
 /// the page entry as 2.0's. Built by chaining from [`NewOutputIntent::new`].
+///
+/// What a sheet is printed on, for a machine that knows the name of it and for a person:
+///
+/// ```
+/// use tinker_pdf_cos::{DeviceSpace, DocumentBuilder, NewOutputIntent};
+///
+/// # let coated = b"an ICC profile".to_vec();
+/// let intent = NewOutputIntent::new(b"GTS_PDFX", "FOGRA51")
+///     .condition("Offset printing on coated paper")
+///     .registry("https://registry.color.org")
+///     .info("As agreed with the printer")
+///     .profile(coated, DeviceSpace::Cmyk);
+/// assert_eq!(intent.output_condition_identifier, "FOGRA51");
+///
+/// let mut builder = DocumentBuilder::with_version(2, 0);
+/// builder.add_page(200.0, 100.0, |page| {
+///     assert!(page.output_intent(intent));
+///     assert!(!page.output_intent(NewOutputIntent::new(b"GTS_PDFX", "")));
+/// });
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct NewOutputIntent {
@@ -7053,6 +7811,24 @@ impl NewOutputIntent {
 /// The values the Arlington model lists for the key, the first four since
 /// ISO 19005-3 carried them on 1.7 and the next three since 2.0. The approved
 /// errata quote the entry's definition and leave the list to the 2.0 text.
+///
+/// What a file is to a document, by the word that somebody typed, and what they may type:
+///
+/// ```
+/// use tinker_pdf_cos::{FileRelationship, NewAssociatedFile};
+///
+/// let kind = |typed: &str| FileRelationship::from_name(typed.as_bytes());
+/// let data = kind("Data").ok_or("no such word")?;
+/// let file = NewAssociatedFile::new("tides.csv", "text/csv", data, b"day,height\n".to_vec());
+/// assert_eq!(file.relationship, FileRelationship::Data);
+///
+/// let words: Vec<String> = FileRelationship::ALL
+///     .iter()
+///     .map(|kind| String::from_utf8_lossy(kind.name()).into_owned())
+///     .collect();
+/// assert!(words.contains(&"Source".to_string()) && kind("Spreadsheet").is_none());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum FileRelationship {
@@ -7120,6 +7896,24 @@ impl FileRelationship {
 /// The two say which filter is needed to decrypt the document, and which version of
 /// it. What a filter's name is there is Table 28's to say, whose text is not at
 /// hand; the Arlington model has both as names, and the first as required.
+///
+/// An encrypted report within a cover that anybody can open, and which program has to read it:
+///
+/// ```
+/// use tinker_pdf_cos::{DocumentBuilder, FileRelationship, NewAssociatedFile, PayloadEncryption};
+///
+/// # let sealed = b"%PDF-2.0, encrypted".to_vec();
+/// let vault = PayloadEncryption::new("Vault").version("2");
+/// assert!(vault.is_writable() && !PayloadEncryption::new("").is_writable());
+///
+/// let kind = FileRelationship::EncryptedPayload;
+/// let report = NewAssociatedFile::new("report.pdf", "application/pdf", kind, sealed);
+/// assert!(!report.is_writable(), "nothing says what it is encrypted by");
+/// let report = report.encrypted_by(vault);
+/// let mut cover = DocumentBuilder::with_version(2, 0);
+/// cover.add_page(200.0, 100.0, |_| {});
+/// assert!(cover.associate_file(report));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct PayloadEncryption {
@@ -7180,6 +7974,28 @@ impl PayloadEncryption {
 /// the MD5 `/CheckSum`, as `DocumentEditor::attach_file` writes them. Not
 /// filed in `/Names /EmbeddedFiles`: the errata say that is "not required
 /// unless stated otherwise".
+///
+/// The figures that a chart was drawn from, with the page that has it:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentEditor, Object, PdfString};
+/// use tinker_pdf_cos::{DocumentBuilder, FileRelationship, NewAssociatedFile};
+///
+/// let kind = FileRelationship::Data;
+/// let figures = NewAssociatedFile::new("tides.csv", "text/csv", kind, b"1,4.2\n2,4.5\n".to_vec())
+///     .description("The heights of the chart, in metres");
+/// assert!(figures.is_writable());
+/// let no_type = NewAssociatedFile::new("tides.csv", "a table", kind, Vec::new());
+/// assert!(!no_type.is_writable());
+///
+/// let mut builder = DocumentBuilder::with_version(2, 0);
+/// builder.add_page(200.0, 100.0, |page| assert!(page.associate_file(figures)));
+/// let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// let name = editor.object_at("/Root/Pages/Kids/0/AF/0/UF")?;
+/// assert_eq!(name, Object::String(PdfString::literal(b"tides.csv".to_vec())));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct NewAssociatedFile {
@@ -7220,6 +8036,18 @@ impl NewAssociatedFile {
 
     /// The same file as an encrypted payload, encrypted as `encryption` says:
     /// its relationship is [`FileRelationship::EncryptedPayload`].
+    ///
+    /// Whatever it was said to be before:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{FileRelationship, NewAssociatedFile, PayloadEncryption};
+    /// # let sealed = b"%PDF-2.0, encrypted".to_vec();
+    /// let kind = FileRelationship::Unspecified;
+    /// let report = NewAssociatedFile::new("report.pdf", "application/pdf", kind, sealed)
+    ///     .encrypted_by(PayloadEncryption::new("Vault"));
+    /// assert_eq!(report.relationship, FileRelationship::EncryptedPayload);
+    /// assert!(report.is_writable());
+    /// ```
     #[must_use]
     pub fn encrypted_by(mut self, encryption: PayloadEncryption) -> NewAssociatedFile {
         self.relationship = FileRelationship::EncryptedPayload;
@@ -7271,6 +8099,24 @@ impl NewAssociatedFile {
 /// `crates/tinker-pdf/tests/pdfa_writer.rs`, which builds under this profile
 /// and validates against that one — which is the only place the agreement
 /// matters and the only place a divergence would show.
+///
+/// The names of what a file may claim to be, for a choice of them:
+///
+/// ```
+/// use tinker_pdf_cos::{ArchivalLevel, ArchivalPart};
+///
+/// let levels =
+///     [ArchivalLevel::A, ArchivalLevel::B, ArchivalLevel::U, ArchivalLevel::E, ArchivalLevel::F];
+/// let names = |part: ArchivalPart| -> Vec<String> {
+///     let of_it = levels.into_iter().filter(|level| part.allows(*level));
+///     let name = |level: ArchivalLevel| {
+///         format!("PDF/A-{}{}", part.number(), level.letter().to_lowercase())
+///     };
+///     of_it.map(name).collect()
+/// };
+/// assert_eq!(names(ArchivalPart::One), ["PDF/A-1a", "PDF/A-1b"]);
+/// assert_eq!(names(ArchivalPart::Three), ["PDF/A-3a", "PDF/A-3b", "PDF/A-3u"]);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ArchivalPart {
     /// ISO 19005-1, on PDF 1.4.
@@ -7321,6 +8167,22 @@ impl ArchivalPart {
 }
 
 /// The conformance level, for the parts that have one.
+///
+/// What a file says of its level in its metadata, which one of part 4 may leave out:
+///
+/// ```
+/// use tinker_pdf_cos::ArchivalLevel;
+///
+/// let claim = |part: u8, level: Option<ArchivalLevel>| {
+///     let level = level.map_or(String::new(), |level| {
+///         format!("<pdfaid:conformance>{}</pdfaid:conformance>", level.letter())
+///     });
+///     format!("<pdfaid:part>{part}</pdfaid:part>{level}")
+/// };
+/// let basic = claim(2, Some(ArchivalLevel::B));
+/// assert_eq!(basic, "<pdfaid:part>2</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance>");
+/// assert_eq!(claim(4, None), "<pdfaid:part>4</pdfaid:part>");
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ArchivalLevel {
     /// Accessible: level B plus a tagged structure tree.
@@ -7374,6 +8236,34 @@ const ARCHIVAL_REVISION: u16 = 2020;
 /// vendor` ([THIRDPARTY.md], the roadmap's NG-03).
 ///
 /// [THIRDPARTY.md]: https://github.com/tinker-pdf/tinker-pdf/blob/main/THIRDPARTY.md
+///
+/// A letter for an archive, in the colours of a screen:
+///
+/// ```
+/// use tinker_pdf_cos::{
+///     ArchivalLevel, ArchivalPart, ArchivalProfile, DeviceSpace, DocumentBuilder,
+/// };
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let program = std::fs::read(path)?;
+/// # let srgb = b"an ICC profile".to_vec();
+/// let letter = ArchivalProfile {
+///     part: ArchivalPart::Two,
+///     level: Some(ArchivalLevel::B),
+///     destination_profile: srgb,
+///     destination_space: DeviceSpace::Rgb,
+///     output_condition: "sRGB".to_string(),
+///     language: Some("en-GB".to_string()),
+/// };
+/// let mut builder = DocumentBuilder::archival(letter);
+/// assert!(builder.add_embedded_font(b"F", b"TwoColours", &program));
+/// builder.add_page(200.0, 100.0, |page| {
+///     assert!(page.set_fill_rgb(0.1, 0.2, 0.5));
+///     page.text(b"F", 12.0, 20.0, 40.0, "A");
+/// });
+/// assert!(builder.finish_archival()?.starts_with(b"%PDF-1.7"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArchivalProfile {
     /// Which part.
@@ -7428,6 +8318,30 @@ impl ArchivalProfile {
 /// validation time — which is the whole point of the profile, since a builder
 /// that emitted what the validator rejects would make the validator the last
 /// line of defence rather than the second.
+///
+/// What was asked for and is not in the file, for whoever asked, each with where the standard
+/// says so:
+///
+/// ```
+/// use tinker_pdf_cos::{ArchivalRefusal, DeviceSpace, DocumentBuilder};
+/// # use tinker_pdf_cos::{ArchivalLevel, ArchivalPart, ArchivalProfile};
+///
+/// # let mut builder = DocumentBuilder::archival(ArchivalProfile {
+/// #     part: ArchivalPart::One,
+/// #     level: Some(ArchivalLevel::B),
+/// #     destination_profile: b"an ICC profile".to_vec(),
+/// #     destination_space: DeviceSpace::Cmyk,
+/// #     output_condition: "FOGRA39".to_string(),
+/// #     language: None,
+/// # });
+/// assert!(!builder.add_base_font(b"F", b"Helvetica"));
+/// builder.add_page(200.0, 100.0, |page| assert!(!page.set_fill_rgb(1.0, 0.0, 0.0)));
+///
+/// let refusals: &[ArchivalRefusal] = builder.refusals();
+/// assert_eq!(refusals[1], ArchivalRefusal::DeviceColour { space: DeviceSpace::Rgb });
+/// let clauses: Vec<&str> = refusals.iter().map(ArchivalRefusal::clause).collect();
+/// assert_eq!(clauses, ["6.3.4", "6.2.3.3"]);
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ArchivalRefusal {
     /// A font with no embedded program: the standard 14, or a named-encoding
@@ -7723,6 +8637,30 @@ impl core::fmt::Display for ArchivalRefusal {
 impl std::error::Error for ArchivalRefusal {}
 
 /// Assembles a document.
+///
+/// A report of two pages, with its title, its language and a bookmark for each page:
+///
+/// ```
+/// use tinker_pdf_cos::{metadata, outline, pages, CosDocument};
+/// use tinker_pdf_cos::{DestKind, DocumentBuilder, OutlineEntry, Target};
+///
+/// let mut builder = DocumentBuilder::new();
+/// builder.add_base_font(b"Text", b"Helvetica");
+/// builder.set_info(b"Title", "Harbour report");
+/// builder.set_language("en-GB");
+/// let mut bookmarks = Vec::new();
+/// for (index, title) in [(0, "Tides"), (1, "Lights")] {
+///     builder.add_page(200.0, 100.0, |page| page.text(b"Text", 18.0, 20.0, 60.0, title));
+///     let target = Some(Target::Page { index, view: DestKind::Fit });
+///     bookmarks.push(OutlineEntry { title: title.into(), target, ..OutlineEntry::default() });
+/// }
+/// assert!(builder.set_outline(bookmarks));
+///
+/// let report = CosDocument::open(builder.finish())?;
+/// assert_eq!((pages::count(&report), outline(&report).len()), (2, 2));
+/// assert_eq!(metadata(&report).title.as_deref(), Some("Harbour report"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct DocumentBuilder {
     names: Arc<NameTable>,
     objects: ObjectSet,
@@ -7950,6 +8888,22 @@ impl DocumentBuilder {
     ///   document claiming `/Marked true`.
     ///
     /// Written only when the document has a structure tree to hold it.
+    ///
+    /// A book that has its own words for its parts, and a reader that has not:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::DocumentBuilder;
+    /// let mut builder = DocumentBuilder::new();
+    /// assert!(builder.map_role(b"chapter", b"Sect") && builder.map_role(b"prologue", b"chapter"));
+    /// assert!(!builder.map_role(b"chapter", b"Part"), "it is a section already");
+    /// assert!(!builder.map_role(b"P", b"Sect"), "a paragraph is one to everybody");
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     page.tagged(b"prologue", |page| page.tagged(b"P", |page| page.raw(b"20 40 90 9 re f")));
+    /// });
+    /// # let file = builder.finish();
+    /// # let holds = |text: &str| file.windows(text.len()).any(|part| part == text.as_bytes());
+    /// # assert!(holds("/RoleMap <</chapter /Sect/prologue /chapter>>"));
+    /// ```
     pub fn map_role(&mut self, custom: &[u8], standard: &[u8]) -> bool {
         if custom.is_empty()
             || standard.is_empty()
@@ -8005,6 +8959,22 @@ impl DocumentBuilder {
     /// - `uri` is empty, which Table 356's required `/NS` cannot be;
     /// - as many namespaces are registered as [`crate::limits::MAX_ARRAY_LEN`],
     ///   the most `/Namespaces` entries this crate's reader keeps.
+    ///
+    /// Elements of HTML's kinds, which the document says are HTML's:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, Tag};
+    /// let html = "http://www.w3.org/1999/xhtml";
+    /// let mut builder = DocumentBuilder::with_version(2, 0);
+    /// let of_html = builder.add_namespace(html).ok_or("no namespaces")?;
+    /// assert_eq!(builder.add_namespace(html), Some(of_html));
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     let section = Tag::new(b"section").namespace(of_html);
+    ///     page.tagged_with(&section, |page| page.raw(b"20 40 90 9 re f"));
+    /// });
+    /// assert_eq!(DocumentBuilder::new().add_namespace(html), None); // Of PDF 1.7.
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn add_namespace(&mut self, uri: &str) -> Option<NamespaceId> {
         if self.declared_version() < (2, 0) || uri.is_empty() {
             return None;
@@ -8043,6 +9013,21 @@ impl DocumentBuilder {
     ///
     /// `/URL` and `/ExtensionRevision` are PDF 2.0 entries, written only in a
     /// document declaring it.
+    ///
+    /// Two extensions of one developer's, for which PDF 2.0 has room:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{extensions, CosDocument, DeveloperExtension, DocumentBuilder};
+    /// let seals = DeveloperExtension::new("ACME", (2, 0), 1);
+    /// let mut builder = DocumentBuilder::with_version(2, 0);
+    /// builder.add_page(200.0, 100.0, |_| {});
+    /// assert!(builder.declare_extension(&seals));
+    /// assert!(builder.declare_extension(&DeveloperExtension::new("ACME", (2, 0), 2)));
+    /// assert_eq!(extensions(&CosDocument::open(builder.finish())?).len(), 2);
+    ///
+    /// assert!(!DocumentBuilder::new().declare_extension(&seals), "it extends PDF 2.0");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn declare_extension(&mut self, extension: &DeveloperExtension) -> bool {
         let version = self.declared_version();
         crate::extensions::declare(
@@ -8070,6 +9055,23 @@ impl DocumentBuilder {
     /// - it is written under any other part, which records
     ///   [`ArchivalRefusal::AssociatedFile`];
     /// - [`NewAssociatedFile::is_writable`] refuses the file.
+    ///
+    /// The text that a document was made of, for whoever has to change it:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, FileRelationship, NewAssociatedFile};
+    /// let source = || {
+    ///     let kind = FileRelationship::Source;
+    ///     NewAssociatedFile::new("rules.md", "text/markdown", kind, b"# Harbour rules\n".to_vec())
+    /// };
+    /// let mut builder = DocumentBuilder::with_version(2, 0);
+    /// builder.add_page(200.0, 100.0, |_| {});
+    /// assert!(builder.associate_file(source()));
+    /// # let file = builder.finish();
+    /// # assert!(file.windows(23).any(|part| part == b"/AFRelationship /Source"));
+    ///
+    /// assert!(!DocumentBuilder::new().associate_file(source()), "PDF 1.7 has no such files");
+    /// ```
     pub fn associate_file(&mut self, file: NewAssociatedFile) -> bool {
         if !self.associated_files_allowed() {
             if self.profile.is_some() {
@@ -8098,6 +9100,26 @@ impl DocumentBuilder {
     ///
     /// Returns false, adding nothing, where
     /// [`DocumentBuilder::associate_file`] would, for the same reasons.
+    ///
+    /// What the tags of a document mean, in the words of whoever chose them:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, FileRelationship, NewAssociatedFile,
+    /// # };
+    /// let kind = FileRelationship::Schema;
+    /// let words =
+    ///     NewAssociatedFile::new("tags.txt", "text/plain", kind, b"note: beside it".to_vec());
+    /// let mut builder = DocumentBuilder::with_version(2, 0);
+    /// assert!(builder.associate_file_with_structure(words));
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     page.tagged(b"P", |page| page.raw(b"20 40 90 9 re f"));
+    /// });
+    /// let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// assert!(editor.object_at("/Root/StructTreeRoot/AF/0").is_ok());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn associate_file_with_structure(&mut self, file: NewAssociatedFile) -> bool {
         if !self.associated_files_allowed() {
             if self.profile.is_some() {
@@ -8240,6 +9262,24 @@ impl DocumentBuilder {
     /// - `namespace`'s map holds [`crate::limits::MAX_DICT_ENTRIES`] types
     ///   already, the most entries of one dictionary this crate's parser
     ///   keeps — [`DocumentBuilder::map_role`]'s reason.
+    ///
+    /// Two words of a vocabulary of the caller's own, each as what PDF 2.0 has for it:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, Tag, PDF_2_0_NAMESPACE};
+    /// let mut builder = DocumentBuilder::with_version(2, 0);
+    /// let own = builder.add_namespace("https://example.org/books").ok_or("no namespaces")?;
+    /// let standard = builder.add_namespace(PDF_2_0_NAMESPACE).ok_or("no namespaces")?;
+    /// for (word, kind) in [(&b"epigraph"[..], &b"BlockQuote"[..]), (b"endnote", b"FENote")] {
+    ///     assert!(builder.map_role_in(own, word, kind, standard));
+    /// }
+    /// assert!(!builder.map_role_in(own, b"motto", b"epigraph", own), "within one vocabulary");
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     let epigraph = Tag::new(b"epigraph").namespace(own);
+    ///     page.tagged_with(&epigraph, |page| page.raw(b"20 40 90 9 re f"));
+    /// });
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn map_role_in(
         &mut self,
         namespace: NamespaceId,
@@ -8322,6 +9362,19 @@ impl DocumentBuilder {
     ///
     /// An [`ArchivalProfile`] decides the version itself, because each part
     /// of ISO 19005 names one; [`DocumentBuilder::archival`] ignores this.
+    ///
+    /// A title in Japanese, which PDF 2.0 has in UTF-8:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{metadata, CosDocument, DocumentBuilder};
+    /// let mut builder = DocumentBuilder::with_version(2, 0);
+    /// builder.set_info(b"Title", "港の規則");
+    /// builder.add_page(200.0, 100.0, |_| {});
+    /// let doc = CosDocument::open(builder.finish())?;
+    /// assert_eq!(doc.header_version().as_deref(), Some("2.0"));
+    /// assert_eq!(metadata(&doc).title.as_deref(), Some("港の規則"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn with_version(major: u8, minor: u8) -> DocumentBuilder {
         DocumentBuilder {
@@ -8437,6 +9490,27 @@ impl DocumentBuilder {
     /// different lengths, when either is empty, or when the last code would be
     /// past 255 — each of which would write a font dictionary whose arrays
     /// disagree with each other.
+    ///
+    /// Three letters of Greek in a font that everybody has, which are read as what they are:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{font, pages, CosDocument, DocumentBuilder};
+    /// let mut builder = DocumentBuilder::new();
+    /// let names = ["alpha", "beta", "gamma"];
+    /// assert!(builder.add_named_font(b"Greek", b"Times-Roman", 1, &names, &[523, 549, 411]));
+    /// assert!(!builder.add_named_font(b"Short", b"Times-Roman", 1, &names, &[523]));
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     page.encoded_text(b"Greek", 12.0, 20.0, 40.0, (0.0, 0.0), &[1, 2, 3], "αβγ");
+    /// });
+    /// let doc = CosDocument::open(builder.finish())?;
+    /// let page = pages::at(&doc, 0).ok_or("no page")?;
+    /// let resources = page.resources.as_deref().ok_or("no resources")?;
+    /// let fonts = font::from_resources(&doc, resources);
+    /// let greek = fonts.get(&doc.intern(b"Greek")).ok_or("no font")?;
+    /// let text: String = greek.decode(&[1, 2, 3]).into_iter().map(|code| code.text).collect();
+    /// assert_eq!(text, "αβγ");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn add_named_font(
         &mut self,
         resource: &[u8],
@@ -8535,6 +9609,25 @@ impl DocumentBuilder {
     /// outlines): that face is embedded as its default instance, written with
     /// a `CFF ` table. [`DocumentBuilder::add_embedded_font_at`] embeds
     /// another instance.
+    ///
+    /// A page that looks the same wherever it is read:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{font, pages, CosDocument, DocumentBuilder};
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+    /// # let program = std::fs::read(path)?;
+    /// let mut builder = DocumentBuilder::new();
+    /// assert!(builder.add_embedded_font(b"F", b"TwoColours", &program));
+    /// assert!(!builder.add_embedded_font(b"G", b"Nothing", b"no font at all"));
+    /// builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "A A"));
+    /// let doc = CosDocument::open(builder.finish())?;
+    /// let page = pages::at(&doc, 0).ok_or("no page")?;
+    /// let fonts = font::from_resources(&doc, page.resources.as_deref().ok_or("no resources")?);
+    /// let font = fonts.get(&doc.intern(b"F")).ok_or("no font")?;
+    /// assert!(font.program().is_some());
+    /// assert_eq!(font.width_of(u32::from(b'A')), (800.0, true));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn add_embedded_font(&mut self, resource: &[u8], base_font: &[u8], program: &[u8]) -> bool {
         match without_instance(program) {
             Some(program) => self.register_embedded_font(resource, base_font, program),
@@ -8558,6 +9651,24 @@ impl DocumentBuilder {
     /// Returns false, registering nothing, where `add_embedded_font` does, for
     /// a named instance the face does not have, and for a face the instancer
     /// refuses.
+    ///
+    /// A font at a weight, which one that has no weights is at any, and by a name that it has not:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::DocumentBuilder;
+    /// use tinker_pdf_font::variation::{Instance, UserCoordinate};
+    ///
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+    /// # let program = std::fs::read(path)?;
+    /// let bold = Instance::User(vec![UserCoordinate { tag: *b"wght", value: 700.0 }]);
+    /// let mut builder = DocumentBuilder::new();
+    /// assert!(builder.add_embedded_font_at(b"Bold", b"TwoColours-Bold", &program, &bold));
+    /// assert!(builder.add_cid_font_at(b"Wide", b"TwoColours-Bold", &program, &bold));
+    ///
+    /// let third = Instance::Named(2);
+    /// assert!(!builder.add_embedded_font_at(b"Third", b"TwoColours-Third", &program, &third));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn add_embedded_font_at(
         &mut self,
         resource: &[u8],
@@ -8642,6 +9753,23 @@ impl DocumentBuilder {
     /// A variable face is embedded as `add_embedded_font` embeds it: as it
     /// is, or as its default instance where its outlines are only in `CFF2`.
     /// [`DocumentBuilder::add_cid_font_at`] embeds another instance.
+    ///
+    /// The second form of a letter, which no character leads to:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, Glyph};
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+    /// # let program = std::fs::read(path)?;
+    /// let mut builder = DocumentBuilder::new();
+    /// assert!(builder.add_cid_font(b"F", b"TwoColours", &program));
+    /// let forms = [Glyph { id: 1, text: "A" }, Glyph { id: 2, text: "A" }];
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     assert!(page.glyphs(b"F", 12.0, 20.0, 40.0, &forms));
+    /// });
+    /// # let file = builder.finish();
+    /// # assert!(file.windows(10).any(|part| part == b"<00010002>"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn add_cid_font(&mut self, resource: &[u8], base_font: &[u8], program: &[u8]) -> bool {
         match without_instance(program) {
             Some(program) => self.register_cid_font(resource, base_font, program.into(), false),
@@ -8699,6 +9827,27 @@ impl DocumentBuilder {
     /// `None`, registering nothing, for a program `add_cid_font` refuses and
     /// for one whose outlines are only in `CFF2`, which no document embeds: a
     /// caller hands an instance of it instead.
+    ///
+    /// A line that is set on a page begun before its font was asked for:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{DocumentBuilder, Glyph, PlacedGlyph};
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+    /// # let program: Arc<[u8]> = std::fs::read(path)?.into();
+    /// let mut builder = DocumentBuilder::new();
+    /// let mut page = builder.begin_page(200.0, 100.0);
+    /// let font = builder.text_font(b"TwoColours", &program).ok_or("no font of a document's")?;
+    /// assert_eq!(builder.text_font(b"TwoColours", &program), Some(font.clone()));
+    ///
+    /// let line = [PlacedGlyph { glyph: Glyph { id: 1, text: "A" }, x: 0.0, rise: 0.0 }];
+    /// let mut content = Vec::new();
+    /// builder.glyph_run(&mut content, &font, 12.0, [1.0, 0.0, 0.0, 1.0, 20.0, 40.0], &line);
+    /// assert!(builder.draw_on(&mut page, &content));
+    /// builder.push_page(page);
+    /// assert!(!builder.draw_on(&mut DocumentBuilder::new().begin_page(200.0, 100.0), &content));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn text_font(&mut self, base_font: &[u8], program: &Arc<[u8]>) -> Option<Vec<u8>> {
         let held = self
             .cid_fonts
@@ -8838,6 +9987,23 @@ impl DocumentBuilder {
     /// the font draws it by the glyph, or the glyph's own.
     /// `None`, deciding nothing, for a glyph and text it does not hold, and
     /// for a resource that is none of these fonts of this document.
+    ///
+    /// A glyph that is drawn for one letter and later for another, and is read as the first:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, Glyph};
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+    /// # let program = std::fs::read(path)?;
+    /// let mut builder = DocumentBuilder::new();
+    /// builder.add_cid_font(b"F", b"TwoColours", &program);
+    /// assert_eq!(builder.decide_glyph_text(b"F", 1, "A").as_deref(), Some("A"));
+    /// assert_eq!(builder.decide_glyph_text(b"F", 1, "Α").as_deref(), Some("A")); // Alpha.
+    ///
+    /// let alpha = [Glyph { id: 1, text: "Α" }];
+    /// let read = builder.glyph_readings(b"F", &alpha).ok_or("no such font")?;
+    /// assert_ne!(read[0].text, alpha[0].text, "this one has to be stated");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn decide_glyph_text(&mut self, font: &[u8], id: u16, text: &str) -> Option<String> {
         if let Some(cjk) = self.cjk(font) {
             return cjk.text_of(&Glyph { id, text });
@@ -8962,6 +10128,20 @@ impl DocumentBuilder {
     /// the glyphs. [`PageBuilder::begin_stated`] for a stream a caller
     /// assembles; a stretch inside one run of glyphs is stated by
     /// [`DocumentBuilder::glyph_run_stated`].
+    ///
+    /// A price whose pence are set below the line, and that is read as one number:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::DocumentBuilder;
+    /// let mut builder = DocumentBuilder::new();
+    /// builder.add_base_font(b"F", b"Helvetica");
+    /// let mut content = b"0 0 200 5 re f\n".to_vec();
+    /// let price = b"BT /F 12 Tf 20 40 Td (1) Tj 8 TL T* (50) Tj ET";
+    /// builder.write_stated(&mut content, "1.50", price);
+    /// assert!(String::from_utf8(content.clone())?.contains("/ActualText (1.50)"));
+    /// builder.add_page(200.0, 100.0, |page| page.raw(&content));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn write_stated(&self, out: &mut Vec<u8>, text: &str, content: &[u8]) {
         open_stated(out, text, self.declared_version());
         out.extend_from_slice(content);
@@ -9041,6 +10221,28 @@ impl DocumentBuilder {
     /// Returns false, having written nothing, where `glyph_run` does, and
     /// where a span is empty, reaches past the run, or begins before the one
     /// before it ends.
+    ///
+    /// Two letters whose order on the page is not the one that they are read in:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, Glyph, PlacedGlyph, StatedGlyphs};
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+    /// # let program = std::fs::read(path)?;
+    /// let mut builder = DocumentBuilder::new();
+    /// builder.add_cid_font(b"F", b"TwoColours", &program);
+    /// let place = |id, text, x| PlacedGlyph { glyph: Glyph { id, text }, x, rise: 0.0 };
+    /// let line = [place(1, "A", 0.0), place(4, " ", 9.6)];
+    /// let whole = StatedGlyphs { glyphs: 0..2, text: " A" };
+    /// let past_the_end = StatedGlyphs { glyphs: 1..3, text: "?" };
+    ///
+    /// let at = [1.0, 0.0, 0.0, 1.0, 20.0, 40.0];
+    /// let mut content = Vec::new();
+    /// assert!(!builder.glyph_run_stated(&mut content, b"F", 12.0, at, &line, &[past_the_end]));
+    /// assert!(content.is_empty());
+    /// assert!(builder.glyph_run_stated(&mut content, b"F", 12.0, at, &line, &[whole]));
+    /// assert!(content.starts_with(b"BT"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn glyph_run_stated(
         &mut self,
         out: &mut Vec<u8>,
@@ -9212,6 +10414,28 @@ impl DocumentBuilder {
     /// Returns false, registering nothing, for an empty resource or name, an
     /// em of no units, and a resource name a font is already registered
     /// under.
+    ///
+    /// A flag of two colours as a sign that a line of text has in it, added when it is met first:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{ColourGlyph, DocumentBuilder, Glyph, PlacedGlyph};
+    /// let mut builder = DocumentBuilder::new();
+    /// assert!(builder.add_colour_font(b"Flags", b"Flags", 1000));
+    /// let mut line = Vec::new();
+    /// for (id, text, x) in [(5, "🏴", 0.0), (5, "🏴", 30.0)] {
+    ///     if !builder.has_colour_glyph(b"Flags", id) {
+    ///         let content = b"0 0 0.6 rg 0 0 900 350 re f 1 0.8 0 rg 0 350 900 350 re f";
+    ///         let bbox = [0.0, 0.0, 900.0, 700.0];
+    ///         let flag = ColourGlyph { id, advance: 1000.0, bbox, content };
+    ///         assert!(builder.add_colour_glyph(b"Flags", &flag));
+    ///     }
+    ///     line.push(PlacedGlyph { glyph: Glyph { id, text }, x, rise: 0.0 });
+    /// }
+    /// let mut content = Vec::new();
+    /// let at = [1.0, 0.0, 0.0, 1.0, 20.0, 40.0];
+    /// assert!(builder.colour_glyph_run(&mut content, b"Flags", 24.0, at, &line));
+    /// builder.add_page(200.0, 100.0, |page| page.raw(&content));
+    /// ```
     pub fn add_colour_font(&mut self, resource: &[u8], name: &[u8], units_per_em: u16) -> bool {
         if resource.is_empty()
             || name.is_empty()
@@ -9348,6 +10572,33 @@ impl DocumentBuilder {
     /// Returns false, having written nothing, where `colour_glyph_run` does,
     /// and where a span is empty, reaches past the run, or begins before the
     /// one before it ends.
+    ///
+    /// A sign that is made of two glyphs, a face and what it wears, and reads as one:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{ColourGlyph, DocumentBuilder, Glyph, PlacedGlyph, StatedGlyphs};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_colour_font(b"Signs", b"Signs", 1000);
+    /// # for id in [1, 2] {
+    /// #     let (bbox, content) = ([0.0, 0.0, 900.0, 900.0], b"1 0.8 0 rg 0 0 900 900 re f");
+    /// #     builder
+    /// #         .add_colour_glyph(b"Signs", &ColourGlyph { id, advance: 1000.0, bbox, content });
+    /// # }
+    /// let part = |id, rise| PlacedGlyph { glyph: Glyph { id, text: "" }, x: 0.0, rise };
+    /// let parts = [part(1, 0.0), part(2, 6.0)];
+    /// let sailor = StatedGlyphs { glyphs: 0..2, text: "🧑‍✈️" };
+    /// let mut content = Vec::new();
+    /// let at = [1.0, 0.0, 0.0, 1.0, 20.0, 40.0];
+    /// assert!(builder.colour_glyph_run_stated(
+    ///     &mut content,
+    ///     b"Signs",
+    ///     24.0,
+    ///     at,
+    ///     &parts,
+    ///     &[sailor],
+    /// ));
+    /// assert!(content.windows(11).any(|part| part == b"/ActualText"));
+    /// ```
     pub fn colour_glyph_run_stated(
         &mut self,
         out: &mut Vec<u8>,
@@ -9522,6 +10773,23 @@ impl DocumentBuilder {
     /// backdrop component, an `/SMask` naming a form that is not registered
     /// or carries no `/Group`, or a `/TR` that is no function of one value
     /// giving one.
+    ///
+    /// Two states, and one whose mask is a form that nobody has registered:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{BlendMode, DocumentBuilder, ExtGState, MaskKind, StateMask};
+    /// let mut builder = DocumentBuilder::new();
+    /// let faint = ExtGState { fill_alpha: Some(0.3), ..ExtGState::default() };
+    /// let shade = ExtGState { blend_mode: Some(BlendMode::Multiply), ..ExtGState::default() };
+    /// assert!(
+    ///     builder.add_ext_gstate(b"Faint", &faint) && builder.add_ext_gstate(b"Shade", &shade)
+    /// );
+    ///
+    /// let kind = MaskKind::Alpha;
+    /// let mask = StateMask::Group { kind, form: b"Stencil", backdrop: None, transfer: None };
+    /// let through = ExtGState { soft_mask: Some(mask), ..ExtGState::default() };
+    /// assert!(!builder.add_ext_gstate(b"Through", &through));
+    /// ```
     pub fn add_ext_gstate(&mut self, resource: &[u8], state: &ExtGState<'_>) -> bool {
         if state.fill_alpha.is_some_and(|v| !is_alpha(v))
             || state.stroke_alpha.is_some_and(|v| !is_alpha(v))
@@ -9656,6 +10924,26 @@ impl DocumentBuilder {
     /// construction rather than caught by a depth cap.
     ///
     /// Returns false for a degenerate `/BBox` or a non-finite `/Matrix`.
+    ///
+    /// A badge that draws with a font and an image of the document's, which it can name since both
+    /// were there before it:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, FormXObject, ImageData};
+    /// let mut builder = DocumentBuilder::new();
+    /// builder.add_base_font(b"F", b"Helvetica");
+    /// builder.add_image(b"Logo", &ImageData::Gray8 { width: 1, height: 1, data: &[90] });
+    /// let badge = FormXObject {
+    ///     bbox: [0.0, 0.0, 80.0, 30.0],
+    ///     matrix: None,
+    ///     group: None,
+    ///     content: b"q 20 0 0 20 5 5 cm /Logo Do Q BT /F 10 Tf 30 12 Td (Pilot) Tj ET",
+    /// };
+    /// assert!(builder.add_form(b"Badge", &badge));
+    /// builder.add_page(200.0, 100.0, |page| assert!(page.form(b"Badge")));
+    /// let flat = FormXObject { bbox: [0.0, 0.0, 80.0, 0.0], ..badge };
+    /// assert!(!builder.add_form(b"Flat", &flat));
+    /// ```
     pub fn add_form(&mut self, resource: &[u8], form: &FormXObject<'_>) -> bool {
         self.add_form_with_files(resource, form, &[])
     }
@@ -9673,6 +10961,26 @@ impl DocumentBuilder {
     /// [`ArchivalRefusal::AssociatedFile`]), a file
     /// [`NewAssociatedFile::is_writable`] refuses, or more files than
     /// [`crate::limits::MAX_ARRAY_LEN`].
+    ///
+    /// A chart that is drawn on more than one page, with its figures once:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, FileRelationship, FormXObject, NewAssociatedFile};
+    /// let content = b"0 0 20 42 re 30 0 20 45 re f";
+    /// let chart =
+    ///     FormXObject { bbox: [0.0, 0.0, 50.0, 50.0], matrix: None, group: None, content };
+    /// let kind = FileRelationship::Data;
+    /// let figures = NewAssociatedFile::new("tides.csv", "text/csv", kind, b"42,45".to_vec());
+    /// let mut builder = DocumentBuilder::with_version(2, 0);
+    /// assert!(builder.add_form_with_files(b"Chart", &chart, &[figures.clone()]));
+    /// for _ in 0..2 {
+    ///     builder.add_page(200.0, 100.0, |page| assert!(page.form(b"Chart")));
+    /// }
+    /// # let file = builder.finish();
+    /// # assert_eq!(file.windows(20).filter(|part| part == b"/Type /EmbeddedFile/").count(), 1);
+    /// let mut older = DocumentBuilder::new();
+    /// assert!(!older.add_form_with_files(b"Chart", &chart, &[figures]), "PDF 1.7 has none");
+    /// ```
     pub fn add_form_with_files(
         &mut self,
         resource: &[u8],
@@ -9770,6 +11078,21 @@ impl DocumentBuilder {
     /// `/Function` that does not produce one number per colour component from
     /// the inputs its type hands it: one for the gradients, two for a
     /// function-based shading.
+    ///
+    /// A ground that grows darker to its right, and a function that has too few colours for it:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DeviceSpace, DocumentBuilder, Function, Shading};
+    /// let ground = |c0: Vec<f64>, c1: Vec<f64>| Shading::Axial {
+    ///     color_space: DeviceSpace::Rgb,
+    ///     coords: [0.0, 0.0, 200.0, 0.0],
+    ///     function: Function::Exponential { domain: [0.0, 1.0], c0, c1, n: 1.0 },
+    ///     extend: (true, true),
+    /// };
+    /// let mut builder = DocumentBuilder::new();
+    /// assert!(builder.add_shading(b"Sand", &ground(vec![1.0, 0.95, 0.8], vec![0.8, 0.7, 0.5])));
+    /// assert!(!builder.add_shading(b"Grey", &ground(vec![1.0], vec![0.5])));
+    /// ```
     pub fn add_shading(&mut self, resource: &[u8], shading: &Shading) -> bool {
         let Some(reference) = self.write_shading(shading) else {
             return false;
@@ -9789,6 +11112,27 @@ impl DocumentBuilder {
     ///
     /// Returns false for the geometries [`DocumentBuilder::add_shading`]
     /// refuses, or a non-finite `/Matrix`.
+    ///
+    /// A line whose colour changes on its way, which is no clip that a shading could fill:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DeviceSpace, DocumentBuilder, Function, Shading, ShadingPattern};
+    /// # let function = Function::Exponential {
+    /// #     domain: [0.0, 1.0],
+    /// #     c0: vec![0.1, 0.6, 0.2],
+    /// #     c1: vec![0.9, 0.2, 0.1],
+    /// #     n: 1.0,
+    /// # };
+    /// # let (color_space, coords) = (DeviceSpace::Rgb, [20.0, 0.0, 180.0, 0.0]);
+    /// let steep = Shading::Axial { color_space, coords, function, extend: (true, true) };
+    /// let mut builder = DocumentBuilder::new();
+    /// let pattern = ShadingPattern { shading: steep, matrix: None };
+    /// assert!(builder.add_shading_pattern(b"Steep", &pattern));
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     assert!(page.set_stroke_pattern(b"Steep"));
+    ///     page.raw(b"4 w 20 20 m 80 90 120 10 180 80 c S");
+    /// });
+    /// ```
     pub fn add_shading_pattern(&mut self, resource: &[u8], pattern: &ShadingPattern) -> bool {
         if let Some(matrix) = pattern.matrix {
             if !all_finite(&matrix) {
@@ -9935,6 +11279,26 @@ impl DocumentBuilder {
     ///
     /// Returns false for a degenerate `/BBox`, a zero or non-finite step, or a
     /// non-finite `/Matrix`.
+    ///
+    /// Squared paper, a square of five units again and again:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, TilingPattern, TilingType};
+    /// let square = TilingPattern {
+    ///     bbox: [0.0, 0.0, 5.0, 5.0],
+    ///     x_step: 5.0,
+    ///     y_step: 5.0,
+    ///     matrix: None,
+    ///     tiling_type: TilingType::ConstantSpacing,
+    ///     content: b"0.7 0.8 0.9 RG 0.25 w 0 0 5 5 re S",
+    /// };
+    /// let mut builder = DocumentBuilder::new();
+    /// assert!(builder.add_tiling_pattern(b"Squared", &square));
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     page.set_fill_pattern(b"Squared");
+    ///     page.raw(b"0 0 200 100 re f");
+    /// });
+    /// ```
     pub fn add_tiling_pattern(&mut self, resource: &[u8], pattern: &TilingPattern<'_>) -> bool {
         if !is_box(&pattern.bbox) {
             return false;
@@ -10016,6 +11380,28 @@ impl DocumentBuilder {
     ///
     /// Returns false for an empty profile, which is not a profile, and for a
     /// component count Table 66 does not allow.
+    ///
+    /// The colours of one scanner, for a page and for the image that came from it:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{CompressedImage, DocumentBuilder, ImageColorSpace, ImageData};
+    /// # let profile = b"an ICC profile";
+    /// let mut builder = DocumentBuilder::new();
+    /// assert!(builder.add_icc_color_space(b"Scanner", profile, 3));
+    /// assert!(!builder.add_icc_color_space(b"Two", profile, 2), "one, three or four");
+    ///
+    /// let scan = CompressedImage {
+    ///     width: 1,
+    ///     height: 1,
+    ///     bits_per_component: 8,
+    ///     color_space: ImageColorSpace::Icc { resource: b"Scanner", components: 3 },
+    ///     filter: None,
+    ///     data: &[200, 180, 140],
+    ///     color_key_mask: None,
+    ///     soft_mask: None,
+    /// };
+    /// assert!(builder.add_image(b"Scan", &ImageData::Compressed(scan)));
+    /// ```
     pub fn add_icc_color_space(&mut self, resource: &[u8], profile: &[u8], components: u8) -> bool {
         if profile.is_empty() || !matches!(components, 1 | 3 | 4) {
             return false;
@@ -10070,6 +11456,20 @@ impl DocumentBuilder {
     ///
     /// Returns false, registering nothing, for parameters
     /// [`CieSpace::is_valid`] refuses.
+    ///
+    /// Greys that are as dark on every screen, and a white that is none:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{CieSpace, DocumentBuilder};
+    /// let gray = |white| CieSpace::CalGray { white, black: [0.0; 3], gamma: 2.2 };
+    /// let mut builder = DocumentBuilder::new();
+    /// assert!(builder.add_cie_color_space(b"Grey", &gray([0.9505, 1.0, 1.089])));
+    /// assert!(!builder.add_cie_color_space(b"Dim", &gray([0.9505, 0.5, 1.089])));
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     assert!(page.set_fill_cie(b"Grey", &[0.5]));
+    ///     page.raw(b"20 20 160 60 re f");
+    /// });
+    /// ```
     pub fn add_cie_color_space(&mut self, resource: &[u8], space: &CieSpace) -> bool {
         if !space.is_valid() {
             return false;
@@ -10154,6 +11554,24 @@ impl DocumentBuilder {
     /// Returns false, registering nothing, for an empty colorant name, a
     /// transform that is not a function of one input producing one value per
     /// `alternate` component, or the archival refusals above.
+    ///
+    /// An ink that a press has a plate of its own for, and that is a dark red where there is none:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DeviceSpace, DocumentBuilder, Function};
+    /// let red = |full: Vec<f64>| Function::Exponential {
+    ///     domain: [0.0, 1.0],
+    ///     c0: vec![0.0; full.len()],
+    ///     c1: full,
+    ///     n: 1.0,
+    /// };
+    /// let mut builder = DocumentBuilder::new();
+    /// let mut add = |name: &[u8], tint: &Function| {
+    ///     builder.add_separation_color_space(name, b"House Red", DeviceSpace::Cmyk, tint)
+    /// };
+    /// assert!(add(b"Red", &red(vec![0.0, 1.0, 0.8, 0.2])));
+    /// assert!(!add(b"Pink", &red(vec![0.0, 1.0, 0.8])), "the black is missing");
+    /// ```
     pub fn add_separation_color_space(
         &mut self,
         resource: &[u8],
@@ -10232,6 +11650,33 @@ impl DocumentBuilder {
     /// `colorants.len()` inputs to the alternate's components, an attribute
     /// naming a resource that is not a registered `/Separation`, or the
     /// archival refusal.
+    ///
+    /// Black on gold, two inks that are laid over one another, and what each looks like alone:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{
+    /// #     CalculatorOp, DeviceNAttributes, DeviceSpace, DocumentBuilder, Function,
+    /// # };
+    /// let mut builder = DocumentBuilder::new();
+    /// let gold =
+    ///     Function::Exponential { domain: [0.0, 1.0], c0: vec![0.0], c1: vec![0.4], n: 1.0 };
+    /// builder.add_separation_color_space(b"Gold", b"Gold 871", DeviceSpace::Gray, &gold);
+    ///
+    /// // How dark both are: `{ exch 0.4 mul add }`, of the gold and the black.
+    /// let program = vec![
+    ///     CalculatorOp::Operator("exch"),
+    ///     CalculatorOp::Number(0.4),
+    ///     CalculatorOp::Operator("mul"),
+    ///     CalculatorOp::Operator("add"),
+    /// ];
+    /// let domain = vec![[0.0, 1.0]; 2];
+    /// let both = Function::Calculator { domain, range: vec![[0.0, 1.0]], program };
+    /// let (inks, space) = ([&b"Gold 871"[..], b"Black"], DeviceSpace::Gray);
+    /// let known = DeviceNAttributes { colorants: &[b"Gold"] };
+    /// assert!(builder.add_device_n_color_space(b"Label", &inks, space, &both, Some(&known)));
+    /// assert!(builder.add_device_n_color_space_with(b"Same", &inks, space, &both, &[b"Gold"]));
+    /// builder.add_page(200.0, 100.0, |page| assert!(page.set_fill_tint(b"Label", &[1.0, 0.2])));
+    /// ```
     pub fn add_device_n_color_space(
         &mut self,
         resource: &[u8],
@@ -10475,6 +11920,27 @@ impl DocumentBuilder {
     /// Turn it off for a file that will be edited afterwards by something
     /// needing the other glyphs, which is the one case where the full face
     /// earns its size.
+    ///
+    /// A form that somebody else fills in later, in letters that are not on it yet:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{font, pages, CosDocument, DocumentBuilder};
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+    /// # let program = std::fs::read(path)?;
+    /// let mut form = DocumentBuilder::new();
+    /// form.set_subset_fonts(false);
+    /// form.add_embedded_font(b"F", b"TwoColours", &program);
+    /// form.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, " "));
+    /// let (file, whole) = form.finish_reporting();
+    /// assert!(whole.is_empty(), "it was asked for");
+    ///
+    /// let doc = CosDocument::open(file)?;
+    /// let page = pages::at(&doc, 0).ok_or("no page")?;
+    /// let fonts = font::from_resources(&doc, page.resources.as_deref().ok_or("no resources")?);
+    /// let font = fonts.get(&doc.intern(b"F")).and_then(|font| font.program()).ok_or("no font")?;
+    /// assert_eq!(doc.stream_decoded(font.stream)?, program);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_subset_fonts(&mut self, subset: bool) {
         self.subset_fonts = subset;
     }
@@ -11197,6 +12663,23 @@ impl DocumentBuilder {
     ///
     /// Returns false when the data does not describe an image of the size it
     /// claims, rather than writing a stream a reader would choke on.
+    ///
+    /// A picture file as it is, and one image that every later page can draw:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, PictureFile};
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+    /// # let bytes = std::fs::read(path)?;
+    /// let picture = PictureFile::read(&bytes)?.picture(0)?;
+    /// let mut builder = DocumentBuilder::new();
+    /// assert!(builder.add_image(b"Photo", &picture.image()));
+    /// for _ in 0..2 {
+    ///     builder.add_page(200.0, 100.0, |page| page.image(b"Photo", 20.0, 20.0, 80.0, 60.0));
+    /// }
+    /// # let file = builder.finish();
+    /// # assert_eq!(file.windows(15).filter(|part| part == b"/Subtype /Image").count(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn add_image(&mut self, resource: &[u8], image: &ImageData<'_>) -> bool {
         self.add_image_with_files(resource, image, &[])
     }
@@ -11208,6 +12691,20 @@ impl DocumentBuilder {
     ///
     /// Refuses what `add_image` refuses, and files where
     /// [`DocumentBuilder::add_form_with_files`] does, registering nothing.
+    ///
+    /// A photograph with the text that says where it was taken:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, FileRelationship, ImageData, NewAssociatedFile};
+    /// let kind = FileRelationship::Supplement;
+    /// let note = NewAssociatedFile::new("note.txt", "text/plain", kind, b"North quay".to_vec());
+    /// let photo = ImageData::Gray8 { width: 2, height: 1, data: &[40, 200] };
+    /// let mut builder = DocumentBuilder::with_version(2, 0);
+    /// assert!(builder.add_image_with_files(b"Photo", &photo, &[note]));
+    /// builder.add_page(200.0, 100.0, |page| page.image(b"Photo", 20.0, 20.0, 120.0, 60.0));
+    /// # let file = builder.finish();
+    /// # assert!(file.windows(27).any(|part| part == b"/AFRelationship /Supplement"));
+    /// ```
     pub fn add_image_with_files(
         &mut self,
         resource: &[u8],
@@ -11236,6 +12733,25 @@ impl DocumentBuilder {
     /// content written by hand does.
     ///
     /// Returns false, and does nothing, for a name that stands for no image.
+    ///
+    /// A photograph taken with the camera on its side, in a frame that is higher than it is wide,
+    /// as it is placed and as a caller's own operators place it:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, ImageData};
+    /// use tinker_pdf_filters::ImageOrientation;
+    ///
+    /// let mut builder = DocumentBuilder::new();
+    /// builder.add_image(b"Photo", &ImageData::Gray8 { width: 2, height: 1, data: &[40, 200] });
+    /// let upright = builder.image_matrix(b"Photo", 20.0, 10.0, 40.0, 80.0);
+    /// assert_eq!(upright, [40.0, 0.0, 0.0, 80.0, 20.0, 10.0]);
+    ///
+    /// assert!(builder.orient_image(b"Photo", ImageOrientation::RightTop));
+    /// assert!(!builder.orient_image(b"Other", ImageOrientation::RightTop), "there is none");
+    /// let turned = builder.image_matrix(b"Photo", 20.0, 10.0, 40.0, 80.0);
+    /// assert_eq!(turned, [0.0, -80.0, 40.0, 0.0, 20.0, 90.0]);
+    /// builder.add_page(80.0, 100.0, |page| page.image(b"Photo", 20.0, 10.0, 40.0, 80.0));
+    /// ```
     pub fn orient_image(&mut self, resource: &[u8], orientation: ImageOrientation) -> bool {
         let named =
             |list: &[(Vec<u8>, ObjRef)]| list.iter().rev().any(|(name, _)| name == resource);
@@ -11383,6 +12899,24 @@ impl DocumentBuilder {
     /// *future* [`DocumentBuilder::add_page`] copies. An image cleared before
     /// any page named it is an unreferenced stream, which is the caller's
     /// mistake to avoid rather than this method's to prevent.
+    ///
+    /// A picture for each page, which has its own and no other's among its resources:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{pages, CosDocument, Dict, DocumentBuilder, ImageData, Name};
+    /// let mut builder = DocumentBuilder::new();
+    /// for shade in [40, 120, 200] {
+    ///     builder.clear_image_resources();
+    ///     builder.add_image(b"Page", &ImageData::Gray8 { width: 1, height: 1, data: &[shade] });
+    ///     builder.add_page(200.0, 100.0, |page| page.image(b"Page", 0.0, 0.0, 200.0, 100.0));
+    /// }
+    /// let doc = CosDocument::open(builder.finish())?;
+    /// for page in pages::collect(&doc) {
+    ///     let resources = page.resources.as_deref().ok_or("no resources")?;
+    ///     assert_eq!(resources.get_dict(Name::XOBJECT).map(Dict::len), Some(1));
+    /// }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn clear_image_resources(&mut self) {
         self.resources.images.clear();
         self.resources.turned.clear();
@@ -11428,6 +12962,24 @@ impl DocumentBuilder {
     /// there is no half-added page and no counter to unwind, which is the
     /// property that lets this cross an ABI where the caller may abandon a
     /// handle.
+    ///
+    /// Two pages that are drawn by turns, and one that comes to nothing:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder};
+    /// let mut builder = DocumentBuilder::new();
+    /// let [mut plan, mut legend, draft] = [(); 3].map(|()| builder.begin_page(200.0, 100.0));
+    /// for room in 0..4 {
+    ///     let x = 20.0 + 40.0 * f64::from(room);
+    ///     plan.fill_rect(x, 20.0, 30.0, 60.0, 0.2 * f64::from(room));
+    ///     legend.fill_rect(20.0, x / 2.0, 10.0, 10.0, 0.2 * f64::from(room));
+    /// }
+    /// builder.push_page(legend);
+    /// builder.push_page(plan);
+    /// drop(draft);
+    /// assert_eq!(pages::count(&CosDocument::open(builder.finish())?), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn begin_page(&self, width: f64, height: f64) -> PageBuilder {
         let mut page = PageBuilder {
@@ -11711,6 +13263,23 @@ impl DocumentBuilder {
     /// Sorted, and each name once. Empty is the answer a finished document
     /// wants; a caller that is still adding pages may see a name here that a
     /// later page resolves, which is why this reports rather than refuses.
+    ///
+    /// A contents page that says more than there is, asked before it is written:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DestKind, DocumentBuilder, Target};
+    /// let mut builder = DocumentBuilder::new();
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     for (line, name) in ["tides", "lights"].iter().enumerate() {
+    ///         let y = 60.0 - 20.0 * line as f64;
+    ///         page.link(20.0, y, 180.0, y + 15.0, &Target::Named(name.as_bytes().to_vec()));
+    ///     }
+    /// });
+    /// assert!(builder.add_named_destination(b"tides", 1, DestKind::Fit));
+    /// assert!(!builder.add_named_destination(b"tides", 0, DestKind::Fit), "it is taken");
+    /// builder.add_page(200.0, 100.0, |_| {});
+    /// assert_eq!(builder.dangling_destinations(), [b"lights".to_vec()]);
+    /// ```
     #[must_use]
     pub fn dangling_destinations(&self) -> Vec<Vec<u8>> {
         let pages = self.pages_there();
@@ -11964,6 +13533,21 @@ impl DocumentBuilder {
     /// one carried over a page break — are one element and count once. Asked
     /// of the pages pushed so far, so it is the answer `finish` would act on
     /// if the document ended now.
+    ///
+    /// Three notes, two of which were given one number:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{DocumentBuilder, Tag};
+    /// let mut builder = DocumentBuilder::new();
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     for (id, x) in [("note-1", 20.0), ("note-2", 80.0), ("note-1", 140.0)] {
+    ///         page.tagged_with(&Tag::new(b"Note").id(id.as_bytes()), |page| {
+    ///             page.fill_rect(x, 40.0, 40.0, 9.0, 0.5);
+    ///         });
+    ///     }
+    /// });
+    /// assert_eq!(builder.duplicate_element_ids(), [b"note-1".to_vec()]);
+    /// ```
     #[must_use]
     pub fn duplicate_element_ids(&self) -> Vec<Vec<u8>> {
         self.doubled_ids()
@@ -12757,6 +14341,33 @@ impl DocumentBuilder {
     /// page that tagged nothing, a level the part does not define — is judged
     /// by [`Self::finish_archival`], which is the only way to serialize a
     /// profiled document and be told about it.
+    ///
+    /// A file that is to be read aloud, asked what it still lacks before it is finished:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{ArchivalLevel, ArchivalPart, ArchivalProfile, ArchivalRefusal};
+    /// # use tinker_pdf_cos::{DeviceSpace, DocumentBuilder};
+    /// # let spoken = |language: Option<&str>| ArchivalProfile {
+    /// #     part: ArchivalPart::Two,
+    /// #     level: Some(ArchivalLevel::A),
+    /// #     destination_profile: b"an ICC profile".to_vec(),
+    /// #     destination_space: DeviceSpace::Rgb,
+    /// #     output_condition: "sRGB".to_string(),
+    /// #     language: language.map(str::to_string),
+    /// # };
+    /// let draw = |mut builder: DocumentBuilder| {
+    ///     builder.add_page(200.0, 100.0, |page| {
+    ///         page.tagged(b"P", |page| page.raw(b"20 40 160 12 re f"));
+    ///     });
+    ///     builder
+    /// };
+    /// let mute = draw(DocumentBuilder::archival(spoken(None)));
+    /// assert_eq!(mute.archival_refusal(), Some(ArchivalRefusal::LanguageMissing));
+    ///
+    /// let english = draw(DocumentBuilder::archival(spoken(Some("en"))));
+    /// assert_eq!(english.profile().and_then(|own| own.language.as_deref()), Some("en"));
+    /// assert!(english.finish_archival().is_ok());
+    /// ```
     #[must_use]
     pub fn archival(profile: ArchivalProfile) -> DocumentBuilder {
         DocumentBuilder {
