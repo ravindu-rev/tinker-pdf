@@ -754,6 +754,13 @@ name = "tinker-pdf-math"
 version = "0.0.1"
 
 [[package]]
+name = "tinker-pdf-ocr"
+version = "0.0.1"
+dependencies = [
+ "tinker-pdf-math",
+]
+
+[[package]]
 name = "tinker-pdf-pki"
 version = "0.0.1"
 dependencies = [

@@ -39,6 +39,7 @@ members = [
   "crates/tinker-pdf-pool",
   "crates/tinker-pdf-barcode",
   "crates/tinker-pdf-3d",
+  "crates/tinker-pdf-ocr",
   "crates/tinker-pdf-raster",
   "crates/tinker-pdf-content",
   "crates/tinker-pdf-render",
@@ -96,6 +97,7 @@ default-members = [
   "crates/tinker-pdf-pool",
   "crates/tinker-pdf-barcode",
   "crates/tinker-pdf-3d",
+  "crates/tinker-pdf-ocr",
   "crates/tinker-pdf-raster",
   "crates/tinker-pdf-content",
   "crates/tinker-pdf-render",
@@ -160,6 +162,7 @@ tinker-pdf-math = { path = "crates/tinker-pdf-math", version = "0.0.1" }
 tinker-pdf-pool = { path = "crates/tinker-pdf-pool", version = "0.0.1" }
 tinker-pdf-barcode = { path = "crates/tinker-pdf-barcode", version = "0.0.1" }
 tinker-pdf-3d = { path = "crates/tinker-pdf-3d", version = "0.0.1" }
+tinker-pdf-ocr = { path = "crates/tinker-pdf-ocr", version = "0.0.1" }
 tinker-pdf-raster = { path = "crates/tinker-pdf-raster", version = "0.0.1" }
 tinker-pdf-content = { path = "crates/tinker-pdf-content", version = "0.0.1", default-features = false }
 tinker-pdf-render = { path = "crates/tinker-pdf-render", version = "0.0.1", default-features = false }

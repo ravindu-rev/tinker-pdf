@@ -1,0 +1,16 @@
+[package]
+name = "tinker-pdf-ocr"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Optical character recognition: the picture of a page in, plain values out. No PDF types"
+
+# Only the workspace's own pinned maths, and no third-party crate: a page's skew
+# and a recogniser's activations are transcendental, and a word that is read has
+# to be the same word on every target (ruling 4). `docs/design/ocr.md` has the
+# design; `xtask`'s `ALLOWED` table declares the crate with this one edge.
+[dependencies]
+tinker-pdf-math = { workspace = true }

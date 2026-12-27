@@ -1008,6 +1008,12 @@ const ALLOWED: &[(&str, &[&str])] = &[
     // mesh's updates give each normal as a difference from one that is worked
     // out along great circles, so its sines decide what a mesh holds.
     ("tinker-pdf-3d", &["tinker-pdf-math"]),
+    // The thirtieth: optical character recognition (tier OC, `docs/design/ocr.md`). A
+    // picture's samples in, boxes, angles, text and confidences out; what a page is, and
+    // what is made of the words, is the facade's. The edge is to the pinned maths (ruling
+    // 4): a page's skew and a recogniser's activations are transcendental, and a word that
+    // is read has to be the same word on every target.
+    ("tinker-pdf-ocr", &["tinker-pdf-math"]),
     // The eighth leaf, and the first with nothing under it since `crypto`.
     ("tinker-pdf-xml", &[]),
     // The ninth, and the fourth crate here with no internal dependency at all.
@@ -1312,6 +1318,11 @@ fn report(task: &str, outcome: Result<(), Vec<String>>) -> ExitCode {
 /// arithmetic is integer 26.6, and the design's one floating-point step, a
 /// unit vector's length, is a `sqrt`, which IEEE 754 rounds correctly. The
 /// crate called no transcendental when it joined, so it joined clean.
+///
+/// **`tinker-pdf-ocr` is the seventh, on the day it was made**
+/// (`docs/design/ocr.md`, "The pipeline"). It takes pixels and hands back
+/// pixels, and the words it reads off them are as much an output that must not
+/// differ by target.
 const PIXEL_PATHS: &[&str] = &[
     "tinker-pdf-raster",
     "tinker-pdf-color",
@@ -1319,6 +1330,7 @@ const PIXEL_PATHS: &[&str] = &[
     "tinker-pdf-content",
     "tinker-pdf-svg",
     "tinker-pdf-font",
+    "tinker-pdf-ocr",
 ];
 
 /// The other crates whose numbers leave the engine, held to the same: what is written into a

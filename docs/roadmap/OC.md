@@ -8,20 +8,7 @@ licences, or vendored as data with provenance where the owner admits it
 (H-39). Accuracy is never adjudicated by another recogniser (ruling 13):
 first-party synthetic pages — known text rendered and degraded
 deterministically — give a machine-checkable error rate in `cargo test`,
-and real scans need ground truth a person transcribed (H-71). The import
-seam (OC-01) is not recognition and may run ahead of the tier.
-
-## OC-01 — A text-layer import seam
-
-**A text-layer import seam**: hOCR, ALTO and PAGE XML from an outside recogniser written as an invisible text layer (render mode 3) in a glyph-less font fitted to the word boxes, with `/ToUnicode`
-
-**Exit criterion.** imported layers extract as the imported text in the imported order; every word's box equals the file's; the page renders unchanged
-
-**Doc:** [design/ocr.md](../design/ocr.md) · **Depends on:** FT-24
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| OC-01.4 | build | Create the crate `tinker-pdf-ocr`: a workspace member with a `[workspace.dependencies]` entry and `#![forbid(unsafe_code)]`, declared in xtask's `ALLOWED` with the edges `docs/design/ocr.md` gives it, added to the libm check's `PIXEL_PATHS` since its arithmetic is pinned, and `docs/architecture.md` amended (the crate count, the graph, the per-crate map). *Note:* As FJ-01.2 creates `tinker-pdf-script`. The crate serves the tier, not this row's exit; every step that adds a file to it waits on this one. | `Cargo.toml`, `crates/tinker-pdf-ocr/Cargo.toml` (new), `crates/tinker-pdf-ocr/src/lib.rs` (new), `xtask/src/main.rs`, `docs/architecture.md` | `cargo xtask check` is green (dag, libm, versions) with the crate in it, and `cargo test -p tinker-pdf-ocr` runs. | OC-01.1 |
+and real scans need ground truth a person transcribed (H-71).
 
 ## OC-02 — Searchable-PDF output
 
@@ -49,7 +36,7 @@ seam (OC-01) is not recognition and may run ahead of the tier.
 | --- | --- | --- | --- | --- | --- |
 | OC-03.1 | design | Add preprocessing to `docs/design/ocr.md`: each operation's formula in integer arithmetic, the synthetic page generator the tier tests against, and determinism across targets. | `docs/design/ocr.md` | The section exists, names OC-03.2 to OC-03.6's exit tests. | OC-01.1 |
 | OC-03.2 | test | The synthetic page generator: known text and layouts rendered through the engine and degraded deterministically, with noise, blur, skew, warp and ink spread, from a seed. | `crates/tinker-pdf/src/ocr/synth.rs` (new), `crates/tinker-pdf/tests/ocr_synth.rs` (new) | `ocr_synth.rs` (new): a page from a seed is byte-identical across runs, and its ground truth lists every word with its box; in the default and `bundled-fonts` builds. | OC-03.1, OC-01.2 |
-| OC-03.3 | build | Binarisation in integer arithmetic: global, Sauvola and adaptive. | `crates/tinker-pdf-ocr/src/preprocess.rs` (new), `crates/tinker-pdf-ocr/src/lib.rs` (new), `crates/tinker-pdf-ocr/tests/preprocess.rs` (new) | `preprocess.rs` (new): each method's output equals its formula computed in the test over generated images. | OC-03.2, OC-01.4 |
+| OC-03.3 | build | Binarisation in integer arithmetic: global, Sauvola and adaptive. | `crates/tinker-pdf-ocr/src/preprocess.rs` (new), `crates/tinker-pdf-ocr/src/lib.rs`, `crates/tinker-pdf-ocr/tests/preprocess.rs` (new) | `preprocess.rs` (new): each method's output equals its formula computed in the test over generated images. | OC-03.2, OC-01.4 |
 | OC-03.4 | build | Despeckling, border and background removal, and colour dropout. | `crates/tinker-pdf-ocr/src/preprocess.rs` (new), `crates/tinker-pdf-ocr/tests/preprocess.rs` (new) | Each operation's output equals its formula computed in the test over generated images. | OC-03.3 |
 | OC-03.5 | build | Oversampling in integer arithmetic. | `crates/tinker-pdf-ocr/src/preprocess.rs` (new), `crates/tinker-pdf-ocr/tests/preprocess.rs` (new) | The output equals the formula computed in the test. | OC-03.3 |
 | OC-03.6 | test | The preprocessing outputs hashed in a test, held on every target. | `crates/tinker-pdf-ocr/tests/preprocess.rs` (new) | Every operation's output hash is identical on Linux and Windows under CI's tests and on `wasm32-wasip1` locally, recorded here. | OC-03.4, OC-03.5, MS-11 |

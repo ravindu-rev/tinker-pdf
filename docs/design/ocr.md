@@ -81,7 +81,16 @@ geometry's angles are transcendental and ruling 4 sends every one of those
 through it; and since a recognised word is as much an output that must not
 differ by target as a pixel is, the crate is on `cargo xtask libm`'s
 `PIXEL_PATHS`. Its row in `ALLOWED` is `("tinker-pdf-ocr",
-&["tinker-pdf-math"])`, and the facade's row gains `tinker-pdf-ocr`.
+&["tinker-pdf-math"])`, and the facade's row gains `tinker-pdf-ocr` with the
+first stage that the facade runs.
+
+**One raster serves every stage** (`crates/tinker-pdf-ocr/src/raster.rs`). A
+`Raster` is its width, its height and a byte for each sample: one sample a
+pixel for grey, from 0 for black to 255 for white, or three for red, green and
+blue (`Channels`), pixel after pixel from the left and row after row from the
+top, with nothing between two rows. `Raster::new` refuses by name one without
+a pixel and one with more or fewer samples than its sides ask for
+(`RasterError`), so no stage has to look again.
 
 **Scope, models and bundling are the owner's answers.** Printed text comes
 first — Latin, then Cyrillic and Greek, Arabic and Hebrew, the Indic scripts
@@ -395,10 +404,11 @@ drawn adds nothing. The layer never fails a page for one word.
    reopened, held to the strict validator as every writing test is
    (`docs/design/validate-on-save.md`). In the default and `bundled-fonts`
    builds.
-3. **OC-01.4, the crate.** `tinker-pdf-ocr` in the workspace, in `ALLOWED`
-   as `("tinker-pdf-ocr", &["tinker-pdf-math"])`, the facade's row gaining
-   it, and on `PIXEL_PATHS`. Exit: `cargo xtask check` is green with the
-   crate in it, and `cargo test -p tinker-pdf-ocr` runs.
+3. **OC-01.4, the crate.** `tinker-pdf-ocr` in the workspace, with the raster
+   that its stages take, in `ALLOWED` as
+   `("tinker-pdf-ocr", &["tinker-pdf-math"])` and on `PIXEL_PATHS`. Exit:
+   `cargo xtask check` is green with the crate in it, and
+   `cargo test -p tinker-pdf-ocr` runs.
 4. **The stages' own sections**, each added by its row's design step and
    naming that row's exit tests: searchable output (OC-02.1), preprocessing
    (OC-03.1), skew and geometry (OC-04.1), and orientation and script

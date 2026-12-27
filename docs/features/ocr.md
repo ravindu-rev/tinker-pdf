@@ -1,8 +1,8 @@
 # OCR
 
-The OCR tier's facade half. What exists is its import seam (ROADMAP row
-OC-01): the words an outside recogniser wrote in hOCR, ALTO or PAGE XML, read
-into FT-24's word-box model ([word boxes](../design/word-boxes.md)) by
+The OCR tier's facade half. What exists is its import seam: the words an
+outside recogniser wrote in hOCR, ALTO or PAGE XML, read into FT-24's word-box
+model ([word boxes](../design/word-boxes.md)) by
 `tinker_pdf::ocr::import`, and written over a PDF page as an invisible text
 layer by `tinker_pdf::ocr::add_text_layer`. The design, the pipeline the tier
 builds around this seam and what adjudicates it are

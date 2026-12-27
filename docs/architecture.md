@@ -55,6 +55,7 @@ tinker-pdf-css
 tinker-pdf-unicode
 tinker-pdf-barcode
 tinker-pdf-3d       → math
+tinker-pdf-ocr      → math
 tinker-pdf-color    → math
 tinker-pdf-raster   → math, color
 tinker-pdf-font     → filters, font-cjk-jp, font-cjk-cn, font-cjk-tw, font-cjk-kr,
@@ -70,7 +71,7 @@ tinker-pdf-svg      → xml, css, math
 tinker-pdf-cos      → filters, crypto, font, pki, shape, pool, unicode, math
 tinker-pdf-content  → cos, font, color, math
 tinker-pdf-render   → content, raster, font, color
-tinker-pdf          → every crate above but unicode and the face crates
+tinker-pdf          → every crate above but unicode, ocr and the face crates
 tinker-pdf-values   → tinker-pdf
 tinker-pdf-ffi      → tinker-pdf, sysfonts, values
 
@@ -83,7 +84,7 @@ tools: pdfcmp, tpdf, sysfonts (each on the facade and nothing below it; tpdf on 
 `unicode`, `font-fallback-scripts`, `font-fallback-scripts-limited`,
 `font-fallback-scripts-historic`, `font-fallback-emoji`,
 `font-fallback-math`, `font-fallback-music`, `font-fallback-symbols`,
-`barcode`, `3d` — are bytes-in/values-out with zero PDF types (ruling 8
+`barcode`, `3d`, `ocr` — are bytes-in/values-out with zero PDF types (ruling 8
 defines a leaf; the definition binds, not the list). `archive` is late rather
 than next to `zip` because the ordinals in `xtask`'s `ALLOWED` table are
 positions in this list.
@@ -111,7 +112,11 @@ maths is not under it ([design/barcodes.md](design/barcodes.md)). It is under
 `3d`, and nothing else is: a stream of 3D artwork in, a scene of nodes, models,
 lights, views and what they look like out, by name as the file has them, with
 the normals of its meshes worked out along great circles
-([design/3d.md](design/3d.md)).
+([design/3d.md](design/3d.md)). `ocr` is on the same one edge: the samples of a
+picture in and plain values out, with nothing of what a page is, and the maths
+under it since a word that is read has to be the same word on every target
+([design/ocr.md](design/ocr.md)). What it has is the raster that a stage takes,
+and no crate is on it.
 `filters → pool` is the one edge into it from a leaf: a JPEG 2000 decode
 hands its code-blocks to an executor beside its request, the engine's pool or
 a caller's own threads, and the pool learns nothing of what it schedules.
@@ -245,6 +250,7 @@ Convenient shortcuts between crates are how seams die.
 | `tinker-pdf-pool` | the engine's thread pool: `Parallelism`, `Executor`, index-ordered `map` and `waves`, serial on the caller where no thread starts | [design/parallelism.md](design/parallelism.md) | — (no untrusted input) |
 | `tinker-pdf-barcode` | barcode symbologies: the postal codes whose posts publish them freely, and the Reed-Solomon coding the symbologies share | [design/barcodes.md](design/barcodes.md) | — (no untrusted input) |
 | `tinker-pdf-3d` | 3D artwork: a Universal 3D file read into one scene, where each node stands in the world, its meshes, points and lines decoded to any resolution, its motions, and views of it drawn | [design/3d.md](design/3d.md) | `u3d` |
+| `tinker-pdf-ocr` | optical character recognition: the raster that each stage takes, grey or in three colours, held to its sides | [design/ocr.md](design/ocr.md) | — (a raster is held to its sides, and no more is read of it) |
 | `tinker-pdf-zip` | ZIP reader, of bytes or of ranges of them, and a writer to any sink | [cbz](features/cbz.md) | `zip_archive` |
 | `tinker-pdf-archive` | the containers that are not ZIP: tar, 7z and RAR, and the compound files of [MS-CFB], whose streams it hands out by name | [cbz](features/cbz.md), [design/comic-archives.md](design/comic-archives.md) | `tar`, `sevenz`, `rar`, `bzip2`, `ppmd`, `zstd`, `cfb` |
 | `tinker-pdf-xml` | XML pull parser; WHATWG HTML tokenizer and tree builder; the Encoding Standard's single-byte decoders, its multi-byte ones but for EUC-JP's and ISO-2022-JP's, and its legacy encoders | [xps](features/xps.md), [opening](features/opening.md) | `xml`, `html` |
