@@ -97,6 +97,8 @@ use tinker_pdf_filters::{
 };
 use tinker_pdf_zip::{Archive, ArchiveError};
 
+use crate::epub::MAX_PAGE_SIDE;
+
 pub use tinker_pdf_archive::tar::{
     limits as tar_limits, Archive as TarArchive, Entry as TarEntry, EntryError as TarEntryError,
     Error as TarError, Kind as TarKind, Limits as TarLimits, Warning as TarWarning,
@@ -2282,12 +2284,17 @@ fn pages_from_reader(
         let orientation = plan.shown.orientation.unwrap_or_default();
         let drawn = drawn && builder.orient_image(IMAGE_RESOURCE, orientation);
 
-        let (width, height) = plan.size.unwrap_or(fallback);
+        // One image pixel is one point on paper. A side of more points than
+        // a page has units is one of larger units (14.11.2), so that the page
+        // stays the size it is.
+        let size = plan.size.unwrap_or(fallback);
+        let unit = unit_of(size);
+        let (width, height) = (size.0 / unit, size.1 / unit);
         builder.add_page(width, height, |page| {
+            page.set_user_unit(unit);
             if drawn {
-                // 8.9.5.2: an image occupies the unit square, so one image
-                // pixel is one PDF point exactly when the transform is the
-                // page's own size.
+                // 8.9.5.2: an image occupies the unit square, so it fills the
+                // page exactly when the transform is the page's own size.
                 page.image(IMAGE_RESOURCE, 0.0, 0.0, width, height);
             } else {
                 page.fill_rect(0.0, 0.0, width, height, PLACEHOLDER_GREY);
@@ -2366,6 +2373,18 @@ fn read_comic_info(
         Ok(info) => (Some(info), None),
         Err(defect) => (None, Some(defect)),
     }
+}
+
+/// How many points a unit of a page of `size` points is, for the page to be of
+/// no more than the 14 400 units a side that Annex C.2 has as the most: one, or
+/// the least power of two that will do, since a side divided by that is a short
+/// decimal, which the file states whole.
+fn unit_of((width, height): (f64, f64)) -> f64 {
+    let mut unit = 1.0;
+    while width.max(height) / unit > MAX_PAGE_SIDE {
+        unit *= 2.0;
+    }
+    unit
 }
 
 /// The resource name every synthesised page gives its own image.

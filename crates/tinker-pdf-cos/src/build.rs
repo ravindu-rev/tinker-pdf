@@ -2887,6 +2887,9 @@ pub struct PageBuilder {
     media_box: Option<[f64; 4]>,
     /// `/Rotate`, from 0 to 270. See [`PageBuilder::set_rotation`].
     rotation: i64,
+    /// `/UserUnit`, 1 where the page states none. See
+    /// [`PageBuilder::set_user_unit`].
+    user_unit: f64,
     /// `/CropBox`, when the caller stated one. See [`PageBuilder::set_crop_box`].
     crop_box: Option<[f64; 4]>,
     /// `/BleedBox`, likewise.
@@ -3976,6 +3979,24 @@ impl PageBuilder {
         }
         self.rotation = degrees.rem_euclid(360);
         true
+    }
+
+    /// Has a unit of the page's own space be `points` seventy-seconds of an inch
+    /// (`/UserUnit`, 14.11.2 and Table 30), in place of one. The page's boxes and
+    /// all that is drawn on it are in those units, whichever of them were stated
+    /// before this: it is how a page is larger than the 14 400 units a side that
+    /// Annex C.2 has as the most.
+    ///
+    /// Returns false, changing nothing, for a number that is not finite and
+    /// positive as the file would state it, and on a page of a version before 1.6,
+    /// which has no such entry.
+    pub fn set_user_unit(&mut self, points: f64) -> bool {
+        let points = crate::write::written_real(points);
+        let is_one = self.version >= (1, 6) && points > 0.0;
+        if is_one {
+            self.user_unit = points;
+        }
+        is_one
     }
 
     /// Sets `/CropBox`, as `[x0 y0 x1 y1]` in points from the bottom-left.
@@ -10188,6 +10209,7 @@ impl DocumentBuilder {
             raw_spans: Vec::new(),
             media_box: None,
             rotation: 0,
+            user_unit: 1.0,
             crop_box: None,
             bleed_box: None,
             trim_box: None,
@@ -10881,6 +10903,10 @@ impl DocumentBuilder {
             if page.rotation != 0 {
                 let rotate = self.names.intern(b"Rotate");
                 dict.insert(rotate, Object::Int(page.rotation));
+            }
+            if page.user_unit != 1.0 {
+                let unit = self.names.intern(b"UserUnit");
+                dict.insert(unit, Object::Real(page.user_unit));
             }
             dict.insert(Name::RESOURCES, Object::Dict(resources));
             dict.insert(Name::CONTENTS, Object::Ref(content_ref));
@@ -14870,6 +14896,43 @@ mod graphics_tests {
                 ([0.0, 0.0, 10.0, 20.0], 0)
             ]
         );
+    }
+
+    /// **A page is of the units it is given** (14.11.2), which size it on paper and
+    /// are written where they are not a point; what is no unit changes nothing,
+    /// and a version with no such entry takes none.
+    #[test]
+    fn a_page_is_of_the_units_it_is_given() {
+        let mut builder = DocumentBuilder::new();
+        for unit in [2.0, 0.25, 1.0] {
+            let mut page = builder.begin_page(10.0, 20.0);
+            assert!(page.set_user_unit(unit));
+            for none in [0.0, -2.0, f64::NAN, f64::INFINITY, 0.000_000_1] {
+                assert!(!page.set_user_unit(none), "{none}");
+            }
+            builder.push_page(page);
+        }
+        let doc = crate::written_support::authored("pages of other units", builder.finish());
+        let pages = crate::pages::collect(&doc);
+        let read: Vec<_> = pages
+            .iter()
+            .map(|page| (page.user_unit, page.size()))
+            .collect();
+        assert_eq!(
+            read,
+            [(2.0, (20.0, 40.0)), (0.25, (2.5, 5.0)), (1.0, (10.0, 20.0))]
+        );
+        let states: Vec<_> = pages
+            .iter()
+            .map(|page| {
+                let object = doc.get(page.reference).expect("a page");
+                crate::pages::user_unit(&doc, object.as_dict().expect("a dictionary"))
+            })
+            .collect();
+        assert_eq!(states, [Some(2.0), Some(0.25), None]);
+
+        let before = DocumentBuilder::with_version(1, 5);
+        assert!(!before.begin_page(10.0, 20.0).set_user_unit(2.0));
     }
 
     /// **Symbol and ZapfDingbats keep the encodings they are built with**: a

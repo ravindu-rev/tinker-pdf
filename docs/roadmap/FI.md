@@ -527,18 +527,6 @@ it.
 | FI-25.4 | build | Zstandard frames naming a dictionary, the dictionary supplied by the host. | `crates/tinker-pdf-archive/src/zstd.rs` | Unit tests: a frame with its dictionary decodes as RFC 8878 states; without it, a typed refusal naming the dictionary. | H-106 |
 | FI-25.5 | build | Randomised bzip2 blocks and sparse tar entries. | `crates/tinker-pdf-archive/src/bzip2.rs`, `crates/tinker-pdf-archive/src/tar.rs`, `docs/features/cbz.md` | Unit tests: each holds to its description; fixtures generated once open; the refusal rows go. | H-106 |
 
-## FI-26 — A picture past Annex C.2's 14 400 units
-
-**A picture past Annex C.2's 14 400 units** kept inside the limit by `/UserUnit` or a scaled placement
-
-**Exit criterion.** an oversized picture opens as a page within 14 400 units and draws at a bounded cost
-
-**Doc:** — · **Depends on:** ED-09
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| FI-26.1 | fix | A picture past Annex C.2's 14 400 units opened as a page within the limit, by ED-09's `/UserUnit` or a scaled placement, and drawn at a bounded cost. | `crates/tinker-pdf/src/cbz.rs`, `crates/tinker-pdf/tests/oversized_pictures.rs` (new), `docs/features/cbz.md` | `oversized_pictures.rs` (new): an oversized picture opens as a page within 14 400 units and draws with counted work under the stated bound. | ED-09 |
-
 ## FI-28 — Relayout of reflowable documents
 
 **Relayout of reflowable documents**: re-paginate at a new page size, font size or margin, and after a font provider attached late, with locations (chapter, offset) that survive; layout accelerators saved and reloaded

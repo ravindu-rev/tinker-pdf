@@ -195,8 +195,10 @@ the deepest element there is, as it is of markup, and the report says so.
 closure; the page's `/MediaBox` is the given size, and `set_crop_box`,
 `set_bleed_box` and `set_trim_box` add the 14.11.2 boxes of what is shown, of what
 is printed and of what is left once it is cut.
-`set_media_box` states a media box whose corner is not at the origin, and
-`set_rotation` the quarter turns a page is shown at (7.7.3.3).
+`set_media_box` states a media box whose corner is not at the origin,
+`set_rotation` the quarter turns a page is shown at (7.7.3.3), and
+`set_user_unit` how many points a unit of its space is (14.11.2), by which a page
+is larger than the 14 400 units a side that Annex C.2 has as the most.
 Content is emitted as operators into the page's stream in the order the
 closure calls are made.
 

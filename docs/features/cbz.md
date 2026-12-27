@@ -331,6 +331,17 @@ present and the comic unreadable. Each page is the image's own pixel size, and
 the image fills it exactly — one image pixel is one PDF point, because
 8.9.5.2's unit square is scaled by the page's own dimensions.
 
+**A picture past Annex C.2's 14 400 units is a page of larger ones.** The least
+power of two that brings both of its sides within them is the page's `/UserUnit`
+(14.11.2), and a side divided by that is a short decimal: 65 535 pixels, the
+most that a JPEG can have, are 8 191.875 units of eight points. On paper the
+page is as large as any other is, a point to a pixel, and `Page::size` and a
+render have the unit in them already; what is in units is what is placed on the
+page, its boxes and an edit's coordinates. What it costs to draw has the bound
+that any page has: a render of more than `MAX_PAGE_PIXELS` is scaled to fit and
+says so, and a JPEG or a JPEG 2000 that is drawn smaller than it is is decoded
+smaller.
+
 **A broken entry keeps its page number.** An entry that is recognisably an
 image and cannot become a real page — an unsupported format, a refused entry,
 an undecodable file — becomes a placeholder page of its neighbours' size,
@@ -511,7 +522,6 @@ let bitmap = doc.page(0).expect("a page").render(&RenderOptions::default());
 | A randomised bzip2 block | `ZipEntryError::UnsupportedFeature(ZipMethodFeature::Bzip2Randomised)` (leaf: `bzip2::Error::Randomised`); in a 7z, `SevenZipEntryError::Bzip2Failed(bzip2::Error::Randomised)` | written by bzip2 0.9.0 alone, and by no release from 0.9.5 on; decoding one needs a 512-entry table this repository has no first-party source for, and no writer on hand can make a fixture | — |
 | A method-14 entry whose APPNOTE 5.8.8 header is damaged | `ZipEntryError::LzmaHeader` | placeholder page; fewer than nine bytes, a properties size other than five, or a property byte outside what LZMA encodes — a wrong offset or a different coder shows here first | — |
 | AVIF entries | `PageDefect::UnsupportedFormat(ImageFormat)` | recognised and named; a placeholder page rather than a dropped one | — |
-| A picture wider or taller than Annex C.2's 14 400 units | none: **not clamped, and owed** | a page is its picture at one pixel to one point, so a hundred-byte JPEG frame header declaring 65 535 × 65 535 is a 65 535-point page, in a comic and opened bare alike. Annex C is advisory and the page opens, but drawing it at a fixed scale costs a raster of that size — 6 554 × 6 554 at 0.1 — which is why `fuzz/fuzz_targets/standalone.rs` opens a bare picture and does not draw it. A `/UserUnit` (PDF 1.6) or a scaled placement would keep the page inside 14 400 and give up one pixel to one point; neither is written | `crates/tinker-pdf/src/cbz.rs` |
 | A JPEG, PNG, TIFF, JPEG 2000, BMP, GIF or WebP file that will not decode | `PageDefect::Undecodable` | an unreadable header, a colour type outside the table, a `Compression` or `PhotometricInterpretation` refused by name, a JPEG 2000 header the decoder refuses or a channel count other than 1, 3 or 4, a `biCompression` or `biBitCount` refused by name, a raster past the ceiling | [filters](filters.md) |
 | The frames of an animated GIF or WebP, opened by itself, past a bound on a document's pages, on its size, or on the samples of an animation or of its canvas | `ArchiveWarning::FramesLeftOut { frames }` | the pages before the bound are all there, so the document is one that stops short, where a comic past the same bounds is refused: its first page is what it would be without the rest | — |
 | A `ComicInfo.xml` that will not read | `ArchiveWarning::ComicInfo(ComicInfoDefect)` | past 64 KiB, an entry the archive refused, markup that is not well formed, or a root that is not `ComicInfo`; the pages are unaffected | — |
