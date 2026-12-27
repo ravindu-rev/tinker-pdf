@@ -8,8 +8,9 @@
 //!
 //! # What this target checks, and what it does not
 //!
-//! **Only that the code did not panic, hang, or exhaust memory.** Thirteen
-//! calls, every one discarded. A document whose xref was repaired *wrongly* —
+//! **Only that the code did not panic, hang, or exhaust memory**, and that each
+//! byte of the file is in one stretch of it. What every other call answers is
+//! discarded. A document whose xref was repaired *wrongly* —
 //! pointing at the wrong objects, losing a page, resolving a reference to the
 //! wrong generation — opens without a panic and passes. So a run that
 //! returned the *wrong* answer passes this target exactly as a correct one
@@ -49,6 +50,15 @@ fuzz_target!(|data: &[u8]| {
     // the bytes read again by the objects in them, whatever the tables say.
     let _ = doc.first_repair();
     let _ = doc.repaired();
+    // The file once more, from its first byte to its last, and its sections as
+    // it spells them, whatever the document made of either.
+    let mut at = 0;
+    for stretch in tinker_pdf_cos::stretches(&doc) {
+        assert_eq!(stretch.bytes.start, at);
+        at = stretch.bytes.end;
+    }
+    assert_eq!(at, doc.bytes().len() as u64);
+    let _ = tinker_pdf_cos::xref_sections(&doc, 1 << 16);
 
     // Bounded, because a fuzzer will happily produce a file claiming millions
     // of pages and the point is to find panics, not to time out.
@@ -61,5 +71,6 @@ fuzz_target!(|data: &[u8]| {
         let r = tinker_pdf_cos::ObjRef::new(num, 0);
         let _ = doc.get(r);
         let _ = doc.stream_decoded(r);
+        let _ = tinker_pdf_cos::packed(&doc, num);
     }
 });
