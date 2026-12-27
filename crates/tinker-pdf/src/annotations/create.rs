@@ -45,6 +45,25 @@ impl Annotation {
     /// family's own entries: not even that it prints. Every other field is the
     /// caller's to set. The constructors by subtype below are what a new one is
     /// usually begun with.
+    ///
+    /// A kind that no constructor below makes, with what its table has by default:
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, AnnotationKind, AnnotationPayload};
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 792.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// let kind = AnnotationKind::Watermark;
+    /// let payload = AnnotationPayload::of(&kind);
+    /// let mut mark = Annotation::new(kind, (100.0, 300.0, 500.0, 400.0), payload);
+    /// mark.contents = Some("Specimen".to_string());
+    /// assert!(!mark.flags.print());
+    /// mark.flags = mark.flags.with_print(true);
+    /// let mark = annotate::add(&mut editor, 0, &mark)?;
+    /// assert!(annotate::read(&editor, mark).is_some_and(|mark| mark.has_appearance));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn new(
         kind: AnnotationKind,
@@ -102,6 +121,21 @@ impl Annotation {
     }
 
     /// A sticky note that says `contents` (12.5.6.4), its icon in `rect`.
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, AnnotationPayload, Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 792.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// let mut note = Annotation::text((72.0, 700.0, 92.0, 720.0), "Which year is this?");
+    /// if let AnnotationPayload::Text { icon, .. } = &mut note.payload {
+    ///     *icon = "Help".to_string();
+    /// }
+    /// let note = annotate::add(&mut editor, 0, &note)?;
+    /// let read = annotate::read(&editor, note).ok_or("no note")?;
+    /// assert_eq!(read.contents.as_deref(), Some("Which year is this?"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn text(rect: (f64, f64, f64, f64), contents: &str) -> Annotation {
         let payload = AnnotationPayload::Text {
@@ -124,6 +158,21 @@ impl Annotation {
     /// no height, at the upper left corner of the annotation it answers. One that is given a
     /// [`Annotation::rect`] has the look of a note there, which no render of the page shows
     /// either ([`crate::NotDrawn::Reply`]).
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 792.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// let note = Annotation::text((72.0, 700.0, 92.0, 720.0), "Which year is this?");
+    /// let note = annotate::add(&mut editor, 0, &note)?;
+    /// let answer = annotate::add(&mut editor, 0, &Annotation::reply(note, "The last one."))?;
+    ///
+    /// let read = annotate::read(&editor, answer).ok_or("no answer")?;
+    /// assert_eq!(read.in_reply_to, Some(note));
+    /// assert_eq!(read.rect, (72.0, 720.0, 72.0, 720.0), "it is seen with the note alone");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn reply(to: ObjRef, contents: &str) -> Annotation {
         Annotation {
@@ -137,6 +186,23 @@ impl Annotation {
     ///
     /// Written, the two name each other. A window has no appearance and is not printed;
     /// [`crate::DocumentEditor::add_popup_window`] draws one for a page that shows it.
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 792.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let note = Annotation::text((72.0, 700.0, 92.0, 720.0), "Which year is this?");
+    /// # let note = annotate::add(&mut editor, 0, &note)?;
+    /// let window = Annotation::popup_window(note, (100.0, 600.0, 300.0, 700.0));
+    /// let window = annotate::add(&mut editor, 0, &window)?;
+    /// let popup = annotate::read(&editor, note).and_then(|note| note.popup);
+    /// assert_eq!(popup, Some(window));
+    /// // What the window says is what the note does.
+    /// let said = annotate::read(&editor, window).and_then(|window| window.contents);
+    /// assert_eq!(said.as_deref(), Some("Which year is this?"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn popup_window(parent: ObjRef, rect: (f64, f64, f64, f64)) -> Annotation {
         let payload = AnnotationPayload::Popup { open: false };
@@ -167,6 +233,23 @@ impl Annotation {
     /// A text box over `rect` that shows `contents` (12.5.6.6), its text set by
     /// `default_appearance`: a font of the document's form, a size and a colour, as
     /// `/Helv 12 Tf 0 g`.
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, AnnotationPayload, Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 792.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// let look = "/Helv 14 Tf 1 0 0 rg";
+    /// let mut text = Annotation::free_text((72.0, 600.0, 272.0, 640.0), "Not to scale", look);
+    /// if let AnnotationPayload::FreeText { quadding, .. } = &mut text.payload {
+    ///     *quadding = 1; // in the middle
+    /// }
+    /// annotate::add(&mut editor, 0, &text)?;
+    /// let document = Document::open(editor.save(&Default::default()))?;
+    /// let drawn = document.page(0).ok_or("no page")?.annotation_text(0)?;
+    /// assert_eq!(drawn.plain_text().trim(), "Not to scale");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn free_text(
         rect: (f64, f64, f64, f64),
@@ -194,6 +277,21 @@ impl Annotation {
     /// is one, and where the line meets the box. `rect` is the box; where the line
     /// goes outside it, the annotation's `/Rect` is written to hold both, with the
     /// box where it was inside it (`/RD`).
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 792.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// let (valve, knee, edge) = ((320.0, 500.0), (250.0, 620.0), (192.0, 620.0));
+    /// let (at, look) = ((72.0, 600.0, 192.0, 640.0), "/Helv 12 Tf 0 g");
+    /// let text = Annotation::callout(at, "Replace this valve", look, &[valve, knee, edge]);
+    /// let text = annotate::add(&mut editor, 0, &text)?;
+    /// // The rectangle that it was written with holds the box and the line.
+    /// let (_, y0, x1, _) = annotate::read(&editor, text).ok_or("no text")?.rect;
+    /// assert!(y0 <= valve.1 && x1 >= valve.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn callout(
         rect: (f64, f64, f64, f64),
@@ -210,6 +308,24 @@ impl Annotation {
     }
 
     /// Text typed on the page: `/IT /FreeTextTypeWriter`, which has no box round it.
+    ///
+    /// A form that has no fields, filled in all the same:
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 792.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// let look = "/Helv 12 Tf 0 g";
+    /// for (said, y) in [("A. Clerk", 700.0), ("12 March", 676.0)] {
+    ///     let typed = Annotation::typewriter((160.0, y, 360.0, y + 18.0), said, look);
+    ///     annotate::add(&mut editor, 0, &typed)?;
+    /// }
+    /// let document = Document::open(editor.save(&Default::default()))?;
+    /// let typed = document.page(0).ok_or("no page")?.annotation_text(1)?;
+    /// assert_eq!(typed.plain_text().trim(), "12 March");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn typewriter(
         rect: (f64, f64, f64, f64),
@@ -243,6 +359,25 @@ impl Annotation {
     }
 
     /// A rectangle (12.5.6.8).
+    ///
+    /// What has changed in a drawing, in a cloud:
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, AnnotationPayload, BorderEffect};
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 792.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// let mut cloud = Annotation::square((200.0, 300.0, 400.0, 420.0));
+    /// if let AnnotationPayload::Shape { border_effect, .. } = &mut cloud.payload {
+    ///     *border_effect = Some(BorderEffect { style: "C".to_string(), intensity: 2.0 });
+    /// }
+    /// cloud.colour = Some(vec![1.0, 0.0, 0.0]);
+    /// cloud.contents = Some("Moved to the left".to_string());
+    /// let cloud = annotate::add(&mut editor, 0, &cloud)?;
+    /// assert!(annotate::read(&editor, cloud).is_some_and(|cloud| cloud.has_appearance));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn square(rect: (f64, f64, f64, f64)) -> Annotation {
         Annotation::shape(AnnotationKind::Square, rect)
@@ -276,6 +411,20 @@ impl Annotation {
     ///
     /// What it measures by is its `/Measure`, [`crate::measure::set_measured`], and one
     /// that shows it is an [`Annotation::dimension`].
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 792.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// // The way from one room to another, from a dot to an arrow.
+    /// let mut way = Annotation::polyline(&[(100.0, 100.0), (100.0, 300.0), (260.0, 300.0)]);
+    /// *way.endings_mut().ok_or("no ends")? = ("Circle".to_string(), "OpenArrow".to_string());
+    /// let way = annotate::add(&mut editor, 0, &way)?;
+    /// let (x0, y0, x1, y1) = annotate::read(&editor, way).ok_or("no way")?.rect;
+    /// assert!(x0 < 100.0 && y0 < 100.0 && x1 > 260.0 && y1 > 300.0, "with room for its ends");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn polyline(vertices: &[Point]) -> Annotation {
         Annotation::vertices(AnnotationKind::PolyLine, vertices)
@@ -295,12 +444,57 @@ impl Annotation {
     /// A highlight over `quads` (12.5.6.10), one for each run of marked text: its
     /// upper left, upper right, lower left and lower right corners, the order files
     /// hold them in.
+    ///
+    /// Every place where a page has a word:
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F1", b"Helvetica");
+    /// # builder.add_page(612.0, 792.0, |page| {
+    /// #     page.text(b"F1", 12.0, 72.0, 700.0, "The rent is due when the rent is due.");
+    /// # });
+    /// # let document = Document::open(builder.finish())?;
+    /// # let mut editor = document.editor();
+    /// let found = document.page(0).ok_or("no page")?.text().search("rent");
+    /// let corners = found.iter().map(|quad| [quad.ul, quad.ur, quad.ll, quad.lr]);
+    /// let quads: Vec<[f64; 8]> = corners
+    ///     .map(|[(a, b), (c, d), (e, f), (g, h)]| [a, b, c, d, e, f, g, h])
+    ///     .collect();
+    /// assert_eq!(quads.len(), 2);
+    /// let mark = annotate::add(&mut editor, 0, &Annotation::highlight(&quads))?;
+    /// assert!(annotate::read(&editor, mark).is_some_and(|mark| mark.has_appearance));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn highlight(quads: &[[f64; 8]]) -> Annotation {
         Annotation::markup(AnnotationKind::Highlight, quads)
     }
 
     /// An underline under `quads`, given as [`Annotation::highlight`]'s are.
+    ///
+    /// What somebody who checks a text finds in it, each marked as its kind is:
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, AnnotationKind, Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 792.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// let line = |x0: f64, x1: f64| [[x0, 712.0, x1, 712.0, x0, 700.0, x1, 700.0]];
+    /// let found = [
+    ///     (Annotation::squiggly(&line(72.0, 120.0)), "receive"),
+    ///     (Annotation::strike_out(&line(130.0, 160.0)), "Not needed."),
+    ///     (Annotation::underline(&line(170.0, 220.0)), "Which Friday?"),
+    /// ];
+    /// for (mut mark, said) in found {
+    ///     mark.contents = Some(said.to_string());
+    ///     annotate::add(&mut editor, 0, &mark)?;
+    /// }
+    /// let marks = annotate::on_page(&editor, 0).ok_or("no page")?.annotations;
+    /// assert_eq!(marks[1].kind, AnnotationKind::StrikeOut);
+    /// assert_eq!(marks[2].contents.as_deref(), Some("Which Friday?"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn underline(quads: &[[f64; 8]]) -> Annotation {
         Annotation::markup(AnnotationKind::Underline, quads)
@@ -326,6 +520,20 @@ impl Annotation {
     }
 
     /// A caret where text is to be put in (12.5.6.11).
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 792.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// // Two words are missing between two others.
+    /// let mut caret = Annotation::caret((160.0, 696.0, 170.0, 706.0));
+    /// caret.contents = Some("in advance".to_string());
+    /// let caret = annotate::add(&mut editor, 0, &caret)?;
+    /// let read = annotate::read(&editor, caret).ok_or("no caret")?;
+    /// assert_eq!(read.contents.as_deref(), Some("in advance"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn caret(rect: (f64, f64, f64, f64)) -> Annotation {
         let payload = AnnotationPayload::Caret {
@@ -341,6 +549,21 @@ impl Annotation {
     ///
     /// A stamp that is a picture is
     /// [`crate::DocumentEditor::add_image_stamp`]'s.
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, AnnotationPayload, Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 792.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// // A word of the caller's own, which no table has, is drawn as one that a table has.
+    /// let mut stamp = Annotation::stamp((400.0, 700.0, 540.0, 740.0), "Paid");
+    /// stamp.contents = Some("By transfer".to_string());
+    /// let stamp = annotate::add(&mut editor, 0, &stamp)?;
+    /// let read = annotate::read(&editor, stamp).ok_or("no stamp")?;
+    /// assert!(read.has_appearance);
+    /// assert!(matches!(read.payload, AnnotationPayload::Stamp { icon, .. } if icon == "Paid"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn stamp(rect: (f64, f64, f64, f64), icon: &str) -> Annotation {
         let payload = AnnotationPayload::Stamp { icon: icon.into() };
@@ -348,6 +571,21 @@ impl Annotation {
     }
 
     /// A freehand scrawl (12.5.6.13): the points each stroke of it goes through.
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 792.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// // A tick, as the pen went.
+    /// let mut tick = Annotation::ink(&[vec![(100.0, 110.0), (106.0, 100.0), (124.0, 130.0)]]);
+    /// tick.colour = Some(vec![0.0, 0.5, 0.0]);
+    /// let tick = annotate::add(&mut editor, 0, &tick)?;
+    /// let read = annotate::read(&editor, tick).ok_or("no tick")?;
+    /// assert!(read.has_appearance);
+    /// assert!(read.rect.0 < 100.0 && read.rect.3 > 130.0, "as large as what is drawn");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn ink(strokes: &[Vec<Point>]) -> Annotation {
         let payload = AnnotationPayload::Ink {
@@ -363,6 +601,21 @@ impl Annotation {
     /// attaches: what [`crate::annotate::embed`] answers with for one it does not carry yet.
     /// [`FileSpec::embedded`] is its stream, by which
     /// [`crate::Document::embedded_file_data`] reads it back.
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder, EmbeddedFile};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 792.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// let (filename, data) = ("readings.csv".to_string(), b"day,level\n1,4.2\n".to_vec());
+    /// let file = EmbeddedFile { filename, data, ..EmbeddedFile::default() };
+    /// let file = annotate::embed(&mut editor, &file)?;
+    /// let mut pin = Annotation::file_attachment((540.0, 700.0, 554.0, 720.0), file);
+    /// pin.contents = Some("The readings".to_string());
+    /// let pin = annotate::add(&mut editor, 0, &pin)?;
+    /// assert!(annotate::read(&editor, pin).is_some_and(|pin| pin.has_appearance));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn file_attachment(rect: (f64, f64, f64, f64), file: FileSpec) -> Annotation {
         let payload = AnnotationPayload::FileAttachment {
@@ -374,6 +627,30 @@ impl Annotation {
 
     /// A sound (12.5.6.16), its icon in `rect`: `sound` is a sound object of the
     /// document's, which is a stream (13.3).
+    ///
+    /// ```
+    /// # use tinker_pdf::media::MediaContent;
+    /// # use tinker_pdf::{
+    /// #     annotate, Annotation, Dict, Document, DocumentBuilder, Object, StreamData,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 792.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let rate = (editor.intern(b"R"), Object::Int(8000));
+    /// # let spoken = StreamData { dict: Dict::from_entries([rate]), data: vec![128; 800] };
+    /// // `spoken` is a sound object: eight thousand samples to a second, and the samples.
+    /// let sound = editor.allocate();
+    /// editor.put_stream(sound, spoken);
+    /// annotate::add(&mut editor, 0, &Annotation::sound((72.0, 700.0, 92.0, 720.0), sound))?;
+    ///
+    /// let document = Document::open(editor.save(&Default::default()))?;
+    /// let media = document.page(0).ok_or("no page")?.media();
+    /// let MediaContent::Sound(Some(sound)) = &media[0].content else {
+    ///     return Err("no sound".into());
+    /// };
+    /// assert_eq!(sound.samples(&document)?.len(), 800);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn sound(rect: (f64, f64, f64, f64), sound: ObjRef) -> Annotation {
         let payload = AnnotationPayload::Sound {
@@ -386,12 +663,56 @@ impl Annotation {
     /// A mark on what is to be redacted (12.5.6.23): the text `quads` cover, given as
     /// [`Annotation::highlight`]'s are. Nothing is taken away until the redaction is
     /// applied.
+    ///
+    /// Each place that has a name, for somebody to look over before it is taken out:
+    ///
+    /// ```
+    /// # use tinker_pdf::redact::{self, RedactionOptions};
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F1", b"Helvetica");
+    /// # builder.add_page(612.0, 792.0, |page| {
+    /// #     page.text(b"F1", 12.0, 72.0, 700.0, "Zoe Quill was not there.");
+    /// # });
+    /// # let document = Document::open(builder.finish())?;
+    /// # let mut editor = document.editor();
+    /// for quad in document.page(0).ok_or("no page")?.text().search("Zoe Quill") {
+    ///     let (ul, ur, ll, lr) = (quad.ul, quad.ur, quad.ll, quad.lr);
+    ///     let place = [ul.0, ul.1, ur.0, ur.1, ll.0, ll.1, lr.0, lr.1];
+    ///     annotate::add(&mut editor, 0, &Annotation::redact(&[place]))?;
+    /// }
+    /// let done = redact::apply_marks(&mut editor, 0, &RedactionOptions::default());
+    /// assert_eq!(done.map(|done| done.applied), Some(1));
+    /// let document = Document::open(editor.save(&Default::default()))?;
+    /// let text = document.page(0).ok_or("no page")?.text().plain_text();
+    /// assert_eq!(text.trim(), "was not there.");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn redact(quads: &[[f64; 8]]) -> Annotation {
         Annotation::redaction(PLACED, quads)
     }
 
     /// A mark on what is to be redacted: everything in `rect`.
+    ///
+    /// ```
+    /// # use tinker_pdf::{
+    /// #     annotate, redact, Annotation, AnnotationPayload, Document, DocumentBuilder,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 792.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// let mut mark = Annotation::redact_rect((72.0, 400.0, 540.0, 500.0));
+    /// let payload = &mut mark.payload;
+    /// if let AnnotationPayload::Redact { overlay_text, default_appearance, .. } = payload {
+    ///     *overlay_text = Some("Withheld".to_string());
+    ///     *default_appearance = Some("/Helv 12 Tf 0 g".to_string());
+    /// }
+    /// annotate::add(&mut editor, 0, &mark)?;
+    /// // It is asked for, and nothing is gone yet.
+    /// assert_eq!(redact::marks(&editor, 0).map(|marks| marks.len()), Some(1));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn redact_rect(rect: (f64, f64, f64, f64)) -> Annotation {
         Annotation::redaction(rect, &[])
@@ -413,6 +734,28 @@ impl Annotation {
     /// A projection (ISO 32000-2 12.5.6.24), its icon in `rect`: a comment on what is
     /// only in the document's external data, a measurement of a 3D artwork say, which
     /// [`Annotation::external_data`] names.
+    ///
+    /// ```
+    /// # use tinker_pdf::{
+    /// #     annotate, Annotation, Dict, Document, DocumentBuilder, Linked, Name, Object,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 792.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let kind = Object::Name(editor.intern(b"Markup3D"));
+    /// # let data = editor.allocate();
+    /// # let external = Object::Name(editor.intern(b"ExData"));
+    /// # let entries = [(Name::TYPE, external), (Name::SUBTYPE, kind)];
+    /// # editor.put(data, Object::Dict(Dict::from_entries(entries)));
+    /// // `data` says what of an artwork the comment is about.
+    /// let mut comment = Annotation::projection((72.0, 700.0, 92.0, 720.0));
+    /// comment.contents = Some("4.2 mm across".to_string());
+    /// comment.external_data = Some(Linked::Object(data));
+    /// let comment = annotate::add(&mut editor, 0, &comment)?;
+    /// let read = annotate::read(&editor, comment).ok_or("no comment")?;
+    /// assert_eq!(read.external_data, Some(Linked::Object(data)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn projection(rect: (f64, f64, f64, f64)) -> Annotation {
         Annotation::made(
@@ -466,6 +809,20 @@ impl Border {
     }
 
     /// A border of one of Table 166's styles: `S`, `D`, `B`, `I` or `U`.
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, Border, Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 792.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// let (at, look) = ((72.0, 600.0, 192.0, 640.0), "/Helv 12 Tf 0 g");
+    /// let mut text = Annotation::free_text(at, "Press here", look);
+    /// text.border = Some(Border::styled(3.0, "B")); // raised from the page
+    /// let text = annotate::add(&mut editor, 0, &text)?;
+    /// let border = annotate::read(&editor, text).and_then(|text| text.border);
+    /// assert_eq!(border, Some(Border::styled(3.0, "B")));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn styled(width: f64, style: &str) -> Border {
         Border {

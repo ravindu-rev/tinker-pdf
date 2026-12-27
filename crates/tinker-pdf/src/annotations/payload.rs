@@ -33,6 +33,25 @@ use super::{AnnotationAppearance, AnnotationKind};
 pub type Point = (f64, f64);
 
 /// An entry this model points at rather than reads.
+///
+/// Which layer an annotation is on, and that of one that keeps the layer to itself:
+///
+/// ```
+/// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder, Linked};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let layer = editor.add_layer("Remarks", true, &Default::default());
+/// let mut note = Annotation::text((72.0, 700.0, 92.0, 720.0), "Check this.");
+/// note.optional_content = Some(Linked::Object(layer));
+/// let note = annotate::add(&mut editor, 0, &note)?;
+/// match annotate::read(&editor, note).and_then(|note| note.optional_content) {
+///     Some(Linked::Object(on)) => assert_eq!(on, layer),
+///     Some(Linked::Direct) => return Err("written in the note itself".into()),
+///     None => return Err("on no layer".into()),
+/// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Linked {
     /// The entry is an indirect reference to this object.
@@ -42,6 +61,25 @@ pub enum Linked {
 }
 
 /// A border effect (12.5.4 Table 167): `/BE`.
+///
+/// ```
+/// # use tinker_pdf::{Annotation, AnnotationPayload, BorderEffect};
+/// /// Whether what is round something is drawn as a cloud.
+/// fn is_cloudy(annotation: &Annotation) -> bool {
+///     let effect = match &annotation.payload {
+///         AnnotationPayload::Shape { border_effect, .. } => border_effect.as_ref(),
+///         AnnotationPayload::Polygon { border_effect, .. } => border_effect.as_ref(),
+///         _ => None,
+///     };
+///     effect.is_some_and(|BorderEffect { style, intensity }| style == "C" && *intensity > 0.0)
+/// }
+/// let mut square = Annotation::square((200.0, 300.0, 400.0, 420.0));
+/// assert!(!is_cloudy(&square));
+/// if let AnnotationPayload::Shape { border_effect, .. } = &mut square.payload {
+///     *border_effect = Some(BorderEffect { style: "C".to_string(), intensity: 1.0 });
+/// }
+/// assert!(is_cloudy(&square));
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct BorderEffect {
     /// `/S`: `S` for none, `C` for a cloudy border. Defaults to `S`.
@@ -52,6 +90,32 @@ pub struct BorderEffect {
 
 /// A file specification (7.11), as a file attachment's `/FS` or a movie's
 /// `/F` gives it.
+///
+/// The files that are attached to a page, and what they hold:
+///
+/// ```
+/// # use tinker_pdf::{annotate, Annotation, AnnotationPayload, Document, DocumentBuilder};
+/// # use tinker_pdf::{EmbeddedFile, FileSpec};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let (filename, data) = ("readings.csv".to_string(), b"day,level\n1,4.2\n".to_vec());
+/// # let file = EmbeddedFile { filename, data, ..EmbeddedFile::default() };
+/// # let file = annotate::embed(&mut editor, &file)?;
+/// # let pin = Annotation::file_attachment((540.0, 700.0, 554.0, 720.0), file);
+/// # annotate::add(&mut editor, 0, &pin)?;
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// for annotation in document.page(0).ok_or("no page")?.annotations() {
+///     let AnnotationPayload::FileAttachment { file: Some(file), .. } = annotation.payload else {
+///         continue;
+///     };
+///     let FileSpec { name, embedded, .. } = file;
+///     assert_eq!(name.as_deref(), Some("readings.csv"));
+///     let held = document.embedded_file_data(embedded.ok_or("it is somewhere else")?)?;
+///     assert!(held.data.starts_with(b"day,level"));
+/// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct FileSpec {
     /// The file's name: a string specification, or a dictionary's `/UF`
@@ -69,6 +133,29 @@ pub struct FileSpec {
 /// Each variant is `#[non_exhaustive]` so that a table entry this model does
 /// not read yet can be added without breaking a caller who matches on the
 /// ones it does.
+///
+/// Which of a page's annotations lack something that a reader needs to draw them:
+///
+/// ```
+/// # use tinker_pdf::{annotate, Annotation, AnnotationPayload, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # annotate::add(&mut editor, 0, &Annotation::stamp((72.0, 700.0, 192.0, 740.0), "Draft"))?;
+/// # annotate::add(&mut editor, 0, &Annotation::ink(&[vec![(1.0, 1.0), (9.0, 9.0)]]))?;
+/// # editor.remove_entry("/Root/Pages/Kids/0/Annots/1/InkList")?;
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// let annotations = document.page(0).ok_or("no page")?.annotations();
+/// let payloads = annotations.iter().map(|annotation| &annotation.payload);
+/// let lacking: Vec<&str> = payloads
+///     .filter(|payload| payload.carries_required() == Some(false))
+///     .map(AnnotationPayload::family)
+///     .collect();
+/// assert_eq!(lacking, ["ink"]);
+/// // A stamp that says nothing of itself is a draft's.
+/// assert_eq!(annotations[0].payload.carries_required(), None);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum AnnotationPayload {
@@ -316,6 +403,14 @@ impl AnnotationPayload {
     /// each entry at its table's default, and [`AnnotationPayload::None`] for a
     /// kind that has none. Its entries are then to be set, as those of one a
     /// constructor of [`crate::Annotation`] made are.
+    ///
+    /// ```
+    /// # use tinker_pdf::{AnnotationKind, AnnotationPayload};
+    /// let payload = AnnotationPayload::of(&AnnotationKind::Stamp);
+    /// assert!(matches!(payload, AnnotationPayload::Stamp { icon, .. } if icon == "Draft"));
+    /// let nothing = AnnotationKind::Other("Sparkle".to_string());
+    /// assert_eq!(AnnotationPayload::of(&nothing), AnnotationPayload::None);
+    /// ```
     #[must_use]
     pub fn of(kind: &AnnotationKind) -> AnnotationPayload {
         use AnnotationKind as Kind;
@@ -560,6 +655,24 @@ impl AnnotationPayload {
 /// a megabyte of text and geometry before the cap was near.
 /// `a_listing_past_its_copy_budget_says_what_it_cut` builds four thousand
 /// annotations naming one shared array and is what fires it.
+///
+/// A note with more text than a page's listing copies is listed, and says that it is not whole:
+///
+/// ```
+/// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder, Object, PdfString};
+/// # use tinker_pdf::MAX_ANNOTATION_BYTES;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # annotate::add(&mut editor, 0, &Annotation::text((72.0, 700.0, 92.0, 720.0), "Read."))?;
+/// let long = Object::String(PdfString::literal(vec![b'x'; MAX_ANNOTATION_BYTES + 1]));
+/// editor.set_entry("/Root/Pages/Kids/0/Annots/0/Contents", long)?;
+/// let list = annotate::on_page(&editor, 0).ok_or("no page")?;
+/// assert_eq!((list.annotations.len(), list.incomplete), (1, 1));
+/// assert_eq!(list.annotations[0].contents, None);
+/// assert_eq!(list.annotations[0].rect, (72.0, 700.0, 92.0, 720.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_ANNOTATION_BYTES: usize = 64 << 20;
 
 /// The file the movie dictionary `movie` names (Table 295).

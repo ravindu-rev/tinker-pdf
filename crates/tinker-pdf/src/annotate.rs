@@ -59,6 +59,24 @@ use crate::annotations::{
 use crate::{annots, rich_text, DisplayList};
 
 /// Why an annotation was not written. Nothing of it was.
+///
+/// ```
+/// # use tinker_pdf::annotate::{self, AnnotateError, Fault};
+/// # use tinker_pdf::{Annotation, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let mut note = Annotation::text((72.0, 700.0, 92.0, 720.0), "Check this.");
+/// note.opacity = Some(50.0); // of a hundred, where 1 is all there is
+/// let refused = annotate::add(&mut editor, 0, &note);
+/// let fault = Fault::OutOfRange;
+/// assert_eq!(refused, Err(AnnotateError::Invalid { key: "CA", fault }));
+///
+/// note.opacity = Some(0.5);
+/// assert_eq!(annotate::add(&mut editor, 1, &note), Err(AnnotateError::NoPage));
+/// assert!(annotate::add(&mut editor, 0, &note).is_ok());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum AnnotateError {
@@ -93,6 +111,27 @@ pub enum AnnotateError {
 }
 
 /// What is wrong with a value [`AnnotateError::Invalid`] names.
+///
+/// What somebody is told who gave an annotation a value that no file has:
+///
+/// ```
+/// # use tinker_pdf::annotate::{self, AnnotateError, Fault};
+/// # use tinker_pdf::{Annotation, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let told = |error: AnnotateError| match error {
+///     AnnotateError::Invalid { key, fault: Fault::Missing } => format!("{key} is needed"),
+///     AnnotateError::Invalid { key, fault: Fault::NotFinite } => format!("{key} is no number"),
+///     other => other.to_string(),
+/// };
+/// let (from, nowhere) = ((100.0, 100.0), (f64::NAN, 100.0));
+/// let refused = annotate::add(&mut editor, 0, &Annotation::line(from, nowhere));
+/// assert_eq!(refused.map_err(told), Err("L is no number".to_string()));
+/// let refused = annotate::add(&mut editor, 0, &Annotation::ink(&[]));
+/// assert_eq!(refused.map_err(told), Err("InkList is needed".to_string()));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Fault {
@@ -536,6 +575,22 @@ pub fn update(
 /// without an appearance has none after this either, until it is to show something else;
 /// [`redraw`] gives it one. A second call draws nothing.
 ///
+/// ```
+/// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder, Object};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # annotate::add(&mut editor, 0, &Annotation::square((72.0, 500.0, 172.0, 600.0)))?;
+/// # let circle = Annotation::circle((272.0, 500.0, 372.0, 600.0));
+/// # let circle = annotate::add(&mut editor, 0, &circle)?;
+/// // The circle on a page of two annotations is made red, entry by entry.
+/// let red = Object::Array(vec![Object::Int(1), Object::Int(0), Object::Int(0)]);
+/// editor.set_entry("/Root/Pages/Kids/0/Annots/1/C", red)?;
+/// assert_eq!(annotate::refresh(&mut editor, 0)?, [circle]);
+/// assert_eq!(annotate::refresh(&mut editor, 0)?, []);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
 /// # Errors
 ///
 /// [`AnnotateError::NoPage`].
@@ -549,6 +604,26 @@ pub fn refresh(editor: &mut DocumentEditor, page: u32) -> Result<Vec<ObjRef>, An
 /// Draws the appearance of the annotation `reference` names as [`add`] draws one, whether
 /// or not the one it has is out of date, in the place of every one it has. It stands
 /// turned as it did.
+///
+/// An annotation of a file whose maker left it to each reader how it looks:
+///
+/// ```
+/// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let mut square = Annotation::square((72.0, 500.0, 172.0, 600.0));
+/// # square.colour = Some(vec![1.0, 0.0, 0.0]);
+/// # let square = annotate::add(&mut editor, 0, &square)?;
+/// # editor.remove_entry("/Root/Pages/Kids/0/Annots/0/AP")?;
+/// let is_drawn = |editor: &_| {
+///     annotate::read(editor, square).is_some_and(|square| square.has_appearance)
+/// };
+/// assert!(!is_drawn(&editor));
+/// annotate::redraw(&mut editor, square)?;
+/// assert!(is_drawn(&editor));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 ///
@@ -588,6 +663,28 @@ pub fn redraw(editor: &mut DocumentEditor, reference: ObjRef) -> Result<(), Anno
 /// The picture stands for as long as it can be one of the annotation, as [`update`] says:
 /// a square that is given another colour is drawn as a square again. A stamp's
 /// ([`Annotation::stamp`]) stands whatever happens to it but another name.
+///
+/// A stamp that looks as a page of another document does, and otherwise while it is pointed at:
+///
+/// ```
+/// # use tinker_pdf::{annotate, Annotation, AppearanceKind, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(120.0, 40.0, |page| page.fill_rect(0.0, 0.0, 120.0, 40.0, 0.5));
+/// # builder.add_page(120.0, 40.0, |page| page.fill_rect(0.0, 0.0, 120.0, 40.0, 0.0));
+/// # let seals = Document::open(builder.finish())?;
+/// let stamp = Annotation::stamp((72.0, 700.0, 192.0, 740.0), "OurSeal");
+/// let stamp = annotate::add(&mut editor, 0, &stamp)?;
+/// for (page, kind) in [(0, AppearanceKind::Normal), (1, AppearanceKind::Rollover)] {
+///     let drawing = seals.page(page).ok_or("no such seal")?.display_list();
+///     annotate::set_appearance(&mut editor, stamp, kind, None, &drawing)?;
+/// }
+/// let read = annotate::read(&editor, stamp).ok_or("no stamp")?;
+/// assert_eq!(read.appearances.len(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 ///
@@ -636,6 +733,28 @@ pub fn set_appearance(
 /// Takes from the annotation `reference` names its appearance of `kind`: the one for
 /// `state`, or, for `None`, whatever it has of that kind. It is then shown by its normal
 /// one while the pointer is over it, or presses it.
+///
+/// ```
+/// # use tinker_pdf::annotate::{self, AnnotateError, Fault};
+/// # use tinker_pdf::{Annotation, AppearanceKind, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(120.0, 40.0, |page| page.fill_rect(0.0, 0.0, 120.0, 40.0, 0.5));
+/// # let document = Document::open(builder.finish())?;
+/// # let mut editor = document.editor();
+/// # let stamp = Annotation::stamp((10.0, 10.0, 60.0, 30.0), "Approved");
+/// # let stamp = annotate::add(&mut editor, 0, &stamp)?;
+/// # let drawing = document.page(0).ok_or("no page")?.display_list();
+/// # annotate::set_appearance(&mut editor, stamp, AppearanceKind::Rollover, None, &drawing)?;
+/// // A stamp that looks otherwise while the pointer is over it is to do so no more.
+/// annotate::remove_appearance(&mut editor, stamp, AppearanceKind::Rollover, None)?;
+/// let read = annotate::read(&editor, stamp).ok_or("no stamp")?;
+/// assert_eq!(read.appearances.len(), 1);
+///
+/// // The one that it is always shown by stays, since the table has it be there.
+/// let last = annotate::remove_appearance(&mut editor, stamp, AppearanceKind::Normal, None);
+/// assert_eq!(last, Err(AnnotateError::Invalid { key: "AP", fault: Fault::Missing }));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 ///
@@ -739,6 +858,36 @@ pub fn remove(
 /// many they are. Returns the places, in order, of all that left the list of each page:
 /// those asked for, and what went with them.
 ///
+/// Every note is taken off a document, and what people drew on it stays:
+///
+/// ```
+/// # use std::collections::BTreeMap;
+/// # use tinker_pdf::{annotate, Annotation, AnnotationKind, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let area = (72.0, 700.0, 92.0, 720.0);
+/// # annotate::add(&mut editor, 0, &Annotation::square(area))?;
+/// # let note = annotate::add(&mut editor, 0, &Annotation::text(area, "Check this."))?;
+/// # annotate::add(&mut editor, 0, &Annotation::reply(note, "Done."))?;
+/// # annotate::add(&mut editor, 1, &Annotation::text(area, "And this."))?;
+/// let mut notes: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+/// for page in 0..editor.page_count() {
+///     let list = annotate::on_page(&editor, page).ok_or("no page")?;
+///     let is_note = |one: &Annotation| {
+///         one.kind == AnnotationKind::Text && one.in_reply_to.is_none()
+///     };
+///     let places = list.annotations.iter().enumerate();
+///     let of_notes = places.filter(|(_, one)| is_note(one)).map(|(place, _)| place);
+///     notes.insert(page, of_notes.collect());
+/// }
+/// let gone = annotate::remove_from(&mut editor, &notes)?;
+/// assert_eq!(gone[&0], [1, 2], "the answer went with what it answered");
+/// assert_eq!(gone[&1], [0]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
 /// # Errors
 ///
 /// [`AnnotateError::NoPage`]; [`AnnotateError::NoAnnotation`] for a place a list does not
@@ -769,6 +918,21 @@ pub fn remove_from(
 /// Adds `link` ([`Annotation::link`]) to page `page` as [`add`] does, going to `target`
 /// as [`set_link_target`] has it, and returns it.
 ///
+/// ```
+/// # use tinker_pdf::{annotate, Annotation, DestKind, Document, DocumentBuilder, Target};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// // A line of a list of contents goes to the page it names.
+/// let line = Annotation::link((72.0, 700.0, 540.0, 716.0));
+/// annotate::add_link(&mut editor, 0, &line, &Target::Page { index: 1, view: DestKind::Fit })?;
+/// let document = Document::open(editor.save(&Default::default()))?;
+/// let links = document.page(0).ok_or("no page")?.links();
+/// assert_eq!(links.len(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
 /// # Errors
 ///
 /// As [`add`] and [`set_link_target`], and then nothing was written.
@@ -793,6 +957,27 @@ pub fn add_link(
 /// its name, or a URI, an IRI's the URI it stands for ([`uri_of`]). [`crate::Page::links`]
 /// says where each goes. Everything else of a link — what it is over, its highlight, its
 /// border — is [`update`]'s, and [`remove`] takes it away.
+///
+/// Every link of a page to a place that has moved goes to where it is now:
+///
+/// ```
+/// # use tinker_pdf::{annotate, Annotation, AnnotationKind, Document, DocumentBuilder, Target};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let old = Target::Uri("http://old.example.com/terms".to_string());
+/// # annotate::add_link(&mut editor, 0, &Annotation::link((72.0, 700.0, 172.0, 716.0)), &old)?;
+/// let now = Target::Uri("https://example.com/terms".to_string());
+/// for link in annotate::on_page(&editor, 0).ok_or("no page")?.annotations {
+///     if let (AnnotationKind::Link, Some(reference)) = (&link.kind, link.reference) {
+///         annotate::set_link_target(&mut editor, reference, &now)?;
+///     }
+/// }
+/// let saved = editor.save(&Default::default());
+/// assert!(saved.windows(25).any(|bytes| bytes == b"https://example.com/terms"));
+/// assert!(!saved.windows(15).any(|bytes| bytes == b"old.example.com"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 ///
@@ -913,6 +1098,30 @@ fn dictionary_of(editor: &DocumentEditor, reference: ObjRef) -> Option<Dict> {
 ///
 /// `None`, with nothing changed, for a page or an annotation there is not, and for an
 /// entry of the list that is no dictionary.
+///
+/// An annotation that its page holds in place, which is changed all the same:
+///
+/// ```
+/// # use tinker_pdf::{annotate, Annotation, Dict, Document, DocumentBuilder, Name, Object};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let area = [72, 700, 92, 720].map(Object::Int).to_vec();
+/// # let entries = [
+/// #     (Name::SUBTYPE, Object::Name(editor.intern(b"Text"))),
+/// #     (editor.intern(b"Rect"), Object::Array(area)),
+/// # ];
+/// # let held = Object::Array(vec![Object::Dict(Dict::from_entries(entries))]);
+/// # editor.set_entry("/Root/Pages/Kids/0/Annots", held)?;
+/// let mut note = annotate::on_page(&editor, 0).ok_or("no page")?.annotations.remove(0);
+/// assert_eq!(note.reference, None);
+/// let reference = annotate::reference_of(&mut editor, 0, 0).ok_or("no note")?;
+/// note.contents = Some("Check this.".to_string());
+/// annotate::update(&mut editor, reference, &note)?;
+/// let read = annotate::on_page(&editor, 0).ok_or("no page")?.annotations.remove(0);
+/// assert_eq!((read.reference, read.contents), (Some(reference), note.contents));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn reference_of(editor: &mut DocumentEditor, page: u32, index: usize) -> Option<ObjRef> {
     let _entry = editor.enter("annotate::reference_of");
     editor.annotation_object(page, index)
@@ -928,6 +1137,22 @@ pub fn read(editor: &DocumentEditor, reference: ObjRef) -> Option<Annotation> {
 /// The annotations of page `page`, as this editor has them, in the order they are
 /// painted: [`crate::Page::annotation_list`] of a document that is being edited.
 /// `None` where there is no such page.
+///
+/// ```
+/// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # let document = Document::open(builder.finish())?;
+/// let mut editor = document.editor();
+/// let note = Annotation::text((72.0, 700.0, 92.0, 720.0), "Check this.");
+/// annotate::add(&mut editor, 0, &note)?;
+/// // The editor has it; the document that is being edited is as it was.
+/// let list = annotate::on_page(&editor, 0).ok_or("no page")?;
+/// assert_eq!(list.annotations[0].contents.as_deref(), Some("Check this."));
+/// assert!(document.page(0).ok_or("no page")?.annotations().is_empty());
+/// assert!(annotate::on_page(&editor, 1).is_none());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn on_page(editor: &DocumentEditor, page: u32) -> Option<AnnotationList> {
     on_page_from(editor, page, 0)
@@ -935,6 +1160,22 @@ pub fn on_page(editor: &DocumentEditor, page: u32) -> Option<AnnotationList> {
 
 /// [`on_page`] from the annotation at `first` of the page's list on, counted from zero:
 /// [`crate::Page::annotations_from`] of a document that is being edited.
+///
+/// ```
+/// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder, Object};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let note = Annotation::text((72.0, 700.0, 92.0, 720.0), "Check this.");
+/// # let note = annotate::add(&mut editor, 0, &note)?;
+/// # editor.set_entry("/Root/Pages/Kids/0/Annots", Object::Array(vec![Object::Ref(note); 4100]))?;
+/// // The four that are past what one listing reads.
+/// let list = annotate::on_page(&editor, 0).ok_or("no page")?;
+/// assert_eq!(list.dropped, 4);
+/// let rest = annotate::on_page_from(&editor, 0, list.annotations.len()).ok_or("no page")?;
+/// assert_eq!((rest.annotations.len(), rest.dropped), (4, 0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn on_page_from(editor: &DocumentEditor, page: u32, first: usize) -> Option<AnnotationList> {
     let page = editor.page_ref(page)?;

@@ -106,6 +106,31 @@ const MAX_PARENT_HOPS: u32 = 4;
 /// The covered variants are ISO 32000-1 Table 169 and ISO 32000-2's two
 /// additions. The last three are how the model says what it could not type;
 /// see the module comment.
+///
+/// ```
+/// # use tinker_pdf::{annotate, Annotation, AnnotationKind, Document, DocumentBuilder, Object};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let area = (72.0, 700.0, 92.0, 720.0);
+/// # annotate::add(&mut editor, 0, &Annotation::text(area, "Check this."))?;
+/// # annotate::add(&mut editor, 0, &Annotation::square(area))?;
+/// # annotate::add(&mut editor, 0, &Annotation::square(area))?;
+/// # let sparkle = Object::Name(editor.intern(b"Sparkle"));
+/// # editor.set_entry("/Root/Pages/Kids/0/Annots/2/Subtype", sparkle)?;
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// let annotations = document.page(0).ok_or("no page")?.annotations();
+/// // The comments on a page, or those of one kind that somebody asks for by its name.
+/// let comments = annotations.iter().filter(|annotation| annotation.kind.is_markup());
+/// assert_eq!(comments.count(), 2);
+/// let asked = AnnotationKind::from_name(b"Square");
+/// assert_eq!(annotations.iter().filter(|annotation| annotation.kind == asked).count(), 1);
+///
+/// // What no edition of the standard has is under the name that the file gives it.
+/// let odd = annotations.iter().find(|annotation| !annotation.kind.is_covered());
+/// assert_eq!(odd.map(|annotation| annotation.kind.as_name()), Some("Sparkle"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AnnotationKind {
     /// `/Text`, a sticky note (12.5.6.4).
@@ -316,6 +341,23 @@ impl AnnotationKind {
 /// [`crate::Permissions`] already uses in this tree and for the same reason:
 /// a file may set bits this build does not know, and a struct of booleans
 /// loses them on the way through.
+///
+/// A stamp that is printed, and that nobody is to move or to change:
+///
+/// ```
+/// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let mut stamp = Annotation::stamp((72.0, 700.0, 192.0, 740.0), "Approved");
+/// stamp.flags = stamp.flags.with_print(true).with_locked(true).with_locked_contents(true);
+/// let stamp = annotate::add(&mut editor, 0, &stamp)?;
+///
+/// let flags = annotate::read(&editor, stamp).ok_or("no stamp")?.flags;
+/// assert!(flags.print() && flags.locked() && flags.locked_contents());
+/// assert_eq!(flags.raw(), 4 + 128 + 512);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AnnotationFlags {
     raw: i64,
@@ -323,6 +365,19 @@ pub struct AnnotationFlags {
 
 impl AnnotationFlags {
     /// Wraps an `/F` value.
+    ///
+    /// ```
+    /// # use tinker_pdf::AnnotationFlags;
+    /// // Whether an annotation is seen on paper and on a screen, by its flags as a file has them.
+    /// let is_seen = |raw: i64| {
+    ///     let flags = AnnotationFlags::from_raw(raw);
+    ///     let shown = !flags.hidden();
+    ///     (shown && flags.print(), shown && !flags.no_view())
+    /// };
+    /// assert_eq!(is_seen(4), (true, true));
+    /// assert_eq!(is_seen(4 + 32), (true, false));
+    /// assert_eq!(is_seen(4 + 2), (false, false));
+    /// ```
     #[must_use]
     pub const fn from_raw(raw: i64) -> AnnotationFlags {
         AnnotationFlags { raw }
@@ -387,6 +442,19 @@ impl AnnotationFlags {
     }
 
     /// Bit 7: no user interaction, which is not the same as `/Ff` read-only.
+    ///
+    /// ```
+    /// # use tinker_pdf::AnnotationFlags;
+    /// // What a program lets its user do with an annotation: move it, and change what it says.
+    /// let may = |flags: AnnotationFlags| {
+    ///     let is_free = !flags.read_only();
+    ///     (is_free && !flags.locked(), is_free && !flags.locked_contents())
+    /// };
+    /// let flags = AnnotationFlags::default();
+    /// assert_eq!(may(flags.with_locked(true)), (false, true));
+    /// assert_eq!(may(flags.with_locked_contents(true)), (true, false));
+    /// assert_eq!(may(flags.with_read_only(true)), (false, false));
+    /// ```
     #[must_use]
     pub const fn read_only(self) -> bool {
         self.bit(7)
@@ -411,12 +479,39 @@ impl AnnotationFlags {
     }
 
     /// The same flags with [`AnnotationFlags::invisible`] as `on` says.
+    ///
+    /// ```
+    /// # use tinker_pdf::AnnotationFlags;
+    /// // For an annotation of a program's own, in place of which no other reader is to draw a box.
+    /// let flags = AnnotationFlags::default().with_invisible(true);
+    /// assert!(flags.invisible());
+    /// assert!(!flags.hidden(), "whoever knows it shows it");
+    /// ```
     #[must_use]
     pub const fn with_invisible(self, on: bool) -> AnnotationFlags {
         self.with(1, on)
     }
 
     /// The same flags with [`AnnotationFlags::hidden`] as `on` says.
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(140.0, 60.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let stamp = Annotation::stamp((10.0, 10.0, 130.0, 50.0), "Draft");
+    /// # let reference = annotate::add(&mut editor, 0, &stamp)?;
+    /// // A stamp is taken out of sight, and is there to be shown again.
+    /// let mut stamp = annotate::read(&editor, reference).ok_or("no stamp")?;
+    /// stamp.flags = stamp.flags.with_hidden(true);
+    /// annotate::update(&mut editor, reference, &stamp)?;
+    /// let document = Document::open(editor.save(&Default::default()))?;
+    /// let page = document.page(0).ok_or("no page")?;
+    /// assert_eq!(page.annotations().len(), 1);
+    /// let picture = page.render(&Default::default());
+    /// assert!(picture.data.iter().all(|sample| *sample == 255), "all white");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub const fn with_hidden(self, on: bool) -> AnnotationFlags {
         self.with(2, on)
@@ -429,6 +524,16 @@ impl AnnotationFlags {
     }
 
     /// The same flags with [`AnnotationFlags::no_zoom`] as `on` says.
+    ///
+    /// ```
+    /// # use tinker_pdf::AnnotationFlags;
+    /// // A label that is as large and as upright whatever its page is enlarged and turned by.
+    /// let label = AnnotationFlags::default().with_no_zoom(true).with_no_rotate(true);
+    /// let scale = |flags: AnnotationFlags, zoom: f64| if flags.no_zoom() { 1.0 } else { zoom };
+    /// assert_eq!(scale(label, 4.0), 1.0);
+    /// assert!(label.no_rotate());
+    /// assert!(!label.with_no_rotate(false).no_rotate(), "turned with its page again");
+    /// ```
     #[must_use]
     pub const fn with_no_zoom(self, on: bool) -> AnnotationFlags {
         self.with(4, on)
@@ -441,6 +546,25 @@ impl AnnotationFlags {
     }
 
     /// The same flags with [`AnnotationFlags::no_view`] as `on` says.
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder, RenderOptions, Usage};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(140.0, 60.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// // A mark for the printed copies alone.
+    /// let mut mark = Annotation::stamp((10.0, 10.0, 130.0, 50.0), "Confidential");
+    /// mark.flags = mark.flags.with_print(true).with_no_view(true);
+    /// annotate::add(&mut editor, 0, &mark)?;
+    /// let document = Document::open(editor.save(&Default::default()))?;
+    /// let page = document.page(0).ok_or("no page")?;
+    /// let is_seen = |usage: Usage| {
+    ///     let options = RenderOptions { usage: Some(usage), ..RenderOptions::default() };
+    ///     page.render(&options).data.iter().any(|sample| *sample != 255)
+    /// };
+    /// assert!(is_seen(Usage::Print) && !is_seen(Usage::View));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub const fn with_no_view(self, on: bool) -> AnnotationFlags {
         self.with(6, on)
@@ -459,6 +583,18 @@ impl AnnotationFlags {
     }
 
     /// The same flags with [`AnnotationFlags::toggle_no_view`] as `on` says.
+    ///
+    /// ```
+    /// # use tinker_pdf::AnnotationFlags;
+    /// // An answer that is seen for as long as it is pointed at.
+    /// let flags = AnnotationFlags::default().with_no_view(true).with_toggle_no_view(true);
+    /// let is_shown = |is_pointed_at: bool| {
+    ///     let is_toggled = is_pointed_at && flags.toggle_no_view();
+    ///     flags.no_view() == is_toggled
+    /// };
+    /// assert!(is_shown(true));
+    /// assert!(!is_shown(false));
+    /// ```
     #[must_use]
     pub const fn with_toggle_no_view(self, on: bool) -> AnnotationFlags {
         self.with(9, on)
@@ -474,6 +610,27 @@ impl AnnotationFlags {
 /// The border an annotation is drawn with (12.5.4): `/BS` (Table 166) where
 /// the annotation has one, and the older `/Border` array (Table 164) where it
 /// does not — 12.5.2 has `/BS` supersede it.
+///
+/// A box round something that is dashed, and then one with round corners:
+///
+/// ```
+/// # use tinker_pdf::{annotate, Annotation, Border, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let mut square = Annotation::square((72.0, 600.0, 272.0, 700.0));
+/// square.border = Some(Border::dashed(2.0, &[6.0, 3.0]));
+/// let reference = annotate::add(&mut editor, 0, &square)?;
+///
+/// square = annotate::read(&editor, reference).ok_or("no square")?;
+/// let border = square.border.as_ref().ok_or("no border")?;
+/// assert_eq!((border.width, border.style.as_str()), (2.0, "D"));
+/// square.border = Some(Border::solid(1.0).with_corner_radii(8.0, 8.0));
+/// annotate::update(&mut editor, reference, &square)?;
+/// # let read = annotate::read(&editor, reference).and_then(|square| square.border);
+/// # assert_eq!(read, square.border);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Border {
@@ -495,6 +652,28 @@ pub struct Border {
 
 /// One of the forms an annotation is shown by (12.5.5): an entry of its appearance
 /// dictionary (Table 168), or what that has for one of its states.
+///
+/// Whether an annotation is still shown by the form that it was given:
+///
+/// ```
+/// # use tinker_pdf::{annotate, Annotation, AnnotationAppearance, AppearanceKind};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let stamp = Annotation::stamp((72.0, 700.0, 192.0, 740.0), "Approved");
+/// # let stamp = annotate::add(&mut editor, 0, &stamp)?;
+/// let mut read = annotate::read(&editor, stamp).ok_or("no stamp")?;
+/// let AnnotationAppearance { kind, form, .. } = read.appearances[0];
+/// assert_eq!(kind, AppearanceKind::Normal);
+///
+/// // Moved as it is, it is; and as another stamp it is not.
+/// let has_it = |read: &Annotation| read.appearances == [AnnotationAppearance::new(kind, form)];
+/// read.move_by(0.0, -100.0);
+/// annotate::update(&mut editor, stamp, &read)?;
+/// assert!(annotate::read(&editor, stamp).is_some_and(|read| has_it(&read)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct AnnotationAppearance {
@@ -521,6 +700,28 @@ impl AnnotationAppearance {
 
 /// `/RC`, a markup annotation's rich text (Table 170): an XHTML body, as the
 /// file carries it.
+///
+/// A note that has a word in bold, and what is read of it:
+///
+/// ```
+/// # use tinker_pdf::rich_text::RichTextTree;
+/// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder, RichText};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let mut note = Annotation::text((72.0, 700.0, 92.0, 720.0), "Pay by Friday");
+/// let rich = "<body xmlns='http://www.w3.org/1999/xhtml'><p>Pay by <b>Friday</b></p></body>";
+/// note.rich_text = Some(RichText::Text(rich.to_string()));
+/// let note = annotate::add(&mut editor, 0, &note)?;
+///
+/// let read = annotate::read(&editor, note).and_then(|note| note.rich_text);
+/// let Some(RichText::Text(rich)) = read else { return Err("no rich text".into()) };
+/// let tree = RichTextTree::read(&rich, None)?;
+/// let paragraph = tree.children(tree.root()).next().ok_or("no paragraph")?;
+/// let day = tree.children(paragraph).last().and_then(|day| tree.style(day));
+/// assert_eq!(day.map(|style| style.weight), Some(700));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub enum RichText {
     /// A text string, decoded (7.9.2.2).
@@ -536,6 +737,31 @@ pub enum RichText {
 /// [`crate::Page::annotation_list`]'s answer. The counts are how a cap names
 /// what it dropped **in the value it returns** — the read changes nothing,
 /// and the same page read twice says the same thing twice.
+///
+/// Every annotation of a page that has more of them than one listing reads:
+///
+/// ```
+/// # use tinker_pdf::{annotate, Annotation, AnnotationList, Document, DocumentBuilder, Object};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let note = Annotation::text((72.0, 700.0, 92.0, 720.0), "Check this.");
+/// # let note = annotate::add(&mut editor, 0, &note)?;
+/// # editor.set_entry("/Root/Pages/Kids/0/Annots", Object::Array(vec![Object::Ref(note); 5000]))?;
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// let page = document.page(0).ok_or("no page")?;
+/// let mut list: AnnotationList = page.annotation_list();
+/// assert!(!list.is_complete());
+/// assert_eq!((list.annotations.len(), list.dropped), (4096, 904));
+///
+/// let mut read = list.annotations.len();
+/// while list.dropped > 0 {
+///     list = page.annotations_from(read);
+///     read += list.annotations.len();
+/// }
+/// assert_eq!(read, 5000);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct AnnotationList {
@@ -572,6 +798,28 @@ impl AnnotationList {
 ///
 /// `#[non_exhaustive]`: it grows a field when a table does, without breaking a
 /// caller.
+///
+/// What somebody says of a part of a drawing, with who said it and when:
+///
+/// ```
+/// # use tinker_pdf::{annotate, Annotation, Date, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let now = Date { year: 2026, month: 3, day: 2, hour: 9, ..Date::default() };
+/// let mut circle = Annotation::circle((200.0, 400.0, 320.0, 480.0));
+/// circle.title = Some("A. Clerk".to_string());
+/// circle.contents = Some("This does not fit.".to_string());
+/// circle.colour = Some(vec![1.0, 0.0, 0.0]);
+/// assert!(circle.set_created(now) && circle.set_modified(now));
+/// let reference = annotate::add(&mut editor, 0, &circle)?;
+///
+/// let read = annotate::read(&editor, reference).ok_or("no circle")?;
+/// assert_eq!(read.contents.as_deref(), Some("This does not fit."));
+/// assert_eq!(read.modified_date, Some(now));
+/// assert!(read.has_appearance, "it was drawn as it was written");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Annotation {

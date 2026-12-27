@@ -3,11 +3,6 @@
 # A line goes with the last example its module owes, and none is added.
 tinker_pdf::accessible_html
 tinker_pdf::analysis
-tinker_pdf::annotate
-tinker_pdf::annotations
-tinker_pdf::annotations::change
-tinker_pdf::annotations::create
-tinker_pdf::annotations::payload
 tinker_pdf::archival
 tinker_pdf::artwork
 tinker_pdf::associated_files

@@ -16,6 +16,30 @@ use crate::annotate::Fault;
 /// `/Rect` is an upright rectangle, and no entry of an annotation turns it: what does
 /// is the matrix of its appearance (12.5.5), which this is read from and written as.
 /// [`Annotation::turn`] turns an annotation of any kind.
+///
+/// A stamp that is read turned, and set upright:
+///
+/// ```
+/// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder, Turned};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(612.0, 792.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let mut stamp = Annotation::stamp((72.0, 600.0, 192.0, 640.0), "Approved");
+/// # stamp.turn(30.0);
+/// # let stamp = annotate::add(&mut editor, 0, &stamp)?;
+/// let mut read = annotate::read(&editor, stamp).ok_or("no stamp")?;
+/// let Turned { degrees, rect } = read.turned.ok_or("it is upright")?;
+/// assert!((degrees - 30.0).abs() < 0.01);
+/// // Its rectangle is the one round the box that is turned.
+/// assert!(read.rect.1 < rect.1 && read.rect.3 > rect.3);
+///
+/// read.turn(-degrees);
+/// annotate::update(&mut editor, stamp, &read)?;
+/// let read = annotate::read(&editor, stamp).ok_or("no stamp")?;
+/// assert_eq!(read.turned, None);
+/// assert!((read.rect.1 - 600.0).abs() < 0.01);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Turned {
     /// The angle, counter-clockwise: more than -180 degrees, up to 180, and not none.
@@ -233,6 +257,22 @@ impl Annotation {
 
     /// Turns the annotation counter-clockwise about its middle:
     /// [`Annotation::turn_about`] the middle of its box, or the mean of its points.
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 792.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// let mut stamp = Annotation::stamp((72.0, 600.0, 192.0, 640.0), "Draft");
+    /// assert!(stamp.turn(20.0));
+    /// let stamp = annotate::add(&mut editor, 0, &stamp)?;
+    /// let turned = annotate::read(&editor, stamp).and_then(|stamp| stamp.turned);
+    /// assert_eq!(turned.map(|turned| turned.degrees.round()), Some(20.0));
+    ///
+    /// // The window that a note is read in is always upright.
+    /// assert!(!Annotation::popup_window(stamp, (300.0, 600.0, 500.0, 700.0)).turn(20.0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn turn(&mut self, degrees: f64) -> bool {
         self.middle()
             .is_some_and(|middle| self.turn_about(degrees, middle))
@@ -251,6 +291,22 @@ impl Annotation {
     /// False, with nothing changed, for a pop-up window, which is always upright, a
     /// widget, which its field turns (Table 189's `/R`), an entry that is no annotation,
     /// one that says nothing of where it is, and an angle or a point that is not finite.
+    ///
+    /// An arrow that is swung a quarter round the place it starts from:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Annotation, AnnotationPayload};
+    /// let mut arrow = Annotation::line((100.0, 100.0), (200.0, 100.0));
+    /// *arrow.endings_mut().ok_or("no ends")? = ("None".to_string(), "OpenArrow".to_string());
+    /// assert!(arrow.turn_about(90.0, (100.0, 100.0)));
+    ///
+    /// let AnnotationPayload::Line { line: Some((from, to)), .. } = arrow.payload else {
+    ///     return Err("a line has two ends".into());
+    /// };
+    /// assert_eq!(from, (100.0, 100.0));
+    /// assert_eq!((to.0.round(), to.1.round()), (100.0, 200.0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn turn_about(&mut self, degrees: f64, centre: Point) -> bool {
         let upright = matches!(
             self.kind,
@@ -321,6 +377,24 @@ impl Annotation {
     /// its box where it is turned, its points and its callout.
     ///
     /// One that is moved whole is drawn by the appearance it had, whoever drew that.
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 792.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # annotate::add(&mut editor, 0, &Annotation::text((72.0, 700.0, 92.0, 720.0), "Check."))?;
+    /// # annotate::add(&mut editor, 0, &Annotation::line((100.0, 700.0), (200.0, 650.0)))?;
+    /// // What somebody wrote on a page goes down with its text, by half an inch.
+    /// for mut annotation in annotate::on_page(&editor, 0).ok_or("no page")?.annotations {
+    ///     annotation.move_by(0.0, -36.0);
+    ///     let reference = annotation.reference.ok_or("held in the page")?;
+    ///     annotate::update(&mut editor, reference, &annotation)?;
+    /// }
+    /// let moved = annotate::on_page(&editor, 0).ok_or("no page")?.annotations;
+    /// assert_eq!(moved[0].rect, (72.0, 664.0, 92.0, 684.0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn move_by(&mut self, across: f64, up: f64) {
         let moved =
             |(x0, y0, x1, y1): (f64, f64, f64, f64)| (x0 + across, y0 + up, x1 + across, y1 + up);
@@ -354,6 +428,16 @@ impl Annotation {
 
     /// The vertices of a polygon or a polyline (`/Vertices`), to add to, to change and to
     /// clear; `None` for an annotation that has none to have.
+    ///
+    /// ```
+    /// # use tinker_pdf::Annotation;
+    /// // The outline of a room gets another corner.
+    /// let mut outline = Annotation::polygon(&[(100.0, 100.0), (300.0, 100.0), (300.0, 200.0)]);
+    /// outline.vertices_mut().ok_or("no corners")?.push((100.0, 200.0));
+    /// assert_eq!(outline.vertices_mut().map(|corners| corners.len()), Some(4));
+    /// assert!(Annotation::circle((0.0, 0.0, 9.0, 9.0)).vertices_mut().is_none());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn vertices_mut(&mut self) -> Option<&mut Vec<Point>> {
         match &mut self.payload {
             AnnotationPayload::Polygon { vertices, .. } => Some(vertices),
@@ -363,6 +447,17 @@ impl Annotation {
 
     /// The strokes of an ink annotation (`/InkList`), each the points it goes through;
     /// `None` for any other.
+    ///
+    /// ```
+    /// # use tinker_pdf::Annotation;
+    /// // A pen goes on from where it is, is lifted, and is set down again.
+    /// let mut drawn = Annotation::ink(&[vec![(100.0, 100.0), (110.0, 120.0)]]);
+    /// let strokes = drawn.strokes_mut().ok_or("nothing is drawn")?;
+    /// strokes[0].push((120.0, 100.0));
+    /// strokes.push(vec![(104.0, 108.0), (116.0, 108.0)]);
+    /// assert_eq!(strokes.iter().map(Vec::len).collect::<Vec<_>>(), [3, 2]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn strokes_mut(&mut self) -> Option<&mut Vec<Vec<Point>>> {
         match &mut self.payload {
             AnnotationPayload::Ink { strokes, .. } => Some(strokes),
@@ -372,6 +467,25 @@ impl Annotation {
 
     /// The path of a polygon, a polyline or an ink annotation that has curves (`/Path`,
     /// ISO 32000-2), which is drawn in the place of its points; `None` for any other.
+    ///
+    /// An outline with one side that is round:
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder, PathSegment};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 792.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// let mut outline = Annotation::polygon(&[(10.0, 10.0), (90.0, 10.0), (50.0, 60.0)]);
+    /// *outline.path_mut().ok_or("no path")? = vec![
+    ///     PathSegment::MoveTo { x: 10.0, y: 10.0 },
+    ///     PathSegment::LineTo { x: 90.0, y: 10.0 },
+    ///     PathSegment::CurveTo { x1: 90.0, y1: 60.0, x2: 10.0, y2: 60.0, x3: 10.0, y3: 10.0 },
+    /// ];
+    /// let outline = annotate::add(&mut editor, 0, &outline)?;
+    /// let mut read = annotate::read(&editor, outline).ok_or("no outline")?;
+    /// assert_eq!(read.path_mut().map(|path| path.len()), Some(3));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn path_mut(&mut self) -> Option<&mut Vec<PathSegment>> {
         match &mut self.payload {
             AnnotationPayload::Polygon { path, .. } | AnnotationPayload::Ink { path, .. } => {
@@ -384,6 +498,25 @@ impl Annotation {
     /// The quadrilaterals of a text markup, a redaction or a link (`/QuadPoints`), each
     /// given as [`Annotation::highlight`]'s are, and a link's counter-clockwise from its
     /// lower left corner (Table 173); `None` for any other.
+    ///
+    /// A link over words that go on in the next line, which is only where the words are:
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder, Target};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 792.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// let mut link = Annotation::link((0.0, 0.0, 0.0, 0.0));
+    /// let quads = link.quads_mut().ok_or("a link has places")?;
+    /// quads.push([400.0, 700.0, 540.0, 700.0, 540.0, 712.0, 400.0, 712.0]);
+    /// quads.push([72.0, 686.0, 130.0, 686.0, 130.0, 698.0, 72.0, 698.0]);
+    /// let target = Target::Uri("https://example.com/terms".to_string());
+    /// let link = annotate::add_link(&mut editor, 0, &link, &target)?;
+    ///
+    /// let read = annotate::read(&editor, link).ok_or("no link")?;
+    /// assert!(read.rect.0 <= 72.0 && read.rect.2 >= 540.0, "its rectangle holds both");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn quads_mut(&mut self) -> Option<&mut Vec<[f64; 8]>> {
         match &mut self.payload {
             AnnotationPayload::TextMarkup { quads }
@@ -395,6 +528,17 @@ impl Annotation {
 
     /// The callout of a text box (`/CL`), two points or three; `None` for any other
     /// annotation.
+    ///
+    /// ```
+    /// # use tinker_pdf::Annotation;
+    /// let from = [(320.0, 500.0), (250.0, 620.0), (192.0, 620.0)];
+    /// let look = "/Helv 12 Tf 0 g";
+    /// let mut text = Annotation::callout((72.0, 600.0, 192.0, 640.0), "This valve", look, &from);
+    /// // It is about another valve: the first point of the line is what it is about.
+    /// text.callout_mut().ok_or("no line")?[0] = (320.0, 460.0);
+    /// assert_eq!(text.callout_mut().map(|line| line[0]), Some((320.0, 460.0)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn callout_mut(&mut self) -> Option<&mut Vec<Point>> {
         match &mut self.payload {
             AnnotationPayload::FreeText { callout, .. } => Some(callout),
@@ -418,6 +562,20 @@ impl Annotation {
     /// Whether a note or a pop-up window is open when its page is first shown (`/Open`,
     /// Tables 172 and 183), each saying so of itself; `None` for any other annotation,
     /// which is neither open nor closed.
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 792.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// // A note that whoever opens the page is to see at once.
+    /// let mut note = Annotation::text((72.0, 700.0, 92.0, 720.0), "Sign on page 3.");
+    /// *note.open_mut().ok_or("not one that opens")? = true;
+    /// let note = annotate::add(&mut editor, 0, &note)?;
+    /// let mut read = annotate::read(&editor, note).ok_or("no note")?;
+    /// assert_eq!(read.open_mut(), Some(&mut true));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn open_mut(&mut self) -> Option<&mut bool> {
         match &mut self.payload {
             AnnotationPayload::Text { open, .. } | AnnotationPayload::Popup { open } => Some(open),
