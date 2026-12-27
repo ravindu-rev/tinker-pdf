@@ -212,14 +212,3 @@ tinker_pdf::xmp
 tinker_pdf::xps
 tinker_pdf::xps::font
 tinker_pdf::xps::opc
-tinker_pdf_3d::budget
-tinker_pdf_3d::clod
-tinker_pdf_3d::lighting
-tinker_pdf_3d::mode
-tinker_pdf_3d::pose
-tinker_pdf_3d::raster
-tinker_pdf_3d::raster::section
-tinker_pdf_3d::scene
-tinker_pdf_3d::shown
-tinker_pdf_3d::texture
-tinker_pdf_3d::u3d

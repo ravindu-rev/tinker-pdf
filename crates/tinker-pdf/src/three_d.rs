@@ -22,6 +22,7 @@
 //! holds.
 
 pub(crate) mod on_page;
+pub mod scene;
 mod texture;
 
 use std::mem::size_of;
@@ -35,11 +36,6 @@ use crate::{Bitmap, BitmapSpace, Document, Page, PixelFormat};
 
 pub use on_page::ArtworkRendering;
 pub use tinker_pdf_3d::{LightingScheme, RenderMode, RenderStyle};
-
-/// What a stream of artwork holds, and what of it can be decoded and drawn.
-pub mod scene {
-    pub use tinker_pdf_3d::*;
-}
 
 /// How many bytes one [`Page::artworks`] listing, or one
 /// [`Document::artwork`], may copy out of the document.
