@@ -48,13 +48,20 @@
 //! after that field's own calculation had already run, which is the one case
 //! where this rule and a full fixed-point disagree.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+#[cfg(feature = "scripts")]
+use std::collections::BTreeMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::edit::{DocumentEditor, FillRejection, SkippedWidget};
+#[cfg(feature = "scripts")]
 use crate::fill;
 use crate::form::{self, Script, ScriptBudget};
+#[cfg(feature = "scripts")]
+use crate::limits::ScriptLimits;
 use crate::object::ObjRef;
-use crate::script::{self, Budget, Host, ScriptError, ScriptPolicy, ScriptScope, Trigger};
+#[cfg(feature = "scripts")]
+use crate::script::{self, Budget, Host, ScriptScope};
+use crate::script::{ScriptError, ScriptPolicy, Trigger};
 
 /// Why a recalculation produced nothing.
 ///
@@ -146,7 +153,8 @@ pub enum CalcError {
         reason: ScriptError,
     },
     /// The [`ScriptPolicy`] this pass ran under does not allow that trigger
-    /// class, and there was a script of that class to run.
+    /// class, and there was a script of that class to run. A build without the
+    /// feature `scripts` has nothing to run one with, and refuses each so.
     ///
     /// A refusal rather than a skip, for the reason ruling 10 exists: a pass
     /// that quietly ran nothing is indistinguishable from a form that carries
@@ -154,7 +162,8 @@ pub enum CalcError {
     /// from "this host did not let it".
     ///
     /// Remedy: allow scripts of that kind in the `ScriptPolicy`, where the
-    /// document is trusted.
+    /// document is trusted, and build the engine with the feature `scripts`,
+    /// which it has by default.
     Refused {
         /// Which class was refused.
         trigger: Trigger,
@@ -174,7 +183,12 @@ impl core::fmt::Display for CalcError {
             }
             CalcError::NoSuchField => f.write_str("no such field"),
             CalcError::Refused { trigger, subject } => {
-                write!(f, "{subject}: the policy does not run {trigger} scripts")
+                let what = if cfg!(feature = "scripts") {
+                    "the policy does not run"
+                } else {
+                    "this build, made without the feature `scripts`, does not run"
+                };
+                write!(f, "{subject}: {what} {trigger} scripts")
             }
             CalcError::DocumentScript { name, reason } => {
                 write!(f, "document-level script {name}: {reason}")
@@ -371,6 +385,7 @@ pub struct Recalculation {
 /// refuse is refused *while the script is running* — which turns a rejection
 /// that would have arrived after ten more scripts into one that names the
 /// script that produced it.
+#[cfg(feature = "scripts")]
 struct StagedHost<'f> {
     fields: BTreeMap<&'f str, &'f form::Field>,
     staged: BTreeMap<String, String>,
@@ -382,6 +397,7 @@ struct StagedHost<'f> {
     writable: bool,
 }
 
+#[cfg(feature = "scripts")]
 impl<'f> StagedHost<'f> {
     fn new(fields: &'f [form::Field], writable: bool) -> StagedHost<'f> {
         let mut by_name = BTreeMap::new();
@@ -414,6 +430,7 @@ impl<'f> StagedHost<'f> {
     }
 }
 
+#[cfg(feature = "scripts")]
 impl Host for StagedHost<'_> {
     fn field(&self, name: &str) -> Option<String> {
         if let Some(value) = self.staged.get(name) {
@@ -461,6 +478,7 @@ impl Host for StagedHost<'_> {
 ///
 /// The budget is the field walk's own, continued: one read of a document,
 /// one [`ScriptBudget`].
+#[cfg(feature = "scripts")]
 fn helpers(
     editor: &DocumentEditor,
     policy: ScriptPolicy,
@@ -546,6 +564,13 @@ pub fn recalculate(editor: &mut DocumentEditor) -> Result<Recalculation, CalcErr
 /// [`CalcError::Refused`] when the policy denies a trigger class this form
 /// carries, and every other [`CalcError`] for the reasons
 /// [`recalculate`] gives. All of them mean nothing was written.
+#[cfg_attr(
+    not(feature = "scripts"),
+    expect(
+        unused_variables,
+        reason = "a build with nothing to run a script by asks neither what it is nor who allows it"
+    )
+)]
 pub fn recalculate_under(
     editor: &mut DocumentEditor,
     policy: ScriptPolicy,
@@ -568,20 +593,33 @@ pub fn recalculate_under(
     // The policy is asked once the form is known to carry a calculate action,
     // and named against the first field that has one — a refusal with no
     // subject is a refusal nobody can act on (ruling 10).
-    if !policy.allows(Trigger::Calculate) {
-        let subject = sequence
-            .first()
-            .and_then(|at| fields.get(*at))
-            .map_or_else(String::new, |field| field.name.clone());
-        return Err(CalcError::Refused {
-            trigger: Trigger::Calculate,
-            subject,
-        });
+    #[cfg(feature = "scripts")]
+    if policy.allows(Trigger::Calculate) {
+        return compute(editor, &fields, sequence, policy, &mut bytes);
     }
+    let subject = sequence
+        .first()
+        .and_then(|at| fields.get(*at))
+        .map_or_else(String::new, |field| field.name.clone());
+    Err(CalcError::Refused {
+        trigger: Trigger::Calculate,
+        subject,
+    })
+}
 
-    let scope = helpers(editor, policy, &mut bytes)?;
+/// [`recalculate_under`] of the fields that `sequence` has, whose scripts are run.
+#[cfg(feature = "scripts")]
+fn compute(
+    editor: &mut DocumentEditor,
+    fields: &[form::Field],
+    sequence: Vec<usize>,
+    policy: ScriptPolicy,
+    bytes: &mut ScriptBudget,
+) -> Result<Recalculation, CalcError> {
+    let limits = editor.document().limits().scripts;
+    let scope = helpers(editor, policy, bytes)?;
 
-    let mut host = StagedHost::new(&fields, true);
+    let mut host = StagedHost::new(fields, true);
     // One budget for the whole pass: `max_script_steps` bounds a script, and
     // the document chooses how many scripts there are.
     let mut budget = Budget::within(limits.max_calc_steps, &limits);
@@ -662,7 +700,7 @@ pub fn recalculate_under(
     // written. A refusal here aborts the whole pass rather than the field,
     // because a form whose validation rejects one total and whose other nine
     // were written anyway is a document that disagrees with itself.
-    let refused = validate_computed(&fields, &changed, &scope, policy, &mut budget, &mut host)?;
+    let refused = validate_computed(fields, &changed, &scope, policy, &mut budget, &mut host)?;
 
     let pairs: Vec<(&str, &str)> = changed
         .iter()
@@ -687,6 +725,7 @@ pub fn recalculate_under(
 /// comes back is the list of fields whose validation the **policy** declined
 /// to run — written unchecked, and said so rather than left to be assumed
 /// (ruling 10).
+#[cfg(feature = "scripts")]
 fn validate_computed(
     fields: &[form::Field],
     changed: &[(String, String)],
@@ -812,6 +851,13 @@ pub fn validate(
 /// effect of being typed is a defect wherever it appears, and this module's
 /// only way into the document is the all-or-nothing apply a recalculation
 /// makes.
+#[cfg_attr(
+    not(feature = "scripts"),
+    expect(
+        unused_variables,
+        reason = "a build with nothing to run a script by asks neither what it is nor who allows it"
+    )
+)]
 fn event_action(
     editor: &DocumentEditor,
     name: &str,
@@ -824,7 +870,6 @@ fn event_action(
     let Some(field) = fields.iter().find(|f| f.name == name) else {
         return Err(CalcError::NoSuchField);
     };
-    let current = field.value.as_text();
     let carried = match trigger {
         Trigger::Keystroke => field.scripts.keystroke.as_ref(),
         _ => field.scripts.validate.as_ref(),
@@ -841,13 +886,31 @@ fn event_action(
         // value nothing checks has been accepted.
         None => return Ok(EventVerdict::Accepted(event.change)),
     };
-    if !policy.allows(trigger) {
-        return Err(CalcError::Refused {
-            trigger,
-            subject: field.name.clone(),
-        });
+    #[cfg(feature = "scripts")]
+    if policy.allows(trigger) {
+        let host = StagedHost::new(&fields, false);
+        let scope = helpers(editor, policy, &mut bytes)?;
+        let limits = editor.document().limits().scripts;
+        return run_event(field, source, (trigger, event), host, &scope, &limits);
     }
-    let scope = helpers(editor, policy, &mut bytes)?;
+    Err(CalcError::Refused {
+        trigger,
+        subject: field.name.clone(),
+    })
+}
+
+/// [`event_action`] of a field whose script `source` is run, over the values that `host` has and
+/// the helpers of `scope`.
+#[cfg(feature = "scripts")]
+fn run_event(
+    field: &form::Field,
+    source: &str,
+    (trigger, event): (Trigger, Keystroke),
+    mut host: StagedHost<'_>,
+    scope: &ScriptScope,
+    limits: &ScriptLimits,
+) -> Result<EventVerdict, CalcError> {
+    let current = field.value.as_text();
 
     // 12.6.4.16 table 196: a validate action's `event.value` is the value
     // being committed, and a keystroke's is the field as it stands with
@@ -865,10 +928,8 @@ fn event_action(
         },
     };
 
-    let mut host = StagedHost::new(&fields, false);
-    let limits = editor.document().limits().scripts;
-    let mut budget = Budget::within(limits.max_script_steps, &limits);
-    let outcome = script::run_event(source, &field.name, &raw, &mut host, &mut budget, &scope)
+    let mut budget = Budget::within(limits.max_script_steps, limits);
+    let outcome = script::run_event(source, &field.name, &raw, &mut host, &mut budget, scope)
         .map_err(|reason| CalcError::Script {
             field: field.name.clone(),
             reason,
@@ -982,6 +1043,13 @@ pub fn formatted_value(
 ///
 /// [`CalcError::Refused`] when the policy denies [`Trigger::Format`] and the
 /// field carries one, plus everything [`formatted_value`] can return.
+#[cfg_attr(
+    not(feature = "scripts"),
+    expect(
+        unused_variables,
+        reason = "a build with nothing to run a script by asks neither what it is nor who allows it"
+    )
+)]
 pub fn formatted_value_under(
     editor: &DocumentEditor,
     name: &str,
@@ -1002,33 +1070,37 @@ pub fn formatted_value_under(
         }
         None => return Ok(None),
     };
-    if !policy.allows(Trigger::Format) {
-        return Err(CalcError::Refused {
-            trigger: Trigger::Format,
-            subject: field.name.clone(),
-        });
-    }
-
     // A format action calls the same document-level helpers a calculate
     // action does, and gates on the same trigger.
-    let scope = helpers(editor, policy, &mut bytes)?;
+    #[cfg(feature = "scripts")]
+    if policy.allows(Trigger::Format) {
+        let host = StagedHost::new(&fields, false);
+        let scope = helpers(editor, policy, &mut bytes)?;
+        let limits = editor.document().limits().scripts;
+        return run_format(field, source, host, &scope, &limits);
+    }
+    Err(CalcError::Refused {
+        trigger: Trigger::Format,
+        subject: field.name.clone(),
+    })
+}
 
-    let mut host = StagedHost::new(&fields, false);
-    let limits = editor.document().limits().scripts;
-    let mut budget = Budget::within(limits.max_script_steps, &limits);
+/// [`formatted_value_under`] of a field whose format action `source` is run.
+#[cfg(feature = "scripts")]
+fn run_format(
+    field: &form::Field,
+    source: &str,
+    mut host: StagedHost<'_>,
+    scope: &ScriptScope,
+    limits: &ScriptLimits,
+) -> Result<Option<DisplayString>, CalcError> {
+    let mut budget = Budget::within(limits.max_script_steps, limits);
     let current = field.value.as_text();
-    let outcome = script::run_in(
-        source,
-        &field.name,
-        &current,
-        &mut host,
-        &mut budget,
-        &scope,
-    )
-    .map_err(|reason| CalcError::Script {
-        field: field.name.clone(),
-        reason,
-    })?;
+    let outcome = script::run_in(source, &field.name, &current, &mut host, &mut budget, scope)
+        .map_err(|reason| CalcError::Script {
+            field: field.name.clone(),
+            reason,
+        })?;
     // The one constructor, and it is here rather than on the type: a
     // `DisplayString` a caller could build is a `DisplayString` that means
     // nothing about where the text came from.

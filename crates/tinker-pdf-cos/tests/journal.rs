@@ -7,6 +7,8 @@
 //! byte. The sources are read for the operations there are, so one that is added without
 //! a row here, or that is no entry of its own, fails and says what it needs.
 
+#![cfg(all(feature = "scripts", feature = "signing"))]
+
 mod written_support;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};

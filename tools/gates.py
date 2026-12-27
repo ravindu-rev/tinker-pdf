@@ -7,17 +7,17 @@ time, because `cargo fmt --all` hands rustfmt every target of the workspace on
 one command line, which passes Windows's limit (os error 206); clippy; the
 workspace's tests; the determinism and shaping fingerprints, with the lines
 that say they ran, the determinism ones again with `hyphenation`, whose page
-needs the dictionaries; the font crate and the facade without default features,
-but for the facade's doc tests, since an example in a comment is of the default
-build; the facade's clippy with none of the parts that a build may leave out,
-over all its tests, and with each part by itself, over the test files whose
-head names it; the facade with `bundled-fonts`, and its clippy; the
-fallback faces' tests, the font crate's and `fallback_tables` with
-`fallback-fonts` and the facade's whole set with `fallback-fonts` and with
-`bundled-fonts,fallback-fonts`, and their clippy in each; the eight examples,
-each with the line it must print; and `xtask check`. CI runs the test gates
-alone, on pull requests (`.github/workflows/ci.yml`). Name gates to run only
-those.
+needs the dictionaries; the font crate, the object crate and the facade without
+default features, but for the doc tests of the last two, since an example in a
+comment is of the default build; the clippy of the facade, and of the object
+crate, with none of the parts that a build may leave out, over all the tests,
+and with each part by itself, over the test files whose head names it; the
+facade with `bundled-fonts`, and its clippy; the fallback faces' tests, the
+font crate's and `fallback_tables` with `fallback-fonts` and the facade's whole
+set with `fallback-fonts` and with `bundled-fonts,fallback-fonts`, and their
+clippy in each; the eight examples, each with the line it must print; and
+`xtask check`. CI runs the test gates alone, on pull requests
+(`.github/workflows/ci.yml`). Name gates to run only those.
 
 Each gate's whole output goes to `target/gates/<gate>.log`. The screen gets
 one line per gate, ok or FAIL with its time and, for tests, the counts; a
@@ -42,6 +42,7 @@ sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, '..'))
 FACADE = os.path.join(REPO, 'crates', 'tinker-pdf')
+OBJECTS = os.path.join(REPO, 'crates', 'tinker-pdf-cos')
 SHOWN = 10  # failing tests, errors or files a failed gate lists
 
 TEST_RESULT = re.compile(r'^test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored', re.M)
@@ -101,6 +102,8 @@ GATES = [
                   [r'test result: ok\. [1-9][0-9]* passed', r'shaping_is_stable_across_targets [.]{3} ok',
                    r'bidi_is_stable_across_targets [.]{3} ok'], False)]),
     ('font-no-default', [(['cargo', 'test', '-p', 'tinker-pdf-font', '--no-default-features'], [], False)]),
+    ('cos-no-default', [(['cargo', 'test', '-p', 'tinker-pdf-cos', '--no-default-features',
+                          '--lib', '--tests'], [], False)]),
     ('facade-no-default', [(['cargo', 'test', '-p', 'tinker-pdf', '--no-default-features',
                              '--lib', '--bins', '--tests', '--examples'], [], False)]),
     # Compiled and not run: a part's tests run in the default build, and a build with that part
@@ -110,7 +113,13 @@ GATES = [
                         '--lib', '--tests', '--examples', '--', '-D', 'warnings'], [], False)]
                      + [(['cargo', 'clippy', '-p', 'tinker-pdf', '--no-default-features', '--features', part,
                           '--lib', *suites(FACADE, part), '--', '-D', 'warnings'], [], False)
-                        for part in parts()]),
+                        for part in parts()]
+                     # The two of them that are the object crate's.
+                     + [(['cargo', 'clippy', '-p', 'tinker-pdf-cos', '--no-default-features',
+                          '--lib', '--tests', '--', '-D', 'warnings'], [], False)]
+                     + [(['cargo', 'clippy', '-p', 'tinker-pdf-cos', '--no-default-features', '--features', part,
+                          '--lib', *suites(OBJECTS, part), '--', '-D', 'warnings'], [], False)
+                        for part in ['scripts', 'signing']]),
     ('bundled-fonts', [(['cargo', 'test', '-p', 'tinker-pdf', '--features', 'bundled-fonts'], [], False)]),
     ('clippy-bundled-fonts', [(['cargo', 'clippy', '-p', 'tinker-pdf', '--features', 'bundled-fonts', '--all-targets',
                                 '--', '-D', 'warnings'], [], False)]),

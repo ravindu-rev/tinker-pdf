@@ -61,6 +61,7 @@ mod restated;
 mod sanitise;
 mod save;
 mod shared;
+#[cfg(feature = "signing")]
 mod signing;
 mod space;
 mod stamp;

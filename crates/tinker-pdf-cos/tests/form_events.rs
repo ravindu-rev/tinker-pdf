@@ -54,6 +54,8 @@
 //! previous milestone's tables reported zeroes in both columns;
 //! `form_calculations.rs` still does, and this is the file where they stop.
 
+#![cfg(feature = "scripts")]
+
 mod written_support;
 
 use std::sync::Arc;

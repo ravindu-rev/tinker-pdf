@@ -18,9 +18,11 @@
 use std::sync::Arc;
 
 use tinker_pdf::{
-    Date, DigestAlgorithm, Document, OpenOptions, Rect, SignRefused, SignatureAppearance,
-    SignatureImage, Signer, SigningRequest, SigningTarget, SimpleFontProvider, WriteMode,
-    WriteOptions,
+    Date, DigestAlgorithm, Document, OpenOptions, Rect, SimpleFontProvider, WriteMode, WriteOptions,
+};
+#[cfg(feature = "signing")]
+use tinker_pdf::{
+    SignRefused, SignatureAppearance, SignatureImage, Signer, SigningRequest, SigningTarget,
 };
 
 use crate::render_support::curvy_font;
@@ -41,6 +43,7 @@ const SEAL: Rect = Rect {
 /// draws, and it is the same whatever `/Contents` holds.
 struct Unsigned;
 
+#[cfg(feature = "signing")]
 impl Signer for Unsigned {
     fn digest_algorithm(&self) -> DigestAlgorithm {
         DigestAlgorithm::Sha256
@@ -52,6 +55,7 @@ impl Signer for Unsigned {
 }
 
 /// A 24 by 16 greyscale picture: a dark disc on a mid-grey ground.
+#[cfg(feature = "signing")]
 fn seal_picture() -> SignatureImage {
     let (width, height) = (24u32, 16u32);
     let mut data = Vec::new();
@@ -77,6 +81,7 @@ fn seal_picture() -> SignatureImage {
 /// own; the document is opened with the test's own face as its provider,
 /// which every build asks before any face it bundles, so both builds draw the
 /// seal's text from one program.
+#[cfg(feature = "signing")]
 pub fn visible_signature() -> Document {
     let mut builder = tinker_pdf::DocumentBuilder::new();
     builder.add_page(SIGNATURE_PAGE.0, SIGNATURE_PAGE.1, |_| {});

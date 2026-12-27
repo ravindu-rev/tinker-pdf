@@ -15,10 +15,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use tinker_pdf_cos::{
-    fields, form::needs_appearances, name_tree, trees, CosDocument, Dict, DigestAlgorithm,
-    DocumentEditor, FieldValue, Name, ObjRef, Object, PdfString, Resolve, ScriptPolicy,
-    SignRefused, Signer, SigningRequest, SigningTarget, Trigger, WriteMode, WriteOptions,
+    fields, form::needs_appearances, name_tree, trees, CosDocument, Dict, DocumentEditor,
+    FieldValue, Name, ObjRef, Object, PdfString, Resolve, WriteMode, WriteOptions,
 };
+#[cfg(feature = "signing")]
+use tinker_pdf_cos::{DigestAlgorithm, SignRefused, Signer, SigningRequest, SigningTarget};
+#[cfg(feature = "scripts")]
+use tinker_pdf_cos::{ScriptPolicy, Trigger};
 
 fn form_fixture() -> Arc<CosDocument> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/form-fields.pdf");
@@ -167,6 +170,7 @@ fn a_field_the_editor_puts_is_a_field_before_saving() {
 /// runs in the order of the `/CO` it wrote, with the helpers of the document
 /// scripts it wrote (12.7.2, 7.7.4), and a field without a default of its own
 /// is reset to that of the field it is in (12.7.5.3).
+#[cfg(feature = "scripts")]
 #[test]
 fn a_form_the_editor_puts_together_calculates_and_resets_before_saving() {
     let mut editor = DocumentEditor::new(form_fixture());
@@ -409,8 +413,10 @@ fn the_view_agrees_with_get() {
 }
 
 /// Records the digest; the blob is not a signature and nothing parses it.
+#[cfg(feature = "signing")]
 struct Recorder(std::cell::RefCell<Vec<u8>>);
 
+#[cfg(feature = "signing")]
 impl Signer for Recorder {
     fn digest_algorithm(&self) -> DigestAlgorithm {
         DigestAlgorithm::Sha256
@@ -428,6 +434,7 @@ impl Signer for Recorder {
 /// had been taken, so the catalog change was made and never saved: the
 /// signature's own `/Reference` still said DocMDP, which is why reading the
 /// certification back never noticed.
+#[cfg(feature = "signing")]
 #[test]
 fn a_certified_save_writes_perms_into_the_catalog() {
     let mut editor = DocumentEditor::new(form_fixture());

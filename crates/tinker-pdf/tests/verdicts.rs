@@ -19,6 +19,16 @@
 //! cargo test -p tinker-pdf --test verdicts -- --ignored --nocapture
 //! ```
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod written_support;
 
 use std::path::{Path, PathBuf};
@@ -456,11 +466,13 @@ fn a_chain_reaches_an_anchor_when_one_is_supplied() {
 
 /// A document this engine signed with a stub that returns bytes rather than
 /// CMS: the blob is unreadable, and every dependent check says so by name.
+#[cfg(feature = "signing")]
 #[test]
 fn a_signature_whose_contents_are_not_cms_is_unreadable_rather_than_invalid() {
     use tinker_pdf::{DigestAlgorithm, SignRefused, Signer, SigningRequest, SigningTarget};
 
     struct Nonsense;
+    #[cfg(feature = "signing")]
     impl Signer for Nonsense {
         fn digest_algorithm(&self) -> DigestAlgorithm {
             DigestAlgorithm::Sha256

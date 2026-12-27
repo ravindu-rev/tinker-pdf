@@ -50,6 +50,8 @@
 //! `allowing_the_catalog_trigger_changes_no_answer` is the assertion that
 //! says so out loud rather than leaving it to be assumed.
 
+#![cfg(feature = "scripts")]
+
 mod written_support;
 
 use std::sync::Arc;

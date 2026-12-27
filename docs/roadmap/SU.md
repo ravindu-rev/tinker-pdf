@@ -312,8 +312,7 @@ is checked for breaks and documented by examples that run.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| SU-22.1c | build | Feature gates for scripts, signing and OCR. | `crates/tinker-pdf/Cargo.toml`, `crates/tinker-pdf-cos/Cargo.toml`, `crates/tinker-pdf/src/gates.rs` | Each gated build compiles and passes its own tests. | — |
-| SU-22.2 | ci | Each gated build a footprint profile in MS-06's ratchet. | `bindings/js/footprint.json` | A local run builds every gated profile, runs its tests, and `cargo xtask footprint` reports its footprint against its committed figure, recorded here. | SU-22.1c, MS-06.3 |
+| SU-22.2 | ci | Each gated build a footprint profile in MS-06's ratchet. | `bindings/js/footprint.json` | A local run builds every gated profile, runs its tests, and `cargo xtask footprint` reports its footprint against its committed figure, recorded here. | MS-06.3 |
 
 ## SU-23 — A reference web viewer
 

@@ -17,9 +17,21 @@
 //! not evidence that the key is the one another validator computes; the key
 //! is held to SHA-1 of the stored `/Contents` written out a second way here.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
+#[cfg(feature = "signing")]
+use tinker_pdf::ValidationData;
 use tinker_pdf::{
     Chain, Coverage, Date, DeveloperExtension, Document, DocumentDigest, SecurityStoreWarning,
-    SignatureCheck, TrustAnchors, ValidationData, WriteMode, WriteOptions,
+    SignatureCheck, TrustAnchors, WriteMode, WriteOptions,
 };
 
 mod written_support;
@@ -68,6 +80,7 @@ fn signer_certificate(document: &Document) -> Vec<u8> {
 /// `BASE` with a store holding the signer's certificate, the root, the CRL and
 /// the OCSP response, all filed under the one signature, held to the
 /// validate-on-save helper as an update of `BASE`.
+#[cfg(feature = "signing")]
 #[track_caller]
 fn with_store() -> Vec<u8> {
     let document = Document::open(BASE.to_vec()).expect("opens");
@@ -93,6 +106,7 @@ fn decoded(document: &Document, references: &[tinker_pdf::ObjRef]) -> Vec<Vec<u8
 
 /// 7.9.4: a time of gathering that a date has no digits for is refused, and nothing is
 /// changed.
+#[cfg(feature = "signing")]
 #[test]
 fn a_time_of_gathering_that_is_no_date_is_refused() {
     let document = Document::open(BASE.to_vec()).expect("opens");
@@ -108,6 +122,7 @@ fn a_time_of_gathering_that_is_no_date_is_refused() {
     assert_eq!(editor.save(&incremental()), untouched);
 }
 
+#[cfg(feature = "signing")]
 #[test]
 fn the_material_goes_in_and_comes_back_out_unchanged() {
     let out = with_store();
@@ -129,6 +144,7 @@ fn the_material_goes_in_and_comes_back_out_unchanged() {
     assert_eq!(decoded(&document, &store.ocsp_responses), [OCSP.to_vec()]);
 }
 
+#[cfg(feature = "signing")]
 #[test]
 fn the_material_is_filed_under_the_signature_it_validates() {
     let document = Document::open(with_store()).expect("reopens");
@@ -150,6 +166,7 @@ fn the_material_is_filed_under_the_signature_it_validates() {
     assert_eq!(entry.updated, Some(GATHERED));
 }
 
+#[cfg(feature = "signing")]
 #[test]
 fn the_signature_the_store_is_for_still_verifies() {
     let document = Document::open(with_store()).expect("reopens");
@@ -173,6 +190,7 @@ fn the_signature_the_store_is_for_still_verifies() {
     );
 }
 
+#[cfg(feature = "signing")]
 #[test]
 fn a_version_1_7_document_declares_the_store_with_the_esic_extension() {
     let document = Document::open(with_store()).expect("reopens");
@@ -213,6 +231,7 @@ fn a_version_1_7_document_declares_the_store_with_the_esic_extension() {
 /// A store extended a second time finds its declaration standing, and a
 /// document that declares another level of the prefix keeps the one it has:
 /// below PDF 2.0 a prefix holds one dictionary.
+#[cfg(feature = "signing")]
 #[test]
 fn a_declaration_already_there_is_left_as_it_is() {
     let first = Document::open(with_store()).expect("reopens");
@@ -240,6 +259,7 @@ fn a_declaration_already_there_is_left_as_it_is() {
     assert_eq!(kept.extensions(), [older], "the one standing stays");
 }
 
+#[cfg(feature = "signing")]
 #[test]
 fn a_second_round_extends_the_store_and_writes_nothing_twice() {
     let first = Document::open(with_store()).expect("reopens");
@@ -493,6 +513,7 @@ fn a_store_that_is_not_a_dictionary_is_named_and_a_null_one_is_none() {
 /// The update owns what it appended and leaves the rest of the file no worse
 /// than `BASE`, which is the validate-on-save helper's rule for an update of a
 /// file this engine did not write.
+#[cfg(feature = "signing")]
 #[test]
 fn the_update_adds_nothing_the_strict_validator_refuses() {
     rewritten("BASE with a security store", BASE, with_store());

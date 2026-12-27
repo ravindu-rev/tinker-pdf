@@ -30,6 +30,7 @@ mod written_support;
 
 use std::path::{Path, PathBuf};
 
+#[cfg(feature = "ocr")]
 use tinker_pdf::ocr::{add_text_layer, import};
 use tinker_pdf::{
     Bitmap, Document, DocumentBuilder, ImageData, RenderOptions, RenderWarning, SvgOptions,
@@ -187,6 +188,7 @@ const SURFACES: &[Surface] = &[
             least_ink: 1800,
         },
     },
+    #[cfg(feature = "signing")]
     Surface {
         name: "visible-signature",
         clause: "ISO 32000-1 12.7.4.5, 12.5.5",
@@ -261,6 +263,7 @@ const SURFACES: &[Surface] = &[
         clause: "SVG 1.1 5.2, 5.7, 8.3, 11.3, 11.4, 14.3, 14.4, 14.5",
         golden: Kind::Svg { write: to_svg },
     },
+    #[cfg(feature = "ocr")]
     Surface {
         name: "ocr-layer-alignment",
         clause: "ISO 32000-2 9.3.4, 9.3.6, 9.3.7, 9.4.4; hOCR 1.2 4.2",
@@ -765,6 +768,7 @@ fn dimension_looks() -> Bitmap {
 }
 
 /// [`surface_support::visible_signature`]'s page, rendered with its widget.
+#[cfg(feature = "signing")]
 fn visible_signature() -> Bitmap {
     surface_support::visible_signature()
         .page(0)
@@ -1094,6 +1098,7 @@ const SCANNED: [(f64, f64, f64, &str); 3] = [
 /// boxes find them on the page the scan was made from; the layer is written
 /// with [`add_text_layer`] onto the whole page, and the boxes drawn are read
 /// back from the layer alone, the scan having no text.
+#[cfg(feature = "ocr")]
 fn ocr_layer_alignment() -> Bitmap {
     // The words, in the test's own face.
     let mut builder = DocumentBuilder::new();

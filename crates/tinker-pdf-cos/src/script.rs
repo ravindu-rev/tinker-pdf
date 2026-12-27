@@ -234,6 +234,7 @@ impl std::error::Error for ScriptError {}
 ///
 /// Shared across a whole recalculation pass so that a document choosing to
 /// carry a thousand scripts cannot multiply its way past the per-script cap.
+#[cfg(feature = "scripts")]
 #[derive(Clone, Copy, Debug)]
 pub struct Budget {
     used: u32,
@@ -242,6 +243,7 @@ pub struct Budget {
     limits: ScriptLimits,
 }
 
+#[cfg(feature = "scripts")]
 impl Budget {
     /// A budget of `limit` steps.
     #[must_use]
@@ -314,6 +316,7 @@ impl Budget {
 /// Two methods, over names and strings: the interpreter never learns what a
 /// PDF is, and the decision about whether a write is *allowed* stays with the
 /// implementor, next to the transaction it belongs in.
+#[cfg(feature = "scripts")]
 pub trait Host {
     /// The current value of a field, or `None` when the form has no field of
     /// that fully qualified name (12.7.3.2).
@@ -780,6 +783,7 @@ fn lex(source: &str, limits: &ScriptLimits) -> Result<Vec<Tok>, ScriptError> {
 // Syntax tree
 // ---------------------------------------------------------------------------
 
+#[cfg(feature = "scripts")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BinOp {
     Add,
@@ -795,6 +799,7 @@ enum BinOp {
     Ne,
 }
 
+#[cfg(feature = "scripts")]
 #[derive(Clone, Debug)]
 enum Expr {
     Num(f64),
@@ -824,6 +829,7 @@ enum Expr {
 /// script is, so every construct the subset refuses inside a calculate action
 /// is refused inside a helper as well — including `function`, which is why a
 /// definition cannot nest.
+#[cfg(feature = "scripts")]
 #[derive(Clone, Debug)]
 struct FnDef {
     name: String,
@@ -831,6 +837,7 @@ struct FnDef {
     body: Vec<Stmt>,
 }
 
+#[cfg(feature = "scripts")]
 #[derive(Clone, Debug)]
 enum Stmt {
     Empty,
@@ -847,6 +854,7 @@ enum Stmt {
 // Parser
 // ---------------------------------------------------------------------------
 
+#[cfg(feature = "scripts")]
 struct Parser<'a> {
     toks: &'a [Tok],
     pos: usize,
@@ -854,6 +862,7 @@ struct Parser<'a> {
     limits: &'a ScriptLimits,
 }
 
+#[cfg(feature = "scripts")]
 impl<'a> Parser<'a> {
     fn peek(&self) -> Option<&Tok> {
         self.toks.get(self.pos)
@@ -1354,6 +1363,7 @@ impl<'a> Parser<'a> {
 /// Words the subset refuses outright, so that a script using one is reported
 /// rather than reinterpreted. `eval` is here because an interpreter that
 /// silently treats it as an undefined name is one rename away from running it.
+#[cfg(feature = "scripts")]
 fn is_reserved(word: &str) -> bool {
     matches!(
         word,
@@ -1426,6 +1436,7 @@ fn is_reserved(word: &str) -> bool {
 /// assert_eq!(scope.define("var rate = 1.2;"), Err(ScriptError::NotADefinition));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
+#[cfg(feature = "scripts")]
 #[derive(Clone, Debug, Default)]
 pub struct ScriptScope {
     functions: Vec<FnDef>,
@@ -1433,6 +1444,7 @@ pub struct ScriptScope {
     limits: ScriptLimits,
 }
 
+#[cfg(feature = "scripts")]
 impl ScriptScope {
     /// No helpers at all, which is what a run gets when the policy denies
     /// [`Trigger::Document`] — and is exactly the behaviour that existed
@@ -1512,6 +1524,7 @@ impl ScriptScope {
 }
 
 /// The builtins the subset offers.
+#[cfg(feature = "scripts")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Builtin {
     GetField,
@@ -1522,6 +1535,7 @@ enum Builtin {
     SpecialFormat,
 }
 
+#[cfg(feature = "scripts")]
 #[derive(Clone, Debug)]
 enum Value {
     Num(f64),
@@ -1546,6 +1560,7 @@ enum Value {
 }
 
 /// JavaScript's number-to-string, near enough for a field value.
+#[cfg(feature = "scripts")]
 fn number_text(n: f64) -> String {
     if n.is_nan() {
         return "NaN".to_string();
@@ -1568,6 +1583,7 @@ fn number_text(n: f64) -> String {
 /// likely to carry. An unreadable value is zero, which is what Acrobat's own
 /// helpers do with an empty or non-numeric field — refusing would make an
 /// untouched form fail to compute its first total.
+#[cfg(feature = "scripts")]
 fn text_number(text: &str) -> f64 {
     let cleaned: String = text
         .chars()
@@ -1580,6 +1596,7 @@ fn text_number(text: &str) -> f64 {
     cleaned.parse::<f64>().unwrap_or(0.0)
 }
 
+#[cfg(feature = "scripts")]
 fn truthy(value: &Value) -> bool {
     match value {
         Value::Num(n) => *n != 0.0 && !n.is_nan(),
@@ -1590,6 +1607,7 @@ fn truthy(value: &Value) -> bool {
     }
 }
 
+#[cfg(feature = "scripts")]
 fn to_number(value: &Value) -> f64 {
     match value {
         Value::Num(n) => *n,
@@ -1613,6 +1631,7 @@ fn to_number(value: &Value) -> f64 {
     }
 }
 
+#[cfg(feature = "scripts")]
 fn to_text(value: &Value) -> String {
     match value {
         Value::Num(n) => number_text(*n),
@@ -1634,6 +1653,7 @@ fn to_text(value: &Value) -> String {
 /// stringified. A total that reads "undefined" or "NaN" is the document that
 /// lies which this whole feature exists to avoid, and it is exactly what an
 /// inert `app.*` stub produces if its result is ever assigned.
+#[cfg(feature = "scripts")]
 fn to_storable(value: &Value) -> Result<String, ScriptError> {
     match value {
         Value::Num(n) if n.is_finite() => Ok(number_text(*n)),
@@ -1643,6 +1663,7 @@ fn to_storable(value: &Value) -> Result<String, ScriptError> {
     }
 }
 
+#[cfg(feature = "scripts")]
 fn loose_eq(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Str(x), Value::Str(y)) => x == y,
@@ -1665,12 +1686,14 @@ fn loose_eq(a: &Value, b: &Value) -> bool {
 /// purpose is the value it hands back — a `Flow` that only said *that* a
 /// return happened was enough while every script wrote through `event.value`
 /// and nothing could be called.
+#[cfg(feature = "scripts")]
 enum Flow {
     Normal,
     Return(Value),
 }
 
 /// Where a value can be put.
+#[cfg(feature = "scripts")]
 enum Place {
     Var(String),
     EventValue,
@@ -1688,6 +1711,7 @@ enum Place {
 /// them from the host: this engine has no caret and no typing, so a selection
 /// and a commit flag are facts the caller states rather than facts the
 /// interpreter could invent.
+#[cfg(feature = "scripts")]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Event {
     /// `event.value` — the field's value the event runs against.
@@ -1702,6 +1726,7 @@ pub struct Event {
     pub will_commit: bool,
 }
 
+#[cfg(feature = "scripts")]
 struct Interp<'h, H: Host> {
     host: &'h mut H,
     budget: &'h mut Budget,
@@ -1731,6 +1756,7 @@ struct Interp<'h, H: Host> {
 }
 
 /// What running one script produced.
+#[cfg(feature = "scripts")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Outcome {
     /// The text `event.value` was left holding, when the script assigned it.
@@ -1766,6 +1792,7 @@ pub struct Outcome {
 /// Every [`ScriptError`] means the script produced nothing. A caller must
 /// write nothing in that case; the whole point of this module's contract is
 /// that a refusal and a partial application are not the same thing.
+#[cfg(feature = "scripts")]
 pub fn run(
     source: &str,
     target: &str,
@@ -1792,6 +1819,7 @@ pub fn run(
 ///
 /// Everything [`run`] can return, plus [`ScriptError::Recursion`] for a
 /// helper that calls itself directly or through another.
+#[cfg(feature = "scripts")]
 pub fn run_in(
     source: &str,
     target: &str,
@@ -1821,6 +1849,7 @@ pub fn run_in(
 /// Everything [`run_in`] can return. A script setting `event.rc = false` is
 /// **not** an error: a validate action saying no is the action working, and
 /// it comes back as [`Outcome::accepted`].
+#[cfg(feature = "scripts")]
 pub fn run_event(
     source: &str,
     target: &str,
@@ -1881,6 +1910,7 @@ pub fn run_event(
     })
 }
 
+#[cfg(feature = "scripts")]
 impl<H: Host> Interp<'_, H> {
     fn step(&mut self) -> Result<(), ScriptError> {
         self.budget.step()
@@ -2472,6 +2502,7 @@ impl<H: Host> Interp<'_, H> {
     }
 }
 
+#[cfg(feature = "scripts")]
 fn binary(
     op: BinOp,
     left: &Value,
@@ -2528,6 +2559,7 @@ fn binary(
     })
 }
 
+#[cfg(feature = "scripts")]
 fn arg_int(args: &[Value], at: usize, default: i64) -> i64 {
     let Some(value) = args.get(at) else {
         return default;
@@ -2541,6 +2573,7 @@ fn arg_int(args: &[Value], at: usize, default: i64) -> i64 {
     n
 }
 
+#[cfg(feature = "scripts")]
 fn clamp_decimals(decimals: i64) -> usize {
     #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
     let clamped = decimals.clamp(0, 15) as usize;
@@ -2552,6 +2585,7 @@ fn clamp_decimals(decimals: i64) -> usize {
 /// Ruling 4 permits `round`, which is correctly rounded on every target; the
 /// power of ten is built by multiplication rather than `powi` so that this
 /// file has no float call whose result could differ anywhere.
+#[cfg(feature = "scripts")]
 fn round_to(value: f64, decimals: usize) -> f64 {
     let mut scale = 1.0f64;
     for _ in 0..decimals {
@@ -2566,6 +2600,7 @@ fn round_to(value: f64, decimals: usize) -> f64 {
 
 /// `AFNumber_Format`'s separator styles: which character groups thousands and
 /// which marks the decimal.
+#[cfg(feature = "scripts")]
 fn separators(style: i64) -> (&'static str, &'static str) {
     match style {
         1 => ("", "."),
@@ -2575,6 +2610,7 @@ fn separators(style: i64) -> (&'static str, &'static str) {
     }
 }
 
+#[cfg(feature = "scripts")]
 fn group_digits(digits: &str, separator: &str) -> String {
     if separator.is_empty() || digits.len() <= 3 {
         return digits.to_string();
@@ -2596,6 +2632,7 @@ fn group_digits(digits: &str, separator: &str) -> String {
     out
 }
 
+#[cfg(feature = "scripts")]
 fn format_number(
     value: f64,
     decimals: usize,
@@ -2750,6 +2787,7 @@ fn parse_date(text: &str) -> Option<Date> {
 }
 
 /// `AFDate_Format`'s format table, by index.
+#[cfg(feature = "scripts")]
 fn format_date(date: Date, index: i64) -> String {
     let Date { year, month, day } = date;
     let name = MONTHS[(month.max(1) as usize - 1).min(11)];
@@ -2773,6 +2811,7 @@ fn format_date(date: Date, index: i64) -> String {
 /// `AFSpecial_Format`'s four fixed shapes. A digit count that does not fit the
 /// shape leaves the value alone, because a half-formatted postcode is worse
 /// than an unformatted one.
+#[cfg(feature = "scripts")]
 fn format_special(digits: &str, style: i64) -> Option<String> {
     match (style, digits.len()) {
         (0, 5) => Some(digits.to_string()),
@@ -2800,7 +2839,7 @@ fn format_special(digits: &str, style: i64) -> Option<String> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "scripts"))]
 mod tests {
     use super::*;
     use crate::limits;
@@ -2879,6 +2918,7 @@ mod tests {
     }
 
     /// So that `?` takes it where any other error goes.
+    #[cfg(feature = "signing")]
     #[test]
     fn what_a_call_refuses_with_is_a_std_error() {
         use crate::{ArchivalRefusal, CalcError, SignRefused};

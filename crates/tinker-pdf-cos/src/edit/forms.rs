@@ -16,7 +16,7 @@ use crate::form::flags;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object, PdfString};
 use crate::pages::Rect;
-use crate::resolve::Resolve;
+use crate::resolve::{integer_at, Resolve};
 use crate::text_string::{decode_text_string, encode_text_string};
 use crate::write::{write_own_real, written_real};
 use crate::{fill, form};
@@ -1859,6 +1859,31 @@ impl DocumentEditor {
                     catalog.insert(key, Object::Dict(form));
                 });
             }
+        }
+    }
+
+    pub(super) fn append_to_page_annots(&mut self, page: ObjRef, widget: ObjRef) {
+        let Some(Object::Dict(mut dict)) = self.get(page) else {
+            return;
+        };
+        // `/Annots` may be the array itself or a reference to one, and the two
+        // are written back to different objects.
+        if self.push_to_list(&mut dict, self.intern(b"Annots"), Object::Ref(widget)) {
+            self.put(page, Object::Dict(dict));
+        }
+    }
+
+    /// Has the form say that it has a signature field, bit 1 of `/SigFlags` (12.7.2
+    /// Table 219).
+    pub(super) fn say_signature_fields(&mut self) {
+        let Some((home, mut form)) = self.acroform() else {
+            return;
+        };
+        let key = self.intern(b"SigFlags");
+        let flags = integer_at(self, &form, key).unwrap_or(0);
+        if flags & 1 == 0 {
+            form.insert(key, Object::Int(flags | 1));
+            self.put_acroform(home, form);
         }
     }
 }

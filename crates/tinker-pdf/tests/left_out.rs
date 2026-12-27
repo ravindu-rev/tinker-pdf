@@ -9,11 +9,11 @@ mod written_support;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use look_support::{edited, page_file, unlooked, FIRST_OBJECT};
+use look_support::{edited, page_file, pdf_file, unlooked, FIRST_OBJECT};
 use tinker_pdf::standalone::SNIFF_WINDOW;
 use tinker_pdf::{
-    BuildFeature, CountingSource, Document, OpenError, OpenOptions, RichTextFault, SliceSource,
-    WarningKind,
+    BuildFeature, CalcError, CountingSource, Document, OpenError, OpenOptions, RichTextFault,
+    SliceSource, Trigger, WarningKind,
 };
 use tinker_pdf_filters::crc32;
 use tinker_pdf_zip::write::{EntryOptions, Writer};
@@ -182,4 +182,35 @@ fn a_rich_text_that_is_not_set_shows_the_plain_one() {
             ("AA", &[RichTextFault::Unset][..])
         );
     }
+}
+
+/// **A form's script is run by a build that has what runs one, and by another it is refused as
+/// by a policy that runs none**: by the names of its field and of the feature, with nothing
+/// written.
+#[test]
+fn a_script_that_nothing_runs_is_refused_by_name() {
+    let script = "/AA << /C << /S /JavaScript /JS (event.value = 2 + 3;) >> >>";
+    let field = format!("<< /FT /Tx /T (total) /V (1) {script} >>");
+    let form = "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /CO [4 0 R] >> >>";
+    let pages = "<< /Type /Pages /Count 1 /Kids [3 0 R] >>";
+    let page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 90 90] >>";
+    let bodies = [form, pages, page, field.as_str()].map(|body| body.as_bytes().to_vec());
+    let document = Document::open(pdf_file(&bodies)).expect("it opens");
+    let mut editor = document.editor();
+    let ran = editor.recalculate();
+    let total = editor.fields()[0].value.as_text();
+    if BuildFeature::Scripts.is_on() {
+        let changed = ran.expect("it runs").changed;
+        assert_eq!(changed, [("total".to_owned(), "5".to_owned())]);
+        assert_eq!(total, "5");
+        return;
+    }
+    let refused = ran.expect_err("nothing runs it");
+    let (trigger, subject) = (Trigger::Calculate, "total".to_owned());
+    assert_eq!(refused, CalcError::Refused { trigger, subject });
+    assert!(
+        refused.to_string().contains("the feature `scripts`"),
+        "{refused}"
+    );
+    assert_eq!(total, "1");
 }

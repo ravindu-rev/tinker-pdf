@@ -1348,6 +1348,7 @@ fn surface(document: Document, on: bool) -> Vec<Vec<u8>> {
     vec![page.render(&RenderOptions::default()).data]
 }
 
+#[cfg(feature = "full")]
 fn visible_signature(on: bool) -> Vec<Vec<u8>> {
     surface(surface_support::visible_signature(), on)
 }

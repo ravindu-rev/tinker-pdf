@@ -20,6 +20,10 @@ Every primitive is the project's own: DER, X.509 and CMS in the
 RSASSA-PSS, ECDSA and DSA in `tinker-pdf-crypto` beside the ciphers
 ([encryption](encryption.md)).
 
+Reading and checking are in every build. Making a signature, a timestamp or the store that
+they are checked by is behind the feature `signing`, on by default
+([architecture](../architecture.md), *What a build leaves out*).
+
 **There is no boolean.** A verdict answers four questions separately, because
 they come apart in practice: a signature can *verify* over bytes the document
 no longer *has*, and no single flag can say that.

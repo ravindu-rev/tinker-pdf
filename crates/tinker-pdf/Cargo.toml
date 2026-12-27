@@ -27,7 +27,10 @@ full = [
   "mail",
   "markdown",
   "mobi",
+  "ocr",
   "ofd",
+  "scripts",
+  "signing",
   "svg",
   "text",
   "xps",
@@ -49,8 +52,16 @@ mail = ["text"]
 markdown = ["html"]
 # Mobipocket books, read by the module `mobi`.
 mobi = []
+# What a text recogniser found, read and laid over its pages: the module `ocr`.
+ocr = []
 # OFD files, read by the module `ofd`.
 ofd = []
+# What runs the scripts of a form. Without it a form that asks for one to be run is
+# answered as under a policy that runs none.
+scripts = ["tinker-pdf-cos/scripts"]
+# Making signatures: `DocumentEditor::save_signed`, `save_timestamped` and
+# `add_validation_data`. Reading a signature and checking it are in every build.
+signing = ["tinker-pdf-cos/signing"]
 # SVG: drawings opened as documents, placed on a page as artwork and drawn as the
 # glyphs of a colour font. Its text is set as HTML's is.
 svg = ["html", "dep:tinker-pdf-svg"]

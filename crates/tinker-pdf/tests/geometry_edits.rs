@@ -10,6 +10,16 @@
 //! byte, its boxes, its text, its annotations, links and viewports, and what
 //! leads to it.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod epub_support;
 mod pagination_support;
 mod render_support;
@@ -23,6 +33,7 @@ use tinker_pdf::geometry::{
     add_bleed, add_margins, flatten_inherited, flatten_rotation, normalise_origins, resize, scale,
     set_boxes, Bleed, BoxExtent, GeometryError, Insets, PaperSize, Resize, Scale,
 };
+#[cfg(feature = "ocr")]
 use tinker_pdf::ocr::{add_text_layer, import};
 use tinker_pdf::page_ranges::PageRanges;
 use tinker_pdf::pagination::{HeaderFooter, Tokens};
@@ -1082,6 +1093,7 @@ fn rotation_flattens_into_content() {
 /// What is put on a page stands there as large on paper as what is asked for
 /// says, in points, however many of them a unit of the page's space is, and
 /// where a call takes places in that space they are in its units.
+#[cfg(feature = "ocr")]
 #[test]
 fn placements_on_user_unit_pages() {
     let one = |size: [f64; 2], unit: f64, content: &str| {

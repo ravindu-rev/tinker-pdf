@@ -1072,7 +1072,11 @@ indistinguishable from a form with no scripts in it. It is raised only
 against a script that is *there* — a form with no calculate action
 recalculates to the same empty answer under every policy, since refusing an
 absent script would collapse "this host does not run calculations" into
-"this document has none".
+"this document has none". **A build without the feature `scripts`**
+([architecture](../architecture.md), *What a build leaves out*) has nothing to run a
+script by and answers every policy so, its message naming the feature
+(`a_script_that_nothing_runs_is_refused_by_name`); the script itself is read, written
+and reported as it is in any other.
 
 `recalculate()` and the free `calc::formatted_value` run under
 `ScriptPolicy::default()`; `recalculate_under()` and
@@ -1427,7 +1431,7 @@ let bytes = editor.save(&WriteOptions::default());
 | Shaping a value against a symbolic or non-TrueType simple `/DA` font, a vertical CMap over a CFF, a CFF with no `/ToUnicode`, or in a vertical comb field | `WarningKind::FieldCharacterUnrepresentable { character }` per character; the single-byte path draws `?` | a symbolic font's codes name glyphs rather than characters; the wrapper reads codes from `/ToUnicode` and a column from an sfnt; 12.7.4.3 lays comb cells across the box | [design/shaping.md](../design/shaping.md) |
 | Shaping a value under a **registry CMap** in a build without `cmap-predefined` | `WarningKind::PredefinedCMapApproximate(name)` against the field, then the per-character warnings | the code-to-CID tables that would be inverted were never compiled in — a capability that depends on a feature has to say so | [fonts.md](fonts.md) |
 | A CID no code means any more — a `cidchar` took the code its `cidrange` would have given — or, for a bare CFF, a character no code means any more because a `bfchar` took the code its `bfrange` would have given | `WarningKind::FieldCharacterUnrepresentable { character }`; nothing is written for that glyph | the inverse of a CMap is not a function, and an unverified inverse draws a *different* wrong glyph | [rulings](../rulings.md) ruling 10 |
-| A trigger class the policy denies — keystroke, validate and document-level by default | `CalcError::Refused { trigger, subject }` | a pass that quietly ran nothing reads exactly like a form with no scripts (ruling 10) | — |
+| A trigger class the policy denies — keystroke, validate and document-level by default — and every one in a build without the feature `scripts` | `CalcError::Refused { trigger, subject }` | a pass that quietly ran nothing reads exactly like a form with no scripts (ruling 10) | — |
 | A computed value a field's own `/AA /V` refuses | `CalcError::Invalid { field, value }`, and the whole pass writes nothing | one total rejected and nine written anyway is a document that disagrees with itself | — |
 | A validate action the policy would not run, over a value the pass wrote anyway | `Recalculation::refused` names the field | a skipped check reads exactly like a form that has none, and the difference is whether the numbers were looked at (ruling 10) | — |
 | A catalog action (`WC`, `WS`, `DS`, `WP`, `DP`) | `Trigger::Catalog` exists and **nothing in this build runs one**; allowing it changes no answer | every one of the five names an event a reader has no notion of, and none of them is document-open | [ROADMAP](../ROADMAP.md) FJ-06 |

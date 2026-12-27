@@ -11,6 +11,8 @@
 //! validates a signature it produced** (ruling 13). Everything below is this
 //! engine agreeing with itself.
 
+#![cfg(feature = "signing")]
+
 use std::cell::RefCell;
 
 use tinker_pdf::{

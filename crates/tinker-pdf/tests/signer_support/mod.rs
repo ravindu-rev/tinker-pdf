@@ -12,10 +12,9 @@
 
 #![allow(dead_code)]
 
-use tinker_pdf::{
-    Chain, DigestAlgorithm, DocumentDigest, SignRefused, SignatureCheck, Signer, TrustAnchors,
-    Verdict,
-};
+use tinker_pdf::{Chain, DocumentDigest, SignatureCheck, TrustAnchors, Verdict};
+#[cfg(feature = "signing")]
+use tinker_pdf::{DigestAlgorithm, SignRefused, Signer};
 use tinker_pdf_crypto::bignum::{Modulus, Uint};
 use tinker_pdf_crypto::sha2::Sha256;
 
@@ -163,14 +162,9 @@ impl RsaSigner {
         assert!(s.to_be_bytes(&mut out));
         out
     }
-}
 
-impl Signer for RsaSigner {
-    fn digest_algorithm(&self) -> DigestAlgorithm {
-        DigestAlgorithm::Sha256
-    }
-
-    fn sign(&self, digest: &[u8]) -> Result<Vec<u8>, SignRefused> {
+    /// The `SignedData` that says that `digest` is what is signed.
+    fn signed_data(&self, digest: &[u8]) -> Vec<u8> {
         // The certificate's issuer and serial number name the signer (RFC
         // 5652 §5.3's IssuerAndSerialNumber).
         let (_, certificate) = element(CERTIFICATE);
@@ -214,10 +208,18 @@ impl Signer for RsaSigner {
             ]
             .concat(),
         );
-        Ok(der(
-            0x30,
-            &[OID_SIGNED_DATA, &der(0xA0, &signed_data)].concat(),
-        ))
+        der(0x30, &[OID_SIGNED_DATA, &der(0xA0, &signed_data)].concat())
+    }
+}
+
+#[cfg(feature = "signing")]
+impl Signer for RsaSigner {
+    fn digest_algorithm(&self) -> DigestAlgorithm {
+        DigestAlgorithm::Sha256
+    }
+
+    fn sign(&self, digest: &[u8]) -> Result<Vec<u8>, SignRefused> {
+        Ok(self.signed_data(digest))
     }
 }
 
@@ -233,7 +235,7 @@ pub fn covered_in_place(file: Vec<u8>) -> Vec<u8> {
 pub fn signed_in_place(file: Vec<u8>) -> Vec<u8> {
     let (mut file, start, end) = covered(file);
     let digest = sha256(&[&file[..start], &file[end..]].concat());
-    let value = RsaSigner::committed().sign(&digest).expect("it signs");
+    let value = RsaSigner::committed().signed_data(&digest);
     let value: String = value.iter().map(|byte| format!("{byte:02X}")).collect();
     assert!(value.len() <= end - start - 2, "it fits");
     file[start + 1..start + 1 + value.len()].copy_from_slice(value.as_bytes());

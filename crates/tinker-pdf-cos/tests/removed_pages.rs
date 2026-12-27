@@ -8,9 +8,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use tinker_pdf_cos::{
-    links, outline, pages, trees, CosDocument, DestKind, Destination, Dict, DigestAlgorithm,
-    DocumentEditor, Name, ObjRef, Object, OutlineEntry, OutlineItem, SignError, SignRefused,
-    Signer, SigningRequest, SigningTarget, Target, WriteMode, WriteOptions,
+    links, outline, pages, trees, CosDocument, DestKind, Destination, Dict, DocumentEditor, Name,
+    ObjRef, Object, OutlineEntry, OutlineItem, Target, WriteMode, WriteOptions,
+};
+#[cfg(feature = "signing")]
+use tinker_pdf_cos::{
+    DigestAlgorithm, SignError, SignRefused, Signer, SigningRequest, SigningTarget,
 };
 
 /// `objects` as a file of its own, numbered from one, the first the catalog.
@@ -753,8 +756,10 @@ fn a_page_made_a_template_stays() {
 }
 
 /// A signature nobody made, for its place in the file.
+#[cfg(feature = "signing")]
 struct Unsigned;
 
+#[cfg(feature = "signing")]
 impl Signer for Unsigned {
     fn digest_algorithm(&self) -> DigestAlgorithm {
         DigestAlgorithm::Sha256
@@ -767,6 +772,7 @@ impl Signer for Unsigned {
 
 /// A signed save leads to none of the pages either, and a field that went with
 /// its page is none to sign.
+#[cfg(feature = "signing")]
 #[test]
 fn a_signed_save_leads_to_none() {
     let field = |name: &str, page: u32| {

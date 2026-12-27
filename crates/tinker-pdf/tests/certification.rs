@@ -13,6 +13,8 @@
 //! cross-reference entries and the form tree, and has no idea what the writer
 //! intended. A disagreement about which objects a fill touches shows up here.
 
+#![cfg(feature = "signing")]
+
 use std::cell::RefCell;
 
 use tinker_pdf::{

@@ -238,16 +238,19 @@ pub use repair::RepairError;
 pub use replies::{answers, Answer, Listed, Replies};
 pub use resolve::{first_numbers, first_numbers_at, Cached, Counting, DecodedStreams, Resolve};
 pub use revisions::{ObjectChange, ObjectChangeKind, RevisionChanges, RevisionError};
-pub use script::{Budget, Event, Host, Outcome, ScriptError, ScriptPolicy, ScriptScope, Trigger};
+#[cfg(feature = "scripts")]
+pub use script::{Budget, Event, Host, Outcome, ScriptScope};
+pub use script::{ScriptError, ScriptPolicy, Trigger};
 pub use security::{
     AuthError, AuthLevel, Authenticated, EncryptionCipher, EncryptionReport, FileKeyError,
     OpenedBy, PasswordEncoding, StandardDecryptor,
 };
 pub use settings::{MarkInfo, PageArrangement, PageMode};
+pub use sign::{digest_spans, Certification, DigestAlgorithm, FieldLock};
+#[cfg(feature = "signing")]
 pub use sign::{
-    digest_spans, Certification, DigestAlgorithm, FieldLock, SignError, SignRefused,
-    SignatureAppearance, SignatureImage, SignatureLine, SignaturePlace, Signer, SigningRequest,
-    SigningTarget, TimestampRequest, Timestamper, ValidationData,
+    SignError, SignRefused, SignatureAppearance, SignatureImage, SignatureLine, SignaturePlace,
+    Signer, SigningRequest, SigningTarget, TimestampRequest, Timestamper, ValidationData,
 };
 pub use source::{ByteSource, CountingSource, ShreddedSource, SliceSource, SourceMiss, CHUNK_SIZE};
 #[doc(hidden)]

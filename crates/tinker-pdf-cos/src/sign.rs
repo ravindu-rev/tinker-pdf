@@ -34,9 +34,13 @@ use std::ops::Range;
 
 use tinker_pdf_crypto::{sha1, Hasher};
 
+#[cfg(feature = "signing")]
 use crate::edit::pdf_date;
+#[cfg(feature = "signing")]
 use crate::object::{ObjRef, Object};
+#[cfg(feature = "signing")]
 use crate::text_string::{encode_text_string, Date};
+#[cfg(feature = "signing")]
 use crate::write::{ObjectCipher, Speller};
 
 /// Which digest reduces a signature's covered bytes.
@@ -268,20 +272,24 @@ impl<'b> SpanDigests<'b> {
 /// };
 /// assert_eq!(told, "Nothing is signed: the card was taken out.");
 /// ```
+#[cfg(feature = "signing")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SignRefused {
     /// What the host wants the caller told.
     pub reason: String,
 }
 
+#[cfg(feature = "signing")]
 impl core::fmt::Display for SignRefused {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(&self.reason)
     }
 }
 
+#[cfg(feature = "signing")]
 impl std::error::Error for SignRefused {}
 
+#[cfg(feature = "signing")]
 impl SignRefused {
     /// A refusal with `reason` as its explanation.
     pub fn new(reason: impl Into<String>) -> SignRefused {
@@ -339,6 +347,7 @@ impl SignRefused {
 /// assert!(sign(true)?.starts_with(b"%PDF-1.7"));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
+#[cfg(feature = "signing")]
 pub trait Signer {
     /// Which digest the host wants the covered bytes reduced with.
     ///
@@ -408,6 +417,7 @@ pub trait Signer {
 /// assert!(token.as_string().is_some_and(|token| token.bytes.starts_with(b"\x30\x03 a token")));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
+#[cfg(feature = "signing")]
 pub trait Timestamper {
     /// Which digest the authority is to stamp the covered bytes under: the
     /// `TimeStampReq`'s `messageImprint.hashAlgorithm`.
@@ -463,6 +473,7 @@ pub trait Timestamper {
 /// assert!(editor.save_timestamped(&options, &request).is_ok());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
+#[cfg(feature = "signing")]
 #[non_exhaustive]
 pub struct TimestampRequest<'a> {
     /// Where the timestamp goes: an existing empty signature field, or a new
@@ -477,6 +488,7 @@ pub struct TimestampRequest<'a> {
     pub reserve: usize,
 }
 
+#[cfg(feature = "signing")]
 impl<'a> TimestampRequest<'a> {
     /// A request with a 16 KiB reservation, which fits a token carrying its
     /// authority's certificate and a short chain.
@@ -491,8 +503,10 @@ impl<'a> TimestampRequest<'a> {
 
 /// A [`Timestamper`] seen as the [`Signer`] the reservation and the seal are
 /// written for: one digest in, one blob out.
+#[cfg(feature = "signing")]
 pub(crate) struct Stamp<'a>(pub(crate) &'a dyn Timestamper);
 
+#[cfg(feature = "signing")]
 impl Signer for Stamp<'_> {
     fn digest_algorithm(&self) -> DigestAlgorithm {
         self.0.digest_algorithm()
@@ -535,6 +549,7 @@ impl Signer for Stamp<'_> {
 /// assert_eq!(responses.as_array().map(|all| all.len()), Some(1));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
+#[cfg(feature = "signing")]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ValidationData {
@@ -554,6 +569,7 @@ pub struct ValidationData {
     pub gathered_at: Option<Date>,
 }
 
+#[cfg(feature = "signing")]
 impl ValidationData {
     /// Nothing yet.
     #[must_use]
@@ -737,6 +753,7 @@ impl FieldLock {
 /// assert_eq!(refused("Landlord"), Some(SignError::NoSuchField("Landlord".to_string())));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
+#[cfg(feature = "signing")]
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum SigningTarget {
@@ -832,6 +849,7 @@ pub enum SigningTarget {
 /// assert!(signed.object_at("/Root/AcroForm/Fields/0/AP/N")?.as_stream().is_some());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
+#[cfg(feature = "signing")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SignatureAppearance {
@@ -865,6 +883,7 @@ pub struct SignatureAppearance {
     pub layered: bool,
 }
 
+#[cfg(feature = "signing")]
 impl SignatureAppearance {
     /// Text only.
     ///
@@ -905,6 +924,7 @@ impl SignatureAppearance {
     }
 }
 
+#[cfg(feature = "signing")]
 impl Default for SignatureAppearance {
     fn default() -> SignatureAppearance {
         SignatureAppearance::new()
@@ -925,6 +945,7 @@ impl Default for SignatureAppearance {
 /// seal.logo = Some(gray(emblem));
 /// assert_eq!(seal.logo_place, SignaturePlace::Behind); // Unless it is said otherwise.
 /// ```
+#[cfg(feature = "signing")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SignaturePlace {
     /// To the left of the rest.
@@ -952,6 +973,7 @@ pub enum SignaturePlace {
 /// small.lines.retain(|line| matches!(line, SignatureLine::Name | SignatureLine::Date));
 /// assert_eq!(small.lines, [SignatureLine::Name, SignatureLine::Date]);
 /// ```
+#[cfg(feature = "signing")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SignatureLine {
@@ -991,6 +1013,7 @@ pub enum SignatureLine {
 /// let drawn = image(b"\x89PNG", 2, vec![0; 18]);
 /// assert_eq!(drawn, SignatureImage::Rgb8 { width: 2, height: 3, data: vec![0; 18] });
 /// ```
+#[cfg(feature = "signing")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SignatureImage {
@@ -1056,6 +1079,7 @@ pub enum SignatureImage {
 /// assert_eq!(reason, Object::String(PdfString::literal(b"I have read it".to_vec())));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
+#[cfg(feature = "signing")]
 pub struct SigningRequest<'a> {
     /// Where the signature goes.
     pub target: SigningTarget,
@@ -1094,6 +1118,7 @@ pub struct SigningRequest<'a> {
     pub field_lock: Option<FieldLock>,
 }
 
+#[cfg(feature = "signing")]
 impl<'a> SigningRequest<'a> {
     /// A request with `adbe.pkcs7.detached`, no metadata and a 16 KiB
     /// reservation, which fits every CMS blob in the fetched corpora bar one.
@@ -1155,6 +1180,7 @@ impl<'a> SigningRequest<'a> {
 /// assert!(signed.is_ok());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
+#[cfg(feature = "signing")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SignError {
@@ -1238,6 +1264,7 @@ pub enum SignError {
     RangeDoesNotFit,
 }
 
+#[cfg(feature = "signing")]
 impl std::fmt::Display for SignError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -1267,11 +1294,13 @@ impl std::fmt::Display for SignError {
     }
 }
 
+#[cfg(feature = "signing")]
 impl std::error::Error for SignError {}
 
 /// `date` as a signature states it (7.9.4), `D:YYYYMMDDHHmmSSOHH'mm`: 2.0's
 /// spelling, without a closing apostrophe, whatever the document's version.
 /// `None` where a field is out of the range the string has digits for.
+#[cfg(feature = "signing")]
 pub(crate) fn stated_date(date: Date) -> Option<String> {
     pdf_date(&date, (2, 0))
 }
@@ -1280,6 +1309,7 @@ pub(crate) fn stated_date(date: Date) -> Option<String> {
 /// +01:00`, `Z` for UTC, and no zone at all where the date gives none —
 /// the same three cases [`stated_date`] writes, so the seal and `/M` cannot
 /// disagree about which zone was meant.
+#[cfg(feature = "signing")]
 #[must_use]
 pub(crate) fn display_date(date: Date) -> String {
     let mut out = format!(
@@ -1330,9 +1360,11 @@ pub(crate) struct Reserved {
 /// `Arc<[u8]>`. Fixed width is not decoration: the array is patched in place
 /// after the file is laid out, so a narrower number would shift every offset
 /// the cross-reference table just recorded.
+#[cfg(feature = "signing")]
 const BYTE_RANGE_TEMPLATE: &str = "[0000000000 0000000000 0000000000 0000000000]";
 
 /// How the update that carries a signature writes the text of its dictionary.
+#[cfg(feature = "signing")]
 #[derive(Clone, Copy)]
 pub(crate) struct Writing<'a> {
     /// The object the dictionary is.
@@ -1347,12 +1379,14 @@ pub(crate) struct Writing<'a> {
 
 /// A signature's dictionary as it is put together: what of it is syntax, and
 /// each string at the place among that where it goes.
+#[cfg(feature = "signing")]
 #[derive(Default)]
 struct Draft {
     bytes: Vec<u8>,
     strings: Vec<(usize, Object)>,
 }
 
+#[cfg(feature = "signing")]
 impl Draft {
     /// Adds a text string (7.9.2.2), encoded for `version`.
     fn text(&mut self, text: &str, version: (u8, u8)) {
@@ -1384,6 +1418,7 @@ impl Draft {
 
 /// A name as `/Foo`, with anything outside 7.3.5's regular characters written
 /// as `#xx`.
+#[cfg(feature = "signing")]
 fn name(out: &mut Vec<u8>, text: &str) {
     out.push(b'/');
     for byte in text.as_bytes() {
@@ -1406,6 +1441,7 @@ fn name(out: &mut Vec<u8>, text: &str) {
 /// `/V /1.2` is the transform-parameters version both methods take. It is not
 /// a document version — it says which revision of the *transform* the
 /// parameters are written for.
+#[cfg(feature = "signing")]
 fn references(
     draft: &mut Draft,
     request: &SigningRequest<'_>,
@@ -1457,6 +1493,7 @@ fn references(
     draft.bytes.extend_from_slice(b" ]");
 }
 
+#[cfg(feature = "signing")]
 impl Reserved {
     /// The dictionary for `request`, its text as `writing` has it and both
     /// fields reserved.
@@ -1539,6 +1576,7 @@ impl Reserved {
 /// The order matters and is not interchangeable: `/ByteRange` is written
 /// first because it is *inside* the range it describes, so a signature taken
 /// before it was patched would be a signature over a placeholder.
+#[cfg(feature = "signing")]
 pub(crate) fn seal(
     out: &mut [u8],
     at: &crate::write::SignaturePlaceholder,
@@ -1592,7 +1630,9 @@ mod tests {
     use super::*;
 
     /// A signer that has nothing to say.
+    #[cfg(feature = "signing")]
     struct Nothing;
+    #[cfg(feature = "signing")]
     impl Signer for Nothing {
         fn digest_algorithm(&self) -> DigestAlgorithm {
             DigestAlgorithm::Sha256
@@ -1695,6 +1735,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "signing")]
     #[test]
     fn a_date_writes_the_shape_7_9_4_describes() {
         let date = Date {
@@ -1725,6 +1766,7 @@ mod tests {
 
     /// The reservation's two fields must be findable by offset, because the
     /// finished file is patched by offset and nothing searches it.
+    #[cfg(feature = "signing")]
     #[test]
     fn the_reservation_reports_where_its_two_fields_are() {
         let signer = Nothing;
@@ -1768,6 +1810,7 @@ mod tests {
     /// Every claim a request can make at its place in the dictionary, each
     /// string of them spelled as the writer spells any other and numbered for
     /// its seal with the rest of the object's.
+    #[cfg(feature = "signing")]
     #[test]
     fn every_claim_is_written_at_its_place() {
         /// Writes each string as its number and its length.
@@ -1850,6 +1893,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "signing")]
     #[test]
     fn a_name_with_delimiters_in_it_is_written_as_hex_escapes() {
         let mut out = Vec::new();

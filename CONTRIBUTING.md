@@ -55,13 +55,14 @@ Features are a gate leg, and they cannot be run from the workspace root:
 
 ```bash
 cargo test -p tinker-pdf-font --no-default-features
+cargo test -p tinker-pdf-cos --no-default-features --lib --tests
 cargo test -p tinker-pdf --no-default-features --lib --bins --tests --examples
 ```
 
-The first is without the predefined CMaps. The second is without them and
+The first is without the predefined CMaps. The others are without them and
 without every part that a build may leave out
 ([docs/architecture.md](docs/architecture.md), "What a build leaves out"), and
-runs the tests that need none of them, but no doc test: an example in a comment
+run the tests that need none of them, but no doc test: an example in a comment
 is of the default build, and none says `cfg` for the sake of a smaller one. A
 part by itself is built as `--no-default-features --features epub`, and the
 gate `facade-parts` compiles each so, with the test files that are its own, and

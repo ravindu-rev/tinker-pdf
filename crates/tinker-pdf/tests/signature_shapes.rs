@@ -35,15 +35,28 @@
 //! with the committed throwaway key. Each is a refusal with a control beside
 //! it, and what holds them up is this engine's own reading of RFC 5652.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod written_support;
 
 use std::ops::Range;
 
 use tinker_pdf::{
     AuthorityCertificate, Chain, CmsState, Coverage, DigestAlgorithm, Document, DocumentDigest,
-    SignRefused, SignatureCheck, Signer, SigningRequest, SigningTarget, Stamped, SubFilter,
-    TimestampRequest, Timestamper, TrustAnchors, Unchecked, Verdict, Weakness, WriteMode,
+    SignatureCheck, Stamped, SubFilter, TrustAnchors, Unchecked, Verdict, Weakness, WriteMode,
     WriteOptions,
+};
+#[cfg(feature = "signing")]
+use tinker_pdf::{
+    SignRefused, Signer, SigningRequest, SigningTarget, TimestampRequest, Timestamper,
 };
 use tinker_pdf_crypto::bignum::{Modulus, Uint};
 use tinker_pdf_crypto::{DigestAlgorithm as CryptoDigest, PssParameters};
@@ -1070,6 +1083,7 @@ struct Assembled {
     certificate: Vec<u8>,
 }
 
+#[cfg(feature = "signing")]
 impl Signer for Assembled {
     fn digest_algorithm(&self) -> DigestAlgorithm {
         match self.shape {
@@ -1120,6 +1134,7 @@ fn incremental() -> WriteOptions {
 
 /// `testdata/simple-text.pdf`, signed under `sub_filter` by a signer of
 /// `shape` that names `certificate`.
+#[cfg(feature = "signing")]
 fn assembled(shape: Shape, certificate: &[u8], sub_filter: &str) -> Vec<u8> {
     let signer = Assembled {
         shape,
@@ -1142,6 +1157,7 @@ fn assembled(shape: Shape, certificate: &[u8], sub_filter: &str) -> Vec<u8> {
     signed
 }
 
+#[cfg(feature = "signing")]
 #[test]
 fn the_assembled_signer_verifies_when_its_shape_is_an_ordinary_one() {
     let verdict = verdict_for(
@@ -1170,6 +1186,7 @@ fn the_assembled_signer_verifies_when_its_shape_is_an_ordinary_one() {
 /// `RSAPublicKey` is the same either way, and the signature below is a
 /// perfectly good one under it — so only the OID can, and the signature is
 /// `Failed`, as RFC 4056 §3 has a restriction the parameters break answered.
+#[cfg(feature = "signing")]
 #[test]
 fn a_pkcs1_v15_signature_under_a_key_restricted_to_pss_fails() {
     let restricted = restricted_to_pss(SIGNER);
@@ -1190,6 +1207,7 @@ fn a_pkcs1_v15_signature_under_a_key_restricted_to_pss_fails() {
 /// self-signed with `sha256WithRSAEncryption`, and an anchor that is the same
 /// subject and the same key, restricted to RSASSA-PSS, did not make that
 /// signature.
+#[cfg(feature = "signing")]
 #[test]
 fn a_pkcs1_v15_link_under_an_issuer_restricted_to_pss_breaks_the_path() {
     let signed = assembled(Shape::Ordinary, SIGNER, "adbe.pkcs7.detached");
@@ -1207,6 +1225,7 @@ fn a_pkcs1_v15_link_under_an_issuer_restricted_to_pss_breaks_the_path() {
 /// RFC 5652 §5.3: where there are signed attributes there is a
 /// `messageDigest`. Without one, the signature is over attributes that name
 /// no content: it verifies, and it binds nothing.
+#[cfg(feature = "signing")]
 #[test]
 fn signed_attributes_with_no_message_digest_bind_no_document() {
     let verdict = verdict_for(
@@ -1229,6 +1248,7 @@ fn signed_attributes_with_no_message_digest_bind_no_document() {
 /// The `adbe.pkcs7.sha1` form of the same gap, which was worse: the message
 /// carries the covered bytes' right SHA-1 and nothing signs it, and the
 /// verdict read `Matches`, `Verified` and anchored — trusted.
+#[cfg(feature = "signing")]
 #[test]
 fn an_encapsulated_digest_no_message_digest_names_is_not_a_match() {
     let verdict = verdict_for(
@@ -1252,6 +1272,7 @@ fn an_encapsulated_digest_no_message_digest_names_is_not_a_match() {
 /// subfilter still asks for an encapsulated digest, so question 2 stays
 /// unanswered rather than borrowing question 3's answer as a detached
 /// signature's does.
+#[cfg(feature = "signing")]
 #[test]
 fn a_detached_message_under_the_sha1_subfilter_stays_unchecked_when_it_verifies() {
     let verdict = verdict_for(
@@ -1273,6 +1294,7 @@ struct AssembledAuthority {
     message_digest: bool,
 }
 
+#[cfg(feature = "signing")]
 impl Timestamper for AssembledAuthority {
     fn digest_algorithm(&self) -> DigestAlgorithm {
         DigestAlgorithm::Sha256
@@ -1311,6 +1333,7 @@ impl Timestamper for AssembledAuthority {
     }
 }
 
+#[cfg(feature = "signing")]
 fn assembled_timestamp(message_digest: bool) -> Verdict {
     let authority = AssembledAuthority { message_digest };
     let mut request = TimestampRequest::new(
@@ -1333,6 +1356,7 @@ fn assembled_timestamp(message_digest: bool) -> Verdict {
 /// over its signed attributes, and only their `messageDigest` ties those to
 /// the `TSTInfo` — its `genTime` and its imprint. Without one, a signature
 /// that verifies has signed no time at all.
+#[cfg(feature = "signing")]
 #[test]
 fn a_token_with_no_message_digest_has_not_signed_its_tstinfo() {
     let control = assembled_timestamp(true);

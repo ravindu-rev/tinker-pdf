@@ -383,9 +383,9 @@ Each absent capability is a roadmap row, ordered by corpus hit-rate evidence
 
 The facade is PDF and the parts that a build turns on, each a Cargo feature of
 `crates/tinker-pdf`. The feature `full` turns on all of them and is a default, so a
-dependent that asks for nothing has the whole engine. `--no-default-features` has none of
-them: it reads, draws, edits, checks and writes a PDF as the whole engine does, with what
-that takes. A form's scripts, signing and what a text recogniser found are in every build.
+dependent that asks for nothing has the whole engine. `--no-default-features` is PDF
+alone: it reads, draws, edits, checks and writes a PDF as the whole engine does, with what
+that takes and nothing else.
 
 | Feature | The part | Turns on | Crates it brings |
 | --- | --- | --- | --- |
@@ -397,7 +397,10 @@ that takes. A form's scripts, signing and what a text recogniser found are in ev
 | `mail` | mails | `text` | |
 | `markdown` | Markdown | `html` | |
 | `mobi` | the readers of Palm databases and of Mobipocket books | | |
+| `ocr` | what a text recogniser found, read and laid over the pages it is of | | |
 | `ofd` | the reader of OFD packages | | |
+| `scripts` | what runs the scripts of a form | | |
+| `signing` | making signatures, timestamps and the store that they are checked by; reading and checking them is in every build | | |
 | `svg` | SVG: drawings opened as documents, placed on a page and drawn as the glyphs of a colour font | `html` | `tinker-pdf-svg` |
 | `text` | plain texts | `html` | |
 | `xps` | XPS and OpenXPS packages | | |
@@ -420,9 +423,14 @@ that takes. A form's scripts, signing and what a text recogniser found are in ev
   an arm for each part, and `BuildFeature::is_on` says whether this build has it.
 - **What a PDF asks of a part that is left out is drawn as far as it goes, and said.** A
   rich text that nothing sets shows the plain text beside it, `RichTextFault::Unset`; a
-  glyph that a font draws by an SVG document is its outline, `SvgGlyphRefusal::NotInThisBuild`.
+  glyph that a font draws by an SVG document is its outline, `SvgGlyphRefusal::NotInThisBuild`;
+  and a form's script that nothing runs is refused as by a policy that runs none,
+  `CalcError::Refused`, whose message names the feature.
 - **`tinker-pdf-zip` is in every build**: a redaction reads the files that a PDF carries,
   a ZIP among them, and has to say the same of them whatever else a build opens.
+
+`scripts` and `signing` are features of `tinker-pdf-cos`, both on by default there too, and
+the facade's of those names turn them on.
 
 The features that carry data are apart from these: `cmap-predefined`, on by default, and
 the faces and dictionaries, which are not. `--no-default-features` is without the CMaps
@@ -432,7 +440,8 @@ beside a PDF in it.
 The set is held by `cargo xtask parts`, of `cargo xtask check`: the parts are those that
 `full` turns on, the PDF build has none of the crates in the table above, and a build with
 one part has those of its row and of what that turns on, and no other. `tools/gates.py`
-runs the tests of the PDF build and compiles each part by itself with its tests.
+runs the tests of the PDF build and compiles each part by itself with its tests, those of
+`tinker-pdf-cos` too.
 
 ## Concurrency
 

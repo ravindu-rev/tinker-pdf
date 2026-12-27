@@ -25,7 +25,10 @@ pub const PARTS: &[(&str, &[&str])] = &[
     ("mail", &["tinker-pdf-css", "tinker-pdf-layout"]),
     ("markdown", &["tinker-pdf-css", "tinker-pdf-layout"]),
     ("mobi", &[]),
+    ("ocr", &[]),
     ("ofd", &[]),
+    ("scripts", &[]),
+    ("signing", &[]),
     (
         "svg",
         &["tinker-pdf-css", "tinker-pdf-layout", "tinker-pdf-svg"],

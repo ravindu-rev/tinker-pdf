@@ -12,8 +12,14 @@ description = "PDF file syntax: lexer, objects, xref (classic, stream, hybrid), 
 # Forwarded, not owned. See `tinker-pdf-font`, which is where the tables are;
 # a feature has to be re-declared at every link of the chain or
 # `--no-default-features` at the workspace root turns nothing off further down.
-default = ["cmap-predefined"]
+default = ["cmap-predefined", "scripts", "signing"]
 cmap-predefined = ["tinker-pdf-font/cmap-predefined"]
+# What runs a form's scripts: the interpreter of `script`, for `calc`. Without it a form that
+# asks for one to be run is answered as by a policy that runs none.
+scripts = []
+# What makes a signature: `DocumentEditor::save_signed`, `save_timestamped` and
+# `add_validation_data`, and what they are asked with. What reads one stays.
+signing = []
 
 [dependencies]
 tinker-pdf-filters = { workspace = true }

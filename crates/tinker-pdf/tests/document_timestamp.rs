@@ -23,13 +23,26 @@
 //! digest — and if a change to the writer ever moves it, the first test here
 //! says so in as many words, with the command that makes a new token.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 use std::cell::RefCell;
 use std::ops::Range;
 
 use tinker_pdf::{
     AuthorityCertificate, Chain, CmsState, Coverage, DigestAlgorithm, Document, DocumentDigest,
-    SignError, SignRefused, SignatureAppearance, SignatureCheck, SigningTarget, Stamped, SubFilter,
-    TimestampRequest, Timestamper, TrustAnchors, Verdict, WriteMode, WriteOptions,
+    SignatureCheck, Stamped, SubFilter, TrustAnchors, Verdict, WriteMode, WriteOptions,
+};
+#[cfg(feature = "signing")]
+use tinker_pdf::{
+    SignError, SignRefused, SignatureAppearance, SigningTarget, TimestampRequest, Timestamper,
 };
 use tinker_pdf_pki::TimeStampToken;
 
@@ -193,6 +206,7 @@ struct Committed {
     asked: RefCell<Option<Vec<u8>>>,
 }
 
+#[cfg(feature = "signing")]
 impl Timestamper for Committed {
     fn digest_algorithm(&self) -> DigestAlgorithm {
         DigestAlgorithm::Sha256
@@ -214,6 +228,7 @@ fn incremental() -> WriteOptions {
 /// `BASE` with a document timestamp added, held to the validate-on-save helper
 /// as an update of `BASE` over the bytes a reader gets, and the digest the
 /// engine handed its timestamper.
+#[cfg(feature = "signing")]
 #[track_caller]
 fn engine_timestamped() -> (Vec<u8>, Vec<u8>) {
     let document = Document::open(BASE.to_vec()).expect("the base opens");
@@ -242,6 +257,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+#[cfg(feature = "signing")]
 #[test]
 fn the_digest_the_engine_hands_its_timestamper_is_the_one_the_committed_token_stamps() {
     let (_, asked) = engine_timestamped();
@@ -256,6 +272,7 @@ fn the_digest_the_engine_hands_its_timestamper_is_the_one_the_committed_token_st
     );
 }
 
+#[cfg(feature = "signing")]
 #[test]
 fn a_document_timestamp_this_engine_wrote_validates_against_a_real_token() {
     let (out, _) = engine_timestamped();
@@ -333,6 +350,7 @@ fn a_document_timestamp_this_engine_wrote_validates_against_a_real_token() {
     );
 }
 
+#[cfg(feature = "signing")]
 #[test]
 fn a_document_timestamp_is_never_drawn() {
     let document = Document::open(BASE.to_vec()).expect("opens");
@@ -362,6 +380,7 @@ fn a_document_timestamp_is_never_drawn() {
     );
 }
 
+#[cfg(feature = "signing")]
 #[test]
 fn a_rewrite_cannot_carry_a_timestamp_and_a_refusal_is_carried_verbatim() {
     let document = Document::open(BASE.to_vec()).expect("opens");
@@ -380,6 +399,7 @@ fn a_rewrite_cannot_carry_a_timestamp_and_a_refusal_is_carried_verbatim() {
     );
 
     struct Unreachable;
+    #[cfg(feature = "signing")]
     impl Timestamper for Unreachable {
         fn digest_algorithm(&self) -> DigestAlgorithm {
             DigestAlgorithm::Sha256

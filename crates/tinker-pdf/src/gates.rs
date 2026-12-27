@@ -75,6 +75,15 @@ pub enum BuildFeature {
     /// `svg`: SVG, opened, placed on a page ([`Artwork`](crate::Artwork)) and drawn as the glyphs
     /// of a colour font.
     Svg,
+    /// `ocr`: what a text recogniser found, read and laid over the pages it is of, `ocr`.
+    Ocr,
+    /// `scripts`: what runs the scripts of a form. Without it one that is to be run is refused as
+    /// by a policy that runs none ([`CalcError::Refused`](crate::CalcError::Refused)).
+    Scripts,
+    /// `signing`: making a signature, a timestamp and the store that they are checked by
+    /// ([`DocumentEditor::save_signed`](crate::DocumentEditor::save_signed)). Reading and checking
+    /// them is in every build.
+    Signing,
 }
 
 impl BuildFeature {
@@ -92,6 +101,9 @@ impl BuildFeature {
         BuildFeature::Text,
         BuildFeature::Html,
         BuildFeature::Svg,
+        BuildFeature::Ocr,
+        BuildFeature::Scripts,
+        BuildFeature::Signing,
     ];
 
     /// The name that Cargo has for it, as `epub`.
@@ -110,6 +122,9 @@ impl BuildFeature {
             BuildFeature::Text => "text",
             BuildFeature::Html => "html",
             BuildFeature::Svg => "svg",
+            BuildFeature::Ocr => "ocr",
+            BuildFeature::Scripts => "scripts",
+            BuildFeature::Signing => "signing",
         }
     }
 
@@ -129,6 +144,9 @@ impl BuildFeature {
             BuildFeature::Text => cfg!(feature = "text"),
             BuildFeature::Html => cfg!(feature = "html"),
             BuildFeature::Svg => cfg!(feature = "svg"),
+            BuildFeature::Ocr => cfg!(feature = "ocr"),
+            BuildFeature::Scripts => cfg!(feature = "scripts"),
+            BuildFeature::Signing => cfg!(feature = "signing"),
         }
     }
 
@@ -147,6 +165,9 @@ impl BuildFeature {
             BuildFeature::Text => "plain texts",
             BuildFeature::Html => "HTML",
             BuildFeature::Svg => "SVG drawings",
+            BuildFeature::Ocr => "recognised text",
+            BuildFeature::Scripts => "scripts",
+            BuildFeature::Signing => "signatures to make",
         }
     }
 

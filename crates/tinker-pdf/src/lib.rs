@@ -149,6 +149,7 @@ pub mod mobi;
 mod nested;
 mod netpbm;
 mod observe;
+#[cfg(feature = "ocr")]
 pub mod ocr;
 #[cfg(feature = "ofd")]
 pub mod ofd;
@@ -760,6 +761,10 @@ pub use tinker_pdf_cos::FullOpen;
 /// names by.
 #[doc(hidden)]
 pub use tinker_pdf_cos::NameTable;
+/// The functions that the scripts of a document may call, with the feature
+/// `scripts`: what [`tinker_pdf_cos::script::run_in`] is handed.
+#[cfg(feature = "scripts")]
+pub use tinker_pdf_cos::ScriptScope;
 /// The tally a counted door adds to, which several may share:
 /// [`CosDocument::open_counted`] and its like. [`Work::stats`] reads it.
 pub use tinker_pdf_cos::Work;
@@ -853,15 +858,8 @@ pub use tinker_pdf_cos::{
 /// comes with them because every widget a field places is one; it is the
 /// object model's own rectangle rather than a second spelling of four
 /// numbers.
-///
-/// [`SignatureAppearance`], with the [`SignatureImage`], [`SignaturePlace`] and
-/// [`SignatureLine`] it is made of, is the payload of
-/// [`SigningTarget::NewVisibleField`], the signature that draws a seal, and
-/// is here for the same reason: a variant whose payload cannot be named is a
-/// variant nobody outside this workspace can build.
 pub use tinker_pdf_cos::{
     AddFieldError, AddFieldRejection, ChoiceOption, NewField, NewFieldKind, RadioButton, Rect,
-    SignatureAppearance, SignatureImage, SignatureLine, SignaturePlace,
 };
 /// The articles of a document (12.4.3): what [`Document::article_threads`] reads
 /// and [`DocumentEditor::set_article_threads`] takes, and why it may refuse them.
@@ -907,8 +905,8 @@ pub use tinker_pdf_cos::{
 /// them on this facade the method is callable by nobody outside this
 /// workspace (ruling 11). The same argument brings [`Keystroke`], which is
 /// what [`DocumentEditor::keystroke`] takes, and [`EventVerdict`],
-/// [`DisplayString`], [`ScriptScope`] and [`ScriptBudget`], which are what
-/// the methods hand back or what a host builds to ask a question with.
+/// [`DisplayString`] and [`ScriptBudget`], which are what the methods hand
+/// back or what a host builds to ask a question with.
 ///
 /// [`DisplayString`] is worth one more sentence, because its whole job is to
 /// be a type: it is what a format action produces, it has no `Deref` and no
@@ -916,7 +914,7 @@ pub use tinker_pdf_cos::{
 /// 12.7.3.3 stopped being a convention and became a guarantee.
 pub use tinker_pdf_cos::{
     CalcError, DisplayString, EventVerdict, Keystroke, Recalculation, ScriptBudget, ScriptError,
-    ScriptPolicy, ScriptScope, Trigger,
+    ScriptPolicy, Trigger,
 };
 /// Graphics on write and on existing pages: the tint spaces and the
 /// calculator a `/DeviceN` tint transform is written as, layers, and stamps.
@@ -944,17 +942,10 @@ pub use tinker_pdf_cos::{
     LayerMembership, LayerPolicy, LayerUsage, NewLayerConfiguration, PageElement, PageForm,
     PrintElement, StampPlacement,
 };
-/// Signing on an incremental save (12.8.1), behind
-/// [`DocumentEditor::save_signed`].
-///
-/// The key never crosses this boundary: a [`Signer`] receives a digest and
-/// returns finished CMS bytes. [`DigestAlgorithm`] is shared with the reading
-/// side on purpose — one definition of what a `/ByteRange` covers, so what is
+/// What a signature says that reading and making one share (12.8.1), one
+/// definition of each: what a `/ByteRange` covers is digested one way, so what is
 /// signed and what is checked cannot drift apart.
-pub use tinker_pdf_cos::{
-    Certification, DigestAlgorithm, FieldLock, SignError, SignRefused, Signer, SigningRequest,
-    SigningTarget, TimestampRequest, Timestamper, ValidationData,
-};
+pub use tinker_pdf_cos::{Certification, DigestAlgorithm, FieldLock};
 /// The bytes-already-encoded image road: everything [`ImageData::Compressed`]
 /// is built out of.
 ///
@@ -1138,6 +1129,22 @@ pub use tinker_pdf_cos::{PageTemplate, SpawnError, SpawnedPage};
 /// [`Page::transition`] reads and [`DocumentEditor::set_page_transition`] takes.
 pub use tinker_pdf_cos::{
     PageTransition, TransitionDirection, TransitionLines, TransitionMotion, TransitionStyle,
+};
+/// Signing on an incremental save (12.8.1), behind
+/// [`DocumentEditor::save_signed`], with the feature `signing`.
+///
+/// The key never crosses this boundary: a [`Signer`] receives a digest and
+/// returns finished CMS bytes.
+///
+/// [`SignatureAppearance`], with the [`SignatureImage`], [`SignaturePlace`] and
+/// [`SignatureLine`] it is made of, is the payload of
+/// [`SigningTarget::NewVisibleField`], the signature that draws a seal: a
+/// variant whose payload cannot be named is a variant nobody outside this
+/// workspace can build.
+#[cfg(feature = "signing")]
+pub use tinker_pdf_cos::{
+    SignError, SignRefused, SignatureAppearance, SignatureImage, SignatureLine, SignaturePlace,
+    Signer, SigningRequest, SigningTarget, TimestampRequest, Timestamper, ValidationData,
 };
 /// What [`DocumentEditor::add_to_unicode`] did, and why it did nothing.
 pub use tinker_pdf_cos::{ToUnicodeAdded, ToUnicodeError};

@@ -126,6 +126,7 @@ mod printer;
 mod redact;
 mod redrawn;
 mod rich;
+#[cfg(feature = "signing")]
 mod seal;
 mod shapes;
 mod stamp;
@@ -149,6 +150,7 @@ pub(crate) use rich::{default_style, RichText};
 pub use rich::{
     rich_text_of, RichTextAsked, RichTextFault, RichTextLine, RichTextLines, RichTextSet, RichTexts,
 };
+#[cfg(feature = "signing")]
 pub(crate) use seal::{blank, layers, signature, Picture, Seal};
 pub use turned::{turned, Turned};
 pub use typeface::nearest_standard;

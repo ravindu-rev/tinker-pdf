@@ -6,6 +6,16 @@
 //! interpreter: one of a field by the calls that run a field's, and any other over a host that
 //! keeps what it writes, since what sets it off is a viewer's.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod look_support;
 mod render_support;
 mod written_support;
@@ -25,6 +35,7 @@ use tinker_pdf::{
     Keystroke, ObjRef, Object, PageTransition, Script, ScriptPolicy, StreamData,
     TransitionDirection, TransitionStyle, WriteMode, WriteOptions,
 };
+#[cfg(feature = "scripts")]
 use tinker_pdf_cos::script::{run_event, Budget, Event, Host, ScriptScope};
 use written_support::rewritten;
 
@@ -130,6 +141,7 @@ fn of_field(name: &str, event: FieldEvent) -> ActionPlace {
 /// The fields of a document by their names, and what a script writes to them.
 struct Fields(BTreeMap<String, String>);
 
+#[cfg(feature = "scripts")]
 impl Host for Fields {
     fn field(&self, name: &str) -> Option<String> {
         self.0.get(name).cloned()
@@ -146,6 +158,7 @@ impl Host for Fields {
 
 /// Runs `source` over the fields of `document`, with the functions of the document's own
 /// scripts, and returns what `note` then is.
+#[cfg(feature = "scripts")]
 #[track_caller]
 fn note_after(document: &Document, source: &str) -> String {
     let fields = document.form_fields().into_iter();
@@ -166,6 +179,7 @@ fn note_after(document: &Document, source: &str) -> String {
 /// A script in each place that one can be in, re-read there after both saves and run: those of
 /// the document, one of which the others call, the catalog's, a page's, a field's and an
 /// annotation's.
+#[cfg(feature = "scripts")]
 #[test]
 fn authored_scripts_re_read_and_run() {
     let page = |page: u32, event: PageEvent| ActionPlace::Page { page, event };

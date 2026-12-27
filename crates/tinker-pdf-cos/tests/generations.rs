@@ -6,9 +6,12 @@ mod written_support;
 use std::sync::Arc;
 
 use tinker_pdf_cos::{
-    metadata, pages, Certification, CosDocument, Dict, DigestAlgorithm, DocumentEditor,
-    LadderLevel, Name, ObjRef, Object, ObjectSyntax, PdfString, SignRefused, Signer,
-    SigningRequest, SigningTarget, WriteMode, WriteOptions, XrefEntry,
+    metadata, pages, CosDocument, Dict, DocumentEditor, LadderLevel, Name, ObjRef, Object,
+    ObjectSyntax, PdfString, WriteMode, WriteOptions, XrefEntry,
+};
+#[cfg(feature = "signing")]
+use tinker_pdf_cos::{
+    Certification, DigestAlgorithm, SignRefused, Signer, SigningRequest, SigningTarget,
 };
 use tinker_pdf_crypto::md5::md5;
 use tinker_pdf_crypto::rc4::rc4;
@@ -309,8 +312,10 @@ fn an_update_seals_an_object_for_its_generation() {
     assert_eq!(metadata(&doc).title.as_deref(), Some("Of the sea"));
 }
 
+#[cfg(feature = "signing")]
 struct Mark;
 
+#[cfg(feature = "signing")]
 impl Signer for Mark {
     fn digest_algorithm(&self) -> DigestAlgorithm {
         DigestAlgorithm::Sha256
@@ -322,6 +327,7 @@ impl Signer for Mark {
 }
 
 /// The catalog that a signature is over (Table 254) is named at its generation too.
+#[cfg(feature = "signing")]
 #[test]
 fn a_signature_names_the_catalog_at_its_generation() {
     let input = document(false);

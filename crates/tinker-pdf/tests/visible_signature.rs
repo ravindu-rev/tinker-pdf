@@ -41,6 +41,8 @@
 //! byte of the seal and the digest differs — so a writer that one day moved
 //! the appearance out of the signed update would fail it.
 
+#![cfg(feature = "signing")]
+
 use std::sync::Arc;
 
 use tinker_pdf::{

@@ -11,6 +11,16 @@
 //! that was refused behind the call's back and asks `Signature::modifications`, which reads the
 //! cross-reference tables and has not heard of the call.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod look_support;
 mod render_support;
 mod signer_support;
@@ -21,9 +31,11 @@ use signer_support::{anchors, holds, RsaSigner};
 use tinker_pdf::signature::{clear, clear_certification, ClearSignatureError};
 use tinker_pdf::{
     Anchor, Certification, Coverage, Date, Document, DocumentBuilder, DocumentEditor, FieldKind,
-    FieldLock, FieldValue, NewField, NewFieldKind, ObjRef, Rect, Signature, SignatureAppearance,
-    SigningRequest, SigningTarget, Touched, WriteMode, WriteOptions,
+    FieldLock, FieldValue, NewField, NewFieldKind, ObjRef, Rect, Signature, Touched, WriteMode,
+    WriteOptions,
 };
+#[cfg(feature = "signing")]
+use tinker_pdf::{SignatureAppearance, SigningRequest, SigningTarget};
 use written_support::{authored, rewritten, Handed, Key, Locked};
 
 const SEAL: Rect = Rect {
@@ -80,6 +92,7 @@ fn form() -> Vec<u8> {
 }
 
 /// `bytes` signed at `target` as `ask` has it, by an update of them.
+#[cfg(feature = "signing")]
 #[track_caller]
 fn signed_at(
     bytes: &[u8],
@@ -98,6 +111,7 @@ fn signed_at(
 }
 
 /// The field called `field` of `bytes` signed.
+#[cfg(feature = "signing")]
 #[track_caller]
 fn signed(bytes: &[u8], field: &str) -> Vec<u8> {
     signed_at(bytes, SigningTarget::Field(field.to_owned()), |_| {})
@@ -120,6 +134,7 @@ fn opened(bytes: &[u8]) -> Document {
     Document::open(bytes.to_vec()).expect("it opens")
 }
 
+#[cfg(feature = "signing")]
 #[track_caller]
 fn signature_of(document: &Document, field: &str) -> Signature {
     let signatures = document.signatures().into_iter();
@@ -130,6 +145,7 @@ fn signature_of(document: &Document, field: &str) -> Signature {
 }
 
 /// Holds the signature of `field` in `document` to verify, over what it covers.
+#[cfg(feature = "signing")]
 #[track_caller]
 fn verifies(document: &Document, field: &str) {
     let signatures = document.signatures().into_iter();
@@ -178,6 +194,7 @@ fn said_of_signatures(document: &Document) -> (Option<i64>, bool) {
 
 /// The field is unsigned in the revision that is saved, down to what it draws and to what the
 /// document says of having signatures, and the revision that was signed still verifies whole.
+#[cfg(feature = "signing")]
 #[test]
 fn a_cleared_field_is_unsigned_and_the_revision_before_still_verifies() {
     let base = form();
@@ -237,6 +254,7 @@ fn a_cleared_field_is_unsigned_and_the_revision_before_still_verifies() {
 
 /// A signature that another was made over is cleared as any is. The other keeps what it proves,
 /// over its own revision, and says that the field was changed after it.
+#[cfg(feature = "signing")]
 #[test]
 fn a_signature_that_was_signed_over_is_cleared_and_told_of() {
     let both = signed(&signed(&form(), "Approval"), "Second");
@@ -280,6 +298,7 @@ fn a_signature_that_was_signed_over_is_cleared_and_told_of() {
 /// What a certification and a lock permit, asked of the call and of the report over what is
 /// saved: at each level and at none, with each shape of a lock and with none, the one refuses
 /// what the other says is not permitted and nothing else.
+#[cfg(feature = "signing")]
 #[test]
 fn the_refusals_are_what_the_report_would_be() {
     let base = form();
@@ -359,6 +378,7 @@ fn the_refusals_are_what_the_report_would_be() {
 
 /// What a signature says for itself is not against its going but for the document's
 /// certification, which only the call for that takes away, at any level.
+#[cfg(feature = "signing")]
 #[test]
 fn a_certification_goes_by_its_own_call_alone() {
     let base = form();
@@ -419,6 +439,7 @@ fn a_certification_goes_by_its_own_call_alone() {
 
 /// A reset of the form takes out signatures as well (12.7.5.3), and a certification with the
 /// one that it is.
+#[cfg(feature = "signing")]
 #[test]
 fn a_reset_takes_a_certification_with_its_signature() {
     let author = SigningTarget::Field("Author".to_owned());
@@ -432,6 +453,7 @@ fn a_reset_takes_a_certification_with_its_signature() {
     assert_eq!(said_of_signatures(&reset), (Some(1), false));
 }
 
+#[cfg(feature = "signing")]
 #[test]
 fn what_has_no_signature_to_clear_is_refused_by_name() {
     let document = opened(&signed(&form(), "Approval"));
@@ -587,6 +609,7 @@ fn only_what_is_of_the_signature_leaves_the_permissions() {
 
 /// An encrypted document's is cleared as another's is, and the revision that was signed is
 /// opened by the same password and verifies.
+#[cfg(feature = "signing")]
 #[test]
 fn a_signature_of_an_encrypted_document_is_cleared() {
     let path = concat!(

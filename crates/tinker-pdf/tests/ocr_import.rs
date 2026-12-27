@@ -15,6 +15,8 @@
 //! box comes back as the file's through the frame, and the page draws what it
 //! drew before.
 
+#![cfg(feature = "ocr")]
+
 use std::path::PathBuf;
 
 mod written_support;

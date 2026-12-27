@@ -6,6 +6,16 @@
 //! these signatures is what it says of any. The rights are written out from Table 255 by hand,
 //! with what each is a right to, and not taken from the engine's own table of them.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod look_support;
 mod render_support;
 mod signer_support;
@@ -16,8 +26,10 @@ use signer_support::{anchors, covered_in_place, holds, signed_in_place, RsaSigne
 use tinker_pdf::signature::{UsageRight, UsageRights};
 use tinker_pdf::{
     annotate, Annotation, Coverage, Document, DocumentDigest, DocumentEditor, NewField,
-    NewFieldKind, ObjRef, Object, Rect, SigningRequest, SigningTarget, WriteMode, WriteOptions,
+    NewFieldKind, ObjRef, Object, Rect, WriteMode, WriteOptions,
 };
+#[cfg(feature = "signing")]
+use tinker_pdf::{SigningRequest, SigningTarget};
 use written_support::rewritten;
 
 /// The rights of Table 255: the entry each is named in, its name there, and whether it is one of
@@ -456,6 +468,7 @@ fn a_later_change_is_held_to_the_rights() {
 
 /// Signing a field that is there is a right of its own, a new field to sign in takes the right to
 /// add one too, and what grants says the same of a clear.
+#[cfg(feature = "signing")]
 #[test]
 fn a_signature_takes_the_right_to_sign() {
     let sign = |bytes: &[u8], target: SigningTarget| {

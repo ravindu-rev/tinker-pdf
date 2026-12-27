@@ -6,7 +6,8 @@ model ([word boxes](../design/word-boxes.md)) by
 `tinker_pdf::ocr::import`, and written over a PDF page as an invisible text
 layer by `tinker_pdf::ocr::add_text_layer`. The design, the pipeline the tier
 builds around this seam and what adjudicates it are
-[design/ocr.md](../design/ocr.md).
+[design/ocr.md](../design/ocr.md). The module is behind the feature `ocr`, on by default
+([architecture](../architecture.md), *What a build leaves out*).
 
 The recogniser that wrote a file supplies bytes and decides nothing (ruling 13).
 The import reads what the file states: it corrects no word, moves no box and

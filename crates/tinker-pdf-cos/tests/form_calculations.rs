@@ -38,6 +38,8 @@
 //! that fires nothing is worth writing down precisely because the next reader
 //! would otherwise assume it fires something.
 
+#![cfg(feature = "scripts")]
+
 mod written_support;
 
 use std::sync::Arc;

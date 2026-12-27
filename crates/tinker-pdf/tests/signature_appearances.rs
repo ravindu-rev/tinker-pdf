@@ -10,6 +10,8 @@
 //! The text is set in the test's own face, which every build asks before any face it bundles, so
 //! one golden is every build's.
 
+#![cfg(feature = "signing")]
+
 mod golden_support;
 mod render_support;
 mod written_support;

@@ -7,12 +7,16 @@
 
 mod written_support;
 
+#[cfg(feature = "signing")]
 use std::cell::RefCell;
 use std::sync::Arc;
 
+#[cfg(feature = "signing")]
 use tinker_pdf_cos::{
-    digest_spans, fields, metadata, CosDocument, DigestAlgorithm, DocumentBuilder, DocumentEditor,
-    Name, Object, SignRefused, Signer, SigningRequest, SigningTarget, WriteMode, WriteOptions,
+    digest_spans, fields, DigestAlgorithm, SignRefused, Signer, SigningRequest, SigningTarget,
+};
+use tinker_pdf_cos::{
+    metadata, CosDocument, DocumentBuilder, DocumentEditor, Name, Object, WriteMode, WriteOptions,
 };
 
 /// A one-page document with no `/Info` at all.
@@ -178,8 +182,10 @@ fn the_writers_own_keys_cannot_be_set() {
 }
 
 /// Records the digest it was handed.
+#[cfg(feature = "signing")]
 struct Recorder(RefCell<Vec<u8>>);
 
+#[cfg(feature = "signing")]
 impl Signer for Recorder {
     fn digest_algorithm(&self) -> DigestAlgorithm {
         DigestAlgorithm::Sha256
@@ -194,6 +200,7 @@ impl Signer for Recorder {
 /// A signed save carries the new `/Info`, and the signature still covers the
 /// whole file: the reader recomputes, from the finished file's own
 /// `/ByteRange`, the digest the signer was handed.
+#[cfg(feature = "signing")]
 #[test]
 fn a_signed_save_carries_the_trailer_and_still_verifies() {
     let mut editor = DocumentEditor::new(bare());

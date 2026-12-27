@@ -7,15 +7,27 @@
 //! the layout has them. The fields name Helvetica, which nothing embeds, so the pages are
 //! drawn with `render_support`'s synthetic face standing in for it.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 use std::sync::Arc;
 
 use tinker_pdf::{
     field_flags, form_data, AddFieldError, Bitmap, ButtonFace, CaptionPlace, ChoiceOption, Dict,
     DigestAlgorithm, Document, DocumentBuilder, DocumentEditor, Field, FieldBorder,
     FieldBorderStyle, FieldKind, FieldLook, FieldValue, FillError, FormXObject, ImageData,
-    NewField, NewFieldKind, ObjRef, RadioButton, Rect, RenderOptions, SignRefused, Signer,
-    SigningRequest, SigningTarget, SimpleFontProvider, WriteMode, WriteOptions,
+    NewField, NewFieldKind, ObjRef, RadioButton, Rect, RenderOptions, SimpleFontProvider,
+    WriteMode, WriteOptions,
 };
+#[cfg(feature = "signing")]
+use tinker_pdf::{SignRefused, Signer, SigningRequest, SigningTarget};
 
 mod render_support;
 use render_support::{curvy_font, pixel};
@@ -592,6 +604,7 @@ fn list_boxes_create_fill_and_draw() {
 /// Signs whatever it is given with the digest of it, which is no signature.
 struct Seal;
 
+#[cfg(feature = "signing")]
 impl Signer for Seal {
     fn digest_algorithm(&self) -> DigestAlgorithm {
         DigestAlgorithm::Sha256
@@ -615,6 +628,7 @@ fn rich(lines: &str) -> String {
 /// to each of its cells, a password that is drawn as asterisks, the name of a file, or rich
 /// text that is said beside its value — and a signature field is made without a signature and
 /// signed where it is (12.7.4.5).
+#[cfg(feature = "signing")]
 #[test]
 fn special_text_fields_create_fill_and_draw() {
     use field_flags::{COMB, FILE_SELECT, MULTILINE, PASSWORD, RICH_TEXT};

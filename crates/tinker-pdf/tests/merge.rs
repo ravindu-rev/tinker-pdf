@@ -1352,6 +1352,7 @@ fn text_field(name: &str, line: u32, entries: &str) -> String {
 }
 
 /// What has a field be the sum of the fields `of`.
+#[cfg(feature = "scripts")]
 fn sums(of: &str) -> String {
     let script = format!("AFSimple_Calculate\\(\"SUM\", \"{of}\"\\);");
     format!("/AA << /C << /S /JavaScript /JS ({script}) >> >>")
@@ -1385,6 +1386,7 @@ fn told(merged: &Merged) -> (Vec<String>, Vec<String>) {
 /// here, the fields that are worked out from others in the order each form has
 /// them, and what a filled field draws is what it draws in its own document, in
 /// the font its own form has under the name the other has for another.
+#[cfg(feature = "scripts")]
 #[test]
 fn two_forms_merge_and_fill() {
     // The fields are listed in another order than they are worked out in, and the
