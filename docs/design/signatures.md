@@ -335,19 +335,33 @@ turns its digest to `Differs` and leaves its signature `Verified`. Anything unpa
 unsupported becomes a typed verdict variant with provenance (rulings 2, 10), never an `Err`,
 never a panic (ruling 1) — a signed file must still open, render, and extract.
 
-**MDP over revisions** — `crates/tinker-pdf/src/mdp.rs`, `Signature::modifications`. The prefix
-is reparsed as its own `CosDocument`, but what is diffed is **not** object values: it is
-**cross-reference entries**. Comparing values has two faults that only show up on real
-documents. An encrypted document's strings and streams come back decrypted from the
-authenticated original and encrypted from a freshly opened prefix, so every object would compare
-unequal and the analysis would report a wholly rewritten document whenever it is merely
-encrypted. And it would mean parsing every object of both documents to answer a question about
-which bytes were written. 7.5.6 says an update writes a new entry for exactly the objects it
-changed, so a differing entry *is* a changed object — no key needed, and one parse of each
-object that actually moved. `/DocMDP` `/P` (12.8.2.2): level 1 permits nothing; 2 permits form
-fill and signing; 3 adds annotations. `/FieldMDP` (12.8.2.4) narrows to the named fields under
-its `/Action`, and overrides the level: a locked field may not change however permissive `/P`
-is. The output is a list with each entry classified and marked `permitted`.
+**MDP over revisions** — `crates/tinker-pdf/src/mdp.rs`, `Signature::modifications`. The signed
+revision is a `CosDocument` of its own (`CosDocument::at_revision`), but what is diffed is
+**not** object values, which would mean parsing every object of both documents to answer a
+question about which bytes were written: it is **cross-reference entries**. 7.5.6 says an update
+writes a new entry for exactly the objects it changed, so a differing entry *is* a changed
+object, and one parse of each object that moved says what it is. Two things change with no entry
+of their own to say so, and are looked for: an object in an object stream that was itself
+written again (7.5.7), and the catalog, where a trailer names another (7.5.5). The streams a
+save adds to store objects and their places in are no change. `/DocMDP` `/P` (12.8.2.2): level 1
+permits nothing; 2, which is Table 254's default, permits form fill and signing; 3 adds
+annotations. `/FieldMDP` (12.8.2.4) narrows to the named fields under its `/Action`, and
+overrides the level: a locked field may not change however permissive `/P` is. The output is a
+list with each entry classified and marked `permitted`.
+
+**An object is what both revisions say it is.** A later revision can have any object of the
+document be a field's look, or a page's list of annotations, and then write it again; believed
+about what it changed, it would excuse any change so. So an object that was there when the
+signature was made is classified by the signed revision and by the whole file, and is `Other`,
+which no level permits, where the two do not agree. One that was not there is what the whole
+file has it be, and where it is what a later revision's look is made of, its images, its fonts
+and its other forms, it is of the field or the annotation whose look that is. What this cannot
+see is a document made for it
+before it was signed: one whose signed revision has a page draw a field's look as well, or name
+an object that it does not have. A later revision that writes that object is reported as a
+change of the field. The level and the lock are those the signature was made with, read from
+the signed revision too: a signature's own dictionary is an object that a later one can write
+again, and that it does is reported as not permitted whatever the level.
 
 **What object granularity forces.**
 
@@ -367,10 +381,10 @@ improvement.
 The key-by-key comparison is by name *bytes*, because `Object::Name` holds an interned symbol
 valid only against the table that issued it, so `/Type /Page` in one document and `/Type /Page`
 in another are unequal by `PartialEq` whenever the two tables interned in different orders —
-a trap for anything that compares two documents. One property falls out of it and is kept
-deliberately: a stream is answered "not the same" without being read, and in an encrypted
-document unchanged strings compare unequal too — so encryption makes this analysis stricter and
-never looser.
+a trap for anything that compares two documents. A stream is answered "not the same" without
+being read. The signed revision is unlocked as far as the document is, so what an encrypted
+document's strings say is what is compared; in one that nobody has unlocked, a string that was
+written again was sealed again, and compares unequal.
 
 **Signing** — `DocumentEditor::save_signed` (`crates/tinker-pdf-cos/src/edit/signing.rs`), its
 types in `crates/tinker-pdf-cos/src/sign.rs`. The `Signer` trait is two calls,

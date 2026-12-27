@@ -673,17 +673,26 @@ struct Candidate {
 /// signature — it is a place for one — and is left to
 /// [`Document::form_fields`], which already lists it.
 pub(crate) fn signatures(document: &Document) -> Vec<Signature> {
-    signatures_within(document, MOST_SAID)
+    signatures_in(document.cos(), MOST_SAID)
+}
+
+/// The signature `of` as `signed`, an earlier revision of its document, has it:
+/// none, where its dictionary came later.
+pub(crate) fn as_signed(signed: &CosDocument, of: &Signature) -> Option<Signature> {
+    let is_it = |signature: &Signature| match of.value_ref {
+        Some(at) => signature.value_ref == Some(at),
+        None => signature.anchor == of.anchor && signature.field_ref == of.field_ref,
+    };
+    signatures_in(signed, MOST_SAID).into_iter().find(is_it)
 }
 
 /// [`signatures`], of what they say no more than `most` bytes.
-fn signatures_within(document: &Document, most: usize) -> Vec<Signature> {
-    let cos = document.cos();
+fn signatures_in(cos: &CosDocument, most: usize) -> Vec<Signature> {
     let keys = Keys::new(cos);
     let mut seen: BTreeSet<(u32, u16)> = BTreeSet::new();
     let mut candidates = Vec::new();
 
-    collect_fields(document, cos, &keys, &mut seen, &mut candidates);
+    collect_fields(cos, &keys, &mut seen, &mut candidates);
     collect_permissions(cos, &keys, &mut seen, &mut candidates);
 
     let mut revisions = HashMap::new();
@@ -763,13 +772,12 @@ fn remember(seen: &mut BTreeSet<(u32, u16)>, reference: Option<ObjRef>) -> bool 
 }
 
 fn collect_fields(
-    document: &Document,
     cos: &CosDocument,
     keys: &Keys,
     seen: &mut BTreeSet<(u32, u16)>,
     into: &mut Vec<Candidate>,
 ) {
-    for field in document.form_fields() {
+    for field in tinker_pdf_cos::fields(cos) {
         if field.kind != FieldKind::Signature {
             continue;
         }
@@ -1456,7 +1464,7 @@ mod tests {
             (one, 1),
             (one - 1, 0),
         ] {
-            let signatures = signatures_within(&document, most);
+            let signatures = signatures_in(document.cos(), most);
             assert_eq!(signatures.len(), 3, "each is told of");
             for (at, signature) in signatures.iter().enumerate() {
                 let certified = Certification::FormFillAndSigning;

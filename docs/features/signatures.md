@@ -177,13 +177,19 @@ are `NotChecked(NoMessageDigest)` here too: the message then carries the right
 digest and nothing signs it.
 
 **Modification detection.** `Signature::modifications()` lists every object a
-revision after the signed bytes wrote, classifies it, and marks it against the
-signature's `/DocMDP` level (12.8.2.2) and `/FieldMDP` field lock (12.8.2.4).
-A certification that states no level is of Table 254's default, 2.
-It compares **cross-reference entries** rather than object values: 7.5.6 says
-an update writes a new entry for exactly the objects it changed, so a
-differing entry is a changed object — and it needs no decryption key, where a
-value diff would report every object of an encrypted document as changed.
+revision after the signed bytes added, wrote again or took away, classifies it,
+and marks it against the signature's `/DocMDP` level (12.8.2.2) and
+`/FieldMDP` field lock (12.8.2.4), as it was made with them. A certification that
+states no level is of Table 254's default, 2. It compares **cross-reference entries** rather than
+object values: 7.5.6 says an update writes a new entry for exactly the objects
+it changed, so a differing entry is a changed object. The streams a save stores
+objects in are not listed, and what lies in one that was written again is; a
+trailer that names another catalog has changed the catalog. What an object is
+is asked of the signed revision as well as of the whole file, and where they do
+not agree it is `Other`, which no level permits, so a later revision cannot
+excuse a change by having a field draw what it changed. What a field or an
+annotation is drawn as is of it, with the images and the fonts that a later
+revision added for that.
 
 **Writing.** `DocumentEditor::save_signed` reserves the `/Contents` gap,
 finishes the file, patches `/ByteRange` to describe what it finished, digests

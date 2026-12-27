@@ -8,19 +8,39 @@
 //! # Why cross-reference entries rather than objects
 //!
 //! The obvious method is to reparse the signed prefix as its own document and
-//! compare object values. It has two faults and they are both fatal. An
-//! encrypted document's strings and streams come back *decrypted* from the
-//! authenticated original and *encrypted* from a freshly opened prefix, so
-//! every object would compare unequal — the analysis would report a document
-//! wholly rewritten whenever it was merely encrypted. And comparing values
-//! means parsing every object of both documents, twice, to answer a question
-//! about which bytes were written.
+//! compare object values, which means parsing every object of both documents
+//! to answer a question about which bytes were written.
 //!
 //! Comparing **cross-reference entries** answers the real question directly.
 //! 7.5.6 says an incremental update writes a new entry for exactly the objects
 //! it changed, so an entry that differs between the prefix's table and the
-//! whole file's table *is* an object a later revision wrote. It needs no
-//! decryption, no key, and one parse of each object that actually changed.
+//! whole file's table *is* an object a later revision wrote, and one parse of
+//! each object that actually changed says what it is. Two things change with no
+//! entry of their own to say so, and are looked for: an object in an object
+//! stream that was itself written again (7.5.7), and the catalog, where the
+//! trailer names another (7.5.5). And what a save adds to store objects and
+//! their places in (7.5.7, 7.5.8) is no change of the document.
+//!
+//! # Why the signed revision is asked what an object is
+//!
+//! A later revision is not to be believed about what it changed. It can have
+//! any object of the document be a field's look, or a page's list of
+//! annotations, which an operation that is permitted rewrites, and then
+//! rewrite it. So an object that was there when the signature was made is
+//! classified by both, and where they do not have it be the same thing it is
+//! [`Touched::Other`]. What was not there is what the whole file has it be,
+//! and what a look is made of, its images and its fonts, is of the field or
+//! the annotation whose look it is where a later revision added it beside it.
+//!
+//! What the signature permits is what it said when it was made, for the same
+//! reason: its dictionary is one of the signed objects, and a later revision can
+//! write that again, or what it names, to have it permit more. That is a change
+//! no signature permits.
+//!
+//! The limit is a document made for this before it was signed, whose signed
+//! revision has a page draw a field's look as well, or name an object that it
+//! does not have. A later revision that writes that object is reported as a
+//! change of the field, and not of the page.
 //!
 //! # What this is not
 //!
@@ -32,12 +52,14 @@
 //! [`Touched::Other`] and is not permitted at any level, which errs toward
 //! reporting a change rather than toward excusing one.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use tinker_pdf_cos::resolve::Looked;
 use tinker_pdf_cos::sign::{Certification, FieldLock};
+use tinker_pdf_cos::xref::XrefEntry;
 use tinker_pdf_cos::{CosDocument, Dict, FieldKind, Name, ObjRef, Object};
 
-use crate::signature::{Coverage, Signature};
+use crate::signature::{as_signed, Coverage, Signature};
 use crate::Document;
 
 /// How an object differs between the signed bytes and the whole file.
@@ -47,16 +69,16 @@ pub enum Change {
     Added,
     /// It existed and a later revision wrote it again.
     Altered,
-    /// It existed and a later revision freed it.
+    /// It existed and a later revision freed it, or wrote null in its place.
     Removed,
 }
 
 /// What the changed object turned out to be.
 ///
 /// Classified from the object as the *whole file* has it, because that is the
-/// state a reader is being asked about. An object a later revision freed is
-/// classified from the signed prefix instead, since the whole file no longer
-/// has one to look at.
+/// state a reader is being asked about, and one a later revision freed from the
+/// signed revision, since the whole file no longer has one to look at. One that
+/// is in both has to be the same thing in both, or it is [`Touched::Other`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Touched {
     /// A form field, named as 12.7.3.2 qualifies it. Filling one is what
@@ -69,7 +91,8 @@ pub enum Touched {
     },
     /// A signature dictionary — the object a later signing operation adds.
     SignatureValue,
-    /// An annotation (12.5), which level 3 permits and level 2 does not.
+    /// An annotation (12.5) or what it is drawn as (12.5.5), which level 3
+    /// permits and level 2 does not.
     Annotation,
     /// The interactive form dictionary, or a page's `/Annots` list: the
     /// objects a permitted fill or signing operation *necessarily* rewrites.
@@ -106,9 +129,11 @@ pub struct Modification {
 /// Everything later revisions did to a signed document.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Modifications {
-    /// The certification in force, when this signature certifies the document.
+    /// The certification in force, when this signature certifies the document:
+    /// the one it was made with, whatever a later revision has its dictionary say.
     pub certification: Option<Certification>,
-    /// The fields this signature locks, when it locks any.
+    /// The fields this signature locks, when it locks any, by what it was made
+    /// with too.
     pub field_lock: Option<FieldLock>,
     /// Every object a revision after the signed bytes wrote, freed or added.
     pub changes: Vec<Modification>,
@@ -139,55 +164,57 @@ pub(crate) fn modifications(document: &Document, signature: &Signature) -> Modif
     // coverage did not hold up has no trustworthy prefix to compare against —
     // reporting "unmodified" for the latter would be the worst possible
     // reading, so it reports nothing and `coverage` is what says why.
-    let covered = match &signature.coverage {
-        Coverage::WholeFile | Coverage::Suspicious(_) => return report,
-        Coverage::Revision { .. } => match signature.spans.last() {
-            Some(last) => last.end,
-            None => return report,
-        },
+    let Coverage::Revision { index } = signature.coverage else {
+        return report;
     };
 
     let cos = document.cos();
-    let bytes = cos.bytes();
-    let Ok(prefix) = usize::try_from(covered) else {
-        return report;
-    };
-    let Some(head) = bytes.get(..prefix) else {
-        return report;
-    };
     // The prefix is a whole document in its own right — that is what an
-    // incremental update means — so it opens the same way any file does.
-    let Ok(before) = CosDocument::open(head.to_vec()) else {
+    // incremental update means — so it opens the same way any file does, and
+    // unlocked as far as this one is. Revisions are numbered from the oldest,
+    // and `index` counts from the newest.
+    let number = u32::try_from(index).unwrap_or(u32::MAX);
+    let number = cos.revision_count().saturating_sub(number);
+    let Ok(before) = cos.at_revision(number) else {
         return report;
     };
 
-    let names = Classifier::new(cos, &before);
-    let mut touched: Vec<(u32, Change)> = Vec::new();
-    for (num, entry) in cos.xref().iter() {
-        if num == 0 {
-            continue;
-        }
-        match before.xref().get(num) {
-            Some(previous) if previous == entry => {}
-            Some(_) => touched.push((num, Change::Altered)),
-            None => touched.push((num, Change::Added)),
-        }
-    }
-    for (num, _) in before.xref().iter() {
-        if num != 0 && cos.xref().get(num).is_none() {
-            touched.push((num, Change::Removed));
-        }
-    }
-    touched.sort_unstable_by_key(|(num, _)| *num);
+    let signed = as_signed(&before, signature);
+    report.certification = signed.as_ref().and_then(|signed| signed.certification);
+    report.field_lock = signed.and_then(|signed| signed.field_lock);
+    let own = signature.value_ref.or(signature.field_ref);
+    let own = own.map(|own| ObjRef::new(own.num, 0));
+    let own = own.filter(|own| !is_as_it_was(cos, &before, *own, signature.value_ref.is_none()));
 
-    for (num, change) in touched {
+    let (are, were) = (Kinds::of(cos), Kinds::of(&before));
+    let catalog = another_catalog(cos, &before);
+    let changed = changed(cos, &before, catalog);
+    let parts = parts_of_looks(&are, &were, &changed);
+    for num in changed {
         let object = ObjRef::new(num, 0);
-        let what = match change {
-            Change::Removed => names.classify(&before, object),
-            Change::Added => names.classify(cos, object),
-            Change::Altered => confine(cos, &before, object, names.classify(cos, object)),
+        let permits = |what: &Touched| {
+            own != Some(object) && permits(report.certification, report.field_lock.as_ref(), what)
         };
-        let permitted = permits(signature, &what);
+        let one = |change, what: Touched| {
+            let permitted = permits(&what);
+            (change, what, permitted)
+        };
+        let (change, what, permitted) = match (were.classify(object), are.classify(object)) {
+            (None, None) => continue,
+            (None, Some(_)) if are.stores(object) => continue,
+            (None, Some(is)) => one(Change::Added, parts.get(&num).cloned().unwrap_or(is)),
+            (Some(was), None) => one(Change::Removed, was),
+            (Some(was), Some(is)) if was == is => match catalog == Some(object) {
+                true => one(Change::Altered, is),
+                false => one(Change::Altered, confine(cos, &before, object, is)),
+            },
+            // A field that is locked is, whichever of the two names it.
+            (Some(was), Some(is)) => {
+                let both = permits(&was) && permits(&is);
+                let (change, what, permitted) = one(Change::Altered, Touched::Other);
+                (change, what, permitted && both)
+            }
+        };
         report.changes.push(Modification {
             object,
             change,
@@ -196,6 +223,107 @@ pub(crate) fn modifications(document: &Document, signature: &Signature) -> Modif
         });
     }
     report
+}
+
+/// Whether a signature's dictionary, which `object` is or which is the value of
+/// the field that it is, says what it said in `before`.
+fn is_as_it_was(
+    after: &CosDocument,
+    before: &CosDocument,
+    object: ObjRef,
+    is_of_a_field: bool,
+) -> bool {
+    let dictionary = |document: &CosDocument| {
+        let own = document.get(object).ok()?;
+        match is_of_a_field {
+            true => Some(document.resolve_key(own.as_dict()?, document.intern(b"V"))),
+            false => Some(own),
+        }
+    };
+    match (dictionary(after), dictionary(before)) {
+        (Some(is), Some(was)) => same(after, before, &is, &was),
+        _ => false,
+    }
+}
+
+/// The catalog of `after`, where it is another object than the one `before` has.
+///
+/// The catalog is the object the trailer names (7.5.5), so a revision that
+/// writes only a trailer can have another of the document's objects be it.
+fn another_catalog(after: &CosDocument, before: &CosDocument) -> Option<ObjRef> {
+    let is = after.trailer().get_ref(Name::ROOT)?;
+    (before.trailer().get_ref(Name::ROOT) != Some(is)).then_some(ObjRef::new(is.num, 0))
+}
+
+/// The numbers of what is not as it was in `before`, ascending: what has
+/// another entry, what lies in an object stream that has (7.5.7), and a
+/// `catalog` that was none.
+fn changed(after: &CosDocument, before: &CosDocument, catalog: Option<ObjRef>) -> Vec<u32> {
+    let stands = |num: u32| after.xref().get(num) == before.xref().get(num);
+    let entries = after.xref().iter().chain(before.xref().iter());
+    let mut changed: Vec<u32> = entries
+        .filter(|(num, entry)| match entry {
+            XrefEntry::InStream { stream_num, .. } => !stands(*num) || !stands(*stream_num),
+            _ => !stands(*num),
+        })
+        .map(|(num, _)| num)
+        .chain(catalog.map(|catalog| catalog.num))
+        .filter(|num| *num != 0)
+        .collect();
+    changed.sort_unstable();
+    changed.dedup();
+    changed
+}
+
+/// What later revisions added for the looks they wrote to be made of, and the
+/// field or the annotation each is for.
+///
+/// A look is a form XObject (12.5.5) that draws with the fonts, the images and
+/// the other forms its resources name (8.10.2), all of which a program that
+/// fills or signs a field or adds a comment writes beside it. What was there
+/// already is not taken for the look's: a page may draw with it too. Nothing
+/// does with what was added, or it was written again itself.
+fn parts_of_looks(are: &Kinds, were: &Kinds, changed: &[u32]) -> BTreeMap<u32, Touched> {
+    let mut parts = BTreeMap::new();
+    let mut looks: Vec<(ObjRef, Touched)> = Vec::new();
+    for num in changed.iter().rev() {
+        let object = ObjRef::new(*num, 0);
+        if let Some(of @ (Touched::FormField { .. } | Touched::Annotation)) = are.classify(object) {
+            let value = are.document.get(object);
+            if value.is_ok_and(|value| value.as_stream().is_some()) {
+                looks.push((object, of));
+            }
+        }
+    }
+    while let Some((object, of)) = looks.pop() {
+        let Ok(value) = are.document.get(object) else {
+            continue;
+        };
+        let mut named = Vec::new();
+        references(&value, &mut named);
+        for object in named {
+            let is_added = !parts.contains_key(&object.num)
+                && were.classify(object).is_none()
+                && are.classify(object) == Some(Touched::Other);
+            if is_added {
+                parts.insert(object.num, of.clone());
+                looks.push((object, of.clone()));
+            }
+        }
+    }
+    parts
+}
+
+/// The objects `object` names, in place or in what it holds in place.
+fn references(object: &Object, out: &mut Vec<ObjRef>) {
+    let mut within = |dict: &Dict| dict.iter().for_each(|(_, value)| references(value, out));
+    match object {
+        Object::Dict(dict) => within(dict),
+        Object::Stream(stream) => within(&stream.dict),
+        Object::Array(items) => items.iter().for_each(|item| references(item, out)),
+        Object::Ref(to) => out.push(ObjRef::new(to.num, 0)),
+        _ => {}
+    }
 }
 
 /// Narrows a container's classification when its change is confined to the
@@ -222,17 +350,14 @@ pub(crate) fn modifications(document: &Document, signature: &Signature) -> Modif
 /// allowed key: a `/Annots` array that lost an annotation and a `/Annots` array
 /// that gained one look the same here, and a `/AcroForm` whose `/Fields` were
 /// emptied reads as plumbing. Object granularity is what a cross-reference
-/// table offers, and a finer analysis would have to diff the values — which is
-/// the thing that cannot be done on an encrypted document.
+/// table offers, and a finer analysis would have to diff the values.
 ///
 /// Keys are compared by their **bytes**, because a [`Name`] is only meaningful
 /// against the table that issued it and these are two documents.
 ///
-/// One property falls out of the comparison and is worth keeping: in an
-/// encrypted document the prefix is unauthenticated, so its strings and
-/// streams are ciphertext where the whole file's are plaintext. Unchanged
-/// entries then compare *unequal*, the confinement fails, and the strict
-/// classification stands. Encryption makes this stricter and never looser.
+/// An encrypted document that nobody has unlocked has its strings as they are
+/// stored, sealed anew by whoever wrote them again, so what was written again
+/// compares unequal and the strict classification stands.
 fn confine(after: &CosDocument, before: &CosDocument, object: ObjRef, kind: Touched) -> Touched {
     let allowed: &[&[u8]] = match kind {
         Touched::Page => &[b"Annots"],
@@ -284,9 +409,7 @@ fn entries(document: &CosDocument, dict: &Dict) -> BTreeMap<Vec<u8>, Object> {
 /// — the ids genuinely are not comparable — and it is why this exists.
 ///
 /// A stream is answered `false` without looking: comparing one means comparing
-/// its bytes, and in an encrypted document the prefix's are ciphertext where
-/// the whole file's are plaintext. Refusing to compare keeps
-/// [`confine`] strict in exactly the case where being wrong would be worst.
+/// its bytes, and a container holds none in place.
 fn same(after: &CosDocument, before: &CosDocument, new: &Object, old: &Object) -> bool {
     match (new, old) {
         (Object::Name(new), Object::Name(old)) => {
@@ -311,17 +434,20 @@ fn same(after: &CosDocument, before: &CosDocument, new: &Object, old: &Object) -
                         .is_some_and(|old| same(after, before, value, old))
                 })
         }
+        // One said as `(...)` and as `<...>` is one string.
+        (Object::String(new), Object::String(old)) => new.bytes == old.bytes,
         (Object::Stream(_), _) | (_, Object::Stream(_)) => false,
         (new, old) => new == old,
     }
 }
 
-/// Whether the signature's own claims permit a change of this kind.
+/// Whether a signature that certifies at the level `certification`, if it does,
+/// and locks the fields `lock` says, permits a change of this kind.
 ///
 /// 12.8.2.2's three levels, plus 12.8.2.4's field lock, which overrides them:
 /// a locked field's value may not change however permissive `/P` is.
-fn permits(signature: &Signature, what: &Touched) -> bool {
-    if let (Some(lock), Touched::FormField { name, .. }) = (&signature.field_lock, what) {
+fn permits(certification: Option<Certification>, lock: Option<&FieldLock>, what: &Touched) -> bool {
+    if let (Some(lock), Touched::FormField { name, .. }) = (lock, what) {
         // A field with no resolvable name is treated as locked when anything
         // is locked, because the alternative is excusing a change to a field
         // that could not be identified.
@@ -331,7 +457,7 @@ fn permits(signature: &Signature, what: &Touched) -> bool {
         }
     }
 
-    let Some(certification) = signature.certification else {
+    let Some(certification) = certification else {
         // Not a certifying signature: it restricts nothing, so nothing it
         // failed to restrict is a violation of it.
         return true;
@@ -352,14 +478,14 @@ fn permits(signature: &Signature, what: &Touched) -> bool {
     }
 }
 
-/// The object numbers of every appearance stream a widget names (12.5.5).
+/// The object numbers of every appearance stream an annotation names (12.5.5).
 ///
 /// `/AP` holds `/N`, `/R` and `/D`, each of which is either the stream itself
 /// or — for a widget with states, which is how a checkbox is drawn — a
 /// dictionary of them. One level of nesting is all 12.5.5 defines, so one
 /// level is all this walks.
-fn appearances(document: &CosDocument, widget: ObjRef) -> Vec<u32> {
-    let Ok(object) = document.get(widget) else {
+fn appearances(document: &CosDocument, annotation: ObjRef) -> Vec<u32> {
+    let Ok(object) = document.get(annotation) else {
         return Vec::new();
     };
     let Some(dict) = object.as_dict() else {
@@ -394,96 +520,137 @@ fn appearances(document: &CosDocument, widget: ObjRef) -> Vec<u32> {
     found
 }
 
-/// Turns an object number into what that object is.
+/// What the objects of one document are.
 ///
-/// The field map is built once from each document's own field walk rather than
+/// The field map is built once from the document's own field walk rather than
 /// guessed at from `/FT`, because a field's kind can be inherited from a
 /// parent and its name is assembled from the whole chain — neither is visible
 /// in the object alone.
-struct Classifier {
+struct Kinds<'d> {
+    document: &'d CosDocument,
     fields: BTreeMap<u32, (Option<String>, FieldKind)>,
-    plumbing: BTreeMap<u32, ()>,
+    plumbing: BTreeSet<u32>,
+    /// What the pages list as their annotations, and what each is drawn as.
+    annotations: BTreeSet<u32>,
 }
 
-impl Classifier {
-    fn new(after: &CosDocument, before: &CosDocument) -> Classifier {
+impl<'d> Kinds<'d> {
+    fn of(document: &'d CosDocument) -> Kinds<'d> {
         let mut fields = BTreeMap::new();
-        let mut plumbing = BTreeMap::new();
-        for document in [after, before] {
-            for field in tinker_pdf_cos::fields(document) {
-                let entry = (Some(field.name.clone()), field.kind);
-                fields.insert(field.reference.num, entry.clone());
-                for widget in &field.widgets {
-                    fields.entry(widget.num).or_insert_with(|| entry.clone());
-                    // A widget's appearance streams belong to the field, and
-                    // filling a field rewrites them (12.7.4.3). Left
-                    // unclassified they would be `Other`, and an ordinary
-                    // level-2 form fill would report itself as a violation.
-                    for appearance in appearances(document, *widget) {
-                        fields.entry(appearance).or_insert_with(|| entry.clone());
-                    }
+        let mut plumbing = BTreeSet::new();
+        for field in tinker_pdf_cos::fields(document) {
+            let entry = (Some(field.name), field.kind);
+            fields.insert(field.reference.num, entry.clone());
+            for widget in &field.widgets {
+                fields.entry(widget.num).or_insert_with(|| entry.clone());
+                // A widget's appearance streams belong to the field, and
+                // filling a field rewrites them (12.7.4.3). Left
+                // unclassified they would be `Other`, and an ordinary
+                // level-2 form fill would report itself as a violation.
+                for appearance in appearances(document, *widget) {
+                    fields.entry(appearance).or_insert_with(|| entry.clone());
                 }
             }
-            // The interactive form dictionary and every page's `/Annots` are
-            // rewritten by any operation that adds a field or an annotation,
-            // so they are named here rather than falling to `Other` and making
-            // every legitimate fill look like a violation.
-            let Some(catalog) = document.catalog() else {
+        }
+        // The interactive form dictionary and every page's `/Annots` are
+        // rewritten by any operation that adds a field or an annotation,
+        // so they are named here rather than falling to `Other` and making
+        // every legitimate fill look like a violation.
+        let acroform = document.intern(b"AcroForm");
+        if let Some(form) = document.catalog().and_then(|own| own.get_ref(acroform)) {
+            plumbing.insert(form.num);
+            if let Ok(dict) = document.get(form) {
+                let list = document.intern(b"Fields");
+                let list = dict.as_dict().and_then(|dict| dict.get_ref(list));
+                plumbing.extend(list.map(|list| list.num));
+            }
+        }
+        let annots = document.intern(b"Annots");
+        let mut annotations = BTreeSet::new();
+        let mut lists = BTreeSet::new();
+        for page in tinker_pdf_cos::pages::collect(document) {
+            let Ok(page) = document.get(page.reference) else {
                 continue;
             };
-            let acroform = document.intern(b"AcroForm");
-            if let Some(form) = catalog.get_ref(acroform) {
-                plumbing.insert(form.num, ());
-                if let Ok(dict) = document.get(form) {
-                    if let Some(dict) = dict.as_dict() {
-                        if let Some(list) = dict.get_ref(document.intern(b"Fields")) {
-                            plumbing.insert(list.num, ());
-                        }
-                    }
+            let Some(page) = page.as_dict() else {
+                continue;
+            };
+            if let Some(list) = page.get_ref(annots) {
+                plumbing.insert(list.num);
+                // One that several pages have is gone through once.
+                if !lists.insert(list.num) {
+                    continue;
                 }
             }
-            let annots = document.intern(b"Annots");
-            for page in tinker_pdf_cos::pages::collect(document) {
-                if let Ok(dict) = document.get(page.reference) {
-                    if let Some(list) = dict.as_dict().and_then(|dict| dict.get_ref(annots)) {
-                        plumbing.insert(list.num, ());
-                    }
+            let list = Looked::key(document, page, annots);
+            let list = list.as_array().unwrap_or_default().iter();
+            for annotation in list.filter_map(Object::as_objref) {
+                if annotations.insert(annotation.num) {
+                    annotations.extend(appearances(document, annotation));
                 }
             }
         }
-        Classifier { fields, plumbing }
+        Kinds {
+            document,
+            fields,
+            plumbing,
+            annotations,
+        }
     }
 
-    fn classify(&self, document: &CosDocument, object: ObjRef) -> Touched {
+    /// What `object` is, or `None` where the document has nothing there: no
+    /// object, or null in its place (7.3.10).
+    fn classify(&self, object: ObjRef) -> Option<Touched> {
+        self.document.xref().get(object.num)?;
+        let value = self.document.get(object);
+        if value
+            .as_ref()
+            .is_ok_and(|value| matches!(value.as_ref(), Object::Null))
+        {
+            return None;
+        }
         if let Some((name, kind)) = self.fields.get(&object.num) {
-            return Touched::FormField {
+            return Some(Touched::FormField {
                 name: name.clone(),
                 kind: *kind,
-            };
+            });
         }
-        if self.plumbing.contains_key(&object.num) {
-            return Touched::FormPlumbing;
+        if self.plumbing.contains(&object.num) {
+            return Some(Touched::FormPlumbing);
         }
-        let Ok(value) = document.get(object) else {
-            return Touched::Other;
-        };
-        let Some(dict) = value.as_dict() else {
-            return Touched::Other;
+        if self.annotations.contains(&object.num) {
+            return Some(Touched::Annotation);
+        }
+        let Some(dict) = value.as_ref().ok().and_then(|value| value.as_dict()) else {
+            return Some(Touched::Other);
         };
         // A signature dictionary is recognised by what it carries rather than
         // by `/Type`, which producers omit: `/ByteRange` says what it is.
-        if dict.get(document.intern(b"ByteRange")).is_some() {
-            return Touched::SignatureValue;
+        if dict.get(self.document.intern(b"ByteRange")).is_some() {
+            return Some(Touched::SignatureValue);
         }
-        let kind = document.resolve_key(dict, Name::TYPE).as_name();
-        let kind = kind.and_then(|name| document.name_bytes(name));
-        match kind.as_deref() {
+        Some(match self.kind_of(dict).as_deref() {
             Some(b"Annot") => Touched::Annotation,
             Some(b"Page") => Touched::Page,
             Some(b"Catalog") => Touched::Catalog,
             Some(b"Sig") => Touched::SignatureValue,
             _ => Touched::Other,
-        }
+        })
+    }
+
+    /// Whether `object` is a stream that a save stored other objects in, or
+    /// their places (7.5.7, 7.5.8).
+    fn stores(&self, object: ObjRef) -> bool {
+        self.document.get(object).is_ok_and(|value| {
+            let kind = value.as_stream().and_then(|own| self.kind_of(&own.dict));
+            matches!(kind.as_deref(), Some(b"ObjStm" | b"XRef"))
+        })
+    }
+
+    /// What `dict` states as its `/Type`.
+    fn kind_of(&self, dict: &Dict) -> Option<std::sync::Arc<[u8]>> {
+        let kind = self.document.resolve_key(dict, Name::TYPE).as_name()?;
+        self.document.name_bytes(kind)
     }
 }
 
@@ -522,7 +689,7 @@ mod tests {
             Touched::Other,
         ] {
             assert!(
-                !permits(&certifying(Some(Certification::NoChanges), None), &what),
+                !permits(Some(Certification::NoChanges), None, &what),
                 "{what:?}"
             );
         }
@@ -530,108 +697,64 @@ mod tests {
 
     #[test]
     fn level_two_permits_filling_and_signing_and_nothing_else() {
-        let signature = certifying(Some(Certification::FormFillAndSigning), None);
-        assert!(permits(&signature, &Touched::SignatureValue));
-        assert!(permits(&signature, &Touched::FormPlumbing));
-        assert!(permits(
-            &signature,
-            &Touched::FormField {
-                name: Some("A".into()),
-                kind: FieldKind::Text
-            }
-        ));
-        assert!(!permits(&signature, &Touched::Annotation));
-        assert!(!permits(&signature, &Touched::Page));
-        assert!(!permits(&signature, &Touched::Other));
+        let permits = |what: &Touched| permits(Some(Certification::FormFillAndSigning), None, what);
+        assert!(permits(&Touched::SignatureValue));
+        assert!(permits(&Touched::FormPlumbing));
+        assert!(permits(&Touched::FormField {
+            name: Some("A".into()),
+            kind: FieldKind::Text
+        }));
+        assert!(!permits(&Touched::Annotation));
+        assert!(!permits(&Touched::Page));
+        assert!(!permits(&Touched::Other));
     }
 
     #[test]
     fn level_three_adds_annotations_and_still_refuses_a_page_edit() {
-        let signature = certifying(Some(Certification::FormFillSigningAndAnnotations), None);
-        assert!(permits(&signature, &Touched::Annotation));
-        assert!(!permits(&signature, &Touched::Page));
+        let level = Certification::FormFillSigningAndAnnotations;
+        let permits = |what: &Touched| permits(Some(level), None, what);
+        assert!(permits(&Touched::Annotation));
+        assert!(!permits(&Touched::Page));
     }
 
     #[test]
     fn an_uncertified_signature_forbids_nothing() {
-        let signature = certifying(None, None);
-        assert!(permits(&signature, &Touched::Page));
-        assert!(permits(&signature, &Touched::Other));
+        let permits = |what: &Touched| permits(None, None, what);
+        assert!(permits(&Touched::Page));
+        assert!(permits(&Touched::Other));
     }
 
     /// 12.8.2.4 overrides 12.8.2.2: a locked field may not change however
     /// permissive the certification is, and an unnamed field counts as locked.
     #[test]
     fn a_field_lock_overrides_the_certification_level() {
-        let signature = certifying(
-            Some(Certification::FormFillSigningAndAnnotations),
-            Some(FieldLock::Include(vec!["Locked".into()])),
-        );
-        assert!(!permits(
-            &signature,
-            &Touched::FormField {
-                name: Some("Locked".into()),
-                kind: FieldKind::Text
-            }
-        ));
-        assert!(permits(
-            &signature,
-            &Touched::FormField {
-                name: Some("Open".into()),
-                kind: FieldKind::Text
-            }
-        ));
+        let level = Certification::FormFillSigningAndAnnotations;
+        let lock = FieldLock::Include(vec!["Locked".into()]);
+        let permits = |what: &Touched| permits(Some(level), Some(&lock), what);
+        assert!(!permits(&Touched::FormField {
+            name: Some("Locked".into()),
+            kind: FieldKind::Text
+        }));
+        assert!(permits(&Touched::FormField {
+            name: Some("Open".into()),
+            kind: FieldKind::Text
+        }));
         assert!(
-            !permits(
-                &signature,
-                &Touched::FormField {
-                    name: None,
-                    kind: FieldKind::Text
-                }
-            ),
+            !permits(&Touched::FormField {
+                name: None,
+                kind: FieldKind::Text
+            }),
             "a field that could not be named is not excused"
         );
     }
 
     #[test]
     fn a_lock_on_an_uncertified_signature_still_locks() {
-        let signature = certifying(None, Some(FieldLock::All));
-        assert!(!permits(
-            &signature,
-            &Touched::FormField {
-                name: Some("Anything".into()),
-                kind: FieldKind::Text
-            }
-        ));
-        assert!(
-            permits(&signature, &Touched::Page),
-            "and locks only the fields"
-        );
-    }
-
-    /// A `Signature` with only the two fields `permits` reads, so the table
-    /// above is tested without building a document.
-    fn certifying(certification: Option<Certification>, lock: Option<FieldLock>) -> Signature {
-        Signature {
-            anchor: crate::signature::Anchor::Field,
-            field: None,
-            field_ref: None,
-            value_ref: None,
-            filter: None,
-            sub_filter: None,
-            sub_filter_name: None,
-            spans: Vec::new(),
-            coverage: Coverage::WholeFile,
-            contents: Vec::new(),
-            contents_at: None,
-            signed_at: None,
-            reason: None,
-            location: None,
-            name: None,
-            contact: None,
-            certification,
-            field_lock: lock,
-            warnings: Vec::new(),
-        }
+        let permits = |what: &Touched| permits(None, Some(&FieldLock::All), what);
+        assert!(!permits(&Touched::FormField {
+            name: Some("Anything".into()),
+            kind: FieldKind::Text
+        }));
+        assert!(permits(&Touched::Page), "and locks only the fields");
     }
 }

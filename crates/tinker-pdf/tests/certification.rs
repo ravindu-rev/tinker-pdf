@@ -16,8 +16,10 @@
 use std::cell::RefCell;
 
 use tinker_pdf::{
-    Certification, Change, Coverage, DigestAlgorithm, Document, FieldLock, SignRefused, Signer,
-    SigningRequest, SigningTarget, Touched, WriteMode, WriteOptions,
+    annotate, Annotation, Certification, Change, Coverage, DigestAlgorithm, Document, FieldLock,
+    Modification, Modifications, Name, ObjRef, Rect, SignRefused, SignatureAppearance,
+    SignatureImage, Signer, SigningRequest, SigningTarget, Touched, WriteMode, WriteOptions,
+    XrefEntry,
 };
 
 // Every save here is an update of the hand-built form, held to the
@@ -62,40 +64,75 @@ fn incremental() -> WriteOptions {
 /// field API — and because a fixture whose every byte is visible in this file
 /// is the right kind for a test about which objects changed.
 fn form_document() -> Vec<u8> {
-    let objects: [(u32, &str); 5] = [
-        (
-            1,
-            "<< /Type /Catalog /Pages 2 0 R \
-             /AcroForm << /Fields [4 0 R] /DA (/Helv 12 Tf 0 g) >> >>",
-        ),
-        (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
-        (
-            3,
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R] >>",
-        ),
-        (
-            4,
-            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (Name) /V () \
-             /Rect [10 10 200 40] /F 4 /P 3 0 R /DA (/Helv 12 Tf 0 g) >>",
-        ),
-        (5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"),
-    ];
+    laid_out(&[
+        "<< /Type /Catalog /Pages 2 0 R \
+         /AcroForm << /Fields [4 0 R] /DA (/Helv 12 Tf 0 g) >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R] >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (Name) /V () \
+         /Rect [10 10 200 40] /F 4 /P 3 0 R /DA (/Helv 12 Tf 0 g) >>",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ])
+}
 
+/// A file of `bodies`, which are numbered from 1, the first of them its catalog.
+fn laid_out(bodies: &[&str]) -> Vec<u8> {
     let mut out = b"%PDF-1.7\n".to_vec();
-    let mut offsets = vec![0u64; objects.len() + 1];
-    for (num, body) in objects {
-        offsets[num as usize] = out.len() as u64;
+    let mut section = format!("xref\n0 {}\n0000000000 65535 f \n", bodies.len() + 1);
+    for (num, body) in (1..).zip(bodies) {
+        section += &format!("{:010} 00000 n \n", out.len());
         out.extend_from_slice(format!("{num} 0 obj\n{body}\nendobj\n").as_bytes());
     }
-    let xref_at = out.len() as u64;
-    out.extend_from_slice(b"xref\n0 6\n0000000000 65535 f \n");
-    for entry in offsets.iter().take(6).skip(1) {
-        out.extend_from_slice(format!("{entry:010} 00000 n \n").as_bytes());
-    }
-    out.extend_from_slice(
-        format!("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref_at}\n%%EOF\n").as_bytes(),
-    );
+    let at = out.len();
+    let trailer = format!("trailer\n<< /Size {} /Root 1 0 R >>", bodies.len() + 1);
+    out.extend_from_slice(format!("{section}{trailer}\nstartxref\n{at}\n%%EOF\n").as_bytes());
     out
+}
+
+/// `bytes` with a revision appended by hand: `objects`, of which one with no body is freed, and
+/// a trailer that names `root`.
+#[track_caller]
+fn appended(bytes: &[u8], objects: &[(u32, &str)], root: u32) -> Document {
+    let last = String::from_utf8_lossy(bytes);
+    let last = last.rsplit("startxref").next().expect("a file has one");
+    let last = last
+        .split_whitespace()
+        .next()
+        .expect("where its section is");
+    let document = Document::open(bytes.to_vec()).expect("it opens");
+    let numbers = document.cos().xref().iter().map(|(num, _)| num);
+    let numbers = numbers.chain(objects.iter().map(|(num, _)| *num));
+    let size = numbers.max().expect("it has objects") + 1;
+    let mut out = bytes.to_vec();
+    let mut section = "xref\n0 1\n0000000000 65535 f \n".to_string();
+    for (num, body) in objects {
+        if body.is_empty() {
+            section += &format!("{num} 1\n0000000000 00001 f \n");
+            continue;
+        }
+        section += &format!("{num} 1\n{:010} 00000 n \n", out.len());
+        out.extend_from_slice(format!("{num} 0 obj\n{body}\nendobj\n").as_bytes());
+    }
+    let at = out.len();
+    let trailer = format!("trailer\n<< /Size {size} /Root {root} 0 R /Prev {last} >>");
+    out.extend_from_slice(format!("{section}{trailer}\nstartxref\n{at}\n%%EOF\n").as_bytes());
+    Document::open(out).expect("it opens with a revision more")
+}
+
+/// What the one certifying signature of `document` reports.
+#[track_caller]
+fn report_of(document: &Document) -> Modifications {
+    let mut signatures = document.signatures();
+    signatures.retain(|signature| signature.certification.is_some());
+    assert_eq!(signatures.len(), 1, "one signature certifies");
+    signatures[0].modifications(document)
+}
+
+/// What `report` says of object `num`.
+#[track_caller]
+fn of_object(report: &Modifications, num: u32) -> &Modification {
+    let found = report.changes.iter().find(|one| one.object.num == num);
+    found.unwrap_or_else(|| panic!("object {num} is not among {:?}", report.changes))
 }
 
 /// Certifies `bytes` at `level`, optionally locking fields.
@@ -175,7 +212,9 @@ fn a_certification_that_states_no_level_is_of_level_two() {
         let text = String::from_utf8_lossy(&certified);
         assert_eq!(text.matches(stated).count(), 1);
         let mut out = certified.clone();
-        let at = certified.windows(stated.len()).position(|at| at == stated.as_bytes());
+        let at = certified
+            .windows(stated.len())
+            .position(|at| at == stated.as_bytes());
         let at = at.expect("the parameters");
         let instead = format!("{instead:width$}", width = stated.len());
         out[at..at + stated.len()].copy_from_slice(instead.as_bytes());
@@ -421,6 +460,318 @@ fn adding_a_second_signature_under_level_two_is_permitted() {
         "and the new signature dictionary is among the changes: {:?}",
         report.changes
     );
+}
+
+/// A seal's image is an object of its own beside the seal's look, and it is the field's as the
+/// look is: signing with one is signing, and a lock on the field is a lock on it.
+#[test]
+fn what_a_look_is_made_of_is_the_fields() {
+    let on_the_seal = Some(FieldLock::Include(vec!["Seal".to_string()]));
+    for lock in [None, on_the_seal] {
+        let is_locked = lock.is_some();
+        let certified = certify(form_document(), Certification::FormFillAndSigning, lock);
+        let signer = Stub;
+        let mut request = SigningRequest::new(
+            SigningTarget::NewVisibleField {
+                name: "Seal".to_string(),
+                page: 0,
+                rect: Rect {
+                    x0: 20.0,
+                    y0: 60.0,
+                    x1: 220.0,
+                    y1: 120.0,
+                },
+                appearance: SignatureAppearance::with_image(SignatureImage::Gray8 {
+                    width: 2,
+                    height: 2,
+                    data: vec![0, 255, 255, 0],
+                }),
+            },
+            &signer,
+        );
+        request.reserve = 1024;
+        request.name = Some("Ada Lovelace".to_string());
+        let mut editor = Document::open(certified).expect("reopens").editor();
+        let sealed = editor.save_signed(&incremental(), &request);
+        let sealed = sealed.expect("the seal");
+        let document = rewritten("the form, certified and sealed", form_document(), sealed);
+
+        let report = report_of(&document);
+        let is_the_seals = |change: &&Modification| matches!(&change.what, Touched::FormField { name: Some(name), .. } if name == "Seal");
+        let seals: Vec<&Modification> = report.changes.iter().filter(is_the_seals).collect();
+        let cos = document.cos();
+        let is_image = |change: &&&Modification| {
+            let object = cos.get(change.object).expect("it is there");
+            let dict = object.as_dict().expect("it has a dictionary");
+            let kind = cos.resolve_key(dict, cos.intern(b"Subtype")).as_name();
+            kind == Some(cos.intern(b"Image"))
+        };
+        let images: Vec<_> = seals.iter().filter(is_image).collect();
+        assert_eq!(images.len(), 1, "{:?}", report.changes);
+        assert_eq!(images[0].change, Change::Added);
+
+        let refused: Vec<&Modification> = report.disallowed().collect();
+        match is_locked {
+            true => assert_eq!(refused, seals, "all that is the seal's"),
+            false => assert!(refused.is_empty(), "{refused:?}"),
+        }
+    }
+}
+
+/// A comment is an annotation and what it is drawn as, which the third level permits and the
+/// second does not.
+#[test]
+fn a_comment_goes_with_its_look() {
+    for level in [
+        Certification::FormFillAndSigning,
+        Certification::FormFillSigningAndAnnotations,
+    ] {
+        let certified = certify(form_document(), level, None);
+        let mut editor = Document::open(certified).expect("reopens").editor();
+        let comment =
+            Annotation::highlight(&[[40.0, 240.0, 90.0, 240.0, 40.0, 220.0, 90.0, 220.0]]);
+        annotate::add(&mut editor, 0, &comment).expect("a comment");
+        let commented = editor.save(&incremental());
+        let document = rewritten(
+            "the form, certified and commented",
+            form_document(),
+            commented,
+        );
+        let report = report_of(&document);
+        let of_it = |change: &&Modification| change.what == Touched::Annotation;
+        let of_it: Vec<&Modification> = report.changes.iter().filter(of_it).collect();
+        let is_look = |change: &&&Modification| {
+            let object = document.cos().get(change.object).expect("it is there");
+            object.as_stream().is_some()
+        };
+        assert_eq!(
+            of_it.iter().filter(is_look).count(),
+            1,
+            "{:?}",
+            report.changes
+        );
+        let refused: Vec<&Modification> = report.disallowed().collect();
+        match level {
+            Certification::FormFillAndSigning => assert_eq!(refused, of_it),
+            _ => assert!(refused.is_empty(), "{refused:?}"),
+        }
+    }
+}
+
+/// What is there when a document is signed is what the signed revision has it be. A later one
+/// that has a field draw a page's content, and then writes that again, has changed the page.
+#[test]
+fn a_later_revision_is_not_believed_about_what_was_signed() {
+    let blue = "<< /Length 25 >>\nstream\n0 0 1 rg 10 60 80 80 re f \nendstream";
+    let form = laid_out(&[
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R] /Contents 5 0 R >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (Name) /Rect [10 10 200 40] /F 4 >>",
+        blue,
+    ]);
+    let certified = certify(form, Certification::FormFillSigningAndAnnotations, None);
+    let widget = |look: u32| {
+        format!(
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (Name) /Rect [10 10 200 40] /F 4 \
+             /V (Ada) /AP << /N {look} 0 R >> >>"
+        )
+    };
+    let look = "<< /Subtype /Form /BBox [0 0 190 30] /Length 0 >>\nstream\n\nendstream";
+
+    // A look of its own is what a fill writes, and it is no matter what is free to be one.
+    let filled = appended(&certified, &[(4, &widget(90)), (90, look)], 1);
+    let report = report_of(&filled);
+    assert_eq!(report.changes.len(), 2, "{:?}", report.changes);
+    assert_eq!(report.disallowed().count(), 0, "{:?}", report.changes);
+    assert_eq!(of_object(&report, 4).change, Change::Altered);
+    assert_eq!(of_object(&report, 90).change, Change::Added);
+
+    let drawn = appended(&certified, &[(4, &widget(5)), (5, look)], 1);
+    let report = report_of(&drawn);
+    assert!(of_object(&report, 4).permitted);
+    let content = Modification {
+        object: ObjRef::new(5, 0),
+        change: Change::Altered,
+        what: Touched::Other,
+        permitted: false,
+    };
+    assert_eq!(of_object(&report, 5), &content);
+
+    // And what is no longer there was what it was signed as.
+    let gone = appended(&certified, &[(5, "")], 1);
+    let change = Change::Removed;
+    assert_eq!(
+        of_object(&report_of(&gone), 5),
+        &Modification { change, ..content }
+    );
+}
+
+/// The catalog is the object that the trailer names (7.5.5). A revision of nothing but a trailer
+/// can have another of the objects that were signed be it, and the document is another then.
+#[test]
+fn a_trailer_that_names_another_catalog_changes_the_document() {
+    let form = |second: &str| {
+        laid_out(&[
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R] >>",
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (Name) /Rect [10 10 200 40] /F 4 >>",
+            second,
+            "<< /Type /Pages /Kids [7 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 6 0 R /MediaBox [0 0 900 900] >>",
+        ])
+    };
+    // The second has the signature, under the numbers that signing gives it.
+    let certified = certify(form("null"), Certification::FormFillAndSigning, None);
+    let signature = only_signature(&Document::open(certified).expect("it opens"));
+    let field = signature.field_ref.expect("its field");
+    let value = signature.value_ref.expect("its dictionary");
+    let certified = certify(
+        form(&format!(
+            "<< /Type /Catalog /Pages 6 0 R /AcroForm << /Fields [4 0 R {field}] >> \
+             /Perms << /DocMDP {value} >> >>"
+        )),
+        Certification::FormFillAndSigning,
+        None,
+    );
+
+    let same = appended(&certified, &[], 1);
+    assert!(report_of(&same).is_unmodified());
+
+    let another = appended(&certified, &[], 5);
+    let report = report_of(&another);
+    let catalog = Modification {
+        object: ObjRef::new(5, 0),
+        change: Change::Altered,
+        what: Touched::Catalog,
+        permitted: false,
+    };
+    assert_eq!(report.changes, [catalog]);
+}
+
+/// What a signature permits is what it said when it was made. A later revision can write its
+/// dictionary again, to have it say more or to name another array that does, or can add one that
+/// states the bytes of the first: nothing is permitted by any of these.
+#[test]
+fn a_later_revision_does_not_say_what_a_signature_permits() {
+    let certified = certify(form_document(), Certification::NoChanges, None);
+    let document = Document::open(certified.clone()).expect("it opens");
+    let signature = only_signature(&document);
+    let own = signature.value_ref.expect("its dictionary").num;
+    let field = signature.field_ref.expect("its field").num;
+    let [start, end] = [signature.spans[0].end, signature.spans[1].start];
+    let stated = |rest: &str| {
+        let value = "00".repeat(8);
+        format!(
+            "<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached \
+             /ByteRange [0 {start} {end} {}] /Contents <{value}> {rest} >>",
+            signature.spans[1].end - end
+        )
+    };
+    let another = "<< /Type /Annot /Subtype /Square /Rect [9 9 99 99] /C [1 0 0] >>";
+    let page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] \
+                /Annots [4 0 R {field} 0 R 90 0 R] >>";
+    let page = page.replace("{field}", &field.to_string());
+    let level = "/Reference [<< /TransformMethod /DocMDP /TransformParams << /P 3 >> >>]";
+
+    for rest in [level, "", "/Reference 91 0 R"] {
+        let changed = [
+            (3, page.as_str()),
+            (own, &stated(rest)),
+            (90, another),
+            (
+                91,
+                "[<< /TransformMethod /DocMDP /TransformParams << /P 3 >> >>]",
+            ),
+        ];
+        let document = appended(&certified, &changed, 1);
+        let signatures = document.signatures();
+        let its = |of: &&tinker_pdf::Signature| of.value_ref.is_some_and(|at| at.num == own);
+        let signature = signatures.iter().find(its).expect("it is there");
+        assert_ne!(signature.certification, Some(Certification::NoChanges));
+        let report = signature.modifications(&document);
+        assert_eq!(report.certification, Some(Certification::NoChanges));
+        let refused: Vec<u32> = report
+            .disallowed()
+            .map(|change| change.object.num)
+            .collect();
+        assert_eq!(refused, [3, own, 90, 91], "{rest}");
+    }
+
+    // A dictionary that was not there says of nothing that it was signed, and is no signature.
+    let widget = "<< /Type /Annot /Subtype /Widget /FT /Sig /T (Certification) /V 92 0 R \
+                  /Rect [0 0 0 0] /F 132 /P 3 0 R >>";
+    let changed = [(field, widget), (92, &stated(level))];
+    let document = appended(&certified, &changed, 1);
+    let signatures = document.signatures();
+    let its = |of: &&tinker_pdf::Signature| of.value_ref.is_some_and(|at| at.num == 92);
+    let signature = signatures.iter().find(its).expect("it is read as one");
+    let report = signature.modifications(&document);
+    assert_eq!(report.certification, None, "none that was made with it");
+    let refused: Vec<u32> = report
+        .disallowed()
+        .map(|change| change.object.num)
+        .collect();
+    assert_eq!(refused, [92]);
+}
+
+/// 7.5.7: an object is where its object stream is, and is written again when that is, with no
+/// entry of its own that says so. What a save adds to store objects in says nothing itself.
+#[test]
+fn an_object_stream_is_what_is_in_it() {
+    let packed = Document::open(form_document()).expect("it opens").editor();
+    let packed = packed.save(&WriteOptions {
+        object_streams: true,
+        ..Default::default()
+    });
+    let packed = rewritten("the form, in an object stream", form_document(), packed);
+    let certified = certify(
+        packed.cos().bytes().to_vec(),
+        Certification::FormFillAndSigning,
+        None,
+    );
+
+    // The update states its places in a stream, as the file it goes on from does.
+    let mut editor = Document::open(certified.clone()).expect("reopens").editor();
+    assert!(editor.fill_field("Name", "Ada Lovelace").is_ok());
+    let filled = editor.save(&incremental());
+    let filled = rewritten("the packed form, filled", form_document(), filled);
+    let report = report_of(&filled);
+    assert!(!report.is_unmodified());
+    assert_eq!(report.disallowed().count(), 0, "{:?}", report.changes);
+
+    let certified = Document::open(certified).expect("it opens");
+    let cos = certified.cos();
+    let kids = cos.intern(b"Kids");
+    let packed = cos.xref().iter().find_map(|(num, entry)| {
+        let XrefEntry::InStream { stream_num, .. } = entry else {
+            return None;
+        };
+        let object = cos.get(ObjRef::new(num, 0)).ok()?;
+        object.as_dict()?.get(kids).map(|_| (num, stream_num))
+    });
+    let (pages, stream_num) = packed.expect("the page tree is in an object stream");
+    let store = ObjRef::new(stream_num, 0);
+    let object = cos.get(store).expect("the object stream");
+    let dict = object.as_dict().expect("its dictionary");
+    let number = |key: &[u8]| cos.resolve_key(dict, cos.intern(key)).as_int();
+    let (count, first) = (number(b"N").expect("/N"), number(b"First").expect("/First"));
+    let data = cos.stream_decoded(store).expect("its objects");
+    let data = String::from_utf8(data.to_vec()).expect("they are text");
+    assert_eq!(data.matches("/Count 1").count(), 1);
+    let data = data.replace("/Count 1", "/Count 9");
+    let body = format!(
+        "<< /Type /ObjStm /N {count} /First {first} /Length {} >>\nstream\n{data}\nendstream",
+        data.len()
+    );
+    let root = cos.trailer().get_ref(Name::ROOT).expect("its catalog");
+    let changed = appended(cos.bytes(), &[(stream_num, &body)], root.num);
+    let report = report_of(&changed);
+    let pages = of_object(&report, pages);
+    assert_eq!(pages.change, Change::Altered);
+    assert_eq!(pages.what, Touched::Other);
+    assert!(!pages.permitted);
 }
 
 /// **The blind spot, measured rather than claimed.**
