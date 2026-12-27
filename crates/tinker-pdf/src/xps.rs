@@ -1,6 +1,177 @@
 //! An XPS package opens as the fixed document it is (gap 30, milestones 3, 4
 //! and 6).
 //!
+//! # A package, opened
+//!
+//! Its pages are as large as their markup says, in units of which an inch has
+//! 96, and points has it 72:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/pages.xps");
+//! # let file = std::fs::read(path)?;
+//! use tinker_pdf::xps::UNITS_TO_POINTS;
+//! use tinker_pdf::Document;
+//!
+//! let document = Document::open(file)?;
+//! assert_eq!(document.page_count(), 2);
+//! let (width, height) = document.page(0).ok_or("a page")?.size();
+//! assert_eq!((width, height), (240.0 * UNITS_TO_POINTS, 160.0 * UNITS_TO_POINTS));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! An archive that is there already is told from a comic by [`route`], which
+//! hands back what is no package:
+//!
+//! ```
+//! # let data = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats");
+//! # let read = |name: &str| std::fs::read(format!("{data}/{name}"));
+//! # let files = [read("pages.xps")?, read("comic.cbz")?];
+//! use tinker_pdf::cbz::{ZipArchive, ZipLimits};
+//! use tinker_pdf::xps::{route, Limits, Routing};
+//!
+//! let mut told = Vec::new();
+//! for file in &files {
+//!     let archive = ZipArchive::open(&file[..], &ZipLimits::DEFAULT)?;
+//!     told.push(match route(archive, &Limits::DEFAULT) {
+//!         Routing::Document(pdf, report) => {
+//!             assert!(pdf.starts_with(b"%PDF-"));
+//!             format!("a document of {} pages", report.pages().len())
+//!         }
+//!         Routing::Refused(why) => why.to_string(),
+//!         Routing::NotXps(archive) => format!("an archive of {} files", archive.entries().len()),
+//!     });
+//! }
+//! assert_eq!(told, ["a document of 2 pages", "an archive of 3 files"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # What it may cost
+//!
+//! A package is held to as much as a long document needs, and a caller with
+//! little memory may hold it to a part of that:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/pages.xps");
+//! # let file = std::fs::read(path)?;
+//! use tinker_pdf::cbz::{ZipArchive, ZipLimits};
+//! use tinker_pdf::xps::{route, Limits, Routing, MAX_XPS_ELEMENTS, MAX_XPS_GLYPHS};
+//! use tinker_pdf::xps::{MAX_XPS_PAGES, MAX_XPS_PARTS, MAX_XPS_SEGMENTS};
+//! use tinker_pdf::ArchiveRefusal;
+//!
+//! let small = Limits {
+//!     max_parts: MAX_XPS_PARTS / 16,
+//!     max_pages: MAX_XPS_PAGES / 16,
+//!     max_elements: MAX_XPS_ELEMENTS / 16,
+//!     max_segments: MAX_XPS_SEGMENTS / 16,
+//!     max_glyphs: MAX_XPS_GLYPHS / 16,
+//!     ..Limits::DEFAULT
+//! };
+//! let archive = ZipArchive::open(&file[..], &ZipLimits::DEFAULT)?;
+//! assert!(matches!(route(archive, &small), Routing::Document(..)));
+//! // Past any of them it is refused, and no page of it is left out.
+//! let archive = ZipArchive::open(&file[..], &ZipLimits::DEFAULT)?;
+//! let routed = route(archive, &Limits { max_pages: 1, ..small });
+//! assert!(matches!(routed, Routing::Refused(ArchiveRefusal::TooLarge)));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # The two dialects
+//!
+//! A package says which it is by the names in it, and there are three that
+//! differ. With those of the other in their place it is a document of the
+//! other:
+//!
+//! ```
+//! # use tinker_pdf_zip::write::{EntryOptions, Writer};
+//! # fn rewritten(file: &[u8], change: impl Fn(&str, &str) -> String) -> Vec<u8> {
+//! #     let limits = tinker_pdf_zip::Limits::DEFAULT;
+//! #     let mut from = tinker_pdf_zip::Archive::open(file, &limits).expect("a ZIP");
+//! #     let mut to = Writer::new(Vec::new());
+//! #     for at in 0..from.entries().len() {
+//! #         let name = from.entries()[at].name.clone();
+//! #         let data = from.read(at).expect("an entry").into_owned();
+//! #         let data = match std::str::from_utf8(&data) {
+//! #             Ok(text) => change(&name, text).into_bytes(),
+//! #             Err(_) => data,
+//! #         };
+//! #         to.add(&name, &data, &EntryOptions::STORED).expect("it is added");
+//! #     }
+//! #     to.finish().expect("it is written")
+//! # }
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/pages.xps");
+//! # let file = std::fs::read(path)?;
+//! use tinker_pdf::xps::{
+//!     OPENXPS_FIXED_REPRESENTATION, OPENXPS_NAMESPACE, OPENXPS_REQUIRED_RESOURCE,
+//! };
+//! use tinker_pdf::xps::{
+//!     XPS_1_0_FIXED_REPRESENTATION, XPS_1_0_NAMESPACE, XPS_1_0_REQUIRED_RESOURCE,
+//! };
+//! use tinker_pdf::{Dialect, Document};
+//!
+//! // `rewritten` makes a ZIP again, with what a closure makes of each text in it.
+//! let other = rewritten(&file, |_, text| {
+//!     text.replace(XPS_1_0_FIXED_REPRESENTATION, OPENXPS_FIXED_REPRESENTATION)
+//!         .replace(XPS_1_0_REQUIRED_RESOURCE, OPENXPS_REQUIRED_RESOURCE)
+//!         .replace(XPS_1_0_NAMESPACE, OPENXPS_NAMESPACE)
+//! });
+//! let dialect = |file: Vec<u8>| Document::open(file).ok()?.archive()?.xps_dialect();
+//! assert_eq!(dialect(file), Some(Dialect::Xps1));
+//! assert_eq!(dialect(other), Some(Dialect::OpenXps));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A reader of the parts tells it by the first name that it meets, and goes on
+//! with the others:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/pages.xps");
+//! # let file = std::fs::read(path)?;
+//! use tinker_pdf::cbz::{ZipArchive, ZipLimits};
+//! use tinker_pdf::xps::opc::{Package, PartName};
+//! use tinker_pdf::xps::{dialect_of, fixed_representation_dialect};
+//! use tinker_pdf::XmlLimits;
+//!
+//! let archive = ZipArchive::open(&file[..], &ZipLimits::DEFAULT)?;
+//! let mut package = Package::open(archive, ZipLimits::DEFAULT.max_name_len, XmlLimits::DEFAULT);
+//! let own = package.relationships(None).map_err(|why| why.to_string())?;
+//! let dialect =
+//!     own.iter().find_map(|one| fixed_representation_dialect(&one.kind)).ok_or("no XPS")?;
+//! assert_eq!(own[0].kind, dialect.fixed_representation());
+//! assert_eq!(dialect_of(Some(dialect.namespace())), Some(dialect));
+//! // What the second page needs to be drawn is a relationship of its own.
+//! let page = PartName::from_absolute("/Documents/1/Pages/2.fpage").ok_or("a part name")?;
+//! let needs = package.relationships(Some(&page)).map_err(|why| why.to_string())?;
+//! assert_eq!(needs[0].kind, dialect.required_resource());
+//! assert_eq!(needs[0].target, "/Resources/picture.png");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What leads to a page is told by its media type, which is the same in both,
+//! and by no name:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/pages.xps");
+//! # let file = std::fs::read(path)?;
+//! use tinker_pdf::cbz::{ZipArchive, ZipLimits};
+//! use tinker_pdf::xps::opc::{Package, PartName};
+//! use tinker_pdf::xps::{
+//!     FIXED_DOCUMENT_MEDIA_TYPE, FIXED_DOCUMENT_SEQUENCE_MEDIA_TYPE, FIXED_PAGE_MEDIA_TYPE,
+//! };
+//! use tinker_pdf::XmlLimits;
+//!
+//! let archive = ZipArchive::open(&file[..], &ZipLimits::DEFAULT)?;
+//! let mut package = Package::open(archive, ZipLimits::DEFAULT.max_name_len, XmlLimits::DEFAULT);
+//! for (name, kind) in [
+//!     ("/Sequence.fdseq", FIXED_DOCUMENT_SEQUENCE_MEDIA_TYPE),
+//!     ("/Documents/1/FixedDocument.fdoc", FIXED_DOCUMENT_MEDIA_TYPE),
+//!     ("/Documents/1/Pages/1.fpage", FIXED_PAGE_MEDIA_TYPE),
+//! ] {
+//!     let part = PartName::from_absolute(name).ok_or("a part name")?;
+//!     assert_eq!(package.media_type(&part), Ok(Some(kind)));
+//! }
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! # The defect this module exists to remove
 //!
 //! Gap 29 taught [`crate::Document::open`] to sniff `PK\x03\x04`, and **one
@@ -312,6 +483,71 @@ pub const MAX_XPS_GLYPHS: usize = 1 << 21;
 ///
 /// Reachable: `a_static_resource_chain_past_the_depth_cap_is_named`, against
 /// `tinker_pdf_xml::limits::MAX_XML_TOKENS` entries one dictionary could hold.
+///
+/// A colour that is named by a name, and that by another, as often as is
+/// followed and once more:
+///
+/// ```
+/// # use tinker_pdf_zip::write::{EntryOptions, Writer};
+/// # fn rewritten(file: &[u8], change: impl Fn(&str, &str) -> String) -> Vec<u8> {
+/// #     let limits = tinker_pdf_zip::Limits::DEFAULT;
+/// #     let mut from = tinker_pdf_zip::Archive::open(file, &limits).expect("a ZIP");
+/// #     let mut to = Writer::new(Vec::new());
+/// #     for at in 0..from.entries().len() {
+/// #         let name = from.entries()[at].name.clone();
+/// #         let data = from.read(at).expect("an entry").into_owned();
+/// #         let data = match std::str::from_utf8(&data) {
+/// #             Ok(text) => change(&name, text).into_bytes(),
+/// #             Err(_) => data,
+/// #         };
+/// #         to.add(&name, &data, &EntryOptions::STORED).expect("it is added");
+/// #     }
+/// #     to.finish().expect("it is written")
+/// # }
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/pages.xps");
+/// # let file = std::fs::read(path)?;
+/// # let page = |inside: &str| {
+/// #     let own = tinker_pdf::xps::XPS_1_0_NAMESPACE;
+/// #     let keys = format!("{own}/resourcedictionary-key");
+/// #     let head = format!(r#"<FixedPage xmlns="{own}" xmlns:x="{keys}" Width="96" Height="96""#);
+/// #     let page = format!(r#"{head} xml:lang="en">{inside}</FixedPage>"#);
+/// #     rewritten(&file, |name, text| match name {
+/// #         "Documents/1/Pages/1.fpage" => page.clone(),
+/// #         _ => text.to_owned(),
+/// #     })
+/// # };
+/// # let told = |file: Vec<u8>| -> Vec<XpsElementDefect> {
+/// #     let document = tinker_pdf::Document::open(file).expect("it opens");
+/// #     let report = document.archive().expect("a report");
+/// #     let defects = report.warnings().iter().filter_map(|warning| match warning {
+/// #         tinker_pdf::ArchiveWarning::XpsElement { defect, .. } => Some(*defect),
+/// #         _ => None,
+/// #     });
+/// #     defects.collect()
+/// # };
+/// use tinker_pdf::xps::MAX_XPS_RESOURCE_DEPTH;
+/// use tinker_pdf::XpsElementDefect;
+///
+/// let names = |aliases: usize| {
+///     let brush = |at: usize, color: String| {
+///         format!(r#"<SolidColorBrush x:Key="k{at}" Color="{color}"/>"#)
+///     };
+///     let mut all = brush(aliases, "#FF2050A0".to_owned());
+///     for at in 0..aliases {
+///         all += &brush(at, format!("{{StaticResource k{}}}", at + 1));
+///     }
+///     let dictionary = format!("<ResourceDictionary>{all}</ResourceDictionary>");
+///     format!(
+///         r#"<FixedPage.Resources>{dictionary}</FixedPage.Resources>
+///         <Path Data="M 0,0 L 20,0 20,20 Z" Fill="{{StaticResource k0}}"/>"#
+///     )
+/// };
+/// // `page` is a package with this on its first page, and `told` what is told of one.
+/// assert_eq!(told(page(&names(MAX_XPS_RESOURCE_DEPTH))), []);
+/// let once_more = told(page(&names(MAX_XPS_RESOURCE_DEPTH + 1)));
+/// assert_eq!(once_more, [XpsElementDefect::BrushTooDeep]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_XPS_RESOURCE_DEPTH: usize = 16;
 
 /// The most colour components a `ContextColor` may state.
@@ -328,6 +564,62 @@ pub const MAX_XPS_RESOURCE_DEPTH: usize = 16;
 /// enough to ask for a great many `f64`s out of one small element.
 ///
 /// Reachable: `a_context_color_with_more_channels_than_icc_allows_is_syntax`.
+///
+/// A colour with one channel more is no colour, whatever its profile is:
+///
+/// ```
+/// # use tinker_pdf_zip::write::{EntryOptions, Writer};
+/// # fn rewritten(file: &[u8], change: impl Fn(&str, &str) -> String) -> Vec<u8> {
+/// #     let limits = tinker_pdf_zip::Limits::DEFAULT;
+/// #     let mut from = tinker_pdf_zip::Archive::open(file, &limits).expect("a ZIP");
+/// #     let mut to = Writer::new(Vec::new());
+/// #     for at in 0..from.entries().len() {
+/// #         let name = from.entries()[at].name.clone();
+/// #         let data = from.read(at).expect("an entry").into_owned();
+/// #         let data = match std::str::from_utf8(&data) {
+/// #             Ok(text) => change(&name, text).into_bytes(),
+/// #             Err(_) => data,
+/// #         };
+/// #         to.add(&name, &data, &EntryOptions::STORED).expect("it is added");
+/// #     }
+/// #     to.finish().expect("it is written")
+/// # }
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/pages.xps");
+/// # let file = std::fs::read(path)?;
+/// # let page = |inside: &str| {
+/// #     let own = tinker_pdf::xps::XPS_1_0_NAMESPACE;
+/// #     let keys = format!("{own}/resourcedictionary-key");
+/// #     let head = format!(r#"<FixedPage xmlns="{own}" xmlns:x="{keys}" Width="96" Height="96""#);
+/// #     let page = format!(r#"{head} xml:lang="en">{inside}</FixedPage>"#);
+/// #     rewritten(&file, |name, text| match name {
+/// #         "Documents/1/Pages/1.fpage" => page.clone(),
+/// #         _ => text.to_owned(),
+/// #     })
+/// # };
+/// # let told = |file: Vec<u8>| -> Vec<XpsElementDefect> {
+/// #     let document = tinker_pdf::Document::open(file).expect("it opens");
+/// #     let report = document.archive().expect("a report");
+/// #     let defects = report.warnings().iter().filter_map(|warning| match warning {
+/// #         tinker_pdf::ArchiveWarning::XpsElement { defect, .. } => Some(*defect),
+/// #         _ => None,
+/// #     });
+/// #     defects.collect()
+/// # };
+/// use tinker_pdf::xps::MAX_XPS_COLOUR_CHANNELS;
+/// use tinker_pdf::XpsElementDefect;
+///
+/// let ink = |channels: usize| {
+///     let amounts = vec!["0.5"; channels].join(",");
+///     let fill = format!("ContextColor /inks.icc 1.0,{amounts}");
+///     format!(r#"<Path Data="M 0,0 L 20,0 20,20 Z" Fill="{fill}"/>"#)
+/// };
+/// // `page` is a package with this on its first page, and `told` what is told of one.
+/// let most = told(page(&ink(MAX_XPS_COLOUR_CHANNELS)));
+/// assert_eq!(most, [XpsElementDefect::ColourProfileUnresolved]);
+/// let one_more = told(page(&ink(MAX_XPS_COLOUR_CHANNELS + 1)));
+/// assert_eq!(one_more, [XpsElementDefect::BrushUnreadable]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_XPS_COLOUR_CHANNELS: usize = 15;
 
 /// How deep a `VisualBrush` may nest inside another one.
@@ -360,6 +652,68 @@ pub const MAX_XPS_COLOUR_CHANNELS: usize = 15;
 ///
 /// Reachable: `a_visual_brush_nested_past_the_depth_cap_is_named` and
 /// `a_visual_brush_that_reaches_itself_is_a_cycle_and_not_a_depth`.
+///
+/// A shape filled with a shape that is filled with a shape, as often as is
+/// drawn and once more:
+///
+/// ```
+/// # use tinker_pdf_zip::write::{EntryOptions, Writer};
+/// # fn rewritten(file: &[u8], change: impl Fn(&str, &str) -> String) -> Vec<u8> {
+/// #     let limits = tinker_pdf_zip::Limits::DEFAULT;
+/// #     let mut from = tinker_pdf_zip::Archive::open(file, &limits).expect("a ZIP");
+/// #     let mut to = Writer::new(Vec::new());
+/// #     for at in 0..from.entries().len() {
+/// #         let name = from.entries()[at].name.clone();
+/// #         let data = from.read(at).expect("an entry").into_owned();
+/// #         let data = match std::str::from_utf8(&data) {
+/// #             Ok(text) => change(&name, text).into_bytes(),
+/// #             Err(_) => data,
+/// #         };
+/// #         to.add(&name, &data, &EntryOptions::STORED).expect("it is added");
+/// #     }
+/// #     to.finish().expect("it is written")
+/// # }
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/pages.xps");
+/// # let file = std::fs::read(path)?;
+/// # let page = |inside: &str| {
+/// #     let own = tinker_pdf::xps::XPS_1_0_NAMESPACE;
+/// #     let keys = format!("{own}/resourcedictionary-key");
+/// #     let head = format!(r#"<FixedPage xmlns="{own}" xmlns:x="{keys}" Width="96" Height="96""#);
+/// #     let page = format!(r#"{head} xml:lang="en">{inside}</FixedPage>"#);
+/// #     rewritten(&file, |name, text| match name {
+/// #         "Documents/1/Pages/1.fpage" => page.clone(),
+/// #         _ => text.to_owned(),
+/// #     })
+/// # };
+/// # let told = |file: Vec<u8>| -> Vec<XpsElementDefect> {
+/// #     let document = tinker_pdf::Document::open(file).expect("it opens");
+/// #     let report = document.archive().expect("a report");
+/// #     let defects = report.warnings().iter().filter_map(|warning| match warning {
+/// #         tinker_pdf::ArchiveWarning::XpsElement { defect, .. } => Some(*defect),
+/// #         _ => None,
+/// #     });
+/// #     defects.collect()
+/// # };
+/// use tinker_pdf::xps::MAX_XPS_VISUAL_DEPTH;
+/// use tinker_pdf::XpsElementDefect;
+///
+/// let square = "M 0,0 L 20,0 20,20 0,20 Z";
+/// let nest = |depth: usize| {
+///     let innermost = format!(r##"<Path Data="{square}" Fill="#FF2050A0"/>"##);
+///     (0..depth).fold(innermost, |inside, _| {
+///         format!(
+///             r#"<Path Data="{square}"><Path.Fill><VisualBrush Viewbox="0,0,20,20"
+///             Viewport="0,0,20,20" ViewboxUnits="Absolute" ViewportUnits="Absolute">
+///             <VisualBrush.Visual>{inside}</VisualBrush.Visual></VisualBrush></Path.Fill></Path>"#
+///         )
+///     })
+/// };
+/// // `page` is a package with this on its first page, and `told` what is told of one.
+/// assert_eq!(told(page(&nest(MAX_XPS_VISUAL_DEPTH))), []);
+/// let once_more = told(page(&nest(MAX_XPS_VISUAL_DEPTH + 1)));
+/// assert_eq!(once_more, [XpsElementDefect::BrushTooDeep]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_XPS_VISUAL_DEPTH: usize = 8;
 
 /// The two relations, in `const` blocks so a build that broke either **does not
@@ -577,6 +931,39 @@ impl Default for Limits {
 /// markup read and whose `Glyphs` did not is honest about exactly that much.
 ///
 /// Remedy: have the program that made the package write that page again.
+///
+/// A document whose second page is not in the package has a page in its place:
+///
+/// ```
+/// # use tinker_pdf_zip::write::{EntryOptions, Writer};
+/// # fn rewritten(file: &[u8], change: impl Fn(&str, &str) -> String) -> Vec<u8> {
+/// #     let limits = tinker_pdf_zip::Limits::DEFAULT;
+/// #     let mut from = tinker_pdf_zip::Archive::open(file, &limits).expect("a ZIP");
+/// #     let mut to = Writer::new(Vec::new());
+/// #     for at in 0..from.entries().len() {
+/// #         let name = from.entries()[at].name.clone();
+/// #         let data = from.read(at).expect("an entry").into_owned();
+/// #         let data = match std::str::from_utf8(&data) {
+/// #             Ok(text) => change(&name, text).into_bytes(),
+/// #             Err(_) => data,
+/// #         };
+/// #         to.add(&name, &data, &EntryOptions::STORED).expect("it is added");
+/// #     }
+/// #     to.finish().expect("it is written")
+/// # }
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/pages.xps");
+/// # let file = std::fs::read(path)?;
+/// use tinker_pdf::{ArchiveWarning, Document, XpsPageDefect};
+///
+/// // `rewritten` makes a ZIP again, with what a closure makes of each text in it.
+/// let file = rewritten(&file, |_, text| text.replace("Pages/2.fpage", "Pages/3.fpage"));
+/// let document = Document::open(file)?;
+/// assert_eq!(document.page_count(), 2);
+/// let warnings = document.archive().ok_or("a report")?.warnings();
+/// let defect = XpsPageDefect::SourceUnresolved;
+/// assert_eq!(warnings, [ArchiveWarning::XpsPage { page: 1, defect }]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum XpsPageDefect {
@@ -680,6 +1067,53 @@ impl core::fmt::Display for XpsPageDefect {
 ///
 /// Remedy: have the program that made the package write that page again. What
 /// else is on the page is drawn.
+///
+/// A shape that is none is left out, and one whose colour nobody states is
+/// drawn in grey:
+///
+/// ```
+/// # use tinker_pdf_zip::write::{EntryOptions, Writer};
+/// # fn rewritten(file: &[u8], change: impl Fn(&str, &str) -> String) -> Vec<u8> {
+/// #     let limits = tinker_pdf_zip::Limits::DEFAULT;
+/// #     let mut from = tinker_pdf_zip::Archive::open(file, &limits).expect("a ZIP");
+/// #     let mut to = Writer::new(Vec::new());
+/// #     for at in 0..from.entries().len() {
+/// #         let name = from.entries()[at].name.clone();
+/// #         let data = from.read(at).expect("an entry").into_owned();
+/// #         let data = match std::str::from_utf8(&data) {
+/// #             Ok(text) => change(&name, text).into_bytes(),
+/// #             Err(_) => data,
+/// #         };
+/// #         to.add(&name, &data, &EntryOptions::STORED).expect("it is added");
+/// #     }
+/// #     to.finish().expect("it is written")
+/// # }
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/pages.xps");
+/// # let file = std::fs::read(path)?;
+/// # let page = |inside: &str| {
+/// #     let own = tinker_pdf::xps::XPS_1_0_NAMESPACE;
+/// #     let keys = format!("{own}/resourcedictionary-key");
+/// #     let head = format!(r#"<FixedPage xmlns="{own}" xmlns:x="{keys}" Width="96" Height="96""#);
+/// #     let page = format!(r#"{head} xml:lang="en">{inside}</FixedPage>"#);
+/// #     rewritten(&file, |name, text| match name {
+/// #         "Documents/1/Pages/1.fpage" => page.clone(),
+/// #         _ => text.to_owned(),
+/// #     })
+/// # };
+/// use tinker_pdf::{ArchiveWarning, Document, XpsElementDefect};
+///
+/// // `page` is a package with this on its first page.
+/// let file = page(
+///     r##"<Path Data="M 0,0 L 20" Fill="#FF2050A0"/>
+///         <Path Data="M 0,0 L 20,0 20,20 Z" Fill="{StaticResource accent}"/>"##,
+/// );
+/// let document = Document::open(file)?;
+/// let warnings = document.archive().ok_or("a report")?.warnings();
+/// let told = [XpsElementDefect::GeometryUnreadable, XpsElementDefect::BrushUnresolved];
+/// let told = told.map(|defect| ArchiveWarning::XpsElement { page: 0, defect });
+/// assert_eq!(warnings, told);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum XpsElementDefect {

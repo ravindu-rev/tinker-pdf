@@ -1,6 +1,55 @@
 //! Font parts: 9.1.7's `FontUri`, and 9.1.7.3's thirty-two XORs (gap 30,
 //! milestone 7).
 //!
+//! # A font, made readable
+//!
+//! A page names the part that its font is, and the part has its key in its
+//! name:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+//! # let font = std::fs::read(path)?;
+//! use tinker_pdf::xps::font::{deobfuscate, font_uri, obfuscation_key};
+//! use tinker_pdf::xps::opc::PartName;
+//!
+//! // What a page names is a part, and perhaps which face of it.
+//! let uri = "/Resources/0D2F1A3B-4C5D-6E7F-8091-A2B3C4D5E6F7.odttf#0";
+//! let (reference, face) = font_uri(uri);
+//! assert_eq!(face, Some("0"));
+//! let part = PartName::from_absolute(reference).ok_or("a part name")?;
+//!
+//! // The part has the first 32 bytes of the font under the key that is its name.
+//! let key = obfuscation_key(&part).ok_or("it is named by a key")?;
+//! let mut hidden = font.clone();
+//! hidden[..32].iter_mut().enumerate().for_each(|(at, byte)| *byte ^= key[at % 16]);
+//! assert_ne!(hidden, font);
+//! assert_eq!(deobfuscate(&part, &hidden), Some(font));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! Whether a font is written so is said by its media type, in whatever case
+//! that is written, and not by its name:
+//!
+//! ```
+//! use tinker_pdf::xps::font::OBFUSCATED_FONT_MEDIA_TYPE;
+//! use tinker_pdf::xps::opc::{ContentTypes, PartName, CONTENT_TYPES_NAMESPACE};
+//! use tinker_pdf::XmlLimits;
+//!
+//! let types = format!(
+//!     r#"<Types xmlns="{}"><Default Extension="ODTTF" ContentType="{}"/></Types>"#,
+//!     CONTENT_TYPES_NAMESPACE, OBFUSCATED_FONT_MEDIA_TYPE
+//! );
+//! let types = ContentTypes::parse(types.as_bytes(), &XmlLimits::DEFAULT);
+//! let types = types.map_err(|why| why.to_string())?;
+//! let is_hidden = |name: &str| {
+//!     let kind = PartName::from_absolute(name)
+//!         .and_then(|part| types.media_type(&part).map(str::to_owned));
+//!     kind.is_some_and(|kind| kind.eq_ignore_ascii_case(OBFUSCATED_FONT_MEDIA_TYPE))
+//! };
+//! assert!(is_hidden("/a.odttf") && !is_hidden("/a.ttf"));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! # The de-obfuscation is a permutation, and the permutation is the whole of
 //! it
 //!

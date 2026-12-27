@@ -6,6 +6,142 @@
 //! publishes today and what was read to write this. The rules are unchanged and
 //! the numbering is not, so a reader chasing E.3's "§9.2" will find it at 7.3.
 //!
+//! # A package, read
+//!
+//! The part that a package is about is a relationship of its own, and each part
+//! has a media type:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/pages.xps");
+//! # let file = std::fs::read(path)?;
+//! use tinker_pdf::cbz::{ZipArchive, ZipLimits};
+//! use tinker_pdf::xps::opc::{resolve_reference, Package, PartName, Relationship, PACKAGE_ROOT};
+//! use tinker_pdf::xps::FIXED_DOCUMENT_SEQUENCE_MEDIA_TYPE;
+//! use tinker_pdf::XmlLimits;
+//!
+//! let archive = ZipArchive::open(&file[..], &ZipLimits::DEFAULT)?;
+//! let mut package = Package::open(archive, ZipLimits::DEFAULT.max_name_len, XmlLimits::DEFAULT);
+//! package.validate(1000)?;
+//! let own: Vec<Relationship> = package.relationships(None).map_err(|why| why.to_string())?;
+//! let target = resolve_reference(PACKAGE_ROOT, &own[0].target).ok_or("it is in the package")?;
+//! let sequence = PartName::from_absolute(&target).ok_or("a part name")?;
+//! assert_eq!(package.media_type(&sequence), Ok(Some(FIXED_DOCUMENT_SEQUENCE_MEDIA_TYPE)));
+//! let markup = package.read_part(&sequence).map_err(|why| why.to_string())?;
+//! assert!(String::from_utf8_lossy(markup).contains("<DocumentReference Source="));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What is in it, by the archive's entries and by its parts:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/pages.xps");
+//! # let file = std::fs::read(path)?;
+//! use tinker_pdf::cbz::{ZipArchive, ZipLimits};
+//! use tinker_pdf::xps::opc::{Item, Package, PackageDefect, PartName};
+//! use tinker_pdf::xps::opc::{
+//!     CONTENT_TYPES_ITEM, PACKAGE_RELATIONSHIPS_ITEM, PACKAGE_RELATIONSHIPS_PART,
+//! };
+//! use tinker_pdf::XmlLimits;
+//!
+//! let archive = ZipArchive::open(&file[..], &ZipLimits::DEFAULT)?;
+//! let mut package = Package::open(archive, ZipLimits::DEFAULT.max_name_len, XmlLimits::DEFAULT);
+//! // Every entry of this one is a part but the one that says what each part is.
+//! let types = package.item_index(CONTENT_TYPES_ITEM).ok_or("it is there")?;
+//! assert_eq!(package.items()[types], Item::ContentTypes);
+//! assert_eq!(package.part_count(), package.archive().entries().len() - 1);
+//! assert_eq!(package.parts().filter(|part| part.extension() == Some("fpage")).count(), 2);
+//!
+//! let name = PartName::from_absolute(PACKAGE_RELATIONSHIPS_PART).ok_or("a part name")?;
+//! assert_eq!(package.index_of(&name), package.item_index(PACKAGE_RELATIONSHIPS_ITEM));
+//! let index = package.index_of(&name).ok_or("it is there")?;
+//! assert!(package.read(index).is_ok_and(|bytes| bytes.starts_with(b"<?xml")));
+//! let missing = name.resolve("cover.png").ok_or("a part name")?;
+//! assert!(!package.has(&missing));
+//! assert_eq!(package.read_part(&missing), Err(PackageDefect::Missing));
+//!
+//! // However often its relationships are asked for they are read once.
+//! for _ in 0..3 {
+//!     package.relationships(None).map_err(|why| why.to_string())?;
+//! }
+//! assert_eq!(package.parses(), 1);
+//! // The archive is there for another reader.
+//! assert_eq!(package.into_archive().entries().len(), 8);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # The names of parts
+//!
+//! A part has a name of the package's and one in the archive, and names others
+//! from where it stands:
+//!
+//! ```
+//! use tinker_pdf::xps::opc::{PartName, CONTENT_TYPES_ITEM};
+//!
+//! let page = PartName::from_item("Documents/1/Pages/2.fpage").ok_or("a part name")?;
+//! assert_eq!((page.as_str(), page.extension()), ("/Documents/1/Pages/2.fpage", Some("fpage")));
+//! let relationships = page.relationships_part().ok_or("it may have some")?;
+//! assert_eq!(relationships.item_name(), "Documents/1/Pages/_rels/2.fpage.rels");
+//!
+//! // A reference is resolved from the part that has it, and one name is another in any case.
+//! let picture = page.resolve("../../../Resources/picture.png").ok_or("it is in the package")?;
+//! assert_eq!(PartName::from_absolute("/RESOURCES/Picture.PNG").as_ref(), Some(&picture));
+//! assert_eq!(picture.folded(), "/resources/picture.png");
+//! assert_eq!(page.resolve("https://example.org/picture.png"), None);
+//!
+//! // A package may have no part under another, and one of its files has no name of a part.
+//! let folder = PartName::from_absolute("/Resources").ok_or("a part name")?;
+//! assert!(folder.is_derivable_from(&picture) && !picture.is_derivable_from(&folder));
+//! assert_eq!(PartName::from_item(CONTENT_TYPES_ITEM), None);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # The two files about the others
+//!
+//! What is said of one part goes before what is said of all with its extension:
+//!
+//! ```
+//! use tinker_pdf::xps::opc::{ContentTypes, PartName, CONTENT_TYPES_NAMESPACE};
+//! use tinker_pdf::XmlLimits;
+//!
+//! let file = format!(
+//!     r#"<Types xmlns="{}"><Default Extension="png" ContentType="image/png"/>
+//!     <Override PartName="/cover.png" ContentType="image/jpeg"/></Types>"#,
+//!     CONTENT_TYPES_NAMESPACE
+//! );
+//! let types = ContentTypes::parse(file.as_bytes(), &XmlLimits::DEFAULT);
+//! let types = types.map_err(|why| why.to_string())?;
+//! let kind = |name: &str| types.media_type(&PartName::from_absolute(name)?);
+//! assert_eq!(kind("/seal.PNG"), Some("image/png"));
+//! assert_eq!(kind("/cover.png"), Some("image/jpeg"));
+//! assert_eq!(kind("/notes.txt"), None);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What a part has to do with others is in a file of its own, each of them by a
+//! name that is there once:
+//!
+//! ```
+//! use tinker_pdf::xps::opc::{parse_relationships, PackageDefect, RELATIONSHIPS_NAMESPACE};
+//! use tinker_pdf::XmlLimits;
+//!
+//! let file = format!(
+//!     r#"<Relationships xmlns="{}">
+//!     <Relationship Id="R1" Type="urn:cover" Target="cover.png"/>
+//!     <Relationship Id="R2" Type="urn:site" Target="https://a.example/" TargetMode="External"/>
+//!     </Relationships>"#,
+//!     RELATIONSHIPS_NAMESPACE
+//! );
+//! let all = parse_relationships(file.as_bytes(), &XmlLimits::DEFAULT);
+//! let all = all.map_err(|why| why.to_string())?;
+//! let inside: Vec<&str> =
+//!     all.iter().filter(|one| !one.external).map(|one| one.target.as_str()).collect();
+//! assert_eq!(inside, ["cover.png"]);
+//! let twice = file.replace("R2", "R1");
+//! let refused = parse_relationships(twice.as_bytes(), &XmlLimits::DEFAULT);
+//! assert_eq!(refused, Err(PackageDefect::Unreadable));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! # Why this is a module and not a crate
 //!
 //! It is close to a leaf by ruling 8's definition — bytes and names in, names
@@ -689,6 +825,27 @@ impl core::fmt::Display for PackageDefect {
 impl std::error::Error for PackageDefect {}
 
 /// Why a whole package is refused, before anything is read from it.
+///
+/// An archive may have two files whose names differ by a letter's case, and a
+/// package may not:
+///
+/// ```
+/// # use tinker_pdf_zip::write::{EntryOptions, Writer};
+/// # let mut zip = Writer::new(Vec::new());
+/// # for name in ["[Content_Types].xml", "cover.png", "Cover.png"] {
+/// #     zip.add(name, b"", &EntryOptions::STORED)?;
+/// # }
+/// # let file = zip.finish()?;
+/// use tinker_pdf::cbz::{ZipArchive, ZipLimits};
+/// use tinker_pdf::xps::opc::{Package, PackageProblem};
+/// use tinker_pdf::XmlLimits;
+///
+/// let archive = ZipArchive::open(&file[..], &ZipLimits::DEFAULT)?;
+/// let package = Package::open(archive, ZipLimits::DEFAULT.max_name_len, XmlLimits::DEFAULT);
+/// assert_eq!(package.validate(1000), Err(PackageProblem::AmbiguousPartNames));
+/// assert_eq!(package.validate(1), Err(PackageProblem::TooManyParts));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PackageProblem {
     /// Pieces (7.2.4) that do not assemble into a part: a piece number missing
