@@ -15,8 +15,11 @@
 //! - **Every other property stays**, whatever it is. One that the part does not have is for the
 //!   validator to name, and not for a save to leave out unsaid.
 //!
-//! What is copied is what the packet says and not how it is laid out: each node of the graph with
-//! every namespace it is in declared where it is used, so that a node stands by itself.
+//! What is copied is what the packet says and not how it is laid out. Each node of the graph
+//! declares every namespace it is in itself, so that a node stands by itself and looks as the
+//! writer's do; where a prefix stands for another namespace further in, it is declared there.
+
+use std::collections::BTreeMap;
 
 use tinker_pdf_cos::ArchivalPart;
 use tinker_pdf_xml::{Element, Event, Limits, Name, Source};
@@ -24,9 +27,16 @@ use tinker_pdf_xml::{Element, Event, Limits, Name, Source};
 use super::is_pdfaid;
 use super::xmp::{matches, properties, same, Pairing, Properties, PAIRINGS, RDF, XML_NAMESPACE};
 
+/// How many bytes of namespaces are gone through for each byte of a packet, and for a packet of
+/// any length. Each name's is compared with what its prefix stands for in the copy, and a packet
+/// may declare a long one once and have a hundred thousand names in it. The shortest element and
+/// the shortest attribute are within the first of these in a namespace of ninety bytes.
+const NAMED_A_BYTE: usize = 16;
+const NAMED_IN_ANY: usize = 1 << 20;
+
 /// The packet of a document that has `own`, written under a profile of `part` whose claim, with
-/// what `/Info` says, is `claim`. `None` where `own` cannot be read to its end, so that what it
-/// says cannot be kept.
+/// what `/Info` says, is `claim`. `None` where `own` cannot be read to its end, or takes more room
+/// for its namespaces than [`NAMED_A_BYTE`] has, so that what it says cannot be kept.
 pub(crate) fn joined(own: &[u8], claim: &[u8], part: ArchivalPart) -> Option<Vec<u8>> {
     let (theirs, ours) = (properties(own)?, properties(claim)?);
     let stays = |pairing: &Pairing| match (members(&theirs, pairing), members(&ours, pairing)) {
@@ -76,14 +86,19 @@ struct Nodes {
 
 /// The nodes that stand in the `rdf:RDF` of `packet`, each a line or more of text that says its
 /// own namespaces, and has of an `rdf:Description` the properties that `keeps` keeps. One that
-/// has none left is left out. They are about `about` where that is given.
+/// has none left is left out. They are about `about` where that is given. `None` is as in
+/// [`joined`], and where the packet has no such graph.
 fn nodes(packet: &[u8], about: Option<&str>, keeps: &dyn Fn(&Name<'_>) -> bool) -> Option<Nodes> {
     let packet = super::readable(packet);
     let source = Source::new(&packet).ok()?;
+    let left = source.text().len().saturating_mul(NAMED_A_BYTE);
     let mut copying = Copying {
         about,
         keeps,
-        scope: vec![(Some("rdf".to_string()), RDF.to_string())],
+        outer: BTreeMap::new(),
+        within: BTreeMap::new(),
+        order: Vec::new(),
+        left: Some(left.saturating_add(NAMED_IN_ANY)),
         open: Vec::new(),
         graph: None,
         node: None,
@@ -97,6 +112,7 @@ fn nodes(packet: &[u8], about: Option<&str>, keeps: &dyn Fn(&Name<'_>) -> bool) 
             Event::Text(text) | Event::Cdata(text) => copying.text(&text),
             Event::Comment(_) | Event::Instruction { .. } => {}
         }
+        copying.left?;
     }
     copying.any.then_some(copying.nodes)
 }
@@ -107,7 +123,7 @@ struct Open {
     is_copied: bool,
     /// Whether it is a node whose elements are properties.
     is_description: bool,
-    /// How many namespaces were declared before it.
+    /// How many prefixes were declared within the node before it.
     declared: usize,
 }
 
@@ -115,6 +131,8 @@ struct Open {
 struct Node {
     /// Where its text begins.
     from: usize,
+    /// Where its start tag ends, and its namespaces go.
+    tag: usize,
     /// Whether it says anything.
     says: bool,
 }
@@ -122,8 +140,15 @@ struct Node {
 struct Copying<'k> {
     about: Option<&'k str>,
     keeps: &'k dyn Fn(&Name<'_>) -> bool,
-    /// The namespaces declared where the copy is, the innermost last.
-    scope: Vec<(Option<String>, String)>,
+    /// What each prefix stands for that the node declares: a name of no prefix has an empty one,
+    /// and one of no namespace is in an empty one.
+    outer: BTreeMap<String, String>,
+    /// What those stand for that are declared within the node, the innermost last.
+    within: BTreeMap<String, Vec<String>>,
+    /// The prefixes in [`Copying::within`], in the order of their declarations.
+    order: Vec<String>,
+    /// How many bytes of namespaces may still be gone through, and none once they were too many.
+    left: Option<usize>,
     open: Vec<Open>,
     /// How deep the graph is, once it is open.
     graph: Option<usize>,
@@ -145,7 +170,7 @@ impl Copying<'_> {
 
     fn start(&mut self, element: &Element<'_>) {
         let name = element.name();
-        let declared = self.scope.len();
+        let declared = self.order.len();
         let Some(depth) = self.depth() else {
             if self.graph.is_none() && is_rdf(name, "RDF") {
                 self.graph = Some(self.open.len());
@@ -168,13 +193,19 @@ impl Copying<'_> {
         };
         let is_description = depth == 0 && is_rdf(name, "Description");
         if depth == 0 {
+            let from = self.nodes.text.len();
             self.node = Some(Node {
-                from: self.nodes.text.len(),
+                from,
+                tag: from,
                 says: !is_description,
             });
+            self.outer = BTreeMap::from([("rdf".to_string(), RDF.to_string())]);
         }
         if is_copied {
-            self.tag(element, is_description);
+            let end = self.tag(element, is_description);
+            if depth == 0 {
+                self.node.iter_mut().for_each(|node| node.tag = end);
+            }
             if depth == 1 {
                 self.says();
             }
@@ -192,8 +223,8 @@ impl Copying<'_> {
         }
     }
 
-    /// Writes the start tag of `element`, with the namespaces that are not declared around it.
-    fn tag(&mut self, element: &Element<'_>, is_description: bool) {
+    /// Writes the start tag of `element`, and says where it ends.
+    fn tag(&mut self, element: &Element<'_>, is_description: bool) -> usize {
         let is_about = |its: &Name<'_>| is_description && is_rdf(its, "about");
         // A property may be an attribute of the node that it is one of.
         let is_property = |its: &Name<'_>| {
@@ -208,14 +239,12 @@ impl Copying<'_> {
         let name = element.name();
         self.nodes.text.push('<');
         self.nodes.text.push_str(name.qualified());
-        self.declare(name.prefix(), name.namespace(), true);
-        for attribute in &attributes {
-            let its = attribute.name();
-            // An attribute without a prefix is in no namespace.
-            if its.prefix().is_some() {
-                self.declare(its.prefix(), its.namespace(), false);
-            }
-        }
+        self.declare(name);
+        // An attribute without a prefix is in no namespace, whatever one stands for.
+        let names = attributes.iter().map(|attribute| attribute.name());
+        names
+            .filter(|its| its.prefix().is_some())
+            .for_each(|its| self.declare(its));
         for attribute in &attributes {
             let its = attribute.name();
             if is_property(its) {
@@ -234,35 +263,60 @@ impl Copying<'_> {
             escaped(&mut self.nodes.text, value, true);
             self.nodes.text.push('"');
         }
+        let end = self.nodes.text.len();
         self.nodes.text.push('>');
         if is_description {
             self.nodes.text.push('\n');
         }
+        end
     }
 
-    /// Declares `prefix` as `namespace` where it is not so already. A prefix that the packet
-    /// itself declares nowhere is written as the packet has it.
-    fn declare(&mut self, prefix: Option<&str>, namespace: Option<&str>, is_element: bool) {
-        if prefix == Some("xml") || (namespace.is_none() && (prefix.is_some() || !is_element)) {
+    /// Has the prefix of `name` stand for its namespace where the copy is. The node declares it
+    /// where no name in it had the prefix before, and the element that is being written does where
+    /// the prefix stands for another around it.
+    fn declare(&mut self, name: &Name<'_>) {
+        let prefix = name.prefix().unwrap_or_default();
+        let namespace = name.namespace().unwrap_or_default();
+        self.left = self.left.and_then(|left| left.checked_sub(namespace.len()));
+        if prefix == "xml" || self.left.is_none() {
             return;
         }
-        let namespace = namespace.unwrap_or_default();
-        let around = self.scope.iter().rev();
-        let mut around = around.filter(|(declared, _)| declared.as_deref() == prefix);
-        let is_so = around.next().map_or("", |(_, is)| is) == namespace;
-        if is_so {
+        let within = self.within.get(prefix).and_then(|all| all.last());
+        match within.or_else(|| self.outer.get(prefix)) {
+            Some(is) if is == namespace => {}
+            Some(_) => {
+                declaration(&mut self.nodes.text, prefix, namespace);
+                let within = self.within.entry(prefix.to_string()).or_default();
+                within.push(namespace.to_string());
+                self.order.push(prefix.to_string());
+            }
+            None => {
+                let (prefix, namespace) = (prefix.to_string(), namespace.to_string());
+                self.outer.insert(prefix, namespace);
+            }
+        }
+    }
+
+    /// Ends the node: its start tag declares what its names have been in, or it is taken out
+    /// again where it says nothing.
+    fn end_node(&mut self) {
+        let Some(node) = self.node.take() else {
+            return;
+        };
+        if !node.says {
+            self.nodes.text.truncate(node.from);
             return;
         }
-        self.nodes.text.push_str(match prefix {
-            Some(_) => " xmlns:",
-            None => " xmlns",
-        });
-        self.nodes.text.push_str(prefix.unwrap_or_default());
-        self.nodes.text.push_str("=\"");
-        escaped(&mut self.nodes.text, namespace, true);
-        self.nodes.text.push('"');
-        let declared = (prefix.map(str::to_string), namespace.to_string());
-        self.scope.push(declared);
+        let mut declared = String::new();
+        for (prefix, namespace) in &self.outer {
+            // The graph declares its own, and no namespace is what an element of no prefix is in
+            // where nothing is declared.
+            if prefix != "rdf" && !(prefix.is_empty() && namespace.is_empty()) {
+                declaration(&mut declared, prefix, namespace);
+            }
+        }
+        self.nodes.text.insert_str(node.tag, &declared);
+        self.nodes.text.push('\n');
     }
 
     fn end(&mut self, name: &Name<'_>) {
@@ -278,16 +332,14 @@ impl Copying<'_> {
             self.nodes.text.push_str(name.qualified());
             self.nodes.text.push('>');
         }
-        self.scope.truncate(open.declared);
+        for prefix in self.order.drain(open.declared..) {
+            if let Some(all) = self.within.get_mut(&prefix) {
+                all.pop();
+            }
+        }
         let is_of_a_description = self.open.last().is_some_and(|node| node.is_description);
         match self.depth() {
-            Some(0) => {
-                let node = self.node.take();
-                match node.filter(|node| !node.says) {
-                    Some(empty) => self.nodes.text.truncate(empty.from),
-                    None => self.nodes.text.push('\n'),
-                }
-            }
+            Some(0) => self.end_node(),
             // A property of a description, whose own white space is not copied.
             Some(1) if open.is_copied && is_of_a_description => self.nodes.text.push('\n'),
             _ => {}
@@ -303,6 +355,18 @@ impl Copying<'_> {
             escaped(&mut self.nodes.text, text, false);
         }
     }
+}
+
+/// Declares that `prefix` stands for `namespace`, in the start tag that `out` ends in.
+fn declaration(out: &mut String, prefix: &str, namespace: &str) {
+    out.push_str(" xmlns");
+    if !prefix.is_empty() {
+        out.push(':');
+        out.push_str(prefix);
+    }
+    out.push_str("=\"");
+    escaped(out, namespace, true);
+    out.push('"');
 }
 
 /// `text` as character data, or as the value of an attribute, whose white space a reader would
@@ -363,28 +427,15 @@ mod tests {
         lines.take_while(|line| *line != "</rdf:RDF>").collect()
     }
 
-    /// Beside a packet that says no more the claim is what it was, each of its properties with
-    /// the namespace it is in, and so it is beside itself.
+    /// Beside a packet that says no more the claim is what it was to the letter, and so it is
+    /// beside itself.
     #[test]
     fn a_packet_that_says_no_more_is_the_claim() {
-        let is = [
-            "<rdf:Description rdf:about=\"\">",
-            "<pdfaid:part xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\">2</pdfaid:part>",
-            "<pdfaid:conformance xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\">B\
-             </pdfaid:conformance>",
-            "</rdf:Description>",
-            "<rdf:Description rdf:about=\"\">",
-            "<dc:title xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><rdf:Alt>\
-             <rdf:li xml:lang=\"x-default\">A &amp; B</rdf:li></rdf:Alt></dc:title>",
-            "<xmp:CreateDate xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\">\
-             2024-01-02T03:04:05+01:00</xmp:CreateDate>",
-            "</rdf:Description>",
-        ];
         let empty = packet("<rdf:Description rdf:about=\"\"/>");
         for own in [&empty, CLAIM] {
             let packet = joined(own.as_bytes(), CLAIM.as_bytes(), ArchivalPart::Two);
             let packet = String::from_utf8(packet.expect("it is read")).expect("UTF-8");
-            assert_eq!(graph(&packet), is, "{own}");
+            assert_eq!(packet, CLAIM, "{own}");
         }
     }
 
@@ -433,9 +484,10 @@ mod tests {
         assert!(says(creator, one, "<rdf:li>Two</rdf:li>"));
     }
 
-    /// **What is copied says what it said by itself**: with every namespace it is in, a default
-    /// one and one that is taken for another further in, its white space and its characters that
-    /// markup is made of, and of a kind that is no description. What it is about, the claim is.
+    /// **What is copied says what it said by itself**: with every namespace it is in on its node,
+    /// a default one too, and one that is taken for another further in where it is; with its
+    /// white space and its characters that markup is made of; and of a kind that is no
+    /// description. What it is about, the claim is.
     #[test]
     fn what_is_copied_stands_by_itself() {
         let graph = "<rdf:Description rdf:about=\"uuid:1\" pdfaid:part=\"1\" \
@@ -453,12 +505,13 @@ mod tests {
             .expect("the claim");
         assert_eq!(
             lines[from + 2..].join("\n"),
-            "<rdf:Description rdf:about=\"uuid:1\">\n\
-             <p:a xmlns:p=\"urn:p\" xmlns:q=\"urn:q\" q:b=\"&quot;&#10;&lt;\">x &lt;&amp;\n y\
+            "<rdf:Description rdf:about=\"uuid:1\" xmlns=\"urn:e\" xmlns:p=\"urn:p\" \
+             xmlns:q=\"urn:q\">\n\
+             <p:a q:b=\"&quot;&#10;&lt;\">x &lt;&amp;\n y\
              <p:c xmlns:p=\"urn:r\" p:d=\"\"></p:c></p:a>\n\
-             <e xmlns=\"urn:e\"><f xmlns=\"\"></f></e>\n\
+             <e><f xmlns=\"\"></f></e>\n\
              </rdf:Description>\n\
-             <p:Node xmlns:p=\"urn:p\" rdf:about=\"uuid:1\"><p:g>1</p:g></p:Node>"
+             <p:Node rdf:about=\"uuid:1\" xmlns:p=\"urn:p\"><p:g>1</p:g></p:Node>"
         );
         assert_eq!(
             packet.matches("rdf:about=\"uuid:1\"").count(),
@@ -475,6 +528,64 @@ mod tests {
 
     fn graph_of(packet: &str) -> Vec<&str> {
         graph(packet)
+    }
+
+    /// **A prefix stands in the copy for what it did where it was used**, whatever it stood for
+    /// before: the first that a node has it for is the node's, and an element of no prefix that
+    /// is in no namespace stays in none beside one that is in a default one.
+    #[test]
+    fn a_prefix_stands_for_what_it_did_where_it_is_used() {
+        let graph = "<rdf:Description rdf:about=\"\">\
+             <p:a xmlns:p=\"urn:1\"><p:b xmlns:p=\"urn:2\"><p:c/><p:c/></p:b><p:b/></p:a>\
+             <p:a xmlns:p=\"urn:2\"><p:b/></p:a><q><r xmlns=\"urn:3\"><s/></r><r/></q>\
+             <rdf:x xmlns:rdf=\"urn:4\"><rdf:y/></rdf:x></rdf:Description>\
+             <rdf:Description rdf:about=\"\"><p:a xmlns:p=\"urn:2\"/></rdf:Description>";
+        let packet = both(graph, ArchivalPart::Two);
+        let lines = graph_of(&packet);
+        let from = lines.len() - 9;
+        assert_eq!(
+            lines[from..],
+            [
+                "<rdf:Description rdf:about=\"\" xmlns:p=\"urn:1\">",
+                "<p:a><p:b xmlns:p=\"urn:2\"><p:c></p:c><p:c></p:c></p:b><p:b></p:b></p:a>",
+                "<p:a xmlns:p=\"urn:2\"><p:b></p:b></p:a>",
+                "<q><r xmlns=\"urn:3\"><s></s></r><r></r></q>",
+                "<rdf:x xmlns:rdf=\"urn:4\"><rdf:y></rdf:y></rdf:x>",
+                "</rdf:Description>",
+                "<rdf:Description rdf:about=\"\" xmlns:p=\"urn:2\">",
+                "<p:a></p:a>",
+                "</rdf:Description>",
+            ],
+            "{packet}"
+        );
+    }
+
+    /// **A packet's namespaces take no more room than its length has for them.** Elements of the
+    /// shortest kind in one of ninety bytes are what they were, however many there are; a
+    /// thousand in one that is longer than all of them are refused.
+    #[test]
+    fn a_long_namespace_is_not_gone_through_for_each_name_in_it() {
+        let of = |namespace: &str, count: usize| {
+            let elements = "<a:b/>".repeat(count);
+            let graph = "<rdf:Description rdf:about=\"\" xmlns:a=\"".to_string()
+                + namespace
+                + "\">"
+                + &elements
+                + "</rdf:Description>";
+            packet(&graph)
+        };
+        let two = ArchivalPart::Two;
+        let short = of(&format!("urn:{}", "n".repeat(86)), 100_000);
+        let both = joined(short.as_bytes(), CLAIM.as_bytes(), two).expect("it is read");
+        assert!(
+            both.len() < 3 * short.len(),
+            "{} of {}",
+            both.len(),
+            short.len()
+        );
+
+        let long = of(&format!("urn:{}", "n".repeat(100_000)), 1_000);
+        assert_eq!(joined(long.as_bytes(), CLAIM.as_bytes(), two), None);
     }
 
     /// One that is not read to its end is not taken for what was read of it.

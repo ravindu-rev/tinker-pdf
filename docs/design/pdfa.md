@@ -653,8 +653,13 @@ SD-02.
 **The packet is put together where both halves can be read.** `tinker-pdf-cos`
 makes the claim from the profile and `/Info` and reads no XML; the facade reads
 the document's own packet, and copies what it says beside the claim node by
-node, each with the namespaces it is in, rather than by editing its text: a
-packet may say one thing in two forms and declare its prefixes anywhere above.
+node, rather than by editing its text: a packet may say one thing in two forms
+and declare its prefixes anywhere above. Each node declares the namespaces it
+is in on its own start tag, as the writer's do, so the claim is what the
+builder writes to the letter, and a reader that looks for that text and parses
+nothing finds it. A packet whose names are in more bytes of namespaces than
+sixteen for each byte of it is taken for one that cannot be read: a long one
+that is declared once has to be compared with what every name in it stands for.
 
 ## Dependencies
 

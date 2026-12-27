@@ -472,7 +472,7 @@ fn the_archival_fixture_hashes_the_same_on_every_target() {
     let saved = saved.unwrap_or_else(|not| panic!("{not}"));
     assert_eq!(
         digest("a document saved under the profile", &saved),
-        "68b63b7ff71e8d0fea062ba61372cb1d8aa8735f4dfaa784493e41ba3ceff7f6",
+        "7439897e98d93e9f204e2f489d799dee7b088f750aba353ea74bde22ddb65875",
         "the saved document's bytes moved"
     );
 }
@@ -1617,12 +1617,17 @@ fn what_the_metadata_says_beside_the_claim_stays() {
     let packet = written.xmp_metadata().expect("a packet");
     let packet = String::from_utf8(packet).expect("UTF-8");
     for stays in [
+        // The claim is as the builder has it, whose text a reader may look for.
+        "xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\">\n<pdfaid:part>2</pdfaid:part>\n\
+         <pdfaid:conformance>B</pdfaid:conformance>\n",
         ">Marmalade<",
         ">Anyone's<",
         "<rdf:li>One</rdf:li><rdf:li>Two</rdf:li>",
-        "<m:DocumentID xmlns:m=\"http://ns.adobe.com/xap/1.0/mm/\">uuid:1</m:DocumentID>",
-        "uuid:0</r:documentID>",
-        ">7</own:shelf>",
+        "<rdf:Description rdf:about=\"uuid:1\" xmlns:m=\"http://ns.adobe.com/xap/1.0/mm/\" \
+         xmlns:r=\"http://ns.adobe.com/xap/1.0/sType/ResourceRef#\">\n\
+         <m:DocumentID>uuid:1</m:DocumentID>\n",
+        "<r:documentID>uuid:0</r:documentID>",
+        "<own:shelf>7</own:shelf>",
         "Where it stands",
     ] {
         assert!(packet.contains(stays), "{stays} in\n{packet}");

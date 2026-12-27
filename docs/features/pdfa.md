@@ -182,14 +182,15 @@ nothing against (`a_document_that_is_there_is_written_as_each_flavour`,
   has on two, no update, and nothing that the document does not lead to. A save
   that is asked to encrypt is refused.
 - **What the document says of itself stays.** Its own packet is read, and every
-  property of it but the claim is in the file's, in the words it had, with the
-  namespaces it is in (`pdfa/xmp_joined.rs`); one that `/Info` states too stays
-  where the two agree, and is `/Info`'s where they do not. An output intent for
-  another purpose than PDF/A's stays where it is for the same device, sharing
-  the one destination profile that a file has (6.2.2), and goes where it is for
-  another. Under part 4 an information dictionary that has the date of the last
-  change alone goes into the packet, where the catalog has no `/PieceInfo` for
-  it to stand beside (`what_the_metadata_says_beside_the_claim_stays`,
+  property of it but the claim is in the file's, in the words it had, each node
+  with the namespaces it is in (`pdfa/xmp_joined.rs`); one that `/Info` states
+  too stays where the two agree, and is `/Info`'s where they do not. An output
+  intent for another purpose than PDF/A's stays where it is for the same
+  device, sharing the one destination profile that a file has (6.2.2), and goes
+  where it is for another. Under part 4 an information dictionary that has the
+  date of the last change alone goes into the packet, where the catalog has no
+  `/PieceInfo` for it to stand beside
+  (`what_the_metadata_says_beside_the_claim_stays`,
   `an_output_intent_for_another_purpose_stays_where_it_is_for_the_same_device`).
 
 A save that is refused leaves the editor as it was, whatever its passes had
