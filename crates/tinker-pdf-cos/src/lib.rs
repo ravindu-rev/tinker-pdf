@@ -117,6 +117,7 @@ mod revisions;
 mod sort;
 mod store;
 mod streams;
+mod stretches;
 
 pub use accountant::{Accountant, Admitted, Entries, Ledger, NoEntries};
 pub use appearance::synthesize as synthesize_appearance;
@@ -246,6 +247,8 @@ pub use sign::{
 pub use source::{ByteSource, CountingSource, ShreddedSource, SliceSource, SourceMiss, CHUNK_SIZE};
 #[doc(hidden)]
 pub use source::{Misses, ReadSince};
+#[doc(hidden)]
+pub use stretches::{packed, stretches, Stretch, StretchOf};
 pub use templates::PageTemplate;
 pub use text_string::{decode_text_string, encode_text_string, parse_date, Date};
 pub use tiff_embed::{tiff_image, tiff_image_directory, tiff_pages, TiffImageData, TiffRoute};

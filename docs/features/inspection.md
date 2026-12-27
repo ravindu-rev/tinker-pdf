@@ -1,8 +1,9 @@
 # Inspection
 
 What a document is made of, for whoever looks at it: what stands at a path into it,
-and the way to each of its objects. And whether its file is laid out as ISO 32000 has
-it, part by part, with an exit status for each that a script can rely on.
+the way to each of its objects, and where the bytes of its file go. And whether that
+is laid out as ISO 32000 has it, part by part, with an exit status for each that a
+script can rely on.
 
 ## What it does
 
@@ -40,6 +41,27 @@ used by nothing, or is what other objects are stored in (7.5.7, 7.5.8).
 
 **`tpdf show <path> <file.pdf>`** prints a line for each place, its label, its object and
 its value, and exits with 1 where there is none.
+
+**Where the bytes go.** `space_audit::audit` gives how many bytes of the file each use
+takes, and its largest objects. The uses add up to the length of the file, whatever the
+file holds: it is walked from its first byte to its last and each stretch of it is
+counted once (`crates/tinker-pdf-cos/src/stretches.rs`).
+
+| Use | What is counted to it |
+| --- | --- |
+| `Images`, `Fonts`, `Content`, `Graphics` | what a page is drawn with, each with what only it names; `Graphics` is colours and their profiles, shadings, functions and graphics states |
+| `Structure`, `Forms`, `Annotations` | the logical structure, the fields with their widgets, the other annotations, and the looks of both |
+| `Metadata`, `Thumbnails`, `Attachments` | the packets and the information dictionary, the pages in small, the files in the file |
+| `Document` | the rest of what the trailer leads to: the catalog, the pages, the outline, names, actions, layers |
+| `CrossReference` | tables, their streams and trailers, and what a linearized file says of itself |
+| `Unreferenced` | objects that nothing leads to, as far as the document can be read |
+| `OldRevisions` | objects that a later revision replaced or freed (7.5.6) |
+| `Spacing`, `Unknown` | the header, comments and the white space between objects; and what is none of all this, an object stream that cannot be read among it |
+
+An object is for what it says it is, and where it does not say for what leads to it in the
+fewest steps from the trailer, a reference being none of them (7.3.10). One in an object
+stream takes as large a part of that as of what it holds, to the byte. The bytes are the
+file's: compressed, and encrypted where it is.
 
 **The check.** `Document::validate` reads a file again with the leniency ladder off
 and says what is wrong with it: each finding a `Defect`, with the object and the byte
@@ -95,6 +117,11 @@ for object in labels.objects() {
     }
 }
 
+let audit = tinker_pdf::space_audit::audit(&document, 20);
+for taken in &audit.uses {
+    println!("{:?}: {} of {} bytes", taken.of, taken.bytes, audit.length);
+}
+
 let defects = document.validate();
 let of = category_counts(&defects);             // each of them, those with none too
 let holds = of[&DefectCategory::CrossReference] == 0;
@@ -117,6 +144,11 @@ for defect in &defects {
 holds each path to what stands there, to the editor's reading of the same path, and each
 label to the fewest references; and a document made for it to what none of those has.
 `tools/tpdf/tests/show.rs` holds the command to the engine over `testdata/`.
+
+`crates/tinker-pdf/tests/space_audit.rs` holds the uses of every committed document to its
+length, of what each layout makes of it and of what is left of it cut short, behind other
+bytes and written over; and each object of a document of every use to what it is for and to
+the bytes it was written in.
 
 `tools/tpdf/tests/check.rs` damages each part of a file that this engine wrote, by as
 many bytes as there were, and holds the command to the one category it names and to its

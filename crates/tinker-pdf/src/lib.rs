@@ -150,6 +150,7 @@ mod sheets;
 pub mod signature;
 mod soft_proof;
 mod sort;
+pub mod space_audit;
 pub mod spelling;
 pub mod split;
 mod stamps;

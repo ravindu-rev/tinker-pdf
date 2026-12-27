@@ -315,6 +315,12 @@ fn exercise(bytes: Vec<u8>) {
         let verdict = written.validate_pdfa();
         assert!(verdict.found_nothing(), "{verdict:?}");
     }
+    // Where the bytes of the file go, which walks it from its first byte to its
+    // last and parses what looks like an object wherever one stands: whatever is
+    // in it, each byte is counted once.
+    let audit = tinker_pdf::space_audit::audit(&doc, 3);
+    let counted: u64 = audit.uses.iter().map(|taken| taken.bytes).sum();
+    assert_eq!(counted, audit.length);
     let _ = doc.metadata();
     let _ = doc.pdf_version();
     let _ = doc.page_count();

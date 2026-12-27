@@ -97,7 +97,6 @@ is checked for breaks and documented by examples that run.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| SU-07.1 | build | A space-usage audit: bytes by images, fonts, content, structure, forms, annotations, metadata, cross-reference data, thumbnails, attachments, unreferenced objects and old revisions, with the largest objects. | `crates/tinker-pdf/src/space_audit.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/space_audit.rs` (new) | `space_audit.rs` (new): the categories of each committed fixture sum to its length. | — |
 | SU-07.2 | build | Operator frequencies over every content stream, and `tpdf audit`. | `crates/tinker-pdf/src/space_audit.rs` (new), `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/space_audit.rs` (new) | The frequencies over each fixture equal a count made in the test; `tpdf audit` runs on `testdata/` fixtures. | SU-07.1 |
 
 ## SU-08 — Write-determinism controls

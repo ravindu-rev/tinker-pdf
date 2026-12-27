@@ -46,6 +46,7 @@ use tinker_pdf::print_marks::{MarkCarrier, PrintMarks};
 use tinker_pdf::recolour::{self, DeviceSpace, RecolourOptions};
 use tinker_pdf::review::{self, State, Summary};
 use tinker_pdf::signature;
+use tinker_pdf::space_audit::{self, SpaceUse};
 use tinker_pdf::spelling;
 use tinker_pdf::thumbnails::{self, ThumbnailOptions};
 use tinker_pdf::typeset::{TextFont, TextStyle};
@@ -216,6 +217,27 @@ fn found(findings: &[impl Debug]) -> String {
     said.join("\n")
 }
 
+/// What each stream is for that the document leads to, with how long its data is: no value is
+/// one, so the twin has the document's and no other. What a file is stored in is its own.
+fn uses(document: &Document) -> Vec<(SpaceUse, usize)> {
+    let is_led_to = |of: SpaceUse| {
+        !matches!(
+            of,
+            SpaceUse::CrossReference | SpaceUse::OldRevisions | SpaceUse::Unreferenced
+        )
+    };
+    let audit = space_audit::audit(document, usize::MAX);
+    let led_to = audit.largest.iter().filter(|space| is_led_to(space.of));
+    let mut streams: Vec<(SpaceUse, usize)> = led_to
+        .filter_map(|space| {
+            let data = document.cos().stream_raw(space.object).ok()?;
+            Some((space.of, data.len()))
+        })
+        .collect();
+    streams.sort_unstable();
+    streams
+}
+
 /// Everything a document says and draws.
 fn readings(document: &Document) -> Readings {
     let mut out = Readings::new();
@@ -262,6 +284,7 @@ fn readings(document: &Document) -> Readings {
         });
         say("at a path", told(&found));
     }
+    say("what the streams are for", told(&uses(document)));
     let editor = document.editor();
     let elsewhere = editor.external_streams(true).into_iter();
     let elsewhere = elsewhere.map(|stream| editor.check_internalise(stream));

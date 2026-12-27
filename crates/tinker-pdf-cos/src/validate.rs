@@ -3893,7 +3893,7 @@ fn first_entry_of(buf: &[u8], section: u64) -> u64 {
 /// that starts a little later. That is the right leniency for reading the
 /// world and the wrong one for judging an offset. Digit runs are
 /// length-limited so a megabyte of zeroes cannot be read as an object number.
-fn header_at(buf: &[u8], offset: u64) -> Option<ObjRef> {
+pub(crate) fn header_at(buf: &[u8], offset: u64) -> Option<ObjRef> {
     let at = usize::try_from(offset).ok()?;
     let rest = buf.get(at..)?;
 
