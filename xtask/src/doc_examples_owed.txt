@@ -300,8 +300,6 @@ tinker_pdf_cos::form::flags
 tinker_pdf_cos::form::selection
 tinker_pdf_cos::host_security
 tinker_pdf_cos::layers
-tinker_pdf_cos::name
-tinker_pdf_cos::object
 tinker_pdf_cos::outline
 tinker_pdf_cos::pages
 tinker_pdf_cos::picture_file
