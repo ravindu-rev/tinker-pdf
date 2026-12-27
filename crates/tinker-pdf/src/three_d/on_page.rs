@@ -24,14 +24,14 @@ use super::scene::{self, Budget, Content, NodeOverride, Refused, Scene, Shot, St
 use super::{
     read, scene_of, ActivatedBy, Artwork, ArtworkError, ArtworkFormat, BoxSide, Camera, Clipping,
     ConeWidth, InitialView, Lens, LightingScheme, NodeName, RenderMode, RenderStyle, View,
-    MAX_ARTWORK_BYTES,
 };
-use crate::annotations::{AnnotationFlags, MAX_ANNOTATION_BYTES};
+use crate::annotations::AnnotationFlags;
 use crate::annots::{blend_of, AppearanceDevice, Placement};
 use crate::copies::{followed, value, Copies};
 use crate::fonts::Faces;
 use crate::measure::name_of;
 use crate::resources::{Operation, PageResources};
+use crate::ArtworkLimits;
 
 /// Whether a render draws the artwork of a 3D annotation or the annotation's
 /// normal appearance (13.6.2).
@@ -138,11 +138,12 @@ impl<'a> Artworks<'a> {
         let key = doc.intern(b"ColorSpace");
         let resources = page.resources.as_ref();
         let stated = resources.and_then(|resources| resources.get(key));
+        let held = crate::limits::of(doc);
         Artworks {
             page: page.reference,
             entries,
             resources: page.resources.clone(),
-            copies: Copies::new(MAX_ARTWORK_BYTES),
+            copies: Copies::new(held.artwork.max_artwork_bytes),
             count,
             places,
             spaces: Arc::new(
@@ -153,7 +154,7 @@ impl<'a> Artworks<'a> {
             ),
             read: BTreeMap::new(),
             names: None,
-            letters: Copies::new(MAX_ANNOTATION_BYTES),
+            letters: Copies::new(held.reading.max_annotation_bytes),
         }
     }
 
@@ -650,7 +651,8 @@ impl OnPage {
         *kept = None;
         let made = self.staged(&key, places.side, sitting);
         let bytes = made.as_ref().map_or(0, |staged| staged.bytes());
-        if op.may_keep() && bytes <= scene::MAX_DECODED_BYTES / self.count {
+        let held = &crate::limits::of(sitting.doc).artwork;
+        if op.may_keep() && bytes <= held.max_decoded_bytes / self.count {
             *kept = Some((key, made.clone()));
         }
         made.map(Some)
@@ -658,15 +660,16 @@ impl OnPage {
 
     fn staged(&self, key: &ArtworkKey, side: [f64; 2], sitting: &mut Sitting<'_>) -> Ready {
         let stream = self.stream.ok_or(reason(&ArtworkError::NoStream))?;
+        let held = &crate::limits::of(sitting.doc).artwork;
         let scene = sitting.scenes.read.entry(stream).or_insert_with(|| {
             let work = sitting.op.work().map(|work| &**work);
             let decoded = |stream| sitting.doc.stream_decoded_counted(stream, work).ok();
-            let scene = scene_of(self.format.as_ref(), Some(stream), decoded);
+            let scene = scene_of(self.format.as_ref(), Some(stream), held, decoded);
             scene.map(Arc::new).map_err(|error| reason(&error))
         });
         let scene = scene.clone()?;
         let shot = self.shot(&scene, key, side);
-        let staged = scene.stage(&shot, &mut budget(self.count));
+        let staged = scene.stage(&shot, &mut budget(self.count, held));
         staged.map(Arc::new).map_err(|refused| match refused {
             Refused::TooLarge => "TooLarge",
             Refused::TooLong => "TooLong",
@@ -854,14 +857,14 @@ fn overlaid(
 /// What a picture of one of so many artworks on a page may cost: all of them
 /// together no more than one alone, and sixteen times as much of what a page seen
 /// near is allowed and of what is held, one after the other.
-fn budget(count: u64) -> Budget {
+fn budget(count: u64, held: &ArtworkLimits) -> Budget {
     let share = |all: u64| all / count.max(1);
     let sixteenth = |all: u64| all / count.max(16) * 16;
-    Budget::of(
-        sixteenth(scene::MAX_DECODED_BYTES),
-        share(scene::MAX_DECODE_STEPS),
+    Budget::within(
+        sixteenth(held.max_decoded_bytes),
+        share(held.max_decode_steps),
+        share(held.max_drawn_samples),
     )
-    .drawing(share(scene::MAX_DRAWN_SAMPLES))
     .free(8192 / count.max(16))
 }
 

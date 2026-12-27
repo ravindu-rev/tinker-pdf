@@ -9,7 +9,6 @@ use tinker_pdf_content::PathSegment;
 use super::frame::{ordered, Frame};
 use super::sweep::{last_holding, Rect};
 use crate::reading_order::ordered as key;
-use crate::tables::MAX_TABLE_RULES;
 use crate::vector::{ItemKind, Paint, PathItem, VectorPage, VectorScope};
 use crate::BlendMode;
 
@@ -101,7 +100,8 @@ pub(super) struct Ink {
     pub marks: Vec<Rect>,
 }
 
-/// More shapes of one sort on a page than are read ([`MAX_TABLE_RULES`]).
+/// More shapes of one sort on a page than are read
+/// ([`crate::ReadingLimits::max_table_rules`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct TooMany;
 
@@ -203,6 +203,8 @@ struct Painted {
 /// The pieces and grounds of a page as they are painted.
 #[derive(Default)]
 struct Paints {
+    /// How many of each sort are read.
+    most: usize,
     lines: usize,
     pieces: Vec<Piece>,
     grounds: Vec<Painted>,
@@ -216,7 +218,7 @@ impl Paints {
             Shape::Mark => &mut self.marks,
         };
         *count += 1;
-        if *count > MAX_TABLE_RULES {
+        if *count > self.most {
             return Err(TooMany);
         }
         self.pieces.push(Piece {
@@ -229,7 +231,7 @@ impl Paints {
     }
 
     fn ground(&mut self, painted: Painted) -> Result<(), TooMany> {
-        if self.grounds.len() >= MAX_TABLE_RULES {
+        if self.grounds.len() >= self.most {
             return Err(TooMany);
         }
         self.grounds.push(painted);
@@ -617,14 +619,23 @@ pub(super) fn middle(rect: Rect) -> (f64, f64) {
 
 impl Ink {
     /// What `page` paints within `crop`, in `frame`, a point being `pt` units of the
-    /// page; or that it is more than is read.
-    pub fn of(page: &VectorPage, frame: Frame, crop: Rect, pt: f64) -> Result<Ink, TooMany> {
+    /// page; or that it is more than the `most` shapes of a sort that are read.
+    pub fn of(
+        page: &VectorPage,
+        frame: Frame,
+        crop: Rect,
+        pt: f64,
+        most: usize,
+    ) -> Result<Ink, TooMany> {
         let mut reader = Reader {
             page,
             frame,
             crop,
             pt,
-            out: Paints::default(),
+            out: Paints {
+                most,
+                ..Paints::default()
+            },
         };
         for item in &page.items {
             reader.item(item)?;

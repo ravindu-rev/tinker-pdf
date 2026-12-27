@@ -141,10 +141,16 @@ pub(super) struct Nested {
 
 impl Nested {
     /// `element` round what nests `inside` deep, or, where that is past
-    /// [`MAX_MATH_DEPTH`], its tokens side by side; and then `deep` says so.
-    pub(super) fn round(element: MathElement, inside: usize, deep: &mut bool) -> Nested {
+    /// `deepest`, [`MAX_MATH_DEPTH`] where nobody set another number, its tokens
+    /// side by side; and then `deep` says so.
+    pub(super) fn round(
+        element: MathElement,
+        inside: usize,
+        deepest: usize,
+        deep: &mut bool,
+    ) -> Nested {
         // The formula's own element stands round it.
-        if inside + 1 < MAX_MATH_DEPTH {
+        if inside + 1 < deepest {
             return Nested {
                 element,
                 depth: inside + 1,
@@ -1143,7 +1149,7 @@ mod tests {
         let round = |nested: Nested, deep: &mut bool| {
             let sibling = MathElement::token("mo", "+");
             let whole = MathElement::holding("msqrt", vec![sibling, nested.element]);
-            Nested::round(whole, nested.depth, deep)
+            Nested::round(whole, nested.depth, MAX_MATH_DEPTH, deep)
         };
         for depth in 2..MAX_MATH_DEPTH {
             nested = round(nested, &mut deep);

@@ -7268,9 +7268,8 @@ fn the_derivation_is_the_design_docs_arithmetic() {
 // what an open refuses, so a cap that is added without deciding this fails.
 // ---------------------------------------------------------------------------
 
-/// Every public cap of the object layer, of pictures, colours, content and drawing, and of
-/// the formats that are made a document, is in the table under its own file. What has no
-/// constant is a field of its crate's own type, and is none of these.
+/// Every public cap of the engine is in the table, under its own file. What has no constant is
+/// a field of its crate's own type, and is none of these.
 #[test]
 fn every_cap_says_whether_a_caller_may_set_it() {
     let caps = caps();
@@ -7305,6 +7304,7 @@ fn every_cap_says_whether_a_caller_may_set_it() {
         "tinker-pdf-render/",
     ];
     there.retain(|(file, _)| decided.iter().any(|of| file.starts_with(of)));
+    let there = declared();
     let undecided: Vec<_> = there.iter().filter(|cap| !said.contains(cap)).collect();
     assert!(
         undecided.is_empty(),

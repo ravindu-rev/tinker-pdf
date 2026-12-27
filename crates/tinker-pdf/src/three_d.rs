@@ -207,7 +207,7 @@ use tinker_pdf_cos::{decode_text_string, limits, CosDocument, Dict, ObjRef, Obje
 use crate::annotations::{rect_of, MAX_ANNOTS};
 use crate::copies::{followed, value, Copies};
 use crate::measure::{name_of, number, numbers, one_of};
-use crate::{Bitmap, BitmapSpace, Document, Page, PixelFormat};
+use crate::{ArtworkLimits, Bitmap, BitmapSpace, Document, Page, PixelFormat};
 
 pub use on_page::ArtworkRendering;
 pub use tinker_pdf_3d::{LightingScheme, RenderMode, RenderStyle};
@@ -904,14 +904,16 @@ impl Artwork {
     /// ```
     pub fn scene(&self, document: &Document) -> Result<scene::Scene<'static>, ArtworkError> {
         let decoded = |stream| document.inner.stream_decoded(stream).ok();
-        scene_of(self.format.as_ref(), self.stream, decoded)
+        let held = &crate::limits::of(&document.inner).artwork;
+        scene_of(self.format.as_ref(), self.stream, held, decoded)
     }
 }
 
-/// The scene in a stream of a format, whose data `decoded` gives.
+/// The scene in a stream of a format, whose data `decoded` gives, held to `held`.
 fn scene_of(
     format: Option<&ArtworkFormat>,
     stream: Option<ObjRef>,
+    held: &ArtworkLimits,
     decoded: impl FnOnce(ObjRef) -> Option<Vec<u8>>,
 ) -> Result<scene::Scene<'static>, ArtworkError> {
     match format {
@@ -921,6 +923,7 @@ fn scene_of(
     let bytes = decoded(stream.ok_or(ArtworkError::NoStream)?);
     let bytes = bytes.ok_or(ArtworkError::Unreadable)?;
     let scene = scene::Scene::parse(bytes).map_err(ArtworkError::Scene)?;
+    let scene = scene.with_places(held.max_instances);
     Ok(scene.with_decoder(texture::decoded))
 }
 
@@ -1117,7 +1120,7 @@ impl Page {
         else {
             return Vec::new();
         };
-        let mut copies = Copies::new(MAX_ARTWORK_BYTES);
+        let mut copies = Copies::new(crate::limits::of(doc).artwork.max_artwork_bytes);
         annotations
             .iter()
             .take(MAX_ANNOTS)
@@ -1158,7 +1161,7 @@ impl Document {
     pub fn artwork(&self, annotation: ObjRef) -> Option<Artwork> {
         let doc = &*self.inner;
         let object = doc.get(annotation).ok()?;
-        let mut copies = Copies::new(MAX_ARTWORK_BYTES);
+        let mut copies = Copies::new(crate::limits::of(doc).artwork.max_artwork_bytes);
         read(doc, Some(annotation), object.as_dict()?, &mut copies)
     }
 }

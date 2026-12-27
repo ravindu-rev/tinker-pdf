@@ -243,7 +243,8 @@ pub enum IndexError {
     Unreadable(UnsearchedReason),
     /// It holds more than [`MAX_DOCUMENT_WORDS`] words.
     ///
-    /// Remedy: split the document, and add each part by itself.
+    /// Remedy: raise `search.max_document_words`, of `OpenOptions::limits`, or
+    /// split the document, and add each part by itself.
     TooManyWords,
 }
 
@@ -253,11 +254,9 @@ impl fmt::Display for IndexError {
             IndexError::Unreadable(reason) => {
                 write!(f, "the document cannot be read: {reason:?}")
             }
-            IndexError::TooManyWords => write!(
-                f,
-                "the document holds more than {MAX_DOCUMENT_WORDS} words, the most an index takes \
-                 from one document"
-            ),
+            IndexError::TooManyWords => {
+                f.write_str("the document holds more words than an index takes from one document")
+            }
         }
     }
 }
@@ -593,8 +592,9 @@ impl TextIndex {
         let mut walk = Walk::new(document, &self.options.search_options(), counting);
         let mut reading = Reading::default();
         let mut too_many = false;
+        let most = document.limits().search.max_document_words;
         let mut each = |word: WalkedWord<'_>| {
-            if reading.len() >= MAX_DOCUMENT_WORDS {
+            if reading.len() >= most {
                 too_many = true;
                 return false;
             }

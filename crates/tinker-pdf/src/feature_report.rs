@@ -53,8 +53,8 @@
 //! Each reader has its own bounds, and what the report itself goes through is held as a verdict
 //! is ([`MAX_JUDGED_MULTIPLE`](crate::MAX_JUDGED_MULTIPLE)). It copies as much of what its files
 //! say, and of the entries of `/Info`, as a listing of associated files may
-//! ([`MAX_ASSOCIATED_FILE_BYTES`]), and as much of its output intents as a listing of those
-//! ([`MAX_OUTPUT_INTENT_BYTES`]). A category that is not all there is of it is in
+//! (`MAX_ASSOCIATED_FILE_BYTES`), and as much of its output intents as a listing of those
+//! (`MAX_OUTPUT_INTENT_BYTES`). A category that is not all there is of it is in
 //! [`FeatureReport::incomplete`].
 //!
 //! Feature documentation: `docs/features/document-model.md`.
@@ -173,11 +173,11 @@ use tinker_pdf_cos::{
 };
 
 use crate::annotations::Annots;
-use crate::associated_files::{file_of, AssociatedFile, MAX_ASSOCIATED_FILE_BYTES};
+use crate::associated_files::{file_of, AssociatedFile};
 use crate::copies::{followed, value, Copies};
 use crate::judged::Judging;
 use crate::media::{AnnotationEvent, EVENTS};
-use crate::output_intents::{self, intent_of, OutputIntent, MAX_OUTPUT_INTENT_BYTES};
+use crate::output_intents::{self, intent_of, OutputIntent};
 use crate::resources::PageResources;
 use crate::signature::Signature;
 use crate::structure::StructureWarning;
@@ -576,7 +576,8 @@ struct Reading<'d> {
 
 impl<'d> Reading<'d> {
     fn of(document: &'d Document) -> Reading<'d> {
-        let copied = [MAX_ASSOCIATED_FILE_BYTES, MAX_OUTPUT_INTENT_BYTES];
+        let held = &crate::limits::of(&document.inner).reading;
+        let copied = [held.max_associated_file_bytes, held.max_output_intent_bytes];
         Reading::within(document, Judging::of(&document.inner, None), copied)
     }
 
@@ -1116,7 +1117,9 @@ fn page_feature(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::associated_files::MAX_ASSOCIATED_FILE_BYTES;
     use crate::judged::LOOK;
+    use crate::output_intents::MAX_OUTPUT_INTENT_BYTES;
 
     /// Everything that may be copied.
     const ALL: [usize; 2] = [MAX_ASSOCIATED_FILE_BYTES, MAX_OUTPUT_INTENT_BYTES];

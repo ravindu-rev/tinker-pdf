@@ -7,7 +7,7 @@ mod tests;
 use std::collections::BTreeMap;
 
 use crate::mode::{whole, RenderMode};
-use crate::scene::{Instance, Instances, Scene, Sides, MAX_INSTANCES};
+use crate::scene::{Instance, Instances, Scene, Sides};
 
 /// What a view makes of a node, in place of what the scene has (ISO 32000-1
 /// 13.6.4.7).
@@ -101,6 +101,6 @@ impl Scene<'_> {
     /// otherwise than the scene does.
     pub fn posed(&self, nodes: &[NodeOverride]) -> Instances {
         let nodes = by_node(nodes);
-        self.instances_within(MAX_INSTANCES, |node| nodes.get(&node)?.matrix)
+        self.instances_within(self.places, |node| nodes.get(&node)?.matrix)
     }
 }

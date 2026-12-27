@@ -21,7 +21,6 @@ use tinker_pdf_unicode::math::StretchAxis;
 use tinker_pdf_unicode::unicode;
 
 use super::units::{Bar, Kind, Rect, Sheet, Unit};
-use super::MAX_MATH_GLYPHS;
 
 /// The largest a script may be, as a share of the size of its base: the scale
 /// a face gives a script of a script against a script is the nearest to one.
@@ -655,6 +654,7 @@ impl<'a> Zones<'a> {
             bars.insert(boxes.len(), rect);
             boxes.push(rect);
         }
+        let glyphs = sheet.held.max_math_glyphs;
         Zones {
             sheet,
             groups: Groups {
@@ -670,7 +670,7 @@ impl<'a> Zones<'a> {
             bars,
             budget: count
                 .saturating_mul(256)
-                .saturating_add(MAX_MATH_GLYPHS * MAX_MATH_GLYPHS),
+                .saturating_add(glyphs.saturating_mul(glyphs)),
         }
     }
 
@@ -2075,7 +2075,7 @@ impl<'a> Zones<'a> {
                 .iter()
                 .map(|at| self.sheet.units[*at].chars.len())
                 .sum();
-            set.refused = glyphs + set.bars.len() > MAX_MATH_GLYPHS;
+            set.refused = glyphs + set.bars.len() > self.sheet.held.max_math_glyphs;
             set.display = self.stands_alone(*root, &sets);
             if !set.display && !set.refused {
                 self.trim(&mut set.units);
@@ -2592,6 +2592,7 @@ mod tests {
             bars,
             posts,
             axis: 0.25,
+            held: crate::ReadingLimits::DEFAULT,
         }
     }
 

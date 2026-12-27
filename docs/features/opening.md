@@ -754,7 +754,11 @@ Each is a field named after its constant, in groups:
   page and what painting it may take;
 - `formats`, a document that is no PDF as it is made one, `zip` and `archives`,
   the archive that it is, and `xml`, `css`, `layout` and `svg`, its markup, its
-  style, its lines and its drawings.
+  style, its lines and its drawings;
+- `reading`, what is read of it beside its looks: its annotations, its structure,
+  its files, its tables, its formulas and the verdicts on it; `search`, its words
+  as they are searched, indexed and compared; and `artwork`, its scenes in three
+  dimensions.
 
 `DocumentLimits::default()` has the engine's own caps, at which nothing is
 different, and `DocumentLimits::ceilings()` the most that each may be: a limit

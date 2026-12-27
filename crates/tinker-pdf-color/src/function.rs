@@ -921,11 +921,9 @@ impl core::fmt::Display for CalculatorError {
                 )
             }
             CalculatorRefusal::Procedure => write!(f, "the brace `{token}` pairs with no other"),
-            CalculatorRefusal::Bound => write!(
-                f,
-                "a calculator is nested past {MAX_PS_DEPTH} deep or has more than {MAX_PS_TOKENS} \
-                 tokens"
-            ),
+            CalculatorRefusal::Bound => {
+                f.write_str("a calculator nests deeper, or has more tokens, than is read")
+            }
         }
     }
 }

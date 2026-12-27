@@ -85,8 +85,18 @@ macro_rules! field {
 }
 
 /// The caps that one file declares, a line each: `NAME => group.field up to N, "why"`, or
-/// `NAME => Why, "why"`.
+/// `NAME => Why, "why"`. One that no test can name has its number beside it, `NAME = N => …`.
 macro_rules! caps {
+    ($into:ident, $file:literal; $(
+        $name:ident = $value:expr => $a:ident $(. $field:ident up to $most:expr)?, $because:literal;
+    )+) => {
+        $($into.push(Cap {
+            name: stringify!($name),
+            file: $file,
+            value: $value,
+            decided: caps!(@ $a $(. $field, $most)?, $because),
+        });)+
+    };
     ($into:ident, $file:literal, $from:ident; $(
         $name:ident => $a:ident $(. $field:ident up to $most:expr)?, $because:literal;
     )+) => {
@@ -118,6 +128,9 @@ pub fn caps() -> Vec<Cap> {
     markup(&mut caps);
     formats(&mut caps);
     drawings(&mut caps);
+    reading(&mut caps);
+    artworks(&mut caps);
+    others(&mut caps);
     caps
 }
 
@@ -542,15 +555,9 @@ fn markup(caps: &mut Vec<Cap>) {
             "a glyph each, and all of them are boxes";
     );
     // In a module that nobody but the crate can name.
-    caps.push(Cap {
-        name: "MAX_LETTERS",
-        file: "tinker-pdf-layout/src/hyphenate/compile.rs",
-        value: 254,
-        decided: Decided::No(
-            Fixed::NoDocument,
-            "a dictionary is the engine's or the caller's",
-        ),
-    });
+    caps!(caps, "tinker-pdf-layout/src/hyphenate/compile.rs";
+        MAX_LETTERS = 254 => NoDocument, "a dictionary is the engine's or the caller's";
+    );
 }
 
 /// `tinker-pdf`: the documents that are no PDF, as they are made one.
@@ -680,5 +687,211 @@ fn drawings(caps: &mut Vec<Cap>) {
         field!(svg.max_warnings),
         1 << 16,
         "a warning is held against each that there is",
+    );
+}
+
+/// `tinker-pdf`: what is read of a document for what it says, and how it is searched.
+fn reading(caps: &mut Vec<Cap>) {
+    use tinker_pdf::{self as facade, tables, verdict};
+    caps!(caps, "tinker-pdf/src/annotations/payload.rs", facade;
+        MAX_ANNOTATION_BYTES => reading.max_annotation_bytes up to 1 << 30,
+            "the bytes themselves";
+    );
+    caps!(caps, "tinker-pdf/src/structure.rs";
+        MAX_STRUCTURE_VALUES = 1 << 20 => reading.max_structure_values up to 1 << 23,
+            "some tens of bytes each, half a gigabyte";
+        MAX_STRUCTURE_BYTES = 64 << 20 => reading.max_structure_bytes up to 1 << 30,
+            "the bytes themselves";
+    );
+    caps!(caps, "tinker-pdf/src/associated_files.rs", facade;
+        MAX_ASSOCIATED_FILE_BYTES => reading.max_associated_file_bytes up to 1 << 30,
+            "the bytes themselves";
+    );
+    caps!(caps, "tinker-pdf/src/output_intents.rs", facade;
+        MAX_OUTPUT_INTENT_BYTES => reading.max_output_intent_bytes up to 1 << 30,
+            "the bytes themselves";
+    );
+    caps!(caps, "tinker-pdf/src/measure.rs";
+        MAX_MEASURE_BYTES = 64 << 20 => reading.max_measure_bytes up to 1 << 30,
+            "the bytes themselves";
+    );
+    caps!(caps, "tinker-pdf/src/tables.rs", tables;
+        MAX_TABLE_RULES => reading.max_table_rules up to 1 << 16,
+            "each is held against each across it, a billion looks";
+        MAX_TABLE_SLOTS => AnotherWay, "a grid past it is written in the size of its cells";
+        MAX_TABLE_DEPTH => reading.max_table_depth up to 8,
+            "a table is read inside the one round it, and the text of each is kept again";
+    );
+    caps!(caps, "tinker-pdf/src/text_model.rs", facade;
+        MAX_VECTOR_BLOCKS => reading.max_vector_blocks up to 1 << 16,
+            "each is held against each beside it, two billion looks";
+    );
+    caps!(caps, "tinker-pdf/src/math.rs", facade;
+        MAX_MATH_GLYPHS => reading.max_math_glyphs up to 1 << 14,
+            "the parts of a formula are held against one another, a quarter of a billion looks";
+        MAX_MATH_DEPTH => reading.max_math_depth up to 128,
+            "whoever reads the elements goes down them, on a stack of 512 KiB";
+    );
+    caps!(caps, "tinker-pdf/src/judged.rs", facade;
+        MAX_JUDGED_MULTIPLE => reading.max_judged_multiple up to 1 << 10,
+            "a short file has four gigabytes of content gone through, some tens of seconds";
+    );
+    caps!(caps, "tinker-pdf/src/verdict.rs", verdict;
+        MAX_SIGNATURE_WORK_MULTIPLE => reading.max_signature_work_multiple up to 1 << 10,
+            "a file of a megabyte is digested in some seconds so many times";
+    );
+    caps!(caps, "tinker-pdf/src/document_search.rs", facade;
+        MAX_ATTACHMENT_DEPTH => search.max_attachment_depth up to 16,
+            "a document is held at each level while those in it are searched";
+        MAX_ATTACHMENT_BYTES => search.max_attachment_bytes up to 1 << 30, "the bytes themselves";
+        MAX_SEARCHED_ATTACHMENTS => search.max_searched_attachments up to 1 << 16,
+            "each is a document that is opened and searched by itself";
+    );
+    caps!(caps, "tinker-pdf/src/text_index/mod.rs", facade;
+        MAX_DOCUMENT_WORDS => search.max_document_words up to 1 << 23,
+            "a hundred bytes each, close to a gigabyte";
+    );
+    caps!(caps, "tinker-pdf/src/text_index/query.rs", facade;
+        MAX_PROXIMITY => NoDocument, "a query is the caller's";
+    );
+    caps!(caps, "tinker-pdf/src/text_index/fuzzy.rs", facade;
+        MAX_EDIT_DISTANCE => NoDocument, "a query is the caller's";
+    );
+    caps!(caps, "tinker-pdf/src/compare.rs", facade;
+        MAX_COMPARED_WORDS => search.max_compared_words up to 1 << 22,
+            "some two hundred bytes each, close to a gigabyte";
+        MAX_EDITS_SEARCHED => AnotherWay, "past it changes are found that may not be the fewest";
+    );
+}
+
+/// `tinker-pdf-3d` and the artworks that a document has.
+fn artworks(caps: &mut Vec<Cap>) {
+    use tinker_pdf::three_d;
+    caps!(caps, "tinker-pdf/src/three_d.rs", three_d;
+        MAX_ARTWORK_BYTES => artwork.max_artwork_bytes up to 1 << 30, "the bytes themselves";
+    );
+    caps!(caps, "tinker-pdf-3d/src/scene.rs", tinker_pdf_3d;
+        MAX_INSTANCES => artwork.max_instances up to 1 << 22,
+            "a hundred and fifty bytes each, some six hundred megabytes";
+    );
+    caps!(caps, "tinker-pdf-3d/src/budget.rs", tinker_pdf_3d;
+        MAX_DECODED_BYTES => artwork.max_decoded_bytes up to 1 << 30, "the bytes themselves";
+        MAX_DECODE_STEPS => artwork.max_decode_steps up to 1 << 30, "some seconds of steps";
+        MAX_DRAWN_SAMPLES => artwork.max_drawn_samples up to 1 << 34,
+            "some tens of seconds of samples";
+    );
+}
+
+/// The programs of fonts and the numbers of keys, what is written, and what takes no document.
+fn others(caps: &mut Vec<Cap>) {
+    use tinker_pdf::ocr;
+    use tinker_pdf::xps::{markup, profiles};
+    use tinker_pdf::{self as facade, colour_glyphs, content_filter, form_data, json_form, redact};
+    use tinker_pdf_crypto::{bignum, dsa, rsa};
+    use tinker_pdf_font::variation::{self, gvar};
+    use tinker_pdf_font::{autohint, cbdt, cmap, colr, hint, stem_hints, svg_table, type1, type42};
+    use tinker_pdf_shape::bidi::Level;
+    caps!(caps, "tinker-pdf-crypto/src/bignum.rs", bignum;
+        MAX_LIMBS => Compiled, "what a private key is worked out in is as long";
+    );
+    caps!(caps, "tinker-pdf-crypto/src/dsa.rs", dsa;
+        MAX_DSA_PRIME_BITS => Compiled, "the numbers of a key are as long";
+    );
+    caps!(caps, "tinker-pdf-crypto/src/rsa.rs", rsa;
+        MAX_RSA_MODULUS_BITS => Compiled, "the numbers of a key are as long";
+        MAX_RSA_BYTES => Compiled, "as many bytes as they have";
+    );
+    caps!(caps, "tinker-pdf-font/src/autohint.rs", autohint;
+        MAX_SEGMENTS => Reading, "how a glyph with no hints is fitted to the pixels";
+    );
+    caps!(caps, "tinker-pdf-font/src/cbdt.rs", cbdt;
+        MAX_COMPONENT_DEPTH => NoDocument, "a colour glyph is of a font that a host has";
+        MAX_COMPONENTS => NoDocument, "a colour glyph is of a font that a host has";
+    );
+    caps!(caps, "tinker-pdf-font/src/cmap.rs", cmap;
+        MAX_USECMAP_DEPTH => Reading, "how many CMaps are followed for what a code stands for";
+    );
+    caps!(caps, "tinker-pdf-font/src/colr.rs", colr;
+        MAX_PAINT_DEPTH => NoDocument, "a colour glyph is of a font that a host has";
+        MAX_PAINT_NODES => NoDocument, "a colour glyph is of a font that a host has";
+    );
+    caps!(caps, "tinker-pdf-font/src/hint/glyph.rs", hint;
+        MAX_POINTS => Reading, "as many as a font can say that its glyphs have";
+    );
+    caps!(caps, "tinker-pdf-font/src/stem_hints.rs", stem_hints;
+        MAX_STEMS => Reading, "as many as the format lets a glyph have";
+        MAX_COUNTER_GROUPS => Reading, "how many of a glyph's hints it is fitted by";
+    );
+    caps!(caps, "tinker-pdf-font/src/svg_table.rs", svg_table;
+        MAX_SVG_DOCUMENT => NoDocument, "a colour glyph is of a font that a host has";
+    );
+    caps!(caps, "tinker-pdf-font/src/type1.rs", type1;
+        MAX_MASTERS => Reading, "as many as the format has";
+        MAX_AXES => Reading, "as many as the format has";
+        MAX_MAP_POINTS => Reading, "as many as the format has";
+    );
+    caps!(caps, "tinker-pdf-font/src/type42.rs", type42;
+        MAX_CHARSTRINGS => Reading, "as many glyphs as a font has numbers for";
+        MAX_NESTING => Reading, "how far into what it does not need a reader goes to pass it";
+    );
+    caps!(caps, "tinker-pdf-font/src/variation.rs", variation;
+        MAX_AXES => Reading, "a font with more is read as none that varies";
+    );
+    caps!(caps, "tinker-pdf-font/src/variation/gvar.rs", gvar;
+        MAX_GLYPH_DELTA_WORK => Reading, "a glyph that asks for more is read as none that varies";
+    );
+    caps!(caps, "tinker-pdf-pool/src/lib.rs", tinker_pdf_pool;
+        MAX_THREADS => CallersOwn, "`Parallelism::Threads`";
+    );
+    caps!(caps, "tinker-pdf-shape/src/bidi.rs", Level;
+        MAX_DEPTH => Reading, "the bidirectional algorithm's own, past which it ignores a level";
+    );
+    // In a crate that this one is part of, which no test here can name.
+    caps!(caps, "tinker-pdf-values/src/lib.rs";
+        MAX_VALUE_DEPTH = 256 => NoDocument, "a value is what a host hands to a binding";
+    );
+    caps!(caps, "tinker-pdf/src/accessible_html.rs", facade;
+        MAX_ACCESSIBLE_PICTURE_BYTES => CallersOwn, "`AccessibleHtmlOptions::max_picture_bytes`";
+    );
+    caps!(caps, "tinker-pdf/src/colour_glyphs.rs", colour_glyphs;
+        MAX_BITMAP_BYTES => NoDocument, "a colour glyph is of a font that a host has";
+        MAX_DRAWN_PAINTS => NoDocument, "a colour glyph is of a font that a host has";
+    );
+    caps!(caps, "tinker-pdf/src/content_filter/drawn.rs", content_filter;
+        MAX_DRAWN_BYTES => Written, "what a filter writes in place of a document's content";
+    );
+    caps!(caps, "tinker-pdf/src/display/banded.rs", facade;
+        MAX_BANDED_SIDE => AnotherWay, "a page past it is drawn smaller";
+    );
+    caps!(caps, "tinker-pdf/src/fonts.rs", facade;
+        MAX_DESCRIBED_FACES => NoDocument, "a file of fonts is described by itself";
+    );
+    caps!(caps, "tinker-pdf/src/form_data.rs", form_data;
+        MAX_FORM_DATA_BYTES => NoDocument, "a file of form data is read by itself";
+    );
+    caps!(caps, "tinker-pdf/src/json_form.rs", json_form;
+        MAX_JSON_MULTIPLE => Written, "how long the JSON of a document is";
+    );
+    caps!(caps, "tinker-pdf/src/ocr/import.rs", ocr;
+        MAX_IMPORTED_WORDS => NoDocument, "what a recogniser wrote is read by itself";
+    );
+    caps!(caps, "tinker-pdf/src/ocr/layer.rs", ocr;
+        MAX_LAYER_CHARACTERS => Written, "as many as the font of a layer has codes for";
+    );
+    caps!(caps, "tinker-pdf/src/redact.rs", redact;
+        MAX_PLACEMENTS => Written, "how many ways one drawing is cut";
+        MAX_FORM_COPY_BYTES => Written, "what is held of what is cut until it is written";
+    );
+    caps!(caps, "tinker-pdf/src/svg_out.rs", facade;
+        MAX_SVG_BYTES => CallersOwn, "`SvgOptions::max_bytes`";
+    );
+    caps!(caps, "tinker-pdf/src/vector.rs", facade;
+        MAX_VECTOR_BYTES => CallersOwn, "`VectorOptions::max_bytes`";
+    );
+    caps!(caps, "tinker-pdf/src/xps/markup.rs", markup;
+        MAX_COORDINATE => Reading, "a number past it is no place on a page";
+    );
+    caps!(caps, "tinker-pdf/src/xps/profiles.rs", profiles;
+        MAX_XPS_DEVICE_N_CHANNELS => Reading, "as many as the format has";
     );
 }

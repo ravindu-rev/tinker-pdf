@@ -270,8 +270,8 @@ pub enum MathWarning {
     /// stands on a page that heaps so many on one another that its zones
     /// cannot be told apart. It was not read.
     ///
-    /// Remedy: read the zone as a picture: render the part of the page that it
-    /// is on.
+    /// Remedy: raise `reading.max_math_glyphs`, of `OpenOptions::limits`, or
+    /// read the zone as a picture: render the part of the page that it is on.
     ZoneTooLarge {
         /// How many it holds.
         glyphs: usize,
@@ -286,7 +286,8 @@ pub enum MathWarning {
     /// rectangle. A fraction whose bar is one of them reads as two lines.
     ///
     /// Remedy: read the zone as a picture: render the part of the page that it
-    /// is on.
+    /// is on. Where there are too many rules, raise `reading.max_table_rules`,
+    /// of `OpenOptions::limits`.
     RulesUnread {
         /// How many.
         rules: usize,
@@ -396,9 +397,10 @@ impl<'t> Formulas<'t> {
             .iter()
             .flat_map(|zone| zone.chars.iter().copied())
             .collect();
-        let sheets = units::sheets(&inked.text, &inked.boxes, &inked.bars, &stated, |named| {
-            self.faces(page, named)
-        });
+        let held = crate::limits::of(&page.doc).reading;
+        let faces = |named: &BTreeSet<Arc<str>>| self.faces(page, named);
+        let boxes = &inked.boxes;
+        let sheets = units::sheets(&inked.text, boxes, &inked.bars, &stated, held, faces);
         for sheet in &sheets {
             for found in zones::find(sheet) {
                 zones.push(inferred(sheet, found, inked.bars_unread));
@@ -455,6 +457,7 @@ impl<'t> Formulas<'t> {
         let Some((tree, formulas)) = self.tree.zip(formulas) else {
             return Vec::new();
         };
+        let deepest = crate::limits::of(&page.doc).reading.max_math_depth;
         let mut claims = tree.claims(page.inner.index, &inked.text);
         formulas
             .iter()
@@ -463,7 +466,7 @@ impl<'t> Formulas<'t> {
                     math,
                     mut chars,
                     deep,
-                } = stated::read(formula, math, &inked.text, &mut claims);
+                } = stated::read(formula, math, &inked.text, &mut claims, deepest);
                 chars.retain(|at| {
                     char_at(&inked.text, *at).is_some_and(|c| !c.text.trim().is_empty())
                 });

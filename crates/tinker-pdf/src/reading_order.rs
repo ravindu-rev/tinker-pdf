@@ -409,7 +409,7 @@ use tinker_pdf_cos::CosDocument;
 use crate::observe::Observed;
 use crate::stats::{self, Counter, Stats, Work};
 use crate::structure::StructuredText;
-use crate::tables::{TableEvidence, TableRule, MAX_TABLE_RULES};
+use crate::tables::{TableEvidence, TableRule};
 use crate::{Document, Page};
 
 /// The narrowest vertical whitespace gap that can separate two columns, in
@@ -726,12 +726,13 @@ pub enum InferenceWarning {
         /// Why.
         reason: DeclineReason,
     },
-    /// The page drew more than [`MAX_TABLE_RULES`] images, the most its
+    /// The page drew more than [`crate::tables::MAX_TABLE_RULES`] images, the most its
     /// interpretation keeps, so [`crate::Page::regions`] places none of them
     /// rather than an arbitrary first part.
     ///
     /// Remedy: none is needed for the text. Read the pictures from
-    /// `Page::images`.
+    /// `Page::images`, or raise `reading.max_table_rules`, of
+    /// `OpenOptions::limits`, which is how many of them are placed as well.
     TooManyImages {
         /// How many it drew.
         images: usize,
@@ -2203,7 +2204,7 @@ impl Inferred {
     /// The inference with the images and the colours `observed` kept, and a
     /// page that drew more images than the cap said to have kept none.
     fn with_ink(mut self, observed: Observed) -> Inferred {
-        if observed.images_drawn > MAX_TABLE_RULES {
+        if observed.images_drawn > observed.held.max_table_rules {
             self.order.warnings.push(InferenceWarning::TooManyImages {
                 images: observed.images_drawn,
             });

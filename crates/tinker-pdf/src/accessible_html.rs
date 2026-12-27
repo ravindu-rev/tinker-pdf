@@ -449,7 +449,8 @@ impl Document {
         &self,
         options: &AccessibleHtmlOptions,
     ) -> Result<AccessibleHtml, AccessibleHtmlError> {
-        self.accessible_html_within(options, structure::MAX_STRUCTURE_BYTES)
+        let words = self.limits().reading.max_structure_bytes;
+        self.accessible_html_within(options, words)
     }
 
     /// [`Document::accessible_html`], of which `words` bytes may be copies of what

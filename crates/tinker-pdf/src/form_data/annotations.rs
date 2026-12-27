@@ -24,7 +24,7 @@ use self::source::Source;
 use self::write::Written;
 use super::encrypted::opened;
 use super::{Beside, FormData, FormDataError, MAX_FORM_DATA_BYTES};
-use crate::annotations::{self, Annotation, AnnotationKind, Annots, Read, MAX_ANNOTATION_BYTES};
+use crate::annotations::{self, Annotation, AnnotationKind, Annots, Read};
 use crate::glyph_match::locked;
 
 mod delta;
@@ -700,11 +700,11 @@ impl AnnotationData {
     }
 
     /// The annotations, in the order of the file, each read as it is asked for. What all of them
-    /// say is read within [`MAX_ANNOTATION_BYTES`], and one that this does not do for is
+    /// say is read within [`crate::MAX_ANNOTATION_BYTES`], and one that this does not do for is
     /// [`Annotation::incomplete`].
     pub fn annotations(&self) -> impl Iterator<Item = ExchangedAnnotation> + '_ {
         let doc: &dyn Resolve = &*self.file;
-        let mut read = Read::new(doc, MAX_ANNOTATION_BYTES);
+        let mut read = Read::of(doc);
         self.items.iter().map(move |item| {
             let entry = Object::Ref(item.own);
             let annotation = annotations::read_one(&mut read, &entry);

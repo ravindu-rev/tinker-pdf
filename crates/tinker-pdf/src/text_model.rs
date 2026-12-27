@@ -856,8 +856,8 @@ const VECTOR_FLAG_NAMES: [(VectorFlags, &str); 9] = [
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
-/// Remedy: read the paths by themselves with `Page::vector_data`. The text is
-/// whole.
+/// Remedy: raise `reading.max_vector_blocks`, of `OpenOptions::limits`, or read
+/// the paths by themselves with `Page::vector_data`. The text is whole.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ModelWarning {
     /// The page painted more paths than [`MAX_VECTOR_BLOCKS`], so it keeps no
@@ -1252,10 +1252,13 @@ pub(crate) struct Paint {
 
 /// The paths a page paints, as the observer's tee hands them over for the
 /// model, each made a block as it is painted.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct Painted {
-    /// The blocks kept, in the order painted: at most [`MAX_VECTOR_BLOCKS`].
+    /// The blocks kept, in the order painted: at most `most`.
     blocks: Vec<Drawn>,
+    /// How many of them the page's document may have, [`MAX_VECTOR_BLOCKS`]
+    /// where nobody set another number.
+    most: usize,
     /// How many blocks the page painted, counted past the cap.
     drawn: usize,
     /// A fill not yet made a block, held in case a stroke of the same
@@ -1267,6 +1270,17 @@ pub(crate) struct Painted {
 }
 
 impl Painted {
+    /// A collector of `most` blocks.
+    pub(crate) fn within(most: usize) -> Painted {
+        Painted {
+            blocks: Vec::new(),
+            most,
+            drawn: 0,
+            pending: None,
+            path: Vec::new(),
+        }
+    }
+
     /// A path filled: held until the next call says whether a stroke of the
     /// same segments follows it at once.
     pub(crate) fn fill(&mut self, path: &[PathSegment], state: &GraphicsState, paint: Paint) {
@@ -1307,7 +1321,7 @@ impl Painted {
     fn keep(&mut self, block: Option<Drawn>) {
         if let Some(block) = block {
             self.drawn = self.drawn.saturating_add(1);
-            if self.blocks.len() < MAX_VECTOR_BLOCKS {
+            if self.blocks.len() < self.most {
                 self.blocks.push(block);
             }
         }
@@ -1317,7 +1331,7 @@ impl Painted {
     /// what the model had to tolerate. None past the cap.
     fn into_drawn(mut self) -> (Vec<Drawn>, Vec<ModelWarning>) {
         self.flush();
-        if self.drawn > MAX_VECTOR_BLOCKS {
+        if self.drawn > self.most {
             return (
                 Vec::new(),
                 vec![ModelWarning::TooManyVectorBlocks { drawn: self.drawn }],
@@ -2481,7 +2495,7 @@ mod tests {
             .union(VectorFlags::STROKED)
             .union(VectorFlags::RECTANGLE);
 
-        let mut painted = Painted::default();
+        let mut painted = Painted::within(MAX_VECTOR_BLOCKS);
         painted.fill(&square, &state(2.0), paint());
         painted.stroke(&square, &state(2.0), paint());
         let found = blocks(painted);
@@ -2489,12 +2503,12 @@ mod tests {
         assert_eq!(found[0].flags, both);
         assert_eq!(found[0].bbox, (9.0, 9.0, 31.0, 31.0));
 
-        let mut painted = Painted::default();
+        let mut painted = Painted::within(MAX_VECTOR_BLOCKS);
         painted.fill(&square, &state(2.0), paint());
         painted.stroke(&rect(10.0, 10.0, 20.0, 21.0), &state(2.0), paint());
         assert_eq!(blocks(painted).len(), 2);
 
-        let mut painted = Painted::default();
+        let mut painted = Painted::within(MAX_VECTOR_BLOCKS);
         painted.fill(&square, &state(2.0), paint());
         painted.flush();
         painted.stroke(&square, &state(2.0), paint());
@@ -2515,7 +2529,7 @@ mod tests {
     /// kept whole and says so.
     #[test]
     fn a_block_is_cut_to_the_clip_in_force() {
-        let mut painted = Painted::default();
+        let mut painted = Painted::within(MAX_VECTOR_BLOCKS);
         let clipped = |clip| Paint { clip, ..paint() };
         // Ten points thick, so no rule, which would merge with the other.
         let path = rect(0.0, 0.0, 100.0, 10.0);
@@ -2773,7 +2787,7 @@ mod tests {
             (polygon(&[(100.5, 41.0), (150.0, 41.0)], false), true),
         ];
         let merged = |order: &[usize]| {
-            let mut painted = Painted::default();
+            let mut painted = Painted::within(MAX_VECTOR_BLOCKS);
             for &at in order {
                 let (path, stroked) = &rules[at];
                 if *stroked {

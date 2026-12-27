@@ -205,7 +205,10 @@ on one that nobody has decided of. It is the default of one limit, unless
   document; or
 - it refuses nothing, since past it the same is done another way.
 
-A private constant is a detail of the code that has it, and no limit.
+A private constant is a detail of the code that has it, and no limit. And what a
+call of its own reads, with no `OpenOptions`, is held to the caps as they are:
+form data, an OFD package, a Mobipocket book, the narration of a book, what a
+recogniser wrote.
 
 **A ceiling.** A limit goes as far as its ceiling, `DocumentLimits::ceilings()`,
 and one that is asked past it is `OpenError::Limit`, with its name, what was
@@ -213,8 +216,10 @@ asked and what may be, before a byte is read. The table gives each ceiling its
 reason, which is one of three:
 
 - **the stack**: what bounds how far something nests is no higher than its
-  default, since what goes down it recurses, and the smallest thread a host has
-  is the 512 KiB of the stack budget above;
+  default where what goes down it calls itself for each level, since the smallest
+  thread a host has is the 512 KiB of the stack budget above; gzip files within
+  one another are opened in a loop, and documents attached to one another are held
+  whole at each level, a few of them;
 - **memory**: what is held at once comes to a gigabyte at most, which is what a
   32-bit target can hand out in one piece while a buffer grows by doubling;
 - **time**: what is only work comes to some seconds of it for each time that it

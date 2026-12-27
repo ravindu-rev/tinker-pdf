@@ -21,8 +21,8 @@ use tinker_pdf::redact::{self, Redaction};
 use tinker_pdf::write::{append, AppendOptions};
 use tinker_pdf::{
     page_objects, AuthLevel, Document, DocumentEditor, DocumentLimits, DocumentSearchOptions,
-    MathOptions, OpenOptions, Rect, RenderOptions, ScriptPolicy, TableSource, Trigger,
-    WriteOptions,
+    IndexOptions, MathOptions, ModelOptions, OpenOptions, Rect, RenderOptions, ScriptPolicy,
+    TableSource, TextIndex, Trigger, TrustAnchors, WriteOptions,
 };
 use written_support::rewritten;
 
@@ -95,6 +95,21 @@ fn a_layout_is_held_to_its_limits() {
 #[test]
 fn an_svg_drawing_is_held_to_its_limits() {
     check("svg");
+}
+
+#[test]
+fn what_is_read_of_a_document_is_held_to_its_limits() {
+    check("reading");
+}
+
+#[test]
+fn the_searches_of_a_document_are_held_to_their_limits() {
+    check("search");
+}
+
+#[test]
+fn an_artwork_of_a_page_is_held_to_its_limits() {
+    check("artwork");
 }
 
 /// Every limit has a document that a lower value stops; and one that may be more than it is
@@ -242,6 +257,8 @@ fn read_all(file: &[u8], limits: DocumentLimits) {
     let _ = (doc.metadata(), doc.outline(), doc.attachments());
     let _ = (doc.structure(), doc.form_fields(), doc.warnings());
     let _ = (doc.page_labels(), doc.output_intents(), doc.signatures());
+    let _ = (doc.associated_files(), doc.validate_pdfa());
+    let _ = doc.verify_signatures(&TrustAnchors::new(), None);
     let small = RenderOptions {
         scale: 0.1,
         ..RenderOptions::default()
@@ -253,10 +270,13 @@ fn read_all(file: &[u8], limits: DocumentLimits) {
         let _ = (page.text(), page.links(), page.annotations());
         let tables = [TableSource::Stated, TableSource::Inferred].map(|from| page.tables(from));
         let _ = (tables, page.math(&MathOptions::default()), page.viewports());
+        let _ = (page.text_model(&ModelOptions::default()), page.artworks());
         let _ = page.render(&small);
     }
     let wanted = DocumentSearchOptions::default();
     let _ = doc.search("a", &wanted).take(3).count();
+    let _ = TextIndex::new(&IndexOptions::default()).add(&doc);
+    let _ = doc.compare_text(&doc);
     let mut editor = doc.editor();
     let _ = page_objects::read(&editor, 0);
     let _ = editor.recalculate_under(ScriptPolicy::default().allow(Trigger::Document));

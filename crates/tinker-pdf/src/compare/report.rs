@@ -440,8 +440,8 @@ mod tests {
              + Alone\n\
              warning: there may be fewer changes: the texts are too far apart to look for the \
              fewest, and were cut in 2 places\n\
-             warning: the new document has more than 4194304 words, and was not read from page 10 \
-             on\n"
+             warning: the new document has more words than are compared, and was not read from \
+             page 10 on\n"
         );
         let nothing = Comparison::default();
         assert_eq!(

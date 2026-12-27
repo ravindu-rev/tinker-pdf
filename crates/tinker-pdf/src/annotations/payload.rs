@@ -675,10 +675,17 @@ impl AnnotationPayload {
 /// ```
 pub const MAX_ANNOTATION_BYTES: usize = 64 << 20;
 
+/// How many bytes one listing of `doc`'s annotations copies at the most.
+pub(crate) fn bytes_of(doc: &dyn Resolve) -> usize {
+    crate::limits::of(doc.document())
+        .reading
+        .max_annotation_bytes
+}
+
 /// The file the movie dictionary `movie` names (Table 295).
 pub(super) fn movie_file(doc: &dyn Resolve, movie: ObjRef) -> Option<FileSpec> {
     let movie = doc.get(movie).ok()?;
-    Read::new(doc, MAX_ANNOTATION_BYTES).file_spec(movie.as_dict()?, b"F")
+    Read::of(doc).file_spec(movie.as_dict()?, b"F")
 }
 
 /// The copy budget of one listing, a page's or a review's, and whether the annotation
@@ -691,6 +698,12 @@ pub(crate) struct Read<'d> {
 }
 
 impl<'d> Read<'d> {
+    /// A listing of `doc`'s, of as much as its limits let one copy
+    /// ([`MAX_ANNOTATION_BYTES`] where nobody set them).
+    pub(crate) fn of(doc: &'d dyn Resolve) -> Read<'d> {
+        Read::new(doc, bytes_of(doc))
+    }
+
     pub(crate) fn new(doc: &'d dyn Resolve, budget: usize) -> Read<'d> {
         Read {
             doc,

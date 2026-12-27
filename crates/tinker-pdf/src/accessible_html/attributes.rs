@@ -13,7 +13,6 @@ use std::sync::Arc;
 use tinker_pdf_cos::{limits, CosDocument, Dict, ObjRef, Object};
 
 use crate::copies::{followed, value, Copies};
-use crate::structure::MAX_STRUCTURE_VALUES;
 
 /// An attribute that is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -342,7 +341,7 @@ impl<'d> Attributes<'d> {
             elements: Vec::new(),
             apart: BTreeMap::new(),
             named: BTreeMap::new(),
-            values: MAX_STRUCTURE_VALUES,
+            values: crate::limits::of(doc).reading.max_structure_values,
             copies: Copies::new(words),
         }
     }

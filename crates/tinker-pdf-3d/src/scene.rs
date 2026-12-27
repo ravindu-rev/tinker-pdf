@@ -262,16 +262,18 @@ pub enum Refused {
     /// It holds more than its [`Budget`](crate::Budget) has left, which is
     /// [`MAX_DECODED_BYTES`](crate::MAX_DECODED_BYTES) at the most.
     ///
-    /// Remedy: raise the budget (`three_d::scene::Budget`), or have the thing
-    /// drawn with fewer points.
+    /// Remedy: raise the budget (`three_d::scene::Budget`), for the artwork of
+    /// a page `artwork.max_decoded_bytes`, of `OpenOptions::limits`, or have
+    /// the thing drawn with fewer points.
     TooLarge,
     /// It takes more steps than its [`Budget`](crate::Budget) has left, which
     /// is [`MAX_DECODE_STEPS`](crate::MAX_DECODE_STEPS) at the most, or a
     /// picture more samples, which is
     /// [`MAX_DRAWN_SAMPLES`](crate::MAX_DRAWN_SAMPLES).
     ///
-    /// Remedy: raise the budget (`three_d::scene::Budget`), or have the thing
-    /// drawn with fewer points.
+    /// Remedy: raise the budget (`three_d::scene::Budget`), for the artwork of
+    /// a page `artwork.max_decode_steps` or `artwork.max_drawn_samples`, of
+    /// `OpenOptions::limits`, or have the thing drawn with fewer points.
     TooLong,
     /// It is in another file, which is not opened.
     ///
@@ -1270,6 +1272,8 @@ pub struct Scene<'a> {
     pub(crate) reading: OnceLock<Reading>,
     /// What decodes the images of its textures.
     pub(crate) decoder: Option<ImageDecoder>,
+    /// How many places its nodes are listed at at the most.
+    pub(crate) places: usize,
     /// The version of the format and of whatever wrote the file.
     pub version: [i16; 2],
     /// How many metres one unit of the file is, where it says.
@@ -1298,6 +1302,7 @@ impl<'a> Scene<'a> {
             plain: false,
             reading: OnceLock::new(),
             decoder: None,
+            places: MAX_INSTANCES,
             version: [0; 2],
             units: None,
             metadata: Vec::new(),
@@ -1330,6 +1335,7 @@ impl<'a> Scene<'a> {
             plain: self.plain,
             reading: self.reading,
             decoder: self.decoder,
+            places: self.places,
             version: self.version,
             units: self.units,
             metadata: self.metadata,
@@ -1362,6 +1368,18 @@ impl<'a> Scene<'a> {
         self
     }
 
+    /// The same scene with its nodes listed at no more than so many places, in place of
+    /// [`MAX_INSTANCES`].
+    ///
+    /// Plumbing: whoever reads artwork out of a document holds the scene to what the
+    /// document is held to.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_places(mut self, most: usize) -> Scene<'a> {
+        self.places = most;
+        self
+    }
+
     /// The bytes of an image, as the file has them.
     pub fn image<'s>(&'s self, image: &'s HeldImage) -> Cow<'s, [u8]> {
         let part = |range: &Range<usize>| self.bytes.get(range.clone()).unwrap_or(&[]);
@@ -1380,7 +1398,7 @@ impl<'a> Scene<'a> {
     /// A node nothing hangs in the world is not among them. One that hangs from
     /// itself is not followed into itself.
     pub fn instances(&self) -> Instances {
-        self.instances_within(MAX_INSTANCES, |_| None)
+        self.instances_within(self.places, |_| None)
     }
 
     /// [`Scene::instances`] under a ceiling on the links it follows, and with

@@ -488,14 +488,14 @@ pub enum StructureWarning {
     /// `/AF` arrays were read, and every entry after them was dropped.
     /// Reported once.
     ///
-    /// Remedy: none in the engine, which reads no more of them. Split the
-    /// document.
+    /// Remedy: raise `reading.max_structure_values`, of `OpenOptions::limits`,
+    /// or split the document.
     ValuesCapped,
     /// [`MAX_STRUCTURE_BYTES`] were copied out of the document, and a string
     /// or name after them was read as absent. Reported once.
     ///
-    /// Remedy: none in the engine, which reads no more of them. Split the
-    /// document.
+    /// Remedy: raise `reading.max_structure_bytes`, of `OpenOptions::limits`,
+    /// or split the document.
     BytesCapped {
         /// The element being read when the budget ran out, when it could be
         /// named: `None` for an element written inline, or for the root's
@@ -1347,6 +1347,7 @@ pub(crate) fn bind_reading(
         crate::sort::map(all.iter().map(|page| (page.reference, page.index)));
     let role_map = read_role_map(&**doc, root);
 
+    let held = &crate::limits::of(doc).reading;
     let mut walk = Walk {
         doc,
         all: &all,
@@ -1356,9 +1357,9 @@ pub(crate) fn bind_reading(
         budget: MAX_STRUCTURE_ELEMENTS,
         elements: 0,
         entries: MAX_STRUCTURE_ENTRIES,
-        values: MAX_STRUCTURE_VALUES,
+        values: held.max_structure_values,
         values_capped: false,
-        copies: Copies::new(MAX_STRUCTURE_BYTES),
+        copies: Copies::new(held.max_structure_bytes),
         bytes_capped: false,
         stopped: false,
         warnings: Vec::new(),

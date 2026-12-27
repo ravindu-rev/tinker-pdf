@@ -25,8 +25,8 @@ use std::mem::size_of;
 use std::sync::Arc;
 
 use tinker_pdf_cos::{
-    encode_text_string, limits, DeveloperExtension, Dict, DocumentEditor, Name, ObjRef, Object,
-    Resolve,
+    encode_text_string, limits, CosDocument, DeveloperExtension, Dict, DocumentEditor, Name,
+    ObjRef, Object, Resolve,
 };
 
 use crate::copies::{followed, value, Copies};
@@ -1014,7 +1014,7 @@ impl Page {
         else {
             return Vec::new();
         };
-        let mut copies = Copies::new(MAX_MEASURE_BYTES);
+        let mut copies = copies_of(doc);
         listed
             .iter()
             .take(limits::MAX_ARRAY_LEN)
@@ -1094,7 +1094,7 @@ impl Document {
         let doc = self.inner.as_ref();
         let object = doc.get(holder).ok()?;
         let dict = object.as_dict()?;
-        let mut copies = Copies::new(MAX_MEASURE_BYTES);
+        let mut copies = copies_of(doc);
         Some(Measured::read(
             doc,
             dict,
@@ -1102,6 +1102,11 @@ impl Document {
             &mut copies,
         ))
     }
+}
+
+/// What one listing of `doc`'s measures may copy.
+fn copies_of(doc: &CosDocument) -> Copies {
+    Copies::new(crate::limits::of(doc).reading.max_measure_bytes)
 }
 
 /// Adds `viewport` to page `page`, over every one it has, and says its place in
@@ -1198,7 +1203,7 @@ pub fn set_viewport(
         .as_dict()
         .ok_or(MeasureError::NoViewport)?
         .clone();
-    let was = Viewport::read(editor, &entry, &mut Copies::new(MAX_MEASURE_BYTES));
+    let was = Viewport::read(editor, &entry, &mut copies_of(editor.document()));
     if was.as_ref() == Some(viewport) {
         return Ok(());
     }
@@ -1313,7 +1318,7 @@ pub fn set_measured(
         .ok_or(MeasureError::NoObject)?
         .clone();
     let kind = Holder::of(editor, &dict);
-    let was = Measured::read(editor, &dict, kind, &mut Copies::new(MAX_MEASURE_BYTES));
+    let was = Measured::read(editor, &dict, kind, &mut copies_of(editor.document()));
     if was == *measured {
         return Ok(());
     }

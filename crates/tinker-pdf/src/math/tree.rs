@@ -21,7 +21,6 @@ use super::zones::{
     pairs, tuck, Found, Overrun, Place, AFTER_BASE, BY_OPERAND, BY_OPERATOR, FROM_OPERATOR,
     FROM_OTHER, ON_AXIS, ON_BASELINE, SCRIPT,
 };
-use super::{MAX_MATH_DEPTH, MAX_MATH_GLYPHS};
 
 /// How much larger than the smallest of them a size may be and still be the
 /// same.
@@ -343,7 +342,7 @@ impl<'a> Reader<'a> {
             tables: BTreeSet::new(),
             rules: rules.collect(),
             sizes: Vec::new(),
-            budget: MAX_MATH_GLYPHS * MAX_MATH_GLYPHS,
+            budget: (sheet.held.max_math_glyphs).saturating_mul(sheet.held.max_math_glyphs),
             deep: false,
         }
     }
@@ -787,7 +786,8 @@ impl<'a> Reader<'a> {
     /// A row that is about to hang on another: itself, or, where scripts of
     /// scripts go on deeper than is read, all of it on one row.
     fn within(&mut self, row: Vec<Hung>) -> Vec<Hung> {
-        if row.iter().all(|hung| hung.levels < MAX_MATH_DEPTH) {
+        let deepest = self.sheet.held.max_math_depth;
+        if row.iter().all(|hung| hung.levels < deepest) {
             return row;
         }
         self.deep = true;
@@ -1356,6 +1356,12 @@ impl<'a> Reader<'a> {
         self.holding(MathElement::holding("mrow", Vec::new()), whole)
     }
 
+    /// `element` round what nests `inside` deep ([`Nested::round`]).
+    fn round(&mut self, element: MathElement, inside: usize) -> Nested {
+        let deepest = self.sheet.held.max_math_depth;
+        Nested::round(element, inside, deepest, &mut self.deep)
+    }
+
     /// `whole` holding `children`.
     pub(super) fn holding(&mut self, mut whole: MathElement, children: Vec<Built>) -> Built {
         let inside = children.iter().map(|child| child.nested.depth).max();
@@ -1365,7 +1371,7 @@ impl<'a> Reader<'a> {
         let children = children.into_iter().map(|child| child.nested.element);
         whole.children = children.collect();
         Built {
-            nested: Nested::round(whole, inside.unwrap_or(0), &mut self.deep),
+            nested: self.round(whole, inside.unwrap_or(0)),
             ink: Some(ink),
         }
     }
@@ -1440,7 +1446,7 @@ impl<'a> Reader<'a> {
         let [after, before] = sides;
         let whole = element::scripted(base.nested.element, after, before);
         Built {
-            nested: Nested::round(whole, inside, &mut self.deep),
+            nested: self.round(whole, inside),
             ink: Some(ink),
         }
     }
@@ -1560,6 +1566,7 @@ pub(super) mod tests {
             bars: Vec::new(),
             posts: Vec::new(),
             axis: 0.25,
+            held: crate::ReadingLimits::DEFAULT,
         }
     }
 

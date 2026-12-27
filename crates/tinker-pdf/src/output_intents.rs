@@ -231,7 +231,7 @@ pub(crate) fn intents_in(doc: &CosDocument, holder: &Dict) -> Vec<OutputIntent> 
 fn listed_in(doc: &CosDocument, holder: &Dict, scope: Option<&PageResources>) -> Vec<OutputIntent> {
     let listed = doc.resolve_key(holder, doc.intern(b"OutputIntents"));
     let entries = listed.as_array().unwrap_or_default();
-    let mut copies = Copies::new(MAX_OUTPUT_INTENT_BYTES);
+    let mut copies = Copies::new(crate::limits::of(doc).reading.max_output_intent_bytes);
     let entries = entries.iter().take(limits::MAX_ARRAY_LEN);
     entries
         .filter_map(|entry| intent_of(doc, entry, &mut copies, scope))

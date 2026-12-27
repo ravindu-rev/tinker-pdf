@@ -381,7 +381,7 @@ impl Page {
         let Some(entries) = annots.and_then(Object::as_array) else {
             return Vec::new();
         };
-        let mut copies = Copies::new(MAX_ASSOCIATED_FILE_BYTES);
+        let mut copies = Copies::new(bytes_of(doc));
         entries
             .iter()
             .take(crate::annotations::MAX_ANNOTS)
@@ -446,7 +446,7 @@ impl Page {
             doc: &self.doc,
             scope: std::sync::Arc::clone(&resources),
             outer: Vec::new(),
-            copies: Copies::new(MAX_ASSOCIATED_FILE_BYTES),
+            copies: Copies::new(bytes_of(&self.doc)),
             found: MarkedContentFileList::default(),
         };
         tinker_pdf_content::interpret(
@@ -618,6 +618,11 @@ impl Page {
     }
 }
 
+/// How many bytes one listing of `doc`'s files copies at the most.
+fn bytes_of(doc: &CosDocument) -> usize {
+    crate::limits::of(doc).reading.max_associated_file_bytes
+}
+
 /// The `/AF` array of `holder`, read. An entry that is not a dictionary is
 /// skipped: it is not a file specification, and 14.13.1 makes every entry one.
 fn associated_files_of(doc: &CosDocument, holder: &Dict) -> Vec<AssociatedFile> {
@@ -626,7 +631,7 @@ fn associated_files_of(doc: &CosDocument, holder: &Dict) -> Vec<AssociatedFile> 
     let Some(entries) = listed.and_then(Object::as_array) else {
         return Vec::new();
     };
-    let mut copies = Copies::new(MAX_ASSOCIATED_FILE_BYTES);
+    let mut copies = Copies::new(bytes_of(doc));
     files_in(
         doc,
         &entries[..entries.len().min(limits::MAX_ARRAY_LEN)],

@@ -67,7 +67,7 @@
 //! not kept, as a rule there is not; nor is one drawn inside a text object,
 //! which 8.9.7 and Figure 9 leave to a Type 3 glyph's procedure: that image is
 //! the glyph's ink, which the text device reads as text. At most
-//! [`MAX_TABLE_RULES`] images are kept, the cap the fills are held to, and none
+//! `MAX_TABLE_RULES` images are kept, the cap the fills are held to, and none
 //! when the page drew more.
 //!
 //! # The model's paths
@@ -104,9 +104,9 @@ use tinker_pdf_content::{
 };
 
 use crate::stats::{self, Work};
-use crate::tables::{TableRule, MAX_TABLE_RULES};
+use crate::tables::TableRule;
 use crate::text_model::{Paint, Painted};
-use crate::{resources, Page, TextOptions};
+use crate::{resources, Page, ReadingLimits, TextOptions};
 
 /// The widest a stroke, or the thinnest dimension of a filled rectangle, may
 /// be and still be a rule, in points (design/table-reconstruction.md).
@@ -150,22 +150,24 @@ pub(crate) struct Observed {
     /// The page's text, in logical order (ruling 14) — [`Page::text`]'s,
     /// unless artifacts were kept.
     pub text: TextPage,
-    /// The rules, at most [`MAX_TABLE_RULES`] of them; none when the page drew
-    /// more.
+    /// What the page's document is held to as it is read.
+    pub held: ReadingLimits,
+    /// The rules, at most [`ReadingLimits::max_table_rules`] of them; none when
+    /// the page drew more.
     pub rules: Vec<TableRule>,
     /// How many rules the page drew, counted past the cap.
     pub rules_drawn: usize,
     /// Rules dropped because the clip in force was not a rectangle.
     pub rules_unclipped: usize,
-    /// Filled rectangles that are not rules, at most [`MAX_TABLE_RULES`] —
-    /// the cap on what a page's ink may cost, read the same way: none when
-    /// the page drew more.
+    /// Filled rectangles that are not rules, at most as many — the cap on
+    /// what a page's ink may cost, read the same way: none when the page drew
+    /// more.
     pub fills: Vec<Fill>,
     /// How many such rectangles the page filled, counted past the cap.
     pub fills_drawn: usize,
     /// The images the page drew, each the bounds `(x0, y0, x1, y1)` of the
-    /// unit square its transform carries it to, in the order drawn: at most
-    /// [`MAX_TABLE_RULES`] of them, and none when the page drew more.
+    /// unit square its transform carries it to, in the order drawn: at most as
+    /// many again, and none when the page drew more.
     pub images: Vec<(f64, f64, f64, f64)>,
     /// How many images the page drew, counted past the cap.
     pub images_drawn: usize,
@@ -221,7 +223,8 @@ impl Observed {
             None,
             resources::Operation::new(work.cloned()),
         );
-        let mut observer = Observer::new(keep_artifacts);
+        let held = crate::limits::of(&page.doc).reading;
+        let mut observer = Observer::new(keep_artifacts, held);
         // A reading of what the page draws, whatever its structure says, is
         // not told of the cells that states.
         if !keep_artifacts {
@@ -250,25 +253,26 @@ impl Observed {
         // up to an arbitrary first part of the content stream; and its fills
         // the same way, so a shading the cap happened to keep is not read
         // as a header when the one beside it was dropped.
-        let rules = if rules_drawn > MAX_TABLE_RULES {
+        let rules = if rules_drawn > held.max_table_rules {
             Vec::new()
         } else {
             rules
         };
-        let fills = if fills_drawn > MAX_TABLE_RULES {
+        let fills = if fills_drawn > held.max_table_rules {
             Vec::new()
         } else {
             fills
         };
         // And its images: a page of more than the cap is not read for any,
         // rather than for an arbitrary first part of them.
-        let images = if images_drawn > MAX_TABLE_RULES {
+        let images = if images_drawn > held.max_table_rules {
             Vec::new()
         } else {
             images
         };
         Observed {
             text,
+            held,
             rules,
             rules_drawn,
             rules_unclipped,
@@ -298,12 +302,15 @@ pub(crate) fn read_model(page: &Page, options: &TextOptions) -> (TextPage, HeldB
     );
     let text = TextDevice::with_options(&options.extraction(page.crop_box()));
     let text = page.ending_lines_with_cells(text);
-    let mut observer = Observer::with(text, Some(Painted::default()));
+    let held = crate::limits::of(&page.doc).reading;
+    let painted = Painted::within(held.max_vector_blocks);
+    let mut observer = Observer::with(text, Some(painted), held);
     interpret(&content, Matrix::IDENTITY, &mut observer, &resources);
     for name in resources.missing_fonts() {
         observer.text.warn(TextWarning::UnknownFont { name });
     }
-    let painted = observer.painted.take().unwrap_or_default();
+    let painted = observer.painted.take();
+    let painted = painted.unwrap_or_else(|| Painted::within(held.max_vector_blocks));
     let (text, held) = observer.text.finish_held();
     (text, held, painted)
 }
@@ -317,7 +324,7 @@ pub(crate) struct Inked {
     /// face.
     pub boxes: HeldBoxes,
     /// The rules the page draws, of any weight; none when it drew more than
-    /// [`MAX_TABLE_RULES`].
+    /// [`ReadingLimits::max_table_rules`].
     pub bars: Vec<TableRule>,
     /// How many rules it draws that `bars` does not hold: every one of them
     /// past the cap, and those under a clip that is no rectangle.
@@ -342,7 +349,8 @@ pub(crate) fn read_inked(page: &Page) -> Inked {
             .measuring_own_outlines(),
     );
     let text = TextDevice::with_options(&options.extraction(page.crop_box()));
-    let mut observer = Observer::with(page.ending_lines_with_cells(text), None);
+    let held = crate::limits::of(&page.doc).reading;
+    let mut observer = Observer::with(page.ending_lines_with_cells(text), None, held);
     (observer.thickest, observer.shortest) = (f64::INFINITY, BAR_MIN_LENGTH);
     interpret(&content, Matrix::IDENTITY, &mut observer, &resources);
     let Observer {
@@ -353,7 +361,7 @@ pub(crate) fn read_inked(page: &Page) -> Inked {
         ..
     } = observer;
     let (text, boxes) = text.finish_held();
-    let (bars, unread) = if rules_drawn > MAX_TABLE_RULES {
+    let (bars, unread) = if rules_drawn > held.max_table_rules {
         (Vec::new(), rules_drawn)
     } else {
         (rules, 0)
@@ -378,6 +386,8 @@ struct Observer {
     /// and [`RULE_MIN_LENGTH`], but for mathematics ([`read_inked`]).
     thickest: f64,
     shortest: f64,
+    /// What the page's document is held to.
+    held: ReadingLimits,
     /// How many glyphs the text device has been handed — the next one's
     /// place, [`tinker_pdf_content::TextChar::glyph`] — counted as it counts
     /// them, every glyph shown and every Type 3 glyph reported.
@@ -413,7 +423,7 @@ struct Observer {
 }
 
 impl Observer {
-    fn new(keep_artifacts: bool) -> Observer {
+    fn new(keep_artifacts: bool, held: ReadingLimits) -> Observer {
         Observer::with(
             if keep_artifacts {
                 TextDevice::keeping_artifacts()
@@ -421,17 +431,19 @@ impl Observer {
                 TextDevice::new()
             },
             None,
+            held,
         )
     }
 
     /// The tee into `text`, keeping the page's paths in `painted` where it is
     /// one.
-    fn with(text: TextDevice, painted: Option<Painted>) -> Observer {
+    fn with(text: TextDevice, painted: Option<Painted>, held: ReadingLimits) -> Observer {
         Observer {
             text,
             painted,
             thickest: RULE_MAX_WIDTH,
             shortest: RULE_MIN_LENGTH,
+            held,
             shown: 0,
             forms: Vec::new(),
             forms_unrecorded: 0,
@@ -491,7 +503,7 @@ impl Observer {
             }
         }
         self.rules_drawn = self.rules_drawn.saturating_add(1);
-        if self.rules.len() < MAX_TABLE_RULES {
+        if self.rules.len() < self.held.max_table_rules {
             self.rules.push(rule);
         }
     }
@@ -638,7 +650,7 @@ impl Device for Observer {
             return;
         }
         self.images_drawn = self.images_drawn.saturating_add(1);
-        if self.images.len() < MAX_TABLE_RULES {
+        if self.images.len() < self.held.max_table_rules {
             self.images.push(bounds);
         }
     }
@@ -762,7 +774,7 @@ impl Device for Observer {
                 });
             } else {
                 self.fills_drawn = self.fills_drawn.saturating_add(1);
-                if self.fills.len() < MAX_TABLE_RULES {
+                if self.fills.len() < self.held.max_table_rules {
                     self.fills.push(Fill {
                         rect: (x0, y0, x1, y1),
                         inked,
@@ -826,7 +838,7 @@ mod tests {
     #[test]
     fn a_bar_of_any_weight_is_kept_for_mathematics() {
         let kept = |thickest: Option<f64>| {
-            let mut observer = Observer::new(false);
+            let mut observer = Observer::new(false, ReadingLimits::DEFAULT);
             if let Some(thickest) = thickest {
                 observer.thickest = thickest;
             }
@@ -853,7 +865,7 @@ mod tests {
     #[test]
     fn a_bar_as_short_as_a_digit_is_kept_for_mathematics() {
         let kept = |shortest: f64| {
-            let mut observer = Observer::new(false);
+            let mut observer = Observer::new(false, ReadingLimits::DEFAULT);
             observer.shortest = shortest;
             let state = GraphicsState::new(Matrix::IDENTITY);
             for (y, to) in [(20.0, 11.5), (30.0, 10.5), (40.0, 13.0)] {
@@ -872,7 +884,7 @@ mod tests {
     /// device's.
     #[test]
     fn a_rule_under_a_clip_that_is_no_rectangle_is_refused() {
-        let mut observer = Observer::new(false);
+        let mut observer = Observer::new(false, ReadingLimits::DEFAULT);
         let state = GraphicsState::new(Matrix::IDENTITY);
         observer.save_state();
         observer.clip_path(&rect_path(0.0, 0.0, 200.0, 200.0), &state, false);
@@ -928,7 +940,7 @@ mod tests {
 
     #[test]
     fn a_thin_fill_is_a_rule_and_a_thick_one_is_a_fill() {
-        let mut observer = Observer::new(false);
+        let mut observer = Observer::new(false, ReadingLimits::DEFAULT);
         let state = GraphicsState::new(Matrix::IDENTITY);
         observer.fill_path(&rect_path(10.0, 10.0, 110.0, 10.5), &state, false);
         observer.fill_path(&rect_path(10.0, 20.0, 110.0, 40.0), &state, false);
@@ -944,7 +956,7 @@ mod tests {
     /// a text object open does not hide what is drawn after it.
     #[test]
     fn an_image_is_kept_as_the_box_its_transform_draws_it_in() {
-        let mut observer = Observer::new(false);
+        let mut observer = Observer::new(false, ReadingLimits::DEFAULT);
         let image = ImageRef {
             name: b"Im0".to_vec(),
             inline: false,
@@ -978,7 +990,7 @@ mod tests {
 
     #[test]
     fn a_rule_in_a_hidden_layer_is_not_on_the_page() {
-        let mut observer = Observer::new(false);
+        let mut observer = Observer::new(false, ReadingLimits::DEFAULT);
         let state = GraphicsState::new(Matrix::IDENTITY);
         observer.begin_marked_content(b"OC", false, Some("draft"), None);
         observer.fill_path(&rect_path(10.0, 10.0, 110.0, 10.5), &state, false);

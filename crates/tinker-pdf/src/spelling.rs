@@ -53,9 +53,10 @@ use tinker_pdf_shape::unicode::{
 };
 use tinker_pdf_unicode::unicode::{line_break_class, Class};
 
+use crate::annotations::bytes_of;
 use crate::document_search::AnnotationText;
 use crate::review::{self, Review};
-use crate::{rich_words, Annotation, Document, Page, RichText, MAX_ANNOTATION_BYTES};
+use crate::{rich_words, Annotation, Document, Page, RichText};
 
 /// Who knows which words there are.
 ///
@@ -133,7 +134,7 @@ pub struct Spelling {
     /// is read at once: neither its comments nor those of any page after it are here.
     /// [`of_page`] checks them page by page.
     ///
-    /// What is read at once is what [`Review::unread`] says, and [`MAX_ANNOTATION_BYTES`] of
+    /// What is read at once is what [`Review::unread`] says, and [`crate::MAX_ANNOTATION_BYTES`] of
     /// the rich texts that are streams.
     pub unread: Option<u32>,
 }
@@ -322,7 +323,7 @@ fn in_comments(
     review: Review,
     dictionary: &dyn Dictionary,
 ) -> Spelling {
-    in_comments_within(doc, texts, review, dictionary, MAX_ANNOTATION_BYTES)
+    in_comments_within(doc, texts, review, dictionary, bytes_of(doc))
 }
 
 /// [`in_comments`], where the rich texts that are streams take no more than `budget` bytes.

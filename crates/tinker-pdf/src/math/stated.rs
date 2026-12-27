@@ -23,13 +23,14 @@ pub(super) struct Statement {
 }
 
 /// Reads what the page whose text is `text` draws of `formula`, whose `math`
-/// element is `math`. A sequence of the page belongs to the element that claims
-/// it first.
+/// element is `math`, and whose elements nest no deeper than `deepest`. A
+/// sequence of the page belongs to the element that claims it first.
 pub(super) fn read(
     formula: &StructElement,
     math: &StructElement,
     text: &TextPage,
     claims: &mut Claims<'_>,
+    deepest: usize,
 ) -> Statement {
     let mut reader = Reader {
         text,
@@ -37,6 +38,7 @@ pub(super) fn read(
         here: Vec::new(),
         found: 0,
         elsewhere: 0,
+        deepest,
         deep: false,
     };
     let mut found = None;
@@ -65,6 +67,8 @@ struct Reader<'a, 'p> {
     found: usize,
     /// How many references have been to other pages.
     elsewhere: usize,
+    /// How deep its elements may nest, and whether some nest deeper.
+    deepest: usize,
     deep: bool,
 }
 
@@ -120,7 +124,7 @@ impl Reader<'_, '_> {
                 depth: inside + 1,
             }
         } else {
-            Nested::round(whole, inside, &mut self.deep)
+            Nested::round(whole, inside, self.deepest, &mut self.deep)
         })
     }
 

@@ -803,16 +803,20 @@ pub enum UnsearchedReason {
     UnsupportedEncryption,
     /// An attached PDF past [`MAX_ATTACHMENT_DEPTH`] levels.
     ///
-    /// Remedy: open the attached document, and search it by itself.
+    /// Remedy: raise `search.max_attachment_depth`, of `OpenOptions::limits`,
+    /// or open the attached document, and search it by itself.
     TooDeep,
     /// An attachment that decodes to more than [`MAX_ATTACHMENT_BYTES`].
     ///
-    /// Remedy: take the attachment out with `Document::embedded_file_data`, and
+    /// Remedy: raise `search.max_attachment_bytes`, of `OpenOptions::limits`,
+    /// or take the attachment out with `Document::embedded_file_data`, and
     /// search it by itself.
     TooLarge,
     /// An attachment past [`MAX_SEARCHED_ATTACHMENTS`] in one search.
     ///
-    /// Remedy: search the attachments that are left by themselves.
+    /// Remedy: raise `search.max_searched_attachments`, of
+    /// `OpenOptions::limits`, or search the attachments that are left by
+    /// themselves.
     TooMany,
     /// An attachment with no stream, a stream that does not decode, or bytes
     /// that begin as a PDF and that `Document::open` refuses.
@@ -1293,9 +1297,10 @@ impl DocumentSearch {
         attachment: &tinker_pdf_cos::Attachment,
         first: bool,
     ) -> Result<Document, Option<UnsearchedReason>> {
+        let held = &crate::limits::of(&self.doc.inner).search;
         if first {
             let read = self.read.fetch_add(1, Ordering::Relaxed);
-            if read >= MAX_SEARCHED_ATTACHMENTS {
+            if read >= held.max_searched_attachments {
                 self.read.fetch_sub(1, Ordering::Relaxed);
                 return Err(Some(UnsearchedReason::TooMany));
             }
@@ -1308,14 +1313,14 @@ impl DocumentSearch {
             .cos()
             .stream_decoded(stream)
             .map_err(|_| Some(UnsearchedReason::Unreadable))?;
-        if bytes.len() > MAX_ATTACHMENT_BYTES {
+        if bytes.len() > held.max_attachment_bytes {
             return Err(Some(UnsearchedReason::TooLarge));
         }
         let head = bytes.get(..PDF_HEADER_WINDOW).unwrap_or(&bytes);
         if !head.windows(5).any(|window| window == b"%PDF-") {
             return Err(None);
         }
-        if self.depth + 1 > MAX_ATTACHMENT_DEPTH {
+        if self.depth + 1 > held.max_attachment_depth {
             return Err(Some(UnsearchedReason::TooDeep));
         }
         // Held to what the document is that it is attached to.

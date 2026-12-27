@@ -37,7 +37,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use std::sync::Arc;
-use tinker_pdf_content::{Token, Tokenizer, MAX_FORM_DEPTH, MAX_OPERANDS, MAX_SAVED_STATES};
+use tinker_pdf_content::{Token, Tokenizer, MAX_SAVED_STATES};
 
 use tinker_pdf_cos::appearance::streams_of;
 use tinker_pdf_cos::pages::{self, Contents};
@@ -57,8 +57,8 @@ pub(crate) struct Op<'a> {
     /// The operator's bytes, without a leading slash — `rg`, `Do`, `Tj`.
     pub(crate) operator: &'a [u8],
     /// The operands before it, in the order they were written, as many as the
-    /// interpreter keeps ([`MAX_OPERANDS`]). It reads its own from their end, and
-    /// what stands before those says nothing.
+    /// interpreter keeps ([`crate::ContentLimits::max_operands`]). It reads its
+    /// own from their end, and what stands before those says nothing.
     pub(crate) operands: &'a [Token],
     /// The text rendering mode in force.
     pub(crate) mode: f64,
@@ -554,7 +554,7 @@ impl Walker<'_> {
         if let Some(shows_lent) = self.said(&drawn, &font) {
             return shows_lent;
         }
-        if depth > MAX_FORM_DEPTH {
+        if depth > crate::limits::of(self.doc).content.max_form_depth {
             let deep = (drawn, font);
             if !self.deep.contains_key(&deep) && self.judging.looks() {
                 self.deep.insert(deep, self.page);
@@ -626,6 +626,7 @@ impl Walker<'_> {
         };
 
         let mut tokenizer = Tokenizer::new(bytes);
+        let most = crate::limits::of(self.doc).content.max_operands;
         let mut operands: Vec<Token> = Vec::new();
         let mut text = text;
         let mut shows_lent = false;
@@ -640,8 +641,8 @@ impl Walker<'_> {
             }
             let Token::Operator(operator) = &token else {
                 operands.push(token);
-                if operands.len() >= 2 * MAX_OPERANDS {
-                    operands.drain(..operands.len() - MAX_OPERANDS);
+                if operands.len() >= most.saturating_mul(2) {
+                    operands.drain(..operands.len() - most);
                 }
                 continue;
             };

@@ -10,6 +10,7 @@
 
 use std::sync::Arc;
 
+use tinker_pdf_3d::{MAX_DECODED_BYTES, MAX_DECODE_STEPS, MAX_DRAWN_SAMPLES, MAX_INSTANCES};
 use tinker_pdf_color::function::{MAX_PS_DEPTH, MAX_PS_TOKENS};
 use tinker_pdf_color::icc::IccLimits;
 use tinker_pdf_content::{
@@ -175,6 +176,12 @@ pub struct DocumentLimits {
     /// Each of its pictures that is SVG.
     #[cfg(feature = "svg")]
     pub svg: SvgLimits,
+    /// What is read out of it beside its pages' looks.
+    pub reading: ReadingLimits,
+    /// Its words, as they are searched, indexed and compared.
+    pub search: SearchLimits,
+    /// Its artworks in three dimensions.
+    pub artwork: ArtworkLimits,
 }
 
 /// What the pictures of a document are held to while they are decoded
@@ -693,6 +700,178 @@ impl Default for ArchiveLimits {
     }
 }
 
+/// What is held of a document that is read for what it says, and not for how it looks
+/// ([`DocumentLimits::reading`]). What is past a limit is left out, and what it is left out of
+/// says so.
+///
+/// ```
+/// use tinker_pdf::{
+///     Document, DocumentBuilder, DocumentLimits, ModelOptions, OpenOptions, ReadingLimits,
+/// };
+///
+/// let mut builder = DocumentBuilder::new();
+/// builder.add_page(200.0, 200.0, |page| {
+///     page.fill_rect(20.0, 20.0, 50.0, 50.0, 0.0);
+///     page.fill_rect(120.0, 20.0, 50.0, 50.0, 0.0);
+/// });
+/// let reading = ReadingLimits { max_vector_blocks: 1, ..ReadingLimits::DEFAULT };
+/// let limits = DocumentLimits { reading, ..DocumentLimits::default() };
+/// let options = OpenOptions::default().with_limits(limits);
+/// let page = Document::open_with(builder.finish(), &options)?.page(0).expect("it has a page");
+///
+/// // Two blocks, and a page that has more than one is read for none.
+/// let model = page.text_model(&ModelOptions::default());
+/// assert_eq!((model.vectors.len(), model.warnings.len()), (0, 1));
+/// # Ok::<(), tinker_pdf::OpenError>(())
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadingLimits {
+    /// Bytes of what the annotations of one page say, or those of one review.
+    pub max_annotation_bytes: usize,
+    /// Values that the elements of the structure tree state, all together.
+    pub max_structure_values: usize,
+    /// Bytes of what they say.
+    pub max_structure_bytes: usize,
+    /// Bytes of what is said of associated files, of one thing that has some.
+    pub max_associated_file_bytes: usize,
+    /// Bytes of what the output intents say.
+    pub max_output_intent_bytes: usize,
+    /// Bytes of what the measures of one page say.
+    pub max_measure_bytes: usize,
+    /// Rules of one page that tables are looked for among, and as many of its fills and of its
+    /// pictures.
+    pub max_table_rules: usize,
+    /// Tables within one another.
+    pub max_table_depth: usize,
+    /// Paths of one page that are blocks of what it shows.
+    pub max_vector_blocks: usize,
+    /// Glyphs of one formula.
+    pub max_math_glyphs: usize,
+    /// Elements of one formula within one another.
+    pub max_math_depth: usize,
+    /// Bytes that one rule of a validation reads, for each of the file's.
+    pub max_judged_multiple: u64,
+    /// Bytes that the verdicts of the signatures read, for each of the file's.
+    pub max_signature_work_multiple: u64,
+}
+
+impl ReadingLimits {
+    /// The engine's own caps.
+    pub const DEFAULT: ReadingLimits = ReadingLimits {
+        max_annotation_bytes: crate::annotations::MAX_ANNOTATION_BYTES,
+        max_structure_values: crate::structure::MAX_STRUCTURE_VALUES,
+        max_structure_bytes: crate::structure::MAX_STRUCTURE_BYTES,
+        max_associated_file_bytes: crate::associated_files::MAX_ASSOCIATED_FILE_BYTES,
+        max_output_intent_bytes: crate::output_intents::MAX_OUTPUT_INTENT_BYTES,
+        max_measure_bytes: crate::measure::MAX_MEASURE_BYTES,
+        max_table_rules: crate::tables::MAX_TABLE_RULES,
+        max_table_depth: crate::tables::MAX_TABLE_DEPTH,
+        max_vector_blocks: crate::text_model::MAX_VECTOR_BLOCKS,
+        max_math_glyphs: crate::math::MAX_MATH_GLYPHS,
+        max_math_depth: crate::math::MAX_MATH_DEPTH,
+        max_judged_multiple: crate::judged::MAX_JUDGED_MULTIPLE,
+        max_signature_work_multiple: crate::verdict::MAX_SIGNATURE_WORK_MULTIPLE,
+    };
+}
+
+impl Default for ReadingLimits {
+    fn default() -> ReadingLimits {
+        ReadingLimits::DEFAULT
+    }
+}
+
+/// What the words of a document are held to where they are searched, indexed or compared
+/// ([`DocumentLimits::search`]).
+///
+/// ```
+/// use tinker_pdf::{
+///     Document, DocumentLimits, IndexError, IndexOptions, OpenOptions, SearchLimits, TextIndex,
+/// };
+///
+/// let search = SearchLimits { max_document_words: 3, ..SearchLimits::DEFAULT };
+/// let limits = DocumentLimits { search, ..DocumentLimits::default() };
+/// let options = OpenOptions::default().with_limits(limits);
+/// let mut index = TextIndex::new(&IndexOptions::default());
+/// let four = Document::open_text(b"one two three four".to_vec(), &options)?;
+/// assert_eq!(index.add(&four), Err(IndexError::TooManyWords));
+/// let two = Document::open_text(b"one two".to_vec(), &options)?;
+/// assert!(index.add(&two).is_ok());
+/// # Ok::<(), tinker_pdf::OpenError>(())
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SearchLimits {
+    /// Documents attached to one another that a search goes down.
+    pub max_attachment_depth: usize,
+    /// Bytes of one attached document that is searched.
+    pub max_attachment_bytes: usize,
+    /// Attached documents that one search reads.
+    pub max_searched_attachments: usize,
+    /// Words that an index takes of the document.
+    pub max_document_words: usize,
+    /// Words that a comparison reads of it.
+    pub max_compared_words: usize,
+}
+
+impl SearchLimits {
+    /// The engine's own caps.
+    pub const DEFAULT: SearchLimits = SearchLimits {
+        max_attachment_depth: crate::document_search::MAX_ATTACHMENT_DEPTH,
+        max_attachment_bytes: crate::document_search::MAX_ATTACHMENT_BYTES,
+        max_searched_attachments: crate::document_search::MAX_SEARCHED_ATTACHMENTS,
+        max_document_words: crate::text_index::MAX_DOCUMENT_WORDS,
+        max_compared_words: crate::compare::MAX_COMPARED_WORDS,
+    };
+}
+
+impl Default for SearchLimits {
+    fn default() -> SearchLimits {
+        SearchLimits::DEFAULT
+    }
+}
+
+/// What the artworks of a document in three dimensions are held to
+/// ([`DocumentLimits::artwork`]). One past a limit is not drawn, and its page says so.
+///
+/// ```
+/// use tinker_pdf::{ArtworkLimits, DocumentLimits};
+///
+/// // A quarter of what a picture may take by itself, for pages that are drawn while one waits.
+/// let max_drawn_samples = ArtworkLimits::DEFAULT.max_drawn_samples / 4;
+/// let artwork = ArtworkLimits { max_drawn_samples, ..ArtworkLimits::DEFAULT };
+/// let limits = DocumentLimits { artwork, ..DocumentLimits::default() };
+/// assert!(limits.artwork.max_drawn_samples < DocumentLimits::DEFAULT.artwork.max_drawn_samples);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArtworkLimits {
+    /// Bytes of what the document says of the artworks of one page.
+    pub max_artwork_bytes: usize,
+    /// Places that the nodes of one scene stand at.
+    pub max_instances: usize,
+    /// Bytes that one picture of a scene holds.
+    pub max_decoded_bytes: u64,
+    /// Steps of decoding what is in one picture.
+    pub max_decode_steps: u64,
+    /// Samples that drawing one takes.
+    pub max_drawn_samples: u64,
+}
+
+impl ArtworkLimits {
+    /// The engine's own caps.
+    pub const DEFAULT: ArtworkLimits = ArtworkLimits {
+        max_artwork_bytes: crate::three_d::MAX_ARTWORK_BYTES,
+        max_instances: MAX_INSTANCES,
+        max_decoded_bytes: MAX_DECODED_BYTES,
+        max_decode_steps: MAX_DECODE_STEPS,
+        max_drawn_samples: MAX_DRAWN_SAMPLES,
+    };
+}
+
+impl Default for ArtworkLimits {
+    fn default() -> ArtworkLimits {
+        ArtworkLimits::DEFAULT
+    }
+}
+
 /// Those of an SVG picture, at most.
 #[cfg(feature = "svg")]
 const fn of_svg() -> SvgLimits {
@@ -777,6 +956,20 @@ macro_rules! every_limit {
             }
             #[cfg(feature = "svg")]
             svg { max_depth, max_nodes, max_segments, max_uses, max_warnings }
+            reading {
+                max_annotation_bytes, max_structure_values, max_structure_bytes,
+                max_associated_file_bytes, max_output_intent_bytes, max_measure_bytes,
+                max_table_rules, max_table_depth, max_vector_blocks, max_math_glyphs,
+                max_math_depth, max_judged_multiple, max_signature_work_multiple,
+            }
+            search {
+                max_attachment_depth, max_attachment_bytes, max_searched_attachments,
+                max_document_words, max_compared_words,
+            }
+            artwork {
+                max_artwork_bytes, max_instances, max_decoded_bytes, max_decode_steps,
+                max_drawn_samples,
+            }
         }
     };
 }
@@ -801,14 +994,18 @@ impl DocumentLimits {
         layout: BoxLayoutLimits::DEFAULT,
         #[cfg(feature = "svg")]
         svg: SvgLimits::DEFAULT,
+        reading: ReadingLimits::DEFAULT,
+        search: SearchLimits::DEFAULT,
+        artwork: ArtworkLimits::DEFAULT,
     };
 
     /// The most that each may be.
     ///
-    /// One that bounds how far something nests is no higher than its default, which is what the
-    /// smallest stack of a thread has room for. One that bounds what is held in memory at once
-    /// comes to no more than a gigabyte, which a 32-bit target can hand out, and one that
-    /// bounds work to no more than some seconds of it for each time that it is done.
+    /// One that bounds how far something nests is no higher than its default where what goes
+    /// down it calls itself, since that is what the smallest stack of a thread has room for.
+    /// One that bounds what is held in memory at once comes to no more than a gigabyte, which a
+    /// 32-bit target can hand out, and one that bounds work to no more than some seconds of it
+    /// for each time that it is done.
     #[must_use]
     pub const fn ceilings() -> DocumentLimits {
         DocumentLimits {
@@ -980,6 +1177,35 @@ impl DocumentLimits {
             },
             #[cfg(feature = "svg")]
             svg: of_svg(),
+            reading: ReadingLimits {
+                max_annotation_bytes: 1 << 30,
+                max_structure_values: 1 << 23,
+                max_structure_bytes: 1 << 30,
+                max_associated_file_bytes: 1 << 30,
+                max_output_intent_bytes: 1 << 30,
+                max_measure_bytes: 1 << 30,
+                max_table_rules: 1 << 16,
+                max_table_depth: 8,
+                max_vector_blocks: 1 << 16,
+                max_math_glyphs: 1 << 14,
+                max_math_depth: 128,
+                max_judged_multiple: 1 << 10,
+                max_signature_work_multiple: 1 << 10,
+            },
+            search: SearchLimits {
+                max_attachment_depth: 16,
+                max_attachment_bytes: 1 << 30,
+                max_searched_attachments: 1 << 16,
+                max_document_words: 1 << 23,
+                max_compared_words: 1 << 22,
+            },
+            artwork: ArtworkLimits {
+                max_artwork_bytes: 1 << 30,
+                max_instances: 1 << 22,
+                max_decoded_bytes: 1 << 30,
+                max_decode_steps: 1 << 30,
+                max_drawn_samples: 1 << 34,
+            },
         }
     }
 
@@ -1025,6 +1251,7 @@ impl DocumentLimits {
         // only tells of: what is past one of these is told, and nothing is written for it.
         limits.scripts = self.scripts;
         limits.drawing = self.drawing;
+        limits.artwork = self.artwork;
         limits.model.max_link_areas = self.model.max_link_areas;
         limits.content.max_object_bytes = self.content.max_object_bytes;
         limits

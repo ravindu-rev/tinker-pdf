@@ -15,7 +15,7 @@ use super::setting::text_string;
 use super::statements::{gather, restated, Around, Arounds, Changed, Key, Runs, Says};
 use super::PageObjects;
 use crate::copies::{followed, value, Copies};
-use crate::structure::{writing_mode, MAX_STRUCTURE_BYTES};
+use crate::structure::writing_mode;
 use crate::DocumentEditor;
 
 /// The structure tree over text of a page, as an editor has it.
@@ -93,6 +93,9 @@ impl<'p> Elements<'p> {
         goes: BTreeMap<usize, BaseDirection>,
     ) -> Elements<'p> {
         let claims = page.source.claims();
+        let most = crate::limits::of(editor.document())
+            .reading
+            .max_structure_bytes;
         Elements {
             editor,
             page,
@@ -100,7 +103,7 @@ impl<'p> Elements<'p> {
             claimed: claims.on(page.index(), &shown.all()),
             shown,
             inline: RefCell::default(),
-            copies: RefCell::new(Copies::new(MAX_STRUCTURE_BYTES)),
+            copies: RefCell::new(Copies::new(most)),
             goes,
         }
     }

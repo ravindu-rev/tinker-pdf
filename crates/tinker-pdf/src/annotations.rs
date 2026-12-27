@@ -73,6 +73,7 @@ mod payload;
 pub(crate) use change::sides;
 pub use change::Turned;
 pub(crate) use entries::{entries, remove, restated};
+pub(crate) use payload::bytes_of;
 pub use payload::{AnnotationPayload, BorderEffect, FileSpec, Linked, MAX_ANNOTATION_BYTES};
 
 pub(crate) use payload::{Point, Read};
@@ -976,7 +977,7 @@ pub(crate) fn of_page(
         return list;
     };
 
-    let mut read = Read::new(doc, MAX_ANNOTATION_BYTES);
+    let mut read = Read::of(doc);
     list.annotations = entries
         .iter()
         .take(most)
@@ -1036,7 +1037,7 @@ pub(crate) fn of_reference(doc: &dyn Resolve, reference: ObjRef) -> Option<Annot
 
 /// The annotation that `entry` of a page's `/Annots` is, read with a budget of its own.
 pub(crate) fn of_entry(doc: &dyn Resolve, entry: &Object) -> Annotation {
-    read_one(&mut Read::new(doc, MAX_ANNOTATION_BYTES), entry)
+    read_one(&mut Read::of(doc), entry)
 }
 
 /// The annotation that `entry` of a page's `/Annots` is, out of the budget of `read`.

@@ -118,6 +118,21 @@ impl Budget {
         }
     }
 
+    /// A budget of so much of each, where [`Budget::of`] and [`Budget::drawing`] go no
+    /// further than the caps here.
+    ///
+    /// Plumbing: whoever reads artwork out of a document holds the scene to what the
+    /// document is held to.
+    #[doc(hidden)]
+    pub fn within(bytes: u64, steps: u64, samples: u64) -> Budget {
+        Budget {
+            bytes,
+            steps,
+            samples,
+            free: FREE_SAMPLES,
+        }
+    }
+
     /// The same budget with so many samples to draw, and not past their cap.
     #[must_use]
     pub fn drawing(mut self, samples: u64) -> Budget {

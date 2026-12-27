@@ -650,7 +650,7 @@ impl Collector {
     /// Walks the cell of the tiling pattern `name` selects in the current
     /// scope, painted under `state`, unless it has been walked in that scope
     /// already or the walk is as deep as a render nests patterns
-    /// ([`tinker_pdf_render::MAX_PATTERN_DEPTH`]): its content interpreted
+    /// ([`crate::DrawingLimits::max_pattern_depth`]): its content interpreted
     /// from the cell at pattern space's origin — `/Matrix` onto the painting
     /// stream's pattern space, where the renderer anchors the lattice
     /// (8.7.2) — in the pattern's own `/Resources` or the painting scope
@@ -661,7 +661,8 @@ impl Collector {
             .iter()
             .filter(|path| matches!(path, ImagePath::TilingCell { .. }))
             .count();
-        if u32::try_from(deep).unwrap_or(u32::MAX) >= tinker_pdf_render::MAX_PATTERN_DEPTH {
+        let deepest = self.scope.limits().drawing.max_pattern_depth;
+        if u32::try_from(deep).unwrap_or(u32::MAX) >= deepest {
             return;
         }
         let Some(walk) = self.scope.cell_walk(name) else {

@@ -63,7 +63,7 @@ use tinker_pdf_shape::unicode::{decomposed, script, Script};
 use super::diff::{align, gaps, Edge, Run};
 use super::formats::{self, Formats};
 use super::margins::{self, Begins};
-use super::{ChangeRegion, MAX_COMPARED_WORDS};
+use super::ChangeRegion;
 use crate::reading_order::{InferenceOptions, InferredOrder, InferredPages, Role};
 use crate::structure::{streams_alone, Place, Places, Within};
 use crate::Document;
@@ -128,7 +128,7 @@ impl Lexicon {
     }
 
     fn add(&mut self, text: &str, key: Option<u32>) -> u32 {
-        // Two documents of at most [`MAX_COMPARED_WORDS`] and one page's
+        // Two documents of at most `MAX_COMPARED_WORDS` and one page's
         // words over have fewer texts than a `u32` counts.
         let number = u32::try_from(self.texts.len()).unwrap_or(u32::MAX);
         let text: Arc<str> = Arc::from(text);
@@ -474,20 +474,22 @@ pub(super) struct Reading {
     lines: Vec<Line>,
     /// How many pages the document has.
     pub(super) pages: u32,
-    /// The first page not read, past [`MAX_COMPARED_WORDS`].
+    /// The first page not read, past the words that are compared
+    /// ([`crate::SearchLimits::max_compared_words`]).
     pub(super) unread: Option<u32>,
 }
 
 /// The words of `old` and of `new`, spelled by one table.
 pub(super) fn both(old: &Document, new: &Document) -> (Lexicon, Reading, Reading) {
-    both_within(old, new, MAX_COMPARED_WORDS)
+    let most = |document: &Document| document.limits().search.max_compared_words;
+    both_within(old, new, [most(old), most(new)])
 }
 
-/// [`both`], reading no page once a document has `most` words.
-fn both_within(old: &Document, new: &Document, most: usize) -> (Lexicon, Reading, Reading) {
+/// [`both`], reading no page once a document has `most` words, each its own.
+fn both_within(old: &Document, new: &Document, most: [usize; 2]) -> (Lexicon, Reading, Reading) {
     let mut lexicon = Lexicon::default();
-    let old = Draft::of(old, most, &mut lexicon);
-    let new = Draft::of(new, most, &mut lexicon);
+    let old = Draft::of(old, most[0], &mut lexicon);
+    let new = Draft::of(new, most[1], &mut lexicon);
     let mut hyphened = Hyphened::new();
     old.hyphened(&lexicon, &mut hyphened);
     new.hyphened(&lexicon, &mut hyphened);
@@ -1699,7 +1701,7 @@ mod tests {
         let pages: Vec<&str> = pages.iter().map(String::as_str).collect();
         let document = document(&pages);
         let read = |most: usize| {
-            let (_, reading, _) = both_within(&document, &document, most);
+            let (_, reading, _) = both_within(&document, &document, [most; 2]);
             (reading.unread, reading.words.len())
         };
         assert_eq!(read(18), (None, 18));

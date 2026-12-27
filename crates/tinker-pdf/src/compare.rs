@@ -391,7 +391,8 @@ pub enum CompareWarning {
     /// from `page` on were not read.
     ///
     /// Remedy: split both documents there, and compare the parts that are left
-    /// by themselves.
+    /// by themselves. `search.max_compared_words`, of `OpenOptions::limits`,
+    /// goes no higher than it is by itself.
     TooManyWords {
         /// Which of the two.
         document: ComparedDocument,
@@ -412,8 +413,8 @@ impl std::fmt::Display for CompareWarning {
             ),
             CompareWarning::TooManyWords { document, page } => write!(
                 f,
-                "the {} document has more than {MAX_COMPARED_WORDS} words, and was not read \
-                 from page {} on",
+                "the {} document has more words than are compared, and was not read from page {} \
+                 on",
                 report::which(*document),
                 u64::from(*page) + 1
             ),

@@ -17,7 +17,7 @@ use super::{
     AnnotationEvent, Asked, EventActions, LanguageTexts, MediaAnnotation, MediaContent, MediaFile,
     NamedRendition, Screen,
 };
-use crate::annotations::{rect_of, MAX_ANNOTATION_BYTES};
+use crate::annotations::{bytes_of, rect_of};
 use crate::copies::{followed, value, Copies};
 use crate::form_actions::NamedFile;
 use crate::measure::name_of;
@@ -112,7 +112,7 @@ impl<'r> Reader<'r> {
     pub(super) fn new(doc: &'r CosDocument) -> Reader<'r> {
         Reader {
             doc,
-            copies: Copies::new(MAX_ANNOTATION_BYTES),
+            copies: Copies::new(bytes_of(doc)),
             cut: 0,
             path: Vec::new(),
             fault: None,

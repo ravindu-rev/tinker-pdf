@@ -68,9 +68,10 @@ pub(crate) const LOOK: usize = 256;
 
 /// The kind of what a validator did not get to ([`Unreached`]).
 ///
-/// Remedy: judge the parts of the document by themselves, since nobody can say
-/// that all of this one conforms. A document so large may be made to exhaust
-/// its reader.
+/// Remedy: raise `reading.max_judged_multiple`, of `OpenOptions::limits`, for a
+/// document that is known, or judge the parts of this one by themselves, since
+/// nobody can say that all of it conforms. A document so large may be made to
+/// exhaust its reader.
 ///
 /// What a verdict could not be reached on, which is another thing than a fault
 /// that was found:
@@ -217,7 +218,8 @@ impl<'w> Judging<'w> {
     /// For a verdict on `doc`, counting into `work` where the caller counts.
     pub(crate) fn of(doc: &CosDocument, work: Option<&'w Arc<Work>>) -> Judging<'w> {
         let length = u64::try_from(doc.bytes().len()).unwrap_or(u64::MAX);
-        let most = length.max(LEAST_LENGTH).saturating_mul(MAX_JUDGED_MULTIPLE);
+        let multiple = crate::limits::of(doc).reading.max_judged_multiple;
+        let most = length.max(LEAST_LENGTH).saturating_mul(multiple);
         Judging::within(most, work)
     }
 

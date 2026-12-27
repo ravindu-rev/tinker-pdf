@@ -48,9 +48,9 @@ use tinker_pdf_cos::{answers, parse_date, Date, DocumentEditor, ObjRef, Object, 
 
 use crate::annotate::{self, AnnotateError, Fault};
 use crate::annotations::{
-    kind_of, read_one, Annotation, AnnotationKind, AnnotationPayload, Annots, Read,
+    bytes_of, kind_of, read_one, Annotation, AnnotationKind, AnnotationPayload, Annots, Read,
 };
-use crate::{Document, Page, MAX_ANNOTATION_BYTES};
+use crate::{Document, Page};
 
 mod migrate;
 mod select;
@@ -105,7 +105,7 @@ pub struct Review {
     /// review has room for: neither its comments nor those of any page after it are here.
     /// [`of_page`] reads them page by page.
     ///
-    /// What the annotations of one review take is at most [`MAX_ANNOTATION_BYTES`]: the text
+    /// What the annotations of one review take is at most [`crate::MAX_ANNOTATION_BYTES`]: the text
     /// they have, a kilobyte for each that is read and 32 bytes for each that a page lists.
     /// One page may have more than that, and is then not read by itself either.
     pub unread: Option<u32>,
@@ -771,7 +771,7 @@ pub fn set_state(
     });
     let home = home.ok_or(invalid("IRT", Fault::NotAllowed))?;
 
-    let mut read = Read::new(editor, MAX_ANNOTATION_BYTES);
+    let mut read = Read::of(editor);
     let mut changes = Vec::new();
     for (index, part) in threads.parts.iter().enumerate() {
         if let (Kind::Change(state), Some(entry)) = (part.kind, entries.get(index)) {
@@ -814,7 +814,7 @@ pub fn set_state(
     annotate::add(editor, page, &note)
 }
 
-/// What each annotation that is read takes of [`MAX_ANNOTATION_BYTES`] beside its text: more
+/// What each annotation that is read takes of [`crate::MAX_ANNOTATION_BYTES`] beside its text: more
 /// than a [`Comment`] does.
 const EACH: usize = 1 << 10;
 
@@ -823,7 +823,7 @@ const LISTED: usize = 1 << 5;
 
 /// The comments of `pages`, the first of which is page `first`.
 fn read_from(doc: &dyn Resolve, first: u32, pages: impl IntoIterator<Item = ObjRef>) -> Review {
-    read_within(doc, first, pages, MAX_ANNOTATION_BYTES)
+    read_within(doc, first, pages, bytes_of(doc))
 }
 
 fn read_within(

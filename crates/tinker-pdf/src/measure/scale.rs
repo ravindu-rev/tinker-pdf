@@ -17,7 +17,7 @@ use tinker_pdf_cos::{limits, Dict, Object, Resolve};
 
 use super::{
     numbers, FractionStyle, Holder, Measure, Measured, NumberFormat, RectilinearMeasure, UnitPlace,
-    Viewport, MAX_MEASURE_BYTES,
+    Viewport,
 };
 use crate::annotations::{self, Annotation, AnnotationKind, AnnotationPayload};
 use crate::copies::{followed, value, Copies};
@@ -897,7 +897,7 @@ impl Scales {
         Scales {
             boxes: boxes.collect(),
             known: BTreeMap::new(),
-            copies: Copies::new(MAX_MEASURE_BYTES),
+            copies: super::copies_of(doc.document()),
             left: MOST_LOOKED_IN,
         }
     }

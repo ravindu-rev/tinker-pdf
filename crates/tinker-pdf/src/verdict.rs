@@ -464,8 +464,9 @@ pub enum Unchecked {
     /// its length, all of them together ([`MAX_SIGNATURE_WORK_MULTIPLE`]), and
     /// there was nothing left for this.
     ///
-    /// Remedy: none in the engine, which does no more for one file. A document
-    /// so made is made to exhaust its reader.
+    /// Remedy: raise `reading.max_signature_work_multiple`, of
+    /// `OpenOptions::limits`, where the document is known. One so made may be
+    /// made to exhaust its reader.
     TooMuchToVerify,
 }
 
@@ -839,7 +840,8 @@ pub(crate) fn verdicts(
     at: Option<i64>,
 ) -> Vec<Verdict> {
     let file = document.cos().bytes();
-    let most = (file.len() as u64).saturating_mul(MAX_SIGNATURE_WORK_MULTIPLE);
+    let multiple = document.limits().reading.max_signature_work_multiple;
+    let most = (file.len() as u64).saturating_mul(multiple);
     let work = Work::new(file, most);
     verdicts_of(&document.signatures(), anchors, at, &work)
 }

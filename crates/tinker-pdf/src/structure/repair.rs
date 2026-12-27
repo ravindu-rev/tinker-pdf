@@ -21,10 +21,7 @@ use std::sync::Arc;
 
 use tinker_pdf_cos::{Dict, DocumentEditor, Name, ObjRef, Object, Resolve};
 
-use super::{
-    read_role_map, standard_type, MAX_KIDS, MAX_STRUCTURE_DEPTH, MAX_STRUCTURE_ELEMENTS,
-    MAX_STRUCTURE_VALUES,
-};
+use super::{read_role_map, standard_type, MAX_KIDS, MAX_STRUCTURE_DEPTH, MAX_STRUCTURE_ELEMENTS};
 use crate::content_filter::without;
 use crate::Document;
 
@@ -578,7 +575,9 @@ impl Tree {
             classes: HashMap::new(),
             faults: Vec::new(),
             changes: Changes::default(),
-            values: MAX_STRUCTURE_VALUES,
+            values: crate::limits::of(doc.document())
+                .reading
+                .max_structure_values,
             places: MOST_PLACES,
             is_whole: self.is_whole,
         };

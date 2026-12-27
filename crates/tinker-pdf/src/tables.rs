@@ -1016,8 +1016,8 @@ pub enum TableWarning {
     },
     /// The page draws more than [`MAX_TABLE_RULES`] rules, so none were read.
     ///
-    /// Remedy: read that part of the page by its words (`Page::word_boxes`): no
-    /// more rules of one page are read.
+    /// Remedy: raise `reading.max_table_rules`, of `OpenOptions::limits`, or
+    /// read that part of the page by its words (`Page::word_boxes`).
     TooManyRules {
         /// How many it draws.
         drawn: usize,
@@ -1027,7 +1027,8 @@ pub enum TableWarning {
     /// [`HeaderEvidence::FillBeneath`] whatever its shading.
     ///
     /// Remedy: none is needed for the cells: only which row is the header is
-    /// not told by its shading.
+    /// not told by its shading. `reading.max_table_rules`, of
+    /// `OpenOptions::limits`, has more of them read.
     TooManyFills {
         /// How many it fills.
         drawn: usize,
@@ -1244,12 +1245,12 @@ impl Page {
 /// The rules of an observed page, with the warnings reading them earned.
 pub(crate) fn rules_of(observed: &Observed) -> TableRules {
     let mut warnings = Vec::new();
-    if observed.rules_drawn > MAX_TABLE_RULES {
+    if observed.rules_drawn > observed.held.max_table_rules {
         warnings.push(TableWarning::TooManyRules {
             drawn: observed.rules_drawn,
         });
     }
-    if observed.fills_drawn > MAX_TABLE_RULES {
+    if observed.fills_drawn > observed.held.max_table_rules {
         warnings.push(TableWarning::TooManyFills {
             drawn: observed.fills_drawn,
         });
@@ -1943,6 +1944,7 @@ fn tables_of(observed: &Observed, aligned: bool) -> Inference {
             centres: &centres,
             fills: &observed.fills,
         },
+        observed.held.max_table_depth,
     );
     if lattices.crossing > 0 {
         warnings.push(TableWarning::LatticesCross {
@@ -2018,10 +2020,13 @@ struct Lattices<'a> {
     /// How many cross another.
     crossing: usize,
     page: Inked<'a>,
+    /// How many frames within one another are read, [`MAX_TABLE_DEPTH`] where
+    /// nobody set another number.
+    deepest: usize,
 }
 
 impl<'a> Lattices<'a> {
-    fn of(lattices: Vec<Lattice>, page: Inked<'a>) -> Lattices<'a> {
+    fn of(lattices: Vec<Lattice>, page: Inked<'a>, deepest: usize) -> Lattices<'a> {
         let frames: Vec<(f64, f64, f64, f64)> = lattices.iter().map(Lattice::bounds).collect();
         let mut depth = vec![0usize; frames.len()];
         // The smallest frame around each so far.
@@ -2081,6 +2086,7 @@ impl<'a> Lattices<'a> {
             crossed,
             crossing,
             page,
+            deepest,
         }
     }
 
@@ -2115,7 +2121,7 @@ impl<'a> Lattices<'a> {
             && self
                 .depth
                 .get(at)
-                .is_some_and(|depth| *depth < MAX_TABLE_DEPTH)
+                .is_some_and(|depth| *depth < self.deepest)
     }
 
     /// The table lattice `at` rules, with the tables inside its cells; `None`

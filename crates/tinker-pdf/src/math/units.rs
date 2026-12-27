@@ -21,6 +21,7 @@ use tinker_pdf_unicode::unicode;
 
 use super::zones::accent_side;
 use crate::tables::TableRule;
+use crate::ReadingLimits;
 
 /// How far apart two baselines may be and still be one, in ems.
 const SAME_BASELINE: f64 = 0.05;
@@ -263,6 +264,9 @@ pub(super) struct Sheet {
     pub(super) posts: Vec<Bar>,
     /// How high the mathematical axis stands over the baseline, in ems.
     pub(super) axis: f64,
+    /// What the page's document is held to: how many glyphs one formula has, and
+    /// how deep its elements nest.
+    pub(super) held: ReadingLimits,
 }
 
 /// The style a face's letters are drawn in.
@@ -292,6 +296,7 @@ pub(super) fn sheets(
     boxes: &HeldBoxes,
     rules: &[TableRule],
     stated: &BTreeSet<TextPosition>,
+    held: ReadingLimits,
     faces: impl FnOnce(&BTreeSet<Arc<str>>) -> BTreeMap<Arc<str>, Stated>,
 ) -> Vec<Sheet> {
     let mut tokens: BTreeMap<Turn, Vec<Token>> = BTreeMap::new();
@@ -343,7 +348,7 @@ pub(super) fn sheets(
     }
     tokens
         .into_iter()
-        .map(|(turn, tokens)| sheet(turn, tokens, &drawn, rules))
+        .map(|(turn, tokens)| sheet(turn, tokens, &drawn, rules, held))
         .collect()
 }
 
@@ -893,6 +898,7 @@ fn sheet(
     tokens: Vec<Token>,
     faces: &BTreeMap<Option<Arc<str>>, Face>,
     rules: &[TableRule],
+    held: ReadingLimits,
 ) -> Sheet {
     let mut lines: Vec<(usize, usize)> = Vec::with_capacity(tokens.len());
     let mut units: Vec<Unit> = Vec::with_capacity(tokens.len());
@@ -1005,6 +1011,7 @@ fn sheet(
         bars,
         posts,
         axis,
+        held,
     }
 }
 

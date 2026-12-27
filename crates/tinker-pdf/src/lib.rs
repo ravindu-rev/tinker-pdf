@@ -325,8 +325,9 @@ pub use layout_text::{
 /// What a document is held to while it is open ([`OpenOptions::limits`]): every cap a host may
 /// set for one document, in the groups it is set in, and why one was refused.
 pub use limits::{
-    ArchiveLimits, ColourLimits, ContentLimits, DocumentLimits, DrawingLimits, FormatLimits,
-    ImageLimits, LimitRefusal, ModelLimits, ObjectLimits, ScriptLimits,
+    ArchiveLimits, ArtworkLimits, ColourLimits, ContentLimits, DocumentLimits, DrawingLimits,
+    FormatLimits, ImageLimits, LimitRefusal, ModelLimits, ObjectLimits, ReadingLimits,
+    ScriptLimits, SearchLimits,
 };
 /// Links a page's text writes — URLs and e-mail addresses — behind
 /// [`Page::detected_links`], and [`create_links`], which writes them as link

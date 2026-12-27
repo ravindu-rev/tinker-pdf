@@ -42,7 +42,6 @@ mod text;
 use tinker_pdf_content::WritingMode;
 
 use crate::observe::Observed;
-use crate::tables::MAX_TABLE_RULES;
 use crate::{annots, DocumentEditor, Page, VectorOptions};
 
 pub use create::{create_fields, CreatedField};
@@ -58,9 +57,10 @@ use text::{Glyphs, Phrases};
 /// The height of a box, in ems, from which on it is for more than one line.
 const LINES: f64 = 2.5;
 
-/// The most slots the lines of a page are read to divide it into: a sheet of millimetre
-/// paper has as many, and what is found in one slot is held for each.
-const SLOTS: usize = MAX_TABLE_RULES * 4;
+/// How many slots the lines of a page are read to divide it into, for each that is read
+/// ([`crate::ReadingLimits::max_table_rules`]): a sheet of millimetre paper has as many,
+/// and what is found in one slot is held for each.
+const SLOTS_A_RULE: usize = 4;
 
 /// What a place on a flat form is.
 ///
@@ -184,8 +184,8 @@ impl DetectedField {
 
 /// Why a page, or part of one, was not read for fields (ruling 10).
 ///
-/// Remedy: none in the engine, which reads no more lines of a page. Add the
-/// fields by hand with `DocumentEditor::add_field`.
+/// Remedy: raise `reading.max_table_rules`, of `OpenOptions::limits`, or add
+/// the fields by hand with `DocumentEditor::add_field`.
 ///
 /// ```
 /// # use tinker_pdf::form_detect::DetectionWarning;
@@ -207,10 +207,11 @@ impl DetectedField {
 #[non_exhaustive]
 pub enum DetectionWarning {
     /// It draws more lines, more filled rectangles, more shapes of another sort or more
-    /// images than the [`MAX_TABLE_RULES`] of each that are read, or more than
+    /// images than the [`crate::tables::MAX_TABLE_RULES`] of each that are read, or more than
     /// [`crate::MAX_VECTOR_BYTES`] of paths, so nothing was looked for on it.
     TooMuchDrawn,
-    /// Its lines divide it into more slots than four times [`MAX_TABLE_RULES`], as many as
+    /// Its lines divide it into more slots than four times
+    /// [`crate::tables::MAX_TABLE_RULES`], as many as
     /// a sheet of millimetre paper has, so the boxes that some of them make were not looked
     /// for.
     TooManySlots,
@@ -388,7 +389,8 @@ impl Sheet {
     fn read(page: &Page) -> Result<Sheet, DetectionWarning> {
         let observed = Observed::read(page, true);
         let vector = page.vector_data(&VectorOptions::default());
-        if observed.images_drawn > MAX_TABLE_RULES || !vector.warnings.is_empty() {
+        let most = observed.held.max_table_rules;
+        if observed.images_drawn > most || !vector.warnings.is_empty() {
             return Err(DetectionWarning::TooMuchDrawn);
         }
         let unit = page.user_unit();
@@ -405,9 +407,10 @@ impl Sheet {
         let frame = frame.read_from_the_right(&turned.text);
 
         let crop = frame.rect(page.crop_box());
-        let ink = Ink::of(&vector, frame, crop, pt).map_err(|_| DetectionWarning::TooMuchDrawn)?;
+        let ink = Ink::of(&vector, frame, crop, pt, most);
+        let ink = ink.map_err(|_| DetectionWarning::TooMuchDrawn)?;
         let mut glyphs = Glyphs::of(&turned.text, &modes, frame, pt);
-        let mut slots = SLOTS;
+        let mut slots = most.saturating_mul(SLOTS_A_RULE);
         let mut nets = net::nets(&ink, pt, &mut slots);
         let bars = grounds::bars(&ink, pt);
         nets.add_grounds(&ink, &bars, crop, &mut slots, pt);

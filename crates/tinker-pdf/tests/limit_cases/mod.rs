@@ -6,6 +6,8 @@ use crate::limits_support::limit;
 use crate::written_support::synthesised;
 
 mod archives;
+#[path = "../../../tinker-pdf-3d/tests/support/mod.rs"]
+mod artworks;
 mod books;
 #[path = "../epub_support/mod.rs"]
 mod books_support;
@@ -20,6 +22,7 @@ mod packages;
 #[allow(dead_code, reason = "the profiles of other suites are among them")]
 #[path = "../icc_support/transforms.rs"]
 mod profiles;
+mod reading;
 mod set;
 
 /// What is read of a file that is opened by some options, and whether the limit stopped it,
@@ -112,6 +115,7 @@ pub fn all() -> Vec<Case> {
     cases.extend(archives::cases());
     cases.extend(books::cases());
     cases.extend(set::cases());
+    cases.extend(reading::cases());
     cases
 }
 
@@ -190,4 +194,31 @@ pub const TOO_LARGE: &[(&str, &str)] = &[
     ("layout.max_layout_work", "sixteen million steps"),
     ("layout.max_pages", "65 thousand pages"),
     ("svg.max_segments", "a million segments"),
+    ("reading.max_annotation_bytes", "64 MiB of notes"),
+    ("reading.max_structure_bytes", "64 MiB of what elements say"),
+    (
+        "reading.max_associated_file_bytes",
+        "64 MiB of descriptions",
+    ),
+    ("reading.max_output_intent_bytes", "64 MiB of conditions"),
+    ("reading.max_measure_bytes", "64 MiB of names"),
+    (
+        "reading.max_judged_multiple",
+        "a gigabyte of content, gone through",
+    ),
+    (
+        "search.max_attachment_bytes",
+        "32 MiB of a document in another",
+    ),
+    ("search.max_document_words", "four million words"),
+    ("artwork.max_artwork_bytes", "64 MiB of names of views"),
+    ("artwork.max_decoded_bytes", "256 MiB of a scene"),
+    (
+        "artwork.max_decode_steps",
+        "a quarter of a billion steps of decoding",
+    ),
+    (
+        "artwork.max_drawn_samples",
+        "four billion samples of a drawing",
+    ),
 ];

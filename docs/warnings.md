@@ -406,7 +406,7 @@ What a comparison had to leave out or could not promise.
 | Variant | What it means | Remedy |
 | --- | --- | --- |
 | `NotTheFewest` | Parts of the two texts are more than `MAX_EDITS_SEARCHED` edits apart. Each was cut where the search for the fewest had come furthest: the changes are changes between the two texts still, and there may be more of them than the fewest. | None is needed: every change is there. Compare a few pages at a time to have fewer. |
-| `TooManyWords` | A document has more than `MAX_COMPARED_WORDS` words, and its pages from `page` on were not read. | Split both documents there, and compare the parts that are left by themselves. |
+| `TooManyWords` | A document has more than `MAX_COMPARED_WORDS` words, and its pages from `page` on were not read. | Split both documents there, and compare the parts that are left by themselves. `search.max_compared_words`, of `OpenOptions::limits`, goes no higher than it is by itself. |
 
 ### `ContentTextProblem`
 
@@ -810,7 +810,7 @@ Why `TextIndex::add` refused a document. A refused document leaves the index as 
 | Variant | What it means | Remedy |
 | --- | --- | --- |
 | `Unreadable` | It cannot be read, for the reason a document search names: no password has opened it, or its encryption is a handler this build does not implement. | What [`UnsearchedReason`](#unsearchedreason) says |
-| `TooManyWords` | It holds more than `MAX_DOCUMENT_WORDS` words. | Split the document, and add each part by itself. |
+| `TooManyWords` | It holds more than `MAX_DOCUMENT_WORDS` words. | Raise `search.max_document_words`, of `OpenOptions::limits`, or split the document, and add each part by itself. |
 
 ### `InferenceWarning`
 
@@ -827,7 +827,7 @@ What an inference had to tolerate, or would not do (ruling 10).
 | `NoCrossPageEvidence` | Fewer than `RUNNING_REPEATS` other pages with text were within `RUNNING_WINDOW` — a one-page document is the common case — so a block lying wholly in a margin band could be neither confirmed as nor ruled out from a running head or foot. Each such block is `Role::Unplaced`, where it stands, rather than guessed at either way. | Look at the blocks that are unplaced: each may be a running head or a line of the text. |
 | `TreePresent` | The document carries a structure tree, and this inference was asked to hide it (`InferenceOptions::hide_structure`): the answer is a measurement, not a reading. | Read the order that the document states (`Document::structure`), where it is the one that is wanted. |
 | `Declined` | The inference declined to guess; the blocks are the stream's, each `Role::Unplaced`. | What [`DeclineReason`](#declinereason) says |
-| `TooManyImages` | The page drew more than `MAX_TABLE_RULES` images, the most its interpretation keeps, so `crate::Page::regions` places none of them rather than an arbitrary first part. | None is needed for the text. Read the pictures from `Page::images`. |
+| `TooManyImages` | The page drew more than `crate::tables::MAX_TABLE_RULES` images, the most its interpretation keeps, so `crate::Page::regions` places none of them rather than an arbitrary first part. | None is needed for the text. Read the pictures from `Page::images`, or raise `reading.max_table_rules`, of `OpenOptions::limits`, which is how many of them are placed as well. |
 
 ### `JournalError`
 
@@ -900,9 +900,9 @@ What reading a formula had to tolerate, or would not do (ruling 10).
 
 | Variant | What it means | Remedy |
 | --- | --- | --- |
-| `ZoneTooLarge` | The zone holds more than `MAX_MATH_GLYPHS` glyphs and bars, or stands on a page that heaps so many on one another that its zones cannot be told apart. It was not read. | Read the zone as a picture: render the part of the page that it is on. |
+| `ZoneTooLarge` | The zone holds more than `MAX_MATH_GLYPHS` glyphs and bars, or stands on a page that heaps so many on one another that its zones cannot be told apart. It was not read. | Raise `reading.max_math_glyphs`, of `OpenOptions::limits`, or read the zone as a picture: render the part of the page that it is on. |
 | `NestedTooDeep` | Some of it nests deeper than `MAX_MATH_DEPTH`, and is answered as its tokens side by side. | None is needed for the characters: they are all there. |
-| `RulesUnread` | The page draws rules that were not read: more of them than `crate::tables::MAX_TABLE_RULES`, or some under a clip that is no rectangle. A fraction whose bar is one of them reads as two lines. | Read the zone as a picture: render the part of the page that it is on. |
+| `RulesUnread` | The page draws rules that were not read: more of them than `crate::tables::MAX_TABLE_RULES`, or some under a clip that is no rectangle. A fraction whose bar is one of them reads as two lines. | Read the zone as a picture: render the part of the page that it is on. Where there are too many rules, raise `reading.max_table_rules`, of `OpenOptions::limits`. |
 
 ### `MergeError`
 
@@ -939,7 +939,7 @@ What a joined document has not, or not as it was.
 
 Something building a page's model could not do exactly.
 
-**Remedy.** Read the paths by themselves with `Page::vector_data`. The text is whole.
+**Remedy.** Read the paths by themselves with `Page::vector_data`. The text is whole. Remedy: raise `reading.max_vector_blocks`, of `OpenOptions::limits`, or read the paths by themselves with `Page::vector_data`. The text is whole.
 
 | Variant | What it means |
 | --- | --- |
@@ -1472,8 +1472,8 @@ Something the structure walk had to tolerate (ruling 10).
 | `DepthCapped` | 14.7.2: `MAX_STRUCTURE_DEPTH` was reached; this element's kids were not read. | Have the program that made the document tag it with fewer elements inside each other. |
 | `ElementCapped` | `MAX_STRUCTURE_ELEMENTS` was reached; the rest of the tree was not read. | None in the engine, which reads no more elements. Split the document. |
 | `EntriesCapped` | 2^21 entries of elements' `/K` were read; the rest of the tree was not. | None in the engine, which reads no more entries. Split the document. |
-| `ValuesCapped` | `MAX_STRUCTURE_VALUES` entries of elements' `/A`, `/Headers` and `/AF` arrays were read, and every entry after them was dropped. Reported once. | None in the engine, which reads no more of them. Split the document. |
-| `BytesCapped` | `MAX_STRUCTURE_BYTES` were copied out of the document, and a string or name after them was read as absent. Reported once. | None in the engine, which reads no more of them. Split the document. |
+| `ValuesCapped` | `MAX_STRUCTURE_VALUES` entries of elements' `/A`, `/Headers` and `/AF` arrays were read, and every entry after them was dropped. Reported once. | Raise `reading.max_structure_values`, of `OpenOptions::limits`, or split the document. |
+| `BytesCapped` | `MAX_STRUCTURE_BYTES` were copied out of the document, and a string or name after them was read as absent. Reported once. | Raise `reading.max_structure_bytes`, of `OpenOptions::limits`, or split the document. |
 | `KidsCapped` | `MAX_KIDS` entries of one `/K` array were read and the rest dropped. | Have the program that made the document put sections between the element and what it holds. |
 | `UntypedElement` | 14.7.2: an element dictionary carries no `/S`, so it names no structure type. It is kept, with an empty type, because its kids are still content. | Give the element its `/S` with `DocumentEditor::set_entry`. |
 | `UnreadableKid` | 14.7.2: a `/K` entry was none of the shapes 14.7.4 defines — not an integer, not a structure element, not an `/MCR` or `/OBJR`. It was dropped. | Have the program that made the document tag it again. What the entry was to hold is in no element. |
@@ -1560,8 +1560,8 @@ What a table reader had to tolerate, or would not do (ruling 10).
 | `SpanInconsistent` | A cell's `/RowSpan` or `/ColSpan` puts it over a slot another cell already holds, past the last row, or past the most columns a table of this many cells can have. The cell is reported where its row's free column put it, at the span it states. | Mend the table's tags with `structure::repair`, or have the program that made the document tag it again. |
 | `RaggedRows` | A row whose cells, with the row spans reaching into it, fill a different number of columns from the table's. | Mend the table's tags with `structure::repair`, where the table is a tagged one. Otherwise look at the row. |
 | `SparseGrid` | A stated table's grid is far larger than its cells — more than `MAX_TABLE_SLOTS` slots, and more than 64 to a cell — so a format that has no spans writes each of its rows as the row's own cells alone, with no field for a slot a span covers or no cell holds. | Write the table in a format that has spans, such as HTML. |
-| `TooManyRules` | The page draws more than `MAX_TABLE_RULES` rules, so none were read. | Read that part of the page by its words (`Page::word_boxes`): no more rules of one page are read. |
-| `TooManyFills` | The page fills more than `MAX_TABLE_RULES` rectangles too large to be rules, so none were read, and no table on it has `HeaderEvidence::FillBeneath` whatever its shading. | None is needed for the cells: only which row is the header is not told by its shading. |
+| `TooManyRules` | The page draws more than `MAX_TABLE_RULES` rules, so none were read. | Raise `reading.max_table_rules`, of `OpenOptions::limits`, or read that part of the page by its words (`Page::word_boxes`). |
+| `TooManyFills` | The page fills more than `MAX_TABLE_RULES` rectangles too large to be rules, so none were read, and no table on it has `HeaderEvidence::FillBeneath` whatever its shading. | None is needed for the cells: only which row is the header is not told by its shading. `reading.max_table_rules`, of `OpenOptions::limits`, has more of them read. |
 | `ClipNotRectangular` | Rules drawn under a clip that is not a rectangle, which were not read: whether any of one shows through is not a question a rectangle answers. | Look at the table: a row or a column may be missing. |
 | `TextCrossesRule` | Glyphs whose boxes straddle an interior rule of the table: each was put in the cell holding its centre. | Look at the cells on both sides of the rule. |
 | `MayContinue` | The table ends in the page's foot band, or in the lowest `TABLE_FOOT` of the page with nothing under it but what lies in that band, so it may continue on the next page, where it is a second table; `crate::Document::tables` joins the two. | Read the tables of the whole document (`Document::tables`), which joins the two. |
@@ -1635,7 +1635,7 @@ Why a check did not produce an answer.
 | `NoSignedAttributes` | There are no signed attributes, so there is no `messageDigest` to compare: the signature is over the content's digest directly (RFC 5652 §5.4), and questions 2 and 3 are one question. | None is needed: the signature is over the document itself, and that answer has it. |
 | `ContentNotEncapsulated` | The signature is `adbe.pkcs7.sha1` (12.8.3.3.1), whose `SignedData` must encapsulate the SHA-1 digest of the covered bytes — and this one is detached, so there is no document digest in it to compare. | None is needed: the signature is over the document itself, and that answer has it. |
 | `NoMessageDigest` | The signer has signed attributes and no `messageDigest` among them, which RFC 5652 §5.3 requires wherever there are any. The signature is over the attributes, and the attributes name no content, so nothing the signature covers binds the document — or, for a timestamp token, its `TSTInfo`. The signature over the attributes may well verify; that proves the key signed *them*, and nothing else. | Trust the signature for nothing: it does not say what was signed. |
-| `TooMuchToVerify` | The document's signatures take more to verify than is done for a file of its length, all of them together (`MAX_SIGNATURE_WORK_MULTIPLE`), and there was nothing left for this. | None in the engine, which does no more for one file. A document so made is made to exhaust its reader. |
+| `TooMuchToVerify` | The document's signatures take more to verify than is done for a file of its length, all of them together (`MAX_SIGNATURE_WORK_MULTIPLE`), and there was nothing left for this. | Raise `reading.max_signature_work_multiple`, of `OpenOptions::limits`, where the document is known. One so made may be made to exhaust its reader. |
 
 ### `UnreachedPart`
 
@@ -1666,9 +1666,9 @@ Why a document, or some of it, was not searched.
 | --- | --- | --- |
 | `PasswordRequired` | It is encrypted and no password has opened it: for an attached PDF, the empty password, which the search tries. | Authenticate the document (`Document::authenticate`), and search it then. |
 | `UnsupportedEncryption` | It is encrypted with a handler this build does not implement. | Hand in a handler that knows its encryption with `OpenOptions::with_security_handler`. |
-| `TooDeep` | An attached PDF past `MAX_ATTACHMENT_DEPTH` levels. | Open the attached document, and search it by itself. |
-| `TooLarge` | An attachment that decodes to more than `MAX_ATTACHMENT_BYTES`. | Take the attachment out with `Document::embedded_file_data`, and search it by itself. |
-| `TooMany` | An attachment past `MAX_SEARCHED_ATTACHMENTS` in one search. | Search the attachments that are left by themselves. |
+| `TooDeep` | An attached PDF past `MAX_ATTACHMENT_DEPTH` levels. | Raise `search.max_attachment_depth`, of `OpenOptions::limits`, or open the attached document, and search it by itself. |
+| `TooLarge` | An attachment that decodes to more than `MAX_ATTACHMENT_BYTES`. | Raise `search.max_attachment_bytes`, of `OpenOptions::limits`, or take the attachment out with `Document::embedded_file_data`, and search it by itself. |
+| `TooMany` | An attachment past `MAX_SEARCHED_ATTACHMENTS` in one search. | Raise `search.max_searched_attachments`, of `OpenOptions::limits`, or search the attachments that are left by themselves. |
 | `Unreadable` | An attachment with no stream, a stream that does not decode, or bytes that begin as a PDF and that `Document::open` refuses. | Get the attached file from where it came. |
 | `Annotations` | Its annotations are not searched from page `from` on, counted from zero: with those of that page they say more than the 256 MiB that a search reads of a document's annotations. A text that many of them have counts for each. The rest of the document is searched. | Search the annotations of the pages that are left by themselves. |
 
@@ -2885,8 +2885,8 @@ Why a page, or part of one, was not read for fields (ruling 10).
 
 | Variant | What it means |
 | --- | --- |
-| `TooMuchDrawn` | It draws more lines, more filled rectangles, more shapes of another sort or more images than the `MAX_TABLE_RULES` of each that are read, or more than `crate::MAX_VECTOR_BYTES` of paths, so nothing was looked for on it. |
-| `TooManySlots` | Its lines divide it into more slots than four times `MAX_TABLE_RULES`, as many as a sheet of millimetre paper has, so the boxes that some of them make were not looked for. |
+| `TooMuchDrawn` | It draws more lines, more filled rectangles, more shapes of another sort or more images than the `crate::tables::MAX_TABLE_RULES` of each that are read, or more than `crate::MAX_VECTOR_BYTES` of paths, so nothing was looked for on it. |
+| `TooManySlots` | Its lines divide it into more slots than four times `crate::tables::MAX_TABLE_RULES`, as many as a sheet of millimetre paper has, so the boxes that some of them make were not looked for. |
 
 ## `geo`
 
@@ -3651,8 +3651,8 @@ Why one thing of a scene was not decoded. The rest of the scene stands.
 | --- | --- | --- |
 | `CutOff` | Its data breaks off. | Get the artwork again from where it came, or have the program that made it write it again. |
 | `Broken` | Its data contradicts itself or points outside its own lists. | Get the artwork again from where it came, or have the program that made it write it again. |
-| `TooLarge` | It holds more than its `Budget` has left, which is `MAX_DECODED_BYTES` at the most. | Raise the budget (`three_d::scene::Budget`), or have the thing drawn with fewer points. |
-| `TooLong` | It takes more steps than its `Budget` has left, which is `MAX_DECODE_STEPS` at the most, or a picture more samples, which is `MAX_DRAWN_SAMPLES`. | Raise the budget (`three_d::scene::Budget`), or have the thing drawn with fewer points. |
+| `TooLarge` | It holds more than its `Budget` has left, which is `MAX_DECODED_BYTES` at the most. | Raise the budget (`three_d::scene::Budget`), for the artwork of a page `artwork.max_decoded_bytes`, of `OpenOptions::limits`, or have the thing drawn with fewer points. |
+| `TooLong` | It takes more steps than its `Budget` has left, which is `MAX_DECODE_STEPS` at the most, or a picture more samples, which is `MAX_DRAWN_SAMPLES`. | Raise the budget (`three_d::scene::Budget`), for the artwork of a page `artwork.max_decode_steps` or `artwork.max_drawn_samples`, of `OpenOptions::limits`, or have the thing drawn with fewer points. |
 | `Elsewhere` | It is in another file, which is not opened. | Have the artwork written into one file, with all that it is made of. |
 | `Undecoded` | It is in a format that nothing here decodes. See `Scene::with_decoder`. | Have the program that made the artwork write it in a format that is read, as a picture in PNG. |
 

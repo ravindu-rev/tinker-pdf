@@ -13,7 +13,6 @@ use super::frames::within;
 use super::tree::{Atom, Built, Hung, Line, Reader, ONE_SIZE};
 use super::units::Kind;
 use super::zones::{Overrun, Place, FROM_OTHER, GOES_ON, ON_AXIS, SCRIPT};
-use super::MAX_MATH_GLYPHS;
 
 /// The narrowest space between two columns, in ems of the rows: more than any
 /// operator or word has beside it. And the narrowest where neither of those is
@@ -188,7 +187,7 @@ impl Reader<'_> {
             2
         };
         let cells = lines.len().saturating_mul(spaces.len() + 1);
-        if lines.len() < least || cells > MAX_MATH_GLYPHS {
+        if lines.len() < least || cells > self.sheet.held.max_math_glyphs {
             return Ok(());
         }
         self.spend(16 * cells)?;
