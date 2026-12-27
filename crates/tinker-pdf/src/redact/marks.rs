@@ -85,6 +85,18 @@ impl Annotation {
     /// A document has no other entry for them than the words of the mark (`/OverlayText`;
     /// 12.5.6.23), so they take the place of any that it had, and none at all has it say
     /// nothing. An annotation of another kind stays what it is.
+    ///
+    /// ```
+    /// use tinker_pdf::Annotation;
+    ///
+    /// let mut mark =
+    ///     Annotation::redact(&[[68.0, 182.0, 126.0, 182.0, 68.0, 166.0, 126.0, 166.0]]);
+    /// mark.set_redaction_codes(&["(b)(6)", "(b)(7)(C)"]);
+    /// assert_eq!(mark.redaction_codes(), ["(b)(6)", "(b)(7)(C)"]);
+    /// // The second reason was none.
+    /// mark.set_redaction_codes(&["(b)(6)"]);
+    /// assert_eq!(mark.redaction_codes(), ["(b)(6)"]);
+    /// ```
     pub fn set_redaction_codes(&mut self, codes: &[&str]) {
         let AnnotationPayload::Redact {
             overlay_text,

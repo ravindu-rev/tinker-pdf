@@ -51,6 +51,68 @@
 //! before an address, a date and a telephone number.
 //!
 //! What each kind is held to is in `docs/features/editing.md`, with the source of each rule.
+//!
+//! # What is found
+//!
+//! The numbers and the addresses in a document, each with where it stands and
+//! what it is as other programs write it:
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.text(b"F1", 12.0, 20.0, 170.0, "Write to office@a.example, or call");
+//! #     page.text(b"F1", 12.0, 20.0, 150.0, "+41 44 668 18 00 before 9 March 2026.");
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::patterns::{PagePattern, PatternKind, PatternOptions};
+//!
+//! let found: Vec<PagePattern> = document.patterns(&PatternOptions::default());
+//! let kinds: Vec<PatternKind> = found.iter().map(|one| one.kind).collect();
+//! assert_eq!(kinds, [PatternKind::Email, PatternKind::PhoneNumber, PatternKind::Date]);
+//! assert_eq!(
+//!     (found[1].text.as_str(), found[1].value.as_str()),
+//!     ("+41 44 668 18 00", "+41446681800")
+//! );
+//! assert_eq!(found[2].quads.len(), 1);
+//! let page = document.page(0).ok_or("a page")?;
+//! assert_eq!(page.patterns(&PatternOptions::default()).len(), 3);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! One kind alone, in a text that is of no page:
+//!
+//! ```
+//! use tinker_pdf::patterns::{self, PatternOptions, TextPattern};
+//!
+//! let mut options = PatternOptions::nothing();
+//! options.ibans = true;
+//! let text = "From DE89 3704 0044 0532 0130 00 on 9 March 2026";
+//! let found: Vec<TextPattern> = patterns::find(text, &options);
+//! assert_eq!(found.len(), 1);
+//! assert_eq!(found[0].value, "DE89370400440532013000");
+//! assert_eq!(&text[found[0].range.clone()], "DE89 3704 0044 0532 0130 00");
+//! ```
+//!
+//! The numbers that one state gives its people, and telephone numbers as they
+//! are written within one country:
+//!
+//! ```
+//! use tinker_pdf::patterns::{self, NationalId, PatternKind, PatternOptions, PhoneRegion};
+//!
+//! let mut options = PatternOptions::nothing();
+//! options.national_ids = vec![NationalId::CanadianSin];
+//! options.phone_numbers = true;
+//! options.phone_regions = vec![PhoneRegion::NorthAmerica];
+//! let found = patterns::find("SIN 046 454 286, call (416) 555-0134", &options);
+//! let kinds: Vec<PatternKind> = found.iter().map(|one| one.kind).collect();
+//! let expected = [PatternKind::NationalId(NationalId::CanadianSin), PatternKind::PhoneNumber];
+//! assert_eq!(kinds, expected);
+//! // Every state that there is a rule for is looked for unless a caller says which.
+//! let all = PatternOptions::default().national_ids;
+//! assert_eq!(all, NationalId::ALL);
+//! assert!(PhoneRegion::ALL.contains(&PhoneRegion::NorthAmerica));
+//! ```
 
 mod dates;
 mod forms;
@@ -231,6 +293,25 @@ impl Document {
     /// for each what it is, and where it stands.
     ///
     /// Each page is read ([`Page::text`]) and let go before the next.
+    ///
+    /// ```
+    /// # let mut builder = tinker_pdf::DocumentBuilder::new();
+    /// # builder.add_base_font(b"F1", b"Helvetica");
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.text(b"F1", 12.0, 20.0, 170.0, "Paid on 9 March 2026.");
+    /// # });
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.text(b"F1", 12.0, 20.0, 170.0, "Write to office@a.example.");
+    /// # });
+    /// # let document = tinker_pdf::Document::open(builder.finish())?;
+    /// use tinker_pdf::patterns::PatternOptions;
+    ///
+    /// let found = document.patterns(&PatternOptions::default());
+    /// let found: Vec<(u32, &str)> =
+    ///     found.iter().map(|one| (one.page, one.value.as_str())).collect();
+    /// assert_eq!(found, [(0, "2026-03-09"), (1, "office@a.example")]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn patterns(&self, options: &PatternOptions) -> Vec<PagePattern> {
         let pages = (0..self.page_count()).filter_map(|index| self.page(index));
@@ -240,6 +321,23 @@ impl Document {
 
 impl Page {
     /// The values of `options` that the page has, in the order they are read in.
+    ///
+    /// ```
+    /// # let mut builder = tinker_pdf::DocumentBuilder::new();
+    /// # builder.add_base_font(b"F1", b"Helvetica");
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.text(b"F1", 12.0, 20.0, 170.0, "Paid on 9 March 2026.");
+    /// # });
+    /// # let document = tinker_pdf::Document::open(builder.finish())?;
+    /// use tinker_pdf::patterns::PatternOptions;
+    ///
+    /// let page = document.page(0).ok_or("a page")?;
+    /// let mut options = PatternOptions::nothing();
+    /// assert!(page.patterns(&options).is_empty());
+    /// options.dates = true;
+    /// assert_eq!(page.patterns(&options)[0].text, "9 March 2026");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn patterns(&self, options: &PatternOptions) -> Vec<PagePattern> {
         let page = self.text();

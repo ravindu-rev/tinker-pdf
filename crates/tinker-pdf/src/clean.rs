@@ -23,6 +23,45 @@
 //! assert_eq!(content, b"q\n0.5 0 0 0.5 0 0 cm\n0 0 10 10 re\nf\nQ\n");
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! # A page's content, put right
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.raw(b"q 0.5 g 0.5 g 20 20 60 40 re f");
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::clean::{self, CleanOptions, CleanReport};
+//!
+//! let mut editor = document.editor();
+//! let done: CleanReport =
+//!     clean::page(&mut editor, 0, &CleanOptions::default()).ok_or("a page")?;
+//! // Something that was opened was not closed, and one colour was set twice.
+//! assert_eq!((done.restores_added, done.colours_dropped), (1, 1));
+//! // Once it is so there is nothing left to do.
+//! let again = clean::apply(&mut editor, &CleanOptions::default());
+//! assert_eq!((again.restores_added, again.colours_dropped), (0, 0));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! One thing alone, for a caller who wants every other byte as it was:
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.raw(b"q 0.5 g 0.5 g 20 20 60 40 re f");
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::clean::{self, CleanOptions};
+//!
+//! let options = CleanOptions { balance: true, ..CleanOptions::NONE };
+//! let done = clean::apply(&mut document.editor(), &options);
+//! assert_eq!((done.restores_added, done.colours_dropped), (1, 0));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use tinker_pdf_content::clean::{Cleaner, Cleaning};
 use tinker_pdf_cos::ObjRef;

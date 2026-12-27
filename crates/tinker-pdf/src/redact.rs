@@ -149,6 +149,251 @@
 //! it is asked not to, so the ordinary way of writing a redacted document out does not carry
 //! them ([`crate::SubsetOutcome::removed`] tells). Saving through
 //! [`tinker_pdf_cos::DocumentEditor::save`] does not run it.
+//!
+//! # A name, taken out
+//!
+//! Wherever a search finds it, with a black bar where it stood:
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.text(b"F1", 12.0, 20.0, 170.0, "Paid by Anna Mills");
+//! #     page.text(b"F1", 12.0, 20.0, 150.0, "on 9 March 2026.");
+//! # });
+//! # let entry = tinker_pdf::OutlineEntry {
+//! #     title: "Anna Mills".to_owned(),
+//! #     target: Some(tinker_pdf::Target::Page { index: 0, view: tinker_pdf::DestKind::Fit }),
+//! #     ..Default::default()
+//! # };
+//! # builder.set_outline(vec![entry]);
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::redact::{self, Redaction, RedactionReport};
+//! use tinker_pdf::{
+//!     Document, DocumentSearchOptions, HitPlace, Quad, SearchSources, WriteOptions,
+//! };
+//!
+//! let corners = |q: &Quad| [q.ul.0, q.ul.1, q.ur.0, q.ur.1, q.ll.0, q.ll.1, q.lr.0, q.lr.1];
+//! let options = DocumentSearchOptions { sources: SearchSources::PAGES, ..Default::default() };
+//! let mut editor = document.editor();
+//! for hit in document.search("Anna Mills", &options) {
+//!     let HitPlace::Pages(pages) = hit.place else { continue };
+//!     for one in pages {
+//!         let quads: Vec<[f64; 8]> = one.quads.iter().map(corners).collect();
+//!         let areas = Redaction::over(&quads, true);
+//!         let done: RedactionReport =
+//!             redact::apply(&mut editor, one.page, &areas).ok_or("a page")?;
+//!         assert_eq!((done.glyphs, done.warnings.len()), (10, 0));
+//!         // The outline named them as well, and does no more.
+//!         assert_eq!(done.scrubbed.outline, 1);
+//!     }
+//! }
+//! let document = Document::open(editor.save(&WriteOptions::default()))?;
+//! let left = document.page(0).ok_or("a page")?.text().plain_text();
+//! assert_eq!(left, "Paid by \non 9 March 2026.\n");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What a document says of what went, beside the page that it was on, may be
+//! left where that is no secret:
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.text(b"F1", 12.0, 20.0, 170.0, "Paid by Anna Mills");
+//! #     page.text(b"F1", 12.0, 20.0, 150.0, "on 9 March 2026.");
+//! # });
+//! # let entry = tinker_pdf::OutlineEntry {
+//! #     title: "Anna Mills".to_owned(),
+//! #     target: Some(tinker_pdf::Target::Page { index: 0, view: tinker_pdf::DestKind::Fit }),
+//! #     ..Default::default()
+//! # };
+//! # builder.set_outline(vec![entry]);
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::redact::{self, Redaction, RedactionOptions, Residue, Scrubbed};
+//! use tinker_pdf::Rect;
+//!
+//! let area = Rect { x0: 60.0, y0: 165.0, x1: 200.0, y1: 185.0 };
+//! let areas = [Redaction { area, mark: true }];
+//! let scrubbed = |leave: Residue| -> Option<Scrubbed> {
+//!     let options = RedactionOptions { leave, ..RedactionOptions::default() };
+//!     Some(redact::apply_with(&mut document.editor(), 0, &areas, &options)?.scrubbed)
+//! };
+//! assert_eq!(scrubbed(Residue::NONE).map(|one| one.outline), Some(1));
+//! assert_eq!(
+//!     scrubbed(Residue { outline: true, ..Residue::NONE }).map(|one| one.outline),
+//!     Some(0)
+//! );
+//! assert_eq!(scrubbed(Residue::ALL), Some(Scrubbed::default()));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # What stands under a rectangle
+//!
+//! The text of a plan stays, and what is drawn there goes, all of it that a
+//! rectangle touches:
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.text(b"F1", 12.0, 20.0, 170.0, "Plan of the mains");
+//! #     page.raw(b"0.5 g 40 40 60 60 re f 200 40 60 60 re f");
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::redact::{self, ImageMode, LineArtMode, Redaction, RedactionOptions, TextMode};
+//! use tinker_pdf::Rect;
+//!
+//! let area = Rect { x0: 0.0, y0: 0.0, x1: 60.0, y1: 200.0 };
+//! let options = RedactionOptions {
+//!     text: TextMode::Keep,
+//!     images: ImageMode::Keep,
+//!     line_art: LineArtMode::Touched,
+//!     ..RedactionOptions::default()
+//! };
+//! let mut editor = document.editor();
+//! let areas = [Redaction { area, mark: false }];
+//! let done = redact::apply_with(&mut editor, 0, &areas, &options).ok_or("a page")?;
+//! assert_eq!((done.glyphs, done.paths), (0, 1));
+//! // And of a page that nobody is to see anything of, everything goes.
+//! let done = redact::apply(&mut editor, 0, &[Redaction::everywhere()]).ok_or("a page")?;
+//! assert_eq!((done.glyphs, done.paths), (17, 1));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # What could not be done exactly
+//!
+//! A run in a font that the page does not have cannot be measured, so it stays
+//! and is named, for whoever has to look at the page:
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.raw(b"BT /F9 12 Tf 20 170 Td (Anna Mills) Tj ET");
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::redact::{self, Redaction, RedactionWarning};
+//! use tinker_pdf::Rect;
+//!
+//! let area = Rect { x0: 0.0, y0: 150.0, x1: 300.0, y1: 200.0 };
+//! let areas = [Redaction { area, mark: true }];
+//! let done = redact::apply(&mut document.editor(), 0, &areas).ok_or("a page")?;
+//! let warning: &RedactionWarning = &done.warnings[0];
+//! assert!(matches!(warning, RedactionWarning::UnknownFont { .. }));
+//! assert_eq!((warning.font(), warning.bytes()), (&b"F9"[..], 10));
+//! assert_eq!((warning.resource(), warning.placements()), (&b"F9"[..], 0));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A form that is drawn in many places is cut for each of them by itself, as
+//! far as this many. One that is drawn in more is cut in all of them at once,
+//! and that is said:
+//!
+//! ```
+//! # const PLACES: usize = tinker_pdf::redact::MAX_PLACEMENTS + 1;
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # let form = tinker_pdf::FormXObject {
+//! #     bbox: [0.0, 0.0, 20.0, 10.0],
+//! #     matrix: None,
+//! #     group: None,
+//! #     content: b"0 0 20 10 re f 5 2 4 4 re f",
+//! # };
+//! # builder.add_form(b"Fm", &form);
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     for n in 0..PLACES {
+//! #         page.raw(format!("q 1 0 0 1 {} {} cm ", n % 12 * 25, n / 12 * 15).as_bytes());
+//! #         page.form(b"Fm");
+//! #         page.raw(b" Q ");
+//! #     }
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::redact::{self, LineArtMode, Redaction, RedactionOptions, RedactionWarning};
+//! use tinker_pdf::redact::{MAX_FORM_COPY_BYTES, MAX_PLACEMENTS};
+//! use tinker_pdf::Rect;
+//!
+//! // A page with one form a time more than that, and a rectangle over the first of them.
+//! let area = Rect { x0: 0.0, y0: 0.0, x1: 22.0, y1: 12.0 };
+//! let options = RedactionOptions { line_art: LineArtMode::Touched, ..Default::default() };
+//! let areas = [Redaction { area, mark: false }];
+//! let done = redact::apply_with(&mut document.editor(), 0, &areas, &options).ok_or("a page")?;
+//! let warning = done.warnings.first().ok_or("more went than was asked for")?;
+//! assert!(matches!(warning, RedactionWarning::RepeatedForm { .. }));
+//! assert_eq!(warning.placements(), MAX_PLACEMENTS);
+//! // It was not for want of room: its content is of 27 bytes, and a copy for each of the places
+//! // would have been far from this.
+//! assert!(27 * MAX_PLACEMENTS < MAX_FORM_COPY_BYTES);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # Marks that say why
+//!
+//! Somebody marks what is to go and says by which rule, and somebody else
+//! decides:
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.text(b"F1", 12.0, 20.0, 170.0, "Paid by Anna Mills");
+//! #     page.text(b"F1", 12.0, 20.0, 150.0, "on 9 March 2026.");
+//! # });
+//! # let entry = tinker_pdf::OutlineEntry {
+//! #     title: "Anna Mills".to_owned(),
+//! #     target: Some(tinker_pdf::Target::Page { index: 0, view: tinker_pdf::DestKind::Fit }),
+//! #     ..Default::default()
+//! # };
+//! # builder.set_outline(vec![entry]);
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::redact::{self, RedactionOptions, FOIA_CODES, PRIVACY_ACT_CODES};
+//! use tinker_pdf::{annotate, Annotation};
+//!
+//! let mut mark = Annotation::redact(&[[68.0, 182.0, 126.0, 182.0, 68.0, 166.0, 126.0, 166.0]]);
+//! mark.set_redaction_codes(&[FOIA_CODES[7], PRIVACY_ACT_CODES[4]]);
+//! let mut editor = document.editor();
+//! annotate::add(&mut editor, 0, &mark)?;
+//!
+//! let marks = redact::marks(&editor, 0).ok_or("a page")?;
+//! assert_eq!(marks[0].redaction_codes(), ["(b)(6)", "(k)(2)"]);
+//! let done = redact::apply_marks(&mut editor, 0, &RedactionOptions::default()).ok_or("a page")?;
+//! assert_eq!(done.applied, 1);
+//! assert!(redact::marks(&editor, 0).ok_or("a page")?.is_empty());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # A page, made a picture
+//!
+//! Nothing is left of what it was made of, for a page that nobody can answer
+//! for otherwise:
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.text(b"F1", 12.0, 20.0, 170.0, "Paid by Anna Mills");
+//! #     page.text(b"F1", 12.0, 20.0, 150.0, "on 9 March 2026.");
+//! # });
+//! # let entry = tinker_pdf::OutlineEntry {
+//! #     title: "Anna Mills".to_owned(),
+//! #     target: Some(tinker_pdf::Target::Page { index: 0, view: tinker_pdf::DestKind::Fit }),
+//! #     ..Default::default()
+//! # };
+//! # builder.set_outline(vec![entry]);
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::redact::{flatten_to_image, FlattenError, FlattenedPage};
+//! use tinker_pdf::{Document, WriteOptions};
+//!
+//! let mut editor = document.editor();
+//! let made: Vec<FlattenedPage> = flatten_to_image(&document, &mut editor, &[0], 72.0)?;
+//! assert_eq!((made[0].page, made[0].width, made[0].height), (0, 300, 200));
+//! let flat = Document::open(editor.save(&WriteOptions::default()))?;
+//! assert!(flat.page(0).ok_or("a page")?.text().plain_text().is_empty());
+//!
+//! let refused = flatten_to_image(&document, &mut document.editor(), &[3], 72.0).err();
+//! assert_eq!(refused, Some(FlattenError::NoSuchPage { page: 3, pages: 1 }));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 mod annotated;
 mod cells;
