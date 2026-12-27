@@ -235,15 +235,21 @@ impl DocumentEditor {
         self.list_together(page, annotations).is_some()
     }
 
+    /// Has page `page` list `annotations` after those that it lists, but before its trap
+    /// network, which "shall always be the last element" (12.5.6.21).
     fn list_together(&mut self, page: u32, annotations: &[ObjRef]) -> Option<()> {
         let (reference, mut dict) = self.page_dict(page)?;
         // Written back directly, which is always legal.
         let mut list = self.annotations_of(&dict);
-        list.extend(
-            annotations
-                .iter()
-                .map(|annotation| Object::Ref(*annotation)),
-        );
+        let is_trap_network = |entry: &Object| {
+            let annotation = self.resolve(entry);
+            let subtype = annotation.as_dict().and_then(|dict| subtype_of(self, dict));
+            subtype.as_deref() == Some(b"TrapNet")
+        };
+        let traps = usize::from(list.last().is_some_and(is_trap_network));
+        let end = list.len() - traps;
+        let added = annotations.iter().map(|added| Object::Ref(*added));
+        list.splice(end..end, added);
         dict.insert(self.intern(b"Annots"), Object::Array(list));
         self.put(reference, Object::Dict(dict));
         for annotation in annotations {

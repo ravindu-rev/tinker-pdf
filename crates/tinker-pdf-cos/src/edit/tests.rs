@@ -1425,6 +1425,37 @@ fn annotations_added_together_stand_in_their_order() {
     assert_eq!(drawn.len(), 4, "each by its own form");
 }
 
+/// A page's trap network is the last of its annotations (12.5.6.21), whatever is added
+/// to it afterwards, by itself or together; another annotation that is the last is
+/// followed by what is added.
+#[test]
+fn a_trap_network_stays_the_last_annotation() {
+    let doc = document(1);
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    let annotation = |subtype: &str| {
+        let text = format!("<< /Type /Annot /Subtype /{subtype} /Rect [10 10 20 20] >>");
+        dictionary(&doc, &text)
+    };
+    let first = editor
+        .add_annotation(0, annotation("Square"))
+        .expect("added");
+    let traps = editor
+        .add_annotation(0, annotation("TrapNet"))
+        .expect("added");
+    let second = editor
+        .add_annotation(0, annotation("Circle"))
+        .expect("added");
+    let marks = vec![annotation("PrinterMark"), annotation("PrinterMark")];
+    let marks = editor.add_annotations(0, marks).expect("added");
+
+    let page = editor.page_ref(0).expect("a page");
+    let page = editor.get(page).expect("it is read");
+    let list = editor.resolve_key(page.as_dict().expect("a page"), doc.intern(b"Annots"));
+    let list = list.as_array().expect("a list").iter();
+    let list: Vec<ObjRef> = list.filter_map(Object::as_objref).collect();
+    assert_eq!(list, [first, second, marks[0], marks[1], traps]);
+}
+
 /// An appearance supplied by the caller is theirs, not ours to replace.
 #[test]
 fn a_supplied_appearance_is_left_alone() {

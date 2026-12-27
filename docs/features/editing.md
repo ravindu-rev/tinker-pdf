@@ -3279,8 +3279,9 @@ that place, and the parent tree has the elements by that form's `/StructParents`
 
 **Making an annotation.** `annotate::add(&mut editor, page, &annotation)` writes an
 `Annotation`, the type `Page::annotations()` answers with
-([document-model](document-model.md)), at the end of a page's `/Annots`, with the
-appearance above, and returns its reference. A constructor makes one with what its
+([document-model](document-model.md)), at the end of a page's `/Annots`, but before a
+trap network, which stays the last (12.5.6.21), with the appearance above, and returns
+its reference. A constructor makes one with what its
 subtype's own table requires: `Annotation::text`, `free_text`, `callout`,
 `typewriter`, `line`, `square`, `circle`, `polygon`, `polyline`, `highlight`,
 `underline`, `squiggly`, `strike_out`, `caret`, `stamp`, `ink`, `file_attachment`,
