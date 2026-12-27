@@ -1522,6 +1522,20 @@ typedef enum TpdfTypeNumber {
   TPDF_TYPE_PROFILE_REFERENCE = 1499,
   TPDF_TYPE_SOLIDITY = 1500,
   TPDF_TYPE_SPECTRAL_DATA = 1501,
+  TPDF_TYPE_ACTION_FEATURE = 1502,
+  TPDF_TYPE_ACTION_TRIGGER = 1503,
+  TPDF_TYPE_EMBEDDED_FILE_FEATURE = 1504,
+  TPDF_TYPE_FEATURE_CATEGORY = 1505,
+  TPDF_TYPE_FEATURE_REPORT = 1506,
+  TPDF_TYPE_FILE_PLACE = 1507,
+  TPDF_TYPE_FORM_FEATURES = 1508,
+  TPDF_TYPE_INFO_ENTRY = 1509,
+  TPDF_TYPE_METADATA_FEATURES = 1510,
+  TPDF_TYPE_OUTLINE_FEATURE = 1511,
+  TPDF_TYPE_OUTPUT_INTENT_FEATURE = 1512,
+  TPDF_TYPE_PAGE_FEATURE = 1513,
+  TPDF_TYPE_SECURITY_FEATURES = 1514,
+  TPDF_TYPE_XMP_FEATURES = 1515,
 } TpdfTypeNumber;
 
 /* The types that cross inside others alone. */
@@ -2024,6 +2038,18 @@ typedef TpdfValue TpdfDotGain;
 typedef TpdfValue TpdfNewSpectralData;
 typedef TpdfValue TpdfSolidity;
 typedef TpdfValue TpdfSpectralData;
+typedef TpdfValue TpdfActionFeature;
+typedef TpdfValue TpdfActionTrigger;
+typedef TpdfValue TpdfEmbeddedFileFeature;
+typedef TpdfValue TpdfFilePlace;
+typedef TpdfValue TpdfFormFeatures;
+typedef TpdfValue TpdfInfoEntry;
+typedef TpdfValue TpdfMetadataFeatures;
+typedef TpdfValue TpdfOutlineFeature;
+typedef TpdfValue TpdfOutputIntentFeature;
+typedef TpdfValue TpdfPageFeature;
+typedef TpdfValue TpdfSecurityFeatures;
+typedef TpdfValue TpdfXmpFeatures;
 
 /* ---- BuildInfo.
  * What this build is and what it can do. */
@@ -51405,6 +51431,432 @@ static inline TpdfSpectralData *tpdf_spectral_data_new(const char *colorant, Tpd
 }
 static inline void tpdf_spectral_data_set_colorant(TpdfSpectralData *of, const char *colorant) { tpdf_value_set(of, 0, tpdf_value_new_text(colorant, strlen(colorant))); }
 static inline void tpdf_spectral_data_set_stream(TpdfSpectralData *of, TpdfObjRef *stream) { tpdf_value_set(of, 1, stream); }
+
+/* ---- feature_report::ActionFeature.
+ * An action that a document has, with all that follows it (12.6.2). */
+
+/* What sets it off. */
+static inline const TpdfActionTrigger *tpdf_action_feature_trigger(const TpdfActionFeature *of) { return tpdf_value_at(of, 0); }
+
+/* What has it: the catalog, a page, an annotation, a field or an entry of the outline. `None` for one that is no object of its own, an annotation written into `/Annots`. */
+static inline const TpdfObjRef *tpdf_action_feature_reference(const TpdfActionFeature *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The page that it is on, from zero, of a page or of an annotation. An annotation that several pages list is on the first. */
+static inline int tpdf_action_feature_page(const TpdfActionFeature *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 2); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* The actions, in the order in which they are performed (`Document::action_chain`). */
+static inline const TpdfValue *tpdf_action_feature_actions(const TpdfActionFeature *of) { return tpdf_value_at(of, 3); }
+
+/* ---- feature_report::ActionTrigger.
+ * What sets an action off (12.6.3). */
+
+typedef enum TpdfActionTriggerKind {
+  /* The document is opened: the catalog's `/OpenAction`. */
+  TPDF_ACTION_TRIGGER_DOCUMENT_OPENED = 0,
+  /* The document is opened, and its scripts are run in the order of their names: the one it has under this one in `/Names /JavaScript` (7.7.4). */
+  TPDF_ACTION_TRIGGER_DOCUMENT_SCRIPT = 1,
+  /* The document is about to be closed: `/WC` of the catalog's `/AA` (Table 197). */
+  TPDF_ACTION_TRIGGER_DOCUMENT_CLOSES = 2,
+  /* It is about to be saved: `/WS`. */
+  TPDF_ACTION_TRIGGER_DOCUMENT_SAVES = 3,
+  /* It has been saved: `/DS`. */
+  TPDF_ACTION_TRIGGER_DOCUMENT_SAVED = 4,
+  /* It is about to be printed: `/WP`. */
+  TPDF_ACTION_TRIGGER_DOCUMENT_PRINTS = 5,
+  /* It has been printed: `/DP`. */
+  TPDF_ACTION_TRIGGER_DOCUMENT_PRINTED = 6,
+  /* An entry of the outline is activated: its `/A`. */
+  TPDF_ACTION_TRIGGER_OUTLINE_ENTRY = 7,
+  /* A page is opened: `/O` of its `/AA` (Table 195). */
+  TPDF_ACTION_TRIGGER_PAGE_OPENED = 8,
+  /* It is closed: `/C`. */
+  TPDF_ACTION_TRIGGER_PAGE_CLOSED = 9,
+  /* Something happens at an annotation: its `/A` or its `/AA` (Table 194). */
+  TPDF_ACTION_TRIGGER_ANNOTATION = 10,
+  /* Something is done to a field: its `/AA` (Table 196). */
+  TPDF_ACTION_TRIGGER_FIELD = 11,
+} TpdfActionTriggerKind;
+
+static inline TpdfActionTriggerKind tpdf_action_trigger_kind(const TpdfActionTrigger *of) { return (TpdfActionTriggerKind)tpdf_value_arm(of); }
+
+static inline TpdfActionTrigger *tpdf_action_trigger_new_document_opened(void) {
+  TpdfActionTrigger *of = tpdf_value_new_record(1503, 0);
+  return of;
+}
+
+/* The document is opened, and its scripts are run in the order of their names: the one it has under this one in `/Names /JavaScript` (7.7.4). */
+static inline const char *tpdf_action_trigger_document_script_value(const TpdfActionTrigger *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ACTION_TRIGGER_DOCUMENT_SCRIPT ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfActionTrigger *tpdf_action_trigger_new_document_script(const char *value) {
+  TpdfActionTrigger *of = tpdf_value_new_record(1503, 1);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+static inline TpdfActionTrigger *tpdf_action_trigger_new_document_closes(void) {
+  TpdfActionTrigger *of = tpdf_value_new_record(1503, 2);
+  return of;
+}
+
+static inline TpdfActionTrigger *tpdf_action_trigger_new_document_saves(void) {
+  TpdfActionTrigger *of = tpdf_value_new_record(1503, 3);
+  return of;
+}
+
+static inline TpdfActionTrigger *tpdf_action_trigger_new_document_saved(void) {
+  TpdfActionTrigger *of = tpdf_value_new_record(1503, 4);
+  return of;
+}
+
+static inline TpdfActionTrigger *tpdf_action_trigger_new_document_prints(void) {
+  TpdfActionTrigger *of = tpdf_value_new_record(1503, 5);
+  return of;
+}
+
+static inline TpdfActionTrigger *tpdf_action_trigger_new_document_printed(void) {
+  TpdfActionTrigger *of = tpdf_value_new_record(1503, 6);
+  return of;
+}
+
+static inline TpdfActionTrigger *tpdf_action_trigger_new_outline_entry(void) {
+  TpdfActionTrigger *of = tpdf_value_new_record(1503, 7);
+  return of;
+}
+
+static inline TpdfActionTrigger *tpdf_action_trigger_new_page_opened(void) {
+  TpdfActionTrigger *of = tpdf_value_new_record(1503, 8);
+  return of;
+}
+
+static inline TpdfActionTrigger *tpdf_action_trigger_new_page_closed(void) {
+  TpdfActionTrigger *of = tpdf_value_new_record(1503, 9);
+  return of;
+}
+
+/* Something happens at an annotation: its `/A` or its `/AA` (Table 194). */
+static inline int tpdf_action_trigger_annotation_value(const TpdfActionTrigger *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_ACTION_TRIGGER_ANNOTATION ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfActionTrigger *tpdf_action_trigger_new_annotation(int value) {
+  TpdfActionTrigger *of = tpdf_value_new_record(1503, 10);
+  tpdf_value_push(of, tpdf_value_new_arm(1060, (uint16_t)value));
+  return of;
+}
+
+/* Something is done to a field: its `/AA` (Table 196). */
+static inline int tpdf_action_trigger_field_value(const TpdfActionTrigger *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_ACTION_TRIGGER_FIELD ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfActionTrigger *tpdf_action_trigger_new_field(int value) {
+  TpdfActionTrigger *of = tpdf_value_new_record(1503, 11);
+  tpdf_value_push(of, tpdf_value_new_arm(871, (uint16_t)value));
+  return of;
+}
+
+/* ---- feature_report::EmbeddedFileFeature.
+ * A file that a document carries, or says that it does (7.11.4). */
+
+/* Everywhere that the document has it, which is by one file specification. */
+static inline const TpdfValue *tpdf_embedded_file_feature_places(const TpdfEmbeddedFileFeature *of) { return tpdf_value_at(of, 0); }
+
+/* What that says of it, and the stream that it is. `Document::embedded_file_data` has its bytes. */
+static inline const TpdfAssociatedFile *tpdf_embedded_file_feature_file(const TpdfEmbeddedFileFeature *of) { return tpdf_value_at(of, 1); }
+
+/* When it was made: `/CreationDate` of the stream's `/Params`. */
+static inline const TpdfDateValue *tpdf_embedded_file_feature_created(const TpdfEmbeddedFileFeature *of) { const TpdfValue *found = tpdf_value_at(of, 2); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* When it was last changed: `/ModDate`. */
+static inline const TpdfDateValue *tpdf_embedded_file_feature_modified(const TpdfEmbeddedFileFeature *of) { const TpdfValue *found = tpdf_value_at(of, 3); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The MD5 the stream states of it: `/CheckSum`. */
+static inline const uint8_t *tpdf_embedded_file_feature_checksum(const TpdfEmbeddedFileFeature *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 4), len); }
+
+/* ---- feature_report::FeatureCategory.
+ * A category of a `FeatureReport`, which each has a field for. */
+
+typedef enum TpdfFeatureCategoryKind {
+  /* `FeatureReport::actions`. */
+  TPDF_FEATURE_CATEGORY_ACTIONS = 0,
+  /* `FeatureReport::security`. */
+  TPDF_FEATURE_CATEGORY_SECURITY = 1,
+  /* `FeatureReport::embedded_files`. */
+  TPDF_FEATURE_CATEGORY_EMBEDDED_FILES = 2,
+  /* `FeatureReport::form`. */
+  TPDF_FEATURE_CATEGORY_FORM = 3,
+  /* `FeatureReport::metadata`. */
+  TPDF_FEATURE_CATEGORY_METADATA = 4,
+  /* `FeatureReport::outline`. */
+  TPDF_FEATURE_CATEGORY_OUTLINE = 5,
+  /* `FeatureReport::output_intents`. */
+  TPDF_FEATURE_CATEGORY_OUTPUT_INTENTS = 6,
+  /* `FeatureReport::pages`. */
+  TPDF_FEATURE_CATEGORY_PAGES = 7,
+  /* `FeatureReport::signatures`. */
+  TPDF_FEATURE_CATEGORY_SIGNATURES = 8,
+} TpdfFeatureCategoryKind;
+
+/* ---- feature_report::FeatureReport.
+ * What a document has (`Document::feature_report`). */
+
+/* The version of PDF that it is of, as `Document::pdf_version` has it. */
+static inline const char *tpdf_feature_report_version(const TpdfFeatureReport *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* What it sets off, and when (12.6): what is of the document first, then what its outline does, then page by page what the page and its annotations do, and then its fields. */
+static inline const TpdfValue *tpdf_feature_report_actions(const TpdfFeatureReport *of) { return tpdf_value_at(of, 1); }
+
+/* How it is locked (7.6). */
+static inline const TpdfSecurityFeatures *tpdf_feature_report_security(const TpdfFeatureReport *of) { return tpdf_value_at(of, 2); }
+
+/* The files that it carries (7.11.4), in the order of the first place that has each. */
+static inline const TpdfValue *tpdf_feature_report_embedded_files(const TpdfFeatureReport *of) { return tpdf_value_at(of, 3); }
+
+/* Its interactive form (12.7), or `None` where it has none. */
+static inline const TpdfFormFeatures *tpdf_feature_report_form(const TpdfFeatureReport *of) { const TpdfValue *found = tpdf_value_at(of, 4); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* What it says of itself (14.3). */
+static inline const TpdfMetadataFeatures *tpdf_feature_report_metadata(const TpdfFeatureReport *of) { return tpdf_value_at(of, 5); }
+
+/* The entries of its outline (12.3.3), each before those under it. */
+static inline const TpdfValue *tpdf_feature_report_outline(const TpdfFeatureReport *of) { return tpdf_value_at(of, 6); }
+
+/* Its output intents (14.11.5), the document's before those of its pages. */
+static inline const TpdfValue *tpdf_feature_report_output_intents(const TpdfFeatureReport *of) { return tpdf_value_at(of, 7); }
+
+/* Its pages (7.7.3). */
+static inline const TpdfValue *tpdf_feature_report_pages(const TpdfFeatureReport *of) { return tpdf_value_at(of, 8); }
+
+/* Its signatures (12.8), as `Document::signatures` has them. */
+static inline const TpdfValue *tpdf_feature_report_signatures(const TpdfFeatureReport *of) { return tpdf_value_at(of, 9); }
+
+/* The categories that have not all there is, in a document that is locked or has more than is read of one. Where such a category has nothing of what is looked for, the document may still have it. */
+static inline const TpdfValue *tpdf_feature_report_incomplete(const TpdfFeatureReport *of) { return tpdf_value_at(of, 10); }
+
+/* ---- feature_report::FilePlace.
+ * Where a document has a file. */
+
+typedef enum TpdfFilePlaceKind {
+  /* It is attached to the document, under this name of `/Names /EmbeddedFiles`. */
+  TPDF_FILE_PLACE_ATTACHED = 0,
+  /* It is associated with the document: the catalog's `/AF`. */
+  TPDF_FILE_PLACE_DOCUMENT = 1,
+  /* It is associated with the structure of the document: the structure tree root's `/AF`. */
+  TPDF_FILE_PLACE_STRUCTURE = 2,
+  /* It is associated with an element of the structure, which is no object of its own where this is `None`. */
+  TPDF_FILE_PLACE_STRUCTURE_ELEMENT = 3,
+  /* It is associated with a page. */
+  TPDF_FILE_PLACE_PAGE = 4,
+  /* It is associated with an annotation. */
+  TPDF_FILE_PLACE_ANNOTATION = 5,
+  /* It is what a file attachment annotation has (12.5.6.15). */
+  TPDF_FILE_PLACE_FILE_ATTACHMENT = 6,
+} TpdfFilePlaceKind;
+
+static inline TpdfFilePlaceKind tpdf_file_place_kind(const TpdfFilePlace *of) { return (TpdfFilePlaceKind)tpdf_value_arm(of); }
+
+/* It is attached to the document, under this name of `/Names /EmbeddedFiles`. */
+static inline const char *tpdf_file_place_attached_value(const TpdfFilePlace *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_FILE_PLACE_ATTACHED ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfFilePlace *tpdf_file_place_new_attached(const char *value) {
+  TpdfFilePlace *of = tpdf_value_new_record(1507, 0);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+static inline TpdfFilePlace *tpdf_file_place_new_document(void) {
+  TpdfFilePlace *of = tpdf_value_new_record(1507, 1);
+  return of;
+}
+
+static inline TpdfFilePlace *tpdf_file_place_new_structure(void) {
+  TpdfFilePlace *of = tpdf_value_new_record(1507, 2);
+  return of;
+}
+
+/* It is associated with an element of the structure, which is no object of its own where this is `None`. */
+static inline const TpdfObjRef *tpdf_file_place_structure_element_value(const TpdfFilePlace *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_FILE_PLACE_STRUCTURE_ELEMENT ? tpdf_value_at(of, 0) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfFilePlace *tpdf_file_place_new_structure_element(TpdfObjRef *value) {
+  TpdfFilePlace *of = tpdf_value_new_record(1507, 3);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* Which, from zero. */
+static inline uint32_t tpdf_file_place_page_index(const TpdfFilePlace *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_FILE_PLACE_PAGE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfFilePlace *tpdf_file_place_new_page(uint32_t index) {
+  TpdfFilePlace *of = tpdf_value_new_record(1507, 4);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  return of;
+}
+
+/* The page, from zero. */
+static inline uint32_t tpdf_file_place_annotation_page(const TpdfFilePlace *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_FILE_PLACE_ANNOTATION ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The annotation, or `None` for one written into `/Annots` itself. */
+static inline const TpdfObjRef *tpdf_file_place_annotation_reference(const TpdfFilePlace *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_FILE_PLACE_ANNOTATION ? tpdf_value_at(of, 1) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfFilePlace *tpdf_file_place_new_annotation(uint32_t page, TpdfObjRef *reference) {
+  TpdfFilePlace *of = tpdf_value_new_record(1507, 5);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, reference);
+  return of;
+}
+
+/* The page, from zero. */
+static inline uint32_t tpdf_file_place_file_attachment_page(const TpdfFilePlace *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_FILE_PLACE_FILE_ATTACHMENT ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The annotation, or `None` for one written into `/Annots` itself. */
+static inline const TpdfObjRef *tpdf_file_place_file_attachment_reference(const TpdfFilePlace *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_FILE_PLACE_FILE_ATTACHMENT ? tpdf_value_at(of, 1) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfFilePlace *tpdf_file_place_new_file_attachment(uint32_t page, TpdfObjRef *reference) {
+  TpdfFilePlace *of = tpdf_value_new_record(1507, 6);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, reference);
+  return of;
+}
+
+/* ---- feature_report::FormFeatures.
+ * The interactive form of a document (12.7.2). */
+
+/* Its fields, as `Document::form_fields` has them. */
+static inline const TpdfValue *tpdf_form_features_fields(const TpdfFormFeatures *of) { return tpdf_value_at(of, 0); }
+
+/* The fields that are calculated, in the order in which they are: `/CO`. */
+static inline const TpdfValue *tpdf_form_features_calculation_order(const TpdfFormFeatures *of) { return tpdf_value_at(of, 1); }
+
+/* Whether it asks that every appearance be made again: `/NeedAppearances`. */
+static inline int tpdf_form_features_needs_appearances(const TpdfFormFeatures *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 2)); }
+
+/* Whether it has a form in XML beside its fields, or in their place: `/XFA`. */
+static inline int tpdf_form_features_has_xfa(const TpdfFormFeatures *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 3)); }
+
+/* Whether it says that the document has a signature field: bit 1 of `/SigFlags`. */
+static inline int tpdf_form_features_states_signatures(const TpdfFormFeatures *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 4)); }
+
+/* Whether it says that a save has to append to the file, for the sake of its signatures: bit 2. */
+static inline int tpdf_form_features_is_append_only(const TpdfFormFeatures *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 5)); }
+
+/* ---- feature_report::InfoEntry.
+ * An entry of the information dictionary that the standard does not name (14.3.3). */
+
+/* Its key. */
+static inline const char *tpdf_info_entry_key(const TpdfInfoEntry *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* Its value, which has to be a text: one that is none is not told. */
+static inline const char *tpdf_info_entry_value(const TpdfInfoEntry *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* ---- feature_report::MetadataFeatures.
+ * What a document says of itself. */
+
+/* Its information dictionary (14.3.3), as `Document::metadata` has it. */
+static inline const TpdfMetadata *tpdf_metadata_features_info(const TpdfMetadataFeatures *of) { return tpdf_value_at(of, 0); }
+
+/* What a producer put into that beside the entries that Table 317 has. */
+static inline const TpdfValue *tpdf_metadata_features_other_info(const TpdfMetadataFeatures *of) { return tpdf_value_at(of, 1); }
+
+/* Its XMP packet (14.3.2), or `None` where it has none. */
+static inline const TpdfXmpFeatures *tpdf_metadata_features_xmp(const TpdfMetadataFeatures *of) { const TpdfValue *found = tpdf_value_at(of, 2); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The language of its content, as `Document::language` has it. */
+static inline const char *tpdf_metadata_features_language(const TpdfMetadataFeatures *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 3), len); }
+
+/* What it says of its tags, as `Document::mark_info` has it. */
+static inline const TpdfMarkInfo *tpdf_metadata_features_mark_info(const TpdfMetadataFeatures *of) { return tpdf_value_at(of, 4); }
+
+/* ---- feature_report::OutlineFeature.
+ * An entry of the outline (12.3.3 Table 153). */
+
+/* How many entries it is under. */
+static inline uint32_t tpdf_outline_feature_depth(const TpdfOutlineFeature *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Its own object, by which `FeatureReport::actions` has the action that it is. */
+static inline const TpdfObjRef *tpdf_outline_feature_reference(const TpdfOutlineFeature *of) { return tpdf_value_at(of, 1); }
+
+/* Its text. */
+static inline const char *tpdf_outline_feature_title(const TpdfOutlineFeature *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* Where it goes, by its `/Dest` or its action. `None` where that is nowhere. */
+static inline const TpdfDestinationValue *tpdf_outline_feature_destination(const TpdfOutlineFeature *of) { const TpdfValue *found = tpdf_value_at(of, 3); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* How its text is shown. */
+static inline const TpdfOutlineStyle *tpdf_outline_feature_style(const TpdfOutlineFeature *of) { return tpdf_value_at(of, 4); }
+
+/* Whether those under it are shown. */
+static inline int tpdf_outline_feature_open(const TpdfOutlineFeature *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 5)); }
+
+/* ---- feature_report::OutputIntentFeature.
+ * An output intent of a document or of a page (14.11.5). */
+
+/* The page that has it, from zero, or `None` for the document. */
+static inline int tpdf_output_intent_feature_page(const TpdfOutputIntentFeature *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* What it says. */
+static inline const TpdfOutputIntent *tpdf_output_intent_feature_intent(const TpdfOutputIntentFeature *of) { return tpdf_value_at(of, 1); }
+
+/* ---- feature_report::PageFeature.
+ * A page (7.7.3.3 Table 30). */
+
+/* Its place among the pages, from zero. */
+static inline uint32_t tpdf_page_feature_index(const TpdfPageFeature *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Its own object. */
+static inline const TpdfObjRef *tpdf_page_feature_reference(const TpdfPageFeature *of) { return tpdf_value_at(of, 1); }
+
+/* Its label (12.4.2), or `None` in a document that labels no page. */
+static inline const char *tpdf_page_feature_label(const TpdfPageFeature *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* `/MediaBox`. */
+static inline const TpdfValue *tpdf_page_feature_media_box(const TpdfPageFeature *of) { return tpdf_value_at(of, 3); }
+
+/* `/CropBox`, as much of it as is in the media box, which it is where there is none. */
+static inline const TpdfValue *tpdf_page_feature_crop_box(const TpdfPageFeature *of) { return tpdf_value_at(of, 4); }
+
+/* `/BleedBox` (14.11.2), as much of it as is in the media box. `None`, as for the two after it, where the page states none, and it is the crop box. */
+static inline const TpdfValue *tpdf_page_feature_bleed_box(const TpdfPageFeature *of) { const TpdfValue *found = tpdf_value_at(of, 5); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/TrimBox`. */
+static inline const TpdfValue *tpdf_page_feature_trim_box(const TpdfPageFeature *of) { const TpdfValue *found = tpdf_value_at(of, 6); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/ArtBox`. */
+static inline const TpdfValue *tpdf_page_feature_art_box(const TpdfPageFeature *of) { const TpdfValue *found = tpdf_value_at(of, 7); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* How far it is turned clockwise to be shown: 0, 90, 180 or 270. */
+static inline uint16_t tpdf_page_feature_rotation(const TpdfPageFeature *of) { return (uint16_t)tpdf_value_uint(tpdf_value_at(of, 8)); }
+
+/* How many points one unit of its default user space is. */
+static inline double tpdf_page_feature_user_unit(const TpdfPageFeature *of) { return (double)tpdf_value_real(tpdf_value_at(of, 9)); }
+
+/* How it comes to the screen in a presentation (12.4.4). */
+static inline const TpdfPageTransition *tpdf_page_feature_transition(const TpdfPageFeature *of) { const TpdfValue *found = tpdf_value_at(of, 10); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* How many seconds it stays there. */
+static inline int tpdf_page_feature_display_duration(const TpdfPageFeature *of, double *out) { const TpdfValue *found = tpdf_value_at(of, 11); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+/* The picture that stands for it, its `/Thumb` (12.3.4). */
+static inline const TpdfObjRef *tpdf_page_feature_thumbnail(const TpdfPageFeature *of) { const TpdfValue *found = tpdf_value_at(of, 12); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* ---- feature_report::SecurityFeatures.
+ * How a document is locked (7.6). */
+
+/* How it is encrypted, or `None` where it is not. */
+static inline const TpdfEncryptionReport *tpdf_security_features_encryption(const TpdfSecurityFeatures *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* What whoever has it open may do with it, which is everything where nothing is encrypted. */
+static inline const TpdfPermissions *tpdf_security_features_permissions(const TpdfSecurityFeatures *of) { return tpdf_value_at(of, 1); }
+
+/* The encrypted document that this one is the wrapper of (`crate::wrapper`). */
+static inline const TpdfEncryptedPayload *tpdf_security_features_payload(const TpdfSecurityFeatures *of) { const TpdfValue *found = tpdf_value_at(of, 2); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* ---- feature_report::XmpFeatures.
+ * What the XMP packet of a document says (`Document::xmp`). */
+
+/* What it says that it is about, which is mostly nothing. */
+static inline const char *tpdf_xmp_features_about(const TpdfXmpFeatures *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* Its properties, in their order. */
+static inline const TpdfValue *tpdf_xmp_features_properties(const TpdfXmpFeatures *of) { return tpdf_value_at(of, 1); }
+
+/* What is not as XMP has it. */
+static inline const TpdfValue *tpdf_xmp_features_defects(const TpdfXmpFeatures *of) { return tpdf_value_at(of, 2); }
 
 #ifdef __cplusplus
 }  /* extern "C" */

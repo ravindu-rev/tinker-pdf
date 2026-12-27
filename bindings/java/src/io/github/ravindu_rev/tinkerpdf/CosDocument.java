@@ -207,6 +207,20 @@ public final class CosDocument extends Live {
     }
 
     /**
+     * The byte ranges that a linearized file's hint tables say page <code>index</code> is made of
+     * (F.4): the run of its own objects, and after it each group of shared objects that it
+     * names, once, in the table's order, whether that lies among the first page's or in a
+     * section of its own.
+     */
+    public java.util.List<Tuple2<Long, Long>> prefetchRanges(long index) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeModel.tpdf_cos_document_prefetch_ranges, call.lend(this), (int) Crossing.unsigned("index", index, 0xFFFFFFFFL), out);
+            return call.take(out, r -> r.list(x0 -> r.parts(2, x1 -> new Tuple2<>(r.unsigned(), r.unsigned()))));
+        }
+    }
+
+    /**
      * Reopens <code>base</code> with <code>update</code>, an incremental section written after its
      * bytes, appended to them — reading only the update, and keeping the
      * base's state for everything the update leaves alone

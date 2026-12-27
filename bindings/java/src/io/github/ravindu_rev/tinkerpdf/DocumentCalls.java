@@ -80,10 +80,35 @@ abstract class DocumentCalls extends Held {
         }
     }
 
+    /**
+     * The byte ranges that a linearized file's hint tables say the page at <code>index</code> is made
+     * of (Annex F): its own objects, and after them each group of shared ones that it names.
+     */
+    public java.util.List<Tuple2<Long, Long>> prefetchRanges(long index) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeDocuments.tpdf_document_prefetch_ranges, call.lend(this), (int) Crossing.unsigned("index", index, 0xFFFFFFFFL), out);
+            return call.take(out, r -> r.list(x0 -> r.parts(2, x1 -> new Tuple2<>(r.unsigned(), r.unsigned()))));
+        }
+    }
+
     /** Whether the document can be read, or what it wants first. */
     public void readable() {
         try (Crossing call = new Crossing()) {
             Native.check(NativeDocuments.tpdf_document_readable, call.lend(this));
+        }
+    }
+
+    /**
+     * What the document has: what it sets off and when, how it is locked, which files it
+     * carries, its form, what it says of itself, its outline, its output intents, its pages
+     * and its signatures.
+     */
+    public FeatureReport featureReport() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeFeatureReport.tpdf_document_feature_report, call.lend(this), out);
+            return call.take(out, FeatureReport::read);
         }
     }
 

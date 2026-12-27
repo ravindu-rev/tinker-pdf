@@ -968,6 +968,24 @@ impl PdfDocument {
         crossing::give(tinker_pdf::Document::permissions(own), "#39;", &cx)
     }
 
+    /// The byte ranges that a linearized file's hint tables say the page at `index` is made
+    /// of (Annex F): its own objects, and after them each group of shared ones that it names.
+    #[wasm_bindgen(js_name = prefetchRanges, unchecked_return_type = "[bigint, bigint][]")]
+    pub fn prefetch_ranges(
+        &self,
+        #[wasm_bindgen(js_name = index, unchecked_param_type = "number")] index: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "document")?;
+        let index = crossing::node(index, "u32", "index")?;
+        let index: u32 = crossing::made(&index, "index", &cx)?;
+        crossing::give(
+            tinker_pdf::Document::prefetch_ranges(own, index),
+            "[(u64u64)",
+            &cx,
+        )
+    }
+
     /// Whether the document can be read, or what it wants first.
     #[wasm_bindgen(js_name = readable, unchecked_return_type = "undefined")]
     pub fn readable(&self) -> Result<JsValue, JsValue> {

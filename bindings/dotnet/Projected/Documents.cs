@@ -1474,6 +1474,17 @@ public sealed partial class Document
         return Crossing.Take(answer, Codec.ReadPermissions);
     }
 
+    /// <summary>
+    /// The byte ranges that a linearized file's hint tables say the page at <c>index</c> is made
+    /// of (Annex F): its own objects, and after them each group of shared ones that it names.
+    /// </summary>
+    public IReadOnlyList<(ulong, ulong)> PrefetchRanges(uint index)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_document_prefetch_ranges(call.Lend(Handle), index, out var answer));
+        return Crossing.Take(answer, r => r.List(r => r.Parts(2, r => (r.Uint(), r.Uint()))));
+    }
+
     /// <summary>Whether the document can be read, or what it wants first.</summary>
     public void Readable()
     {
@@ -2474,6 +2485,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_document_permissions(IntPtr document, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_document_prefetch_ranges(IntPtr document, uint index, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_document_readable(IntPtr document);

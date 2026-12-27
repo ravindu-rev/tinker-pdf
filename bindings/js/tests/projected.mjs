@@ -6,6 +6,7 @@ export const SCRIPTS = {
   "first-values": first_values_script,
   "warning-kinds": warning_kinds_script,
   "documents": documents_script,
+  "feature-report": feature_report_script,
   "xmp": xmp_script,
   "object-model": object_model_script,
   "object-edits": object_edits_script,
@@ -170,6 +171,7 @@ function documents_script(pdf, shown) {
   shown.line(doc_.page(2) === undefined ? "none" : "object 34");
   shown.line(pdf.showValue(doc_.pages(), "[#34;"));
   shown.line(pdf.showValue(doc_.permissions(), "#39;"));
+  shown.line(pdf.showValue(doc_.prefetchRanges(3), "[(u64u64)"));
   shown.tries(() => doc_.readable(), "n", "#20;");
   for (const page_ of doc_.pages()) {
     page_;
@@ -198,6 +200,7 @@ function documents_script(pdf, shown) {
   shown.line(locked_.page(2) === undefined ? "none" : "object 34");
   shown.line(pdf.showValue(locked_.pages(), "[#34;"));
   shown.line(pdf.showValue(locked_.permissions(), "#39;"));
+  shown.line(pdf.showValue(locked_.prefetchRanges(3), "[(u64u64)"));
   shown.tries(() => locked_.readable(), "n", "#20;");
   shown.line(pdf.showValue(locked_.encryption(), "?#1373;"));
   shown.fails(() => locked_.authenticateWithFileKey(new Uint8Array([116, 111, 111, 32, 115, 104, 111, 114, 116])), "#1375;");
@@ -364,6 +367,13 @@ function documents_script(pdf, shown) {
   }
 }
 
+function feature_report_script(pdf, shown) {
+  const report_ = shown.givenOpen(shown.file("testdata/annotations.pdf")).featureReport();
+  shown.line(pdf.showValue(report_, "#1506;"));
+  shown.line(pdf.showValue(shown.givenOpen(shown.file("testdata/form-fields.pdf")).featureReport().form, "?#1508;"));
+  shown.line(pdf.showValue(shown.givenOpen(shown.file("testdata/outline-3level.pdf")).featureReport().outline, "[#1511;"));
+}
+
 function xmp_script(pdf, shown) {
   const packet_ = pdf.PdfXmpPacket.read(new Uint8Array([60, 114, 100, 102, 58, 82, 68, 70, 32, 120, 109, 108, 110, 115, 58, 114, 100, 102, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 119, 51, 46, 111, 114, 103, 47, 49, 57, 57, 57, 47, 48, 50, 47, 50, 50, 45, 114, 100, 102, 45, 115, 121, 110, 116, 97, 120, 45, 110, 115, 35, 34, 62, 60, 114, 100, 102, 58, 68, 101, 115, 99, 114, 105, 112, 116, 105, 111, 110, 32, 114, 100, 102, 58, 97, 98, 111, 117, 116, 61, 34, 34, 32, 120, 109, 108, 110, 115, 58, 100, 99, 61, 34, 104, 116, 116, 112, 58, 47, 47, 112, 117, 114, 108, 46, 111, 114, 103, 47, 100, 99, 47, 101, 108, 101, 109, 101, 110, 116, 115, 47, 49, 46, 49, 47, 34, 62, 60, 100, 99, 58, 102, 111, 114, 109, 97, 116, 62, 97, 112, 112, 108, 105, 99, 97, 116, 105, 111, 110, 47, 112, 100, 102, 60, 47, 100, 99, 58, 102, 111, 114, 109, 97, 116, 62, 60, 100, 99, 58, 116, 105, 116, 108, 101, 62, 60, 114, 100, 102, 58, 65, 108, 116, 62, 60, 114, 100, 102, 58, 108, 105, 32, 120, 109, 108, 58, 108, 97, 110, 103, 61, 34, 120, 45, 100, 101, 102, 97, 117, 108, 116, 34, 62, 84, 105, 100, 101, 115, 60, 47, 114, 100, 102, 58, 108, 105, 62, 60, 114, 100, 102, 58, 108, 105, 32, 120, 109, 108, 58, 108, 97, 110, 103, 61, 34, 102, 114, 34, 62, 77, 97, 114, 195, 169, 101, 115, 60, 47, 114, 100, 102, 58, 108, 105, 62, 60, 47, 114, 100, 102, 58, 65, 108, 116, 62, 60, 47, 100, 99, 58, 116, 105, 116, 108, 101, 62, 60, 47, 114, 100, 102, 58, 68, 101, 115, 99, 114, 105, 112, 116, 105, 111, 110, 62, 60, 47, 114, 100, 102, 58, 82, 68, 70, 62]));
   const dc_ = "http://purl.org/dc/elements/1.1/";
@@ -426,18 +436,19 @@ function object_model_script(pdf, shown) {
   shown.line(pdf.showValue(cos_.maxObjectNumber(), "u32"));
   shown.line(pdf.showValue(cos_.objectStreamDecodes(), "u64"));
   shown.line(pdf.showValue(cos_.permissions(), "#39;"));
-  shown.line(pdf.showValue(cos_.resolve({ kind: "bool", value: false }), "#75;"));
-  shown.line(pdf.showValue(cos_.resolveKey(pdf.dictFromEntries([[new Uint8Array([14, 0, 255]), { kind: "null" }], [new Uint8Array([17, 0, 255]), { kind: "null" }]]), new Uint8Array([19, 0, 255])), "#75;"));
-  shown.tries(() => cos_.revisionBytes(20), "y", "#85;");
-  shown.tries(() => cos_.revisionChanges(21, 22), "#84;", "#85;");
+  shown.line(pdf.showValue(cos_.prefetchRanges(9), "[(u64u64)"));
+  shown.line(pdf.showValue(cos_.resolve({ kind: "bool", value: true }), "#75;"));
+  shown.line(pdf.showValue(cos_.resolveKey(pdf.dictFromEntries([[new Uint8Array([15, 0, 255]), { kind: "null" }], [new Uint8Array([18, 0, 255]), { kind: "null" }]]), new Uint8Array([20, 0, 255])), "#75;"));
+  shown.tries(() => cos_.revisionBytes(21), "y", "#85;");
+  shown.tries(() => cos_.revisionChanges(22, 23), "#84;", "#85;");
   shown.line(pdf.showValue(cos_.revisionCount(), "u32"));
-  shown.tries(() => cos_.revisionRange(23), "(u64u64)", "#85;");
+  shown.tries(() => cos_.revisionRange(24), "(u64u64)", "#85;");
   shown.line(pdf.showValue(cos_.revisions(), "[#83;"));
-  shown.tries(() => cos_.rollBack(24), "#19;", "#85;");
-  shown.tries(() => cos_.streamDecoded({ num: 26, gen: 27 }), "y", "#60;");
-  shown.tries(() => cos_.streamImageInput({ num: 29, gen: 30 }), "y", "#60;");
-  shown.tries(() => cos_.streamRaw({ num: 32, gen: 33 }), "y", "#60;");
-  shown.tries(() => cos_.streamRawEncrypted({ num: 35, gen: 36 }), "y", "#60;");
+  shown.tries(() => cos_.rollBack(25), "#19;", "#85;");
+  shown.tries(() => cos_.streamDecoded({ num: 27, gen: 28 }), "y", "#60;");
+  shown.tries(() => cos_.streamImageInput({ num: 30, gen: 31 }), "y", "#60;");
+  shown.tries(() => cos_.streamRaw({ num: 33, gen: 34 }), "y", "#60;");
+  shown.tries(() => cos_.streamRawEncrypted({ num: 36, gen: 37 }), "y", "#60;");
   shown.line(pdf.showValue(cos_.trailer(), "#64;"));
   shown.line(pdf.showValue(cos_.warnings(), "[#96;"));
   cos_.xref();
@@ -494,18 +505,19 @@ function object_model_script(pdf, shown) {
   shown.line(pdf.showValue(locked_.maxObjectNumber(), "u32"));
   shown.line(pdf.showValue(locked_.objectStreamDecodes(), "u64"));
   shown.line(pdf.showValue(locked_.permissions(), "#39;"));
-  shown.line(pdf.showValue(locked_.resolve({ kind: "bool", value: false }), "#75;"));
-  shown.line(pdf.showValue(locked_.resolveKey(pdf.dictFromEntries([[new Uint8Array([16, 0, 255]), { kind: "null" }], [new Uint8Array([19, 0, 255]), { kind: "null" }]]), new Uint8Array([21, 0, 255])), "#75;"));
-  shown.tries(() => locked_.revisionBytes(22), "y", "#85;");
-  shown.tries(() => locked_.revisionChanges(23, 24), "#84;", "#85;");
+  shown.line(pdf.showValue(locked_.prefetchRanges(11), "[(u64u64)"));
+  shown.line(pdf.showValue(locked_.resolve({ kind: "bool", value: true }), "#75;"));
+  shown.line(pdf.showValue(locked_.resolveKey(pdf.dictFromEntries([[new Uint8Array([17, 0, 255]), { kind: "null" }], [new Uint8Array([20, 0, 255]), { kind: "null" }]]), new Uint8Array([22, 0, 255])), "#75;"));
+  shown.tries(() => locked_.revisionBytes(23), "y", "#85;");
+  shown.tries(() => locked_.revisionChanges(24, 25), "#84;", "#85;");
   shown.line(pdf.showValue(locked_.revisionCount(), "u32"));
-  shown.tries(() => locked_.revisionRange(25), "(u64u64)", "#85;");
+  shown.tries(() => locked_.revisionRange(26), "(u64u64)", "#85;");
   shown.line(pdf.showValue(locked_.revisions(), "[#83;"));
-  shown.tries(() => locked_.rollBack(26), "#19;", "#85;");
-  shown.tries(() => locked_.streamDecoded({ num: 28, gen: 29 }), "y", "#60;");
-  shown.tries(() => locked_.streamImageInput({ num: 31, gen: 32 }), "y", "#60;");
-  shown.tries(() => locked_.streamRaw({ num: 34, gen: 35 }), "y", "#60;");
-  shown.tries(() => locked_.streamRawEncrypted({ num: 37, gen: 38 }), "y", "#60;");
+  shown.tries(() => locked_.rollBack(27), "#19;", "#85;");
+  shown.tries(() => locked_.streamDecoded({ num: 29, gen: 30 }), "y", "#60;");
+  shown.tries(() => locked_.streamImageInput({ num: 32, gen: 33 }), "y", "#60;");
+  shown.tries(() => locked_.streamRaw({ num: 35, gen: 36 }), "y", "#60;");
+  shown.tries(() => locked_.streamRawEncrypted({ num: 38, gen: 39 }), "y", "#60;");
   shown.line(pdf.showValue(locked_.trailer(), "#64;"));
   shown.line(pdf.showValue(locked_.warnings(), "[#96;"));
   locked_.xref();

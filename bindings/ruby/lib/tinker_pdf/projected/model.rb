@@ -30,6 +30,7 @@ module TinkerPdf
     extern 'int tpdf_cos_document_open(const uint8_t *bytes, size_t bytes_len, void **out)'
     extern 'int tpdf_cos_document_open_appended(const uint8_t *original, size_t original_len, const uint8_t *update, size_t update_len, void **out)'
     extern 'int tpdf_cos_document_permissions(void *cos_document, void **out)'
+    extern 'int tpdf_cos_document_prefetch_ranges(void *cos_document, uint32_t index, void **out)'
     extern 'int tpdf_cos_document_reopen(void *base, const uint8_t *update, size_t update_len, void **out)'
     extern 'int tpdf_cos_document_resolve(void *cos_document, void *object, void **out)'
     extern 'int tpdf_cos_document_resolve_key(void *cos_document, void *dict, const uint8_t *key, size_t key_len, void **out)'
@@ -469,6 +470,16 @@ module TinkerPdf
     def permissions
       Crossing.open do |call|
         call.answer('#39;') { |out| Native.tpdf_cos_document_permissions(call.lend(self, 59, 'cos_document'), out) }
+      end
+    end
+
+    # The byte ranges that a linearized file's hint tables say page `index` is made of
+    # (F.4): the run of its own objects, and after it each group of shared objects that it
+    # names, once, in the table's order, whether that lies among the first page's or in a
+    # section of its own.
+    def prefetch_ranges(index)
+      Crossing.open do |call|
+        call.answer('[(u64u64)') { |out| Native.tpdf_cos_document_prefetch_ranges(call.lend(self, 59, 'cos_document'), call.integer(index, 'u32', 'index'), out) }
       end
     end
 

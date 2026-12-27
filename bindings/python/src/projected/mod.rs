@@ -21,6 +21,7 @@ pub mod epub_faces;
 pub mod epub_markup;
 pub mod epub_package;
 pub mod export;
+pub mod feature_report;
 pub mod finishing;
 pub mod font_seam;
 pub mod forms;
@@ -70,6 +71,7 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     basics::register(module)?;
     warnings::register(module)?;
     documents::register(module)?;
+    feature_report::register(module)?;
     xmp::register(module)?;
     model::register(module)?;
     object_edits::register(module)?;

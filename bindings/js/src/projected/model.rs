@@ -643,6 +643,26 @@ impl PdfCosDocument {
         crossing::give(tinker_pdf::CosDocument::permissions(own), "#39;", &cx)
     }
 
+    /// The byte ranges that a linearized file's hint tables say page `index` is made of
+    /// (F.4): the run of its own objects, and after it each group of shared objects that it
+    /// names, once, in the table's order, whether that lies among the first page's or in a
+    /// section of its own.
+    #[wasm_bindgen(js_name = prefetchRanges, unchecked_return_type = "[bigint, bigint][]")]
+    pub fn prefetch_ranges(
+        &self,
+        #[wasm_bindgen(js_name = index, unchecked_param_type = "number")] index: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "cosDocument")?;
+        let index = crossing::node(index, "u32", "index")?;
+        let index: u32 = crossing::made(&index, "index", &cx)?;
+        crossing::give(
+            tinker_pdf::CosDocument::prefetch_ranges(own, index),
+            "[(u64u64)",
+            &cx,
+        )
+    }
+
     /// Reopens `base` with `update`, an incremental section written after its
     /// bytes, appended to them — reading only the update, and keeping the
     /// base's state for everything the update leaves alone

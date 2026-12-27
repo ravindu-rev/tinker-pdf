@@ -24,6 +24,7 @@ module TinkerPdf
     extern 'int tpdf_document_page(void *document, uint32_t index, void **out)'
     extern 'int tpdf_document_pages(void *document, void **out)'
     extern 'int tpdf_document_permissions(void *document, void **out)'
+    extern 'int tpdf_document_prefetch_ranges(void *document, uint32_t index, void **out)'
     extern 'int tpdf_document_readable(void *document)'
     extern 'int tpdf_editor_page_box(void *editor, uint32_t index, void **out)'
     extern 'int tpdf_editor_page_rotation(void *editor, uint32_t index, int *has_out, uint16_t *out)'
@@ -758,6 +759,14 @@ module TinkerPdf
     def permissions
       Crossing.open do |call|
         call.answer('#39;') { |out| Native.tpdf_document_permissions(call.lend(self, 17, 'document'), out) }
+      end
+    end
+
+    # The byte ranges that a linearized file's hint tables say the page at `index` is made
+    # of (Annex F): its own objects, and after them each group of shared ones that it names.
+    def prefetch_ranges(index)
+      Crossing.open do |call|
+        call.answer('[(u64u64)') { |out| Native.tpdf_document_prefetch_ranges(call.lend(self, 17, 'document'), call.integer(index, 'u32', 'index'), out) }
       end
     end
 

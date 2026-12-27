@@ -19,6 +19,7 @@ pub mod epub_faces;
 pub mod epub_markup;
 pub mod epub_package;
 pub mod export;
+pub mod feature_report;
 pub mod finishing;
 pub mod font_seam;
 pub mod forms;

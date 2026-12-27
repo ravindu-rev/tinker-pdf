@@ -84,6 +84,9 @@ final class NativeModel {
     static final Native.Function tpdf_cos_document_permissions =
             Native.lazy("tpdf_cos_document_permissions", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_cos_document_prefetch_ranges =
+            Native.lazy("tpdf_cos_document_prefetch_ranges", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS);
+
     static final Native.Function tpdf_cos_document_reopen =
             Native.lazy("tpdf_cos_document_reopen", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.LONG, Native.ADDRESS);
 

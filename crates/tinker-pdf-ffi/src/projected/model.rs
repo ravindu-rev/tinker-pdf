@@ -733,6 +733,36 @@ pub unsafe extern "C" fn tpdf_cos_document_permissions(
     })
 }
 
+/// `CosDocument::prefetch_ranges`.
+///
+/// The byte ranges that a linearized file's hint tables say page `index` is made of
+/// (F.4): the run of its own objects, and after it each group of shared objects that it
+/// names, once, in the table's order, whether that lies among the first page's or in a
+/// section of its own.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_cos_document_prefetch_ranges(
+    cos_document: *const TpdfCosDocument,
+    index: u32,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let cos_document = crossing::held(cos_document, "cos_document")?;
+        let index = Node::Uint(u64::from(index));
+        let index: u32 = crossing::made(&index, "index", cx)?;
+        crossing::hand(
+            out,
+            tinker_pdf::CosDocument::prefetch_ranges(cos_document, index),
+            cx,
+        );
+        Ok(())
+    })
+}
+
 /// `CosDocument::reopen`.
 ///
 /// Reopens `base` with `update`, an incremental section written after its

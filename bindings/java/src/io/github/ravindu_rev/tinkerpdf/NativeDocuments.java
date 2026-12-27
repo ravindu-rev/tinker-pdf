@@ -66,6 +66,9 @@ final class NativeDocuments {
     static final Native.Function tpdf_document_permissions =
             Native.lazy("tpdf_document_permissions", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_document_prefetch_ranges =
+            Native.lazy("tpdf_document_prefetch_ranges", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS);
+
     static final Native.Function tpdf_document_readable =
             Native.lazy("tpdf_document_readable", Native.INT, Native.ADDRESS);
 

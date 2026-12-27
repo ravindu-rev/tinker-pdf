@@ -201,6 +201,19 @@ public sealed partial class CosDocument : IDisposable
     }
 
     /// <summary>
+    /// The byte ranges that a linearized file's hint tables say page <c>index</c> is made of
+    /// (F.4): the run of its own objects, and after it each group of shared objects that it
+    /// names, once, in the table's order, whether that lies among the first page's or in a
+    /// section of its own.
+    /// </summary>
+    public IReadOnlyList<(ulong, ulong)> PrefetchRanges(uint index)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_cos_document_prefetch_ranges(call.Lend(Handle), index, out var answer));
+        return Crossing.Take(answer, r => r.List(r => r.Parts(2, r => (r.Uint(), r.Uint()))));
+    }
+
+    /// <summary>
     /// Reopens <c>base</c> with <c>update</c>, an incremental section written after its
     /// bytes, appended to them — reading only the update, and keeping the
     /// base's state for everything the update leaves alone
@@ -1655,6 +1668,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_cos_document_permissions(IntPtr cosDocument, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_cos_document_prefetch_ranges(IntPtr cosDocument, uint index, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_cos_document_reopen(IntPtr @base, byte[]? update, nuint updateLen, out IntPtr @out);

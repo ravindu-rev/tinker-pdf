@@ -590,6 +590,34 @@ pub unsafe extern "C" fn tpdf_document_permissions(
     })
 }
 
+/// `Document::prefetch_ranges`.
+///
+/// The byte ranges that a linearized file's hint tables say the page at `index` is made
+/// of (Annex F): its own objects, and after them each group of shared ones that it names.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_document_prefetch_ranges(
+    document: *const TpdfDocument,
+    index: u32,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let document = crossing::held(document, "document")?;
+        let index = Node::Uint(u64::from(index));
+        let index: u32 = crossing::made(&index, "index", cx)?;
+        crossing::hand(
+            out,
+            tinker_pdf::Document::prefetch_ranges(document, index),
+            cx,
+        );
+        Ok(())
+    })
+}
+
 /// `Document::readable`.
 ///
 /// Whether the document can be read, or what it wants first.

@@ -50,6 +50,7 @@ script warning-kinds
 area documents
 step SU-12.27
 cross Page Document::page Document::pages Document::readable Document::permissions Document::auth_level
+cross Document::prefetch_ranges
 cross Page::index Page::rotation Page::user_unit
 cross Page::media_box Page::crop_box Page::bleed_box Page::trim_box Page::art_box
 cross Permissions::* PageBoundary::* Metadata::* Date::* Trapped::* MetadataSync::*
@@ -64,6 +65,11 @@ cross EventVerdict::* CalcError::* FillRejection::* FillError::* ScriptError::* 
 number Permissions raw from_raw
 number ScriptPolicy bits from_bits
 script documents
+
+area feature_report
+step SU-12.27
+cross Document::feature_report feature_report::*
+script feature-report
 
 area xmp
 step SU-12.27
@@ -82,7 +88,7 @@ cross CosDocument::revision_bytes CosDocument::revision_changes CosDocument::at_
 cross CosDocument::roll_back CosDocument::revisions CosDocument::stream_decoded
 cross CosDocument::stream_image_input CosDocument::stream_raw CosDocument::stream_raw_encrypted
 cross CosDocument::trailer CosDocument::warnings CosDocument::xref CosDocument::authenticate_with_file_key
-cross CosDocument::encryption
+cross CosDocument::encryption CosDocument::prefetch_ranges
 cross Object::* Dict::* PdfString::* StreamObj::* ObjRef::new XrefEntry::* XrefTable::* Revision::*
 cross CosError::*
 cross Rect::from_array Rect::of Rect::read

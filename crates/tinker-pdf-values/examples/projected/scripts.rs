@@ -10,6 +10,7 @@ pub const SCRIPTS: &[Script] = &[
     ("first-values", first_values_script),
     ("warning-kinds", warning_kinds_script),
     ("documents", documents_script),
+    ("feature-report", feature_report_script),
     ("xmp", xmp_script),
     ("object-model", object_model_script),
     ("object-edits", object_edits_script),
@@ -723,6 +724,14 @@ fn documents_script(out: &mut Shown) {
         let on = cloned::<tinker_pdf::Document>(the_doc);
         Ok(Take::take(tinker_pdf::Document::permissions(&on), cx))
     }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::Document>(the_doc);
+        let a0: u32 = moved(Node::Uint(3), cx);
+        Ok(Take::take(
+            tinker_pdf::Document::prefetch_ranges(&on, a0),
+            cx,
+        ))
+    }));
     out.tries(|cx| {
         let on = cloned::<tinker_pdf::Document>(the_doc);
         tinker_pdf::Document::readable(&on).map_err(|error| refused(error, cx))?;
@@ -835,6 +844,14 @@ fn documents_script(out: &mut Shown) {
     out.show(&answer(|cx| {
         let on = cloned::<tinker_pdf::Document>(the_locked);
         Ok(Take::take(tinker_pdf::Document::permissions(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::Document>(the_locked);
+        let a0: u32 = moved(Node::Uint(3), cx);
+        Ok(Take::take(
+            tinker_pdf::Document::prefetch_ranges(&on, a0),
+            cx,
+        ))
     }));
     out.tries(|cx| {
         let on = cloned::<tinker_pdf::Document>(the_locked);
@@ -2140,6 +2157,49 @@ fn documents_script(out: &mut Shown) {
     }
 }
 
+fn feature_report_script(out: &mut Shown) {
+    let the_report = &answer(|cx| {
+        let on_of = answer(|cx| {
+            Ok(Take::take(
+                open(&Node::Bytes(file("testdata/annotations.pdf"))),
+                cx,
+            ))
+        });
+        let on = cloned::<tinker_pdf::Document>(&on_of);
+        cx.names_of(&on);
+        Ok(Take::take(tinker_pdf::Document::feature_report(&on), cx))
+    });
+    out.show(the_report);
+    out.show(field(
+        &answer(|cx| {
+            let on_of = answer(|cx| {
+                Ok(Take::take(
+                    open(&Node::Bytes(file("testdata/form-fields.pdf"))),
+                    cx,
+                ))
+            });
+            let on = cloned::<tinker_pdf::Document>(&on_of);
+            cx.names_of(&on);
+            Ok(Take::take(tinker_pdf::Document::feature_report(&on), cx))
+        }),
+        4,
+    ));
+    out.show(field(
+        &answer(|cx| {
+            let on_of = answer(|cx| {
+                Ok(Take::take(
+                    open(&Node::Bytes(file("testdata/outline-3level.pdf"))),
+                    cx,
+                ))
+            });
+            let on = cloned::<tinker_pdf::Document>(&on_of);
+            cx.names_of(&on);
+            Ok(Take::take(tinker_pdf::Document::feature_report(&on), cx))
+        }),
+        6,
+    ));
+}
+
 fn xmp_script(out: &mut Shown) {
     let the_packet = &answer(|cx| {
         let a0: Vec<u8> = moved(
@@ -2933,16 +2993,24 @@ fn object_model_script(out: &mut Shown) {
     }));
     out.show(&answer(|cx| {
         let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(the_cos);
+        let a0: u32 = moved(Node::Uint(9), cx);
+        Ok(Take::take(
+            tinker_pdf::CosDocument::prefetch_ranges(&on, a0),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(the_cos);
         cx.names_of(&on);
-        let a0: tinker_pdf::Object = moved(record(75, 1, vec![Node::Bool(false)]), cx);
+        let a0: tinker_pdf::Object = moved(record(75, 1, vec![Node::Bool(true)]), cx);
         Ok(Take::take(tinker_pdf::CosDocument::resolve(&on, &a0), cx))
     }));
     out.show(&answer(|cx| {
         let a0_of = answer(|cx| {
             let a0: Vec<(tinker_pdf::Name, tinker_pdf::Object)> = moved(
                 Node::List(vec![
-                    Node::List(vec![Node::Bytes(vec![14, 0, 255]), record(75, 0, vec![])]),
-                    Node::List(vec![Node::Bytes(vec![17, 0, 255]), record(75, 0, vec![])]),
+                    Node::List(vec![Node::Bytes(vec![15, 0, 255]), record(75, 0, vec![])]),
+                    Node::List(vec![Node::Bytes(vec![18, 0, 255]), record(75, 0, vec![])]),
                 ]),
                 cx,
             );
@@ -2951,7 +3019,7 @@ fn object_model_script(out: &mut Shown) {
         let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(the_cos);
         cx.names_of(&on);
         let a0: tinker_pdf::Dict = moved(a0_of, cx);
-        let a1: tinker_pdf::Name = moved(Node::Bytes(vec![19, 0, 255]), cx);
+        let a1: tinker_pdf::Name = moved(Node::Bytes(vec![20, 0, 255]), cx);
         Ok(Take::take(
             tinker_pdf::CosDocument::resolve_key(&on, &a0, a1),
             cx,
@@ -2959,7 +3027,7 @@ fn object_model_script(out: &mut Shown) {
     }));
     out.tries(|cx| {
         let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(the_cos);
-        let a0: u32 = moved(Node::Uint(20), cx);
+        let a0: u32 = moved(Node::Uint(21), cx);
         Ok(Take::take(
             tinker_pdf::CosDocument::revision_bytes(&on, a0).map_err(|error| refused(error, cx))?,
             cx,
@@ -2967,8 +3035,8 @@ fn object_model_script(out: &mut Shown) {
     });
     out.tries(|cx| {
         let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(the_cos);
-        let a0: u32 = moved(Node::Uint(21), cx);
-        let a1: u32 = moved(Node::Uint(22), cx);
+        let a0: u32 = moved(Node::Uint(22), cx);
+        let a1: u32 = moved(Node::Uint(23), cx);
         Ok(Take::take(
             tinker_pdf::CosDocument::revision_changes(&on, a0, a1)
                 .map_err(|error| refused(error, cx))?,
@@ -2981,7 +3049,7 @@ fn object_model_script(out: &mut Shown) {
     }));
     out.tries(|cx| {
         let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(the_cos);
-        let a0: u32 = moved(Node::Uint(23), cx);
+        let a0: u32 = moved(Node::Uint(24), cx);
         Ok(Take::take(
             tinker_pdf::CosDocument::revision_range(&on, a0).map_err(|error| refused(error, cx))?,
             cx,
@@ -2994,7 +3062,7 @@ fn object_model_script(out: &mut Shown) {
     }));
     out.tries(|cx| {
         let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(the_cos);
-        let a0: u32 = moved(Node::Uint(24), cx);
+        let a0: u32 = moved(Node::Uint(25), cx);
         Ok(Take::take(
             tinker_pdf::CosDocument::roll_back(&on, a0).map_err(|error| refused(error, cx))?,
             cx,
@@ -3002,7 +3070,7 @@ fn object_model_script(out: &mut Shown) {
     });
     out.tries(|cx| {
         let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(the_cos);
-        let a0: tinker_pdf::ObjRef = moved(record(31, 0, vec![Node::Uint(26), Node::Uint(27)]), cx);
+        let a0: tinker_pdf::ObjRef = moved(record(31, 0, vec![Node::Uint(27), Node::Uint(28)]), cx);
         Ok(Take::take(
             tinker_pdf::CosDocument::stream_decoded(&on, a0).map_err(|error| refused(error, cx))?,
             cx,
@@ -3010,7 +3078,7 @@ fn object_model_script(out: &mut Shown) {
     });
     out.tries(|cx| {
         let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(the_cos);
-        let a0: tinker_pdf::ObjRef = moved(record(31, 0, vec![Node::Uint(29), Node::Uint(30)]), cx);
+        let a0: tinker_pdf::ObjRef = moved(record(31, 0, vec![Node::Uint(30), Node::Uint(31)]), cx);
         Ok(Take::take(
             tinker_pdf::CosDocument::stream_image_input(&on, a0)
                 .map_err(|error| refused(error, cx))?,
@@ -3019,7 +3087,7 @@ fn object_model_script(out: &mut Shown) {
     });
     out.tries(|cx| {
         let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(the_cos);
-        let a0: tinker_pdf::ObjRef = moved(record(31, 0, vec![Node::Uint(32), Node::Uint(33)]), cx);
+        let a0: tinker_pdf::ObjRef = moved(record(31, 0, vec![Node::Uint(33), Node::Uint(34)]), cx);
         Ok(Take::take(
             tinker_pdf::CosDocument::stream_raw(&on, a0).map_err(|error| refused(error, cx))?,
             cx,
@@ -3027,7 +3095,7 @@ fn object_model_script(out: &mut Shown) {
     });
     out.tries(|cx| {
         let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(the_cos);
-        let a0: tinker_pdf::ObjRef = moved(record(31, 0, vec![Node::Uint(35), Node::Uint(36)]), cx);
+        let a0: tinker_pdf::ObjRef = moved(record(31, 0, vec![Node::Uint(36), Node::Uint(37)]), cx);
         Ok(Take::take(
             tinker_pdf::CosDocument::stream_raw_encrypted(&on, a0)
                 .map_err(|error| refused(error, cx))?,
@@ -3434,16 +3502,24 @@ fn object_model_script(out: &mut Shown) {
     }));
     out.show(&answer(|cx| {
         let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(the_locked);
+        let a0: u32 = moved(Node::Uint(11), cx);
+        Ok(Take::take(
+            tinker_pdf::CosDocument::prefetch_ranges(&on, a0),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(the_locked);
         cx.names_of(&on);
-        let a0: tinker_pdf::Object = moved(record(75, 1, vec![Node::Bool(false)]), cx);
+        let a0: tinker_pdf::Object = moved(record(75, 1, vec![Node::Bool(true)]), cx);
         Ok(Take::take(tinker_pdf::CosDocument::resolve(&on, &a0), cx))
     }));
     out.show(&answer(|cx| {
         let a0_of = answer(|cx| {
             let a0: Vec<(tinker_pdf::Name, tinker_pdf::Object)> = moved(
                 Node::List(vec![
-                    Node::List(vec![Node::Bytes(vec![16, 0, 255]), record(75, 0, vec![])]),
-                    Node::List(vec![Node::Bytes(vec![19, 0, 255]), record(75, 0, vec![])]),
+                    Node::List(vec![Node::Bytes(vec![17, 0, 255]), record(75, 0, vec![])]),
+                    Node::List(vec![Node::Bytes(vec![20, 0, 255]), record(75, 0, vec![])]),
                 ]),
                 cx,
             );
@@ -3452,7 +3528,7 @@ fn object_model_script(out: &mut Shown) {
         let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(the_locked);
         cx.names_of(&on);
         let a0: tinker_pdf::Dict = moved(a0_of, cx);
-        let a1: tinker_pdf::Name = moved(Node::Bytes(vec![21, 0, 255]), cx);
+        let a1: tinker_pdf::Name = moved(Node::Bytes(vec![22, 0, 255]), cx);
         Ok(Take::take(
             tinker_pdf::CosDocument::resolve_key(&on, &a0, a1),
             cx,
@@ -3460,7 +3536,7 @@ fn object_model_script(out: &mut Shown) {
     }));
     out.tries(|cx| {
         let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(the_locked);
-        let a0: u32 = moved(Node::Uint(22), cx);
+        let a0: u32 = moved(Node::Uint(23), cx);
         Ok(Take::take(
             tinker_pdf::CosDocument::revision_bytes(&on, a0).map_err(|error| refused(error, cx))?,
             cx,
@@ -3468,8 +3544,8 @@ fn object_model_script(out: &mut Shown) {
     });
     out.tries(|cx| {
         let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(the_locked);
-        let a0: u32 = moved(Node::Uint(23), cx);
-        let a1: u32 = moved(Node::Uint(24), cx);
+        let a0: u32 = moved(Node::Uint(24), cx);
+        let a1: u32 = moved(Node::Uint(25), cx);
         Ok(Take::take(
             tinker_pdf::CosDocument::revision_changes(&on, a0, a1)
                 .map_err(|error| refused(error, cx))?,
@@ -3482,7 +3558,7 @@ fn object_model_script(out: &mut Shown) {
     }));
     out.tries(|cx| {
         let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(the_locked);
-        let a0: u32 = moved(Node::Uint(25), cx);
+        let a0: u32 = moved(Node::Uint(26), cx);
         Ok(Take::take(
             tinker_pdf::CosDocument::revision_range(&on, a0).map_err(|error| refused(error, cx))?,
             cx,
@@ -3495,7 +3571,7 @@ fn object_model_script(out: &mut Shown) {
     }));
     out.tries(|cx| {
         let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(the_locked);
-        let a0: u32 = moved(Node::Uint(26), cx);
+        let a0: u32 = moved(Node::Uint(27), cx);
         Ok(Take::take(
             tinker_pdf::CosDocument::roll_back(&on, a0).map_err(|error| refused(error, cx))?,
             cx,
@@ -3503,7 +3579,7 @@ fn object_model_script(out: &mut Shown) {
     });
     out.tries(|cx| {
         let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(the_locked);
-        let a0: tinker_pdf::ObjRef = moved(record(31, 0, vec![Node::Uint(28), Node::Uint(29)]), cx);
+        let a0: tinker_pdf::ObjRef = moved(record(31, 0, vec![Node::Uint(29), Node::Uint(30)]), cx);
         Ok(Take::take(
             tinker_pdf::CosDocument::stream_decoded(&on, a0).map_err(|error| refused(error, cx))?,
             cx,
@@ -3511,7 +3587,7 @@ fn object_model_script(out: &mut Shown) {
     });
     out.tries(|cx| {
         let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(the_locked);
-        let a0: tinker_pdf::ObjRef = moved(record(31, 0, vec![Node::Uint(31), Node::Uint(32)]), cx);
+        let a0: tinker_pdf::ObjRef = moved(record(31, 0, vec![Node::Uint(32), Node::Uint(33)]), cx);
         Ok(Take::take(
             tinker_pdf::CosDocument::stream_image_input(&on, a0)
                 .map_err(|error| refused(error, cx))?,
@@ -3520,7 +3596,7 @@ fn object_model_script(out: &mut Shown) {
     });
     out.tries(|cx| {
         let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(the_locked);
-        let a0: tinker_pdf::ObjRef = moved(record(31, 0, vec![Node::Uint(34), Node::Uint(35)]), cx);
+        let a0: tinker_pdf::ObjRef = moved(record(31, 0, vec![Node::Uint(35), Node::Uint(36)]), cx);
         Ok(Take::take(
             tinker_pdf::CosDocument::stream_raw(&on, a0).map_err(|error| refused(error, cx))?,
             cx,
@@ -3528,7 +3604,7 @@ fn object_model_script(out: &mut Shown) {
     });
     out.tries(|cx| {
         let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(the_locked);
-        let a0: tinker_pdf::ObjRef = moved(record(31, 0, vec![Node::Uint(37), Node::Uint(38)]), cx);
+        let a0: tinker_pdf::ObjRef = moved(record(31, 0, vec![Node::Uint(38), Node::Uint(39)]), cx);
         Ok(Take::take(
             tinker_pdf::CosDocument::stream_raw_encrypted(&on, a0)
                 .map_err(|error| refused(error, cx))?,

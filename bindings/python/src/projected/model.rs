@@ -400,6 +400,30 @@ fn cos_document_permissions(
     )
 }
 
+/// The byte ranges that a linearized file's hint tables say page `index` is made of
+/// (F.4): the run of its own objects, and after it each group of shared objects that it
+/// names, once, in the table's order, whether that lies among the first page's or in a
+/// section of its own.
+#[pyfunction]
+#[pyo3(name = "prefetch_ranges", signature = (this, index))]
+fn cos_document_prefetch_ranges(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::model::PyCosDocument>,
+    index: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "cos_document")?;
+    let index = crossing::node(index, "u32", "index")?;
+    let index: u32 = crossing::made(&index, "index", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::CosDocument::prefetch_ranges(this, index)),
+        "[(u64u64)",
+        &cx,
+    )
+}
+
 /// Reopens `base` with `update`, an incremental section written after its
 /// bytes, appended to them — reading only the update, and keeping the
 /// base's state for everything the update leaves alone
@@ -1500,6 +1524,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "CosDocument",
         "permissions",
         wrap_pyfunction!(cos_document_permissions, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "CosDocument",
+        "prefetch_ranges",
+        wrap_pyfunction!(cos_document_prefetch_ranges, module)?.into_any(),
     )?;
     static_method(
         module,

@@ -106,6 +106,7 @@ def documents_script(shown):
     shown.line("none" if the_doc.page(2) is None else "object 34")
     shown.line(tinker_pdf.show_value(the_doc.pages(), "[#34;"))
     shown.line(tinker_pdf.show_value(the_doc.permissions(), "#39;"))
+    shown.line(tinker_pdf.show_value(the_doc.prefetch_ranges(3), "[(u64u64)"))
     shown.tries(lambda: the_doc.readable(), "n", "#20;")
     for the_page in the_doc.pages():
         pass
@@ -135,6 +136,7 @@ def documents_script(shown):
     shown.line("none" if the_locked.page(2) is None else "object 34")
     shown.line(tinker_pdf.show_value(the_locked.pages(), "[#34;"))
     shown.line(tinker_pdf.show_value(the_locked.permissions(), "#39;"))
+    shown.line(tinker_pdf.show_value(the_locked.prefetch_ranges(3), "[(u64u64)"))
     shown.tries(lambda: the_locked.readable(), "n", "#20;")
     shown.line(tinker_pdf.show_value(the_locked.encryption(), "?#1373;"))
     shown.fails(lambda: the_locked.authenticate_with_file_key(b"\x74\x6f\x6f\x20\x73\x68\x6f\x72\x74"), "#1375;")
@@ -302,6 +304,13 @@ def documents_script(shown):
         shown.line(tinker_pdf.show_value(the_one, "#51;"))
 
 
+def feature_report_script(shown):
+    the_report = shown.given_open(shown.file("testdata/annotations.pdf")).feature_report()
+    shown.line(tinker_pdf.show_value(the_report, "#1506;"))
+    shown.line(tinker_pdf.show_value(shown.given_open(shown.file("testdata/form-fields.pdf")).feature_report().form, "?#1508;"))
+    shown.line(tinker_pdf.show_value(shown.given_open(shown.file("testdata/outline-3level.pdf")).feature_report().outline, "[#1511;"))
+
+
 def xmp_script(shown):
     the_packet = tinker_pdf.XmpPacket.read(b"\x3c\x72\x64\x66\x3a\x52\x44\x46\x20\x78\x6d\x6c\x6e\x73\x3a\x72\x64\x66\x3d\x22\x68\x74\x74\x70\x3a\x2f\x2f\x77\x77\x77\x2e\x77\x33\x2e\x6f\x72\x67\x2f\x31\x39\x39\x39\x2f\x30\x32\x2f\x32\x32\x2d\x72\x64\x66\x2d\x73\x79\x6e\x74\x61\x78\x2d\x6e\x73\x23\x22\x3e\x3c\x72\x64\x66\x3a\x44\x65\x73\x63\x72\x69\x70\x74\x69\x6f\x6e\x20\x72\x64\x66\x3a\x61\x62\x6f\x75\x74\x3d\x22\x22\x20\x78\x6d\x6c\x6e\x73\x3a\x64\x63\x3d\x22\x68\x74\x74\x70\x3a\x2f\x2f\x70\x75\x72\x6c\x2e\x6f\x72\x67\x2f\x64\x63\x2f\x65\x6c\x65\x6d\x65\x6e\x74\x73\x2f\x31\x2e\x31\x2f\x22\x3e\x3c\x64\x63\x3a\x66\x6f\x72\x6d\x61\x74\x3e\x61\x70\x70\x6c\x69\x63\x61\x74\x69\x6f\x6e\x2f\x70\x64\x66\x3c\x2f\x64\x63\x3a\x66\x6f\x72\x6d\x61\x74\x3e\x3c\x64\x63\x3a\x74\x69\x74\x6c\x65\x3e\x3c\x72\x64\x66\x3a\x41\x6c\x74\x3e\x3c\x72\x64\x66\x3a\x6c\x69\x20\x78\x6d\x6c\x3a\x6c\x61\x6e\x67\x3d\x22\x78\x2d\x64\x65\x66\x61\x75\x6c\x74\x22\x3e\x54\x69\x64\x65\x73\x3c\x2f\x72\x64\x66\x3a\x6c\x69\x3e\x3c\x72\x64\x66\x3a\x6c\x69\x20\x78\x6d\x6c\x3a\x6c\x61\x6e\x67\x3d\x22\x66\x72\x22\x3e\x4d\x61\x72\xc3\xa9\x65\x73\x3c\x2f\x72\x64\x66\x3a\x6c\x69\x3e\x3c\x2f\x72\x64\x66\x3a\x41\x6c\x74\x3e\x3c\x2f\x64\x63\x3a\x74\x69\x74\x6c\x65\x3e\x3c\x2f\x72\x64\x66\x3a\x44\x65\x73\x63\x72\x69\x70\x74\x69\x6f\x6e\x3e\x3c\x2f\x72\x64\x66\x3a\x52\x44\x46\x3e")
     the_dc = "http://purl.org/dc/elements/1.1/"
@@ -364,18 +373,19 @@ def object_model_script(shown):
     shown.line(tinker_pdf.show_value(the_cos.max_object_number(), "u32"))
     shown.line(tinker_pdf.show_value(the_cos.object_stream_decodes(), "u64"))
     shown.line(tinker_pdf.show_value(the_cos.permissions(), "#39;"))
-    shown.line(tinker_pdf.show_value(the_cos.resolve(tinker_pdf.PdfObject("bool", value=False)), "#75;"))
-    shown.line(tinker_pdf.show_value(the_cos.resolve_key(tinker_pdf.Dict.from_entries([(b"\x0e\x00\xff", tinker_pdf.PdfObject("null")), (b"\x11\x00\xff", tinker_pdf.PdfObject("null"))]), b"\x13\x00\xff"), "#75;"))
-    shown.tries(lambda: the_cos.revision_bytes(20), "y", "#85;")
-    shown.tries(lambda: the_cos.revision_changes(21, 22), "#84;", "#85;")
+    shown.line(tinker_pdf.show_value(the_cos.prefetch_ranges(9), "[(u64u64)"))
+    shown.line(tinker_pdf.show_value(the_cos.resolve(tinker_pdf.PdfObject("bool", value=True)), "#75;"))
+    shown.line(tinker_pdf.show_value(the_cos.resolve_key(tinker_pdf.Dict.from_entries([(b"\x0f\x00\xff", tinker_pdf.PdfObject("null")), (b"\x12\x00\xff", tinker_pdf.PdfObject("null"))]), b"\x14\x00\xff"), "#75;"))
+    shown.tries(lambda: the_cos.revision_bytes(21), "y", "#85;")
+    shown.tries(lambda: the_cos.revision_changes(22, 23), "#84;", "#85;")
     shown.line(tinker_pdf.show_value(the_cos.revision_count(), "u32"))
-    shown.tries(lambda: the_cos.revision_range(23), "(u64u64)", "#85;")
+    shown.tries(lambda: the_cos.revision_range(24), "(u64u64)", "#85;")
     shown.line(tinker_pdf.show_value(the_cos.revisions(), "[#83;"))
-    shown.tries(lambda: the_cos.roll_back(24), 19, "#85;")
-    shown.tries(lambda: the_cos.stream_decoded(tinker_pdf.ObjRef(num=26, gen=27)), "y", "#60;")
-    shown.tries(lambda: the_cos.stream_image_input(tinker_pdf.ObjRef(num=29, gen=30)), "y", "#60;")
-    shown.tries(lambda: the_cos.stream_raw(tinker_pdf.ObjRef(num=32, gen=33)), "y", "#60;")
-    shown.tries(lambda: the_cos.stream_raw_encrypted(tinker_pdf.ObjRef(num=35, gen=36)), "y", "#60;")
+    shown.tries(lambda: the_cos.roll_back(25), 19, "#85;")
+    shown.tries(lambda: the_cos.stream_decoded(tinker_pdf.ObjRef(num=27, gen=28)), "y", "#60;")
+    shown.tries(lambda: the_cos.stream_image_input(tinker_pdf.ObjRef(num=30, gen=31)), "y", "#60;")
+    shown.tries(lambda: the_cos.stream_raw(tinker_pdf.ObjRef(num=33, gen=34)), "y", "#60;")
+    shown.tries(lambda: the_cos.stream_raw_encrypted(tinker_pdf.ObjRef(num=36, gen=37)), "y", "#60;")
     shown.line(tinker_pdf.show_value(the_cos.trailer(), "#64;"))
     shown.line(tinker_pdf.show_value(the_cos.warnings(), "[#96;"))
     the_cos.xref()
@@ -433,18 +443,19 @@ def object_model_script(shown):
     shown.line(tinker_pdf.show_value(the_locked.max_object_number(), "u32"))
     shown.line(tinker_pdf.show_value(the_locked.object_stream_decodes(), "u64"))
     shown.line(tinker_pdf.show_value(the_locked.permissions(), "#39;"))
-    shown.line(tinker_pdf.show_value(the_locked.resolve(tinker_pdf.PdfObject("bool", value=False)), "#75;"))
-    shown.line(tinker_pdf.show_value(the_locked.resolve_key(tinker_pdf.Dict.from_entries([(b"\x10\x00\xff", tinker_pdf.PdfObject("null")), (b"\x13\x00\xff", tinker_pdf.PdfObject("null"))]), b"\x15\x00\xff"), "#75;"))
-    shown.tries(lambda: the_locked.revision_bytes(22), "y", "#85;")
-    shown.tries(lambda: the_locked.revision_changes(23, 24), "#84;", "#85;")
+    shown.line(tinker_pdf.show_value(the_locked.prefetch_ranges(11), "[(u64u64)"))
+    shown.line(tinker_pdf.show_value(the_locked.resolve(tinker_pdf.PdfObject("bool", value=True)), "#75;"))
+    shown.line(tinker_pdf.show_value(the_locked.resolve_key(tinker_pdf.Dict.from_entries([(b"\x11\x00\xff", tinker_pdf.PdfObject("null")), (b"\x14\x00\xff", tinker_pdf.PdfObject("null"))]), b"\x16\x00\xff"), "#75;"))
+    shown.tries(lambda: the_locked.revision_bytes(23), "y", "#85;")
+    shown.tries(lambda: the_locked.revision_changes(24, 25), "#84;", "#85;")
     shown.line(tinker_pdf.show_value(the_locked.revision_count(), "u32"))
-    shown.tries(lambda: the_locked.revision_range(25), "(u64u64)", "#85;")
+    shown.tries(lambda: the_locked.revision_range(26), "(u64u64)", "#85;")
     shown.line(tinker_pdf.show_value(the_locked.revisions(), "[#83;"))
-    shown.tries(lambda: the_locked.roll_back(26), 19, "#85;")
-    shown.tries(lambda: the_locked.stream_decoded(tinker_pdf.ObjRef(num=28, gen=29)), "y", "#60;")
-    shown.tries(lambda: the_locked.stream_image_input(tinker_pdf.ObjRef(num=31, gen=32)), "y", "#60;")
-    shown.tries(lambda: the_locked.stream_raw(tinker_pdf.ObjRef(num=34, gen=35)), "y", "#60;")
-    shown.tries(lambda: the_locked.stream_raw_encrypted(tinker_pdf.ObjRef(num=37, gen=38)), "y", "#60;")
+    shown.tries(lambda: the_locked.roll_back(27), 19, "#85;")
+    shown.tries(lambda: the_locked.stream_decoded(tinker_pdf.ObjRef(num=29, gen=30)), "y", "#60;")
+    shown.tries(lambda: the_locked.stream_image_input(tinker_pdf.ObjRef(num=32, gen=33)), "y", "#60;")
+    shown.tries(lambda: the_locked.stream_raw(tinker_pdf.ObjRef(num=35, gen=36)), "y", "#60;")
+    shown.tries(lambda: the_locked.stream_raw_encrypted(tinker_pdf.ObjRef(num=38, gen=39)), "y", "#60;")
     shown.line(tinker_pdf.show_value(the_locked.trailer(), "#64;"))
     shown.line(tinker_pdf.show_value(the_locked.warnings(), "[#96;"))
     the_locked.xref()
@@ -5172,6 +5183,7 @@ SCRIPTS = {
     "first-values": first_values_script,
     "warning-kinds": warning_kinds_script,
     "documents": documents_script,
+    "feature-report": feature_report_script,
     "xmp": xmp_script,
     "object-model": object_model_script,
     "object-edits": object_edits_script,

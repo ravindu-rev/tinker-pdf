@@ -5303,6 +5303,11 @@ typedef TpdfValue TpdfExportBlock;
 // What reading a document had to tolerate, or left out (ruling 10).
 typedef TpdfValue TpdfExportWarning;
 
+// `feature_report::FeatureReport`.
+//
+// What a document has (`Document::feature_report`).
+typedef TpdfValue TpdfFeatureReport;
+
 // `ArchivalRefusal`.
 //
 // What the writer refused, and the clause it refused under.
@@ -18092,6 +18097,18 @@ enum TpdfStatus tpdf_document_pages(const struct TpdfDocument *document, TpdfVal
 enum TpdfStatus tpdf_document_permissions(const struct TpdfDocument *document,
                                           TpdfPermissions **out);
 
+// `Document::prefetch_ranges`.
+//
+// The byte ranges that a linearized file's hint tables say the page at `index` is made
+// of (Annex F): its own objects, and after them each group of shared ones that it names.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_prefetch_ranges(const struct TpdfDocument *document,
+                                              uint32_t index,
+                                              TpdfValue **out);
+
 // `Document::readable`.
 //
 // Whether the document can be read, or what it wants first.
@@ -19707,6 +19724,18 @@ enum TpdfStatus tpdf_provenance_inferred(const struct TpdfProvenance *provenance
 //
 // As [`crate::projected`] says of every call in it.
 uint32_t tpdf_export_chunk_format_version(void);
+
+// `Document::feature_report`.
+//
+// What the document has: what it sets off and when, how it is locked, which files it
+// carries, its form, what it says of itself, its outline, its output intents, its pages
+// and its signatures.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_feature_report(const struct TpdfDocument *document,
+                                             TpdfFeatureReport **out);
 
 // `ArchivalLevel::letter`.
 //
@@ -26889,6 +26918,20 @@ enum TpdfStatus tpdf_cos_document_open_appended(const uint8_t *original,
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_cos_document_permissions(const struct TpdfCosDocument *cos_document,
                                               TpdfPermissions **out);
+
+// `CosDocument::prefetch_ranges`.
+//
+// The byte ranges that a linearized file's hint tables say page `index` is made of
+// (F.4): the run of its own objects, and after it each group of shared objects that it
+// names, once, in the table's order, whether that lies among the first page's or in a
+// section of its own.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_prefetch_ranges(const struct TpdfCosDocument *cos_document,
+                                                  uint32_t index,
+                                                  TpdfValue **out);
 
 // `CosDocument::reopen`.
 //

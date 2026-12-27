@@ -12,6 +12,7 @@ var projected = []struct {
 	{"first-values", firstValuesScript},
 	{"warning-kinds", warningKindsScript},
 	{"documents", documentsScript},
+	{"feature-report", featureReportScript},
 	{"xmp", xmpScript},
 	{"object-model", objectModelScript},
 	{"object-edits", objectEditsScript},
@@ -362,6 +363,10 @@ func documentsScript(out *shown) {
 		v := got(doc_.Permissions())
 		out.line(got(ShowValue(v)))
 	}
+	{
+		v := got(doc_.PrefetchRanges(uint32(3)))
+		out.line(showList(v, func(v [2]uint64) string { return showParts(showUint(v[0]), showUint(v[1])) }))
+	}
 	out.tries(func() (string, error) { return "none", doc_.Readable() }, func(v any) string { return showArm(20, int(v.(DocumentError))) })
 	for _, page_ := range got(doc_.Pages()) {
 		_ = page_
@@ -455,6 +460,10 @@ func documentsScript(out *shown) {
 	{
 		v := got(locked_.Permissions())
 		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(locked_.PrefetchRanges(uint32(3)))
+		out.line(showList(v, func(v [2]uint64) string { return showParts(showUint(v[0]), showUint(v[1])) }))
 	}
 	out.tries(func() (string, error) { return "none", locked_.Readable() }, func(v any) string { return showArm(20, int(v.(DocumentError))) })
 	{
@@ -940,6 +949,23 @@ func documentsScript(out *shown) {
 	}
 }
 
+func featureReportScript(out *shown) {
+	report_ := got(givenOpen(file("testdata/annotations.pdf")).FeatureReport())
+	_ = report_
+	{
+		v := report_
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(givenOpen(file("testdata/form-fields.pdf")).FeatureReport()).Form
+		out.line(showOption(v, func(v FormFeatures) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(givenOpen(file("testdata/outline-3level.pdf")).FeatureReport()).Outline
+		out.line(showList(v, func(v OutlineFeature) string { return got(ShowValue(v)) }))
+	}
+}
+
 func xmpScript(out *shown) {
 	packet_ := got(XmpPacketRead([]byte("\x3c\x72\x64\x66\x3a\x52\x44\x46\x20\x78\x6d\x6c\x6e\x73\x3a\x72\x64\x66\x3d\x22\x68\x74\x74\x70\x3a\x2f\x2f\x77\x77\x77\x2e\x77\x33\x2e\x6f\x72\x67\x2f\x31\x39\x39\x39\x2f\x30\x32\x2f\x32\x32\x2d\x72\x64\x66\x2d\x73\x79\x6e\x74\x61\x78\x2d\x6e\x73\x23\x22\x3e\x3c\x72\x64\x66\x3a\x44\x65\x73\x63\x72\x69\x70\x74\x69\x6f\x6e\x20\x72\x64\x66\x3a\x61\x62\x6f\x75\x74\x3d\x22\x22\x20\x78\x6d\x6c\x6e\x73\x3a\x64\x63\x3d\x22\x68\x74\x74\x70\x3a\x2f\x2f\x70\x75\x72\x6c\x2e\x6f\x72\x67\x2f\x64\x63\x2f\x65\x6c\x65\x6d\x65\x6e\x74\x73\x2f\x31\x2e\x31\x2f\x22\x3e\x3c\x64\x63\x3a\x66\x6f\x72\x6d\x61\x74\x3e\x61\x70\x70\x6c\x69\x63\x61\x74\x69\x6f\x6e\x2f\x70\x64\x66\x3c\x2f\x64\x63\x3a\x66\x6f\x72\x6d\x61\x74\x3e\x3c\x64\x63\x3a\x74\x69\x74\x6c\x65\x3e\x3c\x72\x64\x66\x3a\x41\x6c\x74\x3e\x3c\x72\x64\x66\x3a\x6c\x69\x20\x78\x6d\x6c\x3a\x6c\x61\x6e\x67\x3d\x22\x78\x2d\x64\x65\x66\x61\x75\x6c\x74\x22\x3e\x54\x69\x64\x65\x73\x3c\x2f\x72\x64\x66\x3a\x6c\x69\x3e\x3c\x72\x64\x66\x3a\x6c\x69\x20\x78\x6d\x6c\x3a\x6c\x61\x6e\x67\x3d\x22\x66\x72\x22\x3e\x4d\x61\x72\xc3\xa9\x65\x73\x3c\x2f\x72\x64\x66\x3a\x6c\x69\x3e\x3c\x2f\x72\x64\x66\x3a\x41\x6c\x74\x3e\x3c\x2f\x64\x63\x3a\x74\x69\x74\x6c\x65\x3e\x3c\x2f\x72\x64\x66\x3a\x44\x65\x73\x63\x72\x69\x70\x74\x69\x6f\x6e\x3e\x3c\x2f\x72\x64\x66\x3a\x52\x44\x46\x3e")))
 	_ = packet_
@@ -1150,15 +1176,19 @@ func objectModelScript(out *shown) {
 		out.line(got(ShowValue(v)))
 	}
 	{
-		v := got(cos_.Resolve(PdfObjectBool{Value: false}))
+		v := got(cos_.PrefetchRanges(uint32(9)))
+		out.line(showList(v, func(v [2]uint64) string { return showParts(showUint(v[0]), showUint(v[1])) }))
+	}
+	{
+		v := got(cos_.Resolve(PdfObjectBool{Value: true}))
 		out.line(got(ShowValue(v)))
 	}
 	{
-		v := got(cos_.ResolveKey(got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x0e\x00\xff"), V1: PdfObjectNull{}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x11\x00\xff"), V1: PdfObjectNull{}}})), []byte("\x13\x00\xff")))
+		v := got(cos_.ResolveKey(got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x0f\x00\xff"), V1: PdfObjectNull{}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x12\x00\xff"), V1: PdfObjectNull{}}})), []byte("\x14\x00\xff")))
 		out.line(got(ShowValue(v)))
 	}
 	out.tries(func() (string, error) {
-		v, err := cos_.RevisionBytes(uint32(20))
+		v, err := cos_.RevisionBytes(uint32(21))
 		_ = v
 		if err != nil {
 			return "", err
@@ -1166,7 +1196,7 @@ func objectModelScript(out *shown) {
 		return showBytes(v), nil
 	}, func(v any) string { return got(ShowValue(v.(RevisionError))) })
 	out.tries(func() (string, error) {
-		v, err := cos_.RevisionChanges(uint32(21), uint32(22))
+		v, err := cos_.RevisionChanges(uint32(22), uint32(23))
 		_ = v
 		if err != nil {
 			return "", err
@@ -1178,7 +1208,7 @@ func objectModelScript(out *shown) {
 		out.line(showUint(v))
 	}
 	out.tries(func() (string, error) {
-		v, err := cos_.RevisionRange(uint32(23))
+		v, err := cos_.RevisionRange(uint32(24))
 		_ = v
 		if err != nil {
 			return "", err
@@ -1190,7 +1220,7 @@ func objectModelScript(out *shown) {
 		out.line(showList(v, func(v Revision) string { return got(ShowValue(v)) }))
 	}
 	out.tries(func() (string, error) {
-		v, err := cos_.RollBack(uint32(24))
+		v, err := cos_.RollBack(uint32(25))
 		_ = v
 		if err != nil {
 			return "", err
@@ -1198,7 +1228,7 @@ func objectModelScript(out *shown) {
 		return showObject(19), nil
 	}, func(v any) string { return got(ShowValue(v.(RevisionError))) })
 	out.tries(func() (string, error) {
-		v, err := cos_.StreamDecoded(ObjRef{Num: uint32(26), Gen: uint16(27)})
+		v, err := cos_.StreamDecoded(ObjRef{Num: uint32(27), Gen: uint16(28)})
 		_ = v
 		if err != nil {
 			return "", err
@@ -1206,7 +1236,7 @@ func objectModelScript(out *shown) {
 		return showBytes(v), nil
 	}, func(v any) string { return got(ShowValue(v.(CosError))) })
 	out.tries(func() (string, error) {
-		v, err := cos_.StreamImageInput(ObjRef{Num: uint32(29), Gen: uint16(30)})
+		v, err := cos_.StreamImageInput(ObjRef{Num: uint32(30), Gen: uint16(31)})
 		_ = v
 		if err != nil {
 			return "", err
@@ -1214,7 +1244,7 @@ func objectModelScript(out *shown) {
 		return showBytes(v), nil
 	}, func(v any) string { return got(ShowValue(v.(CosError))) })
 	out.tries(func() (string, error) {
-		v, err := cos_.StreamRaw(ObjRef{Num: uint32(32), Gen: uint16(33)})
+		v, err := cos_.StreamRaw(ObjRef{Num: uint32(33), Gen: uint16(34)})
 		_ = v
 		if err != nil {
 			return "", err
@@ -1222,7 +1252,7 @@ func objectModelScript(out *shown) {
 		return showBytes(v), nil
 	}, func(v any) string { return got(ShowValue(v.(CosError))) })
 	out.tries(func() (string, error) {
-		v, err := cos_.StreamRawEncrypted(ObjRef{Num: uint32(35), Gen: uint16(36)})
+		v, err := cos_.StreamRawEncrypted(ObjRef{Num: uint32(36), Gen: uint16(37)})
 		_ = v
 		if err != nil {
 			return "", err
@@ -1458,15 +1488,19 @@ func objectModelScript(out *shown) {
 		out.line(got(ShowValue(v)))
 	}
 	{
-		v := got(locked_.Resolve(PdfObjectBool{Value: false}))
+		v := got(locked_.PrefetchRanges(uint32(11)))
+		out.line(showList(v, func(v [2]uint64) string { return showParts(showUint(v[0]), showUint(v[1])) }))
+	}
+	{
+		v := got(locked_.Resolve(PdfObjectBool{Value: true}))
 		out.line(got(ShowValue(v)))
 	}
 	{
-		v := got(locked_.ResolveKey(got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x10\x00\xff"), V1: PdfObjectNull{}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x13\x00\xff"), V1: PdfObjectNull{}}})), []byte("\x15\x00\xff")))
+		v := got(locked_.ResolveKey(got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x11\x00\xff"), V1: PdfObjectNull{}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x14\x00\xff"), V1: PdfObjectNull{}}})), []byte("\x16\x00\xff")))
 		out.line(got(ShowValue(v)))
 	}
 	out.tries(func() (string, error) {
-		v, err := locked_.RevisionBytes(uint32(22))
+		v, err := locked_.RevisionBytes(uint32(23))
 		_ = v
 		if err != nil {
 			return "", err
@@ -1474,7 +1508,7 @@ func objectModelScript(out *shown) {
 		return showBytes(v), nil
 	}, func(v any) string { return got(ShowValue(v.(RevisionError))) })
 	out.tries(func() (string, error) {
-		v, err := locked_.RevisionChanges(uint32(23), uint32(24))
+		v, err := locked_.RevisionChanges(uint32(24), uint32(25))
 		_ = v
 		if err != nil {
 			return "", err
@@ -1486,7 +1520,7 @@ func objectModelScript(out *shown) {
 		out.line(showUint(v))
 	}
 	out.tries(func() (string, error) {
-		v, err := locked_.RevisionRange(uint32(25))
+		v, err := locked_.RevisionRange(uint32(26))
 		_ = v
 		if err != nil {
 			return "", err
@@ -1498,7 +1532,7 @@ func objectModelScript(out *shown) {
 		out.line(showList(v, func(v Revision) string { return got(ShowValue(v)) }))
 	}
 	out.tries(func() (string, error) {
-		v, err := locked_.RollBack(uint32(26))
+		v, err := locked_.RollBack(uint32(27))
 		_ = v
 		if err != nil {
 			return "", err
@@ -1506,7 +1540,7 @@ func objectModelScript(out *shown) {
 		return showObject(19), nil
 	}, func(v any) string { return got(ShowValue(v.(RevisionError))) })
 	out.tries(func() (string, error) {
-		v, err := locked_.StreamDecoded(ObjRef{Num: uint32(28), Gen: uint16(29)})
+		v, err := locked_.StreamDecoded(ObjRef{Num: uint32(29), Gen: uint16(30)})
 		_ = v
 		if err != nil {
 			return "", err
@@ -1514,7 +1548,7 @@ func objectModelScript(out *shown) {
 		return showBytes(v), nil
 	}, func(v any) string { return got(ShowValue(v.(CosError))) })
 	out.tries(func() (string, error) {
-		v, err := locked_.StreamImageInput(ObjRef{Num: uint32(31), Gen: uint16(32)})
+		v, err := locked_.StreamImageInput(ObjRef{Num: uint32(32), Gen: uint16(33)})
 		_ = v
 		if err != nil {
 			return "", err
@@ -1522,7 +1556,7 @@ func objectModelScript(out *shown) {
 		return showBytes(v), nil
 	}, func(v any) string { return got(ShowValue(v.(CosError))) })
 	out.tries(func() (string, error) {
-		v, err := locked_.StreamRaw(ObjRef{Num: uint32(34), Gen: uint16(35)})
+		v, err := locked_.StreamRaw(ObjRef{Num: uint32(35), Gen: uint16(36)})
 		_ = v
 		if err != nil {
 			return "", err
@@ -1530,7 +1564,7 @@ func objectModelScript(out *shown) {
 		return showBytes(v), nil
 	}, func(v any) string { return got(ShowValue(v.(CosError))) })
 	out.tries(func() (string, error) {
-		v, err := locked_.StreamRawEncrypted(ObjRef{Num: uint32(37), Gen: uint16(38)})
+		v, err := locked_.StreamRawEncrypted(ObjRef{Num: uint32(38), Gen: uint16(39)})
 		_ = v
 		if err != nil {
 			return "", err

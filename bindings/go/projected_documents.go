@@ -2871,6 +2871,19 @@ func (v *Document) Permissions() (answer Permissions, err error) {
 	return takeValue(out, readPermissions)
 }
 
+// PrefetchRanges: The byte ranges that a linearized file's hint tables say the page at `index` is made
+// of (Annex F): its own objects, and after them each group of shared ones that it names.
+func (v *Document) PrefetchRanges(index uint32) (answer [][2]uint64, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_document_prefetch_ranges(v.lent(), C.uint32_t(index), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) [][2]uint64 {
+		return readList(r, func(r *blockReader) [2]uint64 { r.parts(2); return [2]uint64{readUint[uint64](r), readUint[uint64](r)} })
+	})
+}
+
 // Readable: Whether the document can be read, or what it wants first.
 func (v *Document) Readable() (err error) {
 	defer runtime.KeepAlive(v)

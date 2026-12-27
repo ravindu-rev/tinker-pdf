@@ -217,6 +217,28 @@ fn document_permissions(
     )
 }
 
+/// The byte ranges that a linearized file's hint tables say the page at `index` is made
+/// of (Annex F): its own objects, and after them each group of shared ones that it names.
+#[pyfunction]
+#[pyo3(name = "prefetch_ranges", signature = (this, index))]
+fn document_prefetch_ranges(
+    py: Python<'_>,
+    this: &Bound<'_, crate::objects::PyDocument>,
+    index: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "document")?;
+    let index = crossing::node(index, "u32", "index")?;
+    let index: u32 = crossing::made(&index, "index", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::Document::prefetch_ranges(this, index)),
+        "[(u64u64)",
+        &cx,
+    )
+}
+
 /// Whether the document can be read, or what it wants first.
 #[pyfunction]
 #[pyo3(name = "readable", signature = (this))]
@@ -823,6 +845,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "Document",
         "permissions",
         wrap_pyfunction!(document_permissions, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "Document",
+        "prefetch_ranges",
+        wrap_pyfunction!(document_prefetch_ranges, module)?.into_any(),
     )?;
     method(
         module,

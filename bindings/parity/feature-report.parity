@@ -1,0 +1,6 @@
+# What a document has, by category.
+let report = open(@testdata/annotations.pdf).feature_report()
+show report
+show open(@testdata/form-fields.pdf).feature_report().form
+show open(@testdata/outline-3level.pdf).feature_report().outline
+rest

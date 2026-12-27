@@ -20,6 +20,7 @@ mod epub_faces;
 mod epub_markup;
 mod epub_package;
 mod export;
+mod feature_report;
 mod finishing;
 mod font_seam;
 mod forms;

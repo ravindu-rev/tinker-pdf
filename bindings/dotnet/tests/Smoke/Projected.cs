@@ -12,6 +12,7 @@ internal static class Projected
         ("first-values", RunFirstValuesScript),
         ("warning-kinds", RunWarningKindsScript),
         ("documents", RunDocumentsScript),
+        ("feature-report", RunFeatureReportScript),
         ("xmp", RunXmpScript),
         ("object-model", RunObjectModelScript),
         ("object-edits", RunObjectEditsScript),
@@ -200,6 +201,7 @@ internal static class Projected
         shown.Line(Shown.Option(@doc.Page(2u), v => Shown.Object(34)));
         shown.Line(Shown.List(@doc.Pages(), v => Shown.Object(34)));
         shown.Line(Value.Show(@doc.Permissions()));
+        shown.Line(Shown.List(@doc.PrefetchRanges(3u), v => Shown.Parts(Shown.Uint(v.Item1), Shown.Uint(v.Item2))));
         shown.Tries(() => { @doc.Readable(); return "none"; }, e => Shown.Arm(20, (int)((DocumentError)e)));
         foreach (var @page in @doc.Pages())
         {
@@ -245,6 +247,7 @@ internal static class Projected
         shown.Line(Shown.Option(@locked.Page(2u), v => Shown.Object(34)));
         shown.Line(Shown.List(@locked.Pages(), v => Shown.Object(34)));
         shown.Line(Value.Show(@locked.Permissions()));
+        shown.Line(Shown.List(@locked.PrefetchRanges(3u), v => Shown.Parts(Shown.Uint(v.Item1), Shown.Uint(v.Item2))));
         shown.Tries(() => { @locked.Readable(); return "none"; }, e => Shown.Arm(20, (int)((DocumentError)e)));
         shown.Line(Shown.Option(@locked.Encryption(), v => Value.Show(v)));
         shown.Fails(() => { _ = @locked.AuthenticateWithFileKey(new byte[] { 116, 111, 111, 32, 115, 104, 111, 114, 116 }); }, e => Value.Show(((FileKeyError)e)));
@@ -446,6 +449,14 @@ internal static class Projected
         }
     }
 
+    private static void RunFeatureReportScript(Shown shown)
+    {
+        var @report = Shown.GivenOpen(Shown.File("testdata/annotations.pdf")).FeatureReport();
+        shown.Line(Value.Show(@report));
+        shown.Line(Shown.Option(Shown.GivenOpen(Shown.File("testdata/form-fields.pdf")).FeatureReport().Form, v => Value.Show(v)));
+        shown.Line(Shown.List(Shown.GivenOpen(Shown.File("testdata/outline-3level.pdf")).FeatureReport().Outline, v => Value.Show(v)));
+    }
+
     private static void RunXmpScript(Shown shown)
     {
         using var @packet = XmpPacket.Read(new byte[] { 60, 114, 100, 102, 58, 82, 68, 70, 32, 120, 109, 108, 110, 115, 58, 114, 100, 102, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 119, 51, 46, 111, 114, 103, 47, 49, 57, 57, 57, 47, 48, 50, 47, 50, 50, 45, 114, 100, 102, 45, 115, 121, 110, 116, 97, 120, 45, 110, 115, 35, 34, 62, 60, 114, 100, 102, 58, 68, 101, 115, 99, 114, 105, 112, 116, 105, 111, 110, 32, 114, 100, 102, 58, 97, 98, 111, 117, 116, 61, 34, 34, 32, 120, 109, 108, 110, 115, 58, 100, 99, 61, 34, 104, 116, 116, 112, 58, 47, 47, 112, 117, 114, 108, 46, 111, 114, 103, 47, 100, 99, 47, 101, 108, 101, 109, 101, 110, 116, 115, 47, 49, 46, 49, 47, 34, 62, 60, 100, 99, 58, 102, 111, 114, 109, 97, 116, 62, 97, 112, 112, 108, 105, 99, 97, 116, 105, 111, 110, 47, 112, 100, 102, 60, 47, 100, 99, 58, 102, 111, 114, 109, 97, 116, 62, 60, 100, 99, 58, 116, 105, 116, 108, 101, 62, 60, 114, 100, 102, 58, 65, 108, 116, 62, 60, 114, 100, 102, 58, 108, 105, 32, 120, 109, 108, 58, 108, 97, 110, 103, 61, 34, 120, 45, 100, 101, 102, 97, 117, 108, 116, 34, 62, 84, 105, 100, 101, 115, 60, 47, 114, 100, 102, 58, 108, 105, 62, 60, 114, 100, 102, 58, 108, 105, 32, 120, 109, 108, 58, 108, 97, 110, 103, 61, 34, 102, 114, 34, 62, 77, 97, 114, 195, 169, 101, 115, 60, 47, 114, 100, 102, 58, 108, 105, 62, 60, 47, 114, 100, 102, 58, 65, 108, 116, 62, 60, 47, 100, 99, 58, 116, 105, 116, 108, 101, 62, 60, 47, 114, 100, 102, 58, 68, 101, 115, 99, 114, 105, 112, 116, 105, 111, 110, 62, 60, 47, 114, 100, 102, 58, 82, 68, 70, 62 });
@@ -512,18 +523,19 @@ internal static class Projected
         shown.Line(Shown.Uint(@cos.MaxObjectNumber()));
         shown.Line(Shown.Uint(@cos.ObjectStreamDecodes()));
         shown.Line(Value.Show(@cos.Permissions()));
-        shown.Line(Value.Show(@cos.Resolve(new PdfObject.Bool(false))));
-        shown.Line(Value.Show(@cos.ResolveKey(Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 14, 0, 255 }, new PdfObject.Null()), (new byte[] { 17, 0, 255 }, new PdfObject.Null()) }), new byte[] { 19, 0, 255 })));
-        shown.Tries(() => { var v = @cos.RevisionBytes(20u); return Shown.Bytes(v); }, e => Value.Show(((RevisionError)e)));
-        shown.Tries(() => { var v = @cos.RevisionChanges(21u, 22u); return Value.Show(v); }, e => Value.Show(((RevisionError)e)));
+        shown.Line(Shown.List(@cos.PrefetchRanges(9u), v => Shown.Parts(Shown.Uint(v.Item1), Shown.Uint(v.Item2))));
+        shown.Line(Value.Show(@cos.Resolve(new PdfObject.Bool(true))));
+        shown.Line(Value.Show(@cos.ResolveKey(Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 15, 0, 255 }, new PdfObject.Null()), (new byte[] { 18, 0, 255 }, new PdfObject.Null()) }), new byte[] { 20, 0, 255 })));
+        shown.Tries(() => { var v = @cos.RevisionBytes(21u); return Shown.Bytes(v); }, e => Value.Show(((RevisionError)e)));
+        shown.Tries(() => { var v = @cos.RevisionChanges(22u, 23u); return Value.Show(v); }, e => Value.Show(((RevisionError)e)));
         shown.Line(Shown.Uint(@cos.RevisionCount()));
-        shown.Tries(() => { var v = @cos.RevisionRange(23u); return Shown.Parts(Shown.Uint(v.Item1), Shown.Uint(v.Item2)); }, e => Value.Show(((RevisionError)e)));
+        shown.Tries(() => { var v = @cos.RevisionRange(24u); return Shown.Parts(Shown.Uint(v.Item1), Shown.Uint(v.Item2)); }, e => Value.Show(((RevisionError)e)));
         shown.Line(Shown.List(@cos.Revisions(), v => Value.Show(v)));
-        shown.Tries(() => { var v = @cos.RollBack(24u); return Shown.Object(19); }, e => Value.Show(((RevisionError)e)));
-        shown.Tries(() => { var v = @cos.StreamDecoded(new ObjRef(26u, (ushort)27)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
-        shown.Tries(() => { var v = @cos.StreamImageInput(new ObjRef(29u, (ushort)30)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
-        shown.Tries(() => { var v = @cos.StreamRaw(new ObjRef(32u, (ushort)33)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
-        shown.Tries(() => { var v = @cos.StreamRawEncrypted(new ObjRef(35u, (ushort)36)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
+        shown.Tries(() => { var v = @cos.RollBack(25u); return Shown.Object(19); }, e => Value.Show(((RevisionError)e)));
+        shown.Tries(() => { var v = @cos.StreamDecoded(new ObjRef(27u, (ushort)28)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
+        shown.Tries(() => { var v = @cos.StreamImageInput(new ObjRef(30u, (ushort)31)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
+        shown.Tries(() => { var v = @cos.StreamRaw(new ObjRef(33u, (ushort)34)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
+        shown.Tries(() => { var v = @cos.StreamRawEncrypted(new ObjRef(36u, (ushort)37)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
         shown.Line(Value.Show(@cos.Trailer()));
         shown.Line(Shown.List(@cos.Warnings(), v => Value.Show(v)));
         _ = @cos.Xref();
@@ -585,18 +597,19 @@ internal static class Projected
         shown.Line(Shown.Uint(@locked.MaxObjectNumber()));
         shown.Line(Shown.Uint(@locked.ObjectStreamDecodes()));
         shown.Line(Value.Show(@locked.Permissions()));
-        shown.Line(Value.Show(@locked.Resolve(new PdfObject.Bool(false))));
-        shown.Line(Value.Show(@locked.ResolveKey(Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 16, 0, 255 }, new PdfObject.Null()), (new byte[] { 19, 0, 255 }, new PdfObject.Null()) }), new byte[] { 21, 0, 255 })));
-        shown.Tries(() => { var v = @locked.RevisionBytes(22u); return Shown.Bytes(v); }, e => Value.Show(((RevisionError)e)));
-        shown.Tries(() => { var v = @locked.RevisionChanges(23u, 24u); return Value.Show(v); }, e => Value.Show(((RevisionError)e)));
+        shown.Line(Shown.List(@locked.PrefetchRanges(11u), v => Shown.Parts(Shown.Uint(v.Item1), Shown.Uint(v.Item2))));
+        shown.Line(Value.Show(@locked.Resolve(new PdfObject.Bool(true))));
+        shown.Line(Value.Show(@locked.ResolveKey(Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 17, 0, 255 }, new PdfObject.Null()), (new byte[] { 20, 0, 255 }, new PdfObject.Null()) }), new byte[] { 22, 0, 255 })));
+        shown.Tries(() => { var v = @locked.RevisionBytes(23u); return Shown.Bytes(v); }, e => Value.Show(((RevisionError)e)));
+        shown.Tries(() => { var v = @locked.RevisionChanges(24u, 25u); return Value.Show(v); }, e => Value.Show(((RevisionError)e)));
         shown.Line(Shown.Uint(@locked.RevisionCount()));
-        shown.Tries(() => { var v = @locked.RevisionRange(25u); return Shown.Parts(Shown.Uint(v.Item1), Shown.Uint(v.Item2)); }, e => Value.Show(((RevisionError)e)));
+        shown.Tries(() => { var v = @locked.RevisionRange(26u); return Shown.Parts(Shown.Uint(v.Item1), Shown.Uint(v.Item2)); }, e => Value.Show(((RevisionError)e)));
         shown.Line(Shown.List(@locked.Revisions(), v => Value.Show(v)));
-        shown.Tries(() => { var v = @locked.RollBack(26u); return Shown.Object(19); }, e => Value.Show(((RevisionError)e)));
-        shown.Tries(() => { var v = @locked.StreamDecoded(new ObjRef(28u, (ushort)29)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
-        shown.Tries(() => { var v = @locked.StreamImageInput(new ObjRef(31u, (ushort)32)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
-        shown.Tries(() => { var v = @locked.StreamRaw(new ObjRef(34u, (ushort)35)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
-        shown.Tries(() => { var v = @locked.StreamRawEncrypted(new ObjRef(37u, (ushort)38)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
+        shown.Tries(() => { var v = @locked.RollBack(27u); return Shown.Object(19); }, e => Value.Show(((RevisionError)e)));
+        shown.Tries(() => { var v = @locked.StreamDecoded(new ObjRef(29u, (ushort)30)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
+        shown.Tries(() => { var v = @locked.StreamImageInput(new ObjRef(32u, (ushort)33)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
+        shown.Tries(() => { var v = @locked.StreamRaw(new ObjRef(35u, (ushort)36)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
+        shown.Tries(() => { var v = @locked.StreamRawEncrypted(new ObjRef(38u, (ushort)39)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
         shown.Line(Value.Show(@locked.Trailer()));
         shown.Line(Shown.List(@locked.Warnings(), v => Value.Show(v)));
         _ = @locked.Xref();

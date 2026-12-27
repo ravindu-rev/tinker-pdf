@@ -1346,6 +1346,23 @@ func (v *CosDocument) Permissions() (answer Permissions, err error) {
 	return takeValue(out, readPermissions)
 }
 
+// PrefetchRanges: The byte ranges that a linearized file's hint tables say page `index` is made of
+// (F.4): the run of its own objects, and after it each group of shared objects that it
+// names, once, in the table's order, whether that lies among the first page's or in a
+// section of its own.
+func (v *CosDocument) PrefetchRanges(index uint32) (answer [][2]uint64, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus {
+		return C.tpdf_cos_document_prefetch_ranges(v.lent(), C.uint32_t(index), &out)
+	}); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) [][2]uint64 {
+		return readList(r, func(r *blockReader) [2]uint64 { r.parts(2); return [2]uint64{readUint[uint64](r), readUint[uint64](r)} })
+	})
+}
+
 // CosDocumentReopen: Reopens `base` with `update`, an incremental section written after its
 // bytes, appended to them — reading only the update, and keeping the
 // base's state for everything the update leaves alone
