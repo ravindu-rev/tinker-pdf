@@ -576,11 +576,12 @@ fn tag_soup_opens_as_the_tree_html_builds_pixel_for_pixel() {
     assert_eq!(titled.metadata().title.as_deref(), Some("Soup"));
 }
 
-/// **The button of a customizable `<select>` shows the option that is selected**: the
-/// page is, pixel for pixel, the page whose `<selectedcontent>` has that option's content
-/// written in it. A page that is XML is what is written.
+/// **A `<select>` shows the option that it selects**, one with a button of its own as any
+/// other, and none of the rest: the page is, pixel for pixel, the page whose
+/// `<selectedcontent>` has that option's content written in it, and what is shown is no
+/// other where the page is XML, whose reader copies nothing into it.
 #[test]
-fn the_button_of_a_select_shows_the_option_it_selects() {
+fn a_select_with_a_button_shows_the_option_it_selects() {
     let page = |shown: &str, end: &str| {
         format!(
             "<html><body><p>Sort by <select><button><selectedcontent>{shown}</selectedcontent>\
@@ -599,11 +600,11 @@ fn the_button_of_a_select_shows_the_option_it_selects() {
         let text = page_text(document, 0);
         text.split_whitespace().map(str::to_owned).collect()
     };
-    let expected = ["Sort", "by", "date", "first", "name", "date", "first"];
+    let expected = ["Sort", "by", "date", "first"];
     assert_eq!(words(&opened), expected);
     assert_eq!(words(&twin), expected);
     let as_written = open(page("", whole).as_bytes());
-    assert_eq!(words(&as_written), ["Sort", "by", "name", "date", "first"]);
+    assert_eq!(words(&as_written), expected);
 }
 
 /// **A `<br>` breaks its line whichever reader built the tree** (HTML
