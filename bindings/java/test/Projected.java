@@ -71,6 +71,7 @@ final class Projected {
         each.accept("search", Projected::searchScript);
         each.accept("redaction", Projected::redactionScript);
         each.accept("structure-edits", Projected::structureEditsScript);
+        each.accept("limits", Projected::limitsScript);
         each.accept("writers", Projected::writersScript);
         each.accept("accessible-html", Projected::accessibleHtmlScript);
         each.accept("patterns", Projected::patternsScript);
@@ -816,7 +817,7 @@ final class Projected {
             shown.line(one_.show());
         }
         shown.line(SourceMiss.at(new Tuple2<>(8L, 9L)).show());
-        for (OpenError one_ : java.util.List.of(new OpenError.NotAPdf(), new OpenError.Empty(), new OpenError.UnsupportedArchive(ArchiveRefusal.ENCRYPTED), new OpenError.SourceUnavailable(new SourceMiss(new Tuple2<>(4L, 5L))), new OpenError.NeedsRepair(new Warning(7L, new ObjRef(10L, 11), new WarningKind.PageCountMismatch())), new OpenError.Gzip(new GzipRefusal.TooLarge()), new OpenError.SecurityHandler(new HandlerFault.KeyLength(EncryptionCipher.NONE, 16L)))) {
+        for (OpenError one_ : java.util.List.of(new OpenError.NotAPdf(), new OpenError.Empty(), new OpenError.UnsupportedArchive(ArchiveRefusal.ENCRYPTED), new OpenError.SourceUnavailable(new SourceMiss(new Tuple2<>(4L, 5L))), new OpenError.NeedsRepair(new Warning(7L, new ObjRef(10L, 11), new WarningKind.PageCountMismatch())), new OpenError.Gzip(new GzipRefusal.TooLarge()), new OpenError.SecurityHandler(new HandlerFault.KeyLength(EncryptionCipher.NONE, 16L)), new OpenError.Limit(new LimitRefusal("t18\u00e9", 19L, 20L)))) {
             shown.line(one_.show());
         }
         for (ArchiveRefusal one_ : java.util.List.of(ArchiveRefusal.NOT_A_ZIP, ArchiveRefusal.DAMAGED, ArchiveRefusal.ENCRYPTED, ArchiveRefusal.MULTI_DISK, ArchiveRefusal.ZIP64_OUT_OF_BOUNDS, ArchiveRefusal.NO_IMAGES, ArchiveRefusal.TOO_LARGE, ArchiveRefusal.UNREADABLE_PACKAGE, ArchiveRefusal.INTERLEAVED, ArchiveRefusal.INVALID_PART_NAME, ArchiveRefusal.AMBIGUOUS_PART_NAMES, ArchiveRefusal.NO_FIXED_PAGES, ArchiveRefusal.UNREADABLE_CONTAINER, ArchiveRefusal.ROOTFILE_MISSING, ArchiveRefusal.ENCRYPTED_RESOURCES, ArchiveRefusal.UNPAGINATED_BOOK, ArchiveRefusal.UNREADABLE_PACKAGE_DOCUMENT, ArchiveRefusal.UNSUPPORTED_PACKAGE_VERSION, ArchiveRefusal.EMPTY_SPINE, ArchiveRefusal.NOT_A_MAIL)) {
@@ -3532,9 +3533,10 @@ final class Projected {
         shown.line(Shown.real(report_.margin()));
         shown.line(Shown.option(tree_.body(), v0 -> Shown.object(888)));
         shown.line(Shown.option(tree_.root(), v0 -> Shown.object(888)));
-        for (OpenOptions one_ : java.util.List.of(new OpenOptions(new Tuple2<>(1.75, 2.75), 3.75, null, false, new CacheLimits(9L), null, "t12\u00e9", true, java.util.List.of(cards_, cards_), null, new Typography(LineBreaking.GREEDY, false)), new OpenOptions(new Tuple2<>(21.75, 22.75), 23.75, null, false, null, null, null, false, java.util.List.of(cards_, cards_), null, new Typography(LineBreaking.OPTIMAL, true)))) {
+        for (OpenOptions one_ : java.util.List.of(new OpenOptions(new Tuple2<>(1.75, 2.75), 3.75, null, false, new CacheLimits(9L), null, "t12\u00e9", true, java.util.List.of(cards_, cards_), null, new Typography(LineBreaking.GREEDY, false), new DocumentLimits(new ObjectLimits(23L, 24L, 25L, 26L, 27L, 28L, 29L, 30L, 31L, 32L, 33L, 34L, 35L), new ModelLimits(37L, 38L, 39L, 40L, 41L, 42L, 43L, 44L, 45L, 46L, 47L, 48L, 49L), new ScriptLimits(51L, 52L, 53L, 54L, 55L, 56L, 57L, 58L, 59L, 60L, 61L), new ImageLimits(63L, 64L, 65L, 66L, 67L, 68L), new ColourLimits(70L, 71L, 72L, 73L, 74L, 75L, 76L, 77L, 78L, 79L, 80L, 81L, 82L), new ContentLimits(84L, 85L, 86L, 87L, 88L), new DrawingLimits(90L, 91L, 92L, 93L, 94L, 95L, 96L, 97L))), new OpenOptions(new Tuple2<>(98.75, 99.75), 100.75, null, true, null, null, null, true, java.util.List.of(cards_, cards_), null, new Typography(LineBreaking.OPTIMAL, false), new DocumentLimits(new ObjectLimits(117L, 118L, 119L, 120L, 121L, 122L, 123L, 124L, 125L, 126L, 127L, 128L, 129L), new ModelLimits(131L, 132L, 133L, 134L, 135L, 136L, 137L, 138L, 139L, 140L, 141L, 142L, 143L), new ScriptLimits(145L, 146L, 147L, 148L, 149L, 150L, 151L, 152L, 153L, 154L, 155L), new ImageLimits(157L, 158L, 159L, 160L, 161L, 162L), new ColourLimits(164L, 165L, 166L, 167L, 168L, 169L, 170L, 171L, 172L, 173L, 174L, 175L, 176L), new ContentLimits(178L, 179L, 180L, 181L, 182L), new DrawingLimits(184L, 185L, 186L, 187L, 188L, 189L, 190L, 191L))))) {
             shown.line(one_.show());
-            shown.line(one_.withCacheLimits(new CacheLimits(39L)).show());
+            shown.line(one_.withCacheLimits(new CacheLimits(193L)).show());
+            shown.line(one_.withLimits(new DocumentLimits(new ObjectLimits(196L, 197L, 198L, 199L, 200L, 201L, 202L, 203L, 204L, 205L, 206L, 207L, 208L), new ModelLimits(210L, 211L, 212L, 213L, 214L, 215L, 216L, 217L, 218L, 219L, 220L, 221L, 222L), new ScriptLimits(224L, 225L, 226L, 227L, 228L, 229L, 230L, 231L, 232L, 233L, 234L), new ImageLimits(236L, 237L, 238L, 239L, 240L, 241L), new ColourLimits(243L, 244L, 245L, 246L, 247L, 248L, 249L, 250L, 251L, 252L, 253L, 254L, 255L), new ContentLimits(257L, 258L, 259L, 260L, 261L), new DrawingLimits(263L, 264L, 265L, 266L, 267L, 268L, 269L, 270L))).show());
         }
         for (DataUrls one_ : java.util.List.of(new DataUrls(files_), new DataUrls(files_))) {
             shown.line(one_.show());
@@ -5376,6 +5378,16 @@ final class Projected {
         shown.line("none");
         shown.line(Shown.unsigned(Shown.givenOpen(Shown.givenSaved(editor_)).structure().elementCount()));
         shown.fails(() -> StructureEdit.add(Shown.givenEdit(Shown.givenOpen(Shown.file("testdata/simple-text.pdf"))), ElementPlace.lastIn(null), role_), e -> ((StructureEditError) e).show());
+    }
+
+    private static void limitsScript(Shown shown) {
+        DocumentLimits own_ = DocumentLimits.defaults();
+        shown.line(own_.show());
+        shown.line(DocumentLimits.ceilings().show());
+        DocumentLimits strict_ = own_.withObjects(own_.objects().withMaxNestDepth(40L));
+        Document doc_ = Document.openWith(Shown.file("testdata/simple-text.pdf"), OpenOptions.defaults().withLimits(strict_));
+        shown.line(Shown.signed(doc_.limits().objects().maxNestDepth()));
+        shown.fails(() -> Document.openWith(Shown.file("testdata/simple-text.pdf"), OpenOptions.defaults().withLimits(own_.withDrawing(own_.drawing().withMaxPagePixels(1000000000000L)))), e -> ((OpenError) e).show());
     }
 
     private static void writersScript(Shown shown) {

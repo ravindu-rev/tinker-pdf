@@ -30,6 +30,7 @@ mod host_resources;
 mod images;
 mod journal;
 mod layers;
+mod limits;
 mod measurement;
 mod media;
 mod model;
@@ -353,6 +354,14 @@ pub fn default_of(of: u16, cx: &crate::Cx) -> Option<crate::Node> {
         1527 => <tinker_pdf::structure_edit::ElementRole>::default().take(cx),
         1532 => <tinker_pdf::OutputOptions>::default().take(cx),
         1533 => <tinker_pdf::OutputPart>::default().take(cx),
+        1536 => <tinker_pdf::ColourLimits>::default().take(cx),
+        1537 => <tinker_pdf::ContentLimits>::default().take(cx),
+        1538 => <tinker_pdf::DocumentLimits>::default().take(cx),
+        1539 => <tinker_pdf::DrawingLimits>::default().take(cx),
+        1540 => <tinker_pdf::ImageLimits>::default().take(cx),
+        1542 => <tinker_pdf::ModelLimits>::default().take(cx),
+        1543 => <tinker_pdf::ObjectLimits>::default().take(cx),
+        1544 => <tinker_pdf::ScriptLimits>::default().take(cx),
         _ => return None,
     })
 }

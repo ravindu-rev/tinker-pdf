@@ -17,16 +17,17 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param handlers The host's own makers of documents, asked in this order for a file that nothing here opens (<code>DocumentHandler</code>): a format the engine does not read, or a container it knows and refuses. The first that makes a document of it has made this one, and <code>Document::handled_by</code> says which it was.
  * @param securityHandler What opens a PDF whose <code>/Filter</code> names a security handler this engine does not have: the host's own (<code>SecurityHandler</code>).
  * @param typography How finely the text of a reflowable document is set (<code>Typography</code>). A page of a book that states its own layout, a pre-paginated one, is as its publisher set it.
+ * @param limits What the document is held to while it is open (<code>DocumentLimits</code>): how much of anything its bytes may ask for, whatever format it is of.
  */
-public record OpenOptions(Tuple2<Double, Double> page, double fontSize, FontProvider fonts, boolean metricMatching, CacheLimits cacheLimits, ResourceProvider resources, String address, boolean refuseRepair, java.util.List<DocumentHandler> handlers, SecurityHandler securityHandler, Typography typography) implements Value {
+public record OpenOptions(Tuple2<Double, Double> page, double fontSize, FontProvider fonts, boolean metricMatching, CacheLimits cacheLimits, ResourceProvider resources, String address, boolean refuseRepair, java.util.List<DocumentHandler> handlers, SecurityHandler securityHandler, Typography typography, DocumentLimits limits) implements Value {
     static OpenOptions read(BlockReader r) {
         r.record(899);
-        return r.done(r.more(11), new OpenOptions(r.parts(2, x0 -> new Tuple2<>(r.real(), r.real())), r.real(), r.option(x0 -> FontProvider.own(r.object(NativeFontSeam.tpdf_font_provider_take))), r.bool(), r.option(CacheLimits::read), r.option(x0 -> ResourceProvider.own(r.object(NativeHostResources.tpdf_resource_provider_take))), r.option(BlockReader::text), r.bool(), r.list(x0 -> DocumentHandler.own(r.object(NativeOpeners.tpdf_document_handler_take))), r.option(x0 -> SecurityHandler.own(r.object(NativeSecurityHandlers.tpdf_security_handler_take))), Typography.read(r)));
+        return r.done(r.more(12), new OpenOptions(r.parts(2, x0 -> new Tuple2<>(r.real(), r.real())), r.real(), r.option(x0 -> FontProvider.own(r.object(NativeFontSeam.tpdf_font_provider_take))), r.bool(), r.option(CacheLimits::read), r.option(x0 -> ResourceProvider.own(r.object(NativeHostResources.tpdf_resource_provider_take))), r.option(BlockReader::text), r.bool(), r.list(x0 -> DocumentHandler.own(r.object(NativeOpeners.tpdf_document_handler_take))), r.option(x0 -> SecurityHandler.own(r.object(NativeSecurityHandlers.tpdf_security_handler_take))), Typography.read(r), DocumentLimits.read(r)));
     }
 
     @Override
     public void write(BlockWriter w) {
-        w.record(899, 0, 11);
+        w.record(899, 0, 12);
         w.parts(2);
         w.real(page.v0());
         w.real(page.v1());
@@ -40,6 +41,7 @@ public record OpenOptions(Tuple2<Double, Double> page, double fontSize, FontProv
         w.list(handlers, (x0, v0) -> w.object(v0, NativeOpeners.tpdf_document_handler_value));
         w.object(securityHandler, NativeSecurityHandlers.tpdf_security_handler_value);
         w.value(typography);
+        w.value(limits);
     }
 
     /** The facade's default, to set the fields of. */
@@ -53,22 +55,22 @@ public record OpenOptions(Tuple2<Double, Double> page, double fontSize, FontProv
 
     /** The same with another {@link #page}. */
     public OpenOptions withPage(Tuple2<Double, Double> page) {
-        return new OpenOptions(page, fontSize, fonts, metricMatching, cacheLimits, resources, address, refuseRepair, handlers, securityHandler, typography);
+        return new OpenOptions(page, fontSize, fonts, metricMatching, cacheLimits, resources, address, refuseRepair, handlers, securityHandler, typography, limits);
     }
 
     /** The same with another {@link #fontSize}. */
     public OpenOptions withFontSize(double fontSize) {
-        return new OpenOptions(page, fontSize, fonts, metricMatching, cacheLimits, resources, address, refuseRepair, handlers, securityHandler, typography);
+        return new OpenOptions(page, fontSize, fonts, metricMatching, cacheLimits, resources, address, refuseRepair, handlers, securityHandler, typography, limits);
     }
 
     /** The same with another {@link #refuseRepair}. */
     public OpenOptions withRefuseRepair(boolean refuseRepair) {
-        return new OpenOptions(page, fontSize, fonts, metricMatching, cacheLimits, resources, address, refuseRepair, handlers, securityHandler, typography);
+        return new OpenOptions(page, fontSize, fonts, metricMatching, cacheLimits, resources, address, refuseRepair, handlers, securityHandler, typography, limits);
     }
 
     /** The same with another {@link #handlers}. */
     public OpenOptions withHandlers(java.util.List<DocumentHandler> handlers) {
-        return new OpenOptions(page, fontSize, fonts, metricMatching, cacheLimits, resources, address, refuseRepair, handlers, securityHandler, typography);
+        return new OpenOptions(page, fontSize, fonts, metricMatching, cacheLimits, resources, address, refuseRepair, handlers, securityHandler, typography, limits);
     }
 
     /** Options laying a reflowable document into a page box, in points. */
@@ -118,6 +120,18 @@ public record OpenOptions(Tuple2<Double, Double> page, double fontSize, FontProv
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
             Native.check(NativeOpeners.tpdf_open_options_with_handler, call.value(this::write), call.lend(handler), out);
+            return call.take(out, OpenOptions::read);
+        }
+    }
+
+    /**
+     * The same options with what the document is held to
+     * (<code>OpenOptions::limits</code>).
+     */
+    public OpenOptions withLimits(DocumentLimits limits) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOpeners.tpdf_open_options_with_limits, call.value(this::write), call.value(limits::write), out);
             return call.take(out, OpenOptions::read);
         }
     }

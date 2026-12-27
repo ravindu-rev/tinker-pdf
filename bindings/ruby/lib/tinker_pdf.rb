@@ -69,7 +69,7 @@ module TinkerPdf
     # first field to refuse and why.
     CALC_ERROR_REJECTED = 19
     # `CalcError::TooManyFields`: More fields carry a calculate action than
-    # `limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the
+    # `crate::limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the
     # same reason a failing script refuses the pass.
     CALC_ERROR_TOO_MANY_FIELDS = 20
     # `CalcError::NoSuchField`: `formatted_value` was asked about a field the form does not have.
@@ -159,7 +159,7 @@ module TinkerPdf
     # states another encryption than the document's, which its password did
     # not open: what its strings and streams say cannot be compared.
     REVISION_ERROR_LOCKED = 48
-    # `ScriptError::TooLong`: Source past `limits::MAX_SCRIPT_LEN`, or a `/JS` the field model
+    # `ScriptError::TooLong`: Source past `crate::limits::MAX_SCRIPT_LEN`, or a `/JS` the field model
     # already reported as `crate::form::Script::Oversize`.
     SCRIPT_ERROR_TOO_LONG = 49
     # `ScriptError::BadToken`: A character the subset's grammar has no token for.
@@ -192,18 +192,18 @@ module TinkerPdf
     # `ScriptError::NotStorable`: A value that is not a finite number where one is required, or a value
     # with no sensible text form to store.
     SCRIPT_ERROR_NOT_STORABLE = 62
-    # `ScriptError::StringTooLong`: A string past `limits::MAX_SCRIPT_STRING`.
+    # `ScriptError::StringTooLong`: A string past `crate::limits::MAX_SCRIPT_STRING`.
     SCRIPT_ERROR_STRING_TOO_LONG = 63
-    # `ScriptError::ArrayTooLong`: An array past `limits::MAX_SCRIPT_ARRAY`.
+    # `ScriptError::ArrayTooLong`: An array past `crate::limits::MAX_SCRIPT_ARRAY`.
     SCRIPT_ERROR_ARRAY_TOO_LONG = 64
-    # `ScriptError::TooManyVars`: More variables than `limits::MAX_SCRIPT_VARS`.
+    # `ScriptError::TooManyVars`: More variables than `crate::limits::MAX_SCRIPT_VARS`.
     SCRIPT_ERROR_TOO_MANY_VARS = 65
     # `ScriptError::NotADefinition`: Something at document scope that is not a function definition
     # (7.7.4).
     SCRIPT_ERROR_NOT_A_DEFINITION = 66
     # `ScriptError::Recursion`: A function that calls itself, directly or through another.
     SCRIPT_ERROR_RECURSION = 67
-    # `ScriptError::TooManyFunctions`: More document-level functions than `limits::MAX_SCRIPT_FUNCTIONS`.
+    # `ScriptError::TooManyFunctions`: More document-level functions than `crate::limits::MAX_SCRIPT_FUNCTIONS`.
     SCRIPT_ERROR_TOO_MANY_FUNCTIONS = 68
     # `TreeWriteError::DuplicateName`: Two entries carry this name. 7.9.6 maps each key to one value, and a
     # reader given two finds whichever its search happens to reach first, so
@@ -1919,6 +1919,9 @@ module TinkerPdf
     OUTPUT_ERROR_PWG = 693
     # `OutputError::Resolutions`: A page is drawn in square pixels, and `OutputOptions::pwg` says that they are not.
     OUTPUT_ERROR_RESOLUTIONS = 694
+    # `OpenError::Limit`: One of `OpenOptions::limits` is past the most that it may be: which one, what was
+    # asked and what may be. Nothing was read.
+    OPEN_ERROR_LIMIT = 695
     # </projected statuses>
   end
 

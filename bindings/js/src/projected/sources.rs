@@ -130,7 +130,12 @@ export type OpenError =
    * What `OpenOptions::security_handler` answered for the document cannot
    * be used, and which way: a fault of the host's, not of the file's.
    */
-  | { kind: "security_handler"; value: HandlerFault };
+  | { kind: "security_handler"; value: HandlerFault }
+  /**
+   * One of `OpenOptions::limits` is past the most that it may be: which one, what was
+   * asked and what may be. Nothing was read.
+   */
+  | { kind: "limit"; value: LimitRefusal };
 /** A range a source could not supply. */
 export interface SourceMiss {
   /** The bytes the engine asked for and did not get. */

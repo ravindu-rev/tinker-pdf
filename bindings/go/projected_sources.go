@@ -143,7 +143,7 @@ func (v *CountingSource) lent() *C.TpdfCountingSource {
 
 // OpenError: Why a document could not be opened.
 //
-// It is one of OpenErrorNotAPdf, OpenErrorEmpty, OpenErrorUnsupportedArchive, OpenErrorSourceUnavailable, OpenErrorNeedsRepair, OpenErrorGzip, OpenErrorSecurityHandler.
+// It is one of OpenErrorNotAPdf, OpenErrorEmpty, OpenErrorUnsupportedArchive, OpenErrorSourceUnavailable, OpenErrorNeedsRepair, OpenErrorGzip, OpenErrorSecurityHandler, OpenErrorLimit.
 type OpenError interface {
 	Value
 	isOpenError()
@@ -245,6 +245,21 @@ func (v OpenErrorSecurityHandler) write(w *blockWriter) {
 	w.value(v.Value)
 }
 
+// OpenErrorLimit: One of `OpenOptions::limits` is past the most that it may be: which one, what was
+// asked and what may be. Nothing was read.
+type OpenErrorLimit struct {
+	// Value: One of `OpenOptions::limits` is past the most that it may be: which one, what was
+	// asked and what may be. Nothing was read.
+	Value LimitRefusal
+}
+
+func (OpenErrorLimit) isOpenError() {}
+
+func (v OpenErrorLimit) write(w *blockWriter) {
+	w.record(80, 7, 1)
+	v.Value.write(w)
+}
+
 func readOpenError(r *blockReader) OpenError {
 	arm, fields := r.arms(80)
 	switch arm {
@@ -274,6 +289,10 @@ func readOpenError(r *blockReader) OpenError {
 		return v
 	case 6:
 		v := OpenErrorSecurityHandler{Value: readHandlerFault(r)}
+		r.skip(fields - 1)
+		return v
+	case 7:
+		v := OpenErrorLimit{Value: readLimitRefusal(r)}
 		r.skip(fields - 1)
 		return v
 	}

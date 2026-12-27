@@ -1428,6 +1428,28 @@ fn open_options_with_handler(
     )
 }
 
+/// The same options with what the document is held to
+/// (`OpenOptions::limits`).
+#[pyfunction]
+#[pyo3(name = "with_limits", signature = (this, limits))]
+fn open_options_with_limits(
+    py: Python<'_>,
+    this: &Bound<'_, PyAny>,
+    limits: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#899;", "open_options")?;
+    let this: tinker_pdf::OpenOptions = crossing::made(&this, "open_options", &cx)?;
+    let limits = crossing::node(limits, "#1538;", "limits")?;
+    let limits: tinker_pdf::DocumentLimits = crossing::made(&limits, "limits", &cx)?;
+    crossing::give(
+        py,
+        tinker_pdf::OpenOptions::with_limits(this, limits),
+        "#899;",
+        &cx,
+    )
+}
+
 /// The same options with metric matching on or off
 /// (`OpenOptions::metric_matching`).
 #[pyfunction]
@@ -3207,6 +3229,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "OpenOptions",
         "with_handler",
         wrap_pyfunction!(open_options_with_handler, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OpenOptions",
+        "with_limits",
+        wrap_pyfunction!(open_options_with_limits, module)?.into_any(),
     )?;
     method(
         module,

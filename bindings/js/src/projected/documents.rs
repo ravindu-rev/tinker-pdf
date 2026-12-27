@@ -93,7 +93,7 @@ export type CalcError =
   | { kind: "rejected"; value: FillRejection }
   /**
    * More fields carry a calculate action than
-   * `limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the
+   * `crate::limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the
    * same reason a failing script refuses the pass.
    */
   | { kind: "too_many_fields"; value: number }
@@ -522,7 +522,7 @@ export interface Permissions {
 /** Why a script would not run. */
 export type ScriptError =
   /**
-   * Source past `limits::MAX_SCRIPT_LEN`, or a `/JS` the field model
+   * Source past `crate::limits::MAX_SCRIPT_LEN`, or a `/JS` the field model
    * already reported as `crate::form::Script::Oversize`.
    */
   | "too_long"
@@ -564,11 +564,11 @@ export type ScriptError =
    * with no sensible text form to store.
    */
   | "not_storable"
-  /** A string past `limits::MAX_SCRIPT_STRING`. */
+  /** A string past `crate::limits::MAX_SCRIPT_STRING`. */
   | "string_too_long"
-  /** An array past `limits::MAX_SCRIPT_ARRAY`. */
+  /** An array past `crate::limits::MAX_SCRIPT_ARRAY`. */
   | "array_too_long"
-  /** More variables than `limits::MAX_SCRIPT_VARS`. */
+  /** More variables than `crate::limits::MAX_SCRIPT_VARS`. */
   | "too_many_vars"
   /**
    * Something at document scope that is not a function definition
@@ -577,7 +577,7 @@ export type ScriptError =
   | "not_a_definition"
   /** A function that calls itself, directly or through another. */
   | "recursion"
-  /** More document-level functions than `limits::MAX_SCRIPT_FUNCTIONS`. */
+  /** More document-level functions than `crate::limits::MAX_SCRIPT_FUNCTIONS`. */
   | "too_many_functions";
 /** Where a link annotation or an outline entry goes. */
 export type Target =

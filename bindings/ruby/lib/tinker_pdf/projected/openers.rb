@@ -100,6 +100,7 @@ module TinkerPdf
     extern 'int tpdf_open_options_with_cache_limits(void *open_options, void *limits, void **out)'
     extern 'int tpdf_open_options_with_fonts(void *open_options, void *provider, void **out)'
     extern 'int tpdf_open_options_with_handler(void *open_options, void *handler, void **out)'
+    extern 'int tpdf_open_options_with_limits(void *open_options, void *limits, void **out)'
     extern 'int tpdf_open_options_with_metric_matching(void *open_options, int on, void **out)'
     extern 'int tpdf_open_options_with_repair_refused(void *open_options, int on, void **out)'
     extern 'int tpdf_open_options_with_resources(void *open_options, void *provider, void **out)'
@@ -287,7 +288,8 @@ module TinkerPdf
   # handlers:: The host's own makers of documents, asked in this order for a file that nothing here opens (`DocumentHandler`): a format the engine does not read, or a container it knows and refuses. The first that makes a document of it has made this one, and `Document::handled_by` says which it was.
   # security_handler:: What opens a PDF whose `/Filter` names a security handler this engine does not have: the host's own (`SecurityHandler`).
   # typography:: How finely the text of a reflowable document is set (`Typography`). A page of a book that states its own layout, a pre-paginated one, is as its publisher set it.
-  OpenOptions = Values.struct(899, 'OpenOptions', page: '(rr)', font_size: 'r', fonts: '?#71;', metric_matching: 'b', cache_limits: '?#105;', resources: '?#911;', address: '?t', refuse_repair: 'b', handlers: '[#1364;', security_handler: '?#1427;', typography: '#1434;')
+  # limits:: What the document is held to while it is open (`DocumentLimits`): how much of anything its bytes may ask for, whatever format it is of.
+  OpenOptions = Values.struct(899, 'OpenOptions', page: '(rr)', font_size: 'r', fonts: '?#71;', metric_matching: 'b', cache_limits: '?#105;', resources: '?#911;', address: '?t', refuse_repair: 'b', handlers: '[#1364;', security_handler: '?#1427;', typography: '#1434;', limits: '#1538;')
 
   # The page a document made by `FromHtml::from_html` is laid into.
   #
@@ -1876,6 +1878,14 @@ module TinkerPdf
     def with_handler(handler)
       Crossing.open do |call|
         call.answer('#899;') { |out| Native.tpdf_open_options_with_handler(call.value(self, '#899;', 'open_options'), call.lend(handler, 1364, 'handler'), out) }
+      end
+    end
+
+    # The same options with what the document is held to
+    # (`OpenOptions::limits`).
+    def with_limits(limits)
+      Crossing.open do |call|
+        call.answer('#899;') { |out| Native.tpdf_open_options_with_limits(call.value(self, '#899;', 'open_options'), call.value(limits, '#1538;', 'limits'), out) }
       end
     end
 

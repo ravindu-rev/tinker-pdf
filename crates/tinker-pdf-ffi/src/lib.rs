@@ -237,7 +237,7 @@ pub enum TpdfStatus {
     /// first field to refuse and why.
     CalcErrorRejected = 19,
     /// `CalcError::TooManyFields`: More fields carry a calculate action than
-    /// `limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the
+    /// `crate::limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the
     /// same reason a failing script refuses the pass.
     CalcErrorTooManyFields = 20,
     /// `CalcError::NoSuchField`: `formatted_value` was asked about a field the form does not have.
@@ -327,7 +327,7 @@ pub enum TpdfStatus {
     /// states another encryption than the document's, which its password did
     /// not open: what its strings and streams say cannot be compared.
     RevisionErrorLocked = 48,
-    /// `ScriptError::TooLong`: Source past `limits::MAX_SCRIPT_LEN`, or a `/JS` the field model
+    /// `ScriptError::TooLong`: Source past `crate::limits::MAX_SCRIPT_LEN`, or a `/JS` the field model
     /// already reported as `crate::form::Script::Oversize`.
     ScriptErrorTooLong = 49,
     /// `ScriptError::BadToken`: A character the subset's grammar has no token for.
@@ -360,18 +360,18 @@ pub enum TpdfStatus {
     /// `ScriptError::NotStorable`: A value that is not a finite number where one is required, or a value
     /// with no sensible text form to store.
     ScriptErrorNotStorable = 62,
-    /// `ScriptError::StringTooLong`: A string past `limits::MAX_SCRIPT_STRING`.
+    /// `ScriptError::StringTooLong`: A string past `crate::limits::MAX_SCRIPT_STRING`.
     ScriptErrorStringTooLong = 63,
-    /// `ScriptError::ArrayTooLong`: An array past `limits::MAX_SCRIPT_ARRAY`.
+    /// `ScriptError::ArrayTooLong`: An array past `crate::limits::MAX_SCRIPT_ARRAY`.
     ScriptErrorArrayTooLong = 64,
-    /// `ScriptError::TooManyVars`: More variables than `limits::MAX_SCRIPT_VARS`.
+    /// `ScriptError::TooManyVars`: More variables than `crate::limits::MAX_SCRIPT_VARS`.
     ScriptErrorTooManyVars = 65,
     /// `ScriptError::NotADefinition`: Something at document scope that is not a function definition
     /// (7.7.4).
     ScriptErrorNotADefinition = 66,
     /// `ScriptError::Recursion`: A function that calls itself, directly or through another.
     ScriptErrorRecursion = 67,
-    /// `ScriptError::TooManyFunctions`: More document-level functions than `limits::MAX_SCRIPT_FUNCTIONS`.
+    /// `ScriptError::TooManyFunctions`: More document-level functions than `crate::limits::MAX_SCRIPT_FUNCTIONS`.
     ScriptErrorTooManyFunctions = 68,
     /// `TreeWriteError::DuplicateName`: Two entries carry this name. 7.9.6 maps each key to one value, and a
     /// reader given two finds whichever its search happens to reach first, so
@@ -2087,6 +2087,9 @@ pub enum TpdfStatus {
     OutputErrorPwg = 693,
     /// `OutputError::Resolutions`: A page is drawn in square pixels, and `OutputOptions::pwg` says that they are not.
     OutputErrorResolutions = 694,
+    /// `OpenError::Limit`: One of `OpenOptions::limits` is past the most that it may be: which one, what was
+    /// asked and what may be. Nothing was read.
+    OpenErrorLimit = 695,
     // </projected statuses>
 }
 

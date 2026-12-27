@@ -1,0 +1,9 @@
+# What a document is held to: the engine's own limits, a caller's, and one past its ceiling.
+let own = DocumentLimits::DEFAULT
+show own
+show DocumentLimits::ceilings()
+let strict = DocumentLimits { objects: ObjectLimits { max_nest_depth: 40, ..own.objects }, ..own }
+let doc = Document::open_with(@testdata/simple-text.pdf, OpenOptions::default().with_limits(strict))
+show doc.limits().objects.max_nest_depth
+fails Document::open_with(@testdata/simple-text.pdf, OpenOptions::default().with_limits(DocumentLimits { drawing: DrawingLimits { max_page_pixels: 1000000000000, ..own.drawing }, ..own }))
+rest

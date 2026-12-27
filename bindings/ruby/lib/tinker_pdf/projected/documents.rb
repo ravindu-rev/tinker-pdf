@@ -103,7 +103,7 @@ module TinkerPdf
   #
   # Script:: A script would not run. Names the field whose action it was (12.7.3.2's fully qualified name) and what went wrong.
   # Rejected:: The computed values were refused by the fill layer, which named the first field to refuse and why.
-  # TooManyFields:: More fields carry a calculate action than `limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the same reason a failing script refuses the pass.
+  # TooManyFields:: More fields carry a calculate action than `crate::limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the same reason a failing script refuses the pass.
   # NoSuchField:: `formatted_value` was asked about a field the form does not have.
   # Invalid:: A field's own `/AA /V` validate action refused the value the pass computed for it (12.6.4.16 table 196).
   # DocumentScript:: A document-level script (7.7.4) would not read as a name table of function definitions. Names the tree key it came under and why.
@@ -418,7 +418,7 @@ module TinkerPdf
 
   # Why a script would not run.
   #
-  # TOO_LONG:: Source past `limits::MAX_SCRIPT_LEN`, or a `/JS` the field model already reported as `crate::form::Script::Oversize`.
+  # TOO_LONG:: Source past `crate::limits::MAX_SCRIPT_LEN`, or a `/JS` the field model already reported as `crate::form::Script::Oversize`.
   # BAD_TOKEN:: A character the subset's grammar has no token for.
   # TOO_MANY_TOKENS:: More tokens than `limits::MAX_SCRIPT_TOKENS`.
   # SYNTAX:: Syntax the subset does not accept, including every construct it deliberately excludes.
@@ -432,12 +432,12 @@ module TinkerPdf
   # FIELD_REFUSED:: The host refused the write — read-only, over `/MaxLen`, or not an option the field offers.
   # NOT_ASSIGNABLE:: Assignment to something that is not a place a value can go.
   # NOT_STORABLE:: A value that is not a finite number where one is required, or a value with no sensible text form to store.
-  # STRING_TOO_LONG:: A string past `limits::MAX_SCRIPT_STRING`.
-  # ARRAY_TOO_LONG:: An array past `limits::MAX_SCRIPT_ARRAY`.
-  # TOO_MANY_VARS:: More variables than `limits::MAX_SCRIPT_VARS`.
+  # STRING_TOO_LONG:: A string past `crate::limits::MAX_SCRIPT_STRING`.
+  # ARRAY_TOO_LONG:: An array past `crate::limits::MAX_SCRIPT_ARRAY`.
+  # TOO_MANY_VARS:: More variables than `crate::limits::MAX_SCRIPT_VARS`.
   # NOT_A_DEFINITION:: Something at document scope that is not a function definition (7.7.4).
   # RECURSION:: A function that calls itself, directly or through another.
-  # TOO_MANY_FUNCTIONS:: More document-level functions than `limits::MAX_SCRIPT_FUNCTIONS`.
+  # TOO_MANY_FUNCTIONS:: More document-level functions than `crate::limits::MAX_SCRIPT_FUNCTIONS`.
   ScriptError = Values.constants(
     TOO_LONG: 0,
     BAD_TOKEN: 1,

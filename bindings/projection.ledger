@@ -764,6 +764,8 @@ type 80 OpenError
     field value
   arm SecurityHandler
     field value
+  arm Limit
+    field value
 type 81 PdfString
   field bytes
   field hex
@@ -6454,6 +6456,7 @@ type 899 OpenOptions
   field handlers
   field security_handler
   field typography
+  field limits
 type 900 PageBox
   field size
   field margin
@@ -10723,6 +10726,94 @@ type 1534 OutputWarning
   arm AccessibleHtml
     field value
 type 1535 PageWriter
+type 1536 ColourLimits
+  field max_icc_tags
+  field max_icc_bytes
+  field max_named_colours
+  field max_clut_entries
+  field max_mpe_elements
+  field max_calc_operations
+  field max_calc_stack
+  field max_calc_depth
+  field max_calc_temporaries
+  field max_calc_work
+  field max_spectral_steps
+  field max_ps_tokens
+  field max_ps_depth
+type 1537 ContentLimits
+  field max_form_depth
+  field max_group_runs
+  field max_path_segments
+  field max_operands
+  field max_object_bytes
+type 1538 DocumentLimits
+  field objects
+  field model
+  field scripts
+  field images
+  field colours
+  field content
+  field drawing
+type 1539 DrawingLimits
+  field max_page_pixels
+  field max_plate_bytes
+  field max_display_list_bytes
+  field max_pattern_depth
+  field max_mesh_vertices
+  field max_mesh_patches
+  field max_mesh_triangles
+  field max_mesh_work
+type 1540 ImageLimits
+  field max_jbig2_symbols
+  field max_jbig2_symbol_pixels
+  field max_jbig2_symbol_page_multiple
+  field max_jbig2_text_instances
+  field max_jbig2_table_lines
+  field max_jbig2_work_multiple
+type 1541 LimitRefusal
+  field limit
+  field asked
+  field ceiling
+type 1542 ModelLimits
+  field max_pages
+  field max_kids_followed_again
+  field max_page_content
+  field max_tree_entries
+  field max_label_bytes
+  field max_outline_bytes
+  field max_attachment_text
+  field max_link_areas
+  field max_field_bytes
+  field max_action_bytes
+  field max_dash_elements
+  field max_object_differences
+  field max_moved_compared
+type 1543 ObjectLimits
+  field max_nest_depth
+  field max_name_len
+  field max_array_len
+  field max_dict_entries
+  field max_warnings
+  field max_xref_chain
+  field max_xref_decoded
+  field max_resolve_depth
+  field max_load_depth
+  field max_decoded_stream
+  field max_filters
+  field max_objstm_entries
+  field max_hinted_page_objects
+type 1544 ScriptLimits
+  field max_script_len
+  field max_script_total
+  field max_script_depth
+  field max_script_tokens
+  field max_script_steps
+  field max_calc_steps
+  field max_script_string
+  field max_script_array
+  field max_script_vars
+  field max_calc_fields
+  field max_script_functions
 status 18 CalcError::Script
 status 19 CalcError::Rejected
 status 20 CalcError::TooManyFields
@@ -11400,3 +11491,4 @@ status 691 OutputError::AccessibleHtml
 status 692 OutputError::NotArchival
 status 693 OutputError::Pwg
 status 694 OutputError::Resolutions
+status 695 OpenError::Limit

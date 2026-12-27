@@ -734,7 +734,7 @@ func (v WarningKindPageTreeCycle) write(w *blockWriter) {
 
 // WarningKindPageTreeTruncated: 7.7.3.2: the page tree exceeded its depth or page cap, or has nodes
 // that list each other in more ways than a walk follows
-// (`limits::MAX_KIDS_FOLLOWED_AGAIN`).
+// (`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`).
 type WarningKindPageTreeTruncated struct{}
 
 func (WarningKindPageTreeTruncated) isWarningKind() {}
@@ -762,7 +762,7 @@ func (v WarningKindPageCountMismatch) write(w *blockWriter) {
 }
 
 // WarningKindContentTruncated: 7.7.3.3: the streams a page's `/Contents` names hold more than
-// `limits::MAX_PAGE_CONTENT`, and those from there on were not read.
+// `crate::limits::MAX_PAGE_CONTENT`, and those from there on were not read.
 type WarningKindContentTruncated struct{}
 
 func (WarningKindContentTruncated) isWarningKind() {}
@@ -781,7 +781,7 @@ func (v WarningKindTreeCycle) write(w *blockWriter) {
 }
 
 // WarningKindTreeTruncated: 7.9.6: a tree exceeded its depth or entry cap, or the attachments that are listed
-// in one say more than `limits::MAX_ATTACHMENT_TEXT`.
+// in one say more than `crate::limits::MAX_ATTACHMENT_TEXT`.
 type WarningKindTreeTruncated struct{}
 
 func (WarningKindTreeTruncated) isWarningKind() {}
@@ -809,7 +809,7 @@ func (v WarningKindOutlineCycle) write(w *blockWriter) {
 }
 
 // WarningKindOutlineTruncated: 12.3.3: the outline exceeded its depth or entry cap, or its titles
-// `limits::MAX_OUTLINE_BYTES`.
+// `crate::limits::MAX_OUTLINE_BYTES`.
 type WarningKindOutlineTruncated struct{}
 
 func (WarningKindOutlineTruncated) isWarningKind() {}
@@ -819,7 +819,7 @@ func (v WarningKindOutlineTruncated) write(w *blockWriter) {
 }
 
 // WarningKindPageLabelsTruncated: 12.4.2: the labels of the pages came to more than
-// `limits::MAX_LABEL_BYTES`; the pages after have none.
+// `crate::limits::MAX_LABEL_BYTES`; the pages after have none.
 type WarningKindPageLabelsTruncated struct{}
 
 func (WarningKindPageLabelsTruncated) isWarningKind() {}
@@ -861,8 +861,8 @@ func (v WarningKindPortfolioBroken) write(w *blockWriter) {
 }
 
 // WarningKindFieldTreeTruncated: 12.7.3.1: the field tree exceeded its depth or field cap, its fields say
-// more than `limits::MAX_FIELD_BYTES`, or they list each other in more
-// ways than a walk follows (`limits::MAX_KIDS_FOLLOWED_AGAIN`).
+// more than `crate::limits::MAX_FIELD_BYTES`, or they list each other in more
+// ways than a walk follows (`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`).
 type WarningKindFieldTreeTruncated struct{}
 
 func (WarningKindFieldTreeTruncated) isWarningKind() {}
@@ -882,9 +882,9 @@ func (v WarningKindActionCycle) write(w *blockWriter) {
 	w.record(53, 16, 0)
 }
 
-// WarningKindActionsTruncated: 12.6.2: what the actions say is more than `limits::MAX_ACTION_BYTES`, and those past
+// WarningKindActionsTruncated: 12.6.2: what the actions say is more than `crate::limits::MAX_ACTION_BYTES`, and those past
 // it are read as far as their type; or they follow one another in more ways than
-// `limits::MAX_KIDS_FOLLOWED_AGAIN` has room for, and are read as far as that.
+// `crate::limits::MAX_KIDS_FOLLOWED_AGAIN` has room for, and are read as far as that.
 type WarningKindActionsTruncated struct{}
 
 func (WarningKindActionsTruncated) isWarningKind() {}
@@ -929,7 +929,7 @@ func (v WarningKindBadNameEscape) write(w *blockWriter) {
 	w.record(53, 21, 0)
 }
 
-// WarningKindNameTruncated: 7.3.5: a name longer than `limits::MAX_NAME_LEN` was truncated.
+// WarningKindNameTruncated: 7.3.5: a name longer than `crate::limits::MAX_NAME_LEN` was truncated.
 type WarningKindNameTruncated struct{}
 
 func (WarningKindNameTruncated) isWarningKind() {}
@@ -1011,7 +1011,7 @@ func (v WarningKindStreamLengthMissing) write(w *blockWriter) {
 	w.record(53, 30, 0)
 }
 
-// WarningKindDepthCapHit: 7.3.6/7.3.7: nesting exceeded `limits::MAX_NEST_DEPTH`; the container
+// WarningKindDepthCapHit: 7.3.6/7.3.7: nesting exceeded `crate::limits::MAX_NEST_DEPTH`; the container
 // was skipped and read as null.
 type WarningKindDepthCapHit struct{}
 
@@ -1021,7 +1021,7 @@ func (v WarningKindDepthCapHit) write(w *blockWriter) {
 	w.record(53, 31, 0)
 }
 
-// WarningKindArrayCapHit: An array exceeded `limits::MAX_ARRAY_LEN`; further elements dropped.
+// WarningKindArrayCapHit: An array exceeded `crate::limits::MAX_ARRAY_LEN`; further elements dropped.
 type WarningKindArrayCapHit struct{}
 
 func (WarningKindArrayCapHit) isWarningKind() {}
@@ -1030,7 +1030,7 @@ func (v WarningKindArrayCapHit) write(w *blockWriter) {
 	w.record(53, 32, 0)
 }
 
-// WarningKindDictCapHit: A dictionary exceeded `limits::MAX_DICT_ENTRIES`; further entries
+// WarningKindDictCapHit: A dictionary exceeded `crate::limits::MAX_DICT_ENTRIES`; further entries
 // dropped.
 type WarningKindDictCapHit struct{}
 
@@ -1122,7 +1122,7 @@ func (v WarningKindMissingEndobj) write(w *blockWriter) {
 	w.record(53, 42, 0)
 }
 
-// WarningKindWarningCapReached: `limits::MAX_WARNINGS` was reached; later warnings were counted but
+// WarningKindWarningCapReached: `crate::limits::MAX_WARNINGS` was reached; later warnings were counted but
 // not retained. Emitted exactly once per sink.
 type WarningKindWarningCapReached struct{}
 
@@ -1143,7 +1143,7 @@ func (v WarningKindHeaderNotAtStart) write(w *blockWriter) {
 }
 
 // WarningKindHeaderMissing: 7.5.2: no `%PDF-` header anywhere in the first
-// `limits::MAX_HEADER_SCAN` bytes.
+// `crate::limits::MAX_HEADER_SCAN` bytes.
 type WarningKindHeaderMissing struct{}
 
 func (WarningKindHeaderMissing) isWarningKind() {}
@@ -1152,7 +1152,7 @@ func (v WarningKindHeaderMissing) write(w *blockWriter) {
 	w.record(53, 45, 0)
 }
 
-// WarningKindStartxrefMissing: 7.5.5: no `startxref` in the last `limits::STARTXREF_SCAN_MAX` bytes.
+// WarningKindStartxrefMissing: 7.5.5: no `startxref` in the last `crate::limits::STARTXREF_SCAN_MAX` bytes.
 type WarningKindStartxrefMissing struct{}
 
 func (WarningKindStartxrefMissing) isWarningKind() {}
@@ -1268,9 +1268,9 @@ func (v WarningKindXrefPrevBad) write(w *blockWriter) {
 	w.record(53, 57, 0)
 }
 
-// WarningKindXrefChainCapHit: The chain of `/Prev` links went past `limits::MAX_XREF_CHAIN`
+// WarningKindXrefChainCapHit: The chain of `/Prev` links went past `crate::limits::MAX_XREF_CHAIN`
 // sections, or its sections together past the file's own length or
-// `limits::MAX_XREF_DECODED`; the rest of it was ignored.
+// `crate::limits::MAX_XREF_DECODED`; the rest of it was ignored.
 type WarningKindXrefChainCapHit struct{}
 
 func (WarningKindXrefChainCapHit) isWarningKind() {}
@@ -1329,7 +1329,7 @@ func (v WarningKindObjectCycle) write(w *blockWriter) {
 	w.record(53, 63, 0)
 }
 
-// WarningKindLoadDepthCapHit: `limits::MAX_LOAD_DEPTH` nested loads; this one reads as null.
+// WarningKindLoadDepthCapHit: `crate::limits::MAX_LOAD_DEPTH` nested loads; this one reads as null.
 type WarningKindLoadDepthCapHit struct{}
 
 func (WarningKindLoadDepthCapHit) isWarningKind() {}
@@ -1338,7 +1338,7 @@ func (v WarningKindLoadDepthCapHit) write(w *blockWriter) {
 	w.record(53, 64, 0)
 }
 
-// WarningKindResolveDepthCapHit: `limits::MAX_RESOLVE_DEPTH` `Ref → Ref` hops; the chain reads as null.
+// WarningKindResolveDepthCapHit: `crate::limits::MAX_RESOLVE_DEPTH` `Ref → Ref` hops; the chain reads as null.
 type WarningKindResolveDepthCapHit struct{}
 
 func (WarningKindResolveDepthCapHit) isWarningKind() {}
@@ -1776,7 +1776,7 @@ func (v WarningKindEmbeddedFileSize) write(w *blockWriter) {
 }
 
 // WarningKindFontWidthsTruncated: The `/W` or the `/W2` of a font has more numbers, with those of the lists that
-// it names as often as it does, than an array has (`limits::MAX_ARRAY_LEN`),
+// it names as often as it does, than an array has (`crate::limits::MAX_ARRAY_LEN`),
 // and those from there on were not read.
 type WarningKindFontWidthsTruncated struct{}
 

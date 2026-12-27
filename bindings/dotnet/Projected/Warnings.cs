@@ -422,7 +422,7 @@ public abstract partial record WarningKind : IValue
     /// <summary>
     /// 7.7.3.2: the page tree exceeded its depth or page cap, or has nodes
     /// that list each other in more ways than a walk follows
-    /// (<c>limits::MAX_KIDS_FOLLOWED_AGAIN</c>).
+    /// (<c>crate::limits::MAX_KIDS_FOLLOWED_AGAIN</c>).
     /// </summary>
     public sealed record PageTreeTruncated() : WarningKind;
 
@@ -434,7 +434,7 @@ public abstract partial record WarningKind : IValue
 
     /// <summary>
     /// 7.7.3.3: the streams a page's <c>/Contents</c> names hold more than
-    /// <c>limits::MAX_PAGE_CONTENT</c>, and those from there on were not read.
+    /// <c>crate::limits::MAX_PAGE_CONTENT</c>, and those from there on were not read.
     /// </summary>
     public sealed record ContentTruncated() : WarningKind;
 
@@ -443,7 +443,7 @@ public abstract partial record WarningKind : IValue
 
     /// <summary>
     /// 7.9.6: a tree exceeded its depth or entry cap, or the attachments that are listed
-    /// in one say more than <c>limits::MAX_ATTACHMENT_TEXT</c>.
+    /// in one say more than <c>crate::limits::MAX_ATTACHMENT_TEXT</c>.
     /// </summary>
     public sealed record TreeTruncated() : WarningKind;
 
@@ -455,13 +455,13 @@ public abstract partial record WarningKind : IValue
 
     /// <summary>
     /// 12.3.3: the outline exceeded its depth or entry cap, or its titles
-    /// <c>limits::MAX_OUTLINE_BYTES</c>.
+    /// <c>crate::limits::MAX_OUTLINE_BYTES</c>.
     /// </summary>
     public sealed record OutlineTruncated() : WarningKind;
 
     /// <summary>
     /// 12.4.2: the labels of the pages came to more than
-    /// <c>limits::MAX_LABEL_BYTES</c>; the pages after have none.
+    /// <c>crate::limits::MAX_LABEL_BYTES</c>; the pages after have none.
     /// </summary>
     public sealed record PageLabelsTruncated() : WarningKind;
 
@@ -487,8 +487,8 @@ public abstract partial record WarningKind : IValue
 
     /// <summary>
     /// 12.7.3.1: the field tree exceeded its depth or field cap, its fields say
-    /// more than <c>limits::MAX_FIELD_BYTES</c>, or they list each other in more
-    /// ways than a walk follows (<c>limits::MAX_KIDS_FOLLOWED_AGAIN</c>).
+    /// more than <c>crate::limits::MAX_FIELD_BYTES</c>, or they list each other in more
+    /// ways than a walk follows (<c>crate::limits::MAX_KIDS_FOLLOWED_AGAIN</c>).
     /// </summary>
     public sealed record FieldTreeTruncated() : WarningKind;
 
@@ -500,9 +500,9 @@ public abstract partial record WarningKind : IValue
     public sealed record ActionCycle() : WarningKind;
 
     /// <summary>
-    /// 12.6.2: what the actions say is more than <c>limits::MAX_ACTION_BYTES</c>, and those past
+    /// 12.6.2: what the actions say is more than <c>crate::limits::MAX_ACTION_BYTES</c>, and those past
     /// it are read as far as their type; or they follow one another in more ways than
-    /// <c>limits::MAX_KIDS_FOLLOWED_AGAIN</c> has room for, and are read as far as that.
+    /// <c>crate::limits::MAX_KIDS_FOLLOWED_AGAIN</c> has room for, and are read as far as that.
     /// </summary>
     public sealed record ActionsTruncated() : WarningKind;
 
@@ -518,7 +518,7 @@ public abstract partial record WarningKind : IValue
     /// <summary>7.3.5: a <c>#</c> not followed by two hex digits was taken literally.</summary>
     public sealed record BadNameEscape() : WarningKind;
 
-    /// <summary>7.3.5: a name longer than <c>limits::MAX_NAME_LEN</c> was truncated.</summary>
+    /// <summary>7.3.5: a name longer than <c>crate::limits::MAX_NAME_LEN</c> was truncated.</summary>
     public sealed record NameTruncated() : WarningKind;
 
     /// <summary>7.3.3: an integer outside <c>i64</c> was clamped to the nearest bound.</summary>
@@ -549,16 +549,16 @@ public abstract partial record WarningKind : IValue
     public sealed record StreamLengthMissing() : WarningKind;
 
     /// <summary>
-    /// 7.3.6/7.3.7: nesting exceeded <c>limits::MAX_NEST_DEPTH</c>; the container
+    /// 7.3.6/7.3.7: nesting exceeded <c>crate::limits::MAX_NEST_DEPTH</c>; the container
     /// was skipped and read as null.
     /// </summary>
     public sealed record DepthCapHit() : WarningKind;
 
-    /// <summary>An array exceeded <c>limits::MAX_ARRAY_LEN</c>; further elements dropped.</summary>
+    /// <summary>An array exceeded <c>crate::limits::MAX_ARRAY_LEN</c>; further elements dropped.</summary>
     public sealed record ArrayCapHit() : WarningKind;
 
     /// <summary>
-    /// A dictionary exceeded <c>limits::MAX_DICT_ENTRIES</c>; further entries
+    /// A dictionary exceeded <c>crate::limits::MAX_DICT_ENTRIES</c>; further entries
     /// dropped.
     /// </summary>
     public sealed record DictCapHit() : WarningKind;
@@ -594,7 +594,7 @@ public abstract partial record WarningKind : IValue
     public sealed record MissingEndobj() : WarningKind;
 
     /// <summary>
-    /// <c>limits::MAX_WARNINGS</c> was reached; later warnings were counted but
+    /// <c>crate::limits::MAX_WARNINGS</c> was reached; later warnings were counted but
     /// not retained. Emitted exactly once per sink.
     /// </summary>
     public sealed record WarningCapReached() : WarningKind;
@@ -607,11 +607,11 @@ public abstract partial record WarningKind : IValue
 
     /// <summary>
     /// 7.5.2: no <c>%PDF-</c> header anywhere in the first
-    /// <c>limits::MAX_HEADER_SCAN</c> bytes.
+    /// <c>crate::limits::MAX_HEADER_SCAN</c> bytes.
     /// </summary>
     public sealed record HeaderMissing() : WarningKind;
 
-    /// <summary>7.5.5: no <c>startxref</c> in the last <c>limits::STARTXREF_SCAN_MAX</c> bytes.</summary>
+    /// <summary>7.5.5: no <c>startxref</c> in the last <c>crate::limits::STARTXREF_SCAN_MAX</c> bytes.</summary>
     public sealed record StartxrefMissing() : WarningKind;
 
     /// <summary>
@@ -670,9 +670,9 @@ public abstract partial record WarningKind : IValue
     public sealed record XrefPrevBad() : WarningKind;
 
     /// <summary>
-    /// The chain of <c>/Prev</c> links went past <c>limits::MAX_XREF_CHAIN</c>
+    /// The chain of <c>/Prev</c> links went past <c>crate::limits::MAX_XREF_CHAIN</c>
     /// sections, or its sections together past the file's own length or
-    /// <c>limits::MAX_XREF_DECODED</c>; the rest of it was ignored.
+    /// <c>crate::limits::MAX_XREF_DECODED</c>; the rest of it was ignored.
     /// </summary>
     public sealed record XrefChainCapHit() : WarningKind;
 
@@ -706,10 +706,10 @@ public abstract partial record WarningKind : IValue
     /// </summary>
     public sealed record ObjectCycle() : WarningKind;
 
-    /// <summary><c>limits::MAX_LOAD_DEPTH</c> nested loads; this one reads as null.</summary>
+    /// <summary><c>crate::limits::MAX_LOAD_DEPTH</c> nested loads; this one reads as null.</summary>
     public sealed record LoadDepthCapHit() : WarningKind;
 
-    /// <summary><c>limits::MAX_RESOLVE_DEPTH</c> <c>Ref → Ref</c> hops; the chain reads as null.</summary>
+    /// <summary><c>crate::limits::MAX_RESOLVE_DEPTH</c> <c>Ref → Ref</c> hops; the chain reads as null.</summary>
     public sealed record ResolveDepthCapHit() : WarningKind;
 
     /// <summary>The container named by a type-2 entry is not a stream.</summary>
@@ -929,7 +929,7 @@ public abstract partial record WarningKind : IValue
 
     /// <summary>
     /// The <c>/W</c> or the <c>/W2</c> of a font has more numbers, with those of the lists that
-    /// it names as often as it does, than an array has (<c>limits::MAX_ARRAY_LEN</c>),
+    /// it names as often as it does, than an array has (<c>crate::limits::MAX_ARRAY_LEN</c>),
     /// and those from there on were not read.
     /// </summary>
     public sealed record FontWidthsTruncated() : WarningKind;

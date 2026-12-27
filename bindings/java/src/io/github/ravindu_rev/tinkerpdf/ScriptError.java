@@ -5,7 +5,7 @@ package io.github.ravindu_rev.tinkerpdf;
 /** Why a script would not run. */
 public enum ScriptError {
     /**
-     * Source past <code>limits::MAX_SCRIPT_LEN</code>, or a <code>/JS</code> the field model
+     * Source past <code>crate::limits::MAX_SCRIPT_LEN</code>, or a <code>/JS</code> the field model
      * already reported as <code>crate::form::Script::Oversize</code>.
      */
     TOO_LONG,
@@ -47,11 +47,11 @@ public enum ScriptError {
      * with no sensible text form to store.
      */
     NOT_STORABLE,
-    /** A string past <code>limits::MAX_SCRIPT_STRING</code>. */
+    /** A string past <code>crate::limits::MAX_SCRIPT_STRING</code>. */
     STRING_TOO_LONG,
-    /** An array past <code>limits::MAX_SCRIPT_ARRAY</code>. */
+    /** An array past <code>crate::limits::MAX_SCRIPT_ARRAY</code>. */
     ARRAY_TOO_LONG,
-    /** More variables than <code>limits::MAX_SCRIPT_VARS</code>. */
+    /** More variables than <code>crate::limits::MAX_SCRIPT_VARS</code>. */
     TOO_MANY_VARS,
     /**
      * Something at document scope that is not a function definition
@@ -60,6 +60,6 @@ public enum ScriptError {
     NOT_A_DEFINITION,
     /** A function that calls itself, directly or through another. */
     RECURSION,
-    /** More document-level functions than <code>limits::MAX_SCRIPT_FUNCTIONS</code>. */
+    /** More document-level functions than <code>crate::limits::MAX_SCRIPT_FUNCTIONS</code>. */
     TOO_MANY_FUNCTIONS;
 }

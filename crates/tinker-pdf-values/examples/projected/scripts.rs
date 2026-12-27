@@ -71,6 +71,7 @@ pub const SCRIPTS: &[Script] = &[
     ("search", search_script),
     ("redaction", redaction_script),
     ("structure-edits", structure_edits_script),
+    ("limits", limits_script),
     ("writers", writers_script),
     ("accessible-html", accessible_html_script),
     ("patterns", patterns_script),
@@ -5852,6 +5853,19 @@ fn sources_script(out: &mut Shown) {
                 1424,
                 0,
                 vec![Node::Arm { of: 1372, arm: 0 }, Node::Uint(16)],
+            )],
+        ),
+        record(
+            80,
+            7,
+            vec![record(
+                1541,
+                0,
+                vec![
+                    Node::Text("t18\u{e9}".to_owned()),
+                    Node::Uint(19),
+                    Node::Uint(20),
+                ],
             )],
         ),
     ])) {
@@ -35184,26 +35198,260 @@ fn openers_script(out: &mut Shown) {
                     0,
                     vec![Node::Arm { of: 1433, arm: 0 }, Node::Bool(false)],
                 ),
+                record(
+                    1538,
+                    0,
+                    vec![
+                        record(
+                            1543,
+                            0,
+                            vec![
+                                Node::Uint(23),
+                                Node::Uint(24),
+                                Node::Uint(25),
+                                Node::Uint(26),
+                                Node::Uint(27),
+                                Node::Uint(28),
+                                Node::Uint(29),
+                                Node::Uint(30),
+                                Node::Uint(31),
+                                Node::Uint(32),
+                                Node::Uint(33),
+                                Node::Uint(34),
+                                Node::Uint(35),
+                            ],
+                        ),
+                        record(
+                            1542,
+                            0,
+                            vec![
+                                Node::Uint(37),
+                                Node::Uint(38),
+                                Node::Uint(39),
+                                Node::Uint(40),
+                                Node::Uint(41),
+                                Node::Uint(42),
+                                Node::Uint(43),
+                                Node::Uint(44),
+                                Node::Uint(45),
+                                Node::Uint(46),
+                                Node::Uint(47),
+                                Node::Uint(48),
+                                Node::Uint(49),
+                            ],
+                        ),
+                        record(
+                            1544,
+                            0,
+                            vec![
+                                Node::Uint(51),
+                                Node::Uint(52),
+                                Node::Uint(53),
+                                Node::Uint(54),
+                                Node::Uint(55),
+                                Node::Uint(56),
+                                Node::Uint(57),
+                                Node::Uint(58),
+                                Node::Uint(59),
+                                Node::Uint(60),
+                                Node::Uint(61),
+                            ],
+                        ),
+                        record(
+                            1540,
+                            0,
+                            vec![
+                                Node::Uint(63),
+                                Node::Uint(64),
+                                Node::Uint(65),
+                                Node::Uint(66),
+                                Node::Uint(67),
+                                Node::Uint(68),
+                            ],
+                        ),
+                        record(
+                            1536,
+                            0,
+                            vec![
+                                Node::Uint(70),
+                                Node::Uint(71),
+                                Node::Uint(72),
+                                Node::Uint(73),
+                                Node::Uint(74),
+                                Node::Uint(75),
+                                Node::Uint(76),
+                                Node::Uint(77),
+                                Node::Uint(78),
+                                Node::Uint(79),
+                                Node::Uint(80),
+                                Node::Uint(81),
+                                Node::Uint(82),
+                            ],
+                        ),
+                        record(
+                            1537,
+                            0,
+                            vec![
+                                Node::Uint(84),
+                                Node::Uint(85),
+                                Node::Uint(86),
+                                Node::Uint(87),
+                                Node::Uint(88),
+                            ],
+                        ),
+                        record(
+                            1539,
+                            0,
+                            vec![
+                                Node::Uint(90),
+                                Node::Uint(91),
+                                Node::Uint(92),
+                                Node::Uint(93),
+                                Node::Uint(94),
+                                Node::Uint(95),
+                                Node::Uint(96),
+                                Node::Uint(97),
+                            ],
+                        ),
+                    ],
+                ),
             ],
         ),
         record(
             899,
             0,
             vec![
-                Node::List(vec![Node::Real(21.75), Node::Real(22.75)]),
-                Node::Real(23.75),
+                Node::List(vec![Node::Real(98.75), Node::Real(99.75)]),
+                Node::Real(100.75),
                 Node::Nothing,
-                Node::Bool(false),
+                Node::Bool(true),
                 Node::Nothing,
                 Node::Nothing,
                 Node::Nothing,
-                Node::Bool(false),
+                Node::Bool(true),
                 Node::List(vec![copy(the_cards), copy(the_cards)]),
                 Node::Nothing,
                 record(
                     1434,
                     0,
-                    vec![Node::Arm { of: 1433, arm: 1 }, Node::Bool(true)],
+                    vec![Node::Arm { of: 1433, arm: 1 }, Node::Bool(false)],
+                ),
+                record(
+                    1538,
+                    0,
+                    vec![
+                        record(
+                            1543,
+                            0,
+                            vec![
+                                Node::Uint(117),
+                                Node::Uint(118),
+                                Node::Uint(119),
+                                Node::Uint(120),
+                                Node::Uint(121),
+                                Node::Uint(122),
+                                Node::Uint(123),
+                                Node::Uint(124),
+                                Node::Uint(125),
+                                Node::Uint(126),
+                                Node::Uint(127),
+                                Node::Uint(128),
+                                Node::Uint(129),
+                            ],
+                        ),
+                        record(
+                            1542,
+                            0,
+                            vec![
+                                Node::Uint(131),
+                                Node::Uint(132),
+                                Node::Uint(133),
+                                Node::Uint(134),
+                                Node::Uint(135),
+                                Node::Uint(136),
+                                Node::Uint(137),
+                                Node::Uint(138),
+                                Node::Uint(139),
+                                Node::Uint(140),
+                                Node::Uint(141),
+                                Node::Uint(142),
+                                Node::Uint(143),
+                            ],
+                        ),
+                        record(
+                            1544,
+                            0,
+                            vec![
+                                Node::Uint(145),
+                                Node::Uint(146),
+                                Node::Uint(147),
+                                Node::Uint(148),
+                                Node::Uint(149),
+                                Node::Uint(150),
+                                Node::Uint(151),
+                                Node::Uint(152),
+                                Node::Uint(153),
+                                Node::Uint(154),
+                                Node::Uint(155),
+                            ],
+                        ),
+                        record(
+                            1540,
+                            0,
+                            vec![
+                                Node::Uint(157),
+                                Node::Uint(158),
+                                Node::Uint(159),
+                                Node::Uint(160),
+                                Node::Uint(161),
+                                Node::Uint(162),
+                            ],
+                        ),
+                        record(
+                            1536,
+                            0,
+                            vec![
+                                Node::Uint(164),
+                                Node::Uint(165),
+                                Node::Uint(166),
+                                Node::Uint(167),
+                                Node::Uint(168),
+                                Node::Uint(169),
+                                Node::Uint(170),
+                                Node::Uint(171),
+                                Node::Uint(172),
+                                Node::Uint(173),
+                                Node::Uint(174),
+                                Node::Uint(175),
+                                Node::Uint(176),
+                            ],
+                        ),
+                        record(
+                            1537,
+                            0,
+                            vec![
+                                Node::Uint(178),
+                                Node::Uint(179),
+                                Node::Uint(180),
+                                Node::Uint(181),
+                                Node::Uint(182),
+                            ],
+                        ),
+                        record(
+                            1539,
+                            0,
+                            vec![
+                                Node::Uint(184),
+                                Node::Uint(185),
+                                Node::Uint(186),
+                                Node::Uint(187),
+                                Node::Uint(188),
+                                Node::Uint(189),
+                                Node::Uint(190),
+                                Node::Uint(191),
+                            ],
+                        ),
+                    ],
                 ),
             ],
         ),
@@ -35211,11 +35459,135 @@ fn openers_script(out: &mut Shown) {
         out.show(the_one);
         out.show(&answer(|cx| {
             let on: tinker_pdf::OpenOptions = made(the_one, cx);
-            let a0: tinker_pdf::CacheLimits = moved(record(105, 0, vec![Node::Uint(39)]), cx);
+            let a0: tinker_pdf::CacheLimits = moved(record(105, 0, vec![Node::Uint(193)]), cx);
             Ok(Take::take(
                 tinker_pdf::OpenOptions::with_cache_limits(on, a0),
                 cx,
             ))
+        }));
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::OpenOptions = made(the_one, cx);
+            let a0: tinker_pdf::DocumentLimits = moved(
+                record(
+                    1538,
+                    0,
+                    vec![
+                        record(
+                            1543,
+                            0,
+                            vec![
+                                Node::Uint(196),
+                                Node::Uint(197),
+                                Node::Uint(198),
+                                Node::Uint(199),
+                                Node::Uint(200),
+                                Node::Uint(201),
+                                Node::Uint(202),
+                                Node::Uint(203),
+                                Node::Uint(204),
+                                Node::Uint(205),
+                                Node::Uint(206),
+                                Node::Uint(207),
+                                Node::Uint(208),
+                            ],
+                        ),
+                        record(
+                            1542,
+                            0,
+                            vec![
+                                Node::Uint(210),
+                                Node::Uint(211),
+                                Node::Uint(212),
+                                Node::Uint(213),
+                                Node::Uint(214),
+                                Node::Uint(215),
+                                Node::Uint(216),
+                                Node::Uint(217),
+                                Node::Uint(218),
+                                Node::Uint(219),
+                                Node::Uint(220),
+                                Node::Uint(221),
+                                Node::Uint(222),
+                            ],
+                        ),
+                        record(
+                            1544,
+                            0,
+                            vec![
+                                Node::Uint(224),
+                                Node::Uint(225),
+                                Node::Uint(226),
+                                Node::Uint(227),
+                                Node::Uint(228),
+                                Node::Uint(229),
+                                Node::Uint(230),
+                                Node::Uint(231),
+                                Node::Uint(232),
+                                Node::Uint(233),
+                                Node::Uint(234),
+                            ],
+                        ),
+                        record(
+                            1540,
+                            0,
+                            vec![
+                                Node::Uint(236),
+                                Node::Uint(237),
+                                Node::Uint(238),
+                                Node::Uint(239),
+                                Node::Uint(240),
+                                Node::Uint(241),
+                            ],
+                        ),
+                        record(
+                            1536,
+                            0,
+                            vec![
+                                Node::Uint(243),
+                                Node::Uint(244),
+                                Node::Uint(245),
+                                Node::Uint(246),
+                                Node::Uint(247),
+                                Node::Uint(248),
+                                Node::Uint(249),
+                                Node::Uint(250),
+                                Node::Uint(251),
+                                Node::Uint(252),
+                                Node::Uint(253),
+                                Node::Uint(254),
+                                Node::Uint(255),
+                            ],
+                        ),
+                        record(
+                            1537,
+                            0,
+                            vec![
+                                Node::Uint(257),
+                                Node::Uint(258),
+                                Node::Uint(259),
+                                Node::Uint(260),
+                                Node::Uint(261),
+                            ],
+                        ),
+                        record(
+                            1539,
+                            0,
+                            vec![
+                                Node::Uint(263),
+                                Node::Uint(264),
+                                Node::Uint(265),
+                                Node::Uint(266),
+                                Node::Uint(267),
+                                Node::Uint(268),
+                                Node::Uint(269),
+                                Node::Uint(270),
+                            ],
+                        ),
+                    ],
+                ),
+                cx,
+            );
+            Ok(Take::take(tinker_pdf::OpenOptions::with_limits(on, a0), cx))
         }));
     }
     for the_one in entries(&Node::List(vec![
@@ -51932,6 +52304,71 @@ fn structure_edits_script(out: &mut Shown) {
         Ok(Take::take(
             tinker_pdf::structure_edit::add(&mut a0, &a1, &a2)
                 .map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+}
+
+fn limits_script(out: &mut Shown) {
+    let the_own = &defaulted::<tinker_pdf::DocumentLimits>(vec![]);
+    out.show(the_own);
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::DocumentLimits::ceilings(), cx))
+    }));
+    let the_strict = &changed(
+        copy(the_own),
+        vec![(
+            0,
+            changed(copy(field(the_own, 0)), vec![(0, Node::Uint(40))]),
+        )],
+    );
+    let the_doc = &answer(|cx| {
+        let a1_of = answer(|cx| {
+            let on: tinker_pdf::OpenOptions =
+                moved(defaulted::<tinker_pdf::OpenOptions>(vec![]), cx);
+            let a0: tinker_pdf::DocumentLimits = made(the_strict, cx);
+            Ok(Take::take(tinker_pdf::OpenOptions::with_limits(on, a0), cx))
+        });
+        let a0: std::sync::Arc<[u8]> = moved(Node::Bytes(file("testdata/simple-text.pdf")), cx);
+        let a1: tinker_pdf::OpenOptions = moved(a1_of, cx);
+        Ok(Take::take(
+            tinker_pdf::Document::open_with(a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(field(
+        field(
+            &answer(|cx| {
+                let on = cloned::<tinker_pdf::Document>(the_doc);
+                Ok(Take::take(tinker_pdf::Document::limits(&on), cx))
+            }),
+            0,
+        ),
+        0,
+    ));
+    out.fails(|cx| {
+        let a1_of = answer(|cx| {
+            let on: tinker_pdf::OpenOptions =
+                moved(defaulted::<tinker_pdf::OpenOptions>(vec![]), cx);
+            let a0: tinker_pdf::DocumentLimits = moved(
+                changed(
+                    copy(the_own),
+                    vec![(
+                        6,
+                        changed(
+                            copy(field(the_own, 6)),
+                            vec![(0, Node::Uint(1000000000000))],
+                        ),
+                    )],
+                ),
+                cx,
+            );
+            Ok(Take::take(tinker_pdf::OpenOptions::with_limits(on, a0), cx))
+        });
+        let a0: std::sync::Arc<[u8]> = moved(Node::Bytes(file("testdata/simple-text.pdf")), cx);
+        let a1: tinker_pdf::OpenOptions = moved(a1_of, cx);
+        Ok(Take::take(
+            tinker_pdf::Document::open_with(a0, &a1).map_err(|error| refused(error, cx))?,
             cx,
         ))
     });

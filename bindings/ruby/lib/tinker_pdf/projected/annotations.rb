@@ -845,8 +845,8 @@ module TinkerPdf
     # the page — a link it added among them — each a quadrilateral's four
     # corners in default user space (`crate::dest::link_areas`). A link with
     # no rectangle a reader can use makes nothing live, and one whose
-    # quadrilaterals are past `limits::MAX_LINK_AREAS` of the page is taken to
-    # be live over its rectangle, in which they lie.
+    # quadrilaterals are past what the document is held to of a page
+    # (`crate::limits::MAX_LINK_AREAS`) is taken to be live over its rectangle, in which they lie.
     def link_regions(page)
       Crossing.open do |call|
         call.answer('?[[(rr)') { |out| Native.tpdf_editor_link_regions(call.lend(self, 19, 'editor'), call.integer(page, 'u32', 'page'), out) }

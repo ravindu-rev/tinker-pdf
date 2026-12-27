@@ -14,7 +14,7 @@ const (
 	// first field to refuse and why.
 	StatusCalcErrorRejected Status = C.TPDF_STATUS_CALC_ERROR_REJECTED
 	// StatusCalcErrorTooManyFields: `CalcError::TooManyFields`: More fields carry a calculate action than
-	// `limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the
+	// `crate::limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the
 	// same reason a failing script refuses the pass.
 	StatusCalcErrorTooManyFields Status = C.TPDF_STATUS_CALC_ERROR_TOO_MANY_FIELDS
 	// StatusCalcErrorNoSuchField: `CalcError::NoSuchField`: `formatted_value` was asked about a field the form does not have.
@@ -104,7 +104,7 @@ const (
 	// states another encryption than the document's, which its password did
 	// not open: what its strings and streams say cannot be compared.
 	StatusRevisionErrorLocked Status = C.TPDF_STATUS_REVISION_ERROR_LOCKED
-	// StatusScriptErrorTooLong: `ScriptError::TooLong`: Source past `limits::MAX_SCRIPT_LEN`, or a `/JS` the field model
+	// StatusScriptErrorTooLong: `ScriptError::TooLong`: Source past `crate::limits::MAX_SCRIPT_LEN`, or a `/JS` the field model
 	// already reported as `crate::form::Script::Oversize`.
 	StatusScriptErrorTooLong Status = C.TPDF_STATUS_SCRIPT_ERROR_TOO_LONG
 	// StatusScriptErrorBadToken: `ScriptError::BadToken`: A character the subset's grammar has no token for.
@@ -137,18 +137,18 @@ const (
 	// StatusScriptErrorNotStorable: `ScriptError::NotStorable`: A value that is not a finite number where one is required, or a value
 	// with no sensible text form to store.
 	StatusScriptErrorNotStorable Status = C.TPDF_STATUS_SCRIPT_ERROR_NOT_STORABLE
-	// StatusScriptErrorStringTooLong: `ScriptError::StringTooLong`: A string past `limits::MAX_SCRIPT_STRING`.
+	// StatusScriptErrorStringTooLong: `ScriptError::StringTooLong`: A string past `crate::limits::MAX_SCRIPT_STRING`.
 	StatusScriptErrorStringTooLong Status = C.TPDF_STATUS_SCRIPT_ERROR_STRING_TOO_LONG
-	// StatusScriptErrorArrayTooLong: `ScriptError::ArrayTooLong`: An array past `limits::MAX_SCRIPT_ARRAY`.
+	// StatusScriptErrorArrayTooLong: `ScriptError::ArrayTooLong`: An array past `crate::limits::MAX_SCRIPT_ARRAY`.
 	StatusScriptErrorArrayTooLong Status = C.TPDF_STATUS_SCRIPT_ERROR_ARRAY_TOO_LONG
-	// StatusScriptErrorTooManyVars: `ScriptError::TooManyVars`: More variables than `limits::MAX_SCRIPT_VARS`.
+	// StatusScriptErrorTooManyVars: `ScriptError::TooManyVars`: More variables than `crate::limits::MAX_SCRIPT_VARS`.
 	StatusScriptErrorTooManyVars Status = C.TPDF_STATUS_SCRIPT_ERROR_TOO_MANY_VARS
 	// StatusScriptErrorNotADefinition: `ScriptError::NotADefinition`: Something at document scope that is not a function definition
 	// (7.7.4).
 	StatusScriptErrorNotADefinition Status = C.TPDF_STATUS_SCRIPT_ERROR_NOT_A_DEFINITION
 	// StatusScriptErrorRecursion: `ScriptError::Recursion`: A function that calls itself, directly or through another.
 	StatusScriptErrorRecursion Status = C.TPDF_STATUS_SCRIPT_ERROR_RECURSION
-	// StatusScriptErrorTooManyFunctions: `ScriptError::TooManyFunctions`: More document-level functions than `limits::MAX_SCRIPT_FUNCTIONS`.
+	// StatusScriptErrorTooManyFunctions: `ScriptError::TooManyFunctions`: More document-level functions than `crate::limits::MAX_SCRIPT_FUNCTIONS`.
 	StatusScriptErrorTooManyFunctions Status = C.TPDF_STATUS_SCRIPT_ERROR_TOO_MANY_FUNCTIONS
 	// StatusTreeWriteErrorDuplicateName: `TreeWriteError::DuplicateName`: Two entries carry this name. 7.9.6 maps each key to one value, and a
 	// reader given two finds whichever its search happens to reach first, so
@@ -1864,4 +1864,7 @@ const (
 	StatusOutputErrorPwg Status = C.TPDF_STATUS_OUTPUT_ERROR_PWG
 	// StatusOutputErrorResolutions: `OutputError::Resolutions`: A page is drawn in square pixels, and `OutputOptions::pwg` says that they are not.
 	StatusOutputErrorResolutions Status = C.TPDF_STATUS_OUTPUT_ERROR_RESOLUTIONS
+	// StatusOpenErrorLimit: `OpenError::Limit`: One of `OpenOptions::limits` is past the most that it may be: which one, what was
+	// asked and what may be. Nothing was read.
+	StatusOpenErrorLimit Status = C.TPDF_STATUS_OPEN_ERROR_LIMIT
 )

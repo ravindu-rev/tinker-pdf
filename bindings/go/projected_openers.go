@@ -422,10 +422,13 @@ type OpenOptions struct {
 	// Typography: How finely the text of a reflowable document is set (`Typography`). A page of a
 	// book that states its own layout, a pre-paginated one, is as its publisher set it.
 	Typography Typography
+	// Limits: What the document is held to while it is open (`DocumentLimits`): how much of
+	// anything its bytes may ask for, whatever format it is of.
+	Limits DocumentLimits
 }
 
 func (v OpenOptions) write(w *blockWriter) {
-	w.record(899, 0, 11)
+	w.record(899, 0, 12)
 	w.parts(2)
 	w.real(v.Page[0])
 	w.real(v.Page[1])
@@ -451,11 +454,12 @@ func (v OpenOptions) write(w *blockWriter) {
 		v.SecurityHandler.write(w)
 	}
 	v.Typography.write(w)
+	v.Limits.write(w)
 }
 
 func readOpenOptions(r *blockReader) OpenOptions {
-	more := r.record(899, 11)
-	v := OpenOptions{Page: (func(r *blockReader) [2]float64 { r.parts(2); return [2]float64{r.real(), r.real()} })(r), FontSize: r.real(), Fonts: readNilable(r, readFontProvider), MetricMatching: r.bool(), CacheLimits: readOption(r, readCacheLimits), Resources: readNilable(r, readResourceProvider), Address: readOption(r, (*blockReader).text), RefuseRepair: r.bool(), Handlers: readList(r, readDocumentHandler), SecurityHandler: readNilable(r, readSecurityHandler), Typography: readTypography(r)}
+	more := r.record(899, 12)
+	v := OpenOptions{Page: (func(r *blockReader) [2]float64 { r.parts(2); return [2]float64{r.real(), r.real()} })(r), FontSize: r.real(), Fonts: readNilable(r, readFontProvider), MetricMatching: r.bool(), CacheLimits: readOption(r, readCacheLimits), Resources: readNilable(r, readResourceProvider), Address: readOption(r, (*blockReader).text), RefuseRepair: r.bool(), Handlers: readList(r, readDocumentHandler), SecurityHandler: readNilable(r, readSecurityHandler), Typography: readTypography(r), Limits: readDocumentLimits(r)}
 	r.skip(more)
 	return v
 }
@@ -3646,6 +3650,20 @@ func (v OpenOptions) WithHandler(handler *DocumentHandler) (answer OpenOptions, 
 	defer runtime.KeepAlive(handler)
 	var out *C.TpdfOpenOptions
 	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_open_options_with_handler(c_v, handler.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, readOpenOptions)
+}
+
+// WithLimits: The same options with what the document is held to
+// (`OpenOptions::limits`).
+func (v OpenOptions) WithLimits(limits DocumentLimits) (answer OpenOptions, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_v := c.value(func(w *blockWriter) { v.write(w) })
+	c_limits := c.value(func(w *blockWriter) { limits.write(w) })
+	var out *C.TpdfOpenOptions
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_open_options_with_limits(c_v, c_limits, &out) }); err != nil {
 		return
 	}
 	return takeValue(out, readOpenOptions)

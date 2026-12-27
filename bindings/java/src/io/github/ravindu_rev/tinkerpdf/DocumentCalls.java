@@ -1352,6 +1352,18 @@ abstract class DocumentCalls extends Held {
     }
 
     /**
+     * What this document is held to: what it was opened under
+     * (<code>OpenOptions::limits</code>).
+     */
+    public DocumentLimits limits() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeLimits.tpdf_document_limits, call.lend(this), out);
+            return call.take(out, DocumentLimits::read);
+        }
+    }
+
+    /**
      * The document as semantic HTML, from its structure tree
      * (<code>docs/features/writing.md</code>, "Accessible HTML"): headings, paragraphs, lists,
      * tables with their header cells, links, figures with their pictures and what

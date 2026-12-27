@@ -73,6 +73,7 @@ var projected = []struct {
 	{"search", searchScript},
 	{"redaction", redactionScript},
 	{"structure-edits", structureEditsScript},
+	{"limits", limitsScript},
 	{"writers", writersScript},
 	{"accessible-html", accessibleHtmlScript},
 	{"patterns", patternsScript},
@@ -2403,7 +2404,7 @@ func sourcesScript(out *shown) {
 		v := got(SourceMissAt([2]uint64{uint64(8), uint64(9)}))
 		out.line(got(ShowValue(v)))
 	}
-	for _, one_ := range []OpenError{OpenErrorNotAPdf{}, OpenErrorEmpty{}, OpenErrorUnsupportedArchive{Value: ArchiveRefusalEncrypted}, OpenErrorSourceUnavailable{Value: SourceMiss{Needed: [2]uint64{uint64(4), uint64(5)}}}, OpenErrorNeedsRepair{Value: WarningValue{Offset: uint64(7), Object: ptr(ObjRef{Num: uint32(10), Gen: uint16(11)}), Kind: WarningKindPageCountMismatch{}}}, OpenErrorGzip{Value: GzipRefusalTooLarge{}}, OpenErrorSecurityHandler{Value: HandlerFaultKeyLength{Cipher: EncryptionCipherNone, Bytes: uint64(16)}}} {
+	for _, one_ := range []OpenError{OpenErrorNotAPdf{}, OpenErrorEmpty{}, OpenErrorUnsupportedArchive{Value: ArchiveRefusalEncrypted}, OpenErrorSourceUnavailable{Value: SourceMiss{Needed: [2]uint64{uint64(4), uint64(5)}}}, OpenErrorNeedsRepair{Value: WarningValue{Offset: uint64(7), Object: ptr(ObjRef{Num: uint32(10), Gen: uint16(11)}), Kind: WarningKindPageCountMismatch{}}}, OpenErrorGzip{Value: GzipRefusalTooLarge{}}, OpenErrorSecurityHandler{Value: HandlerFaultKeyLength{Cipher: EncryptionCipherNone, Bytes: uint64(16)}}, OpenErrorLimit{Value: LimitRefusal{Limit: "t18\u00e9", Asked: uint64(19), Ceiling: uint64(20)}}} {
 		_ = one_
 		{
 			v := one_
@@ -10840,14 +10841,18 @@ func openersScript(out *shown) {
 		v := got(tree_.Root())
 		out.line(showNilable(v, v == nil, func(v *HtmlNode) string { return showObject(888) }))
 	}
-	for _, one_ := range []OpenOptions{OpenOptions{Page: [2]float64{float64(1.75), float64(2.75)}, FontSize: float64(3.75), Fonts: nil, MetricMatching: false, CacheLimits: ptr(CacheLimits{Bytes: uint64(9)}), Resources: nil, Address: ptr("t12\u00e9"), RefuseRepair: true, Handlers: []*DocumentHandler{cards_, cards_}, SecurityHandler: nil, Typography: Typography{LineBreaking: LineBreakingGreedy, OpticalMargins: false}}, OpenOptions{Page: [2]float64{float64(21.75), float64(22.75)}, FontSize: float64(23.75), Fonts: nil, MetricMatching: false, CacheLimits: nil, Resources: nil, Address: nil, RefuseRepair: false, Handlers: []*DocumentHandler{cards_, cards_}, SecurityHandler: nil, Typography: Typography{LineBreaking: LineBreakingOptimal, OpticalMargins: true}}} {
+	for _, one_ := range []OpenOptions{OpenOptions{Page: [2]float64{float64(1.75), float64(2.75)}, FontSize: float64(3.75), Fonts: nil, MetricMatching: false, CacheLimits: ptr(CacheLimits{Bytes: uint64(9)}), Resources: nil, Address: ptr("t12\u00e9"), RefuseRepair: true, Handlers: []*DocumentHandler{cards_, cards_}, SecurityHandler: nil, Typography: Typography{LineBreaking: LineBreakingGreedy, OpticalMargins: false}, Limits: DocumentLimits{Objects: ObjectLimits{MaxNestDepth: uint32(23), MaxNameLen: uint64(24), MaxArrayLen: uint64(25), MaxDictEntries: uint64(26), MaxWarnings: uint64(27), MaxXrefChain: uint32(28), MaxXrefDecoded: uint64(29), MaxResolveDepth: uint32(30), MaxLoadDepth: uint64(31), MaxDecodedStream: uint64(32), MaxFilters: uint64(33), MaxObjstmEntries: uint64(34), MaxHintedPageObjects: uint64(35)}, Model: ModelLimits{MaxPages: uint64(37), MaxKidsFollowedAgain: uint64(38), MaxPageContent: uint64(39), MaxTreeEntries: uint64(40), MaxLabelBytes: uint64(41), MaxOutlineBytes: uint64(42), MaxAttachmentText: uint64(43), MaxLinkAreas: uint64(44), MaxFieldBytes: uint64(45), MaxActionBytes: uint64(46), MaxDashElements: uint64(47), MaxObjectDifferences: uint64(48), MaxMovedCompared: uint64(49)}, Scripts: ScriptLimits{MaxScriptLen: uint64(51), MaxScriptTotal: uint64(52), MaxScriptDepth: uint32(53), MaxScriptTokens: uint64(54), MaxScriptSteps: uint32(55), MaxCalcSteps: uint32(56), MaxScriptString: uint64(57), MaxScriptArray: uint64(58), MaxScriptVars: uint64(59), MaxCalcFields: uint64(60), MaxScriptFunctions: uint64(61)}, Images: ImageLimits{MaxJbig2Symbols: uint32(63), MaxJbig2SymbolPixels: uint64(64), MaxJbig2SymbolPageMultiple: uint32(65), MaxJbig2TextInstances: uint32(66), MaxJbig2TableLines: uint64(67), MaxJbig2WorkMultiple: uint64(68)}, Colours: ColourLimits{MaxIccTags: uint32(70), MaxIccBytes: uint64(71), MaxNamedColours: uint64(72), MaxClutEntries: uint64(73), MaxMpeElements: uint64(74), MaxCalcOperations: uint64(75), MaxCalcStack: uint64(76), MaxCalcDepth: uint64(77), MaxCalcTemporaries: uint64(78), MaxCalcWork: uint64(79), MaxSpectralSteps: uint64(80), MaxPsTokens: uint64(81), MaxPsDepth: uint32(82)}, Content: ContentLimits{MaxFormDepth: uint32(84), MaxGroupRuns: uint32(85), MaxPathSegments: uint64(86), MaxOperands: uint64(87), MaxObjectBytes: uint64(88)}, Drawing: DrawingLimits{MaxPagePixels: uint64(90), MaxPlateBytes: uint64(91), MaxDisplayListBytes: uint64(92), MaxPatternDepth: uint32(93), MaxMeshVertices: uint64(94), MaxMeshPatches: uint64(95), MaxMeshTriangles: uint64(96), MaxMeshWork: uint64(97)}}}, OpenOptions{Page: [2]float64{float64(98.75), float64(99.75)}, FontSize: float64(100.75), Fonts: nil, MetricMatching: true, CacheLimits: nil, Resources: nil, Address: nil, RefuseRepair: true, Handlers: []*DocumentHandler{cards_, cards_}, SecurityHandler: nil, Typography: Typography{LineBreaking: LineBreakingOptimal, OpticalMargins: false}, Limits: DocumentLimits{Objects: ObjectLimits{MaxNestDepth: uint32(117), MaxNameLen: uint64(118), MaxArrayLen: uint64(119), MaxDictEntries: uint64(120), MaxWarnings: uint64(121), MaxXrefChain: uint32(122), MaxXrefDecoded: uint64(123), MaxResolveDepth: uint32(124), MaxLoadDepth: uint64(125), MaxDecodedStream: uint64(126), MaxFilters: uint64(127), MaxObjstmEntries: uint64(128), MaxHintedPageObjects: uint64(129)}, Model: ModelLimits{MaxPages: uint64(131), MaxKidsFollowedAgain: uint64(132), MaxPageContent: uint64(133), MaxTreeEntries: uint64(134), MaxLabelBytes: uint64(135), MaxOutlineBytes: uint64(136), MaxAttachmentText: uint64(137), MaxLinkAreas: uint64(138), MaxFieldBytes: uint64(139), MaxActionBytes: uint64(140), MaxDashElements: uint64(141), MaxObjectDifferences: uint64(142), MaxMovedCompared: uint64(143)}, Scripts: ScriptLimits{MaxScriptLen: uint64(145), MaxScriptTotal: uint64(146), MaxScriptDepth: uint32(147), MaxScriptTokens: uint64(148), MaxScriptSteps: uint32(149), MaxCalcSteps: uint32(150), MaxScriptString: uint64(151), MaxScriptArray: uint64(152), MaxScriptVars: uint64(153), MaxCalcFields: uint64(154), MaxScriptFunctions: uint64(155)}, Images: ImageLimits{MaxJbig2Symbols: uint32(157), MaxJbig2SymbolPixels: uint64(158), MaxJbig2SymbolPageMultiple: uint32(159), MaxJbig2TextInstances: uint32(160), MaxJbig2TableLines: uint64(161), MaxJbig2WorkMultiple: uint64(162)}, Colours: ColourLimits{MaxIccTags: uint32(164), MaxIccBytes: uint64(165), MaxNamedColours: uint64(166), MaxClutEntries: uint64(167), MaxMpeElements: uint64(168), MaxCalcOperations: uint64(169), MaxCalcStack: uint64(170), MaxCalcDepth: uint64(171), MaxCalcTemporaries: uint64(172), MaxCalcWork: uint64(173), MaxSpectralSteps: uint64(174), MaxPsTokens: uint64(175), MaxPsDepth: uint32(176)}, Content: ContentLimits{MaxFormDepth: uint32(178), MaxGroupRuns: uint32(179), MaxPathSegments: uint64(180), MaxOperands: uint64(181), MaxObjectBytes: uint64(182)}, Drawing: DrawingLimits{MaxPagePixels: uint64(184), MaxPlateBytes: uint64(185), MaxDisplayListBytes: uint64(186), MaxPatternDepth: uint32(187), MaxMeshVertices: uint64(188), MaxMeshPatches: uint64(189), MaxMeshTriangles: uint64(190), MaxMeshWork: uint64(191)}}}} {
 		_ = one_
 		{
 			v := one_
 			out.line(got(ShowValue(v)))
 		}
 		{
-			v := got(one_.WithCacheLimits(CacheLimits{Bytes: uint64(39)}))
+			v := got(one_.WithCacheLimits(CacheLimits{Bytes: uint64(193)}))
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.WithLimits(DocumentLimits{Objects: ObjectLimits{MaxNestDepth: uint32(196), MaxNameLen: uint64(197), MaxArrayLen: uint64(198), MaxDictEntries: uint64(199), MaxWarnings: uint64(200), MaxXrefChain: uint32(201), MaxXrefDecoded: uint64(202), MaxResolveDepth: uint32(203), MaxLoadDepth: uint64(204), MaxDecodedStream: uint64(205), MaxFilters: uint64(206), MaxObjstmEntries: uint64(207), MaxHintedPageObjects: uint64(208)}, Model: ModelLimits{MaxPages: uint64(210), MaxKidsFollowedAgain: uint64(211), MaxPageContent: uint64(212), MaxTreeEntries: uint64(213), MaxLabelBytes: uint64(214), MaxOutlineBytes: uint64(215), MaxAttachmentText: uint64(216), MaxLinkAreas: uint64(217), MaxFieldBytes: uint64(218), MaxActionBytes: uint64(219), MaxDashElements: uint64(220), MaxObjectDifferences: uint64(221), MaxMovedCompared: uint64(222)}, Scripts: ScriptLimits{MaxScriptLen: uint64(224), MaxScriptTotal: uint64(225), MaxScriptDepth: uint32(226), MaxScriptTokens: uint64(227), MaxScriptSteps: uint32(228), MaxCalcSteps: uint32(229), MaxScriptString: uint64(230), MaxScriptArray: uint64(231), MaxScriptVars: uint64(232), MaxCalcFields: uint64(233), MaxScriptFunctions: uint64(234)}, Images: ImageLimits{MaxJbig2Symbols: uint32(236), MaxJbig2SymbolPixels: uint64(237), MaxJbig2SymbolPageMultiple: uint32(238), MaxJbig2TextInstances: uint32(239), MaxJbig2TableLines: uint64(240), MaxJbig2WorkMultiple: uint64(241)}, Colours: ColourLimits{MaxIccTags: uint32(243), MaxIccBytes: uint64(244), MaxNamedColours: uint64(245), MaxClutEntries: uint64(246), MaxMpeElements: uint64(247), MaxCalcOperations: uint64(248), MaxCalcStack: uint64(249), MaxCalcDepth: uint64(250), MaxCalcTemporaries: uint64(251), MaxCalcWork: uint64(252), MaxSpectralSteps: uint64(253), MaxPsTokens: uint64(254), MaxPsDepth: uint32(255)}, Content: ContentLimits{MaxFormDepth: uint32(257), MaxGroupRuns: uint32(258), MaxPathSegments: uint64(259), MaxOperands: uint64(260), MaxObjectBytes: uint64(261)}, Drawing: DrawingLimits{MaxPagePixels: uint64(263), MaxPlateBytes: uint64(264), MaxDisplayListBytes: uint64(265), MaxPatternDepth: uint32(266), MaxMeshVertices: uint64(267), MaxMeshPatches: uint64(268), MaxMeshTriangles: uint64(269), MaxMeshWork: uint64(270)}}))
 			out.line(got(ShowValue(v)))
 		}
 	}
@@ -15920,6 +15925,36 @@ func structureEditsScript(out *shown) {
 		_, err := StructureEditAdd(givenEdit(givenOpen(file("testdata/simple-text.pdf"))), got(ElementPlaceLastIn(nil)), role_)
 		return err
 	}, func(v any) string { return got(ShowValue(v.(StructureEditError))) })
+}
+
+func limitsScript(out *shown) {
+	own_ := got(DefaultDocumentLimits())
+	_ = own_
+	{
+		v := own_
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(DocumentLimitsCeilings())
+		out.line(got(ShowValue(v)))
+	}
+	strict_ := with(own_, func(v *DocumentLimits) {
+		v.Objects = with(own_.Objects, func(v *ObjectLimits) { v.MaxNestDepth = uint32(40) })
+	})
+	_ = strict_
+	doc_ := got(DocumentOpenWith(file("testdata/simple-text.pdf"), got(got(DefaultOpenOptions()).WithLimits(strict_))))
+	_ = doc_
+	defer doc_.Close()
+	{
+		v := got(doc_.Limits()).Objects.MaxNestDepth
+		out.line(showUint(v))
+	}
+	out.fails(func() error {
+		_, err := DocumentOpenWith(file("testdata/simple-text.pdf"), got(got(DefaultOpenOptions()).WithLimits(with(own_, func(v *DocumentLimits) {
+			v.Drawing = with(own_.Drawing, func(v *DrawingLimits) { v.MaxPagePixels = uint64(1000000000000) })
+		}))))
+		return err
+	}, func(v any) string { return got(ShowValue(v.(OpenError))) })
 }
 
 func writersScript(out *shown) {

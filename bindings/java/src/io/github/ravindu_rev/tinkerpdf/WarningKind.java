@@ -31,7 +31,7 @@ public sealed interface WarningKind extends Value {
     /**
      * 7.7.3.2: the page tree exceeded its depth or page cap, or has nodes
      * that list each other in more ways than a walk follows
-     * (<code>limits::MAX_KIDS_FOLLOWED_AGAIN</code>).
+     * (<code>crate::limits::MAX_KIDS_FOLLOWED_AGAIN</code>).
      */
     record PageTreeTruncated() implements WarningKind {
         @Override
@@ -58,7 +58,7 @@ public sealed interface WarningKind extends Value {
 
     /**
      * 7.7.3.3: the streams a page's <code>/Contents</code> names hold more than
-     * <code>limits::MAX_PAGE_CONTENT</code>, and those from there on were not read.
+     * <code>crate::limits::MAX_PAGE_CONTENT</code>, and those from there on were not read.
      */
     record ContentTruncated() implements WarningKind {
         @Override
@@ -77,7 +77,7 @@ public sealed interface WarningKind extends Value {
 
     /**
      * 7.9.6: a tree exceeded its depth or entry cap, or the attachments that are listed
-     * in one say more than <code>limits::MAX_ATTACHMENT_TEXT</code>.
+     * in one say more than <code>crate::limits::MAX_ATTACHMENT_TEXT</code>.
      */
     record TreeTruncated() implements WarningKind {
         @Override
@@ -104,7 +104,7 @@ public sealed interface WarningKind extends Value {
 
     /**
      * 12.3.3: the outline exceeded its depth or entry cap, or its titles
-     * <code>limits::MAX_OUTLINE_BYTES</code>.
+     * <code>crate::limits::MAX_OUTLINE_BYTES</code>.
      */
     record OutlineTruncated() implements WarningKind {
         @Override
@@ -115,7 +115,7 @@ public sealed interface WarningKind extends Value {
 
     /**
      * 12.4.2: the labels of the pages came to more than
-     * <code>limits::MAX_LABEL_BYTES</code>; the pages after have none.
+     * <code>crate::limits::MAX_LABEL_BYTES</code>; the pages after have none.
      */
     record PageLabelsTruncated() implements WarningKind {
         @Override
@@ -161,8 +161,8 @@ public sealed interface WarningKind extends Value {
 
     /**
      * 12.7.3.1: the field tree exceeded its depth or field cap, its fields say
-     * more than <code>limits::MAX_FIELD_BYTES</code>, or they list each other in more
-     * ways than a walk follows (<code>limits::MAX_KIDS_FOLLOWED_AGAIN</code>).
+     * more than <code>crate::limits::MAX_FIELD_BYTES</code>, or they list each other in more
+     * ways than a walk follows (<code>crate::limits::MAX_KIDS_FOLLOWED_AGAIN</code>).
      */
     record FieldTreeTruncated() implements WarningKind {
         @Override
@@ -184,9 +184,9 @@ public sealed interface WarningKind extends Value {
     }
 
     /**
-     * 12.6.2: what the actions say is more than <code>limits::MAX_ACTION_BYTES</code>, and those past
+     * 12.6.2: what the actions say is more than <code>crate::limits::MAX_ACTION_BYTES</code>, and those past
      * it are read as far as their type; or they follow one another in more ways than
-     * <code>limits::MAX_KIDS_FOLLOWED_AGAIN</code> has room for, and are read as far as that.
+     * <code>crate::limits::MAX_KIDS_FOLLOWED_AGAIN</code> has room for, and are read as far as that.
      */
     record ActionsTruncated() implements WarningKind {
         @Override
@@ -227,7 +227,7 @@ public sealed interface WarningKind extends Value {
         }
     }
 
-    /** 7.3.5: a name longer than <code>limits::MAX_NAME_LEN</code> was truncated. */
+    /** 7.3.5: a name longer than <code>crate::limits::MAX_NAME_LEN</code> was truncated. */
     record NameTruncated() implements WarningKind {
         @Override
         public void write(BlockWriter w) {
@@ -303,7 +303,7 @@ public sealed interface WarningKind extends Value {
     }
 
     /**
-     * 7.3.6/7.3.7: nesting exceeded <code>limits::MAX_NEST_DEPTH</code>; the container
+     * 7.3.6/7.3.7: nesting exceeded <code>crate::limits::MAX_NEST_DEPTH</code>; the container
      * was skipped and read as null.
      */
     record DepthCapHit() implements WarningKind {
@@ -313,7 +313,7 @@ public sealed interface WarningKind extends Value {
         }
     }
 
-    /** An array exceeded <code>limits::MAX_ARRAY_LEN</code>; further elements dropped. */
+    /** An array exceeded <code>crate::limits::MAX_ARRAY_LEN</code>; further elements dropped. */
     record ArrayCapHit() implements WarningKind {
         @Override
         public void write(BlockWriter w) {
@@ -322,7 +322,7 @@ public sealed interface WarningKind extends Value {
     }
 
     /**
-     * A dictionary exceeded <code>limits::MAX_DICT_ENTRIES</code>; further entries
+     * A dictionary exceeded <code>crate::limits::MAX_DICT_ENTRIES</code>; further entries
      * dropped.
      */
     record DictCapHit() implements WarningKind {
@@ -408,7 +408,7 @@ public sealed interface WarningKind extends Value {
     }
 
     /**
-     * <code>limits::MAX_WARNINGS</code> was reached; later warnings were counted but
+     * <code>crate::limits::MAX_WARNINGS</code> was reached; later warnings were counted but
      * not retained. Emitted exactly once per sink.
      */
     record WarningCapReached() implements WarningKind {
@@ -431,7 +431,7 @@ public sealed interface WarningKind extends Value {
 
     /**
      * 7.5.2: no <code>%PDF-</code> header anywhere in the first
-     * <code>limits::MAX_HEADER_SCAN</code> bytes.
+     * <code>crate::limits::MAX_HEADER_SCAN</code> bytes.
      */
     record HeaderMissing() implements WarningKind {
         @Override
@@ -440,7 +440,7 @@ public sealed interface WarningKind extends Value {
         }
     }
 
-    /** 7.5.5: no <code>startxref</code> in the last <code>limits::STARTXREF_SCAN_MAX</code> bytes. */
+    /** 7.5.5: no <code>startxref</code> in the last <code>crate::limits::STARTXREF_SCAN_MAX</code> bytes. */
     record StartxrefMissing() implements WarningKind {
         @Override
         public void write(BlockWriter w) {
@@ -559,9 +559,9 @@ public sealed interface WarningKind extends Value {
     }
 
     /**
-     * The chain of <code>/Prev</code> links went past <code>limits::MAX_XREF_CHAIN</code>
+     * The chain of <code>/Prev</code> links went past <code>crate::limits::MAX_XREF_CHAIN</code>
      * sections, or its sections together past the file's own length or
-     * <code>limits::MAX_XREF_DECODED</code>; the rest of it was ignored.
+     * <code>crate::limits::MAX_XREF_DECODED</code>; the rest of it was ignored.
      */
     record XrefChainCapHit() implements WarningKind {
         @Override
@@ -625,7 +625,7 @@ public sealed interface WarningKind extends Value {
         }
     }
 
-    /** <code>limits::MAX_LOAD_DEPTH</code> nested loads; this one reads as null. */
+    /** <code>crate::limits::MAX_LOAD_DEPTH</code> nested loads; this one reads as null. */
     record LoadDepthCapHit() implements WarningKind {
         @Override
         public void write(BlockWriter w) {
@@ -633,7 +633,7 @@ public sealed interface WarningKind extends Value {
         }
     }
 
-    /** <code>limits::MAX_RESOLVE_DEPTH</code> <code>Ref → Ref</code> hops; the chain reads as null. */
+    /** <code>crate::limits::MAX_RESOLVE_DEPTH</code> <code>Ref → Ref</code> hops; the chain reads as null. */
     record ResolveDepthCapHit() implements WarningKind {
         @Override
         public void write(BlockWriter w) {
@@ -1042,7 +1042,7 @@ public sealed interface WarningKind extends Value {
 
     /**
      * The <code>/W</code> or the <code>/W2</code> of a font has more numbers, with those of the lists that
-     * it names as often as it does, than an array has (<code>limits::MAX_ARRAY_LEN</code>),
+     * it names as often as it does, than an array has (<code>crate::limits::MAX_ARRAY_LEN</code>),
      * and those from there on were not read.
      */
     record FontWidthsTruncated() implements WarningKind {

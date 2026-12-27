@@ -1556,6 +1556,15 @@ typedef enum TpdfTypeNumber {
   TPDF_TYPE_OUTPUT_PART = 1533,
   TPDF_TYPE_OUTPUT_WARNING = 1534,
   TPDF_TYPE_PAGE_WRITER = 1535,
+  TPDF_TYPE_COLOUR_LIMITS = 1536,
+  TPDF_TYPE_CONTENT_LIMITS = 1537,
+  TPDF_TYPE_DOCUMENT_LIMITS = 1538,
+  TPDF_TYPE_DRAWING_LIMITS = 1539,
+  TPDF_TYPE_IMAGE_LIMITS = 1540,
+  TPDF_TYPE_LIMIT_REFUSAL = 1541,
+  TPDF_TYPE_MODEL_LIMITS = 1542,
+  TPDF_TYPE_OBJECT_LIMITS = 1543,
+  TPDF_TYPE_SCRIPT_LIMITS = 1544,
 } TpdfTypeNumber;
 
 /* The types that cross inside others alone. */
@@ -2077,6 +2086,7 @@ typedef TpdfValue TpdfAccessibleHtmlWarning;
 typedef TpdfValue TpdfStructureEditError;
 typedef TpdfValue TpdfOutputError;
 typedef TpdfValue TpdfOutputWarning;
+typedef TpdfValue TpdfLimitRefusal;
 
 /* ---- BuildInfo.
  * What this build is and what it can do. */
@@ -2322,7 +2332,7 @@ typedef enum TpdfCalcErrorKind {
   TPDF_CALC_ERROR_SCRIPT = 0,
   /* The computed values were refused by the fill layer, which named the first field to refuse and why. */
   TPDF_CALC_ERROR_REJECTED = 1,
-  /* More fields carry a calculate action than `limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the same reason a failing script refuses the pass. */
+  /* More fields carry a calculate action than `crate::limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the same reason a failing script refuses the pass. */
   TPDF_CALC_ERROR_TOO_MANY_FIELDS = 2,
   /* `formatted_value` was asked about a field the form does not have. */
   TPDF_CALC_ERROR_NO_SUCH_FIELD = 3,
@@ -2358,7 +2368,7 @@ static inline TpdfCalcError *tpdf_calc_error_new_rejected(TpdfFillRejection *val
   return of;
 }
 
-/* More fields carry a calculate action than `limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the same reason a failing script refuses the pass. */
+/* More fields carry a calculate action than `crate::limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the same reason a failing script refuses the pass. */
 static inline uint64_t tpdf_calc_error_too_many_fields_value(const TpdfCalcError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_CALC_ERROR_TOO_MANY_FIELDS ? tpdf_value_at(of, 0) : NULL)); }
 
 static inline TpdfCalcError *tpdf_calc_error_new_too_many_fields(uint64_t value) {
@@ -3921,7 +3931,7 @@ static inline void tpdf_sanitise_report_value_set_deleted(TpdfSanitiseReportValu
  * Why a script would not run. */
 
 typedef enum TpdfScriptErrorKind {
-  /* Source past `limits::MAX_SCRIPT_LEN`, or a `/JS` the field model already reported as `crate::form::Script::Oversize`. */
+  /* Source past `crate::limits::MAX_SCRIPT_LEN`, or a `/JS` the field model already reported as `crate::form::Script::Oversize`. */
   TPDF_SCRIPT_ERROR_TOO_LONG = 0,
   /* A character the subset's grammar has no token for. */
   TPDF_SCRIPT_ERROR_BAD_TOKEN = 1,
@@ -3949,17 +3959,17 @@ typedef enum TpdfScriptErrorKind {
   TPDF_SCRIPT_ERROR_NOT_ASSIGNABLE = 12,
   /* A value that is not a finite number where one is required, or a value with no sensible text form to store. */
   TPDF_SCRIPT_ERROR_NOT_STORABLE = 13,
-  /* A string past `limits::MAX_SCRIPT_STRING`. */
+  /* A string past `crate::limits::MAX_SCRIPT_STRING`. */
   TPDF_SCRIPT_ERROR_STRING_TOO_LONG = 14,
-  /* An array past `limits::MAX_SCRIPT_ARRAY`. */
+  /* An array past `crate::limits::MAX_SCRIPT_ARRAY`. */
   TPDF_SCRIPT_ERROR_ARRAY_TOO_LONG = 15,
-  /* More variables than `limits::MAX_SCRIPT_VARS`. */
+  /* More variables than `crate::limits::MAX_SCRIPT_VARS`. */
   TPDF_SCRIPT_ERROR_TOO_MANY_VARS = 16,
   /* Something at document scope that is not a function definition (7.7.4). */
   TPDF_SCRIPT_ERROR_NOT_A_DEFINITION = 17,
   /* A function that calls itself, directly or through another. */
   TPDF_SCRIPT_ERROR_RECURSION = 18,
-  /* More document-level functions than `limits::MAX_SCRIPT_FUNCTIONS`. */
+  /* More document-level functions than `crate::limits::MAX_SCRIPT_FUNCTIONS`. */
   TPDF_SCRIPT_ERROR_TOO_MANY_FUNCTIONS = 19,
 } TpdfScriptErrorKind;
 
@@ -4128,25 +4138,25 @@ typedef enum TpdfWarningKindKind {
   TPDF_WARNING_KIND_SECURITY_HANDLER = 0,
   /* 7.7.3.2: a page-tree node was reached twice; the branch was cut. */
   TPDF_WARNING_KIND_PAGE_TREE_CYCLE = 1,
-  /* 7.7.3.2: the page tree exceeded its depth or page cap, or has nodes that list each other in more ways than a walk follows (`limits::MAX_KIDS_FOLLOWED_AGAIN`). */
+  /* 7.7.3.2: the page tree exceeded its depth or page cap, or has nodes that list each other in more ways than a walk follows (`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`). */
   TPDF_WARNING_KIND_PAGE_TREE_TRUNCATED = 2,
   /* 7.7.3.3: `/MediaBox` was absent or degenerate; US Letter was assumed. */
   TPDF_WARNING_KIND_MEDIA_BOX_MISSING = 3,
   /* 7.7.3.2: `/Count` disagreed with the pages actually found. */
   TPDF_WARNING_KIND_PAGE_COUNT_MISMATCH = 4,
-  /* 7.7.3.3: the streams a page's `/Contents` names hold more than `limits::MAX_PAGE_CONTENT`, and those from there on were not read. */
+  /* 7.7.3.3: the streams a page's `/Contents` names hold more than `crate::limits::MAX_PAGE_CONTENT`, and those from there on were not read. */
   TPDF_WARNING_KIND_CONTENT_TRUNCATED = 5,
   /* 7.9.6: a name or number tree node was reached twice. */
   TPDF_WARNING_KIND_TREE_CYCLE = 6,
-  /* 7.9.6: a tree exceeded its depth or entry cap, or the attachments that are listed in one say more than `limits::MAX_ATTACHMENT_TEXT`. */
+  /* 7.9.6: a tree exceeded its depth or entry cap, or the attachments that are listed in one say more than `crate::limits::MAX_ATTACHMENT_TEXT`. */
   TPDF_WARNING_KIND_TREE_TRUNCATED = 7,
   /* 7.9.6: a leaf's key/value array had an odd length. */
   TPDF_WARNING_KIND_TREE_ODD_ENTRIES = 8,
   /* 12.3.3: an outline `/Next` or `/First` chain looped. */
   TPDF_WARNING_KIND_OUTLINE_CYCLE = 9,
-  /* 12.3.3: the outline exceeded its depth or entry cap, or its titles `limits::MAX_OUTLINE_BYTES`. */
+  /* 12.3.3: the outline exceeded its depth or entry cap, or its titles `crate::limits::MAX_OUTLINE_BYTES`. */
   TPDF_WARNING_KIND_OUTLINE_TRUNCATED = 10,
-  /* 12.4.2: the labels of the pages came to more than `limits::MAX_LABEL_BYTES`; the pages after have none. */
+  /* 12.4.2: the labels of the pages came to more than `crate::limits::MAX_LABEL_BYTES`; the pages after have none. */
   TPDF_WARNING_KIND_PAGE_LABELS_TRUNCATED = 11,
   /* 12.4.3: the beads of an article do not lead round to its first, and are read as far as they go; an article is listed again or is none, and is left out; or what the articles say of themselves is more than is read of it. */
   TPDF_WARNING_KIND_ARTICLE_BROKEN = 12,
@@ -4154,11 +4164,11 @@ typedef enum TpdfWarningKindKind {
   TPDF_WARNING_KIND_BEAD_UNPLACED = 13,
   /* 12.3.5: the document's portfolio has a field of a kind that is not known, or folders that have no number of their own, are more than are read or come round on themselves; it is read without what is wrong. */
   TPDF_WARNING_KIND_PORTFOLIO_BROKEN = 14,
-  /* 12.7.3.1: the field tree exceeded its depth or field cap, its fields say more than `limits::MAX_FIELD_BYTES`, or they list each other in more ways than a walk follows (`limits::MAX_KIDS_FOLLOWED_AGAIN`). */
+  /* 12.7.3.1: the field tree exceeded its depth or field cap, its fields say more than `crate::limits::MAX_FIELD_BYTES`, or they list each other in more ways than a walk follows (`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`). */
   TPDF_WARNING_KIND_FIELD_TREE_TRUNCATED = 15,
   /* 12.6.2: an action comes round to itself by the `/Next` of what follows it, and is not performed again; or the targets of an embedded go-to action, which are the steps of its way (12.6.4.4), come round, and it goes nowhere. */
   TPDF_WARNING_KIND_ACTION_CYCLE = 16,
-  /* 12.6.2: what the actions say is more than `limits::MAX_ACTION_BYTES`, and those past it are read as far as their type; or they follow one another in more ways than `limits::MAX_KIDS_FOLLOWED_AGAIN` has room for, and are read as far as that. */
+  /* 12.6.2: what the actions say is more than `crate::limits::MAX_ACTION_BYTES`, and those past it are read as far as their type; or they follow one another in more ways than `crate::limits::MAX_KIDS_FOLLOWED_AGAIN` has room for, and are read as far as that. */
   TPDF_WARNING_KIND_ACTIONS_TRUNCATED = 17,
   /* 7.3.4.2: a literal string ran to end of input; it was closed there. */
   TPDF_WARNING_KIND_UNTERMINATED_STRING = 18,
@@ -4168,7 +4178,7 @@ typedef enum TpdfWarningKindKind {
   TPDF_WARNING_KIND_NON_HEX_IN_HEX_STRING = 20,
   /* 7.3.5: a `#` not followed by two hex digits was taken literally. */
   TPDF_WARNING_KIND_BAD_NAME_ESCAPE = 21,
-  /* 7.3.5: a name longer than `limits::MAX_NAME_LEN` was truncated. */
+  /* 7.3.5: a name longer than `crate::limits::MAX_NAME_LEN` was truncated. */
   TPDF_WARNING_KIND_NAME_TRUNCATED = 22,
   /* 7.3.3: an integer outside `i64` was clamped to the nearest bound. */
   TPDF_WARNING_KIND_INT_OVERFLOW_CLAMPED = 23,
@@ -4186,11 +4196,11 @@ typedef enum TpdfWarningKindKind {
   TPDF_WARNING_KIND_STREAM_WITHOUT_DICT = 29,
   /* 7.3.8.2: `/Length` was absent, negative, or of the wrong type. An indirect `/Length` is legal and common, and is not this. */
   TPDF_WARNING_KIND_STREAM_LENGTH_MISSING = 30,
-  /* 7.3.6/7.3.7: nesting exceeded `limits::MAX_NEST_DEPTH`; the container was skipped and read as null. */
+  /* 7.3.6/7.3.7: nesting exceeded `crate::limits::MAX_NEST_DEPTH`; the container was skipped and read as null. */
   TPDF_WARNING_KIND_DEPTH_CAP_HIT = 31,
-  /* An array exceeded `limits::MAX_ARRAY_LEN`; further elements dropped. */
+  /* An array exceeded `crate::limits::MAX_ARRAY_LEN`; further elements dropped. */
   TPDF_WARNING_KIND_ARRAY_CAP_HIT = 32,
-  /* A dictionary exceeded `limits::MAX_DICT_ENTRIES`; further entries dropped. */
+  /* A dictionary exceeded `crate::limits::MAX_DICT_ENTRIES`; further entries dropped. */
   TPDF_WARNING_KIND_DICT_CAP_HIT = 33,
   /* 7.3.6: an array ended at something other than `]`. */
   TPDF_WARNING_KIND_UNTERMINATED_ARRAY = 34,
@@ -4210,13 +4220,13 @@ typedef enum TpdfWarningKindKind {
   TPDF_WARNING_KIND_UNEXPECTED_TOKEN = 41,
   /* 7.3.10: an indirect object was not closed by `endobj`. */
   TPDF_WARNING_KIND_MISSING_ENDOBJ = 42,
-  /* `limits::MAX_WARNINGS` was reached; later warnings were counted but not retained. Emitted exactly once per sink. */
+  /* `crate::limits::MAX_WARNINGS` was reached; later warnings were counted but not retained. Emitted exactly once per sink. */
   TPDF_WARNING_KIND_WARNING_CAP_REACHED = 43,
   /* 7.5.2: `%PDF-` was not at byte 0. Every stored offset is short by the header's position, so that shift is tried first at every offset. */
   TPDF_WARNING_KIND_HEADER_NOT_AT_START = 44,
-  /* 7.5.2: no `%PDF-` header anywhere in the first `limits::MAX_HEADER_SCAN` bytes. */
+  /* 7.5.2: no `%PDF-` header anywhere in the first `crate::limits::MAX_HEADER_SCAN` bytes. */
   TPDF_WARNING_KIND_HEADER_MISSING = 45,
-  /* 7.5.5: no `startxref` in the last `limits::STARTXREF_SCAN_MAX` bytes. */
+  /* 7.5.5: no `startxref` in the last `crate::limits::STARTXREF_SCAN_MAX` bytes. */
   TPDF_WARNING_KIND_STARTXREF_MISSING = 46,
   /* 7.5.5: `startxref` named an offset that is not a cross-reference section. */
   TPDF_WARNING_KIND_STARTXREF_UNUSABLE = 47,
@@ -4240,7 +4250,7 @@ typedef enum TpdfWarningKindKind {
   TPDF_WARNING_KIND_XREF_PREV_CYCLE = 56,
   /* 7.5.6: a `/Prev` value was not a usable offset. */
   TPDF_WARNING_KIND_XREF_PREV_BAD = 57,
-  /* The chain of `/Prev` links went past `limits::MAX_XREF_CHAIN` sections, or its sections together past the file's own length or `limits::MAX_XREF_DECODED`; the rest of it was ignored. */
+  /* The chain of `/Prev` links went past `crate::limits::MAX_XREF_CHAIN` sections, or its sections together past the file's own length or `crate::limits::MAX_XREF_DECODED`; the rest of it was ignored. */
   TPDF_WARNING_KIND_XREF_CHAIN_CAP_HIT = 58,
   /* 7.5.8.4: the `/XRefStm` of a hybrid file was unreadable; the classic entries of that revision still apply. */
   TPDF_WARNING_KIND_HYBRID_XREF_STM_UNREADABLE = 59,
@@ -4252,9 +4262,9 @@ typedef enum TpdfWarningKindKind {
   TPDF_WARNING_KIND_OBJECT_MISSING = 62,
   /* An object was re-entered while it was still loading — a `/Length` into its own stream, a self-referential dictionary. It reads as null. */
   TPDF_WARNING_KIND_OBJECT_CYCLE = 63,
-  /* `limits::MAX_LOAD_DEPTH` nested loads; this one reads as null. */
+  /* `crate::limits::MAX_LOAD_DEPTH` nested loads; this one reads as null. */
   TPDF_WARNING_KIND_LOAD_DEPTH_CAP_HIT = 64,
-  /* `limits::MAX_RESOLVE_DEPTH` `Ref → Ref` hops; the chain reads as null. */
+  /* `crate::limits::MAX_RESOLVE_DEPTH` `Ref → Ref` hops; the chain reads as null. */
   TPDF_WARNING_KIND_RESOLVE_DEPTH_CAP_HIT = 65,
   /* The container named by a type-2 entry is not a stream. */
   TPDF_WARNING_KIND_OBJ_STM_NOT_A_STREAM = 66,
@@ -4320,7 +4330,7 @@ typedef enum TpdfWarningKindKind {
   TPDF_WARNING_KIND_EMBEDDED_FILE_CHECKSUM = 96,
   /* An embedded file is longer or shorter than its stream says (`/Params /Size`, Table 45). The bytes there are are the file. */
   TPDF_WARNING_KIND_EMBEDDED_FILE_SIZE = 97,
-  /* The `/W` or the `/W2` of a font has more numbers, with those of the lists that it names as often as it does, than an array has (`limits::MAX_ARRAY_LEN`), and those from there on were not read. */
+  /* The `/W` or the `/W2` of a font has more numbers, with those of the lists that it names as often as it does, than an array has (`crate::limits::MAX_ARRAY_LEN`), and those from there on were not read. */
   TPDF_WARNING_KIND_FONT_WIDTHS_TRUNCATED = 98,
 } TpdfWarningKindKind;
 
@@ -5825,6 +5835,8 @@ typedef enum TpdfOpenErrorKind {
   TPDF_OPEN_ERROR_GZIP = 5,
   /* What `OpenOptions::security_handler` answered for the document cannot be used, and which way: a fault of the host's, not of the file's. */
   TPDF_OPEN_ERROR_SECURITY_HANDLER = 6,
+  /* One of `OpenOptions::limits` is past the most that it may be: which one, what was asked and what may be. Nothing was read. */
+  TPDF_OPEN_ERROR_LIMIT = 7,
 } TpdfOpenErrorKind;
 
 static inline TpdfOpenErrorKind tpdf_open_error_kind(const TpdfOpenError *of) { return (TpdfOpenErrorKind)tpdf_value_arm(of); }
@@ -5880,6 +5892,15 @@ static inline const TpdfHandlerFault *tpdf_open_error_security_handler_value(con
 
 static inline TpdfOpenError *tpdf_open_error_new_security_handler(TpdfHandlerFault *value) {
   TpdfOpenError *of = tpdf_value_new_record(80, 6);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* One of `OpenOptions::limits` is past the most that it may be: which one, what was asked and what may be. Nothing was read. */
+static inline const TpdfLimitRefusal *tpdf_open_error_limit_value(const TpdfOpenError *of) { return (tpdf_value_arm(of) == TPDF_OPEN_ERROR_LIMIT ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfOpenError *tpdf_open_error_new_limit(TpdfLimitRefusal *value) {
+  TpdfOpenError *of = tpdf_value_new_record(80, 7);
   tpdf_value_push(of, value);
   return of;
 }
@@ -32918,6 +32939,9 @@ static inline const TpdfValue *tpdf_open_options_security_handler(const TpdfOpen
 
 /* How finely the text of a reflowable document is set (`Typography`). A page of a book that states its own layout, a pre-paginated one, is as its publisher set it. */
 static inline const TpdfTypography *tpdf_open_options_typography(const TpdfOpenOptions *of) { return tpdf_value_at(of, 10); }
+
+/* What the document is held to while it is open (`DocumentLimits`): how much of anything its bytes may ask for, whatever format it is of. */
+static inline const TpdfDocumentLimits *tpdf_open_options_limits(const TpdfOpenOptions *of) { return tpdf_value_at(of, 11); }
 static inline void tpdf_open_options_set_page(TpdfOpenOptions *of, TpdfValue *page) { tpdf_value_set(of, 0, page); }
 static inline void tpdf_open_options_set_font_size(TpdfOpenOptions *of, double font_size) { tpdf_value_set(of, 1, tpdf_value_new_real(font_size)); }
 static inline void tpdf_open_options_set_fonts(TpdfOpenOptions *of, TpdfValue *fonts) { tpdf_value_set(of, 2, fonts); }
@@ -32929,6 +32953,7 @@ static inline void tpdf_open_options_set_refuse_repair(TpdfOpenOptions *of, int 
 static inline void tpdf_open_options_set_handlers(TpdfOpenOptions *of, TpdfValue *handlers) { tpdf_value_set(of, 8, handlers); }
 static inline void tpdf_open_options_set_security_handler(TpdfOpenOptions *of, TpdfValue *security_handler) { tpdf_value_set(of, 9, security_handler); }
 static inline void tpdf_open_options_set_typography(TpdfOpenOptions *of, TpdfTypography *typography) { tpdf_value_set(of, 10, typography); }
+static inline void tpdf_open_options_set_limits(TpdfOpenOptions *of, TpdfDocumentLimits *limits) { tpdf_value_set(of, 11, limits); }
 
 /* ---- PageBox.
  * The page a document made by `FromHtml::from_html` is laid into. */
@@ -52792,6 +52817,484 @@ static inline TpdfOutputWarning *tpdf_output_warning_new_accessible_html(TpdfAcc
   tpdf_value_push(of, value);
   return of;
 }
+
+/* ---- ColourLimits.
+ * What the colour profiles of a document and the functions that its colours go through are
+ * held to (`DocumentLimits::colours`). A profile past a limit is not read, and its colours
+ * are those of the space it stands in for; a function past one is not read either. */
+
+/* Tags of one ICC profile. */
+static inline uint32_t tpdf_colour_limits_max_icc_tags(const TpdfColourLimits *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Bytes of one ICC profile. */
+static inline uint64_t tpdf_colour_limits_max_icc_bytes(const TpdfColourLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Colours that one named colour profile lists. */
+static inline uint64_t tpdf_colour_limits_max_named_colours(const TpdfColourLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* Entries of the tables that one tag of a profile has. */
+static inline uint64_t tpdf_colour_limits_max_clut_entries(const TpdfColourLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* Elements that one multi-process tag of a profile chains. */
+static inline uint64_t tpdf_colour_limits_max_mpe_elements(const TpdfColourLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+/* Operations of one calculator of a profile, and steps of one run of it. */
+static inline uint64_t tpdf_colour_limits_max_calc_operations(const TpdfColourLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 5)); }
+
+/* Values on such a calculator's stack. */
+static inline uint64_t tpdf_colour_limits_max_calc_stack(const TpdfColourLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 6)); }
+
+/* Such calculators, and their conditional streams, within one another. */
+static inline uint64_t tpdf_colour_limits_max_calc_depth(const TpdfColourLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 7)); }
+
+/* Temporary channels of such a calculator. */
+static inline uint64_t tpdf_colour_limits_max_calc_temporaries(const TpdfColourLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 8)); }
+
+/* Steps that the calculators of one tag take while it is read. */
+static inline uint64_t tpdf_colour_limits_max_calc_work(const TpdfColourLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 9)); }
+
+/* Wavelengths of one spectrum of a profile. */
+static inline uint64_t tpdf_colour_limits_max_spectral_steps(const TpdfColourLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 10)); }
+
+/* Tokens of one PostScript calculator function. */
+static inline uint64_t tpdf_colour_limits_max_ps_tokens(const TpdfColourLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 11)); }
+
+/* Procedures of such a function within one another. */
+static inline uint32_t tpdf_colour_limits_max_ps_depth(const TpdfColourLimits *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 12)); }
+
+static inline TpdfColourLimits *tpdf_colour_limits_new(uint32_t max_icc_tags, uint64_t max_icc_bytes, uint64_t max_named_colours, uint64_t max_clut_entries, uint64_t max_mpe_elements, uint64_t max_calc_operations, uint64_t max_calc_stack, uint64_t max_calc_depth, uint64_t max_calc_temporaries, uint64_t max_calc_work, uint64_t max_spectral_steps, uint64_t max_ps_tokens, uint32_t max_ps_depth) {
+  TpdfColourLimits *of = tpdf_value_new_record(1536, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(max_icc_tags));
+  tpdf_value_push(of, tpdf_value_new_uint(max_icc_bytes));
+  tpdf_value_push(of, tpdf_value_new_uint(max_named_colours));
+  tpdf_value_push(of, tpdf_value_new_uint(max_clut_entries));
+  tpdf_value_push(of, tpdf_value_new_uint(max_mpe_elements));
+  tpdf_value_push(of, tpdf_value_new_uint(max_calc_operations));
+  tpdf_value_push(of, tpdf_value_new_uint(max_calc_stack));
+  tpdf_value_push(of, tpdf_value_new_uint(max_calc_depth));
+  tpdf_value_push(of, tpdf_value_new_uint(max_calc_temporaries));
+  tpdf_value_push(of, tpdf_value_new_uint(max_calc_work));
+  tpdf_value_push(of, tpdf_value_new_uint(max_spectral_steps));
+  tpdf_value_push(of, tpdf_value_new_uint(max_ps_tokens));
+  tpdf_value_push(of, tpdf_value_new_uint(max_ps_depth));
+  return of;
+}
+static inline void tpdf_colour_limits_set_max_icc_tags(TpdfColourLimits *of, uint32_t max_icc_tags) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_icc_tags)); }
+static inline void tpdf_colour_limits_set_max_icc_bytes(TpdfColourLimits *of, uint64_t max_icc_bytes) { tpdf_value_set(of, 1, tpdf_value_new_uint(max_icc_bytes)); }
+static inline void tpdf_colour_limits_set_max_named_colours(TpdfColourLimits *of, uint64_t max_named_colours) { tpdf_value_set(of, 2, tpdf_value_new_uint(max_named_colours)); }
+static inline void tpdf_colour_limits_set_max_clut_entries(TpdfColourLimits *of, uint64_t max_clut_entries) { tpdf_value_set(of, 3, tpdf_value_new_uint(max_clut_entries)); }
+static inline void tpdf_colour_limits_set_max_mpe_elements(TpdfColourLimits *of, uint64_t max_mpe_elements) { tpdf_value_set(of, 4, tpdf_value_new_uint(max_mpe_elements)); }
+static inline void tpdf_colour_limits_set_max_calc_operations(TpdfColourLimits *of, uint64_t max_calc_operations) { tpdf_value_set(of, 5, tpdf_value_new_uint(max_calc_operations)); }
+static inline void tpdf_colour_limits_set_max_calc_stack(TpdfColourLimits *of, uint64_t max_calc_stack) { tpdf_value_set(of, 6, tpdf_value_new_uint(max_calc_stack)); }
+static inline void tpdf_colour_limits_set_max_calc_depth(TpdfColourLimits *of, uint64_t max_calc_depth) { tpdf_value_set(of, 7, tpdf_value_new_uint(max_calc_depth)); }
+static inline void tpdf_colour_limits_set_max_calc_temporaries(TpdfColourLimits *of, uint64_t max_calc_temporaries) { tpdf_value_set(of, 8, tpdf_value_new_uint(max_calc_temporaries)); }
+static inline void tpdf_colour_limits_set_max_calc_work(TpdfColourLimits *of, uint64_t max_calc_work) { tpdf_value_set(of, 9, tpdf_value_new_uint(max_calc_work)); }
+static inline void tpdf_colour_limits_set_max_spectral_steps(TpdfColourLimits *of, uint64_t max_spectral_steps) { tpdf_value_set(of, 10, tpdf_value_new_uint(max_spectral_steps)); }
+static inline void tpdf_colour_limits_set_max_ps_tokens(TpdfColourLimits *of, uint64_t max_ps_tokens) { tpdf_value_set(of, 11, tpdf_value_new_uint(max_ps_tokens)); }
+static inline void tpdf_colour_limits_set_max_ps_depth(TpdfColourLimits *of, uint32_t max_ps_depth) { tpdf_value_set(of, 12, tpdf_value_new_uint(max_ps_depth)); }
+
+/* ---- ContentLimits.
+ * What the content of a document's pages is held to while it is run
+ * (`DocumentLimits::content`). */
+
+/* Forms, masks and glyphs that are content, within one another. */
+static inline uint32_t tpdf_content_limits_max_form_depth(const TpdfContentLimits *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Transparency groups that one page runs the content of. */
+static inline uint32_t tpdf_content_limits_max_group_runs(const TpdfContentLimits *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Segments of one path. */
+static inline uint64_t tpdf_content_limits_max_path_segments(const TpdfContentLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* Operands of one operator, its last ones. */
+static inline uint64_t tpdf_content_limits_max_operands(const TpdfContentLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* Bytes of the objects of one page, where they are read as objects. */
+static inline uint64_t tpdf_content_limits_max_object_bytes(const TpdfContentLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+static inline TpdfContentLimits *tpdf_content_limits_new(uint32_t max_form_depth, uint32_t max_group_runs, uint64_t max_path_segments, uint64_t max_operands, uint64_t max_object_bytes) {
+  TpdfContentLimits *of = tpdf_value_new_record(1537, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(max_form_depth));
+  tpdf_value_push(of, tpdf_value_new_uint(max_group_runs));
+  tpdf_value_push(of, tpdf_value_new_uint(max_path_segments));
+  tpdf_value_push(of, tpdf_value_new_uint(max_operands));
+  tpdf_value_push(of, tpdf_value_new_uint(max_object_bytes));
+  return of;
+}
+static inline void tpdf_content_limits_set_max_form_depth(TpdfContentLimits *of, uint32_t max_form_depth) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_form_depth)); }
+static inline void tpdf_content_limits_set_max_group_runs(TpdfContentLimits *of, uint32_t max_group_runs) { tpdf_value_set(of, 1, tpdf_value_new_uint(max_group_runs)); }
+static inline void tpdf_content_limits_set_max_path_segments(TpdfContentLimits *of, uint64_t max_path_segments) { tpdf_value_set(of, 2, tpdf_value_new_uint(max_path_segments)); }
+static inline void tpdf_content_limits_set_max_operands(TpdfContentLimits *of, uint64_t max_operands) { tpdf_value_set(of, 3, tpdf_value_new_uint(max_operands)); }
+static inline void tpdf_content_limits_set_max_object_bytes(TpdfContentLimits *of, uint64_t max_object_bytes) { tpdf_value_set(of, 4, tpdf_value_new_uint(max_object_bytes)); }
+
+/* ---- DocumentLimits.
+ * What a document is held to while it is opened, read, drawn and searched
+ * (`crate::OpenOptions::limits`): the most of each thing that its bytes may ask the engine
+ * for, in groups, each limit by the name of the constant that it is where nobody set it. */
+
+/* How the objects of its file are read, and its streams. */
+static inline const TpdfObjectLimits *tpdf_document_limits_objects(const TpdfDocumentLimits *of) { return tpdf_value_at(of, 0); }
+
+/* Its pages, its trees and what it says of itself. */
+static inline const TpdfModelLimits *tpdf_document_limits_model(const TpdfDocumentLimits *of) { return tpdf_value_at(of, 1); }
+
+/* The scripts of its form. */
+static inline const TpdfScriptLimits *tpdf_document_limits_scripts(const TpdfDocumentLimits *of) { return tpdf_value_at(of, 2); }
+
+/* Its pictures, as they are decoded. */
+static inline const TpdfImageLimits *tpdf_document_limits_images(const TpdfDocumentLimits *of) { return tpdf_value_at(of, 3); }
+
+/* Its colour profiles, and the functions that its colours go through. */
+static inline const TpdfColourLimits *tpdf_document_limits_colours(const TpdfDocumentLimits *of) { return tpdf_value_at(of, 4); }
+
+/* The content of its pages, as it is run. */
+static inline const TpdfContentLimits *tpdf_document_limits_content(const TpdfDocumentLimits *of) { return tpdf_value_at(of, 5); }
+
+/* Its pages, as they are drawn. */
+static inline const TpdfDrawingLimits *tpdf_document_limits_drawing(const TpdfDocumentLimits *of) { return tpdf_value_at(of, 6); }
+
+static inline TpdfDocumentLimits *tpdf_document_limits_new(TpdfObjectLimits *objects, TpdfModelLimits *model, TpdfScriptLimits *scripts, TpdfImageLimits *images, TpdfColourLimits *colours, TpdfContentLimits *content, TpdfDrawingLimits *drawing) {
+  TpdfDocumentLimits *of = tpdf_value_new_record(1538, 0);
+  tpdf_value_push(of, objects);
+  tpdf_value_push(of, model);
+  tpdf_value_push(of, scripts);
+  tpdf_value_push(of, images);
+  tpdf_value_push(of, colours);
+  tpdf_value_push(of, content);
+  tpdf_value_push(of, drawing);
+  return of;
+}
+static inline void tpdf_document_limits_set_objects(TpdfDocumentLimits *of, TpdfObjectLimits *objects) { tpdf_value_set(of, 0, objects); }
+static inline void tpdf_document_limits_set_model(TpdfDocumentLimits *of, TpdfModelLimits *model) { tpdf_value_set(of, 1, model); }
+static inline void tpdf_document_limits_set_scripts(TpdfDocumentLimits *of, TpdfScriptLimits *scripts) { tpdf_value_set(of, 2, scripts); }
+static inline void tpdf_document_limits_set_images(TpdfDocumentLimits *of, TpdfImageLimits *images) { tpdf_value_set(of, 3, images); }
+static inline void tpdf_document_limits_set_colours(TpdfDocumentLimits *of, TpdfColourLimits *colours) { tpdf_value_set(of, 4, colours); }
+static inline void tpdf_document_limits_set_content(TpdfDocumentLimits *of, TpdfContentLimits *content) { tpdf_value_set(of, 5, content); }
+static inline void tpdf_document_limits_set_drawing(TpdfDocumentLimits *of, TpdfDrawingLimits *drawing) { tpdf_value_set(of, 6, drawing); }
+
+/* ---- DrawingLimits.
+ * What the pages of a document are held to while they are drawn
+ * (`DocumentLimits::drawing`). */
+
+/* Pixels of one page: one that is asked for larger is drawn smaller. */
+static inline uint64_t tpdf_drawing_limits_max_page_pixels(const TpdfDrawingLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Bytes of colour separations that one render holds. */
+static inline uint64_t tpdf_drawing_limits_max_plate_bytes(const TpdfDrawingLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Bytes of what is kept of a page that is drawn more than once: one past it is run again for each time. */
+static inline uint64_t tpdf_drawing_limits_max_display_list_bytes(const TpdfDrawingLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* Tiling patterns painted within one another. */
+static inline uint32_t tpdf_drawing_limits_max_pattern_depth(const TpdfDrawingLimits *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* Vertices of one mesh of a shading. */
+static inline uint64_t tpdf_drawing_limits_max_mesh_vertices(const TpdfDrawingLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+/* Patches of one mesh. */
+static inline uint64_t tpdf_drawing_limits_max_mesh_patches(const TpdfDrawingLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 5)); }
+
+/* Triangles that one mesh is drawn as. */
+static inline uint64_t tpdf_drawing_limits_max_mesh_triangles(const TpdfDrawingLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 6)); }
+
+/* Work of drawing one mesh: the pixels that its triangles cover, at 72 to the inch. */
+static inline uint64_t tpdf_drawing_limits_max_mesh_work(const TpdfDrawingLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 7)); }
+
+static inline TpdfDrawingLimits *tpdf_drawing_limits_new(uint64_t max_page_pixels, uint64_t max_plate_bytes, uint64_t max_display_list_bytes, uint32_t max_pattern_depth, uint64_t max_mesh_vertices, uint64_t max_mesh_patches, uint64_t max_mesh_triangles, uint64_t max_mesh_work) {
+  TpdfDrawingLimits *of = tpdf_value_new_record(1539, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(max_page_pixels));
+  tpdf_value_push(of, tpdf_value_new_uint(max_plate_bytes));
+  tpdf_value_push(of, tpdf_value_new_uint(max_display_list_bytes));
+  tpdf_value_push(of, tpdf_value_new_uint(max_pattern_depth));
+  tpdf_value_push(of, tpdf_value_new_uint(max_mesh_vertices));
+  tpdf_value_push(of, tpdf_value_new_uint(max_mesh_patches));
+  tpdf_value_push(of, tpdf_value_new_uint(max_mesh_triangles));
+  tpdf_value_push(of, tpdf_value_new_uint(max_mesh_work));
+  return of;
+}
+static inline void tpdf_drawing_limits_set_max_page_pixels(TpdfDrawingLimits *of, uint64_t max_page_pixels) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_page_pixels)); }
+static inline void tpdf_drawing_limits_set_max_plate_bytes(TpdfDrawingLimits *of, uint64_t max_plate_bytes) { tpdf_value_set(of, 1, tpdf_value_new_uint(max_plate_bytes)); }
+static inline void tpdf_drawing_limits_set_max_display_list_bytes(TpdfDrawingLimits *of, uint64_t max_display_list_bytes) { tpdf_value_set(of, 2, tpdf_value_new_uint(max_display_list_bytes)); }
+static inline void tpdf_drawing_limits_set_max_pattern_depth(TpdfDrawingLimits *of, uint32_t max_pattern_depth) { tpdf_value_set(of, 3, tpdf_value_new_uint(max_pattern_depth)); }
+static inline void tpdf_drawing_limits_set_max_mesh_vertices(TpdfDrawingLimits *of, uint64_t max_mesh_vertices) { tpdf_value_set(of, 4, tpdf_value_new_uint(max_mesh_vertices)); }
+static inline void tpdf_drawing_limits_set_max_mesh_patches(TpdfDrawingLimits *of, uint64_t max_mesh_patches) { tpdf_value_set(of, 5, tpdf_value_new_uint(max_mesh_patches)); }
+static inline void tpdf_drawing_limits_set_max_mesh_triangles(TpdfDrawingLimits *of, uint64_t max_mesh_triangles) { tpdf_value_set(of, 6, tpdf_value_new_uint(max_mesh_triangles)); }
+static inline void tpdf_drawing_limits_set_max_mesh_work(TpdfDrawingLimits *of, uint64_t max_mesh_work) { tpdf_value_set(of, 7, tpdf_value_new_uint(max_mesh_work)); }
+
+/* ---- ImageLimits.
+ * What the pictures of a document are held to while they are decoded
+ * (`DocumentLimits::images`). One past a limit is drawn as far as it was decoded, or as a
+ * picture that does not decode is. */
+
+/* Symbols that one dictionary of a JBIG2 image takes in, and makes. */
+static inline uint32_t tpdf_image_limits_max_jbig2_symbols(const TpdfImageLimits *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Pixels that the symbols of one such dictionary decode to. */
+static inline uint64_t tpdf_image_limits_max_jbig2_symbol_pixels(const TpdfImageLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* How many times as wide, or as high, as its page one symbol is. */
+static inline uint32_t tpdf_image_limits_max_jbig2_symbol_page_multiple(const TpdfImageLimits *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* Symbols that one text region of a JBIG2 image places. */
+static inline uint32_t tpdf_image_limits_max_jbig2_text_instances(const TpdfImageLimits *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* Lines of one code table that a JBIG2 image has of its own. */
+static inline uint64_t tpdf_image_limits_max_jbig2_table_lines(const TpdfImageLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+/* Work of decoding one JBIG2 image, for each of its pixels. */
+static inline uint64_t tpdf_image_limits_max_jbig2_work_multiple(const TpdfImageLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 5)); }
+
+static inline TpdfImageLimits *tpdf_image_limits_new(uint32_t max_jbig2_symbols, uint64_t max_jbig2_symbol_pixels, uint32_t max_jbig2_symbol_page_multiple, uint32_t max_jbig2_text_instances, uint64_t max_jbig2_table_lines, uint64_t max_jbig2_work_multiple) {
+  TpdfImageLimits *of = tpdf_value_new_record(1540, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(max_jbig2_symbols));
+  tpdf_value_push(of, tpdf_value_new_uint(max_jbig2_symbol_pixels));
+  tpdf_value_push(of, tpdf_value_new_uint(max_jbig2_symbol_page_multiple));
+  tpdf_value_push(of, tpdf_value_new_uint(max_jbig2_text_instances));
+  tpdf_value_push(of, tpdf_value_new_uint(max_jbig2_table_lines));
+  tpdf_value_push(of, tpdf_value_new_uint(max_jbig2_work_multiple));
+  return of;
+}
+static inline void tpdf_image_limits_set_max_jbig2_symbols(TpdfImageLimits *of, uint32_t max_jbig2_symbols) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_jbig2_symbols)); }
+static inline void tpdf_image_limits_set_max_jbig2_symbol_pixels(TpdfImageLimits *of, uint64_t max_jbig2_symbol_pixels) { tpdf_value_set(of, 1, tpdf_value_new_uint(max_jbig2_symbol_pixels)); }
+static inline void tpdf_image_limits_set_max_jbig2_symbol_page_multiple(TpdfImageLimits *of, uint32_t max_jbig2_symbol_page_multiple) { tpdf_value_set(of, 2, tpdf_value_new_uint(max_jbig2_symbol_page_multiple)); }
+static inline void tpdf_image_limits_set_max_jbig2_text_instances(TpdfImageLimits *of, uint32_t max_jbig2_text_instances) { tpdf_value_set(of, 3, tpdf_value_new_uint(max_jbig2_text_instances)); }
+static inline void tpdf_image_limits_set_max_jbig2_table_lines(TpdfImageLimits *of, uint64_t max_jbig2_table_lines) { tpdf_value_set(of, 4, tpdf_value_new_uint(max_jbig2_table_lines)); }
+static inline void tpdf_image_limits_set_max_jbig2_work_multiple(TpdfImageLimits *of, uint64_t max_jbig2_work_multiple) { tpdf_value_set(of, 5, tpdf_value_new_uint(max_jbig2_work_multiple)); }
+
+/* ---- LimitRefusal.
+ * A limit that was asked past the most that it may be (`crate::OpenError::Limit`). */
+
+/* Which one, by its place in `DocumentLimits`: `objects.max_decoded_stream`. */
+static inline const char *tpdf_limit_refusal_limit(const TpdfLimitRefusal *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* What was asked. */
+static inline uint64_t tpdf_limit_refusal_asked(const TpdfLimitRefusal *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* The most that it may be (`DocumentLimits::ceilings`). */
+static inline uint64_t tpdf_limit_refusal_ceiling(const TpdfLimitRefusal *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+static inline TpdfLimitRefusal *tpdf_limit_refusal_new(const char *limit, uint64_t asked, uint64_t ceiling) {
+  TpdfLimitRefusal *of = tpdf_value_new_record(1541, 0);
+  tpdf_value_push(of, tpdf_value_new_text(limit, strlen(limit)));
+  tpdf_value_push(of, tpdf_value_new_uint(asked));
+  tpdf_value_push(of, tpdf_value_new_uint(ceiling));
+  return of;
+}
+static inline void tpdf_limit_refusal_set_limit(TpdfLimitRefusal *of, const char *limit) { tpdf_value_set(of, 0, tpdf_value_new_text(limit, strlen(limit))); }
+static inline void tpdf_limit_refusal_set_asked(TpdfLimitRefusal *of, uint64_t asked) { tpdf_value_set(of, 1, tpdf_value_new_uint(asked)); }
+static inline void tpdf_limit_refusal_set_ceiling(TpdfLimitRefusal *of, uint64_t ceiling) { tpdf_value_set(of, 2, tpdf_value_new_uint(ceiling)); }
+
+/* ---- ModelLimits.
+ * What the parts of one document are held to: a field for each constant of this
+ * module that bounds its pages, its trees, its form and what it says of itself. */
+
+/* Pages, and fields of a form. See `MAX_PAGES`. */
+static inline uint64_t tpdf_model_limits_max_pages(const TpdfModelLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Kids followed of lists that a walk has followed already. See `MAX_KIDS_FOLLOWED_AGAIN`. */
+static inline uint64_t tpdf_model_limits_max_kids_followed_again(const TpdfModelLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Bytes of one page's content. See `MAX_PAGE_CONTENT`. */
+static inline uint64_t tpdf_model_limits_max_page_content(const TpdfModelLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* Entries of one tree of names or of numbers, and of an outline. See `MAX_TREE_ENTRIES`. */
+static inline uint64_t tpdf_model_limits_max_tree_entries(const TpdfModelLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* Bytes of the labels of all the pages. See `MAX_LABEL_BYTES`. */
+static inline uint64_t tpdf_model_limits_max_label_bytes(const TpdfModelLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+/* Bytes of the titles of an outline. See `MAX_OUTLINE_BYTES`. */
+static inline uint64_t tpdf_model_limits_max_outline_bytes(const TpdfModelLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 5)); }
+
+/* Bytes of what is said of the attached files. See `MAX_ATTACHMENT_TEXT`. */
+static inline uint64_t tpdf_model_limits_max_attachment_text(const TpdfModelLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 6)); }
+
+/* Quadrilaterals of the links of one page. See `MAX_LINK_AREAS`. */
+static inline uint64_t tpdf_model_limits_max_link_areas(const TpdfModelLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 7)); }
+
+/* Bytes of what the fields of a form say. See `MAX_FIELD_BYTES`. */
+static inline uint64_t tpdf_model_limits_max_field_bytes(const TpdfModelLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 8)); }
+
+/* Bytes of what the actions and the destinations say. See `MAX_ACTION_BYTES`. */
+static inline uint64_t tpdf_model_limits_max_action_bytes(const TpdfModelLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 9)); }
+
+/* Elements of one line dash pattern. See `MAX_DASH_ELEMENTS`. */
+static inline uint64_t tpdf_model_limits_max_dash_elements(const TpdfModelLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 10)); }
+
+/* Places told of where one object differs between two revisions. See `MAX_OBJECT_DIFFERENCES`. */
+static inline uint64_t tpdf_model_limits_max_object_differences(const TpdfModelLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 11)); }
+
+/* Bytes compared to follow the references that moved between two revisions. See `MAX_MOVED_COMPARED`. */
+static inline uint64_t tpdf_model_limits_max_moved_compared(const TpdfModelLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 12)); }
+
+static inline TpdfModelLimits *tpdf_model_limits_new(uint64_t max_pages, uint64_t max_kids_followed_again, uint64_t max_page_content, uint64_t max_tree_entries, uint64_t max_label_bytes, uint64_t max_outline_bytes, uint64_t max_attachment_text, uint64_t max_link_areas, uint64_t max_field_bytes, uint64_t max_action_bytes, uint64_t max_dash_elements, uint64_t max_object_differences, uint64_t max_moved_compared) {
+  TpdfModelLimits *of = tpdf_value_new_record(1542, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(max_pages));
+  tpdf_value_push(of, tpdf_value_new_uint(max_kids_followed_again));
+  tpdf_value_push(of, tpdf_value_new_uint(max_page_content));
+  tpdf_value_push(of, tpdf_value_new_uint(max_tree_entries));
+  tpdf_value_push(of, tpdf_value_new_uint(max_label_bytes));
+  tpdf_value_push(of, tpdf_value_new_uint(max_outline_bytes));
+  tpdf_value_push(of, tpdf_value_new_uint(max_attachment_text));
+  tpdf_value_push(of, tpdf_value_new_uint(max_link_areas));
+  tpdf_value_push(of, tpdf_value_new_uint(max_field_bytes));
+  tpdf_value_push(of, tpdf_value_new_uint(max_action_bytes));
+  tpdf_value_push(of, tpdf_value_new_uint(max_dash_elements));
+  tpdf_value_push(of, tpdf_value_new_uint(max_object_differences));
+  tpdf_value_push(of, tpdf_value_new_uint(max_moved_compared));
+  return of;
+}
+static inline void tpdf_model_limits_set_max_pages(TpdfModelLimits *of, uint64_t max_pages) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_pages)); }
+static inline void tpdf_model_limits_set_max_kids_followed_again(TpdfModelLimits *of, uint64_t max_kids_followed_again) { tpdf_value_set(of, 1, tpdf_value_new_uint(max_kids_followed_again)); }
+static inline void tpdf_model_limits_set_max_page_content(TpdfModelLimits *of, uint64_t max_page_content) { tpdf_value_set(of, 2, tpdf_value_new_uint(max_page_content)); }
+static inline void tpdf_model_limits_set_max_tree_entries(TpdfModelLimits *of, uint64_t max_tree_entries) { tpdf_value_set(of, 3, tpdf_value_new_uint(max_tree_entries)); }
+static inline void tpdf_model_limits_set_max_label_bytes(TpdfModelLimits *of, uint64_t max_label_bytes) { tpdf_value_set(of, 4, tpdf_value_new_uint(max_label_bytes)); }
+static inline void tpdf_model_limits_set_max_outline_bytes(TpdfModelLimits *of, uint64_t max_outline_bytes) { tpdf_value_set(of, 5, tpdf_value_new_uint(max_outline_bytes)); }
+static inline void tpdf_model_limits_set_max_attachment_text(TpdfModelLimits *of, uint64_t max_attachment_text) { tpdf_value_set(of, 6, tpdf_value_new_uint(max_attachment_text)); }
+static inline void tpdf_model_limits_set_max_link_areas(TpdfModelLimits *of, uint64_t max_link_areas) { tpdf_value_set(of, 7, tpdf_value_new_uint(max_link_areas)); }
+static inline void tpdf_model_limits_set_max_field_bytes(TpdfModelLimits *of, uint64_t max_field_bytes) { tpdf_value_set(of, 8, tpdf_value_new_uint(max_field_bytes)); }
+static inline void tpdf_model_limits_set_max_action_bytes(TpdfModelLimits *of, uint64_t max_action_bytes) { tpdf_value_set(of, 9, tpdf_value_new_uint(max_action_bytes)); }
+static inline void tpdf_model_limits_set_max_dash_elements(TpdfModelLimits *of, uint64_t max_dash_elements) { tpdf_value_set(of, 10, tpdf_value_new_uint(max_dash_elements)); }
+static inline void tpdf_model_limits_set_max_object_differences(TpdfModelLimits *of, uint64_t max_object_differences) { tpdf_value_set(of, 11, tpdf_value_new_uint(max_object_differences)); }
+static inline void tpdf_model_limits_set_max_moved_compared(TpdfModelLimits *of, uint64_t max_moved_compared) { tpdf_value_set(of, 12, tpdf_value_new_uint(max_moved_compared)); }
+
+/* ---- ObjectLimits.
+ * What the syntax of one file is held to: a field for each constant of this module
+ * that bounds how its objects, its cross-reference data and its streams are read. */
+
+/* How deep arrays and dictionaries nest in one object, and how far down a tree of objects a reading goes. See `MAX_NEST_DEPTH`. */
+static inline uint32_t tpdf_object_limits_max_nest_depth(const TpdfObjectLimits *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Bytes kept of one name. See `MAX_NAME_LEN`. */
+static inline uint64_t tpdf_object_limits_max_name_len(const TpdfObjectLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Elements kept of one array. See `MAX_ARRAY_LEN`. */
+static inline uint64_t tpdf_object_limits_max_array_len(const TpdfObjectLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* Entries kept of one dictionary. See `MAX_DICT_ENTRIES`. */
+static inline uint64_t tpdf_object_limits_max_dict_entries(const TpdfObjectLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* Warnings a document keeps; the one that says that there were more is kept at any value. See `MAX_WARNINGS`. */
+static inline uint64_t tpdf_object_limits_max_warnings(const TpdfObjectLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+/* Cross-reference sections read along `/Prev`. See `MAX_XREF_CHAIN`. */
+static inline uint32_t tpdf_object_limits_max_xref_chain(const TpdfObjectLimits *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 5)); }
+
+/* Bytes that the cross-reference streams of a file decode to together. See `MAX_XREF_DECODED`. */
+static inline uint64_t tpdf_object_limits_max_xref_decoded(const TpdfObjectLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 6)); }
+
+/* References followed from one to the next. See `MAX_RESOLVE_DEPTH`. */
+static inline uint32_t tpdf_object_limits_max_resolve_depth(const TpdfObjectLimits *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 7)); }
+
+/* Objects being loaded at once, each for the one before it. See `MAX_LOAD_DEPTH`. */
+static inline uint64_t tpdf_object_limits_max_load_depth(const TpdfObjectLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 8)); }
+
+/* Bytes that one stream decodes to. See `MAX_DECODED_STREAM`. */
+static inline uint64_t tpdf_object_limits_max_decoded_stream(const TpdfObjectLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 9)); }
+
+/* Filters of one stream. See `MAX_FILTERS`. */
+static inline uint64_t tpdf_object_limits_max_filters(const TpdfObjectLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 10)); }
+
+/* Objects of one object stream. See `MAX_OBJSTM_ENTRIES`. */
+static inline uint64_t tpdf_object_limits_max_objstm_entries(const TpdfObjectLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 11)); }
+
+/* Objects in the part of a file that its hint tables have a page in. See `MAX_HINTED_PAGE_OBJECTS`. */
+static inline uint64_t tpdf_object_limits_max_hinted_page_objects(const TpdfObjectLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 12)); }
+
+static inline TpdfObjectLimits *tpdf_object_limits_new(uint32_t max_nest_depth, uint64_t max_name_len, uint64_t max_array_len, uint64_t max_dict_entries, uint64_t max_warnings, uint32_t max_xref_chain, uint64_t max_xref_decoded, uint32_t max_resolve_depth, uint64_t max_load_depth, uint64_t max_decoded_stream, uint64_t max_filters, uint64_t max_objstm_entries, uint64_t max_hinted_page_objects) {
+  TpdfObjectLimits *of = tpdf_value_new_record(1543, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(max_nest_depth));
+  tpdf_value_push(of, tpdf_value_new_uint(max_name_len));
+  tpdf_value_push(of, tpdf_value_new_uint(max_array_len));
+  tpdf_value_push(of, tpdf_value_new_uint(max_dict_entries));
+  tpdf_value_push(of, tpdf_value_new_uint(max_warnings));
+  tpdf_value_push(of, tpdf_value_new_uint(max_xref_chain));
+  tpdf_value_push(of, tpdf_value_new_uint(max_xref_decoded));
+  tpdf_value_push(of, tpdf_value_new_uint(max_resolve_depth));
+  tpdf_value_push(of, tpdf_value_new_uint(max_load_depth));
+  tpdf_value_push(of, tpdf_value_new_uint(max_decoded_stream));
+  tpdf_value_push(of, tpdf_value_new_uint(max_filters));
+  tpdf_value_push(of, tpdf_value_new_uint(max_objstm_entries));
+  tpdf_value_push(of, tpdf_value_new_uint(max_hinted_page_objects));
+  return of;
+}
+static inline void tpdf_object_limits_set_max_nest_depth(TpdfObjectLimits *of, uint32_t max_nest_depth) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_nest_depth)); }
+static inline void tpdf_object_limits_set_max_name_len(TpdfObjectLimits *of, uint64_t max_name_len) { tpdf_value_set(of, 1, tpdf_value_new_uint(max_name_len)); }
+static inline void tpdf_object_limits_set_max_array_len(TpdfObjectLimits *of, uint64_t max_array_len) { tpdf_value_set(of, 2, tpdf_value_new_uint(max_array_len)); }
+static inline void tpdf_object_limits_set_max_dict_entries(TpdfObjectLimits *of, uint64_t max_dict_entries) { tpdf_value_set(of, 3, tpdf_value_new_uint(max_dict_entries)); }
+static inline void tpdf_object_limits_set_max_warnings(TpdfObjectLimits *of, uint64_t max_warnings) { tpdf_value_set(of, 4, tpdf_value_new_uint(max_warnings)); }
+static inline void tpdf_object_limits_set_max_xref_chain(TpdfObjectLimits *of, uint32_t max_xref_chain) { tpdf_value_set(of, 5, tpdf_value_new_uint(max_xref_chain)); }
+static inline void tpdf_object_limits_set_max_xref_decoded(TpdfObjectLimits *of, uint64_t max_xref_decoded) { tpdf_value_set(of, 6, tpdf_value_new_uint(max_xref_decoded)); }
+static inline void tpdf_object_limits_set_max_resolve_depth(TpdfObjectLimits *of, uint32_t max_resolve_depth) { tpdf_value_set(of, 7, tpdf_value_new_uint(max_resolve_depth)); }
+static inline void tpdf_object_limits_set_max_load_depth(TpdfObjectLimits *of, uint64_t max_load_depth) { tpdf_value_set(of, 8, tpdf_value_new_uint(max_load_depth)); }
+static inline void tpdf_object_limits_set_max_decoded_stream(TpdfObjectLimits *of, uint64_t max_decoded_stream) { tpdf_value_set(of, 9, tpdf_value_new_uint(max_decoded_stream)); }
+static inline void tpdf_object_limits_set_max_filters(TpdfObjectLimits *of, uint64_t max_filters) { tpdf_value_set(of, 10, tpdf_value_new_uint(max_filters)); }
+static inline void tpdf_object_limits_set_max_objstm_entries(TpdfObjectLimits *of, uint64_t max_objstm_entries) { tpdf_value_set(of, 11, tpdf_value_new_uint(max_objstm_entries)); }
+static inline void tpdf_object_limits_set_max_hinted_page_objects(TpdfObjectLimits *of, uint64_t max_hinted_page_objects) { tpdf_value_set(of, 12, tpdf_value_new_uint(max_hinted_page_objects)); }
+
+/* ---- ScriptLimits.
+ * What the scripts of one document are held to: a field for each constant of this
+ * module that bounds how they are read and run. */
+
+/* Bytes of one script. See `MAX_SCRIPT_LEN`. */
+static inline uint64_t tpdf_script_limits_max_script_len(const TpdfScriptLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Bytes of all the scripts of a document. See `MAX_SCRIPT_TOTAL`. */
+static inline uint64_t tpdf_script_limits_max_script_total(const TpdfScriptLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* How deep the expressions and the statements of one nest. See `MAX_SCRIPT_DEPTH`. */
+static inline uint32_t tpdf_script_limits_max_script_depth(const TpdfScriptLimits *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* Tokens of one script. See `MAX_SCRIPT_TOKENS`. */
+static inline uint64_t tpdf_script_limits_max_script_tokens(const TpdfScriptLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* Steps that one script takes. See `MAX_SCRIPT_STEPS`. */
+static inline uint32_t tpdf_script_limits_max_script_steps(const TpdfScriptLimits *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+/* Steps that all the scripts of one recalculation take. See `MAX_CALC_STEPS`. */
+static inline uint32_t tpdf_script_limits_max_calc_steps(const TpdfScriptLimits *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 5)); }
+
+/* Bytes of one text that a script makes. See `MAX_SCRIPT_STRING`. */
+static inline uint64_t tpdf_script_limits_max_script_string(const TpdfScriptLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 6)); }
+
+/* Items of one array that a script makes. See `MAX_SCRIPT_ARRAY`. */
+static inline uint64_t tpdf_script_limits_max_script_array(const TpdfScriptLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 7)); }
+
+/* Variables of one script. See `MAX_SCRIPT_VARS`. */
+static inline uint64_t tpdf_script_limits_max_script_vars(const TpdfScriptLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 8)); }
+
+/* Fields that one recalculation calculates. See `MAX_CALC_FIELDS`. */
+static inline uint64_t tpdf_script_limits_max_calc_fields(const TpdfScriptLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 9)); }
+
+/* Functions that a document's own scripts define. See `MAX_SCRIPT_FUNCTIONS`. */
+static inline uint64_t tpdf_script_limits_max_script_functions(const TpdfScriptLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 10)); }
+
+static inline TpdfScriptLimits *tpdf_script_limits_new(uint64_t max_script_len, uint64_t max_script_total, uint32_t max_script_depth, uint64_t max_script_tokens, uint32_t max_script_steps, uint32_t max_calc_steps, uint64_t max_script_string, uint64_t max_script_array, uint64_t max_script_vars, uint64_t max_calc_fields, uint64_t max_script_functions) {
+  TpdfScriptLimits *of = tpdf_value_new_record(1544, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(max_script_len));
+  tpdf_value_push(of, tpdf_value_new_uint(max_script_total));
+  tpdf_value_push(of, tpdf_value_new_uint(max_script_depth));
+  tpdf_value_push(of, tpdf_value_new_uint(max_script_tokens));
+  tpdf_value_push(of, tpdf_value_new_uint(max_script_steps));
+  tpdf_value_push(of, tpdf_value_new_uint(max_calc_steps));
+  tpdf_value_push(of, tpdf_value_new_uint(max_script_string));
+  tpdf_value_push(of, tpdf_value_new_uint(max_script_array));
+  tpdf_value_push(of, tpdf_value_new_uint(max_script_vars));
+  tpdf_value_push(of, tpdf_value_new_uint(max_calc_fields));
+  tpdf_value_push(of, tpdf_value_new_uint(max_script_functions));
+  return of;
+}
+static inline void tpdf_script_limits_set_max_script_len(TpdfScriptLimits *of, uint64_t max_script_len) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_script_len)); }
+static inline void tpdf_script_limits_set_max_script_total(TpdfScriptLimits *of, uint64_t max_script_total) { tpdf_value_set(of, 1, tpdf_value_new_uint(max_script_total)); }
+static inline void tpdf_script_limits_set_max_script_depth(TpdfScriptLimits *of, uint32_t max_script_depth) { tpdf_value_set(of, 2, tpdf_value_new_uint(max_script_depth)); }
+static inline void tpdf_script_limits_set_max_script_tokens(TpdfScriptLimits *of, uint64_t max_script_tokens) { tpdf_value_set(of, 3, tpdf_value_new_uint(max_script_tokens)); }
+static inline void tpdf_script_limits_set_max_script_steps(TpdfScriptLimits *of, uint32_t max_script_steps) { tpdf_value_set(of, 4, tpdf_value_new_uint(max_script_steps)); }
+static inline void tpdf_script_limits_set_max_calc_steps(TpdfScriptLimits *of, uint32_t max_calc_steps) { tpdf_value_set(of, 5, tpdf_value_new_uint(max_calc_steps)); }
+static inline void tpdf_script_limits_set_max_script_string(TpdfScriptLimits *of, uint64_t max_script_string) { tpdf_value_set(of, 6, tpdf_value_new_uint(max_script_string)); }
+static inline void tpdf_script_limits_set_max_script_array(TpdfScriptLimits *of, uint64_t max_script_array) { tpdf_value_set(of, 7, tpdf_value_new_uint(max_script_array)); }
+static inline void tpdf_script_limits_set_max_script_vars(TpdfScriptLimits *of, uint64_t max_script_vars) { tpdf_value_set(of, 8, tpdf_value_new_uint(max_script_vars)); }
+static inline void tpdf_script_limits_set_max_calc_fields(TpdfScriptLimits *of, uint64_t max_calc_fields) { tpdf_value_set(of, 9, tpdf_value_new_uint(max_calc_fields)); }
+static inline void tpdf_script_limits_set_max_script_functions(TpdfScriptLimits *of, uint64_t max_script_functions) { tpdf_value_set(of, 10, tpdf_value_new_uint(max_script_functions)); }
 
 #ifdef __cplusplus
 }  /* extern "C" */

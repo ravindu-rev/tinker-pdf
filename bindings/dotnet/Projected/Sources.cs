@@ -249,6 +249,13 @@ public abstract partial record OpenError : IValue
     /// <param name="Value">What <c>OpenOptions::security_handler</c> answered for the document cannot be used, and which way: a fault of the host's, not of the file's.</param>
     public sealed record SecurityHandler(HandlerFault Value) : OpenError;
 
+    /// <summary>
+    /// One of <c>OpenOptions::limits</c> is past the most that it may be: which one, what was
+    /// asked and what may be. Nothing was read.
+    /// </summary>
+    /// <param name="Value">One of <c>OpenOptions::limits</c> is past the most that it may be: which one, what was asked and what may be. Nothing was read.</param>
+    public sealed record Limit(LimitRefusal Value) : OpenError;
+
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
@@ -511,6 +518,7 @@ internal static partial class Codec
             4 => r.Done<OpenError>(fields - 1, new OpenError.NeedsRepair(Codec.ReadWarning(r))),
             5 => r.Done<OpenError>(fields - 1, new OpenError.Gzip(Codec.ReadGzipRefusal(r))),
             6 => r.Done<OpenError>(fields - 1, new OpenError.SecurityHandler(Codec.ReadHandlerFault(r))),
+            7 => r.Done<OpenError>(fields - 1, new OpenError.Limit(Codec.ReadLimitRefusal(r))),
             _ => throw r.Unknown("OpenError", arm),
         };
     }
@@ -543,6 +551,10 @@ internal static partial class Codec
                 break;
             case OpenError.SecurityHandler arm:
                 w.Record(80, 6, 1);
+                Codec.Write(w, arm.Value);
+                break;
+            case OpenError.Limit arm:
+                w.Record(80, 7, 1);
                 Codec.Write(w, arm.Value);
                 break;
         }

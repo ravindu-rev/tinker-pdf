@@ -230,11 +230,11 @@ func (v CalcErrorRejected) write(w *blockWriter) {
 }
 
 // CalcErrorTooManyFields: More fields carry a calculate action than
-// `limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the
+// `crate::limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the
 // same reason a failing script refuses the pass.
 type CalcErrorTooManyFields struct {
 	// Value: More fields carry a calculate action than
-	// `limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the
+	// `crate::limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the
 	// same reason a failing script refuses the pass.
 	Value uint64
 }
@@ -2141,7 +2141,7 @@ type ScriptError int
 
 // The arms of ScriptError.
 const (
-	// ScriptErrorTooLong: Source past `limits::MAX_SCRIPT_LEN`, or a `/JS` the field model
+	// ScriptErrorTooLong: Source past `crate::limits::MAX_SCRIPT_LEN`, or a `/JS` the field model
 	// already reported as `crate::form::Script::Oversize`.
 	ScriptErrorTooLong ScriptError = 0
 	// ScriptErrorBadToken: A character the subset's grammar has no token for.
@@ -2174,18 +2174,18 @@ const (
 	// ScriptErrorNotStorable: A value that is not a finite number where one is required, or a value
 	// with no sensible text form to store.
 	ScriptErrorNotStorable ScriptError = 13
-	// ScriptErrorStringTooLong: A string past `limits::MAX_SCRIPT_STRING`.
+	// ScriptErrorStringTooLong: A string past `crate::limits::MAX_SCRIPT_STRING`.
 	ScriptErrorStringTooLong ScriptError = 14
-	// ScriptErrorArrayTooLong: An array past `limits::MAX_SCRIPT_ARRAY`.
+	// ScriptErrorArrayTooLong: An array past `crate::limits::MAX_SCRIPT_ARRAY`.
 	ScriptErrorArrayTooLong ScriptError = 15
-	// ScriptErrorTooManyVars: More variables than `limits::MAX_SCRIPT_VARS`.
+	// ScriptErrorTooManyVars: More variables than `crate::limits::MAX_SCRIPT_VARS`.
 	ScriptErrorTooManyVars ScriptError = 16
 	// ScriptErrorNotADefinition: Something at document scope that is not a function definition
 	// (7.7.4).
 	ScriptErrorNotADefinition ScriptError = 17
 	// ScriptErrorRecursion: A function that calls itself, directly or through another.
 	ScriptErrorRecursion ScriptError = 18
-	// ScriptErrorTooManyFunctions: More document-level functions than `limits::MAX_SCRIPT_FUNCTIONS`.
+	// ScriptErrorTooManyFunctions: More document-level functions than `crate::limits::MAX_SCRIPT_FUNCTIONS`.
 	ScriptErrorTooManyFunctions ScriptError = 19
 )
 

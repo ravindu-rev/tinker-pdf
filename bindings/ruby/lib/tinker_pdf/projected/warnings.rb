@@ -217,27 +217,27 @@ module TinkerPdf
   #
   # SecurityHandler:: 7.6: something the security handler tolerated reaching its answer.
   # PageTreeCycle:: 7.7.3.2: a page-tree node was reached twice; the branch was cut.
-  # PageTreeTruncated:: 7.7.3.2: the page tree exceeded its depth or page cap, or has nodes that list each other in more ways than a walk follows (`limits::MAX_KIDS_FOLLOWED_AGAIN`).
+  # PageTreeTruncated:: 7.7.3.2: the page tree exceeded its depth or page cap, or has nodes that list each other in more ways than a walk follows (`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`).
   # MediaBoxMissing:: 7.7.3.3: `/MediaBox` was absent or degenerate; US Letter was assumed.
   # PageCountMismatch:: 7.7.3.2: `/Count` disagreed with the pages actually found.
-  # ContentTruncated:: 7.7.3.3: the streams a page's `/Contents` names hold more than `limits::MAX_PAGE_CONTENT`, and those from there on were not read.
+  # ContentTruncated:: 7.7.3.3: the streams a page's `/Contents` names hold more than `crate::limits::MAX_PAGE_CONTENT`, and those from there on were not read.
   # TreeCycle:: 7.9.6: a name or number tree node was reached twice.
-  # TreeTruncated:: 7.9.6: a tree exceeded its depth or entry cap, or the attachments that are listed in one say more than `limits::MAX_ATTACHMENT_TEXT`.
+  # TreeTruncated:: 7.9.6: a tree exceeded its depth or entry cap, or the attachments that are listed in one say more than `crate::limits::MAX_ATTACHMENT_TEXT`.
   # TreeOddEntries:: 7.9.6: a leaf's key/value array had an odd length.
   # OutlineCycle:: 12.3.3: an outline `/Next` or `/First` chain looped.
-  # OutlineTruncated:: 12.3.3: the outline exceeded its depth or entry cap, or its titles `limits::MAX_OUTLINE_BYTES`.
-  # PageLabelsTruncated:: 12.4.2: the labels of the pages came to more than `limits::MAX_LABEL_BYTES`; the pages after have none.
+  # OutlineTruncated:: 12.3.3: the outline exceeded its depth or entry cap, or its titles `crate::limits::MAX_OUTLINE_BYTES`.
+  # PageLabelsTruncated:: 12.4.2: the labels of the pages came to more than `crate::limits::MAX_LABEL_BYTES`; the pages after have none.
   # ArticleBroken:: 12.4.3: the beads of an article do not lead round to its first, and are read as far as they go; an article is listed again or is none, and is left out; or what the articles say of themselves is more than is read of it.
   # BeadUnplaced:: 12.4.3: a bead is on no page of the document or gives no rectangle; its article is read without it.
   # PortfolioBroken:: 12.3.5: the document's portfolio has a field of a kind that is not known, or folders that have no number of their own, are more than are read or come round on themselves; it is read without what is wrong.
-  # FieldTreeTruncated:: 12.7.3.1: the field tree exceeded its depth or field cap, its fields say more than `limits::MAX_FIELD_BYTES`, or they list each other in more ways than a walk follows (`limits::MAX_KIDS_FOLLOWED_AGAIN`).
+  # FieldTreeTruncated:: 12.7.3.1: the field tree exceeded its depth or field cap, its fields say more than `crate::limits::MAX_FIELD_BYTES`, or they list each other in more ways than a walk follows (`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`).
   # ActionCycle:: 12.6.2: an action comes round to itself by the `/Next` of what follows it, and is not performed again; or the targets of an embedded go-to action, which are the steps of its way (12.6.4.4), come round, and it goes nowhere.
-  # ActionsTruncated:: 12.6.2: what the actions say is more than `limits::MAX_ACTION_BYTES`, and those past it are read as far as their type; or they follow one another in more ways than `limits::MAX_KIDS_FOLLOWED_AGAIN` has room for, and are read as far as that.
+  # ActionsTruncated:: 12.6.2: what the actions say is more than `crate::limits::MAX_ACTION_BYTES`, and those past it are read as far as their type; or they follow one another in more ways than `crate::limits::MAX_KIDS_FOLLOWED_AGAIN` has room for, and are read as far as that.
   # UnterminatedString:: 7.3.4.2: a literal string ran to end of input; it was closed there.
   # UnterminatedHexString:: 7.3.4.3: a hex string ran to end of input; it was closed there.
   # NonHexInHexString:: 7.3.4.3: a byte that is neither a hex digit nor whitespace was skipped.
   # BadNameEscape:: 7.3.5: a `#` not followed by two hex digits was taken literally.
-  # NameTruncated:: 7.3.5: a name longer than `limits::MAX_NAME_LEN` was truncated.
+  # NameTruncated:: 7.3.5: a name longer than `crate::limits::MAX_NAME_LEN` was truncated.
   # IntOverflowClamped:: 7.3.3: an integer outside `i64` was clamped to the nearest bound.
   # RealOverflowClamped:: 7.3.3: a real outside `f64`'s finite range was clamped to it.
   # DoubledSign:: 7.3.3: more than one sign character; any `-` present makes it negative.
@@ -246,9 +246,9 @@ module TinkerPdf
   # StreamKeywordBadEol:: 7.3.8.1: `stream` was not followed by CRLF or LF.
   # StreamWithoutDict:: 7.3.8: a `stream` keyword followed something that was not a dictionary.
   # StreamLengthMissing:: 7.3.8.2: `/Length` was absent, negative, or of the wrong type. An indirect `/Length` is legal and common, and is not this.
-  # DepthCapHit:: 7.3.6/7.3.7: nesting exceeded `limits::MAX_NEST_DEPTH`; the container was skipped and read as null.
-  # ArrayCapHit:: An array exceeded `limits::MAX_ARRAY_LEN`; further elements dropped.
-  # DictCapHit:: A dictionary exceeded `limits::MAX_DICT_ENTRIES`; further entries dropped.
+  # DepthCapHit:: 7.3.6/7.3.7: nesting exceeded `crate::limits::MAX_NEST_DEPTH`; the container was skipped and read as null.
+  # ArrayCapHit:: An array exceeded `crate::limits::MAX_ARRAY_LEN`; further elements dropped.
+  # DictCapHit:: A dictionary exceeded `crate::limits::MAX_DICT_ENTRIES`; further entries dropped.
   # UnterminatedArray:: 7.3.6: an array ended at something other than `]`.
   # UnterminatedDict:: 7.3.7: a dictionary ended at something other than `>>`.
   # MismatchedClose:: A closing delimiter did not match the container it appeared in.
@@ -258,10 +258,10 @@ module TinkerPdf
   # UnexpectedKeyword:: A keyword appeared where an object was expected; read as null.
   # UnexpectedToken:: A delimiter or unrecognizable token appeared where an object was expected; read as null.
   # MissingEndobj:: 7.3.10: an indirect object was not closed by `endobj`.
-  # WarningCapReached:: `limits::MAX_WARNINGS` was reached; later warnings were counted but not retained. Emitted exactly once per sink.
+  # WarningCapReached:: `crate::limits::MAX_WARNINGS` was reached; later warnings were counted but not retained. Emitted exactly once per sink.
   # HeaderNotAtStart:: 7.5.2: `%PDF-` was not at byte 0. Every stored offset is short by the header's position, so that shift is tried first at every offset.
-  # HeaderMissing:: 7.5.2: no `%PDF-` header anywhere in the first `limits::MAX_HEADER_SCAN` bytes.
-  # StartxrefMissing:: 7.5.5: no `startxref` in the last `limits::STARTXREF_SCAN_MAX` bytes.
+  # HeaderMissing:: 7.5.2: no `%PDF-` header anywhere in the first `crate::limits::MAX_HEADER_SCAN` bytes.
+  # StartxrefMissing:: 7.5.5: no `startxref` in the last `crate::limits::STARTXREF_SCAN_MAX` bytes.
   # StartxrefUnusable:: 7.5.5: `startxref` named an offset that is not a cross-reference section.
   # XrefUnreadable:: 7.5.4/7.5.8: the section at this offset is neither a table nor a cross-reference stream; the chain stopped here.
   # XrefSubsectionMalformed:: 7.5.4: a subsection header was not `first count`.
@@ -273,14 +273,14 @@ module TinkerPdf
   # XrefStreamUnknownType:: 7.5.8.3: an entry type other than 0, 1 or 2 was read as a reference to the null object.
   # XrefPrevCycle:: 7.5.6: a `/Prev` link pointed at a section already visited.
   # XrefPrevBad:: 7.5.6: a `/Prev` value was not a usable offset.
-  # XrefChainCapHit:: The chain of `/Prev` links went past `limits::MAX_XREF_CHAIN` sections, or its sections together past the file's own length or `limits::MAX_XREF_DECODED`; the rest of it was ignored.
+  # XrefChainCapHit:: The chain of `/Prev` links went past `crate::limits::MAX_XREF_CHAIN` sections, or its sections together past the file's own length or `crate::limits::MAX_XREF_DECODED`; the rest of it was ignored.
   # HybridXrefStmUnreadable:: 7.5.8.4: the `/XRefStm` of a hybrid file was unreadable; the classic entries of that revision still apply.
   # ObjectHeaderMismatch:: The bytes at a cross-reference offset are not this object's `N G obj` header.
   # ObjectRepaired:: An object was located through the repair scanner rather than the cross-reference table (ladder level 2).
   # ObjectMissing:: An object could be found neither in the table nor by the scanner; it reads as null.
   # ObjectCycle:: An object was re-entered while it was still loading — a `/Length` into its own stream, a self-referential dictionary. It reads as null.
-  # LoadDepthCapHit:: `limits::MAX_LOAD_DEPTH` nested loads; this one reads as null.
-  # ResolveDepthCapHit:: `limits::MAX_RESOLVE_DEPTH` `Ref → Ref` hops; the chain reads as null.
+  # LoadDepthCapHit:: `crate::limits::MAX_LOAD_DEPTH` nested loads; this one reads as null.
+  # ResolveDepthCapHit:: `crate::limits::MAX_RESOLVE_DEPTH` `Ref → Ref` hops; the chain reads as null.
   # ObjStmNotAStream:: The container named by a type-2 entry is not a stream.
   # ObjStmHeaderBad:: 7.5.7: `/N` or `/First` was absent or unusable; the pairs were recovered by lexing until they stopped making sense.
   # ObjStmPairsTruncated:: 7.5.7: fewer pairs were readable than `/N` claimed; what parsed was kept.
@@ -313,7 +313,7 @@ module TinkerPdf
   # RichText:: 12.7.3.4: what a look that was drawn shows of a rich text is not as that says, or is the plain text beside it.
   # EmbeddedFileChecksum:: An embedded file's bytes are not the ones its stream states the checksum of (`/Params /CheckSum`, the MD5 Table 45 asks for): the file was damaged or changed since, or what is stated is no checksum of it. The bytes are handed over all the same.
   # EmbeddedFileSize:: An embedded file is longer or shorter than its stream says (`/Params /Size`, Table 45). The bytes there are are the file.
-  # FontWidthsTruncated:: The `/W` or the `/W2` of a font has more numbers, with those of the lists that it names as often as it does, than an array has (`limits::MAX_ARRAY_LEN`), and those from there on were not read.
+  # FontWidthsTruncated:: The `/W` or the `/W2` of a font has more numbers, with those of the lists that it names as often as it does, than an array has (`crate::limits::MAX_ARRAY_LEN`), and those from there on were not read.
   WarningKind = Values.arms(
     53, 'WarningKind',
     SecurityHandler: [0, { value: '#26;' }],

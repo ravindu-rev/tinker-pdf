@@ -878,6 +878,12 @@ step SU-12.24
 cross structure_edit::*
 script structure-edits
 
+area limits
+step SU-12.24
+cross Document::limits DocumentLimits::* ObjectLimits::* ModelLimits::* ScriptLimits::* ImageLimits::* ColourLimits::*
+cross ContentLimits::* DrawingLimits::* LimitRefusal
+script limits
+
 area writers
 step SU-12.24
 cross PageWriter::* OutputFormat::* OutputOptions OutputPart OutputWarning::* OutputError::*

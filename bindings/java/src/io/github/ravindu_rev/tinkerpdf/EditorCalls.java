@@ -1200,8 +1200,8 @@ abstract class EditorCalls extends Held {
      * the page — a link it added among them — each a quadrilateral's four
      * corners in default user space (<code>crate::dest::link_areas</code>). A link with
      * no rectangle a reader can use makes nothing live, and one whose
-     * quadrilaterals are past <code>limits::MAX_LINK_AREAS</code> of the page is taken to
-     * be live over its rectangle, in which they lie.
+     * quadrilaterals are past what the document is held to of a page
+     * (<code>crate::limits::MAX_LINK_AREAS</code>) is taken to be live over its rectangle, in which they lie.
      */
     public java.util.List<java.util.List<Tuple2<Double, Double>>> linkRegions(long page) {
         try (Crossing call = new Crossing()) {

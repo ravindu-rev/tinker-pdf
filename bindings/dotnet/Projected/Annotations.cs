@@ -848,8 +848,8 @@ public sealed partial class Editor
     /// the page — a link it added among them — each a quadrilateral's four
     /// corners in default user space (<c>crate::dest::link_areas</c>). A link with
     /// no rectangle a reader can use makes nothing live, and one whose
-    /// quadrilaterals are past <c>limits::MAX_LINK_AREAS</c> of the page is taken to
-    /// be live over its rectangle, in which they lie.
+    /// quadrilaterals are past what the document is held to of a page
+    /// (<c>crate::limits::MAX_LINK_AREAS</c>) is taken to be live over its rectangle, in which they lie.
     /// </summary>
     public IReadOnlyList<IReadOnlyList<(double, double)>>? LinkRegions(uint page)
     {

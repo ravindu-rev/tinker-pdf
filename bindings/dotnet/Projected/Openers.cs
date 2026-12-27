@@ -558,7 +558,8 @@ public sealed partial class LaidHtml : IDisposable
 /// <param name="Handlers">The host's own makers of documents, asked in this order for a file that nothing here opens (<c>DocumentHandler</c>): a format the engine does not read, or a container it knows and refuses. The first that makes a document of it has made this one, and <c>Document::handled_by</c> says which it was.</param>
 /// <param name="SecurityHandler">What opens a PDF whose <c>/Filter</c> names a security handler this engine does not have: the host's own (<c>SecurityHandler</c>).</param>
 /// <param name="Typography">How finely the text of a reflowable document is set (<c>Typography</c>). A page of a book that states its own layout, a pre-paginated one, is as its publisher set it.</param>
-public sealed partial record OpenOptions((double, double) Page, double FontSize, FontProvider? Fonts, bool MetricMatching, CacheLimits? CacheLimits, ResourceProvider? Resources, string? Address, bool RefuseRepair, IReadOnlyList<DocumentHandler> Handlers, SecurityHandler? SecurityHandler, Typography Typography) : IValue
+/// <param name="Limits">What the document is held to while it is open (<c>DocumentLimits</c>): how much of anything its bytes may ask for, whatever format it is of.</param>
+public sealed partial record OpenOptions((double, double) Page, double FontSize, FontProvider? Fonts, bool MetricMatching, CacheLimits? CacheLimits, ResourceProvider? Resources, string? Address, bool RefuseRepair, IReadOnlyList<DocumentHandler> Handlers, SecurityHandler? SecurityHandler, Typography Typography, DocumentLimits Limits) : IValue
 {
     /// <summary>The facade's default, to set the fields of.</summary>
     public static OpenOptions Default
@@ -614,6 +615,17 @@ public sealed partial record OpenOptions((double, double) Page, double FontSize,
     {
         using var call = new Crossing();
         Native.Check(Native.tpdf_open_options_with_handler(call.Value(w => Codec.Write(w, this)), call.Lend(handler.Handle), out var answer));
+        return Crossing.Take(answer, Codec.ReadOpenOptions);
+    }
+
+    /// <summary>
+    /// The same options with what the document is held to
+    /// (<c>OpenOptions::limits</c>).
+    /// </summary>
+    public OpenOptions WithLimits(DocumentLimits limits)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_open_options_with_limits(call.Value(w => Codec.Write(w, this)), call.Value(w => Codec.Write(w, limits)), out var answer));
         return Crossing.Take(answer, Codec.ReadOpenOptions);
     }
 
@@ -2705,11 +2717,11 @@ internal static partial class Codec
     internal static void Write(BlockWriter w, HtmlReport v) => w.Object(v.Handle, Native.tpdf_html_report_value);
 
     internal static OpenOptions ReadOpenOptions(BlockReader r)
-        => r.Done(r.Record(899) - 11, new OpenOptions(r.Parts(2, r => (r.Real(), r.Real())), r.Real(), r.Option(Codec.ReadFontProvider), r.Bool(), r.Option(Codec.ReadCacheLimits), r.Option(Codec.ReadResourceProvider), r.Option(r => r.Text()), r.Bool(), r.List(Codec.ReadDocumentHandler), r.Option(Codec.ReadSecurityHandler), Codec.ReadTypography(r)));
+        => r.Done(r.Record(899) - 12, new OpenOptions(r.Parts(2, r => (r.Real(), r.Real())), r.Real(), r.Option(Codec.ReadFontProvider), r.Bool(), r.Option(Codec.ReadCacheLimits), r.Option(Codec.ReadResourceProvider), r.Option(r => r.Text()), r.Bool(), r.List(Codec.ReadDocumentHandler), r.Option(Codec.ReadSecurityHandler), Codec.ReadTypography(r), Codec.ReadDocumentLimits(r)));
 
     internal static void Write(BlockWriter w, OpenOptions v)
     {
-        w.Record(899, 0, 11);
+        w.Record(899, 0, 12);
         w.Parts(2); w.Real(v.Page.Item1); w.Real(v.Page.Item2);
         w.Real(v.FontSize);
         w.Option(v.Fonts, Codec.Write);
@@ -2721,6 +2733,7 @@ internal static partial class Codec
         w.List(v.Handlers, Codec.Write);
         w.Option(v.SecurityHandler, Codec.Write);
         Codec.Write(w, v.Typography);
+        Codec.Write(w, v.Limits);
     }
 
     internal static PageBox ReadPageBox(BlockReader r)
@@ -3770,6 +3783,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_open_options_with_handler(IntPtr openOptions, IntPtr handler, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_open_options_with_limits(IntPtr openOptions, IntPtr limits, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_open_options_with_metric_matching(IntPtr openOptions, int on, out IntPtr @out);

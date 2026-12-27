@@ -2541,6 +2541,38 @@ pub unsafe extern "C" fn tpdf_open_options_with_handler(
     })
 }
 
+/// `OpenOptions::with_limits`.
+///
+/// The same options with what the document is held to
+/// (`OpenOptions::limits`).
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_open_options_with_limits(
+    open_options: *const TpdfOpenOptions,
+    limits: *const TpdfDocumentLimits,
+    out: *mut *mut TpdfOpenOptions,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let open_options: tinker_pdf::OpenOptions = crossing::made(
+            crossing::given(open_options, "open_options")?,
+            "open_options",
+            cx,
+        )?;
+        let limits: tinker_pdf::DocumentLimits =
+            crossing::made(crossing::given(limits, "limits")?, "limits", cx)?;
+        crossing::hand(
+            out,
+            tinker_pdf::OpenOptions::with_limits(open_options, limits),
+            cx,
+        );
+        Ok(())
+    })
+}
+
 /// `OpenOptions::with_metric_matching`.
 ///
 /// The same options with metric matching on or off

@@ -41,7 +41,7 @@ public final class TinkerPdf {
         CALC_ERROR_SCRIPT,
         /** <code>CalcError::Rejected</code>: The computed values were refused by the fill layer, which named the first field to refuse and why. */
         CALC_ERROR_REJECTED,
-        /** <code>CalcError::TooManyFields</code>: More fields carry a calculate action than <code>limits::MAX_CALC_FIELDS</code>. Refused rather than truncated, for the same reason a failing script refuses the pass. */
+        /** <code>CalcError::TooManyFields</code>: More fields carry a calculate action than <code>crate::limits::MAX_CALC_FIELDS</code>. Refused rather than truncated, for the same reason a failing script refuses the pass. */
         CALC_ERROR_TOO_MANY_FIELDS,
         /** <code>CalcError::NoSuchField</code>: <code>formatted_value</code> was asked about a field the form does not have. */
         CALC_ERROR_NO_SUCH_FIELD,
@@ -99,7 +99,7 @@ public final class TinkerPdf {
         REVISION_ERROR_NO_OBJECTS,
         /** <code>RevisionError::Locked</code>: The document is encrypted and no password has opened it, or a revision states another encryption than the document's, which its password did not open: what its strings and streams say cannot be compared. */
         REVISION_ERROR_LOCKED,
-        /** <code>ScriptError::TooLong</code>: Source past <code>limits::MAX_SCRIPT_LEN</code>, or a <code>/JS</code> the field model already reported as <code>crate::form::Script::Oversize</code>. */
+        /** <code>ScriptError::TooLong</code>: Source past <code>crate::limits::MAX_SCRIPT_LEN</code>, or a <code>/JS</code> the field model already reported as <code>crate::form::Script::Oversize</code>. */
         SCRIPT_ERROR_TOO_LONG,
         /** <code>ScriptError::BadToken</code>: A character the subset's grammar has no token for. */
         SCRIPT_ERROR_BAD_TOKEN,
@@ -127,17 +127,17 @@ public final class TinkerPdf {
         SCRIPT_ERROR_NOT_ASSIGNABLE,
         /** <code>ScriptError::NotStorable</code>: A value that is not a finite number where one is required, or a value with no sensible text form to store. */
         SCRIPT_ERROR_NOT_STORABLE,
-        /** <code>ScriptError::StringTooLong</code>: A string past <code>limits::MAX_SCRIPT_STRING</code>. */
+        /** <code>ScriptError::StringTooLong</code>: A string past <code>crate::limits::MAX_SCRIPT_STRING</code>. */
         SCRIPT_ERROR_STRING_TOO_LONG,
-        /** <code>ScriptError::ArrayTooLong</code>: An array past <code>limits::MAX_SCRIPT_ARRAY</code>. */
+        /** <code>ScriptError::ArrayTooLong</code>: An array past <code>crate::limits::MAX_SCRIPT_ARRAY</code>. */
         SCRIPT_ERROR_ARRAY_TOO_LONG,
-        /** <code>ScriptError::TooManyVars</code>: More variables than <code>limits::MAX_SCRIPT_VARS</code>. */
+        /** <code>ScriptError::TooManyVars</code>: More variables than <code>crate::limits::MAX_SCRIPT_VARS</code>. */
         SCRIPT_ERROR_TOO_MANY_VARS,
         /** <code>ScriptError::NotADefinition</code>: Something at document scope that is not a function definition (7.7.4). */
         SCRIPT_ERROR_NOT_A_DEFINITION,
         /** <code>ScriptError::Recursion</code>: A function that calls itself, directly or through another. */
         SCRIPT_ERROR_RECURSION,
-        /** <code>ScriptError::TooManyFunctions</code>: More document-level functions than <code>limits::MAX_SCRIPT_FUNCTIONS</code>. */
+        /** <code>ScriptError::TooManyFunctions</code>: More document-level functions than <code>crate::limits::MAX_SCRIPT_FUNCTIONS</code>. */
         SCRIPT_ERROR_TOO_MANY_FUNCTIONS,
         /** <code>TreeWriteError::DuplicateName</code>: Two entries carry this name. 7.9.6 maps each key to one value, and a reader given two finds whichever its search happens to reach first, so which one the caller meant is a decision for the caller, not a policy to hide here. */
         TREE_WRITE_ERROR_DUPLICATE_NAME,
@@ -1391,6 +1391,8 @@ public final class TinkerPdf {
         OUTPUT_ERROR_PWG,
         /** <code>OutputError::Resolutions</code>: A page is drawn in square pixels, and <code>OutputOptions::pwg</code> says that they are not. */
         OUTPUT_ERROR_RESOLUTIONS,
+        /** <code>OpenError::Limit</code>: One of <code>OpenOptions::limits</code> is past the most that it may be: which one, what was asked and what may be. Nothing was read. */
+        OPEN_ERROR_LIMIT,
         // </projected statuses>
     }
 

@@ -106,10 +106,10 @@ public abstract partial record CalcError : IValue
 
     /// <summary>
     /// More fields carry a calculate action than
-    /// <c>limits::MAX_CALC_FIELDS</c>. Refused rather than truncated, for the
+    /// <c>crate::limits::MAX_CALC_FIELDS</c>. Refused rather than truncated, for the
     /// same reason a failing script refuses the pass.
     /// </summary>
-    /// <param name="Value">More fields carry a calculate action than <c>limits::MAX_CALC_FIELDS</c>. Refused rather than truncated, for the same reason a failing script refuses the pass.</param>
+    /// <param name="Value">More fields carry a calculate action than <c>crate::limits::MAX_CALC_FIELDS</c>. Refused rather than truncated, for the same reason a failing script refuses the pass.</param>
     public sealed record TooManyFields(ulong Value) : CalcError;
 
     /// <summary><c>formatted_value</c> was asked about a field the form does not have.</summary>
@@ -1034,7 +1034,7 @@ public sealed partial record Permissions(int Value) : IValue
 public enum ScriptError
 {
     /// <summary>
-    /// Source past <c>limits::MAX_SCRIPT_LEN</c>, or a <c>/JS</c> the field model
+    /// Source past <c>crate::limits::MAX_SCRIPT_LEN</c>, or a <c>/JS</c> the field model
     /// already reported as <c>crate::form::Script::Oversize</c>.
     /// </summary>
     TooLong = 0,
@@ -1076,11 +1076,11 @@ public enum ScriptError
     /// with no sensible text form to store.
     /// </summary>
     NotStorable = 13,
-    /// <summary>A string past <c>limits::MAX_SCRIPT_STRING</c>.</summary>
+    /// <summary>A string past <c>crate::limits::MAX_SCRIPT_STRING</c>.</summary>
     StringTooLong = 14,
-    /// <summary>An array past <c>limits::MAX_SCRIPT_ARRAY</c>.</summary>
+    /// <summary>An array past <c>crate::limits::MAX_SCRIPT_ARRAY</c>.</summary>
     ArrayTooLong = 15,
-    /// <summary>More variables than <c>limits::MAX_SCRIPT_VARS</c>.</summary>
+    /// <summary>More variables than <c>crate::limits::MAX_SCRIPT_VARS</c>.</summary>
     TooManyVars = 16,
     /// <summary>
     /// Something at document scope that is not a function definition
@@ -1089,7 +1089,7 @@ public enum ScriptError
     NotADefinition = 17,
     /// <summary>A function that calls itself, directly or through another.</summary>
     Recursion = 18,
-    /// <summary>More document-level functions than <c>limits::MAX_SCRIPT_FUNCTIONS</c>.</summary>
+    /// <summary>More document-level functions than <c>crate::limits::MAX_SCRIPT_FUNCTIONS</c>.</summary>
     TooManyFunctions = 19,
 }
 

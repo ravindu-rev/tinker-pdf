@@ -309,7 +309,7 @@ export type WarningKind =
   /**
    * 7.7.3.2: the page tree exceeded its depth or page cap, or has nodes
    * that list each other in more ways than a walk follows
-   * (`limits::MAX_KIDS_FOLLOWED_AGAIN`).
+   * (`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`).
    */
   | { kind: "page_tree_truncated" }
   /** 7.7.3.3: `/MediaBox` was absent or degenerate; US Letter was assumed. */
@@ -318,14 +318,14 @@ export type WarningKind =
   | { kind: "page_count_mismatch" }
   /**
    * 7.7.3.3: the streams a page's `/Contents` names hold more than
-   * `limits::MAX_PAGE_CONTENT`, and those from there on were not read.
+   * `crate::limits::MAX_PAGE_CONTENT`, and those from there on were not read.
    */
   | { kind: "content_truncated" }
   /** 7.9.6: a name or number tree node was reached twice. */
   | { kind: "tree_cycle" }
   /**
    * 7.9.6: a tree exceeded its depth or entry cap, or the attachments that are listed
-   * in one say more than `limits::MAX_ATTACHMENT_TEXT`.
+   * in one say more than `crate::limits::MAX_ATTACHMENT_TEXT`.
    */
   | { kind: "tree_truncated" }
   /** 7.9.6: a leaf's key/value array had an odd length. */
@@ -334,12 +334,12 @@ export type WarningKind =
   | { kind: "outline_cycle" }
   /**
    * 12.3.3: the outline exceeded its depth or entry cap, or its titles
-   * `limits::MAX_OUTLINE_BYTES`.
+   * `crate::limits::MAX_OUTLINE_BYTES`.
    */
   | { kind: "outline_truncated" }
   /**
    * 12.4.2: the labels of the pages came to more than
-   * `limits::MAX_LABEL_BYTES`; the pages after have none.
+   * `crate::limits::MAX_LABEL_BYTES`; the pages after have none.
    */
   | { kind: "page_labels_truncated" }
   /**
@@ -361,8 +361,8 @@ export type WarningKind =
   | { kind: "portfolio_broken" }
   /**
    * 12.7.3.1: the field tree exceeded its depth or field cap, its fields say
-   * more than `limits::MAX_FIELD_BYTES`, or they list each other in more
-   * ways than a walk follows (`limits::MAX_KIDS_FOLLOWED_AGAIN`).
+   * more than `crate::limits::MAX_FIELD_BYTES`, or they list each other in more
+   * ways than a walk follows (`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`).
    */
   | { kind: "field_tree_truncated" }
   /**
@@ -372,9 +372,9 @@ export type WarningKind =
    */
   | { kind: "action_cycle" }
   /**
-   * 12.6.2: what the actions say is more than `limits::MAX_ACTION_BYTES`, and those past
+   * 12.6.2: what the actions say is more than `crate::limits::MAX_ACTION_BYTES`, and those past
    * it are read as far as their type; or they follow one another in more ways than
-   * `limits::MAX_KIDS_FOLLOWED_AGAIN` has room for, and are read as far as that.
+   * `crate::limits::MAX_KIDS_FOLLOWED_AGAIN` has room for, and are read as far as that.
    */
   | { kind: "actions_truncated" }
   /** 7.3.4.2: a literal string ran to end of input; it was closed there. */
@@ -385,7 +385,7 @@ export type WarningKind =
   | { kind: "non_hex_in_hex_string" }
   /** 7.3.5: a `#` not followed by two hex digits was taken literally. */
   | { kind: "bad_name_escape" }
-  /** 7.3.5: a name longer than `limits::MAX_NAME_LEN` was truncated. */
+  /** 7.3.5: a name longer than `crate::limits::MAX_NAME_LEN` was truncated. */
   | { kind: "name_truncated" }
   /** 7.3.3: an integer outside `i64` was clamped to the nearest bound. */
   | { kind: "int_overflow_clamped" }
@@ -407,14 +407,14 @@ export type WarningKind =
    */
   | { kind: "stream_length_missing" }
   /**
-   * 7.3.6/7.3.7: nesting exceeded `limits::MAX_NEST_DEPTH`; the container
+   * 7.3.6/7.3.7: nesting exceeded `crate::limits::MAX_NEST_DEPTH`; the container
    * was skipped and read as null.
    */
   | { kind: "depth_cap_hit" }
-  /** An array exceeded `limits::MAX_ARRAY_LEN`; further elements dropped. */
+  /** An array exceeded `crate::limits::MAX_ARRAY_LEN`; further elements dropped. */
   | { kind: "array_cap_hit" }
   /**
-   * A dictionary exceeded `limits::MAX_DICT_ENTRIES`; further entries
+   * A dictionary exceeded `crate::limits::MAX_DICT_ENTRIES`; further entries
    * dropped.
    */
   | { kind: "dict_cap_hit" }
@@ -440,7 +440,7 @@ export type WarningKind =
   /** 7.3.10: an indirect object was not closed by `endobj`. */
   | { kind: "missing_endobj" }
   /**
-   * `limits::MAX_WARNINGS` was reached; later warnings were counted but
+   * `crate::limits::MAX_WARNINGS` was reached; later warnings were counted but
    * not retained. Emitted exactly once per sink.
    */
   | { kind: "warning_cap_reached" }
@@ -451,10 +451,10 @@ export type WarningKind =
   | { kind: "header_not_at_start" }
   /**
    * 7.5.2: no `%PDF-` header anywhere in the first
-   * `limits::MAX_HEADER_SCAN` bytes.
+   * `crate::limits::MAX_HEADER_SCAN` bytes.
    */
   | { kind: "header_missing" }
-  /** 7.5.5: no `startxref` in the last `limits::STARTXREF_SCAN_MAX` bytes. */
+  /** 7.5.5: no `startxref` in the last `crate::limits::STARTXREF_SCAN_MAX` bytes. */
   | { kind: "startxref_missing" }
   /**
    * 7.5.5: `startxref` named an offset that is not a cross-reference
@@ -501,9 +501,9 @@ export type WarningKind =
   /** 7.5.6: a `/Prev` value was not a usable offset. */
   | { kind: "xref_prev_bad" }
   /**
-   * The chain of `/Prev` links went past `limits::MAX_XREF_CHAIN`
+   * The chain of `/Prev` links went past `crate::limits::MAX_XREF_CHAIN`
    * sections, or its sections together past the file's own length or
-   * `limits::MAX_XREF_DECODED`; the rest of it was ignored.
+   * `crate::limits::MAX_XREF_DECODED`; the rest of it was ignored.
    */
   | { kind: "xref_chain_cap_hit" }
   /**
@@ -531,9 +531,9 @@ export type WarningKind =
    * its own stream, a self-referential dictionary. It reads as null.
    */
   | { kind: "object_cycle" }
-  /** `limits::MAX_LOAD_DEPTH` nested loads; this one reads as null. */
+  /** `crate::limits::MAX_LOAD_DEPTH` nested loads; this one reads as null. */
   | { kind: "load_depth_cap_hit" }
-  /** `limits::MAX_RESOLVE_DEPTH` `Ref → Ref` hops; the chain reads as null. */
+  /** `crate::limits::MAX_RESOLVE_DEPTH` `Ref → Ref` hops; the chain reads as null. */
   | { kind: "resolve_depth_cap_hit" }
   /** The container named by a type-2 entry is not a stream. */
   | { kind: "obj_stm_not_a_stream" }
@@ -708,7 +708,7 @@ export type WarningKind =
   | { kind: "embedded_file_size" }
   /**
    * The `/W` or the `/W2` of a font has more numbers, with those of the lists that
-   * it names as often as it does, than an array has (`limits::MAX_ARRAY_LEN`),
+   * it names as often as it does, than an array has (`crate::limits::MAX_ARRAY_LEN`),
    * and those from there on were not read.
    */
   | { kind: "font_widths_truncated" };

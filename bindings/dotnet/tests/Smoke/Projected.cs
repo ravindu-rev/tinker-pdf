@@ -73,6 +73,7 @@ internal static class Projected
         ("search", RunSearchScript),
         ("redaction", RunRedactionScript),
         ("structure-edits", RunStructureEditsScript),
+        ("limits", RunLimitsScript),
         ("writers", RunWritersScript),
         ("accessible-html", RunAccessibleHtmlScript),
         ("patterns", RunPatternsScript),
@@ -913,7 +914,7 @@ internal static class Projected
             shown.Line(Value.Show(@one));
         }
         shown.Line(Value.Show(SourceMiss.At((8UL, 9UL))));
-        foreach (var @one in new OpenError[] { new OpenError.NotAPdf(), new OpenError.Empty(), new OpenError.UnsupportedArchive(ArchiveRefusal.Encrypted), new OpenError.SourceUnavailable(new SourceMiss((4UL, 5UL))), new OpenError.NeedsRepair(new Warning(7UL, new ObjRef(10u, (ushort)11), new WarningKind.PageCountMismatch())), new OpenError.Gzip(new GzipRefusal.TooLarge()), new OpenError.SecurityHandler(new HandlerFault.KeyLength(EncryptionCipher.None, 16UL)) })
+        foreach (var @one in new OpenError[] { new OpenError.NotAPdf(), new OpenError.Empty(), new OpenError.UnsupportedArchive(ArchiveRefusal.Encrypted), new OpenError.SourceUnavailable(new SourceMiss((4UL, 5UL))), new OpenError.NeedsRepair(new Warning(7UL, new ObjRef(10u, (ushort)11), new WarningKind.PageCountMismatch())), new OpenError.Gzip(new GzipRefusal.TooLarge()), new OpenError.SecurityHandler(new HandlerFault.KeyLength(EncryptionCipher.None, 16UL)), new OpenError.Limit(new LimitRefusal("t18\u00e9", 19UL, 20UL)) })
         {
             shown.Line(Value.Show(@one));
         }
@@ -3870,10 +3871,11 @@ internal static class Projected
         shown.Line(Shown.Real(@report.Margin()));
         shown.Line(Shown.Option(@tree.Body(), v => Shown.Object(888)));
         shown.Line(Shown.Option(@tree.Root(), v => Shown.Object(888)));
-        foreach (var @one in new OpenOptions[] { new OpenOptions((1.75, 2.75), 3.75, (FontProvider?)null, false, new CacheLimits(9UL), (ResourceProvider?)null, "t12\u00e9", true, new DocumentHandler[] { @cards, @cards }, (SecurityHandler?)null, new Typography(LineBreaking.Greedy, false)), new OpenOptions((21.75, 22.75), 23.75, (FontProvider?)null, false, (CacheLimits?)null, (ResourceProvider?)null, (string?)null, false, new DocumentHandler[] { @cards, @cards }, (SecurityHandler?)null, new Typography(LineBreaking.Optimal, true)) })
+        foreach (var @one in new OpenOptions[] { new OpenOptions((1.75, 2.75), 3.75, (FontProvider?)null, false, new CacheLimits(9UL), (ResourceProvider?)null, "t12\u00e9", true, new DocumentHandler[] { @cards, @cards }, (SecurityHandler?)null, new Typography(LineBreaking.Greedy, false), new DocumentLimits(new ObjectLimits(23u, 24UL, 25UL, 26UL, 27UL, 28u, 29UL, 30u, 31UL, 32UL, 33UL, 34UL, 35UL), new ModelLimits(37UL, 38UL, 39UL, 40UL, 41UL, 42UL, 43UL, 44UL, 45UL, 46UL, 47UL, 48UL, 49UL), new ScriptLimits(51UL, 52UL, 53u, 54UL, 55u, 56u, 57UL, 58UL, 59UL, 60UL, 61UL), new ImageLimits(63u, 64UL, 65u, 66u, 67UL, 68UL), new ColourLimits(70u, 71UL, 72UL, 73UL, 74UL, 75UL, 76UL, 77UL, 78UL, 79UL, 80UL, 81UL, 82u), new ContentLimits(84u, 85u, 86UL, 87UL, 88UL), new DrawingLimits(90UL, 91UL, 92UL, 93u, 94UL, 95UL, 96UL, 97UL))), new OpenOptions((98.75, 99.75), 100.75, (FontProvider?)null, true, (CacheLimits?)null, (ResourceProvider?)null, (string?)null, true, new DocumentHandler[] { @cards, @cards }, (SecurityHandler?)null, new Typography(LineBreaking.Optimal, false), new DocumentLimits(new ObjectLimits(117u, 118UL, 119UL, 120UL, 121UL, 122u, 123UL, 124u, 125UL, 126UL, 127UL, 128UL, 129UL), new ModelLimits(131UL, 132UL, 133UL, 134UL, 135UL, 136UL, 137UL, 138UL, 139UL, 140UL, 141UL, 142UL, 143UL), new ScriptLimits(145UL, 146UL, 147u, 148UL, 149u, 150u, 151UL, 152UL, 153UL, 154UL, 155UL), new ImageLimits(157u, 158UL, 159u, 160u, 161UL, 162UL), new ColourLimits(164u, 165UL, 166UL, 167UL, 168UL, 169UL, 170UL, 171UL, 172UL, 173UL, 174UL, 175UL, 176u), new ContentLimits(178u, 179u, 180UL, 181UL, 182UL), new DrawingLimits(184UL, 185UL, 186UL, 187u, 188UL, 189UL, 190UL, 191UL))) })
         {
             shown.Line(Value.Show(@one));
-            shown.Line(Value.Show(@one.WithCacheLimits(new CacheLimits(39UL))));
+            shown.Line(Value.Show(@one.WithCacheLimits(new CacheLimits(193UL))));
+            shown.Line(Value.Show(@one.WithLimits(new DocumentLimits(new ObjectLimits(196u, 197UL, 198UL, 199UL, 200UL, 201u, 202UL, 203u, 204UL, 205UL, 206UL, 207UL, 208UL), new ModelLimits(210UL, 211UL, 212UL, 213UL, 214UL, 215UL, 216UL, 217UL, 218UL, 219UL, 220UL, 221UL, 222UL), new ScriptLimits(224UL, 225UL, 226u, 227UL, 228u, 229u, 230UL, 231UL, 232UL, 233UL, 234UL), new ImageLimits(236u, 237UL, 238u, 239u, 240UL, 241UL), new ColourLimits(243u, 244UL, 245UL, 246UL, 247UL, 248UL, 249UL, 250UL, 251UL, 252UL, 253UL, 254UL, 255u), new ContentLimits(257u, 258u, 259UL, 260UL, 261UL), new DrawingLimits(263UL, 264UL, 265UL, 266u, 267UL, 268UL, 269UL, 270UL)))));
         }
         foreach (var @one in new DataUrls[] { new DataUrls(@files), new DataUrls(@files) })
         {
@@ -5903,6 +5905,17 @@ internal static class Projected
         shown.Line("none");
         shown.Line(Shown.Uint(Shown.GivenOpen(Shown.GivenSaved(@editor)).Structure()!.ElementCount()));
         shown.Fails(() => { _ = StructureEdit.Add(Shown.GivenEdit(Shown.GivenOpen(Shown.File("testdata/simple-text.pdf"))), ElementPlace.LastIn((ObjRef?)null), @role); }, e => Value.Show(((StructureEditError)e)));
+    }
+
+    private static void RunLimitsScript(Shown shown)
+    {
+        var @own = DocumentLimits.Default;
+        shown.Line(Value.Show(@own));
+        shown.Line(Value.Show(DocumentLimits.Ceilings()));
+        var @strict = (@own with { Objects = (@own.Objects with { MaxNestDepth = 40u }) });
+        using var @doc = Document.OpenWith(Shown.File("testdata/simple-text.pdf"), OpenOptions.Default.WithLimits(@strict));
+        shown.Line(Shown.Uint(@doc.Limits().Objects.MaxNestDepth));
+        shown.Fails(() => { _ = Document.OpenWith(Shown.File("testdata/simple-text.pdf"), OpenOptions.Default.WithLimits((@own with { Drawing = (@own.Drawing with { MaxPagePixels = 1000000000000UL }) }))); }, e => Value.Show(((OpenError)e)));
     }
 
     private static void RunWritersScript(Shown shown)

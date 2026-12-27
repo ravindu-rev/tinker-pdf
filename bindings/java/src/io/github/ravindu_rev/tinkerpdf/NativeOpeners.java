@@ -294,6 +294,9 @@ final class NativeOpeners {
     static final Native.Function tpdf_open_options_with_handler =
             Native.lazy("tpdf_open_options_with_handler", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_open_options_with_limits =
+            Native.lazy("tpdf_open_options_with_limits", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_open_options_with_metric_matching =
             Native.lazy("tpdf_open_options_with_metric_matching", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS);
 

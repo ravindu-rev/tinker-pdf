@@ -31,6 +31,7 @@ pub mod host_resources;
 pub mod images;
 pub mod journal;
 pub mod layers;
+pub mod limits;
 pub mod measurement;
 pub mod media;
 pub mod model;
@@ -133,6 +134,7 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     validation::register(module)?;
     search::register(module)?;
     structure_edits::register(module)?;
+    limits::register(module)?;
     writers::register(module)?;
     accessible_html::register(module)?;
     patterns::register(module)?;

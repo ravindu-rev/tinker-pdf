@@ -184,6 +184,11 @@ export interface OpenOptions {
    * book that states its own layout, a pre-paginated one, is as its publisher set it.
    */
   typography: Typography;
+  /**
+   * What the document is held to while it is open (`DocumentLimits`): how much of
+   * anything its bytes may ask for, whatever format it is of.
+   */
+  limits: DocumentLimits;
 }
 /** The page a document made by `FromHtml::from_html` is laid into. */
 export interface PageBox {
@@ -1893,6 +1898,27 @@ pub fn open_options_with_handler(
     let handler = crossing::lent(handler, "handler")?.clone();
     crossing::give(
         tinker_pdf::OpenOptions::with_handler(open_options, handler),
+        "#899;",
+        &cx,
+    )
+}
+
+/// The same options with what the document is held to
+/// (`OpenOptions::limits`).
+#[wasm_bindgen(js_name = openOptionsWithLimits, unchecked_return_type = "OpenOptions")]
+pub fn open_options_with_limits(
+    #[wasm_bindgen(js_name = openOptions, unchecked_param_type = "Partial<OpenOptions>")]
+    open_options: &JsValue,
+    #[wasm_bindgen(js_name = limits, unchecked_param_type = "Partial<DocumentLimits>")]
+    limits: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let open_options = crossing::node(open_options, "#899;", "openOptions")?;
+    let open_options: tinker_pdf::OpenOptions = crossing::made(&open_options, "openOptions", &cx)?;
+    let limits = crossing::node(limits, "#1538;", "limits")?;
+    let limits: tinker_pdf::DocumentLimits = crossing::made(&limits, "limits", &cx)?;
+    crossing::give(
+        tinker_pdf::OpenOptions::with_limits(open_options, limits),
         "#899;",
         &cx,
     )

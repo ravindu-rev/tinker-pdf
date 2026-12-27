@@ -154,7 +154,7 @@ typedef enum TpdfStatus {
   // first field to refuse and why.
   TPDF_STATUS_CALC_ERROR_REJECTED = 19,
   // `CalcError::TooManyFields`: More fields carry a calculate action than
-  // `limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the
+  // `crate::limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the
   // same reason a failing script refuses the pass.
   TPDF_STATUS_CALC_ERROR_TOO_MANY_FIELDS = 20,
   // `CalcError::NoSuchField`: `formatted_value` was asked about a field the form does not have.
@@ -244,7 +244,7 @@ typedef enum TpdfStatus {
   // states another encryption than the document's, which its password did
   // not open: what its strings and streams say cannot be compared.
   TPDF_STATUS_REVISION_ERROR_LOCKED = 48,
-  // `ScriptError::TooLong`: Source past `limits::MAX_SCRIPT_LEN`, or a `/JS` the field model
+  // `ScriptError::TooLong`: Source past `crate::limits::MAX_SCRIPT_LEN`, or a `/JS` the field model
   // already reported as `crate::form::Script::Oversize`.
   TPDF_STATUS_SCRIPT_ERROR_TOO_LONG = 49,
   // `ScriptError::BadToken`: A character the subset's grammar has no token for.
@@ -277,18 +277,18 @@ typedef enum TpdfStatus {
   // `ScriptError::NotStorable`: A value that is not a finite number where one is required, or a value
   // with no sensible text form to store.
   TPDF_STATUS_SCRIPT_ERROR_NOT_STORABLE = 62,
-  // `ScriptError::StringTooLong`: A string past `limits::MAX_SCRIPT_STRING`.
+  // `ScriptError::StringTooLong`: A string past `crate::limits::MAX_SCRIPT_STRING`.
   TPDF_STATUS_SCRIPT_ERROR_STRING_TOO_LONG = 63,
-  // `ScriptError::ArrayTooLong`: An array past `limits::MAX_SCRIPT_ARRAY`.
+  // `ScriptError::ArrayTooLong`: An array past `crate::limits::MAX_SCRIPT_ARRAY`.
   TPDF_STATUS_SCRIPT_ERROR_ARRAY_TOO_LONG = 64,
-  // `ScriptError::TooManyVars`: More variables than `limits::MAX_SCRIPT_VARS`.
+  // `ScriptError::TooManyVars`: More variables than `crate::limits::MAX_SCRIPT_VARS`.
   TPDF_STATUS_SCRIPT_ERROR_TOO_MANY_VARS = 65,
   // `ScriptError::NotADefinition`: Something at document scope that is not a function definition
   // (7.7.4).
   TPDF_STATUS_SCRIPT_ERROR_NOT_A_DEFINITION = 66,
   // `ScriptError::Recursion`: A function that calls itself, directly or through another.
   TPDF_STATUS_SCRIPT_ERROR_RECURSION = 67,
-  // `ScriptError::TooManyFunctions`: More document-level functions than `limits::MAX_SCRIPT_FUNCTIONS`.
+  // `ScriptError::TooManyFunctions`: More document-level functions than `crate::limits::MAX_SCRIPT_FUNCTIONS`.
   TPDF_STATUS_SCRIPT_ERROR_TOO_MANY_FUNCTIONS = 68,
   // `TreeWriteError::DuplicateName`: Two entries carry this name. 7.9.6 maps each key to one value, and a
   // reader given two finds whichever its search happens to reach first, so
@@ -2004,6 +2004,9 @@ typedef enum TpdfStatus {
   TPDF_STATUS_OUTPUT_ERROR_PWG = 693,
   // `OutputError::Resolutions`: A page is drawn in square pixels, and `OutputOptions::pwg` says that they are not.
   TPDF_STATUS_OUTPUT_ERROR_RESOLUTIONS = 694,
+  // `OpenError::Limit`: One of `OpenOptions::limits` is past the most that it may be: which one, what was
+  // asked and what may be. Nothing was read.
+  TPDF_STATUS_OPEN_ERROR_LIMIT = 695,
 } TpdfStatus;
 
 // How far a password got.
@@ -5661,6 +5664,57 @@ typedef TpdfValue TpdfEditorLayerExpression;
 // What has to hold of a document's layers for something to be seen: a visibility expression
 // (8.11.2.2).
 typedef TpdfValue TpdfLayerExpression;
+
+// `ColourLimits`.
+//
+// What the colour profiles of a document and the functions that its colours go through are
+// held to (`DocumentLimits::colours`). A profile past a limit is not read, and its colours
+// are those of the space it stands in for; a function past one is not read either.
+typedef TpdfValue TpdfColourLimits;
+
+// `ContentLimits`.
+//
+// What the content of a document's pages is held to while it is run
+// (`DocumentLimits::content`).
+typedef TpdfValue TpdfContentLimits;
+
+// `DocumentLimits`.
+//
+// What a document is held to while it is opened, read, drawn and searched
+// (`crate::OpenOptions::limits`): the most of each thing that its bytes may ask the engine
+// for, in groups, each limit by the name of the constant that it is where nobody set it.
+typedef TpdfValue TpdfDocumentLimits;
+
+// `DrawingLimits`.
+//
+// What the pages of a document are held to while they are drawn
+// (`DocumentLimits::drawing`).
+typedef TpdfValue TpdfDrawingLimits;
+
+// `ImageLimits`.
+//
+// What the pictures of a document are held to while they are decoded
+// (`DocumentLimits::images`). One past a limit is drawn as far as it was decoded, or as a
+// picture that does not decode is.
+typedef TpdfValue TpdfImageLimits;
+
+// `ModelLimits`.
+//
+// What the parts of one document are held to: a field for each constant of this
+// module that bounds its pages, its trees, its form and what it says of itself.
+typedef TpdfValue TpdfModelLimits;
+
+// `ObjectLimits`.
+//
+// What the syntax of one file is held to: a field for each constant of this module
+// that bounds how its objects, its cross-reference data and its streams are read.
+typedef TpdfValue TpdfObjectLimits;
+
+// `ScriptLimits`.
+//
+// What the scripts of one document are held to: a field for each constant of this
+// module that bounds how they are read and run.
+typedef TpdfValue TpdfScriptLimits;
 
 // `AnnotationFlags`.
 //
@@ -11330,8 +11384,8 @@ enum TpdfStatus tpdf_editor_leave_files(struct TpdfEditor *editor,
 // the page — a link it added among them — each a quadrilateral's four
 // corners in default user space (`crate::dest::link_areas`). A link with
 // no rectangle a reader can use makes nothing live, and one whose
-// quadrilaterals are past `limits::MAX_LINK_AREAS` of the page is taken to
-// be live over its rectangle, in which they lie.
+// quadrilaterals are past what the document is held to of a page
+// (`crate::limits::MAX_LINK_AREAS`) is taken to be live over its rectangle, in which they lie.
 //
 // # Safety
 //
@@ -25405,6 +25459,81 @@ enum TpdfStatus tpdf_page_builder_begin_optional(struct TpdfPageBuilder *page_bu
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_page_builder_end_optional(struct TpdfPageBuilder *page_builder, int *out);
 
+// The facade's default of `ColourLimits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_colour_limits_default(TpdfColourLimits **out);
+
+// The facade's default of `ContentLimits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_content_limits_default(TpdfContentLimits **out);
+
+// The facade's default of `DocumentLimits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_limits_default(TpdfDocumentLimits **out);
+
+// The facade's default of `DrawingLimits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_drawing_limits_default(TpdfDrawingLimits **out);
+
+// The facade's default of `ImageLimits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_image_limits_default(TpdfImageLimits **out);
+
+// The facade's default of `ModelLimits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_model_limits_default(TpdfModelLimits **out);
+
+// The facade's default of `ObjectLimits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_object_limits_default(TpdfObjectLimits **out);
+
+// The facade's default of `ScriptLimits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_limits_default(TpdfScriptLimits **out);
+
+// `Document::limits`.
+//
+// What this document is held to: what it was opened under
+// (`OpenOptions::limits`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_limits(const struct TpdfDocument *document, TpdfDocumentLimits **out);
+
+// `DocumentLimits::ceilings`.
+//
+// The most that each may be.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_limits_ceilings(TpdfDocumentLimits **out);
+
 // Releases a `geo::Georeference`. Null is fine.
 //
 // # Safety
@@ -29328,6 +29457,18 @@ enum TpdfStatus tpdf_open_options_with_fonts(const TpdfOpenOptions *open_options
 enum TpdfStatus tpdf_open_options_with_handler(const TpdfOpenOptions *open_options,
                                                const struct TpdfDocumentHandler *handler,
                                                TpdfOpenOptions **out);
+
+// `OpenOptions::with_limits`.
+//
+// The same options with what the document is held to
+// (`OpenOptions::limits`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_open_options_with_limits(const TpdfOpenOptions *open_options,
+                                              const TpdfDocumentLimits *limits,
+                                              TpdfOpenOptions **out);
 
 // `OpenOptions::with_metric_matching`.
 //

@@ -94,6 +94,20 @@ public sealed interface OpenError extends Value {
         }
     }
 
+    /**
+     * One of <code>OpenOptions::limits</code> is past the most that it may be: which one, what was
+     * asked and what may be. Nothing was read.
+     *
+     * @param value One of <code>OpenOptions::limits</code> is past the most that it may be: which one, what was asked and what may be. Nothing was read.
+     */
+    record Limit(LimitRefusal value) implements OpenError {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(80, 7, 1);
+            w.value(value);
+        }
+    }
+
     /** Reads one, which a call that answers with it does. */
     static OpenError read(BlockReader r) {
         int arm = r.record(80);
@@ -105,6 +119,7 @@ public sealed interface OpenError extends Value {
             case 4 -> r.done(r.more(1), new NeedsRepair(Warning.read(r)));
             case 5 -> r.done(r.more(1), new Gzip(GzipRefusal.read(r)));
             case 6 -> r.done(r.more(1), new SecurityHandler(HandlerFault.read(r)));
+            case 7 -> r.done(r.more(1), new Limit(LimitRefusal.read(r)));
             default -> throw BlockReader.unknown("OpenError", arm);
         };
     }

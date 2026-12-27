@@ -36,10 +36,10 @@ public sealed interface CalcError extends Value {
 
     /**
      * More fields carry a calculate action than
-     * <code>limits::MAX_CALC_FIELDS</code>. Refused rather than truncated, for the
+     * <code>crate::limits::MAX_CALC_FIELDS</code>. Refused rather than truncated, for the
      * same reason a failing script refuses the pass.
      *
-     * @param value More fields carry a calculate action than <code>limits::MAX_CALC_FIELDS</code>. Refused rather than truncated, for the same reason a failing script refuses the pass.
+     * @param value More fields carry a calculate action than <code>crate::limits::MAX_CALC_FIELDS</code>. Refused rather than truncated, for the same reason a failing script refuses the pass.
      */
     record TooManyFields(long value) implements CalcError {
         @Override

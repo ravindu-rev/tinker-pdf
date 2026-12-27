@@ -211,6 +211,7 @@ impl Take for tinker_pdf::OpenOptions {
                 Take::take(self.handlers, cx),
                 Take::take(self.security_handler, cx),
                 Take::take(self.typography, cx),
+                Take::take(self.limits, cx),
             ],
         }
     }
@@ -219,7 +220,7 @@ impl Take for tinker_pdf::OpenOptions {
 impl<'a> Make<'a> for tinker_pdf::OpenOptions {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 899, "a OpenOptions")?;
-        over(fields, 11)?;
+        over(fields, 12)?;
         let mut own = <tinker_pdf::OpenOptions>::default();
         set(fields, 0, "page", cx, &mut own.page)?;
         set(fields, 1, "font_size", cx, &mut own.font_size)?;
@@ -232,6 +233,7 @@ impl<'a> Make<'a> for tinker_pdf::OpenOptions {
         set(fields, 8, "handlers", cx, &mut own.handlers)?;
         set(fields, 9, "security_handler", cx, &mut own.security_handler)?;
         set(fields, 10, "typography", cx, &mut own.typography)?;
+        set(fields, 11, "limits", cx, &mut own.limits)?;
         Ok(own)
     }
 }

@@ -1715,8 +1715,8 @@ pub unsafe extern "C" fn tpdf_editor_leave_files(
 /// the page — a link it added among them — each a quadrilateral's four
 /// corners in default user space (`crate::dest::link_areas`). A link with
 /// no rectangle a reader can use makes nothing live, and one whose
-/// quadrilaterals are past `limits::MAX_LINK_AREAS` of the page is taken to
-/// be live over its rectangle, in which they lie.
+/// quadrilaterals are past what the document is held to of a page
+/// (`crate::limits::MAX_LINK_AREAS`) is taken to be live over its rectangle, in which they lie.
 ///
 /// # Safety
 ///

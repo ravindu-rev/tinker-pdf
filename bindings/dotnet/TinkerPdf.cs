@@ -283,7 +283,7 @@ public enum Status
     CalcErrorRejected = 19,
     /// <summary>
     /// <c>CalcError::TooManyFields</c>: More fields carry a calculate action than
-    /// <c>limits::MAX_CALC_FIELDS</c>. Refused rather than truncated, for the
+    /// <c>crate::limits::MAX_CALC_FIELDS</c>. Refused rather than truncated, for the
     /// same reason a failing script refuses the pass.
     /// </summary>
     CalcErrorTooManyFields = 20,
@@ -431,7 +431,7 @@ public enum Status
     /// </summary>
     RevisionErrorLocked = 48,
     /// <summary>
-    /// <c>ScriptError::TooLong</c>: Source past <c>limits::MAX_SCRIPT_LEN</c>, or a <c>/JS</c> the field model
+    /// <c>ScriptError::TooLong</c>: Source past <c>crate::limits::MAX_SCRIPT_LEN</c>, or a <c>/JS</c> the field model
     /// already reported as <c>crate::form::Script::Oversize</c>.
     /// </summary>
     ScriptErrorTooLong = 49,
@@ -492,15 +492,15 @@ public enum Status
     /// </summary>
     ScriptErrorNotStorable = 62,
     /// <summary>
-    /// <c>ScriptError::StringTooLong</c>: A string past <c>limits::MAX_SCRIPT_STRING</c>.
+    /// <c>ScriptError::StringTooLong</c>: A string past <c>crate::limits::MAX_SCRIPT_STRING</c>.
     /// </summary>
     ScriptErrorStringTooLong = 63,
     /// <summary>
-    /// <c>ScriptError::ArrayTooLong</c>: An array past <c>limits::MAX_SCRIPT_ARRAY</c>.
+    /// <c>ScriptError::ArrayTooLong</c>: An array past <c>crate::limits::MAX_SCRIPT_ARRAY</c>.
     /// </summary>
     ScriptErrorArrayTooLong = 64,
     /// <summary>
-    /// <c>ScriptError::TooManyVars</c>: More variables than <c>limits::MAX_SCRIPT_VARS</c>.
+    /// <c>ScriptError::TooManyVars</c>: More variables than <c>crate::limits::MAX_SCRIPT_VARS</c>.
     /// </summary>
     ScriptErrorTooManyVars = 65,
     /// <summary>
@@ -513,7 +513,7 @@ public enum Status
     /// </summary>
     ScriptErrorRecursion = 67,
     /// <summary>
-    /// <c>ScriptError::TooManyFunctions</c>: More document-level functions than <c>limits::MAX_SCRIPT_FUNCTIONS</c>.
+    /// <c>ScriptError::TooManyFunctions</c>: More document-level functions than <c>crate::limits::MAX_SCRIPT_FUNCTIONS</c>.
     /// </summary>
     ScriptErrorTooManyFunctions = 68,
     /// <summary>
@@ -3482,6 +3482,11 @@ public enum Status
     /// <c>OutputError::Resolutions</c>: A page is drawn in square pixels, and <c>OutputOptions::pwg</c> says that they are not.
     /// </summary>
     OutputErrorResolutions = 694,
+    /// <summary>
+    /// <c>OpenError::Limit</c>: One of <c>OpenOptions::limits</c> is past the most that it may be: which one, what was
+    /// asked and what may be. Nothing was read.
+    /// </summary>
+    OpenErrorLimit = 695,
     // </projected statuses>
 }
 
