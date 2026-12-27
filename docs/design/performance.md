@@ -4376,18 +4376,22 @@ built only when `CosDocument::xref` asks for all of it.
 
 #### What it keeps of its base
 
-For a number the section does not define, the reopened document is its
-base's: the entry, the parsed object, the decoded object stream and the
-security. A load of such a number goes to the base, which parses it once into
-its own store if no read has yet, and the reopened document takes that object
-— unless its parse read a number the section redefines: a stream whose
-indirect `/Length` the section changed, or a member of an object stream whose
+For a number the section does not define, the reopened document is its base's:
+the entry, the parsed object, the decoded object stream and the security. A
+load of such a number goes to the base, which parses it once into its own
+store if no read has yet, and the reopened document takes that object — unless
+its parse read a number the section redefines: a stream whose indirect
+`/Length` the section changed, or a member of an object stream whose
 container, or the container's indirect `/Length`, `/N` or `/First`, it
-changed. Such an object is parsed afresh in the reopened document, against the
-merged entries, as a full open of the same bytes parses it. A number the
-section defines is parsed afresh from the section's bytes. A resolved chain
-and a stream's extent are each read in the document asked, so nothing the base
-resolves for itself stands in for what the update changed.
+changed. Nor does it take one whose parse came to the end of the base's bytes,
+a string that is never closed or a member of an object stream that has lost
+its `endstream`: the section stands behind those bytes
+(`what_only_the_end_of_the_base_ends_goes_on_into_the_update`). Such an object
+is parsed afresh in the reopened document, against the merged entries, as a
+full open of the same bytes parses it. A number the section defines is parsed
+afresh from the section's bytes. A resolved chain and a stream's extent are
+each read in the document asked, so nothing the base resolves for itself
+stands in for what the update changed.
 
 The sharing holds only while both documents keep the security the reopen
 found: the reopened document is given the base's decryptor, key and

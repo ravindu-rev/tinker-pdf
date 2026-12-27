@@ -1238,3 +1238,109 @@ fn every_base_a_reopen_cannot_keep_says_why() {
         FullOpen::Unchained,
     );
 }
+
+/// `bytes` with an update behind them that adds the object `num`, whose table
+/// leads on to the one at `before`: what is appended, and where its table is.
+fn update_of(bytes: &[u8], num: u32, before: usize) -> (Vec<u8>, usize) {
+    let head = "% an update (with a string in it)\n";
+    let at = bytes.len() + head.len();
+    let object = format!("{num} 0 obj (one more) endobj\n");
+    let table = at + object.len();
+    let update = format!(
+        "{head}{object}xref\n{num} 1\n{at:010} 00000 n \ntrailer\n<< /Size {} /Root 1 0 R \
+         /Prev {before} >>\nstartxref\n{table}\n%%EOF\n",
+        num + 1
+    );
+    (update.into_bytes(), table)
+}
+
+/// **What only the end of the base ends goes on into what is appended to it**: a
+/// string that is never closed, whatever it stands in (7.3.4.2), and a member of an
+/// object stream that has lost its end, in a document that was reopened once and in
+/// one that was reopened twice, as a full open of the same bytes has them.
+#[test]
+fn what_only_the_end_of_the_base_ends_goes_on_into_the_update() {
+    // A table of objects that all but the first two of go on to the end.
+    let bodies = [
+        "<< /Type /Catalog /Pages 2 0 R >> endobj\n",
+        "<< /Type /Pages /Kids [] /Count 0 >> endobj\n",
+        "(no end endobj\n",
+        "[1 2 [(nor here endobj\n",
+        "3 % nor here",
+    ];
+    let mut open = b"%PDF-1.7\n".to_vec();
+    let mut rows = String::new();
+    for (index, body) in bodies.iter().enumerate() {
+        rows.push_str(&format!("{:010} 00000 n \n", open.len()));
+        open.extend_from_slice(format!("{} 0 obj {body}", index + 1).as_bytes());
+    }
+    // The comment that the last of them is in goes on with the table.
+    open.extend_from_slice(b"\n");
+    let table = open.len();
+    let trailer = format!(
+        "xref\n0 6\n0000000000 65535 f \n{rows}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n\
+         {table}\n%%EOF\n"
+    );
+    open.extend_from_slice(trailer.as_bytes());
+
+    // A cross-reference stream (7.5.8) with an object stream behind it that has no
+    // end, with one member that is never closed and one that is.
+    let mut packed = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, body) in bodies[..2].iter().enumerate() {
+        offsets.push(packed.len());
+        packed.extend_from_slice(format!("{} 0 obj {body}", index + 1).as_bytes());
+    }
+    let stream = packed.len();
+    let head = "3 0 obj << /Type /XRef /W [1 4 1] /Size 7 /Root 1 0 R /Length 42 >> stream\n";
+    let container = stream + head.len() + 42 + "\nendstream endobj\n".len();
+    packed.extend_from_slice(head.as_bytes());
+    for (kind, at, third) in [
+        (0, 0, 0),
+        (1, offsets[0], 0),
+        (1, offsets[1], 0),
+        (1, stream, 0),
+        (1, container, 0),
+        (2, 4, 0),
+        (2, 4, 1),
+    ] {
+        packed.push(kind);
+        packed.extend_from_slice(&u32::try_from(at).expect("a small file").to_be_bytes());
+        packed.push(third);
+    }
+    packed.extend_from_slice(b"\nendstream endobj\n");
+    let members =
+        "4 0 obj << /Type /ObjStm /N 2 /First 8 /Length 3 >> stream\n5 9 6 0 (closed) (not";
+    packed.extend_from_slice(members.as_bytes());
+    packed.extend_from_slice(format!("\nstartxref\n{stream}\n%%EOF\n").as_bytes());
+
+    for (name, bytes, table, last) in [("open", open, table, 5), ("packed", packed, stream, 6)] {
+        let read = |doc: &CosDocument, last: u32| -> Vec<(Arc<Object>, Option<Vec<u8>>)> {
+            let one = |num: u32| {
+                let r = ObjRef::new(num, 0);
+                (doc.get(r).expect("it reads"), doc.stream_raw(r).ok())
+            };
+            (3..=last).map(one).collect()
+        };
+        for is_read_before in [false, true] {
+            let mut joined = bytes.clone();
+            let mut before = table;
+            let mut doc = Arc::new(CosDocument::open(bytes.clone()).expect("it opens"));
+            assert_eq!(doc.ladder_level(), LadderLevel::Trust, "{name}");
+            for num in [last + 1, last + 2] {
+                if is_read_before {
+                    read(&doc, num - 1);
+                }
+                let (update, at) = update_of(&joined, num, before);
+                before = at;
+                joined.extend_from_slice(&update);
+                let reopened = CosDocument::reopen(&doc, update).expect("it is reopened");
+                let of = format!("{name}, {num}, {is_read_before}");
+                assert_eq!(reopened.full_open, None, "{of}");
+                let whole = CosDocument::open(joined.clone()).expect("it opens");
+                assert_eq!(read(&reopened.document, num), read(&whole, num), "{of}");
+                doc = Arc::new(reopened.document);
+            }
+        }
+    }
+}

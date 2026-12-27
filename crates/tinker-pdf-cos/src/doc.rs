@@ -26,7 +26,7 @@
 
 use core::fmt;
 use core::ops::Range;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
@@ -368,6 +368,11 @@ pub struct CosDocument {
     scan: RwLock<Option<Arc<ScanIndex>>>,
     warnings: Mutex<WarningSink>,
     pub(crate) stream_ranges: RwLock<HashMap<u32, Range<u64>>>,
+    /// The objects read so far that the end of the file has a part in, as in a
+    /// string that is never closed, and the streams that have lost their
+    /// `endstream`. More bytes behind them may make others of them
+    /// ([`CosDocument::reads_the_update`]).
+    pub(crate) open_ended: RwLock<BTreeSet<u32>>,
     /// Everything authentication installs, behind a lock.
     ///
     /// Interior mutability rather than `&mut self` because a document is
@@ -885,6 +890,7 @@ impl CosDocument {
             scan: RwLock::new(None),
             warnings: Mutex::new(base.sink()),
             stream_ranges: RwLock::new(HashMap::new()),
+            open_ended: RwLock::default(),
             security: RwLock::new(Security {
                 decryptor: Arc::new(IdentityDecryptor),
                 has_decryptor: false,
@@ -1295,6 +1301,7 @@ impl CosDocument {
             scan: RwLock::new(scan),
             warnings: Mutex::new(sink.apart()),
             stream_ranges: RwLock::new(HashMap::new()),
+            open_ended: RwLock::default(),
             security: RwLock::new(Security {
                 decryptor: Arc::new(IdentityDecryptor),
                 has_decryptor: false,
@@ -3351,8 +3358,10 @@ impl CosDocument {
     /// this document's update defines: a stream's indirect `/Length`, along
     /// its chain of references; for a member of an object stream, the
     /// container, what the container's own parse read, and the container's
-    /// indirect `/N` and `/First`. Anything the base no longer holds to look
-    /// at is taken as read, and the object is loaded afresh.
+    /// indirect `/N` and `/First`. So did a parse that came to the end of the
+    /// base's bytes, for the update stands behind them. Anything the base no
+    /// longer holds to look at is taken as read, and the object is loaded
+    /// afresh.
     fn reads_the_update(
         &self,
         base: &CosDocument,
@@ -3361,6 +3370,9 @@ impl CosDocument {
         depth: usize,
     ) -> bool {
         if depth > self.limits.objects.max_load_depth {
+            return true;
+        }
+        if base.open_ended.read_lock().contains(&num) {
             return true;
         }
         match base.entry(num) {
@@ -3676,7 +3688,12 @@ impl CosDocument {
             // are the object's.
             sink.add_steps(local.steps());
             let mut parsed = match parsed {
-                Some((parsed, is_told)) if is_told || reaches_end => parsed,
+                Some((parsed, is_told)) if is_told || reaches_end => {
+                    if let Some(num) = num.filter(|_| !is_told) {
+                        self.open_ended.write_lock().insert(num);
+                    }
+                    parsed
+                }
                 None if reaches_end => return None,
                 // The header is there, and the object does not end in so short
                 // a window. The ceiling was a guess about where the head ends;

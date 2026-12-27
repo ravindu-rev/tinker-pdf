@@ -1055,6 +1055,9 @@ impl CosDocument {
         let of = (stream.data_start, stream.len_hint);
         let first = (limits::OBJECT_WINDOW, self.head_ceiling(of.0));
         let extent = extent_in(&view, &self.ends, of, Some(r), first, sink)?;
+        if extent.closed.is_none() {
+            self.open_ended.write_lock().insert(r.num);
+        }
         Some(extent.data)
     }
 
