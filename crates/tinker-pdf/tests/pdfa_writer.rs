@@ -1400,7 +1400,8 @@ fn what_no_builder_meets_is_refused_by_its_clause() {
     let encrypted = ArchivalRefusal::Encrypted;
     assert_eq!(encrypted.clause(), "6.1.3");
     for sealed in [sealed, sealed_as_before] {
-        assert_eq!(refused(&document, &sealed, &two), [encrypted.clone()]);
+        let found = refused(&document, &sealed, &two);
+        assert_eq!(found.as_slice(), std::slice::from_ref(&encrypted));
     }
 
     let mut later = DocumentBuilder::with_version(2, 0);
