@@ -2117,6 +2117,47 @@ fn an_ncx_navmap_becomes_nested_entries() {
     assert!(entries[1].children.is_empty());
 }
 
+/// A `navPoint` deeper than an outline is read is passed over with all that is
+/// in it: every entry after it is on the level that it is on in the file, and
+/// nothing of it is taken for the entry that it is in.
+#[test]
+fn what_follows_a_navpoint_that_is_too_deep_keeps_its_level() {
+    let most = super::nav::MAX_NAV_DEPTH;
+    let point = |says: &str, inside: &str| format!("<navPoint>{says}{inside}</navPoint>");
+    let named = |name: &str| {
+        format!(r#"<navLabel><text>{name}</text></navLabel><content src="{name}.xhtml"/>"#)
+    };
+    // On each level an entry with the next one in it, and one after that.
+    let read = |innermost: &str| {
+        let levels = (1..most).rev();
+        let points = levels.fold(innermost.to_owned(), |inside, level| {
+            let after = point(&named(&format!("after {level}")), "");
+            point(&named(&format!("{level}")), &inside) + &after
+        });
+        let ncx = format!(
+            r#"<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap>{points}</navMap></ncx>"#
+        );
+        super::nav::from_ncx(ncx.as_bytes(), &XmlLimits::DEFAULT)
+    };
+    let last = |says: &str, inside: &str| point(says, inside) + &point(&named("last"), "");
+    let deeper = point(&named("too deep"), &point(&named("deeper"), "")) + &point("", "");
+
+    let entries = read(&last(&named("innermost"), &deeper));
+    let mut on_level = &entries[..];
+    for level in 1..most {
+        let titles: Vec<&str> = on_level.iter().map(|entry| entry.title.as_str()).collect();
+        assert_eq!(titles, [level.to_string(), format!("after {level}")]);
+        on_level = &on_level[0].children;
+    }
+    let titles: Vec<&str> = on_level.iter().map(|entry| entry.title.as_str()).collect();
+    assert_eq!(titles, ["innermost", "last"]);
+    assert!(on_level.iter().all(|entry| entry.children.is_empty()));
+
+    assert_eq!(entries, read(&last(&named("innermost"), "")));
+    // One that says nothing of itself has no title and leads nowhere.
+    assert_eq!(read(&last("", &deeper)), read(&last("", "")));
+}
+
 /// A navigation document's `<nav epub:type="toc">` is the one §5.4.1.2
 /// requires, and it is preferred over any other `<nav>` in the file.
 ///

@@ -243,6 +243,12 @@ fn collect(dom: &Dom, at: usize, out: &mut String) {
     }
 }
 
+/// The entry that the innermost `navPoint` that is open is, where it is one.
+fn innermost<'s>(stack: &'s mut [NavEntry], open: &[bool]) -> Option<&'s mut NavEntry> {
+    let is_entry = open.last() == Some(&true);
+    stack.last_mut().filter(|_| is_entry)
+}
+
 /// An EPUB 2 NCX's `navMap`, as the same entries.
 ///
 /// Read with the event reader directly rather than through
@@ -259,8 +265,11 @@ pub fn from_ncx(bytes: &[u8], limits: &XmlLimits) -> Vec<NavEntry> {
     // document is read under and for the same reason.
     let reader = source.reader_with(limits, Doctype::SkipExternalId);
 
-    // A stack of the `navPoint`s currently open, and the text buffer of
-    // whichever `<text>` is open inside them.
+    // Which of the `navPoint`s that are open are entries: one is passed over
+    // where it is deeper than an outline is read, and what is in it is of none.
+    let mut open: Vec<bool> = Vec::new();
+    // Those that are, and the text buffer of whichever `<text>` is open inside
+    // them.
     let mut stack: Vec<NavEntry> = Vec::new();
     let mut roots: Vec<NavEntry> = Vec::new();
     let mut in_map = false;
@@ -274,11 +283,17 @@ pub fn from_ncx(bytes: &[u8], limits: &XmlLimits) -> Vec<NavEntry> {
         match event {
             Event::Start(element) => match element.local() {
                 "navMap" => in_map = true,
-                "navPoint" if in_map && stack.len() < MAX_NAV_DEPTH => stack.push(NavEntry {
-                    title: String::new(),
-                    href: None,
-                    children: Vec::new(),
-                }),
+                "navPoint" => {
+                    let is_entry = in_map && stack.len() < MAX_NAV_DEPTH;
+                    if is_entry {
+                        stack.push(NavEntry {
+                            title: String::new(),
+                            href: None,
+                            children: Vec::new(),
+                        });
+                    }
+                    open.push(is_entry);
+                }
                 // **No `if !stack.is_empty()` here**, and its absence is the
                 // injection matrix's finding. The `End` arm below has to test
                 // the stack anyway — it needs a `navPoint` to put the title on
@@ -291,12 +306,12 @@ pub fn from_ncx(bytes: &[u8], limits: &XmlLimits) -> Vec<NavEntry> {
                     in_text = true;
                     text.clear();
                 }
-                "content" if !stack.is_empty() => {
+                "content" => {
                     // `src` is required by the NCX DTD and is the reference a
                     // reading system follows; the `id` and `playOrder` beside
                     // it are not, because this build takes document order.
                     if let Some(src) = element.attribute(None, "src") {
-                        if let Some(last) = stack.last_mut() {
+                        if let Some(last) = innermost(&mut stack, &open) {
                             if last.href.is_none() {
                                 last.href = Some(src.to_owned());
                             }
@@ -314,7 +329,7 @@ pub fn from_ncx(bytes: &[u8], limits: &XmlLimits) -> Vec<NavEntry> {
                 "navMap" => in_map = false,
                 "text" => {
                     if in_text {
-                        if let Some(last) = stack.last_mut() {
+                        if let Some(last) = innermost(&mut stack, &open) {
                             if last.title.is_empty() {
                                 last.title = text.split_whitespace().collect::<Vec<_>>().join(" ");
                             }
@@ -323,7 +338,9 @@ pub fn from_ncx(bytes: &[u8], limits: &XmlLimits) -> Vec<NavEntry> {
                     }
                 }
                 "navPoint" => {
-                    if let Some(done) = stack.pop() {
+                    let is_entry = open.pop() == Some(true);
+                    let done = if is_entry { stack.pop() } else { None };
+                    if let Some(done) = done {
                         match stack.last_mut() {
                             Some(parent) if parent.children.len() < MAX_NAV_SIBLINGS => {
                                 parent.children.push(done);
