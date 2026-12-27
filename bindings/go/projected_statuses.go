@@ -1695,4 +1695,23 @@ const (
 	StatusWrapErrorFile Status = C.TPDF_STATUS_WRAP_ERROR_FILE
 	// StatusWrapErrorPortfolio: `wrapper::WrapError::Portfolio`: The document's collection could not be written.
 	StatusWrapErrorPortfolio Status = C.TPDF_STATUS_WRAP_ERROR_PORTFOLIO
+	// StatusHandlerFaultKeyLength: `HandlerFault::KeyLength`: The key is of a length that its cipher does not take.
+	StatusHandlerFaultKeyLength Status = C.TPDF_STATUS_HANDLER_FAULT_KEY_LENGTH
+	// StatusHandlerFaultPrivateCipher: `HandlerFault::PrivateCipher`: The cipher is `EncryptionCipher::Private`, which is no cipher a key can
+	// be given for: the host has it, and decrypts by `Unlocked::PerObject`.
+	StatusHandlerFaultPrivateCipher Status = C.TPDF_STATUS_HANDLER_FAULT_PRIVATE_CIPHER
+	// StatusPrintMarksErrorSetting: `print_marks::PrintMarksError::Setting`: A setting, which this names, is no number a mark can be drawn by.
+	StatusPrintMarksErrorSetting Status = C.TPDF_STATUS_PRINT_MARKS_ERROR_SETTING
+	// StatusPrintMarksErrorToken: `print_marks::PrintMarksError::Token`: A token in the information stands for nothing.
+	StatusPrintMarksErrorToken Status = C.TPDF_STATUS_PRINT_MARKS_ERROR_TOKEN
+	// StatusPrintMarksErrorStyle: `print_marks::PrintMarksError::Style`: The size of the information's style or its leading is none text can be set
+	// with, or a document cannot embed one of its fonts.
+	StatusPrintMarksErrorStyle Status = C.TPDF_STATUS_PRINT_MARKS_ERROR_STYLE
+	// StatusPrintMarksErrorRefused: `print_marks::PrintMarksError::Refused`: The document claims to be PDF/A, and a mark is not allowed in one: colour bars
+	// where nothing says what its inks look like.
+	StatusPrintMarksErrorRefused Status = C.TPDF_STATUS_PRINT_MARKS_ERROR_REFUSED
+	// StatusPrintMarksErrorUnreadable: `print_marks::PrintMarksError::Unreadable`: The document as the editor has it could not be read.
+	StatusPrintMarksErrorUnreadable Status = C.TPDF_STATUS_PRINT_MARKS_ERROR_UNREADABLE
+	// StatusPrintMarksErrorPage: `print_marks::PrintMarksError::Page`: A page could not be changed.
+	StatusPrintMarksErrorPage Status = C.TPDF_STATUS_PRINT_MARKS_ERROR_PAGE
 )

@@ -179,6 +179,11 @@ export interface OpenOptions {
    * does not have: the host's own (`SecurityHandler`).
    */
   securityHandler?: PdfSecurityHandler;
+  /**
+   * How finely the text of a reflowable document is set (`Typography`). A page of a
+   * book that states its own layout, a pre-paginated one, is as its publisher set it.
+   */
+  typography: Typography;
 }
 /** The page a document made by `FromHtml::from_html` is laid into. */
 export interface PageBox {
@@ -188,6 +193,8 @@ export interface PageBox {
   margin: number;
   /** The size `1rem` and an unstyled paragraph resolve to, in points. */
   fontSize: number;
+  /** How finely the text on it is set. */
+  typography: Typography;
 }
 /** A `LaidElement` by itself (`LaidHtml::placed`). */
 export interface PlacedElement {
@@ -756,6 +763,30 @@ export type OfdWarning =
    * warning is kept of is not kept either.
    */
   | { kind: "more"; value: number };
+/** How a paragraph is broken into lines. */
+export type LineBreaking =
+  /** Line by line, each with as much as it has room for. */
+  | "greedy"
+  /**
+   * All of its lines at once, so that they are as evenly filled as they can be: the least
+   * total demerits of all the ways to break it (`docs/design/epub-layout.md`).
+   */
+  | "optimal";
+/** How finely text is set, for a document whose pages its own file does not have. */
+export interface Typography {
+  /**
+   * How a paragraph is broken into lines: each with as much as it has room for, the
+   * default, or all of them together.
+   */
+  lineBreaking: LineBreaking;
+  /**
+   * Whether the marks at the two ends of a line, a full stop or a quotation mark or a
+   * hyphen, and letters whose sides are hollow are a little past the edges of the column,
+   * which looks straighter for it. Off by default. None of them is over anything that is
+   * beside the column, nor past the edge of the page.
+   */
+  opticalMargins: boolean;
+}
 "##;
 
 /// An element or a text of an `HtmlTree`, which is the one tree it means anything
@@ -1947,6 +1978,26 @@ pub fn open_options_with_security_handler(
     )
 }
 
+/// The same options with the text of a reflowable document set so finely
+/// (`OpenOptions::typography`).
+#[wasm_bindgen(js_name = openOptionsWithTypography, unchecked_return_type = "OpenOptions")]
+pub fn open_options_with_typography(
+    #[wasm_bindgen(js_name = openOptions, unchecked_param_type = "Partial<OpenOptions>")]
+    open_options: &JsValue,
+    #[wasm_bindgen(js_name = typography, unchecked_param_type = "Partial<Typography>")] typography: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let open_options = crossing::node(open_options, "#899;", "openOptions")?;
+    let open_options: tinker_pdf::OpenOptions = crossing::made(&open_options, "openOptions", &cx)?;
+    let typography = crossing::node(typography, "#1434;", "typography")?;
+    let typography: tinker_pdf::Typography = crossing::made(&typography, "typography", &cx)?;
+    crossing::give(
+        tinker_pdf::OpenOptions::with_typography(open_options, typography),
+        "#899;",
+        &cx,
+    )
+}
+
 /// A page of `width` × `height` points, with
 /// `crate::epub::PAGE_MARGIN`'s half inch inside it and a twelve-point
 /// base size — what a book is laid out at.
@@ -1996,6 +2047,25 @@ pub fn page_box_with_margin(
     let margin: f64 = crossing::made(&margin, "margin", &cx)?;
     crossing::give(
         tinker_pdf::PageBox::with_margin(page_box, margin),
+        "#900;",
+        &cx,
+    )
+}
+
+/// The same page with its text set so finely (`PageBox::typography`).
+#[wasm_bindgen(js_name = pageBoxWithTypography, unchecked_return_type = "PageBox")]
+pub fn page_box_with_typography(
+    #[wasm_bindgen(js_name = pageBox, unchecked_param_type = "Partial<PageBox>")]
+    page_box: &JsValue,
+    #[wasm_bindgen(js_name = typography, unchecked_param_type = "Partial<Typography>")] typography: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let page_box = crossing::node(page_box, "#900;", "pageBox")?;
+    let page_box: tinker_pdf::PageBox = crossing::made(&page_box, "pageBox", &cx)?;
+    let typography = crossing::node(typography, "#1434;", "typography")?;
+    let typography: tinker_pdf::Typography = crossing::made(&typography, "typography", &cx)?;
+    crossing::give(
+        tinker_pdf::PageBox::with_typography(page_box, typography),
         "#900;",
         &cx,
     )

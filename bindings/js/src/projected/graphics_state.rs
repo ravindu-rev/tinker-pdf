@@ -485,6 +485,27 @@ impl PdfPageBuilder {
         tinker_pdf::PageBuilder::set_trim_box(own, x0, y0, x1, y1);
         crossing::give((), "n", &cx)
     }
+
+    /// Has a unit of the page's own space be `points` seventy-seconds of an inch
+    /// (`/UserUnit`, 14.11.2 and Table 30), in place of one. The page's boxes and
+    /// all that is drawn on it are in those units, whichever of them were stated
+    /// before this: it is how a page is larger than the 14 400 units a side that
+    /// Annex C.2 has as the most.
+    #[wasm_bindgen(js_name = setUserUnit, unchecked_return_type = "boolean")]
+    pub fn set_user_unit(
+        &mut self,
+        #[wasm_bindgen(js_name = points, unchecked_param_type = "number")] points: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::changed(self, "pageBuilder")?;
+        let points = crossing::node(points, "r", "points")?;
+        let points: f64 = crossing::made(&points, "points", &cx)?;
+        crossing::give(
+            tinker_pdf::PageBuilder::set_user_unit(own, points),
+            "b",
+            &cx,
+        )
+    }
 }
 
 #[wasm_bindgen]

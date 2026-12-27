@@ -368,5 +368,17 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "is_trusted",
         wrap_pyfunction!(verdict_is_trusted, module)?.into_any(),
     )?;
+    add(
+        module,
+        "verdict",
+        "MAX_SIGNATURE_WORK_MULTIPLE",
+        crossing::give(
+            module.py(),
+            tinker_pdf::verdict::MAX_SIGNATURE_WORK_MULTIPLE,
+            "u64",
+            &Cx::new(),
+        )?
+        .into_bound(module.py()),
+    )?;
     Ok(())
 }

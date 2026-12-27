@@ -37,6 +37,13 @@ show first.replace(later, marks, none)
 show watermark::Watermark::recorded(later)[0].remove(later)
 show later.import_pages(open(@testdata/simple-text.pdf).shared_cos(), [0], 0)
 show later.shift_page_labels(0, 2)
+
+# What a printer needs round a page, and its removal.
+let printed = edit(open(@testdata/simple-text.pdf))
+let own = print_marks::PrintMarks { color_bars: true, information: print_marks::MarkInformation { text: "{page} of {pages}", style: style }, ..print_marks::PrintMarks::new(pagination::Tokens { start: 1, pages: pagination::PageSet { first: 1, last: none, parity: pagination::Parity::All }, ..heads.tokens }) }
+show own.add(printed)
+show print_marks::remove(printed, pagination::PageSet { first: 1, last: none, parity: pagination::Parity::All })
+
 let builder = build()
 show square.add_to(builder, b"Drawing")
 every pagination::PageSet

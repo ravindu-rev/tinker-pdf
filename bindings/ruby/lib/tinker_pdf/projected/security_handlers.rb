@@ -9,6 +9,7 @@ module TinkerPdf
     extern 'int tpdf_security_handler_take(void *value, uint32_t place, void **out)'
     extern 'int tpdf_security_handler_value(void *security_handler, void **out)'
     extern 'int tpdf_unlocked_default(void **out)'
+    extern 'int tpdf_cos_document_unlock_with(void *cos_document, void *handler, int *has_out, int *out)'
     extern 'int tpdf_document_encrypted_payload(void *document, void **out)'
     extern 'int tpdf_editor_attach_encrypted_payload(void *editor, void *file, void *encryption, void **out)'
     extern 'int tpdf_encryption_dictionary_get(void *encryption_dictionary, const uint8_t *key, size_t key_len, void **out)'
@@ -153,6 +154,17 @@ module TinkerPdf
     Dict: [7, { value: '[#1422;' }],
     Ref: [8, { value: '#31;' }]
   )
+
+  class CosDocument
+    # Asks the host's `handler` for what this document is encrypted by, where
+    # `/Filter` names no handler of the engine's own, and installs what it
+    # answers: `None` where it is not asked and where it has nothing for it.
+    def unlock_with(handler)
+      Crossing.open do |call|
+        call.answer('?#6;') { |has, out| Native.tpdf_cos_document_unlock_with(call.lend(self, 59, 'cos_document'), call.lend(handler, 1427, 'handler'), has, out) }
+      end
+    end
+  end
 
   class Document
     # The encrypted document this one is a wrapper of (`wrapper`), or `None`

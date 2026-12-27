@@ -58,6 +58,21 @@ abstract class PageBuilderCalls extends Held {
     }
 
     /**
+     * Has a unit of the page's own space be <code>points</code> seventy-seconds of an inch
+     * (<code>/UserUnit</code>, 14.11.2 and Table 30), in place of one. The page's boxes and
+     * all that is drawn on it are in those units, whichever of them were stated
+     * before this: it is how a page is larger than the 14 400 units a side that
+     * Annex C.2 has as the most.
+     */
+    public boolean setUserUnit(double points) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeGraphicsState.tpdf_page_builder_set_user_unit, call.lend(this), points, out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
      * Sets the non-stroking colour in a registered CIE-based space:
      * <code>/Name cs c1 … cn sc</code> (8.6.8, Table 74).
      */

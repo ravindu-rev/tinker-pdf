@@ -5,8 +5,8 @@ package io.github.ravindu_rev.tinkerpdf;
 /**
  * Everything later revisions did to a signed document.
  *
- * @param certification The certification in force, when this signature certifies the document.
- * @param fieldLock The fields this signature locks, when it locks any.
+ * @param certification The certification in force, when this signature certifies the document: the one it was made with, whatever a later revision has its dictionary say.
+ * @param fieldLock The fields this signature locks, when it locks any, by what it was made with too.
  * @param changes Every object a revision after the signed bytes wrote, freed or added.
  */
 public record Modifications(Certification certification, FieldLock fieldLock, java.util.List<Modification> changes) implements Value {

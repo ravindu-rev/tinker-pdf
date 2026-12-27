@@ -1562,6 +1562,7 @@ static string ChainName(Chain chain) => chain switch
     Chain.Incomplete => "incomplete",
     Chain.Broken => "broken",
     Chain.NoAnchors => "no-anchors",
+    Chain.NotChecked => "not-checked",
     _ => "no-signer-certificate",
 };
 

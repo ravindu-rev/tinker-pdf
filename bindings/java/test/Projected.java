@@ -391,28 +391,30 @@ final class Projected {
         shown.tries(() -> { var v = cos_.atRevision(1L); return Shown.object(59); }, e -> ((RevisionError) e).show());
         shown.line(Shown.arm(6, cos_.authLevel()));
         shown.tries(() -> { var v = cos_.authenticate("t2\u00e9"); return Shown.arm(6, v); }, e -> Shown.arm(5, ((AuthError) e)));
+        shown.tries(() -> { var v = cos_.authenticateWithFileKey(new byte[] {3, 0, -1}); return Shown.arm(6, v); }, e -> ((FileKeyError) e).show());
         shown.line(Shown.bytes(cos_.bytes()));
         shown.line(Shown.option(cos_.catalog(), v0 -> v0.show()));
         shown.line(Shown.option(cos_.encryptParams(), v0 -> v0.show()));
-        shown.tries(() -> { var v = cos_.get(new ObjRef(6L, 7)); return v.show(); }, e -> ((CosError) e).show());
+        shown.line(Shown.option(cos_.encryption(), v0 -> v0.show()));
+        shown.tries(() -> { var v = cos_.get(new ObjRef(7L, 8)); return v.show(); }, e -> ((CosError) e).show());
         shown.line(Shown.option(cos_.headerVersion(), v0 -> Shown.text(v0)));
         shown.line(Shown.bool(cos_.isEncrypted()));
         shown.line(Shown.unsigned(cos_.lastStartxref()));
         shown.line(Shown.signed(cos_.maxObjectNumber()));
         shown.line(Shown.unsigned(cos_.objectStreamDecodes()));
         shown.line(cos_.permissions().show());
-        shown.line(cos_.resolve(new PdfObject.Bool(true)).show());
-        shown.line(cos_.resolveKey(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {13, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {16, 0, -1}, new PdfObject.Null()))), new byte[] {18, 0, -1}).show());
-        shown.tries(() -> { var v = cos_.revisionBytes(19L); return Shown.bytes(v); }, e -> ((RevisionError) e).show());
-        shown.tries(() -> { var v = cos_.revisionChanges(20L, 21L); return v.show(); }, e -> ((RevisionError) e).show());
+        shown.line(cos_.resolve(new PdfObject.Bool(false)).show());
+        shown.line(cos_.resolveKey(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {14, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {17, 0, -1}, new PdfObject.Null()))), new byte[] {19, 0, -1}).show());
+        shown.tries(() -> { var v = cos_.revisionBytes(20L); return Shown.bytes(v); }, e -> ((RevisionError) e).show());
+        shown.tries(() -> { var v = cos_.revisionChanges(21L, 22L); return v.show(); }, e -> ((RevisionError) e).show());
         shown.line(Shown.signed(cos_.revisionCount()));
-        shown.tries(() -> { var v = cos_.revisionRange(22L); return Shown.parts(Shown.unsigned(v.v0()), Shown.unsigned(v.v1())); }, e -> ((RevisionError) e).show());
+        shown.tries(() -> { var v = cos_.revisionRange(23L); return Shown.parts(Shown.unsigned(v.v0()), Shown.unsigned(v.v1())); }, e -> ((RevisionError) e).show());
         shown.line(Shown.list(cos_.revisions(), v0 -> v0.show()));
-        shown.tries(() -> { var v = cos_.rollBack(23L); return Shown.object(19); }, e -> ((RevisionError) e).show());
-        shown.tries(() -> { var v = cos_.streamDecoded(new ObjRef(25L, 26)); return Shown.bytes(v); }, e -> ((CosError) e).show());
-        shown.tries(() -> { var v = cos_.streamImageInput(new ObjRef(28L, 29)); return Shown.bytes(v); }, e -> ((CosError) e).show());
-        shown.tries(() -> { var v = cos_.streamRaw(new ObjRef(31L, 32)); return Shown.bytes(v); }, e -> ((CosError) e).show());
-        shown.tries(() -> { var v = cos_.streamRawEncrypted(new ObjRef(34L, 35)); return Shown.bytes(v); }, e -> ((CosError) e).show());
+        shown.tries(() -> { var v = cos_.rollBack(24L); return Shown.object(19); }, e -> ((RevisionError) e).show());
+        shown.tries(() -> { var v = cos_.streamDecoded(new ObjRef(26L, 27)); return Shown.bytes(v); }, e -> ((CosError) e).show());
+        shown.tries(() -> { var v = cos_.streamImageInput(new ObjRef(29L, 30)); return Shown.bytes(v); }, e -> ((CosError) e).show());
+        shown.tries(() -> { var v = cos_.streamRaw(new ObjRef(32L, 33)); return Shown.bytes(v); }, e -> ((CosError) e).show());
+        shown.tries(() -> { var v = cos_.streamRawEncrypted(new ObjRef(35L, 36)); return Shown.bytes(v); }, e -> ((CosError) e).show());
         shown.line(cos_.trailer().show());
         shown.line(Shown.list(cos_.warnings(), v0 -> v0.show()));
         cos_.xref();
@@ -454,32 +456,36 @@ final class Projected {
         shown.line(Shown.bool(locked_.isEncrypted()));
         shown.line(Shown.option(locked_.encryptParams(), v0 -> v0.show()));
         shown.fails(() -> locked_.authenticate("not this one"), e -> Shown.arm(5, ((AuthError) e)));
+        shown.fails(() -> locked_.authenticateWithFileKey(new byte[] {116, 111, 111, 32, 115, 104, 111, 114, 116}), e -> ((FileKeyError) e).show());
+        shown.line(Shown.option(locked_.encryption(), v0 -> v0.show()));
         shown.tries(() -> { var v = locked_.atRevision(1L); return Shown.object(59); }, e -> ((RevisionError) e).show());
         shown.line(Shown.arm(6, locked_.authLevel()));
         shown.tries(() -> { var v = locked_.authenticate("t2\u00e9"); return Shown.arm(6, v); }, e -> Shown.arm(5, ((AuthError) e)));
+        shown.tries(() -> { var v = locked_.authenticateWithFileKey(new byte[] {3, 0, -1}); return Shown.arm(6, v); }, e -> ((FileKeyError) e).show());
         shown.line(Shown.bytes(locked_.bytes()));
         shown.line(Shown.option(locked_.catalog(), v0 -> v0.show()));
-        shown.line(Shown.option(locked_.difference(new PdfObject.Bool(false), cos_, new PdfObject.Bool(false)), v0 -> v0.show()));
+        shown.line(Shown.option(locked_.difference(new PdfObject.Bool(true), cos_, new PdfObject.Bool(true)), v0 -> v0.show()));
         shown.line(Shown.option(locked_.encryptParams(), v0 -> v0.show()));
-        shown.tries(() -> { var v = locked_.get(new ObjRef(8L, 9)); return v.show(); }, e -> ((CosError) e).show());
+        shown.line(Shown.option(locked_.encryption(), v0 -> v0.show()));
+        shown.tries(() -> { var v = locked_.get(new ObjRef(9L, 10)); return v.show(); }, e -> ((CosError) e).show());
         shown.line(Shown.option(locked_.headerVersion(), v0 -> Shown.text(v0)));
         shown.line(Shown.bool(locked_.isEncrypted()));
         shown.line(Shown.unsigned(locked_.lastStartxref()));
         shown.line(Shown.signed(locked_.maxObjectNumber()));
         shown.line(Shown.unsigned(locked_.objectStreamDecodes()));
         shown.line(locked_.permissions().show());
-        shown.line(locked_.resolve(new PdfObject.Bool(true)).show());
-        shown.line(locked_.resolveKey(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {15, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {18, 0, -1}, new PdfObject.Null()))), new byte[] {20, 0, -1}).show());
-        shown.tries(() -> { var v = locked_.revisionBytes(21L); return Shown.bytes(v); }, e -> ((RevisionError) e).show());
-        shown.tries(() -> { var v = locked_.revisionChanges(22L, 23L); return v.show(); }, e -> ((RevisionError) e).show());
+        shown.line(locked_.resolve(new PdfObject.Bool(false)).show());
+        shown.line(locked_.resolveKey(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {16, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {19, 0, -1}, new PdfObject.Null()))), new byte[] {21, 0, -1}).show());
+        shown.tries(() -> { var v = locked_.revisionBytes(22L); return Shown.bytes(v); }, e -> ((RevisionError) e).show());
+        shown.tries(() -> { var v = locked_.revisionChanges(23L, 24L); return v.show(); }, e -> ((RevisionError) e).show());
         shown.line(Shown.signed(locked_.revisionCount()));
-        shown.tries(() -> { var v = locked_.revisionRange(24L); return Shown.parts(Shown.unsigned(v.v0()), Shown.unsigned(v.v1())); }, e -> ((RevisionError) e).show());
+        shown.tries(() -> { var v = locked_.revisionRange(25L); return Shown.parts(Shown.unsigned(v.v0()), Shown.unsigned(v.v1())); }, e -> ((RevisionError) e).show());
         shown.line(Shown.list(locked_.revisions(), v0 -> v0.show()));
-        shown.tries(() -> { var v = locked_.rollBack(25L); return Shown.object(19); }, e -> ((RevisionError) e).show());
-        shown.tries(() -> { var v = locked_.streamDecoded(new ObjRef(27L, 28)); return Shown.bytes(v); }, e -> ((CosError) e).show());
-        shown.tries(() -> { var v = locked_.streamImageInput(new ObjRef(30L, 31)); return Shown.bytes(v); }, e -> ((CosError) e).show());
-        shown.tries(() -> { var v = locked_.streamRaw(new ObjRef(33L, 34)); return Shown.bytes(v); }, e -> ((CosError) e).show());
-        shown.tries(() -> { var v = locked_.streamRawEncrypted(new ObjRef(36L, 37)); return Shown.bytes(v); }, e -> ((CosError) e).show());
+        shown.tries(() -> { var v = locked_.rollBack(26L); return Shown.object(19); }, e -> ((RevisionError) e).show());
+        shown.tries(() -> { var v = locked_.streamDecoded(new ObjRef(28L, 29)); return Shown.bytes(v); }, e -> ((CosError) e).show());
+        shown.tries(() -> { var v = locked_.streamImageInput(new ObjRef(31L, 32)); return Shown.bytes(v); }, e -> ((CosError) e).show());
+        shown.tries(() -> { var v = locked_.streamRaw(new ObjRef(34L, 35)); return Shown.bytes(v); }, e -> ((CosError) e).show());
+        shown.tries(() -> { var v = locked_.streamRawEncrypted(new ObjRef(37L, 38)); return Shown.bytes(v); }, e -> ((CosError) e).show());
         shown.line(locked_.trailer().show());
         shown.line(Shown.list(locked_.warnings(), v0 -> v0.show()));
         locked_.xref();
@@ -839,6 +845,8 @@ final class Projected {
         PageBuilder page_ = Shown.givenBegin(builder_, 200.0, 300.0);
         shown.line(Shown.bool(page_.setMediaBox(0.0, 0.0, 210.0, 310.0)));
         shown.line(Shown.bool(page_.setRotation(90L)));
+        shown.line(Shown.bool(page_.setUserUnit(2.0)));
+        shown.line(Shown.bool(page_.setUserUnit(1.0)));
         page_.setTrimBox(5.0, 5.0, 190.0, 290.0);
         PdfPath path_ = PdfPath.new_().moveTo(java.util.List.of(10.0, 10.0)).lineTo(java.util.List.of(90.0, 10.0)).curveTo(java.util.List.of(90.0, 50.0), java.util.List.of(50.0, 90.0), java.util.List.of(10.0, 90.0)).closeValue();
         shown.line(Shown.bool(path_.isEmpty()));
@@ -1013,6 +1021,7 @@ final class Projected {
         Document small_ = doc_.withCacheLimits(CacheLimits.new_(1000L));
         shown.line(Shown.option(small_.cacheLimits(), v0 -> v0.show()));
         shown.line(Shown.real(RenderOptions.atDpi(144.0).scale()));
+        shown.line(Shown.option(page_.render(RenderOptions.defaults().withScale(0.25).withHairlines(Hairlines.new_(0.5))).toPng(), v0 -> Shown.bytes(v0)));
         Spots spots_ = Spots.new_(2L);
         shown.line(Shown.unsigned(spots_.count()));
         shown.fails(() -> Spots.new_(1000L), e -> ((TooManySpots) e).show());
@@ -3421,6 +3430,9 @@ final class Projected {
         shown.line(Shown.list(mail_.pages(), v0 -> Shown.object(34)));
         shown.line(Shown.option(mail_.archive(), v0 -> Shown.object(337)));
         shown.fails(() -> Document.openMail(new byte[] {110, 111, 32, 109, 97, 105, 108}, OpenOptions.defaults()), e -> ((OpenError) e).show());
+        Typography typography_ = Typography.defaults().withLineBreaking(LineBreaking.OPTIMAL);
+        shown.line(Shown.option(Document.openText(new byte[] {87, 111, 114, 100, 115, 32, 101, 110, 111, 117, 103, 104, 32, 102, 111, 114, 32, 109, 111, 114, 101, 32, 116, 104, 97, 110, 32, 111, 110, 101, 32, 108, 105, 110, 101, 32, 111, 102, 32, 97, 32, 110, 97, 114, 114, 111, 119, 32, 112, 97, 103, 101, 44, 32, 119, 104, 105, 99, 104, 32, 97, 114, 101, 32, 98, 114, 111, 107, 101, 110, 32, 116, 111, 103, 101, 116, 104, 101, 114, 46}, OpenOptions.atPage(260.0, 200.0).withTypography(typography_)).page(0L).render(RenderOptions.defaults().withScale(0.5)).toPng(), v0 -> Shown.bytes(v0)));
+        shown.line(PageBox.new_(260.0, 200.0).withTypography(typography_).show());
         laid_.report();
         shown.line(Shown.object(889));
         shown.line(report_.cost().show());
@@ -3428,9 +3440,9 @@ final class Projected {
         shown.line(Shown.real(report_.margin()));
         shown.line(Shown.option(tree_.body(), v0 -> Shown.object(888)));
         shown.line(Shown.option(tree_.root(), v0 -> Shown.object(888)));
-        for (OpenOptions one_ : java.util.List.of(new OpenOptions(new Tuple2<>(1.75, 2.75), 3.75, null, false, new CacheLimits(9L), null, "t12\u00e9", true, java.util.List.of(cards_, cards_), null), new OpenOptions(new Tuple2<>(18.75, 19.75), 20.75, null, true, null, null, null, true, java.util.List.of(cards_, cards_), null))) {
+        for (OpenOptions one_ : java.util.List.of(new OpenOptions(new Tuple2<>(1.75, 2.75), 3.75, null, false, new CacheLimits(9L), null, "t12\u00e9", true, java.util.List.of(cards_, cards_), null, new Typography(LineBreaking.GREEDY, false)), new OpenOptions(new Tuple2<>(21.75, 22.75), 23.75, null, false, null, null, null, false, java.util.List.of(cards_, cards_), null, new Typography(LineBreaking.OPTIMAL, true)))) {
             shown.line(one_.show());
-            shown.line(one_.withCacheLimits(new CacheLimits(33L)).show());
+            shown.line(one_.withCacheLimits(new CacheLimits(39L)).show());
         }
         for (DataUrls one_ : java.util.List.of(new DataUrls(files_), new DataUrls(files_))) {
             shown.line(one_.show());
@@ -3661,6 +3673,7 @@ final class Projected {
         byte[] bytes_ = new byte[] {37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 47, 80, 97, 103, 101, 115, 32, 50, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 50, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 115, 47, 75, 105, 100, 115, 91, 51, 32, 48, 32, 82, 93, 47, 67, 111, 117, 110, 116, 32, 49, 47, 77, 101, 100, 105, 97, 66, 111, 120, 91, 48, 32, 48, 32, 50, 48, 48, 32, 49, 48, 48, 93, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 51, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 47, 80, 97, 114, 101, 110, 116, 32, 50, 32, 48, 32, 82, 47, 67, 111, 110, 116, 101, 110, 116, 115, 32, 52, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 52, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 76, 101, 110, 103, 116, 104, 32, 55, 62, 62, 10, 115, 116, 114, 101, 97, 109, 10, 115, 101, 99, 114, 101, 116, 33, 10, 101, 110, 100, 115, 116, 114, 101, 97, 109, 32, 101, 110, 100, 111, 98, 106, 10, 53, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 105, 116, 108, 101, 40, 108, 111, 99, 107, 101, 100, 41, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 54, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 70, 105, 108, 116, 101, 114, 47, 86, 101, 110, 100, 111, 114, 46, 83, 101, 99, 117, 114, 101, 47, 86, 32, 52, 47, 75, 101, 121, 78, 117, 109, 98, 101, 114, 32, 49, 55, 47, 78, 97, 109, 101, 115, 91, 40, 97, 41, 47, 66, 32, 116, 114, 117, 101, 32, 110, 117, 108, 108, 32, 49, 46, 53, 93, 47, 79, 102, 60, 60, 47, 67, 32, 53, 32, 48, 32, 82, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 116, 114, 97, 105, 108, 101, 114, 32, 60, 60, 47, 82, 111, 111, 116, 32, 49, 32, 48, 32, 82, 47, 73, 110, 102, 111, 32, 53, 32, 48, 32, 82, 47, 69, 110, 99, 114, 121, 112, 116, 32, 54, 32, 48, 32, 82, 47, 73, 68, 91, 40, 97, 41, 40, 98, 41, 93, 47, 83, 105, 122, 101, 32, 55, 62, 62, 10};
         Document locked_ = Shown.givenOpen(bytes_);
         shown.line(Shown.option(locked_.encryption(), v0 -> v0.show()));
+        shown.line(Shown.option(locked_.sharedCos().unlockWith(SecurityHandler.of((p0) -> { shown.line(p0.show()); return new Unlocked.No(); }, (p0, p1) -> { shown.line(p0.show()); shown.line(Shown.bytes(p1)); return null; })), v0 -> Shown.arm(6, v0)));
         shown.fails(() -> locked_.readable(), e -> Shown.arm(20, ((DocumentError) e)));
         SecurityHandler each_ = SecurityHandler.of((p0) -> { shown.line(p0.show()); return new Unlocked.PerObject(true); }, (p0, p1) -> { shown.line(p0.show()); shown.line(Shown.bytes(p1)); return new byte[] {49, 32, 48, 32, 48, 32, 114, 103, 32, 48, 32, 48, 32, 53, 48, 32, 53, 48, 32, 114, 101, 32, 102}; });
         Document opened_ = Document.openWith(bytes_, OpenOptions.defaults().withSecurityHandler(each_));
@@ -3742,6 +3755,10 @@ final class Projected {
         shown.line(Shown.option(later_.importPages(Shown.givenOpen(Shown.file("testdata/simple-text.pdf")).sharedCos(), java.util.List.of(0L), 0L), v0 -> Shown.list(v0, v1 -> v1.show())));
         later_.shiftPageLabels(0L, 2L);
         shown.line("none");
+        Editor printed_ = Shown.givenEdit(Shown.givenOpen(Shown.file("testdata/simple-text.pdf")));
+        PrintMarks own_ = PrintMarks.new_(heads_.tokens().withPages(new PageSet(1L, null, Parity.ALL)).withStart(1L)).withColorBars(true).withInformation(new MarkInformation("{page} of {pages}", style_));
+        shown.line(own_.add(printed_).show());
+        shown.line(Shown.list(PrintMarksModule.remove(printed_, new PageSet(1L, null, Parity.ALL)), v0 -> Shown.signed(v0)));
         Builder builder_ = Shown.givenBuild();
         shown.line(Shown.bool(square_.addTo(builder_, new byte[] {68, 114, 97, 119, 105, 110, 103})));
         for (PageSet one_ : java.util.List.of(new PageSet(1L, 3L, Parity.ALL), new PageSet(5L, null, Parity.ODD))) {
@@ -4686,6 +4703,7 @@ final class Projected {
         for (SignatureWarning one_ : java.util.List.of(new SignatureWarning.ValueNotADictionary(), new SignatureWarning.ContentsMissing(), new SignatureWarning.ContentsNotHexadecimal(), new SignatureWarning.ContentsOddDigitCount(), new SignatureWarning.ContentsGapExcludesDelimiters(), new SignatureWarning.SubFilterUnknown("t1\u00e9"), new SignatureWarning.SubFilterMissing())) {
             shown.line(one_.show());
         }
+        shown.line(Shown.unsigned(VerdictModule.MAX_SIGNATURE_WORK_MULTIPLE));
     }
 
     private static void outputsScript(Shown shown) {
@@ -4764,7 +4782,7 @@ final class Projected {
         shown.line(Shown.bool(list_.isEmpty()));
         shown.line(Shown.bool(list_.isRetained()));
         shown.line(Shown.signed(list_.pageIndex()));
-        list_.renderProgressively(new RenderOptions(1.75, 2.75, new PixelFormat.GrayA8(), null, false, true, false, true, ArtworkRendering.ALWAYS, null, false, true, null, null, null, true, 18, 19, HardEdge.CENTRE, null, null, 23, false, Hinting.FONT, false, true, false, null, new LayerOptions(null, java.util.List.of(), null, new LayerUser(null, null, null)), new Parallelism.Threads(39L), null, new Cull(false, true, false, true, false), new Black(false, true), false, true, null, true));
+        list_.renderProgressively(new RenderOptions(1.75, 2.75, new PixelFormat.GrayA8(), null, false, true, false, true, ArtworkRendering.ALWAYS, null, false, true, null, null, null, true, 18, 19, HardEdge.CENTRE, null, null, 23, false, Hinting.FONT, false, true, false, null, new LayerOptions(null, java.util.List.of(), null, new LayerUser(null, null, null)), new Parallelism.Threads(39L), null, new Cull(false, true, false, true, false), new Black(false, true), false, true, null, true, null));
         shown.line(Shown.object(1297));
         for (PathItem one_ : java.util.List.of(new PathItem(ItemKind.FILL, java.util.List.of(new PathSegment.MoveTo(3.75, 4.75), new PathSegment.LineTo(6.75, 7.75)), true, new Paint(new byte[] {12, 0, -1}, java.util.List.of(14, 15, 16), null, ColorFamily.GRAY, null, null, 20.75), new Paint(new byte[] {24, 0, -1}, java.util.List.of(26, 27, 28), null, ColorFamily.GRAY, null, null, 32.75), new LineState(35.75, LineCap.BUTT, LineJoin.MITER, 38.75, java.util.List.of(40.75, 41.75), 42.75), java.util.List.of(44.75, 45.75, 46.75, 47.75, 48.75, 49.75), TinkerPdf.BlendMode.NORMAL, false, 54L, java.util.List.of(56L, 57L), java.util.List.of(59L, 60L), true, new Tuple4<>(63.75, 64.75, 65.75, 66.75), new Tuple4<>(69.75, 70.75, 71.75, 72.75)), new PathItem(ItemKind.STROKE, java.util.List.of(new PathSegment.LineTo(76.75, 77.75), new PathSegment.CurveTo(79.75, 80.75, 81.75, 82.75, 83.75, 84.75)), false, null, null, null, java.util.List.of(90.75, 91.75, 92.75, 93.75, 94.75, 95.75), TinkerPdf.BlendMode.MULTIPLY, false, null, java.util.List.of(101L, 102L), java.util.List.of(104L, 105L), false, null, null))) {
             shown.line(one_.show());

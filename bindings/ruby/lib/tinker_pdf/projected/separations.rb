@@ -42,7 +42,7 @@ module TinkerPdf
   # How `Page::separations` draws a page's
   # plates.
   #
-  # render:: The render, as `crate::Page::render` takes it: the region, the scale, the antialiasing, the levels and the thinnest line, the transparency, the cancel token, what is drawn, the optional-content states and the counting. Its `format`, `allow_cmyk`, `premultiplied` and `forced_colours` say how light comes back and are not read, since plates are tints; the page is drawn on the caller's thread whatever its `parallelism` asks.
+  # render:: The render, as `crate::Page::render` takes it: the region, the scale, the antialiasing, the levels, the thinnest line and the hairlines of a print render, the transparency, the cancel token, what is drawn, the optional-content states and the counting. Its `format`, `allow_cmyk`, `premultiplied` and `forced_colours` say how light comes back and are not read, since plates are tints; the page is drawn on the caller's thread whatever its `parallelism` asks.
   # plates:: What each colorant's plate does, by name — a process colorant (`Cyan`, `Magenta`, `Yellow`, `Black`) or a spot of the page's inventory — a name's first entry deciding. A colorant it does not name is `PlateUse::Spot`, and a name the page has no colorant of is passed over.
   SeparationOptions = Values.struct(175, 'SeparationOptions', render: '#172;', plates: '[(y#166;)')
 

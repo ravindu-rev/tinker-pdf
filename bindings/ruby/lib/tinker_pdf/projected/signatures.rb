@@ -20,6 +20,7 @@ module TinkerPdf
     extern 'int tpdf_trust_anchors_is_empty(void *trust_anchors, int *out)'
     extern 'int tpdf_trust_anchors_len(void *trust_anchors, uint64_t *out)'
     extern 'int tpdf_verdict_is_trusted(void *verdict, int *out)'
+    extern 'uint64_t tpdf_verdict_max_signature_work_multiple(void)'
   end
 
   # How a signature dictionary was reached, which is part of what it means.
@@ -67,6 +68,7 @@ module TinkerPdf
   # Broken:: A link's signature did not verify, which means the path is not a path.
   # NoAnchors:: No anchors were supplied, so no path was attempted. Distinct from `Incomplete`: the caller declined to say what it trusts.
   # NoSignerCertificate:: The signer's certificate was not found, so there was nothing to start from.
+  # NotChecked:: The path was not walked, or not to its end, and why.
   ChainValue = Values.arms(
     1215, 'ChainValue',
     AnchoredTo: [0, { anchor: 't', links: 'z' }],
@@ -74,14 +76,15 @@ module TinkerPdf
     Incomplete: [2, { missing_issuer: 't' }],
     Broken: [3, { at: 't' }],
     NoAnchors: [4, {}],
-    NoSignerCertificate: [5, {}]
+    NoSignerCertificate: [5, {}],
+    NotChecked: [6, { value: '#1327;' }]
   )
 
   # How an object differs between the signed bytes and the whole file.
   #
   # ADDED:: The object did not exist when the signature was made.
   # ALTERED:: It existed and a later revision wrote it again.
-  # REMOVED:: It existed and a later revision freed it.
+  # REMOVED:: It existed and a later revision freed it, or wrote null in its place.
   Change = Values.constants(
     ADDED: 0,
     ALTERED: 1,
@@ -197,8 +200,8 @@ module TinkerPdf
 
   # Everything later revisions did to a signed document.
   #
-  # certification:: The certification in force, when this signature certifies the document.
-  # field_lock:: The fields this signature locks, when it locks any.
+  # certification:: The certification in force, when this signature certifies the document: the one it was made with, whatever a later revision has its dictionary say.
+  # field_lock:: The fields this signature locks, when it locks any, by what it was made with too.
   # changes:: Every object a revision after the signed bytes wrote, freed or added.
   Modifications = Values.struct(1264, 'Modifications', certification: '?#1214;', field_lock: '?#1233;', changes: '[#1263;')
 
@@ -220,7 +223,7 @@ module TinkerPdf
   # location:: `/Location`.
   # name:: `/Name`, the signer's own claim about who they are.
   # contact:: `/ContactInfo`.
-  # certification:: `/Reference` with `/TransformMethod /DocMDP` (12.8.2.2): this signature certifies the document and says what later revisions may change.
+  # certification:: `/Reference` with `/TransformMethod /DocMDP` (12.8.2.2): this signature certifies the document and says what later revisions may change. One that states no `/P`, or no parameters at all, is of Table 254's default, `Certification::FormFillAndSigning`.
   # field_lock:: `/Reference` with `/TransformMethod /FieldMDP` (12.8.2.4): the form fields this signature locks against later change.
   # warnings:: What was read leniently, or not at all.
   SignatureValue = Values.struct(1308, 'SignatureValue', anchor: '#1207;', field: '?t', field_ref: '?#31;', value_ref: '?#31;', filter: '?t', sub_filter: '?#1316;', sub_filter_name: '?t', spans: '[(u64u64)', coverage: '#1221;', contents: 'y', contents_at: '?(u64u64)', signed_at: '?#11;', reason: '?t', location: '?t', name: '?t', contact: '?t', certification: '?#1214;', field_lock: '?#1233;', warnings: '[#1310;')
@@ -309,7 +312,7 @@ module TinkerPdf
   #
   # FormField:: A form field, named as 12.7.3.2 qualifies it. Filling one is what certification level 2 exists to permit.
   # SignatureValue:: A signature dictionary — the object a later signing operation adds.
-  # Annotation:: An annotation (12.5), which level 3 permits and level 2 does not.
+  # Annotation:: An annotation (12.5) or what it is drawn as (12.5.5), which level 3 permits and level 2 does not.
   # FormPlumbing:: The interactive form dictionary, or a page's `/Annots` list: the objects a permitted fill or signing operation *necessarily* rewrites. Grouped together because they are permitted for the same reason and neither carries content of its own.
   # Page:: A page dictionary or its content.
   # Catalog:: The document catalog.
@@ -337,6 +340,7 @@ module TinkerPdf
   # NoSignedAttributes:: There are no signed attributes, so there is no `messageDigest` to compare: the signature is over the content's digest directly (RFC 5652 §5.4), and questions 2 and 3 are one question.
   # ContentNotEncapsulated:: The signature is `adbe.pkcs7.sha1` (12.8.3.3.1), whose `SignedData` must encapsulate the SHA-1 digest of the covered bytes — and this one is detached, so there is no document digest in it to compare.
   # NoMessageDigest:: The signer has signed attributes and no `messageDigest` among them, which RFC 5652 §5.3 requires wherever there are any. The signature is over the attributes, and the attributes name no content, so nothing the signature covers binds the document — or, for a timestamp token, its `TSTInfo`. The signature over the attributes may well verify; that proves the key signed *them*, and nothing else.
+  # TooMuchToVerify:: The document's signatures take more to verify than is done for a file of its length, all of them together (`MAX_SIGNATURE_WORK_MULTIPLE`), and there was nothing left for this.
   Unchecked = Values.arms(
     1327, 'Unchecked',
     NoCms: [0, {}],
@@ -348,7 +352,8 @@ module TinkerPdf
     MalformedSignatureValue: [6, { value: 't' }],
     NoSignedAttributes: [7, {}],
     ContentNotEncapsulated: [8, {}],
-    NoMessageDigest: [9, {}]
+    NoMessageDigest: [9, {}],
+    TooMuchToVerify: [10, {}]
   )
 
   # Everything the four questions came back with.
@@ -508,6 +513,12 @@ module TinkerPdf
         call.answer('z') { |out| Native.tpdf_trust_anchors_len(call.lend(self, 1326, 'trust_anchors'), out) }
       end
     end
+  end
+
+  module VerdictModule
+    # The most that is digested and verified for the signatures of a document, all of them
+    # together, in bytes for each byte of its file.
+    MAX_SIGNATURE_WORK_MULTIPLE = Native.tpdf_verdict_max_signature_work_multiple
   end
 
   class VerdictValue

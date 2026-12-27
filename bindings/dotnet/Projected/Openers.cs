@@ -557,7 +557,8 @@ public sealed partial class LaidHtml : IDisposable
 /// <param name="RefuseRepair">Whether a PDF is refused where anything in it would have to be repaired to be read (<c>OpenError::NeedsRepair</c>). Off by default: a damaged file opens wherever anything can be recovered.</param>
 /// <param name="Handlers">The host's own makers of documents, asked in this order for a file that nothing here opens (<c>DocumentHandler</c>): a format the engine does not read, or a container it knows and refuses. The first that makes a document of it has made this one, and <c>Document::handled_by</c> says which it was.</param>
 /// <param name="SecurityHandler">What opens a PDF whose <c>/Filter</c> names a security handler this engine does not have: the host's own (<c>SecurityHandler</c>).</param>
-public sealed partial record OpenOptions((double, double) Page, double FontSize, FontProvider? Fonts, bool MetricMatching, CacheLimits? CacheLimits, ResourceProvider? Resources, string? Address, bool RefuseRepair, IReadOnlyList<DocumentHandler> Handlers, SecurityHandler? SecurityHandler) : IValue
+/// <param name="Typography">How finely the text of a reflowable document is set (<c>Typography</c>). A page of a book that states its own layout, a pre-paginated one, is as its publisher set it.</param>
+public sealed partial record OpenOptions((double, double) Page, double FontSize, FontProvider? Fonts, bool MetricMatching, CacheLimits? CacheLimits, ResourceProvider? Resources, string? Address, bool RefuseRepair, IReadOnlyList<DocumentHandler> Handlers, SecurityHandler? SecurityHandler, Typography Typography) : IValue
 {
     /// <summary>The facade's default, to set the fields of.</summary>
     public static OpenOptions Default
@@ -659,13 +660,25 @@ public sealed partial record OpenOptions((double, double) Page, double FontSize,
         Native.Check(Native.tpdf_open_options_with_security_handler(call.Value(w => Codec.Write(w, this)), call.Lend(handler.Handle), out var answer));
         return Crossing.Take(answer, Codec.ReadOpenOptions);
     }
+
+    /// <summary>
+    /// The same options with the text of a reflowable document set so finely
+    /// (<c>OpenOptions::typography</c>).
+    /// </summary>
+    public OpenOptions WithTypography(Typography typography)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_open_options_with_typography(call.Value(w => Codec.Write(w, this)), call.Value(w => Codec.Write(w, typography)), out var answer));
+        return Crossing.Take(answer, Codec.ReadOpenOptions);
+    }
 }
 
 /// <summary>The page a document made by <c>FromHtml::from_html</c> is laid into.</summary>
 /// <param name="Size">The page's width and height, in points.</param>
 /// <param name="Margin">The margin between the page's edge and the content area, in points.</param>
 /// <param name="FontSize">The size <c>1rem</c> and an unstyled paragraph resolve to, in points.</param>
-public sealed partial record PageBox((double, double) Size, double Margin, double FontSize) : IValue
+/// <param name="Typography">How finely the text on it is set.</param>
+public sealed partial record PageBox((double, double) Size, double Margin, double FontSize, Typography Typography) : IValue
 {
     /// <summary>The facade's default, to set the fields of.</summary>
     public static PageBox Default
@@ -703,6 +716,14 @@ public sealed partial record PageBox((double, double) Size, double Margin, doubl
     {
         using var call = new Crossing();
         Native.Check(Native.tpdf_page_box_with_margin(call.Value(w => Codec.Write(w, this)), margin, out var answer));
+        return Crossing.Take(answer, Codec.ReadPageBox);
+    }
+
+    /// <summary>The same page with its text set so finely (<c>PageBox::typography</c>).</summary>
+    public PageBox WithTypography(Typography typography)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_page_box_with_typography(call.Value(w => Codec.Write(w, this)), call.Value(w => Codec.Write(w, typography)), out var answer));
         return Crossing.Take(answer, Codec.ReadPageBox);
     }
 }
@@ -2291,6 +2312,36 @@ public abstract partial record OfdWarning : IValue
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
+/// <summary>How a paragraph is broken into lines.</summary>
+public enum LineBreaking
+{
+    /// <summary>Line by line, each with as much as it has room for.</summary>
+    Greedy = 0,
+    /// <summary>
+    /// All of its lines at once, so that they are as evenly filled as they can be: the least
+    /// total demerits of all the ways to break it (<c>docs/design/epub-layout.md</c>).
+    /// </summary>
+    Optimal = 1,
+}
+
+/// <summary>How finely text is set, for a document whose pages its own file does not have.</summary>
+/// <param name="LineBreaking">How a paragraph is broken into lines: each with as much as it has room for, the default, or all of them together.</param>
+/// <param name="OpticalMargins">Whether the marks at the two ends of a line, a full stop or a quotation mark or a hyphen, and letters whose sides are hollow are a little past the edges of the column, which looks straighter for it. Off by default. None of them is over anything that is beside the column, nor past the edge of the page.</param>
+public sealed partial record Typography(LineBreaking LineBreaking, bool OpticalMargins) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static Typography Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_typography_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadTypography);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
 public sealed partial class Document
 {
     /// <summary>
@@ -2654,11 +2705,11 @@ internal static partial class Codec
     internal static void Write(BlockWriter w, HtmlReport v) => w.Object(v.Handle, Native.tpdf_html_report_value);
 
     internal static OpenOptions ReadOpenOptions(BlockReader r)
-        => r.Done(r.Record(899) - 10, new OpenOptions(r.Parts(2, r => (r.Real(), r.Real())), r.Real(), r.Option(Codec.ReadFontProvider), r.Bool(), r.Option(Codec.ReadCacheLimits), r.Option(Codec.ReadResourceProvider), r.Option(r => r.Text()), r.Bool(), r.List(Codec.ReadDocumentHandler), r.Option(Codec.ReadSecurityHandler)));
+        => r.Done(r.Record(899) - 11, new OpenOptions(r.Parts(2, r => (r.Real(), r.Real())), r.Real(), r.Option(Codec.ReadFontProvider), r.Bool(), r.Option(Codec.ReadCacheLimits), r.Option(Codec.ReadResourceProvider), r.Option(r => r.Text()), r.Bool(), r.List(Codec.ReadDocumentHandler), r.Option(Codec.ReadSecurityHandler), Codec.ReadTypography(r)));
 
     internal static void Write(BlockWriter w, OpenOptions v)
     {
-        w.Record(899, 0, 10);
+        w.Record(899, 0, 11);
         w.Parts(2); w.Real(v.Page.Item1); w.Real(v.Page.Item2);
         w.Real(v.FontSize);
         w.Option(v.Fonts, Codec.Write);
@@ -2669,17 +2720,19 @@ internal static partial class Codec
         w.Bool(v.RefuseRepair);
         w.List(v.Handlers, Codec.Write);
         w.Option(v.SecurityHandler, Codec.Write);
+        Codec.Write(w, v.Typography);
     }
 
     internal static PageBox ReadPageBox(BlockReader r)
-        => r.Done(r.Record(900) - 3, new PageBox(r.Parts(2, r => (r.Real(), r.Real())), r.Real(), r.Real()));
+        => r.Done(r.Record(900) - 4, new PageBox(r.Parts(2, r => (r.Real(), r.Real())), r.Real(), r.Real(), Codec.ReadTypography(r)));
 
     internal static void Write(BlockWriter w, PageBox v)
     {
-        w.Record(900, 0, 3);
+        w.Record(900, 0, 4);
         w.Parts(2); w.Real(v.Size.Item1); w.Real(v.Size.Item2);
         w.Real(v.Margin);
         w.Real(v.FontSize);
+        Codec.Write(w, v.Typography);
     }
 
     internal static PlacedElement ReadPlacedElement(BlockReader r)
@@ -3416,6 +3469,16 @@ internal static partial class Codec
                 break;
         }
     }
+
+    internal static Typography ReadTypography(BlockReader r)
+        => r.Done(r.Record(1434) - 2, new Typography((LineBreaking)r.Arm(1433), r.Bool()));
+
+    internal static void Write(BlockWriter w, Typography v)
+    {
+        w.Record(1434, 0, 2);
+        w.Arm(1433, (int)v.LineBreaking);
+        w.Bool(v.OpticalMargins);
+    }
 }
 
 internal static partial class Native
@@ -3527,6 +3590,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_ofd_template_use_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_typography_default(out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_document_gzip_layers(IntPtr document, out ulong @out);
@@ -3718,6 +3784,9 @@ internal static partial class Native
     internal static extern int tpdf_open_options_with_security_handler(IntPtr openOptions, IntPtr handler, out IntPtr @out);
 
     [DllImport(Library)]
+    internal static extern int tpdf_open_options_with_typography(IntPtr openOptions, IntPtr typography, out IntPtr @out);
+
+    [DllImport(Library)]
     internal static extern int tpdf_page_box_new(double width, double height, out IntPtr @out);
 
     [DllImport(Library)]
@@ -3725,6 +3794,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_page_box_with_margin(IntPtr pageBox, double margin, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_page_box_with_typography(IntPtr pageBox, IntPtr typography, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_fb2_to_xhtml(byte[]? bytes, nuint bytesLen, out IntPtr @out, out nuint outLen);

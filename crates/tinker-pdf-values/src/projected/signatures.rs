@@ -97,6 +97,7 @@ impl Take for tinker_pdf::Chain {
             tinker_pdf::Chain::Broken { at: a0 } => (3, vec![Take::take(a0, cx)]),
             tinker_pdf::Chain::NoAnchors => (4, vec![]),
             tinker_pdf::Chain::NoSignerCertificate => (5, vec![]),
+            tinker_pdf::Chain::NotChecked(a0) => (6, vec![Take::take(a0, cx)]),
         };
         Node::Record {
             of: 1215,
@@ -142,6 +143,10 @@ impl<'a> Make<'a> for tinker_pdf::Chain {
             5 => {
                 over(fields, 0)?;
                 tinker_pdf::Chain::NoSignerCertificate
+            }
+            6 => {
+                over(fields, 1)?;
+                tinker_pdf::Chain::NotChecked(field(fields, 0, "value", cx, None)?)
             }
             other => return Err(no_arm(other, "a Chain")),
         })
@@ -838,6 +843,7 @@ impl Take for tinker_pdf::Unchecked {
             tinker_pdf::Unchecked::NoSignedAttributes => (7, vec![]),
             tinker_pdf::Unchecked::ContentNotEncapsulated => (8, vec![]),
             tinker_pdf::Unchecked::NoMessageDigest => (9, vec![]),
+            tinker_pdf::Unchecked::TooMuchToVerify => (10, vec![]),
         };
         Node::Record {
             of: 1327,
@@ -890,6 +896,10 @@ impl<'a> Make<'a> for tinker_pdf::Unchecked {
             9 => {
                 over(fields, 0)?;
                 tinker_pdf::Unchecked::NoMessageDigest
+            }
+            10 => {
+                over(fields, 0)?;
+                tinker_pdf::Unchecked::TooMuchToVerify
             }
             other => return Err(no_arm(other, "a Unchecked")),
         })

@@ -336,6 +336,33 @@ pub unsafe extern "C" fn tpdf_page_builder_set_trim_box(
     })
 }
 
+/// `PageBuilder::set_user_unit`.
+///
+/// Has a unit of the page's own space be `points` seventy-seconds of an inch
+/// (`/UserUnit`, 14.11.2 and Table 30), in place of one. The page's boxes and
+/// all that is drawn on it are in those units, whichever of them were stated
+/// before this: it is how a page is larger than the 14 400 units a side that
+/// Annex C.2 has as the most.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_page_builder_set_user_unit(
+    page_builder: *mut TpdfPageBuilder,
+    points: f64,
+    out: *mut c_int,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let page_builder = crossing::changed(page_builder, "page_builder")?;
+        let points = Node::Real(points);
+        let points: f64 = crossing::made(&points, "points", cx)?;
+        *out = crossing::plain(tinker_pdf::PageBuilder::set_user_unit(page_builder, points));
+        Ok(())
+    })
+}
+
 /// `Path::arc`.
 ///
 /// Part of an ellipse, from the angle `start` round by `sweep` degrees,

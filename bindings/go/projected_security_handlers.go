@@ -647,6 +647,24 @@ func readEncryptionEntryValue(r *blockReader) EncryptionEntryValue {
 	panic(r.unknown("EncryptionEntryValue", arm))
 }
 
+// UnlockWith: Asks the host's `handler` for what this document is encrypted by, where
+// `/Filter` names no handler of the engine's own, and installs what it
+// answers: `None` where it is not asked and where it has nothing for it.
+func (v *CosDocument) UnlockWith(handler *SecurityHandler) (answer *AuthLevel, err error) {
+	defer runtime.KeepAlive(v)
+	defer runtime.KeepAlive(handler)
+	var has C.int
+	var out C.int
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_cos_document_unlock_with(v.lent(), handler.lent(), &has, &out) }); err != nil {
+		return
+	}
+	if has != 0 {
+		one := AuthLevel(out)
+		answer = &one
+	}
+	return
+}
+
 // EncryptedPayload: The encrypted document this one is a wrapper of (`wrapper`), or `None`
 // where it carries none: an attached file whose file specification says that
 // it is an encrypted payload, the one the document's collection opens first

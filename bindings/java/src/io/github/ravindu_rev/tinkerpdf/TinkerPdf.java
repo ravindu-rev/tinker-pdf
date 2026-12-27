@@ -1249,6 +1249,22 @@ public final class TinkerPdf {
         WRAP_ERROR_FILE,
         /** <code>wrapper::WrapError::Portfolio</code>: The document's collection could not be written. */
         WRAP_ERROR_PORTFOLIO,
+        /** <code>HandlerFault::KeyLength</code>: The key is of a length that its cipher does not take. */
+        HANDLER_FAULT_KEY_LENGTH,
+        /** <code>HandlerFault::PrivateCipher</code>: The cipher is <code>EncryptionCipher::Private</code>, which is no cipher a key can be given for: the host has it, and decrypts by <code>Unlocked::PerObject</code>. */
+        HANDLER_FAULT_PRIVATE_CIPHER,
+        /** <code>print_marks::PrintMarksError::Setting</code>: A setting, which this names, is no number a mark can be drawn by. */
+        PRINT_MARKS_ERROR_SETTING,
+        /** <code>print_marks::PrintMarksError::Token</code>: A token in the information stands for nothing. */
+        PRINT_MARKS_ERROR_TOKEN,
+        /** <code>print_marks::PrintMarksError::Style</code>: The size of the information's style or its leading is none text can be set with, or a document cannot embed one of its fonts. */
+        PRINT_MARKS_ERROR_STYLE,
+        /** <code>print_marks::PrintMarksError::Refused</code>: The document claims to be PDF/A, and a mark is not allowed in one: colour bars where nothing says what its inks look like. */
+        PRINT_MARKS_ERROR_REFUSED,
+        /** <code>print_marks::PrintMarksError::Unreadable</code>: The document as the editor has it could not be read. */
+        PRINT_MARKS_ERROR_UNREADABLE,
+        /** <code>print_marks::PrintMarksError::Page</code>: A page could not be changed. */
+        PRINT_MARKS_ERROR_PAGE,
         // </projected statuses>
     }
 
@@ -1271,7 +1287,9 @@ public final class TinkerPdf {
     public enum SignatureCheck { VERIFIED, FAILED, NOT_CHECKED }
 
     /** {@code TpdfChain}. */
-    public enum Chain { ANCHORED_TO, SELF_SIGNED, INCOMPLETE, BROKEN, NO_ANCHORS, NO_SIGNER_CERTIFICATE }
+    public enum Chain {
+        ANCHORED_TO, SELF_SIGNED, INCOMPLETE, BROKEN, NO_ANCHORS, NO_SIGNER_CERTIFICATE, NOT_CHECKED
+    }
 
     /** {@code TpdfWeakness}. */
     public enum Weakness {

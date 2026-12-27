@@ -1118,6 +1118,20 @@ func (v *PageBuilder) SetTrimBox(x0 float64, y0 float64, x1 float64, y1 float64)
 	})
 }
 
+// SetUserUnit: Has a unit of the page's own space be `points` seventy-seconds of an inch
+// (`/UserUnit`, 14.11.2 and Table 30), in place of one. The page's boxes and
+// all that is drawn on it are in those units, whichever of them were stated
+// before this: it is how a page is larger than the 14 400 units a side that
+// Annex C.2 has as the most.
+func (v *PageBuilder) SetUserUnit(points float64) (answer bool, err error) {
+	defer runtime.KeepAlive(v)
+	var out C.int
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_page_builder_set_user_unit(v.lent(), C.double(points), &out) }); err != nil {
+		return
+	}
+	return out != 0, nil
+}
+
 // Arc: Part of an ellipse, from the angle `start` round by `sweep` degrees,
 // clockwise where that is negative, and at most once round.
 func (v *PdfPath) Arc(center []float64, radii []float64, start float64, sweep float64) (answer *PdfPath, err error) {

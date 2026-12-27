@@ -149,6 +149,12 @@ public enum MarkupDefect
     /// not.
     /// </summary>
     TooDeep = 5,
+    /// <summary>
+    /// Nothing is drawn of an <c>epub:switch</c>: this build draws the vocabulary of
+    /// none of its cases, and it has no <c>epub:default</c>, which every one is to
+    /// have (EPUB Content Documents 3.0.1, 2.1.3.3.2.3).
+    /// </summary>
+    SwitchWithoutDefault = 6,
 }
 
 /// <summary>One element of a content document.</summary>

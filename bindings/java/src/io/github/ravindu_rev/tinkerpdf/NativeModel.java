@@ -39,6 +39,9 @@ final class NativeModel {
     static final Native.Function tpdf_cos_document_authenticate =
             Native.lazy("tpdf_cos_document_authenticate", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_cos_document_authenticate_with_file_key =
+            Native.lazy("tpdf_cos_document_authenticate_with_file_key", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.LONG, Native.ADDRESS);
+
     static final Native.Function tpdf_cos_document_bytes =
             Native.lazy("tpdf_cos_document_bytes", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
@@ -50,6 +53,9 @@ final class NativeModel {
 
     static final Native.Function tpdf_cos_document_encrypt_params =
             Native.lazy("tpdf_cos_document_encrypt_params", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_cos_document_encryption =
+            Native.lazy("tpdf_cos_document_encryption", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_cos_document_get =
             Native.lazy("tpdf_cos_document_get", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);

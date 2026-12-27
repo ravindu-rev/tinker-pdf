@@ -21,7 +21,7 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param location <code>/Location</code>.
  * @param name <code>/Name</code>, the signer's own claim about who they are.
  * @param contact <code>/ContactInfo</code>.
- * @param certification <code>/Reference</code> with <code>/TransformMethod /DocMDP</code> (12.8.2.2): this signature certifies the document and says what later revisions may change.
+ * @param certification <code>/Reference</code> with <code>/TransformMethod /DocMDP</code> (12.8.2.2): this signature certifies the document and says what later revisions may change. One that states no <code>/P</code>, or no parameters at all, is of Table 254's default, <code>Certification::FormFillAndSigning</code>.
  * @param fieldLock <code>/Reference</code> with <code>/TransformMethod /FieldMDP</code> (12.8.2.4): the form fields this signature locks against later change.
  * @param warnings What was read leniently, or not at all.
  */

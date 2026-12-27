@@ -177,6 +177,31 @@ fn page_builder_set_trim_box(
     crossing::give(py, (), "n", &cx)
 }
 
+/// Has a unit of the page's own space be `points` seventy-seconds of an inch
+/// (`/UserUnit`, 14.11.2 and Table 30), in place of one. The page's boxes and
+/// all that is drawn on it are in those units, whichever of them were stated
+/// before this: it is how a page is larger than the 14 400 units a side that
+/// Annex C.2 has as the most.
+#[pyfunction]
+#[pyo3(name = "set_user_unit", signature = (this, points))]
+fn page_builder_set_user_unit(
+    py: Python<'_>,
+    this: &Bound<'_, crate::objects::PyPageBuilder>,
+    points: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let mut this = this.try_borrow_mut()?;
+    let this = crossing::changed(&mut *this, "page_builder")?;
+    let points = crossing::node(points, "r", "points")?;
+    let points: f64 = crossing::made(&points, "points", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::PageBuilder::set_user_unit(this, points)),
+        "b",
+        &cx,
+    )
+}
+
 /// Part of an ellipse, from the angle `start` round by `sweep` degrees,
 /// clockwise where that is negative, and at most once round.
 #[pyfunction]
@@ -661,6 +686,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "PageBuilder",
         "set_trim_box",
         wrap_pyfunction!(page_builder_set_trim_box, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "PageBuilder",
+        "set_user_unit",
+        wrap_pyfunction!(page_builder_set_user_unit, module)?.into_any(),
     )?;
     method(
         module,

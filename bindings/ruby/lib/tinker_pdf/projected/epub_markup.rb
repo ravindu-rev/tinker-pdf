@@ -48,13 +48,15 @@ module TinkerPdf
   # UNDECODABLE:: Bytes the decoder in front of HTML's parser could not map — malformed UTF-8 or UTF-16 after its byte order mark, or a byte the single-byte table a `<meta>` or an XML declaration named leaves unmapped, as windows-1253 leaves 0xAA — each read as U+FFFD. Never windows-1252, HTML's default, whose table maps all 256 bytes.
   # ENCODING_NOT_DECODED:: A `<meta charset>` or an XML declaration named an encoding this build does not decode — one of the multi-byte legacy encodings — and the bytes were read as UTF-8 where they are UTF-8 and as windows-1252 where they are not, or, where a byte order mark or UTF-16's shape had decided before the declaration was read, as that said. Beside `MarkupDefect::NotXml` when the XML reader refused a well-formed file for its declaration.
   # TOO_DEEP:: Elements HTML's tree builder nested past the XML reader's depth cap, which it can do by nesting the adoption agency's clones: their text is kept, in the deepest element the cap allows, and their structure is not.
+  # SWITCH_WITHOUT_DEFAULT:: Nothing is drawn of an `epub:switch`: this build draws the vocabulary of none of its cases, and it has no `epub:default`, which every one is to have (EPUB Content Documents 3.0.1, 2.1.3.3.2.3).
   MarkupDefect = Values.constants(
     TRUNCATED: 0,
     EMPTY: 1,
     NOT_XML: 2,
     UNDECODABLE: 3,
     ENCODING_NOT_DECODED: 4,
-    TOO_DEEP: 5
+    TOO_DEEP: 5,
+    SWITCH_WITHOUT_DEFAULT: 6
   )
 
   # One element of a content document.

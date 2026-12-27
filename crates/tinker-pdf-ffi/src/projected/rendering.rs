@@ -449,6 +449,12 @@ pub type TpdfTooManySpots = TpdfValue;
 /// normal appearance (13.6.2).
 pub type TpdfArtworkRendering = TpdfValue;
 
+/// `Hairlines`.
+///
+/// The hairline fix-up of a print render (`RenderOptions::hairlines`): what a
+/// line is no thinner than.
+pub type TpdfHairlines = TpdfValue;
+
 /// The facade's default of `Black`, to set the fields of.
 ///
 /// # Safety
@@ -1009,6 +1015,28 @@ pub unsafe extern "C" fn tpdf_document_with_cache_limits(
             out,
             Some(tinker_pdf::Document::with_cache_limits(document, limits)),
         );
+        Ok(())
+    })
+}
+
+/// `Hairlines::new`.
+///
+/// Every line no thinner than `minimum` points, those drawn as thin filled
+/// rectangles among them.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_hairlines_new(
+    minimum: f64,
+    out: *mut *mut TpdfHairlines,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let minimum = Node::Real(minimum);
+        let minimum: f64 = crossing::made(&minimum, "minimum", cx)?;
+        crossing::hand(out, tinker_pdf::Hairlines::new(minimum), cx);
         Ok(())
     })
 }

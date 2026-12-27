@@ -324,6 +324,7 @@ pub fn default_of(of: u16, cx: &crate::Cx) -> Option<crate::Node> {
         1414 => <tinker_pdf::ofd::OfdTemplateUse>::default().take(cx),
         1421 => <tinker_pdf::EncryptionDictionary>::default().take(cx),
         1428 => <tinker_pdf::Unlocked>::default().take(cx),
+        1434 => <tinker_pdf::Typography>::default().take(cx),
         _ => return None,
     })
 }

@@ -70,6 +70,7 @@ impl Take for tinker_pdf::epub::xhtml::MarkupDefect {
             tinker_pdf::epub::xhtml::MarkupDefect::Undecodable => 3,
             tinker_pdf::epub::xhtml::MarkupDefect::EncodingNotDecoded => 4,
             tinker_pdf::epub::xhtml::MarkupDefect::TooDeep => 5,
+            tinker_pdf::epub::xhtml::MarkupDefect::SwitchWithoutDefault => 6,
             _ => return Node::Nothing,
         };
         Node::Arm { of: 430, arm }
@@ -85,6 +86,7 @@ impl<'a> Make<'a> for tinker_pdf::epub::xhtml::MarkupDefect {
             3 => tinker_pdf::epub::xhtml::MarkupDefect::Undecodable,
             4 => tinker_pdf::epub::xhtml::MarkupDefect::EncodingNotDecoded,
             5 => tinker_pdf::epub::xhtml::MarkupDefect::TooDeep,
+            6 => tinker_pdf::epub::xhtml::MarkupDefect::SwitchWithoutDefault,
             other => return Err(no_arm(other, "a MarkupDefect")),
         })
     }

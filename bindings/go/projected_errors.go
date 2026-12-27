@@ -224,8 +224,12 @@ func readError(r *blockReader) any {
 		return readMobiError(r)
 	case 1399:
 		return readOfdError(r)
+	case 1424:
+		return readHandlerFault(r)
 	case 1430:
 		return readWrapError(r)
+	case 1442:
+		return readPrintMarksError(r)
 	}
 	return nil
 }

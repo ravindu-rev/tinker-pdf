@@ -6,7 +6,7 @@ package io.github.ravindu_rev.tinkerpdf;
  * How <code>Page::separations</code> draws a page's
  * plates.
  *
- * @param render The render, as <code>crate::Page::render</code> takes it: the region, the scale, the antialiasing, the levels and the thinnest line, the transparency, the cancel token, what is drawn, the optional-content states and the counting. Its <code>format</code>, <code>allow_cmyk</code>, <code>premultiplied</code> and <code>forced_colours</code> say how light comes back and are not read, since plates are tints; the page is drawn on the caller's thread whatever its <code>parallelism</code> asks.
+ * @param render The render, as <code>crate::Page::render</code> takes it: the region, the scale, the antialiasing, the levels, the thinnest line and the hairlines of a print render, the transparency, the cancel token, what is drawn, the optional-content states and the counting. Its <code>format</code>, <code>allow_cmyk</code>, <code>premultiplied</code> and <code>forced_colours</code> say how light comes back and are not read, since plates are tints; the page is drawn on the caller's thread whatever its <code>parallelism</code> asks.
  * @param plates What each colorant's plate does, by name — a process colorant (<code>Cyan</code>, <code>Magenta</code>, <code>Yellow</code>, <code>Black</code>) or a spot of the page's inventory — a name's first entry deciding. A colorant it does not name is <code>PlateUse::Spot</code>, and a name the page has no colorant of is passed over.
  */
 public record SeparationOptions(RenderOptions render, java.util.List<Tuple2<byte[], PlateUse>> plates) implements Value {

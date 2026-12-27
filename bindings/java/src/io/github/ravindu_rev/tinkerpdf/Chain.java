@@ -83,6 +83,19 @@ public sealed interface Chain extends Value {
         }
     }
 
+    /**
+     * The path was not walked, or not to its end, and why.
+     *
+     * @param value The path was not walked, or not to its end, and why.
+     */
+    record NotChecked(Unchecked value) implements Chain {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(1215, 6, 1);
+            w.value(value);
+        }
+    }
+
     /** Reads one, which a call that answers with it does. */
     static Chain read(BlockReader r) {
         int arm = r.record(1215);
@@ -93,6 +106,7 @@ public sealed interface Chain extends Value {
             case 3 -> r.done(r.more(1), new Broken(r.text()));
             case 4 -> r.done(r.more(0), new NoAnchors());
             case 5 -> r.done(r.more(0), new NoSignerCertificate());
+            case 6 -> r.done(r.more(1), new NotChecked(Unchecked.read(r)));
             default -> throw BlockReader.unknown("Chain", arm);
         };
     }

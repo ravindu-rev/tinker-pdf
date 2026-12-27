@@ -138,6 +138,10 @@ public abstract partial record ChainValue : IValue
     /// </summary>
     public sealed record NoSignerCertificate() : ChainValue;
 
+    /// <summary>The path was not walked, or not to its end, and why.</summary>
+    /// <param name="Value">The path was not walked, or not to its end, and why.</param>
+    public sealed record NotChecked(Unchecked Value) : ChainValue;
+
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
@@ -148,7 +152,7 @@ public enum Change
     Added = 0,
     /// <summary>It existed and a later revision wrote it again.</summary>
     Altered = 1,
-    /// <summary>It existed and a later revision freed it.</summary>
+    /// <summary>It existed and a later revision freed it, or wrote null in its place.</summary>
     Removed = 2,
 }
 
@@ -367,8 +371,8 @@ public sealed partial record Modification(ObjRef Object, Change Change, Touched 
 }
 
 /// <summary>Everything later revisions did to a signed document.</summary>
-/// <param name="Certification">The certification in force, when this signature certifies the document.</param>
-/// <param name="FieldLock">The fields this signature locks, when it locks any.</param>
+/// <param name="Certification">The certification in force, when this signature certifies the document: the one it was made with, whatever a later revision has its dictionary say.</param>
+/// <param name="FieldLock">The fields this signature locks, when it locks any, by what it was made with too.</param>
 /// <param name="Changes">Every object a revision after the signed bytes wrote, freed or added.</param>
 public sealed partial record Modifications(Certification? Certification, FieldLock? FieldLock, IReadOnlyList<Modification> Changes) : IValue
 {
@@ -408,7 +412,7 @@ public sealed partial record Modifications(Certification? Certification, FieldLo
 /// <param name="Location"><c>/Location</c>.</param>
 /// <param name="Name"><c>/Name</c>, the signer's own claim about who they are.</param>
 /// <param name="Contact"><c>/ContactInfo</c>.</param>
-/// <param name="Certification"><c>/Reference</c> with <c>/TransformMethod /DocMDP</c> (12.8.2.2): this signature certifies the document and says what later revisions may change.</param>
+/// <param name="Certification"><c>/Reference</c> with <c>/TransformMethod /DocMDP</c> (12.8.2.2): this signature certifies the document and says what later revisions may change. One that states no <c>/P</c>, or no parameters at all, is of Table 254's default, <c>Certification::FormFillAndSigning</c>.</param>
 /// <param name="FieldLock"><c>/Reference</c> with <c>/TransformMethod /FieldMDP</c> (12.8.2.4): the form fields this signature locks against later change.</param>
 /// <param name="Warnings">What was read leniently, or not at all.</param>
 public sealed partial record Signature(Anchor Anchor, string? Field, ObjRef? FieldRef, ObjRef? ValueRef, string? Filter, SubFilter? SubFilter, string? SubFilterName, IReadOnlyList<(ulong, ulong)> Spans, CoverageValue Coverage, byte[] Contents, (ulong, ulong)? ContentsAt, Date? SignedAt, string? Reason, string? Location, string? Name, string? Contact, Certification? Certification, FieldLock? FieldLock, IReadOnlyList<SignatureWarning> Warnings) : IValue
@@ -624,7 +628,10 @@ public abstract partial record Touched : IValue
     /// <summary>A signature dictionary — the object a later signing operation adds.</summary>
     public sealed record SignatureValue() : Touched;
 
-    /// <summary>An annotation (12.5), which level 3 permits and level 2 does not.</summary>
+    /// <summary>
+    /// An annotation (12.5) or what it is drawn as (12.5.5), which level 3
+    /// permits and level 2 does not.
+    /// </summary>
     public sealed record Annotation() : Touched;
 
     /// <summary>
@@ -717,6 +724,13 @@ public abstract partial record Unchecked : IValue
     /// proves the key signed *them*, and nothing else.
     /// </summary>
     public sealed record NoMessageDigest() : Unchecked;
+
+    /// <summary>
+    /// The document's signatures take more to verify than is done for a file of
+    /// its length, all of them together (<c>MAX_SIGNATURE_WORK_MULTIPLE</c>), and
+    /// there was nothing left for this.
+    /// </summary>
+    public sealed record TooMuchToVerify() : Unchecked;
 
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
@@ -844,6 +858,16 @@ public sealed partial class TrustAnchors
     }
 }
 
+/// <summary>The facade's <c>verdict</c>.</summary>
+public static partial class VerdictModule
+{
+    /// <summary>
+    /// The most that is digested and verified for the signatures of a document, all of them
+    /// together, in bytes for each byte of its file.
+    /// </summary>
+    public static ulong MaxSignatureWorkMultiple => Native.tpdf_verdict_max_signature_work_multiple();
+}
+
 internal static partial class Codec
 {
     internal static Anchor ReadAnchor(BlockReader r)
@@ -886,6 +910,7 @@ internal static partial class Codec
             3 => r.Done<ChainValue>(fields - 1, new ChainValue.Broken(r.Text())),
             4 => r.Done<ChainValue>(fields - 0, new ChainValue.NoAnchors()),
             5 => r.Done<ChainValue>(fields - 0, new ChainValue.NoSignerCertificate()),
+            6 => r.Done<ChainValue>(fields - 1, new ChainValue.NotChecked(Codec.ReadUnchecked(r))),
             _ => throw r.Unknown("ChainValue", arm),
         };
     }
@@ -916,6 +941,10 @@ internal static partial class Codec
                 break;
             case ChainValue.NoSignerCertificate arm:
                 w.Record(1215, 5, 0);
+                break;
+            case ChainValue.NotChecked arm:
+                w.Record(1215, 6, 1);
+                Codec.Write(w, arm.Value);
                 break;
         }
     }
@@ -1311,6 +1340,7 @@ internal static partial class Codec
             7 => r.Done<Unchecked>(fields - 0, new Unchecked.NoSignedAttributes()),
             8 => r.Done<Unchecked>(fields - 0, new Unchecked.ContentNotEncapsulated()),
             9 => r.Done<Unchecked>(fields - 0, new Unchecked.NoMessageDigest()),
+            10 => r.Done<Unchecked>(fields - 0, new Unchecked.TooMuchToVerify()),
             _ => throw r.Unknown("Unchecked", arm),
         };
     }
@@ -1351,6 +1381,9 @@ internal static partial class Codec
                 break;
             case Unchecked.NoMessageDigest arm:
                 w.Record(1327, 9, 0);
+                break;
+            case Unchecked.TooMuchToVerify arm:
+                w.Record(1327, 10, 0);
                 break;
         }
     }
@@ -1468,4 +1501,7 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_verdict_is_trusted(IntPtr verdict, out int @out);
+
+    [DllImport(Library)]
+    internal static extern ulong tpdf_verdict_max_signature_work_multiple();
 }

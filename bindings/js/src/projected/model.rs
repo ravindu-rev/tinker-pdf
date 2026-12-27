@@ -445,6 +445,25 @@ impl PdfCosDocument {
         )
     }
 
+    /// Opens the document with its file key, the key that every password and
+    /// every recipient's key leads to.
+    #[wasm_bindgen(js_name = authenticateWithFileKey, unchecked_return_type = "AuthLevel")]
+    pub fn authenticate_with_file_key(
+        &self,
+        #[wasm_bindgen(js_name = key, unchecked_param_type = "Uint8Array")] key: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "cosDocument")?;
+        let key = crossing::node(key, "y", "key")?;
+        let key: Vec<u8> = crossing::made(&key, "key", &cx)?;
+        crossing::give(
+            tinker_pdf::CosDocument::authenticate_with_file_key(own, &key)
+                .map_err(|error| crossing::refused(error, "#1375;", &cx))?,
+            "#6;",
+            &cx,
+        )
+    }
+
     /// The document's own bytes.
     #[wasm_bindgen(js_name = bytes, unchecked_return_type = "Uint8Array")]
     pub fn bytes(&self) -> Result<JsValue, JsValue> {
@@ -495,6 +514,15 @@ impl PdfCosDocument {
         let cx = Cx::new();
         let own = crossing::lent(self, "cosDocument")?;
         crossing::give(tinker_pdf::CosDocument::encrypt_params(own), "?#68;", &cx)
+    }
+
+    /// How the document is encrypted and what opened it, or `None` where it is
+    /// not encrypted. No password and no key is in it.
+    #[wasm_bindgen(js_name = encryption, unchecked_return_type = "EncryptionReport | undefined")]
+    pub fn encryption(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "cosDocument")?;
+        crossing::give(tinker_pdf::CosDocument::encryption(own), "?#1373;", &cx)
     }
 
     /// The object `r` names, loading it if this is its first read.

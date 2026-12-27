@@ -45,5 +45,11 @@ public enum MarkupDefect {
      * kept, in the deepest element the cap allows, and their structure is
      * not.
      */
-    TOO_DEEP;
+    TOO_DEEP,
+    /**
+     * Nothing is drawn of an <code>epub:switch</code>: this build draws the vocabulary of
+     * none of its cases, and it has no <code>epub:default</code>, which every one is to
+     * have (EPUB Content Documents 3.0.1, 2.1.3.3.2.3).
+     */
+    SWITCH_WITHOUT_DEFAULT;
 }

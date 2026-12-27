@@ -60,7 +60,7 @@ public enum PlateUse
 /// How <c>Page::separations</c> draws a page's
 /// plates.
 /// </summary>
-/// <param name="Render">The render, as <c>crate::Page::render</c> takes it: the region, the scale, the antialiasing, the levels and the thinnest line, the transparency, the cancel token, what is drawn, the optional-content states and the counting. Its <c>format</c>, <c>allow_cmyk</c>, <c>premultiplied</c> and <c>forced_colours</c> say how light comes back and are not read, since plates are tints; the page is drawn on the caller's thread whatever its <c>parallelism</c> asks.</param>
+/// <param name="Render">The render, as <c>crate::Page::render</c> takes it: the region, the scale, the antialiasing, the levels, the thinnest line and the hairlines of a print render, the transparency, the cancel token, what is drawn, the optional-content states and the counting. Its <c>format</c>, <c>allow_cmyk</c>, <c>premultiplied</c> and <c>forced_colours</c> say how light comes back and are not read, since plates are tints; the page is drawn on the caller's thread whatever its <c>parallelism</c> asks.</param>
 /// <param name="Plates">What each colorant's plate does, by name — a process colorant (<c>Cyan</c>, <c>Magenta</c>, <c>Yellow</c>, <c>Black</c>) or a spot of the page's inventory — a name's first entry deciding. A colorant it does not name is <c>PlateUse::Spot</c>, and a name the page has no colorant of is passed over.</param>
 public sealed partial record SeparationOptions(RenderOptions Render, IReadOnlyList<(byte[], PlateUse)> Plates) : IValue
 {

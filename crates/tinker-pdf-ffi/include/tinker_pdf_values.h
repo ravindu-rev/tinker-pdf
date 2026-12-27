@@ -1452,6 +1452,17 @@ typedef enum TpdfTypeNumber {
   TPDF_TYPE_NEW_ENCRYPTED_PAYLOAD = 1429,
   TPDF_TYPE_WRAP_ERROR = 1430,
   TPDF_TYPE_ENCRYPTION_ENTRY_VALUE = 1431,
+  TPDF_TYPE_HAIRLINES = 1432,
+  TPDF_TYPE_LINE_BREAKING = 1433,
+  TPDF_TYPE_TYPOGRAPHY = 1434,
+  TPDF_TYPE_MARK_CARRIER = 1435,
+  TPDF_TYPE_MARK_INFORMATION = 1436,
+  TPDF_TYPE_MARKED = 1437,
+  TPDF_TYPE_MARKED_PAGE = 1438,
+  TPDF_TYPE_PLACED_MARK = 1439,
+  TPDF_TYPE_PRINT_MARK = 1440,
+  TPDF_TYPE_PRINT_MARKS = 1441,
+  TPDF_TYPE_PRINT_MARKS_ERROR = 1442,
 } TpdfTypeNumber;
 
 /* The types that cross inside others alone. */
@@ -1932,6 +1943,10 @@ typedef TpdfValue TpdfEncryptedItem;
 typedef TpdfValue TpdfEncryptionEntry;
 typedef TpdfValue TpdfHandlerFault;
 typedef TpdfValue TpdfWrapError;
+typedef TpdfValue TpdfMarkInformation;
+typedef TpdfValue TpdfMarkedPage;
+typedef TpdfValue TpdfPlacedMark;
+typedef TpdfValue TpdfPrintMarksError;
 
 /* ---- BuildInfo.
  * What this build is and what it can do. */
@@ -8794,7 +8809,10 @@ static inline const TpdfValue *tpdf_render_options_cull_to(const TpdfRenderOptio
 /* The no-cache hint (`docs/design/render-controls.md`, "The no-cache hint"): the render neither reads nor fills the caches whose hits `Stats` counts — the font programs, the decoded images, the compiled ICC transforms and the glyph outlines a resource scope keeps, the glyph masks a render keeps, and the document's cache under `Document::with_cache_limits`, whose budget it still reads — so it counts no hit of any of them and leaves each as it was, a display list's among them. The form scopes, what a scope reads once a name and a render's decoded streams stay in force, since each bounds work rather than keeping a result. The pixels and the warnings are the render's without the hint. Off by default. */
 static inline int tpdf_render_options_no_cache(const TpdfRenderOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 36)); }
 
-static inline TpdfRenderOptions *tpdf_render_options_new(double scale, double magnification, TpdfPixelFormatValue *format, TpdfValue *cancel, int annotations, int content, int widgets, int other_annotations, int artwork, TpdfPixelRegion *region, int allow_cmyk, int simulate_overprint, TpdfValue *proof, TpdfIntentProof *proof_intent, TpdfValue *destination, int antialias, uint8_t graphics_bits, uint8_t text_bits, int hard_edge, int has_thinnest_line, double thinnest_line, int has_subpixel, int subpixel, uint8_t text_contrast, int stem_darkening, int hinting, int transparent, int premultiplied, int stats, int has_usage, int usage, TpdfLayerOptions *layers, TpdfParallelism *parallelism, TpdfForcedColours *forced_colours, TpdfCull *cull, TpdfBlack *black, int layout_only, int no_interpolation, TpdfValue *cull_to, int no_cache) {
+/* The hairline fix-up of a print render (`Hairlines`): the least width a line has on the paper, which a press does not hold thinner. `None`, the default, draws every line as the page has it. */
+static inline const TpdfHairlines *tpdf_render_options_hairlines(const TpdfRenderOptions *of) { const TpdfValue *found = tpdf_value_at(of, 37); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfRenderOptions *tpdf_render_options_new(double scale, double magnification, TpdfPixelFormatValue *format, TpdfValue *cancel, int annotations, int content, int widgets, int other_annotations, int artwork, TpdfPixelRegion *region, int allow_cmyk, int simulate_overprint, TpdfValue *proof, TpdfIntentProof *proof_intent, TpdfValue *destination, int antialias, uint8_t graphics_bits, uint8_t text_bits, int hard_edge, int has_thinnest_line, double thinnest_line, int has_subpixel, int subpixel, uint8_t text_contrast, int stem_darkening, int hinting, int transparent, int premultiplied, int stats, int has_usage, int usage, TpdfLayerOptions *layers, TpdfParallelism *parallelism, TpdfForcedColours *forced_colours, TpdfCull *cull, TpdfBlack *black, int layout_only, int no_interpolation, TpdfValue *cull_to, int no_cache, TpdfHairlines *hairlines) {
   TpdfRenderOptions *of = tpdf_value_new_record(172, 0);
   tpdf_value_push(of, tpdf_value_new_real(scale));
   tpdf_value_push(of, tpdf_value_new_real(magnification));
@@ -8833,6 +8851,7 @@ static inline TpdfRenderOptions *tpdf_render_options_new(double scale, double ma
   tpdf_value_push(of, tpdf_value_new_bool(no_interpolation));
   tpdf_value_push(of, cull_to);
   tpdf_value_push(of, tpdf_value_new_bool(no_cache));
+  tpdf_value_push(of, hairlines);
   return of;
 }
 static inline void tpdf_render_options_set_scale(TpdfRenderOptions *of, double scale) { tpdf_value_set(of, 0, tpdf_value_new_real(scale)); }
@@ -8872,6 +8891,7 @@ static inline void tpdf_render_options_set_layout_only(TpdfRenderOptions *of, in
 static inline void tpdf_render_options_set_no_interpolation(TpdfRenderOptions *of, int no_interpolation) { tpdf_value_set(of, 34, tpdf_value_new_bool(no_interpolation)); }
 static inline void tpdf_render_options_set_cull_to(TpdfRenderOptions *of, TpdfValue *cull_to) { tpdf_value_set(of, 35, cull_to); }
 static inline void tpdf_render_options_set_no_cache(TpdfRenderOptions *of, int no_cache) { tpdf_value_set(of, 36, tpdf_value_new_bool(no_cache)); }
+static inline void tpdf_render_options_set_hairlines(TpdfRenderOptions *of, TpdfHairlines *hairlines) { tpdf_value_set(of, 37, hairlines); }
 
 /* ---- RenderWarning. */
 
@@ -9220,7 +9240,7 @@ typedef enum TpdfScreeningKind {
  * How `Page::separations` draws a page's
  * plates. */
 
-/* The render, as `crate::Page::render` takes it: the region, the scale, the antialiasing, the levels and the thinnest line, the transparency, the cancel token, what is drawn, the optional-content states and the counting. Its `format`, `allow_cmyk`, `premultiplied` and `forced_colours` say how light comes back and are not read, since plates are tints; the page is drawn on the caller's thread whatever its `parallelism` asks. */
+/* The render, as `crate::Page::render` takes it: the region, the scale, the antialiasing, the levels, the thinnest line and the hairlines of a print render, the transparency, the cancel token, what is drawn, the optional-content states and the counting. Its `format`, `allow_cmyk`, `premultiplied` and `forced_colours` say how light comes back and are not read, since plates are tints; the page is drawn on the caller's thread whatever its `parallelism` asks. */
 static inline const TpdfRenderOptions *tpdf_separation_options_render(const TpdfSeparationOptions *of) { return tpdf_value_at(of, 0); }
 
 /* What each colorant's plate does, by name — a process colorant (`Cyan`, `Magenta`, `Yellow`, `Black`) or a spot of the page's inventory — a name's first entry deciding. A colorant it does not name is `PlateUse::Spot`, and a name the page has no colorant of is passed over. */
@@ -18283,6 +18303,8 @@ typedef enum TpdfMarkupDefectKind {
   TPDF_MARKUP_DEFECT_ENCODING_NOT_DECODED = 4,
   /* Elements HTML's tree builder nested past the XML reader's depth cap, which it can do by nesting the adoption agency's clones: their text is kept, in the deepest element the cap allows, and their structure is not. */
   TPDF_MARKUP_DEFECT_TOO_DEEP = 5,
+  /* Nothing is drawn of an `epub:switch`: this build draws the vocabulary of none of its cases, and it has no `epub:default`, which every one is to have (EPUB Content Documents 3.0.1, 2.1.3.3.2.3). */
+  TPDF_MARKUP_DEFECT_SWITCH_WITHOUT_DEFAULT = 6,
 } TpdfMarkupDefectKind;
 
 /* ---- epub::xhtml::Node.
@@ -32710,6 +32732,9 @@ static inline const TpdfValue *tpdf_open_options_handlers(const TpdfOpenOptions 
 
 /* What opens a PDF whose `/Filter` names a security handler this engine does not have: the host's own (`SecurityHandler`). */
 static inline const TpdfValue *tpdf_open_options_security_handler(const TpdfOpenOptions *of) { return tpdf_value_at(of, 9); }
+
+/* How finely the text of a reflowable document is set (`Typography`). A page of a book that states its own layout, a pre-paginated one, is as its publisher set it. */
+static inline const TpdfTypography *tpdf_open_options_typography(const TpdfOpenOptions *of) { return tpdf_value_at(of, 10); }
 static inline void tpdf_open_options_set_page(TpdfOpenOptions *of, TpdfValue *page) { tpdf_value_set(of, 0, page); }
 static inline void tpdf_open_options_set_font_size(TpdfOpenOptions *of, double font_size) { tpdf_value_set(of, 1, tpdf_value_new_real(font_size)); }
 static inline void tpdf_open_options_set_fonts(TpdfOpenOptions *of, TpdfValue *fonts) { tpdf_value_set(of, 2, fonts); }
@@ -32720,6 +32745,7 @@ static inline void tpdf_open_options_set_address(TpdfOpenOptions *of, const char
 static inline void tpdf_open_options_set_refuse_repair(TpdfOpenOptions *of, int refuse_repair) { tpdf_value_set(of, 7, tpdf_value_new_bool(refuse_repair)); }
 static inline void tpdf_open_options_set_handlers(TpdfOpenOptions *of, TpdfValue *handlers) { tpdf_value_set(of, 8, handlers); }
 static inline void tpdf_open_options_set_security_handler(TpdfOpenOptions *of, TpdfValue *security_handler) { tpdf_value_set(of, 9, security_handler); }
+static inline void tpdf_open_options_set_typography(TpdfOpenOptions *of, TpdfTypography *typography) { tpdf_value_set(of, 10, typography); }
 
 /* ---- PageBox.
  * The page a document made by `FromHtml::from_html` is laid into. */
@@ -32732,9 +32758,13 @@ static inline double tpdf_page_box_margin(const TpdfPageBox *of) { return (doubl
 
 /* The size `1rem` and an unstyled paragraph resolve to, in points. */
 static inline double tpdf_page_box_font_size(const TpdfPageBox *of) { return (double)tpdf_value_real(tpdf_value_at(of, 2)); }
+
+/* How finely the text on it is set. */
+static inline const TpdfTypography *tpdf_page_box_typography(const TpdfPageBox *of) { return tpdf_value_at(of, 3); }
 static inline void tpdf_page_box_set_size(TpdfPageBox *of, TpdfValue *size) { tpdf_value_set(of, 0, size); }
 static inline void tpdf_page_box_set_margin(TpdfPageBox *of, double margin) { tpdf_value_set(of, 1, tpdf_value_new_real(margin)); }
 static inline void tpdf_page_box_set_font_size(TpdfPageBox *of, double font_size) { tpdf_value_set(of, 2, tpdf_value_new_real(font_size)); }
+static inline void tpdf_page_box_set_typography(TpdfPageBox *of, TpdfTypography *typography) { tpdf_value_set(of, 3, typography); }
 
 /* ---- Paint.
  * A fill's or a stroke's paint, as the state at the paint holds it. */
@@ -40980,6 +41010,8 @@ typedef enum TpdfChainValueKind {
   TPDF_CHAIN_VALUE_NO_ANCHORS = 4,
   /* The signer's certificate was not found, so there was nothing to start from. */
   TPDF_CHAIN_VALUE_NO_SIGNER_CERTIFICATE = 5,
+  /* The path was not walked, or not to its end, and why. */
+  TPDF_CHAIN_VALUE_NOT_CHECKED = 6,
 } TpdfChainValueKind;
 
 static inline TpdfChainValueKind tpdf_chain_value_kind(const TpdfChainValue *of) { return (TpdfChainValueKind)tpdf_value_arm(of); }
@@ -41034,6 +41066,15 @@ static inline TpdfChainValue *tpdf_chain_value_new_no_signer_certificate(void) {
   return of;
 }
 
+/* The path was not walked, or not to its end, and why. */
+static inline const TpdfUnchecked *tpdf_chain_value_not_checked_value(const TpdfChainValue *of) { return (tpdf_value_arm(of) == TPDF_CHAIN_VALUE_NOT_CHECKED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfChainValue *tpdf_chain_value_new_not_checked(TpdfUnchecked *value) {
+  TpdfChainValue *of = tpdf_value_new_record(1215, 6);
+  tpdf_value_push(of, value);
+  return of;
+}
+
 /* ---- Change.
  * How an object differs between the signed bytes and the whole file. */
 
@@ -41042,7 +41083,7 @@ typedef enum TpdfChangeKind {
   TPDF_CHANGE_ADDED = 0,
   /* It existed and a later revision wrote it again. */
   TPDF_CHANGE_ALTERED = 1,
-  /* It existed and a later revision freed it. */
+  /* It existed and a later revision freed it, or wrote null in its place. */
   TPDF_CHANGE_REMOVED = 2,
 } TpdfChangeKind;
 
@@ -43931,10 +43972,10 @@ static inline void tpdf_modification_set_permitted(TpdfModification *of, int per
 /* ---- Modifications.
  * Everything later revisions did to a signed document. */
 
-/* The certification in force, when this signature certifies the document. */
+/* The certification in force, when this signature certifies the document: the one it was made with, whatever a later revision has its dictionary say. */
 static inline int tpdf_modifications_certification(const TpdfModifications *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
 
-/* The fields this signature locks, when it locks any. */
+/* The fields this signature locks, when it locks any, by what it was made with too. */
 static inline const TpdfFieldLock *tpdf_modifications_field_lock(const TpdfModifications *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
 
 /* Every object a revision after the signed bytes wrote, freed or added. */
@@ -45069,7 +45110,7 @@ static inline const char *tpdf_signature_name_value(const TpdfSignature *of, siz
 /* `/ContactInfo`. */
 static inline const char *tpdf_signature_contact(const TpdfSignature *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 15), len); }
 
-/* `/Reference` with `/TransformMethod /DocMDP` (12.8.2.2): this signature certifies the document and says what later revisions may change. */
+/* `/Reference` with `/TransformMethod /DocMDP` (12.8.2.2): this signature certifies the document and says what later revisions may change. One that states no `/P`, or no parameters at all, is of Table 254's default, `Certification::FormFillAndSigning`. */
 static inline int tpdf_signature_certification(const TpdfSignature *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 16); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
 
 /* `/Reference` with `/TransformMethod /FieldMDP` (12.8.2.4): the form fields this signature locks against later change. */
@@ -45635,7 +45676,7 @@ typedef enum TpdfTouchedKind {
   TPDF_TOUCHED_FORM_FIELD = 0,
   /* A signature dictionary — the object a later signing operation adds. */
   TPDF_TOUCHED_SIGNATURE_VALUE = 1,
-  /* An annotation (12.5), which level 3 permits and level 2 does not. */
+  /* An annotation (12.5) or what it is drawn as (12.5.5), which level 3 permits and level 2 does not. */
   TPDF_TOUCHED_ANNOTATION = 2,
   /* The interactive form dictionary, or a page's `/Annots` list: the objects a permitted fill or signing operation *necessarily* rewrites. Grouped together because they are permitted for the same reason and neither carries content of its own. */
   TPDF_TOUCHED_FORM_PLUMBING = 3,
@@ -45716,6 +45757,8 @@ typedef enum TpdfUncheckedKind {
   TPDF_UNCHECKED_CONTENT_NOT_ENCAPSULATED = 8,
   /* The signer has signed attributes and no `messageDigest` among them, which RFC 5652 §5.3 requires wherever there are any. The signature is over the attributes, and the attributes name no content, so nothing the signature covers binds the document — or, for a timestamp token, its `TSTInfo`. The signature over the attributes may well verify; that proves the key signed *them*, and nothing else. */
   TPDF_UNCHECKED_NO_MESSAGE_DIGEST = 9,
+  /* The document's signatures take more to verify than is done for a file of its length, all of them together (`MAX_SIGNATURE_WORK_MULTIPLE`), and there was nothing left for this. */
+  TPDF_UNCHECKED_TOO_MUCH_TO_VERIFY = 10,
 } TpdfUncheckedKind;
 
 static inline TpdfUncheckedKind tpdf_unchecked_kind(const TpdfUnchecked *of) { return (TpdfUncheckedKind)tpdf_value_arm(of); }
@@ -45779,6 +45822,11 @@ static inline TpdfUnchecked *tpdf_unchecked_new_content_not_encapsulated(void) {
 
 static inline TpdfUnchecked *tpdf_unchecked_new_no_message_digest(void) {
   TpdfUnchecked *of = tpdf_value_new_record(1327, 9);
+  return of;
+}
+
+static inline TpdfUnchecked *tpdf_unchecked_new_too_much_to_verify(void) {
+  TpdfUnchecked *of = tpdf_value_new_record(1327, 10);
   return of;
 }
 
@@ -48929,6 +48977,254 @@ static inline const TpdfObjRef *tpdf_encryption_entry_value_ref_value(const Tpdf
 static inline TpdfEncryptionEntryValue *tpdf_encryption_entry_value_new_ref(TpdfObjRef *value) {
   TpdfEncryptionEntryValue *of = tpdf_value_new_record(1431, 8);
   tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- Hairlines.
+ * The hairline fix-up of a print render (`RenderOptions::hairlines`): what a
+ * line is no thinner than. */
+
+/* The least width of a line, in points on the paper, 1/72 inch: 0.25 is usual for a line of one ink, and more for one that is several inks or is left open in them. A width that is not a finite number above zero is no fix-up. */
+static inline double tpdf_hairlines_minimum(const TpdfHairlines *of) { return (double)tpdf_value_real(tpdf_value_at(of, 0)); }
+
+/* Whether a rule drawn as a thin filled rectangle is a line too, as producers draw the borders of tables and what underlines a word. */
+static inline int tpdf_hairlines_filled_rules(const TpdfHairlines *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfHairlines *tpdf_hairlines_new_value(double minimum, int filled_rules) {
+  TpdfHairlines *of = tpdf_value_new_record(1432, 0);
+  tpdf_value_push(of, tpdf_value_new_real(minimum));
+  tpdf_value_push(of, tpdf_value_new_bool(filled_rules));
+  return of;
+}
+static inline void tpdf_hairlines_set_minimum(TpdfHairlines *of, double minimum) { tpdf_value_set(of, 0, tpdf_value_new_real(minimum)); }
+static inline void tpdf_hairlines_set_filled_rules(TpdfHairlines *of, int filled_rules) { tpdf_value_set(of, 1, tpdf_value_new_bool(filled_rules)); }
+
+/* ---- LineBreaking.
+ * How a paragraph is broken into lines. */
+
+typedef enum TpdfLineBreakingKind {
+  /* Line by line, each with as much as it has room for. */
+  TPDF_LINE_BREAKING_GREEDY = 0,
+  /* All of its lines at once, so that they are as evenly filled as they can be: the least total demerits of all the ways to break it (`docs/design/epub-layout.md`). */
+  TPDF_LINE_BREAKING_OPTIMAL = 1,
+} TpdfLineBreakingKind;
+
+/* ---- Typography.
+ * How finely text is set, for a document whose pages its own file does not have. */
+
+/* How a paragraph is broken into lines: each with as much as it has room for, the default, or all of them together. */
+static inline int tpdf_typography_line_breaking(const TpdfTypography *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* Whether the marks at the two ends of a line, a full stop or a quotation mark or a hyphen, and letters whose sides are hollow are a little past the edges of the column, which looks straighter for it. Off by default. None of them is over anything that is beside the column, nor past the edge of the page. */
+static inline int tpdf_typography_optical_margins(const TpdfTypography *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+static inline void tpdf_typography_set_line_breaking(TpdfTypography *of, int line_breaking) { tpdf_value_set(of, 0, tpdf_value_new_arm(1433, (uint16_t)line_breaking)); }
+static inline void tpdf_typography_set_optical_margins(TpdfTypography *of, int optical_margins) { tpdf_value_set(of, 1, tpdf_value_new_bool(optical_margins)); }
+
+/* ---- print_marks::MarkCarrier.
+ * What of a page a printer's marks are. */
+
+typedef enum TpdfMarkCarrierKind {
+  /* Annotations of the page (12.5.6.20), one for each mark, which is how PDF keeps them apart from what the page draws. They are printed, and they are drawn by whatever draws annotations. */
+  TPDF_MARK_CARRIER_ANNOTATIONS = 0,
+  /* The page's content, as an artifact of its own (14.8.2.2.2): for whatever draws no annotations. */
+  TPDF_MARK_CARRIER_CONTENT = 1,
+} TpdfMarkCarrierKind;
+
+/* ---- print_marks::MarkInformation.
+ * The text that `PrintMarks::information` puts under a page. */
+
+/* What it says: a text with the tokens of `Tokens` in it, `{file} {date} {page}/{pages}`. */
+static inline const char *tpdf_mark_information_text(const TpdfMarkInformation *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* What it is set in. One that is longer than the page is wide goes on on the next line. */
+static inline const TpdfTextStyle *tpdf_mark_information_style(const TpdfMarkInformation *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfMarkInformation *tpdf_mark_information_new(const char *text, TpdfTextStyle *style) {
+  TpdfMarkInformation *of = tpdf_value_new_record(1436, 0);
+  tpdf_value_push(of, tpdf_value_new_text(text, strlen(text)));
+  tpdf_value_push(of, style);
+  return of;
+}
+static inline void tpdf_mark_information_set_text(TpdfMarkInformation *of, const char *text) { tpdf_value_set(of, 0, tpdf_value_new_text(text, strlen(text))); }
+static inline void tpdf_mark_information_set_style(TpdfMarkInformation *of, TpdfTextStyle *style) { tpdf_value_set(of, 1, style); }
+
+/* ---- print_marks::Marked.
+ * What `PrintMarks::add` put on a document's pages. */
+
+/* The pages that have marks, in their order. */
+static inline const TpdfValue *tpdf_marked_pages(const TpdfMarked *of) { return tpdf_value_at(of, 0); }
+
+/* The characters of the information that no font of its style has a glyph for, each once: each is drawn as its font's `.notdef` glyph. */
+static inline const TpdfValue *tpdf_marked_missing(const TpdfMarked *of) { return tpdf_value_at(of, 1); }
+
+/* ---- print_marks::MarkedPage.
+ * A page that was given marks, its boxes as they are now. Everything is in its default
+ * user space. */
+
+/* Its place in the document, counted from zero. */
+static inline uint32_t tpdf_marked_page_page(const TpdfMarkedPage *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Its media box, which holds every mark. */
+static inline const TpdfRect *tpdf_marked_page_media(const TpdfMarkedPage *of) { return tpdf_value_at(of, 1); }
+
+/* Its crop box, which does too, so that they are seen. */
+static inline const TpdfRect *tpdf_marked_page_crop(const TpdfMarkedPage *of) { return tpdf_value_at(of, 2); }
+
+/* Its bleed box, which is where it was. */
+static inline const TpdfRect *tpdf_marked_page_bleed(const TpdfMarkedPage *of) { return tpdf_value_at(of, 3); }
+
+/* What the marks are round: its trim box, which is where it was, or the art box of a page of PDF/X that has one in its place. */
+static inline const TpdfRect *tpdf_marked_page_trim(const TpdfMarkedPage *of) { return tpdf_value_at(of, 4); }
+
+/* The marks. */
+static inline const TpdfValue *tpdf_marked_page_marks(const TpdfMarkedPage *of) { return tpdf_value_at(of, 5); }
+
+/* ---- print_marks::PlacedMark.
+ * A mark on a page. */
+
+/* What it is. */
+static inline int tpdf_placed_mark_kind(const TpdfPlacedMark *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* The box of what it draws, in the page's default user space. */
+static inline const TpdfRect *tpdf_placed_mark_rect(const TpdfPlacedMark *of) { return tpdf_value_at(of, 1); }
+
+/* ---- print_marks::PrintMark.
+ * A kind of printer's mark. */
+
+typedef enum TpdfPrintMarkKind {
+  /* A line that the paper is cut along. */
+  TPDF_PRINT_MARK_CROP = 0,
+  /* A line that says how far what the page draws goes past that. */
+  TPDF_PRINT_MARK_BLEED = 1,
+  /* A target that the plates are laid on each other by. */
+  TPDF_PRINT_MARK_REGISTRATION_TARGET = 2,
+  /* Squares of ink beside each other. */
+  TPDF_PRINT_MARK_COLOR_BAR = 3,
+  /* The text that says what the page is. */
+  TPDF_PRINT_MARK_PAGE_INFORMATION = 4,
+} TpdfPrintMarkKind;
+
+/* ---- print_marks::PrintMarks.
+ * The marks that pages are given, and how. */
+
+/* Which pages have them, and what the tokens of `PrintMarks::information` stand for. */
+static inline const TpdfTokens *tpdf_print_marks_tokens(const TpdfPrintMarks *of) { return tpdf_value_at(of, 0); }
+
+/* What of a page they are. */
+static inline int tpdf_print_marks_carrier(const TpdfPrintMarks *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+
+/* Two lines at each corner of the trim box, in line with its sides: what the paper is cut along. */
+static inline int tpdf_print_marks_crop(const TpdfPrintMarks *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 2)); }
+
+/* The same of the bleed box, half as long, on each side where that is not the trim box's. */
+static inline int tpdf_print_marks_bleed(const TpdfPrintMarks *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 3)); }
+
+/* A circle and a cross in the middle of each side, in every ink (8.6.6.4): what the plates are laid on each other by. */
+static inline int tpdf_print_marks_registration(const TpdfPrintMarks *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 4)); }
+
+/* Squares over the page in each ink that it is printed with: each ink by itself, what every two of cyan, magenta and yellow make and what the three do, and each ink in three quarters, a half and a quarter of its tint. */
+static inline int tpdf_print_marks_color_bars(const TpdfPrintMarks *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 5)); }
+
+/* A text under the page, or `None` for none. */
+static inline const TpdfMarkInformation *tpdf_print_marks_information(const TpdfPrintMarks *of) { const TpdfValue *found = tpdf_value_at(of, 6); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* How far outside the bleed box the marks begin, in points. */
+static inline double tpdf_print_marks_offset(const TpdfPrintMarks *of) { return (double)tpdf_value_real(tpdf_value_at(of, 7)); }
+
+/* How long a crop mark is, how large a target is, and how wide the squares of the colour bars are, in points. On a page that is narrower than three or four of them the last two are as much smaller. */
+static inline double tpdf_print_marks_length(const TpdfPrintMarks *of) { return (double)tpdf_value_real(tpdf_value_at(of, 8)); }
+
+/* How wide the lines are, in points. */
+static inline double tpdf_print_marks_weight(const TpdfPrintMarks *of) { return (double)tpdf_value_real(tpdf_value_at(of, 9)); }
+
+static inline TpdfPrintMarks *tpdf_print_marks_new_value(TpdfTokens *tokens, int carrier, int crop, int bleed, int registration, int color_bars, TpdfMarkInformation *information, double offset, double length, double weight) {
+  TpdfPrintMarks *of = tpdf_value_new_record(1441, 0);
+  tpdf_value_push(of, tokens);
+  tpdf_value_push(of, tpdf_value_new_arm(1435, (uint16_t)carrier));
+  tpdf_value_push(of, tpdf_value_new_bool(crop));
+  tpdf_value_push(of, tpdf_value_new_bool(bleed));
+  tpdf_value_push(of, tpdf_value_new_bool(registration));
+  tpdf_value_push(of, tpdf_value_new_bool(color_bars));
+  tpdf_value_push(of, information);
+  tpdf_value_push(of, tpdf_value_new_real(offset));
+  tpdf_value_push(of, tpdf_value_new_real(length));
+  tpdf_value_push(of, tpdf_value_new_real(weight));
+  return of;
+}
+static inline void tpdf_print_marks_set_tokens(TpdfPrintMarks *of, TpdfTokens *tokens) { tpdf_value_set(of, 0, tokens); }
+static inline void tpdf_print_marks_set_carrier(TpdfPrintMarks *of, int carrier) { tpdf_value_set(of, 1, tpdf_value_new_arm(1435, (uint16_t)carrier)); }
+static inline void tpdf_print_marks_set_crop(TpdfPrintMarks *of, int crop) { tpdf_value_set(of, 2, tpdf_value_new_bool(crop)); }
+static inline void tpdf_print_marks_set_bleed(TpdfPrintMarks *of, int bleed) { tpdf_value_set(of, 3, tpdf_value_new_bool(bleed)); }
+static inline void tpdf_print_marks_set_registration(TpdfPrintMarks *of, int registration) { tpdf_value_set(of, 4, tpdf_value_new_bool(registration)); }
+static inline void tpdf_print_marks_set_color_bars(TpdfPrintMarks *of, int color_bars) { tpdf_value_set(of, 5, tpdf_value_new_bool(color_bars)); }
+static inline void tpdf_print_marks_set_information(TpdfPrintMarks *of, TpdfMarkInformation *information) { tpdf_value_set(of, 6, information); }
+static inline void tpdf_print_marks_set_offset(TpdfPrintMarks *of, double offset) { tpdf_value_set(of, 7, tpdf_value_new_real(offset)); }
+static inline void tpdf_print_marks_set_length(TpdfPrintMarks *of, double length) { tpdf_value_set(of, 8, tpdf_value_new_real(length)); }
+static inline void tpdf_print_marks_set_weight(TpdfPrintMarks *of, double weight) { tpdf_value_set(of, 9, tpdf_value_new_real(weight)); }
+
+/* ---- print_marks::PrintMarksError.
+ * Why no page was given marks, and nothing was changed. */
+
+typedef enum TpdfPrintMarksErrorKind {
+  /* A setting, which this names, is no number a mark can be drawn by. */
+  TPDF_PRINT_MARKS_ERROR_SETTING = 0,
+  /* A token in the information stands for nothing. */
+  TPDF_PRINT_MARKS_ERROR_TOKEN = 1,
+  /* The size of the information's style or its leading is none text can be set with, or a document cannot embed one of its fonts. */
+  TPDF_PRINT_MARKS_ERROR_STYLE = 2,
+  /* The document claims to be PDF/A, and a mark is not allowed in one: colour bars where nothing says what its inks look like. */
+  TPDF_PRINT_MARKS_ERROR_REFUSED = 3,
+  /* The document as the editor has it could not be read. */
+  TPDF_PRINT_MARKS_ERROR_UNREADABLE = 4,
+  /* A page could not be changed. */
+  TPDF_PRINT_MARKS_ERROR_PAGE = 5,
+} TpdfPrintMarksErrorKind;
+
+static inline TpdfPrintMarksErrorKind tpdf_print_marks_error_kind(const TpdfPrintMarksError *of) { return (TpdfPrintMarksErrorKind)tpdf_value_arm(of); }
+
+/* A setting, which this names, is no number a mark can be drawn by. */
+static inline const char *tpdf_print_marks_error_setting_value(const TpdfPrintMarksError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_PRINT_MARKS_ERROR_SETTING ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfPrintMarksError *tpdf_print_marks_error_new_setting(const char *value) {
+  TpdfPrintMarksError *of = tpdf_value_new_record(1442, 0);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* A token in the information stands for nothing. */
+static inline const TpdfTokenError *tpdf_print_marks_error_token_value(const TpdfPrintMarksError *of) { return (tpdf_value_arm(of) == TPDF_PRINT_MARKS_ERROR_TOKEN ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPrintMarksError *tpdf_print_marks_error_new_token(TpdfTokenError *value) {
+  TpdfPrintMarksError *of = tpdf_value_new_record(1442, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfPrintMarksError *tpdf_print_marks_error_new_style(void) {
+  TpdfPrintMarksError *of = tpdf_value_new_record(1442, 2);
+  return of;
+}
+
+/* The document claims to be PDF/A, and a mark is not allowed in one: colour bars where nothing says what its inks look like. */
+static inline const TpdfValue *tpdf_print_marks_error_refused_value(const TpdfPrintMarksError *of) { return (tpdf_value_arm(of) == TPDF_PRINT_MARKS_ERROR_REFUSED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPrintMarksError *tpdf_print_marks_error_new_refused(TpdfValue *value) {
+  TpdfPrintMarksError *of = tpdf_value_new_record(1442, 3);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The document as the editor has it could not be read. */
+static inline const TpdfCosOpenError *tpdf_print_marks_error_unreadable_value(const TpdfPrintMarksError *of) { return (tpdf_value_arm(of) == TPDF_PRINT_MARKS_ERROR_UNREADABLE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPrintMarksError *tpdf_print_marks_error_new_unreadable(TpdfCosOpenError *value) {
+  TpdfPrintMarksError *of = tpdf_value_new_record(1442, 4);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfPrintMarksError *tpdf_print_marks_error_new_page(void) {
+  TpdfPrintMarksError *of = tpdf_value_new_record(1442, 5);
   return of;
 }
 

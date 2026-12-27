@@ -57,6 +57,7 @@ const (
 	ChainBroken              Chain = C.TPDF_CHAIN_BROKEN
 	ChainNoAnchors           Chain = C.TPDF_CHAIN_NO_ANCHORS
 	ChainNoSignerCertificate Chain = C.TPDF_CHAIN_NO_SIGNER_CERTIFICATE
+	ChainNotChecked          Chain = C.TPDF_CHAIN_NOT_CHECKED
 )
 
 // Weakness is something accepted that a caller should be told about.

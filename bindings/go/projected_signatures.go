@@ -110,7 +110,7 @@ const (
 
 // ChainValue: How far the certificate chain reached.
 //
-// It is one of ChainValueAnchoredTo, ChainValueSelfSigned, ChainValueIncomplete, ChainValueBroken, ChainValueNoAnchors, ChainValueNoSignerCertificate.
+// It is one of ChainValueAnchoredTo, ChainValueSelfSigned, ChainValueIncomplete, ChainValueBroken, ChainValueNoAnchors, ChainValueNoSignerCertificate, ChainValueNotChecked.
 type ChainValue interface {
 	Value
 	isChainValue()
@@ -194,6 +194,19 @@ func (v ChainValueNoSignerCertificate) write(w *blockWriter) {
 	w.record(1215, 5, 0)
 }
 
+// ChainValueNotChecked: The path was not walked, or not to its end, and why.
+type ChainValueNotChecked struct {
+	// Value: The path was not walked, or not to its end, and why.
+	Value Unchecked
+}
+
+func (ChainValueNotChecked) isChainValue() {}
+
+func (v ChainValueNotChecked) write(w *blockWriter) {
+	w.record(1215, 6, 1)
+	w.value(v.Value)
+}
+
 func readChainValue(r *blockReader) ChainValue {
 	arm, fields := r.arms(1215)
 	switch arm {
@@ -221,6 +234,10 @@ func readChainValue(r *blockReader) ChainValue {
 		v := ChainValueNoSignerCertificate{}
 		r.skip(fields - 0)
 		return v
+	case 6:
+		v := ChainValueNotChecked{Value: readUnchecked(r)}
+		r.skip(fields - 1)
+		return v
 	}
 	panic(r.unknown("ChainValue", arm))
 }
@@ -234,7 +251,7 @@ const (
 	ChangeAdded Change = 0
 	// ChangeAltered: It existed and a later revision wrote it again.
 	ChangeAltered Change = 1
-	// ChangeRemoved: It existed and a later revision freed it.
+	// ChangeRemoved: It existed and a later revision freed it, or wrote null in its place.
 	ChangeRemoved Change = 2
 )
 
@@ -709,9 +726,11 @@ func readModification(r *blockReader) Modification {
 
 // Modifications: Everything later revisions did to a signed document.
 type Modifications struct {
-	// Certification: The certification in force, when this signature certifies the document.
+	// Certification: The certification in force, when this signature certifies the document:
+	// the one it was made with, whatever a later revision has its dictionary say.
 	Certification *Certification
-	// FieldLock: The fields this signature locks, when it locks any.
+	// FieldLock: The fields this signature locks, when it locks any, by what it was made
+	// with too.
 	FieldLock FieldLock
 	// Changes: Every object a revision after the signed bytes wrote, freed or added.
 	Changes []Modification
@@ -769,7 +788,9 @@ type SignatureValue struct {
 	// Contact: `/ContactInfo`.
 	Contact *string
 	// Certification: `/Reference` with `/TransformMethod /DocMDP` (12.8.2.2): this signature
-	// certifies the document and says what later revisions may change.
+	// certifies the document and says what later revisions may change. One
+	// that states no `/P`, or no parameters at all, is of Table 254's default,
+	// `Certification::FormFillAndSigning`.
 	Certification *Certification
 	// FieldLock: `/Reference` with `/TransformMethod /FieldMDP` (12.8.2.4): the form
 	// fields this signature locks against later change.
@@ -1140,7 +1161,8 @@ func (v TouchedSignatureValue) write(w *blockWriter) {
 	w.record(1325, 1, 0)
 }
 
-// TouchedAnnotation: An annotation (12.5), which level 3 permits and level 2 does not.
+// TouchedAnnotation: An annotation (12.5) or what it is drawn as (12.5.5), which level 3
+// permits and level 2 does not.
 type TouchedAnnotation struct{}
 
 func (TouchedAnnotation) isTouched() {}
@@ -1227,7 +1249,7 @@ func readTouched(r *blockReader) Touched {
 
 // Unchecked: Why a check did not produce an answer.
 //
-// It is one of UncheckedNoCms, UncheckedCoverageUnusable, UncheckedNoSigner, UncheckedUnsupportedAlgorithm, UncheckedSignerCertificateMissing, UncheckedUnsupportedKey, UncheckedMalformedSignatureValue, UncheckedNoSignedAttributes, UncheckedContentNotEncapsulated, UncheckedNoMessageDigest.
+// It is one of UncheckedNoCms, UncheckedCoverageUnusable, UncheckedNoSigner, UncheckedUnsupportedAlgorithm, UncheckedSignerCertificateMissing, UncheckedUnsupportedKey, UncheckedMalformedSignatureValue, UncheckedNoSignedAttributes, UncheckedContentNotEncapsulated, UncheckedNoMessageDigest, UncheckedTooMuchToVerify.
 type Unchecked interface {
 	Value
 	isUnchecked()
@@ -1359,6 +1381,17 @@ func (v UncheckedNoMessageDigest) write(w *blockWriter) {
 	w.record(1327, 9, 0)
 }
 
+// UncheckedTooMuchToVerify: The document's signatures take more to verify than is done for a file of
+// its length, all of them together (`MAX_SIGNATURE_WORK_MULTIPLE`), and
+// there was nothing left for this.
+type UncheckedTooMuchToVerify struct{}
+
+func (UncheckedTooMuchToVerify) isUnchecked() {}
+
+func (v UncheckedTooMuchToVerify) write(w *blockWriter) {
+	w.record(1327, 10, 0)
+}
+
 func readUnchecked(r *blockReader) Unchecked {
 	arm, fields := r.arms(1327)
 	switch arm {
@@ -1400,6 +1433,10 @@ func readUnchecked(r *blockReader) Unchecked {
 		return v
 	case 9:
 		v := UncheckedNoMessageDigest{}
+		r.skip(fields - 0)
+		return v
+	case 10:
+		v := UncheckedTooMuchToVerify{}
 		r.skip(fields - 0)
 		return v
 	}
@@ -1767,4 +1804,10 @@ func (v VerdictValue) IsTrusted() (answer bool, err error) {
 		return
 	}
 	return out != 0, nil
+}
+
+// VerdictMaxSignatureWorkMultiple: The most that is digested and verified for the signatures of a document, all of them
+// together, in bytes for each byte of its file.
+func VerdictMaxSignatureWorkMultiple() uint64 {
+	return uint64(C.tpdf_verdict_max_signature_work_multiple())
 }

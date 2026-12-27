@@ -1612,10 +1612,14 @@ type RenderOptions struct {
 	// rather than keeping a result. The pixels and the warnings are the
 	// render's without the hint. Off by default.
 	NoCache bool
+	// Hairlines: The hairline fix-up of a print render (`Hairlines`): the least width a
+	// line has on the paper, which a press does not hold thinner. `None`, the
+	// default, draws every line as the page has it.
+	Hairlines *Hairlines
 }
 
 func (v RenderOptions) write(w *blockWriter) {
-	w.record(172, 0, 37)
+	w.record(172, 0, 38)
 	w.real(v.Scale)
 	w.real(v.Magnification)
 	w.value(v.Format)
@@ -1669,11 +1673,12 @@ func (v RenderOptions) write(w *blockWriter) {
 		writeList(w, v.CullTo, func(w *blockWriter, v PixelRegion) { v.write(w) })
 	}
 	w.bool(v.NoCache)
+	writeOption(w, v.Hairlines, func(w *blockWriter, v Hairlines) { v.write(w) })
 }
 
 func readRenderOptions(r *blockReader) RenderOptions {
-	more := r.record(172, 37)
-	v := RenderOptions{Scale: r.real(), Magnification: r.real(), Format: readPixelFormatValue(r), Cancel: readNilable(r, readCancelToken), Annotations: r.bool(), Content: r.bool(), Widgets: r.bool(), OtherAnnotations: r.bool(), Artwork: readArm[ArtworkRendering](r, 198), Region: readOption(r, readPixelRegion), AllowCmyk: r.bool(), SimulateOverprint: r.bool(), Proof: readNilable(r, readSoftProof), ProofIntent: readOption(r, readIntentProof), Destination: readNilable(r, readIccDestination), Antialias: r.bool(), GraphicsBits: readUint[uint8](r), TextBits: readUint[uint8](r), HardEdge: readArm[HardEdge](r, 129), ThinnestLine: readOption(r, (*blockReader).real), Subpixel: readOption(r, func(r *blockReader) SubpixelOrder { return readArm[SubpixelOrder](r, 189) }), TextContrast: readUint[uint8](r), StemDarkening: r.bool(), Hinting: readArm[Hinting](r, 130), Transparent: r.bool(), Premultiplied: r.bool(), Stats: r.bool(), Usage: readOption(r, func(r *blockReader) Usage { return readArm[Usage](r, 194) }), Layers: readLayerOptions(r), Parallelism: readParallelism(r), ForcedColours: readOption(r, readForcedColours), Cull: readCull(r), Black: readBlack(r), LayoutOnly: r.bool(), NoInterpolation: r.bool(), CullTo: readNilable(r, func(r *blockReader) []PixelRegion { return readList(r, readPixelRegion) }), NoCache: r.bool()}
+	more := r.record(172, 38)
+	v := RenderOptions{Scale: r.real(), Magnification: r.real(), Format: readPixelFormatValue(r), Cancel: readNilable(r, readCancelToken), Annotations: r.bool(), Content: r.bool(), Widgets: r.bool(), OtherAnnotations: r.bool(), Artwork: readArm[ArtworkRendering](r, 198), Region: readOption(r, readPixelRegion), AllowCmyk: r.bool(), SimulateOverprint: r.bool(), Proof: readNilable(r, readSoftProof), ProofIntent: readOption(r, readIntentProof), Destination: readNilable(r, readIccDestination), Antialias: r.bool(), GraphicsBits: readUint[uint8](r), TextBits: readUint[uint8](r), HardEdge: readArm[HardEdge](r, 129), ThinnestLine: readOption(r, (*blockReader).real), Subpixel: readOption(r, func(r *blockReader) SubpixelOrder { return readArm[SubpixelOrder](r, 189) }), TextContrast: readUint[uint8](r), StemDarkening: r.bool(), Hinting: readArm[Hinting](r, 130), Transparent: r.bool(), Premultiplied: r.bool(), Stats: r.bool(), Usage: readOption(r, func(r *blockReader) Usage { return readArm[Usage](r, 194) }), Layers: readLayerOptions(r), Parallelism: readParallelism(r), ForcedColours: readOption(r, readForcedColours), Cull: readCull(r), Black: readBlack(r), LayoutOnly: r.bool(), NoInterpolation: r.bool(), CullTo: readNilable(r, func(r *blockReader) []PixelRegion { return readList(r, readPixelRegion) }), NoCache: r.bool(), Hairlines: readOption(r, readHairlines)}
 	r.skip(more)
 	return v
 }
@@ -2543,6 +2548,32 @@ const (
 	ArtworkRenderingNever ArtworkRendering = 2
 )
 
+// Hairlines: The hairline fix-up of a print render (`RenderOptions::hairlines`): what a
+// line is no thinner than.
+type Hairlines struct {
+	// Minimum: The least width of a line, in points on the paper, 1/72 inch: 0.25 is
+	// usual for a line of one ink, and more for one that is several inks or is
+	// left open in them. A width that is not a finite number above zero is no
+	// fix-up.
+	Minimum float64
+	// FilledRules: Whether a rule drawn as a thin filled rectangle is a line too, as
+	// producers draw the borders of tables and what underlines a word.
+	FilledRules bool
+}
+
+func (v Hairlines) write(w *blockWriter) {
+	w.record(1432, 0, 2)
+	w.real(v.Minimum)
+	w.bool(v.FilledRules)
+}
+
+func readHairlines(r *blockReader) Hairlines {
+	more := r.record(1432, 2)
+	v := Hairlines{Minimum: r.real(), FilledRules: r.bool()}
+	r.skip(more)
+	return v
+}
+
 // ToPbm: **The 1-bit page as a PBM file** (`P4`): its header the description's
 // minimal subset, `P4`, then the width and the height, and its rows the
 // bits as the page holds them — a set bit black, which is PBM's `1` —
@@ -2782,6 +2813,16 @@ func (v *Document) WithCacheLimits(limits CacheLimits) (answer *Document, err er
 		return
 	}
 	return ownDocument(out), nil
+}
+
+// HairlinesNew: Every line no thinner than `minimum` points, those drawn as thin filled
+// rectangles among them.
+func HairlinesNew(minimum float64) (answer Hairlines, err error) {
+	var out *C.TpdfHairlines
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_hairlines_new(C.double(minimum), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, readHairlines)
 }
 
 // Channels: How many components the device takes: one for a grey device, three

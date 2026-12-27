@@ -20,6 +20,30 @@ tinker_pdf_values::holds!(
     std::sync::Arc<dyn tinker_pdf::SecurityHandler>
 );
 
+/// Asks the host's `handler` for what this document is encrypted by, where
+/// `/Filter` names no handler of the engine's own, and installs what it
+/// answers: `None` where it is not asked and where it has nothing for it.
+#[pyfunction]
+#[pyo3(name = "unlock_with", signature = (this, handler))]
+fn cos_document_unlock_with(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::model::PyCosDocument>,
+    handler: &Bound<'_, crate::projected::security_handlers::PySecurityHandler>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "cos_document")?;
+    let handler = handler.try_borrow()?;
+    let handler = crossing::lent(&*handler, "handler")?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::CosDocument::unlock_with(this, handler))
+            .map_err(|error| crossing::refused(py, error, "#1424;", &cx))?,
+        "?#6;",
+        &cx,
+    )
+}
+
 /// The encrypted document this one is a wrapper of (`wrapper`), or `None`
 /// where it carries none: an attached file whose file specification says that
 /// it is an encrypted payload, the one the document's collection opens first
@@ -299,6 +323,12 @@ fn wrapper_wrap(
 /// Puts what the area has in the module.
 pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PySecurityHandler>()?;
+    method(
+        module,
+        "CosDocument",
+        "unlock_with",
+        wrap_pyfunction!(cos_document_unlock_with, module)?.into_any(),
+    )?;
     method(
         module,
         "Document",

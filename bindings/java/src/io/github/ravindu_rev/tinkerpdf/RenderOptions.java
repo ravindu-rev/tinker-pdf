@@ -42,16 +42,17 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param noInterpolation The no-interpolation hint: every image is sampled as if its <code>/Interpolate</code> were false (8.9.5.3), so an image that asked to be smoothed when magnified is drawn as one that did not. Off by default.
  * @param cullTo Culls the render to rectangles of the page's pixels (<code>docs/design/render-controls.md</code>, "Culling to rectangles"), in the coordinates <code>RenderOptions::region</code> takes: a fill, a stroke, a glyph, an image or an <code>sh</code> whose bounds miss every rectangle is not painted, so a viewer drawing what changed pays for what is inside it. Inside the rectangles the render is the render without them byte for byte, and nothing wholly outside them is painted; between, a mark that reaches into one is drawn whole. Clips, groups, soft masks and a tiling cell's content always run, and a 1-bit page screened by error diffusion, whose bits carry their neighbours' error, is drawn whole. <code>None</code>, the default, paints everything.
  * @param noCache The no-cache hint (<code>docs/design/render-controls.md</code>, "The no-cache hint"): the render neither reads nor fills the caches whose hits <code>Stats</code> counts — the font programs, the decoded images, the compiled ICC transforms and the glyph outlines a resource scope keeps, the glyph masks a render keeps, and the document's cache under <code>Document::with_cache_limits</code>, whose budget it still reads — so it counts no hit of any of them and leaves each as it was, a display list's among them. The form scopes, what a scope reads once a name and a render's decoded streams stay in force, since each bounds work rather than keeping a result. The pixels and the warnings are the render's without the hint. Off by default.
+ * @param hairlines The hairline fix-up of a print render (<code>Hairlines</code>): the least width a line has on the paper, which a press does not hold thinner. <code>None</code>, the default, draws every line as the page has it.
  */
-public record RenderOptions(double scale, double magnification, PixelFormat format, CancelToken cancel, boolean annotations, boolean content, boolean widgets, boolean otherAnnotations, ArtworkRendering artwork, PixelRegion region, boolean allowCmyk, boolean simulateOverprint, SoftProof proof, IntentProof proofIntent, IccDestination destination, boolean antialias, int graphicsBits, int textBits, HardEdge hardEdge, Double thinnestLine, SubpixelOrder subpixel, int textContrast, boolean stemDarkening, Hinting hinting, boolean transparent, boolean premultiplied, boolean stats, TinkerPdf.Usage usage, LayerOptions layers, Parallelism parallelism, ForcedColours forcedColours, Cull cull, Black black, boolean layoutOnly, boolean noInterpolation, java.util.List<PixelRegion> cullTo, boolean noCache) implements Value {
+public record RenderOptions(double scale, double magnification, PixelFormat format, CancelToken cancel, boolean annotations, boolean content, boolean widgets, boolean otherAnnotations, ArtworkRendering artwork, PixelRegion region, boolean allowCmyk, boolean simulateOverprint, SoftProof proof, IntentProof proofIntent, IccDestination destination, boolean antialias, int graphicsBits, int textBits, HardEdge hardEdge, Double thinnestLine, SubpixelOrder subpixel, int textContrast, boolean stemDarkening, Hinting hinting, boolean transparent, boolean premultiplied, boolean stats, TinkerPdf.Usage usage, LayerOptions layers, Parallelism parallelism, ForcedColours forcedColours, Cull cull, Black black, boolean layoutOnly, boolean noInterpolation, java.util.List<PixelRegion> cullTo, boolean noCache, Hairlines hairlines) implements Value {
     static RenderOptions read(BlockReader r) {
         r.record(172);
-        return r.done(r.more(37), new RenderOptions(r.real(), r.real(), PixelFormat.read(r), r.option(x0 -> CancelToken.own(r.object(NativeRendering.tpdf_cancel_token_take))), r.bool(), r.bool(), r.bool(), r.bool(), r.arm(198, ArtworkRendering.values()), r.option(PixelRegion::read), r.bool(), r.bool(), r.option(x0 -> SoftProof.own(r.object(NativeRendering.tpdf_soft_proof_take))), r.option(IntentProof::read), r.option(x0 -> IccDestination.own(r.object(NativeRendering.tpdf_icc_destination_take))), r.bool(), Math.toIntExact(r.unsigned()), Math.toIntExact(r.unsigned()), r.arm(129, HardEdge.values()), r.option(BlockReader::real), r.option(x0 -> r.arm(189, SubpixelOrder.values())), Math.toIntExact(r.unsigned()), r.bool(), r.arm(130, Hinting.values()), r.bool(), r.bool(), r.bool(), r.option(x0 -> r.arm(194, TinkerPdf.Usage.values())), LayerOptions.read(r), Parallelism.read(r), r.option(ForcedColours::read), Cull.read(r), Black.read(r), r.bool(), r.bool(), r.option(x0 -> r.list(PixelRegion::read)), r.bool()));
+        return r.done(r.more(38), new RenderOptions(r.real(), r.real(), PixelFormat.read(r), r.option(x0 -> CancelToken.own(r.object(NativeRendering.tpdf_cancel_token_take))), r.bool(), r.bool(), r.bool(), r.bool(), r.arm(198, ArtworkRendering.values()), r.option(PixelRegion::read), r.bool(), r.bool(), r.option(x0 -> SoftProof.own(r.object(NativeRendering.tpdf_soft_proof_take))), r.option(IntentProof::read), r.option(x0 -> IccDestination.own(r.object(NativeRendering.tpdf_icc_destination_take))), r.bool(), Math.toIntExact(r.unsigned()), Math.toIntExact(r.unsigned()), r.arm(129, HardEdge.values()), r.option(BlockReader::real), r.option(x0 -> r.arm(189, SubpixelOrder.values())), Math.toIntExact(r.unsigned()), r.bool(), r.arm(130, Hinting.values()), r.bool(), r.bool(), r.bool(), r.option(x0 -> r.arm(194, TinkerPdf.Usage.values())), LayerOptions.read(r), Parallelism.read(r), r.option(ForcedColours::read), Cull.read(r), Black.read(r), r.bool(), r.bool(), r.option(x0 -> r.list(PixelRegion::read)), r.bool(), r.option(Hairlines::read)));
     }
 
     @Override
     public void write(BlockWriter w) {
-        w.record(172, 0, 37);
+        w.record(172, 0, 38);
         w.real(scale);
         w.real(magnification);
         w.value(format);
@@ -89,6 +90,7 @@ public record RenderOptions(double scale, double magnification, PixelFormat form
         w.bool(noInterpolation);
         w.list(cullTo, (x0, v0) -> w.value(v0));
         w.bool(noCache);
+        w.value(hairlines);
     }
 
     /** The facade's default, to set the fields of. */
@@ -102,187 +104,192 @@ public record RenderOptions(double scale, double magnification, PixelFormat form
 
     /** The same with another {@link #scale}. */
     public RenderOptions withScale(double scale) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #magnification}. */
     public RenderOptions withMagnification(double magnification) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #format}. */
     public RenderOptions withFormat(PixelFormat format) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #cancel}. */
     public RenderOptions withCancel(CancelToken cancel) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #annotations}. */
     public RenderOptions withAnnotations(boolean annotations) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #content}. */
     public RenderOptions withContent(boolean content) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #widgets}. */
     public RenderOptions withWidgets(boolean widgets) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #otherAnnotations}. */
     public RenderOptions withOtherAnnotations(boolean otherAnnotations) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #artwork}. */
     public RenderOptions withArtwork(ArtworkRendering artwork) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #region}. */
     public RenderOptions withRegion(PixelRegion region) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #allowCmyk}. */
     public RenderOptions withAllowCmyk(boolean allowCmyk) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #simulateOverprint}. */
     public RenderOptions withSimulateOverprint(boolean simulateOverprint) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #proof}. */
     public RenderOptions withProof(SoftProof proof) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #proofIntent}. */
     public RenderOptions withProofIntent(IntentProof proofIntent) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #destination}. */
     public RenderOptions withDestination(IccDestination destination) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #antialias}. */
     public RenderOptions withAntialias(boolean antialias) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #graphicsBits}. */
     public RenderOptions withGraphicsBits(int graphicsBits) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #textBits}. */
     public RenderOptions withTextBits(int textBits) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #hardEdge}. */
     public RenderOptions withHardEdge(HardEdge hardEdge) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #thinnestLine}. */
     public RenderOptions withThinnestLine(Double thinnestLine) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #subpixel}. */
     public RenderOptions withSubpixel(SubpixelOrder subpixel) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #textContrast}. */
     public RenderOptions withTextContrast(int textContrast) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #stemDarkening}. */
     public RenderOptions withStemDarkening(boolean stemDarkening) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #hinting}. */
     public RenderOptions withHinting(Hinting hinting) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #transparent}. */
     public RenderOptions withTransparent(boolean transparent) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #premultiplied}. */
     public RenderOptions withPremultiplied(boolean premultiplied) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #stats}. */
     public RenderOptions withStats(boolean stats) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #usage}. */
     public RenderOptions withUsage(TinkerPdf.Usage usage) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #layers}. */
     public RenderOptions withLayers(LayerOptions layers) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #parallelism}. */
     public RenderOptions withParallelism(Parallelism parallelism) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #forcedColours}. */
     public RenderOptions withForcedColours(ForcedColours forcedColours) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #cull}. */
     public RenderOptions withCull(Cull cull) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #black}. */
     public RenderOptions withBlack(Black black) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #layoutOnly}. */
     public RenderOptions withLayoutOnly(boolean layoutOnly) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #noInterpolation}. */
     public RenderOptions withNoInterpolation(boolean noInterpolation) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #cullTo}. */
     public RenderOptions withCullTo(java.util.List<PixelRegion> cullTo) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** The same with another {@link #noCache}. */
     public RenderOptions withNoCache(boolean noCache) {
-        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache);
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
+    }
+
+    /** The same with another {@link #hairlines}. */
+    public RenderOptions withHairlines(Hairlines hairlines) {
+        return new RenderOptions(scale, magnification, format, cancel, annotations, content, widgets, otherAnnotations, artwork, region, allowCmyk, simulateOverprint, proof, proofIntent, destination, antialias, graphicsBits, textBits, hardEdge, thinnestLine, subpixel, textContrast, stemDarkening, hinting, transparent, premultiplied, stats, usage, layers, parallelism, forcedColours, cull, black, layoutOnly, noInterpolation, cullTo, noCache, hairlines);
     }
 
     /** Options rendering at a resolution in dots per inch. */

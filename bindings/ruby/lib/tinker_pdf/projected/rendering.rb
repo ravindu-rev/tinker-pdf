@@ -46,6 +46,7 @@ module TinkerPdf
     extern 'int tpdf_cull_is_none(void *cull, int *out)'
     extern 'int tpdf_document_cache_limits(void *document, void **out)'
     extern 'int tpdf_document_with_cache_limits(void *document, void *limits, void **out)'
+    extern 'int tpdf_hairlines_new(double minimum, void **out)'
     extern 'int tpdf_icc_destination_channels(void *icc_destination, uint64_t *out)'
     extern 'int tpdf_icc_destination_data_space(void *icc_destination, void **out)'
     extern 'int tpdf_icc_destination_new(const uint8_t *profile, size_t profile_len, void **out)'
@@ -422,7 +423,8 @@ module TinkerPdf
   # no_interpolation:: The no-interpolation hint: every image is sampled as if its `/Interpolate` were false (8.9.5.3), so an image that asked to be smoothed when magnified is drawn as one that did not. Off by default.
   # cull_to:: Culls the render to rectangles of the page's pixels (`docs/design/render-controls.md`, "Culling to rectangles"), in the coordinates `RenderOptions::region` takes: a fill, a stroke, a glyph, an image or an `sh` whose bounds miss every rectangle is not painted, so a viewer drawing what changed pays for what is inside it. Inside the rectangles the render is the render without them byte for byte, and nothing wholly outside them is painted; between, a mark that reaches into one is drawn whole. Clips, groups, soft masks and a tiling cell's content always run, and a 1-bit page screened by error diffusion, whose bits carry their neighbours' error, is drawn whole. `None`, the default, paints everything.
   # no_cache:: The no-cache hint (`docs/design/render-controls.md`, "The no-cache hint"): the render neither reads nor fills the caches whose hits `Stats` counts — the font programs, the decoded images, the compiled ICC transforms and the glyph outlines a resource scope keeps, the glyph masks a render keeps, and the document's cache under `Document::with_cache_limits`, whose budget it still reads — so it counts no hit of any of them and leaves each as it was, a display list's among them. The form scopes, what a scope reads once a name and a render's decoded streams stay in force, since each bounds work rather than keeping a result. The pixels and the warnings are the render's without the hint. Off by default.
-  RenderOptions = Values.struct(172, 'RenderOptions', scale: 'r', magnification: 'r', format: '#162;', cancel: '?#108;', annotations: 'b', content: 'b', widgets: 'b', other_annotations: 'b', artwork: '#198;', region: '?#163;', allow_cmyk: 'b', simulate_overprint: 'b', proof: '?#180;', proof_intent: '?#141;', destination: '?#131;', antialias: 'b', graphics_bits: 'u8', text_bits: 'u8', hard_edge: '#129;', thinnest_line: '?r', subpixel: '?#189;', text_contrast: 'u8', stem_darkening: 'b', hinting: '#130;', transparent: 'b', premultiplied: 'b', stats: 'b', usage: '?#194;', layers: '#143;', parallelism: '#154;', forced_colours: '?#125;', cull: '#117;', black: '#103;', layout_only: 'b', no_interpolation: 'b', cull_to: '?[#163;', no_cache: 'b')
+  # hairlines:: The hairline fix-up of a print render (`Hairlines`): the least width a line has on the paper, which a press does not hold thinner. `None`, the default, draws every line as the page has it.
+  RenderOptions = Values.struct(172, 'RenderOptions', scale: 'r', magnification: 'r', format: '#162;', cancel: '?#108;', annotations: 'b', content: 'b', widgets: 'b', other_annotations: 'b', artwork: '#198;', region: '?#163;', allow_cmyk: 'b', simulate_overprint: 'b', proof: '?#180;', proof_intent: '?#141;', destination: '?#131;', antialias: 'b', graphics_bits: 'u8', text_bits: 'u8', hard_edge: '#129;', thinnest_line: '?r', subpixel: '?#189;', text_contrast: 'u8', stem_darkening: 'b', hinting: '#130;', transparent: 'b', premultiplied: 'b', stats: 'b', usage: '?#194;', layers: '#143;', parallelism: '#154;', forced_colours: '?#125;', cull: '#117;', black: '#103;', layout_only: 'b', no_interpolation: 'b', cull_to: '?[#163;', no_cache: 'b', hairlines: '?#1432;')
 
   # The facade's RenderWarning.
   #
@@ -556,6 +558,13 @@ module TinkerPdf
     ALWAYS: 1,
     NEVER: 2
   )
+
+  # The hairline fix-up of a print render (`RenderOptions::hairlines`): what a
+  # line is no thinner than.
+  #
+  # minimum:: The least width of a line, in points on the paper, 1/72 inch: 0.25 is usual for a line of one ink, and more for one that is several inks or is left open in them. A width that is not a finite number above zero is no fix-up.
+  # filled_rules:: Whether a rule drawn as a thin filled rectangle is a line too, as producers draw the borders of tables and what underlines a word.
+  Hairlines = Values.struct(1432, 'Hairlines', minimum: 'r', filled_rules: 'b')
 
   # The most spot channels a `PixelFormat::Plates` canvas carries beside its
   # four process channels: sixty-eight colour channels and an alpha, sixty-nine
@@ -765,6 +774,16 @@ module TinkerPdf
     # The facade's default, to set the fields of.
     def self.default
       Crossing.open { |call| call.answer('#125;') { |out| Native.tpdf_forced_colours_default(out) } }
+    end
+  end
+
+  class Hairlines
+    # Every line no thinner than `minimum` points, those drawn as thin filled
+    # rectangles among them.
+    def self.new_value(minimum)
+      Crossing.open do |call|
+        call.answer('#1432;') { |out| Native.tpdf_hairlines_new(minimum, out) }
+      end
     end
   end
 

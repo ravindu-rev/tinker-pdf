@@ -1255,6 +1255,303 @@ func DefaultWatermarked() (answer Watermarked, err error) {
 	return takeValue(out, readWatermarked)
 }
 
+// MarkCarrier: What of a page a printer's marks are.
+type MarkCarrier int
+
+// The arms of MarkCarrier.
+const (
+	// MarkCarrierAnnotations: Annotations of the page (12.5.6.20), one for each mark, which is how PDF keeps
+	// them apart from what the page draws. They are printed, and they are drawn by
+	// whatever draws annotations.
+	MarkCarrierAnnotations MarkCarrier = 0
+	// MarkCarrierContent: The page's content, as an artifact of its own (14.8.2.2.2): for whatever draws
+	// no annotations.
+	MarkCarrierContent MarkCarrier = 1
+)
+
+// MarkInformation: The text that `PrintMarks::information` puts under a page.
+type MarkInformation struct {
+	// Text: What it says: a text with the tokens of `Tokens` in it, `{file} {date}
+	// {page}/{pages}`.
+	Text string
+	// Style: What it is set in. One that is longer than the page is wide goes on on the next
+	// line.
+	Style TextStyle
+}
+
+func (v MarkInformation) write(w *blockWriter) {
+	w.record(1436, 0, 2)
+	w.text(v.Text)
+	v.Style.write(w)
+}
+
+func readMarkInformation(r *blockReader) MarkInformation {
+	more := r.record(1436, 2)
+	v := MarkInformation{Text: r.text(), Style: readTextStyle(r)}
+	r.skip(more)
+	return v
+}
+
+// Marked: What `PrintMarks::add` put on a document's pages.
+type Marked struct {
+	// Pages: The pages that have marks, in their order.
+	Pages []MarkedPage
+	// Missing: The characters of the information that no font of its style has a glyph for,
+	// each once: each is drawn as its font's `.notdef` glyph.
+	Missing []rune
+}
+
+func (v Marked) write(w *blockWriter) {
+	w.record(1437, 0, 2)
+	writeList(w, v.Pages, func(w *blockWriter, v MarkedPage) { v.write(w) })
+	writeList(w, v.Missing, func(w *blockWriter, v rune) { w.uint(uint64(v)) })
+}
+
+func readMarked(r *blockReader) Marked {
+	more := r.record(1437, 2)
+	v := Marked{Pages: readList(r, readMarkedPage), Missing: readList(r, readRune)}
+	r.skip(more)
+	return v
+}
+
+// MarkedPage: A page that was given marks, its boxes as they are now. Everything is in its default
+// user space.
+type MarkedPage struct {
+	// Page: Its place in the document, counted from zero.
+	Page uint32
+	// Media: Its media box, which holds every mark.
+	Media Rect
+	// Crop: Its crop box, which does too, so that they are seen.
+	Crop Rect
+	// Bleed: Its bleed box, which is where it was.
+	Bleed Rect
+	// Trim: What the marks are round: its trim box, which is where it was, or the art box
+	// of a page of PDF/X that has one in its place.
+	Trim Rect
+	// Marks: The marks.
+	Marks []PlacedMark
+}
+
+func (v MarkedPage) write(w *blockWriter) {
+	w.record(1438, 0, 6)
+	w.uint(uint64(v.Page))
+	v.Media.write(w)
+	v.Crop.write(w)
+	v.Bleed.write(w)
+	v.Trim.write(w)
+	writeList(w, v.Marks, func(w *blockWriter, v PlacedMark) { v.write(w) })
+}
+
+func readMarkedPage(r *blockReader) MarkedPage {
+	more := r.record(1438, 6)
+	v := MarkedPage{Page: readUint[uint32](r), Media: readRect(r), Crop: readRect(r), Bleed: readRect(r), Trim: readRect(r), Marks: readList(r, readPlacedMark)}
+	r.skip(more)
+	return v
+}
+
+// PlacedMark: A mark on a page.
+type PlacedMark struct {
+	// Kind: What it is.
+	Kind PrintMark
+	// Rect: The box of what it draws, in the page's default user space.
+	Rect Rect
+}
+
+func (v PlacedMark) write(w *blockWriter) {
+	w.record(1439, 0, 2)
+	w.arm(1440, int(v.Kind))
+	v.Rect.write(w)
+}
+
+func readPlacedMark(r *blockReader) PlacedMark {
+	more := r.record(1439, 2)
+	v := PlacedMark{Kind: readArm[PrintMark](r, 1440), Rect: readRect(r)}
+	r.skip(more)
+	return v
+}
+
+// PrintMark: A kind of printer's mark.
+type PrintMark int
+
+// The arms of PrintMark.
+const (
+	// PrintMarkCrop: A line that the paper is cut along.
+	PrintMarkCrop PrintMark = 0
+	// PrintMarkBleed: A line that says how far what the page draws goes past that.
+	PrintMarkBleed PrintMark = 1
+	// PrintMarkRegistrationTarget: A target that the plates are laid on each other by.
+	PrintMarkRegistrationTarget PrintMark = 2
+	// PrintMarkColorBar: Squares of ink beside each other.
+	PrintMarkColorBar PrintMark = 3
+	// PrintMarkPageInformation: The text that says what the page is.
+	PrintMarkPageInformation PrintMark = 4
+)
+
+// PrintMarks: The marks that pages are given, and how.
+type PrintMarks struct {
+	// Tokens: Which pages have them, and what the tokens of `PrintMarks::information` stand
+	// for.
+	Tokens Tokens
+	// Carrier: What of a page they are.
+	Carrier MarkCarrier
+	// Crop: Two lines at each corner of the trim box, in line with its sides: what the
+	// paper is cut along.
+	Crop bool
+	// Bleed: The same of the bleed box, half as long, on each side where that is not the
+	// trim box's.
+	Bleed bool
+	// Registration: A circle and a cross in the middle of each side, in every ink (8.6.6.4): what
+	// the plates are laid on each other by.
+	Registration bool
+	// ColorBars: Squares over the page in each ink that it is printed with: each ink by itself,
+	// what every two of cyan, magenta and yellow make and what the three do, and
+	// each ink in three quarters, a half and a quarter of its tint.
+	ColorBars bool
+	// Information: A text under the page, or `None` for none.
+	Information *MarkInformation
+	// Offset: How far outside the bleed box the marks begin, in points.
+	Offset float64
+	// Length: How long a crop mark is, how large a target is, and how wide the squares of the
+	// colour bars are, in points. On a page that is narrower than three or four of
+	// them the last two are as much smaller.
+	Length float64
+	// Weight: How wide the lines are, in points.
+	Weight float64
+}
+
+func (v PrintMarks) write(w *blockWriter) {
+	w.record(1441, 0, 10)
+	v.Tokens.write(w)
+	w.arm(1435, int(v.Carrier))
+	w.bool(v.Crop)
+	w.bool(v.Bleed)
+	w.bool(v.Registration)
+	w.bool(v.ColorBars)
+	writeOption(w, v.Information, func(w *blockWriter, v MarkInformation) { v.write(w) })
+	w.real(v.Offset)
+	w.real(v.Length)
+	w.real(v.Weight)
+}
+
+func readPrintMarks(r *blockReader) PrintMarks {
+	more := r.record(1441, 10)
+	v := PrintMarks{Tokens: readTokens(r), Carrier: readArm[MarkCarrier](r, 1435), Crop: r.bool(), Bleed: r.bool(), Registration: r.bool(), ColorBars: r.bool(), Information: readOption(r, readMarkInformation), Offset: r.real(), Length: r.real(), Weight: r.real()}
+	r.skip(more)
+	return v
+}
+
+// PrintMarksError: Why no page was given marks, and nothing was changed.
+//
+// It is one of PrintMarksErrorSetting, PrintMarksErrorToken, PrintMarksErrorStyle, PrintMarksErrorRefused, PrintMarksErrorUnreadable, PrintMarksErrorPage.
+type PrintMarksError interface {
+	Value
+	isPrintMarksError()
+}
+
+// PrintMarksErrorSetting: A setting, which this names, is no number a mark can be drawn by.
+type PrintMarksErrorSetting struct {
+	// Value: A setting, which this names, is no number a mark can be drawn by.
+	Value string
+}
+
+func (PrintMarksErrorSetting) isPrintMarksError() {}
+
+func (v PrintMarksErrorSetting) write(w *blockWriter) {
+	w.record(1442, 0, 1)
+	w.text(v.Value)
+}
+
+// PrintMarksErrorToken: A token in the information stands for nothing.
+type PrintMarksErrorToken struct {
+	// Value: A token in the information stands for nothing.
+	Value TokenError
+}
+
+func (PrintMarksErrorToken) isPrintMarksError() {}
+
+func (v PrintMarksErrorToken) write(w *blockWriter) {
+	w.record(1442, 1, 1)
+	v.Value.write(w)
+}
+
+// PrintMarksErrorStyle: The size of the information's style or its leading is none text can be set
+// with, or a document cannot embed one of its fonts.
+type PrintMarksErrorStyle struct{}
+
+func (PrintMarksErrorStyle) isPrintMarksError() {}
+
+func (v PrintMarksErrorStyle) write(w *blockWriter) {
+	w.record(1442, 2, 0)
+}
+
+// PrintMarksErrorRefused: The document claims to be PDF/A, and a mark is not allowed in one: colour bars
+// where nothing says what its inks look like.
+type PrintMarksErrorRefused struct {
+	// Value: The document claims to be PDF/A, and a mark is not allowed in one: colour bars
+	// where nothing says what its inks look like.
+	Value []ArchivalRefusal
+}
+
+func (PrintMarksErrorRefused) isPrintMarksError() {}
+
+func (v PrintMarksErrorRefused) write(w *blockWriter) {
+	w.record(1442, 3, 1)
+	writeList(w, v.Value, func(w *blockWriter, v ArchivalRefusal) { w.value(v) })
+}
+
+// PrintMarksErrorUnreadable: The document as the editor has it could not be read.
+type PrintMarksErrorUnreadable struct {
+	// Value: The document as the editor has it could not be read.
+	Value CosOpenError
+}
+
+func (PrintMarksErrorUnreadable) isPrintMarksError() {}
+
+func (v PrintMarksErrorUnreadable) write(w *blockWriter) {
+	w.record(1442, 4, 1)
+	w.value(v.Value)
+}
+
+// PrintMarksErrorPage: A page could not be changed.
+type PrintMarksErrorPage struct{}
+
+func (PrintMarksErrorPage) isPrintMarksError() {}
+
+func (v PrintMarksErrorPage) write(w *blockWriter) {
+	w.record(1442, 5, 0)
+}
+
+func readPrintMarksError(r *blockReader) PrintMarksError {
+	arm, fields := r.arms(1442)
+	switch arm {
+	case 0:
+		v := PrintMarksErrorSetting{Value: r.text()}
+		r.skip(fields - 1)
+		return v
+	case 1:
+		v := PrintMarksErrorToken{Value: readTokenError(r)}
+		r.skip(fields - 1)
+		return v
+	case 2:
+		v := PrintMarksErrorStyle{}
+		r.skip(fields - 0)
+		return v
+	case 3:
+		v := PrintMarksErrorRefused{Value: readList(r, readArchivalRefusal)}
+		r.skip(fields - 1)
+		return v
+	case 4:
+		v := PrintMarksErrorUnreadable{Value: readCosOpenError(r)}
+		r.skip(fields - 1)
+		return v
+	case 5:
+		v := PrintMarksErrorPage{}
+		r.skip(fields - 0)
+		return v
+	}
+	panic(r.unknown("PrintMarksError", arm))
+}
+
 // AddTo: Registers it with `builder` under a resource name, with the fonts, the
 // images and everything else it is drawn with, for `PageBuilder::image`
 // to draw at any place and size, as it draws an image of pixels
@@ -1585,6 +1882,49 @@ func TokensNew(date DateValue) (answer Tokens, err error) {
 		return
 	}
 	return takeValue(out, readTokens)
+}
+
+// Add: Puts the marks on the pages of `editor`'s document, in the place of those that
+// this put there before.
+func (v PrintMarks) Add(editor *Editor) (answer Marked, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_v := c.value(func(w *blockWriter) { v.write(w) })
+	defer runtime.KeepAlive(editor)
+	var out *C.TpdfMarked
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_print_marks_add(c_v, editor.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, readMarked)
+}
+
+// PrintMarksNew: Crop marks, bleed marks, targets and colour bars for the pages `tokens` says,
+// and no text: a quarter of an inch long, an eighth of one outside the bleed box,
+// and a quarter of a point wide.
+func PrintMarksNew(tokens Tokens) (answer PrintMarks, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_tokens := c.value(func(w *blockWriter) { tokens.write(w) })
+	var out *C.TpdfPrintMarks
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_print_marks_new(c_tokens, &out) }); err != nil {
+		return
+	}
+	return takeValue(out, readPrintMarks)
+}
+
+// PrintMarksRemove: Takes the marks that `PrintMarks::add` put there off those of `pages` that have
+// any, and returns their places. Each keeps the paper that it was given for them, and
+// its trim box says what of it is the page.
+func PrintMarksRemove(editor *Editor, pages PageSet) (answer []uint32, err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(editor)
+	c_pages := c.value(func(w *blockWriter) { pages.write(w) })
+	var out *C.TpdfValue
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_print_marks_remove(editor.lent(), c_pages, &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []uint32 { return readList(r, readUint[uint32]) })
 }
 
 // Insert: Sets the outline `editor`'s document has now on new pages, and puts

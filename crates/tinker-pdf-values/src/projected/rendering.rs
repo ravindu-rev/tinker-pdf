@@ -848,6 +848,7 @@ impl Take for tinker_pdf::RenderOptions {
                 Take::take(self.no_interpolation, cx),
                 Take::take(self.cull_to, cx),
                 Take::take(self.no_cache, cx),
+                Take::take(self.hairlines, cx),
             ],
         }
     }
@@ -856,7 +857,7 @@ impl Take for tinker_pdf::RenderOptions {
 impl<'a> Make<'a> for tinker_pdf::RenderOptions {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 172, "a RenderOptions")?;
-        over(fields, 37)?;
+        over(fields, 38)?;
         let mut own = <tinker_pdf::RenderOptions>::default();
         set(fields, 0, "scale", cx, &mut own.scale)?;
         set(fields, 1, "magnification", cx, &mut own.magnification)?;
@@ -913,6 +914,7 @@ impl<'a> Make<'a> for tinker_pdf::RenderOptions {
         )?;
         set(fields, 35, "cull_to", cx, &mut own.cull_to)?;
         set(fields, 36, "no_cache", cx, &mut own.no_cache)?;
+        set(fields, 37, "hairlines", cx, &mut own.hairlines)?;
         Ok(own)
     }
 }
@@ -1364,6 +1366,30 @@ impl<'a> Make<'a> for tinker_pdf::three_d::ArtworkRendering {
             1 => tinker_pdf::three_d::ArtworkRendering::Always,
             2 => tinker_pdf::three_d::ArtworkRendering::Never,
             other => return Err(no_arm(other, "a ArtworkRendering")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::Hairlines {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1432,
+            arm: 0,
+            fields: vec![
+                Take::take(self.minimum, cx),
+                Take::take(self.filled_rules, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::Hairlines {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1432, "a Hairlines")?;
+        over(fields, 2)?;
+        Ok(tinker_pdf::Hairlines {
+            minimum: field(fields, 0, "minimum", cx, None)?,
+            filled_rules: field(fields, 1, "filled_rules", cx, None)?,
         })
     }
 }

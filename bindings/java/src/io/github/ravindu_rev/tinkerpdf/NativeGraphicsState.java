@@ -39,6 +39,9 @@ final class NativeGraphicsState {
     static final Native.Function tpdf_page_builder_set_trim_box =
             Native.lazy("tpdf_page_builder_set_trim_box", Native.INT, Native.ADDRESS, Native.DOUBLE, Native.DOUBLE, Native.DOUBLE, Native.DOUBLE);
 
+    static final Native.Function tpdf_page_builder_set_user_unit =
+            Native.lazy("tpdf_page_builder_set_user_unit", Native.INT, Native.ADDRESS, Native.DOUBLE, Native.ADDRESS);
+
     static final Native.Function tpdf_pdf_path_arc =
             Native.lazy("tpdf_pdf_path_arc", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.DOUBLE, Native.DOUBLE, Native.ADDRESS);
 

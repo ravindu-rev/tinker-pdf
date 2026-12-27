@@ -15,6 +15,7 @@ module TinkerPdf
     extern 'int tpdf_page_builder_set_media_box(void *page_builder, double x0, double y0, double x1, double y1, int *out)'
     extern 'int tpdf_page_builder_set_rotation(void *page_builder, int64_t degrees, int *out)'
     extern 'int tpdf_page_builder_set_trim_box(void *page_builder, double x0, double y0, double x1, double y1)'
+    extern 'int tpdf_page_builder_set_user_unit(void *page_builder, double points, int *out)'
     extern 'int tpdf_pdf_path_arc(void *pdf_path, void *center, void *radii, double start, double sweep, void **out)'
     extern 'int tpdf_pdf_path_circle(void *pdf_path, void *center, double radius, void **out)'
     extern 'int tpdf_pdf_path_close(void *pdf_path, void **out)'
@@ -285,6 +286,17 @@ module TinkerPdf
     def set_trim_box(x0, y0, x1, y1)
       Crossing.open do |call|
         call.answer('n') { Native.tpdf_page_builder_set_trim_box(call.lend(self, 36, 'page_builder'), x0, y0, x1, y1) }
+      end
+    end
+
+    # Has a unit of the page's own space be `points` seventy-seconds of an inch
+    # (`/UserUnit`, 14.11.2 and Table 30), in place of one. The page's boxes and
+    # all that is drawn on it are in those units, whichever of them were stated
+    # before this: it is how a page is larger than the 14 400 units a side that
+    # Annex C.2 has as the most.
+    def set_user_unit(points)
+      Crossing.open do |call|
+        call.answer('b') { |out| Native.tpdf_page_builder_set_user_unit(call.lend(self, 36, 'page_builder'), points, out) }
       end
     end
   end

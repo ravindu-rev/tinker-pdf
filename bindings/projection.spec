@@ -76,7 +76,8 @@ cross CosDocument::resolve_key CosDocument::revision_count CosDocument::revision
 cross CosDocument::revision_bytes CosDocument::revision_changes CosDocument::at_revision
 cross CosDocument::roll_back CosDocument::revisions CosDocument::stream_decoded
 cross CosDocument::stream_image_input CosDocument::stream_raw CosDocument::stream_raw_encrypted
-cross CosDocument::trailer CosDocument::warnings CosDocument::xref
+cross CosDocument::trailer CosDocument::warnings CosDocument::xref CosDocument::authenticate_with_file_key
+cross CosDocument::encryption
 cross Object::* Dict::* PdfString::* StreamObj::* ObjRef::new XrefEntry::* XrefTable::* Revision::*
 cross CosError::*
 cross Rect::from_array Rect::of Rect::read
@@ -135,7 +136,7 @@ area graphics_state
 step SU-12.34
 cross StateMask::* MaskKind::* TransparencyGroup::* TilingPattern::* DeviceSpace::* PageBuilder::draw Path::*
 cross PathStyle::* Stroke::* Fill::* QUARTER_ARC PageBuilder::set_media_box PageBuilder::set_trim_box
-cross PageBuilder::set_rotation DocumentBuilder::add_content_text_with ContentTextError ContentTextProblem::*
+cross PageBuilder::set_rotation PageBuilder::set_user_unit DocumentBuilder::add_content_text_with ContentTextError ContentTextProblem::*
 # What those say with.
 cross TilingType LineCap LineJoin ArchivalRefusal
 script graphics-state
@@ -179,6 +180,7 @@ cross ContentClass ForcedColours::* Parallelism::* CancelToken::* SoftProof::* I
 cross ProofError::* IccError::* CalculatorLimit SpectralRefusal ProofUnavailable::* Page::render_bilevel Bilevel::*
 cross Screening::* IccDestination::* DestinationError::* BitmapSpace::* CacheLimits::* Document::cache_limits
 cross Document::with_cache_limits Page::pixel_size SRGB_PROFILE Hinting::* three_d::ArtworkRendering
+cross Hairlines::*
 script render-options
 
 area bitmaps
@@ -646,7 +648,7 @@ leave standalone::TranslationDefect SU-12.42
 cross PlacedElement
 cross DocumentHandler GzipRefusal GzipError MAX_GUNZIPPED_BYTES MAX_GZIP_NESTING Document::gzip_layers
 cross Document::handled_by standalone::MAX_PROLOG_BYTES Document::open_text MAX_TEXT_CHARACTERS
-cross Document::open_mail MAX_MAIL_NESTING MAX_MAIL_PARTS
+cross Document::open_mail MAX_MAIL_NESTING MAX_MAIL_PARTS Typography LineBreaking
 # Files that are read and not opened as documents.
 cross mobi::* ofd::*
 script openers mobipocket fixed-layout
@@ -658,13 +660,13 @@ area security_handlers
 step SU-12.18
 cross SecurityHandler EncryptedItem EncryptedKind EncryptionDictionary::* EncryptionEntry EncryptionEntryValue
 cross HandlerFault HostKey::* Unlocked wrapper::* Document::encrypted_payload EncryptedPayload PayloadEncryption::*
-cross DocumentEditor::attach_encrypted_payload
+cross DocumentEditor::attach_encrypted_payload CosDocument::unlock_with
 script security-handlers
 
 
 area page_marks
 step SU-12.56
-cross toc::* pagination::* bates::* watermark::* DocumentEditor::import_pages
+cross toc::* pagination::* bates::* watermark::* print_marks::* DocumentEditor::import_pages
 cross DocumentEditor::shift_page_labels
 leave pagination::PageSet SU-12.60
 leave pagination::Parity SU-12.60
@@ -801,6 +803,7 @@ cross DigestAlgorithm::* Document::certification FieldLock::* Modification Modif
 cross Signature::digest SignatureWarning SignerDescription SubFilter::* Touched TrustAnchors::is_empty
 cross TrustAnchors::len Unchecked Chain CmsState DocumentDigest SignatureCheck Coverage Weakness
 cross Verdict::is_trusted Document::signatures Document::verify_signatures
+cross verdict::MAX_SIGNATURE_WORK_MULTIPLE
 # What those say with.
 cross Signature Stamped TimestampVerdict Verdict
 script signature-reading

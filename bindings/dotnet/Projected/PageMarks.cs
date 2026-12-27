@@ -801,6 +801,151 @@ public sealed partial record Watermarked(IReadOnlyList<uint> Pages, IReadOnlyLis
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
+/// <summary>What of a page a printer's marks are.</summary>
+public enum MarkCarrier
+{
+    /// <summary>
+    /// Annotations of the page (12.5.6.20), one for each mark, which is how PDF keeps
+    /// them apart from what the page draws. They are printed, and they are drawn by
+    /// whatever draws annotations.
+    /// </summary>
+    Annotations = 0,
+    /// <summary>
+    /// The page's content, as an artifact of its own (14.8.2.2.2): for whatever draws
+    /// no annotations.
+    /// </summary>
+    Content = 1,
+}
+
+/// <summary>The text that <c>PrintMarks::information</c> puts under a page.</summary>
+/// <param name="Text">What it says: a text with the tokens of <c>Tokens</c> in it, <c>{file} {date} {page}/{pages}</c>.</param>
+/// <param name="Style">What it is set in. One that is longer than the page is wide goes on on the next line.</param>
+public sealed partial record MarkInformation(string Text, TextStyle Style) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>What <c>PrintMarks::add</c> put on a document's pages.</summary>
+/// <param name="Pages">The pages that have marks, in their order.</param>
+/// <param name="Missing">The characters of the information that no font of its style has a glyph for, each once: each is drawn as its font's <c>.notdef</c> glyph.</param>
+public sealed partial record Marked(IReadOnlyList<MarkedPage> Pages, IReadOnlyList<System.Text.Rune> Missing) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>
+/// A page that was given marks, its boxes as they are now. Everything is in its default
+/// user space.
+/// </summary>
+/// <param name="Page">Its place in the document, counted from zero.</param>
+/// <param name="Media">Its media box, which holds every mark.</param>
+/// <param name="Crop">Its crop box, which does too, so that they are seen.</param>
+/// <param name="Bleed">Its bleed box, which is where it was.</param>
+/// <param name="Trim">What the marks are round: its trim box, which is where it was, or the art box of a page of PDF/X that has one in its place.</param>
+/// <param name="Marks">The marks.</param>
+public sealed partial record MarkedPage(uint Page, Rect Media, Rect Crop, Rect Bleed, Rect Trim, IReadOnlyList<PlacedMark> Marks) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>A mark on a page.</summary>
+/// <param name="Kind">What it is.</param>
+/// <param name="Rect">The box of what it draws, in the page's default user space.</param>
+public sealed partial record PlacedMark(PrintMark Kind, Rect Rect) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>A kind of printer's mark.</summary>
+public enum PrintMark
+{
+    /// <summary>A line that the paper is cut along.</summary>
+    Crop = 0,
+    /// <summary>A line that says how far what the page draws goes past that.</summary>
+    Bleed = 1,
+    /// <summary>A target that the plates are laid on each other by.</summary>
+    RegistrationTarget = 2,
+    /// <summary>Squares of ink beside each other.</summary>
+    ColorBar = 3,
+    /// <summary>The text that says what the page is.</summary>
+    PageInformation = 4,
+}
+
+/// <summary>The marks that pages are given, and how.</summary>
+/// <param name="Tokens">Which pages have them, and what the tokens of <c>PrintMarks::information</c> stand for.</param>
+/// <param name="Carrier">What of a page they are.</param>
+/// <param name="Crop">Two lines at each corner of the trim box, in line with its sides: what the paper is cut along.</param>
+/// <param name="Bleed">The same of the bleed box, half as long, on each side where that is not the trim box's.</param>
+/// <param name="Registration">A circle and a cross in the middle of each side, in every ink (8.6.6.4): what the plates are laid on each other by.</param>
+/// <param name="ColorBars">Squares over the page in each ink that it is printed with: each ink by itself, what every two of cyan, magenta and yellow make and what the three do, and each ink in three quarters, a half and a quarter of its tint.</param>
+/// <param name="Information">A text under the page, or <c>None</c> for none.</param>
+/// <param name="Offset">How far outside the bleed box the marks begin, in points.</param>
+/// <param name="Length">How long a crop mark is, how large a target is, and how wide the squares of the colour bars are, in points. On a page that is narrower than three or four of them the last two are as much smaller.</param>
+/// <param name="Weight">How wide the lines are, in points.</param>
+public sealed partial record PrintMarks(Tokens Tokens, MarkCarrier Carrier, bool Crop, bool Bleed, bool Registration, bool ColorBars, MarkInformation? Information, double Offset, double Length, double Weight) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+
+    /// <summary>
+    /// Puts the marks on the pages of <c>editor</c>'s document, in the place of those that
+    /// this put there before.
+    /// </summary>
+    public Marked Add(Editor editor)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_print_marks_add(call.Value(w => Codec.Write(w, this)), call.Lend(editor.Handle), out var answer));
+        return Crossing.Take(answer, Codec.ReadMarked);
+    }
+
+    /// <summary>
+    /// Crop marks, bleed marks, targets and colour bars for the pages <c>tokens</c> says,
+    /// and no text: a quarter of an inch long, an eighth of one outside the bleed box,
+    /// and a quarter of a point wide.
+    /// </summary>
+    public static PrintMarks New(Tokens tokens)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_print_marks_new(call.Value(w => Codec.Write(w, tokens)), out var answer));
+        return Crossing.Take(answer, Codec.ReadPrintMarks);
+    }
+}
+
+/// <summary>Why no page was given marks, and nothing was changed.</summary>
+public abstract partial record PrintMarksError : IValue
+{
+    private PrintMarksError() { }
+
+    /// <summary>A setting, which this names, is no number a mark can be drawn by.</summary>
+    /// <param name="Value">A setting, which this names, is no number a mark can be drawn by.</param>
+    public sealed record Setting(string Value) : PrintMarksError;
+
+    /// <summary>A token in the information stands for nothing.</summary>
+    /// <param name="Value">A token in the information stands for nothing.</param>
+    public sealed record Token(TokenError Value) : PrintMarksError;
+
+    /// <summary>
+    /// The size of the information's style or its leading is none text can be set
+    /// with, or a document cannot embed one of its fonts.
+    /// </summary>
+    public sealed record Style() : PrintMarksError;
+
+    /// <summary>
+    /// The document claims to be PDF/A, and a mark is not allowed in one: colour bars
+    /// where nothing says what its inks look like.
+    /// </summary>
+    /// <param name="Value">The document claims to be PDF/A, and a mark is not allowed in one: colour bars where nothing says what its inks look like.</param>
+    public sealed record Refused(IReadOnlyList<ArchivalRefusal> Value) : PrintMarksError;
+
+    /// <summary>The document as the editor has it could not be read.</summary>
+    /// <param name="Value">The document as the editor has it could not be read.</param>
+    public sealed record Unreadable(CosOpenError Value) : PrintMarksError;
+
+    /// <summary>A page could not be changed.</summary>
+    public sealed record Page() : PrintMarksError;
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
 public sealed partial class Editor
 {
     /// <summary>
@@ -844,6 +989,22 @@ public sealed partial record PageSet
     {
         using var call = new Crossing();
         Native.Check(Native.tpdf_page_set_of(call.Value(w => Codec.Write(w, this)), count, out var answer));
+        return Crossing.Take(answer, r => r.List(r => checked((uint)r.Uint())));
+    }
+}
+
+/// <summary>The facade's <c>print_marks</c>.</summary>
+public static partial class PrintMarksModule
+{
+    /// <summary>
+    /// Takes the marks that <c>PrintMarks::add</c> put there off those of <c>pages</c> that have
+    /// any, and returns their places. Each keeps the paper that it was given for them, and
+    /// its trim box says what of it is the page.
+    /// </summary>
+    public static IReadOnlyList<uint> Remove(Editor editor, PageSet pages)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_print_marks_remove(call.Lend(editor.Handle), call.Value(w => Codec.Write(w, pages)), out var answer));
         return Crossing.Take(answer, r => r.List(r => checked((uint)r.Uint())));
     }
 }
@@ -1284,6 +1445,112 @@ internal static partial class Codec
         w.List(v.Pages, (w, v) => w.Uint(v));
         w.List(v.Missing, (w, v) => w.Rune(v));
     }
+
+    internal static MarkInformation ReadMarkInformation(BlockReader r)
+        => r.Done(r.Record(1436) - 2, new MarkInformation(r.Text(), Codec.ReadTextStyle(r)));
+
+    internal static void Write(BlockWriter w, MarkInformation v)
+    {
+        w.Record(1436, 0, 2);
+        w.Text(v.Text);
+        Codec.Write(w, v.Style);
+    }
+
+    internal static Marked ReadMarked(BlockReader r)
+        => r.Done(r.Record(1437) - 2, new Marked(r.List(Codec.ReadMarkedPage), r.List(r => r.Rune())));
+
+    internal static void Write(BlockWriter w, Marked v)
+    {
+        w.Record(1437, 0, 2);
+        w.List(v.Pages, Codec.Write);
+        w.List(v.Missing, (w, v) => w.Rune(v));
+    }
+
+    internal static MarkedPage ReadMarkedPage(BlockReader r)
+        => r.Done(r.Record(1438) - 6, new MarkedPage(checked((uint)r.Uint()), Codec.ReadRect(r), Codec.ReadRect(r), Codec.ReadRect(r), Codec.ReadRect(r), r.List(Codec.ReadPlacedMark)));
+
+    internal static void Write(BlockWriter w, MarkedPage v)
+    {
+        w.Record(1438, 0, 6);
+        w.Uint(v.Page);
+        Codec.Write(w, v.Media);
+        Codec.Write(w, v.Crop);
+        Codec.Write(w, v.Bleed);
+        Codec.Write(w, v.Trim);
+        w.List(v.Marks, Codec.Write);
+    }
+
+    internal static PlacedMark ReadPlacedMark(BlockReader r)
+        => r.Done(r.Record(1439) - 2, new PlacedMark((PrintMark)r.Arm(1440), Codec.ReadRect(r)));
+
+    internal static void Write(BlockWriter w, PlacedMark v)
+    {
+        w.Record(1439, 0, 2);
+        w.Arm(1440, (int)v.Kind);
+        Codec.Write(w, v.Rect);
+    }
+
+    internal static PrintMarks ReadPrintMarks(BlockReader r)
+        => r.Done(r.Record(1441) - 10, new PrintMarks(Codec.ReadTokens(r), (MarkCarrier)r.Arm(1435), r.Bool(), r.Bool(), r.Bool(), r.Bool(), r.Option(Codec.ReadMarkInformation), r.Real(), r.Real(), r.Real()));
+
+    internal static void Write(BlockWriter w, PrintMarks v)
+    {
+        w.Record(1441, 0, 10);
+        Codec.Write(w, v.Tokens);
+        w.Arm(1435, (int)v.Carrier);
+        w.Bool(v.Crop);
+        w.Bool(v.Bleed);
+        w.Bool(v.Registration);
+        w.Bool(v.ColorBars);
+        w.Option(v.Information, Codec.Write);
+        w.Real(v.Offset);
+        w.Real(v.Length);
+        w.Real(v.Weight);
+    }
+
+    internal static PrintMarksError ReadPrintMarksError(BlockReader r)
+    {
+        var (arm, fields) = r.Arms(1442);
+        return arm switch
+        {
+            0 => r.Done<PrintMarksError>(fields - 1, new PrintMarksError.Setting(r.Text())),
+            1 => r.Done<PrintMarksError>(fields - 1, new PrintMarksError.Token(Codec.ReadTokenError(r))),
+            2 => r.Done<PrintMarksError>(fields - 0, new PrintMarksError.Style()),
+            3 => r.Done<PrintMarksError>(fields - 1, new PrintMarksError.Refused(r.List(Codec.ReadArchivalRefusal))),
+            4 => r.Done<PrintMarksError>(fields - 1, new PrintMarksError.Unreadable(Codec.ReadCosOpenError(r))),
+            5 => r.Done<PrintMarksError>(fields - 0, new PrintMarksError.Page()),
+            _ => throw r.Unknown("PrintMarksError", arm),
+        };
+    }
+
+    internal static void Write(BlockWriter w, PrintMarksError v)
+    {
+        switch (v)
+        {
+            case PrintMarksError.Setting arm:
+                w.Record(1442, 0, 1);
+                w.Text(arm.Value);
+                break;
+            case PrintMarksError.Token arm:
+                w.Record(1442, 1, 1);
+                Codec.Write(w, arm.Value);
+                break;
+            case PrintMarksError.Style arm:
+                w.Record(1442, 2, 0);
+                break;
+            case PrintMarksError.Refused arm:
+                w.Record(1442, 3, 1);
+                w.List(arm.Value, Codec.Write);
+                break;
+            case PrintMarksError.Unreadable arm:
+                w.Record(1442, 4, 1);
+                Codec.Write(w, arm.Value);
+                break;
+            case PrintMarksError.Page arm:
+                w.Record(1442, 5, 0);
+                break;
+        }
+    }
 }
 
 internal static partial class Native
@@ -1404,6 +1671,15 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_tokens_new(IntPtr date, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_print_marks_add(IntPtr printMarks, IntPtr editor, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_print_marks_new(IntPtr tokens, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_print_marks_remove(IntPtr editor, IntPtr pages, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_table_of_contents_insert(IntPtr tableOfContents, IntPtr editor, uint index, out IntPtr @out);

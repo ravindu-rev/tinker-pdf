@@ -529,3 +529,16 @@ pub unsafe extern "C" fn tpdf_verdict_is_trusted(
         Ok(())
     })
 }
+
+/// `verdict::MAX_SIGNATURE_WORK_MULTIPLE`.
+///
+/// The most that is digested and verified for the signatures of a document, all of them
+/// together, in bytes for each byte of its file.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_verdict_max_signature_work_multiple() -> u64 {
+    tinker_pdf::verdict::MAX_SIGNATURE_WORK_MULTIPLE
+}

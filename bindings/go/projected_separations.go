@@ -72,7 +72,8 @@ const (
 // plates.
 type SeparationOptions struct {
 	// Render: The render, as `crate::Page::render` takes it: the region, the scale,
-	// the antialiasing, the levels and the thinnest line, the transparency,
+	// the antialiasing, the levels, the thinnest line and the hairlines of a
+	// print render, the transparency,
 	// the cancel token, what is drawn, the optional-content states and the
 	// counting. Its `format`, `allow_cmyk`, `premultiplied` and
 	// `forced_colours` say how light comes back and are not read, since

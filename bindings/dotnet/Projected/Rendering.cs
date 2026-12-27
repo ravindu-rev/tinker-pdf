@@ -1028,7 +1028,8 @@ public abstract partial record ProofUnavailable : IValue
 /// <param name="NoInterpolation">The no-interpolation hint: every image is sampled as if its <c>/Interpolate</c> were false (8.9.5.3), so an image that asked to be smoothed when magnified is drawn as one that did not. Off by default.</param>
 /// <param name="CullTo">Culls the render to rectangles of the page's pixels (<c>docs/design/render-controls.md</c>, "Culling to rectangles"), in the coordinates <c>RenderOptions::region</c> takes: a fill, a stroke, a glyph, an image or an <c>sh</c> whose bounds miss every rectangle is not painted, so a viewer drawing what changed pays for what is inside it. Inside the rectangles the render is the render without them byte for byte, and nothing wholly outside them is painted; between, a mark that reaches into one is drawn whole. Clips, groups, soft masks and a tiling cell's content always run, and a 1-bit page screened by error diffusion, whose bits carry their neighbours' error, is drawn whole. <c>None</c>, the default, paints everything.</param>
 /// <param name="NoCache">The no-cache hint (<c>docs/design/render-controls.md</c>, "The no-cache hint"): the render neither reads nor fills the caches whose hits <c>Stats</c> counts — the font programs, the decoded images, the compiled ICC transforms and the glyph outlines a resource scope keeps, the glyph masks a render keeps, and the document's cache under <c>Document::with_cache_limits</c>, whose budget it still reads — so it counts no hit of any of them and leaves each as it was, a display list's among them. The form scopes, what a scope reads once a name and a render's decoded streams stay in force, since each bounds work rather than keeping a result. The pixels and the warnings are the render's without the hint. Off by default.</param>
-public sealed partial record RenderOptions(double Scale, double Magnification, PixelFormatValue Format, CancelToken? Cancel, bool Annotations, bool Content, bool Widgets, bool OtherAnnotations, ArtworkRendering Artwork, PixelRegion? Region, bool AllowCmyk, bool SimulateOverprint, SoftProof? Proof, IntentProof? ProofIntent, IccDestination? Destination, bool Antialias, byte GraphicsBits, byte TextBits, HardEdge HardEdge, double? ThinnestLine, SubpixelOrder? Subpixel, byte TextContrast, bool StemDarkening, Hinting Hinting, bool Transparent, bool Premultiplied, bool Stats, Usage? Usage, LayerOptions Layers, Parallelism Parallelism, ForcedColours? ForcedColours, Cull Cull, Black Black, bool LayoutOnly, bool NoInterpolation, IReadOnlyList<PixelRegion>? CullTo, bool NoCache) : IValue
+/// <param name="Hairlines">The hairline fix-up of a print render (<c>Hairlines</c>): the least width a line has on the paper, which a press does not hold thinner. <c>None</c>, the default, draws every line as the page has it.</param>
+public sealed partial record RenderOptions(double Scale, double Magnification, PixelFormatValue Format, CancelToken? Cancel, bool Annotations, bool Content, bool Widgets, bool OtherAnnotations, ArtworkRendering Artwork, PixelRegion? Region, bool AllowCmyk, bool SimulateOverprint, SoftProof? Proof, IntentProof? ProofIntent, IccDestination? Destination, bool Antialias, byte GraphicsBits, byte TextBits, HardEdge HardEdge, double? ThinnestLine, SubpixelOrder? Subpixel, byte TextContrast, bool StemDarkening, Hinting Hinting, bool Transparent, bool Premultiplied, bool Stats, Usage? Usage, LayerOptions Layers, Parallelism Parallelism, ForcedColours? ForcedColours, Cull Cull, Black Black, bool LayoutOnly, bool NoInterpolation, IReadOnlyList<PixelRegion>? CullTo, bool NoCache, Hairlines? Hairlines) : IValue
 {
     /// <summary>The facade's default, to set the fields of.</summary>
     public static RenderOptions Default
@@ -1490,6 +1491,27 @@ public enum ArtworkRendering
     Always = 1,
     /// <summary>The normal appearance, and nothing where there is none.</summary>
     Never = 2,
+}
+
+/// <summary>
+/// The hairline fix-up of a print render (<c>RenderOptions::hairlines</c>): what a
+/// line is no thinner than.
+/// </summary>
+/// <param name="Minimum">The least width of a line, in points on the paper, 1/72 inch: 0.25 is usual for a line of one ink, and more for one that is several inks or is left open in them. A width that is not a finite number above zero is no fix-up.</param>
+/// <param name="FilledRules">Whether a rule drawn as a thin filled rectangle is a line too, as producers draw the borders of tables and what underlines a word.</param>
+public sealed partial record Hairlines(double Minimum, bool FilledRules) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+
+    /// <summary>
+    /// Every line no thinner than <c>minimum</c> points, those drawn as thin filled
+    /// rectangles among them.
+    /// </summary>
+    public static Hairlines New(double minimum)
+    {
+        Native.Check(Native.tpdf_hairlines_new(minimum, out var answer));
+        return Crossing.Take(answer, Codec.ReadHairlines);
+    }
 }
 
 public sealed partial class Document
@@ -2018,11 +2040,11 @@ internal static partial class Codec
     }
 
     internal static RenderOptions ReadRenderOptions(BlockReader r)
-        => r.Done(r.Record(172) - 37, new RenderOptions(r.Real(), r.Real(), Codec.ReadPixelFormat(r), r.Option(Codec.ReadCancelToken), r.Bool(), r.Bool(), r.Bool(), r.Bool(), (ArtworkRendering)r.Arm(198), r.Option(Codec.ReadPixelRegion), r.Bool(), r.Bool(), r.Option(Codec.ReadSoftProof), r.Option(Codec.ReadIntentProof), r.Option(Codec.ReadIccDestination), r.Bool(), checked((byte)r.Uint()), checked((byte)r.Uint()), (HardEdge)r.Arm(129), r.OptionValue(r => r.Real()), r.OptionValue(r => (SubpixelOrder)r.Arm(189)), checked((byte)r.Uint()), r.Bool(), (Hinting)r.Arm(130), r.Bool(), r.Bool(), r.Bool(), r.OptionValue(r => (Usage)r.Arm(194)), Codec.ReadLayerOptions(r), Codec.ReadParallelism(r), r.Option(Codec.ReadForcedColours), Codec.ReadCull(r), Codec.ReadBlack(r), r.Bool(), r.Bool(), r.Option(r => r.List(Codec.ReadPixelRegion)), r.Bool()));
+        => r.Done(r.Record(172) - 38, new RenderOptions(r.Real(), r.Real(), Codec.ReadPixelFormat(r), r.Option(Codec.ReadCancelToken), r.Bool(), r.Bool(), r.Bool(), r.Bool(), (ArtworkRendering)r.Arm(198), r.Option(Codec.ReadPixelRegion), r.Bool(), r.Bool(), r.Option(Codec.ReadSoftProof), r.Option(Codec.ReadIntentProof), r.Option(Codec.ReadIccDestination), r.Bool(), checked((byte)r.Uint()), checked((byte)r.Uint()), (HardEdge)r.Arm(129), r.OptionValue(r => r.Real()), r.OptionValue(r => (SubpixelOrder)r.Arm(189)), checked((byte)r.Uint()), r.Bool(), (Hinting)r.Arm(130), r.Bool(), r.Bool(), r.Bool(), r.OptionValue(r => (Usage)r.Arm(194)), Codec.ReadLayerOptions(r), Codec.ReadParallelism(r), r.Option(Codec.ReadForcedColours), Codec.ReadCull(r), Codec.ReadBlack(r), r.Bool(), r.Bool(), r.Option(r => r.List(Codec.ReadPixelRegion)), r.Bool(), r.Option(Codec.ReadHairlines)));
 
     internal static void Write(BlockWriter w, RenderOptions v)
     {
-        w.Record(172, 0, 37);
+        w.Record(172, 0, 38);
         w.Real(v.Scale);
         w.Real(v.Magnification);
         Codec.Write(w, v.Format);
@@ -2060,6 +2082,7 @@ internal static partial class Codec
         w.Bool(v.NoInterpolation);
         w.Option(v.CullTo, (w, v) => w.List(v, Codec.Write));
         w.Bool(v.NoCache);
+        w.Option(v.Hairlines, Codec.Write);
     }
 
     internal static RenderWarning ReadRenderWarning(BlockReader r)
@@ -2283,6 +2306,16 @@ internal static partial class Codec
         w.Record(192, 0, 1);
         w.Uint(v.Asked);
     }
+
+    internal static Hairlines ReadHairlines(BlockReader r)
+        => r.Done(r.Record(1432) - 2, new Hairlines(r.Real(), r.Bool()));
+
+    internal static void Write(BlockWriter w, Hairlines v)
+    {
+        w.Record(1432, 0, 2);
+        w.Real(v.Minimum);
+        w.Bool(v.FilledRules);
+    }
 }
 
 internal static partial class Native
@@ -2412,6 +2445,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_document_with_cache_limits(IntPtr document, IntPtr limits, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_hairlines_new(double minimum, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_icc_destination_channels(IntPtr iccDestination, out ulong @out);

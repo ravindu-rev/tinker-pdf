@@ -508,6 +508,7 @@ var coverageNames = map[tp.Coverage]string{
 var chainNames = map[tp.Chain]string{
 	tp.ChainAnchoredTo: "anchored-to", tp.ChainSelfSigned: "self-signed", tp.ChainIncomplete: "incomplete",
 	tp.ChainBroken: "broken", tp.ChainNoAnchors: "no-anchors", tp.ChainNoSignerCertificate: "no-signer-certificate",
+	tp.ChainNotChecked: "not-checked",
 }
 
 var weaknessNames = map[tp.Weakness]string{

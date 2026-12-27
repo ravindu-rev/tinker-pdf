@@ -64,6 +64,7 @@ fn unchecked(reason: &Unchecked) -> &'static str {
         Unchecked::NoSignedAttributes => "no-signed-attributes",
         Unchecked::ContentNotEncapsulated => "content-not-encapsulated",
         Unchecked::NoMessageDigest => "no-message-digest",
+        Unchecked::TooMuchToVerify => "too-much-to-verify",
     }
 }
 
@@ -411,8 +412,8 @@ impl PyVerdict {
         }
     }
 
-    /// "anchored-to", "self-signed", "incomplete", "broken", "no-anchors" or
-    /// "no-signer-certificate".
+    /// "anchored-to", "self-signed", "incomplete", "broken", "no-anchors",
+    /// "no-signer-certificate" or "not-checked".
     #[getter]
     fn chain(&self) -> &'static str {
         match self.inner.chain {
@@ -422,6 +423,7 @@ impl PyVerdict {
             Chain::Broken { .. } => "broken",
             Chain::NoAnchors => "no-anchors",
             Chain::NoSignerCertificate => "no-signer-certificate",
+            Chain::NotChecked(_) => "not-checked",
         }
     }
 

@@ -123,6 +123,15 @@ final class NativePageMarks {
     static final Native.Function tpdf_tokens_new =
             Native.lazy("tpdf_tokens_new", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_print_marks_add =
+            Native.lazy("tpdf_print_marks_add", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_print_marks_new =
+            Native.lazy("tpdf_print_marks_new", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_print_marks_remove =
+            Native.lazy("tpdf_print_marks_remove", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_table_of_contents_insert =
             Native.lazy("tpdf_table_of_contents_insert", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.INT, Native.ADDRESS);
 

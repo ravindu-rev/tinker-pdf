@@ -570,6 +570,69 @@ fn tokens_new(py: Python<'_>, date: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     crossing::give(py, tinker_pdf::pagination::Tokens::new(date), "#1146;", &cx)
 }
 
+/// Puts the marks on the pages of `editor`'s document, in the place of those that
+/// this put there before.
+#[pyfunction]
+#[pyo3(name = "add", signature = (this, editor))]
+fn print_marks_add(
+    py: Python<'_>,
+    this: &Bound<'_, PyAny>,
+    editor: &Bound<'_, crate::objects::PyEditor>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#1441;", "print_marks")?;
+    let this: tinker_pdf::print_marks::PrintMarks = crossing::made(&this, "print_marks", &cx)?;
+    let mut editor = editor.try_borrow_mut()?;
+    let editor = crossing::changed(&mut *editor, "editor")?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::print_marks::PrintMarks::add(&this, editor))
+            .map_err(|error| crossing::refused(py, error, "#1442;", &cx))?,
+        "#1437;",
+        &cx,
+    )
+}
+
+/// Crop marks, bleed marks, targets and colour bars for the pages `tokens` says,
+/// and no text: a quarter of an inch long, an eighth of one outside the bleed box,
+/// and a quarter of a point wide.
+#[pyfunction]
+#[pyo3(name = "new", signature = (tokens))]
+fn print_marks_new(py: Python<'_>, tokens: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let tokens = crossing::node(tokens, "#1146;", "tokens")?;
+    let tokens: tinker_pdf::pagination::Tokens = crossing::made(&tokens, "tokens", &cx)?;
+    crossing::give(
+        py,
+        tinker_pdf::print_marks::PrintMarks::new(tokens),
+        "#1441;",
+        &cx,
+    )
+}
+
+/// Takes the marks that `PrintMarks::add` put there off those of `pages` that have
+/// any, and returns their places. Each keeps the paper that it was given for them, and
+/// its trim box says what of it is the page.
+#[pyfunction]
+#[pyo3(name = "remove", signature = (editor, pages))]
+fn print_marks_remove(
+    py: Python<'_>,
+    editor: &Bound<'_, crate::objects::PyEditor>,
+    pages: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let mut editor = editor.try_borrow_mut()?;
+    let editor = crossing::changed(&mut *editor, "editor")?;
+    let pages = crossing::node(pages, "#690;", "pages")?;
+    let pages: tinker_pdf::pagination::PageSet = crossing::made(&pages, "pages", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::print_marks::remove(editor, pages)),
+        "[u32",
+        &cx,
+    )
+}
+
 /// Sets the outline `editor`'s document has now on new pages, and puts
 /// them before page `index`, or after the last page where `index` is how
 /// many there are.
@@ -945,6 +1008,24 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "Tokens",
         "new",
         wrap_pyfunction!(tokens_new, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "PrintMarks",
+        "add",
+        wrap_pyfunction!(print_marks_add, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "PrintMarks",
+        "new",
+        wrap_pyfunction!(print_marks_new, module)?.into_any(),
+    )?;
+    add(
+        module,
+        "print_marks",
+        "remove",
+        wrap_pyfunction!(print_marks_remove, module)?.into_any(),
     )?;
     method(
         module,

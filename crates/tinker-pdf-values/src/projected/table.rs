@@ -1771,6 +1771,7 @@ pub static TYPES: &[Type] = &[
             f("no_interpolation", "b"),
             f("cull_to", "?[#163;"),
             f("no_cache", "b"),
+            f("hairlines", "?#1432;"),
         ]),
     ),
     Type::new(
@@ -4471,6 +4472,7 @@ pub static TYPES: &[Type] = &[
             a(3, "Undecodable"),
             a(4, "EncodingNotDecoded"),
             a(5, "TooDeep"),
+            a(6, "SwitchWithoutDefault"),
         ]),
     ),
     Type::new(
@@ -8930,12 +8932,18 @@ pub static TYPES: &[Type] = &[
             f("refuse_repair", "b"),
             f("handlers", "[#1364;"),
             f("security_handler", "?#1427;"),
+            f("typography", "#1434;"),
         ]),
     ),
     Type::new(
         900,
         "PageBox",
-        Shape::Struct(&[f("size", "(rr)"), f("margin", "r"), f("font_size", "r")]),
+        Shape::Struct(&[
+            f("size", "(rr)"),
+            f("margin", "r"),
+            f("font_size", "r"),
+            f("typography", "#1434;"),
+        ]),
     ),
     Type::new(
         901,
@@ -11580,6 +11588,7 @@ pub static TYPES: &[Type] = &[
             (a(3, "Broken"), &[f("at", "t")]),
             (a(4, "NoAnchors"), &[]),
             (a(5, "NoSignerCertificate"), &[]),
+            (a(6, "NotChecked"), &[f("value", "#1327;")]),
         ]),
     ),
     Type::new(
@@ -12862,6 +12871,7 @@ pub static TYPES: &[Type] = &[
             (a(7, "NoSignedAttributes"), &[]),
             (a(8, "ContentNotEncapsulated"), &[]),
             (a(9, "NoMessageDigest"), &[]),
+            (a(10, "TooMuchToVerify"), &[]),
         ]),
     ),
     Type::new(
@@ -13824,6 +13834,92 @@ pub static TYPES: &[Type] = &[
             (a(6, "Array"), &[f("value", "[#1431;")]),
             (a(7, "Dict"), &[f("value", "[#1422;")]),
             (a(8, "Ref"), &[f("value", "#31;")]),
+        ]),
+    ),
+    Type::new(
+        1432,
+        "Hairlines",
+        Shape::Struct(&[f("minimum", "r"), f("filled_rules", "b")]),
+    ),
+    Type::new(
+        1433,
+        "LineBreaking",
+        Shape::Plain(&[a(0, "Greedy"), a(1, "Optimal")]),
+    ),
+    Type::new(
+        1434,
+        "Typography",
+        Shape::Struct(&[f("line_breaking", "#1433;"), f("optical_margins", "b")]),
+    ),
+    Type::new(
+        1435,
+        "MarkCarrier",
+        Shape::Plain(&[a(0, "Annotations"), a(1, "Content")]),
+    ),
+    Type::new(
+        1436,
+        "MarkInformation",
+        Shape::Struct(&[f("text", "t"), f("style", "#1196;")]),
+    ),
+    Type::new(
+        1437,
+        "Marked",
+        Shape::Struct(&[f("pages", "[#1438;"), f("missing", "[c")]),
+    ),
+    Type::new(
+        1438,
+        "MarkedPage",
+        Shape::Struct(&[
+            f("page", "u32"),
+            f("media", "#3;"),
+            f("crop", "#3;"),
+            f("bleed", "#3;"),
+            f("trim", "#3;"),
+            f("marks", "[#1439;"),
+        ]),
+    ),
+    Type::new(
+        1439,
+        "PlacedMark",
+        Shape::Struct(&[f("kind", "#1440;"), f("rect", "#3;")]),
+    ),
+    Type::new(
+        1440,
+        "PrintMark",
+        Shape::Plain(&[
+            a(0, "Crop"),
+            a(1, "Bleed"),
+            a(2, "RegistrationTarget"),
+            a(3, "ColorBar"),
+            a(4, "PageInformation"),
+        ]),
+    ),
+    Type::new(
+        1441,
+        "PrintMarks",
+        Shape::Struct(&[
+            f("tokens", "#1146;"),
+            f("carrier", "#1435;"),
+            f("crop", "b"),
+            f("bleed", "b"),
+            f("registration", "b"),
+            f("color_bars", "b"),
+            f("information", "?#1436;"),
+            f("offset", "r"),
+            f("length", "r"),
+            f("weight", "r"),
+        ]),
+    ),
+    Type::new(
+        1442,
+        "PrintMarksError",
+        Shape::Arms(&[
+            (a(0, "Setting"), &[f("value", "t")]),
+            (a(1, "Token"), &[f("value", "#1144;")]),
+            (a(2, "Style"), &[]),
+            (a(3, "Refused"), &[f("value", "[#99;")]),
+            (a(4, "Unreadable"), &[f("value", "#61;")]),
+            (a(5, "Page"), &[]),
         ]),
     ),
 ];

@@ -42,6 +42,18 @@ public final class CosDocument extends Live {
         }
     }
 
+    /**
+     * Opens the document with its file key, the key that every password and
+     * every recipient's key leads to.
+     */
+    public TinkerPdf.AuthLevel authenticateWithFileKey(byte[] key) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeModel.tpdf_cos_document_authenticate_with_file_key, call.lend(this), call.bytes(key), Crossing.length(key), out);
+            return TinkerPdf.AuthLevel.values()[out.get(Native.INT, 0)];
+        }
+    }
+
     /** The document's own bytes. */
     public byte[] bytes() {
         try (Crossing call = new Crossing()) {
@@ -81,6 +93,18 @@ public final class CosDocument extends Live {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
             Native.check(NativeModel.tpdf_cos_document_encrypt_params, call.lend(this), out);
             return call.takeOptional(out, EncryptParams::read);
+        }
+    }
+
+    /**
+     * How the document is encrypted and what opened it, or <code>None</code> where it is
+     * not encrypted. No password and no key is in it.
+     */
+    public EncryptionReport encryption() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeModel.tpdf_cos_document_encryption, call.lend(this), out);
+            return call.takeOptional(out, EncryptionReport::read);
         }
     }
 
@@ -558,6 +582,20 @@ public final class CosDocument extends Live {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
             Native.check(NativeSettings.tpdf_cos_document_repaired, call.lend(this), out);
             return CosDocument.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * Asks the host's <code>handler</code> for what this document is encrypted by, where
+     * <code>/Filter</code> names no handler of the engine's own, and installs what it
+     * answers: <code>None</code> where it is not asked and where it has nothing for it.
+     */
+    public TinkerPdf.AuthLevel unlockWith(SecurityHandler handler) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment has = call.out(Native.INT);
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeSecurityHandlers.tpdf_cos_document_unlock_with, call.lend(this), call.lend(handler), has, out);
+            return has.get(Native.INT, 0) == 0 ? null : TinkerPdf.AuthLevel.values()[out.get(Native.INT, 0)];
         }
     }
 }

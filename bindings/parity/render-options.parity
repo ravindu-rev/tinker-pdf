@@ -18,6 +18,7 @@ fails IccDestination::new(b"plainly no profile")
 let small = doc.with_cache_limits(CacheLimits::new(1000))
 show small.cache_limits()
 show RenderOptions::at_dpi(144).scale
+show page.render(RenderOptions { scale: 0.25, hairlines: Hairlines::new(0.5), .. }).to_png()
 let spots = Spots::new(2)
 show spots.count()
 fails Spots::new(1000)

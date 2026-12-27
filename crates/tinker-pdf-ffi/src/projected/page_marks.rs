@@ -333,6 +333,47 @@ pub type TpdfWatermarkSource = TpdfValue;
 /// What `Watermark::add` put on a document's pages.
 pub type TpdfWatermarked = TpdfValue;
 
+/// `print_marks::MarkCarrier`.
+///
+/// What of a page a printer's marks are.
+pub type TpdfMarkCarrier = TpdfValue;
+
+/// `print_marks::MarkInformation`.
+///
+/// The text that `PrintMarks::information` puts under a page.
+pub type TpdfMarkInformation = TpdfValue;
+
+/// `print_marks::Marked`.
+///
+/// What `PrintMarks::add` put on a document's pages.
+pub type TpdfMarked = TpdfValue;
+
+/// `print_marks::MarkedPage`.
+///
+/// A page that was given marks, its boxes as they are now. Everything is in its default
+/// user space.
+pub type TpdfMarkedPage = TpdfValue;
+
+/// `print_marks::PlacedMark`.
+///
+/// A mark on a page.
+pub type TpdfPlacedMark = TpdfValue;
+
+/// `print_marks::PrintMark`.
+///
+/// A kind of printer's mark.
+pub type TpdfPrintMark = TpdfValue;
+
+/// `print_marks::PrintMarks`.
+///
+/// The marks that pages are given, and how.
+pub type TpdfPrintMarks = TpdfValue;
+
+/// `print_marks::PrintMarksError`.
+///
+/// Why no page was given marks, and nothing was changed.
+pub type TpdfPrintMarksError = TpdfValue;
+
 /// The facade's default of `bates::BatesRange`, to set the fields of.
 ///
 /// # Safety
@@ -1083,6 +1124,86 @@ pub unsafe extern "C" fn tpdf_tokens_new(
         crossing::ready(out)?;
         let date: tinker_pdf::Date = crossing::made(crossing::given(date, "date")?, "date", cx)?;
         crossing::hand(out, tinker_pdf::pagination::Tokens::new(date), cx);
+        Ok(())
+    })
+}
+
+/// `print_marks::PrintMarks::add`.
+///
+/// Puts the marks on the pages of `editor`'s document, in the place of those that
+/// this put there before.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_print_marks_add(
+    print_marks: *const TpdfPrintMarks,
+    editor: *mut TpdfEditor,
+    out: *mut *mut TpdfMarked,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let print_marks: tinker_pdf::print_marks::PrintMarks = crossing::made(
+            crossing::given(print_marks, "print_marks")?,
+            "print_marks",
+            cx,
+        )?;
+        let editor = crossing::changed(editor, "editor")?;
+        crossing::hand(
+            out,
+            tinker_pdf::print_marks::PrintMarks::add(&print_marks, editor)
+                .map_err(|error| crossing::refused(error, cx))?,
+            cx,
+        );
+        Ok(())
+    })
+}
+
+/// `print_marks::PrintMarks::new`.
+///
+/// Crop marks, bleed marks, targets and colour bars for the pages `tokens` says,
+/// and no text: a quarter of an inch long, an eighth of one outside the bleed box,
+/// and a quarter of a point wide.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_print_marks_new(
+    tokens: *const TpdfTokens,
+    out: *mut *mut TpdfPrintMarks,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let tokens: tinker_pdf::pagination::Tokens =
+            crossing::made(crossing::given(tokens, "tokens")?, "tokens", cx)?;
+        crossing::hand(out, tinker_pdf::print_marks::PrintMarks::new(tokens), cx);
+        Ok(())
+    })
+}
+
+/// `print_marks::remove`.
+///
+/// Takes the marks that `PrintMarks::add` put there off those of `pages` that have
+/// any, and returns their places. Each keeps the paper that it was given for them, and
+/// its trim box says what of it is the page.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_print_marks_remove(
+    editor: *mut TpdfEditor,
+    pages: *const TpdfPageSet,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let editor = crossing::changed(editor, "editor")?;
+        let pages: tinker_pdf::pagination::PageSet =
+            crossing::made(crossing::given(pages, "pages")?, "pages", cx)?;
+        crossing::hand(out, tinker_pdf::print_marks::remove(editor, pages), cx);
         Ok(())
     })
 }

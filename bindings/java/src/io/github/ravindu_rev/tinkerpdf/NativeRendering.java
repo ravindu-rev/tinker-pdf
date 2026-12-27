@@ -132,6 +132,9 @@ final class NativeRendering {
     static final Native.Function tpdf_document_with_cache_limits =
             Native.lazy("tpdf_document_with_cache_limits", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_hairlines_new =
+            Native.lazy("tpdf_hairlines_new", Native.INT, Native.DOUBLE, Native.ADDRESS);
+
     static final Native.Function tpdf_icc_destination_channels =
             Native.lazy("tpdf_icc_destination_channels", Native.INT, Native.ADDRESS, Native.ADDRESS);
 

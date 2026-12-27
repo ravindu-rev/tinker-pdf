@@ -21,6 +21,9 @@ final class NativeSecurityHandlers {
     static final Native.Function tpdf_unlocked_default =
             Native.lazy("tpdf_unlocked_default", Native.INT, Native.ADDRESS);
 
+    static final Native.Function tpdf_cos_document_unlock_with =
+            Native.lazy("tpdf_cos_document_unlock_with", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_document_encrypted_payload =
             Native.lazy("tpdf_document_encrypted_payload", Native.INT, Native.ADDRESS, Native.ADDRESS);
 

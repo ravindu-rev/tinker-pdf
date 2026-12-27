@@ -53,4 +53,7 @@ final class NativeSignatures {
 
     static final Native.Function tpdf_verdict_is_trusted =
             Native.lazy("tpdf_verdict_is_trusted", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_verdict_max_signature_work_multiple =
+            Native.lazy("tpdf_verdict_max_signature_work_multiple", Native.LONG);
 }

@@ -1750,6 +1750,25 @@ module TinkerPdf
     WRAP_ERROR_FILE = 622
     # `wrapper::WrapError::Portfolio`: The document's collection could not be written.
     WRAP_ERROR_PORTFOLIO = 623
+    # `HandlerFault::KeyLength`: The key is of a length that its cipher does not take.
+    HANDLER_FAULT_KEY_LENGTH = 624
+    # `HandlerFault::PrivateCipher`: The cipher is `EncryptionCipher::Private`, which is no cipher a key can
+    # be given for: the host has it, and decrypts by `Unlocked::PerObject`.
+    HANDLER_FAULT_PRIVATE_CIPHER = 625
+    # `print_marks::PrintMarksError::Setting`: A setting, which this names, is no number a mark can be drawn by.
+    PRINT_MARKS_ERROR_SETTING = 626
+    # `print_marks::PrintMarksError::Token`: A token in the information stands for nothing.
+    PRINT_MARKS_ERROR_TOKEN = 627
+    # `print_marks::PrintMarksError::Style`: The size of the information's style or its leading is none text can be set
+    # with, or a document cannot embed one of its fonts.
+    PRINT_MARKS_ERROR_STYLE = 628
+    # `print_marks::PrintMarksError::Refused`: The document claims to be PDF/A, and a mark is not allowed in one: colour bars
+    # where nothing says what its inks look like.
+    PRINT_MARKS_ERROR_REFUSED = 629
+    # `print_marks::PrintMarksError::Unreadable`: The document as the editor has it could not be read.
+    PRINT_MARKS_ERROR_UNREADABLE = 630
+    # `print_marks::PrintMarksError::Page`: A page could not be changed.
+    PRINT_MARKS_ERROR_PAGE = 631
     # </projected statuses>
   end
 
@@ -2239,6 +2258,7 @@ module TinkerPdf
     BROKEN = 3
     NO_ANCHORS = 4
     NO_SIGNER_CERTIFICATE = 5
+    NOT_CHECKED = 6
   end
 
   module Weakness

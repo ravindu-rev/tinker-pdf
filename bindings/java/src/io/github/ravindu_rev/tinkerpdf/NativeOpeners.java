@@ -114,6 +114,9 @@ final class NativeOpeners {
     static final Native.Function tpdf_ofd_template_use_default =
             Native.lazy("tpdf_ofd_template_use_default", Native.INT, Native.ADDRESS);
 
+    static final Native.Function tpdf_typography_default =
+            Native.lazy("tpdf_typography_default", Native.INT, Native.ADDRESS);
+
     static final Native.Function tpdf_document_gzip_layers =
             Native.lazy("tpdf_document_gzip_layers", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
@@ -303,6 +306,9 @@ final class NativeOpeners {
     static final Native.Function tpdf_open_options_with_security_handler =
             Native.lazy("tpdf_open_options_with_security_handler", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_open_options_with_typography =
+            Native.lazy("tpdf_open_options_with_typography", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_page_box_new =
             Native.lazy("tpdf_page_box_new", Native.INT, Native.DOUBLE, Native.DOUBLE, Native.ADDRESS);
 
@@ -311,6 +317,9 @@ final class NativeOpeners {
 
     static final Native.Function tpdf_page_box_with_margin =
             Native.lazy("tpdf_page_box_with_margin", Native.INT, Native.ADDRESS, Native.DOUBLE, Native.ADDRESS);
+
+    static final Native.Function tpdf_page_box_with_typography =
+            Native.lazy("tpdf_page_box_with_typography", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_fb2_to_xhtml =
             Native.lazy("tpdf_fb2_to_xhtml", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS, Native.ADDRESS);

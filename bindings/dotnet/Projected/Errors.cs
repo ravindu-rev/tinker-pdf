@@ -116,7 +116,9 @@ internal static partial class Codec
         1378 => Codec.ReadLegacyPasswordError(r),
         1383 => Codec.ReadMobiError(r),
         1399 => Codec.ReadOfdError(r),
+        1424 => Codec.ReadHandlerFault(r),
         1430 => Codec.ReadWrapError(r),
+        1442 => Codec.ReadPrintMarksError(r),
         _ => null,
     };
 }

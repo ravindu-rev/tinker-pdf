@@ -663,6 +663,20 @@ public sealed partial class PageBuilder
         using var call = new Crossing();
         Native.Check(Native.tpdf_page_builder_set_trim_box(call.Lend(Handle), x0, y0, x1, y1));
     }
+
+    /// <summary>
+    /// Has a unit of the page's own space be <c>points</c> seventy-seconds of an inch
+    /// (<c>/UserUnit</c>, 14.11.2 and Table 30), in place of one. The page's boxes and
+    /// all that is drawn on it are in those units, whichever of them were stated
+    /// before this: it is how a page is larger than the 14 400 units a side that
+    /// Annex C.2 has as the most.
+    /// </summary>
+    public bool SetUserUnit(double points)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_page_builder_set_user_unit(call.Lend(Handle), points, out var answer));
+        return answer != 0;
+    }
 }
 
 /// <summary>What the facade has beside its types.</summary>
@@ -1025,6 +1039,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_page_builder_set_trim_box(IntPtr pageBuilder, double x0, double y0, double x1, double y1);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_page_builder_set_user_unit(IntPtr pageBuilder, double points, out int @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_pdf_path_arc(IntPtr pdfPath, IntPtr center, IntPtr radii, double start, double sweep, out IntPtr @out);

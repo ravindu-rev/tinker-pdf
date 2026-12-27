@@ -1835,6 +1835,25 @@ typedef enum TpdfStatus {
   TPDF_STATUS_WRAP_ERROR_FILE = 622,
   // `wrapper::WrapError::Portfolio`: The document's collection could not be written.
   TPDF_STATUS_WRAP_ERROR_PORTFOLIO = 623,
+  // `HandlerFault::KeyLength`: The key is of a length that its cipher does not take.
+  TPDF_STATUS_HANDLER_FAULT_KEY_LENGTH = 624,
+  // `HandlerFault::PrivateCipher`: The cipher is `EncryptionCipher::Private`, which is no cipher a key can
+  // be given for: the host has it, and decrypts by `Unlocked::PerObject`.
+  TPDF_STATUS_HANDLER_FAULT_PRIVATE_CIPHER = 625,
+  // `print_marks::PrintMarksError::Setting`: A setting, which this names, is no number a mark can be drawn by.
+  TPDF_STATUS_PRINT_MARKS_ERROR_SETTING = 626,
+  // `print_marks::PrintMarksError::Token`: A token in the information stands for nothing.
+  TPDF_STATUS_PRINT_MARKS_ERROR_TOKEN = 627,
+  // `print_marks::PrintMarksError::Style`: The size of the information's style or its leading is none text can be set
+  // with, or a document cannot embed one of its fonts.
+  TPDF_STATUS_PRINT_MARKS_ERROR_STYLE = 628,
+  // `print_marks::PrintMarksError::Refused`: The document claims to be PDF/A, and a mark is not allowed in one: colour bars
+  // where nothing says what its inks look like.
+  TPDF_STATUS_PRINT_MARKS_ERROR_REFUSED = 629,
+  // `print_marks::PrintMarksError::Unreadable`: The document as the editor has it could not be read.
+  TPDF_STATUS_PRINT_MARKS_ERROR_UNREADABLE = 630,
+  // `print_marks::PrintMarksError::Page`: A page could not be changed.
+  TPDF_STATUS_PRINT_MARKS_ERROR_PAGE = 631,
 } TpdfStatus;
 
 // How far a password got.
@@ -1926,6 +1945,8 @@ typedef enum TpdfChain {
   // The signer's certificate was not in the blob, so there was nothing to
   // start from.
   TPDF_CHAIN_NO_SIGNER_CERTIFICATE = 5,
+  // The path was not walked, or not to its end. Why does not cross.
+  TPDF_CHAIN_NOT_CHECKED = 6,
 } TpdfChain;
 
 // Something the verdict accepted that a caller should be told about.
@@ -5755,6 +5776,11 @@ typedef TpdfValue TpdfOfdTemplate;
 // A template on a page (table 9).
 typedef TpdfValue TpdfOfdTemplateUse;
 
+// `Typography`.
+//
+// How finely text is set, for a document whose pages its own file does not have.
+typedef TpdfValue TpdfTypography;
+
 // `epub::BookCost`.
 //
 // What one book spent against the caps that bound it (gap 31, milestone 13).
@@ -6070,6 +6096,16 @@ typedef TpdfValue TpdfTokens;
 // the names.
 typedef TpdfValue TpdfRecordedStyle;
 
+// `print_marks::PrintMarks`.
+//
+// The marks that pages are given, and how.
+typedef TpdfValue TpdfPrintMarks;
+
+// `print_marks::Marked`.
+//
+// What `PrintMarks::add` put on a document's pages.
+typedef TpdfValue TpdfMarked;
+
 // `toc::TableOfContents`.
 //
 // How a document's outline is set on pages of its own.
@@ -6198,6 +6234,12 @@ typedef TpdfValue TpdfIntentProof;
 // `/Usage /User /Type` names (8.11.4.4 Table 100). See
 // `LayerOptions::user`; the default states none.
 typedef TpdfValue TpdfLayerUser;
+
+// `Hairlines`.
+//
+// The hairline fix-up of a print render (`RenderOptions::hairlines`): what a
+// line is no thinner than.
+typedef TpdfValue TpdfHairlines;
 
 // `PixelRegion`.
 //
@@ -20951,6 +20993,21 @@ enum TpdfStatus tpdf_page_builder_set_trim_box(struct TpdfPageBuilder *page_buil
                                                double x1,
                                                double y1);
 
+// `PageBuilder::set_user_unit`.
+//
+// Has a unit of the page's own space be `points` seventy-seconds of an inch
+// (`/UserUnit`, 14.11.2 and Table 30), in place of one. The page's boxes and
+// all that is drawn on it are in those units, whichever of them were stated
+// before this: it is how a page is larger than the 14 400 units a side that
+// Annex C.2 has as the most.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_builder_set_user_unit(struct TpdfPageBuilder *page_builder,
+                                                double points,
+                                                int *out);
+
 // `Path::arc`.
 //
 // Part of an ellipse, from the angle `start` round by `sweep` degrees,
@@ -26091,6 +26148,19 @@ enum TpdfStatus tpdf_cos_document_authenticate(const struct TpdfCosDocument *cos
                                                const char *password,
                                                int *out);
 
+// `CosDocument::authenticate_with_file_key`.
+//
+// Opens the document with its file key, the key that every password and
+// every recipient's key leads to.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_authenticate_with_file_key(const struct TpdfCosDocument *cos_document,
+                                                             const uint8_t *key,
+                                                             size_t key_len,
+                                                             int *out);
+
 // `CosDocument::bytes`.
 //
 // The document's own bytes.
@@ -26135,6 +26205,17 @@ enum TpdfStatus tpdf_cos_document_difference(const struct TpdfCosDocument *cos_d
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_cos_document_encrypt_params(const struct TpdfCosDocument *cos_document,
                                                  TpdfEncryptParams **out);
+
+// `CosDocument::encryption`.
+//
+// How the document is encrypted and what opened it, or `None` where it is
+// not encrypted. No password and no key is in it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_encryption(const struct TpdfCosDocument *cos_document,
+                                             TpdfEncryptionReport **out);
 
 // `CosDocument::get`.
 //
@@ -27757,6 +27838,13 @@ enum TpdfStatus tpdf_ofd_template_default(TpdfOfdTemplate **out);
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_ofd_template_use_default(TpdfOfdTemplateUse **out);
 
+// The facade's default of `Typography`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_typography_default(TpdfTypography **out);
+
 // `Document::gzip_layers`.
 //
 // How many gzip files, one inside the other, this document was taken out of:
@@ -28513,6 +28601,18 @@ enum TpdfStatus tpdf_open_options_with_security_handler(const TpdfOpenOptions *o
                                                         const struct TpdfSecurityHandler *handler,
                                                         TpdfOpenOptions **out);
 
+// `OpenOptions::with_typography`.
+//
+// The same options with the text of a reflowable document set so finely
+// (`OpenOptions::typography`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_open_options_with_typography(const TpdfOpenOptions *open_options,
+                                                  const TpdfTypography *typography,
+                                                  TpdfOpenOptions **out);
+
 // `PageBox::new`.
 //
 // A page of `width` × `height` points, with
@@ -28545,6 +28645,17 @@ enum TpdfStatus tpdf_page_box_with_font_size(const TpdfPageBox *page_box,
 enum TpdfStatus tpdf_page_box_with_margin(const TpdfPageBox *page_box,
                                           double margin,
                                           TpdfPageBox **out);
+
+// `PageBox::with_typography`.
+//
+// The same page with its text set so finely (`PageBox::typography`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_box_with_typography(const TpdfPageBox *page_box,
+                                              const TpdfTypography *typography,
+                                              TpdfPageBox **out);
 
 // `fb2::to_xhtml`.
 //
@@ -31254,6 +31365,42 @@ enum TpdfStatus tpdf_tokens_expand(const TpdfTokens *tokens,
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_tokens_new(const TpdfDateValue *date, TpdfTokens **out);
 
+// `print_marks::PrintMarks::add`.
+//
+// Puts the marks on the pages of `editor`'s document, in the place of those that
+// this put there before.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_print_marks_add(const TpdfPrintMarks *print_marks,
+                                     struct TpdfEditor *editor,
+                                     TpdfMarked **out);
+
+// `print_marks::PrintMarks::new`.
+//
+// Crop marks, bleed marks, targets and colour bars for the pages `tokens` says,
+// and no text: a quarter of an inch long, an eighth of one outside the bleed box,
+// and a quarter of a point wide.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_print_marks_new(const TpdfTokens *tokens, TpdfPrintMarks **out);
+
+// `print_marks::remove`.
+//
+// Takes the marks that `PrintMarks::add` put there off those of `pages` that have
+// any, and returns their places. Each keeps the paper that it was given for them, and
+// its trim box says what of it is the page.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_print_marks_remove(struct TpdfEditor *editor,
+                                        const TpdfPageSet *pages,
+                                        TpdfValue **out);
+
 // `toc::TableOfContents::insert`.
 //
 // Sets the outline `editor`'s document has now on new pages, and puts
@@ -32527,6 +32674,16 @@ enum TpdfStatus tpdf_document_cache_limits(const struct TpdfDocument *document,
 enum TpdfStatus tpdf_document_with_cache_limits(const struct TpdfDocument *document,
                                                 const TpdfCacheLimits *limits,
                                                 struct TpdfDocument **out);
+
+// `Hairlines::new`.
+//
+// Every line no thinner than `minimum` points, those drawn as thin filled
+// rectangles among them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_hairlines_new(double minimum, TpdfHairlines **out);
 
 // `IccDestination::channels`.
 //
@@ -35816,6 +35973,20 @@ enum TpdfStatus tpdf_encryption_dictionary_default(TpdfEncryptionDictionary **ou
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_unlocked_default(TpdfUnlocked **out);
 
+// `CosDocument::unlock_with`.
+//
+// Asks the host's `handler` for what this document is encrypted by, where
+// `/Filter` names no handler of the engine's own, and installs what it
+// answers: `None` where it is not asked and where it has nothing for it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_unlock_with(const struct TpdfCosDocument *cos_document,
+                                              const struct TpdfSecurityHandler *handler,
+                                              int *has_out,
+                                              int *out);
+
 // `Document::encrypted_payload`.
 //
 // The encrypted document this one is a wrapper of (`wrapper`), or `None`
@@ -36951,6 +37122,16 @@ enum TpdfStatus tpdf_trust_anchors_len(const struct TpdfTrustAnchors *trust_anch
 //
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_verdict_is_trusted(const TpdfVerdict *verdict, int *out);
+
+// `verdict::MAX_SIGNATURE_WORK_MULTIPLE`.
+//
+// The most that is digested and verified for the signatures of a document, all of them
+// together, in bytes for each byte of its file.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_verdict_max_signature_work_multiple(void);
 
 // Releases a `ByteSource`. Null is fine.
 //

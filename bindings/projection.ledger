@@ -1375,6 +1375,7 @@ type 172 RenderOptions
   field no_interpolation
   field cull_to
   field no_cache
+  field hairlines
 type 173 RenderWarning
   arm ApproximatedGroupBlend
   arm UnsupportedImage
@@ -3348,6 +3349,7 @@ type 430 epub::xhtml::MarkupDefect
   arm Undecodable
   arm EncodingNotDecoded
   arm TooDeep
+  arm SwitchWithoutDefault
 type 431 epub::xhtml::Node
   field name
   field namespace
@@ -6444,10 +6446,12 @@ type 899 OpenOptions
   field refuse_repair
   field handlers
   field security_handler
+  field typography
 type 900 PageBox
   field size
   field margin
   field font_size
+  field typography
 type 901 Paint
   field light
   field wide
@@ -8242,6 +8246,8 @@ type 1215 Chain
     field at
   arm NoAnchors
   arm NoSignerCertificate
+  arm NotChecked
+    field value
 type 1216 Change
   arm Added
   arm Altered
@@ -9199,6 +9205,7 @@ type 1327 Unchecked
   arm NoSignedAttributes
   arm ContentNotEncapsulated
   arm NoMessageDigest
+  arm TooMuchToVerify
 type 1328 Unsearched
   field attachment_path
   field reason
@@ -9887,6 +9894,62 @@ type 1431 EncryptionEntryValue
     field value
   arm Ref
     field value
+type 1432 Hairlines
+  field minimum
+  field filled_rules
+type 1433 LineBreaking
+  arm Greedy
+  arm Optimal
+type 1434 Typography
+  field line_breaking
+  field optical_margins
+type 1435 print_marks::MarkCarrier
+  arm Annotations
+  arm Content
+type 1436 print_marks::MarkInformation
+  field text
+  field style
+type 1437 print_marks::Marked
+  field pages
+  field missing
+type 1438 print_marks::MarkedPage
+  field page
+  field media
+  field crop
+  field bleed
+  field trim
+  field marks
+type 1439 print_marks::PlacedMark
+  field kind
+  field rect
+type 1440 print_marks::PrintMark
+  arm Crop
+  arm Bleed
+  arm RegistrationTarget
+  arm ColorBar
+  arm PageInformation
+type 1441 print_marks::PrintMarks
+  field tokens
+  field carrier
+  field crop
+  field bleed
+  field registration
+  field color_bars
+  field information
+  field offset
+  field length
+  field weight
+type 1442 print_marks::PrintMarksError
+  arm Setting
+    field value
+  arm Token
+    field value
+  arm Style
+  arm Refused
+    field value
+  arm Unreadable
+    field value
+  arm Page
 status 18 CalcError::Script
 status 19 CalcError::Rejected
 status 20 CalcError::TooManyFields
@@ -10493,3 +10556,11 @@ status 620 wrapper::WrapError::NotEncrypted
 status 621 wrapper::WrapError::Name
 status 622 wrapper::WrapError::File
 status 623 wrapper::WrapError::Portfolio
+status 624 HandlerFault::KeyLength
+status 625 HandlerFault::PrivateCipher
+status 626 print_marks::PrintMarksError::Setting
+status 627 print_marks::PrintMarksError::Token
+status 628 print_marks::PrintMarksError::Style
+status 629 print_marks::PrintMarksError::Refused
+status 630 print_marks::PrintMarksError::Unreadable
+status 631 print_marks::PrintMarksError::Page

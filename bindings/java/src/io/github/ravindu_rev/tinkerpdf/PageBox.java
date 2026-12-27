@@ -8,21 +8,23 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param size The page's width and height, in points.
  * @param margin The margin between the page's edge and the content area, in points.
  * @param fontSize The size <code>1rem</code> and an unstyled paragraph resolve to, in points.
+ * @param typography How finely the text on it is set.
  */
-public record PageBox(Tuple2<Double, Double> size, double margin, double fontSize) implements Value {
+public record PageBox(Tuple2<Double, Double> size, double margin, double fontSize, Typography typography) implements Value {
     static PageBox read(BlockReader r) {
         r.record(900);
-        return r.done(r.more(3), new PageBox(r.parts(2, x0 -> new Tuple2<>(r.real(), r.real())), r.real(), r.real()));
+        return r.done(r.more(4), new PageBox(r.parts(2, x0 -> new Tuple2<>(r.real(), r.real())), r.real(), r.real(), Typography.read(r)));
     }
 
     @Override
     public void write(BlockWriter w) {
-        w.record(900, 0, 3);
+        w.record(900, 0, 4);
         w.parts(2);
         w.real(size.v0());
         w.real(size.v1());
         w.real(margin);
         w.real(fontSize);
+        w.value(typography);
     }
 
     /** The facade's default, to set the fields of. */
@@ -36,7 +38,7 @@ public record PageBox(Tuple2<Double, Double> size, double margin, double fontSiz
 
     /** The same with another {@link #size}. */
     public PageBox withSize(Tuple2<Double, Double> size) {
-        return new PageBox(size, margin, fontSize);
+        return new PageBox(size, margin, fontSize, typography);
     }
 
     /**
@@ -66,6 +68,15 @@ public record PageBox(Tuple2<Double, Double> size, double margin, double fontSiz
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
             Native.check(NativeOpeners.tpdf_page_box_with_margin, call.value(this::write), margin, out);
+            return call.take(out, PageBox::read);
+        }
+    }
+
+    /** The same page with its text set so finely (<code>PageBox::typography</code>). */
+    public PageBox withTypography(Typography typography) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOpeners.tpdf_page_box_with_typography, call.value(this::write), call.value(typography::write), out);
             return call.take(out, PageBox::read);
         }
     }

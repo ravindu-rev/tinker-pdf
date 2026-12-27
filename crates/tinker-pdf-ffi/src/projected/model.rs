@@ -351,6 +351,36 @@ pub unsafe extern "C" fn tpdf_cos_document_authenticate(
     })
 }
 
+/// `CosDocument::authenticate_with_file_key`.
+///
+/// Opens the document with its file key, the key that every password and
+/// every recipient's key leads to.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_cos_document_authenticate_with_file_key(
+    cos_document: *const TpdfCosDocument,
+    key: *const u8,
+    key_len: usize,
+    out: *mut c_int,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let cos_document = crossing::held(cos_document, "cos_document")?;
+        let key: Vec<u8> = crossing::there(crossing::bytes(key, key_len), "key")?
+            .to_vec()
+            .into();
+        *out = crossing::arm_of(
+            tinker_pdf::CosDocument::authenticate_with_file_key(cos_document, &key)
+                .map_err(|error| crossing::refused(error, cx))?,
+            cx,
+        );
+        Ok(())
+    })
+}
+
 /// `CosDocument::bytes`.
 ///
 /// The document's own bytes.
@@ -451,6 +481,27 @@ pub unsafe extern "C" fn tpdf_cos_document_encrypt_params(
             tinker_pdf::CosDocument::encrypt_params(cos_document),
             cx,
         );
+        Ok(())
+    })
+}
+
+/// `CosDocument::encryption`.
+///
+/// How the document is encrypted and what opened it, or `None` where it is
+/// not encrypted. No password and no key is in it.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_cos_document_encryption(
+    cos_document: *const TpdfCosDocument,
+    out: *mut *mut TpdfEncryptionReport,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let cos_document = crossing::held(cos_document, "cos_document")?;
+        crossing::hand(out, tinker_pdf::CosDocument::encryption(cos_document), cx);
         Ok(())
     })
 }

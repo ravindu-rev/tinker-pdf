@@ -118,7 +118,9 @@ final class FacadeErrors {
             case 1378 -> LegacyPasswordError.read(r);
             case 1383 -> MobiError.read(r);
             case 1399 -> OfdError.read(r);
+            case 1424 -> HandlerFault.read(r);
             case 1430 -> WrapError.read(r);
+            case 1442 -> PrintMarksError.read(r);
             default -> null;
         };
     }

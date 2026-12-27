@@ -369,28 +369,30 @@ function object_model_script(pdf, shown) {
   shown.tries(() => cos_.atRevision(1), "#59;", "#85;");
   shown.line(pdf.showValue(cos_.authLevel(), "#6;"));
   shown.tries(() => cos_.authenticate("t2\u00e9"), "#6;", "#5;");
+  shown.tries(() => cos_.authenticateWithFileKey(new Uint8Array([3, 0, 255])), "#6;", "#1375;");
   shown.line(pdf.showValue(cos_.bytes(), "y"));
   shown.line(pdf.showValue(cos_.catalog(), "?#64;"));
   shown.line(pdf.showValue(cos_.encryptParams(), "?#68;"));
-  shown.tries(() => cos_.get({ num: 6, gen: 7 }), "#75;", "#60;");
+  shown.line(pdf.showValue(cos_.encryption(), "?#1373;"));
+  shown.tries(() => cos_.get({ num: 7, gen: 8 }), "#75;", "#60;");
   shown.line(pdf.showValue(cos_.headerVersion(), "?t"));
   shown.line(pdf.showValue(cos_.isEncrypted(), "b"));
   shown.line(pdf.showValue(cos_.lastStartxref(), "u64"));
   shown.line(pdf.showValue(cos_.maxObjectNumber(), "u32"));
   shown.line(pdf.showValue(cos_.objectStreamDecodes(), "u64"));
   shown.line(pdf.showValue(cos_.permissions(), "#39;"));
-  shown.line(pdf.showValue(cos_.resolve({ kind: "bool", value: true }), "#75;"));
-  shown.line(pdf.showValue(cos_.resolveKey(pdf.dictFromEntries([[new Uint8Array([13, 0, 255]), { kind: "null" }], [new Uint8Array([16, 0, 255]), { kind: "null" }]]), new Uint8Array([18, 0, 255])), "#75;"));
-  shown.tries(() => cos_.revisionBytes(19), "y", "#85;");
-  shown.tries(() => cos_.revisionChanges(20, 21), "#84;", "#85;");
+  shown.line(pdf.showValue(cos_.resolve({ kind: "bool", value: false }), "#75;"));
+  shown.line(pdf.showValue(cos_.resolveKey(pdf.dictFromEntries([[new Uint8Array([14, 0, 255]), { kind: "null" }], [new Uint8Array([17, 0, 255]), { kind: "null" }]]), new Uint8Array([19, 0, 255])), "#75;"));
+  shown.tries(() => cos_.revisionBytes(20), "y", "#85;");
+  shown.tries(() => cos_.revisionChanges(21, 22), "#84;", "#85;");
   shown.line(pdf.showValue(cos_.revisionCount(), "u32"));
-  shown.tries(() => cos_.revisionRange(22), "(u64u64)", "#85;");
+  shown.tries(() => cos_.revisionRange(23), "(u64u64)", "#85;");
   shown.line(pdf.showValue(cos_.revisions(), "[#83;"));
-  shown.tries(() => cos_.rollBack(23), "#19;", "#85;");
-  shown.tries(() => cos_.streamDecoded({ num: 25, gen: 26 }), "y", "#60;");
-  shown.tries(() => cos_.streamImageInput({ num: 28, gen: 29 }), "y", "#60;");
-  shown.tries(() => cos_.streamRaw({ num: 31, gen: 32 }), "y", "#60;");
-  shown.tries(() => cos_.streamRawEncrypted({ num: 34, gen: 35 }), "y", "#60;");
+  shown.tries(() => cos_.rollBack(24), "#19;", "#85;");
+  shown.tries(() => cos_.streamDecoded({ num: 26, gen: 27 }), "y", "#60;");
+  shown.tries(() => cos_.streamImageInput({ num: 29, gen: 30 }), "y", "#60;");
+  shown.tries(() => cos_.streamRaw({ num: 32, gen: 33 }), "y", "#60;");
+  shown.tries(() => cos_.streamRawEncrypted({ num: 35, gen: 36 }), "y", "#60;");
   shown.line(pdf.showValue(cos_.trailer(), "#64;"));
   shown.line(pdf.showValue(cos_.warnings(), "[#96;"));
   cos_.xref();
@@ -429,32 +431,36 @@ function object_model_script(pdf, shown) {
   shown.line(pdf.showValue(locked_.isEncrypted(), "b"));
   shown.line(pdf.showValue(locked_.encryptParams(), "?#68;"));
   shown.fails(() => locked_.authenticate("not this one"), "#5;");
+  shown.fails(() => locked_.authenticateWithFileKey(new Uint8Array([116, 111, 111, 32, 115, 104, 111, 114, 116])), "#1375;");
+  shown.line(pdf.showValue(locked_.encryption(), "?#1373;"));
   shown.tries(() => locked_.atRevision(1), "#59;", "#85;");
   shown.line(pdf.showValue(locked_.authLevel(), "#6;"));
   shown.tries(() => locked_.authenticate("t2\u00e9"), "#6;", "#5;");
+  shown.tries(() => locked_.authenticateWithFileKey(new Uint8Array([3, 0, 255])), "#6;", "#1375;");
   shown.line(pdf.showValue(locked_.bytes(), "y"));
   shown.line(pdf.showValue(locked_.catalog(), "?#64;"));
-  shown.line(pdf.showValue(locked_.difference({ kind: "bool", value: false }, cos_, { kind: "bool", value: false }), "?#65;"));
+  shown.line(pdf.showValue(locked_.difference({ kind: "bool", value: true }, cos_, { kind: "bool", value: true }), "?#65;"));
   shown.line(pdf.showValue(locked_.encryptParams(), "?#68;"));
-  shown.tries(() => locked_.get({ num: 8, gen: 9 }), "#75;", "#60;");
+  shown.line(pdf.showValue(locked_.encryption(), "?#1373;"));
+  shown.tries(() => locked_.get({ num: 9, gen: 10 }), "#75;", "#60;");
   shown.line(pdf.showValue(locked_.headerVersion(), "?t"));
   shown.line(pdf.showValue(locked_.isEncrypted(), "b"));
   shown.line(pdf.showValue(locked_.lastStartxref(), "u64"));
   shown.line(pdf.showValue(locked_.maxObjectNumber(), "u32"));
   shown.line(pdf.showValue(locked_.objectStreamDecodes(), "u64"));
   shown.line(pdf.showValue(locked_.permissions(), "#39;"));
-  shown.line(pdf.showValue(locked_.resolve({ kind: "bool", value: true }), "#75;"));
-  shown.line(pdf.showValue(locked_.resolveKey(pdf.dictFromEntries([[new Uint8Array([15, 0, 255]), { kind: "null" }], [new Uint8Array([18, 0, 255]), { kind: "null" }]]), new Uint8Array([20, 0, 255])), "#75;"));
-  shown.tries(() => locked_.revisionBytes(21), "y", "#85;");
-  shown.tries(() => locked_.revisionChanges(22, 23), "#84;", "#85;");
+  shown.line(pdf.showValue(locked_.resolve({ kind: "bool", value: false }), "#75;"));
+  shown.line(pdf.showValue(locked_.resolveKey(pdf.dictFromEntries([[new Uint8Array([16, 0, 255]), { kind: "null" }], [new Uint8Array([19, 0, 255]), { kind: "null" }]]), new Uint8Array([21, 0, 255])), "#75;"));
+  shown.tries(() => locked_.revisionBytes(22), "y", "#85;");
+  shown.tries(() => locked_.revisionChanges(23, 24), "#84;", "#85;");
   shown.line(pdf.showValue(locked_.revisionCount(), "u32"));
-  shown.tries(() => locked_.revisionRange(24), "(u64u64)", "#85;");
+  shown.tries(() => locked_.revisionRange(25), "(u64u64)", "#85;");
   shown.line(pdf.showValue(locked_.revisions(), "[#83;"));
-  shown.tries(() => locked_.rollBack(25), "#19;", "#85;");
-  shown.tries(() => locked_.streamDecoded({ num: 27, gen: 28 }), "y", "#60;");
-  shown.tries(() => locked_.streamImageInput({ num: 30, gen: 31 }), "y", "#60;");
-  shown.tries(() => locked_.streamRaw({ num: 33, gen: 34 }), "y", "#60;");
-  shown.tries(() => locked_.streamRawEncrypted({ num: 36, gen: 37 }), "y", "#60;");
+  shown.tries(() => locked_.rollBack(26), "#19;", "#85;");
+  shown.tries(() => locked_.streamDecoded({ num: 28, gen: 29 }), "y", "#60;");
+  shown.tries(() => locked_.streamImageInput({ num: 31, gen: 32 }), "y", "#60;");
+  shown.tries(() => locked_.streamRaw({ num: 34, gen: 35 }), "y", "#60;");
+  shown.tries(() => locked_.streamRawEncrypted({ num: 37, gen: 38 }), "y", "#60;");
   shown.line(pdf.showValue(locked_.trailer(), "#64;"));
   shown.line(pdf.showValue(locked_.warnings(), "[#96;"));
   locked_.xref();
@@ -800,6 +806,8 @@ function graphics_state_script(pdf, shown) {
   const page_ = shown.givenBegin(builder_, 200.0, 300.0);
   shown.line(pdf.showValue(page_.setMediaBox(0.0, 0.0, 210.0, 310.0), "b"));
   shown.line(pdf.showValue(page_.setRotation(90n), "b"));
+  shown.line(pdf.showValue(page_.setUserUnit(2.0), "b"));
+  shown.line(pdf.showValue(page_.setUserUnit(1.0), "b"));
   page_.setTrimBox(5.0, 5.0, 190.0, 290.0);
   const path_ = pdf.PdfPath.new().moveTo([10.0, 10.0]).lineTo([90.0, 10.0]).curveTo([90.0, 50.0], [50.0, 90.0], [10.0, 90.0]).close();
   shown.line(pdf.showValue(path_.isEmpty(), "b"));
@@ -959,6 +967,7 @@ function render_options_script(pdf, shown) {
   const small_ = doc_.withCacheLimits(pdf.cacheLimitsNew(1000n));
   shown.line(pdf.showValue(small_.cacheLimits(), "?#105;"));
   shown.line(pdf.showValue(pdf.renderOptionsAtDpi(144.0).scale, "r"));
+  shown.line(pdf.showValue(page_.render({ scale: 0.25, hairlines: pdf.hairlinesNew(0.5) }).toPng(), "?y"));
   const spots_ = pdf.PdfSpots.new(2);
   shown.line(pdf.showValue(spots_.count(), "z"));
   shown.fails(() => pdf.PdfSpots.new(1000), "#192;");
@@ -3255,6 +3264,9 @@ function openers_script(pdf, shown) {
   shown.line(pdf.showValue(mail_.pages(), "[#34;"));
   shown.line(mail_.archive() === undefined ? "none" : "object 337");
   shown.fails(() => pdf.PdfDocument.openMail(new Uint8Array([110, 111, 32, 109, 97, 105, 108]), {}), "#80;");
+  const typography_ = { lineBreaking: "optimal" };
+  shown.line(pdf.showValue(pdf.PdfDocument.openText(new Uint8Array([87, 111, 114, 100, 115, 32, 101, 110, 111, 117, 103, 104, 32, 102, 111, 114, 32, 109, 111, 114, 101, 32, 116, 104, 97, 110, 32, 111, 110, 101, 32, 108, 105, 110, 101, 32, 111, 102, 32, 97, 32, 110, 97, 114, 114, 111, 119, 32, 112, 97, 103, 101, 44, 32, 119, 104, 105, 99, 104, 32, 97, 114, 101, 32, 98, 114, 111, 107, 101, 110, 32, 116, 111, 103, 101, 116, 104, 101, 114, 46]), pdf.openOptionsWithTypography(pdf.openOptionsAtPage(260.0, 200.0), typography_)).page(0).render({ scale: 0.5 }).toPng(), "?y"));
+  shown.line(pdf.showValue(pdf.pageBoxWithTypography(pdf.pageBoxNew(260.0, 200.0), typography_), "#900;"));
   laid_.report();
   shown.line("object 889");
   shown.line(pdf.showValue(report_.cost(), "#397;"));
@@ -3262,9 +3274,9 @@ function openers_script(pdf, shown) {
   shown.line(pdf.showValue(report_.margin(), "r"));
   shown.line(tree_.body() === undefined ? "none" : "object 888");
   shown.line(tree_.root() === undefined ? "none" : "object 888");
-  for (const one_ of [{ page: [1.75, 2.75], fontSize: 3.75, fonts: undefined, metricMatching: false, cacheLimits: { bytes: 9n }, resources: undefined, address: "t12\u00e9", refuseRepair: true, handlers: [cards_, cards_], securityHandler: undefined }, { page: [18.75, 19.75], fontSize: 20.75, fonts: undefined, metricMatching: true, cacheLimits: undefined, resources: undefined, address: undefined, refuseRepair: true, handlers: [cards_, cards_], securityHandler: undefined }]) {
+  for (const one_ of [{ page: [1.75, 2.75], fontSize: 3.75, fonts: undefined, metricMatching: false, cacheLimits: { bytes: 9n }, resources: undefined, address: "t12\u00e9", refuseRepair: true, handlers: [cards_, cards_], securityHandler: undefined, typography: { lineBreaking: "greedy", opticalMargins: false } }, { page: [21.75, 22.75], fontSize: 23.75, fonts: undefined, metricMatching: false, cacheLimits: undefined, resources: undefined, address: undefined, refuseRepair: false, handlers: [cards_, cards_], securityHandler: undefined, typography: { lineBreaking: "optimal", opticalMargins: true } }]) {
     shown.line(pdf.showValue(one_, "#899;"));
-    shown.line(pdf.showValue(pdf.openOptionsWithCacheLimits(one_, { bytes: 33n }), "#899;"));
+    shown.line(pdf.showValue(pdf.openOptionsWithCacheLimits(one_, { bytes: 39n }), "#899;"));
   }
   for (const one_ of [{ value: files_ }, { value: files_ }]) {
     shown.line(pdf.showValue(one_, "#1178;"));
@@ -3498,6 +3510,7 @@ function security_handlers_script(pdf, shown) {
   const bytes_ = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 47, 80, 97, 103, 101, 115, 32, 50, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 50, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 115, 47, 75, 105, 100, 115, 91, 51, 32, 48, 32, 82, 93, 47, 67, 111, 117, 110, 116, 32, 49, 47, 77, 101, 100, 105, 97, 66, 111, 120, 91, 48, 32, 48, 32, 50, 48, 48, 32, 49, 48, 48, 93, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 51, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 47, 80, 97, 114, 101, 110, 116, 32, 50, 32, 48, 32, 82, 47, 67, 111, 110, 116, 101, 110, 116, 115, 32, 52, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 52, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 76, 101, 110, 103, 116, 104, 32, 55, 62, 62, 10, 115, 116, 114, 101, 97, 109, 10, 115, 101, 99, 114, 101, 116, 33, 10, 101, 110, 100, 115, 116, 114, 101, 97, 109, 32, 101, 110, 100, 111, 98, 106, 10, 53, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 105, 116, 108, 101, 40, 108, 111, 99, 107, 101, 100, 41, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 54, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 70, 105, 108, 116, 101, 114, 47, 86, 101, 110, 100, 111, 114, 46, 83, 101, 99, 117, 114, 101, 47, 86, 32, 52, 47, 75, 101, 121, 78, 117, 109, 98, 101, 114, 32, 49, 55, 47, 78, 97, 109, 101, 115, 91, 40, 97, 41, 47, 66, 32, 116, 114, 117, 101, 32, 110, 117, 108, 108, 32, 49, 46, 53, 93, 47, 79, 102, 60, 60, 47, 67, 32, 53, 32, 48, 32, 82, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 116, 114, 97, 105, 108, 101, 114, 32, 60, 60, 47, 82, 111, 111, 116, 32, 49, 32, 48, 32, 82, 47, 73, 110, 102, 111, 32, 53, 32, 48, 32, 82, 47, 69, 110, 99, 114, 121, 112, 116, 32, 54, 32, 48, 32, 82, 47, 73, 68, 91, 40, 97, 41, 40, 98, 41, 93, 47, 83, 105, 122, 101, 32, 55, 62, 62, 10]);
   const locked_ = shown.givenOpen(bytes_);
   shown.line(pdf.showValue(locked_.encryption(), "?#1373;"));
+  shown.line(pdf.showValue(locked_.sharedCos().unlockWith(pdf.PdfSecurityHandler.of((p0) => { shown.line(pdf.showValue(p0, "#1421;")); return { kind: "no" }; }, (p0, p1) => { shown.line(pdf.showValue(p0, "#1418;")); shown.line(pdf.showValue(p1, "y")); return undefined; })), "?#6;"));
   shown.fails(() => locked_.readable(), "#20;");
   const each_ = pdf.PdfSecurityHandler.of((p0) => { shown.line(pdf.showValue(p0, "#1421;")); return { kind: "per_object", owner: true }; }, (p0, p1) => { shown.line(pdf.showValue(p0, "#1418;")); shown.line(pdf.showValue(p1, "y")); return new Uint8Array([49, 32, 48, 32, 48, 32, 114, 103, 32, 48, 32, 48, 32, 53, 48, 32, 53, 48, 32, 114, 101, 32, 102]); });
   const opened_ = pdf.PdfDocument.openWith(bytes_, pdf.openOptionsWithSecurityHandler({}, each_));
@@ -3573,6 +3586,10 @@ function page_marks_script(pdf, shown) {
   shown.line(pdf.showValue(pdf.watermarkRecorded(later_)[0].remove(later_), "n"));
   shown.line(pdf.showValue(later_.importPages(shown.givenOpen(shown.file("testdata/simple-text.pdf")).sharedCos(), [0], 0), "?[#31;"));
   shown.line(pdf.showValue(later_.shiftPageLabels(0, 2), "n"));
+  const printed_ = shown.givenEdit(shown.givenOpen(shown.file("testdata/simple-text.pdf")));
+  const own_ = { ...pdf.printMarksNew({ ...heads_.tokens, pages: { first: 1, last: undefined, parity: "all" }, start: 1 }), colorBars: true, information: { text: "{page} of {pages}", style: style_ } };
+  shown.line(pdf.showValue(pdf.printMarksAdd(own_, printed_), "#1437;"));
+  shown.line(pdf.showValue(pdf.printMarksRemove(printed_, { first: 1, last: undefined, parity: "all" }), "[u32"));
   const builder_ = shown.givenBuild();
   shown.line(pdf.showValue(square_.addTo(builder_, new Uint8Array([68, 114, 97, 119, 105, 110, 103])), "b"));
   for (const one_ of [{ first: 1, last: 3, parity: "all" }, { first: 5, last: undefined, parity: "odd" }]) {
@@ -4496,6 +4513,7 @@ function signature_reading_script(pdf, shown) {
   for (const one_ of [{ kind: "value_not_a_dictionary" }, { kind: "contents_missing" }, { kind: "contents_not_hexadecimal" }, { kind: "contents_odd_digit_count" }, { kind: "contents_gap_excludes_delimiters" }, { kind: "sub_filter_unknown", value: "t1\u00e9" }, { kind: "sub_filter_missing" }]) {
     shown.line(pdf.showValue(one_, "#1310;"));
   }
+  shown.line(pdf.showValue(pdf.verdictMaxSignatureWorkMultiple(), "u64"));
 }
 
 function outputs_script(pdf, shown) {
@@ -4568,7 +4586,7 @@ function outputs_script(pdf, shown) {
   shown.line(pdf.showValue(list_.isEmpty(), "b"));
   shown.line(pdf.showValue(list_.isRetained(), "b"));
   shown.line(pdf.showValue(list_.pageIndex(), "u32"));
-  list_.renderProgressively({ scale: 1.75, magnification: 2.75, format: { kind: "gray_a8" }, cancel: undefined, annotations: false, content: true, widgets: false, otherAnnotations: true, artwork: "always", region: undefined, allowCmyk: false, simulateOverprint: true, proof: undefined, proofIntent: undefined, destination: undefined, antialias: true, graphicsBits: 18, textBits: 19, hardEdge: "centre", thinnestLine: undefined, subpixel: undefined, textContrast: 23, stemDarkening: false, hinting: "font", transparent: false, premultiplied: true, stats: false, usage: undefined, layers: { configuration: undefined, overrides: [], language: undefined, user: { name: undefined, title: undefined, organisation: undefined } }, parallelism: { kind: "threads", value: 39 }, forcedColours: undefined, cull: { text: false, paths: true, clips: false, images: true, shadings: false }, black: { text: false, paths: true }, layoutOnly: false, noInterpolation: true, cullTo: undefined, noCache: true });
+  list_.renderProgressively({ scale: 1.75, magnification: 2.75, format: { kind: "gray_a8" }, cancel: undefined, annotations: false, content: true, widgets: false, otherAnnotations: true, artwork: "always", region: undefined, allowCmyk: false, simulateOverprint: true, proof: undefined, proofIntent: undefined, destination: undefined, antialias: true, graphicsBits: 18, textBits: 19, hardEdge: "centre", thinnestLine: undefined, subpixel: undefined, textContrast: 23, stemDarkening: false, hinting: "font", transparent: false, premultiplied: true, stats: false, usage: undefined, layers: { configuration: undefined, overrides: [], language: undefined, user: { name: undefined, title: undefined, organisation: undefined } }, parallelism: { kind: "threads", value: 39 }, forcedColours: undefined, cull: { text: false, paths: true, clips: false, images: true, shadings: false }, black: { text: false, paths: true }, layoutOnly: false, noInterpolation: true, cullTo: undefined, noCache: true, hairlines: undefined });
   shown.line("object 1297");
   for (const one_ of [{ kind: "fill", segments: [{ kind: "move_to", x: 3.75, y: 4.75 }, { kind: "line_to", x: 6.75, y: 7.75 }], evenOdd: true, fill: { light: new Uint8Array([12, 0, 255]), wide: [14, 15, 16], ink: undefined, family: "gray", space: undefined, pattern: undefined, alpha: 20.75 }, stroke: { light: new Uint8Array([24, 0, 255]), wide: [26, 27, 28], ink: undefined, family: "gray", space: undefined, pattern: undefined, alpha: 32.75 }, line: { width: 35.75, cap: "butt", join: "miter", miterLimit: 38.75, dashes: [40.75, 41.75], dashPhase: 42.75 }, ctm: [44.75, 45.75, 46.75, 47.75, 48.75, 49.75], blend: "normal", softMasked: false, softMask: 54, clips: [56, 57], scopes: [59, 60], glyph: true, bbox: [63.75, 64.75, 65.75, 66.75], visible: [69.75, 70.75, 71.75, 72.75] }, { kind: "stroke", segments: [{ kind: "line_to", x: 76.75, y: 77.75 }, { kind: "curve_to", x1: 79.75, y1: 80.75, x2: 81.75, y2: 82.75, x3: 83.75, y3: 84.75 }], evenOdd: false, fill: undefined, stroke: undefined, line: undefined, ctm: [90.75, 91.75, 92.75, 93.75, 94.75, 95.75], blend: "multiply", softMasked: false, softMask: undefined, clips: [101, 102], scopes: [104, 105], glyph: false, bbox: undefined, visible: undefined }]) {
     shown.line(pdf.showValue(one_, "#1276;"));

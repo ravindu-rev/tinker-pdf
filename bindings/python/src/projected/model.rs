@@ -90,6 +90,29 @@ fn cos_document_authenticate(
     )
 }
 
+/// Opens the document with its file key, the key that every password and
+/// every recipient's key leads to.
+#[pyfunction]
+#[pyo3(name = "authenticate_with_file_key", signature = (this, key))]
+fn cos_document_authenticate_with_file_key(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::model::PyCosDocument>,
+    key: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "cos_document")?;
+    let key = crossing::node(key, "y", "key")?;
+    let key: Vec<u8> = crossing::made(&key, "key", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::CosDocument::authenticate_with_file_key(this, &key))
+            .map_err(|error| crossing::refused(py, error, "#1375;", &cx))?,
+        "#6;",
+        &cx,
+    )
+}
+
 /// The document's own bytes.
 #[pyfunction]
 #[pyo3(name = "bytes", signature = (this))]
@@ -173,6 +196,25 @@ fn cos_document_encrypt_params(
         py,
         py.detach(|| tinker_pdf::CosDocument::encrypt_params(this)),
         "?#68;",
+        &cx,
+    )
+}
+
+/// How the document is encrypted and what opened it, or `None` where it is
+/// not encrypted. No password and no key is in it.
+#[pyfunction]
+#[pyo3(name = "encryption", signature = (this))]
+fn cos_document_encryption(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::model::PyCosDocument>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "cos_document")?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::CosDocument::encryption(this)),
+        "?#1373;",
         &cx,
     )
 }
@@ -1372,6 +1414,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     method(
         module,
         "CosDocument",
+        "authenticate_with_file_key",
+        wrap_pyfunction!(cos_document_authenticate_with_file_key, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "CosDocument",
         "bytes",
         wrap_pyfunction!(cos_document_bytes, module)?.into_any(),
     )?;
@@ -1392,6 +1440,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "CosDocument",
         "encrypt_params",
         wrap_pyfunction!(cos_document_encrypt_params, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "CosDocument",
+        "encryption",
+        wrap_pyfunction!(cos_document_encryption, module)?.into_any(),
     )?;
     method(
         module,

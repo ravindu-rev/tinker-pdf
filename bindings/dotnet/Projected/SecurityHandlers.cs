@@ -321,6 +321,21 @@ public abstract partial record EncryptionEntryValue : IValue
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
+public sealed partial class CosDocument
+{
+    /// <summary>
+    /// Asks the host's <c>handler</c> for what this document is encrypted by, where
+    /// <c>/Filter</c> names no handler of the engine's own, and installs what it
+    /// answers: <c>None</c> where it is not asked and where it has nothing for it.
+    /// </summary>
+    public AuthLevel? UnlockWith(SecurityHandler handler)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_cos_document_unlock_with(call.Lend(Handle), call.Lend(handler.Handle), out var has, out var answer));
+        return has == 0 ? null : (AuthLevel)answer;
+    }
+}
+
 public sealed partial class Document
 {
     /// <summary>
@@ -627,6 +642,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_unlocked_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_cos_document_unlock_with(IntPtr cosDocument, IntPtr handler, out int hasOut, out int @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_document_encrypted_payload(IntPtr document, out IntPtr @out);

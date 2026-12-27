@@ -1167,6 +1167,20 @@ func (v *CosDocument) Authenticate(password string) (answer AuthLevel, err error
 	return AuthLevel(out), nil
 }
 
+// AuthenticateWithFileKey: Opens the document with its file key, the key that every password and
+// every recipient's key leads to.
+func (v *CosDocument) AuthenticateWithFileKey(key []byte) (answer AuthLevel, err error) {
+	defer runtime.KeepAlive(v)
+	c_key, c_key_len := bytesArg(key)
+	var out C.int
+	if err = call(func() C.enum_TpdfStatus {
+		return C.tpdf_cos_document_authenticate_with_file_key(v.lent(), c_key, c_key_len, &out)
+	}); err != nil {
+		return
+	}
+	return AuthLevel(out), nil
+}
+
 // Bytes: The document's own bytes.
 func (v *CosDocument) Bytes() (answer []byte, err error) {
 	defer runtime.KeepAlive(v)
@@ -1214,6 +1228,17 @@ func (v *CosDocument) EncryptParams() (answer *EncryptParams, err error) {
 		return
 	}
 	return takeValue(out, func(r *blockReader) *EncryptParams { return readOption(r, readEncryptParams) })
+}
+
+// Encryption: How the document is encrypted and what opened it, or `None` where it is
+// not encrypted. No password and no key is in it.
+func (v *CosDocument) Encryption() (answer *EncryptionReport, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfEncryptionReport
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_cos_document_encryption(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) *EncryptionReport { return readOption(r, readEncryptionReport) })
 }
 
 // Get: The object `r` names, loading it if this is its first read.

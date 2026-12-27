@@ -15,10 +15,12 @@ module TinkerPdf
     extern 'int tpdf_cos_document_at_revision(void *cos_document, uint32_t number, void **out)'
     extern 'int tpdf_cos_document_auth_level(void *cos_document, int *out)'
     extern 'int tpdf_cos_document_authenticate(void *cos_document, const char *password, int *out)'
+    extern 'int tpdf_cos_document_authenticate_with_file_key(void *cos_document, const uint8_t *key, size_t key_len, int *out)'
     extern 'int tpdf_cos_document_bytes(void *cos_document, void **out)'
     extern 'int tpdf_cos_document_catalog(void *cos_document, void **out)'
     extern 'int tpdf_cos_document_difference(void *cos_document, void *ours, void *other, void *theirs, void **out)'
     extern 'int tpdf_cos_document_encrypt_params(void *cos_document, void **out)'
+    extern 'int tpdf_cos_document_encryption(void *cos_document, void **out)'
     extern 'int tpdf_cos_document_get(void *cos_document, void *r, void **out)'
     extern 'int tpdf_cos_document_header_version(void *cos_document, void **out, size_t *out_len)'
     extern 'int tpdf_cos_document_is_encrypted(void *cos_document, int *out)'
@@ -353,6 +355,14 @@ module TinkerPdf
       end
     end
 
+    # Opens the document with its file key, the key that every password and
+    # every recipient's key leads to.
+    def authenticate_with_file_key(key)
+      Crossing.open do |call|
+        call.answer('#6;') { |out| Native.tpdf_cos_document_authenticate_with_file_key(call.lend(self, 59, 'cos_document'), call.bytes(key, 'key'), key.bytesize, out) }
+      end
+    end
+
     # The document's own bytes.
     def bytes
       Crossing.open do |call|
@@ -380,6 +390,14 @@ module TinkerPdf
     def encrypt_params
       Crossing.open do |call|
         call.answer('?#68;') { |out| Native.tpdf_cos_document_encrypt_params(call.lend(self, 59, 'cos_document'), out) }
+      end
+    end
+
+    # How the document is encrypted and what opened it, or `None` where it is
+    # not encrypted. No password and no key is in it.
+    def encryption
+      Crossing.open do |call|
+        call.answer('?#1373;') { |out| Native.tpdf_cos_document_encryption(call.lend(self, 59, 'cos_document'), out) }
       end
     end
 

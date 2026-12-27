@@ -1516,6 +1516,28 @@ fn open_options_with_security_handler(
     )
 }
 
+/// The same options with the text of a reflowable document set so finely
+/// (`OpenOptions::typography`).
+#[pyfunction]
+#[pyo3(name = "with_typography", signature = (this, typography))]
+fn open_options_with_typography(
+    py: Python<'_>,
+    this: &Bound<'_, PyAny>,
+    typography: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#899;", "open_options")?;
+    let this: tinker_pdf::OpenOptions = crossing::made(&this, "open_options", &cx)?;
+    let typography = crossing::node(typography, "#1434;", "typography")?;
+    let typography: tinker_pdf::Typography = crossing::made(&typography, "typography", &cx)?;
+    crossing::give(
+        py,
+        tinker_pdf::OpenOptions::with_typography(this, typography),
+        "#899;",
+        &cx,
+    )
+}
+
 /// A page of `width` × `height` points, with
 /// `crate::epub::PAGE_MARGIN`'s half inch inside it and a twelve-point
 /// base size — what a book is laid out at.
@@ -1571,6 +1593,27 @@ fn page_box_with_margin(
     crossing::give(
         py,
         tinker_pdf::PageBox::with_margin(this, margin),
+        "#900;",
+        &cx,
+    )
+}
+
+/// The same page with its text set so finely (`PageBox::typography`).
+#[pyfunction]
+#[pyo3(name = "with_typography", signature = (this, typography))]
+fn page_box_with_typography(
+    py: Python<'_>,
+    this: &Bound<'_, PyAny>,
+    typography: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#900;", "page_box")?;
+    let this: tinker_pdf::PageBox = crossing::made(&this, "page_box", &cx)?;
+    let typography = crossing::node(typography, "#1434;", "typography")?;
+    let typography: tinker_pdf::Typography = crossing::made(&typography, "typography", &cx)?;
+    crossing::give(
+        py,
+        tinker_pdf::PageBox::with_typography(this, typography),
         "#900;",
         &cx,
     )
@@ -3189,6 +3232,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "with_security_handler",
         wrap_pyfunction!(open_options_with_security_handler, module)?.into_any(),
     )?;
+    method(
+        module,
+        "OpenOptions",
+        "with_typography",
+        wrap_pyfunction!(open_options_with_typography, module)?.into_any(),
+    )?;
     static_method(
         module,
         "PageBox",
@@ -3206,6 +3255,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "PageBox",
         "with_margin",
         wrap_pyfunction!(page_box_with_margin, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "PageBox",
+        "with_typography",
+        wrap_pyfunction!(page_box_with_typography, module)?.into_any(),
     )?;
     add(
         module,

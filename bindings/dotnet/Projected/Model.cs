@@ -54,6 +54,17 @@ public sealed partial class CosDocument : IDisposable
         return (AuthLevel)answer;
     }
 
+    /// <summary>
+    /// Opens the document with its file key, the key that every password and
+    /// every recipient's key leads to.
+    /// </summary>
+    public AuthLevel AuthenticateWithFileKey(byte[] key)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_cos_document_authenticate_with_file_key(call.Lend(Handle), Native.Pinned(key), (nuint)key.Length, out var answer));
+        return (AuthLevel)answer;
+    }
+
     /// <summary>The document's own bytes.</summary>
     public byte[] Bytes()
     {
@@ -90,6 +101,17 @@ public sealed partial class CosDocument : IDisposable
         using var call = new Crossing();
         Native.Check(Native.tpdf_cos_document_encrypt_params(call.Lend(Handle), out var answer));
         return answer == IntPtr.Zero ? null : Crossing.Take(answer, Codec.ReadEncryptParams);
+    }
+
+    /// <summary>
+    /// How the document is encrypted and what opened it, or <c>None</c> where it is
+    /// not encrypted. No password and no key is in it.
+    /// </summary>
+    public EncryptionReport? Encryption()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_cos_document_encryption(call.Lend(Handle), out var answer));
+        return answer == IntPtr.Zero ? null : Crossing.Take(answer, Codec.ReadEncryptionReport);
     }
 
     /// <summary>The object <c>r</c> names, loading it if this is its first read.</summary>
@@ -1590,6 +1612,9 @@ internal static partial class Native
     internal static extern int tpdf_cos_document_authenticate(IntPtr cosDocument, byte[]? password, out int @out);
 
     [DllImport(Library)]
+    internal static extern int tpdf_cos_document_authenticate_with_file_key(IntPtr cosDocument, byte[]? key, nuint keyLen, out int @out);
+
+    [DllImport(Library)]
     internal static extern int tpdf_cos_document_bytes(IntPtr cosDocument, out IntPtr @out);
 
     [DllImport(Library)]
@@ -1600,6 +1625,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_cos_document_encrypt_params(IntPtr cosDocument, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_cos_document_encryption(IntPtr cosDocument, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_cos_document_get(IntPtr cosDocument, IntPtr r, out IntPtr @out);

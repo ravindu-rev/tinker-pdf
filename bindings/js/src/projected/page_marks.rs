@@ -362,6 +362,145 @@ export interface Watermarked {
    */
   missing: string[];
 }
+/** What of a page a printer's marks are. */
+export type MarkCarrier =
+  /**
+   * Annotations of the page (12.5.6.20), one for each mark, which is how PDF keeps
+   * them apart from what the page draws. They are printed, and they are drawn by
+   * whatever draws annotations.
+   */
+  | "annotations"
+  /**
+   * The page's content, as an artifact of its own (14.8.2.2.2): for whatever draws
+   * no annotations.
+   */
+  | "content";
+/** The text that `PrintMarks::information` puts under a page. */
+export interface MarkInformation {
+  /**
+   * What it says: a text with the tokens of `Tokens` in it, `{file} {date}
+   * {page}/{pages}`.
+   */
+  text: string;
+  /**
+   * What it is set in. One that is longer than the page is wide goes on on the next
+   * line.
+   */
+  style: TextStyle;
+}
+/** What `PrintMarks::add` put on a document's pages. */
+export interface Marked {
+  /** The pages that have marks, in their order. */
+  pages: MarkedPage[];
+  /**
+   * The characters of the information that no font of its style has a glyph for,
+   * each once: each is drawn as its font's `.notdef` glyph.
+   */
+  missing: string[];
+}
+/**
+ * A page that was given marks, its boxes as they are now. Everything is in its default
+ * user space.
+ */
+export interface MarkedPage {
+  /** Its place in the document, counted from zero. */
+  page: number;
+  /** Its media box, which holds every mark. */
+  media: Rect;
+  /** Its crop box, which does too, so that they are seen. */
+  crop: Rect;
+  /** Its bleed box, which is where it was. */
+  bleed: Rect;
+  /**
+   * What the marks are round: its trim box, which is where it was, or the art box
+   * of a page of PDF/X that has one in its place.
+   */
+  trim: Rect;
+  /** The marks. */
+  marks: PlacedMark[];
+}
+/** A mark on a page. */
+export interface PlacedMark {
+  /** What it is. */
+  kind: PrintMark;
+  /** The box of what it draws, in the page's default user space. */
+  rect: Rect;
+}
+/** A kind of printer's mark. */
+export type PrintMark =
+  /** A line that the paper is cut along. */
+  | "crop"
+  /** A line that says how far what the page draws goes past that. */
+  | "bleed"
+  /** A target that the plates are laid on each other by. */
+  | "registration_target"
+  /** Squares of ink beside each other. */
+  | "color_bar"
+  /** The text that says what the page is. */
+  | "page_information";
+/** The marks that pages are given, and how. */
+export interface PrintMarks {
+  /**
+   * Which pages have them, and what the tokens of `PrintMarks::information` stand
+   * for.
+   */
+  tokens: Tokens;
+  /** What of a page they are. */
+  carrier: MarkCarrier;
+  /**
+   * Two lines at each corner of the trim box, in line with its sides: what the
+   * paper is cut along.
+   */
+  crop: boolean;
+  /**
+   * The same of the bleed box, half as long, on each side where that is not the
+   * trim box's.
+   */
+  bleed: boolean;
+  /**
+   * A circle and a cross in the middle of each side, in every ink (8.6.6.4): what
+   * the plates are laid on each other by.
+   */
+  registration: boolean;
+  /**
+   * Squares over the page in each ink that it is printed with: each ink by itself,
+   * what every two of cyan, magenta and yellow make and what the three do, and
+   * each ink in three quarters, a half and a quarter of its tint.
+   */
+  colorBars: boolean;
+  /** A text under the page, or `None` for none. */
+  information?: MarkInformation;
+  /** How far outside the bleed box the marks begin, in points. */
+  offset: number;
+  /**
+   * How long a crop mark is, how large a target is, and how wide the squares of the
+   * colour bars are, in points. On a page that is narrower than three or four of
+   * them the last two are as much smaller.
+   */
+  length: number;
+  /** How wide the lines are, in points. */
+  weight: number;
+}
+/** Why no page was given marks, and nothing was changed. */
+export type PrintMarksError =
+  /** A setting, which this names, is no number a mark can be drawn by. */
+  | { kind: "setting"; value: string }
+  /** A token in the information stands for nothing. */
+  | { kind: "token"; value: TokenError }
+  /**
+   * The size of the information's style or its leading is none text can be set
+   * with, or a document cannot embed one of its fonts.
+   */
+  | { kind: "style" }
+  /**
+   * The document claims to be PDF/A, and a mark is not allowed in one: colour bars
+   * where nothing says what its inks look like.
+   */
+  | { kind: "refused"; value: ArchivalRefusal[] }
+  /** The document as the editor has it could not be read. */
+  | { kind: "unreadable"; value: CosOpenError }
+  /** A page could not be changed. */
+  | { kind: "page" };
 "##;
 
 /// Vector content to place on a page: a page of an opened document
@@ -836,6 +975,59 @@ pub fn tokens_new(
     let date = crossing::node(date, "#11;", "date")?;
     let date: tinker_pdf::Date = crossing::made(&date, "date", &cx)?;
     crossing::give(tinker_pdf::pagination::Tokens::new(date), "#1146;", &cx)
+}
+
+/// Puts the marks on the pages of `editor`'s document, in the place of those that
+/// this put there before.
+#[wasm_bindgen(js_name = printMarksAdd, unchecked_return_type = "Marked")]
+pub fn print_marks_add(
+    #[wasm_bindgen(js_name = printMarks, unchecked_param_type = "PrintMarks")]
+    print_marks: &JsValue,
+    #[wasm_bindgen(js_name = editor)] editor: &mut crate::objects::PdfEditor,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let print_marks = crossing::node(print_marks, "#1441;", "printMarks")?;
+    let print_marks: tinker_pdf::print_marks::PrintMarks =
+        crossing::made(&print_marks, "printMarks", &cx)?;
+    let editor = crossing::changed(editor, "editor")?;
+    crossing::give(
+        tinker_pdf::print_marks::PrintMarks::add(&print_marks, editor)
+            .map_err(|error| crossing::refused(error, "#1442;", &cx))?,
+        "#1437;",
+        &cx,
+    )
+}
+
+/// Crop marks, bleed marks, targets and colour bars for the pages `tokens` says,
+/// and no text: a quarter of an inch long, an eighth of one outside the bleed box,
+/// and a quarter of a point wide.
+#[wasm_bindgen(js_name = printMarksNew, unchecked_return_type = "PrintMarks")]
+pub fn print_marks_new(
+    #[wasm_bindgen(js_name = tokens, unchecked_param_type = "Tokens")] tokens: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let tokens = crossing::node(tokens, "#1146;", "tokens")?;
+    let tokens: tinker_pdf::pagination::Tokens = crossing::made(&tokens, "tokens", &cx)?;
+    crossing::give(
+        tinker_pdf::print_marks::PrintMarks::new(tokens),
+        "#1441;",
+        &cx,
+    )
+}
+
+/// Takes the marks that `PrintMarks::add` put there off those of `pages` that have
+/// any, and returns their places. Each keeps the paper that it was given for them, and
+/// its trim box says what of it is the page.
+#[wasm_bindgen(js_name = printMarksRemove, unchecked_return_type = "number[]")]
+pub fn print_marks_remove(
+    #[wasm_bindgen(js_name = editor)] editor: &mut crate::objects::PdfEditor,
+    #[wasm_bindgen(js_name = pages, unchecked_param_type = "Partial<PageSet>")] pages: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let editor = crossing::changed(editor, "editor")?;
+    let pages = crossing::node(pages, "#690;", "pages")?;
+    let pages: tinker_pdf::pagination::PageSet = crossing::made(&pages, "pages", &cx)?;
+    crossing::give(tinker_pdf::print_marks::remove(editor, pages), "[u32", &cx)
 }
 
 /// Sets the outline `editor`'s document has now on new pages, and puts

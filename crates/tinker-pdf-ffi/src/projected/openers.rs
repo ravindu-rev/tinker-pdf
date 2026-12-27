@@ -670,6 +670,16 @@ pub type TpdfOfdUnknown = TpdfValue;
 /// a namespace that is not the draft's has that before it, in braces.
 pub type TpdfOfdWarning = TpdfValue;
 
+/// `LineBreaking`.
+///
+/// How a paragraph is broken into lines.
+pub type TpdfLineBreaking = TpdfValue;
+
+/// `Typography`.
+///
+/// How finely text is set, for a document whose pages its own file does not have.
+pub type TpdfTypography = TpdfValue;
+
 /// The facade's default of `OpenOptions`, to set the fields of.
 ///
 /// # Safety
@@ -904,6 +914,20 @@ pub unsafe extern "C" fn tpdf_ofd_template_use_default(
     crossing::call(|cx| {
         crossing::ready(out)?;
         crossing::hand(out, <tinker_pdf::ofd::OfdTemplateUse>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `Typography`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_typography_default(out: *mut *mut TpdfTypography) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::Typography>::default(), cx);
         Ok(())
     })
 }
@@ -2643,6 +2667,38 @@ pub unsafe extern "C" fn tpdf_open_options_with_security_handler(
     })
 }
 
+/// `OpenOptions::with_typography`.
+///
+/// The same options with the text of a reflowable document set so finely
+/// (`OpenOptions::typography`).
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_open_options_with_typography(
+    open_options: *const TpdfOpenOptions,
+    typography: *const TpdfTypography,
+    out: *mut *mut TpdfOpenOptions,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let open_options: tinker_pdf::OpenOptions = crossing::made(
+            crossing::given(open_options, "open_options")?,
+            "open_options",
+            cx,
+        )?;
+        let typography: tinker_pdf::Typography =
+            crossing::made(crossing::given(typography, "typography")?, "typography", cx)?;
+        crossing::hand(
+            out,
+            tinker_pdf::OpenOptions::with_typography(open_options, typography),
+            cx,
+        );
+        Ok(())
+    })
+}
+
 /// `PageBox::new`.
 ///
 /// A page of `width` × `height` points, with
@@ -2717,6 +2773,34 @@ pub unsafe extern "C" fn tpdf_page_box_with_margin(
         let margin = Node::Real(margin);
         let margin: f64 = crossing::made(&margin, "margin", cx)?;
         crossing::hand(out, tinker_pdf::PageBox::with_margin(page_box, margin), cx);
+        Ok(())
+    })
+}
+
+/// `PageBox::with_typography`.
+///
+/// The same page with its text set so finely (`PageBox::typography`).
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_page_box_with_typography(
+    page_box: *const TpdfPageBox,
+    typography: *const TpdfTypography,
+    out: *mut *mut TpdfPageBox,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let page_box: tinker_pdf::PageBox =
+            crossing::made(crossing::given(page_box, "page_box")?, "page_box", cx)?;
+        let typography: tinker_pdf::Typography =
+            crossing::made(crossing::given(typography, "typography")?, "typography", cx)?;
+        crossing::hand(
+            out,
+            tinker_pdf::PageBox::with_typography(page_box, typography),
+            cx,
+        );
         Ok(())
     })
 }

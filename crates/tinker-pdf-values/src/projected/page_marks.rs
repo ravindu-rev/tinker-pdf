@@ -818,3 +818,208 @@ impl<'a> Make<'a> for tinker_pdf::watermark::Watermarked {
         Ok(own)
     }
 }
+
+impl Take for tinker_pdf::print_marks::MarkCarrier {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::print_marks::MarkCarrier::Annotations => 0,
+            tinker_pdf::print_marks::MarkCarrier::Content => 1,
+        };
+        Node::Arm { of: 1435, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::print_marks::MarkCarrier {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1435, "a MarkCarrier")? {
+            0 => tinker_pdf::print_marks::MarkCarrier::Annotations,
+            1 => tinker_pdf::print_marks::MarkCarrier::Content,
+            other => return Err(no_arm(other, "a MarkCarrier")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::print_marks::MarkInformation {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1436,
+            arm: 0,
+            fields: vec![Take::take(self.text, cx), Take::take(self.style, cx)],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::print_marks::MarkInformation {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1436, "a MarkInformation")?;
+        over(fields, 2)?;
+        Ok(tinker_pdf::print_marks::MarkInformation {
+            text: field(fields, 0, "text", cx, None)?,
+            style: field(fields, 1, "style", cx, None)?,
+        })
+    }
+}
+
+impl Take for tinker_pdf::print_marks::Marked {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1437,
+            arm: 0,
+            fields: vec![Take::take(self.pages, cx), Take::take(self.missing, cx)],
+        }
+    }
+}
+
+impl Take for tinker_pdf::print_marks::MarkedPage {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1438,
+            arm: 0,
+            fields: vec![
+                Take::take(self.page, cx),
+                Take::take(self.media, cx),
+                Take::take(self.crop, cx),
+                Take::take(self.bleed, cx),
+                Take::take(self.trim, cx),
+                Take::take(self.marks, cx),
+            ],
+        }
+    }
+}
+
+impl Take for tinker_pdf::print_marks::PlacedMark {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1439,
+            arm: 0,
+            fields: vec![Take::take(self.kind, cx), Take::take(self.rect, cx)],
+        }
+    }
+}
+
+impl Take for tinker_pdf::print_marks::PrintMark {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::print_marks::PrintMark::Crop => 0,
+            tinker_pdf::print_marks::PrintMark::Bleed => 1,
+            tinker_pdf::print_marks::PrintMark::RegistrationTarget => 2,
+            tinker_pdf::print_marks::PrintMark::ColorBar => 3,
+            tinker_pdf::print_marks::PrintMark::PageInformation => 4,
+            _ => return Node::Nothing,
+        };
+        Node::Arm { of: 1440, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::print_marks::PrintMark {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1440, "a PrintMark")? {
+            0 => tinker_pdf::print_marks::PrintMark::Crop,
+            1 => tinker_pdf::print_marks::PrintMark::Bleed,
+            2 => tinker_pdf::print_marks::PrintMark::RegistrationTarget,
+            3 => tinker_pdf::print_marks::PrintMark::ColorBar,
+            4 => tinker_pdf::print_marks::PrintMark::PageInformation,
+            other => return Err(no_arm(other, "a PrintMark")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::print_marks::PrintMarks {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1441,
+            arm: 0,
+            fields: vec![
+                Take::take(self.tokens, cx),
+                Take::take(self.carrier, cx),
+                Take::take(self.crop, cx),
+                Take::take(self.bleed, cx),
+                Take::take(self.registration, cx),
+                Take::take(self.color_bars, cx),
+                Take::take(self.information, cx),
+                Take::take(self.offset, cx),
+                Take::take(self.length, cx),
+                Take::take(self.weight, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::print_marks::PrintMarks {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1441, "a PrintMarks")?;
+        over(fields, 10)?;
+        Ok(tinker_pdf::print_marks::PrintMarks {
+            tokens: field(fields, 0, "tokens", cx, None)?,
+            carrier: field(fields, 1, "carrier", cx, None)?,
+            crop: field(fields, 2, "crop", cx, None)?,
+            bleed: field(fields, 3, "bleed", cx, None)?,
+            registration: field(fields, 4, "registration", cx, None)?,
+            color_bars: field(fields, 5, "color_bars", cx, None)?,
+            information: field(fields, 6, "information", cx, None)?,
+            offset: field(fields, 7, "offset", cx, None)?,
+            length: field(fields, 8, "length", cx, None)?,
+            weight: field(fields, 9, "weight", cx, None)?,
+        })
+    }
+}
+
+impl Take for tinker_pdf::print_marks::PrintMarksError {
+    fn take(self, cx: &Cx) -> Node {
+        let (arm, fields) = match self {
+            tinker_pdf::print_marks::PrintMarksError::Setting(a0) => (0, vec![Take::take(a0, cx)]),
+            tinker_pdf::print_marks::PrintMarksError::Token(a0) => (1, vec![Take::take(a0, cx)]),
+            tinker_pdf::print_marks::PrintMarksError::Style => (2, vec![]),
+            tinker_pdf::print_marks::PrintMarksError::Refused(a0) => (3, vec![Take::take(a0, cx)]),
+            tinker_pdf::print_marks::PrintMarksError::Unreadable(a0) => {
+                (4, vec![Take::take(a0, cx)])
+            }
+            tinker_pdf::print_marks::PrintMarksError::Page => (5, vec![]),
+            _ => return Node::Nothing,
+        };
+        Node::Record {
+            of: 1442,
+            arm,
+            fields,
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::print_marks::PrintMarksError {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (arm, fields) = record(node, 1442, "a PrintMarksError")?;
+        Ok(match arm {
+            0 => {
+                over(fields, 1)?;
+                tinker_pdf::print_marks::PrintMarksError::Setting(lasting(fields, 0, "value")?)
+            }
+            1 => {
+                over(fields, 1)?;
+                tinker_pdf::print_marks::PrintMarksError::Token(field(
+                    fields, 0, "value", cx, None,
+                )?)
+            }
+            2 => {
+                over(fields, 0)?;
+                tinker_pdf::print_marks::PrintMarksError::Style
+            }
+            3 => {
+                over(fields, 1)?;
+                tinker_pdf::print_marks::PrintMarksError::Refused(field(
+                    fields, 0, "value", cx, None,
+                )?)
+            }
+            4 => {
+                over(fields, 1)?;
+                tinker_pdf::print_marks::PrintMarksError::Unreadable(field(
+                    fields, 0, "value", cx, None,
+                )?)
+            }
+            5 => {
+                over(fields, 0)?;
+                tinker_pdf::print_marks::PrintMarksError::Page
+            }
+            other => return Err(no_arm(other, "a PrintMarksError")),
+        })
+    }
+}

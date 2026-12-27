@@ -36,6 +36,8 @@ let locked = open(@testdata/encrypted-aes256.pdf).shared_cos()
 show locked.is_encrypted()
 show locked.encrypt_params()
 fails locked.authenticate("not this one")
+fails locked.authenticate_with_file_key(b"too short")
+show locked.encryption()
 tour locked
 
 # One written over again by itself, and one that is none.

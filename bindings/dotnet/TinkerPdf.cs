@@ -136,6 +136,9 @@ public enum Chain
 
     /// <summary>The signer's certificate was not in the blob.</summary>
     NoSignerCertificate = 5,
+
+    /// <summary>The path was not walked, or not to its end. Why does not cross.</summary>
+    NotChecked = 6,
 }
 
 /// <summary>Something the verdict accepted that a caller should be told about.</summary>
@@ -3168,6 +3171,41 @@ public enum Status
     /// <c>wrapper::WrapError::Portfolio</c>: The document's collection could not be written.
     /// </summary>
     WrapErrorPortfolio = 623,
+    /// <summary>
+    /// <c>HandlerFault::KeyLength</c>: The key is of a length that its cipher does not take.
+    /// </summary>
+    HandlerFaultKeyLength = 624,
+    /// <summary>
+    /// <c>HandlerFault::PrivateCipher</c>: The cipher is <c>EncryptionCipher::Private</c>, which is no cipher a key can
+    /// be given for: the host has it, and decrypts by <c>Unlocked::PerObject</c>.
+    /// </summary>
+    HandlerFaultPrivateCipher = 625,
+    /// <summary>
+    /// <c>print_marks::PrintMarksError::Setting</c>: A setting, which this names, is no number a mark can be drawn by.
+    /// </summary>
+    PrintMarksErrorSetting = 626,
+    /// <summary>
+    /// <c>print_marks::PrintMarksError::Token</c>: A token in the information stands for nothing.
+    /// </summary>
+    PrintMarksErrorToken = 627,
+    /// <summary>
+    /// <c>print_marks::PrintMarksError::Style</c>: The size of the information's style or its leading is none text can be set
+    /// with, or a document cannot embed one of its fonts.
+    /// </summary>
+    PrintMarksErrorStyle = 628,
+    /// <summary>
+    /// <c>print_marks::PrintMarksError::Refused</c>: The document claims to be PDF/A, and a mark is not allowed in one: colour bars
+    /// where nothing says what its inks look like.
+    /// </summary>
+    PrintMarksErrorRefused = 629,
+    /// <summary>
+    /// <c>print_marks::PrintMarksError::Unreadable</c>: The document as the editor has it could not be read.
+    /// </summary>
+    PrintMarksErrorUnreadable = 630,
+    /// <summary>
+    /// <c>print_marks::PrintMarksError::Page</c>: A page could not be changed.
+    /// </summary>
+    PrintMarksErrorPage = 631,
     // </projected statuses>
 }
 

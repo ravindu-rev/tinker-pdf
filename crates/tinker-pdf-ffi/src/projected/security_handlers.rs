@@ -173,6 +173,38 @@ pub unsafe extern "C" fn tpdf_unlocked_default(out: *mut *mut TpdfUnlocked) -> T
     })
 }
 
+/// `CosDocument::unlock_with`.
+///
+/// Asks the host's `handler` for what this document is encrypted by, where
+/// `/Filter` names no handler of the engine's own, and installs what it
+/// answers: `None` where it is not asked and where it has nothing for it.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_cos_document_unlock_with(
+    cos_document: *const TpdfCosDocument,
+    handler: *const TpdfSecurityHandler,
+    has_out: *mut c_int,
+    out: *mut c_int,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(has_out)?;
+        crossing::ready(out)?;
+        let cos_document = crossing::held(cos_document, "cos_document")?;
+        let handler = crossing::held(handler, "handler")?;
+        crossing::hand_option(
+            has_out,
+            out,
+            tinker_pdf::CosDocument::unlock_with(cos_document, handler)
+                .map_err(|error| crossing::refused(error, cx))?
+                .map(|one| crossing::arm_of(one, cx)),
+        );
+        Ok(())
+    })
+}
+
 /// `Document::encrypted_payload`.
 ///
 /// The encrypted document this one is a wrapper of (`wrapper`), or `None`

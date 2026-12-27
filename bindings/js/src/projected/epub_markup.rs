@@ -80,7 +80,13 @@ export type MarkupDefect =
    * kept, in the deepest element the cap allows, and their structure is
    * not.
    */
-  | "too_deep";
+  | "too_deep"
+  /**
+   * Nothing is drawn of an `epub:switch`: this build draws the vocabulary of
+   * none of its cases, and it has no `epub:default`, which every one is to
+   * have (EPUB Content Documents 3.0.1, 2.1.3.3.2.3).
+   */
+  | "switch_without_default";
 /** One element of a content document. */
 export interface EpubXhtmlNode {
   /** The local name, without a prefix. */

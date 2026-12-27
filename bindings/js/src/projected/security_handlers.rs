@@ -197,6 +197,31 @@ tinker_pdf_values::holds!(
     std::sync::Arc<dyn tinker_pdf::SecurityHandler>
 );
 
+use crate::projected::model::PdfCosDocument;
+
+#[wasm_bindgen]
+impl PdfCosDocument {
+    /// Asks the host's `handler` for what this document is encrypted by, where
+    /// `/Filter` names no handler of the engine's own, and installs what it
+    /// answers: `None` where it is not asked and where it has nothing for it.
+    #[wasm_bindgen(js_name = unlockWith, unchecked_return_type = "AuthLevel | undefined")]
+    pub fn unlock_with(
+        &self,
+        #[wasm_bindgen(js_name = handler)]
+        handler: &crate::projected::security_handlers::PdfSecurityHandler,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "cosDocument")?;
+        let handler = crossing::lent(handler, "handler")?;
+        crossing::give(
+            tinker_pdf::CosDocument::unlock_with(own, handler)
+                .map_err(|error| crossing::refused(error, "#1424;", &cx))?,
+            "?#6;",
+            &cx,
+        )
+    }
+}
+
 use crate::objects::PdfDocument;
 
 #[wasm_bindgen]

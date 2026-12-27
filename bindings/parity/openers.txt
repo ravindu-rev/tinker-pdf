@@ -62,16 +62,18 @@ object 337
 [object 34]
 object 337
 ["not opened as a document: no message: the bytes do not begin with a field of a header", 80.2{55.19}]
+<311:09f26799dd54f7f2>
+900.0{[r4070400000000000, r4069000000000000], r4042000000000000, r4028000000000000, 1434.0{1433.1, false}}
 object 889
 397.0{0, 1, 1474, 60, 99, 60, 67, 194, 20, 2, 0, 0}
 398.0{[r4072c00000000000, r4069000000000000], r4024000000000000}
 r4034000000000000
 object 888
 object 888
-899.0{[r3ffc000000000000, r4006000000000000], r400e000000000000, none, false, 105.0{9}, none, "t12\xc3\xa9", true, [object 1364, object 1364], none}
-899.0{[r3ffc000000000000, r4006000000000000], r400e000000000000, none, false, 105.0{33}, none, "t12\xc3\xa9", true, [object 1364, object 1364], none}
-899.0{[r4032c00000000000, r4033c00000000000], r4034c00000000000, none, true, none, none, none, true, [object 1364, object 1364], none}
-899.0{[r4032c00000000000, r4033c00000000000], r4034c00000000000, none, true, 105.0{33}, none, none, true, [object 1364, object 1364], none}
+899.0{[r3ffc000000000000, r4006000000000000], r400e000000000000, none, false, 105.0{9}, none, "t12\xc3\xa9", true, [object 1364, object 1364], none, 1434.0{1433.0, false}}
+899.0{[r3ffc000000000000, r4006000000000000], r400e000000000000, none, false, 105.0{39}, none, "t12\xc3\xa9", true, [object 1364, object 1364], none, 1434.0{1433.0, false}}
+899.0{[r4035c00000000000, r4036c00000000000], r4037c00000000000, none, false, none, none, none, false, [object 1364, object 1364], none, 1434.0{1433.1, true}}
+899.0{[r4035c00000000000, r4036c00000000000], r4037c00000000000, none, false, 105.0{39}, none, none, false, [object 1364, object 1364], none, 1434.0{1433.1, true}}
 1178.0{object 884}
 1178.0{object 884}
 1383.0{}

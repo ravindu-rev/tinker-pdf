@@ -96,14 +96,16 @@ export type Chain =
    * The signer's certificate was not found, so there was nothing to start
    * from.
    */
-  | { kind: "no_signer_certificate" };
+  | { kind: "no_signer_certificate" }
+  /** The path was not walked, or not to its end, and why. */
+  | { kind: "not_checked"; value: Unchecked };
 /** How an object differs between the signed bytes and the whole file. */
 export type Change =
   /** The object did not exist when the signature was made. */
   | "added"
   /** It existed and a later revision wrote it again. */
   | "altered"
-  /** It existed and a later revision freed it. */
+  /** It existed and a later revision freed it, or wrote null in its place. */
   | "removed";
 /** Whether the CMS blob could be read. */
 export type CmsState =
@@ -237,9 +239,15 @@ export interface Modification {
 }
 /** Everything later revisions did to a signed document. */
 export interface Modifications {
-  /** The certification in force, when this signature certifies the document. */
+  /**
+   * The certification in force, when this signature certifies the document:
+   * the one it was made with, whatever a later revision has its dictionary say.
+   */
   certification?: Certification;
-  /** The fields this signature locks, when it locks any. */
+  /**
+   * The fields this signature locks, when it locks any, by what it was made
+   * with too.
+   */
   fieldLock?: FieldLock;
   /** Every object a revision after the signed bytes wrote, freed or added. */
   changes: Modification[];
@@ -289,7 +297,9 @@ export interface Signature {
   contact?: string;
   /**
    * `/Reference` with `/TransformMethod /DocMDP` (12.8.2.2): this signature
-   * certifies the document and says what later revisions may change.
+   * certifies the document and says what later revisions may change. One
+   * that states no `/P`, or no parameters at all, is of Table 254's default,
+   * `Certification::FormFillAndSigning`.
    */
   certification?: Certification;
   /**
@@ -447,7 +457,10 @@ export type Touched =
   | { kind: "form_field"; name?: string; kindValue: FieldKind }
   /** A signature dictionary — the object a later signing operation adds. */
   | { kind: "signature_value" }
-  /** An annotation (12.5), which level 3 permits and level 2 does not. */
+  /**
+   * An annotation (12.5) or what it is drawn as (12.5.5), which level 3
+   * permits and level 2 does not.
+   */
   | { kind: "annotation" }
   /**
    * The interactive form dictionary, or a page's `/Annots` list: the
@@ -516,7 +529,13 @@ export type Unchecked =
    * `TSTInfo`. The signature over the attributes may well verify; that
    * proves the key signed *them*, and nothing else.
    */
-  | { kind: "no_message_digest" };
+  | { kind: "no_message_digest" }
+  /**
+   * The document's signatures take more to verify than is done for a file of
+   * its length, all of them together (`MAX_SIGNATURE_WORK_MULTIPLE`), and
+   * there was nothing left for this.
+   */
+  | { kind: "too_much_to_verify" };
 /** Everything the four questions came back with. */
 export interface Verdict {
   /** Which bytes it covers, from the `/ByteRange` checked against the file. */
@@ -797,4 +816,15 @@ pub fn verdict_is_trusted(
     let verdict = crossing::node(verdict, "#1334;", "verdict")?;
     let verdict: tinker_pdf::Verdict = crossing::made(&verdict, "verdict", &cx)?;
     crossing::give(tinker_pdf::Verdict::is_trusted(&verdict), "b", &cx)
+}
+
+/// The most that is digested and verified for the signatures of a document, all of them
+/// together, in bytes for each byte of its file.
+#[wasm_bindgen(js_name = verdictMaxSignatureWorkMultiple, unchecked_return_type = "bigint")]
+pub fn constant_verdict_max_signature_work_multiple() -> Result<JsValue, JsValue> {
+    crossing::give(
+        tinker_pdf::verdict::MAX_SIGNATURE_WORK_MULTIPLE,
+        "u64",
+        &Cx::new(),
+    )
 }

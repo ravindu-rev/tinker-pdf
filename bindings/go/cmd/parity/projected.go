@@ -966,6 +966,14 @@ func objectModelScript(out *shown) {
 		}
 		return showArm(6, int(v)), nil
 	}, func(v any) string { return showArm(5, int(v.(AuthError))) })
+	out.tries(func() (string, error) {
+		v, err := cos_.AuthenticateWithFileKey([]byte("\x03\x00\xff"))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showArm(6, int(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(FileKeyError))) })
 	{
 		v := got(cos_.Bytes())
 		out.line(showBytes(v))
@@ -978,8 +986,12 @@ func objectModelScript(out *shown) {
 		v := got(cos_.EncryptParams())
 		out.line(showOption(v, func(v EncryptParams) string { return got(ShowValue(v)) }))
 	}
+	{
+		v := got(cos_.Encryption())
+		out.line(showOption(v, func(v EncryptionReport) string { return got(ShowValue(v)) }))
+	}
 	out.tries(func() (string, error) {
-		v, err := cos_.Get(ObjRef{Num: uint32(6), Gen: uint16(7)})
+		v, err := cos_.Get(ObjRef{Num: uint32(7), Gen: uint16(8)})
 		_ = v
 		if err != nil {
 			return "", err
@@ -1011,15 +1023,15 @@ func objectModelScript(out *shown) {
 		out.line(got(ShowValue(v)))
 	}
 	{
-		v := got(cos_.Resolve(PdfObjectBool{Value: true}))
+		v := got(cos_.Resolve(PdfObjectBool{Value: false}))
 		out.line(got(ShowValue(v)))
 	}
 	{
-		v := got(cos_.ResolveKey(got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x0d\x00\xff"), V1: PdfObjectNull{}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x10\x00\xff"), V1: PdfObjectNull{}}})), []byte("\x12\x00\xff")))
+		v := got(cos_.ResolveKey(got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x0e\x00\xff"), V1: PdfObjectNull{}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x11\x00\xff"), V1: PdfObjectNull{}}})), []byte("\x13\x00\xff")))
 		out.line(got(ShowValue(v)))
 	}
 	out.tries(func() (string, error) {
-		v, err := cos_.RevisionBytes(uint32(19))
+		v, err := cos_.RevisionBytes(uint32(20))
 		_ = v
 		if err != nil {
 			return "", err
@@ -1027,7 +1039,7 @@ func objectModelScript(out *shown) {
 		return showBytes(v), nil
 	}, func(v any) string { return got(ShowValue(v.(RevisionError))) })
 	out.tries(func() (string, error) {
-		v, err := cos_.RevisionChanges(uint32(20), uint32(21))
+		v, err := cos_.RevisionChanges(uint32(21), uint32(22))
 		_ = v
 		if err != nil {
 			return "", err
@@ -1039,7 +1051,7 @@ func objectModelScript(out *shown) {
 		out.line(showUint(v))
 	}
 	out.tries(func() (string, error) {
-		v, err := cos_.RevisionRange(uint32(22))
+		v, err := cos_.RevisionRange(uint32(23))
 		_ = v
 		if err != nil {
 			return "", err
@@ -1051,7 +1063,7 @@ func objectModelScript(out *shown) {
 		out.line(showList(v, func(v Revision) string { return got(ShowValue(v)) }))
 	}
 	out.tries(func() (string, error) {
-		v, err := cos_.RollBack(uint32(23))
+		v, err := cos_.RollBack(uint32(24))
 		_ = v
 		if err != nil {
 			return "", err
@@ -1059,7 +1071,7 @@ func objectModelScript(out *shown) {
 		return showObject(19), nil
 	}, func(v any) string { return got(ShowValue(v.(RevisionError))) })
 	out.tries(func() (string, error) {
-		v, err := cos_.StreamDecoded(ObjRef{Num: uint32(25), Gen: uint16(26)})
+		v, err := cos_.StreamDecoded(ObjRef{Num: uint32(26), Gen: uint16(27)})
 		_ = v
 		if err != nil {
 			return "", err
@@ -1067,7 +1079,7 @@ func objectModelScript(out *shown) {
 		return showBytes(v), nil
 	}, func(v any) string { return got(ShowValue(v.(CosError))) })
 	out.tries(func() (string, error) {
-		v, err := cos_.StreamImageInput(ObjRef{Num: uint32(28), Gen: uint16(29)})
+		v, err := cos_.StreamImageInput(ObjRef{Num: uint32(29), Gen: uint16(30)})
 		_ = v
 		if err != nil {
 			return "", err
@@ -1075,7 +1087,7 @@ func objectModelScript(out *shown) {
 		return showBytes(v), nil
 	}, func(v any) string { return got(ShowValue(v.(CosError))) })
 	out.tries(func() (string, error) {
-		v, err := cos_.StreamRaw(ObjRef{Num: uint32(31), Gen: uint16(32)})
+		v, err := cos_.StreamRaw(ObjRef{Num: uint32(32), Gen: uint16(33)})
 		_ = v
 		if err != nil {
 			return "", err
@@ -1083,7 +1095,7 @@ func objectModelScript(out *shown) {
 		return showBytes(v), nil
 	}, func(v any) string { return got(ShowValue(v.(CosError))) })
 	out.tries(func() (string, error) {
-		v, err := cos_.StreamRawEncrypted(ObjRef{Num: uint32(34), Gen: uint16(35)})
+		v, err := cos_.StreamRawEncrypted(ObjRef{Num: uint32(35), Gen: uint16(36)})
 		_ = v
 		if err != nil {
 			return "", err
@@ -1230,6 +1242,14 @@ func objectModelScript(out *shown) {
 		out.line(showOption(v, func(v EncryptParams) string { return got(ShowValue(v)) }))
 	}
 	out.fails(func() error { _, err := locked_.Authenticate("not this one"); return err }, func(v any) string { return showArm(5, int(v.(AuthError))) })
+	out.fails(func() error {
+		_, err := locked_.AuthenticateWithFileKey([]byte("\x74\x6f\x6f\x20\x73\x68\x6f\x72\x74"))
+		return err
+	}, func(v any) string { return got(ShowValue(v.(FileKeyError))) })
+	{
+		v := got(locked_.Encryption())
+		out.line(showOption(v, func(v EncryptionReport) string { return got(ShowValue(v)) }))
+	}
 	out.tries(func() (string, error) {
 		v, err := locked_.AtRevision(uint32(1))
 		_ = v
@@ -1250,6 +1270,14 @@ func objectModelScript(out *shown) {
 		}
 		return showArm(6, int(v)), nil
 	}, func(v any) string { return showArm(5, int(v.(AuthError))) })
+	out.tries(func() (string, error) {
+		v, err := locked_.AuthenticateWithFileKey([]byte("\x03\x00\xff"))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showArm(6, int(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(FileKeyError))) })
 	{
 		v := got(locked_.Bytes())
 		out.line(showBytes(v))
@@ -1259,15 +1287,19 @@ func objectModelScript(out *shown) {
 		out.line(showOption(v, func(v Dict) string { return got(ShowValue(v)) }))
 	}
 	{
-		v := got(locked_.Difference(PdfObjectBool{Value: false}, cos_, PdfObjectBool{Value: false}))
+		v := got(locked_.Difference(PdfObjectBool{Value: true}, cos_, PdfObjectBool{Value: true}))
 		out.line(showOption(v, func(v Difference) string { return got(ShowValue(v)) }))
 	}
 	{
 		v := got(locked_.EncryptParams())
 		out.line(showOption(v, func(v EncryptParams) string { return got(ShowValue(v)) }))
 	}
+	{
+		v := got(locked_.Encryption())
+		out.line(showOption(v, func(v EncryptionReport) string { return got(ShowValue(v)) }))
+	}
 	out.tries(func() (string, error) {
-		v, err := locked_.Get(ObjRef{Num: uint32(8), Gen: uint16(9)})
+		v, err := locked_.Get(ObjRef{Num: uint32(9), Gen: uint16(10)})
 		_ = v
 		if err != nil {
 			return "", err
@@ -1299,15 +1331,15 @@ func objectModelScript(out *shown) {
 		out.line(got(ShowValue(v)))
 	}
 	{
-		v := got(locked_.Resolve(PdfObjectBool{Value: true}))
+		v := got(locked_.Resolve(PdfObjectBool{Value: false}))
 		out.line(got(ShowValue(v)))
 	}
 	{
-		v := got(locked_.ResolveKey(got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x0f\x00\xff"), V1: PdfObjectNull{}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x12\x00\xff"), V1: PdfObjectNull{}}})), []byte("\x14\x00\xff")))
+		v := got(locked_.ResolveKey(got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x10\x00\xff"), V1: PdfObjectNull{}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x13\x00\xff"), V1: PdfObjectNull{}}})), []byte("\x15\x00\xff")))
 		out.line(got(ShowValue(v)))
 	}
 	out.tries(func() (string, error) {
-		v, err := locked_.RevisionBytes(uint32(21))
+		v, err := locked_.RevisionBytes(uint32(22))
 		_ = v
 		if err != nil {
 			return "", err
@@ -1315,7 +1347,7 @@ func objectModelScript(out *shown) {
 		return showBytes(v), nil
 	}, func(v any) string { return got(ShowValue(v.(RevisionError))) })
 	out.tries(func() (string, error) {
-		v, err := locked_.RevisionChanges(uint32(22), uint32(23))
+		v, err := locked_.RevisionChanges(uint32(23), uint32(24))
 		_ = v
 		if err != nil {
 			return "", err
@@ -1327,7 +1359,7 @@ func objectModelScript(out *shown) {
 		out.line(showUint(v))
 	}
 	out.tries(func() (string, error) {
-		v, err := locked_.RevisionRange(uint32(24))
+		v, err := locked_.RevisionRange(uint32(25))
 		_ = v
 		if err != nil {
 			return "", err
@@ -1339,7 +1371,7 @@ func objectModelScript(out *shown) {
 		out.line(showList(v, func(v Revision) string { return got(ShowValue(v)) }))
 	}
 	out.tries(func() (string, error) {
-		v, err := locked_.RollBack(uint32(25))
+		v, err := locked_.RollBack(uint32(26))
 		_ = v
 		if err != nil {
 			return "", err
@@ -1347,7 +1379,7 @@ func objectModelScript(out *shown) {
 		return showObject(19), nil
 	}, func(v any) string { return got(ShowValue(v.(RevisionError))) })
 	out.tries(func() (string, error) {
-		v, err := locked_.StreamDecoded(ObjRef{Num: uint32(27), Gen: uint16(28)})
+		v, err := locked_.StreamDecoded(ObjRef{Num: uint32(28), Gen: uint16(29)})
 		_ = v
 		if err != nil {
 			return "", err
@@ -1355,7 +1387,7 @@ func objectModelScript(out *shown) {
 		return showBytes(v), nil
 	}, func(v any) string { return got(ShowValue(v.(CosError))) })
 	out.tries(func() (string, error) {
-		v, err := locked_.StreamImageInput(ObjRef{Num: uint32(30), Gen: uint16(31)})
+		v, err := locked_.StreamImageInput(ObjRef{Num: uint32(31), Gen: uint16(32)})
 		_ = v
 		if err != nil {
 			return "", err
@@ -1363,7 +1395,7 @@ func objectModelScript(out *shown) {
 		return showBytes(v), nil
 	}, func(v any) string { return got(ShowValue(v.(CosError))) })
 	out.tries(func() (string, error) {
-		v, err := locked_.StreamRaw(ObjRef{Num: uint32(33), Gen: uint16(34)})
+		v, err := locked_.StreamRaw(ObjRef{Num: uint32(34), Gen: uint16(35)})
 		_ = v
 		if err != nil {
 			return "", err
@@ -1371,7 +1403,7 @@ func objectModelScript(out *shown) {
 		return showBytes(v), nil
 	}, func(v any) string { return got(ShowValue(v.(CosError))) })
 	out.tries(func() (string, error) {
-		v, err := locked_.StreamRawEncrypted(ObjRef{Num: uint32(36), Gen: uint16(37)})
+		v, err := locked_.StreamRawEncrypted(ObjRef{Num: uint32(37), Gen: uint16(38)})
 		_ = v
 		if err != nil {
 			return "", err
@@ -2451,6 +2483,14 @@ func graphicsStateScript(out *shown) {
 		v := got(page_.SetRotation(int64(90)))
 		out.line(showBool(v))
 	}
+	{
+		v := got(page_.SetUserUnit(float64(2.0)))
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.SetUserUnit(float64(1.0)))
+		out.line(showBool(v))
+	}
 	done(page_.SetTrimBox(float64(5.0), float64(5.0), float64(190.0), float64(290.0)))
 	path_ := got(got(got(got(got(PdfPathNew()).MoveTo([]float64{float64(10.0), float64(10.0)})).LineTo([]float64{float64(90.0), float64(10.0)})).CurveTo([]float64{float64(90.0), float64(50.0)}, []float64{float64(50.0), float64(90.0)}, []float64{float64(10.0), float64(90.0)})).CloseValue())
 	_ = path_
@@ -2909,6 +2949,10 @@ func renderOptionsScript(out *shown) {
 	{
 		v := got(RenderOptionsAtDpi(float64(144.0))).Scale
 		out.line(showReal(v))
+	}
+	{
+		v := got(got(page_.Render(with(got(DefaultRenderOptions()), func(v *RenderOptions) { v.Scale = float64(0.25); v.Hairlines = ptr(got(HairlinesNew(float64(0.5)))) }))).ToPng())
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
 	}
 	spots_ := got(SpotsNew(uint64(2)))
 	_ = spots_
@@ -10510,6 +10554,16 @@ func openersScript(out *shown) {
 		_, err := DocumentOpenMail([]byte("\x6e\x6f\x20\x6d\x61\x69\x6c"), got(DefaultOpenOptions()))
 		return err
 	}, func(v any) string { return got(ShowValue(v.(OpenError))) })
+	typography_ := with(got(DefaultTypography()), func(v *Typography) { v.LineBreaking = LineBreakingOptimal })
+	_ = typography_
+	{
+		v := got(got(got(got(DocumentOpenText([]byte("\x57\x6f\x72\x64\x73\x20\x65\x6e\x6f\x75\x67\x68\x20\x66\x6f\x72\x20\x6d\x6f\x72\x65\x20\x74\x68\x61\x6e\x20\x6f\x6e\x65\x20\x6c\x69\x6e\x65\x20\x6f\x66\x20\x61\x20\x6e\x61\x72\x72\x6f\x77\x20\x70\x61\x67\x65\x2c\x20\x77\x68\x69\x63\x68\x20\x61\x72\x65\x20\x62\x72\x6f\x6b\x65\x6e\x20\x74\x6f\x67\x65\x74\x68\x65\x72\x2e"), got(got(OpenOptionsAtPage(float64(260.0), float64(200.0))).WithTypography(typography_)))).Page(uint32(0))).Render(with(got(DefaultRenderOptions()), func(v *RenderOptions) { v.Scale = float64(0.5) }))).ToPng())
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	{
+		v := got(got(PageBoxNew(float64(260.0), float64(200.0))).WithTypography(typography_))
+		out.line(got(ShowValue(v)))
+	}
 	_ = got(laid_.Report())
 	out.line(showObject(889))
 	{
@@ -10532,14 +10586,14 @@ func openersScript(out *shown) {
 		v := got(tree_.Root())
 		out.line(showNilable(v, v == nil, func(v *HtmlNode) string { return showObject(888) }))
 	}
-	for _, one_ := range []OpenOptions{OpenOptions{Page: [2]float64{float64(1.75), float64(2.75)}, FontSize: float64(3.75), Fonts: nil, MetricMatching: false, CacheLimits: ptr(CacheLimits{Bytes: uint64(9)}), Resources: nil, Address: ptr("t12\u00e9"), RefuseRepair: true, Handlers: []*DocumentHandler{cards_, cards_}, SecurityHandler: nil}, OpenOptions{Page: [2]float64{float64(18.75), float64(19.75)}, FontSize: float64(20.75), Fonts: nil, MetricMatching: true, CacheLimits: nil, Resources: nil, Address: nil, RefuseRepair: true, Handlers: []*DocumentHandler{cards_, cards_}, SecurityHandler: nil}} {
+	for _, one_ := range []OpenOptions{OpenOptions{Page: [2]float64{float64(1.75), float64(2.75)}, FontSize: float64(3.75), Fonts: nil, MetricMatching: false, CacheLimits: ptr(CacheLimits{Bytes: uint64(9)}), Resources: nil, Address: ptr("t12\u00e9"), RefuseRepair: true, Handlers: []*DocumentHandler{cards_, cards_}, SecurityHandler: nil, Typography: Typography{LineBreaking: LineBreakingGreedy, OpticalMargins: false}}, OpenOptions{Page: [2]float64{float64(21.75), float64(22.75)}, FontSize: float64(23.75), Fonts: nil, MetricMatching: false, CacheLimits: nil, Resources: nil, Address: nil, RefuseRepair: false, Handlers: []*DocumentHandler{cards_, cards_}, SecurityHandler: nil, Typography: Typography{LineBreaking: LineBreakingOptimal, OpticalMargins: true}}} {
 		_ = one_
 		{
 			v := one_
 			out.line(got(ShowValue(v)))
 		}
 		{
-			v := got(one_.WithCacheLimits(CacheLimits{Bytes: uint64(33)}))
+			v := got(one_.WithCacheLimits(CacheLimits{Bytes: uint64(39)}))
 			out.line(got(ShowValue(v)))
 		}
 	}
@@ -11274,6 +11328,14 @@ func securityHandlersScript(out *shown) {
 		v := got(locked_.Encryption())
 		out.line(showOption(v, func(v EncryptionReport) string { return got(ShowValue(v)) }))
 	}
+	{
+		v := got(got(locked_.SharedCos()).UnlockWith(got(SecurityHandlerOf(func(p0 EncryptionDictionary) Unlocked { out.line(got(ShowValue(p0))); return UnlockedNo{} }, func(p0 EncryptedItem, p1 []byte) []byte {
+			out.line(got(ShowValue(p0)))
+			out.line(showBytes(p1))
+			return nil
+		}))))
+		out.line(showOption(v, func(v AuthLevel) string { return showArm(6, int(v)) }))
+	}
 	out.fails(func() error { return locked_.Readable() }, func(v any) string { return showArm(20, int(v.(DocumentError))) })
 	each_ := got(SecurityHandlerOf(func(p0 EncryptionDictionary) Unlocked {
 		out.line(got(ShowValue(p0)))
@@ -11522,6 +11584,25 @@ func pageMarksScript(out *shown) {
 	}
 	done(later_.ShiftPageLabels(uint32(0), uint32(2)))
 	out.line("none")
+	printed_ := givenEdit(givenOpen(file("testdata/simple-text.pdf")))
+	_ = printed_
+	defer printed_.Close()
+	own_ := with(got(PrintMarksNew(with(heads_.Tokens, func(v *Tokens) {
+		v.Pages = PageSet{First: uint32(1), Last: nil, Parity: ParityAll}
+		v.Start = ptr(uint32(1))
+	}))), func(v *PrintMarks) {
+		v.ColorBars = true
+		v.Information = ptr(MarkInformation{Text: "{page} of {pages}", Style: style_})
+	})
+	_ = own_
+	{
+		v := got(own_.Add(printed_))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(PrintMarksRemove(printed_, PageSet{First: uint32(1), Last: nil, Parity: ParityAll}))
+		out.line(showList(v, func(v uint32) string { return showUint(v) }))
+	}
 	builder_ := givenBuild()
 	_ = builder_
 	defer builder_.Close()
@@ -13918,6 +13999,10 @@ func signatureReadingScript(out *shown) {
 			out.line(got(ShowValue(v)))
 		}
 	}
+	{
+		v := VerdictMaxSignatureWorkMultiple()
+		out.line(showUint(v))
+	}
 }
 
 func outputsScript(out *shown) {
@@ -14142,7 +14227,7 @@ func outputsScript(out *shown) {
 		v := got(list_.PageIndex())
 		out.line(showUint(v))
 	}
-	_ = got(list_.RenderProgressively(RenderOptions{Scale: float64(1.75), Magnification: float64(2.75), Format: PixelFormatValueGrayA8{}, Cancel: nil, Annotations: false, Content: true, Widgets: false, OtherAnnotations: true, Artwork: ArtworkRenderingAlways, Region: nil, AllowCmyk: false, SimulateOverprint: true, Proof: nil, ProofIntent: nil, Destination: nil, Antialias: true, GraphicsBits: uint8(18), TextBits: uint8(19), HardEdge: HardEdgeCentre, ThinnestLine: nil, Subpixel: nil, TextContrast: uint8(23), StemDarkening: false, Hinting: HintingFont, Transparent: false, Premultiplied: true, Stats: false, Usage: nil, Layers: LayerOptions{Configuration: nil, Overrides: []Tuple2[ObjRef, bool]{}, Language: nil, User: LayerUser{Name: nil, Title: nil, Organisation: nil}}, Parallelism: ParallelismThreads{Value: uint64(39)}, ForcedColours: nil, Cull: Cull{Text: false, Paths: true, Clips: false, Images: true, Shadings: false}, Black: Black{Text: false, Paths: true}, LayoutOnly: false, NoInterpolation: true, CullTo: nil, NoCache: true}))
+	_ = got(list_.RenderProgressively(RenderOptions{Scale: float64(1.75), Magnification: float64(2.75), Format: PixelFormatValueGrayA8{}, Cancel: nil, Annotations: false, Content: true, Widgets: false, OtherAnnotations: true, Artwork: ArtworkRenderingAlways, Region: nil, AllowCmyk: false, SimulateOverprint: true, Proof: nil, ProofIntent: nil, Destination: nil, Antialias: true, GraphicsBits: uint8(18), TextBits: uint8(19), HardEdge: HardEdgeCentre, ThinnestLine: nil, Subpixel: nil, TextContrast: uint8(23), StemDarkening: false, Hinting: HintingFont, Transparent: false, Premultiplied: true, Stats: false, Usage: nil, Layers: LayerOptions{Configuration: nil, Overrides: []Tuple2[ObjRef, bool]{}, Language: nil, User: LayerUser{Name: nil, Title: nil, Organisation: nil}}, Parallelism: ParallelismThreads{Value: uint64(39)}, ForcedColours: nil, Cull: Cull{Text: false, Paths: true, Clips: false, Images: true, Shadings: false}, Black: Black{Text: false, Paths: true}, LayoutOnly: false, NoInterpolation: true, CullTo: nil, NoCache: true, Hairlines: nil}))
 	out.line(showObject(1297))
 	for _, one_ := range []PathItem{PathItem{Kind: ItemKindFill, Segments: []PathSegment{PathSegmentMoveTo{X: float64(3.75), Y: float64(4.75)}, PathSegmentLineTo{X: float64(6.75), Y: float64(7.75)}}, EvenOdd: true, Fill: ptr(Paint{Light: []byte("\x0c\x00\xff"), Wide: []uint16{uint16(14), uint16(15), uint16(16)}, Ink: nil, Family: ColorFamilyGray, Space: nil, Pattern: nil, Alpha: float64(20.75)}), Stroke: ptr(Paint{Light: []byte("\x18\x00\xff"), Wide: []uint16{uint16(26), uint16(27), uint16(28)}, Ink: nil, Family: ColorFamilyGray, Space: nil, Pattern: nil, Alpha: float64(32.75)}), Line: ptr(LineState{Width: float64(35.75), Cap: LineCapButt, Join: LineJoinMiter, MiterLimit: float64(38.75), Dashes: []float64{float64(40.75), float64(41.75)}, DashPhase: float64(42.75)}), Ctm: []float64{float64(44.75), float64(45.75), float64(46.75), float64(47.75), float64(48.75), float64(49.75)}, Blend: BlendMode(0), SoftMasked: false, SoftMask: ptr(uint64(54)), Clips: []uint64{uint64(56), uint64(57)}, Scopes: []uint64{uint64(59), uint64(60)}, Glyph: true, Bbox: ptr([4]float64{float64(63.75), float64(64.75), float64(65.75), float64(66.75)}), Visible: ptr([4]float64{float64(69.75), float64(70.75), float64(71.75), float64(72.75)})}, PathItem{Kind: ItemKindStroke, Segments: []PathSegment{PathSegmentLineTo{X: float64(76.75), Y: float64(77.75)}, PathSegmentCurveTo{X1: float64(79.75), Y1: float64(80.75), X2: float64(81.75), Y2: float64(82.75), X3: float64(83.75), Y3: float64(84.75)}}, EvenOdd: false, Fill: nil, Stroke: nil, Line: nil, Ctm: []float64{float64(90.75), float64(91.75), float64(92.75), float64(93.75), float64(94.75), float64(95.75)}, Blend: BlendMode(1), SoftMasked: false, SoftMask: nil, Clips: []uint64{uint64(101), uint64(102)}, Scopes: []uint64{uint64(104), uint64(105)}, Glyph: false, Bbox: nil, Visible: nil}} {
 		_ = one_

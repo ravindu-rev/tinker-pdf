@@ -8,6 +8,6 @@ public enum Change {
     ADDED,
     /** It existed and a later revision wrote it again. */
     ALTERED,
-    /** It existed and a later revision freed it. */
+    /** It existed and a later revision freed it, or wrote null in its place. */
     REMOVED;
 }

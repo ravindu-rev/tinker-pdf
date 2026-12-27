@@ -124,6 +124,18 @@ public sealed interface Unchecked extends Value {
         }
     }
 
+    /**
+     * The document's signatures take more to verify than is done for a file of
+     * its length, all of them together (<code>MAX_SIGNATURE_WORK_MULTIPLE</code>), and
+     * there was nothing left for this.
+     */
+    record TooMuchToVerify() implements Unchecked {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(1327, 10, 0);
+        }
+    }
+
     /** Reads one, which a call that answers with it does. */
     static Unchecked read(BlockReader r) {
         int arm = r.record(1327);
@@ -138,6 +150,7 @@ public sealed interface Unchecked extends Value {
             case 7 -> r.done(r.more(0), new NoSignedAttributes());
             case 8 -> r.done(r.more(0), new ContentNotEncapsulated());
             case 9 -> r.done(r.more(0), new NoMessageDigest());
+            case 10 -> r.done(r.more(0), new TooMuchToVerify());
             default -> throw BlockReader.unknown("Unchecked", arm);
         };
     }

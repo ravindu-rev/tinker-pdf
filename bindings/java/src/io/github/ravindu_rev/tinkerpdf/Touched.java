@@ -28,7 +28,10 @@ public sealed interface Touched extends Value {
         }
     }
 
-    /** An annotation (12.5), which level 3 permits and level 2 does not. */
+    /**
+     * An annotation (12.5) or what it is drawn as (12.5.5), which level 3
+     * permits and level 2 does not.
+     */
     record Annotation() implements Touched {
         @Override
         public void write(BlockWriter w) {

@@ -210,6 +210,7 @@ impl Take for tinker_pdf::OpenOptions {
                 Take::take(self.refuse_repair, cx),
                 Take::take(self.handlers, cx),
                 Take::take(self.security_handler, cx),
+                Take::take(self.typography, cx),
             ],
         }
     }
@@ -218,7 +219,7 @@ impl Take for tinker_pdf::OpenOptions {
 impl<'a> Make<'a> for tinker_pdf::OpenOptions {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 899, "a OpenOptions")?;
-        over(fields, 10)?;
+        over(fields, 11)?;
         let mut own = <tinker_pdf::OpenOptions>::default();
         set(fields, 0, "page", cx, &mut own.page)?;
         set(fields, 1, "font_size", cx, &mut own.font_size)?;
@@ -230,6 +231,7 @@ impl<'a> Make<'a> for tinker_pdf::OpenOptions {
         set(fields, 7, "refuse_repair", cx, &mut own.refuse_repair)?;
         set(fields, 8, "handlers", cx, &mut own.handlers)?;
         set(fields, 9, "security_handler", cx, &mut own.security_handler)?;
+        set(fields, 10, "typography", cx, &mut own.typography)?;
         Ok(own)
     }
 }
@@ -243,6 +245,7 @@ impl Take for tinker_pdf::PageBox {
                 Take::take(self.size, cx),
                 Take::take(self.margin, cx),
                 Take::take(self.font_size, cx),
+                Take::take(self.typography, cx),
             ],
         }
     }
@@ -251,11 +254,12 @@ impl Take for tinker_pdf::PageBox {
 impl<'a> Make<'a> for tinker_pdf::PageBox {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 900, "a PageBox")?;
-        over(fields, 3)?;
+        over(fields, 4)?;
         let mut own = <tinker_pdf::PageBox>::default();
         set(fields, 0, "size", cx, &mut own.size)?;
         set(fields, 1, "margin", cx, &mut own.margin)?;
         set(fields, 2, "font_size", cx, &mut own.font_size)?;
+        set(fields, 3, "typography", cx, &mut own.typography)?;
         Ok(own)
     }
 }
@@ -1560,5 +1564,50 @@ impl<'a> Make<'a> for tinker_pdf::ofd::OfdWarning {
             }
             other => return Err(no_arm(other, "a OfdWarning")),
         })
+    }
+}
+
+impl Take for tinker_pdf::LineBreaking {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::LineBreaking::Greedy => 0,
+            tinker_pdf::LineBreaking::Optimal => 1,
+            _ => return Node::Nothing,
+        };
+        Node::Arm { of: 1433, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::LineBreaking {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1433, "a LineBreaking")? {
+            0 => tinker_pdf::LineBreaking::Greedy,
+            1 => tinker_pdf::LineBreaking::Optimal,
+            other => return Err(no_arm(other, "a LineBreaking")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::Typography {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1434,
+            arm: 0,
+            fields: vec![
+                Take::take(self.line_breaking, cx),
+                Take::take(self.optical_margins, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::Typography {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1434, "a Typography")?;
+        over(fields, 2)?;
+        let mut own = <tinker_pdf::Typography>::default();
+        set(fields, 0, "line_breaking", cx, &mut own.line_breaking)?;
+        set(fields, 1, "optical_margins", cx, &mut own.optical_margins)?;
+        Ok(own)
     }
 }

@@ -93,4 +93,9 @@ let mail = Document::open_mail(b"From: Ada <ada@example.com>\r\nSubject: Two pag
 show mail.pages()
 show mail.archive()
 fails Document::open_mail(b"no mail", OpenOptions::default())
+
+# A paragraph broken into the lines that are best together.
+let typography = Typography { line_breaking: LineBreaking::Optimal, .. }
+show Document::open_text(b"Words enough for more than one line of a narrow page, which are broken together.", OpenOptions::at_page(260, 200).with_typography(typography)).page(0)!.render(RenderOptions { scale: 0.5, .. }).to_png()
+show PageBox::new(260, 200).with_typography(typography)
 rest

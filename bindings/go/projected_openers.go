@@ -419,10 +419,13 @@ type OpenOptions struct {
 	// SecurityHandler: What opens a PDF whose `/Filter` names a security handler this engine
 	// does not have: the host's own (`SecurityHandler`).
 	SecurityHandler *SecurityHandler
+	// Typography: How finely the text of a reflowable document is set (`Typography`). A page of a
+	// book that states its own layout, a pre-paginated one, is as its publisher set it.
+	Typography Typography
 }
 
 func (v OpenOptions) write(w *blockWriter) {
-	w.record(899, 0, 10)
+	w.record(899, 0, 11)
 	w.parts(2)
 	w.real(v.Page[0])
 	w.real(v.Page[1])
@@ -447,11 +450,12 @@ func (v OpenOptions) write(w *blockWriter) {
 	} else {
 		v.SecurityHandler.write(w)
 	}
+	v.Typography.write(w)
 }
 
 func readOpenOptions(r *blockReader) OpenOptions {
-	more := r.record(899, 10)
-	v := OpenOptions{Page: (func(r *blockReader) [2]float64 { r.parts(2); return [2]float64{r.real(), r.real()} })(r), FontSize: r.real(), Fonts: readNilable(r, readFontProvider), MetricMatching: r.bool(), CacheLimits: readOption(r, readCacheLimits), Resources: readNilable(r, readResourceProvider), Address: readOption(r, (*blockReader).text), RefuseRepair: r.bool(), Handlers: readList(r, readDocumentHandler), SecurityHandler: readNilable(r, readSecurityHandler)}
+	more := r.record(899, 11)
+	v := OpenOptions{Page: (func(r *blockReader) [2]float64 { r.parts(2); return [2]float64{r.real(), r.real()} })(r), FontSize: r.real(), Fonts: readNilable(r, readFontProvider), MetricMatching: r.bool(), CacheLimits: readOption(r, readCacheLimits), Resources: readNilable(r, readResourceProvider), Address: readOption(r, (*blockReader).text), RefuseRepair: r.bool(), Handlers: readList(r, readDocumentHandler), SecurityHandler: readNilable(r, readSecurityHandler), Typography: readTypography(r)}
 	r.skip(more)
 	return v
 }
@@ -473,20 +477,23 @@ type PageBox struct {
 	Margin float64
 	// FontSize: The size `1rem` and an unstyled paragraph resolve to, in points.
 	FontSize float64
+	// Typography: How finely the text on it is set.
+	Typography Typography
 }
 
 func (v PageBox) write(w *blockWriter) {
-	w.record(900, 0, 3)
+	w.record(900, 0, 4)
 	w.parts(2)
 	w.real(v.Size[0])
 	w.real(v.Size[1])
 	w.real(v.Margin)
 	w.real(v.FontSize)
+	v.Typography.write(w)
 }
 
 func readPageBox(r *blockReader) PageBox {
-	more := r.record(900, 3)
-	v := PageBox{Size: (func(r *blockReader) [2]float64 { r.parts(2); return [2]float64{r.real(), r.real()} })(r), Margin: r.real(), FontSize: r.real()}
+	more := r.record(900, 4)
+	v := PageBox{Size: (func(r *blockReader) [2]float64 { r.parts(2); return [2]float64{r.real(), r.real()} })(r), Margin: r.real(), FontSize: r.real(), Typography: readTypography(r)}
 	r.skip(more)
 	return v
 }
@@ -2799,6 +2806,52 @@ func readOfdWarning(r *blockReader) OfdWarning {
 	panic(r.unknown("OfdWarning", arm))
 }
 
+// LineBreaking: How a paragraph is broken into lines.
+type LineBreaking int
+
+// The arms of LineBreaking.
+const (
+	// LineBreakingGreedy: Line by line, each with as much as it has room for.
+	LineBreakingGreedy LineBreaking = 0
+	// LineBreakingOptimal: All of its lines at once, so that they are as evenly filled as they can be: the least
+	// total demerits of all the ways to break it (`docs/design/epub-layout.md`).
+	LineBreakingOptimal LineBreaking = 1
+)
+
+// Typography: How finely text is set, for a document whose pages its own file does not have.
+type Typography struct {
+	// LineBreaking: How a paragraph is broken into lines: each with as much as it has room for, the
+	// default, or all of them together.
+	LineBreaking LineBreaking
+	// OpticalMargins: Whether the marks at the two ends of a line, a full stop or a quotation mark or a
+	// hyphen, and letters whose sides are hollow are a little past the edges of the column,
+	// which looks straighter for it. Off by default. None of them is over anything that is
+	// beside the column, nor past the edge of the page.
+	OpticalMargins bool
+}
+
+func (v Typography) write(w *blockWriter) {
+	w.record(1434, 0, 2)
+	w.arm(1433, int(v.LineBreaking))
+	w.bool(v.OpticalMargins)
+}
+
+func readTypography(r *blockReader) Typography {
+	more := r.record(1434, 2)
+	v := Typography{LineBreaking: readArm[LineBreaking](r, 1433), OpticalMargins: r.bool()}
+	r.skip(more)
+	return v
+}
+
+// DefaultTypography is the facade's default Typography, to set the fields of.
+func DefaultTypography() (answer Typography, err error) {
+	var out *C.TpdfTypography
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_typography_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readTypography)
+}
+
 // GzipLayers: How many gzip files, one inside the other, this document was taken out of:
 // none where the bytes it was opened from are the document.
 func (v *Document) GzipLayers() (answer uint64, err error) {
@@ -3652,6 +3705,20 @@ func (v OpenOptions) WithSecurityHandler(handler *SecurityHandler) (answer OpenO
 	return takeValue(out, readOpenOptions)
 }
 
+// WithTypography: The same options with the text of a reflowable document set so finely
+// (`OpenOptions::typography`).
+func (v OpenOptions) WithTypography(typography Typography) (answer OpenOptions, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_v := c.value(func(w *blockWriter) { v.write(w) })
+	c_typography := c.value(func(w *blockWriter) { typography.write(w) })
+	var out *C.TpdfOpenOptions
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_open_options_with_typography(c_v, c_typography, &out) }); err != nil {
+		return
+	}
+	return takeValue(out, readOpenOptions)
+}
+
 // PageBoxNew: A page of `width` × `height` points, with
 // `crate::epub::PAGE_MARGIN`'s half inch inside it and a twelve-point
 // base size — what a book is laid out at.
@@ -3682,6 +3749,19 @@ func (v PageBox) WithMargin(margin float64) (answer PageBox, err error) {
 	c_v := c.value(func(w *blockWriter) { v.write(w) })
 	var out *C.TpdfPageBox
 	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_page_box_with_margin(c_v, C.double(margin), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, readPageBox)
+}
+
+// WithTypography: The same page with its text set so finely (`PageBox::typography`).
+func (v PageBox) WithTypography(typography Typography) (answer PageBox, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_v := c.value(func(w *blockWriter) { v.write(w) })
+	c_typography := c.value(func(w *blockWriter) { typography.write(w) })
+	var out *C.TpdfPageBox
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_page_box_with_typography(c_v, c_typography, &out) }); err != nil {
 		return
 	}
 	return takeValue(out, readPageBox)

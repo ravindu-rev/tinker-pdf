@@ -745,6 +745,12 @@ export interface RenderOptions {
    * render's without the hint. Off by default.
    */
   noCache: boolean;
+  /**
+   * The hairline fix-up of a print render (`Hairlines`): the least width a
+   * line has on the paper, which a press does not hold thinner. `None`, the
+   * default, draws every line as the page has it.
+   */
+  hairlines?: Hairlines;
 }
 export type RenderWarning =
   /**
@@ -1014,6 +1020,24 @@ export type ArtworkRendering =
   | "always"
   /** The normal appearance, and nothing where there is none. */
   | "never";
+/**
+ * The hairline fix-up of a print render (`RenderOptions::hairlines`): what a
+ * line is no thinner than.
+ */
+export interface Hairlines {
+  /**
+   * The least width of a line, in points on the paper, 1/72 inch: 0.25 is
+   * usual for a line of one ink, and more for one that is several inks or is
+   * left open in them. A width that is not a finite number above zero is no
+   * fix-up.
+   */
+  minimum: number;
+  /**
+   * Whether a rule drawn as a thin filled rectangle is a line too, as
+   * producers draw the borders of tables and what underlines a word.
+   */
+  filledRules: boolean;
+}
 "##;
 
 /// Lets a caller stop a render that is taking too long.
@@ -1296,6 +1320,18 @@ impl PdfDocument {
             &cx,
         )
     }
+}
+
+/// Every line no thinner than `minimum` points, those drawn as thin filled
+/// rectangles among them.
+#[wasm_bindgen(js_name = hairlinesNew, unchecked_return_type = "Hairlines")]
+pub fn hairlines_new(
+    #[wasm_bindgen(js_name = minimum, unchecked_param_type = "number")] minimum: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let minimum = crossing::node(minimum, "r", "minimum")?;
+    let minimum: f64 = crossing::made(&minimum, "minimum", &cx)?;
+    crossing::give(tinker_pdf::Hairlines::new(minimum), "#1432;", &cx)
 }
 
 #[wasm_bindgen]

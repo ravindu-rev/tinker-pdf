@@ -43,6 +43,9 @@ module TinkerPdf
     extern 'int tpdf_recorded_style_with_fonts(void *recorded_style, void *fonts, void **out)'
     extern 'int tpdf_tokens_expand(void *tokens, const char *text, uint32_t index, uint32_t count, void *labels, void **out, size_t *out_len)'
     extern 'int tpdf_tokens_new(void *date, void **out)'
+    extern 'int tpdf_print_marks_add(void *print_marks, void *editor, void **out)'
+    extern 'int tpdf_print_marks_new(void *tokens, void **out)'
+    extern 'int tpdf_print_marks_remove(void *editor, void *pages, void **out)'
     extern 'int tpdf_table_of_contents_insert(void *table_of_contents, void *editor, uint32_t index, void **out)'
     extern 'int tpdf_table_of_contents_new(void *style, void **out)'
     extern 'int tpdf_recorded_watermark_settings(void *recorded_watermark, void **out)'
@@ -297,6 +300,91 @@ module TinkerPdf
   # missing:: The characters of a text no font of its style has a glyph for, each once: each is drawn as its font's `.notdef` glyph.
   Watermarked = Values.struct(1204, 'Watermarked', pages: '[u32', missing: '[c')
 
+  # What of a page a printer's marks are.
+  #
+  # ANNOTATIONS:: Annotations of the page (12.5.6.20), one for each mark, which is how PDF keeps them apart from what the page draws. They are printed, and they are drawn by whatever draws annotations.
+  # CONTENT:: The page's content, as an artifact of its own (14.8.2.2.2): for whatever draws no annotations.
+  MarkCarrier = Values.constants(
+    ANNOTATIONS: 0,
+    CONTENT: 1
+  )
+
+  # The text that `PrintMarks::information` puts under a page.
+  #
+  # text:: What it says: a text with the tokens of `Tokens` in it, `{file} {date} {page}/{pages}`.
+  # style:: What it is set in. One that is longer than the page is wide goes on on the next line.
+  MarkInformation = Values.struct(1436, 'MarkInformation', text: 't', style: '#1196;')
+
+  # What `PrintMarks::add` put on a document's pages.
+  #
+  # pages:: The pages that have marks, in their order.
+  # missing:: The characters of the information that no font of its style has a glyph for, each once: each is drawn as its font's `.notdef` glyph.
+  Marked = Values.struct(1437, 'Marked', pages: '[#1438;', missing: '[c')
+
+  # A page that was given marks, its boxes as they are now. Everything is in its default
+  # user space.
+  #
+  # page:: Its place in the document, counted from zero.
+  # media:: Its media box, which holds every mark.
+  # crop:: Its crop box, which does too, so that they are seen.
+  # bleed:: Its bleed box, which is where it was.
+  # trim:: What the marks are round: its trim box, which is where it was, or the art box of a page of PDF/X that has one in its place.
+  # marks:: The marks.
+  MarkedPage = Values.struct(1438, 'MarkedPage', page: 'u32', media: '#3;', crop: '#3;', bleed: '#3;', trim: '#3;', marks: '[#1439;')
+
+  # A mark on a page.
+  #
+  # kind:: What it is.
+  # rect:: The box of what it draws, in the page's default user space.
+  PlacedMark = Values.struct(1439, 'PlacedMark', kind: '#1440;', rect: '#3;')
+
+  # A kind of printer's mark.
+  #
+  # CROP:: A line that the paper is cut along.
+  # BLEED:: A line that says how far what the page draws goes past that.
+  # REGISTRATION_TARGET:: A target that the plates are laid on each other by.
+  # COLOR_BAR:: Squares of ink beside each other.
+  # PAGE_INFORMATION:: The text that says what the page is.
+  PrintMark = Values.constants(
+    CROP: 0,
+    BLEED: 1,
+    REGISTRATION_TARGET: 2,
+    COLOR_BAR: 3,
+    PAGE_INFORMATION: 4
+  )
+
+  # The marks that pages are given, and how.
+  #
+  # tokens:: Which pages have them, and what the tokens of `PrintMarks::information` stand for.
+  # carrier:: What of a page they are.
+  # crop:: Two lines at each corner of the trim box, in line with its sides: what the paper is cut along.
+  # bleed:: The same of the bleed box, half as long, on each side where that is not the trim box's.
+  # registration:: A circle and a cross in the middle of each side, in every ink (8.6.6.4): what the plates are laid on each other by.
+  # color_bars:: Squares over the page in each ink that it is printed with: each ink by itself, what every two of cyan, magenta and yellow make and what the three do, and each ink in three quarters, a half and a quarter of its tint.
+  # information:: A text under the page, or `None` for none.
+  # offset:: How far outside the bleed box the marks begin, in points.
+  # length:: How long a crop mark is, how large a target is, and how wide the squares of the colour bars are, in points. On a page that is narrower than three or four of them the last two are as much smaller.
+  # weight:: How wide the lines are, in points.
+  PrintMarks = Values.struct(1441, 'PrintMarks', tokens: '#1146;', carrier: '#1435;', crop: 'b', bleed: 'b', registration: 'b', color_bars: 'b', information: '?#1436;', offset: 'r', length: 'r', weight: 'r')
+
+  # Why no page was given marks, and nothing was changed.
+  #
+  # Setting:: A setting, which this names, is no number a mark can be drawn by.
+  # Token:: A token in the information stands for nothing.
+  # Style:: The size of the information's style or its leading is none text can be set with, or a document cannot embed one of its fonts.
+  # Refused:: The document claims to be PDF/A, and a mark is not allowed in one: colour bars where nothing says what its inks look like.
+  # Unreadable:: The document as the editor has it could not be read.
+  # Page:: A page could not be changed.
+  PrintMarksError = Values.arms(
+    1442, 'PrintMarksError',
+    Setting: [0, { value: 't' }],
+    Token: [1, { value: '#1144;' }],
+    Style: [2, {}],
+    Refused: [3, { value: '[#99;' }],
+    Unreadable: [4, { value: '#61;' }],
+    Page: [5, {}]
+  )
+
   class Artwork
     # Registers it with `builder` under a resource name, with the fonts, the
     # images and everything else it is drawn with, for `PageBuilder::image`
@@ -469,6 +557,36 @@ module TinkerPdf
     # The facade's default, to set the fields of.
     def self.default
       Crossing.open { |call| call.answer('#1137;') { |out| Native.tpdf_pagination_band_default(out) } }
+    end
+  end
+
+  class PrintMarks
+    # Puts the marks on the pages of `editor`'s document, in the place of those that
+    # this put there before.
+    def add(editor)
+      Crossing.open do |call|
+        call.answer('#1437;') { |out| Native.tpdf_print_marks_add(call.value(self, '#1441;', 'print_marks'), call.lend(editor, 19, 'editor'), out) }
+      end
+    end
+
+    # Crop marks, bleed marks, targets and colour bars for the pages `tokens` says,
+    # and no text: a quarter of an inch long, an eighth of one outside the bleed box,
+    # and a quarter of a point wide.
+    def self.new_value(tokens)
+      Crossing.open do |call|
+        call.answer('#1441;') { |out| Native.tpdf_print_marks_new(call.value(tokens, '#1146;', 'tokens'), out) }
+      end
+    end
+  end
+
+  module PrintMarksModule
+    # Takes the marks that `PrintMarks::add` put there off those of `pages` that have
+    # any, and returns their places. Each keeps the paper that it was given for them, and
+    # its trim box says what of it is the page.
+    def self.remove(editor, pages)
+      Crossing.open do |call|
+        call.answer('[u32') { |out| Native.tpdf_print_marks_remove(call.lend(editor, 19, 'editor'), call.value(pages, '#690;', 'pages'), out) }
+      end
     end
   end
 

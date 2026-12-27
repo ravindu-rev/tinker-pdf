@@ -68,6 +68,7 @@ fn unchecked(reason: &Unchecked) -> String {
         Unchecked::NoSignedAttributes => "no-signed-attributes",
         Unchecked::ContentNotEncapsulated => "content-not-encapsulated",
         Unchecked::NoMessageDigest => "no-message-digest",
+        Unchecked::TooMuchToVerify => "too-much-to-verify",
     }
     .to_string()
 }
@@ -418,7 +419,7 @@ impl PdfVerdict {
     }
 
     /// `"anchored-to"`, `"self-signed"`, `"incomplete"`, `"broken"`,
-    /// `"no-anchors"` or `"no-signer-certificate"`.
+    /// `"no-anchors"`, `"no-signer-certificate"` or `"not-checked"`.
     #[wasm_bindgen(getter)]
     pub fn chain(&self) -> String {
         match self.inner.chain {
@@ -428,6 +429,7 @@ impl PdfVerdict {
             Chain::Broken { .. } => "broken",
             Chain::NoAnchors => "no-anchors",
             Chain::NoSignerCertificate => "no-signer-certificate",
+            Chain::NotChecked(_) => "not-checked",
         }
         .to_string()
     }

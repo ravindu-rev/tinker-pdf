@@ -40,6 +40,7 @@ module TinkerPdf
     extern 'int tpdf_ofd_page_entry_default(void **out)'
     extern 'int tpdf_ofd_template_default(void **out)'
     extern 'int tpdf_ofd_template_use_default(void **out)'
+    extern 'int tpdf_typography_default(void **out)'
     extern 'int tpdf_document_gzip_layers(void *document, uint64_t *out)'
     extern 'int tpdf_document_handled_by(void *document, int *has_out, uint64_t *out)'
     extern 'int tpdf_document_open_mail(const uint8_t *bytes, size_t bytes_len, void *options, void **out)'
@@ -103,9 +104,11 @@ module TinkerPdf
     extern 'int tpdf_open_options_with_repair_refused(void *open_options, int on, void **out)'
     extern 'int tpdf_open_options_with_resources(void *open_options, void *provider, void **out)'
     extern 'int tpdf_open_options_with_security_handler(void *open_options, void *handler, void **out)'
+    extern 'int tpdf_open_options_with_typography(void *open_options, void *typography, void **out)'
     extern 'int tpdf_page_box_new(double width, double height, void **out)'
     extern 'int tpdf_page_box_with_font_size(void *page_box, double font_size, void **out)'
     extern 'int tpdf_page_box_with_margin(void *page_box, double margin, void **out)'
+    extern 'int tpdf_page_box_with_typography(void *page_box, void *typography, void **out)'
     extern 'int tpdf_fb2_to_xhtml(const uint8_t *bytes, size_t bytes_len, void **out, size_t *out_len)'
     extern 'int tpdf_markdown_to_html(const char *text, void **out, size_t *out_len)'
     extern 'int tpdf_markdown_to_xhtml(const char *text, void **out)'
@@ -283,14 +286,16 @@ module TinkerPdf
   # refuse_repair:: Whether a PDF is refused where anything in it would have to be repaired to be read (`OpenError::NeedsRepair`). Off by default: a damaged file opens wherever anything can be recovered.
   # handlers:: The host's own makers of documents, asked in this order for a file that nothing here opens (`DocumentHandler`): a format the engine does not read, or a container it knows and refuses. The first that makes a document of it has made this one, and `Document::handled_by` says which it was.
   # security_handler:: What opens a PDF whose `/Filter` names a security handler this engine does not have: the host's own (`SecurityHandler`).
-  OpenOptions = Values.struct(899, 'OpenOptions', page: '(rr)', font_size: 'r', fonts: '?#71;', metric_matching: 'b', cache_limits: '?#105;', resources: '?#911;', address: '?t', refuse_repair: 'b', handlers: '[#1364;', security_handler: '?#1427;')
+  # typography:: How finely the text of a reflowable document is set (`Typography`). A page of a book that states its own layout, a pre-paginated one, is as its publisher set it.
+  OpenOptions = Values.struct(899, 'OpenOptions', page: '(rr)', font_size: 'r', fonts: '?#71;', metric_matching: 'b', cache_limits: '?#105;', resources: '?#911;', address: '?t', refuse_repair: 'b', handlers: '[#1364;', security_handler: '?#1427;', typography: '#1434;')
 
   # The page a document made by `FromHtml::from_html` is laid into.
   #
   # size:: The page's width and height, in points.
   # margin:: The margin between the page's edge and the content area, in points.
   # font_size:: The size `1rem` and an unstyled paragraph resolve to, in points.
-  PageBox = Values.struct(900, 'PageBox', size: '(rr)', margin: 'r', font_size: 'r')
+  # typography:: How finely the text on it is set.
+  PageBox = Values.struct(900, 'PageBox', size: '(rr)', margin: 'r', font_size: 'r', typography: '#1434;')
 
   # A `LaidElement` by itself (`LaidHtml::placed`).
   #
@@ -737,6 +742,21 @@ module TinkerPdf
     RepeatedId: [6, { place: 't', id: 'u32' }],
     More: [7, { value: 'z' }]
   )
+
+  # How a paragraph is broken into lines.
+  #
+  # GREEDY:: Line by line, each with as much as it has room for.
+  # OPTIMAL:: All of its lines at once, so that they are as evenly filled as they can be: the least total demerits of all the ways to break it (`docs/design/epub-layout.md`).
+  LineBreaking = Values.constants(
+    GREEDY: 0,
+    OPTIMAL: 1
+  )
+
+  # How finely text is set, for a document whose pages its own file does not have.
+  #
+  # line_breaking:: How a paragraph is broken into lines: each with as much as it has room for, the default, or all of them together.
+  # optical_margins:: Whether the marks at the two ends of a line, a full stop or a quotation mark or a hyphen, and letters whose sides are hollow are a little past the edges of the column, which looks straighter for it. Off by default. None of them is over anything that is beside the column, nor past the edge of the page.
+  Typography = Values.struct(1434, 'Typography', line_breaking: '#1433;', optical_margins: 'b')
 
   # The most bytes that taking one document out of its gzip files may inflate, over
   # every member of them and every wrapping.
@@ -1890,6 +1910,14 @@ module TinkerPdf
         call.answer('#899;') { |out| Native.tpdf_open_options_with_security_handler(call.value(self, '#899;', 'open_options'), call.lend(handler, 1427, 'handler'), out) }
       end
     end
+
+    # The same options with the text of a reflowable document set so finely
+    # (`OpenOptions::typography`).
+    def with_typography(typography)
+      Crossing.open do |call|
+        call.answer('#899;') { |out| Native.tpdf_open_options_with_typography(call.value(self, '#899;', 'open_options'), call.value(typography, '#1434;', 'typography'), out) }
+      end
+    end
   end
 
   class PageBox
@@ -1918,6 +1946,13 @@ module TinkerPdf
     def with_margin(margin)
       Crossing.open do |call|
         call.answer('#900;') { |out| Native.tpdf_page_box_with_margin(call.value(self, '#900;', 'page_box'), margin, out) }
+      end
+    end
+
+    # The same page with its text set so finely (`PageBox::typography`).
+    def with_typography(typography)
+      Crossing.open do |call|
+        call.answer('#900;') { |out| Native.tpdf_page_box_with_typography(call.value(self, '#900;', 'page_box'), call.value(typography, '#1434;', 'typography'), out) }
       end
     end
   end
@@ -2041,6 +2076,13 @@ module TinkerPdf
       Crossing.open do |call|
         call.answer('?#917;') { |out| Native.tpdf_standalone_sniff(call.bytes(bytes, 'bytes'), bytes.bytesize, out) }
       end
+    end
+  end
+
+  class Typography
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1434;') { |out| Native.tpdf_typography_default(out) } }
     end
   end
 end

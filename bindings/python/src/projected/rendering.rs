@@ -319,6 +319,17 @@ fn document_with_cache_limits(
     )
 }
 
+/// Every line no thinner than `minimum` points, those drawn as thin filled
+/// rectangles among them.
+#[pyfunction]
+#[pyo3(name = "new", signature = (minimum))]
+fn hairlines_new(py: Python<'_>, minimum: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let minimum = crossing::node(minimum, "r", "minimum")?;
+    let minimum: f64 = crossing::made(&minimum, "minimum", &cx)?;
+    crossing::give(py, tinker_pdf::Hairlines::new(minimum), "#1432;", &cx)
+}
+
 /// How many components the device takes: one for a grey device, three
 /// for an RGB one and four for a CMYK one.
 #[pyfunction]
@@ -878,6 +889,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "Document",
         "with_cache_limits",
         wrap_pyfunction!(document_with_cache_limits, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "Hairlines",
+        "new",
+        wrap_pyfunction!(hairlines_new, module)?.into_any(),
     )?;
     method(
         module,

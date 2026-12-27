@@ -1918,6 +1918,25 @@ pub enum TpdfStatus {
     WrapErrorFile = 622,
     /// `wrapper::WrapError::Portfolio`: The document's collection could not be written.
     WrapErrorPortfolio = 623,
+    /// `HandlerFault::KeyLength`: The key is of a length that its cipher does not take.
+    HandlerFaultKeyLength = 624,
+    /// `HandlerFault::PrivateCipher`: The cipher is `EncryptionCipher::Private`, which is no cipher a key can
+    /// be given for: the host has it, and decrypts by `Unlocked::PerObject`.
+    HandlerFaultPrivateCipher = 625,
+    /// `print_marks::PrintMarksError::Setting`: A setting, which this names, is no number a mark can be drawn by.
+    PrintMarksErrorSetting = 626,
+    /// `print_marks::PrintMarksError::Token`: A token in the information stands for nothing.
+    PrintMarksErrorToken = 627,
+    /// `print_marks::PrintMarksError::Style`: The size of the information's style or its leading is none text can be set
+    /// with, or a document cannot embed one of its fonts.
+    PrintMarksErrorStyle = 628,
+    /// `print_marks::PrintMarksError::Refused`: The document claims to be PDF/A, and a mark is not allowed in one: colour bars
+    /// where nothing says what its inks look like.
+    PrintMarksErrorRefused = 629,
+    /// `print_marks::PrintMarksError::Unreadable`: The document as the editor has it could not be read.
+    PrintMarksErrorUnreadable = 630,
+    /// `print_marks::PrintMarksError::Page`: A page could not be changed.
+    PrintMarksErrorPage = 631,
     // </projected statuses>
 }
 
@@ -2207,6 +2226,8 @@ pub enum TpdfChain {
     /// The signer's certificate was not in the blob, so there was nothing to
     /// start from.
     NoSignerCertificate = 5,
+    /// The path was not walked, or not to its end. Why does not cross.
+    NotChecked = 6,
 }
 
 impl TpdfChain {
@@ -2219,6 +2240,7 @@ impl TpdfChain {
             Chain::Broken { .. } => TpdfChain::Broken,
             Chain::NoAnchors => TpdfChain::NoAnchors,
             Chain::NoSignerCertificate => TpdfChain::NoSignerCertificate,
+            Chain::NotChecked(_) => TpdfChain::NotChecked,
         }
     }
 }
@@ -7148,6 +7170,7 @@ endobj
         assert_eq!(TpdfChain::Broken as i32, 3);
         assert_eq!(TpdfChain::NoAnchors as i32, 4);
         assert_eq!(TpdfChain::NoSignerCertificate as i32, 5);
+        assert_eq!(TpdfChain::NotChecked as i32, 6);
 
         assert_eq!(TpdfWeakness::Sha1Digest as i32, 0);
         assert_eq!(TpdfWeakness::Sha1Signature as i32, 1);
@@ -7569,6 +7592,7 @@ endobj
                 Chain::Broken { .. } => TpdfChain::Broken,
                 Chain::NoAnchors => TpdfChain::NoAnchors,
                 Chain::NoSignerCertificate => TpdfChain::NoSignerCertificate,
+                Chain::NotChecked(_) => TpdfChain::NotChecked,
             };
             let mut through_c = TpdfChain::NoAnchors;
             assert_eq!(

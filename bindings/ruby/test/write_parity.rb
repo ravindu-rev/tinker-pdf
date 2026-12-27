@@ -314,7 +314,8 @@ def read_surface(outline, operated)
 end
 
 COVERAGE = %w[whole-file revision suspicious].freeze
-CHAIN = %w[anchored-to self-signed incomplete broken no-anchors no-signer-certificate].freeze
+CHAIN = %w[anchored-to self-signed incomplete broken no-anchors no-signer-certificate
+           not-checked].freeze
 WEAKNESS = %w[sha1-digest sha1-signature short-rsa-key covers-only-a-revision coverage-suspicious
               outside-validity short-dsa-key].freeze
 
