@@ -16,6 +16,136 @@
 //! headers and footers of a document can be found again
 //! ([`HeaderFooter::recorded`]), and made anew or taken off, which leaves the
 //! page as it was.
+//!
+//! # Headers and footers
+//!
+//! ```
+//! # let japanese = tinker_pdf::CharacterCollection {
+//! #     registry: "Adobe".to_owned(),
+//! #     ordering: "Japan1".to_owned(),
+//! #     supplement: Some(6),
+//! # };
+//! # let font = tinker_pdf::CjkFont::new("Ryumin-Light", &japanese)?;
+//! # let font = tinker_pdf::typeset::TextFont::cjk(font);
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # for _ in 0..3 {
+//! #     builder.add_page(300.0, 200.0, |_| {});
+//! # }
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::pagination::{Band, HeaderFooter, Paginated, Tokens};
+//! use tinker_pdf::typeset::TextStyle;
+//! use tinker_pdf::{Date, Document, WriteOptions};
+//!
+//! let today = Date { year: 2026, month: 3, day: 9, ..Date::default() };
+//! let mut texts = HeaderFooter::new(Tokens::new(today));
+//! texts.header = Band { right: "{date:D.M.YYYY}".to_owned(), ..Band::default() };
+//! texts.footer.center = "Page {page} of {pages}".to_owned();
+//! let mut editor = document.editor();
+//! let style = TextStyle::new(&font, 9.0);
+//! let put: Paginated = texts.add(&mut editor, &style)?;
+//! assert_eq!((put.pages.len(), put.without_room.len()), (3, 0));
+//! let said = texts.tokens.expand(&texts.footer.center, 2, 3, &[])?;
+//! assert_eq!(said.as_deref(), Some("Page 3 of 3"));
+//!
+//! // They are no part of what a page says, and nobody who reads its text has them in it.
+//! let paged = Document::open(editor.save(&WriteOptions::default()))?;
+//! assert_eq!(paged.page(2).ok_or("a page")?.text().plain_text(), "");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! They are found again in a file that has them, whoever opens it, changed and
+//! taken off:
+//!
+//! ```
+//! # let japanese = tinker_pdf::CharacterCollection {
+//! #     registry: "Adobe".to_owned(),
+//! #     ordering: "Japan1".to_owned(),
+//! #     supplement: Some(6),
+//! # };
+//! # let font = tinker_pdf::CjkFont::new("Ryumin-Light", &japanese)?;
+//! # let font = tinker_pdf::typeset::TextFont::cjk(font);
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # for _ in 0..3 {
+//! #     builder.add_page(300.0, 200.0, |_| {});
+//! # }
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::pagination::{HeaderFooter, RecordedHeaderFooter, Tokens};
+//! use tinker_pdf::typeset::TextStyle;
+//! use tinker_pdf::Date;
+//!
+//! let style = TextStyle::new(&font, 9.0);
+//! let mut texts = HeaderFooter::new(Tokens::new(Date::default()));
+//! texts.footer.left = "A draft".to_owned();
+//! let mut editor = document.editor();
+//! texts.add(&mut editor, &style)?;
+//!
+//! let mut found: Vec<RecordedHeaderFooter> = HeaderFooter::recorded(&editor);
+//! let one = found.remove(0);
+//! assert_eq!((one.settings.footer.left.as_str(), one.pages.len()), ("A draft", 3));
+//! texts.footer.left = "As decided".to_owned();
+//! one.replace(&mut editor, &texts, &style)?;
+//! let mut found = HeaderFooter::recorded(&editor);
+//! assert_eq!(found[0].settings.footer.left, "As decided");
+//! found.remove(0).remove(&mut editor);
+//! assert!(HeaderFooter::recorded(&editor).is_empty());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # What the tokens say
+//!
+//! The left pages of a chapter that begins on the third page of a document,
+//! numbered as the chapter is, in small Roman numerals:
+//!
+//! ```
+//! use tinker_pdf::pagination::{PageSet, Parity, Tokens};
+//! use tinker_pdf::Date;
+//!
+//! let mut tokens = Tokens::new(Date::default());
+//! tokens.pages = PageSet { first: 2, last: None, parity: Parity::Even };
+//! tokens.start = Some(1);
+//! assert_eq!(tokens.pages.of(8).collect::<Vec<u32>>(), [3, 5, 7]);
+//! assert!(!tokens.pages.contains(1));
+//! let said = |index: u32| tokens.expand("{page:i}", index, 8, &[]);
+//! assert_eq!((said(5)?.as_deref(), said(4)?), (Some("iv"), None));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A number that goes on from document to document, which a text asks for in
+//! vain where nobody has said what it is:
+//!
+//! ```
+//! # let japanese = tinker_pdf::CharacterCollection {
+//! #     registry: "Adobe".to_owned(),
+//! #     ordering: "Japan1".to_owned(),
+//! #     supplement: Some(6),
+//! # };
+//! # let font = tinker_pdf::CjkFont::new("Ryumin-Light", &japanese)?;
+//! # let font = tinker_pdf::typeset::TextFont::cjk(font);
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # for _ in 0..3 {
+//! #     builder.add_page(300.0, 200.0, |_| {});
+//! # }
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::pagination::{BatesCounter, HeaderFooter, PaginationError, Tokens};
+//! use tinker_pdf::pagination::{TokenError, TokenProblem};
+//! use tinker_pdf::typeset::TextStyle;
+//! use tinker_pdf::Date;
+//!
+//! let style = TextStyle::new(&font, 9.0);
+//! let mut texts = HeaderFooter::new(Tokens::new(Date::default()));
+//! texts.footer.right = "No. {bates}".to_owned();
+//! let refused = texts.add(&mut document.editor(), &style).err().ok_or("there is none")?;
+//! let PaginationError::Token { error, .. } = refused else { return Err(refused)? };
+//! assert_eq!(error, TokenError { at: 4, problem: TokenProblem::NoCounter });
+//!
+//! let prefix = "ACME".to_owned();
+//! let counter = BatesCounter { prefix, digits: 5, start: 12, ..BatesCounter::default() };
+//! // The last of the three pages has this one, and the next document goes on after it.
+//! assert_eq!(counter.text(counter.start + 2), "ACME00014");
+//! texts.tokens.bates = Some(counter);
+//! assert_eq!(texts.add(&mut document.editor(), &style)?.pages.len(), 3);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -87,24 +217,34 @@ pub struct Band {
 
 /// What stands at the top and at the foot of a document's pages.
 ///
-/// ```no_run
+/// ```
+/// # let japanese = tinker_pdf::CharacterCollection {
+/// #     registry: "Adobe".to_owned(),
+/// #     ordering: "Japan1".to_owned(),
+/// #     supplement: Some(6),
+/// # };
+/// # let font = tinker_pdf::CjkFont::new("Ryumin-Light", &japanese)?;
+/// # let font = tinker_pdf::typeset::TextFont::cjk(font);
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # for _ in 0..3 {
+/// #     builder.add_page(300.0, 200.0, |_| {});
+/// # }
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
 /// use tinker_pdf::pagination::{HeaderFooter, Tokens};
-/// use tinker_pdf::typeset::{TextFont, TextStyle};
+/// use tinker_pdf::typeset::TextStyle;
 /// use tinker_pdf::{Date, Document, WriteOptions};
-///
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let document = Document::open(std::fs::read("report.pdf")?)?;
-/// let mut editor = document.editor();
-/// let font = TextFont::new(std::fs::read("NotoSans-Regular.ttf")?)?;
 ///
 /// let today = Date { year: 2026, month: 3, day: 9, ..Date::default() };
 /// let mut texts = HeaderFooter::new(Tokens::new(today));
 /// texts.header.right = "{date:D.M.YYYY}".to_string();
 /// texts.footer.center = "Page {page} of {pages}".to_string();
+/// let mut editor = document.editor();
 /// texts.add(&mut editor, &TextStyle::new(&font, 9.0))?;
-/// std::fs::write("out.pdf", editor.save(&WriteOptions::default()))?;
-/// # Ok(())
-/// # }
+///
+/// // Whoever opens the file that is saved finds them in it as they were given.
+/// let numbered = Document::open(editor.save(&WriteOptions::default()))?;
+/// assert_eq!(HeaderFooter::recorded(&numbered.editor())[0].settings, texts);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeaderFooter {

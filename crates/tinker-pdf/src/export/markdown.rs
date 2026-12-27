@@ -44,13 +44,20 @@ impl Export {
     /// a mark and a parenthesis its inside. A character that would be read as Markdown has a
     /// backslash before it, so that what the document says is what is read.
     ///
-    /// ```no_run
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// use tinker_pdf::ExportOptions;
-    /// let doc = tinker_pdf::Document::open(std::fs::read("report.pdf")?)?;
-    /// std::fs::write("report.md", doc.export(&ExportOptions::default()).markdown())?;
-    /// # Ok(())
-    /// # }
+    /// ```
+    /// # let markup = r#"<!DOCTYPE html><html lang="en"><body><h1>Rates</h1>
+    /// # <p>Water is <b>31.20</b>, by <a href="https://a.example/">the board</a>.</p>
+    /// # <h2>Appeals</h2><ol><li>Write to the office.</li><li>Wait for an answer.</li></ol>
+    /// # <table><tr><th>Item</th><th>Rate</th></tr><tr><td>Water</td><td>31.20</td></tr></table>
+    /// # </body></html>"#;
+    /// # let document = tinker_pdf::Document::open(markup.as_bytes())?;
+    /// use tinker_pdf::export::ExportOptions;
+    ///
+    /// let markdown = document.export(&ExportOptions::default()).markdown();
+    /// assert!(
+    ///     markdown.contains("\n## Appeals\n\n1. Write to the office.\n2. Wait for an answer.\n")
+    /// );
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
     pub fn markdown(&self) -> String {

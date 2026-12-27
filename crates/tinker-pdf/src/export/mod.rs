@@ -19,6 +19,208 @@
 //!
 //! [`Export::markdown`] writes the blocks as CommonMark ([`markdown`]), and
 //! [`Export::chunks`] cuts them into pieces of a size, each written so ([`chunks`]).
+//!
+//! # A document, block by block
+//!
+//! ```
+//! # let markup = r#"<!DOCTYPE html><html lang="en"><body><h1>Rates</h1>
+//! # <p>Water is <b>31.20</b>, by <a href="https://a.example/">the board</a>.</p>
+//! # <h2>Appeals</h2><ol><li>Write to the office.</li><li>Wait for an answer.</li></ol>
+//! # <table><tr><th>Item</th><th>Rate</th></tr><tr><td>Water</td><td>31.20</td></tr></table>
+//! # </body></html>"#;
+//! # let document = tinker_pdf::Document::open(markup.as_bytes())?;
+//! use tinker_pdf::export::{Export, ExportBlock, ExportOptions, Inline};
+//!
+//! /// What a block says, without how.
+//! fn said(content: &[Inline]) -> String {
+//!     let part = |one: &Inline| match one {
+//!         Inline::Text(text) => text.clone(),
+//!         Inline::Emphasis { content, .. } | Inline::Link { content, .. } => said(content),
+//!         _ => String::new(),
+//!     };
+//!     content.iter().map(part).collect()
+//! }
+//!
+//! let export: Export = document.export(&ExportOptions::default());
+//! let headings = export.blocks.iter().filter_map(|block| match block {
+//!     ExportBlock::Heading { level, content, .. } => Some((*level, said(content))),
+//!     _ => None,
+//! });
+//! let headings: Vec<(u8, String)> = headings.collect();
+//! assert_eq!(headings, [(1, "Rates".to_owned()), (2, "Appeals".to_owned())]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! The addresses that its paragraphs lead to:
+//!
+//! ```
+//! # let markup = r#"<!DOCTYPE html><html lang="en"><body><h1>Rates</h1>
+//! # <p>Water is <b>31.20</b>, by <a href="https://a.example/">the board</a>.</p>
+//! # <h2>Appeals</h2><ol><li>Write to the office.</li><li>Wait for an answer.</li></ol>
+//! # <table><tr><th>Item</th><th>Rate</th></tr><tr><td>Water</td><td>31.20</td></tr></table>
+//! # </body></html>"#;
+//! # let document = tinker_pdf::Document::open(markup.as_bytes())?;
+//! use tinker_pdf::export::{ExportBlock, ExportOptions, Inline, LinkTarget};
+//!
+//! let export = document.export(&ExportOptions::default());
+//! let mut found = Vec::new();
+//! for block in &export.blocks {
+//!     let ExportBlock::Paragraph { content, .. } = block else { continue };
+//!     found.extend(content.iter().filter_map(|one| match one {
+//!         Inline::Link { target: LinkTarget::Uri(uri), .. } => Some(uri.as_str()),
+//!         _ => None,
+//!     }));
+//! }
+//! assert_eq!(found, ["https://a.example/"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! An item of a list is blocks again, and so is a cell of a table:
+//!
+//! ```
+//! # let markup = r#"<!DOCTYPE html><html lang="en"><body><h1>Rates</h1>
+//! # <p>Water is <b>31.20</b>, by <a href="https://a.example/">the board</a>.</p>
+//! # <h2>Appeals</h2><ol><li>Write to the office.</li><li>Wait for an answer.</li></ol>
+//! # <table><tr><th>Item</th><th>Rate</th></tr><tr><td>Water</td><td>31.20</td></tr></table>
+//! # </body></html>"#;
+//! # let document = tinker_pdf::Document::open(markup.as_bytes())?;
+//! use tinker_pdf::export::{ExportBlock, ExportCell, ExportItem, ExportOptions};
+//!
+//! let export = document.export(&ExportOptions::default());
+//! for block in &export.blocks {
+//!     match block {
+//!         ExportBlock::List { ordered, start, items, .. } => {
+//!             let is_full = |item: &ExportItem| !item.blocks.is_empty();
+//!             assert_eq!((*ordered, *start, items.len()), (true, 1, 2));
+//!             assert!(items.iter().all(is_full));
+//!         }
+//!         ExportBlock::Table { cells, rows, columns, .. } => {
+//!             let heads = cells.iter().filter(|cell: &&ExportCell| cell.header);
+//!             assert_eq!((*rows, *columns, heads.count()), (2, 2, 2));
+//!         }
+//!         _ => {}
+//!     }
+//! }
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! Where each block stands, and whether the document says that it is one or
+//! this engine took it to be:
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.tagged_with(&tinker_pdf::Tag::new(b"H1"), |page| {
+//! #         page.text(b"F1", 20.0, 20.0, 150.0, "Rates");
+//! #     });
+//! # });
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.text(b"F1", 12.0, 20.0, 170.0, "Water is 31.20 a year.");
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::export::{ExportBox, ExportOptions, ExportWarning, Provenance};
+//!
+//! // A document whose first page has tags, and whose second one somebody added without any.
+//! let export = document.export(&ExportOptions::default());
+//! let known = export.blocks.iter().filter_map(|block| block.provenance());
+//! let known: Vec<&Provenance> = known.collect();
+//! assert_eq!((known[0].inferred(), known[1].inferred()), (false, true));
+//! let boxes: Vec<ExportBox> = known[1].boxes();
+//! assert_eq!((boxes.len(), boxes[0].page), (1, 1));
+//! assert_eq!(export.warnings, [ExportWarning::Untagged { page: 1 }]);
+//! assert_eq!(export.warnings[0].page(), 1);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! Its pictures are named by where they are on their pages:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+//! # let picture = std::fs::read(path)?;
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # let file = tinker_pdf::PictureFile::read(&picture)?;
+//! # builder.add_image(b"Im", &file.picture(0)?.image());
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     let tag = tinker_pdf::Tag::new(b"Figure").alt("The seal of the board");
+//! #     page.tagged_with(&tag, |page| page.image(b"Im", 20.0, 20.0, 96.0, 64.0));
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::export::{ExportBlock, ExportImage, ExportOptions, ImagePlacement};
+//!
+//! let export = document.export(&ExportOptions::default());
+//! let images = export.blocks.iter().filter_map(|block| match block {
+//!     ExportBlock::Image { image, .. } => Some(image),
+//!     _ => None,
+//! });
+//! let images: Vec<&ExportImage> = images.collect();
+//! assert_eq!(images[0].alt.as_deref(), Some("The seal of the board"));
+//! let place: &ImagePlacement = &images[0].placements[0];
+//! let page = document.page(place.page).ok_or("a page")?;
+//! assert!(page.images().get(place.image).is_some());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! And its formulas are what they mean, and not how they look:
+//!
+//! ```
+//! # let markup = r#"<!DOCTYPE html><html lang="en"><body>
+//! # <p>Half of it is</p><math display="block"><mi>a</mi><mo>=</mo>
+//! # <mfrac><mn>1</mn><mn>2</mn></mfrac></math></body></html>"#;
+//! # let document = tinker_pdf::Document::open(markup.as_bytes())?;
+//! use tinker_pdf::export::{ExportBlock, ExportFormula, ExportOptions};
+//!
+//! let export = document.export(&ExportOptions::default());
+//! let formula = export.blocks.iter().find_map(|block| match block {
+//!     ExportBlock::Formula { formula, .. } => Some(formula.as_ref()),
+//!     _ => None,
+//! });
+//! let formula: &ExportFormula = formula.ok_or("a formula")?;
+//! assert_eq!((formula.page, formula.zone.display), (0, true));
+//! assert!(formula.zone.latex().ok_or("it is read")?.contains(r"a = \frac{1}{2}"));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # In one piece, or in many
+//!
+//! ```
+//! # let markup = r#"<!DOCTYPE html><html lang="en"><body><h1>Rates</h1>
+//! # <p>Water is <b>31.20</b>, by <a href="https://a.example/">the board</a>.</p>
+//! # <h2>Appeals</h2><ol><li>Write to the office.</li><li>Wait for an answer.</li></ol>
+//! # <table><tr><th>Item</th><th>Rate</th></tr><tr><td>Water</td><td>31.20</td></tr></table>
+//! # </body></html>"#;
+//! # let document = tinker_pdf::Document::open(markup.as_bytes())?;
+//! use tinker_pdf::export::ExportOptions;
+//!
+//! let markdown = document.export(&ExportOptions::default()).markdown();
+//! assert!(markdown.contains("# Rates\n"));
+//! assert!(markdown.contains("Water is **31.20**, by [the board](<https://a.example/>)."));
+//! assert!(markdown.contains("1. Write to the office.\n"));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! Pieces that are no longer than a caller has room for, each with the headings
+//! that it is under:
+//!
+//! ```
+//! # let markup = r#"<!DOCTYPE html><html lang="en"><body><h1>Rates</h1>
+//! # <p>Water is <b>31.20</b>, by <a href="https://a.example/">the board</a>.</p>
+//! # <h2>Appeals</h2><ol><li>Write to the office.</li><li>Wait for an answer.</li></ol>
+//! # <table><tr><th>Item</th><th>Rate</th></tr><tr><td>Water</td><td>31.20</td></tr></table>
+//! # </body></html>"#;
+//! # let document = tinker_pdf::Document::open(markup.as_bytes())?;
+//! use tinker_pdf::export::{Chunk, ChunkOptions, Chunks, ExportOptions, CHUNK_FORMAT_VERSION};
+//!
+//! let export = document.export(&ExportOptions::default());
+//! let pieces: Chunks = export.chunks(&ChunkOptions { budget: 60 });
+//! let last: &Chunk = pieces.chunks.last().ok_or("there is something in it")?;
+//! let above: Vec<&str> = last.headings.iter().map(|one| one.as_ref()).collect();
+//! assert_eq!(above, ["Rates", "Appeals"]);
+//! assert!(pieces.chunks.iter().all(|one| one.oversize || one.text.chars().count() <= 60));
+//! let version = format!("\"version\":{},", CHUNK_FORMAT_VERSION);
+//! assert!(pieces.to_json().contains(&version));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -441,17 +643,23 @@ impl Document {
     /// where a paragraph starts by how the document sets its others. Each block
     /// says that it was inferred.
     ///
-    /// ```no_run
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// ```
+    /// # let markup = r#"<!DOCTYPE html><html lang="en"><body><h1>Rates</h1>
+    /// # <p>Water is <b>31.20</b>, by <a href="https://a.example/">the board</a>.</p>
+    /// # <h2>Appeals</h2><ol><li>Write to the office.</li><li>Wait for an answer.</li></ol>
+    /// # <table><tr><th>Item</th><th>Rate</th></tr><tr><td>Water</td><td>31.20</td></tr></table>
+    /// # </body></html>"#;
+    /// # let document = tinker_pdf::Document::open(markup.as_bytes())?;
     /// use tinker_pdf::export::{ExportBlock, ExportOptions};
-    /// let doc = tinker_pdf::Document::open(std::fs::read("report.pdf")?)?;
-    /// for block in doc.export(&ExportOptions::default()).blocks {
-    ///     if let ExportBlock::Heading { level, content, .. } = block {
-    ///         println!("{level} {content:?}");
+    ///
+    /// let mut levels = Vec::new();
+    /// for block in document.export(&ExportOptions::default()).blocks {
+    ///     if let ExportBlock::Heading { level, .. } = block {
+    ///         levels.push(level);
     ///     }
     /// }
-    /// # Ok(())
-    /// # }
+    /// assert_eq!(levels, [1, 2]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
     pub fn export(&self, options: &ExportOptions) -> Export {

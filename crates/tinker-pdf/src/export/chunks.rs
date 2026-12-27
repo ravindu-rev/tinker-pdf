@@ -78,15 +78,21 @@ impl Export {
     /// on so too, unless where it goes takes that much to say: it is then round the first
     /// part of its text alone.
     ///
-    /// ```no_run
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// ```
+    /// # let markup = r#"<!DOCTYPE html><html lang="en"><body><h1>Rates</h1>
+    /// # <p>Water is <b>31.20</b>, by <a href="https://a.example/">the board</a>.</p>
+    /// # <h2>Appeals</h2><ol><li>Write to the office.</li><li>Wait for an answer.</li></ol>
+    /// # <table><tr><th>Item</th><th>Rate</th></tr><tr><td>Water</td><td>31.20</td></tr></table>
+    /// # </body></html>"#;
+    /// # let document = tinker_pdf::Document::open(markup.as_bytes())?;
     /// use tinker_pdf::export::{ChunkOptions, ExportOptions};
-    /// let doc = tinker_pdf::Document::open(std::fs::read("report.pdf")?)?;
-    /// let export = doc.export(&ExportOptions::default());
+    ///
+    /// let export = document.export(&ExportOptions::default());
     /// let chunks = export.chunks(&ChunkOptions { budget: 2_000 });
-    /// std::fs::write("report.json", chunks.to_json())?;
-    /// # Ok(())
-    /// # }
+    /// // All of a short document is in one for each of its headings, and none is cut.
+    /// assert_eq!(chunks.chunks.len(), 2);
+    /// assert!(chunks.to_json().contains("Wait for an answer."));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
     pub fn chunks(&self, options: &ChunkOptions) -> Chunks {
