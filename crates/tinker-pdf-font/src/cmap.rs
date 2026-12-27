@@ -833,6 +833,16 @@ impl CMap {
 ///
 /// Named rather than anonymous because a warning about a truncated section
 /// has to say *which* section stopped early to be worth anything (ruling 10).
+///
+/// ```
+/// use tinker_pdf_font::cmap::{parse_embedded, Section, Warning};
+///
+/// // A character map that ends in the middle of its one section.
+/// let parsed = parse_embedded(b"1 begincidrange <00> <FF> 0", &mut |_| None);
+/// let [Warning::SectionUnterminated(section)] = parsed.warnings[..] else { panic!("just one") };
+/// assert_eq!(section, Section::CidRange);
+/// assert_eq!(section.as_str(), "cidrange");
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Section {
     /// `begincodespacerange`.
@@ -878,6 +888,18 @@ impl Section {
 /// The object these are attributed to is the CMap stream, which the caller
 /// knows and this crate cannot (ruling 8) — so a caller re-exporting these as
 /// its own typed warnings supplies the address and these supply the reason.
+///
+/// ```
+/// use tinker_pdf_font::cmap::{parse_embedded, Section, Warning};
+///
+/// // A `ToUnicode` stream that has lost its end.
+/// let parsed = parse_embedded(b"2 beginbfchar <41> <0061> <42>", &mut |_| None);
+/// let warning: Warning = parsed.warnings[0];
+/// assert_eq!(warning, Warning::SectionUnterminated(Section::BfChar));
+/// assert_eq!(warning.as_str(), "cmap-section-unterminated");
+/// // What it says before that is kept.
+/// assert_eq!(parsed.cmap.to_unicode_string(0x41).as_deref(), Some("a"));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Warning {
     /// A `begin*` section ended at something that was not its `end*`

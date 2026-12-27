@@ -82,6 +82,18 @@ pub struct SvgDocument<'a> {
 ///
 /// Remedy: use another version of the font. The glyph is drawn by what else the
 /// font has for it, or not at all.
+/// ```
+/// # let numbers = [0u16, 0, 10, 0, 0, 1, 1, 1, 0, 14, 0, 100];
+/// # let table: Vec<u8> = numbers.iter().flat_map(|n| n.to_be_bytes()).collect();
+/// use tinker_pdf_font::{SvgRefusal, SvgTable};
+///
+/// // Glyph 1's document is a hundred bytes by its record, and the table ends before them.
+/// let svg = SvgTable::parse(&table).ok_or("it is a table")?;
+/// assert_eq!(svg.document(1), Err(SvgRefusal::Malformed));
+/// // Glyph 2 has no document, which is not refused.
+/// assert_eq!(svg.document(2), Ok(None));
+/// # Ok::<(), &str>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SvgRefusal {
     /// The record's offset or length is zero, which *SVG table formats*

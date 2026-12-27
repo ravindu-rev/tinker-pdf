@@ -30,6 +30,24 @@ fn be32(data: &[u8], at: usize) -> Option<u32> {
 /// Every option chooses among the strikes that hold the glyph — the *Strikes*
 /// section of the sbix chapter makes a bitmap binding wherever any strike has
 /// one — and strikes of one size are taken in table order, the first winning.
+///
+/// ```
+/// # let mut numbers = vec![1u16, 1, 0, 3, 0, 20, 0, 40, 0, 60];
+/// # for ppem in [20, 40, 64] {
+/// #     numbers.extend([ppem, 72, 0, 12, 0, 20, 0, 0, 0x706E, 0x6720]);
+/// # }
+/// # let table: Vec<u8> = numbers.iter().flat_map(|n| n.to_be_bytes()).collect();
+/// use tinker_pdf_font::{Sbix, StrikeChoice};
+///
+/// // A glyph that is held at 20, 40 and 64 pixels to an em.
+/// let sbix = Sbix::parse(&table, 1).ok_or("it is a table")?;
+/// let pixels = |choice| sbix.choose_strike(0, choice).map(|strike| sbix.strikes()[strike].ppem);
+/// assert_eq!(pixels(StrikeChoice::Largest), Some(64));
+/// assert_eq!(pixels(StrikeChoice::AtLeast(32)), Some(40));
+/// assert_eq!(pixels(StrikeChoice::Multiple(32)), Some(64));
+/// assert_eq!(pixels(StrikeChoice::Nearest(24)), Some(20));
+/// # Ok::<(), &str>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum StrikeChoice {
     /// The most pixels per em.
@@ -105,6 +123,18 @@ pub enum Graphic {
 ///
 /// Remedy: use another version of the font. The glyph is drawn by what else the
 /// font has for it, or not at all.
+/// ```
+/// # let numbers = [1u16, 1, 0, 1, 0, 12, 20, 72, 0, 16, 0, 16, 0, 26, 0, 0, 0x6D61, 0x736B, 0];
+/// # let table: Vec<u8> = numbers.iter().flat_map(|n| n.to_be_bytes()).collect();
+/// use tinker_pdf_font::{Sbix, SbixRefusal};
+///
+/// // One strike of two glyphs, the first with no bitmap and the second with a `mask`.
+/// let sbix = Sbix::parse(&table, 2).ok_or("it is a table")?;
+/// assert_eq!(sbix.glyph(0, 1), Err(SbixRefusal::GraphicType(*b"mask")));
+/// // To have none is not refused.
+/// assert_eq!(sbix.glyph(0, 0), Ok(None));
+/// # Ok::<(), &str>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SbixRefusal {
     /// A graphic type the chapter does not define: `mask` and `pdf `, which

@@ -177,6 +177,20 @@ pub struct CbdtComponent<'a> {
 ///
 /// Remedy: use another version of the font. The glyph is drawn by what else the
 /// font has for it, or not at all.
+/// ```
+/// # let two = |numbers: &[u16]| numbers.iter().flat_map(|n| n.to_be_bytes()).collect::<Vec<u8>>();
+/// # let head = [3, 0, 0, 1, 0, 56, 0, 20, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+/// # let strike = [1, 1, 0x6D6D, 0x2001, 1, 1, 0, 8, 3, 4, 0, 4, 0, 2];
+/// # let (cblc, cbdt) = (two(&[&head[..], &strike].concat()), two(&[3, 0, 0]));
+/// use tinker_pdf_font::{CbdtRefusal, ColourBitmaps};
+///
+/// // One strike, whose glyph 1 is in data format 4, which OpenType does not support.
+/// let bitmaps = ColourBitmaps::parse(&cblc, &cbdt).ok_or("they are both tables")?;
+/// assert_eq!(bitmaps.glyph(0, 1), Err(CbdtRefusal::DataFormat(4)));
+/// // A glyph that the strike has nothing for is not refused.
+/// assert_eq!(bitmaps.glyph(0, 2), Ok(None));
+/// # Ok::<(), &str>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CbdtRefusal {
     /// A glyph data format no chapter defines for a colour bitmap: 3 and 4,

@@ -51,6 +51,19 @@ pub struct Part<'a> {
 /// Why a program does not join a [`Union`].
 ///
 /// Remedy: none is needed: the font stays by itself, and the document is right.
+/// ```
+/// use std::collections::BTreeSet;
+/// use tinker_pdf_font::box_drawing::{face, Cell};
+/// use tinker_pdf_font::{Part, Union, UnionRefusal};
+///
+/// // Two faces whose lines are of two heights.
+/// let [high, low] = [800, 700].map(|ascent| face(Cell { width: 500, ascent, descent: 200 }));
+/// let glyphs = BTreeSet::from([1, 2]);
+/// let mut union = Union::of(Part { program: &high, glyphs: &glyphs, by_code: false })?;
+/// let refused = union.join(Part { program: &low, glyphs: &glyphs, by_code: false });
+/// assert_eq!(refused, Err(UnionRefusal::Unlike));
+/// # Ok::<(), UnionRefusal>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum UnionRefusal {

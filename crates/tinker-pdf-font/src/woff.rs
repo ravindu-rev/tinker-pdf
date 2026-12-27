@@ -100,6 +100,13 @@ pub fn packaging(bytes: &[u8]) -> Option<Packaging> {
 ///
 /// Remedy: get the font again from where it came, or use it as TrueType or
 /// OpenType.
+/// ```
+/// use tinker_pdf_font::{woff, WoffError};
+///
+/// // A TrueType face that is in no container, and a container that ends after its name.
+/// assert_eq!(woff::decode(b"\0\x01\0\0", 1 << 20), Err(WoffError::NotAWoff));
+/// assert_eq!(woff::decode(b"wOFF", 1 << 20), Err(WoffError::Truncated));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum WoffError {

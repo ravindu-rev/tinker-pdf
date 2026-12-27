@@ -68,6 +68,28 @@ pub struct Type1Cff {
 ///
 /// Remedy: none is needed: the document keeps the Type 1 program, which draws
 /// the same. To have it smaller, embed the font in another format.
+/// ```
+/// # use tinker_pdf_font::type1::{encrypt, CHARSTRING_KEY, EEXEC_KEY};
+/// # let program = |glyph: &[u8]| {
+/// #     let glyph = encrypt(glyph, CHARSTRING_KEY, &[0; 4]);
+/// #     let mut private = b"dup /Private 8 dict dup begin /lenIV 4 def /Subrs 0 array ND\n".to_vec();
+/// #     private.extend(b"2 index /CharStrings 1 dict dup begin\n");
+/// #     private.extend(format!("/A {} RD ", glyph.len()).as_bytes());
+/// #     private.extend(glyph);
+/// #     private.extend(b" ND\nend\nend\nmark currentfile closefile\n");
+/// #     let mut out = b"%!PS-AdobeFont-1.0: Paid\n/FontName /Paid def\n".to_vec();
+/// #     out.extend(b"/FontMatrix [0.001 0 0 0.001 0 0] readonly def\ncurrentfile eexec\n");
+/// #     out.extend(encrypt(&private, EEXEC_KEY, &[0x55; 4]));
+/// #     out
+/// # };
+/// use tinker_pdf_font::{type1_to_cff, Type1CffRefusal};
+///
+/// // `program` writes a Type 1 program of one glyph: `0 600 hsbw endchar`.
+/// assert!(type1_to_cff(&program(&[139, 248, 236, 13, 14])).is_ok());
+/// // `0 0 600 700 sbw endchar`: an advance down as well, for which a CFF has no place.
+/// let refused = type1_to_cff(&program(&[139, 139, 248, 236, 249, 80, 12, 7, 14])).err();
+/// assert_eq!(refused, Some(Type1CffRefusal::VerticalMetrics));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Type1CffRefusal {

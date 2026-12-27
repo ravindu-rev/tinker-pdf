@@ -71,6 +71,22 @@ impl PaletteType {
 
 /// Which palette a colour glyph is drawn in (`docs/design/colour-fonts.md`,
 /// *CPAL and the palette*).
+///
+/// ```
+/// # let head = [1u16, 1, 2, 2, 0, 28, 0, 1, 0, 36, 0, 0, 0, 0];
+/// # let colours_and_types = [0, 0xFF, 0xFFFF, 0xFFFF, 0, 1, 0, 2];
+/// # let table: Vec<u8> =
+/// #     head.iter().chain(&colours_and_types).flat_map(|n| n.to_be_bytes()).collect();
+/// use tinker_pdf_font::{Cpal, PaletteChoice};
+///
+/// // Two palettes of one colour: black, for a light background, and white, for a dark one.
+/// let cpal = Cpal::parse(&table).ok_or("it is a table")?;
+/// let dark = cpal.choose(PaletteChoice::DarkBackground);
+/// assert_eq!(cpal.colour(dark, 0).map(|white| white.red), Some(255));
+/// // There is no tenth palette, and the first stands for it.
+/// assert_eq!(cpal.choose(PaletteChoice::Index(9)), cpal.choose(PaletteChoice::Default));
+/// # Ok::<(), &str>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum PaletteChoice {
     /// Palette 0, the default palette.

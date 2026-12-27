@@ -951,6 +951,21 @@ pub struct Extended {
 }
 
 /// Why [`extend_subset`] did not extend a subset.
+///
+/// ```
+/// use std::collections::BTreeSet;
+/// use tinker_pdf_font::box_drawing::{face, Cell};
+/// use tinker_pdf_font::{extend_subset, subset, ExtendRefusal};
+///
+/// // Two faces, one wider than the other, and a subset of the narrow one.
+/// let [narrow, wide] = [500, 600].map(|width| face(Cell { width, ascent: 800, descent: 200 }));
+/// let cut = subset(&narrow, &BTreeSet::from([1, 2])).ok_or("it is cut")?;
+/// let more = BTreeSet::from([3]);
+/// assert!(extend_subset(&cut, &narrow, &more).is_ok());
+/// let refused = extend_subset(&cut, &wide, &more).err();
+/// assert_eq!(refused, Some(ExtendRefusal::NotTheSource));
+/// # Ok::<(), &str>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ExtendRefusal {

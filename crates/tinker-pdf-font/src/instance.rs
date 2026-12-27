@@ -123,6 +123,17 @@ const WIDTH_CLASSES: [i64; 9] = [100, 125, 150, 175, 200, 225, 250, 300, 400];
 /// instance asked for.
 ///
 /// Remedy: use another copy of the font, or a static one of the same family.
+/// ```
+/// use tinker_pdf_font::box_drawing::{face, Cell};
+/// use tinker_pdf_font::variation::{Instance, VariationError};
+/// use tinker_pdf_font::{instantiate, InstanceError};
+///
+/// // A face that does not vary has no instances by a name.
+/// let program = face(Cell { width: 500, ascent: 800, descent: 200 });
+/// let none = VariationError::NoSuchInstance { index: 0, count: 0 };
+/// assert_eq!(instantiate(&program, &Instance::Named(0)), Err(InstanceError::Variation(none)));
+/// assert_eq!(instantiate(b"no face", &Instance::default()), Err(InstanceError::NotAFont));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum InstanceError {

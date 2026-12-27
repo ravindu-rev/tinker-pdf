@@ -168,6 +168,15 @@ pub struct ColourLine {
 
 /// `PaintComposite`'s modes (*Format 32: PaintComposite*), each W3C
 /// Compositing and Blending Level 1's of the same name.
+///
+/// ```
+/// use tinker_pdf_font::colr::CompositeMode;
+///
+/// // The `compositeMode` of a `PaintComposite` is its place among them all.
+/// assert_eq!(CompositeMode::from_raw(3), Some(CompositeMode::SrcOver));
+/// assert_eq!(CompositeMode::ALL[23], CompositeMode::Multiply);
+/// assert_eq!(CompositeMode::from_raw(28), None);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CompositeMode {
     /// 0, `COMPOSITE_CLEAR`.
@@ -321,6 +330,21 @@ pub struct PaintId(pub u32);
 ///
 /// Remedy: use another version of the font. The glyph is drawn without the part
 /// of it that is refused.
+/// ```
+/// # let mut table = vec![0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34];
+/// # table.extend([0; 16]);
+/// # table.extend([0, 0, 0, 1, 0, 1, 0, 0, 0, 10, 10, 0, 0, 6, 0, 2, 99]);
+/// use tinker_pdf_font::colr::{Colr, ColrRefusal, ColrWarning, Paint};
+///
+/// // Glyph 1 is the outline of glyph 2, filled with a paint of format 99.
+/// let colr = Colr::parse(&table).ok_or("it is a table")?;
+/// let graph = colr.paint_graph(1).ok_or("it has a paint")?;
+/// let refused = ColrRefusal::UnknownFormat(99);
+/// assert_eq!(graph.warnings(), [ColrWarning::PaintRefused(refused)]);
+/// // The outline round it is read all the same.
+/// assert!(matches!(graph.paint(graph.root()), Some(Paint::Glyph { glyph: 2, .. })));
+/// # Ok::<(), &str>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ColrRefusal {
     /// The paint table at this offset in `COLR` was reached again on its own
@@ -774,6 +798,18 @@ impl ColrDeltas<'_> {
 ///
 /// Remedy: none is needed where the glyph looks as it should. Otherwise use
 /// another version of the font.
+/// ```
+/// # let numbers = [0u16, 2, 0, 14, 0, 26, 1, 5, 0, 1, 3, 0, 1, 2, 0];
+/// # let table: Vec<u8> = numbers.iter().flat_map(|n| n.to_be_bytes()).collect();
+/// use tinker_pdf_font::colr::{Colr, ColrWarning};
+///
+/// // A version 0 table with a record for glyph 5 and then one for glyph 3.
+/// let colr = Colr::parse(&table).ok_or("it is a table")?;
+/// assert_eq!(colr.warnings(), [ColrWarning::BaseGlyphsOutOfOrder]);
+/// // Both are found all the same.
+/// assert!(colr.has_layers(5) && colr.has_layers(3));
+/// # Ok::<(), &str>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ColrWarning {
     /// The `BaseGlyph` records are not in increasing glyph order, which

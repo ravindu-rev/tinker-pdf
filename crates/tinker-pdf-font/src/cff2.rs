@@ -80,6 +80,15 @@ const FONT_DICTS: u16 = 0x0C24;
 const FD_SELECT: u16 = 0x0C25;
 
 /// Which INDEX of a CFF2 table a refusal names.
+///
+/// ```
+/// use tinker_pdf_font::cff2::{Cff2, Cff2Error, Cff2Index};
+///
+/// // A Top DICT of `200 17`: the glyphs are at byte 200 of a table of 12.
+/// let table = [2, 0, 5, 0, 3, 247, 92, 17, 0, 0, 0, 0];
+/// let refused = Cff2::parse(&table).err();
+/// assert_eq!(refused, Some(Cff2Error::Index { which: Cff2Index::CharStrings }));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cff2Index {
     /// The CharStrings INDEX.
@@ -96,6 +105,16 @@ pub enum Cff2Index {
 ///
 /// Remedy: use another copy of the font, or another font: this one breaks a
 /// rule of its format.
+/// ```
+/// use tinker_pdf_font::cff2::{Cff2, Cff2Error};
+///
+/// // The head of a table of the version before.
+/// let refused = Cff2::parse(&[1, 0, 4, 1, 0]).err();
+/// assert_eq!(refused, Some(Cff2Error::Version { major: 1, minor: 0 }));
+/// // A Top DICT that says nothing, not even where the glyphs are.
+/// let refused = Cff2::parse(&[2, 0, 5, 0, 0, 0, 0, 0, 0]).err();
+/// assert_eq!(refused, Some(Cff2Error::NoCharStrings));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Cff2Error {
