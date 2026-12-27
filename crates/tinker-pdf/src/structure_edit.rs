@@ -16,6 +16,79 @@
 //! one. What was not right before may stay so: it is what an edit adds that is judged.
 //!
 //! Feature documentation: `docs/features/editing.md`, *A structure tree edited*.
+//!
+//! # A tree, put right
+//!
+//! A line that is a heading and was called a paragraph, and both under a
+//! section of their own:
+//!
+//! ```
+//! # use tinker_pdf::Tag;
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.tagged_with(&Tag::new(b"P"), |page| {
+//! #         page.text(b"F1", 12.0, 20.0, 170.0, "Rates")
+//! #     });
+//! #     page.tagged_with(&Tag::new(b"P"), |page| {
+//! #         page.text(b"F1", 12.0, 20.0, 140.0, "Water is 31.20.")
+//! #     });
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::structure_edit::{self, ElementPlace, ElementRole};
+//! use tinker_pdf::{Document, WriteOptions};
+//!
+//! let tree = document.structure().ok_or("it is tagged")?;
+//! let there: Vec<_> = tree.elements().iter().filter_map(|one| one.reference).collect();
+//! let [whole, title, paragraph] = there[..] else { return Err("it has three elements")? };
+//! let mut editor = document.editor();
+//! structure_edit::set_role(&mut editor, title, &ElementRole::new("H1"))?;
+//! let last = ElementPlace::last_in(Some(whole));
+//! let section = structure_edit::add(&mut editor, &last, &ElementRole::new("Sect"))?;
+//! for element in [title, paragraph] {
+//!     structure_edit::move_to(&mut editor, element, &ElementPlace::last_in(Some(section)))?;
+//! }
+//!
+//! let changed = Document::open(editor.save(&WriteOptions::default()))?;
+//! let tree = changed.structure().ok_or("it is tagged")?;
+//! let types: Vec<&str> = tree.elements().iter().map(|one| one.standard_type.as_str()).collect();
+//! assert_eq!(types, ["Document", "Sect", "H1", "P"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! An element is taken out, and what is in it takes its place or goes with it.
+//! What is seen on a page does not go so, for it would be in no element then:
+//!
+//! ```
+//! # use tinker_pdf::Tag;
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.tagged_with(&Tag::new(b"Sect"), |page| {
+//! #         page.tagged_with(&Tag::new(b"H1"), |page| {
+//! #             page.text(b"F1", 12.0, 20.0, 170.0, "Rates")
+//! #         });
+//! #         page.tagged_with(&Tag::new(b"P"), |page| {
+//! #             page.text(b"F1", 12.0, 20.0, 140.0, "Water")
+//! #         });
+//! #     });
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::structure_edit::{self, RemovedKids, StructureEditError};
+//!
+//! let tree = document.structure().ok_or("it is tagged")?;
+//! let of = |kind: &str| tree.elements().into_iter().find(|one| one.standard_type == kind);
+//! let section = of("Sect").and_then(|one| one.reference).ok_or("a section")?;
+//! let paragraph = of("P").and_then(|one| one.reference).ok_or("a paragraph")?;
+//! let mut editor = document.editor();
+//! structure_edit::remove(&mut editor, section, RemovedKids::Kept)?;
+//! let mut refused = |element, kids| structure_edit::remove(&mut editor, element, kids).err();
+//! let why = StructureEditError::HasContent(paragraph);
+//! assert_eq!(refused(paragraph, RemovedKids::Removed), Some(why));
+//! let why = StructureEditError::NotInTree(section);
+//! assert_eq!(refused(section, RemovedKids::Kept), Some(why));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;

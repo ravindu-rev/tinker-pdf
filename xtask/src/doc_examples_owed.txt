@@ -1,7 +1,6 @@
 # The modules that still owe an example of one of their public items, one a line, each
 # by its crate and its source file. `cargo xtask doc-examples MODULE` says what it owes.
 # A line goes with the last example its module owes, and none is added.
-tinker_pdf::accessible_html
 tinker_pdf::archival
 tinker_pdf::clean
 tinker_pdf::export
@@ -30,9 +29,6 @@ tinker_pdf::signature
 tinker_pdf::signature::clear
 tinker_pdf::signature::rights
 tinker_pdf::space_audit
-tinker_pdf::structure
-tinker_pdf::structure::repair
-tinker_pdf::structure_edit
 tinker_pdf::verdict
 tinker_pdf::write
 tinker_pdf::writers

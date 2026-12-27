@@ -77,6 +77,39 @@ img{max-width:100%;height:auto}\n";
 const POLICY: &str = "default-src 'none'; img-src data:; style-src 'unsafe-inline'";
 
 /// How [`Document::accessible_html`] writes a document.
+///
+/// A page for a site that has a style of its own and no use for where the pages
+/// began:
+///
+/// ```
+/// # use tinker_pdf::Tag;
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.tagged_with(&Tag::new(b"H1"), |page| {
+/// #         page.text(b"F1", 12.0, 20.0, 170.0, "Rates")
+/// #     });
+/// #     page.tagged_with(&Tag::new(b"P"), |page| {
+/// #         page.text(b"F1", 12.0, 20.0, 140.0, "Water is 31.20.")
+/// #     });
+/// #     page.tagged_with(&Tag::new(b"H2"), |page| {
+/// #         page.text(b"F1", 12.0, 20.0, 110.0, "Appeals")
+/// #     });
+/// #     page.tagged_with(&Tag::new(b"P"), |page| {
+/// #         page.text(b"F1", 12.0, 20.0, 80.0, "Write to the office.")
+/// #     });
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::AccessibleHtmlOptions;
+///
+/// let mut options = AccessibleHtmlOptions::default();
+/// options.styles = false;
+/// options.page_marks = false;
+/// let html = document.accessible_html(&options)?;
+/// assert!(!html.markup.contains("doc-pagebreak"));
+/// assert!(html.markup.contains("<h1>Rates</h1>"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct AccessibleHtmlOptions {
@@ -109,6 +142,34 @@ impl Default for AccessibleHtmlOptions {
 const DPI: f64 = 150.0;
 
 /// A tagged document as HTML ([`Document::accessible_html`]).
+///
+/// ```
+/// # use tinker_pdf::Tag;
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.tagged_with(&Tag::new(b"H1"), |page| {
+/// #         page.text(b"F1", 12.0, 20.0, 170.0, "Rates")
+/// #     });
+/// #     page.tagged_with(&Tag::new(b"P"), |page| {
+/// #         page.text(b"F1", 12.0, 20.0, 140.0, "Water is 31.20.")
+/// #     });
+/// #     page.tagged_with(&Tag::new(b"H2"), |page| {
+/// #         page.text(b"F1", 12.0, 20.0, 110.0, "Appeals")
+/// #     });
+/// #     page.tagged_with(&Tag::new(b"P"), |page| {
+/// #         page.text(b"F1", 12.0, 20.0, 80.0, "Write to the office.")
+/// #     });
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{AccessibleHtml, AccessibleHtmlOptions};
+///
+/// let html: AccessibleHtml = document.accessible_html(&AccessibleHtmlOptions::default())?;
+/// assert!(html.markup.starts_with("<!DOCTYPE html>"));
+/// // It has all that the document has.
+/// assert!(html.warnings.is_empty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct AccessibleHtml {
@@ -119,6 +180,31 @@ pub struct AccessibleHtml {
 }
 
 /// What an [`AccessibleHtml`] is without, or was read with a repair (ruling 10).
+///
+/// A picture that nothing is said of, for whoever is to say it:
+///
+/// ```
+/// # use tinker_pdf::Tag;
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.tagged_with(&Tag::new(b"H1").id(b"rates"), |page| {
+/// #         page.text(b"F1", 12.0, 20.0, 170.0, "Rates");
+/// #     });
+/// #     page.tagged_with(&Tag::new(b"Figure").alt("The seal of the board"), |page| {
+/// #         page.fill_rect(20.0, 60.0, 80.0, 80.0, 0.6);
+/// #     });
+/// #     page.tagged_with(&Tag::new(b"Figure"), |page| {
+/// #         page.fill_rect(120.0, 60.0, 80.0, 80.0, 0.6)
+/// #     });
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{AccessibleHtmlOptions, AccessibleHtmlWarning};
+///
+/// let html = document.accessible_html(&AccessibleHtmlOptions::default())?;
+/// assert_eq!(html.warnings, [AccessibleHtmlWarning::Undescribed { page: 0 }]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[non_exhaustive]
 pub enum AccessibleHtmlWarning {
@@ -231,6 +317,22 @@ pub enum AccessibleHtmlWarning {
 }
 
 /// Why a document has no HTML of its own ([`Document::accessible_html`]).
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 170.0, "Rates");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{AccessibleHtmlError, AccessibleHtmlOptions};
+///
+/// let refused = document.accessible_html(&AccessibleHtmlOptions::default()).err();
+/// assert_eq!(refused, Some(AccessibleHtmlError::NotTagged));
+/// // What it says can be had as it is drawn.
+/// assert_eq!(document.page(0).ok_or("a page")?.text().plain_text(), "Rates\n");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum AccessibleHtmlError {
@@ -272,6 +374,34 @@ impl std::error::Error for AccessibleHtmlError {}
 ///
 /// The comic and the fixed document have no structure tree. The cap is 370 pages that are
 /// photographs and 986 that are white, at the default resolution.
+///
+/// It is what the options have, unless a caller has less room:
+///
+/// ```
+/// # use tinker_pdf::Tag;
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.tagged_with(&Tag::new(b"H1").id(b"rates"), |page| {
+/// #         page.text(b"F1", 12.0, 20.0, 170.0, "Rates");
+/// #     });
+/// #     page.tagged_with(&Tag::new(b"Figure").alt("The seal of the board"), |page| {
+/// #         page.fill_rect(20.0, 60.0, 80.0, 80.0, 0.6);
+/// #     });
+/// #     page.tagged_with(&Tag::new(b"Figure"), |page| {
+/// #         page.fill_rect(120.0, 60.0, 80.0, 80.0, 0.6)
+/// #     });
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{AccessibleHtmlOptions, AccessibleHtmlWarning, MAX_ACCESSIBLE_PICTURE_BYTES};
+///
+/// let mut options = AccessibleHtmlOptions::default();
+/// assert_eq!(options.max_picture_bytes, MAX_ACCESSIBLE_PICTURE_BYTES);
+/// options.max_picture_bytes = MAX_ACCESSIBLE_PICTURE_BYTES >> 24;
+/// let html = document.accessible_html(&options)?;
+/// assert!(html.warnings.contains(&AccessibleHtmlWarning::PicturesLeftOut { count: 2 }));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_ACCESSIBLE_PICTURE_BYTES: usize = 512 << 20;
 
 impl Document {
@@ -285,15 +415,32 @@ impl Document {
     /// relative one and to a page of the document. Nothing in the document is fetched
     /// or run by a reader of it.
     ///
-    /// ```no_run
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// use tinker_pdf::{AccessibleHtmlOptions, Document};
+    /// ```
+    /// # use tinker_pdf::Tag;
+    /// # let mut builder = tinker_pdf::DocumentBuilder::new();
+    /// # builder.add_base_font(b"F1", b"Helvetica");
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.tagged_with(&Tag::new(b"H1"), |page| {
+    /// #         page.text(b"F1", 12.0, 20.0, 170.0, "Rates")
+    /// #     });
+    /// #     page.tagged_with(&Tag::new(b"P"), |page| {
+    /// #         page.text(b"F1", 12.0, 20.0, 140.0, "Water is 31.20.")
+    /// #     });
+    /// #     page.tagged_with(&Tag::new(b"H2"), |page| {
+    /// #         page.text(b"F1", 12.0, 20.0, 110.0, "Appeals")
+    /// #     });
+    /// #     page.tagged_with(&Tag::new(b"P"), |page| {
+    /// #         page.text(b"F1", 12.0, 20.0, 80.0, "Write to the office.")
+    /// #     });
+    /// # });
+    /// # let document = tinker_pdf::Document::open(builder.finish())?;
+    /// use tinker_pdf::AccessibleHtmlOptions;
     ///
-    /// let document = Document::open(std::fs::read("tagged.pdf")?)?;
     /// let html = document.accessible_html(&AccessibleHtmlOptions::default())?;
-    /// std::fs::write("tagged.html", html.markup)?;
-    /// # Ok(())
-    /// # }
+    /// let at = |part: &str| html.markup.find(part);
+    /// assert!(at("<h1>Rates</h1>") < at("<h2>Appeals</h2>"));
+    /// assert!(at("<h2>Appeals</h2>") < at("<p>Write to the office.</p>"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// # Errors

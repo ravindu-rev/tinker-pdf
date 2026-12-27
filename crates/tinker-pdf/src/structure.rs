@@ -24,6 +24,217 @@
 //! document (ruling 2).
 //!
 //! Feature documentation: `docs/features/content-and-text.md`.
+//!
+//! # A tagged document, read
+//!
+//! What it says are its headings, each with its page's text:
+//!
+//! ```
+//! # use tinker_pdf::Tag;
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.tagged_with(&Tag::new(b"H1"), |page| {
+//! #         page.text(b"F1", 12.0, 20.0, 170.0, "Rates")
+//! #     });
+//! #     page.tagged_with(&Tag::new(b"P"), |page| {
+//! #         page.text(b"F1", 12.0, 20.0, 140.0, "Water is 31.20.")
+//! #     });
+//! #     page.tagged_with(&Tag::new(b"H2"), |page| {
+//! #         page.text(b"F1", 12.0, 20.0, 110.0, "Appeals")
+//! #     });
+//! #     page.tagged_with(&Tag::new(b"P"), |page| {
+//! #         page.text(b"F1", 12.0, 20.0, 80.0, "Write to the office.")
+//! #     });
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::structure::{StructureTree, StructuredNode, StructuredText};
+//!
+//! let tree: StructureTree = document.structure().ok_or("it is tagged")?;
+//! let page = document.page(0).ok_or("a page")?.text();
+//! let read: StructuredText = tree.text_for_page(0, &page);
+//! let is_heading = |node: &&StructuredNode| node.standard_type.starts_with('H');
+//! let headings = read.nodes.iter().filter(is_heading);
+//! let headings: Vec<String> =
+//!     headings.map(|node| format!("{} {}", node.standard_type, node.text)).collect();
+//! assert_eq!(headings, ["H1 Rates", "H2 Appeals"]);
+//! // Nothing on the page is outside the tree.
+//! assert_eq!((read.orphans, read.unmarked), (0, 0));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What is to be mended before a reader can speak of its pictures:
+//!
+//! ```
+//! # use tinker_pdf::Tag;
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.tagged_with(&Tag::new(b"H1").id(b"rates"), |page| {
+//! #         page.text(b"F1", 12.0, 20.0, 170.0, "Rates");
+//! #     });
+//! #     page.tagged_with(&Tag::new(b"Figure").alt("The seal of the board"), |page| {
+//! #         page.fill_rect(20.0, 60.0, 80.0, 80.0, 0.6);
+//! #     });
+//! #     page.tagged_with(&Tag::new(b"Figure"), |page| {
+//! #         page.fill_rect(120.0, 60.0, 80.0, 80.0, 0.6)
+//! #     });
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::structure::StructElement;
+//!
+//! let tree = document.structure().ok_or("it is tagged")?;
+//! let is_undescribed = |one: &&&StructElement| one.standard_type == "Figure" && one.alt.is_none();
+//! let elements = tree.elements();
+//! // The document itself, a heading and two pictures.
+//! assert_eq!((elements.len(), tree.element_count()), (4, 4));
+//! assert_eq!(elements.iter().filter(is_undescribed).count(), 1);
+//! // One that a link leads to has a name of its own.
+//! let title = tree.element_by_id(b"rates").ok_or("it is there")?;
+//! assert_eq!(title.standard_type, "H1");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! An element holds other elements, places in what a page draws, and objects
+//! such as links:
+//!
+//! ```
+//! # use tinker_pdf::Tag;
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.tagged_with(&Tag::new(b"Table"), |page| {
+//! #         page.tagged_with(&Tag::new(b"TR"), |page| {
+//! #             for (x, words) in [(20.0, "Item"), (120.0, "Rate")] {
+//! #                 page.tagged_with(&Tag::new(b"TH"), |page| {
+//! #                     page.text(b"F1", 12.0, x, 170.0, words)
+//! #                 });
+//! #             }
+//! #         });
+//! #         page.tagged_with(&Tag::new(b"TR"), |page| {
+//! #             page.tagged_with(&Tag::new(b"TD"), |page| {
+//! #                 page.text(b"F1", 12.0, 20.0, 150.0, "Water")
+//! #             });
+//! #         });
+//! #     });
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::structure::{StructElement, StructKid};
+//!
+//! /// How many cells there are in an element, and in those in it.
+//! fn cells(element: &StructElement) -> usize {
+//!     let inside = element.kids.iter().map(|kid| match kid {
+//!         StructKid::Element(one) => cells(one),
+//!         StructKid::Content { .. } | StructKid::Object(_) => 0,
+//!     });
+//!     usize::from(matches!(element.standard_type.as_str(), "TH" | "TD")) + inside.sum::<usize>()
+//! }
+//!
+//! let tree = document.structure().ok_or("it is tagged")?;
+//! let elements = tree.elements();
+//! let table = elements.iter().find(|one| one.standard_type == "Table").ok_or("a table")?;
+//! assert_eq!(cells(table), 3);
+//! // Each of them has one place on the page, and none has an object.
+//! assert_eq!((tree.content_count(), tree.object_count()), (3, 0));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # What stands for what is drawn
+//!
+//! A word may be drawn in one way and meant in another. The text is what is
+//! meant, and says that it is so, unless a caller wants what is drawn:
+//!
+//! ```
+//! # use tinker_pdf::Tag;
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.tagged_with(&Tag::new(b"P"), |page| {
+//! #         page.text(b"F1", 12.0, 20.0, 170.0, "Paid on the")
+//! #     });
+//! #     page.tagged_with(&Tag::new(b"Span").actual_text("ninth"), |page| {
+//! #         page.text(b"F1", 12.0, 20.0, 150.0, "9th")
+//! #     });
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::structure::TextSource;
+//! use tinker_pdf::{PlainTextOptions, TextOptions};
+//!
+//! let tree = document.structure().ok_or("it is tagged")?;
+//! let page = document.page(0).ok_or("a page")?;
+//! let meant = tree.text_for_page(0, &page.text());
+//! assert_eq!(meant.plain_text(), "Paid on the\nninth\n");
+//! assert_eq!(meant.nodes[1].source, TextSource::ActualText);
+//!
+//! let options = TextOptions { ignore_actual_text: true, ..TextOptions::default() };
+//! let drawn = tree.text_for_page_with(0, &page.text_with(&options), &options);
+//! assert_eq!(drawn.plain_text_with(&PlainTextOptions::default()).text, "Paid on the\n9th\n");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What a program says of its elements besides, in names of its own:
+//!
+//! ```
+//! # use tinker_pdf::Tag;
+//! # let mut builder = tinker_pdf::DocumentBuilder::with_version(2, 0);
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # let own = builder.add_namespace("https://a.example/rates").ok_or("a namespace")?;
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     let tag = Tag::new(b"P").namespace(own).namespace_attribute("Year", "2026");
+//! #     page.tagged_with(&tag, |page| page.text(b"F1", 12.0, 20.0, 170.0, "Water is 31.20."));
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::structure::NamespaceAttributes;
+//!
+//! let tree = document.structure().ok_or("it is tagged")?;
+//! let said = tree.elements().into_iter().flat_map(|one| &one.namespace_attributes);
+//! let own = "https://a.example/rates";
+//! let is_own = |one: &&NamespaceAttributes| one.namespace.as_deref() == Some(own);
+//! let years: Vec<&str> = said.filter(is_own).filter_map(|one| one.get("Year")).collect();
+//! assert_eq!(years, ["2026"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # A tree that is not as it should be
+//!
+//! It is read as far as it can be, and says what was wrong with it. A copy of
+//! the document may have it mended:
+//!
+//! ```
+//! # use tinker_pdf::Tag;
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.tagged_with(&Tag::new(b"Table"), |page| {
+//! #         page.tagged_with(&Tag::new(b"TR"), |page| {
+//! #             for (x, words) in [(20.0, "Item"), (120.0, "Rate")] {
+//! #                 page.tagged_with(&Tag::new(b"TH"), |page| {
+//! #                     page.text(b"F1", 12.0, x, 170.0, words)
+//! #                 });
+//! #             }
+//! #         });
+//! #         page.tagged_with(&Tag::new(b"TR"), |page| {
+//! #             page.tagged_with(&Tag::new(b"TD"), |page| {
+//! #                 page.text(b"F1", 12.0, 20.0, 150.0, "Water")
+//! #             });
+//! #         });
+//! #     });
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::structure::{self, StructureCheck, StructureFault, StructureFaultKind};
+//!
+//! // The second row of its table has a cell fewer than the first.
+//! let found: StructureCheck = structure::check(&document);
+//! let fault: &StructureFault = &found.faults[0];
+//! assert_eq!(fault.kind, StructureFaultKind::ShortRow { filled: 1, columns: 2 });
+//!
+//! let mut editor = document.editor();
+//! assert_eq!(structure::repair(&mut editor), found);
+//! let mended = editor.save(&tinker_pdf::WriteOptions::default());
+//! let mended = tinker_pdf::Document::open(mended)?;
+//! assert!(structure::check(&mended).faults.is_empty());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 pub(crate) mod repair;
 pub use repair::{check, repair, StructureCheck, StructureFault, StructureFaultKind};
@@ -95,6 +306,28 @@ pub(crate) const MAX_STRUCTURE_ELEMENTS: usize = 1 << 18;
 /// three headers. A real table's cell names a handful of header cells and a
 /// real element a handful of files, so a million across a tree is far past
 /// any honest one.
+///
+/// ```
+/// # let tree = |elements: usize| {
+/// #     let mut file =
+/// #         "%PDF-1.7\n1 0 obj <</Type/Catalog/Pages 2 0 R/StructTreeRoot 4 0 R>> endobj\n\
+/// #     2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>> endobj\n\
+/// #     3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>> endobj\n"
+/// #             .to_owned();
+/// #     let kids = "<</S/P/A 5 0 R>>".repeat(elements);
+/// #     file += &format!("4 0 obj <</Type/StructTreeRoot/K[{kids}]>> endobj\n");
+/// #     file += &format!("5 0 obj [{}] endobj\n", "null ".repeat(4_096));
+/// #     file += "trailer <</Root 1 0 R>>";
+/// #     let document = tinker_pdf::Document::open(file.into_bytes()).expect("it opens");
+/// #     document.structure().expect("it is tagged")
+/// # };
+/// use tinker_pdf::structure::{StructureWarning, MAX_STRUCTURE_VALUES};
+///
+/// // `tree` is of so many elements, all of which have one list of 4,096 entries for their own.
+/// let most = MAX_STRUCTURE_VALUES / 4_096;
+/// assert!(tree(most).warnings.is_empty());
+/// assert_eq!(tree(most + 1).warnings, [StructureWarning::ValuesCapped]);
+/// ```
 pub const MAX_STRUCTURE_VALUES: usize = 1 << 20;
 
 /// How many bytes the whole walk copies out of the document: every string
@@ -128,6 +361,29 @@ pub const MAX_STRUCTURE_VALUES: usize = 1 << 20;
 /// two pictures with a 200-byte `/Alt`, a forty-cell table whose cells carry
 /// a 30-byte `/ID` and three 30-byte `/Headers`, and fifty elements stating a
 /// language — about 5 500 bytes a page, 1.6 MB a book.
+///
+/// ```
+/// # let tree = |elements: usize| {
+/// #     let mut file =
+/// #         "%PDF-1.7\n1 0 obj <</Type/Catalog/Pages 2 0 R/StructTreeRoot 4 0 R>> endobj\n\
+/// #     2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>> endobj\n\
+/// #     3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>> endobj\n"
+/// #             .to_owned();
+/// #     let kids = "<</S/P/ID 5 0 R>>".repeat(elements);
+/// #     file += &format!("4 0 obj <</Type/StructTreeRoot/K[{kids}]>> endobj\n");
+/// #     file += &format!("5 0 obj ({}) endobj\n", "x".repeat(1 << 20));
+/// #     file += "trailer <</Root 1 0 R>>";
+/// #     let document = tinker_pdf::Document::open(file.into_bytes()).expect("it opens");
+/// #     document.structure().expect("it is tagged")
+/// # };
+/// use tinker_pdf::structure::{StructureWarning, MAX_STRUCTURE_BYTES};
+///
+/// // `tree` is of so many elements, all of which have one identifier of a megabyte.
+/// let most = MAX_STRUCTURE_BYTES >> 20;
+/// assert!(tree(most).warnings.is_empty());
+/// let warnings = tree(most + 1).warnings;
+/// assert!(matches!(warnings[..], [StructureWarning::BytesCapped { .. }]));
+/// ```
 pub const MAX_STRUCTURE_BYTES: usize = 64 << 20;
 
 /// How many entries of one element's `/K` array are examined.
@@ -174,6 +430,29 @@ const MAX_STRUCTURE_WARNINGS: usize = 1024;
 /// truncated structure tree is exactly the leniency that is invisible from
 /// outside, since what it costs is content quietly ceasing to be reachable in
 /// reading order.
+///
+/// Whether a program that gave its elements no types is to be asked for the
+/// document again:
+///
+/// ```
+/// # let file = br#"%PDF-1.7
+/// # 1 0 obj <</Type/Catalog/Pages 2 0 R/StructTreeRoot 4 0 R>> endobj
+/// # 2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>> endobj
+/// # 3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>> endobj
+/// # 4 0 obj <</Type/StructTreeRoot/K[5 0 R 6 0 R]>> endobj
+/// # 5 0 obj <</S/P/P 4 0 R>> endobj
+/// # 6 0 obj <</P 4 0 R>> endobj
+/// # trailer <</Root 1 0 R>>"#;
+/// # let document = tinker_pdf::Document::open(&file[..])?;
+/// use tinker_pdf::structure::StructureWarning;
+///
+/// let tree = document.structure().ok_or("it is tagged")?;
+/// let is_untyped =
+///     |one: &&StructureWarning| matches!(one, StructureWarning::UntypedElement { .. });
+/// assert_eq!(tree.warnings.iter().filter(is_untyped).count(), 1);
+/// assert_eq!(tree.element_count(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StructureWarning {
     /// 14.7.2: an element's `/K` reached an element already on the path from
