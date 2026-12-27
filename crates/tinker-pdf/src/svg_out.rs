@@ -297,8 +297,8 @@ pub enum SvgWarning {
     /// A soft mask (11.6.5) written as one picture of its values at
     /// [`SvgOptions::raster_scale`] rather than as vectors: one whose `/TR` is
     /// no straight line, whose group has a blend mode or a knockout that its
-    /// values depend on, or whose content is more than a reader of the file
-    /// would expand for everything it masks.
+    /// values depend on, or whose content is more than is kept of a page or than a
+    /// reader of the file would expand for everything it masks.
     SoftMaskRasterised {
         /// The mask's transparency group, the `/SMask` dictionary's `/G`, by
         /// reference; `None` for one reached without one. The group rather
