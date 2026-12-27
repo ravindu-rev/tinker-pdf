@@ -4364,7 +4364,8 @@ fn first_id(trailer: &Dict) -> Option<&[u8]> {
 /// The object numbers an open touches — whose cross-reference row it reads,
 /// whose header it probes, whose body it parses — counted for the reopen's
 /// guard, and the objects parsed out of the bytes, counted for the budget's
-/// (`store.rs`): compiled only under `cfg(test)` and kept per thread.
+/// (`store.rs`), and the bytes that windows put together for the looks'
+/// (`ends.rs`): compiled only under `cfg(test)` and kept per thread.
 #[cfg(test)]
 pub(crate) mod count {
     use std::cell::RefCell;
@@ -4373,6 +4374,7 @@ pub(crate) mod count {
     std::thread_local! {
         static TOUCHED: RefCell<BTreeSet<u32>> = const { RefCell::new(BTreeSet::new()) };
         static PARSES: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
+        static COPIED: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
     }
 
     /// Object `num` touched.
@@ -4399,6 +4401,17 @@ pub(crate) mod count {
     pub(crate) fn parses() -> u64 {
         PARSES.with(|parses| parses.replace(0))
     }
+
+    /// So many bytes put together for a window.
+    pub(crate) fn copied(bytes: u64) {
+        COPIED.with(|copied| copied.set(copied.get().saturating_add(bytes)));
+    }
+
+    /// The bytes put together on this thread since the last call, which
+    /// starts the count again from nothing.
+    pub(crate) fn copies() -> u64 {
+        COPIED.with(|copied| copied.replace(0))
+    }
 }
 
 /// The counter outside tests: nothing.
@@ -4406,6 +4419,7 @@ pub(crate) mod count {
 pub(crate) mod count {
     pub(crate) fn touched(_num: u32) {}
     pub(crate) fn parsed() {}
+    pub(crate) fn copied(_bytes: u64) {}
 }
 
 fn root_locatable(table: &XrefTable, trailer: &Dict) -> bool {

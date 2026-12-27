@@ -25,6 +25,12 @@ use crate::repair::{find_from, header_before_obj};
 use crate::source::{Bytes, Window};
 use crate::store::MutexExt;
 
+/// How many bytes a look has put together for it at first, where they are not in
+/// one piece. It has twice as many as long as it finds nothing in them, so that
+/// what is put together is no more than a few times what it goes through, however
+/// near the next word is and however many of the bytes are at hand.
+const FIRST: u64 = 64;
+
 /// What a look is for: a word that something begins or ends at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Word {
@@ -408,6 +414,10 @@ impl<'v> Within<'v> {
     /// there is one before `until`: where the word stands, and what stands there.
     fn next(&mut self, word: Word, from: u64, until: u64) -> Result<Option<(u64, What)>, Further> {
         let mut at = from;
+        let mut step = match self.view {
+            Bytes::Whole(_) => u64::MAX,
+            Bytes::Streamed(..) | Bytes::Segmented(_) => FIRST,
+        };
         loop {
             let (known, next) = {
                 let mut ends = self.ends.lock_safe();
@@ -425,7 +435,8 @@ impl<'v> Within<'v> {
                 None if at.saturating_add(word.length()) > self.len() => return Ok(None),
                 None => {
                     let until = next.unwrap_or(u64::MAX).min(until);
-                    self.look(word, at, until)?;
+                    self.look(word, at, until.min(at.saturating_add(step)))?;
+                    step = step.saturating_mul(2);
                 }
             }
         }
@@ -505,6 +516,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
+    use crate::doc::count;
     use crate::source::{Backing, Missed, SliceSource};
     use crate::streams::{extent_in, resolve_extent, Extent};
     use crate::warn::{WarningKind, WarningSink};
@@ -844,6 +856,47 @@ mod tests {
         );
         out.extend_from_slice(end.as_bytes());
         out
+    }
+
+    /// **A look has no more put together than it goes through**, a few times: from a source and
+    /// across the end of a segment, in a file that a stream holds with hundreds of streams of its
+    /// own, for each of which it goes no further than the next word.
+    #[test]
+    fn a_look_puts_together_what_it_goes_through() {
+        let copied = |count: usize, how: &str| {
+            let own = "1 0 obj << /Length 2 >> stream\nab\nendstream endobj\n".repeat(count);
+            let stream = format!("<< /Length 3 >> stream\n%PDF-1.7\n{own}\nendstream endobj\n");
+            let bytes = document(1, " ", &stream, "");
+            let doc = match how {
+                "a source" => CosDocument::open_source(Arc::new(SliceSource::new(bytes.clone()))),
+                _ => {
+                    let (first, second) = bytes.split_at(bytes.len() - 400);
+                    CosDocument::open_appended(first, second)
+                }
+            };
+            let doc = doc.expect("it opens");
+            let r = ObjRef::new(3, 0);
+            let object = doc.get(r).expect("it reads");
+            let stream = object.as_stream().expect("a stream");
+            let _ = count::copies();
+            let range = doc.stream_range(r, stream, &Missed::new(), &mut WarningSink::new());
+            let range = range.expect("here");
+            let copied = count::copies();
+            assert_eq!(range.end - range.start, 9 + own.len() as u64, "{how}");
+            assert!(
+                copied < 12 * bytes.len() as u64,
+                "{how}: {copied} of {}",
+                bytes.len()
+            );
+            copied
+        };
+        for how in ["a source", "segments"] {
+            let (small, large) = (copied(300, how), copied(1_200, how));
+            assert!(
+                small > 0 && 10 * large <= 44 * small,
+                "{how}: {large} against {small}"
+            );
+        }
     }
 
     /// **Every stream ends where the rule has it, and the file is looked through once for all of

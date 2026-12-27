@@ -41,6 +41,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
+use crate::doc::count;
 use crate::headers::{ByteAt, Further};
 use crate::store::{LockExt, MutexExt};
 
@@ -1264,10 +1265,13 @@ impl Bytes<'_> {
             Bytes::Streamed(backing, missed) => {
                 let end = at.saturating_add(want).min(backing.len());
                 match backing.window(at..end) {
-                    Ok(bytes) => Some(Window {
-                        base: at,
-                        held: Held::Owned(bytes),
-                    }),
+                    Ok(bytes) => {
+                        count::copied(bytes.len() as u64);
+                        Some(Window {
+                            base: at,
+                            held: Held::Owned(bytes),
+                        })
+                    }
                     Err(miss) => {
                         // The first one stays: it is what the read waits for.
                         let _ = missed.set(miss);
@@ -1289,6 +1293,7 @@ impl Bytes<'_> {
                         held: Held::Borrowed(part),
                     });
                 }
+                count::copied(end.saturating_sub(at));
                 Some(Window {
                     base: at,
                     held: Held::Owned(Arc::from(segments.copy(at, end))),
