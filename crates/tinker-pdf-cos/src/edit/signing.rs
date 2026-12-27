@@ -33,7 +33,8 @@ impl DocumentEditor {
     /// a placeholder.
     ///
     /// # Errors
-    /// [`SignError`], including the host's own refusal carried verbatim. A CMS
+    /// [`SignError`], including the host's own refusal carried verbatim, and
+    /// then nothing is changed: the same can be asked for again. A CMS
     /// blob larger than [`SigningRequest::reserve`] is refused rather than
     /// truncated: the reservation cannot grow once the cross-reference table
     /// has recorded every offset around it, and a truncated signature is a
@@ -44,6 +45,15 @@ impl DocumentEditor {
         request: &SigningRequest<'_>,
     ) -> Result<Vec<u8>, SignError> {
         let _entry = self.enter("save_signed");
+        // The field is written before the host is asked, and goes again where it says no.
+        self.transaction(|editor| editor.sign(options, request))
+    }
+
+    fn sign(
+        &mut self,
+        options: &WriteOptions,
+        request: &SigningRequest<'_>,
+    ) -> Result<Vec<u8>, SignError> {
         if options.mode != WriteMode::Incremental {
             return Err(SignError::NotIncremental);
         }
@@ -109,6 +119,14 @@ impl DocumentEditor {
         request: &TimestampRequest<'_>,
     ) -> Result<Vec<u8>, SignError> {
         let _entry = self.enter("save_timestamped");
+        self.transaction(|editor| editor.timestamp(options, request))
+    }
+
+    fn timestamp(
+        &mut self,
+        options: &WriteOptions,
+        request: &TimestampRequest<'_>,
+    ) -> Result<Vec<u8>, SignError> {
         if options.mode != WriteMode::Incremental {
             return Err(SignError::NotIncremental);
         }
@@ -667,4 +685,113 @@ fn seal_lines(request: &SigningRequest<'_>, look: &SignatureAppearance) -> Vec<S
 fn one_line(text: &str) -> String {
     let shown = |c: char| if c.is_control() { ' ' } else { c };
     text.chars().map(shown).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::sign::{DigestAlgorithm, SignRefused, Timestamper};
+    use crate::written_support::authored;
+    use crate::{DocumentBuilder, NewField, NewFieldKind};
+
+    /// A host that says no the first time it is asked.
+    struct Locked(Cell<bool>);
+
+    impl Signer for Locked {
+        fn digest_algorithm(&self) -> DigestAlgorithm {
+            DigestAlgorithm::Sha256
+        }
+
+        fn sign(&self, _: &[u8]) -> Result<Vec<u8>, SignRefused> {
+            if self.0.replace(false) {
+                return Err(SignRefused::new("locked"));
+            }
+            Ok(vec![0x30, 0x03, 0x02, 0x01, 0x01])
+        }
+    }
+
+    impl Timestamper for Locked {
+        fn digest_algorithm(&self) -> DigestAlgorithm {
+            Signer::digest_algorithm(self)
+        }
+
+        fn timestamp(&self, digest: &[u8]) -> Result<Vec<u8>, SignRefused> {
+            self.sign(digest)
+        }
+    }
+
+    /// The field is written before the host is asked. Where it says no, or its answer has no
+    /// room, the editor is as it was, so that the next that is asked for is the one that would
+    /// have been: no field is signed already that nothing signed, and none is there twice.
+    #[test]
+    fn a_signature_that_was_refused_can_be_asked_for_again() {
+        let rect = Rect {
+            x0: 20.0,
+            y0: 20.0,
+            x1: 120.0,
+            y1: 60.0,
+        };
+        let form = || {
+            let mut builder = DocumentBuilder::with_version(2, 0);
+            builder.add_page(200.0, 100.0, |_| {});
+            let doc = authored("a page", builder.finish());
+            let mut editor = DocumentEditor::new(Arc::new(doc));
+            let field = NewFieldKind::Signature { page: 0, rect };
+            editor
+                .add_field(&NewField::new("Tenant", field))
+                .expect("a field");
+            editor
+        };
+        let options = WriteOptions {
+            mode: WriteMode::Incremental,
+            ..WriteOptions::default()
+        };
+        let name = || "Witness".to_owned();
+        let targets = [
+            SigningTarget::Field("Tenant".to_owned()),
+            SigningTarget::NewInvisibleField { name: name() },
+            SigningTarget::NewVisibleField {
+                name: name(),
+                page: 0,
+                rect,
+                appearance: SignatureAppearance::new(),
+            },
+        ];
+        let label = "a page that is signed";
+        for target in targets {
+            let open = Locked(Cell::new(false));
+            let request = SigningRequest::new(target.clone(), &open);
+            let at_once = form().save_signed(&options, &request).expect("it signs");
+            authored(label, at_once.clone());
+
+            let mut editor = form();
+            let untouched = editor.save(&options);
+            let locked = Locked(Cell::new(true));
+            let mut request = SigningRequest::new(target, &locked);
+            let refused = editor.save_signed(&options, &request);
+            let says = SignRefused::new("locked");
+            assert_eq!(refused, Err(SignError::SignerRefused(says)));
+            assert!(editor.save(&options) == untouched);
+
+            let reserve = std::mem::replace(&mut request.reserve, 4);
+            let refused = editor.save_signed(&options, &request);
+            let short = SignError::ReserveTooSmall {
+                needed: 5,
+                reserved: 4,
+            };
+            assert_eq!(refused, Err(short));
+            request.reserve = reserve;
+            assert!(editor.save_signed(&options, &request) == Ok(at_once));
+        }
+
+        let locked = Locked(Cell::new(true));
+        let request = TimestampRequest::new(SigningTarget::Field("Tenant".to_owned()), &locked);
+        let mut editor = form();
+        assert!(editor.save_timestamped(&options, &request).is_err());
+        let stamped = editor.save_timestamped(&options, &request);
+        authored(label, stamped.expect("it is stamped"));
+    }
 }

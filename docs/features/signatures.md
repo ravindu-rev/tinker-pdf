@@ -241,7 +241,10 @@ the covered spans and hands the digest to a `Signer` that returns finished CMS
 bytes. It can certify the document at any of 12.8.2.2's three levels and lock
 fields per 12.8.2.4; a certifying save writes the catalog's `/Perms /DocMDP`
 (12.8.4). The writer and the reader share one `digest_spans`, so what is
-signed and what is checked cannot drift. What the request says in words — its
+signed and what is checked cannot drift. A save that is refused, because the
+signer declines or its answer has no room in the reservation among the rest, leaves
+the editor as it was, so the same signature can be asked for again
+(`a_signature_that_was_refused_can_be_asked_for_again`). What the request says in words — its
 reason, place, name and contact, the date, and the names of the fields it locks
 — is written as text strings (7.9.2.2), and in an encrypted document sealed as
 every other string there is: 7.6.2 leaves a signature's `/Contents` in the
