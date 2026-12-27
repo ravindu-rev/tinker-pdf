@@ -98,7 +98,9 @@ use core::ops::Range;
 use tinker_pdf_cos::build::{DocumentBuilder, Glyph, PlacedGlyph, StatedGlyphs};
 use tinker_pdf_font::variation::DesignSpace;
 use tinker_pdf_font::Sfnt;
-use tinker_pdf_shape::bidi::{reorder, BaseDirection, Paragraph};
+#[doc(hidden)]
+pub use tinker_pdf_shape::bidi::BaseDirection;
+use tinker_pdf_shape::bidi::{reorder, Paragraph};
 use tinker_pdf_shape::shape::itemize;
 use tinker_pdf_shape::unicode::{bidi_class, default_ignorable, BidiClass};
 use tinker_pdf_shape::{ShapedGlyph, ShapedRun, Shaper};

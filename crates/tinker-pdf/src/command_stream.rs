@@ -55,8 +55,8 @@ use crate::{draw_sheet, Bitmap, RenderOptions, Sheet, Usage};
 
 pub use tinker_pdf_content::commands::{
     Budgets as CommandBudgets, CommandError as CommandStreamError, CommandKind,
-    Field as CommandField, Record as CommandRecord, MAJOR as COMMAND_STREAM_MAJOR,
-    MINOR as COMMAND_STREAM_MINOR,
+    Field as CommandField, Fields as CommandFields, Record as CommandRecord,
+    MAJOR as COMMAND_STREAM_MAJOR, MINOR as COMMAND_STREAM_MINOR,
 };
 
 /// A page's drawing read from its command stream
@@ -174,6 +174,32 @@ impl CommandStream {
 
     /// Every record of the stream before its end, in order, a kind this build
     /// does not know kept by its number.
+    ///
+    /// What a page says and how large, out of its runs of glyphs:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::{CommandFields, CommandKind, CommandStream, CommandStreamError};
+    ///
+    /// /// The text of a run and its size, the eighth and the fourth of its fields.
+    /// fn read_run(run: CommandFields<'_>) -> Result<(String, f64), CommandStreamError> {
+    ///     Ok((run.text(7)?, run.real(3)?))
+    /// }
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// # builder.add_page(200.0, 100.0, |page| {
+    /// #     page.text(b"F", 24.0, 20.0, 60.0, "Rivers");
+    /// #     page.text(b"F", 10.0, 20.0, 30.0, "and lakes");
+    /// # });
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let stream = CommandStream::parse(&page.command_stream())?;
+    /// let records = stream.records().iter();
+    /// let runs = records.filter(|record| record.command_kind() == Some(CommandKind::GlyphRun));
+    /// let told: Result<Vec<_>, _> = runs.map(|run| read_run(run.read())).collect();
+    /// assert_eq!(told?, [("Rivers".to_string(), 24.0), ("and lakes".to_string(), 10.0)]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn records(&self) -> &[CommandRecord] {
         &self.stream.parsed.records

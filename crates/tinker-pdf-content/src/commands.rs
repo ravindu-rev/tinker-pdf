@@ -931,6 +931,28 @@ pub fn unknown_kind(kind: u32, minor: u16) -> Result<(), CommandError> {
 
 /// A record's fields, read as its kind's: each accessor names the field it
 /// could not read.
+///
+/// What a run of glyphs says to a program that draws none of them:
+///
+/// ```
+/// use tinker_pdf_content::commands::{CommandError, CommandKind, Field, Fields, Record};
+///
+/// /// The text of a run, the name of its font, its size, and how many glyphs draw it.
+/// fn told(run: Fields<'_>) -> Result<(String, Option<String>, f64, usize), CommandError> {
+///     Ok((run.text(7)?, run.optional_text(2)?, run.real(3)?, run.naturals(5)?.len()))
+/// }
+///
+/// # let codes = Field::Naturals(vec![72, 105]);
+/// # let fields = vec![
+/// #     Field::Unsigned(0), Field::Unsigned(3), Field::bytes(b"F1"), Field::Real(12.0),
+/// #     Field::Unsigned(0), codes.clone(), codes, Field::bytes(b"Hi"),
+/// # ];
+/// # let run = Record { kind: CommandKind::GlyphRun.number(), fields };
+/// assert_eq!(CommandKind::GlyphRun.fields()[7], "text");
+/// let (text, font, size, glyphs) = told(run.read())?;
+/// assert_eq!((text.as_str(), font.as_deref(), size, glyphs), ("Hi", Some("F1"), 12.0, 2));
+/// # Ok::<(), CommandError>(())
+/// ```
 #[derive(Clone, Copy)]
 pub struct Fields<'a> {
     kind: u32,
@@ -939,12 +961,53 @@ pub struct Fields<'a> {
 
 impl<'a> Fields<'a> {
     /// A malformed error for this record.
+    ///
+    /// What a reader finds wrong that is no matter of what a field is made of:
+    ///
+    /// ```
+    /// use tinker_pdf_content::commands::{CommandError, CommandKind, Field, Fields, Record};
+    ///
+    /// /// How far a page is turned, which is a quarter or several, short of a whole turn.
+    /// fn turned(page: Fields<'_>) -> Result<u64, CommandError> {
+    ///     match page.bounded(1, 359)? {
+    ///         turn if turn % 90 == 0 => Ok(turn),
+    ///         turn => Err(page.wrong(format!("a page turned by {turn}"))),
+    ///     }
+    /// }
+    ///
+    /// let page = |turn| Record::new(CommandKind::Page).with(Field::Nothing).with(Field::Unsigned(turn));
+    /// assert_eq!(turned(page(270).read())?, 270);
+    /// for turn in [45, 360] {
+    ///     let refused = turned(page(turn).read());
+    ///     assert!(matches!(refused, Err(CommandError::Malformed { kind: 64, .. })));
+    /// }
+    /// # Ok::<(), CommandError>(())
+    /// ```
     pub fn wrong(&self, what: impl Into<String>) -> CommandError {
         malformed(self.kind, what)
     }
 
     /// The field at `at`; a record with fewer fields than its kind holds is
     /// malformed.
+    ///
+    /// A record as a listing has it, whatever its fields are:
+    ///
+    /// ```
+    /// use tinker_pdf_content::commands::{CommandKind, Field, Record};
+    ///
+    /// let image = Record::new(CommandKind::DrawImage)
+    ///     .with(Field::Unsigned(4))
+    ///     .with(Field::bytes(b"Photo"))
+    ///     .with(Field::Nothing);
+    /// let listed = |at: usize| match image.read().field(at) {
+    ///     Ok(Field::Nothing) => "-".to_string(),
+    ///     Ok(Field::Bytes(bytes)) => String::from_utf8_lossy(bytes).into_owned(),
+    ///     Ok(other) => format!("{other:?}"),
+    ///     Err(refused) => refused.to_string(),
+    /// };
+    /// assert_eq!([listed(0), listed(1), listed(2)], ["Unsigned(4)", "Photo", "-"]);
+    /// assert!(listed(3).contains("no field 3"), "it ends before its fourth");
+    /// ```
     pub fn field(&self, at: usize) -> Result<&'a Field, CommandError> {
         self.fields
             .get(at)
@@ -956,6 +1019,33 @@ impl<'a> Fields<'a> {
     }
 
     /// An unsigned field.
+    ///
+    /// The pictures that a stream carries: which of its images each is of, how large it is, and its two
+    /// colours where it has no more.
+    ///
+    /// ```
+    /// use tinker_pdf_content::commands::{CommandError, CommandKind, Field, Fields, Record};
+    ///
+    /// type Picture = (u64, [u32; 2], Option<Vec<u8>>);
+    /// fn picture(decoded: Fields<'_>) -> Result<Picture, CommandError> {
+    ///     // The samples of a picture of two colours, a byte for each, are a field of their own.
+    ///     let colours = match decoded.optional_bytes(8)? {
+    ///         Some(_) => Some(decoded.exact_bytes(9, 8)?.to_vec()),
+    ///         None => None,
+    ///     };
+    ///     let size = [decoded.unsigned32(4)?, decoded.unsigned32(5)?];
+    ///     Ok((decoded.unsigned(0)?, size, colours))
+    /// }
+    ///
+    /// # let mut fields = vec![Field::Nothing; 10];
+    /// # (fields[0], fields[4], fields[5]) = (Field::Unsigned(2), Field::Unsigned(2), Field::Unsigned(1));
+    /// # fields[8] = Field::bytes(&[0, 1]);
+    /// # fields[9] = Field::bytes(&[0, 0, 0, 255, 255, 255, 255, 255]);
+    /// # let stamp = Record { kind: CommandKind::ImageDecode.number(), fields };
+    /// let black_and_white = vec![0, 0, 0, 255, 255, 255, 255, 255];
+    /// assert_eq!(picture(stamp.read())?, (2, [2, 1], Some(black_and_white)));
+    /// # Ok::<(), CommandError>(())
+    /// ```
     pub fn unsigned(&self, at: usize) -> Result<u64, CommandError> {
         match self.field(at)? {
             Field::Unsigned(value) => Ok(*value),
@@ -988,6 +1078,28 @@ impl<'a> Fields<'a> {
     }
 
     /// A signed field.
+    ///
+    /// How many thresholds a halftone of type 16 has, which has a second rectangle of them where it says
+    /// one:
+    ///
+    /// ```
+    /// use tinker_pdf_content::commands::{CommandError, CommandKind, Field, Fields, Record};
+    ///
+    /// fn thresholds(halftone: Fields<'_>) -> Result<i64, CommandError> {
+    ///     let first = halftone.signed(1)? * halftone.signed(2)?;
+    ///     let second = halftone.optional_signed(3)?.zip(halftone.optional_signed(4)?);
+    ///     Ok(first + second.map_or(0, |(width, height)| width * height))
+    /// }
+    ///
+    /// let sides = |sides: &[i64]| {
+    ///     let record = Record::new(CommandKind::Halftone).with(Field::Unsigned(16));
+    ///     sides.iter().fold(record, |record, side| record.with(Field::Signed(*side)))
+    /// };
+    /// assert_eq!(thresholds(sides(&[8, 4, 2, 6]).read())?, 44);
+    /// let one = sides(&[8, 4]).with(Field::Nothing).with(Field::Nothing);
+    /// assert_eq!(thresholds(one.read())?, 32);
+    /// # Ok::<(), CommandError>(())
+    /// ```
     pub fn signed(&self, at: usize) -> Result<i64, CommandError> {
         match self.field(at)? {
             Field::Signed(value) => Ok(*value),
@@ -1013,6 +1125,37 @@ impl<'a> Fields<'a> {
     }
 
     /// A real field, or nothing.
+    ///
+    /// What a state says of how it is painted, each where it says so at all:
+    ///
+    /// ```
+    /// use tinker_pdf_content::commands::{CommandError, CommandKind, Field, Fields, Record};
+    ///
+    /// fn painted(stored: Fields<'_>) -> Result<Vec<String>, CommandError> {
+    ///     let mut told = Vec::new();
+    ///     if let Some(flatness) = stored.optional_real(7)? {
+    ///         told.push(format!("curves within {flatness} of a pixel"));
+    ///     }
+    ///     if stored.optional_flag(9)? == Some(true) {
+    ///         told.push("strokes on the grid".to_string());
+    ///     }
+    ///     if let Some(functions) = stored.optional_naturals(12)? {
+    ///         told.push(format!("through {} transfer functions", functions.len()));
+    ///     }
+    ///     if let Some([x, y]) = stored.optional_reals(14, 2)? {
+    ///         told.push(format!("a halftone from {x}, {y}"));
+    ///     }
+    ///     Ok(told)
+    /// }
+    ///
+    /// # let mut fields = vec![Field::Nothing; 15];
+    /// # (fields[7], fields[9]) = (Field::Real(0.5), Field::Unsigned(1));
+    /// # fields[14] = Field::Reals(vec![3.0, 4.0]);
+    /// # let stored = Record { kind: CommandKind::Stored.number(), fields };
+    /// let told = painted(stored.read())?;
+    /// assert_eq!(told, ["curves within 0.5 of a pixel", "strokes on the grid", "a halftone from 3, 4"]);
+    /// # Ok::<(), CommandError>(())
+    /// ```
     pub fn optional_real(&self, at: usize) -> Result<Option<f64>, CommandError> {
         match self.field(at)? {
             Field::Nothing => Ok(None),
@@ -1048,6 +1191,15 @@ impl<'a> Fields<'a> {
     }
 
     /// A bytes field of UTF-8.
+    ///
+    /// ```
+    /// use tinker_pdf_content::commands::{CommandKind, Field, Record};
+    ///
+    /// // The name of a font that the page's stream has no outlines of, and one that is no name.
+    /// let missing = |name: &[u8]| Record::new(CommandKind::MissingFont).with(Field::bytes(name));
+    /// assert_eq!(missing("Años".as_bytes()).read().text(0).as_deref(), Ok("Años"));
+    /// assert!(missing(&[0xFF]).read().text(0).is_err());
+    /// ```
     pub fn text(&self, at: usize) -> Result<String, CommandError> {
         String::from_utf8(self.bytes(at)?.to_vec())
             .map_err(|_| self.wrong(format!("field {at} is not UTF-8")))
@@ -1064,6 +1216,26 @@ impl<'a> Fields<'a> {
     }
 
     /// A reals field.
+    ///
+    /// How far a path reaches that is filled, in how many segments, and in which of the states:
+    ///
+    /// ```
+    /// use tinker_pdf_content::commands::{CommandError, CommandKind, Field, Fields, Record};
+    ///
+    /// fn filled(path: Fields<'_>) -> Result<(Option<u64>, usize, f64), CommandError> {
+    ///     let across = path.reals(3)?.iter().step_by(2).copied();
+    ///     Ok((path.reference(0)?, path.bytes(2)?.len(), across.fold(f64::MIN, f64::max)))
+    /// }
+    ///
+    /// # let record = Record::new(CommandKind::FillPath)
+    /// #     .with(Field::Unsigned(1))
+    /// #     .with(Field::Unsigned(0))
+    /// #     .with(Field::bytes(&[0, 1, 1]))
+    /// #     .with(Field::Reals(vec![0.0, 0.0, 40.0, 0.0, 20.0, 30.0]));
+    /// assert!(!record.read().flag(1)?, "by the nonzero rule, not even-odd");
+    /// assert_eq!(filled(record.read())?, (Some(1), 3, 40.0));
+    /// # Ok::<(), CommandError>(())
+    /// ```
     pub fn reals(&self, at: usize) -> Result<&'a [f64], CommandError> {
         match self.field(at)? {
             Field::Reals(reals) => Ok(reals),
@@ -1100,6 +1272,31 @@ impl<'a> Fields<'a> {
     /// A naturals field a later minor appended to its kind: the field where
     /// the record carries it, and none where the record, written by an
     /// earlier minor, ends before it.
+    ///
+    /// Which inks are in a colour. One of so little that its byte is 0 is in it all the same, as the
+    /// list says that minor 1 appended:
+    ///
+    /// ```
+    /// use tinker_pdf_content::commands::{CommandError, CommandKind, Field, Fields, Record};
+    ///
+    /// fn inks(colour: Fields<'_>) -> Result<Vec<(String, bool)>, CommandError> {
+    ///     let traces = colour.appended_naturals(7)?;
+    ///     let is_there = |(at, tint): (usize, &u8)| *tint > 0 || traces.contains(&(at as u64));
+    ///     let tints = colour.bytes(2)?.iter().enumerate().map(is_there);
+    ///     let names = colour.strings(1)?.iter();
+    ///     Ok(names.map(|name| String::from_utf8_lossy(name).into_owned()).zip(tints).collect())
+    /// }
+    ///
+    /// # let mut fields = vec![Field::Nothing; 7];
+    /// # fields[1] = Field::Strings(vec![b"Orange".to_vec(), b"Black".to_vec()]);
+    /// # fields[2] = Field::bytes(&[0, 0]);
+    /// # let older = Record { kind: CommandKind::Colorants.number(), fields };
+    /// let none = [("Orange".to_string(), false), ("Black".to_string(), false)];
+    /// assert_eq!(inks(older.read())?, none);
+    /// let newer = older.with(Field::Naturals(vec![0]));
+    /// assert_eq!(inks(newer.read())?, [("Orange".to_string(), true), ("Black".to_string(), false)]);
+    /// # Ok::<(), CommandError>(())
+    /// ```
     pub fn appended_naturals(&self, at: usize) -> Result<&'a [u64], CommandError> {
         if at >= self.fields.len() {
             return Ok(&[]);
@@ -1111,6 +1308,24 @@ impl<'a> Fields<'a> {
     /// carries it, and false where the record ends before it — written by an
     /// earlier minor, or by a writer that writes the flag only where it is
     /// set.
+    ///
+    /// ```
+    /// use tinker_pdf_content::commands::{flag, reals, CommandError, CommandKind, Field, Fields, Record};
+    ///
+    /// /// Whether a state's fill and stroke are one object, and how far from the page's own space its
+    /// /// patterns begin, which are the last two that later versions of the format added.
+    /// fn added(state: Fields<'_>) -> Result<(bool, [f64; 2]), CommandError> {
+    ///     let space = state.appended_reals(30, 6)?;
+    ///     Ok((state.appended_flag(29)?, space.map_or([0.0; 2], |space| [space[4], space[5]])))
+    /// }
+    ///
+    /// let kind = CommandKind::State.number();
+    /// let first = Record { kind, fields: vec![Field::Nothing; 29] };
+    /// assert_eq!(added(first.read())?, (false, [0.0, 0.0]));
+    /// let newer = first.with(flag(true)).with(reals(&[1.0, 0.0, 0.0, 1.0, 36.0, 72.0]));
+    /// assert_eq!(added(newer.read())?, (true, [36.0, 72.0]));
+    /// # Ok::<(), CommandError>(())
+    /// ```
     pub fn appended_flag(&self, at: usize) -> Result<bool, CommandError> {
         if at >= self.fields.len() {
             return Ok(false);
@@ -1122,6 +1337,19 @@ impl<'a> Fields<'a> {
     /// the record carries it, and `None` where the record ends before it —
     /// written by an earlier minor, or by a writer that writes the field only
     /// where it is set.
+    ///
+    /// ```
+    /// use tinker_pdf_content::commands::{CommandKind, Field, Record};
+    ///
+    /// // Whose resources a scope is: a form's by its name, or those of an object, which minor 5 added.
+    /// let form = Record::new(CommandKind::Scope)
+    ///     .with(Field::Unsigned(1))
+    ///     .with(Field::Unsigned(0))
+    ///     .with(Field::bytes(b"Fm0"));
+    /// assert_eq!(form.read().appended_unsigned(3), Ok(None));
+    /// let object = form.with(Field::Unsigned(12 << 16));
+    /// assert_eq!(object.read().appended_unsigned(3), Ok(Some(12 << 16)));
+    /// ```
     pub fn appended_unsigned(&self, at: usize) -> Result<Option<u64>, CommandError> {
         if at >= self.fields.len() {
             return Ok(None);
@@ -1133,6 +1361,26 @@ impl<'a> Fields<'a> {
     /// record carries it, and `None` where the record ends before it —
     /// written by an earlier minor, or by a writer that writes the field only
     /// where it is not its default.
+    ///
+    /// How wide a page is on paper, in points, and whether it was written for a printer:
+    ///
+    /// ```
+    /// use tinker_pdf_content::commands::{CommandError, CommandKind, Field, Fields, Record};
+    ///
+    /// fn on_paper(page: Fields<'_>) -> Result<(f64, bool), CommandError> {
+    ///     let crop = page.exact_reals(0, 4)?;
+    ///     let unit = page.appended_real(5)?.unwrap_or(1.0);
+    ///     Ok(((crop[2] - crop[0]) * unit, page.optional_unsigned(3)? == Some(1)))
+    /// }
+    ///
+    /// # let mut fields = vec![Field::Nothing; 5];
+    /// # fields[0] = Field::Reals(vec![0.0, 0.0, 200.0, 100.0]);
+    /// # let record = Record { kind: CommandKind::Page.number(), fields };
+    /// assert_eq!(on_paper(record.read())?, (200.0, false));
+    /// // Of a page whose unit is two points and a half, which minor 7 writes.
+    /// assert_eq!(on_paper(record.with(Field::Real(2.5)).read())?, (500.0, false));
+    /// # Ok::<(), CommandError>(())
+    /// ```
     pub fn appended_real(&self, at: usize) -> Result<Option<f64>, CommandError> {
         if at >= self.fields.len() {
             return Ok(None);

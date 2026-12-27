@@ -592,8 +592,8 @@ pub use annotations::{
 /// its pixels are decided.
 pub use bilevel::{Bilevel, Screening};
 pub use command_stream::{
-    CommandBudgets, CommandField, CommandKind, CommandRecord, CommandStream, CommandStreamError,
-    COMMAND_STREAM_MAJOR, COMMAND_STREAM_MINOR,
+    CommandBudgets, CommandField, CommandFields, CommandKind, CommandRecord, CommandStream,
+    CommandStreamError, COMMAND_STREAM_MAJOR, COMMAND_STREAM_MINOR,
 };
 /// What two documents differ in, [`Document::compare_text`]; that written out
 /// ([`Comparison::serialize`]), and marked on the pages of one of them

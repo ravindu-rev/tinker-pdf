@@ -76,7 +76,6 @@ use tinker_pdf_font::{
     glyf, CbdtImage, Cff, Cff2, ColourBitmaps, ColourIndex, Colr, Cpal, Graphic, Layer,
     LayerColour, Outline, Sbix, Segment, Sfnt, SvgTable,
 };
-use tinker_pdf_shape::bidi::BaseDirection;
 use tinker_pdf_shape::Shaper;
 use tinker_pdf_svg::{transform, Spread};
 
@@ -88,6 +87,41 @@ use crate::shaping::{write_run, Run};
 pub use tinker_pdf_filters::GzipError;
 pub use tinker_pdf_font::colr::{ColrRefusal, ColrWarning, CompositeMode};
 pub use tinker_pdf_font::{CbdtRefusal, PaletteChoice, SbixRefusal, StrikeChoice, SvgRefusal};
+/// Which way a line in a colour face runs ([`ColourText::direction`]).
+///
+/// A line that runs to the left has the space after its last word at its left end, whichever way
+/// its letters are read:
+///
+/// ```
+/// use tinker_pdf::colour_glyphs::{write_texts, BaseDirection, ColourProgram, ColourText};
+/// # use tinker_pdf::colour_glyphs::{PaletteChoice, StrikeChoice};
+/// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let program = std::fs::read(path)?;
+/// # let face = ColourProgram {
+/// #     resource: b"Signs",
+/// #     name: b"TwoColours",
+/// #     program: &program,
+/// #     instance: None,
+/// #     palette: PaletteChoice::Default,
+/// #     strike: StrikeChoice::Largest,
+/// # };
+/// # let matrix = [1.0, 0.0, 0.0, 1.0, 20.0, 20.0];
+/// let begins_at = |direction: BaseDirection| -> Option<f64> {
+///     let line = ColourText { text: "A ", direction, size: 60.0, matrix };
+///     let mut builder = DocumentBuilder::new();
+///     let written = write_texts(&mut builder, &face, &[line])?;
+///     builder.add_page(200.0, 100.0, |page| page.raw(&written.contents[0]));
+///     let page = Document::open(builder.finish()).ok()?.page(0)?;
+///     Some(page.analysis(&RenderOptions::default()).marks?.points.0)
+/// };
+/// // The space is 18 points wide.
+/// assert_eq!(begins_at(BaseDirection::LeftToRight), Some(23.0));
+/// assert_eq!(begins_at(BaseDirection::RightToLeft), Some(41.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub use tinker_pdf_shape::bidi::BaseDirection;
 
 /// `glyf`, whose outlines a TrueType face carries.
 const GLYF: u32 = u32::from_be_bytes(*b"glyf");
@@ -406,8 +440,7 @@ pub enum BitmapRefusal {
 /// ```
 /// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
 /// use tinker_pdf::colour_glyphs::{write_texts, ColourProgram, ColourText, WrittenTexts};
-/// use tinker_pdf::colour_glyphs::{PaletteChoice, StrikeChoice};
-/// use tinker_pdf::typeset::BaseDirection;
+/// use tinker_pdf::colour_glyphs::{BaseDirection, PaletteChoice, StrikeChoice};
 ///
 /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
 /// # let program = std::fs::read(path)?;
@@ -452,8 +485,7 @@ pub struct ColourProgram<'a> {
 /// A sign that is written up the side of a page:
 ///
 /// ```
-/// use tinker_pdf::colour_glyphs::ColourText;
-/// use tinker_pdf::typeset::BaseDirection;
+/// use tinker_pdf::colour_glyphs::{BaseDirection, ColourText};
 ///
 /// let size = 24.0;
 /// let up_the_side = [0.0, 1.0, -1.0, 0.0, 36.0, 72.0]; // A quarter turn, at 36, 72.
