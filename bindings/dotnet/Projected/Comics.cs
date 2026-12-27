@@ -133,7 +133,9 @@ public enum CbzImageFormat
 /// <param name="Sevenz">What the 7z reader is allowed to spend (tier 4, W-ARCHIVE milestone 3).</param>
 /// <param name="Tar">What the tar reader is allowed to spend (tier 4, W-ARCHIVE milestone 2).</param>
 /// <param name="Xml">What reading one <c>ComicInfo.xml</c> is allowed to spend (tier 4, W-ARCHIVE milestone 1).</param>
-public sealed partial record CbzLimits(ulong MaxPages, ulong MaxSynthesised, ZipLimits Zip, RarLimits Rar, SevenZipLimits Sevenz, TarLimits Tar, XmlLimits Xml) : IValue
+/// <param name="MaxInfoBytes">Bytes of that <c>ComicInfo.xml</c>. See <c>MAX_COMIC_INFO_BYTES</c>.</param>
+/// <param name="Images">What a picture is decoded under, by its format.</param>
+public sealed partial record CbzLimits(ulong MaxPages, ulong MaxSynthesised, ZipLimits Zip, RarLimits Rar, SevenZipLimits Sevenz, TarLimits Tar, XmlLimits Xml, ulong MaxInfoBytes, ImageLimits Images) : IValue
 {
     /// <summary>The facade's default, to set the fields of.</summary>
     public static CbzLimits Default
@@ -1428,11 +1430,11 @@ internal static partial class Codec
     }
 
     internal static CbzLimits ReadCbzLimits(BlockReader r)
-        => r.Done(r.Record(364) - 7, new CbzLimits(r.Uint(), r.Uint(), Codec.ReadZipLimits(r), Codec.ReadRarLimits(r), Codec.ReadSevenZipLimits(r), Codec.ReadTarLimits(r), Codec.ReadXmlLimits(r)));
+        => r.Done(r.Record(364) - 9, new CbzLimits(r.Uint(), r.Uint(), Codec.ReadZipLimits(r), Codec.ReadRarLimits(r), Codec.ReadSevenZipLimits(r), Codec.ReadTarLimits(r), Codec.ReadXmlLimits(r), r.Uint(), Codec.ReadImageLimits(r)));
 
     internal static void Write(BlockWriter w, CbzLimits v)
     {
-        w.Record(364, 0, 7);
+        w.Record(364, 0, 9);
         w.Uint(v.MaxPages);
         w.Uint(v.MaxSynthesised);
         Codec.Write(w, v.Zip);
@@ -1440,6 +1442,8 @@ internal static partial class Codec
         Codec.Write(w, v.Sevenz);
         Codec.Write(w, v.Tar);
         Codec.Write(w, v.Xml);
+        w.Uint(v.MaxInfoBytes);
+        Codec.Write(w, v.Images);
     }
 
     internal static RarEntry ReadRarEntry(BlockReader r) => RarEntry.Own(r.Object(Native.tpdf_rar_entry_take));

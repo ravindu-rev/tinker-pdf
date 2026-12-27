@@ -170,7 +170,9 @@ module TinkerPdf
   # sevenz:: What the 7z reader is allowed to spend (tier 4, W-ARCHIVE milestone 3).
   # tar:: What the tar reader is allowed to spend (tier 4, W-ARCHIVE milestone 2).
   # xml:: What reading one `ComicInfo.xml` is allowed to spend (tier 4, W-ARCHIVE milestone 1).
-  CbzLimits = Values.struct(364, 'CbzLimits', max_pages: 'z', max_synthesised: 'z', zip: '#392;', rar: '#372;', sevenz: '#379;', tar: '#386;', xml: '#357;')
+  # max_info_bytes:: Bytes of that `ComicInfo.xml`. See `MAX_COMIC_INFO_BYTES`.
+  # images:: What a picture is decoded under, by its format.
+  CbzLimits = Values.struct(364, 'CbzLimits', max_pages: 'z', max_synthesised: 'z', zip: '#392;', rar: '#372;', sevenz: '#379;', tar: '#386;', xml: '#357;', max_info_bytes: 'z', images: '#1540;')
 
   # Why a stream did not decode.
   #

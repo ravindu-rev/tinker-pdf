@@ -6,4 +6,10 @@ let strict = DocumentLimits { objects: ObjectLimits { max_nest_depth: 40, ..own.
 let doc = Document::open_with(@testdata/simple-text.pdf, OpenOptions::default().with_limits(strict))
 show doc.limits().objects.max_nest_depth
 fails Document::open_with(@testdata/simple-text.pdf, OpenOptions::default().with_limits(DocumentLimits { drawing: DrawingLimits { max_page_pixels: 1000000000000, ..own.drawing }, ..own }))
+let letters = b"ten or less"
+let short = DocumentLimits { formats: FormatLimits { max_text_characters: 10, ..own.formats }, ..own }
+show Document::open_text(letters, OpenOptions::default()).limits().formats.max_text_characters
+fails Document::open_text(letters, OpenOptions::default().with_limits(short))
+let packed = DocumentLimits { archives: ArchiveLimits { max_tar_entries: 1, ..own.archives }, ..own }
+show Document::open_with(@testdata/simple-text.pdf, OpenOptions::default().with_limits(packed)).limits().archives.max_tar_entries
 rest

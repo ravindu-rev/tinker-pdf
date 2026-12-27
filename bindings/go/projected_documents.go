@@ -414,7 +414,7 @@ func readDefectValue(r *blockReader) DefectValue {
 
 // DefectKind: The closed set of rules this validator can fail.
 //
-// It is one of DefectKindOpenedLenient, DefectKindRepaired, DefectKindRepairedWhileReading, DefectKindHeaderMissing, DefectKindHeaderVersionUnreadable, DefectKindBinaryCommentMissing, DefectKindEofMissing, DefectKindBytesAfterEof, DefectKindStartxrefMissing, DefectKindStartxrefNotASection, DefectKindSectionUnreadable, DefectKindPrevCycle, DefectKindSubsectionMalformed, DefectKindEntryNotTwentyBytes, DefectKindTableTrailerMissing, DefectKindXrefStreamWidthsBad, DefectKindXrefStreamIndexBad, DefectKindXrefStreamRowsWrong, DefectKindXrefStreamTypeUnknown, DefectKindTrailerRootMissing, DefectKindTrailerSizeMissing, DefectKindRootNotACatalog, DefectKindEncryptWithoutId, DefectKindIdMalformed, DefectKindSizeTooSmall, DefectKindFreeHeadMissing, DefectKindFreeHeadGeneration, DefectKindFreeNextNotFree, DefectKindEntryPastSize, DefectKindObjectHeaderAbsent, DefectKindObjectHeaderMismatch, DefectKindReferenceGenerationWrong, DefectKindObjectRepaired, DefectKindObjStmNotAStream, DefectKindObjStmHeaderMissing, DefectKindObjStmIndexOutOfRange, DefectKindObjStmNumberMismatch, DefectKindObjStmOffsetOutOfRange, DefectKindPageNodeUntyped, DefectKindPageParentWrong, DefectKindPageCountWrong, DefectKindKidsMalformed, DefectKindPageTreeCycle, DefectKindMediaBoxAbsent, DefectKindMediaBoxDegenerate, DefectKindOutlineParentWrong, DefectKindOutlinePrevWrong, DefectKindOutlineNextWrong, DefectKindOutlineEndsWrong, DefectKindOutlineCountWrong, DefectKindOutlineTitleMissing, DefectKindResourceUnresolved, DefectKindExtGStateMalformed, DefectKindGroupMalformed, DefectKindShadingMalformed, DefectKindFunctionMalformed, DefectKindPatternMalformed, DefectKindFontMalformed, DefectKindXObjectMalformed, DefectKindAnnotSubtypeMissing, DefectKindAnnotRectMalformed, DefectKindAnnotRectUnordered, DefectKindLinkWithoutTarget, DefectKindLinearizedParameterWrong, DefectKindHintStreamUnreadable, DefectKindHintValueWrong, DefectKindStreamLengthUnresolved, DefectKindStreamLengthNotExact, DefectKindStreamDoesNotDecode.
+// It is one of DefectKindOpenedLenient, DefectKindRepaired, DefectKindRepairedWhileReading, DefectKindHeaderMissing, DefectKindHeaderVersionUnreadable, DefectKindBinaryCommentMissing, DefectKindEofMissing, DefectKindBytesAfterEof, DefectKindStartxrefMissing, DefectKindStartxrefNotASection, DefectKindSectionUnreadable, DefectKindPrevCycle, DefectKindSubsectionMalformed, DefectKindEntryNotTwentyBytes, DefectKindTableTrailerMissing, DefectKindXrefStreamWidthsBad, DefectKindXrefStreamIndexBad, DefectKindXrefStreamRowsWrong, DefectKindXrefStreamTypeUnknown, DefectKindTrailerRootMissing, DefectKindTrailerSizeMissing, DefectKindRootNotACatalog, DefectKindEncryptWithoutId, DefectKindIdMalformed, DefectKindSizeTooSmall, DefectKindFreeHeadMissing, DefectKindFreeHeadGeneration, DefectKindFreeNextNotFree, DefectKindEntryPastSize, DefectKindObjectHeaderAbsent, DefectKindObjectHeaderMismatch, DefectKindReferenceGenerationWrong, DefectKindObjectRepaired, DefectKindObjStmNotAStream, DefectKindObjStmHeaderMissing, DefectKindObjStmIndexOutOfRange, DefectKindObjStmNumberMismatch, DefectKindObjStmOffsetOutOfRange, DefectKindPageNodeUntyped, DefectKindPageParentWrong, DefectKindPageCountWrong, DefectKindKidsMalformed, DefectKindPageTreeCycle, DefectKindMediaBoxAbsent, DefectKindMediaBoxDegenerate, DefectKindOutlineParentWrong, DefectKindOutlinePrevWrong, DefectKindOutlineNextWrong, DefectKindOutlineEndsWrong, DefectKindOutlineCountWrong, DefectKindOutlineTitleMissing, DefectKindResourceUnresolved, DefectKindExtGStateMalformed, DefectKindGroupMalformed, DefectKindShadingMalformed, DefectKindFunctionMalformed, DefectKindPatternMalformed, DefectKindFontMalformed, DefectKindXObjectMalformed, DefectKindAnnotSubtypeMissing, DefectKindAnnotRectMalformed, DefectKindAnnotRectUnordered, DefectKindLinkWithoutTarget, DefectKindLinearizedParameterWrong, DefectKindHintStreamUnreadable, DefectKindHintValueWrong, DefectKindStreamLengthUnresolved, DefectKindStreamLengthNotExact, DefectKindStreamDoesNotDecode, DefectKindDefectCapReached.
 type DefectKind interface {
 	Value
 	isDefectKind()
@@ -1217,6 +1217,19 @@ func (v DefectKindStreamDoesNotDecode) write(w *blockWriter) {
 	w.record(13, 68, 0)
 }
 
+// DefectKindDefectCapReached: More defects were found than a list has room for
+// (`crate::limits::ObjectLimits::max_warnings`). Those before this one
+// are the first that were found, and behind them one of each kind, each
+// part of the file and each tier that is not among them: every rule that
+// is broken is named, and how often is not told.
+type DefectKindDefectCapReached struct{}
+
+func (DefectKindDefectCapReached) isDefectKind() {}
+
+func (v DefectKindDefectCapReached) write(w *blockWriter) {
+	w.record(13, 69, 0)
+}
+
 func readDefectKind(r *blockReader) DefectKind {
 	arm, fields := r.arms(13)
 	switch arm {
@@ -1494,6 +1507,10 @@ func readDefectKind(r *blockReader) DefectKind {
 		return v
 	case 68:
 		v := DefectKindStreamDoesNotDecode{}
+		r.skip(fields - 0)
+		return v
+	case 69:
+		v := DefectKindDefectCapReached{}
 		r.skip(fields - 0)
 		return v
 	}

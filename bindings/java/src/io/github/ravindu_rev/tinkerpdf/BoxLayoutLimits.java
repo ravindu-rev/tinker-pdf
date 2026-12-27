@@ -10,21 +10,25 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param maxBreakWork Break opportunities across the book. See <code>limits::MAX_LINE_BREAK_WORK</code>.
  * @param maxLayoutWork Float examinations across the book. See <code>limits::MAX_LAYOUT_WORK</code>.
  * @param maxPages Pages. See <code>limits::MAX_LAYOUT_PAGES</code>.
+ * @param maxEmbeddingDepth Levels of bidirectional embedding that one paragraph's inline boxes open. See <code>limits::MAX_EMBEDDING_DEPTH</code>.
+ * @param maxMathAssemblyGlyphs Glyphs that one stretched operator of a formula is put together of. See <code>limits::MAX_MATH_ASSEMBLY_GLYPHS</code>.
  */
-public record BoxLayoutLimits(long maxDepth, long maxBoxes, long maxBreakWork, long maxLayoutWork, long maxPages) implements Value {
+public record BoxLayoutLimits(long maxDepth, long maxBoxes, long maxBreakWork, long maxLayoutWork, long maxPages, long maxEmbeddingDepth, long maxMathAssemblyGlyphs) implements Value {
     static BoxLayoutLimits read(BlockReader r) {
         r.record(339);
-        return r.done(r.more(5), new BoxLayoutLimits(r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned()));
+        return r.done(r.more(7), new BoxLayoutLimits(r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned()));
     }
 
     @Override
     public void write(BlockWriter w) {
-        w.record(339, 0, 5);
+        w.record(339, 0, 7);
         w.unsigned(maxDepth);
         w.unsigned(maxBoxes);
         w.unsigned(maxBreakWork);
         w.unsigned(maxLayoutWork);
         w.unsigned(maxPages);
+        w.unsigned(maxEmbeddingDepth);
+        w.unsigned(maxMathAssemblyGlyphs);
     }
 
     /** The facade's default, to set the fields of. */
@@ -38,26 +42,36 @@ public record BoxLayoutLimits(long maxDepth, long maxBoxes, long maxBreakWork, l
 
     /** The same with another {@link #maxDepth}. */
     public BoxLayoutLimits withMaxDepth(long maxDepth) {
-        return new BoxLayoutLimits(maxDepth, maxBoxes, maxBreakWork, maxLayoutWork, maxPages);
+        return new BoxLayoutLimits(maxDepth, maxBoxes, maxBreakWork, maxLayoutWork, maxPages, maxEmbeddingDepth, maxMathAssemblyGlyphs);
     }
 
     /** The same with another {@link #maxBoxes}. */
     public BoxLayoutLimits withMaxBoxes(long maxBoxes) {
-        return new BoxLayoutLimits(maxDepth, maxBoxes, maxBreakWork, maxLayoutWork, maxPages);
+        return new BoxLayoutLimits(maxDepth, maxBoxes, maxBreakWork, maxLayoutWork, maxPages, maxEmbeddingDepth, maxMathAssemblyGlyphs);
     }
 
     /** The same with another {@link #maxBreakWork}. */
     public BoxLayoutLimits withMaxBreakWork(long maxBreakWork) {
-        return new BoxLayoutLimits(maxDepth, maxBoxes, maxBreakWork, maxLayoutWork, maxPages);
+        return new BoxLayoutLimits(maxDepth, maxBoxes, maxBreakWork, maxLayoutWork, maxPages, maxEmbeddingDepth, maxMathAssemblyGlyphs);
     }
 
     /** The same with another {@link #maxLayoutWork}. */
     public BoxLayoutLimits withMaxLayoutWork(long maxLayoutWork) {
-        return new BoxLayoutLimits(maxDepth, maxBoxes, maxBreakWork, maxLayoutWork, maxPages);
+        return new BoxLayoutLimits(maxDepth, maxBoxes, maxBreakWork, maxLayoutWork, maxPages, maxEmbeddingDepth, maxMathAssemblyGlyphs);
     }
 
     /** The same with another {@link #maxPages}. */
     public BoxLayoutLimits withMaxPages(long maxPages) {
-        return new BoxLayoutLimits(maxDepth, maxBoxes, maxBreakWork, maxLayoutWork, maxPages);
+        return new BoxLayoutLimits(maxDepth, maxBoxes, maxBreakWork, maxLayoutWork, maxPages, maxEmbeddingDepth, maxMathAssemblyGlyphs);
+    }
+
+    /** The same with another {@link #maxEmbeddingDepth}. */
+    public BoxLayoutLimits withMaxEmbeddingDepth(long maxEmbeddingDepth) {
+        return new BoxLayoutLimits(maxDepth, maxBoxes, maxBreakWork, maxLayoutWork, maxPages, maxEmbeddingDepth, maxMathAssemblyGlyphs);
+    }
+
+    /** The same with another {@link #maxMathAssemblyGlyphs}. */
+    public BoxLayoutLimits withMaxMathAssemblyGlyphs(long maxMathAssemblyGlyphs) {
+        return new BoxLayoutLimits(maxDepth, maxBoxes, maxBreakWork, maxLayoutWork, maxPages, maxEmbeddingDepth, maxMathAssemblyGlyphs);
     }
 }

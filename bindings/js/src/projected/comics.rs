@@ -147,6 +147,10 @@ export interface CbzLimits {
    * W-ARCHIVE milestone 1).
    */
   xml: XmlLimits;
+  /** Bytes of that `ComicInfo.xml`. See `MAX_COMIC_INFO_BYTES`. */
+  maxInfoBytes: number;
+  /** What a picture is decoded under, by its format. */
+  images: ImageLimits;
 }
 /** Why a stream did not decode. */
 export type LzmaError =

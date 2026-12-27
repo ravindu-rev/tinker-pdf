@@ -881,7 +881,7 @@ script structure-edits
 area limits
 step SU-12.24
 cross Document::limits DocumentLimits::* ObjectLimits::* ModelLimits::* ScriptLimits::* ImageLimits::* ColourLimits::*
-cross ContentLimits::* DrawingLimits::* LimitRefusal
+cross ContentLimits::* DrawingLimits::* FormatLimits::* ArchiveLimits::* LimitRefusal
 script limits
 
 area writers

@@ -32,6 +32,16 @@ export interface BoxLayoutLimits {
   maxLayoutWork: number;
   /** Pages. See `limits::MAX_LAYOUT_PAGES`. */
   maxPages: number;
+  /**
+   * Levels of bidirectional embedding that one paragraph's inline boxes open. See
+   * `limits::MAX_EMBEDDING_DEPTH`.
+   */
+  maxEmbeddingDepth: number;
+  /**
+   * Glyphs that one stretched operator of a formula is put together of. See
+   * `limits::MAX_MATH_ASSEMBLY_GLYPHS`.
+   */
+  maxMathAssemblyGlyphs: number;
 }
 /** Resource ceilings, defaulting to the constants in `limits`. */
 export interface CssLimits {
@@ -57,6 +67,15 @@ export interface CssLimits {
    * `limits::MAX_SELECTOR_MATCHES`.
    */
   maxMatches: number;
+  /** Shadows of one list. See `limits::MAX_CSS_SHADOWS`. */
+  maxShadows: number;
+  /**
+   * Settings of one list of font features or of a face's axes. See
+   * `limits::MAX_CSS_FEATURE_SETTINGS`.
+   */
+  maxFeatureSettings: number;
+  /** Stops of one gradient. See `limits::MAX_CSS_GRADIENT_STOPS`. */
+  maxGradientStops: number;
 }
 /** How much work one document may cost. */
 export interface SvgLimits {
@@ -96,6 +115,16 @@ export interface XmlLimits {
    * `limits::MAX_XML_TOKENS`.
    */
   maxTokens: number;
+  /**
+   * Entries in the list of active formatting elements of an HTML document. See
+   * `limits::MAX_HTML_ACTIVE_FORMATTING`.
+   */
+  maxHtmlActiveFormatting: number;
+  /**
+   * Bytes that an HTML document has copied again, in all. See
+   * `limits::MAX_HTML_CLONE_BYTES`.
+   */
+  maxHtmlCloneBytes: number;
 }
 /** Resource ceilings for reading an OCF container and its package document. */
 export interface EpubLimits {
@@ -119,6 +148,24 @@ export interface EpubLimits {
   layout: BoxLayoutLimits;
   /** What one SVG content document may cost (Tier 4's SVG lane). */
   svg: SvgLimits;
+  /**
+   * Items that stand in for one another, one after another. See
+   * `MAX_EPUB_FALLBACK_DEPTH`.
+   */
+  maxFallbackDepth: number;
+  /** Levels of the table of contents. See `nav::MAX_NAV_DEPTH`. */
+  maxNavDepth: number;
+  /** Entries of one level of it. See `nav::MAX_NAV_SIBLINGS`. */
+  maxNavSiblings: number;
+  /** Bytes of one font once it is out of its WOFF container. */
+  maxUnpackedFace: number;
+  /**
+   * Bytes that one picture is decoded into: those of one entry of a container. See
+   * `tinker_pdf_zip::limits::MAX_ZIP_ENTRY_BYTES`.
+   */
+  maxEntryBytes: number;
+  /** What a picture is decoded under besides, by its format. */
+  images: ImageLimits;
 }
 /** What one already-open archive turned out to be. */
 export type EpubRouting =

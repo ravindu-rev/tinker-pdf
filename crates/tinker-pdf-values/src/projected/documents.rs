@@ -366,6 +366,7 @@ impl Take for tinker_pdf::DefectKind {
                 actual: a1,
             } => (67, vec![Take::take(a0, cx), Take::take(a1, cx)]),
             tinker_pdf::DefectKind::StreamDoesNotDecode => (68, vec![]),
+            tinker_pdf::DefectKind::DefectCapReached => (69, vec![]),
         };
         Node::Record {
             of: 13,
@@ -716,6 +717,10 @@ impl<'a> Make<'a> for tinker_pdf::DefectKind {
             68 => {
                 over(fields, 0)?;
                 tinker_pdf::DefectKind::StreamDoesNotDecode
+            }
+            69 => {
+                over(fields, 0)?;
+                tinker_pdf::DefectKind::DefectCapReached
             }
             other => return Err(no_arm(other, "a DefectKind")),
         })

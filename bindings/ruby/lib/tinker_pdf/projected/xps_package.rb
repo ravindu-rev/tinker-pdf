@@ -78,7 +78,11 @@ module TinkerPdf
   # max_synthesised:: Bytes of the document handed to the parser. Shared with the comic path rather than duplicated — see `MAX_SYNTHESISED_PDF`, whose argument is about the writer and not about the container.
   # xml:: What the markup reader is allowed to spend, per part.
   # zip_name_len:: The archive reader's own name cap.
-  XpsLimits = Values.struct(434, 'XpsLimits', max_parts: 'z', max_pages: 'z', max_elements: 'z', max_segments: 'z', max_glyphs: 'z', max_synthesised: 'z', xml: '#357;', zip_name_len: 'z')
+  # max_resource_depth:: Resources that lead to one another. See `MAX_XPS_RESOURCE_DEPTH`.
+  # max_visual_depth:: Brushes that are drawings, within one another. See `MAX_XPS_VISUAL_DEPTH`.
+  # images:: What a picture is decoded under, by its format.
+  # colours:: What a colour profile is read under.
+  XpsLimits = Values.struct(434, 'XpsLimits', max_parts: 'z', max_pages: 'z', max_elements: 'z', max_segments: 'z', max_glyphs: 'z', max_synthesised: 'z', xml: '#357;', zip_name_len: 'z', max_resource_depth: 'z', max_visual_depth: 'z', images: '#1540;', colours: '#1536;')
 
   # What one already-open archive turned out to be.
   #

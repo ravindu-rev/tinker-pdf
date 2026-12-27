@@ -128,7 +128,8 @@ public sealed interface RenderWarning extends Value {
     }
 
     /**
-     * A pattern this build cannot paint was left unpainted.
+     * A pattern this build cannot paint, or one the resources do not have,
+     * was left unpainted.
      *
      * @param name The resource name.
      */

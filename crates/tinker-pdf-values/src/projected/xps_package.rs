@@ -16,6 +16,10 @@ impl Take for tinker_pdf::xps::Limits {
                 Take::take(self.max_synthesised, cx),
                 Take::take(self.xml, cx),
                 Take::take(self.zip_name_len, cx),
+                Take::take(self.max_resource_depth, cx),
+                Take::take(self.max_visual_depth, cx),
+                Take::take(self.images, cx),
+                Take::take(self.colours, cx),
             ],
         }
     }
@@ -24,7 +28,7 @@ impl Take for tinker_pdf::xps::Limits {
 impl<'a> Make<'a> for tinker_pdf::xps::Limits {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 434, "a XpsLimits")?;
-        over(fields, 8)?;
+        over(fields, 12)?;
         let mut own = <tinker_pdf::xps::Limits>::default();
         set(fields, 0, "max_parts", cx, &mut own.max_parts)?;
         set(fields, 1, "max_pages", cx, &mut own.max_pages)?;
@@ -34,6 +38,16 @@ impl<'a> Make<'a> for tinker_pdf::xps::Limits {
         set(fields, 5, "max_synthesised", cx, &mut own.max_synthesised)?;
         set(fields, 6, "xml", cx, &mut own.xml)?;
         set(fields, 7, "zip_name_len", cx, &mut own.zip_name_len)?;
+        set(
+            fields,
+            8,
+            "max_resource_depth",
+            cx,
+            &mut own.max_resource_depth,
+        )?;
+        set(fields, 9, "max_visual_depth", cx, &mut own.max_visual_depth)?;
+        set(fields, 10, "images", cx, &mut own.images)?;
+        set(fields, 11, "colours", cx, &mut own.colours)?;
         Ok(own)
     }
 }

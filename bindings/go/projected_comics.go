@@ -181,10 +181,14 @@ type CbzLimits struct {
 	// Xml: What reading one `ComicInfo.xml` is allowed to spend (tier 4,
 	// W-ARCHIVE milestone 1).
 	Xml XmlLimits
+	// MaxInfoBytes: Bytes of that `ComicInfo.xml`. See `MAX_COMIC_INFO_BYTES`.
+	MaxInfoBytes uint64
+	// Images: What a picture is decoded under, by its format.
+	Images ImageLimits
 }
 
 func (v CbzLimits) write(w *blockWriter) {
-	w.record(364, 0, 7)
+	w.record(364, 0, 9)
 	w.uint(v.MaxPages)
 	w.uint(v.MaxSynthesised)
 	v.Zip.write(w)
@@ -192,11 +196,13 @@ func (v CbzLimits) write(w *blockWriter) {
 	v.Sevenz.write(w)
 	v.Tar.write(w)
 	v.Xml.write(w)
+	w.uint(v.MaxInfoBytes)
+	v.Images.write(w)
 }
 
 func readCbzLimits(r *blockReader) CbzLimits {
-	more := r.record(364, 7)
-	v := CbzLimits{MaxPages: readUint[uint64](r), MaxSynthesised: readUint[uint64](r), Zip: readZipLimits(r), Rar: readRarLimits(r), Sevenz: readSevenZipLimits(r), Tar: readTarLimits(r), Xml: readXmlLimits(r)}
+	more := r.record(364, 9)
+	v := CbzLimits{MaxPages: readUint[uint64](r), MaxSynthesised: readUint[uint64](r), Zip: readZipLimits(r), Rar: readRarLimits(r), Sevenz: readSevenZipLimits(r), Tar: readTarLimits(r), Xml: readXmlLimits(r), MaxInfoBytes: readUint[uint64](r), Images: readImageLimits(r)}
 	r.skip(more)
 	return v
 }

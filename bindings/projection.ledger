@@ -195,6 +195,7 @@ type 13 DefectKind
     field declared
     field actual
   arm StreamDoesNotDecode
+  arm DefectCapReached
 type 14 DeletedObject
   field object
   field what
@@ -2608,6 +2609,8 @@ type 339 BoxLayoutLimits
   field max_break_work
   field max_layout_work
   field max_pages
+  field max_embedding_depth
+  field max_math_assembly_glyphs
 type 340 BoxLayoutWarning
   arm FloatBrokenAcrossPages
   arm PositionedInLine
@@ -2683,6 +2686,9 @@ type 346 CssLimits
   field max_import_depth
   field max_elements
   field max_matches
+  field max_shadows
+  field max_feature_settings
+  field max_gradient_stops
 type 347 Dialect
   arm Xps1
   arm OpenXps
@@ -2844,6 +2850,8 @@ type 357 XmlLimits
   field max_attributes
   field max_name_len
   field max_tokens
+  field max_html_active_formatting
+  field max_html_clone_bytes
 type 358 XmlWarning
   arm Utf16WithoutByteOrderMark
   arm EncodingDeclarationIgnored
@@ -2923,6 +2931,8 @@ type 364 cbz::Limits
   field sevenz
   field tar
   field xml
+  field max_info_bytes
+  field images
 type 365 cbz::LzmaError
   arm Truncated
   arm TooLarge
@@ -3160,6 +3170,12 @@ type 400 epub::Limits
   field css
   field layout
   field svg
+  field max_fallback_depth
+  field max_nav_depth
+  field max_nav_siblings
+  field max_unpacked_face
+  field max_entry_bytes
+  field images
 type 401 epub::Routing
   arm Document
     field value_0
@@ -3406,6 +3422,10 @@ type 434 xps::Limits
   field max_synthesised
   field xml
   field zip_name_len
+  field max_resource_depth
+  field max_visual_depth
+  field images
+  field colours
 type 435 xps::Routing
   arm Document
     field value_0
@@ -10759,6 +10779,13 @@ type 1538 DocumentLimits
   field colours
   field content
   field drawing
+  field formats
+  field zip
+  field archives
+  field xml
+  field css
+  field layout
+  field svg
 type 1539 DrawingLimits
   field max_page_pixels
   field max_plate_bytes
@@ -10775,6 +10802,12 @@ type 1540 ImageLimits
   field max_jbig2_text_instances
   field max_jbig2_table_lines
   field max_jbig2_work_multiple
+  field max_png_samples
+  field max_tiff_samples
+  field max_bmp_samples
+  field max_gif_samples
+  field max_webp_samples
+  field max_animation_samples
 type 1541 LimitRefusal
   field limit
   field asked
@@ -10826,6 +10859,43 @@ type 1545 BuildFeature
   arm Mobi
   arm Ofd
   arm Xps
+type 1546 ArchiveLimits
+  field max_rar_entries
+  field max_rar_header_bytes
+  field max_rar_name_len
+  field max_7z_entries
+  field max_7z_folders
+  field max_7z_coders
+  field max_7z_unpacked
+  field max_7z_name_len
+  field max_tar_entries
+  field max_tar_name_len
+type 1547 FormatLimits
+  field max_synthesised_pdf
+  field max_gunzipped_bytes
+  field max_gzip_nesting
+  field max_prolog_bytes
+  field max_cbz_pages
+  field max_comic_info_bytes
+  field max_xps_parts
+  field max_xps_pages
+  field max_xps_elements
+  field max_xps_segments
+  field max_xps_glyphs
+  field max_xps_resource_depth
+  field max_xps_visual_depth
+  field max_ocf_path_len
+  field max_epub_manifest_items
+  field max_epub_spine_items
+  field max_epub_fallback_depth
+  field max_nav_depth
+  field max_nav_siblings
+  field max_unpacked_face
+  field max_text_characters
+  field max_markdown_nesting
+  field max_markdown_reference_bytes
+  field max_mail_parts
+  field max_mail_nesting
 status 18 CalcError::Script
 status 19 CalcError::Rejected
 status 20 CalcError::TooManyFields

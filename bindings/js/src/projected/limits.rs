@@ -86,6 +86,20 @@ export interface DocumentLimits {
   content: ContentLimits;
   /** Its pages, as they are drawn. */
   drawing: DrawingLimits;
+  /** One that is no PDF, as it is made one. */
+  formats: FormatLimits;
+  /** The ZIP archive that a comic, a book or a fixed document is. */
+  zip: ZipLimits;
+  /** A comic that is an archive of another format. */
+  archives: ArchiveLimits;
+  /** Each part of it that is XML or HTML. */
+  xml: XmlLimits;
+  /** The style sheets of a book, all together. */
+  css: CssLimits;
+  /** What is laid out in lines and boxes, all together. */
+  layout: BoxLayoutLimits;
+  /** Each of its pictures that is SVG. */
+  svg: SvgLimits;
 }
 /**
  * What the pages of a document are held to while they are drawn
@@ -130,6 +144,18 @@ export interface ImageLimits {
   maxJbig2TableLines: number;
   /** Work of decoding one JBIG2 image, for each of its pixels. */
   maxJbig2WorkMultiple: bigint;
+  /** Samples of one PNG picture that a document of another format has, or is. */
+  maxPngSamples: bigint;
+  /** Samples of one TIFF picture. */
+  maxTiffSamples: bigint;
+  /** Samples of one BMP picture. */
+  maxBmpSamples: bigint;
+  /** Samples of one GIF picture. */
+  maxGifSamples: bigint;
+  /** Samples of one WebP picture. */
+  maxWebpSamples: bigint;
+  /** Samples of all the frames of one animation. */
+  maxAnimationSamples: bigint;
 }
 /** A limit that was asked past the most that it may be (`crate::OpenError::Limit`). */
 export interface LimitRefusal {
@@ -201,8 +227,8 @@ export interface ObjectLimits {
   /** Entries kept of one dictionary. See `MAX_DICT_ENTRIES`. */
   maxDictEntries: number;
   /**
-   * Warnings a document keeps; the one that says that there were more is kept at
-   * any value. See `MAX_WARNINGS`.
+   * Warnings a document keeps, and defects that are listed where it is validated; the
+   * one that says that there were more is kept at any value. See `MAX_WARNINGS`.
    */
   maxWarnings: number;
   /** Cross-reference sections read along `/Prev`. See `MAX_XREF_CHAIN`. */
@@ -261,6 +287,88 @@ export interface ScriptLimits {
   maxCalcFields: number;
   /** Functions that a document's own scripts define. See `MAX_SCRIPT_FUNCTIONS`. */
   maxScriptFunctions: number;
+}
+/**
+ * What a comic is held to that is a RAR, a 7z or a tar archive
+ * (`DocumentLimits::archives`). One that is a ZIP has `DocumentLimits::zip`.
+ */
+export interface ArchiveLimits {
+  /** Entries of a RAR archive. */
+  maxRarEntries: number;
+  /** Bytes of the header of one. */
+  maxRarHeaderBytes: number;
+  /** Bytes of its name. */
+  maxRarNameLen: number;
+  /** Entries of a 7z archive. */
+  max7zEntries: number;
+  /** Folders of one, each of entries that are packed together. */
+  max7zFolders: number;
+  /** Coders that one folder goes through. */
+  max7zCoders: number;
+  /** Bytes that one folder unpacks to. */
+  max7zUnpacked: number;
+  /** Bytes of the name of one entry. */
+  max7zNameLen: number;
+  /** Entries of a tar archive. */
+  maxTarEntries: number;
+  /** Bytes of the name of one. */
+  maxTarNameLen: number;
+}
+/**
+ * What a document that is no PDF is held to while it is made one, beside its archive, its
+ * markup and its layout (`DocumentLimits::formats`).
+ */
+export interface FormatLimits {
+  /** Bytes of the PDF that it is made. */
+  maxSynthesisedPdf: number;
+  /** Bytes that are taken out of gzip files, all together. */
+  maxGunzippedBytes: number;
+  /** Gzip files within one another. */
+  maxGzipNesting: number;
+  /** Bytes before the root element of markup, where what it is of is not known otherwise. */
+  maxPrologBytes: number;
+  /** Pages of a comic. */
+  maxCbzPages: number;
+  /** Bytes of what a comic says of itself, its `ComicInfo.xml`. */
+  maxComicInfoBytes: number;
+  /** Parts of an XPS package. */
+  maxXpsParts: number;
+  /** Pages of one. */
+  maxXpsPages: number;
+  /** Elements that its pages draw, all together. */
+  maxXpsElements: number;
+  /** Segments of the paths that they draw. */
+  maxXpsSegments: number;
+  /** Glyphs that they place. */
+  maxXpsGlyphs: number;
+  /** Resources of one that lead to one another. */
+  maxXpsResourceDepth: number;
+  /** Brushes of one that are drawings, within one another. */
+  maxXpsVisualDepth: number;
+  /** Bytes of one path within a book's container. */
+  maxOcfPathLen: number;
+  /** Items of a book's manifest. */
+  maxEpubManifestItems: number;
+  /** Items of its spine. */
+  maxEpubSpineItems: number;
+  /** Items that stand in for one another, one after another. */
+  maxEpubFallbackDepth: number;
+  /** Levels of its table of contents. */
+  maxNavDepth: number;
+  /** Entries of one level of that. */
+  maxNavSiblings: number;
+  /** Bytes of one of its fonts once that is out of its container. */
+  maxUnpackedFace: number;
+  /** Characters of a plain text, or of a mail. */
+  maxTextCharacters: number;
+  /** Blocks of a Markdown document within one another. */
+  maxMarkdownNesting: number;
+  /** Bytes that the references of one are written out as, or as many as it has itself. */
+  maxMarkdownReferenceBytes: number;
+  /** Parts of a mail. */
+  maxMailParts: number;
+  /** Parts of one within one another. */
+  maxMailNesting: number;
 }
 "##;
 

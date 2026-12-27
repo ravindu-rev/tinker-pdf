@@ -13,16 +13,19 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param maxImportDepth <code>&#64;import</code> nesting. See <code>limits::MAX_CSS_IMPORT_DEPTH</code>.
  * @param maxElements Elements in one cascade pass. See <code>limits::MAX_DOM_NODES</code>.
  * @param maxMatches Compound-against-element tests across the book. See <code>limits::MAX_SELECTOR_MATCHES</code>.
+ * @param maxShadows Shadows of one list. See <code>limits::MAX_CSS_SHADOWS</code>.
+ * @param maxFeatureSettings Settings of one list of font features or of a face's axes. See <code>limits::MAX_CSS_FEATURE_SETTINGS</code>.
+ * @param maxGradientStops Stops of one gradient. See <code>limits::MAX_CSS_GRADIENT_STOPS</code>.
  */
-public record CssLimits(long maxBytes, long maxTokens, long maxRules, long maxDeclarations, long maxSelectorParts, long maxImportDepth, long maxElements, long maxMatches) implements Value {
+public record CssLimits(long maxBytes, long maxTokens, long maxRules, long maxDeclarations, long maxSelectorParts, long maxImportDepth, long maxElements, long maxMatches, long maxShadows, long maxFeatureSettings, long maxGradientStops) implements Value {
     static CssLimits read(BlockReader r) {
         r.record(346);
-        return r.done(r.more(8), new CssLimits(r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned()));
+        return r.done(r.more(11), new CssLimits(r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned()));
     }
 
     @Override
     public void write(BlockWriter w) {
-        w.record(346, 0, 8);
+        w.record(346, 0, 11);
         w.unsigned(maxBytes);
         w.unsigned(maxTokens);
         w.unsigned(maxRules);
@@ -31,6 +34,9 @@ public record CssLimits(long maxBytes, long maxTokens, long maxRules, long maxDe
         w.unsigned(maxImportDepth);
         w.unsigned(maxElements);
         w.unsigned(maxMatches);
+        w.unsigned(maxShadows);
+        w.unsigned(maxFeatureSettings);
+        w.unsigned(maxGradientStops);
     }
 
     /** The facade's default, to set the fields of. */
@@ -44,41 +50,56 @@ public record CssLimits(long maxBytes, long maxTokens, long maxRules, long maxDe
 
     /** The same with another {@link #maxBytes}. */
     public CssLimits withMaxBytes(long maxBytes) {
-        return new CssLimits(maxBytes, maxTokens, maxRules, maxDeclarations, maxSelectorParts, maxImportDepth, maxElements, maxMatches);
+        return new CssLimits(maxBytes, maxTokens, maxRules, maxDeclarations, maxSelectorParts, maxImportDepth, maxElements, maxMatches, maxShadows, maxFeatureSettings, maxGradientStops);
     }
 
     /** The same with another {@link #maxTokens}. */
     public CssLimits withMaxTokens(long maxTokens) {
-        return new CssLimits(maxBytes, maxTokens, maxRules, maxDeclarations, maxSelectorParts, maxImportDepth, maxElements, maxMatches);
+        return new CssLimits(maxBytes, maxTokens, maxRules, maxDeclarations, maxSelectorParts, maxImportDepth, maxElements, maxMatches, maxShadows, maxFeatureSettings, maxGradientStops);
     }
 
     /** The same with another {@link #maxRules}. */
     public CssLimits withMaxRules(long maxRules) {
-        return new CssLimits(maxBytes, maxTokens, maxRules, maxDeclarations, maxSelectorParts, maxImportDepth, maxElements, maxMatches);
+        return new CssLimits(maxBytes, maxTokens, maxRules, maxDeclarations, maxSelectorParts, maxImportDepth, maxElements, maxMatches, maxShadows, maxFeatureSettings, maxGradientStops);
     }
 
     /** The same with another {@link #maxDeclarations}. */
     public CssLimits withMaxDeclarations(long maxDeclarations) {
-        return new CssLimits(maxBytes, maxTokens, maxRules, maxDeclarations, maxSelectorParts, maxImportDepth, maxElements, maxMatches);
+        return new CssLimits(maxBytes, maxTokens, maxRules, maxDeclarations, maxSelectorParts, maxImportDepth, maxElements, maxMatches, maxShadows, maxFeatureSettings, maxGradientStops);
     }
 
     /** The same with another {@link #maxSelectorParts}. */
     public CssLimits withMaxSelectorParts(long maxSelectorParts) {
-        return new CssLimits(maxBytes, maxTokens, maxRules, maxDeclarations, maxSelectorParts, maxImportDepth, maxElements, maxMatches);
+        return new CssLimits(maxBytes, maxTokens, maxRules, maxDeclarations, maxSelectorParts, maxImportDepth, maxElements, maxMatches, maxShadows, maxFeatureSettings, maxGradientStops);
     }
 
     /** The same with another {@link #maxImportDepth}. */
     public CssLimits withMaxImportDepth(long maxImportDepth) {
-        return new CssLimits(maxBytes, maxTokens, maxRules, maxDeclarations, maxSelectorParts, maxImportDepth, maxElements, maxMatches);
+        return new CssLimits(maxBytes, maxTokens, maxRules, maxDeclarations, maxSelectorParts, maxImportDepth, maxElements, maxMatches, maxShadows, maxFeatureSettings, maxGradientStops);
     }
 
     /** The same with another {@link #maxElements}. */
     public CssLimits withMaxElements(long maxElements) {
-        return new CssLimits(maxBytes, maxTokens, maxRules, maxDeclarations, maxSelectorParts, maxImportDepth, maxElements, maxMatches);
+        return new CssLimits(maxBytes, maxTokens, maxRules, maxDeclarations, maxSelectorParts, maxImportDepth, maxElements, maxMatches, maxShadows, maxFeatureSettings, maxGradientStops);
     }
 
     /** The same with another {@link #maxMatches}. */
     public CssLimits withMaxMatches(long maxMatches) {
-        return new CssLimits(maxBytes, maxTokens, maxRules, maxDeclarations, maxSelectorParts, maxImportDepth, maxElements, maxMatches);
+        return new CssLimits(maxBytes, maxTokens, maxRules, maxDeclarations, maxSelectorParts, maxImportDepth, maxElements, maxMatches, maxShadows, maxFeatureSettings, maxGradientStops);
+    }
+
+    /** The same with another {@link #maxShadows}. */
+    public CssLimits withMaxShadows(long maxShadows) {
+        return new CssLimits(maxBytes, maxTokens, maxRules, maxDeclarations, maxSelectorParts, maxImportDepth, maxElements, maxMatches, maxShadows, maxFeatureSettings, maxGradientStops);
+    }
+
+    /** The same with another {@link #maxFeatureSettings}. */
+    public CssLimits withMaxFeatureSettings(long maxFeatureSettings) {
+        return new CssLimits(maxBytes, maxTokens, maxRules, maxDeclarations, maxSelectorParts, maxImportDepth, maxElements, maxMatches, maxShadows, maxFeatureSettings, maxGradientStops);
+    }
+
+    /** The same with another {@link #maxGradientStops}. */
+    public CssLimits withMaxGradientStops(long maxGradientStops) {
+        return new CssLimits(maxBytes, maxTokens, maxRules, maxDeclarations, maxSelectorParts, maxImportDepth, maxElements, maxMatches, maxShadows, maxFeatureSettings, maxGradientStops);
     }
 }

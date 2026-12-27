@@ -75,7 +75,14 @@ public sealed partial record ContentLimits(uint MaxFormDepth, uint MaxGroupRuns,
 /// <param name="Colours">Its colour profiles, and the functions that its colours go through.</param>
 /// <param name="Content">The content of its pages, as it is run.</param>
 /// <param name="Drawing">Its pages, as they are drawn.</param>
-public sealed partial record DocumentLimits(ObjectLimits Objects, ModelLimits Model, ScriptLimits Scripts, ImageLimits Images, ColourLimits Colours, ContentLimits Content, DrawingLimits Drawing) : IValue
+/// <param name="Formats">One that is no PDF, as it is made one.</param>
+/// <param name="Zip">The ZIP archive that a comic, a book or a fixed document is.</param>
+/// <param name="Archives">A comic that is an archive of another format.</param>
+/// <param name="Xml">Each part of it that is XML or HTML.</param>
+/// <param name="Css">The style sheets of a book, all together.</param>
+/// <param name="Layout">What is laid out in lines and boxes, all together.</param>
+/// <param name="Svg">Each of its pictures that is SVG.</param>
+public sealed partial record DocumentLimits(ObjectLimits Objects, ModelLimits Model, ScriptLimits Scripts, ImageLimits Images, ColourLimits Colours, ContentLimits Content, DrawingLimits Drawing, FormatLimits Formats, ZipLimits Zip, ArchiveLimits Archives, XmlLimits Xml, CssLimits Css, BoxLayoutLimits Layout, SvgLimits Svg) : IValue
 {
     /// <summary>The facade's default, to set the fields of.</summary>
     public static DocumentLimits Default
@@ -135,7 +142,13 @@ public sealed partial record DrawingLimits(ulong MaxPagePixels, ulong MaxPlateBy
 /// <param name="MaxJbig2TextInstances">Symbols that one text region of a JBIG2 image places.</param>
 /// <param name="MaxJbig2TableLines">Lines of one code table that a JBIG2 image has of its own.</param>
 /// <param name="MaxJbig2WorkMultiple">Work of decoding one JBIG2 image, for each of its pixels.</param>
-public sealed partial record ImageLimits(uint MaxJbig2Symbols, ulong MaxJbig2SymbolPixels, uint MaxJbig2SymbolPageMultiple, uint MaxJbig2TextInstances, ulong MaxJbig2TableLines, ulong MaxJbig2WorkMultiple) : IValue
+/// <param name="MaxPngSamples">Samples of one PNG picture that a document of another format has, or is.</param>
+/// <param name="MaxTiffSamples">Samples of one TIFF picture.</param>
+/// <param name="MaxBmpSamples">Samples of one BMP picture.</param>
+/// <param name="MaxGifSamples">Samples of one GIF picture.</param>
+/// <param name="MaxWebpSamples">Samples of one WebP picture.</param>
+/// <param name="MaxAnimationSamples">Samples of all the frames of one animation.</param>
+public sealed partial record ImageLimits(uint MaxJbig2Symbols, ulong MaxJbig2SymbolPixels, uint MaxJbig2SymbolPageMultiple, uint MaxJbig2TextInstances, ulong MaxJbig2TableLines, ulong MaxJbig2WorkMultiple, ulong MaxPngSamples, ulong MaxTiffSamples, ulong MaxBmpSamples, ulong MaxGifSamples, ulong MaxWebpSamples, ulong MaxAnimationSamples) : IValue
 {
     /// <summary>The facade's default, to set the fields of.</summary>
     public static ImageLimits Default
@@ -199,7 +212,7 @@ public sealed partial record ModelLimits(ulong MaxPages, ulong MaxKidsFollowedAg
 /// <param name="MaxNameLen">Bytes kept of one name. See <c>MAX_NAME_LEN</c>.</param>
 /// <param name="MaxArrayLen">Elements kept of one array. See <c>MAX_ARRAY_LEN</c>.</param>
 /// <param name="MaxDictEntries">Entries kept of one dictionary. See <c>MAX_DICT_ENTRIES</c>.</param>
-/// <param name="MaxWarnings">Warnings a document keeps; the one that says that there were more is kept at any value. See <c>MAX_WARNINGS</c>.</param>
+/// <param name="MaxWarnings">Warnings a document keeps, and defects that are listed where it is validated; the one that says that there were more is kept at any value. See <c>MAX_WARNINGS</c>.</param>
 /// <param name="MaxXrefChain">Cross-reference sections read along <c>/Prev</c>. See <c>MAX_XREF_CHAIN</c>.</param>
 /// <param name="MaxXrefDecoded">Bytes that the cross-reference streams of a file decode to together. See <c>MAX_XREF_DECODED</c>.</param>
 /// <param name="MaxResolveDepth">References followed from one to the next. See <c>MAX_RESOLVE_DEPTH</c>.</param>
@@ -247,6 +260,79 @@ public sealed partial record ScriptLimits(ulong MaxScriptLen, ulong MaxScriptTot
         {
             Native.Check(Native.tpdf_script_limits_default(out var answer));
             return Crossing.Take(answer, Codec.ReadScriptLimits);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>
+/// What a comic is held to that is a RAR, a 7z or a tar archive
+/// (<c>DocumentLimits::archives</c>). One that is a ZIP has <c>DocumentLimits::zip</c>.
+/// </summary>
+/// <param name="MaxRarEntries">Entries of a RAR archive.</param>
+/// <param name="MaxRarHeaderBytes">Bytes of the header of one.</param>
+/// <param name="MaxRarNameLen">Bytes of its name.</param>
+/// <param name="Max7zEntries">Entries of a 7z archive.</param>
+/// <param name="Max7zFolders">Folders of one, each of entries that are packed together.</param>
+/// <param name="Max7zCoders">Coders that one folder goes through.</param>
+/// <param name="Max7zUnpacked">Bytes that one folder unpacks to.</param>
+/// <param name="Max7zNameLen">Bytes of the name of one entry.</param>
+/// <param name="MaxTarEntries">Entries of a tar archive.</param>
+/// <param name="MaxTarNameLen">Bytes of the name of one.</param>
+public sealed partial record ArchiveLimits(ulong MaxRarEntries, ulong MaxRarHeaderBytes, ulong MaxRarNameLen, ulong Max7zEntries, ulong Max7zFolders, ulong Max7zCoders, ulong Max7zUnpacked, ulong Max7zNameLen, ulong MaxTarEntries, ulong MaxTarNameLen) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static ArchiveLimits Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_archive_limits_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadArchiveLimits);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>
+/// What a document that is no PDF is held to while it is made one, beside its archive, its
+/// markup and its layout (<c>DocumentLimits::formats</c>).
+/// </summary>
+/// <param name="MaxSynthesisedPdf">Bytes of the PDF that it is made.</param>
+/// <param name="MaxGunzippedBytes">Bytes that are taken out of gzip files, all together.</param>
+/// <param name="MaxGzipNesting">Gzip files within one another.</param>
+/// <param name="MaxPrologBytes">Bytes before the root element of markup, where what it is of is not known otherwise.</param>
+/// <param name="MaxCbzPages">Pages of a comic.</param>
+/// <param name="MaxComicInfoBytes">Bytes of what a comic says of itself, its <c>ComicInfo.xml</c>.</param>
+/// <param name="MaxXpsParts">Parts of an XPS package.</param>
+/// <param name="MaxXpsPages">Pages of one.</param>
+/// <param name="MaxXpsElements">Elements that its pages draw, all together.</param>
+/// <param name="MaxXpsSegments">Segments of the paths that they draw.</param>
+/// <param name="MaxXpsGlyphs">Glyphs that they place.</param>
+/// <param name="MaxXpsResourceDepth">Resources of one that lead to one another.</param>
+/// <param name="MaxXpsVisualDepth">Brushes of one that are drawings, within one another.</param>
+/// <param name="MaxOcfPathLen">Bytes of one path within a book's container.</param>
+/// <param name="MaxEpubManifestItems">Items of a book's manifest.</param>
+/// <param name="MaxEpubSpineItems">Items of its spine.</param>
+/// <param name="MaxEpubFallbackDepth">Items that stand in for one another, one after another.</param>
+/// <param name="MaxNavDepth">Levels of its table of contents.</param>
+/// <param name="MaxNavSiblings">Entries of one level of that.</param>
+/// <param name="MaxUnpackedFace">Bytes of one of its fonts once that is out of its container.</param>
+/// <param name="MaxTextCharacters">Characters of a plain text, or of a mail.</param>
+/// <param name="MaxMarkdownNesting">Blocks of a Markdown document within one another.</param>
+/// <param name="MaxMarkdownReferenceBytes">Bytes that the references of one are written out as, or as many as it has itself.</param>
+/// <param name="MaxMailParts">Parts of a mail.</param>
+/// <param name="MaxMailNesting">Parts of one within one another.</param>
+public sealed partial record FormatLimits(ulong MaxSynthesisedPdf, ulong MaxGunzippedBytes, ulong MaxGzipNesting, ulong MaxPrologBytes, ulong MaxCbzPages, ulong MaxComicInfoBytes, ulong MaxXpsParts, ulong MaxXpsPages, ulong MaxXpsElements, ulong MaxXpsSegments, ulong MaxXpsGlyphs, ulong MaxXpsResourceDepth, ulong MaxXpsVisualDepth, ulong MaxOcfPathLen, ulong MaxEpubManifestItems, ulong MaxEpubSpineItems, ulong MaxEpubFallbackDepth, ulong MaxNavDepth, ulong MaxNavSiblings, ulong MaxUnpackedFace, ulong MaxTextCharacters, ulong MaxMarkdownNesting, ulong MaxMarkdownReferenceBytes, ulong MaxMailParts, ulong MaxMailNesting) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static FormatLimits Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_format_limits_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadFormatLimits);
         }
     }
 
@@ -304,11 +390,11 @@ internal static partial class Codec
     }
 
     internal static DocumentLimits ReadDocumentLimits(BlockReader r)
-        => r.Done(r.Record(1538) - 7, new DocumentLimits(Codec.ReadObjectLimits(r), Codec.ReadModelLimits(r), Codec.ReadScriptLimits(r), Codec.ReadImageLimits(r), Codec.ReadColourLimits(r), Codec.ReadContentLimits(r), Codec.ReadDrawingLimits(r)));
+        => r.Done(r.Record(1538) - 14, new DocumentLimits(Codec.ReadObjectLimits(r), Codec.ReadModelLimits(r), Codec.ReadScriptLimits(r), Codec.ReadImageLimits(r), Codec.ReadColourLimits(r), Codec.ReadContentLimits(r), Codec.ReadDrawingLimits(r), Codec.ReadFormatLimits(r), Codec.ReadZipLimits(r), Codec.ReadArchiveLimits(r), Codec.ReadXmlLimits(r), Codec.ReadCssLimits(r), Codec.ReadBoxLayoutLimits(r), Codec.ReadSvgLimits(r)));
 
     internal static void Write(BlockWriter w, DocumentLimits v)
     {
-        w.Record(1538, 0, 7);
+        w.Record(1538, 0, 14);
         Codec.Write(w, v.Objects);
         Codec.Write(w, v.Model);
         Codec.Write(w, v.Scripts);
@@ -316,6 +402,13 @@ internal static partial class Codec
         Codec.Write(w, v.Colours);
         Codec.Write(w, v.Content);
         Codec.Write(w, v.Drawing);
+        Codec.Write(w, v.Formats);
+        Codec.Write(w, v.Zip);
+        Codec.Write(w, v.Archives);
+        Codec.Write(w, v.Xml);
+        Codec.Write(w, v.Css);
+        Codec.Write(w, v.Layout);
+        Codec.Write(w, v.Svg);
     }
 
     internal static DrawingLimits ReadDrawingLimits(BlockReader r)
@@ -335,17 +428,23 @@ internal static partial class Codec
     }
 
     internal static ImageLimits ReadImageLimits(BlockReader r)
-        => r.Done(r.Record(1540) - 6, new ImageLimits(checked((uint)r.Uint()), r.Uint(), checked((uint)r.Uint()), checked((uint)r.Uint()), r.Uint(), r.Uint()));
+        => r.Done(r.Record(1540) - 12, new ImageLimits(checked((uint)r.Uint()), r.Uint(), checked((uint)r.Uint()), checked((uint)r.Uint()), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint()));
 
     internal static void Write(BlockWriter w, ImageLimits v)
     {
-        w.Record(1540, 0, 6);
+        w.Record(1540, 0, 12);
         w.Uint(v.MaxJbig2Symbols);
         w.Uint(v.MaxJbig2SymbolPixels);
         w.Uint(v.MaxJbig2SymbolPageMultiple);
         w.Uint(v.MaxJbig2TextInstances);
         w.Uint(v.MaxJbig2TableLines);
         w.Uint(v.MaxJbig2WorkMultiple);
+        w.Uint(v.MaxPngSamples);
+        w.Uint(v.MaxTiffSamples);
+        w.Uint(v.MaxBmpSamples);
+        w.Uint(v.MaxGifSamples);
+        w.Uint(v.MaxWebpSamples);
+        w.Uint(v.MaxAnimationSamples);
     }
 
     internal static LimitRefusal ReadLimitRefusal(BlockReader r)
@@ -419,6 +518,57 @@ internal static partial class Codec
         w.Uint(v.MaxCalcFields);
         w.Uint(v.MaxScriptFunctions);
     }
+
+    internal static ArchiveLimits ReadArchiveLimits(BlockReader r)
+        => r.Done(r.Record(1546) - 10, new ArchiveLimits(r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint()));
+
+    internal static void Write(BlockWriter w, ArchiveLimits v)
+    {
+        w.Record(1546, 0, 10);
+        w.Uint(v.MaxRarEntries);
+        w.Uint(v.MaxRarHeaderBytes);
+        w.Uint(v.MaxRarNameLen);
+        w.Uint(v.Max7zEntries);
+        w.Uint(v.Max7zFolders);
+        w.Uint(v.Max7zCoders);
+        w.Uint(v.Max7zUnpacked);
+        w.Uint(v.Max7zNameLen);
+        w.Uint(v.MaxTarEntries);
+        w.Uint(v.MaxTarNameLen);
+    }
+
+    internal static FormatLimits ReadFormatLimits(BlockReader r)
+        => r.Done(r.Record(1547) - 25, new FormatLimits(r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint()));
+
+    internal static void Write(BlockWriter w, FormatLimits v)
+    {
+        w.Record(1547, 0, 25);
+        w.Uint(v.MaxSynthesisedPdf);
+        w.Uint(v.MaxGunzippedBytes);
+        w.Uint(v.MaxGzipNesting);
+        w.Uint(v.MaxPrologBytes);
+        w.Uint(v.MaxCbzPages);
+        w.Uint(v.MaxComicInfoBytes);
+        w.Uint(v.MaxXpsParts);
+        w.Uint(v.MaxXpsPages);
+        w.Uint(v.MaxXpsElements);
+        w.Uint(v.MaxXpsSegments);
+        w.Uint(v.MaxXpsGlyphs);
+        w.Uint(v.MaxXpsResourceDepth);
+        w.Uint(v.MaxXpsVisualDepth);
+        w.Uint(v.MaxOcfPathLen);
+        w.Uint(v.MaxEpubManifestItems);
+        w.Uint(v.MaxEpubSpineItems);
+        w.Uint(v.MaxEpubFallbackDepth);
+        w.Uint(v.MaxNavDepth);
+        w.Uint(v.MaxNavSiblings);
+        w.Uint(v.MaxUnpackedFace);
+        w.Uint(v.MaxTextCharacters);
+        w.Uint(v.MaxMarkdownNesting);
+        w.Uint(v.MaxMarkdownReferenceBytes);
+        w.Uint(v.MaxMailParts);
+        w.Uint(v.MaxMailNesting);
+    }
 }
 
 internal static partial class Native
@@ -446,6 +596,12 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_script_limits_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_archive_limits_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_format_limits_default(out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_document_limits(IntPtr document, out IntPtr @out);

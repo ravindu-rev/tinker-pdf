@@ -13,22 +13,34 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param maxJbig2TextInstances Symbols that one text region of a JBIG2 image places.
  * @param maxJbig2TableLines Lines of one code table that a JBIG2 image has of its own.
  * @param maxJbig2WorkMultiple Work of decoding one JBIG2 image, for each of its pixels.
+ * @param maxPngSamples Samples of one PNG picture that a document of another format has, or is.
+ * @param maxTiffSamples Samples of one TIFF picture.
+ * @param maxBmpSamples Samples of one BMP picture.
+ * @param maxGifSamples Samples of one GIF picture.
+ * @param maxWebpSamples Samples of one WebP picture.
+ * @param maxAnimationSamples Samples of all the frames of one animation.
  */
-public record ImageLimits(long maxJbig2Symbols, long maxJbig2SymbolPixels, long maxJbig2SymbolPageMultiple, long maxJbig2TextInstances, long maxJbig2TableLines, long maxJbig2WorkMultiple) implements Value {
+public record ImageLimits(long maxJbig2Symbols, long maxJbig2SymbolPixels, long maxJbig2SymbolPageMultiple, long maxJbig2TextInstances, long maxJbig2TableLines, long maxJbig2WorkMultiple, long maxPngSamples, long maxTiffSamples, long maxBmpSamples, long maxGifSamples, long maxWebpSamples, long maxAnimationSamples) implements Value {
     static ImageLimits read(BlockReader r) {
         r.record(1540);
-        return r.done(r.more(6), new ImageLimits(r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned()));
+        return r.done(r.more(12), new ImageLimits(r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned()));
     }
 
     @Override
     public void write(BlockWriter w) {
-        w.record(1540, 0, 6);
+        w.record(1540, 0, 12);
         w.small(maxJbig2Symbols);
         w.unsigned(maxJbig2SymbolPixels);
         w.small(maxJbig2SymbolPageMultiple);
         w.small(maxJbig2TextInstances);
         w.unsigned(maxJbig2TableLines);
         w.unsigned(maxJbig2WorkMultiple);
+        w.unsigned(maxPngSamples);
+        w.unsigned(maxTiffSamples);
+        w.unsigned(maxBmpSamples);
+        w.unsigned(maxGifSamples);
+        w.unsigned(maxWebpSamples);
+        w.unsigned(maxAnimationSamples);
     }
 
     /** The facade's default, to set the fields of. */
@@ -42,31 +54,61 @@ public record ImageLimits(long maxJbig2Symbols, long maxJbig2SymbolPixels, long 
 
     /** The same with another {@link #maxJbig2Symbols}. */
     public ImageLimits withMaxJbig2Symbols(long maxJbig2Symbols) {
-        return new ImageLimits(maxJbig2Symbols, maxJbig2SymbolPixels, maxJbig2SymbolPageMultiple, maxJbig2TextInstances, maxJbig2TableLines, maxJbig2WorkMultiple);
+        return new ImageLimits(maxJbig2Symbols, maxJbig2SymbolPixels, maxJbig2SymbolPageMultiple, maxJbig2TextInstances, maxJbig2TableLines, maxJbig2WorkMultiple, maxPngSamples, maxTiffSamples, maxBmpSamples, maxGifSamples, maxWebpSamples, maxAnimationSamples);
     }
 
     /** The same with another {@link #maxJbig2SymbolPixels}. */
     public ImageLimits withMaxJbig2SymbolPixels(long maxJbig2SymbolPixels) {
-        return new ImageLimits(maxJbig2Symbols, maxJbig2SymbolPixels, maxJbig2SymbolPageMultiple, maxJbig2TextInstances, maxJbig2TableLines, maxJbig2WorkMultiple);
+        return new ImageLimits(maxJbig2Symbols, maxJbig2SymbolPixels, maxJbig2SymbolPageMultiple, maxJbig2TextInstances, maxJbig2TableLines, maxJbig2WorkMultiple, maxPngSamples, maxTiffSamples, maxBmpSamples, maxGifSamples, maxWebpSamples, maxAnimationSamples);
     }
 
     /** The same with another {@link #maxJbig2SymbolPageMultiple}. */
     public ImageLimits withMaxJbig2SymbolPageMultiple(long maxJbig2SymbolPageMultiple) {
-        return new ImageLimits(maxJbig2Symbols, maxJbig2SymbolPixels, maxJbig2SymbolPageMultiple, maxJbig2TextInstances, maxJbig2TableLines, maxJbig2WorkMultiple);
+        return new ImageLimits(maxJbig2Symbols, maxJbig2SymbolPixels, maxJbig2SymbolPageMultiple, maxJbig2TextInstances, maxJbig2TableLines, maxJbig2WorkMultiple, maxPngSamples, maxTiffSamples, maxBmpSamples, maxGifSamples, maxWebpSamples, maxAnimationSamples);
     }
 
     /** The same with another {@link #maxJbig2TextInstances}. */
     public ImageLimits withMaxJbig2TextInstances(long maxJbig2TextInstances) {
-        return new ImageLimits(maxJbig2Symbols, maxJbig2SymbolPixels, maxJbig2SymbolPageMultiple, maxJbig2TextInstances, maxJbig2TableLines, maxJbig2WorkMultiple);
+        return new ImageLimits(maxJbig2Symbols, maxJbig2SymbolPixels, maxJbig2SymbolPageMultiple, maxJbig2TextInstances, maxJbig2TableLines, maxJbig2WorkMultiple, maxPngSamples, maxTiffSamples, maxBmpSamples, maxGifSamples, maxWebpSamples, maxAnimationSamples);
     }
 
     /** The same with another {@link #maxJbig2TableLines}. */
     public ImageLimits withMaxJbig2TableLines(long maxJbig2TableLines) {
-        return new ImageLimits(maxJbig2Symbols, maxJbig2SymbolPixels, maxJbig2SymbolPageMultiple, maxJbig2TextInstances, maxJbig2TableLines, maxJbig2WorkMultiple);
+        return new ImageLimits(maxJbig2Symbols, maxJbig2SymbolPixels, maxJbig2SymbolPageMultiple, maxJbig2TextInstances, maxJbig2TableLines, maxJbig2WorkMultiple, maxPngSamples, maxTiffSamples, maxBmpSamples, maxGifSamples, maxWebpSamples, maxAnimationSamples);
     }
 
     /** The same with another {@link #maxJbig2WorkMultiple}. */
     public ImageLimits withMaxJbig2WorkMultiple(long maxJbig2WorkMultiple) {
-        return new ImageLimits(maxJbig2Symbols, maxJbig2SymbolPixels, maxJbig2SymbolPageMultiple, maxJbig2TextInstances, maxJbig2TableLines, maxJbig2WorkMultiple);
+        return new ImageLimits(maxJbig2Symbols, maxJbig2SymbolPixels, maxJbig2SymbolPageMultiple, maxJbig2TextInstances, maxJbig2TableLines, maxJbig2WorkMultiple, maxPngSamples, maxTiffSamples, maxBmpSamples, maxGifSamples, maxWebpSamples, maxAnimationSamples);
+    }
+
+    /** The same with another {@link #maxPngSamples}. */
+    public ImageLimits withMaxPngSamples(long maxPngSamples) {
+        return new ImageLimits(maxJbig2Symbols, maxJbig2SymbolPixels, maxJbig2SymbolPageMultiple, maxJbig2TextInstances, maxJbig2TableLines, maxJbig2WorkMultiple, maxPngSamples, maxTiffSamples, maxBmpSamples, maxGifSamples, maxWebpSamples, maxAnimationSamples);
+    }
+
+    /** The same with another {@link #maxTiffSamples}. */
+    public ImageLimits withMaxTiffSamples(long maxTiffSamples) {
+        return new ImageLimits(maxJbig2Symbols, maxJbig2SymbolPixels, maxJbig2SymbolPageMultiple, maxJbig2TextInstances, maxJbig2TableLines, maxJbig2WorkMultiple, maxPngSamples, maxTiffSamples, maxBmpSamples, maxGifSamples, maxWebpSamples, maxAnimationSamples);
+    }
+
+    /** The same with another {@link #maxBmpSamples}. */
+    public ImageLimits withMaxBmpSamples(long maxBmpSamples) {
+        return new ImageLimits(maxJbig2Symbols, maxJbig2SymbolPixels, maxJbig2SymbolPageMultiple, maxJbig2TextInstances, maxJbig2TableLines, maxJbig2WorkMultiple, maxPngSamples, maxTiffSamples, maxBmpSamples, maxGifSamples, maxWebpSamples, maxAnimationSamples);
+    }
+
+    /** The same with another {@link #maxGifSamples}. */
+    public ImageLimits withMaxGifSamples(long maxGifSamples) {
+        return new ImageLimits(maxJbig2Symbols, maxJbig2SymbolPixels, maxJbig2SymbolPageMultiple, maxJbig2TextInstances, maxJbig2TableLines, maxJbig2WorkMultiple, maxPngSamples, maxTiffSamples, maxBmpSamples, maxGifSamples, maxWebpSamples, maxAnimationSamples);
+    }
+
+    /** The same with another {@link #maxWebpSamples}. */
+    public ImageLimits withMaxWebpSamples(long maxWebpSamples) {
+        return new ImageLimits(maxJbig2Symbols, maxJbig2SymbolPixels, maxJbig2SymbolPageMultiple, maxJbig2TextInstances, maxJbig2TableLines, maxJbig2WorkMultiple, maxPngSamples, maxTiffSamples, maxBmpSamples, maxGifSamples, maxWebpSamples, maxAnimationSamples);
+    }
+
+    /** The same with another {@link #maxAnimationSamples}. */
+    public ImageLimits withMaxAnimationSamples(long maxAnimationSamples) {
+        return new ImageLimits(maxJbig2Symbols, maxJbig2SymbolPixels, maxJbig2SymbolPageMultiple, maxJbig2TextInstances, maxJbig2TableLines, maxJbig2WorkMultiple, maxPngSamples, maxTiffSamples, maxBmpSamples, maxGifSamples, maxWebpSamples, maxAnimationSamples);
     }
 }

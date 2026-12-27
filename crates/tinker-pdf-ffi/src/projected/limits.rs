@@ -66,6 +66,18 @@ pub type TpdfObjectLimits = TpdfValue;
 /// module that bounds how they are read and run.
 pub type TpdfScriptLimits = TpdfValue;
 
+/// `ArchiveLimits`.
+///
+/// What a comic is held to that is a RAR, a 7z or a tar archive
+/// (`DocumentLimits::archives`). One that is a ZIP has `DocumentLimits::zip`.
+pub type TpdfArchiveLimits = TpdfValue;
+
+/// `FormatLimits`.
+///
+/// What a document that is no PDF is held to while it is made one, beside its archive, its
+/// markup and its layout (`DocumentLimits::formats`).
+pub type TpdfFormatLimits = TpdfValue;
+
 /// The facade's default of `ColourLimits`, to set the fields of.
 ///
 /// # Safety
@@ -180,6 +192,36 @@ pub unsafe extern "C" fn tpdf_script_limits_default(out: *mut *mut TpdfScriptLim
     crossing::call(|cx| {
         crossing::ready(out)?;
         crossing::hand(out, <tinker_pdf::ScriptLimits>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `ArchiveLimits`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_archive_limits_default(
+    out: *mut *mut TpdfArchiveLimits,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::ArchiveLimits>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `FormatLimits`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_format_limits_default(out: *mut *mut TpdfFormatLimits) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::FormatLimits>::default(), cx);
         Ok(())
     })
 }

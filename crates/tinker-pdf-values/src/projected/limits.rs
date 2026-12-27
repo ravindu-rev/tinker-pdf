@@ -121,6 +121,13 @@ impl Take for tinker_pdf::DocumentLimits {
                 Take::take(self.colours, cx),
                 Take::take(self.content, cx),
                 Take::take(self.drawing, cx),
+                Take::take(self.formats, cx),
+                Take::take(self.zip, cx),
+                Take::take(self.archives, cx),
+                Take::take(self.xml, cx),
+                Take::take(self.css, cx),
+                Take::take(self.layout, cx),
+                Take::take(self.svg, cx),
             ],
         }
     }
@@ -129,7 +136,7 @@ impl Take for tinker_pdf::DocumentLimits {
 impl<'a> Make<'a> for tinker_pdf::DocumentLimits {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 1538, "a DocumentLimits")?;
-        over(fields, 7)?;
+        over(fields, 14)?;
         let mut own = <tinker_pdf::DocumentLimits>::default();
         set(fields, 0, "objects", cx, &mut own.objects)?;
         set(fields, 1, "model", cx, &mut own.model)?;
@@ -138,6 +145,13 @@ impl<'a> Make<'a> for tinker_pdf::DocumentLimits {
         set(fields, 4, "colours", cx, &mut own.colours)?;
         set(fields, 5, "content", cx, &mut own.content)?;
         set(fields, 6, "drawing", cx, &mut own.drawing)?;
+        set(fields, 7, "formats", cx, &mut own.formats)?;
+        set(fields, 8, "zip", cx, &mut own.zip)?;
+        set(fields, 9, "archives", cx, &mut own.archives)?;
+        set(fields, 10, "xml", cx, &mut own.xml)?;
+        set(fields, 11, "css", cx, &mut own.css)?;
+        set(fields, 12, "layout", cx, &mut own.layout)?;
+        set(fields, 13, "svg", cx, &mut own.svg)?;
         Ok(own)
     }
 }
@@ -214,6 +228,12 @@ impl Take for tinker_pdf::ImageLimits {
                 Take::take(self.max_jbig2_text_instances, cx),
                 Take::take(self.max_jbig2_table_lines, cx),
                 Take::take(self.max_jbig2_work_multiple, cx),
+                Take::take(self.max_png_samples, cx),
+                Take::take(self.max_tiff_samples, cx),
+                Take::take(self.max_bmp_samples, cx),
+                Take::take(self.max_gif_samples, cx),
+                Take::take(self.max_webp_samples, cx),
+                Take::take(self.max_animation_samples, cx),
             ],
         }
     }
@@ -222,7 +242,7 @@ impl Take for tinker_pdf::ImageLimits {
 impl<'a> Make<'a> for tinker_pdf::ImageLimits {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 1540, "a ImageLimits")?;
-        over(fields, 6)?;
+        over(fields, 12)?;
         let mut own = <tinker_pdf::ImageLimits>::default();
         set(
             fields,
@@ -265,6 +285,24 @@ impl<'a> Make<'a> for tinker_pdf::ImageLimits {
             "max_jbig2_work_multiple",
             cx,
             &mut own.max_jbig2_work_multiple,
+        )?;
+        set(fields, 6, "max_png_samples", cx, &mut own.max_png_samples)?;
+        set(fields, 7, "max_tiff_samples", cx, &mut own.max_tiff_samples)?;
+        set(fields, 8, "max_bmp_samples", cx, &mut own.max_bmp_samples)?;
+        set(fields, 9, "max_gif_samples", cx, &mut own.max_gif_samples)?;
+        set(
+            fields,
+            10,
+            "max_webp_samples",
+            cx,
+            &mut own.max_webp_samples,
+        )?;
+        set(
+            fields,
+            11,
+            "max_animation_samples",
+            cx,
+            &mut own.max_animation_samples,
         )?;
         Ok(own)
     }
@@ -503,6 +541,212 @@ impl<'a> Make<'a> for tinker_pdf::ScriptLimits {
             "max_script_functions",
             cx,
             &mut own.max_script_functions,
+        )?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::ArchiveLimits {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1546,
+            arm: 0,
+            fields: vec![
+                Take::take(self.max_rar_entries, cx),
+                Take::take(self.max_rar_header_bytes, cx),
+                Take::take(self.max_rar_name_len, cx),
+                Take::take(self.max_7z_entries, cx),
+                Take::take(self.max_7z_folders, cx),
+                Take::take(self.max_7z_coders, cx),
+                Take::take(self.max_7z_unpacked, cx),
+                Take::take(self.max_7z_name_len, cx),
+                Take::take(self.max_tar_entries, cx),
+                Take::take(self.max_tar_name_len, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::ArchiveLimits {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1546, "a ArchiveLimits")?;
+        over(fields, 10)?;
+        let mut own = <tinker_pdf::ArchiveLimits>::default();
+        set(fields, 0, "max_rar_entries", cx, &mut own.max_rar_entries)?;
+        set(
+            fields,
+            1,
+            "max_rar_header_bytes",
+            cx,
+            &mut own.max_rar_header_bytes,
+        )?;
+        set(fields, 2, "max_rar_name_len", cx, &mut own.max_rar_name_len)?;
+        set(fields, 3, "max_7z_entries", cx, &mut own.max_7z_entries)?;
+        set(fields, 4, "max_7z_folders", cx, &mut own.max_7z_folders)?;
+        set(fields, 5, "max_7z_coders", cx, &mut own.max_7z_coders)?;
+        set(fields, 6, "max_7z_unpacked", cx, &mut own.max_7z_unpacked)?;
+        set(fields, 7, "max_7z_name_len", cx, &mut own.max_7z_name_len)?;
+        set(fields, 8, "max_tar_entries", cx, &mut own.max_tar_entries)?;
+        set(fields, 9, "max_tar_name_len", cx, &mut own.max_tar_name_len)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::FormatLimits {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1547,
+            arm: 0,
+            fields: vec![
+                Take::take(self.max_synthesised_pdf, cx),
+                Take::take(self.max_gunzipped_bytes, cx),
+                Take::take(self.max_gzip_nesting, cx),
+                Take::take(self.max_prolog_bytes, cx),
+                Take::take(self.max_cbz_pages, cx),
+                Take::take(self.max_comic_info_bytes, cx),
+                Take::take(self.max_xps_parts, cx),
+                Take::take(self.max_xps_pages, cx),
+                Take::take(self.max_xps_elements, cx),
+                Take::take(self.max_xps_segments, cx),
+                Take::take(self.max_xps_glyphs, cx),
+                Take::take(self.max_xps_resource_depth, cx),
+                Take::take(self.max_xps_visual_depth, cx),
+                Take::take(self.max_ocf_path_len, cx),
+                Take::take(self.max_epub_manifest_items, cx),
+                Take::take(self.max_epub_spine_items, cx),
+                Take::take(self.max_epub_fallback_depth, cx),
+                Take::take(self.max_nav_depth, cx),
+                Take::take(self.max_nav_siblings, cx),
+                Take::take(self.max_unpacked_face, cx),
+                Take::take(self.max_text_characters, cx),
+                Take::take(self.max_markdown_nesting, cx),
+                Take::take(self.max_markdown_reference_bytes, cx),
+                Take::take(self.max_mail_parts, cx),
+                Take::take(self.max_mail_nesting, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::FormatLimits {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1547, "a FormatLimits")?;
+        over(fields, 25)?;
+        let mut own = <tinker_pdf::FormatLimits>::default();
+        set(
+            fields,
+            0,
+            "max_synthesised_pdf",
+            cx,
+            &mut own.max_synthesised_pdf,
+        )?;
+        set(
+            fields,
+            1,
+            "max_gunzipped_bytes",
+            cx,
+            &mut own.max_gunzipped_bytes,
+        )?;
+        set(fields, 2, "max_gzip_nesting", cx, &mut own.max_gzip_nesting)?;
+        set(fields, 3, "max_prolog_bytes", cx, &mut own.max_prolog_bytes)?;
+        set(fields, 4, "max_cbz_pages", cx, &mut own.max_cbz_pages)?;
+        set(
+            fields,
+            5,
+            "max_comic_info_bytes",
+            cx,
+            &mut own.max_comic_info_bytes,
+        )?;
+        set(fields, 6, "max_xps_parts", cx, &mut own.max_xps_parts)?;
+        set(fields, 7, "max_xps_pages", cx, &mut own.max_xps_pages)?;
+        set(fields, 8, "max_xps_elements", cx, &mut own.max_xps_elements)?;
+        set(fields, 9, "max_xps_segments", cx, &mut own.max_xps_segments)?;
+        set(fields, 10, "max_xps_glyphs", cx, &mut own.max_xps_glyphs)?;
+        set(
+            fields,
+            11,
+            "max_xps_resource_depth",
+            cx,
+            &mut own.max_xps_resource_depth,
+        )?;
+        set(
+            fields,
+            12,
+            "max_xps_visual_depth",
+            cx,
+            &mut own.max_xps_visual_depth,
+        )?;
+        set(
+            fields,
+            13,
+            "max_ocf_path_len",
+            cx,
+            &mut own.max_ocf_path_len,
+        )?;
+        set(
+            fields,
+            14,
+            "max_epub_manifest_items",
+            cx,
+            &mut own.max_epub_manifest_items,
+        )?;
+        set(
+            fields,
+            15,
+            "max_epub_spine_items",
+            cx,
+            &mut own.max_epub_spine_items,
+        )?;
+        set(
+            fields,
+            16,
+            "max_epub_fallback_depth",
+            cx,
+            &mut own.max_epub_fallback_depth,
+        )?;
+        set(fields, 17, "max_nav_depth", cx, &mut own.max_nav_depth)?;
+        set(
+            fields,
+            18,
+            "max_nav_siblings",
+            cx,
+            &mut own.max_nav_siblings,
+        )?;
+        set(
+            fields,
+            19,
+            "max_unpacked_face",
+            cx,
+            &mut own.max_unpacked_face,
+        )?;
+        set(
+            fields,
+            20,
+            "max_text_characters",
+            cx,
+            &mut own.max_text_characters,
+        )?;
+        set(
+            fields,
+            21,
+            "max_markdown_nesting",
+            cx,
+            &mut own.max_markdown_nesting,
+        )?;
+        set(
+            fields,
+            22,
+            "max_markdown_reference_bytes",
+            cx,
+            &mut own.max_markdown_reference_bytes,
+        )?;
+        set(fields, 23, "max_mail_parts", cx, &mut own.max_mail_parts)?;
+        set(
+            fields,
+            24,
+            "max_mail_nesting",
+            cx,
+            &mut own.max_mail_nesting,
         )?;
         Ok(own)
     }

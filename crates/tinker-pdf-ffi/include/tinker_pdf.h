@@ -5722,6 +5722,18 @@ typedef TpdfValue TpdfObjectLimits;
 // module that bounds how they are read and run.
 typedef TpdfValue TpdfScriptLimits;
 
+// `ArchiveLimits`.
+//
+// What a comic is held to that is a RAR, a 7z or a tar archive
+// (`DocumentLimits::archives`). One that is a ZIP has `DocumentLimits::zip`.
+typedef TpdfValue TpdfArchiveLimits;
+
+// `FormatLimits`.
+//
+// What a document that is no PDF is held to while it is made one, beside its archive, its
+// markup and its layout (`DocumentLimits::formats`).
+typedef TpdfValue TpdfFormatLimits;
+
 // `AnnotationFlags`.
 //
 // `/F`, the annotation flags (12.5.3, Table 165).
@@ -25533,6 +25545,20 @@ enum TpdfStatus tpdf_object_limits_default(TpdfObjectLimits **out);
 //
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_script_limits_default(TpdfScriptLimits **out);
+
+// The facade's default of `ArchiveLimits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_archive_limits_default(TpdfArchiveLimits **out);
+
+// The facade's default of `FormatLimits`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_format_limits_default(TpdfFormatLimits **out);
 
 // `Document::limits`.
 //

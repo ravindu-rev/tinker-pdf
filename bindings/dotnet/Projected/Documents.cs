@@ -498,6 +498,15 @@ public abstract partial record DefectKind : IValue
     /// <summary>7.4: the filter chain refused the data.</summary>
     public sealed record StreamDoesNotDecode() : DefectKind;
 
+    /// <summary>
+    /// More defects were found than a list has room for
+    /// (<c>crate::limits::ObjectLimits::max_warnings</c>). Those before this one
+    /// are the first that were found, and behind them one of each kind, each
+    /// part of the file and each tier that is not among them: every rule that
+    /// is broken is named, and how often is not told.
+    /// </summary>
+    public sealed record DefectCapReached() : DefectKind;
+
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 
     /// <summary>A short stable identifier, for a report's per-kind counts.</summary>
@@ -1777,6 +1786,7 @@ internal static partial class Codec
             66 => r.Done<DefectKind>(fields - 0, new DefectKind.StreamLengthUnresolved()),
             67 => r.Done<DefectKind>(fields - 2, new DefectKind.StreamLengthNotExact(r.Uint(), r.OptionValue(r => r.Uint()))),
             68 => r.Done<DefectKind>(fields - 0, new DefectKind.StreamDoesNotDecode()),
+            69 => r.Done<DefectKind>(fields - 0, new DefectKind.DefectCapReached()),
             _ => throw r.Unknown("DefectKind", arm),
         };
     }
@@ -2030,6 +2040,9 @@ internal static partial class Codec
                 break;
             case DefectKind.StreamDoesNotDecode arm:
                 w.Record(13, 68, 0);
+                break;
+            case DefectKind.DefectCapReached arm:
+                w.Record(13, 69, 0);
                 break;
         }
     }

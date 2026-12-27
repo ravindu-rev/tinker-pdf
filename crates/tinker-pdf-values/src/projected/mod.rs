@@ -362,6 +362,8 @@ pub fn default_of(of: u16, cx: &crate::Cx) -> Option<crate::Node> {
         1542 => <tinker_pdf::ModelLimits>::default().take(cx),
         1543 => <tinker_pdf::ObjectLimits>::default().take(cx),
         1544 => <tinker_pdf::ScriptLimits>::default().take(cx),
+        1546 => <tinker_pdf::ArchiveLimits>::default().take(cx),
+        1547 => <tinker_pdf::FormatLimits>::default().take(cx),
         _ => return None,
     })
 }

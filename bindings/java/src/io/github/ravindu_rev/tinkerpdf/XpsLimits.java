@@ -13,16 +13,20 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param maxSynthesised Bytes of the document handed to the parser. Shared with the comic path rather than duplicated — see <code>MAX_SYNTHESISED_PDF</code>, whose argument is about the writer and not about the container.
  * @param xml What the markup reader is allowed to spend, per part.
  * @param zipNameLen The archive reader's own name cap.
+ * @param maxResourceDepth Resources that lead to one another. See <code>MAX_XPS_RESOURCE_DEPTH</code>.
+ * @param maxVisualDepth Brushes that are drawings, within one another. See <code>MAX_XPS_VISUAL_DEPTH</code>.
+ * @param images What a picture is decoded under, by its format.
+ * @param colours What a colour profile is read under.
  */
-public record XpsLimits(long maxParts, long maxPages, long maxElements, long maxSegments, long maxGlyphs, long maxSynthesised, XmlLimits xml, long zipNameLen) implements Value {
+public record XpsLimits(long maxParts, long maxPages, long maxElements, long maxSegments, long maxGlyphs, long maxSynthesised, XmlLimits xml, long zipNameLen, long maxResourceDepth, long maxVisualDepth, ImageLimits images, ColourLimits colours) implements Value {
     static XpsLimits read(BlockReader r) {
         r.record(434);
-        return r.done(r.more(8), new XpsLimits(r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), XmlLimits.read(r), r.unsigned()));
+        return r.done(r.more(12), new XpsLimits(r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), XmlLimits.read(r), r.unsigned(), r.unsigned(), r.unsigned(), ImageLimits.read(r), ColourLimits.read(r)));
     }
 
     @Override
     public void write(BlockWriter w) {
-        w.record(434, 0, 8);
+        w.record(434, 0, 12);
         w.unsigned(maxParts);
         w.unsigned(maxPages);
         w.unsigned(maxElements);
@@ -31,6 +35,10 @@ public record XpsLimits(long maxParts, long maxPages, long maxElements, long max
         w.unsigned(maxSynthesised);
         w.value(xml);
         w.unsigned(zipNameLen);
+        w.unsigned(maxResourceDepth);
+        w.unsigned(maxVisualDepth);
+        w.value(images);
+        w.value(colours);
     }
 
     /** The facade's default, to set the fields of. */
@@ -44,41 +52,61 @@ public record XpsLimits(long maxParts, long maxPages, long maxElements, long max
 
     /** The same with another {@link #maxParts}. */
     public XpsLimits withMaxParts(long maxParts) {
-        return new XpsLimits(maxParts, maxPages, maxElements, maxSegments, maxGlyphs, maxSynthesised, xml, zipNameLen);
+        return new XpsLimits(maxParts, maxPages, maxElements, maxSegments, maxGlyphs, maxSynthesised, xml, zipNameLen, maxResourceDepth, maxVisualDepth, images, colours);
     }
 
     /** The same with another {@link #maxPages}. */
     public XpsLimits withMaxPages(long maxPages) {
-        return new XpsLimits(maxParts, maxPages, maxElements, maxSegments, maxGlyphs, maxSynthesised, xml, zipNameLen);
+        return new XpsLimits(maxParts, maxPages, maxElements, maxSegments, maxGlyphs, maxSynthesised, xml, zipNameLen, maxResourceDepth, maxVisualDepth, images, colours);
     }
 
     /** The same with another {@link #maxElements}. */
     public XpsLimits withMaxElements(long maxElements) {
-        return new XpsLimits(maxParts, maxPages, maxElements, maxSegments, maxGlyphs, maxSynthesised, xml, zipNameLen);
+        return new XpsLimits(maxParts, maxPages, maxElements, maxSegments, maxGlyphs, maxSynthesised, xml, zipNameLen, maxResourceDepth, maxVisualDepth, images, colours);
     }
 
     /** The same with another {@link #maxSegments}. */
     public XpsLimits withMaxSegments(long maxSegments) {
-        return new XpsLimits(maxParts, maxPages, maxElements, maxSegments, maxGlyphs, maxSynthesised, xml, zipNameLen);
+        return new XpsLimits(maxParts, maxPages, maxElements, maxSegments, maxGlyphs, maxSynthesised, xml, zipNameLen, maxResourceDepth, maxVisualDepth, images, colours);
     }
 
     /** The same with another {@link #maxGlyphs}. */
     public XpsLimits withMaxGlyphs(long maxGlyphs) {
-        return new XpsLimits(maxParts, maxPages, maxElements, maxSegments, maxGlyphs, maxSynthesised, xml, zipNameLen);
+        return new XpsLimits(maxParts, maxPages, maxElements, maxSegments, maxGlyphs, maxSynthesised, xml, zipNameLen, maxResourceDepth, maxVisualDepth, images, colours);
     }
 
     /** The same with another {@link #maxSynthesised}. */
     public XpsLimits withMaxSynthesised(long maxSynthesised) {
-        return new XpsLimits(maxParts, maxPages, maxElements, maxSegments, maxGlyphs, maxSynthesised, xml, zipNameLen);
+        return new XpsLimits(maxParts, maxPages, maxElements, maxSegments, maxGlyphs, maxSynthesised, xml, zipNameLen, maxResourceDepth, maxVisualDepth, images, colours);
     }
 
     /** The same with another {@link #xml}. */
     public XpsLimits withXml(XmlLimits xml) {
-        return new XpsLimits(maxParts, maxPages, maxElements, maxSegments, maxGlyphs, maxSynthesised, xml, zipNameLen);
+        return new XpsLimits(maxParts, maxPages, maxElements, maxSegments, maxGlyphs, maxSynthesised, xml, zipNameLen, maxResourceDepth, maxVisualDepth, images, colours);
     }
 
     /** The same with another {@link #zipNameLen}. */
     public XpsLimits withZipNameLen(long zipNameLen) {
-        return new XpsLimits(maxParts, maxPages, maxElements, maxSegments, maxGlyphs, maxSynthesised, xml, zipNameLen);
+        return new XpsLimits(maxParts, maxPages, maxElements, maxSegments, maxGlyphs, maxSynthesised, xml, zipNameLen, maxResourceDepth, maxVisualDepth, images, colours);
+    }
+
+    /** The same with another {@link #maxResourceDepth}. */
+    public XpsLimits withMaxResourceDepth(long maxResourceDepth) {
+        return new XpsLimits(maxParts, maxPages, maxElements, maxSegments, maxGlyphs, maxSynthesised, xml, zipNameLen, maxResourceDepth, maxVisualDepth, images, colours);
+    }
+
+    /** The same with another {@link #maxVisualDepth}. */
+    public XpsLimits withMaxVisualDepth(long maxVisualDepth) {
+        return new XpsLimits(maxParts, maxPages, maxElements, maxSegments, maxGlyphs, maxSynthesised, xml, zipNameLen, maxResourceDepth, maxVisualDepth, images, colours);
+    }
+
+    /** The same with another {@link #images}. */
+    public XpsLimits withImages(ImageLimits images) {
+        return new XpsLimits(maxParts, maxPages, maxElements, maxSegments, maxGlyphs, maxSynthesised, xml, zipNameLen, maxResourceDepth, maxVisualDepth, images, colours);
+    }
+
+    /** The same with another {@link #colours}. */
+    public XpsLimits withColours(ColourLimits colours) {
+        return new XpsLimits(maxParts, maxPages, maxElements, maxSegments, maxGlyphs, maxSynthesised, xml, zipNameLen, maxResourceDepth, maxVisualDepth, images, colours);
     }
 }

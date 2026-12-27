@@ -766,6 +766,20 @@ public sealed interface DefectKind extends Value {
         }
     }
 
+    /**
+     * More defects were found than a list has room for
+     * (<code>crate::limits::ObjectLimits::max_warnings</code>). Those before this one
+     * are the first that were found, and behind them one of each kind, each
+     * part of the file and each tier that is not among them: every rule that
+     * is broken is named, and how often is not told.
+     */
+    record DefectCapReached() implements DefectKind {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(13, 69, 0);
+        }
+    }
+
     /** Reads one, which a call that answers with it does. */
     static DefectKind read(BlockReader r) {
         int arm = r.record(13);
@@ -839,6 +853,7 @@ public sealed interface DefectKind extends Value {
             case 66 -> r.done(r.more(0), new StreamLengthUnresolved());
             case 67 -> r.done(r.more(2), new StreamLengthNotExact(r.unsigned(), r.option(x0 -> r.unsigned())));
             case 68 -> r.done(r.more(0), new StreamDoesNotDecode());
+            case 69 -> r.done(r.more(0), new DefectCapReached());
             default -> throw BlockReader.unknown("DefectKind", arm);
         };
     }

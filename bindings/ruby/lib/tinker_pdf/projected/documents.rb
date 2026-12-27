@@ -209,6 +209,7 @@ module TinkerPdf
   # StreamLengthUnresolved:: 7.3.8.2: `/Length` is absent, or indirect and unresolvable.
   # StreamLengthNotExact:: 7.3.8.1: the declared length does not reach `endstream`.
   # StreamDoesNotDecode:: 7.4: the filter chain refused the data.
+  # DefectCapReached:: More defects were found than a list has room for (`crate::limits::ObjectLimits::max_warnings`). Those before this one are the first that were found, and behind them one of each kind, each part of the file and each tier that is not among them: every rule that is broken is named, and how often is not told.
   DefectKind = Values.arms(
     13, 'DefectKind',
     OpenedLenient: [0, { value: '#27;' }],
@@ -279,7 +280,8 @@ module TinkerPdf
     HintValueWrong: [65, { entry: 't' }],
     StreamLengthUnresolved: [66, {}],
     StreamLengthNotExact: [67, { declared: 'u64', actual: '?u64' }],
-    StreamDoesNotDecode: [68, {}]
+    StreamDoesNotDecode: [68, {}],
+    DefectCapReached: [69, {}]
   )
 
   # How a destination positions the page it names (12.3.2.2, Table 151).

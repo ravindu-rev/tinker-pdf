@@ -15,7 +15,11 @@ namespace TinkerPdf;
 /// <param name="MaxSynthesised">Bytes of the document handed to the parser. Shared with the comic path rather than duplicated — see <c>MAX_SYNTHESISED_PDF</c>, whose argument is about the writer and not about the container.</param>
 /// <param name="Xml">What the markup reader is allowed to spend, per part.</param>
 /// <param name="ZipNameLen">The archive reader's own name cap.</param>
-public sealed partial record XpsLimits(ulong MaxParts, ulong MaxPages, ulong MaxElements, ulong MaxSegments, ulong MaxGlyphs, ulong MaxSynthesised, XmlLimits Xml, ulong ZipNameLen) : IValue
+/// <param name="MaxResourceDepth">Resources that lead to one another. See <c>MAX_XPS_RESOURCE_DEPTH</c>.</param>
+/// <param name="MaxVisualDepth">Brushes that are drawings, within one another. See <c>MAX_XPS_VISUAL_DEPTH</c>.</param>
+/// <param name="Images">What a picture is decoded under, by its format.</param>
+/// <param name="Colours">What a colour profile is read under.</param>
+public sealed partial record XpsLimits(ulong MaxParts, ulong MaxPages, ulong MaxElements, ulong MaxSegments, ulong MaxGlyphs, ulong MaxSynthesised, XmlLimits Xml, ulong ZipNameLen, ulong MaxResourceDepth, ulong MaxVisualDepth, ImageLimits Images, ColourLimits Colours) : IValue
 {
     /// <summary>The facade's default, to set the fields of.</summary>
     public static XpsLimits Default
@@ -555,11 +559,11 @@ public static partial class XpsOpc
 internal static partial class Codec
 {
     internal static XpsLimits ReadXpsLimits(BlockReader r)
-        => r.Done(r.Record(434) - 8, new XpsLimits(r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), Codec.ReadXmlLimits(r), r.Uint()));
+        => r.Done(r.Record(434) - 12, new XpsLimits(r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), Codec.ReadXmlLimits(r), r.Uint(), r.Uint(), r.Uint(), Codec.ReadImageLimits(r), Codec.ReadColourLimits(r)));
 
     internal static void Write(BlockWriter w, XpsLimits v)
     {
-        w.Record(434, 0, 8);
+        w.Record(434, 0, 12);
         w.Uint(v.MaxParts);
         w.Uint(v.MaxPages);
         w.Uint(v.MaxElements);
@@ -568,6 +572,10 @@ internal static partial class Codec
         w.Uint(v.MaxSynthesised);
         Codec.Write(w, v.Xml);
         w.Uint(v.ZipNameLen);
+        w.Uint(v.MaxResourceDepth);
+        w.Uint(v.MaxVisualDepth);
+        Codec.Write(w, v.Images);
+        Codec.Write(w, v.Colours);
     }
 
     internal static XpsRouting ReadXpsRouting(BlockReader r)

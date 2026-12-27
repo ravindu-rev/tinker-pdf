@@ -12,6 +12,8 @@ module TinkerPdf
     extern 'int tpdf_model_limits_default(void **out)'
     extern 'int tpdf_object_limits_default(void **out)'
     extern 'int tpdf_script_limits_default(void **out)'
+    extern 'int tpdf_archive_limits_default(void **out)'
+    extern 'int tpdf_format_limits_default(void **out)'
     extern 'int tpdf_document_limits(void *document, void **out)'
     extern 'int tpdf_document_limits_ceilings(void **out)'
   end
@@ -56,7 +58,14 @@ module TinkerPdf
   # colours:: Its colour profiles, and the functions that its colours go through.
   # content:: The content of its pages, as it is run.
   # drawing:: Its pages, as they are drawn.
-  DocumentLimits = Values.struct(1538, 'DocumentLimits', objects: '#1543;', model: '#1542;', scripts: '#1544;', images: '#1540;', colours: '#1536;', content: '#1537;', drawing: '#1539;')
+  # formats:: One that is no PDF, as it is made one.
+  # zip:: The ZIP archive that a comic, a book or a fixed document is.
+  # archives:: A comic that is an archive of another format.
+  # xml:: Each part of it that is XML or HTML.
+  # css:: The style sheets of a book, all together.
+  # layout:: What is laid out in lines and boxes, all together.
+  # svg:: Each of its pictures that is SVG.
+  DocumentLimits = Values.struct(1538, 'DocumentLimits', objects: '#1543;', model: '#1542;', scripts: '#1544;', images: '#1540;', colours: '#1536;', content: '#1537;', drawing: '#1539;', formats: '#1547;', zip: '#392;', archives: '#1546;', xml: '#357;', css: '#346;', layout: '#339;', svg: '#353;')
 
   # What the pages of a document are held to while they are drawn
   # (`DocumentLimits::drawing`).
@@ -81,7 +90,13 @@ module TinkerPdf
   # max_jbig2_text_instances:: Symbols that one text region of a JBIG2 image places.
   # max_jbig2_table_lines:: Lines of one code table that a JBIG2 image has of its own.
   # max_jbig2_work_multiple:: Work of decoding one JBIG2 image, for each of its pixels.
-  ImageLimits = Values.struct(1540, 'ImageLimits', max_jbig2_symbols: 'u32', max_jbig2_symbol_pixels: 'u64', max_jbig2_symbol_page_multiple: 'u32', max_jbig2_text_instances: 'u32', max_jbig2_table_lines: 'z', max_jbig2_work_multiple: 'u64')
+  # max_png_samples:: Samples of one PNG picture that a document of another format has, or is.
+  # max_tiff_samples:: Samples of one TIFF picture.
+  # max_bmp_samples:: Samples of one BMP picture.
+  # max_gif_samples:: Samples of one GIF picture.
+  # max_webp_samples:: Samples of one WebP picture.
+  # max_animation_samples:: Samples of all the frames of one animation.
+  ImageLimits = Values.struct(1540, 'ImageLimits', max_jbig2_symbols: 'u32', max_jbig2_symbol_pixels: 'u64', max_jbig2_symbol_page_multiple: 'u32', max_jbig2_text_instances: 'u32', max_jbig2_table_lines: 'z', max_jbig2_work_multiple: 'u64', max_png_samples: 'u64', max_tiff_samples: 'u64', max_bmp_samples: 'u64', max_gif_samples: 'u64', max_webp_samples: 'u64', max_animation_samples: 'u64')
 
   # A limit that was asked past the most that it may be (`crate::OpenError::Limit`).
   #
@@ -115,7 +130,7 @@ module TinkerPdf
   # max_name_len:: Bytes kept of one name. See `MAX_NAME_LEN`.
   # max_array_len:: Elements kept of one array. See `MAX_ARRAY_LEN`.
   # max_dict_entries:: Entries kept of one dictionary. See `MAX_DICT_ENTRIES`.
-  # max_warnings:: Warnings a document keeps; the one that says that there were more is kept at any value. See `MAX_WARNINGS`.
+  # max_warnings:: Warnings a document keeps, and defects that are listed where it is validated; the one that says that there were more is kept at any value. See `MAX_WARNINGS`.
   # max_xref_chain:: Cross-reference sections read along `/Prev`. See `MAX_XREF_CHAIN`.
   # max_xref_decoded:: Bytes that the cross-reference streams of a file decode to together. See `MAX_XREF_DECODED`.
   # max_resolve_depth:: References followed from one to the next. See `MAX_RESOLVE_DEPTH`.
@@ -141,6 +156,58 @@ module TinkerPdf
   # max_calc_fields:: Fields that one recalculation calculates. See `MAX_CALC_FIELDS`.
   # max_script_functions:: Functions that a document's own scripts define. See `MAX_SCRIPT_FUNCTIONS`.
   ScriptLimits = Values.struct(1544, 'ScriptLimits', max_script_len: 'z', max_script_total: 'z', max_script_depth: 'u32', max_script_tokens: 'z', max_script_steps: 'u32', max_calc_steps: 'u32', max_script_string: 'z', max_script_array: 'z', max_script_vars: 'z', max_calc_fields: 'z', max_script_functions: 'z')
+
+  # What a comic is held to that is a RAR, a 7z or a tar archive
+  # (`DocumentLimits::archives`). One that is a ZIP has `DocumentLimits::zip`.
+  #
+  # max_rar_entries:: Entries of a RAR archive.
+  # max_rar_header_bytes:: Bytes of the header of one.
+  # max_rar_name_len:: Bytes of its name.
+  # max_7z_entries:: Entries of a 7z archive.
+  # max_7z_folders:: Folders of one, each of entries that are packed together.
+  # max_7z_coders:: Coders that one folder goes through.
+  # max_7z_unpacked:: Bytes that one folder unpacks to.
+  # max_7z_name_len:: Bytes of the name of one entry.
+  # max_tar_entries:: Entries of a tar archive.
+  # max_tar_name_len:: Bytes of the name of one.
+  ArchiveLimits = Values.struct(1546, 'ArchiveLimits', max_rar_entries: 'z', max_rar_header_bytes: 'z', max_rar_name_len: 'z', max_7z_entries: 'z', max_7z_folders: 'z', max_7z_coders: 'z', max_7z_unpacked: 'z', max_7z_name_len: 'z', max_tar_entries: 'z', max_tar_name_len: 'z')
+
+  # What a document that is no PDF is held to while it is made one, beside its archive, its
+  # markup and its layout (`DocumentLimits::formats`).
+  #
+  # max_synthesised_pdf:: Bytes of the PDF that it is made.
+  # max_gunzipped_bytes:: Bytes that are taken out of gzip files, all together.
+  # max_gzip_nesting:: Gzip files within one another.
+  # max_prolog_bytes:: Bytes before the root element of markup, where what it is of is not known otherwise.
+  # max_cbz_pages:: Pages of a comic.
+  # max_comic_info_bytes:: Bytes of what a comic says of itself, its `ComicInfo.xml`.
+  # max_xps_parts:: Parts of an XPS package.
+  # max_xps_pages:: Pages of one.
+  # max_xps_elements:: Elements that its pages draw, all together.
+  # max_xps_segments:: Segments of the paths that they draw.
+  # max_xps_glyphs:: Glyphs that they place.
+  # max_xps_resource_depth:: Resources of one that lead to one another.
+  # max_xps_visual_depth:: Brushes of one that are drawings, within one another.
+  # max_ocf_path_len:: Bytes of one path within a book's container.
+  # max_epub_manifest_items:: Items of a book's manifest.
+  # max_epub_spine_items:: Items of its spine.
+  # max_epub_fallback_depth:: Items that stand in for one another, one after another.
+  # max_nav_depth:: Levels of its table of contents.
+  # max_nav_siblings:: Entries of one level of that.
+  # max_unpacked_face:: Bytes of one of its fonts once that is out of its container.
+  # max_text_characters:: Characters of a plain text, or of a mail.
+  # max_markdown_nesting:: Blocks of a Markdown document within one another.
+  # max_markdown_reference_bytes:: Bytes that the references of one are written out as, or as many as it has itself.
+  # max_mail_parts:: Parts of a mail.
+  # max_mail_nesting:: Parts of one within one another.
+  FormatLimits = Values.struct(1547, 'FormatLimits', max_synthesised_pdf: 'z', max_gunzipped_bytes: 'z', max_gzip_nesting: 'z', max_prolog_bytes: 'z', max_cbz_pages: 'z', max_comic_info_bytes: 'z', max_xps_parts: 'z', max_xps_pages: 'z', max_xps_elements: 'z', max_xps_segments: 'z', max_xps_glyphs: 'z', max_xps_resource_depth: 'z', max_xps_visual_depth: 'z', max_ocf_path_len: 'z', max_epub_manifest_items: 'z', max_epub_spine_items: 'z', max_epub_fallback_depth: 'z', max_nav_depth: 'z', max_nav_siblings: 'z', max_unpacked_face: 'z', max_text_characters: 'z', max_markdown_nesting: 'z', max_markdown_reference_bytes: 'z', max_mail_parts: 'z', max_mail_nesting: 'z')
+
+  class ArchiveLimits
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1546;') { |out| Native.tpdf_archive_limits_default(out) } }
+    end
+  end
 
   class ColourLimits
     # The facade's default, to set the fields of.
@@ -184,6 +251,13 @@ module TinkerPdf
     # The facade's default, to set the fields of.
     def self.default
       Crossing.open { |call| call.answer('#1539;') { |out| Native.tpdf_drawing_limits_default(out) } }
+    end
+  end
+
+  class FormatLimits
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1547;') { |out| Native.tpdf_format_limits_default(out) } }
     end
   end
 

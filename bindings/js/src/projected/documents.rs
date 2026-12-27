@@ -339,7 +339,15 @@ export type DefectKind =
   /** 7.3.8.1: the declared length does not reach `endstream`. */
   | { kind: "stream_length_not_exact"; declared: bigint; actual?: bigint }
   /** 7.4: the filter chain refused the data. */
-  | { kind: "stream_does_not_decode" };
+  | { kind: "stream_does_not_decode" }
+  /**
+   * More defects were found than a list has room for
+   * (`crate::limits::ObjectLimits::max_warnings`). Those before this one
+   * are the first that were found, and behind them one of each kind, each
+   * part of the file and each tier that is not among them: every rule that
+   * is broken is named, and how often is not told.
+   */
+  | { kind: "defect_cap_reached" };
 /** How a destination positions the page it names (12.3.2.2, Table 151). */
 export type DestKind =
   /** `/XYZ left top zoom`; any component may be null, meaning "unchanged". */

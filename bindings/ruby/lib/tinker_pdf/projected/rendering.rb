@@ -437,7 +437,7 @@ module TinkerPdf
   # EmptyTextClip:: A text object selected a clipping mode and produced no glyphs, so it clipped everything away.
   # UnreadableFont:: A font program could not be read, so its glyphs were not drawn.
   # UnsupportedShading:: A shading type that is not implemented was skipped.
-  # UnsupportedPattern:: A pattern this build cannot paint was left unpainted.
+  # UnsupportedPattern:: A pattern this build cannot paint, or one the resources do not have, was left unpainted.
   # HiddenOptionalContent:: An optional-content layer the document's default configuration turns off was not painted (8.11).
   # GroupBudgetSpent:: A page asked for more transparency groups than one render will open, and the excess were declined (11.4.7, and `MAX_GROUP_BUFFERS`).
   # RecursiveContent:: A form, a soft mask's group or a Type 3 glyph procedure named itself while it was running, directly or through others, and was drawn once (8.10).

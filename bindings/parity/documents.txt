@@ -393,6 +393,10 @@ true
 "stream-does-not-decode"
 1367.8
 49.0
+13.69{}
+"defect-cap-reached"
+1367.9
+49.1
 1367.0
 "cross-reference"
 1367.1

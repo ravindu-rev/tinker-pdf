@@ -1566,6 +1566,8 @@ typedef enum TpdfTypeNumber {
   TPDF_TYPE_OBJECT_LIMITS = 1543,
   TPDF_TYPE_SCRIPT_LIMITS = 1544,
   TPDF_TYPE_BUILD_FEATURE = 1545,
+  TPDF_TYPE_ARCHIVE_LIMITS = 1546,
+  TPDF_TYPE_FORMAT_LIMITS = 1547,
 } TpdfTypeNumber;
 
 /* The types that cross inside others alone. */
@@ -2650,6 +2652,8 @@ typedef enum TpdfDefectKindKind {
   TPDF_DEFECT_KIND_STREAM_LENGTH_NOT_EXACT = 67,
   /* 7.4: the filter chain refused the data. */
   TPDF_DEFECT_KIND_STREAM_DOES_NOT_DECODE = 68,
+  /* More defects were found than a list has room for (`crate::limits::ObjectLimits::max_warnings`). Those before this one are the first that were found, and behind them one of each kind, each part of the file and each tier that is not among them: every rule that is broken is named, and how often is not told. */
+  TPDF_DEFECT_KIND_DEFECT_CAP_REACHED = 69,
 } TpdfDefectKindKind;
 
 static inline TpdfDefectKindKind tpdf_defect_kind_kind(const TpdfDefectKind *of) { return (TpdfDefectKindKind)tpdf_value_arm(of); }
@@ -3152,6 +3156,11 @@ static inline TpdfDefectKind *tpdf_defect_kind_new_stream_length_not_exact(uint6
 
 static inline TpdfDefectKind *tpdf_defect_kind_new_stream_does_not_decode(void) {
   TpdfDefectKind *of = tpdf_value_new_record(13, 68);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_defect_cap_reached(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 69);
   return of;
 }
 
@@ -9089,7 +9098,7 @@ typedef enum TpdfRenderWarningKind {
   TPDF_RENDER_WARNING_UNREADABLE_FONT = 7,
   /* A shading type that is not implemented was skipped. */
   TPDF_RENDER_WARNING_UNSUPPORTED_SHADING = 8,
-  /* A pattern this build cannot paint was left unpainted. */
+  /* A pattern this build cannot paint, or one the resources do not have, was left unpainted. */
   TPDF_RENDER_WARNING_UNSUPPORTED_PATTERN = 9,
   /* An optional-content layer the document's default configuration turns off was not painted (8.11). */
   TPDF_RENDER_WARNING_HIDDEN_OPTIONAL_CONTENT = 10,
@@ -14957,13 +14966,21 @@ static inline uint64_t tpdf_box_layout_limits_max_layout_work(const TpdfBoxLayou
 /* Pages. See `limits::MAX_LAYOUT_PAGES`. */
 static inline uint64_t tpdf_box_layout_limits_max_pages(const TpdfBoxLayoutLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
 
-static inline TpdfBoxLayoutLimits *tpdf_box_layout_limits_new(uint64_t max_depth, uint64_t max_boxes, uint64_t max_break_work, uint64_t max_layout_work, uint64_t max_pages) {
+/* Levels of bidirectional embedding that one paragraph's inline boxes open. See `limits::MAX_EMBEDDING_DEPTH`. */
+static inline uint64_t tpdf_box_layout_limits_max_embedding_depth(const TpdfBoxLayoutLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 5)); }
+
+/* Glyphs that one stretched operator of a formula is put together of. See `limits::MAX_MATH_ASSEMBLY_GLYPHS`. */
+static inline uint64_t tpdf_box_layout_limits_max_math_assembly_glyphs(const TpdfBoxLayoutLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 6)); }
+
+static inline TpdfBoxLayoutLimits *tpdf_box_layout_limits_new(uint64_t max_depth, uint64_t max_boxes, uint64_t max_break_work, uint64_t max_layout_work, uint64_t max_pages, uint64_t max_embedding_depth, uint64_t max_math_assembly_glyphs) {
   TpdfBoxLayoutLimits *of = tpdf_value_new_record(339, 0);
   tpdf_value_push(of, tpdf_value_new_uint(max_depth));
   tpdf_value_push(of, tpdf_value_new_uint(max_boxes));
   tpdf_value_push(of, tpdf_value_new_uint(max_break_work));
   tpdf_value_push(of, tpdf_value_new_uint(max_layout_work));
   tpdf_value_push(of, tpdf_value_new_uint(max_pages));
+  tpdf_value_push(of, tpdf_value_new_uint(max_embedding_depth));
+  tpdf_value_push(of, tpdf_value_new_uint(max_math_assembly_glyphs));
   return of;
 }
 static inline void tpdf_box_layout_limits_set_max_depth(TpdfBoxLayoutLimits *of, uint64_t max_depth) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_depth)); }
@@ -14971,6 +14988,8 @@ static inline void tpdf_box_layout_limits_set_max_boxes(TpdfBoxLayoutLimits *of,
 static inline void tpdf_box_layout_limits_set_max_break_work(TpdfBoxLayoutLimits *of, uint64_t max_break_work) { tpdf_value_set(of, 2, tpdf_value_new_uint(max_break_work)); }
 static inline void tpdf_box_layout_limits_set_max_layout_work(TpdfBoxLayoutLimits *of, uint64_t max_layout_work) { tpdf_value_set(of, 3, tpdf_value_new_uint(max_layout_work)); }
 static inline void tpdf_box_layout_limits_set_max_pages(TpdfBoxLayoutLimits *of, uint64_t max_pages) { tpdf_value_set(of, 4, tpdf_value_new_uint(max_pages)); }
+static inline void tpdf_box_layout_limits_set_max_embedding_depth(TpdfBoxLayoutLimits *of, uint64_t max_embedding_depth) { tpdf_value_set(of, 5, tpdf_value_new_uint(max_embedding_depth)); }
+static inline void tpdf_box_layout_limits_set_max_math_assembly_glyphs(TpdfBoxLayoutLimits *of, uint64_t max_math_assembly_glyphs) { tpdf_value_set(of, 6, tpdf_value_new_uint(max_math_assembly_glyphs)); }
 
 /* ---- BoxLayoutWarning.
  * What laying a page out could not honour, said out loud. */
@@ -15276,7 +15295,16 @@ static inline uint64_t tpdf_css_limits_max_elements(const TpdfCssLimits *of) { r
 /* Compound-against-element tests across the book. See `limits::MAX_SELECTOR_MATCHES`. */
 static inline uint64_t tpdf_css_limits_max_matches(const TpdfCssLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 7)); }
 
-static inline TpdfCssLimits *tpdf_css_limits_new(uint64_t max_bytes, uint64_t max_tokens, uint64_t max_rules, uint64_t max_declarations, uint64_t max_selector_parts, uint64_t max_import_depth, uint64_t max_elements, uint64_t max_matches) {
+/* Shadows of one list. See `limits::MAX_CSS_SHADOWS`. */
+static inline uint64_t tpdf_css_limits_max_shadows(const TpdfCssLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 8)); }
+
+/* Settings of one list of font features or of a face's axes. See `limits::MAX_CSS_FEATURE_SETTINGS`. */
+static inline uint64_t tpdf_css_limits_max_feature_settings(const TpdfCssLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 9)); }
+
+/* Stops of one gradient. See `limits::MAX_CSS_GRADIENT_STOPS`. */
+static inline uint64_t tpdf_css_limits_max_gradient_stops(const TpdfCssLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 10)); }
+
+static inline TpdfCssLimits *tpdf_css_limits_new(uint64_t max_bytes, uint64_t max_tokens, uint64_t max_rules, uint64_t max_declarations, uint64_t max_selector_parts, uint64_t max_import_depth, uint64_t max_elements, uint64_t max_matches, uint64_t max_shadows, uint64_t max_feature_settings, uint64_t max_gradient_stops) {
   TpdfCssLimits *of = tpdf_value_new_record(346, 0);
   tpdf_value_push(of, tpdf_value_new_uint(max_bytes));
   tpdf_value_push(of, tpdf_value_new_uint(max_tokens));
@@ -15286,6 +15314,9 @@ static inline TpdfCssLimits *tpdf_css_limits_new(uint64_t max_bytes, uint64_t ma
   tpdf_value_push(of, tpdf_value_new_uint(max_import_depth));
   tpdf_value_push(of, tpdf_value_new_uint(max_elements));
   tpdf_value_push(of, tpdf_value_new_uint(max_matches));
+  tpdf_value_push(of, tpdf_value_new_uint(max_shadows));
+  tpdf_value_push(of, tpdf_value_new_uint(max_feature_settings));
+  tpdf_value_push(of, tpdf_value_new_uint(max_gradient_stops));
   return of;
 }
 static inline void tpdf_css_limits_set_max_bytes(TpdfCssLimits *of, uint64_t max_bytes) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_bytes)); }
@@ -15296,6 +15327,9 @@ static inline void tpdf_css_limits_set_max_selector_parts(TpdfCssLimits *of, uin
 static inline void tpdf_css_limits_set_max_import_depth(TpdfCssLimits *of, uint64_t max_import_depth) { tpdf_value_set(of, 5, tpdf_value_new_uint(max_import_depth)); }
 static inline void tpdf_css_limits_set_max_elements(TpdfCssLimits *of, uint64_t max_elements) { tpdf_value_set(of, 6, tpdf_value_new_uint(max_elements)); }
 static inline void tpdf_css_limits_set_max_matches(TpdfCssLimits *of, uint64_t max_matches) { tpdf_value_set(of, 7, tpdf_value_new_uint(max_matches)); }
+static inline void tpdf_css_limits_set_max_shadows(TpdfCssLimits *of, uint64_t max_shadows) { tpdf_value_set(of, 8, tpdf_value_new_uint(max_shadows)); }
+static inline void tpdf_css_limits_set_max_feature_settings(TpdfCssLimits *of, uint64_t max_feature_settings) { tpdf_value_set(of, 9, tpdf_value_new_uint(max_feature_settings)); }
+static inline void tpdf_css_limits_set_max_gradient_stops(TpdfCssLimits *of, uint64_t max_gradient_stops) { tpdf_value_set(of, 10, tpdf_value_new_uint(max_gradient_stops)); }
 
 /* ---- Dialect.
  * Which spelling of the one vocabulary a package used. */
@@ -16156,18 +16190,28 @@ static inline uint64_t tpdf_xml_limits_max_name_len(const TpdfXmlLimits *of) { r
 /* Events one part may produce. **The total.** See `limits::MAX_XML_TOKENS`. */
 static inline uint64_t tpdf_xml_limits_max_tokens(const TpdfXmlLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
 
-static inline TpdfXmlLimits *tpdf_xml_limits_new(uint64_t max_depth, uint64_t max_attributes, uint64_t max_name_len, uint64_t max_tokens) {
+/* Entries in the list of active formatting elements of an HTML document. See `limits::MAX_HTML_ACTIVE_FORMATTING`. */
+static inline uint64_t tpdf_xml_limits_max_html_active_formatting(const TpdfXmlLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+/* Bytes that an HTML document has copied again, in all. See `limits::MAX_HTML_CLONE_BYTES`. */
+static inline uint64_t tpdf_xml_limits_max_html_clone_bytes(const TpdfXmlLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 5)); }
+
+static inline TpdfXmlLimits *tpdf_xml_limits_new(uint64_t max_depth, uint64_t max_attributes, uint64_t max_name_len, uint64_t max_tokens, uint64_t max_html_active_formatting, uint64_t max_html_clone_bytes) {
   TpdfXmlLimits *of = tpdf_value_new_record(357, 0);
   tpdf_value_push(of, tpdf_value_new_uint(max_depth));
   tpdf_value_push(of, tpdf_value_new_uint(max_attributes));
   tpdf_value_push(of, tpdf_value_new_uint(max_name_len));
   tpdf_value_push(of, tpdf_value_new_uint(max_tokens));
+  tpdf_value_push(of, tpdf_value_new_uint(max_html_active_formatting));
+  tpdf_value_push(of, tpdf_value_new_uint(max_html_clone_bytes));
   return of;
 }
 static inline void tpdf_xml_limits_set_max_depth(TpdfXmlLimits *of, uint64_t max_depth) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_depth)); }
 static inline void tpdf_xml_limits_set_max_attributes(TpdfXmlLimits *of, uint64_t max_attributes) { tpdf_value_set(of, 1, tpdf_value_new_uint(max_attributes)); }
 static inline void tpdf_xml_limits_set_max_name_len(TpdfXmlLimits *of, uint64_t max_name_len) { tpdf_value_set(of, 2, tpdf_value_new_uint(max_name_len)); }
 static inline void tpdf_xml_limits_set_max_tokens(TpdfXmlLimits *of, uint64_t max_tokens) { tpdf_value_set(of, 3, tpdf_value_new_uint(max_tokens)); }
+static inline void tpdf_xml_limits_set_max_html_active_formatting(TpdfXmlLimits *of, uint64_t max_html_active_formatting) { tpdf_value_set(of, 4, tpdf_value_new_uint(max_html_active_formatting)); }
+static inline void tpdf_xml_limits_set_max_html_clone_bytes(TpdfXmlLimits *of, uint64_t max_html_clone_bytes) { tpdf_value_set(of, 5, tpdf_value_new_uint(max_html_clone_bytes)); }
 
 /* ---- XmlWarning.
  * What reading XML tolerated, as data rather than a log line (ruling 10). */
@@ -16385,7 +16429,13 @@ static inline const TpdfTarLimits *tpdf_cbz_limits_tar(const TpdfCbzLimits *of) 
 /* What reading one `ComicInfo.xml` is allowed to spend (tier 4, W-ARCHIVE milestone 1). */
 static inline const TpdfXmlLimits *tpdf_cbz_limits_xml(const TpdfCbzLimits *of) { return tpdf_value_at(of, 6); }
 
-static inline TpdfCbzLimits *tpdf_cbz_limits_new(uint64_t max_pages, uint64_t max_synthesised, TpdfZipLimits *zip, TpdfRarLimits *rar, TpdfSevenZipLimits *sevenz, TpdfTarLimits *tar, TpdfXmlLimits *xml) {
+/* Bytes of that `ComicInfo.xml`. See `MAX_COMIC_INFO_BYTES`. */
+static inline uint64_t tpdf_cbz_limits_max_info_bytes(const TpdfCbzLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 7)); }
+
+/* What a picture is decoded under, by its format. */
+static inline const TpdfImageLimits *tpdf_cbz_limits_images(const TpdfCbzLimits *of) { return tpdf_value_at(of, 8); }
+
+static inline TpdfCbzLimits *tpdf_cbz_limits_new(uint64_t max_pages, uint64_t max_synthesised, TpdfZipLimits *zip, TpdfRarLimits *rar, TpdfSevenZipLimits *sevenz, TpdfTarLimits *tar, TpdfXmlLimits *xml, uint64_t max_info_bytes, TpdfImageLimits *images) {
   TpdfCbzLimits *of = tpdf_value_new_record(364, 0);
   tpdf_value_push(of, tpdf_value_new_uint(max_pages));
   tpdf_value_push(of, tpdf_value_new_uint(max_synthesised));
@@ -16394,6 +16444,8 @@ static inline TpdfCbzLimits *tpdf_cbz_limits_new(uint64_t max_pages, uint64_t ma
   tpdf_value_push(of, sevenz);
   tpdf_value_push(of, tar);
   tpdf_value_push(of, xml);
+  tpdf_value_push(of, tpdf_value_new_uint(max_info_bytes));
+  tpdf_value_push(of, images);
   return of;
 }
 static inline void tpdf_cbz_limits_set_max_pages(TpdfCbzLimits *of, uint64_t max_pages) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_pages)); }
@@ -16403,6 +16455,8 @@ static inline void tpdf_cbz_limits_set_rar(TpdfCbzLimits *of, TpdfRarLimits *rar
 static inline void tpdf_cbz_limits_set_sevenz(TpdfCbzLimits *of, TpdfSevenZipLimits *sevenz) { tpdf_value_set(of, 4, sevenz); }
 static inline void tpdf_cbz_limits_set_tar(TpdfCbzLimits *of, TpdfTarLimits *tar) { tpdf_value_set(of, 5, tar); }
 static inline void tpdf_cbz_limits_set_xml(TpdfCbzLimits *of, TpdfXmlLimits *xml) { tpdf_value_set(of, 6, xml); }
+static inline void tpdf_cbz_limits_set_max_info_bytes(TpdfCbzLimits *of, uint64_t max_info_bytes) { tpdf_value_set(of, 7, tpdf_value_new_uint(max_info_bytes)); }
+static inline void tpdf_cbz_limits_set_images(TpdfCbzLimits *of, TpdfImageLimits *images) { tpdf_value_set(of, 8, images); }
 
 /* ---- cbz::LzmaError.
  * Why a stream did not decode. */
@@ -17580,7 +17634,25 @@ static inline const TpdfBoxLayoutLimits *tpdf_epub_limits_layout(const TpdfEpubL
 /* What one SVG content document may cost (Tier 4's SVG lane). */
 static inline const TpdfSvgLimits *tpdf_epub_limits_svg(const TpdfEpubLimits *of) { return tpdf_value_at(of, 7); }
 
-static inline TpdfEpubLimits *tpdf_epub_limits_new(uint64_t max_path_len, uint64_t max_manifest_items, uint64_t max_spine_items, uint64_t max_synthesised, TpdfXmlLimits *xml, TpdfCssLimits *css, TpdfBoxLayoutLimits *layout, TpdfSvgLimits *svg) {
+/* Items that stand in for one another, one after another. See `MAX_EPUB_FALLBACK_DEPTH`. */
+static inline uint64_t tpdf_epub_limits_max_fallback_depth(const TpdfEpubLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 8)); }
+
+/* Levels of the table of contents. See `nav::MAX_NAV_DEPTH`. */
+static inline uint64_t tpdf_epub_limits_max_nav_depth(const TpdfEpubLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 9)); }
+
+/* Entries of one level of it. See `nav::MAX_NAV_SIBLINGS`. */
+static inline uint64_t tpdf_epub_limits_max_nav_siblings(const TpdfEpubLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 10)); }
+
+/* Bytes of one font once it is out of its WOFF container. */
+static inline uint64_t tpdf_epub_limits_max_unpacked_face(const TpdfEpubLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 11)); }
+
+/* Bytes that one picture is decoded into: those of one entry of a container. See `tinker_pdf_zip::limits::MAX_ZIP_ENTRY_BYTES`. */
+static inline uint64_t tpdf_epub_limits_max_entry_bytes(const TpdfEpubLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 12)); }
+
+/* What a picture is decoded under besides, by its format. */
+static inline const TpdfImageLimits *tpdf_epub_limits_images(const TpdfEpubLimits *of) { return tpdf_value_at(of, 13); }
+
+static inline TpdfEpubLimits *tpdf_epub_limits_new(uint64_t max_path_len, uint64_t max_manifest_items, uint64_t max_spine_items, uint64_t max_synthesised, TpdfXmlLimits *xml, TpdfCssLimits *css, TpdfBoxLayoutLimits *layout, TpdfSvgLimits *svg, uint64_t max_fallback_depth, uint64_t max_nav_depth, uint64_t max_nav_siblings, uint64_t max_unpacked_face, uint64_t max_entry_bytes, TpdfImageLimits *images) {
   TpdfEpubLimits *of = tpdf_value_new_record(400, 0);
   tpdf_value_push(of, tpdf_value_new_uint(max_path_len));
   tpdf_value_push(of, tpdf_value_new_uint(max_manifest_items));
@@ -17590,6 +17662,12 @@ static inline TpdfEpubLimits *tpdf_epub_limits_new(uint64_t max_path_len, uint64
   tpdf_value_push(of, css);
   tpdf_value_push(of, layout);
   tpdf_value_push(of, svg);
+  tpdf_value_push(of, tpdf_value_new_uint(max_fallback_depth));
+  tpdf_value_push(of, tpdf_value_new_uint(max_nav_depth));
+  tpdf_value_push(of, tpdf_value_new_uint(max_nav_siblings));
+  tpdf_value_push(of, tpdf_value_new_uint(max_unpacked_face));
+  tpdf_value_push(of, tpdf_value_new_uint(max_entry_bytes));
+  tpdf_value_push(of, images);
   return of;
 }
 static inline void tpdf_epub_limits_set_max_path_len(TpdfEpubLimits *of, uint64_t max_path_len) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_path_len)); }
@@ -17600,6 +17678,12 @@ static inline void tpdf_epub_limits_set_xml(TpdfEpubLimits *of, TpdfXmlLimits *x
 static inline void tpdf_epub_limits_set_css(TpdfEpubLimits *of, TpdfCssLimits *css) { tpdf_value_set(of, 5, css); }
 static inline void tpdf_epub_limits_set_layout(TpdfEpubLimits *of, TpdfBoxLayoutLimits *layout) { tpdf_value_set(of, 6, layout); }
 static inline void tpdf_epub_limits_set_svg(TpdfEpubLimits *of, TpdfSvgLimits *svg) { tpdf_value_set(of, 7, svg); }
+static inline void tpdf_epub_limits_set_max_fallback_depth(TpdfEpubLimits *of, uint64_t max_fallback_depth) { tpdf_value_set(of, 8, tpdf_value_new_uint(max_fallback_depth)); }
+static inline void tpdf_epub_limits_set_max_nav_depth(TpdfEpubLimits *of, uint64_t max_nav_depth) { tpdf_value_set(of, 9, tpdf_value_new_uint(max_nav_depth)); }
+static inline void tpdf_epub_limits_set_max_nav_siblings(TpdfEpubLimits *of, uint64_t max_nav_siblings) { tpdf_value_set(of, 10, tpdf_value_new_uint(max_nav_siblings)); }
+static inline void tpdf_epub_limits_set_max_unpacked_face(TpdfEpubLimits *of, uint64_t max_unpacked_face) { tpdf_value_set(of, 11, tpdf_value_new_uint(max_unpacked_face)); }
+static inline void tpdf_epub_limits_set_max_entry_bytes(TpdfEpubLimits *of, uint64_t max_entry_bytes) { tpdf_value_set(of, 12, tpdf_value_new_uint(max_entry_bytes)); }
+static inline void tpdf_epub_limits_set_images(TpdfEpubLimits *of, TpdfImageLimits *images) { tpdf_value_set(of, 13, images); }
 
 /* ---- epub::Routing.
  * What one already-open archive turned out to be. */
@@ -18684,7 +18768,19 @@ static inline const TpdfXmlLimits *tpdf_xps_limits_xml(const TpdfXpsLimits *of) 
 /* The archive reader's own name cap. */
 static inline uint64_t tpdf_xps_limits_zip_name_len(const TpdfXpsLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 7)); }
 
-static inline TpdfXpsLimits *tpdf_xps_limits_new(uint64_t max_parts, uint64_t max_pages, uint64_t max_elements, uint64_t max_segments, uint64_t max_glyphs, uint64_t max_synthesised, TpdfXmlLimits *xml, uint64_t zip_name_len) {
+/* Resources that lead to one another. See `MAX_XPS_RESOURCE_DEPTH`. */
+static inline uint64_t tpdf_xps_limits_max_resource_depth(const TpdfXpsLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 8)); }
+
+/* Brushes that are drawings, within one another. See `MAX_XPS_VISUAL_DEPTH`. */
+static inline uint64_t tpdf_xps_limits_max_visual_depth(const TpdfXpsLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 9)); }
+
+/* What a picture is decoded under, by its format. */
+static inline const TpdfImageLimits *tpdf_xps_limits_images(const TpdfXpsLimits *of) { return tpdf_value_at(of, 10); }
+
+/* What a colour profile is read under. */
+static inline const TpdfColourLimits *tpdf_xps_limits_colours(const TpdfXpsLimits *of) { return tpdf_value_at(of, 11); }
+
+static inline TpdfXpsLimits *tpdf_xps_limits_new(uint64_t max_parts, uint64_t max_pages, uint64_t max_elements, uint64_t max_segments, uint64_t max_glyphs, uint64_t max_synthesised, TpdfXmlLimits *xml, uint64_t zip_name_len, uint64_t max_resource_depth, uint64_t max_visual_depth, TpdfImageLimits *images, TpdfColourLimits *colours) {
   TpdfXpsLimits *of = tpdf_value_new_record(434, 0);
   tpdf_value_push(of, tpdf_value_new_uint(max_parts));
   tpdf_value_push(of, tpdf_value_new_uint(max_pages));
@@ -18694,6 +18790,10 @@ static inline TpdfXpsLimits *tpdf_xps_limits_new(uint64_t max_parts, uint64_t ma
   tpdf_value_push(of, tpdf_value_new_uint(max_synthesised));
   tpdf_value_push(of, xml);
   tpdf_value_push(of, tpdf_value_new_uint(zip_name_len));
+  tpdf_value_push(of, tpdf_value_new_uint(max_resource_depth));
+  tpdf_value_push(of, tpdf_value_new_uint(max_visual_depth));
+  tpdf_value_push(of, images);
+  tpdf_value_push(of, colours);
   return of;
 }
 static inline void tpdf_xps_limits_set_max_parts(TpdfXpsLimits *of, uint64_t max_parts) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_parts)); }
@@ -18704,6 +18804,10 @@ static inline void tpdf_xps_limits_set_max_glyphs(TpdfXpsLimits *of, uint64_t ma
 static inline void tpdf_xps_limits_set_max_synthesised(TpdfXpsLimits *of, uint64_t max_synthesised) { tpdf_value_set(of, 5, tpdf_value_new_uint(max_synthesised)); }
 static inline void tpdf_xps_limits_set_xml(TpdfXpsLimits *of, TpdfXmlLimits *xml) { tpdf_value_set(of, 6, xml); }
 static inline void tpdf_xps_limits_set_zip_name_len(TpdfXpsLimits *of, uint64_t zip_name_len) { tpdf_value_set(of, 7, tpdf_value_new_uint(zip_name_len)); }
+static inline void tpdf_xps_limits_set_max_resource_depth(TpdfXpsLimits *of, uint64_t max_resource_depth) { tpdf_value_set(of, 8, tpdf_value_new_uint(max_resource_depth)); }
+static inline void tpdf_xps_limits_set_max_visual_depth(TpdfXpsLimits *of, uint64_t max_visual_depth) { tpdf_value_set(of, 9, tpdf_value_new_uint(max_visual_depth)); }
+static inline void tpdf_xps_limits_set_images(TpdfXpsLimits *of, TpdfImageLimits *images) { tpdf_value_set(of, 10, images); }
+static inline void tpdf_xps_limits_set_colours(TpdfXpsLimits *of, TpdfColourLimits *colours) { tpdf_value_set(of, 11, colours); }
 
 /* ---- xps::Routing.
  * What one already-open archive turned out to be. */
@@ -52970,7 +53074,28 @@ static inline const TpdfContentLimits *tpdf_document_limits_content(const TpdfDo
 /* Its pages, as they are drawn. */
 static inline const TpdfDrawingLimits *tpdf_document_limits_drawing(const TpdfDocumentLimits *of) { return tpdf_value_at(of, 6); }
 
-static inline TpdfDocumentLimits *tpdf_document_limits_new(TpdfObjectLimits *objects, TpdfModelLimits *model, TpdfScriptLimits *scripts, TpdfImageLimits *images, TpdfColourLimits *colours, TpdfContentLimits *content, TpdfDrawingLimits *drawing) {
+/* One that is no PDF, as it is made one. */
+static inline const TpdfFormatLimits *tpdf_document_limits_formats(const TpdfDocumentLimits *of) { return tpdf_value_at(of, 7); }
+
+/* The ZIP archive that a comic, a book or a fixed document is. */
+static inline const TpdfZipLimits *tpdf_document_limits_zip(const TpdfDocumentLimits *of) { return tpdf_value_at(of, 8); }
+
+/* A comic that is an archive of another format. */
+static inline const TpdfArchiveLimits *tpdf_document_limits_archives(const TpdfDocumentLimits *of) { return tpdf_value_at(of, 9); }
+
+/* Each part of it that is XML or HTML. */
+static inline const TpdfXmlLimits *tpdf_document_limits_xml(const TpdfDocumentLimits *of) { return tpdf_value_at(of, 10); }
+
+/* The style sheets of a book, all together. */
+static inline const TpdfCssLimits *tpdf_document_limits_css(const TpdfDocumentLimits *of) { return tpdf_value_at(of, 11); }
+
+/* What is laid out in lines and boxes, all together. */
+static inline const TpdfBoxLayoutLimits *tpdf_document_limits_layout(const TpdfDocumentLimits *of) { return tpdf_value_at(of, 12); }
+
+/* Each of its pictures that is SVG. */
+static inline const TpdfSvgLimits *tpdf_document_limits_svg(const TpdfDocumentLimits *of) { return tpdf_value_at(of, 13); }
+
+static inline TpdfDocumentLimits *tpdf_document_limits_new(TpdfObjectLimits *objects, TpdfModelLimits *model, TpdfScriptLimits *scripts, TpdfImageLimits *images, TpdfColourLimits *colours, TpdfContentLimits *content, TpdfDrawingLimits *drawing, TpdfFormatLimits *formats, TpdfZipLimits *zip, TpdfArchiveLimits *archives, TpdfXmlLimits *xml, TpdfCssLimits *css, TpdfBoxLayoutLimits *layout, TpdfSvgLimits *svg) {
   TpdfDocumentLimits *of = tpdf_value_new_record(1538, 0);
   tpdf_value_push(of, objects);
   tpdf_value_push(of, model);
@@ -52979,6 +53104,13 @@ static inline TpdfDocumentLimits *tpdf_document_limits_new(TpdfObjectLimits *obj
   tpdf_value_push(of, colours);
   tpdf_value_push(of, content);
   tpdf_value_push(of, drawing);
+  tpdf_value_push(of, formats);
+  tpdf_value_push(of, zip);
+  tpdf_value_push(of, archives);
+  tpdf_value_push(of, xml);
+  tpdf_value_push(of, css);
+  tpdf_value_push(of, layout);
+  tpdf_value_push(of, svg);
   return of;
 }
 static inline void tpdf_document_limits_set_objects(TpdfDocumentLimits *of, TpdfObjectLimits *objects) { tpdf_value_set(of, 0, objects); }
@@ -52988,6 +53120,13 @@ static inline void tpdf_document_limits_set_images(TpdfDocumentLimits *of, TpdfI
 static inline void tpdf_document_limits_set_colours(TpdfDocumentLimits *of, TpdfColourLimits *colours) { tpdf_value_set(of, 4, colours); }
 static inline void tpdf_document_limits_set_content(TpdfDocumentLimits *of, TpdfContentLimits *content) { tpdf_value_set(of, 5, content); }
 static inline void tpdf_document_limits_set_drawing(TpdfDocumentLimits *of, TpdfDrawingLimits *drawing) { tpdf_value_set(of, 6, drawing); }
+static inline void tpdf_document_limits_set_formats(TpdfDocumentLimits *of, TpdfFormatLimits *formats) { tpdf_value_set(of, 7, formats); }
+static inline void tpdf_document_limits_set_zip(TpdfDocumentLimits *of, TpdfZipLimits *zip) { tpdf_value_set(of, 8, zip); }
+static inline void tpdf_document_limits_set_archives(TpdfDocumentLimits *of, TpdfArchiveLimits *archives) { tpdf_value_set(of, 9, archives); }
+static inline void tpdf_document_limits_set_xml(TpdfDocumentLimits *of, TpdfXmlLimits *xml) { tpdf_value_set(of, 10, xml); }
+static inline void tpdf_document_limits_set_css(TpdfDocumentLimits *of, TpdfCssLimits *css) { tpdf_value_set(of, 11, css); }
+static inline void tpdf_document_limits_set_layout(TpdfDocumentLimits *of, TpdfBoxLayoutLimits *layout) { tpdf_value_set(of, 12, layout); }
+static inline void tpdf_document_limits_set_svg(TpdfDocumentLimits *of, TpdfSvgLimits *svg) { tpdf_value_set(of, 13, svg); }
 
 /* ---- DrawingLimits.
  * What the pages of a document are held to while they are drawn
@@ -53061,7 +53200,25 @@ static inline uint64_t tpdf_image_limits_max_jbig2_table_lines(const TpdfImageLi
 /* Work of decoding one JBIG2 image, for each of its pixels. */
 static inline uint64_t tpdf_image_limits_max_jbig2_work_multiple(const TpdfImageLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 5)); }
 
-static inline TpdfImageLimits *tpdf_image_limits_new(uint32_t max_jbig2_symbols, uint64_t max_jbig2_symbol_pixels, uint32_t max_jbig2_symbol_page_multiple, uint32_t max_jbig2_text_instances, uint64_t max_jbig2_table_lines, uint64_t max_jbig2_work_multiple) {
+/* Samples of one PNG picture that a document of another format has, or is. */
+static inline uint64_t tpdf_image_limits_max_png_samples(const TpdfImageLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 6)); }
+
+/* Samples of one TIFF picture. */
+static inline uint64_t tpdf_image_limits_max_tiff_samples(const TpdfImageLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 7)); }
+
+/* Samples of one BMP picture. */
+static inline uint64_t tpdf_image_limits_max_bmp_samples(const TpdfImageLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 8)); }
+
+/* Samples of one GIF picture. */
+static inline uint64_t tpdf_image_limits_max_gif_samples(const TpdfImageLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 9)); }
+
+/* Samples of one WebP picture. */
+static inline uint64_t tpdf_image_limits_max_webp_samples(const TpdfImageLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 10)); }
+
+/* Samples of all the frames of one animation. */
+static inline uint64_t tpdf_image_limits_max_animation_samples(const TpdfImageLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 11)); }
+
+static inline TpdfImageLimits *tpdf_image_limits_new(uint32_t max_jbig2_symbols, uint64_t max_jbig2_symbol_pixels, uint32_t max_jbig2_symbol_page_multiple, uint32_t max_jbig2_text_instances, uint64_t max_jbig2_table_lines, uint64_t max_jbig2_work_multiple, uint64_t max_png_samples, uint64_t max_tiff_samples, uint64_t max_bmp_samples, uint64_t max_gif_samples, uint64_t max_webp_samples, uint64_t max_animation_samples) {
   TpdfImageLimits *of = tpdf_value_new_record(1540, 0);
   tpdf_value_push(of, tpdf_value_new_uint(max_jbig2_symbols));
   tpdf_value_push(of, tpdf_value_new_uint(max_jbig2_symbol_pixels));
@@ -53069,6 +53226,12 @@ static inline TpdfImageLimits *tpdf_image_limits_new(uint32_t max_jbig2_symbols,
   tpdf_value_push(of, tpdf_value_new_uint(max_jbig2_text_instances));
   tpdf_value_push(of, tpdf_value_new_uint(max_jbig2_table_lines));
   tpdf_value_push(of, tpdf_value_new_uint(max_jbig2_work_multiple));
+  tpdf_value_push(of, tpdf_value_new_uint(max_png_samples));
+  tpdf_value_push(of, tpdf_value_new_uint(max_tiff_samples));
+  tpdf_value_push(of, tpdf_value_new_uint(max_bmp_samples));
+  tpdf_value_push(of, tpdf_value_new_uint(max_gif_samples));
+  tpdf_value_push(of, tpdf_value_new_uint(max_webp_samples));
+  tpdf_value_push(of, tpdf_value_new_uint(max_animation_samples));
   return of;
 }
 static inline void tpdf_image_limits_set_max_jbig2_symbols(TpdfImageLimits *of, uint32_t max_jbig2_symbols) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_jbig2_symbols)); }
@@ -53077,6 +53240,12 @@ static inline void tpdf_image_limits_set_max_jbig2_symbol_page_multiple(TpdfImag
 static inline void tpdf_image_limits_set_max_jbig2_text_instances(TpdfImageLimits *of, uint32_t max_jbig2_text_instances) { tpdf_value_set(of, 3, tpdf_value_new_uint(max_jbig2_text_instances)); }
 static inline void tpdf_image_limits_set_max_jbig2_table_lines(TpdfImageLimits *of, uint64_t max_jbig2_table_lines) { tpdf_value_set(of, 4, tpdf_value_new_uint(max_jbig2_table_lines)); }
 static inline void tpdf_image_limits_set_max_jbig2_work_multiple(TpdfImageLimits *of, uint64_t max_jbig2_work_multiple) { tpdf_value_set(of, 5, tpdf_value_new_uint(max_jbig2_work_multiple)); }
+static inline void tpdf_image_limits_set_max_png_samples(TpdfImageLimits *of, uint64_t max_png_samples) { tpdf_value_set(of, 6, tpdf_value_new_uint(max_png_samples)); }
+static inline void tpdf_image_limits_set_max_tiff_samples(TpdfImageLimits *of, uint64_t max_tiff_samples) { tpdf_value_set(of, 7, tpdf_value_new_uint(max_tiff_samples)); }
+static inline void tpdf_image_limits_set_max_bmp_samples(TpdfImageLimits *of, uint64_t max_bmp_samples) { tpdf_value_set(of, 8, tpdf_value_new_uint(max_bmp_samples)); }
+static inline void tpdf_image_limits_set_max_gif_samples(TpdfImageLimits *of, uint64_t max_gif_samples) { tpdf_value_set(of, 9, tpdf_value_new_uint(max_gif_samples)); }
+static inline void tpdf_image_limits_set_max_webp_samples(TpdfImageLimits *of, uint64_t max_webp_samples) { tpdf_value_set(of, 10, tpdf_value_new_uint(max_webp_samples)); }
+static inline void tpdf_image_limits_set_max_animation_samples(TpdfImageLimits *of, uint64_t max_animation_samples) { tpdf_value_set(of, 11, tpdf_value_new_uint(max_animation_samples)); }
 
 /* ---- LimitRefusal.
  * A limit that was asked past the most that it may be (`crate::OpenError::Limit`). */
@@ -53191,7 +53360,7 @@ static inline uint64_t tpdf_object_limits_max_array_len(const TpdfObjectLimits *
 /* Entries kept of one dictionary. See `MAX_DICT_ENTRIES`. */
 static inline uint64_t tpdf_object_limits_max_dict_entries(const TpdfObjectLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
 
-/* Warnings a document keeps; the one that says that there were more is kept at any value. See `MAX_WARNINGS`. */
+/* Warnings a document keeps, and defects that are listed where it is validated; the one that says that there were more is kept at any value. See `MAX_WARNINGS`. */
 static inline uint64_t tpdf_object_limits_max_warnings(const TpdfObjectLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
 
 /* Cross-reference sections read along `/Prev`. See `MAX_XREF_CHAIN`. */
@@ -53331,6 +53500,199 @@ typedef enum TpdfBuildFeatureKind {
   /* `xps`: XPS and OpenXPS documents. */
   TPDF_BUILD_FEATURE_XPS = 5,
 } TpdfBuildFeatureKind;
+
+/* ---- ArchiveLimits.
+ * What a comic is held to that is a RAR, a 7z or a tar archive
+ * (`DocumentLimits::archives`). One that is a ZIP has `DocumentLimits::zip`. */
+
+/* Entries of a RAR archive. */
+static inline uint64_t tpdf_archive_limits_max_rar_entries(const TpdfArchiveLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Bytes of the header of one. */
+static inline uint64_t tpdf_archive_limits_max_rar_header_bytes(const TpdfArchiveLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Bytes of its name. */
+static inline uint64_t tpdf_archive_limits_max_rar_name_len(const TpdfArchiveLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* Entries of a 7z archive. */
+static inline uint64_t tpdf_archive_limits_max_7z_entries(const TpdfArchiveLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* Folders of one, each of entries that are packed together. */
+static inline uint64_t tpdf_archive_limits_max_7z_folders(const TpdfArchiveLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+/* Coders that one folder goes through. */
+static inline uint64_t tpdf_archive_limits_max_7z_coders(const TpdfArchiveLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 5)); }
+
+/* Bytes that one folder unpacks to. */
+static inline uint64_t tpdf_archive_limits_max_7z_unpacked(const TpdfArchiveLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 6)); }
+
+/* Bytes of the name of one entry. */
+static inline uint64_t tpdf_archive_limits_max_7z_name_len(const TpdfArchiveLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 7)); }
+
+/* Entries of a tar archive. */
+static inline uint64_t tpdf_archive_limits_max_tar_entries(const TpdfArchiveLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 8)); }
+
+/* Bytes of the name of one. */
+static inline uint64_t tpdf_archive_limits_max_tar_name_len(const TpdfArchiveLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 9)); }
+
+static inline TpdfArchiveLimits *tpdf_archive_limits_new(uint64_t max_rar_entries, uint64_t max_rar_header_bytes, uint64_t max_rar_name_len, uint64_t max_7z_entries, uint64_t max_7z_folders, uint64_t max_7z_coders, uint64_t max_7z_unpacked, uint64_t max_7z_name_len, uint64_t max_tar_entries, uint64_t max_tar_name_len) {
+  TpdfArchiveLimits *of = tpdf_value_new_record(1546, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(max_rar_entries));
+  tpdf_value_push(of, tpdf_value_new_uint(max_rar_header_bytes));
+  tpdf_value_push(of, tpdf_value_new_uint(max_rar_name_len));
+  tpdf_value_push(of, tpdf_value_new_uint(max_7z_entries));
+  tpdf_value_push(of, tpdf_value_new_uint(max_7z_folders));
+  tpdf_value_push(of, tpdf_value_new_uint(max_7z_coders));
+  tpdf_value_push(of, tpdf_value_new_uint(max_7z_unpacked));
+  tpdf_value_push(of, tpdf_value_new_uint(max_7z_name_len));
+  tpdf_value_push(of, tpdf_value_new_uint(max_tar_entries));
+  tpdf_value_push(of, tpdf_value_new_uint(max_tar_name_len));
+  return of;
+}
+static inline void tpdf_archive_limits_set_max_rar_entries(TpdfArchiveLimits *of, uint64_t max_rar_entries) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_rar_entries)); }
+static inline void tpdf_archive_limits_set_max_rar_header_bytes(TpdfArchiveLimits *of, uint64_t max_rar_header_bytes) { tpdf_value_set(of, 1, tpdf_value_new_uint(max_rar_header_bytes)); }
+static inline void tpdf_archive_limits_set_max_rar_name_len(TpdfArchiveLimits *of, uint64_t max_rar_name_len) { tpdf_value_set(of, 2, tpdf_value_new_uint(max_rar_name_len)); }
+static inline void tpdf_archive_limits_set_max_7z_entries(TpdfArchiveLimits *of, uint64_t max_7z_entries) { tpdf_value_set(of, 3, tpdf_value_new_uint(max_7z_entries)); }
+static inline void tpdf_archive_limits_set_max_7z_folders(TpdfArchiveLimits *of, uint64_t max_7z_folders) { tpdf_value_set(of, 4, tpdf_value_new_uint(max_7z_folders)); }
+static inline void tpdf_archive_limits_set_max_7z_coders(TpdfArchiveLimits *of, uint64_t max_7z_coders) { tpdf_value_set(of, 5, tpdf_value_new_uint(max_7z_coders)); }
+static inline void tpdf_archive_limits_set_max_7z_unpacked(TpdfArchiveLimits *of, uint64_t max_7z_unpacked) { tpdf_value_set(of, 6, tpdf_value_new_uint(max_7z_unpacked)); }
+static inline void tpdf_archive_limits_set_max_7z_name_len(TpdfArchiveLimits *of, uint64_t max_7z_name_len) { tpdf_value_set(of, 7, tpdf_value_new_uint(max_7z_name_len)); }
+static inline void tpdf_archive_limits_set_max_tar_entries(TpdfArchiveLimits *of, uint64_t max_tar_entries) { tpdf_value_set(of, 8, tpdf_value_new_uint(max_tar_entries)); }
+static inline void tpdf_archive_limits_set_max_tar_name_len(TpdfArchiveLimits *of, uint64_t max_tar_name_len) { tpdf_value_set(of, 9, tpdf_value_new_uint(max_tar_name_len)); }
+
+/* ---- FormatLimits.
+ * What a document that is no PDF is held to while it is made one, beside its archive, its
+ * markup and its layout (`DocumentLimits::formats`). */
+
+/* Bytes of the PDF that it is made. */
+static inline uint64_t tpdf_format_limits_max_synthesised_pdf(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Bytes that are taken out of gzip files, all together. */
+static inline uint64_t tpdf_format_limits_max_gunzipped_bytes(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Gzip files within one another. */
+static inline uint64_t tpdf_format_limits_max_gzip_nesting(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* Bytes before the root element of markup, where what it is of is not known otherwise. */
+static inline uint64_t tpdf_format_limits_max_prolog_bytes(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* Pages of a comic. */
+static inline uint64_t tpdf_format_limits_max_cbz_pages(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+/* Bytes of what a comic says of itself, its `ComicInfo.xml`. */
+static inline uint64_t tpdf_format_limits_max_comic_info_bytes(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 5)); }
+
+/* Parts of an XPS package. */
+static inline uint64_t tpdf_format_limits_max_xps_parts(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 6)); }
+
+/* Pages of one. */
+static inline uint64_t tpdf_format_limits_max_xps_pages(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 7)); }
+
+/* Elements that its pages draw, all together. */
+static inline uint64_t tpdf_format_limits_max_xps_elements(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 8)); }
+
+/* Segments of the paths that they draw. */
+static inline uint64_t tpdf_format_limits_max_xps_segments(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 9)); }
+
+/* Glyphs that they place. */
+static inline uint64_t tpdf_format_limits_max_xps_glyphs(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 10)); }
+
+/* Resources of one that lead to one another. */
+static inline uint64_t tpdf_format_limits_max_xps_resource_depth(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 11)); }
+
+/* Brushes of one that are drawings, within one another. */
+static inline uint64_t tpdf_format_limits_max_xps_visual_depth(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 12)); }
+
+/* Bytes of one path within a book's container. */
+static inline uint64_t tpdf_format_limits_max_ocf_path_len(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 13)); }
+
+/* Items of a book's manifest. */
+static inline uint64_t tpdf_format_limits_max_epub_manifest_items(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 14)); }
+
+/* Items of its spine. */
+static inline uint64_t tpdf_format_limits_max_epub_spine_items(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 15)); }
+
+/* Items that stand in for one another, one after another. */
+static inline uint64_t tpdf_format_limits_max_epub_fallback_depth(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 16)); }
+
+/* Levels of its table of contents. */
+static inline uint64_t tpdf_format_limits_max_nav_depth(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 17)); }
+
+/* Entries of one level of that. */
+static inline uint64_t tpdf_format_limits_max_nav_siblings(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 18)); }
+
+/* Bytes of one of its fonts once that is out of its container. */
+static inline uint64_t tpdf_format_limits_max_unpacked_face(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 19)); }
+
+/* Characters of a plain text, or of a mail. */
+static inline uint64_t tpdf_format_limits_max_text_characters(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 20)); }
+
+/* Blocks of a Markdown document within one another. */
+static inline uint64_t tpdf_format_limits_max_markdown_nesting(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 21)); }
+
+/* Bytes that the references of one are written out as, or as many as it has itself. */
+static inline uint64_t tpdf_format_limits_max_markdown_reference_bytes(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 22)); }
+
+/* Parts of a mail. */
+static inline uint64_t tpdf_format_limits_max_mail_parts(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 23)); }
+
+/* Parts of one within one another. */
+static inline uint64_t tpdf_format_limits_max_mail_nesting(const TpdfFormatLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 24)); }
+
+static inline TpdfFormatLimits *tpdf_format_limits_new(uint64_t max_synthesised_pdf, uint64_t max_gunzipped_bytes, uint64_t max_gzip_nesting, uint64_t max_prolog_bytes, uint64_t max_cbz_pages, uint64_t max_comic_info_bytes, uint64_t max_xps_parts, uint64_t max_xps_pages, uint64_t max_xps_elements, uint64_t max_xps_segments, uint64_t max_xps_glyphs, uint64_t max_xps_resource_depth, uint64_t max_xps_visual_depth, uint64_t max_ocf_path_len, uint64_t max_epub_manifest_items, uint64_t max_epub_spine_items, uint64_t max_epub_fallback_depth, uint64_t max_nav_depth, uint64_t max_nav_siblings, uint64_t max_unpacked_face, uint64_t max_text_characters, uint64_t max_markdown_nesting, uint64_t max_markdown_reference_bytes, uint64_t max_mail_parts, uint64_t max_mail_nesting) {
+  TpdfFormatLimits *of = tpdf_value_new_record(1547, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(max_synthesised_pdf));
+  tpdf_value_push(of, tpdf_value_new_uint(max_gunzipped_bytes));
+  tpdf_value_push(of, tpdf_value_new_uint(max_gzip_nesting));
+  tpdf_value_push(of, tpdf_value_new_uint(max_prolog_bytes));
+  tpdf_value_push(of, tpdf_value_new_uint(max_cbz_pages));
+  tpdf_value_push(of, tpdf_value_new_uint(max_comic_info_bytes));
+  tpdf_value_push(of, tpdf_value_new_uint(max_xps_parts));
+  tpdf_value_push(of, tpdf_value_new_uint(max_xps_pages));
+  tpdf_value_push(of, tpdf_value_new_uint(max_xps_elements));
+  tpdf_value_push(of, tpdf_value_new_uint(max_xps_segments));
+  tpdf_value_push(of, tpdf_value_new_uint(max_xps_glyphs));
+  tpdf_value_push(of, tpdf_value_new_uint(max_xps_resource_depth));
+  tpdf_value_push(of, tpdf_value_new_uint(max_xps_visual_depth));
+  tpdf_value_push(of, tpdf_value_new_uint(max_ocf_path_len));
+  tpdf_value_push(of, tpdf_value_new_uint(max_epub_manifest_items));
+  tpdf_value_push(of, tpdf_value_new_uint(max_epub_spine_items));
+  tpdf_value_push(of, tpdf_value_new_uint(max_epub_fallback_depth));
+  tpdf_value_push(of, tpdf_value_new_uint(max_nav_depth));
+  tpdf_value_push(of, tpdf_value_new_uint(max_nav_siblings));
+  tpdf_value_push(of, tpdf_value_new_uint(max_unpacked_face));
+  tpdf_value_push(of, tpdf_value_new_uint(max_text_characters));
+  tpdf_value_push(of, tpdf_value_new_uint(max_markdown_nesting));
+  tpdf_value_push(of, tpdf_value_new_uint(max_markdown_reference_bytes));
+  tpdf_value_push(of, tpdf_value_new_uint(max_mail_parts));
+  tpdf_value_push(of, tpdf_value_new_uint(max_mail_nesting));
+  return of;
+}
+static inline void tpdf_format_limits_set_max_synthesised_pdf(TpdfFormatLimits *of, uint64_t max_synthesised_pdf) { tpdf_value_set(of, 0, tpdf_value_new_uint(max_synthesised_pdf)); }
+static inline void tpdf_format_limits_set_max_gunzipped_bytes(TpdfFormatLimits *of, uint64_t max_gunzipped_bytes) { tpdf_value_set(of, 1, tpdf_value_new_uint(max_gunzipped_bytes)); }
+static inline void tpdf_format_limits_set_max_gzip_nesting(TpdfFormatLimits *of, uint64_t max_gzip_nesting) { tpdf_value_set(of, 2, tpdf_value_new_uint(max_gzip_nesting)); }
+static inline void tpdf_format_limits_set_max_prolog_bytes(TpdfFormatLimits *of, uint64_t max_prolog_bytes) { tpdf_value_set(of, 3, tpdf_value_new_uint(max_prolog_bytes)); }
+static inline void tpdf_format_limits_set_max_cbz_pages(TpdfFormatLimits *of, uint64_t max_cbz_pages) { tpdf_value_set(of, 4, tpdf_value_new_uint(max_cbz_pages)); }
+static inline void tpdf_format_limits_set_max_comic_info_bytes(TpdfFormatLimits *of, uint64_t max_comic_info_bytes) { tpdf_value_set(of, 5, tpdf_value_new_uint(max_comic_info_bytes)); }
+static inline void tpdf_format_limits_set_max_xps_parts(TpdfFormatLimits *of, uint64_t max_xps_parts) { tpdf_value_set(of, 6, tpdf_value_new_uint(max_xps_parts)); }
+static inline void tpdf_format_limits_set_max_xps_pages(TpdfFormatLimits *of, uint64_t max_xps_pages) { tpdf_value_set(of, 7, tpdf_value_new_uint(max_xps_pages)); }
+static inline void tpdf_format_limits_set_max_xps_elements(TpdfFormatLimits *of, uint64_t max_xps_elements) { tpdf_value_set(of, 8, tpdf_value_new_uint(max_xps_elements)); }
+static inline void tpdf_format_limits_set_max_xps_segments(TpdfFormatLimits *of, uint64_t max_xps_segments) { tpdf_value_set(of, 9, tpdf_value_new_uint(max_xps_segments)); }
+static inline void tpdf_format_limits_set_max_xps_glyphs(TpdfFormatLimits *of, uint64_t max_xps_glyphs) { tpdf_value_set(of, 10, tpdf_value_new_uint(max_xps_glyphs)); }
+static inline void tpdf_format_limits_set_max_xps_resource_depth(TpdfFormatLimits *of, uint64_t max_xps_resource_depth) { tpdf_value_set(of, 11, tpdf_value_new_uint(max_xps_resource_depth)); }
+static inline void tpdf_format_limits_set_max_xps_visual_depth(TpdfFormatLimits *of, uint64_t max_xps_visual_depth) { tpdf_value_set(of, 12, tpdf_value_new_uint(max_xps_visual_depth)); }
+static inline void tpdf_format_limits_set_max_ocf_path_len(TpdfFormatLimits *of, uint64_t max_ocf_path_len) { tpdf_value_set(of, 13, tpdf_value_new_uint(max_ocf_path_len)); }
+static inline void tpdf_format_limits_set_max_epub_manifest_items(TpdfFormatLimits *of, uint64_t max_epub_manifest_items) { tpdf_value_set(of, 14, tpdf_value_new_uint(max_epub_manifest_items)); }
+static inline void tpdf_format_limits_set_max_epub_spine_items(TpdfFormatLimits *of, uint64_t max_epub_spine_items) { tpdf_value_set(of, 15, tpdf_value_new_uint(max_epub_spine_items)); }
+static inline void tpdf_format_limits_set_max_epub_fallback_depth(TpdfFormatLimits *of, uint64_t max_epub_fallback_depth) { tpdf_value_set(of, 16, tpdf_value_new_uint(max_epub_fallback_depth)); }
+static inline void tpdf_format_limits_set_max_nav_depth(TpdfFormatLimits *of, uint64_t max_nav_depth) { tpdf_value_set(of, 17, tpdf_value_new_uint(max_nav_depth)); }
+static inline void tpdf_format_limits_set_max_nav_siblings(TpdfFormatLimits *of, uint64_t max_nav_siblings) { tpdf_value_set(of, 18, tpdf_value_new_uint(max_nav_siblings)); }
+static inline void tpdf_format_limits_set_max_unpacked_face(TpdfFormatLimits *of, uint64_t max_unpacked_face) { tpdf_value_set(of, 19, tpdf_value_new_uint(max_unpacked_face)); }
+static inline void tpdf_format_limits_set_max_text_characters(TpdfFormatLimits *of, uint64_t max_text_characters) { tpdf_value_set(of, 20, tpdf_value_new_uint(max_text_characters)); }
+static inline void tpdf_format_limits_set_max_markdown_nesting(TpdfFormatLimits *of, uint64_t max_markdown_nesting) { tpdf_value_set(of, 21, tpdf_value_new_uint(max_markdown_nesting)); }
+static inline void tpdf_format_limits_set_max_markdown_reference_bytes(TpdfFormatLimits *of, uint64_t max_markdown_reference_bytes) { tpdf_value_set(of, 22, tpdf_value_new_uint(max_markdown_reference_bytes)); }
+static inline void tpdf_format_limits_set_max_mail_parts(TpdfFormatLimits *of, uint64_t max_mail_parts) { tpdf_value_set(of, 23, tpdf_value_new_uint(max_mail_parts)); }
+static inline void tpdf_format_limits_set_max_mail_nesting(TpdfFormatLimits *of, uint64_t max_mail_nesting) { tpdf_value_set(of, 24, tpdf_value_new_uint(max_mail_nesting)); }
 
 #ifdef __cplusplus
 }  /* extern "C" */

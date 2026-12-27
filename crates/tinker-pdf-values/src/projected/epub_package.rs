@@ -13,6 +13,8 @@ impl Take for tinker_pdf::BoxLayoutLimits {
                 Take::take(self.max_break_work, cx),
                 Take::take(self.max_layout_work, cx),
                 Take::take(self.max_pages, cx),
+                Take::take(self.max_embedding_depth, cx),
+                Take::take(self.max_math_assembly_glyphs, cx),
             ],
         }
     }
@@ -21,13 +23,27 @@ impl Take for tinker_pdf::BoxLayoutLimits {
 impl<'a> Make<'a> for tinker_pdf::BoxLayoutLimits {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 339, "a BoxLayoutLimits")?;
-        over(fields, 5)?;
+        over(fields, 7)?;
         let mut own = <tinker_pdf::BoxLayoutLimits>::default();
         set(fields, 0, "max_depth", cx, &mut own.max_depth)?;
         set(fields, 1, "max_boxes", cx, &mut own.max_boxes)?;
         set(fields, 2, "max_break_work", cx, &mut own.max_break_work)?;
         set(fields, 3, "max_layout_work", cx, &mut own.max_layout_work)?;
         set(fields, 4, "max_pages", cx, &mut own.max_pages)?;
+        set(
+            fields,
+            5,
+            "max_embedding_depth",
+            cx,
+            &mut own.max_embedding_depth,
+        )?;
+        set(
+            fields,
+            6,
+            "max_math_assembly_glyphs",
+            cx,
+            &mut own.max_math_assembly_glyphs,
+        )?;
         Ok(own)
     }
 }
@@ -46,6 +62,9 @@ impl Take for tinker_pdf::CssLimits {
                 Take::take(self.max_import_depth, cx),
                 Take::take(self.max_elements, cx),
                 Take::take(self.max_matches, cx),
+                Take::take(self.max_shadows, cx),
+                Take::take(self.max_feature_settings, cx),
+                Take::take(self.max_gradient_stops, cx),
             ],
         }
     }
@@ -54,7 +73,7 @@ impl Take for tinker_pdf::CssLimits {
 impl<'a> Make<'a> for tinker_pdf::CssLimits {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 346, "a CssLimits")?;
-        over(fields, 8)?;
+        over(fields, 11)?;
         let mut own = <tinker_pdf::CssLimits>::default();
         set(fields, 0, "max_bytes", cx, &mut own.max_bytes)?;
         set(fields, 1, "max_tokens", cx, &mut own.max_tokens)?;
@@ -70,6 +89,21 @@ impl<'a> Make<'a> for tinker_pdf::CssLimits {
         set(fields, 5, "max_import_depth", cx, &mut own.max_import_depth)?;
         set(fields, 6, "max_elements", cx, &mut own.max_elements)?;
         set(fields, 7, "max_matches", cx, &mut own.max_matches)?;
+        set(fields, 8, "max_shadows", cx, &mut own.max_shadows)?;
+        set(
+            fields,
+            9,
+            "max_feature_settings",
+            cx,
+            &mut own.max_feature_settings,
+        )?;
+        set(
+            fields,
+            10,
+            "max_gradient_stops",
+            cx,
+            &mut own.max_gradient_stops,
+        )?;
         Ok(own)
     }
 }
@@ -114,6 +148,8 @@ impl Take for tinker_pdf::XmlLimits {
                 Take::take(self.max_attributes, cx),
                 Take::take(self.max_name_len, cx),
                 Take::take(self.max_tokens, cx),
+                Take::take(self.max_html_active_formatting, cx),
+                Take::take(self.max_html_clone_bytes, cx),
             ],
         }
     }
@@ -122,12 +158,26 @@ impl Take for tinker_pdf::XmlLimits {
 impl<'a> Make<'a> for tinker_pdf::XmlLimits {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 357, "a XmlLimits")?;
-        over(fields, 4)?;
+        over(fields, 6)?;
         let mut own = <tinker_pdf::XmlLimits>::default();
         set(fields, 0, "max_depth", cx, &mut own.max_depth)?;
         set(fields, 1, "max_attributes", cx, &mut own.max_attributes)?;
         set(fields, 2, "max_name_len", cx, &mut own.max_name_len)?;
         set(fields, 3, "max_tokens", cx, &mut own.max_tokens)?;
+        set(
+            fields,
+            4,
+            "max_html_active_formatting",
+            cx,
+            &mut own.max_html_active_formatting,
+        )?;
+        set(
+            fields,
+            5,
+            "max_html_clone_bytes",
+            cx,
+            &mut own.max_html_clone_bytes,
+        )?;
         Ok(own)
     }
 }
@@ -146,6 +196,12 @@ impl Take for tinker_pdf::epub::Limits {
                 Take::take(self.css, cx),
                 Take::take(self.layout, cx),
                 Take::take(self.svg, cx),
+                Take::take(self.max_fallback_depth, cx),
+                Take::take(self.max_nav_depth, cx),
+                Take::take(self.max_nav_siblings, cx),
+                Take::take(self.max_unpacked_face, cx),
+                Take::take(self.max_entry_bytes, cx),
+                Take::take(self.images, cx),
             ],
         }
     }
@@ -154,7 +210,7 @@ impl Take for tinker_pdf::epub::Limits {
 impl<'a> Make<'a> for tinker_pdf::epub::Limits {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 400, "a EpubLimits")?;
-        over(fields, 8)?;
+        over(fields, 14)?;
         let mut own = <tinker_pdf::epub::Limits>::default();
         set(fields, 0, "max_path_len", cx, &mut own.max_path_len)?;
         set(
@@ -170,6 +226,30 @@ impl<'a> Make<'a> for tinker_pdf::epub::Limits {
         set(fields, 5, "css", cx, &mut own.css)?;
         set(fields, 6, "layout", cx, &mut own.layout)?;
         set(fields, 7, "svg", cx, &mut own.svg)?;
+        set(
+            fields,
+            8,
+            "max_fallback_depth",
+            cx,
+            &mut own.max_fallback_depth,
+        )?;
+        set(fields, 9, "max_nav_depth", cx, &mut own.max_nav_depth)?;
+        set(
+            fields,
+            10,
+            "max_nav_siblings",
+            cx,
+            &mut own.max_nav_siblings,
+        )?;
+        set(
+            fields,
+            11,
+            "max_unpacked_face",
+            cx,
+            &mut own.max_unpacked_face,
+        )?;
+        set(fields, 12, "max_entry_bytes", cx, &mut own.max_entry_bytes)?;
+        set(fields, 13, "images", cx, &mut own.images)?;
         Ok(own)
     }
 }

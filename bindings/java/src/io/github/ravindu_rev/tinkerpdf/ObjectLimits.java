@@ -10,7 +10,7 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param maxNameLen Bytes kept of one name. See <code>MAX_NAME_LEN</code>.
  * @param maxArrayLen Elements kept of one array. See <code>MAX_ARRAY_LEN</code>.
  * @param maxDictEntries Entries kept of one dictionary. See <code>MAX_DICT_ENTRIES</code>.
- * @param maxWarnings Warnings a document keeps; the one that says that there were more is kept at any value. See <code>MAX_WARNINGS</code>.
+ * @param maxWarnings Warnings a document keeps, and defects that are listed where it is validated; the one that says that there were more is kept at any value. See <code>MAX_WARNINGS</code>.
  * @param maxXrefChain Cross-reference sections read along <code>/Prev</code>. See <code>MAX_XREF_CHAIN</code>.
  * @param maxXrefDecoded Bytes that the cross-reference streams of a file decode to together. See <code>MAX_XREF_DECODED</code>.
  * @param maxResolveDepth References followed from one to the next. See <code>MAX_RESOLVE_DEPTH</code>.

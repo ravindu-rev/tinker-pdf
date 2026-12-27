@@ -132,10 +132,24 @@ type DocumentLimits struct {
 	Content ContentLimits
 	// Drawing: Its pages, as they are drawn.
 	Drawing DrawingLimits
+	// Formats: One that is no PDF, as it is made one.
+	Formats FormatLimits
+	// Zip: The ZIP archive that a comic, a book or a fixed document is.
+	Zip ZipLimits
+	// Archives: A comic that is an archive of another format.
+	Archives ArchiveLimits
+	// Xml: Each part of it that is XML or HTML.
+	Xml XmlLimits
+	// Css: The style sheets of a book, all together.
+	Css CssLimits
+	// Layout: What is laid out in lines and boxes, all together.
+	Layout BoxLayoutLimits
+	// Svg: Each of its pictures that is SVG.
+	Svg SvgLimits
 }
 
 func (v DocumentLimits) write(w *blockWriter) {
-	w.record(1538, 0, 7)
+	w.record(1538, 0, 14)
 	v.Objects.write(w)
 	v.Model.write(w)
 	v.Scripts.write(w)
@@ -143,11 +157,18 @@ func (v DocumentLimits) write(w *blockWriter) {
 	v.Colours.write(w)
 	v.Content.write(w)
 	v.Drawing.write(w)
+	v.Formats.write(w)
+	v.Zip.write(w)
+	v.Archives.write(w)
+	v.Xml.write(w)
+	v.Css.write(w)
+	v.Layout.write(w)
+	v.Svg.write(w)
 }
 
 func readDocumentLimits(r *blockReader) DocumentLimits {
-	more := r.record(1538, 7)
-	v := DocumentLimits{Objects: readObjectLimits(r), Model: readModelLimits(r), Scripts: readScriptLimits(r), Images: readImageLimits(r), Colours: readColourLimits(r), Content: readContentLimits(r), Drawing: readDrawingLimits(r)}
+	more := r.record(1538, 14)
+	v := DocumentLimits{Objects: readObjectLimits(r), Model: readModelLimits(r), Scripts: readScriptLimits(r), Images: readImageLimits(r), Colours: readColourLimits(r), Content: readContentLimits(r), Drawing: readDrawingLimits(r), Formats: readFormatLimits(r), Zip: readZipLimits(r), Archives: readArchiveLimits(r), Xml: readXmlLimits(r), Css: readCssLimits(r), Layout: readBoxLayoutLimits(r), Svg: readSvgLimits(r)}
 	r.skip(more)
 	return v
 }
@@ -227,21 +248,39 @@ type ImageLimits struct {
 	MaxJbig2TableLines uint64
 	// MaxJbig2WorkMultiple: Work of decoding one JBIG2 image, for each of its pixels.
 	MaxJbig2WorkMultiple uint64
+	// MaxPngSamples: Samples of one PNG picture that a document of another format has, or is.
+	MaxPngSamples uint64
+	// MaxTiffSamples: Samples of one TIFF picture.
+	MaxTiffSamples uint64
+	// MaxBmpSamples: Samples of one BMP picture.
+	MaxBmpSamples uint64
+	// MaxGifSamples: Samples of one GIF picture.
+	MaxGifSamples uint64
+	// MaxWebpSamples: Samples of one WebP picture.
+	MaxWebpSamples uint64
+	// MaxAnimationSamples: Samples of all the frames of one animation.
+	MaxAnimationSamples uint64
 }
 
 func (v ImageLimits) write(w *blockWriter) {
-	w.record(1540, 0, 6)
+	w.record(1540, 0, 12)
 	w.uint(uint64(v.MaxJbig2Symbols))
 	w.uint(v.MaxJbig2SymbolPixels)
 	w.uint(uint64(v.MaxJbig2SymbolPageMultiple))
 	w.uint(uint64(v.MaxJbig2TextInstances))
 	w.uint(v.MaxJbig2TableLines)
 	w.uint(v.MaxJbig2WorkMultiple)
+	w.uint(v.MaxPngSamples)
+	w.uint(v.MaxTiffSamples)
+	w.uint(v.MaxBmpSamples)
+	w.uint(v.MaxGifSamples)
+	w.uint(v.MaxWebpSamples)
+	w.uint(v.MaxAnimationSamples)
 }
 
 func readImageLimits(r *blockReader) ImageLimits {
-	more := r.record(1540, 6)
-	v := ImageLimits{MaxJbig2Symbols: readUint[uint32](r), MaxJbig2SymbolPixels: readUint[uint64](r), MaxJbig2SymbolPageMultiple: readUint[uint32](r), MaxJbig2TextInstances: readUint[uint32](r), MaxJbig2TableLines: readUint[uint64](r), MaxJbig2WorkMultiple: readUint[uint64](r)}
+	more := r.record(1540, 12)
+	v := ImageLimits{MaxJbig2Symbols: readUint[uint32](r), MaxJbig2SymbolPixels: readUint[uint64](r), MaxJbig2SymbolPageMultiple: readUint[uint32](r), MaxJbig2TextInstances: readUint[uint32](r), MaxJbig2TableLines: readUint[uint64](r), MaxJbig2WorkMultiple: readUint[uint64](r), MaxPngSamples: readUint[uint64](r), MaxTiffSamples: readUint[uint64](r), MaxBmpSamples: readUint[uint64](r), MaxGifSamples: readUint[uint64](r), MaxWebpSamples: readUint[uint64](r), MaxAnimationSamples: readUint[uint64](r)}
 	r.skip(more)
 	return v
 }
@@ -359,8 +398,8 @@ type ObjectLimits struct {
 	MaxArrayLen uint64
 	// MaxDictEntries: Entries kept of one dictionary. See `MAX_DICT_ENTRIES`.
 	MaxDictEntries uint64
-	// MaxWarnings: Warnings a document keeps; the one that says that there were more is kept at
-	// any value. See `MAX_WARNINGS`.
+	// MaxWarnings: Warnings a document keeps, and defects that are listed where it is validated; the
+	// one that says that there were more is kept at any value. See `MAX_WARNINGS`.
 	MaxWarnings uint64
 	// MaxXrefChain: Cross-reference sections read along `/Prev`. See `MAX_XREF_CHAIN`.
 	MaxXrefChain uint32
@@ -473,6 +512,161 @@ func DefaultScriptLimits() (answer ScriptLimits, err error) {
 		return
 	}
 	return takeValue(out, readScriptLimits)
+}
+
+// ArchiveLimits: What a comic is held to that is a RAR, a 7z or a tar archive
+// (`DocumentLimits::archives`). One that is a ZIP has `DocumentLimits::zip`.
+type ArchiveLimits struct {
+	// MaxRarEntries: Entries of a RAR archive.
+	MaxRarEntries uint64
+	// MaxRarHeaderBytes: Bytes of the header of one.
+	MaxRarHeaderBytes uint64
+	// MaxRarNameLen: Bytes of its name.
+	MaxRarNameLen uint64
+	// Max7zEntries: Entries of a 7z archive.
+	Max7zEntries uint64
+	// Max7zFolders: Folders of one, each of entries that are packed together.
+	Max7zFolders uint64
+	// Max7zCoders: Coders that one folder goes through.
+	Max7zCoders uint64
+	// Max7zUnpacked: Bytes that one folder unpacks to.
+	Max7zUnpacked uint64
+	// Max7zNameLen: Bytes of the name of one entry.
+	Max7zNameLen uint64
+	// MaxTarEntries: Entries of a tar archive.
+	MaxTarEntries uint64
+	// MaxTarNameLen: Bytes of the name of one.
+	MaxTarNameLen uint64
+}
+
+func (v ArchiveLimits) write(w *blockWriter) {
+	w.record(1546, 0, 10)
+	w.uint(v.MaxRarEntries)
+	w.uint(v.MaxRarHeaderBytes)
+	w.uint(v.MaxRarNameLen)
+	w.uint(v.Max7zEntries)
+	w.uint(v.Max7zFolders)
+	w.uint(v.Max7zCoders)
+	w.uint(v.Max7zUnpacked)
+	w.uint(v.Max7zNameLen)
+	w.uint(v.MaxTarEntries)
+	w.uint(v.MaxTarNameLen)
+}
+
+func readArchiveLimits(r *blockReader) ArchiveLimits {
+	more := r.record(1546, 10)
+	v := ArchiveLimits{MaxRarEntries: readUint[uint64](r), MaxRarHeaderBytes: readUint[uint64](r), MaxRarNameLen: readUint[uint64](r), Max7zEntries: readUint[uint64](r), Max7zFolders: readUint[uint64](r), Max7zCoders: readUint[uint64](r), Max7zUnpacked: readUint[uint64](r), Max7zNameLen: readUint[uint64](r), MaxTarEntries: readUint[uint64](r), MaxTarNameLen: readUint[uint64](r)}
+	r.skip(more)
+	return v
+}
+
+// DefaultArchiveLimits is the facade's default ArchiveLimits, to set the fields of.
+func DefaultArchiveLimits() (answer ArchiveLimits, err error) {
+	var out *C.TpdfArchiveLimits
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_archive_limits_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readArchiveLimits)
+}
+
+// FormatLimits: What a document that is no PDF is held to while it is made one, beside its archive, its
+// markup and its layout (`DocumentLimits::formats`).
+type FormatLimits struct {
+	// MaxSynthesisedPdf: Bytes of the PDF that it is made.
+	MaxSynthesisedPdf uint64
+	// MaxGunzippedBytes: Bytes that are taken out of gzip files, all together.
+	MaxGunzippedBytes uint64
+	// MaxGzipNesting: Gzip files within one another.
+	MaxGzipNesting uint64
+	// MaxPrologBytes: Bytes before the root element of markup, where what it is of is not known otherwise.
+	MaxPrologBytes uint64
+	// MaxCbzPages: Pages of a comic.
+	MaxCbzPages uint64
+	// MaxComicInfoBytes: Bytes of what a comic says of itself, its `ComicInfo.xml`.
+	MaxComicInfoBytes uint64
+	// MaxXpsParts: Parts of an XPS package.
+	MaxXpsParts uint64
+	// MaxXpsPages: Pages of one.
+	MaxXpsPages uint64
+	// MaxXpsElements: Elements that its pages draw, all together.
+	MaxXpsElements uint64
+	// MaxXpsSegments: Segments of the paths that they draw.
+	MaxXpsSegments uint64
+	// MaxXpsGlyphs: Glyphs that they place.
+	MaxXpsGlyphs uint64
+	// MaxXpsResourceDepth: Resources of one that lead to one another.
+	MaxXpsResourceDepth uint64
+	// MaxXpsVisualDepth: Brushes of one that are drawings, within one another.
+	MaxXpsVisualDepth uint64
+	// MaxOcfPathLen: Bytes of one path within a book's container.
+	MaxOcfPathLen uint64
+	// MaxEpubManifestItems: Items of a book's manifest.
+	MaxEpubManifestItems uint64
+	// MaxEpubSpineItems: Items of its spine.
+	MaxEpubSpineItems uint64
+	// MaxEpubFallbackDepth: Items that stand in for one another, one after another.
+	MaxEpubFallbackDepth uint64
+	// MaxNavDepth: Levels of its table of contents.
+	MaxNavDepth uint64
+	// MaxNavSiblings: Entries of one level of that.
+	MaxNavSiblings uint64
+	// MaxUnpackedFace: Bytes of one of its fonts once that is out of its container.
+	MaxUnpackedFace uint64
+	// MaxTextCharacters: Characters of a plain text, or of a mail.
+	MaxTextCharacters uint64
+	// MaxMarkdownNesting: Blocks of a Markdown document within one another.
+	MaxMarkdownNesting uint64
+	// MaxMarkdownReferenceBytes: Bytes that the references of one are written out as, or as many as it has itself.
+	MaxMarkdownReferenceBytes uint64
+	// MaxMailParts: Parts of a mail.
+	MaxMailParts uint64
+	// MaxMailNesting: Parts of one within one another.
+	MaxMailNesting uint64
+}
+
+func (v FormatLimits) write(w *blockWriter) {
+	w.record(1547, 0, 25)
+	w.uint(v.MaxSynthesisedPdf)
+	w.uint(v.MaxGunzippedBytes)
+	w.uint(v.MaxGzipNesting)
+	w.uint(v.MaxPrologBytes)
+	w.uint(v.MaxCbzPages)
+	w.uint(v.MaxComicInfoBytes)
+	w.uint(v.MaxXpsParts)
+	w.uint(v.MaxXpsPages)
+	w.uint(v.MaxXpsElements)
+	w.uint(v.MaxXpsSegments)
+	w.uint(v.MaxXpsGlyphs)
+	w.uint(v.MaxXpsResourceDepth)
+	w.uint(v.MaxXpsVisualDepth)
+	w.uint(v.MaxOcfPathLen)
+	w.uint(v.MaxEpubManifestItems)
+	w.uint(v.MaxEpubSpineItems)
+	w.uint(v.MaxEpubFallbackDepth)
+	w.uint(v.MaxNavDepth)
+	w.uint(v.MaxNavSiblings)
+	w.uint(v.MaxUnpackedFace)
+	w.uint(v.MaxTextCharacters)
+	w.uint(v.MaxMarkdownNesting)
+	w.uint(v.MaxMarkdownReferenceBytes)
+	w.uint(v.MaxMailParts)
+	w.uint(v.MaxMailNesting)
+}
+
+func readFormatLimits(r *blockReader) FormatLimits {
+	more := r.record(1547, 25)
+	v := FormatLimits{MaxSynthesisedPdf: readUint[uint64](r), MaxGunzippedBytes: readUint[uint64](r), MaxGzipNesting: readUint[uint64](r), MaxPrologBytes: readUint[uint64](r), MaxCbzPages: readUint[uint64](r), MaxComicInfoBytes: readUint[uint64](r), MaxXpsParts: readUint[uint64](r), MaxXpsPages: readUint[uint64](r), MaxXpsElements: readUint[uint64](r), MaxXpsSegments: readUint[uint64](r), MaxXpsGlyphs: readUint[uint64](r), MaxXpsResourceDepth: readUint[uint64](r), MaxXpsVisualDepth: readUint[uint64](r), MaxOcfPathLen: readUint[uint64](r), MaxEpubManifestItems: readUint[uint64](r), MaxEpubSpineItems: readUint[uint64](r), MaxEpubFallbackDepth: readUint[uint64](r), MaxNavDepth: readUint[uint64](r), MaxNavSiblings: readUint[uint64](r), MaxUnpackedFace: readUint[uint64](r), MaxTextCharacters: readUint[uint64](r), MaxMarkdownNesting: readUint[uint64](r), MaxMarkdownReferenceBytes: readUint[uint64](r), MaxMailParts: readUint[uint64](r), MaxMailNesting: readUint[uint64](r)}
+	r.skip(more)
+	return v
+}
+
+// DefaultFormatLimits is the facade's default FormatLimits, to set the fields of.
+func DefaultFormatLimits() (answer FormatLimits, err error) {
+	var out *C.TpdfFormatLimits
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_format_limits_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readFormatLimits)
 }
 
 // Limits: What this document is held to: what it was opened under

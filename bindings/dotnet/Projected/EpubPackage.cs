@@ -12,7 +12,9 @@ namespace TinkerPdf;
 /// <param name="MaxBreakWork">Break opportunities across the book. See <c>limits::MAX_LINE_BREAK_WORK</c>.</param>
 /// <param name="MaxLayoutWork">Float examinations across the book. See <c>limits::MAX_LAYOUT_WORK</c>.</param>
 /// <param name="MaxPages">Pages. See <c>limits::MAX_LAYOUT_PAGES</c>.</param>
-public sealed partial record BoxLayoutLimits(ulong MaxDepth, ulong MaxBoxes, ulong MaxBreakWork, ulong MaxLayoutWork, ulong MaxPages) : IValue
+/// <param name="MaxEmbeddingDepth">Levels of bidirectional embedding that one paragraph's inline boxes open. See <c>limits::MAX_EMBEDDING_DEPTH</c>.</param>
+/// <param name="MaxMathAssemblyGlyphs">Glyphs that one stretched operator of a formula is put together of. See <c>limits::MAX_MATH_ASSEMBLY_GLYPHS</c>.</param>
+public sealed partial record BoxLayoutLimits(ulong MaxDepth, ulong MaxBoxes, ulong MaxBreakWork, ulong MaxLayoutWork, ulong MaxPages, ulong MaxEmbeddingDepth, ulong MaxMathAssemblyGlyphs) : IValue
 {
     /// <summary>The facade's default, to set the fields of.</summary>
     public static BoxLayoutLimits Default
@@ -36,7 +38,10 @@ public sealed partial record BoxLayoutLimits(ulong MaxDepth, ulong MaxBoxes, ulo
 /// <param name="MaxImportDepth"><c>@import</c> nesting. See <c>limits::MAX_CSS_IMPORT_DEPTH</c>.</param>
 /// <param name="MaxElements">Elements in one cascade pass. See <c>limits::MAX_DOM_NODES</c>.</param>
 /// <param name="MaxMatches">Compound-against-element tests across the book. See <c>limits::MAX_SELECTOR_MATCHES</c>.</param>
-public sealed partial record CssLimits(ulong MaxBytes, ulong MaxTokens, ulong MaxRules, ulong MaxDeclarations, ulong MaxSelectorParts, ulong MaxImportDepth, ulong MaxElements, ulong MaxMatches) : IValue
+/// <param name="MaxShadows">Shadows of one list. See <c>limits::MAX_CSS_SHADOWS</c>.</param>
+/// <param name="MaxFeatureSettings">Settings of one list of font features or of a face's axes. See <c>limits::MAX_CSS_FEATURE_SETTINGS</c>.</param>
+/// <param name="MaxGradientStops">Stops of one gradient. See <c>limits::MAX_CSS_GRADIENT_STOPS</c>.</param>
+public sealed partial record CssLimits(ulong MaxBytes, ulong MaxTokens, ulong MaxRules, ulong MaxDeclarations, ulong MaxSelectorParts, ulong MaxImportDepth, ulong MaxElements, ulong MaxMatches, ulong MaxShadows, ulong MaxFeatureSettings, ulong MaxGradientStops) : IValue
 {
     /// <summary>The facade's default, to set the fields of.</summary>
     public static CssLimits Default
@@ -77,7 +82,9 @@ public sealed partial record SvgLimits(ulong MaxDepth, ulong MaxNodes, ulong Max
 /// <param name="MaxAttributes">Attributes on one element, namespace declarations included. See <c>limits::MAX_XML_ATTRIBUTES</c>.</param>
 /// <param name="MaxNameLen">Bytes of one qualified name; a longer one refuses rather than truncating. See <c>limits::MAX_XML_NAME_LEN</c>.</param>
 /// <param name="MaxTokens">Events one part may produce. **The total.** See <c>limits::MAX_XML_TOKENS</c>.</param>
-public sealed partial record XmlLimits(ulong MaxDepth, ulong MaxAttributes, ulong MaxNameLen, ulong MaxTokens) : IValue
+/// <param name="MaxHtmlActiveFormatting">Entries in the list of active formatting elements of an HTML document. See <c>limits::MAX_HTML_ACTIVE_FORMATTING</c>.</param>
+/// <param name="MaxHtmlCloneBytes">Bytes that an HTML document has copied again, in all. See <c>limits::MAX_HTML_CLONE_BYTES</c>.</param>
+public sealed partial record XmlLimits(ulong MaxDepth, ulong MaxAttributes, ulong MaxNameLen, ulong MaxTokens, ulong MaxHtmlActiveFormatting, ulong MaxHtmlCloneBytes) : IValue
 {
     /// <summary>The facade's default, to set the fields of.</summary>
     public static XmlLimits Default
@@ -101,7 +108,13 @@ public sealed partial record XmlLimits(ulong MaxDepth, ulong MaxAttributes, ulon
 /// <param name="Css">What the cascade is allowed to spend, per book.</param>
 /// <param name="Layout">What layout and fragmentation are allowed to spend, per book.</param>
 /// <param name="Svg">What one SVG content document may cost (Tier 4's SVG lane).</param>
-public sealed partial record EpubLimits(ulong MaxPathLen, ulong MaxManifestItems, ulong MaxSpineItems, ulong MaxSynthesised, XmlLimits Xml, CssLimits Css, BoxLayoutLimits Layout, SvgLimits Svg) : IValue
+/// <param name="MaxFallbackDepth">Items that stand in for one another, one after another. See <c>MAX_EPUB_FALLBACK_DEPTH</c>.</param>
+/// <param name="MaxNavDepth">Levels of the table of contents. See <c>nav::MAX_NAV_DEPTH</c>.</param>
+/// <param name="MaxNavSiblings">Entries of one level of it. See <c>nav::MAX_NAV_SIBLINGS</c>.</param>
+/// <param name="MaxUnpackedFace">Bytes of one font once it is out of its WOFF container.</param>
+/// <param name="MaxEntryBytes">Bytes that one picture is decoded into: those of one entry of a container. See <c>tinker_pdf_zip::limits::MAX_ZIP_ENTRY_BYTES</c>.</param>
+/// <param name="Images">What a picture is decoded under besides, by its format.</param>
+public sealed partial record EpubLimits(ulong MaxPathLen, ulong MaxManifestItems, ulong MaxSpineItems, ulong MaxSynthesised, XmlLimits Xml, CssLimits Css, BoxLayoutLimits Layout, SvgLimits Svg, ulong MaxFallbackDepth, ulong MaxNavDepth, ulong MaxNavSiblings, ulong MaxUnpackedFace, ulong MaxEntryBytes, ImageLimits Images) : IValue
 {
     /// <summary>The facade's default, to set the fields of.</summary>
     public static EpubLimits Default
@@ -1301,24 +1314,26 @@ public static partial class EpubPackage
 internal static partial class Codec
 {
     internal static BoxLayoutLimits ReadBoxLayoutLimits(BlockReader r)
-        => r.Done(r.Record(339) - 5, new BoxLayoutLimits(r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint()));
+        => r.Done(r.Record(339) - 7, new BoxLayoutLimits(r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint()));
 
     internal static void Write(BlockWriter w, BoxLayoutLimits v)
     {
-        w.Record(339, 0, 5);
+        w.Record(339, 0, 7);
         w.Uint(v.MaxDepth);
         w.Uint(v.MaxBoxes);
         w.Uint(v.MaxBreakWork);
         w.Uint(v.MaxLayoutWork);
         w.Uint(v.MaxPages);
+        w.Uint(v.MaxEmbeddingDepth);
+        w.Uint(v.MaxMathAssemblyGlyphs);
     }
 
     internal static CssLimits ReadCssLimits(BlockReader r)
-        => r.Done(r.Record(346) - 8, new CssLimits(r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint()));
+        => r.Done(r.Record(346) - 11, new CssLimits(r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint()));
 
     internal static void Write(BlockWriter w, CssLimits v)
     {
-        w.Record(346, 0, 8);
+        w.Record(346, 0, 11);
         w.Uint(v.MaxBytes);
         w.Uint(v.MaxTokens);
         w.Uint(v.MaxRules);
@@ -1327,6 +1342,9 @@ internal static partial class Codec
         w.Uint(v.MaxImportDepth);
         w.Uint(v.MaxElements);
         w.Uint(v.MaxMatches);
+        w.Uint(v.MaxShadows);
+        w.Uint(v.MaxFeatureSettings);
+        w.Uint(v.MaxGradientStops);
     }
 
     internal static SvgLimits ReadSvgLimits(BlockReader r)
@@ -1343,23 +1361,25 @@ internal static partial class Codec
     }
 
     internal static XmlLimits ReadXmlLimits(BlockReader r)
-        => r.Done(r.Record(357) - 4, new XmlLimits(r.Uint(), r.Uint(), r.Uint(), r.Uint()));
+        => r.Done(r.Record(357) - 6, new XmlLimits(r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint()));
 
     internal static void Write(BlockWriter w, XmlLimits v)
     {
-        w.Record(357, 0, 4);
+        w.Record(357, 0, 6);
         w.Uint(v.MaxDepth);
         w.Uint(v.MaxAttributes);
         w.Uint(v.MaxNameLen);
         w.Uint(v.MaxTokens);
+        w.Uint(v.MaxHtmlActiveFormatting);
+        w.Uint(v.MaxHtmlCloneBytes);
     }
 
     internal static EpubLimits ReadEpubLimits(BlockReader r)
-        => r.Done(r.Record(400) - 8, new EpubLimits(r.Uint(), r.Uint(), r.Uint(), r.Uint(), Codec.ReadXmlLimits(r), Codec.ReadCssLimits(r), Codec.ReadBoxLayoutLimits(r), Codec.ReadSvgLimits(r)));
+        => r.Done(r.Record(400) - 14, new EpubLimits(r.Uint(), r.Uint(), r.Uint(), r.Uint(), Codec.ReadXmlLimits(r), Codec.ReadCssLimits(r), Codec.ReadBoxLayoutLimits(r), Codec.ReadSvgLimits(r), r.Uint(), r.Uint(), r.Uint(), r.Uint(), r.Uint(), Codec.ReadImageLimits(r)));
 
     internal static void Write(BlockWriter w, EpubLimits v)
     {
-        w.Record(400, 0, 8);
+        w.Record(400, 0, 14);
         w.Uint(v.MaxPathLen);
         w.Uint(v.MaxManifestItems);
         w.Uint(v.MaxSpineItems);
@@ -1368,6 +1388,12 @@ internal static partial class Codec
         Codec.Write(w, v.Css);
         Codec.Write(w, v.Layout);
         Codec.Write(w, v.Svg);
+        w.Uint(v.MaxFallbackDepth);
+        w.Uint(v.MaxNavDepth);
+        w.Uint(v.MaxNavSiblings);
+        w.Uint(v.MaxUnpackedFace);
+        w.Uint(v.MaxEntryBytes);
+        Codec.Write(w, v.Images);
     }
 
     internal static EpubRouting ReadEpubRouting(BlockReader r)

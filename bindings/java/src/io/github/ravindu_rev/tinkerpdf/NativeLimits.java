@@ -30,6 +30,12 @@ final class NativeLimits {
     static final Native.Function tpdf_script_limits_default =
             Native.lazy("tpdf_script_limits_default", Native.INT, Native.ADDRESS);
 
+    static final Native.Function tpdf_archive_limits_default =
+            Native.lazy("tpdf_archive_limits_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_format_limits_default =
+            Native.lazy("tpdf_format_limits_default", Native.INT, Native.ADDRESS);
+
     static final Native.Function tpdf_document_limits =
             Native.lazy("tpdf_document_limits", Native.INT, Native.ADDRESS, Native.ADDRESS);
 

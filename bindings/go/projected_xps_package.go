@@ -30,10 +30,18 @@ type XpsLimits struct {
 	Xml XmlLimits
 	// ZipNameLen: The archive reader's own name cap.
 	ZipNameLen uint64
+	// MaxResourceDepth: Resources that lead to one another. See `MAX_XPS_RESOURCE_DEPTH`.
+	MaxResourceDepth uint64
+	// MaxVisualDepth: Brushes that are drawings, within one another. See `MAX_XPS_VISUAL_DEPTH`.
+	MaxVisualDepth uint64
+	// Images: What a picture is decoded under, by its format.
+	Images ImageLimits
+	// Colours: What a colour profile is read under.
+	Colours ColourLimits
 }
 
 func (v XpsLimits) write(w *blockWriter) {
-	w.record(434, 0, 8)
+	w.record(434, 0, 12)
 	w.uint(v.MaxParts)
 	w.uint(v.MaxPages)
 	w.uint(v.MaxElements)
@@ -42,11 +50,15 @@ func (v XpsLimits) write(w *blockWriter) {
 	w.uint(v.MaxSynthesised)
 	v.Xml.write(w)
 	w.uint(v.ZipNameLen)
+	w.uint(v.MaxResourceDepth)
+	w.uint(v.MaxVisualDepth)
+	v.Images.write(w)
+	v.Colours.write(w)
 }
 
 func readXpsLimits(r *blockReader) XpsLimits {
-	more := r.record(434, 8)
-	v := XpsLimits{MaxParts: readUint[uint64](r), MaxPages: readUint[uint64](r), MaxElements: readUint[uint64](r), MaxSegments: readUint[uint64](r), MaxGlyphs: readUint[uint64](r), MaxSynthesised: readUint[uint64](r), Xml: readXmlLimits(r), ZipNameLen: readUint[uint64](r)}
+	more := r.record(434, 12)
+	v := XpsLimits{MaxParts: readUint[uint64](r), MaxPages: readUint[uint64](r), MaxElements: readUint[uint64](r), MaxSegments: readUint[uint64](r), MaxGlyphs: readUint[uint64](r), MaxSynthesised: readUint[uint64](r), Xml: readXmlLimits(r), ZipNameLen: readUint[uint64](r), MaxResourceDepth: readUint[uint64](r), MaxVisualDepth: readUint[uint64](r), Images: readImageLimits(r), Colours: readColourLimits(r)}
 	r.skip(more)
 	return v
 }

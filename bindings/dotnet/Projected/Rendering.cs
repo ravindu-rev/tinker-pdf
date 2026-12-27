@@ -1114,7 +1114,10 @@ public abstract partial record RenderWarning : IValue
     /// <param name="Kind">The shading type number.</param>
     public sealed record UnsupportedShading(long Kind) : RenderWarning;
 
-    /// <summary>A pattern this build cannot paint was left unpainted.</summary>
+    /// <summary>
+    /// A pattern this build cannot paint, or one the resources do not have,
+    /// was left unpainted.
+    /// </summary>
     /// <param name="Name">The resource name.</param>
     public sealed record UnsupportedPattern(string Name) : RenderWarning;
 

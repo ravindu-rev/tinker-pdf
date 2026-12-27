@@ -793,7 +793,10 @@ export type RenderWarning =
   | { kind: "unreadable_font" }
   /** A shading type that is not implemented was skipped. */
   | { kind: "unsupported_shading"; kindValue: bigint }
-  /** A pattern this build cannot paint was left unpainted. */
+  /**
+   * A pattern this build cannot paint, or one the resources do not have,
+   * was left unpainted.
+   */
   | { kind: "unsupported_pattern"; name: string }
   /**
    * An optional-content layer the document's default configuration turns

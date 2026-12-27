@@ -22,20 +22,28 @@ type BoxLayoutLimits struct {
 	MaxLayoutWork uint64
 	// MaxPages: Pages. See `limits::MAX_LAYOUT_PAGES`.
 	MaxPages uint64
+	// MaxEmbeddingDepth: Levels of bidirectional embedding that one paragraph's inline boxes open. See
+	// `limits::MAX_EMBEDDING_DEPTH`.
+	MaxEmbeddingDepth uint64
+	// MaxMathAssemblyGlyphs: Glyphs that one stretched operator of a formula is put together of. See
+	// `limits::MAX_MATH_ASSEMBLY_GLYPHS`.
+	MaxMathAssemblyGlyphs uint64
 }
 
 func (v BoxLayoutLimits) write(w *blockWriter) {
-	w.record(339, 0, 5)
+	w.record(339, 0, 7)
 	w.uint(v.MaxDepth)
 	w.uint(v.MaxBoxes)
 	w.uint(v.MaxBreakWork)
 	w.uint(v.MaxLayoutWork)
 	w.uint(v.MaxPages)
+	w.uint(v.MaxEmbeddingDepth)
+	w.uint(v.MaxMathAssemblyGlyphs)
 }
 
 func readBoxLayoutLimits(r *blockReader) BoxLayoutLimits {
-	more := r.record(339, 5)
-	v := BoxLayoutLimits{MaxDepth: readUint[uint64](r), MaxBoxes: readUint[uint64](r), MaxBreakWork: readUint[uint64](r), MaxLayoutWork: readUint[uint64](r), MaxPages: readUint[uint64](r)}
+	more := r.record(339, 7)
+	v := BoxLayoutLimits{MaxDepth: readUint[uint64](r), MaxBoxes: readUint[uint64](r), MaxBreakWork: readUint[uint64](r), MaxLayoutWork: readUint[uint64](r), MaxPages: readUint[uint64](r), MaxEmbeddingDepth: readUint[uint64](r), MaxMathAssemblyGlyphs: readUint[uint64](r)}
 	r.skip(more)
 	return v
 }
@@ -69,10 +77,17 @@ type CssLimits struct {
 	// MaxMatches: Compound-against-element tests across the book. See
 	// `limits::MAX_SELECTOR_MATCHES`.
 	MaxMatches uint64
+	// MaxShadows: Shadows of one list. See `limits::MAX_CSS_SHADOWS`.
+	MaxShadows uint64
+	// MaxFeatureSettings: Settings of one list of font features or of a face's axes. See
+	// `limits::MAX_CSS_FEATURE_SETTINGS`.
+	MaxFeatureSettings uint64
+	// MaxGradientStops: Stops of one gradient. See `limits::MAX_CSS_GRADIENT_STOPS`.
+	MaxGradientStops uint64
 }
 
 func (v CssLimits) write(w *blockWriter) {
-	w.record(346, 0, 8)
+	w.record(346, 0, 11)
 	w.uint(v.MaxBytes)
 	w.uint(v.MaxTokens)
 	w.uint(v.MaxRules)
@@ -81,11 +96,14 @@ func (v CssLimits) write(w *blockWriter) {
 	w.uint(v.MaxImportDepth)
 	w.uint(v.MaxElements)
 	w.uint(v.MaxMatches)
+	w.uint(v.MaxShadows)
+	w.uint(v.MaxFeatureSettings)
+	w.uint(v.MaxGradientStops)
 }
 
 func readCssLimits(r *blockReader) CssLimits {
-	more := r.record(346, 8)
-	v := CssLimits{MaxBytes: readUint[uint64](r), MaxTokens: readUint[uint64](r), MaxRules: readUint[uint64](r), MaxDeclarations: readUint[uint64](r), MaxSelectorParts: readUint[uint64](r), MaxImportDepth: readUint[uint64](r), MaxElements: readUint[uint64](r), MaxMatches: readUint[uint64](r)}
+	more := r.record(346, 11)
+	v := CssLimits{MaxBytes: readUint[uint64](r), MaxTokens: readUint[uint64](r), MaxRules: readUint[uint64](r), MaxDeclarations: readUint[uint64](r), MaxSelectorParts: readUint[uint64](r), MaxImportDepth: readUint[uint64](r), MaxElements: readUint[uint64](r), MaxMatches: readUint[uint64](r), MaxShadows: readUint[uint64](r), MaxFeatureSettings: readUint[uint64](r), MaxGradientStops: readUint[uint64](r)}
 	r.skip(more)
 	return v
 }
@@ -153,19 +171,27 @@ type XmlLimits struct {
 	// MaxTokens: Events one part may produce. **The total.** See
 	// `limits::MAX_XML_TOKENS`.
 	MaxTokens uint64
+	// MaxHtmlActiveFormatting: Entries in the list of active formatting elements of an HTML document. See
+	// `limits::MAX_HTML_ACTIVE_FORMATTING`.
+	MaxHtmlActiveFormatting uint64
+	// MaxHtmlCloneBytes: Bytes that an HTML document has copied again, in all. See
+	// `limits::MAX_HTML_CLONE_BYTES`.
+	MaxHtmlCloneBytes uint64
 }
 
 func (v XmlLimits) write(w *blockWriter) {
-	w.record(357, 0, 4)
+	w.record(357, 0, 6)
 	w.uint(v.MaxDepth)
 	w.uint(v.MaxAttributes)
 	w.uint(v.MaxNameLen)
 	w.uint(v.MaxTokens)
+	w.uint(v.MaxHtmlActiveFormatting)
+	w.uint(v.MaxHtmlCloneBytes)
 }
 
 func readXmlLimits(r *blockReader) XmlLimits {
-	more := r.record(357, 4)
-	v := XmlLimits{MaxDepth: readUint[uint64](r), MaxAttributes: readUint[uint64](r), MaxNameLen: readUint[uint64](r), MaxTokens: readUint[uint64](r)}
+	more := r.record(357, 6)
+	v := XmlLimits{MaxDepth: readUint[uint64](r), MaxAttributes: readUint[uint64](r), MaxNameLen: readUint[uint64](r), MaxTokens: readUint[uint64](r), MaxHtmlActiveFormatting: readUint[uint64](r), MaxHtmlCloneBytes: readUint[uint64](r)}
 	r.skip(more)
 	return v
 }
@@ -199,10 +225,24 @@ type EpubLimits struct {
 	Layout BoxLayoutLimits
 	// Svg: What one SVG content document may cost (Tier 4's SVG lane).
 	Svg SvgLimits
+	// MaxFallbackDepth: Items that stand in for one another, one after another. See
+	// `MAX_EPUB_FALLBACK_DEPTH`.
+	MaxFallbackDepth uint64
+	// MaxNavDepth: Levels of the table of contents. See `nav::MAX_NAV_DEPTH`.
+	MaxNavDepth uint64
+	// MaxNavSiblings: Entries of one level of it. See `nav::MAX_NAV_SIBLINGS`.
+	MaxNavSiblings uint64
+	// MaxUnpackedFace: Bytes of one font once it is out of its WOFF container.
+	MaxUnpackedFace uint64
+	// MaxEntryBytes: Bytes that one picture is decoded into: those of one entry of a container. See
+	// `tinker_pdf_zip::limits::MAX_ZIP_ENTRY_BYTES`.
+	MaxEntryBytes uint64
+	// Images: What a picture is decoded under besides, by its format.
+	Images ImageLimits
 }
 
 func (v EpubLimits) write(w *blockWriter) {
-	w.record(400, 0, 8)
+	w.record(400, 0, 14)
 	w.uint(v.MaxPathLen)
 	w.uint(v.MaxManifestItems)
 	w.uint(v.MaxSpineItems)
@@ -211,11 +251,17 @@ func (v EpubLimits) write(w *blockWriter) {
 	v.Css.write(w)
 	v.Layout.write(w)
 	v.Svg.write(w)
+	w.uint(v.MaxFallbackDepth)
+	w.uint(v.MaxNavDepth)
+	w.uint(v.MaxNavSiblings)
+	w.uint(v.MaxUnpackedFace)
+	w.uint(v.MaxEntryBytes)
+	v.Images.write(w)
 }
 
 func readEpubLimits(r *blockReader) EpubLimits {
-	more := r.record(400, 8)
-	v := EpubLimits{MaxPathLen: readUint[uint64](r), MaxManifestItems: readUint[uint64](r), MaxSpineItems: readUint[uint64](r), MaxSynthesised: readUint[uint64](r), Xml: readXmlLimits(r), Css: readCssLimits(r), Layout: readBoxLayoutLimits(r), Svg: readSvgLimits(r)}
+	more := r.record(400, 14)
+	v := EpubLimits{MaxPathLen: readUint[uint64](r), MaxManifestItems: readUint[uint64](r), MaxSpineItems: readUint[uint64](r), MaxSynthesised: readUint[uint64](r), Xml: readXmlLimits(r), Css: readCssLimits(r), Layout: readBoxLayoutLimits(r), Svg: readSvgLimits(r), MaxFallbackDepth: readUint[uint64](r), MaxNavDepth: readUint[uint64](r), MaxNavSiblings: readUint[uint64](r), MaxUnpackedFace: readUint[uint64](r), MaxEntryBytes: readUint[uint64](r), Images: readImageLimits(r)}
 	r.skip(more)
 	return v
 }

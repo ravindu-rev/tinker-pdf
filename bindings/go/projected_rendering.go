@@ -1839,7 +1839,8 @@ func (v RenderWarningUnsupportedShading) write(w *blockWriter) {
 	w.int(v.Kind)
 }
 
-// RenderWarningUnsupportedPattern: A pattern this build cannot paint was left unpainted.
+// RenderWarningUnsupportedPattern: A pattern this build cannot paint, or one the resources do not have,
+// was left unpainted.
 type RenderWarningUnsupportedPattern struct {
 	// Name: The resource name.
 	Name string

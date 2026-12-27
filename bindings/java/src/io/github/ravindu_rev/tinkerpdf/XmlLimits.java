@@ -9,20 +9,24 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param maxAttributes Attributes on one element, namespace declarations included. See <code>limits::MAX_XML_ATTRIBUTES</code>.
  * @param maxNameLen Bytes of one qualified name; a longer one refuses rather than truncating. See <code>limits::MAX_XML_NAME_LEN</code>.
  * @param maxTokens Events one part may produce. **The total.** See <code>limits::MAX_XML_TOKENS</code>.
+ * @param maxHtmlActiveFormatting Entries in the list of active formatting elements of an HTML document. See <code>limits::MAX_HTML_ACTIVE_FORMATTING</code>.
+ * @param maxHtmlCloneBytes Bytes that an HTML document has copied again, in all. See <code>limits::MAX_HTML_CLONE_BYTES</code>.
  */
-public record XmlLimits(long maxDepth, long maxAttributes, long maxNameLen, long maxTokens) implements Value {
+public record XmlLimits(long maxDepth, long maxAttributes, long maxNameLen, long maxTokens, long maxHtmlActiveFormatting, long maxHtmlCloneBytes) implements Value {
     static XmlLimits read(BlockReader r) {
         r.record(357);
-        return r.done(r.more(4), new XmlLimits(r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned()));
+        return r.done(r.more(6), new XmlLimits(r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned()));
     }
 
     @Override
     public void write(BlockWriter w) {
-        w.record(357, 0, 4);
+        w.record(357, 0, 6);
         w.unsigned(maxDepth);
         w.unsigned(maxAttributes);
         w.unsigned(maxNameLen);
         w.unsigned(maxTokens);
+        w.unsigned(maxHtmlActiveFormatting);
+        w.unsigned(maxHtmlCloneBytes);
     }
 
     /** The facade's default, to set the fields of. */
@@ -36,21 +40,31 @@ public record XmlLimits(long maxDepth, long maxAttributes, long maxNameLen, long
 
     /** The same with another {@link #maxDepth}. */
     public XmlLimits withMaxDepth(long maxDepth) {
-        return new XmlLimits(maxDepth, maxAttributes, maxNameLen, maxTokens);
+        return new XmlLimits(maxDepth, maxAttributes, maxNameLen, maxTokens, maxHtmlActiveFormatting, maxHtmlCloneBytes);
     }
 
     /** The same with another {@link #maxAttributes}. */
     public XmlLimits withMaxAttributes(long maxAttributes) {
-        return new XmlLimits(maxDepth, maxAttributes, maxNameLen, maxTokens);
+        return new XmlLimits(maxDepth, maxAttributes, maxNameLen, maxTokens, maxHtmlActiveFormatting, maxHtmlCloneBytes);
     }
 
     /** The same with another {@link #maxNameLen}. */
     public XmlLimits withMaxNameLen(long maxNameLen) {
-        return new XmlLimits(maxDepth, maxAttributes, maxNameLen, maxTokens);
+        return new XmlLimits(maxDepth, maxAttributes, maxNameLen, maxTokens, maxHtmlActiveFormatting, maxHtmlCloneBytes);
     }
 
     /** The same with another {@link #maxTokens}. */
     public XmlLimits withMaxTokens(long maxTokens) {
-        return new XmlLimits(maxDepth, maxAttributes, maxNameLen, maxTokens);
+        return new XmlLimits(maxDepth, maxAttributes, maxNameLen, maxTokens, maxHtmlActiveFormatting, maxHtmlCloneBytes);
+    }
+
+    /** The same with another {@link #maxHtmlActiveFormatting}. */
+    public XmlLimits withMaxHtmlActiveFormatting(long maxHtmlActiveFormatting) {
+        return new XmlLimits(maxDepth, maxAttributes, maxNameLen, maxTokens, maxHtmlActiveFormatting, maxHtmlCloneBytes);
+    }
+
+    /** The same with another {@link #maxHtmlCloneBytes}. */
+    public XmlLimits withMaxHtmlCloneBytes(long maxHtmlCloneBytes) {
+        return new XmlLimits(maxDepth, maxAttributes, maxNameLen, maxTokens, maxHtmlActiveFormatting, maxHtmlCloneBytes);
     }
 }

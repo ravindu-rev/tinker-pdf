@@ -13,16 +13,22 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param css What the cascade is allowed to spend, per book.
  * @param layout What layout and fragmentation are allowed to spend, per book.
  * @param svg What one SVG content document may cost (Tier 4's SVG lane).
+ * @param maxFallbackDepth Items that stand in for one another, one after another. See <code>MAX_EPUB_FALLBACK_DEPTH</code>.
+ * @param maxNavDepth Levels of the table of contents. See <code>nav::MAX_NAV_DEPTH</code>.
+ * @param maxNavSiblings Entries of one level of it. See <code>nav::MAX_NAV_SIBLINGS</code>.
+ * @param maxUnpackedFace Bytes of one font once it is out of its WOFF container.
+ * @param maxEntryBytes Bytes that one picture is decoded into: those of one entry of a container. See <code>tinker_pdf_zip::limits::MAX_ZIP_ENTRY_BYTES</code>.
+ * @param images What a picture is decoded under besides, by its format.
  */
-public record EpubLimits(long maxPathLen, long maxManifestItems, long maxSpineItems, long maxSynthesised, XmlLimits xml, CssLimits css, BoxLayoutLimits layout, SvgLimits svg) implements Value {
+public record EpubLimits(long maxPathLen, long maxManifestItems, long maxSpineItems, long maxSynthesised, XmlLimits xml, CssLimits css, BoxLayoutLimits layout, SvgLimits svg, long maxFallbackDepth, long maxNavDepth, long maxNavSiblings, long maxUnpackedFace, long maxEntryBytes, ImageLimits images) implements Value {
     static EpubLimits read(BlockReader r) {
         r.record(400);
-        return r.done(r.more(8), new EpubLimits(r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), XmlLimits.read(r), CssLimits.read(r), BoxLayoutLimits.read(r), SvgLimits.read(r)));
+        return r.done(r.more(14), new EpubLimits(r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), XmlLimits.read(r), CssLimits.read(r), BoxLayoutLimits.read(r), SvgLimits.read(r), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), r.unsigned(), ImageLimits.read(r)));
     }
 
     @Override
     public void write(BlockWriter w) {
-        w.record(400, 0, 8);
+        w.record(400, 0, 14);
         w.unsigned(maxPathLen);
         w.unsigned(maxManifestItems);
         w.unsigned(maxSpineItems);
@@ -31,6 +37,12 @@ public record EpubLimits(long maxPathLen, long maxManifestItems, long maxSpineIt
         w.value(css);
         w.value(layout);
         w.value(svg);
+        w.unsigned(maxFallbackDepth);
+        w.unsigned(maxNavDepth);
+        w.unsigned(maxNavSiblings);
+        w.unsigned(maxUnpackedFace);
+        w.unsigned(maxEntryBytes);
+        w.value(images);
     }
 
     /** The facade's default, to set the fields of. */
@@ -44,41 +56,71 @@ public record EpubLimits(long maxPathLen, long maxManifestItems, long maxSpineIt
 
     /** The same with another {@link #maxPathLen}. */
     public EpubLimits withMaxPathLen(long maxPathLen) {
-        return new EpubLimits(maxPathLen, maxManifestItems, maxSpineItems, maxSynthesised, xml, css, layout, svg);
+        return new EpubLimits(maxPathLen, maxManifestItems, maxSpineItems, maxSynthesised, xml, css, layout, svg, maxFallbackDepth, maxNavDepth, maxNavSiblings, maxUnpackedFace, maxEntryBytes, images);
     }
 
     /** The same with another {@link #maxManifestItems}. */
     public EpubLimits withMaxManifestItems(long maxManifestItems) {
-        return new EpubLimits(maxPathLen, maxManifestItems, maxSpineItems, maxSynthesised, xml, css, layout, svg);
+        return new EpubLimits(maxPathLen, maxManifestItems, maxSpineItems, maxSynthesised, xml, css, layout, svg, maxFallbackDepth, maxNavDepth, maxNavSiblings, maxUnpackedFace, maxEntryBytes, images);
     }
 
     /** The same with another {@link #maxSpineItems}. */
     public EpubLimits withMaxSpineItems(long maxSpineItems) {
-        return new EpubLimits(maxPathLen, maxManifestItems, maxSpineItems, maxSynthesised, xml, css, layout, svg);
+        return new EpubLimits(maxPathLen, maxManifestItems, maxSpineItems, maxSynthesised, xml, css, layout, svg, maxFallbackDepth, maxNavDepth, maxNavSiblings, maxUnpackedFace, maxEntryBytes, images);
     }
 
     /** The same with another {@link #maxSynthesised}. */
     public EpubLimits withMaxSynthesised(long maxSynthesised) {
-        return new EpubLimits(maxPathLen, maxManifestItems, maxSpineItems, maxSynthesised, xml, css, layout, svg);
+        return new EpubLimits(maxPathLen, maxManifestItems, maxSpineItems, maxSynthesised, xml, css, layout, svg, maxFallbackDepth, maxNavDepth, maxNavSiblings, maxUnpackedFace, maxEntryBytes, images);
     }
 
     /** The same with another {@link #xml}. */
     public EpubLimits withXml(XmlLimits xml) {
-        return new EpubLimits(maxPathLen, maxManifestItems, maxSpineItems, maxSynthesised, xml, css, layout, svg);
+        return new EpubLimits(maxPathLen, maxManifestItems, maxSpineItems, maxSynthesised, xml, css, layout, svg, maxFallbackDepth, maxNavDepth, maxNavSiblings, maxUnpackedFace, maxEntryBytes, images);
     }
 
     /** The same with another {@link #css}. */
     public EpubLimits withCss(CssLimits css) {
-        return new EpubLimits(maxPathLen, maxManifestItems, maxSpineItems, maxSynthesised, xml, css, layout, svg);
+        return new EpubLimits(maxPathLen, maxManifestItems, maxSpineItems, maxSynthesised, xml, css, layout, svg, maxFallbackDepth, maxNavDepth, maxNavSiblings, maxUnpackedFace, maxEntryBytes, images);
     }
 
     /** The same with another {@link #layout}. */
     public EpubLimits withLayout(BoxLayoutLimits layout) {
-        return new EpubLimits(maxPathLen, maxManifestItems, maxSpineItems, maxSynthesised, xml, css, layout, svg);
+        return new EpubLimits(maxPathLen, maxManifestItems, maxSpineItems, maxSynthesised, xml, css, layout, svg, maxFallbackDepth, maxNavDepth, maxNavSiblings, maxUnpackedFace, maxEntryBytes, images);
     }
 
     /** The same with another {@link #svg}. */
     public EpubLimits withSvg(SvgLimits svg) {
-        return new EpubLimits(maxPathLen, maxManifestItems, maxSpineItems, maxSynthesised, xml, css, layout, svg);
+        return new EpubLimits(maxPathLen, maxManifestItems, maxSpineItems, maxSynthesised, xml, css, layout, svg, maxFallbackDepth, maxNavDepth, maxNavSiblings, maxUnpackedFace, maxEntryBytes, images);
+    }
+
+    /** The same with another {@link #maxFallbackDepth}. */
+    public EpubLimits withMaxFallbackDepth(long maxFallbackDepth) {
+        return new EpubLimits(maxPathLen, maxManifestItems, maxSpineItems, maxSynthesised, xml, css, layout, svg, maxFallbackDepth, maxNavDepth, maxNavSiblings, maxUnpackedFace, maxEntryBytes, images);
+    }
+
+    /** The same with another {@link #maxNavDepth}. */
+    public EpubLimits withMaxNavDepth(long maxNavDepth) {
+        return new EpubLimits(maxPathLen, maxManifestItems, maxSpineItems, maxSynthesised, xml, css, layout, svg, maxFallbackDepth, maxNavDepth, maxNavSiblings, maxUnpackedFace, maxEntryBytes, images);
+    }
+
+    /** The same with another {@link #maxNavSiblings}. */
+    public EpubLimits withMaxNavSiblings(long maxNavSiblings) {
+        return new EpubLimits(maxPathLen, maxManifestItems, maxSpineItems, maxSynthesised, xml, css, layout, svg, maxFallbackDepth, maxNavDepth, maxNavSiblings, maxUnpackedFace, maxEntryBytes, images);
+    }
+
+    /** The same with another {@link #maxUnpackedFace}. */
+    public EpubLimits withMaxUnpackedFace(long maxUnpackedFace) {
+        return new EpubLimits(maxPathLen, maxManifestItems, maxSpineItems, maxSynthesised, xml, css, layout, svg, maxFallbackDepth, maxNavDepth, maxNavSiblings, maxUnpackedFace, maxEntryBytes, images);
+    }
+
+    /** The same with another {@link #maxEntryBytes}. */
+    public EpubLimits withMaxEntryBytes(long maxEntryBytes) {
+        return new EpubLimits(maxPathLen, maxManifestItems, maxSpineItems, maxSynthesised, xml, css, layout, svg, maxFallbackDepth, maxNavDepth, maxNavSiblings, maxUnpackedFace, maxEntryBytes, images);
+    }
+
+    /** The same with another {@link #images}. */
+    public EpubLimits withImages(ImageLimits images) {
+        return new EpubLimits(maxPathLen, maxManifestItems, maxSpineItems, maxSynthesised, xml, css, layout, svg, maxFallbackDepth, maxNavDepth, maxNavSiblings, maxUnpackedFace, maxEntryBytes, images);
     }
 }

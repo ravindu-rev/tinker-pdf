@@ -105,7 +105,9 @@ module TinkerPdf
   # max_break_work:: Break opportunities across the book. See `limits::MAX_LINE_BREAK_WORK`.
   # max_layout_work:: Float examinations across the book. See `limits::MAX_LAYOUT_WORK`.
   # max_pages:: Pages. See `limits::MAX_LAYOUT_PAGES`.
-  BoxLayoutLimits = Values.struct(339, 'BoxLayoutLimits', max_depth: 'z', max_boxes: 'z', max_break_work: 'z', max_layout_work: 'z', max_pages: 'z')
+  # max_embedding_depth:: Levels of bidirectional embedding that one paragraph's inline boxes open. See `limits::MAX_EMBEDDING_DEPTH`.
+  # max_math_assembly_glyphs:: Glyphs that one stretched operator of a formula is put together of. See `limits::MAX_MATH_ASSEMBLY_GLYPHS`.
+  BoxLayoutLimits = Values.struct(339, 'BoxLayoutLimits', max_depth: 'z', max_boxes: 'z', max_break_work: 'z', max_layout_work: 'z', max_pages: 'z', max_embedding_depth: 'z', max_math_assembly_glyphs: 'z')
 
   # Resource ceilings, defaulting to the constants in `limits`.
   #
@@ -117,7 +119,10 @@ module TinkerPdf
   # max_import_depth:: `@import` nesting. See `limits::MAX_CSS_IMPORT_DEPTH`.
   # max_elements:: Elements in one cascade pass. See `limits::MAX_DOM_NODES`.
   # max_matches:: Compound-against-element tests across the book. See `limits::MAX_SELECTOR_MATCHES`.
-  CssLimits = Values.struct(346, 'CssLimits', max_bytes: 'z', max_tokens: 'z', max_rules: 'z', max_declarations: 'z', max_selector_parts: 'z', max_import_depth: 'z', max_elements: 'z', max_matches: 'z')
+  # max_shadows:: Shadows of one list. See `limits::MAX_CSS_SHADOWS`.
+  # max_feature_settings:: Settings of one list of font features or of a face's axes. See `limits::MAX_CSS_FEATURE_SETTINGS`.
+  # max_gradient_stops:: Stops of one gradient. See `limits::MAX_CSS_GRADIENT_STOPS`.
+  CssLimits = Values.struct(346, 'CssLimits', max_bytes: 'z', max_tokens: 'z', max_rules: 'z', max_declarations: 'z', max_selector_parts: 'z', max_import_depth: 'z', max_elements: 'z', max_matches: 'z', max_shadows: 'z', max_feature_settings: 'z', max_gradient_stops: 'z')
 
   # How much work one document may cost.
   #
@@ -134,7 +139,9 @@ module TinkerPdf
   # max_attributes:: Attributes on one element, namespace declarations included. See `limits::MAX_XML_ATTRIBUTES`.
   # max_name_len:: Bytes of one qualified name; a longer one refuses rather than truncating. See `limits::MAX_XML_NAME_LEN`.
   # max_tokens:: Events one part may produce. **The total.** See `limits::MAX_XML_TOKENS`.
-  XmlLimits = Values.struct(357, 'XmlLimits', max_depth: 'z', max_attributes: 'z', max_name_len: 'z', max_tokens: 'z')
+  # max_html_active_formatting:: Entries in the list of active formatting elements of an HTML document. See `limits::MAX_HTML_ACTIVE_FORMATTING`.
+  # max_html_clone_bytes:: Bytes that an HTML document has copied again, in all. See `limits::MAX_HTML_CLONE_BYTES`.
+  XmlLimits = Values.struct(357, 'XmlLimits', max_depth: 'z', max_attributes: 'z', max_name_len: 'z', max_tokens: 'z', max_html_active_formatting: 'z', max_html_clone_bytes: 'z')
 
   # Resource ceilings for reading an OCF container and its package document.
   #
@@ -146,7 +153,13 @@ module TinkerPdf
   # css:: What the cascade is allowed to spend, per book.
   # layout:: What layout and fragmentation are allowed to spend, per book.
   # svg:: What one SVG content document may cost (Tier 4's SVG lane).
-  EpubLimits = Values.struct(400, 'EpubLimits', max_path_len: 'z', max_manifest_items: 'z', max_spine_items: 'z', max_synthesised: 'z', xml: '#357;', css: '#346;', layout: '#339;', svg: '#353;')
+  # max_fallback_depth:: Items that stand in for one another, one after another. See `MAX_EPUB_FALLBACK_DEPTH`.
+  # max_nav_depth:: Levels of the table of contents. See `nav::MAX_NAV_DEPTH`.
+  # max_nav_siblings:: Entries of one level of it. See `nav::MAX_NAV_SIBLINGS`.
+  # max_unpacked_face:: Bytes of one font once it is out of its WOFF container.
+  # max_entry_bytes:: Bytes that one picture is decoded into: those of one entry of a container. See `tinker_pdf_zip::limits::MAX_ZIP_ENTRY_BYTES`.
+  # images:: What a picture is decoded under besides, by its format.
+  EpubLimits = Values.struct(400, 'EpubLimits', max_path_len: 'z', max_manifest_items: 'z', max_spine_items: 'z', max_synthesised: 'z', xml: '#357;', css: '#346;', layout: '#339;', svg: '#353;', max_fallback_depth: 'z', max_nav_depth: 'z', max_nav_siblings: 'z', max_unpacked_face: 'z', max_entry_bytes: 'z', images: '#1540;')
 
   # What one already-open archive turned out to be.
   #

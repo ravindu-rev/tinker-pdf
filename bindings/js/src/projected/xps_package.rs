@@ -42,6 +42,14 @@ export interface XpsLimits {
   xml: XmlLimits;
   /** The archive reader's own name cap. */
   zipNameLen: number;
+  /** Resources that lead to one another. See `MAX_XPS_RESOURCE_DEPTH`. */
+  maxResourceDepth: number;
+  /** Brushes that are drawings, within one another. See `MAX_XPS_VISUAL_DEPTH`. */
+  maxVisualDepth: number;
+  /** What a picture is decoded under, by its format. */
+  images: ImageLimits;
+  /** What a colour profile is read under. */
+  colours: ColourLimits;
 }
 /** What one already-open archive turned out to be. */
 export type XpsRouting =

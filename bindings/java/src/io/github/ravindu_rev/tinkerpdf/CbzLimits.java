@@ -12,16 +12,18 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param sevenz What the 7z reader is allowed to spend (tier 4, W-ARCHIVE milestone 3).
  * @param tar What the tar reader is allowed to spend (tier 4, W-ARCHIVE milestone 2).
  * @param xml What reading one <code>ComicInfo.xml</code> is allowed to spend (tier 4, W-ARCHIVE milestone 1).
+ * @param maxInfoBytes Bytes of that <code>ComicInfo.xml</code>. See <code>MAX_COMIC_INFO_BYTES</code>.
+ * @param images What a picture is decoded under, by its format.
  */
-public record CbzLimits(long maxPages, long maxSynthesised, ZipLimits zip, RarLimits rar, SevenZipLimits sevenz, TarLimits tar, XmlLimits xml) implements Value {
+public record CbzLimits(long maxPages, long maxSynthesised, ZipLimits zip, RarLimits rar, SevenZipLimits sevenz, TarLimits tar, XmlLimits xml, long maxInfoBytes, ImageLimits images) implements Value {
     static CbzLimits read(BlockReader r) {
         r.record(364);
-        return r.done(r.more(7), new CbzLimits(r.unsigned(), r.unsigned(), ZipLimits.read(r), RarLimits.read(r), SevenZipLimits.read(r), TarLimits.read(r), XmlLimits.read(r)));
+        return r.done(r.more(9), new CbzLimits(r.unsigned(), r.unsigned(), ZipLimits.read(r), RarLimits.read(r), SevenZipLimits.read(r), TarLimits.read(r), XmlLimits.read(r), r.unsigned(), ImageLimits.read(r)));
     }
 
     @Override
     public void write(BlockWriter w) {
-        w.record(364, 0, 7);
+        w.record(364, 0, 9);
         w.unsigned(maxPages);
         w.unsigned(maxSynthesised);
         w.value(zip);
@@ -29,6 +31,8 @@ public record CbzLimits(long maxPages, long maxSynthesised, ZipLimits zip, RarLi
         w.value(sevenz);
         w.value(tar);
         w.value(xml);
+        w.unsigned(maxInfoBytes);
+        w.value(images);
     }
 
     /** The facade's default, to set the fields of. */
@@ -42,36 +46,46 @@ public record CbzLimits(long maxPages, long maxSynthesised, ZipLimits zip, RarLi
 
     /** The same with another {@link #maxPages}. */
     public CbzLimits withMaxPages(long maxPages) {
-        return new CbzLimits(maxPages, maxSynthesised, zip, rar, sevenz, tar, xml);
+        return new CbzLimits(maxPages, maxSynthesised, zip, rar, sevenz, tar, xml, maxInfoBytes, images);
     }
 
     /** The same with another {@link #maxSynthesised}. */
     public CbzLimits withMaxSynthesised(long maxSynthesised) {
-        return new CbzLimits(maxPages, maxSynthesised, zip, rar, sevenz, tar, xml);
+        return new CbzLimits(maxPages, maxSynthesised, zip, rar, sevenz, tar, xml, maxInfoBytes, images);
     }
 
     /** The same with another {@link #zip}. */
     public CbzLimits withZip(ZipLimits zip) {
-        return new CbzLimits(maxPages, maxSynthesised, zip, rar, sevenz, tar, xml);
+        return new CbzLimits(maxPages, maxSynthesised, zip, rar, sevenz, tar, xml, maxInfoBytes, images);
     }
 
     /** The same with another {@link #rar}. */
     public CbzLimits withRar(RarLimits rar) {
-        return new CbzLimits(maxPages, maxSynthesised, zip, rar, sevenz, tar, xml);
+        return new CbzLimits(maxPages, maxSynthesised, zip, rar, sevenz, tar, xml, maxInfoBytes, images);
     }
 
     /** The same with another {@link #sevenz}. */
     public CbzLimits withSevenz(SevenZipLimits sevenz) {
-        return new CbzLimits(maxPages, maxSynthesised, zip, rar, sevenz, tar, xml);
+        return new CbzLimits(maxPages, maxSynthesised, zip, rar, sevenz, tar, xml, maxInfoBytes, images);
     }
 
     /** The same with another {@link #tar}. */
     public CbzLimits withTar(TarLimits tar) {
-        return new CbzLimits(maxPages, maxSynthesised, zip, rar, sevenz, tar, xml);
+        return new CbzLimits(maxPages, maxSynthesised, zip, rar, sevenz, tar, xml, maxInfoBytes, images);
     }
 
     /** The same with another {@link #xml}. */
     public CbzLimits withXml(XmlLimits xml) {
-        return new CbzLimits(maxPages, maxSynthesised, zip, rar, sevenz, tar, xml);
+        return new CbzLimits(maxPages, maxSynthesised, zip, rar, sevenz, tar, xml, maxInfoBytes, images);
+    }
+
+    /** The same with another {@link #maxInfoBytes}. */
+    public CbzLimits withMaxInfoBytes(long maxInfoBytes) {
+        return new CbzLimits(maxPages, maxSynthesised, zip, rar, sevenz, tar, xml, maxInfoBytes, images);
+    }
+
+    /** The same with another {@link #images}. */
+    public CbzLimits withImages(ImageLimits images) {
+        return new CbzLimits(maxPages, maxSynthesised, zip, rar, sevenz, tar, xml, maxInfoBytes, images);
     }
 }

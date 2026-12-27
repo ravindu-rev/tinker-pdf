@@ -133,6 +133,8 @@ impl Take for tinker_pdf::cbz::Limits {
                 Take::take(self.sevenz, cx),
                 Take::take(self.tar, cx),
                 Take::take(self.xml, cx),
+                Take::take(self.max_info_bytes, cx),
+                Take::take(self.images, cx),
             ],
         }
     }
@@ -141,7 +143,7 @@ impl Take for tinker_pdf::cbz::Limits {
 impl<'a> Make<'a> for tinker_pdf::cbz::Limits {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 364, "a CbzLimits")?;
-        over(fields, 7)?;
+        over(fields, 9)?;
         let mut own = <tinker_pdf::cbz::Limits>::default();
         set(fields, 0, "max_pages", cx, &mut own.max_pages)?;
         set(fields, 1, "max_synthesised", cx, &mut own.max_synthesised)?;
@@ -150,6 +152,8 @@ impl<'a> Make<'a> for tinker_pdf::cbz::Limits {
         set(fields, 4, "sevenz", cx, &mut own.sevenz)?;
         set(fields, 5, "tar", cx, &mut own.tar)?;
         set(fields, 6, "xml", cx, &mut own.xml)?;
+        set(fields, 7, "max_info_bytes", cx, &mut own.max_info_bytes)?;
+        set(fields, 8, "images", cx, &mut own.images)?;
         Ok(own)
     }
 }
