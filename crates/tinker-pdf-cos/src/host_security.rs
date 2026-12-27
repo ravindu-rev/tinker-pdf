@@ -85,10 +85,11 @@ where
 }
 
 /// What a host answers for a document ([`SecurityHandler::unlock`]).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 #[non_exhaustive]
 pub enum Unlocked {
     /// Nothing: the document is not one of its own, or is not to be opened.
+    #[default]
     No,
     /// The file key, and the ciphers it is for.
     Key(HostKey),
