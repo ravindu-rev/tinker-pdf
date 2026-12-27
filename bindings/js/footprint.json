@@ -79,9 +79,9 @@
     },
     "default": {
       "figure": {
-        "bytes": 5072354,
-        "date": "2026-12-26",
-        "run": "d971b070@x86_64-unknown-linux-gnu#1"
+        "bytes": 4998796,
+        "date": "2026-12-27",
+        "run": "47f852fa@x86_64-unknown-linux-gnu"
       },
       "tolerance": {
         "bytes": 413,
