@@ -346,7 +346,7 @@ impl CosDocument {
     /// The document the first `end` bytes of this one are, unlocked as far as this one is
     /// where both state one encryption.
     pub(crate) fn front(&self, end: u64) -> Result<CosDocument, OpenError> {
-        let front = CosDocument::open_backing(self.buffer.front(end), None)?;
+        let front = CosDocument::open_backing(self.buffer.front(end), None, self.limits().clone())?;
         if front.encrypt_params() == self.encrypt_params() {
             front.inherit_security(self);
         }
@@ -462,7 +462,8 @@ impl CosDocument {
         {
             return Err(RevisionError::Locked);
         }
-        let fuel = limits::MAX_MOVED_COMPARED.saturating_add(self.buffer.len().saturating_mul(4));
+        let most = self.limits().model.max_moved_compared;
+        let fuel = most.saturating_add(self.buffer.len().saturating_mul(4));
         let mut compared = ByNumber::of(older, newer, fuel);
         let (were, are) = (older.xref(), newer.xref());
         for num in numbers(were, are) {

@@ -135,7 +135,7 @@ impl DocumentEditor {
             let list = list.as_array().unwrap_or_default();
             list.iter().filter_map(Object::as_objref).collect()
         };
-        let mut walked = Walked::default();
+        let mut walked = Walked::of(self.document());
         let mut next: VecDeque<(ObjRef, Option<usize>, Said)> = VecDeque::new();
         let first = listed(&list).into_iter();
         next.extend(first.map(|field| (field, None, Said::default())));

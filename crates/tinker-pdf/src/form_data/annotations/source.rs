@@ -585,6 +585,7 @@ impl Articles {
         };
         let [threads, first, next] = [&b"Threads"[..], b"F", b"N"].map(|key| doc.intern(key));
         let listed = Looked::key(doc, &catalogue, threads);
+        let most = doc.document().limits().model.max_tree_entries;
         let named = |r: ObjRef, key: Name| {
             let object = doc.get(r).ok()?;
             doc.object_named(object.as_dict()?.get(key)?)
@@ -600,7 +601,7 @@ impl Articles {
             let (mut bead, mut place) = (named(thread, first), 0);
             while let Some(at) = bead {
                 let beads = &mut articles.beads;
-                if beads.len() >= limits::MAX_TREE_ENTRIES || beads.contains_key(&at.num) {
+                if beads.len() >= most || beads.contains_key(&at.num) {
                     break;
                 }
                 beads.insert(at.num, place);

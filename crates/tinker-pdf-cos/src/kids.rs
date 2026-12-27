@@ -10,12 +10,14 @@
 
 use std::collections::HashSet;
 
-use crate::limits;
+use crate::doc::CosDocument;
 use crate::object::ObjRef;
 
 /// How far one walk has gone.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct Walked {
+    /// How many it follows of lists it has followed.
+    most: usize,
     /// The nodes on the way down to the one it stands at.
     way: HashSet<u32>,
     /// The nodes it came back to from under themselves, each once.
@@ -31,6 +33,24 @@ pub(crate) struct Walked {
 }
 
 impl Walked {
+    /// A walk of a tree of `doc`'s, which has gone nowhere yet.
+    pub(crate) fn of(doc: &CosDocument) -> Walked {
+        Walked::within(doc.limits().model.max_kids_followed_again)
+    }
+
+    /// A walk that follows at most so many kids of lists it has followed.
+    fn within(most: usize) -> Walked {
+        Walked {
+            most,
+            way: HashSet::new(),
+            round: HashSet::new(),
+            rounds: Vec::new(),
+            followed: HashSet::new(),
+            again: 0,
+            is_cut: false,
+        }
+    }
+
     /// Steps down to `node`: `false` for one already on the way, which would
     /// be followed for ever.
     pub(crate) fn enter(&mut self, node: ObjRef) -> bool {
@@ -55,13 +75,14 @@ impl Walked {
     /// Whether the walk goes on to the `count` kids of `list`, the object they
     /// are written in: always the first time, which over a whole walk costs
     /// what the file spends on listing them, and after that until it has
-    /// followed [`limits::MAX_KIDS_FOLLOWED_AGAIN`] of them.
+    /// followed as many as the document is held to,
+    /// [`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`] where nobody set them.
     pub(crate) fn follow(&mut self, list: ObjRef, count: usize) -> bool {
         if self.followed.insert(list.num) {
             return true;
         }
         let again = self.again.saturating_add(count);
-        if again > limits::MAX_KIDS_FOLLOWED_AGAIN {
+        if again > self.most {
             self.cut();
             return false;
         }
@@ -83,7 +104,7 @@ impl Walked {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::doc::CosDocument;
+    use crate::limits;
     use crate::warn::WarningKind;
 
     fn at(num: u32) -> ObjRef {
@@ -93,7 +114,7 @@ mod tests {
     /// A node on the way is not entered again, and one left is.
     #[test]
     fn a_way_that_comes_round_ends() {
-        let mut walked = Walked::default();
+        let mut walked = Walked::within(limits::MAX_KIDS_FOLLOWED_AGAIN);
         assert!(walked.enter(at(2)) && walked.enter(at(3)));
         for _ in 0..2 {
             assert!(!walked.enter(at(2)));
@@ -109,7 +130,7 @@ mod tests {
     /// still fits is.
     #[test]
     fn kids_are_followed_again_up_to_a_limit() {
-        let mut walked = Walked::default();
+        let mut walked = Walked::within(limits::MAX_KIDS_FOLLOWED_AGAIN);
         let most = limits::MAX_KIDS_FOLLOWED_AGAIN;
         assert!(walked.follow(at(2), most * 4) && walked.follow(at(3), 3));
         assert!(walked.follow(at(3), 3));

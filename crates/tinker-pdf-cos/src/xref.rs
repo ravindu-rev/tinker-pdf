@@ -488,7 +488,7 @@ fn build_with(
         sections: Vec::new(),
         cut: false,
         unread: len,
-        undecoded: limits::MAX_XREF_DECODED,
+        undecoded: sink.limits().max_xref_decoded,
         searched: RefCell::default(),
         ends: Mutex::default(),
     };
@@ -645,7 +645,7 @@ impl Walker<'_> {
             if depth >= max_sections {
                 break;
             }
-            if depth >= limits::MAX_XREF_CHAIN || self.unread == 0 || self.undecoded == 0 {
+            if depth >= sink.limits().max_xref_chain || self.unread == 0 || self.undecoded == 0 {
                 self.cut = true;
                 sink.warn(raw, WarningKind::XrefChainCapHit);
                 break;
@@ -1003,7 +1003,7 @@ impl Walker<'_> {
             &filters::Limits::new(
                 usize::try_from(self.undecoded)
                     .unwrap_or(usize::MAX)
-                    .min(limits::MAX_DECODED_STREAM),
+                    .min(sink.limits().max_decoded_stream),
             ),
         ) {
             Ok(filters::ChainOutput::Bytes(decoded)) => {

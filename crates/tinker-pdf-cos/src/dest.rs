@@ -11,7 +11,6 @@ use crate::doc::CosDocument;
 use crate::embedded::FILE_KEYS;
 use crate::filespec::NamedFile;
 use crate::form::{Script, ScriptBudget, ScriptStreams};
-use crate::limits;
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object, PdfString};
 use crate::pages::{Page, PageIndex, Rect};
@@ -352,7 +351,7 @@ impl<'d> Resolver<'d> {
     /// Builds a resolver, interning the names it needs once.
     #[must_use]
     pub fn new(doc: &'d CosDocument) -> Resolver<'d> {
-        Resolver::within(doc, limits::MAX_ACTION_BYTES)
+        Resolver::within(doc, doc.limits().model.max_action_bytes)
     }
 
     /// One whose answers copy `room` bytes of the document at most.
@@ -385,7 +384,7 @@ impl<'d> Resolver<'d> {
             entries: OnceLock::new(),
             room: Mutex::new(Some(room)),
             is_cut: AtomicBool::new(false),
-            scripts: Mutex::default(),
+            scripts: Mutex::new((ScriptBudget::of(doc), ScriptStreams::default())),
             doc,
         }
     }
@@ -593,7 +592,7 @@ impl<'d> Resolver<'d> {
     /// ([`Resolver::chain`]).
     ///
     /// What the actions and the names that one resolver reads copy out of the document is
-    /// bounded by [`limits::MAX_ACTION_BYTES`]: any number of annotations may name one
+    /// bounded by [`crate::limits::MAX_ACTION_BYTES`]: any number of annotations may name one
     /// action. Past it an action is [`Action::Other`], and
     /// [`WarningKind::ActionsTruncated`] says so.
     #[must_use]
@@ -774,7 +773,7 @@ pub struct Link {
 /// is how one gets written twice.
 #[must_use]
 pub fn links(doc: &CosDocument, page: ObjRef) -> Vec<Link> {
-    links_within(doc, page, limits::MAX_ACTION_BYTES)
+    links_within(doc, page, doc.limits().model.max_action_bytes)
 }
 
 /// [`links`], what is copied of where they go coming to `room` bytes at most.

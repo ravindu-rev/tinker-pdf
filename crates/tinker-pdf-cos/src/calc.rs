@@ -53,7 +53,6 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use crate::edit::{DocumentEditor, FillRejection, SkippedWidget};
 use crate::fill;
 use crate::form::{self, Script, ScriptBudget};
-use crate::limits;
 use crate::object::ObjRef;
 use crate::script::{self, Budget, Host, ScriptError, ScriptPolicy, ScriptScope, Trigger};
 
@@ -106,7 +105,7 @@ pub enum CalcError {
     /// first field to refuse and why.
     Rejected(FillRejection),
     /// More fields carry a calculate action than
-    /// [`limits::MAX_CALC_FIELDS`]. Refused rather than truncated, for the
+    /// [`crate::limits::MAX_CALC_FIELDS`]. Refused rather than truncated, for the
     /// same reason a failing script refuses the pass.
     ///
     /// Remedy: none in the engine, which runs no more calculations of one form.
@@ -465,7 +464,7 @@ fn helpers(
     policy: ScriptPolicy,
     budget: &mut ScriptBudget,
 ) -> Result<ScriptScope, CalcError> {
-    let mut scope = ScriptScope::empty();
+    let mut scope = ScriptScope::within(&editor.document().limits().scripts);
     if !policy.allows(Trigger::Document) {
         return Ok(scope);
     }
@@ -557,7 +556,8 @@ pub fn recalculate_under(
     let fields = editor.fields_within(&mut bytes);
     let order = form::calculation_order_in(editor);
     let sequence = sequence(&fields, &order);
-    if sequence.len() > limits::MAX_CALC_FIELDS {
+    let limits = editor.document().limits().scripts;
+    if sequence.len() > limits.max_calc_fields {
         return Err(CalcError::TooManyFields(sequence.len()));
     }
     if sequence.is_empty() {
@@ -580,9 +580,9 @@ pub fn recalculate_under(
     let scope = helpers(editor, policy, &mut bytes)?;
 
     let mut host = StagedHost::new(&fields, true);
-    // One budget for the whole pass: MAX_SCRIPT_STEPS bounds a script, and
+    // One budget for the whole pass: `max_script_steps` bounds a script, and
     // the document chooses how many scripts there are.
-    let mut budget = Budget::new(limits::MAX_CALC_STEPS);
+    let mut budget = Budget::within(limits.max_calc_steps, &limits);
     let mut ran: HashSet<&str> = HashSet::new();
     let mut cascades_cut: Vec<String> = Vec::new();
 
@@ -605,8 +605,8 @@ pub fn recalculate_under(
         // Two caps, and both bind: the smaller of what one script may spend
         // and what the pass has left. A pass with nothing left hands out a
         // budget of zero, whose first step fails.
-        let left = limits::MAX_CALC_STEPS.saturating_sub(budget.used());
-        let mut script_budget = Budget::new(limits::MAX_SCRIPT_STEPS.min(left));
+        let left = limits.max_calc_steps.saturating_sub(budget.used());
+        let mut script_budget = Budget::within(limits.max_script_steps.min(left), &limits);
         let outcome = script::run_in(
             source,
             &field.name,
@@ -700,6 +700,7 @@ fn validate_computed(
     // is the whole reason this runs against the pass's own host rather than a
     // fresh one — a total is validated against the inputs that produced it.
     host.writable = false;
+    let limits = *budget.limits();
     let mut refused = Vec::new();
     for (name, value) in changed {
         let Some(field) = fields.iter().find(|f| &f.name == name) else {
@@ -720,8 +721,8 @@ fn validate_computed(
             continue;
         }
 
-        let left = limits::MAX_CALC_STEPS.saturating_sub(budget.used());
-        let mut script_budget = Budget::new(limits::MAX_SCRIPT_STEPS.min(left));
+        let left = limits.max_calc_steps.saturating_sub(budget.used());
+        let mut script_budget = Budget::within(limits.max_script_steps.min(left), &limits);
         let event = script::Event {
             value: value.clone(),
             ..script::Event::default()
@@ -863,7 +864,8 @@ fn event_action(
     };
 
     let mut host = StagedHost::new(&fields, false);
-    let mut budget = Budget::new(limits::MAX_SCRIPT_STEPS);
+    let limits = editor.document().limits().scripts;
+    let mut budget = Budget::within(limits.max_script_steps, &limits);
     let outcome = script::run_event(source, &field.name, &raw, &mut host, &mut budget, &scope)
         .map_err(|reason| CalcError::Script {
             field: field.name.clone(),
@@ -1010,7 +1012,8 @@ pub fn formatted_value_under(
     let scope = helpers(editor, policy, &mut bytes)?;
 
     let mut host = StagedHost::new(&fields, false);
-    let mut budget = Budget::new(limits::MAX_SCRIPT_STEPS);
+    let limits = editor.document().limits().scripts;
+    let mut budget = Budget::within(limits.max_script_steps, &limits);
     let current = field.value.as_text();
     let outcome = script::run_in(
         source,

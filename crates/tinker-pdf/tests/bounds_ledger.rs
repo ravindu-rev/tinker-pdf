@@ -855,6 +855,12 @@
 //! repository spends against *that* bound is the cap itself — far more than a
 //! comic. A relation that six rows satisfy and one does not is not a relation.
 
+mod limits_support;
+mod written_support;
+use limits_support::{caps, declared, fields, limits};
+
+use std::sync::Arc;
+
 use tinker_pdf::cbz::{
     zip_limits, MAX_CBZ_PAGES, MAX_COMIC_INFO_BYTES, MAX_SYNTHESISED_PDF, PAGE_OVERHEAD,
 };
@@ -885,6 +891,9 @@ use tinker_pdf::MAX_MATH_GLYPHS;
 use tinker_pdf::MAX_PROXIMITY;
 use tinker_pdf::MAX_VECTOR_BLOCKS;
 use tinker_pdf::MAX_VECTOR_BYTES;
+use tinker_pdf::{
+    CountingSource, Document, DocumentLimits, LimitRefusal, OpenError, OpenOptions, SliceSource,
+};
 use tinker_pdf::{MAX_ANNOTATION_BYTES, MAX_ASSOCIATED_FILE_BYTES, MAX_OUTPUT_INTENT_BYTES};
 use tinker_pdf::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_DEPTH, MAX_SEARCHED_ATTACHMENTS};
 use tinker_pdf::{
@@ -7242,4 +7251,106 @@ fn the_derivation_is_the_design_docs_arithmetic() {
         what: "nine bits",
     };
     assert_eq!(buffer_bytes(&bits, &ledger()), 2);
+}
+
+// ---------------------------------------------------------------------------
+// What a caller may set: `docs/design/resource-exhaustion.md`, "Limits a
+// caller sets".
+//
+// Each cap a document's bytes are held to is the default of a field of
+// `DocumentLimits`, which one open may set, up to a ceiling. The table of them
+// is `limits_support`'s, a line for each public cap of the engine: the field
+// it is the default of, the most that may be and why no more, or why it is
+// none. These tests hold the table to the constants, to the fields and to
+// what an open refuses, so a cap that is added without deciding this fails.
+// ---------------------------------------------------------------------------
+
+/// Every public cap of the object layer is in the table under its own file.
+#[test]
+fn every_cap_says_whether_a_caller_may_set_it() {
+    let mut said: Vec<(String, String)> = caps()
+        .iter()
+        .map(|cap| (cap.file.to_owned(), cap.name.to_owned()))
+        .collect();
+    said.sort();
+    let mut there = declared();
+    there.retain(|(file, _)| file == "tinker-pdf-cos/src/limits.rs");
+    assert_eq!(
+        said, there,
+        "a cap that nobody decided of, or one that is gone"
+    );
+}
+
+/// Each limit is the default of one field and no field is without a cap: what
+/// it is where nobody set it is the constant, and the most it may be is what
+/// the table says, never less.
+#[test]
+fn every_limit_is_one_cap_by_default_and_has_a_ceiling() {
+    let (default, most) = (DocumentLimits::default(), DocumentLimits::ceilings());
+    for (cap, field, ceiling) in limits() {
+        let (name, limit) = (cap.name, field.name);
+        assert_eq!(
+            (field.read)(&default),
+            cap.value,
+            "{limit} is {name} by default"
+        );
+        assert_eq!((field.read)(&most), ceiling, "the most that {limit} may be");
+        assert!(ceiling >= cap.value, "{limit} may be less than {name} is");
+        assert_eq!((field.read)(&field.at(ceiling)), ceiling, "{limit} is set");
+    }
+    let mut named: Vec<String> = limits().iter().map(|(_, at, _)| at.name.into()).collect();
+    let mut there = fields();
+    named.sort();
+    there.sort();
+    assert_eq!(named, there, "a limit that is no cap, or that two caps are");
+}
+
+/// A limit past the most it may be is refused by name, with what was asked and
+/// what may be, before a byte is read, by every door there is; and one that is
+/// the most is let through.
+#[test]
+fn a_limit_past_its_ceiling_is_refused_before_a_byte_is_read() {
+    let bytes: Arc<[u8]> = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../testdata/simple-text.pdf"
+    ))
+    .expect("the fixture reads")
+    .into();
+    let pages = Document::open(Arc::clone(&bytes))
+        .expect("it opens")
+        .page_count();
+    for (_, field, ceiling) in limits() {
+        let options = OpenOptions::default().with_limits(field.at(ceiling + 1));
+        let refusal = OpenError::Limit(LimitRefusal {
+            limit: field.name,
+            asked: u64::try_from(ceiling + 1).expect("a limit fits 64 bits"),
+            ceiling: u64::try_from(ceiling).expect("a ceiling fits 64 bits"),
+        });
+        let source = Arc::new(CountingSource::new(SliceSource::new(Arc::clone(&bytes))));
+        let refused = [
+            Document::open_with(Arc::clone(&bytes), &options),
+            // Before it is seen that there is nothing to read.
+            Document::open_with(Vec::new(), &options),
+            Document::open_streaming_with(source.clone(), &options),
+            Document::open_markdown(Vec::new(), &options),
+            Document::open_text(Vec::new(), &options),
+            Document::open_mail(Vec::new(), &options),
+        ];
+        for refused in refused {
+            assert_eq!(refused.err(), Some(refusal.clone()), "{}", field.name);
+        }
+        assert_eq!(source.reads(), 0, "{}: a byte was read", field.name);
+
+        let options = OpenOptions::default().with_limits(field.at(ceiling));
+        let opened = Document::open_with(Arc::clone(&bytes), &options);
+        let opened = opened.unwrap_or_else(|why| panic!("{} at its most: {why}", field.name));
+        assert_eq!(opened.limits(), options.limits, "{}", field.name);
+        assert_eq!(opened.page_count(), pages, "{}", field.name);
+    }
+
+    // And with every limit at its most at once, of a document that is made here.
+    let options = OpenOptions::default().with_limits(DocumentLimits::ceilings());
+    let made = Document::open_markdown(b"# A heading".to_vec(), &options).expect("it is made");
+    let made = written_support::synthesised("Markdown, each limit at its most", made);
+    assert_eq!(made.page_count(), 1);
 }

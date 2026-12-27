@@ -27,7 +27,7 @@
 //! Three separate bounds, because none of them substitutes for another.
 //!
 //! - **Depth.** The parser refuses to build a tree nested deeper than
-//!   [`limits::MAX_SCRIPT_DEPTH`], counted once per statement and once per
+//!   [`crate::limits::MAX_SCRIPT_DEPTH`], counted once per statement and once per
 //!   `unary` — which is the one production every expression cycle passes
 //!   through, so counting there bounds every recursion without charging ten
 //!   levels for one pair of brackets. The evaluator walks the tree the parser
@@ -64,7 +64,7 @@
 //! that decides *whether a write is allowed* stays in one place, next to the
 //! transaction primitive, rather than being re-decided here.
 
-use crate::limits;
+use crate::limits::ScriptLimits;
 
 mod dates;
 mod literals;
@@ -107,7 +107,7 @@ pub use literals::literals;
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ScriptError {
-    /// Source past [`limits::MAX_SCRIPT_LEN`], or a `/JS` the field model
+    /// Source past [`crate::limits::MAX_SCRIPT_LEN`], or a `/JS` the field model
     /// already reported as [`crate::form::Script::Oversize`].
     ///
     /// Remedy: shorten the script. No option moves the bound.
@@ -117,6 +117,7 @@ pub enum ScriptError {
     /// More tokens than [`limits::MAX_SCRIPT_TOKENS`].
     ///
     /// Remedy: shorten the script. No option moves the bound.
+    /// More tokens than [`crate::limits::MAX_SCRIPT_TOKENS`].
     TooManyTokens,
     /// Syntax the subset does not accept, including every construct it
     /// deliberately excludes.
@@ -125,6 +126,7 @@ pub enum ScriptError {
     ///
     /// Remedy: write the script with fewer brackets and blocks inside each
     /// other.
+    /// Nesting past [`crate::limits::MAX_SCRIPT_DEPTH`].
     TooDeep,
     /// The step budget ran out. The script does not terminate cheaply, which
     /// for a document-supplied script is the same as not terminating.
@@ -152,11 +154,11 @@ pub enum ScriptError {
     /// A value that is not a finite number where one is required, or a value
     /// with no sensible text form to store.
     NotStorable,
-    /// A string past [`limits::MAX_SCRIPT_STRING`].
+    /// A string past [`crate::limits::MAX_SCRIPT_STRING`].
     StringTooLong,
-    /// An array past [`limits::MAX_SCRIPT_ARRAY`].
+    /// An array past [`crate::limits::MAX_SCRIPT_ARRAY`].
     ArrayTooLong,
-    /// More variables than [`limits::MAX_SCRIPT_VARS`].
+    /// More variables than [`crate::limits::MAX_SCRIPT_VARS`].
     TooManyVars,
     /// Something at document scope that is not a function definition
     /// (7.7.4).
@@ -176,7 +178,7 @@ pub enum ScriptError {
     /// the same argument that made the cascade rule one pass rather than
     /// bounded re-entry.
     Recursion,
-    /// More document-level functions than [`limits::MAX_SCRIPT_FUNCTIONS`].
+    /// More document-level functions than [`crate::limits::MAX_SCRIPT_FUNCTIONS`].
     TooManyFunctions,
 }
 
@@ -217,13 +219,29 @@ impl std::error::Error for ScriptError {}
 pub struct Budget {
     used: u32,
     limit: u32,
+    /// What the scripts are held to besides.
+    limits: ScriptLimits,
 }
 
 impl Budget {
     /// A budget of `limit` steps.
     #[must_use]
     pub fn new(limit: u32) -> Budget {
-        Budget { used: 0, limit }
+        Budget::within(limit, &ScriptLimits::DEFAULT)
+    }
+
+    /// A budget of `limit` steps for the scripts of a document that is held to `limits`.
+    pub(crate) fn within(limit: u32, limits: &ScriptLimits) -> Budget {
+        Budget {
+            used: 0,
+            limit,
+            limits: *limits,
+        }
+    }
+
+    /// What the scripts are held to besides.
+    pub(crate) fn limits(&self) -> &ScriptLimits {
+        &self.limits
     }
 
     /// Charges one step.
@@ -564,8 +582,8 @@ fn is_word_part(c: char) -> bool {
     is_word_start(c) || c.is_ascii_digit()
 }
 
-fn lex(source: &str) -> Result<Vec<Tok>, ScriptError> {
-    if source.len() > limits::MAX_SCRIPT_LEN {
+fn lex(source: &str, limits: &ScriptLimits) -> Result<Vec<Tok>, ScriptError> {
+    if source.len() > limits.max_script_len {
         return Err(ScriptError::TooLong);
     }
     let chars: Vec<char> = source.chars().collect();
@@ -573,7 +591,7 @@ fn lex(source: &str) -> Result<Vec<Tok>, ScriptError> {
     let mut i = 0usize;
 
     while i < chars.len() {
-        if out.len() > limits::MAX_SCRIPT_TOKENS {
+        if out.len() > limits.max_script_tokens {
             return Err(ScriptError::TooManyTokens);
         }
         let c = chars[i];
@@ -707,14 +725,14 @@ fn lex(source: &str) -> Result<Vec<Tok>, ScriptError> {
                         other => text.push(*other),
                     }
                     i += 1;
-                    if text.len() > limits::MAX_SCRIPT_STRING {
+                    if text.len() > limits.max_script_string {
                         return Err(ScriptError::StringTooLong);
                     }
                     continue;
                 }
                 text.push(ch);
                 i += 1;
-                if text.len() > limits::MAX_SCRIPT_STRING {
+                if text.len() > limits.max_script_string {
                     return Err(ScriptError::StringTooLong);
                 }
             }
@@ -733,7 +751,7 @@ fn lex(source: &str) -> Result<Vec<Tok>, ScriptError> {
         out.push(Tok::Punct(punct));
     }
 
-    if out.len() > limits::MAX_SCRIPT_TOKENS {
+    if out.len() > limits.max_script_tokens {
         return Err(ScriptError::TooManyTokens);
     }
     Ok(out)
@@ -814,6 +832,7 @@ struct Parser<'a> {
     toks: &'a [Tok],
     pos: usize,
     depth: u32,
+    limits: &'a ScriptLimits,
 }
 
 impl<'a> Parser<'a> {
@@ -855,7 +874,7 @@ impl<'a> Parser<'a> {
 
     fn enter(&mut self) -> Result<(), ScriptError> {
         self.depth += 1;
-        if self.depth > limits::MAX_SCRIPT_DEPTH {
+        if self.depth > self.limits.max_script_depth {
             return Err(ScriptError::TooDeep);
         }
         Ok(())
@@ -908,7 +927,7 @@ impl<'a> Parser<'a> {
                 return Err(ScriptError::Syntax);
             };
             out.push(FnDef { name, params, body });
-            if out.len() > limits::MAX_SCRIPT_FUNCTIONS {
+            if out.len() > self.limits.max_script_functions {
                 return Err(ScriptError::TooManyFunctions);
             }
         }
@@ -929,7 +948,7 @@ impl<'a> Parser<'a> {
             }
             self.pos += 1;
             params.push(name);
-            if params.len() > limits::MAX_SCRIPT_VARS {
+            if params.len() > self.limits.max_script_vars {
                 return Err(ScriptError::TooManyVars);
             }
             if self.eat_punct(",") {
@@ -1048,7 +1067,7 @@ impl<'a> Parser<'a> {
                 None
             };
             out.push((name, init));
-            if out.len() > limits::MAX_SCRIPT_VARS {
+            if out.len() > self.limits.max_script_vars {
                 return Err(ScriptError::TooManyVars);
             }
             if !self.eat_punct(",") {
@@ -1234,7 +1253,7 @@ impl<'a> Parser<'a> {
         }
         loop {
             out.push(self.assignment()?);
-            if out.len() > limits::MAX_SCRIPT_ARRAY {
+            if out.len() > self.limits.max_script_array {
                 return Err(ScriptError::ArrayTooLong);
             }
             if self.eat_punct(",") {
@@ -1294,7 +1313,7 @@ impl<'a> Parser<'a> {
                 }
                 loop {
                     items.push(self.assignment()?);
-                    if items.len() > limits::MAX_SCRIPT_ARRAY {
+                    if items.len() > self.limits.max_script_array {
                         return Err(ScriptError::ArrayTooLong);
                     }
                     if self.eat_punct(",") {
@@ -1391,6 +1410,8 @@ fn is_reserved(word: &str) -> bool {
 #[derive(Clone, Debug, Default)]
 pub struct ScriptScope {
     functions: Vec<FnDef>,
+    /// What reading a source and what it defines are held to.
+    limits: ScriptLimits,
 }
 
 impl ScriptScope {
@@ -1402,6 +1423,14 @@ impl ScriptScope {
         ScriptScope::default()
     }
 
+    /// None yet of a document that is held to `limits`.
+    pub(crate) fn within(limits: &ScriptLimits) -> ScriptScope {
+        ScriptScope {
+            limits: *limits,
+            ..ScriptScope::default()
+        }
+    }
+
     /// Reads one document-level source and adds the functions it defines.
     ///
     /// Returns how many definitions that source carried.
@@ -1410,15 +1439,16 @@ impl ScriptScope {
     ///
     /// [`ScriptError::NotADefinition`] for anything at document scope that is
     /// not a `function` declaration, [`ScriptError::TooManyFunctions`] past
-    /// [`limits::MAX_SCRIPT_FUNCTIONS`], and every lexing and parsing refusal
+    /// [`crate::limits::MAX_SCRIPT_FUNCTIONS`], and every lexing and parsing refusal
     /// a field script would get — the body is parsed by the same productions,
     /// so a helper cannot smuggle in a construct a calculate action could not.
     pub fn define(&mut self, source: &str) -> Result<usize, ScriptError> {
-        let toks = lex(source)?;
+        let toks = lex(source, &self.limits)?;
         let mut parser = Parser {
             toks: &toks,
             pos: 0,
             depth: 0,
+            limits: &self.limits,
         };
         let defs = parser.definitions()?;
         let count = defs.len();
@@ -1426,7 +1456,7 @@ impl ScriptScope {
             match self.functions.iter_mut().find(|f| f.name == def.name) {
                 Some(slot) => *slot = def,
                 None => {
-                    if self.functions.len() >= limits::MAX_SCRIPT_FUNCTIONS {
+                    if self.functions.len() >= self.limits.max_script_functions {
                         return Err(ScriptError::TooManyFunctions);
                     }
                     self.functions.push(def);
@@ -1780,11 +1810,13 @@ pub fn run_event(
     budget: &mut Budget,
     scope: &ScriptScope,
 ) -> Result<Outcome, ScriptError> {
-    let toks = lex(source)?;
+    let limits = budget.limits;
+    let toks = lex(source, &limits)?;
     let mut parser = Parser {
         toks: &toks,
         pos: 0,
         depth: 0,
+        limits: &limits,
     };
     let program = parser.program()?;
 
@@ -1919,7 +1951,7 @@ impl<H: Host> Interp<'_, H> {
             slot.1 = value;
             return Ok(());
         }
-        if self.vars.len() >= limits::MAX_SCRIPT_VARS {
+        if self.vars.len() >= self.budget.limits.max_script_vars {
             return Err(ScriptError::TooManyVars);
         }
         self.vars.push((name.to_string(), value));
@@ -1936,7 +1968,7 @@ impl<H: Host> Interp<'_, H> {
             Expr::Undefined => Ok(Value::Undefined),
             Expr::Name(name) => self.name(name),
             Expr::Array(items) => {
-                if items.len() > limits::MAX_SCRIPT_ARRAY {
+                if items.len() > self.budget.limits.max_script_array {
                     return Err(ScriptError::ArrayTooLong);
                 }
                 let mut out = Vec::with_capacity(items.len());
@@ -1951,7 +1983,7 @@ impl<H: Host> Interp<'_, H> {
             Expr::Bin(op, left, right) => {
                 let left = self.eval(left)?;
                 let right = self.eval(right)?;
-                binary(*op, &left, &right)
+                binary(*op, &left, &right, &self.budget.limits)
             }
             Expr::And(left, right) => {
                 let left = self.eval(left)?;
@@ -2016,7 +2048,7 @@ impl<H: Host> Interp<'_, H> {
                     Some(op) => {
                         let current = self.read_place(&place)?;
                         let right = self.eval(value)?;
-                        binary(*op, &current, &right)?
+                        binary(*op, &current, &right, &self.budget.limits)?
                     }
                 };
                 self.write_place(&place, value.clone())?;
@@ -2157,7 +2189,7 @@ impl<H: Host> Interp<'_, H> {
 
     fn write_place(&mut self, place: &Place, value: Value) -> Result<(), ScriptError> {
         if let Value::Str(text) = &value {
-            if text.len() > limits::MAX_SCRIPT_STRING {
+            if text.len() > self.budget.limits.max_script_string {
                 return Err(ScriptError::StringTooLong);
             }
         }
@@ -2226,12 +2258,12 @@ impl<H: Host> Interp<'_, H> {
     /// - **Recursion is refused by name**, not bounded by a counter. A helper
     ///   already on the stack is [`ScriptError::Recursion`], so a chain is at
     ///   most as long as the table has distinct functions, which
-    ///   [`limits::MAX_SCRIPT_FUNCTIONS`] caps. A depth cap was the
+    ///   [`crate::limits::MAX_SCRIPT_FUNCTIONS`] caps. A depth cap was the
     ///   alternative and was rejected for the reason the cascade rule
     ///   rejected bounded re-entry: it makes the answer depend on a number
     ///   nobody can predict from the file.
     /// - **The native stack** is bounded by the same
-    ///   [`limits::MAX_SCRIPT_DEPTH`] the parser counts with, because this
+    ///   [`crate::limits::MAX_SCRIPT_DEPTH`] the parser counts with, because this
     ///   recursion is the evaluator's own and the parser cannot see it.
     /// - **Work** is the shared [`Budget`]: every statement and expression in
     ///   a helper's body charges against the pass, so a helper that does not
@@ -2251,7 +2283,8 @@ impl<H: Host> Interp<'_, H> {
         if self.calling.contains(&at) {
             return Err(ScriptError::Recursion);
         }
-        if u32::try_from(self.calling.len()).unwrap_or(u32::MAX) >= limits::MAX_SCRIPT_DEPTH {
+        let calls = u32::try_from(self.calling.len()).unwrap_or(u32::MAX);
+        if calls >= self.budget.limits.max_script_depth {
             return Err(ScriptError::TooDeep);
         }
 
@@ -2307,7 +2340,7 @@ impl<H: Host> Interp<'_, H> {
                 .collect(),
             _ => return Err(ScriptError::BadArgument),
         };
-        if names.is_empty() || names.len() > limits::MAX_SCRIPT_ARRAY {
+        if names.is_empty() || names.len() > self.budget.limits.max_script_array {
             return Err(ScriptError::BadArgument);
         }
 
@@ -2420,13 +2453,18 @@ impl<H: Host> Interp<'_, H> {
     }
 }
 
-fn binary(op: BinOp, left: &Value, right: &Value) -> Result<Value, ScriptError> {
+fn binary(
+    op: BinOp,
+    left: &Value,
+    right: &Value,
+    limits: &ScriptLimits,
+) -> Result<Value, ScriptError> {
     if op == BinOp::Add {
         // 11.6.1: one string operand makes `+` concatenation.
         if matches!(left, Value::Str(_)) || matches!(right, Value::Str(_)) {
             let mut text = to_text(left);
             text.push_str(&to_text(right));
-            if text.len() > limits::MAX_SCRIPT_STRING {
+            if text.len() > limits.max_script_string {
                 return Err(ScriptError::StringTooLong);
             }
             return Ok(Value::Str(text));
@@ -2746,6 +2784,7 @@ fn format_special(digits: &str, style: i64) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::limits;
 
     /// A form's worth of fields, with no PDF anywhere near it — which is the
     /// point of [`Host`] being two methods over strings.

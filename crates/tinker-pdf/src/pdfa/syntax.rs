@@ -28,15 +28,10 @@
 
 use std::collections::BTreeSet;
 
-use tinker_pdf_cos::{limits, CosDocument, Dict, Name, ObjRef, Object, XrefEntry};
+use tinker_pdf_cos::{CosDocument, Dict, Name, ObjRef, Object, XrefEntry};
 
 use super::{clauses, FindingKind, Flavour, Level, Machinery, Part, Raw, RuleGroup};
 use crate::judged::{Judging, UnreachedPart};
-
-/// How many members of a filter array are read: as many as this engine puts a
-/// stream through. The data of one that has more is never read, and the verdict
-/// says so.
-const MAX_FILTER_NAMES: usize = limits::MAX_FILTERS;
 
 /// The actions ISO 19005-1 6.6.1 and ISO 19005-2/3 6.5.1 forbid outright.
 ///
@@ -486,12 +481,12 @@ fn objects(doc: &CosDocument, flavour: Option<Flavour>, judging: &Judging<'_>, o
     judging.has_read_every_object(doc);
 }
 
-/// Whether a stream's dictionary names more filters than are read of one
-/// ([`MAX_FILTER_NAMES`]).
+/// Whether a stream's dictionary names more filters than this engine puts one
+/// through: its data is never read then, and the verdict says so.
 pub(crate) fn has_more_filters(doc: &CosDocument, dict: &Dict) -> bool {
     let filters = doc.resolve_key(dict, doc.intern(b"Filter"));
     let filters = filters.as_array().unwrap_or_default();
-    filters.len() > MAX_FILTER_NAMES
+    filters.len() > doc.limits().objects.max_filters
 }
 
 /// The rules of one object, over it and everything that stands in it: as deep as
@@ -847,7 +842,7 @@ fn collect_names(doc: &CosDocument, object: &Object, into: &mut Vec<Vec<u8>>) {
             }
         }
         Object::Array(values) => {
-            for value in values.iter().take(MAX_FILTER_NAMES) {
+            for value in values.iter().take(doc.limits().objects.max_filters) {
                 let resolved = doc.resolve(value);
                 if let Object::Name(name) = resolved.as_ref() {
                     if let Some(bytes) = doc.name_bytes(*name) {

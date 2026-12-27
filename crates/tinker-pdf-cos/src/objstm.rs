@@ -19,7 +19,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 
 use crate::lexer::{Lexer, TokenKind};
-use crate::limits;
 use crate::store::LockExt;
 use crate::warn::{WarningKind, WarningSink};
 
@@ -84,12 +83,11 @@ impl ObjStm {
         sink: &mut WarningSink,
         at: u64,
     ) -> ObjStm {
-        let mut scratch = WarningSink::new();
+        let mut scratch = sink.apart();
         let mut lexer = Lexer::new(&data);
         let mut pairs: Vec<(u32, u64)> = Vec::new();
-        let limit = n
-            .unwrap_or(limits::MAX_OBJSTM_ENTRIES as u64)
-            .min(limits::MAX_OBJSTM_ENTRIES as u64);
+        let most = sink.limits().max_objstm_entries as u64;
+        let limit = n.unwrap_or(most).min(most);
 
         let mut prologue_end = 0u64;
         while (pairs.len() as u64) < limit {

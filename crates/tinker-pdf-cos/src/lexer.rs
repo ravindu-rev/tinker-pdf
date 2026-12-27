@@ -7,7 +7,6 @@
 //! parser-level concept and the repair ladder needs the scanner to keep going
 //! through anything.
 
-use crate::limits;
 use crate::object::PdfString;
 use crate::warn::{WarningKind, WarningSink};
 
@@ -364,7 +363,7 @@ impl<'a> Lexer<'a> {
             } else {
                 b
             };
-            if out.len() < limits::MAX_NAME_LEN {
+            if out.len() < sink.limits().max_name_len {
                 out.push(byte);
             } else {
                 truncated = true;
@@ -820,6 +819,7 @@ fn scale_pow10(mut value: f64, mut exponent: i32) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::limits;
 
     fn lex_all(input: &[u8]) -> (Vec<TokenKind>, Vec<WarningKind>) {
         let mut sink = WarningSink::new();

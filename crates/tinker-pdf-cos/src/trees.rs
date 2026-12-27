@@ -198,7 +198,7 @@ impl<'s, R: Resolve + ?Sized> Search<'s, R> {
                 return Some(doc.resolve(&pair[1]));
             }
         }
-        if depth >= limits::MAX_NEST_DEPTH {
+        if depth >= doc.document().limits().objects.max_nest_depth {
             return None;
         }
 
@@ -332,10 +332,10 @@ enum KeyValue {
     Number(i64),
 }
 
-/// The most bytes of keys one walk copies: half a kilobyte for each of the entries it
-/// may read. A key that is an object of its own may be the key of any number of entries,
-/// which each have a copy of it.
-const MOST_KEY_BYTES: usize = limits::MAX_TREE_ENTRIES * 512;
+/// The most bytes of keys one walk copies for each of the entries it may read. A key that is
+/// an object of its own may be the key of any number of entries, which each have a copy of
+/// it.
+const KEY_BYTES: usize = 512;
 
 /// A walk over every entry of a tree, in the order of its leaves: each node once, and
 /// each array that is an object of its own. One that several name has given its entries
@@ -395,7 +395,9 @@ impl<'w, R: Resolve + ?Sized> Walk<'w, R> {
         if self.is_met(kid) {
             return;
         }
-        if depth > limits::MAX_NEST_DEPTH || self.out.len() >= limits::MAX_TREE_ENTRIES {
+        let limits = self.doc.document().limits();
+        if depth > limits.objects.max_nest_depth || self.out.len() >= limits.model.max_tree_entries
+        {
             self.cut();
             return;
         }
@@ -442,7 +444,8 @@ impl<'w, R: Resolve + ?Sized> Walk<'w, R> {
             let key = match (self.kind, value_of(doc, key, &mut held)) {
                 (Key::Names, Object::String(s)) => {
                     self.key_bytes = self.key_bytes.saturating_add(s.bytes.len());
-                    if self.key_bytes > MOST_KEY_BYTES {
+                    let most = self.doc.document().limits().model.max_tree_entries;
+                    if self.key_bytes > most.saturating_mul(KEY_BYTES) {
                         self.cut();
                         return;
                     }
@@ -972,7 +975,7 @@ trailer\n<< /Size 18 /Root 1 0 R >>\n%%EOF\n";
     /// short is not one to write anew.
     #[test]
     fn a_long_key_of_many_entries_is_copied_within_a_bound() {
-        let long = MOST_KEY_BYTES / 16;
+        let long = limits::MAX_TREE_ENTRIES * KEY_BYTES / 16;
         let tree = |entries: usize| {
             let pairs = "4 0 R 1 ".repeat(entries);
             let doc = opened(&[

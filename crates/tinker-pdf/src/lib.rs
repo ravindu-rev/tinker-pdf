@@ -102,6 +102,7 @@ mod kept;
 pub mod layers;
 pub mod layout_api;
 mod layout_text;
+mod limits;
 mod links;
 mod mail;
 pub mod markdown;
@@ -272,6 +273,9 @@ pub use layout_text::TextEncoding;
 pub use layout_text::{
     LayoutMode, LayoutOptions, LayoutText, LayoutWarning, LineEnding, PageBreak,
 };
+/// What a document is held to while it is open ([`OpenOptions::limits`]): every cap a host may
+/// set for one document, in the groups it is set in, and why one was refused.
+pub use limits::{DocumentLimits, LimitRefusal, ModelLimits, ObjectLimits, ScriptLimits};
 /// Links a page's text writes — URLs and e-mail addresses — behind
 /// [`Page::detected_links`], and [`create_links`], which writes them as link
 /// annotations through a [`DocumentEditor`].
@@ -2869,6 +2873,9 @@ pub enum OpenError {
     /// What [`OpenOptions::security_handler`] answered for the document cannot
     /// be used, and which way: a fault of the host's, not of the file's.
     SecurityHandler(HandlerFault),
+    /// One of [`OpenOptions::limits`] is past the most that it may be: which one, what was
+    /// asked and what may be. Nothing was read.
+    Limit(LimitRefusal),
 }
 
 /// Why a document could not be *used* after it opened.
@@ -2919,6 +2926,7 @@ impl core::fmt::Display for OpenError {
             OpenError::SourceUnavailable(miss) => write!(f, "the source could not supply {miss}"),
             OpenError::NeedsRepair(why) => write!(f, "not opened without a repair: {why}"),
             OpenError::SecurityHandler(why) => write!(f, "not opened: {why}"),
+            OpenError::Limit(why) => write!(f, "not opened: {why}"),
         }
     }
 }
@@ -3052,6 +3060,14 @@ pub struct OpenOptions {
     /// [`Document::readable`] says why. A document of any other handler never
     /// comes to it.
     pub security_handler: Option<Arc<dyn SecurityHandler>>,
+    /// What the document is held to while it is open ([`DocumentLimits`]): how much of
+    /// anything its bytes may ask for, whatever format it is of.
+    ///
+    /// The engine's own caps by default. One past the most that it may be is
+    /// [`OpenError::Limit`], before a byte is read. What is made of the document is held to
+    /// the same: a document reopened with an update, an earlier revision of it, a view of an
+    /// edited one, and one that is attached to it and searched.
+    pub limits: DocumentLimits,
 }
 
 impl Default for OpenOptions {
@@ -3068,6 +3084,7 @@ impl Default for OpenOptions {
             refuse_repair: false,
             handlers: Vec::new(),
             security_handler: None,
+            limits: DocumentLimits::DEFAULT,
         }
     }
 }
@@ -3152,6 +3169,19 @@ impl OpenOptions {
         self
     }
 
+    /// The same options with what the document is held to
+    /// ([`OpenOptions::limits`]).
+    #[must_use]
+    pub fn with_limits(mut self, limits: DocumentLimits) -> OpenOptions {
+        self.limits = limits;
+        self
+    }
+
+    /// Refuses limits that are past the most they may be.
+    fn check_limits(&self) -> Result<(), OpenError> {
+        self.limits.checked().map_err(OpenError::Limit)
+    }
+
     /// Asks the host's security handler for `inner`, where it is one for it.
     fn unlock(&self, inner: &CosDocument) -> Result<(), OpenError> {
         if let Some(handler) = &self.security_handler {
@@ -3227,6 +3257,7 @@ impl core::fmt::Debug for OpenOptions {
             .field("refuse_repair", &self.refuse_repair)
             .field("handlers", &self.handlers.len())
             .field("security_handler", &self.security_handler.is_some())
+            .field("limits", &self.limits)
             .finish()
     }
 }
@@ -3482,6 +3513,7 @@ impl Document {
         bytes: impl Into<Arc<[u8]>>,
         options: &OpenOptions,
     ) -> Result<Document, OpenError> {
+        options.check_limits()?;
         let mut met = Vec::new();
         let opened = Document::open_bytes(bytes.into(), options, &mut Unwrapping::new(), &mut met);
         let refusal = match opened {
@@ -3496,7 +3528,8 @@ impl Document {
         for (gzip_layers, bytes) in met.iter().enumerate().rev() {
             if let Some((place, pdf)) = document_handlers::made(&options.handlers, bytes) {
                 // What a host answers with is a PDF or nothing this opens.
-                let inner = CosDocument::open(pdf).map_err(|_| OpenError::NotAPdf)?;
+                let inner = CosDocument::open_held(pdf, options.limits.held())
+                    .map_err(|_| OpenError::NotAPdf)?;
                 let mut document = Document::parsed(inner, options)?;
                 document.gzip_layers = gzip_layers;
                 document.handled_by = Some(place);
@@ -3551,7 +3584,7 @@ impl Document {
             return Document::open_one_file(kind, &bytes, options);
         }
 
-        match CosDocument::open(Arc::clone(&bytes)) {
+        match CosDocument::open_held(Arc::clone(&bytes), options.limits.held()) {
             Ok(inner) => Document::parsed(inner, options),
             // No object in all of them, so whatever they are they are no PDF:
             // now what they begin with may say, however little it is.
@@ -3574,7 +3607,7 @@ impl Document {
     /// wrong.
     fn in_the_clear(bytes: Arc<[u8]>, options: &OpenOptions) -> Option<Document> {
         let has_header = standalone::has_pdf_header(&bytes);
-        let inner = CosDocument::open(bytes).ok()?;
+        let inner = CosDocument::open_held(bytes, options.limits.held()).ok()?;
         let document = Document::parsed(inner, options).ok()?;
         let is_there = has_header || document.is_encrypted() || document.page_count() > 0;
         is_there.then_some(document)
@@ -3630,7 +3663,7 @@ impl Document {
         // input — but ruling 1 forbids asserting it, and `Damaged` is the
         // honest thing to say to a caller who cannot act on the difference
         // either way.
-        let inner = CosDocument::open(pdf)
+        let inner = CosDocument::open_held(pdf, options.limits.held())
             .map_err(|_| OpenError::UnsupportedArchive(ArchiveRefusal::Damaged))?;
         let cache = options.cache_over(&inner);
         Ok(Document {
@@ -3707,6 +3740,7 @@ impl Document {
         bytes: impl Into<Arc<[u8]>>,
         options: &OpenOptions,
     ) -> Result<Document, OpenError> {
+        options.check_limits()?;
         let bytes: Arc<[u8]> = bytes.into();
         let (bytes, gzip_layers) = Unwrapping::new()
             .innermost(bytes)
@@ -3797,6 +3831,7 @@ impl Document {
             Typography,
         ) -> Result<standalone::Made, ArchiveRefusal>,
     ) -> Result<Document, OpenError> {
+        options.check_limits()?;
         let unwrapped = Unwrapping::new().innermost(bytes);
         let (bytes, gzip_layers) = unwrapped.map_err(OpenError::Gzip)?;
         if bytes.is_empty() {
@@ -3864,6 +3899,7 @@ impl Document {
         source: Arc<dyn ByteSource>,
         options: &OpenOptions,
     ) -> Result<Document, OpenError> {
+        options.check_limits()?;
         if source.is_empty() {
             return Err(OpenError::Empty);
         }
@@ -3901,7 +3937,7 @@ impl Document {
             return Document::open_whole(&*source, options);
         }
 
-        match CosDocument::open_source(Arc::clone(&source)) {
+        match CosDocument::open_source_held(Arc::clone(&source), options.limits.held()) {
             Ok(inner) => Document::parsed(inner, options),
             Err(tinker_pdf_cos::OpenError::SourceUnavailable(miss)) => {
                 Err(OpenError::SourceUnavailable(miss))
@@ -3961,6 +3997,13 @@ impl Document {
             return Err(OpenError::NotAPdf);
         }
         Document::open_with(bytes, options)
+    }
+
+    /// What this document is held to: what it was opened under
+    /// ([`OpenOptions::limits`]).
+    #[must_use]
+    pub fn limits(&self) -> DocumentLimits {
+        *limits::of(self.inner.cover())
     }
 
     /// Whether this document's bytes are fetched from a [`ByteSource`].

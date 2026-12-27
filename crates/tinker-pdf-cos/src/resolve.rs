@@ -10,7 +10,6 @@ use std::sync::Arc;
 use crate::appearance::{RichTexts, StandIns};
 use crate::doc::{CosDocument, CosError};
 use crate::flight::{Filled, Flights};
-use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::warn::WarningKind;
@@ -50,12 +49,12 @@ pub trait Resolve {
     fn stream_decoded(&self, r: ObjRef) -> Result<Vec<u8>, CosError>;
 
     /// Follows indirect references until something else comes back, at most
-    /// [`limits::MAX_RESOLVE_DEPTH`] of them.
+    /// [`crate::limits::MAX_RESOLVE_DEPTH`] of them.
     fn resolve(&self, object: &Object) -> Arc<Object> {
         let Some(mut at) = object.as_objref() else {
             return Arc::new(object.clone());
         };
-        for _ in 0..limits::MAX_RESOLVE_DEPTH {
+        for _ in 0..self.document().limits().objects.max_resolve_depth {
             let Ok(next) = self.get(at) else {
                 return Arc::new(Object::Null);
             };
@@ -87,7 +86,7 @@ pub trait Resolve {
     /// no reference.
     fn object_named(&self, object: &Object) -> Option<ObjRef> {
         let mut at = object.as_objref()?;
-        for _ in 0..limits::MAX_RESOLVE_DEPTH {
+        for _ in 0..self.document().limits().objects.max_resolve_depth {
             match self.get(at).ok()?.as_objref() {
                 Some(further) => at = further,
                 None => return Some(at),
@@ -98,7 +97,7 @@ pub trait Resolve {
 
     /// [`Resolve::object_named`] of the object `r`, with what it is.
     fn object_behind(&self, mut r: ObjRef) -> Option<(ObjRef, Arc<Object>)> {
-        for _ in 0..limits::MAX_RESOLVE_DEPTH {
+        for _ in 0..self.document().limits().objects.max_resolve_depth {
             let object = self.get(r).ok()?;
             match object.as_objref() {
                 Some(further) => r = further,
@@ -112,7 +111,7 @@ pub trait Resolve {
     /// or `None` where that is anything else.
     fn stream_named(&self, object: &Object) -> Option<ObjRef> {
         let mut at = object.as_objref()?;
-        for _ in 0..limits::MAX_RESOLVE_DEPTH {
+        for _ in 0..self.document().limits().objects.max_resolve_depth {
             if self.is_stream(at) {
                 return Some(at);
             }
@@ -210,7 +209,7 @@ pub(crate) fn array_at<'a, R: Resolve + ?Sized>(
         return Some((None, items));
     }
     let mut at = value.as_objref()?;
-    for _ in 0..limits::MAX_RESOLVE_DEPTH {
+    for _ in 0..doc.document().limits().objects.max_resolve_depth {
         let object = doc.get(at).ok()?;
         match object.as_objref() {
             Some(further) => at = further,

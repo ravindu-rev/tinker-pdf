@@ -34,6 +34,8 @@ pub(crate) struct Fax {
     pub(super) columns: u32,
     /// Eight pixels of white.
     pub(super) white: u8,
+    /// The most bytes that a stream of the document holds.
+    pub(super) largest: u64,
 }
 
 /// What a draw reads of an image.
@@ -53,7 +55,7 @@ impl Held {
         match self {
             Held::Rows { data, bits } => (data, bits),
             Held::Fax(fax) => {
-                let rows = LARGEST / stride(width, 1).max(1);
+                let rows = fax.largest / stride(width, 1).max(1);
                 (fax.laid((width, u64::from(height).min(rows) as u32)), 1)
             }
         }
@@ -260,6 +262,7 @@ mod tests {
             rows: vec![0b0101_1111, 0b0011_1111],
             columns: 4,
             white,
+            largest: LARGEST,
         };
         assert_eq!(
             fax(0xFF).laid((12, 3)),

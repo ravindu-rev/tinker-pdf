@@ -1889,7 +1889,7 @@ impl Validator<'_> {
                 .get(cursor..)
                 .is_some_and(|r| r.starts_with(b"trailer"))
             {
-                let mut sink = WarningSink::new();
+                let mut sink = self.doc.sink();
                 let parsed = parse_object_at(
                     self.buf,
                     (cursor + b"trailer".len()) as u64,
@@ -1953,7 +1953,7 @@ impl Validator<'_> {
     /// A cross-reference stream (7.5.8), unpacked by its own `/W`.
     fn xref_stream_at(&mut self, offset: u64) -> Option<Section> {
         let reference = header_at(self.buf, offset)?;
-        let mut sink = WarningSink::new();
+        let mut sink = self.doc.sink();
         let parsed = parse_indirect_at(self.buf, offset, self.doc.names_table(), &mut sink)?;
         self.repairs(Some(reference), sink);
         let dict = parsed.object.as_stream()?.dict.clone();
@@ -2429,7 +2429,7 @@ impl Validator<'_> {
     /// The object that the entry for `r` leads to at `offset`, if one is there,
     /// with the repairs that the reading of it took told.
     fn read(&mut self, r: ObjRef, offset: u64, held: &BTreeMap<u32, u16>) -> Option<Body> {
-        let mut sink = WarningSink::new();
+        let mut sink = self.doc.sink();
         let parsed = parse_indirect_at(self.buf, offset, self.doc.names_table(), &mut sink)?;
         count::body();
         self.repairs(Some(r), sink);
@@ -3689,7 +3689,7 @@ impl Validator<'_> {
         let stencil = self.doc.resolve_key(dict, names.image_mask).as_bool() == Some(true);
         let jpx = self
             .doc
-            .filter_chain(dict, &mut WarningSink::new())
+            .filter_chain(dict, &mut self.doc.sink())
             .iter()
             .any(|spec| spec.filter == tinker_pdf_filters::Filter::Jpx);
         if !stencil && !jpx {
@@ -4345,7 +4345,7 @@ impl Validator<'_> {
         let mut at = 0usize;
         while at < self.buf.len() {
             if let Some(reference) = header_at(self.buf, at as u64) {
-                let mut sink = WarningSink::new();
+                let mut sink = self.doc.sink();
                 let parsed =
                     parse_indirect_at(self.buf, at as u64, self.doc.names_table(), &mut sink)?;
                 return Some((reference, parsed.object));
@@ -4364,7 +4364,7 @@ impl Validator<'_> {
     /// The object whose header begins exactly at `offset`.
     fn object_at(&self, offset: u64) -> Option<(ObjRef, Object)> {
         let reference = header_at(self.buf, offset)?;
-        let mut sink = WarningSink::new();
+        let mut sink = self.doc.sink();
         let parsed = parse_indirect_at(self.buf, offset, self.doc.names_table(), &mut sink)?;
         Some((reference, parsed.object))
     }

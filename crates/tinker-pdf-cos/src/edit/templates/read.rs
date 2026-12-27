@@ -364,8 +364,9 @@ impl Walk for Finds<'_> {
         if self.names.is_empty() {
             return;
         }
+        let most = self.editor.document().limits().scripts.max_script_total;
         let mut bytes = Vec::new();
-        if *self.read <= limits::MAX_SCRIPT_TOTAL {
+        if *self.read <= most {
             bytes = match Resolve::resolve(self.editor, script).as_string() {
                 Some(text) => text.bytes.clone(),
                 None => {
@@ -376,7 +377,7 @@ impl Walk for Finds<'_> {
             };
         }
         *self.read = self.read.saturating_add(bytes.len());
-        let mut says = *self.read > limits::MAX_SCRIPT_TOTAL;
+        let mut says = *self.read > most;
         if !says {
             literals(&decode_text_string(&bytes), &mut |text| {
                 // Several are said in one text, with commas between them.

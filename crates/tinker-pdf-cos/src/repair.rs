@@ -387,10 +387,10 @@ impl ScanIndex {
         trailer
     }
 
-    /// The forward pass.
-    pub(crate) fn build(buf: &[u8], dn: &DocNames) -> ScanIndex {
+    /// The forward pass, whose parses go into `scratch`: an empty sink under the limits
+    /// that the document is read by.
+    pub(crate) fn build(buf: &[u8], dn: &DocNames, mut scratch: WarningSink) -> ScanIndex {
         let mut index = ScanIndex::default();
-        let mut scratch = WarningSink::new();
         let mut search = Searches::new(buf);
         let mut i = 0usize;
 
@@ -794,7 +794,7 @@ mod tests {
     /// The index over `file`, and the bytes its searches looked through.
     fn counted(file: &[u8]) -> (ScanIndex, usize) {
         let names = DocNames::new();
-        let index = ScanIndex::build(file, &names);
+        let index = ScanIndex::build(file, &names, WarningSink::new());
         let examined = usize::try_from(index.steps().scanned).unwrap_or(usize::MAX);
         (index, examined)
     }

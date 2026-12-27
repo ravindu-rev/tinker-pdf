@@ -68,7 +68,7 @@ use tinker_pdf_cos::{
 use crate::annotations::{kind_of, rect_of, rich_stream, AnnotationKind, Annots};
 use crate::copies::Copies;
 use crate::rich_text::plain_text;
-use crate::{Document, DocumentError, Stats, TextOptions};
+use crate::{Document, DocumentError, OpenOptions, Stats, TextOptions};
 
 /// How [`Document::search`] reads a document: the page search's options, and
 /// how the lines it reads are joined.
@@ -849,7 +849,10 @@ impl DocumentSearch {
         if self.depth + 1 > MAX_ATTACHMENT_DEPTH {
             return Err(Some(UnsearchedReason::TooDeep));
         }
-        let doc = Document::open(bytes).map_err(|_| Some(UnsearchedReason::Unreadable))?;
+        // Held to what the document is that it is attached to.
+        let options = OpenOptions::default().with_limits(self.doc.limits());
+        let doc = Document::open_with(bytes, &options);
+        let doc = doc.map_err(|_| Some(UnsearchedReason::Unreadable))?;
         if doc.is_encrypted() && doc.auth_level() == crate::AuthLevel::None {
             // The search has no password for an attached document but the
             // empty one, which a document encrypted only to restrict

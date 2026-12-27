@@ -769,7 +769,7 @@ impl DocumentEditor {
             // the stored bytes spliced deflate output into a page as
             // operators the first time `append_content` met an imported page.
             Some(Written::Stream(stream)) if stream.dict.get(Name::FILTER).is_some() => {
-                let mut sink = crate::warn::WarningSink::new();
+                let mut sink = self.doc.sink();
                 sink.set_context(Some(r));
                 let read = self.doc.misses().from_now();
                 let dict = self.with_direct_filters(&stream.dict);

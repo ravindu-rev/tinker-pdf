@@ -36,7 +36,6 @@ use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::resolve::Resolve;
 use crate::source::Missed;
-use crate::warn::WarningSink;
 
 /// Where two values part, as [`CosDocument::difference`] finds it.
 ///
@@ -341,7 +340,7 @@ impl Stored for CosDocument {
 
     fn lies(&self, r: ObjRef) -> Option<Range<u64>> {
         let object = CosDocument::get(self, r).ok()?;
-        let (missed, mut sink) = (Missed::new(), WarningSink::new());
+        let (missed, mut sink) = (Missed::new(), self.sink());
         self.stream_range(r, object.as_stream()?, &missed, &mut sink)
     }
 }
@@ -438,7 +437,7 @@ impl<'v> ByNumber<'v> {
         own: impl FnOnce(&Sides<'v, CosDocument, CosDocument>, &mut Found),
     ) -> Vec<Difference> {
         let mut found = Found {
-            most: limits::MAX_OBJECT_DIFFERENCES,
+            most: self.sides.right.limits().model.max_object_differences,
             ..Found::default()
         };
         // What the two are, compared once, is bounded by what they are.
@@ -625,7 +624,7 @@ fn spot<V: Resolve + ?Sized>(view: &V, base: &Spot, operand: Operand) -> Option<
 
 /// The object `r` leads to, through any references between; `None` for null.
 fn followed<V: Resolve + ?Sized>(view: &V, mut r: ObjRef) -> Option<ObjRef> {
-    for _ in 0..limits::MAX_RESOLVE_DEPTH {
+    for _ in 0..view.document().limits().objects.max_resolve_depth {
         match &*view.get(r).ok()? {
             Object::Ref(next) => r = *next,
             Object::Null => return None,
@@ -1088,7 +1087,7 @@ impl<'v, L: Stored + ?Sized, R: Stored + ?Sized> Sides<'v, L, R> {
     /// for them.
     fn same_data(&self, one: (ObjRef, &Dict), other: (ObjRef, &Dict)) -> bool {
         let (left, right) = (self.left.document(), self.right.document());
-        let chain = |doc: &CosDocument, dict| doc.filter_chain(dict, &mut WarningSink::new());
+        let chain = |doc: &CosDocument, dict| doc.filter_chain(dict, &mut doc.sink());
         let alike = chain(left, one.1) == chain(right, other.1);
         if self.one_key && one.0 == other.0 && alike {
             // One object's data, still where it was, need not be read.

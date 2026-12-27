@@ -32,7 +32,7 @@ mod headings;
 
 use std::collections::HashSet;
 
-use tinker_pdf_cos::{limits, outline, Dict, Name, Object};
+use tinker_pdf_cos::{outline, Dict, Name, Object};
 
 use crate::{Destination, Document, OutlineEntry, OutlineItem, Target};
 
@@ -129,7 +129,7 @@ pub fn of(document: &Document) -> Bookmarks {
         destination: cos.intern(b"Dest"),
         kind: cos.intern(b"S"),
         next: cos.intern(b"Next"),
-        actions: limits::MAX_TREE_ENTRIES,
+        actions: cos.limits().model.max_tree_entries,
         place: Vec::new(),
         left_out: Vec::new(),
     };

@@ -6,7 +6,6 @@ use super::{without, DocumentEditor};
 use crate::appearance::{subtype_of, Appearance, Turned};
 use crate::build::Target;
 use crate::dest::{areas_stated, link_areas, no_border, uri_action};
-use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::pages::Rect;
@@ -478,8 +477,8 @@ impl DocumentEditor {
     /// the page — a link it added among them — each a quadrilateral's four
     /// corners in default user space ([`crate::dest::link_areas`]). A link with
     /// no rectangle a reader can use makes nothing live, and one whose
-    /// quadrilaterals are past [`limits::MAX_LINK_AREAS`] of the page is taken to
-    /// be live over its rectangle, in which they lie.
+    /// quadrilaterals are past what the document is held to of a page
+    /// ([`crate::limits::MAX_LINK_AREAS`]) is taken to be live over its rectangle, in which they lie.
     ///
     /// `None` where the page does not exist.
     #[must_use]
@@ -490,7 +489,7 @@ impl DocumentEditor {
         };
         let rect_key = self.intern(b"Rect");
         let mut regions = Vec::new();
-        let mut left = limits::MAX_LINK_AREAS;
+        let mut left = self.document().limits().model.max_link_areas;
         for entry in &self.annotations_of(&dict) {
             let annot = Resolve::resolve(self, entry);
             let Some(annot) = annot.as_dict() else {
@@ -519,6 +518,7 @@ mod tests {
     use crate::build::DocumentBuilder;
     use crate::dest::DestKind;
     use crate::doc::CosDocument;
+    use crate::limits;
     use crate::written_support::authored;
 
     fn editor() -> DocumentEditor {

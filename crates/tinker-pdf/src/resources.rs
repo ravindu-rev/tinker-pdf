@@ -1040,10 +1040,10 @@ fn jpx_skip(origin: u32, d: u8) -> u32 {
     u32::try_from(start - u64::from(origin)).unwrap_or(0)
 }
 
-/// The ceiling every JPEG 2000 decode and header read here is held to: a
+/// The ceiling every JPEG 2000 decode and header read of `doc`'s is held to: a
 /// decoded stream's.
-fn jpx_limits() -> tinker_pdf_filters::Limits {
-    tinker_pdf_filters::Limits::new(limits::MAX_DECODED_STREAM)
+fn jpx_limits(doc: &CosDocument) -> tinker_pdf_filters::Limits {
+    tinker_pdf_filters::Limits::new(doc.limits().objects.max_decoded_stream)
 }
 
 /// What a page's resources work out once and every render of the page can
@@ -6475,7 +6475,8 @@ impl PageResources {
 
     /// `/D`, `[dashArray dashPhase]`: the numbers as written, for the check
     /// `d` makes; anything `d` could not have been handed is absent, and so is
-    /// an array of more than [`limits::MAX_DASH_ELEMENTS`].
+    /// an array of more than the document is held to
+    /// ([`limits::MAX_DASH_ELEMENTS`]).
     fn dash(&self, value: &Object) -> Option<(Vec<f64>, f64)> {
         let [array, phase] = value.as_array()? else {
             return None;
@@ -6483,7 +6484,7 @@ impl PageResources {
         let phase = read_resolved(&self.doc, phase, Object::as_number)?;
         let dashes = read_resolved(&self.doc, array, |array| {
             let array = array.as_array()?;
-            if array.len() > limits::MAX_DASH_ELEMENTS {
+            if array.len() > self.doc.limits().model.max_dash_elements {
                 return None;
             }
             array
@@ -10121,7 +10122,8 @@ impl PageResources {
         // The same ceiling every other stream in the document decodes under.
         // Every row costs at least one bit of input, so the decode is bounded
         // by the coded length long before it reaches this.
-        let (rows, warnings) = ccitt_decode(coded, &params, limits::MAX_DECODED_STREAM);
+        let largest = self.doc.limits().objects.max_decoded_stream;
+        let (rows, warnings) = ccitt_decode(coded, &params, largest);
         for warning in warnings {
             // Ruling 10. These were discarded, so a fax with half its rows
             // missing was reported as a clean render of a mostly blank page.
@@ -10131,6 +10133,7 @@ impl PageResources {
             rows,
             columns: params.columns,
             white: if params.black_is_1 { 0x00 } else { 0xFF },
+            largest: largest as u64,
         }
     }
 
@@ -10226,7 +10229,8 @@ impl PageResources {
             height,
             work_ceiling: Some(jbig2_work_ceiling(width, height)),
         };
-        let decoded = jbig2_decode(coded, &params, limits::MAX_DECODED_STREAM, &mut warnings);
+        let largest = self.doc.limits().objects.max_decoded_stream;
+        let decoded = jbig2_decode(coded, &params, largest, &mut warnings);
         for warning in &warnings {
             // Ruling 10, and it carries most of the information here: the
             // refusal below is one error with no detail, and "no region,
@@ -10526,7 +10530,7 @@ impl PageResources {
     ) -> Result<Whole, String> {
         let mut warnings = Vec::new();
         let request = tinker_pdf_filters::JpxRequest::default();
-        let decoded = Self::jpx_samples(raw, &request, &self.op.parallelism, &mut warnings);
+        let decoded = self.jpx_samples(raw, &request, &self.op.parallelism, &mut warnings);
         for warning in &warnings {
             self.report_damaged_image(name, *warning);
         }
@@ -10534,7 +10538,7 @@ impl PageResources {
         let count = image.components;
         let named = self.codec_space(named, usize::from(count), name);
         let colour = named.map(FileColour::named).or_else(|| {
-            let header = tinker_pdf_filters::jpx_header(raw, &jpx_limits()).ok()?;
+            let header = tinker_pdf_filters::jpx_header(raw, &jpx_limits(&self.doc)).ok()?;
             self.file_colour(raw, &header, name)
         });
         let colour = colour.ok_or_else(|| format!("JPXDecode with {count} components"))?;
@@ -10566,14 +10570,14 @@ impl PageResources {
     /// channel of one bit, for which alone 7.4.9 has the filter give a mask, and
     /// the image's `/Decode` applies to it.
     fn jpx_stencil(&self, raw: &[u8], name: &[u8]) -> Result<Whole, String> {
-        let header = tinker_pdf_filters::jpx_header(raw, &jpx_limits());
+        let header = tinker_pdf_filters::jpx_header(raw, &jpx_limits(&self.doc));
         let header = header.map_err(|why| format!("{why:?}"))?;
         if (header.components, header.depth) != (1, 1) {
             return Err("JPXDecode with /ImageMask".to_string());
         }
         let mut warnings = Vec::new();
         let request = tinker_pdf_filters::JpxRequest::default();
-        let decoded = Self::jpx_samples(raw, &request, &self.op.parallelism, &mut warnings);
+        let decoded = self.jpx_samples(raw, &request, &self.op.parallelism, &mut warnings);
         for warning in &warnings {
             self.report_damaged_image(name, *warning);
         }
@@ -10708,7 +10712,7 @@ impl PageResources {
         // is decoded. A header the read refuses is a codestream the decode
         // refuses at the same stage, so it is asked for whole and refused
         // with its reason.
-        let header = tinker_pdf_filters::jpx_header(raw, &jpx_limits()).ok();
+        let header = tinker_pdf_filters::jpx_header(raw, &jpx_limits(&self.doc)).ok();
         let frame = header.map(|header| JpxFrame {
             width: header.width,
             height: header.height,
@@ -10726,7 +10730,7 @@ impl PageResources {
         // The decode's parts — code-blocks, tiles, components, wavelet
         // levels — on the threads the operation may spend, serially unless
         // its caller asked for them.
-        let decoded = Self::jpx_samples(
+        let decoded = self.jpx_samples(
             raw,
             &tinker_pdf_filters::JpxRequest {
                 discard,
@@ -11071,12 +11075,13 @@ impl PageResources {
     /// whole image for `Page::images` — its independent parts on
     /// `executor`, with what the decode did counted beside it.
     fn jpx_samples(
+        &self,
         raw: &[u8],
         request: &tinker_pdf_filters::JpxRequest,
         executor: &dyn Executor,
         warnings: &mut Vec<tinker_pdf_filters::Warning>,
     ) -> Result<(tinker_pdf_filters::JpxImage, tinker_pdf_filters::JpxCounts), String> {
-        tinker_pdf_filters::jpx_decode_on(raw, &jpx_limits(), request, executor, warnings)
+        tinker_pdf_filters::jpx_decode_on(raw, &jpx_limits(&self.doc), request, executor, warnings)
             .map_err(|e| format!("{e:?}"))
     }
 
@@ -11387,7 +11392,7 @@ impl PageResources {
         // `/DecodeParms` array form then have one implementation instead of
         // two that can drift. This path used to carry the second one, and it
         // passed no predictor at all and hardcoded `/EarlyChange` true.
-        let mut chain_warnings = tinker_pdf_cos::WarningSink::new();
+        let mut chain_warnings = self.doc.sink();
         let chain = self.doc.filter_chain(dict, &mut chain_warnings);
         if chain_warnings
             .warnings()
@@ -11406,7 +11411,7 @@ impl PageResources {
         // hold any number of them, so the bound here is a denial-of-service
         // question rather than a tidiness one — and one that had drifted to
         // half the shared value with nothing naming the relationship.
-        let limits = Limits::new(limits::MAX_DECODED_STREAM);
+        let limits = Limits::new(self.doc.limits().objects.max_decoded_stream);
         let report = |warnings: Vec<FilterWarning>| {
             // Ruling 10: what the chain forgave is named, the same way the
             // XObject path names it. An inline image is one object's worth of
@@ -11976,7 +11981,7 @@ impl PageResources {
                 ((across, down), Some(count), u32::from(bits))
             }
             SampleCodec::Jpx => {
-                let header = tinker_pdf_filters::jpx_header(&input, &jpx_limits()).ok()?;
+                let header = tinker_pdf_filters::jpx_header(&input, &jpx_limits(&self.doc)).ok()?;
                 let is_used = self.smask_in_data(dict).is_some_and(|code| code != 0);
                 is_translucent = header.opacity && is_used;
                 file = Some(header);
@@ -12337,7 +12342,7 @@ impl PageResources {
                     .image_input(reference, name)
                     .map_err(|_| "JPXDecode".to_string())
                     .and_then(|raw| {
-                        Self::jpx_samples(
+                        self.jpx_samples(
                             &raw,
                             &tinker_pdf_filters::JpxRequest::default(),
                             &Parallelism::Serial,
@@ -12491,7 +12496,7 @@ impl PageResources {
                 Ok(InlineSamples::Jpx(bytes)) => {
                     image.codec = crate::SampleCodec::Jpx;
                     let mut warnings = Vec::new();
-                    match Self::jpx_samples(
+                    match self.jpx_samples(
                         &bytes,
                         &tinker_pdf_filters::JpxRequest::default(),
                         &Parallelism::Serial,
@@ -12577,7 +12582,7 @@ impl PageResources {
             _ => self.image_input(reference, name),
         });
         let input = input.map_err(|_| SampleRefusal::Samples)?;
-        stated_frame(&input, &mut image);
+        stated_frame(&self.doc, &input, &mut image);
         wanted(&image)?;
 
         self.count(Counter::ImagesDecoded);
@@ -12803,7 +12808,7 @@ impl PageResources {
             name.and_then(|name| self.doc.name_bytes(name))
         };
         // The data of a stream that lists more is as it stands.
-        if let Some(past) = names.get(limits::MAX_FILTERS) {
+        if let Some(past) = names.get(self.doc.limits().objects.max_filters) {
             return Err(refused(named(past).as_deref()));
         }
         let mut codec = SampleCodec::Stream;
@@ -12870,7 +12875,7 @@ impl PageResources {
             }
             SampleCodec::Jpx => {
                 let mut tolerated = Vec::new();
-                let decoded = Self::jpx_samples(
+                let decoded = self.jpx_samples(
                     raw,
                     &tinker_pdf_filters::JpxRequest::default(),
                     &self.op.parallelism,
@@ -12916,7 +12921,7 @@ impl PageResources {
     /// space as they are, by what the file states of its colours (7.4.9), or
     /// where it states nothing.
     fn is_in_device_colour(&self, raw: &[u8]) -> bool {
-        let Ok(header) = tinker_pdf_filters::jpx_header(raw, &jpx_limits()) else {
+        let Ok(header) = tinker_pdf_filters::jpx_header(raw, &jpx_limits(&self.doc)) else {
             return false;
         };
         let stated = tinker_pdf_filters::jpx_colours(raw);
@@ -12932,7 +12937,7 @@ impl PageResources {
     /// it, or `None` where they are no dictionary.
     pub(crate) fn inline_dict(&self, dict: &[u8]) -> Option<Dict> {
         let text = inline_names::in_full(dict);
-        let mut sink = tinker_pdf_cos::WarningSink::new();
+        let mut sink = self.doc.sink();
         let parsed = tinker_pdf_cos::parse_object_at(&text, 0, self.doc.names_table(), &mut sink);
         match parsed.object {
             Object::Dict(dict) => Some(dict),
@@ -13715,13 +13720,13 @@ fn take_jpx(
 /// of its frame before a sample is decoded: the size and the count, and a
 /// JPEG 2000 image's depth. A fax and a JBIG2 page are the size their
 /// dictionary states, and a header that would not read leaves what it says.
-fn stated_frame(raw: &[u8], image: &mut crate::ImageSamples) {
+fn stated_frame(doc: &CosDocument, raw: &[u8], image: &mut crate::ImageSamples) {
     let (width, height, components) = match image.codec {
         crate::SampleCodec::Dct => match tinker_pdf_cos::jpeg_shape(raw) {
             Some(shape) => shape,
             None => return,
         },
-        crate::SampleCodec::Jpx => match tinker_pdf_filters::jpx_header(raw, &jpx_limits()) {
+        crate::SampleCodec::Jpx => match tinker_pdf_filters::jpx_header(raw, &jpx_limits(doc)) {
             Ok(header) => {
                 image.bits_per_component = header.precision;
                 image.precision = header.precision;

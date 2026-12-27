@@ -3,7 +3,7 @@
 
 use std::mem::size_of;
 
-use tinker_pdf_cos::{limits, Dict, ObjRef, Object, Resolve};
+use tinker_pdf_cos::{Dict, ObjRef, Object, Resolve};
 
 use super::reader::Reader;
 use super::MediaFile;
@@ -165,6 +165,7 @@ pub enum SoundError {
     /// (`limits::MAX_DECODED_STREAM`).
     ///
     /// Remedy: take the samples a part at a time.
+    /// (`tinker_pdf_cos::limits::MAX_DECODED_STREAM`).
     TooLong,
     /// The file it is in is not to be had.
     File(ExternalRefusal),
@@ -368,7 +369,7 @@ impl Sound {
         let block = block.and_then(|channels| Some((channels, channels.checked_mul(size as u16)?)));
         let (channels, block) = block.ok_or(SoundError::Channels(self.channels))?;
         let length = samples.len().saturating_mul(size);
-        if length > limits::MAX_DECODED_STREAM {
+        if length > document.cos().limits().objects.max_decoded_stream {
             return Err(SoundError::TooLong);
         }
         // A chunk is of an even length, and says how long it is without what makes it so.

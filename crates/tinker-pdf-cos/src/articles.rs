@@ -7,7 +7,6 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::doc::CosDocument;
-use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef};
 use crate::outline::{information, Metadata};
@@ -177,8 +176,9 @@ impl Walk<'_> {
         let [first, next] = [&b"F"[..], b"N"].map(|key| self.doc.intern(key));
         let head = self.named(thread, first);
         let (mut beads, mut at, mut started) = (Vec::new(), head, false);
+        let most = self.doc.document().limits().model.max_tree_entries;
         let comes_round = loop {
-            let Some(bead) = at.filter(|_| self.met.len() < limits::MAX_TREE_ENTRIES) else {
+            let Some(bead) = at.filter(|_| self.met.len() < most) else {
                 break false;
             };
             if !self.met.insert(bead.num) {

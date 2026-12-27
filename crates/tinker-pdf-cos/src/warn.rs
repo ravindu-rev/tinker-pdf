@@ -10,7 +10,7 @@ use core::ops::Range;
 
 use crate::appearance::RichTextFault;
 use crate::font::ProgramKey;
-use crate::limits;
+use crate::limits::ObjectLimits;
 use crate::name::Name;
 use crate::object::ObjRef;
 use crate::work::{Counter, Work};
@@ -88,10 +88,11 @@ pub enum WarningKind {
     PageTreeCycle,
     /// 7.7.3.2: the page tree exceeded its depth or page cap, or has nodes
     /// that list each other in more ways than a walk follows
-    /// ([`limits::MAX_KIDS_FOLLOWED_AGAIN`]).
+    /// ([`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`]).
     ///
     /// Remedy: none in the engine, which reads no more pages of one document.
     /// Split it with the program that made it.
+    /// ([`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`]).
     PageTreeTruncated,
     /// 7.7.3.3: `/MediaBox` was absent or degenerate; US Letter was assumed.
     ///
@@ -104,10 +105,11 @@ pub enum WarningKind {
     /// count is not used. The program that made the document wrote it wrong.
     PageCountMismatch,
     /// 7.7.3.3: the streams a page's `/Contents` names hold more than
-    /// [`limits::MAX_PAGE_CONTENT`], and those from there on were not read.
+    /// [`crate::limits::MAX_PAGE_CONTENT`], and those from there on were not read.
     ///
     /// Remedy: lay the page's content out over more pages with the program that
     /// made it. No option moves the bound.
+    /// [`crate::limits::MAX_PAGE_CONTENT`], and those from there on were not read.
     ContentTruncated,
     /// 7.9.6: a name or number tree node was reached twice.
     ///
@@ -116,10 +118,11 @@ pub enum WarningKind {
     /// again.
     TreeCycle,
     /// 7.9.6: a tree exceeded its depth or entry cap, or the attachments that are listed
-    /// in one say more than [`limits::MAX_ATTACHMENT_TEXT`].
+    /// in one say more than [`crate::limits::MAX_ATTACHMENT_TEXT`].
     ///
     /// Remedy: none in the engine, which reads no more of one tree. A document
     /// with so many entries is damaged, or made to exhaust its reader.
+    /// in one say more than [`crate::limits::MAX_ATTACHMENT_TEXT`].
     TreeTruncated,
     /// 7.9.6: a leaf's key/value array had an odd length.
     ///
@@ -132,13 +135,13 @@ pub enum WarningKind {
     /// `tpdf bookmarks set` with what `tpdf bookmarks get` gives, mended.
     OutlineCycle,
     /// 12.3.3: the outline exceeded its depth or entry cap, or its titles
-    /// [`limits::MAX_OUTLINE_BYTES`].
+    /// [`crate::limits::MAX_OUTLINE_BYTES`].
     ///
     /// Remedy: write a smaller outline with `DocumentEditor::set_outline`. No
     /// option moves the bound.
     OutlineTruncated,
     /// 12.4.2: the labels of the pages came to more than
-    /// [`limits::MAX_LABEL_BYTES`]; the pages after have none.
+    /// [`crate::limits::MAX_LABEL_BYTES`]; the pages after have none.
     ///
     /// Remedy: write shorter labels with `DocumentEditor::set_page_labels`. No
     /// option moves the bound.
@@ -166,11 +169,13 @@ pub enum WarningKind {
     /// from what `Document::portfolio` reads.
     PortfolioBroken,
     /// 12.7.3.1: the field tree exceeded its depth or field cap, its fields say
-    /// more than [`limits::MAX_FIELD_BYTES`], or they list each other in more
-    /// ways than a walk follows ([`limits::MAX_KIDS_FOLLOWED_AGAIN`]).
+    /// more than [`crate::limits::MAX_FIELD_BYTES`], or they list each other in more
+    /// ways than a walk follows ([`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`]).
     ///
     /// Remedy: none in the engine, which reads no more fields of one form. A
     /// form with so many is damaged, or made to exhaust its reader.
+    /// more than [`crate::limits::MAX_FIELD_BYTES`], or they list each other in more
+    /// ways than a walk follows ([`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`]).
     FieldTreeTruncated,
     /// 12.6.2: an action comes round to itself by the `/Next` of what follows it, and is not
     /// performed again; or the targets of an embedded go-to action, which are the steps of
@@ -179,13 +184,14 @@ pub enum WarningKind {
     /// Remedy: none is needed: what comes before the round is performed. To be
     /// rid of it, give the annotation or the document another action.
     ActionCycle,
-    /// 12.6.2: what the actions say is more than [`limits::MAX_ACTION_BYTES`], and those past
+    /// 12.6.2: what the actions say is more than [`crate::limits::MAX_ACTION_BYTES`], and those past
     /// it are read as far as their type; or they follow one another in more ways than
-    /// [`limits::MAX_KIDS_FOLLOWED_AGAIN`] has room for, and are read as far as that.
+    /// [`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`] has room for, and are read as far as that.
     ///
     /// Remedy: none in the engine, which reads no more of one document's
     /// actions. A document with so many is damaged, or made to exhaust its
     /// reader.
+    /// [`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`] has room for, and are read as far as that.
     ActionsTruncated,
     /// 7.3.4.2: a literal string ran to end of input; it was closed there.
     ///
@@ -207,10 +213,11 @@ pub enum WarningKind {
     /// Remedy: write the file anew: `tpdf repair`, or a save of
     /// `Document::repaired`.
     BadNameEscape,
-    /// 7.3.5: a name longer than [`limits::MAX_NAME_LEN`] was truncated.
+    /// 7.3.5: a name longer than [`crate::limits::MAX_NAME_LEN`] was truncated.
     ///
     /// Remedy: have the program that made the document write a shorter name.
     /// `tpdf repair` writes the name as it was cut.
+    /// 7.3.5: a name longer than [`crate::limits::MAX_NAME_LEN`] was truncated.
     NameTruncated,
     /// 7.3.3: an integer outside `i64` was clamped to the nearest bound.
     ///
@@ -254,18 +261,19 @@ pub enum WarningKind {
     /// Remedy: write the file anew: `tpdf repair`, or a save of
     /// `Document::repaired`, which states the length.
     StreamLengthMissing,
-    /// 7.3.6/7.3.7: nesting exceeded [`limits::MAX_NEST_DEPTH`]; the container
+    /// 7.3.6/7.3.7: nesting exceeded [`crate::limits::MAX_NEST_DEPTH`]; the container
     /// was skipped and read as null.
     ///
     /// Remedy: none in the engine, which reads nothing nested deeper. The
     /// object the warning names is damaged, or made to exhaust its reader.
     DepthCapHit,
-    /// An array exceeded [`limits::MAX_ARRAY_LEN`]; further elements dropped.
+    /// An array exceeded [`crate::limits::MAX_ARRAY_LEN`]; further elements dropped.
     ///
     /// Remedy: none in the engine, which reads no longer array. The object the
     /// warning names is damaged, or made to exhaust its reader.
+    /// An array exceeded [`crate::limits::MAX_ARRAY_LEN`]; further elements dropped.
     ArrayCapHit,
-    /// A dictionary exceeded [`limits::MAX_DICT_ENTRIES`]; further entries
+    /// A dictionary exceeded [`crate::limits::MAX_DICT_ENTRIES`]; further entries
     /// dropped.
     ///
     /// Remedy: none in the engine, which reads no larger dictionary. The object
@@ -317,7 +325,7 @@ pub enum WarningKind {
     /// Remedy: write the file anew: `tpdf repair`, or a save of
     /// `Document::repaired`.
     MissingEndobj,
-    /// [`limits::MAX_WARNINGS`] was reached; later warnings were counted but
+    /// [`crate::limits::MAX_WARNINGS`] was reached; later warnings were counted but
     /// not retained. Emitted exactly once per sink.
     ///
     /// Remedy: mend what the first warnings name, or write the file anew with
@@ -333,13 +341,13 @@ pub enum WarningKind {
     /// is left behind.
     HeaderNotAtStart,
     /// 7.5.2: no `%PDF-` header anywhere in the first
-    /// [`limits::MAX_HEADER_SCAN`] bytes.
+    /// [`crate::limits::MAX_HEADER_SCAN`] bytes.
     ///
     /// Remedy: write the file anew: `tpdf repair`, or a save of
     /// `Document::repaired`. Look whether the file is whole, since its
     /// beginning is not.
     HeaderMissing,
-    /// 7.5.5: no `startxref` in the last [`limits::STARTXREF_SCAN_MAX`] bytes.
+    /// 7.5.5: no `startxref` in the last [`crate::limits::STARTXREF_SCAN_MAX`] bytes.
     ///
     /// Remedy: get a whole copy of the file, which may lack its end.
     /// `tpdf repair` writes what is there, with a table of its own.
@@ -409,12 +417,13 @@ pub enum WarningKind {
     /// `Document::repaired`, whose table has the objects of the earlier
     /// revisions too.
     XrefPrevBad,
-    /// The chain of `/Prev` links went past [`limits::MAX_XREF_CHAIN`]
+    /// The chain of `/Prev` links went past [`crate::limits::MAX_XREF_CHAIN`]
     /// sections, or its sections together past the file's own length or
-    /// [`limits::MAX_XREF_DECODED`]; the rest of it was ignored.
+    /// [`crate::limits::MAX_XREF_DECODED`]; the rest of it was ignored.
     ///
     /// Remedy: write the file anew: `tpdf repair`, or a save of
     /// `Document::repaired`, which has one table in place of the chain.
+    /// [`crate::limits::MAX_XREF_DECODED`]; the rest of it was ignored.
     XrefChainCapHit,
     /// 7.5.8.4: the `/XRefStm` of a hybrid file was unreadable; the classic
     /// entries of that revision still apply.
@@ -449,13 +458,13 @@ pub enum WarningKind {
     /// Remedy: look at the object the warning names, which is made of itself.
     /// The program that made the document has to write it again.
     ObjectCycle,
-    /// [`limits::MAX_LOAD_DEPTH`] nested loads; this one reads as null.
+    /// [`crate::limits::MAX_LOAD_DEPTH`] nested loads; this one reads as null.
     ///
     /// Remedy: look at the object the warning names, which takes too many
     /// others to read. The program that made the document has to write it
     /// again.
     LoadDepthCapHit,
-    /// [`limits::MAX_RESOLVE_DEPTH`] `Ref → Ref` hops; the chain reads as null.
+    /// [`crate::limits::MAX_RESOLVE_DEPTH`] `Ref → Ref` hops; the chain reads as null.
     ///
     /// Remedy: look at the object the warning names, a reference to a
     /// reference. The program that made the document has to write it again.
@@ -742,7 +751,7 @@ pub enum WarningKind {
 
     // ---- the widths of a composite font (9.7.4.3) ----------------------------
     /// The `/W` or the `/W2` of a font has more numbers, with those of the lists that
-    /// it names as often as it does, than an array has ([`limits::MAX_ARRAY_LEN`]),
+    /// it names as often as it does, than an array has ([`crate::limits::MAX_ARRAY_LEN`]),
     /// and those from there on were not read.
     ///
     /// Remedy: have the program that made the document write the widths again.
@@ -1195,15 +1204,18 @@ impl ParseSteps {
 
 /// A bounded collector of [`Warning`]s with an optional current object.
 ///
-/// The sink retains at most [`limits::MAX_WARNINGS`] entries. When it fills,
+/// The sink retains at most as many entries as its limits say,
+/// [`crate::limits::MAX_WARNINGS`] where nobody set them. When it fills,
 /// the final retained entry is [`WarningKind::WarningCapReached`] and every
 /// later warning is counted in [`WarningSink::dropped`] and discarded.
 ///
 /// It is the parse path's one context, so it also carries what the parse
 /// read, [`ParseSteps`]: a counted door hands those steps to its operation's
-/// tally, and every other caller drops them with the sink.
+/// tally, and every other caller drops them with the sink. And it carries what the
+/// parse is held to, the limits of the document that is read.
 #[derive(Clone, Debug, Default)]
 pub struct WarningSink {
+    limits: ObjectLimits,
     warnings: Vec<Warning>,
     context: Option<ObjRef>,
     dropped: u64,
@@ -1225,9 +1237,27 @@ pub(crate) struct Mark {
 }
 
 impl WarningSink {
-    /// An empty sink with no current object.
+    /// An empty sink with no current object, for a reading under the default limits.
     pub fn new() -> WarningSink {
         WarningSink::default()
+    }
+
+    /// An empty sink for a reading of what is held to `limits`.
+    pub(crate) fn under(limits: &ObjectLimits) -> WarningSink {
+        WarningSink {
+            limits: *limits,
+            ..WarningSink::default()
+        }
+    }
+
+    /// An empty sink for a part of this one's reading, under the same limits.
+    pub(crate) fn apart(&self) -> WarningSink {
+        WarningSink::under(&self.limits)
+    }
+
+    /// What the reading is held to.
+    pub(crate) fn limits(&self) -> &ObjectLimits {
+        &self.limits
     }
 
     /// Records `kind` at `offset`, attributed to the current object.
@@ -1252,7 +1282,7 @@ impl WarningSink {
 
     /// Records an already-built warning, applying the cap.
     pub fn push(&mut self, warning: Warning) {
-        if self.warnings.len() + 1 < limits::MAX_WARNINGS {
+        if self.warnings.len() + 1 < self.limits.max_warnings {
             self.warnings.push(warning);
         } else if !self.capped {
             self.capped = true;
@@ -1420,6 +1450,7 @@ impl WarningSink {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::limits;
 
     fn warning(kind: WarningKind) -> Warning {
         Warning {

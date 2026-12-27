@@ -17,7 +17,6 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::mem::size_of;
 
-use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::outline::{attachments_specified, Attachment};
@@ -829,8 +828,9 @@ impl<'a, R: Resolve + ?Sized> Reading<'a, R> {
             let read = at.take().and_then(|r| {
                 let object = doc.get(r).ok();
                 let is_new = seen.insert(r.num);
-                let fits = objects.len() < limits::MAX_TREE_ENTRIES
-                    && open.len() <= limits::MAX_NEST_DEPTH as usize;
+                let limits = doc.document().limits();
+                let fits = objects.len() < limits.model.max_tree_entries
+                    && open.len() <= limits.objects.max_nest_depth as usize;
                 let dict = object.as_deref().and_then(Object::as_dict);
                 let dict = dict.filter(|_| is_new && fits);
                 if dict.is_none() {

@@ -707,6 +707,25 @@ and a `FontProvider` arrive early enough to decide pagination), `sniff(bytes)`
 `Revision`) are re-exported on the facade so the hatch can be named without a
 second dependency.
 
+**What a document is held to is stated at the open.**
+`OpenOptions::limits` (`with_limits(DocumentLimits)`) sets, for one document,
+any of the caps that its bytes are held to: how much a stream decodes to, how
+deep something nests, how many pages there are, how many steps a script takes.
+Each is a field named after its constant, in groups: `objects` for the syntax of
+the file, `model` for its pages, its trees and what it says of itself, and
+`scripts` for those of its form. `DocumentLimits::default()` has the engine's
+own caps, at which nothing is different, and `DocumentLimits::ceilings()` the
+most that each may be: a limit past that is `OpenError::Limit`, which names it
+with what was asked and what may be, before a byte is read
+(`a_limit_past_its_ceiling_is_refused_before_a_byte_is_read`). `0` lets nothing
+through of what the limit counts. What passes a limit is told of as what passes
+a cap is, by the same error or warning. The limits stay with the document:
+`Document::limits()` says what they are, and a document reopened with an update,
+an earlier revision of it, a view of an edited one and a document attached to it
+that is searched are held to the same. [Resource
+exhaustion](../design/resource-exhaustion.md), "Limits a caller sets", says which
+caps are limits and why the others are not.
+
 **A cache budget is a document-wide choice, stated where the others are.**
 `OpenOptions::cache_limits` (`with_cache_limits(CacheLimits)`) and
 `Document::with_cache_limits(CacheLimits)` on an open document give it a cache
@@ -895,6 +914,7 @@ exceed it routinely — declared in one place,
 | --- | --- | --- | --- |
 | Zero bytes | `OpenError::Empty` | Almost always a caller's bug — a path that did not exist — and telling that apart from a bad file matters | `crates/tinker-pdf/src/lib.rs` |
 | Nothing PDF-shaped | `OpenError::NotAPdf` | Not one indirect object found, even after a full rescan | `CosDocument::open` → `OpenError::NoObjects` |
+| A limit past the most that it may be, in `OpenOptions::limits` | `OpenError::Limit`, with the limit, what was asked and what may be | A cap keeps a hostile file from taking the machine it is read on, so a caller may set one only as far as the engine can answer for ([resource exhaustion](../design/resource-exhaustion.md)) | — |
 | A PDF that has to be repaired to be read, where `OpenOptions::refuse_repair` is set | `OpenError::NeedsRepair`, with the first warning that says so | A caller that is about to edit a file may ask to have it repaired first, or by whoever has it whole; off by default | [editing](editing.md) |
 | A RAR 4 | `OpenError::UnsupportedArchive(ArchiveRefusal::NotAZip)` | Recognised by its own signature and refused as *that version*; no producer here can write one to hold a decoder to | [cbz](cbz.md), [design/comic-archives.md](../design/comic-archives.md) |
 | An HTML tag, attribute or DOCTYPE name past 1 024 bytes, more than 256 attributes on one element (a tag's, or an `<html>` or `<body>` that later tags' attributes are merged into), nesting past 256, more than a million tokens, nodes and copied attributes, more than 1 024 entries in the list of active formatting elements, or more than 64 MiB of attributes copied onto reopened formatting elements and of options copied into `<selectedcontent>`s | the parse stops there, `MarkupDefect::Truncated`, the tree so far kept | `tinker-pdf-xml`'s four caps, which the HTML parser shares with the XML reader, and two of HTML's own (`MAX_HTML_ACTIVE_FORMATTING`, `MAX_HTML_CLONE_BYTES`). The token cap counts every node the tree builder creates and every attribute a clone copies, because reopening formatting elements makes a few bytes ask for hundreds; the clone cap bounds how long those copies are, since one long attribute value can be reopened by every paragraph after it. html5lib's `tests1.dat` #77, an attribute name of 1 100 characters, is the one suite test a cap stops | `crates/tinker-pdf-xml/src/limits.rs` |

@@ -307,7 +307,7 @@ pub(crate) fn build_chain(
     };
     let filter = look(filter);
     let named = one_each(&filter);
-    if named.len() > limits::MAX_FILTERS {
+    if named.len() > sink.limits().max_filters {
         sink.warn(at, WarningKind::FilterUnknown);
         return Vec::new();
     }
@@ -412,14 +412,16 @@ impl CosDocument {
         let mut ctx = ResolveCtx::new();
         // The resolver and the chain builder both want a sink; giving the
         // resolver its own and merging afterwards keeps one `&mut` each.
-        let mut resolved = WarningSink::new();
+        let (mut own, mut resolved) = (self.sink(), self.sink());
+        own.set_context(sink.context());
         let chain = build_chain(
             dict,
             &self.names,
             &mut |object| self.resolve_in(object, &mut ctx, &mut resolved),
             0,
-            sink,
+            &mut own,
         );
+        sink.append(own);
         sink.append(resolved);
         chain
     }
@@ -434,7 +436,7 @@ impl CosDocument {
         let names = &self.names.chain;
         let filter = self.resolve(dict.get(Name::FILTER)?);
         let listed = one_each(&filter);
-        if listed.len() > limits::MAX_FILTERS {
+        if listed.len() > self.limits().objects.max_filters {
             return None;
         }
         let named = |item: &Object| self.resolve(item).as_name();
@@ -477,7 +479,7 @@ impl CosDocument {
     pub fn stream_raw_encrypted(&self, r: ObjRef) -> Result<&[u8], CosError> {
         let object = self.get(r)?;
         let stream = object.as_stream().ok_or(CosError::NotAStream(r))?;
-        let range = self.stream_range(r, stream, &Missed::new(), &mut WarningSink::new());
+        let range = self.stream_range(r, stream, &Missed::new(), &mut self.sink());
         Ok(slice_range(self.buffer.whole(), &range.unwrap_or_default()))
     }
 
@@ -512,7 +514,7 @@ impl CosDocument {
     pub fn stream_raw(&self, r: ObjRef) -> Result<Vec<u8>, CosError> {
         let object = self.get(r)?;
         let stream = object.as_stream().ok_or(CosError::NotAStream(r))?;
-        let mut sink = WarningSink::new();
+        let mut sink = self.sink();
         let data = self.decrypted_within(r, stream, &mut ResolveCtx::new(), &mut sink);
         self.absorb(sink);
         Ok(data)
@@ -624,7 +626,7 @@ impl CosDocument {
         if self.is_encrypted() && !self.encrypted() {
             let object = self.get(r)?;
             let stream = object.as_stream().ok_or(CosError::NotAStream(r))?;
-            let (mut ctx, mut sink) = (ResolveCtx::new(), WarningSink::new());
+            let (mut ctx, mut sink) = (ResolveCtx::new(), self.sink());
             if self.stream_is_encrypted(&stream.dict, &mut ctx, &mut sink) {
                 return Ok((Vec::new(), false));
             }
@@ -661,7 +663,7 @@ impl CosDocument {
     pub fn stream_decoded_unrecorded(&self, r: ObjRef) -> Result<Vec<u8>, CosError> {
         let object = self.get(r)?;
         let stream = object.as_stream().ok_or(CosError::NotAStream(r))?;
-        let mut dropped = WarningSink::new();
+        let mut dropped = self.sink();
         let mut ctx = ResolveCtx::new();
         ctx.push(r.num);
         let kept = self.stream_ranges.read_lock().get(&r.num).cloned();
@@ -786,7 +788,7 @@ impl CosDocument {
     ) -> Result<Option<Vec<u8>>, CosError> {
         let object = self.get(r)?;
         let stream = object.as_stream().ok_or(CosError::NotAStream(r))?;
-        let mut sink = WarningSink::new();
+        let mut sink = self.sink();
         sink.set_context(Some(r));
         let mut ctx = ResolveCtx::new();
         ctx.push(r.num);
@@ -843,7 +845,7 @@ impl CosDocument {
         if dict.get(Name::FILTER).is_none() {
             return Some(data.to_vec());
         }
-        let (mut ctx, mut sink) = (ResolveCtx::new(), WarningSink::new());
+        let (mut ctx, mut sink) = (ResolveCtx::new(), self.sink());
         ctx.push(r.num);
         let decoded = self.decode_within(data, dict, &mut ctx, &mut sink, true);
         let is_exact = !ctx.missed() && sink.unsettled().next().is_none();
@@ -868,7 +870,7 @@ impl CosDocument {
     ) -> Result<Vec<u8>, CosError> {
         // The resolver and the chain builder both want the sink; giving the
         // resolver its own and merging afterwards keeps one `&mut` each.
-        let mut resolved = WarningSink::new();
+        let mut resolved = sink.apart();
         let chain = build_chain(
             dict,
             &self.names,
@@ -880,7 +882,7 @@ impl CosDocument {
         if ctx.missed() {
             return Ok(Vec::new());
         }
-        let limits = filters::Limits::new(limits::MAX_DECODED_STREAM);
+        let limits = filters::Limits::new(self.limits().objects.max_decoded_stream);
         match filters::apply_chain(data, &chain, &limits) {
             Ok(filters::ChainOutput::Bytes(decoded)) => {
                 for w in decoded.warnings {
@@ -1011,10 +1013,8 @@ impl CosDocument {
         let listed = one_each(&filter);
         let is_crypt =
             |item: &Object| self.resolve_in(item, ctx, sink).as_name() == Some(names.crypt);
-        let place = match listed.len() {
-            0..=limits::MAX_FILTERS => listed.iter().position(is_crypt),
-            _ => None,
-        };
+        let is_read = listed.len() <= self.limits().objects.max_filters;
+        let place = is_read.then(|| listed.iter().position(is_crypt)).flatten();
         let Some(place) = place else {
             return false;
         };
@@ -1069,7 +1069,7 @@ impl CosDocument {
                 None => want,
             };
             let mut within = Within::reaching(&view, &self.ends, stream.data_start, asked)?;
-            let mut scratch = WarningSink::new();
+            let mut scratch = sink.apart();
             let (start, stated) = (stream.data_start, stream.len_hint);
             let extent = resolve_extent(&mut within, start, stated, Some(r), &mut scratch);
             sink.scanned(within.gone());
@@ -1107,7 +1107,7 @@ impl CosDocument {
         if let Some(range) = self.stream_ranges.read_lock().get(&r.num) {
             return Some(range.clone());
         }
-        let mut sink = WarningSink::new();
+        let mut sink = self.sink();
         let range = self.windowed_extent(r, stream, missed, &mut sink);
         counting.add_steps(sink.steps());
         let range = range?;

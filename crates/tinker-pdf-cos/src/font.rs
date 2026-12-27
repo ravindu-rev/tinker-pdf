@@ -1239,7 +1239,7 @@ pub fn read_in<R: Resolve + ?Sized>(doc: &R, dict: &Dict) -> Font {
     // Reading a CMap is lenient, and every leniency is a typed warning
     // against the stream it happened in (ruling 10). The sink is drained into
     // the document, which is where a caller looks for them.
-    let mut sink = WarningSink::new();
+    let mut sink = doc.document().sink();
 
     let (to_unicode, bytes_read) = read_to_unicode(doc, dict, &mut sink).unzip();
     let mut font = Font {

@@ -11,7 +11,6 @@
 
 use crate::doc::CosDocument;
 use crate::kids::Walked;
-use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::resolve::{array_at, first_numbers, integer, integer_at, Resolve};
@@ -391,7 +390,7 @@ impl Shared {
             return Some(Arc::clone(written.or_insert_with(|| Arc::new(own.clone()))));
         }
         let mut at = value.as_objref()?;
-        for _ in 0..limits::MAX_RESOLVE_DEPTH {
+        for _ in 0..doc.limits().objects.max_resolve_depth {
             if let Some(known) = self.named.get(&at) {
                 return known.clone();
             }
@@ -606,8 +605,9 @@ fn walk_view<R: Resolve + ?Sized, T>(
     }
     impl<R: Resolve + ?Sized, T> Walk<'_, R, T> {
         fn node(&mut self, node: ObjRef, depth: u32, carried: &T) {
-            if depth > limits::MAX_NEST_DEPTH
-                || self.pages >= limits::MAX_PAGES
+            let limits = self.view.document().limits();
+            if depth > limits.objects.max_nest_depth
+                || self.pages >= limits.model.max_pages
                 || !self.walked.enter(node)
             {
                 return;
@@ -644,7 +644,7 @@ fn walk_view<R: Resolve + ?Sized, T>(
         work,
         below,
         leaf,
-        walked: Walked::default(),
+        walked: Walked::of(view.document()),
         pages: 0,
     }
     .node(tree, 0, &carried);
@@ -710,7 +710,7 @@ fn indexed(doc: &CosDocument) -> Option<Arc<PageIndex>> {
 /// host has supplied the bytes.
 fn build(doc: &CosDocument, work: Option<&Work>) -> Arc<PageIndex> {
     let read = doc.misses().from_now();
-    let pages = collect_walked(doc, Limit::of(limits::MAX_PAGES), work);
+    let pages = collect_walked(doc, Limit::all(doc), work);
     let claimed = doc
         .catalog()
         .and_then(|root| root.get_ref(Name::PAGES))
@@ -741,13 +741,8 @@ pub(crate) fn index_counted(doc: &CosDocument, work: Option<&Work>) -> Arc<PageI
 /// index of one walk made for this caller and not kept: what a reader that
 /// needs every page's position reads, without building the index itself.
 pub(crate) fn index_or_walked(doc: &CosDocument) -> Arc<PageIndex> {
-    indexed(doc).unwrap_or_else(|| {
-        Arc::new(PageIndex::new(collect_walked(
-            doc,
-            Limit::of(limits::MAX_PAGES),
-            None,
-        )))
-    })
+    indexed(doc)
+        .unwrap_or_else(|| Arc::new(PageIndex::new(collect_walked(doc, Limit::all(doc), None))))
 }
 
 /// The reference of page `at` out of the document's page index, which this
@@ -787,16 +782,16 @@ fn copied(index: &PageIndex, at: u32, work: Option<&Work>) -> Option<Page> {
 /// A cyclic or absurdly deep `/Kids` graph is truncated with a warning rather
 /// than followed: a node under itself is not entered, the depth cap ends a very
 /// deep legitimate tree too, and nodes that several others list are followed
-/// again up to a bound ([`limits::MAX_KIDS_FOLLOWED_AGAIN`]).
+/// again up to a bound ([`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`]).
 #[must_use]
 pub fn collect(doc: &CosDocument) -> Vec<Page> {
-    collect_upto(doc, limits::MAX_PAGES)
+    collect_upto(doc, usize::MAX)
 }
 
 /// [`collect`], counting into `work` when the operation is counting.
 #[must_use]
 pub fn collect_counted(doc: &CosDocument, work: Option<&Work>) -> Vec<Page> {
-    collect_upto_counted(doc, limits::MAX_PAGES, work)
+    collect_upto_counted(doc, usize::MAX, work)
 }
 
 /// Adds one step of `counter` to `work`, when the operation is counting.
@@ -838,11 +833,11 @@ pub fn collect_upto_counted(doc: &CosDocument, limit: usize, work: Option<&Work>
         tally_entries(work, pages.len());
         return pages;
     }
-    collect_walked(doc, Limit::of(limit), work).0
+    collect_walked(doc, Limit::of(doc, limit), work).0
 }
 
 /// Every page of a document as [`collect_counted`] has them, and whether that is
-/// not all the file states: a tree of more pages than [`limits::MAX_PAGES`], or of
+/// not all the file states: a tree of more pages than [`crate::limits::MAX_PAGES`], or of
 /// more ways to them than a walk follows.
 ///
 /// Plumbing, for a verdict on the whole of a document.
@@ -854,7 +849,7 @@ pub fn collect_and_cut(doc: &CosDocument, work: Option<&Work>) -> (Vec<Page>, bo
             tally_entries(work, index.pages.len());
             (index.pages.clone(), index.is_cut)
         }
-        None => collect_walked(doc, Limit::of(limits::MAX_PAGES), work),
+        None => collect_walked(doc, Limit::all(doc), work),
     }
 }
 
@@ -868,12 +863,19 @@ struct Limit {
 }
 
 impl Limit {
-    /// `pages`, and no more than [`limits::MAX_PAGES`].
-    fn of(pages: usize) -> Limit {
+    /// `pages`, and no more than are read of `doc`, [`crate::limits::MAX_PAGES`] where nobody
+    /// set them.
+    fn of(doc: &CosDocument, pages: usize) -> Limit {
+        let most = doc.limits().model.max_pages;
         Limit {
-            pages: pages.min(limits::MAX_PAGES),
-            is_a_cap: pages >= limits::MAX_PAGES,
+            pages: pages.min(most),
+            is_a_cap: pages >= most,
         }
+    }
+
+    /// As many as are read of `doc`.
+    fn all(doc: &CosDocument) -> Limit {
+        Limit::of(doc, usize::MAX)
     }
 }
 
@@ -890,8 +892,8 @@ fn tally_entries(work: Option<&Work>, n: usize) {
 fn collect_walked(doc: &CosDocument, limit: Limit, work: Option<&Work>) -> (Vec<Page>, bool) {
     let read = doc.misses().from_now();
     let mut pages = Vec::new();
-    let mut walked = Walked::default();
-    if limit.pages == 0 {
+    let mut walked = Walked::of(doc);
+    if limit.pages == 0 && !limit.is_a_cap {
         return (pages, false);
     }
     tally(work, Counter::PageWalks);
@@ -942,7 +944,7 @@ fn walk(
         // The caller has what it asked for. Not truncation, so not a warning.
         return;
     }
-    if is_full || depth > limits::MAX_NEST_DEPTH {
+    if is_full || depth > doc.limits().objects.max_nest_depth {
         walked.cut();
         return;
     }
@@ -1120,7 +1122,7 @@ fn ancestors_in_the_head(
     let mut seen = HashSet::new();
     let mut parent = dict.get_ref(Name::PARENT);
     while let Some(reference) = parent {
-        if chain.len() > limits::MAX_NEST_DEPTH as usize
+        if chain.len() > doc.limits().objects.max_nest_depth as usize
             || !seen.insert(reference.num)
             || !doc.placed_without_the_tail(reference.num)
         {
@@ -1277,7 +1279,7 @@ fn pages_under(doc: &CosDocument, dict: &Dict) -> Option<u64> {
 ///
 /// Counted as one walk of the tree, whose nodes are the ones it reads.
 fn descend(doc: &CosDocument, index: u32, work: Option<&Work>) -> Descent {
-    if index as usize >= limits::MAX_PAGES {
+    if index as usize >= doc.limits().model.max_pages {
         return Descent::Absent;
     }
     let Some(tree) = doc.catalog().and_then(|root| root.get_ref(Name::PAGES)) else {
@@ -1294,7 +1296,7 @@ fn descend(doc: &CosDocument, index: u32, work: Option<&Work>) -> Descent {
     let mut path = HashSet::new();
     let mut depth = 0u32;
     loop {
-        if depth > limits::MAX_NEST_DEPTH || !path.insert(node.num) {
+        if depth > doc.limits().objects.max_nest_depth || !path.insert(node.num) {
             return Descent::Lied(node);
         }
         let Some(dict) = object.as_dict() else {
@@ -1372,7 +1374,7 @@ pub fn contents(doc: &CosDocument, page: &Page) -> Vec<ObjRef> {
         return Vec::new();
     };
     let entry = object.as_dict().and_then(|dict| dict.get(Name::CONTENTS));
-    named_contents(entry, |named| {
+    named_contents(doc, entry, |named| {
         let read = doc.get(named).ok()?;
         Some(ContentsEntry::of(&read))
     })
@@ -1403,6 +1405,7 @@ impl ContentsEntry {
 /// The streams a page's `/Contents` entry names, `read` saying what an object
 /// is: the one rule for a document's page and for an editor's.
 pub(crate) fn named_contents(
+    doc: &CosDocument,
     entry: Option<&Object>,
     mut read: impl FnMut(ObjRef) -> Option<ContentsEntry>,
 ) -> Vec<ObjRef> {
@@ -1411,7 +1414,7 @@ pub(crate) fn named_contents(
         Some(ContentsEntry::Named(named)) => named,
         Some(ContentsEntry::Stream) | None => return Vec::new(),
     };
-    for _ in 0..limits::MAX_RESOLVE_DEPTH {
+    for _ in 0..doc.limits().objects.max_resolve_depth {
         match read(named) {
             Some(ContentsEntry::Parts(parts)) => return parts,
             Some(ContentsEntry::Named(next)) => named = next,
@@ -1448,7 +1451,8 @@ pub struct Contents {
     /// without.
     pub parts: Vec<(ObjRef, Option<Range<usize>>)>,
     /// Whether the streams from some place on were not read, there being more
-    /// in them than [`limits::MAX_PAGE_CONTENT`] has room for.
+    /// in them than the document's limits have room for
+    /// ([`crate::limits::MAX_PAGE_CONTENT`]).
     pub is_cut: bool,
 }
 
@@ -1466,7 +1470,7 @@ impl Contents {
         streams: Vec<ObjRef>,
         read: impl FnMut(ObjRef) -> Option<Vec<u8>>,
     ) -> Contents {
-        let joined = Contents::within(streams, limits::MAX_PAGE_CONTENT, read);
+        let joined = Contents::within(streams, doc.limits().model.max_page_content, read);
         if joined.is_cut {
             doc.warn_once(Some(page), WarningKind::ContentTruncated);
         }
@@ -1545,6 +1549,7 @@ pub fn joined_contents(doc: &CosDocument, page: &Page, work: Option<&Work>) -> C
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::limits;
 
     /// A PDF of `objects` (numbered from 1) with a classic table, whose
     /// catalog is object 1.

@@ -75,7 +75,7 @@ pub fn parse_indirect_at(
 
     // The header is lexed into a scratch sink so that probing an offset that
     // turns out not to be a header leaves no trace in the document's warnings.
-    let mut header_sink = WarningSink::new();
+    let mut header_sink = sink.apart();
     let header = parser.indirect_header(&mut header_sink);
     sink.add_steps(header_sink.steps());
     let reference = header?;
@@ -286,7 +286,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_array(&mut self, start: u64, sink: &mut WarningSink) -> Object {
-        if self.depth >= limits::MAX_NEST_DEPTH {
+        if self.depth >= sink.limits().max_nest_depth {
             sink.warn(start, WarningKind::DepthCapHit);
             self.skip_container(sink);
             return Object::Null;
@@ -317,7 +317,7 @@ impl<'a> Parser<'a> {
                 }
                 _ => {
                     let value = self.object_from(token, sink);
-                    if items.len() < limits::MAX_ARRAY_LEN {
+                    if items.len() < sink.limits().max_array_len {
                         items.push(value);
                     } else if !capped {
                         capped = true;
@@ -331,7 +331,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_dict(&mut self, start: u64, sink: &mut WarningSink) -> Object {
-        if self.depth >= limits::MAX_NEST_DEPTH {
+        if self.depth >= sink.limits().max_nest_depth {
             sink.warn(start, WarningKind::DepthCapHit);
             self.skip_container(sink);
             return Object::Null;
@@ -375,7 +375,7 @@ impl<'a> Parser<'a> {
                         }
                         _ => self.object_from(value_token, sink),
                     };
-                    if dict.len() < limits::MAX_DICT_ENTRIES {
+                    if dict.len() < sink.limits().max_dict_entries {
                         if dict.insert(key, value) {
                             sink.warn(token.start, WarningKind::DuplicateDictKey);
                         }

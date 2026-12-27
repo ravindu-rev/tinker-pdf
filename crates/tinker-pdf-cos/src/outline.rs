@@ -4,7 +4,6 @@ use crate::dest::{Destination, Resolver};
 use crate::doc::CosDocument;
 use crate::edit::PageLabelRange;
 use crate::embedded;
-use crate::limits;
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object};
 use crate::resolve::{Looked, Resolve};
@@ -190,7 +189,7 @@ pub fn outline_with_references(doc: &CosDocument) -> (Vec<OutlineItem>, Vec<ObjR
 #[doc(hidden)]
 #[must_use]
 pub fn outline_and_cut(doc: &CosDocument) -> (Vec<OutlineItem>, Vec<ObjRef>, bool) {
-    outline_within(doc, limits::MAX_OUTLINE_BYTES)
+    outline_within(doc, doc.limits().model.max_outline_bytes)
 }
 
 /// [`outline_and_cut`], whose titles come to no more than `room` bytes.
@@ -244,7 +243,7 @@ impl Reading<'_> {
     fn siblings(&mut self, start: ObjRef, depth: u32) -> Vec<OutlineItem> {
         let doc = self.doc;
         let mut out = Vec::new();
-        if depth > limits::MAX_NEST_DEPTH {
+        if depth > doc.limits().objects.max_nest_depth {
             self.cut();
             return out;
         }
@@ -256,7 +255,7 @@ impl Reading<'_> {
 
         let mut current = Some(start);
         while let Some(node) = current {
-            if out.len() >= limits::MAX_TREE_ENTRIES {
+            if out.len() >= doc.limits().model.max_tree_entries {
                 self.cut();
                 break;
             }
@@ -771,7 +770,7 @@ fn label_prefix<R: Resolve + ?Sized>(view: &R, label: &Dict) -> Option<String> {
 /// Page labels for every page, in order.
 ///
 /// Empty when the document defines none, which is the common case. A page past
-/// the [`limits::MAX_LABEL_BYTES`] of the labels before it has an empty one.
+/// the [`crate::limits::MAX_LABEL_BYTES`] of the labels before it has an empty one.
 #[must_use]
 pub fn page_labels(doc: &CosDocument, page_count: u32) -> Vec<String> {
     page_labels_and_cut(doc, page_count).0
@@ -789,7 +788,7 @@ pub fn page_labels_and_cut(doc: &CosDocument, page_count: u32) -> (Vec<String>, 
     }
 
     let mut out = Vec::with_capacity(page_count as usize);
-    let mut room = limits::MAX_LABEL_BYTES;
+    let mut room = doc.limits().model.max_label_bytes;
     let ends = runs.iter().skip(1).map(|run| run.first).chain([page_count]);
     for (run, end) in runs.iter().zip(ends) {
         let resolved = doc.resolve(&run.label);
@@ -946,7 +945,7 @@ pub(crate) fn attachments_specified<R>(doc: &R) -> Vec<(Attachment, Arc<Object>)
 where
     R: Resolve + ?Sized,
 {
-    attachments_within(doc, limits::MAX_ATTACHMENT_TEXT)
+    attachments_within(doc, doc.document().limits().model.max_attachment_text)
 }
 
 /// [`attachments_specified`], whose texts come to no more than `room` bytes: the list ends

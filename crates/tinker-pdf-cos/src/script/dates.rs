@@ -6,7 +6,7 @@
 
 use std::fmt::Write;
 
-use super::{expand_year, lex, month_from_name, parse_date, Tok};
+use super::{expand_year, lex, month_from_name, parse_date, ScriptLimits, Tok};
 
 /// How many bytes a date is written in, at most: with the names of its day and its month, its
 /// time and what may stand between them it has half of these. A script may have as many
@@ -51,7 +51,7 @@ pub fn canonical_date(script: &str, value: &str) -> Option<String> {
 /// The patterns that `script` has of a date, those that it reads one by before those that it
 /// writes one by; `None` where it does neither.
 fn patterns_of(script: &str) -> Option<Vec<String>> {
-    let tokens = lex(script).ok()?;
+    let tokens = lex(script, &ScriptLimits::DEFAULT).ok()?;
     let (mut reads, mut writes) = (Vec::new(), Vec::new());
     let mut is_of_dates = false;
     for (at, token) in tokens.iter().enumerate() {

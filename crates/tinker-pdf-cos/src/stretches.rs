@@ -18,7 +18,6 @@ use crate::repair::Searches;
 use crate::store::ResolveCtx;
 use crate::streams::resolve_extent;
 use crate::validate::header_at;
-use crate::warn::WarningSink;
 use crate::xref::XrefEntry;
 
 /// What a stretch of a file is.
@@ -91,7 +90,7 @@ pub fn stretches(doc: &CosDocument) -> Vec<Stretch> {
 #[doc(hidden)]
 #[must_use]
 pub fn packed(doc: &CosDocument, container: u32) -> Vec<(u32, u64)> {
-    let (mut ctx, mut sink) = (ResolveCtx::new(), WarningSink::new());
+    let (mut ctx, mut sink) = (ResolveCtx::new(), doc.sink());
     let Some(stream) = doc.object_stream(container, &mut ctx, &mut sink) else {
         return Vec::new();
     };
@@ -235,7 +234,7 @@ impl Walk<'_> {
     /// Where the object whose number stands at `at` ends, past its `endobj` where that follows
     /// its value, and whether it says where the others are.
     fn object(&mut self, at: u64) -> (u64, bool) {
-        let mut sink = WarningSink::new();
+        let mut sink = self.doc.sink();
         let names = self.doc.names_table();
         let Some(parsed) = parse_indirect_at(self.buf, at, names, &mut sink) else {
             return (at, false);
@@ -307,7 +306,7 @@ impl Walk<'_> {
         if !self.rest(word).starts_with(b"<<") {
             return at;
         }
-        let mut sink = WarningSink::new();
+        let mut sink = self.doc.sink();
         parse_object_at(self.buf, word, self.doc.names_table(), &mut sink).end_offset
     }
 

@@ -541,7 +541,8 @@ impl Container {
         // Both are this repository's own writing: a failure to read them back says no more of
         // the container than that it did not open.
         let damaged = || Unopened::Refused(ArchiveRefusal::Damaged);
-        let cover = CosDocument::open(known.cover).map_err(|_| damaged())?;
+        let held = options.limits.held();
+        let cover = CosDocument::open_held(known.cover, held).map_err(|_| damaged())?;
         let asked = options.resources.as_ref().map(Asked::of);
         let mut options = options.clone();
         if let Some(asked) = &asked {
@@ -600,7 +601,7 @@ impl Container {
         }
         let make = || crate::open_zip(self.archive.clone(), &self.options);
         let made = self.fetched.attempt_once_here(&self.awaited, make)?;
-        let made = made.and_then(|(pdf, report)| Ok((opened(pdf)?, report)));
+        let made = made.and_then(|(pdf, report)| Ok((opened(pdf, &self.options)?, report)));
         let whole = match made {
             // Whatever else a container is refused for was so when it was opened.
             Err(Refused::For(_)) => return Err(SourceMiss::at(0..0)),
@@ -722,7 +723,7 @@ impl Container {
             return Ok(None);
         };
         // A part that passes a bound by itself has no page, as one that is not there has none.
-        let made = made.and_then(|(pdf, report)| Some((opened(pdf).ok()?, report)));
+        let made = made.and_then(|(pdf, report)| Some((opened(pdf, &self.options).ok()?, report)));
         let Some((document, report)) = made else {
             return Ok(None);
         };
@@ -850,9 +851,10 @@ fn place(pages: usize) -> u32 {
     u32::try_from(pages).unwrap_or(u32::MAX)
 }
 
-/// A document over a PDF that this crate has just written.
-fn opened(pdf: Vec<u8>) -> Result<Arc<CosDocument>, ArchiveRefusal> {
-    let document = CosDocument::open(pdf).map_err(|_| ArchiveRefusal::Damaged)?;
+/// A document over a PDF that this crate has just written, for `options`.
+fn opened(pdf: Vec<u8>, options: &OpenOptions) -> Result<Arc<CosDocument>, ArchiveRefusal> {
+    let document = CosDocument::open_held(pdf, options.limits.held());
+    let document = document.map_err(|_| ArchiveRefusal::Damaged)?;
     Ok(Arc::new(document))
 }
 

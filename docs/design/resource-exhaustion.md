@@ -23,6 +23,9 @@ time limit of a session stays the fuzz command's `-timeout`.
 - **The stack budget** a session runs under.
 - **`fuzz/limits.tsv`**, the one table the local fuzz command and
   `cargo xtask fuzz` both read, and the test that holds it to the derivation.
+- **The limits a caller sets**: which of the caps one document may be held to at
+  another value than the engine's, how far each goes, and how a limit reaches
+  what reads the document.
 - **The size-scaling law** each parser family is held to: COS, the content
   interpreter, the fonts, each codec of `tinker-pdf-filters`, XML, HTML and
   CSS, and the archives — the shapes and sizes each scales over, its ratio
@@ -179,6 +182,68 @@ its fields separated by tabs: `target`, `rss_limit_mb`, `malloc_limit_mb`,
   with `include_str!`, derives every row from the live bounds, fails on any
   difference and prints the table it expects, and the ignored
   `write_the_fuzz_limits` writes it.
+
+### Limits a caller sets
+
+A cap is a compromise between the largest document anybody has and the most that
+a hostile one may take, and a host may know which of the two its documents are.
+So each cap that a document's bytes are held to is the default of a **limit**, a
+field of `DocumentLimits`, which `OpenOptions::limits` sets for one open: lower,
+where strangers send the documents; higher, where a document that is honest is
+stopped. At the defaults nothing is different from an engine without limits.
+
+**What is a limit.** Every public `MAX_…` constant of the engine is decided of,
+in `crates/tinker-pdf/tests/limits_support/mod.rs`, and `bounds_ledger.rs` fails
+on one that nobody has decided of. It is the default of one limit, unless
+
+- a caller states it already, where it asks for what the cap bounds;
+- an array is as long as it says;
+- it bounds what the engine writes or holds of an edit, and none of a document's
+  bytes;
+- it is of a call that takes no document;
+- it says how a file is read, so that at another value it would be another
+  document; or
+- it refuses nothing, since past it the same is done another way.
+
+A private constant is a detail of the code that has it, and no limit.
+
+**A ceiling.** A limit goes as far as its ceiling, `DocumentLimits::ceilings()`,
+and one that is asked past it is `OpenError::Limit`, with its name, what was
+asked and what may be, before a byte is read. The table gives each ceiling its
+reason, which is one of three:
+
+- **the stack**: what bounds how far something nests is no higher than its
+  default, since what goes down it recurses, and the smallest thread a host has
+  is the 512 KiB of the stack budget above;
+- **memory**: what is held at once comes to a gigabyte at most, which is what a
+  32-bit target can hand out in one piece while a buffer grows by doubling;
+- **time**: what is only work comes to some seconds of it for each time that it
+  is done.
+
+A host that sets several of them high has said that it has the memory for all of
+them together.
+
+**A value of nothing.** `0` is a value as any other: none of what the limit
+counts is let through, and what needs some is refused or left out as anything
+past a cap is. The warning that says that there were more warnings than are kept
+is kept at any value.
+
+**How a limit reaches what reads.** The limits travel with the document, and
+nothing reads a global. `CosDocument` has them from its first byte on
+(`tinker_pdf_cos::limits::Held`): the object layer's own as plain fields, which
+its readers read where they read a constant before, and beside them the facade's
+value, which the facade's readers ask the document for and the object layer never
+looks into. The sink that every parse is handed carries the parse's. A document
+that is opened over another has that one's: one reopened with an update, an
+earlier revision, a view of an edited one, and a document attached to it that is
+searched. A leaf crate knows no document, and is handed its part as the plain
+parameters it takes (ruling 8).
+
+**Which limit stops a document** is said as the cap says it, by its error or its
+warning. `document_limits.rs` has a document for each limit that a lower value
+stops and the default does not, and where the limit goes above its default one
+that the default stops and a higher value does not, but for those that would be
+too large for a test, which `limit_cases/mod.rs` names.
 
 ### The size-scaling law
 

@@ -2165,7 +2165,7 @@ impl Walk<'_> {
         // joined to nothing. An element's own `/Pg` always wins.
         let page = self.page_of(dict).or(inherited_page);
 
-        let kids = if depth >= MAX_STRUCTURE_DEPTH {
+        let kids = if depth >= self.doc.limits().objects.max_nest_depth {
             self.is_cut = true;
             if let Some(reference) = reference {
                 self.warn(StructureWarning::DepthCapped { element: reference });

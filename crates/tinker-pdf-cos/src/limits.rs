@@ -13,6 +13,17 @@
 //! content to buy nothing. But any number of objects may hold a string that has
 //! no end, which is what is left of the input: what a document keeps of its
 //! objects is bounded for that, in `crate::store`.
+//! content to buy nothing.
+//!
+//! What a document's own bytes are held to while it is read is a field of a value
+//! that the document carries ([`crate::CosDocument::limits`]): [`ObjectLimits`],
+//! [`ModelLimits`] and [`ScriptLimits`], whose defaults are the constants of this
+//! module. What reads a document asks it. A constant that has no field there is
+//! none of a document's bytes: a cap on what an edit writes, a rule by which a
+//! damaged file is read, or how much is fetched at once.
+
+use std::any::Any;
+use std::sync::Arc;
 
 /// Maximum array/dictionary nesting the object parser will build (7.3.6,
 /// 7.3.7). Deeper containers are skipped iteratively and read as null, so the
@@ -431,3 +442,229 @@ pub const MAX_CALC_FIELDS: usize = 4096;
 /// document-controlled count of them is document-controlled work. Real forms
 /// define a handful; the largest generated ones a corpus shows define tens.
 pub const MAX_SCRIPT_FUNCTIONS: usize = 256;
+
+/// What the syntax of one file is held to: a field for each constant of this module
+/// that bounds how its objects, its cross-reference data and its streams are read.
+///
+/// `0` is a value as any other: nothing of what the field counts is let through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ObjectLimits {
+    /// How deep arrays and dictionaries nest in one object, and how far down a tree
+    /// of objects a reading goes. See [`MAX_NEST_DEPTH`].
+    pub max_nest_depth: u32,
+    /// Bytes kept of one name. See [`MAX_NAME_LEN`].
+    pub max_name_len: usize,
+    /// Elements kept of one array. See [`MAX_ARRAY_LEN`].
+    pub max_array_len: usize,
+    /// Entries kept of one dictionary. See [`MAX_DICT_ENTRIES`].
+    pub max_dict_entries: usize,
+    /// Warnings a document keeps; the one that says that there were more is kept at
+    /// any value. See [`MAX_WARNINGS`].
+    pub max_warnings: usize,
+    /// Cross-reference sections read along `/Prev`. See [`MAX_XREF_CHAIN`].
+    pub max_xref_chain: u32,
+    /// Bytes that the cross-reference streams of a file decode to together. See
+    /// [`MAX_XREF_DECODED`].
+    pub max_xref_decoded: u64,
+    /// References followed from one to the next. See [`MAX_RESOLVE_DEPTH`].
+    pub max_resolve_depth: u32,
+    /// Objects being loaded at once, each for the one before it. See
+    /// [`MAX_LOAD_DEPTH`].
+    pub max_load_depth: usize,
+    /// Bytes that one stream decodes to. See [`MAX_DECODED_STREAM`].
+    pub max_decoded_stream: usize,
+    /// Filters of one stream. See [`MAX_FILTERS`].
+    pub max_filters: usize,
+    /// Objects of one object stream. See [`MAX_OBJSTM_ENTRIES`].
+    pub max_objstm_entries: usize,
+    /// Objects in the part of a file that its hint tables have a page in. See
+    /// [`MAX_HINTED_PAGE_OBJECTS`].
+    pub max_hinted_page_objects: usize,
+}
+
+impl ObjectLimits {
+    /// The constants of this module.
+    pub const DEFAULT: ObjectLimits = ObjectLimits {
+        max_nest_depth: MAX_NEST_DEPTH,
+        max_name_len: MAX_NAME_LEN,
+        max_array_len: MAX_ARRAY_LEN,
+        max_dict_entries: MAX_DICT_ENTRIES,
+        max_warnings: MAX_WARNINGS,
+        max_xref_chain: MAX_XREF_CHAIN,
+        max_xref_decoded: MAX_XREF_DECODED,
+        max_resolve_depth: MAX_RESOLVE_DEPTH,
+        max_load_depth: MAX_LOAD_DEPTH,
+        max_decoded_stream: MAX_DECODED_STREAM,
+        max_filters: MAX_FILTERS,
+        max_objstm_entries: MAX_OBJSTM_ENTRIES,
+        max_hinted_page_objects: MAX_HINTED_PAGE_OBJECTS,
+    };
+}
+
+impl Default for ObjectLimits {
+    fn default() -> ObjectLimits {
+        ObjectLimits::DEFAULT
+    }
+}
+
+/// What the parts of one document are held to: a field for each constant of this
+/// module that bounds its pages, its trees, its form and what it says of itself.
+///
+/// `0` is a value as any other: nothing of what the field counts is let through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ModelLimits {
+    /// Pages, and fields of a form. See [`MAX_PAGES`].
+    pub max_pages: usize,
+    /// Kids followed of lists that a walk has followed already. See
+    /// [`MAX_KIDS_FOLLOWED_AGAIN`].
+    pub max_kids_followed_again: usize,
+    /// Bytes of one page's content. See [`MAX_PAGE_CONTENT`].
+    pub max_page_content: usize,
+    /// Entries of one tree of names or of numbers, and of an outline. See
+    /// [`MAX_TREE_ENTRIES`].
+    pub max_tree_entries: usize,
+    /// Bytes of the labels of all the pages. See [`MAX_LABEL_BYTES`].
+    pub max_label_bytes: usize,
+    /// Bytes of the titles of an outline. See [`MAX_OUTLINE_BYTES`].
+    pub max_outline_bytes: usize,
+    /// Bytes of what is said of the attached files. See [`MAX_ATTACHMENT_TEXT`].
+    pub max_attachment_text: usize,
+    /// Quadrilaterals of the links of one page. See [`MAX_LINK_AREAS`].
+    pub max_link_areas: usize,
+    /// Bytes of what the fields of a form say. See [`MAX_FIELD_BYTES`].
+    pub max_field_bytes: usize,
+    /// Bytes of what the actions and the destinations say. See [`MAX_ACTION_BYTES`].
+    pub max_action_bytes: usize,
+    /// Elements of one line dash pattern. See [`MAX_DASH_ELEMENTS`].
+    pub max_dash_elements: usize,
+    /// Places told of where one object differs between two revisions. See
+    /// [`MAX_OBJECT_DIFFERENCES`].
+    pub max_object_differences: usize,
+    /// Bytes compared to follow the references that moved between two revisions. See
+    /// [`MAX_MOVED_COMPARED`].
+    pub max_moved_compared: u64,
+}
+
+impl ModelLimits {
+    /// The constants of this module.
+    pub const DEFAULT: ModelLimits = ModelLimits {
+        max_pages: MAX_PAGES,
+        max_kids_followed_again: MAX_KIDS_FOLLOWED_AGAIN,
+        max_page_content: MAX_PAGE_CONTENT,
+        max_tree_entries: MAX_TREE_ENTRIES,
+        max_label_bytes: MAX_LABEL_BYTES,
+        max_outline_bytes: MAX_OUTLINE_BYTES,
+        max_attachment_text: MAX_ATTACHMENT_TEXT,
+        max_link_areas: MAX_LINK_AREAS,
+        max_field_bytes: MAX_FIELD_BYTES,
+        max_action_bytes: MAX_ACTION_BYTES,
+        max_dash_elements: MAX_DASH_ELEMENTS,
+        max_object_differences: MAX_OBJECT_DIFFERENCES,
+        max_moved_compared: MAX_MOVED_COMPARED,
+    };
+}
+
+impl Default for ModelLimits {
+    fn default() -> ModelLimits {
+        ModelLimits::DEFAULT
+    }
+}
+
+/// What the scripts of one document are held to: a field for each constant of this
+/// module that bounds how they are read and run.
+///
+/// `0` is a value as any other: nothing of what the field counts is let through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScriptLimits {
+    /// Bytes of one script. See [`MAX_SCRIPT_LEN`].
+    pub max_script_len: usize,
+    /// Bytes of all the scripts of a document. See [`MAX_SCRIPT_TOTAL`].
+    pub max_script_total: usize,
+    /// How deep the expressions and the statements of one nest. See
+    /// [`MAX_SCRIPT_DEPTH`].
+    pub max_script_depth: u32,
+    /// Tokens of one script. See [`MAX_SCRIPT_TOKENS`].
+    pub max_script_tokens: usize,
+    /// Steps that one script takes. See [`MAX_SCRIPT_STEPS`].
+    pub max_script_steps: u32,
+    /// Steps that all the scripts of one recalculation take. See [`MAX_CALC_STEPS`].
+    pub max_calc_steps: u32,
+    /// Bytes of one text that a script makes. See [`MAX_SCRIPT_STRING`].
+    pub max_script_string: usize,
+    /// Items of one array that a script makes. See [`MAX_SCRIPT_ARRAY`].
+    pub max_script_array: usize,
+    /// Variables of one script. See [`MAX_SCRIPT_VARS`].
+    pub max_script_vars: usize,
+    /// Fields that one recalculation calculates. See [`MAX_CALC_FIELDS`].
+    pub max_calc_fields: usize,
+    /// Functions that a document's own scripts define. See [`MAX_SCRIPT_FUNCTIONS`].
+    pub max_script_functions: usize,
+}
+
+impl ScriptLimits {
+    /// The constants of this module.
+    pub const DEFAULT: ScriptLimits = ScriptLimits {
+        max_script_len: MAX_SCRIPT_LEN,
+        max_script_total: MAX_SCRIPT_TOTAL,
+        max_script_depth: MAX_SCRIPT_DEPTH,
+        max_script_tokens: MAX_SCRIPT_TOKENS,
+        max_script_steps: MAX_SCRIPT_STEPS,
+        max_calc_steps: MAX_CALC_STEPS,
+        max_script_string: MAX_SCRIPT_STRING,
+        max_script_array: MAX_SCRIPT_ARRAY,
+        max_script_vars: MAX_SCRIPT_VARS,
+        max_calc_fields: MAX_CALC_FIELDS,
+        max_script_functions: MAX_SCRIPT_FUNCTIONS,
+    };
+}
+
+impl Default for ScriptLimits {
+    fn default() -> ScriptLimits {
+        ScriptLimits::DEFAULT
+    }
+}
+
+/// What one document is held to, as it carries it
+/// ([`crate::CosDocument::limits`]): this layer's part, read as plain fields, and
+/// beside it what the layers above it hold the document to, which this one keeps
+/// for them and never looks into.
+///
+/// A document reopened over another, a view of an edited one and an earlier
+/// revision of one are held to what that one is.
+#[doc(hidden)]
+#[derive(Clone, Debug, Default)]
+pub struct Held {
+    /// The syntax of its file.
+    pub objects: ObjectLimits,
+    /// Its parts.
+    pub model: ModelLimits,
+    /// Its scripts.
+    pub scripts: ScriptLimits,
+    above: Option<Arc<dyn Any + Send + Sync>>,
+}
+
+impl Held {
+    /// What this layer holds a document to, and no layer above it anything.
+    #[must_use]
+    pub fn new(objects: ObjectLimits, model: ModelLimits, scripts: ScriptLimits) -> Held {
+        Held {
+            objects,
+            model,
+            scripts,
+            above: None,
+        }
+    }
+
+    /// The same with `above` kept beside it, for whoever asks for a `T`.
+    #[must_use]
+    pub fn with_above<T: Any + Send + Sync>(mut self, above: Arc<T>) -> Held {
+        self.above = Some(above);
+        self
+    }
+
+    /// The `T` that a layer above has the document held to, where it said.
+    #[must_use]
+    pub fn above<T: Any + Send + Sync>(&self) -> Option<&T> {
+        self.above.as_deref()?.downcast_ref()
+    }
+}

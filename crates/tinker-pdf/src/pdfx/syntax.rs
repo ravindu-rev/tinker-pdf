@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-use tinker_pdf_cos::{limits, CosDocument, Dict, ObjRef, Object, Rect, XrefEntry};
+use tinker_pdf_cos::{CosDocument, Dict, ObjRef, Object, Rect, XrefEntry};
 
 use super::{clauses, info, XRaw};
 use crate::judged::{Judging, UnreachedPart};
@@ -222,7 +222,7 @@ fn filter_names(doc: &CosDocument, dict: &Dict) -> Vec<Vec<u8>> {
     };
     match value.as_ref() {
         Object::Array(values) => {
-            for value in values.iter().take(limits::MAX_FILTERS) {
+            for value in values.iter().take(doc.limits().objects.max_filters) {
                 push(&doc.resolve(value));
             }
         }

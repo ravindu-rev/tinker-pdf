@@ -39,7 +39,7 @@ use crate::ends::Ends;
 use crate::headers::{self, ByteAt, Headers};
 use crate::host_security::{self, HandlerFault, SecurityHandler};
 use crate::lexer::Lexer;
-use crate::limits;
+use crate::limits::{self, Held};
 use crate::name::{Name, NameTable};
 use crate::objstm::{self, ObjStm, ObjStmCache};
 use crate::parse::{parse_indirect_at, parse_object_at, ParsedIndirect};
@@ -301,6 +301,8 @@ impl DocNames {
 /// ```
 pub struct CosDocument {
     pub(crate) buffer: Backing,
+    /// What it is held to ([`CosDocument::limits`]).
+    limits: Held,
     pub(crate) names: DocNames,
     xref: XrefTable,
     /// Annex F's head-only open, when it engaged. `None` for every document
@@ -548,7 +550,17 @@ impl CosDocument {
     /// degraded content — check [`CosDocument::ladder_level`] and
     /// [`CosDocument::warnings`] to see what had to be repaired.
     pub fn open(bytes: impl Into<Arc<[u8]>>) -> Result<CosDocument, OpenError> {
-        CosDocument::open_backing(Backing::whole_buffer(bytes.into()), None)
+        CosDocument::open_held(bytes, Held::default())
+    }
+
+    /// [`CosDocument::open`] of a document that is held to `limits`, from its first byte
+    /// on ([`CosDocument::limits`]).
+    ///
+    /// # Errors
+    /// As [`CosDocument::open`].
+    #[doc(hidden)]
+    pub fn open_held(bytes: impl Into<Arc<[u8]>>, limits: Held) -> Result<CosDocument, OpenError> {
+        CosDocument::open_backing(Backing::whole_buffer(bytes.into()), None, limits)
     }
 
     /// [`CosDocument::open`], counting what the open read into `work`: the
@@ -581,7 +593,8 @@ impl CosDocument {
         bytes: impl Into<Arc<[u8]>>,
         work: &Work,
     ) -> Result<CosDocument, OpenError> {
-        CosDocument::open_backing(Backing::whole_buffer(bytes.into()), Some(work))
+        let backing = Backing::whole_buffer(bytes.into());
+        CosDocument::open_backing(backing, Some(work), Held::default())
     }
 
     /// Opens a document whose bytes are fetched from `source` as they are
@@ -625,7 +638,20 @@ impl CosDocument {
     /// [`OpenError::NoObjects`] as [`CosDocument::open`], and for a source
     /// that could not supply the bytes the open path needed.
     pub fn open_source(source: Arc<dyn ByteSource>) -> Result<CosDocument, OpenError> {
-        CosDocument::open_backing(Backing::chunked(source), None)
+        CosDocument::open_source_held(source, Held::default())
+    }
+
+    /// [`CosDocument::open_source`] of a document that is held to `limits`, from its
+    /// first byte on ([`CosDocument::limits`]).
+    ///
+    /// # Errors
+    /// As [`CosDocument::open_source`].
+    #[doc(hidden)]
+    pub fn open_source_held(
+        source: Arc<dyn ByteSource>,
+        limits: Held,
+    ) -> Result<CosDocument, OpenError> {
+        CosDocument::open_backing(Backing::chunked(source), None, limits)
     }
 
     /// Opens `original` followed by `update`, an incremental section written
@@ -667,6 +693,7 @@ impl CosDocument {
         CosDocument::open_backing(
             Backing::segments(vec![original.into(), update.into()]),
             None,
+            Held::default(),
         )
     }
 
@@ -805,8 +832,8 @@ impl CosDocument {
             None => vec![base.fetched_whole().map_err(OpenError::SourceUnavailable)?],
         };
         parts.push(update);
-        let names = base.names.clone();
-        let document = CosDocument::open_naming(Backing::segments(parts), names, work)?;
+        let (names, limits) = (base.names.clone(), base.limits.clone());
+        let document = CosDocument::open_naming(Backing::segments(parts), names, work, limits)?;
         document.inherit_security(base);
         Ok(Reopened {
             document,
@@ -822,7 +849,7 @@ impl CosDocument {
         backing: Backing,
         work: Option<&Work>,
     ) -> Option<CosDocument> {
-        let mut sink = WarningSink::new();
+        let mut sink = base.sink();
         let read = CosDocument::read_section(base, &backing, &mut sink);
         if let Some(work) = work {
             sink.steps().tally(work);
@@ -833,6 +860,7 @@ impl CosDocument {
         revisions.extend(base.revisions.iter().cloned());
         let mut doc = CosDocument {
             buffer: backing,
+            limits: base.limits.clone(),
             names: base.names.clone(),
             xref: table,
             trailer,
@@ -851,7 +879,7 @@ impl CosDocument {
             store: SlotStore::new(),
             objstm: ObjStmCache::new(),
             scan: RwLock::new(None),
-            warnings: Mutex::new(WarningSink::new()),
+            warnings: Mutex::new(base.sink()),
             stream_ranges: RwLock::new(HashMap::new()),
             security: RwLock::new(Security {
                 decryptor: Arc::new(IdentityDecryptor),
@@ -915,7 +943,7 @@ impl CosDocument {
         }
         // A full open walks the update and every section of the base's chain
         // under one cap; a chain the cap would cut is read whole, as it cuts.
-        if base.chain_cut || base.sections >= limits::MAX_XREF_CHAIN as usize {
+        if base.chain_cut || base.sections >= base.limits.objects.max_xref_chain as usize {
             return None;
         }
         // A full open of the joined bytes looks for the base's last `%%EOF`
@@ -987,8 +1015,9 @@ impl CosDocument {
     pub(crate) fn open_backing(
         backing: Backing,
         work: Option<&Work>,
+        limits: Held,
     ) -> Result<CosDocument, OpenError> {
-        CosDocument::open_naming(backing, DocNames::new(), work)
+        CosDocument::open_naming(backing, DocNames::new(), work, limits)
     }
 
     /// Opens `backing`, whose names go by the symbols `names` has for them.
@@ -996,9 +1025,10 @@ impl CosDocument {
         backing: Backing,
         names: DocNames,
         work: Option<&Work>,
+        limits: Held,
     ) -> Result<CosDocument, OpenError> {
-        let mut sink = WarningSink::new();
-        let opened = CosDocument::open_into(backing, names, &mut sink, work, false);
+        let mut sink = WarningSink::under(&limits.objects);
+        let opened = CosDocument::open_into(backing, names, limits, &mut sink, work, false);
         // A failed open read what it read; a successful one has handed its
         // sink to the document already, and counted its steps on the way.
         if let (Err(_), Some(work)) = (&opened, work) {
@@ -1011,9 +1041,9 @@ impl CosDocument {
     /// say, under the names and the security that this document has.
     pub(crate) fn open_rescanned(&self) -> Result<CosDocument, OpenError> {
         let bytes = self.fetched_whole().map_err(OpenError::SourceUnavailable)?;
-        let (names, mut sink) = (self.names.clone(), WarningSink::new());
-        let backing = Backing::whole_buffer(bytes);
-        let document = CosDocument::open_into(backing, names, &mut sink, None, true)?;
+        let (names, limits) = (self.names.clone(), self.limits.clone());
+        let (backing, mut sink) = (Backing::whole_buffer(bytes), self.sink());
+        let document = CosDocument::open_into(backing, names, limits, &mut sink, None, true)?;
         // The key is that of what says how the document is encrypted.
         if document.encrypt == self.encrypt {
             document.inherit_security(self);
@@ -1026,6 +1056,7 @@ impl CosDocument {
     fn open_into(
         backing: Backing,
         names: DocNames,
+        limits: Held,
         sink: &mut WarningSink,
         work: Option<&Work>,
         is_repaired: bool,
@@ -1136,7 +1167,7 @@ impl CosDocument {
             // streamed document therefore fetches the whole source, and says
             // so first (ruling 10).
             let buffer = fetch_whole(&backing, sink).map_err(OpenError::SourceUnavailable)?;
-            let index = ScanIndex::build(&buffer, &names);
+            let index = ScanIndex::build(&buffer, &names, sink.apart());
             sink.add_steps(index.steps());
             if index.is_empty() {
                 return Err(OpenError::NoObjects);
@@ -1165,7 +1196,7 @@ impl CosDocument {
         } else if !failures.is_empty() {
             ladder = LadderLevel::Patch;
             let buffer = fetch_whole(&backing, sink).map_err(OpenError::SourceUnavailable)?;
-            let index = ScanIndex::build(&buffer, &names);
+            let index = ScanIndex::build(&buffer, &names, sink.apart());
             sink.add_steps(index.steps());
             let index = Arc::new(index);
             for num in failures {
@@ -1201,6 +1232,7 @@ impl CosDocument {
 
         let mut doc = CosDocument {
             buffer: backing,
+            limits,
             names,
             xref: table,
             trailer,
@@ -1219,7 +1251,7 @@ impl CosDocument {
             store: SlotStore::new(),
             objstm: ObjStmCache::new(),
             scan: RwLock::new(scan),
-            warnings: Mutex::new(WarningSink::new()),
+            warnings: Mutex::new(sink.apart()),
             stream_ranges: RwLock::new(HashMap::new()),
             security: RwLock::new(Security {
                 decryptor: Arc::new(IdentityDecryptor),
@@ -1257,6 +1289,22 @@ impl CosDocument {
             }
         }
         Ok(doc)
+    }
+
+    /// What this document is held to, which it was opened under: what reads it asks here
+    /// how far it goes. A document reopened over it, a view of it as an editor has it
+    /// and an earlier revision of it are held to the same.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn limits(&self) -> &Held {
+        &self.limits
+    }
+
+    /// An empty sink for a reading of this document, under its limits.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn sink(&self) -> WarningSink {
+        WarningSink::under(&self.limits.objects)
     }
 
     /// The document trailer (7.5.5), merged across revisions newest-first so
@@ -1954,7 +2002,7 @@ impl CosDocument {
     /// ruling 10): asked again, it fetches nothing and says nothing.
     pub fn bytes(&self) -> &[u8] {
         if self.buffer.is_streamed() && !self.buffer.whole_fetched() {
-            let mut sink = WarningSink::new();
+            let mut sink = self.sink();
             if fetch_whole(&self.buffer, &mut sink).is_ok() {
                 self.absorb(sink);
             }
@@ -2497,7 +2545,7 @@ impl CosDocument {
     }
 
     fn get_with(&self, r: ObjRef, work: Option<&Work>) -> Result<Arc<Object>, CosError> {
-        let mut sink = WarningSink::new();
+        let mut sink = self.sink();
         let mut ctx = ResolveCtx::new();
         let object = self.load(r.num, &mut ctx, &mut sink);
         if let Some(work) = work {
@@ -2513,7 +2561,7 @@ impl CosDocument {
     /// Depth-capped independently of the load path, so a `Ref → Ref → Ref`
     /// chain terminates even when every link exists.
     pub fn resolve(&self, object: &Object) -> Arc<Object> {
-        let mut sink = WarningSink::new();
+        let mut sink = self.sink();
         let mut ctx = ResolveCtx::new();
         let resolved = match object.as_objref() {
             Some(r) => self.resolve_ref(r, &mut ctx, &mut sink),
@@ -2678,7 +2726,7 @@ impl CosDocument {
         let found = xref::offset_candidates(len, hint_at, params.shift)
             .into_iter()
             .find_map(|at| {
-                self.parse_windowed(at, None, &missed, &mut WarningSink::new())
+                self.parse_windowed(at, None, &missed, &mut self.sink())
                     .map(|(p, _)| (at, p))
             });
         let Some((at, parsed)) = found else {
@@ -2711,7 +2759,9 @@ impl CosDocument {
         let Ok(data) = self.stream_decoded(reference) else {
             return refused;
         };
-        let Some(tables) = hints::decode(&data, shared_at, page_count as usize) else {
+        // Nothing is sized by a count past what is read of a document.
+        let pages = Some(page_count as usize).filter(|n| *n <= self.limits.model.max_pages);
+        let Some(tables) = pages.and_then(|pages| hints::decode(&data, shared_at, pages)) else {
             return refused;
         };
 
@@ -2947,7 +2997,7 @@ impl CosDocument {
             let Ok(Some(reference)) = headers.at(&mut window.bytes(), header_at) else {
                 break;
             };
-            if found.len() >= limits::MAX_HINTED_PAGE_OBJECTS {
+            if found.len() >= self.limits.objects.max_hinted_page_objects {
                 // Ruling 1: the range is the file's choice, and so is how many
                 // headers it packs into it. A run this long is not a page, so
                 // the whole range is refused rather than half-recorded.
@@ -2991,7 +3041,7 @@ impl CosDocument {
             self.buffer.window(awaited.needed)?;
         }
         let missed = Missed::new();
-        let mut sink = WarningSink::new();
+        let mut sink = self.sink();
         let main = self.main_table(params, &missed, &mut sink);
         if let Some(miss) = missed.into_inner() {
             *self.awaited.lock_safe() = Some(miss.clone());
@@ -3072,7 +3122,7 @@ impl CosDocument {
         sink: &mut WarningSink,
     ) -> Arc<Object> {
         let mut current = r;
-        for _ in 0..limits::MAX_RESOLVE_DEPTH {
+        for _ in 0..self.limits.objects.max_resolve_depth {
             let object = self.load(current.num, ctx, sink);
             match object.as_objref() {
                 Some(next) => current = next,
@@ -3129,7 +3179,7 @@ impl CosDocument {
             );
             return Arc::new(Object::Null);
         }
-        if ctx.depth() >= limits::MAX_LOAD_DEPTH {
+        if ctx.depth() >= self.limits.objects.max_load_depth {
             sink.warn_at(
                 self.entry_offset(num),
                 Some(self.ref_of(num)),
@@ -3239,7 +3289,7 @@ impl CosDocument {
     /// its own, its steps added to `sink` and its warnings to this document's
     /// list.
     fn load_alone(&self, num: u32, sink: &mut WarningSink) -> Arc<Object> {
-        let mut own = WarningSink::new();
+        let mut own = self.sink();
         let mut ctx = ResolveCtx::new();
         let object = self.load(num, &mut ctx, &mut own);
         sink.add_steps(own.steps());
@@ -3260,7 +3310,7 @@ impl CosDocument {
         object: &Object,
         depth: usize,
     ) -> bool {
-        if depth > limits::MAX_LOAD_DEPTH {
+        if depth > self.limits.objects.max_load_depth {
             return true;
         }
         match base.entry(num) {
@@ -3295,7 +3345,7 @@ impl CosDocument {
         let Some(mut at) = value.and_then(Object::as_objref) else {
             return false;
         };
-        for _ in 0..limits::MAX_RESOLVE_DEPTH {
+        for _ in 0..self.limits.objects.max_resolve_depth {
             if self.xref.get(at.num).is_some() {
                 return true;
             }
@@ -3376,7 +3426,7 @@ impl CosDocument {
     /// it, and where its strings are sealed, as those of an encrypted file are
     /// but in an object stream (7.6.2).
     pub(crate) fn stated(&self, num: u32) -> Option<Stated> {
-        let mut sink = WarningSink::new();
+        let mut sink = self.sink();
         match self.entry(num)? {
             XrefEntry::InStream { stream_num, idx } => {
                 let members = self.object_stream(stream_num, &mut ResolveCtx::new(), &mut sink);
@@ -3407,7 +3457,7 @@ impl CosDocument {
 
     /// The dictionary whose first token is the first of `data` from `at` on.
     fn stated_at(&self, data: &[u8], at: u64) -> Option<Stated> {
-        let mut sink = WarningSink::new();
+        let mut sink = self.sink();
         let mut lexer = Lexer::new(data);
         lexer.seek(at);
         let start = lexer.next_token(&mut sink).start;
@@ -3505,7 +3555,7 @@ impl CosDocument {
                 return None;
             }
         };
-        let index = ScanIndex::build(&buffer, &self.names);
+        let index = ScanIndex::build(&buffer, &self.names, self.sink());
         sink.add_steps(index.steps());
         let index = Arc::new(index);
         let mut slot = self.scan.write_lock();
@@ -3567,7 +3617,7 @@ impl CosDocument {
                     return None;
                 }
             }
-            let mut local = WarningSink::new();
+            let mut local = sink.apart();
             let parsed = parse_indirect_at(window.bytes(), local_at, &self.names.table, &mut local);
             // A window that turns out too short is parsed again, larger: both
             // parses are the load's steps, and only the last one's warnings
@@ -3702,7 +3752,7 @@ impl CosDocument {
             return (Object::Null, 0);
         };
 
-        let mut local = WarningSink::new();
+        let mut local = sink.apart();
         let parsed = parse_object_at(&stm.data, offset, &self.names.table, &mut local);
         sink.add_steps(local.steps());
         sink.parsed_object();
@@ -3804,7 +3854,7 @@ impl CosDocument {
         let (dict, reference) = match entry {
             Object::Dict(dict) => (Some(dict), None),
             Object::Ref(r) => {
-                let (mut ctx, mut sink) = (ResolveCtx::new(), WarningSink::new());
+                let (mut ctx, mut sink) = (ResolveCtx::new(), self.sink());
                 let object = self.load(r.num, &mut ctx, &mut sink);
                 if let Some(work) = work {
                     sink.steps().tally(work);
@@ -3839,7 +3889,7 @@ impl CosDocument {
         let Some(scan) = self.scan.read_lock().clone() else {
             return Vec::new();
         };
-        let mut sink = WarningSink::new();
+        let mut sink = self.sink();
         let streams: HashSet<u32> = scan.object_streams().iter().copied().collect();
         let mut newest: BTreeMap<u32, (u64, XrefEntry)> = BTreeMap::new();
         for &stream_num in scan.object_streams() {
@@ -4016,7 +4066,7 @@ fn linearized_open(
     loop {
         let head = view.window(0, want)?;
         let reaches_end = head.end() >= len;
-        let mut scratch = WarningSink::new();
+        let mut scratch = sink.apart();
 
         // F.3.3: the parameter dictionary is the first object in the body of
         // the file, and a file whose first object is anything else is simply
@@ -4099,7 +4149,7 @@ fn linearized_open(
         drop(head);
 
         for section in candidates {
-            let mut scratch = WarningSink::new();
+            let mut scratch = sink.apart();
             // One section, never the `/Prev` it carries: that link is what
             // points at the main table at the end of the file, and following
             // it is the one thing that would put a tail read in a head-only

@@ -231,7 +231,8 @@ pub(super) fn followed_once(
         return Ok(Some(Arc::new(item.clone())));
     };
     let mut own = Vec::new();
-    while own.len() < limits::MAX_RESOLVE_DEPTH as usize && !own.contains(&next) {
+    let most = doc.document().limits().objects.max_resolve_depth as usize;
+    while own.len() < most && !own.contains(&next) {
         if !followed.insert(next) {
             return Ok(None);
         }
@@ -378,13 +379,15 @@ pub(super) fn corner_radii(doc: &dyn Resolve, dict: &Dict) -> Result<(f64, f64),
 /// [`Malformed`]: what [`style_name`] refuses, a `/Border` that is not an array,
 /// and a pattern 8.4.3.6 refuses — an element that is not a finite number, a
 /// negative one, or every one zero, which a viewer handed `[0 0] 0 d` draws as
-/// nothing at all — or one of more than [`limits::MAX_DASH_ELEMENTS`].
+/// nothing at all — or one of more than the document is held to
+/// ([`limits::MAX_DASH_ELEMENTS`]).
 pub(super) fn dash_of(doc: &dyn Resolve, dict: &Dict) -> Entry<Vec<f64>> {
+    let most = doc.document().limits().model.max_dash_elements;
     let pattern = if let Some(style) = dict_in(doc, dict, b"BS")? {
         if style_name(doc, dict)?.as_deref() != Some(b"D") {
             return Ok(None);
         }
-        numbers_of(doc, &style, b"D", limits::MAX_DASH_ELEMENTS)?.unwrap_or_else(|| vec![3.0])
+        numbers_of(doc, &style, b"D", most)?.unwrap_or_else(|| vec![3.0])
     } else {
         let border = doc.resolve_key(dict, doc.intern(b"Border"));
         if border.is_null() {
@@ -392,9 +395,7 @@ pub(super) fn dash_of(doc: &dyn Resolve, dict: &Dict) -> Entry<Vec<f64>> {
         }
         match border.as_array().ok_or(Malformed)?.get(3) {
             None => return Ok(None),
-            Some(items) => behind(doc, items, |items| {
-                numbers_in(doc, items, limits::MAX_DASH_ELEMENTS)
-            })?,
+            Some(items) => behind(doc, items, |items| numbers_in(doc, items, most))?,
         }
     };
     if pattern.is_empty() {

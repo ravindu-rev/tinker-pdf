@@ -1073,7 +1073,8 @@ impl Resolver<'_> {
     /// One that comes round to itself is not performed again from what follows it, and
     /// [`WarningKind::ActionCycle`] says so of it. How much there may be of them is bounded:
     /// what they say as [`Resolver::action`] has it, and how often one that several name is
-    /// followed by [`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`]. Past either
+    /// followed by what the document is held to, [`crate::limits::MAX_KIDS_FOLLOWED_AGAIN`]
+    /// where nobody set it. Past either
     /// [`WarningKind::ActionsTruncated`] says that there are more.
     #[must_use]
     pub fn chain(&self, first: &Object) -> Vec<Action> {
@@ -1089,7 +1090,7 @@ impl Resolver<'_> {
             return goes.into_iter().collect();
         }
         let next = self.doc.intern(b"Next");
-        let mut walked = Walked::default();
+        let mut walked = Walked::of(self.doc);
         let mut out = Vec::new();
         // The last is the one to go on with. Who asks has the first in no object of theirs.
         let mut steps = vec![Step::Perform(first.clone(), ObjRef::new(0, 0))];

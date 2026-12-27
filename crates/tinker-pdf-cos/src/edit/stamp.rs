@@ -1041,7 +1041,7 @@ impl DocumentEditor {
         let Some(Object::Dict(dict)) = DocumentEditor::get(self, page) else {
             return Vec::new();
         };
-        named_contents(dict.get(Name::CONTENTS), |named| {
+        named_contents(self.document(), dict.get(Name::CONTENTS), |named| {
             if self.deleted.contains(&named.num) {
                 return None;
             }

@@ -202,13 +202,19 @@ pub enum Script {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScriptBudget {
+    /// All there was at first.
+    total: usize,
     left: usize,
+    /// The most there may be of one script.
+    longest: usize,
 }
 
 impl Default for ScriptBudget {
     fn default() -> ScriptBudget {
         ScriptBudget {
+            total: limits::MAX_SCRIPT_TOTAL,
             left: limits::MAX_SCRIPT_TOTAL,
+            longest: limits::MAX_SCRIPT_LEN,
         }
     }
 }
@@ -220,6 +226,24 @@ impl ScriptBudget {
         ScriptBudget::default()
     }
 
+    /// The whole allowance of `doc`, unspent.
+    pub(crate) fn of(doc: &CosDocument) -> ScriptBudget {
+        let mut budget = ScriptBudget::new();
+        budget.hold_to(doc);
+        budget
+    }
+
+    /// The same for a read of `doc`, as what that is held to has it: as many bytes less
+    /// than a script may have there, and all of them, as have been surfaced so far.
+    fn hold_to(&mut self, doc: &CosDocument) {
+        let (limits, spent) = (&doc.limits().scripts, self.spent());
+        *self = ScriptBudget {
+            total: limits.max_script_total,
+            left: limits.max_script_total.saturating_sub(spent),
+            longest: limits.max_script_len,
+        };
+    }
+
     /// How many bytes are left to surface.
     #[must_use]
     pub fn left(self) -> usize {
@@ -229,13 +253,13 @@ impl ScriptBudget {
     /// How many bytes have been surfaced so far.
     #[must_use]
     pub fn spent(self) -> usize {
-        limits::MAX_SCRIPT_TOTAL.saturating_sub(self.left)
+        self.total.saturating_sub(self.left)
     }
 
     /// Whether a script of `len` bytes may be surfaced: no longer than any may
     /// be, and no longer than what is left.
     fn has(self, len: usize) -> bool {
-        len <= limits::MAX_SCRIPT_LEN && len <= self.left
+        len <= self.longest && len <= self.left
     }
 
     /// The script whose text string is `source`, which takes its length of the
@@ -627,7 +651,7 @@ pub fn fields_within(doc: &CosDocument, budget: &mut ScriptBudget) -> Vec<Field>
 /// ([`limits::MAX_KIDS_FOLLOWED_AGAIN`]).
 #[must_use]
 pub fn fields_in<R: Resolve + ?Sized>(doc: &R, budget: &mut ScriptBudget) -> Vec<Field> {
-    read_fields(doc, budget, Room::default())
+    read_fields(doc, budget, Room::of(doc.document()))
 }
 
 /// [`fields`], and whether that is not every field the form has
@@ -638,23 +662,23 @@ pub fn fields_in<R: Resolve + ?Sized>(doc: &R, budget: &mut ScriptBudget) -> Vec
 #[must_use]
 pub fn fields_and_cut(doc: &CosDocument) -> (Vec<Field>, bool) {
     let mut budget = ScriptBudget::new();
-    let mut reading = Reading::new(&mut budget, Room::default());
+    let mut reading = Reading::new(doc, &mut budget, Room::of(doc.document()));
     read_form(doc, &mut reading);
     (reading.fields, reading.walked.is_cut())
 }
 
 /// [`fields_in`], as far as there is `room` for what the fields say.
 fn read_fields<R: Resolve + ?Sized>(doc: &R, budget: &mut ScriptBudget, room: Room) -> Vec<Field> {
-    let mut reading = Reading::new(budget, room);
+    let mut reading = Reading::new(doc, budget, room);
     read_form(doc, &mut reading);
     reading.fields
 }
 
 /// The same with as many bytes of `room` left after as the fields have not taken.
 pub(crate) fn fields_in_room<R: Resolve + ?Sized>(doc: &R, room: &mut usize) -> Vec<Field> {
-    let most = limits::MAX_FIELD_BYTES.min(*room);
+    let most = doc.document().limits().model.max_field_bytes.min(*room);
     let mut budget = ScriptBudget::new();
-    let mut reading = Reading::new(&mut budget, Room(most));
+    let mut reading = Reading::new(doc, &mut budget, Room(most));
     read_form(doc, &mut reading);
     *room -= most.saturating_sub(reading.room.0);
     reading.fields
@@ -694,7 +718,7 @@ pub(crate) struct NamedNodes {
 /// All that the form of `doc` has under a name, as [`fields_in`] reads it.
 pub(crate) fn named_in<R: Resolve + ?Sized>(doc: &R) -> NamedNodes {
     let mut budget = ScriptBudget::new();
-    let mut reading = Reading::new(&mut budget, Room::default());
+    let mut reading = Reading::new(doc, &mut budget, Room::of(doc.document()));
     reading.named = Some(NamedNodes::default());
     read_form(doc, &mut reading);
     NamedNodes {
@@ -744,7 +768,7 @@ pub(crate) fn field_beneath<R: Resolve + ?Sized>(
         name = name_beneath(doc, &name, dict);
     }
     let mut budget = ScriptBudget::new();
-    let mut reading = Reading::new(&mut budget, Room::default());
+    let mut reading = Reading::new(doc, &mut budget, Room::of(doc.document()));
     read_field(doc, field, &name, inherited, 0, &mut reading);
     reading.fields.pop()
 }
@@ -818,12 +842,12 @@ struct Reading<'b> {
 }
 
 impl<'b> Reading<'b> {
-    fn new(budget: &'b mut ScriptBudget, room: Room) -> Reading<'b> {
+    fn new<R: Resolve + ?Sized>(doc: &R, budget: &'b mut ScriptBudget, room: Room) -> Reading<'b> {
         Reading {
-            walked: Walked::default(),
+            walked: Walked::of(doc.document()),
             room,
             streams: TextStreams::default(),
-            scripts: Scripts::new(budget),
+            scripts: Scripts::new(doc, budget),
             fields: Vec::new(),
             named: None,
         }
@@ -834,13 +858,12 @@ impl<'b> Reading<'b> {
 /// ([`limits::MAX_FIELD_BYTES`]), and nothing once something was more than that.
 struct Room(usize);
 
-impl Default for Room {
-    fn default() -> Room {
-        Room(limits::MAX_FIELD_BYTES)
-    }
-}
-
 impl Room {
+    /// All there is for the form of `doc`.
+    fn of(doc: &CosDocument) -> Room {
+        Room(doc.limits().model.max_field_bytes)
+    }
+
     /// Takes `bytes` of it: `false` where they are not left.
     fn takes(&mut self, bytes: usize) -> bool {
         let left = self.0.checked_sub(bytes);
@@ -877,7 +900,7 @@ pub(crate) fn inherited_in<R: Resolve + ?Sized>(
 ) -> Option<Object> {
     let mut at = field;
     // As deep as a tree is walked, which ends a `/Parent` that comes round.
-    for _ in 0..=limits::MAX_NEST_DEPTH {
+    for _ in 0..=doc.document().limits().objects.max_nest_depth {
         let node = doc.get(at).ok()?;
         let node = node.as_dict()?;
         let value = node.get(key);
@@ -909,8 +932,9 @@ fn walk<R: Resolve + ?Sized>(
     depth: u32,
     reading: &mut Reading<'_>,
 ) {
-    let is_full = reading.fields.len() >= limits::MAX_PAGES || reading.room.is_spent();
-    if depth > limits::MAX_NEST_DEPTH || is_full {
+    let limits = doc.document().limits();
+    let is_full = reading.fields.len() >= limits.model.max_pages || reading.room.is_spent();
+    if depth > limits.objects.max_nest_depth || is_full {
         reading.walked.cut();
         return;
     }
@@ -1105,7 +1129,7 @@ pub(crate) fn classify<R: Resolve + ?Sized>(doc: &R, kind: Name, flags: i64) -> 
 #[must_use]
 pub fn field_value(doc: &CosDocument, value: Option<&Object>, kind: FieldKind) -> FieldValue {
     let mut streams = TextStreams::default();
-    read_value(doc, value, kind, &mut streams, &mut Room::default())
+    read_value(doc, value, kind, &mut streams, &mut Room::of(doc))
 }
 
 /// The text streams (7.9.3) that fields name, each decoded for the first of
@@ -1298,7 +1322,8 @@ enum Held {
 }
 
 impl<'b> Scripts<'b> {
-    fn new(budget: &'b mut ScriptBudget) -> Scripts<'b> {
+    fn new<R: Resolve + ?Sized>(doc: &R, budget: &'b mut ScriptBudget) -> Scripts<'b> {
+        budget.hold_to(doc.document());
         let streams = ScriptStreams::default();
         Scripts { budget, streams }
     }
@@ -1474,7 +1499,7 @@ pub(crate) fn document_scripts_in<R: Resolve + ?Sized>(
     };
 
     let mut out = Vec::new();
-    let mut scripts = Scripts::new(budget);
+    let mut scripts = Scripts::new(doc, budget);
     for (name, value) in crate::trees::name_tree_of(doc, tree) {
         let script = behind(doc, &value, |action| {
             read_js(doc, action.as_dict()?, &mut scripts)
@@ -1510,7 +1535,7 @@ pub fn catalog_scripts_within(doc: &CosDocument, budget: &mut ScriptBudget) -> V
     };
 
     let mut out = Vec::new();
-    let mut scripts = Scripts::new(budget);
+    let mut scripts = Scripts::new(doc, budget);
     for key in CATALOG_TRIGGERS {
         if let Some(script) = action_js(doc, aa, key, &mut scripts) {
             out.push(DocumentScript {
