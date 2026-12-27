@@ -16,13 +16,16 @@ use super::*;
 /// So that `?` hands each on as it does any other error, and each says what it is.
 #[test]
 fn what_a_call_refuses_with_is_a_std_error() {
-    let all: [Box<dyn std::error::Error + Send + Sync>; 4] = [
+    let all: &[Box<dyn std::error::Error + Send + Sync>] = &[
         ArchiveRefusal::Damaged.into(),
+        #[cfg(feature = "comics")]
         ComicInfoDefect::TooLarge.into(),
+        #[cfg(feature = "xps")]
         crate::xps::opc::PackageDefect::Missing.into(),
+        #[cfg(feature = "xps")]
         crate::XpsElementDefect::TransformUnreadable.into(),
     ];
-    for error in &all {
+    for error in all {
         assert!(error.to_string().contains(' '), "{error:?}");
     }
 }

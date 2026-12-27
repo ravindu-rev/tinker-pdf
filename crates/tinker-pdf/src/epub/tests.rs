@@ -2121,6 +2121,7 @@ fn an_ncx_navmap_becomes_nested_entries() {
 /// A `navPoint` deeper than an outline is read is passed over with all that is
 /// in it: every entry after it is on the level that it is on in the file, and
 /// nothing of it is taken for the entry that it is in.
+#[cfg(feature = "epub")]
 #[test]
 fn what_follows_a_navpoint_that_is_too_deep_keeps_its_level() {
     let most = super::nav::MAX_NAV_DEPTH;
