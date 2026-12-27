@@ -3,9 +3,10 @@
 //!
 //! Each shape is a document this file writes at a size n and at four times
 //! n, opened and read whole through the counted doors,
-//! `CosDocument::open_counted` and `CosDocument::get_counted`, whose tally is
+//! `CosDocument::open_counted`, `CosDocument::get_counted` and, for streams,
+//! `CosDocument::stream_decoded_counted`, whose tally is
 //! MS-01's: the tokens the lexer produced, the cross-reference entries read,
-//! the objects parsed and the bytes the repair scan looked through. The law is
+//! the objects parsed and the bytes that were looked through. The law is
 //! the design's: the work at 4 n is at most 1.1 × 4 times the work at n, for a
 //! parser that reads each element a bounded number of times. A quadratic
 //! shape costs sixteen times as much and an n¹·⁵ one eight.
@@ -17,7 +18,9 @@
 
 use std::sync::Arc;
 
-use tinker_pdf_cos::{CosDocument, LadderLevel, ObjRef, Object, PdfString, Stats, Work};
+use tinker_pdf_cos::{
+    CosDocument, LadderLevel, ObjRef, Object, PdfString, SliceSource, Stats, Work,
+};
 
 /// Four times the size: the factor the law is stated for.
 const K: u64 = 4;
@@ -454,6 +457,138 @@ fn entries_that_lead_into_one_run_cost_work_linear_in_the_file() {
             holds_the_law(&format!("{name}, {ladder:?}"), small, large);
         }
     }
+}
+
+/// `n` streams that have lost their `endstream`, each with what stands between
+/// its generation and its `obj`, read from a buffer, from a source or once the
+/// file was scanned for its objects, for its tables are nowhere.
+fn lost_ends(n: u32, between: &str, how: &str) -> Measured {
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    let stream = "<< /Length 3 >> stream\nabcdefgh\nendobj\n".to_string();
+    let mut bodies = with_catalog((0..n).map(|_| stream.clone()));
+    for body in &mut bodies[..2] {
+        body.push_str("\nendobj\n");
+    }
+    for (index, body) in bodies.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0{between}obj {body}", index + 1).as_bytes());
+    }
+    let (xref, size) = (out.len(), offsets.len() + 1);
+    let entries = offsets.iter().map(|at| format!("{at:010} 00000 n \n"));
+    let table = format!(
+        "xref\n0 {size}\n0000000000 65535 f \n{}",
+        entries.collect::<String>()
+    );
+    let trailer = format!("trailer\n<< /Size {size} /Root 1 0 R >>\n");
+    let (table, at) = match how {
+        "a repair" => (String::new(), 0),
+        _ => (table, xref),
+    };
+    out.extend_from_slice(format!("{table}{trailer}startxref\n{at}\n%%EOF\n").as_bytes());
+
+    let work = Work::new();
+    let doc = match how {
+        "a source" => CosDocument::open_source(Arc::new(SliceSource::new(out.clone()))),
+        _ => CosDocument::open_counted(out.clone(), &work),
+    };
+    let doc = doc.expect("it opens");
+    let ladder = match how {
+        "a repair" => LadderLevel::Rescan,
+        _ => LadderLevel::Trust,
+    };
+    assert_eq!(doc.ladder_level(), ladder, "{how}");
+    for (index, at) in offsets.iter().enumerate().skip(2) {
+        let r = ObjRef::new(index as u32 + 1, 0);
+        doc.get_counted(r, &work).expect("it reads");
+        let data = doc.stream_decoded_counted(r, Some(&work));
+        // Up to the next object that is found, or else to the end of the file.
+        let start = at + format!("{} 0{between}obj << /Length 3 >> stream\n", r.num).len();
+        let end = offsets.get(index + 1).filter(|_| between == " ");
+        let expected = &out[start..end.map_or(out.len(), |end| *end)];
+        assert!(data.expect("it decodes") == expected, "{how}: {r}");
+    }
+    let stats = work.stats();
+    assert!(stats.work() < 12 * out.len() as u64, "{how}: {stats:?}");
+    Measured {
+        stats,
+        objects: Vec::new(),
+    }
+}
+
+/// **An end that is not there is looked for once in a file and not once for each
+/// stream.** By themselves a thousand looks for it would go through half the file
+/// each, and as many looks for the next object where there is none that a scan
+/// would find.
+#[test]
+fn streams_that_lost_their_end_cost_work_linear_in_the_file() {
+    for how in ["a buffer", "a source", "a repair"] {
+        let measured = [300, 1_200].map(|n| lost_ends(n, " ", how));
+        holds_the_law(&format!("lost ends, {how}"), &measured[0], &measured[1]);
+    }
+    for how in ["a buffer", "a source"] {
+        let measured = [300, 1_200].map(|n| lost_ends(n, "%\n", how));
+        holds_the_law(&format!("no headers, {how}"), &measured[0], &measured[1]);
+    }
+}
+
+/// `n` cross-reference streams (7.5.8), each naming one object and the one before
+/// it, none of which has an `endstream`.
+fn lost_sections(n: u32) -> Measured {
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, body) in with_catalog((0..n).map(string_of_a)).iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
+    }
+    let size = 2 * n + 3;
+    let mut previous = String::new();
+    let mut at = 0;
+    // The first names the catalog and the page tree beside its own.
+    for section in 0..n {
+        at = out.len();
+        let (first, count) = match section {
+            0 => (1, 3),
+            _ => (section + 3, 1),
+        };
+        let own = n + 3 + section;
+        out.extend_from_slice(
+            format!(
+                "{own} 0 obj << /Type /XRef /Size {size} /Root 1 0 R /W [1 4 1] {previous} \
+                 /Index [{first} {count}] /Length {} >> stream\n",
+                6 * count
+            )
+            .as_bytes(),
+        );
+        for num in first..first + count {
+            out.push(1);
+            let offset = u32::try_from(offsets[num as usize - 1]).expect("a small file");
+            out.extend_from_slice(&offset.to_be_bytes());
+            out.push(0);
+        }
+        out.extend_from_slice(b"\nendobj\n");
+        previous = format!("/Prev {at}");
+    }
+    out.extend_from_slice(format!("startxref\n{at}\n%%EOF\n").as_bytes());
+    let numbers: Vec<u32> = (3..3 + n).collect();
+    let read = measure(&out, &numbers, LadderLevel::Trust);
+    for (&num, object) in numbers.iter().zip(&read.objects) {
+        assert_eq!(**object, string_of(num));
+    }
+    let most = 12 * out.len() as u64;
+    assert!(read.stats.work() < most, "{:?}", read.stats);
+    read
+}
+
+/// An object that says its number, `nth` of those behind the catalog and the
+/// page tree.
+fn string_of_a(nth: u32) -> String {
+    format!("(object {})", nth + 3)
+}
+
+#[test]
+fn sections_that_lost_their_end_cost_work_linear_in_the_file() {
+    holds_the_law("sections", &lost_sections(300), &lost_sections(1_200));
 }
 
 /// The counters are the parse's own: a document read twice through the

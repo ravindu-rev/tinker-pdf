@@ -35,6 +35,7 @@ use tinker_pdf_crypto::Permissions;
 use tinker_pdf_filters::FilterError;
 
 use crate::decrypt::{self, Decryptor, EncryptParams, IdentityDecryptor};
+use crate::ends::Ends;
 use crate::headers::{self, ByteAt, Headers};
 use crate::host_security::{self, HandlerFault, SecurityHandler};
 use crate::lexer::Lexer;
@@ -347,6 +348,8 @@ pub struct CosDocument {
     /// more than a look at the next few bytes: the open's look at them all, and
     /// the loads of the objects that it did not find.
     headers: Mutex<Headers>,
+    /// What is remembered of where streams end whose lengths do not say so.
+    pub(crate) ends: Mutex<Ends>,
     store: SlotStore,
     objstm: ObjStmCache,
     /// The repair scanner's index, when the ladder needed one.
@@ -844,6 +847,7 @@ impl CosDocument {
             awaited: Mutex::new(None),
             unsealed: OnceLock::new(),
             headers: Mutex::default(),
+            ends: Mutex::default(),
             store: SlotStore::new(),
             objstm: ObjStmCache::new(),
             scan: RwLock::new(None),
@@ -1211,6 +1215,7 @@ impl CosDocument {
             awaited: Mutex::new(None),
             unsealed: OnceLock::new(),
             headers: Mutex::new(headers),
+            ends: Mutex::new(built.ends),
             store: SlotStore::new(),
             objstm: ObjStmCache::new(),
             scan: RwLock::new(scan),

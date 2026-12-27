@@ -12,15 +12,17 @@ use core::ops::Range;
 use tinker_pdf_filters as filters;
 
 use crate::doc::{CosDocument, CosError, DocNames};
+use crate::ends::Within;
 use crate::limits;
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object, StreamObj};
+#[cfg(test)]
 use crate::repair::Searches;
 use crate::resolve::Looked;
 use crate::source::Missed;
 use crate::store::{LockExt, ResolveCtx};
 use crate::warn::{WarningKind, WarningSink};
-use crate::work::Work;
+use crate::work::{Counter, Work};
 
 /// Counts one run of `r`'s filter chain into `work`, when the operation is
 /// counting: whatever the chain returned, a refusal counted with no bytes.
@@ -45,7 +47,7 @@ pub(crate) fn slice_range<'a>(buf: &'a [u8], range: &Range<u64>) -> &'a [u8] {
 ///
 /// 7.3.8.2 requires an EOL before the keyword; blanks are tolerated because
 /// producers pad. The match is anchored, so nothing is scanned for.
-fn endstream_follows(buf: &[u8], at: u64) -> bool {
+pub(crate) fn endstream_follows(buf: &[u8], at: u64) -> bool {
     let mut i = usize::try_from(at).unwrap_or(usize::MAX);
     let mut skipped = 0usize;
     while skipped < limits::MAX_STREAM_EOL_SKIP
@@ -57,6 +59,47 @@ fn endstream_follows(buf: &[u8], at: u64) -> bool {
     buf.get(i..i + b"endstream".len()) == Some(&b"endstream"[..])
 }
 
+/// Where data that begin at `from` end before the `endstream` at `keyword`:
+/// one EOL before the keyword belongs to the file syntax, not to the data
+/// (7.3.8.2).
+pub(crate) fn data_before(buf: &[u8], from: usize, keyword: usize) -> usize {
+    let mut end = keyword;
+    for eol in *b"\n\r" {
+        if end > from && buf.get(end - 1) == Some(&eol) {
+            end -= 1;
+        }
+    }
+    end
+}
+
+/// What tells where the data of a stream end: the bytes behind their first.
+///
+/// Looked for by each stream for itself, an end that is not there would be
+/// looked for to the end of the file as often as there are streams that have
+/// lost theirs. So whoever asks for more than one remembers what was looked
+/// through: the walks that go forward over a buffer in their
+/// [`Searches`](crate::repair::Searches), and a document, whose streams are
+/// read in any order, in its [`Ends`](crate::ends::Ends).
+pub(crate) trait Behind {
+    /// Why something is not told.
+    type Missing;
+
+    /// Where the bytes end that there are.
+    fn end(&self) -> u64;
+
+    /// Whether `endstream` follows `at` ([`endstream_follows`]).
+    fn is_followed(&mut self, at: u64) -> Result<bool, Self::Missing>;
+
+    /// The first `endstream` from `from` on.
+    fn endstream(&mut self, from: u64) -> Result<Option<u64>, Self::Missing>;
+
+    /// Where data that begin at `from` end before `keyword` ([`data_before`]).
+    fn data_before(&mut self, from: u64, keyword: u64) -> Result<u64, Self::Missing>;
+
+    /// The first object header that begins from `from` on.
+    fn header(&mut self, from: u64) -> Result<Option<u64>, Self::Missing>;
+}
+
 /// The data extent of a stream whose `/Length` has already been resolved.
 ///
 /// 7.3.8.2, verbatim policy: trust `/Length` when the bytes it points at are
@@ -65,64 +108,37 @@ fn endstream_follows(buf: &[u8], at: u64) -> bool {
 /// at the next `N G obj` header or at end of buffer. Trusting the keyword over
 /// the number is what every surviving reader does, because a declared-but-
 /// wrong length is among the most common real-world damage.
-pub(crate) fn resolve_extent(
-    buf: &[u8],
+///
+/// # Errors
+/// What `behind` does not tell, and then nothing is said of the stream.
+pub(crate) fn resolve_extent<B: Behind>(
+    behind: &mut B,
     data_start: u64,
     declared: Option<u64>,
     object: Option<ObjRef>,
     sink: &mut WarningSink,
-) -> Range<u64> {
-    resolve_extent_in(&mut Searches::new(buf), data_start, declared, object, sink)
-}
-
-/// [`resolve_extent`] through a caller's [`Searches`], for a caller that
-/// walks the buffer forward and asks again further on. The repair pass is
-/// one: searching afresh, it would look to the end of the buffer for every
-/// stream that has lost its `endstream`.
-pub(crate) fn resolve_extent_in(
-    search: &mut Searches<'_>,
-    data_start: u64,
-    declared: Option<u64>,
-    object: Option<ObjRef>,
-    sink: &mut WarningSink,
-) -> Range<u64> {
-    let buf = search.buf();
-    let len = buf.len() as u64;
+) -> Result<Range<u64>, B::Missing> {
+    let len = behind.end();
     let start = data_start.min(len);
     if let Some(declared) = declared {
         let end = start.saturating_add(declared);
-        if end <= len && endstream_follows(buf, end) {
-            return start..end;
+        if end <= len && behind.is_followed(end)? {
+            return Ok(start..end);
         }
     }
 
-    let from = usize::try_from(start).unwrap_or(usize::MAX).min(buf.len());
-    match search.next_endstream(from) {
+    match behind.endstream(start)? {
         Some(keyword) => {
-            // One EOL before the keyword belongs to the file syntax, not to
-            // the data (7.3.8.2).
-            let mut end = keyword;
-            if end > from && buf.get(end - 1) == Some(&b'\n') {
-                end -= 1;
-            }
-            if end > from && buf.get(end - 1) == Some(&b'\r') {
-                end -= 1;
-            }
-            let end = end as u64;
-            sink.warn_at(
-                start,
-                object,
-                WarningKind::StreamLengthRecovered {
-                    declared,
-                    actual: end - start,
-                },
-            );
-            start..end
+            let end = behind.data_before(start, keyword)?;
+            let actual = end.saturating_sub(start);
+            let recovered = WarningKind::StreamLengthRecovered { declared, actual };
+            sink.warn_at(start, object, recovered);
+            Ok(start..end)
         }
         None => {
-            let end = search.next_object_header(start).unwrap_or(len);
+            let end = behind.header(start)?.unwrap_or(len);
             sink.warn_at(start, object, WarningKind::StreamEndstreamMissing);
-            start..end.max(start)
+            Ok(start..end)
         }
     }
 }
@@ -461,7 +477,7 @@ impl CosDocument {
     pub fn stream_raw_encrypted(&self, r: ObjRef) -> Result<&[u8], CosError> {
         let object = self.get(r)?;
         let stream = object.as_stream().ok_or(CosError::NotAStream(r))?;
-        let range = self.stream_range(r, stream, &Missed::new());
+        let range = self.stream_range(r, stream, &Missed::new(), &mut WarningSink::new());
         Ok(slice_range(self.buffer.whole(), &range.unwrap_or_default()))
     }
 
@@ -783,6 +799,9 @@ impl CosDocument {
         for warning in sink.unsettled() {
             said(warning.kind);
         }
+        if let Some(work) = work {
+            work.add(Counter::BytesScanned, sink.steps().scanned);
+        }
         self.absorb(sink);
         count_run(work, r, &out);
         out.map(Some)
@@ -894,7 +913,7 @@ impl CosDocument {
         ctx: &mut ResolveCtx,
         sink: &mut WarningSink,
     ) -> Vec<u8> {
-        match self.stream_range(r, stream, ctx.noted()) {
+        match self.stream_range(r, stream, ctx.noted(), sink) {
             Some(range) => self.decrypted_in(r, stream, &range, ctx, sink),
             None => Vec::new(),
         }
@@ -1021,6 +1040,10 @@ impl CosDocument {
     /// the data and warning about a length nobody wrote. A document opened
     /// from a buffer gets the whole buffer and takes one pass.
     ///
+    /// What was looked through for the end of one stream is not looked through
+    /// for that of another ([`crate::ends`]), and no window is put together:
+    /// its bytes are fetched, and those that nobody looked at are looked at.
+    ///
     /// `None` where the bytes are not here yet, which `missed` notes: an extent
     /// computed without them would be cached as this stream's for good.
     fn windowed_extent(
@@ -1030,6 +1053,9 @@ impl CosDocument {
         missed: &Missed,
         sink: &mut WarningSink,
     ) -> Option<Range<u64>> {
+        if stream.data_start > self.buffer.len() {
+            return None;
+        }
         let view = self.buffer.view(missed);
         let slack = limits::MAX_STREAM_EOL_SKIP as u64 + b"endstream".len() as u64;
         let mut want = match stream.len_hint {
@@ -1042,42 +1068,30 @@ impl CosDocument {
                 Some(end) => want.min(end.saturating_sub(stream.data_start)).max(1),
                 None => want,
             };
-            let window = view.window(stream.data_start, asked)?;
-            let reaches_end = window.end() >= self.buffer.len();
-            let local_start = window.local(stream.data_start)?;
+            let mut within = Within::reaching(&view, &self.ends, stream.data_start, asked)?;
             let mut scratch = WarningSink::new();
-            let local = resolve_extent(
-                window.bytes(),
-                local_start,
-                stream.len_hint,
-                Some(r),
-                &mut scratch,
-            );
-            if !reaches_end && local.end >= window.bytes().len() as u64 {
+            let (start, stated) = (stream.data_start, stream.len_hint);
+            let extent = resolve_extent(&mut within, start, stated, Some(r), &mut scratch);
+            sink.scanned(within.gone());
+            let extent = extent.ok()?;
+            if !within.reaches_the_end() && extent.end >= within.end() {
                 // The head ceiling was a guess; an extent that ran into it is
                 // the stream saying otherwise.
                 ceiling = None;
                 want = want.saturating_mul(2);
                 continue;
             }
-            sink.extend(
-                scratch
-                    .take()
-                    .into_iter()
-                    .map(|mut warning| {
-                        warning.offset = window.abs(warning.offset);
-                        warning
-                    })
-                    .collect::<Vec<_>>(),
-            );
-            return Some(window.abs(local.start)..window.abs(local.end));
+            sink.extend(scratch.take());
+            return Some(extent);
         }
     }
 
     /// The stream's data extent, computed once per object and remembered.
     ///
     /// Recovery scans the buffer and warns, and neither should happen twice
-    /// for the same stream just because a caller read it twice.
+    /// for the same stream just because a caller read it twice. What it warns of
+    /// is this document's to say, and the bytes it looked through are counted
+    /// into `counting`.
     ///
     /// `None` where the bytes that tell it are not here, which `missed` notes.
     /// A miss never publishes: an extent measured over bytes that were not
@@ -1088,12 +1102,15 @@ impl CosDocument {
         r: ObjRef,
         stream: &StreamObj,
         missed: &Missed,
+        counting: &mut WarningSink,
     ) -> Option<Range<u64>> {
         if let Some(range) = self.stream_ranges.read_lock().get(&r.num) {
             return Some(range.clone());
         }
         let mut sink = WarningSink::new();
-        let range = self.windowed_extent(r, stream, missed, &mut sink)?;
+        let range = self.windowed_extent(r, stream, missed, &mut sink);
+        counting.add_steps(sink.steps());
+        let range = range?;
         let mut cache = self.stream_ranges.write_lock();
         // Another thread may have computed the same extent meanwhile; its
         // warnings are already recorded, so this one's are dropped.
@@ -1113,7 +1130,8 @@ mod tests {
 
     fn extent(buf: &[u8], start: u64, declared: Option<u64>) -> (Range<u64>, Vec<WarningKind>) {
         let mut sink = WarningSink::new();
-        let range = resolve_extent(buf, start, declared, None, &mut sink);
+        let mut search = Searches::new(buf);
+        let Ok(range) = resolve_extent(&mut search, start, declared, None, &mut sink);
         let kinds = sink.warnings().iter().map(|w| w.kind).collect();
         (range, kinds)
     }

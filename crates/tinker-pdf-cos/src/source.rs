@@ -838,6 +838,16 @@ impl Backing {
         }
     }
 
+    /// Fetches what is not in hand of `range`, clamped to the document, with
+    /// the reads that a window of it takes ([`Backing::window`]).
+    fn hold(&self, range: Range<u64>) -> Result<(), SourceMiss> {
+        match self {
+            Backing::Whole(_) | Backing::Segments(_) => Ok(()),
+            Backing::Chunked(cache) if cache.whole.get().is_some() => Ok(()),
+            Backing::Chunked(cache) => cache.over(&range).map(drop),
+        }
+    }
+
     /// Every byte, fetching whatever is missing.
     pub(crate) fn materialise(&self) -> Result<Arc<[u8]>, SourceMiss> {
         match self {
@@ -1070,11 +1080,27 @@ impl ChunkCache {
     fn window(&self, range: Range<u64>) -> Result<Arc<[u8]>, SourceMiss> {
         let start = range.start.min(self.len);
         let end = range.end.min(self.len).max(start);
-        if start == end {
-            return Ok(Arc::from(&[][..]));
-        }
         if let Some(whole) = self.whole.get() {
             return Ok(Arc::from(clamped(whole, &(start..end))));
+        }
+        let chunks = self.over(&range)?;
+        let first = start / CHUNK_SIZE;
+        let mut out = Vec::with_capacity((end - start) as usize);
+        for (index, chunk) in (first..).zip(&chunks) {
+            let base = index.saturating_mul(CHUNK_SIZE);
+            let from = start.saturating_sub(base).min(chunk.len() as u64);
+            let to = end.saturating_sub(base).min(chunk.len() as u64);
+            out.extend_from_slice(chunk.get(from as usize..to as usize).unwrap_or(&[]));
+        }
+        Ok(Arc::from(out))
+    }
+
+    /// The chunks that `range` lies over, clamped to the document.
+    fn over(&self, range: &Range<u64>) -> Result<Vec<Arc<[u8]>>, SourceMiss> {
+        let start = range.start.min(self.len);
+        let end = range.end.min(self.len);
+        if start >= end {
+            return Ok(Vec::new());
         }
         let first = start / CHUNK_SIZE;
         let last = (end - 1) / CHUNK_SIZE;
@@ -1103,14 +1129,7 @@ impl ChunkCache {
             chunks.extend(run.inspect_err(|miss| self.misses.count(miss))?);
             index = past;
         }
-        let mut out = Vec::with_capacity((end - start) as usize);
-        for (index, chunk) in (first..).zip(&chunks) {
-            let base = index.saturating_mul(CHUNK_SIZE);
-            let from = start.saturating_sub(base).min(chunk.len() as u64);
-            let to = end.saturating_sub(base).min(chunk.len() as u64);
-            out.extend_from_slice(chunk.get(from as usize..to as usize).unwrap_or(&[]));
-        }
-        Ok(Arc::from(out))
+        Ok(chunks)
     }
 
     /// Every byte, held once: read whole from the source, set in place of
@@ -1193,6 +1212,13 @@ impl Window<'_> {
         self.base.saturating_add(local)
     }
 
+    /// Where a document offset is in this window's bytes: their end for one
+    /// that is past it, and their start for one that is before that.
+    pub(crate) fn place(&self, at: u64) -> usize {
+        let place = usize::try_from(at.saturating_sub(self.base)).unwrap_or(usize::MAX);
+        place.min(self.bytes().len())
+    }
+
     /// The document offset just past the last byte this window holds.
     pub(crate) fn end(&self) -> u64 {
         self.base.saturating_add(self.bytes().len() as u64)
@@ -1258,6 +1284,37 @@ impl Bytes<'_> {
                 })
             }
         }
+    }
+}
+
+impl Bytes<'_> {
+    /// Where the window ends that [`Bytes::window`] hands back for these.
+    pub(crate) fn reach(&self, at: u64, want: u64) -> u64 {
+        let end = at.saturating_add(want).min(self.len());
+        match self {
+            Bytes::Whole(_) => self.len(),
+            Bytes::Streamed(..) => end,
+            Bytes::Segmented(segments) => {
+                let held = segments.holding(at);
+                let held = held.map_or(0, |(start, part)| start + part.len() as u64);
+                held.max(end)
+            }
+        }
+    }
+
+    /// Fetches the bytes `range` as a window of them would ([`Bytes::window`]),
+    /// and puts none together; `None` when they are not available, which the
+    /// walk's owner then has noted.
+    pub(crate) fn hold(&self, range: Range<u64>) -> Option<()> {
+        let Bytes::Streamed(backing, missed) = self else {
+            return Some(());
+        };
+        backing
+            .hold(range)
+            .map_err(|miss| {
+                let _ = missed.set(miss);
+            })
+            .ok()
     }
 }
 

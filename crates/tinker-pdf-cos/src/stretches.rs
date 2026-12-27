@@ -16,7 +16,7 @@ use crate::object::{ObjRef, Object};
 use crate::parse::{parse_indirect_at, parse_object_at};
 use crate::repair::Searches;
 use crate::store::ResolveCtx;
-use crate::streams::resolve_extent_in;
+use crate::streams::resolve_extent;
 use crate::validate::header_at;
 use crate::warn::WarningSink;
 use crate::xref::XrefEntry;
@@ -262,7 +262,7 @@ impl Walk<'_> {
                 let length = self.doc.resolve_key(&stream.dict, Name::LENGTH).as_int();
                 let length = length.and_then(|length| u64::try_from(length).ok());
                 let search = &mut self.search;
-                let data = resolve_extent_in(search, stream.data_start, length, None, &mut sink);
+                let Ok(data) = resolve_extent(search, stream.data_start, length, None, &mut sink);
                 let word = past_space(self.buf, data.end);
                 match self.rest(word).starts_with(b"endstream") {
                     true => word + b"endstream".len() as u64,

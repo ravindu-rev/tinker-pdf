@@ -331,11 +331,13 @@ pub struct Stats {
     pub objects_parsed: u64,
     /// Bytes looked through rather than lexed, one step a byte: those the repair
     /// scan's keyword searches examined, where a search that remembered its
-    /// answer examines nothing again, and those gone over between where a
-    /// cross-reference entry leads and a header that is not among the next few,
-    /// where one look goes by what another remembered.
+    /// answer examines nothing again; those gone over between where a
+    /// cross-reference entry leads and a header that is not among the next few;
+    /// and those gone through for the end of a stream whose length does not say
+    /// it (7.3.8.2). In both of these one look goes by what another remembered.
     ///
-    /// Counted with `tokens_lexed`.
+    /// Counted with `tokens_lexed`, and for the end of a stream by the counted
+    /// reads of its data too ([`crate::CosDocument::stream_decoded_counted`]).
     pub bytes_scanned: u64,
     /// Tokens the content interpreter took from its tokenizer: each operand
     /// and each operator of the stream it was handed, and of every form, soft

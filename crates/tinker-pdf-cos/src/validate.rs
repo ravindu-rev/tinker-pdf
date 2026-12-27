@@ -45,8 +45,10 @@ pub(crate) mod hints;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
+use std::sync::Mutex;
 
 use crate::doc::{CosDocument, LadderLevel};
+use crate::ends::{Ends, Within};
 use crate::headers::{Headers, Placed};
 use crate::lexer::is_whitespace;
 use crate::limits;
@@ -54,6 +56,8 @@ use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object, StreamObj};
 use crate::parse::{parse_indirect_at, parse_object_at};
 use crate::resolve::{array_at, integer_at, Resolve};
+use crate::source::Bytes;
+use crate::streams::Behind;
 use crate::warn::{WarningKind, WarningSink};
 
 /// Which half of the verdict a rule belongs to.
@@ -1585,8 +1589,8 @@ struct Validator<'a> {
     /// What was read of the objects that entries for others lead to, by where the
     /// generation of each stands ([`Validator::body`]).
     led_to: BTreeMap<u64, Body>,
-    /// Where each `endstream` of the file is, once one was looked for.
-    ends: Option<Vec<usize>>,
+    /// What is remembered of where streams end whose lengths do not say so.
+    ends: Mutex<Ends>,
 }
 
 /// What an entry is told of the object it leads to, which is the same for every
@@ -1615,7 +1619,7 @@ impl Validator<'_> {
             waiting: Vec::new(),
             headers: Headers::default(),
             led_to: BTreeMap::new(),
-            ends: None,
+            ends: Mutex::default(),
         }
     }
 
@@ -2457,7 +2461,7 @@ impl Validator<'_> {
 
     /// What is wrong of the length of `stream`: 7.3.8 has it reach `endstream`
     /// exactly.
-    fn extent(&mut self, stream: &StreamObj) -> Option<DefectKind> {
+    fn extent(&self, stream: &StreamObj) -> Option<DefectKind> {
         // 7.3.8.2: an indirect /Length is legal, so it is resolved here — but
         // through the store's plain lookup, never through a recovery.
         let declared = match stream.len_hint {
@@ -2489,23 +2493,15 @@ impl Validator<'_> {
             skipped += 1;
         }
         let behind = self.buf.get(at..).unwrap_or_default();
-        (!behind.starts_with(b"endstream")).then(|| DefectKind::StreamLengthNotExact {
-            declared,
-            actual: self.endstream(start).map(|end| (end - start) as u64),
+        (!behind.starts_with(b"endstream")).then(|| {
+            // Any number of streams may have none of their own.
+            let view = Bytes::Whole(self.buf);
+            let mut within = Within::of(&view, &self.ends, view.len());
+            let start = start as u64;
+            let actual = within.endstream(start).ok().flatten();
+            let actual = actual.map(|end| end - start);
+            DefectKind::StreamLengthNotExact { declared, actual }
         })
-    }
-
-    /// Where the first `endstream` is from `from` on. They are all looked for at
-    /// once: any number of streams may have none of their own.
-    fn endstream(&mut self, from: usize) -> Option<usize> {
-        const WORD: &[u8] = b"endstream";
-        let buf = self.buf;
-        let ends = self.ends.get_or_insert_with(|| {
-            let words = buf.windows(WORD.len()).enumerate();
-            let ends = words.filter(|(_, word)| *word == WORD);
-            ends.map(|(at, _)| at).collect()
-        });
-        ends.get(ends.partition_point(|at| *at < from)).copied()
     }
 
     /// The type-2 entries that name `container`, each an object's number and

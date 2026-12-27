@@ -23,6 +23,7 @@
 //! document's warning list; the repairs that are actually used warn at the
 //! point of use.
 
+use core::convert::Infallible;
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -32,7 +33,7 @@ use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::parse::parse_indirect_at;
 use crate::source::{Missed, SourceMiss};
-use crate::streams::resolve_extent_in;
+use crate::streams::{data_before, endstream_follows, resolve_extent, Behind};
 use crate::warn::{ParseSteps, Warning, WarningKind, WarningSink};
 use crate::xref::XrefEntry;
 
@@ -224,7 +225,7 @@ impl<'a> Searches<'a> {
     }
 
     /// The buffer searched.
-    pub(crate) const fn buf(&self) -> &'a [u8] {
+    const fn buf(&self) -> &'a [u8] {
         self.buf
     }
 
@@ -266,6 +267,33 @@ impl<'a> Searches<'a> {
             i = p + 1;
         }
         None
+    }
+}
+
+impl Behind for Searches<'_> {
+    type Missing = Infallible;
+
+    fn end(&self) -> u64 {
+        self.buf.len() as u64
+    }
+
+    fn is_followed(&mut self, at: u64) -> Result<bool, Infallible> {
+        Ok(endstream_follows(self.buf, at))
+    }
+
+    fn endstream(&mut self, from: u64) -> Result<Option<u64>, Infallible> {
+        let from = usize::try_from(from).unwrap_or(usize::MAX);
+        let found = self.next_endstream(from.min(self.buf.len()));
+        Ok(found.map(|at| at as u64))
+    }
+
+    fn data_before(&mut self, from: u64, keyword: u64) -> Result<u64, Infallible> {
+        let place = |at: u64| usize::try_from(at).unwrap_or(usize::MAX);
+        Ok(data_before(self.buf, place(from), place(keyword)) as u64)
+    }
+
+    fn header(&mut self, from: u64) -> Result<Option<u64>, Infallible> {
+        Ok(self.next_object_header(from))
     }
 }
 
@@ -435,8 +463,8 @@ impl ScanIndex {
 
         match parsed.object.as_stream() {
             Some(stream) => {
-                let range =
-                    resolve_extent_in(search, stream.data_start, stream.len_hint, None, scratch);
+                let Ok(range) =
+                    resolve_extent(search, stream.data_start, stream.len_hint, None, scratch);
                 let end = usize::try_from(range.end)
                     .unwrap_or(usize::MAX)
                     .min(buf.len());
@@ -619,7 +647,7 @@ impl CosDocument {
             let at = self.ref_of(num);
             let object = self.get(at);
             if let Some(stream) = object.as_deref().ok().and_then(Object::as_stream) {
-                self.stream_range(at, stream, &Missed::new());
+                self.stream_range(at, stream, &Missed::new(), &mut WarningSink::new());
             }
         }
     }

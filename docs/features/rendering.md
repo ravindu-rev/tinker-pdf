@@ -3464,11 +3464,13 @@ reading-order inference interprets, which no render does
 ([content and text](content-and-text.md)); `tokens_lexed`,
 `xref_entries_read`, `objects_parsed` and `bytes_scanned`, the COS parser's
 steps — each token its lexer produced, each cross-reference row read, each
-indirect object parsed and each byte looked through for a keyword or for a
-header a long way behind its entry — which only `CosDocument::open_counted`,
-`CosDocument::reopen_counted` and `CosDocument::get_counted` count
-([opening](opening.md)), and `DocumentEditor::view_counted`, the view page
-objects are read from ([editing](editing.md));
+indirect object parsed and each byte looked through for a keyword, for a
+header a long way behind its entry or for the end of a stream — which only
+`CosDocument::open_counted`, `CosDocument::reopen_counted` and
+`CosDocument::get_counted` count ([opening](opening.md)), and
+`DocumentEditor::view_counted`, the view page objects are read from
+([editing](editing.md)), but that what was looked through for the end of a
+stream is counted by every counted read of its data too;
 `content_tokens_read` and `operators_run`, each token the content interpreter
 took and each operator it ran, nested content included, which only
 `tinker_pdf_content::interpret_counted` and its siblings count

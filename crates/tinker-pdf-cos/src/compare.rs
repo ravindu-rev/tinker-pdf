@@ -341,7 +341,8 @@ impl Stored for CosDocument {
 
     fn lies(&self, r: ObjRef) -> Option<Range<u64>> {
         let object = CosDocument::get(self, r).ok()?;
-        self.stream_range(r, object.as_stream()?, &Missed::new())
+        let (missed, mut sink) = (Missed::new(), WarningSink::new());
+        self.stream_range(r, object.as_stream()?, &missed, &mut sink)
     }
 }
 

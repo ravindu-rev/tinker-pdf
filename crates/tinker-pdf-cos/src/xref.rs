@@ -14,10 +14,12 @@
 use core::cell::RefCell;
 use core::ops::Range;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Mutex, PoisonError};
 
 use tinker_pdf_filters as filters;
 
 use crate::doc::DocNames;
+use crate::ends::{Ends, Within};
 use crate::lexer::{Keyword, Lexer, TokenKind};
 use crate::limits;
 use crate::name::Name;
@@ -311,6 +313,8 @@ pub(crate) struct XrefBuild {
     pub sections: usize,
     /// Whether the chain went on past what [`limits`] let the walk read.
     pub cut: bool,
+    /// What the walk found of where streams end, for the document's own reads.
+    pub ends: Ends,
 }
 
 /// The `N G obj` header at `offset`, if there is one: the first three tokens
@@ -486,6 +490,7 @@ fn build_with(
         unread: len,
         undecoded: limits::MAX_XREF_DECODED,
         searched: RefCell::default(),
+        ends: Mutex::default(),
     };
     walker.walk(start, max_sections, sink);
     let mut trailer = Dict::new();
@@ -502,6 +507,10 @@ fn build_with(
         cut: walker.cut,
         revisions: revisions_of(walker.sections, len),
         trailer,
+        ends: walker
+            .ends
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner),
     }
 }
 
@@ -584,6 +593,9 @@ struct Walker<'a> {
     undecoded: u64,
     /// The searches made for an `%%EOF`: where each began, and what it found.
     searched: RefCell<BTreeMap<u64, u64>>,
+    /// What is remembered of where the cross-reference streams end whose
+    /// lengths do not say so.
+    ends: Mutex<Ends>,
 }
 
 /// One subsection header: the first object number, and how many entries
@@ -965,15 +977,14 @@ impl Walker<'_> {
             None => self.first_window,
         };
         let data = self.bytes.window(data_start, want_data)?;
-        let local_start = data.local(data_start)?;
-        let local_range = resolve_extent(
-            data.bytes(),
-            local_start,
-            stream.len_hint,
-            Some(parsed.reference),
-            sink,
-        );
-        let raw = slice_range(data.bytes(), &local_range);
+        data.local(data_start)?;
+        let mut within = Within::of(&self.bytes, &self.ends, data.end());
+        let (stated, object) = (stream.len_hint, Some(parsed.reference));
+        let extent = resolve_extent(&mut within, data_start, stated, object, sink);
+        sink.scanned(within.gone());
+        let extent = extent.ok()?;
+        let place = |at: u64| data.place(at) as u64;
+        let raw = slice_range(data.bytes(), &(place(extent.start)..place(extent.end)));
         // An indirect value inside a cross-reference stream's own dictionary
         // cannot be resolved: the table that would find it is this one.
         let chain = build_chain(
@@ -1009,7 +1020,7 @@ impl Walker<'_> {
 
         // The data window is released before the table is applied: it borrows
         // the walker, and applying entries needs it back.
-        let data_end = data.abs(local_range.end);
+        let data_end = extent.end;
         drop(data);
         self.undecoded = self.undecoded.saturating_sub(decoded.len() as u64);
         self.apply_xref_stream(&stream.dict, &decoded, at, sink);
@@ -1414,6 +1425,7 @@ mod tests {
             unread: buf.len() as u64,
             undecoded: limits::MAX_XREF_DECODED,
             searched: RefCell::default(),
+            ends: Mutex::default(),
         }
     }
 

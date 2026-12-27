@@ -105,6 +105,7 @@ pub mod xref;
 mod build_text;
 mod compare;
 mod copy;
+mod ends;
 mod headers;
 mod kids;
 mod objstm;
