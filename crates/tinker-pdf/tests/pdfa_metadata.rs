@@ -56,7 +56,7 @@ use tinker_pdf::{Document, FindingKind, PdfACoverage};
 /// was built to produce. [`a_conforming_document_has_no_findings`] is what
 /// keeps that true as the rule set grows.
 fn document(packet: &str, info: Option<&str>) -> Vec<u8> {
-    document_with(packet, info, None)
+    document_with(packet, info, None, 1)
 }
 
 /// The same, with `page` as the **page's** own `/Metadata` alongside the
@@ -67,10 +67,11 @@ fn document(packet: &str, info: Option<&str>) -> Vec<u8> {
 /// is enough, because the extra term is "the main package" rather than "some
 /// other page's".
 fn document_with_page_metadata(packet: &str, page: &str) -> Vec<u8> {
-    document_with(packet, None, Some(page))
+    document_with(packet, None, Some(page), 1)
 }
 
-fn document_with(packet: &str, info: Option<&str>, page: Option<&str>) -> Vec<u8> {
+/// Of `pages` pages, each like the other: `page` is the one packet of them all.
+fn document_with(packet: &str, info: Option<&str>, page: Option<&str>, pages: u32) -> Vec<u8> {
     let stream = packet.as_bytes();
     let metadata = |bytes: &[u8]| {
         let mut body = format!(
@@ -87,13 +88,17 @@ fn document_with(packet: &str, info: Option<&str>, page: Option<&str>) -> Vec<u8
     } else {
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>".to_vec()
     };
+    // The first is object 3, and the others come after the rest.
+    let others = 7..6 + pages;
+    let kids: String = others.clone().map(|num| format!(" {num} 0 R")).collect();
+    let tree = format!("<< /Type /Pages /Kids [3 0 R{kids}] /Count {pages} >>");
     let mut objects: Vec<(u32, Vec<u8>)> = vec![
         (
             1,
             b"<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R >>".to_vec(),
         ),
-        (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec()),
-        (3, page_dict),
+        (2, tree.into_bytes()),
+        (3, page_dict.clone()),
         (4, metadata(stream)),
     ];
     if let Some(info) = info {
@@ -102,6 +107,7 @@ fn document_with(packet: &str, info: Option<&str>, page: Option<&str>) -> Vec<u8
     if let Some(page) = page {
         objects.push((6, metadata(page.as_bytes())));
     }
+    objects.extend(others.map(|num| (num, page_dict.clone())));
 
     // The highest object number rather than the count of them, because these
     // fixtures number sparsely: a file with a page packet and no `/Info`
@@ -1184,6 +1190,47 @@ fn only_parts_two_and_three_read_the_main_packages_descriptions() {
             Vec::new(),
             "part {part}"
         );
+    }
+}
+
+/// **A packet that several pages have is judged once**, as the first one's: what is wrong with
+/// it is wrong with one stream, and a file may have any number of pages name it.
+#[test]
+fn a_packet_that_pages_share_is_judged_once() {
+    const CUSTOM: &str = r#"xmlns:cs="http://example.invalid/ns/""#;
+    let page = typed("2", CUSTOM, "<cs:Machine>M17</cs:Machine>").replacen(
+        r#"id="W5M0MpCehiHzreSzNTczkc9d"?>"#,
+        r#"id="W5M0MpCehiHzreSzNTczkc9d" bytes="9"?>"#,
+        1,
+    );
+    for pages in [1, 3] {
+        let shared = document_with(&claiming("2", "B"), None, Some(&page), pages);
+        let document = Document::open(shared).expect("the fixture opens");
+        assert_eq!(document.page_count(), pages);
+        let found = document.validate_pdfa().findings;
+        let found = found.into_iter().map(|finding| {
+            let object = finding.object.map(|object| object.num);
+            (finding.clause.0, object)
+        });
+        let clauses = ["6.6.2.1", "6.6.2.3"].map(|clause| (clause.to_string(), Some(3)));
+        assert_eq!(found.collect::<Vec<_>>(), clauses, "{pages} pages");
+    }
+}
+
+/// **A namespace is kept as far as the reader has a name be long.** A schema that describes a
+/// property in a longer one describes it, and what is found of one that none describes is no
+/// longer than that, however long the namespace that the packet declares for it.
+#[test]
+fn a_long_namespace_is_kept_as_far_as_a_name_is_long() {
+    let long = format!("http://example.invalid/{}/", "n".repeat(5_000));
+    let bindings = format!("xmlns:cs=\"{long}\"");
+    let properties = "<cs:Machine>M17</cs:Machine><cs:Other>1</cs:Other>".to_string();
+    for part in ["1", "2", "3"] {
+        let described = properties.clone() + &describing(&long, "Machine");
+        let found = typed_findings(part, &bindings, &described);
+        let property = format!("{{{}}}Other", &long[..1024]);
+        assert_eq!(found, [FindingKind::XmpPropertyUndescribed { property }]);
+        assert_eq!(typed_findings(part, &bindings, &properties).len(), 2);
     }
 }
 

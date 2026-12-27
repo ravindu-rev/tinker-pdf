@@ -33,9 +33,11 @@
 //! read would report every conforming file that uses one — which is why they
 //! arrived in one commit.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use tinker_pdf_cos::{decode_text_string, parse_date, CosDocument, Date, Dict, ObjRef};
+use tinker_pdf_xml::limits::MAX_XML_NAME_LEN;
 use tinker_pdf_xml::{Event, Name, Source};
 
 use super::xmp_extension::Extensions;
@@ -178,9 +180,9 @@ pub(super) fn rules(
     // read for properties: the header is an instruction ahead of the first
     // element, and a packet whose body does not parse still has one.
     packet_header(&packet, None, out);
-    for (reference, page) in page_packets(&document.inner, work) {
-        packet_header(&page, Some(reference), out);
-    }
+    each_page_packet(&document.inner, work, |page, packet| {
+        packet_header(packet, Some(page), out);
+    });
 
     let Some(properties) = properties(&packet) else {
         out.push(Raw::file(
@@ -550,9 +552,20 @@ pub(super) fn properties(packet: &[u8]) -> Option<Properties> {
 // there is no counterpart anywhere under `PDF_A-4` - ISO 19005-4 dropped the
 // restriction rather than renumbering it.
 
+/// As much as is kept of a namespace, to tell it from others by and to show in a finding: as many
+/// bytes as the reader takes for a name. A packet may declare a longer one once and have any
+/// number of properties in it.
+pub(super) fn kept(namespace: &str) -> &str {
+    let mut end = namespace.len().min(MAX_XML_NAME_LEN);
+    while !namespace.is_char_boundary(end) {
+        end -= 1;
+    }
+    &namespace[..end]
+}
+
 /// A top-level property found in the packet, and the shape its value took.
 struct Found {
-    /// The resolved namespace URI.
+    /// The resolved namespace URI, as [`kept`] has it.
     namespace: String,
     /// The local name.
     local: String,
@@ -570,7 +583,7 @@ struct Found {
 
 /// The property currently being read, and the depth its element opened at.
 struct Pending {
-    /// The resolved namespace URI.
+    /// The resolved namespace URI, as [`kept`] has it.
     namespace: String,
     /// The local name.
     local: String,
@@ -600,8 +613,8 @@ fn is_rdf(name: &Name<'_>, local: &str) -> bool {
 }
 
 /// Whether a path entry is the RDF element `local`.
-fn is_rdf_element(entry: Option<&(Option<String>, String)>, local: &str) -> bool {
-    entry.is_some_and(|(namespace, name)| name == local && namespace.as_deref() == Some(RDF))
+fn is_rdf_element(entry: Option<&Option<String>>, local: &str) -> bool {
+    entry.is_some_and(|name| name.as_deref() == Some(local))
 }
 
 /// Whether the element about to open is a child of an `rdf:Description` that
@@ -613,7 +626,7 @@ fn is_rdf_element(entry: Option<&(Option<String>, String)>, local: &str) -> bool
 /// every property of the wrapped form as a structure field and reports
 /// nothing. That is exactly what the first build of this rule did, and the
 /// corpus said so by not moving at all.
-fn parent_is_a_top_level_description(path: &[(Option<String>, String)]) -> bool {
+fn parent_is_a_top_level_description(path: &[Option<String>]) -> bool {
     let depth = path.len();
     depth >= 2
         && is_rdf_element(path.get(depth - 1), "Description")
@@ -638,10 +651,10 @@ fn top_level_properties(packet: &[u8]) -> Vec<Found> {
     let reader = source.reader(&limits);
 
     let mut found = Vec::new();
-    // The element names on the way down. Only the two above the cursor are
-    // ever consulted, but the whole path is kept because depth is what says
-    // which two those are.
-    let mut path: Vec<(Option<String>, String)> = Vec::new();
+    // The elements on the way down, each by its local name where it is RDF's
+    // own. Only the two above the cursor are ever consulted, but the whole
+    // path is kept because depth is what says which two those are.
+    let mut path: Vec<Option<String>> = Vec::new();
     let mut pending: Option<Pending> = None;
     // Path depth of the `rdf:Alt` whose items are being inspected for
     // `xml:lang`.
@@ -663,8 +676,7 @@ fn top_level_properties(packet: &[u8]) -> Vec<Found> {
             Event::Start(element) => {
                 let name = element.name();
                 let depth = path.len();
-                let namespace = name.namespace().map(str::to_string);
-                let local = name.local().to_string();
+                let of_rdf = (name.namespace() == Some(RDF)).then(|| name.local().to_string());
 
                 if let Some(open) = pending.as_mut() {
                     if depth == open.depth + 1 && !open.settled {
@@ -700,9 +712,7 @@ fn top_level_properties(packet: &[u8]) -> Vec<Found> {
                         open.values.push(String::new());
                         open.text_at = Some(depth);
                     }
-                } else if parent_is_a_top_level_description(&path)
-                    && namespace.as_deref() != Some(RDF)
-                {
+                } else if parent_is_a_top_level_description(&path) && of_rdf.is_none() {
                     // A property element. Its own attributes can settle the
                     // form before any child is seen: `rdf:parseType="Resource"`
                     // and the shorthand in which a structure's fields are
@@ -716,8 +726,8 @@ fn top_level_properties(packet: &[u8]) -> Vec<Found> {
                         .any(|attribute| is_a_field_of_a_structure(attribute.name()));
                     let structure = resource || shorthand;
                     pending = Some(Pending {
-                        namespace: namespace.clone().unwrap_or_default(),
-                        local: local.clone(),
+                        namespace: kept(name.namespace().unwrap_or_default()).to_string(),
+                        local: name.local().to_string(),
                         depth,
                         written: if structure {
                             Written::Structure
@@ -741,10 +751,7 @@ fn top_level_properties(packet: &[u8]) -> Vec<Found> {
                 // `rdf:Description` itself: `<rdf:Description dc:format="…"/>`.
                 // An attribute value is one string, so the form is simple by
                 // construction.
-                if local == "Description"
-                    && namespace.as_deref() == Some(RDF)
-                    && is_rdf_element(path.last(), "RDF")
-                {
+                if of_rdf.as_deref() == Some("Description") && is_rdf_element(path.last(), "RDF") {
                     for attribute in element.attributes() {
                         if !is_a_field_of_a_structure(attribute.name()) {
                             continue;
@@ -753,7 +760,7 @@ fn top_level_properties(packet: &[u8]) -> Vec<Found> {
                             continue;
                         };
                         found.push(Found {
-                            namespace: ns.to_string(),
+                            namespace: kept(ns).to_string(),
                             local: attribute.name().local().to_string(),
                             written: Written::Simple,
                             values: vec![attribute.value().to_string()],
@@ -761,7 +768,7 @@ fn top_level_properties(packet: &[u8]) -> Vec<Found> {
                     }
                 }
 
-                path.push((namespace, local));
+                path.push(of_rdf);
             }
             Event::End(_) => {
                 let depth = path.len().saturating_sub(1);
@@ -1025,10 +1032,10 @@ fn predefined_schema_membership(
 ) {
     let main = super::xmp_extension::read(catalog);
     judge_packet(catalog, None, &main, &main, part, out);
-    for (reference, packet) in page_packets(&document.inner, work) {
-        let current = super::xmp_extension::read(&packet);
-        judge_packet(&packet, Some(reference), &current, &main, part, out);
-    }
+    each_page_packet(&document.inner, work, |page, packet| {
+        let current = super::xmp_extension::read(packet);
+        judge_packet(packet, Some(page), &current, &main, part, out);
+    });
 }
 
 /// The most pages a membership walk visits.
@@ -1116,13 +1123,18 @@ fn pseudo_attributes(value: &str) -> Vec<&str> {
     names
 }
 
-/// Every page's own `/Metadata` stream, with the page it belongs to.
+/// Hands `read` every page's own `/Metadata` stream, with the page it belongs to.
 ///
 /// The page's reference rather than the stream's, because ruling 10 asks a
 /// finding to name an object a reader can find, and a metadata stream is
-/// reached through the page that owns it.
-fn page_packets(doc: &CosDocument, work: Option<&Arc<Work>>) -> Vec<(ObjRef, Vec<u8>)> {
-    let mut packets = Vec::new();
+/// reached through the page that owns it. A stream that several pages have is
+/// read once, as the first one's.
+fn each_page_packet(
+    doc: &CosDocument,
+    work: Option<&Arc<Work>>,
+    mut read: impl FnMut(ObjRef, &[u8]),
+) {
+    let mut met = BTreeSet::new();
     for page in crate::stats::pages_upto(doc, MAX_PAGES, work) {
         let Ok(dict) = doc.get(page.reference) else {
             continue;
@@ -1133,12 +1145,13 @@ fn page_packets(doc: &CosDocument, work: Option<&Arc<Work>>) -> Vec<(ObjRef, Vec
         let Some(stream) = dict.get_ref(doc.intern(b"Metadata")) else {
             continue;
         };
-        let Ok(bytes) = crate::stats::decoded(doc, stream, work) else {
+        if !met.insert(stream) {
             continue;
-        };
-        packets.push((page.reference, bytes));
+        }
+        if let Ok(packet) = crate::stats::decoded(doc, stream, work) {
+            read(page.reference, &packet);
+        }
     }
-    packets
 }
 
 /// Judges one packet against the schemas `current` describes and, under parts

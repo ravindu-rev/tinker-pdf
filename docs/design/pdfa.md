@@ -305,10 +305,13 @@ runs under part 4, and `the_table_router_gives_part_four_nothing` holds the
 router to that.
 
 **Membership.** Every top-level property of every packet — the catalog's and
-every page's — belongs to a predefined schema of the revision its part cites,
-or the packet describes it in `pdfaExtension:schemas`. A property that is
-neither is `XmpPropertyUndescribed`, named with its schema's preferred prefix
-where one exists and with its namespace in braces where none does.
+every page's, one that several pages have once, as the first one's — belongs to
+a predefined schema of the revision its part cites, or the packet describes it
+in `pdfaExtension:schemas`. A property that is neither is
+`XmpPropertyUndescribed`, named with its schema's preferred prefix where one
+exists and with its namespace in braces where none does. A namespace is told
+from others and shown by its first 1 024 bytes, as long as the reader has a
+name be (`tinker_pdf_xml::limits::MAX_XML_NAME_LEN`).
 
 **Part 2 has a term part 1 does not, and it is structural rather than about
 the revision.** veraPDF's part-1 profile asks `isPredefinedInXMP2004 ||

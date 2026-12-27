@@ -85,6 +85,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use tinker_pdf_xml::{Element, Event, Name, Source};
 
+use super::xmp::kept;
 use super::FindingKind;
 
 /// The container schema's namespace: `pdfaExtension:schemas` lives here.
@@ -193,8 +194,9 @@ struct Node {
 
 /// What the packet's extension schemas describe, and what is wrong with them.
 pub(super) struct Extensions {
-    /// The `(namespace URI, property name)` pairs the packet describes.
-    described: BTreeSet<(String, String)>,
+    /// The names of the properties the packet describes, by their namespace,
+    /// as [`kept`] has it.
+    described: BTreeMap<String, BTreeSet<String>>,
     /// Findings about the descriptions themselves, deduplicated and ordered.
     pub(super) defects: Vec<FindingKind>,
 }
@@ -204,19 +206,15 @@ impl Extensions {
     /// not there.
     pub(super) fn none() -> Extensions {
         Extensions {
-            described: BTreeSet::new(),
+            described: BTreeMap::new(),
             defects: Vec::new(),
         }
     }
 
     /// Whether this packet describes the property `local` in `namespace`.
     pub(super) fn describes(&self, namespace: &str, local: &str) -> bool {
-        // A scan rather than a lookup, to answer the question without
-        // allocating a pair to ask it with. The set is a packet's own
-        // extension schemas, which is nothing or a handful.
-        self.described
-            .iter()
-            .any(|(uri, name)| uri == namespace && name == local)
+        let names = self.described.get(kept(namespace));
+        names.is_some_and(|names| names.contains(local))
     }
 }
 
@@ -258,7 +256,7 @@ pub(super) fn read(packet: &[u8]) -> Extensions {
         match event {
             Event::Start(element) => {
                 let name = element.name();
-                let namespace = name.namespace().unwrap_or_default().to_string();
+                let namespace = name.namespace().unwrap_or_default();
                 let local = name.local().to_string();
 
                 if schemas_at.is_none() {
@@ -283,7 +281,7 @@ pub(super) fn read(packet: &[u8]) -> Extensions {
                     // and was read only for child elements would be reported
                     // as missing every entry it has.
                     attributes_into(&element, &mut nodes[index], &mut misspelled);
-                } else if let Some(vocabulary) = Vocabulary::of(&namespace) {
+                } else if let Some(vocabulary) = Vocabulary::of(namespace) {
                     if name.prefix() != Some(vocabulary.prefix()) {
                         misspelled
                             .insert((vocabulary, name.prefix().unwrap_or_default().to_string()));
@@ -357,7 +355,7 @@ fn finish(
     misspelled: &BTreeSet<(Vocabulary, String)>,
     container_misspelled: &BTreeSet<String>,
 ) -> Extensions {
-    let mut described = BTreeSet::new();
+    let mut described: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     // A set rather than a list, because one packet often repeats the same
     // omission in every description it carries and a finding per repetition
     // says nothing the first one did not.
@@ -386,7 +384,8 @@ fn finish(
         let Some(namespace) = owning_namespace(nodes, node) else {
             continue;
         };
-        described.insert((namespace, name.trim().to_string()));
+        let names = described.entry(kept(namespace).to_string()).or_default();
+        names.insert(name.trim().to_string());
     }
 
     let mut defects = Vec::new();
@@ -409,15 +408,12 @@ fn finish(
 }
 
 /// The `pdfaSchema:namespaceURI` of the schema description that owns `node`.
-fn owning_namespace(nodes: &[Node], node: &Node) -> Option<String> {
+fn owning_namespace<'n>(nodes: &'n [Node], node: &Node) -> Option<&'n str> {
     let mut cursor = node.parent;
     while let Some(index) = cursor {
         let candidate = &nodes[index];
         if candidate.vocabulary == Some(Vocabulary::Schema) {
-            return candidate
-                .entries
-                .get("namespaceURI")
-                .map(|uri| uri.trim().to_string());
+            return candidate.entries.get("namespaceURI").map(|uri| uri.trim());
         }
         cursor = candidate.parent;
     }

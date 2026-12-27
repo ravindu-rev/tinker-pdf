@@ -120,6 +120,12 @@ the resource dictionary itself (7.3.10); each dictionary there is is judged once
 either way, and a finding about one that is no object names the page, form or
 appearance stream whose content first used it.
 
+**A long document is judged by its first 16 384 pages**, and by as many streams
+of their content, for a page tree is a graph that a file can make as large as it
+likes. The verdict does not say that there were more: what a later page draws,
+no rule has read, and `write::save_archival` holds a document to its part no
+further than that.
+
 **The writer refuses at the call.** Under an `ArchivalProfile`,
 `add_base_font` and `add_named_font` return false because the standard 14 have
 no embedded program; a transparent `/ExtGState` or a form's `/Group` is
@@ -260,10 +266,11 @@ part 4's page-level output intent; `page_nodes_visited` counts the nodes each
 walk reads. The width rule's scope counts the fonts it reads and the glyph it
 selects for each distinct code with a stated width. `streams_decoded` counts
 each stream a rule decodes: the XMP packet, read for the claim on every
-validation and again by the packet header rule, and every page's own packet;
-each walk's content streams; the font programs the width rule reads for its
-metrics and its scope for its selections, and the embedding rules for their
-parse; and the output intents' and the colour spaces' ICC profiles.
+validation and again by the packet header rule, and every page's own packet,
+one that several pages have once; each walk's content streams; the font
+programs the width rule reads for its metrics and its scope for its selections,
+and the embedding rules for their parse; and the output intents' and the colour
+spaces' ICC profiles.
 
 ## Refused by name
 
