@@ -124,7 +124,7 @@ pub trait ContentFilter {
 
 /// An operator of a content stream and its operands, as they are written.
 ///
-/// How much of a page's content is comments and white space, which nobody sees:
+/// How much of a page's content is remarks, which nobody sees:
 ///
 /// ```
 /// use tinker_pdf::content_filter::{self, ContentEdits, ContentFilter, ContentOperation};
@@ -421,21 +421,21 @@ impl<'a> ContentState<'a> {
 /// those, after what was written before the call; and [`ContentEdits::remove`]
 /// has it go with nothing in its place.
 ///
-/// What each mark of a watermark program put round its own drawing, taken off a page again, with
-/// what stands between:
+/// The page numbers that a program printed, taken off a page by the marks round them, so that
+/// there is room for others:
 ///
 /// ```
 /// use tinker_pdf::content_filter::{self, ContentEdits, ContentFilter, ContentOperation, Token};
 /// # use tinker_pdf::{Document, DocumentBuilder};
 ///
-/// struct NoWatermark {
+/// struct NoPageNumber {
 ///     is_in_one: bool,
 /// }
 ///
-/// impl ContentFilter for NoWatermark {
+/// impl ContentFilter for NoPageNumber {
 ///     fn operation(&mut self, operation: &ContentOperation<'_>, edits: &mut ContentEdits<'_>) {
-///         let begins = operation.operands().contains(&Token::Name(b"Watermark".to_vec()));
-///         self.is_in_one |= operation.operator() == b"BDC" && begins;
+///         let is_marked = operation.operands().contains(&Token::Name(b"Pagination".to_vec()));
+///         self.is_in_one |= operation.operator() == b"BDC" && is_marked;
 ///         if self.is_in_one {
 ///             edits.remove();
 ///             self.is_in_one = operation.operator() != b"EMC";
@@ -444,12 +444,15 @@ impl<'a> ContentState<'a> {
 /// }
 ///
 /// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
 /// # builder.add_page(200.0, 100.0, |page| {
-/// #     page.raw(b"0 0 9 9 re f /Artifact << /Subtype /Watermark >> BDC 0 0 99 99 re f EMC 1 w");
+/// #     page.raw(b"0 0 9 9 re f /Artifact << /Type /Pagination >> BDC");
+/// #     page.text(b"F", 9.0, 96.0, 10.0, "17");
+/// #     page.raw(b"EMC 1 w");
 /// # });
 /// # let document = Document::open(builder.finish())?;
 /// let mut editor = document.editor();
-/// content_filter::page(&mut editor, 0, &mut NoWatermark { is_in_one: false })?;
+/// content_filter::page(&mut editor, 0, &mut NoPageNumber { is_in_one: false })?;
 /// let page = editor.page_ref(0).ok_or("no page")?;
 /// let content = editor.stream_bytes(editor.page_contents(page)[0]).ok_or("it has none")?;
 /// let words: Vec<_> = content.split(|byte| byte.is_ascii_whitespace()).collect();

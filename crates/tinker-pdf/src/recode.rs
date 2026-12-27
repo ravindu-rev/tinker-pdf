@@ -498,7 +498,7 @@ pub enum ContinuousCodec {
 /// uses `luminance` alone.
 ///
 /// Tables of a program's own, the preset's with the colours kept as well as the light is, and
-/// half as many of them:
+/// a quarter as many of them:
 ///
 /// ```
 /// use tinker_pdf::{ContinuousCodec, JpegPreset, JpegTables};

@@ -723,7 +723,7 @@ impl PwgPage {
 /// Why a page was not written into a stream of PWG Raster, or a stream not
 /// finished. Nothing of the page is in the stream.
 ///
-/// What a page has to be for the stream that a printer was promised:
+/// What is wrong with a stream that a printer would wait for the rest of:
 ///
 /// ```
 /// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
