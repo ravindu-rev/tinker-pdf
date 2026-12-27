@@ -189,6 +189,10 @@ pub struct Stats {
     /// this operation, as its entries are charged. A quantity rather than a
     /// count of steps: [`Stats::work`] leaves it out, and `+` keeps the
     /// larger of two.
+    ///
+    /// Of a counted read of an object ([`crate::CosDocument::get_counted`]) it is
+    /// what the objects kept were read from then, which has a bound with no
+    /// budget stated too.
     pub cache_bytes_held: u64,
     /// Walks of the page tree from its root: each listing of a document's
     /// pages, whatever it found.

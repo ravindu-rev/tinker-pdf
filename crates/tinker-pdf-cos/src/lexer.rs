@@ -376,7 +376,8 @@ impl<'a> Lexer<'a> {
         TokenKind::Name(out)
     }
 
-    /// 7.3.4.2. The cursor is just past the opening parenthesis.
+    /// 7.3.4.2. The cursor is just past the opening parenthesis. A string whose
+    /// closing one never comes is what is left of the buffer.
     fn lex_literal_string(&mut self, start: usize, sink: &mut WarningSink) -> TokenKind {
         let mut out: Vec<u8> = Vec::new();
         let mut depth: u64 = 1;
@@ -458,7 +459,8 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// 7.3.4.3. The cursor is just past the opening angle bracket.
+    /// 7.3.4.3. The cursor is just past the opening angle bracket. A string
+    /// whose closing one never comes is the digits in what is left of the buffer.
     fn lex_hex_string(&mut self, start: usize, sink: &mut WarningSink) -> TokenKind {
         let mut out: Vec<u8> = Vec::new();
         let mut high: Option<u8> = None;

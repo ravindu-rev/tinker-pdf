@@ -19,14 +19,22 @@
 //! ledger's counter, and past the budget the objects least recently
 //! requested that no caller holds are dropped. A later read parses again from
 //! the same immutable bytes and gets an equal value, which is what makes
-//! dropping one safe. With no budget nothing is dropped, and the store is the
-//! table below, as it always was.
+//! dropping one safe.
+//!
+//! **With no budget** nothing is dropped of a file whose objects lie apart, and
+//! the store is the table below. But objects may lie across each other: a string
+//! that has no end is what is left of the file (`crate::lexer`), and any number
+//! of objects may hold one. So what the kept ones were read from is held to a
+//! few times what there is to read ([`KEPT`]), which objects that lie apart
+//! never come to. Past that the longest go first, where no caller holds them, to
+//! make room for one that is shorter; and one that there is no room for is
+//! handed back and kept nowhere, as under a budget.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-use crate::accountant::{Accountant, Entries, ObjectLedger};
+use crate::accountant::{Accountant, Entries, ObjectLedger, ENTRY_BYTES};
 use crate::limits;
 use crate::object::Object;
 use crate::source::{Missed, SourceMiss};
@@ -61,10 +69,98 @@ impl<T> MutexExt<T> for Mutex<T> {
     }
 }
 
+/// How many times over the objects of a file may be read from what it has to
+/// read, and be kept: its bytes, and what its object streams hold. Objects that
+/// lie apart are read from it once.
+pub(crate) const KEPT: u64 = 8;
+
+/// How many bytes an object is read from that is noted for being long.
+const LONG: u64 = 4096;
+
 #[derive(Default)]
 struct Slots {
     dense: Vec<Option<Arc<Object>>>,
     spill: BTreeMap<u32, Arc<Object>>,
+    /// How many bytes the objects here were read from, together.
+    read: u64,
+    /// Those that were read from more than [`LONG`], each by how many.
+    long: BTreeSet<(u64, u32)>,
+}
+
+impl Slots {
+    fn get(&self, num: u32) -> Option<&Arc<Object>> {
+        match usize::try_from(num) {
+            Ok(i) if i < limits::MAX_XREF_SLOTS => self.dense.get(i)?.as_ref(),
+            _ => self.spill.get(&num),
+        }
+    }
+
+    /// Puts `object`, which was read from `extent` bytes, where there is none.
+    fn put(&mut self, num: u32, object: Arc<Object>, extent: u64) {
+        match usize::try_from(num) {
+            Ok(i) if i < limits::MAX_XREF_SLOTS => {
+                if self.dense.len() <= i {
+                    self.dense.resize(i + 1, None);
+                }
+                if let Some(slot) = self.dense.get_mut(i) {
+                    *slot = Some(object);
+                }
+            }
+            _ => {
+                self.spill.insert(num, object);
+            }
+        }
+        self.read = self.read.saturating_add(extent);
+        if extent > LONG {
+            self.long.insert((extent, num));
+        }
+    }
+
+    /// Lets go of the object `num`, which is one of the long ones.
+    fn drop_long(&mut self, extent: u64, num: u32) {
+        self.long.remove(&(extent, num));
+        self.read = self.read.saturating_sub(extent);
+        match usize::try_from(num) {
+            Ok(i) if i < limits::MAX_XREF_SLOTS => {
+                if let Some(slot) = self.dense.get_mut(i) {
+                    *slot = None;
+                }
+            }
+            _ => {
+                self.spill.remove(&num);
+            }
+        }
+    }
+
+    /// Whether there is room among `most` bytes for an object that was read from
+    /// `extent`, once longer ones that no caller holds are let go of, the longest
+    /// first. None is where that would not be enough.
+    fn make_room(&mut self, extent: u64, most: u64) -> bool {
+        let over = self.read.saturating_add(extent).saturating_sub(most);
+        let mut freed = 0u64;
+        let mut going = Vec::new();
+        for &(length, num) in self.long.iter().rev() {
+            if freed >= over || length <= extent {
+                break;
+            }
+            let is_held = self.get(num).is_none_or(|it| Arc::strong_count(it) > 1);
+            if !is_held {
+                freed = freed.saturating_add(length);
+                going.push((length, num));
+            }
+        }
+        if freed < over {
+            return false;
+        }
+        for (length, num) in going {
+            self.drop_long(length, num);
+        }
+        true
+    }
+
+    fn clear(&mut self) {
+        *self = Slots::default();
+    }
 }
 
 /// The slot table: object number to loaded object.
@@ -103,11 +199,7 @@ impl SlotStore {
         if let Some(ledger) = self.budget.get() {
             return ledger.get(self.id, num);
         }
-        let slots = self.slots.read_lock();
-        match usize::try_from(num) {
-            Ok(i) if i < limits::MAX_XREF_SLOTS => slots.dense.get(i).cloned().flatten(),
-            _ => slots.spill.get(&num).cloned(),
-        }
+        self.slots.read_lock().get(num).cloned()
     }
 
     /// Publishes `object` under `num` unless something is already there,
@@ -115,34 +207,42 @@ impl SlotStore {
     /// caller when the returned `Arc` replaces it.
     ///
     /// `charge` is what a ledger is charged for it, where this store has one:
-    /// past that ledger's budget the object is handed back and kept nowhere,
-    /// so that the next read parses it again.
-    pub(crate) fn publish(&self, num: u32, object: Arc<Object>, charge: u64) -> Arc<Object> {
+    /// the bytes it was read from, and [`ENTRY_BYTES`]. Where it has none, `most`
+    /// is how many bytes its objects may be read from together. Past either the
+    /// object is handed back and kept nowhere, so that the next read parses it
+    /// again.
+    pub(crate) fn publish(
+        &self,
+        num: u32,
+        object: Arc<Object>,
+        charge: u64,
+        most: u64,
+    ) -> Arc<Object> {
         if let Some(ledger) = self.budget.get() {
             return ledger.keep(self.id, num, object, charge);
         }
+        let extent = charge.saturating_sub(ENTRY_BYTES);
         let mut slots = self.slots.write_lock();
-        match usize::try_from(num) {
-            Ok(i) if i < limits::MAX_XREF_SLOTS => {
-                if slots.dense.len() <= i {
-                    slots.dense.resize(i + 1, None);
-                }
-                match slots.dense.get_mut(i) {
-                    Some(Some(existing)) => Arc::clone(existing),
-                    Some(slot) => {
-                        *slot = Some(Arc::clone(&object));
-                        object
-                    }
-                    // Unreachable: the resize above guarantees the index.
-                    None => object,
-                }
-            }
-            _ => Arc::clone(
-                slots
-                    .spill
-                    .entry(num)
-                    .or_insert_with(|| Arc::clone(&object)),
-            ),
+        if let Some(existing) = slots.get(num) {
+            return Arc::clone(existing);
+        }
+        if slots.make_room(extent, most) {
+            slots.put(num, Arc::clone(&object), extent);
+        }
+        object
+    }
+
+    /// Whether `object` is what this store keeps under `num`.
+    pub(crate) fn keeps(&self, num: u32, object: &Arc<Object>) -> bool {
+        self.get(num).is_some_and(|kept| Arc::ptr_eq(&kept, object))
+    }
+
+    /// How many bytes the objects that this store keeps were read from, and what
+    /// its ledger is charged for objects where it has one.
+    pub(crate) fn held(&self) -> u64 {
+        match self.budget.get() {
+            Some(ledger) => ledger.charged(),
+            None => self.slots.read_lock().read,
         }
     }
 
@@ -150,11 +250,7 @@ impl SlotStore {
     /// later read reloads from the buffer, which is what installing a
     /// decryptor after the fact needs.
     pub(crate) fn clear(&self) {
-        {
-            let mut slots = self.slots.write_lock();
-            slots.dense.clear();
-            slots.spill.clear();
-        }
+        self.slots.write_lock().clear();
         if let Some(ledger) = self.budget.get() {
             ledger.forget_objects(self.id);
         }
@@ -170,9 +266,7 @@ impl SlotStore {
         if self.budget.set(ledger).is_err() {
             return false;
         }
-        let mut slots = self.slots.write_lock();
-        slots.dense.clear();
-        slots.spill.clear();
+        self.slots.write_lock().clear();
         true
     }
 
@@ -270,18 +364,62 @@ mod tests {
     fn first_publisher_wins_and_later_ones_see_it() {
         let store = SlotStore::new();
         assert!(store.get(3).is_none());
-        let first = store.publish(3, Arc::new(Object::Int(1)), 0);
+        let first = store.publish(3, Arc::new(Object::Int(1)), 0, u64::MAX);
         assert_eq!(*first, Object::Int(1));
-        let second = store.publish(3, Arc::new(Object::Int(2)), 0);
+        let second = store.publish(3, Arc::new(Object::Int(2)), 0, u64::MAX);
         assert_eq!(*second, Object::Int(1));
         assert_eq!(*store.get(3).expect("published"), Object::Int(1));
+    }
+
+    /// **Past what there is room for the longest go first**, and only to make
+    /// room for one that is shorter: none that a caller holds, and none at all
+    /// where that would not be enough.
+    #[test]
+    fn a_store_without_a_budget_lets_go_of_the_longest() {
+        let store = SlotStore::new();
+        let publish = |num: u32, extent: u64| {
+            let object = Arc::new(Object::Int(i64::from(num)));
+            store.publish(num, object, extent + ENTRY_BYTES, 100_000)
+        };
+        let keeps = |num: u32| store.get(num).is_some();
+        let far = limits::MAX_XREF_SLOTS as u32 + 7;
+        drop(publish(1, 30_000));
+        drop(publish(far, 40_000));
+        let held = publish(3, 25_000);
+        drop(publish(4, 5_000));
+        assert_eq!(store.held(), 100_000);
+        // No room, and nothing longer than it.
+        assert_eq!(*publish(5, 60_000), Object::Int(5));
+        assert_eq!((keeps(5), store.held()), (false, 100_000));
+        // The longest of them makes room for one that is shorter.
+        drop(publish(6, 20_000));
+        assert_eq!((keeps(6), keeps(far)), (true, false));
+        assert_eq!(store.held(), 80_000);
+        // The one that is held stays, and those that are no longer do.
+        drop(publish(7, 24_000));
+        assert_eq!(store.held(), 100_000 - 30_000 + 4_000);
+        assert_eq!((keeps(1), keeps(7)), (false, true));
+        drop(publish(8, 24_500));
+        assert_eq!(store.held(), 98_500);
+        drop(publish(9, 24_800));
+        assert_eq!((keeps(3), keeps(9), store.held()), (true, false, 98_500));
+        drop(held);
+        drop(publish(9, 24_800));
+        assert_eq!((keeps(3), keeps(9), store.held()), (false, true, 98_300));
+        // What was let go of is read again like any other.
+        drop(publish(1, 1_000));
+        assert_eq!((keeps(1), store.held()), (true, 99_300));
+        store.clear();
+        assert_eq!((keeps(4), store.held()), (false, 0));
+        assert_eq!(*publish(5, 60_000), Object::Int(5));
+        assert_eq!((keeps(5), store.held()), (true, 60_000));
     }
 
     #[test]
     fn numbers_past_the_dense_cap_spill() {
         let store = SlotStore::new();
         let num = u32::MAX;
-        store.publish(num, Arc::new(Object::Bool(true)), 0);
+        store.publish(num, Arc::new(Object::Bool(true)), 0, u64::MAX);
         assert_eq!(*store.get(num).expect("spilled"), Object::Bool(true));
         assert!(store.get(num - 1).is_none());
     }
@@ -289,7 +427,7 @@ mod tests {
     #[test]
     fn clear_forgets_but_does_not_invalidate() {
         let store = SlotStore::new();
-        let held = store.publish(1, Arc::new(Object::Int(7)), 0);
+        let held = store.publish(1, Arc::new(Object::Int(7)), 0, u64::MAX);
         store.clear();
         assert!(store.get(1).is_none());
         assert_eq!(*held, Object::Int(7));
@@ -339,7 +477,8 @@ mod tests {
                 handles.push(std::thread::spawn(move || {
                     let mut seen = Vec::new();
                     for num in 0..200u32 {
-                        seen.push(store.publish(num, Arc::new(Object::Int(i64::from(t))), 100));
+                        let object = Arc::new(Object::Int(i64::from(t)));
+                        seen.push(store.publish(num, object, 100, u64::MAX));
                     }
                     seen
                 }));
@@ -366,7 +505,12 @@ mod tests {
     fn a_store_under_a_budget_keeps_its_objects_in_the_ledger() {
         let store = SlotStore::new();
         assert!(!store.is_budgeted());
-        drop(store.publish(1, Arc::new(Object::Int(1)), 100));
+        // What a store has room for without a budget is nothing to one that has.
+        let publish = |num: u32, charge: u64| {
+            store.publish(num, Arc::new(Object::Int(i64::from(num))), charge, 0)
+        };
+        drop(store.publish(1, Arc::new(Object::Int(1)), 100, u64::MAX));
+        assert_eq!(store.held(), 100 - ENTRY_BYTES);
         let accountant = Arc::new(Accountant::for_objects(250));
         assert!(store.charge_to(Arc::clone(&accountant)));
         assert!(store.is_budgeted());
@@ -379,16 +523,16 @@ mod tests {
             "charged to the first accountant only"
         );
 
-        drop(store.publish(1, Arc::new(Object::Int(1)), 100));
-        drop(store.publish(2, Arc::new(Object::Int(2)), 100));
-        assert_eq!(accountant.held(), 200);
+        drop(publish(1, 100));
+        drop(publish(2, 100));
+        assert_eq!((accountant.held(), store.held()), (200, 200));
         // A third evicts object 1, the least recently requested.
-        drop(store.publish(3, Arc::new(Object::Int(3)), 100));
+        drop(publish(3, 100));
         assert!(store.get(1).is_none());
         assert_eq!(store.get(3).as_deref(), Some(&Object::Int(3)));
         assert_eq!(accountant.held(), 200);
         // Past the whole budget: handed back, kept nowhere.
-        let large = store.publish(4, Arc::new(Object::Int(4)), 251);
+        let large = publish(4, 251);
         assert_eq!(*large, Object::Int(4));
         assert!(store.get(4).is_none());
 

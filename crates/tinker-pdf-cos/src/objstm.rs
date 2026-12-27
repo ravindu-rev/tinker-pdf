@@ -145,6 +145,8 @@ impl ObjStm {
 #[derive(Debug, Default)]
 pub(crate) struct ObjStmCache {
     streams: RwLock<HashMap<u32, Arc<ObjStm>>>,
+    /// How many bytes the streams kept decode to, together.
+    held: AtomicU64,
     decodes: AtomicU64,
 }
 
@@ -165,13 +167,25 @@ impl ObjStmCache {
     /// decode counter is deliberately left alone — it counts work done, not
     /// results held.
     pub(crate) fn clear(&self) {
-        self.streams.write_lock().clear();
+        let mut streams = self.streams.write_lock();
+        streams.clear();
+        self.held.store(0, Ordering::Relaxed);
     }
 
     /// Publishes a decoded stream, first writer winning as everywhere else.
     pub(crate) fn publish(&self, num: u32, stream: Arc<ObjStm>) -> Arc<ObjStm> {
         let mut streams = self.streams.write_lock();
-        Arc::clone(streams.entry(num).or_insert(stream))
+        let kept = streams.entry(num).or_insert_with(|| {
+            let length = stream.data.len() as u64;
+            self.held.fetch_add(length, Ordering::Relaxed);
+            stream
+        });
+        Arc::clone(kept)
+    }
+
+    /// How many bytes the streams kept decode to, together.
+    pub(crate) fn held(&self) -> u64 {
+        self.held.load(Ordering::Relaxed)
     }
 
     /// Counts one decode. Exposed so the cache can be proven to work: a

@@ -2473,7 +2473,8 @@ impl CosDocument {
     /// tokens lexed and the objects parsed, an object stream's prologue and
     /// the member read out of it, and a repair scan the read had to build. A
     /// read the store answers parses nothing and counts nothing
-    /// (`docs/design/resource-exhaustion.md`, "The counters").
+    /// (`docs/design/resource-exhaustion.md`, "The counters"), but what the
+    /// store holds then ([`Stats::cache_bytes_held`](crate::Stats)).
     ///
     /// ```
     /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, ObjRef, Work};
@@ -2501,6 +2502,7 @@ impl CosDocument {
         let object = self.load(r.num, &mut ctx, &mut sink);
         if let Some(work) = work {
             sink.steps().tally(work);
+            work.cache_held(self.kept());
         }
         self.absorb(sink);
         Ok(object)
@@ -3110,11 +3112,14 @@ impl CosDocument {
         }
         if let Some(object) = self.through_base(num, sink) {
             // The base's store holds it; a store under a budget leaves it
-            // there rather than charging it a second time.
-            if self.store.is_budgeted() {
+            // there rather than charging it a second time. One that had no
+            // room there is kept nowhere.
+            let base = self.base.as_ref();
+            let is_kept = base.is_some_and(|base| base.doc.store.keeps(num, &object));
+            if self.store.is_budgeted() || !is_kept {
                 return object;
             }
-            return self.store.publish(num, object, 0);
+            return self.store.publish(num, object, 0, u64::MAX);
         }
         if ctx.contains(num) {
             sink.warn_at(
@@ -3151,9 +3156,25 @@ impl CosDocument {
             num,
             Arc::new(object),
             extent.saturating_add(crate::accountant::ENTRY_BYTES),
+            self.room(),
         );
         sink.settle(said);
         object
+    }
+
+    /// How many bytes the objects were read from that are kept, by this document
+    /// and by the ones that it was reopened over.
+    fn kept(&self) -> u64 {
+        let base = self.base.as_ref().map_or(0, |base| base.doc.kept());
+        self.store.held().saturating_add(base)
+    }
+
+    /// How many bytes the objects kept may be read from together, where no
+    /// budget says: a few times what this document has to read, which is its
+    /// bytes and what its object streams hold ([`crate::store::KEPT`]).
+    fn room(&self) -> u64 {
+        let read = self.buffer.len().saturating_add(self.objstm.held());
+        read.saturating_mul(crate::store::KEPT)
     }
 
     /// Charges this document's parsed objects to `accountant` from now on

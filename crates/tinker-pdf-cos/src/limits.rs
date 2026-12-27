@@ -10,7 +10,9 @@
 //! steady under decoding — a literal string's escapes never expand (7.3.4.2)
 //! and a hex string yields one byte per two digits (7.3.4.3) — so string
 //! memory is already bounded by the input length, and truncating would corrupt
-//! content to buy nothing.
+//! content to buy nothing. But any number of objects may hold a string that has
+//! no end, which is what is left of the input: what a document keeps of its
+//! objects is bounded for that, in `crate::store`.
 
 /// Maximum array/dictionary nesting the object parser will build (7.3.6,
 /// 7.3.7). Deeper containers are skipped iteratively and read as null, so the

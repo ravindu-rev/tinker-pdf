@@ -3866,22 +3866,32 @@ every fingerprint and `render_regions.rs` pass as they are.
 
 With no budget stated, `tinker-pdf-cos`'s slot store
 (`crates/tinker-pdf-cos/src/store.rs`) keeps every parsed object for the
-document's life. Under a budget stated at open, each object is charged an
-estimate of its bytes — the extent of its tokens in the bytes it was parsed
-from, a count the parser already keeps (for a stream, its dictionary up to its
-data, which a parsed stream does not hold), with the 64 bytes every entry is
-charged beside it — against the same budget, which the facade passes down
-from `CacheLimits` through one accountant that both the store and the
-facade's cache charge (`tinker_pdf_cos::Accountant`, handed to the store by
+document's life, of a file whose objects lie apart. They need not: a string
+that has no end is what is left of the file (7.3.4.2), and thousands of objects
+may each hold one. So the bytes the kept objects were read from are held to
+eight times what there is to read, the file and what its object streams decode
+to (`KEPT`), which objects that lie apart are read from once. Past that the
+longest that no caller holds go first, to make room for one that is shorter, so
+that the ordinary objects of a damaged file are kept, and one that there is no
+room for is handed back and kept nowhere
+(`strings_without_an_end_are_not_held_for_each_object_that_has_one`).
+
+Under a budget stated at open, each object is charged an estimate of its bytes
+— the extent of its tokens in the bytes it was parsed from, a count the parser
+already keeps (for a stream, its dictionary up to its data, which a parsed
+stream does not hold), with the 64 bytes every entry is charged beside it —
+against the same budget, which the facade passes down from `CacheLimits`
+through one accountant that both the store and the facade's cache charge
+(`tinker_pdf_cos::Accountant`, handed to the store by
 `CosDocument::charge_objects_to`). Every object a read reaches takes a number
 from the accountant's counter as an entry of the cache does, so one order
-covers both holders, and a charge past the budget evicts the oldest holdings
-of either: an entry of the cache always, and an object only where **no caller
+covers both holders, and a charge past the budget evicts the oldest holdings of
+either: an entry of the cache always, and an object only where **no caller
 holds it** — an `Arc<Object>` whose only owner is the store. A charge that what
 no caller holds cannot make room for is not kept, as one larger than the whole
 budget is not, so the bytes held never pass the budget. A later read parses
-again, from the same immutable bytes, so it gets an equal value
-(`store.rs`'s purity, `a_store_over_its_budget_drops_objects_and_parses_them_again_equal`).
+again, from the same immutable bytes, so it gets an equal value (`store.rs`'s
+purity, `a_store_over_its_budget_drops_objects_and_parses_them_again_equal`).
 
 **One lock.** The accountant keeps the store's objects and the cache's table
 inside its own ledger, behind one mutex, so an eviction of either is a step
@@ -3895,10 +3905,11 @@ entries from the ledger, which the store keeps alive.
 Never dropped: the cross-reference table, the decoded object streams and their
 indexes, the repair scanner's index, the page index and the hint tables, which
 the reader cannot find anything without and which are never charged; an object
-a caller holds; and, with no budget stated, anything at all, so the parse count
-is today's. An object a reopened document reads through its base is held by
-the base's store, and a budgeted store leaves it there rather than charging it
-twice. A streamed document whose object is dropped may fetch the object's
+a caller holds; and, with no budget stated, anything at all of a file whose
+objects lie apart, which is parsed once. An object a reopened document reads
+through its base is held by the base's store: a budgeted store leaves it there
+rather than charging it twice, and no store holds one that the base's had no
+room for. A streamed document whose object is dropped may fetch the object's
 bytes again from its source on the next read: the fetch is counted as every
 fetch is (`docs/design/streaming-open.md`), and is the price of the budget.
 

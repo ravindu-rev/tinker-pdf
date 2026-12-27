@@ -332,6 +332,10 @@ pub(crate) trait ObjectLedger: Send + Sync {
     /// Forgets every object of the store `store`: outstanding `Arc`s keep
     /// their values.
     fn forget_objects(&self, store: u64);
+
+    /// What the parsed objects are charged together, now, whichever store has
+    /// them.
+    fn charged(&self) -> u64;
 }
 
 impl<E: Entries> ObjectLedger for Accountant<E> {
@@ -390,6 +394,10 @@ impl<E: Entries> ObjectLedger for Accountant<E> {
         });
         ledger.held = ledger.held.saturating_sub(freed);
         ledger.objects_held = ledger.objects_held.saturating_sub(freed);
+    }
+
+    fn charged(&self) -> u64 {
+        self.objects_held()
     }
 }
 

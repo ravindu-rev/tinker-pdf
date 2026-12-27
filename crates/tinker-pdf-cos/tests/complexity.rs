@@ -16,10 +16,10 @@
 //! and the document opens on the rung of the ladder the shape is about. No
 //! clock is read anywhere here; a count is the same on every target.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use tinker_pdf_cos::{
-    CosDocument, LadderLevel, ObjRef, Object, PdfString, SliceSource, Stats, Work,
+    Accountant, CosDocument, LadderLevel, ObjRef, Object, PdfString, SliceSource, Stats, Work,
 };
 
 /// Four times the size: the factor the law is stated for.
@@ -272,15 +272,18 @@ fn sections_that_lie_across_each_other_cost_work_linear_in_the_file() {
     holds_the_law("nested", &nested_sections(75), &nested_sections(300));
 }
 
-/// n objects in one object stream, which a cross-reference stream names.
-fn object_stream(n: u32) -> Measured {
+/// A file of one object stream that has an object for each of `bodies`, which a
+/// cross-reference stream names, each by its place there as `place` states it.
+/// The file, the objects' numbers, and what the object stream holds.
+fn packed(bodies: &[String], place: impl Fn(usize) -> u16) -> (Vec<u8>, Vec<u32>, String) {
+    let n = bodies.len() as u32;
     let first_member = 4u32;
     let members: Vec<u32> = (first_member..first_member + n).collect();
     let mut prologue = String::new();
     let mut objects = String::new();
-    for &num in &members {
+    for (num, body) in members.iter().zip(bodies) {
         prologue.push_str(&format!("{num} {} ", objects.len()));
-        objects.push_str(&format!("(object {num}) "));
+        objects.push_str(body);
     }
     let data = format!("{prologue}{objects}");
 
@@ -318,7 +321,7 @@ fn object_stream(n: u32) -> Measured {
         row(&mut rows, 1, *offset as u32, 0);
     }
     for (index, _) in members.iter().enumerate() {
-        row(&mut rows, 2, 3, index as u16);
+        row(&mut rows, 2, 3, place(index));
     }
     row(&mut rows, 1, xref_at as u32, 0);
     file.extend_from_slice(
@@ -333,7 +336,13 @@ fn object_stream(n: u32) -> Measured {
     file.extend_from_slice(
         format!("\nendstream\nendobj\nstartxref\n{xref_at}\n%%EOF\n").as_bytes(),
     );
+    (file, members, data)
+}
 
+/// n objects in one object stream, which a cross-reference stream names.
+fn object_stream(n: u32) -> Measured {
+    let bodies: Vec<String> = (4..4 + n).map(|num| format!("(object {num}) ")).collect();
+    let (file, members, _) = packed(&bodies, |index| index as u16);
     let read = measure(&file, &members, LadderLevel::Trust);
     for (&num, object) in members.iter().zip(&read.objects) {
         assert_eq!(**object, string_of(num));
@@ -344,6 +353,127 @@ fn object_stream(n: u32) -> Measured {
 #[test]
 fn an_object_stream_of_more_objects_costs_work_linear_in_its_objects() {
     holds_the_law("object stream", &object_stream(500), &object_stream(2_000));
+}
+
+/// Objects that are strings without an end, each read twice from `file`, where
+/// they are what is left of `text` behind their parentheses: what they are, and
+/// what the document holds of them, which is no more than `most`.
+fn without_an_end(doc: &CosDocument, numbers: &[u32], text: &str, most: u64) -> Measured {
+    let work = Work::new();
+    let mut read = Vec::new();
+    for _ in 0..2 {
+        let mut from = 0;
+        for &num in numbers {
+            let own = format!("(object {num} ");
+            from += text[from..].find(&own).expect("it is there") + own.len();
+            let left = &text[from - own.len() + 1..];
+            let object = doc.get_counted(ObjRef::new(num, 0), &work);
+            let object = object.expect("an object reads");
+            let is = object.as_string().map(|string| &string.bytes[..]);
+            assert!(is == Some(left.as_bytes()), "{num} is what is left");
+            read.push(Arc::downgrade(&object));
+        }
+    }
+    let kept = read.iter().filter_map(Weak::upgrade);
+    let mut kept: Vec<(*const Object, usize)> = kept
+        .filter_map(|object| Some((Arc::as_ptr(&object), object.as_string()?.bytes.len())))
+        .collect();
+    kept.sort_unstable();
+    kept.dedup();
+    let held: u64 = kept.iter().map(|(_, length)| *length as u64).sum();
+    assert!(held > 0 && held <= most, "{held} held of {most}");
+    let stats = work.stats();
+    assert!(stats.cache_bytes_held >= held && stats.cache_bytes_held <= most);
+    Measured {
+        stats,
+        objects: Vec::new(),
+    }
+}
+
+/// **What a document holds grows with its file and not with the square of it.**
+/// A string that has no end is what is left of the file (7.3.4.2), and any number
+/// of objects may each hold one: whoever reads them is handed each as it is, a
+/// second time too, and the document keeps no more of them than eight times the
+/// bytes there are to read, or than its budget where it has one. Together they
+/// are three hundred times the file.
+#[test]
+fn strings_without_an_end_are_not_held_for_each_object_that_has_one() {
+    let bodies = |n: u32, first: u32| -> Vec<String> {
+        let one = |num: u32| format!("(object {num} and no end\n");
+        (first..first + n).map(one).collect()
+    };
+    let in_the_file = |n: u32| {
+        let file = classic(&with_catalog(bodies(n, 3)));
+        let numbers: Vec<u32> = (3..3 + n).collect();
+        let text = String::from_utf8(file.clone()).expect("it is text");
+        (file, numbers, text)
+    };
+    let in_a_container = |n: u32| packed(&bodies(n, 4), |index| index as u16);
+    let budget = 100_000;
+    for (name, of) in [
+        ("in the file", &in_the_file as &dyn Fn(u32) -> _),
+        ("in a container", &in_a_container),
+    ] {
+        for how in ["a buffer", "a source", "a budget"] {
+            let measured = [150, 600].map(|n| {
+                let (file, numbers, text): (Vec<u8>, Vec<u32>, String) = of(n);
+                let doc = match how {
+                    "a source" => {
+                        CosDocument::open_source(Arc::new(SliceSource::new(file.clone())))
+                    }
+                    _ => CosDocument::open(file.clone()),
+                };
+                let doc = doc.expect("it opens");
+                let most = match how {
+                    "a budget" => {
+                        let accountant = Arc::new(Accountant::for_objects(budget));
+                        assert!(doc.charge_objects_to(accountant));
+                        budget
+                    }
+                    _ => 8 * (file.len() + text.len()) as u64,
+                };
+                let read = without_an_end(&doc, &numbers, &text, most);
+                assert!(read.stats.work() < 4 * (file.len() + text.len()) as u64);
+                read
+            });
+            // A window of a source is doubled for each until it has the rest of the file.
+            if how != "a source" {
+                holds_the_law(&format!("{name}, {how}"), &measured[0], &measured[1]);
+            }
+        }
+    }
+}
+
+/// So it is of a document opened over another and what was appended to it, which
+/// reads what that leaves alone through the other (P-17.4): neither of the two
+/// holds what the other has no room for.
+#[test]
+fn a_reopened_document_holds_no_more_of_them() {
+    let n = 600;
+    let one = |num: u32| format!("(object {num} and no end\n");
+    let mut bodies = with_catalog((3..3 + n).map(one));
+    // The section is chained to by where the base's table is.
+    bodies[1] = "<< /Type /Pages /Count 0 /Kids [] /Own true >>".to_string();
+    let file = classic(&bodies);
+    let text = String::from_utf8(file.clone()).expect("it is text");
+    let table = text
+        .rfind("startxref\n")
+        .expect("it says where its table is");
+    let table = text[table + 10..].lines().next().expect("a number");
+    let size = n + 3;
+    let at = file.len();
+    let update = format!(
+        "2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\nxref\n2 1\n{at:010} 00000 n \n\
+         trailer\n<< /Size {size} /Root 1 0 R /Prev {table} >>\nstartxref\n{}\n%%EOF\n",
+        at + "2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n".len()
+    );
+    let most = 8 * file.len() as u64;
+    let base = Arc::new(CosDocument::open(file).expect("the base opens"));
+    let reopened = CosDocument::reopen(&base, update.into_bytes()).expect("it reopens");
+    assert_eq!(reopened.full_open, None, "only the update was read");
+    let numbers: Vec<u32> = (3..3 + n).collect();
+    without_an_end(&reopened.document, &numbers, &text, most);
+    without_an_end(&base, &numbers, &text, most);
 }
 
 /// n objects in a file whose `startxref` names nothing, so the open rescans

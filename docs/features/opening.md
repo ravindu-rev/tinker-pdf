@@ -541,13 +541,19 @@ they are read, in a buffer, from a source and after a repair
 (`streams_that_lost_their_end_cost_work_linear_in_the_file`).
 
 **The lazy store.** Objects load on first read and are shared as
-`Arc<Object>` — one parse, any number of concurrent readers, no copy on
-read. Publication is a compare-and-swap, not a lock around the parse, so
-mutually referencing objects loaded from two threads cannot deadlock because
-nobody waits. Cycles — a `/Length` pointing into its own stream — read as
-null with a warning rather than hanging. The same code runs single-threaded
-on `wasm32-unknown-unknown`, which is why the input is bytes rather than a
-path: that target has no filesystem ([architecture](../architecture.md)).
+`Arc<Object>` — one parse, any number of concurrent readers, no copy on read.
+Publication is a compare-and-swap, not a lock around the parse, so mutually
+referencing objects loaded from two threads cannot deadlock because nobody
+waits. Cycles — a `/Length` pointing into its own stream — read as null with
+a warning rather than hanging. A string whose end never comes is what is left
+of the file, with `WarningKind::UnterminatedString`, for whoever reads the
+object that has it; and since any number of objects may have one, the store
+keeps objects read from no more than eight times the bytes there are to read,
+letting go of the longest first, and a later read parses such a one again. No
+file whose objects lie apart comes to that. The same code runs
+single-threaded on `wasm32-unknown-unknown`, which is why the input is bytes
+rather than a path: that target has no filesystem
+([architecture](../architecture.md)).
 
 **Opening from a source rather than a buffer.** `Document::open_streaming`
 takes a `ByteSource` — length plus ranged reads, synchronous, with a typed
@@ -714,26 +720,26 @@ back with a fresh cache under the same budget, since what the old one kept was
 drawn with the old faces. What is kept, and how, is
 [rendering](rendering.md)'s "The document's cache".
 
-**A budget stated at open holds the parsed objects too.** The object store
-is the open's, shared by every document handed back from it, so
+**A budget stated at open holds the parsed objects too.** The object store is
+the open's, shared by every document handed back from it, so
 `OpenOptions::cache_limits` charges it to the cache's budget
-(`CosDocument::charge_objects_to`, `tinker_pdf_cos::Accountant`), and a budget
-stated on an open document holds its cache alone. Under one, each object a
-read parses is charged the extent of its tokens in the bytes it was parsed
-from — a stream its dictionary up to its data — and 64 bytes beside it, every
-read that reaches a kept object takes a number from the counter the cache's
-lookups take theirs from, and a charge past the budget evicts what was
-requested longest ago of either: the cache's entries, and an object only
+(`CosDocument::charge_objects_to`, `tinker_pdf_cos::Accountant`), and a
+budget stated on an open document holds its cache alone. Under one, each
+object a read parses is charged the extent of its tokens in the bytes it was
+parsed from — a stream its dictionary up to its data — and 64 bytes beside
+it, every read that reaches a kept object takes a number from the counter the
+cache's lookups take theirs from, and a charge past the budget evicts what
+was requested longest ago of either: the cache's entries, and an object only
 where no caller holds its `Arc`. A dropped object read again is parsed again,
 from the same immutable bytes, to an equal value; a streamed document fetches
 its bytes again where its source must. The cross-reference table, the decoded
 object streams and their indexes, the repair scanner's index, the page index
 and the hint tables are never charged and never dropped, and with no budget
-nothing is (`store.rs`'s
+nothing is of a file whose objects lie apart (`store.rs`'s
 `a_store_over_its_budget_drops_objects_and_parses_them_again_equal`,
 `caches.rs`'s `a_budget_stated_at_open_holds_the_parsed_objects_too`). A
-document `write::append` reopens over an update keeps the budget in a cache of
-its own, and where the budget was stated at open charges its own parsed
+document `write::append` reopens over an update keeps the budget in a cache
+of its own, and where the budget was stated at open charges its own parsed
 objects to it, as the open did; an object it reads through the document it
 was appended to stays charged where it is held.
 
@@ -769,7 +775,8 @@ of a stream's data count too. The counts ride the parse path's own context, the
 `WarningSink` each parse is handed, a probe's or an abandoned window's steps
 included, and a door adds them to its tally once, at its end: the document and
 the object are the uncounted door's, and a read the store answers parses
-nothing and counts nothing.
+nothing and counts nothing. Beside the steps a counted read of an object has
+`cache_bytes_held`, the bytes that the objects kept then were read from.
 
 `tinker_pdf::host_resources` is what a document names outside itself:
 `ResourceProvider`, the trait a host implements, with its one method
@@ -949,8 +956,9 @@ The tests that cover opening ([verification](../verification.md)):
   one classic table, an array nested deeper, a longer `/Prev` chain, an object
   stream of more objects, the repair scan over a larger damaged file, more
   entries that lead into one run of white space, comments, digits or strings,
-  and more streams and cross-reference streams that have lost their
-  `endstream`, each read back as written and alike through the uncounted doors
+  more streams and cross-reference streams that have lost their `endstream`,
+  and more objects that are strings without an end, each read back as written
+  and alike through the uncounted doors
   (`a_read_the_store_answers_parses_nothing` pins the store's answer).
 - **`crates/tinker-pdf-cos/src/ends.rs`** — where a stream ends held to what one
   look by itself finds, over generated bytes in a buffer, in segments and in
