@@ -14,7 +14,7 @@ mod render_support;
 
 use render_support::{raw_pdf, raw_stream, spot_page, SpotPage, SpotSpaces};
 use tinker_pdf::{
-    Document, ForcedColours, Page, Parallelism, PixelFormat, PixelRegion, RenderOptions,
+    Bitmap, Document, ForcedColours, Page, Parallelism, PixelFormat, PixelRegion, RenderOptions,
     RenderWarning, SeparationOptions, Separations,
 };
 
@@ -164,7 +164,7 @@ fn holds_the_composite(
 fn simulated(format: PixelFormat) -> RenderOptions {
     RenderOptions {
         format,
-        allow_cmyk: format == PixelFormat::CmykA8,
+        allow_cmyk: format.narrow() == PixelFormat::CmykA8,
         simulate_overprint: true,
         ..RenderOptions::default()
     }
@@ -1856,4 +1856,209 @@ fn a_spot_in_the_group_of_a_soft_mask_is_read_through_its_alternate() {
             );
         }
     }
+}
+
+// ---- a page of sixteen bits ---------------------------------------------------
+
+/// The first byte of each sample of `bitmap`, which is its top byte.
+fn tops(bitmap: &Bitmap) -> Vec<u8> {
+    bitmap.data.iter().step_by(2).copied().collect()
+}
+
+/// Holds `page`, asked for in the 16-bit form of each format, to what the 8-bit form shows: each
+/// sample's top byte is the 8-bit page's byte, with the same warnings. Says how many samples have
+/// a low byte that is not their top byte again.
+#[track_caller]
+fn holds_the_eight_bit_page(page: &Page, what: &str) -> usize {
+    let mut refined = 0;
+    for (format, transparent) in [
+        (PixelFormat::Rgb8, false),
+        (PixelFormat::Rgba8, true),
+        (PixelFormat::Gray8, false),
+        (PixelFormat::Bgr8, false),
+        (PixelFormat::CmykA8, false),
+    ] {
+        let options = |format| RenderOptions {
+            transparent,
+            ..simulated(format)
+        };
+        let narrow = page.render(&options(format));
+        let wide = page.render(&options(format.wide()));
+        let what = format!("{what} as {format:?}");
+        assert_eq!(
+            (narrow.format, wide.format),
+            (format, format.wide()),
+            "{what}"
+        );
+        assert_eq!(tops(&wide), narrow.data, "{what}: the top bytes");
+        assert_eq!(wide.warnings, narrow.warnings, "{what}: the warnings");
+        let samples = wide.data.chunks_exact(2);
+        refined += samples.filter(|sample| sample[0] != sample[1]).count();
+    }
+    refined
+}
+
+/// **A 16-bit page that simulates overprint tops out at the 8-bit one** (`docs/design/
+/// sixteen-bit.md`, "Plates composited"): pages of spots in fills, bands over each other and text;
+/// every paint of every colour over a backdrop with ink in every channel; images, shadings and
+/// meshes in each space; what is painted under alphas, blend modes, a soft mask and groups of each
+/// kind; and a page whose own group is in another space, which composites in that. A tile and a
+/// replay are the page under them there too.
+#[test]
+fn a_sixteen_bit_simulated_page_tops_out_at_the_eight_bit_page() {
+    let mut refined = 0;
+    for spaces in [SpotSpaces::Separation, SpotSpaces::DeviceN] {
+        let document = Document::open(spot_page(2, spaces).bytes).expect("it opens");
+        let page = document.page(0).expect("a page");
+        refined += holds_the_eight_bit_page(&page, &format!("{spaces:?}"));
+    }
+
+    let backdrop = backdrop_operators();
+    let mut held = |content: &str, extra: &Extra, what: &str| {
+        let document = case_page_with(&format!("{backdrop}{content}"), false, extra);
+        let page = document.page(0).expect("a page");
+        refined += holds_the_eight_bit_page(&page, what);
+    };
+    for colour in colours() {
+        for (paint_name, stroking, paint) in PAINTS {
+            let slot = if stroking {
+                &colour.stroke
+            } else {
+                &colour.fill
+            };
+            let what = format!("{paint_name} in {}", colour.name);
+            held(&format!("/G2 gs {slot} {paint}"), &Extra::default(), &what);
+        }
+    }
+    for space in sampled_spaces() {
+        let extra = sampled_extra(&space);
+        for (paint_name, paint) in sampled_paints(&space) {
+            let what = format!("{paint_name} in {}", space.name);
+            held(&format!("/G1 gs {paint}"), &extra, &what);
+        }
+    }
+    let extra = transparency_extra();
+    let square = "4 4 16 16 re";
+    for content in [
+        format!("/G1 gs /H5 gs /SG cs 0.7 scn {square} f"),
+        format!("/G2 gs /SM gs 0.6 0 0.3 0 k {square} f"),
+        format!("/G1 gs /BM1 gs /SG cs 0.7 scn {square} f"),
+        format!("/G1 gs /HU gs /SG cs 0.7 scn /ST CS 0.6 SCN 2 w {square} B"),
+        "/GI Do".to_owned(),
+        "/GN Do".to_owned(),
+        "/GK Do".to_owned(),
+        "/GJ Do".to_owned(),
+        "/H5 gs /GT Do".to_owned(),
+    ] {
+        held(&content, &extra, &content);
+    }
+    assert!(refined > 0, "some sample says more than its byte");
+
+    let whole = "/H5 gs /G1 gs /SG cs 0.7 scn 4 4 16 16 re f /GN Do";
+    let document = case_page_with(&format!("{backdrop}{whole}"), false, &extra);
+    let page = document.page(0).expect("a page");
+    let options = simulated(PixelFormat::Rgb16);
+    let picture = page.render(&options);
+    let replayed = page.display_list().render(&options);
+    assert_eq!(
+        replayed.data, picture.data,
+        "replayed from its display list"
+    );
+    let banded = page.render(&RenderOptions {
+        parallelism: Parallelism::Threads(3),
+        ..options.clone()
+    });
+    assert_eq!(banded.data, picture.data, "in bands");
+    let part = page.render(&RenderOptions {
+        region: Some(PixelRegion::new(5, 3, 7, 11)),
+        ..options
+    });
+    for row in 0..11 {
+        let from = ((3 + row) * CASE_PAGE as usize + 5) * 6;
+        let under = &picture.data[from..from + 7 * 6];
+        assert_eq!(&part.data[row * 42..(row + 1) * 42], under, "row {row}");
+    }
+
+    // A page in a group of its own space, whose spots are their alternates there.
+    for space in ["/DeviceRGB", "/DeviceGray", "/DeviceCMYK"] {
+        let group = format!("/Group << /S /Transparency /CS {space} >>");
+        let page = "/MediaBox [0 0 40 40] /Contents 4 0 R";
+        let gold = "[/Separation /Gold /DeviceCMYK << /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] \
+                    /C1 [0 0.2 1 0] /N 1 >>]";
+        let drawn = b"0.3 0.1 0 0.2 k 0 0 40 40 re f /H gs /G cs 0.7 scn 5 5 30 30 re f";
+        let document = Document::open(raw_pdf(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+            format!(
+                "<< /Type /Page /Parent 2 0 R {page} {group} /Resources << /ColorSpace << \
+                 /G {gold} >> /ExtGState << /H << /ca 0.5 /op true >> >> >> >>"
+            )
+            .into_bytes(),
+            raw_stream("", drawn),
+        ]))
+        .expect("it opens");
+        let page = document.page(0).expect("a page");
+        assert!(holds_the_eight_bit_page(&page, space) > 0, "{space}");
+    }
+}
+
+/// **The low byte of a simulated page is its closed form** (`docs/design/sixteen-bit.md`, "Plates
+/// composited"): over a backdrop with ink in every channel, a Gold at half an alpha that overprints
+/// it leaves a Gold plate of the mean of the two at sixteen bits, and each channel of light is what
+/// the process tints, the Gold and the Teal leave of it, one after the other, worked out here at
+/// sixteen bits and each step held to the byte that the 8-bit page has there.
+#[test]
+fn the_low_byte_of_a_simulated_page_is_its_closed_form() {
+    let extra = transparency_extra();
+    let square = "4 4 16 16 re f";
+    let content = format!(
+        "{}/G1 gs /H5 gs /SG cs 0.7 scn {square}",
+        backdrop_operators()
+    );
+    let document = case_page_with(&content, false, &extra);
+    let wide = document.page(0).expect("a page");
+    let wide = wide.render(&simulated(PixelFormat::Rgb16));
+    let opacity = coverage_of_with(&format!("/H5 gs 0 g {square}"), &extra);
+
+    let held = |value: u32, byte: u8| {
+        let low = u32::from(byte) << 8;
+        value.clamp(low, low + 255)
+    };
+    let widened = |byte: u8| 257 * u32::from(byte);
+    let left = |value: u32, of: u32| ((u64::from(value) * u64::from(of) + 32_767) / 65_535) as u32;
+    let (tint, marks) = gold();
+    let mut refined = 0;
+    for (at, &cover) in opacity.iter().enumerate() {
+        // Ink enters as its byte, and the alpha as sixteen bits of a half.
+        let today = case_plates(tint, true, marks, cover);
+        let mut plates = today.map(widened);
+        if cover != 0 {
+            let alpha = 32_768;
+            let over = left(widened(tint[4]), alpha);
+            let under = left(widened(byte(BACKDROP_TINTS[4])), 65_535 - alpha);
+            plates[4] = held(over + under, today[4]);
+        }
+        // Gold is yellow and Teal cyan, each by its tint.
+        for channel in 0..3 {
+            let mut byte = times(255 - today[channel], 255 - today[3]);
+            let light = left(65_535 - plates[channel], 65_535 - plates[3]);
+            let mut light = held(light, byte);
+            for (spot, inks) in [(4, [0, 0, 1, 0]), (5, [1, 0, 0, 0])] {
+                let alone = alone(inks, today[spot]).0[channel];
+                let shown = 65_535 - plates[spot] * u32::from(inks[channel]);
+                byte = times(byte, alone);
+                light = held(left(light, held(shown, alone)), byte);
+            }
+            let sample = at * 6 + 2 * channel;
+            let is = u16::from_be_bytes([wide.data[sample], wide.data[sample + 1]]);
+            let is = u32::from(is);
+            assert_eq!(is >> 8, u32::from(byte), "the top byte of pixel {at}");
+            assert!(
+                is.abs_diff(light) <= 2,
+                "channel {channel} of pixel {at}: {is} for {light}"
+            );
+            refined += usize::from(is != widened(byte));
+        }
+    }
+    assert!(refined > 1000, "{refined} samples say more than their byte");
 }

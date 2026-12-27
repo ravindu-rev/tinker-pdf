@@ -1051,7 +1051,8 @@ the bytes, which are the top bytes of the coverage at sixteen bits. A soft mask'
 256-entry table's entry for `S`'s top byte; the resources keep the function
 beside that table (`MaskGroup::transfer_function`), and a command stream,
 which carries the table alone, maps the mask's byte and widens it.
-Separations are drawn by a plan on an 8-bit plates canvas only. Every top
+Separations that are handed back are drawn by a plan on an 8-bit plates canvas; a
+page that simulates overprint is drawn on one of its own depth, below. Every top
 byte of a 16-bit page is the byte the 8-bit render writes
 (`a_sixteen_bit_page_tops_out_at_the_eight_bit_page`).
 
@@ -1338,7 +1339,8 @@ plates the page carries
 `a_group_inside_a_cell_is_charged_beside_the_page_s_plates`).
 `spots_within_bytes` is how many spot plates a page of a number of pixels keeps
 inside the bound: eleven at `MAX_PAGE_PIXELS`, sixteen bytes a pixel, and the
-cap's sixty-four on an A4 page at 300 dpi.
+cap's sixty-four on an A4 page at 300 dpi; `spots_within_bytes_at` asks it of plates at
+sixteen bits a tint, of which `MAX_PAGE_PIXELS` leaves room for three.
 
 **A page's separations** (the design's "Plates handed out").
 `Page::separations(&SeparationOptions)` draws the page through the pipeline
@@ -1499,8 +1501,19 @@ other's light turned into ink with maximum undercolour removal; tint 0 is
 white and no ink, and a space that cannot be read is white at every tint. The
 colours are read through resources of their own, which count nothing and
 report nothing, once a render, so every band of a render in bands converts by
-the same. A page whose transparency group's `/CS` is not a four-component
-subtractive space composites in it as with the switch off, its spots through
+the same. A page asked for in a 16-bit format composites its inks at sixteen
+bits: its plates are `Plates16`, a paint's tints entering as their bytes widened and
+everything that is done with them, an alpha, a blend mode, a group, a coverage, taken
+at sixteen bits; and the composite reads them there, each spot's colour alone being
+held at sixteen bits a tint too (`SpotColour::wide`) and read between two tints as the
+mean of the two. The top byte of each sample is the 8-bit page's byte
+(`overprint.rs`: `a_sixteen_bit_simulated_page_tops_out_at_the_eight_bit_page`), and the
+low one what the same closed form has at sixteen bits
+(`the_low_byte_of_a_simulated_page_is_its_closed_form`). Such plates are twice the bytes, so
+within `MAX_PLATE_BYTES` a page keeps fewer spots at sixteen bits where it is large enough
+to be cut (`spots_within_bytes_at`), which its warning says. A page whose transparency
+group's `/CS` is not a four-component subtractive space composites in it, at the depth of
+the page, as with the switch off, its spots through
 their alternates (11.7.3); forced colours draw coverage and leave the switch
 unread, and a `CommandStream`, which carries no inventory of the page's
 spots, does not read it. A display list a caller asks for records light only:

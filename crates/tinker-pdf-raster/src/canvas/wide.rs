@@ -28,13 +28,15 @@
 //! byte, widened; a coverage, a sampled level and a resolved colour enter
 //! widened, until RC-07.5, RC-07.6 and RC-07.10 hand them over at sixteen
 //! bits. Each of those is today's byte in its top byte, as every other
-//! sample is.
+//! sample is. Plates composited into light or ink
+//! ([`Canvas::composite_plates_into`]) are taken there at sixteen bits, by the
+//! spots' colours at the tints between their entries.
 
 use super::{
     blend_marked, blend_plates, color_channels, encode_in, grouped_channel, light_ink, mask_value,
     mul255, nearest_level, operation_level, pixel_of, place, plate_pixel_from, plate_word,
     removal_factor, removed, under, BlendMode, Canvas, Channels, Color, InkTables, Marks, Mask,
-    MaskKind, PixelFormat, PlateInk, MAX_SPOT_PLATES, STOP_EVERY,
+    MaskKind, PixelFormat, PlateInk, SpotColour, MAX_SPOT_PLATES, STOP_EVERY,
 };
 use crate::fill::WideMask;
 use crate::stripes::{mean_coverage, StripeMask};
@@ -317,6 +319,74 @@ fn lab_samples16(color: Color16, today: (u8, u8, u8)) -> [u32; 3] {
         hold(sample((a + 128.0) / 255.0), today.1),
         hold(sample((b + 128.0) / 255.0), today.2),
     ]
+}
+
+/// [`SpotColour`]'s two tables at sixteen bits, each entry's top byte its byte
+/// (`docs/design/sixteen-bit.md`, "Plates composited"): 65 535 the most light, and
+/// solid ink.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WideSpotColour {
+    /// The light at each tint.
+    pub light: [[u16; 3]; 256],
+    /// The ink at each tint.
+    pub ink: [[u16; 4]; 256],
+}
+
+impl WideSpotColour {
+    /// White light and no ink at every tint, as [`SpotColour::white`] has them.
+    #[must_use]
+    pub fn white() -> WideSpotColour {
+        WideSpotColour {
+            light: [[65_535; 3]; 256],
+            ink: [[0; 4]; 256],
+        }
+    }
+}
+
+/// What a table of 256 entries, at even steps from no tint to a whole one, has at
+/// `tint`: a mean of the two that it lies between, each by how near it is, held to
+/// `today`, the byte that the tint's top byte has.
+fn at_tint<const N: usize>(
+    entry: impl Fn(usize) -> [u16; N],
+    tint: u32,
+    today: [u8; N],
+) -> [u32; N] {
+    let tint = tint.min(65_535);
+    let (at, part) = ((tint / 257) as usize, tint % 257);
+    let (low, high) = (entry(at), entry((at + 1).min(255)));
+    let mut mixed = [0; N];
+    for (i, slot) in mixed.iter_mut().enumerate() {
+        let mean = u32::from(low[i]) * (257 - part) + u32::from(high[i]) * part;
+        *slot = hold((mean + 128) / 257, today[i]);
+    }
+    mixed
+}
+
+impl SpotColour {
+    /// The light at a tint of sixteen bits.
+    fn light16(&self, tint: u32) -> [u32; 3] {
+        let today = self.light[usize::from((tint >> 8) as u8)];
+        match &self.wide {
+            Some(wide) => at_tint(|t| wide.light[t], tint, today),
+            None => at_tint(|t| self.light[t].map(widen), tint, today),
+        }
+    }
+
+    /// The ink at a tint of sixteen bits.
+    fn ink16(&self, tint: u32) -> [u32; 4] {
+        let today = self.ink[usize::from((tint >> 8) as u8)];
+        match &self.wide {
+            Some(wide) => at_tint(|t| wide.ink[t], tint, today),
+            None => at_tint(|t| self.ink[t].map(widen), tint, today),
+        }
+    }
+}
+
+/// [`rgb_to_cmyk`](super::rgb_to_cmyk) of a light at sixteen bits, each ink's top byte
+/// that of the light's top bytes.
+#[must_use]
+pub fn rgb_to_cmyk_wide(light: [u16; 3]) -> [u16; 4] {
+    rgb_to_cmyk16(light.map(u32::from)).map(|ink| ink as u16)
 }
 
 /// A pixel of `format`, a format of 8-bit storage, read as a colour at
@@ -1647,6 +1717,78 @@ impl Canvas {
                     }
                 } else {
                     slot.copy_from_slice(&word8);
+                }
+            }
+        }
+        out
+    }
+
+    /// [`Canvas::composite_plates_into`] into a 16-bit `format`: 8.6.4.4's light
+    /// of the process tints at sixteen bits, or the tints themselves, with each
+    /// spot's light or ink at the tint it has there taken into them, each step held
+    /// to the byte that the same step gives of the top bytes. A canvas of 8-bit
+    /// plates is read widened.
+    pub(super) fn composite_plates_wide(
+        &self,
+        format: PixelFormat,
+        spots: &[SpotColour],
+    ) -> Canvas {
+        let mut out = Canvas::new(self.width, self.height, format, Color::TRANSPARENT)
+            .at_origin(self.origin.0, self.origin.1);
+        let PixelFormat::Plates { spots: carried } = self.format.narrow() else {
+            return out;
+        };
+        let narrow = format.narrow();
+        let count = carried.count();
+        let (from, to) = (self.format.pixel_bytes(), format.pixel_bytes());
+        let is_wide = self.format.is_wide();
+        let top = |value: u32| (value >> 8) as u8;
+        for row in 0..self.height as usize {
+            for col in 0..self.width as usize {
+                let base = row * self.stride + col * from;
+                let Some(pixel) = self.data.get(base..base + from) else {
+                    continue;
+                };
+                let at = |i: usize| match is_wide {
+                    true => sample(pixel, i),
+                    false => u32::from(widen(pixel.get(i).copied().unwrap_or(0))),
+                };
+                let process = [at(0), at(1), at(2), at(3)];
+                let alpha = at(4 + count);
+                let alone = spots.iter().take(count).enumerate();
+                let alone = alone.map(|(i, spot)| (spot, at(4 + i)));
+                let word = if narrow == PixelFormat::CmykA8 {
+                    let mut ink = process;
+                    for (spot, tint) in alone {
+                        for (slot, s) in ink.iter_mut().zip(spot.ink16(tint)) {
+                            let paper = |value: u32| 255 - u32::from(top(value));
+                            let today = 255 - mul255(paper(*slot), paper(s)).min(255);
+                            let left = mul16(65_535 - *slot, 65_535 - s).min(65_535);
+                            *slot = hold(65_535 - left, today as u8);
+                        }
+                    }
+                    [ink[0], ink[1], ink[2], ink[3], alpha]
+                } else {
+                    let mut light = cmyk_to_rgb16(process);
+                    for (spot, tint) in alone {
+                        for (slot, s) in light.iter_mut().zip(spot.light16(tint)) {
+                            let today = mul255(u32::from(top(*slot)), u32::from(top(s)));
+                            *slot = hold(mul16(*slot, s), today.min(255) as u8);
+                        }
+                    }
+                    let color = Color16 {
+                        r: light[0] as u16,
+                        g: light[1] as u16,
+                        b: light[2] as u16,
+                        a: alpha as u16,
+                    };
+                    encode16_in(narrow, color, color.top(), None)
+                };
+                let target = row * out.stride + col * to;
+                if let Some(slot) = out.data.get_mut(target..target + to) {
+                    for (i, value) in word.iter().enumerate().take(narrow.components()) {
+                        set_sample(slot, i, *value);
+                    }
                 }
             }
         }

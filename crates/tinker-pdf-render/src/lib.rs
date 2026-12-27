@@ -29,7 +29,7 @@ use std::sync::Arc;
 
 use tinker_pdf_color::icc::Conversion;
 
-pub use colorants::{colorant_tints, spot_colour, tint_byte};
+pub use colorants::{colorant_tints, spot_colour, spot_colour_at, tint_byte};
 pub use display::{Admission, DisplayRecorder, MAX_DISPLAY_LIST_BYTES};
 pub use mesh::{Mesh, MeshParams};
 use plates::{spotless, SpaceTints};
@@ -3908,7 +3908,7 @@ impl<'g> Renderer<'g> {
     /// no colour its colorants.
     #[must_use]
     pub fn with_plates(mut self, plan: impl Into<Arc<PlatePlan>>) -> Self {
-        self.plan = matches!(self.canvas.format, PixelFormat::Plates { .. }).then(|| plan.into());
+        self.plan = self.canvas_spots().map(|_| plan.into());
         self
     }
 
@@ -4030,13 +4030,22 @@ impl<'g> Renderer<'g> {
         )
     }
 
+    /// The spots that the canvas drawn on now carries where it is plates, of
+    /// either depth.
+    fn canvas_spots(&self) -> Option<tinker_pdf_raster::Spots> {
+        match self.canvas.format.narrow() {
+            PixelFormat::Plates { spots } => Some(spots),
+            _ => None,
+        }
+    }
+
     /// Whether a plates buffer of `format` over `pixels` pixels of the page's
     /// frame may open beside what is live ([`MAX_PLATE_BYTES`]), and its
     /// charge where it may; `None` where it would pass the bound, which says
     /// so once a render ([`RenderWarning::PlatesCapped`]): the buffer is then
     /// drawn in ink, every spot inside it through its alternate.
     fn plates_within_bound(&mut self, format: PixelFormat, pixels: u64) -> Option<u64> {
-        let PixelFormat::Plates { spots } = format else {
+        let PixelFormat::Plates { spots } = format.narrow() else {
             return Some(0);
         };
         let bytes = plate_bytes_of(format, pixels);
@@ -4066,13 +4075,10 @@ impl<'g> Renderer<'g> {
     /// spot passing through the group to its plate (11.7.3); every other
     /// space, and every space on any other canvas, its own buffer.
     fn group_format_here(&self, space: tinker_pdf_content::GroupSpace) -> PixelFormat {
-        match (space, self.canvas.format, &self.plan) {
-            (
-                tinker_pdf_content::GroupSpace::Cmyk,
-                plates @ PixelFormat::Plates { .. },
-                Some(_),
-            ) => plates,
-            _ => group_format(space, self.canvas.format.is_wide()),
+        let is_ink = space == tinker_pdf_content::GroupSpace::Cmyk;
+        match is_ink && self.canvas_spots().is_some() && self.plan.is_some() {
+            true => self.canvas.format,
+            false => group_format(space, self.canvas.format.is_wide()),
         }
     }
 
@@ -4095,8 +4101,8 @@ impl<'g> Renderer<'g> {
     /// A soft mask's group is drawn on a buffer of light or ink of its own,
     /// never on plates, so what its colours paint there is their light.
     fn plating(&self, paint: Paint<'_>) -> Plating {
-        let (Some(plan), PixelFormat::Plates { spots }, Some(colorants)) =
-            (self.plan.as_deref(), self.canvas.format, paint.colorants)
+        let (Some(plan), Some(spots), Some(colorants)) =
+            (self.plan.as_deref(), self.canvas_spots(), paint.colorants)
         else {
             return Plating::Light;
         };
@@ -4117,9 +4123,7 @@ impl<'g> Renderer<'g> {
         if !self.overprint || !paint.overprint.on {
             return Channels::ALL;
         }
-        let (Some(plan), PixelFormat::Plates { spots }) =
-            (self.plan.as_deref(), self.canvas.format)
-        else {
+        let (Some(plan), Some(spots)) = (self.plan.as_deref(), self.canvas_spots()) else {
             return Channels::ALL;
         };
         match (plating, paint.colorants) {
@@ -4144,10 +4148,9 @@ impl<'g> Renderer<'g> {
         if !self.overprint || !overprint.on {
             return Channels::ALL;
         }
-        let (Some(_), PixelFormat::Plates { .. }) = (self.plan.as_deref(), self.canvas.format)
-        else {
+        if self.plan.is_none() || self.canvas_spots().is_none() {
             return Channels::ALL;
-        };
+        }
         named.unwrap_or_else(|| Channels::of(0..4))
     }
 
@@ -4157,10 +4160,7 @@ impl<'g> Renderer<'g> {
     /// is set, as one object ([`Compound`]); `None` everywhere else, and the
     /// two are painted one after the other, as every render paints them.
     fn compound(&self, state: &GraphicsState) -> Option<Compound> {
-        if !self.overprint
-            || self.plan.is_none()
-            || !matches!(self.canvas.format, PixelFormat::Plates { .. })
-        {
+        if !self.overprint || self.plan.is_none() || self.canvas_spots().is_none() {
             return None;
         }
         let (fill, stroke) = (Overprint::fill(state).on, Overprint::stroke(state).on);
@@ -4178,7 +4178,7 @@ impl<'g> Renderer<'g> {
     /// tints ([`SpaceTints`]); `None` on every other canvas, and for a space
     /// naming no colorant, whose colours are their light turned into ink.
     fn shading_plates(&self, space: &ColorSpace, conversion: Conversion) -> Option<SpaceTints> {
-        let (PixelFormat::Plates { spots }, Some(plan)) = (self.canvas.format, &self.plan) else {
+        let (Some(spots), Some(plan)) = (self.canvas_spots(), &self.plan) else {
             return None;
         };
         match &self.proof {
@@ -5162,7 +5162,7 @@ impl<'g> Renderer<'g> {
         // its spots through their alternates.
         let (format, plate_bytes) = match self.plates_within_bound(format, framed.area()) {
             Some(bytes) => (format, bytes),
-            None => (PixelFormat::CmykA8, 0),
+            None => (ink_format(format.is_wide()), 0),
         };
         let buffer = self.proofed_buffer(
             Canvas::new(width, height, format, Color::TRANSPARENT).at_origin(x0, y0),
@@ -5276,7 +5276,7 @@ impl<'g> Renderer<'g> {
         let format = Self::alpha_format(self.canvas.format);
         let (format, plate_bytes) = match self.plates_within_bound(format, framed.area()) {
             Some(bytes) => (format, bytes),
-            None => (PixelFormat::CmykA8, 0),
+            None => (ink_format(format.is_wide()), 0),
         };
         let buffer = self.proofed_buffer(
             Canvas::new(width, height, format, Color::TRANSPARENT).at_origin(x0, y0),
@@ -6532,7 +6532,7 @@ impl<'g> Renderer<'g> {
         let format = Self::alpha_format(self.canvas.format);
         let held = self.plate_bytes_live();
         let fits = held.saturating_add(plate_bytes_of(format, area)) <= MAX_PLATE_BYTES;
-        let (format, plate_bytes) = match format {
+        let (format, plate_bytes) = match format.narrow() {
             PixelFormat::Plates { .. } if fits => (format, held),
             PixelFormat::Plates { spots } => {
                 // An uncoloured cell's colours are its filler's, so in ink it
@@ -6540,11 +6540,11 @@ impl<'g> Renderer<'g> {
                 if !tiling.uncolored {
                     self.plates_capped(spots);
                 }
-                (PixelFormat::CmykA8, 0)
+                (ink_format(format.is_wide()), 0)
             }
-            format => (format, 0),
+            _ => (format, 0),
         };
-        let plates = match format {
+        let plates = match format.narrow() {
             PixelFormat::Plates { .. } if !tiling.uncolored => self.plan.clone(),
             _ => None,
         };
@@ -7605,16 +7605,14 @@ impl<'g> Renderer<'g> {
         // its tints are sampled plate by plate through the raster's sampler
         // (`draw_plate_image`). Only on the plates its tints were made for; a
         // stencil is its fill colour's, above.
-        let tints = match (&image.plates, self.canvas.format, &self.plan) {
-            (Some(plates), PixelFormat::Plates { spots }, Some(_)) if !image.stencil => {
-                match plates {
-                    ImagePlates::Nothing => return,
-                    ImagePlates::Tints {
-                        tints, channels, ..
-                    } if *channels == 4 + spots.count() => Some((tints.as_slice(), *channels)),
-                    ImagePlates::Tints { .. } => None,
-                }
-            }
+        let tints = match (&image.plates, self.canvas_spots(), &self.plan) {
+            (Some(plates), Some(spots), Some(_)) if !image.stencil => match plates {
+                ImagePlates::Nothing => return,
+                ImagePlates::Tints {
+                    tints, channels, ..
+                } if *channels == 4 + spots.count() => Some((tints.as_slice(), *channels)),
+                ImagePlates::Tints { .. } => None,
+            },
             _ => None,
         };
         // The channels the draw marks (`Renderer::with_overprint`): a
@@ -9655,10 +9653,7 @@ impl Device for Renderer<'_> {
         let intent = state.stored_parameters().rendering_intent;
         // On plates by a plan, the image's samples are asked for by plate too
         // (RC-04.12); everywhere else as light, as they always were.
-        let plan = match self.canvas.format {
-            PixelFormat::Plates { .. } => self.plan.clone(),
-            _ => None,
-        };
+        let plan = self.canvas_spots().and_then(|_| self.plan.clone());
         let decoded = if image.inline {
             let answer = match &plan {
                 Some(plan) => self.glyphs.inline_image_on_plates(
@@ -10503,7 +10498,7 @@ pub const MAX_PAGE_PIXELS: u64 = 1 << 26;
 /// on a render of the whole page, so a tile takes every decision the page
 /// under it takes (ruling 5).
 ///
-/// A plates pixel is `5 + spots` bytes, sixty-nine at
+/// A plates pixel is `5 + spots` bytes, twice that at sixteen bits a tint, sixty-nine at
 /// [`MAX_SPOT_PLATES`](tinker_pdf_raster::MAX_SPOT_PLATES), so at
 /// [`MAX_PAGE_PIXELS`] a page's plates alone would ask 69 × 2^26 bytes, 4.3
 /// GiB, which no render may. 2^30, 1 GiB: an A4 page at 300 dpi, 2 480 × 3 508
@@ -10542,7 +10537,14 @@ pub const MAX_PLATE_BYTES: u64 = 1 << 30;
 /// inside [`MAX_PAGE_PIXELS`] reaches.
 #[must_use]
 pub fn spots_within_bytes(pixels: u64) -> usize {
-    let per_pixel = MAX_PLATE_BYTES / pixels.max(1);
+    spots_within_bytes_at(pixels, false)
+}
+
+/// [`spots_within_bytes`] of plates at sixteen bits a tint where `is_wide` says so, each
+/// pixel of which is twice the bytes.
+#[must_use]
+pub fn spots_within_bytes_at(pixels: u64, is_wide: bool) -> usize {
+    let per_pixel = MAX_PLATE_BYTES / pixels.max(1) / if is_wide { 2 } else { 1 };
     let spots = per_pixel.saturating_sub(5);
     usize::try_from(spots)
         .unwrap_or(usize::MAX)
@@ -10563,10 +10565,16 @@ fn inks(format: PixelFormat) -> bool {
 /// plates, and 0 for a buffer of any other format: what
 /// [`MAX_PLATE_BYTES`] counts.
 fn plate_bytes_of(format: PixelFormat, pixels: u64) -> u64 {
-    match format {
-        PixelFormat::Plates { .. } => pixels.saturating_mul(format.components() as u64),
+    match format.narrow() {
+        PixelFormat::Plates { .. } => pixels.saturating_mul(format.pixel_bytes() as u64),
         _ => 0,
     }
+}
+
+/// The ink that a buffer of plates past [`MAX_PLATE_BYTES`] is drawn in instead, at sixteen
+/// bits where the page is.
+fn ink_format(is_wide: bool) -> PixelFormat {
+    group_format(tinker_pdf_content::GroupSpace::Cmyk, is_wide)
 }
 
 /// The pixel size of a page at a given scale.
@@ -17264,6 +17272,17 @@ mod plate_tests {
         assert_eq!(spots_within_bytes(1), tinker_pdf_raster::MAX_SPOT_PLATES);
         assert_eq!(spots_within_bytes(MAX_PLATE_BYTES / 5), 0);
         assert_eq!(spots_within_bytes(u64::MAX), 0);
+        // At sixteen bits a pixel holds half as many samples of the same bytes.
+        assert_eq!(spots_within_bytes_at(MAX_PAGE_PIXELS, true), 3);
+        assert_eq!(
+            plate_bytes_of(
+                PixelFormat::Plates16 {
+                    spots: tinker_pdf_raster::Spots::new(3).expect("under the cap")
+                },
+                MAX_PAGE_PIXELS
+            ),
+            MAX_PLATE_BYTES
+        );
         assert_eq!(
             plate_bytes_of(PixelFormat::CmykA8, 100),
             0,

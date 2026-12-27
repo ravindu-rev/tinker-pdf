@@ -153,6 +153,7 @@ impl crate::Page {
             &self.spot_colorants(),
             &options.plates,
             u64::from(width) * u64::from(height),
+            false,
         );
         let op = self.render_operation(render, render.usage);
         let content = if render.content {
@@ -255,16 +256,23 @@ impl crate::Page {
     /// nothing and report nothing: a colour a render reads to composite is
     /// not one it met painting.
     pub(crate) fn simulation(&self, options: &RenderOptions) -> Simulation {
-        self.simulation_sized(self.pixel_size(options))
+        self.simulation_sized(self.pixel_size(options), options.format)
     }
 
     /// [`crate::Page::simulation`] for a page `width` by `height` pixels: the
     /// size a render in bands draws it at, whose plates its plan holds within
-    /// `MAX_PLATE_BYTES` as a render drawn whole holds its own.
-    pub(crate) fn simulation_sized(&self, (width, height): (u32, u32)) -> Simulation {
+    /// `MAX_PLATE_BYTES` as a render drawn whole holds its own. They are of sixteen
+    /// bits a tint where the `format` asked for is, and so are the spots' colours.
+    pub(crate) fn simulation_sized(
+        &self,
+        (width, height): (u32, u32),
+        format: tinker_pdf_raster::PixelFormat,
+    ) -> Simulation {
+        let is_wide = format.is_wide();
         let defined = defined_on_page(&self.doc, &self.inner);
         let inventory: Vec<SpotColorant> = defined.iter().map(|(spot, _)| spot.clone()).collect();
-        let planned = plan(&inventory, &[], u64::from(width) * u64::from(height));
+        let pixels = u64::from(width) * u64::from(height);
+        let planned = plan(&inventory, &[], pixels, is_wide);
         let definitions: BTreeMap<&[u8], &SpotDefinition> = crate::sort::map(
             defined
                 .iter()
@@ -284,7 +292,7 @@ impl crate::Page {
                 definitions
                     .get(name)
                     .map_or_else(SpotColour::white, |definition| {
-                        resources.spot_colour(name, definition)
+                        resources.spot_colour(name, definition, is_wide)
                     })
             })
             .collect();
@@ -300,7 +308,7 @@ impl crate::Page {
 /// plates and no spot (`docs/design/icc.md`, "Where each leg runs", item 1),
 /// a colour naming another colorant reverting through its alternate.
 pub(crate) fn process_plan() -> Arc<PlatePlan> {
-    plan(&[], &[], 0).plan
+    plan(&[], &[], 0, false).plan
 }
 
 /// How [`Page::separations`](crate::Page::separations) draws a page's
@@ -413,16 +421,21 @@ struct Planned {
 /// use `asked`'s first entry for its name or [`PlateUse::Spot`]: the four
 /// process plates, then each spot of the inventory, in its order, that asks
 /// for a plate — Spot or Disabled — while fewer than
-/// [`tinker_pdf_render::spots_within_bytes`] allows have one, the rest drawn as
-/// composites.
-fn plan(inventory: &[SpotColorant], asked: &[(Vec<u8>, PlateUse)], pixels: u64) -> Planned {
+/// [`tinker_pdf_render::spots_within_bytes_at`] allows have one, at sixteen bits a tint
+/// where `is_wide`, the rest drawn as composites.
+fn plan(
+    inventory: &[SpotColorant],
+    asked: &[(Vec<u8>, PlateUse)],
+    pixels: u64,
+    is_wide: bool,
+) -> Planned {
     let behaviour = |name: &[u8]| {
         asked
             .iter()
             .find(|(named, _)| named.as_slice() == name)
             .map_or(PlateUse::Spot, |(_, behaviour)| *behaviour)
     };
-    let cap = tinker_pdf_render::spots_within_bytes(pixels);
+    let cap = tinker_pdf_render::spots_within_bytes_at(pixels, is_wide);
     let mut colorants: Vec<(Vec<u8>, PlateUse)> = PROCESS_COLORANTS
         .iter()
         .map(|name| (name.to_vec(), behaviour(name)))
@@ -1020,7 +1033,7 @@ trailer\n<< /Size 60 /Root 1 0 R >>\n%%EOF\n"
             (b"Black".to_vec(), PlateUse::Disabled),
             (b"Elsewhere".to_vec(), PlateUse::Spot),
         ];
-        let planned = plan(&inventory(4), &asked, 100);
+        let planned = plan(&inventory(4), &asked, 100, false);
         assert_eq!((planned.named, planned.kept), (3, 3));
         assert_eq!(
             channels(&planned),
@@ -1050,7 +1063,7 @@ trailer\n<< /Size 60 /Root 1 0 R >>\n%%EOF\n"
     #[test]
     fn the_caps_keep_the_spots_that_fit() {
         let many = inventory(tinker_pdf_raster::MAX_SPOT_PLATES + 6);
-        let planned = plan(&many, &[], 100);
+        let planned = plan(&many, &[], 100, false);
         assert_eq!(
             (planned.named, planned.kept),
             (
@@ -1068,20 +1081,25 @@ trailer\n<< /Size 60 /Root 1 0 R >>\n%%EOF\n"
         assert_eq!(planned.plan.channel(past.as_bytes()), None);
 
         // A page at the pixel cap keeps sixteen bytes a pixel: eleven spots.
-        let planned = plan(&inventory(20), &[], tinker_pdf_render::MAX_PAGE_PIXELS);
+        let largest = tinker_pdf_render::MAX_PAGE_PIXELS;
+        let planned = plan(&inventory(20), &[], largest, false);
         assert_eq!((planned.named, planned.kept), (20, 11));
         assert!(planned.plan.channel(b"Spot10").is_some());
         assert_eq!(planned.plan.channel(b"Spot11"), None);
 
+        // At sixteen bits a tint they are half the samples: eight, three of them spots.
+        let planned = plan(&inventory(20), &[], largest, true);
+        assert_eq!((planned.named, planned.kept), (20, 3));
+
         // A composite spot asks for nothing, so the cap reaches past it.
         let asked = vec![(b"Spot0".to_vec(), PlateUse::Composite)];
-        let planned = plan(&inventory(20), &asked, tinker_pdf_render::MAX_PAGE_PIXELS);
+        let planned = plan(&inventory(20), &asked, largest, false);
         assert_eq!((planned.named, planned.kept), (19, 11));
         assert!(planned.plan.channel(b"Spot11").is_some());
         assert_eq!(planned.plan.channel(b"Spot12"), None);
 
         // Within both caps, nothing is left.
-        let planned = plan(&inventory(5), &[], 2480 * 3508);
+        let planned = plan(&inventory(5), &[], 2480 * 3508, false);
         assert_eq!((planned.named, planned.kept), (5, 5));
     }
 

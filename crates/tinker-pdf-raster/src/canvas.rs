@@ -117,7 +117,7 @@ mod knockout;
 mod wide;
 
 pub use knockout::{Backdrop, ElementScope, Knockout};
-pub use wide::{widen, Color16};
+pub use wide::{rgb_to_cmyk_wide, widen, Color16, WideSpotColour};
 
 /// The most spot channels a [`PixelFormat::Plates`] canvas carries beside its
 /// four process channels: sixty-eight colour channels and an alpha, sixty-nine
@@ -392,6 +392,9 @@ pub struct SpotColour {
     pub light: [[u8; 3]; 256],
     /// The ink at each tint: cyan, magenta, yellow and black, 255 solid.
     pub ink: [[u8; 4]; 256],
+    /// Both at sixteen bits, which a composite into a 16-bit format reads; the
+    /// bytes widened where `None`.
+    pub wide: Option<Box<WideSpotColour>>,
 }
 
 impl SpotColour {
@@ -403,6 +406,7 @@ impl SpotColour {
         SpotColour {
             light: [[255; 3]; 256],
             ink: [[0; 4]; 256],
+            wide: None,
         }
     }
 }
@@ -2289,23 +2293,25 @@ impl Canvas {
     /// [`SpotColour::white`], and changes no pixel. A plates `format` is the
     /// canvas as it stands, and a canvas of any other format is
     /// [`Canvas::extract`]'s copy.
+    ///
+    /// Into a 16-bit format each step is taken at sixteen bits and held to the
+    /// byte it gives of the top bytes, a spot's colour at a tint between two of its
+    /// entries being the mean of the two by how near each is
+    /// (`docs/design/sixteen-bit.md`, "Plates composited"); out of 16-bit plates
+    /// into an 8-bit format the top bytes are converted.
     #[must_use]
     pub fn composite_plates_into(&self, format: PixelFormat, spots: &[SpotColour]) -> Canvas {
-        if self.format.is_wide() || format.is_wide() {
-            let composite = self
-                .narrowed()
-                .composite_plates_into(format.narrow(), spots);
-            return if format.is_wide() {
-                composite.widened()
-            } else {
-                composite
-            };
-        }
-        let PixelFormat::Plates { spots: carried } = self.format else {
+        let PixelFormat::Plates { spots: carried } = self.format.narrow() else {
             return self.extract(self.origin, self.width, self.height, format);
         };
-        if matches!(format, PixelFormat::Plates { .. }) {
+        if matches!(format.narrow(), PixelFormat::Plates { .. }) {
             return self.extract(self.origin, self.width, self.height, format);
+        }
+        if format.is_wide() {
+            return self.composite_plates_wide(format, spots);
+        }
+        if self.format.is_wide() {
+            return self.narrowed().composite_plates_into(format, spots);
         }
         let mut out = Canvas::new(self.width, self.height, format, Color::TRANSPARENT)
             .at_origin(self.origin.0, self.origin.1);

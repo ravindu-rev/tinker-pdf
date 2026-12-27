@@ -299,7 +299,8 @@ render's plate plan (*Separations*).
 and `DisplayList::render` draw the page on the CMYK-plus-spot canvas — chosen
 where the page-group and ink formats are chosen in `Page::render_layer_with`
 (`crates/tinker-pdf/src/lib.rs`) — and convert it by *The composite* to the
-format asked for. Off, nothing in this document runs. A display list records
+format asked for, both at sixteen bits where that is of sixteen
+([sixteen-bit](sixteen-bit.md), "Plates composited"). Off, nothing in this document runs. A display list records
 the colours' kinds and tints with the switch on, as `CmykA8` already records
 `fill_ink`, and counts them in its byte bound (`kept_bytes`). `tpdf render
 --overprint` sets it and changes no other default. A page whose plates would

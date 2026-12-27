@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use tinker_pdf_color::{ColorSpace, Colorant, Colorants, Function};
 use tinker_pdf_content::{ColorantKind, ColorantTint, ColorantTints};
-use tinker_pdf_raster::SpotColour;
+use tinker_pdf_raster::{SpotColour, WideSpotColour};
 
 /// The four process colorants of a CMYK device, by the names 8.6.6.4 reserves
 /// for them, in DeviceCMYK's order.
@@ -44,6 +44,35 @@ fn process_ink(alternate: &ColorSpace, values: &[f64], light: (u8, u8, u8)) -> [
     [c, m, y, k]
 }
 
+/// `value` at sixteen bits, held to `byte`, its own byte: ruling 23's relation of
+/// the two depths (`docs/design/sixteen-bit.md`).
+fn held16(value: f64, byte: u8) -> u16 {
+    let wide = match value.is_finite() {
+        true => (value.clamp(0.0, 1.0) * 65_535.0).round() as u16,
+        false => 0,
+    };
+    let low = u16::from(byte) << 8;
+    wide.clamp(low, low | 0xFF)
+}
+
+/// [`process_ink`] at sixteen bits, its bytes `ink`: `light` is the alternate's light
+/// for `values` there.
+fn process_ink16(
+    alternate: &ColorSpace,
+    values: &[f64],
+    light: [u16; 3],
+    ink: [u8; 4],
+) -> [u16; 4] {
+    if *alternate != ColorSpace::DeviceCmyk {
+        return tinker_pdf_raster::canvas::rgb_to_cmyk_wide(light);
+    }
+    let mut wide = [0; 4];
+    for (i, slot) in wide.iter_mut().enumerate() {
+        *slot = held16(values.get(i).copied().unwrap_or(0.0), ink[i]);
+    }
+    wide
+}
+
 /// The colour of component `component` of a `/Separation` or `/DeviceN`
 /// space alone, at every tint (`docs/design/overprint-separations.md`, "The
 /// composite"): at tint `t`, the light the space's alternate gives its tint
@@ -60,6 +89,13 @@ fn process_ink(alternate: &ColorSpace, values: &[f64], light: (u8, u8, u8)) -> [
 /// composite. Each tint's transform is evaluated once, never per pixel.
 #[must_use]
 pub fn spot_colour(space: &ColorSpace, component: usize) -> SpotColour {
+    spot_colour_at(space, component, false)
+}
+
+/// [`spot_colour`], and where `is_wide` says so at sixteen bits beside its bytes
+/// ([`SpotColour::wide`]), each tint's transform evaluated once for both.
+#[must_use]
+pub fn spot_colour_at(space: &ColorSpace, component: usize, is_wide: bool) -> SpotColour {
     let mut colour = SpotColour::white();
     let ColorSpace::Separation {
         components: count,
@@ -75,15 +111,23 @@ pub fn spot_colour(space: &ColorSpace, component: usize) -> SpotColour {
     }
     let mut inputs = vec![0.0; *count];
     let mut values = Vec::new();
+    let mut finer = is_wide.then(|| Box::new(WideSpotColour::white()));
     for t in 1..=255u8 {
         if let Some(slot) = inputs.get_mut(component) {
             *slot = f64::from(t) / 255.0;
         }
         tint.eval_into(&inputs, &mut values);
         let light = alternate.to_rgb(&values);
+        let ink = process_ink(alternate, &values, light);
         colour.light[usize::from(t)] = [light.0, light.1, light.2];
-        colour.ink[usize::from(t)] = process_ink(alternate, &values, light);
+        colour.ink[usize::from(t)] = ink;
+        if let Some(finer) = &mut finer {
+            let light = alternate.to_rgb16(&values);
+            finer.light[usize::from(t)] = light;
+            finer.ink[usize::from(t)] = process_ink16(alternate, &values, light, ink);
+        }
     }
+    colour.wide = finer;
     colour
 }
 

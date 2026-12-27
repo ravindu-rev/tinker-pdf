@@ -4370,7 +4370,7 @@ const FINGERPRINTS16: &[(&str, &str)] = &[
     ),
     (
         "overprint",
-        "8651b2c9c77d55b0555db88545921890cb309e3e58db2c6add6a249ed840d5df",
+        "a795739d8d303c7ccebf7fdc60d7078537d81d5bc03f2807d8ecdf58bcd2ecfb",
     ),
     (
         "darkened_text",

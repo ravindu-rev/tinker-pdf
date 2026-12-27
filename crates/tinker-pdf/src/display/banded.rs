@@ -283,7 +283,7 @@ impl DisplayList {
         // One simulation of overprint for every band, made once, its plates
         // planned for the page at the size the bands draw it.
         let simulation = simulates_overprint(options, self.proof.as_ref())
-            .then(|| page.simulation_sized((full_width, full_height)));
+            .then(|| page.simulation_sized((full_width, full_height), options.format));
         let mut parts = Vec::with_capacity(bands.len());
         for (index, band) in bands.iter().enumerate() {
             let mut op = page.operation(

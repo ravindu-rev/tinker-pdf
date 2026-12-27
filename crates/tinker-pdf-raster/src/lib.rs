@@ -22,7 +22,7 @@ pub mod toolbox;
 
 pub use canvas::{
     widen, Backdrop, Canvas, Channels, Color, Color16, InkTables, Knockout, MaskKind, PixelFormat,
-    PlateInk, SpotColour, Spots, TooManySpots, Unmarked, MAX_SPOT_PLATES,
+    PlateInk, SpotColour, Spots, TooManySpots, Unmarked, WideSpotColour, MAX_SPOT_PLATES,
 };
 pub use fill::{
     fill, fill_hard, fill_hard_with, fill_outline, fill_outline_hard, fill_outline_wide,

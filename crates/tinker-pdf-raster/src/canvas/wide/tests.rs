@@ -9,9 +9,11 @@
 //! written here, and the 16-bit values the closed-form test expects from
 //! arithmetic written here.
 
-use super::{widen, Color16};
+use super::{widen, Color16, WideSpotColour};
 use crate::blend::BlendMode;
-use crate::canvas::{Canvas, Channels, Color, MaskKind, PixelFormat, PlateInk, Spots, Unmarked};
+use crate::canvas::{
+    Canvas, Channels, Color, MaskKind, PixelFormat, PlateInk, SpotColour, Spots, Unmarked,
+};
 use crate::Mask;
 
 // ---- the design's table, written here -------------------------------------
@@ -1151,4 +1153,95 @@ fn a_sixteen_bit_stripe_composite_tops_out_at_the_eight_bit_one() {
             assert!(refined > 0, "{format:?} at {alpha}: no low byte refines");
         }
     }
+}
+
+/// **A 16-bit composite of plates tops out at the 8-bit one**
+/// (`docs/design/sixteen-bit.md`, "Plates composited"): plates of every tint, scattered
+/// at sixteen bits, composited into every format, by spots whose colours are given at
+/// sixteen bits, by bytes alone and not at all. The low bytes are the design's closed form:
+/// each channel of light is what the process tints leave of it, and then what each spot
+/// leaves of that at its tint, every step held to the byte it has at eight bits.
+#[test]
+fn a_sixteen_bit_composite_of_plates_tops_out_at_the_eight_bit_one() {
+    let format = PixelFormat::Plates {
+        spots: Spots::new(3).expect("under the cap"),
+    };
+    let mut wide = Canvas::new(64, 64, format.wide(), Color::WHITE).at_origin(-3, 5);
+    scatter(&mut wide.data, 29);
+    let narrow = wide.narrowed();
+    // What a channel is at a tint, as a fraction: falling light and rising ink.
+    let light = |t: f64, rate: f64| 1.0 - t * rate;
+    let ink = |t: f64, rate: f64| t * t * rate;
+    let rates = [[0.9, 0.31, 0.62], [0.2, 0.77, 0.5]];
+    let inks = [[0.1, 0.8, 0.33, 0.0], [0.47, 0.0, 0.6, 0.25]];
+    let colour = |which: usize, is_wide: bool| {
+        let (mut colour, mut finer) = (SpotColour::white(), WideSpotColour::white());
+        for t in 0..256 {
+            let tint = t as f64 / 255.0;
+            let light = rates[which].map(|rate| light(tint, rate));
+            let ink = inks[which].map(|rate| ink(tint, rate));
+            let byte = |x: f64| (x * 255.0).round() as u8;
+            (colour.light[t], colour.ink[t]) = (light.map(byte), ink.map(byte));
+            let sixteen = |x: f64| held(sixteen(x), byte(x)) as u16;
+            (finer.light[t], finer.ink[t]) = (light.map(sixteen), ink.map(sixteen));
+        }
+        colour.wide = is_wide.then(|| Box::new(finer));
+        colour
+    };
+    // The third channel has no colour given, and is read as white.
+    let spots = [colour(0, true), colour(1, true)];
+    let bytes_alone = [colour(0, false), colour(1, false)];
+    for to in formats() {
+        if matches!(to, PixelFormat::Plates { .. }) {
+            continue;
+        }
+        for (what, spots) in [("at sixteen bits", &spots), ("by bytes", &bytes_alone)] {
+            let composite = wide.composite_plates_into(to.wide(), spots);
+            assert_eq!(composite.format, to.wide());
+            assert_eq!(composite.origin(), wide.origin());
+            let today = narrow.composite_plates_into(to, spots);
+            tops_are(&composite, &today, &format!("{to:?} {what}"));
+            assert_eq!(
+                wide.composite_plates_into(to, spots).data,
+                today.data,
+                "{to:?} {what}: out of sixteen bits into eight"
+            );
+        }
+    }
+
+    // Each step's byte is the 8-bit composite of the plates so far.
+    let composite = wide.composite_plates_into(PixelFormat::Rgb16, &spots);
+    let steps = [0, 1, 2].map(|n| narrow.composite_plates_into(PixelFormat::Rgb8, &spots[..n]));
+    let mut refined = 0;
+    for y in 0..64 {
+        for x in 0..64 {
+            let at = |i: usize| sample_of(&wide, x, y, i);
+            for i in 0..3 {
+                let byte = |step: &Canvas| step.data[(y as usize * 64 + x as usize) * 3 + i];
+                let process = times16(65_535 - at(i), 65_535 - at(3));
+                let mut left = held(process, byte(&steps[0]));
+                for (which, spot) in spots.iter().enumerate() {
+                    // The mean of the two entries that the tint is between, at sixteen bits.
+                    let tint = at(4 + which);
+                    let finer = spot.wide.as_ref().expect("given at sixteen bits");
+                    let entry = |t: u32| f64::from(finer.light[t.min(255) as usize][i]);
+                    let (under, part) = (tint / 257, f64::from(tint % 257) / 257.0);
+                    let mean = entry(under) * (1.0 - part) + entry(under + 1) * part;
+                    let alone = spot.light[(tint >> 8) as usize][i];
+                    let alone = held(mean.round() as u32, alone);
+                    left = held(times16(left, alone), byte(&steps[which + 1]));
+                }
+                let is = sample_of(&composite, x, y, i);
+                assert!(
+                    is.abs_diff(left) <= 2,
+                    "channel {i} at ({x}, {y}): {is} for {left}"
+                );
+                refined += u32::from(is != widened(byte(&steps[2])));
+            }
+        }
+    }
+    assert!(
+        refined > 10_000,
+        "{refined} of 12 288 samples say more than their byte"
+    );
 }

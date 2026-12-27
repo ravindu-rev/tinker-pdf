@@ -264,6 +264,29 @@ components by `q16` (RC-07.11); a mesh's colour closure hands the sampler
 is today's byte; where P-14's sampled function tables land, they carry a
 16-bit output beside their bytes, held to them.
 
+### Plates composited
+
+A page that simulates overprint (`docs/design/overprint-separations.md`) draws its inks on
+`Plates16`, and `Canvas::composite_plates_into` turns them into the format asked for by the
+same closed form as at eight bits, each step held to the byte it gives there: 8.6.4.4's light
+of the process tints by `mul16`, and each spot's light at its tint multiplied in; into
+`CmykA16` the process tints with each spot's ink folded in, `65 535 − mul16(65 535 − x,
+65 535 − s)`. A spot's colour alone is a table of 256 tints (`SpotColour`), which a 16-bit
+render has at sixteen bits beside its bytes (`WideSpotColour`): each entry is `q16` of the value
+that its byte is rounded from, the tint transform evaluated once for both, and a tint between
+two entries has the mean of the two by how near each is, held to the byte that the tint's top
+byte has, as a function's table of shades is read (P-14.5). The bytes are widened where a
+colour has none finer.
+
+The plates that `Page::separations` hands back are tints of eight bits, and stay so. A soft
+proof shows a device's inks through a table of bytes, so what is composited for one is
+narrowed first.
+
+`MAX_PLATE_BYTES` counts bytes, and a `Plates16` pixel is twice a `Plates` one's, so a page
+large enough for the bound to cut its spots keeps fewer of them at sixteen bits than at eight.
+There the two depths show another picture, and the warning says which spots composite through
+their alternates; everywhere else the top bytes are the 8-bit page's.
+
 ### Resolved colour
 
 `tinker-pdf-color` answers every space at sixteen bits beside its bytes

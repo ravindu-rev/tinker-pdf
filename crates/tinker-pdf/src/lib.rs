@@ -1454,7 +1454,9 @@ pub struct RenderOptions {
     /// Where a page's spots are more than [`MAX_SPOT_PLATES`], or than keep
     /// its plates inside [`MAX_PLATE_BYTES`] at its size, those past the cap,
     /// in inventory order, are drawn through their alternates on the process
-    /// plates, and the render says so ([`RenderWarning::PlatesCapped`]). A
+    /// plates, and the render says so ([`RenderWarning::PlatesCapped`]). In a
+    /// 16-bit [`RenderOptions::format`] the plates and their composite are of
+    /// sixteen bits, two bytes a tint against that bound. A
     /// page whose transparency group declares a space other than a
     /// four-component subtractive one composites in that space, every spot
     /// through its alternate (11.7.3), as with the switch off.
@@ -7140,7 +7142,7 @@ pub(crate) fn end_sheet<S: Drawn>(
                     };
                     let canvas = if canvas.format == wanted {
                         canvas
-                    } else if matches!(canvas.format, PixelFormat::Plates { .. }) {
+                    } else if matches!(canvas.format.narrow(), PixelFormat::Plates { .. }) {
                         // Overprint simulated: the composite of the plates,
                         // each pixel from its own channels alone (ruling 5).
                         canvas.composite_plates_into(wanted, &colours)
@@ -7362,14 +7364,22 @@ pub(crate) fn open_canvas<'g, S: Drawn>(
     let page_space = group;
     // A blue-first order is an output order: the page composites red
     // first and is reordered by the `extract` in `draw_sheet`.
+    // Plates that are composited at the end are of the depth asked for
+    // (`docs/design/sixteen-bit.md`, "Plates composited"); those handed back, and
+    // a proof's, whose display is worked out in bytes, are of eight bits.
+    let is_wide = matches!(inks, Inks::Simulated(_)) && options.format.is_wide();
     let canvas_format = match &plates {
         // RC-04.1: a page of no group, or of an ink one, on its plates; one
         // of another space in that space, its spots through their alternates.
         Some(plan) => match page_space {
-            None | Some(tinker_pdf_content::GroupSpace::Cmyk) => PixelFormat::Plates {
-                spots: plan.spots(),
-            },
-            Some(space) => tinker_pdf_render::group_format(space, false),
+            None | Some(tinker_pdf_content::GroupSpace::Cmyk) => {
+                let spots = plan.spots();
+                match is_wide {
+                    true => PixelFormat::Plates16 { spots },
+                    false => PixelFormat::Plates { spots },
+                }
+            }
+            Some(space) => tinker_pdf_render::group_format(space, is_wide),
         },
         None if forced.is_some() => PixelFormat::Gray8,
         None => page_space
