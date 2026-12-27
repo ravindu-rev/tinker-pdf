@@ -206,9 +206,9 @@ export type FileRelationship =
   /** `/Supplement`: material that adds to the content. */
   | "supplement"
   /**
-   * `/EncryptedPayload` (2.0): an encrypted payload document. Read, and
-   * never written: such a specification also needs an `/EP` dictionary
-   * this writer has no API for.
+   * `/EncryptedPayload` (2.0): an encrypted document that an unencrypted one
+   * carries, whose specification has an `/EP` dictionary too
+   * (`PayloadEncryption`).
    */
   | "encrypted_payload"
   /** `/FormData` (2.0): the data of a form. */

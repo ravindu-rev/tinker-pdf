@@ -48,6 +48,7 @@ module Projected
     'openers' => :openers_script,
     'mobipocket' => :mobipocket_script,
     'fixed-layout' => :fixed_layout_script,
+    'security-handlers' => :security_handlers_script,
     'page-marks' => :page_marks_script,
     'content' => :content_script,
     'host-resources' => :host_resources_script,
@@ -328,10 +329,10 @@ module Projected
     [TinkerPdf::AuthLevel::NONE, TinkerPdf::AuthLevel::USER, TinkerPdf::AuthLevel::OWNER].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#6;'))
     end
-    [TinkerPdf::EncryptionCipher::NONE, TinkerPdf::EncryptionCipher::RC4, TinkerPdf::EncryptionCipher::AES128, TinkerPdf::EncryptionCipher::AES256].each do |the_one|
+    [TinkerPdf::EncryptionCipher::NONE, TinkerPdf::EncryptionCipher::RC4, TinkerPdf::EncryptionCipher::AES128, TinkerPdf::EncryptionCipher::AES256, TinkerPdf::EncryptionCipher::PRIVATE].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#1372;'))
     end
-    [TinkerPdf::OpenedBy::UserPassword.new(value: TinkerPdf::PasswordEncoding::UTF8), TinkerPdf::OpenedBy::OwnerPassword.new(value: TinkerPdf::PasswordEncoding::PDF_DOC), TinkerPdf::OpenedBy::Recipient.new, TinkerPdf::OpenedBy::FileKey.new].each do |the_one|
+    [TinkerPdf::OpenedBy::UserPassword.new(value: TinkerPdf::PasswordEncoding::UTF8), TinkerPdf::OpenedBy::OwnerPassword.new(value: TinkerPdf::PasswordEncoding::PDF_DOC), TinkerPdf::OpenedBy::Recipient.new, TinkerPdf::OpenedBy::FileKey.new, TinkerPdf::OpenedBy::SecurityHandler.new].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#1379;'))
     end
     [TinkerPdf::PasswordEncoding::UTF8, TinkerPdf::PasswordEncoding::PDF_DOC, TinkerPdf::PasswordEncoding::WIN_ANSI, TinkerPdf::PasswordEncoding::MAC_ROMAN].each do |the_one|
@@ -698,7 +699,7 @@ module Projected
       shown.line(TinkerPdf::Values.show(the_one, '#93;'))
     end
     shown.line(TinkerPdf::Values.show(TinkerPdf::SourceMiss.at([8, 9]), '#93;'))
-    [TinkerPdf::OpenError::NotAPdf.new, TinkerPdf::OpenError::Empty.new, TinkerPdf::OpenError::UnsupportedArchive.new(value: TinkerPdf::ArchiveRefusal::ENCRYPTED), TinkerPdf::OpenError::SourceUnavailable.new(value: TinkerPdf::SourceMiss.new(needed: [4, 5])), TinkerPdf::OpenError::NeedsRepair.new(value: TinkerPdf::WarningValue.new(offset: 7, object: TinkerPdf::ObjRef.new(num: 10, gen: 11), kind: TinkerPdf::WarningKind::PageCountMismatch.new)), TinkerPdf::OpenError::Gzip.new(value: TinkerPdf::GzipRefusal::TooLarge.new)].each do |the_one|
+    [TinkerPdf::OpenError::NotAPdf.new, TinkerPdf::OpenError::Empty.new, TinkerPdf::OpenError::UnsupportedArchive.new(value: TinkerPdf::ArchiveRefusal::ENCRYPTED), TinkerPdf::OpenError::SourceUnavailable.new(value: TinkerPdf::SourceMiss.new(needed: [4, 5])), TinkerPdf::OpenError::NeedsRepair.new(value: TinkerPdf::WarningValue.new(offset: 7, object: TinkerPdf::ObjRef.new(num: 10, gen: 11), kind: TinkerPdf::WarningKind::PageCountMismatch.new)), TinkerPdf::OpenError::Gzip.new(value: TinkerPdf::GzipRefusal::TooLarge.new), TinkerPdf::OpenError::SecurityHandler.new(value: TinkerPdf::HandlerFault::KeyLength.new(cipher: TinkerPdf::EncryptionCipher::NONE, bytes: 16))].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#80;'))
     end
     [TinkerPdf::ArchiveRefusal::NOT_A_ZIP, TinkerPdf::ArchiveRefusal::DAMAGED, TinkerPdf::ArchiveRefusal::ENCRYPTED, TinkerPdf::ArchiveRefusal::MULTI_DISK, TinkerPdf::ArchiveRefusal::ZIP64_OUT_OF_BOUNDS, TinkerPdf::ArchiveRefusal::NO_IMAGES, TinkerPdf::ArchiveRefusal::TOO_LARGE, TinkerPdf::ArchiveRefusal::UNREADABLE_PACKAGE, TinkerPdf::ArchiveRefusal::INTERLEAVED, TinkerPdf::ArchiveRefusal::INVALID_PART_NAME, TinkerPdf::ArchiveRefusal::AMBIGUOUS_PART_NAMES, TinkerPdf::ArchiveRefusal::NO_FIXED_PAGES, TinkerPdf::ArchiveRefusal::UNREADABLE_CONTAINER, TinkerPdf::ArchiveRefusal::ROOTFILE_MISSING, TinkerPdf::ArchiveRefusal::ENCRYPTED_RESOURCES, TinkerPdf::ArchiveRefusal::UNPAGINATED_BOOK, TinkerPdf::ArchiveRefusal::UNREADABLE_PACKAGE_DOCUMENT, TinkerPdf::ArchiveRefusal::UNSUPPORTED_PACKAGE_VERSION, TinkerPdf::ArchiveRefusal::EMPTY_SPINE, TinkerPdf::ArchiveRefusal::NOT_A_MAIL].each do |the_one|
@@ -3244,6 +3245,7 @@ module Projected
     shown.line(TinkerPdf::Values.show(TinkerPdf::Document.open_with("\x43\x41\x52\x44\x53\x0a\x32\x0a".b, the_silent).handled_by, '?z'))
     shown.fails('#80;') { TinkerPdf::Document.open_with("\x43\x41\x52\x44\x53\x0a\x33\x0a".b, TinkerPdf::OpenOptions.default.with_handler(TinkerPdf::DocumentHandler.of(->(p0) { shown.line(TinkerPdf::Values.show(p0, 'y')); "\x6e\x6f\x20\x70\x64\x66".b }))) }
     shown.fails('#80;') { TinkerPdf::Document.open_with("\x1f\x8b\x08".b, TinkerPdf::OpenOptions.default) }
+    shown.line(TinkerPdf::Values.show(TinkerPdf::Document.open_with(Shown.file('testdata/simple-text.pdf'), TinkerPdf::OpenOptions.default.with_security_handler(TinkerPdf::SecurityHandler.of(->(p0) { shown.line(TinkerPdf::Values.show(p0, '#1421;')); TinkerPdf::Unlocked::No.new }, ->(p0, p1) { shown.line(TinkerPdf::Values.show(p0, '#1418;')); shown.line(TinkerPdf::Values.show(p1, 'y')); nil }))).auth_level, '#6;'))
     the_text = TinkerPdf::Document.open_text("\x6f\x6e\x65\x09\x74\x77\x6f\x0d\x0a\xe2\x94\x8c\xe2\x94\x80\xe2\x94\x90\x0a\x0c\x74\x68\x65\x20\x73\x65\x63\x6f\x6e\x64\x20\x70\x61\x67\x65\x0a".b, TinkerPdf::OpenOptions.at_page(300.0, 200.0))
     shown.line(TinkerPdf::Values.show(the_text.pages, '[#34;'))
     shown.line(the_text.archive.nil? ? 'none' : 'object 337')
@@ -3259,9 +3261,9 @@ module Projected
     shown.line(TinkerPdf::Values.show(the_report.margin, 'r'))
     shown.line(the_tree.body.nil? ? 'none' : 'object 888')
     shown.line(the_tree.root.nil? ? 'none' : 'object 888')
-    [TinkerPdf::OpenOptions.new(page: [1.75, 2.75], font_size: 3.75, fonts: nil, metric_matching: false, cache_limits: TinkerPdf::CacheLimits.new(bytes: 9), resources: nil, address: "t12\u{e9}", refuse_repair: true, handlers: [the_cards, the_cards]), TinkerPdf::OpenOptions.new(page: [17.75, 18.75], font_size: 19.75, fonts: nil, metric_matching: false, cache_limits: nil, resources: nil, address: nil, refuse_repair: false, handlers: [the_cards, the_cards])].each do |the_one|
+    [TinkerPdf::OpenOptions.new(page: [1.75, 2.75], font_size: 3.75, fonts: nil, metric_matching: false, cache_limits: TinkerPdf::CacheLimits.new(bytes: 9), resources: nil, address: "t12\u{e9}", refuse_repair: true, handlers: [the_cards, the_cards], security_handler: nil), TinkerPdf::OpenOptions.new(page: [18.75, 19.75], font_size: 20.75, fonts: nil, metric_matching: true, cache_limits: nil, resources: nil, address: nil, refuse_repair: true, handlers: [the_cards, the_cards], security_handler: nil)].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#899;'))
-      shown.line(TinkerPdf::Values.show(the_one.with_cache_limits(TinkerPdf::CacheLimits.new(bytes: 31)), '#899;'))
+      shown.line(TinkerPdf::Values.show(the_one.with_cache_limits(TinkerPdf::CacheLimits.new(bytes: 33)), '#899;'))
     end
     [TinkerPdf::DataUrls.new(value: the_files), TinkerPdf::DataUrls.new(value: the_files)].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#1178;'))
@@ -3485,6 +3487,49 @@ module Projected
     end
     [TinkerPdf::OfdMediumKind::Image.new, TinkerPdf::OfdMediumKind::Audio.new, TinkerPdf::OfdMediumKind::Video.new, TinkerPdf::OfdMediumKind::Unknown.new(value: "t1\u{e9}")].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#1404;'))
+    end
+  end
+
+  def self.security_handlers_script(shown)
+    the_bytes = "\x25\x50\x44\x46\x2d\x31\x2e\x37\x0a\x31\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x54\x79\x70\x65\x2f\x43\x61\x74\x61\x6c\x6f\x67\x2f\x50\x61\x67\x65\x73\x20\x32\x20\x30\x20\x52\x3e\x3e\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x32\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x54\x79\x70\x65\x2f\x50\x61\x67\x65\x73\x2f\x4b\x69\x64\x73\x5b\x33\x20\x30\x20\x52\x5d\x2f\x43\x6f\x75\x6e\x74\x20\x31\x2f\x4d\x65\x64\x69\x61\x42\x6f\x78\x5b\x30\x20\x30\x20\x32\x30\x30\x20\x31\x30\x30\x5d\x3e\x3e\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x33\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x54\x79\x70\x65\x2f\x50\x61\x67\x65\x2f\x50\x61\x72\x65\x6e\x74\x20\x32\x20\x30\x20\x52\x2f\x43\x6f\x6e\x74\x65\x6e\x74\x73\x20\x34\x20\x30\x20\x52\x3e\x3e\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x34\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x4c\x65\x6e\x67\x74\x68\x20\x37\x3e\x3e\x0a\x73\x74\x72\x65\x61\x6d\x0a\x73\x65\x63\x72\x65\x74\x21\x0a\x65\x6e\x64\x73\x74\x72\x65\x61\x6d\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x35\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x54\x69\x74\x6c\x65\x28\x6c\x6f\x63\x6b\x65\x64\x29\x3e\x3e\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x36\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x46\x69\x6c\x74\x65\x72\x2f\x56\x65\x6e\x64\x6f\x72\x2e\x53\x65\x63\x75\x72\x65\x2f\x56\x20\x34\x2f\x4b\x65\x79\x4e\x75\x6d\x62\x65\x72\x20\x31\x37\x2f\x4e\x61\x6d\x65\x73\x5b\x28\x61\x29\x2f\x42\x20\x74\x72\x75\x65\x20\x6e\x75\x6c\x6c\x20\x31\x2e\x35\x5d\x2f\x4f\x66\x3c\x3c\x2f\x43\x20\x35\x20\x30\x20\x52\x3e\x3e\x3e\x3e\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x74\x72\x61\x69\x6c\x65\x72\x20\x3c\x3c\x2f\x52\x6f\x6f\x74\x20\x31\x20\x30\x20\x52\x2f\x49\x6e\x66\x6f\x20\x35\x20\x30\x20\x52\x2f\x45\x6e\x63\x72\x79\x70\x74\x20\x36\x20\x30\x20\x52\x2f\x49\x44\x5b\x28\x61\x29\x28\x62\x29\x5d\x2f\x53\x69\x7a\x65\x20\x37\x3e\x3e\x0a".b
+    the_locked = Shown.given_open(the_bytes)
+    shown.line(TinkerPdf::Values.show(the_locked.encryption, '?#1373;'))
+    shown.fails('#20;') { the_locked.readable }
+    the_each = TinkerPdf::SecurityHandler.of(->(p0) { shown.line(TinkerPdf::Values.show(p0, '#1421;')); TinkerPdf::Unlocked::PerObject.new(owner: true) }, ->(p0, p1) { shown.line(TinkerPdf::Values.show(p0, '#1418;')); shown.line(TinkerPdf::Values.show(p1, 'y')); "\x31\x20\x30\x20\x30\x20\x72\x67\x20\x30\x20\x30\x20\x35\x30\x20\x35\x30\x20\x72\x65\x20\x66".b })
+    the_opened = TinkerPdf::Document.open_with(the_bytes, TinkerPdf::OpenOptions.default.with_security_handler(the_each))
+    shown.line(TinkerPdf::Values.show(the_opened.auth_level, '#6;'))
+    shown.line(TinkerPdf::Values.show(the_opened.encryption, '?#1373;'))
+    shown.line(TinkerPdf::Values.show(the_opened.shared_cos.stream_decoded(TinkerPdf::ObjRef.new_value(4, 0)), 'y'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::Document.open_with(the_bytes, TinkerPdf::OpenOptions.default.with_security_handler(TinkerPdf::SecurityHandler.of(->(p0) { shown.line(TinkerPdf::Values.show(p0, '#1421;')); TinkerPdf::Unlocked::Key.new(value: TinkerPdf::HostKey.new_value("\x30\x31\x32\x33\x34\x35\x36\x37\x38\x39\x61\x62\x63\x64\x65\x66".b, TinkerPdf::EncryptionCipher::AES128)) }, ->(p0, p1) { shown.line(TinkerPdf::Values.show(p0, '#1418;')); shown.line(TinkerPdf::Values.show(p1, 'y')); nil }))).encryption, '?#1373;'))
+    shown.fails('#80;') { TinkerPdf::Document.open_with(the_bytes, TinkerPdf::OpenOptions.default.with_security_handler(TinkerPdf::SecurityHandler.of(->(p0) { shown.line(TinkerPdf::Values.show(p0, '#1421;')); TinkerPdf::Unlocked::Key.new(value: TinkerPdf::HostKey.new_value("\x73\x68\x6f\x72\x74".b, TinkerPdf::EncryptionCipher::AES128)) }, ->(p0, p1) { shown.line(TinkerPdf::Values.show(p0, '#1418;')); shown.line(TinkerPdf::Values.show(p1, 'y')); nil }))) }
+    shown.line(TinkerPdf::Values.show(TinkerPdf::Document.open_with(the_bytes, TinkerPdf::OpenOptions.default.with_security_handler(TinkerPdf::SecurityHandler.of(->(p0) { shown.line(TinkerPdf::Values.show(p0, '#1421;')); TinkerPdf::Unlocked::No.new }, ->(p0, p1) { shown.line(TinkerPdf::Values.show(p0, '#1418;')); shown.line(TinkerPdf::Values.show(p1, 'y')); nil }))).auth_level, '#6;'))
+    the_cover = Shown.given_edit(Shown.given_open(Shown.file('testdata/simple-text.pdf')))
+    the_encryption = TinkerPdf::PayloadEncryption.new_value("Standard").version_value("2")
+    shown.line(TinkerPdf::Values.show(the_encryption.is_writable, 'b'))
+    the_payload = TinkerPdf::NewEncryptedPayload.new_value(Shown.file('testdata/encrypted-aes256.pdf'), the_encryption).named("part.pdf").description_value("Sealed")
+    shown.line(TinkerPdf::Values.show(TinkerPdf::Wrapper.wrap(the_cover, the_payload), '#31;'))
+    shown.line(TinkerPdf::Values.show(Shown.given_open(Shown.given_saved(the_cover)).encrypted_payload, '?#1420;'))
+    shown.fails('#1430;') { TinkerPdf::Wrapper.wrap(the_cover, TinkerPdf::NewEncryptedPayload.new_value("\x6e\x6f\x20\x70\x64\x66".b, the_encryption)) }
+    shown.line(TinkerPdf::Values.show(the_cover.attach_encrypted_payload(TinkerPdf::EmbeddedFile.default.tap { |v| v.name = "second"; v.filename = "second.pdf"; v.data = "\x25\x50\x44\x46".b }, the_encryption), '#31;'))
+    [TinkerPdf::EncryptedKind::STRING, TinkerPdf::EncryptedKind::STREAM, TinkerPdf::EncryptedKind::FILE].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#1419;'))
+    end
+    [TinkerPdf::EncryptionEntryValue::Null.new, TinkerPdf::EncryptionEntryValue::Bool.new(value: true), TinkerPdf::EncryptionEntryValue::Int.new(value: -2), TinkerPdf::EncryptionEntryValue::Real.new(value: 2.75), TinkerPdf::EncryptionEntryValue::String.new(value: "\x04\x00\xff".b), TinkerPdf::EncryptionEntryValue::Name.new(value: "\x05\x00\xff".b), TinkerPdf::EncryptionEntryValue::Array.new(value: [TinkerPdf::EncryptionEntryValue::Array.new(value: [TinkerPdf::EncryptionEntryValue::Null.new, TinkerPdf::EncryptionEntryValue::Null.new]), TinkerPdf::EncryptionEntryValue::Dict.new(value: [TinkerPdf::EncryptionEntry.new(key: "\x0e\x00\xff".b, value: TinkerPdf::EncryptionEntryValue::Null.new), TinkerPdf::EncryptionEntry.new(key: "\x11\x00\xff".b, value: TinkerPdf::EncryptionEntryValue::Null.new)])]), TinkerPdf::EncryptionEntryValue::Dict.new(value: [TinkerPdf::EncryptionEntry.new(key: "\x15\x00\xff".b, value: TinkerPdf::EncryptionEntryValue::Null.new), TinkerPdf::EncryptionEntry.new(key: "\x18\x00\xff".b, value: TinkerPdf::EncryptionEntryValue::Null.new)]), TinkerPdf::EncryptionEntryValue::Ref.new(value: TinkerPdf::ObjRef.new(num: 27, gen: 28))].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#1431;'))
+    end
+    [TinkerPdf::HandlerFault::KeyLength.new(cipher: TinkerPdf::EncryptionCipher::NONE, bytes: 2), TinkerPdf::HandlerFault::PrivateCipher.new].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#1424;'))
+    end
+    [TinkerPdf::Unlocked::No.new, TinkerPdf::Unlocked::Key.new(value: TinkerPdf::HostKey.new(key: "\x02\x00\xff".b, streams: TinkerPdf::EncryptionCipher::RC4, strings: TinkerPdf::EncryptionCipher::RC4, files: TinkerPdf::EncryptionCipher::RC4, owner: false)), TinkerPdf::Unlocked::PerObject.new(owner: true)].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#1428;'))
+    end
+    [TinkerPdf::WrapError::CoverEncrypted.new, TinkerPdf::WrapError::NotEncrypted.new, TinkerPdf::WrapError::Name.new, TinkerPdf::WrapError::File.new(value: TinkerPdf::AttachError::NameShared.new(value: "t2\u{e9}")), TinkerPdf::WrapError::Portfolio.new(value: TinkerPdf::PortfolioError::WrongKind.new(value: "t4\u{e9}"))].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#1430;'))
+    end
+    [TinkerPdf::EncryptionDictionary.new(entries: [TinkerPdf::EncryptionEntry.new(key: "\x03\x00\xff".b, value: TinkerPdf::EncryptionEntryValue::Null.new), TinkerPdf::EncryptionEntry.new(key: "\x06\x00\xff".b, value: TinkerPdf::EncryptionEntryValue::Null.new)], identifier: "\x09\x00\xff".b), TinkerPdf::EncryptionDictionary.new(entries: [TinkerPdf::EncryptionEntry.new(key: "\x0c\x00\xff".b, value: TinkerPdf::EncryptionEntryValue::Null.new), TinkerPdf::EncryptionEntry.new(key: "\x0f\x00\xff".b, value: TinkerPdf::EncryptionEntryValue::Null.new)], identifier: nil)].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#1421;'))
+      shown.line(TinkerPdf::Values.show(the_one.get("\x12\x00\xff".b), '?#1431;'))
+      shown.line(TinkerPdf::Values.show(the_one.handler, 'y'))
     end
   end
 
@@ -4139,6 +4184,7 @@ module Projected
   def self.associated_files_script(shown)
     the_note = TinkerPdf::NewAssociatedFile.new_value("note.txt", "text/plain", TinkerPdf::FileRelationship::SUPPLEMENT, "\x61\x20\x6e\x6f\x74\x65".b).description_value("What it says")
     the_data = TinkerPdf::NewAssociatedFile.new_value("data.csv", "text/csv", TinkerPdf::FileRelationship::DATA, "\x31\x2c\x32".b)
+    shown.line(TinkerPdf::Values.show(TinkerPdf::NewAssociatedFile.new_value("part.pdf", "application/pdf", TinkerPdf::FileRelationship::DATA, "\x25\x50\x44\x46".b).encrypted_by(TinkerPdf::PayloadEncryption.new_value("Standard")).is_writable, 'b'))
     shown.line(TinkerPdf::Values.show(the_note.is_writable, 'b'))
     the_builder = Shown.given_build20
     shown.line(TinkerPdf::Values.show(the_builder.associate_file(the_note), 'b'))

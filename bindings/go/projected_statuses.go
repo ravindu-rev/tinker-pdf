@@ -30,12 +30,16 @@ const (
 	StatusCalcErrorRefused Status = C.TPDF_STATUS_CALC_ERROR_REFUSED
 	// StatusDocumentErrorPasswordRequired: `DocumentError::PasswordRequired`: The document is encrypted and no password has been accepted yet.
 	StatusDocumentErrorPasswordRequired Status = C.TPDF_STATUS_DOCUMENT_ERROR_PASSWORD_REQUIRED
-	// StatusDocumentErrorUnsupportedEncryption: `DocumentError::UnsupportedEncryption`: The document is encrypted with a handler this build does not implement.
+	// StatusDocumentErrorUnsupportedEncryption: `DocumentError::UnsupportedEncryption`: The document is encrypted with a handler this build does not implement,
+	// and no handler of the host's answered for it
+	// (`OpenOptions::security_handler`).
 	StatusDocumentErrorUnsupportedEncryption Status = C.TPDF_STATUS_DOCUMENT_ERROR_UNSUPPORTED_ENCRYPTION
 	// StatusAuthErrorNotEncrypted: `AuthError::NotEncrypted`: The document is not encrypted, so there is nothing to authenticate.
 	StatusAuthErrorNotEncrypted Status = C.TPDF_STATUS_AUTH_ERROR_NOT_ENCRYPTED
 	// StatusAuthErrorUnsupportedHandler: `AuthError::UnsupportedHandler`: `/Filter` names a handler this engine does not implement — a vendor's
-	// own, or `/Adobe.PubSec` reached through the *password* door.
+	// own, for which no host's handler answered as the document was opened
+	// (`crate::SecurityHandler`), or `/Adobe.PubSec` reached through the
+	// *password* door.
 	StatusAuthErrorUnsupportedHandler Status = C.TPDF_STATUS_AUTH_ERROR_UNSUPPORTED_HANDLER
 	// StatusAuthErrorWrongPassword: `AuthError::WrongPassword`: Neither the user nor the owner password matched.
 	StatusAuthErrorWrongPassword Status = C.TPDF_STATUS_AUTH_ERROR_WRONG_PASSWORD
@@ -1676,4 +1680,19 @@ const (
 	StatusOfdErrorMalformed Status = C.TPDF_STATUS_OFD_ERROR_MALFORMED
 	// StatusOfdErrorWrongRoot: `ofd::OfdError::WrongRoot`: The root of a file is not the element of the draft's that it has to be.
 	StatusOfdErrorWrongRoot Status = C.TPDF_STATUS_OFD_ERROR_WRONG_ROOT
+	// StatusOpenErrorSecurityHandler: `OpenError::SecurityHandler`: What `OpenOptions::security_handler` answered for the document cannot
+	// be used, and which way: a fault of the host's, not of the file's.
+	StatusOpenErrorSecurityHandler Status = C.TPDF_STATUS_OPEN_ERROR_SECURITY_HANDLER
+	// StatusWrapErrorCoverEncrypted: `wrapper::WrapError::CoverEncrypted`: The cover is encrypted itself, and would open to nobody the wrapper is
+	// for.
+	StatusWrapErrorCoverEncrypted Status = C.TPDF_STATUS_WRAP_ERROR_COVER_ENCRYPTED
+	// StatusWrapErrorNotEncrypted: `wrapper::WrapError::NotEncrypted`: What was to be carried is not an encrypted PDF: it does not open as one,
+	// or it opens to anybody.
+	StatusWrapErrorNotEncrypted Status = C.TPDF_STATUS_WRAP_ERROR_NOT_ENCRYPTED
+	// StatusWrapErrorName: `wrapper::WrapError::Name`: `/Subtype` or `/Version` cannot be a name: it is empty, or has a NUL.
+	StatusWrapErrorName Status = C.TPDF_STATUS_WRAP_ERROR_NAME
+	// StatusWrapErrorFile: `wrapper::WrapError::File`: The file could not be attached.
+	StatusWrapErrorFile Status = C.TPDF_STATUS_WRAP_ERROR_FILE
+	// StatusWrapErrorPortfolio: `wrapper::WrapError::Portfolio`: The document's collection could not be written.
+	StatusWrapErrorPortfolio Status = C.TPDF_STATUS_WRAP_ERROR_PORTFOLIO
 )

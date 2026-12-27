@@ -43,7 +43,8 @@ const (
 	Bzip2ErrorTooLarge Bzip2Error = 11
 )
 
-// ImageDefect: Why an XHTML `<img>` did not become a replaced box on the page.
+// ImageDefect: Why an XHTML `<img>`, or a picture that a stylesheet's `content` names, did not become a
+// replaced box on the page.
 //
 // It is one of ImageDefectUnresolved, ImageDefectUnsupportedFormat, ImageDefectUnknown, ImageDefectUndecodable.
 type ImageDefect interface {

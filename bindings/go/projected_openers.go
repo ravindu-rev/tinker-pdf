@@ -416,10 +416,13 @@ type OpenOptions struct {
 	// or a container it knows and refuses. The first that makes a document of it
 	// has made this one, and `Document::handled_by` says which it was.
 	Handlers []*DocumentHandler
+	// SecurityHandler: What opens a PDF whose `/Filter` names a security handler this engine
+	// does not have: the host's own (`SecurityHandler`).
+	SecurityHandler *SecurityHandler
 }
 
 func (v OpenOptions) write(w *blockWriter) {
-	w.record(899, 0, 9)
+	w.record(899, 0, 10)
 	w.parts(2)
 	w.real(v.Page[0])
 	w.real(v.Page[1])
@@ -439,11 +442,16 @@ func (v OpenOptions) write(w *blockWriter) {
 	writeOption(w, v.Address, func(w *blockWriter, v string) { w.text(v) })
 	w.bool(v.RefuseRepair)
 	writeList(w, v.Handlers, func(w *blockWriter, v *DocumentHandler) { v.write(w) })
+	if v.SecurityHandler == nil {
+		w.nothing()
+	} else {
+		v.SecurityHandler.write(w)
+	}
 }
 
 func readOpenOptions(r *blockReader) OpenOptions {
-	more := r.record(899, 9)
-	v := OpenOptions{Page: (func(r *blockReader) [2]float64 { r.parts(2); return [2]float64{r.real(), r.real()} })(r), FontSize: r.real(), Fonts: readNilable(r, readFontProvider), MetricMatching: r.bool(), CacheLimits: readOption(r, readCacheLimits), Resources: readNilable(r, readResourceProvider), Address: readOption(r, (*blockReader).text), RefuseRepair: r.bool(), Handlers: readList(r, readDocumentHandler)}
+	more := r.record(899, 10)
+	v := OpenOptions{Page: (func(r *blockReader) [2]float64 { r.parts(2); return [2]float64{r.real(), r.real()} })(r), FontSize: r.real(), Fonts: readNilable(r, readFontProvider), MetricMatching: r.bool(), CacheLimits: readOption(r, readCacheLimits), Resources: readNilable(r, readResourceProvider), Address: readOption(r, (*blockReader).text), RefuseRepair: r.bool(), Handlers: readList(r, readDocumentHandler), SecurityHandler: readNilable(r, readSecurityHandler)}
 	r.skip(more)
 	return v
 }
@@ -3625,6 +3633,20 @@ func (v OpenOptions) WithResources(provider *ResourceProvider) (answer OpenOptio
 	defer runtime.KeepAlive(provider)
 	var out *C.TpdfOpenOptions
 	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_open_options_with_resources(c_v, provider.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, readOpenOptions)
+}
+
+// WithSecurityHandler: The same options with a security handler of the host's own
+// (`OpenOptions::security_handler`).
+func (v OpenOptions) WithSecurityHandler(handler *SecurityHandler) (answer OpenOptions, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_v := c.value(func(w *blockWriter) { v.write(w) })
+	defer runtime.KeepAlive(handler)
+	var out *C.TpdfOpenOptions
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_open_options_with_security_handler(c_v, handler.lent(), &out) }); err != nil {
 		return
 	}
 	return takeValue(out, readOpenOptions)

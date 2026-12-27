@@ -1494,6 +1494,28 @@ fn open_options_with_resources(
     )
 }
 
+/// The same options with a security handler of the host's own
+/// (`OpenOptions::security_handler`).
+#[pyfunction]
+#[pyo3(name = "with_security_handler", signature = (this, handler))]
+fn open_options_with_security_handler(
+    py: Python<'_>,
+    this: &Bound<'_, PyAny>,
+    handler: &Bound<'_, crate::projected::security_handlers::PySecurityHandler>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#899;", "open_options")?;
+    let this: tinker_pdf::OpenOptions = crossing::made(&this, "open_options", &cx)?;
+    let handler = handler.try_borrow()?;
+    let handler = crossing::lent(&*handler, "handler")?.clone();
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::OpenOptions::with_security_handler(this, handler)),
+        "#899;",
+        &cx,
+    )
+}
+
 /// A page of `width` × `height` points, with
 /// `crate::epub::PAGE_MARGIN`'s half inch inside it and a twelve-point
 /// base size — what a book is laid out at.
@@ -3160,6 +3182,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "OpenOptions",
         "with_resources",
         wrap_pyfunction!(open_options_with_resources, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "OpenOptions",
+        "with_security_handler",
+        wrap_pyfunction!(open_options_with_security_handler, module)?.into_any(),
     )?;
     static_method(
         module,

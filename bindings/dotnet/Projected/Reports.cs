@@ -268,7 +268,7 @@ public abstract partial record ArchiveWarning : IValue
     /// </summary>
     /// <param name="Item">The container path of the content document the <c>&lt;img&gt;</c> is in.</param>
     /// <param name="Defect">Why it did not reach the page.</param>
-    /// <param name="Images">How many <c>&lt;img&gt;</c> elements in that document failed that way.</param>
+    /// <param name="Images">How many elements in that document failed that way: <c>&lt;img&gt;</c>s, and those whose <c>::before</c> or <c>::after</c> has the picture in its <c>content</c>.</param>
     public sealed record ImageNotDrawn(string Item, ImageDefect Defect, ulong Images) : ArchiveWarning;
 
     /// <summary>

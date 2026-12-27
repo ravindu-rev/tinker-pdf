@@ -14,5 +14,10 @@ public enum EncryptionCipher {
     /** AES-128 in CBC mode, with a key of its own for each object (<code>/AESV2</code>). */
     AES128,
     /** AES-256 in CBC mode, with the file key (<code>/AESV3</code>). */
-    AES256;
+    AES256,
+    /**
+     * One that only the host's security handler has, which decrypts every
+     * string and stream itself (<code>crate::Unlocked::PerObject</code>).
+     */
+    PRIVATE;
 }

@@ -50,7 +50,10 @@ export type Bzip2Error =
   | "stream_crc_mismatch"
   /** The output would pass `Limits::max_unpacked`. */
   | "too_large";
-/** Why an XHTML `<img>` did not become a replaced box on the page. */
+/**
+ * Why an XHTML `<img>`, or a picture that a stylesheet's `content` names, did not become a
+ * replaced box on the page.
+ */
 export type ImageDefect =
   /**
    * `src` is absent or empty, or it resolves to a path the container holds

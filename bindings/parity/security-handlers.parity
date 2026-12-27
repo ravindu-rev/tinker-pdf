@@ -1,0 +1,26 @@
+# A document of a vendor's security handler, which the host answers for: with a key,
+# or by decrypting each string and stream itself.
+let bytes = b"%PDF-1.7\n1 0 obj <</Type/Catalog/Pages 2 0 R>> endobj\n2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 200 100]>> endobj\n3 0 obj <</Type/Page/Parent 2 0 R/Contents 4 0 R>> endobj\n4 0 obj <</Length 7>>\nstream\nsecret!\nendstream endobj\n5 0 obj <</Title(locked)>> endobj\n6 0 obj <</Filter/Vendor.Secure/V 4/KeyNumber 17/Names[(a)/B true null 1.5]/Of<</C 5 0 R>>>> endobj\ntrailer <</Root 1 0 R/Info 5 0 R/Encrypt 6 0 R/ID[(a)(b)]/Size 7>>\n"
+let locked = open(bytes)
+show locked.encryption()
+fails locked.readable()
+let each = SecurityHandler::of(shown(Unlocked::PerObject { owner: true }), shown(b"1 0 0 rg 0 0 50 50 re f"))
+let opened = Document::open_with(bytes, OpenOptions::default().with_security_handler(each))
+show opened.auth_level()
+show opened.encryption()
+show opened.shared_cos().stream_decoded(ObjRef::new(4, 0))
+show Document::open_with(bytes, OpenOptions::default().with_security_handler(SecurityHandler::of(shown(Unlocked::Key(HostKey::new(b"0123456789abcdef", EncryptionCipher::Aes128))), shown(none)))).encryption()
+fails Document::open_with(bytes, OpenOptions::default().with_security_handler(SecurityHandler::of(shown(Unlocked::Key(HostKey::new(b"short", EncryptionCipher::Aes128))), shown(none))))
+show Document::open_with(bytes, OpenOptions::default().with_security_handler(SecurityHandler::of(shown(Unlocked::No), shown(none)))).auth_level()
+
+# A cover that anybody can open, with the encrypted document in it.
+let cover = edit(open(@testdata/simple-text.pdf))
+let encryption = PayloadEncryption::new("Standard").version("2")
+show encryption.is_writable()
+let payload = wrapper::NewEncryptedPayload::new(@testdata/encrypted-aes256.pdf, encryption).named("part.pdf").description("Sealed")
+show wrapper::wrap(cover, payload)
+show open(saved(cover)).encrypted_payload()
+fails wrapper::wrap(cover, wrapper::NewEncryptedPayload::new(b"no pdf", encryption))
+show cover.attach_encrypted_payload(EmbeddedFile { name: "second", filename: "second.pdf", data: b"%PDF", .. }, encryption)
+every EncryptedKind EncryptionEntryValue HandlerFault Unlocked wrapper::WrapError
+rest

@@ -267,10 +267,10 @@ def documents_script(shown):
     for the_one in ["none", "user", "owner"]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#6;"))
-    for the_one in ["none", "rc4", "aes128", "aes256"]:
+    for the_one in ["none", "rc4", "aes128", "aes256", "private"]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#1372;"))
-    for the_one in [tinker_pdf.OpenedBy("user_password", value="utf8"), tinker_pdf.OpenedBy("owner_password", value="pdf_doc"), tinker_pdf.OpenedBy("recipient"), tinker_pdf.OpenedBy("file_key")]:
+    for the_one in [tinker_pdf.OpenedBy("user_password", value="utf8"), tinker_pdf.OpenedBy("owner_password", value="pdf_doc"), tinker_pdf.OpenedBy("recipient"), tinker_pdf.OpenedBy("file_key"), tinker_pdf.OpenedBy("security_handler")]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#1379;"))
     for the_one in ["utf8", "pdf_doc", "win_ansi", "mac_roman"]:
@@ -639,7 +639,7 @@ def sources_script(shown):
         pass
         shown.line(tinker_pdf.show_value(the_one, "#93;"))
     shown.line(tinker_pdf.show_value(tinker_pdf.SourceMiss.at((8, 9)), "#93;"))
-    for the_one in [tinker_pdf.OpenError("not_a_pdf"), tinker_pdf.OpenError("empty"), tinker_pdf.OpenError("unsupported_archive", value="encrypted"), tinker_pdf.OpenError("source_unavailable", value=tinker_pdf.SourceMiss(needed=(4, 5))), tinker_pdf.OpenError("needs_repair", value=tinker_pdf.WarningValue(offset=7, object=tinker_pdf.ObjRef(num=10, gen=11), kind=tinker_pdf.WarningKind("page_count_mismatch"))), tinker_pdf.OpenError("gzip", value=tinker_pdf.GzipRefusal("too_large"))]:
+    for the_one in [tinker_pdf.OpenError("not_a_pdf"), tinker_pdf.OpenError("empty"), tinker_pdf.OpenError("unsupported_archive", value="encrypted"), tinker_pdf.OpenError("source_unavailable", value=tinker_pdf.SourceMiss(needed=(4, 5))), tinker_pdf.OpenError("needs_repair", value=tinker_pdf.WarningValue(offset=7, object=tinker_pdf.ObjRef(num=10, gen=11), kind=tinker_pdf.WarningKind("page_count_mismatch"))), tinker_pdf.OpenError("gzip", value=tinker_pdf.GzipRefusal("too_large")), tinker_pdf.OpenError("security_handler", value=tinker_pdf.HandlerFault("key_length", cipher="none", bytes=16))]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#80;"))
     for the_one in ["not_a_zip", "damaged", "encrypted", "multi_disk", "zip64_out_of_bounds", "no_images", "too_large", "unreadable_package", "interleaved", "invalid_part_name", "ambiguous_part_names", "no_fixed_pages", "unreadable_container", "rootfile_missing", "encrypted_resources", "unpaginated_book", "unreadable_package_document", "unsupported_package_version", "empty_spine", "not_a_mail"]:
@@ -3193,6 +3193,7 @@ def openers_script(shown):
     shown.line(tinker_pdf.show_value(tinker_pdf.Document.open_with(b"\x43\x41\x52\x44\x53\x0a\x32\x0a", the_silent).handled_by(), "?z"))
     shown.fails(lambda: tinker_pdf.Document.open_with(b"\x43\x41\x52\x44\x53\x0a\x33\x0a", tinker_pdf.OpenOptions().with_handler(tinker_pdf.DocumentHandler.of(lambda p0: (shown.line(tinker_pdf.show_value(p0, "y")), b"\x6e\x6f\x20\x70\x64\x66")[-1]))), "#80;")
     shown.fails(lambda: tinker_pdf.Document.open_with(b"\x1f\x8b\x08", tinker_pdf.OpenOptions()), "#80;")
+    shown.line(tinker_pdf.show_value(tinker_pdf.Document.open_with(shown.file("testdata/simple-text.pdf"), tinker_pdf.OpenOptions().with_security_handler(tinker_pdf.SecurityHandler.of(lambda p0: (shown.line(tinker_pdf.show_value(p0, "#1421;")), tinker_pdf.Unlocked("no"))[-1], lambda p0, p1: (shown.line(tinker_pdf.show_value(p0, "#1418;")), shown.line(tinker_pdf.show_value(p1, "y")), None)[-1]))).auth_level(), "#6;"))
     the_text = tinker_pdf.Document.open_text(b"\x6f\x6e\x65\x09\x74\x77\x6f\x0d\x0a\xe2\x94\x8c\xe2\x94\x80\xe2\x94\x90\x0a\x0c\x74\x68\x65\x20\x73\x65\x63\x6f\x6e\x64\x20\x70\x61\x67\x65\x0a", tinker_pdf.OpenOptions.at_page(300.0, 200.0))
     shown.line(tinker_pdf.show_value(the_text.pages(), "[#34;"))
     shown.line("none" if the_text.archive() is None else "object 337")
@@ -3208,10 +3209,10 @@ def openers_script(shown):
     shown.line(tinker_pdf.show_value(the_report.margin(), "r"))
     shown.line("none" if the_tree.body() is None else "object 888")
     shown.line("none" if the_tree.root() is None else "object 888")
-    for the_one in [tinker_pdf.OpenOptions(page=(1.75, 2.75), font_size=3.75, fonts=None, metric_matching=False, cache_limits=tinker_pdf.CacheLimits(bytes=9), resources=None, address="t12\u00e9", refuse_repair=True, handlers=[the_cards, the_cards]), tinker_pdf.OpenOptions(page=(17.75, 18.75), font_size=19.75, fonts=None, metric_matching=False, cache_limits=None, resources=None, address=None, refuse_repair=False, handlers=[the_cards, the_cards])]:
+    for the_one in [tinker_pdf.OpenOptions(page=(1.75, 2.75), font_size=3.75, fonts=None, metric_matching=False, cache_limits=tinker_pdf.CacheLimits(bytes=9), resources=None, address="t12\u00e9", refuse_repair=True, handlers=[the_cards, the_cards], security_handler=None), tinker_pdf.OpenOptions(page=(18.75, 19.75), font_size=20.75, fonts=None, metric_matching=True, cache_limits=None, resources=None, address=None, refuse_repair=True, handlers=[the_cards, the_cards], security_handler=None)]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#899;"))
-        shown.line(tinker_pdf.show_value(the_one.with_cache_limits(tinker_pdf.CacheLimits(bytes=31)), "#899;"))
+        shown.line(tinker_pdf.show_value(the_one.with_cache_limits(tinker_pdf.CacheLimits(bytes=33)), "#899;"))
     for the_one in [tinker_pdf.DataUrls(value=the_files), tinker_pdf.DataUrls(value=the_files)]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#1178;"))
@@ -3438,6 +3439,49 @@ def fixed_layout_script(shown):
     for the_one in [tinker_pdf.OfdMediumKind("image"), tinker_pdf.OfdMediumKind("audio"), tinker_pdf.OfdMediumKind("video"), tinker_pdf.OfdMediumKind("unknown", value="t1\u00e9")]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#1404;"))
+
+
+def security_handlers_script(shown):
+    the_bytes = b"\x25\x50\x44\x46\x2d\x31\x2e\x37\x0a\x31\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x54\x79\x70\x65\x2f\x43\x61\x74\x61\x6c\x6f\x67\x2f\x50\x61\x67\x65\x73\x20\x32\x20\x30\x20\x52\x3e\x3e\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x32\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x54\x79\x70\x65\x2f\x50\x61\x67\x65\x73\x2f\x4b\x69\x64\x73\x5b\x33\x20\x30\x20\x52\x5d\x2f\x43\x6f\x75\x6e\x74\x20\x31\x2f\x4d\x65\x64\x69\x61\x42\x6f\x78\x5b\x30\x20\x30\x20\x32\x30\x30\x20\x31\x30\x30\x5d\x3e\x3e\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x33\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x54\x79\x70\x65\x2f\x50\x61\x67\x65\x2f\x50\x61\x72\x65\x6e\x74\x20\x32\x20\x30\x20\x52\x2f\x43\x6f\x6e\x74\x65\x6e\x74\x73\x20\x34\x20\x30\x20\x52\x3e\x3e\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x34\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x4c\x65\x6e\x67\x74\x68\x20\x37\x3e\x3e\x0a\x73\x74\x72\x65\x61\x6d\x0a\x73\x65\x63\x72\x65\x74\x21\x0a\x65\x6e\x64\x73\x74\x72\x65\x61\x6d\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x35\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x54\x69\x74\x6c\x65\x28\x6c\x6f\x63\x6b\x65\x64\x29\x3e\x3e\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x36\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x46\x69\x6c\x74\x65\x72\x2f\x56\x65\x6e\x64\x6f\x72\x2e\x53\x65\x63\x75\x72\x65\x2f\x56\x20\x34\x2f\x4b\x65\x79\x4e\x75\x6d\x62\x65\x72\x20\x31\x37\x2f\x4e\x61\x6d\x65\x73\x5b\x28\x61\x29\x2f\x42\x20\x74\x72\x75\x65\x20\x6e\x75\x6c\x6c\x20\x31\x2e\x35\x5d\x2f\x4f\x66\x3c\x3c\x2f\x43\x20\x35\x20\x30\x20\x52\x3e\x3e\x3e\x3e\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x74\x72\x61\x69\x6c\x65\x72\x20\x3c\x3c\x2f\x52\x6f\x6f\x74\x20\x31\x20\x30\x20\x52\x2f\x49\x6e\x66\x6f\x20\x35\x20\x30\x20\x52\x2f\x45\x6e\x63\x72\x79\x70\x74\x20\x36\x20\x30\x20\x52\x2f\x49\x44\x5b\x28\x61\x29\x28\x62\x29\x5d\x2f\x53\x69\x7a\x65\x20\x37\x3e\x3e\x0a"
+    the_locked = shown.given_open(the_bytes)
+    shown.line(tinker_pdf.show_value(the_locked.encryption(), "?#1373;"))
+    shown.fails(lambda: the_locked.readable(), "#20;")
+    the_each = tinker_pdf.SecurityHandler.of(lambda p0: (shown.line(tinker_pdf.show_value(p0, "#1421;")), tinker_pdf.Unlocked("per_object", owner=True))[-1], lambda p0, p1: (shown.line(tinker_pdf.show_value(p0, "#1418;")), shown.line(tinker_pdf.show_value(p1, "y")), b"\x31\x20\x30\x20\x30\x20\x72\x67\x20\x30\x20\x30\x20\x35\x30\x20\x35\x30\x20\x72\x65\x20\x66")[-1])
+    the_opened = tinker_pdf.Document.open_with(the_bytes, tinker_pdf.OpenOptions().with_security_handler(the_each))
+    shown.line(tinker_pdf.show_value(the_opened.auth_level(), "#6;"))
+    shown.line(tinker_pdf.show_value(the_opened.encryption(), "?#1373;"))
+    shown.line(tinker_pdf.show_value(the_opened.shared_cos().stream_decoded(tinker_pdf.ObjRef.new(4, 0)), "y"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.Document.open_with(the_bytes, tinker_pdf.OpenOptions().with_security_handler(tinker_pdf.SecurityHandler.of(lambda p0: (shown.line(tinker_pdf.show_value(p0, "#1421;")), tinker_pdf.Unlocked("key", value=tinker_pdf.HostKey.new(b"\x30\x31\x32\x33\x34\x35\x36\x37\x38\x39\x61\x62\x63\x64\x65\x66", "aes128")))[-1], lambda p0, p1: (shown.line(tinker_pdf.show_value(p0, "#1418;")), shown.line(tinker_pdf.show_value(p1, "y")), None)[-1]))).encryption(), "?#1373;"))
+    shown.fails(lambda: tinker_pdf.Document.open_with(the_bytes, tinker_pdf.OpenOptions().with_security_handler(tinker_pdf.SecurityHandler.of(lambda p0: (shown.line(tinker_pdf.show_value(p0, "#1421;")), tinker_pdf.Unlocked("key", value=tinker_pdf.HostKey.new(b"\x73\x68\x6f\x72\x74", "aes128")))[-1], lambda p0, p1: (shown.line(tinker_pdf.show_value(p0, "#1418;")), shown.line(tinker_pdf.show_value(p1, "y")), None)[-1]))), "#80;")
+    shown.line(tinker_pdf.show_value(tinker_pdf.Document.open_with(the_bytes, tinker_pdf.OpenOptions().with_security_handler(tinker_pdf.SecurityHandler.of(lambda p0: (shown.line(tinker_pdf.show_value(p0, "#1421;")), tinker_pdf.Unlocked("no"))[-1], lambda p0, p1: (shown.line(tinker_pdf.show_value(p0, "#1418;")), shown.line(tinker_pdf.show_value(p1, "y")), None)[-1]))).auth_level(), "#6;"))
+    the_cover = shown.given_edit(shown.given_open(shown.file("testdata/simple-text.pdf")))
+    the_encryption = tinker_pdf.PayloadEncryption.new("Standard").version_value("2")
+    shown.line(tinker_pdf.show_value(the_encryption.is_writable(), "b"))
+    the_payload = tinker_pdf.NewEncryptedPayload.new(shown.file("testdata/encrypted-aes256.pdf"), the_encryption).named("part.pdf").description_value("Sealed")
+    shown.line(tinker_pdf.show_value(tinker_pdf.wrapper.wrap(the_cover, the_payload), "#31;"))
+    shown.line(tinker_pdf.show_value(shown.given_open(shown.given_saved(the_cover)).encrypted_payload(), "?#1420;"))
+    shown.fails(lambda: tinker_pdf.wrapper.wrap(the_cover, tinker_pdf.NewEncryptedPayload.new(b"\x6e\x6f\x20\x70\x64\x66", the_encryption)), "#1430;")
+    shown.line(tinker_pdf.show_value(the_cover.attach_encrypted_payload(tinker_pdf.EmbeddedFile(name="second", filename="second.pdf", data=b"\x25\x50\x44\x46"), the_encryption), "#31;"))
+    for the_one in ["string", "stream", "file"]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#1419;"))
+    for the_one in [tinker_pdf.EncryptionEntryValue("null"), tinker_pdf.EncryptionEntryValue("bool", value=True), tinker_pdf.EncryptionEntryValue("int", value=-2), tinker_pdf.EncryptionEntryValue("real", value=2.75), tinker_pdf.EncryptionEntryValue("string", value=b"\x04\x00\xff"), tinker_pdf.EncryptionEntryValue("name", value=b"\x05\x00\xff"), tinker_pdf.EncryptionEntryValue("array", value=[tinker_pdf.EncryptionEntryValue("array", value=[tinker_pdf.EncryptionEntryValue("null"), tinker_pdf.EncryptionEntryValue("null")]), tinker_pdf.EncryptionEntryValue("dict", value=[tinker_pdf.EncryptionEntry(key=b"\x0e\x00\xff", value=tinker_pdf.EncryptionEntryValue("null")), tinker_pdf.EncryptionEntry(key=b"\x11\x00\xff", value=tinker_pdf.EncryptionEntryValue("null"))])]), tinker_pdf.EncryptionEntryValue("dict", value=[tinker_pdf.EncryptionEntry(key=b"\x15\x00\xff", value=tinker_pdf.EncryptionEntryValue("null")), tinker_pdf.EncryptionEntry(key=b"\x18\x00\xff", value=tinker_pdf.EncryptionEntryValue("null"))]), tinker_pdf.EncryptionEntryValue("ref", value=tinker_pdf.ObjRef(num=27, gen=28))]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#1431;"))
+    for the_one in [tinker_pdf.HandlerFault("key_length", cipher="none", bytes=2), tinker_pdf.HandlerFault("private_cipher")]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#1424;"))
+    for the_one in [tinker_pdf.Unlocked("no"), tinker_pdf.Unlocked("key", value=tinker_pdf.HostKey(key=b"\x02\x00\xff", streams="rc4", strings="rc4", files="rc4", owner=False)), tinker_pdf.Unlocked("per_object", owner=True)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#1428;"))
+    for the_one in [tinker_pdf.WrapError("cover_encrypted"), tinker_pdf.WrapError("not_encrypted"), tinker_pdf.WrapError("name"), tinker_pdf.WrapError("file", value=tinker_pdf.AttachError("name_shared", value="t2\u00e9")), tinker_pdf.WrapError("portfolio", value=tinker_pdf.PortfolioError("wrong_kind", value="t4\u00e9"))]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#1430;"))
+    for the_one in [tinker_pdf.EncryptionDictionary(entries=[tinker_pdf.EncryptionEntry(key=b"\x03\x00\xff", value=tinker_pdf.EncryptionEntryValue("null")), tinker_pdf.EncryptionEntry(key=b"\x06\x00\xff", value=tinker_pdf.EncryptionEntryValue("null"))], identifier=b"\x09\x00\xff"), tinker_pdf.EncryptionDictionary(entries=[tinker_pdf.EncryptionEntry(key=b"\x0c\x00\xff", value=tinker_pdf.EncryptionEntryValue("null")), tinker_pdf.EncryptionEntry(key=b"\x0f\x00\xff", value=tinker_pdf.EncryptionEntryValue("null"))], identifier=None)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#1421;"))
+        shown.line(tinker_pdf.show_value(the_one.get(b"\x12\x00\xff"), "?#1431;"))
+        shown.line(tinker_pdf.show_value(the_one.handler(), "y"))
 
 
 def page_marks_script(shown):
@@ -4091,6 +4135,7 @@ def commands_script(shown):
 def associated_files_script(shown):
     the_note = tinker_pdf.NewAssociatedFile.new("note.txt", "text/plain", "supplement", b"\x61\x20\x6e\x6f\x74\x65").description_value("What it says")
     the_data = tinker_pdf.NewAssociatedFile.new("data.csv", "text/csv", "data", b"\x31\x2c\x32")
+    shown.line(tinker_pdf.show_value(tinker_pdf.NewAssociatedFile.new("part.pdf", "application/pdf", "data", b"\x25\x50\x44\x46").encrypted_by(tinker_pdf.PayloadEncryption.new("Standard")).is_writable(), "b"))
     shown.line(tinker_pdf.show_value(the_note.is_writable(), "b"))
     the_builder = shown.given_build20()
     shown.line(tinker_pdf.show_value(the_builder.associate_file(the_note), "b"))
@@ -4963,6 +5008,7 @@ SCRIPTS = {
     "openers": openers_script,
     "mobipocket": mobipocket_script,
     "fixed-layout": fixed_layout_script,
+    "security-handlers": security_handlers_script,
     "page-marks": page_marks_script,
     "content": content_script,
     "host-resources": host_resources_script,

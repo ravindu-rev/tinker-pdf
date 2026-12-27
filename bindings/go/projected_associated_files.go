@@ -117,20 +117,23 @@ type NewAssociatedFile struct {
 	Description *string
 	// Data: The file's bytes.
 	Data []byte
+	// Encryption: `/EP`, which a file that is an encrypted payload has and no other.
+	Encryption *PayloadEncryption
 }
 
 func (v NewAssociatedFile) write(w *blockWriter) {
-	w.record(1266, 0, 5)
+	w.record(1266, 0, 6)
 	w.text(v.Filename)
 	w.text(v.MimeType)
 	w.arm(208, int(v.Relationship))
 	writeOption(w, v.Description, func(w *blockWriter, v string) { w.text(v) })
 	w.data(v.Data)
+	writeOption(w, v.Encryption, func(w *blockWriter, v PayloadEncryption) { v.write(w) })
 }
 
 func readNewAssociatedFile(r *blockReader) NewAssociatedFile {
-	more := r.record(1266, 5)
-	v := NewAssociatedFile{Filename: r.text(), MimeType: r.text(), Relationship: readArm[FileRelationship](r, 208), Description: readOption(r, (*blockReader).text), Data: r.data()}
+	more := r.record(1266, 6)
+	v := NewAssociatedFile{Filename: r.text(), MimeType: r.text(), Relationship: readArm[FileRelationship](r, 208), Description: readOption(r, (*blockReader).text), Data: r.data(), Encryption: readOption(r, readPayloadEncryption)}
 	r.skip(more)
 	return v
 }
@@ -470,13 +473,27 @@ func (v NewAssociatedFile) DescriptionValue(text string) (answer NewAssociatedFi
 	return takeValue(out, readNewAssociatedFile)
 }
 
+// EncryptedBy: The same file as an encrypted payload, encrypted as `encryption` says:
+// its relationship is `FileRelationship::EncryptedPayload`.
+func (v NewAssociatedFile) EncryptedBy(encryption PayloadEncryption) (answer NewAssociatedFile, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_v := c.value(func(w *blockWriter) { v.write(w) })
+	c_encryption := c.value(func(w *blockWriter) { encryption.write(w) })
+	var out *C.TpdfNewAssociatedFile
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_new_associated_file_encrypted_by(c_v, c_encryption, &out) }); err != nil {
+		return
+	}
+	return takeValue(out, readNewAssociatedFile)
+}
+
 // IsWritable: Whether this can be written: a file name, a MIME type of the shape
 // veraPDF's published PDF/A rules 6.8-1 (part 3) and 6.9-1 (part 4)
 // test — `^[-\w+\.]+\/[-\w+\.]+$`, so one `/` between two runs of
 // letters, digits, `_`, `-`, `+` and `.`, which also keeps out the
-// `;`, `=` and `#` the errata's Table 44 forbids — and not
-// `FileRelationship::EncryptedPayload`, which needs an `/EP`
-// dictionary this writer does not write.
+// `;`, `=` and `#` the errata's Table 44 forbids — and an `/EP` that can
+// be written where it is an encrypted payload
+// (`FileRelationship::EncryptedPayload`), and none where it is not.
 func (v NewAssociatedFile) IsWritable() (answer bool, err error) {
 	c := new(crossing)
 	defer c.free()

@@ -375,13 +375,35 @@ fn new_associated_file_description_value(
     )
 }
 
+/// The same file as an encrypted payload, encrypted as `encryption` says:
+/// its relationship is `FileRelationship::EncryptedPayload`.
+#[pyfunction]
+#[pyo3(name = "encrypted_by", signature = (this, encryption))]
+fn new_associated_file_encrypted_by(
+    py: Python<'_>,
+    this: &Bound<'_, PyAny>,
+    encryption: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#1266;", "new_associated_file")?;
+    let this: tinker_pdf::NewAssociatedFile = crossing::made(&this, "new_associated_file", &cx)?;
+    let encryption = crossing::node(encryption, "#1426;", "encryption")?;
+    let encryption: tinker_pdf::PayloadEncryption = crossing::made(&encryption, "encryption", &cx)?;
+    crossing::give(
+        py,
+        tinker_pdf::NewAssociatedFile::encrypted_by(this, encryption),
+        "#1266;",
+        &cx,
+    )
+}
+
 /// Whether this can be written: a file name, a MIME type of the shape
 /// veraPDF's published PDF/A rules 6.8-1 (part 3) and 6.9-1 (part 4)
 /// test — `^[-\w+\.]+\/[-\w+\.]+$`, so one `/` between two runs of
 /// letters, digits, `_`, `-`, `+` and `.`, which also keeps out the
-/// `;`, `=` and `#` the errata's Table 44 forbids — and not
-/// `FileRelationship::EncryptedPayload`, which needs an `/EP`
-/// dictionary this writer does not write.
+/// `;`, `=` and `#` the errata's Table 44 forbids — and an `/EP` that can
+/// be written where it is an encrypted payload
+/// (`FileRelationship::EncryptedPayload`), and none where it is not.
 #[pyfunction]
 #[pyo3(name = "is_writable", signature = (this))]
 fn new_associated_file_is_writable(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
@@ -911,6 +933,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "NewAssociatedFile",
         "description_value",
         wrap_pyfunction!(new_associated_file_description_value, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "NewAssociatedFile",
+        "encrypted_by",
+        wrap_pyfunction!(new_associated_file_encrypted_by, module)?.into_any(),
     )?;
     method(
         module,

@@ -124,7 +124,8 @@ module TinkerPdf
     TOO_LARGE: 11
   )
 
-  # Why an XHTML `<img>` did not become a replaced box on the page.
+  # Why an XHTML `<img>`, or a picture that a stylesheet's `content` names, did not become a
+  # replaced box on the page.
   #
   # Unresolved:: `src` is absent or empty, or it resolves to a path the container holds no entry for, or the entry would not inflate.
   # UnsupportedFormat:: A format recognised by its magic bytes and not placed here, named rather than collapsed.

@@ -19,12 +19,14 @@ public sealed interface ImagePagesProblem extends Value {
 
     /**
      * Its page would have a side of less than 3 units or of more than 14 400,
-     * which no reader has to show (ISO 32000-1 C.2). <code>ImagePages::dpi</code> is what
-     * has it larger or smaller, for a picture whose file states a resolution
-     * once <code>ImagePages::stated</code> is not.
+     * which no reader has to show (ISO 32000-1 C.2), and no larger unit has both
+     * within them; or one would, and the document is of a version before 1.6, as
+     * PDF/A-1 is, whose units are all points. <code>ImagePages::dpi</code> is what has it
+     * larger or smaller, for a picture whose file states a resolution once
+     * <code>ImagePages::stated</code> is not.
      *
-     * @param width The page's width.
-     * @param height Its height.
+     * @param width The page's width, in points.
+     * @param height Its height, in points.
      */
     record PageSize(double width, double height) implements ImagePagesProblem {
         @Override

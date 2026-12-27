@@ -253,6 +253,13 @@ public abstract partial record OpenError : IValue
     /// <param name="Value">The bytes are a gzip file (RFC 1952) that does not read, or that wraps more than one open takes out of it. What a whole one wraps is opened as any other bytes are, and refused by that one's error.</param>
     public sealed record Gzip(GzipRefusal Value) : OpenError;
 
+    /// <summary>
+    /// What <c>OpenOptions::security_handler</c> answered for the document cannot
+    /// be used, and which way: a fault of the host's, not of the file's.
+    /// </summary>
+    /// <param name="Value">What <c>OpenOptions::security_handler</c> answered for the document cannot be used, and which way: a fault of the host's, not of the file's.</param>
+    public sealed record SecurityHandler(HandlerFault Value) : OpenError;
+
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
@@ -514,6 +521,7 @@ internal static partial class Codec
             3 => r.Done<OpenError>(fields - 1, new OpenError.SourceUnavailable(Codec.ReadSourceMiss(r))),
             4 => r.Done<OpenError>(fields - 1, new OpenError.NeedsRepair(Codec.ReadWarning(r))),
             5 => r.Done<OpenError>(fields - 1, new OpenError.Gzip(Codec.ReadGzipRefusal(r))),
+            6 => r.Done<OpenError>(fields - 1, new OpenError.SecurityHandler(Codec.ReadHandlerFault(r))),
             _ => throw r.Unknown("OpenError", arm),
         };
     }
@@ -542,6 +550,10 @@ internal static partial class Codec
                 break;
             case OpenError.Gzip arm:
                 w.Record(80, 5, 1);
+                Codec.Write(w, arm.Value);
+                break;
+            case OpenError.SecurityHandler arm:
+                w.Record(80, 6, 1);
                 Codec.Write(w, arm.Value);
                 break;
         }

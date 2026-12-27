@@ -2612,6 +2612,37 @@ pub unsafe extern "C" fn tpdf_open_options_with_resources(
     })
 }
 
+/// `OpenOptions::with_security_handler`.
+///
+/// The same options with a security handler of the host's own
+/// (`OpenOptions::security_handler`).
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_open_options_with_security_handler(
+    open_options: *const TpdfOpenOptions,
+    handler: *const TpdfSecurityHandler,
+    out: *mut *mut TpdfOpenOptions,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let open_options: tinker_pdf::OpenOptions = crossing::made(
+            crossing::given(open_options, "open_options")?,
+            "open_options",
+            cx,
+        )?;
+        let handler = crossing::held(handler, "handler")?.clone();
+        crossing::hand(
+            out,
+            tinker_pdf::OpenOptions::with_security_handler(open_options, handler),
+            cx,
+        );
+        Ok(())
+    })
+}
+
 /// `PageBox::new`.
 ///
 /// A page of `width` × `height` points, with

@@ -390,7 +390,7 @@ module TinkerPdf
   # DATA:: `/Data`: the data the content presents — a table's spreadsheet.
   # ALTERNATIVE:: `/Alternative`: another rendition of the content.
   # SUPPLEMENT:: `/Supplement`: material that adds to the content.
-  # ENCRYPTED_PAYLOAD:: `/EncryptedPayload` (2.0): an encrypted payload document. Read, and never written: such a specification also needs an `/EP` dictionary this writer has no API for.
+  # ENCRYPTED_PAYLOAD:: `/EncryptedPayload` (2.0): an encrypted document that an unencrypted one carries, whose specification has an `/EP` dictionary too (`PayloadEncryption`).
   # FORM_DATA:: `/FormData` (2.0): the data of a form.
   # SCHEMA:: `/Schema` (2.0): a schema for the content.
   # UNSPECIFIED:: `/Unspecified`: a relationship the producer does not state, and the Arlington model's default for the key.

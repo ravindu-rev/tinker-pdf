@@ -52,6 +52,7 @@ var projected = []struct {
 	{"openers", openersScript},
 	{"mobipocket", mobipocketScript},
 	{"fixed-layout", fixedLayoutScript},
+	{"security-handlers", securityHandlersScript},
 	{"page-marks", pageMarksScript},
 	{"content", contentScript},
 	{"host-resources", hostResourcesScript},
@@ -859,14 +860,14 @@ func documentsScript(out *shown) {
 			out.line(showArm(6, int(v)))
 		}
 	}
-	for _, one_ := range []EncryptionCipher{EncryptionCipherNone, EncryptionCipherRc4, EncryptionCipherAes128, EncryptionCipherAes256} {
+	for _, one_ := range []EncryptionCipher{EncryptionCipherNone, EncryptionCipherRc4, EncryptionCipherAes128, EncryptionCipherAes256, EncryptionCipherPrivate} {
 		_ = one_
 		{
 			v := one_
 			out.line(showArm(1372, int(v)))
 		}
 	}
-	for _, one_ := range []OpenedBy{OpenedByUserPassword{Value: PasswordEncodingUtf8}, OpenedByOwnerPassword{Value: PasswordEncodingPdfDoc}, OpenedByRecipient{}, OpenedByFileKey{}} {
+	for _, one_ := range []OpenedBy{OpenedByUserPassword{Value: PasswordEncodingUtf8}, OpenedByOwnerPassword{Value: PasswordEncodingPdfDoc}, OpenedByRecipient{}, OpenedByFileKey{}, OpenedBySecurityHandler{}} {
 		_ = one_
 		{
 			v := one_
@@ -2169,7 +2170,7 @@ func sourcesScript(out *shown) {
 		v := got(SourceMissAt([2]uint64{uint64(8), uint64(9)}))
 		out.line(got(ShowValue(v)))
 	}
-	for _, one_ := range []OpenError{OpenErrorNotAPdf{}, OpenErrorEmpty{}, OpenErrorUnsupportedArchive{Value: ArchiveRefusalEncrypted}, OpenErrorSourceUnavailable{Value: SourceMiss{Needed: [2]uint64{uint64(4), uint64(5)}}}, OpenErrorNeedsRepair{Value: WarningValue{Offset: uint64(7), Object: ptr(ObjRef{Num: uint32(10), Gen: uint16(11)}), Kind: WarningKindPageCountMismatch{}}}, OpenErrorGzip{Value: GzipRefusalTooLarge{}}} {
+	for _, one_ := range []OpenError{OpenErrorNotAPdf{}, OpenErrorEmpty{}, OpenErrorUnsupportedArchive{Value: ArchiveRefusalEncrypted}, OpenErrorSourceUnavailable{Value: SourceMiss{Needed: [2]uint64{uint64(4), uint64(5)}}}, OpenErrorNeedsRepair{Value: WarningValue{Offset: uint64(7), Object: ptr(ObjRef{Num: uint32(10), Gen: uint16(11)}), Kind: WarningKindPageCountMismatch{}}}, OpenErrorGzip{Value: GzipRefusalTooLarge{}}, OpenErrorSecurityHandler{Value: HandlerFaultKeyLength{Cipher: EncryptionCipherNone, Bytes: uint64(16)}}} {
 		_ = one_
 		{
 			v := one_
@@ -10471,6 +10472,14 @@ func openersScript(out *shown) {
 		_, err := DocumentOpenWith([]byte("\x1f\x8b\x08"), got(DefaultOpenOptions()))
 		return err
 	}, func(v any) string { return got(ShowValue(v.(OpenError))) })
+	{
+		v := got(got(DocumentOpenWith(file("testdata/simple-text.pdf"), got(got(DefaultOpenOptions()).WithSecurityHandler(got(SecurityHandlerOf(func(p0 EncryptionDictionary) Unlocked { out.line(got(ShowValue(p0))); return UnlockedNo{} }, func(p0 EncryptedItem, p1 []byte) []byte {
+			out.line(got(ShowValue(p0)))
+			out.line(showBytes(p1))
+			return nil
+		})))))).AuthLevel())
+		out.line(showArm(6, int(v)))
+	}
 	text_ := got(DocumentOpenText([]byte("\x6f\x6e\x65\x09\x74\x77\x6f\x0d\x0a\xe2\x94\x8c\xe2\x94\x80\xe2\x94\x90\x0a\x0c\x74\x68\x65\x20\x73\x65\x63\x6f\x6e\x64\x20\x70\x61\x67\x65\x0a"), got(OpenOptionsAtPage(float64(300.0), float64(200.0)))))
 	_ = text_
 	defer text_.Close()
@@ -10523,14 +10532,14 @@ func openersScript(out *shown) {
 		v := got(tree_.Root())
 		out.line(showNilable(v, v == nil, func(v *HtmlNode) string { return showObject(888) }))
 	}
-	for _, one_ := range []OpenOptions{OpenOptions{Page: [2]float64{float64(1.75), float64(2.75)}, FontSize: float64(3.75), Fonts: nil, MetricMatching: false, CacheLimits: ptr(CacheLimits{Bytes: uint64(9)}), Resources: nil, Address: ptr("t12\u00e9"), RefuseRepair: true, Handlers: []*DocumentHandler{cards_, cards_}}, OpenOptions{Page: [2]float64{float64(17.75), float64(18.75)}, FontSize: float64(19.75), Fonts: nil, MetricMatching: false, CacheLimits: nil, Resources: nil, Address: nil, RefuseRepair: false, Handlers: []*DocumentHandler{cards_, cards_}}} {
+	for _, one_ := range []OpenOptions{OpenOptions{Page: [2]float64{float64(1.75), float64(2.75)}, FontSize: float64(3.75), Fonts: nil, MetricMatching: false, CacheLimits: ptr(CacheLimits{Bytes: uint64(9)}), Resources: nil, Address: ptr("t12\u00e9"), RefuseRepair: true, Handlers: []*DocumentHandler{cards_, cards_}, SecurityHandler: nil}, OpenOptions{Page: [2]float64{float64(18.75), float64(19.75)}, FontSize: float64(20.75), Fonts: nil, MetricMatching: true, CacheLimits: nil, Resources: nil, Address: nil, RefuseRepair: true, Handlers: []*DocumentHandler{cards_, cards_}, SecurityHandler: nil}} {
 		_ = one_
 		{
 			v := one_
 			out.line(got(ShowValue(v)))
 		}
 		{
-			v := got(one_.WithCacheLimits(CacheLimits{Bytes: uint64(31)}))
+			v := got(one_.WithCacheLimits(CacheLimits{Bytes: uint64(33)}))
 			out.line(got(ShowValue(v)))
 		}
 	}
@@ -11251,6 +11260,155 @@ func fixedLayoutScript(out *shown) {
 		{
 			v := one_
 			out.line(got(ShowValue(v)))
+		}
+	}
+}
+
+func securityHandlersScript(out *shown) {
+	bytes_ := []byte("\x25\x50\x44\x46\x2d\x31\x2e\x37\x0a\x31\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x54\x79\x70\x65\x2f\x43\x61\x74\x61\x6c\x6f\x67\x2f\x50\x61\x67\x65\x73\x20\x32\x20\x30\x20\x52\x3e\x3e\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x32\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x54\x79\x70\x65\x2f\x50\x61\x67\x65\x73\x2f\x4b\x69\x64\x73\x5b\x33\x20\x30\x20\x52\x5d\x2f\x43\x6f\x75\x6e\x74\x20\x31\x2f\x4d\x65\x64\x69\x61\x42\x6f\x78\x5b\x30\x20\x30\x20\x32\x30\x30\x20\x31\x30\x30\x5d\x3e\x3e\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x33\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x54\x79\x70\x65\x2f\x50\x61\x67\x65\x2f\x50\x61\x72\x65\x6e\x74\x20\x32\x20\x30\x20\x52\x2f\x43\x6f\x6e\x74\x65\x6e\x74\x73\x20\x34\x20\x30\x20\x52\x3e\x3e\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x34\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x4c\x65\x6e\x67\x74\x68\x20\x37\x3e\x3e\x0a\x73\x74\x72\x65\x61\x6d\x0a\x73\x65\x63\x72\x65\x74\x21\x0a\x65\x6e\x64\x73\x74\x72\x65\x61\x6d\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x35\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x54\x69\x74\x6c\x65\x28\x6c\x6f\x63\x6b\x65\x64\x29\x3e\x3e\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x36\x20\x30\x20\x6f\x62\x6a\x20\x3c\x3c\x2f\x46\x69\x6c\x74\x65\x72\x2f\x56\x65\x6e\x64\x6f\x72\x2e\x53\x65\x63\x75\x72\x65\x2f\x56\x20\x34\x2f\x4b\x65\x79\x4e\x75\x6d\x62\x65\x72\x20\x31\x37\x2f\x4e\x61\x6d\x65\x73\x5b\x28\x61\x29\x2f\x42\x20\x74\x72\x75\x65\x20\x6e\x75\x6c\x6c\x20\x31\x2e\x35\x5d\x2f\x4f\x66\x3c\x3c\x2f\x43\x20\x35\x20\x30\x20\x52\x3e\x3e\x3e\x3e\x20\x65\x6e\x64\x6f\x62\x6a\x0a\x74\x72\x61\x69\x6c\x65\x72\x20\x3c\x3c\x2f\x52\x6f\x6f\x74\x20\x31\x20\x30\x20\x52\x2f\x49\x6e\x66\x6f\x20\x35\x20\x30\x20\x52\x2f\x45\x6e\x63\x72\x79\x70\x74\x20\x36\x20\x30\x20\x52\x2f\x49\x44\x5b\x28\x61\x29\x28\x62\x29\x5d\x2f\x53\x69\x7a\x65\x20\x37\x3e\x3e\x0a")
+	_ = bytes_
+	locked_ := givenOpen(bytes_)
+	_ = locked_
+	defer locked_.Close()
+	{
+		v := got(locked_.Encryption())
+		out.line(showOption(v, func(v EncryptionReport) string { return got(ShowValue(v)) }))
+	}
+	out.fails(func() error { return locked_.Readable() }, func(v any) string { return showArm(20, int(v.(DocumentError))) })
+	each_ := got(SecurityHandlerOf(func(p0 EncryptionDictionary) Unlocked {
+		out.line(got(ShowValue(p0)))
+		return UnlockedPerObject{Owner: true}
+	}, func(p0 EncryptedItem, p1 []byte) []byte {
+		out.line(got(ShowValue(p0)))
+		out.line(showBytes(p1))
+		return []byte("\x31\x20\x30\x20\x30\x20\x72\x67\x20\x30\x20\x30\x20\x35\x30\x20\x35\x30\x20\x72\x65\x20\x66")
+	}))
+	_ = each_
+	defer each_.Close()
+	opened_ := got(DocumentOpenWith(bytes_, got(got(DefaultOpenOptions()).WithSecurityHandler(each_))))
+	_ = opened_
+	defer opened_.Close()
+	{
+		v := got(opened_.AuthLevel())
+		out.line(showArm(6, int(v)))
+	}
+	{
+		v := got(opened_.Encryption())
+		out.line(showOption(v, func(v EncryptionReport) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(got(opened_.SharedCos()).StreamDecoded(got(ObjRefNew(uint32(4), uint16(0)))))
+		out.line(showBytes(v))
+	}
+	{
+		v := got(got(DocumentOpenWith(bytes_, got(got(DefaultOpenOptions()).WithSecurityHandler(got(SecurityHandlerOf(func(p0 EncryptionDictionary) Unlocked {
+			out.line(got(ShowValue(p0)))
+			return UnlockedKey{Value: got(HostKeyNew([]byte("\x30\x31\x32\x33\x34\x35\x36\x37\x38\x39\x61\x62\x63\x64\x65\x66"), EncryptionCipherAes128))}
+		}, func(p0 EncryptedItem, p1 []byte) []byte {
+			out.line(got(ShowValue(p0)))
+			out.line(showBytes(p1))
+			return nil
+		})))))).Encryption())
+		out.line(showOption(v, func(v EncryptionReport) string { return got(ShowValue(v)) }))
+	}
+	out.fails(func() error {
+		_, err := DocumentOpenWith(bytes_, got(got(DefaultOpenOptions()).WithSecurityHandler(got(SecurityHandlerOf(func(p0 EncryptionDictionary) Unlocked {
+			out.line(got(ShowValue(p0)))
+			return UnlockedKey{Value: got(HostKeyNew([]byte("\x73\x68\x6f\x72\x74"), EncryptionCipherAes128))}
+		}, func(p0 EncryptedItem, p1 []byte) []byte {
+			out.line(got(ShowValue(p0)))
+			out.line(showBytes(p1))
+			return nil
+		})))))
+		return err
+	}, func(v any) string { return got(ShowValue(v.(OpenError))) })
+	{
+		v := got(got(DocumentOpenWith(bytes_, got(got(DefaultOpenOptions()).WithSecurityHandler(got(SecurityHandlerOf(func(p0 EncryptionDictionary) Unlocked { out.line(got(ShowValue(p0))); return UnlockedNo{} }, func(p0 EncryptedItem, p1 []byte) []byte {
+			out.line(got(ShowValue(p0)))
+			out.line(showBytes(p1))
+			return nil
+		})))))).AuthLevel())
+		out.line(showArm(6, int(v)))
+	}
+	cover_ := givenEdit(givenOpen(file("testdata/simple-text.pdf")))
+	_ = cover_
+	defer cover_.Close()
+	encryption_ := got(got(PayloadEncryptionNew("Standard")).VersionValue("2"))
+	_ = encryption_
+	{
+		v := got(encryption_.IsWritable())
+		out.line(showBool(v))
+	}
+	payload_ := got(got(got(NewEncryptedPayloadNew(file("testdata/encrypted-aes256.pdf"), encryption_)).Named("part.pdf")).DescriptionValue("Sealed"))
+	_ = payload_
+	{
+		v := got(WrapperWrap(cover_, payload_))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(givenOpen(givenSaved(cover_)).EncryptedPayload())
+		out.line(showOption(v, func(v EncryptedPayload) string { return got(ShowValue(v)) }))
+	}
+	out.fails(func() error {
+		_, err := WrapperWrap(cover_, got(NewEncryptedPayloadNew([]byte("\x6e\x6f\x20\x70\x64\x66"), encryption_)))
+		return err
+	}, func(v any) string { return got(ShowValue(v.(WrapError))) })
+	{
+		v := got(cover_.AttachEncryptedPayload(with(got(DefaultEmbeddedFileValue()), func(v *EmbeddedFileValue) {
+			v.Name = "second"
+			v.Filename = "second.pdf"
+			v.Data = []byte("\x25\x50\x44\x46")
+		}), encryption_))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []EncryptedKind{EncryptedKindString, EncryptedKindStream, EncryptedKindFile} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1419, int(v)))
+		}
+	}
+	for _, one_ := range []EncryptionEntryValue{EncryptionEntryValueNull{}, EncryptionEntryValueBool{Value: true}, EncryptionEntryValueInt{Value: int64(-2)}, EncryptionEntryValueReal{Value: float64(2.75)}, EncryptionEntryValueString{Value: []byte("\x04\x00\xff")}, EncryptionEntryValueName{Value: []byte("\x05\x00\xff")}, EncryptionEntryValueArray{Value: []EncryptionEntryValue{EncryptionEntryValueArray{Value: []EncryptionEntryValue{EncryptionEntryValueNull{}, EncryptionEntryValueNull{}}}, EncryptionEntryValueDict{Value: []EncryptionEntry{EncryptionEntry{Key: []byte("\x0e\x00\xff"), Value: EncryptionEntryValueNull{}}, EncryptionEntry{Key: []byte("\x11\x00\xff"), Value: EncryptionEntryValueNull{}}}}}}, EncryptionEntryValueDict{Value: []EncryptionEntry{EncryptionEntry{Key: []byte("\x15\x00\xff"), Value: EncryptionEntryValueNull{}}, EncryptionEntry{Key: []byte("\x18\x00\xff"), Value: EncryptionEntryValueNull{}}}}, EncryptionEntryValueRef{Value: ObjRef{Num: uint32(27), Gen: uint16(28)}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []HandlerFault{HandlerFaultKeyLength{Cipher: EncryptionCipherNone, Bytes: uint64(2)}, HandlerFaultPrivateCipher{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []Unlocked{UnlockedNo{}, UnlockedKey{Value: HostKey{Key: []byte("\x02\x00\xff"), Streams: EncryptionCipherRc4, Strings: EncryptionCipherRc4, Files: EncryptionCipherRc4, Owner: false}}, UnlockedPerObject{Owner: true}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []WrapError{WrapErrorCoverEncrypted{}, WrapErrorNotEncrypted{}, WrapErrorName{}, WrapErrorFile{Value: AttachErrorNameShared{Value: "t2\u00e9"}}, WrapErrorPortfolio{Value: PortfolioErrorWrongKind{Value: "t4\u00e9"}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []EncryptionDictionary{EncryptionDictionary{Entries: []EncryptionEntry{EncryptionEntry{Key: []byte("\x03\x00\xff"), Value: EncryptionEntryValueNull{}}, EncryptionEntry{Key: []byte("\x06\x00\xff"), Value: EncryptionEntryValueNull{}}}, Identifier: []byte("\x09\x00\xff")}, EncryptionDictionary{Entries: []EncryptionEntry{EncryptionEntry{Key: []byte("\x0c\x00\xff"), Value: EncryptionEntryValueNull{}}, EncryptionEntry{Key: []byte("\x0f\x00\xff"), Value: EncryptionEntryValueNull{}}}, Identifier: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Get([]byte("\x12\x00\xff")))
+			out.line(showNilable(v, v == nil, func(v EncryptionEntryValue) string { return got(ShowValue(v)) }))
+		}
+		{
+			v := got(one_.Handler())
+			out.line(showBytes(v))
 		}
 	}
 }
@@ -12827,6 +12985,10 @@ func associatedFilesScript(out *shown) {
 	_ = note_
 	data_ := got(NewAssociatedFileNew("data.csv", "text/csv", FileRelationshipData, []byte("\x31\x2c\x32")))
 	_ = data_
+	{
+		v := got(got(got(NewAssociatedFileNew("part.pdf", "application/pdf", FileRelationshipData, []byte("\x25\x50\x44\x46"))).EncryptedBy(got(PayloadEncryptionNew("Standard")))).IsWritable())
+		out.line(showBool(v))
+	}
 	{
 		v := got(note_.IsWritable())
 		out.line(showBool(v))

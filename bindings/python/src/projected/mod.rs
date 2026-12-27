@@ -49,6 +49,7 @@ pub mod revisions;
 pub mod save_options;
 pub mod scripts;
 pub mod search;
+pub mod security_handlers;
 pub mod separations;
 pub mod settings;
 pub mod signatures;
@@ -106,6 +107,7 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     forms::register(module)?;
     save_options::register(module)?;
     openers::register(module)?;
+    security_handlers::register(module)?;
     page_marks::register(module)?;
     content::register(module)?;
     host_resources::register(module)?;

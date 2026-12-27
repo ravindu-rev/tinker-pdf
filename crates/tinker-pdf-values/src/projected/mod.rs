@@ -46,6 +46,7 @@ mod revisions;
 mod save_options;
 mod scripts;
 mod search;
+mod security_handlers;
 mod separations;
 mod settings;
 mod signatures;
@@ -321,6 +322,8 @@ pub fn default_of(of: u16, cx: &crate::Cx) -> Option<crate::Node> {
         1411 => <tinker_pdf::ofd::OfdPageEntry>::default().take(cx),
         1413 => <tinker_pdf::ofd::OfdTemplate>::default().take(cx),
         1414 => <tinker_pdf::ofd::OfdTemplateUse>::default().take(cx),
+        1421 => <tinker_pdf::EncryptionDictionary>::default().take(cx),
+        1428 => <tinker_pdf::Unlocked>::default().take(cx),
         _ => return None,
     })
 }

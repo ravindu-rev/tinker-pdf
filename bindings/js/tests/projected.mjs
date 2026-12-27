@@ -46,6 +46,7 @@ export const SCRIPTS = {
   "openers": openers_script,
   "mobipocket": mobipocket_script,
   "fixed-layout": fixed_layout_script,
+  "security-handlers": security_handlers_script,
   "page-marks": page_marks_script,
   "content": content_script,
   "host-resources": host_resources_script,
@@ -327,10 +328,10 @@ function documents_script(pdf, shown) {
   for (const one_ of ["none", "user", "owner"]) {
     shown.line(pdf.showValue(one_, "#6;"));
   }
-  for (const one_ of ["none", "rc4", "aes128", "aes256"]) {
+  for (const one_ of ["none", "rc4", "aes128", "aes256", "private"]) {
     shown.line(pdf.showValue(one_, "#1372;"));
   }
-  for (const one_ of [{ kind: "user_password", value: "utf8" }, { kind: "owner_password", value: "pdf_doc" }, { kind: "recipient" }, { kind: "file_key" }]) {
+  for (const one_ of [{ kind: "user_password", value: "utf8" }, { kind: "owner_password", value: "pdf_doc" }, { kind: "recipient" }, { kind: "file_key" }, { kind: "security_handler" }]) {
     shown.line(pdf.showValue(one_, "#1379;"));
   }
   for (const one_ of ["utf8", "pdf_doc", "win_ansi", "mac_roman"]) {
@@ -697,7 +698,7 @@ function sources_script(pdf, shown) {
     shown.line(pdf.showValue(one_, "#93;"));
   }
   shown.line(pdf.showValue(pdf.sourceMissAt([8n, 9n]), "#93;"));
-  for (const one_ of [{ kind: "not_a_pdf" }, { kind: "empty" }, { kind: "unsupported_archive", value: "encrypted" }, { kind: "source_unavailable", value: { needed: [4n, 5n] } }, { kind: "needs_repair", value: { offset: 7n, object: { num: 10, gen: 11 }, kind: { kind: "page_count_mismatch" } } }, { kind: "gzip", value: { kind: "too_large" } }]) {
+  for (const one_ of [{ kind: "not_a_pdf" }, { kind: "empty" }, { kind: "unsupported_archive", value: "encrypted" }, { kind: "source_unavailable", value: { needed: [4n, 5n] } }, { kind: "needs_repair", value: { offset: 7n, object: { num: 10, gen: 11 }, kind: { kind: "page_count_mismatch" } } }, { kind: "gzip", value: { kind: "too_large" } }, { kind: "security_handler", value: { kind: "key_length", cipher: "none", bytes: 16 } }]) {
     shown.line(pdf.showValue(one_, "#80;"));
   }
   for (const one_ of ["not_a_zip", "damaged", "encrypted", "multi_disk", "zip64_out_of_bounds", "no_images", "too_large", "unreadable_package", "interleaved", "invalid_part_name", "ambiguous_part_names", "no_fixed_pages", "unreadable_container", "rootfile_missing", "encrypted_resources", "unpaginated_book", "unreadable_package_document", "unsupported_package_version", "empty_spine", "not_a_mail"]) {
@@ -3245,6 +3246,7 @@ function openers_script(pdf, shown) {
   shown.line(pdf.showValue(pdf.PdfDocument.openWith(new Uint8Array([67, 65, 82, 68, 83, 10, 50, 10]), silent_).handledBy(), "?z"));
   shown.fails(() => pdf.PdfDocument.openWith(new Uint8Array([67, 65, 82, 68, 83, 10, 51, 10]), pdf.openOptionsWithHandler({}, pdf.PdfDocumentHandler.of((p0) => { shown.line(pdf.showValue(p0, "y")); return new Uint8Array([110, 111, 32, 112, 100, 102]); }))), "#80;");
   shown.fails(() => pdf.PdfDocument.openWith(new Uint8Array([31, 139, 8]), {}), "#80;");
+  shown.line(pdf.showValue(pdf.PdfDocument.openWith(shown.file("testdata/simple-text.pdf"), pdf.openOptionsWithSecurityHandler({}, pdf.PdfSecurityHandler.of((p0) => { shown.line(pdf.showValue(p0, "#1421;")); return { kind: "no" }; }, (p0, p1) => { shown.line(pdf.showValue(p0, "#1418;")); shown.line(pdf.showValue(p1, "y")); return undefined; }))).authLevel(), "#6;"));
   const text_ = pdf.PdfDocument.openText(new Uint8Array([111, 110, 101, 9, 116, 119, 111, 13, 10, 226, 148, 140, 226, 148, 128, 226, 148, 144, 10, 12, 116, 104, 101, 32, 115, 101, 99, 111, 110, 100, 32, 112, 97, 103, 101, 10]), pdf.openOptionsAtPage(300.0, 200.0));
   shown.line(pdf.showValue(text_.pages(), "[#34;"));
   shown.line(text_.archive() === undefined ? "none" : "object 337");
@@ -3260,9 +3262,9 @@ function openers_script(pdf, shown) {
   shown.line(pdf.showValue(report_.margin(), "r"));
   shown.line(tree_.body() === undefined ? "none" : "object 888");
   shown.line(tree_.root() === undefined ? "none" : "object 888");
-  for (const one_ of [{ page: [1.75, 2.75], fontSize: 3.75, fonts: undefined, metricMatching: false, cacheLimits: { bytes: 9n }, resources: undefined, address: "t12\u00e9", refuseRepair: true, handlers: [cards_, cards_] }, { page: [17.75, 18.75], fontSize: 19.75, fonts: undefined, metricMatching: false, cacheLimits: undefined, resources: undefined, address: undefined, refuseRepair: false, handlers: [cards_, cards_] }]) {
+  for (const one_ of [{ page: [1.75, 2.75], fontSize: 3.75, fonts: undefined, metricMatching: false, cacheLimits: { bytes: 9n }, resources: undefined, address: "t12\u00e9", refuseRepair: true, handlers: [cards_, cards_], securityHandler: undefined }, { page: [18.75, 19.75], fontSize: 20.75, fonts: undefined, metricMatching: true, cacheLimits: undefined, resources: undefined, address: undefined, refuseRepair: true, handlers: [cards_, cards_], securityHandler: undefined }]) {
     shown.line(pdf.showValue(one_, "#899;"));
-    shown.line(pdf.showValue(pdf.openOptionsWithCacheLimits(one_, { bytes: 31n }), "#899;"));
+    shown.line(pdf.showValue(pdf.openOptionsWithCacheLimits(one_, { bytes: 33n }), "#899;"));
   }
   for (const one_ of [{ value: files_ }, { value: files_ }]) {
     shown.line(pdf.showValue(one_, "#1178;"));
@@ -3489,6 +3491,49 @@ function fixed_layout_script(pdf, shown) {
   }
   for (const one_ of [{ kind: "image" }, { kind: "audio" }, { kind: "video" }, { kind: "unknown", value: "t1\u00e9" }]) {
     shown.line(pdf.showValue(one_, "#1404;"));
+  }
+}
+
+function security_handlers_script(pdf, shown) {
+  const bytes_ = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 47, 80, 97, 103, 101, 115, 32, 50, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 50, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 115, 47, 75, 105, 100, 115, 91, 51, 32, 48, 32, 82, 93, 47, 67, 111, 117, 110, 116, 32, 49, 47, 77, 101, 100, 105, 97, 66, 111, 120, 91, 48, 32, 48, 32, 50, 48, 48, 32, 49, 48, 48, 93, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 51, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 47, 80, 97, 114, 101, 110, 116, 32, 50, 32, 48, 32, 82, 47, 67, 111, 110, 116, 101, 110, 116, 115, 32, 52, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 52, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 76, 101, 110, 103, 116, 104, 32, 55, 62, 62, 10, 115, 116, 114, 101, 97, 109, 10, 115, 101, 99, 114, 101, 116, 33, 10, 101, 110, 100, 115, 116, 114, 101, 97, 109, 32, 101, 110, 100, 111, 98, 106, 10, 53, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 105, 116, 108, 101, 40, 108, 111, 99, 107, 101, 100, 41, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 54, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 70, 105, 108, 116, 101, 114, 47, 86, 101, 110, 100, 111, 114, 46, 83, 101, 99, 117, 114, 101, 47, 86, 32, 52, 47, 75, 101, 121, 78, 117, 109, 98, 101, 114, 32, 49, 55, 47, 78, 97, 109, 101, 115, 91, 40, 97, 41, 47, 66, 32, 116, 114, 117, 101, 32, 110, 117, 108, 108, 32, 49, 46, 53, 93, 47, 79, 102, 60, 60, 47, 67, 32, 53, 32, 48, 32, 82, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 116, 114, 97, 105, 108, 101, 114, 32, 60, 60, 47, 82, 111, 111, 116, 32, 49, 32, 48, 32, 82, 47, 73, 110, 102, 111, 32, 53, 32, 48, 32, 82, 47, 69, 110, 99, 114, 121, 112, 116, 32, 54, 32, 48, 32, 82, 47, 73, 68, 91, 40, 97, 41, 40, 98, 41, 93, 47, 83, 105, 122, 101, 32, 55, 62, 62, 10]);
+  const locked_ = shown.givenOpen(bytes_);
+  shown.line(pdf.showValue(locked_.encryption(), "?#1373;"));
+  shown.fails(() => locked_.readable(), "#20;");
+  const each_ = pdf.PdfSecurityHandler.of((p0) => { shown.line(pdf.showValue(p0, "#1421;")); return { kind: "per_object", owner: true }; }, (p0, p1) => { shown.line(pdf.showValue(p0, "#1418;")); shown.line(pdf.showValue(p1, "y")); return new Uint8Array([49, 32, 48, 32, 48, 32, 114, 103, 32, 48, 32, 48, 32, 53, 48, 32, 53, 48, 32, 114, 101, 32, 102]); });
+  const opened_ = pdf.PdfDocument.openWith(bytes_, pdf.openOptionsWithSecurityHandler({}, each_));
+  shown.line(pdf.showValue(opened_.authLevel(), "#6;"));
+  shown.line(pdf.showValue(opened_.encryption(), "?#1373;"));
+  shown.line(pdf.showValue(opened_.sharedCos().streamDecoded(pdf.objRefNew(4, 0)), "y"));
+  shown.line(pdf.showValue(pdf.PdfDocument.openWith(bytes_, pdf.openOptionsWithSecurityHandler({}, pdf.PdfSecurityHandler.of((p0) => { shown.line(pdf.showValue(p0, "#1421;")); return { kind: "key", value: pdf.hostKeyNew(new Uint8Array([48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102]), "aes128") }; }, (p0, p1) => { shown.line(pdf.showValue(p0, "#1418;")); shown.line(pdf.showValue(p1, "y")); return undefined; }))).encryption(), "?#1373;"));
+  shown.fails(() => pdf.PdfDocument.openWith(bytes_, pdf.openOptionsWithSecurityHandler({}, pdf.PdfSecurityHandler.of((p0) => { shown.line(pdf.showValue(p0, "#1421;")); return { kind: "key", value: pdf.hostKeyNew(new Uint8Array([115, 104, 111, 114, 116]), "aes128") }; }, (p0, p1) => { shown.line(pdf.showValue(p0, "#1418;")); shown.line(pdf.showValue(p1, "y")); return undefined; }))), "#80;");
+  shown.line(pdf.showValue(pdf.PdfDocument.openWith(bytes_, pdf.openOptionsWithSecurityHandler({}, pdf.PdfSecurityHandler.of((p0) => { shown.line(pdf.showValue(p0, "#1421;")); return { kind: "no" }; }, (p0, p1) => { shown.line(pdf.showValue(p0, "#1418;")); shown.line(pdf.showValue(p1, "y")); return undefined; }))).authLevel(), "#6;"));
+  const cover_ = shown.givenEdit(shown.givenOpen(shown.file("testdata/simple-text.pdf")));
+  const encryption_ = pdf.payloadEncryptionVersion(pdf.payloadEncryptionNew("Standard"), "2");
+  shown.line(pdf.showValue(pdf.payloadEncryptionIsWritable(encryption_), "b"));
+  const payload_ = pdf.newEncryptedPayloadDescription(pdf.newEncryptedPayloadNamed(pdf.newEncryptedPayloadNew(shown.file("testdata/encrypted-aes256.pdf"), encryption_), "part.pdf"), "Sealed");
+  shown.line(pdf.showValue(pdf.wrapperWrap(cover_, payload_), "#31;"));
+  shown.line(pdf.showValue(shown.givenOpen(shown.givenSaved(cover_)).encryptedPayload(), "?#1420;"));
+  shown.fails(() => pdf.wrapperWrap(cover_, pdf.newEncryptedPayloadNew(new Uint8Array([110, 111, 32, 112, 100, 102]), encryption_)), "#1430;");
+  shown.line(pdf.showValue(cover_.attachEncryptedPayload({ name: "second", filename: "second.pdf", data: new Uint8Array([37, 80, 68, 70]) }, encryption_), "#31;"));
+  for (const one_ of ["string", "stream", "file"]) {
+    shown.line(pdf.showValue(one_, "#1419;"));
+  }
+  for (const one_ of [{ kind: "null" }, { kind: "bool", value: true }, { kind: "int", value: -2n }, { kind: "real", value: 2.75 }, { kind: "string", value: new Uint8Array([4, 0, 255]) }, { kind: "name", value: new Uint8Array([5, 0, 255]) }, { kind: "array", value: [{ kind: "array", value: [{ kind: "null" }, { kind: "null" }] }, { kind: "dict", value: [{ key: new Uint8Array([14, 0, 255]), value: { kind: "null" } }, { key: new Uint8Array([17, 0, 255]), value: { kind: "null" } }] }] }, { kind: "dict", value: [{ key: new Uint8Array([21, 0, 255]), value: { kind: "null" } }, { key: new Uint8Array([24, 0, 255]), value: { kind: "null" } }] }, { kind: "ref", value: { num: 27, gen: 28 } }]) {
+    shown.line(pdf.showValue(one_, "#1431;"));
+  }
+  for (const one_ of [{ kind: "key_length", cipher: "none", bytes: 2 }, { kind: "private_cipher" }]) {
+    shown.line(pdf.showValue(one_, "#1424;"));
+  }
+  for (const one_ of [{ kind: "no" }, { kind: "key", value: { key: new Uint8Array([2, 0, 255]), streams: "rc4", strings: "rc4", files: "rc4", owner: false } }, { kind: "per_object", owner: true }]) {
+    shown.line(pdf.showValue(one_, "#1428;"));
+  }
+  for (const one_ of [{ kind: "cover_encrypted" }, { kind: "not_encrypted" }, { kind: "name" }, { kind: "file", value: { kind: "name_shared", value: "t2\u00e9" } }, { kind: "portfolio", value: { kind: "wrong_kind", value: "t4\u00e9" } }]) {
+    shown.line(pdf.showValue(one_, "#1430;"));
+  }
+  for (const one_ of [{ entries: [{ key: new Uint8Array([3, 0, 255]), value: { kind: "null" } }, { key: new Uint8Array([6, 0, 255]), value: { kind: "null" } }], identifier: new Uint8Array([9, 0, 255]) }, { entries: [{ key: new Uint8Array([12, 0, 255]), value: { kind: "null" } }, { key: new Uint8Array([15, 0, 255]), value: { kind: "null" } }], identifier: undefined }]) {
+    shown.line(pdf.showValue(one_, "#1421;"));
+    shown.line(pdf.showValue(pdf.encryptionDictionaryGet(one_, new Uint8Array([18, 0, 255])), "?#1431;"));
+    shown.line(pdf.showValue(pdf.encryptionDictionaryHandler(one_), "y"));
   }
 }
 
@@ -4143,6 +4188,7 @@ function commands_script(pdf, shown) {
 function associated_files_script(pdf, shown) {
   const note_ = pdf.newAssociatedFileDescription(pdf.newAssociatedFileNew("note.txt", "text/plain", "supplement", new Uint8Array([97, 32, 110, 111, 116, 101])), "What it says");
   const data_ = pdf.newAssociatedFileNew("data.csv", "text/csv", "data", new Uint8Array([49, 44, 50]));
+  shown.line(pdf.showValue(pdf.newAssociatedFileIsWritable(pdf.newAssociatedFileEncryptedBy(pdf.newAssociatedFileNew("part.pdf", "application/pdf", "data", new Uint8Array([37, 80, 68, 70])), pdf.payloadEncryptionNew("Standard"))), "b"));
   shown.line(pdf.showValue(pdf.newAssociatedFileIsWritable(note_), "b"));
   const builder_ = shown.givenBuild20();
   shown.line(pdf.showValue(builder_.associateFile(note_), "b"));

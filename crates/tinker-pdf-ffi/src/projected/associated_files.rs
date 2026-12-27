@@ -534,15 +534,47 @@ pub unsafe extern "C" fn tpdf_new_associated_file_description(
     })
 }
 
+/// `NewAssociatedFile::encrypted_by`.
+///
+/// The same file as an encrypted payload, encrypted as `encryption` says:
+/// its relationship is `FileRelationship::EncryptedPayload`.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_new_associated_file_encrypted_by(
+    new_associated_file: *const TpdfNewAssociatedFile,
+    encryption: *const TpdfPayloadEncryption,
+    out: *mut *mut TpdfNewAssociatedFile,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let new_associated_file: tinker_pdf::NewAssociatedFile = crossing::made(
+            crossing::given(new_associated_file, "new_associated_file")?,
+            "new_associated_file",
+            cx,
+        )?;
+        let encryption: tinker_pdf::PayloadEncryption =
+            crossing::made(crossing::given(encryption, "encryption")?, "encryption", cx)?;
+        crossing::hand(
+            out,
+            tinker_pdf::NewAssociatedFile::encrypted_by(new_associated_file, encryption),
+            cx,
+        );
+        Ok(())
+    })
+}
+
 /// `NewAssociatedFile::is_writable`.
 ///
 /// Whether this can be written: a file name, a MIME type of the shape
 /// veraPDF's published PDF/A rules 6.8-1 (part 3) and 6.9-1 (part 4)
 /// test — `^[-\w+\.]+\/[-\w+\.]+$`, so one `/` between two runs of
 /// letters, digits, `_`, `-`, `+` and `.`, which also keeps out the
-/// `;`, `=` and `#` the errata's Table 44 forbids — and not
-/// `FileRelationship::EncryptedPayload`, which needs an `/EP`
-/// dictionary this writer does not write.
+/// `;`, `=` and `#` the errata's Table 44 forbids — and an `/EP` that can
+/// be written where it is an encrypted payload
+/// (`FileRelationship::EncryptedPayload`), and none where it is not.
 ///
 /// # Safety
 ///

@@ -42,7 +42,10 @@ public enum Bzip2Error
     TooLarge = 11,
 }
 
-/// <summary>Why an XHTML <c>&lt;img&gt;</c> did not become a replaced box on the page.</summary>
+/// <summary>
+/// Why an XHTML <c>&lt;img&gt;</c>, or a picture that a stylesheet's <c>content</c> names, did not become a
+/// replaced box on the page.
+/// </summary>
 public abstract partial record ImageDefect : IValue
 {
     private ImageDefect() { }

@@ -80,6 +80,20 @@ public sealed interface OpenError extends Value {
         }
     }
 
+    /**
+     * What <code>OpenOptions::security_handler</code> answered for the document cannot
+     * be used, and which way: a fault of the host's, not of the file's.
+     *
+     * @param value What <code>OpenOptions::security_handler</code> answered for the document cannot be used, and which way: a fault of the host's, not of the file's.
+     */
+    record SecurityHandler(HandlerFault value) implements OpenError {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(80, 6, 1);
+            w.value(value);
+        }
+    }
+
     /** Reads one, which a call that answers with it does. */
     static OpenError read(BlockReader r) {
         int arm = r.record(80);
@@ -90,6 +104,7 @@ public sealed interface OpenError extends Value {
             case 3 -> r.done(r.more(1), new SourceUnavailable(SourceMiss.read(r)));
             case 4 -> r.done(r.more(1), new NeedsRepair(Warning.read(r)));
             case 5 -> r.done(r.more(1), new Gzip(GzipRefusal.read(r)));
+            case 6 -> r.done(r.more(1), new SecurityHandler(HandlerFault.read(r)));
             default -> throw BlockReader.unknown("OpenError", arm);
         };
     }

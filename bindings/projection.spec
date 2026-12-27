@@ -470,6 +470,9 @@ script artwork
 
 trait ResourceProvider fn
 trait DocumentHandler fn
+trait SecurityHandler fn
+asks SecurityHandler::decrypt
+made HostKey new key streams
 trait StandIns fn
 methods FromHtml DocumentBuilder
 methods typeset::SetText DocumentBuilder
@@ -650,6 +653,14 @@ script openers mobipocket fixed-layout
 object mobi::MobiBook
 object mobi::ExthRecord
 object ofd::OfdPage
+
+area security_handlers
+step SU-12.18
+cross SecurityHandler EncryptedItem EncryptedKind EncryptionDictionary::* EncryptionEntry EncryptionEntryValue
+cross HandlerFault HostKey::* Unlocked wrapper::* Document::encrypted_payload EncryptedPayload PayloadEncryption::*
+cross DocumentEditor::attach_encrypted_payload
+script security-handlers
+
 
 area page_marks
 step SU-12.56

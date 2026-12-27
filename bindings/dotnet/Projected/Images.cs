@@ -341,12 +341,14 @@ public abstract partial record ImagePagesProblem : IValue
 
     /// <summary>
     /// Its page would have a side of less than 3 units or of more than 14 400,
-    /// which no reader has to show (ISO 32000-1 C.2). <c>ImagePages::dpi</c> is what
-    /// has it larger or smaller, for a picture whose file states a resolution
-    /// once <c>ImagePages::stated</c> is not.
+    /// which no reader has to show (ISO 32000-1 C.2), and no larger unit has both
+    /// within them; or one would, and the document is of a version before 1.6, as
+    /// PDF/A-1 is, whose units are all points. <c>ImagePages::dpi</c> is what has it
+    /// larger or smaller, for a picture whose file states a resolution once
+    /// <c>ImagePages::stated</c> is not.
     /// </summary>
-    /// <param name="Width">The page's width.</param>
-    /// <param name="Height">Its height.</param>
+    /// <param name="Width">The page's width, in points.</param>
+    /// <param name="Height">Its height, in points.</param>
     public sealed record PageSize(double Width, double Height) : ImagePagesProblem;
 
     /// <summary>The profile the document is written under does not admit it.</summary>
@@ -635,7 +637,9 @@ public sealed partial class DocumentBuilder
     /// <summary>
     /// Adds a page for each picture of <c>file</c>, in the file's order, and answers how
     /// many they are: a page as large as the picture is at its resolution, and the
-    /// picture over all of it, the way up it is shown.
+    /// picture over all of it, the way up it is shown. A page with a side of more than
+    /// 14 400 points is of larger units
+    /// (<c>PageBuilder::set_user_unit</c>).
     /// </summary>
     public ulong AddImagePages(PictureFile file, ImagePages pages)
     {

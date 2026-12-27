@@ -190,7 +190,9 @@ pub unsafe extern "C" fn tpdf_picture_shown_default(out: *mut *mut TpdfPictureSh
 ///
 /// Adds a page for each picture of `file`, in the file's order, and answers how
 /// many they are: a page as large as the picture is at its resolution, and the
-/// picture over all of it, the way up it is shown.
+/// picture over all of it, the way up it is shown. A page with a side of more than
+/// 14 400 points is of larger units
+/// (`PageBuilder::set_user_unit`).
 ///
 /// # Safety
 ///

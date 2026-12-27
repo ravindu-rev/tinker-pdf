@@ -181,7 +181,9 @@ const (
 	// AuthErrorNotEncrypted: The document is not encrypted, so there is nothing to authenticate.
 	AuthErrorNotEncrypted AuthError = 0
 	// AuthErrorUnsupportedHandler: `/Filter` names a handler this engine does not implement — a vendor's
-	// own, or `/Adobe.PubSec` reached through the *password* door.
+	// own, for which no host's handler answered as the document was opened
+	// (`crate::SecurityHandler`), or `/Adobe.PubSec` reached through the
+	// *password* door.
 	AuthErrorUnsupportedHandler AuthError = 1
 	// AuthErrorWrongPassword: Neither the user nor the owner password matched.
 	AuthErrorWrongPassword AuthError = 2
@@ -1737,7 +1739,9 @@ type DocumentError int
 const (
 	// DocumentErrorPasswordRequired: The document is encrypted and no password has been accepted yet.
 	DocumentErrorPasswordRequired DocumentError = 0
-	// DocumentErrorUnsupportedEncryption: The document is encrypted with a handler this build does not implement.
+	// DocumentErrorUnsupportedEncryption: The document is encrypted with a handler this build does not implement,
+	// and no handler of the host's answered for it
+	// (`OpenOptions::security_handler`).
 	DocumentErrorUnsupportedEncryption DocumentError = 1
 )
 
@@ -2472,6 +2476,9 @@ const (
 	EncryptionCipherAes128 EncryptionCipher = 2
 	// EncryptionCipherAes256: AES-256 in CBC mode, with the file key (`/AESV3`).
 	EncryptionCipherAes256 EncryptionCipher = 3
+	// EncryptionCipherPrivate: One that only the host's security handler has, which decrypts every
+	// string and stream itself (`crate::Unlocked::PerObject`).
+	EncryptionCipherPrivate EncryptionCipher = 4
 )
 
 // EncryptionReport: How a document is encrypted, and what opened it
@@ -2487,7 +2494,7 @@ type EncryptionReport struct {
 	// Revision: `/R`, the standard handler's revision (Table 21), or the one `/V`
 	// implies where the file has none. `None` for another handler without one.
 	Revision *int64
-	// KeyBits: How many bits the file key has.
+	// KeyBits: How many bits the file key has. 0 where only the host's handler has it.
 	KeyBits uint64
 	// Streams: What the streams are encrypted by.
 	Streams EncryptionCipher
@@ -2611,7 +2618,7 @@ func readFileKeyError(r *blockReader) FileKeyError {
 // OpenedBy: What opened an encrypted document. It says how and never with what: neither
 // a password nor a key is in it.
 //
-// It is one of OpenedByUserPassword, OpenedByOwnerPassword, OpenedByRecipient, OpenedByFileKey.
+// It is one of OpenedByUserPassword, OpenedByOwnerPassword, OpenedByRecipient, OpenedByFileKey, OpenedBySecurityHandler.
 type OpenedBy interface {
 	Value
 	isOpenedBy()
@@ -2661,6 +2668,15 @@ func (v OpenedByFileKey) write(w *blockWriter) {
 	w.record(1379, 3, 0)
 }
 
+// OpenedBySecurityHandler: The host's own security handler (`crate::SecurityHandler`).
+type OpenedBySecurityHandler struct{}
+
+func (OpenedBySecurityHandler) isOpenedBy() {}
+
+func (v OpenedBySecurityHandler) write(w *blockWriter) {
+	w.record(1379, 4, 0)
+}
+
 func readOpenedBy(r *blockReader) OpenedBy {
 	arm, fields := r.arms(1379)
 	switch arm {
@@ -2678,6 +2694,10 @@ func readOpenedBy(r *blockReader) OpenedBy {
 		return v
 	case 3:
 		v := OpenedByFileKey{}
+		r.skip(fields - 0)
+		return v
+	case 4:
+		v := OpenedBySecurityHandler{}
 		r.skip(fields - 0)
 		return v
 	}

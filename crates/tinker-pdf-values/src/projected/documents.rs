@@ -1475,6 +1475,7 @@ impl Take for tinker_pdf::EncryptionCipher {
             tinker_pdf::EncryptionCipher::Rc4 => 1,
             tinker_pdf::EncryptionCipher::Aes128 => 2,
             tinker_pdf::EncryptionCipher::Aes256 => 3,
+            tinker_pdf::EncryptionCipher::Private => 4,
             _ => return Node::Nothing,
         };
         Node::Arm { of: 1372, arm }
@@ -1488,6 +1489,7 @@ impl<'a> Make<'a> for tinker_pdf::EncryptionCipher {
             1 => tinker_pdf::EncryptionCipher::Rc4,
             2 => tinker_pdf::EncryptionCipher::Aes128,
             3 => tinker_pdf::EncryptionCipher::Aes256,
+            4 => tinker_pdf::EncryptionCipher::Private,
             other => return Err(no_arm(other, "a EncryptionCipher")),
         })
     }
@@ -1574,6 +1576,7 @@ impl Take for tinker_pdf::OpenedBy {
             tinker_pdf::OpenedBy::OwnerPassword(a0) => (1, vec![Take::take(a0, cx)]),
             tinker_pdf::OpenedBy::Recipient => (2, vec![]),
             tinker_pdf::OpenedBy::FileKey => (3, vec![]),
+            tinker_pdf::OpenedBy::SecurityHandler => (4, vec![]),
             _ => return Node::Nothing,
         };
         Node::Record {
@@ -1603,6 +1606,10 @@ impl<'a> Make<'a> for tinker_pdf::OpenedBy {
             3 => {
                 over(fields, 0)?;
                 tinker_pdf::OpenedBy::FileKey
+            }
+            4 => {
+                over(fields, 0)?;
+                tinker_pdf::OpenedBy::SecurityHandler
             }
             other => return Err(no_arm(other, "a OpenedBy")),
         })

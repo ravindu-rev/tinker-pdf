@@ -10,7 +10,7 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param subFilter <code>/SubFilter</code>.
  * @param version <code>/V</code>, which algorithms are in use (Table 20). 0 where it is absent.
  * @param revision <code>/R</code>, the standard handler's revision (Table 21), or the one <code>/V</code> implies where the file has none. <code>None</code> for another handler without one.
- * @param keyBits How many bits the file key has.
+ * @param keyBits How many bits the file key has. 0 where only the host's handler has it.
  * @param streams What the streams are encrypted by.
  * @param strings What the strings are encrypted by.
  * @param files What the embedded files are encrypted by: what the streams are, unless the document has a crypt filter for them (<code>/EFF</code>).

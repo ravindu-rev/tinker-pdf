@@ -90,7 +90,7 @@ module TinkerPdf
   # Why authentication did not succeed.
   #
   # NOT_ENCRYPTED:: The document is not encrypted, so there is nothing to authenticate.
-  # UNSUPPORTED_HANDLER:: `/Filter` names a handler this engine does not implement — a vendor's own, or `/Adobe.PubSec` reached through the *password* door.
+  # UNSUPPORTED_HANDLER:: `/Filter` names a handler this engine does not implement — a vendor's own, for which no host's handler answered as the document was opened (`crate::SecurityHandler`), or `/Adobe.PubSec` reached through the *password* door.
   # WRONG_PASSWORD:: Neither the user nor the owner password matched.
   AuthError = Values.constants(
     NOT_ENCRYPTED: 0,
@@ -318,7 +318,7 @@ module TinkerPdf
   # Why a document could not be *used* after it opened.
   #
   # PASSWORD_REQUIRED:: The document is encrypted and no password has been accepted yet.
-  # UNSUPPORTED_ENCRYPTION:: The document is encrypted with a handler this build does not implement.
+  # UNSUPPORTED_ENCRYPTION:: The document is encrypted with a handler this build does not implement, and no handler of the host's answered for it (`OpenOptions::security_handler`).
   DocumentError = Values.constants(
     PASSWORD_REQUIRED: 0,
     UNSUPPORTED_ENCRYPTION: 1
@@ -559,11 +559,13 @@ module TinkerPdf
   # RC4:: RC4, with a key of its own for each object.
   # AES128:: AES-128 in CBC mode, with a key of its own for each object (`/AESV2`).
   # AES256:: AES-256 in CBC mode, with the file key (`/AESV3`).
+  # PRIVATE:: One that only the host's security handler has, which decrypts every string and stream itself (`crate::Unlocked::PerObject`).
   EncryptionCipher = Values.constants(
     NONE: 0,
     RC4: 1,
     AES128: 2,
-    AES256: 3
+    AES256: 3,
+    PRIVATE: 4
   )
 
   # How a document is encrypted, and what opened it
@@ -573,7 +575,7 @@ module TinkerPdf
   # sub_filter:: `/SubFilter`.
   # version:: `/V`, which algorithms are in use (Table 20). 0 where it is absent.
   # revision:: `/R`, the standard handler's revision (Table 21), or the one `/V` implies where the file has none. `None` for another handler without one.
-  # key_bits:: How many bits the file key has.
+  # key_bits:: How many bits the file key has. 0 where only the host's handler has it.
   # streams:: What the streams are encrypted by.
   # strings:: What the strings are encrypted by.
   # files:: What the embedded files are encrypted by: what the streams are, unless the document has a crypt filter for them (`/EFF`).
@@ -603,12 +605,14 @@ module TinkerPdf
   # OwnerPassword:: The owner password, spelled so.
   # Recipient:: A recipient's private key (7.6.5).
   # FileKey:: The file key itself.
+  # SecurityHandler:: The host's own security handler (`crate::SecurityHandler`).
   OpenedBy = Values.arms(
     1379, 'OpenedBy',
     UserPassword: [0, { value: '#1380;' }],
     OwnerPassword: [1, { value: '#1380;' }],
     Recipient: [2, {}],
-    FileKey: [3, {}]
+    FileKey: [3, {}],
+    SecurityHandler: [4, {}]
   )
 
   # How a password's characters were spelled when it opened a document.

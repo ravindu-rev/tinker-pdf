@@ -556,7 +556,8 @@ public sealed partial class LaidHtml : IDisposable
 /// <param name="Address">Where the document lies, for the references it makes to resolve against: a path below the root <c>OpenOptions::resources</c> serves (<c>notes/2026/note.html</c>), or an absolute URL (<c>https://example.com/notes/note.html</c>).</param>
 /// <param name="RefuseRepair">Whether a PDF is refused where anything in it would have to be repaired to be read (<c>OpenError::NeedsRepair</c>). Off by default: a damaged file opens wherever anything can be recovered.</param>
 /// <param name="Handlers">The host's own makers of documents, asked in this order for a file that nothing here opens (<c>DocumentHandler</c>): a format the engine does not read, or a container it knows and refuses. The first that makes a document of it has made this one, and <c>Document::handled_by</c> says which it was.</param>
-public sealed partial record OpenOptions((double, double) Page, double FontSize, FontProvider? Fonts, bool MetricMatching, CacheLimits? CacheLimits, ResourceProvider? Resources, string? Address, bool RefuseRepair, IReadOnlyList<DocumentHandler> Handlers) : IValue
+/// <param name="SecurityHandler">What opens a PDF whose <c>/Filter</c> names a security handler this engine does not have: the host's own (<c>SecurityHandler</c>).</param>
+public sealed partial record OpenOptions((double, double) Page, double FontSize, FontProvider? Fonts, bool MetricMatching, CacheLimits? CacheLimits, ResourceProvider? Resources, string? Address, bool RefuseRepair, IReadOnlyList<DocumentHandler> Handlers, SecurityHandler? SecurityHandler) : IValue
 {
     /// <summary>The facade's default, to set the fields of.</summary>
     public static OpenOptions Default
@@ -645,6 +646,17 @@ public sealed partial record OpenOptions((double, double) Page, double FontSize,
     {
         using var call = new Crossing();
         Native.Check(Native.tpdf_open_options_with_resources(call.Value(w => Codec.Write(w, this)), call.Lend(provider.Handle), out var answer));
+        return Crossing.Take(answer, Codec.ReadOpenOptions);
+    }
+
+    /// <summary>
+    /// The same options with a security handler of the host's own
+    /// (<c>OpenOptions::security_handler</c>).
+    /// </summary>
+    public OpenOptions WithSecurityHandler(SecurityHandler handler)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_open_options_with_security_handler(call.Value(w => Codec.Write(w, this)), call.Lend(handler.Handle), out var answer));
         return Crossing.Take(answer, Codec.ReadOpenOptions);
     }
 }
@@ -2642,11 +2654,11 @@ internal static partial class Codec
     internal static void Write(BlockWriter w, HtmlReport v) => w.Object(v.Handle, Native.tpdf_html_report_value);
 
     internal static OpenOptions ReadOpenOptions(BlockReader r)
-        => r.Done(r.Record(899) - 9, new OpenOptions(r.Parts(2, r => (r.Real(), r.Real())), r.Real(), r.Option(Codec.ReadFontProvider), r.Bool(), r.Option(Codec.ReadCacheLimits), r.Option(Codec.ReadResourceProvider), r.Option(r => r.Text()), r.Bool(), r.List(Codec.ReadDocumentHandler)));
+        => r.Done(r.Record(899) - 10, new OpenOptions(r.Parts(2, r => (r.Real(), r.Real())), r.Real(), r.Option(Codec.ReadFontProvider), r.Bool(), r.Option(Codec.ReadCacheLimits), r.Option(Codec.ReadResourceProvider), r.Option(r => r.Text()), r.Bool(), r.List(Codec.ReadDocumentHandler), r.Option(Codec.ReadSecurityHandler)));
 
     internal static void Write(BlockWriter w, OpenOptions v)
     {
-        w.Record(899, 0, 9);
+        w.Record(899, 0, 10);
         w.Parts(2); w.Real(v.Page.Item1); w.Real(v.Page.Item2);
         w.Real(v.FontSize);
         w.Option(v.Fonts, Codec.Write);
@@ -2656,6 +2668,7 @@ internal static partial class Codec
         w.Option(v.Address, (w, v) => w.Text(v));
         w.Bool(v.RefuseRepair);
         w.List(v.Handlers, Codec.Write);
+        w.Option(v.SecurityHandler, Codec.Write);
     }
 
     internal static PageBox ReadPageBox(BlockReader r)
@@ -3700,6 +3713,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_open_options_with_resources(IntPtr openOptions, IntPtr provider, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_open_options_with_security_handler(IntPtr openOptions, IntPtr handler, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_page_box_new(double width, double height, out IntPtr @out);

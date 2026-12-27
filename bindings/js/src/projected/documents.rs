@@ -64,7 +64,9 @@ export type AuthError =
   | "not_encrypted"
   /**
    * `/Filter` names a handler this engine does not implement — a vendor's
-   * own, or `/Adobe.PubSec` reached through the *password* door.
+   * own, for which no host's handler answered as the document was opened
+   * (`crate::SecurityHandler`), or `/Adobe.PubSec` reached through the
+   * *password* door.
    */
   | "unsupported_handler"
   /** Neither the user nor the owner password matched. */
@@ -372,7 +374,11 @@ export type Destination =
 export type DocumentError =
   /** The document is encrypted and no password has been accepted yet. */
   | "password_required"
-  /** The document is encrypted with a handler this build does not implement. */
+  /**
+   * The document is encrypted with a handler this build does not implement,
+   * and no handler of the host's answered for it
+   * (`OpenOptions::security_handler`).
+   */
   | "unsupported_encryption";
 /** What a keystroke or validate action decided. */
 export type EventVerdict =
@@ -706,7 +712,12 @@ export type EncryptionCipher =
   /** AES-128 in CBC mode, with a key of its own for each object (`/AESV2`). */
   | "aes128"
   /** AES-256 in CBC mode, with the file key (`/AESV3`). */
-  | "aes256";
+  | "aes256"
+  /**
+   * One that only the host's security handler has, which decrypts every
+   * string and stream itself (`crate::Unlocked::PerObject`).
+   */
+  | "private";
 /**
  * How a document is encrypted, and what opened it
  * (`crate::CosDocument::encryption`).
@@ -726,7 +737,7 @@ export interface EncryptionReport {
    * implies where the file has none. `None` for another handler without one.
    */
   revision?: bigint;
-  /** How many bits the file key has. */
+  /** How many bits the file key has. 0 where only the host's handler has it. */
   keyBits: number;
   /** What the streams are encrypted by. */
   streams: EncryptionCipher;
@@ -778,7 +789,9 @@ export type OpenedBy =
   /** A recipient's private key (7.6.5). */
   | { kind: "recipient" }
   /** The file key itself. */
-  | { kind: "file_key" };
+  | { kind: "file_key" }
+  /** The host's own security handler (`crate::SecurityHandler`). */
+  | { kind: "security_handler" };
 /** How a password's characters were spelled when it opened a document. */
 export type PasswordEncoding =
   /** UTF-8, which is the password as it was given. */

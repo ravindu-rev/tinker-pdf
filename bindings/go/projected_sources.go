@@ -146,7 +146,7 @@ func (v *CountingSource) lent() *C.TpdfCountingSource {
 
 // OpenError: Why a document could not be opened.
 //
-// It is one of OpenErrorNotAPdf, OpenErrorEmpty, OpenErrorUnsupportedArchive, OpenErrorSourceUnavailable, OpenErrorNeedsRepair, OpenErrorGzip.
+// It is one of OpenErrorNotAPdf, OpenErrorEmpty, OpenErrorUnsupportedArchive, OpenErrorSourceUnavailable, OpenErrorNeedsRepair, OpenErrorGzip, OpenErrorSecurityHandler.
 type OpenError interface {
 	Value
 	isOpenError()
@@ -233,6 +233,21 @@ func (v OpenErrorGzip) write(w *blockWriter) {
 	w.value(v.Value)
 }
 
+// OpenErrorSecurityHandler: What `OpenOptions::security_handler` answered for the document cannot
+// be used, and which way: a fault of the host's, not of the file's.
+type OpenErrorSecurityHandler struct {
+	// Value: What `OpenOptions::security_handler` answered for the document cannot
+	// be used, and which way: a fault of the host's, not of the file's.
+	Value HandlerFault
+}
+
+func (OpenErrorSecurityHandler) isOpenError() {}
+
+func (v OpenErrorSecurityHandler) write(w *blockWriter) {
+	w.record(80, 6, 1)
+	w.value(v.Value)
+}
+
 func readOpenError(r *blockReader) OpenError {
 	arm, fields := r.arms(80)
 	switch arm {
@@ -258,6 +273,10 @@ func readOpenError(r *blockReader) OpenError {
 		return v
 	case 5:
 		v := OpenErrorGzip{Value: readGzipRefusal(r)}
+		r.skip(fields - 1)
+		return v
+	case 6:
+		v := OpenErrorSecurityHandler{Value: readHandlerFault(r)}
 		r.skip(fields - 1)
 		return v
 	}

@@ -50,6 +50,7 @@ pub const SCRIPTS: &[Script] = &[
     ("openers", openers_script),
     ("mobipocket", mobipocket_script),
     ("fixed-layout", fixed_layout_script),
+    ("security-handlers", security_handlers_script),
     ("page-marks", page_marks_script),
     ("content", content_script),
     ("host-resources", host_resources_script),
@@ -1978,6 +1979,7 @@ fn documents_script(out: &mut Shown) {
         Node::Arm { of: 1372, arm: 1 },
         Node::Arm { of: 1372, arm: 2 },
         Node::Arm { of: 1372, arm: 3 },
+        Node::Arm { of: 1372, arm: 4 },
     ])) {
         out.show(the_one);
     }
@@ -1986,6 +1988,7 @@ fn documents_script(out: &mut Shown) {
         record(1379, 1, vec![Node::Arm { of: 1380, arm: 1 }]),
         record(1379, 2, vec![]),
         record(1379, 3, vec![]),
+        record(1379, 4, vec![]),
     ])) {
         out.show(the_one);
     }
@@ -4976,6 +4979,15 @@ fn sources_script(out: &mut Shown) {
             )],
         ),
         record(80, 5, vec![record(1366, 2, vec![])]),
+        record(
+            80,
+            6,
+            vec![record(
+                1424,
+                0,
+                vec![Node::Arm { of: 1372, arm: 0 }, Node::Uint(16)],
+            )],
+        ),
     ])) {
         out.show(the_one);
     }
@@ -33562,6 +33574,43 @@ fn openers_script(out: &mut Shown) {
             cx,
         ))
     });
+    out.show(&answer(|cx| {
+        let on_of = answer(|cx| {
+            let a1_of = answer(|cx| {
+                let a0_of = answer(|cx| {
+                    let a0 = told(record(1428, 0, vec![]));
+                    let a1 = told(Node::Nothing);
+                    Ok(Take::take(
+                        std::sync::Arc::new((
+                            move |p0: &tinker_pdf::EncryptionDictionary| {
+                                a0.ask(|all| vec![Take::take(p0, all)])
+                            },
+                            move |p0: tinker_pdf::EncryptedItem, p1: &[u8]| {
+                                a1.ask(|all| vec![Take::take(p0, all), Take::take(p1, all)])
+                            },
+                        ))
+                            as std::sync::Arc<dyn tinker_pdf::SecurityHandler>,
+                        cx,
+                    ))
+                });
+                let on: tinker_pdf::OpenOptions =
+                    moved(defaulted::<tinker_pdf::OpenOptions>(vec![]), cx);
+                let a0 = cloned::<std::sync::Arc<dyn tinker_pdf::SecurityHandler>>(&a0_of);
+                Ok(Take::take(
+                    tinker_pdf::OpenOptions::with_security_handler(on, a0),
+                    cx,
+                ))
+            });
+            let a0: std::sync::Arc<[u8]> = moved(Node::Bytes(file("testdata/simple-text.pdf")), cx);
+            let a1: tinker_pdf::OpenOptions = moved(a1_of, cx);
+            Ok(Take::take(
+                tinker_pdf::Document::open_with(a0, &a1).map_err(|error| refused(error, cx))?,
+                cx,
+            ))
+        });
+        let on = cloned::<tinker_pdf::Document>(&on_of);
+        Ok(Take::take(tinker_pdf::Document::auth_level(&on), cx))
+    }));
     let the_text = &answer(|cx| {
         let a1_of = answer(|cx| {
             let a0: f64 = moved(Node::Real(300.0), cx);
@@ -33692,28 +33741,30 @@ fn openers_script(out: &mut Shown) {
                 Node::Text("t12\u{e9}".to_owned()),
                 Node::Bool(true),
                 Node::List(vec![copy(the_cards), copy(the_cards)]),
+                Node::Nothing,
             ],
         ),
         record(
             899,
             0,
             vec![
-                Node::List(vec![Node::Real(17.75), Node::Real(18.75)]),
-                Node::Real(19.75),
+                Node::List(vec![Node::Real(18.75), Node::Real(19.75)]),
+                Node::Real(20.75),
                 Node::Nothing,
-                Node::Bool(false),
+                Node::Bool(true),
                 Node::Nothing,
                 Node::Nothing,
                 Node::Nothing,
-                Node::Bool(false),
+                Node::Bool(true),
                 Node::List(vec![copy(the_cards), copy(the_cards)]),
+                Node::Nothing,
             ],
         ),
     ])) {
         out.show(the_one);
         out.show(&answer(|cx| {
             let on: tinker_pdf::OpenOptions = made(the_one, cx);
-            let a0: tinker_pdf::CacheLimits = moved(record(105, 0, vec![Node::Uint(31)]), cx);
+            let a0: tinker_pdf::CacheLimits = moved(record(105, 0, vec![Node::Uint(33)]), cx);
             Ok(Take::take(
                 tinker_pdf::OpenOptions::with_cache_limits(on, a0),
                 cx,
@@ -35555,6 +35606,510 @@ fn fixed_layout_script(out: &mut Shown) {
         record(1404, 3, vec![Node::Text("t1\u{e9}".to_owned())]),
     ])) {
         out.show(the_one);
+    }
+}
+
+fn security_handlers_script(out: &mut Shown) {
+    let the_bytes = &Node::Bytes(vec![
+        37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121,
+        112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 47, 80, 97, 103, 101, 115, 32, 50, 32, 48,
+        32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 50, 32, 48, 32, 111, 98, 106, 32, 60,
+        60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 115, 47, 75, 105, 100, 115, 91, 51, 32,
+        48, 32, 82, 93, 47, 67, 111, 117, 110, 116, 32, 49, 47, 77, 101, 100, 105, 97, 66, 111,
+        120, 91, 48, 32, 48, 32, 50, 48, 48, 32, 49, 48, 48, 93, 62, 62, 32, 101, 110, 100, 111,
+        98, 106, 10, 51, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97,
+        103, 101, 47, 80, 97, 114, 101, 110, 116, 32, 50, 32, 48, 32, 82, 47, 67, 111, 110, 116,
+        101, 110, 116, 115, 32, 52, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10,
+        52, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 76, 101, 110, 103, 116, 104, 32, 55, 62, 62,
+        10, 115, 116, 114, 101, 97, 109, 10, 115, 101, 99, 114, 101, 116, 33, 10, 101, 110, 100,
+        115, 116, 114, 101, 97, 109, 32, 101, 110, 100, 111, 98, 106, 10, 53, 32, 48, 32, 111, 98,
+        106, 32, 60, 60, 47, 84, 105, 116, 108, 101, 40, 108, 111, 99, 107, 101, 100, 41, 62, 62,
+        32, 101, 110, 100, 111, 98, 106, 10, 54, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 70, 105,
+        108, 116, 101, 114, 47, 86, 101, 110, 100, 111, 114, 46, 83, 101, 99, 117, 114, 101, 47,
+        86, 32, 52, 47, 75, 101, 121, 78, 117, 109, 98, 101, 114, 32, 49, 55, 47, 78, 97, 109, 101,
+        115, 91, 40, 97, 41, 47, 66, 32, 116, 114, 117, 101, 32, 110, 117, 108, 108, 32, 49, 46,
+        53, 93, 47, 79, 102, 60, 60, 47, 67, 32, 53, 32, 48, 32, 82, 62, 62, 62, 62, 32, 101, 110,
+        100, 111, 98, 106, 10, 116, 114, 97, 105, 108, 101, 114, 32, 60, 60, 47, 82, 111, 111, 116,
+        32, 49, 32, 48, 32, 82, 47, 73, 110, 102, 111, 32, 53, 32, 48, 32, 82, 47, 69, 110, 99,
+        114, 121, 112, 116, 32, 54, 32, 48, 32, 82, 47, 73, 68, 91, 40, 97, 41, 40, 98, 41, 93, 47,
+        83, 105, 122, 101, 32, 55, 62, 62, 10,
+    ]);
+    let the_locked = &answer(|cx| Ok(Take::take(open(the_bytes), cx)));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::Document>(the_locked);
+        Ok(Take::take(tinker_pdf::Document::encryption(&on), cx))
+    }));
+    out.fails(|cx| {
+        let on = cloned::<tinker_pdf::Document>(the_locked);
+        tinker_pdf::Document::readable(&on).map_err(|error| refused(error, cx))?;
+        Ok(Take::take((), cx))
+    });
+    let the_each = &answer(|cx| {
+        let a0 = told(record(1428, 2, vec![Node::Bool(true)]));
+        let a1 = told(Node::Bytes(vec![
+            49, 32, 48, 32, 48, 32, 114, 103, 32, 48, 32, 48, 32, 53, 48, 32, 53, 48, 32, 114, 101,
+            32, 102,
+        ]));
+        Ok(Take::take(
+            std::sync::Arc::new((
+                move |p0: &tinker_pdf::EncryptionDictionary| {
+                    a0.ask(|all| vec![Take::take(p0, all)])
+                },
+                move |p0: tinker_pdf::EncryptedItem, p1: &[u8]| {
+                    a1.ask(|all| vec![Take::take(p0, all), Take::take(p1, all)])
+                },
+            )) as std::sync::Arc<dyn tinker_pdf::SecurityHandler>,
+            cx,
+        ))
+    });
+    let the_opened = &answer(|cx| {
+        let a1_of = answer(|cx| {
+            let on: tinker_pdf::OpenOptions =
+                moved(defaulted::<tinker_pdf::OpenOptions>(vec![]), cx);
+            let a0 = cloned::<std::sync::Arc<dyn tinker_pdf::SecurityHandler>>(the_each);
+            Ok(Take::take(
+                tinker_pdf::OpenOptions::with_security_handler(on, a0),
+                cx,
+            ))
+        });
+        let a0: std::sync::Arc<[u8]> = made(the_bytes, cx);
+        let a1: tinker_pdf::OpenOptions = moved(a1_of, cx);
+        Ok(Take::take(
+            tinker_pdf::Document::open_with(a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::Document>(the_opened);
+        Ok(Take::take(tinker_pdf::Document::auth_level(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::Document>(the_opened);
+        Ok(Take::take(tinker_pdf::Document::encryption(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on_of = answer(|cx| {
+            let on = cloned::<tinker_pdf::Document>(the_opened);
+            Ok(Take::take(
+                Share::<59, _>(tinker_pdf::Document::shared_cos(&on)),
+                cx,
+            ))
+        });
+        let a0_of = answer(|cx| {
+            let a0: u32 = moved(Node::Uint(4), cx);
+            let a1: u16 = moved(Node::Uint(0), cx);
+            Ok(Take::take(tinker_pdf::ObjRef::new(a0, a1), cx))
+        });
+        let on = cloned::<std::sync::Arc<tinker_pdf::CosDocument>>(&on_of);
+        let a0: tinker_pdf::ObjRef = moved(a0_of, cx);
+        Ok(Take::take(
+            tinker_pdf::CosDocument::stream_decoded(&on, a0).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on_of = answer(|cx| {
+            let a1_of = answer(|cx| {
+                let a0_of = answer(|cx| {
+                    let a0 = told(record(
+                        1428,
+                        1,
+                        vec![answer(|cx| {
+                            let a0: Vec<u8> = moved(
+                                Node::Bytes(vec![
+                                    48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101,
+                                    102,
+                                ]),
+                                cx,
+                            );
+                            let a1: tinker_pdf::EncryptionCipher =
+                                moved(Node::Arm { of: 1372, arm: 2 }, cx);
+                            Ok(Take::take(tinker_pdf::HostKey::new(a0, a1), cx))
+                        })],
+                    ));
+                    let a1 = told(Node::Nothing);
+                    Ok(Take::take(
+                        std::sync::Arc::new((
+                            move |p0: &tinker_pdf::EncryptionDictionary| {
+                                a0.ask(|all| vec![Take::take(p0, all)])
+                            },
+                            move |p0: tinker_pdf::EncryptedItem, p1: &[u8]| {
+                                a1.ask(|all| vec![Take::take(p0, all), Take::take(p1, all)])
+                            },
+                        ))
+                            as std::sync::Arc<dyn tinker_pdf::SecurityHandler>,
+                        cx,
+                    ))
+                });
+                let on: tinker_pdf::OpenOptions =
+                    moved(defaulted::<tinker_pdf::OpenOptions>(vec![]), cx);
+                let a0 = cloned::<std::sync::Arc<dyn tinker_pdf::SecurityHandler>>(&a0_of);
+                Ok(Take::take(
+                    tinker_pdf::OpenOptions::with_security_handler(on, a0),
+                    cx,
+                ))
+            });
+            let a0: std::sync::Arc<[u8]> = made(the_bytes, cx);
+            let a1: tinker_pdf::OpenOptions = moved(a1_of, cx);
+            Ok(Take::take(
+                tinker_pdf::Document::open_with(a0, &a1).map_err(|error| refused(error, cx))?,
+                cx,
+            ))
+        });
+        let on = cloned::<tinker_pdf::Document>(&on_of);
+        Ok(Take::take(tinker_pdf::Document::encryption(&on), cx))
+    }));
+    out.fails(|cx| {
+        let a1_of = answer(|cx| {
+            let a0_of = answer(|cx| {
+                let a0 = told(record(
+                    1428,
+                    1,
+                    vec![answer(|cx| {
+                        let a0: Vec<u8> = moved(Node::Bytes(vec![115, 104, 111, 114, 116]), cx);
+                        let a1: tinker_pdf::EncryptionCipher =
+                            moved(Node::Arm { of: 1372, arm: 2 }, cx);
+                        Ok(Take::take(tinker_pdf::HostKey::new(a0, a1), cx))
+                    })],
+                ));
+                let a1 = told(Node::Nothing);
+                Ok(Take::take(
+                    std::sync::Arc::new((
+                        move |p0: &tinker_pdf::EncryptionDictionary| {
+                            a0.ask(|all| vec![Take::take(p0, all)])
+                        },
+                        move |p0: tinker_pdf::EncryptedItem, p1: &[u8]| {
+                            a1.ask(|all| vec![Take::take(p0, all), Take::take(p1, all)])
+                        },
+                    )) as std::sync::Arc<dyn tinker_pdf::SecurityHandler>,
+                    cx,
+                ))
+            });
+            let on: tinker_pdf::OpenOptions =
+                moved(defaulted::<tinker_pdf::OpenOptions>(vec![]), cx);
+            let a0 = cloned::<std::sync::Arc<dyn tinker_pdf::SecurityHandler>>(&a0_of);
+            Ok(Take::take(
+                tinker_pdf::OpenOptions::with_security_handler(on, a0),
+                cx,
+            ))
+        });
+        let a0: std::sync::Arc<[u8]> = made(the_bytes, cx);
+        let a1: tinker_pdf::OpenOptions = moved(a1_of, cx);
+        Ok(Take::take(
+            tinker_pdf::Document::open_with(a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let on_of = answer(|cx| {
+            let a1_of = answer(|cx| {
+                let a0_of = answer(|cx| {
+                    let a0 = told(record(1428, 0, vec![]));
+                    let a1 = told(Node::Nothing);
+                    Ok(Take::take(
+                        std::sync::Arc::new((
+                            move |p0: &tinker_pdf::EncryptionDictionary| {
+                                a0.ask(|all| vec![Take::take(p0, all)])
+                            },
+                            move |p0: tinker_pdf::EncryptedItem, p1: &[u8]| {
+                                a1.ask(|all| vec![Take::take(p0, all), Take::take(p1, all)])
+                            },
+                        ))
+                            as std::sync::Arc<dyn tinker_pdf::SecurityHandler>,
+                        cx,
+                    ))
+                });
+                let on: tinker_pdf::OpenOptions =
+                    moved(defaulted::<tinker_pdf::OpenOptions>(vec![]), cx);
+                let a0 = cloned::<std::sync::Arc<dyn tinker_pdf::SecurityHandler>>(&a0_of);
+                Ok(Take::take(
+                    tinker_pdf::OpenOptions::with_security_handler(on, a0),
+                    cx,
+                ))
+            });
+            let a0: std::sync::Arc<[u8]> = made(the_bytes, cx);
+            let a1: tinker_pdf::OpenOptions = moved(a1_of, cx);
+            Ok(Take::take(
+                tinker_pdf::Document::open_with(a0, &a1).map_err(|error| refused(error, cx))?,
+                cx,
+            ))
+        });
+        let on = cloned::<tinker_pdf::Document>(&on_of);
+        Ok(Take::take(tinker_pdf::Document::auth_level(&on), cx))
+    }));
+    let the_cover = &answer(|cx| {
+        Ok(Take::take(
+            edit(&answer(|cx| {
+                Ok(Take::take(
+                    open(&Node::Bytes(file("testdata/simple-text.pdf"))),
+                    cx,
+                ))
+            })),
+            cx,
+        ))
+    });
+    let the_encryption = &answer(|cx| {
+        let on_of = answer(|cx| {
+            let a0: &str = moved(Node::Text("Standard".to_owned()), cx);
+            Ok(Take::take(tinker_pdf::PayloadEncryption::new(a0), cx))
+        });
+        let on: tinker_pdf::PayloadEncryption = moved(on_of, cx);
+        let a0: &str = moved(Node::Text("2".to_owned()), cx);
+        Ok(Take::take(
+            tinker_pdf::PayloadEncryption::version(on, a0),
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let on: tinker_pdf::PayloadEncryption = made(the_encryption, cx);
+        Ok(Take::take(
+            tinker_pdf::PayloadEncryption::is_writable(&on),
+            cx,
+        ))
+    }));
+    let the_payload = &answer(|cx| {
+        let on_of = answer(|cx| {
+            let on_of = answer(|cx| {
+                let a0: Vec<u8> = moved(Node::Bytes(file("testdata/encrypted-aes256.pdf")), cx);
+                let a1: tinker_pdf::PayloadEncryption = made(the_encryption, cx);
+                Ok(Take::take(
+                    tinker_pdf::wrapper::NewEncryptedPayload::new(a0, a1),
+                    cx,
+                ))
+            });
+            let on: tinker_pdf::wrapper::NewEncryptedPayload = moved(on_of, cx);
+            let a0: &str = moved(Node::Text("part.pdf".to_owned()), cx);
+            Ok(Take::take(
+                tinker_pdf::wrapper::NewEncryptedPayload::named(on, a0),
+                cx,
+            ))
+        });
+        let on: tinker_pdf::wrapper::NewEncryptedPayload = moved(on_of, cx);
+        let a0: &str = moved(Node::Text("Sealed".to_owned()), cx);
+        Ok(Take::take(
+            tinker_pdf::wrapper::NewEncryptedPayload::description(on, a0),
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let mut a0 = hold::<tinker_pdf::DocumentEditor>(the_cover);
+        let a1: tinker_pdf::wrapper::NewEncryptedPayload = made(the_payload, cx);
+        Ok(Take::take(
+            tinker_pdf::wrapper::wrap(&mut a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on_of = answer(|cx| {
+            Ok(Take::take(
+                open(&answer(|cx| Ok(Take::take(saved(the_cover), cx)))),
+                cx,
+            ))
+        });
+        let on = cloned::<tinker_pdf::Document>(&on_of);
+        Ok(Take::take(tinker_pdf::Document::encrypted_payload(&on), cx))
+    }));
+    out.fails(|cx| {
+        let a1_of = answer(|cx| {
+            let a0: Vec<u8> = moved(Node::Bytes(vec![110, 111, 32, 112, 100, 102]), cx);
+            let a1: tinker_pdf::PayloadEncryption = made(the_encryption, cx);
+            Ok(Take::take(
+                tinker_pdf::wrapper::NewEncryptedPayload::new(a0, a1),
+                cx,
+            ))
+        });
+        let mut a0 = hold::<tinker_pdf::DocumentEditor>(the_cover);
+        let a1: tinker_pdf::wrapper::NewEncryptedPayload = moved(a1_of, cx);
+        Ok(Take::take(
+            tinker_pdf::wrapper::wrap(&mut a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let mut on = hold::<tinker_pdf::DocumentEditor>(the_cover);
+        let a0: tinker_pdf::EmbeddedFile = moved(
+            defaulted::<tinker_pdf::EmbeddedFile>(vec![
+                (0, Node::Text("second".to_owned())),
+                (1, Node::Text("second.pdf".to_owned())),
+                (6, Node::Bytes(vec![37, 80, 68, 70])),
+            ]),
+            cx,
+        );
+        let a1: tinker_pdf::PayloadEncryption = made(the_encryption, cx);
+        Ok(Take::take(
+            tinker_pdf::DocumentEditor::attach_encrypted_payload(&mut on, &a0, &a1)
+                .map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    }));
+    for the_one in entries(&Node::List(vec![
+        Node::Arm { of: 1419, arm: 0 },
+        Node::Arm { of: 1419, arm: 1 },
+        Node::Arm { of: 1419, arm: 2 },
+    ])) {
+        out.show(the_one);
+    }
+    for the_one in entries(&Node::List(vec![
+        record(1431, 0, vec![]),
+        record(1431, 1, vec![Node::Bool(true)]),
+        record(1431, 2, vec![Node::Int(-2)]),
+        record(1431, 3, vec![Node::Real(2.75)]),
+        record(1431, 4, vec![Node::Bytes(vec![4, 0, 255])]),
+        record(1431, 5, vec![Node::Bytes(vec![5, 0, 255])]),
+        record(
+            1431,
+            6,
+            vec![Node::List(vec![
+                record(
+                    1431,
+                    6,
+                    vec![Node::List(vec![
+                        record(1431, 0, vec![]),
+                        record(1431, 0, vec![]),
+                    ])],
+                ),
+                record(
+                    1431,
+                    7,
+                    vec![Node::List(vec![
+                        record(
+                            1422,
+                            0,
+                            vec![Node::Bytes(vec![14, 0, 255]), record(1431, 0, vec![])],
+                        ),
+                        record(
+                            1422,
+                            0,
+                            vec![Node::Bytes(vec![17, 0, 255]), record(1431, 0, vec![])],
+                        ),
+                    ])],
+                ),
+            ])],
+        ),
+        record(
+            1431,
+            7,
+            vec![Node::List(vec![
+                record(
+                    1422,
+                    0,
+                    vec![Node::Bytes(vec![21, 0, 255]), record(1431, 0, vec![])],
+                ),
+                record(
+                    1422,
+                    0,
+                    vec![Node::Bytes(vec![24, 0, 255]), record(1431, 0, vec![])],
+                ),
+            ])],
+        ),
+        record(
+            1431,
+            8,
+            vec![record(31, 0, vec![Node::Uint(27), Node::Uint(28)])],
+        ),
+    ])) {
+        out.show(the_one);
+    }
+    for the_one in entries(&Node::List(vec![
+        record(1424, 0, vec![Node::Arm { of: 1372, arm: 0 }, Node::Uint(2)]),
+        record(1424, 1, vec![]),
+    ])) {
+        out.show(the_one);
+    }
+    for the_one in entries(&Node::List(vec![
+        record(1428, 0, vec![]),
+        record(
+            1428,
+            1,
+            vec![record(
+                1425,
+                0,
+                vec![
+                    Node::Bytes(vec![2, 0, 255]),
+                    Node::Arm { of: 1372, arm: 1 },
+                    Node::Arm { of: 1372, arm: 1 },
+                    Node::Arm { of: 1372, arm: 1 },
+                    Node::Bool(false),
+                ],
+            )],
+        ),
+        record(1428, 2, vec![Node::Bool(true)]),
+    ])) {
+        out.show(the_one);
+    }
+    for the_one in entries(&Node::List(vec![
+        record(1430, 0, vec![]),
+        record(1430, 1, vec![]),
+        record(1430, 2, vec![]),
+        record(
+            1430,
+            3,
+            vec![record(4, 3, vec![Node::Text("t2\u{e9}".to_owned())])],
+        ),
+        record(
+            1430,
+            4,
+            vec![record(694, 4, vec![Node::Text("t4\u{e9}".to_owned())])],
+        ),
+    ])) {
+        out.show(the_one);
+    }
+    for the_one in entries(&Node::List(vec![
+        record(
+            1421,
+            0,
+            vec![
+                Node::List(vec![
+                    record(
+                        1422,
+                        0,
+                        vec![Node::Bytes(vec![3, 0, 255]), record(1431, 0, vec![])],
+                    ),
+                    record(
+                        1422,
+                        0,
+                        vec![Node::Bytes(vec![6, 0, 255]), record(1431, 0, vec![])],
+                    ),
+                ]),
+                Node::Bytes(vec![9, 0, 255]),
+            ],
+        ),
+        record(
+            1421,
+            0,
+            vec![
+                Node::List(vec![
+                    record(
+                        1422,
+                        0,
+                        vec![Node::Bytes(vec![12, 0, 255]), record(1431, 0, vec![])],
+                    ),
+                    record(
+                        1422,
+                        0,
+                        vec![Node::Bytes(vec![15, 0, 255]), record(1431, 0, vec![])],
+                    ),
+                ]),
+                Node::Nothing,
+            ],
+        ),
+    ])) {
+        out.show(the_one);
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::EncryptionDictionary = made(the_one, cx);
+            let a0: Vec<u8> = moved(Node::Bytes(vec![18, 0, 255]), cx);
+            Ok(Take::take(
+                tinker_pdf::EncryptionDictionary::get(&on, &a0),
+                cx,
+            ))
+        }));
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::EncryptionDictionary = made(the_one, cx);
+            Ok(Take::take(
+                tinker_pdf::EncryptionDictionary::handler(&on),
+                cx,
+            ))
+        }));
     }
 }
 
@@ -42304,6 +42859,35 @@ fn associated_files_script(out: &mut Shown) {
             cx,
         ))
     });
+    out.show(&answer(|cx| {
+        let on_of = answer(|cx| {
+            let on_of = answer(|cx| {
+                let a0: &str = moved(Node::Text("part.pdf".to_owned()), cx);
+                let a1: &str = moved(Node::Text("application/pdf".to_owned()), cx);
+                let a2: tinker_pdf::FileRelationship = moved(Node::Arm { of: 208, arm: 1 }, cx);
+                let a3: Vec<u8> = moved(Node::Bytes(vec![37, 80, 68, 70]), cx);
+                Ok(Take::take(
+                    tinker_pdf::NewAssociatedFile::new(a0, a1, a2, a3),
+                    cx,
+                ))
+            });
+            let a0_of = answer(|cx| {
+                let a0: &str = moved(Node::Text("Standard".to_owned()), cx);
+                Ok(Take::take(tinker_pdf::PayloadEncryption::new(a0), cx))
+            });
+            let on: tinker_pdf::NewAssociatedFile = moved(on_of, cx);
+            let a0: tinker_pdf::PayloadEncryption = moved(a0_of, cx);
+            Ok(Take::take(
+                tinker_pdf::NewAssociatedFile::encrypted_by(on, a0),
+                cx,
+            ))
+        });
+        let on: tinker_pdf::NewAssociatedFile = moved(on_of, cx);
+        Ok(Take::take(
+            tinker_pdf::NewAssociatedFile::is_writable(&on),
+            cx,
+        ))
+    }));
     out.show(&answer(|cx| {
         let on: tinker_pdf::NewAssociatedFile = made(the_note, cx);
         Ok(Take::take(

@@ -47,6 +47,7 @@ pub mod revisions;
 pub mod save_options;
 pub mod scripts;
 pub mod search;
+pub mod security_handlers;
 pub mod separations;
 pub mod settings;
 pub mod signatures;

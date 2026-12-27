@@ -761,6 +761,8 @@ type 80 OpenError
     field value
   arm Gzip
     field value
+  arm SecurityHandler
+    field value
 type 81 PdfString
   field bytes
   field hex
@@ -6441,6 +6443,7 @@ type 899 OpenOptions
   field address
   field refuse_repair
   field handlers
+  field security_handler
 type 900 PageBox
   field size
   field margin
@@ -8802,6 +8805,7 @@ type 1266 NewAssociatedFile
   field relationship
   field description
   field data
+  field encryption
 type 1267 NewOutputIntent
   field subtype
   field output_condition_identifier
@@ -9513,6 +9517,7 @@ type 1372 EncryptionCipher
   arm Rc4
   arm Aes128
   arm Aes256
+  arm Private
 type 1373 EncryptionReport
   field handler
   field sub_filter
@@ -9554,6 +9559,7 @@ type 1379 OpenedBy
     field value
   arm Recipient
   arm FileKey
+  arm SecurityHandler
 type 1380 PasswordEncoding
   arm Utf8
   arm PdfDoc
@@ -9789,6 +9795,97 @@ type 1417 ofd::OfdWarning
     field place
     field id
   arm More
+    field value
+type 1418 EncryptedItem
+  field object
+  field kind
+type 1419 EncryptedKind
+  arm String
+  arm Stream
+  arm File
+type 1420 EncryptedPayload
+  field name
+  field filename
+  field description
+  field stream
+  field subtype
+  field version
+  field is_initial
+type 1421 EncryptionDictionary
+  field entries
+  field identifier
+type 1422 EncryptionEntry
+  field key
+  field value
+type 1423 EncryptionValue
+  arm Null
+  arm Bool
+    field value
+  arm Int
+    field value
+  arm Real
+    field value
+  arm String
+    field value
+  arm Name
+    field value
+  arm Array
+    field value
+  arm Dict
+    field value
+  arm Ref
+    field value
+type 1424 HandlerFault
+  arm KeyLength
+    field cipher
+    field bytes
+  arm PrivateCipher
+type 1425 HostKey
+  field key
+  field streams
+  field strings
+  field files
+  field owner
+type 1426 PayloadEncryption
+  field subtype
+  field version
+type 1427 SecurityHandler
+type 1428 Unlocked
+  arm No
+  arm Key
+    field value
+  arm PerObject
+    field owner
+type 1429 wrapper::NewEncryptedPayload
+  field name
+  field data
+  field encryption
+  field description
+type 1430 wrapper::WrapError
+  arm CoverEncrypted
+  arm NotEncrypted
+  arm Name
+  arm File
+    field value
+  arm Portfolio
+    field value
+type 1431 EncryptionEntryValue
+  arm Null
+  arm Bool
+    field value
+  arm Int
+    field value
+  arm Real
+    field value
+  arm String
+    field value
+  arm Name
+    field value
+  arm Array
+    field value
+  arm Dict
+    field value
+  arm Ref
     field value
 status 18 CalcError::Script
 status 19 CalcError::Rejected
@@ -10390,3 +10487,9 @@ status 614 ofd::OfdError::NoSuchFile
 status 615 ofd::OfdError::Unreadable
 status 616 ofd::OfdError::Malformed
 status 617 ofd::OfdError::WrongRoot
+status 618 OpenError::SecurityHandler
+status 619 wrapper::WrapError::CoverEncrypted
+status 620 wrapper::WrapError::NotEncrypted
+status 621 wrapper::WrapError::Name
+status 622 wrapper::WrapError::File
+status 623 wrapper::WrapError::Portfolio

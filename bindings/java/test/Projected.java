@@ -50,6 +50,7 @@ final class Projected {
         each.accept("openers", Projected::openersScript);
         each.accept("mobipocket", Projected::mobipocketScript);
         each.accept("fixed-layout", Projected::fixedLayoutScript);
+        each.accept("security-handlers", Projected::securityHandlersScript);
         each.accept("page-marks", Projected::pageMarksScript);
         each.accept("content", Projected::contentScript);
         each.accept("host-resources", Projected::hostResourcesScript);
@@ -349,10 +350,10 @@ final class Projected {
         for (TinkerPdf.AuthLevel one_ : java.util.List.of(TinkerPdf.AuthLevel.NONE, TinkerPdf.AuthLevel.USER, TinkerPdf.AuthLevel.OWNER)) {
             shown.line(Shown.arm(6, one_));
         }
-        for (EncryptionCipher one_ : java.util.List.of(EncryptionCipher.NONE, EncryptionCipher.RC4, EncryptionCipher.AES128, EncryptionCipher.AES256)) {
+        for (EncryptionCipher one_ : java.util.List.of(EncryptionCipher.NONE, EncryptionCipher.RC4, EncryptionCipher.AES128, EncryptionCipher.AES256, EncryptionCipher.PRIVATE)) {
             shown.line(Shown.arm(1372, one_));
         }
-        for (OpenedBy one_ : java.util.List.of(new OpenedBy.UserPassword(PasswordEncoding.UTF8), new OpenedBy.OwnerPassword(PasswordEncoding.PDF_DOC), new OpenedBy.Recipient(), new OpenedBy.FileKey())) {
+        for (OpenedBy one_ : java.util.List.of(new OpenedBy.UserPassword(PasswordEncoding.UTF8), new OpenedBy.OwnerPassword(PasswordEncoding.PDF_DOC), new OpenedBy.Recipient(), new OpenedBy.FileKey(), new OpenedBy.SecurityHandler())) {
             shown.line(one_.show());
         }
         for (PasswordEncoding one_ : java.util.List.of(PasswordEncoding.UTF8, PasswordEncoding.PDF_DOC, PasswordEncoding.WIN_ANSI, PasswordEncoding.MAC_ROMAN)) {
@@ -736,7 +737,7 @@ final class Projected {
             shown.line(one_.show());
         }
         shown.line(SourceMiss.at(new Tuple2<>(8L, 9L)).show());
-        for (OpenError one_ : java.util.List.of(new OpenError.NotAPdf(), new OpenError.Empty(), new OpenError.UnsupportedArchive(ArchiveRefusal.ENCRYPTED), new OpenError.SourceUnavailable(new SourceMiss(new Tuple2<>(4L, 5L))), new OpenError.NeedsRepair(new Warning(7L, new ObjRef(10L, 11), new WarningKind.PageCountMismatch())), new OpenError.Gzip(new GzipRefusal.TooLarge()))) {
+        for (OpenError one_ : java.util.List.of(new OpenError.NotAPdf(), new OpenError.Empty(), new OpenError.UnsupportedArchive(ArchiveRefusal.ENCRYPTED), new OpenError.SourceUnavailable(new SourceMiss(new Tuple2<>(4L, 5L))), new OpenError.NeedsRepair(new Warning(7L, new ObjRef(10L, 11), new WarningKind.PageCountMismatch())), new OpenError.Gzip(new GzipRefusal.TooLarge()), new OpenError.SecurityHandler(new HandlerFault.KeyLength(EncryptionCipher.NONE, 16L)))) {
             shown.line(one_.show());
         }
         for (ArchiveRefusal one_ : java.util.List.of(ArchiveRefusal.NOT_A_ZIP, ArchiveRefusal.DAMAGED, ArchiveRefusal.ENCRYPTED, ArchiveRefusal.MULTI_DISK, ArchiveRefusal.ZIP64_OUT_OF_BOUNDS, ArchiveRefusal.NO_IMAGES, ArchiveRefusal.TOO_LARGE, ArchiveRefusal.UNREADABLE_PACKAGE, ArchiveRefusal.INTERLEAVED, ArchiveRefusal.INVALID_PART_NAME, ArchiveRefusal.AMBIGUOUS_PART_NAMES, ArchiveRefusal.NO_FIXED_PAGES, ArchiveRefusal.UNREADABLE_CONTAINER, ArchiveRefusal.ROOTFILE_MISSING, ArchiveRefusal.ENCRYPTED_RESOURCES, ArchiveRefusal.UNPAGINATED_BOOK, ArchiveRefusal.UNREADABLE_PACKAGE_DOCUMENT, ArchiveRefusal.UNSUPPORTED_PACKAGE_VERSION, ArchiveRefusal.EMPTY_SPINE, ArchiveRefusal.NOT_A_MAIL)) {
@@ -3411,6 +3412,7 @@ final class Projected {
         shown.line(Shown.option(Document.openWith(new byte[] {67, 65, 82, 68, 83, 10, 50, 10}, silent_).handledBy(), v0 -> Shown.unsigned(v0)));
         shown.fails(() -> Document.openWith(new byte[] {67, 65, 82, 68, 83, 10, 51, 10}, OpenOptions.defaults().withHandler(DocumentHandler.of((p0) -> { shown.line(Shown.bytes(p0)); return new byte[] {110, 111, 32, 112, 100, 102}; }))), e -> ((OpenError) e).show());
         shown.fails(() -> Document.openWith(new byte[] {31, -117, 8}, OpenOptions.defaults()), e -> ((OpenError) e).show());
+        shown.line(Shown.arm(6, Document.openWith(Shown.file("testdata/simple-text.pdf"), OpenOptions.defaults().withSecurityHandler(SecurityHandler.of((p0) -> { shown.line(p0.show()); return new Unlocked.No(); }, (p0, p1) -> { shown.line(p0.show()); shown.line(Shown.bytes(p1)); return null; }))).authLevel()));
         Document text_ = Document.openText(new byte[] {111, 110, 101, 9, 116, 119, 111, 13, 10, -30, -108, -116, -30, -108, -128, -30, -108, -112, 10, 12, 116, 104, 101, 32, 115, 101, 99, 111, 110, 100, 32, 112, 97, 103, 101, 10}, OpenOptions.atPage(300.0, 200.0));
         shown.line(Shown.list(text_.pages(), v0 -> Shown.object(34)));
         shown.line(Shown.option(text_.archive(), v0 -> Shown.object(337)));
@@ -3426,9 +3428,9 @@ final class Projected {
         shown.line(Shown.real(report_.margin()));
         shown.line(Shown.option(tree_.body(), v0 -> Shown.object(888)));
         shown.line(Shown.option(tree_.root(), v0 -> Shown.object(888)));
-        for (OpenOptions one_ : java.util.List.of(new OpenOptions(new Tuple2<>(1.75, 2.75), 3.75, null, false, new CacheLimits(9L), null, "t12\u00e9", true, java.util.List.of(cards_, cards_)), new OpenOptions(new Tuple2<>(17.75, 18.75), 19.75, null, false, null, null, null, false, java.util.List.of(cards_, cards_)))) {
+        for (OpenOptions one_ : java.util.List.of(new OpenOptions(new Tuple2<>(1.75, 2.75), 3.75, null, false, new CacheLimits(9L), null, "t12\u00e9", true, java.util.List.of(cards_, cards_), null), new OpenOptions(new Tuple2<>(18.75, 19.75), 20.75, null, true, null, null, null, true, java.util.List.of(cards_, cards_), null))) {
             shown.line(one_.show());
-            shown.line(one_.withCacheLimits(new CacheLimits(31L)).show());
+            shown.line(one_.withCacheLimits(new CacheLimits(33L)).show());
         }
         for (DataUrls one_ : java.util.List.of(new DataUrls(files_), new DataUrls(files_))) {
             shown.line(one_.show());
@@ -3652,6 +3654,49 @@ final class Projected {
         }
         for (OfdMediumKind one_ : java.util.List.of(new OfdMediumKind.Image(), new OfdMediumKind.Audio(), new OfdMediumKind.Video(), new OfdMediumKind.Unknown("t1\u00e9"))) {
             shown.line(one_.show());
+        }
+    }
+
+    private static void securityHandlersScript(Shown shown) {
+        byte[] bytes_ = new byte[] {37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 47, 80, 97, 103, 101, 115, 32, 50, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 50, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 115, 47, 75, 105, 100, 115, 91, 51, 32, 48, 32, 82, 93, 47, 67, 111, 117, 110, 116, 32, 49, 47, 77, 101, 100, 105, 97, 66, 111, 120, 91, 48, 32, 48, 32, 50, 48, 48, 32, 49, 48, 48, 93, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 51, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 47, 80, 97, 114, 101, 110, 116, 32, 50, 32, 48, 32, 82, 47, 67, 111, 110, 116, 101, 110, 116, 115, 32, 52, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 52, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 76, 101, 110, 103, 116, 104, 32, 55, 62, 62, 10, 115, 116, 114, 101, 97, 109, 10, 115, 101, 99, 114, 101, 116, 33, 10, 101, 110, 100, 115, 116, 114, 101, 97, 109, 32, 101, 110, 100, 111, 98, 106, 10, 53, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 105, 116, 108, 101, 40, 108, 111, 99, 107, 101, 100, 41, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 54, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 70, 105, 108, 116, 101, 114, 47, 86, 101, 110, 100, 111, 114, 46, 83, 101, 99, 117, 114, 101, 47, 86, 32, 52, 47, 75, 101, 121, 78, 117, 109, 98, 101, 114, 32, 49, 55, 47, 78, 97, 109, 101, 115, 91, 40, 97, 41, 47, 66, 32, 116, 114, 117, 101, 32, 110, 117, 108, 108, 32, 49, 46, 53, 93, 47, 79, 102, 60, 60, 47, 67, 32, 53, 32, 48, 32, 82, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 116, 114, 97, 105, 108, 101, 114, 32, 60, 60, 47, 82, 111, 111, 116, 32, 49, 32, 48, 32, 82, 47, 73, 110, 102, 111, 32, 53, 32, 48, 32, 82, 47, 69, 110, 99, 114, 121, 112, 116, 32, 54, 32, 48, 32, 82, 47, 73, 68, 91, 40, 97, 41, 40, 98, 41, 93, 47, 83, 105, 122, 101, 32, 55, 62, 62, 10};
+        Document locked_ = Shown.givenOpen(bytes_);
+        shown.line(Shown.option(locked_.encryption(), v0 -> v0.show()));
+        shown.fails(() -> locked_.readable(), e -> Shown.arm(20, ((DocumentError) e)));
+        SecurityHandler each_ = SecurityHandler.of((p0) -> { shown.line(p0.show()); return new Unlocked.PerObject(true); }, (p0, p1) -> { shown.line(p0.show()); shown.line(Shown.bytes(p1)); return new byte[] {49, 32, 48, 32, 48, 32, 114, 103, 32, 48, 32, 48, 32, 53, 48, 32, 53, 48, 32, 114, 101, 32, 102}; });
+        Document opened_ = Document.openWith(bytes_, OpenOptions.defaults().withSecurityHandler(each_));
+        shown.line(Shown.arm(6, opened_.authLevel()));
+        shown.line(Shown.option(opened_.encryption(), v0 -> v0.show()));
+        shown.line(Shown.bytes(opened_.sharedCos().streamDecoded(ObjRef.new_(4L, 0))));
+        shown.line(Shown.option(Document.openWith(bytes_, OpenOptions.defaults().withSecurityHandler(SecurityHandler.of((p0) -> { shown.line(p0.show()); return new Unlocked.Key(HostKey.new_(new byte[] {48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102}, EncryptionCipher.AES128)); }, (p0, p1) -> { shown.line(p0.show()); shown.line(Shown.bytes(p1)); return null; }))).encryption(), v0 -> v0.show()));
+        shown.fails(() -> Document.openWith(bytes_, OpenOptions.defaults().withSecurityHandler(SecurityHandler.of((p0) -> { shown.line(p0.show()); return new Unlocked.Key(HostKey.new_(new byte[] {115, 104, 111, 114, 116}, EncryptionCipher.AES128)); }, (p0, p1) -> { shown.line(p0.show()); shown.line(Shown.bytes(p1)); return null; }))), e -> ((OpenError) e).show());
+        shown.line(Shown.arm(6, Document.openWith(bytes_, OpenOptions.defaults().withSecurityHandler(SecurityHandler.of((p0) -> { shown.line(p0.show()); return new Unlocked.No(); }, (p0, p1) -> { shown.line(p0.show()); shown.line(Shown.bytes(p1)); return null; }))).authLevel()));
+        Editor cover_ = Shown.givenEdit(Shown.givenOpen(Shown.file("testdata/simple-text.pdf")));
+        PayloadEncryption encryption_ = PayloadEncryption.new_("Standard").version("2");
+        shown.line(Shown.bool(encryption_.isWritable()));
+        NewEncryptedPayload payload_ = NewEncryptedPayload.new_(Shown.file("testdata/encrypted-aes256.pdf"), encryption_).named("part.pdf").description("Sealed");
+        shown.line(Wrapper.wrap(cover_, payload_).show());
+        shown.line(Shown.option(Shown.givenOpen(Shown.givenSaved(cover_)).encryptedPayload(), v0 -> v0.show()));
+        shown.fails(() -> Wrapper.wrap(cover_, NewEncryptedPayload.new_(new byte[] {110, 111, 32, 112, 100, 102}, encryption_)), e -> ((WrapError) e).show());
+        shown.line(cover_.attachEncryptedPayload(EmbeddedFile.defaults().withName("second").withFilename("second.pdf").withData(new byte[] {37, 80, 68, 70}), encryption_).show());
+        for (EncryptedKind one_ : java.util.List.of(EncryptedKind.STRING, EncryptedKind.STREAM, EncryptedKind.FILE)) {
+            shown.line(Shown.arm(1419, one_));
+        }
+        for (EncryptionEntryValue one_ : java.util.List.of(new EncryptionEntryValue.Null(), new EncryptionEntryValue.Bool(true), new EncryptionEntryValue.Int(-2L), new EncryptionEntryValue.Real(2.75), new EncryptionEntryValue.String(new byte[] {4, 0, -1}), new EncryptionEntryValue.Name(new byte[] {5, 0, -1}), new EncryptionEntryValue.Array(java.util.List.of(new EncryptionEntryValue.Array(java.util.List.of(new EncryptionEntryValue.Null(), new EncryptionEntryValue.Null())), new EncryptionEntryValue.Dict(java.util.List.of(new EncryptionEntry(new byte[] {14, 0, -1}, new EncryptionEntryValue.Null()), new EncryptionEntry(new byte[] {17, 0, -1}, new EncryptionEntryValue.Null()))))), new EncryptionEntryValue.Dict(java.util.List.of(new EncryptionEntry(new byte[] {21, 0, -1}, new EncryptionEntryValue.Null()), new EncryptionEntry(new byte[] {24, 0, -1}, new EncryptionEntryValue.Null()))), new EncryptionEntryValue.Ref(new ObjRef(27L, 28)))) {
+            shown.line(one_.show());
+        }
+        for (HandlerFault one_ : java.util.List.of(new HandlerFault.KeyLength(EncryptionCipher.NONE, 2L), new HandlerFault.PrivateCipher())) {
+            shown.line(one_.show());
+        }
+        for (Unlocked one_ : java.util.List.of(new Unlocked.No(), new Unlocked.Key(new HostKey(new byte[] {2, 0, -1}, EncryptionCipher.RC4, EncryptionCipher.RC4, EncryptionCipher.RC4, false)), new Unlocked.PerObject(true))) {
+            shown.line(one_.show());
+        }
+        for (WrapError one_ : java.util.List.of(new WrapError.CoverEncrypted(), new WrapError.NotEncrypted(), new WrapError.Name(), new WrapError.File(new AttachError.NameShared("t2\u00e9")), new WrapError.Portfolio(new PortfolioError.WrongKind("t4\u00e9")))) {
+            shown.line(one_.show());
+        }
+        for (EncryptionDictionary one_ : java.util.List.of(new EncryptionDictionary(java.util.List.of(new EncryptionEntry(new byte[] {3, 0, -1}, new EncryptionEntryValue.Null()), new EncryptionEntry(new byte[] {6, 0, -1}, new EncryptionEntryValue.Null())), new byte[] {9, 0, -1}), new EncryptionDictionary(java.util.List.of(new EncryptionEntry(new byte[] {12, 0, -1}, new EncryptionEntryValue.Null()), new EncryptionEntry(new byte[] {15, 0, -1}, new EncryptionEntryValue.Null())), null))) {
+            shown.line(one_.show());
+            shown.line(Shown.option(one_.get(new byte[] {18, 0, -1}), v0 -> v0.show()));
+            shown.line(Shown.bytes(one_.handler()));
         }
     }
 
@@ -4327,6 +4372,7 @@ final class Projected {
     private static void associatedFilesScript(Shown shown) {
         NewAssociatedFile note_ = NewAssociatedFile.new_("note.txt", "text/plain", FileRelationship.SUPPLEMENT, new byte[] {97, 32, 110, 111, 116, 101}).description("What it says");
         NewAssociatedFile data_ = NewAssociatedFile.new_("data.csv", "text/csv", FileRelationship.DATA, new byte[] {49, 44, 50});
+        shown.line(Shown.bool(NewAssociatedFile.new_("part.pdf", "application/pdf", FileRelationship.DATA, new byte[] {37, 80, 68, 70}).encryptedBy(PayloadEncryption.new_("Standard")).isWritable()));
         shown.line(Shown.bool(note_.isWritable()));
         Builder builder_ = Shown.givenBuild20();
         shown.line(Shown.bool(builder_.associateFile(note_)));

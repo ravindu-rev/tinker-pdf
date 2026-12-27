@@ -308,7 +308,9 @@ public enum Status
     /// </summary>
     DocumentErrorPasswordRequired = 25,
     /// <summary>
-    /// <c>DocumentError::UnsupportedEncryption</c>: The document is encrypted with a handler this build does not implement.
+    /// <c>DocumentError::UnsupportedEncryption</c>: The document is encrypted with a handler this build does not implement,
+    /// and no handler of the host's answered for it
+    /// (<c>OpenOptions::security_handler</c>).
     /// </summary>
     DocumentErrorUnsupportedEncryption = 26,
     /// <summary>
@@ -317,7 +319,9 @@ public enum Status
     AuthErrorNotEncrypted = 27,
     /// <summary>
     /// <c>AuthError::UnsupportedHandler</c>: <c>/Filter</c> names a handler this engine does not implement — a vendor's
-    /// own, or <c>/Adobe.PubSec</c> reached through the *password* door.
+    /// own, for which no host's handler answered as the document was opened
+    /// (<c>crate::SecurityHandler</c>), or <c>/Adobe.PubSec</c> reached through the
+    /// *password* door.
     /// </summary>
     AuthErrorUnsupportedHandler = 28,
     /// <summary>
@@ -3137,6 +3141,33 @@ public enum Status
     /// <c>ofd::OfdError::WrongRoot</c>: The root of a file is not the element of the draft's that it has to be.
     /// </summary>
     OfdErrorWrongRoot = 617,
+    /// <summary>
+    /// <c>OpenError::SecurityHandler</c>: What <c>OpenOptions::security_handler</c> answered for the document cannot
+    /// be used, and which way: a fault of the host's, not of the file's.
+    /// </summary>
+    OpenErrorSecurityHandler = 618,
+    /// <summary>
+    /// <c>wrapper::WrapError::CoverEncrypted</c>: The cover is encrypted itself, and would open to nobody the wrapper is
+    /// for.
+    /// </summary>
+    WrapErrorCoverEncrypted = 619,
+    /// <summary>
+    /// <c>wrapper::WrapError::NotEncrypted</c>: What was to be carried is not an encrypted PDF: it does not open as one,
+    /// or it opens to anybody.
+    /// </summary>
+    WrapErrorNotEncrypted = 620,
+    /// <summary>
+    /// <c>wrapper::WrapError::Name</c>: <c>/Subtype</c> or <c>/Version</c> cannot be a name: it is empty, or has a NUL.
+    /// </summary>
+    WrapErrorName = 621,
+    /// <summary>
+    /// <c>wrapper::WrapError::File</c>: The file could not be attached.
+    /// </summary>
+    WrapErrorFile = 622,
+    /// <summary>
+    /// <c>wrapper::WrapError::Portfolio</c>: The document's collection could not be written.
+    /// </summary>
+    WrapErrorPortfolio = 623,
     // </projected statuses>
 }
 

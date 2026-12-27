@@ -452,9 +452,9 @@ public enum FileRelationship
     /// <summary><c>/Supplement</c>: material that adds to the content.</summary>
     Supplement = 3,
     /// <summary>
-    /// <c>/EncryptedPayload</c> (2.0): an encrypted payload document. Read, and
-    /// never written: such a specification also needs an <c>/EP</c> dictionary
-    /// this writer has no API for.
+    /// <c>/EncryptedPayload</c> (2.0): an encrypted document that an unencrypted one
+    /// carries, whose specification has an <c>/EP</c> dictionary too
+    /// (<c>PayloadEncryption</c>).
     /// </summary>
     EncryptedPayload = 4,
     /// <summary><c>/FormData</c> (2.0): the data of a form.</summary>

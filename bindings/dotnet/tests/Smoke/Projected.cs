@@ -52,6 +52,7 @@ internal static class Projected
         ("openers", RunOpenersScript),
         ("mobipocket", RunMobipocketScript),
         ("fixed-layout", RunFixedLayoutScript),
+        ("security-handlers", RunSecurityHandlersScript),
         ("page-marks", RunPageMarksScript),
         ("content", RunContentScript),
         ("host-resources", RunHostResourcesScript),
@@ -398,11 +399,11 @@ internal static class Projected
         {
             shown.Line(Shown.Arm(6, (int)@one));
         }
-        foreach (var @one in new EncryptionCipher[] { EncryptionCipher.None, EncryptionCipher.Rc4, EncryptionCipher.Aes128, EncryptionCipher.Aes256 })
+        foreach (var @one in new EncryptionCipher[] { EncryptionCipher.None, EncryptionCipher.Rc4, EncryptionCipher.Aes128, EncryptionCipher.Aes256, EncryptionCipher.Private })
         {
             shown.Line(Shown.Arm(1372, (int)@one));
         }
-        foreach (var @one in new OpenedBy[] { new OpenedBy.UserPassword(PasswordEncoding.Utf8), new OpenedBy.OwnerPassword(PasswordEncoding.PdfDoc), new OpenedBy.Recipient(), new OpenedBy.FileKey() })
+        foreach (var @one in new OpenedBy[] { new OpenedBy.UserPassword(PasswordEncoding.Utf8), new OpenedBy.OwnerPassword(PasswordEncoding.PdfDoc), new OpenedBy.Recipient(), new OpenedBy.FileKey(), new OpenedBy.SecurityHandler() })
         {
             shown.Line(Value.Show(@one));
         }
@@ -827,7 +828,7 @@ internal static class Projected
             shown.Line(Value.Show(@one));
         }
         shown.Line(Value.Show(SourceMiss.At((8UL, 9UL))));
-        foreach (var @one in new OpenError[] { new OpenError.NotAPdf(), new OpenError.Empty(), new OpenError.UnsupportedArchive(ArchiveRefusal.Encrypted), new OpenError.SourceUnavailable(new SourceMiss((4UL, 5UL))), new OpenError.NeedsRepair(new Warning(7UL, new ObjRef(10u, (ushort)11), new WarningKind.PageCountMismatch())), new OpenError.Gzip(new GzipRefusal.TooLarge()) })
+        foreach (var @one in new OpenError[] { new OpenError.NotAPdf(), new OpenError.Empty(), new OpenError.UnsupportedArchive(ArchiveRefusal.Encrypted), new OpenError.SourceUnavailable(new SourceMiss((4UL, 5UL))), new OpenError.NeedsRepair(new Warning(7UL, new ObjRef(10u, (ushort)11), new WarningKind.PageCountMismatch())), new OpenError.Gzip(new GzipRefusal.TooLarge()), new OpenError.SecurityHandler(new HandlerFault.KeyLength(EncryptionCipher.None, 16UL)) })
         {
             shown.Line(Value.Show(@one));
         }
@@ -3739,6 +3740,7 @@ internal static class Projected
         shown.Line(Shown.OptionValue(Document.OpenWith(new byte[] { 67, 65, 82, 68, 83, 10, 50, 10 }, @silent).HandledBy(), v => Shown.Uint(v)));
         shown.Fails(() => { _ = Document.OpenWith(new byte[] { 67, 65, 82, 68, 83, 10, 51, 10 }, OpenOptions.Default.WithHandler(DocumentHandler.Of((p0) => { shown.Line(Shown.Bytes(p0)); return new byte[] { 110, 111, 32, 112, 100, 102 }; }))); }, e => Value.Show(((OpenError)e)));
         shown.Fails(() => { _ = Document.OpenWith(new byte[] { 31, 139, 8 }, OpenOptions.Default); }, e => Value.Show(((OpenError)e)));
+        shown.Line(Shown.Arm(6, (int)Document.OpenWith(Shown.File("testdata/simple-text.pdf"), OpenOptions.Default.WithSecurityHandler(SecurityHandler.Of((p0) => { shown.Line(Value.Show(p0)); return new Unlocked.No(); }, (p0, p1) => { shown.Line(Value.Show(p0)); shown.Line(Shown.Bytes(p1)); return (byte[]?)null; }))).AuthLevel()));
         using var @text = Document.OpenText(new byte[] { 111, 110, 101, 9, 116, 119, 111, 13, 10, 226, 148, 140, 226, 148, 128, 226, 148, 144, 10, 12, 116, 104, 101, 32, 115, 101, 99, 111, 110, 100, 32, 112, 97, 103, 101, 10 }, OpenOptions.AtPage(300.0, 200.0));
         shown.Line(Shown.List(@text.Pages(), v => Shown.Object(34)));
         shown.Line(Shown.Option(@text.Archive(), v => Shown.Object(337)));
@@ -3754,10 +3756,10 @@ internal static class Projected
         shown.Line(Shown.Real(@report.Margin()));
         shown.Line(Shown.Option(@tree.Body(), v => Shown.Object(888)));
         shown.Line(Shown.Option(@tree.Root(), v => Shown.Object(888)));
-        foreach (var @one in new OpenOptions[] { new OpenOptions((1.75, 2.75), 3.75, (FontProvider?)null, false, new CacheLimits(9UL), (ResourceProvider?)null, "t12\u00e9", true, new DocumentHandler[] { @cards, @cards }), new OpenOptions((17.75, 18.75), 19.75, (FontProvider?)null, false, (CacheLimits?)null, (ResourceProvider?)null, (string?)null, false, new DocumentHandler[] { @cards, @cards }) })
+        foreach (var @one in new OpenOptions[] { new OpenOptions((1.75, 2.75), 3.75, (FontProvider?)null, false, new CacheLimits(9UL), (ResourceProvider?)null, "t12\u00e9", true, new DocumentHandler[] { @cards, @cards }, (SecurityHandler?)null), new OpenOptions((18.75, 19.75), 20.75, (FontProvider?)null, true, (CacheLimits?)null, (ResourceProvider?)null, (string?)null, true, new DocumentHandler[] { @cards, @cards }, (SecurityHandler?)null) })
         {
             shown.Line(Value.Show(@one));
-            shown.Line(Value.Show(@one.WithCacheLimits(new CacheLimits(31UL))));
+            shown.Line(Value.Show(@one.WithCacheLimits(new CacheLimits(33UL))));
         }
         foreach (var @one in new DataUrls[] { new DataUrls(@files), new DataUrls(@files) })
         {
@@ -4017,6 +4019,56 @@ internal static class Projected
         foreach (var @one in new OfdMediumKind[] { new OfdMediumKind.Image(), new OfdMediumKind.Audio(), new OfdMediumKind.Video(), new OfdMediumKind.Unknown("t1\u00e9") })
         {
             shown.Line(Value.Show(@one));
+        }
+    }
+
+    private static void RunSecurityHandlersScript(Shown shown)
+    {
+        var @bytes = new byte[] { 37, 80, 68, 70, 45, 49, 46, 55, 10, 49, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 67, 97, 116, 97, 108, 111, 103, 47, 80, 97, 103, 101, 115, 32, 50, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 50, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 115, 47, 75, 105, 100, 115, 91, 51, 32, 48, 32, 82, 93, 47, 67, 111, 117, 110, 116, 32, 49, 47, 77, 101, 100, 105, 97, 66, 111, 120, 91, 48, 32, 48, 32, 50, 48, 48, 32, 49, 48, 48, 93, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 51, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 121, 112, 101, 47, 80, 97, 103, 101, 47, 80, 97, 114, 101, 110, 116, 32, 50, 32, 48, 32, 82, 47, 67, 111, 110, 116, 101, 110, 116, 115, 32, 52, 32, 48, 32, 82, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 52, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 76, 101, 110, 103, 116, 104, 32, 55, 62, 62, 10, 115, 116, 114, 101, 97, 109, 10, 115, 101, 99, 114, 101, 116, 33, 10, 101, 110, 100, 115, 116, 114, 101, 97, 109, 32, 101, 110, 100, 111, 98, 106, 10, 53, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 84, 105, 116, 108, 101, 40, 108, 111, 99, 107, 101, 100, 41, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 54, 32, 48, 32, 111, 98, 106, 32, 60, 60, 47, 70, 105, 108, 116, 101, 114, 47, 86, 101, 110, 100, 111, 114, 46, 83, 101, 99, 117, 114, 101, 47, 86, 32, 52, 47, 75, 101, 121, 78, 117, 109, 98, 101, 114, 32, 49, 55, 47, 78, 97, 109, 101, 115, 91, 40, 97, 41, 47, 66, 32, 116, 114, 117, 101, 32, 110, 117, 108, 108, 32, 49, 46, 53, 93, 47, 79, 102, 60, 60, 47, 67, 32, 53, 32, 48, 32, 82, 62, 62, 62, 62, 32, 101, 110, 100, 111, 98, 106, 10, 116, 114, 97, 105, 108, 101, 114, 32, 60, 60, 47, 82, 111, 111, 116, 32, 49, 32, 48, 32, 82, 47, 73, 110, 102, 111, 32, 53, 32, 48, 32, 82, 47, 69, 110, 99, 114, 121, 112, 116, 32, 54, 32, 48, 32, 82, 47, 73, 68, 91, 40, 97, 41, 40, 98, 41, 93, 47, 83, 105, 122, 101, 32, 55, 62, 62, 10 };
+        using var @locked = Shown.GivenOpen(@bytes);
+        shown.Line(Shown.Option(@locked.Encryption(), v => Value.Show(v)));
+        shown.Fails(() => { @locked.Readable(); }, e => Shown.Arm(20, (int)((DocumentError)e)));
+        using var @each = SecurityHandler.Of((p0) => { shown.Line(Value.Show(p0)); return new Unlocked.PerObject(true); }, (p0, p1) => { shown.Line(Value.Show(p0)); shown.Line(Shown.Bytes(p1)); return new byte[] { 49, 32, 48, 32, 48, 32, 114, 103, 32, 48, 32, 48, 32, 53, 48, 32, 53, 48, 32, 114, 101, 32, 102 }; });
+        using var @opened = Document.OpenWith(@bytes, OpenOptions.Default.WithSecurityHandler(@each));
+        shown.Line(Shown.Arm(6, (int)@opened.AuthLevel()));
+        shown.Line(Shown.Option(@opened.Encryption(), v => Value.Show(v)));
+        shown.Line(Shown.Bytes(@opened.SharedCos().StreamDecoded(ObjRef.New(4u, (ushort)0))));
+        shown.Line(Shown.Option(Document.OpenWith(@bytes, OpenOptions.Default.WithSecurityHandler(SecurityHandler.Of((p0) => { shown.Line(Value.Show(p0)); return new Unlocked.Key(HostKey.New(new byte[] { 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102 }, EncryptionCipher.Aes128)); }, (p0, p1) => { shown.Line(Value.Show(p0)); shown.Line(Shown.Bytes(p1)); return (byte[]?)null; }))).Encryption(), v => Value.Show(v)));
+        shown.Fails(() => { _ = Document.OpenWith(@bytes, OpenOptions.Default.WithSecurityHandler(SecurityHandler.Of((p0) => { shown.Line(Value.Show(p0)); return new Unlocked.Key(HostKey.New(new byte[] { 115, 104, 111, 114, 116 }, EncryptionCipher.Aes128)); }, (p0, p1) => { shown.Line(Value.Show(p0)); shown.Line(Shown.Bytes(p1)); return (byte[]?)null; }))); }, e => Value.Show(((OpenError)e)));
+        shown.Line(Shown.Arm(6, (int)Document.OpenWith(@bytes, OpenOptions.Default.WithSecurityHandler(SecurityHandler.Of((p0) => { shown.Line(Value.Show(p0)); return new Unlocked.No(); }, (p0, p1) => { shown.Line(Value.Show(p0)); shown.Line(Shown.Bytes(p1)); return (byte[]?)null; }))).AuthLevel()));
+        using var @cover = Shown.GivenEdit(Shown.GivenOpen(Shown.File("testdata/simple-text.pdf")));
+        var @encryption = PayloadEncryption.New("Standard").VersionValue("2");
+        shown.Line(Shown.Bool(@encryption.IsWritable()));
+        var @payload = NewEncryptedPayload.New(Shown.File("testdata/encrypted-aes256.pdf"), @encryption).Named("part.pdf").DescriptionValue("Sealed");
+        shown.Line(Value.Show(Wrapper.Wrap(@cover, @payload)));
+        shown.Line(Shown.Option(Shown.GivenOpen(Shown.GivenSaved(@cover)).EncryptedPayload(), v => Value.Show(v)));
+        shown.Fails(() => { _ = Wrapper.Wrap(@cover, NewEncryptedPayload.New(new byte[] { 110, 111, 32, 112, 100, 102 }, @encryption)); }, e => Value.Show(((WrapError)e)));
+        shown.Line(Value.Show(@cover.AttachEncryptedPayload((EmbeddedFileValue.Default with { Name = "second", Filename = "second.pdf", Data = new byte[] { 37, 80, 68, 70 } }), @encryption)));
+        foreach (var @one in new EncryptedKind[] { EncryptedKind.String, EncryptedKind.Stream, EncryptedKind.File })
+        {
+            shown.Line(Shown.Arm(1419, (int)@one));
+        }
+        foreach (var @one in new EncryptionEntryValue[] { new EncryptionEntryValue.Null(), new EncryptionEntryValue.Bool(true), new EncryptionEntryValue.Int(-2L), new EncryptionEntryValue.Real(2.75), new EncryptionEntryValue.String(new byte[] { 4, 0, 255 }), new EncryptionEntryValue.Name(new byte[] { 5, 0, 255 }), new EncryptionEntryValue.Array(new EncryptionEntryValue[] { new EncryptionEntryValue.Array(new EncryptionEntryValue[] { new EncryptionEntryValue.Null(), new EncryptionEntryValue.Null() }), new EncryptionEntryValue.Dict(new EncryptionEntry[] { new EncryptionEntry(new byte[] { 14, 0, 255 }, new EncryptionEntryValue.Null()), new EncryptionEntry(new byte[] { 17, 0, 255 }, new EncryptionEntryValue.Null()) }) }), new EncryptionEntryValue.Dict(new EncryptionEntry[] { new EncryptionEntry(new byte[] { 21, 0, 255 }, new EncryptionEntryValue.Null()), new EncryptionEntry(new byte[] { 24, 0, 255 }, new EncryptionEntryValue.Null()) }), new EncryptionEntryValue.Ref(new ObjRef(27u, (ushort)28)) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new HandlerFault[] { new HandlerFault.KeyLength(EncryptionCipher.None, 2UL), new HandlerFault.PrivateCipher() })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new Unlocked[] { new Unlocked.No(), new Unlocked.Key(new HostKey(new byte[] { 2, 0, 255 }, EncryptionCipher.Rc4, EncryptionCipher.Rc4, EncryptionCipher.Rc4, false)), new Unlocked.PerObject(true) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new WrapError[] { new WrapError.CoverEncrypted(), new WrapError.NotEncrypted(), new WrapError.Name(), new WrapError.File(new AttachError.NameShared("t2\u00e9")), new WrapError.Portfolio(new PortfolioError.WrongKind("t4\u00e9")) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new EncryptionDictionary[] { new EncryptionDictionary(new EncryptionEntry[] { new EncryptionEntry(new byte[] { 3, 0, 255 }, new EncryptionEntryValue.Null()), new EncryptionEntry(new byte[] { 6, 0, 255 }, new EncryptionEntryValue.Null()) }, new byte[] { 9, 0, 255 }), new EncryptionDictionary(new EncryptionEntry[] { new EncryptionEntry(new byte[] { 12, 0, 255 }, new EncryptionEntryValue.Null()), new EncryptionEntry(new byte[] { 15, 0, 255 }, new EncryptionEntryValue.Null()) }, (byte[]?)null) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Option(@one.Get(new byte[] { 18, 0, 255 }), v => Value.Show(v)));
+            shown.Line(Shown.Bytes(@one.Handler()));
         }
     }
 
@@ -4721,6 +4773,7 @@ internal static class Projected
     {
         var @note = NewAssociatedFile.New("note.txt", "text/plain", FileRelationship.Supplement, new byte[] { 97, 32, 110, 111, 116, 101 }).DescriptionValue("What it says");
         var @data = NewAssociatedFile.New("data.csv", "text/csv", FileRelationship.Data, new byte[] { 49, 44, 50 });
+        shown.Line(Shown.Bool(NewAssociatedFile.New("part.pdf", "application/pdf", FileRelationship.Data, new byte[] { 37, 80, 68, 70 }).EncryptedBy(PayloadEncryption.New("Standard")).IsWritable()));
         shown.Line(Shown.Bool(@note.IsWritable()));
         using var @builder = Shown.GivenBuild20();
         shown.Line(Shown.Bool(@builder.AssociateFile(@note)));

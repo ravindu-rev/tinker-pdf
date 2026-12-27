@@ -158,7 +158,7 @@ module TinkerPdf
   # What of a picture is no page of a document.
   #
   # Picture:: It does not read, or no document holds it.
-  # PageSize:: Its page would have a side of less than 3 units or of more than 14 400, which no reader has to show (ISO 32000-1 C.2). `ImagePages::dpi` is what has it larger or smaller, for a picture whose file states a resolution once `ImagePages::stated` is not.
+  # PageSize:: Its page would have a side of less than 3 units or of more than 14 400, which no reader has to show (ISO 32000-1 C.2), and no larger unit has both within them; or one would, and the document is of a version before 1.6, as PDF/A-1 is, whose units are all points. `ImagePages::dpi` is what has it larger or smaller, for a picture whose file states a resolution once `ImagePages::stated` is not.
   # Refused:: The profile the document is written under does not admit it.
   # TooLarge:: With it the images are of more than `ImagePages::most` bytes.
   ImagePagesProblem = Values.arms(
@@ -271,7 +271,9 @@ module TinkerPdf
   class Builder
     # Adds a page for each picture of `file`, in the file's order, and answers how
     # many they are: a page as large as the picture is at its resolution, and the
-    # picture over all of it, the way up it is shown.
+    # picture over all of it, the way up it is shown. A page with a side of more than
+    # 14 400 points is of larger units
+    # (`PageBuilder::set_user_unit`).
     def add_image_pages(file, pages)
       Crossing.open do |call|
         call.answer('z') { |out| Native.tpdf_builder_add_image_pages(call.lend(self, 18, 'builder'), call.lend(file, 159, 'file'), call.value(pages, '#137;', 'pages'), out) }

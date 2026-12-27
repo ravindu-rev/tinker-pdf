@@ -95,7 +95,8 @@ public sealed partial record MarkedContentFiles(byte[] Property, ObjRef? Form, I
 /// <param name="Relationship"><c>/AFRelationship</c>.</param>
 /// <param name="Description"><c>/Desc</c>.</param>
 /// <param name="Data">The file's bytes.</param>
-public sealed partial record NewAssociatedFile(string Filename, string MimeType, FileRelationship Relationship, string? Description, byte[] Data) : IValue
+/// <param name="Encryption"><c>/EP</c>, which a file that is an encrypted payload has and no other.</param>
+public sealed partial record NewAssociatedFile(string Filename, string MimeType, FileRelationship Relationship, string? Description, byte[] Data, PayloadEncryption? Encryption) : IValue
 {
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 
@@ -108,13 +109,24 @@ public sealed partial record NewAssociatedFile(string Filename, string MimeType,
     }
 
     /// <summary>
+    /// The same file as an encrypted payload, encrypted as <c>encryption</c> says:
+    /// its relationship is <c>FileRelationship::EncryptedPayload</c>.
+    /// </summary>
+    public NewAssociatedFile EncryptedBy(PayloadEncryption encryption)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_new_associated_file_encrypted_by(call.Value(w => Codec.Write(w, this)), call.Value(w => Codec.Write(w, encryption)), out var answer));
+        return Crossing.Take(answer, Codec.ReadNewAssociatedFile);
+    }
+
+    /// <summary>
     /// Whether this can be written: a file name, a MIME type of the shape
     /// veraPDF's published PDF/A rules 6.8-1 (part 3) and 6.9-1 (part 4)
     /// test — <c>^[-\w+\.]+\/[-\w+\.]+$</c>, so one <c>/</c> between two runs of
     /// letters, digits, <c>_</c>, <c>-</c>, <c>+</c> and <c>.</c>, which also keeps out the
-    /// <c>;</c>, <c>=</c> and <c>#</c> the errata's Table 44 forbids — and not
-    /// <c>FileRelationship::EncryptedPayload</c>, which needs an <c>/EP</c>
-    /// dictionary this writer does not write.
+    /// <c>;</c>, <c>=</c> and <c>#</c> the errata's Table 44 forbids — and an <c>/EP</c> that can
+    /// be written where it is an encrypted payload
+    /// (<c>FileRelationship::EncryptedPayload</c>), and none where it is not.
     /// </summary>
     public bool IsWritable()
     {
@@ -546,16 +558,17 @@ internal static partial class Codec
     }
 
     internal static NewAssociatedFile ReadNewAssociatedFile(BlockReader r)
-        => r.Done(r.Record(1266) - 5, new NewAssociatedFile(r.Text(), r.Text(), (FileRelationship)r.Arm(208), r.Option(r => r.Text()), r.Data()));
+        => r.Done(r.Record(1266) - 6, new NewAssociatedFile(r.Text(), r.Text(), (FileRelationship)r.Arm(208), r.Option(r => r.Text()), r.Data(), r.Option(Codec.ReadPayloadEncryption)));
 
     internal static void Write(BlockWriter w, NewAssociatedFile v)
     {
-        w.Record(1266, 0, 5);
+        w.Record(1266, 0, 6);
         w.Text(v.Filename);
         w.Text(v.MimeType);
         w.Arm(208, (int)v.Relationship);
         w.Option(v.Description, (w, v) => w.Text(v));
         w.Data(v.Data);
+        w.Option(v.Encryption, Codec.Write);
     }
 
     internal static NewOutputIntent ReadNewOutputIntent(BlockReader r)
@@ -644,6 +657,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_new_associated_file_description(IntPtr newAssociatedFile, byte[]? text, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_new_associated_file_encrypted_by(IntPtr newAssociatedFile, IntPtr encryption, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_new_associated_file_is_writable(IntPtr newAssociatedFile, out int @out);

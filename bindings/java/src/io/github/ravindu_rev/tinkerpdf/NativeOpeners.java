@@ -300,6 +300,9 @@ final class NativeOpeners {
     static final Native.Function tpdf_open_options_with_resources =
             Native.lazy("tpdf_open_options_with_resources", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_open_options_with_security_handler =
+            Native.lazy("tpdf_open_options_with_security_handler", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_page_box_new =
             Native.lazy("tpdf_page_box_new", Native.INT, Native.DOUBLE, Native.DOUBLE, Native.ADDRESS);
 

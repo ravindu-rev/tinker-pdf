@@ -136,7 +136,12 @@ export type OpenError =
    * than one open takes out of it. What a whole one wraps is opened as any other
    * bytes are, and refused by that one's error.
    */
-  | { kind: "gzip"; value: GzipRefusal };
+  | { kind: "gzip"; value: GzipRefusal }
+  /**
+   * What `OpenOptions::security_handler` answered for the document cannot
+   * be used, and which way: a fault of the host's, not of the file's.
+   */
+  | { kind: "security_handler"; value: HandlerFault };
 /** A range a source could not supply. */
 export interface SourceMiss {
   /** The bytes the engine asked for and did not get. */

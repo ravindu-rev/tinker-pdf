@@ -295,7 +295,7 @@ public sealed interface ArchiveWarning extends Value {
      *
      * @param item The container path of the content document the <code>&lt;img&gt;</code> is in.
      * @param defect Why it did not reach the page.
-     * @param images How many <code>&lt;img&gt;</code> elements in that document failed that way.
+     * @param images How many elements in that document failed that way: <code>&lt;img&gt;</code>s, and those whose <code>::before</code> or <code>::after</code> has the picture in its <code>content</code>.
      */
     record ImageNotDrawn(String item, ImageDefect defect, long images) implements ArchiveWarning {
         @Override

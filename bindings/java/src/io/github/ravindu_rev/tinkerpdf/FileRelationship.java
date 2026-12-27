@@ -16,9 +16,9 @@ public enum FileRelationship {
     /** <code>/Supplement</code>: material that adds to the content. */
     SUPPLEMENT,
     /**
-     * <code>/EncryptedPayload</code> (2.0): an encrypted payload document. Read, and
-     * never written: such a specification also needs an <code>/EP</code> dictionary
-     * this writer has no API for.
+     * <code>/EncryptedPayload</code> (2.0): an encrypted document that an unencrypted one
+     * carries, whose specification has an <code>/EP</code> dictionary too
+     * (<code>PayloadEncryption</code>).
      */
     ENCRYPTED_PAYLOAD,
     /** <code>/FormData</code> (2.0): the data of a form. */

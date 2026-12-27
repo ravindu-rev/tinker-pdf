@@ -168,6 +168,9 @@ pub fn holding(py: Python<'_>, object: &Object) -> PyResult<Py<PyAny>> {
         1395 => crossing::holding::<crate::projected::openers::PyOfdDocument>(py, object),
         1408 => crossing::holding::<crate::projected::openers::PyOfdPackage>(py, object),
         1409 => crossing::holding::<crate::projected::openers::PyOfdPage>(py, object),
+        1427 => {
+            crossing::holding::<crate::projected::security_handlers::PySecurityHandler>(py, object)
+        }
         _ => {
             let _ = py;
             Err(crossing::no_class())
@@ -323,6 +326,11 @@ pub fn lent(value: &Bound<'_, PyAny>, of: u16) -> Result<Object, Refused> {
         1381 => {
             crossing::cloned::<crate::projected::openers::PyExthRecord>(value, of, "ExthRecord")
         }
+        1427 => crossing::cloned::<crate::projected::security_handlers::PySecurityHandler>(
+            value,
+            of,
+            "SecurityHandler",
+        ),
         _ => {
             let _ = value;
             Err(crossing::no_class().into())

@@ -170,12 +170,16 @@ typedef enum TpdfStatus {
   TPDF_STATUS_CALC_ERROR_REFUSED = 24,
   // `DocumentError::PasswordRequired`: The document is encrypted and no password has been accepted yet.
   TPDF_STATUS_DOCUMENT_ERROR_PASSWORD_REQUIRED = 25,
-  // `DocumentError::UnsupportedEncryption`: The document is encrypted with a handler this build does not implement.
+  // `DocumentError::UnsupportedEncryption`: The document is encrypted with a handler this build does not implement,
+  // and no handler of the host's answered for it
+  // (`OpenOptions::security_handler`).
   TPDF_STATUS_DOCUMENT_ERROR_UNSUPPORTED_ENCRYPTION = 26,
   // `AuthError::NotEncrypted`: The document is not encrypted, so there is nothing to authenticate.
   TPDF_STATUS_AUTH_ERROR_NOT_ENCRYPTED = 27,
   // `AuthError::UnsupportedHandler`: `/Filter` names a handler this engine does not implement — a vendor's
-  // own, or `/Adobe.PubSec` reached through the *password* door.
+  // own, for which no host's handler answered as the document was opened
+  // (`crate::SecurityHandler`), or `/Adobe.PubSec` reached through the
+  // *password* door.
   TPDF_STATUS_AUTH_ERROR_UNSUPPORTED_HANDLER = 28,
   // `AuthError::WrongPassword`: Neither the user nor the owner password matched.
   TPDF_STATUS_AUTH_ERROR_WRONG_PASSWORD = 29,
@@ -1816,6 +1820,21 @@ typedef enum TpdfStatus {
   TPDF_STATUS_OFD_ERROR_MALFORMED = 616,
   // `ofd::OfdError::WrongRoot`: The root of a file is not the element of the draft's that it has to be.
   TPDF_STATUS_OFD_ERROR_WRONG_ROOT = 617,
+  // `OpenError::SecurityHandler`: What `OpenOptions::security_handler` answered for the document cannot
+  // be used, and which way: a fault of the host's, not of the file's.
+  TPDF_STATUS_OPEN_ERROR_SECURITY_HANDLER = 618,
+  // `wrapper::WrapError::CoverEncrypted`: The cover is encrypted itself, and would open to nobody the wrapper is
+  // for.
+  TPDF_STATUS_WRAP_ERROR_COVER_ENCRYPTED = 619,
+  // `wrapper::WrapError::NotEncrypted`: What was to be carried is not an encrypted PDF: it does not open as one,
+  // or it opens to anybody.
+  TPDF_STATUS_WRAP_ERROR_NOT_ENCRYPTED = 620,
+  // `wrapper::WrapError::Name`: `/Subtype` or `/Version` cannot be a name: it is empty, or has a NUL.
+  TPDF_STATUS_WRAP_ERROR_NAME = 621,
+  // `wrapper::WrapError::File`: The file could not be attached.
+  TPDF_STATUS_WRAP_ERROR_FILE = 622,
+  // `wrapper::WrapError::Portfolio`: The document's collection could not be written.
+  TPDF_STATUS_WRAP_ERROR_PORTFOLIO = 623,
 } TpdfStatus;
 
 // How far a password got.
@@ -3503,6 +3522,14 @@ typedef struct TpdfSearchPattern TpdfSearchPattern;
 // [`tpdf_search_position_free`].
 typedef struct TpdfSearchPosition TpdfSearchPosition;
 
+// `SecurityHandler`.
+//
+// A security handler of the host's.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_security_handler_free`].
+typedef struct TpdfSecurityHandler TpdfSecurityHandler;
+
 // `cbz::SevenZipArchive`.
 //
 // A 7z archive, opened.
@@ -4609,6 +4636,12 @@ typedef TpdfValue TpdfFormXObject;
 // (ISO 32000-2 14.13): embedded, and connected to its holder by the holder's
 // `/AF` array.
 typedef TpdfValue TpdfNewAssociatedFile;
+
+// `PayloadEncryption`.
+//
+// What a file specification says of an encrypted document it is of: its `/EP`,
+// an encrypted payload dictionary (ISO 32000-2 7.6.7).
+typedef TpdfValue TpdfPayloadEncryption;
 
 // `NewOutputIntent`.
 //
@@ -6445,6 +6478,37 @@ typedef TpdfValue TpdfRedaction;
 // Something a redaction could not do exactly, named rather than left silent
 // (ruling 10).
 typedef TpdfValue TpdfRedactionWarning;
+
+// `EncryptionDictionary`.
+//
+// The `/Encrypt` dictionary of a document, as a value of its own.
+typedef TpdfValue TpdfEncryptionDictionary;
+
+// `Unlocked`.
+//
+// What a host answers for a document (`SecurityHandler::unlock`).
+typedef TpdfValue TpdfUnlocked;
+
+// `EncryptedPayload`.
+//
+// The encrypted document that an unencrypted one carries
+// (`encrypted_payload`).
+typedef TpdfValue TpdfEncryptedPayload;
+
+// `EncryptionEntryValue`.
+//
+// A value in an encryption dictionary (7.3).
+typedef TpdfValue TpdfEncryptionEntryValue;
+
+// `HostKey`.
+//
+// A file key of the host's, and what it is for.
+typedef TpdfValue TpdfHostKey;
+
+// `wrapper::NewEncryptedPayload`.
+//
+// An encrypted document for a wrapper to carry.
+typedef TpdfValue TpdfNewEncryptedPayload;
 
 // `SeparationOptions`.
 //
@@ -13649,15 +13713,27 @@ enum TpdfStatus tpdf_new_associated_file_description(const TpdfNewAssociatedFile
                                                      const char *text,
                                                      TpdfNewAssociatedFile **out);
 
+// `NewAssociatedFile::encrypted_by`.
+//
+// The same file as an encrypted payload, encrypted as `encryption` says:
+// its relationship is `FileRelationship::EncryptedPayload`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_new_associated_file_encrypted_by(const TpdfNewAssociatedFile *new_associated_file,
+                                                      const TpdfPayloadEncryption *encryption,
+                                                      TpdfNewAssociatedFile **out);
+
 // `NewAssociatedFile::is_writable`.
 //
 // Whether this can be written: a file name, a MIME type of the shape
 // veraPDF's published PDF/A rules 6.8-1 (part 3) and 6.9-1 (part 4)
 // test — `^[-\w+\.]+\/[-\w+\.]+$`, so one `/` between two runs of
 // letters, digits, `_`, `-`, `+` and `.`, which also keeps out the
-// `;`, `=` and `#` the errata's Table 44 forbids — and not
-// `FileRelationship::EncryptedPayload`, which needs an `/EP`
-// dictionary this writer does not write.
+// `;`, `=` and `#` the errata's Table 44 forbids — and an `/EP` that can
+// be written where it is an encrypted payload
+// (`FileRelationship::EncryptedPayload`), and none where it is not.
 //
 // # Safety
 //
@@ -23702,7 +23778,9 @@ enum TpdfStatus tpdf_picture_shown_default(TpdfPictureShown **out);
 //
 // Adds a page for each picture of `file`, in the file's order, and answers how
 // many they are: a page as large as the picture is at its resolution, and the
-// picture over all of it, the way up it is shown.
+// picture over all of it, the way up it is shown. A page with a side of more than
+// 14 400 points is of larger units
+// (`PageBuilder::set_user_unit`).
 //
 // # Safety
 //
@@ -28422,6 +28500,18 @@ enum TpdfStatus tpdf_open_options_with_repair_refused(const TpdfOpenOptions *ope
 enum TpdfStatus tpdf_open_options_with_resources(const TpdfOpenOptions *open_options,
                                                  const struct TpdfResourceProvider *provider,
                                                  TpdfOpenOptions **out);
+
+// `OpenOptions::with_security_handler`.
+//
+// The same options with a security handler of the host's own
+// (`OpenOptions::security_handler`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_open_options_with_security_handler(const TpdfOpenOptions *open_options,
+                                                        const struct TpdfSecurityHandler *handler,
+                                                        TpdfOpenOptions **out);
 
 // `PageBox::new`.
 //
@@ -35686,6 +35776,203 @@ uint64_t tpdf_redact_max_placements(void);
 //
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_redact_privacy_act_codes(TpdfValue **out);
+
+// Releases a `SecurityHandler`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_security_handler_free(struct TpdfSecurityHandler *security_handler);
+
+// The `SecurityHandler` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_security_handler_take(const TpdfValue *value,
+                                           uint32_t place,
+                                           struct TpdfSecurityHandler **out);
+
+// A value that is a `SecurityHandler`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_security_handler_value(const struct TpdfSecurityHandler *security_handler,
+                                            TpdfValue **out);
+
+// The facade's default of `EncryptionDictionary`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_encryption_dictionary_default(TpdfEncryptionDictionary **out);
+
+// The facade's default of `Unlocked`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_unlocked_default(TpdfUnlocked **out);
+
+// `Document::encrypted_payload`.
+//
+// The encrypted document this one is a wrapper of (`wrapper`), or `None`
+// where it carries none: an attached file whose file specification says that
+// it is an encrypted payload, the one the document's collection opens first
+// where there are several.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_encrypted_payload(const struct TpdfDocument *document,
+                                                TpdfEncryptedPayload **out);
+
+// `DocumentEditor::attach_encrypted_payload`.
+//
+// Attaches `file`, an encrypted document, as an encrypted payload of this one
+// (ISO 32000-2 7.6.7): as `DocumentEditor::attach_file` does, with
+// `/AFRelationship /EncryptedPayload` in its file specification and an
+// `/EP` that says of its encryption what `encryption` does, and in the
+// catalog's `/AF` as well. The facade's `wrapper::wrap` makes a whole wrapper
+// with it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_attach_encrypted_payload(struct TpdfEditor *editor,
+                                                     const TpdfEmbeddedFileValue *file,
+                                                     const TpdfPayloadEncryption *encryption,
+                                                     TpdfObjRef **out);
+
+// `EncryptionDictionary::get`.
+//
+// What `key` says, the first time it is there.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_encryption_dictionary_get(const TpdfEncryptionDictionary *encryption_dictionary,
+                                               const uint8_t *key,
+                                               size_t key_len,
+                                               TpdfEncryptionEntryValue **out);
+
+// `EncryptionDictionary::handler`.
+//
+// `/Filter`, the handler's name. Empty where it is none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_encryption_dictionary_handler(const TpdfEncryptionDictionary *encryption_dictionary,
+                                                   struct TpdfBuffer **out);
+
+// `HostKey::new`.
+//
+// `key` for everything there is, with the user's authority.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_host_key_new(const uint8_t *key,
+                                  size_t key_len,
+                                  int cipher,
+                                  TpdfHostKey **out);
+
+// `PayloadEncryption::is_writable`.
+//
+// Whether both entries can be written as names: neither is empty, nor has a
+// NUL (7.3.5).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_payload_encryption_is_writable(const TpdfPayloadEncryption *payload_encryption,
+                                                    int *out);
+
+// `PayloadEncryption::new`.
+//
+// One of `subtype`, without a version.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_payload_encryption_new(const char *subtype, TpdfPayloadEncryption **out);
+
+// `PayloadEncryption::version`.
+//
+// The same of a version of that filter.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_payload_encryption_version(const TpdfPayloadEncryption *payload_encryption,
+                                                const char *version,
+                                                TpdfPayloadEncryption **out);
+
+// `SecurityHandler::of`.
+//
+// One that answers as the functions do, which are kept until nothing that was
+// handed this is left and may be called from any thread until then. What they
+// throw reaches no caller: they have answered nothing.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_security_handler_of(TpdfValue *(*unlock)(void *ctx, const TpdfValue *args),
+                                         void *unlock_ctx,
+                                         void (*unlock_free)(void *ctx),
+                                         TpdfValue *(*decrypt)(void *ctx, const TpdfValue *args),
+                                         void *decrypt_ctx,
+                                         void (*decrypt_free)(void *ctx),
+                                         struct TpdfSecurityHandler **out);
+
+// `wrapper::NewEncryptedPayload::description`.
+//
+// The same with a description.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_new_encrypted_payload_description(const TpdfNewEncryptedPayload *new_encrypted_payload,
+                                                       const char *text,
+                                                       TpdfNewEncryptedPayload **out);
+
+// `wrapper::NewEncryptedPayload::named`.
+//
+// The same under `name` (`NewEncryptedPayload::name`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_new_encrypted_payload_named(const TpdfNewEncryptedPayload *new_encrypted_payload,
+                                                 const char *name,
+                                                 TpdfNewEncryptedPayload **out);
+
+// `wrapper::NewEncryptedPayload::new`.
+//
+// `data`, an encrypted PDF, and what is to be said of how it is encrypted.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_new_encrypted_payload_new(const uint8_t *data,
+                                               size_t data_len,
+                                               const TpdfPayloadEncryption *encryption,
+                                               TpdfNewEncryptedPayload **out);
+
+// `wrapper::wrap`.
+//
+// Makes the document `editor` edits a wrapper that carries `payload`: its pages
+// the cover, and the encrypted document an embedded file beside them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_wrapper_wrap(struct TpdfEditor *editor,
+                                  const TpdfNewEncryptedPayload *payload,
+                                  TpdfObjRef **out);
 
 // The facade's default of `SeparationOptions`, to set the fields of.
 //

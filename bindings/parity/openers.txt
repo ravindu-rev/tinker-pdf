@@ -55,6 +55,7 @@ true
 <8:d34412a3e91f43c3>
 ["not a PDF: no indirect objects found", 80.0{}]
 ["not opened as a document: not a gzip member: no 1F 8B header", 80.5{1366.0{1365.0{}}}]
+6.0
 [object 34, object 34]
 object 337
 object 337
@@ -67,10 +68,10 @@ object 889
 r4034000000000000
 object 888
 object 888
-899.0{[r3ffc000000000000, r4006000000000000], r400e000000000000, none, false, 105.0{9}, none, "t12\xc3\xa9", true, [object 1364, object 1364]}
-899.0{[r3ffc000000000000, r4006000000000000], r400e000000000000, none, false, 105.0{31}, none, "t12\xc3\xa9", true, [object 1364, object 1364]}
-899.0{[r4031c00000000000, r4032c00000000000], r4033c00000000000, none, false, none, none, none, false, [object 1364, object 1364]}
-899.0{[r4031c00000000000, r4032c00000000000], r4033c00000000000, none, false, 105.0{31}, none, none, false, [object 1364, object 1364]}
+899.0{[r3ffc000000000000, r4006000000000000], r400e000000000000, none, false, 105.0{9}, none, "t12\xc3\xa9", true, [object 1364, object 1364], none}
+899.0{[r3ffc000000000000, r4006000000000000], r400e000000000000, none, false, 105.0{33}, none, "t12\xc3\xa9", true, [object 1364, object 1364], none}
+899.0{[r4032c00000000000, r4033c00000000000], r4034c00000000000, none, true, none, none, none, true, [object 1364, object 1364], none}
+899.0{[r4032c00000000000, r4033c00000000000], r4034c00000000000, none, true, 105.0{33}, none, none, true, [object 1364, object 1364], none}
 1178.0{object 884}
 1178.0{object 884}
 1383.0{}

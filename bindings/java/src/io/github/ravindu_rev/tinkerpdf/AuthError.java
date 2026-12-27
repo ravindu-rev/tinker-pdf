@@ -8,7 +8,9 @@ public enum AuthError {
     NOT_ENCRYPTED,
     /**
      * <code>/Filter</code> names a handler this engine does not implement — a vendor's
-     * own, or <code>/Adobe.PubSec</code> reached through the *password* door.
+     * own, for which no host's handler answered as the document was opened
+     * (<code>crate::SecurityHandler</code>), or <code>/Adobe.PubSec</code> reached through the
+     * *password* door.
      */
     UNSUPPORTED_HANDLER,
     /** Neither the user nor the owner password matched. */

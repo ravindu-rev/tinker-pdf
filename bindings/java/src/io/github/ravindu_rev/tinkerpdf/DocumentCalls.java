@@ -980,6 +980,20 @@ abstract class DocumentCalls extends Held {
     }
 
     /**
+     * The encrypted document this one is a wrapper of (<code>wrapper</code>), or <code>None</code>
+     * where it carries none: an attached file whose file specification says that
+     * it is an encrypted payload, the one the document's collection opens first
+     * where there are several.
+     */
+    public EncryptedPayload encryptedPayload() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSecurityHandlers.tpdf_document_encrypted_payload, call.lend(this), out);
+            return call.takeOptional(out, EncryptedPayload::read);
+        }
+    }
+
+    /**
      * The actions that the value of an entry sets off, as <code>Document::actions_of</code> has
      * those of an annotation: of the catalog's <code>/OpenAction</code>, which may be a destination
      * instead, or of an entry of an <code>/AA</code> (12.6.3).

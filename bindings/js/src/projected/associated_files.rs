@@ -102,6 +102,8 @@ export interface NewAssociatedFile {
   description?: string;
   /** The file's bytes. */
   data: Uint8Array;
+  /** `/EP`, which a file that is an encrypted payload has and no other. */
+  encryption?: PayloadEncryption;
 }
 /**
  * An output intent (ISO 32000-1 14.11.5 Table 365) for
@@ -486,13 +488,35 @@ pub fn new_associated_file_description(
     )
 }
 
+/// The same file as an encrypted payload, encrypted as `encryption` says:
+/// its relationship is `FileRelationship::EncryptedPayload`.
+#[wasm_bindgen(js_name = newAssociatedFileEncryptedBy, unchecked_return_type = "NewAssociatedFile")]
+pub fn new_associated_file_encrypted_by(
+    #[wasm_bindgen(js_name = newAssociatedFile, unchecked_param_type = "NewAssociatedFile")]
+    new_associated_file: &JsValue,
+    #[wasm_bindgen(js_name = encryption, unchecked_param_type = "PayloadEncryption")]
+    encryption: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let new_associated_file = crossing::node(new_associated_file, "#1266;", "newAssociatedFile")?;
+    let new_associated_file: tinker_pdf::NewAssociatedFile =
+        crossing::made(&new_associated_file, "newAssociatedFile", &cx)?;
+    let encryption = crossing::node(encryption, "#1426;", "encryption")?;
+    let encryption: tinker_pdf::PayloadEncryption = crossing::made(&encryption, "encryption", &cx)?;
+    crossing::give(
+        tinker_pdf::NewAssociatedFile::encrypted_by(new_associated_file, encryption),
+        "#1266;",
+        &cx,
+    )
+}
+
 /// Whether this can be written: a file name, a MIME type of the shape
 /// veraPDF's published PDF/A rules 6.8-1 (part 3) and 6.9-1 (part 4)
 /// test — `^[-\w+\.]+\/[-\w+\.]+$`, so one `/` between two runs of
 /// letters, digits, `_`, `-`, `+` and `.`, which also keeps out the
-/// `;`, `=` and `#` the errata's Table 44 forbids — and not
-/// `FileRelationship::EncryptedPayload`, which needs an `/EP`
-/// dictionary this writer does not write.
+/// `;`, `=` and `#` the errata's Table 44 forbids — and an `/EP` that can
+/// be written where it is an encrypted payload
+/// (`FileRelationship::EncryptedPayload`), and none where it is not.
 #[wasm_bindgen(js_name = newAssociatedFileIsWritable, unchecked_return_type = "boolean")]
 pub fn new_associated_file_is_writable(
     #[wasm_bindgen(js_name = newAssociatedFile, unchecked_param_type = "NewAssociatedFile")]

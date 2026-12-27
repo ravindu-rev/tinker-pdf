@@ -75,7 +75,9 @@ public enum AuthError
     NotEncrypted = 0,
     /// <summary>
     /// <c>/Filter</c> names a handler this engine does not implement — a vendor's
-    /// own, or <c>/Adobe.PubSec</c> reached through the *password* door.
+    /// own, for which no host's handler answered as the document was opened
+    /// (<c>crate::SecurityHandler</c>), or <c>/Adobe.PubSec</c> reached through the
+    /// *password* door.
     /// </summary>
     UnsupportedHandler = 1,
     /// <summary>Neither the user nor the owner password matched.</summary>
@@ -600,7 +602,11 @@ public enum DocumentError
 {
     /// <summary>The document is encrypted and no password has been accepted yet.</summary>
     PasswordRequired = 0,
-    /// <summary>The document is encrypted with a handler this build does not implement.</summary>
+    /// <summary>
+    /// The document is encrypted with a handler this build does not implement,
+    /// and no handler of the host's answered for it
+    /// (<c>OpenOptions::security_handler</c>).
+    /// </summary>
     UnsupportedEncryption = 1,
 }
 
@@ -1302,6 +1308,11 @@ public enum EncryptionCipher
     Aes128 = 2,
     /// <summary>AES-256 in CBC mode, with the file key (<c>/AESV3</c>).</summary>
     Aes256 = 3,
+    /// <summary>
+    /// One that only the host's security handler has, which decrypts every
+    /// string and stream itself (<c>crate::Unlocked::PerObject</c>).
+    /// </summary>
+    Private = 4,
 }
 
 /// <summary>
@@ -1312,7 +1323,7 @@ public enum EncryptionCipher
 /// <param name="SubFilter"><c>/SubFilter</c>.</param>
 /// <param name="Version"><c>/V</c>, which algorithms are in use (Table 20). 0 where it is absent.</param>
 /// <param name="Revision"><c>/R</c>, the standard handler's revision (Table 21), or the one <c>/V</c> implies where the file has none. <c>None</c> for another handler without one.</param>
-/// <param name="KeyBits">How many bits the file key has.</param>
+/// <param name="KeyBits">How many bits the file key has. 0 where only the host's handler has it.</param>
 /// <param name="Streams">What the streams are encrypted by.</param>
 /// <param name="Strings">What the strings are encrypted by.</param>
 /// <param name="Files">What the embedded files are encrypted by: what the streams are, unless the document has a crypt filter for them (<c>/EFF</c>).</param>
@@ -1374,6 +1385,9 @@ public abstract partial record OpenedBy : IValue
 
     /// <summary>The file key itself.</summary>
     public sealed record FileKey() : OpenedBy;
+
+    /// <summary>The host's own security handler (<c>crate::SecurityHandler</c>).</summary>
+    public sealed record SecurityHandler() : OpenedBy;
 
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
@@ -2369,6 +2383,7 @@ internal static partial class Codec
             1 => r.Done<OpenedBy>(fields - 1, new OpenedBy.OwnerPassword((PasswordEncoding)r.Arm(1380))),
             2 => r.Done<OpenedBy>(fields - 0, new OpenedBy.Recipient()),
             3 => r.Done<OpenedBy>(fields - 0, new OpenedBy.FileKey()),
+            4 => r.Done<OpenedBy>(fields - 0, new OpenedBy.SecurityHandler()),
             _ => throw r.Unknown("OpenedBy", arm),
         };
     }
@@ -2390,6 +2405,9 @@ internal static partial class Codec
                 break;
             case OpenedBy.FileKey arm:
                 w.Record(1379, 3, 0);
+                break;
+            case OpenedBy.SecurityHandler arm:
+                w.Record(1379, 4, 0);
                 break;
         }
     }

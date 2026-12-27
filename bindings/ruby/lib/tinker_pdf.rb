@@ -85,12 +85,16 @@ module TinkerPdf
     CALC_ERROR_REFUSED = 24
     # `DocumentError::PasswordRequired`: The document is encrypted and no password has been accepted yet.
     DOCUMENT_ERROR_PASSWORD_REQUIRED = 25
-    # `DocumentError::UnsupportedEncryption`: The document is encrypted with a handler this build does not implement.
+    # `DocumentError::UnsupportedEncryption`: The document is encrypted with a handler this build does not implement,
+    # and no handler of the host's answered for it
+    # (`OpenOptions::security_handler`).
     DOCUMENT_ERROR_UNSUPPORTED_ENCRYPTION = 26
     # `AuthError::NotEncrypted`: The document is not encrypted, so there is nothing to authenticate.
     AUTH_ERROR_NOT_ENCRYPTED = 27
     # `AuthError::UnsupportedHandler`: `/Filter` names a handler this engine does not implement — a vendor's
-    # own, or `/Adobe.PubSec` reached through the *password* door.
+    # own, for which no host's handler answered as the document was opened
+    # (`crate::SecurityHandler`), or `/Adobe.PubSec` reached through the
+    # *password* door.
     AUTH_ERROR_UNSUPPORTED_HANDLER = 28
     # `AuthError::WrongPassword`: Neither the user nor the owner password matched.
     AUTH_ERROR_WRONG_PASSWORD = 29
@@ -1731,6 +1735,21 @@ module TinkerPdf
     OFD_ERROR_MALFORMED = 616
     # `ofd::OfdError::WrongRoot`: The root of a file is not the element of the draft's that it has to be.
     OFD_ERROR_WRONG_ROOT = 617
+    # `OpenError::SecurityHandler`: What `OpenOptions::security_handler` answered for the document cannot
+    # be used, and which way: a fault of the host's, not of the file's.
+    OPEN_ERROR_SECURITY_HANDLER = 618
+    # `wrapper::WrapError::CoverEncrypted`: The cover is encrypted itself, and would open to nobody the wrapper is
+    # for.
+    WRAP_ERROR_COVER_ENCRYPTED = 619
+    # `wrapper::WrapError::NotEncrypted`: What was to be carried is not an encrypted PDF: it does not open as one,
+    # or it opens to anybody.
+    WRAP_ERROR_NOT_ENCRYPTED = 620
+    # `wrapper::WrapError::Name`: `/Subtype` or `/Version` cannot be a name: it is empty, or has a NUL.
+    WRAP_ERROR_NAME = 621
+    # `wrapper::WrapError::File`: The file could not be attached.
+    WRAP_ERROR_FILE = 622
+    # `wrapper::WrapError::Portfolio`: The document's collection could not be written.
+    WRAP_ERROR_PORTFOLIO = 623
     # </projected statuses>
   end
 

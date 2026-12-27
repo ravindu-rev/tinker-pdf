@@ -1439,6 +1439,19 @@ typedef enum TpdfTypeNumber {
   TPDF_TYPE_OFD_UNIT = 1415,
   TPDF_TYPE_OFD_UNKNOWN = 1416,
   TPDF_TYPE_OFD_WARNING = 1417,
+  TPDF_TYPE_ENCRYPTED_ITEM = 1418,
+  TPDF_TYPE_ENCRYPTED_KIND = 1419,
+  TPDF_TYPE_ENCRYPTED_PAYLOAD = 1420,
+  TPDF_TYPE_ENCRYPTION_DICTIONARY = 1421,
+  TPDF_TYPE_ENCRYPTION_ENTRY = 1422,
+  TPDF_TYPE_HANDLER_FAULT = 1424,
+  TPDF_TYPE_HOST_KEY = 1425,
+  TPDF_TYPE_PAYLOAD_ENCRYPTION = 1426,
+  TPDF_TYPE_SECURITY_HANDLER = 1427,
+  TPDF_TYPE_UNLOCKED = 1428,
+  TPDF_TYPE_NEW_ENCRYPTED_PAYLOAD = 1429,
+  TPDF_TYPE_WRAP_ERROR = 1430,
+  TPDF_TYPE_ENCRYPTION_ENTRY_VALUE = 1431,
 } TpdfTypeNumber;
 
 /* The types that cross inside others alone. */
@@ -1915,6 +1928,10 @@ typedef TpdfValue TpdfOfdObject;
 typedef TpdfValue TpdfOfdUnit;
 typedef TpdfValue TpdfOfdUnknown;
 typedef TpdfValue TpdfOfdWarning;
+typedef TpdfValue TpdfEncryptedItem;
+typedef TpdfValue TpdfEncryptionEntry;
+typedef TpdfValue TpdfHandlerFault;
+typedef TpdfValue TpdfWrapError;
 
 /* ---- BuildInfo.
  * What this build is and what it can do. */
@@ -2089,7 +2106,7 @@ static inline TpdfAttachError *tpdf_attach_error_new_tree(TpdfTreeWriteError *va
 typedef enum TpdfAuthErrorKind {
   /* The document is not encrypted, so there is nothing to authenticate. */
   TPDF_AUTH_ERROR_NOT_ENCRYPTED = 0,
-  /* `/Filter` names a handler this engine does not implement — a vendor's own, or `/Adobe.PubSec` reached through the *password* door. */
+  /* `/Filter` names a handler this engine does not implement — a vendor's own, for which no host's handler answered as the document was opened (`crate::SecurityHandler`), or `/Adobe.PubSec` reached through the *password* door. */
   TPDF_AUTH_ERROR_UNSUPPORTED_HANDLER = 1,
   /* Neither the user nor the owner password matched. */
   TPDF_AUTH_ERROR_WRONG_PASSWORD = 2,
@@ -3163,7 +3180,7 @@ static inline TpdfDestinationValue *tpdf_destination_value_new_uri(const uint8_t
 typedef enum TpdfDocumentErrorKind {
   /* The document is encrypted and no password has been accepted yet. */
   TPDF_DOCUMENT_ERROR_PASSWORD_REQUIRED = 0,
-  /* The document is encrypted with a handler this build does not implement. */
+  /* The document is encrypted with a handler this build does not implement, and no handler of the host's answered for it (`OpenOptions::security_handler`). */
   TPDF_DOCUMENT_ERROR_UNSUPPORTED_ENCRYPTION = 1,
 } TpdfDocumentErrorKind;
 
@@ -5653,6 +5670,8 @@ typedef enum TpdfOpenErrorKind {
   TPDF_OPEN_ERROR_NEEDS_REPAIR = 4,
   /* The bytes are a gzip file (RFC 1952) that does not read, or that wraps more than one open takes out of it. What a whole one wraps is opened as any other bytes are, and refused by that one's error. */
   TPDF_OPEN_ERROR_GZIP = 5,
+  /* What `OpenOptions::security_handler` answered for the document cannot be used, and which way: a fault of the host's, not of the file's. */
+  TPDF_OPEN_ERROR_SECURITY_HANDLER = 6,
 } TpdfOpenErrorKind;
 
 static inline TpdfOpenErrorKind tpdf_open_error_kind(const TpdfOpenError *of) { return (TpdfOpenErrorKind)tpdf_value_arm(of); }
@@ -5699,6 +5718,15 @@ static inline const TpdfGzipRefusal *tpdf_open_error_gzip_value(const TpdfOpenEr
 
 static inline TpdfOpenError *tpdf_open_error_new_gzip(TpdfGzipRefusal *value) {
   TpdfOpenError *of = tpdf_value_new_record(80, 5);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* What `OpenOptions::security_handler` answered for the document cannot be used, and which way: a fault of the host's, not of the file's. */
+static inline const TpdfHandlerFault *tpdf_open_error_security_handler_value(const TpdfOpenError *of) { return (tpdf_value_arm(of) == TPDF_OPEN_ERROR_SECURITY_HANDLER ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfOpenError *tpdf_open_error_new_security_handler(TpdfHandlerFault *value) {
+  TpdfOpenError *of = tpdf_value_new_record(80, 6);
   tpdf_value_push(of, value);
   return of;
 }
@@ -7672,7 +7700,7 @@ static inline void tpdf_image_pages_error_set_problem(TpdfImagePagesError *of, T
 typedef enum TpdfImagePagesProblemKind {
   /* It does not read, or no document holds it. */
   TPDF_IMAGE_PAGES_PROBLEM_PICTURE = 0,
-  /* Its page would have a side of less than 3 units or of more than 14 400, which no reader has to show (ISO 32000-1 C.2). `ImagePages::dpi` is what has it larger or smaller, for a picture whose file states a resolution once `ImagePages::stated` is not. */
+  /* Its page would have a side of less than 3 units or of more than 14 400, which no reader has to show (ISO 32000-1 C.2), and no larger unit has both within them; or one would, and the document is of a version before 1.6, as PDF/A-1 is, whose units are all points. `ImagePages::dpi` is what has it larger or smaller, for a picture whose file states a resolution once `ImagePages::stated` is not. */
   TPDF_IMAGE_PAGES_PROBLEM_PAGE_SIZE = 1,
   /* The profile the document is written under does not admit it. */
   TPDF_IMAGE_PAGES_PROBLEM_REFUSED = 2,
@@ -7691,10 +7719,10 @@ static inline TpdfImagePagesProblem *tpdf_image_pages_problem_new_picture(TpdfPi
   return of;
 }
 
-/* The page's width. */
+/* The page's width, in points. */
 static inline double tpdf_image_pages_problem_page_size_width(const TpdfImagePagesProblem *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_IMAGE_PAGES_PROBLEM_PAGE_SIZE ? tpdf_value_at(of, 0) : NULL)); }
 
-/* Its height. */
+/* Its height, in points. */
 static inline double tpdf_image_pages_problem_page_size_height(const TpdfImagePagesProblem *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_IMAGE_PAGES_PROBLEM_PAGE_SIZE ? tpdf_value_at(of, 1) : NULL)); }
 
 static inline TpdfImagePagesProblem *tpdf_image_pages_problem_new_page_size(double width, double height) {
@@ -10257,7 +10285,7 @@ typedef enum TpdfFileRelationshipKind {
   TPDF_FILE_RELATIONSHIP_ALTERNATIVE = 2,
   /* `/Supplement`: material that adds to the content. */
   TPDF_FILE_RELATIONSHIP_SUPPLEMENT = 3,
-  /* `/EncryptedPayload` (2.0): an encrypted payload document. Read, and never written: such a specification also needs an `/EP` dictionary this writer has no API for. */
+  /* `/EncryptedPayload` (2.0): an encrypted document that an unencrypted one carries, whose specification has an `/EP` dictionary too (`PayloadEncryption`). */
   TPDF_FILE_RELATIONSHIP_ENCRYPTED_PAYLOAD = 4,
   /* `/FormData` (2.0): the data of a form. */
   TPDF_FILE_RELATIONSHIP_FORM_DATA = 5,
@@ -14465,7 +14493,7 @@ static inline const char *tpdf_archive_warning_image_not_drawn_item(const TpdfAr
 /* Why it did not reach the page. */
 static inline const TpdfImageDefect *tpdf_archive_warning_image_not_drawn_defect(const TpdfArchiveWarning *of) { return (tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_IMAGE_NOT_DRAWN ? tpdf_value_at(of, 1) : NULL); }
 
-/* How many `<img>` elements in that document failed that way. */
+/* How many elements in that document failed that way: `<img>`s, and those whose `::before` or `::after` has the picture in its `content`. */
 static inline uint64_t tpdf_archive_warning_image_not_drawn_images(const TpdfArchiveWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_IMAGE_NOT_DRAWN ? tpdf_value_at(of, 2) : NULL)); }
 
 static inline TpdfArchiveWarning *tpdf_archive_warning_new_image_not_drawn(const char *item, TpdfImageDefect *defect, uint64_t images) {
@@ -16035,7 +16063,8 @@ typedef enum TpdfBzip2ErrorKind {
 } TpdfBzip2ErrorKind;
 
 /* ---- cbz::ImageDefect.
- * Why an XHTML `<img>` did not become a replaced box on the page. */
+ * Why an XHTML `<img>`, or a picture that a stylesheet's `content` names, did not become a
+ * replaced box on the page. */
 
 typedef enum TpdfImageDefectKind {
   /* `src` is absent or empty, or it resolves to a path the container holds no entry for, or the entry would not inflate. */
@@ -32678,6 +32707,9 @@ static inline int tpdf_open_options_refuse_repair(const TpdfOpenOptions *of) { r
 
 /* The host's own makers of documents, asked in this order for a file that nothing here opens (`DocumentHandler`): a format the engine does not read, or a container it knows and refuses. The first that makes a document of it has made this one, and `Document::handled_by` says which it was. */
 static inline const TpdfValue *tpdf_open_options_handlers(const TpdfOpenOptions *of) { return tpdf_value_at(of, 8); }
+
+/* What opens a PDF whose `/Filter` names a security handler this engine does not have: the host's own (`SecurityHandler`). */
+static inline const TpdfValue *tpdf_open_options_security_handler(const TpdfOpenOptions *of) { return tpdf_value_at(of, 9); }
 static inline void tpdf_open_options_set_page(TpdfOpenOptions *of, TpdfValue *page) { tpdf_value_set(of, 0, page); }
 static inline void tpdf_open_options_set_font_size(TpdfOpenOptions *of, double font_size) { tpdf_value_set(of, 1, tpdf_value_new_real(font_size)); }
 static inline void tpdf_open_options_set_fonts(TpdfOpenOptions *of, TpdfValue *fonts) { tpdf_value_set(of, 2, fonts); }
@@ -32687,6 +32719,7 @@ static inline void tpdf_open_options_set_resources(TpdfOpenOptions *of, TpdfValu
 static inline void tpdf_open_options_set_address(TpdfOpenOptions *of, const char *address) { tpdf_value_set(of, 6, (address ? tpdf_value_new_text(address, strlen(address)) : NULL)); }
 static inline void tpdf_open_options_set_refuse_repair(TpdfOpenOptions *of, int refuse_repair) { tpdf_value_set(of, 7, tpdf_value_new_bool(refuse_repair)); }
 static inline void tpdf_open_options_set_handlers(TpdfOpenOptions *of, TpdfValue *handlers) { tpdf_value_set(of, 8, handlers); }
+static inline void tpdf_open_options_set_security_handler(TpdfOpenOptions *of, TpdfValue *security_handler) { tpdf_value_set(of, 9, security_handler); }
 
 /* ---- PageBox.
  * The page a document made by `FromHtml::from_html` is laid into. */
@@ -43937,11 +43970,15 @@ static inline const char *tpdf_new_associated_file_description_value(const TpdfN
 
 /* The file's bytes. */
 static inline const uint8_t *tpdf_new_associated_file_data(const TpdfNewAssociatedFile *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 4), len); }
+
+/* `/EP`, which a file that is an encrypted payload has and no other. */
+static inline const TpdfPayloadEncryption *tpdf_new_associated_file_encryption(const TpdfNewAssociatedFile *of) { const TpdfValue *found = tpdf_value_at(of, 5); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
 static inline void tpdf_new_associated_file_set_filename(TpdfNewAssociatedFile *of, const char *filename) { tpdf_value_set(of, 0, tpdf_value_new_text(filename, strlen(filename))); }
 static inline void tpdf_new_associated_file_set_mime_type(TpdfNewAssociatedFile *of, const char *mime_type) { tpdf_value_set(of, 1, tpdf_value_new_text(mime_type, strlen(mime_type))); }
 static inline void tpdf_new_associated_file_set_relationship(TpdfNewAssociatedFile *of, int relationship) { tpdf_value_set(of, 2, tpdf_value_new_arm(208, (uint16_t)relationship)); }
 static inline void tpdf_new_associated_file_set_description(TpdfNewAssociatedFile *of, const char *description) { tpdf_value_set(of, 3, (description ? tpdf_value_new_text(description, strlen(description)) : NULL)); }
 static inline void tpdf_new_associated_file_set_data(TpdfNewAssociatedFile *of, const uint8_t *data, size_t data_len) { tpdf_value_set(of, 4, tpdf_value_new_bytes(data, data_len)); }
+static inline void tpdf_new_associated_file_set_encryption(TpdfNewAssociatedFile *of, TpdfPayloadEncryption *encryption) { tpdf_value_set(of, 5, encryption); }
 
 /* ---- NewOutputIntent.
  * An output intent (ISO 32000-1 14.11.5 Table 365) for
@@ -47369,6 +47406,8 @@ typedef enum TpdfEncryptionCipherKind {
   TPDF_ENCRYPTION_CIPHER_AES128 = 2,
   /* AES-256 in CBC mode, with the file key (`/AESV3`). */
   TPDF_ENCRYPTION_CIPHER_AES256 = 3,
+  /* One that only the host's security handler has, which decrypts every string and stream itself (`crate::Unlocked::PerObject`). */
+  TPDF_ENCRYPTION_CIPHER_PRIVATE = 4,
 } TpdfEncryptionCipherKind;
 
 /* ---- EncryptionReport.
@@ -47387,7 +47426,7 @@ static inline int64_t tpdf_encryption_report_version(const TpdfEncryptionReport 
 /* `/R`, the standard handler's revision (Table 21), or the one `/V` implies where the file has none. `None` for another handler without one. */
 static inline int tpdf_encryption_report_revision(const TpdfEncryptionReport *of, int64_t *out) { const TpdfValue *found = tpdf_value_at(of, 3); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int64_t)tpdf_value_int(found); return 1; }
 
-/* How many bits the file key has. */
+/* How many bits the file key has. 0 where only the host's handler has it. */
 static inline uint64_t tpdf_encryption_report_key_bits(const TpdfEncryptionReport *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
 
 /* What the streams are encrypted by. */
@@ -47525,6 +47564,8 @@ typedef enum TpdfOpenedByKind {
   TPDF_OPENED_BY_RECIPIENT = 2,
   /* The file key itself. */
   TPDF_OPENED_BY_FILE_KEY = 3,
+  /* The host's own security handler (`crate::SecurityHandler`). */
+  TPDF_OPENED_BY_SECURITY_HANDLER = 4,
 } TpdfOpenedByKind;
 
 static inline TpdfOpenedByKind tpdf_opened_by_kind(const TpdfOpenedBy *of) { return (TpdfOpenedByKind)tpdf_value_arm(of); }
@@ -47554,6 +47595,11 @@ static inline TpdfOpenedBy *tpdf_opened_by_new_recipient(void) {
 
 static inline TpdfOpenedBy *tpdf_opened_by_new_file_key(void) {
   TpdfOpenedBy *of = tpdf_value_new_record(1379, 3);
+  return of;
+}
+
+static inline TpdfOpenedBy *tpdf_opened_by_new_security_handler(void) {
+  TpdfOpenedBy *of = tpdf_value_new_record(1379, 4);
   return of;
 }
 
@@ -48533,6 +48579,356 @@ static inline uint64_t tpdf_ofd_warning_more_value(const TpdfOfdWarning *of) { r
 static inline TpdfOfdWarning *tpdf_ofd_warning_new_more(uint64_t value) {
   TpdfOfdWarning *of = tpdf_value_new_record(1417, 7);
   tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* ---- EncryptedItem.
+ * One thing a host is asked to decrypt. */
+
+/* The indirect object it is in, or is. */
+static inline const TpdfObjRef *tpdf_encrypted_item_object(const TpdfEncryptedItem *of) { return tpdf_value_at(of, 0); }
+
+/* What of that object it is. */
+static inline int tpdf_encrypted_item_kind(const TpdfEncryptedItem *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+
+/* ---- EncryptedKind.
+ * What of an object a host is asked to decrypt. */
+
+typedef enum TpdfEncryptedKindKind {
+  /* A string somewhere in it. */
+  TPDF_ENCRYPTED_KIND_STRING = 0,
+  /* Its stream. */
+  TPDF_ENCRYPTED_KIND_STREAM = 1,
+  /* Its stream, which is an embedded file's (7.11.4). */
+  TPDF_ENCRYPTED_KIND_FILE = 2,
+} TpdfEncryptedKindKind;
+
+/* ---- EncryptedPayload.
+ * The encrypted document that an unencrypted one carries
+ * (`encrypted_payload`). */
+
+/* The name it is filed under in `/Names /EmbeddedFiles`. */
+static inline const char *tpdf_encrypted_payload_name(const TpdfEncryptedPayload *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* `/UF`, or `/F` where there is none (7.11.3): the name to offer when it is saved out. */
+static inline const char *tpdf_encrypted_payload_filename(const TpdfEncryptedPayload *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* `/Desc`. */
+static inline const char *tpdf_encrypted_payload_description(const TpdfEncryptedPayload *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* The document's own bytes, an embedded file stream (`embedded_file_data`); `None` for one that is not in the file. */
+static inline const TpdfObjRef *tpdf_encrypted_payload_stream(const TpdfEncryptedPayload *of) { const TpdfValue *found = tpdf_value_at(of, 3); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/EP /Subtype`, as it is written. */
+static inline const char *tpdf_encrypted_payload_subtype(const TpdfEncryptedPayload *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 4), len); }
+
+/* `/EP /Version`, as it is written. */
+static inline const char *tpdf_encrypted_payload_version(const TpdfEncryptedPayload *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 5), len); }
+
+/* Whether it is the file that the document's collection opens first (`/D`), as a wrapper has it be. */
+static inline int tpdf_encrypted_payload_is_initial(const TpdfEncryptedPayload *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 6)); }
+
+/* ---- EncryptionDictionary.
+ * The `/Encrypt` dictionary of a document, as a value of its own. */
+
+/* Every entry, in the file's order. A value the dictionary refers to is an `EncryptionEntryValue::Ref`: what is in another object is not looked up, since whether that is encrypted is what is being asked. */
+static inline const TpdfValue *tpdf_encryption_dictionary_entries(const TpdfEncryptionDictionary *of) { return tpdf_value_at(of, 0); }
+
+/* The first string of the file's `/ID` (14.4), which handlers mix into their keys. */
+static inline const uint8_t *tpdf_encryption_dictionary_identifier(const TpdfEncryptionDictionary *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 1), len); }
+static inline void tpdf_encryption_dictionary_set_entries(TpdfEncryptionDictionary *of, TpdfValue *entries) { tpdf_value_set(of, 0, entries); }
+static inline void tpdf_encryption_dictionary_set_identifier(TpdfEncryptionDictionary *of, const uint8_t *identifier, size_t identifier_len) { tpdf_value_set(of, 1, (identifier ? tpdf_value_new_bytes(identifier, identifier_len) : NULL)); }
+
+/* ---- EncryptionEntry.
+ * One entry of a dictionary. */
+
+/* The key, without its `/`. */
+static inline const uint8_t *tpdf_encryption_entry_key(const TpdfEncryptionEntry *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 0), len); }
+
+/* What it says. */
+static inline const TpdfEncryptionEntryValue *tpdf_encryption_entry_value(const TpdfEncryptionEntry *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfEncryptionEntry *tpdf_encryption_entry_new(const uint8_t *key, size_t key_len, TpdfEncryptionEntryValue *value) {
+  TpdfEncryptionEntry *of = tpdf_value_new_record(1422, 0);
+  tpdf_value_push(of, tpdf_value_new_bytes(key, key_len));
+  tpdf_value_push(of, value);
+  return of;
+}
+static inline void tpdf_encryption_entry_set_key(TpdfEncryptionEntry *of, const uint8_t *key, size_t key_len) { tpdf_value_set(of, 0, tpdf_value_new_bytes(key, key_len)); }
+static inline void tpdf_encryption_entry_set_value(TpdfEncryptionEntry *of, TpdfEncryptionEntryValue *value) { tpdf_value_set(of, 1, value); }
+
+/* ---- HandlerFault.
+ * Why a host's answer could not be used. */
+
+typedef enum TpdfHandlerFaultKind {
+  /* The key is of a length that its cipher does not take. */
+  TPDF_HANDLER_FAULT_KEY_LENGTH = 0,
+  /* The cipher is `EncryptionCipher::Private`, which is no cipher a key can be given for: the host has it, and decrypts by `Unlocked::PerObject`. */
+  TPDF_HANDLER_FAULT_PRIVATE_CIPHER = 1,
+} TpdfHandlerFaultKind;
+
+static inline TpdfHandlerFaultKind tpdf_handler_fault_kind(const TpdfHandlerFault *of) { return (TpdfHandlerFaultKind)tpdf_value_arm(of); }
+
+/* The cipher it was given for. */
+static inline int tpdf_handler_fault_key_length_cipher(const TpdfHandlerFault *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_HANDLER_FAULT_KEY_LENGTH ? tpdf_value_at(of, 0) : NULL)); }
+
+/* How many bytes it has. */
+static inline uint64_t tpdf_handler_fault_key_length_bytes(const TpdfHandlerFault *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_HANDLER_FAULT_KEY_LENGTH ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfHandlerFault *tpdf_handler_fault_new_key_length(int cipher, uint64_t bytes) {
+  TpdfHandlerFault *of = tpdf_value_new_record(1424, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(1372, (uint16_t)cipher));
+  tpdf_value_push(of, tpdf_value_new_uint(bytes));
+  return of;
+}
+
+static inline TpdfHandlerFault *tpdf_handler_fault_new_private_cipher(void) {
+  TpdfHandlerFault *of = tpdf_value_new_record(1424, 1);
+  return of;
+}
+
+/* ---- HostKey.
+ * A file key of the host's, and what it is for. */
+
+/* The key: 5 to 16 bytes for RC4, 16 for AES-128, 32 for AES-256. */
+static inline const uint8_t *tpdf_host_key_key(const TpdfHostKey *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 0), len); }
+
+/* What the streams are encrypted by. */
+static inline int tpdf_host_key_streams(const TpdfHostKey *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+
+/* What the strings are encrypted by. */
+static inline int tpdf_host_key_strings(const TpdfHostKey *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 2)); }
+
+/* What the embedded files are encrypted by (7.11.4), which a document may have under a cipher of their own, or be the only ones to have one. */
+static inline int tpdf_host_key_files(const TpdfHostKey *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 3)); }
+
+/* Whether the document is opened with its owner's authority, whom its permissions do not restrict. */
+static inline int tpdf_host_key_owner(const TpdfHostKey *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 4)); }
+static inline void tpdf_host_key_set_key(TpdfHostKey *of, const uint8_t *key, size_t key_len) { tpdf_value_set(of, 0, tpdf_value_new_bytes(key, key_len)); }
+static inline void tpdf_host_key_set_streams(TpdfHostKey *of, int streams) { tpdf_value_set(of, 1, tpdf_value_new_arm(1372, (uint16_t)streams)); }
+static inline void tpdf_host_key_set_strings(TpdfHostKey *of, int strings) { tpdf_value_set(of, 2, tpdf_value_new_arm(1372, (uint16_t)strings)); }
+static inline void tpdf_host_key_set_files(TpdfHostKey *of, int files) { tpdf_value_set(of, 3, tpdf_value_new_arm(1372, (uint16_t)files)); }
+static inline void tpdf_host_key_set_owner(TpdfHostKey *of, int owner) { tpdf_value_set(of, 4, tpdf_value_new_bool(owner)); }
+
+/* ---- PayloadEncryption.
+ * What a file specification says of an encrypted document it is of: its `/EP`,
+ * an encrypted payload dictionary (ISO 32000-2 7.6.7). */
+
+/* `/Subtype`. */
+static inline const char *tpdf_payload_encryption_subtype(const TpdfPayloadEncryption *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* `/Version`. */
+static inline const char *tpdf_payload_encryption_version_value(const TpdfPayloadEncryption *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+static inline void tpdf_payload_encryption_set_subtype(TpdfPayloadEncryption *of, const char *subtype) { tpdf_value_set(of, 0, tpdf_value_new_text(subtype, strlen(subtype))); }
+static inline void tpdf_payload_encryption_set_version(TpdfPayloadEncryption *of, const char *version) { tpdf_value_set(of, 1, (version ? tpdf_value_new_text(version, strlen(version)) : NULL)); }
+
+/* ---- Unlocked.
+ * What a host answers for a document (`SecurityHandler::unlock`). */
+
+typedef enum TpdfUnlockedKind {
+  /* Nothing: the document is not one of its own, or is not to be opened. */
+  TPDF_UNLOCKED_NO = 0,
+  /* The file key, and the ciphers it is for. */
+  TPDF_UNLOCKED_KEY = 1,
+  /* The host decrypts every string and stream itself (`SecurityHandler::decrypt`). */
+  TPDF_UNLOCKED_PER_OBJECT = 2,
+} TpdfUnlockedKind;
+
+static inline TpdfUnlockedKind tpdf_unlocked_kind(const TpdfUnlocked *of) { return (TpdfUnlockedKind)tpdf_value_arm(of); }
+
+static inline TpdfUnlocked *tpdf_unlocked_new_no(void) {
+  TpdfUnlocked *of = tpdf_value_new_record(1428, 0);
+  return of;
+}
+
+/* The file key, and the ciphers it is for. */
+static inline const TpdfHostKey *tpdf_unlocked_key_value(const TpdfUnlocked *of) { return (tpdf_value_arm(of) == TPDF_UNLOCKED_KEY ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfUnlocked *tpdf_unlocked_new_key(TpdfHostKey *value) {
+  TpdfUnlocked *of = tpdf_value_new_record(1428, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* Whether the document is opened with its owner's authority, whom its permissions do not restrict. */
+static inline int tpdf_unlocked_per_object_owner(const TpdfUnlocked *of) { return (int)tpdf_value_bool((tpdf_value_arm(of) == TPDF_UNLOCKED_PER_OBJECT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfUnlocked *tpdf_unlocked_new_per_object(int owner) {
+  TpdfUnlocked *of = tpdf_value_new_record(1428, 2);
+  tpdf_value_push(of, tpdf_value_new_bool(owner));
+  return of;
+}
+
+/* ---- wrapper::NewEncryptedPayload.
+ * An encrypted document for a wrapper to carry. */
+
+/* The name it is filed under and offered as: `payload.pdf`, unless the caller has another. Anybody can read it, so it is not to be the document's own, nor to be made of that (7.7.4). */
+static inline const char *tpdf_new_encrypted_payload_name(const TpdfNewEncryptedPayload *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The encrypted document, whole. */
+static inline const uint8_t *tpdf_new_encrypted_payload_data(const TpdfNewEncryptedPayload *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 1), len); }
+
+/* What `/EP` says of how it is encrypted. */
+static inline const TpdfPayloadEncryption *tpdf_new_encrypted_payload_encryption(const TpdfNewEncryptedPayload *of) { return tpdf_value_at(of, 2); }
+
+/* What the file is, for whoever sees it listed (`/Desc`). */
+static inline const char *tpdf_new_encrypted_payload_description_value(const TpdfNewEncryptedPayload *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 3), len); }
+static inline void tpdf_new_encrypted_payload_set_name(TpdfNewEncryptedPayload *of, const char *name) { tpdf_value_set(of, 0, tpdf_value_new_text(name, strlen(name))); }
+static inline void tpdf_new_encrypted_payload_set_data(TpdfNewEncryptedPayload *of, const uint8_t *data, size_t data_len) { tpdf_value_set(of, 1, tpdf_value_new_bytes(data, data_len)); }
+static inline void tpdf_new_encrypted_payload_set_encryption(TpdfNewEncryptedPayload *of, TpdfPayloadEncryption *encryption) { tpdf_value_set(of, 2, encryption); }
+static inline void tpdf_new_encrypted_payload_set_description(TpdfNewEncryptedPayload *of, const char *description) { tpdf_value_set(of, 3, (description ? tpdf_value_new_text(description, strlen(description)) : NULL)); }
+
+/* ---- wrapper::WrapError.
+ * Why a document was not made a wrapper. Nothing was written then. */
+
+typedef enum TpdfWrapErrorKind {
+  /* The cover is encrypted itself, and would open to nobody the wrapper is for. */
+  TPDF_WRAP_ERROR_COVER_ENCRYPTED = 0,
+  /* What was to be carried is not an encrypted PDF: it does not open as one, or it opens to anybody. */
+  TPDF_WRAP_ERROR_NOT_ENCRYPTED = 1,
+  /* `/Subtype` or `/Version` cannot be a name: it is empty, or has a NUL. */
+  TPDF_WRAP_ERROR_NAME = 2,
+  /* The file could not be attached. */
+  TPDF_WRAP_ERROR_FILE = 3,
+  /* The document's collection could not be written. */
+  TPDF_WRAP_ERROR_PORTFOLIO = 4,
+} TpdfWrapErrorKind;
+
+static inline TpdfWrapErrorKind tpdf_wrap_error_kind(const TpdfWrapError *of) { return (TpdfWrapErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfWrapError *tpdf_wrap_error_new_cover_encrypted(void) {
+  TpdfWrapError *of = tpdf_value_new_record(1430, 0);
+  return of;
+}
+
+static inline TpdfWrapError *tpdf_wrap_error_new_not_encrypted(void) {
+  TpdfWrapError *of = tpdf_value_new_record(1430, 1);
+  return of;
+}
+
+static inline TpdfWrapError *tpdf_wrap_error_new_name(void) {
+  TpdfWrapError *of = tpdf_value_new_record(1430, 2);
+  return of;
+}
+
+/* The file could not be attached. */
+static inline const TpdfAttachError *tpdf_wrap_error_file_value(const TpdfWrapError *of) { return (tpdf_value_arm(of) == TPDF_WRAP_ERROR_FILE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfWrapError *tpdf_wrap_error_new_file(TpdfAttachError *value) {
+  TpdfWrapError *of = tpdf_value_new_record(1430, 3);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The document's collection could not be written. */
+static inline const TpdfPortfolioError *tpdf_wrap_error_portfolio_value(const TpdfWrapError *of) { return (tpdf_value_arm(of) == TPDF_WRAP_ERROR_PORTFOLIO ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfWrapError *tpdf_wrap_error_new_portfolio(TpdfPortfolioError *value) {
+  TpdfWrapError *of = tpdf_value_new_record(1430, 4);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- EncryptionEntryValue.
+ * A value in an encryption dictionary (7.3). */
+
+typedef enum TpdfEncryptionEntryValueKind {
+  /* `null`. */
+  TPDF_ENCRYPTION_ENTRY_VALUE_NULL = 0,
+  /* `true` or `false`. */
+  TPDF_ENCRYPTION_ENTRY_VALUE_BOOL = 1,
+  /* An integer. */
+  TPDF_ENCRYPTION_ENTRY_VALUE_INT = 2,
+  /* A real number. */
+  TPDF_ENCRYPTION_ENTRY_VALUE_REAL = 3,
+  /* A string's bytes, which are never encrypted here (7.6.2). */
+  TPDF_ENCRYPTION_ENTRY_VALUE_STRING = 4,
+  /* A name, without its `/`. */
+  TPDF_ENCRYPTION_ENTRY_VALUE_NAME = 5,
+  /* An array. */
+  TPDF_ENCRYPTION_ENTRY_VALUE_ARRAY = 6,
+  /* A dictionary, in the file's order. */
+  TPDF_ENCRYPTION_ENTRY_VALUE_DICT = 7,
+  /* A reference to another object. */
+  TPDF_ENCRYPTION_ENTRY_VALUE_REF = 8,
+} TpdfEncryptionEntryValueKind;
+
+static inline TpdfEncryptionEntryValueKind tpdf_encryption_entry_value_kind(const TpdfEncryptionEntryValue *of) { return (TpdfEncryptionEntryValueKind)tpdf_value_arm(of); }
+
+static inline TpdfEncryptionEntryValue *tpdf_encryption_entry_value_new_null(void) {
+  TpdfEncryptionEntryValue *of = tpdf_value_new_record(1431, 0);
+  return of;
+}
+
+/* `true` or `false`. */
+static inline int tpdf_encryption_entry_value_bool_value(const TpdfEncryptionEntryValue *of) { return (int)tpdf_value_bool((tpdf_value_arm(of) == TPDF_ENCRYPTION_ENTRY_VALUE_BOOL ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfEncryptionEntryValue *tpdf_encryption_entry_value_new_bool(int value) {
+  TpdfEncryptionEntryValue *of = tpdf_value_new_record(1431, 1);
+  tpdf_value_push(of, tpdf_value_new_bool(value));
+  return of;
+}
+
+/* An integer. */
+static inline int64_t tpdf_encryption_entry_value_int_value(const TpdfEncryptionEntryValue *of) { return (int64_t)tpdf_value_int((tpdf_value_arm(of) == TPDF_ENCRYPTION_ENTRY_VALUE_INT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfEncryptionEntryValue *tpdf_encryption_entry_value_new_int(int64_t value) {
+  TpdfEncryptionEntryValue *of = tpdf_value_new_record(1431, 2);
+  tpdf_value_push(of, tpdf_value_new_int(value));
+  return of;
+}
+
+/* A real number. */
+static inline double tpdf_encryption_entry_value_real_value(const TpdfEncryptionEntryValue *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_ENCRYPTION_ENTRY_VALUE_REAL ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfEncryptionEntryValue *tpdf_encryption_entry_value_new_real(double value) {
+  TpdfEncryptionEntryValue *of = tpdf_value_new_record(1431, 3);
+  tpdf_value_push(of, tpdf_value_new_real(value));
+  return of;
+}
+
+/* A string's bytes, which are never encrypted here (7.6.2). */
+static inline const uint8_t *tpdf_encryption_entry_value_string_value(const TpdfEncryptionEntryValue *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_ENCRYPTION_ENTRY_VALUE_STRING ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfEncryptionEntryValue *tpdf_encryption_entry_value_new_string(const uint8_t *value, size_t value_len) {
+  TpdfEncryptionEntryValue *of = tpdf_value_new_record(1431, 4);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+/* A name, without its `/`. */
+static inline const uint8_t *tpdf_encryption_entry_value_name_value(const TpdfEncryptionEntryValue *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_ENCRYPTION_ENTRY_VALUE_NAME ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfEncryptionEntryValue *tpdf_encryption_entry_value_new_name(const uint8_t *value, size_t value_len) {
+  TpdfEncryptionEntryValue *of = tpdf_value_new_record(1431, 5);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+/* An array. */
+static inline const TpdfValue *tpdf_encryption_entry_value_array_value(const TpdfEncryptionEntryValue *of) { return (tpdf_value_arm(of) == TPDF_ENCRYPTION_ENTRY_VALUE_ARRAY ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfEncryptionEntryValue *tpdf_encryption_entry_value_new_array(TpdfValue *value) {
+  TpdfEncryptionEntryValue *of = tpdf_value_new_record(1431, 6);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* A dictionary, in the file's order. */
+static inline const TpdfValue *tpdf_encryption_entry_value_dict_value(const TpdfEncryptionEntryValue *of) { return (tpdf_value_arm(of) == TPDF_ENCRYPTION_ENTRY_VALUE_DICT ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfEncryptionEntryValue *tpdf_encryption_entry_value_new_dict(TpdfValue *value) {
+  TpdfEncryptionEntryValue *of = tpdf_value_new_record(1431, 7);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* A reference to another object. */
+static inline const TpdfObjRef *tpdf_encryption_entry_value_ref_value(const TpdfEncryptionEntryValue *of) { return (tpdf_value_arm(of) == TPDF_ENCRYPTION_ENTRY_VALUE_REF ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfEncryptionEntryValue *tpdf_encryption_entry_value_new_ref(TpdfObjRef *value) {
+  TpdfEncryptionEntryValue *of = tpdf_value_new_record(1431, 8);
+  tpdf_value_push(of, value);
   return of;
 }
 

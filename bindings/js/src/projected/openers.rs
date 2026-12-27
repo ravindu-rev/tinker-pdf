@@ -174,6 +174,11 @@ export interface OpenOptions {
    * has made this one, and `Document::handled_by` says which it was.
    */
   handlers: PdfDocumentHandler[];
+  /**
+   * What opens a PDF whose `/Filter` names a security handler this engine
+   * does not have: the host's own (`SecurityHandler`).
+   */
+  securityHandler?: PdfSecurityHandler;
 }
 /** The page a document made by `FromHtml::from_html` is laid into. */
 export interface PageBox {
@@ -1917,6 +1922,26 @@ pub fn open_options_with_resources(
     let provider = crossing::lent(provider, "provider")?.clone();
     crossing::give(
         tinker_pdf::OpenOptions::with_resources(open_options, provider),
+        "#899;",
+        &cx,
+    )
+}
+
+/// The same options with a security handler of the host's own
+/// (`OpenOptions::security_handler`).
+#[wasm_bindgen(js_name = openOptionsWithSecurityHandler, unchecked_return_type = "OpenOptions")]
+pub fn open_options_with_security_handler(
+    #[wasm_bindgen(js_name = openOptions, unchecked_param_type = "Partial<OpenOptions>")]
+    open_options: &JsValue,
+    #[wasm_bindgen(js_name = handler)]
+    handler: &crate::projected::security_handlers::PdfSecurityHandler,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let open_options = crossing::node(open_options, "#899;", "openOptions")?;
+    let open_options: tinker_pdf::OpenOptions = crossing::made(&open_options, "openOptions", &cx)?;
+    let handler = crossing::lent(handler, "handler")?.clone();
+    crossing::give(
+        tinker_pdf::OpenOptions::with_security_handler(open_options, handler),
         "#899;",
         &cx,
     )

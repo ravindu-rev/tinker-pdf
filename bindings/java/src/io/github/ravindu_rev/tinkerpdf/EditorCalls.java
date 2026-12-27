@@ -1658,6 +1658,22 @@ abstract class EditorCalls extends Held {
     }
 
     /**
+     * Attaches <code>file</code>, an encrypted document, as an encrypted payload of this one
+     * (ISO 32000-2 7.6.7): as <code>DocumentEditor::attach_file</code> does, with
+     * <code>/AFRelationship /EncryptedPayload</code> in its file specification and an
+     * <code>/EP</code> that says of its encryption what <code>encryption</code> does, and in the
+     * catalog's <code>/AF</code> as well. The facade's <code>wrapper::wrap</code> makes a whole wrapper
+     * with it.
+     */
+    public ObjRef attachEncryptedPayload(EmbeddedFile file, PayloadEncryption encryption) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSecurityHandlers.tpdf_editor_attach_encrypted_payload, call.lend(this), call.value(file::write), call.value(encryption::write), out);
+            return call.take(out, ObjRef::read);
+        }
+    }
+
+    /**
      * Copies pages of another document into this one, in the order given,
      * the first of them at <code>index</code>: each as
      * <code>DocumentEditor::import_page</code> copies it, but knowing each other, as

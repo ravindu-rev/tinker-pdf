@@ -952,6 +952,7 @@ pub static TYPES: &[Type] = &[
             (a(3, "SourceUnavailable"), &[f("value", "#93;")]),
             (a(4, "NeedsRepair"), &[f("value", "#96;")]),
             (a(5, "Gzip"), &[f("value", "#1366;")]),
+            (a(6, "SecurityHandler"), &[f("value", "#1424;")]),
         ]),
     ),
     Type::new(
@@ -8928,6 +8929,7 @@ pub static TYPES: &[Type] = &[
             f("address", "?t"),
             f("refuse_repair", "b"),
             f("handlers", "[#1364;"),
+            f("security_handler", "?#1427;"),
         ]),
     ),
     Type::new(
@@ -12278,6 +12280,7 @@ pub static TYPES: &[Type] = &[
             f("relationship", "#208;"),
             f("description", "?t"),
             f("data", "y"),
+            f("encryption", "?#1426;"),
         ]),
     ),
     Type::new(
@@ -13319,7 +13322,13 @@ pub static TYPES: &[Type] = &[
     Type::new(
         1372,
         "EncryptionCipher",
-        Shape::Plain(&[a(0, "None"), a(1, "Rc4"), a(2, "Aes128"), a(3, "Aes256")]),
+        Shape::Plain(&[
+            a(0, "None"),
+            a(1, "Rc4"),
+            a(2, "Aes128"),
+            a(3, "Aes256"),
+            a(4, "Private"),
+        ]),
     ),
     Type::new(
         1373,
@@ -13375,6 +13384,7 @@ pub static TYPES: &[Type] = &[
             (a(1, "OwnerPassword"), &[f("value", "#1380;")]),
             (a(2, "Recipient"), &[]),
             (a(3, "FileKey"), &[]),
+            (a(4, "SecurityHandler"), &[]),
         ]),
     ),
     Type::new(
@@ -13711,6 +13721,109 @@ pub static TYPES: &[Type] = &[
             (a(5, "Missing"), &[f("place", "t"), f("name", "t")]),
             (a(6, "RepeatedId"), &[f("place", "t"), f("id", "u32")]),
             (a(7, "More"), &[f("value", "z")]),
+        ]),
+    ),
+    Type::new(
+        1418,
+        "EncryptedItem",
+        Shape::Struct(&[f("object", "#31;"), f("kind", "#1419;")]),
+    ),
+    Type::new(
+        1419,
+        "EncryptedKind",
+        Shape::Plain(&[a(0, "String"), a(1, "Stream"), a(2, "File")]),
+    ),
+    Type::new(
+        1420,
+        "EncryptedPayload",
+        Shape::Struct(&[
+            f("name", "t"),
+            f("filename", "t"),
+            f("description", "?t"),
+            f("stream", "?#31;"),
+            f("subtype", "?t"),
+            f("version", "?t"),
+            f("is_initial", "b"),
+        ]),
+    ),
+    Type::new(
+        1421,
+        "EncryptionDictionary",
+        Shape::Struct(&[f("entries", "[#1422;"), f("identifier", "?y")]),
+    ),
+    Type::new(
+        1422,
+        "EncryptionEntry",
+        Shape::Struct(&[f("key", "y"), f("value", "#1431;")]),
+    ),
+    Type::new(
+        1424,
+        "HandlerFault",
+        Shape::Arms(&[
+            (a(0, "KeyLength"), &[f("cipher", "#1372;"), f("bytes", "z")]),
+            (a(1, "PrivateCipher"), &[]),
+        ]),
+    ),
+    Type::new(
+        1425,
+        "HostKey",
+        Shape::Struct(&[
+            f("key", "y"),
+            f("streams", "#1372;"),
+            f("strings", "#1372;"),
+            f("files", "#1372;"),
+            f("owner", "b"),
+        ]),
+    ),
+    Type::new(
+        1426,
+        "PayloadEncryption",
+        Shape::Struct(&[f("subtype", "t"), f("version", "?t")]),
+    ),
+    Type::new(1427, "SecurityHandler", Shape::Object),
+    Type::new(
+        1428,
+        "Unlocked",
+        Shape::Arms(&[
+            (a(0, "No"), &[]),
+            (a(1, "Key"), &[f("value", "#1425;")]),
+            (a(2, "PerObject"), &[f("owner", "b")]),
+        ]),
+    ),
+    Type::new(
+        1429,
+        "NewEncryptedPayload",
+        Shape::Struct(&[
+            f("name", "t"),
+            f("data", "y"),
+            f("encryption", "#1426;"),
+            f("description", "?t"),
+        ]),
+    ),
+    Type::new(
+        1430,
+        "WrapError",
+        Shape::Arms(&[
+            (a(0, "CoverEncrypted"), &[]),
+            (a(1, "NotEncrypted"), &[]),
+            (a(2, "Name"), &[]),
+            (a(3, "File"), &[f("value", "#4;")]),
+            (a(4, "Portfolio"), &[f("value", "#694;")]),
+        ]),
+    ),
+    Type::new(
+        1431,
+        "EncryptionEntryValue",
+        Shape::Arms(&[
+            (a(0, "Null"), &[]),
+            (a(1, "Bool"), &[f("value", "b")]),
+            (a(2, "Int"), &[f("value", "i64")]),
+            (a(3, "Real"), &[f("value", "r")]),
+            (a(4, "String"), &[f("value", "y")]),
+            (a(5, "Name"), &[f("value", "y")]),
+            (a(6, "Array"), &[f("value", "[#1431;")]),
+            (a(7, "Dict"), &[f("value", "[#1422;")]),
+            (a(8, "Ref"), &[f("value", "#31;")]),
         ]),
     ),
 ];

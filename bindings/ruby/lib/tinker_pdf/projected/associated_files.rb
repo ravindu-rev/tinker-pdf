@@ -22,6 +22,7 @@ module TinkerPdf
     extern 'int tpdf_file_relationship_from_name(const uint8_t *name, size_t name_len, int *has_out, int *out)'
     extern 'int tpdf_file_relationship_name(int file_relationship, void **out)'
     extern 'int tpdf_new_associated_file_description(void *new_associated_file, const char *text, void **out)'
+    extern 'int tpdf_new_associated_file_encrypted_by(void *new_associated_file, void *encryption, void **out)'
     extern 'int tpdf_new_associated_file_is_writable(void *new_associated_file, int *out)'
     extern 'int tpdf_new_associated_file_new(const char *filename, const char *mime_type, int relationship, const uint8_t *data, size_t data_len, void **out)'
     extern 'int tpdf_new_output_intent_condition(void *new_output_intent, const char *text, void **out)'
@@ -80,7 +81,8 @@ module TinkerPdf
   # relationship:: `/AFRelationship`.
   # description:: `/Desc`.
   # data:: The file's bytes.
-  NewAssociatedFile = Values.struct(1266, 'NewAssociatedFile', filename: 't', mime_type: 't', relationship: '#208;', description: '?t', data: 'y')
+  # encryption:: `/EP`, which a file that is an encrypted payload has and no other.
+  NewAssociatedFile = Values.struct(1266, 'NewAssociatedFile', filename: 't', mime_type: 't', relationship: '#208;', description: '?t', data: 'y', encryption: '?#1426;')
 
   # An output intent (ISO 32000-1 14.11.5 Table 365) for
   # `PageBuilder::output_intent`: the output device or condition a page's
@@ -278,13 +280,21 @@ module TinkerPdf
       end
     end
 
+    # The same file as an encrypted payload, encrypted as `encryption` says:
+    # its relationship is `FileRelationship::EncryptedPayload`.
+    def encrypted_by(encryption)
+      Crossing.open do |call|
+        call.answer('#1266;') { |out| Native.tpdf_new_associated_file_encrypted_by(call.value(self, '#1266;', 'new_associated_file'), call.value(encryption, '#1426;', 'encryption'), out) }
+      end
+    end
+
     # Whether this can be written: a file name, a MIME type of the shape
     # veraPDF's published PDF/A rules 6.8-1 (part 3) and 6.9-1 (part 4)
     # test — `^[-\w+\.]+\/[-\w+\.]+$`, so one `/` between two runs of
     # letters, digits, `_`, `-`, `+` and `.`, which also keeps out the
-    # `;`, `=` and `#` the errata's Table 44 forbids — and not
-    # `FileRelationship::EncryptedPayload`, which needs an `/EP`
-    # dictionary this writer does not write.
+    # `;`, `=` and `#` the errata's Table 44 forbids — and an `/EP` that can
+    # be written where it is an encrypted payload
+    # (`FileRelationship::EncryptedPayload`), and none where it is not.
     def is_writable
       Crossing.open do |call|
         call.answer('b') { |out| Native.tpdf_new_associated_file_is_writable(call.value(self, '#1266;', 'new_associated_file'), out) }

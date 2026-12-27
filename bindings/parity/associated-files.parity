@@ -2,6 +2,7 @@
 # piece of content, a page's output intent, and the extensions a document has.
 let note = NewAssociatedFile::new("note.txt", "text/plain", FileRelationship::Supplement, b"a note").description("What it says")
 let data = NewAssociatedFile::new("data.csv", "text/csv", FileRelationship::Data, b"1,2")
+show NewAssociatedFile::new("part.pdf", "application/pdf", FileRelationship::Data, b"%PDF").encrypted_by(PayloadEncryption::new("Standard")).is_writable()
 show note.is_writable()
 let builder = build20()
 show builder.associate_file(note)

@@ -49,6 +49,14 @@ public sealed interface OpenedBy extends Value {
         }
     }
 
+    /** The host's own security handler (<code>crate::SecurityHandler</code>). */
+    record SecurityHandler() implements OpenedBy {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(1379, 4, 0);
+        }
+    }
+
     /** Reads one, which a call that answers with it does. */
     static OpenedBy read(BlockReader r) {
         int arm = r.record(1379);
@@ -57,6 +65,7 @@ public sealed interface OpenedBy extends Value {
             case 1 -> r.done(r.more(1), new OwnerPassword(r.arm(1380, PasswordEncoding.values())));
             case 2 -> r.done(r.more(0), new Recipient());
             case 3 -> r.done(r.more(0), new FileKey());
+            case 4 -> r.done(r.more(0), new SecurityHandler());
             default -> throw BlockReader.unknown("OpenedBy", arm);
         };
     }

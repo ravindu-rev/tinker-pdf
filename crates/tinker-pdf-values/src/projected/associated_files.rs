@@ -68,6 +68,7 @@ impl Take for tinker_pdf::NewAssociatedFile {
                 Take::take(self.relationship, cx),
                 Take::take(self.description, cx),
                 Take::take(self.data, cx),
+                Take::take(self.encryption, cx),
             ],
         }
     }
@@ -76,13 +77,14 @@ impl Take for tinker_pdf::NewAssociatedFile {
 impl<'a> Make<'a> for tinker_pdf::NewAssociatedFile {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 1266, "a NewAssociatedFile")?;
-        over(fields, 5)?;
+        over(fields, 6)?;
         let a0: &str = field(fields, 0, "filename", cx, None)?;
         let a1: &str = field(fields, 1, "mime_type", cx, None)?;
         let a2: tinker_pdf::FileRelationship = field(fields, 2, "relationship", cx, None)?;
         let a4: Vec<u8> = field(fields, 4, "data", cx, None)?;
         let mut own = tinker_pdf::NewAssociatedFile::new(a0, a1, a2, a4);
         set(fields, 3, "description", cx, &mut own.description)?;
+        set(fields, 5, "encryption", cx, &mut own.encryption)?;
         Ok(own)
     }
 }

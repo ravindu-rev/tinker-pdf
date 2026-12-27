@@ -90,7 +90,9 @@ abstract class BuilderCalls extends Held {
     /**
      * Adds a page for each picture of <code>file</code>, in the file's order, and answers how
      * many they are: a page as large as the picture is at its resolution, and the
-     * picture over all of it, the way up it is shown.
+     * picture over all of it, the way up it is shown. A page with a side of more than
+     * 14 400 points is of larger units
+     * (<code>PageBuilder::set_user_unit</code>).
      */
     public long addImagePages(PictureFile file, ImagePages pages) {
         try (Crossing call = new Crossing()) {

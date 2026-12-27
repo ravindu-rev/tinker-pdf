@@ -12,46 +12,53 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param relationship <code>/AFRelationship</code>.
  * @param description <code>/Desc</code>.
  * @param data The file's bytes.
+ * @param encryption <code>/EP</code>, which a file that is an encrypted payload has and no other.
  */
-public record NewAssociatedFile(String filename, String mimeType, FileRelationship relationship, String description, byte[] data) implements Value {
+public record NewAssociatedFile(String filename, String mimeType, FileRelationship relationship, String description, byte[] data, PayloadEncryption encryption) implements Value {
     static NewAssociatedFile read(BlockReader r) {
         r.record(1266);
-        return r.done(r.more(5), new NewAssociatedFile(r.text(), r.text(), r.arm(208, FileRelationship.values()), r.option(BlockReader::text), r.data()));
+        return r.done(r.more(6), new NewAssociatedFile(r.text(), r.text(), r.arm(208, FileRelationship.values()), r.option(BlockReader::text), r.data(), r.option(PayloadEncryption::read)));
     }
 
     @Override
     public void write(BlockWriter w) {
-        w.record(1266, 0, 5);
+        w.record(1266, 0, 6);
         w.text(filename);
         w.text(mimeType);
         w.arm(208, relationship);
         w.text(description);
         w.data(data);
+        w.value(encryption);
     }
 
     /** The same with another {@link #filename}. */
     public NewAssociatedFile withFilename(String filename) {
-        return new NewAssociatedFile(filename, mimeType, relationship, description, data);
+        return new NewAssociatedFile(filename, mimeType, relationship, description, data, encryption);
     }
 
     /** The same with another {@link #mimeType}. */
     public NewAssociatedFile withMimeType(String mimeType) {
-        return new NewAssociatedFile(filename, mimeType, relationship, description, data);
+        return new NewAssociatedFile(filename, mimeType, relationship, description, data, encryption);
     }
 
     /** The same with another {@link #relationship}. */
     public NewAssociatedFile withRelationship(FileRelationship relationship) {
-        return new NewAssociatedFile(filename, mimeType, relationship, description, data);
+        return new NewAssociatedFile(filename, mimeType, relationship, description, data, encryption);
     }
 
     /** The same with another {@link #description}. */
     public NewAssociatedFile withDescription(String description) {
-        return new NewAssociatedFile(filename, mimeType, relationship, description, data);
+        return new NewAssociatedFile(filename, mimeType, relationship, description, data, encryption);
     }
 
     /** The same with another {@link #data}. */
     public NewAssociatedFile withData(byte[] data) {
-        return new NewAssociatedFile(filename, mimeType, relationship, description, data);
+        return new NewAssociatedFile(filename, mimeType, relationship, description, data, encryption);
+    }
+
+    /** The same with another {@link #encryption}. */
+    public NewAssociatedFile withEncryption(PayloadEncryption encryption) {
+        return new NewAssociatedFile(filename, mimeType, relationship, description, data, encryption);
     }
 
     /** <code>/Desc</code>. */
@@ -64,13 +71,25 @@ public record NewAssociatedFile(String filename, String mimeType, FileRelationsh
     }
 
     /**
+     * The same file as an encrypted payload, encrypted as <code>encryption</code> says:
+     * its relationship is <code>FileRelationship::EncryptedPayload</code>.
+     */
+    public NewAssociatedFile encryptedBy(PayloadEncryption encryption) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAssociatedFiles.tpdf_new_associated_file_encrypted_by, call.value(this::write), call.value(encryption::write), out);
+            return call.take(out, NewAssociatedFile::read);
+        }
+    }
+
+    /**
      * Whether this can be written: a file name, a MIME type of the shape
      * veraPDF's published PDF/A rules 6.8-1 (part 3) and 6.9-1 (part 4)
      * test — <code>^[-\w+\.]+\/[-\w+\.]+$</code>, so one <code>/</code> between two runs of
      * letters, digits, <code>_</code>, <code>-</code>, <code>+</code> and <code>.</code>, which also keeps out the
-     * <code>;</code>, <code>=</code> and <code>#</code> the errata's Table 44 forbids — and not
-     * <code>FileRelationship::EncryptedPayload</code>, which needs an <code>/EP</code>
-     * dictionary this writer does not write.
+     * <code>;</code>, <code>=</code> and <code>#</code> the errata's Table 44 forbids — and an <code>/EP</code> that can
+     * be written where it is an encrypted payload
+     * (<code>FileRelationship::EncryptedPayload</code>), and none where it is not.
      */
     public boolean isWritable() {
         try (Crossing call = new Crossing()) {

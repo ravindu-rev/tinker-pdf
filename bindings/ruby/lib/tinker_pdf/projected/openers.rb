@@ -102,6 +102,7 @@ module TinkerPdf
     extern 'int tpdf_open_options_with_metric_matching(void *open_options, int on, void **out)'
     extern 'int tpdf_open_options_with_repair_refused(void *open_options, int on, void **out)'
     extern 'int tpdf_open_options_with_resources(void *open_options, void *provider, void **out)'
+    extern 'int tpdf_open_options_with_security_handler(void *open_options, void *handler, void **out)'
     extern 'int tpdf_page_box_new(double width, double height, void **out)'
     extern 'int tpdf_page_box_with_font_size(void *page_box, double font_size, void **out)'
     extern 'int tpdf_page_box_with_margin(void *page_box, double margin, void **out)'
@@ -281,7 +282,8 @@ module TinkerPdf
   # address:: Where the document lies, for the references it makes to resolve against: a path below the root `OpenOptions::resources` serves (`notes/2026/note.html`), or an absolute URL (`https://example.com/notes/note.html`).
   # refuse_repair:: Whether a PDF is refused where anything in it would have to be repaired to be read (`OpenError::NeedsRepair`). Off by default: a damaged file opens wherever anything can be recovered.
   # handlers:: The host's own makers of documents, asked in this order for a file that nothing here opens (`DocumentHandler`): a format the engine does not read, or a container it knows and refuses. The first that makes a document of it has made this one, and `Document::handled_by` says which it was.
-  OpenOptions = Values.struct(899, 'OpenOptions', page: '(rr)', font_size: 'r', fonts: '?#71;', metric_matching: 'b', cache_limits: '?#105;', resources: '?#911;', address: '?t', refuse_repair: 'b', handlers: '[#1364;')
+  # security_handler:: What opens a PDF whose `/Filter` names a security handler this engine does not have: the host's own (`SecurityHandler`).
+  OpenOptions = Values.struct(899, 'OpenOptions', page: '(rr)', font_size: 'r', fonts: '?#71;', metric_matching: 'b', cache_limits: '?#105;', resources: '?#911;', address: '?t', refuse_repair: 'b', handlers: '[#1364;', security_handler: '?#1427;')
 
   # The page a document made by `FromHtml::from_html` is laid into.
   #
@@ -1878,6 +1880,14 @@ module TinkerPdf
     def with_resources(provider)
       Crossing.open do |call|
         call.answer('#899;') { |out| Native.tpdf_open_options_with_resources(call.value(self, '#899;', 'open_options'), call.lend(provider, 911, 'provider'), out) }
+      end
+    end
+
+    # The same options with a security handler of the host's own
+    # (`OpenOptions::security_handler`).
+    def with_security_handler(handler)
+      Crossing.open do |call|
+        call.answer('#899;') { |out| Native.tpdf_open_options_with_security_handler(call.value(self, '#899;', 'open_options'), call.lend(handler, 1427, 'handler'), out) }
       end
     end
   end

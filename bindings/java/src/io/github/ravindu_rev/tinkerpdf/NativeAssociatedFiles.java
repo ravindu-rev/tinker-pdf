@@ -60,6 +60,9 @@ final class NativeAssociatedFiles {
     static final Native.Function tpdf_new_associated_file_description =
             Native.lazy("tpdf_new_associated_file_description", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_new_associated_file_encrypted_by =
+            Native.lazy("tpdf_new_associated_file_encrypted_by", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_new_associated_file_is_writable =
             Native.lazy("tpdf_new_associated_file_is_writable", Native.INT, Native.ADDRESS, Native.ADDRESS);
 

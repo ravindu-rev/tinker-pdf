@@ -6,6 +6,10 @@ package io.github.ravindu_rev.tinkerpdf;
 public enum DocumentError {
     /** The document is encrypted and no password has been accepted yet. */
     PASSWORD_REQUIRED,
-    /** The document is encrypted with a handler this build does not implement. */
+    /**
+     * The document is encrypted with a handler this build does not implement,
+     * and no handler of the host's answered for it
+     * (<code>OpenOptions::security_handler</code>).
+     */
     UNSUPPORTED_ENCRYPTION;
 }

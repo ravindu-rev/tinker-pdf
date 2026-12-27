@@ -2,7 +2,10 @@
 
 package io.github.ravindu_rev.tinkerpdf;
 
-/** Why an XHTML <code>&lt;img&gt;</code> did not become a replaced box on the page. */
+/**
+ * Why an XHTML <code>&lt;img&gt;</code>, or a picture that a stylesheet's <code>content</code> names, did not become a
+ * replaced box on the page.
+ */
 public sealed interface ImageDefect extends Value {
     /**
      * <code>src</code> is absent or empty, or it resolves to a path the container holds

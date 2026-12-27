@@ -650,13 +650,15 @@ func (v ImagePagesProblemPicture) write(w *blockWriter) {
 }
 
 // ImagePagesProblemPageSize: Its page would have a side of less than 3 units or of more than 14 400,
-// which no reader has to show (ISO 32000-1 C.2). `ImagePages::dpi` is what
-// has it larger or smaller, for a picture whose file states a resolution
-// once `ImagePages::stated` is not.
+// which no reader has to show (ISO 32000-1 C.2), and no larger unit has both
+// within them; or one would, and the document is of a version before 1.6, as
+// PDF/A-1 is, whose units are all points. `ImagePages::dpi` is what has it
+// larger or smaller, for a picture whose file states a resolution once
+// `ImagePages::stated` is not.
 type ImagePagesProblemPageSize struct {
-	// Width: The page's width.
+	// Width: The page's width, in points.
 	Width float64
-	// Height: Its height.
+	// Height: Its height, in points.
 	Height float64
 }
 
@@ -1026,7 +1028,9 @@ func readSoftMaskValue(r *blockReader) SoftMaskValue {
 
 // AddImagePages: Adds a page for each picture of `file`, in the file's order, and answers how
 // many they are: a page as large as the picture is at its resolution, and the
-// picture over all of it, the way up it is shown.
+// picture over all of it, the way up it is shown. A page with a side of more than
+// 14 400 points is of larger units
+// (`PageBuilder::set_user_unit`).
 func (v *Builder) AddImagePages(file *PictureFile, pages ImagePages) (answer uint64, err error) {
 	c := new(crossing)
 	defer c.free()

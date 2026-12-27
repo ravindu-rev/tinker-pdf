@@ -374,7 +374,8 @@ type ArchiveWarningImageNotDrawn struct {
 	Item string
 	// Defect: Why it did not reach the page.
 	Defect ImageDefect
-	// Images: How many `<img>` elements in that document failed that way.
+	// Images: How many elements in that document failed that way: `<img>`s, and those whose
+	// `::before` or `::after` has the picture in its `content`.
 	Images uint64
 }
 
