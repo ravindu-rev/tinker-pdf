@@ -21,7 +21,6 @@ tinker_pdf::patterns::phones
 tinker_pdf::pdfa
 tinker_pdf::pdfua
 tinker_pdf::pdfx
-tinker_pdf::reading_order
 tinker_pdf::redact
 tinker_pdf::redact::flattened
 tinker_pdf::redact::marks

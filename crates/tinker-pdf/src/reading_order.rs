@@ -52,6 +52,353 @@
 //! 12 pt meet the same rule, and each is named once below. Nothing here needs
 //! a transcendental, so the same page gives the same order on every target
 //! (ruling 4).
+//!
+//! # A page, read down its columns
+//!
+//! The program that made this one drew it line by line, across both:
+//!
+//! ```
+//! # let left = [
+//! #     "Rates for water are due in",
+//! #     "March. Who pays later has",
+//! #     "a tenth more to pay, and",
+//! #     "is told so by a letter.",
+//! # ];
+//! # let right = [
+//! #     "The office is open from",
+//! #     "nine to twelve. In August",
+//! #     "it is closed, and a letter",
+//! #     "is answered in September.",
+//! # ];
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     for (row, (left, right)) in left.iter().zip(right).enumerate() {
+//! #         let y = 160.0 - 14.0 * row as f64;
+//! #         page.text(b"F1", 10.0, 20.0, y, left);
+//! #         page.text(b"F1", 10.0, 170.0, y, right);
+//! #     }
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::reading_order::{InferenceOptions, InferredOrder};
+//!
+//! let page = document.page(0).ok_or("a page")?;
+//! let order: InferredOrder = page.inferred_order(&InferenceOptions::default());
+//! assert_eq!(order.columns, 2);
+//! let text = order.plain_text();
+//! let after = |line: &str| text.lines().skip_while(|one| *one != line).nth(1).map(str::to_owned);
+//! assert_eq!(after("March. Who pays later has").as_deref(), Some("a tenth more to pay, and"));
+//! // Every letter is there, and some stand elsewhere than they were drawn.
+//! assert_eq!(order.chars().len(), order.permutation.len());
+//! assert!(order.moved() > 0 && order.declined().is_none());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A caller who has documents of every sort asks for an order, and is told
+//! which one it got. What a document says of itself is never guessed at:
+//!
+//! ```
+//! # let markup = r#"<!DOCTYPE html><html lang="en">
+//! # <body><h1>Rates</h1><p>Water is 31.20.</p></body></html>"#;
+//! # let document = tinker_pdf::Document::open(markup.as_bytes())?;
+//! # let left = [
+//! #     "Rates for water are due in",
+//! #     "March. Who pays later has",
+//! #     "a tenth more to pay, and",
+//! #     "is told so by a letter.",
+//! # ];
+//! # let right = [
+//! #     "The office is open from",
+//! #     "nine to twelve. In August",
+//! #     "it is closed, and a letter",
+//! #     "is answered in September.",
+//! # ];
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     for (row, (left, right)) in left.iter().zip(right).enumerate() {
+//! #         let y = 160.0 - 14.0 * row as f64;
+//! #         page.text(b"F1", 10.0, 20.0, y, left);
+//! #         page.text(b"F1", 10.0, 170.0, y, right);
+//! #     }
+//! # });
+//! # let untagged = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::reading_order::{OrderedText, ReadingOrder};
+//!
+//! let read = |document: &tinker_pdf::Document| -> Option<OrderedText> {
+//!     document.page(0)?.text_in(ReadingOrder::Inferred)
+//! };
+//! let text = read(&untagged).ok_or("a page")?;
+//! assert_eq!(text.order(), ReadingOrder::Inferred);
+//! assert!(text.plain_text().starts_with("Rates for water are due in\nMarch."));
+//! assert_eq!(read(&document).map(|text| text.order()), Some(ReadingOrder::Stated));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! And one who measures how good the guess is against what the document says,
+//! has it guess all the same:
+//!
+//! ```
+//! # let markup = r#"<!DOCTYPE html><html lang="en">
+//! # <body><h1>Rates</h1><p>Water is 31.20.</p></body></html>"#;
+//! # let document = tinker_pdf::Document::open(markup.as_bytes())?;
+//! use tinker_pdf::reading_order::{DeclineReason, InferenceOptions, InferenceWarning};
+//!
+//! let page = document.page(0).ok_or("a page")?;
+//! let order = page.inferred_order(&InferenceOptions::default());
+//! assert_eq!(order.declined(), Some(DeclineReason::TreePresent));
+//! let order = page.inferred_order(&InferenceOptions { hide_structure: true });
+//! assert_eq!(order.declined(), None);
+//! assert!(order.warnings.contains(&InferenceWarning::TreePresent));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # What a page repeats
+//!
+//! The text of a document without what stands at the top and at the foot of all
+//! of its pages:
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.text(b"F1", 8.0, 20.0, 184.0, "The water board");
+//! #     page.text(b"F1", 10.0, 20.0, 140.0, "Rates are due in March.");
+//! #     page.text(b"F1", 10.0, 20.0, 126.0, "They are paid at the office.");
+//! #     page.text(b"F1", 8.0, 146.0, 8.0, "1");
+//! # });
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.text(b"F1", 8.0, 20.0, 184.0, "The water board");
+//! #     page.text(b"F1", 10.0, 20.0, 140.0, "Appeals are heard in April.");
+//! #     page.text(b"F1", 10.0, 20.0, 126.0, "Who appeals is to be there.");
+//! #     page.text(b"F1", 8.0, 146.0, 8.0, "2");
+//! # });
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.text(b"F1", 8.0, 20.0, 184.0, "The water board");
+//! #     page.text(b"F1", 10.0, 20.0, 140.0, "The office is closed in August.");
+//! #     page.text(b"F1", 10.0, 20.0, 126.0, "It opens on the first of September.");
+//! #     page.text(b"F1", 8.0, 146.0, 8.0, "3");
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::reading_order::{InferenceOptions, InferredBlock, InferredPages, Role};
+//!
+//! let pages: InferredPages = document.inferred_pages(0..3, &InferenceOptions::default());
+//! let mut body = Vec::new();
+//! for (_, order) in pages {
+//!     let own = order.blocks.into_iter().filter(|block: &InferredBlock| block.role == Role::Body);
+//!     body.extend(own.flat_map(|block| block.lines).map(|line| line.text));
+//! }
+//! assert_eq!(body.len(), 6);
+//! assert!(!body.iter().any(|line| line == "The water board" || line == "2"));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! For one page it reads the margins of those around it, as far as the window
+//! goes:
+//!
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.text(b"F1", 8.0, 20.0, 184.0, "The water board");
+//! #     page.text(b"F1", 10.0, 20.0, 140.0, "Rates are due in March.");
+//! #     page.text(b"F1", 10.0, 20.0, 126.0, "They are paid at the office.");
+//! #     page.text(b"F1", 8.0, 146.0, 8.0, "1");
+//! # });
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.text(b"F1", 8.0, 20.0, 184.0, "The water board");
+//! #     page.text(b"F1", 10.0, 20.0, 140.0, "Appeals are heard in April.");
+//! #     page.text(b"F1", 10.0, 20.0, 126.0, "Who appeals is to be there.");
+//! #     page.text(b"F1", 8.0, 146.0, 8.0, "2");
+//! # });
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.text(b"F1", 8.0, 20.0, 184.0, "The water board");
+//! #     page.text(b"F1", 10.0, 20.0, 140.0, "The office is closed in August.");
+//! #     page.text(b"F1", 10.0, 20.0, 126.0, "It opens on the first of September.");
+//! #     page.text(b"F1", 8.0, 146.0, 8.0, "3");
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::reading_order::{InferenceOptions, Role, RUNNING_REPEATS, RUNNING_WINDOW};
+//!
+//! let options = InferenceOptions::default();
+//! let order = document.inferred_order(1, &options).ok_or("a page")?;
+//! let roles: Vec<Role> = order.blocks.iter().map(|block| block.role).collect();
+//! assert_eq!(roles, [Role::RunningHead, Role::Body, Role::PageNumber]);
+//! // Its head is on as many others as it takes to be one.
+//! assert_eq!(document.page_count() as usize, 1 + RUNNING_REPEATS);
+//!
+//! let (orders, stats) = document.inferred_orders_counted(1..2, &options);
+//! assert_eq!((orders.len(), stats.pages_interpreted), (1, 3));
+//! assert!(stats.pages_interpreted <= u64::from(RUNNING_WINDOW) + 1);
+//! assert_eq!(document.inferred_orders(0..3, &options).len(), 3);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # The parts of a page
+//!
+//! Where its columns are, for a reader that shows one after another on a small
+//! screen:
+//!
+//! ```
+//! # let left = [
+//! #     "Rates for water are due in",
+//! #     "March. Who pays later has",
+//! #     "a tenth more to pay, and",
+//! #     "is told so by a letter.",
+//! # ];
+//! # let right = [
+//! #     "The office is open from",
+//! #     "nine to twelve. In August",
+//! #     "it is closed, and a letter",
+//! #     "is answered in September.",
+//! # ];
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     for (row, (left, right)) in left.iter().zip(right).enumerate() {
+//! #         let y = 160.0 - 14.0 * row as f64;
+//! #         page.text(b"F1", 10.0, 20.0, y, left);
+//! #         page.text(b"F1", 10.0, 170.0, y, right);
+//! #     }
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::reading_order::{
+//!     InferenceOptions, PageRegions, Region, RegionItem, RegionRole,
+//! };
+//!
+//! let page = document.page(0).ok_or("a page")?;
+//! let parts: PageRegions = page.regions(&InferenceOptions::default());
+//! let columns = parts.regions.iter().filter(|one: &&Region| one.role == RegionRole::Column);
+//! let first_line = |column: &Region| match column.content[0] {
+//!     RegionItem::Block(at) => parts.order.blocks[at].lines[0].text.clone(),
+//!     RegionItem::Region(_) => String::new(),
+//! };
+//! let first_lines: Vec<String> = columns.map(first_line).collect();
+//! assert_eq!(first_lines, ["Rates for water are due in", "The office is open from"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # What an order is told by
+//!
+//! Text of ten points in two columns, each line of twelve letters m:
+//!
+//! ```
+//! # let inferred = |draw: &dyn Fn(&mut tinker_pdf_cos::PageBuilder)| {
+//! #     let mut builder = tinker_pdf::DocumentBuilder::new();
+//! #     builder.add_base_font(b"F1", b"Helvetica");
+//! #     builder.add_page(420.0, 400.0, |page| draw(page));
+//! #     let document = tinker_pdf::Document::open(builder.finish()).expect("it opens");
+//! #     let page = document.page(0).expect("a page");
+//! #     page.inferred_order(&tinker_pdf::reading_order::InferenceOptions::default())
+//! # };
+//! # let columns = |gap: f64, letters: usize, crossed: usize, rows: usize| {
+//! #     let order = inferred(&|page| {
+//! #         for row in 0..rows {
+//! #             let y = 340.0 - 14.0 * row as f64;
+//! #             let across = "m".repeat(if row < crossed { 40 } else { 12 });
+//! #             page.text(b"F1", 10.0, 20.0, y, &across);
+//! #             if row >= crossed {
+//! #                 let x = 20.0 + 12.0 * 8.33 + 10.0 * gap;
+//! #                 page.text(b"F1", 10.0, x, y, &"m".repeat(letters));
+//! #             }
+//! #         }
+//! #     });
+//! #     order.columns
+//! # };
+//! use tinker_pdf::reading_order::{COLUMN_FREE_SHARE, COLUMN_GAP_EMS};
+//! use tinker_pdf::reading_order::{COLUMN_MIN_WIDTH_EMS, MIN_COLUMN_LINES};
+//!
+//! // `columns` is how many are found: with a gap of so many ems, so many letters on a line of the
+//! // second, so many lines across both over them, and so many lines in all.
+//! assert_eq!(columns(1.2 * COLUMN_GAP_EMS, 12, 0, 10), 2);
+//! assert_eq!(columns(0.8 * COLUMN_GAP_EMS, 12, 0, 10), 1);
+//! // A letter is five sixths of an em.
+//! let narrowest = (COLUMN_MIN_WIDTH_EMS * 1.2) as usize;
+//! assert_eq!([narrowest + 1, narrowest - 1].map(|letters| columns(2.0, letters, 0, 10)), [2, 1]);
+//! let crossed = |share: f64| columns(2.0, 12, (20.0 * share) as usize, 20);
+//! assert_eq!([crossed(0.9 - COLUMN_FREE_SHARE), crossed(1.2 - COLUMN_FREE_SHARE)], [2, 1]);
+//! assert_eq!(columns(2.0, 12, 0, MIN_COLUMN_LINES / 2), 1);
+//! ```
+//!
+//! Two lines of ten points are of one block, or of two, by how far apart they
+//! are and how large the second one is; and of two that stand beside each other
+//! the one that was drawn first is the first, unless the other is higher:
+//!
+//! ```
+//! # let inferred = |draw: &dyn Fn(&mut tinker_pdf_cos::PageBuilder)| {
+//! #     let mut builder = tinker_pdf::DocumentBuilder::new();
+//! #     builder.add_base_font(b"F1", b"Helvetica");
+//! #     builder.add_page(420.0, 400.0, |page| draw(page));
+//! #     let document = tinker_pdf::Document::open(builder.finish()).expect("it opens");
+//! #     let page = document.page(0).expect("a page");
+//! #     page.inferred_order(&tinker_pdf::reading_order::InferenceOptions::default())
+//! # };
+//! # let blocks = |lines: f64, size: f64| {
+//! #     let order = inferred(&|page| {
+//! #         page.text(b"F1", 10.0, 20.0, 300.0, "Water is 31.20.");
+//! #         page.text(b"F1", size, 20.0, 290.0 - 10.0 * lines, "Waste is 12.00.");
+//! #     });
+//! #     order.blocks.len()
+//! # };
+//! # let first = |ems: f64| {
+//! #     let order = inferred(&|page| {
+//! #         page.text(b"F1", 10.0, 300.0, 300.0, "first");
+//! #         page.text(b"F1", 10.0, 20.0, 300.0 + 10.0 * ems, "second");
+//! #     });
+//! #     order.blocks[0].lines[0].text.clone()
+//! # };
+//! use tinker_pdf::reading_order::{BLOCK_GAP_LINES, BLOCK_SIZE_RATIO, ROW_TOLERANCE_EMS};
+//!
+//! // `blocks` is how many there are of two lines with so many of their heights between them, the
+//! // second of so many points and the first of ten.
+//! assert_eq!([0.8, 1.6].map(|times| blocks(times * BLOCK_GAP_LINES, 10.0)), [1, 2]);
+//! assert_eq!([1.05, 0.9].map(|times| blocks(1.2, times * 10.0 * BLOCK_SIZE_RATIO)), [1, 2]);
+//! // `first` is what is read first of two, the second of them drawn so many ems higher.
+//! assert_eq!(first(0.8 * ROW_TOLERANCE_EMS), "first");
+//! assert_eq!(first(1.6 * ROW_TOLERANCE_EMS), "second");
+//! ```
+//!
+//! A note at the foot of a page is smaller than what it is a note to, and it
+//! begins with a raised mark or stands under a rule of some length:
+//!
+//! ```
+//! # let inferred = |draw: &dyn Fn(&mut tinker_pdf_cos::PageBuilder)| {
+//! #     let mut builder = tinker_pdf::DocumentBuilder::new();
+//! #     builder.add_base_font(b"F1", b"Helvetica");
+//! #     builder.add_page(420.0, 400.0, |page| draw(page));
+//! #     let document = tinker_pdf::Document::open(builder.finish()).expect("it opens");
+//! #     let page = document.page(0).expect("a page");
+//! #     page.inferred_order(&tinker_pdf::reading_order::InferenceOptions::default())
+//! # };
+//! # let is_note = |size: f64, raise: f64, rule: f64| {
+//! #     let order = inferred(&|page| {
+//! #         for row in 0..10 {
+//! #             let y = 360.0 - 14.0 * f64::from(row);
+//! #             let line = "Who pays later than in March has a tenth more to pay, \
+//! #             and is told so by a letter";
+//! #             page.text(b"F1", 10.0, 20.0, y, line);
+//! #         }
+//! #         let mut foot = format!("0.5 w 20 80 m {} 80 l S ", 20.0 + 380.0 * rule);
+//! #         foot += &format!("BT /F1 6 Tf {} Ts 20 60 Td (1) Tj ", 10.0 * size * raise);
+//! #         foot += &format!("0 Ts /F1 {} Tf (By a ruling of the board.) Tj ET", 10.0 * size);
+//! #         page.raw(foot.as_bytes());
+//! #     });
+//! #     order
+//! #         .blocks
+//! #         .iter()
+//! #         .any(|block| block.role == tinker_pdf::reading_order::Role::Footnote)
+//! # };
+//! use tinker_pdf::reading_order::{FOOTNOTE_SIZE_RATIO, MARGIN_BAND, RAISE_EMS, SEPARATOR_SHARE};
+//!
+//! // `is_note` is whether one of so much of the text's size is found to be one, its mark so many
+//! // ems raised and the rule over it of so much of the column's width.
+//! assert!(is_note(0.8, 0.4, 0.0) && is_note(0.8, 0.0, 0.5));
+//! assert!(!is_note(1.1 * FOOTNOTE_SIZE_RATIO, 0.4, 0.5));
+//! assert!(!is_note(0.8, 0.5 * RAISE_EMS, 0.0));
+//! assert!(!is_note(0.8, 0.0, 0.5 * SEPARATOR_SHARE));
+//! // It stands higher than where a page's number would be looked for.
+//! assert!(60.0 > MARGIN_BAND * 400.0);
+//! ```
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -1105,6 +1452,46 @@ impl Page {
     /// defaults — except on a page whose document carries a structure tree,
     /// where it is the tree's order, [`OrderedText::Stated`]: a guess is never
     /// preferred to a statement.
+    ///
+    /// A page of two columns whose program drew it line by line, as it was
+    /// drawn and as it is read:
+    ///
+    /// ```
+    /// # let left = [
+    /// #     "Rates for water are due in",
+    /// #     "March. Who pays later has",
+    /// #     "a tenth more to pay, and",
+    /// #     "is told so by a letter.",
+    /// # ];
+    /// # let right = [
+    /// #     "The office is open from",
+    /// #     "nine to twelve. In August",
+    /// #     "it is closed, and a letter",
+    /// #     "is answered in September.",
+    /// # ];
+    /// # let mut builder = tinker_pdf::DocumentBuilder::new();
+    /// # builder.add_base_font(b"F1", b"Helvetica");
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     for (row, (left, right)) in left.iter().zip(right).enumerate() {
+    /// #         let y = 160.0 - 14.0 * row as f64;
+    /// #         page.text(b"F1", 10.0, 20.0, y, left);
+    /// #         page.text(b"F1", 10.0, 170.0, y, right);
+    /// #     }
+    /// # });
+    /// # let document = tinker_pdf::Document::open(builder.finish())?;
+    /// use tinker_pdf::reading_order::{InferenceOptions, ReadingOrder};
+    ///
+    /// let page = document.page(0).ok_or("a page")?;
+    /// let begins = |order: ReadingOrder| {
+    ///     Some(page.text_in(order)?.plain_text().lines().nth(1)?.to_owned())
+    /// };
+    /// assert_eq!(begins(ReadingOrder::Inferred).as_deref(), Some("March. Who pays later has"));
+    /// assert_eq!(begins(ReadingOrder::Stream).as_deref(), Some("The office is open from"));
+    /// // Nothing in the document says how it is read.
+    /// assert_eq!(begins(ReadingOrder::Stated), None);
+    /// assert_eq!(page.inferred_order(&InferenceOptions::default()).columns, 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn text_in(&self, order: ReadingOrder) -> Option<OrderedText> {
         match order {
@@ -1152,6 +1539,41 @@ impl Page {
     /// once, in the order's order, and each region holds the indices of its
     /// blocks rather than copies. A page the inference declined has no bands:
     /// each of its blocks is an [`RegionRole::Unplaced`] region of its own.
+    ///
+    /// Each column of a page as a rectangle, to be marked on a picture of it:
+    ///
+    /// ```
+    /// # let left = [
+    /// #     "Rates for water are due in",
+    /// #     "March. Who pays later has",
+    /// #     "a tenth more to pay, and",
+    /// #     "is told so by a letter.",
+    /// # ];
+    /// # let right = [
+    /// #     "The office is open from",
+    /// #     "nine to twelve. In August",
+    /// #     "it is closed, and a letter",
+    /// #     "is answered in September.",
+    /// # ];
+    /// # let mut builder = tinker_pdf::DocumentBuilder::new();
+    /// # builder.add_base_font(b"F1", b"Helvetica");
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     for (row, (left, right)) in left.iter().zip(right).enumerate() {
+    /// #         let y = 160.0 - 14.0 * row as f64;
+    /// #         page.text(b"F1", 10.0, 20.0, y, left);
+    /// #         page.text(b"F1", 10.0, 170.0, y, right);
+    /// #     }
+    /// # });
+    /// # let document = tinker_pdf::Document::open(builder.finish())?;
+    /// use tinker_pdf::reading_order::{InferenceOptions, RegionRole};
+    ///
+    /// let page = document.page(0).ok_or("a page")?;
+    /// let regions = page.regions(&InferenceOptions::default()).regions;
+    /// let columns = regions.iter().filter(|region| region.role == RegionRole::Column);
+    /// let left: Vec<f64> = columns.map(|region| region.rect.0).collect();
+    /// assert_eq!(left, [20.0, 170.0]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn regions(&self, options: &InferenceOptions) -> PageRegions {
         let page = self.among_all();
@@ -1177,6 +1599,44 @@ impl Document {
     /// order — [`Page::inferred_order`] for each, with each page interpreted
     /// once for its own order and for its neighbours' margin bands
     /// ([`Document::inferred_pages`], collected).
+    ///
+    /// ```
+    /// # let mut builder = tinker_pdf::DocumentBuilder::new();
+    /// # builder.add_base_font(b"F1", b"Helvetica");
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.text(b"F1", 8.0, 20.0, 184.0, "The water board");
+    /// #     page.text(b"F1", 10.0, 20.0, 140.0, "Rates are due in March.");
+    /// #     page.text(b"F1", 10.0, 20.0, 126.0, "They are paid at the office.");
+    /// #     page.text(b"F1", 8.0, 146.0, 8.0, "1");
+    /// # });
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.text(b"F1", 8.0, 20.0, 184.0, "The water board");
+    /// #     page.text(b"F1", 10.0, 20.0, 140.0, "Appeals are heard in April.");
+    /// #     page.text(b"F1", 10.0, 20.0, 126.0, "Who appeals is to be there.");
+    /// #     page.text(b"F1", 8.0, 146.0, 8.0, "2");
+    /// # });
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.text(b"F1", 8.0, 20.0, 184.0, "The water board");
+    /// #     page.text(b"F1", 10.0, 20.0, 140.0, "The office is closed in August.");
+    /// #     page.text(b"F1", 10.0, 20.0, 126.0, "It opens on the first of September.");
+    /// #     page.text(b"F1", 8.0, 146.0, 8.0, "3");
+    /// # });
+    /// # let document = tinker_pdf::Document::open(builder.finish())?;
+    /// use tinker_pdf::reading_order::{InferenceOptions, Role};
+    ///
+    /// let options = InferenceOptions::default();
+    /// let orders = document.inferred_orders(0..3, &options);
+    /// let has_head = |order: &&tinker_pdf::reading_order::InferredOrder| {
+    ///     order.blocks.iter().any(|block| block.role == Role::RunningHead)
+    /// };
+    /// assert_eq!((orders.len(), orders.iter().filter(has_head).count()), (3, 3));
+    /// // Each page is read once for all of them, and again for one that is asked for by itself.
+    /// let (again, stats) = document.inferred_orders_counted(0..3, &options);
+    /// assert_eq!((again.len(), stats.pages_interpreted), (3, 3));
+    /// let first = document.inferred_order(0, &options).ok_or("a page")?;
+    /// assert_eq!(first.plain_text(), orders[0].plain_text());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn inferred_orders(
         &self,
@@ -1217,6 +1677,39 @@ impl Document {
     /// what it gave is kept until its own turn — at most half of
     /// [`RUNNING_WINDOW`] pages ahead — and a page behind keeps only its
     /// bands, until no page still to come is near enough to read them.
+    ///
+    /// ```
+    /// # let mut builder = tinker_pdf::DocumentBuilder::new();
+    /// # builder.add_base_font(b"F1", b"Helvetica");
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.text(b"F1", 8.0, 20.0, 184.0, "The water board");
+    /// #     page.text(b"F1", 10.0, 20.0, 140.0, "Rates are due in March.");
+    /// #     page.text(b"F1", 10.0, 20.0, 126.0, "They are paid at the office.");
+    /// #     page.text(b"F1", 8.0, 146.0, 8.0, "1");
+    /// # });
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.text(b"F1", 8.0, 20.0, 184.0, "The water board");
+    /// #     page.text(b"F1", 10.0, 20.0, 140.0, "Appeals are heard in April.");
+    /// #     page.text(b"F1", 10.0, 20.0, 126.0, "Who appeals is to be there.");
+    /// #     page.text(b"F1", 8.0, 146.0, 8.0, "2");
+    /// # });
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.text(b"F1", 8.0, 20.0, 184.0, "The water board");
+    /// #     page.text(b"F1", 10.0, 20.0, 140.0, "The office is closed in August.");
+    /// #     page.text(b"F1", 10.0, 20.0, 126.0, "It opens on the first of September.");
+    /// #     page.text(b"F1", 8.0, 146.0, 8.0, "3");
+    /// # });
+    /// # let document = tinker_pdf::Document::open(builder.finish())?;
+    /// use tinker_pdf::reading_order::{InferenceOptions, InferredPages};
+    ///
+    /// let mut pages: InferredPages = document.inferred_pages(1..9, &InferenceOptions::default());
+    /// let (index, order) = pages.next().ok_or("a page")?;
+    /// assert_eq!(index, 1);
+    /// assert!(order.plain_text().contains("Appeals are heard in April."));
+    /// // What is written out before the next is read need not all be held.
+    /// assert_eq!(pages.map(|(index, _)| index).collect::<Vec<u32>>(), [2]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn inferred_pages(
         &self,
@@ -1230,6 +1723,44 @@ impl Document {
 /// The pages [`Document::inferred_pages`] infers, each with its index, in
 /// page order: an iterator, so a document's pages are written out as they are
 /// inferred rather than held at once.
+///
+/// A search that is over with the page that it was looking for, and reads none
+/// after it:
+///
+/// ```
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 8.0, 20.0, 184.0, "The water board");
+/// #     page.text(b"F1", 10.0, 20.0, 140.0, "Rates are due in March.");
+/// #     page.text(b"F1", 10.0, 20.0, 126.0, "They are paid at the office.");
+/// #     page.text(b"F1", 8.0, 146.0, 8.0, "1");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 8.0, 20.0, 184.0, "The water board");
+/// #     page.text(b"F1", 10.0, 20.0, 140.0, "Appeals are heard in April.");
+/// #     page.text(b"F1", 10.0, 20.0, 126.0, "Who appeals is to be there.");
+/// #     page.text(b"F1", 8.0, 146.0, 8.0, "2");
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.text(b"F1", 8.0, 20.0, 184.0, "The water board");
+/// #     page.text(b"F1", 10.0, 20.0, 140.0, "The office is closed in August.");
+/// #     page.text(b"F1", 10.0, 20.0, 126.0, "It opens on the first of September.");
+/// #     page.text(b"F1", 8.0, 146.0, 8.0, "3");
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::reading_order::{InferenceOptions, InferredPages};
+///
+/// let mut pages: InferredPages = document.inferred_pages(0..3, &InferenceOptions::default());
+/// let found = loop {
+///     let (index, order) = pages.next().ok_or("it is on none")?;
+///     if order.plain_text().contains("Appeals") {
+///         break index;
+///     }
+/// };
+/// assert_eq!(found, 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct InferredPages {
     batch: Batch,
     /// The next page to infer.
