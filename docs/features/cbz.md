@@ -240,15 +240,16 @@ which the writer's compressed-image path does not carry), `PlanarConfiguration`
 edge tile is stored padded out to the tile size), 16-bit samples in an `II`
 file (8.9.5.2's are big-endian), PackBits (7.4.5 reads the byte 128 as
 end-of-data where TIFF 6.0 §9 reads it as a no-op, so a PackBits strip is not a
-`/RunLengthDecode` stream), LZW in the pre-1993 bit order, a JPEG strip that is
-arithmetic-coded or whose frame is not of the directory's size, and **more than
-one strip** that is no fax. That last one is
-decided per filter rather than waved at, and the three say no for three different
-reasons: a second LZW strip is past an EndOfInformation
-code, a second zlib header would be read as compressed data, and two JPEG
-datastreams end to end are not a JPEG. It costs less than it sounds, because
-`RowsPerStrip` defaults to 2^32-1 (TIFF 6.0 p.39) and a writer that does not
-set it has written exactly one strip.
+`/RunLengthDecode` stream), LZW in the pre-1993 bit order, ink or RGB on a scale
+of its own (a `DotRange` or a `ReferenceBlackWhite` that is not all of the codes:
+a component of a device space has none), a JPEG strip that is arithmetic-coded or
+whose frame is not of the directory's size, and **more than one strip** that is no
+fax. That last one is decided per filter rather than waved at, and the three say no
+for three different reasons: a second LZW strip is past an EndOfInformation code, a
+second zlib header would be read as compressed data, and two JPEG datastreams end to
+end are not a JPEG. It costs less than it sounds, because `RowsPerStrip` defaults to
+2^32-1 (TIFF 6.0 p.39) and a writer that does not set it has written exactly one
+strip.
 
 **Five more shapes of TIFF.** A CMYK file takes the same routes into
 `/DeviceCMYK` — a deflated or LZW strip placed, anything else decoded — since

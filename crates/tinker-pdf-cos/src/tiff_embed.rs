@@ -61,7 +61,7 @@
 //! | 16-bit samples in an `II` file | 8.9.5.2's samples are big-endian; a little-endian file's are not | decode (swapped) |
 //! | `SampleFormat` 2 or 3, or 32 bits | a signed or floating-point sample is a number, not an intensity, and Table 89 stops at 16 bits; `tiff.rs`'s `TiffSampleRange` maps it | decode |
 //! | `ExtraSamples` | PDF wants a separate `/SMask` image, so the samples have to be split | decode, split, `/SMask` |
-//! | A `DotRange` that is not all of the codes, or inks other than CMYK's | no component of a device space is on a scale of its own, and none is an ink but those four | decode |
+//! | A `DotRange`, or an RGB file's `ReferenceBlackWhite`, that is not all of the codes, and inks other than CMYK's | no component of a device space is on a scale of its own, and none is an ink but those four | decode |
 //! | YCbCr under any coding but a JPEG's, or by other numbers than JFIF's | a filter undoes a coding, and only `/DCTDecode` converts, by JFIF's numbers | decode |
 //! | Tiles | an edge tile is stored padded out to the tile size (p.67), so even one tile is not the raster its dictionary would declare | decode |
 //! | Everything else | — | **pass through** |
@@ -440,7 +440,8 @@ fn choose(scan: &TiffScan<'_>) -> Option<Placed> {
     }
     // A signed or floating-point sample is a number that `tiff.rs` maps onto
     // an intensity; a placed strip would hand the renderer the bits unmapped.
-    if scan.sample_format != TiffSampleFormat::Unsigned {
+    // It would do so with a code of ink or of light on a scale of its own.
+    if scan.sample_format != TiffSampleFormat::Unsigned || !scan.has_whole_range() {
         return None;
     }
 
@@ -563,11 +564,7 @@ fn choose(scan: &TiffScan<'_>) -> Option<Placed> {
             let (space, colors) = match (scan.photometric, scan.samples_per_pixel) {
                 (TiffPhotometric::BlackIsZero, 1) => (PlacedSpace::Gray, 1),
                 (TiffPhotometric::Rgb, 3) => (PlacedSpace::Rgb, 3),
-                (TiffPhotometric::Separated, 4)
-                    if scan.inks.is_none() && scan.inks_have_whole_range() =>
-                {
-                    (PlacedSpace::Cmyk, 4)
-                }
+                (TiffPhotometric::Separated, 4) if scan.inks.is_none() => (PlacedSpace::Cmyk, 4),
                 // 8.6.6.3 caps `/hival` at 255, so an indexed image is at most
                 // eight bits whatever TIFF would allow.
                 (TiffPhotometric::Palette, 1) if scan.bits_per_sample <= 8 => {

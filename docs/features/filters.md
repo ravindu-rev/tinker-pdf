@@ -1147,6 +1147,17 @@ green and blue inks among them the image is `/DeviceRGB`, each ink taking its
 amount of the light the others leave, as `(1 − c)(1 − k)` is for the four; an ink
 of any other name is left out and the image not complete; and a file with no
 other is refused.
+**RGB with a `ReferenceBlackWhite`** (§20) is handed back from the codes that the
+field has for black to those it has for white, at any depth, under any coding and
+in strips, tiles or planes. A code in the footroom under the one or in the
+headroom over the other is held to it, and an opacity beside the colours has all
+of its codes. As a `DotRange` is, a field whose codes all fit a byte under wider
+samples is taken for one of eight bits. A field of every code there is changes
+nothing. Nor does one whose codes cannot be RGB's: one without black's code under
+white's, both within the depth, for each of the three colours, and one that has the
+black of green and of blue in the middle of the codes, as §20 has a chrominance's.
+That is the field of a YCbCr file, left in the directory by whatever made an RGB
+one of it, whose samples are of those codes no more.
 **`PhotometricInterpretation` 6, YCbCr** (§21), is handed back as RGB under every
 coding that holds more than bits, at up to sixteen of them. The chrominance is in
 data units with its group of 1, 2 or 4 columns and rows of luminance, or in
@@ -1211,7 +1222,9 @@ spliced in front — and 6's whole stream with Adobe's marker there, where the
 components are RGB and nothing in it says so to a filter that takes three for
 YCbCr — and 8 and 32946 become `/FlateDecode`, with `/Predictor 2` where the file
 used one. A single-strip file of any of those reaches the page
-as its own bytes and no raster is built. A fax of several strips is their bytes
+as its own bytes and no raster is built, but for ink or RGB on a scale of its own,
+by a `DotRange` or a `ReferenceBlackWhite`, which is decoded: a filter undoes a
+coding and no more. A fax of several strips is their bytes
 end to end where every row is coded by itself, and otherwise its rows coded
 again as one T.6 stream, no bit of them lost. `TiffRoute` says which of the
 routes a file took, because "the picture is right" and "the pass-through

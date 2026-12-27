@@ -2383,14 +2383,20 @@ fn an_ink_on_a_scale_of_its_own_is_put_on_the_whole_one() {
     ] {
         let file = separated(8, 4, strip.clone(), fields);
         let scan = tiff_scan(&file).expect("scans");
-        assert_eq!(scan.inks_have_whole_range(), ranges == [whole; 4], "{what}");
+        assert_eq!(scan.has_whole_range(), ranges == [whole; 4], "{what}");
         let img = scan.decode(&CAP).expect("decodes");
         assert_eq!(img.colour, TiffColour::Cmyk, "{what}");
         assert_eq!(samples_of(&img), of(ranges), "{what}");
     }
 
-    // An opacity beside the inks is no ink.
-    let fields = vec![short(TAG_EXTRA_SAMPLES, 2), range(&[20, 220])];
+    // An opacity beside the inks is no ink: it has all the codes of its depth,
+    // whatever §19's two fields say there is in the image.
+    let fields = vec![
+        short(TAG_EXTRA_SAMPLES, 2),
+        range(&[20, 220]),
+        short(TAG_S_MIN_SAMPLE_VALUE, 50),
+        short(TAG_S_MAX_SAMPLE_VALUE, 200),
+    ];
     let file = separated(8, 5, vec![20, 220, 120, 0, 100], fields);
     let img = tiff_decode(&file, &CAP).expect("decodes");
     assert_eq!(
@@ -2409,7 +2415,366 @@ fn an_ink_on_a_scale_of_its_own_is_put_on_the_whole_one() {
         let img = tiff_decode(&file, &CAP).expect("decodes");
         assert_eq!(samples_of(&img), [0, 0, 32_768, 65_535], "{codes:?}");
     }
+
+    // The codes are of the directory's depth, whatever depth a coder has its samples
+    // out at: four bits here, of a decoder that hands out eight.
+    let codes = [0u8, 5, 10, 13, 15, 7];
+    let fields = vec![
+        short(TAG_INK_SET, 2),
+        short(TAG_COMPRESSION, 34712),
+        range(&[5, 13]),
+    ];
+    let strip = jpeg_2000((2, 1), 4, &codes);
+    let file = three(4, (2, 1), 5, fields).segments(vec![strip], false);
+    let img = tiff_decode(&file.build(), &CAP).expect("decodes");
+    assert_eq!(img.colour, TiffColour::Inks(3));
+    let expect = codes.map(|code| level(code, 5.0, 13.0));
+    assert_eq!(samples_of(&img), expect);
 }
+
+// ---- the codes of black and of white (§20) -----------------------------
+
+/// A JPEG 2000 codestream of three samples a pixel, a byte each and `precision` bits
+/// of it, which are its own again when it is decoded.
+fn jpeg_2000(size: (u32, u32), precision: u8, samples: &[u8]) -> Vec<u8> {
+    let source = crate::JpxSource {
+        width: size.0,
+        height: size.1,
+        components: 3,
+        precision,
+        signed: false,
+        colour: crate::JpxColour::Srgb,
+        stride: size.0 as usize * 3,
+        data: samples,
+    };
+    crate::jpx_encode(&source, &crate::JpxOptions::default()).expect("it encodes")
+}
+
+/// `code` by §20: "FullRangeValue = (code - ReferenceBlack) * CodingRange /
+/// (ReferenceWhite - ReferenceBlack)", the coding range being `most`, and no less than
+/// black nor more than white.
+fn section_20(code: u32, [black, white]: [u32; 2], most: u32) -> u32 {
+    let [code, black, white, most] = [code, black, white, most].map(f64::from);
+    let full = (code - black) * most / (white - black);
+    full.clamp(0.0, most).round() as u32
+}
+
+/// §20's codes for "CCIR Recommendation 601.1 headroom/footroom" in RGB.
+const VIDEO: [u32; 2] = [16, 235];
+
+/// The field with one black and one white for all three colours.
+fn between([black, white]: [u32; 2]) -> Tag {
+    reference([black, white, black, white, black, white])
+}
+
+/// **An RGB image that keeps codes under its black and over its white is handed back
+/// from the one to the other** (§20), whatever its samples are coded in and however it
+/// is cut up; and without the field its samples are the codes they are.
+#[test]
+fn an_rgb_image_is_put_between_its_own_black_and_white() {
+    let level = |code: u8| section_20(code.into(), VIDEO, 255) as u8;
+    assert_eq!(
+        [0, 16, 17, 125, 234, 235, 255].map(level),
+        [0, 0, 1, 127, 254, 255, 255]
+    );
+    // Every code there is, three times over.
+    let codes: Vec<u8> = (0..16 * 16 * 3u32).map(|at| (at * 7) as u8).collect();
+    let differenced = codes.chunks_exact(48).flat_map(|row| {
+        let left = |at: usize| at.checked_sub(3).map_or(0, |at| row[at]);
+        let own = row.iter().enumerate();
+        own.map(move |(at, code)| code.wrapping_sub(left(at)))
+            .collect::<Vec<u8>>()
+    });
+    let differenced: Vec<u8> = differenced.collect();
+    let plane = |c: usize| codes.iter().skip(c).step_by(3).copied().collect();
+    let coding = |number| vec![short(TAG_COMPRESSION, number), long(TAG_ROWS_PER_STRIP, 16)];
+    let adobe = marker(0xEE, b"Adobe\x00\x64\x00\x00\x00\x00\x00");
+    let block = |bx: usize, by: usize, c: usize| [4u8, 16, 100, 235, 250][(bx + 2 * by + c) % 5];
+    let frame = flat_frame((16, 16), 3, block);
+    let jpeg = whole_jpeg(&adobe, &frame);
+    // What it is, the fields that say so, the segments, and whether they are tiles.
+    type Way = (&'static str, Vec<Tag>, Vec<Vec<u8>>, bool);
+    let ways: [Way; 11] = [
+        ("as they are", coding(1), vec![codes.clone()], false),
+        (
+            "PackBits",
+            coding(32773),
+            vec![encode_packbits(&codes)],
+            false,
+        ),
+        (
+            "LZW",
+            coding(5),
+            vec![encode_lzw(&codes, true, true)],
+            false,
+        ),
+        (
+            "LZW with its bits the other way about",
+            coding(5),
+            vec![encode_lzw(&codes, false, false)],
+            false,
+        ),
+        (
+            "Deflate",
+            coding(8),
+            vec![crate::zlib_compress(&codes)],
+            false,
+        ),
+        (
+            "Deflate over differences",
+            [coding(8), vec![short(TAG_PREDICTOR, 2)]].concat(),
+            vec![crate::zlib_compress(&differenced)],
+            false,
+        ),
+        (
+            "JPEG 2000",
+            coding(34712),
+            vec![jpeg_2000((16, 16), 8, &codes)],
+            false,
+        ),
+        ("JPEG", coding(7), vec![jpeg], false),
+        (
+            "strips",
+            vec![long(TAG_ROWS_PER_STRIP, 5)],
+            codes.chunks(5 * 48).map(<[u8]>::to_vec).collect(),
+            false,
+        ),
+        (
+            "planes",
+            [coding(1), vec![short(TAG_PLANAR_CONFIGURATION, 2)]].concat(),
+            vec![plane(0), plane(1), plane(2)],
+            false,
+        ),
+        (
+            "a tile",
+            vec![long(TAG_TILE_WIDTH, 16), long(TAG_TILE_LENGTH, 16)],
+            vec![codes.clone()],
+            true,
+        ),
+    ];
+    for (what, fields, segments, tiled) in ways {
+        let read = |field: Option<Tag>| {
+            let fields = fields.iter().cloned().chain(field).collect();
+            let file = three(8, (16, 16), 2, fields).segments(segments.clone(), tiled);
+            tiff_decode(&file.build(), &CAP).expect("decodes")
+        };
+        let plain = read(None);
+        match what {
+            // The inverse transform's own rounding, and no more.
+            "JPEG" => assert!(plain.data.iter().enumerate().all(|(at, code)| {
+                let own = block(at / 3 % 16 / 8, at / 48 / 8, at % 3);
+                code.abs_diff(own) <= 1
+            })),
+            _ => assert_eq!(plain.data, codes, "{what}"),
+        }
+        let image = read(Some(between(VIDEO)));
+        let expect: Vec<u8> = plain.data.iter().map(|&code| level(code)).collect();
+        assert_eq!(image.data, expect, "{what}");
+        assert!(image.complete, "{what}");
+        assert_eq!(
+            (image.colour, image.bits_per_component, image.warnings),
+            (plain.colour, 8, plain.warnings),
+            "{what}"
+        );
+    }
+
+    // The whole stream that `Compression` 6 has.
+    let stream = whole_jpeg(&adobe, &frame);
+    let shape = Simple {
+        little: true,
+        width: 16,
+        height: 16,
+        depth: 8,
+        samples: 3,
+        photometric: 2,
+        compression: 6,
+    };
+    let read = |field: Option<Tag>| {
+        let own = |at| [long(513, at)].into_iter().chain(field.clone()).collect();
+        tiff_decode(&old_style(shape, &stream, own), &CAP).expect("decodes")
+    };
+    let expect = read(None).data.into_iter().map(level);
+    assert_eq!(read(Some(between(VIDEO))).data, expect.collect::<Vec<u8>>());
+
+    // A pair for each colour, which is a number and a part of one.
+    let mut field = reference([0, 255, 16, 235, 10, 210]);
+    let Values::Rationals(codes) = &mut field.values else {
+        panic!("six rationals");
+    };
+    codes[4] = (21, 2);
+    let file = three(8, (1, 2), 2, vec![field]).segments(vec![vec![90; 6]], false);
+    let image = tiff_decode(&file.build(), &CAP).expect("decodes");
+    // (90 - 10.5) * 255 / (210 - 10.5), which is 101.6.
+    let pixel = [90, section_20(90, VIDEO, 255) as u8, 102];
+    assert_eq!(image.data, [pixel; 2].concat());
+}
+
+/// **The codes are of the depth's** ("CodingRange = 2 ** BitsPerSample - 1", §20),
+/// whatever order its bytes are in and at whatever depth a coder has the samples; and
+/// where all six fit a byte that the samples do not, they are of eight bits, which a
+/// writer that has one field for every depth gives them in.
+#[test]
+fn the_codes_of_black_and_of_white_are_of_the_depth() {
+    let read = |little: bool, bits: u16, size: (u32, u32), fields: Vec<Tag>, strip: Vec<u8>| {
+        let file = TiffFile::new(little)
+            .tag(long(TAG_IMAGE_WIDTH, size.0))
+            .tag(long(TAG_IMAGE_LENGTH, size.1))
+            .tag(shorts(TAG_BITS_PER_SAMPLE, &[bits; 3]))
+            .tag(short(TAG_PHOTOMETRIC, 2))
+            .tag(short(TAG_SAMPLES_PER_PIXEL, 3));
+        let file = fields.into_iter().fold(file, TiffFile::tag);
+        let file = file.segments(vec![strip], false).build();
+        let image = tiff_decode(&file, &CAP).expect("decodes");
+        assert!(image.complete, "{bits} bits");
+        (image.bits_per_component, samples_of(&image))
+    };
+    let expect = |codes: &[u32], pair: [u32; 2], most: u32| -> Vec<u32> {
+        let each = codes.iter().map(|&code| section_20(code, pair, most));
+        each.collect()
+    };
+
+    let four = [0u32, 1, 2, 7, 14, 15];
+    let packed = in_bits(4, &four.map(u64::from));
+    let coded = jpeg_2000((2, 1), 4, &four.map(|code| code as u8));
+    for (compression, strip) in [(1, packed), (34712, coded)] {
+        let fields = vec![short(TAG_COMPRESSION, compression), between([1, 14])];
+        let read = read(false, 4, (2, 1), fields, strip);
+        assert_eq!(read, (8, expect(&four, [1, 14], 255)), "{compression}");
+    }
+
+    let wide = [0u32, 4112, 4113, 32_768, 60_395, 65_535];
+    for (pair, little) in [
+        ([4112, 60_395], false),
+        ([4112, 60_395], true),
+        (VIDEO, false),
+        (VIDEO, true),
+    ] {
+        let bytes = |&code: &u32| match little {
+            true => (code as u16).to_le_bytes(),
+            false => (code as u16).to_be_bytes(),
+        };
+        let strip = wide.iter().flat_map(bytes).collect();
+        let read = read(little, 16, (2, 1), vec![between(pair)], strip);
+        let expect = expect(&wide, [4112, 60_395], 65_535);
+        assert_eq!(read, (16, expect), "{pair:?}, {little}");
+    }
+
+    let widest = [0u32, 0x1000_0000, 0x2000_0000, 0x8000_0000, 0xEB00_0000, !0];
+    let strip = widest.iter().flat_map(|code| code.to_be_bytes()).collect();
+    let pair = [0x1000_0000, 0xEB00_0000];
+    let read_widest = read(false, 32, (2, 1), vec![between(pair)], strip);
+    assert_eq!(read_widest, (16, expect(&widest, pair, 65_535)));
+
+    // A frame of twelve bits, under its own depth and under one of sixteen.
+    let frame: &[u8] = include_bytes!("../../../../fuzz/corpus/jpeg/lossless-scans-apart.jpg");
+    let direct = crate::jpeg_decode_wide(frame, 1 << 20, crate::JpegTransform::None);
+    let direct = direct.expect("the strip is a JPEG");
+    assert_eq!(direct.precision, 12);
+    let own: Vec<u32> = direct.samples.iter().map(|&code| code.into()).collect();
+    let deeper: Vec<u32> = own.iter().map(|c| (c * 65_535 + 2_047) / 4_095).collect();
+    for (bits, codes, pair) in [(12, own, [256, 3760]), (16, deeper, [4112, 60_395])] {
+        let fields = vec![short(TAG_COMPRESSION, 7), between(pair)];
+        let read = read(false, bits, (9, 6), fields, frame.to_vec());
+        assert_eq!(read, (16, expect(&codes, pair, 65_535)), "{bits} bits");
+    }
+}
+
+/// **A field that has nothing to undo changes nothing**, down to what the scan says of
+/// the file: one of every code there is, "the default special case of no headroom or
+/// footroom", and one that is not of an RGB image's codes, a YCbCr image's among them.
+/// Nor is it "used with other PhotometricInterpretation values", or of samples that
+/// are no codes.
+#[test]
+fn a_field_of_every_code_there_is_changes_nothing() {
+    let strip: Vec<u8> = (0..4 * 4 * 8).map(|at| (at * 37) as u8).collect();
+    let same = |what: &str, field: Tag, file: &dyn Fn(Vec<Tag>) -> Vec<u8>| {
+        let (with, without) = (file(vec![field]), file(vec![]));
+        let scan = tiff_scan(&with).expect("scans");
+        let plain = tiff_scan(&without).expect("scans");
+        assert!(scan.has_whole_range(), "{what}");
+        assert_eq!(scan, plain, "{what}");
+        assert_eq!(scan.decode(&CAP), plain.decode(&CAP), "{what}");
+    };
+    let rgb = |bits: u16| {
+        let strip = strip[..4 * 4 * 3 * usize::from(bits) / 8].to_vec();
+        move |more| {
+            let file = three(bits, (4, 4), 2, more);
+            file.segments(vec![strip.clone()], false).build()
+        }
+    };
+    for (what, bits, codes) in [
+        ("every code", 8, [0, 255, 0, 255, 0, 255]),
+        ("of sixteen bits", 16, [0, 65_535, 0, 65_535, 0, 65_535]),
+        ("of eight, at sixteen", 16, [0, 255, 0, 255, 0, 255]),
+        ("black over white", 8, [235, 16, 235, 16, 235, 16]),
+        ("one pair of no codes", 8, [16, 235, 16, 235, 90, 90]),
+        ("past the depth's", 8, [0, 256, 0, 256, 0, 256]),
+        ("YCbCr's", 8, [0, 255, 128, 255, 128, 255]),
+        ("YCbCr's in video", 8, [15, 235, 128, 240, 128, 240]),
+        (
+            "YCbCr's of eight, at sixteen",
+            16,
+            [0, 255, 128, 255, 128, 255],
+        ),
+    ] {
+        same(what, reference(codes), &rgb(bits));
+    }
+    let mut five = between(VIDEO);
+    five.values = Values::Rationals(vec![(16, 1), (235, 1), (16, 1), (235, 1), (16, 1)]);
+    same("five numbers", five, &rgb(8));
+
+    // Grey, a palette and ink; and red, green and blue that are not codes.
+    let map: Vec<u16> = (0..768u32).map(|at| (at * 85) as u16).collect();
+    let map = shorts(TAG_COLOR_MAP, &map);
+    let signed = shorts(TAG_SAMPLE_FORMAT, &[2; 3]);
+    for (what, photometric, samples, own) in [
+        ("grey", 1, 1, None),
+        ("a palette", 3, 1, Some(map)),
+        ("ink", 5, 4, None),
+        ("signed samples", 2, 3, Some(signed)),
+    ] {
+        same(what, between(VIDEO), &|more| {
+            let count = usize::from(samples);
+            let file = TiffFile::new(false)
+                .tag(long(TAG_IMAGE_WIDTH, 4))
+                .tag(long(TAG_IMAGE_LENGTH, 4))
+                .tag(shorts(TAG_BITS_PER_SAMPLE, &vec![8; count]))
+                .tag(short(TAG_PHOTOMETRIC, photometric))
+                .tag(short(TAG_SAMPLES_PER_PIXEL, samples));
+            let fields = own.clone().into_iter().chain(more);
+            let file = fields.fold(file, TiffFile::tag);
+            file.segments(vec![strip[..16 * count].to_vec()], false)
+                .build()
+        });
+    }
+}
+
+/// **The codes are the colours' and no opacity's**, and an opacity that was multiplied
+/// into the colours is divided out of what they are, not out of their codes.
+#[test]
+fn an_opacity_beside_codes_of_black_and_white_has_all_of_its_own() {
+    let read = |associated: u16, pixel: [u8; 4]| {
+        let file = TiffFile::new(false)
+            .tag(long(TAG_IMAGE_WIDTH, 1))
+            .tag(long(TAG_IMAGE_LENGTH, 1))
+            .tag(shorts(TAG_BITS_PER_SAMPLE, &[8; 4]))
+            .tag(short(TAG_PHOTOMETRIC, 2))
+            .tag(short(TAG_SAMPLES_PER_PIXEL, 4))
+            .tag(short(TAG_EXTRA_SAMPLES, associated))
+            .tag(between(VIDEO));
+        let file = file.segments(vec![pixel.to_vec()], false).build();
+        let image = tiff_decode(&file, &CAP).expect("decodes");
+        assert_eq!(image.colour, TiffColour::Rgba);
+        image.data
+    };
+    assert_eq!(read(2, [16, 235, 125, 235]), [0, 255, 127, 235]);
+    // Half of 200, of 100 and of none, which are 100 and 50 of 255 in the codes; and
+    // back, by the division an associated opacity has anywhere.
+    let half = |level: u32| ((level * 255 + 64) / 128) as u8;
+    assert_eq!(read(1, [102, 59, 16, 128]), [half(100), half(50), 0, 128]);
+}
+
+// ---- directories after the first ---------------------------------------
 
 /// `tiff_scan_directory` reaches every directory of the chain, carries each
 /// one's `NewSubfileType`, and refuses an index past the end.
@@ -4586,12 +4951,20 @@ fn write_the_fuzz_seeds() {
         short(338, 2),
     ];
     let inks = separated(8, 4, (0..16).map(|at| at * 16).collect(), inks);
+    // Codes of sixteen bits on either side of a black and a white.
+    let video: Vec<u8> = (0..24u16)
+        .flat_map(|at| (at * 2_800).to_be_bytes())
+        .collect();
+    let video = three(16, (4, 2), 2, vec![between([4112, 60_395])])
+        .segments(vec![video], false)
+        .build();
 
     for (name, bytes) in [
         ("ycbcr-data-units", [&[0x03u8][..], &units].concat()),
         ("ycbcr-planes", [&[0x03][..], &planes].concat()),
         ("cielab4", [&[0x03][..], &lab].concat()),
         ("inks-dot-range", [&[0x03][..], &inks].concat()),
+        ("rgb16-reference", [&[0x03][..], &video].concat()),
         ("jpeg-strip", [&[0x03u8][..], &jpeg].concat()),
         ("jpeg-interchange-stream", [&[0x03][..], &old_jpeg].concat()),
         ("lzw-rgb-strip", [&[0x03u8][..], &strip_lzw].concat()),

@@ -759,9 +759,35 @@ fn an_image_of_other_inks_goes_in_by_their_names() {
     );
 }
 
+/// `ReferenceBlackWhite` of six codes, each over one.
+fn reference(codes: [u32; 6]) -> Tag {
+    let rationals = codes.into_iter().flat_map(|code| [code, 1]);
+    Tag {
+        tag: 532,
+        kind: 5,
+        count: 6,
+        payload: rationals.flat_map(u32::to_be_bytes).collect(),
+    }
+}
+
+/// `bytes` behind `Compression` 5 (§13), each a code of its own and the table cleared
+/// before a code is of more than nine bits.
+fn lzw(bytes: &[u8]) -> Vec<u8> {
+    let codes = bytes.chunks(200).flat_map(|run| {
+        let run = run.iter().map(|&byte| u32::from(byte));
+        [256].into_iter().chain(run)
+    });
+    let nine = |code: u32| (0..9).rev().map(move |bit| ((code >> bit) & 1) as u8);
+    let mut bits: Vec<u8> = codes.chain([257]).flat_map(nine).collect();
+    bits.resize(bits.len().next_multiple_of(8), 0);
+    let byte = |bits: &[u8]| bits.iter().fold(0, |held, bit| (held << 1) | bit);
+    bits.chunks(8).map(byte).collect()
+}
+
 /// What a device space cannot say of a strip's samples sends it to the decoder:
 /// ink on a scale of its own, luminance and chrominance under a coding that only
-/// undoes itself, and a JPEG's by other numbers than the filter's.
+/// undoes itself, and a JPEG's by other numbers than the filter's. Red, green and blue
+/// on one are the next test's.
 #[test]
 fn samples_on_a_scale_of_their_own_are_not_placed() {
     let cmyk = |range: Option<[u16; 2]>| {
@@ -804,15 +830,72 @@ fn samples_on_a_scale_of_their_own_are_not_placed() {
         ([15, 235, 128, 240, 128, 240], TiffRoute::Decoded),
     ] {
         let mut tags = base(8, 8, 8, 3, 6, 7);
-        let rationals = codes.iter().flat_map(|&code| [code, 1]);
-        tags.push(Tag {
-            tag: 532,
-            kind: 5,
-            count: 6,
-            payload: rationals.flat_map(u32::to_be_bytes).collect(),
-        });
+        tags.push(reference(codes));
         let image = tiff_image(&build(tags, vec![jpeg.clone()]), &CAP).expect("reads");
         assert_eq!(image.route(), route, "{codes:?}");
+    }
+}
+
+/// **RGB between codes of its own is decoded, under each coding that a filter reads**,
+/// and is `/DeviceRGB` from the code of black to that of white (§20); and where the
+/// field has every code there is, the strip goes in as it does without the field, and
+/// the document is the same to the byte.
+#[test]
+fn rgb_between_codes_of_its_own_is_not_placed() {
+    let (width, height) = (20u32, 9u32);
+    let pixels: Vec<u8> = (0..width * height * 3).map(|at| (at * 7) as u8).collect();
+    let jpeg = tinker_pdf_filters::jpeg_encode(
+        &tinker_pdf_filters::JpegSource {
+            width,
+            height,
+            colour: tinker_pdf_filters::JpegSourceColour::Rgb,
+            stride: width as usize * 3,
+            data: &pixels,
+        },
+        &tinker_pdf_filters::JpegOptions::default(),
+    );
+    let source = JpxSource {
+        width,
+        height,
+        components: 3,
+        precision: 8,
+        signed: false,
+        colour: JpxColour::Srgb,
+        stride: width as usize * 3,
+        data: &pixels,
+    };
+    let codestream = jpx_encode(&source, &JpxOptions::default());
+    for (compression, strip, route) in [
+        (5u16, lzw(&pixels), TiffRoute::Placed),
+        (8, zlib_compress(&pixels), TiffRoute::Placed),
+        (7, jpeg.expect("it encodes"), TiffRoute::Placed),
+        (34712, codestream.expect("it encodes"), TiffRoute::Wrapped),
+    ] {
+        let file = |codes: Option<[u32; 6]>| {
+            let mut tags = base(width, height, 8, 3, 2, compression);
+            tags.extend(codes.map(reference));
+            build(tags, vec![strip.clone()])
+        };
+        let read = |codes| tiff_image(&file(codes), &CAP).expect("reads");
+        let plain = read(None);
+        assert_eq!(plain.route(), route, "{compression}");
+        let every = read(Some([0, 255, 0, 255, 0, 255]));
+        assert_eq!(every.route(), route, "{compression}");
+        assert_eq!(write_one(&every), write_one(&plain), "{compression}");
+
+        let video = read(Some([16, 235, 16, 235, 16, 235]));
+        assert_eq!(video.route(), TiffRoute::Decoded, "{compression}");
+        assert!(video.complete(), "{compression}");
+        let (dict, data) = image_stream(&write_one(&video));
+        assert!(dict.contains("/DeviceRGB"), "{compression}: {dict}");
+        let data = flate_decode(&data, &CAP, None).expect("inflates").data;
+        let codes = tinker_pdf_filters::tiff_decode(&file(None), &CAP).expect("decodes");
+        let level = |&code: &u8| {
+            let full = (f64::from(code) - 16.0) * 255.0 / (235.0 - 16.0);
+            full.clamp(0.0, 255.0).round() as u8
+        };
+        let expect: Vec<u8> = codes.data.iter().map(level).collect();
+        assert_eq!(data, expect, "{compression}");
     }
 }
 

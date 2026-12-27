@@ -93,6 +93,15 @@
 //!   for Class Y", so a file without the field, or whose chrominance has its
 //!   black at code zero, is read by the numbers that Technical Note 2 gives as
 //!   JFIF's. A JPEG strip under those numbers is converted by its decoder.
+//! - **RGB with codes to spare.** `ReferenceBlackWhite` (§20) is read of an RGB
+//!   image too: the codes it has for black and for white go to the ends of the
+//!   range that is handed back, by §20's `FullRangeValue`, and one in the footroom
+//!   below the first or in the headroom above the second is held to it, as past a
+//!   `DotRange`. A field that has not two codes of the depth in that order for each
+//!   of the three colours is passed over, and so is one that has the black of green
+//!   and of blue in the middle of the codes. That is where §20 has the black of a
+//!   chrominance: the field is a YCbCr image's, left in the directory by whatever
+//!   made this image of that one.
 //! - **BigTIFF** — the magic 43 header, eight-byte offsets and counts, the
 //!   twenty-byte directory entry and the `LONG8`/`IFD8` types — is read by the
 //!   same walk as the classic layout, with the widths chosen once at the
@@ -709,8 +718,9 @@ pub struct TiffScan<'a> {
     /// How a sample of that depth is a number.
     pub sample_format: TiffSampleFormat,
     /// Per sample, the values the darkest and brightest intensities stand
-    /// for: of a signed or a floating-point one, and of an amount of ink, whose
-    /// `DotRange` (336) it is.
+    /// for: of a signed or a floating-point one; of an amount of ink, whose
+    /// `DotRange` (336) it is; and of a red, a green or a blue, whose
+    /// `ReferenceBlackWhite` (532) it is.
     pub sample_ranges: Vec<TiffSampleRange>,
     /// `SamplesPerPixel`, colour channels **and** extras.
     pub samples_per_pixel: u16,
@@ -750,6 +760,9 @@ pub struct TiffScan<'a> {
     /// Whether the one segment is the stream of `JPEGInterchangeFormat`, which
     /// is `Compression` 6: [`TiffCompression::Jpeg`] is 7 too.
     interchange: bool,
+    /// Whether the ranges of the colours, inks or red, green and blue, are a
+    /// `DotRange`'s or a `ReferenceBlackWhite`'s, and not all the codes there are.
+    own_scale: bool,
     /// Every strip or tile, in the order the offsets array gave them, each
     /// already checked to lie inside the file.
     pub segments: Vec<&'a [u8]>,
@@ -1625,7 +1638,7 @@ impl TiffScan<'_> {
                         }
                     } else {
                         let v = match stored.codes {
-                            true => self.code(raw, stored.bits),
+                            true => self.code(raw, stored.bits) as u32,
                             false => self.level(raw, channel, stored.bits, raster.unit),
                         };
                         raster.put(x, y, channel, v);
@@ -1649,14 +1662,15 @@ impl TiffScan<'_> {
     }
 
     /// A raw sample of `bits` bits as a code of the directory's depth, which is
-    /// what `ReferenceBlackWhite` has codes of.
-    fn code(&self, raw: u64, bits: u16) -> u32 {
-        let top = |bits: u16| (1u64 << bits.clamp(1, 16)) - 1;
-        let (from, to) = (top(bits), top(self.bits_per_sample));
-        match from == to {
-            true => raw as u32,
-            false => ((raw * to + from / 2) / from) as u32,
+    /// what `ReferenceBlackWhite` and `DotRange` have codes of. The two depths are
+    /// one but where a coder hands its samples out at its own, sixteen bits at most.
+    fn code(&self, raw: u64, bits: u16) -> u64 {
+        if bits == self.bits_per_sample {
+            return raw;
         }
+        let top = |bits: u16| (1u64 << bits.clamp(1, 32)) - 1;
+        let (from, to) = (top(bits), top(self.bits_per_sample));
+        (raw * to + from / 2) / from
     }
 
     /// Maps a raw sample of channel `channel` to an output intensity.
@@ -1664,13 +1678,12 @@ impl TiffScan<'_> {
     /// Unsigned samples up to sixteen bits are scaled to nearest, which for 1,
     /// 2 and 4 bits is the multiplication that the division 255/1, 255/3 and
     /// 255/15 reduces to — 255, 85 and 17. Everything else — signed, floating
-    /// point, unsigned at 32 bits, and an ink whose `DotRange` is not all of its
-    /// codes — goes through [`TiffSampleRange`], the mapping the module note
-    /// argues for.
+    /// point, unsigned at 32 bits, and a colour on a scale of its own — goes
+    /// through [`TiffSampleRange`], the mapping the module note argues for.
     fn intensity(&self, raw: u64, channel: usize, bits: u16, unit: usize) -> u32 {
         let max = if unit == 2 { 0xFFFFu32 } else { 0xFFu32 };
         let scaled = match self.sample_format {
-            TiffSampleFormat::Unsigned if bits <= 16 && !self.has_dot_range(channel) => {
+            TiffSampleFormat::Unsigned if bits <= 16 && !self.has_own_range(channel) => {
                 // At most sixteen bits wide, so the sample fits a `u32`.
                 let raw = raw as u32;
                 match (bits, unit) {
@@ -1687,28 +1700,26 @@ impl TiffScan<'_> {
                     .or(self.sample_ranges.last())
                     .copied()
                     .unwrap_or(TiffSampleRange { min: 0.0, max: 1.0 });
-                map_sample(raw, format, bits, range, max)
+                let code = self.code(raw, bits);
+                map_sample(code, format, self.bits_per_sample, range, max)
             }
         };
         scaled.min(max)
     }
 
-    /// Whether the samples of channel `channel` are amounts of an ink on a scale
-    /// of its own.
-    fn has_dot_range(&self, channel: usize) -> bool {
-        self.photometric == TiffPhotometric::Separated
-            && self.sample_format == TiffSampleFormat::Unsigned
-            && self.sample_ranges.get(channel).is_some_and(|range| {
-                let max = ((1u64 << self.bits_per_sample.clamp(1, 63)) - 1) as f64;
-                *range != TiffSampleRange { min: 0.0, max }
-            })
+    /// Whether the samples of channel `channel` are on a scale of their own: a
+    /// colour's, where one of the image's is, and never an opacity's.
+    fn has_own_range(&self, channel: usize) -> bool {
+        self.own_scale && channel < self.colour_channels()
     }
 
-    /// Whether every sample of ink is on the scale of its whole depth, zero for
-    /// none: whether `DotRange` says nothing.
+    /// Whether every ink, or every red, green and blue, is on the scale of its
+    /// whole depth, from none at zero to the most at its largest code: whether
+    /// `DotRange` and `ReferenceBlackWhite` say nothing. The scales of a YCbCr
+    /// image are in [`TiffScan::ycbcr`].
     #[must_use]
-    pub fn inks_have_whole_range(&self) -> bool {
-        !(0..self.colour_channels()).any(|channel| self.has_dot_range(channel))
+    pub fn has_whole_range(&self) -> bool {
+        !self.own_scale
     }
 
     /// A sample of `L*`, `a*` or `b*` (§23) at the output's depth: `L*` over
@@ -2570,15 +2581,20 @@ fn build_scan<'a>(
         sample_format,
         bits_per_sample,
     );
-    if photometric == TiffPhotometric::Separated && sample_format == TiffSampleFormat::Unsigned {
-        dot_ranges(
+    let own_scale = match (photometric, sample_format) {
+        (TiffPhotometric::Separated, TiffSampleFormat::Unsigned) => dot_ranges(
             fields,
             file,
             bits_per_sample,
             colour_channels,
             &mut sample_ranges,
-        );
-    }
+        ),
+        // §20 has codes, and a signed or a floating-point sample is none.
+        (TiffPhotometric::Rgb, TiffSampleFormat::Unsigned) => {
+            reference_ranges(fields, file, bits_per_sample, &mut sample_ranges)
+        }
+        _ => false,
+    };
 
     let predictor =
         u16::try_from(first_integer(fields, file, TAG_PREDICTOR).unwrap_or(1)).unwrap_or(u16::MAX);
@@ -2713,6 +2729,7 @@ fn build_scan<'a>(
         ccitt,
         jpeg_tables,
         interchange: interchange.is_some(),
+        own_scale,
         segments,
         little_endian: file.little_endian,
         pages,
@@ -2788,23 +2805,28 @@ fn ink_names(
     Ok(Some(names))
 }
 
+/// All the codes of `bits` bits, the first for none and the last for the most.
+fn whole_range(bits: u16) -> TiffSampleRange {
+    TiffSampleRange {
+        min: 0.0,
+        max: ((1u64 << bits.clamp(1, 63)) - 1) as f64,
+    }
+}
+
 /// `DotRange` (336, §16): the codes of no dot and of a whole one, a pair for
 /// every ink or one for them all, in place of the first `inks` ranges. A pair
 /// that is of no codes, or of none of the depth's, says nothing; and one that
 /// fits a byte where the samples do not is one of eight bits, as a `ColorMap`
-/// that does is.
+/// that does is. Whether any of them is not all the codes there are.
 fn dot_ranges(
     fields: &[Field],
     file: &Cursor<'_>,
     bits: u16,
     inks: usize,
     ranges: &mut [TiffSampleRange],
-) {
-    let most = ((1u64 << bits.clamp(1, 63)) - 1) as f64;
-    let whole = TiffSampleRange {
-        min: 0.0,
-        max: most,
-    };
+) -> bool {
+    let whole = whole_range(bits);
+    let most = whole.max;
     let codes = fields
         .iter()
         .find(|f| f.tag == TAG_DOT_RANGE)
@@ -2823,6 +2845,52 @@ fn dot_ranges(
     for (ink, range) in ranges.iter_mut().take(inks).enumerate() {
         *range = pair(ink).unwrap_or(whole);
     }
+    ranges.iter().take(inks).any(|range| *range != whole)
+}
+
+/// `ReferenceBlackWhite` (532, §20) of an RGB image: the codes of black and of white
+/// for the red, the green and the blue, in place of the first three ranges. Whether
+/// there are any to put there.
+///
+/// There are none where the field has the two ends of the depth, "the default special
+/// case of no headroom or footroom"; where one of its pairs is not two codes of the
+/// depth with black's under white's, there being "footroom codes below ReferenceBlack
+/// and headroom codes above ReferenceWhite"; and where it has the black of green and
+/// of blue in the middle of the codes, as §20 has a chrominance's, which makes it the
+/// field of the YCbCr image that this one was made from. One that fits a byte where
+/// the samples do not is of eight bits, as a `DotRange` is.
+fn reference_ranges(
+    fields: &[Field],
+    file: &Cursor<'_>,
+    bits: u16,
+    ranges: &mut [TiffSampleRange],
+) -> bool {
+    let whole = whole_range(bits);
+    let field = fields.iter().find(|f| f.tag == TAG_REFERENCE_BLACK_WHITE);
+    let codes = field.map(|f| numbers(file, f)).unwrap_or_default();
+    let Some(codes) = codes.first_chunk::<6>() else {
+        return false;
+    };
+    let of_a_byte = bits > 8 && codes.iter().all(|&code| code <= 255.0);
+    let most = if of_a_byte { 255.0 } else { whole.max };
+    let middle = (most + 1.0) / 2.0;
+    let of_ycbcr = codes[2] == middle && codes[4] == middle && codes[0] != middle;
+    let can_be = |pair: &[f64]| pair[0] >= 0.0 && pair[0] < pair[1] && pair[1] <= most;
+    if of_ycbcr || !codes.chunks_exact(2).all(can_be) {
+        return false;
+    }
+    let scale = whole.max / most;
+    let stated = [0, 2, 4].map(|at| TiffSampleRange {
+        min: codes[at] * scale,
+        max: codes[at + 1] * scale,
+    });
+    if stated == [whole; 3] {
+        return false;
+    }
+    for (range, stated) in ranges.iter_mut().zip(stated) {
+        *range = stated;
+    }
+    true
 }
 
 /// §21's three fields and §20's, where each says something that can be, and
