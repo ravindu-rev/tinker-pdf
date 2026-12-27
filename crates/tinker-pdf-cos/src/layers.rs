@@ -38,6 +38,32 @@ pub(crate) const MAX_CONFIGURATIONS: usize = 256;
 /// [`LayerMembership::when`] makes one of what is to hold. `DocumentBuilder::add_layer_membership`
 /// and `DocumentEditor::add_layer_membership` write one, and what they return stands wherever a
 /// layer does that content is put in.
+///
+/// A dimension on a plan of a house, which is of use only beside the wall and the pipe that it
+/// is between:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Object};
+/// use tinker_pdf_cos::{LayerMembership, LayerPolicy};
+///
+/// let mut builder = DocumentBuilder::new();
+/// let walls = builder.add_layer("Walls", true).ok_or("no layers")?;
+/// let pipes = builder.add_layer("Pipes", true).ok_or("no layers")?;
+/// let both = LayerMembership::new(LayerPolicy::AllOn, vec![walls, pipes]);
+/// let dimension = builder.add_layer_membership(&both).ok_or("no such layers")?;
+/// builder.add_page(200.0, 100.0, |page| {
+///     page.optional(dimension, |page| page.raw(b"20 50 m 80 50 l S"));
+/// });
+/// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let resources = "/Root/Pages/Kids/0/Resources/Properties";
+/// # let written = editor.object_at(resources)?;
+/// # let (key, _) = written.as_dict().ok_or("no layers")?.entries().last().ok_or("no layers")?;
+/// # let key = editor.document().name_bytes(*key).ok_or("no name")?;
+/// # let policy = editor.object_at(&format!("{resources}/{}/P", String::from_utf8_lossy(&key)))?;
+/// # assert_eq!(policy, Object::Name(editor.intern(b"AllOn")));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LayerMembership<L> {
     /// The layers that `policy` is about, `/OCGs`.
@@ -51,6 +77,22 @@ pub struct LayerMembership<L> {
 
 /// How many of the layers of a [`LayerMembership`] have to be on, or off, for what is in it to be
 /// seen (Table 99).
+///
+/// What a policy comes to, for a host that knows which layers are on:
+///
+/// ```
+/// use tinker_pdf_cos::LayerPolicy;
+///
+/// let is_seen = |policy: LayerPolicy, on: &[bool]| match policy {
+///     LayerPolicy::AllOn => on.iter().all(|on| *on),
+///     LayerPolicy::AnyOn => on.iter().any(|on| *on),
+///     LayerPolicy::AnyOff => on.iter().any(|on| !on),
+///     LayerPolicy::AllOff => on.iter().all(|on| !on),
+/// };
+/// let (walls, pipes) = (true, false);
+/// assert!(is_seen(LayerPolicy::default(), &[walls, pipes]));
+/// assert!(!is_seen(LayerPolicy::AllOn, &[walls, pipes]));
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum LayerPolicy {
     /// Every one of them on.
@@ -66,6 +108,25 @@ pub enum LayerPolicy {
 
 /// What has to hold of a document's layers for something to be seen: a visibility expression
 /// (8.11.2.2).
+///
+/// Whether an expression holds, for a host that knows which layers are on:
+///
+/// ```
+/// use tinker_pdf_cos::LayerExpression;
+///
+/// fn holds(expression: &LayerExpression<&str>, on: &[&str]) -> bool {
+///     match expression {
+///         LayerExpression::Layer(layer) => on.contains(layer),
+///         LayerExpression::Not(one) => !holds(one, on),
+///         LayerExpression::And(all) => all.iter().all(|one| holds(one, on)),
+///         LayerExpression::Or(any) => any.iter().any(|one| holds(one, on)),
+///     }
+/// }
+///
+/// let no_draft = LayerExpression::Not(Box::new(LayerExpression::Layer("draft")));
+/// let water = LayerExpression::And(vec![LayerExpression::Layer("water"), no_draft]);
+/// assert!(holds(&water, &["water", "gas"]) && !holds(&water, &["water", "draft"]));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LayerExpression<L> {
     /// This layer is on.
@@ -83,6 +144,30 @@ pub enum LayerExpression<L> {
 ///
 /// `DocumentBuilder::add_layer_configuration` and `DocumentEditor::add_layer_configuration`
 /// write one, and return the index that a render chooses it by.
+///
+/// A plan of a house that opens with all of it, and that a plumber looks at with the pipes and
+/// nothing else:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Object};
+/// use tinker_pdf_cos::{LayerBase, NewLayerConfiguration};
+///
+/// let mut builder = DocumentBuilder::new();
+/// builder.add_layer("Walls", true).ok_or("no layers")?;
+/// let pipes = builder.add_layer("Pipes", true).ok_or("no layers")?;
+/// let plumber = NewLayerConfiguration {
+///     base: LayerBase::Off,
+///     on: vec![pipes],
+///     ..NewLayerConfiguration::new("Plumber")
+/// };
+/// assert_eq!(builder.add_layer_configuration(&plumber), Some(0));
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let base = editor.object_at("/Root/OCProperties/Configs/0/BaseState")?;
+/// # assert_eq!(base, Object::Name(editor.intern(b"OFF")));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewLayerConfiguration<L> {
     /// What a reader calls it. It has to say something.
@@ -121,6 +206,21 @@ impl<L> NewLayerConfiguration<L> {
 }
 
 /// How the layers are that a configuration does not name ([`NewLayerConfiguration::base`]).
+///
+/// How a layer is in a configuration that says nothing of it:
+///
+/// ```
+/// use tinker_pdf_cos::LayerBase;
+///
+/// let is_on = |base: LayerBase, was_on: bool| match base {
+///     LayerBase::On => true,
+///     LayerBase::Off => false,
+///     LayerBase::Unchanged => was_on,
+/// };
+/// let (walls, pipes) = (true, false);
+/// assert_eq!([walls, pipes].map(|was_on| is_on(LayerBase::Unchanged, was_on)), [true, false]);
+/// assert_eq!([walls, pipes].map(|was_on| is_on(LayerBase::Off, was_on)), [false, false]);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum LayerBase {
     /// On.
@@ -133,6 +233,29 @@ pub enum LayerBase {
 }
 
 /// A line of the list that a reader shows a document's layers in (`/Order`, Table 101).
+///
+/// The list of a reader's panel, each line as far in as it stands under others:
+///
+/// ```
+/// use tinker_pdf_cos::LayerEntry;
+///
+/// fn lines(entries: &[LayerEntry<&str>], depth: usize, out: &mut Vec<String>) {
+///     for entry in entries {
+///         let (line, under) = match entry {
+///             LayerEntry::Layer(layer, under) => (format!("[x] {layer}"), under),
+///             LayerEntry::Label(label, under) => (label.clone(), under),
+///         };
+///         out.push(format!("{}{line}", "  ".repeat(depth)));
+///         lines(under, depth + 1, out);
+///     }
+/// }
+///
+/// let pipes = ["Water", "Gas"].map(|layer| LayerEntry::Layer(layer, Vec::new()));
+/// let panel = [LayerEntry::Label("Pipes".to_string(), pipes.to_vec())];
+/// let mut shown = Vec::new();
+/// lines(&panel, 0, &mut shown);
+/// assert_eq!(shown, ["Pipes", "  [x] Water", "  [x] Gas"]);
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LayerEntry<L> {
     /// A layer, by its name, and what stands under it: its sublayers.
@@ -240,6 +363,21 @@ impl<L: Clone + Ord> LayerMembership<L> {
     /// layers understands. Where none does, `expression` is said, and beside it, for a reader
     /// that knows no expression, the most that a policy can say without hiding from it what
     /// others see; which may be nothing.
+    ///
+    /// What a policy can say, and what none can:
+    ///
+    /// ```
+    /// use tinker_pdf_cos::{LayerExpression, LayerMembership, LayerPolicy};
+    ///
+    /// let is_on = LayerExpression::Layer;
+    /// let either = LayerMembership::when(LayerExpression::Or(vec![is_on("water"), is_on("gas")]));
+    /// assert_eq!((either.policy, either.expression), (LayerPolicy::AnyOn, None));
+    ///
+    /// let no_draft = LayerExpression::Not(Box::new(is_on("draft")));
+    /// let expression = LayerExpression::And(vec![is_on("water"), no_draft]);
+    /// let final_water = LayerMembership::when(expression.clone());
+    /// assert_eq!(final_water.expression, Some(expression)); // No policy says this.
+    /// ```
     #[must_use]
     pub fn when(expression: LayerExpression<L>) -> LayerMembership<L> {
         let Some(stated) = expression.stated(true, 0) else {

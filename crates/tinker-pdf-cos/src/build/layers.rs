@@ -40,6 +40,27 @@ impl DocumentBuilder {
     /// none of this builder's layers (a membership is no layer), and where its expression has an
     /// operator with nothing to hold, more operands of one than 256 or more operators in one
     /// another than sixteen, which nothing here would read back.
+    ///
+    /// A mark that a draft has and the finished drawing has not, whatever else is shown of it:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder};
+    /// use tinker_pdf_cos::{LayerExpression, LayerMembership};
+    ///
+    /// let mut builder = DocumentBuilder::new();
+    /// let finished = builder.add_layer("Finished", false).ok_or("no layers")?;
+    /// let is_draft = LayerExpression::Not(Box::new(LayerExpression::Layer(finished)));
+    /// let draft = builder.add_layer_membership(&LayerMembership::when(is_draft));
+    /// let draft = draft.ok_or("no such layer")?;
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     assert!(page.optional(draft, |page| page.raw(b"0 0 200 5 re f")));
+    /// });
+    /// # let doc = CosDocument::open(builder.finish())?;
+    /// # let page = pages::at(&doc, 0).ok_or("no page")?;
+    /// # let content = String::from_utf8(pages::content_bytes(&doc, &page))?;
+    /// # assert!(content.starts_with("/OC /"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn add_layer_membership(
         &mut self,
         membership: &LayerMembership<LayerId>,
@@ -74,6 +95,26 @@ impl DocumentBuilder {
     /// - under an [`super::ArchivalProfile`], where another has its name, `Default` being that of
     ///   the way the document opens in. [`DocumentBuilder::refusals`] records
     ///   [`ArchivalRefusal::LayerConfigurationName`].
+    ///
+    /// A map that a reader may see by day or by night, and a second night that would have a layer
+    /// both on and off:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::DocumentBuilder;
+    /// use tinker_pdf_cos::NewLayerConfiguration;
+    ///
+    /// let mut builder = DocumentBuilder::new();
+    /// let streets = builder.add_layer("Streets", true).ok_or("no layers")?;
+    /// let lamps = builder.add_layer("Lamps", false).ok_or("no layers")?;
+    /// let day = NewLayerConfiguration { off: vec![lamps], ..NewLayerConfiguration::new("Day") };
+    /// let night = NewLayerConfiguration::new("Night");
+    /// assert_eq!(builder.add_layer_configuration(&day), Some(0));
+    /// assert_eq!(builder.add_layer_configuration(&night), Some(1));
+    ///
+    /// let torn = NewLayerConfiguration { on: vec![streets], off: vec![streets], ..night };
+    /// assert_eq!(builder.add_layer_configuration(&torn), None);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn add_layer_configuration(
         &mut self,
         configuration: &NewLayerConfiguration<LayerId>,
@@ -113,6 +154,28 @@ impl DocumentBuilder {
     ///
     /// Under an [`super::ArchivalProfile`] an order has to name every layer (ISO 19005-2 6.9),
     /// which [`DocumentBuilder::finish_archival`] looks at.
+    ///
+    /// The pipes under a heading of their own, and the walls after them:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Object, PdfString};
+    /// use tinker_pdf_cos::LayerEntry;
+    ///
+    /// let mut builder = DocumentBuilder::new();
+    /// let walls = builder.add_layer("Walls", true).ok_or("no layers")?;
+    /// let water = builder.add_layer("Water", true).ok_or("no layers")?;
+    /// let gas = builder.add_layer("Gas", true).ok_or("no layers")?;
+    /// let line = |layer| LayerEntry::Layer(layer, Vec::new());
+    /// let pipes = LayerEntry::Label("Pipes".to_string(), vec![line(water), line(gas)]);
+    /// assert!(builder.set_layer_order(&[pipes, line(walls)]));
+    ///
+    /// builder.add_page(200.0, 100.0, |_| {});
+    /// let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let heading = editor.object_at("/Root/OCProperties/D/Order/0/0")?;
+    /// assert_eq!(heading, Object::String(PdfString::literal(b"Pipes".to_vec())));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_layer_order(&mut self, order: &[LayerEntry<LayerId>]) -> bool {
         let order = self.of_layers(|writing| writing.order(order));
         let is_one = order.is_some();
@@ -128,6 +191,21 @@ impl DocumentBuilder {
     /// is none of this builder's; where they name more than 65 536 in all; and where more than
     /// one layer of one is on already, as the document opens or in a configuration that would
     /// have them.
+    ///
+    /// A page in two languages, one of which is shown at a time:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::DocumentBuilder;
+    /// let mut builder = DocumentBuilder::new();
+    /// let english = builder.add_layer("English", true).ok_or("no layers")?;
+    /// let german = builder.add_layer("Deutsch", false).ok_or("no layers")?;
+    /// assert!(builder.set_radio_layers(&[vec![english, german]]));
+    ///
+    /// let french = builder.add_layer("Français", true).ok_or("no layers")?;
+    /// // Two of them would be shown as the document opens.
+    /// assert!(!builder.set_radio_layers(&[vec![english, german, french]]));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_radio_layers(&mut self, radio_groups: &[Vec<LayerId>]) -> bool {
         let Some(collections) = self.of_layers(|writing| writing.collections(radio_groups)) else {
             return false;
@@ -153,6 +231,24 @@ impl DocumentBuilder {
     /// ([`NewLayerConfiguration::locked`]).
     ///
     /// Returns false, changing nothing, where `layer` is none of this builder's layers.
+    ///
+    /// A warning that stays where it is:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+    /// let mut builder = DocumentBuilder::new();
+    /// let warning = builder.add_layer("Not to scale", true).ok_or("no layers")?;
+    /// assert!(builder.lock_layer(warning));
+    ///
+    /// builder.add_page(200.0, 100.0, |page| {
+    ///     page.optional(warning, |page| page.raw(b"0 0 200 5 re f"));
+    /// });
+    /// let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let locked = editor.object_at("/Root/OCProperties/D/Locked")?;
+    /// assert_eq!(locked.as_array().map(|all| all.len()), Some(1));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn lock_layer(&mut self, layer: LayerId) -> bool {
         let group = self.group_of(layer);
         if let Some(group) = group.filter(|group| !self.layering.locked.contains(group)) {

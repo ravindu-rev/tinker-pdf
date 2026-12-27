@@ -29,6 +29,25 @@ use crate::resolve::{behind, Resolve};
 use crate::warn::{WarningKind, WarningSink};
 
 /// Which of 9.6/9.7's font families a dictionary belongs to.
+///
+/// Whether a code of a font's strings is a byte, which it is in all but a composite one:
+///
+/// ```
+/// # use tinker_pdf_cos::{CosDocument, Dict, DocumentBuilder, Name, Object};
+/// use tinker_pdf_cos::{font, FontKind};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let doc = CosDocument::open(builder.finish())?;
+/// # let of_kind =
+/// #     |kind: &[u8]| Dict::from_entries([(Name::SUBTYPE, Object::Name(doc.intern(kind)))]);
+/// let is_by_bytes = |font: &Dict| match font::read(&doc, font).kind() {
+///     FontKind::Type1 | FontKind::TrueType | FontKind::Type3 => true,
+///     FontKind::Type0 => false,
+/// };
+/// assert!(is_by_bytes(&of_kind(b"TrueType")) && !is_by_bytes(&of_kind(b"Type0")));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FontKind {
     /// Type 1, including the standard 14 (9.6.2).
@@ -48,6 +67,33 @@ pub enum FontKind {
 /// `/FontFile3` says "there is a program here and its own `/Subtype` says what
 /// it is", and reading its bytes is what settles which. A caller that wants an
 /// sfnt asks the leaf crate to parse one and finds out.
+///
+/// What a font's program is saved as, where a document has it:
+///
+/// ```
+/// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder};
+/// use tinker_pdf_cos::{font, ProgramKey};
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let program = std::fs::read(path)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_embedded_font(b"F", b"TwoColours", &program);
+/// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "A"));
+/// # let doc = CosDocument::open(builder.finish())?;
+/// # let page = pages::at(&doc, 0).ok_or("no page")?;
+/// # let resources = page.resources.as_deref().ok_or("no resources")?;
+/// # let fonts = font::from_resources(&doc, resources);
+/// # let font = fonts.get(&doc.intern(b"F")).ok_or("no font")?;
+/// let program = font.program().ok_or("the font is not in the document")?;
+/// let extension = match program.key {
+///     ProgramKey::FontFile => "pfb",
+///     ProgramKey::FontFile2 => "ttf",
+///     ProgramKey::FontFile3 => "cff",
+/// };
+/// assert_eq!(extension, "ttf");
+/// assert!(doc.stream_decoded(program.stream)?.starts_with(&[0, 1, 0, 0]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ProgramKey {
     /// `/FontFile`: a Type 1 program.
@@ -126,6 +172,37 @@ impl DecodedCode {
 /// What a substituted face is chosen and addressed by
 /// (`docs/design/fallback-faces.md`): a CID is a number in this collection,
 /// and the registry's CMaps say which character it stands for.
+///
+/// Which of a reader's own fonts a document without its fonts is shown in:
+///
+/// ```
+/// # use tinker_pdf_cos::{font, pages, CjkFont, CosDocument, DocumentBuilder};
+/// use tinker_pdf_cos::CharacterCollection;
+///
+/// let japanese = CharacterCollection {
+///     registry: "Adobe".to_string(),
+///     ordering: "Japan1".to_string(),
+///     supplement: Some(7),
+/// };
+/// # let mut builder = DocumentBuilder::new();
+/// # let mincho = CjkFont::new("Mincho", &japanese)?;
+/// # let name = builder.cjk_font(&mincho).ok_or("no font")?;
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let doc = CosDocument::open(builder.finish())?;
+/// # let page = pages::at(&doc, 0).ok_or("no page")?;
+/// # let resources = page.resources.as_deref().ok_or("no resources")?;
+/// # let fonts = font::from_resources(&doc, resources);
+/// # let font = fonts.get(&doc.intern(&name)).ok_or("no font")?;
+/// let face = |wanted: &CharacterCollection| match wanted.ordering.as_str() {
+///     "Japan1" => "a Japanese face",
+///     "GB1" | "CNS1" => "a Chinese face",
+///     "Korea1" | "KR" => "a Korean face",
+///     _ => "any face",
+/// };
+/// let wanted = font.character_collection().ok_or("a font of no collection")?;
+/// assert_eq!((wanted, face(wanted)), (&japanese, "a Japanese face"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct CharacterCollection {
     /// `/Registry`.
