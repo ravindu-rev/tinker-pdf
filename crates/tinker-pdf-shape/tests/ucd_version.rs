@@ -236,6 +236,7 @@ fn each_tree_holds_the_files_its_algorithms_need() {
             "LICENSE.txt",
             "LineBreak.txt",
             "LineBreakTest.txt",
+            "PropList.txt",
             "SpecialCasing.txt",
             "UnicodeData.txt",
             "emoji-data.txt",
