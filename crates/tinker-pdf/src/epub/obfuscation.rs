@@ -34,6 +34,51 @@
 //! bytes of an Adobe-obfuscated font XORed with the wrong key — sixteen bytes
 //! well inside the table directory of any real face — and a build that used the
 //! wrong key length would corrupt everything past the first repetition.
+//!
+//! # A font, made readable
+//!
+//! The key of the format's own way is made of the book's identifier, whatever
+//! that is:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+//! # let font = std::fs::read(path)?;
+//! use tinker_pdf::epub::obfuscation::{deobfuscate, idpf_key, IDPF_LENGTH};
+//! use tinker_pdf::epub::ocf::Obfuscation;
+//!
+//! // A book has the font with its beginning under the key.
+//! let identifier = "urn:isbn:9780000000002";
+//! let key = idpf_key(identifier)?;
+//! let mut held = font.clone();
+//! let start = held.iter_mut().take(IDPF_LENGTH).enumerate();
+//! start.for_each(|(at, byte)| *byte ^= key[at % key.len()]);
+//! assert_ne!(held, font);
+//!
+//! deobfuscate(Obfuscation::Idpf, identifier, &mut held)?;
+//! assert_eq!(held, font);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! That of Adobe's is the identifier itself, which has to be a UUID, and is
+//! over fewer bytes:
+//!
+//! ```
+//! use tinker_pdf::epub::obfuscation::{adobe_key, deobfuscate, KeyDefect, ADOBE_LENGTH};
+//! use tinker_pdf::epub::ocf::Obfuscation;
+//!
+//! let identifier = "urn:uuid:0d2f1a3b-4c5d-6e7f-8091-a2b3c4d5e6f7";
+//! let key = adobe_key(identifier)?;
+//! assert_eq!(key[..4], [0x0d, 0x2f, 0x1a, 0x3b]);
+//! // Over nothing but noughts it is there to be seen, and not a byte further.
+//! let mut file = vec![0; ADOBE_LENGTH + 1];
+//! deobfuscate(Obfuscation::Adobe, identifier, &mut file)?;
+//! assert!(file[..ADOBE_LENGTH].chunks(key.len()).all(|part| part == key));
+//! assert_eq!(file[ADOBE_LENGTH], 0);
+//!
+//! let refused = deobfuscate(Obfuscation::Adobe, "urn:isbn:9780000000002", &mut file);
+//! assert_eq!(refused, Err(KeyDefect::IdentifierIsNotAUuid));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use tinker_pdf_crypto::sha1::sha1;
 

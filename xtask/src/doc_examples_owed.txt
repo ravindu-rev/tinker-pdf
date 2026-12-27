@@ -18,14 +18,6 @@ tinker_pdf::display
 tinker_pdf::display::banded
 tinker_pdf::document_search
 tinker_pdf::embed
-tinker_pdf::epub
-tinker_pdf::epub::nav
-tinker_pdf::epub::obfuscation
-tinker_pdf::epub::ocf
-tinker_pdf::epub::overlays
-tinker_pdf::epub::package
-tinker_pdf::epub::typeface
-tinker_pdf::epub::xhtml
 tinker_pdf::export
 tinker_pdf::export::chunks
 tinker_pdf::export::markdown

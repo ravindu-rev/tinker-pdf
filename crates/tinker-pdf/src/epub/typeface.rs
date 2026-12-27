@@ -84,6 +84,74 @@
 //! `MAX_INSTANCE_BYTES` between them. A run asking past either, or for an
 //! instance the instancer refuses, is drawn at the face's default and the
 //! book says so ([`FaceSet::instance_defects`]).
+//!
+//! # Why a book is in another font than its own
+//!
+//! Each place that a style sheet has for a font, and that has none, is told of
+//! by itself:
+//!
+//! ```
+//! # use tinker_pdf_zip::write::{EntryOptions, Writer};
+//! # fn rewritten(
+//! #     file: &[u8],
+//! #     change: impl Fn(&str, &str) -> String,
+//! #     more: &[(&str, &[u8])],
+//! # ) -> Vec<u8> {
+//! #     let limits = tinker_pdf_zip::Limits::DEFAULT;
+//! #     let mut from = tinker_pdf_zip::Archive::open(file, &limits).expect("a ZIP");
+//! #     let mut to = Writer::new(Vec::new());
+//! #     for at in 0..from.entries().len() {
+//! #         let name = from.entries()[at].name.clone();
+//! #         let data = from.read(at).expect("an entry").into_owned();
+//! #         let data = match std::str::from_utf8(&data) {
+//! #             Ok(text) => change(&name, text).into_bytes(),
+//! #             Err(_) => data,
+//! #         };
+//! #         to.add(&name, &data, &EntryOptions::STORED).expect("it is added");
+//! #     }
+//! #     for (name, data) in more {
+//! #         to.add(name, data, &EntryOptions::STORED).expect("it is added");
+//! #     }
+//! #     to.finish().expect("it is written")
+//! # }
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/book.epub");
+//! # let file = std::fs::read(path)?;
+//! # let book = |css: &str| {
+//! #     let change = |name: &str, text: &str| match name {
+//! #         "EPUB/style.css" => format!("{css}{text}"),
+//! #         _ => text.to_owned(),
+//! #     };
+//! #     rewritten(&file, change, &[])
+//! # };
+//! use tinker_pdf::epub::typeface::FaceDefect;
+//! use tinker_pdf::{ArchiveWarning, Document};
+//!
+//! // `book` is a book that has this in its style sheet.
+//! let file = book(
+//!     r#"@font-face { font-family: old face; src: local("Old Face"), url(old.woff2) }
+//!     h1 { font-family: old face }"#,
+//! );
+//! let document = Document::open(file)?;
+//! let mut told = Vec::new();
+//! for warning in document.archive().ok_or("a report")?.warnings() {
+//!     match warning {
+//!         // This is told besides, where no place in the list had the font.
+//!         ArchiveWarning::FontFace { defect: FaceDefect::NoUsableSource, .. } => {}
+//!         ArchiveWarning::FontFace { family, defect, .. } => {
+//!             told.push(format!("{family}: {}", defect.describe()));
+//!         }
+//!         _ => {}
+//!     }
+//! }
+//! assert_eq!(
+//!     told,
+//!     [
+//!         "old face: local() names a face this build has none of",
+//!         "old face: the src url is not in the container",
+//!     ]
+//! );
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use std::sync::OnceLock;
 

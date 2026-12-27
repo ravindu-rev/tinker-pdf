@@ -85,6 +85,250 @@
 //! the figure gap 31 says an `As built` is judged on: it is how much of
 //! somebody else's format this build actually reads, measured on the book in
 //! front of it rather than on a list of specifications.
+//!
+//! # A book, opened
+//!
+//! Most callers have [`crate::Document::open`] for it, and say with
+//! [`crate::OpenOptions`] how large its pages are and its letters. A chapter
+//! has as many pages as its text then needs:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/book.epub");
+//! # let file = std::fs::read(path)?;
+//! use tinker_pdf::epub::{DEFAULT_FONT_SIZE, DEFAULT_PAGE, PAGE_MARGIN};
+//! use tinker_pdf::{Document, OpenOptions};
+//!
+//! let as_it_is = Document::open(file.clone())?;
+//! assert_eq!(as_it_is.page(0).ok_or("a page")?.size(), DEFAULT_PAGE);
+//!
+//! // Lines of three inches between the margins, on a page of two inches and a half.
+//! let mut options = OpenOptions::at_page(216.0 + 2.0 * PAGE_MARGIN, 180.0);
+//! options.font_size = 1.5 * DEFAULT_FONT_SIZE;
+//! let small = Document::open_with(file, &options)?;
+//! assert_eq!(small.page(0).ok_or("a page")?.size(), (288.0, 180.0));
+//! assert!(small.page_count() > as_it_is.page_count());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! An archive that is there already is told from a comic by [`route`], which
+//! hands back what is no book:
+//!
+//! ```
+//! # let data = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats");
+//! # let read = |name: &str| std::fs::read(format!("{data}/{name}"));
+//! # let files = [read("book.epub")?, read("comic.cbz")?];
+//! use tinker_pdf::cbz::{ZipArchive, ZipLimits};
+//! use tinker_pdf::epub::{route, BookLayout, Limits, Routing};
+//!
+//! let mut told = Vec::new();
+//! for file in &files {
+//!     let archive = ZipArchive::open(&file[..], &ZipLimits::DEFAULT)?;
+//!     told.push(match route(archive, &Limits::DEFAULT, &BookLayout::default()) {
+//!         Routing::Document(pdf, report) => {
+//!             assert!(pdf.starts_with(b"%PDF-"));
+//!             format!("a book of {} pages", report.pages().len())
+//!         }
+//!         Routing::Refused(why) => why.to_string(),
+//!         Routing::NotEpub(archive) => format!("an archive of {} files", archive.entries().len()),
+//!         _ => "something else".to_owned(),
+//!     });
+//! }
+//! assert_eq!(told, ["a book of 2 pages", "an archive of 3 files"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A book may name what is not in it, by its address. The engine asks the host
+//! for that, and fetches nothing itself:
+//!
+//! ```
+//! # use tinker_pdf_zip::write::{EntryOptions, Writer};
+//! # fn rewritten(
+//! #     file: &[u8],
+//! #     change: impl Fn(&str, &str) -> String,
+//! #     more: &[(&str, &[u8])],
+//! # ) -> Vec<u8> {
+//! #     let limits = tinker_pdf_zip::Limits::DEFAULT;
+//! #     let mut from = tinker_pdf_zip::Archive::open(file, &limits).expect("a ZIP");
+//! #     let mut to = Writer::new(Vec::new());
+//! #     for at in 0..from.entries().len() {
+//! #         let name = from.entries()[at].name.clone();
+//! #         let data = from.read(at).expect("an entry").into_owned();
+//! #         let data = match std::str::from_utf8(&data) {
+//! #             Ok(text) => change(&name, text).into_bytes(),
+//! #             Err(_) => data,
+//! #         };
+//! #         to.add(&name, &data, &EntryOptions::STORED).expect("it is added");
+//! #     }
+//! #     for (name, data) in more {
+//! #         to.add(name, data, &EntryOptions::STORED).expect("it is added");
+//! #     }
+//! #     to.finish().expect("it is written")
+//! # }
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/book.epub");
+//! # let file = std::fs::read(path)?;
+//! # let file = rewritten(
+//! #     &file,
+//! #     |name, text| match name {
+//! #         "EPUB/one.xhtml" => text
+//! #             .replace(
+//! #                 "<p>There",
+//! #                 concat!(
+//! #                     r#"<p><img src="https://a.example/map.png" alt="A map"/></p>"#,
+//! #                     "<p>There",
+//! #                 ),
+//! #             ),
+//! #         _ => text.to_owned(),
+//! #     },
+//! #     &[],
+//! # );
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+//! # let picture = std::fs::read(path)?;
+//! use std::sync::Arc;
+//! use tinker_pdf::cbz::{ZipArchive, ZipLimits};
+//! use tinker_pdf::epub::{route_with, BookLayout, Limits, Routing};
+//! use tinker_pdf::{HostResources, ResourceName};
+//!
+//! // This book has a picture by its address, and this host has it.
+//! let map = move |name: &ResourceName| {
+//!     (name.as_str() == "https://a.example/map.png").then(|| picture.clone())
+//! };
+//! let host = HostResources::new(Arc::new(map));
+//! let archive = ZipArchive::open(&file[..], &ZipLimits::DEFAULT)?;
+//! let routed = route_with(archive, &Limits::DEFAULT, &BookLayout::default(), Some(host));
+//! let Routing::Document(_, report) = routed else { return Err("no book")? };
+//! assert_eq!(report.host_tally().map(|tally| tally.answered), Some(1));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A caller that reads the container and the package itself can have the pages
+//! made of them:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/book.epub");
+//! # let file = std::fs::read(path)?;
+//! use tinker_pdf::cbz::{ZipArchive, ZipLimits};
+//! use tinker_pdf::epub::{ocf::Ocf, package, synthesise, BookLayout, Limits};
+//! use tinker_pdf::Document;
+//!
+//! let limits = Limits::DEFAULT;
+//! let mut book = Ocf::open(ZipArchive::open(&file[..], &ZipLimits::DEFAULT)?, &limits);
+//! let root = book.default_rendition().map_err(|why| why.to_string())?.clone();
+//! let package = package::parse(book.read(root.index)?, &root.path, &limits);
+//! let package = package.map_err(|why| why.to_string())?;
+//!
+//! let made = synthesise(&mut book, &package, &limits, &BookLayout::default());
+//! let (pdf, _) = made.map_err(|why| why.to_string())?;
+//! let title = Document::open(pdf)?.metadata().title;
+//! assert_eq!(title.as_deref(), package.title());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # What it may cost
+//!
+//! A book says how much it was, beside the most that one may be:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/book.epub");
+//! # let file = std::fs::read(path)?;
+//! use tinker_pdf::epub::{BookCost, MAX_EPUB_MANIFEST_ITEMS, MAX_EPUB_SPINE_ITEMS};
+//! use tinker_pdf::Document;
+//!
+//! let document = Document::open(file)?;
+//! let cost: BookCost =
+//!     document.archive().and_then(|report| report.book_cost()).ok_or("a book")?;
+//! assert_eq!((cost.manifest_items, cost.spine_items, cost.pages), (5, 2, 2));
+//! assert!(100 * cost.manifest_items < MAX_EPUB_MANIFEST_ITEMS);
+//! assert!(100 * cost.spine_items < MAX_EPUB_SPINE_ITEMS);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A caller with little memory may hold it to less. A book that passes that is
+//! refused, and no chapter of it is left out:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/book.epub");
+//! # let file = std::fs::read(path)?;
+//! use tinker_pdf::cbz::{ZipArchive, ZipLimits};
+//! use tinker_pdf::epub::{route, BookLayout, Limits, Routing};
+//! use tinker_pdf::epub::{MAX_EPUB_MANIFEST_ITEMS, MAX_EPUB_SPINE_ITEMS, MAX_OCF_PATH_LEN};
+//! use tinker_pdf::ArchiveRefusal;
+//!
+//! let small = Limits {
+//!     max_path_len: MAX_OCF_PATH_LEN / 64,
+//!     max_manifest_items: MAX_EPUB_MANIFEST_ITEMS / 16,
+//!     max_spine_items: MAX_EPUB_SPINE_ITEMS / 16,
+//!     ..Limits::DEFAULT
+//! };
+//! let archive = ZipArchive::open(&file[..], &ZipLimits::DEFAULT)?;
+//! assert!(matches!(route(archive, &small, &BookLayout::default()), Routing::Document(..)));
+//! let archive = ZipArchive::open(&file[..], &ZipLimits::DEFAULT)?;
+//! let less = Limits { max_spine_items: 1, ..small };
+//! let routed = route(archive, &less, &BookLayout::default());
+//! assert!(matches!(routed, Routing::Refused(ArchiveRefusal::TooLarge)));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # What is not as it was asked for
+//!
+//! Sizes that no page has are not laid out in, and which they were is told:
+//!
+//! ```
+//! use tinker_pdf::epub::{BookLayout, BookOptionDefect, DEFAULT_PAGE, MAX_PAGE_SIDE};
+//!
+//! let (layout, told) = BookLayout::sanitised((f64::NAN, 2.0 * MAX_PAGE_SIDE), 14.0);
+//! assert_eq!(layout, BookLayout { page: DEFAULT_PAGE, font_size: 14.0 });
+//! assert_eq!(told, [BookOptionDefect::PageWidth, BookOptionDefect::PageHeight]);
+//! ```
+//!
+//! A chapter that cannot be read has a page in its place, so that those after
+//! it keep their numbers:
+//!
+//! ```
+//! # use tinker_pdf_zip::write::{EntryOptions, Writer};
+//! # fn rewritten(
+//! #     file: &[u8],
+//! #     change: impl Fn(&str, &str) -> String,
+//! #     more: &[(&str, &[u8])],
+//! # ) -> Vec<u8> {
+//! #     let limits = tinker_pdf_zip::Limits::DEFAULT;
+//! #     let mut from = tinker_pdf_zip::Archive::open(file, &limits).expect("a ZIP");
+//! #     let mut to = Writer::new(Vec::new());
+//! #     for at in 0..from.entries().len() {
+//! #         let name = from.entries()[at].name.clone();
+//! #         let data = from.read(at).expect("an entry").into_owned();
+//! #         let data = match std::str::from_utf8(&data) {
+//! #             Ok(text) => change(&name, text).into_bytes(),
+//! #             Err(_) => data,
+//! #         };
+//! #         to.add(&name, &data, &EntryOptions::STORED).expect("it is added");
+//! #     }
+//! #     for (name, data) in more {
+//! #         to.add(name, data, &EntryOptions::STORED).expect("it is added");
+//! #     }
+//! #     to.finish().expect("it is written")
+//! # }
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/book.epub");
+//! # let file = std::fs::read(path)?;
+//! # let file = rewritten(
+//! #     &file,
+//! #     |name, text| match name {
+//! #         "EPUB/package.opf" => text
+//! #             .replace(r#"href="two.xhtml""#, r#"href="deux.xhtml""#),
+//! #         _ => text.to_owned(),
+//! #     },
+//! #     &[],
+//! # );
+//! use tinker_pdf::epub::SpineDefect;
+//! use tinker_pdf::{ArchiveWarning, Document};
+//!
+//! // This is a book that has no file of the name that its second chapter has.
+//! let document = Document::open(file)?;
+//! assert_eq!(document.page_count(), 2);
+//! let warnings = document.archive().ok_or("a report")?.warnings();
+//! let defect = SpineDefect::ResourceMissing;
+//! assert_eq!(warnings, [ArchiveWarning::SpinePage { page: 1, defect }]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 pub(crate) mod controls;
 mod formula;
@@ -268,6 +512,34 @@ pub const MAX_EPUB_SPINE_ITEMS: usize = 4_096;
 ///
 /// Reachable: the longest acyclic chain is one link per manifest item, so
 /// [`MAX_EPUB_MANIFEST_ITEMS`] is the ceiling in front of it.
+///
+/// A chain is as long as the items in it, that which it begins with and the
+/// text at its end among them:
+///
+/// ```
+/// # let chain = |length: usize| {
+/// #     let pdf = r#"href="a.pdf" media-type="application/pdf""#;
+/// #     let item = |at: usize| format!(r#"<item id="i{at}" {pdf} fallback="i{}"/>"#, at + 1);
+/// #     let items: String = (1..length).map(item).collect();
+/// #     let text = r#"href="text.xhtml" media-type="application/xhtml+xml""#;
+/// #     let markup = format!(
+/// #         r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata/>
+/// #         <manifest>{items}<item id="i{length}" {text}/></manifest>
+/// #         <spine><itemref idref="i1"/></spine></package>"#
+/// #     );
+/// #     let limits = tinker_pdf::epub::Limits::DEFAULT;
+/// #     tinker_pdf::epub::package::parse(markup.as_bytes(), "a.opf", &limits).expect("it reads")
+/// # };
+/// use tinker_pdf::epub::package::FallbackDefect;
+/// use tinker_pdf::epub::MAX_EPUB_FALLBACK_DEPTH;
+///
+/// // `chain` is a package with a chain of so many items, the last of which is text.
+/// let package = chain(MAX_EPUB_FALLBACK_DEPTH);
+/// assert_eq!(package.content_document(&package.items()[0])?.href, "text.xhtml");
+/// let package = chain(MAX_EPUB_FALLBACK_DEPTH + 1);
+/// assert_eq!(package.content_document(&package.items()[0]), Err(FallbackDefect::TooDeep));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_EPUB_FALLBACK_DEPTH: usize = 16;
 
 /// The relations, in a `const` block so a build that broke one **does not

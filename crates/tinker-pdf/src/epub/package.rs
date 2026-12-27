@@ -53,6 +53,225 @@
 //! no `dc:identifier`; and a manifest holding two items with one `id`. A book
 //! missing its `dc:language` is still a book, and refusing it would lose one
 //! over a line of metadata no page depends on.
+//!
+//! # A book, by its package
+//!
+//! What a library has of a book on its card:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/book.epub");
+//! # let file = std::fs::read(path)?;
+//! # let mut files = tinker_pdf::cbz::open_archive(&file, &tinker_pdf::cbz::ZipLimits::DEFAULT)
+//! #     .map_err(|why| why.to_string())?;
+//! # let mut names = files.entries().iter();
+//! # let at = names.position(|entry| entry.name == "EPUB/package.opf").ok_or("it is there")?;
+//! # let markup = files.read(at)?.into_owned();
+//! use tinker_pdf::epub::package::{parse, Package, PackageVersion};
+//! use tinker_pdf::epub::Limits;
+//!
+//! // `markup` is the package document of a book, and this is where in it that lies.
+//! let parsed = parse(&markup, "EPUB/package.opf", &Limits::DEFAULT);
+//! let package: Package = parsed.map_err(|why| why.to_string())?;
+//! let card =
+//!     [package.title(), package.creator(), package.language(), package.unique_identifier()];
+//! assert_eq!(
+//!     card.map(|said| said.unwrap_or("not said")),
+//!     ["Two Chapters", "Somebody", "en", "urn:uuid:00000000-0000-4000-8000-000000000001"]
+//! );
+//! assert_eq!(package.version(), PackageVersion::Epub3);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! The files that its text is in, in the order that they are read in:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/book.epub");
+//! # let file = std::fs::read(path)?;
+//! # let mut files = tinker_pdf::cbz::open_archive(&file, &tinker_pdf::cbz::ZipLimits::DEFAULT)
+//! #     .map_err(|why| why.to_string())?;
+//! # let mut names = files.entries().iter();
+//! # let at = names.position(|entry| entry.name == "EPUB/package.opf").ok_or("it is there")?;
+//! # let markup = files.read(at)?.into_owned();
+//! use tinker_pdf::epub::package::{parse, SpineItem};
+//! use tinker_pdf::epub::Limits;
+//!
+//! let parsed = parse(&markup, "EPUB/package.opf", &Limits::DEFAULT);
+//! let package = parsed.map_err(|why| why.to_string())?;
+//! let of_the_story = package.spine().iter().filter(|one: &&SpineItem| one.linear);
+//! let items = of_the_story.filter_map(|one| package.item_by_id(&one.idref));
+//! let paths: Vec<&str> = items.filter_map(|item| item.path.as_deref()).collect();
+//! // Each reference is taken from where the package document lies.
+//! assert_eq!(package.path(), "EPUB/package.opf");
+//! assert_eq!(paths, ["EPUB/one.xhtml", "EPUB/two.xhtml"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What a reader has beside the text: the cover, the contents in the way of
+//! either version, who reads a chapter aloud, and which way the pages turn:
+//!
+//! ```
+//! # let package = |items: &str, spine: &str| {
+//! #     let markup = format!(
+//! #         r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata/>
+//! #         <manifest>{items}</manifest>{spine}</package>"#
+//! #     );
+//! #     let limits = tinker_pdf::epub::Limits::DEFAULT;
+//! #     tinker_pdf::epub::package::parse(markup.as_bytes(), "EPUB/package.opf", &limits)
+//! #         .map_err(|why| why.to_string())
+//! # };
+//! use tinker_pdf::epub::package::Item;
+//!
+//! // `package` is what a package document says that has these items, and this spine.
+//! let package = package(
+//!     r#"<item id="cover" href="cover.png" media-type="image/png" properties="cover-image"/>
+//!     <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+//!     <item id="old" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+//!     <item id="a" href="a.xhtml" media-type="application/xhtml+xml" media-overlay="read"/>
+//!     <item id="read" href="a.smil" media-type="application/smil+xml"/>"#,
+//!     r#"<spine toc="old" page-progression-direction="rtl"><itemref idref="a"/></spine>"#,
+//! )?;
+//! let path = |item: Option<&Item>| item?.path.clone();
+//! assert_eq!(path(package.cover_image()).as_deref(), Some("EPUB/cover.png"));
+//! assert_eq!(path(package.nav()).as_deref(), Some("EPUB/nav.xhtml"));
+//! let by_id = |id: &str| path(package.item_by_id(id));
+//! assert_eq!(package.toc().and_then(by_id).as_deref(), Some("EPUB/toc.ncx"));
+//! assert_eq!(package.media_overlay("a").and_then(by_id).as_deref(), Some("EPUB/a.smil"));
+//! assert!(package.right_to_left());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # How its pages are made
+//!
+//! A chapter is one page of its own size or as many as its text needs, by what
+//! the book says and what the spine says of that chapter:
+//!
+//! ```
+//! # let package = |items: &str, spine: &str| {
+//! #     let markup = format!(
+//! #         r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata/>
+//! #         <manifest>{items}</manifest>{spine}</package>"#
+//! #     );
+//! #     let limits = tinker_pdf::epub::Limits::DEFAULT;
+//! #     tinker_pdf::epub::package::parse(markup.as_bytes(), "EPUB/package.opf", &limits)
+//! #         .map_err(|why| why.to_string())
+//! # };
+//! use tinker_pdf::epub::package::{RenditionLayout, SpineItem};
+//!
+//! let package = package(
+//!     r#"<item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>
+//!     <item id="text" href="text.xhtml" media-type="application/xhtml+xml"/>"#,
+//!     r#"<spine><itemref idref="cover" properties="rendition:layout-pre-paginated"/>
+//!     <itemref idref="text"/></spine>"#,
+//! )?;
+//! let of_book = package.rendition_layout();
+//! let layouts = package.spine().iter().map(|one: &SpineItem| one.layout(of_book));
+//! assert!(layouts.eq([RenditionLayout::PrePaginated, RenditionLayout::Reflowable]));
+//! // The two say it in words of their own, and a word that is neither is no layout.
+//! let of_chapter = RenditionLayout::from_itemref_property("rendition:layout-reflowable");
+//! assert_eq!(of_chapter, Some(RenditionLayout::Reflowable));
+//! assert_eq!(RenditionLayout::from_property("reflowable"), of_chapter);
+//! assert_eq!(RenditionLayout::from_property("fixed"), None);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A chapter that is none a reader has to know names another in its place:
+//!
+//! ```
+//! # let package = |items: &str, spine: &str| {
+//! #     let markup = format!(
+//! #         r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata/>
+//! #         <manifest>{items}</manifest>{spine}</package>"#
+//! #     );
+//! #     let limits = tinker_pdf::epub::Limits::DEFAULT;
+//! #     tinker_pdf::epub::package::parse(markup.as_bytes(), "EPUB/package.opf", &limits)
+//! #         .map_err(|why| why.to_string())
+//! # };
+//! use tinker_pdf::epub::package::FallbackDefect;
+//!
+//! let package = package(
+//!     r#"<item id="map" href="map.pdf" media-type="application/pdf" fallback="drawn"/>
+//!     <item id="drawn" href="map.svg" media-type="image/svg+xml"/>
+//!     <item id="plan" href="plan.pdf" media-type="application/pdf"/>"#,
+//!     r#"<spine><itemref idref="map"/><itemref idref="plan"/></spine>"#,
+//! )?;
+//! let map = package.item_by_id("map").ok_or("it is there")?;
+//! assert_eq!(package.content_document(map)?.href, "map.svg");
+//! let plan = package.item_by_id("plan").ok_or("it is there")?;
+//! assert_eq!(package.content_document(plan), Err(FallbackDefect::NoFallback));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # What a book lacks, and what it asks for
+//!
+//! One that is written by hand, and lacks what each has to have:
+//!
+//! ```
+//! use tinker_pdf::epub::package::{parse, PackageDefect, DC_NAMESPACE, OPF_NAMESPACE};
+//! use tinker_pdf::epub::Limits;
+//!
+//! let markup = format!(
+//!     r#"<package xmlns="{}" version="3.0" unique-identifier="id">
+//!     <metadata xmlns:dc="{}"><dc:identifier id="id">urn:isbn:9780000000002</dc:identifier>
+//!     <dc:title>A Draft</dc:title></metadata>
+//!     <manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest>
+//!     <spine><itemref idref="a"/></spine></package>"#,
+//!     OPF_NAMESPACE, DC_NAMESPACE
+//! );
+//! let parsed = parse(markup.as_bytes(), "a.opf", &Limits::DEFAULT);
+//! let package = parsed.map_err(|why| why.to_string())?;
+//! assert_eq!(package.defects(), [PackageDefect::NoLanguage]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What its files ask of a reader that this one does not do, and which of them
+//! do so:
+//!
+//! ```
+//! # let package = |items: &str, spine: &str| {
+//! #     let markup = format!(
+//! #         r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata/>
+//! #         <manifest>{items}</manifest>{spine}</package>"#
+//! #     );
+//! #     let limits = tinker_pdf::epub::Limits::DEFAULT;
+//! #     tinker_pdf::epub::package::parse(markup.as_bytes(), "EPUB/package.opf", &limits)
+//! #         .map_err(|why| why.to_string())
+//! # };
+//! use tinker_pdf::epub::package::{Item, Property};
+//!
+//! let package = package(
+//!     r#"<item id="a" href="a.xhtml" media-type="application/xhtml+xml"/>
+//!     <item id="b" href="b.xhtml" media-type="application/xhtml+xml" properties="scripted"/>"#,
+//!     r#"<spine><itemref idref="a"/><itemref idref="b"/></spine>"#,
+//! )?;
+//! assert_eq!(package.unimplemented(), [(Property::Scripted, 1)]);
+//! let scripted = package.items().iter().filter(|item: &&Item| item.has(Property::Scripted));
+//! assert_eq!(scripted.map(|item| item.href.as_str()).collect::<Vec<_>>(), ["b.xhtml"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! Whether a file may go into a book, by what it is, before there is a package:
+//!
+//! ```
+//! use tinker_pdf::epub::package::{CoreMediaType, PackageVersion, Property};
+//!
+//! /// What a chapter of this media type needs besides, if it may be one at all.
+//! fn advice(media_type: &str) -> &'static str {
+//!     match CoreMediaType::from_media_type(media_type) {
+//!         Some(kind) if kind.content_document() => "a chapter as it is",
+//!         Some(_) => "in a chapter, and none itself",
+//!         None => "with a fallback",
+//!     }
+//! }
+//!
+//! assert_eq!(advice("application/xhtml+xml"), "a chapter as it is");
+//! assert_eq!(advice("Image/PNG"), "in a chapter, and none itself");
+//! assert_eq!(advice("image/tiff"), "with a fallback");
+//! // The words of a package that a reader knows, and others that some program has written:
+//! assert_eq!(Property::from_token("nav"), Some(Property::Nav));
+//! assert_eq!(Property::from_token("example:title-page"), None);
+//! assert_eq!(PackageVersion::from_attribute("3.2"), Some(PackageVersion::Epub3));
+//! assert_eq!(PackageVersion::from_attribute("4.0"), None);
+//! ```
 
 use std::collections::btree_map::Entry;
 use std::collections::BTreeMap;

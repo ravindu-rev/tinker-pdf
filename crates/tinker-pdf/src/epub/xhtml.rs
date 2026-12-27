@@ -45,6 +45,109 @@
 //! SVG `<title>` be matched by this build's UA rule for HTML's `<title>` — see
 //! [`Node::local_name`], which reports the local name and
 //! [`Node::is_html`], which is what the tree walk keys the UA vocabulary on.
+//!
+//! # A document, read
+//!
+//! What is written in the element that a link leads to:
+//!
+//! ```
+//! use tinker_pdf::epub::xhtml::{read, Child, Dom, XHTML_NAMESPACE};
+//! use tinker_pdf::XmlLimits;
+//!
+//! /// The text of an element and of those in it.
+//! fn text(document: &Dom, at: usize) -> String {
+//!     let inside = document.nodes[at].children.iter().map(|child| match child {
+//!         Child::Text(own) => own.clone(),
+//!         Child::Element(at) => text(document, *at),
+//!     });
+//!     inside.collect()
+//! }
+//!
+//! let markup = format!(
+//!     r#"<html xmlns="{}"><body><p>It rains.</p>
+//!     <p id="note">As it did <i>last</i> year.</p></body></html>"#,
+//!     XHTML_NAMESPACE
+//! );
+//! let document = read(markup.as_bytes(), &XmlLimits::DEFAULT)?;
+//! let at = document.by_id("note").ok_or("it is there")?;
+//! assert_eq!(text(&document, at), "As it did last year.");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! The links of a chapter's text, without that of its head to its style sheet:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/book.epub");
+//! # let file = std::fs::read(path)?;
+//! # let mut files = tinker_pdf::cbz::open_archive(&file, &tinker_pdf::cbz::ZipLimits::DEFAULT)
+//! #     .map_err(|why| why.to_string())?;
+//! # let mut names = files.entries().iter();
+//! # let at = names.position(|entry| entry.name == "EPUB/one.xhtml").ok_or("it is there")?;
+//! # let markup = files.read(at)?.into_owned();
+//! use tinker_pdf::epub::xhtml::{read, Node};
+//! use tinker_pdf::XmlLimits;
+//!
+//! // `markup` is the file of a chapter.
+//! let document = read(&markup, &XmlLimits::DEFAULT)?;
+//! assert_eq!(document.title().as_deref(), Some("The First Chapter"));
+//! let body = document.body().ok_or("a body")?;
+//! let nodes = document.nodes.iter().enumerate();
+//! let of_the_text = nodes.filter(|(at, _)| document.contains(body, *at));
+//! let links = of_the_text.filter_map(|(_, node): (usize, &Node)| node.attr("href"));
+//! assert_eq!(links.collect::<Vec<_>>(), ["two.xhtml#figure", "https://example.com/"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A loose file need not be XML: one that is none is read as a browser does:
+//!
+//! ```
+//! use tinker_pdf::epub::xhtml::{read_markup_or_html, MarkupDefect};
+//! use tinker_pdf::XmlLimits;
+//!
+//! let file = br#"<title>A notice</title><base href="https://a.example/2026/">
+//! <p>The road is closed.<br>Go by the <a href=river.html>river</a>."#;
+//! let document = read_markup_or_html(file, &XmlLimits::DEFAULT);
+//! assert_eq!(document.defects, [MarkupDefect::NotXml]);
+//! assert_eq!(document.title().as_deref(), Some("A notice"));
+//! // What its links lead from:
+//! assert_eq!(document.base(), Some("https://a.example/2026/"));
+//! ```
+//!
+//! The letters in the formulas of a document, which are elements of another
+//! language among its own:
+//!
+//! ```
+//! use tinker_pdf::epub::xhtml::{read, Node};
+//! use tinker_pdf::XmlLimits;
+//!
+//! let markup = r#"<html xmlns="http://www.w3.org/1999/xhtml"><body><p>That is
+//! <math xmlns="http://www.w3.org/1998/Math/MathML"><mi>F</mi><mo>=</mo><mi>m</mi><mi>a</mi></math>
+//! .</p></body></html>"#;
+//! let document = read(markup.as_bytes(), &XmlLimits::DEFAULT)?;
+//! assert!(document.has_formula());
+//! let is_letter = |node: &&Node| node.is_mathml() && node.name == "mi";
+//! let letters = document.nodes.iter().filter(is_letter).count();
+//! assert_eq!(letters, 3);
+//! // The formula is one element in the paragraph's text.
+//! let formula = document.nodes.iter().find(|node| node.is_formula()).ok_or("a formula")?;
+//! assert!(formula.parent.is_some_and(|around| document.nodes[around].is_html()));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! How large the page is that a document was made for, where it says so. Four
+//! of its pixels are three points:
+//!
+//! ```
+//! use tinker_pdf::epub::xhtml::{read, Viewport};
+//! use tinker_pdf::XmlLimits;
+//!
+//! let markup = r#"<html xmlns="http://www.w3.org/1999/xhtml"><head>
+//! <meta name="viewport" content="width=600, height=800"/></head><body/></html>"#;
+//! let document = read(markup.as_bytes(), &XmlLimits::DEFAULT)?;
+//! let page: Viewport = document.viewport().ok_or("it says so")?;
+//! assert_eq!((page.width * 0.75, page.height * 0.75), (450.0, 600.0));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use tinker_pdf_css::selector::UiState;
 use tinker_pdf_css::Element as CssElement;

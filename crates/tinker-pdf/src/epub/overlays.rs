@@ -12,6 +12,240 @@
 //!
 //! Nothing here plays anything, and no page of a book says what is in its
 //! overlays: they are for a host that has both.
+//!
+//! # A narration, read
+//!
+//! What is heard, and from when to when, while a part of a chapter is shown:
+//!
+//! ```
+//! # use tinker_pdf_zip::write::{EntryOptions, Writer};
+//! # fn rewritten(
+//! #     file: &[u8],
+//! #     change: impl Fn(&str, &str) -> String,
+//! #     more: &[(&str, &[u8])],
+//! # ) -> Vec<u8> {
+//! #     let limits = tinker_pdf_zip::Limits::DEFAULT;
+//! #     let mut from = tinker_pdf_zip::Archive::open(file, &limits).expect("a ZIP");
+//! #     let mut to = Writer::new(Vec::new());
+//! #     for at in 0..from.entries().len() {
+//! #         let name = from.entries()[at].name.clone();
+//! #         let data = from.read(at).expect("an entry").into_owned();
+//! #         let data = match std::str::from_utf8(&data) {
+//! #             Ok(text) => change(&name, text).into_bytes(),
+//! #             Err(_) => data,
+//! #         };
+//! #         to.add(&name, &data, &EntryOptions::STORED).expect("it is added");
+//! #     }
+//! #     for (name, data) in more {
+//! #         to.add(name, data, &EntryOptions::STORED).expect("it is added");
+//! #     }
+//! #     to.finish().expect("it is written")
+//! # }
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/book.epub");
+//! # let file = std::fs::read(path)?;
+//! # let file = rewritten(
+//! #     &file,
+//! #     |name, text| match name {
+//! #         "EPUB/package.opf" => text
+//! #             .replace(r#"id="two""#, r#"id="two" media-overlay="read""#)
+//! #             .replace(
+//! #                 "</manifest>",
+//! #                 concat!(
+//! #                     r#"<item id="read" href="two.smil" "#,
+//! #                     r#"media-type="application/smil+xml"/></manifest>"#,
+//! #                 ),
+//! #             ),
+//! #         "EPUB/two.xhtml" => text
+//! #             .replace("<h1>", r#"<h1 id="title">"#),
+//! #         _ => text.to_owned(),
+//! #     },
+//! #     &[
+//! #         (
+//! #             "EPUB/two.smil",
+//! #             concat!(
+//! #                 r#"<smil xmlns="http://www.w3.org/ns/SMIL" version="3.0" "#,
+//! #                 r#"xmlns:epub="http://www.idpf.org/2007/ops"><body>"#,
+//! #                 r#"<par id="a"><text src="two.xhtml#title"/>"#,
+//! #                 r#"<audio src="two.mp3" clipBegin="0s" clipEnd="2.5s"/></par>"#,
+//! #                 r#"<seq epub:type="footnote"><par id="b"><text src="two.xhtml#figure"/>"#,
+//! #                 r#"<audio src="two.mp3" clipBegin="2.5s" clipEnd="0:00:06"/></par></seq>"#,
+//! #                 r#"<par id="c"><text src="two.xhtml#title"/>"#,
+//! #                 r#"<audio src="two.mp3" clipBegin="6s" clipEnd="9s"/></par></body></smil>"#,
+//! #             )
+//! #             .as_bytes(),
+//! #         ),
+//! #         (
+//! #             "EPUB/two.mp3",
+//! #             b"a sound",
+//! #         ),
+//! #     ],
+//! # );
+//! use tinker_pdf::epub::overlays::{MediaOverlay, MediaOverlays, OverlayClip, OverlayPhrase};
+//!
+//! let narration = MediaOverlays::read(&file).map_err(|why| why.to_string())?;
+//! let of_chapter: &MediaOverlay = &narration.overlays[0];
+//! assert_eq!(of_chapter.documents, ["EPUB/two.xhtml"]);
+//! let cue = |phrase: &OverlayPhrase| {
+//!     let clip: &OverlayClip = phrase.audio.as_ref()?;
+//!     let shown = phrase.text.as_ref()?.fragment.as_deref()?;
+//!     Some(format!("{} to {} s: #{shown}", clip.begin, clip.end?))
+//! };
+//! let cues: Vec<String> = of_chapter.phrases.iter().filter_map(cue).collect();
+//! assert_eq!(cues, ["0 to 2.5 s: #title", "2.5 to 6 s: #figure", "6 to 9 s: #title"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A listener who wants no footnotes hears what is in none of their sequences:
+//!
+//! ```
+//! # use tinker_pdf_zip::write::{EntryOptions, Writer};
+//! # fn rewritten(
+//! #     file: &[u8],
+//! #     change: impl Fn(&str, &str) -> String,
+//! #     more: &[(&str, &[u8])],
+//! # ) -> Vec<u8> {
+//! #     let limits = tinker_pdf_zip::Limits::DEFAULT;
+//! #     let mut from = tinker_pdf_zip::Archive::open(file, &limits).expect("a ZIP");
+//! #     let mut to = Writer::new(Vec::new());
+//! #     for at in 0..from.entries().len() {
+//! #         let name = from.entries()[at].name.clone();
+//! #         let data = from.read(at).expect("an entry").into_owned();
+//! #         let data = match std::str::from_utf8(&data) {
+//! #             Ok(text) => change(&name, text).into_bytes(),
+//! #             Err(_) => data,
+//! #         };
+//! #         to.add(&name, &data, &EntryOptions::STORED).expect("it is added");
+//! #     }
+//! #     for (name, data) in more {
+//! #         to.add(name, data, &EntryOptions::STORED).expect("it is added");
+//! #     }
+//! #     to.finish().expect("it is written")
+//! # }
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/book.epub");
+//! # let file = std::fs::read(path)?;
+//! # let file = rewritten(
+//! #     &file,
+//! #     |name, text| match name {
+//! #         "EPUB/package.opf" => text
+//! #             .replace(r#"id="two""#, r#"id="two" media-overlay="read""#)
+//! #             .replace(
+//! #                 "</manifest>",
+//! #                 concat!(
+//! #                     r#"<item id="read" href="two.smil" "#,
+//! #                     r#"media-type="application/smil+xml"/></manifest>"#,
+//! #                 ),
+//! #             ),
+//! #         "EPUB/two.xhtml" => text
+//! #             .replace("<h1>", r#"<h1 id="title">"#),
+//! #         _ => text.to_owned(),
+//! #     },
+//! #     &[
+//! #         (
+//! #             "EPUB/two.smil",
+//! #             concat!(
+//! #                 r#"<smil xmlns="http://www.w3.org/ns/SMIL" version="3.0" "#,
+//! #                 r#"xmlns:epub="http://www.idpf.org/2007/ops"><body>"#,
+//! #                 r#"<par id="a"><text src="two.xhtml#title"/>"#,
+//! #                 r#"<audio src="two.mp3" clipBegin="0s" clipEnd="2.5s"/></par>"#,
+//! #                 r#"<seq epub:type="footnote"><par id="b"><text src="two.xhtml#figure"/>"#,
+//! #                 r#"<audio src="two.mp3" clipBegin="2.5s" clipEnd="0:00:06"/></par></seq>"#,
+//! #                 r#"<par id="c"><text src="two.xhtml#title"/>"#,
+//! #                 r#"<audio src="two.mp3" clipBegin="6s" clipEnd="9s"/></par></body></smil>"#,
+//! #             )
+//! #             .as_bytes(),
+//! #         ),
+//! #         (
+//! #             "EPUB/two.mp3",
+//! #             b"a sound",
+//! #         ),
+//! #     ],
+//! # );
+//! use tinker_pdf::epub::overlays::{MediaOverlays, OverlaySequence};
+//!
+//! let narration = MediaOverlays::read(&file).map_err(|why| why.to_string())?;
+//! let of_chapter = &narration.overlays[0];
+//! let is_note = |one: &&OverlaySequence| one.semantics.iter().any(|kind| kind == "footnote");
+//! let notes: Vec<_> = of_chapter.sequences.iter().filter(is_note).collect();
+//! let is_heard = |at: &usize| !notes.iter().any(|note| (note.first..note.after).contains(at));
+//! let heard = (0..of_chapter.phrases.len()).filter(is_heard);
+//! let heard: Vec<_> = heard.filter_map(|at| of_chapter.phrases[at].id.as_deref()).collect();
+//! assert_eq!(heard, ["a", "c"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What an overlay names and the book has not got is told of, and the rest is
+//! read all the same:
+//!
+//! ```
+//! # use tinker_pdf_zip::write::{EntryOptions, Writer};
+//! # fn rewritten(
+//! #     file: &[u8],
+//! #     change: impl Fn(&str, &str) -> String,
+//! #     more: &[(&str, &[u8])],
+//! # ) -> Vec<u8> {
+//! #     let limits = tinker_pdf_zip::Limits::DEFAULT;
+//! #     let mut from = tinker_pdf_zip::Archive::open(file, &limits).expect("a ZIP");
+//! #     let mut to = Writer::new(Vec::new());
+//! #     for at in 0..from.entries().len() {
+//! #         let name = from.entries()[at].name.clone();
+//! #         let data = from.read(at).expect("an entry").into_owned();
+//! #         let data = match std::str::from_utf8(&data) {
+//! #             Ok(text) => change(&name, text).into_bytes(),
+//! #             Err(_) => data,
+//! #         };
+//! #         to.add(&name, &data, &EntryOptions::STORED).expect("it is added");
+//! #     }
+//! #     for (name, data) in more {
+//! #         to.add(name, data, &EntryOptions::STORED).expect("it is added");
+//! #     }
+//! #     to.finish().expect("it is written")
+//! # }
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/book.epub");
+//! # let file = std::fs::read(path)?;
+//! # let file = rewritten(
+//! #     &file,
+//! #     |name, text| match name {
+//! #         "EPUB/package.opf" => text
+//! #             .replace(r#"id="two""#, r#"id="two" media-overlay="read""#)
+//! #             .replace(
+//! #                 "</manifest>",
+//! #                 concat!(
+//! #                     r#"<item id="read" href="two.smil" "#,
+//! #                     r#"media-type="application/smil+xml"/></manifest>"#,
+//! #                 ),
+//! #             ),
+//! #         "EPUB/two.xhtml" => text
+//! #             .replace("<h1>", r#"<h1 id="title">"#),
+//! #         _ => text.to_owned(),
+//! #     },
+//! #     &[
+//! #         (
+//! #             "EPUB/two.smil",
+//! #             concat!(
+//! #                 r#"<smil xmlns="http://www.w3.org/ns/SMIL" version="3.0" "#,
+//! #                 r#"xmlns:epub="http://www.idpf.org/2007/ops"><body>"#,
+//! #                 r#"<par id="a"><text src="two.xhtml#title"/>"#,
+//! #                 r#"<audio src="two.mp3" clipBegin="0s" clipEnd="2.5s"/></par>"#,
+//! #                 r#"<seq epub:type="footnote"><par id="b"><text src="two.xhtml#figure"/>"#,
+//! #                 r#"<audio src="two.mp3" clipBegin="2.5s" clipEnd="0:00:06"/></par></seq>"#,
+//! #                 r#"<par id="c"><text src="two.xhtml#title"/>"#,
+//! #                 r#"<audio src="two.mp3" clipBegin="6s" clipEnd="9s"/></par></body></smil>"#,
+//! #             )
+//! #             .as_bytes(),
+//! #         ),
+//! #     ],
+//! # );
+//! use tinker_pdf::epub::overlays::{MediaOverlays, OverlayDefect, OverlayProblem, OverlayText};
+//!
+//! // This is the same book without its sound.
+//! let narration = MediaOverlays::read(&file).map_err(|why| why.to_string())?;
+//! let told: &OverlayDefect = &narration.defects[0];
+//! assert_eq!((told.item.as_str(), told.count), ("EPUB/two.smil", 3));
+//! assert_eq!(told.problem, OverlayProblem::AudioMissing);
+//! let texts = narration.overlays[0].phrases.iter().filter_map(|phrase| phrase.text.as_ref());
+//! assert!(texts.into_iter().all(|text: &OverlayText| text.found));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use std::collections::{HashMap, HashSet};
 

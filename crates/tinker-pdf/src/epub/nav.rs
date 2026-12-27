@@ -22,6 +22,82 @@
 //! it, the same way and through the same code path as an `<a href>` in the
 //! body, so a cross-reference and a table-of-contents entry cannot disagree
 //! about where a chapter is.
+//!
+//! # A table of contents, read
+//!
+//! That of EPUB 3 is one of the book's documents, with a list in it:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/book.epub");
+//! # let file = std::fs::read(path)?;
+//! # let mut files = tinker_pdf::cbz::open_archive(&file, &tinker_pdf::cbz::ZipLimits::DEFAULT)
+//! #     .map_err(|why| why.to_string())?;
+//! # let mut names = files.entries().iter();
+//! # let at = names.position(|entry| entry.name == "EPUB/nav.xhtml").ok_or("it is there")?;
+//! # let markup = files.read(at)?.into_owned();
+//! use tinker_pdf::epub::nav::{from_navigation_document, NavEntry};
+//! use tinker_pdf::epub::xhtml;
+//! use tinker_pdf::XmlLimits;
+//!
+//! /// A line for each entry, further in the deeper that it is.
+//! fn lines(entries: &[NavEntry], depth: usize) -> Vec<String> {
+//!     let line = |entry: &NavEntry| {
+//!         let to = entry.href.as_deref().unwrap_or("nowhere");
+//!         let own = format!("{}{}: {to}", "  ".repeat(depth), entry.title);
+//!         [vec![own], lines(&entry.children, depth + 1)].concat()
+//!     };
+//!     entries.iter().flat_map(line).collect()
+//! }
+//!
+//! // `markup` is the file of the book's item that has the property `nav`.
+//! let contents = from_navigation_document(&xhtml::read(&markup, &XmlLimits::DEFAULT)?);
+//! assert_eq!(
+//!     lines(&contents, 0),
+//!     [
+//!         "The First Chapter: one.xhtml",
+//!         "The Second Chapter: two.xhtml",
+//!         "  A Figure: two.xhtml#figure",
+//!     ]
+//! );
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! One of EPUB 2, which is a file of its own kind, comes to the same entries:
+//!
+//! ```
+//! use tinker_pdf::epub::nav::{from_ncx, NCX_NAMESPACE};
+//! use tinker_pdf::XmlLimits;
+//!
+//! let file = format!(
+//!     r#"<ncx xmlns="{}" version="2005-1"><navMap><navPoint id="a">
+//!     <navLabel><text>The First Chapter</text></navLabel><content src="one.xhtml"/>
+//!     </navPoint></navMap></ncx>"#,
+//!     NCX_NAMESPACE
+//! );
+//! let contents = from_ncx(file.as_bytes(), &XmlLimits::DEFAULT);
+//! assert_eq!(contents[0].title, "The First Chapter");
+//! assert_eq!(contents[0].href.as_deref(), Some("one.xhtml"));
+//! ```
+//!
+//! As many entries are read beside each other, and as deep inside each other,
+//! as the outline of a document may have:
+//!
+//! ```
+//! use tinker_pdf::epub::nav::{from_ncx, MAX_NAV_DEPTH, MAX_NAV_SIBLINGS};
+//! use tinker_pdf::XmlLimits;
+//!
+//! let read = |points: String| {
+//!     let file = format!("<ncx><navMap>{points}</navMap></ncx>");
+//!     from_ncx(file.as_bytes(), &XmlLimits::DEFAULT)
+//! };
+//! let long = read("<navPoint/>".repeat(MAX_NAV_SIBLINGS + 1));
+//! assert_eq!(long.len(), MAX_NAV_SIBLINGS);
+//!
+//! let levels = MAX_NAV_DEPTH + 1;
+//! let deep = read("<navPoint>".repeat(levels) + &"</navPoint>".repeat(levels));
+//! let chain = std::iter::successors(deep.first(), |entry| entry.children.first());
+//! assert_eq!(chain.count(), MAX_NAV_DEPTH);
+//! ```
 
 use tinker_pdf_xml::{Doctype, Event, Limits as XmlLimits, Source};
 

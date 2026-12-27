@@ -74,6 +74,304 @@
 //! an encrypted entry and refuses `Method::Other` anyway, so the *behaviour* is
 //! identical and the *reason* is different — which is worth a comment rather
 //! than an inherited assumption.
+//!
+//! # A container, read
+//!
+//! From the archive to the package document of the book, and from that to a
+//! file that it names:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/book.epub");
+//! # let file = std::fs::read(path)?;
+//! use tinker_pdf::cbz::{ZipArchive, ZipLimits};
+//! use tinker_pdf::epub::ocf::{is_container, resolve_reference, Ocf, Rootfile};
+//! use tinker_pdf::epub::{package, Limits};
+//!
+//! let archive = ZipArchive::open(&file[..], &ZipLimits::DEFAULT)?;
+//! assert!(is_container(&archive));
+//! let mut book = Ocf::open(archive, &Limits::DEFAULT);
+//! let root: Rootfile = book.default_rendition().map_err(|why| why.to_string())?.clone();
+//! let package = package::parse(book.read(root.index)?, &root.path, &Limits::DEFAULT);
+//! let chapter = package.map_err(|why| why.to_string())?.items()[1].href.clone();
+//!
+//! let path = resolve_reference(&root.path, &chapter, &Limits::DEFAULT)?;
+//! assert_eq!((chapter.as_str(), path.as_str()), ("one.xhtml", "EPUB/one.xhtml"));
+//! let at = book.index_of(&path).ok_or("it is there")?;
+//! assert!(book.read(at)?.starts_with(b"<?xml"));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What there is in it, of the container's own and of the book:
+//!
+//! ```
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/book.epub");
+//! # let file = std::fs::read(path)?;
+//! use tinker_pdf::cbz::{ZipArchive, ZipLimits};
+//! use tinker_pdf::epub::ocf::{Item, Ocf, Reserved, CONTAINER_ITEM};
+//! use tinker_pdf::epub::Limits;
+//!
+//! let archive = ZipArchive::open(&file[..], &ZipLimits::DEFAULT)?;
+//! let book = Ocf::open(archive, &Limits::DEFAULT);
+//! let at = book.index_of(CONTAINER_ITEM).ok_or("each has one")?;
+//! assert_eq!(book.items()[at], Item::Reserved(Reserved::Container));
+//!
+//! let all = book.archive().entries().iter().zip(book.items());
+//! let of_the_book = all.filter(|(_, item)| **item == Item::Resource);
+//! let names: Vec<&str> = of_the_book.map(|(entry, _)| entry.name.as_str()).collect();
+//! assert_eq!(names[..2], ["EPUB/package.opf", "EPUB/nav.xhtml"]);
+//! assert_eq!(names.len(), 6);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A program that packs a book can ask whether it did so as the format has it.
+//! The book is read all the same:
+//!
+//! ```
+//! # use tinker_pdf_zip::write::{EntryOptions, Writer};
+//! # let zipped = |files: &[(&str, &[u8])]| {
+//! #     let mut zip = Writer::new(Vec::new());
+//! #     for (name, data) in files {
+//! #         zip.add(name, data, &EntryOptions::STORED).expect("it is added");
+//! #     }
+//! #     zip.finish().expect("it is written")
+//! # };
+//! use tinker_pdf::cbz::{ZipArchive, ZipLimits};
+//! use tinker_pdf::epub::ocf::{MimetypeDefect, Ocf, OcfWarning};
+//! use tinker_pdf::epub::ocf::{CONTAINER_ITEM, MIMETYPE_ITEM, OCF_MEDIA_TYPE};
+//! use tinker_pdf::epub::Limits;
+//!
+//! // `zipped` is a ZIP of these files in this order, and the media type has to be the first.
+//! let file = zipped(&[(CONTAINER_ITEM, b"<container/>"), (MIMETYPE_ITEM, OCF_MEDIA_TYPE)]);
+//! let archive = ZipArchive::open(&file[..], &ZipLimits::DEFAULT)?;
+//! let book = Ocf::open(archive, &Limits::DEFAULT);
+//! assert_eq!(book.warnings(), [OcfWarning::Mimetype(MimetypeDefect::NotFirst)]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! It can leave out what lies under `META-INF` with none of the names that mean
+//! something there:
+//!
+//! ```
+//! use tinker_pdf::epub::ocf::{Reserved, META_INF};
+//!
+//! let is_needless =
+//!     |name: &str| name.starts_with(META_INF) && Reserved::from_item(name).is_none();
+//! assert!(is_needless("META-INF/com.example.display-options.xml"));
+//! assert!(!is_needless("META-INF/signatures.xml"));
+//! assert!(!is_needless("EPUB/one.xhtml"));
+//! ```
+//!
+//! # What a reference leads to
+//!
+//! A reference is taken from the file that it is written in, and leads to
+//! another of the container:
+//!
+//! ```
+//! use tinker_pdf::epub::ocf::{resolve_reference, PathDefect, OCF_ROOT};
+//! use tinker_pdf::epub::Limits;
+//!
+//! let from =
+//!     |reference: &str| resolve_reference("EPUB/text/a.xhtml", reference, &Limits::DEFAULT);
+//! assert_eq!(from("../images/the%20map.png#north").as_deref(), Ok("EPUB/images/the map.png"));
+//! assert_eq!(from("../../../map.png"), Err(PathDefect::ClimbsOut));
+//! assert_eq!(from("https://a.example/map.png"), Err(PathDefect::Scheme));
+//! // Those in the container's own files are taken from its root.
+//! let package = resolve_reference(OCF_ROOT, "EPUB/package.opf", &Limits::DEFAULT);
+//! assert_eq!(package.as_deref(), Ok("EPUB/package.opf"));
+//! ```
+//!
+//! # The container's own files
+//!
+//! That which says where the book is may name others beside it:
+//!
+//! ```
+//! use tinker_pdf::epub::ocf::{
+//!     parse_container, RootfileRef, CONTAINER_NAMESPACE, PACKAGE_MEDIA_TYPE,
+//! };
+//! use tinker_pdf::XmlLimits;
+//!
+//! let file = format!(
+//!     r#"<container xmlns="{}" version="1.0"><rootfiles>
+//!     <rootfile full-path="print.pdf" media-type="application/pdf"/>
+//!     <rootfile full-path="EPUB/package.opf" media-type="{}"/></rootfiles></container>"#,
+//!     CONTAINER_NAMESPACE, PACKAGE_MEDIA_TYPE
+//! );
+//! let all = parse_container(file.as_bytes(), &XmlLimits::DEFAULT);
+//! let all = all.map_err(|why| why.to_string())?;
+//! let is_book = |one: &&RootfileRef| one.media_type == PACKAGE_MEDIA_TYPE;
+//! let book = all.iter().find(is_book).ok_or("a book")?;
+//! assert_eq!(book.full_path, "EPUB/package.opf");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! That which says what is encrypted names, too, the fonts that are only made
+//! hard to take out of the book:
+//!
+//! ```
+//! use tinker_pdf::epub::ocf::{
+//!     parse_encryption, EncryptedResource, Encryption, Obfuscated, Obfuscation,
+//! };
+//! use tinker_pdf::epub::ocf::{
+//!     ADOBE_OBFUSCATION, CONTAINER_NAMESPACE, IDPF_OBFUSCATION, XMLENC_NAMESPACE,
+//! };
+//! use tinker_pdf::epub::Limits;
+//!
+//! let entry = |algorithm: &str, path: &str| {
+//!     format!(
+//!         r#"<EncryptedData xmlns="{}"><EncryptionMethod Algorithm="{algorithm}"/><CipherData>
+//!         <CipherReference URI="{path}"/></CipherData></EncryptedData>"#,
+//!         XMLENC_NAMESPACE
+//!     )
+//! };
+//! let entries = [
+//!     entry(IDPF_OBFUSCATION, "title.otf"),
+//!     entry(ADOBE_OBFUSCATION, "text.otf"),
+//!     entry("http://www.w3.org/2001/04/xmlenc#aes256-cbc", "two.xhtml"),
+//! ];
+//! let file =
+//!     format!(r#"<encryption xmlns="{}">{}</encryption>"#, CONTAINER_NAMESPACE, entries.concat());
+//! let said = parse_encryption(file.as_bytes(), &Limits::DEFAULT);
+//! let said: Encryption = said.map_err(|why| why.to_string())?;
+//! let fonts = said.entries().iter().map(|font: &Obfuscated| (font.path.as_str(), font.algorithm));
+//! assert!(fonts.eq([("title.otf", Obfuscation::Idpf), ("text.otf", Obfuscation::Adobe)]));
+//! let closed = said.encrypted().iter().map(|one: &EncryptedResource| one.path.as_str());
+//! assert!(closed.eq(["two.xhtml"]));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! In a book that is open, what is encrypted is not handed out from then on:
+//!
+//! ```
+//! # use tinker_pdf_zip::write::{EntryOptions, Writer};
+//! # fn rewritten(
+//! #     file: &[u8],
+//! #     change: impl Fn(&str, &str) -> String,
+//! #     more: &[(&str, &[u8])],
+//! # ) -> Vec<u8> {
+//! #     let limits = tinker_pdf_zip::Limits::DEFAULT;
+//! #     let mut from = tinker_pdf_zip::Archive::open(file, &limits).expect("a ZIP");
+//! #     let mut to = Writer::new(Vec::new());
+//! #     for at in 0..from.entries().len() {
+//! #         let name = from.entries()[at].name.clone();
+//! #         let data = from.read(at).expect("an entry").into_owned();
+//! #         let data = match std::str::from_utf8(&data) {
+//! #             Ok(text) => change(&name, text).into_bytes(),
+//! #             Err(_) => data,
+//! #         };
+//! #         to.add(&name, &data, &EntryOptions::STORED).expect("it is added");
+//! #     }
+//! #     for (name, data) in more {
+//! #         to.add(name, data, &EntryOptions::STORED).expect("it is added");
+//! #     }
+//! #     to.finish().expect("it is written")
+//! # }
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/book.epub");
+//! # let file = std::fs::read(path)?;
+//! # let file = rewritten(
+//! #     &file,
+//! #     |_, text| text.to_owned(),
+//! #     &[
+//! #         (
+//! #             "META-INF/encryption.xml",
+//! #             concat!(
+//! #                 r#"<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container">"#,
+//! #                 r#"<EncryptedData xmlns="http://www.w3.org/2001/04/xmlenc#">"#,
+//! #                 r#"<EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#"#,
+//! #                 r#"aes256-cbc"/>"#,
+//! #                 r#"<CipherData><CipherReference URI="EPUB/two.xhtml"/></CipherData>"#,
+//! #                 "</EncryptedData></encryption>",
+//! #             )
+//! #             .as_bytes(),
+//! #         ),
+//! #     ],
+//! # );
+//! use tinker_pdf::cbz::{ZipArchive, ZipLimits};
+//! use tinker_pdf::epub::ocf::{Ocf, ENCRYPTION_ITEM};
+//! use tinker_pdf::epub::Limits;
+//!
+//! // This is a book whose second chapter is encrypted.
+//! let archive = ZipArchive::open(&file[..], &ZipLimits::DEFAULT)?;
+//! let mut book = Ocf::open(archive, &Limits::DEFAULT);
+//! assert!(book.index_of(ENCRYPTION_ITEM).is_some());
+//! assert_eq!(book.encryption().map_err(|why| why.to_string())?.encrypted().len(), 1);
+//! let place = |name: &str| book.index_of(name).ok_or("it is there");
+//! let (one, two) = (place("EPUB/one.xhtml")?, place("EPUB/two.xhtml")?);
+//! assert!(!book.is_encrypted(one) && book.is_encrypted(two));
+//! assert!(book.read(one).is_ok() && book.read(two).is_err());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # What is not in the container
+//!
+//! A book may name a resource by its address, and the host that the container
+//! is given is asked for that:
+//!
+//! ```
+//! # use tinker_pdf_zip::write::{EntryOptions, Writer};
+//! # fn rewritten(
+//! #     file: &[u8],
+//! #     change: impl Fn(&str, &str) -> String,
+//! #     more: &[(&str, &[u8])],
+//! # ) -> Vec<u8> {
+//! #     let limits = tinker_pdf_zip::Limits::DEFAULT;
+//! #     let mut from = tinker_pdf_zip::Archive::open(file, &limits).expect("a ZIP");
+//! #     let mut to = Writer::new(Vec::new());
+//! #     for at in 0..from.entries().len() {
+//! #         let name = from.entries()[at].name.clone();
+//! #         let data = from.read(at).expect("an entry").into_owned();
+//! #         let data = match std::str::from_utf8(&data) {
+//! #             Ok(text) => change(&name, text).into_bytes(),
+//! #             Err(_) => data,
+//! #         };
+//! #         to.add(&name, &data, &EntryOptions::STORED).expect("it is added");
+//! #     }
+//! #     for (name, data) in more {
+//! #         to.add(name, data, &EntryOptions::STORED).expect("it is added");
+//! #     }
+//! #     to.finish().expect("it is written")
+//! # }
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/book.epub");
+//! # let file = std::fs::read(path)?;
+//! # let file = rewritten(
+//! #     &file,
+//! #     |name, text| match name {
+//! #         "EPUB/one.xhtml" => text
+//! #             .replace(
+//! #                 "<p>There",
+//! #                 concat!(
+//! #                     r#"<p><img src="https://a.example/map.png" alt="A map"/></p>"#,
+//! #                     "<p>There",
+//! #                 ),
+//! #             ),
+//! #         _ => text.to_owned(),
+//! #     },
+//! #     &[],
+//! # );
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+//! # let picture = std::fs::read(path)?;
+//! use std::sync::Arc;
+//! use tinker_pdf::cbz::{ZipArchive, ZipLimits};
+//! use tinker_pdf::epub::ocf::Ocf;
+//! use tinker_pdf::epub::{package, synthesise, BookLayout, Limits};
+//! use tinker_pdf::{HostResources, ResourceName};
+//!
+//! // This book has a picture by its address, and this host has it.
+//! let map = move |name: &ResourceName| {
+//!     (name.as_str() == "https://a.example/map.png").then(|| picture.clone())
+//! };
+//! let archive = ZipArchive::open(&file[..], &ZipLimits::DEFAULT)?;
+//! let book = Ocf::open(archive, &Limits::DEFAULT);
+//! let mut book = book.with_host(HostResources::new(Arc::new(map)));
+//! # let root = book.default_rendition().map_err(|why| why.to_string())?.clone();
+//! # let package = package::parse(book.read(root.index)?, &root.path, &Limits::DEFAULT);
+//! # let package = package.map_err(|why| why.to_string())?;
+//!
+//! // It is asked where the pages are made, of a package that is read as above.
+//! let made = synthesise(&mut book, &package, &Limits::DEFAULT, &BookLayout::default());
+//! assert!(made.is_ok());
+//! assert_eq!(book.host().map(|host| host.tally().answered), Some(1));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
