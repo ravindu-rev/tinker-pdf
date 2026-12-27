@@ -331,3 +331,85 @@ fn a_column_neither_begins_nor_ends_in_a_margin() {
     let expected = [(0.0, 20.0), (55.0, 0.0), (0.0, 32.0)];
     assert_eq!(places(&lines, ["aaaa", "bbbb", "z"]), expected);
 }
+
+/// **A column is as high as what floats in it** (CSS 2.2 §10.6.7, for each is a formatting
+/// context), so what comes after the container is under that; and a float is in the column of
+/// the line that it is beside at its top, which goes into the next one with it.
+#[test]
+fn a_column_is_as_high_as_what_floats_in_it() {
+    let float = |body: &str| float_box(Float::Left, 20.0, body);
+    let set = |inside: Vec<BoxNode>, height: f64| {
+        let tree = BoxNode::element(block(), vec![two_columns(inside), para("z")]);
+        let laid = run(&tree, 100.0, height);
+        conserved(&tree, &laid);
+        laid
+    };
+    // Three lines high, beside one, and beside three of four.
+    let one = set(vec![float("f g h"), para("a")], 400.0);
+    assert_eq!(
+        places(&one, ["f", "a", "z"]),
+        [(0.0, 0.0), (20.0, 0.0), (0.0, 36.0)]
+    );
+    let mut inside = vec![float("f g h")];
+    inside.extend(four_paragraphs());
+    let four = set(inside, 400.0);
+    let expected = [(20.0, 24.0), (55.0, 0.0), (0.0, 36.0)];
+    assert_eq!(places(&four, ["c", "d", "z"]), expected);
+    // One that the first column has no room for: that would be as high as all four lines.
+    let mut inside = vec![para("a"), float("f g h")];
+    inside.extend(four_paragraphs().split_off(1));
+    let next = set(inside, 400.0);
+    let expected = [
+        (0.0, 0.0),
+        (55.0, 0.0),
+        (75.0, 0.0),
+        (75.0, 24.0),
+        (0.0, 36.0),
+    ];
+    assert_eq!(places(&next, ["a", "f", "b", "d", "z"]), expected);
+    // One that no page has room for is in a set of one column, and the pages go through it.
+    let inside = vec![para("a"), para("b"), float("f g h i"), para("c")];
+    let high = set(inside, 40.0);
+    let expected = [(0.0, 0.0), (0.0, 12.0), (0.0, 24.0), (20.0, 24.0)];
+    assert_eq!(places(&high, ["a", "b", "f", "c"]), expected);
+    assert_eq!((page_of(&high, "i"), placed(&high, "i").1), (1, 24.0));
+    assert_eq!((page_of(&high, "z"), placed(&high, "z").1), (2, 0.0));
+}
+
+/// A float in a margin that the break between two columns is in is at the top of the second,
+/// with what there is of the margin under that; or at the end of the first, if there is room.
+#[test]
+fn a_float_in_the_margin_of_a_break_is_under_it_or_over_it() {
+    let spaced = |body: &str, top: f64, bottom: f64| {
+        let mut own = para(body);
+        (own.style.margin.top, own.style.margin.bottom) = (px(top), px(bottom));
+        own
+    };
+    let set = |float: &str, after: Vec<BoxNode>| {
+        let mut inside = vec![spaced("a", 0.0, 8.0), float_box(Float::Left, 20.0, float)];
+        inside.extend(after);
+        let tree = BoxNode::element(block(), vec![two_columns(inside), para("z")]);
+        let laid = run(&tree, 100.0, 400.0);
+        conserved(&tree, &laid);
+        laid
+    };
+    // The margins under `a` and over `b` are one of twenty, which the float begins eight down.
+    let under = set("f g", vec![spaced("b", 20.0, 0.0)]);
+    let expected = [(0.0, 0.0), (55.0, 0.0), (75.0, 12.0), (0.0, 24.0)];
+    assert_eq!(places(&under, ["a", "f", "b", "z"]), expected);
+    let over = set("f", vec![spaced("b", 20.0, 0.0), para("c"), para("d")]);
+    let expected = [
+        (0.0, 0.0),
+        (0.0, 20.0),
+        (55.0, 0.0),
+        (55.0, 24.0),
+        (0.0, 36.0),
+    ];
+    assert_eq!(places(&over, ["a", "f", "b", "d", "z"]), expected);
+    // With nothing under it.
+    let last = set("f g", Vec::new());
+    assert_eq!(
+        places(&last, ["a", "f", "z"]),
+        [(0.0, 0.0), (55.0, 0.0), (0.0, 24.0)]
+    );
+}

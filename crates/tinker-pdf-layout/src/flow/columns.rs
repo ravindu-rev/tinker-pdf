@@ -46,10 +46,13 @@ struct Open<'a> {
     round: &'a [BlockRecord],
     items: &'a [Item],
     blocks: &'a [BlockRecord],
+    floats: &'a [FloatRecord],
     /// Its first item that is not all in them, and how much of that is: only of
     /// [`ItemKind::Room`] is there ever any.
     next: usize,
     used: f64,
+    /// How many of the floats are.
+    floated: usize,
     /// Whether any of it is in them.
     is_begun: bool,
     /// How far down the container's own flow its top is.
@@ -57,27 +60,84 @@ struct Open<'a> {
 }
 
 impl<'a> Open<'a> {
-    /// All of the container's own.
+    /// All of the container's own, but for what floats.
     fn own(items: &'a [Item], blocks: &'a [BlockRecord]) -> Open<'a> {
         Open {
             of: None,
             round: &[],
             items,
             blocks,
+            floats: &[],
             next: 0,
             used: 0.0,
+            floated: 0,
             is_begun: false,
             y: 0.0,
         }
     }
 
-    /// How high the item is that it goes on with, where a page of this height has no room
-    /// for it.
+    /// How high the item is that it goes on with, and what floats from there on, where a
+    /// page of this height has no room for it.
     fn high(&self, page: f64) -> Option<f64> {
         let next = self.items.get(self.next)?;
-        let is_high = next.height > page + EPSILON && !matches!(next.kind, ItemKind::Room { .. });
-        is_high.then_some(next.height)
+        let item = match next.kind {
+            ItemKind::Room { .. } => 0.0,
+            _ => next.height,
+        };
+        let begins = next.y + self.used;
+        let floats = self.floats.get(self.floated..).unwrap_or(&[]).iter();
+        let beside = floats
+            .take_while(|float| self.item_of(float) <= self.next && float.top <= begins + EPSILON);
+        let high = beside.fold(item, |high, float| match float.follows {
+            Some(_) => high,
+            None => high.max(float.bottom - float.top),
+        });
+        (high > page + EPSILON).then_some(high)
     }
+
+    /// The item that a float begins in, which is in the same column; and of the hidden end
+    /// of what a box clips the one before it ([`FloatRecord::follows`]).
+    fn item_of(&self, float: &FloatRecord) -> usize {
+        let over = |item: &Item| item.y <= float.top + EPSILON;
+        let over = float
+            .follows
+            .unwrap_or_else(|| self.items.partition_point(over));
+        over.saturating_sub(1)
+    }
+
+    /// How many margins there are where it goes on.
+    fn margins(&self) -> usize {
+        let rest = self.items.get(self.next..).unwrap_or(&[]).iter();
+        rest.take_while(|item| is_margin(item)).count()
+    }
+
+    /// Goes on under the margins that a break is in: at the next of its items that is
+    /// none, or at the float that begins before that.
+    fn pass_margins(&mut self) {
+        let margins = self.margins();
+        if !self.is_begun || margins == 0 {
+            return;
+        }
+        let under = self.next + margins;
+        let left = self.floats.get(self.floated..).unwrap_or(&[]);
+        let float = left.iter().find(|float| float.follows.is_none());
+        let float = float.map(|float| (self.item_of(float).max(self.next), float.top));
+        let item = |at: usize| {
+            self.items
+                .get(at)
+                .map_or((0.0, 0.0), |item| (item.y, item.height))
+        };
+        (self.next, self.used) = match float {
+            Some((at, top)) if at < under => (at, (top - item(at).0).max(0.0)),
+            // The hidden end of a box, with nothing under it.
+            _ if under == self.items.len() && !left.is_empty() => (under - 1, item(under - 1).1),
+            _ => (under, 0.0),
+        };
+    }
+}
+
+fn is_margin(item: &Item) -> bool {
+    matches!(item.kind, ItemKind::Margin(_))
 }
 
 /// What one column has of one flow.
@@ -89,6 +149,10 @@ struct Piece<'a> {
     /// if it goes on.
     to: usize,
     until: Option<f64>,
+    /// One past the last of its floats here, the first being the one at [`Open::floated`],
+    /// and how far down the flow they reach.
+    floated: usize,
+    reach: f64,
     /// Which column of its set it is in, and how far down that.
     column: usize,
     down: f64,
@@ -105,11 +169,18 @@ impl<'a> Piece<'a> {
         first.map_or(0.0, |item| item.y + self.flow.used)
     }
 
-    /// How far down the column it reaches.
+    /// How far down the column it reaches, with what floats in it: a column is a formatting
+    /// context, which is as high as its floats (CSS 2.2 §10.6.7).
     fn bottom(&self) -> f64 {
         let height = |item: &Item| self.until.unwrap_or(item.height);
         let last = self.items().last();
-        self.down + last.map_or(0.0, |item| item.y + height(item) - self.top())
+        let bottom = last.map_or(self.top(), |item| item.y + height(item));
+        self.down + bottom.max(self.reach) - self.top()
+    }
+
+    fn floats(&self) -> &'a [FloatRecord] {
+        let floats = self.flow.floats.get(self.flow.floated..self.floated);
+        floats.unwrap_or(&[])
     }
 
     /// Its items for the column that they are in, in which what goes on beside the flow has
@@ -179,19 +250,17 @@ impl Set<'_> {
 /// column for ever, which is §9.3's own `"if the very first uncollected item wouldn't fit,
 /// collect just it"` met in a different specification. One that no page has room for is
 /// taken by a set that is as high as it is and has one column.
+///
+/// A float is in the column of the line that it is beside at its top. One that would go over
+/// the end of a column goes into the next one with that.
 fn fill<'a>(open: &[Open<'a>], height: f64, count: usize, page: f64) -> Set<'a> {
     let mut set = Set::default();
     let mut flows: Vec<(Open<'a>, usize, f64)> = open.iter().map(|flow| (*flow, 0, 0.0)).collect();
-    let is_margin = |item: &&Item| matches!(item.kind, ItemKind::Margin(_));
     let mut at = 0;
     while let Some((mut flow, mut column, mut down)) = flows.get(at).copied() {
         at += 1;
         loop {
-            let rest = flow.items.get(flow.next..).unwrap_or(&[]).iter();
-            let mut margins = rest.take_while(is_margin).count();
-            if flow.is_begun {
-                flow.next += std::mem::take(&mut margins);
-            }
+            flow.pass_margins();
             let Some(first) = flow.items.get(flow.next).filter(|_| column < count) else {
                 break;
             };
@@ -210,6 +279,7 @@ fn fill<'a>(open: &[Open<'a>], height: f64, count: usize, page: f64) -> Set<'a> 
             };
             let is_past = |item: &Item| item.y + item.height > bottom + EPSILON;
             // The margin over the first thing, and that, where a page has room for both.
+            let margins = if flow.is_begun { 0 } else { flow.margins() };
             let under = flow.items.get(flow.next + margins).filter(|_| margins > 0);
             let with = under.filter(|item| item.y + item.height - top <= page + EPSILON);
             let least = match (down <= 0.0, with) {
@@ -218,17 +288,49 @@ fn fill<'a>(open: &[Open<'a>], height: f64, count: usize, page: f64) -> Set<'a> 
                 (true, None) => flow.next + usize::from(cut(flow.next).is_none()),
             };
             let rest = flow.items.get(least..).unwrap_or(&[]);
-            let whole = least + rest.iter().position(is_past).unwrap_or(rest.len());
-            let until = cut(whole);
+            let mut whole = least + rest.iter().position(is_past).unwrap_or(rest.len());
+            let mut until = cut(whole);
+            let (mut floated, mut reach) = (flow.floated, top);
+            for float in flow.floats.get(floated..).unwrap_or(&[]) {
+                let (with, is_tail) = (flow.item_of(float), float.follows.is_some());
+                let begins = flow.items.get(with).map_or(0.0, |item| item.y);
+                let is_here = match until.filter(|_| with == whole && !is_tail) {
+                    Some(until) => float.top + EPSILON < begins + until,
+                    None => with < whole,
+                };
+                if !is_here {
+                    break;
+                }
+                let is_past = !is_tail && float.bottom > bottom + EPSILON;
+                // Over the one that goes on in the next column there may be more in what they
+                // begin in, if that is room or a margin.
+                let kind = flow.items.get(with).map(|item| &item.kind);
+                let is_cut = float.top > begins.max(top) + EPSILON
+                    && match kind {
+                        Some(ItemKind::Room { .. }) => true,
+                        Some(ItemKind::Margin(_)) => with == flow.next || reach > begins + EPSILON,
+                        _ => false,
+                    };
+                if is_past && (with >= least || is_cut) {
+                    (whole, until) = (with, is_cut.then_some(float.top - begins));
+                    break;
+                }
+                floated += 1;
+                if !is_tail {
+                    reach = reach.max(float.bottom);
+                }
+            }
             let own = flow.items.get(flow.next..whole).unwrap_or(&[]).iter();
             let under = match until.is_none() && whole < flow.items.len() {
-                true => own.rev().take_while(is_margin).count(),
+                true => own.rev().take_while(|item| is_margin(item)).count(),
                 false => 0,
             };
             let piece = Piece {
                 flow,
                 to: whole - under + usize::from(until.is_some()),
                 until,
+                floated,
+                reach,
                 column,
                 down,
             };
@@ -239,8 +341,10 @@ fn fill<'a>(open: &[Open<'a>], height: f64, count: usize, page: f64) -> Set<'a> 
                         round: flow.blocks,
                         items: &beyond.flow.items,
                         blocks: &beyond.flow.blocks,
+                        floats: &beyond.flow.floats,
                         next: 0,
                         used: 0.0,
+                        floated: 0,
                         is_begun: false,
                         y: flow.y + item.y,
                     };
@@ -249,6 +353,7 @@ fn fill<'a>(open: &[Open<'a>], height: f64, count: usize, page: f64) -> Set<'a> 
             }
             if piece.to > flow.next {
                 set.pieces.push(piece);
+                flow.floated = floated;
             }
             flow.is_begun |= piece.to > flow.next;
             (flow.next, flow.used) = (whole, until.unwrap_or(0.0));
@@ -376,19 +481,22 @@ struct Held {
     /// column is a fragment in each that it is in, which is the page cutter's own rule met
     /// one level down.
     blocks: Vec<BlockRecord>,
+    /// What floats in the column, which stays in it: its formatting context is the
+    /// container's own flow, and there is nothing for the page cutter to carry forward.
+    ///
+    /// The hidden end of what a box clips is with the item that it follows, and not where its
+    /// height is ([`FloatRecord::follows`]): it is drawn after its column's items, and is the
+    /// end of the text whose first lines that item ends, so it reads in order only in that
+    /// column or a later one, and a negative margin can put its height above the top of the
+    /// column of the line that is kept.
     floats: Vec<FloatRecord>,
     placings: Vec<Placing>,
 }
 
-/// What is in each of the pieces of `sets`, in the order they are in there. The container's
-/// own flow has `floats` in it, and what waits in any of them for its place is in
-/// `placings`. Where the boxes that lines are in are asked for, `framed` says so.
-fn hold(
-    sets: &[Set<'_>],
-    floats: Vec<FloatRecord>,
-    placings: Vec<Placing>,
-    framed: bool,
-) -> Vec<Held> {
+/// What is in each of the pieces of `sets`, in the order they are in there. What waits in any
+/// of the flows for its place is in `placings`. Where the boxes that lines are in are asked
+/// for, `framed` says so.
+fn hold(sets: &[Set<'_>], placings: Vec<Placing>, framed: bool) -> Vec<Held> {
     // Of each flow, by the box whose content it is, the pieces with their places here.
     let mut flows: BTreeMap<Option<Name>, Vec<(usize, Piece<'_>)>> = BTreeMap::new();
     let pieces = sets.iter().flat_map(|set| &set.pieces);
@@ -396,16 +504,14 @@ fn hold(
     for (at, piece) in pieces.enumerate() {
         let of = piece.flow.of.map(|beyond| beyond.name);
         flows.entry(of).or_default().push((at, *piece));
-        held.push(Held::default());
+        held.push(Held {
+            floats: piece.floats().to_vec(),
+            ..Held::default()
+        });
     }
-    let mut own = Some(floats);
     for pieces in flows.values() {
         let Some((_, Piece { flow, .. })) = pieces.first() else {
             continue;
-        };
-        let floats = match flow.of {
-            None => own.take().unwrap_or_default(),
-            Some(beyond) => beyond.flow.floats.clone(),
         };
         if let Some(beyond) = flow.of.filter(|_| framed) {
             // The box whose content it is, for what is in no other box in that.
@@ -447,30 +553,6 @@ fn hold(
                     copy.last = hi - piece.flow.next;
                     held.blocks.push(copy);
                 }
-            }
-        }
-        // A float inside a column stays inside it: its formatting context is
-        // the container's own flow, so it belongs to the column its top fell
-        // in and there is nothing for the page cutter to carry forward. The
-        // same sentence a cell's float already carries. Decided once, here,
-        // because each column belongs to exactly one set.
-        //
-        // **A clip's hidden tail belongs to the column of the item it
-        // follows**, and not to the one its height falls in
-        // ([`FloatRecord::follows`]). It is drawn after its column's items,
-        // and it is the end of the text whose first lines that item ends, so
-        // it reads in order only in that column or a later one. Its height is
-        // the clip's padding edge, and a negative margin can put that above
-        // the top of the kept line's own column.
-        for float in floats {
-            let is_over = |(_, piece): &(usize, Piece<'_>)| match float.follows {
-                Some(after) => piece.flow.next < after,
-                None => float.top + EPSILON >= piece.top(),
-            };
-            let column = pieces.iter().rposition(is_over).unwrap_or(0);
-            let held = pieces.get(column).and_then(|(at, _)| held.get_mut(*at));
-            if let Some(held) = held {
-                held.floats.push(float);
             }
         }
     }
@@ -828,6 +910,10 @@ impl<M: Metrics> Builder<'_, M> {
         // `css-break-3` §5 make of a multi-column container across a
         // fragmentainer boundary.
         self.commit_margin();
+        let own = Open {
+            floats: &floats,
+            ..own
+        };
         let page = self.page.1.max(EPSILON);
         let (mut filled, height) = sets(own, count, filling, page, page);
         let mut kept = avoid && height <= page + EPSILON;
@@ -846,7 +932,7 @@ impl<M: Metrics> Builder<'_, M> {
             }
         }
 
-        let mut held = hold(&filled, floats, placings, self.framed).into_iter();
+        let mut held = hold(&filled, placings, self.framed).into_iter();
         for (at, set) in filled.iter().enumerate() {
             if at > 0 {
                 // A page may end between two sets, where nothing that is read is cut.
