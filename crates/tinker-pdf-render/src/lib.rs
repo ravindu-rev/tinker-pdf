@@ -375,14 +375,16 @@ pub enum RenderWarning {
         /// The shading type number.
         kind: i64,
     },
-    /// A pattern this build cannot paint was left unpainted.
+    /// A pattern this build cannot paint, or one the resources do not have,
+    /// was left unpainted.
     ///
     /// Reported rather than filled with the black that `/Pattern` nominally
     /// reports as its colour: an unpainted area reads as missing, whereas a
     /// black one reads as content and hides the gap.
     ///
     /// Remedy: have the program that made the document draw the pattern in
-    /// another way, or as a picture.
+    /// another way, or as a picture, or put the pattern that is named into the
+    /// resources.
     UnsupportedPattern {
         /// The resource name.
         name: String,
@@ -1492,7 +1494,8 @@ pub trait GlyphSource: Send + Sync {
 
     /// A named pattern (8.7.3).
     ///
-    /// `None` means the name resolves to nothing at all.
+    /// `None` means the name resolves to nothing at all. What it was to paint
+    /// is left alone and reported, as for [`PatternPaint::Unsupported`].
     fn pattern(&self, name: &[u8]) -> Option<PatternPaint> {
         let _ = name;
         None
@@ -6115,8 +6118,10 @@ impl<'g> Renderer<'g> {
                     self.report_unpainted_pattern(name);
                 }
             }
-            Some(PatternPaint::Unsupported) => self.report_unpainted_pattern(name),
-            None => (),
+            // The resources have no pattern of that name, or one that does not
+            // say what it paints: as much is missing as of one that cannot be
+            // painted.
+            Some(PatternPaint::Unsupported) | None => self.report_unpainted_pattern(name),
         }
     }
 
@@ -14354,6 +14359,30 @@ mod tests {
             )),
             "and the gap is named: {warnings:?}"
         );
+    }
+
+    /// **A pattern that is not there is named as one that cannot be painted
+    /// is**, once, whatever it was to paint, and what it was to paint is left
+    /// alone.
+    #[test]
+    fn a_pattern_that_the_resources_lack_is_named_once() {
+        let gone = RenderWarning::UnsupportedPattern {
+            name: "Gone".to_owned(),
+        };
+        for content in [
+            &b"/Pattern cs /Gone scn 0 0 40 20 re f 0 20 40 20 re f"[..],
+            b"/Pattern CS /Gone SCN 8 w 0 20 m 40 20 l S",
+            b"/Pattern cs /Gone scn /Pattern CS /Gone SCN 4 w \
+              BT /F0 40 Tf 2 Tr 2 4 Td (A) Tj ET",
+        ] {
+            let (canvas, warnings) = with_patterns(content);
+            let content = String::from_utf8_lossy(content);
+            assert_eq!(warnings, std::slice::from_ref(&gone), "{content}");
+            assert!(
+                canvas.data.iter().all(|sample| *sample == 255),
+                "{content}: painted"
+            );
+        }
     }
 
     /// Mode 2 fills *and* strokes one glyph. Routing only the stroke would

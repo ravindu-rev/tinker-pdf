@@ -608,6 +608,31 @@ fn a_pattern_with_no_cell_is_reported_on_a_stroke_too() {
     );
 }
 
+/// A name that the resources have no pattern for, and a shading pattern that
+/// has not the `/Shading` that Table 76 requires of it, paint nothing, and each
+/// is named, once, as a pattern that cannot be painted is.
+#[test]
+fn a_pattern_that_is_not_there_is_reported() {
+    for resources in [
+        "",
+        "/Pattern << /Other << /PatternType 2 >> >>",
+        "/Pattern << /P0 << /PatternType 2 >> >>",
+        "/Pattern << /P0 << /PatternType 2 /Shading null >> >>",
+    ] {
+        for content in [
+            "/Pattern cs /P0 scn 0 0 40 20 re f 0 20 40 20 re f",
+            "/Pattern CS /P0 SCN 8 w 0 20 m 40 20 l S",
+        ] {
+            let bitmap = page(resources, content);
+            let lacking = tinker_pdf::RenderWarning::UnsupportedPattern {
+                name: "P0".to_owned(),
+            };
+            assert_eq!(bitmap.warnings, [lacking], "{resources}: {content}");
+            assert!(bitmap.data.iter().all(|sample| *sample == 255));
+        }
+    }
+}
+
 /// Milestone 1: the cell is rasterized once into a buffer of its own, so a
 /// one-cell pattern has to paint exactly what the same content painted
 /// directly.

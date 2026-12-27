@@ -7233,8 +7233,7 @@ impl GlyphSource for PageResources {
                 let shading = self.doc.resolve_key(&dict, key);
                 let shading = shading.as_dict()?;
                 // A mesh that cannot be read at all is as unpaintable inside a
-                // pattern as anywhere else, and reports as an unpainted
-                // pattern rather than as a missing one.
+                // pattern as anywhere else.
                 let Ok(Some(shading)) = self.read_shading(shading, reference, name) else {
                     return Some(PatternPaint::Unsupported);
                 };
