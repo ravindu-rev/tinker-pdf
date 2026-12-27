@@ -30,6 +30,28 @@ use crate::standalone::TranslationDefect;
 ///
 /// Reachable: 33 boundaries, one in the other.
 /// `mail/tests.rs`'s `a_part_that_is_too_deep_is_a_file` writes them.
+///
+/// A message of one part in another, one level deeper than is read: the last is
+/// a file of the document, and nothing of it is lost.
+///
+/// ```
+/// use tinker_pdf::standalone::TranslationDefect;
+/// use tinker_pdf::{ArchiveWarning, Document, OpenOptions, MAX_MAIL_NESTING};
+///
+/// let mut mail = String::from("Subject: The order\r\n");
+/// for level in 0..=MAX_MAIL_NESTING {
+///     mail += &format!("Content-Type: multipart/mixed; boundary=b{level}\r\n\r\n--b{level}\r\n");
+/// }
+/// mail += "\r\nTen sacks of flour\r\n";
+/// let document = Document::open_mail(mail.into_bytes(), &OpenOptions::default())?;
+/// assert_eq!(document.attachments().len(), 1);
+/// let report = document.archive().ok_or("a report")?;
+/// let ArchiveWarning::Translation { defect, .. } = &report.warnings()[0] else {
+///     return Err("a part is too deep".into());
+/// };
+/// assert_eq!(*defect, TranslationDefect::NestingTooDeep);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_MAIL_NESTING: usize = 32;
 
 /// How many parts of one mail are read, of every depth, those that have parts of their
@@ -47,6 +69,23 @@ pub const MAX_MAIL_NESTING: usize = 32;
 /// left out and counted ([`TranslationDefect::PartsLeftOut`]).
 ///
 /// Reachable: `mail/tests.rs`'s `parts_past_the_cap_are_counted` writes one more.
+///
+/// What is told of a mail that has more of them:
+///
+/// ```
+/// use tinker_pdf::standalone::TranslationDefect;
+/// use tinker_pdf::{ArchiveWarning, Document, OpenOptions, MAX_MAIL_PARTS};
+///
+/// let mut mail = String::from("Content-Type: multipart/mixed; boundary=b\r\n");
+/// mail += &"\r\n--b\r\n\r\nx".repeat(MAX_MAIL_PARTS + 4);
+/// let document = Document::open_mail(mail.into_bytes(), &OpenOptions::default())?;
+/// let report = document.archive().ok_or("a report")?;
+/// // The message is a part itself.
+/// let defect = TranslationDefect::PartsLeftOut;
+/// let left_out = ArchiveWarning::Translation { item: String::new(), defect, count: 5 };
+/// assert_eq!(report.warnings(), [left_out]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_MAIL_PARTS: usize = 1_000;
 
 /// How often a text may go from one depth of quotation to another before it is shown as

@@ -11,6 +11,44 @@
 //! `tests/commonmark_spec.rs` reads the 652 examples of `spec.txt` at the
 //! 0.31.2 tag, runs each, and holds a counted floor of exact passes.
 //!
+//! # A text as markup
+//!
+//! The same text for a page of the web, and as the document that its pages are
+//! laid out from:
+//!
+//! ```
+//! use tinker_pdf::markdown::{to_html, to_xhtml};
+//! use tinker_pdf::standalone::TranslationDefect;
+//!
+//! let text = "# The mill\n\nIt stood *by* the river.<br>";
+//! // As CommonMark has it, for a page of the web.
+//! let html = to_html(text);
+//! assert_eq!(html, "<h1>The mill</h1>\n<p>It stood <em>by</em> the river.<br></p>\n");
+//! // As a document that is XML, in which the tag that closes nothing is text.
+//! let (document, defects) = to_xhtml(text);
+//! assert!(document.contains("<title>The mill</title>"));
+//! assert!(document.contains("the river.&lt;br&gt;</p>"));
+//! assert_eq!(defects, [(TranslationDefect::RawHtmlAsText, 1)]);
+//! ```
+//!
+//! What of a text goes past a bound stays in the document as the text it is:
+//!
+//! ```
+//! use tinker_pdf::markdown::{to_xhtml, MAX_MARKDOWN_NESTING, MAX_MARKDOWN_REFERENCE_BYTES};
+//! use tinker_pdf::standalone::TranslationDefect;
+//!
+//! let quoted = ">".repeat(MAX_MARKDOWN_NESTING + 1) + " Paid";
+//! let (_, defects) = to_xhtml(&quoted);
+//! assert_eq!(defects, [(TranslationDefect::NestingTooDeep, 1)]);
+//!
+//! // One address of a kibibyte, to which more links lead than there is room for.
+//! let address = "x".repeat(1024);
+//! let uses = MAX_MARKDOWN_REFERENCE_BYTES / address.len() + 5;
+//! let (document, defects) = to_xhtml(&format!("{}\n\n[a]: {address}", "[a]\n".repeat(uses)));
+//! assert_eq!(defects, [(TranslationDefect::ReferenceBudgetSpent, 5)]);
+//! assert_eq!(document.matches("<a href").count(), uses - 5);
+//! ```
+//!
 //! # Onto the HTML path
 //!
 //! A Markdown document becomes a PDF the way a loose XHTML file does: the HTML

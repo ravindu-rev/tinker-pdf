@@ -16,6 +16,39 @@
 //! is more than that entry, whose page is its first frame: opened by itself it
 //! has a page for each.
 //!
+//! # What a file is, before it is opened
+//!
+//! A few bytes tell it, or as many as stand in front of a root element:
+//!
+//! ```
+//! use tinker_pdf::cbz::ImageFormat;
+//! use tinker_pdf::standalone::{sniff, Standalone, MAX_PROLOG_BYTES, SNIFF_WINDOW};
+//!
+//! assert_eq!(sniff(b"<?xml version='1.0'?><svg width='9'/>"), Some(Standalone::Svg));
+//! assert_eq!(sniff(b"<!DOCTYPE html><p>Paid"), Some(Standalone::Html));
+//! assert_eq!(sniff(b"GIF89a"), Some(Standalone::Image(ImageFormat::Gif)));
+//! assert_eq!(sniff(b"%PDF-1.7"), None);
+//! // A drawing behind a long comment is found, and behind too long a one is not.
+//! let behind = |comment: usize| sniff(format!("<!--{}--><svg/>", " ".repeat(comment)).as_bytes());
+//! assert_eq!(behind(2 * SNIFF_WINDOW), Some(Standalone::Svg));
+//! assert_eq!(behind(MAX_PROLOG_BYTES), None);
+//! ```
+//!
+//! # An address that has its own bytes
+//!
+//! What a `data:` URL carries, written as it is or in base64:
+//!
+//! ```
+//! use tinker_pdf::standalone::{base64_decode, data_url};
+//!
+//! let paid = Some(b"Paid in full".to_vec());
+//! assert_eq!(data_url("data:text/plain,Paid%20in%20full"), paid);
+//! assert_eq!(data_url("data:text/plain;base64,UGFpZCBpbiBmdWxs"), paid);
+//! assert_eq!(data_url("https://example.org/paid.txt"), None);
+//! // As a file of a mail or a picture of a book has it, in lines.
+//! assert_eq!(base64_decode(b"UGFpZCBp\r\nbiBmdWxs"), paid);
+//! ```
+//!
 //! # The sniff, and why a PDF always wins it
 //!
 //! [`sniff`] answers `None` for anything carrying `%PDF-` in its first
@@ -167,6 +200,24 @@ const _: () = assert!(MAX_PROLOG_BYTES > SNIFF_WINDOW);
 /// One vocabulary for both translators, because they answer the same
 /// question — *what of the source did not arrive as itself* — and a host
 /// that reads one reads the other.
+///
+/// A text that nothing says the encoding of, read by a guess:
+///
+/// ```
+/// use tinker_pdf::standalone::TranslationDefect;
+/// use tinker_pdf::{ArchiveWarning, Document, OpenOptions};
+///
+/// let document = Document::open_text(b"Caf\xE9, 9 March".to_vec(), &OpenOptions::default())?;
+/// let report = document.archive().ok_or("a report")?;
+/// let guessed = ArchiveWarning::Translation {
+///     item: String::new(),
+///     defect: TranslationDefect::EncodingGuessed,
+///     count: 1,
+/// };
+/// assert_eq!(report.warnings(), [guessed]);
+/// assert_eq!(document.page(0).ok_or("a page")?.text().plain_text(), "Café, 9 March\n");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum TranslationDefect {
@@ -267,6 +318,22 @@ pub enum TranslationDefect {
 }
 
 /// What a one-file document turned out to be.
+///
+/// Whether a file that was dropped on a window is a picture or a text to read:
+///
+/// ```
+/// use tinker_pdf::standalone::sniff;
+/// use tinker_pdf::Standalone;
+///
+/// let kind = |file: &[u8]| match sniff(file) {
+///     Some(Standalone::Image(_) | Standalone::Svg) => "a picture",
+///     Some(Standalone::Html | Standalone::Fb2) => "a text",
+///     _ => "something else",
+/// };
+/// assert_eq!(kind(b"\x89PNG\r\n\x1A\n"), "a picture");
+/// assert_eq!(kind(b"<html><body>Paid</body></html>"), "a text");
+/// assert_eq!(kind(b"%PDF-1.7"), "something else");
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Standalone {
@@ -921,6 +988,24 @@ fn with_files(pdf: Vec<u8>, files: Vec<EmbeddedFile>) -> Result<Vec<u8>, Archive
 /// a `data:` resource refers to can be resolved against it: a relative
 /// reference has no base inside one, and the providers behind refuse one with
 /// a `data:` URL for its base.
+///
+/// Of two addresses the host is asked for the one that has nothing in itself:
+///
+/// ```
+/// use std::sync::Arc;
+/// use tinker_pdf::epub::read::Resources;
+/// use tinker_pdf::epub::Limits;
+/// use tinker_pdf::standalone::DataUrls;
+/// use tinker_pdf::{HostResources, ResourceName};
+///
+/// let shelf =
+///     |name: &ResourceName| (name.as_str() == "a.css").then(|| b"p { margin: 0 }".to_vec());
+/// let mut resources = DataUrls(HostResources::new(Arc::new(shelf)));
+/// for address in ["data:text/css,p{margin:0}", "a.css"] {
+///     assert!(resources.fetch("", address, &Limits::DEFAULT).is_ok());
+/// }
+/// assert_eq!(resources.0.tally().answered, 1);
+/// ```
 pub struct DataUrls<R>(pub R);
 
 impl<R: Resources> Resources for DataUrls<R> {

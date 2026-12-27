@@ -36,6 +36,29 @@ use tinker_pdf_filters::{gzip_decode, is_gzip, GzipError, Limits};
 /// Reachable: `gzip_documents.rs`'s
 /// `a_gzip_in_a_gzip_is_followed_to_its_stated_depth` wraps a document five times,
 /// which is refused by name, [`GzipRefusal::TooDeep`].
+///
+/// A page that was compressed so often opens, and compressed once more it does
+/// not:
+///
+/// ```
+/// # fn gzip(data: &[u8]) -> Vec<u8> {
+/// #     let mut file = vec![0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 255];
+/// #     file.extend(tinker_pdf_filters::deflate(data));
+/// #     file.extend(tinker_pdf_filters::crc32(data).to_le_bytes());
+/// #     file.extend((data.len() as u32).to_le_bytes());
+/// #     file
+/// # }
+/// use tinker_pdf::{Document, GzipRefusal, OpenError, MAX_GZIP_NESTING};
+///
+/// let mut file = b"<p>Paid on 9 March".to_vec();
+/// for _ in 0..MAX_GZIP_NESTING {
+///     file = gzip(&file);
+/// }
+/// assert_eq!(Document::open(file.clone())?.gzip_layers(), MAX_GZIP_NESTING);
+/// let refused = Document::open(gzip(&file)).err();
+/// assert_eq!(refused, Some(OpenError::Gzip(GzipRefusal::TooDeep)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_GZIP_NESTING: usize = 4;
 
 /// The most bytes that taking one document out of its gzip files may inflate, over
@@ -57,9 +80,53 @@ pub const MAX_GZIP_NESTING: usize = 4;
 /// `what_one_open_inflates_is_bounded_over_members_and_wrappings` lowers it, since
 /// what it holds is a total whatever its size. Past it the file is refused, never
 /// cut: a document cut short is another document ([`GzipRefusal::TooLarge`]).
+///
+/// A gzip file ends with how long what it wraps is, so a host may look before
+/// it opens one:
+///
+/// ```
+/// # fn gzip(data: &[u8]) -> Vec<u8> {
+/// #     let mut file = vec![0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 255];
+/// #     file.extend(tinker_pdf_filters::deflate(data));
+/// #     file.extend(tinker_pdf_filters::crc32(data).to_le_bytes());
+/// #     file.extend((data.len() as u32).to_le_bytes());
+/// #     file
+/// # }
+/// # let file = gzip(b"<p>Paid on 9 March");
+/// use tinker_pdf::{Document, MAX_GUNZIPPED_BYTES};
+///
+/// let says: [u8; 4] = file[file.len() - 4..].try_into()?;
+/// if u32::from_le_bytes(says) as usize > MAX_GUNZIPPED_BYTES {
+///     return Err("unpack it first, and open it from where it was unpacked to".into());
+/// }
+/// assert_eq!(Document::open(file)?.page_count(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_GUNZIPPED_BYTES: usize = 512 << 20;
 
 /// Why a gzip file did not open as the document it wraps.
+///
+/// A download that broke off, which is not the same as a file that is no
+/// document:
+///
+/// ```
+/// # fn gzip(data: &[u8]) -> Vec<u8> {
+/// #     let mut file = vec![0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 255];
+/// #     file.extend(tinker_pdf_filters::deflate(data));
+/// #     file.extend(tinker_pdf_filters::crc32(data).to_le_bytes());
+/// #     file.extend((data.len() as u32).to_le_bytes());
+/// #     file
+/// # }
+/// # let file = gzip(b"<p>Paid on 9 March");
+/// use tinker_pdf::{Document, GzipRefusal, OpenError};
+///
+/// let refused = Document::open(&file[..file.len() - 5]).err();
+/// let Some(OpenError::Gzip(why)) = refused else {
+///     return Err("it is a gzip file".into());
+/// };
+/// assert!(matches!(why, GzipRefusal::Unreadable(_)), "{why}");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum GzipRefusal {

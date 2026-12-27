@@ -10,6 +10,31 @@
 //! a loose XHTML file is ([`crate::standalone`]). There is no second cascade
 //! and no second painter.
 //!
+//! # A book as markup
+//!
+//! What a book comes to is markup and the sheet that it is set by, so either
+//! may be changed before it is laid out:
+//!
+//! ```
+//! use tinker_pdf::fb2::{to_xhtml, FB2_NAMESPACE, STYLESHEET};
+//! use tinker_pdf::{Document, DocumentBuilder, FromHtml, PageBox};
+//!
+//! let book = format!(
+//!     r#"<FictionBook xmlns="{}"><description><title-info><book-title>The mill</book-title>
+//! </title-info></description><body><section><title><p>One</p></title>
+//! <p>It stood <emphasis>by</emphasis> the river.</p></section></body></FictionBook>"#,
+//!     FB2_NAMESPACE
+//! );
+//! let markup = to_xhtml(book.as_bytes()).ok_or("it is XML")?;
+//! assert!(markup.contains("It stood <em>by</em> the river."));
+//!
+//! let sheet = format!("{} .title {{ color: #a02020 }}", STYLESHEET);
+//! let (builder, _) = DocumentBuilder::from_html(&markup, &sheet, PageBox::default())?;
+//! let document = Document::open(builder.finish())?;
+//! assert_eq!(document.metadata().title.as_deref(), Some("The mill"));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! # The mapping
 //!
 //! Block structure becomes `<div>` and `<p>` carrying the FB2 element's name
