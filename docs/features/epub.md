@@ -56,8 +56,8 @@ to be drawn in it (`scripted`, `svg`), since a reading system with no scripting 
 the fallback of a scripted document (EPUB Reading Systems 3.3 §6.4). A picture that is not
 drawn, for its format, its bytes or for want of it, is shown as the first picture of its
 chain that is, whether an `<img>`, an `<object>`, a background, a `content` or an SVG's
-`<image>` asks for it. A chain ends where it comes back to an item of it, and at
-`MAX_EPUB_FALLBACK_DEPTH` items; where nothing of one is drawn, the page or the report says
+`<image>` asks for it. A chain ends where it comes back to an item of it, and after
+`MAX_EPUB_FALLBACK_DEPTH` links; where nothing of one is drawn, the page or the report says
 why (`a_spine_item_is_drawn_as_the_first_of_its_fallbacks_that_is_a_page`,
 `a_picture_is_shown_as_the_first_of_its_fallbacks_that_is_drawn`).
 

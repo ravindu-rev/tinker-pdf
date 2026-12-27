@@ -1539,7 +1539,8 @@ pub enum ArchiveWarning {
     /// thirteen identical warnings, and a book whose fonts are all WOFF2 would
     /// bury the one sentence a producer needs under a list.
     FontFace {
-        /// The `font-family` the rule declared, as the sheet wrote it.
+        /// The `font-family` the rule declared, in lower case, as the names of
+        /// families are compared.
         family: String,
         /// Why no face came of it.
         defect: crate::epub::typeface::FaceDefect,

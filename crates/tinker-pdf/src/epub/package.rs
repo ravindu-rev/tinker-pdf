@@ -1005,7 +1005,9 @@ impl Package {
             let Some(found) = self.item_by_id(next) else {
                 return (chain, FallbackDefect::Unresolved);
             };
-            if chain.len() == MAX_EPUB_FALLBACK_DEPTH {
+            // It took one link fewer than there are items to come this far, and
+            // this one is the next.
+            if chain.len() > MAX_EPUB_FALLBACK_DEPTH {
                 return (chain, FallbackDefect::TooDeep);
             }
             chain.push(found);

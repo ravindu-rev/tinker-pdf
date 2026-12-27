@@ -529,19 +529,19 @@ pub const MAX_EPUB_SPINE_ITEMS: usize = 4_096;
 /// Reachable: the longest acyclic chain is one link per manifest item, so
 /// [`MAX_EPUB_MANIFEST_ITEMS`] is the ceiling in front of it.
 ///
-/// A chain is as long as the items in it, that which it begins with and the
-/// text at its end among them:
+/// A chapter that is so many links away from its text, and one that is a link
+/// further:
 ///
 /// ```
-/// # let chain = |length: usize| {
+/// # let chain = |links: usize| {
 /// #     let pdf = r#"href="a.pdf" media-type="application/pdf""#;
 /// #     let item = |at: usize| format!(r#"<item id="i{at}" {pdf} fallback="i{}"/>"#, at + 1);
-/// #     let items: String = (1..length).map(item).collect();
+/// #     let items: String = (0..links).map(item).collect();
 /// #     let text = r#"href="text.xhtml" media-type="application/xhtml+xml""#;
 /// #     let markup = format!(
 /// #         r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata/>
-/// #         <manifest>{items}<item id="i{length}" {text}/></manifest>
-/// #         <spine><itemref idref="i1"/></spine></package>"#
+/// #         <manifest>{items}<item id="i{links}" {text}/></manifest>
+/// #         <spine><itemref idref="i0"/></spine></package>"#
 /// #     );
 /// #     let limits = tinker_pdf::epub::Limits::DEFAULT;
 /// #     tinker_pdf::epub::package::parse(markup.as_bytes(), "a.opf", &limits).expect("it reads")
@@ -549,7 +549,7 @@ pub const MAX_EPUB_SPINE_ITEMS: usize = 4_096;
 /// use tinker_pdf::epub::package::FallbackDefect;
 /// use tinker_pdf::epub::MAX_EPUB_FALLBACK_DEPTH;
 ///
-/// // `chain` is a package with a chain of so many items, the last of which is text.
+/// // `chain` is a package whose first item leads to its text by so many links.
 /// let package = chain(MAX_EPUB_FALLBACK_DEPTH);
 /// assert_eq!(package.content_document(&package.items()[0])?.href, "text.xhtml");
 /// let package = chain(MAX_EPUB_FALLBACK_DEPTH + 1);

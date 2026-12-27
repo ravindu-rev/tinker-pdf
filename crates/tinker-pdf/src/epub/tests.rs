@@ -981,7 +981,7 @@ fn manifest_properties_are_read_and_an_unknown_token_is_kept_as_written() {
 /// §3.5.1's fallback chain, and the two rules that bound it.
 ///
 /// **A depth cap and a cycle guard are not one rule.** A chain of seventeen
-/// distinct ids is not a cycle, and a cycle of two is not deep; each case is
+/// links is not a cycle, and a cycle of two is not deep; each case is
 /// here with its own name, so deleting either check fails a test the other
 /// cannot.
 #[cfg(feature = "epub")]
@@ -1061,7 +1061,7 @@ fn a_fallback_chain_reaches_a_content_document_or_says_why_it_did_not() {
 
     // One link shorter and it resolves, which is what says the cap is where it
     // says it is rather than somewhere near it.
-    let links: String = (0..MAX_EPUB_FALLBACK_DEPTH - 1)
+    let links: String = (0..MAX_EPUB_FALLBACK_DEPTH)
         .map(|at| {
             format!(
                 r#"<item id="f{at}" href="f{at}.pdf" media-type="application/pdf" fallback="f{}"/>"#,
@@ -1071,11 +1071,12 @@ fn a_fallback_chain_reaches_a_content_document_or_says_why_it_did_not() {
         .collect();
     let body = format!(
         r#"{METADATA}<manifest>{links}<item id="f{}" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="f0"/></spine>"#,
-        MAX_EPUB_FALLBACK_DEPTH - 1
+        MAX_EPUB_FALLBACK_DEPTH
     );
     let read = package(&body).expect("a book");
     let start = read.item_by_id("f0").expect("the first link");
-    assert!(read.content_document(start).is_ok());
+    let found = read.content_document(start).map(|item| item.href.as_str());
+    assert_eq!(found, Ok("ch1.xhtml"));
 }
 
 /// §5.7's spine: order, `linear`, and the spine element's own attributes.
