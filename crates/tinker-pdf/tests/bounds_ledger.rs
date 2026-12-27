@@ -4231,6 +4231,8 @@ fn ledger() -> Vec<Bound> {
                                 line it is on, 5 bytes, in 4 GiB",
             declared_in: MAIL_MESSAGE,
             fires_in: ("parts_past_the_cap_are_counted", MAIL_TESTS),
+        },
+        Bound {
             name: "MAX_JUDGED_MULTIPLE",
             cap: u128::from(MAX_JUDGED_MULTIPLE),
             published: "256",
