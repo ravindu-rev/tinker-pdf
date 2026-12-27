@@ -55,7 +55,9 @@ use tinker_pdf::{
     LayerEntry, Name, NewAssociatedFile, NewLayerConfiguration, ObjRef, Object, PdfString,
     SoftMask, StateMask, StreamCoding, StreamData, ViewerPreferences, WriteMode, WriteOptions,
 };
-use tinker_pdf_cos::{DeviceSpace, FormXObject, MaskKind, TransparencyGroup};
+use tinker_pdf_cos::{
+    DeviceSpace, FormXObject, MaskKind, TilingPattern, TilingType, TransparencyGroup,
+};
 use tinker_pdf_filters::{jpx_encode, JpxColour, JpxContainer, JpxOptions, JpxSource};
 use written_support::{authored, expecting, Expected};
 
@@ -1415,6 +1417,107 @@ fn what_no_builder_meets_is_refused_by_its_clause() {
     let unread = refused(&unread, &usual, &two);
     assert_eq!(unread, [ArchivalRefusal::UnreadableMetadata]);
     assert_eq!(unread[0].clause(), "6.7.2");
+    // One that is there and that its filter does not undo is not read either, and is not gone.
+    let mut editor = document.editor();
+    assert!(editor.set_xmp_metadata(OWN.as_bytes()).is_some());
+    let at = editor
+        .catalog()
+        .and_then(|catalog| catalog.get_ref(editor.intern(b"Metadata")));
+    let mut dict = Dict::new();
+    dict.insert(Name::FILTER, Object::Name(editor.intern(b"DCTDecode")));
+    let data = b"no picture".to_vec();
+    editor.put_stream(at.expect("its metadata"), StreamData { dict, data });
+    let unread = Document::open(editor.save(&usual)).expect("it opens");
+    let not = archived(&unread, &SaveOptions::default(), &two).expect_err("it is refused");
+    assert_eq!(not.refusals, [ArchivalRefusal::UnreadableMetadata], "{not}");
+}
+
+/// **An image that stands in content itself is as deep as the part has them** (6.2.4), wherever
+/// that content is: a page's, in one stream or in two that its parameters go across, a form's, a
+/// tile's or a glyph's. Part 2 has it as it is.
+#[test]
+fn an_image_in_content_itself_is_as_deep_as_the_part_has_it() {
+    let one = rgb_profile(ArchivalPart::One, Some(ArchivalLevel::B));
+    let two = rgb_profile(ArchivalPart::Two, Some(ArchivalLevel::B));
+    let image = |bits: u8| {
+        let mut image = format!("q 9 0 0 9 0 0 cm BI /W 1 /H 1 /CS /G /BPC {bits} ID ");
+        // Data that says it is deeper than it is.
+        image.push_str(if bits == 16 { "ab" } else { "a" });
+        image + " EI Q "
+    };
+    type Put = fn(&mut DocumentBuilder, &[u8]);
+    let places: [(&str, Put); 3] = [
+        ("a page's", |builder, image| page_of(builder, image)),
+        ("a form's", |builder, image| {
+            let form = FormXObject {
+                bbox: [0.0, 0.0, 10.0, 10.0],
+                matrix: None,
+                group: None,
+                content: image,
+            };
+            assert!(builder.add_form(b"Fm", &form));
+            page_of(builder, b"/Fm Do ");
+        }),
+        ("a tile's", |builder, image| {
+            let tile = TilingPattern {
+                bbox: [0.0, 0.0, 10.0, 10.0],
+                x_step: 10.0,
+                y_step: 10.0,
+                matrix: None,
+                tiling_type: TilingType::ConstantSpacing,
+                content: image,
+            };
+            assert!(builder.add_tiling_pattern(b"P0", &tile));
+            page_of(builder, b"/Pattern cs /P0 scn 0 0 50 50 re f 0 g ");
+        }),
+    ];
+    for (whose, put) in places {
+        for bits in [8, 16] {
+            let mut builder = DocumentBuilder::new();
+            put(&mut builder, image(bits).as_bytes());
+            let document = authored(whose, builder.finish());
+            let saved = archived(&document, &SaveOptions::default(), &one);
+            let refusals = saved.err().map(|not| not.refusals).unwrap_or_default();
+            let deep = (bits == 16).then_some(ArchivalRefusal::SampleDepth { bits });
+            assert_eq!(refusals, Vec::from_iter(deep), "{whose} of {bits}");
+            let saved = archived(&document, &SaveOptions::default(), &two);
+            let saved = saved.unwrap_or_else(|not| panic!("{whose} of {bits}: {not}"));
+            authored(&format!("{whose} of {bits} under part 2"), saved);
+        }
+    }
+
+    // A page's content in two streams, the image's parameters in both (7.8.2).
+    let mut builder = DocumentBuilder::new();
+    page_of(&mut builder, b"");
+    let document = authored("a page of one stream", builder.finish());
+    let mut editor = document.editor();
+    let page = editor.page_refs()[0];
+    let halves = [
+        &b"q 9 0 0 9 0 0 cm BI /W 1 /H 1 /CS /G"[..],
+        b"/BPC 16 ID ab EI Q",
+    ];
+    let halves = halves.map(|half| {
+        let at = editor.allocate();
+        let data = half.to_vec();
+        editor.put_stream(
+            at,
+            StreamData {
+                dict: Dict::new(),
+                data,
+            },
+        );
+        Object::Ref(at)
+    });
+    let contents = Object::Array(halves.to_vec());
+    let set = editor.set_entry(&format!("{page}/Contents"), contents);
+    set.expect("the page has other content");
+    let split = Document::open(editor.save(&WriteOptions::default())).expect("it opens");
+    let not = archived(&split, &SaveOptions::default(), &one).expect_err("it is too deep");
+    assert_eq!(
+        not.refusals,
+        [ArchivalRefusal::SampleDepth { bits: 16 }],
+        "{not}"
+    );
 }
 
 /// A packet that says more of a document than its information dictionary does, and some of it

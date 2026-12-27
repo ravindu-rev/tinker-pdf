@@ -14,15 +14,17 @@
 //! ([`refusal_of`]). What stands beside them are those that `PDFA_STAGED` says it does not run,
 //! and that the builder does ([`Reading`]).
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
 use tinker_pdf_cos::{
     decode_text_string, number_tree_lookup_of, pages, parse_date, ArchivalLevel, ArchivalPart,
-    ArchivalProfile, ArchivalRefusal, CosDocument, DeviceSpace, Dict, DocumentEditor, Name, ObjRef,
-    Object, Resolve,
+    ArchivalProfile, ArchivalRefusal, CosDocument, CosError, DeviceSpace, Dict, DocumentEditor,
+    Name, ObjRef, Object, Resolve,
 };
+
+use tinker_pdf_content::{Token, Tokenizer};
 
 use crate::pdfa::{self, clauses, content, ConformanceFinding, FindingKind, Part, Raw};
 use crate::write::{SaveOptions, Saved};
@@ -145,11 +147,16 @@ fn has_version(part: ArchivalPart, version: (u8, u8)) -> bool {
     }
 }
 
-/// The document's own packet, as the editor has it (14.3.2).
+/// The document's own packet, as the editor has it (14.3.2): empty where it is there and its
+/// filters do not undo, which is no packet, and `None` where there is none.
 fn metadata(editor: &DocumentEditor) -> Option<Vec<u8>> {
     let catalog = editor.catalog()?;
     let named = catalog.get(editor.intern(b"Metadata"))?;
-    editor.stream_decoded(editor.object_named(named)?).ok()
+    match editor.stream_decoded(editor.object_named(named)?) {
+        Ok(packet) => Some(packet),
+        Err(CosError::NotAStream(_)) => None,
+        Err(_) => Some(Vec::new()),
+    }
 }
 
 /// Adds to `against` what a file that was written under `profile`, `bytes`, has that it may not.
@@ -353,25 +360,30 @@ impl Reading<'_> {
 
     /// Whether a file specification anywhere has its file in the document (7.11.4).
     fn has_a_file(&self) -> bool {
-        let key = self.doc.intern(b"EF");
-        self.doc.xref().iter().any(|(num, _)| {
+        let mut is_there = false;
+        self.each_dictionary(b"EF", |files| {
+            is_there |= self.doc.resolve(files).as_dict().is_some();
+        });
+        is_there
+    }
+
+    /// Hands `read` what each dictionary of the file has for `key`, wherever it stands.
+    fn each_dictionary(&self, key: &[u8], mut read: impl FnMut(&Object)) {
+        let key = self.doc.intern(key);
+        for (num, _) in self.doc.xref().iter() {
             let Ok(object) = self.doc.get(ObjRef::new(num, 0)) else {
-                return false;
+                continue;
             };
             let mut within: Vec<&Object> = vec![&object];
             while let Some(object) = within.pop() {
                 if let Some(dict) = object.as_dict() {
-                    let files = dict.get(key).map(|files| self.doc.resolve(files));
-                    if files.is_some_and(|files| files.as_dict().is_some()) {
-                        return true;
-                    }
+                    dict.get(key).into_iter().for_each(&mut read);
                     within.extend(dict.iter().map(|(_, value)| value));
                 } else if let Some(items) = object.as_array() {
                     within.extend(items);
                 }
             }
-            false
-        })
+        }
     }
 
     /// ISO 19005-2 6.9: every way of showing the layers has a name that no other has, and an
@@ -384,7 +396,9 @@ impl Reading<'_> {
         if self.profile.part == ArchivalPart::One {
             return;
         }
-        let layers = self.dictionaries_in(&self.entry(properties, b"OCGs"));
+        let mut left = MOST_LISTED;
+        let layers = self.dictionaries_in(&self.entry(properties, b"OCGs"), &mut left);
+        let layers = layers.unwrap_or_default();
         let others = self.entry(properties, b"Configs");
         let others = others.as_array().unwrap_or_default().iter();
         let others = others.map(|other| self.doc.resolve(other));
@@ -401,18 +415,24 @@ impl Reading<'_> {
                 against.refuse(ArchivalRefusal::LayerConfigurationName { name });
             }
             let order = self.entry(configuration, b"Order");
-            if order.as_array().is_some() && !layers.is_subset(&self.dictionaries_in(&order)) {
+            if order.as_array().is_none() {
+                continue;
+            }
+            let ordered = self.dictionaries_in(&order, &mut left);
+            if ordered.is_none_or(|ordered| !layers.is_subset(&ordered)) {
                 let configuration = at.checked_sub(1);
                 against.refuse(ArchivalRefusal::LayerOrder { configuration });
             }
         }
     }
 
-    /// The objects that `list` and the lists in it name, but for lists.
-    fn dictionaries_in(&self, list: &Object) -> BTreeSet<ObjRef> {
+    /// The objects that `list` and the lists in it name, but for lists. `None` where there is
+    /// no room `left` for as many as they have.
+    fn dictionaries_in(&self, list: &Object, left: &mut usize) -> Option<BTreeSet<ObjRef>> {
         let (mut found, mut lists) = (BTreeSet::new(), BTreeSet::new());
         let mut within = vec![list.clone()];
         while let Some(object) = within.pop() {
+            *left = left.checked_sub(1)?;
             let named = self.doc.object_named(&object);
             match &*self.doc.resolve(&object) {
                 // A list that lists itself is followed once.
@@ -423,7 +443,7 @@ impl Reading<'_> {
                 _ => {}
             }
         }
-        found
+        Some(found)
     }
 
     /// 6.2.4, and ISO 19005-2 6.2.8.3: an image as deep as the part has them, and one of JPEG
@@ -461,20 +481,62 @@ impl Reading<'_> {
                     .for_each(|refusal| against.refuse(refusal));
             }
         }
-        // And those in the content itself, which the builder's own judge reads.
         if is_first {
-            let pages = pages::references(self.doc);
-            for (page, _) in (0..).zip(&pages) {
-                let refused = self.profile.refusals_of_page(self.doc, page);
-                let deep = |refusal: &ArchivalRefusal| {
-                    matches!(refusal, ArchivalRefusal::SampleDepth { .. })
-                };
-                refused
-                    .into_iter()
-                    .filter(deep)
-                    .for_each(|refusal| against.refuse(refusal));
+            for content in self.contents() {
+                let content = self.doc.stream_decoded(content).unwrap_or_default();
+                for bits in deep_inline_images(&content) {
+                    against.refuse(ArchivalRefusal::SampleDepth { bits });
+                }
             }
         }
+    }
+
+    /// Every stream of content: what the pages draw, and what each form, tile and glyph of a Type
+    /// 3 font does (7.8.2). Each is here once, whatever draws it.
+    fn contents(&self) -> BTreeSet<ObjRef> {
+        let mut streams: BTreeSet<ObjRef> = BTreeSet::new();
+        let mut lists: BTreeSet<ObjRef> = BTreeSet::new();
+        for page in pages::references(self.doc) {
+            let page = self.doc.get(page).ok();
+            let page = page.as_deref().and_then(Object::as_dict);
+            let Some(contents) = page.and_then(|page| page.get(Name::CONTENTS)) else {
+                continue;
+            };
+            let named = self.doc.object_named(contents);
+            if named.is_some_and(|named| !lists.insert(named)) {
+                continue;
+            }
+            match &*self.doc.resolve(contents) {
+                Object::Array(items) => {
+                    let items = items.iter();
+                    streams.extend(items.filter_map(|item| self.doc.object_named(item)));
+                }
+                _ => streams.extend(named),
+            }
+        }
+        for (num, _) in self.doc.xref().iter() {
+            let at = ObjRef::new(num, 0);
+            let object = self.doc.get(at).ok();
+            let Some(stream) = object.as_deref().and_then(Object::as_stream) else {
+                continue;
+            };
+            let kind = self.entry(&stream.dict, b"Subtype");
+            let kind = kind.as_name().and_then(|kind| self.doc.name_bytes(kind));
+            let is_a_tile = stream.dict.contains_key(self.doc.intern(b"PatternType"));
+            if is_a_tile || kind.as_deref() == Some(b"Form") {
+                streams.insert(at);
+            }
+        }
+        self.each_dictionary(b"CharProcs", |glyphs| {
+            let named = self.doc.object_named(glyphs);
+            if named.is_some_and(|named| !lists.insert(named)) {
+                return;
+            }
+            let glyphs = self.doc.resolve(glyphs);
+            let glyphs = glyphs.as_dict().into_iter().flat_map(Dict::iter);
+            streams.extend(glyphs.filter_map(|(_, glyph)| self.doc.object_named(glyph)));
+        });
+        streams
     }
 
     /// 6.8.2: at level A a page that shows something has a part in the document's structure,
@@ -486,13 +548,20 @@ impl Reading<'_> {
         let root = self.entry(catalog, b"StructTreeRoot");
         let key = self.doc.intern(b"ParentTree");
         let parents = root.as_dict().and_then(|root| root.get(key));
-        let parents = parents.unwrap_or(&Object::Null);
+        let mut parts = Parts {
+            reading: self,
+            parents: parents.unwrap_or(&Object::Null),
+            numbers: BTreeMap::new(),
+            lists: BTreeMap::new(),
+        };
 
         let pages = pages::references(self.doc);
         let is_page: BTreeSet<ObjRef> = pages.iter().copied().collect();
         // The pages that something is painted on outside of what they mark.
         let mut loose: BTreeSet<ObjRef> = BTreeSet::new();
+        // What is marked around an operator, and how much of it is an item or an artifact.
         let mut within: Vec<bool> = Vec::new();
+        let mut marked = 0usize;
         let mut here = None;
         content::walk(self.doc, None, &mut |op| {
             if here != Some(op.container) {
@@ -502,15 +571,19 @@ impl Reading<'_> {
                 }
                 here = Some(op.container);
                 within.clear();
+                marked = 0;
             }
             match op.operator {
-                b"BMC" | b"BDC" => within.push(self.is_marked(op)),
-                b"EMC" => {
-                    within.pop();
+                b"BMC" | b"BDC" => {
+                    let is_marked = self.is_marked(op);
+                    within.push(is_marked);
+                    marked += usize::from(is_marked);
                 }
+                b"EMC" => marked -= usize::from(within.pop() == Some(true)),
                 name if paints(name)
-                    && !within.contains(&true)
-                    && (name != b"Do" || !self.draws_an_item(op, parents)) =>
+                    && marked == 0
+                    && !loose.contains(&op.container)
+                    && (name != b"Do" || !parts.draws_an_item(op)) =>
                 {
                     loose.insert(op.container);
                 }
@@ -518,7 +591,7 @@ impl Reading<'_> {
             }
         });
         for (page, at) in pages.iter().enumerate() {
-            if loose.contains(at) && !self.has_a_part(*at, parents) {
+            if loose.contains(at) && !parts.has_a_part(*at) {
                 against.refuse(ArchivalRefusal::UntaggedPage { page });
             }
         }
@@ -526,7 +599,6 @@ impl Reading<'_> {
 
     /// Whether what `op` marks is an item of the structure or an artifact.
     fn is_marked(&self, op: &content::Op<'_>) -> bool {
-        use tinker_pdf_content::Token;
         let is_name =
             |token: &Token, wanted: &[u8]| matches!(token, Token::Name(name) if name == wanted);
         let tag = op
@@ -551,51 +623,114 @@ impl Reading<'_> {
             list.as_dict().is_some_and(|list| list.contains_key(key))
         })
     }
+}
 
+/// How many entries of the lists of layers are gone through: the orders of any number of
+/// configurations may name one list.
+const MOST_LISTED: usize = 1 << 22;
+
+/// What of a document has a part in its structure, each question asked of it once.
+struct Parts<'a> {
+    reading: &'a Reading<'a>,
+    /// The structure's parent tree (14.7.4.4).
+    parents: &'a Object,
+    /// Whether it has an element for a number.
+    numbers: BTreeMap<i64, bool>,
+    /// Whether it has one for an annotation of a list that is an object of its own.
+    lists: BTreeMap<ObjRef, bool>,
+}
+
+impl Parts<'_> {
     /// Whether `op` draws an XObject that is an item of the structure itself, or whose own
     /// content marks some (14.7.4.3).
-    fn draws_an_item(&self, op: &content::Op<'_>, parents: &Object) -> bool {
-        let drawn = op.resources.map(|own| self.entry(own, b"XObject"));
+    fn draws_an_item(&mut self, op: &content::Op<'_>) -> bool {
+        let reading = self.reading;
+        let drawn = op.resources.map(|own| reading.entry(own, b"XObject"));
         let drawn = drawn.as_deref().and_then(Object::as_dict).zip(op.name());
-        let drawn = drawn.map(|(names, name)| self.entry(names, name));
+        let drawn = drawn.map(|(names, name)| reading.entry(names, name));
         let drawn = drawn.as_deref().and_then(Object::as_dict);
         drawn.is_some_and(|drawn| {
-            self.is_an_item(drawn, b"StructParent", parents)
-                || self.is_an_item(drawn, b"StructParents", parents)
+            self.is_an_item(drawn, b"StructParent") || self.is_an_item(drawn, b"StructParents")
         })
     }
 
     /// Whether the structure tree has a parent for something of the page `at`: for what it
     /// marks, or for an annotation of it (14.7.4.4).
-    fn has_a_part(&self, at: ObjRef, parents: &Object) -> bool {
-        let page = self.doc.get(at).ok();
+    fn has_a_part(&mut self, at: ObjRef) -> bool {
+        let doc = self.reading.doc;
+        let page = doc.get(at).ok();
         let Some(page) = page.as_deref().and_then(Object::as_dict) else {
             return false;
         };
-        let annotations = self.entry(page, b"Annots");
+        if self.is_an_item(page, b"StructParents") {
+            return true;
+        }
+        let Some(annotations) = page.get(doc.intern(b"Annots")) else {
+            return false;
+        };
+        let named = doc.object_named(annotations);
+        if let Some(known) = named.and_then(|named| self.lists.get(&named)) {
+            return *known;
+        }
+        let annotations = doc.resolve(annotations);
         let mut annotations = annotations.as_array().unwrap_or_default().iter();
-        self.is_an_item(page, b"StructParents", parents)
-            || annotations.any(|annotation| {
-                let annotation = self.doc.resolve(annotation);
-                let annotation = annotation.as_dict();
-                annotation.is_some_and(|own| self.is_an_item(own, b"StructParent", parents))
-            })
+        let is_one = annotations.any(|annotation| {
+            let annotation = doc.resolve(annotation);
+            let annotation = annotation.as_dict();
+            annotation.is_some_and(|own| self.is_an_item(own, b"StructParent"))
+        });
+        self.lists.extend(named.map(|named| (named, is_one)));
+        is_one
     }
 
-    /// Whether the number that `holder` has for `key` is one that the parent tree `parents` has
-    /// an element for.
-    fn is_an_item(&self, holder: &Dict, key: &[u8], parents: &Object) -> bool {
-        let number = self.entry(holder, key).as_int();
-        let parent = number.and_then(|number| number_tree_lookup_of(&**self.doc, parents, number));
-        parent.is_some_and(|parent| match &*self.doc.resolve(&parent) {
-            Object::Array(items) => {
-                let mut items = items.iter();
-                items.any(|item| !self.doc.resolve(item).is_null())
-            }
-            Object::Dict(_) => true,
-            _ => false,
+    /// Whether the number that `holder` has for `key` is one that the parent tree has an element
+    /// for.
+    fn is_an_item(&mut self, holder: &Dict, key: &[u8]) -> bool {
+        let (doc, parents) = (self.reading.doc, self.parents);
+        let Some(number) = self.reading.entry(holder, key).as_int() else {
+            return false;
+        };
+        *self.numbers.entry(number).or_insert_with(|| {
+            let parent = number_tree_lookup_of(&**doc, parents, number);
+            parent.is_some_and(|parent| match &*doc.resolve(&parent) {
+                Object::Array(items) => {
+                    let mut items = items.iter();
+                    items.any(|item| !doc.resolve(item).is_null())
+                }
+                Object::Dict(_) => true,
+                _ => false,
+            })
         })
     }
+}
+
+/// The bits of a sample of the images that stand in `content` itself (8.9.7) and that state more
+/// than eight.
+fn deep_inline_images(content: &[u8]) -> BTreeSet<u8> {
+    let mut tokens = Tokenizer::new(content);
+    let mut deep = BTreeSet::new();
+    // What the parameters before an `ID` say.
+    let (mut is_depth, mut stated) = (false, None);
+    while let Some(token) = tokens.next_token() {
+        match &token {
+            Token::Operator(operator) => {
+                if operator == b"ID" {
+                    deep.extend(stated);
+                    // Its data is none of the content's words.
+                    let past = tokens.position() + content::skip_inline_image(tokens.rest());
+                    tokens.seek(past);
+                }
+                stated = None;
+            }
+            Token::Number(bits) if is_depth && *bits > 8.0 => {
+                stated = Some(if *bits < 255.0 { *bits as u8 } else { u8::MAX });
+            }
+            _ => {}
+        }
+        is_depth =
+            matches!(&token, Token::Name(name) if name == b"BPC" || name == b"BitsPerComponent");
+    }
+    deep
 }
 
 /// Whether an operator puts something on the page (Table 51).

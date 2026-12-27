@@ -467,7 +467,7 @@ impl Walker<'_> {
 /// The `EI` has to be delimited on both sides: the two bytes appear inside
 /// compressed image data often enough that an undelimited match resumes
 /// tokenizing in the middle of a picture.
-fn skip_inline_image(rest: &[u8]) -> usize {
+pub(crate) fn skip_inline_image(rest: &[u8]) -> usize {
     let mut i = 0usize;
     while i + 1 < rest.len() {
         if rest[i] == b'E' && rest[i + 1] == b'I' {
