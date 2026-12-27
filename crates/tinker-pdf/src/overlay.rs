@@ -66,6 +66,18 @@ impl PageMap {
     /// The pages of a list one after another on the pages of the other
     /// document, and from the first of them again when the list has come to its
     /// end: with two pages, a front and a back.
+    ///
+    /// ```
+    /// # use tinker_pdf::overlay::PageMap;
+    /// # use tinker_pdf::page_ranges::{PageNumber, PageRanges};
+    /// // Paper of two pages, a front and a back, under a document that is printed on both sides.
+    /// let paper = PageMap::cycling(PageRanges::parse("1,2")?);
+    /// assert_eq!(paper.pairs(2, 5), [(0, 0), (1, 1), (0, 2), (1, 3), (0, 4)]);
+    /// // And paper that has nothing on its back.
+    /// let paper = PageMap::every(PageNumber::FromStart(1));
+    /// assert_eq!(paper.pairs(1, 3), [(0, 0), (0, 1), (0, 2)]);
+    /// # Ok::<(), tinker_pdf::page_ranges::PageRangeError>(())
+    /// ```
     #[must_use]
     pub fn cycling(pages: PageRanges) -> PageMap {
         PageMap {
@@ -109,17 +121,28 @@ impl PageMap {
 /// Everything is said of the pages as they are shown, whatever their `/Rotate`,
 /// their crop boxes and their `/UserUnit`.
 ///
-/// ```no_run
+/// ```
 /// use tinker_pdf::overlay::{Overlay, PageMap};
 /// use tinker_pdf::page_ranges::PageNumber;
 /// use tinker_pdf::{Document, WriteOptions};
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let letter = Document::open(std::fs::read("letter.pdf")?)?;
-/// let paper = Document::open(std::fs::read("paper.pdf")?)?;
+/// # let made = |pages: u32, grey: f64| {
+/// #     let mut builder = tinker_pdf::DocumentBuilder::new();
+/// #     for _ in 0..pages {
+/// #         let high = 80.0 * grey;
+/// #         builder.add_page(60.0, 80.0, |page| page.fill_rect(0.0, 0.0, 60.0, high, grey));
+/// #     }
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (letter, paper) = (made(2, 0.0)?, made(1, 0.5)?);
+/// // A letter of two pages, and the paper that it is to stand on.
 /// let mut editor = letter.editor();
-/// Overlay::under(PageMap::every(PageNumber::FromStart(1))).lay(&mut editor, &paper)?;
-/// std::fs::write("ready.pdf", editor.save(&WriteOptions::default()))?;
+/// let under = Overlay::under(PageMap::every(PageNumber::FromStart(1)));
+/// assert_eq!(under.lay(&mut editor, &paper)?, [0, 1]);
+/// let ready = Document::open(editor.save(&WriteOptions::default()))?;
+/// let page = ready.page(1).expect("its second page").render(&Default::default());
+/// assert!(page.data.iter().any(|sample| *sample != 255), "the paper is seen under it");
 /// # Ok(())
 /// # }
 /// ```
@@ -147,6 +170,31 @@ pub struct Overlay {
 impl Overlay {
     /// Pages over all that the pages draw, each as large as fits on the one it
     /// is laid on, in the middle of it, and in no layer.
+    ///
+    /// A seal on the last page of a contract, a third as large as the page and in its corner:
+    ///
+    /// ```
+    /// # use tinker_pdf::overlay::{Overlay, PageMap, Scale};
+    /// # use tinker_pdf::page_ranges::PageRanges;
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// # let made = |pages: u32, grey: f64| {
+    /// #     let mut builder = DocumentBuilder::new();
+    /// #     for _ in 0..pages {
+    /// #         builder.add_page(90.0, 90.0, |page| page.fill_rect(0.0, 0.0, 90.0, 90.0, grey));
+    /// #     }
+    /// #     Document::open(builder.finish())
+    /// # };
+    /// # let (contract, seal) = (made(3, 1.0)?, made(1, 0.0)?);
+    /// let mut editor = contract.editor();
+    /// let to = PageRanges::parse("last")?;
+    /// let seal_on = Overlay {
+    ///     scale: Scale::Within(0.33),
+    ///     at: [1.0, 0.0],
+    ///     ..Overlay::over(PageMap { to, ..PageMap::default() })
+    /// };
+    /// assert_eq!(seal_on.lay(&mut editor, &seal)?, [2]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn over(map: PageMap) -> Overlay {
         Overlay {
@@ -349,6 +397,25 @@ impl Overlay {
 }
 
 /// Why no page was laid on another, and nothing was changed.
+///
+/// ```
+/// # use tinker_pdf::overlay::{Overlay, OverlayError, PageMap};
+/// # use tinker_pdf::page_ranges::PageNumber;
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(300.0, 300.0, |_| {});
+/// # let document = Document::open(builder.finish())?;
+/// # let mut editor = document.editor();
+/// // The second page of a document that has one.
+/// let map = PageMap::every(PageNumber::FromStart(2));
+/// let refused = Overlay::over(map).lay(&mut editor, &document);
+/// let Err(OverlayError::Pages { list, error }) = refused else {
+///     return Err("there is a second page".into());
+/// };
+/// assert_eq!((list, error.item.as_str()), ("from", "2"));
+/// assert!(!editor.is_dirty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum OverlayError {

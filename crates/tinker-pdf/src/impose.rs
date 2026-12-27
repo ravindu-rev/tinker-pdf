@@ -41,6 +41,31 @@ const HAIRLINE: f64 = 0.25;
 const EVERY_PLATE: &[u8] = b"All";
 
 /// One side of a sheet of paper, and what stands on it.
+///
+/// A sheet that a caller lays out: a page, and beside it a small one with a line round it for
+/// notes:
+///
+/// ```
+/// # use tinker_pdf::geometry::PaperSize;
+/// # use tinker_pdf::impose::{impose, Mark, PlacedPage, Sheet};
+/// # use tinker_pdf::{Document, DocumentBuilder, Rect};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(300.0, 400.0, |page| page.fill_rect(50.0, 50.0, 200.0, 300.0, 0.5));
+/// # let document = Document::open(builder.finish())?;
+/// let small = Rect { x0: 320.0, y0: 280.0, x1: 395.0, y1: 380.0 };
+/// let placed = |scale: f64, x: f64, y: f64| {
+///     PlacedPage { page: 0, matrix: [scale, 0.0, 0.0, scale, x, y], within: None }
+/// };
+/// let sheet = Sheet {
+///     paper: PaperSize { width: 420.0, height: 400.0 },
+///     pages: vec![placed(1.0, 0.0, 0.0), placed(0.25, small.x0, small.y0)],
+///     marks: vec![Mark::Border { around: small, width: 0.5 }],
+///     trim: None,
+/// };
+/// let laid = Document::open(impose(&document, &[sheet])?.save(&Default::default()))?;
+/// assert_eq!(laid.page(0).ok_or("no page")?.crop_box(), (0.0, 0.0, 420.0, 400.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sheet {
     /// How large the paper is.
@@ -55,6 +80,23 @@ pub struct Sheet {
 }
 
 /// A page where it stands on a [`Sheet`].
+///
+/// ```
+/// # use tinker_pdf::geometry::PaperSize;
+/// # use tinker_pdf::impose::{Grid, PlacedPage};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..2 {
+/// #     builder.add_page(300.0, 400.0, |_| {});
+/// # }
+/// # let document = Document::open(builder.finish())?;
+/// // Where the second page of a sheet of two is, and how large.
+/// let sheets = Grid::of(2, 1).sheets(&document, &[0, 1])?;
+/// let PlacedPage { page, matrix, .. } = sheets[0].pages[1];
+/// let [scale, _, _, _, x, y] = matrix;
+/// assert_eq!((page, scale, x, y), (1, 1.0, 300.0, 0.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlacedPage {
     /// Its place in its document, counted from zero.
@@ -67,6 +109,22 @@ pub struct PlacedPage {
 }
 
 /// Something drawn on a [`Sheet`] over its pages.
+///
+/// ```
+/// # use tinker_pdf::geometry::PaperSize;
+/// # use tinker_pdf::impose::{Mark, Poster, PosterSize};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(595.0, 842.0, |_| {});
+/// # let document = Document::open(builder.finish())?;
+/// // What the sheets of a poster are cut by and put together by.
+/// let size = PosterSize::Sheets { columns: 2, rows: 1 };
+/// let sheets = Poster::of(size, PaperSize::A4).sheets(&document, &[0])?;
+/// let count = |is: fn(&Mark) -> bool| sheets[0].marks.iter().filter(|mark| is(mark)).count();
+/// assert_eq!(count(|mark| matches!(mark, Mark::Crop { .. })), 8);
+/// assert_eq!(count(|mark| matches!(mark, Mark::Registration { .. })), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Mark {
@@ -95,6 +153,23 @@ pub enum Mark {
 }
 
 /// Which place on a sheet comes after which.
+///
+/// ```
+/// # use tinker_pdf::impose::{Grid, Order};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..4 {
+/// #     builder.add_page(100.0, 100.0, |_| {});
+/// # }
+/// # let document = Document::open(builder.finish())?;
+/// // Four pages on a sheet that is read down its first column, and then down its second.
+/// let grid = Grid { order: Order::Columns, ..Grid::of(2, 2) };
+/// let sheet = grid.sheets(&document, &[0, 1, 2, 3])?.remove(0);
+/// let corners = sheet.pages.iter().map(|page| (page.matrix[4], page.matrix[5]));
+/// let down_and_down = [(0.0, 100.0), (0.0, 0.0), (100.0, 100.0), (100.0, 0.0)];
+/// assert!(corners.eq(down_and_down));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Order {
     /// Along a row, and then along the one under it.
@@ -105,6 +180,31 @@ pub enum Order {
 }
 
 /// Pages side by side on sheets of paper.
+///
+/// Small pages of a long document, twelve to a sheet, each with a line round it:
+///
+/// ```
+/// # use tinker_pdf::geometry::{Insets, PaperSize};
+/// # use tinker_pdf::impose::{impose, Grid};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..30 {
+/// #     builder.add_page(595.0, 842.0, |_| {});
+/// # }
+/// # let document = Document::open(builder.finish())?;
+/// let contact = Grid {
+///     paper: Some(PaperSize::A4),
+///     margins: Insets::all(36.0),
+///     gaps: [12.0, 12.0],
+///     border: Some(0.5),
+///     ..Grid::of(3, 4)
+/// };
+/// let pages: Vec<u32> = (0..document.page_count()).collect();
+/// let sheets = contact.sheets(&document, &pages)?;
+/// assert_eq!(sheets.iter().map(|sheet| sheet.pages.len()).collect::<Vec<_>>(), [12, 12, 6]);
+/// assert_eq!(impose(&document, &sheets)?.page_count(), 3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Grid {
     /// How many places there are side by side.
@@ -163,6 +263,23 @@ impl Grid {
     /// Two pages that are higher than they are wide stand side by side on paper
     /// that lies, and two that are wider one above the other on paper that
     /// stands.
+    ///
+    /// ```
+    /// # use tinker_pdf::geometry::PaperSize;
+    /// # use tinker_pdf::impose::Grid;
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..5 {
+    /// #     builder.add_page(595.0, 842.0, |_| {});
+    /// # }
+    /// # let document = Document::open(builder.finish())?;
+    /// // Two pages that stand are beside each other on paper that lies.
+    /// let sheets = Grid::n_up(2, PaperSize::A4).sheets(&document, &[0, 1, 2, 3, 4])?;
+    /// assert_eq!(sheets.len(), 3);
+    /// assert!(sheets[0].paper.width > sheets[0].paper.height);
+    /// assert_eq!(sheets[2].pages.len(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn n_up(count: u32, paper: PaperSize) -> Grid {
         let rows = (1..=count.isqrt()).rev().find(|rows| count % rows == 0);
@@ -366,6 +483,28 @@ impl Order {
 /// after the last until there are four for each sheet. The sheets follow one
 /// another from the outermost to the innermost, the front of each before its
 /// back, and are turned at their short edge to print the back.
+///
+/// Eight pages on two sheets that are printed on both sides, folded and stapled:
+///
+/// ```
+/// # use tinker_pdf::geometry::PaperSize;
+/// # use tinker_pdf::impose::{impose, Booklet};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..8 {
+/// #     builder.add_page(420.0, 595.0, |_| {});
+/// # }
+/// # let document = Document::open(builder.finish())?;
+/// let pages: Vec<u32> = (0..document.page_count()).collect();
+/// let sides = Booklet::on(PaperSize::A4).sheets(&document, &pages)?;
+/// assert_eq!(sides.len(), 4);
+/// // The last page is beside the first one, on the outside of the outer sheet.
+/// let outside: Vec<u32> = sides[0].pages.iter().map(|page| page.page).collect();
+/// assert_eq!(outside, [7, 0]);
+/// let printed = impose(&document, &sides)?.save(&Default::default());
+/// assert_eq!(Document::open(printed)?.page_count(), 4);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Booklet {
     /// How large a sheet is that is not folded yet, or `None` for as large as
@@ -455,6 +594,23 @@ impl Booklet {
 
 /// Pages cut into pieces, each as wide and as high as the others of its page:
 /// what [`Grid`] puts together taken apart again.
+///
+/// Pages that were scanned two at a time are made single ones again:
+///
+/// ```
+/// # use tinker_pdf::impose::{impose, Tiles};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..2 {
+/// #     builder.add_page(800.0, 600.0, |page| page.fill_rect(450.0, 50.0, 300.0, 500.0, 0.5));
+/// # }
+/// # let scan = Document::open(builder.finish())?;
+/// let halves = Tiles::of(2, 1).sheets(&scan, &[0, 1])?;
+/// let single = Document::open(impose(&scan, &halves)?.save(&Default::default()))?;
+/// assert_eq!(single.page_count(), 4);
+/// assert_eq!(single.page(0).ok_or("no page")?.crop_box(), (0.0, 0.0, 400.0, 600.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tiles {
     /// How many pieces there are side by side.
@@ -529,6 +685,21 @@ impl Tiles {
 }
 
 /// How large a [`Poster`] is.
+///
+/// ```
+/// # use tinker_pdf::geometry::PaperSize;
+/// # use tinker_pdf::impose::{Poster, PosterSize};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(595.0, 842.0, |_| {});
+/// # let document = Document::open(builder.finish())?;
+/// // How many sheets a page takes that is to be twice as large, and one as large as A2.
+/// let sheets = |size: PosterSize| Poster::of(size, PaperSize::A4).sheets(&document, &[0]);
+/// let a2 = PaperSize::millimetres(420.0, 594.0);
+/// assert_eq!(sheets(PosterSize::Times(2.0))?.len(), sheets(PosterSize::Within(a2))?.len());
+/// assert_eq!(sheets(PosterSize::Sheets { columns: 2, rows: 2 })?.len(), 4);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PosterSize {
     /// So many times as large as the page.
@@ -548,6 +719,25 @@ pub enum PosterSize {
 /// Pages larger than the paper they are printed on: each on as many sheets as
 /// it takes, which have a strip in common with their neighbours to be put
 /// together by.
+///
+/// A page on four sheets, to be cut and glued on a strip of a centimetre and a half:
+///
+/// ```
+/// # use tinker_pdf::geometry::PaperSize;
+/// # use tinker_pdf::impose::{impose, Poster, PosterSize};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(595.0, 842.0, |page| page.fill_rect(50.0, 50.0, 495.0, 742.0, 0.5));
+/// # let document = Document::open(builder.finish())?;
+/// let size = PosterSize::Sheets { columns: 2, rows: 2 };
+/// let poster = Poster { overlap: 42.5, ..Poster::of(size, PaperSize::A4) };
+/// let sheets = poster.sheets(&document, &[0])?;
+/// assert_eq!(sheets.len(), 4);
+/// assert!(sheets.iter().all(|sheet| !sheet.marks.is_empty()), "marks to cut and glue it by");
+/// let printed = impose(&document, &sheets)?;
+/// assert_eq!(printed.page_count(), 4);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Poster {
     /// How large a page is when its sheets are put together.
@@ -898,17 +1088,23 @@ fn room_for(sheets: Option<u64>) -> Result<usize, ImposeError> {
 /// Draws `sheets` as the pages of a new document, with the pages of `document`
 /// that stand on them.
 ///
-/// ```no_run
+/// ```
 /// use tinker_pdf::geometry::PaperSize;
 /// use tinker_pdf::impose::{impose, Grid};
 /// use tinker_pdf::{Document, WriteOptions};
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let slides = Document::open(std::fs::read("slides.pdf")?)?;
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # for _ in 0..8 {
+/// #     builder.add_page(640.0, 360.0, |page| page.fill_rect(20.0, 20.0, 600.0, 320.0, 0.5));
+/// # }
+/// # let slides = Document::open(builder.finish())?;
+/// // Eight slides, six to a page.
 /// let pages: Vec<u32> = (0..slides.page_count()).collect();
 /// let sheets = Grid::n_up(6, PaperSize::A4).sheets(&slides, &pages)?;
 /// let handout = impose(&slides, &sheets)?;
-/// std::fs::write("handout.pdf", handout.save(&WriteOptions::default()))?;
+/// let handout = Document::open(handout.save(&WriteOptions::default()))?;
+/// assert_eq!(handout.page_count(), 2);
 /// # Ok(())
 /// # }
 /// ```
@@ -1079,6 +1275,22 @@ impl Mark {
 }
 
 /// Why sheets were not laid out, or not drawn.
+///
+/// ```
+/// # use tinker_pdf::geometry::{Insets, PaperSize};
+/// # use tinker_pdf::impose::{Grid, ImposeError};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(595.0, 842.0, |_| {});
+/// # let document = Document::open(builder.finish())?;
+/// let grid = Grid::n_up(2, PaperSize::A4);
+/// // Its places are counted from zero, so that a document of one page has no page 1.
+/// let refused = grid.sheets(&document, &[0, 1]);
+/// assert!(matches!(refused, Err(ImposeError::NoPage { page: 1, count: 1 })));
+/// let narrow = Grid { margins: Insets::all(400.0), ..grid };
+/// assert!(matches!(narrow.sheets(&document, &[0]), Err(ImposeError::NoRoom)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum ImposeError {

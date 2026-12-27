@@ -54,6 +54,26 @@ use held::{Held, Now, Show, Stands, Tally};
 use runs::{Image, Kind};
 
 /// The part of a page that a trimming is about ([`TrimOptions::area`]).
+///
+/// What a page draws outside of its crop box goes, but for a margin of a centimetre:
+///
+/// ```
+/// # use tinker_pdf::trim::{self, TrimArea, TrimMargins, TrimOptions};
+/// # use tinker_pdf::{Document, DocumentBuilder, PageBoundary};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 300.0, |page| {
+/// #     page.set_crop_box(50.0, 50.0, 150.0, 250.0);
+/// #     page.fill_rect(60.0, 60.0, 20.0, 20.0, 0.5);
+/// #     page.fill_rect(30.0, 60.0, 10.0, 10.0, 0.5);
+/// #     page.fill_rect(0.0, 0.0, 10.0, 10.0, 0.5);
+/// # });
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let area = TrimArea::PageBox(PageBoundary::CropBox, TrimMargins::all(28.35));
+/// let done = trim::apply(&mut editor, &TrimOptions::to(area))?;
+/// // Of three marks one is in the box, one in the margin, and one outside of both.
+/// assert_eq!(done.removed, 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TrimArea {
     /// A rectangle in the space the content of a page begins in (8.3.2.3), as
@@ -65,6 +85,23 @@ pub enum TrimArea {
 
 /// How far each side of a box is moved outward, in points, or inward where that is negative
 /// ([`TrimArea::PageBox`]). The sides are those of the page before it is rotated.
+///
+/// ```
+/// # use tinker_pdf::trim::{self, TrimArea, TrimMargins, TrimOptions};
+/// # use tinker_pdf::{Document, DocumentBuilder, PageBoundary};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 300.0, |page| {
+/// #     page.fill_rect(60.0, 280.0, 20.0, 10.0, 0.5);
+/// #     page.fill_rect(60.0, 100.0, 20.0, 10.0, 0.5);
+/// #     page.fill_rect(60.0, 5.0, 20.0, 10.0, 0.5);
+/// # });
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// // The band at the head of every page is cut off, and the one at its foot stays.
+/// let margins = TrimMargins { top: -30.0, ..TrimMargins::default() };
+/// let area = TrimArea::PageBox(PageBoundary::MediaBox, margins);
+/// assert_eq!(trim::apply(&mut editor, &TrimOptions::to(area))?.removed, 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TrimMargins {
     /// The left side.
@@ -79,6 +116,13 @@ pub struct TrimMargins {
 
 impl TrimMargins {
     /// The same for every side.
+    ///
+    /// ```
+    /// # use tinker_pdf::trim::TrimMargins;
+    /// // A centimetre round everything, and two at the side where the pages are bound.
+    /// let margins = TrimMargins { left: 56.7, ..TrimMargins::all(28.35) };
+    /// assert_eq!((margins.left, margins.right, margins.top), (56.7, 28.35, 28.35));
+    /// ```
     #[must_use]
     pub fn all(margin: f64) -> TrimMargins {
         TrimMargins {
@@ -156,6 +200,22 @@ impl TrimOptions {
     }
 
     /// Those that take `area` out, with no faces for text without a program.
+    ///
+    /// ```
+    /// # use tinker_pdf::trim::{self, TrimOptions};
+    /// # use tinker_pdf::{Document, DocumentBuilder, Rect};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 300.0, |page| {
+    /// #     page.fill_rect(60.0, 60.0, 20.0, 20.0, 0.5);
+    /// #     page.fill_rect(120.0, 200.0, 20.0, 20.0, 0.5);
+    /// # });
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// // The picture in the lower half of the page goes, and what is around it stays.
+    /// let picture = Rect { x0: 50.0, y0: 50.0, x1: 100.0, y1: 100.0 };
+    /// let done = trim::apply(&mut editor, &TrimOptions::without(picture))?;
+    /// assert_eq!((done.removed, done.clipped), (1, 0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn without(area: impl Into<TrimArea>) -> TrimOptions {
         TrimOptions {
@@ -195,6 +255,24 @@ pub struct TrimReport {
 }
 
 /// Something that a trimming left as it was.
+///
+/// Which pages stay as they were, and what is said of each:
+///
+/// ```
+/// # use tinker_pdf::trim::{self, TrimArea, TrimLeft, TrimMargins, TrimOptions, WhyLeft};
+/// # use tinker_pdf::{Document, DocumentBuilder, PageBoundary};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 300.0, |page| page.fill_rect(60.0, 60.0, 20.0, 20.0, 0.5));
+/// # builder.add_page(50.0, 50.0, |page| page.fill_rect(10.0, 10.0, 20.0, 20.0, 0.5));
+/// # let document = Document::open(builder.finish())?;
+/// # let mut editor = document.editor();
+/// // Of two pages the second is smaller than the margin that is taken off it.
+/// let area = TrimArea::PageBox(PageBoundary::MediaBox, TrimMargins::all(-30.0));
+/// let left: Vec<TrimLeft> = trim::apply(&mut editor, &TrimOptions::to(area))?.left;
+/// let small = editor.page_ref(1).ok_or("no page")?;
+/// assert_eq!(left, [TrimLeft { within: small, why: WhyLeft::NoArea }]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TrimLeft {
     /// The page or the content stream it is in.
@@ -204,6 +282,21 @@ pub struct TrimLeft {
 }
 
 /// Why something stays that may not be in what is kept.
+///
+/// ```
+/// # use tinker_pdf::trim::{self, TrimOptions, WhyLeft};
+/// # use tinker_pdf::{Document, DocumentBuilder, Rect};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 300.0, |page| page.raw(b"BT /Gone 12 Tf 60 260 Td (Dear Ada) Tj ET"));
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// // The text of a page is in a font that the document does not have.
+/// let kept = Rect { x0: 0.0, y0: 0.0, x1: 200.0, y1: 100.0 };
+/// let done = trim::apply(&mut editor, &TrimOptions::to(kept))?;
+/// assert_eq!(done.removed, 0);
+/// let is_unread = done.left.iter().any(|left| left.why == WhyLeft::Unread);
+/// assert!(is_unread, "it is under a clip, and still in the file");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum WhyLeft {
@@ -298,6 +391,24 @@ pub fn apply(
 
 /// Trims page `index` as [`apply`] does every page: what other pages draw too is copied for
 /// this one.
+///
+/// ```
+/// # use tinker_pdf::content_filter::FilterError;
+/// # use tinker_pdf::trim::{self, TrimOptions};
+/// # use tinker_pdf::{Document, DocumentBuilder, Rect};
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..2 {
+/// #     builder.add_page(200.0, 300.0, |page| page.fill_rect(60.0, 260.0, 20.0, 20.0, 0.5));
+/// # }
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// // The first page loses what stands above the middle, and the second does not.
+/// let lower = Rect { x0: 0.0, y0: 0.0, x1: 200.0, y1: 150.0 };
+/// let options = TrimOptions::to(lower);
+/// assert_eq!(trim::page(&mut editor, 0, &options)?.removed, 1);
+/// let past = trim::page(&mut editor, 2, &options);
+/// assert_eq!(past.err(), Some(FilterError::NoSuchPage { page: 2, pages: 2 }));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 ///

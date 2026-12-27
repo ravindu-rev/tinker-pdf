@@ -69,6 +69,16 @@ pub struct PageRanges {
 }
 
 /// A page by its number, as a list has it.
+///
+/// ```
+/// # use tinker_pdf::page_ranges::{PageNumber, PageRanges};
+/// // A program that asks which page, and not which pages.
+/// let list = PageRanges::from(PageNumber::FromEnd(1));
+/// assert_eq!(list, PageRanges::parse("last")?);
+/// assert_eq!(list.pages(12), [11]);
+/// assert_eq!(PageNumber::FromEnd(2).to_string(), "2last");
+/// # Ok::<(), tinker_pdf::page_ranges::PageRangeError>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PageNumber {
     /// Counted from the first page, which is 1.
@@ -86,6 +96,18 @@ struct Run {
 }
 
 /// Why a list of pages could not be read, or is not one for a document.
+///
+/// What is wrong with a list that somebody typed, for a document of nine pages:
+///
+/// ```
+/// # use tinker_pdf::page_ranges::{PageRangeError, PageRangeProblem, PageRanges};
+/// let read = |typed: &str| PageRanges::parse(typed).and_then(|list| list.check(9).map(|()| list));
+/// let PageRangeError { item, problem } = read("1-3,7-12").err().ok_or("it has them all")?;
+/// assert_eq!(item, "7-12");
+/// assert!(matches!(problem, PageRangeProblem::NoPage { count: 9, .. }));
+/// assert!(read("1-3,7-last").is_ok());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PageRangeError {
     /// The item of the list it is about, as it is written.
@@ -95,6 +117,16 @@ pub struct PageRangeError {
 }
 
 /// What is wrong with an item of a list of pages.
+///
+/// ```
+/// # use tinker_pdf::page_ranges::{PageRangeProblem, PageRanges};
+/// let problem = |typed: &str| PageRanges::parse(typed).err().map(|error| error.problem);
+/// assert_eq!(problem("two"), Some(PageRangeProblem::NotPages));
+/// assert_eq!(problem("0-3"), Some(PageRangeProblem::Zero));
+/// assert_eq!(problem("5-2"), Some(PageRangeProblem::Backwards));
+/// // Meant for the page before the last, which is `2last`.
+/// assert_eq!(problem("last-1"), Some(PageRangeProblem::TowardsTheStart));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PageRangeProblem {
@@ -180,6 +212,14 @@ impl PageRanges {
 
     /// The same, for each item of the list that names pages: one for every
     /// page where none does.
+    ///
+    /// ```
+    /// # use tinker_pdf::page_ranges::PageRanges;
+    /// // A file for each part of the list, of a document of ten pages.
+    /// let parts = PageRanges::parse("1-3,4-7,8-last,not 5")?;
+    /// assert_eq!(parts.items(10), [vec![0, 1, 2], vec![3, 5, 6], vec![7, 8, 9]]);
+    /// # Ok::<(), tinker_pdf::page_ranges::PageRangeError>(())
+    /// ```
     #[must_use]
     pub fn items(&self, count: u32) -> Vec<Vec<u32>> {
         let left_out = self.left_out.iter().filter_map(|run| run.of(count));
@@ -194,6 +234,16 @@ impl PageRanges {
     /// Holds the list to a document of `count` pages, all of which it is to
     /// have: every page the list numbers is there, no range runs backwards,
     /// and none of the items that name pages comes to nothing.
+    ///
+    /// ```
+    /// # use tinker_pdf::page_ranges::PageRanges;
+    /// let list = PageRanges::parse("1,20")?;
+    /// // The pages it has of a short document, and whether that is what was asked for.
+    /// assert_eq!(list.pages(9), [0]);
+    /// assert!(list.check(9).is_err());
+    /// assert!(list.check(20).is_ok());
+    /// # Ok::<(), tinker_pdf::page_ranges::PageRangeError>(())
+    /// ```
     ///
     /// # Errors
     ///
@@ -222,6 +272,16 @@ impl PageRanges {
     /// document that is given more pages too.
     ///
     /// `None` for any other list, and for a run the document has no page of.
+    ///
+    /// ```
+    /// # use tinker_pdf::page_ranges::PageRanges;
+    /// // From the third page on, however many there will be.
+    /// let rest = PageRanges::parse("3-last")?.run(9).ok_or("not one run")?;
+    /// assert_eq!((rest.first, rest.last), (2, None));
+    /// assert!(rest.contains(20));
+    /// assert!(PageRanges::parse("1,3")?.run(9).is_none());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn run(&self, count: u32) -> Option<PageSet> {
         let ([run], []) = (&self.named[..], &self.left_out[..]) else {
@@ -506,6 +566,15 @@ pub struct DuplexScan {
 }
 
 /// In which order the backs of a stack of sheets were scanned.
+///
+/// ```
+/// # use tinker_pdf::page_ranges::{BackOrder, DuplexScan};
+/// // The backs were put into the scanner in the order of the sheets, and not turned over as
+/// // they lay.
+/// let scan = DuplexScan { order: BackOrder::Forward, ..DuplexScan::of(6) };
+/// assert_eq!(scan.collated()?, [0, 3, 1, 4, 2, 5]);
+/// # Ok::<(), tinker_pdf::page_ranges::UnevenSides>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BackOrder {
     /// That of the last sheet first, as they come of a stack that is turned
@@ -520,6 +589,15 @@ pub enum BackOrder {
 /// front nor one to every front but the last.
 ///
 /// Remedy: give as many backs as there are fronts, or one fewer.
+///
+/// ```
+/// # use tinker_pdf::page_ranges::{BackOrder, DuplexScan, UnevenSides};
+/// // Two sheets went through the scanner as one.
+/// let scan = DuplexScan { fronts: 10, backs: 8, order: BackOrder::Reversed };
+/// assert_eq!(scan.collated(), Err(UnevenSides { fronts: 10, backs: 8 }));
+/// let scan = DuplexScan { backs: 9, ..scan };
+/// assert!(scan.collated().is_ok(), "the last sheet has nothing on its back");
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnevenSides {
     /// How many fronts there are.

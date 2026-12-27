@@ -46,15 +46,20 @@ pub use crate::placing::Scale;
 
 /// Where and how a watermark or a background is drawn on a document's pages.
 ///
-/// ```no_run
+/// ```
 /// use tinker_pdf::typeset::{TextFont, TextStyle};
 /// use tinker_pdf::watermark::{Scale, Watermark, WatermarkSource};
 /// use tinker_pdf::{Date, Document, WriteOptions};
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let document = Document::open(std::fs::read("contract.pdf")?)?;
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let font = TextFont::new(std::fs::read(path)?)?;
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # for _ in 0..2 {
+/// #     builder.add_page(300.0, 400.0, |_| {});
+/// # }
+/// # let document = Document::open(builder.finish())?;
 /// let mut editor = document.editor();
-/// let font = TextFont::new(std::fs::read("NotoSans-Bold.ttf")?)?;
 ///
 /// let today = Date { year: 2026, month: 3, day: 9, ..Date::default() };
 /// let mut watermark = Watermark::new(today);
@@ -66,8 +71,9 @@ pub use crate::placing::Scale;
 ///     style: &TextStyle::new(&font, 72.0),
 ///     color: Some([0.8, 0.1, 0.1]),
 /// };
-/// watermark.add(&mut editor, source)?;
-/// std::fs::write("draft.pdf", editor.save(&WriteOptions::default()))?;
+/// assert_eq!(watermark.add(&mut editor, source)?.pages, [0, 1]);
+/// let draft = editor.save(&WriteOptions::default());
+/// # assert!(Document::open(draft).is_ok());
 /// # Ok(())
 /// # }
 /// ```
@@ -99,6 +105,31 @@ pub struct Watermark {
 }
 
 /// What of a page draws a watermark.
+///
+/// A word that a reader of the document can hide, in a layer of its own:
+///
+/// ```
+/// # use tinker_pdf::typeset::{TextFont, TextStyle};
+/// # use tinker_pdf::watermark::{Carrier, Watermark, WatermarkSource};
+/// # use tinker_pdf::{Date, Document, DocumentBuilder, StampPlacement};
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let font = TextFont::new(std::fs::read(path)?)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(300.0, 400.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let style = TextStyle::new(&font, 48.0);
+/// # let draft = WatermarkSource::Text { text: "DRAFT", style: &style, color: None };
+/// let mut watermark = Watermark::new(Date::default());
+/// watermark.carrier = Carrier::Content {
+///     placement: StampPlacement::Over,
+///     layer: Some("Status".to_string()),
+/// };
+/// watermark.add(&mut editor, draft)?;
+/// let document = Document::open(editor.save(&Default::default()))?;
+/// let layers = document.layers();
+/// assert_eq!((layers.len(), layers[0].name.as_str()), (1, "Status"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Carrier {
     /// The page's content, as an artifact of its own (14.8.2.2), which is no
@@ -121,6 +152,27 @@ pub enum Carrier {
 }
 
 /// When a watermark is seen.
+///
+/// ```
+/// # use tinker_pdf::watermark::{Occasion, Watermark, WatermarkSource};
+/// # use tinker_pdf::{Date, Document, DocumentBuilder, ImageData, RenderOptions, Usage};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(30.0, 40.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let seal = ImageData::Gray8 { width: 2, height: 1, data: &[0, 128] };
+/// // A seal for the printed copies, which nobody sees on a screen.
+/// let mut watermark = Watermark::new(Date::default());
+/// watermark.occasion = Occasion::Printed;
+/// watermark.add(&mut editor, WatermarkSource::Image(&seal))?;
+/// let document = Document::open(editor.save(&Default::default()))?;
+/// let page = document.page(0).ok_or("no page")?;
+/// let is_seen = |usage: Usage| {
+///     let options = RenderOptions { usage: Some(usage), ..RenderOptions::default() };
+///     page.render(&options).data.iter().any(|sample| *sample != 255)
+/// };
+/// assert!(is_seen(Usage::Print) && !is_seen(Usage::View));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Occasion {
     /// On a screen and on paper.
@@ -133,6 +185,29 @@ pub enum Occasion {
 }
 
 /// What a watermark shows.
+///
+/// A picture, as large as covers the page and nearly white, and another document's page in a
+/// corner:
+///
+/// ```
+/// # use tinker_pdf::watermark::{Scale, Watermark, WatermarkSource};
+/// # use tinker_pdf::{Artwork, Date, Document, DocumentBuilder, ImageData};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(300.0, 400.0, |page| page.fill_rect(20.0, 20.0, 100.0, 100.0, 0.5));
+/// # let document = Document::open(builder.finish())?;
+/// # let mut editor = document.editor();
+/// # let photo = ImageData::Gray8 { width: 2, height: 1, data: &[0, 128] };
+/// # let seal = Artwork::page(&document, 0).ok_or("no page")?;
+/// let today = Date { year: 2026, month: 3, day: 9, ..Date::default() };
+/// let mut watermark = Watermark { opacity: 0.1, ..Watermark::background(today) };
+/// watermark.add(&mut editor, WatermarkSource::Image(&photo))?;
+///
+/// watermark = Watermark { at: [1.0, 1.0], ..Watermark::new(today) };
+/// watermark.scale = Scale::Within(0.2);
+/// watermark.add(&mut editor, WatermarkSource::Artwork(&seal))?;
+/// assert_eq!(Watermark::recorded(&editor).len(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy)]
 #[non_exhaustive]
 pub enum WatermarkSource<'a> {
@@ -153,6 +228,30 @@ pub enum WatermarkSource<'a> {
 }
 
 /// What a watermark that is on a document's pages shows, as its record says.
+///
+/// What the watermarks of a document say, of one that anybody may have put there:
+///
+/// ```
+/// # use tinker_pdf::typeset::{TextFont, TextStyle};
+/// # use tinker_pdf::watermark::{RecordedSource, Watermark, WatermarkSource};
+/// # use tinker_pdf::{Date, Document, DocumentBuilder};
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let font = TextFont::new(std::fs::read(path)?)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(300.0, 400.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let style = TextStyle::new(&font, 48.0);
+/// # let draft = WatermarkSource::Text { text: "DRAFT", style: &style, color: None };
+/// # Watermark::new(Date::default()).add(&mut editor, draft)?;
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// let marks = Watermark::recorded(&document.editor());
+/// let words = marks.into_iter().filter_map(|mark| match mark.shows {
+///     RecordedSource::Text { text, style, .. } => Some((text, style.size)),
+///     _ => None,
+/// });
+/// assert_eq!(words.collect::<Vec<_>>(), [("DRAFT".to_string(), 48.0)]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum RecordedSource {
@@ -172,6 +271,23 @@ pub enum RecordedSource {
 }
 
 /// What [`Watermark::add`] put on a document's pages.
+///
+/// ```
+/// # use tinker_pdf::typeset::{TextFont, TextStyle};
+/// # use tinker_pdf::watermark::{Watermark, WatermarkSource, Watermarked};
+/// # use tinker_pdf::{Date, Document, DocumentBuilder};
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let font = TextFont::new(std::fs::read(path)?)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(300.0, 400.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// // `font` has an A, and no other letter.
+/// let style = TextStyle::new(&font, 48.0);
+/// let source = WatermarkSource::Text { text: "A B", style: &style, color: None };
+/// let done: Watermarked = Watermark::new(Date::default()).add(&mut editor, source)?;
+/// assert_eq!((done.pages, done.missing), (vec![0], vec!['B']));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Watermarked {
@@ -183,6 +299,24 @@ pub struct Watermarked {
 }
 
 /// Why nothing was put on a document's pages, and nothing of it was changed.
+///
+/// ```
+/// # use tinker_pdf::watermark::{Watermark, WatermarkError, WatermarkSource};
+/// # use tinker_pdf::{Date, Document, DocumentBuilder, ImageData};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(300.0, 400.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let seal = ImageData::Gray8 { width: 2, height: 1, data: &[0, 128] };
+/// let mut watermark = Watermark::new(Date::default());
+/// watermark.opacity = 25.0; // of a hundred, where 1.0 is all there is
+/// let refused = watermark.add(&mut editor, WatermarkSource::Image(&seal));
+/// assert!(matches!(refused, Err(WatermarkError::Setting("opacity"))));
+/// // Two samples said, and one given.
+/// let cut = ImageData::Gray8 { width: 2, height: 1, data: &[0] };
+/// let refused = Watermark::new(Date::default()).add(&mut editor, WatermarkSource::Image(&cut));
+/// assert!(matches!(refused, Err(WatermarkError::Source)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum WatermarkError {
@@ -254,6 +388,32 @@ impl std::error::Error for WatermarkError {}
 
 /// A watermark a document's pages have, as it was put there:
 /// [`Watermark::recorded`].
+///
+/// What says that a contract is a draft says that it is signed, and is then taken off:
+///
+/// ```
+/// # use tinker_pdf::typeset::{TextFont, TextStyle};
+/// # use tinker_pdf::watermark::{RecordedWatermark, Watermark, WatermarkSource};
+/// # use tinker_pdf::{Date, Document, DocumentBuilder};
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let font = TextFont::new(std::fs::read(path)?)?;
+/// # let style = TextStyle::new(&font, 48.0);
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(300.0, 400.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let draft = WatermarkSource::Text { text: "DRAFT", style: &style, color: None };
+/// # Watermark::new(Date::default()).add(&mut editor, draft)?;
+/// let was: RecordedWatermark = Watermark::recorded(&editor).pop().ok_or("no watermark")?;
+/// let settings = Watermark { rotation: 30.0, ..was.settings.clone() };
+/// let signed = WatermarkSource::Text { text: "SIGNED", style: &style, color: None };
+/// assert_eq!(was.replace(&mut editor, &settings, Some(signed))?.pages, [0]);
+///
+/// let now = Watermark::recorded(&editor).pop().ok_or("no watermark")?;
+/// assert_eq!(now.settings.rotation, 30.0);
+/// now.remove(&mut editor);
+/// assert!(Watermark::recorded(&editor).is_empty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct RecordedWatermark {
@@ -289,6 +449,27 @@ impl Watermark {
 
     /// A background: the same under what every page draws, and as large as
     /// covers it.
+    ///
+    /// ```
+    /// # use tinker_pdf::watermark::{Watermark, WatermarkSource};
+    /// # use tinker_pdf::{Artwork, Date, Document, DocumentBuilder};
+    /// # let made = |high: f64, grey: f64| {
+    /// #     let mut builder = DocumentBuilder::new();
+    /// #     builder.add_page(30.0, 40.0, |page| page.fill_rect(0.0, 0.0, 30.0, high, grey));
+    /// #     Document::open(builder.finish())
+    /// # };
+    /// # let (letter, paper) = (made(20.0, 0.0)?, made(40.0, 0.5)?);
+    /// // A letter whose lower half is black, on grey paper.
+    /// let paper = Artwork::page(&paper, 0).ok_or("no page")?;
+    /// let mut editor = letter.editor();
+    /// Watermark::background(Date::default()).add(&mut editor, WatermarkSource::Artwork(&paper))?;
+    /// let document = Document::open(editor.save(&Default::default()))?;
+    /// let picture = document.page(0).ok_or("no page")?.render(&Default::default());
+    /// let (above, below) = (picture.data[0], picture.data[picture.data.len() - 4]);
+    /// assert!(above > 100 && above < 160, "the paper is seen where the letter is bare");
+    /// assert_eq!(below, 0, "and is under it where it is not");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn background(date: Date) -> Watermark {
         Watermark {
@@ -323,6 +504,28 @@ impl Watermark {
     /// The watermarks and backgrounds [`Watermark::add`] has put on the pages
     /// of `editor`'s document, whichever editor's that was: one for each time
     /// it did, in the order of the first pages they are on.
+    ///
+    /// ```
+    /// # use tinker_pdf::watermark::{Watermark, WatermarkSource};
+    /// # use tinker_pdf::{Date, Document, DocumentBuilder, ImageData};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(300.0, 400.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let seal = ImageData::Gray8 { width: 2, height: 1, data: &[0, 128] };
+    /// # for day in [9, 12] {
+    /// #     let date = Date { year: 2026, month: 3, day, ..Date::default() };
+    /// #     Watermark::new(date).add(&mut editor, WatermarkSource::Image(&seal))?;
+    /// # }
+    /// // Every watermark that was put on the document before the tenth of March goes.
+    /// for mark in Watermark::recorded(&editor) {
+    ///     if (mark.settings.date.month, mark.settings.date.day) < (3, 10) {
+    ///         mark.remove(&mut editor);
+    ///     }
+    /// }
+    /// let left = Watermark::recorded(&editor);
+    /// assert_eq!(left.iter().map(|mark| mark.settings.date.day).collect::<Vec<_>>(), [12]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn recorded(editor: &DocumentEditor) -> Vec<RecordedWatermark> {
         let sets = marks::sets(editor, KIND).into_iter();

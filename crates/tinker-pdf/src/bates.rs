@@ -25,25 +25,39 @@ use crate::typeset::TextStyle;
 
 /// The Bates numbers of a set of documents, as far as they have come.
 ///
-/// ```no_run
+/// ```
 /// use tinker_pdf::bates::BatesNumbering;
 /// use tinker_pdf::pagination::BatesCounter;
 /// use tinker_pdf::typeset::{TextFont, TextStyle};
 /// use tinker_pdf::{Date, Document, WriteOptions};
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let font = TextFont::new(std::fs::read("NotoSans-Regular.ttf")?)?;
+/// # let japanese = tinker_pdf::CharacterCollection {
+/// #     registry: "Adobe".to_owned(),
+/// #     ordering: "Japan1".to_owned(),
+/// #     supplement: Some(6),
+/// # };
+/// # let font = TextFont::cjk(tinker_pdf::CjkFont::new("Ryumin-Light", &japanese)?);
+/// # let document = |pages: u32| {
+/// #     let mut builder = tinker_pdf::DocumentBuilder::new();
+/// #     for _ in 0..pages {
+/// #         builder.add_page(300.0, 200.0, |_| {});
+/// #     }
+/// #     Document::open(builder.finish())
+/// # };
+/// # let (contract, letters) = (document(2)?, document(1)?);
 /// let style = TextStyle::new(&font, 9.0);
 /// let today = Date { year: 2026, month: 3, day: 9, ..Date::default() };
 ///
 /// let counter = BatesCounter { prefix: "ACME".to_string(), ..BatesCounter::default() };
 /// let mut numbering = BatesNumbering::new(counter, today);
-/// for name in ["contract.pdf", "letters.pdf"] {
-///     let document = Document::open(std::fs::read(name)?)?;
+/// // One of two pages, and then one of a page.
+/// for (document, last) in [(contract, "ACME000002"), (letters, "ACME000003")] {
 ///     let mut editor = document.editor();
 ///     let range = numbering.number(&mut editor, &style)?;
-///     println!("{name}: {} to {}", range.first, range.last);
-///     std::fs::write(format!("numbered/{name}"), editor.save(&WriteOptions::default()))?;
+///     assert_eq!(range.last, last);
+///     let numbered = editor.save(&WriteOptions::default());
+///     # assert!(Document::open(numbered).is_ok());
 /// }
 /// # Ok(())
 /// # }
@@ -60,6 +74,32 @@ pub struct BatesNumbering {
 }
 
 /// The numbers one document got.
+///
+/// ```
+/// # use tinker_pdf::bates::{BatesNumbering, BatesRange};
+/// # use tinker_pdf::pagination::BatesCounter;
+/// # use tinker_pdf::typeset::{TextFont, TextStyle};
+/// # use tinker_pdf::{Date, Document, DocumentBuilder};
+/// # let japanese = tinker_pdf::CharacterCollection {
+/// #     registry: "Adobe".to_owned(),
+/// #     ordering: "Japan1".to_owned(),
+/// #     supplement: Some(6),
+/// # };
+/// # let font = TextFont::cjk(tinker_pdf::CjkFont::new("Ryumin-Light", &japanese)?);
+/// # let style = TextStyle::new(&font, 9.0);
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(300.0, 200.0, |_| {});
+/// # builder.add_page(300.0, 20.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// // Of two pages the second is too low for a number at its foot.
+/// let counter = BatesCounter { digits: 4, start: 17, ..BatesCounter::default() };
+/// let mut numbering = BatesNumbering::new(counter, Date::default());
+/// let range: BatesRange = numbering.number(&mut editor, &style)?;
+/// assert_eq!(range.numbers, 17..19);
+/// assert_eq!((range.first.as_str(), range.last.as_str()), ("0017", "0018"));
+/// assert_eq!((range.laid.pages, range.laid.without_room), (vec![0], vec![1]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct BatesRange {
@@ -136,6 +176,34 @@ impl BatesNumbering {
     /// The Bates numbers [`BatesNumbering::number`] has put on the pages of
     /// `editor`'s document, whichever editor's that was: one for each time it
     /// did, whose tokens have the counter as it was before it.
+    ///
+    /// ```
+    /// # use tinker_pdf::bates::BatesNumbering;
+    /// # use tinker_pdf::pagination::BatesCounter;
+    /// # use tinker_pdf::typeset::{TextFont, TextStyle};
+    /// # use tinker_pdf::{Date, Document, DocumentBuilder};
+    /// # let japanese = tinker_pdf::CharacterCollection {
+    /// #     registry: "Adobe".to_owned(),
+    /// #     ordering: "Japan1".to_owned(),
+    /// #     supplement: Some(6),
+    /// # };
+    /// # let font = TextFont::cjk(tinker_pdf::CjkFont::new("Ryumin-Light", &japanese)?);
+    /// # let style = TextStyle::new(&font, 9.0);
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(300.0, 200.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let counter = BatesCounter::default();
+    /// # BatesNumbering::new(counter.clone(), Date::default()).number(&mut editor, &style)?;
+    /// // The numbers of a document are taken off, and it is numbered anew from 500 on.
+    /// for numbers in BatesNumbering::recorded(&editor) {
+    ///     numbers.remove(&mut editor);
+    /// }
+    /// let counter = BatesCounter { start: 500, ..counter };
+    /// let range = BatesNumbering::new(counter, Date::default()).number(&mut editor, &style)?;
+    /// assert_eq!(range.first, "000500");
+    /// assert_eq!(BatesNumbering::recorded(&editor).len(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn recorded(editor: &DocumentEditor) -> Vec<RecordedHeaderFooter> {
         Family::Bates.recorded(editor)

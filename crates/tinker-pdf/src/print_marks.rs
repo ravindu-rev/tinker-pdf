@@ -92,6 +92,26 @@ pub struct PrintMarks {
 }
 
 /// What of a page a printer's marks are.
+///
+/// Marks for a program that prints pages without their annotations:
+///
+/// ```
+/// # use tinker_pdf::pagination::Tokens;
+/// # use tinker_pdf::print_marks::{MarkCarrier, PrintMarks};
+/// # use tinker_pdf::{annotate, Date, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 300.0, |_| {});
+/// # let document = Document::open(builder.finish())?;
+/// let annotations = |carrier: MarkCarrier| -> Result<usize, Box<dyn std::error::Error>> {
+///     let mut editor = document.editor();
+///     let marks = PrintMarks { carrier, ..PrintMarks::new(Tokens::new(Date::default())) };
+///     assert!(!marks.add(&mut editor)?.pages[0].marks.is_empty());
+///     Ok(annotate::on_page(&editor, 0).ok_or("no page")?.annotations.len())
+/// };
+/// assert!(annotations(MarkCarrier::Annotations)? > 0);
+/// assert_eq!(annotations(MarkCarrier::Content)?, 0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MarkCarrier {
     /// Annotations of the page (12.5.6.20), one for each mark, which is how PDF keeps
@@ -105,6 +125,33 @@ pub enum MarkCarrier {
 }
 
 /// The text that [`PrintMarks::information`] puts under a page.
+///
+/// ```
+/// # use tinker_pdf::pagination::Tokens;
+/// # use tinker_pdf::print_marks::{MarkInformation, PrintMark, PrintMarks};
+/// # use tinker_pdf::typeset::{TextFont, TextStyle};
+/// # use tinker_pdf::{Date, Document, DocumentBuilder};
+/// # let japanese = tinker_pdf::CharacterCollection {
+/// #     registry: "Adobe".to_owned(),
+/// #     ordering: "Japan1".to_owned(),
+/// #     supplement: Some(6),
+/// # };
+/// # let font = TextFont::cjk(tinker_pdf::CjkFont::new("Ryumin-Light", &japanese)?);
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 300.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// // Under each page which file it is of, and which of its pages.
+/// let mut tokens = Tokens::new(Date { year: 2026, month: 3, day: 9, ..Date::default() });
+/// tokens.file = Some("cover.pdf".to_string());
+/// let mut marks = PrintMarks::new(tokens);
+/// let (text, style) = ("{file} {date} {page}/{pages}".to_string(), TextStyle::new(&font, 6.0));
+/// marks.information = Some(MarkInformation { text, style });
+/// let marked = marks.add(&mut editor)?;
+/// let of = |kind: PrintMark| marked.pages[0].marks.iter().filter(move |mark| mark.kind == kind);
+/// assert_eq!(of(PrintMark::PageInformation).count(), 1);
+/// assert!(marked.missing.is_empty(), "the font has every letter of it");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct MarkInformation {
     /// What it says: a text with the tokens of [`Tokens`] in it, `{file} {date}
@@ -197,6 +244,21 @@ pub struct PlacedMark {
 }
 
 /// Why no page was given marks, and nothing was changed.
+///
+/// ```
+/// # use tinker_pdf::pagination::Tokens;
+/// # use tinker_pdf::print_marks::{PrintMarks, PrintMarksError};
+/// # use tinker_pdf::{Date, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 300.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let mut marks = PrintMarks::new(Tokens::new(Date::default()));
+/// marks.length = f64::INFINITY;
+/// let refused = marks.add(&mut editor).err();
+/// assert!(matches!(refused, Some(PrintMarksError::Setting("length"))));
+/// assert!(!editor.is_dirty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum PrintMarksError {
@@ -339,6 +401,25 @@ impl PrintMarks {
 /// Takes the marks that [`PrintMarks::add`] put there off those of `pages` that have
 /// any, and returns their places. Each keeps the paper that it was given for them, and
 /// its trim box says what of it is the page.
+///
+/// ```
+/// # use tinker_pdf::pagination::{PageSet, Tokens};
+/// # use tinker_pdf::print_marks::{self, PrintMarks};
+/// # use tinker_pdf::{annotate, Date, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 300.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// PrintMarks::new(Tokens::new(Date::default())).add(&mut editor)?;
+///
+/// // Back from the press: the marks go, and the paper stays as large as they took.
+/// assert_eq!(print_marks::remove(&mut editor, PageSet::default()), [0]);
+/// assert!(annotate::on_page(&editor, 0).is_some_and(|list| list.annotations.is_empty()));
+/// let document = Document::open(editor.save(&Default::default()))?;
+/// let page = document.page(0).ok_or("no page")?;
+/// assert_eq!(page.trim_box(), (0.0, 0.0, 200.0, 300.0));
+/// assert!(page.crop_box().2 > 200.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn remove(editor: &mut DocumentEditor, pages: PageSet) -> Vec<u32> {
     let _entry = editor.enter("print_marks::remove");
     let on = marked(editor, &pages);

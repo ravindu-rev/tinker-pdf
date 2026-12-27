@@ -9,6 +9,24 @@ use crate::fonts::{Faces, FontProvider};
 use crate::{analysis, Document, DocumentEditor, Rect, RenderOptions};
 
 /// How pages are cropped to what they draw ([`auto_crop`]).
+///
+/// ```
+/// # use tinker_pdf::trim::{auto_crop, CropOptions, TrimMargins};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 300.0, |page| page.fill_rect(50.0, 50.0, 100.0, 200.0, 0.5));
+/// # let document = Document::open(builder.finish())?;
+/// # let mut editor = document.editor();
+/// // Ten points round what a page draws, and more at the left, where it is bound.
+/// let mut options = CropOptions::with_margin(10.0);
+/// options.margins = TrimMargins { left: 40.0, ..options.margins };
+/// auto_crop(&mut editor, &options)?;
+/// let document = Document::open(editor.save(&Default::default()))?;
+/// let (x0, y0, x1, y1) = document.page(0).ok_or("no page")?.crop_box();
+/// let nearly = |a: f64, b: f64| (a - b).abs() < 1.0;
+/// assert!(nearly(x0, 10.0) && nearly(y0, 40.0) && nearly(x1, 160.0) && nearly(y1, 260.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone)]
 pub struct CropOptions {
     /// How far each side of the crop box is moved away from what the page draws.
@@ -54,6 +72,20 @@ impl fmt::Debug for CropOptions {
 }
 
 /// What [`auto_crop`] did.
+///
+/// ```
+/// # use tinker_pdf::trim::{auto_crop, CropOptions, CropReport};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 300.0, |page| page.fill_rect(50.0, 50.0, 100.0, 200.0, 0.5));
+/// # builder.add_page(200.0, 300.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// // Of two pages the second is blank, and stays as large as it was.
+/// let CropReport { cropped, left } = auto_crop(&mut editor, &CropOptions::with_margin(0.0))?;
+/// assert_eq!(cropped.iter().map(|(page, _)| *page).collect::<Vec<_>>(), [0]);
+/// assert_eq!(left.len(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CropReport {
     /// The pages that have another crop box now, each by its place among the pages and with
@@ -71,6 +103,22 @@ pub struct CropReport {
 /// Nothing else of the document is changed. A page keeps its crop box where that comes out
 /// the same, and where [`CropReport::left`] says that it stays.
 ///
+/// ```
+/// # use tinker_pdf::trim::{auto_crop, CropOptions};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..3 {
+/// #     builder.add_page(200.0, 300.0, |page| page.fill_rect(50.0, 50.0, 100.0, 200.0, 0.5));
+/// # }
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// // The white edges of a scanned book, whose pages fill a small screen without them.
+/// let options = CropOptions::with_margin(5.0);
+/// assert_eq!(auto_crop(&mut editor, &options)?.cropped.len(), 3);
+/// // A second time they are as they should be.
+/// assert!(auto_crop(&mut editor, &options)?.cropped.is_empty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
 /// # Errors
 ///
 /// [`FilterError::NoArea`] for margins that are no numbers, and [`FilterError::Unreadable`]
@@ -85,6 +133,25 @@ pub fn auto_crop(
 }
 
 /// Crops page `index` alone, as [`auto_crop`] does all of them.
+///
+/// ```
+/// # use tinker_pdf::trim::{auto_crop_page, CropOptions};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..2 {
+/// #     builder.add_page(200.0, 300.0, |page| page.fill_rect(50.0, 50.0, 100.0, 200.0, 0.5));
+/// # }
+/// # let document = Document::open(builder.finish())?;
+/// # let mut editor = document.editor();
+/// // Only the cover.
+/// let done = auto_crop_page(&mut editor, 0, &CropOptions::with_margin(0.0))?;
+/// let (page, cover) = done.cropped[0];
+/// assert_eq!((page, cover.width().round(), cover.height().round()), (0, 100.0, 200.0));
+/// let document = Document::open(editor.save(&Default::default()))?;
+/// let inside = document.page(1).ok_or("no page")?.crop_box();
+/// assert_eq!(inside, (0.0, 0.0, 200.0, 300.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 ///
