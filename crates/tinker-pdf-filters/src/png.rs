@@ -183,6 +183,20 @@ const MAX_DIMENSION: u32 = 0x7FFF_FFFF;
 ///
 /// Remedy: get the picture again from where it came, or write it again with
 /// another program: this file is damaged or is no PNG.
+/// ```
+/// use tinker_pdf_filters::{png_decode, png_encode, ChunkType, Limits, PngError};
+/// use tinker_pdf_filters::{PngColour, PngSource};
+///
+/// let source = PngSource { width: 1, height: 1, colour: PngColour::Grey, stride: 1, data: &[0] };
+/// let mut file = png_encode(&source)?;
+/// let limits = Limits::new(1 << 10);
+/// assert!(png_decode(&file, &limits).is_ok());
+/// // A width of two where the chunk's checksum is that of a width of one.
+/// file[19] = 2;
+/// assert_eq!(png_decode(&file, &limits), Err(PngError::ChunkCrc(ChunkType(*b"IHDR"))));
+/// assert_eq!(png_decode(b"GIF89a", &limits), Err(PngError::NotPng));
+/// # Ok::<(), tinker_pdf_filters::PngEncodeError>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PngError {
     /// The first eight bytes are not [`PNG_SIGNATURE`].
@@ -285,6 +299,14 @@ impl std::error::Error for PngError {}
 /// Four bytes rather than an enum, because the types that reach a refusal
 /// include ones this build has never heard of — and "unknown critical chunk"
 /// with no name is exactly the shape of message gap 17 was written against.
+///
+/// ```
+/// use tinker_pdf_filters::ChunkType;
+///
+/// // No picture of a palette is shown without it, and any is without its gamma.
+/// assert!(ChunkType(*b"PLTE").is_critical());
+/// assert!(!ChunkType(*b"gAMA").is_critical());
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ChunkType(pub [u8; 4]);
 

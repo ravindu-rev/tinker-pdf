@@ -266,6 +266,18 @@ impl Adler32 {
 /// window, inserting every position a match covers; they differ in how far a
 /// position searches and whether it looks one byte on. The numbers are level
 /// 1's, level 6's and level 9's published parameters, taken as numbers.
+///
+/// ```
+/// use tinker_pdf_filters::{zlib_compress_at, DeflateLevel};
+///
+/// // A path of three hundred lines, as the content of a page draws it.
+/// let line = |n: u32| format!("{} {} l ", n * n % 611, n * 37 % 792);
+/// let path: String = (0..300).map(line).collect();
+/// let size = |level: DeflateLevel| zlib_compress_at(path.as_bytes(), level).len();
+/// assert!(size(DeflateLevel::Fast) < path.len() / 2);
+/// assert!(size(DeflateLevel::Ratio) < size(DeflateLevel::Fast));
+/// assert!(size(DeflateLevel::Dense) < size(DeflateLevel::Ratio));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DeflateLevel {
     /// Greedy: four candidates a position, and a search ends at a match of 8.

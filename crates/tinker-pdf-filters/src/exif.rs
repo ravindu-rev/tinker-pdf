@@ -30,6 +30,20 @@ use crate::PNG_SIGNATURE;
 /// Where the first row and the first column of a picture's samples go when it is
 /// shown (TIFF 6.0 p.36, tag 274; Exif 4.6.4), each variant naming the sides that
 /// row 0 and column 0 are.
+///
+/// ```
+/// use tinker_pdf_filters::ImageOrientation;
+///
+/// // What a telephone held upright writes: to be turned a quarter clockwise.
+/// let upright = ImageOrientation::from_tag(6).ok_or("it is one of the eight")?;
+/// assert_eq!(upright, ImageOrientation::RightTop);
+/// // 4 032 samples across and 3 024 down are shown the other way about.
+/// assert!(upright.swaps_sides());
+/// assert_eq!(upright.shown((4032, 3024)), (3024, 4032));
+/// // At its top left corner stands the first sample of the last row.
+/// assert_eq!(upright.sample_at((0, 0), (3024, 4032)), (0, 3023));
+/// # Ok::<(), &str>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ImageOrientation {
     /// 1: the samples run as they are shown.
@@ -53,6 +67,15 @@ pub enum ImageOrientation {
 
 impl ImageOrientation {
     /// Every orientation, in the order of the tag's values from 1.
+    ///
+    /// ```
+    /// use tinker_pdf_filters::ImageOrientation;
+    ///
+    /// for (value, orientation) in (1..).zip(ImageOrientation::ALL) {
+    ///     assert_eq!(orientation.tag(), value);
+    ///     assert_eq!(ImageOrientation::from_tag(value.into()), Some(orientation));
+    /// }
+    /// ```
     pub const ALL: [ImageOrientation; 8] = [
         ImageOrientation::TopLeft,
         ImageOrientation::TopRight,
@@ -134,6 +157,15 @@ impl ImageOrientation {
     /// Where the unit square a PDF image fills as it is stored (8.9.5.2: its first
     /// row along the top, its first column up the left) goes in the unit square it
     /// fills as it is shown, as `[a b c d e f]`.
+    ///
+    /// ```
+    /// use tinker_pdf_filters::ImageOrientation;
+    ///
+    /// let [a, b, c, d, e, f] = ImageOrientation::RightTop.matrix();
+    /// // The first sample stands at the top left of the square, and is shown at its top right.
+    /// let (x, y) = (0.0, 1.0);
+    /// assert_eq!((a * x + c * y + e, b * x + d * y + f), (1.0, 1.0));
+    /// ```
     #[must_use]
     pub const fn matrix(self) -> [f64; 6] {
         match self {
@@ -173,6 +205,14 @@ impl ImageOrientation {
 }
 
 /// A length a resolution is counted over.
+///
+/// ```
+/// use tinker_pdf_filters::{ImageResolution, LengthUnit};
+///
+/// let dpi = |per: LengthUnit| ImageResolution { x: (100, 1), y: (100, 1), per }.dpi();
+/// assert_eq!(dpi(LengthUnit::Inch), Some((100.0, 100.0)));
+/// assert_eq!(dpi(LengthUnit::Centimetre), Some((254.0, 254.0)));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LengthUnit {
     /// An inch.
@@ -185,6 +225,18 @@ pub enum LengthUnit {
 
 /// How many samples a picture says it has to a length, across its rows and down
 /// its columns: as it states them, each a numerator and a denominator.
+///
+/// ```
+/// use tinker_pdf_filters::{ImageResolution, LengthUnit};
+///
+/// // 300 samples to an inch, as a file that counts them to a metre says it.
+/// let stated = ImageResolution { x: (11_811, 1), y: (11_811, 1), per: LengthUnit::Metre };
+/// let (across, down) = stated.dpi().ok_or("both are something")?;
+/// assert_eq!((across.round(), down.round()), (300.0, 300.0));
+/// let typical = ImageResolution::per_inch(72.5, 72.5).ok_or("both are something")?;
+/// assert_eq!((typical.x, typical.dpi()), ((145, 2), Some((72.5, 72.5))));
+/// # Ok::<(), &str>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ImageResolution {
     /// Across, along a row of the samples.
@@ -248,6 +300,16 @@ fn quotient(value: f32) -> Option<(u32, u32)> {
 }
 
 /// What a picture file says of how it is shown.
+///
+/// ```
+/// use tinker_pdf_filters::{picture_shown, ImageOrientation, PictureShown};
+///
+/// // A TIFF directory with one entry, the orientation: tag 274, whose value is 6.
+/// let tiff = b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
+/// let shown: PictureShown = picture_shown(tiff);
+/// assert_eq!(shown.orientation, Some(ImageOrientation::RightTop));
+/// assert_eq!(shown.resolution, None);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PictureShown {
     /// Where its first row and column go, or `None` where it does not say, which
@@ -271,6 +333,17 @@ impl PictureShown {
 /// What the file `bytes` says of how it is shown, by the format its first bytes
 /// are: a JPEG, a PNG, a WebP, a BMP, a JPEG 2000 or a JPEG XR file, or a TIFF,
 /// whose first picture it is of. Nothing, for any other.
+///
+/// ```
+/// use tinker_pdf_filters::{picture_shown, PictureShown};
+///
+/// // The head of a JPEG file that states 300 samples to an inch, 0x012C.
+/// let jpeg = b"\xFF\xD8\xFF\xE0\0\x10JFIF\0\x01\x02\x01\x01\x2C\x01\x2C\0\0\xFF\xD9";
+/// let resolution = picture_shown(jpeg).resolution.ok_or("it states one")?;
+/// assert_eq!(resolution.dpi(), Some((300.0, 300.0)));
+/// assert_eq!(picture_shown(b"no picture"), PictureShown::default());
+/// # Ok::<(), &str>(())
+/// ```
 #[must_use]
 pub fn picture_shown(bytes: &[u8]) -> PictureShown {
     if bytes.starts_with(&[0xFF, 0xD8]) {

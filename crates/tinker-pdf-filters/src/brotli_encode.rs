@@ -55,6 +55,20 @@ const PASSES: usize = 2;
 
 /// How hard [`brotli_compress`] works for a smaller stream. The format has no
 /// levels of its own; every one of them writes streams any decoder reads.
+///
+/// ```
+/// use tinker_pdf_filters::{brotli_compress, brotli_decode, BrotliLevel, Limits};
+///
+/// let table: String = (0..200).map(|row| format!("row {row} of the table\n")).collect();
+/// let sizes = BrotliLevel::ALL.map(|level| {
+///     let stream = brotli_compress(table.as_bytes(), level);
+///     let read = brotli_decode(&stream, &Limits::new(1 << 16));
+///     assert_eq!(read.as_deref(), Ok(table.as_bytes()));
+///     stream.len()
+/// });
+/// // The fastest writes the largest of the three.
+/// assert!(sizes[0] > sizes[1] && sizes[1] >= sizes[2]);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BrotliLevel {
     /// Greedy over a short chain of candidates, with one prefix code of each

@@ -198,6 +198,18 @@ pub struct Decoded {
 }
 
 /// The two conditions that are decisions rather than data.
+///
+/// ```
+/// use tinker_pdf_filters::{flate_decode, zlib_compress, FilterError, Limits, PredictorParams};
+///
+/// let (stream, limits) = (zlib_compress(b"Paid"), Limits::new(1 << 10));
+/// // What `/DecodeParms << /Predictor 12 /Columns 0 >>` asks for: rows of nothing.
+/// let rows = PredictorParams { predictor: 12, columns: 0, ..PredictorParams::default() };
+/// let refused = flate_decode(&stream, &limits, Some(&rows));
+/// assert_eq!(refused, Err(FilterError::BadParams("/Columns must be at least 1")));
+/// // Data that is damaged is no error: what could be read of it comes back.
+/// assert!(flate_decode(&stream[..4], &limits, None).is_ok());
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FilterError {
     /// Parameters that cannot describe any stream (zero `/Columns`, a
@@ -224,6 +236,15 @@ impl fmt::Display for FilterError {
 impl std::error::Error for FilterError {}
 
 /// Codecs that exist behind a capability gate rather than in the crate.
+///
+/// ```
+/// use tinker_pdf_filters::{jbig2_decode, Capability, FilterError, Jbig2Params};
+///
+/// // JBIG2 data with no region in it that could be drawn.
+/// let params = Jbig2Params { globals: &[], width: 8, height: 8, work_ceiling: None };
+/// let refused = jbig2_decode(&[], &params, 64, &mut Vec::new());
+/// assert_eq!(refused, Err(FilterError::Unsupported(Capability::Jbig2)));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Capability {
     Jbig2,
@@ -237,6 +258,20 @@ pub enum Capability {
 ///
 /// Remedy: get the data again from where it came, or have the program that made
 /// it write it again. What could be read of it is there.
+/// ```
+/// use tinker_pdf_filters::{flate_decode, zlib_compress, Limits, Warning};
+///
+/// // A stream whose last byte, of its checksum, is another than was written.
+/// let mut stream = zlib_compress(b"Paid on 9 March");
+/// stream.pop();
+/// stream.push(0);
+/// let decoded = flate_decode(&stream, &Limits::new(1 << 10), None)?;
+/// assert_eq!(decoded.data, b"Paid on 9 March");
+/// let warning: Warning = decoded.warnings[0];
+/// assert_eq!(warning, Warning::AdlerMismatch);
+/// assert_eq!(warning.as_str(), "adler-mismatch");
+/// # Ok::<(), tinker_pdf_filters::FilterError>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Warning {
     /// The zlib header was absent or invalid; the same bytes were decoded as

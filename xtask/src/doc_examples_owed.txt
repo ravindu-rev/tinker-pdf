@@ -349,14 +349,6 @@ tinker_pdf_cos::xref
 tinker_pdf_crypto
 tinker_pdf_crypto::handler
 tinker_pdf_css
-tinker_pdf_filters
-tinker_pdf_filters::brotli_encode
-tinker_pdf_filters::ccitt
-tinker_pdf_filters::deflate
-tinker_pdf_filters::exif
-tinker_pdf_filters::gzip
-tinker_pdf_filters::jpeg::encode
-tinker_pdf_filters::png
 tinker_pdf_font::cbdt
 tinker_pdf_font::cff2
 tinker_pdf_font::cmap

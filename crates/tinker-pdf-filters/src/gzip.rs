@@ -93,6 +93,16 @@ pub struct GzipMember<'a> {
 ///
 /// Remedy: get the file again from where it came: this copy is damaged, or is
 /// no gzip file.
+/// ```
+/// use tinker_pdf_filters::{gzip_decode, GzipError, Limits};
+///
+/// let file = *b"\x1F\x8B\x08\0\0\0\0\0\x02\xFF\x0BH\xCCL\x01\0\x06\x04\xBC]\x04\0\0\0";
+/// let limits = Limits::new(1 << 10);
+/// assert_eq!(gzip_decode(&file, &limits), Ok(b"Paid".to_vec()));
+/// assert_eq!(gzip_decode(&file[..23], &limits), Err(GzipError::TruncatedTrailer));
+/// let refused = gzip_decode(&file, &Limits::new(3));
+/// assert_eq!(refused, Err(GzipError::ExceedsOutputLimit { limit: 3 }));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum GzipError {
     /// Fewer than the ten bytes of a header, or ID1 and ID2 not 31 and 139.

@@ -300,6 +300,19 @@ pub enum JpegSampling {
 /// away, so every preset bounds about twice the error of the one before it. The
 /// module header argues at length for why there is no 1-to-100 quality number
 /// instead.
+///
+/// ```
+/// use tinker_pdf_filters::JpegPreset;
+///
+/// let names = JpegPreset::ALL.map(|preset| preset.name());
+/// assert_eq!(names, ["annex-k-quartered", "annex-k-halved", "annex-k", "annex-k-doubled"]);
+/// let halved = JpegPreset::named("annex-k-halved").ok_or("it is one of them")?;
+/// assert_eq!(halved.scaling(), (1, 2));
+/// // The first entries of the tables: 16 and 17 as T.81 prints them.
+/// let (luminance, chrominance) = halved.tables();
+/// assert_eq!((luminance[0], chrominance[0]), (8, 9));
+/// # Ok::<(), &str>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum JpegPreset {
@@ -398,6 +411,22 @@ impl Default for JpegQuantisation {
 ///
 /// Every decoder reads either, and the coefficients are the same under both;
 /// what differs is how many bits they take.
+///
+/// ```
+/// use tinker_pdf_filters::{jpeg_decode, jpeg_encode, JpegHuffman, JpegOptions};
+/// use tinker_pdf_filters::{JpegSource, JpegSourceColour};
+///
+/// // A square of grey that grows lighter from left to right.
+/// let data: Vec<u8> = (0..64 * 64u32).map(|at| (at % 64 * 4) as u8).collect();
+/// let colour = JpegSourceColour::Gray;
+/// let source = JpegSource { width: 64, height: 64, colour, stride: 64, data: &data };
+/// let coded = |huffman| jpeg_encode(&source, &JpegOptions { huffman, ..JpegOptions::default() });
+/// let (printed, own) = (coded(JpegHuffman::AnnexK)?, coded(JpegHuffman::Optimised)?);
+/// assert!(own.len() < printed.len());
+/// let samples = |file: &[u8]| jpeg_decode(file, 1 << 16).map(|image| image.data);
+/// assert_eq!(samples(&own).ok(), samples(&printed).ok());
+/// # Ok::<(), tinker_pdf_filters::JpegEncodeError>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum JpegHuffman {
     /// T.81 Tables K.3 to K.6 exactly as printed, which code every image.
@@ -414,6 +443,22 @@ pub enum JpegHuffman {
 ///
 /// The coefficients are the same under both, and so is every decoded sample;
 /// what differs is the order they come in.
+///
+/// ```
+/// use tinker_pdf_filters::{jpeg_encode, JpegOptions, JpegProcess, JpegSource, JpegSourceColour};
+///
+/// let colour = JpegSourceColour::Rgb;
+/// let source = JpegSource { width: 1, height: 1, colour, stride: 3, data: &[200, 30, 40] };
+/// // The marker of the frame's header, 0xFFC0 or 0xFFC2, and how many scans follow it.
+/// let marked = |process: JpegProcess| {
+///     let file = jpeg_encode(&source, &JpegOptions { process, ..JpegOptions::default() })?;
+///     let count = |marker: u8| file.windows(2).filter(|two| *two == [0xFF, marker]).count();
+///     Ok((count(0xC0), count(0xC2), count(0xDA)))
+/// };
+/// assert_eq!(marked(JpegProcess::Baseline)?, (1, 0, 1));
+/// assert_eq!(marked(JpegProcess::Progressive)?.1, 1);
+/// # Ok::<(), tinker_pdf_filters::JpegEncodeError>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum JpegProcess {
     /// The baseline sequential process: one scan, a block whole at a time.

@@ -27,6 +27,17 @@ mod encode;
 pub use encode::{g4_encode, CcittEncodeError, CcittSource};
 
 /// How the data is coded (7.4.6, Table 11).
+///
+/// ```
+/// use tinker_pdf_filters::{ccitt_decode, CcittParams};
+///
+/// // Two rows of eight pixels, four white and four black, as Group 4 codes them.
+/// let coded = [0x36, 0xF0, 0x01, 0x00, 0x10];
+/// let params = CcittParams { k: -1, columns: 8, rows: 2, ..CcittParams::default() };
+/// let (rows, warnings) = ccitt_decode(&coded, &params, 1 << 10);
+/// assert_eq!(rows, [0b1111_0000, 0b1111_0000]);
+/// assert!(warnings.is_empty());
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CcittParams {
     /// `/K`: negative is pure two-dimensional (G4), zero pure
