@@ -176,7 +176,9 @@ impl DocumentEditor {
     ///   key gets a ten-byte one from Algorithm 1 (7.6.2) — which
     ///   [`tinker_pdf_crypto::FileKey::seals`] asks of the encryption itself. So
     ///   too an update with an embedded file, where the document encrypts those
-    ///   for recipients that whoever opened it is none of (7.6.5, Table 27);
+    ///   for recipients that whoever opened it is none of (7.6.5, Table 27); and
+    ///   any update of a document whose strings and streams its host decrypts
+    ///   ([`crate::Unlocked::PerObject`]), which nothing here can encrypt;
     /// - [`SaveRefusal::OwnerAuthorityNeeded`] when the document is encrypted,
     ///   was opened with the user's authority, the owner withholds permissions
     ///   from that user (7.6.4.2, Table 22), and the save is a rewrite that
@@ -215,9 +217,13 @@ impl DocumentEditor {
             // method is `/Identity` writes that half in the clear, and so did
             // counting any key whose methods are ciphers, when AES under a
             // key it does not take hands back what it was given.
+            // And an update of a document its host decrypts has nobody to
+            // encrypt it, so what it writes is in the clear in a file whose
+            // every reader decrypts it.
             WriteMode::Incremental => {
                 self.encrypted_source && !self.doc.file_key().is_some_and(|key| key.seals())
                     || self.doc.keeps_its_files_shut() && self.writes_a_file()
+                    || self.doc.is_decrypted_by_its_host()
             }
         };
         if would_decrypt {

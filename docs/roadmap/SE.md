@@ -98,18 +98,6 @@ reconstruction — each a typed report before it is a removal.
 | SE-07.4 | build | Key-encryption-key and password recipients with AES key wrap, and RSA-OAEP key transport. | `crates/tinker-pdf-pki/src/enveloped.rs`, `crates/tinker-pdf-crypto/src/aes.rs` | RFC 5652's structures open and are written; NIST's key-wrap and OAEP vectors pass. | SE-07.2 |
 | SE-07.5 | build | Per-recipient permissions, an envelope's `/P` applied, a password and recipients together, and a sealed incremental save. | `crates/tinker-pdf-pki/src/seal.rs`, `crates/tinker-pdf-cos/src/pubsec.rs`, `crates/tinker-pdf/tests/pubsec_breadth.rs` (new), `docs/features/encryption.md` | `pubsec_breadth.rs` (new): each recipient opens with its own permissions; the combined document opens by either route; the incremental save stays sealed. | SE-07.3, SE-07.4 |
 
-## SE-08 — A host security-handler seam
-
-**A host security-handler seam** for a vendor's own `/Filter`: the host supplies the key or decrypts per object
-
-**Exit criterion.** a test handler opens a fixture encrypted under a private filter name
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| SE-08.1 | build | A host security-handler seam for a vendor's own `/Filter`: the host supplies the file key or decrypts per object, and `AuthError::UnsupportedHandler` remains only when no host handler answers. | `crates/tinker-pdf-cos/src/decrypt.rs`, `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/host_security_handler.rs` (new), `docs/features/encryption.md` | `host_security_handler.rs` (new): a test handler opens a fixture encrypted under a private filter name, by key and by per-object decryption. | — |
-
 ## SE-09 — Hidden-information audit and removal
 
 **Hidden-information audit and removal**: report, then remove, private `/Info`, XMP and `/PieceInfo` data, attachments, comments, fields, hidden text (invisible but not OCR, covered by opaque objects, white on white, outside the crop box, microscopic), hidden layers, content outside the boxes, search indexes, outlines, links, actions and scripts, earlier revisions, thumbnails and unreferenced objects

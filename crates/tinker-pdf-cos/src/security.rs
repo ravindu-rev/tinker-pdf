@@ -39,7 +39,9 @@ pub enum AuthError {
     /// The document is not encrypted, so there is nothing to authenticate.
     NotEncrypted,
     /// `/Filter` names a handler this engine does not implement — a vendor's
-    /// own, or `/Adobe.PubSec` reached through the *password* door.
+    /// own, for which no host's handler answered as the document was opened
+    /// ([`crate::SecurityHandler`]), or `/Adobe.PubSec` reached through the
+    /// *password* door.
     ///
     /// The public-key handler is implemented ([`crate::pubsec`]) and needs a
     /// key rather than a password, so a caller that offered a password to one
@@ -157,6 +159,8 @@ pub enum OpenedBy {
     Recipient,
     /// The file key itself.
     FileKey,
+    /// The host's own security handler ([`crate::SecurityHandler`]).
+    SecurityHandler,
 }
 
 /// The cipher a crypt filter puts a document's bytes through (7.6.5, Table 25).
@@ -172,6 +176,9 @@ pub enum EncryptionCipher {
     Aes128,
     /// AES-256 in CBC mode, with the file key (`/AESV3`).
     Aes256,
+    /// One that only the host's security handler has, which decrypts every
+    /// string and stream itself ([`crate::Unlocked::PerObject`]).
+    Private,
 }
 
 impl From<CryptMethod> for EncryptionCipher {
@@ -202,7 +209,7 @@ pub struct EncryptionReport {
     /// `/R`, the standard handler's revision (Table 21), or the one `/V`
     /// implies where the file has none. `None` for another handler without one.
     pub revision: Option<i64>,
-    /// How many bits the file key has.
+    /// How many bits the file key has. 0 where only the host's handler has it.
     pub key_bits: usize,
     /// What the streams are encrypted by.
     pub streams: EncryptionCipher,
@@ -530,9 +537,31 @@ fn file_key_bytes(params: &EncryptParams, hp: &HandlerParams) -> usize {
     }
 }
 
-/// What `params` say of a document, with what opened it.
-pub(crate) fn report(params: &EncryptParams, opened_by: Option<OpenedBy>) -> EncryptionReport {
+/// What `params` say of a document, with what opened it and the file key that
+/// is installed. Where a host's handler opened it, the ciphers are the ones the
+/// host named, whatever the dictionary says of any.
+pub(crate) fn report(
+    params: &EncryptParams,
+    opened_by: Option<OpenedBy>,
+    key: Option<&FileKey>,
+) -> EncryptionReport {
     let hp = to_handler_params(params);
+    let files = files_filter(params).map_or(hp.stream_method, |(method, _)| method);
+    let (key_bytes, [streams, strings, files]) = match (opened_by, key) {
+        (Some(OpenedBy::SecurityHandler), Some(key)) => {
+            let files = key.files().stream_method();
+            let methods = [key.stream_method(), key.string_method(), files];
+            (key.key().len(), methods.map(EncryptionCipher::from))
+        }
+        (Some(OpenedBy::SecurityHandler), None) => (0, [EncryptionCipher::Private; 3]),
+        _ => {
+            let methods = [hp.stream_method, hp.string_method, files];
+            (
+                file_key_bytes(params, &hp),
+                methods.map(EncryptionCipher::from),
+            )
+        }
+    };
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
     EncryptionReport {
         handler: params.filter.as_deref().map(text).unwrap_or_default(),
@@ -543,12 +572,10 @@ pub(crate) fn report(params: &EncryptParams, opened_by: Option<OpenedBy>) -> Enc
         } else {
             params.r
         },
-        key_bits: file_key_bytes(params, &hp) * 8,
-        streams: hp.stream_method.into(),
-        strings: hp.string_method.into(),
-        files: files_filter(params)
-            .map_or(hp.stream_method, |(method, _)| method)
-            .into(),
+        key_bits: key_bytes * 8,
+        streams,
+        strings,
+        files,
         metadata: params.encrypt_metadata,
         permissions: Permissions::from_raw(hp.p),
         opened_by,
@@ -691,7 +718,7 @@ mod tests {
                 ..EncryptParams::default()
             };
             let what = format!("{filter}, /V {v}");
-            let bits = report(&params, None).key_bits;
+            let bits = report(&params, None, None).key_bits;
             assert_eq!(bits, expected * 8, "{what}");
             let refused = authenticate_with_file_key(&params, &vec![0; expected + 1]);
             let found = expected + 1;

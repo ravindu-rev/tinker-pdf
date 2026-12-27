@@ -128,7 +128,8 @@ names what would move it.
   what paper shows.
 - **NG-12 — Proprietary DRM schemes** (vendor EPUB DRM, licence-server PDF
   handlers). Their keys and specifications are licensed by their owners; a
-  host may plug a handler in through SE-08.
+  host may plug in a handler of its own for a PDF, a `SecurityHandler`
+  ([features/encryption.md](../features/encryption.md)).
 - **NG-13 — A machine verdict on PDF/UA's meaning clauses** (ISO 14289-1
   7.1–7.5, 7.7, 7.9; -2 8.2, 8.4). Undecidable by a program by
   construction — "an `/Alt` that lies is a well-formed `/Alt`"; the

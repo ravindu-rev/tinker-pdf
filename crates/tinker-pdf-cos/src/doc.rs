@@ -35,6 +35,7 @@ use tinker_pdf_crypto::Permissions;
 use tinker_pdf_filters::FilterError;
 
 use crate::decrypt::{self, Decryptor, EncryptParams, IdentityDecryptor};
+use crate::host_security::{self, HandlerFault, SecurityHandler};
 use crate::lexer::Lexer;
 use crate::limits;
 use crate::name::{Name, NameTable};
@@ -1789,6 +1790,10 @@ impl CosDocument {
     /// tolerate reaching that answer becomes document warnings.
     pub fn authenticate(&self, password: &str) -> Result<AuthLevel, AuthError> {
         let params = self.encrypt.clone().ok_or(AuthError::NotEncrypted)?;
+        // A host's handler has no use for a password, and has opened it.
+        if let (Some(OpenedBy::SecurityHandler), level) = self.opened() {
+            return Ok(level);
+        }
         let auth = crate::security::authenticate(&params, password)?;
 
         Ok(self.install_authenticated(auth))
@@ -1822,13 +1827,62 @@ impl CosDocument {
         Ok(self.install_authenticated(auth))
     }
 
+    /// Asks the host's `handler` for what this document is encrypted by, where
+    /// `/Filter` names no handler of the engine's own, and installs what it
+    /// answers: `None` where it is not asked and where it has nothing for it.
+    ///
+    /// # Errors
+    /// [`HandlerFault`] for an answer that cannot be used, which leaves the
+    /// document locked.
+    pub fn unlock_with(
+        &self,
+        handler: &Arc<dyn SecurityHandler>,
+    ) -> Result<Option<AuthLevel>, HandlerFault> {
+        let params = self.encrypt.as_ref();
+        let Some(params) = params.filter(|params| !host_security::is_own(params)) else {
+            return Ok(None);
+        };
+        let Some(found) = host_security::unlock(self, params, handler)? else {
+            return Ok(None);
+        };
+        self.install_security(found.decryptor, found.key);
+        let mut security = self.security.write_lock();
+        security.auth_level = found.level;
+        security.opened_by = Some(OpenedBy::SecurityHandler);
+        Ok(Some(found.level))
+    }
+
+    /// What opened the document, and how far that got.
+    fn opened(&self) -> (Option<OpenedBy>, AuthLevel) {
+        let security = self.security.read_lock();
+        (security.opened_by, security.auth_level)
+    }
+
+    /// Whether `/Filter` names a handler the engine does not have, so that no
+    /// password and no recipient's key opens the document: a host's handler does
+    /// ([`CosDocument::unlock_with`]), or its file key.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn has_foreign_handler(&self) -> bool {
+        let params = self.encrypt.as_ref();
+        params.is_some_and(|params| !host_security::is_own(params))
+    }
+
+    /// Whether the document is read by a decryptor whose key only its host has,
+    /// so that nothing written here can be encrypted as it is.
+    pub(crate) fn is_decrypted_by_its_host(&self) -> bool {
+        let security = self.security.read_lock();
+        security.opened_by == Some(OpenedBy::SecurityHandler) && security.key.is_none()
+    }
+
     /// How the document is encrypted and what opened it, or `None` where it is
     /// not encrypted. No password and no key is in it.
     #[must_use]
     pub fn encryption(&self) -> Option<EncryptionReport> {
         let params = self.encrypt.as_ref()?;
-        let opened_by = self.security.read_lock().opened_by;
-        Some(crate::security::report(params, opened_by))
+        let security = self.security.read_lock();
+        let key = security.key.as_ref();
+        Some(crate::security::report(params, security.opened_by, key))
     }
 
     /// Opens a `/Adobe.PubSec` document with the caller's key (7.6.5).

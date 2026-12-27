@@ -54,14 +54,39 @@ where its `/V` and its crypt filters name ciphers this engine has. A file key sa
 nothing of who holds it, so it gives the user's authority. Embedded files that
 have recipients of their own have a key of their own, which it is not.
 
+**A host can bring a security handler of its own.** `/Filter` names whose
+handler a document is, and a vendor's own is nothing the engine can have. Where
+`OpenOptions::security_handler` is a host's (`SecurityHandler`, a trait like
+`ResourceProvider`), it is asked as such a document is opened: once, with the
+whole encryption dictionary and the file's identifier as values
+(`EncryptionDictionary`), and never for a document of the standard or the
+public-key handler. It answers in one of three ways:
+
+- with the file key and the ciphers of the streams, the strings and the embedded
+  files (`HostKey`), which is all the engine needs for reading and for sealing an
+  update;
+- that it decrypts every string and stream itself (`Unlocked::PerObject`), and is
+  then handed each, from whichever thread reads it, with the number of its object
+  and whether it is a string, a stream or an embedded file;
+- with nothing, which leaves the document locked.
+
+What it answers is checked: a key of a length its cipher does not take is
+`OpenError::SecurityHandler`, and nothing is decrypted under it. A string or a
+stream the host cannot decrypt is read as empty. What is exempt is the engine's to
+know all the same: `/Encrypt`, the cross-reference streams and the strings in
+object streams never come to a host. A rewrite of such a document is as of any
+other's; an update of one that its host decrypts would be in the clear in a file
+whose every reader decrypts it, so `check_save` refuses it.
+
 **`Document::encryption()` reports** the handler and its numbers, the length of
 the key, the ciphers of the streams, the strings and the embedded files, whether
 the metadata is encrypted, `/P` as it is stored, and what opened the document
 (`OpenedBy`): the user's or the owner's password and in which encoding, a
-recipient's key, or the file key. It is answered before anything has opened the
-document too. No password and no key is in it, nor is one in what `Debug` prints
-of a `FileKey`, whose bytes are wiped when it is dropped; the computed key is
-handed out by `Document::file_key()` and by nothing else.
+recipient's key, the file key, or the host's handler, whose ciphers it then gives
+as the host named them. It is answered before anything has opened the document
+too. No password and no key is in it, nor is one in what `Debug` prints of a
+`FileKey`, whose bytes are wiped when it is dropped; the computed key is handed
+out by `Document::file_key()` and by nothing else.
 
 A file of form data that stands encrypted within another has a scheme of its own,
 RC4 under a key made of the password alone ([forms](forms.md), *An encrypted FDF
@@ -316,6 +341,14 @@ if doc.is_encrypted() {
 }
 ```
 
+A document of a handler the engine does not have is opened with the host's:
+
+```rust
+let options = OpenOptions::default().with_security_handler(Arc::new(vendors_handler));
+let doc = Document::open_with(bytes, &options)?;
+let is_open = doc.auth_level() > AuthLevel::None; // where the handler answered
+```
+
 Encrypting on save goes through `DocumentEditor::save` (see
 [writing](writing.md)) with `WriteOptions::encryption`:
 
@@ -344,7 +377,9 @@ let bytes = doc.editor().save_sealed(&WriteOptions::default(), &sealed)?;
 
 | What | Typed variant | Why (one line) | See |
 | --- | --- | --- | --- |
-| A vendor's own `/Filter` | `AuthError::UnsupportedHandler` | only `Standard` and `Adobe.PubSec` are implemented; a foreign handler is refused rather than guessed, and a host seam for one is a roadmap row | [ROADMAP](../ROADMAP.md) SE-08 |
+| A vendor's own `/Filter` that no host's handler answers for | `AuthError::UnsupportedHandler`, `DocumentError::UnsupportedEncryption` | only `Standard` and `Adobe.PubSec` are implemented; a foreign handler is refused rather than guessed | 7.6.1 |
+| A host's key that its cipher does not take | `OpenError::SecurityHandler(HandlerFault)` | the answer is checked before anything is decrypted under it | this page |
+| An update of a document its host decrypts an object at a time | `SaveRefusal::WouldDecrypt`, from `check_save` | nothing here can encrypt what it would write | this page |
 | A password offered to a public-key document | `AuthError::UnsupportedHandler`, not `WrongPassword` | no password was ever going to work, and saying "wrong password" sends a caller looking for a better one | 7.6.5 |
 | Sealing to a key that is not RSA | `SealError::NotRsa { index }` | key transport here is RSAES-PKCS1-v1_5, every PDF public-key handler's; key agreement is not read either | [design/pubsec.md](../design/pubsec.md) |
 | Sealing to an RSA key its certificate restricts to signing | `SealError::KeyRestricted { index }` | RFC 4055 §1.2: a key published under `id-RSASSA-PSS` is for RSASSA-PSS signatures only, and only `rsaEncryption` leaves it free for key transport; `openssl cms -encrypt` refuses the same certificate | [design/pubsec.md](../design/pubsec.md) |
@@ -536,6 +571,11 @@ fixtures: user and owner passwords told apart, a wrong password refused,
 `/P` surviving its reserved bits, the owner password lifting restrictions,
 metadata left clear under `/EncryptMetadata false`, an `/Identity` `/Crypt`
 filter left alone, and a cross-reference stream never decrypted.
+`crates/tinker-pdf/tests/host_security_handler.rs` opens documents of a private
+`/Filter` through a test's handler, by the key for each cipher and by a cipher
+only the test has, buffered and streamed, and holds what it is asked, what it is
+never asked, and each answer that cannot be used; one with object streams and a
+cross-reference stream among them.
 `crates/tinker-pdf/tests/password_routes.rs` opens documents of R2, R3 and R4,
 encrypted by the test's own Algorithms 1 to 5, with a password spelled in each of
 the four encodings, as the user's and as the owner's, and by their file keys,

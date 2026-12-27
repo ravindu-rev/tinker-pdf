@@ -62,6 +62,7 @@ pub mod flight;
 pub mod font;
 pub mod form;
 pub mod gif_embed;
+mod host_security;
 pub mod jbig2_embed;
 pub mod jpeg_embed;
 pub mod jpx_embed;
@@ -199,6 +200,10 @@ pub use form::{
     Field, FieldKind, FieldScripts, FieldValue, Script, ScriptBudget, ScriptSummary,
 };
 pub use gif_embed::{gif_image, gif_later_images};
+pub use host_security::{
+    EncryptedItem, EncryptedKind, EncryptionDictionary, EncryptionEntry, EncryptionValue,
+    HandlerFault, HostKey, SecurityHandler, Unlocked,
+};
 pub use jbig2_embed::{jbig2_image, Jbig2ImageData, Jbig2ImageError, Jbig2PageData};
 pub use jpeg_embed::{jpeg_image, JpegImageData, JpegRoute};
 pub use jpx_embed::{jpx_image, JpxImageData, JpxImageError, JpxRoute};

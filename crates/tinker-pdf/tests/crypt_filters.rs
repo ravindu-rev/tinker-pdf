@@ -13,9 +13,14 @@
 
 mod written_support;
 
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
+
 use tinker_pdf::{
-    AuthLevel, Document, EmbeddedFile, EncryptionCipher, EntropySource, HandlerNote, ObjRef,
-    PubSecError, Recipient, SaveRefusal, StreamData, WarningKind, WriteMode, WriteOptions,
+    AuthLevel, Document, EmbeddedFile, EncryptedItem, EncryptedKind, EncryptionCipher,
+    EncryptionDictionary, EntropySource, HandlerNote, HostKey, ObjRef, OpenOptions, PubSecError,
+    Recipient, SaveRefusal, SecurityHandler, StreamData, Unlocked, WarningKind, WriteMode,
+    WriteOptions,
 };
 use tinker_pdf_crypto::{aes, handler, md5, rc4, sha1, sha2};
 use tinker_pdf_pki::EnvelopedData;
@@ -835,6 +840,93 @@ fn a_file_key_opens_the_files_that_are_under_it() {
             assert_eq!(files_stay_shut(&by_key), is_another, "{what}");
             let is_read = attached(&by_key) == attached(&document);
             assert_eq!(is_read, !is_another, "{what}");
+        }
+    }
+}
+
+/// A host that answers for a vendor's document by the ciphers and the key of
+/// `filters`, with the key or an object at a time.
+struct Host {
+    filters: Filters,
+    under: Under,
+    by_key: bool,
+    files: Mutex<BTreeSet<u32>>,
+}
+
+impl Host {
+    fn cipher(&self, filter: &str) -> EncryptionCipher {
+        match self.filters.cipher(filter, 1) {
+            None => EncryptionCipher::None,
+            Some(_) => EncryptionCipher::Aes256,
+        }
+    }
+}
+
+impl SecurityHandler for Host {
+    fn unlock(&self, _: &EncryptionDictionary) -> Unlocked {
+        if !self.by_key {
+            return Unlocked::PerObject { owner: false };
+        }
+        let key = self.filters.behind[0].1.clone();
+        let mut key = HostKey::new(key, self.cipher(self.under.streams));
+        key.strings = self.cipher(self.under.strings);
+        key.files = self.cipher(self.under.files);
+        Unlocked::Key(key)
+    }
+
+    fn decrypt(&self, item: EncryptedItem, data: &[u8]) -> Option<Vec<u8>> {
+        let filter = match item.kind {
+            EncryptedKind::String => self.under.strings,
+            EncryptedKind::File => {
+                self.files.lock().expect("no panic").insert(item.object.num);
+                self.under.files
+            }
+            _ => self.under.streams,
+        };
+        Some(self.filters.unseal(filter, item.object.num, data))
+    }
+}
+
+/// SE-08.1: a host names the cipher of the embedded files beside the others, or
+/// is told of each thing it decrypts whether it is one.
+#[test]
+fn a_host_knows_the_embedded_files_from_the_rest() {
+    for under in Under::ALL {
+        for by_key in [true, false] {
+            let mut filters = Filters::by_password();
+            let vendors = filters.entries.replacen("/Standard", "/Vendor.Secure", 1);
+            filters.entries = vendors;
+            let pdf = filters.document(under);
+            let host = Arc::new(Host {
+                filters,
+                under,
+                by_key,
+                files: Mutex::default(),
+            });
+            let what = format!("{under:?}, by key: {by_key}");
+            let options = OpenOptions::default().with_security_handler(host.clone());
+            let document = Document::open_with(pdf, &options).expect("opens");
+            assert_eq!(page_text(&document), "Sealed page", "{what}");
+            let title = document.metadata().title;
+            assert_eq!(title.as_deref(), Some("A sealed title"), "{what}");
+            let all = files(&[("a.txt", ATTACHED), ("b.txt", UNTYPED)]);
+            assert_eq!(attached(&document), all, "{what}");
+
+            let report = document.encryption().expect("encrypted");
+            let ciphers = [report.streams, report.strings, report.files];
+            let expected = match by_key {
+                true => [under.streams, under.strings, under.files].map(|name| host.cipher(name)),
+                false => [EncryptionCipher::Private; 3],
+            };
+            assert_eq!(ciphers, expected, "{what}");
+            let asked: Vec<u32> = host
+                .files
+                .lock()
+                .expect("no panic")
+                .iter()
+                .copied()
+                .collect();
+            assert_eq!(asked, if by_key { vec![] } else { vec![5, 10] }, "{what}");
         }
     }
 }

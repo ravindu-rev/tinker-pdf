@@ -954,6 +954,10 @@ pub use tinker_pdf_cos::{Difference, DifferenceKind, GraftMap};
 /// An embedded file read (7.11.4): what [`Document::embedded_file_info`] and
 /// [`Document::embedded_file_data`] answer with.
 pub use tinker_pdf_cos::{EmbeddedFileData, EmbeddedFileInfo, FileChecksum};
+pub use tinker_pdf_cos::{
+    EncryptedItem, EncryptedKind, EncryptionDictionary, EncryptionEntry, EncryptionValue,
+    HandlerFault, HostKey, SecurityHandler, Unlocked,
+};
 pub use tinker_pdf_cos::{EntropySource, PubSecError, PublicKeyEncryption, Recipient, SealError};
 /// What becomes of a field's flags, and on what an action of it is done, as an FDF file says
 /// it ([`form_data::FdfField`]).
@@ -2719,6 +2723,9 @@ pub enum OpenError {
     /// [`OpenOptions::refuse_repair`] asks for one that is not: the first thing
     /// that had to be repaired, and where it is.
     NeedsRepair(Warning),
+    /// What [`OpenOptions::security_handler`] answered for the document cannot
+    /// be used, and which way: a fault of the host's, not of the file's.
+    SecurityHandler(HandlerFault),
 }
 
 /// Why a document could not be *used* after it opened.
@@ -2735,7 +2742,9 @@ pub enum DocumentError {
     /// try, since a document encrypted only to restrict permissions has no
     /// user password.
     PasswordRequired,
-    /// The document is encrypted with a handler this build does not implement.
+    /// The document is encrypted with a handler this build does not implement,
+    /// and no handler of the host's answered for it
+    /// ([`OpenOptions::security_handler`]).
     UnsupportedEncryption,
 }
 
@@ -2761,6 +2770,7 @@ impl core::fmt::Display for OpenError {
             OpenError::Gzip(why) => write!(f, "not opened as a document: {why}"),
             OpenError::SourceUnavailable(miss) => write!(f, "the source could not supply {miss}"),
             OpenError::NeedsRepair(why) => write!(f, "not opened without a repair: {why}"),
+            OpenError::SecurityHandler(why) => write!(f, "not opened: {why}"),
         }
     }
 }
@@ -2880,6 +2890,17 @@ pub struct OpenOptions {
     /// these options, and with no report of [`Document::archive`]'s, since nothing
     /// was converted here.
     pub handlers: Vec<Arc<dyn DocumentHandler>>,
+    /// What opens a PDF whose `/Filter` names a security handler this engine
+    /// does not have: the host's own ([`SecurityHandler`]).
+    ///
+    /// Asked once, as such a document is opened, and with its encryption
+    /// dictionary alone. Where it answers, the document is open when this
+    /// returns: [`Document::auth_level`] says how far, and
+    /// [`Document::encryption`] what opened it. Where it does not, and with
+    /// `None`, the default, the document is locked, and
+    /// [`Document::readable`] says why. A document of any other handler never
+    /// comes to it.
+    pub security_handler: Option<Arc<dyn SecurityHandler>>,
 }
 
 impl Default for OpenOptions {
@@ -2894,6 +2915,7 @@ impl Default for OpenOptions {
             address: None,
             refuse_repair: false,
             handlers: Vec::new(),
+            security_handler: None,
         }
     }
 }
@@ -2962,6 +2984,24 @@ impl OpenOptions {
         self
     }
 
+    /// The same options with a security handler of the host's own
+    /// ([`OpenOptions::security_handler`]).
+    #[must_use]
+    pub fn with_security_handler(mut self, handler: Arc<dyn SecurityHandler>) -> OpenOptions {
+        self.security_handler = Some(handler);
+        self
+    }
+
+    /// Asks the host's security handler for `inner`, where it is one for it.
+    fn unlock(&self, inner: &CosDocument) -> Result<(), OpenError> {
+        if let Some(handler) = &self.security_handler {
+            inner
+                .unlock_with(handler)
+                .map_err(OpenError::SecurityHandler)?;
+        }
+        Ok(())
+    }
+
     /// Refuses `inner` where these options do for what had to be repaired in it.
     fn check_repairs(&self, inner: &CosDocument) -> Result<(), OpenError> {
         if !self.refuse_repair {
@@ -3019,6 +3059,7 @@ impl core::fmt::Debug for OpenOptions {
             .field("address", &self.address)
             .field("refuse_repair", &self.refuse_repair)
             .field("handlers", &self.handlers.len())
+            .field("security_handler", &self.security_handler.is_some())
             .finish()
     }
 }
@@ -3385,6 +3426,7 @@ impl Document {
     /// A document over a PDF as the parser read it, from a buffer or a source.
     fn parsed(inner: CosDocument, options: &OpenOptions) -> Result<Document, OpenError> {
         let cache = options.cache_over(&inner);
+        options.unlock(&inner)?;
         options.check_repairs(&inner)?;
         Ok(Document {
             inner: Arc::new(inner),
@@ -4262,6 +4304,11 @@ impl Document {
             return Ok(());
         }
         if self.auth_level() == AuthLevel::None {
+            // No password is going to open a document of a handler that is
+            // neither the engine's nor one its host has.
+            if self.inner.has_foreign_handler() {
+                return Err(DocumentError::UnsupportedEncryption);
+            }
             // An empty user password is the common case for a document
             // encrypted only to restrict permissions, and `open` does not try
             // it — trying it here would hide the distinction this exists for.
