@@ -224,14 +224,10 @@ tinker_pdf_3d::shown
 tinker_pdf_3d::texture
 tinker_pdf_3d::u3d
 tinker_pdf_cos::compare
-tinker_pdf_cos::decrypt
 tinker_pdf_cos::doc
-tinker_pdf_cos::host_security
 tinker_pdf_cos::picture_file
-tinker_pdf_cos::pubsec
 tinker_pdf_cos::repair
 tinker_pdf_cos::revisions
-tinker_pdf_cos::security
 tinker_pdf_cos::source
 tinker_pdf_cos::streams
 tinker_pdf_cos::validate

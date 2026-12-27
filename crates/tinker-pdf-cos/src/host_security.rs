@@ -30,6 +30,7 @@ use crate::security::{AuthLevel, EncryptionCipher, StandardDecryptor};
 /// A security handler of the host's.
 ///
 /// ```
+/// # use tinker_pdf_cos::EncryptionEntry;
 /// use tinker_pdf_cos::{
 ///     EncryptionCipher, EncryptionDictionary, EncryptionEntryValue, HostKey, SecurityHandler,
 ///     Unlocked,
@@ -49,6 +50,15 @@ use crate::security::{AuthLevel, EncryptionCipher, StandardDecryptor};
 ///         Unlocked::Key(HostKey::new(vec![0x5a; 16], EncryptionCipher::Aes128))
 ///     }
 /// }
+/// # let entry = |key: &[u8], value| EncryptionEntry { key: key.to_vec(), value };
+/// # let mut dictionary = EncryptionDictionary::default();
+///
+/// // Asked of a document that has no number for its key, and of one that has.
+/// let handler = EncryptionEntryValue::Name(b"Vendor.Secure".to_vec());
+/// dictionary.entries.push(entry(b"Filter", handler));
+/// assert!(matches!(Vendor.unlock(&dictionary), Unlocked::No));
+/// dictionary.entries.push(entry(b"KeyNumber", EncryptionEntryValue::Int(17)));
+/// assert!(matches!(Vendor.unlock(&dictionary), Unlocked::Key(_)));
 /// ```
 pub trait SecurityHandler: Send + Sync {
     /// What this host can do for a document encrypted as `dictionary` says.
@@ -85,6 +95,39 @@ where
 }
 
 /// What a host answers for a document ([`SecurityHandler::unlock`]).
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     pages, AuthLevel, CosDocument, DocumentBuilder, EncryptedItem, EncryptionDictionary,
+/// #     SecurityHandler, Unlocked,
+/// # };
+/// # /// A document whose content is XORed with a byte that only its vendor knows.
+/// # fn vendors() -> Vec<u8> {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     let content = b"0 0 100 50 re f".map(|byte| byte ^ 0x5a);
+/// #     builder.add_page(200.0, 100.0, |page| page.raw(&content));
+/// #     let file = builder.finish();
+/// #     let at = file.windows(10).position(|bytes| bytes == b"trailer\n<<").unwrap() + 10;
+/// #     let encrypt = b"/Encrypt <</Filter /Vendor.Secure/V 4/KeyNumber 17>>";
+/// #     [&file[..at], encrypt, &file[at..]].concat()
+/// # }
+/// // A cipher that only the vendor has: what is encrypted comes here, a piece at a time.
+/// let unlock = |dictionary: &EncryptionDictionary| match dictionary.handler().as_slice() {
+///     b"Vendor.Secure" => Unlocked::PerObject { owner: false },
+///     _ => Unlocked::No,
+/// };
+/// let decrypt = |_: EncryptedItem, data: &[u8]| {
+///     Some(data.iter().map(|byte| byte ^ 0x5a).collect::<Vec<u8>>())
+/// };
+/// let handler: Arc<dyn SecurityHandler> = Arc::new((unlock, decrypt));
+///
+/// let document = CosDocument::open(vendors())?;
+/// assert_eq!(document.unlock_with(&handler), Ok(Some(AuthLevel::User)));
+/// let page = pages::at(&document, 0).ok_or("no page")?;
+/// assert!(pages::content_bytes(&document, &page).starts_with(b"0 0 100 50 re f"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default)]
 #[non_exhaustive]
 pub enum Unlocked {
@@ -107,6 +150,43 @@ pub enum Unlocked {
 /// The host names the ciphers, since a vendor's dictionary need not name them
 /// where ISO 32000 has them. Before AES-256 each object has a key of its own,
 /// made of this one (7.6.2, Algorithm 1).
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     AuthLevel, CosDocument, DocumentBuilder, DocumentEditor, EncryptedItem, Encryption,
+/// #     EncryptionCipher, EncryptionDictionary, HostKey, LegacyCipher, LegacyEncryption,
+/// #     SecurityHandler, Unlocked, WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let encryption = Encryption {
+/// #     user_password: "read".to_string(),
+/// #     owner_password: String::new(),
+/// #     permissions: -4,
+/// #     entropy: [7; 48],
+/// # };
+/// # let old = Some(LegacyEncryption::new(LegacyCipher::Aes128, encryption)?);
+/// # let options = WriteOptions { legacy_encryption: old, ..WriteOptions::default() };
+/// # let mut file = editor.save(&options);
+/// # let opened = CosDocument::open(file.clone())?;
+/// # opened.authenticate("read")?;
+/// # let key = opened.file_key().ok_or("no key")?.key().to_vec();
+/// # let at = file.windows(9).position(|bytes| bytes == b"/Standard").ok_or("no handler")?;
+/// # file[at..at + 9].copy_from_slice(b"/VendorAB");
+/// // The key that a licence server gave for the document, whose owner is who asked for it.
+/// let unlock = move |_: &EncryptionDictionary| {
+///     let mut key = HostKey::new(key.clone(), EncryptionCipher::Aes128);
+///     key.owner = true;
+///     Unlocked::Key(key)
+/// };
+/// let handler: Arc<dyn SecurityHandler> =
+///     Arc::new((unlock, |_: EncryptedItem, _: &[u8]| None::<Vec<u8>>));
+/// let document = CosDocument::open(file)?;
+/// assert_eq!(document.unlock_with(&handler), Ok(Some(AuthLevel::Owner)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone)]
 #[non_exhaustive]
 pub struct HostKey {
@@ -152,6 +232,39 @@ impl core::fmt::Debug for HostKey {
 }
 
 /// One thing a host is asked to decrypt.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     pages, CosDocument, DocumentBuilder, EncryptedItem, EncryptionDictionary,
+/// #     SecurityHandler, Unlocked,
+/// # };
+/// # /// A document whose content is XORed with a byte that only its vendor knows.
+/// # fn vendors() -> Vec<u8> {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     let content = b"0 0 100 50 re f".map(|byte| byte ^ 0x5a);
+/// #     builder.add_page(200.0, 100.0, |page| page.raw(&content));
+/// #     let file = builder.finish();
+/// #     let at = file.windows(10).position(|bytes| bytes == b"trailer\n<<").unwrap() + 10;
+/// #     let encrypt = b"/Encrypt <</Filter /Vendor.Secure/V 4/KeyNumber 17>>";
+/// #     [&file[..at], encrypt, &file[at..]].concat()
+/// # }
+/// let unlock = |_: &EncryptionDictionary| Unlocked::PerObject { owner: false };
+/// let (asked, all) = std::sync::mpsc::channel();
+/// let decrypt = move |item: EncryptedItem, data: &[u8]| {
+///     asked.send(item).ok()?;
+///     Some(data.iter().map(|byte| byte ^ 0x5a).collect::<Vec<u8>>())
+/// };
+/// let handler: Arc<dyn SecurityHandler> = Arc::new((unlock, decrypt));
+/// let document = CosDocument::open(vendors())?;
+/// document.unlock_with(&handler)?;
+/// let page = pages::at(&document, 0).ok_or("no page")?;
+/// pages::content_bytes(&document, &page);
+/// // The object that is asked for, by which a vendor may have a key for each.
+/// let item: EncryptedItem = all.try_recv()?;
+/// assert_eq!(pages::contents(&document, &page), [item.object]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct EncryptedItem {
@@ -162,6 +275,36 @@ pub struct EncryptedItem {
 }
 
 /// What of an object a host is asked to decrypt.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     pages, CosDocument, DocumentBuilder, EncryptedItem, EncryptedKind, EncryptionDictionary,
+/// #     SecurityHandler, Unlocked,
+/// # };
+/// # /// A document whose content is XORed with a byte that only its vendor knows.
+/// # fn vendors() -> Vec<u8> {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     let content = b"0 0 100 50 re f".map(|byte| byte ^ 0x5a);
+/// #     builder.add_page(200.0, 100.0, |page| page.raw(&content));
+/// #     let file = builder.finish();
+/// #     let at = file.windows(10).position(|bytes| bytes == b"trailer\n<<").unwrap() + 10;
+/// #     let encrypt = b"/Encrypt <</Filter /Vendor.Secure/V 4/KeyNumber 17>>";
+/// #     [&file[..at], encrypt, &file[at..]].concat()
+/// # }
+/// let unlock = |_: &EncryptionDictionary| Unlocked::PerObject { owner: false };
+/// // The right to what is on the pages, and not to the files that are attached.
+/// let decrypt = |item: EncryptedItem, data: &[u8]| match item.kind {
+///     EncryptedKind::File => None,
+///     _ => Some(data.iter().map(|byte| byte ^ 0x5a).collect::<Vec<u8>>()),
+/// };
+/// let handler: Arc<dyn SecurityHandler> = Arc::new((unlock, decrypt));
+/// let document = CosDocument::open(vendors())?;
+/// document.unlock_with(&handler)?;
+/// let page = pages::at(&document, 0).ok_or("no page")?;
+/// assert!(pages::content_bytes(&document, &page).starts_with(b"0 0 100 50 re f"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum EncryptedKind {
@@ -174,6 +317,34 @@ pub enum EncryptedKind {
 }
 
 /// Why a host's answer could not be used.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, EncryptedItem, EncryptionCipher, EncryptionDictionary,
+/// #     HandlerFault, HostKey, SecurityHandler, Unlocked,
+/// # };
+/// # /// A document whose content is XORed with a byte that only its vendor knows.
+/// # fn vendors() -> Vec<u8> {
+/// #     let mut builder = DocumentBuilder::new();
+/// #     let content = b"0 0 100 50 re f".map(|byte| byte ^ 0x5a);
+/// #     builder.add_page(200.0, 100.0, |page| page.raw(&content));
+/// #     let file = builder.finish();
+/// #     let at = file.windows(10).position(|bytes| bytes == b"trailer\n<<").unwrap() + 10;
+/// #     let encrypt = b"/Encrypt <</Filter /Vendor.Secure/V 4/KeyNumber 17>>";
+/// #     [&file[..at], encrypt, &file[at..]].concat()
+/// # }
+/// // A key of 128 bits, said to be for a cipher that takes 256.
+/// let unlock = |_: &EncryptionDictionary| {
+///     Unlocked::Key(HostKey::new(vec![0x5a; 16], EncryptionCipher::Aes256))
+/// };
+/// let handler: Arc<dyn SecurityHandler> =
+///     Arc::new((unlock, |_: EncryptedItem, _: &[u8]| None::<Vec<u8>>));
+/// let document = CosDocument::open(vendors())?;
+/// let fault = HandlerFault::KeyLength { cipher: EncryptionCipher::Aes256, bytes: 16 };
+/// assert_eq!(document.unlock_with(&handler), Err(fault));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum HandlerFault {
@@ -215,6 +386,20 @@ impl std::error::Error for HandlerFault {}
 /// The `/Encrypt` dictionary of a document, as a value of its own.
 ///
 /// Everything in it was written by an untrusted document.
+///
+/// ```
+/// # use tinker_pdf_cos::{EncryptionDictionary, EncryptionEntry, EncryptionEntryValue};
+/// // As a host's handler is given it, made here to try the handler with.
+/// let mut dictionary = EncryptionDictionary::default();
+/// let entry = |key: &[u8], value| EncryptionEntry { key: key.to_vec(), value };
+/// dictionary.entries = vec![
+///     entry(b"Filter", EncryptionEntryValue::Name(b"Vendor.Secure".to_vec())),
+///     entry(b"KeyNumber", EncryptionEntryValue::Int(17)),
+/// ];
+/// assert_eq!(dictionary.handler(), b"Vendor.Secure");
+/// assert_eq!(dictionary.get(b"KeyNumber"), Some(EncryptionEntryValue::Int(17)));
+/// assert_eq!(dictionary.get(b"V"), None);
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct EncryptionDictionary {
@@ -228,6 +413,21 @@ pub struct EncryptionDictionary {
 }
 
 /// One entry of a dictionary.
+///
+/// ```
+/// # use tinker_pdf_cos::{EncryptionDictionary, EncryptionEntry, EncryptionEntryValue};
+/// # let mut dictionary = EncryptionDictionary::default();
+/// # let entry = |key: &[u8], value| EncryptionEntry { key: key.to_vec(), value };
+/// # let filters = vec![entry(b"VendorCF", EncryptionEntryValue::Dict(vec![]))];
+/// # dictionary.entries = vec![entry(b"CF", EncryptionEntryValue::Dict(filters))];
+/// // The names of the crypt filters, each an entry of the dictionary that `/CF` is.
+/// let filters: Vec<EncryptionEntry> = match dictionary.get(b"CF") {
+///     Some(EncryptionEntryValue::Dict(filters)) => filters,
+///     _ => Vec::new(),
+/// };
+/// assert_eq!(filters.len(), 1);
+/// assert_eq!(filters[0].key, b"VendorCF");
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct EncryptionEntry {
     /// The key, without its `/`.
@@ -237,6 +437,21 @@ pub struct EncryptionEntry {
 }
 
 /// A value in an encryption dictionary (7.3).
+///
+/// ```
+/// # use tinker_pdf_cos::EncryptionEntryValue;
+/// /// A number that some files have as an integer and some as a string.
+/// fn number(value: &EncryptionEntryValue) -> Option<i64> {
+///     match value {
+///         EncryptionEntryValue::Int(number) => Some(*number),
+///         EncryptionEntryValue::String(digits) => std::str::from_utf8(digits).ok()?.parse().ok(),
+///         _ => None,
+///     }
+/// }
+/// assert_eq!(number(&EncryptionEntryValue::Int(17)), Some(17));
+/// assert_eq!(number(&EncryptionEntryValue::String(b"17".to_vec())), Some(17));
+/// assert_eq!(number(&EncryptionEntryValue::Null), None);
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum EncryptionEntryValue {

@@ -53,6 +53,68 @@ use crate::security::{AuthLevel, Authenticated, OpenedBy, StandardDecryptor};
 /// The caller's private key, held by the caller.
 ///
 /// One call, because there is only one thing the engine cannot do for itself.
+///
+/// A key that is in a card and does not leave it:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     AuthLevel, CosDocument, DocumentBuilder, DocumentEditor, EntropySource,
+/// #     PublicKeyEncryption, Recipient, WriteOptions,
+/// # };
+/// # /// A certificate in DER, of a key too short for any other use.
+/// # const CERTIFICATE: &str = "\
+/// #     3081ce3081b8020107300d06092a864886f70d01010b050030133111300f06035504030c0841\
+/// #     2e20436c65726b301e170d3235303130313030303030305a170d333530313031303030303030\
+/// #     5a30133111300f06035504030c08412e20436c65726b305a300d06092a864886f70d01010105\
+/// #     000349003046024100ba5dd41a98d218d10538b469383d245084e55af16e1fdbcaf03dc168cf\
+/// #     6239351cd82da7c6b68dc0c7c8219494f1fedd4bdacc5be5f22399041973c24d5d0afb020103\
+/// #     300d06092a864886f70d01010b050003020000";
+/// # fn bytes(hex: &str) -> Vec<u8> {
+/// #     let pairs = (0..hex.len()).step_by(2).map(|at| &hex[at..at + 2]);
+/// #     pairs.map(|pair| u8::from_str_radix(pair, 16).unwrap()).collect()
+/// # }
+/// # struct Random;
+/// # impl EntropySource for Random {
+/// #     fn fill(&mut self, out: &mut [u8]) -> bool {
+/// #         out.fill(7);
+/// #         true
+/// #     }
+/// # }
+/// # impl Card {
+/// #     /// What comes out of the card here: the key that `Random` gave.
+/// #     fn decrypt(&self, _: &[u8]) -> Option<Vec<u8>> {
+/// #         Some(vec![7; 32])
+/// #     }
+/// # }
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let sealed = PublicKeyEncryption::seal(&[bytes(CERTIFICATE)], -4, &mut Random)?;
+/// # let file = editor.save_sealed(&WriteOptions::default(), &sealed)?;
+/// # let certificate = bytes("301830133111300f06035504030c08412e20436c65726b020107");
+/// struct Card {
+///     /// The issuer and the serial number of the certificate the key is of.
+///     certificate: Vec<u8>,
+/// }
+///
+/// impl Recipient for Card {
+///     fn unseal(
+///         &self,
+///         encrypted_key: &[u8],
+///         issuer_and_serial: Option<&[u8]>,
+///         _subject_key_identifier: Option<&[u8]>,
+///     ) -> Option<Vec<u8>> {
+///         let is_mine = issuer_and_serial == Some(&self.certificate[..]);
+///         is_mine.then(|| self.decrypt(encrypted_key)).flatten()
+///     }
+/// }
+///
+/// let document = CosDocument::open(file)?;
+/// let card = Card { certificate };
+/// assert_eq!(document.authenticate_with_recipient(&card), Ok(AuthLevel::User));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub trait Recipient {
     /// Unseals `encrypted_key`, or returns `None` if this recipient is not the
     /// one the envelope was addressed to.
@@ -74,6 +136,51 @@ pub trait Recipient {
 }
 
 /// Why the public-key handler could not open the document.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, EntropySource, PubSecError,
+/// #     PublicKeyEncryption, Recipient, WriteOptions,
+/// # };
+/// # /// A certificate in DER, of a key too short for any other use.
+/// # const CERTIFICATE: &str = "\
+/// #     3081ce3081b8020107300d06092a864886f70d01010b050030133111300f06035504030c0841\
+/// #     2e20436c65726b301e170d3235303130313030303030305a170d333530313031303030303030\
+/// #     5a30133111300f06035504030c08412e20436c65726b305a300d06092a864886f70d01010105\
+/// #     000349003046024100ba5dd41a98d218d10538b469383d245084e55af16e1fdbcaf03dc168cf\
+/// #     6239351cd82da7c6b68dc0c7c8219494f1fedd4bdacc5be5f22399041973c24d5d0afb020103\
+/// #     300d06092a864886f70d01010b050003020000";
+/// # fn bytes(hex: &str) -> Vec<u8> {
+/// #     let pairs = (0..hex.len()).step_by(2).map(|at| &hex[at..at + 2]);
+/// #     pairs.map(|pair| u8::from_str_radix(pair, 16).unwrap()).collect()
+/// # }
+/// # struct Random;
+/// # impl EntropySource for Random {
+/// #     fn fill(&mut self, out: &mut [u8]) -> bool {
+/// #         out.fill(7);
+/// #         true
+/// #     }
+/// # }
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let sealed = PublicKeyEncryption::seal(&[bytes(CERTIFICATE)], -4, &mut Random)?;
+/// # let file = editor.save_sealed(&WriteOptions::default(), &sealed)?;
+/// /// Somebody the document was not sealed to.
+/// struct Stranger;
+///
+/// impl Recipient for Stranger {
+///     fn unseal(&self, _: &[u8], _: Option<&[u8]>, _: Option<&[u8]>) -> Option<Vec<u8>> {
+///         None
+///     }
+/// }
+///
+/// let document = CosDocument::open(file)?;
+/// let refused = document.authenticate_with_recipient(&Stranger);
+/// assert_eq!(refused, Err(PubSecError::NoMatchingRecipient));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PubSecError {
     /// `/Encrypt` names `/Adobe.PubSec` and carries no `/Recipients`, on the
@@ -338,6 +445,55 @@ fn derive(
 /// envelope, one `/Recipients` entry. 7.6.5 allows one envelope per group of
 /// recipients with different permissions; that is a later shape, not this
 /// one.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, EntropySource, OpenedBy,
+/// #     PublicKeyEncryption, Recipient, WriteOptions,
+/// # };
+/// # /// A certificate in DER, of a key too short for any other use.
+/// # const CERTIFICATE: &str = "\
+/// #     3081ce3081b8020107300d06092a864886f70d01010b050030133111300f06035504030c0841\
+/// #     2e20436c65726b301e170d3235303130313030303030305a170d333530313031303030303030\
+/// #     5a30133111300f06035504030c08412e20436c65726b305a300d06092a864886f70d01010105\
+/// #     000349003046024100ba5dd41a98d218d10538b469383d245084e55af16e1fdbcaf03dc168cf\
+/// #     6239351cd82da7c6b68dc0c7c8219494f1fedd4bdacc5be5f22399041973c24d5d0afb020103\
+/// #     300d06092a864886f70d01010b050003020000";
+/// # fn bytes(hex: &str) -> Vec<u8> {
+/// #     let pairs = (0..hex.len()).step_by(2).map(|at| &hex[at..at + 2]);
+/// #     pairs.map(|pair| u8::from_str_radix(pair, 16).unwrap()).collect()
+/// # }
+/// # /// Somebody's card, and what comes out of it here: the key that `Random` gave.
+/// # struct Card;
+/// # impl Recipient for Card {
+/// #     fn unseal(&self, _: &[u8], _: Option<&[u8]>, _: Option<&[u8]>) -> Option<Vec<u8>> {
+/// #         Some(vec![7; 32])
+/// #     }
+/// # }
+/// # struct Random;
+/// # impl EntropySource for Random {
+/// #     fn fill(&mut self, out: &mut [u8]) -> bool {
+/// #         out.fill(7);
+/// #         true
+/// #     }
+/// # }
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let certificate = bytes(CERTIFICATE);
+/// // `Random` gives the randomness of the system, and `certificate` is one in DER.
+/// let printing_off = !(1 << 2 | 1 << 11);
+/// let sealed = PublicKeyEncryption::seal(&[certificate], printing_off, &mut Random)?;
+/// assert_eq!((sealed.recipients().len(), sealed.permissions()), (1, printing_off));
+///
+/// let file = editor.save_sealed(&WriteOptions::default(), &sealed)?;
+/// let document = CosDocument::open(file)?;
+/// document.authenticate_with_recipient(&Card)?;
+/// let report = document.encryption().ok_or("not encrypted")?;
+/// assert_eq!(report.opened_by, Some(OpenedBy::Recipient));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone)]
 pub struct PublicKeyEncryption {
     recipients: Vec<Vec<u8>>,
@@ -358,6 +514,36 @@ impl core::fmt::Debug for PublicKeyEncryption {
 }
 
 /// Why a file key could not be sealed, or a sealed save not made.
+///
+/// ```
+/// # use tinker_pdf_cos::{EntropySource, PublicKeyEncryption, SealError};
+/// # /// A certificate in DER, of a key too short for any other use.
+/// # const CERTIFICATE: &str = "\
+/// #     3081ce3081b8020107300d06092a864886f70d01010b050030133111300f06035504030c0841\
+/// #     2e20436c65726b301e170d3235303130313030303030305a170d333530313031303030303030\
+/// #     5a30133111300f06035504030c08412e20436c65726b305a300d06092a864886f70d01010105\
+/// #     000349003046024100ba5dd41a98d218d10538b469383d245084e55af16e1fdbcaf03dc168cf\
+/// #     6239351cd82da7c6b68dc0c7c8219494f1fedd4bdacc5be5f22399041973c24d5d0afb020103\
+/// #     300d06092a864886f70d01010b050003020000";
+/// # fn bytes(hex: &str) -> Vec<u8> {
+/// #     let pairs = (0..hex.len()).step_by(2).map(|at| &hex[at..at + 2]);
+/// #     pairs.map(|pair| u8::from_str_radix(pair, 16).unwrap()).collect()
+/// # }
+/// /// A system that has no randomness to give yet.
+/// struct Dry;
+///
+/// impl EntropySource for Dry {
+///     fn fill(&mut self, _: &mut [u8]) -> bool {
+///         false
+///     }
+/// }
+///
+/// let to_nobody = PublicKeyEncryption::seal(&[], -4, &mut Dry);
+/// assert_eq!(to_nobody.err(), Some(SealError::NoRecipients));
+/// let certificates = [bytes(CERTIFICATE)];
+/// let unsealed = PublicKeyEncryption::seal(&certificates, -4, &mut Dry);
+/// assert_eq!(unsealed.err(), Some(SealError::NoEntropy));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SealError {

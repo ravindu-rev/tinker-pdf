@@ -55,6 +55,18 @@ impl Decryptor for IdentityDecryptor {
 }
 
 /// One entry of the `/CF` crypt-filter dictionary (7.6.5), as plain values.
+///
+/// ```
+/// # use tinker_pdf_cos::{CosDocument, CryptFilterParams};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/encrypted-aes256.pdf");
+/// # let document = CosDocument::open(std::fs::read(file)?)?;
+/// let params = document.encrypt_params().ok_or("not encrypted")?;
+/// // The filter that the streams go through, and the method it is of.
+/// let is_of_streams = |filter: &&CryptFilterParams| Some(&filter.name) == params.stm_f.as_ref();
+/// let filter = params.crypt_filters.iter().find(is_of_streams).ok_or("none is named")?;
+/// assert_eq!(filter.cfm.as_deref(), Some(&b"AESV3"[..]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CryptFilterParams {
     /// The filter's name in `/CF`, e.g. `StdCF`.
@@ -80,6 +92,18 @@ pub struct CryptFilterParams {
 ///
 /// Absent entries stay `None`: applying the spec's defaults is the security
 /// handler's job, because the defaults differ by `/V` and `/R`.
+///
+/// ```
+/// # use tinker_pdf_cos::{CosDocument, EncryptParams};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/encrypted-aes256.pdf");
+/// # let document = CosDocument::open(std::fs::read(file)?)?;
+/// let params: &EncryptParams = document.encrypt_params().ok_or("not encrypted")?;
+/// // What the file says before anybody has opened it: whose handler it is, and which version.
+/// assert_eq!(params.filter.as_deref(), Some(&b"Standard"[..]));
+/// assert_eq!((params.v, params.r), (Some(5), Some(6)));
+/// assert_eq!(params.u.as_ref().map(|user| user.len()), Some(48));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EncryptParams {
     /// The indirect object the `/Encrypt` dictionary lives in, when it is

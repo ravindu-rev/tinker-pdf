@@ -22,6 +22,19 @@ use crate::text_string::pdf_doc_code;
 /// owner password is unrestricted, and an engine that only knows "a password
 /// worked" cannot say so. Ordered, so `>=` expresses "at least this much
 /// authority".
+///
+/// ```
+/// # use tinker_pdf_cos::{AuthLevel, CosDocument};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/permissions-noprint.pdf");
+/// # let file = std::fs::read(file)?;
+/// for (password, may_print) in [("user", false), ("owner", true)] {
+///     let document = CosDocument::open(file.clone())?;
+///     let level = document.authenticate(password)?;
+///     assert_eq!(level >= AuthLevel::Owner, may_print);
+///     assert_eq!(document.permissions().print(), may_print);
+/// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AuthLevel {
     /// The document is not encrypted, or no password has been accepted.
@@ -34,6 +47,23 @@ pub enum AuthLevel {
 }
 
 /// Why authentication did not succeed.
+///
+/// ```
+/// # use tinker_pdf_cos::{AuthError, AuthLevel, CosDocument};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/encrypted-aes256.pdf");
+/// # let document = CosDocument::open(std::fs::read(file)?)?;
+/// // Somebody is asked again for as long as another password could be the right one.
+/// let mut typed = ["sesame", "open-sesame"].into_iter();
+/// let level = loop {
+///     let password = typed.next().ok_or("nobody knows it")?;
+///     match document.authenticate(password) {
+///         Err(AuthError::WrongPassword) => continue,
+///         answer => break answer?,
+///     }
+/// };
+/// assert_eq!(level, AuthLevel::User);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AuthError {
     /// The document is not encrypted, so there is nothing to authenticate.
@@ -83,6 +113,31 @@ impl std::error::Error for AuthError {}
 /// by PDF's own encoding of text used PDFDocEncoding, and one that passed on
 /// what its platform gave it used the platform's. A password of ASCII alone is
 /// the same bytes in all of these, and is tried once.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     CosDocument, DocumentBuilder, DocumentEditor, Encryption, LegacyCipher,
+/// #     LegacyEncryption, OpenedBy, PasswordEncoding, WriteOptions,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let encryption = Encryption {
+/// #     user_password: "stra\u{df}e".to_string(),
+/// #     owner_password: "own".to_string(),
+/// #     permissions: -4,
+/// #     entropy: [7; 48],
+/// # };
+/// # let old = Some(LegacyEncryption::new(LegacyCipher::Aes128, encryption)?);
+/// # let file = editor.save(&WriteOptions { legacy_encryption: old, ..WriteOptions::default() });
+/// // An old file, whose writer made bytes of the password by PDF's own encoding of text.
+/// let document = CosDocument::open(file)?;
+/// document.authenticate("stra\u{df}e")?;
+/// let opened_by = document.encryption().and_then(|report| report.opened_by);
+/// assert_eq!(opened_by, Some(OpenedBy::UserPassword(PasswordEncoding::PdfDoc)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum PasswordEncoding {
@@ -157,6 +212,22 @@ fn spellings(
 
 /// What opened an encrypted document. It says how and never with what: neither
 /// a password nor a key is in it.
+///
+/// ```
+/// # use tinker_pdf_cos::{CosDocument, OpenedBy};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/encrypted-aes256.pdf");
+/// # let document = CosDocument::open(std::fs::read(file)?)?;
+/// document.authenticate("owner-secret")?;
+/// let report = document.encryption().ok_or("not encrypted")?;
+/// let line = match report.opened_by {
+///     Some(OpenedBy::OwnerPassword(_)) => "opened by its owner",
+///     Some(OpenedBy::UserPassword(_)) => "opened by a reader",
+///     Some(_) => "opened with a key",
+///     None => "locked",
+/// };
+/// assert_eq!(line, "opened by its owner");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum OpenedBy {
@@ -173,6 +244,19 @@ pub enum OpenedBy {
 }
 
 /// The cipher a crypt filter puts a document's bytes through (7.6.5, Table 25).
+///
+/// ```
+/// # use tinker_pdf_cos::{CosDocument, EncryptionCipher};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/encrypted-aes256.pdf");
+/// # let document = CosDocument::open(std::fs::read(file)?)?;
+/// // Whether anything in a document is encrypted by less than AES.
+/// let report = document.encryption().ok_or("not encrypted")?;
+/// let is_weak = |cipher| matches!(cipher, EncryptionCipher::None | EncryptionCipher::Rc4);
+/// let ciphers = [report.streams, report.strings, report.files];
+/// assert!(!ciphers.into_iter().any(is_weak));
+/// assert_eq!(report.streams, EncryptionCipher::Aes256);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum EncryptionCipher {
@@ -205,6 +289,18 @@ impl From<CryptMethod> for EncryptionCipher {
 /// ([`crate::CosDocument::encryption`]).
 ///
 /// It holds no password and no key, so it can be printed, logged and sent on.
+///
+/// ```
+/// # use tinker_pdf_cos::{CosDocument, EncryptionReport};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/permissions-noprint.pdf");
+/// # let document = CosDocument::open(std::fs::read(file)?)?;
+/// let report: EncryptionReport = document.encryption().ok_or("not encrypted")?;
+/// assert_eq!((report.handler.as_str(), report.key_bits), ("Standard", 256));
+/// assert_eq!(report.opened_by, None);
+/// // What the file allows whoever is not its owner, whether or not it is open.
+/// assert!(report.permissions.copy() && !report.permissions.print());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct EncryptionReport {
@@ -238,6 +334,17 @@ pub struct EncryptionReport {
 }
 
 /// Why a document was not opened with a file key.
+///
+/// ```
+/// # use tinker_pdf_cos::{CosDocument, FileKeyError};
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/encrypted-aes256.pdf");
+/// # let document = CosDocument::open(std::fs::read(file)?)?;
+/// let short = document.authenticate_with_file_key(&[0; 16]);
+/// assert_eq!(short, Err(FileKeyError::WrongLength { expected: 32, found: 16 }));
+/// let another = document.authenticate_with_file_key(&[0; 32]);
+/// assert_eq!(another, Err(FileKeyError::WrongKey));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FileKeyError {
