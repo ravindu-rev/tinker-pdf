@@ -1299,9 +1299,10 @@ fn plain(kind: &str, is: &Is) -> (&'static str, &'static str) {
     (c, read)
 }
 
-/// The parameters that make a field, and the node made of them.
+/// The parameters that make a field, and the node made of them. What the
+/// field is of is called `of` beside them.
 fn maker(field: &Field, plan: &Plan) -> (String, String) {
-    let name = safe(&field.name, RESERVED);
+    let name = safe(&safe(&field.name, RESERVED), &["of"]);
     let (of, optional) = match &field.is {
         Is::Option(of) => (&**of, true),
         is => (is, false),

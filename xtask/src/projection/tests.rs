@@ -1679,6 +1679,15 @@ pub struct Left {
 
 pub fn left(left: &Left) -> u32 { 0 }
 
+/// How much of a file something takes.
+#[derive(Clone)]
+pub struct Share {
+    pub of: u32,
+    pub size: u64,
+}
+
+pub fn shared(share: &Share) -> u64 { 0 }
+
 /// A picture, with another behind it where there is one.
 #[derive(Clone)]
 pub struct Picture {
@@ -1704,7 +1713,7 @@ const KEPT_SPEC: &str = "trait Shelf fn\n\
      step SU-2\n\
      cross Shelf Vault Reader::* FromText::* Refusal unknown Letter Letters Run draw Block::* Span::* Break Note::* keep \
      Shown::* weights Choice choose Edge letters_codes stamp \
-     Gap Left left Picture::*\n\
+     Gap Left left Share shared Picture::*\n\
      script kept\n";
 
 const KEPT_SCRIPT: &str = r#"
@@ -1726,6 +1735,7 @@ do choose(Choice::default())
 show letters_codes()
 show stamp(b"out", b"four", Edge::End)
 show left(Left { gap: Gap { rule: "7.1", why: 3 }, codec: 2 })
+show shared(Share { of: 1, size: 2 })
 let picture = Picture::new(7)!
 show picture.behind()
 every Refusal Choice Edge
@@ -1770,6 +1780,14 @@ const KEPT_WRITTEN: &[(&str, &[&str])] = &[
             "tinker_pdf::Block::parts(block).collect::<Vec<_>>()",
             // What stands in a box is handed out of it.
             "crossing::hand_object(out, picture.behind.as_deref().cloned());",
+        ],
+    ),
+    (
+        // A field may be called what the header calls the value it is of.
+        "crates/tinker-pdf-ffi/include/tinker_pdf_values.h",
+        &[
+            "static inline TpdfShare *tpdf_share_new(uint32_t of_, uint64_t size) {",
+            "static inline void tpdf_share_set_of(TpdfShare *of, uint32_t of_) {",
         ],
     ),
     (
