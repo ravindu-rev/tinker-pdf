@@ -165,6 +165,32 @@ fn a_certified_document_reports_its_level_and_its_perms_entry() {
     }
 }
 
+/// Table 254 gives `/P` a default, 2, and Table 253 has the parameters it is in optional. A
+/// level that is stated and is none of the three certifies nothing.
+#[test]
+fn a_certification_that_states_no_level_is_of_level_two() {
+    let certified = certify(form_document(), Certification::NoChanges, None);
+    let stated = "/TransformParams << /Type /TransformParams /P 1 /V /1.2 >>";
+    let level = |instead: &str| {
+        let text = String::from_utf8_lossy(&certified);
+        assert_eq!(text.matches(stated).count(), 1);
+        let mut out = certified.clone();
+        let at = certified.windows(stated.len()).position(|at| at == stated.as_bytes());
+        let at = at.expect("the parameters");
+        let instead = format!("{instead:width$}", width = stated.len());
+        out[at..at + stated.len()].copy_from_slice(instead.as_bytes());
+        let document = Document::open(out).expect("it opens");
+        only_signature(&document).certification
+    };
+    let default = Some(Certification::FormFillAndSigning);
+    assert_eq!(level(stated), Some(Certification::NoChanges));
+    assert_eq!(level("/TransformParams << /V /1.2 >>"), default);
+    assert_eq!(level("/TransformParams << /P null >>"), default);
+    assert_eq!(level(""), default);
+    assert_eq!(level("/TransformParams << /P 4 >>"), None);
+    assert_eq!(level("/TransformParams << /P /1 >>"), None);
+}
+
 #[test]
 fn a_field_lock_survives_the_round_trip_in_all_three_shapes() {
     for lock in [

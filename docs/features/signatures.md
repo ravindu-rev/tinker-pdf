@@ -179,6 +179,7 @@ digest and nothing signs it.
 **Modification detection.** `Signature::modifications()` lists every object a
 revision after the signed bytes wrote, classifies it, and marks it against the
 signature's `/DocMDP` level (12.8.2.2) and `/FieldMDP` field lock (12.8.2.4).
+A certification that states no level is of Table 254's default, 2.
 It compares **cross-reference entries** rather than object values: 7.5.6 says
 an update writes a new entry for exactly the objects it changed, so a
 differing entry is a changed object — and it needs no decryption key, where a

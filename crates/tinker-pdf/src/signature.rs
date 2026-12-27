@@ -304,7 +304,9 @@ pub struct Signature {
     /// `/ContactInfo`.
     pub contact: Option<String>,
     /// `/Reference` with `/TransformMethod /DocMDP` (12.8.2.2): this signature
-    /// certifies the document and says what later revisions may change.
+    /// certifies the document and says what later revisions may change. One
+    /// that states no `/P`, or no parameters at all, is of Table 254's default,
+    /// [`Certification::FormFillAndSigning`].
     ///
     /// `None` for an ordinary approval signature, which restricts nothing —
     /// and also for a `/DocMDP` whose `/P` is a value 12.8.2.2 does not
@@ -996,17 +998,18 @@ fn transforms(cos: &CosDocument, sig: &Dict, keys: &Keys) -> Transforms {
         let Some(method) = method.and_then(|name| cos.name_bytes(name)) else {
             continue;
         };
+        // Table 253: a method's parameters are optional, and Table 254 gives
+        // the level a default, which Table 256 does not give a lock.
         let params = Looked::key(cos, reference, keys.transform_params);
-        let Some(params) = params.as_dict() else {
-            continue;
-        };
-        match method.as_ref() {
-            b"DocMDP" => {
-                certification = Looked::key(cos, params, keys.permissions)
-                    .as_int()
-                    .and_then(Certification::from_level);
+        match (method.as_ref(), params.as_dict()) {
+            (b"DocMDP", params) => {
+                let level = params.map(|params| Looked::key(cos, params, keys.permissions));
+                certification = match level.as_deref() {
+                    None | Some(Object::Null) => Some(Certification::FormFillAndSigning),
+                    Some(level) => level.as_int().and_then(Certification::from_level),
+                };
             }
-            b"FieldMDP" => lock = Some(entry),
+            (b"FieldMDP", Some(_)) => lock = Some(entry),
             _ => {}
         }
     }
