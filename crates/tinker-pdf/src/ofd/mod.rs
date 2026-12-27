@@ -32,6 +32,585 @@
 //! and is in the element that comes with it; the outline, the actions and the colours of
 //! the drawing parameters are elements as well. The annotations, the custom tags, the
 //! extensions and the signatures are named by the paths of their files.
+//!
+//! # A package, read
+//!
+//! What a package says of its documents is in its entry file, so a list of many
+//! packages is made of that alone:
+//!
+//! ```
+//! # use tinker_pdf_zip::write::{EntryOptions, Writer};
+//! # let files = [
+//! #     (
+//! #         "OFD.xml",
+//! #         r#"OFD Version="1.0" DocType="OFD""#,
+//! #         concat!(
+//! #             "<DocBody><DocInfo><DocID>0f</DocID><Title>A notice</Title>",
+//! #             "<CreationDate>2026-03-09</CreationDate><CustomDatas>",
+//! #             r#"<CustomData Name="Office">Rates</CustomData></CustomDatas></DocInfo>"#,
+//! #             "<DocRoot>Doc_0/Document.xml</DocRoot></DocBody>",
+//! #         ),
+//! #     ),
+//! # ];
+//! # let mut zip = Writer::new(Vec::new());
+//! # for (path, root, inside) in files {
+//! #     let name = root.split(' ').next().unwrap_or(root);
+//! #     let text = format!(r#"<{root} xmlns="http://www.ofdspec.org">{inside}</{name}>"#);
+//! #     zip.add(path, text.as_bytes(), &EntryOptions::DEFLATED)?;
+//! # }
+//! # let file = zip.finish()?;
+//! use tinker_pdf::ofd::{OfdCustomData, OfdDocumentEntry, OfdInfo, OfdPackage};
+//!
+//! /// A document's line in the list, with what this office's own packages say besides.
+//! fn line(info: &OfdInfo) -> Option<String> {
+//!     let is_office = |one: &&OfdCustomData| one.name.as_deref() == Some("Office");
+//!     let office = info.custom.iter().find(is_office)?;
+//!     Some(format!("{}, {}, {}", info.created.as_ref()?, office.value, info.title.as_ref()?))
+//! }
+//!
+//! let package = OfdPackage::read(file)?;
+//! let lines = package.documents.iter().filter_map(|one: &OfdDocumentEntry| line(&one.info));
+//! assert_eq!(lines.collect::<Vec<_>>(), ["2026-03-09, Rates, A notice"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! How large its pages are, in millimetres. A page that does not state it is as
+//! large as its template, or else as the document says:
+//!
+//! ```
+//! # use tinker_pdf_zip::write::{EntryOptions, Writer};
+//! # let files = [
+//! #     (
+//! #         "OFD.xml",
+//! #         r#"OFD Version="1.0" DocType="OFD""#,
+//! #         concat!(
+//! #             "<DocBody><DocInfo><DocID>0f</DocID><Title>A notice</Title>",
+//! #             "<CreationDate>2026-03-09</CreationDate><CustomDatas>",
+//! #             r#"<CustomData Name="Office">Rates</CustomData></CustomDatas></DocInfo>"#,
+//! #             "<DocRoot>Doc_0/Document.xml</DocRoot></DocBody>",
+//! #         ),
+//! #     ),
+//! #     (
+//! #         "Doc_0/Document.xml",
+//! #         "Document",
+//! #         concat!(
+//! #             "<CommonData><MaxUnitID>50</MaxUnitID>",
+//! #             "<PageArea><PhysicalBox>0 0 210 297</PhysicalBox></PageArea>",
+//! #             "<PublicRes>Res.xml</PublicRes>",
+//! #             r#"<TemplatePage ID="2" Name="letterhead" BaseLoc="Head.xml"/>"#,
+//! #             "<DefaultCS>5</DefaultCS></CommonData>",
+//! #             r#"<Pages><Page ID="1" BaseLoc="Pages/0.xml"/>"#,
+//! #             r#"<Page ID="3" BaseLoc="Pages/1.xml"/></Pages>"#,
+//! #         ),
+//! #     ),
+//! #     (
+//! #         "Doc_0/Head.xml",
+//! #         "Page",
+//! #         "<Area><PhysicalBox>0 0 148 210</PhysicalBox></Area>",
+//! #     ),
+//! #     (
+//! #         "Doc_0/Pages/0.xml",
+//! #         "Page",
+//! #         concat!(
+//! #             r#"<Template TemplateID="2"/><Content><Layer ID="10">"#,
+//! #             r#"<TextObject ID="11" Boundary="20 20 60 8" Font="20" Size="6">"#,
+//! #             r#"<TextCode X="0" Y="6">A notice</TextCode></TextObject>"#,
+//! #             r#"<PageBlock ID="12"><TextObject ID="13" Boundary="20 40 100 5""#,
+//! #             r#" Font="20" Size="4"><TextCode X="0" Y="4">to all who pay rates"#,
+//! #             "</TextCode></TextObject></PageBlock>",
+//! #             r#"<CompositeObject ID="14" Boundary="100 170 30 30" ResourceID="50"/>"#,
+//! #             "</Layer></Content>",
+//! #         ),
+//! #     ),
+//! #     (
+//! #         "Doc_0/Pages/1.xml",
+//! #         "Page",
+//! #         "",
+//! #     ),
+//! # ];
+//! # let mut zip = Writer::new(Vec::new());
+//! # for (path, root, inside) in files {
+//! #     let name = root.split(' ').next().unwrap_or(root);
+//! #     let text = format!(r#"<{root} xmlns="http://www.ofdspec.org">{inside}</{name}>"#);
+//! #     zip.add(path, text.as_bytes(), &EntryOptions::DEFLATED)?;
+//! # }
+//! # let file = zip.finish()?;
+//! use tinker_pdf::ofd::{OfdBox, OfdDocument, OfdPackage, OfdPage, OfdPageArea, OfdPageEntry};
+//!
+//! let mut package = OfdPackage::read(file)?;
+//! let document: OfdDocument = package.document("Doc_0/Document.xml")?;
+//! let mut sizes = Vec::new();
+//! for path in document.pages.iter().filter_map(|entry: &OfdPageEntry| entry.path.as_ref()) {
+//!     let page: OfdPage = package.page(path)?;
+//!     let area: Option<OfdPageArea> = package.area(&document, &page)?;
+//!     let sheet: OfdBox = area.and_then(|area| area.physical).ok_or("a size")?;
+//!     sizes.push((sheet.width, sheet.height));
+//! }
+//! assert_eq!(sizes, [(148.0, 210.0), (210.0, 297.0)]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # What is on a page
+//!
+//! A page has its objects layer by layer, the lowest first, and each comes with
+//! the element that says what is inside. All that is written on a page, in the
+//! order that it is drawn:
+//!
+//! ```
+//! # use tinker_pdf_zip::write::{EntryOptions, Writer};
+//! # let files = [
+//! #     (
+//! #         "OFD.xml",
+//! #         r#"OFD Version="1.0" DocType="OFD""#,
+//! #         concat!(
+//! #             "<DocBody><DocInfo><DocID>0f</DocID><Title>A notice</Title>",
+//! #             "<CreationDate>2026-03-09</CreationDate><CustomDatas>",
+//! #             r#"<CustomData Name="Office">Rates</CustomData></CustomDatas></DocInfo>"#,
+//! #             "<DocRoot>Doc_0/Document.xml</DocRoot></DocBody>",
+//! #         ),
+//! #     ),
+//! #     (
+//! #         "Doc_0/Pages/0.xml",
+//! #         "Page",
+//! #         concat!(
+//! #             r#"<Template TemplateID="2"/><Content><Layer ID="10">"#,
+//! #             r#"<TextObject ID="11" Boundary="20 20 60 8" Font="20" Size="6">"#,
+//! #             r#"<TextCode X="0" Y="6">A notice</TextCode></TextObject>"#,
+//! #             r#"<PageBlock ID="12"><TextObject ID="13" Boundary="20 40 100 5""#,
+//! #             r#" Font="20" Size="4"><TextCode X="0" Y="4">to all who pay rates"#,
+//! #             "</TextCode></TextObject></PageBlock>",
+//! #             r#"<CompositeObject ID="14" Boundary="100 170 30 30" ResourceID="50"/>"#,
+//! #             "</Layer></Content>",
+//! #         ),
+//! #     ),
+//! # ];
+//! # let mut zip = Writer::new(Vec::new());
+//! # for (path, root, inside) in files {
+//! #     let name = root.split(' ').next().unwrap_or(root);
+//! #     let text = format!(r#"<{root} xmlns="http://www.ofdspec.org">{inside}</{name}>"#);
+//! #     zip.add(path, text.as_bytes(), &EntryOptions::DEFLATED)?;
+//! # }
+//! # let file = zip.finish()?;
+//! use tinker_pdf::ofd::{OfdElement, OfdLayer, OfdObject, OfdObjectKind, OfdPackage};
+//!
+//! /// The size of each text among these objects, or in a block of them, and what it says.
+//! fn texts(objects: &[OfdObject], all: &mut Vec<String>) {
+//!     for object in objects {
+//!         let is_code = |inside: &&OfdElement| inside.name == "TextCode";
+//!         if object.kind == OfdObjectKind::Text {
+//!             let size = object.element.attribute("Size").unwrap_or("?");
+//!             let codes = object.element.elements.iter().filter(is_code);
+//!             all.extend(codes.map(|code| format!("{size} mm: {}", code.text)));
+//!         }
+//!         texts(&object.objects, all);
+//!     }
+//! }
+//!
+//! let page = OfdPackage::read(file)?.page("Doc_0/Pages/0.xml")?;
+//! let mut all = Vec::new();
+//! page.layers.iter().for_each(|layer: &OfdLayer| texts(&layer.objects, &mut all));
+//! assert_eq!(all, ["6 mm: A notice", "4 mm: to all who pay rates"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What lies under them, or over them, is a template of the document's, which
+//! is read as a page is:
+//!
+//! ```
+//! # use tinker_pdf_zip::write::{EntryOptions, Writer};
+//! # let files = [
+//! #     (
+//! #         "OFD.xml",
+//! #         r#"OFD Version="1.0" DocType="OFD""#,
+//! #         concat!(
+//! #             "<DocBody><DocInfo><DocID>0f</DocID><Title>A notice</Title>",
+//! #             "<CreationDate>2026-03-09</CreationDate><CustomDatas>",
+//! #             r#"<CustomData Name="Office">Rates</CustomData></CustomDatas></DocInfo>"#,
+//! #             "<DocRoot>Doc_0/Document.xml</DocRoot></DocBody>",
+//! #         ),
+//! #     ),
+//! #     (
+//! #         "Doc_0/Document.xml",
+//! #         "Document",
+//! #         concat!(
+//! #             "<CommonData><MaxUnitID>50</MaxUnitID>",
+//! #             "<PageArea><PhysicalBox>0 0 210 297</PhysicalBox></PageArea>",
+//! #             "<PublicRes>Res.xml</PublicRes>",
+//! #             r#"<TemplatePage ID="2" Name="letterhead" BaseLoc="Head.xml"/>"#,
+//! #             "<DefaultCS>5</DefaultCS></CommonData>",
+//! #             r#"<Pages><Page ID="1" BaseLoc="Pages/0.xml"/>"#,
+//! #             r#"<Page ID="3" BaseLoc="Pages/1.xml"/></Pages>"#,
+//! #         ),
+//! #     ),
+//! #     (
+//! #         "Doc_0/Head.xml",
+//! #         "Page",
+//! #         "<Area><PhysicalBox>0 0 148 210</PhysicalBox></Area>",
+//! #     ),
+//! #     (
+//! #         "Doc_0/Pages/0.xml",
+//! #         "Page",
+//! #         concat!(
+//! #             r#"<Template TemplateID="2"/><Content><Layer ID="10">"#,
+//! #             r#"<TextObject ID="11" Boundary="20 20 60 8" Font="20" Size="6">"#,
+//! #             r#"<TextCode X="0" Y="6">A notice</TextCode></TextObject>"#,
+//! #             r#"<PageBlock ID="12"><TextObject ID="13" Boundary="20 40 100 5""#,
+//! #             r#" Font="20" Size="4"><TextCode X="0" Y="4">to all who pay rates"#,
+//! #             "</TextCode></TextObject></PageBlock>",
+//! #             r#"<CompositeObject ID="14" Boundary="100 170 30 30" ResourceID="50"/>"#,
+//! #             "</Layer></Content>",
+//! #         ),
+//! #     ),
+//! # ];
+//! # let mut zip = Writer::new(Vec::new());
+//! # for (path, root, inside) in files {
+//! #     let name = root.split(' ').next().unwrap_or(root);
+//! #     let text = format!(r#"<{root} xmlns="http://www.ofdspec.org">{inside}</{name}>"#);
+//! #     zip.add(path, text.as_bytes(), &EntryOptions::DEFLATED)?;
+//! # }
+//! # let file = zip.finish()?;
+//! use tinker_pdf::ofd::{OfdOrder, OfdPackage, OfdTemplate, OfdTemplateUse};
+//!
+//! let mut package = OfdPackage::read(file)?;
+//! let document = package.document("Doc_0/Document.xml")?;
+//! let page = package.page("Doc_0/Pages/0.xml")?;
+//! let used: &OfdTemplateUse = &page.templates[0];
+//! let template: &OfdTemplate = document.template(used.template.unwrap_or(0)).ok_or("one")?;
+//! // It lies where the page says, and where that does not, where the document does.
+//! assert_eq!(used.order.as_ref().unwrap_or(&template.order), &OfdOrder::Background);
+//! assert_eq!(template.name.as_deref(), Some("letterhead"));
+//! let head = package.page(template.path.as_ref().ok_or("a file")?)?;
+//! assert!(head.layers.is_empty() && head.area.is_some());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # What a page is drawn with
+//!
+//! Its objects ask for their fonts, pictures and units by a number, and the
+//! files of resources have what each of those is. The fonts that a package
+//! names and does not hold have to be found elsewhere:
+//!
+//! ```
+//! # use tinker_pdf_zip::write::{EntryOptions, Writer};
+//! # let files = [
+//! #     (
+//! #         "OFD.xml",
+//! #         r#"OFD Version="1.0" DocType="OFD""#,
+//! #         concat!(
+//! #             "<DocBody><DocInfo><DocID>0f</DocID><Title>A notice</Title>",
+//! #             "<CreationDate>2026-03-09</CreationDate><CustomDatas>",
+//! #             r#"<CustomData Name="Office">Rates</CustomData></CustomDatas></DocInfo>"#,
+//! #             "<DocRoot>Doc_0/Document.xml</DocRoot></DocBody>",
+//! #         ),
+//! #     ),
+//! #     (
+//! #         "Doc_0/Document.xml",
+//! #         "Document",
+//! #         concat!(
+//! #             "<CommonData><MaxUnitID>50</MaxUnitID>",
+//! #             "<PageArea><PhysicalBox>0 0 210 297</PhysicalBox></PageArea>",
+//! #             "<PublicRes>Res.xml</PublicRes>",
+//! #             r#"<TemplatePage ID="2" Name="letterhead" BaseLoc="Head.xml"/>"#,
+//! #             "<DefaultCS>5</DefaultCS></CommonData>",
+//! #             r#"<Pages><Page ID="1" BaseLoc="Pages/0.xml"/>"#,
+//! #             r#"<Page ID="3" BaseLoc="Pages/1.xml"/></Pages>"#,
+//! #         ),
+//! #     ),
+//! #     (
+//! #         "Doc_0/Res.xml",
+//! #         "Res",
+//! #         concat!(
+//! #             r#"<ColorSpaces><ColorSpace ID="5" Type="CMYK"/></ColorSpaces>"#,
+//! #             r#"<DrawParams><DrawParam ID="30" LineWidth="0.5"/>"#,
+//! #             r#"<DrawParam ID="31" Relative="30" Join="Round"/></DrawParams>"#,
+//! #             r#"<Fonts><Font ID="20" FontName="SimSun"/>"#,
+//! #             r#"<Font ID="21" FontName="Arial"><FontFile>arial.ttf</FontFile></Font>"#,
+//! #             r#"</Fonts><MultiMedias><MultiMedia ID="40" Type="Image" Format="PNG">"#,
+//! #             "<MediaFile>seal.png</MediaFile></MultiMedia></MultiMedias>",
+//! #             r#"<CompositeGraphicUnits><CompositeGraphicUnit ID="50" Width="30""#,
+//! #             r#" Height="30"><Content><ImageObject ID="51" Boundary="0 0 30 30""#,
+//! #             r#" ResourceID="40"/></Content></CompositeGraphicUnit>"#,
+//! #             "</CompositeGraphicUnits>",
+//! #         ),
+//! #     ),
+//! # ];
+//! # let mut zip = Writer::new(Vec::new());
+//! # for (path, root, inside) in files {
+//! #     let name = root.split(' ').next().unwrap_or(root);
+//! #     let text = format!(r#"<{root} xmlns="http://www.ofdspec.org">{inside}</{name}>"#);
+//! #     zip.add(path, text.as_bytes(), &EntryOptions::DEFLATED)?;
+//! # }
+//! # let file = zip.finish()?;
+//! use tinker_pdf::ofd::{OfdFont, OfdPackage, OfdResources};
+//!
+//! let mut package = OfdPackage::read(file)?;
+//! let mut missing = Vec::new();
+//! for path in package.document("Doc_0/Document.xml")?.resources {
+//!     let resources: OfdResources = package.resources(&path)?;
+//!     let fonts = resources.fonts.into_iter().filter(|font: &OfdFont| font.file.is_none());
+//!     missing.extend(fonts.filter_map(|font| font.name));
+//! }
+//! assert_eq!(missing, ["SimSun"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! From an object that asks for a unit to the picture that is in it, and to the
+//! picture's file:
+//!
+//! ```
+//! # use tinker_pdf_zip::write::{EntryOptions, Writer};
+//! # let files = [
+//! #     (
+//! #         "OFD.xml",
+//! #         r#"OFD Version="1.0" DocType="OFD""#,
+//! #         concat!(
+//! #             "<DocBody><DocInfo><DocID>0f</DocID><Title>A notice</Title>",
+//! #             "<CreationDate>2026-03-09</CreationDate><CustomDatas>",
+//! #             r#"<CustomData Name="Office">Rates</CustomData></CustomDatas></DocInfo>"#,
+//! #             "<DocRoot>Doc_0/Document.xml</DocRoot></DocBody>",
+//! #         ),
+//! #     ),
+//! #     (
+//! #         "Doc_0/Pages/0.xml",
+//! #         "Page",
+//! #         concat!(
+//! #             r#"<Template TemplateID="2"/><Content><Layer ID="10">"#,
+//! #             r#"<TextObject ID="11" Boundary="20 20 60 8" Font="20" Size="6">"#,
+//! #             r#"<TextCode X="0" Y="6">A notice</TextCode></TextObject>"#,
+//! #             r#"<PageBlock ID="12"><TextObject ID="13" Boundary="20 40 100 5""#,
+//! #             r#" Font="20" Size="4"><TextCode X="0" Y="4">to all who pay rates"#,
+//! #             "</TextCode></TextObject></PageBlock>",
+//! #             r#"<CompositeObject ID="14" Boundary="100 170 30 30" ResourceID="50"/>"#,
+//! #             "</Layer></Content>",
+//! #         ),
+//! #     ),
+//! #     (
+//! #         "Doc_0/Res.xml",
+//! #         "Res",
+//! #         concat!(
+//! #             r#"<ColorSpaces><ColorSpace ID="5" Type="CMYK"/></ColorSpaces>"#,
+//! #             r#"<DrawParams><DrawParam ID="30" LineWidth="0.5"/>"#,
+//! #             r#"<DrawParam ID="31" Relative="30" Join="Round"/></DrawParams>"#,
+//! #             r#"<Fonts><Font ID="20" FontName="SimSun"/>"#,
+//! #             r#"<Font ID="21" FontName="Arial"><FontFile>arial.ttf</FontFile></Font>"#,
+//! #             r#"</Fonts><MultiMedias><MultiMedia ID="40" Type="Image" Format="PNG">"#,
+//! #             "<MediaFile>seal.png</MediaFile></MultiMedia></MultiMedias>",
+//! #             r#"<CompositeGraphicUnits><CompositeGraphicUnit ID="50" Width="30""#,
+//! #             r#" Height="30"><Content><ImageObject ID="51" Boundary="0 0 30 30""#,
+//! #             r#" ResourceID="40"/></Content></CompositeGraphicUnit>"#,
+//! #             "</CompositeGraphicUnits>",
+//! #         ),
+//! #     ),
+//! # ];
+//! # let mut zip = Writer::new(Vec::new());
+//! # for (path, root, inside) in files {
+//! #     let name = root.split(' ').next().unwrap_or(root);
+//! #     let text = format!(r#"<{root} xmlns="http://www.ofdspec.org">{inside}</{name}>"#);
+//! #     zip.add(path, text.as_bytes(), &EntryOptions::DEFLATED)?;
+//! # }
+//! # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+//! # zip.add("Doc_0/seal.png", &std::fs::read(path)?, &EntryOptions::STORED)?;
+//! # let file = zip.finish()?;
+//! use tinker_pdf::ofd::{OfdMedium, OfdMediumKind, OfdObjectKind, OfdPackage, OfdUnit};
+//!
+//! let mut package = OfdPackage::read(file)?;
+//! let page = package.page("Doc_0/Pages/0.xml")?;
+//! let resources = package.resources("Doc_0/Res.xml")?;
+//! let mut objects = page.layers[0].objects.iter();
+//! let seal = objects.find(|one| one.kind == OfdObjectKind::Composite).ok_or("a seal")?;
+//! let mut units = resources.units.iter();
+//! let unit: &OfdUnit = units.find(|unit| unit.id == seal.resource).ok_or("a unit")?;
+//! let mut media = resources.media.iter();
+//! let picture: &OfdMedium =
+//!     media.find(|one| one.id == unit.objects[0].resource).ok_or("a picture")?;
+//! assert_eq!(picture.kind, Some(OfdMediumKind::Image));
+//! let path = picture.file.as_ref().ok_or("a file")?;
+//! assert!(package.paths().contains(path));
+//! assert!(package.file(path)?.starts_with(b"\x89PNG"));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A set of drawing parameters goes back to another for what it does not state,
+//! and a colour that names no space is of the document's, or else of RGB:
+//!
+//! ```
+//! # use tinker_pdf_zip::write::{EntryOptions, Writer};
+//! # let files = [
+//! #     (
+//! #         "OFD.xml",
+//! #         r#"OFD Version="1.0" DocType="OFD""#,
+//! #         concat!(
+//! #             "<DocBody><DocInfo><DocID>0f</DocID><Title>A notice</Title>",
+//! #             "<CreationDate>2026-03-09</CreationDate><CustomDatas>",
+//! #             r#"<CustomData Name="Office">Rates</CustomData></CustomDatas></DocInfo>"#,
+//! #             "<DocRoot>Doc_0/Document.xml</DocRoot></DocBody>",
+//! #         ),
+//! #     ),
+//! #     (
+//! #         "Doc_0/Document.xml",
+//! #         "Document",
+//! #         concat!(
+//! #             "<CommonData><MaxUnitID>50</MaxUnitID>",
+//! #             "<PageArea><PhysicalBox>0 0 210 297</PhysicalBox></PageArea>",
+//! #             "<PublicRes>Res.xml</PublicRes>",
+//! #             r#"<TemplatePage ID="2" Name="letterhead" BaseLoc="Head.xml"/>"#,
+//! #             "<DefaultCS>5</DefaultCS></CommonData>",
+//! #             r#"<Pages><Page ID="1" BaseLoc="Pages/0.xml"/>"#,
+//! #             r#"<Page ID="3" BaseLoc="Pages/1.xml"/></Pages>"#,
+//! #         ),
+//! #     ),
+//! #     (
+//! #         "Doc_0/Res.xml",
+//! #         "Res",
+//! #         concat!(
+//! #             r#"<ColorSpaces><ColorSpace ID="5" Type="CMYK"/></ColorSpaces>"#,
+//! #             r#"<DrawParams><DrawParam ID="30" LineWidth="0.5"/>"#,
+//! #             r#"<DrawParam ID="31" Relative="30" Join="Round"/></DrawParams>"#,
+//! #             r#"<Fonts><Font ID="20" FontName="SimSun"/>"#,
+//! #             r#"<Font ID="21" FontName="Arial"><FontFile>arial.ttf</FontFile></Font>"#,
+//! #             r#"</Fonts><MultiMedias><MultiMedia ID="40" Type="Image" Format="PNG">"#,
+//! #             "<MediaFile>seal.png</MediaFile></MultiMedia></MultiMedias>",
+//! #             r#"<CompositeGraphicUnits><CompositeGraphicUnit ID="50" Width="30""#,
+//! #             r#" Height="30"><Content><ImageObject ID="51" Boundary="0 0 30 30""#,
+//! #             r#" ResourceID="40"/></Content></CompositeGraphicUnit>"#,
+//! #             "</CompositeGraphicUnits>",
+//! #         ),
+//! #     ),
+//! # ];
+//! # let mut zip = Writer::new(Vec::new());
+//! # for (path, root, inside) in files {
+//! #     let name = root.split(' ').next().unwrap_or(root);
+//! #     let text = format!(r#"<{root} xmlns="http://www.ofdspec.org">{inside}</{name}>"#);
+//! #     zip.add(path, text.as_bytes(), &EntryOptions::DEFLATED)?;
+//! # }
+//! # let file = zip.finish()?;
+//! use tinker_pdf::ofd::{OfdColorSpace, OfdColorSpaceKind, OfdDrawParam, OfdPackage};
+//!
+//! let mut package = OfdPackage::read(file)?;
+//! let document = package.document("Doc_0/Document.xml")?;
+//! let resources = package.resources("Doc_0/Res.xml")?;
+//!
+//! let sets = &resources.draw_params;
+//! let set = |id: u32| sets.iter().find(|set: &&OfdDrawParam| set.id == Some(id));
+//! // Sets that go back to each other in a ring would have no end.
+//! let chain = std::iter::successors(set(31), |one| set(one.relative?)).take(sets.len());
+//! assert_eq!(chain.filter_map(|one| one.line_width).next(), Some(0.5));
+//!
+//! let mut spaces = resources.color_spaces.iter();
+//! let own = spaces.find(|space: &&OfdColorSpace| space.id == document.color_space);
+//! let kind = own.and_then(|space| space.kind.clone()).unwrap_or(OfdColorSpaceKind::Rgb);
+//! assert_eq!(kind, OfdColorSpaceKind::Cmyk);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # What is not as it should be
+//!
+//! What the draft has no element for is told of and kept, for a caller that
+//! knows it:
+//!
+//! ```
+//! # use tinker_pdf_zip::write::{EntryOptions, Writer};
+//! # let files = [
+//! #     (
+//! #         "OFD.xml",
+//! #         r#"OFD Version="1.0" DocType="OFD""#,
+//! #         concat!(
+//! #             "<DocBody><DocInfo><DocID>0f</DocID><Title>A notice</Title>",
+//! #             "<CreationDate>2026-03-09</CreationDate><CustomDatas>",
+//! #             r#"<CustomData Name="Office">Rates</CustomData></CustomDatas></DocInfo>"#,
+//! #             "<DocRoot>Doc_0/Document.xml</DocRoot></DocBody>",
+//! #         ),
+//! #     ),
+//! #     (
+//! #         "Doc_0/Pages/0.xml",
+//! #         "Page",
+//! #         concat!(
+//! #             r#"<Content><Layer ID="10"><Stamp By="the board" On="2026-03-09"/>"#,
+//! #             "</Layer></Content>",
+//! #         ),
+//! #     ),
+//! # ];
+//! # let mut zip = Writer::new(Vec::new());
+//! # for (path, root, inside) in files {
+//! #     let name = root.split(' ').next().unwrap_or(root);
+//! #     let text = format!(r#"<{root} xmlns="http://www.ofdspec.org">{inside}</{name}>"#);
+//! #     zip.add(path, text.as_bytes(), &EntryOptions::DEFLATED)?;
+//! # }
+//! # let file = zip.finish()?;
+//! use tinker_pdf::ofd::{OfdAttribute, OfdPackage, OfdUnknown, OfdWarning};
+//!
+//! // On this page is a `<Stamp By="the board" On="2026-03-09"/>`.
+//! let page = OfdPackage::read(file)?.page("Doc_0/Pages/0.xml")?;
+//! let (place, name) = ("Page/Content/Layer".to_owned(), "Stamp".to_owned());
+//! assert_eq!(page.warnings, [OfdWarning::UnknownElement { place, name }]);
+//!
+//! let kept: &OfdUnknown = &page.unknown[0];
+//! let said = |one: &OfdAttribute| format!("{}: {}", one.name, one.value);
+//! let said: Vec<String> = kept.element.attributes.iter().map(said).collect();
+//! assert_eq!(said, ["By: the board", "On: 2026-03-09"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A page that does not read is refused by itself, and the others are read:
+//!
+//! ```
+//! # use tinker_pdf_zip::write::{EntryOptions, Writer};
+//! # let files = [
+//! #     (
+//! #         "OFD.xml",
+//! #         r#"OFD Version="1.0" DocType="OFD""#,
+//! #         concat!(
+//! #             "<DocBody><DocInfo><DocID>0f</DocID><Title>A notice</Title>",
+//! #             "<CreationDate>2026-03-09</CreationDate><CustomDatas>",
+//! #             r#"<CustomData Name="Office">Rates</CustomData></CustomDatas></DocInfo>"#,
+//! #             "<DocRoot>Doc_0/Document.xml</DocRoot></DocBody>",
+//! #         ),
+//! #     ),
+//! #     (
+//! #         "Doc_0/Document.xml",
+//! #         "Document",
+//! #         concat!(
+//! #             "<CommonData><MaxUnitID>50</MaxUnitID>",
+//! #             "<PageArea><PhysicalBox>0 0 210 297</PhysicalBox></PageArea>",
+//! #             "<PublicRes>Res.xml</PublicRes>",
+//! #             r#"<TemplatePage ID="2" Name="letterhead" BaseLoc="Head.xml"/>"#,
+//! #             "<DefaultCS>5</DefaultCS></CommonData>",
+//! #             r#"<Pages><Page ID="1" BaseLoc="Pages/0.xml"/>"#,
+//! #             r#"<Page ID="3" BaseLoc="Pages/1.xml"/></Pages>"#,
+//! #         ),
+//! #     ),
+//! #     (
+//! #         "Doc_0/Pages/0.xml",
+//! #         "Page",
+//! #         "<Content>",
+//! #     ),
+//! #     (
+//! #         "Doc_0/Pages/1.xml",
+//! #         "Page",
+//! #         "",
+//! #     ),
+//! # ];
+//! # let mut zip = Writer::new(Vec::new());
+//! # for (path, root, inside) in files {
+//! #     let name = root.split(' ').next().unwrap_or(root);
+//! #     let text = format!(r#"<{root} xmlns="http://www.ofdspec.org">{inside}</{name}>"#);
+//! #     zip.add(path, text.as_bytes(), &EntryOptions::DEFLATED)?;
+//! # }
+//! # let file = zip.finish()?;
+//! use tinker_pdf::ofd::{OfdError, OfdPackage};
+//!
+//! let mut package = OfdPackage::read(file)?;
+//! let document = package.document("Doc_0/Document.xml")?;
+//! let mut damaged = Vec::new();
+//! for path in document.pages.iter().filter_map(|one| one.path.as_ref()) {
+//!     match package.page(path) {
+//!         Err(OfdError::Malformed(path)) => damaged.push(path),
+//!         other => assert!(other?.layers.is_empty()),
+//!     }
+//! }
+//! assert_eq!(damaged, ["Doc_0/Pages/0.xml"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -285,17 +864,52 @@ pub struct OfdUnknown {
 
 /// A package of documents, whose entry file is read (7.4).
 ///
-/// ```no_run
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let mut package = tinker_pdf::ofd::OfdPackage::read(std::fs::read("notice.ofd")?)?;
+/// ```
+/// # use tinker_pdf_zip::write::{EntryOptions, Writer};
+/// # let files = [
+/// #     (
+/// #         "OFD.xml",
+/// #         r#"OFD Version="1.0" DocType="OFD""#,
+/// #         concat!(
+/// #             "<DocBody><DocInfo><DocID>0f</DocID><Title>A notice</Title>",
+/// #             "<CreationDate>2026-03-09</CreationDate><CustomDatas>",
+/// #             r#"<CustomData Name="Office">Rates</CustomData></CustomDatas></DocInfo>"#,
+/// #             "<DocRoot>Doc_0/Document.xml</DocRoot></DocBody>",
+/// #         ),
+/// #     ),
+/// #     (
+/// #         "Doc_0/Document.xml",
+/// #         "Document",
+/// #         concat!(
+/// #             "<CommonData><MaxUnitID>50</MaxUnitID>",
+/// #             "<PageArea><PhysicalBox>0 0 210 297</PhysicalBox></PageArea>",
+/// #             "<PublicRes>Res.xml</PublicRes>",
+/// #             r#"<TemplatePage ID="2" Name="letterhead" BaseLoc="Head.xml"/>"#,
+/// #             "<DefaultCS>5</DefaultCS></CommonData>",
+/// #             r#"<Pages><Page ID="1" BaseLoc="Pages/0.xml"/>"#,
+/// #             r#"<Page ID="3" BaseLoc="Pages/1.xml"/></Pages>"#,
+/// #         ),
+/// #     ),
+/// # ];
+/// # let mut zip = Writer::new(Vec::new());
+/// # for (path, root, inside) in files {
+/// #     let name = root.split(' ').next().unwrap_or(root);
+/// #     let text = format!(r#"<{root} xmlns="http://www.ofdspec.org">{inside}</{name}>"#);
+/// #     zip.add(path, text.as_bytes(), &EntryOptions::DEFLATED)?;
+/// # }
+/// # let file = zip.finish()?;
+/// use tinker_pdf::ofd::OfdPackage;
+///
+/// let mut package = OfdPackage::read(file)?;
+/// let mut counts = Vec::new();
 /// for entry in package.documents.clone() {
 ///     if let Some(root) = entry.root {
 ///         let document = package.document(&root)?;
-///         println!("{} pages", document.pages.len());
+///         counts.push((entry.info.title, document.pages.len()));
 ///     }
 /// }
-/// # Ok(())
-/// # }
+/// assert_eq!(counts, [(Some("A notice".to_owned()), 2)]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub struct OfdPackage {
     /// The version of the format that it says it is of, where it says one. The draft's own

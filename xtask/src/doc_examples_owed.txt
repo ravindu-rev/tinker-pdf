@@ -78,7 +78,6 @@ tinker_pdf::minify
 tinker_pdf::netpbm
 tinker_pdf::ocr::import
 tinker_pdf::ocr::layer
-tinker_pdf::ofd
 tinker_pdf::output_intents
 tinker_pdf::output_intents::inks
 tinker_pdf::page_objects
