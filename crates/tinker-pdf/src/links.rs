@@ -80,6 +80,26 @@ use tinker_pdf_cos::{DocumentEditor, ObjRef};
 use crate::Page;
 
 /// What a detected link is written as.
+///
+/// ```
+/// # use tinker_pdf::{DetectedLinkKind, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(400.0, 100.0, |page| {
+/// #     let text = "https://example.com/a and www.example.com/b";
+/// #     page.text(b"F1", 12.0, 20.0, 50.0, text);
+/// # });
+/// # let document = Document::open(builder.finish())?;
+/// // Which of a page's addresses do not say themselves how they are reached.
+/// let links = document.page(0).ok_or("no page")?.detected_links();
+/// let bare: Vec<&str> = links
+///     .iter()
+///     .filter(|link| link.kind == DetectedLinkKind::Www)
+///     .map(|link| link.text.as_str())
+///     .collect();
+/// assert_eq!(bare, ["www.example.com/b"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DetectedLinkKind {
     /// A URL written with its scheme, `https://…`: its target is its text.
@@ -92,6 +112,25 @@ pub enum DetectedLinkKind {
 }
 
 /// A link a page's text writes, as [`Page::detected_links`] finds it.
+///
+/// ```
+/// # use tinker_pdf::{DetectedLink, DetectedLinkKind, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(400.0, 100.0, |page| {
+/// #     let text = "See www.example.com/terms, or write to help@example.com.";
+/// #     page.text(b"F1", 12.0, 20.0, 50.0, text);
+/// # });
+/// # let document = Document::open(builder.finish())?;
+/// // Of a page that says: See www.example.com/terms, or write to help@example.com.
+/// let links: Vec<DetectedLink> = document.page(0).ok_or("no page")?.detected_links();
+/// assert_eq!(links[0].target, "http://www.example.com/terms");
+/// assert_eq!(links[1].target, "mailto:help@example.com");
+/// let of_mail = links.iter().filter(|link| link.kind == DetectedLinkKind::Email);
+/// assert_eq!(of_mail.count(), 1);
+/// assert_eq!(links[0].quads.len(), 1, "it is on one line");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct DetectedLink {
     /// What it is written as.
@@ -111,6 +150,25 @@ impl Page {
     ///
     /// Read from [`Page::text`], so each line is in logical order and a span's
     /// stated text stands where its glyphs do.
+    ///
+    /// Every address that a document says in its text, each of them once:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F1", b"Helvetica");
+    /// # for text in ["https://example.com/a", "help@example.com and https://example.com/a"] {
+    /// #     builder.add_page(400.0, 100.0, |page| page.text(b"F1", 12.0, 20.0, 50.0, text));
+    /// # }
+    /// # let document = Document::open(builder.finish())?;
+    /// let mut targets = std::collections::BTreeSet::new();
+    /// for page in document.pages() {
+    ///     targets.extend(page.detected_links().into_iter().map(|link| link.target));
+    /// }
+    /// let targets: Vec<String> = targets.into_iter().collect();
+    /// assert_eq!(targets, ["https://example.com/a", "mailto:help@example.com"]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn detected_links(&self) -> Vec<DetectedLink> {
         detect(&self.text())
@@ -118,6 +176,25 @@ impl Page {
 }
 
 /// What [`create_links`] did with one detected link.
+///
+/// ```
+/// # use tinker_pdf::{create_links, Document, DocumentBuilder, LinkOutcome};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(400.0, 100.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 50.0, "https://example.com/a https://example.com/b");
+/// # });
+/// # let document = Document::open(builder.finish())?;
+/// # let mut editor = document.editor();
+/// # let mut found = document.page(0).ok_or("no page")?.detected_links();
+/// # create_links(&mut editor, 0, &found[..1]).ok_or("no page")?;
+/// // Of two addresses one is a link already, and something else is wrong with none.
+/// let made = create_links(&mut editor, 0, &found).ok_or("no page")?;
+/// let count = |is: fn(&LinkOutcome) -> bool| made.iter().filter(|outcome| is(outcome)).count();
+/// assert_eq!(count(|outcome| matches!(outcome, LinkOutcome::Created(_))), 1);
+/// assert_eq!(count(|outcome| *outcome == LinkOutcome::Covered), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LinkOutcome {
@@ -143,6 +220,27 @@ pub enum LinkOutcome {
 /// already covers it, its target stands for no URI, or it has no box.
 ///
 /// `None`, and nothing written, where `editor` has no page `page`.
+///
+/// The addresses that a document says in its text become ones that can be followed:
+///
+/// ```
+/// # use tinker_pdf::{create_links, Document, DocumentBuilder, LinkOutcome};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(400.0, 100.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 50.0, "See https://example.com/terms.");
+/// # });
+/// # let document = Document::open(builder.finish())?;
+/// let mut editor = document.editor();
+/// let found = document.page(0).ok_or("no page")?.detected_links();
+/// let made = create_links(&mut editor, 0, &found).ok_or("no page")?;
+/// assert!(matches!(made[..], [LinkOutcome::Created(_)]));
+///
+/// // A second time there is nothing to do.
+/// let again = create_links(&mut editor, 0, &found).ok_or("no page")?;
+/// assert_eq!(again, [LinkOutcome::Covered]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn create_links(
     editor: &mut DocumentEditor,
     page: u32,

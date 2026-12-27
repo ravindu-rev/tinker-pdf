@@ -39,6 +39,34 @@ use tinker_pdf_cos::{
 use crate::Document;
 
 /// An encrypted document for a wrapper to carry.
+///
+/// ```
+/// # use tinker_pdf::wrapper::{self, NewEncryptedPayload, WrapError};
+/// # use tinker_pdf::{Document, DocumentBuilder, Encryption, PayloadEncryption, WriteOptions};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let plain = Document::open(builder.finish())?;
+/// # let encryption = Encryption {
+/// #     user_password: "open".into(),
+/// #     owner_password: "own".into(),
+/// #     permissions: -1,
+/// #     entropy: [7; 48],
+/// # };
+/// # let encryption = Some(encryption);
+/// # let sealed = plain.editor().save(&WriteOptions { encryption, ..WriteOptions::default() });
+/// # let mut editor = plain.editor();
+/// let payload = NewEncryptedPayload::new(sealed, PayloadEncryption::new("Standard"))
+///     .named("for-the-board.pdf")
+///     .description("Opens with the password that was sent to you");
+/// wrapper::wrap(&mut editor, &payload)?;
+/// let version = (2, 0);
+/// let wrapped = Document::open(editor.save(&WriteOptions { version, ..Default::default() }))?;
+/// // What anybody sees of it.
+/// let listed = &wrapped.attachments()[0];
+/// assert_eq!(listed.filename, "for-the-board.pdf");
+/// assert_eq!(listed.description, payload.description);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct NewEncryptedPayload {
@@ -82,6 +110,21 @@ impl NewEncryptedPayload {
 }
 
 /// Why a document was not made a wrapper. Nothing was written then.
+///
+/// ```
+/// # use tinker_pdf::wrapper::{self, NewEncryptedPayload, WrapError};
+/// # use tinker_pdf::{Document, DocumentBuilder, PayloadEncryption};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let plain = builder.finish();
+/// # let mut editor = Document::open(plain.clone())?.editor();
+/// // A document that opens to anybody needs no wrapper, and is not hidden in one.
+/// let payload = NewEncryptedPayload::new(plain, PayloadEncryption::new("Standard"));
+/// let refused = wrapper::wrap(&mut editor, &payload);
+/// assert_eq!(refused, Err(WrapError::NotEncrypted));
+/// assert!(!editor.is_dirty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum WrapError {
@@ -143,7 +186,7 @@ impl From<PortfolioError> for WrapError {
 ///
 /// ```
 /// use tinker_pdf::wrapper::{self, NewEncryptedPayload};
-/// use tinker_pdf::{Document, DocumentBuilder, Encryption, WriteOptions};
+/// use tinker_pdf::{Document, DocumentBuilder, Encryption, PayloadEncryption, WriteOptions};
 ///
 /// # let mut secret = DocumentBuilder::new();
 /// # secret.add_page(200.0, 100.0, |_| {});

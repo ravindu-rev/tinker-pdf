@@ -415,6 +415,27 @@ fn text(object: &Object) -> Option<String> {
 /// What text on a document's pages was set in when it was put there, as its
 /// record says: a [`TextStyle`] but for its fonts' programs, of which it has
 /// the names.
+///
+/// What a document's page numbers are set in is told of them, but for the program of the font,
+/// which whoever sets them again has to have:
+///
+/// ```
+/// # use tinker_pdf::pagination::RecordedStyle;
+/// # use tinker_pdf::typeset::{TextFont, TextStyle};
+/// # let japanese = tinker_pdf::CharacterCollection {
+/// #     registry: "Adobe".to_owned(),
+/// #     ordering: "Japan1".to_owned(),
+/// #     supplement: Some(6),
+/// # };
+/// # let font = TextFont::cjk(tinker_pdf::CjkFont::new("Ryumin-Light", &japanese)?);
+/// let mut recorded = RecordedStyle::new(vec!["Ryumin-Light".to_string()], 9.0);
+/// recorded.leading = Some(12.0);
+/// // `font` is the one that is called so here.
+/// assert_eq!(recorded.fonts, [font.name().as_ref()]);
+/// let style: TextStyle = recorded.with_fonts(vec![font]);
+/// assert_eq!((style.size, style.leading), (9.0, Some(12.0)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct RecordedStyle {

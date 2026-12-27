@@ -41,6 +41,27 @@ use crate::LayerOptions;
 const MAX_NAME_BYTES: usize = 64 << 20;
 
 /// One optional content group, as the catalog lists it (8.11.2.1).
+///
+/// Which layers of a drawing somebody sees who opens it, and one that is hidden is shown:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, OptionalGroup};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # editor.add_layer("Walls", true, &Default::default());
+/// # editor.add_layer("Wires", false, &Default::default());
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// let layers: Vec<OptionalGroup> = document.layers();
+/// let hidden = layers.iter().find(|layer| !layer.visible).ok_or("all of them are seen")?;
+/// assert_eq!((hidden.name.as_str(), hidden.locked), ("Wires", false));
+///
+/// let mut editor = document.editor();
+/// assert!(editor.set_layer_visible(hidden.reference, true));
+/// let document = Document::open(editor.save(&Default::default()))?;
+/// assert!(document.layers().iter().all(|layer| layer.visible));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OptionalGroup {
     /// The group dictionary's own reference.
@@ -154,6 +175,32 @@ fn states_in(doc: &CosDocument, configuration: Option<usize>) -> OptionalContent
 /// `/OCProperties /Configs` (8.11.4.3 Table 99), as
 /// [`crate::Document::layer_configurations`] lists it: what a render names by
 /// its index ([`crate::LayerOptions::configuration`]).
+///
+/// The ways in which a drawing can be looked at, and what is seen in one of them:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, LayerBase, LayerConfiguration};
+/// # use tinker_pdf::NewLayerConfiguration;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let [pipes, wires] =
+/// #     ["Pipes", "Wires"].map(|name| editor.add_layer(name, true, &Default::default()));
+/// # for (name, layer) in [("Plumbers", pipes), ("Electricians", wires)] {
+/// #     let new = NewLayerConfiguration::new(name);
+/// #     let trade = NewLayerConfiguration { base: LayerBase::Off, on: vec![layer], ..new };
+/// #     editor.add_layer_configuration(&trade).ok_or("not written")?;
+/// # }
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// let ways: Vec<Option<LayerConfiguration>> = document.layer_configurations();
+/// let is_theirs = |way: &Option<LayerConfiguration>| {
+///     way.as_ref().is_some_and(|way| way.name.as_deref() == Some("Electricians"))
+/// };
+/// let theirs = ways.iter().position(is_theirs).ok_or("no such way")?;
+/// let seen = document.layers_in(Some(theirs)).into_iter().filter(|layer| layer.visible);
+/// assert_eq!(seen.map(|layer| layer.name).collect::<Vec<_>>(), ["Wires"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LayerConfiguration {
     /// `/Name`, decoded as a text string: "A name for the configuration,
@@ -196,6 +243,36 @@ const MAX_ORDER_NODES: usize = 4096;
 /// presentation of optional content groups in an interactive PDF processor's
 /// user interface", as [`crate::Document::layer_tree`] reads it. Read only:
 /// one is written as [`crate::LayerEntry`]s.
+///
+/// The lines of a panel in which somebody turns the layers on and off:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, LayerEntry, LayerNode, LayerTree};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let [water, power] =
+/// #     ["Water", "Power"].map(|name| editor.add_layer(name, true, &Default::default()));
+/// # let supply = vec![LayerEntry::Layer(water, vec![]), LayerEntry::Layer(power, vec![])];
+/// # editor.set_layer_order(None, Some(&[LayerEntry::Label("Supply".to_string(), supply)]));
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// fn lines(nodes: &[LayerNode], depth: usize, out: &mut Vec<String>) {
+///     for node in nodes {
+///         let (text, children) = match node {
+///             LayerNode::Group { name, children, .. } => (format!("[x] {name}"), children),
+///             LayerNode::Label { text, children } => (text.clone(), children),
+///             LayerNode::Nested { children } => (String::new(), children),
+///         };
+///         out.push(format!("{:1$}{text}", "", 2 * depth));
+///         lines(children, depth + 1, out);
+///     }
+/// }
+/// let tree: LayerTree = document.layer_tree(None);
+/// let mut out = Vec::new();
+/// lines(&tree.nodes, 0, &mut out);
+/// assert_eq!(out, ["Supply", "  [x] Water", "  [x] Power"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LayerTree {
     /// The top level, in the array's order. Empty for a configuration that
@@ -211,6 +288,26 @@ pub struct LayerTree {
 }
 
 /// One node of a [`LayerTree`] (8.11.4.3 Table 99, its two examples).
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, LayerEntry, LayerNode};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let walls = editor.add_layer("Walls", true, &Default::default());
+/// # let doors = editor.add_layer("Doors", false, &Default::default());
+/// # let doors = LayerEntry::Layer(doors, vec![]);
+/// # editor.set_layer_order(None, Some(&[LayerEntry::Layer(walls, vec![doors])]));
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// // A layer that has another under it: the doors are part of the walls.
+/// let tree = document.layer_tree(None);
+/// let [LayerNode::Group { name, visible, children, .. }] = &tree.nodes[..] else {
+///     return Err("not one layer".into());
+/// };
+/// assert_eq!((name.as_str(), *visible), ("Walls", true));
+/// assert!(matches!(&children[..], [LayerNode::Group { visible: false, .. }]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LayerNode {
     /// An optional content group, "whose Name entry shall be displayed in

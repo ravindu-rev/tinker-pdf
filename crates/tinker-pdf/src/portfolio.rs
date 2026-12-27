@@ -14,19 +14,32 @@
 //!
 //! [`paths`] says where the files go in a directory that they are written into:
 //!
-//! ```no_run
-//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! # let document = tinker_pdf::Document::open(std::fs::read("portfolio.pdf")?)?;
+//! ```
+//! # use tinker_pdf::portfolio::{Portfolio, PortfolioFolder};
+//! # use tinker_pdf::{Document, DocumentBuilder, EmbeddedFile};
+//! # let mut builder = DocumentBuilder::new();
+//! # builder.add_page(200.0, 100.0, |_| {});
+//! # let mut editor = Document::open(builder.finish())?.editor();
+//! # let letters = PortfolioFolder { id: Some(1), ..PortfolioFolder::new("Letters") };
+//! # let root = PortfolioFolder { folders: vec![letters], ..PortfolioFolder::new("All") };
+//! # editor.set_portfolio(Some(&Portfolio { folders: Some(root), ..Portfolio::default() }))?;
+//! # for (folder, name) in [(0, "terms.pdf"), (1, "../../to-ada.txt")] {
+//! #     let data = b"Dear Ada".to_vec();
+//! #     let filename = name.to_string();
+//! #     let name = PortfolioFolder::file_name(folder, name);
+//! #     editor.attach_file(&EmbeddedFile { name, filename, data, ..EmbeddedFile::default() })?;
+//! # }
+//! # let document = Document::open(editor.save(&Default::default()))?;
 //! let files = document.portfolio_files();
+//! let mut written = std::collections::BTreeMap::new();
 //! for (file, path) in files.iter().zip(tinker_pdf::portfolio::paths(&files)) {
-//!     let path = std::path::Path::new("extracted").join(path);
-//!     std::fs::create_dir_all(path.parent().unwrap_or(&path))?;
 //!     if let Some(stream) = file.file.stream {
-//!         std::fs::write(&path, document.embedded_file_data(stream)?.data)?;
+//!         written.insert(path, document.embedded_file_data(stream)?.data);
 //!     }
 //! }
-//! # Ok(())
-//! # }
+//! // One is called `../../to-ada.txt`, and is written into its own folder all the same.
+//! assert_eq!(written.keys().collect::<Vec<_>>(), ["Letters/to-ada.txt", "terms.pdf"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! Feature documentation: `docs/features/document-model.md` and, for writing one,

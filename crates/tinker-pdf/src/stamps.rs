@@ -123,6 +123,31 @@ impl Stamps {
     /// The builder what is drawn is made with: where a font, an image, a
     /// graphics state or a form is registered, before the page that names it
     /// is drawn.
+    ///
+    /// The same picture in the corner of every page, which the file has once:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, ImageData, StampPlacement, Stamps};
+    /// # let mut made = DocumentBuilder::new();
+    /// # for _ in 0..3 {
+    /// #     made.add_page(200.0, 100.0, |_| {});
+    /// # }
+    /// # let mut editor = Document::open(made.finish())?.editor();
+    /// let mut stamps = Stamps::new(&editor)?;
+    /// let logo = ImageData::Gray8 { width: 2, height: 1, data: &[0, 128] };
+    /// assert!(stamps.builder().add_image(b"Logo", &logo));
+    /// for page in 0..editor.page_count() {
+    ///     let (width, height) = stamps.page_size(page).ok_or("no page")?;
+    ///     stamps.draw(page, StampPlacement::Over, |_, page| {
+    ///         page.image(b"Logo", width - 30.0, height - 20.0, 20.0, 10.0);
+    ///     });
+    /// }
+    /// assert!(stamps.apply(&mut editor));
+    /// let document = Document::open(editor.save(&Default::default()))?;
+    /// let pictures = document.pages().into_iter().map(|page| page.images()[0].reference);
+    /// assert_eq!(pictures.collect::<std::collections::BTreeSet<_>>().len(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn builder(&mut self) -> &mut DocumentBuilder {
         &mut self.builder
     }
@@ -191,6 +216,28 @@ impl Stamps {
     ///
     /// `None` where there are not as many places as pages, and where one is
     /// past the last page of the document.
+    ///
+    /// Pages that somebody drew are laid over the pages of a document:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, StampPlacement, Stamps};
+    /// # let mut made = DocumentBuilder::new();
+    /// # made.add_page(200.0, 100.0, |_| {});
+    /// # made.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = Document::open(made.finish())?.editor();
+    /// let mut builder = Stamps::builder_for(&editor)?;
+    /// builder.add_page(200.0, 100.0, |page| page.fill_rect(10.0, 10.0, 80.0, 4.0, 0.5));
+    /// let places = [(1, StampPlacement::Under)];
+    /// let stamps = Stamps::of_builder(&editor, builder, &places)?.ok_or("no such page")?;
+    /// assert!(stamps.apply(&mut editor));
+    ///
+    /// // Two pages for one place are not laid at all.
+    /// let mut two = Stamps::builder_for(&editor)?;
+    /// two.add_page(200.0, 100.0, |_| {});
+    /// two.add_page(200.0, 100.0, |_| {});
+    /// assert!(Stamps::of_builder(&editor, two, &places)?.is_none());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///

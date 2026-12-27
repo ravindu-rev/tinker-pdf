@@ -56,6 +56,26 @@ use crate::{Document, FileRelationship, Page};
 /// associates a file with the catalog or a page. A real `/AF` names a
 /// handful of files — a source spreadsheet, an XML invoice — whose names
 /// and descriptions are tens of bytes each.
+///
+/// A file whose description is longer than a listing copies is listed without it, and says so:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, FileHolder, FileRelationship};
+/// # use tinker_pdf::{NewAssociatedFile, Object, PdfString, MAX_ASSOCIATED_FILE_BYTES};
+/// # let mut builder = DocumentBuilder::with_version(2, 0);
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let file = NewAssociatedFile::new("a.csv", "text/csv", FileRelationship::Data, vec![b'1']);
+/// # editor.associate_file(&FileHolder::Document, &file)?;
+/// let long = PdfString::literal(vec![b'x'; MAX_ASSOCIATED_FILE_BYTES + 1]);
+/// editor.set_entry("/Root/AF/0/Desc", Object::String(long))?;
+/// let document = Document::open(editor.save(&Default::default()))?;
+/// let file = document.associated_files().remove(0);
+/// assert!(file.incomplete);
+/// assert_eq!(file.description, None);
+/// assert_eq!(file.relationship, Some(FileRelationship::Data));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_ASSOCIATED_FILE_BYTES: usize = 64 << 20;
 
 /// One associated file: a file specification dictionary in an `/AF` array
@@ -66,6 +86,29 @@ pub const MAX_ASSOCIATED_FILE_BYTES: usize = 64 << 20;
 /// model gives the key a default of `Unspecified`, because a file that states
 /// its relationship and one that does not are different files — and 14.13.1
 /// requires the entry.
+///
+/// The figures behind a chart, which the page that shows it has with it:
+///
+/// ```
+/// # use tinker_pdf::{AssociatedFile, Document, DocumentBuilder, FileRelationship};
+/// # use tinker_pdf::NewAssociatedFile;
+/// # let kind = FileRelationship::Data;
+/// # let rows = b"month,total\nMay,120\n".to_vec();
+/// # let figures = NewAssociatedFile::new("sales.csv", "text/csv", kind, rows);
+/// # let mut builder = DocumentBuilder::with_version(2, 0);
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.associate_file(figures);
+/// # });
+/// # let document = Document::open(builder.finish())?;
+/// let files = document.page(0).ok_or("no page")?.associated_files();
+/// let is_data = |file: &&AssociatedFile| file.relationship == Some(FileRelationship::Data);
+/// let figures = files.iter().find(is_data).ok_or("only a picture of them")?;
+/// assert_eq!(figures.filename.as_deref(), Some("sales.csv"));
+/// assert_eq!(figures.mime_type.as_deref(), Some("text/csv"));
+/// let stream = figures.stream.ok_or("it is somewhere else")?;
+/// assert!(document.embedded_file_data(stream)?.data.starts_with(b"month,total"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct AssociatedFile {
@@ -105,6 +148,24 @@ impl Document {
     /// The catalog's `/AF`: files associated with the document as a whole,
     /// in the array's order (14.13.1; the Arlington model lists the catalog
     /// among the dictionaries that may carry one).
+    ///
+    /// An invoice that people read, with the file beside it that their programs do:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, FileRelationship, NewAssociatedFile};
+    /// # let kind = FileRelationship::Alternative;
+    /// # let data = b"<invoice/>".to_vec();
+    /// # let data = NewAssociatedFile::new("invoice.xml", "text/xml", kind, data);
+    /// # let mut builder = DocumentBuilder::with_version(2, 0);
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # builder.associate_file(data);
+    /// # let document = Document::open(builder.finish())?;
+    /// let files = document.associated_files();
+    /// let data = files.iter().find(|file| file.mime_type.as_deref() == Some("text/xml"));
+    /// let stream = data.and_then(|file| file.stream).ok_or("no data beside it")?;
+    /// assert_eq!(document.embedded_file_data(stream)?.data, b"<invoice/>");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn associated_files(&self) -> Vec<AssociatedFile> {
         let doc = &*self.inner;
@@ -125,6 +186,27 @@ impl Document {
     /// ([`Document::associated_files`], [`Page::associated_files`]); this is
     /// the one for the holders reached by reference, a form XObject's among
     /// them, whose reference is in its resource dictionary.
+    ///
+    /// A file that a comment is about, which the comment has with it:
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder, FileHolder};
+    /// # use tinker_pdf::{FileRelationship, NewAssociatedFile};
+    /// # let mut builder = DocumentBuilder::with_version(2, 0);
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let note = Annotation::text((20.0, 60.0, 40.0, 80.0), "Measured again");
+    /// # let note = annotate::add(&mut editor, 0, &note)?;
+    /// # let kind = FileRelationship::Supplement;
+    /// # let file = NewAssociatedFile::new("again.csv", "text/csv", kind, b"4.2\n".to_vec());
+    /// # editor.associate_file(&FileHolder::Object(note), &file)?;
+    /// # let document = Document::open(editor.save(&Default::default()))?;
+    /// let note = document.page(0).ok_or("no page")?.annotations().remove(0);
+    /// let files = document.associated_files_of(note.reference.ok_or("held in the page")?);
+    /// assert_eq!(files.len(), 1);
+    /// assert_eq!(files[0].filename.as_deref(), Some("again.csv"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn associated_files_of(&self, reference: ObjRef) -> Vec<AssociatedFile> {
         let doc = &*self.inner;
@@ -143,6 +225,24 @@ impl Document {
     /// logical structure as a whole (the Arlington model lists
     /// `StructTreeRoot` among the holders), in the array's order. Empty for a
     /// document with no structure tree.
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, FileRelationship, NewAssociatedFile};
+    /// # let kind = FileRelationship::Schema;
+    /// # let schema = b"<schema/>".to_vec();
+    /// # let schema = NewAssociatedFile::new("report.xsd", "text/xml", kind, schema);
+    /// # let mut builder = DocumentBuilder::with_version(2, 0);
+    /// # builder.add_page(200.0, 100.0, |page| {
+    /// #     page.tagged(b"P", |page| page.fill_rect(20.0, 20.0, 40.0, 40.0, 0.5));
+    /// # });
+    /// # builder.associate_file_with_structure(schema);
+    /// # let document = Document::open(builder.finish())?;
+    /// // What the parts of a report are, said in a schema that comes with it.
+    /// let files = document.structure_associated_files();
+    /// assert_eq!(files[0].relationship, Some(FileRelationship::Schema));
+    /// assert!(document.associated_files().is_empty(), "it is the structure's alone");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn structure_associated_files(&self) -> Vec<AssociatedFile> {
         let doc = &*self.inner;
@@ -159,6 +259,26 @@ impl Document {
 /// One marked-content sequence tagged `/AF`, and the files its property list
 /// associates with it (ISO 32000-2 14.13.5, Table 409a as the approved errata
 /// add it).
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, FileRelationship, MarkedContentFiles};
+/// # use tinker_pdf::NewAssociatedFile;
+/// # let kind = FileRelationship::Data;
+/// # let file = NewAssociatedFile::new("tides.csv", "text/csv", kind, b"1,4.2\n".to_vec());
+/// # let mut builder = DocumentBuilder::with_version(2, 0);
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.with_associated_files(vec![file], |page| {
+/// #         page.fill_rect(20.0, 20.0, 40.0, 40.0, 0.5);
+/// #     });
+/// # });
+/// # let document = Document::open(builder.finish())?;
+/// # let page = document.page(0).ok_or("no page")?;
+/// // `page` draws a chart in its own content, and not in a form of its own.
+/// let chart: MarkedContentFiles = page.marked_content_associated_files().sequences.remove(0);
+/// assert_eq!(chart.form, None);
+/// assert_eq!((chart.files.len(), chart.incomplete), (1, false));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct MarkedContentFiles {
@@ -177,6 +297,30 @@ pub struct MarkedContentFiles {
 }
 
 /// [`Page::marked_content_associated_files`]'s answer.
+///
+/// Two charts on one page, each with the file that it was drawn from:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, FileRelationship, MarkedContentFileList};
+/// # use tinker_pdf::NewAssociatedFile;
+/// # let mut builder = DocumentBuilder::with_version(2, 0);
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     for (at, name) in [(20.0, "tides.csv"), (120.0, "winds.csv")] {
+/// #         let kind = FileRelationship::Data;
+/// #         let file = NewAssociatedFile::new(name, "text/csv", kind, b"1,4.2\n".to_vec());
+/// #         page.with_associated_files(vec![file], |page| {
+/// #             page.fill_rect(at, 20.0, 40.0, 40.0, 0.5);
+/// #         });
+/// #     }
+/// # });
+/// # let document = Document::open(builder.finish())?;
+/// let page = document.page(0).ok_or("no page")?;
+/// let MarkedContentFileList { sequences, dropped, .. } = page.marked_content_associated_files();
+/// let names: Vec<_> = sequences.iter().map(|chart| chart.files[0].filename.as_deref()).collect();
+/// assert_eq!(names, [Some("tides.csv"), Some("winds.csv")]);
+/// assert_eq!(dropped, 0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct MarkedContentFileList {
@@ -200,6 +344,29 @@ impl Page {
     /// for its own record as well as its strings, since many annotations may
     /// name one long array; an annotation the budget ran out on reads with
     /// fewer files, and its files after the last one paid for are absent.
+    ///
+    /// ```
+    /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder, FileHolder};
+    /// # use tinker_pdf::{FileRelationship, NewAssociatedFile};
+    /// # let mut builder = DocumentBuilder::with_version(2, 0);
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # annotate::add(&mut editor, 0, &Annotation::text((20.0, 20.0, 40.0, 40.0), "Yes"))?;
+    /// # let note = Annotation::text((20.0, 60.0, 40.0, 80.0), "Measured again");
+    /// # let note = annotate::add(&mut editor, 0, &note)?;
+    /// # let kind = FileRelationship::Supplement;
+    /// # let file = NewAssociatedFile::new("again.csv", "text/csv", kind, b"4.2\n".to_vec());
+    /// # editor.associate_file(&FileHolder::Object(note), &file)?;
+    /// # let document = Document::open(editor.save(&Default::default()))?;
+    /// // Which of the comments on a page come with a file.
+    /// let page = document.page(0).ok_or("no page")?;
+    /// let files = page.annotation_associated_files();
+    /// let comments = page.annotations().into_iter().zip(files);
+    /// let with_files = comments.filter(|(_, files)| !files.is_empty());
+    /// let said: Vec<_> = with_files.filter_map(|(comment, _)| comment.contents).collect();
+    /// assert_eq!(said, ["Measured again"]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn annotation_associated_files(&self) -> Vec<Vec<AssociatedFile>> {
         let doc = &*self.doc;
@@ -252,6 +419,25 @@ impl Page {
     /// as its strings: past it a sequence is counted in
     /// [`MarkedContentFileList::dropped`], and one cut short is
     /// [`MarkedContentFiles::incomplete`].
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, FileRelationship, NewAssociatedFile};
+    /// # let kind = FileRelationship::Data;
+    /// # let file = NewAssociatedFile::new("tides.csv", "text/csv", kind, b"1,4.2\n".to_vec());
+    /// # let mut builder = DocumentBuilder::with_version(2, 0);
+    /// # builder.add_page(200.0, 100.0, |page| {
+    /// #     page.with_associated_files(vec![file], |page| {
+    /// #         page.fill_rect(20.0, 20.0, 40.0, 40.0, 0.5);
+    /// #     });
+    /// # });
+    /// # let document = Document::open(builder.finish())?;
+    /// // A page whose content says `/AF /AF0 BDC` where a chart begins.
+    /// let listed = document.page(0).ok_or("no page")?.marked_content_associated_files();
+    /// let chart = &listed.sequences[0];
+    /// assert_eq!(chart.property, b"AF0");
+    /// assert_eq!(chart.files[0].filename.as_deref(), Some("tides.csv"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn marked_content_associated_files(&self) -> MarkedContentFileList {
         let content = tinker_pdf_cos::pages::content_bytes(&self.doc, &self.inner);
@@ -400,6 +586,25 @@ impl Page {
     /// This page's `/AF`: files associated with the page, in the array's
     /// order. Read from the page itself; the Arlington model does not make
     /// the entry inheritable.
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, FileRelationship, NewAssociatedFile};
+    /// # let mut builder = DocumentBuilder::with_version(2, 0);
+    /// # for (name, text) in [("one.md", "# One"), ("two.md", "# Two")] {
+    /// #     let (kind, text) = (FileRelationship::Source, text.as_bytes().to_vec());
+    /// #     let file = NewAssociatedFile::new(name, "text/markdown", kind, text);
+    /// #     builder.add_page(200.0, 100.0, |page| {
+    /// #         page.associate_file(file);
+    /// #     });
+    /// # }
+    /// # let document = Document::open(builder.finish())?;
+    /// // What each page was made from.
+    /// let sources = document.pages().into_iter().filter_map(|page| {
+    ///     page.associated_files().into_iter().find_map(|file| file.filename)
+    /// });
+    /// assert_eq!(sources.collect::<Vec<_>>(), ["one.md", "two.md"]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn associated_files(&self) -> Vec<AssociatedFile> {
         let doc = &*self.doc;

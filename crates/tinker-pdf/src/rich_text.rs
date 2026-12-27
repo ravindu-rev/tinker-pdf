@@ -57,6 +57,28 @@ const NAME: &str = "rich-text";
 
 /// A rich text as a tree of elements and text, each with the style that comes of all that
 /// is said of it.
+///
+/// What a rich text says, and which of it is slanted:
+///
+/// ```
+/// # use tinker_pdf::rich_text::{RichTextNode, RichTextTree};
+/// fn slanted(tree: &RichTextTree, node: RichTextNode, out: &mut Vec<String>) {
+///     if let (Some(text), Some(parent)) = (tree.text(node), tree.parent(node)) {
+///         if tree.style(node).is_some_and(|style| style.italic) {
+///             out.push(format!("{text} ({})", tree.name(parent).unwrap_or_default()));
+///         }
+///     }
+///     for child in tree.children(node) {
+///         slanted(tree, child, out);
+///     }
+/// }
+/// let text = "<body><p>Not <i>one</i>, <span style='font-style:italic'>two</span>.</p></body>";
+/// let tree = RichTextTree::read(text, None)?;
+/// let mut out = Vec::new();
+/// slanted(&tree, tree.root(), &mut out);
+/// assert_eq!(out, ["one (i)", "two (span)"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct RichTextTree {
     dom: Dom,
@@ -108,6 +130,18 @@ pub struct RichTextStyle {
 }
 
 /// How wide the letters of a face are among those of its family, the narrowest first.
+///
+/// ```
+/// # use tinker_pdf::rich_text::{FontStretch, RichTextTree};
+/// let text = "<body><p style='font-stretch: condensed'>Terms</p></body>";
+/// let tree = RichTextTree::read(text, None)?;
+/// let terms = tree.children(tree.root()).next().and_then(|terms| tree.style(terms));
+/// let stretch = terms.map(|style| style.stretch).ok_or("no paragraph")?;
+/// assert_eq!(stretch, FontStretch::Condensed);
+/// // Whether a face that is a little wider than that is still narrower than a regular one.
+/// assert!((FontStretch::Condensed..FontStretch::Normal).contains(&FontStretch::SemiCondensed));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FontStretch {
     /// `ultra-condensed`, the narrowest.
@@ -132,6 +166,20 @@ pub enum FontStretch {
 }
 
 /// Something of a rich text that is not as its author has it.
+///
+/// ```
+/// # use tinker_pdf::rich_text::{RichTextTree, RichTextWarning};
+/// let text = "<body><p style='text-shadow: 1pt 1pt red'>Paid</p></body>";
+/// for warning in RichTextTree::read(text, None)?.warnings() {
+///     match warning {
+///         RichTextWarning::PropertyUnsupported { property, declarations } => {
+///             assert_eq!((property.as_str(), *declarations), ("text-shadow", 1));
+///         }
+///         other => return Err(other.to_string().into()),
+///     }
+/// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum RichTextWarning {
@@ -197,6 +245,12 @@ impl fmt::Display for RichTextWarning {
 }
 
 /// Why a rich text was not read.
+///
+/// ```
+/// # use tinker_pdf::rich_text::{RichTextError, RichTextTree};
+/// assert_eq!(RichTextTree::read("", None).err(), Some(RichTextError::Empty));
+/// assert!(RichTextTree::read("<body/>", None).is_ok(), "a body, and nothing in it");
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum RichTextError {
@@ -359,6 +413,17 @@ impl RichTextTree {
 
     /// An attribute of an element by the name that the text has it under, as `style` or
     /// `xfa:APIVersion`; `None` for one that it does not have, and for a text.
+    ///
+    /// ```
+    /// # use tinker_pdf::rich_text::RichTextTree;
+    /// // Which program wrote a rich text, which the element round it all says.
+    /// let text = "<body xmlns:xfa='http://www.xfa.org/schema/xfa-data/1.0/' \
+    ///             xfa:APIVersion='Notebook:4.0'><p>Paid</p></body>";
+    /// let tree = RichTextTree::read(text, None)?;
+    /// assert_eq!(tree.attribute(tree.root(), "xfa:APIVersion"), Some("Notebook:4.0"));
+    /// assert_eq!(tree.attribute(tree.root(), "style"), None);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn attribute(&self, node: RichTextNode, name: &str) -> Option<&str> {
         let element = self.dom.nodes.get(node.element);
@@ -374,6 +439,19 @@ impl RichTextTree {
     }
 
     /// What of the text is not as its author has it.
+    ///
+    /// ```
+    /// # use tinker_pdf::rich_text::{RichTextTree, RichTextWarning};
+    /// // A paragraph that is not closed, and a declaration without a value.
+    /// let tree = RichTextTree::read("<body><p style='color'>Paid<br></body>", None)?;
+    /// let warnings = tree.warnings();
+    /// assert!(warnings.contains(&RichTextWarning::NotXml));
+    /// assert!(warnings.iter().any(|warning| {
+    ///     matches!(warning, RichTextWarning::DeclarationUnreadable { .. })
+    /// }));
+    /// assert!(tree.children(tree.root()).next().is_some(), "it is read all the same");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn warnings(&self) -> &[RichTextWarning] {
         &self.warnings
