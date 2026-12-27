@@ -3410,6 +3410,8 @@ struct ElementProps {
     table: Option<TableAttributes>,
     /// What a list or an item of one says of its numbering (14.8.5.5).
     list: Option<ListAttributes>,
+    /// What a field of a form is that is drawn and is none (14.8.5.6).
+    print_field: Option<PrintField>,
     /// The Layout owner's `/WritingMode` (ISO 32000-2 §14.8.5.4.2).
     writing_mode: Option<LayoutWritingMode>,
     /// `/NS` (ISO 32000-2 Table 355): the namespace the element's type is in.
@@ -3436,6 +3438,7 @@ impl ElementProps {
             id,
             table,
             list,
+            print_field,
             writing_mode,
             namespace,
             namespace_attributes,
@@ -3460,6 +3463,7 @@ impl ElementProps {
         fill(&mut self.id, id);
         fill(&mut self.table, table);
         fill(&mut self.list, list);
+        fill(&mut self.print_field, print_field);
         fill(&mut self.writing_mode, writing_mode);
         fill(&mut self.namespace, namespace);
         fill(&mut self.unlinked, unlinked);
@@ -3483,6 +3487,7 @@ impl ElementProps {
             id,
             table,
             list: _,
+            print_field: _,
             writing_mode: _,
             namespace: _,
             namespace_attributes: _,
@@ -3607,6 +3612,16 @@ impl Tag {
     #[must_use]
     pub fn list(mut self, attributes: ListAttributes) -> Tag {
         self.props.list = Some(attributes);
+        self
+    }
+
+    /// What a `/Form` is whose field is drawn on the page and is none of the document's: the
+    /// attributes of the `/PrintField` owner (14.8.5.6), which let it have what is drawn as
+    /// its content.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn print_field(mut self, field: PrintField) -> Tag {
+        self.props.print_field = Some(field);
         self
     }
 
@@ -3778,6 +3793,31 @@ impl ListAttributes {
     pub fn is_empty(&self) -> bool {
         *self == ListAttributes::default()
     }
+}
+
+/// A field of a form that is drawn on the page and is none of the document's (14.8.5.6,
+/// Table 348).
+#[doc(hidden)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrintField {
+    pub role: PrintRole,
+    /// Whether a check box or a radio button is on.
+    pub is_on: Option<bool>,
+    /// What the field is called, for who has it read aloud.
+    pub called: Option<String>,
+}
+
+/// What sort of field that is.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrintRole {
+    Radio,
+    Check,
+    Button,
+    /// Text that is written in it, or one of several that is chosen.
+    Text,
+    /// A list, which is as text is before PDF 2.0.
+    List,
 }
 
 /// Table 347's `/ListNumbering`, and the three names ISO 32000-2 adds to it
@@ -10596,6 +10636,7 @@ impl DocumentBuilder {
             id: _,
             table,
             list,
+            print_field,
             writing_mode,
             namespace,
             namespace_attributes,
@@ -10618,6 +10659,9 @@ impl DocumentBuilder {
             attributes.push(Object::Dict(self.table_attributes(table, version)));
         }
         attributes.extend(list.iter().flat_map(|list| self.list_attributes(list)));
+        if let Some(field) = print_field {
+            attributes.push(Object::Dict(self.print_field_attributes(field, version)));
+        }
         if let Some(mode) = writing_mode {
             attributes.push(Object::Dict(self.layout_attributes(*mode)));
         }
@@ -10685,6 +10729,32 @@ impl DocumentBuilder {
             .collect();
         if !numbers.is_empty() {
             out.push(owned(b"HTML-4.01", numbers));
+        }
+        out
+    }
+
+    /// The attribute object of a field that is drawn and is none ([`Tag::print_field`]).
+    fn print_field_attributes(&self, field: &PrintField, version: (u8, u8)) -> Dict {
+        let is_new = version >= (2, 0);
+        let role: &[u8] = match field.role {
+            PrintRole::Radio => b"rb",
+            PrintRole::Check => b"cb",
+            PrintRole::Button => b"pb",
+            PrintRole::List if is_new => b"lb",
+            PrintRole::Text | PrintRole::List => b"tv",
+        };
+        let name = |name: &[u8]| Object::Name(self.names.intern(name));
+        let mut out = Dict::new();
+        out.insert(self.names.intern(b"O"), name(b"PrintField"));
+        out.insert(self.names.intern(b"Role"), name(role));
+        if let Some(is_on) = field.is_on {
+            let key: &[u8] = if is_new { b"Checked" } else { b"checked" };
+            let state: &[u8] = if is_on { b"on" } else { b"off" };
+            out.insert(self.names.intern(key), name(state));
+        }
+        if let Some(called) = &field.called {
+            let called = Object::String(encode_text_string(called, version));
+            out.insert(self.names.intern(b"Desc"), called);
         }
         out
     }

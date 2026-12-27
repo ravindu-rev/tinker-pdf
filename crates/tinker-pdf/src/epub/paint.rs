@@ -146,12 +146,13 @@ use tinker_pdf_shape::unicode::{
 use tinker_pdf_shape::{ShapedRun, Tag};
 use tinker_pdf_svg::transform::{concat, invert, rotation, IDENTITY};
 
+use super::controls::{self, Mark};
 use super::math_face::{grown, Grown};
 use super::parts::Numbers;
 use super::read::PX_TO_PT;
 use super::tagging::{
-    ancestry, directions, draw_figure, figure_orders, table_cells, tag_runs, writing_modes,
-    written, Tagging,
+    ancestry, directions, draw_figure, draw_mark, figure_orders, table_cells, tag_runs,
+    writing_modes, written, Tagging,
 };
 use super::typeface::{EmbeddedFace, FaceSet, Wanted};
 use super::xhtml::Dom;
@@ -4072,6 +4073,8 @@ pub struct Effects {
     /// the writer refused — by element, `u32::MAX` for a fragment nobody
     /// anchored. Told of as `background-image` by [`Effects::register`].
     refused_gradients: BTreeSet<u32>,
+    /// The mark of each control of a form that has one, by its element.
+    marks: BTreeMap<u32, Mark>,
 }
 
 /// The elements that ask for what a page does not have, by the property that
@@ -4964,6 +4967,7 @@ impl Effects {
             transforms,
             turned_links,
             refused_gradients: BTreeSet::new(),
+            marks: marks_of(dom, styles),
         }
     }
 
@@ -6096,6 +6100,17 @@ fn draw_sheet(
             continue;
         };
         let Some(name) = picture_at(pictures, anchor) else {
+            if let Some(mark) = effects.effects.marks.get(&anchor) {
+                let paint = |page: &mut PageBuilder| {
+                    let opened = effects.open(page, fragment.anchor, false);
+                    controls::draw(page, fragment, frame, *mark);
+                    Effects::close(page, opened);
+                };
+                match tagging {
+                    Some(tagging) => draw_mark(page, tagging, anchor, paint),
+                    None => paint(page),
+                }
+            }
             continue;
         };
         match tagging {
@@ -6801,6 +6816,18 @@ fn draw_outline(
             height,
         );
     });
+}
+
+/// The mark of each control of a document that has one ([`Mark::of`]).
+fn marks_of(dom: &Dom, styles: &StyleTree) -> BTreeMap<u32, Mark> {
+    let marks = dom.nodes.iter().enumerate().filter_map(|(at, node)| {
+        if !matches!(node.name.as_str(), "input" | "select") {
+            return None;
+        }
+        let mark = Mark::of(dom, at, styles.styles.get(at)?)?;
+        Some((u32::try_from(at).ok()?, mark))
+    });
+    marks.collect()
 }
 
 /// Draws one replaced element's picture into its content box.

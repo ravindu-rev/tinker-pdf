@@ -37,7 +37,8 @@ margin or size the caller passed that could not be used and was replaced. A
 document the cascade or the layout refuses at one of its caps — the caller's
 own stylesheet included — is `HtmlError::{StyleRefused, LayoutRefused}`
 rather than a placeholder page, because a creation call has no page count to
-keep. References: a `data:` URL
+keep. The controls of a form are drawn as they stand ([epub](epub.md)) and are no
+fields of the document. References: a `data:` URL
 carries its own bytes; anything else is missing and named under `from_html`,
 and asked of the caller's `epub::read::Resources` under `from_html_with`, of
 which `HostResources` is the one over a host's `ResourceProvider`: it names each

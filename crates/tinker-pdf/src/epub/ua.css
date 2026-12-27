@@ -300,6 +300,101 @@ ul[type="disc"], li[type="disc"] { list-style-type: disc; }
 ul[type="circle"], li[type="circle"] { list-style-type: circle; }
 ul[type="square"], li[type="square"] { list-style-type: square; }
 
+/* ---- §15.3.10 and §15.5: form controls ----------------------------------
+ *
+ * What the section says of every control is here, and beside it the look that it
+ * leaves to the user agent (*"Need to detail the native appearance"*): that of a
+ * field of a form, dark on white in a thin line. What is in a control, and how
+ * large one is by its font, is `epub::controls`'s. */
+input, select, button, textarea {
+  letter-spacing: initial;
+  word-spacing: initial;
+  line-height: initial;
+  text-transform: initial;
+  text-indent: initial;
+  text-shadow: initial;
+  text-align: initial;
+  display: inline-block;
+  color: #000000;
+  background-color: #ffffff;
+  border: 1px solid #757575;
+  padding: 1px 2px;
+}
+
+input:not([type="checkbox" i], [type="radio" i], [type="range" i], [type="color" i], [type="image" i]) {
+  overflow: clip !important;
+}
+
+input:is([type="submit" i], [type="reset" i], [type="button" i]), button {
+  box-sizing: border-box;
+  text-align: center;
+  background-color: #efefef;
+  padding: 1px 6px;
+}
+
+input:is([type="checkbox" i], [type="radio" i], [type="range" i], [type="file" i], [type="image" i]) {
+  background-color: transparent;
+  border: 0 none;
+  padding: 0;
+}
+
+input:is([type="checkbox" i], [type="radio" i]) {
+  margin: 3px;
+}
+
+input[type="range" i] {
+  margin: 2px;
+}
+
+input[type="color" i] {
+  background-color: #efefef;
+  padding: 3px 5px;
+}
+
+input[type="hidden" i] {
+  display: none !important;
+}
+
+select {
+  box-sizing: border-box;
+}
+
+/* What has rows is as high as they are, so that none is seen in a part. */
+textarea, select:is([multiple], [size]) {
+  overflow: auto;
+  padding: 0 2px;
+}
+
+textarea {
+  white-space: pre-wrap;
+}
+
+option {
+  display: block;
+}
+
+optgroup {
+  font-weight: bolder;
+}
+
+optgroup > option {
+  font-weight: normal;
+}
+
+/* §4.10.18.5: what is not to be used, by its own attribute or by that of a fieldset
+ * that it is in, but for what is in the first legend of that one. Each selector ends
+ * in the name of an element, so that no other element is tried against it. */
+input:disabled, select:disabled, button:disabled, textarea:disabled,
+option:disabled, optgroup:disabled,
+fieldset:disabled > input, fieldset:disabled > select,
+fieldset:disabled > button, fieldset:disabled > textarea,
+fieldset:disabled > :not(legend:first-of-type) input,
+fieldset:disabled > :not(legend:first-of-type) select,
+fieldset:disabled > :not(legend:first-of-type) button,
+fieldset:disabled > :not(legend:first-of-type) textarea {
+  color: #757575;
+}
+
 /* ---- The one rule this file has that HTML's does not --------------------
  *
  * §15.3.7 renders `hr` with a border and `border-style: inset`, which this

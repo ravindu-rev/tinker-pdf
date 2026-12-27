@@ -20,13 +20,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use tinker_pdf_cos::build::{
     DocumentBuilder, LayoutWritingMode, ListAttributes, ListNumbering, NamespaceId, PageBuilder,
-    TableAttributes, TableScope, Tag, MATHML_NAMESPACE, PDF_1_7_NAMESPACE,
+    PrintField, TableAttributes, TableScope, Tag, MATHML_NAMESPACE, PDF_1_7_NAMESPACE,
 };
 use tinker_pdf_cos::{is_language_tag, is_standard_structure_type};
 use tinker_pdf_css::cascade::ComputedStyle;
 use tinker_pdf_css::property::{Display, ListStyleType, Visibility};
 use tinker_pdf_layout::{Page as LayoutPage, ReplacedFragment, TextRun};
 
+use super::controls::{self, Control};
 use super::formula;
 use super::paint::{
     artifact_or_run, draw_replaced, opens_right_to_left, picture_at, Effects, Fonts, Frame, OnPage,
@@ -338,7 +339,10 @@ impl Tagging<'_> {
             true => Tag::new(b"Link").unlinked(kind.as_bytes()),
             false => Tag::new(kind.as_bytes()),
         };
-        let tag = tag.keyed(self.key(element), order);
+        let mut tag = tag.keyed(self.key(element), order);
+        if let Some(field) = field_of(self.dom, element) {
+            tag = tag.print_field(field);
+        }
         self.list(self.table(self.said(tag, element, level), element), element)
     }
 
@@ -1013,6 +1017,59 @@ fn alternative(dom: &Dom, picture: usize) -> Option<Cow<'_, str>> {
     (!words.is_empty()).then(|| Cow::Owned(words.join(" ")))
 }
 
+/// What the control of a form is that an element is, where it is one: a page has the looks of
+/// it and no field (14.8.5.6). A tick and a dot are told by whether it is on.
+fn field_of(dom: &Dom, element: usize) -> Option<PrintField> {
+    let node = dom.nodes.get(element)?;
+    let (role, is_on) = controls::sort_of(node)?;
+    let said = |name| node.attr(name);
+    let called = said("aria-label").or(said("title")).map(str::to_owned);
+    Some(PrintField {
+        role,
+        is_on,
+        called: called.filter(|called| !called.is_empty()),
+    })
+}
+
+/// Draws the mark of a control inside its structure element, as a picture is drawn in its
+/// own ([`draw_figure`]): `paint` is what draws it. An arrow is that of a box which has its
+/// text as its content, and is decoration.
+pub(crate) fn draw_mark(
+    page: &mut PageBuilder,
+    tagging: &Tagging<'_>,
+    anchor: u32,
+    paint: impl FnOnce(&mut PageBuilder),
+) {
+    let mut paint = Some(paint);
+    let mut paint = |page: &mut PageBuilder| {
+        if let Some(paint) = paint.take() {
+            paint(page);
+        }
+    };
+    let chain = ancestry(tagging.dom, Some(anchor));
+    let control = Control::of(tagging.dom, anchor as usize);
+    let is_arrow = matches!(control, Some(Control::DropDown(_)));
+    let Some((&control, around)) = chain.split_last().filter(|_| !is_arrow) else {
+        page.raw(b"/Artifact BMC");
+        paint(page);
+        page.raw(b"EMC");
+        return;
+    };
+    let order = tagging.figures.by_anchor.get(&anchor).copied().unwrap_or(0);
+    let order = tagging.chapter.saturating_add(order);
+    let tag = tagging.tag(control, around.len(), order);
+    open_around(
+        page,
+        tagging,
+        around,
+        0,
+        order,
+        &mut |page: &mut PageBuilder| {
+            page.tagged_with(&tag, &mut paint);
+        },
+    );
+}
+
 /// Opens `chain[level..]` around `draw`, outermost first, each under the key
 /// and with the properties the text runs give it.
 fn open_around(
@@ -1319,6 +1376,9 @@ pub(crate) fn structure_type(name: &str) -> &'static str {
         // An `epub:switch` and the branch of it that is drawn say nothing of
         // what they hold, which stands where the switch does.
         "switch" | "case" | "default" => "NonStruct",
+        // A control is drawn and no annotation is there for it: what it is, its
+        // attributes say ([`field_of`]).
+        "input" | "select" | "textarea" | "button" => "Form",
         _ => "Span",
     }
 }

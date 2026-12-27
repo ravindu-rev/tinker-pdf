@@ -1010,8 +1010,9 @@ impl<'d> From<&'d str> for PictureName<'d> {
     }
 }
 
-/// The picture that an element names to be shown as, or `None` for one that names none: an
-/// `<img>`'s `src`, which it is to have, and an `<object>`'s `data`.
+/// The picture that an element names to be shown as, or `None` for one that names none: the
+/// `src` of an `<img>` and of a button that is a picture, which it is to have, and an
+/// `<object>`'s `data`.
 ///
 /// What an `<object>` names is something else where the publication says so, or, where that
 /// says nothing, the element's own `type` (HTML §4.8.7, the type of the resource).
@@ -1024,7 +1025,7 @@ fn names_picture<'d, R: Resources + ?Sized>(
     if !node.is_html() {
         return None;
     }
-    if node.name == "img" {
+    if node.name == "img" || is_image_button(node) {
         let source = node.attr("src").map(PictureName::from);
         return Some(source.ok_or(ImageDefect::Unresolved));
     }
@@ -1048,6 +1049,12 @@ fn has_other_content(dom: &Dom, node: &Node) -> bool {
         Child::Element(at) => dom.nodes.get(*at).is_some_and(|node| node.name != "param"),
     };
     node.name == "object" && node.children.iter().any(is_content)
+}
+
+/// Whether an element is a button that is a picture, `<input type="image">`.
+fn is_image_button(node: &Node) -> bool {
+    let kind = node.attr("type").unwrap_or_default();
+    node.name == "input" && kind.eq_ignore_ascii_case("image")
 }
 
 /// What a file came to for the elements that show it.
@@ -1531,6 +1538,13 @@ fn build_with(out: &mut Vec<BoxNode>, build: &mut Build<'_>, at: usize, style: &
         }
         return;
     }
+    // HTML §15.5: a control of a form is the boxes that depict it.
+    if style.display != Display::None
+        && (super::controls::push_button(out, build, at, style)
+            || super::controls::push_control(out, build, at, style))
+    {
+        return;
+    }
     let mut children = Vec::with_capacity(node.children.len());
     // CSS 2.1 §12.1: `::before` is the first child of its originating element
     // and `::after` is the last. **Inside**, not beside — a `::before` on a
@@ -1564,6 +1578,25 @@ fn build_with(out: &mut Vec<BoxNode>, build: &mut Build<'_>, at: usize, style: &
         }
     }
     push_element(out, style, children, node, anchor, styles.marker(at));
+}
+
+/// What an element holds, in a box that is in the element's own.
+pub(super) fn push_contents(
+    out: &mut Vec<BoxNode>,
+    build: &mut Build<'_>,
+    at: usize,
+    style: &ComputedStyle,
+) {
+    let anchor = u32::try_from(at).unwrap_or(u32::MAX);
+    push_pseudo(out, build, at, PseudoElement::Before);
+    let children = build.dom.nodes.get(at).map(|node| &node.children);
+    for child in children.into_iter().flatten() {
+        match child {
+            Child::Element(index) => build_into(out, build, *index),
+            Child::Text(text) => push_text(out, style, text, anchor),
+        }
+    }
+    push_pseudo(out, build, at, PseudoElement::After);
 }
 
 /// A replaced box, for [`build_into`].

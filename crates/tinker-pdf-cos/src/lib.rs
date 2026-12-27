@@ -133,10 +133,10 @@ pub use build::{
     ImageFilter, ImagePages, ImagePagesError, ImagePagesProblem, Jbig2Image, LayerId,
     LayoutWritingMode, LineCap, LineJoin, ListAttributes, ListNumbering, MaskKind, NamespaceId,
     NewAssociatedFile, NewOutputIntent, OutlineEntry, PageBuilder, Path, PathStyle,
-    PayloadEncryption, PieceText, PlacedGlyph, Shading, ShadingPattern, SoftMask, StateMask,
-    StatedGlyphs, StreamedBuilder, Stroke, SubsetRefusal, TableAttributes, TableScope, Tag, Target,
-    TextPiece, TilingPattern, TilingType, TransparencyGroup, MATHML_NAMESPACE, PDF_1_7_NAMESPACE,
-    PDF_2_0_NAMESPACE, QUARTER_ARC, STANDARD_STRUCTURE_TYPES,
+    PayloadEncryption, PieceText, PlacedGlyph, PrintField, PrintRole, Shading, ShadingPattern,
+    SoftMask, StateMask, StatedGlyphs, StreamedBuilder, Stroke, SubsetRefusal, TableAttributes,
+    TableScope, Tag, Target, TextPiece, TilingPattern, TilingType, TransparencyGroup,
+    MATHML_NAMESPACE, PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE, QUARTER_ARC, STANDARD_STRUCTURE_TYPES,
 };
 pub use build_text::{ContentTextError, ContentTextProblem};
 // `calc::keystroke` and `calc::validate` are deliberately *not* re-exported

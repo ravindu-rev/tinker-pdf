@@ -86,6 +86,7 @@
 //! somebody else's format this build actually reads, measured on the book in
 //! front of it rather than on a list of specifications.
 
+pub(crate) mod controls;
 mod formula;
 mod math_face;
 mod mathml;
@@ -1127,6 +1128,7 @@ fn synthesise_set(
         });
     }
     scale_formulas(&mut shelf, &mut chapters, &faces, &context, &mut css_budget);
+    size_controls(&mut chapters, &faces);
     // An SVG's text, measured with the faces it is set in, where a
     // bounding-box effect on it needed its box.
     let metrics = BookMetrics::with(&faces);
@@ -1302,6 +1304,15 @@ fn scale_formulas<R: read::Resources + ?Sized>(
             reading.tree = again.tree;
             reading.styles = again.styles;
         }
+    }
+}
+
+/// Has the controls of each chapter be as large as the faces make them, which are known by
+/// the sheets that the reading read ([`controls::size`]).
+fn size_controls(chapters: &mut [Chapter], faces: &FaceSet) {
+    let metrics = BookMetrics::with(faces);
+    for reading in chapters.iter_mut().filter_map(|own| own.reading.as_mut()) {
+        controls::size(&mut reading.tree, &reading.dom, &metrics);
     }
 }
 
@@ -2067,6 +2078,7 @@ fn compose_all<R: read::Resources + ?Sized>(
         });
     }
     scale_formulas(resources, &mut chapters, &faces, &context, &mut css_budget);
+    size_controls(&mut chapters, &faces);
     // `synthesise`'s second read of an SVG, for the same reason.
     for (chapter, bytes) in chapters.iter_mut().zip(svgs) {
         let unmeasured = chapter.svg.as_mut().filter(|scene| svg::unmeasured(scene));

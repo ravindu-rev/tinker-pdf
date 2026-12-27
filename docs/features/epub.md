@@ -1479,6 +1479,44 @@ measures it by the metrics Adobe publishes for it (`epub/math_face.rs`,
 token's own characters by `/ActualText` where the page draws others: the `x` the
 italic 𝑥 is drawn for, or the times sign that is invisible.
 
+**The controls of a form are drawn as they stand in the document** (HTML's
+Rendering, §15.3.10 and §15.5; `epub/controls.rs`). What a control is, what it
+says, whether it is on and what there is to choose from is read from its element
+by HTML's own rules (`Control::of`). It is boxes like any other: the cascade has
+its border, its ground, its padding and its font, over a user-agent sheet that
+draws it as the engine draws a form's fields, dark on white in a grey line.
+
+| Control | What is drawn | How large, where no style says |
+| --- | --- | --- |
+| `<input>` of `text`, `search`, `tel`, `url`, `email` and `password`, or of a type that there is not | its value, a dot for each character of a password; without one its `placeholder`, in grey | `size` characters wide, 20 where it has none: one of the widest and the rest of the average, of the printable characters of ASCII in its font |
+| `number` | its value, where that is a number | 10 characters |
+| `date`, `month`, `week`, `time`, `datetime-local` | its value where that is one, or in grey the form that one has, `yyyy-mm-dd` | as many characters as that |
+| `checkbox`, `radio` | a square, ticked where it is on, and a circle with a dot, by the marks of a field's widget; a `switch` is a track with its thumb at the end that it is at | 13 px square, a track twice as wide |
+| `range` | a line, and a thumb as far along it as the value is between `min` and `max`, at the nearest `step` | 129 × 16 px |
+| `color` | a patch of the colour, which is any that CSS has, on a button | 32 × 17 px and its edges |
+| `submit`, `reset`, `button`, `file`, `<button>` | its label, `Submit` or `Reset` where it has none, or what the element holds; `Choose file` and `No file chosen` | as its label |
+| `image` | the picture, or a button that says its `alt` | as the picture |
+| `hidden` | nothing | |
+| `<select>` of one | the option that is chosen, the last that says it is or the first that can be, and an arrow | as wide as the widest option |
+| `<select multiple>`, or with a `size` of more than 1 | its options in rows, a group's label bold over them and they an em further in; a chosen one on a band a quarter of the way from the ground to the ink | `size` rows high, 4 where it has none |
+| `<textarea>` | its text, broken where it has to be, or its `placeholder` | `cols` average characters wide and `rows` lines high, 20 and 2 |
+
+The text of a control of one line is in the middle of its height and on the
+baseline of the line that it stands on, whether or not there is any. What a list
+or a text area has no room for is cut off, laid out and not painted. No scroll bar
+and no button to count with is drawn, which are of no use on a page. A box to
+tick, a round one and a slider have no edges and no ground but their own, whatever
+a style sheet gives every `<input>`, and the first two are square and round however
+wide they are made, in the middle of that. `appearance` is not read, so with `none`
+each looks the same, and its state is seen. A control is grey, by the user-agent
+sheet, where it is `disabled`, or a `<fieldset>` that it is in is and it is not in
+the first legend of that. In a tagged document it is a `/Form` with the attributes
+of the `/PrintField` owner (14.8.5.6): what it is, whether it is on, and what its
+`aria-label` or its `title` calls it. The page has the looks of a form and no field
+(`html_form_controls.rs`). What is no control is as any element is: a `<meter>` and
+a `<progress>` are the text that they hold, and a `<fieldset>` is a block with no
+border of its own.
+
 **Reflowable and fixed-layout.** A reflowable book is paginated into
 `OpenOptions::page` (default 432 × 648 pt, 36 pt margin, 12 pt base size);
 the same book at two boxes must be stable on every target *and differ*,
@@ -1499,7 +1537,9 @@ something the item refers to, and `ArchiveReport::host_tally` says of how many i
 had an answer and of how many it had none. And the **conservation invariant**
 holds: every non-whitespace character of every content document in the spine
 appears exactly once in the paginated output, in document order — recomputed
-per book by `epub_conservation.rs`.
+per book by `epub_conservation.rs`. A form's controls are the exception: a page
+has what they show, a value that is an attribute and none of the options that are
+not chosen.
 
 **What a Mobipocket file holds.** The books of Mobipocket and of the readers that came
 after it, `.mobi`, `.prc`, `.azw` and the plain `.pdb` of PalmDOC, are read as far as

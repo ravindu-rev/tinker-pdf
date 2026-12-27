@@ -330,8 +330,9 @@ impl CssElement for Node {
     /// method sees one element and the ancestor walk would be the CSS crate
     /// asking a question only HTML can pose. And `readonly` is treated as
     /// applying to every `<input>`, where HTML applies it only to the text-like
-    /// types. Both are invisible in an EPUB, whose scripting is refused by
-    /// name and whose forms are inert either way.
+    /// types. Both are seen only where an author's sheet has a rule for the
+    /// state: the user-agent sheet has rules of its own for the controls in such
+    /// a `<fieldset>`.
     fn ui_state(&self) -> UiState {
         if !self.is_html() {
             return UiState::NONE;
