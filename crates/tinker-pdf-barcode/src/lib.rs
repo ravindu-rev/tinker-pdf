@@ -22,6 +22,18 @@ use std::fmt;
 pub use symbol::{Bar, ClearSpace, FourStateBars, Modules, Place, Rectangle, Symbol, Text};
 
 /// Why data makes no symbol: the rule of its symbology it breaks.
+///
+/// ```
+/// use tinker_pdf_barcode::postal::intelligent_mail;
+/// use tinker_pdf_barcode::BarcodeError;
+///
+/// let why = |tracking: &str| intelligent_mail(tracking, "").err();
+/// let (field, takes) = ("tracking code", "20 digits");
+/// assert_eq!(why("0123"), Some(BarcodeError::Length { field, characters: 4, takes }));
+/// let (position, character) = (19, 'x');
+/// let refused = BarcodeError::Character { field, position, character };
+/// assert_eq!(why("0123456709498765432x"), Some(refused));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum BarcodeError {

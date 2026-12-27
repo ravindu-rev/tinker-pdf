@@ -223,10 +223,6 @@ tinker_pdf_3d::scene
 tinker_pdf_3d::shown
 tinker_pdf_3d::texture
 tinker_pdf_3d::u3d
-tinker_pdf_barcode
-tinker_pdf_barcode::postal
-tinker_pdf_barcode::reed_solomon
-tinker_pdf_barcode::symbol
 tinker_pdf_cos::appearance::face
 tinker_pdf_cos::appearance::field
 tinker_pdf_cos::appearance::own

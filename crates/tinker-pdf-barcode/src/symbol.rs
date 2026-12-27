@@ -4,6 +4,19 @@
 use std::ops::Range;
 
 /// A symbol, for a caller to draw at the scale it wants.
+///
+/// ```
+/// use tinker_pdf_barcode::postal::intelligent_mail;
+/// use tinker_pdf_barcode::{Modules, Symbol};
+///
+/// let symbol: Symbol = intelligent_mail("01234567094987654321", "01234567891")?;
+/// // How wide and how high it is drawn with the space round it, in millimetres.
+/// let ((width, height), clear) = (symbol.modules.size(), symbol.clear_space);
+/// let drawn = (clear.left + width + clear.right, clear.above + height + clear.below);
+/// assert_eq!((drawn.0 / 1000, drawn.1 / 1000), (80, 5));
+/// assert!(matches!(symbol.modules, Modules::FourState(_)));
+/// # Ok::<(), tinker_pdf_barcode::BarcodeError>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Symbol {
     /// The dark modules.
@@ -19,6 +32,19 @@ pub struct Symbol {
 
 /// A symbol's dark modules, in the shape its symbology is printed in. Each
 /// shape states the unit its measures are in.
+///
+/// ```
+/// use tinker_pdf_barcode::postal::intelligent_mail;
+/// use tinker_pdf_barcode::Modules;
+///
+/// let modules: Modules = intelligent_mail("01234567094987654321", "")?.modules;
+/// let (width, height) = modules.size();
+/// // Every rectangle that is to be black lies within that.
+/// let all = modules.rectangles();
+/// assert!(all.iter().all(|bar| bar.x + bar.width <= width && bar.y + bar.height <= height));
+/// assert_eq!(all.len(), 65);
+/// # Ok::<(), tinker_pdf_barcode::BarcodeError>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Modules {
@@ -45,6 +71,19 @@ impl Modules {
 
 /// One dark rectangle: its lower left corner, up and to the right of the
 /// modules' own, and its size.
+///
+/// ```
+/// use tinker_pdf_barcode::postal::intelligent_mail;
+/// use tinker_pdf_barcode::Rectangle;
+///
+/// let symbol = intelligent_mail("01234567094987654321", "01234567891")?;
+/// // The first as a page's content draws it, in points: 72 to an inch of 25 400 micrometres.
+/// let Rectangle { x, y, width, height } = symbol.modules.rectangles()[0];
+/// let [x, y, width, height] = [x, y, width, height].map(|side| f64::from(side) * 72.0 / 25_400.0);
+/// let content = format!("{x:.2} {y:.2} {width:.2} {height:.2} re f");
+/// assert_eq!(content, "0.00 3.49 1.44 6.95 re f");
+/// # Ok::<(), tinker_pdf_barcode::BarcodeError>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rectangle {
     pub x: u32,
@@ -58,6 +97,19 @@ pub struct Rectangle {
 ///
 /// Every bar crosses the tracking region. An ascender runs `ascent` above it,
 /// a descender `descent` below it, and a full bar both.
+///
+/// ```
+/// use tinker_pdf_barcode::postal::intelligent_mail;
+/// use tinker_pdf_barcode::{Bar, FourStateBars, Modules};
+///
+/// let symbol = intelligent_mail("01234567094987654321", "01234567891")?;
+/// let Modules::FourState(bars) = &symbol.modules else { panic!("a post's bars") };
+/// let FourStateBars { bars, pitch, width, .. } = bars;
+/// assert_eq!(bars[..4], [Bar::Ascender, Bar::Ascender, Bar::Descender, Bar::Tracker]);
+/// // Half a millimetre of ink and a little more of paper, over and over.
+/// assert_eq!((*width, *pitch - *width), (508, 647));
+/// # Ok::<(), tinker_pdf_barcode::BarcodeError>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FourStateBars {
     /// The bars, from left to right.
@@ -109,6 +161,18 @@ impl FourStateBars {
 }
 
 /// The four states of a bar.
+///
+/// ```
+/// use tinker_pdf_barcode::postal::{australia_post, CustomerInformation};
+/// use tinker_pdf_barcode::{Bar, Modules};
+///
+/// // A customer's own coding, given as the bars it comes to.
+/// let own = [Bar::Full, Bar::Tracker, Bar::Ascender, Bar::Descender];
+/// let symbol = australia_post("39549554", CustomerInformation::Bars(&own), None)?;
+/// let Modules::FourState(bars) = &symbol.modules else { panic!("a post's bars") };
+/// assert!(bars.bars.windows(4).any(|four| four == own));
+/// # Ok::<(), tinker_pdf_barcode::BarcodeError>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Bar {
     /// The tracking region alone.
@@ -138,6 +202,16 @@ impl Bar {
 ///
 /// Beside four-state bars it is a length a post states whatever size the bars
 /// are printed at, so it does not shrink or grow with them.
+///
+/// ```
+/// use tinker_pdf_barcode::postal::intelligent_mail;
+/// use tinker_pdf_barcode::ClearSpace;
+///
+/// // An eighth of an inch on either side, in micrometres, however large the bars are drawn.
+/// let ClearSpace { left, right, .. } = intelligent_mail("01234567094987654321", "")?.clear_space;
+/// assert_eq!((left, right), (25_400 / 8, 25_400 / 8));
+/// # Ok::<(), tinker_pdf_barcode::BarcodeError>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ClearSpace {
     pub left: u32,
@@ -147,6 +221,18 @@ pub struct ClearSpace {
 }
 
 /// One piece of a symbol's human-readable text.
+///
+/// ```
+/// use tinker_pdf_barcode::postal::intelligent_mail;
+/// use tinker_pdf_barcode::{Place, Text};
+///
+/// let symbol = intelligent_mail("01234567094987654321", "01234")?;
+/// let [Text { characters, place, span }] = &symbol.text[..] else { panic!("one line of it") };
+/// assert_eq!((characters.as_str(), *place), ("01 234 567094 987654321 01234", Place::Above));
+/// // Set over all of the bars.
+/// assert_eq!(*span, 0..symbol.modules.size().0);
+/// # Ok::<(), tinker_pdf_barcode::BarcodeError>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Text {
     /// What it says.
@@ -159,6 +245,21 @@ pub struct Text {
 }
 
 /// Where a piece of text stands: beyond the clear space on that side.
+///
+/// ```
+/// use tinker_pdf_barcode::postal::intelligent_mail;
+/// use tinker_pdf_barcode::Place;
+///
+/// let symbol = intelligent_mail("01234567094987654321", "")?;
+/// // Where the text begins, up from the foot of the bars.
+/// let (height, clear) = (symbol.modules.size().1, symbol.clear_space);
+/// let foot = match symbol.text[0].place {
+///     Place::Above => i64::from(height + clear.above),
+///     Place::Below => -i64::from(clear.below),
+/// };
+/// assert_eq!(foot, 3_683 + 712);
+/// # Ok::<(), tinker_pdf_barcode::BarcodeError>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Place {
     /// Over the modules.

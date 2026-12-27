@@ -56,6 +56,16 @@ fn number(digits: impl Iterator<Item = u8>) -> u128 {
 /// The text is the two codes with a space between their fields (2.4.3), above
 /// the bars; it may stand below them, which is the publication's to say that
 /// asks for it (2.4.1).
+///
+/// ```
+/// use tinker_pdf_barcode::postal::intelligent_mail;
+///
+/// // The one that the Postal Service's own specification works through.
+/// let symbol = intelligent_mail("01234567094987654321", "01234567891")?;
+/// assert_eq!(symbol.modules.rectangles().len(), 65);
+/// assert_eq!(symbol.text[0].characters, "01 234 567094 987654321 01234 5678 91");
+/// # Ok::<(), tinker_pdf_barcode::BarcodeError>(())
+/// ```
 pub fn intelligent_mail(tracking: &str, routing: &str) -> Result<Symbol, BarcodeError> {
     const TRACKING: &str = "tracking code";
     const ROUTING: &str = "routing code";
@@ -234,6 +244,19 @@ const MAIL_BARS: [(u8, u8, u8, u8); 65] = [
 
 /// The formats of an Australia Post customer barcode, by the customer
 /// information each has room for.
+///
+/// ```
+/// use tinker_pdf_barcode::postal::{australia_post, AustraliaPostFormat, CustomerInformation};
+///
+/// let bars = |format: AustraliaPostFormat| {
+///     let symbol = australia_post("39549554", CustomerInformation::None, Some(format))?;
+///     Ok::<_, tinker_pdf_barcode::BarcodeError>(symbol.modules.rectangles().len())
+/// };
+/// assert_eq!(bars(AustraliaPostFormat::Standard)?, 37);
+/// assert_eq!(bars(AustraliaPostFormat::Customer2)?, 52);
+/// assert_eq!(bars(AustraliaPostFormat::Customer3)?, 67);
+/// # Ok::<(), tinker_pdf_barcode::BarcodeError>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AustraliaPostFormat {
     /// The Standard Customer Barcode, format control code 11: none.
@@ -265,6 +288,19 @@ impl AustraliaPostFormat {
 
 /// What the customer information field of an Australia Post barcode holds. The
 /// field is the customer's own, and so is the choice of its coding.
+///
+/// ```
+/// use tinker_pdf_barcode::postal::{australia_post, CustomerInformation};
+///
+/// let text = |information: CustomerInformation| {
+///     let symbol = australia_post("39549554", information, None)?;
+///     Ok::<_, tinker_pdf_barcode::BarcodeError>(symbol.text[0].characters.clone())
+/// };
+/// // The format that is taken is said first, and the check words last.
+/// assert_eq!(text(CustomerInformation::None)?, "11 39549554 54 17 53 58");
+/// assert_eq!(text(CustomerInformation::Characters("Ada 9"))?, "59 39549554 Ada 9 28 5 28 61");
+/// # Ok::<(), tinker_pdf_barcode::BarcodeError>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CustomerInformation<'a> {
     /// Nothing.
@@ -288,6 +324,20 @@ pub enum CustomerInformation<'a> {
 /// The text is the format control code, the sorting code, the information
 /// where it is characters, and the four check words, a space apart and above
 /// the bars.
+///
+/// ```
+/// use tinker_pdf_barcode::postal::{australia_post, AustraliaPostFormat, CustomerInformation};
+/// use tinker_pdf_barcode::BarcodeError;
+///
+/// let digits = CustomerInformation::Digits("12345");
+/// // The shortest format with room for ten bars is taken, unless one is named.
+/// let symbol = australia_post("39549554", digits, None)?;
+/// assert_eq!(symbol.modules.rectangles().len(), 52);
+/// let refused = australia_post("39549554", digits, Some(AustraliaPostFormat::Standard)).err();
+/// let field = "customer information";
+/// assert_eq!(refused, Some(BarcodeError::TooLong { field, bars: 10, holds: 0 }));
+/// # Ok::<(), BarcodeError>(())
+/// ```
 pub fn australia_post(
     sorting_code: &str,
     information: CustomerInformation<'_>,
@@ -458,6 +508,16 @@ fn post_character(character: char) -> Option<[Bar; 3]> {
 ///
 /// The bars are the manual's at 10 points. It allows from 8 points to 11.5, a
 /// scale of 0.8 to 1.15. It defines no text.
+///
+/// ```
+/// use tinker_pdf_barcode::postal::japan_post;
+///
+/// let symbol = japan_post("263-0023", "3-30-8")?;
+/// // As wide as it is at ten points, in micrometres, and with no text to it.
+/// assert_eq!(symbol.modules.size(), (79_800, 3_600));
+/// assert!(symbol.text.is_empty());
+/// # Ok::<(), tinker_pdf_barcode::BarcodeError>(())
+/// ```
 pub fn japan_post(postcode: &str, address: &str) -> Result<Symbol, BarcodeError> {
     const POSTCODE: &str = "postcode";
     // The third digit's hyphen is left out of the barcode.

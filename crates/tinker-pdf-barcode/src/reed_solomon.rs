@@ -110,6 +110,17 @@ impl Field {
 }
 
 /// Why words cannot be coded.
+///
+/// ```
+/// use tinker_pdf_barcode::reed_solomon::{CodeError, Field, ReedSolomon};
+///
+/// // Four check words beside words of four bits each, of which a code has 15 at the most.
+/// let code = ReedSolomon::new(Field::Gf16, 4)?;
+/// assert_eq!(code.check_words(&[1, 2, 3]).map(|words| words.len()), Ok(4));
+/// assert_eq!(code.check_words(&[16]), Err(CodeError::NotAnElement { word: 16, order: 16 }));
+/// assert_eq!(code.check_words(&[0; 12]), Err(CodeError::TooLong { words: 16, most: 15 }));
+/// # Ok::<(), CodeError>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CodeError {
     /// The words asked for, data and check words together, are more than the
