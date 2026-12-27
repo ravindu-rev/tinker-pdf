@@ -26,7 +26,7 @@ use crate::name::Name;
 #[cfg(test)]
 use crate::object::ObjRef;
 use crate::object::{Dict, Object};
-use crate::parse::{parse_indirect_at, parse_object_at};
+use crate::parse::{parse_indirect_in, parse_object_in};
 use crate::repair::{find_from, rfind_from};
 use crate::resolve::Looked;
 use crate::source::{Bytes, Window};
@@ -776,9 +776,16 @@ impl Walker<'_> {
         sink: &mut WarningSink,
         scratch: &mut WarningSink,
     ) -> Option<Attempt> {
+        // What a token is that the window ends in or right behind is not told: the
+        // next byte may make another of it.
+        let is_cut = |lexer: &Lexer<'_>| !reaches_end && lexer.at_eof();
         let start = window.local(at)?;
         let mut lexer = Lexer::at(window.bytes(), start);
-        if lexer.next_token(scratch).kind != TokenKind::Keyword(Keyword::Xref) {
+        let word = lexer.next_token(scratch);
+        if is_cut(&lexer) {
+            return Some(Attempt::Short);
+        }
+        if word.kind != TokenKind::Keyword(Keyword::Xref) {
             return None;
         }
 
@@ -789,10 +796,19 @@ impl Walker<'_> {
         loop {
             let save = lexer.offset();
             let token = lexer.next_token(scratch);
+            // On a streamed source this is far more often the window ending
+            // than the file ending, and the two are different facts: one is
+            // fetched, the other is warned about.
+            if is_cut(&lexer) {
+                return Some(Attempt::Short);
+            }
             match token.kind {
                 TokenKind::Keyword(Keyword::Trailer) => {
-                    let parsed =
-                        parse_object_at(window.bytes(), token.end, &self.names.table, sink);
+                    let (parsed, is_told) =
+                        parse_object_in(window.bytes(), token.end, &self.names.table, sink);
+                    if !is_told && !reaches_end {
+                        return Some(Attempt::Short);
+                    }
                     if let Object::Dict(dict) = parsed.object {
                         trailer = dict;
                     }
@@ -801,17 +817,15 @@ impl Walker<'_> {
                     break;
                 }
                 TokenKind::Eof => {
-                    // On a streamed source this is far more often the window
-                    // ending than the file ending, and the two are different
-                    // facts: one is fetched, the other is warned about.
-                    if !reaches_end {
-                        return Some(Attempt::Short);
-                    }
                     sink.warn(window.abs(save), WarningKind::XrefTrailerMissing);
                     break;
                 }
                 TokenKind::Int(first) => {
-                    let TokenKind::Int(count) = lexer.next_token(scratch).kind else {
+                    let count = lexer.next_token(scratch);
+                    if is_cut(&lexer) {
+                        return Some(Attempt::Short);
+                    }
+                    let TokenKind::Int(count) = count.kind else {
                         sink.warn(window.abs(save), WarningKind::XrefSubsectionMalformed);
                         break;
                     };
@@ -884,28 +898,29 @@ impl Walker<'_> {
         scratch: &mut WarningSink,
     ) -> Option<bool> {
         let Subsection { first, count } = run;
+        let is_cut = |lexer: &Lexer<'_>| !reaches_end && lexer.at_eof();
         for i in 0..count {
             let save = lexer.offset();
             let field1 = lexer.next_token(scratch);
+            if is_cut(lexer) {
+                return None;
+            }
             let TokenKind::Int(field1) = field1.kind else {
-                if field1.kind == TokenKind::Eof && !reaches_end {
-                    return None;
-                }
                 lexer.seek(save);
                 sink.warn(window.abs(save), WarningKind::XrefEntryMalformed);
                 return Some(false);
             };
             let field2 = lexer.next_token(scratch);
+            if is_cut(lexer) {
+                return None;
+            }
             let TokenKind::Int(field2) = field2.kind else {
-                if field2.kind == TokenKind::Eof && !reaches_end {
-                    return None;
-                }
                 lexer.seek(save);
                 sink.warn(window.abs(save), WarningKind::XrefEntryMalformed);
                 return Some(false);
             };
             let marker = lexer.next_token(scratch);
-            if marker.kind == TokenKind::Eof && !reaches_end {
+            if is_cut(lexer) {
                 return None;
             }
             let kind = window
@@ -951,12 +966,12 @@ impl Walker<'_> {
             let reaches_end = window.end() >= self.len;
             let local = window.local(at)?;
             let mut scratch = WarningSink::new();
-            let parsed = parse_indirect_at(window.bytes(), local, &self.names.table, &mut scratch);
+            let parsed = parse_indirect_in(window.bytes(), local, &self.names.table, &mut scratch);
             sink.add_steps(scratch.steps());
             match parsed {
-                Some(parsed) => break (window, parsed),
+                Some((parsed, is_told)) if is_told || reaches_end => break (window, parsed),
                 None if reaches_end => return None,
-                None => want = want.saturating_mul(2),
+                _ => want = want.saturating_mul(2),
             }
         };
         let mut scratch = WarningSink::new();

@@ -42,7 +42,7 @@ use crate::lexer::Lexer;
 use crate::limits::{self, Held};
 use crate::name::{Name, NameTable};
 use crate::objstm::{self, ObjStm, ObjStmCache};
-use crate::parse::{parse_indirect_at, parse_object_at, ParsedIndirect};
+use crate::parse::{parse_indirect_in, parse_object_at, ParsedIndirect};
 use crate::repair::{find_from, next_object_header, rfind_from, ScanIndex};
 use crate::resolve::Looked;
 use crate::security::{AuthError, AuthLevel, EncryptionReport, FileKeyError, OpenedBy};
@@ -3620,10 +3620,12 @@ impl CosDocument {
     /// A window that cut an object short would parse to a *different value*
     /// than the same bytes in one buffer, and ruling 4 does not allow the two
     /// to differ -- so the test is where the parse stopped, not whether it
-    /// returned something. A stream is judged on where its data begins rather
-    /// than on where its declared length ends: the dictionary and the `stream`
-    /// keyword are all this parse has to contain, and the data extent is the
-    /// document layer's own question (7.3.8.2).
+    /// returned something ([`parse_indirect_in`]). It stops behind the word
+    /// that follows the object, for half of `stream` is no stream. A stream is
+    /// judged on where its data begins rather than on where its declared
+    /// length ends: the dictionary, the `stream` keyword and the end of line
+    /// behind it are all this parse has to contain, and the data extent is
+    /// the document layer's own question (7.3.8.2).
     ///
     /// A document opened from a buffer gets the whole buffer as its window and
     /// takes one pass, exactly as it always did.
@@ -3668,32 +3670,24 @@ impl CosDocument {
                 }
             }
             let mut local = sink.apart();
-            let parsed = parse_indirect_at(window.bytes(), local_at, &self.names.table, &mut local);
+            let parsed = parse_indirect_in(window.bytes(), local_at, &self.names.table, &mut local);
             // A window that turns out too short is parsed again, larger: both
             // parses are the load's steps, and only the last one's warnings
             // are the object's.
             sink.add_steps(local.steps());
-            let Some(mut parsed) = parsed else {
-                // The header is there, and does not end in so short a window.
-                if reaches_end {
-                    return None;
+            let mut parsed = match parsed {
+                Some((parsed, is_told)) if is_told || reaches_end => parsed,
+                None if reaches_end => return None,
+                // The header is there, and the object does not end in so short
+                // a window. The ceiling was a guess about where the head ends;
+                // a parse that ran into it is the object saying otherwise, and
+                // the object wins.
+                _ => {
+                    ceiling = None;
+                    want = want.saturating_mul(2);
+                    continue;
                 }
-                ceiling = None;
-                want = want.saturating_mul(2);
-                continue;
             };
-            let consumed = match &parsed.object {
-                Object::Stream(stream) => stream.data_start,
-                _ => parsed.end_offset,
-            };
-            if !reaches_end && consumed >= window.bytes().len() as u64 {
-                // The ceiling was a guess about where the head ends; a parse
-                // that ran into it is the object saying otherwise, and the
-                // object wins.
-                ceiling = None;
-                want = want.saturating_mul(2);
-                continue;
-            }
             // Window offsets become document offsets. A stream records where
             // its data starts and that number is read against the document
             // afterwards, so leaving it window-relative would point every
@@ -4122,12 +4116,13 @@ fn linearized_open(
         // the file, and a file whose first object is anything else is simply
         // not linearized.
         let at = next_object_header(head.bytes(), 0)?;
-        let Some(first) = parse_indirect_at(head.bytes(), at, &probe, &mut scratch) else {
-            if reaches_end {
-                return None;
+        let first = match parse_indirect_in(head.bytes(), at, &probe, &mut scratch) {
+            Some((first, is_told)) if is_told || reaches_end => first,
+            None if reaches_end => return None,
+            _ => {
+                want = want.saturating_mul(2);
+                continue;
             }
-            want = want.saturating_mul(2);
-            continue;
         };
         let linearized = probe.intern(b"Linearized");
         let dict = first

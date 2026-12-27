@@ -11,6 +11,7 @@ mod written_support;
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
+use tinker_pdf_cos::limits::{OBJECT_WINDOW, XREF_SECTION_WINDOW};
 use tinker_pdf_cos::{
     pages, AuthLevel, ByteSource, CosDocument, CountingSource, DocumentBuilder, DocumentEditor,
     Encryption, LadderLevel, Name, ObjRef, Object, OpenError, ShreddedSource, SliceSource,
@@ -1399,4 +1400,144 @@ fn built(label: &str, builder: tinker_pdf_cos::DocumentBuilder) -> Vec<u8> {
     let bytes = builder.finish();
     written_support::authored(label, &bytes);
     bytes
+}
+
+/// `objects`, each with all that stands behind its number, and where each
+/// begins.
+fn laid_down(objects: &[String]) -> (Vec<u8>, Vec<usize>) {
+    let mut bytes = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, object) in objects.iter().enumerate() {
+        offsets.push(bytes.len());
+        bytes.extend_from_slice(format!("{} {object}", index + 1).as_bytes());
+    }
+    (bytes, offsets)
+}
+
+/// All that `doc` has: the rung it opened on, its trailer, its revisions, each
+/// object up to `last`, a long one by how it begins, and what was said.
+fn all_of(doc: &CosDocument, last: u32) -> (String, Vec<[String; 3]>, Vec<String>) {
+    let trailer = spelled(doc, &Object::Dict(doc.trailer().clone()));
+    let opened = format!("{:?}, {trailer}, {:?}", doc.ladder_level(), doc.revisions());
+    let short = |told: String| format!("{} of {told:.90}", told.len());
+    let objects = asked(doc, last).into_iter().map(|told| told.map(short));
+    (opened, objects.collect(), told(doc))
+}
+
+/// What is read of `bytes` from a source is what is read of them in a buffer.
+fn reads_alike(bytes: Vec<u8>, last: u32, of: &str) {
+    let buffered = CosDocument::open(bytes.clone()).expect("it opens");
+    let streamed = CosDocument::open_source(Arc::new(SliceSource::new(bytes)));
+    let streamed = streamed.expect("it opens");
+    assert_eq!(all_of(&streamed, last), all_of(&buffered, last), "{of}");
+}
+
+/// **Where a window ends says nothing of the file.** What is read from a source
+/// is read in as many bytes as are guessed to do and in more where they do not,
+/// and they do not where the reader came to the end of them: half of `stream` is
+/// a word that is none, half a reference a number, and half a trailer one that
+/// says less. So a window is had end at each byte of what tells, for an object,
+/// for a table and for a cross-reference stream, and each is what it is in a
+/// buffer.
+#[test]
+fn what_a_window_ends_in_reads_as_it_does_in_a_buffer() {
+    let catalog = "0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n".to_string();
+    let pages = "0 obj << /Type /Pages /Kids [] /Count 0 >> endobj\n".to_string();
+    // As much as no window has that begins before it.
+    let past = |window: u64| format!("0 obj ({}) endobj\n", "f".repeat(3 * window as usize));
+    let in_a_table = |objects: &[String]| {
+        let (mut bytes, offsets) = laid_down(objects);
+        let (table, size) = (bytes.len(), offsets.len() + 1);
+        let rows = offsets.iter().map(|at| format!("{at:010} 00000 n \n"));
+        let end = format!(
+            "xref\n0 {size}\n0000000000 65535 f \n{}trailer\n<< /Size {size} /Root 1 0 R >>\n\
+             startxref\n{table}\n%%EOF\n",
+            rows.collect::<String>()
+        );
+        bytes.extend_from_slice(end.as_bytes());
+        bytes
+    };
+    let far = past(OBJECT_WINDOW);
+    for body in [
+        "<< /Length 4 /A (b) >>\nstream\nDATA\nendstream",
+        "<< /Length 4 >>stream\r\nDATA\r\nendstream",
+        "<< /Length 4 >> stream\rDATA endstream",
+        "<< /Length 4 >> stream  \nDATA\nendstream",
+        "<< /Length 4 >> stream \t \r\nDATA\nendstream",
+        "<< /Length 7 >> stream \t DATA\nendstream",
+        "<< /Length 4 >> % one\nstream\nDATA\nendstream",
+        "<< /A [1 2 0 R] /B << /C <0a0b> >> >>",
+        "[ /Name#20 1.5 -7 true null (a (b) c) ]",
+        "2 0 R",
+        "2 0 % R\n",
+        "12345",
+        "-1.25",
+        "/Name#20of",
+        "(a \\(text\\))",
+        "<0a0b0>",
+        "true",
+    ] {
+        for behind in ["\nendobj\n", " endobj ", " % of it\nendobj\n", "\n"] {
+            let told = format!("\n{body}{behind}");
+            for cut in 0..told.len() + 3 {
+                let before = "3 0 obj %";
+                let blank = "-".repeat(OBJECT_WINDOW as usize - before.len() - cut);
+                let object = format!("0 obj %{blank}{told}");
+                let bytes = in_a_table(&[catalog.clone(), pages.clone(), object, far.clone()]);
+                reads_alike(bytes, 4, &format!("{cut} of {told:?}"));
+            }
+        }
+    }
+
+    // A table that a window ends in, from its second run of rows on.
+    let far = past(XREF_SECTION_WINDOW);
+    let info = "/Info << /Title (a title) >> /ID [<01234567> <89abcdef>]";
+    let (bytes, offsets) = laid_down(&[catalog.clone(), pages.clone(), far.clone()]);
+    let table = bytes.len();
+    let rows = 380;
+    let first = "0000000000 00000 f \n".repeat(rows - 1);
+    let first = format!("0000000000 65535 f \n{first}");
+    let entries = offsets.iter().map(|at| format!("{at:010} 00000 n \n"));
+    let told = format!(
+        "1 3\n{}trailer\n<< /Size {} /Root 1 0 R {info} >>\nstartxref\n{table}\n%%EOF\n",
+        entries.collect::<String>(),
+        rows + 1
+    );
+    for cut in 0..told.len() {
+        let head = format!("xref\n1000 {rows}\n");
+        let blank = XREF_SECTION_WINDOW as usize - head.len() - first.len() - cut;
+        let blank = " ".repeat(blank);
+        let more = " ".repeat(500);
+        let mut bytes = bytes.clone();
+        bytes.extend_from_slice(format!("{head}{blank}{first}{told}").as_bytes());
+        // The window is not the last of the file.
+        let at = bytes.len() - "%%EOF\n".len();
+        bytes.splice(at..at, more.bytes());
+        reads_alike(bytes, 3, &format!("a table, {cut}"));
+    }
+
+    // And the dictionary of a cross-reference stream (7.5.8).
+    let (bytes, offsets) = laid_down(&[catalog, pages, far]);
+    let table = bytes.len();
+    let mut rows = vec![0u8; 6];
+    for at in offsets.iter().chain([&table]) {
+        rows.push(1);
+        rows.extend_from_slice(&u32::try_from(*at).expect("a small file").to_be_bytes());
+        rows.push(0);
+    }
+    let told = format!(
+        "\n/Type /XRef /Size 5 /W [1 4 1] /Root 1 0 R {info} /Length {} >> stream\r\n",
+        rows.len()
+    );
+    for cut in 0..told.len() + 3 {
+        let before = "4 0 obj << %";
+        let blank = "-".repeat(XREF_SECTION_WINDOW as usize - before.len() - cut);
+        let mut bytes = bytes.clone();
+        bytes.extend_from_slice(format!("{before}{blank}{told}").as_bytes());
+        bytes.extend_from_slice(&rows);
+        let more = " ".repeat(500);
+        let end = format!("\nendstream endobj\nstartxref\n{table}\n{more}%%EOF\n");
+        bytes.extend_from_slice(end.as_bytes());
+        reads_alike(bytes, 4, &format!("a cross-reference stream, {cut}"));
+    }
 }

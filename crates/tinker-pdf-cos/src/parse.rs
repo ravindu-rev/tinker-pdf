@@ -51,12 +51,25 @@ pub fn parse_object_at(
     names: &NameTable,
     sink: &mut WarningSink,
 ) -> ParsedObject {
+    parse_object_in(buf, offset, names, sink).0
+}
+
+/// [`parse_object_at`] in bytes that the file may go on behind, and whether
+/// they tell what is there: where they end within what was read, or right
+/// behind it, the next byte may make something else of it.
+pub(crate) fn parse_object_in(
+    buf: &[u8],
+    offset: u64,
+    names: &NameTable,
+    sink: &mut WarningSink,
+) -> (ParsedObject, bool) {
     let mut parser = Parser::new(buf, offset, names);
     let object = parser.parse_object(sink);
-    ParsedObject {
+    let parsed = ParsedObject {
         object,
         end_offset: parser.offset(),
-    }
+    };
+    (parsed, !parser.lexer.at_eof())
 }
 
 /// Reads the indirect object whose `N G obj` header is at `offset`.
@@ -71,6 +84,19 @@ pub fn parse_indirect_at(
     names: &NameTable,
     sink: &mut WarningSink,
 ) -> Option<ParsedIndirect> {
+    parse_indirect_in(buf, offset, names, sink).map(|(parsed, _)| parsed)
+}
+
+/// [`parse_indirect_at`] in bytes that the file may go on behind, and whether
+/// they tell what is there, as those of [`parse_object_in`] do: with the word
+/// behind the object, which says whether it is a stream, and with the end of
+/// line behind that one, which says where its data begin.
+pub(crate) fn parse_indirect_in(
+    buf: &[u8],
+    offset: u64,
+    names: &NameTable,
+    sink: &mut WarningSink,
+) -> Option<(ParsedIndirect, bool)> {
     let mut parser = Parser::new(buf, offset, names);
 
     // The header is lexed into a scratch sink so that probing an offset that
@@ -85,10 +111,12 @@ pub fn parse_indirect_at(
     let previous = sink.set_context(Some(reference));
     let object = parser.parse_object(sink);
     let token = parser.next(sink);
+    let mut is_told = !parser.lexer.at_eof();
     let parsed = match token.kind {
         TokenKind::Keyword(Keyword::Stream) => match object {
             Object::Dict(dict) => {
-                let data_start = stream_data_start(buf, token.end, sink);
+                let (data_start, is_all) = stream_data_start(buf, token.end, sink);
+                is_told = is_told && is_all;
                 let len_hint = stream_len_hint(&dict, token.start, sink);
                 let end_offset = match len_hint {
                     Some(len) => data_start.saturating_add(len).min(buf.len() as u64),
@@ -130,24 +158,27 @@ pub fn parse_indirect_at(
         }
     };
     sink.set_context(previous);
-    Some(parsed)
+    Some((parsed, is_told))
 }
 
 /// 7.3.8.1: `stream` shall be followed by CRLF or LF. A lone CR, or blanks
 /// before the marker, are tolerated.
-fn stream_data_start(buf: &[u8], after_keyword: u64, sink: &mut WarningSink) -> u64 {
+///
+/// Where the data begin, and whether the bytes tell it: they may end before
+/// the marker does.
+fn stream_data_start(buf: &[u8], after_keyword: u64, sink: &mut WarningSink) -> (u64, bool) {
     let len = buf.len() as u64;
     let start = after_keyword.min(len);
     let at = |i: u64| -> Option<u8> { usize::try_from(i).ok().and_then(|i| buf.get(i).copied()) };
 
     match at(start) {
-        Some(b'\n') => return (start + 1).min(len),
+        Some(b'\n') => return (start + 1, true),
         Some(b'\r') => {
             if at(start + 1) == Some(b'\n') {
-                return (start + 2).min(len);
+                return (start + 2, true);
             }
             sink.warn(start, WarningKind::StreamKeywordBadEol);
-            return (start + 1).min(len);
+            return (start + 1, start + 1 < len);
         }
         _ => {}
     }
@@ -164,16 +195,16 @@ fn stream_data_start(buf: &[u8], after_keyword: u64, sink: &mut WarningSink) -> 
         skipped += 1;
     }
     match at(i) {
-        Some(b'\n') => (i + 1).min(len),
+        Some(b'\n') => (i + 1, true),
         Some(b'\r') => {
             if at(i + 1) == Some(b'\n') {
-                (i + 2).min(len)
+                (i + 2, true)
             } else {
-                (i + 1).min(len)
+                (i + 1, i + 1 < len)
             }
         }
         // No marker at all: the data starts where the keyword ended.
-        _ => start,
+        next => (start, next.is_some()),
     }
 }
 

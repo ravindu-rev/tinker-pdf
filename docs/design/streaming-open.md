@@ -566,6 +566,20 @@ chunking, ordering, or how many misses occurred on the way. The warning
 contract allows warnings to *arrive* lazily after open
 (`CosDocument::warnings` documents this), and none of them says of the document
 what is only so because a part of it had not arrived.
+
+Where a window ends says nothing of the file either. A window is as long as is
+guessed to do, and what was read in it is taken only where it told what is
+there. A reader that came to the end of its bytes throws away what it made of
+them and reads a larger window: half of `stream` is a word that is none, half
+a reference a number, and half a trailer one that says less. So an object is
+read with the word behind it, a stream with the end of line behind that, a
+cross-reference section with all of its trailer, and the end of a stream whose
+length does not say it with whatever tells that (`docs/features/opening.md`,
+"Three stream tiers"). `what_a_window_ends_in_reads_as_it_does_in_a_buffer`
+(`crates/tinker-pdf-cos/tests/streaming.rs`) has a window end at each byte of
+what tells, for every kind of object, for a table and for a cross-reference
+stream.
+
 `crates/tinker-pdf/tests/streaming_determinism.rs` holds the rest: every
 fixture renders from a buffer, from a `SliceSource` and from a
 `ShreddedSource` that splits every read adversarially, and each streamed
