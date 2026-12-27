@@ -204,7 +204,7 @@ pub use form::{
 };
 pub use gif_embed::{gif_image, gif_later_images};
 pub use host_security::{
-    EncryptedItem, EncryptedKind, EncryptionDictionary, EncryptionEntry, EncryptionValue,
+    EncryptedItem, EncryptedKind, EncryptionDictionary, EncryptionEntry, EncryptionEntryValue,
     HandlerFault, HostKey, SecurityHandler, Unlocked,
 };
 pub use jbig2_embed::{jbig2_image, Jbig2ImageData, Jbig2ImageError, Jbig2PageData};

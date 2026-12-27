@@ -31,7 +31,7 @@ use crate::security::{AuthLevel, EncryptionCipher, StandardDecryptor};
 ///
 /// ```
 /// use tinker_pdf_cos::{
-///     EncryptionCipher, EncryptionDictionary, EncryptionValue, HostKey, SecurityHandler,
+///     EncryptionCipher, EncryptionDictionary, EncryptionEntryValue, HostKey, SecurityHandler,
 ///     Unlocked,
 /// };
 ///
@@ -43,7 +43,7 @@ use crate::security::{AuthLevel, EncryptionCipher, StandardDecryptor};
 ///         if dictionary.handler() != b"Vendor.Secure" {
 ///             return Unlocked::No;
 ///         }
-///         let Some(EncryptionValue::Int(17)) = dictionary.get(b"KeyNumber") else {
+///         let Some(EncryptionEntryValue::Int(17)) = dictionary.get(b"KeyNumber") else {
 ///             return Unlocked::No; // A key this host was never given.
 ///         };
 ///         Unlocked::Key(HostKey::new(vec![0x5a; 16], EncryptionCipher::Aes128))
@@ -66,6 +66,21 @@ pub trait SecurityHandler: Send + Sync {
     fn decrypt(&self, item: EncryptedItem, data: &[u8]) -> Option<Vec<u8>> {
         let _ = (item, data);
         None
+    }
+}
+
+/// A pair of functions is a handler: the first unlocks and the second decrypts.
+impl<U, D> SecurityHandler for (U, D)
+where
+    U: Fn(&EncryptionDictionary) -> Unlocked + Send + Sync,
+    D: Fn(EncryptedItem, &[u8]) -> Option<Vec<u8>> + Send + Sync,
+{
+    fn unlock(&self, dictionary: &EncryptionDictionary) -> Unlocked {
+        self.0(dictionary)
+    }
+
+    fn decrypt(&self, item: EncryptedItem, data: &[u8]) -> Option<Vec<u8>> {
+        self.1(item, data)
     }
 }
 
@@ -198,7 +213,7 @@ impl std::error::Error for HandlerFault {}
 #[non_exhaustive]
 pub struct EncryptionDictionary {
     /// Every entry, in the file's order. A value the dictionary refers to is an
-    /// [`EncryptionValue::Ref`]: what is in another object is not looked up,
+    /// [`EncryptionEntryValue::Ref`]: what is in another object is not looked up,
     /// since whether that is encrypted is what is being asked.
     pub entries: Vec<EncryptionEntry>,
     /// The first string of the file's `/ID` (14.4), which handlers mix into
@@ -212,13 +227,13 @@ pub struct EncryptionEntry {
     /// The key, without its `/`.
     pub key: Vec<u8>,
     /// What it says.
-    pub value: EncryptionValue,
+    pub value: EncryptionEntryValue,
 }
 
 /// A value in an encryption dictionary (7.3).
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
-pub enum EncryptionValue {
+pub enum EncryptionEntryValue {
     /// `null`.
     Null,
     /// `true` or `false`.
@@ -232,7 +247,7 @@ pub enum EncryptionValue {
     /// A name, without its `/`.
     Name(Vec<u8>),
     /// An array.
-    Array(Vec<EncryptionValue>),
+    Array(Vec<EncryptionEntryValue>),
     /// A dictionary, in the file's order.
     Dict(Vec<EncryptionEntry>),
     /// A reference to another object.
@@ -242,7 +257,7 @@ pub enum EncryptionValue {
 impl EncryptionDictionary {
     /// What `key` says, the first time it is there.
     #[must_use]
-    pub fn get(&self, key: &[u8]) -> Option<EncryptionValue> {
+    pub fn get(&self, key: &[u8]) -> Option<EncryptionEntryValue> {
         let entry = self.entries.iter().find(|entry| entry.key == key)?;
         Some(entry.value.clone())
     }
@@ -251,7 +266,7 @@ impl EncryptionDictionary {
     #[must_use]
     pub fn handler(&self) -> Vec<u8> {
         match self.get(b"Filter") {
-            Some(EncryptionValue::Name(name) | EncryptionValue::String(name)) => name,
+            Some(EncryptionEntryValue::Name(name) | EncryptionEntryValue::String(name)) => name,
             _ => Vec::new(),
         }
     }
@@ -279,24 +294,24 @@ fn spelled(name: Name, names: &NameTable) -> Vec<u8> {
 }
 
 /// The parser bounded how deep a value goes, by the same number.
-fn value_of(object: &Object, names: &NameTable, depth: u32) -> EncryptionValue {
+fn value_of(object: &Object, names: &NameTable, depth: u32) -> EncryptionEntryValue {
     if depth > crate::limits::MAX_NEST_DEPTH {
-        return EncryptionValue::Null;
+        return EncryptionEntryValue::Null;
     }
     match object {
         // A stream is an object of its own, and never in a dictionary.
-        Object::Null | Object::Stream(_) => EncryptionValue::Null,
-        Object::Bool(value) => EncryptionValue::Bool(*value),
-        Object::Int(value) => EncryptionValue::Int(*value),
-        Object::Real(value) => EncryptionValue::Real(*value),
-        Object::String(string) => EncryptionValue::String(string.bytes.clone()),
-        Object::Name(name) => EncryptionValue::Name(spelled(*name, names)),
+        Object::Null | Object::Stream(_) => EncryptionEntryValue::Null,
+        Object::Bool(value) => EncryptionEntryValue::Bool(*value),
+        Object::Int(value) => EncryptionEntryValue::Int(*value),
+        Object::Real(value) => EncryptionEntryValue::Real(*value),
+        Object::String(string) => EncryptionEntryValue::String(string.bytes.clone()),
+        Object::Name(name) => EncryptionEntryValue::Name(spelled(*name, names)),
         Object::Array(items) => {
             let items = items.iter().map(|item| value_of(item, names, depth + 1));
-            EncryptionValue::Array(items.collect())
+            EncryptionEntryValue::Array(items.collect())
         }
-        Object::Dict(dict) => EncryptionValue::Dict(entries_of(dict, names, depth + 1)),
-        Object::Ref(to) => EncryptionValue::Ref(*to),
+        Object::Dict(dict) => EncryptionEntryValue::Dict(entries_of(dict, names, depth + 1)),
+        Object::Ref(to) => EncryptionEntryValue::Ref(*to),
     }
 }
 

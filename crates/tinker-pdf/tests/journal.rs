@@ -37,8 +37,8 @@ use tinker_pdf::{
     annotate, bates, clean, outline_text, redact, trim, write, Annotation, ArchivalLevel,
     ArchivalPart, ArchivalProfile, DestKind, Dict, Document, DocumentBuilder, DocumentEditor,
     Encryption, FieldKind, FieldValue, HostResources, JournalError, Merge, MergeOptions, ObjRef,
-    Object, OutlineEntry, PageBoundary, PdfString, Rect, ResourceName, ResourceProvider,
-    SaveOptions, StampPlacement, Stamps, Target, WriteMode, WriteOptions,
+    Object, OutlineEntry, PageBoundary, PayloadEncryption, PdfString, Rect, ResourceName,
+    ResourceProvider, SaveOptions, StampPlacement, Stamps, Target, WriteMode, WriteOptions,
 };
 
 /// A pass over a document that changes something.
@@ -372,7 +372,7 @@ fn passes() -> Vec<Row> {
                 }),
                 ..WriteOptions::default()
             });
-            let payload = NewEncryptedPayload::new(sealed, "Standard");
+            let payload = NewEncryptedPayload::new(sealed, PayloadEncryption::new("Standard"));
             wrapper::wrap(editor, &payload).expect("a cover");
         }),
         row("merge::Merge", |document, editor| {

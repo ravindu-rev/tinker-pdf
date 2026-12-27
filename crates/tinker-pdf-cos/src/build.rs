@@ -6076,6 +6076,13 @@ impl PayloadEncryption {
         }
     }
 
+    /// The same of a version of that filter.
+    #[must_use]
+    pub fn version(mut self, version: &str) -> PayloadEncryption {
+        self.version = Some(version.to_owned());
+        self
+    }
+
     /// Whether both entries can be written as names: neither is empty, nor has a
     /// NUL (7.3.5).
     #[must_use]

@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use legacy_support::{Legacy, PAGE, TITLE};
 use tinker_pdf::{
     AuthError, AuthLevel, Document, DocumentError, EncryptedItem, EncryptedKind, Encryption,
-    EncryptionCipher, EncryptionDictionary, EncryptionValue, HandlerFault, HostKey, ObjRef,
+    EncryptionCipher, EncryptionDictionary, EncryptionEntryValue, HandlerFault, HostKey, ObjRef,
     OpenError, OpenOptions, OpenedBy, SaveRefusal, SecurityHandler, SliceSource, Unlocked,
     WriteMode, WriteOptions,
 };
@@ -194,13 +194,13 @@ fn a_host_decrypts_a_document_an_object_at_a_time() {
         panic!("asked once");
     };
     assert_eq!(dictionary.handler(), b"Vendor.Secure");
-    assert_eq!(dictionary.get(b"V"), Some(EncryptionValue::Int(0)));
+    assert_eq!(dictionary.get(b"V"), Some(EncryptionEntryValue::Int(0)));
     assert_eq!(dictionary.get(b"Missing"), None);
     assert_eq!(
         dictionary.identifier.as_deref(),
         Some(&legacy_support::ID[..])
     );
-    let Some(EncryptionValue::Dict(scheme)) = dictionary.get(b"Scheme") else {
+    let Some(EncryptionEntryValue::Dict(scheme)) = dictionary.get(b"Scheme") else {
         panic!("{dictionary:?}");
     };
     let of = |key: &[u8]| {
@@ -211,18 +211,21 @@ fn a_host_decrypts_a_document_an_object_at_a_time() {
     };
     assert_eq!(
         of(b"Name"),
-        Some(&EncryptionValue::String(b"Shift".to_vec()))
+        Some(&EncryptionEntryValue::String(b"Shift".to_vec()))
     );
     assert_eq!(
         of(b"Rounds"),
-        Some(&EncryptionValue::Array(vec![
-            EncryptionValue::Int(1),
-            EncryptionValue::Real(2.5),
-            EncryptionValue::Bool(true),
-            EncryptionValue::Null,
+        Some(&EncryptionEntryValue::Array(vec![
+            EncryptionEntryValue::Int(1),
+            EncryptionEntryValue::Real(2.5),
+            EncryptionEntryValue::Bool(true),
+            EncryptionEntryValue::Null,
         ]))
     );
-    assert_eq!(of(b"Next"), Some(&EncryptionValue::Ref(ObjRef::new(3, 0))));
+    assert_eq!(
+        of(b"Next"),
+        Some(&EncryptionEntryValue::Ref(ObjRef::new(3, 0)))
+    );
 }
 
 /// A handler that has AES-256's key and decrypts with it itself.

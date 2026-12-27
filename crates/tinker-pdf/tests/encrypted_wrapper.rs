@@ -56,9 +56,9 @@ fn carried(document: &Document, payload: &EncryptedPayload) -> Vec<u8> {
 fn a_wrapper_yields_its_payload_byte_for_byte() {
     for (subtype, data) in payloads() {
         let mut editor = cover().editor();
-        let payload = NewEncryptedPayload::new(data.clone(), subtype)
-            .version("3.1")
-            .description("The report itself");
+        let payload =
+            NewEncryptedPayload::new(data.clone(), PayloadEncryption::new(subtype).version("3.1"))
+                .description("The report itself");
         let stream = wrapper::wrap(&mut editor, &payload).expect("wrapped");
         assert_eq!(
             tinker_pdf_cos::embedded::encrypted_payload(&editor).and_then(|found| found.stream),
@@ -139,7 +139,8 @@ fn what_the_cover_has_stays_beside_the_payload() {
         ..EmbeddedFile::default()
     };
     editor.attach_file(&notes).expect("attached");
-    let payload = NewEncryptedPayload::new(sealed.clone(), vendor).named("part-1.pdf");
+    let payload = NewEncryptedPayload::new(sealed.clone(), PayloadEncryption::new(vendor))
+        .named("part-1.pdf");
     wrapper::wrap(&mut editor, &payload).expect("wrapped");
     let bytes = editor.save(&WriteOptions {
         version: (2, 0),
@@ -178,7 +179,7 @@ fn a_payload_opens_for_whoever_can_open_it() {
     let [(vendor, vendors), (standard, standards)] = payloads();
     let wrapped = |subtype: &str, data: Vec<u8>| {
         let mut editor = cover().editor();
-        let payload = NewEncryptedPayload::new(data, subtype);
+        let payload = NewEncryptedPayload::new(data, PayloadEncryption::new(subtype));
         wrapper::wrap(&mut editor, &payload).expect("wrapped");
         let wrapped = Document::open(editor.save(&WriteOptions::default())).expect("opens");
         let found = wrapped.encrypted_payload().expect("it carries one");
@@ -218,18 +219,18 @@ fn what_cannot_be_wrapped_is_refused() {
         assert!(after == before, "nothing was written");
         error
     };
-    let good = || NewEncryptedPayload::new(sealed.clone(), vendor);
+    let good = || NewEncryptedPayload::new(sealed.clone(), PayloadEncryption::new(vendor));
 
     let plain = include_bytes!("../../../testdata/simple-text.pdf").to_vec();
     for data in [plain, b"no document at all".to_vec(), Vec::new()] {
-        let payload = NewEncryptedPayload::new(data, vendor);
+        let payload = NewEncryptedPayload::new(data, PayloadEncryption::new(vendor));
         let error = refused(&mut cover().editor(), payload);
         assert_eq!(error, WrapError::NotEncrypted);
     }
     for payload in [
-        NewEncryptedPayload::new(sealed.clone(), ""),
-        good().version(""),
-        NewEncryptedPayload::new(sealed.clone(), "a\0b"),
+        NewEncryptedPayload::new(sealed.clone(), PayloadEncryption::new("")),
+        NewEncryptedPayload::new(sealed.clone(), PayloadEncryption::new(vendor).version("")),
+        NewEncryptedPayload::new(sealed.clone(), PayloadEncryption::new("a\0b")),
     ] {
         assert_eq!(refused(&mut cover().editor(), payload), WrapError::Name);
     }

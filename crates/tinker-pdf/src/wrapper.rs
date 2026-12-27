@@ -55,14 +55,13 @@ pub struct NewEncryptedPayload {
 }
 
 impl NewEncryptedPayload {
-    /// `data`, an encrypted PDF, with `subtype` for its encrypted payload
-    /// dictionary's `/Subtype`.
+    /// `data`, an encrypted PDF, and what is to be said of how it is encrypted.
     #[must_use]
-    pub fn new(data: Vec<u8>, subtype: &str) -> NewEncryptedPayload {
+    pub fn new(data: Vec<u8>, encryption: PayloadEncryption) -> NewEncryptedPayload {
         NewEncryptedPayload {
             name: "payload.pdf".to_owned(),
             data,
-            encryption: PayloadEncryption::new(subtype),
+            encryption,
             description: None,
         }
     }
@@ -71,13 +70,6 @@ impl NewEncryptedPayload {
     #[must_use]
     pub fn named(mut self, name: &str) -> NewEncryptedPayload {
         self.name = name.to_owned();
-        self
-    }
-
-    /// The same with `version` for the dictionary's `/Version`.
-    #[must_use]
-    pub fn version(mut self, version: &str) -> NewEncryptedPayload {
-        self.encryption.version = Some(version.to_owned());
         self
     }
 
@@ -164,7 +156,8 @@ impl From<PortfolioError> for WrapError {
 /// cover.add_page(200.0, 100.0, |_| {});
 /// let cover = Document::open(cover.finish())?;
 /// let mut editor = cover.editor();
-/// let payload = NewEncryptedPayload::new(sealed.clone(), "Standard");
+/// let encryption = PayloadEncryption::new("Standard");
+/// let payload = NewEncryptedPayload::new(sealed.clone(), encryption);
 /// wrapper::wrap(&mut editor, &payload)?;
 /// let bytes = editor.save(&WriteOptions {
 ///     version: (2, 0),

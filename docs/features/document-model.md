@@ -378,7 +378,7 @@ first. It has the file's names and description, its stream, whose bytes
 `embedded_file_data` reads, and what `/EP` says of its encryption, `/Subtype` and
 `/Version`, as they are written. Those bytes are a document to open as any other, with a
 password or by a host's `SecurityHandler` ([encryption](encryption.md)).
-`wrapper::wrap(&mut editor, &NewEncryptedPayload::new(bytes, subtype))` makes a wrapper
+`wrapper::wrap(&mut editor, &NewEncryptedPayload::new(bytes, encryption))` makes a wrapper
 of the document an editor has: the file attached and in the catalog's `/AF`, with those
 entries, and a collection that opens it first (`/D`) and does not show a list
 (`/View /H`). It is filed as `payload.pdf` unless the caller has another name for it,

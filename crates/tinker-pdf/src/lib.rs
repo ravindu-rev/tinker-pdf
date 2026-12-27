@@ -958,7 +958,7 @@ pub use tinker_pdf_cos::{
     EmbeddedFileData, EmbeddedFileInfo, EncryptedPayload, FileChecksum, PayloadEncryption,
 };
 pub use tinker_pdf_cos::{
-    EncryptedItem, EncryptedKind, EncryptionDictionary, EncryptionEntry, EncryptionValue,
+    EncryptedItem, EncryptedKind, EncryptionDictionary, EncryptionEntry, EncryptionEntryValue,
     HandlerFault, HostKey, SecurityHandler, Unlocked,
 };
 pub use tinker_pdf_cos::{EntropySource, PubSecError, PublicKeyEncryption, Recipient, SealError};
