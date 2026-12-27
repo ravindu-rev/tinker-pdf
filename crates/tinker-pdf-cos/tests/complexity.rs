@@ -483,9 +483,9 @@ fn strings_without_an_end_are_not_held_for_each_object_that_has_one() {
     }
 }
 
-/// So it is of a document opened over another and what was appended to it, which
-/// reads what that leaves alone through the other (P-17.4): neither of the two
-/// holds what the other has no room for.
+/// So it is of a document opened over another and what was appended to it
+/// (P-17.4), in which such a string goes on into that: each of the two holds no
+/// more than its own bytes have room for.
 #[test]
 fn a_reopened_document_holds_no_more_of_them() {
     let n = 600;
@@ -506,12 +506,14 @@ fn a_reopened_document_holds_no_more_of_them() {
          trailer\n<< /Size {size} /Root 1 0 R /Prev {table} >>\nstartxref\n{}\n%%EOF\n",
         at + "2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n".len()
     );
+    let joined = format!("{text}{update}");
     let most = 8 * file.len() as u64;
     let base = Arc::new(CosDocument::open(file).expect("the base opens"));
     let reopened = CosDocument::reopen(&base, update.into_bytes()).expect("it reopens");
     assert_eq!(reopened.full_open, None, "only the update was read");
     let numbers: Vec<u32> = (3..3 + n).collect();
-    without_an_end(&reopened.document, &numbers, &text, most);
+    let of_both = most + 8 * joined.len() as u64;
+    without_an_end(&reopened.document, &numbers, &joined, of_both);
     without_an_end(&base, &numbers, &text, most);
 }
 
