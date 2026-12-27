@@ -79,6 +79,32 @@ pub use literals::literals;
 /// Remedy: calculate the value in the host and write it with
 /// `DocumentEditor::set_field_value`, or have the script written within what
 /// `docs/features/forms.md` lists.
+/// A sum that uses what a form's scripts have not got here. The whole pass is refused, and it
+/// says which field's script was the reason:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     Action, ActionPlace, CosDocument, DocumentBuilder, DocumentEditor, FieldEvent, NewField,
+/// #     NewFieldKind, Rect, Script,
+/// # };
+/// use tinker_pdf_cos::{CalcError, ScriptError};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 80.0, y1: 40.0 };
+/// # let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// # editor.add_field(&NewField::new("total", kind))?;
+/// let source = Script::Source("event.value = Math.random();".to_string());
+/// let sum = ActionPlace::Field { name: "total".to_string(), event: FieldEvent::Calculate };
+/// editor.set_actions(&sum, &[Action::JavaScript(source)])?;
+/// let Err(CalcError::Script { field, reason }) = editor.recalculate() else {
+///     return Err("it was run".into());
+/// };
+/// assert_eq!((field.as_str(), reason), ("total", ScriptError::UnknownName));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ScriptError {
     /// Source past [`limits::MAX_SCRIPT_LEN`], or a `/JS` the field model
@@ -273,6 +299,18 @@ pub trait Host {
 /// catalog `/AA`. They are a *class* rather than a script, because a policy
 /// that had to name individual scripts would be a policy nobody could write
 /// before opening the file.
+///
+/// What a user is told of a form whose scripts a host does not run:
+///
+/// ```
+/// use tinker_pdf_cos::{ScriptPolicy, Trigger};
+///
+/// let of_the_form = [Trigger::Calculate, Trigger::Keystroke, Trigger::Validate];
+/// let policy = ScriptPolicy::default();
+/// let refused = of_the_form.into_iter().filter(|trigger| !policy.allows(*trigger));
+/// let refused: Vec<&str> = refused.map(Trigger::name).collect();
+/// assert_eq!(refused, ["keystroke", "validate"]);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Trigger {
     /// `/AA /C` — recalculate a field when another changes.
@@ -340,6 +378,19 @@ impl core::fmt::Display for Trigger {
 /// also only ever raised against a script that is *there* — a form with no
 /// calculate action computes the same empty answer under every policy,
 /// because a policy refuses what there is to run rather than what is absent.
+///
+/// A viewer that has fields checked as they are filled in, and what it keeps of that among its
+/// settings:
+///
+/// ```
+/// use tinker_pdf_cos::{ScriptPolicy, Trigger};
+///
+/// let viewer = ScriptPolicy::default().allow(Trigger::Keystroke).allow(Trigger::Validate);
+/// assert!(viewer.allows(Trigger::Validate) && !viewer.allows(Trigger::Document));
+///
+/// let setting: u32 = viewer.bits();
+/// assert_eq!(ScriptPolicy::from_bits(setting), viewer);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ScriptPolicy {
     calculate: bool,
@@ -368,6 +419,31 @@ impl ScriptPolicy {
     ///
     /// For a host that reads a form's scripts as data and runs none of them,
     /// which is what the surfacing API was built for.
+    ///
+    /// A form that has something to run says so:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     Action, ActionPlace, CalcError, CosDocument, DocumentBuilder, DocumentEditor,
+    /// #     FieldEvent, NewField, NewFieldKind, Rect, Script, ScriptPolicy, Trigger,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 80.0, y1: 40.0 };
+    /// # let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+    /// # editor.add_field(&NewField::new("total", kind))?;
+    /// # let sum = ActionPlace::Field { name: "total".to_string(), event: FieldEvent::Calculate };
+    /// # editor.set_actions(
+    /// #     &sum,
+    /// #     &[Action::JavaScript(Script::Source("event.value = 1;".into()))],
+    /// # )?;
+    /// let refused = editor.recalculate_under(ScriptPolicy::nothing());
+    /// let subject = "total".to_string();
+    /// assert_eq!(refused, Err(CalcError::Refused { trigger: Trigger::Calculate, subject }));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn nothing() -> ScriptPolicy {
         ScriptPolicy {
@@ -385,6 +461,14 @@ impl ScriptPolicy {
     /// Named rather than assembled from six `allow` calls, because a host
     /// that means "run this document's scripts" should say so in one place
     /// that a reader can grep for.
+    ///
+    /// All that a form does, and nothing that is done as the document is closed, saved or printed:
+    ///
+    /// ```
+    /// # use tinker_pdf_cos::{ScriptPolicy, Trigger};
+    /// let all_but_one = ScriptPolicy::everything().deny(Trigger::Catalog);
+    /// assert!(all_but_one.allows(Trigger::Document) && !all_but_one.allows(Trigger::Catalog));
+    /// ```
     #[must_use]
     pub fn everything() -> ScriptPolicy {
         ScriptPolicy {
@@ -1285,6 +1369,25 @@ fn is_reserved(word: &str) -> bool {
 /// the order the caller adds sources in, which for a document is the name
 /// tree's own ordering — fixed, so the table is the same on every run
 /// (ruling 4).
+///
+/// What the scripts of a document give those of its fields to call:
+///
+/// ```
+/// use tinker_pdf_cos::{ScriptError, ScriptScope};
+///
+/// let mut scope = ScriptScope::empty();
+/// assert!(scope.is_empty());
+/// scope.define("function net(x) { return x / 1.2; }")?;
+/// let defined = scope
+///     .define("function tax(x) { return x - net(x); } function gross(x) { return x * 1.2; }")?;
+/// assert_eq!((defined, scope.len()), (2, 3));
+/// assert_eq!(scope.names(), ["net", "tax", "gross"]);
+/// assert!(scope.defines("tax") && !scope.defines("discount"));
+///
+/// // What would run as the document is opened is no definition.
+/// assert_eq!(scope.define("var rate = 1.2;"), Err(ScriptError::NotADefinition));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default)]
 pub struct ScriptScope {
     functions: Vec<FnDef>,

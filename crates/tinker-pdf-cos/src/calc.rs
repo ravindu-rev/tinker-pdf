@@ -61,6 +61,37 @@ use crate::script::{self, Budget, Host, ScriptError, ScriptPolicy, ScriptScope, 
 ///
 /// Every variant means **nothing was written**, which is the same contract
 /// `FillRejection` gives one field down.
+///
+/// What a user is told where the sums of a form cannot be made:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     Action, ActionPlace, CosDocument, DocumentBuilder, DocumentEditor, FieldEvent, NewField,
+/// #     NewFieldKind, Rect, Script, ScriptPolicy, Trigger,
+/// # };
+/// use tinker_pdf_cos::{CalcError, FieldValue};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 80.0, y1: 40.0 };
+/// # let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// # editor.add_field(&NewField::new("total", kind))?;
+/// # let on = |event| ActionPlace::Field { name: "total".to_string(), event };
+/// # let script = |text: &str| [Action::JavaScript(Script::Source(text.to_string()))];
+/// # editor.set_actions(&on(FieldEvent::Calculate), &script("event.value = -5;"))?;
+/// # editor.set_actions(&on(FieldEvent::Validate), &script("event.rc = event.value >= 0;"))?;
+/// let checked = ScriptPolicy::default().allow(Trigger::Validate);
+/// let said = match editor.recalculate_under(checked) {
+///     Ok(_) => String::new(),
+///     Err(CalcError::Invalid { field, value }) => format!("{field} cannot be {value}"),
+///     Err(other) => other.to_string(),
+/// };
+/// assert_eq!(said, "total cannot be -5");
+/// assert_eq!(editor.fields()[0].value, FieldValue::None, "and nothing is written");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CalcError {
     /// A script would not run. Names the field whose action it was
@@ -160,6 +191,42 @@ impl std::error::Error for CalcError {}
 ///
 /// The value the event runs against is the field's own and is not here: the
 /// editor knows it, and asking a caller for it twice invites two answers.
+///
+/// A field that takes digits alone, asked as each character is typed and again as the user is
+/// done with it:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     Action, ActionPlace, CosDocument, DocumentBuilder, DocumentEditor, FieldEvent, NewField,
+/// #     NewFieldKind, Rect, Script,
+/// # };
+/// use tinker_pdf_cos::{EventVerdict, Keystroke, ScriptPolicy, Trigger};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 80.0, y1: 40.0 };
+/// # let kind = NewFieldKind::Text { page: 0, rect, value: Some("4".into()), max_len: None };
+/// # editor.add_field(&NewField::new("copies", kind))?;
+/// # let keys = ActionPlace::Field { name: "copies".to_string(), event: FieldEvent::Keystroke };
+/// # let source =
+/// #     "if (event.change != '' && (event.change < '0' || event.change > '9')) event.rc = false;";
+/// # editor.set_actions(&keys, &[Action::JavaScript(Script::Source(source.to_string()))])?;
+/// let policy = ScriptPolicy::default().allow(Trigger::Keystroke);
+/// let typed = |change: &str| Keystroke {
+///     change: change.to_string(),
+///     selection: (1, 1), // After the one character that is there.
+///     will_commit: false,
+/// };
+/// let digit = editor.keystroke("copies", &typed("2"), policy)?;
+/// assert_eq!((digit.is_accepted(), digit.text()), (true, Some("2")));
+/// assert_eq!(editor.keystroke("copies", &typed("x"), policy)?, EventVerdict::Refused);
+///
+/// let done = Keystroke { will_commit: true, ..Keystroke::default() };
+/// assert!(editor.keystroke("copies", &done, policy)?.is_accepted());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Keystroke {
     /// `event.change` — the text being inserted. Empty for a deletion.
@@ -177,6 +244,37 @@ pub struct Keystroke {
 /// `event.rc` is how a form says "not that value", and a form that rejects a
 /// date in the wrong century is doing its job. Errors are for scripts that
 /// could not run at all, and they are [`CalcError`].
+///
+/// A field that says no to a value, so that it is not filled in:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     Action, ActionPlace, CosDocument, DocumentBuilder, DocumentEditor, FieldEvent, NewField,
+/// #     NewFieldKind, Rect, Script,
+/// # };
+/// use tinker_pdf_cos::{EventVerdict, FieldValue, ScriptPolicy, Trigger};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 80.0, y1: 40.0 };
+/// # let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// # editor.add_field(&NewField::new("copies", kind))?;
+/// # let check = ActionPlace::Field { name: "copies".to_string(), event: FieldEvent::Validate };
+/// # let source = "event.rc = event.value <= 100;";
+/// # editor.set_actions(&check, &[Action::JavaScript(Script::Source(source.to_string()))])?;
+/// let policy = ScriptPolicy::default().allow(Trigger::Validate);
+/// for (value, is_taken) in [("20", true), ("2000", false)] {
+///     let verdict: EventVerdict = editor.validate("copies", value, policy)?;
+///     assert_eq!(verdict.is_accepted(), is_taken);
+///     if let Some(value) = verdict.text() {
+///         editor.fill_field("copies", value)?;
+///     }
+/// }
+/// assert_eq!(editor.fields()[0].value, FieldValue::Text("20".to_string()));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EventVerdict {
     /// The action accepted. For a keystroke this is `event.change` as the
@@ -205,6 +303,37 @@ impl EventVerdict {
 }
 
 /// What a recalculation did.
+///
+/// An amount with tax, which a form makes of the one without:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     Action, ActionPlace, CosDocument, DocumentBuilder, DocumentEditor, FieldEvent, NewField,
+/// #     NewFieldKind, Rect, Script,
+/// # };
+/// use tinker_pdf_cos::Recalculation;
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 80.0, y1: 40.0 };
+/// # for name in ["net", "total"] {
+/// #     let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+/// #     editor.add_field(&NewField::new(name, kind))?;
+/// # }
+/// let source = "event.value = getField('net').value * 1.2;".to_string();
+/// let sum = ActionPlace::Field { name: "total".to_string(), event: FieldEvent::Calculate };
+/// editor.set_actions(&sum, &[Action::JavaScript(Script::Source(source))])?;
+///
+/// editor.fill_field("net", "50")?;
+/// let done: Recalculation = editor.recalculate()?;
+/// assert_eq!(done.changed, [("total".to_string(), "60".to_string())]);
+/// assert!(done.skipped.is_empty() && done.cascades_cut.is_empty());
+/// // Nothing has moved since.
+/// assert_eq!(editor.recalculate()?, Recalculation::default());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Recalculation {
     /// The fields whose `/V` changed, with their new values, in the order the
@@ -773,6 +902,32 @@ fn event_action(
 /// draw them, to log them — writes `.text()`, and a caller who writes
 /// `.text()` into `/V` has made a decision a reviewer can see. What the type
 /// removes is the mistake nobody makes on purpose.
+///
+/// What a viewer shows for an amount, which the field's value is not:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{
+/// #     Action, ActionPlace, CosDocument, DocumentBuilder, DocumentEditor, FieldEvent,
+/// #     FieldValue, NewField, NewFieldKind, Rect, Script,
+/// # };
+/// use tinker_pdf_cos::{DisplayString, ScriptPolicy};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 80.0, y1: 40.0 };
+/// # let kind = NewFieldKind::Text { page: 0, rect, value: Some("1234".into()), max_len: None };
+/// # editor.add_field(&NewField::new("total", kind))?;
+/// # let look = ActionPlace::Field { name: "total".to_string(), event: FieldEvent::Format };
+/// # let source = "AFNumber_Format(2, 0, 0, 0, 'GBP ', true);".to_string();
+/// # editor.set_actions(&look, &[Action::JavaScript(Script::Source(source))])?;
+/// let shown: Option<DisplayString> = editor.formatted_value("total", ScriptPolicy::default())?;
+/// let shown = shown.ok_or("the field shows its value as it is")?;
+/// assert_eq!(shown.text(), "GBP 1,234.00");
+/// assert_eq!(editor.fields()[0].value, FieldValue::Text("1234".to_string()));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct DisplayString(String);
 
