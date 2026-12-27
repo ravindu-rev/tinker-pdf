@@ -25,7 +25,7 @@
 
 use super::{sheet, tree, Node};
 use crate::cascade::{cascade, ComputedStyle, Origin, StyleTree};
-use crate::property::{Color, Display};
+use crate::property::{Color, Display, ImageRef};
 use crate::selector::PseudoElement;
 use crate::{Budget, Limits};
 
@@ -309,4 +309,69 @@ fn the_door_answers_for_every_element_and_past_the_end() {
     assert!(styles.pseudo(1, PseudoElement::Before).is_some());
     assert!(styles.pseudo(9_999, PseudoElement::Before).is_none());
     assert!(styles.pseudo(usize::MAX, PseudoElement::After).is_none());
+}
+
+// ---- pictures ----------------------------------------------------------------
+
+/// **A `url()` in `content` is a picture among the text** (`css-content-3` §2.2), where the
+/// text round it leaves it once the counters in that have their values, and is relative to
+/// the sheet that it is written in.
+#[test]
+fn a_url_in_content_is_a_picture_among_the_text() {
+    let picture = |at: usize, href: &str, base: Option<&str>| {
+        let image = ImageRef {
+            href: href.to_owned(),
+            base: base.map(str::to_owned),
+        };
+        (at, image)
+    };
+    let source = "p { counter-increment: c 12 } \
+                  p::before { content: '\u{e9}' url(a.png) counter(c) URL('b.png') url(\"c.png\") } \
+                  p::after { content: url(d.png) }";
+    let tree = styled(source, &pair());
+    let before = tree.pseudo(1, PseudoElement::Before).expect("a box");
+    assert_eq!(before.text, "\u{e9}12");
+    let expected = [(2, "a.png"), (4, "b.png"), (4, "c.png")];
+    assert_eq!(
+        before.pictures,
+        expected.map(|(at, href)| picture(at, href, None))
+    );
+    let after = tree.pseudo(1, PseudoElement::After).expect("a box");
+    assert_eq!((&*after.text, after.pictures.len()), ("", 1));
+
+    let limits = Limits::DEFAULT;
+    let mut budget = Budget::new(&limits);
+    let sheet = crate::parser::parse(
+        b"p::before { content: url(../img/a.png) }",
+        Some("css/own.css"),
+        &crate::NoImports,
+        &crate::media::MediaContext::screen(432.0, 648.0),
+        &limits,
+        &mut budget,
+    )
+    .expect("it is under every cap");
+    let nodes = pair();
+    let tree = cascade(&[(Origin::Author, &sheet)], &nodes, &limits, &mut budget);
+    let tree = tree.expect("it is under every cap");
+    let before = tree.pseudo(1, PseudoElement::Before).expect("a box");
+    assert_eq!(
+        before.pictures,
+        [picture(0, "../img/a.png", Some("css/own.css"))]
+    );
+}
+
+/// An element is replaced by a picture that its own `content` names (§1), which this build
+/// does not do and says, for each that asks; any other `content` on an element does nothing.
+#[test]
+fn a_picture_in_the_content_of_an_element_is_a_gap() {
+    let told = |source: &str| {
+        let tree = styled(source, &pair());
+        tree.report.unsupported.clone()
+    };
+    let twice = "p { content: url(a.png) } p { content: url(b.png) }";
+    assert_eq!(told(twice), [("content", 1)]);
+    assert_eq!(told("div, p { content: url(a.png) }"), [("content", 2)]);
+    for none in ["p { content: 'x' }", "p::before { content: url(a.png) }"] {
+        assert!(told(none).is_empty(), "{none}");
+    }
 }

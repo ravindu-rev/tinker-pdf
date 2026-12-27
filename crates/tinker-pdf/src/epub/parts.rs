@@ -297,14 +297,19 @@ impl Part {
 }
 
 /// The end of the last row of a tree that something on `pages` is of.
-fn end_of_written(dom: &Dom, body: &Body, pages: Option<&[LayoutPage]>) -> usize {
+fn end_of_written(
+    dom: &Dom,
+    body: &Body,
+    pictures: &read::Pictures,
+    pages: Option<&[LayoutPage]>,
+) -> usize {
     let on = pages.unwrap_or_default().iter().flat_map(|page| {
         let runs = page.runs.iter().map(|run| run.anchor);
         runs.chain(page.replaced.iter().map(|picture| picture.anchor))
     });
     let rows = on
         .flatten()
-        .filter_map(|anchor| body.row_of(anchor as usize));
+        .filter_map(|anchor| body.row_of(pictures.element_of(anchor) as usize));
     match rows.max() {
         Some(last) => end_of(dom, body.rows[last]),
         None => body.elements().start,
@@ -831,7 +836,7 @@ impl Stream {
         let part = Part {
             numbers: Numbers::of_body(&body, self.gone),
             until: match next {
-                Some(_) => end_of_written(&dom, &body, pages.get(whole.clone())),
+                Some(_) => end_of_written(&dom, &body, &pictures, pages.get(whole.clone())),
                 None => usize::MAX,
             },
             first_page: self.first_page,
@@ -906,7 +911,9 @@ impl Stream {
         for picture in &reading.pictures.drawn {
             match self.written.has(picture) {
                 true => self.files.let_go(picture),
-                false => gone.push(picture.element),
+                // One that is generated is a style's, and those are as many in any part.
+                false if picture.anchor as usize == picture.element => gone.push(picture.element),
+                false => {}
             }
         }
         gone.extend(reading.pictures.refused.iter().map(|(element, _)| *element));

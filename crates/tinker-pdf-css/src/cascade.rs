@@ -1124,6 +1124,9 @@ pub struct PseudoBox {
     /// either, and resolving them here is what keeps `epub::read` from needing
     /// a DOM lookup it has no business doing.
     pub text: String,
+    /// The pictures among it, in order, each with how many bytes of the text
+    /// are before it.
+    pub pictures: Vec<(usize, ImageRef)>,
     /// The `content` items the text was made from, kept because a counter's
     /// value is not known until [`crate::counter`] has walked the whole tree
     /// up to this box.
@@ -2311,6 +2314,7 @@ impl<'a> Matcher<'a> {
         Ok(Some(PseudoBox {
             style,
             text: String::new(),
+            pictures: Vec::new(),
             content,
         }))
     }
@@ -2445,8 +2449,15 @@ impl<'a> Matcher<'a> {
                 // §12.2 applies `content` to `::before` and `::after` only, so
                 // one that reached an ordinary element is a declaration that
                 // legitimately does nothing. Not counted, because it is not
-                // this build's gap; `pseudo_winners` is where it is read.
-                crate::property::Declaration::Content(_) => {}
+                // this build's gap; `pseudo_winners` is where it is read. A
+                // picture would be there in place of the element
+                // (`css-content-3` §1), and that is one.
+                crate::property::Declaration::Content(value) => {
+                    if value.has_picture() && !gaps.contains(&"content") {
+                        gaps.push("content");
+                        note(&mut report.unsupported, "content");
+                    }
+                }
                 // Counted **here**, where it is known to have reached an
                 // element, rather than only at parse time. A `float: left` in
                 // a rule that matches nothing is not a gap this book noticed.

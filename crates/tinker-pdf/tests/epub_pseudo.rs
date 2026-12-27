@@ -9,19 +9,12 @@
 //!
 //! # What is generated, and what is refused by name
 //!
-//! `content` reads **strings**, **`attr()`**, and any concatenation of the two.
-//! Three families are refused, each as `Unsupported { property: "content" }`
-//! so a book that asks is counted rather than quietly given an empty box:
-//!
-//! * `url()` / `<image>` — a replaced element, which needs a size before the
-//!   image is fetched. A different layout question from this one.
-//! * `counter()` / `counters()` — these need `counter-reset`,
-//!   `counter-increment` and a scoped counter tree, none of which exist here. A
-//!   `counter()` resolved to nothing would number every list item zero.
-//! * `open-quote` and its three siblings — these read the `quotes` property,
-//!   which is still unimplemented and which pandoc writes four times in the
-//!   committed corpus. Guessing `"` is wrong in every language that does not
-//!   use it.
+//! `content` reads **strings**, **`attr()`**, `counter()` and `counters()`, the four
+//! quote keywords, a **`url()`**, which is a picture among the text, and any
+//! concatenation of them. What is refused is refused as
+//! `Unsupported { property: "content" }`, so a book that asks is counted rather than
+//! quietly given an empty box: an image that is not a `url()`, the alternative text after
+//! a `/`, and a counter in a style that this build does not format.
 //!
 //! `::first-line` still generates nothing and is still counted by
 //! `Warning::PseudoElementUnsupported`: it is not generated content but selects
@@ -82,6 +75,7 @@
 //! rather than discriminating an answer. Neither is evidence about this
 //! feature's correctness and neither is counted as if it were.
 
+mod cbz_support;
 mod epub_support;
 mod written_support;
 
@@ -246,6 +240,213 @@ fn the_paragraph_is_not_styled_by_its_own_pseudo_element_rule() {
     );
 }
 
+// ---- pictures ----------------------------------------------------------------
+
+/// A book whose one chapter has `body`, set by `sheet`, which is in a folder of its own,
+/// with two pictures of 24 by 12 in another: `a.png` and `b.png`, of which no part is as any
+/// of the other.
+fn pictured(sheet: &str, body: &str) -> Document {
+    let chapter = format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="utf-8"?>"#,
+            r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>A Chapter</title>"#,
+            r#"<link rel="stylesheet" href="css/style.css"/></head><body>{}</body></html>"#
+        ),
+        body
+    );
+    let picture = |of: [u8; 3]| {
+        let pixel = |at: u32| of.map(|part| part.wrapping_add((at / 24 * 9 + at % 24 * 3) as u8));
+        cbz_support::rgb_png(24, 12, &(0..24 * 12).flat_map(pixel).collect::<Vec<u8>>())
+    };
+    let (a, b) = (picture([180, 0, 0]), picture([0, 0, 180]));
+    let entries = vec![
+        OcfEntry::stored("mimetype", b"application/epub+zip"),
+        OcfEntry::deflated("META-INF/container.xml", CONTAINER_XML.as_bytes()),
+        OcfEntry::deflated("EPUB/content.opf", PACKAGE.as_bytes()),
+        OcfEntry::deflated("EPUB/ch1.xhtml", chapter.as_bytes()),
+        OcfEntry::deflated("EPUB/css/style.css", sheet.as_bytes()),
+        OcfEntry::stored("EPUB/img/a.png", &a),
+        OcfEntry::stored("EPUB/img/b.png", &b),
+    ];
+    let directory: Vec<usize> = (0..entries.len()).collect();
+    let document = Document::open(ocf_zip(&entries, &directory));
+    converted("pictures", document.expect("a book"))
+}
+
+fn drawn(document: &Document) -> Vec<u8> {
+    let page = document.page(0).expect("a page");
+    page.render(&RenderOptions::default()).data
+}
+
+/// **A `::before` and an `::after` draw a picture each**, which is an anonymous inline box
+/// among the text of its own (`css-content-3` §2.2): the page is the one that an `<img>` in
+/// each place makes, wherever the box is and whatever is done to the element that it is in —
+/// its opacity, its transform and its clip are the picture's, and in a paragraph from the
+/// right what is before the text is at the right of it.
+///
+/// The mismatch has the two pictures in each other's place.
+#[test]
+fn a_before_and_an_after_draw_a_picture_each() {
+    let both = |rest: &str, before: &str, after: &str| {
+        format!(
+            "p {{ font-size: 20px; {rest} }} .k {{ display: block }} \
+             p.t::before {{ content: {before} }} p.t::after {{ content: {after} }}"
+        )
+    };
+    let [a, b] = ["url(../img/a.png)", "url('../img/b.png')"];
+    let [one, other] = ["a", "b"].map(|name| format!(r#"<img src="img/{name}.png"/>"#));
+    for (what, sheet, body, written) in [
+        (
+            "either side",
+            both("", a, b),
+            "body",
+            format!("{one}body{other}"),
+        ),
+        (
+            "among text",
+            both("", &format!("'x' {a} 'y'{b}{a}'z'"), &format!("{b} ' end'")),
+            "body",
+            format!("x{one}y{other}{one}zbody{other} end"),
+        ),
+        (
+            "in a block of its own",
+            both(
+                "",
+                &format!("{a} {a}; display: block; text-align: right"),
+                b,
+            ),
+            "body",
+            format!(r#"<span class="k" style="text-align: right">{one}{one}</span>body{other}"#),
+        ),
+        ("with no text", both("", a, b), "", format!("{one}{other}")),
+        (
+            "from the right",
+            both("direction: rtl", a, b),
+            "body",
+            format!("{one}body{other}"),
+        ),
+        (
+            "faded",
+            both("opacity: 0.4", a, b),
+            "body",
+            format!("{one}body{other}"),
+        ),
+        (
+            "turned",
+            both(
+                "transform: rotate(8deg) scale(1.5); width: 200px; margin: 40px",
+                a,
+                b,
+            ),
+            "body",
+            format!("{one}body{other}"),
+        ),
+        (
+            "clipped",
+            both(
+                "overflow: hidden; height: 8px; width: 60px; white-space: nowrap",
+                a,
+                b,
+            ),
+            "body",
+            format!("{one}body{other}"),
+        ),
+    ] {
+        let generated = pictured(&sheet, &format!(r#"<p class="t">{body}</p><p>after</p>"#));
+        let report = generated.archive().expect("a report");
+        assert_eq!(report.warnings(), [], "{what}");
+        let same = pictured(&sheet, &format!("<p>{written}</p><p>after</p>"));
+        assert!(drawn(&generated) == drawn(&same), "{what}");
+    }
+    let page = |sheet: &str| drawn(&pictured(sheet, r#"<p class="t">body</p>"#));
+    assert!(page(&both("", a, b)) != page(&both("", b, a)));
+}
+
+/// Each of many paragraphs has its own pictures, and one that is in a list of boxes has them
+/// at its own place in it: what is drawn is found by which box it is in and not by which
+/// element that is of.
+#[test]
+fn many_elements_have_pictures_of_their_own() {
+    let sheet = "p { margin: 0 } li { list-style: none } \
+                 .a::before { content: url(../img/a.png) } .b::before { content: url(../img/b.png) } \
+                 .a::after { content: url(../img/b.png) ' ' url(../img/a.png) }";
+    let class = |at: usize| ["a", "b", "a b"][at % 3];
+    let pictures = |at: usize| {
+        let [a, b] = ["a", "b"].map(|name| format!(r#"<img src="img/{name}.png" alt=""/>"#));
+        let before = if at % 3 == 0 { &a } else { &b };
+        let after = if at % 3 == 1 {
+            String::new()
+        } else {
+            format!("{b} {a}")
+        };
+        (before.clone(), after)
+    };
+    let (mut generated, mut written) = (String::new(), String::new());
+    for at in 0..14 {
+        let (before, after) = pictures(at);
+        generated += &format!(r#"<p class="{}">line {at}<b>x</b></p>"#, class(at));
+        written += &format!("<p>{before}line {at}<b>x</b>{after}</p>");
+    }
+    let [generated, written] = [generated, written].map(|body| pictured(sheet, &body));
+    assert!(drawn(&generated) == drawn(&written));
+    let text = |document: &Document| document.page(0).expect("a page").text().plain_text();
+    assert_eq!(text(&generated), text(&written));
+}
+
+/// **It is decoration**: the structure of a tagged page has no figure for it, as it has none
+/// for an `<img>` whose `alt` is empty; and in a link it is a part of that.
+#[test]
+fn a_generated_picture_is_no_figure_and_leads_where_its_link_does() {
+    let sheet = "a.t::before { content: url(../img/a.png) }";
+    let body = |class: &str, picture: &str| {
+        format!(
+            r##"<p id="top">see <a class="{class}" href="#top">{picture}there</a></p>
+                <p><img src="img/b.png" alt="a sea"/></p>"##
+        )
+    };
+    let generated = pictured(sheet, &body("t", ""));
+    let written = pictured(sheet, &body("", r#"<img src="img/a.png" alt=""/>"#));
+    let kinds = |document: &Document| -> Vec<String> {
+        let tree = document.structure().expect("a structure");
+        let elements = tree.elements().into_iter();
+        elements.map(|element| element.raw_type.clone()).collect()
+    };
+    assert_eq!(kinds(&generated), kinds(&written));
+    let figures = kinds(&generated)
+        .iter()
+        .filter(|kind| *kind == "Figure")
+        .count();
+    assert_eq!(figures, 1, "that of the picture that the document has");
+    let links = |document: &Document| -> Vec<tinker_pdf::Rect> {
+        let page = document.page(0).expect("a page");
+        page.links().into_iter().map(|link| link.rect).collect()
+    };
+    assert_eq!(links(&generated), links(&written));
+    assert_eq!(links(&generated).len(), 2, "the picture's and the word's");
+}
+
+/// One that is not there *"represents nothing"* (§2.2): the text is as if it were not named,
+/// and the report has it by the element that asks.
+#[test]
+fn a_generated_picture_that_is_not_there_is_left_out_by_name() {
+    use tinker_pdf::cbz::ImageDefect;
+    use tinker_pdf::ArchiveWarning;
+    let sheet = "p::before { content: 'x' url(none.png) 'y' url(style.css) }";
+    let document = pictured(sheet, "<p>body</p><p>more</p>");
+    let without = pictured("p::before { content: 'xy' }", "<p>body</p><p>more</p>");
+    assert!(drawn(&document) == drawn(&without));
+    let report = document.archive().expect("a report");
+    let told = report.warnings().iter().map(|warning| match warning {
+        ArchiveWarning::ImageNotDrawn { defect, images, .. } => (*defect, *images),
+        other => panic!("{other:?}"),
+    });
+    let told: Vec<(ImageDefect, usize)> = told.collect();
+    assert_eq!(
+        told,
+        [(ImageDefect::Unknown, 2), (ImageDefect::Unresolved, 2)]
+    );
+}
+
 // ---- what is refused, by name ------------------------------------------------
 
 /// The `content` values this build does not read, each counted as a gap in
@@ -265,7 +466,8 @@ fn the_refused_content_families_are_named() {
     use tinker_pdf::ArchiveWarning;
     let mut refused = 0usize;
     for value in [
-        "url(a.png)",
+        "linear-gradient(red, blue)",
+        "url(a.png) / \"a star\"",
         "counter(chapter, lower-greek)",
         "counters(section, \".\", armenian)",
     ] {
@@ -292,7 +494,10 @@ fn the_refused_content_families_are_named() {
         assert_eq!(text, "body", "{value} put something on the page");
         refused += 1;
     }
-    assert_eq!(refused, 3, "an image, and two counters by their style");
+    assert_eq!(
+        refused, 4,
+        "a gradient, an alternative, and two counters by their style"
+    );
 }
 
 /// **`quotes: auto` is the one value of `quotes` this build does not

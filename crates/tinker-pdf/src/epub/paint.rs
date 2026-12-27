@@ -4052,6 +4052,9 @@ pub struct Effects {
     /// 19005-1 6.4). A document whose builder is held to that is written so
     /// whatever this says.
     pub on_paper: bool,
+    /// The elements that generate pictures, each after the anchor of its first, in the
+    /// order of those ([`super::read::Pictures::whose`]).
+    pub whose: Vec<(u32, u32)>,
     /// Per element, the nearest element **at or above** it whose `transform`
     /// is not `none`; following [`Effects::transformed_above`] from there
     /// gives every transform its fragments are drawn under.
@@ -4955,6 +4958,7 @@ impl Effects {
             shadow_alphas,
             tints,
             on_paper: false,
+            whose: Vec::new(),
             transformed_by,
             transformed_above,
             transforms,
@@ -5210,6 +5214,19 @@ impl Effects {
         }
     }
 
+    /// The element that a fragment is of, and whether it is a picture that the element
+    /// generates, which is in it ([`Effects::whose`]).
+    fn of_element(&self, anchor: Option<u32>) -> (Option<u32>, bool) {
+        let whose = |anchor: u32| {
+            let before = self.whose.partition_point(|(first, _)| *first <= anchor);
+            self.whose.get(before.checked_sub(1)?)
+        };
+        match anchor.and_then(whose) {
+            Some((_, element)) => (Some(*element), true),
+            None => (anchor, false),
+        }
+    }
+
     /// The composed alpha of the element a fragment was anchored to, in
     /// steps; opaque for a fragment nobody anchored.
     fn steps(&self, anchor: Option<u32>) -> u16 {
@@ -5412,7 +5429,7 @@ impl OnPage<'_> {
     /// breaks"* (`css-break-3` §5.5).
     pub(crate) fn open(&self, page: &mut PageBuilder, anchor: Option<u32>, inside: bool) -> bool {
         let order = self.order(anchor, inside);
-        let steps = self.effects.steps(anchor);
+        let steps = self.effects.steps(self.effects.of_element(anchor).0);
         let translucent = f64::from(steps) < ALPHA_STEPS;
         let cut = self.cut(anchor);
         if order.is_empty() && !translucent && cut.is_none() {
@@ -5461,6 +5478,8 @@ impl OnPage<'_> {
     /// The elements whose transform moves a fragment anchored here, each with
     /// `false`, and those whose clip cuts it, with `true`, **outermost first**.
     fn order(&self, anchor: Option<u32>, inside: bool) -> Vec<(u32, bool)> {
+        let (anchor, is_generated) = self.effects.of_element(anchor);
+        let inside = inside || is_generated;
         let turns = self.effects.turns(&self.locals, anchor).into_iter();
         let chain = self.chain(anchor, inside).into_iter();
         let turns = turns.map(|element| (element, false));

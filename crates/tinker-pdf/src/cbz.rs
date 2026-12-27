@@ -588,7 +588,8 @@ pub enum ImageFormat {
     Jpeg2000,
 }
 
-/// Why an XHTML `<img>` did not become a replaced box on the page.
+/// Why an XHTML `<img>`, or a picture that a stylesheet's `content` names, did not become a
+/// replaced box on the page.
 ///
 /// **Four arms and not a string**, because each of them is a different party's
 /// fault and a host acts on them differently: the book is wrong in the first,
@@ -911,7 +912,8 @@ pub enum ArchiveWarning {
         item: String,
         /// Why it did not reach the page.
         defect: ImageDefect,
-        /// How many `<img>` elements in that document failed that way.
+        /// How many elements in that document failed that way: `<img>`s, and those whose
+        /// `::before` or `::after` has the picture in its `content`.
         images: usize,
     },
     /// A `background-image` (`css-backgrounds-3` §2.2) that did not reach the

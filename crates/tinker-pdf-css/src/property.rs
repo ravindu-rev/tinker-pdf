@@ -1234,7 +1234,7 @@ pub enum ColorScheme {
 /// the `href` it was handed for the sheet in `base` — a `<style>` element's is
 /// its document's — and leaves `None` where it was handed none, which is a
 /// `style=""` attribute's case: the caller resolves that against the document.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ImageRef {
     /// The reference, exactly as the `url()` held it.
     pub href: String,
@@ -2589,7 +2589,8 @@ pub enum Declaration {
     /// `content` apply to `::before` and `::after` only, so `p { content: "x" }`
     /// is a declaration that legitimately does nothing -- which is not the same
     /// as one this build cannot read, and reporting it as a gap would be
-    /// reporting a gap this build does not have.
+    /// reporting a gap this build does not have. One with a picture is such a gap
+    /// ([`ContentValue::has_picture`]).
     Content(ContentValue),
     /// A name no CSS specification this build cites defines: a typo, a vendor
     /// extension, or a custom property.
@@ -3000,6 +3001,16 @@ pub enum ContentValue {
     Items(Vec<ContentItem>),
 }
 
+impl ContentValue {
+    /// Whether a picture is among it. An element that has one is replaced by it
+    /// (`css-content-3` §1), which this build does not do.
+    #[must_use]
+    pub fn has_picture(&self) -> bool {
+        let is_picture = |item: &ContentItem| matches!(item, ContentItem::Picture(_));
+        matches!(self, ContentValue::Items(items) if items.iter().any(is_picture))
+    }
+}
+
 /// One piece of a `content` value.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ContentItem {
@@ -3021,6 +3032,13 @@ pub enum ContentItem {
     /// (`css-content-3` §3.3): a mark from `quotes` at the current nesting
     /// depth, and the depth moved.
     Quote(QuoteKeyword),
+    /// A `url()`, `css-content-3` §2.2: a picture among the text, *"an
+    /// anonymous inline replaced element filled with the specified
+    /// `<image>`"*. A pseudo-element whose whole content is one is a box
+    /// round that, as CSS 2.1 §12.2 has it, and not a replaced element
+    /// itself, which the draft leaves open for `::before` and `::after`
+    /// (§1's note on `<content-replacement>`).
+    Picture(ImageRef),
     /// `counters(name, separator, style)`: every counter of that name in
     /// scope, outermost first, joined by the separator — the `1.2.3` of a
     /// nested list.
@@ -3052,9 +3070,10 @@ pub enum QuoteKeyword {
 /// Refused **by name**, as `Unsupported { property: "content", value }`, so a
 /// book that asks for one is counted rather than silently given an empty box:
 ///
-/// * `<image>` / `url()` -- generated content that is a replaced element. The
-///   box would need a size before the image is fetched, which is a different
-///   layout question from the one this closes.
+/// * an `<image>` other than a `url()` -- a gradient, which has no size of its
+///   own, and the functions of `css-images-4`.
+/// * the alternative text after a `/` (§1.2), which nothing here has a place
+///   for.
 /// * `counter()` / `counters()` in a `<counter-style>` this build does not
 ///   format (see [`list_style_type_named`]). The two functions themselves are
 ///   read, and resolved over `css-lists-3` §4.5's counter tree by
@@ -3125,9 +3144,12 @@ fn parse_content(values: &[ComponentValue], significant: &[&ComponentValue]) -> 
                     _ => return refuse(),
                 }
             }
-            // Every other component value is one of the three refusals above,
-            // or something no specification this build cites defines.
-            _ => return refuse(),
+            // Every other component value is one of the refusals above, or
+            // something no specification this build cites defines.
+            _ => match url_of(value) {
+                Some(href) => items.push(ContentItem::Picture(ImageRef { href, base: None })),
+                None => return refuse(),
+            },
         }
     }
     if items.is_empty() {

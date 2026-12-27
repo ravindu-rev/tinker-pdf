@@ -2594,6 +2594,9 @@ impl Written {
             &mut self.patterns,
         );
         effects.on_paper = self.on_paper;
+        if let Some(reading) = &chapter.reading {
+            effects.whose = reading.pictures.whose();
+        }
         let numbers = chapter.numbers();
         for (property, elements) in effects.register(builder, &mut self.opaque) {
             let elements = elements.into_iter().map(|at| numbers.of_anchor(at));
@@ -3090,7 +3093,7 @@ impl Written {
     }
 
     /// Every picture of a chapter that is on its pages, registered as an
-    /// `/XObject` **before the first page begins**, by element.
+    /// `/XObject` **before the first page begins**, by the anchor of its box.
     ///
     /// # The ordering is the whole of it
     ///
@@ -3139,11 +3142,12 @@ impl Written {
             let again = chapter.written().iter().flat_map(|page| &page.repeated);
             besides.extend(again.flat_map(anchors));
             let cut = chapter.pages.iter().flat_map(anchors);
-            besides.extend(cut.filter(|anchor| part.is_certain(*anchor as usize)));
+            let of = |anchor: u32| reading.pictures.element_of(anchor) as usize;
+            besides.extend(cut.filter(|anchor| part.is_certain(of(*anchor))));
         }
         let numbers = chapter.numbers();
         for picture in &reading.pictures.drawn {
-            let anchor = u32::try_from(picture.element).unwrap_or(u32::MAX);
+            let anchor = picture.anchor;
             let is_drawn = drawn.contains(&anchor);
             if !is_drawn && !besides.contains(&anchor) {
                 continue;
@@ -3168,7 +3172,7 @@ impl Written {
                 // is already placed — so the honest answer is the geometry the
                 // page would have had with the picture, and a warning saying
                 // the picture is not in it.
-                None if is_drawn => told.undecodable.add(numbers.of_anchor(anchor)),
+                None if is_drawn => told.undecodable.add(numbers.of(picture.element)),
                 None => {}
             }
         }
@@ -3429,7 +3433,8 @@ fn cross_references(
                 frame.x(right),
                 frame.y(picture.y),
             );
-            (picture.anchor, rect)
+            let of = |anchor| reading.pictures.element_of(anchor);
+            (picture.anchor.map(of), rect)
         });
         for (anchor, rect) in runs.chain(pictures) {
             let mut link = anchor.and_then(|anchor| *within.get(anchor as usize)?);

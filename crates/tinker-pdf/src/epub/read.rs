@@ -46,7 +46,7 @@ use tinker_pdf_css::font_face::FontFace;
 use tinker_pdf_css::media::MediaContext;
 use tinker_pdf_css::parser::{Report, Stylesheet};
 use tinker_pdf_css::property::{
-    Display, Float, ImageOrientation as Orienting, Overflow, Position, WhiteSpace,
+    Display, Float, ImageOrientation as Orienting, ImageRef, Overflow, Position, WhiteSpace,
 };
 use tinker_pdf_css::selector::PseudoElement;
 use tinker_pdf_css::{
@@ -718,7 +718,12 @@ pub fn inline_box(parent: &ComputedStyle) -> ComputedStyle {
 /// [`super::svg::Registry`] is named after, one element along.
 #[derive(Debug)]
 pub struct Picture {
-    /// The element this picture is the content of, indexing `Dom::nodes`.
+    /// The [`BoxNode::anchor`] of the picture's box: its element's, or for a picture that
+    /// the `content` of a `::before` or an `::after` names one after those of all the
+    /// elements ([`Pictures`]).
+    pub anchor: u32,
+    /// The element this picture is the content of, or that generates it, indexing
+    /// `Dom::nodes`.
     pub element: usize,
     /// The path its `src` resolved to ([`Resources::fetch`]), by which two of them
     /// are one file.
@@ -770,36 +775,80 @@ impl std::fmt::Debug for PictureData {
     }
 }
 
-/// Every `<img>` in one content document, resolved against the container.
+/// Every `<img>` in one content document, and every `url()` in the `content` of
+/// a `::before` or an `::after`, resolved against the container.
 ///
 /// Two lists and not one map, because the two halves go to different places:
 /// the resolved ones become replaced boxes and then `/XObject`s, and the
 /// refused ones become [`crate::ArchiveWarning::ImageNotDrawn`] and nothing
-/// else. A document with no `<img>` in it produces an empty one of these and
+/// else. A document with no picture in it produces an empty one of these and
 /// pays nothing.
+///
+/// # A generated picture has an anchor of its own
+///
+/// Everything drawn on a page says by its anchor which element it is of, and the
+/// painter finds a picture by it. A paragraph may generate one before its text and
+/// another after it, and neither is the paragraph: what is asked of the element that an
+/// anchor names — whether it is a picture, what it reads as, whether its box is one unit
+/// of a line — is not to be asked of the paragraph for them. So their anchors begin where
+/// those of the elements end, in the order of the document, and name none.
+/// [`Pictures::element_of`] says whose each is, for its opacity, its clips and its link.
 #[derive(Debug, Default)]
 pub struct Pictures {
-    /// The ones that will be drawn, in document order, which is the order of their
-    /// elements.
+    /// The ones that will be drawn, in the order of their anchors.
     pub drawn: Vec<Picture>,
-    /// The ones that will not, each with the element it was and why.
+    /// The ones that will not, each with the element it was, or that generates it, and why.
     pub refused: Vec<(usize, ImageDefect)>,
+    /// The elements that generate one, in document order, each with the anchor of the first
+    /// that its `::before` has, or else its `::after`: those of the rest are after it.
+    generated: Vec<(usize, u32)>,
 }
 
 impl Pictures {
-    /// The intrinsic size of the picture an element is, if it is one.
+    /// The intrinsic size of the picture that has the anchor, if one that is drawn has it.
     #[must_use]
-    fn intrinsic_of(&self, element: usize) -> Option<(f64, f64)> {
+    fn intrinsic_of(&self, anchor: u32) -> Option<(f64, f64)> {
+        self.with(anchor).map(|picture| picture.intrinsic)
+    }
+
+    fn with(&self, anchor: u32) -> Option<&Picture> {
         let found = self
             .drawn
-            .binary_search_by_key(&element, |picture| picture.element);
-        let picture = self.drawn.get(found.ok()?)?;
-        Some(picture.intrinsic)
+            .binary_search_by_key(&anchor, |picture| picture.anchor);
+        self.drawn.get(found.ok()?)
+    }
+
+    /// The anchor of the first picture that an element generates.
+    fn first_of(&self, element: usize) -> Option<u32> {
+        let found = self.generated.binary_search_by_key(&element, |(at, _)| *at);
+        self.generated.get(found.ok()?).map(|(_, anchor)| *anchor)
+    }
+
+    /// The element that something with the anchor is of: for a generated picture that
+    /// which generates it, and for anything else the one that the anchor names.
+    #[must_use]
+    pub fn element_of(&self, anchor: u32) -> u32 {
+        let before = self
+            .generated
+            .partition_point(|(_, first)| *first <= anchor);
+        let of = before.checked_sub(1).and_then(|at| self.generated.get(at));
+        of.map_or(anchor, |(element, _)| {
+            u32::try_from(*element).unwrap_or(anchor)
+        })
+    }
+
+    /// Those elements, each after the anchor of the first picture that it generates.
+    #[must_use]
+    pub fn whose(&self) -> Vec<(u32, u32)> {
+        let generated = self.generated.iter();
+        let whose =
+            generated.map(|(element, first)| (*first, u32::try_from(*element).unwrap_or(u32::MAX)));
+        whose.collect()
     }
 }
 
-/// Resolves every `<img>` in a content document against the container it came
-/// from.
+/// Resolves every `<img>` in a content document, and every picture that a stylesheet
+/// generates in it, against the container it came from.
 ///
 /// # Why the bytes are read here and not at the painter
 ///
@@ -825,6 +874,12 @@ impl Pictures {
 /// An ornament between two scenes and a mark on every row of a table are one file
 /// named by many elements. It is asked for once and read once, and each of those
 /// elements holds the same bytes.
+///
+/// # Those of `content` are skipped where there is none
+///
+/// `css-content-3` §2.2 has a `url()` that names no picture *"represent nothing"*: no box,
+/// and the text round it is as if it were not there. It is reported as an `<img>` is, by
+/// its element.
 pub(super) fn pictures<'d, R: Resources + ?Sized, K: Reference<'d>>(
     book: &mut R,
     path: &str,
@@ -834,26 +889,48 @@ pub(super) fn pictures<'d, R: Resources + ?Sized, K: Reference<'d>>(
     files: &mut PictureFiles<K>,
 ) -> Pictures {
     let mut out = Pictures::default();
+    let mut generated = Vec::new();
+    let anchor_of = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
+    let mut next = anchor_of(dom.nodes.len());
     for (element, node) in dom.nodes.iter().enumerate() {
-        if !node.is_html() || node.name != "img" {
+        // Nor on a newline ([`push_newline`]).
+        if node.is_html() && node.name == "br" {
             continue;
         }
-        let style = styles.styles.get(element);
-        let orientation = style.map_or(Orienting::FromImage, |style| style.image_orientation);
-        // §5.7's reference, resolved against the document it was written in —
-        // `epub::svg`'s own sentence, and the same function.
-        let read = node.attr("src").ok_or(ImageDefect::Unresolved);
-        match read.and_then(|href| files.read(book, path, href, orientation, limits)) {
-            Ok(shown) => out.drawn.push(Picture {
-                element,
-                path: shown.path,
-                intrinsic: shown.intrinsic,
-                orientation: shown.orientation,
-                data: shown.data,
-            }),
-            Err(defect) => out.refused.push((element, defect)),
+        let is_picture = node.is_html() && node.name == "img";
+        if is_picture {
+            let style = styles.styles.get(element);
+            let orientation = style.map_or(Orienting::FromImage, |style| style.image_orientation);
+            // §5.7's reference, resolved against the document it was written in —
+            // `epub::svg`'s own sentence, and the same function.
+            let read = node.attr("src").ok_or(ImageDefect::Unresolved);
+            match read.and_then(|href| files.read(book, path, href, orientation, limits)) {
+                Ok(shown) => {
+                    out.drawn.push(shown.of(element, anchor_of(element)));
+                    // Nothing is generated in what is replaced.
+                    continue;
+                }
+                Err(defect) => out.refused.push((element, defect)),
+            }
+        }
+        let first = next;
+        for which in [PseudoElement::Before, PseudoElement::After] {
+            let Some(own) = styles.pseudo(element, which) else {
+                continue;
+            };
+            for (_, image) in &own.pictures {
+                match files.read_styled(book, path, image, own.style.image_orientation, limits) {
+                    Ok(shown) => generated.push(shown.of(element, next)),
+                    Err(defect) => out.refused.push((element, defect)),
+                }
+                next = next.saturating_add(1);
+            }
+        }
+        if next > first {
+            out.generated.push((element, first));
         }
     }
+    out.drawn.append(&mut generated);
     out
 }
 
@@ -866,6 +943,23 @@ struct PictureShared {
     data: Arc<PictureData>,
 }
 
+impl PictureShared {
+    /// It as the picture of `element` whose box has the anchor.
+    fn of(self, element: usize, anchor: u32) -> Picture {
+        Picture {
+            anchor,
+            element,
+            path: self.path,
+            intrinsic: self.intrinsic,
+            orientation: self.orientation,
+            data: self.data,
+        }
+    }
+}
+
+/// The path that a reference names, or why it names none.
+type Named = Result<Arc<str>, ImageDefect>;
+
 /// What a document's pictures came to so far: the path that each reference names, as
 /// it is written, and what is there, for two may name one, each with whether it is shown
 /// the way up its file says.
@@ -873,7 +967,9 @@ struct PictureShared {
 /// `K` is a reference as it is kept: borrowed from the document, or a copy where the
 /// document is there in parts.
 pub(super) struct PictureFiles<K> {
-    by_reference: HashMap<K, Result<Arc<str>, ImageDefect>>,
+    by_reference: HashMap<K, Named>,
+    /// Those of the stylesheets, each with the sheet that it is in.
+    by_style: HashMap<ImageRef, Named>,
     by_path: HashMap<(Arc<str>, bool), Result<PictureShared, ImageDefect>>,
 }
 
@@ -886,6 +982,7 @@ impl<K> Default for PictureFiles<K> {
     fn default() -> PictureFiles<K> {
         PictureFiles {
             by_reference: HashMap::new(),
+            by_style: HashMap::new(),
             by_path: HashMap::new(),
         }
     }
@@ -904,22 +1001,58 @@ impl<K: Borrow<str> + Eq + Hash> PictureFiles<K> {
     where
         K: Reference<'d>,
     {
+        let named = self.by_reference.get(href).cloned();
+        self.shown(
+            named,
+            book,
+            (path, href),
+            orientation,
+            limits,
+            |files, named| {
+                files.by_reference.insert(K::from(href), named);
+            },
+        )
+    }
+
+    /// The same of one in a stylesheet, which is relative to that, or to the document at
+    /// `path` where the style is in the document.
+    fn read_styled<R: Resources + ?Sized>(
+        &mut self,
+        book: &mut R,
+        path: &str,
+        image: &ImageRef,
+        orientation: Orienting,
+        limits: &Limits,
+    ) -> Result<PictureShared, ImageDefect> {
+        let named = self.by_style.get(image).cloned();
+        let from = (image.base.as_deref().unwrap_or(path), image.href.as_str());
+        self.shown(named, book, from, orientation, limits, |files, named| {
+            files.by_style.insert(image.clone(), named);
+        })
+    }
+
+    /// What is there under a reference `from` a place, which is `named` where it has been
+    /// asked for already, and is kept by `keep` where it is asked for now.
+    fn shown<R: Resources + ?Sized>(
+        &mut self,
+        named: Option<Named>,
+        book: &mut R,
+        (base, href): (&str, &str),
+        orientation: Orienting,
+        limits: &Limits,
+        keep: impl FnOnce(&mut Self, Named),
+    ) -> Result<PictureShared, ImageDefect> {
         let upright = orientation == Orienting::FromImage;
-        if let Some(found) = self.by_reference.get(href) {
-            let file = (
-                Arc::clone(found.as_ref().map_err(|defect| *defect)?),
-                upright,
-            );
-            if let Some(file) = self.by_path.get(&file) {
+        if let Some(named) = named {
+            if let Some(file) = self.by_path.get(&(named?, upright)) {
                 return file.clone();
             }
         }
-        let fetched = book.fetch(path, href, limits);
+        let fetched = book.fetch(base, href, limits);
         let fetched = fetched.map(|(path, bytes)| (Arc::<str>::from(path), bytes));
         let fetched = fetched.map_err(|_| ImageDefect::Unresolved);
         let named = fetched.as_ref().map(|(path, _)| Arc::clone(path));
-        self.by_reference
-            .insert(K::from(href), named.map_err(|defect| *defect));
+        keep(self, named.map_err(|defect| *defect));
         let (path, bytes) = fetched?;
         let file = self.by_path.entry((Arc::clone(&path), upright));
         let file = file.or_insert_with(|| {
@@ -1204,7 +1337,7 @@ fn build_with(out: &mut Vec<BoxNode>, build: &mut Build<'_>, at: usize, style: &
     // when the image is available, so it falls through to the branch below and
     // becomes what it is — an empty inline element, generating an empty box and
     // no ink. See [`pictures`].
-    if let Some(size) = build.pictures.intrinsic_of(at) {
+    if let Some(size) = build.pictures.intrinsic_of(anchor) {
         push_replaced(out, style, size, anchor);
         return;
     }
@@ -1237,18 +1370,14 @@ fn build_with(out: &mut Vec<BoxNode>, build: &mut Build<'_>, at: usize, style: &
     // `<p>` is inside the paragraph's borders and shares its line box, and a
     // build that put the box next to the element would give it the parent's
     // width and its own line.
-    if let Some(generated) = styles.pseudo(at, PseudoElement::Before) {
-        push_pseudo(&mut children, generated, anchor);
-    }
+    push_pseudo(&mut children, build, at, PseudoElement::Before);
     for child in &node.children {
         match child {
             Child::Element(index) => build_into(&mut children, build, *index),
             Child::Text(text) => push_text(&mut children, style, text, anchor),
         }
     }
-    if let Some(generated) = styles.pseudo(at, PseudoElement::After) {
-        push_pseudo(&mut children, generated, anchor);
-    }
+    push_pseudo(&mut children, build, at, PseudoElement::After);
     // `css-pseudo-4` §2.2: a block container's `::first-letter` is the first
     // typographic letter unit of its first formatted line — which, in a box
     // tree built before line breaking, is the first letter of its first
@@ -1343,10 +1472,22 @@ fn push_text(out: &mut Vec<BoxNode>, style: &ComputedStyle, text: &str, anchor: 
     out.push(BoxNode::text(inline_box(style), text.to_owned()).with_anchor(anchor));
 }
 
-/// A generated box, for [`build_into`].
+/// What an element generates before or after what it holds, if anything, for
+/// [`build_into`].
 #[inline(never)]
-fn push_pseudo(out: &mut Vec<BoxNode>, generated: &PseudoBox, anchor: u32) {
-    out.push(pseudo_box(generated, anchor));
+pub(super) fn push_pseudo(
+    out: &mut Vec<BoxNode>,
+    build: &Build<'_>,
+    at: usize,
+    which: PseudoElement,
+) {
+    let of = |which| build.styles.pseudo(at, which);
+    if let Some(generated) = of(which) {
+        // The pictures of an `::after` are numbered after those of the `::before`.
+        let before = of(PseudoElement::Before).filter(|_| which == PseudoElement::After);
+        let before = before.map_or(0, |before| before.pictures.len());
+        out.push(pseudo_box(generated, build.pictures, (at, before)));
+    }
 }
 
 /// An element's own box round its children, for [`build_into`].
@@ -1618,12 +1759,39 @@ fn letter_unit(text: &str) -> Option<(usize, usize)> {
 /// box carries the pseudo-element's own computed style, so `content: "x";
 /// display: block` is a block box and the default `display: inline` is not, and
 /// neither case is special-cased here.
-pub(super) fn pseudo_box(generated: &PseudoBox, anchor: u32) -> BoxNode {
-    let inner =
-        BoxNode::text(inline_box(&generated.style), generated.text.clone()).with_anchor(anchor);
+///
+/// A picture parts the text, and is an anonymous inline box between the two
+/// (`css-content-3` §2.2) that has nothing of the pseudo-element's but what is
+/// inherited: a `width` on that is the box's round it.
+fn pseudo_box(generated: &PseudoBox, pictures: &Pictures, (of, before): (usize, usize)) -> BoxNode {
+    let anchor = u32::try_from(of).unwrap_or(u32::MAX);
+    let style = inline_box(&generated.style);
+    let text = |from: usize, to: usize| {
+        let text = generated.text.get(from..to).unwrap_or_default();
+        BoxNode::text(style.clone(), text).with_anchor(anchor)
+    };
+    let mut inside = Vec::with_capacity(1 + 2 * generated.pictures.len());
+    let mut from = 0;
+    let first = pictures.first_of(of).unwrap_or(u32::MAX);
+    for (nth, (at, _)) in generated.pictures.iter().enumerate() {
+        let number = u32::try_from(before + nth).unwrap_or(u32::MAX);
+        let own = first.saturating_add(number);
+        let Some((width, height)) = pictures.intrinsic_of(own) else {
+            continue;
+        };
+        if *at > from {
+            inside.push(text(from, *at));
+        }
+        let size = Intrinsic::raster(width, height);
+        inside.push(BoxNode::replaced(style.clone(), size).with_anchor(own));
+        from = *at;
+    }
+    if inside.is_empty() || from < generated.text.len() {
+        inside.push(text(from, generated.text.len()));
+    }
     BoxNode {
         style: generated.style.clone(),
-        content: Content::Children(vec![inner]),
+        content: Content::Children(inside),
         anchor: Some(anchor),
         // A generated box is never a table cell: `cell_span` reads `colspan`
         // and `rowspan` off a source element, and this box has none.

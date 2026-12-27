@@ -50,7 +50,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::cascade::{ComputedStyle, Generated, Reports, StyleTree};
+use crate::cascade::{ComputedStyle, Generated, PseudoBox, Reports, StyleTree};
 use crate::part;
 use crate::property::{ContentItem, Display, ListStyleType, QuoteKeyword, Quotes};
 use crate::{Budget, Element, Refusal};
@@ -341,22 +341,25 @@ impl Scope {
         }
     }
 
-    /// A `content` value's items, as text.
-    fn text<E: Element>(
+    /// Writes what a generated box's `content` comes to: its text, and where in
+    /// that its pictures are.
+    fn write<E: Element>(
         &mut self,
-        items: &[ContentItem],
-        quotes: &Quotes,
+        generated: &mut PseudoBox,
         element: &E,
         owner: Option<usize>,
         budget: &mut Budget,
-    ) -> Result<String, Refusal> {
+    ) -> Result<(), Refusal> {
+        let quotes = &generated.style.quotes;
         let mut text = String::new();
-        for item in items {
+        let mut pictures = Vec::new();
+        for item in &generated.content {
             match item {
                 ContentItem::Text(literal) => text.push_str(literal),
                 // §2.4: an attribute the element does not carry contributes
                 // the empty string, which is the specification's own answer.
                 ContentItem::Attr(name) => text.push_str(element.attribute(name).unwrap_or("")),
+                ContentItem::Picture(image) => pictures.push((text.len(), image.clone())),
                 ContentItem::Counter { name, style } => {
                     let value = self.read(name, owner, budget)?;
                     text.push_str(&represent(value, *style));
@@ -382,7 +385,8 @@ impl Scope {
                 }
             }
         }
-        Ok(text)
+        (generated.text, generated.pictures) = (text, pictures);
+        Ok(())
     }
 }
 
@@ -520,13 +524,7 @@ fn walk<E: Element>(
         if let Some(before) = slot.before.as_mut() {
             if before.style.display != Display::None {
                 scope.apply(&before.style, Some(at), false, budget)?;
-                before.text = scope.text(
-                    &before.content,
-                    &before.style.quotes,
-                    &elements[at],
-                    Some(at),
-                    budget,
-                )?;
+                scope.write(before, &elements[at], Some(at), budget)?;
                 note_auto(&mut scope, reports);
             }
         }
@@ -557,13 +555,7 @@ fn finish<E: Element>(
         if let Some(after) = generated.get_mut(at).and_then(|slot| slot.after.as_mut()) {
             if after.style.display != Display::None {
                 scope.apply(&after.style, Some(at), false, budget)?;
-                after.text = scope.text(
-                    &after.content,
-                    &after.style.quotes,
-                    &elements[at],
-                    Some(at),
-                    budget,
-                )?;
+                scope.write(after, &elements[at], Some(at), budget)?;
                 note_auto(scope, reports);
             }
         }

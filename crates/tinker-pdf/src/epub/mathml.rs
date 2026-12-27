@@ -26,7 +26,7 @@ use tinker_pdf_layout::math::letters::Variant;
 use tinker_pdf_layout::math::{self, MathChild, MathElement, MathLength, MathNode};
 use tinker_pdf_layout::{BoxNode, Content};
 
-use super::read::{build_into, cell_span, inline_box, pseudo_box, Build};
+use super::read::{build_into, cell_span, inline_box, push_pseudo, Build};
 use super::xhtml::{Child, Node};
 
 // ---- Appendix A -------------------------------------------------------------
@@ -605,7 +605,7 @@ fn push_entries(
     style: &ComputedStyle,
     variant: Option<Variant>,
 ) {
-    let (dom, styles) = (build.dom, build.styles);
+    let dom = build.dom;
     let Some(node) = dom.nodes.get(at) else {
         return;
     };
@@ -614,12 +614,7 @@ fn push_entries(
         Child::Text(_) => None,
     });
     let label = first.filter(|_| node.name == "mlabeledtr");
-    let generated = |out: &mut Vec<BoxNode>, which: PseudoElement| {
-        if let Some(generated) = styles.pseudo(at, which) {
-            out.push(pseudo_box(generated, anchor(at)));
-        }
-    };
-    generated(out, PseudoElement::Before);
+    push_pseudo(out, build, at, PseudoElement::Before);
     for child in &node.children {
         match child {
             Child::Text(text) => {
@@ -637,7 +632,7 @@ fn push_entries(
     if let Some(label) = label {
         push_entry(out, build, label, variant);
     }
-    generated(out, PseudoElement::After);
+    push_pseudo(out, build, at, PseudoElement::After);
 }
 
 /// A child of a table or of a row.
@@ -834,9 +829,7 @@ fn push_token_content(
         return;
     };
     let mut content = Vec::with_capacity(node.children.len() + 2);
-    if let Some(generated) = build.styles.pseudo(at, PseudoElement::Before) {
-        content.push(pseudo_box(generated, anchor(at)));
-    }
+    push_pseudo(&mut content, build, at, PseudoElement::Before);
     for child in &node.children {
         match child {
             Child::Element(index) => build_into(&mut content, build, *index),
@@ -845,9 +838,7 @@ fn push_token_content(
             }
         }
     }
-    if let Some(generated) = build.styles.pseudo(at, PseudoElement::After) {
-        content.push(pseudo_box(generated, anchor(at)));
-    }
+    push_pseudo(&mut content, build, at, PseudoElement::After);
     let mut block = ComputedStyle::inherit_from(style);
     block.display = Display::Block;
     // The token's line goes with its text (CSS 2.2 §16.3.1), which is this box's here.
@@ -858,9 +849,9 @@ fn push_token_content(
 /// The box a `::before` or `::after` of an element of a formula makes in it.
 #[inline(never)]
 fn push_generated(out: &mut Vec<MathChild>, build: &Build<'_>, at: usize, which: PseudoElement) {
-    if let Some(generated) = build.styles.pseudo(at, which) {
-        out.push(boxed(pseudo_box(generated, anchor(at))));
-    }
+    let mut generated = Vec::new();
+    push_pseudo(&mut generated, build, at, which);
+    out.extend(generated.into_iter().map(boxed));
 }
 
 /// Text written straight into an element that holds elements, which MathML has

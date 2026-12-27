@@ -41,7 +41,7 @@
 //! decision 5's `Unsupported` shape one level up from a property.
 
 use crate::media::MediaContext;
-use crate::property::{self, Declaration, Image, Property};
+use crate::property::{self, ContentItem, ContentValue, Declaration, Image, ImageRef, Property};
 use crate::selector::{self, Selector};
 use crate::tokenizer::{tokenize, Token};
 use crate::{Budget, ImportResolver, Limits, Refusal, Warning};
@@ -475,14 +475,25 @@ impl Parse<'_> {
         // each image this sheet's own rules name is told which sheet that was.
         // An `@import`ed sheet's rules were told by their own call, before
         // they were spliced in here, and keep it.
+        let tell = |image: &mut ImageRef| {
+            if image.base.is_none() {
+                image.base = href.map(str::to_owned);
+            }
+        };
         for rule in &mut rules {
             for declared in &mut rule.declarations {
-                if let Declaration::Known(Property::BackgroundImage(Some(Image::Url(image)))) =
-                    &mut declared.declaration
-                {
-                    if image.base.is_none() {
-                        image.base = href.map(str::to_owned);
+                match &mut declared.declaration {
+                    Declaration::Known(Property::BackgroundImage(Some(Image::Url(image)))) => {
+                        tell(image);
                     }
+                    Declaration::Content(ContentValue::Items(items)) => {
+                        for item in items {
+                            if let ContentItem::Picture(image) = item {
+                                tell(image);
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
         }

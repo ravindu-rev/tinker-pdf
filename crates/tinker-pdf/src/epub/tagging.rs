@@ -924,6 +924,9 @@ fn tag_mathml(
 /// `/Artifact BMC … EMC`, the way a list marker is. An `<img>` with no `alt`
 /// at all is a `/Figure` with no `/Alt`: the book did not say, and a
 /// description invented here would be this engine speaking for the author.
+/// A picture that a `::before` or an `::after` generates is no element's but
+/// the style's, and has *"no alt text"* where that gives it none
+/// (`css-content-3` §1.2): it is an artifact too.
 ///
 /// `effects` is what the picture's elements apply to it — their opacity, the
 /// clips above it, their transforms — and it is drawn inside them exactly as
@@ -944,7 +947,9 @@ pub(crate) fn draw_figure(
     };
     let chain = ancestry(tagging.dom, fragment.anchor);
     let Some((&picture, around)) = chain.split_last() else {
+        page.raw(b"/Artifact BMC");
         paint(page);
+        page.raw(b"EMC");
         return;
     };
     let alt = tagging
