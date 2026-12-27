@@ -30,6 +30,24 @@ impl DocumentEditor {
     ///
     /// Returns false, changing nothing, for a refused rectangle or a page that
     /// does not exist.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, DocumentEditor, PageBoundary};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(600.0, 850.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// // What is shown of the page is what is left of it once it is cut, too.
+    /// for boundary in [PageBoundary::CropBox, PageBoundary::TrimBox] {
+    ///     assert!(editor.set_page_boundary(0, boundary, 10.0, 10.0, 590.0, 840.0));
+    /// }
+    /// // A box needs an area.
+    /// assert!(!editor.set_page_boundary(0, PageBoundary::ArtBox, 10.0, 10.0, 10.0, 840.0));
+    /// let page = pages::at(&*editor.view()?, 0).ok_or("no page")?;
+    /// assert_eq!(page.boundary(PageBoundary::TrimBox), page.crop_box);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_page_boundary(
         &mut self,
         index: u32,
@@ -69,6 +87,31 @@ impl DocumentEditor {
 
     /// Sets a page's `/BleedBox` (14.11.2): where its content is clipped in a
     /// production environment. See [`DocumentEditor::set_page_boundary`].
+    ///
+    /// A page for a printer: a sheet with three millimetres on every side that are cut off, over
+    /// which its ground is drawn, and the text within another ten:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, DocumentEditor};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(612.0, 859.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// let sheet = editor.page_box(0).ok_or("no page")?;
+    /// let within = |millimetres: f64| {
+    ///     let by = millimetres * 72.0 / 25.4;
+    ///     [sheet.x0 + by, sheet.y0 + by, sheet.x1 - by, sheet.y1 - by]
+    /// };
+    /// let [cut, text] = [within(3.0), within(13.0)];
+    /// editor.set_bleed_box(0, sheet.x0, sheet.y0, sheet.x1, sheet.y1);
+    /// editor.set_trim_box(0, cut[0], cut[1], cut[2], cut[3]);
+    /// editor.set_art_box(0, text[0], text[1], text[2], text[3]);
+    /// let page = pages::at(&*editor.view()?, 0).ok_or("no page")?;
+    /// assert!(page.bleed_box.width() > page.trim_box.width());
+    /// assert!(page.trim_box.width() > page.art_box.width());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_bleed_box(&mut self, index: u32, x0: f64, y0: f64, x1: f64, y1: f64) -> bool {
         let _entry = self.enter("set_bleed_box");
         self.set_page_boundary(index, PageBoundary::BleedBox, x0, y0, x1, y1)

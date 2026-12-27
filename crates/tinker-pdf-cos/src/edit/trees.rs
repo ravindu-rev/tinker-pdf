@@ -308,6 +308,28 @@ impl DocumentEditor {
     /// Every node is allocated and put here; nothing already in the document
     /// is touched. See [`trees::write_name_tree`] for the shape.
     ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     trees, CosDocument, Dict, DocumentBuilder, DocumentEditor, Object,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// // Pages that a form refers to by names (7.7.4 Table 31).
+    /// let pages = editor.page_refs();
+    /// let named = [(b"cover", pages[0]), (b"terms", pages[1])];
+    /// let named = named.map(|(name, page)| (name.to_vec(), Object::Ref(page)));
+    /// let tree = editor.add_name_tree(named.to_vec())?;
+    /// let names = Dict::from_entries([(editor.intern(b"Pages"), Object::Ref(tree))]);
+    /// editor.set_entry("/Root/Names", Object::Dict(names))?;
+    ///
+    /// assert_eq!(trees::name_tree_in(&editor, tree), named);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// [`TreeWriteError`] for a key given twice or more entries than the
@@ -353,6 +375,29 @@ impl DocumentEditor {
     /// Writes a number tree holding `entries` as new objects, and returns its
     /// root — for `/PageLabels`, a structure tree's `/ParentTree`, or any
     /// other 7.9.7 tree.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     page_labels, CosDocument, Dict, DocumentBuilder, DocumentEditor, Object, PdfString,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..3 {
+    /// #     builder.add_page(200.0, 100.0, |_| {});
+    /// # }
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// // The labels of the pages (12.4.2), by the page that each run of them starts at.
+    /// let label = |text: &[u8]| {
+    ///     let prefix = Object::String(PdfString::literal(text.to_vec()));
+    ///     Object::Dict(Dict::from_entries([(editor.intern(b"P"), prefix)]))
+    /// };
+    /// let runs = vec![(0, label(b"Cover")), (1, label(b"Plate"))];
+    /// let tree = editor.add_number_tree(runs)?;
+    /// editor.set_entry("/Root/PageLabels", Object::Ref(tree))?;
+    /// assert_eq!(page_labels(&*editor.view()?, 3), ["Cover", "Plate", "Plate"]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///

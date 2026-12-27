@@ -283,6 +283,27 @@ impl DocumentEditor {
     /// so far included.
     ///
     /// `None` when the trailer has no `/Root` or it is not a dictionary.
+    ///
+    /// What the relative links of a document start at (12.6.4.7) is an entry of its catalog:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, Dict, DocumentBuilder, DocumentEditor, Object, PdfString,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// let base = PdfString::literal(b"https://example.com/manual/".to_vec());
+    /// let links = Dict::from_entries([(editor.intern(b"Base"), Object::String(base.clone()))]);
+    ///
+    /// let mut catalog = editor.catalog().ok_or("no catalog")?;
+    /// catalog.insert(editor.intern(b"URI"), Object::Dict(links));
+    /// assert!(editor.set_catalog(catalog));
+    /// assert_eq!(editor.object_at("/Root/URI/Base")?, Object::String(base));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn catalog(&self) -> Option<Dict> {
         match DocumentEditor::get(self, self.root()?)? {
@@ -302,6 +323,24 @@ impl DocumentEditor {
     /// over it.
     ///
     /// Returns false, changing nothing, when there is no catalog to change.
+    ///
+    /// A document is made one of PDF 2.0, whose text strings may be UTF-8:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Object};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// assert_eq!(editor.text_version(), (1, 7));
+    /// let (version, two) = (editor.intern(b"Version"), editor.intern(b"2.0"));
+    /// editor.update_catalog(|catalog| {
+    ///     catalog.insert(version, Object::Name(two));
+    /// });
+    /// assert_eq!(editor.text_version(), (2, 0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn update_catalog(&mut self, change: impl FnOnce(&mut Dict)) -> bool {
         let _entry = self.enter("update_catalog");
         let (Some(root), Some(mut catalog)) = (self.root(), self.catalog()) else {

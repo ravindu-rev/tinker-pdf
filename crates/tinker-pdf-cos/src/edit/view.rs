@@ -19,6 +19,22 @@ impl DocumentEditor {
     /// an editor's new objects are invisible through it; [`crate::Resolve`]
     /// sees them but is not a `CosDocument`.
     ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, DocumentEditor};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// let added = editor.insert_page(1, 595.0, 842.0).ok_or("not inserted")?;
+    /// let view = editor.view()?;
+    /// let page = pages::at(&view, 1).ok_or("not in the view")?;
+    /// assert_eq!(page.reference, added);
+    /// assert_eq!(page.display_size(), (595.0, 842.0));
+    /// assert!(pages::at(editor.document(), 1).is_none(), "the file is as it was");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # How
     ///
     /// The update section of the editor is built in memory and the document
@@ -63,6 +79,25 @@ impl DocumentEditor {
     /// [`DocumentEditor::view`], counting what reading the section parsed into
     /// `work`, as [`CosDocument::reopen_counted`] does. An untouched editor's
     /// view reads nothing and counts nothing.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Work};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..100 {
+    /// #     builder.add_page(200.0, 100.0, |_| {});
+    /// # }
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// let work = Work::new();
+    /// editor.view_counted(&work)?;
+    /// assert_eq!(work.stats().xref_entries_read, 0);
+    /// editor.rotate_page(40, 90);
+    /// editor.view_counted(&work)?;
+    /// // The head of the table and the page, of a document of two hundred objects.
+    /// assert_eq!(work.stats().xref_entries_read, 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///

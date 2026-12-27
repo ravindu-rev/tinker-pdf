@@ -123,6 +123,28 @@ impl DocumentEditor {
     ///
     /// Part of the editor's state, so a [`crate::edit::EditCheckpoint`] and a
     /// rolled-back [`DocumentEditor::transaction`] restore it.
+    ///
+    /// A copy to give away says nothing of who made the document, or with what:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     metadata, CosDocument, DocumentBuilder, DocumentEditor, Name, Object, WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.set_info(b"Author", "A. Clerk");
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// assert!(editor.set_trailer_entry(Name::INFO, Object::Null));
+    /// let options = WriteOptions { garbage_collect: true, ..WriteOptions::default() };
+    /// let saved = CosDocument::open(editor.save(&options))?;
+    /// assert_eq!(metadata(&saved).author, None);
+    ///
+    /// // How many objects there are is for the writer to say.
+    /// assert!(!editor.set_trailer_entry(Name::SIZE, Object::Int(1)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_trailer_entry(&mut self, key: Name, value: Object) -> bool {
         let _entry = self.enter("set_trailer_entry");
         if !self.may_set_trailer_entry(key) {
@@ -153,6 +175,24 @@ impl DocumentEditor {
     /// document with none gets a new one, named through
     /// [`DocumentEditor::set_trailer_entry`] so that saving and rolling back
     /// treat it like any other trailer entry.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     decode_text_string, CosDocument, DocumentBuilder, DocumentEditor, WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// // An entry of a program's own, beside the title and the others of Table 317.
+    /// let mut editor = DocumentEditor::new(document);
+    /// editor.set_info(b"Department", "Zahlungsverkehr f\u{fc}r \u{20ac}");
+    /// let saved = Arc::new(CosDocument::open(editor.save(&WriteOptions::default()))?);
+    /// let entry = DocumentEditor::new(saved).object_at("/Info/Department")?;
+    /// let text = entry.as_string().map(|text| decode_text_string(&text.bytes));
+    /// assert_eq!(text.as_deref(), Some("Zahlungsverkehr f\u{fc}r \u{20ac}"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_info(&mut self, key: &[u8], value: &str) {
         let _entry = self.enter("set_info");
         let key = self.intern(key);

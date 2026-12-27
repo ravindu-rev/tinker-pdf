@@ -25,6 +25,15 @@ use crate::resolve::Resolve;
 
 /// Where a path through a document's objects starts: the trailer, or an
 /// object.
+///
+/// ```
+/// # use tinker_pdf_cos::{EntryHolder, ObjRef, ObjectPath, ObjectPathError};
+/// let from_the_trailer = ObjectPath::parse("/Root/Pages")?;
+/// assert_eq!(from_the_trailer.holder, EntryHolder::Trailer);
+/// let from_an_object = ObjectPath::parse("12 0 R/Kids")?;
+/// assert_eq!(from_an_object.holder, EntryHolder::Object(ObjRef::new(12, 0)));
+/// # Ok::<(), ObjectPathError>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum EntryHolder {
     /// The trailer (7.5.5).
@@ -34,6 +43,18 @@ pub enum EntryHolder {
 }
 
 /// One step of a path, from a value to one inside it.
+///
+/// ```
+/// # use tinker_pdf_cos::{ObjectPath, ObjectPathError, PathStep};
+/// // Which kid of the page tree's root a path goes through.
+/// let path = ObjectPath::parse("/Root/Pages/Kids/3/Annots/0")?;
+/// let kid = path.steps.windows(2).find_map(|pair| match pair {
+///     [PathStep::Key(key), PathStep::Index(position)] if key == b"Kids" => Some(*position),
+///     _ => None,
+/// });
+/// assert_eq!(kid, Some(3));
+/// # Ok::<(), ObjectPathError>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum PathStep {
     /// A dictionary key, as its bytes.
@@ -57,6 +78,19 @@ pub enum PathStep {
 /// a dictionary it is the key those digits spell, so `/CharProcs/0` finds the
 /// glyph named `0`. A key that must not be read as a position escapes its
 /// first digit, `#30`.
+///
+/// ```
+/// # use tinker_pdf_cos::{ObjRef, ObjectPath, ObjectPathError};
+/// let kids = ObjectPath::trailer().key(b"Root").key(b"Pages").key(b"Kids");
+/// let third = kids.index(2);
+/// assert_eq!(third.text(), "/Root/Pages/Kids/2");
+/// assert_eq!(ObjectPath::parse("/Root/Pages/Kids/2")?, third);
+///
+/// // A name with a space in it, and a glyph whose name is a digit.
+/// let glyph = ObjectPath::object(ObjRef::new(12, 0)).key(b"Char Procs").key(b"0");
+/// assert_eq!(glyph.text(), "12 0 R/Char#20Procs/#30");
+/// # Ok::<(), ObjectPathError>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ObjectPath {
     /// Where it starts.
@@ -66,6 +100,22 @@ pub struct ObjectPath {
 }
 
 /// Why a path was not read, set or removed. Nothing was changed.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, ObjectPathError};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// // The document has one page, and the fourth would say how it is turned.
+/// let Err(ObjectPathError::Missing { at }) = editor.object_at("/Root/Pages/Kids/3/Rotate") else {
+///     return Err("there is a fourth page".into());
+/// };
+/// assert_eq!(at.text(), "/Root/Pages/Kids/3");
+/// let error = editor.object_at("Root/Pages").err();
+/// assert_eq!(error, Some(ObjectPathError::Malformed { at: 0 }));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ObjectPathError {
@@ -409,6 +459,22 @@ impl DocumentEditor {
     /// The entry `path` names as it is written: a reference, where one stands
     /// there, not what it names.
     ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Object};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let editor = DocumentEditor::new(document);
+    /// // The content of the first page, by the object it is.
+    /// let Object::Ref(content) = editor.entry_at("/Root/Pages/Kids/0/Contents")? else {
+    ///     return Err("written in the page".into());
+    /// };
+    /// let operators = editor.stream_bytes(content).ok_or("no stream")?;
+    /// assert!(operators.starts_with(b"0 0 100 50 re f"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// As [`DocumentEditor::object_at`], but that a reference to no object is
@@ -477,6 +543,21 @@ impl DocumentEditor {
     /// Taking out an entry that decides which pages the page tree reaches makes
     /// the pages still there the page order, as [`DocumentEditor::set_entry`]
     /// says.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Object};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| {
+    /// #     page.set_rotation(90);
+    /// # });
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// assert_eq!(editor.remove_entry("/Root/Pages/Kids/0/Rotate")?, Object::Int(90));
+    /// assert_eq!(editor.page_rotation(0), Some(0));
+    /// assert!(editor.remove_entry("/Root/Pages/Kids/0/Rotate").is_err(), "it is gone");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///

@@ -30,6 +30,26 @@ impl DocumentEditor {
     /// that cannot be written ([`DestKind::is_writable`]), a document with no
     /// catalog, or a tree that would outgrow what this repository's own reader
     /// walks, or has: what is not read of it would be gone from the new one.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DestKind, Destination, DocumentBuilder, DocumentEditor, Resolver,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// assert!(editor.add_named_destination(b"terms", 1, DestKind::Fit));
+    /// assert!(editor.has_named_destination(b"terms"));
+    /// assert!(!editor.add_named_destination(b"terms", 0, DestKind::Fit), "it is taken");
+    ///
+    /// let view = editor.view()?;
+    /// let there = Resolver::new(&view).resolve_named(b"terms");
+    /// assert!(matches!(there, Some(Destination::Explicit { page_index: Some(1), .. })));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn add_named_destination(&mut self, name: &[u8], page: u32, view: DestKind) -> bool {
         let _entry = self.enter("add_named_destination");
         if name.is_empty() || !view.is_writable() {

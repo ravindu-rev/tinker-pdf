@@ -73,6 +73,27 @@ impl DocumentEditor {
     /// Returns the page that is at `index` after this, which is the one that
     /// was, with nothing changed, for a page at one place. `None` past the
     /// last page.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Object, WriteOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let kid = editor.entry_at("/Root/Pages/Kids/0")?;
+    /// # editor.set_entry("/Root/Pages/Kids", Object::Array(vec![kid.clone(), kid]))?;
+    /// # editor.set_entry("/Root/Pages/Count", Object::Int(2))?;
+    /// # let twice = Arc::new(CosDocument::open(editor.save(&WriteOptions::default()))?);
+    /// let mut editor = DocumentEditor::new(twice);
+    /// assert_eq!(editor.page_ref(0), editor.page_ref(1), "one page at two places");
+    /// let own = editor.part_page(1).ok_or("no such page")?;
+    /// assert_ne!(editor.page_ref(0), Some(own));
+    ///
+    /// editor.rotate_page(1, 90);
+    /// assert_eq!(editor.page_rotation(0), Some(0));
+    /// assert_eq!(editor.page_rotation(1), Some(90));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn part_page(&mut self, index: u32) -> Option<ObjRef> {
         let _entry = self.enter("part_page");
         let page = self.page_ref(index)?;

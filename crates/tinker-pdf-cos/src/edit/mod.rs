@@ -129,6 +129,30 @@ pub(crate) fn without(dict: &Dict, key: Name) -> Dict {
 }
 
 /// Edits layered over an open document.
+///
+/// The document stays as it was opened: what is changed is the editor's, until a save writes
+/// the two together.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, DocumentEditor, WriteOptions};
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..3 {
+/// #     builder.add_page(200.0, 100.0, |_| {});
+/// # }
+/// let document = CosDocument::open(builder.finish())?;
+/// let mut editor = DocumentEditor::new(Arc::new(document));
+/// assert!(!editor.is_dirty());
+/// editor.delete_page(0);
+/// editor.rotate_page(1, 90);
+/// assert!(editor.is_dirty());
+/// assert_eq!(editor.page_count(), 2);
+/// assert_eq!(pages::count(editor.document()), 3);
+///
+/// let saved = CosDocument::open(editor.save(&WriteOptions::default()))?;
+/// assert_eq!(pages::count(&saved), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct DocumentEditor {
     doc: Arc<CosDocument>,
     /// Objects this editor has replaced or added.
@@ -243,6 +267,60 @@ static REVISIONS: AtomicU64 = AtomicU64::new(1);
 
 /// An edit that [`DocumentEditor::begin_attempt`] began, for
 /// [`DocumentEditor::end_attempt`] to end.
+///
+/// A page of a document that is on its way is turned as soon as all that is read for it has
+/// come:
+///
+/// ```
+/// # use std::ops::Range;
+/// # use std::sync::{Arc, Mutex};
+/// # use tinker_pdf_cos::{
+/// #     ByteSource, CosDocument, DocumentBuilder, DocumentEditor, SliceSource, SourceMiss,
+/// # };
+/// # /// A document that is on its way: its end is here from the start.
+/// # struct Arriving {
+/// #     whole: SliceSource,
+/// #     here: Mutex<Vec<Range<u64>>>,
+/// # }
+/// # impl Arriving {
+/// #     fn fetch(&self, range: Range<u64>) {
+/// #         self.here.lock().unwrap().push(range);
+/// #     }
+/// # }
+/// # impl ByteSource for Arriving {
+/// #     fn len(&self) -> u64 {
+/// #         self.whole.len()
+/// #     }
+/// #     fn read(&self, range: Range<u64>) -> Result<Arc<[u8]>, SourceMiss> {
+/// #         let here = self.here.lock().unwrap();
+/// #         let is_here = |at| here.iter().any(|one| one.contains(&at));
+/// #         if (range.start..range.end.min(self.len())).all(is_here) {
+/// #             return self.whole.read(range);
+/// #         }
+/// #         Err(SourceMiss::at(range))
+/// #     }
+/// # }
+/// # let mut builder = DocumentBuilder::new();
+/// # for _ in 0..200 {
+/// #     builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+/// # }
+/// # let whole = SliceSource::new(builder.finish());
+/// # let ends = [0..4096, whole.len() - 24 * 1024..whole.len()];
+/// # let source = Arc::new(Arriving { whole, here: Mutex::new(ends.to_vec()) });
+/// # let document = Arc::new(CosDocument::open_source(source.clone())?);
+/// let mut editor = DocumentEditor::new(document);
+/// let turned = loop {
+///     let attempt = editor.begin_attempt();
+///     let turned = editor.rotate_page(100, 90);
+///     match editor.end_attempt(attempt) {
+///         Ok(()) => break turned,
+///         Err(SourceMiss { needed }) => source.fetch(needed),
+///     }
+/// };
+/// assert!(turned);
+/// assert_eq!(editor.page_rotation(100), Some(90));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use = "an attempt that is dropped is not put back"]
 pub struct OpenAttempt {
     read: ReadSince,
@@ -252,6 +330,35 @@ pub struct OpenAttempt {
 }
 
 /// Everything a rollback restores: an editor's state, taken as a value.
+///
+/// One checkpoint undoes any number of attempts: here, how many bytes each page takes in a file
+/// of its own.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, WriteOptions};
+/// # let mut builder = DocumentBuilder::new();
+/// # for lines in [1, 200] {
+/// #     let content = b"0 0 m 100 50 l S\n".repeat(lines);
+/// #     builder.add_page(200.0, 100.0, |page| page.raw(&content));
+/// # }
+/// # let document = Arc::new(CosDocument::open(builder.finish())?);
+/// let mut editor = DocumentEditor::new(document);
+/// let options = WriteOptions {
+///     garbage_collect: true,
+///     ..WriteOptions::default()
+/// };
+/// let whole = editor.checkpoint();
+/// let mut sizes = Vec::new();
+/// for page in 0..editor.page_count() {
+///     editor.keep_pages(&[page]);
+///     sizes.push(editor.save(&options).len());
+///     editor.restore(&whole);
+/// }
+/// assert!(sizes[0] < sizes[1]);
+/// assert_eq!(editor.page_count(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// Exhaustive by construction: [`DocumentEditor`] holds these eleven fields and
 /// others -- the `Arc<CosDocument>` it overlays, which is immutable and
@@ -370,6 +477,26 @@ impl DocumentEditor {
     /// pages share, say — to be kept while the editor holds it: the same number
     /// is the same objects and the same page order, and any other says to work
     /// it out again. A rollback is a change like any other.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..3 {
+    /// #     builder.add_page(200.0, 100.0, |_| {});
+    /// # }
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// let mut known = (editor.revision(), editor.page_refs());
+    /// editor.delete_page(1);
+    /// if editor.revision() != known.0 {
+    ///     known = (editor.revision(), editor.page_refs());
+    /// }
+    /// assert_eq!(known.1.len(), 2);
+    /// // Reading changes nothing.
+    /// assert_eq!(editor.revision(), known.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn revision(&self) -> u64 {
         self.revision
@@ -412,6 +539,45 @@ impl DocumentEditor {
     /// the document's, and none of the fourteen every reader has, holds a glyph for:
     /// what is drawn in one is embedded with it, cut down to its glyphs. Without them
     /// such an annotation is left with no appearance.
+    ///
+    /// A note in letters that no standard font has, without a face for them and with one:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::appearance::{StandIn, StandInAsked};
+    /// # use tinker_pdf_cos::{
+    /// #     encode_text_string, CosDocument, Dict, DocumentBuilder, DocumentEditor, Name, Object,
+    /// # };
+    /// # // A face of two letters, as a bare CFF.
+    /// # let program = Arc::new(
+    /// #     b"\x01\0\x04\x01\0\x01\x01\x01\x05Lent\0\x01\x01\x01\x14\x1d\0\0\0;\x0f\x1d\0\0\0@\
+    /// #       \x11\x8d\x1d\0\0\0f\x12\0\x02\x01\x01\x08\x0funi0416uni0436\0\0\0\x01\x87\x01\x88\
+    /// #       \0\x03\x01\x01\x02\x11 \x0e\xfa\x18\xef\x8b\x15\xf9P\x06\xf9P\x07\xfdP\x06\x0e\
+    /// #       \xf8\xec\xef\x8b\x15\xf8$\x06\xf9P\x07\xfc$\x06\x0e\x8b\x15"
+    /// #         .to_vec(),
+    /// # );
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// # let text = |text: &str| Object::String(encode_text_string(text, editor.text_version()));
+    /// # let note = Dict::from_entries([
+    /// #     (Name::SUBTYPE, Object::Name(editor.intern(b"FreeText"))),
+    /// #     (editor.intern(b"Rect"), Object::Array([20, 20, 180, 60].map(Object::Int).to_vec())),
+    /// #     (Name::CONTENTS, text("\u{416}\u{436}")),
+    /// #     (editor.intern(b"DA"), text("/Helv 12 Tf 0 g")),
+    /// # ]);
+    /// editor.add_annotation(0, note.clone()).ok_or("no page")?;
+    /// let lent = move |_asked: &StandInAsked<'_>| {
+    ///     let program = Arc::clone(&program);
+    ///     Some(StandIn { base_font: "Lent".to_string(), program })
+    /// };
+    /// editor.set_stand_ins(Arc::new(lent));
+    /// editor.add_annotation(0, note).ok_or("no page")?;
+    /// assert!(editor.object_at("/Root/Pages/Kids/0/Annots/0/AP").is_err());
+    /// assert!(editor.object_at("/Root/Pages/Kids/0/Annots/1/AP").is_ok());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_stand_ins(&mut self, faces: Arc<dyn StandIns>) {
         self.stand_ins = Some(faces);
     }
@@ -439,6 +605,26 @@ impl DocumentEditor {
     /// imports and its save: called before the first, the save reports
     /// everything counted since. Calling it again keeps the tally it has. A
     /// count changes nothing an edit or a save produces.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..3 {
+    /// #     builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+    /// # }
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// editor.count_work();
+    /// for page in editor.page_refs() {
+    ///     for content in editor.page_contents(page) {
+    ///         editor.stream_bytes(content).ok_or("content that does not decode")?;
+    ///     }
+    /// }
+    /// let stats = editor.work().ok_or("nobody counts")?.stats();
+    /// assert_eq!((stats.page_walks, stats.streams_decoded), (1, 3));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn count_work(&mut self) {
         if self.work.is_none() {
             self.work = Some(Arc::new(Work::new()));
@@ -467,6 +653,28 @@ impl DocumentEditor {
     /// holding the editor — a page's resources, an interpretation of a content
     /// stream — where a borrow of [`DocumentEditor::document`] would pin the
     /// editor for as long as that thing lived.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, DocumentEditor};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for width in [200.0, 600.0, 200.0] {
+    /// #     builder.add_page(width, 400.0, |_| {});
+    /// # }
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// let opened = editor.shared_document();
+    /// // The pages that are wider than they are high are turned, as the document has them.
+    /// for (page, at) in pages::collect(&opened).iter().zip(0..) {
+    ///     let (width, height) = page.display_size();
+    ///     if width > height {
+    ///         editor.rotate_page(at, 90);
+    ///     }
+    /// }
+    /// assert_eq!(editor.page_rotation(1), Some(90));
+    /// assert_eq!(editor.page_rotation(2), Some(0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn shared_document(&self) -> Arc<CosDocument> {
         Arc::clone(&self.doc)
@@ -489,6 +697,26 @@ impl DocumentEditor {
     /// On an editor asked to count, each run of a filter chain here counts
     /// into its tally: an overlay stream's that has a `/Filter`, and the
     /// file's.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, StreamData};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// let page = editor.page_ref(0).ok_or("no page")?;
+    /// let content = editor.page_contents(page)[0];
+    /// let mut operators = editor.stream_bytes(content).ok_or("no content")?;
+    /// operators.extend(b"\n50 50 100 50 re f");
+    /// editor.put_stream(content, StreamData { dict: Default::default(), data: operators });
+    ///
+    /// let now = editor.stream_bytes(content).ok_or("no content")?;
+    /// assert!(now.ends_with(b"50 50 100 50 re f"));
+    /// let before = editor.document().stream_decoded(content)?;
+    /// assert!(!before.ends_with(b"50 50 100 50 re f"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn stream_bytes(&self, r: ObjRef) -> Option<Vec<u8>> {
         self.stream_bytes_counted(r, self.work.as_deref())
@@ -499,6 +727,24 @@ impl DocumentEditor {
     /// operation carries the tally, which is the editor's when it is
     /// counting and the operation's own when it is not — a save asked for its
     /// stats over an editor nobody asked to count.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Work};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+    /// # let editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// # let page = editor.page_ref(0).ok_or("no page")?;
+    /// let work = Work::new();
+    /// let mut length = 0;
+    /// for content in editor.page_contents(page) {
+    ///     let operators = editor.stream_bytes_counted(content, Some(&work)).unwrap_or_default();
+    ///     length += operators.len();
+    /// }
+    /// assert_eq!(work.stats().streams_decoded, 1);
+    /// assert_eq!(work.stats().bytes_decoded, length as u64);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn stream_bytes_counted(&self, r: ObjRef, work: Option<&Work>) -> Option<Vec<u8>> {
         self.stream_bytes_judged(r, work).map(|(data, _)| data)
@@ -576,6 +822,35 @@ impl DocumentEditor {
     }
 
     /// Allocates an unused object number.
+    ///
+    /// A page is given metadata of its own (14.3.2), an object that it names:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, Dict, DocumentBuilder, DocumentEditor, Name, Object, StreamData,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// # let xmp = b"<x:xmpmeta xmlns:x='adobe:ns:meta/'/>".to_vec();
+    /// let mut editor = DocumentEditor::new(document);
+    /// let mut dict = Dict::new();
+    /// dict.insert(Name::TYPE, Object::Name(editor.intern(b"Metadata")));
+    /// dict.insert(Name::SUBTYPE, Object::Name(editor.intern(b"XML")));
+    /// let metadata = editor.allocate();
+    /// editor.put_stream(metadata, StreamData { dict, data: xmp.clone() });
+    ///
+    /// let page = editor.page_ref(0).ok_or("no page")?;
+    /// let Some(Object::Dict(mut entries)) = editor.get(page) else {
+    ///     return Err("a page is a dictionary".into());
+    /// };
+    /// entries.insert(editor.intern(b"Metadata"), Object::Ref(metadata));
+    /// editor.put(page, Object::Dict(entries));
+    /// assert_eq!(editor.stream_bytes(metadata), Some(xmp));
+    /// assert!(editor.has_changed(page));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn allocate(&mut self) -> ObjRef {
         let _entry = self.enter("allocate");
         let r = self.upcoming();
@@ -586,6 +861,28 @@ impl DocumentEditor {
     /// The object number [`DocumentEditor::allocate`] hands out next, and leaves
     /// to hand out: for naming an object in what is worked out before anything
     /// is changed. The ones after it are the numbers after this.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, Dict, DocumentBuilder, DocumentEditor, ObjRef, Object};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// # let mut editor = DocumentEditor::new(document);
+    /// // Two dictionaries that name each other, worked out before either is put.
+    /// let first = editor.upcoming();
+    /// let second = ObjRef::new(first.num + 1, 0);
+    /// let naming = |other| Dict::from_entries([(editor.intern(b"Other"), Object::Ref(other))]);
+    /// let pair = [naming(second), naming(first)];
+    /// assert!(!editor.is_dirty());
+    /// for dict in pair {
+    ///     let own = editor.allocate();
+    ///     editor.put(own, Object::Dict(dict));
+    /// }
+    /// assert!(editor.has_changed(first) && editor.has_changed(second));
+    /// assert_eq!(editor.upcoming().num, second.num + 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn upcoming(&self) -> ObjRef {
         ObjRef::new(self.next, 0)
@@ -687,6 +984,29 @@ impl DocumentEditor {
     /// panics on document bytes (ruling 1), so this only arises from a
     /// caller's own closure; if one catches an unwind here it must drop the
     /// editor rather than keep using it.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// let turned = editor.transaction(|editor| {
+    ///     for page in [0, 1, 7] {
+    ///         if !editor.rotate_page(page, 90) {
+    ///             return Err(format!("there is no page {}", page + 1));
+    ///         }
+    ///     }
+    ///     Ok(())
+    /// });
+    /// assert_eq!(turned, Err("there is no page 8".to_string()));
+    /// // The two that were turned are as they were.
+    /// assert_eq!(editor.page_rotation(0), Some(0));
+    /// assert!(!editor.is_dirty());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn transaction<T, E>(
         &mut self,
         body: impl FnOnce(&mut DocumentEditor) -> Result<T, E>,
@@ -750,6 +1070,42 @@ impl DocumentEditor {
     ///
     /// In a journal it is one entry, under that call's name. One that is dropped and not
     /// ended ends there, with what was done as it is.
+    ///
+    /// ```
+    /// # use std::ops::Range;
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     ByteSource, CosDocument, DocumentBuilder, DocumentEditor, SourceMiss,
+    /// # };
+    /// # /// A document whose end has arrived, and none of the rest but its first bytes.
+    /// # struct Partly(Vec<u8>);
+    /// # impl ByteSource for Partly {
+    /// #     fn len(&self) -> u64 {
+    /// #         self.0.len() as u64
+    /// #     }
+    /// #     fn read(&self, range: Range<u64>) -> Result<Arc<[u8]>, SourceMiss> {
+    /// #         if range.end > 4096 && range.start < self.len() - 24 * 1024 {
+    /// #             return Err(SourceMiss::at(range));
+    /// #         }
+    /// #         let end = range.end.min(self.len());
+    /// #         Ok(self.0[range.start as usize..end as usize].into())
+    /// #     }
+    /// # }
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..200 {
+    /// #     builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+    /// # }
+    /// # let source = Arc::new(Partly(builder.finish()));
+    /// // A document whose middle has not arrived.
+    /// let mut editor = DocumentEditor::new(Arc::new(CosDocument::open_source(source)?));
+    /// let attempt = editor.begin_attempt();
+    /// editor.keep_pages(&[0]);
+    /// let kept = editor.end_attempt(attempt);
+    /// // What is missing is said, and nothing was changed.
+    /// assert!(kept.is_err_and(|miss| !miss.needed.is_empty()));
+    /// assert!(!editor.is_dirty());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn begin_attempt(&mut self) -> OpenAttempt {
         let entry = self.enter("if_arrived");
         let read = self.doc.misses().from_now();
@@ -833,6 +1189,23 @@ impl DocumentEditor {
     ///
     /// In a journal ([`DocumentEditor::keep_journal`]) it takes back the entries since the
     /// checkpoint, as a transaction that is rolled back leaves none.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// let before = editor.checkpoint();
+    /// let is_done = editor.move_page(1, 0) && editor.rotate_page(7, 90);
+    /// if !is_done {
+    ///     editor.restore(&before);
+    /// }
+    /// assert!(!editor.is_dirty(), "the page that was moved is back in its place");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn restore(&mut self, saved: &EditCheckpoint) {
         let _entry = self.enter("restore");
         self.put_back(saved);
@@ -1058,6 +1431,23 @@ impl DocumentEditor {
     /// must resolve to nothing, and leaving the old bytes reachable through an
     /// earlier revision is exactly the mistake that makes "deleted" content
     /// recoverable.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, Object, WriteOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"(secret) pop"));
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// let page = editor.page_ref(0).ok_or("no page")?;
+    /// let content = editor.page_contents(page)[0];
+    /// editor.delete(content);
+    /// assert_eq!(editor.get(content), Some(Object::Null));
+    ///
+    /// let saved = editor.save(&WriteOptions::default());
+    /// assert!(!saved.windows(6).any(|bytes| bytes == b"secret"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn delete(&mut self, r: ObjRef) {
         let _entry = self.enter("delete");
         self.changes();

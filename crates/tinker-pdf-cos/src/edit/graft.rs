@@ -147,6 +147,31 @@ impl GraftMap {
     }
 
     /// The same document, as the share of it this map holds.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, DocumentEditor, GraftMap};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for width in [200.0, 600.0, 400.0] {
+    /// #     builder.add_page(width, 300.0, |_| {});
+    /// # }
+    /// # let source = Arc::new(CosDocument::open(builder.finish())?);
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 300.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let mut map = GraftMap::new(source);
+    /// // The pages of the source that are wider than they are high.
+    /// let source = map.shared_source();
+    /// for page in pages::collect(&source) {
+    ///     let (width, height) = page.display_size();
+    ///     if width > height {
+    ///         let end = editor.page_count();
+    ///         editor.graft_page(&mut map, page.index, end).ok_or("no such page")?;
+    ///     }
+    /// }
+    /// assert_eq!(editor.page_count(), 3);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn shared_source(&self) -> Arc<CosDocument> {
         Arc::clone(&self.source)
@@ -158,6 +183,36 @@ impl GraftMap {
     ///
     /// For an object the two documents are to have one of: a structure tree's
     /// root, or a layer both have.
+    ///
+    /// Two documents set their text in the same font, and what is copied from one is set in the
+    /// other's:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     pages, CosDocument, DocumentBuilder, DocumentEditor, GraftMap, Name, ObjRef,
+    /// # };
+    /// # let document = || {
+    /// #     let mut builder = DocumentBuilder::new();
+    /// #     builder.add_base_font(b"F", b"Helvetica");
+    /// #     builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "Text"));
+    /// #     CosDocument::open(builder.finish()).map(Arc::new)
+    /// # };
+    /// # let font_of = |document: &CosDocument, page: u32| {
+    /// #     let page = pages::at(document, page)?;
+    /// #     let fonts = page.resources.as_ref()?.get_dict(Name::FONT)?.clone();
+    /// #     fonts.get_ref(document.intern(b"F"))
+    /// # };
+    /// # let (source, own) = (document()?, document()?);
+    /// let mut editor = DocumentEditor::new(Arc::clone(&own));
+    /// let mut map = GraftMap::new(source);
+    /// let theirs = font_of(map.source(), 0).ok_or("no font")?;
+    /// let ours = font_of(&own, 0).ok_or("no font")?;
+    /// map.set(theirs, ours);
+    /// editor.graft_page(&mut map, 0, 1).ok_or("no such page")?;
+    /// assert_eq!(font_of(&*editor.view()?, 1), Some(ours));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set(&mut self, source: ObjRef, target: ObjRef) {
         self.grafts.given.insert(source.num, target);
     }
@@ -315,6 +370,35 @@ impl DocumentEditor {
     ///
     /// Null, having copied nothing, where something it reaches has not arrived
     /// (`docs/design/streaming-open.md`, *An edit*).
+    ///
+    /// A font of another document is brought into this one, with all that it is made of:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     pages, CosDocument, DocumentBuilder, DocumentEditor, GraftMap, Name, Object,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Times-Roman");
+    /// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "Text"));
+    /// # let source = Arc::new(CosDocument::open(builder.finish())?);
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let page = pages::at(&source, 0).ok_or("no page")?;
+    /// let resources = page.resources.ok_or("no resources")?;
+    /// let fonts = resources.get_dict(Name::FONT).ok_or("no fonts")?;
+    /// let font = fonts.get(source.intern(b"F")).ok_or("no such font")?;
+    ///
+    /// let mut map = GraftMap::new(Arc::clone(&source));
+    /// let font = editor.graft(&mut map, font);
+    /// let name = editor.add_resource(0, b"Font", b"F", font).ok_or("no page")?;
+    /// let text = format!("BT /{} 12 Tf 20 40 Td (Text) Tj ET", String::from_utf8_lossy(&name));
+    /// assert!(editor.append_content(0, text.as_bytes()));
+    /// let base = editor.object_at("/Root/Pages/Kids/0/Resources/Font/F0/BaseFont")?;
+    /// assert_eq!(base, Object::Name(editor.intern(b"Times-Roman")));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn graft(&mut self, map: &mut GraftMap, value: &Object) -> Object {
         let _entry = self.enter("graft");
         let copied = self.if_grafted(map, |editor, source, grafts| {
@@ -384,6 +468,28 @@ impl DocumentEditor {
     /// Returns the new page's reference, or `None`, having changed nothing,
     /// when the source has no such page, `index` is past the end, or something the
     /// page reaches has not arrived (`docs/design/streaming-open.md`, *An edit*).
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, DocumentEditor, GraftMap, Name};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Times-Roman");
+    /// # for _ in 0..2 {
+    /// #     builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "Text"));
+    /// # }
+    /// # let source = Arc::new(CosDocument::open(builder.finish())?);
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+    /// let mut map = GraftMap::new(source);
+    /// editor.graft_page(&mut map, 0, 1).ok_or("no such page")?;
+    /// editor.graft_page(&mut map, 1, 2).ok_or("no such page")?;
+    /// // Both draw with the one font that was copied.
+    /// let font = editor.entry_at("/Root/Pages/Kids/1/Resources/Font/F")?;
+    /// assert_eq!(editor.entry_at("/Root/Pages/Kids/2/Resources/Font/F")?, font);
+    /// assert!(font.as_objref().is_some());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn graft_page(&mut self, map: &mut GraftMap, page: u32, index: u32) -> Option<ObjRef> {
         let _entry = self.enter("graft_page");
         let brought = self.if_grafted(map, |editor, source, grafts| {
@@ -400,6 +506,30 @@ impl DocumentEditor {
     /// ([`DocumentEditor::import_page`] duplicates a page.)
     ///
     /// Null, having copied nothing, where something it reaches has not arrived.
+    ///
+    /// A picture on two pages is to be another on the second:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor, ImageData, Object};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_image(b"Im", &ImageData::Gray8 { width: 1, height: 1, data: &[90] });
+    /// # for _ in 0..2 {
+    /// #     builder.add_page(200.0, 100.0, |page| page.image(b"Im", 0.0, 0.0, 50.0, 50.0));
+    /// # }
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// let picture = |page: u32| format!("/Root/Pages/Kids/{page}/Resources/XObject/Im");
+    /// let (first, second) = (picture(0), picture(1));
+    /// let shared = editor.entry_at(&second)?;
+    /// assert_eq!(editor.entry_at(&first)?, shared);
+    ///
+    /// let own = editor.copy_object(&shared);
+    /// editor.set_entry(&second, own)?;
+    /// editor.set_entry(&format!("{second}/Interpolate"), Object::Bool(true))?;
+    /// assert!(editor.object_at(&format!("{first}/Interpolate")).is_err(), "as it was");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn copy_object(&mut self, object: &Object) -> Object {
         let _entry = self.enter("copy_object");
         let doc = Arc::clone(&self.doc);

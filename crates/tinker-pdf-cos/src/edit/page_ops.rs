@@ -189,6 +189,31 @@ impl DocumentEditor {
     /// refused operation leaves the editor genuinely unchanged rather than
     /// merely unchanged in content — `is_dirty` must not become true because
     /// someone asked for a page that is not there.
+    ///
+    /// The pages with nothing on them go, from the last to the first, so that the others keep their
+    /// places until each is looked at:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for content in [&b"0 0 100 50 re f"[..], b"", b"50 0 100 50 re f", b""] {
+    /// #     builder.add_page(200.0, 100.0, |page| page.raw(content));
+    /// # }
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// for index in (0..editor.page_count()).rev() {
+    ///     let page = editor.page_ref(index).ok_or("no such page")?;
+    ///     let contents = editor.page_contents(page).into_iter();
+    ///     let operators = contents.filter_map(|content| editor.stream_bytes(content)).flatten();
+    ///     if operators.collect::<Vec<u8>>().trim_ascii().is_empty() {
+    ///         editor.delete_page(index);
+    ///     }
+    /// }
+    /// assert_eq!(editor.page_count(), 2);
+    /// assert!(!editor.delete_page(2), "there is none any more");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn delete_page(&mut self, index: u32) -> bool {
         let _entry = self.enter("delete_page");
         if index >= self.page_count() {
@@ -200,6 +225,22 @@ impl DocumentEditor {
     }
 
     /// Moves a page to a new position.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..3 {
+    /// #     builder.add_page(200.0, 100.0, |_| {});
+    /// # }
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// let before = editor.page_refs();
+    /// // The last page comes first.
+    /// assert!(editor.move_page(2, 0));
+    /// assert_eq!(editor.page_refs(), [before[2], before[0], before[1]]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn move_page(&mut self, from: u32, to: u32) -> bool {
         let _entry = self.enter("move_page");
         let len = self.page_count();
@@ -250,6 +291,32 @@ impl DocumentEditor {
     ///
     /// Returns false, having changed nothing, for one that Table 162 does not have
     /// ([`PageTransition::is_writable`]) and for a page there is not.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::transition::{page_duration, page_transition};
+    /// # use tinker_pdf_cos::{
+    /// #     CosDocument, DocumentBuilder, DocumentEditor, PageTransition, TransitionStyle,
+    /// #     WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..3 {
+    /// #     builder.add_page(200.0, 100.0, |_| {});
+    /// # }
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// // Each page fades in for half a second and stays for ten.
+    /// let fade = PageTransition { style: TransitionStyle::Fade, duration: 0.5 };
+    /// for index in 0..editor.page_count() {
+    ///     editor.set_page_transition(index, Some(&fade));
+    ///     editor.set_page_duration(index, Some(10.0));
+    /// }
+    /// let page = editor.page_ref(2).ok_or("no such page")?;
+    /// let saved = CosDocument::open(editor.save(&WriteOptions::default()))?;
+    /// assert_eq!(page_transition(&saved, page), Some(fade));
+    /// assert_eq!(page_duration(&saved, page), Some(10.0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_page_transition(&mut self, index: u32, transition: Option<&PageTransition>) -> bool {
         let _entry = self.enter("set_page_transition");
         if transition.is_some_and(|transition| !transition.is_writable()) {
@@ -307,6 +374,22 @@ impl DocumentEditor {
     /// A degenerate rectangle is refused rather than written: a crop box of no
     /// area is a page a viewer cannot show, and 7.9.5 wants two distinct
     /// corners.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, DocumentEditor, WriteOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// // Ten units of the page are cut off on every side.
+    /// let sheet = editor.page_box(0).ok_or("no such page")?;
+    /// editor.set_crop_box(0, sheet.x0 + 10.0, sheet.y0 + 10.0, sheet.x1 - 10.0, sheet.y1 - 10.0);
+    /// let saved = CosDocument::open(editor.save(&WriteOptions::default()))?;
+    /// let page = pages::at(&saved, 0).ok_or("no such page")?;
+    /// assert_eq!(page.display_size(), (180.0, 80.0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_crop_box(&mut self, index: u32, x0: f64, y0: f64, x1: f64, y1: f64) -> bool {
         let _entry = self.enter("set_crop_box");
         if ![x0, y0, x1, y1].iter().all(|v| v.is_finite()) {
@@ -346,6 +429,25 @@ impl DocumentEditor {
     ///
     /// Returns `None`, changing nothing, for an image that is anything else or
     /// that is not of the size it claims, and for a page that is not there.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, DocumentEditor, ImageData};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// // Two pixels by one, as a picture of a page would be a hundred by fifty.
+    /// let small = ImageData::Gray8 { width: 2, height: 1, data: &[40, 220] };
+    /// let picture = editor.set_page_thumbnail(0, &small).ok_or("no such page")?;
+    /// let page = editor.page_ref(0).ok_or("no such page")?;
+    /// assert_eq!(pages::thumbnail(&editor, page), Some(picture));
+    ///
+    /// assert_eq!(editor.remove_page_thumbnails(&[0, 1]), 1, "one of the two had one");
+    /// assert_eq!(pages::thumbnail(&editor, page), None);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn set_page_thumbnail(&mut self, index: u32, image: &ImageData<'_>) -> Option<ObjRef> {
         let _entry = self.enter("set_page_thumbnail");
         let page = self.page_ref(index)?;
@@ -411,6 +513,23 @@ impl DocumentEditor {
     /// `index` may equal the page count, which appends. A larger one is
     /// refused rather than clamped: a caller who miscounted wants to know,
     /// not to have the page land somewhere plausible.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(595.0, 842.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let mut editor = DocumentEditor::new(document);
+    /// // A cover as large as the first page, with a bar across it.
+    /// let sheet = editor.page_box(0).ok_or("no page")?;
+    /// let cover = editor.insert_page(0, sheet.width(), sheet.height()).ok_or("not inserted")?;
+    /// editor.append_content(0, b"0.2 0.3 0.6 rg 0 600 595 80 re f");
+    /// assert_eq!(editor.page_ref(0), Some(cover));
+    /// assert_eq!(editor.page_count(), 2);
+    /// assert_eq!(editor.insert_page(9, 595.0, 842.0), None, "there are not nine");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn insert_page(&mut self, index: u32, width: f64, height: f64) -> Option<ObjRef> {
         let _entry = self.enter("insert_page");
         let at = index as usize;
@@ -466,6 +585,23 @@ impl DocumentEditor {
     ///
     /// Returns the new page's reference, or `None` when the source has no such
     /// page, or something it reaches has not arrived.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(595.0, 842.0, |_| {});
+    /// # let letter = Arc::new(CosDocument::open(builder.finish())?);
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(842.0, 595.0, |page| page.raw(b"100 100 400 200 re f"));
+    /// # let terms = CosDocument::open(builder.finish())?;
+    /// let mut editor = DocumentEditor::new(letter);
+    /// let end = editor.page_count();
+    /// let added = editor.import_page(&terms, 0, end).ok_or("no such page")?;
+    /// assert_eq!(editor.page_ref(1), Some(added));
+    /// assert_eq!(editor.page_box(1).map(|sheet| sheet.width()), Some(842.0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn import_page(&mut self, source: &CosDocument, page: u32, index: u32) -> Option<ObjRef> {
         let _entry = self.enter("import_page");
         self.import_pages(source, &[page], index)?.pop()
@@ -482,6 +618,37 @@ impl DocumentEditor {
     /// when the source does not have one of the pages, `index` is past the end of
     /// this document, or something of the pages has not arrived
     /// (`docs/design/streaming-open.md`, *An edit*).
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{
+    /// #     links, Action, CosDocument, DestKind, Destination, DocumentBuilder, DocumentEditor,
+    /// #     Target, WriteOptions,
+    /// # };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// # let mut builder = DocumentBuilder::new();
+    /// # let to_the_third = Target::Page { index: 2, view: DestKind::Fit };
+    /// # builder.add_page(200.0, 100.0, |page| {
+    /// #     page.link(10.0, 10.0, 50.0, 20.0, &to_the_third);
+    /// # });
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let source = CosDocument::open(builder.finish())?;
+    /// let mut editor = DocumentEditor::new(document);
+    /// // Two pages of three, the first of which has a link to the other.
+    /// let added = editor.import_pages(&source, &[0, 2], 1).ok_or("no such page")?;
+    /// assert_eq!(editor.page_count(), 3);
+    ///
+    /// let saved = CosDocument::open(editor.save(&WriteOptions::default()))?;
+    /// let target = links(&saved, added[0]).remove(0).target;
+    /// let Some(Action::GoTo(Destination::Explicit { page_ref, .. })) = target else {
+    ///     return Err("the link leads nowhere".into());
+    /// };
+    /// assert_eq!(page_ref, Some(added[1]));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn import_pages(
         &mut self,
         source: &CosDocument,
@@ -541,6 +708,31 @@ impl DocumentEditor {
     /// so the second time it is a copy ([`DocumentEditor::part_page`]).
     ///
     /// Returns false when any index is out of range, having changed nothing.
+    ///
+    /// A document is parted in two, the pages with odd numbers and those with even ones:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, DocumentEditor, WriteOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..5 {
+    /// #     builder.add_page(200.0, 100.0, |_| {});
+    /// # }
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let options = WriteOptions {
+    ///     garbage_collect: true,
+    ///     ..WriteOptions::default()
+    /// };
+    /// let mut counts = Vec::new();
+    /// for first in [0, 1] {
+    ///     let mut editor = DocumentEditor::new(Arc::clone(&document));
+    ///     let half: Vec<u32> = (first..editor.page_count()).step_by(2).collect();
+    ///     editor.keep_pages(&half);
+    ///     counts.push(pages::count(&CosDocument::open(editor.save(&options))?));
+    /// }
+    /// assert_eq!(counts, [3, 2]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn keep_pages(&mut self, keep: &[u32]) -> bool {
         let _entry = self.enter("keep_pages");
         let order = self.page_refs();
@@ -577,6 +769,25 @@ impl DocumentEditor {
     /// Returns `false`, changing nothing, for a page there is not, and for one
     /// with more content than is read ([`crate::limits::MAX_PAGE_CONTENT`]),
     /// which would be left without the rest of it.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder, DocumentEditor, WriteOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"2 0 0 2 0 0 cm 0 0 50 50 re f"));
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// // The page's own content leaves its space doubled.
+    /// let mut editor = DocumentEditor::new(document);
+    /// editor.append_content(0, b"1 0 0 RG 10 10 180 80 re S");
+    /// let saved = CosDocument::open(editor.save(&WriteOptions::default()))?;
+    /// let page = pages::at(&saved, 0).ok_or("no page")?;
+    /// let content = String::from_utf8(pages::content_bytes(&saved, &page))?;
+    /// // It is restored before what is added, whose frame is where it was asked for.
+    /// let restored = content.find('Q').ok_or("nothing is restored")?;
+    /// let added = content.find("1 0 0 RG").ok_or("nothing was added")?;
+    /// assert!(restored < added);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn append_content(&mut self, page: u32, operators: &[u8]) -> bool {
         let _entry = self.enter("append_content");
         let Some(reference) = self.page_ref(page) else {
@@ -615,6 +826,26 @@ impl DocumentEditor {
     /// placing things on the page: its own or the one the page tree hands it,
     /// and US Letter for a page with neither, which is how one is read.
     /// `None` past the last page.
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| {
+    /// #     page.set_rotation(90);
+    /// # });
+    /// # let document = Arc::new(CosDocument::open(builder.finish())?);
+    /// let editor = DocumentEditor::new(document);
+    /// let sheet = editor.page_box(0).ok_or("no page")?;
+    /// let is_on_its_side = editor.page_rotation(0).is_some_and(|degrees| degrees % 180 != 0);
+    /// let shown = if is_on_its_side {
+    ///     (sheet.height(), sheet.width())
+    /// } else {
+    ///     (sheet.width(), sheet.height())
+    /// };
+    /// assert_eq!(shown, (100.0, 200.0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn page_box(&self, index: u32) -> Option<Rect> {
         let Some(Object::Dict(page)) = self.get(self.page_ref(index)?) else {

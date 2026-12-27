@@ -351,6 +351,36 @@ fn metrics(doc: &dyn Resolve, facts: &FaceFacts) -> Dict {
 
 /// What a look's text asks for where neither a font of its document's nor a standard
 /// one draws some of it.
+///
+/// What of a document's notes no font at hand draws, asked of an editor that is lent nothing:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::appearance::StandInAsked;
+/// # use tinker_pdf_cos::{
+/// #     encode_text_string, CosDocument, Dict, DocumentBuilder, DocumentEditor, Name, Object,
+/// # };
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let text = |text: &str| Object::String(encode_text_string(text, editor.text_version()));
+/// # let note = Dict::from_entries([
+/// #     (Name::SUBTYPE, Object::Name(editor.intern(b"FreeText"))),
+/// #     (editor.intern(b"Rect"), Object::Array([20, 20, 180, 60].map(Object::Int).to_vec())),
+/// #     (Name::CONTENTS, text("Glyph \u{416}")),
+/// #     (editor.intern(b"DA"), text("/Helv 12 Tf 0 g")),
+/// #     (editor.intern(b"Lang"), text("ru")),
+/// # ]);
+/// let (found, undrawn) = std::sync::mpsc::channel();
+/// editor.set_stand_ins(Arc::new(move |asked: &StandInAsked<'_>| {
+///     let language = asked.language.unwrap_or_default();
+///     found.send(format!("{} in {}, {language}", asked.drawn, asked.base_font)).ok()?;
+///     None
+/// }));
+/// editor.add_annotation(0, note).ok_or("no page")?;
+/// assert_eq!(undrawn.recv()?, "\u{416} in Helvetica, ru");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct StandInAsked<'a> {
     /// The characters to draw: an extended grapheme cluster, or a word of them whose
@@ -378,6 +408,42 @@ pub struct StandInAsked<'a> {
 }
 
 /// A face for a look's text ([`StandIns::stand_in`]).
+///
+/// The face is in the file that is saved, under the name it was given:
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::appearance::{StandIn, StandInAsked};
+/// # use tinker_pdf_cos::{
+/// #     encode_text_string, CosDocument, Dict, DocumentBuilder, DocumentEditor, Name, Object,
+/// #     WriteOptions,
+/// # };
+/// # // A face of two letters, as a bare CFF.
+/// # let program = Arc::new(
+/// #     b"\x01\0\x04\x01\0\x01\x01\x01\x05Lent\0\x01\x01\x01\x14\x1d\0\0\0;\x0f\x1d\0\0\0@\x11\
+/// #       \x8d\x1d\0\0\0f\x12\0\x02\x01\x01\x08\x0funi0416uni0436\0\0\0\x01\x87\x01\x88\0\x03\
+/// #       \x01\x01\x02\x11 \x0e\xfa\x18\xef\x8b\x15\xf9P\x06\xf9P\x07\xfdP\x06\x0e\xf8\xec\xef\
+/// #       \x8b\x15\xf8$\x06\xf9P\x07\xfc$\x06\x0e\x8b\x15"
+/// #         .to_vec(),
+/// # );
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// # let text = |text: &str| Object::String(encode_text_string(text, editor.text_version()));
+/// # let note = Dict::from_entries([
+/// #     (Name::SUBTYPE, Object::Name(editor.intern(b"FreeText"))),
+/// #     (editor.intern(b"Rect"), Object::Array([20, 20, 180, 60].map(Object::Int).to_vec())),
+/// #     (Name::CONTENTS, text("\u{416}\u{436}")),
+/// #     (editor.intern(b"DA"), text("/Helv 12 Tf 0 g")),
+/// # ]);
+/// let face = StandIn { base_font: "Lent".to_string(), program };
+/// editor.set_stand_ins(Arc::new(move |_: &StandInAsked<'_>| Some(face.clone())));
+/// editor.add_annotation(0, note).ok_or("no page")?;
+/// let saved = editor.save(&WriteOptions::default());
+/// let named = b"/BaseFont /Lent";
+/// assert!(saved.windows(named.len()).any(|bytes| bytes == named));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct StandIn {
     /// Its name, as `/BaseFont` gives it: one name is one program.
@@ -389,6 +455,47 @@ pub struct StandIn {
 
 /// Faces to draw a look's text in where no font of its document's has a glyph for it,
 /// each embedded in the file it is drawn into, cut down to what is drawn.
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use tinker_pdf_cos::appearance::{StandIn, StandInAsked, StandIns};
+/// # use tinker_pdf_cos::{CosDocument, DocumentBuilder, DocumentEditor};
+/// /// The face a program has for Cyrillic.
+/// struct Cyrillic(Arc<Vec<u8>>);
+///
+/// impl StandIns for Cyrillic {
+///     fn stand_in(&self, asked: &StandInAsked<'_>) -> Option<StandIn> {
+///         let is_there = |letter| ('\u{400}'..='\u{4FF}').contains(&letter);
+///         asked.drawn.chars().all(is_there).then(|| StandIn {
+///             base_font: "Lent".to_string(),
+///             program: Arc::clone(&self.0),
+///         })
+///     }
+/// }
+/// # fn asked(drawn: &str) -> StandInAsked<'_> {
+/// #     StandInAsked {
+/// #         drawn,
+/// #         text: drawn,
+/// #         at: 0,
+/// #         language: None,
+/// #         collection: None,
+/// #         base_font: "Helvetica",
+/// #         serif: false,
+/// #         fixed_pitch: false,
+/// #         bold: false,
+/// #         italic: false,
+/// #     }
+/// # }
+///
+/// let faces = Cyrillic(Arc::new(Vec::new()));
+/// assert!(faces.stand_in(&asked("\u{416}")).is_some());
+/// assert!(faces.stand_in(&asked("\u{3A9}")).is_none());
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = DocumentEditor::new(Arc::new(CosDocument::open(builder.finish())?));
+/// editor.set_stand_ins(Arc::new(faces));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub trait StandIns: Send + Sync {
     /// A face that has a glyph for every character `asked` is to draw, or `None` where
     /// there is none.
