@@ -1194,12 +1194,15 @@ Other parts record `ArchivalRefusal::AssociatedFile`. A structure element
 holding nothing but an associated file is kept, as one holding any other
 property is.
 
-Four more holders, each from the Arlington model's list.
+Five more holders, each from the Arlington model's list.
 `PageBuilder::associate_file_with_link(index, file)` gives the page's
 `index`th accepted link its `/AF`; `DocumentBuilder::add_form_with_files`
 is `add_form` with an `/AF` on the form, refusing the whole registration
 when a file cannot be written, since a form without the files asked for is
-not the form asked for; `DocumentBuilder::associate_file_with_structure`
+not the form asked for; `DocumentBuilder::add_image_with_files` is `add_image`
+with one on the image, and refuses in the same way
+(`an_image_is_refused_with_a_file_it_cannot_have`);
+`DocumentBuilder::associate_file_with_structure`
 puts one on the structure tree root, which is written only with the tree — a
 document that tags nothing has no root, and writing one would claim a
 structure (`/MarkInfo /Marked true` comes with it) the document does not

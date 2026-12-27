@@ -514,14 +514,15 @@ not the `/EmbeddedFiles` tree's
 attachments, which `attachments()` lists: an associated file belongs to an
 object, and the errata say filing it in the tree is not required. The
 builder writes them — `DocumentBuilder::associate_file`,
-`associate_file_with_structure` and `add_form_with_files`,
+`associate_file_with_structure`, `add_form_with_files` and `add_image_with_files`,
 `PageBuilder::associate_file`, `associate_file_with_link` and
 `with_associated_files`, `Tag::associated_file` — in a 2.0 document or
 under ISO 19005-3, from a `NewAssociatedFile` whose MIME type has veraPDF's
 PDF/A 6.8-1 shape; [creation](creation.md) has the rest. A document that is there is
 given one, and loses it, by `DocumentEditor::associate_file` and
 `remove_associated_file`, for each of these holders but a marked-content sequence, and
-for any annotation and an image XObject besides ([editing](editing.md)).
+for any annotation besides (`every_annotation_the_editor_makes_and_an_image_carry_files`;
+[editing](editing.md)).
 
 **The writing side, on an existing document.** Each of these — page labels,
 an attachment, an outline, every `/Info` entry, a caller's XMP packet, viewer
@@ -838,7 +839,7 @@ a question about targets rather than about annotations (ruling 6).
 | An `/OutputIntents` array on a `/Pages` node | none — `Page::output_intents` reads the page's own only (`page_level_intents_are_read_from_the_page_alone_beside_the_catalogs`) | the Arlington model's `PageObject` table does not make the entry inheritable | ISO 32000-2 PageObject |
 | A page's intents merged over the catalog's into one answer | none — the two lists are handed back as written | the PDF Association's example says a page's intent overrides the catalog's; how the two combine when their subtypes differ is not in a source this build could read | [pdf20-deltas](../pdf20-deltas.md) |
 | A page-level output intent below 2.0 or under an archival profile | `PageBuilder::output_intent` → `false` | before 2.0 a page has no such entry; a profile writes the catalog's intent and judges every device colour against that one profile, which a page naming another would bypass | [creation](creation.md) |
-| `/AF` written on a document part, and by the builder on an image XObject | none — read by `associated_files_of`; the editor's `associate_file` gives an image one | the builder writes an image without one, and neither it nor the editor has document parts | ISO 32000-2 14.13 |
+| `/AF` written on a document part | none — read by `associated_files_of` | neither the builder nor the editor writes document parts | ISO 32000-2 14.13 |
 | An associated file below 2.0 without ISO 19005-3, or under another archival part | `associate_file` → `false`, and the editor's `AssociateError::Version`; under a profile `ArchivalRefusal::AssociatedFile`; a `Tag`'s file is dropped and its element written | `/AF` is a 2.0 key that part 3 carried on 1.7 first; parts 1, 2 and 4 forbid embedded files or require the file itself to conform, which nothing here can check | [creation](creation.md) |
 | An associated file whose MIME type is not one `/` between two runs of letters, digits, `_`, `-`, `+` and `.`, or whose relationship is `EncryptedPayload` without a `PayloadEncryption`, or another with one | `NewAssociatedFile::is_writable` → `false` | veraPDF's PDF/A rule 6.8-1 tests that shape, which also keeps out the `;`, `=` and `#` the errata's Table 44 forbids; an encrypted payload needs an `/EP` dictionary, and no other file has one | ISO 32000-2 7.11.4 |
 | A cover that is encrypted, or a payload that is no PDF or opens to anybody | `WrapError::CoverEncrypted`, `WrapError::NotEncrypted` | a wrapper is an unencrypted document round an encrypted one | ISO 32000-2 7.6.7 |

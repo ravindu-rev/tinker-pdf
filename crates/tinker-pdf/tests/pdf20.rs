@@ -1523,7 +1523,8 @@ trailer\n<< /Size 8 /Root 1 0 R >>\n%%EOF\n";
 
 use tinker_pdf::write::{self, NotArchival};
 use tinker_pdf::{
-    AssociateError, Detached, EmbeddedFile, FileHolder, ImageData, Object, SaveOptions, WriteMode,
+    annotate, Annotation, AnnotationKind, AssociateError, Detached, EmbeddedFile, FileHolder,
+    FileSpec, ImageData, NewField, NewFieldKind, Object, Rect, SaveOptions, WriteMode,
 };
 use written_support::rewritten;
 
@@ -1825,4 +1826,142 @@ fn a_file_is_refused_where_the_document_cannot_have_it() {
     for file in [&unwritable, &named("")] {
         refused(&doc, FileHolder::Page(0), file, AssociateError::Unwritable);
     }
+}
+
+/// Every type of annotation that the editor makes, each given a file of its own and read back
+/// with it by the page's reader; and the ones that the builder makes, which are links.
+#[test]
+fn every_annotation_the_editor_makes_and_an_image_carry_files() {
+    let mut builder = DocumentBuilder::with_version(2, 0);
+    let files = [named("sheet.txt"), named("notes.txt")];
+    assert!(builder.add_image_with_files(b"Im1", &grey(), &files));
+    assert!(builder.add_image(b"Im2", &grey()));
+    builder.add_page(200.0, 200.0, |page| {
+        page.image(b"Im1", 150.0, 150.0, 20.0, 20.0);
+        page.image(b"Im2", 175.0, 150.0, 20.0, 20.0);
+    });
+    let doc = authored("an image with files", builder.finish());
+    let read = doc.associated_files_of(form_ref(&doc, b"Im1"));
+    assert_eq!(names(&read), [Some("sheet.txt"), Some("notes.txt")]);
+    let data = doc.embedded_file_data(read[1].stream.expect("embedded"));
+    assert_eq!(data.expect("it reads").data, b"notes.txt");
+    assert!(doc.associated_files_of(form_ref(&doc, b"Im2")).is_empty());
+
+    let rect = (20.0, 20.0, 60.0, 40.0);
+    let quads = [[20.0, 40.0, 60.0, 40.0, 20.0, 20.0, 60.0, 20.0]];
+    let points = [(20.0, 20.0), (60.0, 20.0), (40.0, 40.0)];
+    let mut editor = doc.editor();
+    let sound = editor.allocate();
+    let mut dict = tinker_pdf::Dict::new();
+    dict.insert(editor.intern(b"R"), Object::Int(8000));
+    let data = vec![0; 4];
+    editor.put_stream(sound, tinker_pdf::StreamData { dict, data });
+    let attached = editor.embed_file(&tinker_pdf::EmbeddedFile {
+        mime_type: Some("text/plain".to_owned()),
+        data: b"pinned".to_vec(),
+        ..Default::default()
+    });
+    let attached = FileSpec {
+        name: Some("pinned.txt".to_owned()),
+        description: None,
+        embedded: Some(attached.expect("a file")),
+    };
+    let mut made = vec![
+        Annotation::text(rect, "A note"),
+        Annotation::free_text(rect, "Text", "/Helv 9 Tf 0 g"),
+        Annotation::line(points[0], points[1]),
+        Annotation::square(rect),
+        Annotation::circle(rect),
+        Annotation::polygon(&points),
+        Annotation::polyline(&points),
+        Annotation::highlight(&quads),
+        Annotation::underline(&quads),
+        Annotation::squiggly(&quads),
+        Annotation::strike_out(&quads),
+        Annotation::caret(rect),
+        Annotation::stamp(rect, "Approved"),
+        Annotation::ink(&[points.to_vec()]),
+        Annotation::file_attachment(rect, attached),
+        Annotation::sound(rect, sound),
+        Annotation::redact(&quads),
+        Annotation::projection(rect),
+    ];
+    let mut kinds: Vec<AnnotationKind> = made.iter().map(|of| of.kind.clone()).collect();
+    let mut added: Vec<ObjRef> = Vec::new();
+    for annotation in made.drain(..) {
+        let one = annotate::add(&mut editor, 0, &annotation);
+        added.push(one.unwrap_or_else(|why| panic!("{:?}: {why}", annotation.kind)));
+    }
+    let window = Annotation::popup_window(added[0], (100.0, 100.0, 180.0, 140.0));
+    added.push(annotate::add(&mut editor, 0, &window).expect("a window"));
+    let target = Target::Uri("https://example.org/".into());
+    let link = annotate::add_link(&mut editor, 0, &Annotation::link(rect), &target);
+    added.push(link.expect("a link"));
+    let field = NewFieldKind::Text {
+        page: 0,
+        rect: Rect {
+            x0: 20.0,
+            y0: 60.0,
+            x1: 60.0,
+            y1: 80.0,
+        },
+        value: None,
+        max_len: None,
+    };
+    added.push(
+        editor
+            .add_field(&NewField::new("name", field))
+            .expect("a field"),
+    );
+    kinds.extend([
+        AnnotationKind::Popup,
+        AnnotationKind::Link,
+        AnnotationKind::Widget,
+    ]);
+    for (at, annotation) in added.iter().enumerate() {
+        let file = named(&format!("{at}.txt"));
+        let holder = FileHolder::Object(*annotation);
+        editor
+            .associate_file(&holder, &file)
+            .expect("an annotation");
+    }
+
+    let bytes = doc.cos().bytes();
+    let saved = rewritten("a file for each", bytes, editor.save(&incremental()));
+    let page = saved.page(0).expect("a page");
+    let listed = page.annotation_list().annotations;
+    let files = page.annotation_associated_files();
+    assert_eq!(listed.len(), added.len());
+    for (at, (annotation, files)) in listed.iter().zip(&files).enumerate() {
+        assert_eq!(annotation.kind, kinds[at]);
+        assert_eq!(
+            names(files),
+            [Some(format!("{at}.txt").as_str())],
+            "{:?}",
+            annotation.kind
+        );
+        assert_eq!(annotation.associated_files.len(), 1);
+    }
+}
+
+/// An image that has a file the document cannot have is not registered, as a form is not.
+#[test]
+fn an_image_is_refused_with_a_file_it_cannot_have() {
+    let mut old = DocumentBuilder::new();
+    assert!(!old.add_image_with_files(b"Im1", &grey(), &[named("a.txt")]));
+    assert!(
+        old.add_image_with_files(b"Im1", &grey(), &[]),
+        "no file is no matter"
+    );
+    let mut two = DocumentBuilder::archival(archival(ArchivalPart::Two, Some(ArchivalLevel::B)));
+    assert!(!two.add_image_with_files(b"Im1", &grey(), &[named("a.txt")]));
+    assert!(two.refusals().contains(&ArchivalRefusal::AssociatedFile));
+    let mut builder = DocumentBuilder::with_version(2, 0);
+    assert!(!builder.add_image_with_files(b"Im1", &grey(), &[named("")]));
+    let none = ImageData::Gray8 {
+        width: 2,
+        height: 2,
+        data: &[0],
+    };
+    assert!(!builder.add_image_with_files(b"Im1", &none, &[named("a.txt")]));
 }

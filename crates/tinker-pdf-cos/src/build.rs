@@ -7033,6 +7033,21 @@ impl DocumentBuilder {
         true
     }
 
+    /// Whether something may have all of `files`; the refusal of a profile that
+    /// has none is recorded.
+    fn admits_files(&mut self, files: &[NewAssociatedFile]) -> bool {
+        if files.is_empty() {
+            return true;
+        }
+        let is_allowed = self.associated_files_allowed();
+        if !is_allowed && self.profile.is_some() {
+            self.refuse(ArchivalRefusal::AssociatedFile);
+        }
+        is_allowed
+            && files.len() <= crate::limits::MAX_ARRAY_LEN
+            && files.iter().all(NewAssociatedFile::is_writable)
+    }
+
     /// Whether this document may carry associated files: one declaring 2.0
     /// or later with no profile, or one under ISO 19005-3.
     fn associated_files_allowed(&self) -> bool {
@@ -8585,21 +8600,8 @@ impl DocumentBuilder {
         form: &FormXObject<'_>,
         files: &[NewAssociatedFile],
     ) -> bool {
-        if !is_box(&form.bbox) {
+        if !is_box(&form.bbox) || !self.admits_files(files) {
             return false;
-        }
-        if !files.is_empty() {
-            if !self.associated_files_allowed() {
-                if self.profile.is_some() {
-                    self.refuse(ArchivalRefusal::AssociatedFile);
-                }
-                return false;
-            }
-            if files.len() > crate::limits::MAX_ARRAY_LEN
-                || !files.iter().all(NewAssociatedFile::is_writable)
-            {
-                return false;
-            }
         }
         // ISO 19005-1 6.4: a transparency group is transparency, and part 1
         // has none. The form itself is unobjectionable, so only the `/Group`
@@ -10117,7 +10119,26 @@ impl DocumentBuilder {
     /// Returns false when the data does not describe an image of the size it
     /// claims, rather than writing a stream a reader would choke on.
     pub fn add_image(&mut self, resource: &[u8], image: &ImageData<'_>) -> bool {
-        let Some(image) = self.embed_image(image) else {
+        self.add_image_with_files(resource, image, &[])
+    }
+
+    /// [`DocumentBuilder::add_image`], with `files` associated with the image:
+    /// its `/AF` (ISO 32000-2 14.13; the Arlington model lists the image
+    /// XObject among `/AF`'s holders), each written once, in order — the
+    /// numbers a chart was drawn from, say. No files is `add_image` exactly.
+    ///
+    /// Refuses what `add_image` refuses, and files where
+    /// [`DocumentBuilder::add_form_with_files`] does, registering nothing.
+    pub fn add_image_with_files(
+        &mut self,
+        resource: &[u8],
+        image: &ImageData<'_>,
+        files: &[NewAssociatedFile],
+    ) -> bool {
+        if !self.admits_files(files) {
+            return false;
+        }
+        let Some(image) = self.embed_image(image, files) else {
             return false;
         };
         self.resources.turned.remove(resource);
@@ -10161,12 +10182,23 @@ impl DocumentBuilder {
         self.resources.placing(resource, [x, y, w, h])
     }
 
-    /// [`DocumentBuilder::add_image`]'s image, which no name stands for yet.
-    fn embed_image(&mut self, image: &ImageData<'_>) -> Option<ObjRef> {
+    /// [`DocumentBuilder::add_image_with_files`]'s image, which no name stands
+    /// for yet.
+    fn embed_image(
+        &mut self,
+        image: &ImageData<'_>,
+        files: &[NewAssociatedFile],
+    ) -> Option<ObjRef> {
         // Written before it has a number, which one that is refused would
         // leave with no object under it.
         match self.image_object(image) {
-            Ok(written) => written.map(|written| self.hold_image(written)),
+            Ok(written) => written.map(|mut written| {
+                if !files.is_empty() {
+                    let files = self.write_associated_files(files);
+                    written.image.dict.insert(self.names.intern(b"AF"), files);
+                }
+                self.hold_image(written)
+            }),
             Err(refusal) => {
                 self.refuse(refusal);
                 None
