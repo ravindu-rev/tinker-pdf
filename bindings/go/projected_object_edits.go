@@ -443,6 +443,51 @@ const (
 	SpaceUseUnknown SpaceUse = 15
 )
 
+// JsonFormError: Why a document has no JSON.
+//
+// It is one of JsonFormErrorUnreadable, JsonFormErrorTooLarge.
+type JsonFormError interface {
+	Value
+	isJsonFormError()
+}
+
+// JsonFormErrorUnreadable: It cannot be read: its strings and its streams would be said to be what they are not.
+type JsonFormErrorUnreadable struct {
+	// Value: It cannot be read: its strings and its streams would be said to be what they are not.
+	Value DocumentError
+}
+
+func (JsonFormErrorUnreadable) isJsonFormError() {}
+
+func (v JsonFormErrorUnreadable) write(w *blockWriter) {
+	w.record(1483, 0, 1)
+	w.arm(20, int(v.Value))
+}
+
+// JsonFormErrorTooLarge: It would have more than `MAX_JSON_MULTIPLE` bytes for each byte of the file.
+type JsonFormErrorTooLarge struct{}
+
+func (JsonFormErrorTooLarge) isJsonFormError() {}
+
+func (v JsonFormErrorTooLarge) write(w *blockWriter) {
+	w.record(1483, 1, 0)
+}
+
+func readJsonFormError(r *blockReader) JsonFormError {
+	arm, fields := r.arms(1483)
+	switch arm {
+	case 0:
+		v := JsonFormErrorUnreadable{Value: readArm[DocumentError](r, 20)}
+		r.skip(fields - 1)
+		return v
+	case 1:
+		v := JsonFormErrorTooLarge{}
+		r.skip(fields - 0)
+		return v
+	}
+	panic(r.unknown("JsonFormError", arm))
+}
+
 // GraftMap: A map for copying this document's objects and pages into another's
 // editor, so that what they share there they share here:
 func (v *Document) GraftMap() (answer *GraftMap, err error) {
@@ -971,6 +1016,17 @@ func InspectSpelled(document *Document, value PdfObject) (answer string, err err
 	return *takeText(out, outLen), nil
 }
 
+// JsonFormToJson: `document` as JSON: an object with
+func JsonFormToJson(document *Document) (answer string, err error) {
+	defer runtime.KeepAlive(document)
+	var out *C.char
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_json_form_to_json(document.lent(), &out, &outLen) }); err != nil {
+		return
+	}
+	return *takeText(out, outLen), nil
+}
+
 // Bytes: The bytes that `of` takes, zero where it takes none.
 func (v SpaceAudit) Bytes(of SpaceUse) (answer uint64, err error) {
 	c := new(crossing)
@@ -993,3 +1049,10 @@ func SpaceAuditAudit(document *Document, largest uint64) (answer SpaceAudit, err
 	}
 	return takeValue(out, readSpaceAudit)
 }
+
+// JsonFormJsonFormVersion: The number of this form of a document, which a change of it that a reader of the one before
+// would not follow makes another.
+func JsonFormJsonFormVersion() uint32 { return uint32(C.tpdf_json_form_json_form_version()) }
+
+// JsonFormMaxJsonMultiple: How many bytes of JSON a document has for each byte of its file.
+func JsonFormMaxJsonMultiple() uint64 { return uint64(C.tpdf_json_form_max_json_multiple()) }

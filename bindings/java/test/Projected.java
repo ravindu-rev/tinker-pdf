@@ -697,6 +697,12 @@ final class Projected {
         for (SpaceUse one_ : java.util.List.of(SpaceUse.IMAGES, SpaceUse.FONTS, SpaceUse.CONTENT, SpaceUse.GRAPHICS, SpaceUse.STRUCTURE, SpaceUse.FORMS, SpaceUse.ANNOTATIONS, SpaceUse.METADATA, SpaceUse.THUMBNAILS, SpaceUse.ATTACHMENTS, SpaceUse.DOCUMENT, SpaceUse.CROSS_REFERENCE, SpaceUse.UNREFERENCED, SpaceUse.OLD_REVISIONS, SpaceUse.SPACING, SpaceUse.UNKNOWN)) {
             shown.line(Shown.arm(1476, one_));
         }
+        shown.line(Shown.text(JsonForm.toJson(looked_)));
+        shown.line(Shown.signed(JsonForm.JSON_FORM_VERSION));
+        shown.line(Shown.unsigned(JsonForm.MAX_JSON_MULTIPLE));
+        for (JsonFormError one_ : java.util.List.of(new JsonFormError.Unreadable(DocumentError.PASSWORD_REQUIRED), new JsonFormError.TooLarge())) {
+            shown.line(one_.show());
+        }
     }
 
     private static void sourcesScript(Shown shown) {
@@ -4846,6 +4852,9 @@ final class Projected {
             shown.line(Shown.bool(one_.blendsAsRgb()));
             shown.line(Shown.text(one_.nameValue()));
         }
+        shown.line(Shown.text(page_.trace(TraceOptions.defaults().withGlyphs(true))));
+        shown.line(Shown.text(list_.trace(TraceOptions.defaults())));
+        shown.line(Shown.signed(Facade.TRACE_FORMAT_VERSION));
         PwgType samples_ = PwgType.fromKeyword("sgray_8");
         shown.line(Shown.option(samples_.keyword(), v0 -> Shown.text(v0)));
         shown.line(Shown.option(samples_.pixelFormat(), v0 -> v0.show()));

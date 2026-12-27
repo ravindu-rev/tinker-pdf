@@ -14,6 +14,7 @@ module TinkerPdf
     extern 'int tpdf_pwg_media_position_default(void **out)'
     extern 'void tpdf_pwg_raster_free(void *pwg_raster)'
     extern 'int tpdf_pwg_vendor_default(void **out)'
+    extern 'int tpdf_trace_options_default(void **out)'
     extern 'int tpdf_color_family_by_count(uint64_t count, int *out)'
     extern 'int tpdf_color_family_of_device_name(const uint8_t *name, size_t name_len, int *out)'
     extern 'int tpdf_display_list_analysis(void *display_list, void *options, void **out)'
@@ -28,6 +29,7 @@ module TinkerPdf
     extern 'int tpdf_display_list_render_bilevel(void *display_list, void *options, int screening, void **out)'
     extern 'int tpdf_display_list_render_progressively(void *display_list, void *options, void **out)'
     extern 'int tpdf_display_list_to_svg(void *display_list, void *options, void **out)'
+    extern 'int tpdf_display_list_trace(void *display_list, void *options, void **out, size_t *out_len)'
     extern 'int tpdf_display_list_usage(void *display_list, int *has_out, int *out)'
     extern 'int tpdf_display_list_vector_data(void *display_list, void *options, void **out)'
     extern 'int tpdf_group_space_blends_as_rgb(int group_space, int *out)'
@@ -54,6 +56,7 @@ module TinkerPdf
     extern 'int tpdf_page_display_list_with(void *page, int has_usage, int usage, void *layers, void **out)'
     extern 'int tpdf_page_render_progressively(void *page, void *options, void **out)'
     extern 'int tpdf_page_to_svg(void *page, void *options, void **out)'
+    extern 'int tpdf_page_trace(void *page, void *options, void **out, size_t *out_len)'
     extern 'int tpdf_page_vector_data(void *page, void *options, void **out)'
     extern 'int tpdf_path_item_page_width(void *path_item, int *has_out, double *out)'
     extern 'int tpdf_progressive_render_finish(void *progressive_render, void **out)'
@@ -75,6 +78,7 @@ module TinkerPdf
     extern 'double tpdf_frame_share(void)'
     extern 'uint64_t tpdf_max_svg_bytes(void)'
     extern 'uint64_t tpdf_max_vector_bytes(void)'
+    extern 'uint32_t tpdf_trace_format_version(void)'
   end
 
   # Items a reader sees as one figure: `VectorPage::drawings`.
@@ -495,6 +499,14 @@ module TinkerPdf
     AFTER_PAGE: 4
   )
 
+  # What the trace of a page has (`Page::trace`).
+  #
+  # parameters:: Whether every call is there, with all that it was handed and the state it was made in. On by default; without it the trace is a log of what is drawn: the calls that paint and those that clip, each with its name, what names what it draws, and what the two switches below add.
+  # bounds:: Whether a call that paints has the box of what it paints, and one that clips the box of what it leaves to paint in. On by default.
+  # glyphs:: Whether a glyph has the place of its shape in its font's program and the outline it is drawn by. Off by default.
+  # annotations:: Whether the appearances of the page's annotations are traced after its content, as `crate::SvgOptions::annotations` has them written. On by default.
+  TraceOptions = Values.struct(1482, 'TraceOptions', parameters: 'b', bounds: 'b', glyphs: 'b', annotations: 'b')
+
   # The padding, in units of default user space, round each item's
   # `PathItem::visible` box when items are clustered into drawings: a
   # figure's parts — a dash, an arrowhead off its shaft, a leader and its
@@ -514,6 +526,10 @@ module TinkerPdf
   # The most one page's items may hold, in bytes as the module documentation
   # counts them: `VectorOptions::max_bytes`'s default and its ceiling.
   MAX_VECTOR_BYTES = Native.tpdf_max_vector_bytes
+
+  # The version of the trace's format, which moves when an element or an
+  # attribute changes its meaning or goes away.
+  TRACE_FORMAT_VERSION = Native.tpdf_trace_format_version
 
   module ColorFamily
     # The family components read by their count alone are in: one is grey,
@@ -641,6 +657,13 @@ module TinkerPdf
     def to_svg(options)
       Crossing.open do |call|
         call.answer('#1318;') { |out| Native.tpdf_display_list_to_svg(call.lend(self, 864, 'display_list'), call.value(options, '#1319;', 'options'), out) }
+      end
+    end
+
+    # The recorded device calls as an XML document. See `Page::trace`.
+    def trace(options)
+      Crossing.open do |call|
+        call.answer('t') { |out, out_length| Native.tpdf_display_list_trace(call.lend(self, 864, 'display_list'), call.value(options, '#1482;', 'options'), out, out_length) }
       end
     end
 
@@ -878,6 +901,14 @@ module TinkerPdf
       end
     end
 
+    # The page's device calls as an XML document
+    # (`docs/features/rendering.md`, "The device trace").
+    def trace(options)
+      Crossing.open do |call|
+        call.answer('t') { |out, out_length| Native.tpdf_page_trace(call.lend(self, 34, 'page'), call.value(options, '#1482;', 'options'), out, out_length) }
+      end
+    end
+
     # The page's fills, strokes and clips as data
     # (`docs/design/vector-data.md`): its display list's
     # (`DisplayList::vector_data`), recorded for no usage.
@@ -1076,6 +1107,13 @@ module TinkerPdf
     # The facade's default, to set the fields of.
     def self.default
       Crossing.open { |call| call.answer('#1319;') { |out| Native.tpdf_svg_options_default(out) } }
+    end
+  end
+
+  class TraceOptions
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1482;') { |out| Native.tpdf_trace_options_default(out) } }
     end
   end
 

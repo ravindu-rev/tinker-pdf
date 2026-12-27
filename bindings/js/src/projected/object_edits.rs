@@ -181,6 +181,12 @@ export type SpaceUse =
   | "spacing"
   /** Bytes that are none of these, and object streams that cannot be read. */
   | "unknown";
+/** Why a document has no JSON. */
+export type JsonFormError =
+  /** It cannot be read: its strings and its streams would be said to be what they are not. */
+  | { kind: "unreadable"; value: DocumentError }
+  /** It would have more than `MAX_JSON_MULTIPLE` bytes for each byte of the file. */
+  | { kind: "too_large" };
 "##;
 
 /// What one document's objects have become in another's editor.
@@ -874,6 +880,21 @@ pub fn inspect_spelled(
     crossing::give(tinker_pdf::inspect::spelled(document, &value), "t", &cx)
 }
 
+/// `document` as JSON: an object with
+#[wasm_bindgen(js_name = jsonFormToJson, unchecked_return_type = "string")]
+pub fn json_form_to_json(
+    #[wasm_bindgen(js_name = document)] document: &crate::objects::PdfDocument,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let document = crossing::lent(document, "document")?;
+    crossing::give(
+        tinker_pdf::json_form::to_json(document)
+            .map_err(|error| crossing::refused(error, "#1483;", &cx))?,
+        "t",
+        &cx,
+    )
+}
+
 /// The bytes that `of` takes, zero where it takes none.
 #[wasm_bindgen(js_name = spaceAuditBytes, unchecked_return_type = "bigint")]
 pub fn space_audit_bytes(
@@ -909,4 +930,17 @@ pub fn space_audit_audit(
         "#1474;",
         &cx,
     )
+}
+
+/// The number of this form of a document, which a change of it that a reader of the one before
+/// would not follow makes another.
+#[wasm_bindgen(js_name = jsonFormJsonFormVersion, unchecked_return_type = "number")]
+pub fn constant_json_form_json_form_version() -> Result<JsValue, JsValue> {
+    crossing::give(tinker_pdf::json_form::JSON_FORM_VERSION, "u32", &Cx::new())
+}
+
+/// How many bytes of JSON a document has for each byte of its file.
+#[wasm_bindgen(js_name = jsonFormMaxJsonMultiple, unchecked_return_type = "bigint")]
+pub fn constant_json_form_max_json_multiple() -> Result<JsValue, JsValue> {
+    crossing::give(tinker_pdf::json_form::MAX_JSON_MULTIPLE, "u64", &Cx::new())
 }

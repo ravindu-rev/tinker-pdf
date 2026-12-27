@@ -79,6 +79,9 @@ false
 1238.3
 false
 "Lab"
+"<?xml version=\x221.0\x22 encoding=\x22UTF-8\x22?>\x0a<trace format=\x22tinker-pdf/trace\x22 version=\x221\x22>\x0a<page index=\x220\x22 box=\x220 0 300 200\x22 rotation=\x220\x22>\x0a<begin-text/>\x0a<state font-size=\x2212\x22 font=\x22Helv\x22/>\x0a<glyph code=\x2284\x22 text=\x22T\x22 font=\x22Helvetica\x22 font-id=\x22111\x22 size=\x2212\x22 transform=\x2212 0 0 12 20 163\x22 advance=\x227.332\x22/>\x0a<glyph code=\x22104\x22 text=\x22h\x22 font=\x22Helvetica\x22 font-id=\x22111\x22 size=\x2212\x22 tr... <15886:29f6ee6bc3327968>
+"<?xml version=\x221.0\x22 encoding=\x22UTF-8\x22?>\x0a<trace format=\x22tinker-pdf/trace\x22 version=\x221\x22>\x0a<page index=\x220\x22 box=\x220 0 300 200\x22 rotation=\x220\x22>\x0a<begin-text/>\x0a<state font-size=\x2212\x22 font=\x22Helv\x22/>\x0a<glyph code=\x2284\x22 text=\x22T\x22 font=\x22Helvetica\x22 font-id=\x22111\x22 size=\x2212\x22 transform=\x2212 0 0 12 20 163\x22 advance=\x227.332\x22/>\x0a<glyph code=\x22104\x22 text=\x22h\x22 font=\x22Helvetica\x22 font-id=\x22111\x22 size=\x2212\x22 tr... <16048:38cb05420d4761ac>
+1
 "sgray_8"
 162.0{}
 <2094:3b36aa2cb43e0d7a>

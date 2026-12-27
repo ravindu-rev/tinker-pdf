@@ -603,6 +603,12 @@ def object_edits_script(shown):
     for the_one in ["images", "fonts", "content", "graphics", "structure", "forms", "annotations", "metadata", "thumbnails", "attachments", "document", "cross_reference", "unreferenced", "old_revisions", "spacing", "unknown"]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#1476;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.json_form.to_json(the_looked), "t"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.json_form.JSON_FORM_VERSION, "u32"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.json_form.MAX_JSON_MULTIPLE, "u64"))
+    for the_one in [tinker_pdf.JsonFormError("unreadable", value="password_required"), tinker_pdf.JsonFormError("too_large")]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#1483;"))
 
 
 def sources_script(shown):
@@ -4597,6 +4603,9 @@ def outputs_script(shown):
         shown.line(tinker_pdf.show_value(the_one, "#1238;"))
         shown.line(tinker_pdf.show_value(tinker_pdf.GroupSpace.blends_as_rgb(the_one), "b"))
         shown.line(tinker_pdf.show_value(tinker_pdf.GroupSpace.name(the_one), "t"))
+    shown.line(tinker_pdf.show_value(the_page.trace(tinker_pdf.TraceOptions(glyphs=True)), "t"))
+    shown.line(tinker_pdf.show_value(the_list.trace(tinker_pdf.TraceOptions()), "t"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.TRACE_FORMAT_VERSION, "u32"))
     the_samples = tinker_pdf.PwgType.from_keyword("sgray_8")
     shown.line(tinker_pdf.show_value(the_samples.keyword(), "?t"))
     shown.line(tinker_pdf.show_value(the_samples.pixel_format(), "?#162;"))

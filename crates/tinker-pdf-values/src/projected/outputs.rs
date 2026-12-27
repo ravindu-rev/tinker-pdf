@@ -1138,3 +1138,31 @@ impl<'a> Make<'a> for tinker_pdf::PwgWhen {
         })
     }
 }
+
+impl Take for tinker_pdf::TraceOptions {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1482,
+            arm: 0,
+            fields: vec![
+                Take::take(self.parameters, cx),
+                Take::take(self.bounds, cx),
+                Take::take(self.glyphs, cx),
+                Take::take(self.annotations, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::TraceOptions {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1482, "a TraceOptions")?;
+        over(fields, 4)?;
+        let mut own = <tinker_pdf::TraceOptions>::default();
+        set(fields, 0, "parameters", cx, &mut own.parameters)?;
+        set(fields, 1, "bounds", cx, &mut own.bounds)?;
+        set(fields, 2, "glyphs", cx, &mut own.glyphs)?;
+        set(fields, 3, "annotations", cx, &mut own.annotations)?;
+        Ok(own)
+    }
+}

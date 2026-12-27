@@ -144,9 +144,18 @@ final class NativeObjectEdits {
     static final Native.Function tpdf_inspect_spelled =
             Native.lazy("tpdf_inspect_spelled", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_json_form_to_json =
+            Native.lazy("tpdf_json_form_to_json", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_space_audit_bytes =
             Native.lazy("tpdf_space_audit_bytes", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS);
 
     static final Native.Function tpdf_space_audit_audit =
             Native.lazy("tpdf_space_audit_audit", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS);
+
+    static final Native.Function tpdf_json_form_json_form_version =
+            Native.lazy("tpdf_json_form_json_form_version", Native.INT);
+
+    static final Native.Function tpdf_json_form_max_json_multiple =
+            Native.lazy("tpdf_json_form_max_json_multiple", Native.LONG);
 }

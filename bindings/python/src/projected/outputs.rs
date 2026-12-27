@@ -326,6 +326,27 @@ fn display_list_to_svg(
     )
 }
 
+/// The recorded device calls as an XML document. See `Page::trace`.
+#[pyfunction]
+#[pyo3(name = "trace", signature = (this, options))]
+fn display_list_trace(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::annotations::PyDisplayList>,
+    options: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "display_list")?;
+    let options = crossing::node(options, "#1482;", "options")?;
+    let options: tinker_pdf::TraceOptions = crossing::made(&options, "options", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::DisplayList::trace(this, &options)),
+        "t",
+        &cx,
+    )
+}
+
 /// The usage the list was recorded for (`Page::display_list_for`),
 /// `None` for `Page::display_list`'s. A render naming it replays the
 /// list; one naming another draws the direct way.
@@ -756,6 +777,28 @@ fn page_to_svg(
     )
 }
 
+/// The page's device calls as an XML document
+/// (`docs/features/rendering.md`, "The device trace").
+#[pyfunction]
+#[pyo3(name = "trace", signature = (this, options))]
+fn page_trace(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::documents::PyPage>,
+    options: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "page")?;
+    let options = crossing::node(options, "#1482;", "options")?;
+    let options: tinker_pdf::TraceOptions = crossing::made(&options, "options", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::Page::trace(this, &options)),
+        "t",
+        &cx,
+    )
+}
+
 /// The page's fills, strokes and clips as data
 /// (`docs/design/vector-data.md`): its display list's
 /// (`DisplayList::vector_data`), recorded for no usage.
@@ -1178,6 +1221,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     method(
         module,
         "DisplayList",
+        "trace",
+        wrap_pyfunction!(display_list_trace, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "DisplayList",
         "usage",
         wrap_pyfunction!(display_list_usage, module)?.into_any(),
     )?;
@@ -1334,6 +1383,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     method(
         module,
         "Page",
+        "trace",
+        wrap_pyfunction!(page_trace, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "Page",
         "vector_data",
         wrap_pyfunction!(page_vector_data, module)?.into_any(),
     )?;
@@ -1460,6 +1515,18 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "MAX_VECTOR_BYTES",
         crossing::give(module.py(), tinker_pdf::MAX_VECTOR_BYTES, "z", &Cx::new())?
             .into_bound(module.py()),
+    )?;
+    add(
+        module,
+        "",
+        "TRACE_FORMAT_VERSION",
+        crossing::give(
+            module.py(),
+            tinker_pdf::TRACE_FORMAT_VERSION,
+            "u32",
+            &Cx::new(),
+        )?
+        .into_bound(module.py()),
     )?;
     Ok(())
 }

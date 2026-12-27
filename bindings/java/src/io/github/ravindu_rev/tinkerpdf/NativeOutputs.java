@@ -36,6 +36,9 @@ final class NativeOutputs {
     static final Native.Function tpdf_pwg_vendor_default =
             Native.lazy("tpdf_pwg_vendor_default", Native.INT, Native.ADDRESS);
 
+    static final Native.Function tpdf_trace_options_default =
+            Native.lazy("tpdf_trace_options_default", Native.INT, Native.ADDRESS);
+
     static final Native.Function tpdf_color_family_by_count =
             Native.lazy("tpdf_color_family_by_count", Native.INT, Native.LONG, Native.ADDRESS);
 
@@ -77,6 +80,9 @@ final class NativeOutputs {
 
     static final Native.Function tpdf_display_list_to_svg =
             Native.lazy("tpdf_display_list_to_svg", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_display_list_trace =
+            Native.lazy("tpdf_display_list_trace", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_display_list_usage =
             Native.lazy("tpdf_display_list_usage", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
@@ -156,6 +162,9 @@ final class NativeOutputs {
     static final Native.Function tpdf_page_to_svg =
             Native.lazy("tpdf_page_to_svg", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_page_trace =
+            Native.lazy("tpdf_page_trace", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_page_vector_data =
             Native.lazy("tpdf_page_vector_data", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
@@ -218,4 +227,7 @@ final class NativeOutputs {
 
     static final Native.Function tpdf_max_vector_bytes =
             Native.lazy("tpdf_max_vector_bytes", Native.LONG);
+
+    static final Native.Function tpdf_trace_format_version =
+            Native.lazy("tpdf_trace_format_version", Native.INT);
 }

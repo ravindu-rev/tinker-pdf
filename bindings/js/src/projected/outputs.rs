@@ -615,6 +615,32 @@ export type PwgWhen =
   | "after_set"
   /** After the page. */
   | "after_page";
+/** What the trace of a page has (`Page::trace`). */
+export interface TraceOptions {
+  /**
+   * Whether every call is there, with all that it was handed and the state it
+   * was made in. On by default; without it the trace is a log of what is drawn:
+   * the calls that paint and those that clip, each with its name, what names
+   * what it draws, and what the two switches below add.
+   */
+  parameters: boolean;
+  /**
+   * Whether a call that paints has the box of what it paints, and one that clips
+   * the box of what it leaves to paint in. On by default.
+   */
+  bounds: boolean;
+  /**
+   * Whether a glyph has the place of its shape in its font's program and the
+   * outline it is drawn by. Off by default.
+   */
+  glyphs: boolean;
+  /**
+   * Whether the appearances of the page's annotations are traced after its
+   * content, as `crate::SvgOptions::annotations` has them written. On by
+   * default.
+   */
+  annotations: boolean;
+}
 "##;
 
 /// A render of a page drawn a budget of events at a time
@@ -849,6 +875,19 @@ impl PdfDisplayList {
             "#1318;",
             &cx,
         )
+    }
+
+    /// The recorded device calls as an XML document. See `Page::trace`.
+    #[wasm_bindgen(js_name = trace, unchecked_return_type = "string")]
+    pub fn trace(
+        &self,
+        #[wasm_bindgen(js_name = options, unchecked_param_type = "Partial<TraceOptions>")] options: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "displayList")?;
+        let options = crossing::node(options, "#1482;", "options")?;
+        let options: tinker_pdf::TraceOptions = crossing::made(&options, "options", &cx)?;
+        crossing::give(tinker_pdf::DisplayList::trace(own, &options), "t", &cx)
     }
 
     /// The usage the list was recorded for (`Page::display_list_for`),
@@ -1268,6 +1307,20 @@ impl PdfPage {
         crossing::give(tinker_pdf::Page::to_svg(own, &options), "#1318;", &cx)
     }
 
+    /// The page's device calls as an XML document
+    /// (`docs/features/rendering.md`, "The device trace").
+    #[wasm_bindgen(js_name = trace, unchecked_return_type = "string")]
+    pub fn trace(
+        &self,
+        #[wasm_bindgen(js_name = options, unchecked_param_type = "Partial<TraceOptions>")] options: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "page")?;
+        let options = crossing::node(options, "#1482;", "options")?;
+        let options: tinker_pdf::TraceOptions = crossing::made(&options, "options", &cx)?;
+        crossing::give(tinker_pdf::Page::trace(own, &options), "t", &cx)
+    }
+
     /// The page's fills, strokes and clips as data
     /// (`docs/design/vector-data.md`): its display list's
     /// (`DisplayList::vector_data`), recorded for no usage.
@@ -1549,4 +1602,11 @@ pub fn constant_max_svg_bytes() -> Result<JsValue, JsValue> {
 #[wasm_bindgen(js_name = maxVectorBytes, unchecked_return_type = "number")]
 pub fn constant_max_vector_bytes() -> Result<JsValue, JsValue> {
     crossing::give(tinker_pdf::MAX_VECTOR_BYTES, "z", &Cx::new())
+}
+
+/// The version of the trace's format, which moves when an element or an
+/// attribute changes its meaning or goes away.
+#[wasm_bindgen(js_name = traceFormatVersion, unchecked_return_type = "number")]
+pub fn constant_trace_format_version() -> Result<JsValue, JsValue> {
+    crossing::give(tinker_pdf::TRACE_FORMAT_VERSION, "u32", &Cx::new())
 }

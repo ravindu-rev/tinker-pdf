@@ -786,6 +786,13 @@ internal static class Projected
         {
             shown.Line(Shown.Arm(1476, (int)@one));
         }
+        shown.Line(Shown.Text(JsonForm.ToJson(@looked)));
+        shown.Line(Shown.Uint(JsonForm.JsonFormVersion));
+        shown.Line(Shown.Uint(JsonForm.MaxJsonMultiple));
+        foreach (var @one in new JsonFormError[] { new JsonFormError.Unreadable(DocumentError.PasswordRequired), new JsonFormError.TooLarge() })
+        {
+            shown.Line(Value.Show(@one));
+        }
     }
 
     private static void RunSourcesScript(Shown shown)
@@ -5295,6 +5302,9 @@ internal static class Projected
             shown.Line(Shown.Bool(@one.BlendsAsRgb()));
             shown.Line(Shown.Text(@one.Name()));
         }
+        shown.Line(Shown.Text(@page.Trace((TraceOptions.Default with { Glyphs = true }))));
+        shown.Line(Shown.Text(@list.Trace(TraceOptions.Default)));
+        shown.Line(Shown.Uint(Facade.TraceFormatVersion));
         var @samples = PwgType.FromKeyword("sgray_8")!;
         shown.Line(Shown.Option(@samples.Keyword(), v => Shown.Text(v)));
         shown.Line(Shown.Option(@samples.PixelFormat(), v => Value.Show(v)));

@@ -236,6 +236,8 @@ func readError(r *blockReader) any {
 		return readClearSignatureError(r)
 	case 1477:
 		return readActionError(r)
+	case 1483:
+		return readJsonFormError(r)
 	}
 	return nil
 }

@@ -104,6 +104,11 @@ pub type TpdfSpaceTaken = TpdfValue;
 /// What bytes of a file are for.
 pub type TpdfSpaceUse = TpdfValue;
 
+/// `json_form::JsonFormError`.
+///
+/// Why a document has no JSON.
+pub type TpdfJsonFormError = TpdfValue;
+
 /// The facade's default of `StreamData`, to set the fields of.
 ///
 /// # Safety
@@ -1203,6 +1208,35 @@ pub unsafe extern "C" fn tpdf_inspect_spelled(
     })
 }
 
+/// `json_form::to_json`.
+///
+/// `document` as JSON: an object with
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_json_form_to_json(
+    document: *const TpdfDocument,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let document = crossing::held(document, "document")?;
+        crossing::hand_text(
+            out,
+            out_len,
+            Some(
+                tinker_pdf::json_form::to_json(document)
+                    .map_err(|error| crossing::refused(error, cx))?
+                    .to_string(),
+            ),
+        );
+        Ok(())
+    })
+}
+
 /// `space_audit::SpaceAudit::bytes`.
 ///
 /// The bytes that `of` takes, zero where it takes none.
@@ -1252,4 +1286,29 @@ pub unsafe extern "C" fn tpdf_space_audit_audit(
         crossing::hand(out, tinker_pdf::space_audit::audit(document, largest), cx);
         Ok(())
     })
+}
+
+/// `json_form::JSON_FORM_VERSION`.
+///
+/// The number of this form of a document, which a change of it that a reader of the one before
+/// would not follow makes another.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_json_form_json_form_version() -> u32 {
+    tinker_pdf::json_form::JSON_FORM_VERSION
+}
+
+/// `json_form::MAX_JSON_MULTIPLE`.
+///
+/// How many bytes of JSON a document has for each byte of its file.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_json_form_max_json_multiple() -> u64 {
+    tinker_pdf::json_form::MAX_JSON_MULTIPLE
 }

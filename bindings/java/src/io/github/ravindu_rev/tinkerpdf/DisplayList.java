@@ -163,6 +163,16 @@ public final class DisplayList extends Live {
         }
     }
 
+    /** The recorded device calls as an XML document. See <code>Page::trace</code>. */
+    public String trace(TraceOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeOutputs.tpdf_display_list_trace, call.lend(this), call.value(options::write), out, outLength);
+            return Native.takeText(out, outLength);
+        }
+    }
+
     /**
      * The usage the list was recorded for (<code>Page::display_list_for</code>),
      * <code>None</code> for <code>Page::display_list</code>'s. A render naming it replays the

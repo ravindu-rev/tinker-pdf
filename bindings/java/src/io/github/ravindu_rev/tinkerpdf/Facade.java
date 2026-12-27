@@ -202,6 +202,12 @@ public final class Facade {
      */
     public static final long MAX_VECTOR_BYTES = Native.callLong(NativeOutputs.tpdf_max_vector_bytes);
 
+    /**
+     * The version of the trace's format, which moves when an element or an
+     * attribute changes its meaning or goes away.
+     */
+    public static final long TRACE_FORMAT_VERSION = Integer.toUnsignedLong(Native.callInt(NativeOutputs.tpdf_trace_format_version));
+
     /** How many bytes one walk of a verdict reads for each byte of the file. */
     public static final long MAX_JUDGED_MULTIPLE = Native.callLong(NativeValidation.tpdf_max_judged_multiple);
 

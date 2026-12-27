@@ -336,6 +336,7 @@ pub fn default_of(of: u16, cx: &crate::Cx) -> Option<crate::Node> {
         1471 => <tinker_pdf::epub::overlays::OverlaySequence>::default().take(cx),
         1472 => <tinker_pdf::epub::overlays::OverlayText>::default().take(cx),
         1474 => <tinker_pdf::space_audit::SpaceAudit>::default().take(cx),
+        1482 => <tinker_pdf::TraceOptions>::default().take(cx),
         _ => return None,
     })
 }

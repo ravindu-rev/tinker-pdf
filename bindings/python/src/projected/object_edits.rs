@@ -892,6 +892,25 @@ fn inspect_spelled(
     )
 }
 
+/// `document` as JSON: an object with
+#[pyfunction]
+#[pyo3(name = "to_json", signature = (document))]
+fn json_form_to_json(
+    py: Python<'_>,
+    document: &Bound<'_, crate::objects::PyDocument>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let document = document.try_borrow()?;
+    let document = crossing::lent(&*document, "document")?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::json_form::to_json(document))
+            .map_err(|error| crossing::refused(py, error, "#1483;", &cx))?,
+        "t",
+        &cx,
+    )
+}
+
 /// The bytes that `of` takes, zero where it takes none.
 #[pyfunction]
 #[pyo3(name = "bytes", signature = (this, of))]
@@ -1185,6 +1204,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "spelled",
         wrap_pyfunction!(inspect_spelled, module)?.into_any(),
     )?;
+    add(
+        module,
+        "json_form",
+        "to_json",
+        wrap_pyfunction!(json_form_to_json, module)?.into_any(),
+    )?;
     method(
         module,
         "SpaceAudit",
@@ -1196,6 +1221,30 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "space_audit",
         "audit",
         wrap_pyfunction!(space_audit_audit, module)?.into_any(),
+    )?;
+    add(
+        module,
+        "json_form",
+        "JSON_FORM_VERSION",
+        crossing::give(
+            module.py(),
+            tinker_pdf::json_form::JSON_FORM_VERSION,
+            "u32",
+            &Cx::new(),
+        )?
+        .into_bound(module.py()),
+    )?;
+    add(
+        module,
+        "json_form",
+        "MAX_JSON_MULTIPLE",
+        crossing::give(
+            module.py(),
+            tinker_pdf::json_form::MAX_JSON_MULTIPLE,
+            "u64",
+            &Cx::new(),
+        )?
+        .into_bound(module.py()),
     )?;
     Ok(())
 }

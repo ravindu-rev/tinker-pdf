@@ -1502,6 +1502,8 @@ typedef enum TpdfTypeNumber {
   TPDF_TYPE_DOCUMENT_EVENT = 1479,
   TPDF_TYPE_PAGE_EVENT = 1480,
   TPDF_TYPE_UNWRITABLE_ACTION = 1481,
+  TPDF_TYPE_TRACE_OPTIONS = 1482,
+  TPDF_TYPE_JSON_FORM_ERROR = 1483,
 } TpdfTypeNumber;
 
 /* The types that cross inside others alone. */
@@ -1996,6 +1998,7 @@ typedef TpdfValue TpdfObjectSpace;
 typedef TpdfValue TpdfSpaceTaken;
 typedef TpdfValue TpdfActionError;
 typedef TpdfValue TpdfUnwritableAction;
+typedef TpdfValue TpdfJsonFormError;
 
 /* ---- BuildInfo.
  * What this build is and what it can do. */
@@ -50769,6 +50772,51 @@ static inline const char *tpdf_unwritable_action_subtype(const TpdfUnwritableAct
 
 /* The entry that the action states nothing for though its table asks for it, or what no reader would find there. It is `S` for a type that is not one of those the engine knows. */
 static inline const char *tpdf_unwritable_action_entry(const TpdfUnwritableAction *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* ---- TraceOptions.
+ * What the trace of a page has (`Page::trace`). */
+
+/* Whether every call is there, with all that it was handed and the state it was made in. On by default; without it the trace is a log of what is drawn: the calls that paint and those that clip, each with its name, what names what it draws, and what the two switches below add. */
+static inline int tpdf_trace_options_parameters(const TpdfTraceOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
+
+/* Whether a call that paints has the box of what it paints, and one that clips the box of what it leaves to paint in. On by default. */
+static inline int tpdf_trace_options_bounds(const TpdfTraceOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+/* Whether a glyph has the place of its shape in its font's program and the outline it is drawn by. Off by default. */
+static inline int tpdf_trace_options_glyphs(const TpdfTraceOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 2)); }
+
+/* Whether the appearances of the page's annotations are traced after its content, as `crate::SvgOptions::annotations` has them written. On by default. */
+static inline int tpdf_trace_options_annotations(const TpdfTraceOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 3)); }
+static inline void tpdf_trace_options_set_parameters(TpdfTraceOptions *of, int parameters) { tpdf_value_set(of, 0, tpdf_value_new_bool(parameters)); }
+static inline void tpdf_trace_options_set_bounds(TpdfTraceOptions *of, int bounds) { tpdf_value_set(of, 1, tpdf_value_new_bool(bounds)); }
+static inline void tpdf_trace_options_set_glyphs(TpdfTraceOptions *of, int glyphs) { tpdf_value_set(of, 2, tpdf_value_new_bool(glyphs)); }
+static inline void tpdf_trace_options_set_annotations(TpdfTraceOptions *of, int annotations) { tpdf_value_set(of, 3, tpdf_value_new_bool(annotations)); }
+
+/* ---- json_form::JsonFormError.
+ * Why a document has no JSON. */
+
+typedef enum TpdfJsonFormErrorKind {
+  /* It cannot be read: its strings and its streams would be said to be what they are not. */
+  TPDF_JSON_FORM_ERROR_UNREADABLE = 0,
+  /* It would have more than `MAX_JSON_MULTIPLE` bytes for each byte of the file. */
+  TPDF_JSON_FORM_ERROR_TOO_LARGE = 1,
+} TpdfJsonFormErrorKind;
+
+static inline TpdfJsonFormErrorKind tpdf_json_form_error_kind(const TpdfJsonFormError *of) { return (TpdfJsonFormErrorKind)tpdf_value_arm(of); }
+
+/* It cannot be read: its strings and its streams would be said to be what they are not. */
+static inline int tpdf_json_form_error_unreadable_value(const TpdfJsonFormError *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_JSON_FORM_ERROR_UNREADABLE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfJsonFormError *tpdf_json_form_error_new_unreadable(int value) {
+  TpdfJsonFormError *of = tpdf_value_new_record(1483, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(20, (uint16_t)value));
+  return of;
+}
+
+static inline TpdfJsonFormError *tpdf_json_form_error_new_too_large(void) {
+  TpdfJsonFormError *of = tpdf_value_new_record(1483, 1);
+  return of;
+}
 
 #ifdef __cplusplus
 }  /* extern "C" */

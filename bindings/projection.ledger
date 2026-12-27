@@ -10280,6 +10280,15 @@ type 1480 form_actions::PageEvent
 type 1481 form_actions::UnwritableAction
   field subtype
   field entry
+type 1482 TraceOptions
+  field parameters
+  field bounds
+  field glyphs
+  field annotations
+type 1483 json_form::JsonFormError
+  arm Unreadable
+    field value
+  arm TooLarge
 status 18 CalcError::Script
 status 19 CalcError::Rejected
 status 20 CalcError::TooManyFields
@@ -10922,3 +10931,5 @@ status 656 form_actions::ActionError::OfAField
 status 657 form_actions::ActionError::NotAScript
 status 658 form_actions::ActionError::Unwritable
 status 659 form_actions::ActionError::Scripts
+status 660 json_form::JsonFormError::Unreadable
+status 661 json_form::JsonFormError::TooLarge

@@ -59,3 +59,9 @@ let audit = space_audit::audit(looked, 3)
 show audit
 show audit.bytes(space_audit::SpaceUse::Fonts)
 every space_audit::SpaceUse
+
+# A document as JSON with nothing of it lost.
+show json_form::to_json(looked)
+show json_form::JSON_FORM_VERSION
+show json_form::MAX_JSON_MULTIPLE
+every json_form::JsonFormError

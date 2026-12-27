@@ -344,6 +344,21 @@ public enum SpaceUse
     Unknown = 15,
 }
 
+/// <summary>Why a document has no JSON.</summary>
+public abstract partial record JsonFormError : IValue
+{
+    private JsonFormError() { }
+
+    /// <summary>It cannot be read: its strings and its streams would be said to be what they are not.</summary>
+    /// <param name="Value">It cannot be read: its strings and its streams would be said to be what they are not.</param>
+    public sealed record Unreadable(DocumentError Value) : JsonFormError;
+
+    /// <summary>It would have more than <c>MAX_JSON_MULTIPLE</c> bytes for each byte of the file.</summary>
+    public sealed record TooLarge() : JsonFormError;
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
 public sealed partial class Document
 {
     /// <summary>
@@ -655,6 +670,27 @@ public static partial class Inspect
     }
 }
 
+/// <summary>The facade's <c>json_form</c>.</summary>
+public static partial class JsonForm
+{
+    /// <summary>
+    /// The number of this form of a document, which a change of it that a reader of the one before
+    /// would not follow makes another.
+    /// </summary>
+    public static uint JsonFormVersion => Native.tpdf_json_form_json_form_version();
+
+    /// <summary>How many bytes of JSON a document has for each byte of its file.</summary>
+    public static ulong MaxJsonMultiple => Native.tpdf_json_form_max_json_multiple();
+
+    /// <summary><c>document</c> as JSON: an object with</summary>
+    public static string ToJson(Document document)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_json_form_to_json(call.Lend(document.Handle), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
+    }
+}
+
 /// <summary>The facade's <c>space_audit</c>.</summary>
 public static partial class SpaceAuditModule
 {
@@ -790,6 +826,31 @@ internal static partial class Codec
         w.Arm(1476, (int)v.Of);
         w.Uint(v.Bytes);
         w.Uint(v.Objects);
+    }
+
+    internal static JsonFormError ReadJsonFormError(BlockReader r)
+    {
+        var (arm, fields) = r.Arms(1483);
+        return arm switch
+        {
+            0 => r.Done<JsonFormError>(fields - 1, new JsonFormError.Unreadable((DocumentError)r.Arm(20))),
+            1 => r.Done<JsonFormError>(fields - 0, new JsonFormError.TooLarge()),
+            _ => throw r.Unknown("JsonFormError", arm),
+        };
+    }
+
+    internal static void Write(BlockWriter w, JsonFormError v)
+    {
+        switch (v)
+        {
+            case JsonFormError.Unreadable arm:
+                w.Record(1483, 0, 1);
+                w.Arm(20, (int)arm.Value);
+                break;
+            case JsonFormError.TooLarge arm:
+                w.Record(1483, 1, 0);
+                break;
+        }
     }
 }
 
@@ -934,8 +995,17 @@ internal static partial class Native
     internal static extern int tpdf_inspect_spelled(IntPtr document, IntPtr value, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
+    internal static extern int tpdf_json_form_to_json(IntPtr document, out IntPtr @out, out nuint outLen);
+
+    [DllImport(Library)]
     internal static extern int tpdf_space_audit_bytes(IntPtr spaceAudit, int of, out ulong @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_space_audit_audit(IntPtr document, ulong largest, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern uint tpdf_json_form_json_form_version();
+
+    [DllImport(Library)]
+    internal static extern ulong tpdf_json_form_max_json_multiple();
 }

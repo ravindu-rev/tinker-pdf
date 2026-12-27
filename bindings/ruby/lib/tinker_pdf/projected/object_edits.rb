@@ -50,8 +50,11 @@ module TinkerPdf
     extern 'int tpdf_labels_path(void *labels, void *object, void **out)'
     extern 'int tpdf_inspect_find(void *document, const char *path, void **out)'
     extern 'int tpdf_inspect_spelled(void *document, void *value, void **out, size_t *out_len)'
+    extern 'int tpdf_json_form_to_json(void *document, void **out, size_t *out_len)'
     extern 'int tpdf_space_audit_bytes(void *space_audit, int of, uint64_t *out)'
     extern 'int tpdf_space_audit_audit(void *document, uint64_t largest, void **out)'
+    extern 'uint32_t tpdf_json_form_json_form_version(void)'
+    extern 'uint64_t tpdf_json_form_max_json_multiple(void)'
   end
 
   # What one document's objects have become in another's editor.
@@ -163,6 +166,16 @@ module TinkerPdf
     OLD_REVISIONS: 13,
     SPACING: 14,
     UNKNOWN: 15
+  )
+
+  # Why a document has no JSON.
+  #
+  # Unreadable:: It cannot be read: its strings and its streams would be said to be what they are not.
+  # TooLarge:: It would have more than `MAX_JSON_MULTIPLE` bytes for each byte of the file.
+  JsonFormError = Values.arms(
+    1483, 'JsonFormError',
+    Unreadable: [0, { value: '#20;' }],
+    TooLarge: [1, {}]
   )
 
   class Document
@@ -438,6 +451,22 @@ module TinkerPdf
     def self.spelled(document, value)
       Crossing.open do |call|
         call.answer('t') { |out, out_length| Native.tpdf_inspect_spelled(call.lend(document, 17, 'document'), call.value(value, '#75;', 'value'), out, out_length) }
+      end
+    end
+  end
+
+  module JsonForm
+    # The number of this form of a document, which a change of it that a reader of the one before
+    # would not follow makes another.
+    JSON_FORM_VERSION = Native.tpdf_json_form_json_form_version
+
+    # How many bytes of JSON a document has for each byte of its file.
+    MAX_JSON_MULTIPLE = Native.tpdf_json_form_max_json_multiple
+
+    # `document` as JSON: an object with
+    def self.to_json(document)
+      Crossing.open do |call|
+        call.answer('t') { |out, out_length| Native.tpdf_json_form_to_json(call.lend(document, 17, 'document'), out, out_length) }
       end
     end
   end

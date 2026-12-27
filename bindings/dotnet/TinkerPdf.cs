@@ -3332,6 +3332,14 @@ public enum Status
     /// than are read, or not all that there are can be, and those would be lost.
     /// </summary>
     ActionErrorScripts = 659,
+    /// <summary>
+    /// <c>json_form::JsonFormError::Unreadable</c>: It cannot be read: its strings and its streams would be said to be what they are not.
+    /// </summary>
+    JsonFormErrorUnreadable = 660,
+    /// <summary>
+    /// <c>json_form::JsonFormError::TooLarge</c>: It would have more than <c>MAX_JSON_MULTIPLE</c> bytes for each byte of the file.
+    /// </summary>
+    JsonFormErrorTooLarge = 661,
     // </projected statuses>
 }
 

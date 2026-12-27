@@ -662,6 +662,12 @@ function object_edits_script(pdf, shown) {
   for (const one_ of ["images", "fonts", "content", "graphics", "structure", "forms", "annotations", "metadata", "thumbnails", "attachments", "document", "cross_reference", "unreferenced", "old_revisions", "spacing", "unknown"]) {
     shown.line(pdf.showValue(one_, "#1476;"));
   }
+  shown.line(pdf.showValue(pdf.jsonFormToJson(looked_), "t"));
+  shown.line(pdf.showValue(pdf.jsonFormJsonFormVersion(), "u32"));
+  shown.line(pdf.showValue(pdf.jsonFormMaxJsonMultiple(), "u64"));
+  for (const one_ of [{ kind: "unreadable", value: "password_required" }, { kind: "too_large" }]) {
+    shown.line(pdf.showValue(one_, "#1483;"));
+  }
 }
 
 function sources_script(pdf, shown) {
@@ -4650,6 +4656,9 @@ function outputs_script(pdf, shown) {
     shown.line(pdf.showValue(pdf.groupSpaceBlendsAsRgb(one_), "b"));
     shown.line(pdf.showValue(pdf.groupSpaceName(one_), "t"));
   }
+  shown.line(pdf.showValue(page_.trace({ glyphs: true }), "t"));
+  shown.line(pdf.showValue(list_.trace({}), "t"));
+  shown.line(pdf.showValue(pdf.traceFormatVersion(), "u32"));
   const samples_ = pdf.pwgTypeFromKeyword("sgray_8");
   shown.line(pdf.showValue(pdf.pwgTypeKeyword(samples_), "?t"));
   shown.line(pdf.showValue(pdf.pwgTypePixelFormat(samples_), "?#162;"));

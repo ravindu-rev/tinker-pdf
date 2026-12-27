@@ -1924,6 +1924,10 @@ typedef enum TpdfStatus {
   // `form_actions::ActionError::Scripts`: The scripts of the document cannot be written again as a tree (7.9.6): there would be more
   // than are read, or not all that there are can be, and those would be lost.
   TPDF_STATUS_ACTION_ERROR_SCRIPTS = 659,
+  // `json_form::JsonFormError::Unreadable`: It cannot be read: its strings and its streams would be said to be what they are not.
+  TPDF_STATUS_JSON_FORM_ERROR_UNREADABLE = 660,
+  // `json_form::JsonFormError::TooLarge`: It would have more than `MAX_JSON_MULTIPLE` bytes for each byte of the file.
+  TPDF_STATUS_JSON_FORM_ERROR_TOO_LARGE = 661,
 } TpdfStatus;
 
 // How far a password got.
@@ -5977,6 +5981,11 @@ typedef TpdfValue TpdfPwgMediaPosition;
 // What a vendor of printers puts into a header: `VendorIdentifier`,
 // `VendorLength` and `VendorData` (4.3.2.11).
 typedef TpdfValue TpdfPwgVendor;
+
+// `TraceOptions`.
+//
+// What the trace of a page has (`Page::trace`).
+typedef TpdfValue TpdfTraceOptions;
 
 // `LayerOptions`.
 //
@@ -27828,6 +27837,17 @@ enum TpdfStatus tpdf_inspect_spelled(const struct TpdfDocument *document,
                                      char **out,
                                      size_t *out_len);
 
+// `json_form::to_json`.
+//
+// `document` as JSON: an object with
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_json_form_to_json(const struct TpdfDocument *document,
+                                       char **out,
+                                       size_t *out_len);
+
 // `space_audit::SpaceAudit::bytes`.
 //
 // The bytes that `of` takes, zero where it takes none.
@@ -27848,6 +27868,25 @@ enum TpdfStatus tpdf_space_audit_bytes(const TpdfSpaceAudit *space_audit, int of
 enum TpdfStatus tpdf_space_audit_audit(const struct TpdfDocument *document,
                                        uint64_t largest,
                                        TpdfSpaceAudit **out);
+
+// `json_form::JSON_FORM_VERSION`.
+//
+// The number of this form of a document, which a change of it that a reader of the one before
+// would not follow makes another.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint32_t tpdf_json_form_json_form_version(void);
+
+// `json_form::MAX_JSON_MULTIPLE`.
+//
+// How many bytes of JSON a document has for each byte of its file.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_json_form_max_json_multiple(void);
 
 // `ocr::Extent::height`.
 //
@@ -30047,6 +30086,13 @@ enum TpdfStatus tpdf_pwg_media_position_default(TpdfPwgMediaPosition **out);
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_pwg_vendor_default(TpdfPwgVendor **out);
 
+// The facade's default of `TraceOptions`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_trace_options_default(TpdfTraceOptions **out);
+
 // `ColorFamily::by_count`.
 //
 // The family components read by their count alone are in: one is grey,
@@ -30217,6 +30263,18 @@ enum TpdfStatus tpdf_display_list_render_progressively(const struct TpdfDisplayL
 enum TpdfStatus tpdf_display_list_to_svg(const struct TpdfDisplayList *display_list,
                                          const TpdfSvgOptions *options,
                                          TpdfSvg **out);
+
+// `DisplayList::trace`.
+//
+// The recorded device calls as an XML document. See `Page::trace`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_display_list_trace(const struct TpdfDisplayList *display_list,
+                                        const TpdfTraceOptions *options,
+                                        char **out,
+                                        size_t *out_len);
 
 // `DisplayList::usage`.
 //
@@ -30509,6 +30567,19 @@ enum TpdfStatus tpdf_page_to_svg(const struct TpdfPage *page,
                                  const TpdfSvgOptions *options,
                                  TpdfSvg **out);
 
+// `Page::trace`.
+//
+// The page's device calls as an XML document
+// (`docs/features/rendering.md`, "The device trace").
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_trace(const struct TpdfPage *page,
+                                const TpdfTraceOptions *options,
+                                char **out,
+                                size_t *out_len);
+
 // `Page::vector_data`.
 //
 // The page's fills, strokes and clips as data
@@ -30759,6 +30830,16 @@ uint64_t tpdf_max_svg_bytes(void);
 //
 // As [`crate::projected`] says of every call in it.
 uint64_t tpdf_max_vector_bytes(void);
+
+// `TRACE_FORMAT_VERSION`.
+//
+// The version of the trace's format, which moves when an element or an
+// attribute changes its meaning or goes away.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint32_t tpdf_trace_format_version(void);
 
 // Releases a `page_ranges::PageRanges`. Null is fine.
 //

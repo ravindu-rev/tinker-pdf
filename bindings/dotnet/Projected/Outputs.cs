@@ -1027,6 +1027,26 @@ public enum PwgWhen
     AfterPage = 4,
 }
 
+/// <summary>What the trace of a page has (<c>Page::trace</c>).</summary>
+/// <param name="Parameters">Whether every call is there, with all that it was handed and the state it was made in. On by default; without it the trace is a log of what is drawn: the calls that paint and those that clip, each with its name, what names what it draws, and what the two switches below add.</param>
+/// <param name="Bounds">Whether a call that paints has the box of what it paints, and one that clips the box of what it leaves to paint in. On by default.</param>
+/// <param name="Glyphs">Whether a glyph has the place of its shape in its font's program and the outline it is drawn by. Off by default.</param>
+/// <param name="Annotations">Whether the appearances of the page's annotations are traced after its content, as <c>crate::SvgOptions::annotations</c> has them written. On by default.</param>
+public sealed partial record TraceOptions(bool Parameters, bool Bounds, bool Glyphs, bool Annotations) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static TraceOptions Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_trace_options_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadTraceOptions);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
 /// <summary>The calls of <see cref="ColorFamily"/>.</summary>
 public static partial class ColorFamilyCalls
 {
@@ -1189,6 +1209,14 @@ public sealed partial class DisplayList
         using var call = new Crossing();
         Native.Check(Native.tpdf_display_list_to_svg(call.Lend(Handle), call.Value(w => Codec.Write(w, options)), out var answer));
         return Crossing.Take(answer, Codec.ReadSvg);
+    }
+
+    /// <summary>The recorded device calls as an XML document. See <c>Page::trace</c>.</summary>
+    public string Trace(TraceOptions options)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_display_list_trace(call.Lend(Handle), call.Value(w => Codec.Write(w, options)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
     }
 
     /// <summary>
@@ -1406,6 +1434,17 @@ public sealed partial class Page
     }
 
     /// <summary>
+    /// The page's device calls as an XML document
+    /// (<c>docs/features/rendering.md</c>, "The device trace").
+    /// </summary>
+    public string Trace(TraceOptions options)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_page_trace(call.Lend(Handle), call.Value(w => Codec.Write(w, options)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
+    }
+
+    /// <summary>
     /// The page's fills, strokes and clips as data
     /// (<c>docs/design/vector-data.md</c>): its display list's
     /// (<c>DisplayList::vector_data</c>), recorded for no usage.
@@ -1446,6 +1485,12 @@ public static partial class Facade
     /// counts them: <c>VectorOptions::max_bytes</c>'s default and its ceiling.
     /// </summary>
     public static ulong MaxVectorBytes => Native.tpdf_max_vector_bytes();
+
+    /// <summary>
+    /// The version of the trace's format, which moves when an element or an
+    /// attribute changes its meaning or goes away.
+    /// </summary>
+    public static uint TraceFormatVersion => Native.tpdf_trace_format_version();
 }
 
 internal static partial class Codec
@@ -1976,6 +2021,18 @@ internal static partial class Codec
         w.Uint(v.Identifier);
         w.Data(v.Data);
     }
+
+    internal static TraceOptions ReadTraceOptions(BlockReader r)
+        => r.Done(r.Record(1482) - 4, new TraceOptions(r.Bool(), r.Bool(), r.Bool(), r.Bool()));
+
+    internal static void Write(BlockWriter w, TraceOptions v)
+    {
+        w.Record(1482, 0, 4);
+        w.Bool(v.Parameters);
+        w.Bool(v.Bounds);
+        w.Bool(v.Glyphs);
+        w.Bool(v.Annotations);
+    }
 }
 
 internal static partial class Native
@@ -2009,6 +2066,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_pwg_vendor_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_trace_options_default(out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_color_family_by_count(ulong count, out int @out);
@@ -2051,6 +2111,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_display_list_to_svg(IntPtr displayList, IntPtr options, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_display_list_trace(IntPtr displayList, IntPtr options, out IntPtr @out, out nuint outLen);
 
     [DllImport(Library)]
     internal static extern int tpdf_display_list_usage(IntPtr displayList, out int hasOut, out int @out);
@@ -2131,6 +2194,9 @@ internal static partial class Native
     internal static extern int tpdf_page_to_svg(IntPtr page, IntPtr options, out IntPtr @out);
 
     [DllImport(Library)]
+    internal static extern int tpdf_page_trace(IntPtr page, IntPtr options, out IntPtr @out, out nuint outLen);
+
+    [DllImport(Library)]
     internal static extern int tpdf_page_vector_data(IntPtr page, IntPtr options, out IntPtr @out);
 
     [DllImport(Library)]
@@ -2192,4 +2258,7 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern ulong tpdf_max_vector_bytes();
+
+    [DllImport(Library)]
+    internal static extern uint tpdf_trace_format_version();
 }

@@ -14358,4 +14358,22 @@ pub static TYPES: &[Type] = &[
         "UnwritableAction",
         Shape::Struct(&[f("subtype", "t"), f("entry", "t")]),
     ),
+    Type::new(
+        1482,
+        "TraceOptions",
+        Shape::Struct(&[
+            f("parameters", "b"),
+            f("bounds", "b"),
+            f("glyphs", "b"),
+            f("annotations", "b"),
+        ]),
+    ),
+    Type::new(
+        1483,
+        "JsonFormError",
+        Shape::Arms(&[
+            (a(0, "Unreadable"), &[f("value", "#20;")]),
+            (a(1, "TooLarge"), &[]),
+        ]),
+    ),
 ];

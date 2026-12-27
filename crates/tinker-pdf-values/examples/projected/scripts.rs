@@ -4665,6 +4665,25 @@ fn object_edits_script(out: &mut Shown) {
     ])) {
         out.show(the_one);
     }
+    out.show(&answer(|cx| {
+        let a0 = cloned::<tinker_pdf::Document>(the_looked);
+        Ok(Take::take(
+            tinker_pdf::json_form::to_json(&a0).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::json_form::JSON_FORM_VERSION, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::json_form::MAX_JSON_MULTIPLE, cx))
+    }));
+    for the_one in entries(&Node::List(vec![
+        record(1483, 0, vec![Node::Arm { of: 20, arm: 0 }]),
+        record(1483, 1, vec![]),
+    ])) {
+        out.show(the_one);
+    }
 }
 
 fn sources_script(out: &mut Shown) {
@@ -46777,6 +46796,22 @@ fn outputs_script(out: &mut Shown) {
             Ok(Take::take(tinker_pdf::GroupSpace::name(on), cx))
         }));
     }
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::Page>(the_page);
+        let a0: tinker_pdf::TraceOptions = moved(
+            defaulted::<tinker_pdf::TraceOptions>(vec![(2, Node::Bool(true))]),
+            cx,
+        );
+        Ok(Take::take(tinker_pdf::Page::trace(&on, &a0), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = hold::<tinker_pdf::DisplayList>(the_list);
+        let a0: tinker_pdf::TraceOptions = moved(defaulted::<tinker_pdf::TraceOptions>(vec![]), cx);
+        Ok(Take::take(tinker_pdf::DisplayList::trace(&on, &a0), cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::TRACE_FORMAT_VERSION, cx))
+    }));
     let the_samples = &held_out(answer(|cx| {
         let a0: &str = moved(Node::Text("sgray_8".to_owned()), cx);
         Ok(Take::take(tinker_pdf::PwgType::from_keyword(a0), cx))

@@ -305,3 +305,37 @@ impl<'a> Make<'a> for tinker_pdf::space_audit::SpaceUse {
         })
     }
 }
+
+impl Take for tinker_pdf::json_form::JsonFormError {
+    fn take(self, cx: &Cx) -> Node {
+        let (arm, fields) = match self {
+            tinker_pdf::json_form::JsonFormError::Unreadable(a0) => (0, vec![Take::take(a0, cx)]),
+            tinker_pdf::json_form::JsonFormError::TooLarge => (1, vec![]),
+            _ => return Node::Nothing,
+        };
+        Node::Record {
+            of: 1483,
+            arm,
+            fields,
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::json_form::JsonFormError {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (arm, fields) = record(node, 1483, "a JsonFormError")?;
+        Ok(match arm {
+            0 => {
+                over(fields, 1)?;
+                tinker_pdf::json_form::JsonFormError::Unreadable(field(
+                    fields, 0, "value", cx, None,
+                )?)
+            }
+            1 => {
+                over(fields, 0)?;
+                tinker_pdf::json_form::JsonFormError::TooLarge
+            }
+            other => return Err(no_arm(other, "a JsonFormError")),
+        })
+    }
+}

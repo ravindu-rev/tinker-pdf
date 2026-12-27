@@ -26,6 +26,11 @@ let recoding = ImageRecoding::new(ContinuousCodec::Jpeg(JpegTables::preset(JpegP
 show recoding
 every SvgWarning VectorWarning ImageOutcome ImageReport JpegPreset LineCap LineJoin ColorFamily GroupSpace
 
+# What a page has a device do, call by call, as XML.
+show page.trace(TraceOptions { glyphs: true, .. })
+show list.trace(TraceOptions::default())
+show TRACE_FORMAT_VERSION
+
 # Pages as PWG Raster, the stream that a driverless printer takes.
 let samples = PwgType::from_keyword("sgray_8")!
 show samples.keyword()

@@ -124,6 +124,7 @@ final class FacadeErrors {
             case 1445 -> PwgError.read(r);
             case 1460 -> ClearSignatureError.read(r);
             case 1477 -> ActionError.read(r);
+            case 1483 -> JsonFormError.read(r);
             default -> null;
         };
     }

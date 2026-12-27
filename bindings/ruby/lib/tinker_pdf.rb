@@ -1839,6 +1839,10 @@ module TinkerPdf
     # `form_actions::ActionError::Scripts`: The scripts of the document cannot be written again as a tree (7.9.6): there would be more
     # than are read, or not all that there are can be, and those would be lost.
     ACTION_ERROR_SCRIPTS = 659
+    # `json_form::JsonFormError::Unreadable`: It cannot be read: its strings and its streams would be said to be what they are not.
+    JSON_FORM_ERROR_UNREADABLE = 660
+    # `json_form::JsonFormError::TooLarge`: It would have more than `MAX_JSON_MULTIPLE` bytes for each byte of the file.
+    JSON_FORM_ERROR_TOO_LARGE = 661
     # </projected statuses>
   end
 

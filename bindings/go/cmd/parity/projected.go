@@ -2062,6 +2062,25 @@ func objectEditsScript(out *shown) {
 			out.line(showArm(1476, int(v)))
 		}
 	}
+	{
+		v := got(JsonFormToJson(looked_))
+		out.line(showText(v))
+	}
+	{
+		v := JsonFormJsonFormVersion()
+		out.line(showUint(v))
+	}
+	{
+		v := JsonFormMaxJsonMultiple()
+		out.line(showUint(v))
+	}
+	for _, one_ := range []JsonFormError{JsonFormErrorUnreadable{Value: DocumentErrorPasswordRequired}, JsonFormErrorTooLarge{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
 }
 
 func sourcesScript(out *shown) {
@@ -14401,6 +14420,18 @@ func outputsScript(out *shown) {
 			v := got(one_.Name())
 			out.line(showText(v))
 		}
+	}
+	{
+		v := got(page_.Trace(with(got(DefaultTraceOptions()), func(v *TraceOptions) { v.Glyphs = true })))
+		out.line(showText(v))
+	}
+	{
+		v := got(list_.Trace(got(DefaultTraceOptions())))
+		out.line(showText(v))
+	}
+	{
+		v := TraceFormatVersion()
+		out.line(showUint(v))
 	}
 	samples_ := (*got(PwgTypeFromKeyword("sgray_8")))
 	_ = samples_

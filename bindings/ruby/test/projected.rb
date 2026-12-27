@@ -663,6 +663,12 @@ module Projected
     [TinkerPdf::SpaceUse::IMAGES, TinkerPdf::SpaceUse::FONTS, TinkerPdf::SpaceUse::CONTENT, TinkerPdf::SpaceUse::GRAPHICS, TinkerPdf::SpaceUse::STRUCTURE, TinkerPdf::SpaceUse::FORMS, TinkerPdf::SpaceUse::ANNOTATIONS, TinkerPdf::SpaceUse::METADATA, TinkerPdf::SpaceUse::THUMBNAILS, TinkerPdf::SpaceUse::ATTACHMENTS, TinkerPdf::SpaceUse::DOCUMENT, TinkerPdf::SpaceUse::CROSS_REFERENCE, TinkerPdf::SpaceUse::UNREFERENCED, TinkerPdf::SpaceUse::OLD_REVISIONS, TinkerPdf::SpaceUse::SPACING, TinkerPdf::SpaceUse::UNKNOWN].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#1476;'))
     end
+    shown.line(TinkerPdf::Values.show(TinkerPdf::JsonForm.to_json(the_looked), 't'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::JsonForm::JSON_FORM_VERSION, 'u32'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::JsonForm::MAX_JSON_MULTIPLE, 'u64'))
+    [TinkerPdf::JsonFormError::Unreadable.new(value: TinkerPdf::DocumentError::PASSWORD_REQUIRED), TinkerPdf::JsonFormError::TooLarge.new].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#1483;'))
+    end
   end
 
   def self.sources_script(shown)
@@ -4646,6 +4652,9 @@ module Projected
       shown.line(TinkerPdf::Values.show(TinkerPdf::GroupSpace.blends_as_rgb(the_one), 'b'))
       shown.line(TinkerPdf::Values.show(TinkerPdf::GroupSpace.name_value(the_one), 't'))
     end
+    shown.line(TinkerPdf::Values.show(the_page.trace(TinkerPdf::TraceOptions.default.tap { |v| v.glyphs = true }), 't'))
+    shown.line(TinkerPdf::Values.show(the_list.trace(TinkerPdf::TraceOptions.default), 't'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::TRACE_FORMAT_VERSION, 'u32'))
     the_samples = TinkerPdf::PwgType.from_keyword("sgray_8")
     shown.line(TinkerPdf::Values.show(the_samples.keyword, '?t'))
     shown.line(TinkerPdf::Values.show(the_samples.pixel_format, '?#162;'))

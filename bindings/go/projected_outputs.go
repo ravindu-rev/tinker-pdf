@@ -1775,6 +1775,49 @@ const (
 	PwgWhenAfterPage PwgWhen = 4
 )
 
+// TraceOptions: What the trace of a page has (`Page::trace`).
+type TraceOptions struct {
+	// Parameters: Whether every call is there, with all that it was handed and the state it
+	// was made in. On by default; without it the trace is a log of what is drawn:
+	// the calls that paint and those that clip, each with its name, what names
+	// what it draws, and what the two switches below add.
+	Parameters bool
+	// Bounds: Whether a call that paints has the box of what it paints, and one that clips
+	// the box of what it leaves to paint in. On by default.
+	Bounds bool
+	// Glyphs: Whether a glyph has the place of its shape in its font's program and the
+	// outline it is drawn by. Off by default.
+	Glyphs bool
+	// Annotations: Whether the appearances of the page's annotations are traced after its
+	// content, as `crate::SvgOptions::annotations` has them written. On by
+	// default.
+	Annotations bool
+}
+
+func (v TraceOptions) write(w *blockWriter) {
+	w.record(1482, 0, 4)
+	w.bool(v.Parameters)
+	w.bool(v.Bounds)
+	w.bool(v.Glyphs)
+	w.bool(v.Annotations)
+}
+
+func readTraceOptions(r *blockReader) TraceOptions {
+	more := r.record(1482, 4)
+	v := TraceOptions{Parameters: r.bool(), Bounds: r.bool(), Glyphs: r.bool(), Annotations: r.bool()}
+	r.skip(more)
+	return v
+}
+
+// DefaultTraceOptions is the facade's default TraceOptions, to set the fields of.
+func DefaultTraceOptions() (answer TraceOptions, err error) {
+	var out *C.TpdfTraceOptions
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_trace_options_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readTraceOptions)
+}
+
 // ColorFamilyByCount: The family components read by their count alone are in: one is grey,
 // four CMYK, any other count RGB — the reading `sc` takes with no space
 // named.
@@ -1961,6 +2004,20 @@ func (v *DisplayList) ToSvg(options SvgOptions) (answer Svg, err error) {
 		return
 	}
 	return takeValue(out, readSvg)
+}
+
+// Trace: The recorded device calls as an XML document. See `Page::trace`.
+func (v *DisplayList) Trace(options TraceOptions) (answer string, err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(v)
+	c_options := c.value(func(w *blockWriter) { options.write(w) })
+	var out *C.char
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_display_list_trace(v.lent(), c_options, &out, &outLen) }); err != nil {
+		return
+	}
+	return *takeText(out, outLen), nil
 }
 
 // Usage: The usage the list was recorded for (`Page::display_list_for`),
@@ -2295,6 +2352,21 @@ func (v *Page) ToSvg(options SvgOptions) (answer Svg, err error) {
 	return takeValue(out, readSvg)
 }
 
+// Trace: The page's device calls as an XML document
+// (`docs/features/rendering.md`, "The device trace").
+func (v *Page) Trace(options TraceOptions) (answer string, err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(v)
+	c_options := c.value(func(w *blockWriter) { options.write(w) })
+	var out *C.char
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_page_trace(v.lent(), c_options, &out, &outLen) }); err != nil {
+		return
+	}
+	return *takeText(out, outLen), nil
+}
+
 // VectorData: The page's fills, strokes and clips as data
 // (`docs/design/vector-data.md`): its display list's
 // (`DisplayList::vector_data`), recorded for no usage.
@@ -2538,3 +2610,7 @@ func MaxSvgBytes() uint64 { return uint64(C.tpdf_max_svg_bytes()) }
 // MaxVectorBytes: The most one page's items may hold, in bytes as the module documentation
 // counts them: `VectorOptions::max_bytes`'s default and its ceiling.
 func MaxVectorBytes() uint64 { return uint64(C.tpdf_max_vector_bytes()) }
+
+// TraceFormatVersion: The version of the trace's format, which moves when an element or an
+// attribute changes its meaning or goes away.
+func TraceFormatVersion() uint32 { return uint32(C.tpdf_trace_format_version()) }

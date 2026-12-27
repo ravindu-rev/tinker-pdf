@@ -221,6 +221,11 @@ pub type TpdfPwgVendor = TpdfValue;
 /// and `Jog` (4.3.1.14, Table 8).
 pub type TpdfPwgWhen = TpdfValue;
 
+/// `TraceOptions`.
+///
+/// What the trace of a page has (`Page::trace`).
+pub type TpdfTraceOptions = TpdfValue;
+
 /// The facade's default of `Drawing`, to set the fields of.
 ///
 /// # Safety
@@ -333,6 +338,20 @@ pub unsafe extern "C" fn tpdf_pwg_vendor_default(out: *mut *mut TpdfPwgVendor) -
     crossing::call(|cx| {
         crossing::ready(out)?;
         crossing::hand(out, <tinker_pdf::PwgVendor>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `TraceOptions`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_trace_options_default(out: *mut *mut TpdfTraceOptions) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::TraceOptions>::default(), cx);
         Ok(())
     })
 }
@@ -693,6 +712,34 @@ pub unsafe extern "C" fn tpdf_display_list_to_svg(
             out,
             tinker_pdf::DisplayList::to_svg(display_list, &options),
             cx,
+        );
+        Ok(())
+    })
+}
+
+/// `DisplayList::trace`.
+///
+/// The recorded device calls as an XML document. See `Page::trace`.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_display_list_trace(
+    display_list: *const TpdfDisplayList,
+    options: *const TpdfTraceOptions,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let display_list = crossing::held(display_list, "display_list")?;
+        let options: tinker_pdf::TraceOptions =
+            crossing::made(crossing::given(options, "options")?, "options", cx)?;
+        crossing::hand_text(
+            out,
+            out_len,
+            Some(tinker_pdf::DisplayList::trace(display_list, &options).to_string()),
         );
         Ok(())
     })
@@ -1385,6 +1432,35 @@ pub unsafe extern "C" fn tpdf_page_to_svg(
     })
 }
 
+/// `Page::trace`.
+///
+/// The page's device calls as an XML document
+/// (`docs/features/rendering.md`, "The device trace").
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_page_trace(
+    page: *const TpdfPage,
+    options: *const TpdfTraceOptions,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let page = crossing::held(page, "page")?;
+        let options: tinker_pdf::TraceOptions =
+            crossing::made(crossing::given(options, "options")?, "options", cx)?;
+        crossing::hand_text(
+            out,
+            out_len,
+            Some(tinker_pdf::Page::trace(page, &options).to_string()),
+        );
+        Ok(())
+    })
+}
+
 /// `Page::vector_data`.
 ///
 /// The page's fills, strokes and clips as data
@@ -1881,4 +1957,17 @@ pub unsafe extern "C" fn tpdf_max_svg_bytes() -> u64 {
 #[no_mangle]
 pub unsafe extern "C" fn tpdf_max_vector_bytes() -> u64 {
     tinker_pdf::MAX_VECTOR_BYTES as u64
+}
+
+/// `TRACE_FORMAT_VERSION`.
+///
+/// The version of the trace's format, which moves when an element or an
+/// attribute changes its meaning or goes away.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_trace_format_version() -> u32 {
+    tinker_pdf::TRACE_FORMAT_VERSION
 }

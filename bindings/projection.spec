@@ -103,7 +103,7 @@ cross DocumentEditor::catalog DocumentEditor::set_catalog DocumentEditor::set_tr
 cross DocumentEditor::add_name_tree DocumentEditor::add_number_tree DocumentEditor::page_ref
 cross DocumentEditor::page_refs DocumentEditor::stream_bytes DocumentEditor::changed_numbers
 cross DocumentEditor::has_changed
-cross inspect::* space_audit::*
+cross inspect::* space_audit::* json_form::*
 leave GraftMap::source refused
 script object-edits
 
@@ -822,6 +822,7 @@ cross Page::vector_data VectorOptions::* VectorPage::* PathItem::* ItemKind::* V
 cross MAX_VECTOR_BYTES Drawing::* DRAWING_PADDING FRAME_SHARE LineCap::* LineJoin::* ColorFamily::*
 cross GroupSpace::* PwgRaster::* PwgPage::* PwgType::* PwgColorSpace PwgEdge PwgError PwgImageBox PwgMediaPosition
 cross PwgOrientation PwgQuality PwgSheetBack PwgSides PwgVendor PwgWhen
+cross Page::trace TraceOptions TRACE_FORMAT_VERSION
 made PwgPage new samples feed_resolution
 leave DisplayList SU-12.7
 leave ImageRecoding SU-12.60

@@ -776,6 +776,19 @@ public final class Page extends Live {
     }
 
     /**
+     * The page's device calls as an XML document
+     * (<code>docs/features/rendering.md</code>, "The device trace").
+     */
+    public String trace(TraceOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeOutputs.tpdf_page_trace, call.lend(this), call.value(options::write), out, outLength);
+            return Native.takeText(out, outLength);
+        }
+    }
+
+    /**
      * The page's fills, strokes and clips as data
      * (<code>docs/design/vector-data.md</code>): its display list's
      * (<code>DisplayList::vector_data</code>), recorded for no usage.
