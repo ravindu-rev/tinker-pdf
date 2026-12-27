@@ -195,7 +195,7 @@ module TinkerPdf
     def close
       return if @pointer.nil?
 
-      ObjectSpace.undefine_finalizer(self)
+      ::ObjectSpace.undefine_finalizer(self)
       Native.public_send(self.class::FREE, @pointer)
       @pointer = nil
     end
@@ -203,7 +203,7 @@ module TinkerPdf
     private
 
     def hold
-      ObjectSpace.define_finalizer(self, Live.release(@pointer.to_i, self.class::FREE))
+      ::ObjectSpace.define_finalizer(self, Live.release(@pointer.to_i, self.class::FREE))
     end
   end
 
