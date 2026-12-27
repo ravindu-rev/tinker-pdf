@@ -2,7 +2,7 @@
 //!
 //! `docs/features/fonts.md` records this: the 202 predefined CMaps of
 //! 9.7.5.2 are vendored and compiled by this `build.rs` into delta-encoded,
-//! deflated tables behind the `cmap-predefined` feature.
+//! compressed tables behind the `cmap-predefined` feature.
 //!
 //! # What comes out
 //!
@@ -16,17 +16,23 @@
 //! places and still gets the advances right; what it does not know is which
 //! CID each code means, and `CMap::is_approximate` is how it says so.
 //!
-//! `cmap_cids.bin` — the code-to-CID tables, about half a megabyte. Only
-//! written when `cmap-predefined` is on, which is why `tinker-pdf-filters` is
-//! an *optional* dependency: with the feature off there is nothing to inflate
-//! and the edge does not exist. Each CMap is one of two things. Most are a
-//! deflate stream of their own ranges. A `-UTF16-` or `-UTF8-` CMap whose
-//! ranges are, range for range, the UTF-16 or UTF-8 form of its `-UTF32-`
-//! sibling's — every vendored family's are — is held as the sibling's index
-//! and the form instead, and the crate encodes the sibling's ranges when it
-//! reads the CMap (`src/predefined/form.rs`, which this file includes so
-//! that the comparison here and the encoding there are the same code). The
-//! families state one mapping three times; this keeps it once.
+//! `cmap_cids.bin` — the code-to-CID tables. Only written when
+//! `cmap-predefined` is on, which is why `tinker-pdf-filters` is an *optional*
+//! dependency: with the feature off there is nothing to decompress and the edge
+//! does not exist. The registry states one mapping many times over, and this
+//! keeps it once, so each CMap is one of three things:
+//!
+//! - a Brotli stream (RFC 7932) of its own ranges;
+//! - a Brotli stream of what it changes in another CMap's ranges, behind that
+//!   CMap's index, wherever that takes less ([`held_by`]). The crate reads
+//!   both by `src/predefined/table.rs`;
+//! - the `-UTF16-` or `-UTF8-` CMap whose ranges are, range for range, the
+//!   UTF-16 or UTF-8 form of its `-UTF32-` sibling's — every vendored family's
+//!   are — as the sibling's index and the form, and the crate encodes the
+//!   sibling's ranges when it reads the CMap (`src/predefined/form.rs`).
+//!
+//! This file includes those two, so that what it compares with a CMap's own
+//! text is what the crate reads.
 //!
 //! # Panicking is correct here
 //!
@@ -44,7 +50,12 @@ use std::path::{Path, PathBuf};
 #[path = "src/predefined/form.rs"]
 mod form;
 
+/// How a CMap's ranges are held and read, shared with the crate.
+#[path = "src/predefined/table.rs"]
+mod table;
+
 use form::Form;
+use table::Range;
 
 /// Where the vendored registry lives, relative to the crate root.
 const DATA: &str = "data/cmap-resources";
@@ -100,8 +111,7 @@ fn main() {
         .collect();
 
     let mut names = Vec::new();
-    let mut cids: Vec<Vec<u8>> = Vec::new();
-    let mut sorted: Vec<Vec<(u32, u32, u32)>> = Vec::new();
+    let mut sorted: Vec<Vec<Range>> = Vec::new();
     push_u32(&mut names, parsed.len() as u32);
     for (name, cmap) in &parsed {
         let parent = match &cmap.parent {
@@ -124,38 +134,61 @@ fn main() {
             push_varint(&mut names, u64::from(*low));
             push_varint(&mut names, u64::from(*high - *low));
         }
-        let ranges = sorted_ranges(name, cmap);
-        cids.push(encode_ranges(&ranges));
-        sorted.push(ranges);
+        sorted.push(sorted_ranges(name, cmap));
     }
     std::fs::write(out.join("cmap_names.bin"), &names).expect("OUT_DIR is writable");
 
-    // The CID half only exists when something will inflate it.
+    // The CID half only exists when something will read it.
     let enabled = std::env::var_os("CARGO_FEATURE_CMAP_PREDEFINED").is_some();
     let mut blob = Vec::new();
     if enabled {
-        push_u32(&mut blob, cids.len() as u32);
+        push_u32(&mut blob, sorted.len() as u32);
         let mut payload = Vec::new();
-        for ((name, table), own) in parsed.keys().zip(&cids).zip(&sorted) {
-            let mut packed = Vec::new();
-            if let Some((sibling, tag)) = form_of(name, own, &index, &sorted) {
-                packed.push(tag);
-                packed.extend_from_slice(&sibling.to_le_bytes());
+        let forms: Vec<Option<(u16, u8)>> = parsed
+            .keys()
+            .zip(&sorted)
+            .map(|(name, own)| form_of(name, own, &index, &sorted))
+            .collect();
+        let of_a_form: Vec<bool> = forms.iter().map(Option::is_some).collect();
+        let held = held_by(&sorted, &of_a_form);
+        for (((name, own), form), held) in parsed.keys().zip(&sorted).zip(forms).zip(held) {
+            let mut entry = Vec::new();
+            if let Some((sibling, tag)) = form {
+                entry.push(tag);
+                entry.extend_from_slice(&sibling.to_le_bytes());
+            } else if let Some((other, by)) = held {
+                let theirs = &sorted[other];
+                let difference = changes(theirs, by, own);
+                assert!(
+                    table::changed(theirs, &mut difference.as_slice()).as_ref() == Some(own),
+                    "{name} does not read back from its difference"
+                );
+                entry.push(table::CHANGED);
+                let other = u16::try_from(other).expect("the registry is 202 CMaps");
+                entry.extend_from_slice(&other.to_le_bytes());
+                entry.extend_from_slice(&packed(&difference));
             } else {
-                // zlib rather than raw deflate: the six-byte wrapper buys an
-                // Adler-32 over our own generated bytes, and the decoder warns
-                // `RawDeflateFallback` on a bare stream, which would be a
-                // warning per lookup about nothing.
-                packed.push(form::STORED);
-                packed.extend_from_slice(&tinker_pdf_filters::zlib_compress(table));
+                let columns = columns(own);
+                assert!(
+                    table::table(&mut columns.as_slice()).as_ref() == Some(own),
+                    "{name} does not read back from its table"
+                );
+                entry.push(form::STORED);
+                entry.extend_from_slice(&packed(&columns));
             }
             push_u32(&mut blob, payload.len() as u32);
-            push_u32(&mut blob, packed.len() as u32);
-            payload.extend_from_slice(&packed);
+            push_u32(&mut blob, entry.len() as u32);
+            payload.extend_from_slice(&entry);
         }
         blob.extend_from_slice(&payload);
     }
     std::fs::write(out.join("cmap_cids.bin"), &blob).expect("OUT_DIR is writable");
+}
+
+/// A stream of the blob: Brotli at the level that writes the least, since each
+/// is written once, here, and carried by every build there is.
+fn packed(bytes: &[u8]) -> Vec<u8> {
+    tinker_pdf_filters::brotli_compress(bytes, tinker_pdf_filters::BrotliLevel::Dense)
 }
 
 /// The sibling and the form tag a CMap is held as, where its ranges are, range
@@ -213,7 +246,7 @@ struct Cmap {
 
 /// One CMap's ranges, sorted by low code.
 ///
-/// Sorted so the low delta [`encode_ranges`] writes is never negative and the
+/// Sorted so the low delta [`columns`] writes is never negative and the
 /// runtime can binary-search instead of scanning: `UniCNS-UTF8-H` is 18 568
 /// ranges, and a linear scan of that per character is the difference between
 /// CJK text rendering and CJK text rendering slowly.
@@ -238,19 +271,134 @@ fn sorted_ranges(name: &str, cmap: &Cmap) -> Vec<(u32, u32, u32)> {
     ranges
 }
 
-/// Delta-encodes one CMap's sorted ranges.
-fn encode_ranges(ranges: &[(u32, u32, u32)]) -> Vec<u8> {
+/// A table of sorted ranges, as [`table::table`] reads it.
+fn columns(ranges: &[Range]) -> Vec<u8> {
     let mut out = Vec::new();
     push_varint(&mut out, ranges.len() as u64);
-    let (mut prev_low, mut prev_cid) = (0u32, 0u32);
-    for &(low, high, cid) in ranges {
-        push_varint(&mut out, u64::from(low - prev_low));
+    let mut before = 0;
+    for &(low, _, _) in ranges {
+        push_varint(&mut out, u64::from(low - before));
+        before = low;
+    }
+    for &(low, high, _) in ranges {
         push_varint(&mut out, u64::from(high - low));
-        push_varint(&mut out, zigzag(i64::from(cid) - i64::from(prev_cid)));
-        prev_low = low;
-        prev_cid = cid;
+    }
+    let mut before = 0;
+    for &(_, _, cid) in ranges {
+        push_varint(&mut out, zigzag(i64::from(cid) - i64::from(before)));
+        before = cid;
     }
     out
+}
+
+/// What `own` changes in the ranges of `other` once each code of those is `by`
+/// further on, as [`table::changed`] reads it.
+fn changes(other: &[Range], by: i32, own: &[Range]) -> Vec<u8> {
+    let theirs = moved(other, by).expect("one whose codes can be moved so");
+    let mut out = Vec::new();
+    push_varint(&mut out, zigzag(i64::from(by)));
+    let mut gaps = Vec::new();
+    let mut kept = 0u64;
+    for range in &theirs {
+        if own.binary_search(range).is_ok() {
+            kept += 1;
+        } else {
+            gaps.push(std::mem::take(&mut kept));
+        }
+    }
+    push_varint(&mut out, gaps.len() as u64);
+    for gap in gaps {
+        push_varint(&mut out, gap);
+    }
+    let is_own = |range: &&Range| theirs.binary_search(range).is_err();
+    let rest: Vec<Range> = own.iter().filter(is_own).copied().collect();
+    out.extend_from_slice(&columns(&rest));
+    out
+}
+
+/// `ranges` with every code `by` further on, or `None` where one has no room
+/// for that.
+fn moved(ranges: &[Range], by: i32) -> Option<Vec<Range>> {
+    let one = |&(low, high, cid): &Range| {
+        Some((
+            low.checked_add_signed(by)?,
+            high.checked_add_signed(by)?,
+            cid,
+        ))
+    };
+    ranges.iter().map(one).collect()
+}
+
+/// How much further on the codes of one CMap may be than those of the one it
+/// is held by: nowhere, and the two bytes with their high bits set by which an
+/// EUC code is its row and cell, there and back.
+const MOVES: [i32; 3] = [0, 0x8080, -0x8080];
+
+/// What each CMap is held by: a table of its own, or its difference from
+/// another CMap's ranges, that one's place and how much further on its codes
+/// are. A CMap that is held as a form is neither, and nothing is held by one.
+///
+/// They are settled one after another, the one next that takes least, by a
+/// table or by its difference from one that is settled: so none is held by
+/// itself through others, and what many are near is settled before them. Among
+/// equals the first by name is taken, whatever machine this runs on.
+///
+/// What each takes is told by its numbers, of which a range has three and one
+/// that is taken away has one. [`FEWEST`] is what the difference takes beside
+/// them: its own stream, and a second one read by whoever reads the CMap.
+fn held_by(sorted: &[Vec<Range>], of_a_form: &[bool]) -> Vec<Option<(usize, i32)>> {
+    const FEWEST: usize = 16;
+    let all: Vec<usize> = (0..sorted.len()).filter(|&at| !of_a_form[at]).collect();
+    let mut takes: Vec<usize> = sorted.iter().map(|own| own.len() * 3).collect();
+    let mut held: Vec<Option<(usize, i32)>> = vec![None; sorted.len()];
+    let mut read_through = vec![0; sorted.len()];
+    let mut left = all;
+    while let Some(at) = left.iter().copied().min_by_key(|&at| (takes[at], at)) {
+        left.retain(|&one| one != at);
+        if let Some((other, _)) = held[at] {
+            read_through[at] = read_through[other] + 1;
+        }
+        if read_through[at] == table::MOST {
+            continue;
+        }
+        for by in MOVES {
+            let Some(theirs) = moved(&sorted[at], by) else {
+                continue;
+            };
+            for &one in &left {
+                let own = &sorted[one];
+                // No fewer than these are taken away, whatever the two share.
+                if theirs.len().saturating_sub(own.len()) + FEWEST >= takes[one] {
+                    continue;
+                }
+                let shared = shared(own, &theirs);
+                let difference = (theirs.len() - shared) + (own.len() - shared) * 3 + FEWEST;
+                if difference < takes[one] {
+                    takes[one] = difference;
+                    held[one] = Some((at, by));
+                }
+            }
+        }
+    }
+    held
+}
+
+/// How many ranges two sorted lists both have.
+fn shared(one: &[Range], other: &[Range]) -> usize {
+    let (mut one, mut other) = (one.iter().peekable(), other.iter().peekable());
+    let mut shared = 0;
+    while let (Some(a), Some(b)) = (one.peek(), other.peek()) {
+        match a.cmp(b) {
+            std::cmp::Ordering::Less => one.next(),
+            std::cmp::Ordering::Greater => other.next(),
+            std::cmp::Ordering::Equal => {
+                shared += 1;
+                one.next();
+                other.next()
+            }
+        };
+    }
+    shared
 }
 
 fn zigzag(v: i64) -> u64 {

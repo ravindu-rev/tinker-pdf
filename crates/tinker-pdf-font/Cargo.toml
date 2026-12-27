@@ -26,9 +26,9 @@ exclude = ["target/"]
 
 [features]
 default = ["cmap-predefined"]
-# The predefined CMaps of 9.7.5.2, compiled from the vendored registry. About
-# half a megabyte of tables, deflated or held as the UTF-16 or UTF-8 form of a
-# UTF-32 sibling; plan 05 makes it a feature so a wasm host can drop it.
+# The predefined CMaps of 9.7.5.2, compiled from the vendored registry: tables
+# that are compressed, each whole, as what it changes in another, or as the UTF-16
+# or UTF-8 form of a UTF-32 sibling. A feature so that a wasm host can drop them.
 # Identity-H and Identity-V are built in either way, and every other registry
 # name still splits its strings correctly from the always-compiled codespace
 # table -- it just reports an approximate mapping instead of inventing CIDs.
@@ -92,7 +92,7 @@ fallback-fonts = [
 ]
 
 [dependencies]
-# Inflating the compiled tables. A sibling leaf crate with no dependencies of
+# Reading the compiled tables. A sibling leaf crate with no dependencies of
 # its own, so this is not a third-party dependency and cannot cycle; plan 05's
 # "needs the filters phase ... for the bundled-asset pipeline" is this edge.
 #
@@ -124,7 +124,7 @@ tinker-pdf-font-fallback-music = { workspace = true, optional = true }
 tinker-pdf-font-fallback-symbols = { workspace = true, optional = true }
 
 [build-dependencies]
-# The same crate's deflate encoder, at build time. A build-dependency never
+# The same crate's Brotli encoder, at build time. A build-dependency never
 # reaches a released binary, so this one is unconditional: gating it would
 # mean `build.rs` could not compile with the feature off.
 tinker-pdf-filters = { workspace = true }

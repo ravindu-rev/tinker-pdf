@@ -16,8 +16,8 @@
 //! crate reads them through it, so the ranges a lookup sees are the ones the
 //! build compared.
 
-/// The tag of a CMap held as its own table: a zlib stream of its
-/// delta-encoded ranges follows.
+/// The tag of a CMap held as its own table: a Brotli stream of it follows
+/// (`table.rs`).
 pub(crate) const STORED: u8 = 0;
 
 /// The tag each [`Form`] is held under, followed by its sibling's index.

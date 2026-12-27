@@ -19,7 +19,7 @@
 //!
 //! The second re-derives it. `declared` below is a second, deliberately
 //! different reader of the same files — line-oriented, no tokenizer, no
-//! delta encoding, no deflate — and every `cidrange` and `cidchar` in the
+//! delta encoding, no compression — and every `cidrange` and `cidchar` in the
 //! whole vendored set is checked through it. Two implementations that
 //! disagree cannot both be the registry.
 

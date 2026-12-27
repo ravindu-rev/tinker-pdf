@@ -736,14 +736,21 @@ the parent's wherever they overlap, the chain is capped at
 around a chain — is refused by source comparison, not by name. All 202 CMaps
 of Adobe's registry (9.7.5.2) are vendored
 ([THIRDPARTY](../../THIRDPARTY.md)) and compiled by `tinker-pdf-font`'s
-`build.rs` into delta-encoded, deflated tables behind the `cmap-predefined`
-feature, default on. A family's `-UTF16-` and `-UTF8-` CMaps state its
-`-UTF32-` CMap's mapping again in another encoding form, so each one that is,
-range for range, the UTF-16 or UTF-8 form of its UTF-32 sibling's ranges —
-the build compares the two before it decides — is held as the sibling and the
-form, and its ranges are encoded from the sibling's when it is read
-(`src/predefined/form.rs`, which `build.rs` includes, so the comparison and
-the reading are one code). With the feature off, the codespaces still ship so
+`build.rs` into delta-encoded, compressed tables behind the `cmap-predefined`
+feature, default on. The registry states one mapping many times over, and the
+tables keep it once, in two ways. A CMap whose ranges are near another's — the
+UCS-2 and the UTF-32 one of a collection, the UTF-32 ones of the editions of a
+standard, an EUC one and its row-and-cell one, whose codes are `<8080>` less —
+is held as what it changes in the other's: which ranges it has not and which it
+has instead, wherever that takes less than its own table
+(`src/predefined/table.rs`), and is read through four others at most. And a
+family's `-UTF16-` and `-UTF8-` CMaps state its `-UTF32-` CMap's mapping again in
+another encoding form, so each one that is, range for range, the UTF-16 or UTF-8
+form of its UTF-32 sibling's ranges is held as the sibling and the form, and its
+ranges are encoded from the sibling's when it is read (`src/predefined/form.rs`).
+`build.rs` includes both files and compares what each table reads back as with
+the CMap's own text before it writes it, so the comparison and the reading are
+one code. With the feature off, the codespaces still ship so
 strings split correctly, and `CMap::is_approximate` says the CIDs are
 guesses. A name
 outside the registry answers `None` and is warned about, never approximated

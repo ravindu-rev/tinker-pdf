@@ -8,10 +8,11 @@
 //!   the codespaces are what decide where one code ends and the next begins
 //!   and a build that gets that wrong mis-splits every Shift-JIS string
 //!   before any mapping happens.
-//! - **CIDs** — the code-to-CID ranges themselves, about half a megabyte:
-//!   a deflate stream per CMap, except where a CMap is the UTF-16 or UTF-8
-//!   form of its UTF-32 sibling, which is held as the sibling and the form
-//!   and encoded from the sibling's ranges when it is read ([`form`]).
+//! - **CIDs** — the code-to-CID ranges themselves: a Brotli stream per CMap,
+//!   of its ranges or of what it changes in another CMap's ([`table`]), except
+//!   where a CMap is the UTF-16 or UTF-8 form of its UTF-32 sibling, which is
+//!   held as the sibling and the form and encoded from the sibling's ranges
+//!   when it is read ([`form`]).
 //!   Present only with `cmap-predefined`, which is on by default. Without it
 //!   the codespaces still answer, the CIDs do not, and
 //!   [`super::CMap::is_approximate`] is true so a caller can say which CMap
@@ -27,11 +28,13 @@ use std::sync::OnceLock;
 
 #[cfg(feature = "cmap-predefined")]
 mod form;
+#[cfg(feature = "cmap-predefined")]
+mod table;
 
 /// Names, writing modes, parents and codespaces. Always present.
 static NAMES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/cmap_names.bin"));
 
-/// The code-to-CID tables, deflated or held as a form of a sibling.
+/// The code-to-CID tables, each compressed or held as a form of a sibling's.
 /// `build.rs` writes this empty when `cmap-predefined` is off, and the reader
 /// is compiled out with it, so the tables and the `tinker-pdf-filters` edge
 /// both disappear together.
@@ -106,27 +109,35 @@ fn at(want: impl Fn(&[u8], u16) -> bool) -> Option<Entry> {
 ///
 /// A CMap held as a form of its UTF-32 sibling ([`form`]) is the sibling's
 /// ranges in that form, which `build.rs` compared range for range against the
-/// CMap's own text before it held the CMap so. The sibling is always a table
-/// of its own; a form of a form is not read.
+/// CMap's own text before it held the CMap so. A form of a form is not read.
 #[cfg(feature = "cmap-predefined")]
 pub(crate) fn ranges(index: u16) -> Option<Vec<(u32, u32, u32)>> {
     let (&tag, rest) = held(index)?.split_first()?;
-    if tag == form::STORED {
-        return stored(rest);
+    let form = form::FORMS.into_iter().find(|&(held_as, _)| held_as == tag);
+    match form {
+        Some((_, form)) => form.ranges(&stored(Reader::new(rest).u16()?, table::MOST)?),
+        None => stored(index, table::MOST),
     }
-    let (_, form) = form::FORMS
-        .into_iter()
-        .find(|&(held_as, _)| held_as == tag)?;
-    let sibling = Reader::new(rest).u16()?;
-    let (&sibling_tag, table) = held(sibling)?.split_first()?;
-    if sibling_tag != form::STORED {
-        return None;
-    }
-    form.ranges(&stored(table)?)
 }
 
-/// What the CID blob holds for the CMap at `index`: a tag, then a table or a
-/// sibling's index.
+/// The ranges of the CMap at `index` where it is no form of another: its own
+/// table, or its difference from another CMap's ranges, `more` of which are
+/// read one after another at most ([`table`]).
+#[cfg(feature = "cmap-predefined")]
+fn stored(index: u16, more: usize) -> Option<Vec<(u32, u32, u32)>> {
+    let (&tag, rest) = held(index)?.split_first()?;
+    match tag {
+        form::STORED => table::table(&mut unpacked(rest)?.as_slice()),
+        table::CHANGED => {
+            let other = stored(Reader::new(rest).u16()?, more.checked_sub(1)?)?;
+            table::changed(&other, &mut unpacked(rest.get(2..)?)?.as_slice())
+        }
+        _ => None,
+    }
+}
+
+/// What the CID blob holds for the CMap at `index`: a tag, then a table, or
+/// another CMap's index and what there is to say of it.
 #[cfg(feature = "cmap-predefined")]
 fn held(index: u16) -> Option<&'static [u8]> {
     let mut header = Reader::new(CIDS);
@@ -143,29 +154,13 @@ fn held(index: u16) -> Option<&'static [u8]> {
     CIDS.get(payload + offset..payload + offset + length)
 }
 
-/// A table of a CMap's own: its delta-encoded ranges, deflated.
+/// What a stream of the blob holds.
 #[cfg(feature = "cmap-predefined")]
-fn stored(packed: &[u8]) -> Option<Vec<(u32, u32, u32)>> {
+fn unpacked(stream: &[u8]) -> Option<Vec<u8>> {
     // The tables are ours and their sizes are known, so the ceiling is a
     // guard against a corrupt blob rather than against a document.
     let limits = tinker_pdf_filters::Limits::new(8 << 20);
-    let decoded = tinker_pdf_filters::flate_decode(packed, &limits, None).ok()?;
-    if !decoded.complete {
-        return None;
-    }
-
-    let mut r = Reader::new(&decoded.data);
-    let n = r.varint()?;
-    let mut out = Vec::with_capacity(usize::try_from(n).ok()?.min(1 << 16));
-    let (mut low, mut cid) = (0u32, 0u32);
-    for _ in 0..n {
-        low = low.checked_add(u32::try_from(r.varint()?).ok()?)?;
-        let span = u32::try_from(r.varint()?).ok()?;
-        let high = low.checked_add(span)?;
-        cid = cid.checked_add_signed(i32::try_from(unzigzag(r.varint()?)).ok()?)?;
-        out.push((low, high, cid));
-    }
-    Some(out)
+    tinker_pdf_filters::brotli_decode(stream, &limits).ok()
 }
 
 /// Without the tables there is nothing to read and nothing to guess.
@@ -367,11 +362,6 @@ fn ranked(code: u32) -> (u8, u32) {
         0x2E80..=0x2EFF | 0x2F00..=0x2FDF | 0xF900..=0xFAFF | 0x2F800..=0x2FA1F
     );
     (u8::from(deferred), code)
-}
-
-#[cfg(feature = "cmap-predefined")]
-fn unzigzag(v: u64) -> i64 {
-    ((v >> 1) as i64) ^ -((v & 1) as i64)
 }
 
 /// A bounds-checked cursor over a generated blob.
@@ -643,7 +633,7 @@ mod tests {
     /// one**: each of the vendored `-UTF16-` and `-UTF8-` CMaps with a
     /// `-UTF32-` sibling, horizontal and vertical, thirty in all, is held as
     /// that sibling and its form and reads back as the sibling's ranges in it;
-    /// every sibling is a table of its own, and so is every other CMap.
+    /// neither a sibling nor any other CMap is held as a form.
     /// Whether a form is the CMap the registry states is read against the
     /// registry's text in `tests/predefined_cmaps.rs`.
     #[cfg(feature = "cmap-predefined")]
@@ -665,23 +655,70 @@ mod tests {
                 Some((tag, form, u16::try_from(at).expect("202 fits")))
             });
             let Some((tag, form, sibling)) = expected else {
-                assert_eq!(held.first(), Some(&form::STORED), "{name} is a table");
+                let own = [Some(&form::STORED), Some(&table::CHANGED)];
+                assert!(own.contains(&held.first()), "{name} is no form");
                 continue;
             };
             forms += 1;
             assert_eq!(held.first(), Some(&tag), "{name} is a form");
             assert_eq!(held.get(1..3), Some(&sibling.to_le_bytes()[..]), "{name}");
-            let source = held_table(sibling).expect("the sibling is a table");
+            let source = stored(sibling, table::MOST).expect("the sibling is no form");
             assert_eq!(ranges(index), form.ranges(&source), "{name}");
         }
         assert_eq!(forms, 30, "every family's UTF-16 and UTF-8 CMaps");
     }
 
-    /// The ranges of a CMap held as a table of its own, and `None` for one
-    /// held as a form.
+    /// **A mapping the registry states again is held once**: a UCS-2 CMap and
+    /// the UTF-32 one of its collection, the UTF-32 CMaps of Adobe-Japan1's
+    /// editions, and an EUC CMap and its row-and-cell one, are each held by a
+    /// difference but for one of them, and no CMap is read through more than
+    /// [`table::MOST`] others. What each reads back as is held to the
+    /// registry's text in `tests/predefined_cmaps.rs`.
     #[cfg(feature = "cmap-predefined")]
-    fn held_table(index: u16) -> Option<Vec<(u32, u32, u32)>> {
-        let (&tag, table) = held(index)?.split_first()?;
-        (tag == form::STORED).then(|| stored(table)).flatten()
+    #[test]
+    fn a_cmap_that_says_what_another_does_is_held_by_its_difference() {
+        let names = names();
+        let at = |name: &str| {
+            let at = names.iter().position(|n| n == name).expect("a CMap");
+            u16::try_from(at).expect("202 fits")
+        };
+        let other = |index: u16| {
+            let (&tag, rest) = held(index).expect("a CMap").split_first().expect("a tag");
+            (tag == table::CHANGED).then(|| Reader::new(rest).u16().expect("an index"))
+        };
+        for family in [
+            &["UniGB-UCS2-H", "UniGB-UTF32-H"][..],
+            &["UniCNS-UCS2-H", "UniCNS-UTF32-H"],
+            &["UniKS-UCS2-H", "UniKS-UTF32-H"],
+            &[
+                "UniJIS-UCS2-H",
+                "UniJIS-UTF32-H",
+                "UniJIS2004-UTF32-H",
+                "UniJISX0213-UTF32-H",
+                "UniJISX02132004-UTF32-H",
+            ],
+            &["GBK-EUC-H", "GBKp-EUC-H", "GBK2K-H"],
+            &["GBT-H", "GBT-EUC-H"],
+            &["KSC-H", "KSC-EUC-H"],
+        ] {
+            let family: Vec<u16> = family.iter().map(|name| at(name)).collect();
+            let own = family.iter().filter(|&&one| {
+                // Of the family: held by a table, or by one outside it.
+                other(one).is_none_or(|other| !family.contains(&other))
+            });
+            assert_eq!(own.count(), 1, "{family:?}");
+        }
+        for index in 0..u16::try_from(names.len()).expect("202 fits") {
+            let chain = std::iter::successors(Some(index), |&index| other(index));
+            assert!(
+                chain.count() <= table::MOST + 1,
+                "{index} is read through others"
+            );
+        }
+        assert_eq!(
+            stored(at("UniJIS2004-UTF32-H"), 0),
+            None,
+            "held to how many"
+        );
     }
 }
