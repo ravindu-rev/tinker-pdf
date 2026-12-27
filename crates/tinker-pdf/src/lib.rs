@@ -4,16 +4,31 @@
 //! implementation detail that may be reshaped without notice until the API
 //! freezes at 0.1.0.
 //!
-//! ```no_run
-//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! let bytes = std::fs::read("document.pdf")?;
-//! let doc = tinker_pdf::Document::open(bytes)?;
-//! println!("{} pages", doc.page_count());
-//! for page in doc.pages() {
-//!     println!("{}", page.text().plain_text());
-//! }
-//! # Ok(())
+//! ```
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F", b"Helvetica");
+//! # for line in ["Harbour rules", "No swimming."] {
+//! #     builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, line));
 //! # }
+//! # let bytes = builder.finish();
+//! let document = tinker_pdf::Document::open(bytes)?;
+//! let mut lines = vec![format!("{} pages", document.page_count())];
+//! for page in document.pages() {
+//!     lines.push(page.text().plain_text().trim().to_string());
+//! }
+//! assert_eq!(lines, ["2 pages", "Harbour rules", "No swimming."]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! What a report of a fault has to say is which build it is of:
+//!
+//! ```
+//! use tinker_pdf::{build_info, BuildInfo, VERSION};
+//!
+//! let build: BuildInfo = build_info();
+//! let line = ["tinker-pdf", VERSION, "for", build.spec].join(" ");
+//! assert_eq!(build.version, VERSION);
+//! assert!(line.ends_with("for ISO 32000-1 (PDF 1.7)"));
 //! ```
 //!
 //! Feature documentation: `docs/architecture.md`, and one doc per feature
@@ -1211,6 +1226,27 @@ pub fn build_info() -> BuildInfo {
 }
 
 /// How a page should be rendered.
+///
+/// The middle of a page, twice as large as it is, and its paper left clear:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::{PixelFormat, PixelRegion, RenderOptions};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"90 40 20 20 re f"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let options = RenderOptions {
+///     region: Some(PixelRegion::new(100, 50, 200, 100)),
+///     format: PixelFormat::Rgba8,
+///     transparent: true,
+///     ..RenderOptions::at_dpi(144.0)
+/// };
+/// let middle = page.render(&options);
+/// assert_eq!((middle.width, middle.height), (200, 100));
+/// assert_eq!(middle.data[3], 0, "nothing is drawn in its corner");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct RenderOptions {
     /// Pixels per point, 1/72 inch, of the page's size ([`Page::size`], which
@@ -1331,25 +1367,23 @@ pub struct RenderOptions {
     /// the part of the ask that is on the page, which is still a sub-rectangle
     /// of the full render at the coordinates the caller named.
     ///
-    /// ```no_run
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// # let bytes = std::fs::read("document.pdf")?;
-    /// let doc = tinker_pdf::Document::open(bytes)?;
-    /// let page = doc.page(0).ok_or("no first page")?;
-    /// let mut options = tinker_pdf::RenderOptions::at_dpi(600.0);
+    /// ```
+    /// # let mut builder = tinker_pdf::DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"5 w 9 9 m 80 90 120 10 190 80 c S"));
+    /// # let page = tinker_pdf::Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let mut options = tinker_pdf::RenderOptions::at_dpi(144.0);
+    /// let whole = page.render(&options);
     /// let (width, height) = page.pixel_size(&options);
-    ///
-    /// for top in (0..height).step_by(512) {
-    ///     for left in (0..width).step_by(512) {
-    ///         options.region = Some(tinker_pdf::PixelRegion::new(left, top, 512, 512));
+    /// for top in (0..height).step_by(128) {
+    ///     for left in (0..width).step_by(128) {
+    ///         options.region = Some(tinker_pdf::PixelRegion::new(left, top, 128, 128));
+    ///         // The 128 pixels of the whole at that place, or what there is of them at its edge.
     ///         let tile = page.render(&options);
-    ///         // `tile` is exactly the 512x512 of the full render at (left, top),
-    ///         // trimmed at the right and bottom edges of the page.
-    ///         let _ = tile;
+    ///         let at = top as usize * whole.stride + left as usize * whole.components();
+    ///         assert_eq!(tile.data[..tile.stride], whole.data[at..at + tile.stride]);
     ///     }
     /// }
-    /// # Ok(())
-    /// # }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub region: Option<PixelRegion>,
     /// Whether a page asked for in [`PixelFormat::CmykA8`] comes back in it.
@@ -1924,6 +1958,27 @@ pub struct RenderOptions {
 /// means without them — the scale, the region, the format, anti-aliasing,
 /// cancellation, annotations — and a tile is the page's rectangle byte for
 /// byte (ruling 5). A [`DisplayList`] renders it as the page does.
+///
+/// A page of any colours in yellow on black, for a reader who needs the contrast:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::{Color, ForcedColours, RenderOptions};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0.8 0.8 1 rg 0 0 100 100 re f"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let colours = ForcedColours {
+///     background: Color::BLACK,
+///     foreground: Color::rgb(255, 255, 0),
+///     fill_to_stroke: false,
+/// };
+/// let options = RenderOptions { forced_colours: Some(colours), ..RenderOptions::default() };
+/// let bitmap = page.render(&options);
+/// // What was a pale blue on white.
+/// assert_eq!((&bitmap.data[..3], &bitmap.data[597..600]), (&[255, 255, 0][..], &[0, 0, 0][..]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ForcedColours {
     /// What the page starts at, and what a pixel nothing covers is.
@@ -2002,6 +2057,24 @@ impl Default for RenderOptions {
 /// hold; a line stated a twentieth of a point wide fares no better. The fix-up
 /// draws each as a line of [`Hairlines::minimum`] is drawn, at whatever
 /// resolution.
+///
+/// A table whose lines are too thin for a press:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::{Hairlines, PixelFormat, RenderOptions, Usage};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 w 20 50 160 0 re S 20 20 160 0.02 re f"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let ink = |hairlines: Option<Hairlines>| {
+///     let (usage, format) = (Some(Usage::Print), PixelFormat::Gray8);
+///     let options = RenderOptions { hairlines, usage, format, ..RenderOptions::at_dpi(600.0) };
+///     page.render(&options).data.iter().filter(|&&grey| grey < 128).count()
+/// };
+/// assert!(ink(Some(Hairlines::new(0.25))) >= 2 * ink(None));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hairlines {
     /// The least width of a line, in points on the paper, 1/72 inch: 0.25 is
@@ -2049,6 +2122,37 @@ impl Hairlines {
 /// How a render will be used: the three events a document's usage
 /// application dictionaries name (ISO 32000-2 8.11.4.4, Table 101), "one of
 /// View, Print, or Export". See [`RenderOptions::usage`].
+///
+/// A word over a page that is on every print of it and on no screen:
+///
+/// ```
+/// # use tinker_pdf::WriteOptions;
+/// # use tinker_pdf::{Dict, Document, DocumentBuilder, FormXObject, LayerUsage, StampPlacement};
+/// use tinker_pdf::{RenderOptions, Usage};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let content = b"0 0 200 100 re f";
+/// # let bbox = [0.0, 0.0, 200.0, 100.0];
+/// # let word = FormXObject { bbox, matrix: None, group: None, content };
+/// # let word = editor.add_form(&word, Dict::new()).ok_or("not a form")?;
+/// # let usage = LayerUsage { view: Some(false), print: Some(true), ..LayerUsage::default() };
+/// # let layer = editor.add_layer("Copy", false, &usage);
+/// # editor.set_layer_of(word, Some(layer));
+/// # editor.stamp(0, word, StampPlacement::Over);
+/// # let document = Document::open(editor.save(&WriteOptions::default()))?;
+/// # let page = document.page(0).ok_or("no page")?;
+/// let is_blank = |usage: Usage| {
+///     let options = RenderOptions { usage: Some(usage), ..RenderOptions::default() };
+///     page.render(&options).is_unicolour()
+/// };
+/// assert_eq!(is_blank(Usage::View), Some(true));
+/// let printed =
+///     page.render(&RenderOptions { usage: Some(Usage::Print), ..RenderOptions::default() });
+/// assert_eq!(printed.data[..3], [0, 0, 0]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Usage {
     /// Viewed on a screen: the `/AS` entries whose `/Event` is `/View`.
@@ -2074,6 +2178,30 @@ impl Usage {
 /// What a render says about a document's layers (8.11.4.3,
 /// `docs/design/optional-content-config.md`). See
 /// [`RenderOptions::layers`]; the default changes nothing.
+///
+/// A plan without its measurements, which the document itself shows:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::{LayerOptions, RenderOptions};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # let measurements = builder.add_layer("Measurements", true).ok_or("no layers")?;
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.optional(measurements, |page| page.raw(b"0 0 200 100 re f"));
+/// # });
+/// let document = Document::open(builder.finish())?;
+/// let layers = document.layers();
+/// let named = layers.iter().find(|layer| layer.name == "Measurements").ok_or("no such layer")?;
+/// let layers =
+///     LayerOptions { overrides: vec![(named.reference, false)], ..LayerOptions::default() };
+///
+/// let page = document.page(0).ok_or("no page")?;
+/// assert_eq!(page.render(&RenderOptions::default()).data[..3], [0, 0, 0]);
+/// let plan = page.render(&RenderOptions { layers, ..RenderOptions::default() });
+/// assert_eq!(plan.data[..3], [255, 255, 255]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct LayerOptions {
     /// The optional-content configuration whose states the render draws:
@@ -2148,6 +2276,39 @@ pub struct LayerOptions {
 /// The identification of the user a render is for, of each kind a group's
 /// `/Usage /User /Type` names (8.11.4.4 Table 100). See
 /// [`LayerOptions::user`]; the default states none.
+///
+/// A price list with a layer for one customer alone, drawn for that one and for another:
+///
+/// ```
+/// # use tinker_pdf::Document;
+/// use tinker_pdf::{LayerOptions, LayerUser, RenderOptions, Usage};
+///
+/// # let file = b"%PDF-1.7
+/// # 1 0 obj << /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R] /D << /AS
+/// #   [<< /Event /View /Category [/User] /OCGs [5 0 R] >>] >> >> >> endobj
+/// # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+/// # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R
+/// #   /Resources << /Properties << /P 5 0 R >> >> >> endobj
+/// # 4 0 obj << /Length 37 >> stream
+/// # /OC /P BDC 0 0 200 100 re f EMC
+/// # endstream endobj
+/// # 5 0 obj << /Type /OCG /Name (Rebate) /Usage << /User
+/// #   << /Type /Org /Name (Harbour Ltd) >> >> >> endobj
+/// # trailer << /Root 1 0 R >>
+/// # ";
+/// # let document = Document::open(&file[..])?;
+/// # let page = document.page(0).ok_or("no page")?;
+/// let shown_to = |organisation: &str| {
+///     let user =
+///         LayerUser { organisation: Some(organisation.to_string()), ..LayerUser::default() };
+///     let layers = LayerOptions { user, ..LayerOptions::default() };
+///     let options =
+///         RenderOptions { layers, usage: Some(Usage::View), ..RenderOptions::default() };
+///     page.render(&options).data[0] == 0
+/// };
+/// assert!(shown_to("Harbour Ltd") && !shown_to("Mill & Sons"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct LayerUser {
     /// An individual's name, compared with a group's `/Name` where its
@@ -2184,6 +2345,24 @@ impl RenderOptions {
 }
 
 /// A rendered page.
+///
+/// A page small and in greys, for a list of documents:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::{Bitmap, PixelFormat, RenderOptions};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"0.8 0.1 0.1 rg 0 0 100 100 re f"));
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let bitmap: Bitmap = page.render(&RenderOptions::default());
+/// let small = bitmap.scaled(bitmap.width / 4, bitmap.height / 4).ok_or("no picture")?;
+/// let grey = small.converted(PixelFormat::Gray8, false).ok_or("no picture")?;
+/// assert_eq!((grey.width, grey.height, grey.components()), (50, 25, 1));
+/// // The left half is a red, whose light is little, and the right one is paper.
+/// assert!(grey.data[0] < 128 && grey.data[49] == 255);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct Bitmap {
     /// Width in pixels.
@@ -2222,6 +2401,27 @@ pub struct Bitmap {
 /// What a bitmap's colour components are ([`Bitmap::space`];
 /// `docs/design/output-pixel-models.md`, "The layout and the label"): a
 /// layout says how many there are, and nothing about what they mean.
+///
+/// What there is to do with a picture before it is shown on a screen:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::{BitmapSpace, PixelFormat, RenderOptions};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+/// let to_do = |space: &BitmapSpace| match space {
+///     BitmapSpace::Srgb => "nothing",
+///     BitmapSpace::Ink => "turn its inks into light",
+///     _ => "take it through its profile",
+/// };
+/// let format = PixelFormat::CmykA8;
+/// let inks = RenderOptions { format, allow_cmyk: true, ..RenderOptions::default() };
+/// assert_eq!(to_do(&page.render(&inks).space), "turn its inks into light");
+/// assert_eq!(to_do(&page.render(&RenderOptions::default()).space), "nothing");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum BitmapSpace {
@@ -2285,6 +2485,21 @@ impl Bitmap {
     /// `L*` byte `T[v]` with `a*` and `b*` kept. One is the identity, below one
     /// lightens and above darkens; a `gamma` that is not finite and greater
     /// than zero changes nothing.
+    ///
+    /// Grey writing that is to be darker, on paper that stays white:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, PixelFormat, RenderOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(100.0, 100.0, |page| page.raw(b"0.6 g 0 0 50 100 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// # let options = RenderOptions { format: PixelFormat::Gray8, ..RenderOptions::default() };
+    /// let mut bitmap = page.render(&options);
+    /// let was = (bitmap.data[0], bitmap.data[99]);
+    /// bitmap.gamma(2.0);
+    /// assert_eq!((was, (bitmap.data[0], bitmap.data[99])), ((153, 255), (92, 255)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn gamma(&mut self, gamma: f64) {
         let layout = self.layout();
         tinker_pdf_raster::toolbox::gamma(&layout, &mut self.data, gamma);
@@ -2304,6 +2519,25 @@ impl Bitmap {
     /// a grey `255 - v`, and a Lab bitmap's `L*` byte `255 - L` with `a*` and
     /// `b*` kept. An ink bitmap goes through light and back, so its split is
     /// re-derived: a rich black comes back as black ink alone.
+    ///
+    /// A page for reading at night, whose red stays a red, where [`Bitmap::invert`] makes a green
+    /// of it:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(100.0, 100.0, |page| page.raw(b"0.8 0.1 0.1 rg 0 0 50 100 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let mut night = page.render(&RenderOptions::default());
+    /// let mut negative = night.clone();
+    /// night.invert_luminance();
+    /// negative.invert();
+    /// for picture in [&night, &negative] {
+    ///     assert_eq!(picture.data[297..300], [0, 0, 0], "the paper is black");
+    /// }
+    /// assert!(night.data[0] > night.data[1] && negative.data[0] < negative.data[1]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn invert_luminance(&mut self) {
         let layout = self.layout();
         tinker_pdf_raster::toolbox::invert_luminance(&layout, &mut self.data);
@@ -2314,6 +2548,22 @@ impl Bitmap {
     /// ramp's colour written in this bitmap's format as a canvas of it is
     /// filled. Black goes to `dark` and white to `light`; the two colours'
     /// alphas are not read.
+    ///
+    /// Brown on cream, as an old book has it:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+    /// use tinker_pdf::Color;
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(100.0, 100.0, |page| page.raw(b"0 0 50 100 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let mut bitmap = page.render(&RenderOptions::default());
+    /// bitmap.tint(Color::rgb(80, 50, 20), Color::rgb(250, 240, 220));
+    /// assert_eq!(bitmap.data[..3], [80, 50, 20]);
+    /// assert_eq!(bitmap.data[297..300], [250, 240, 220]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn tint(&mut self, dark: Color, light: Color) {
         let layout = self.layout();
         tinker_pdf_raster::toolbox::tint(&layout, &mut self.data, dark, light);
@@ -2346,6 +2596,32 @@ impl Bitmap {
     /// 0)` or `(255, 255, 255)`, read as a canvas reads its format, and its
     /// alpha, where the format has one, 255. An ink pixel of all four inks is
     /// black, as one of black ink alone is.
+    ///
+    /// How little a page can be kept in:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+    /// use tinker_pdf::Bitmap;
+    ///
+    /// fn kept(page: &Bitmap) -> Option<&'static str> {
+    ///     Some(match () {
+    ///         () if page.is_unicolour()? => "nothing",
+    ///         () if page.is_monochrome()? => "a bit for each pixel",
+    ///         () if page.colour_count(257)? <= 256 => "a palette",
+    ///         () => "all of its colours",
+    ///     })
+    /// }
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for content in ["", "20 20 60 60 re f", "20 20 60 60 re f 1 0 0 rg 80 80 9 9 re f"] {
+    /// #     builder.add_page(100.0, 100.0, |page| page.raw(content.as_bytes()));
+    /// # }
+    /// # let document = Document::open(builder.finish())?;
+    /// let pages = document.pages().into_iter().map(|page| page.render(&RenderOptions::default()));
+    /// let all: Option<Vec<&str>> = pages.map(|page| kept(&page)).collect();
+    /// assert_eq!(all, Some(vec!["nothing", "a bit for each pixel", "a palette"]));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn is_monochrome(&self) -> Option<bool> {
         tinker_pdf_raster::toolbox::is_monochrome(&self.layout(), &self.data)
@@ -2387,6 +2663,22 @@ impl Bitmap {
     /// A factor of one on both axes is a copy of this bitmap, stride and all.
     /// `None` on a bitmap that is not a picture, for a factor of zero, and
     /// for a result whose bytes cannot be allocated.
+    ///
+    /// How dark a page is, from one pixel in sixty-four:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 0.4 rg 0 0 50 100 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let bitmap = page.render(&RenderOptions::at_dpi(288.0));
+    /// let mut sample = bitmap.subsampled(8, 8).ok_or("no picture")?;
+    /// sample.grayscale();
+    /// let lightness: Vec<u8> = sample.data.iter().step_by(3).copied().collect();
+    /// let dark = lightness.iter().filter(|&&one| one < 128).count();
+    /// assert_eq!((lightness.len(), dark), (5000, 1250), "a quarter of it");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn subsampled(&self, x: u32, y: u32) -> Option<Bitmap> {
         let (layout, data) =
@@ -2522,15 +2814,14 @@ impl Bitmap {
     /// written byte for byte it is an exact inverse: dimensions, stride and
     /// bytes all come back as they went out.
     ///
-    /// ```no_run
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// # let bytes = std::fs::read("document.pdf")?;
-    /// let doc = tinker_pdf::Document::open(bytes)?;
-    /// let page = doc.page(0).ok_or("no first page")?;
+    /// ```
+    /// # let mut builder = tinker_pdf::DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0.2 0.3 0.6 rg 20 20 60 60 re f"));
+    /// # let page = tinker_pdf::Document::open(builder.finish())?.page(0).ok_or("no page")?;
     /// let bitmap = page.render(&tinker_pdf::RenderOptions::at_dpi(150.0));
-    /// std::fs::write("page-1.png", bitmap.to_png().ok_or("not a picture")?)?;
-    /// # Ok(())
-    /// # }
+    /// let file: Vec<u8> = bitmap.to_png().ok_or("not a picture")?;
+    /// assert_eq!(tinker_pdf::Bitmap::from_png(&file)?.data, bitmap.data);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
     pub fn to_png(&self) -> Option<Vec<u8>> {
@@ -2545,6 +2836,23 @@ impl Bitmap {
     /// premultiplied one holds its straightened copy, a `Bgr8` or `Bgra8` one
     /// its copy reordered red first, and a `CmykA8` or `LabA8` one its RGBA
     /// copy. Beside `None`, nothing was written and the counts are zero.
+    ///
+    /// A layout that PNG has is written as it stands, and one that it has not from a copy:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, PixelFormat, RenderOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let copied = |format| {
+    ///     let bitmap = page.render(&RenderOptions { format, ..RenderOptions::default() });
+    ///     let (file, stats) = bitmap.to_png_counted();
+    ///     file.map(|_| stats.png_image_scratch)
+    /// };
+    /// assert_eq!(copied(PixelFormat::Rgb8), Some(0));
+    /// assert_eq!(copied(PixelFormat::Bgr8), Some(200 * 100 * 3));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn to_png_counted(&self) -> (Option<Vec<u8>>, Stats) {
         let work = stats::begin();
@@ -2821,6 +3129,23 @@ impl Bitmap {
 /// that was wanted, and a range is not `Copy`. Naming the bytes is worth more
 /// than the convenience — a host told only "a range was missing" has to guess
 /// which one to fetch, which is the whole question it needed answered.
+///
+/// What to say to a person whose file does not open:
+///
+/// ```
+/// use tinker_pdf::{ArchiveRefusal, Document, OpenError};
+///
+/// let told = |bytes: &[u8]| match Document::open(bytes) {
+///     Ok(document) => format!("{} pages", document.page_count()),
+///     Err(OpenError::NotAPdf | OpenError::Empty) => "This is no document.".to_string(),
+///     Err(OpenError::UnsupportedArchive(ArchiveRefusal::Encrypted)) => {
+///         "This needs a password that cannot be given here.".to_string()
+///     }
+///     Err(other) => format!("This cannot be opened: {other}."),
+/// };
+/// assert_eq!(told(b"Dear Sir,"), "This is no document.");
+/// assert!(told(b"PK\x03\x04 and no more").starts_with("This cannot be opened: "));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum OpenError {
@@ -2887,6 +3212,22 @@ pub enum OpenError {
 /// perfectly well, and a caller has to be able to tell that from bytes that
 /// were never a PDF. Collapsing both into one variant meant every failure
 /// looked like a corrupt file.
+///
+/// What to ask for before a page is shown:
+///
+/// ```
+/// use tinker_pdf::{Document, DocumentError};
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/encrypted-aes256.pdf");
+/// # let bytes = std::fs::read(path)?;
+/// let document = Document::open(bytes)?;
+/// if let Err(DocumentError::PasswordRequired) = document.readable() {
+///     document.authenticate("open-sesame")?; // Whatever is typed.
+/// }
+/// assert_eq!(document.readable(), Ok(()));
+/// assert!(document.is_encrypted());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DocumentError {
     /// The document is encrypted and no password has been accepted yet.
@@ -2963,14 +3304,19 @@ impl std::error::Error for OpenError {}
 /// different books, on purpose, and [`ArchiveReport::layout`] is where a caller
 /// reads back which numbers produced the page count it is holding.
 ///
-/// ```no_run
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let bytes = std::fs::read("book.epub")?;
-/// let mut options = tinker_pdf::OpenOptions::default();
-/// options.page = (600.0, 800.0);
-/// let doc = tinker_pdf::Document::open_with(bytes, &options)?;
-/// # Ok(())
-/// # }
+/// ```
+/// use tinker_pdf::{Document, OpenOptions};
+///
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/book.epub");
+/// # let bytes = std::fs::read(path)?;
+/// let mut options = OpenOptions::default();
+/// options.page = (300.0, 400.0);
+/// options.font_size = 14.0;
+/// let book = Document::open_with(bytes, &options)?;
+/// assert_eq!(book.page(0).ok_or("no page")?.size(), (300.0, 400.0));
+/// let layout = book.archive().and_then(|report| report.layout()).ok_or("it is no book")?;
+/// assert_eq!((layout.page, layout.font_size), (options.page, options.font_size));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone)]
 #[non_exhaustive]
@@ -3094,6 +3440,20 @@ impl Default for OpenOptions {
 
 impl OpenOptions {
     /// Options laying a reflowable document into a page box, in points.
+    ///
+    /// A book on a narrow page and on a wide one, which has fewer:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, OpenOptions};
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/book.epub");
+    /// # let book = std::fs::read(path)?;
+    /// let pages = |options: &OpenOptions| {
+    ///     Document::open_with(&book[..], options).map(|it| it.page_count())
+    /// };
+    /// let phone = pages(&OpenOptions::at_page(150.0, 250.0))?;
+    /// assert!(phone > pages(&OpenOptions::at_page(600.0, 800.0))?);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn at_page(width: f64, height: f64) -> OpenOptions {
         OpenOptions {
@@ -3103,6 +3463,29 @@ impl OpenOptions {
     }
 
     /// The same options with a font provider attached.
+    ///
+    /// A text set as well as it can be, in faces of the program's own, and kept as it is read again
+    /// and again:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf::{Document, OpenOptions};
+    /// use tinker_pdf::{CacheLimits, LineBreaking, SimpleFontProvider, Typography};
+    ///
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+    /// # let program = std::fs::read(path)?;
+    /// let mut typography = Typography::default();
+    /// typography.line_breaking = LineBreaking::Optimal;
+    /// let options = OpenOptions::at_page(300.0, 400.0)
+    ///     .with_fonts(Arc::new(SimpleFontProvider::new(program)))
+    ///     .with_metric_matching(true)
+    ///     .with_typography(typography)
+    ///     .with_cache_limits(CacheLimits::new(1 << 20))
+    ///     .with_address("https://example.org/notes/tides.md");
+    /// let document = Document::open_markdown(&b"# Tides"[..], &options)?;
+    /// assert!(document.metric_matching() && document.cache_limits().is_some());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn with_fonts(mut self, provider: Arc<dyn FontProvider>) -> OpenOptions {
         self.fonts = Some(provider);
@@ -3126,6 +3509,29 @@ impl OpenOptions {
 
     /// The same options with a host answering for the resources the document
     /// names outside itself ([`OpenOptions::resources`]).
+    ///
+    /// Notes with a picture beside them, from the folder that the notes are in:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// use tinker_pdf::{Document, OpenOptions, ResourceName, ResourceProvider};
+    ///
+    /// /// The files that lie beside a document, here one of them.
+    /// struct Folder(Vec<u8>);
+    ///
+    /// impl ResourceProvider for Folder {
+    ///     fn resource(&self, name: &ResourceName) -> Option<Vec<u8>> {
+    ///         (name.as_str() == "plan.png").then(|| self.0.clone())
+    ///     }
+    /// }
+    ///
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+    /// # let picture = std::fs::read(path)?;
+    /// let options = OpenOptions::default().with_resources(Arc::new(Folder(picture)));
+    /// let notes = Document::open_markdown(&b"![The plan](plan.png)"[..], &options)?;
+    /// assert_eq!(notes.page(0).ok_or("no page")?.image_blocks().len(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn with_resources(mut self, provider: Arc<dyn ResourceProvider>) -> OpenOptions {
         self.resources = Some(provider);
@@ -3150,6 +3556,27 @@ impl OpenOptions {
 
     /// The same options with a PDF refused where anything in it would have to be
     /// repaired to be read, or not ([`OpenOptions::refuse_repair`]).
+    ///
+    /// A file whose table says another place for each object than they are at, taken as it is
+    /// meant and by one who takes nothing but what is right:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::{LadderLevel, OpenError, OpenOptions};
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut bytes = builder.finish();
+    /// # bytes.splice(9..9, *b"% put in by an editor of text\n");
+    /// let document = Document::open(&bytes[..])?;
+    /// assert_ne!(document.ladder_level(), LadderLevel::Trust);
+    /// assert!(document.first_repair()?.is_some());
+    ///
+    /// let strict = OpenOptions::default().with_repair_refused(true);
+    /// let refused = Document::open_with(&bytes[..], &strict);
+    /// assert!(matches!(refused, Err(OpenError::NeedsRepair(_))));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn with_repair_refused(mut self, on: bool) -> OpenOptions {
         self.refuse_repair = on;
@@ -3158,6 +3585,37 @@ impl OpenOptions {
 
     /// The same options with one more maker of documents, asked after those there
     /// are ([`OpenOptions::handlers`]).
+    ///
+    /// A picture of a kind that nothing here reads, which another library turns into one that is
+    /// read:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf::{Document, OpenOptions};
+    /// use tinker_pdf::DocumentHandler;
+    ///
+    /// # fn convert(_: &[u8]) -> Option<Vec<u8>> {
+    /// #     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+    /// #     let picture = Document::open(std::fs::read(path).ok()?).ok()?;
+    /// #     Some(picture.editor().save(&tinker_pdf::WriteOptions::default()))
+    /// # }
+    /// struct Icons;
+    ///
+    /// impl DocumentHandler for Icons {
+    ///     fn recognises(&self, head: &[u8]) -> bool {
+    ///         head.starts_with(&[0, 0, 1, 0])
+    ///     }
+    ///
+    ///     fn document(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+    ///         convert(bytes) // The other library's.
+    ///     }
+    /// }
+    ///
+    /// let options = OpenOptions::default().with_handler(Arc::new(Icons));
+    /// let icon = Document::open_with(vec![0, 0, 1, 0, 1, 0], &options)?;
+    /// assert_eq!((icon.page_count(), icon.handled_by()), (1, Some(0)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn with_handler(mut self, handler: Arc<dyn DocumentHandler>) -> OpenOptions {
         self.handlers.push(handler);
@@ -3166,6 +3624,41 @@ impl OpenOptions {
 
     /// The same options with a security handler of the host's own
     /// ([`OpenOptions::security_handler`]).
+    ///
+    /// A document of a vendor's, whose key a server gives to who may have it:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf::{Document, OpenOptions};
+    /// use tinker_pdf::{
+    ///     DocumentError, EncryptionCipher, EncryptionDictionary, HostKey, SecurityHandler,
+    ///     Unlocked,
+    /// };
+    ///
+    /// struct Vendor;
+    ///
+    /// impl SecurityHandler for Vendor {
+    ///     fn unlock(&self, dictionary: &EncryptionDictionary) -> Unlocked {
+    ///         match dictionary.handler() == b"Vendor.Secure" {
+    ///             true => Unlocked::Key(HostKey::new(vec![7; 16], EncryptionCipher::Aes128)),
+    ///             false => Unlocked::No,
+    ///         }
+    ///     }
+    /// }
+    ///
+    /// # let file = b"%PDF-1.7
+    /// # 1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+    /// # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+    /// # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] >> endobj
+    /// # 4 0 obj << /Filter /Vendor.Secure /V 4 >> endobj
+    /// # trailer << /Root 1 0 R /Encrypt 4 0 R /ID [(a) (a)] >>
+    /// # ";
+    /// let locked = Document::open(&file[..])?;
+    /// assert_eq!(locked.readable(), Err(DocumentError::UnsupportedEncryption));
+    /// let options = OpenOptions::default().with_security_handler(Arc::new(Vendor));
+    /// assert_eq!(Document::open_with(&file[..], &options)?.readable(), Ok(()));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn with_security_handler(mut self, handler: Arc<dyn SecurityHandler>) -> OpenOptions {
         self.security_handler = Some(handler);
@@ -3269,6 +3762,29 @@ impl core::fmt::Debug for OpenOptions {
 ///
 /// Cheap to clone: the bytes, the object store and the document's cache are
 /// shared.
+///
+/// What there is to say of a file somebody chose, and the same file with its title put right:
+///
+/// ```
+/// use tinker_pdf::{Document, WriteOptions};
+///
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.set_info(b"Title", "untitled");
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let bytes = builder.finish();
+/// let document = Document::open(bytes)?;
+/// let title = document.metadata().title.unwrap_or_default();
+/// let line = format!("{title}: {} pages, {}", document.page_count(), document.pdf_version());
+/// assert_eq!(line, "untitled: 2 pages, PDF 1.7");
+///
+/// let mut editor = document.editor();
+/// let _ = editor.set_title("Harbour rules");
+/// let named = Document::open(editor.save(&WriteOptions::default()))?;
+/// assert_eq!(named.metadata().title.as_deref(), Some("Harbour rules"));
+/// assert_eq!(document.metadata().title.as_deref(), Some("untitled"), "it is as it was opened");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone)]
 pub struct Document {
     /// The PDF it is, or the container that one is made of as its pages are asked for.
@@ -3512,6 +4028,35 @@ impl Document {
     ///
     /// # Errors
     /// As [`Document::open`].
+    ///
+    /// A file of a kind of the program's own, each line of it a page:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// use tinker_pdf::{Document, DocumentBuilder, DocumentHandler, OpenOptions};
+    ///
+    /// /// A page for each line of a file, as wide as the line says.
+    /// struct Strips;
+    ///
+    /// impl DocumentHandler for Strips {
+    ///     fn recognises(&self, head: &[u8]) -> bool {
+    ///         head.starts_with(b"STRIPS")
+    ///     }
+    ///
+    ///     fn document(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+    ///         let mut builder = DocumentBuilder::new();
+    ///         for line in std::str::from_utf8(bytes).ok()?.lines().skip(1) {
+    ///             builder.add_page(line.parse().ok()?, 20.0, |_| {});
+    ///         }
+    ///         Some(builder.finish())
+    ///     }
+    /// }
+    ///
+    /// let options = OpenOptions::default().with_handler(Arc::new(Strips));
+    /// let document = Document::open_with(&b"STRIPS\n120\n90\n"[..], &options)?;
+    /// assert_eq!((document.page_count(), document.handled_by()), (2, Some(0)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn open_with(
         bytes: impl Into<Arc<[u8]>>,
         options: &OpenOptions,
@@ -3739,6 +4284,19 @@ impl Document {
     /// [`OpenError::UnsupportedArchive`]`(`[`ArchiveRefusal::TooLarge`]`)` for a
     /// document past the synthesised-document ceiling, and [`OpenError::Gzip`] for a
     /// gzip file that does not read. Nothing else refuses.
+    ///
+    /// Notes as the pages of a small book:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, OpenOptions};
+    /// let notes = "# Harbour rules\n\nNo swimming.\n\n## Tides\n\nTwice a day.\n";
+    /// let document =
+    ///     Document::open_markdown(notes.as_bytes(), &OpenOptions::at_page(300.0, 400.0))?;
+    /// assert_eq!(document.page(0).ok_or("no page")?.size(), (300.0, 400.0));
+    /// let text = document.page(0).ok_or("no page")?.text().plain_text();
+    /// assert!(text.contains("No swimming.") && !text.contains('#'));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn open_markdown(
         bytes: impl Into<Arc<[u8]>>,
         options: &OpenOptions,
@@ -3785,6 +4343,18 @@ impl Document {
     /// of more than [`MAX_TEXT_CHARACTERS`], of more pages than the 65 536 one layout
     /// has or past the synthesised-document ceiling, and [`OpenError::Gzip`] for a gzip
     /// file that does not read. Nothing else refuses.
+    ///
+    /// A log, line for line, which nothing in its bytes tells from another kind of text:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, OpenError, OpenOptions};
+    /// let log = &b"08.15 The ferry leaves.\n08.40 It arrives.\n"[..];
+    /// assert!(matches!(Document::open(log), Err(OpenError::NotAPdf)));
+    /// let document = Document::open_text(log, &OpenOptions::default())?;
+    /// let text = document.page(0).ok_or("no page")?.text().plain_text();
+    /// assert_eq!(text.lines().nth(1), Some("08.40 It arrives."));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn open_text(
         bytes: impl Into<Arc<[u8]>>,
         options: &OpenOptions,
@@ -3816,6 +4386,23 @@ impl Document {
     /// past the synthesised-document ceiling, and [`OpenError::Gzip`] for a gzip file
     /// that does not read. Nothing else refuses: a message that is damaged is read as far
     /// as it can be.
+    ///
+    /// A mail with the file that came with it:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, OpenOptions};
+    /// let mail = b"From: Ada <ada@example.org>\r\nSubject: Tides\r\nMIME-Version: 1.0\r\n\
+    /// Content-Type: multipart/mixed; boundary=b\r\n\r\n\
+    /// --b\r\n\r\nThey are attached.\r\n\
+    /// --b\r\nContent-Type: text/csv\r\nContent-Disposition: attachment; filename=t.csv\r\n\r\n\
+    /// 1,4.2\r\n--b--\r\n";
+    /// let document = Document::open_mail(&mail[..], &OpenOptions::default())?;
+    /// assert_eq!(document.metadata().title.as_deref(), Some("Tides"));
+    /// let text = document.page(0).ok_or("no page")?.text().plain_text();
+    /// assert!(text.contains("They are attached."));
+    /// assert_eq!(document.attachments()[0].name, "t.csv");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn open_mail(
         bytes: impl Into<Arc<[u8]>>,
         options: &OpenOptions,
@@ -3889,6 +4476,38 @@ impl Document {
     /// whose pages pass a total together that nothing read at the open states is not
     /// refused: it opens, with those of its pages that can be had one at a time
     /// ([`ArchiveWarning::PagesApart`]).
+    ///
+    /// The first page of a long file, of which little is fetched for it:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions, WriteOptions};
+    /// use tinker_pdf::{CountingSource, SliceSource};
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for page in 0..300u32 {
+    /// #     let data = page.wrapping_mul(7919).to_string().repeat(400);
+    /// #     let content = format!("% {data}\n0 0 50 50 re f");
+    /// #     builder.add_page(200.0, 100.0, |page| page.raw(content.as_bytes()));
+    /// # }
+    /// # let options = WriteOptions { linearize: true, ..WriteOptions::default() };
+    /// # let file = Document::open(builder.finish())?.editor().save(&options);
+    /// # let whole = file.len() as u64;
+    /// // Or a source over a network.
+    /// let source = Arc::new(CountingSource::new(SliceSource::new(file)));
+    /// let document = Document::open_streaming(source.clone())?;
+    /// let first = document.page(0).ok_or("no page")?.render(&RenderOptions::default());
+    /// assert!(first.warnings.is_empty() && source.bytes_read() < whole / 4);
+    /// assert!(document.is_streamed() && !document.whole_file_fetched());
+    ///
+    /// // What the next page takes, for a program that fetches ahead of its reader.
+    /// let next = document.prefetch_ranges(1);
+    /// assert!(document
+    ///     .first_page_end()
+    ///     .is_some_and(|end| next.iter().any(|range| range.start >= end)));
+    /// assert!(!document.main_table_fetched());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn open_streaming(source: Arc<dyn ByteSource>) -> Result<Document, OpenError> {
         Document::open_streaming_with(source, &OpenOptions::default())
     }
@@ -3898,6 +4517,21 @@ impl Document {
     ///
     /// # Errors
     /// As [`Document::open_streaming`].
+    ///
+    /// A book over a slow line, laid out for a narrow page:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf::{Document, OpenOptions};
+    /// use tinker_pdf::SliceSource;
+    ///
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/book.epub");
+    /// let source = Arc::new(SliceSource::new(std::fs::read(path)?)); // Or one over a network.
+    /// let book = Document::open_streaming_with(source, &OpenOptions::at_page(300.0, 400.0))?;
+    /// assert!(!book.whole_file_fetched());
+    /// assert_eq!(book.page(0).ok_or("no page")?.size(), (300.0, 400.0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn open_streaming_with(
         source: Arc<dyn ByteSource>,
         options: &OpenOptions,
@@ -4072,6 +4706,37 @@ impl Document {
     /// document has ([`CosDocument::bytes`]) are those that were wrapped, so an
     /// update of it is appended to them, and appended to the file it would be a
     /// gzip file no more.
+    ///
+    /// A document in a gzip file, which it is saved out of:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, WriteOptions};
+    /// # // A gzip file of one stored block (RFC 1951 3.2.4), its checksum by RFC 1952's own table.
+    /// # fn gzip(data: &[u8]) -> Vec<u8> {
+    /// #     let mut sum = u32::MAX;
+    /// #     for byte in data {
+    /// #         sum ^= u32::from(*byte);
+    /// #         for _ in 0..8 {
+    /// #             sum = (sum >> 1) ^ (0xEDB8_8320 & (sum & 1).wrapping_neg());
+    /// #         }
+    /// #     }
+    /// #     let length = data.len() as u16;
+    /// #     let mut file = vec![31, 139, 8, 0, 0, 0, 0, 0, 0, 255, 1];
+    /// #     file.extend([length.to_le_bytes(), (!length).to_le_bytes()].concat());
+    /// #     file.extend(data);
+    /// #     file.extend([(!sum).to_le_bytes(), (data.len() as u32).to_le_bytes()].concat());
+    /// #     file
+    /// # }
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let pdf = builder.finish();
+    /// let document = Document::open(gzip(&pdf))?;
+    /// assert_eq!((document.gzip_layers(), document.page_count()), (1, 1));
+    /// // Written whole, since an update would be appended to a file that is no gzip file then.
+    /// let saved = document.editor().save(&WriteOptions::default());
+    /// assert!(saved.starts_with(b"%PDF-"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn gzip_layers(&self) -> usize {
         self.gzip_layers
@@ -4094,6 +4759,23 @@ impl Document {
     /// [`Document::cos`] answers the same for both, on purpose: the synthesised
     /// document is a real one, with a real catalog, a real page tree and real
     /// image XObjects, and it is what the renderer was given.
+    ///
+    /// Which picture each page of a comic is, and what else its file holds:
+    ///
+    /// ```
+    /// # use tinker_pdf::Document;
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/comic.cbz");
+    /// # let comic = std::fs::read(path)?;
+    /// let document = Document::open(comic)?;
+    /// let report = document.archive().ok_or("it is no archive")?;
+    /// assert_eq!(report.pages().len() as u32, document.page_count());
+    /// assert!(report.comic_info().is_some());
+    /// # let mut builder = tinker_pdf::DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let pdf = builder.finish();
+    /// assert!(Document::open(pdf)?.archive().is_none());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn archive(&self) -> Option<&ArchiveReport> {
         match &self.inner {
@@ -4132,6 +4814,30 @@ impl Document {
     /// a cache of its own under the same budget: what the old one kept was
     /// drawn with the old faces. The parsed objects are shared with this
     /// document, and stay charged where they were.
+    ///
+    /// A document that brings no fonts, drawn with a face that the program has:
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use tinker_pdf::{Document, DocumentBuilder, RenderOptions};
+    /// use tinker_pdf::SimpleFontProvider;
+    ///
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+    /// # let program = std::fs::read(path)?;
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 60.0, 20.0, 20.0, "A"));
+    /// # let bytes = builder.finish();
+    /// let faces = Arc::new(SimpleFontProvider::new(program));
+    /// let document = Document::open(bytes)?.with_fonts(faces);
+    /// let drawn = document.page(0).ok_or("no page")?.render(&RenderOptions::default());
+    /// assert_eq!(drawn.is_unicolour(), Some(false));
+    ///
+    /// // Each letter as wide as the document has it, whatever the face's own is.
+    /// let fitted = document.with_metric_matching(true);
+    /// assert!(fitted.metric_matching());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn with_fonts(mut self, provider: Arc<dyn FontProvider>) -> Document {
         // Through the same seam `open_with` uses, so the two cannot disagree
@@ -4205,21 +4911,27 @@ impl Document {
     /// Nothing is drawn with it: [`Document::with_fonts`] supplies the faces
     /// a render draws.
     ///
-    /// ```no_run
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// # let (bytes, face) = (std::fs::read("document.pdf")?, std::fs::read("face.ttf")?);
+    /// ```
+    /// # use tinker_pdf::{DocumentBuilder, Glyph};
     /// use tinker_pdf::{Document, FontMetrics, TextOptions};
-    /// let faces = vec![FontMetrics::from_bytes(face)?];
-    /// let document = Document::open(bytes)?.with_known_faces(faces);
-    /// let options = TextOptions {
-    ///     match_outlines: true,
-    ///     ..TextOptions::default()
-    /// };
-    /// for page in document.pages() {
-    ///     println!("{}", page.text_with(&options).plain_text());
-    /// }
-    /// # Ok(())
-    /// # }
+    ///
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+    /// # let face = std::fs::read(path)?;
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_cid_font(b"F", b"Unnamed", &face);
+    /// # builder.add_page(200.0, 100.0, |page| {
+    /// #     page.glyphs(b"F", 12.0, 20.0, 40.0, &[Glyph { id: 1, text: "" }]);
+    /// # });
+    /// # let bytes = builder.finish();
+    /// let document = Document::open(bytes)?;
+    /// let page = document.page(0).ok_or("no page")?;
+    /// assert_ne!(page.text().plain_text().trim(), "A", "its font does not say it");
+    ///
+    /// let known = document.with_known_faces(vec![FontMetrics::from_bytes(face)?]);
+    /// let options = TextOptions { match_outlines: true, ..TextOptions::default() };
+    /// let page = known.page(0).ok_or("no page")?;
+    /// assert_eq!(page.text_with(&options).plain_text().trim(), "A");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
     pub fn with_known_faces(mut self, faces: Vec<FontMetrics>) -> Document {
@@ -4235,6 +4947,21 @@ impl Document {
     /// [`TextOptions::match_outlines`] has a page's text look it up among.
     ///
     /// The document is as it was opened: an editor's changes are not in it.
+    ///
+    /// How much of a document has a font that does not say what its letters are:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::OutlineMatches;
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "Tides"));
+    /// let document = Document::open(builder.finish())?;
+    /// let matches: OutlineMatches = document.outline_matches();
+    /// assert!(matches.fonts.is_empty(), "each of them says it");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn outline_matches(&self) -> OutlineMatches {
         OutlineMatches::of(&self.inner, &self.outlines)
@@ -4252,6 +4979,30 @@ impl Document {
     /// budget, a page draws the same pixels and reports the same warnings as
     /// it does with none: a kept entry is what computing it again would
     /// compute.
+    ///
+    /// A page that is drawn again and again, as a reader zooms, with its picture decoded once:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, PictureFile, RenderOptions};
+    /// use tinker_pdf::CacheLimits;
+    ///
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/picture.png");
+    /// # let picture = std::fs::read(path)?;
+    /// # let picture = PictureFile::read(&picture)?.picture(0)?;
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_image(b"Im", &picture.image());
+    /// # builder.add_page(200.0, 100.0, |page| page.image(b"Im", 20.0, 20.0, 60.0, 60.0));
+    /// let document =
+    ///     Document::open(builder.finish())?.with_cache_limits(CacheLimits::new(1 << 20));
+    /// assert_eq!(document.cache_limits(), Some(CacheLimits::new(1 << 20)));
+    /// let page = document.page(0).ok_or("no page")?;
+    /// let decoded = |dpi: f64| {
+    ///     let options = RenderOptions { stats: true, ..RenderOptions::at_dpi(dpi) };
+    ///     page.render(&options).stats.map(|stats| stats.images_decoded)
+    /// };
+    /// assert_eq!((decoded(72.0), decoded(96.0)), (Some(1), Some(0)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn with_cache_limits(mut self, limits: CacheLimits) -> Document {
         self.cache = Some(Arc::new(cache::DocumentCache::new(limits)));
@@ -4270,6 +5021,14 @@ impl Document {
     /// A PDF, specifically. [`Document::open`] also opens a comic archive, and
     /// this answers `false` for one — [`cbz::container`] is the question to ask
     /// about those.
+    ///
+    /// What a program makes of a file before it opens it:
+    ///
+    /// ```
+    /// # use tinker_pdf::Document;
+    /// assert!(Document::sniff(b"%PDF-1.7\n1 0 obj"));
+    /// assert!(!Document::sniff(b"PK\x03\x04"), "a comic, which opens all the same");
+    /// ```
     #[must_use]
     pub fn sniff(bytes: &[u8]) -> bool {
         let window = bytes.get(..1024.min(bytes.len())).unwrap_or_default();
@@ -4289,16 +5048,19 @@ impl Document {
     /// frees, and whose bytes the file still has, is there again. One that
     /// [`DocumentEditor::delete`] took out is not, since it is written as null.
     ///
-    /// ```no_run
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// ```
+    /// # use tinker_pdf::DocumentBuilder;
     /// use tinker_pdf::{Document, WriteOptions};
-    /// let document = Document::open(std::fs::read("damaged.pdf")?)?.repaired()?;
-    /// for warning in document.warnings() {
-    ///     eprintln!("{warning}");
-    /// }
-    /// std::fs::write("sound.pdf", document.editor().save(&WriteOptions::default()))?;
-    /// # Ok(())
-    /// # }
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut damaged = builder.finish();
+    /// # damaged.splice(9..9, *b"% put in by an editor of text\n");
+    /// let document = Document::open(damaged)?.repaired()?;
+    /// assert!(!document.warnings().is_empty(), "it says what it mended");
+    /// let sound = document.editor().save(&WriteOptions::default());
+    /// assert_eq!(Document::open(sound)?.first_repair()?, None);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// # Errors
@@ -4324,6 +5086,26 @@ impl Document {
     }
 
     /// How much repair opening the document needed.
+    ///
+    /// What to say of a file that opened, for whoever sent it:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::LadderLevel;
+    ///
+    /// let told = |document: &Document| match document.ladder_level() {
+    ///     LadderLevel::Trust => "sound",
+    ///     LadderLevel::Patch => "damaged, and read by what is left of its table",
+    ///     LadderLevel::Rescan => "damaged, and read by going through all of it",
+    /// };
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let file = builder.finish();
+    /// let whole = Document::open(&file[..])?;
+    /// let cut = Document::open(&file[..file.len() / 2])?;
+    /// assert_eq!((told(&whole), cut.ladder_level()), ("sound", LadderLevel::Rescan));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn ladder_level(&self) -> LadderLevel {
         self.inner.cover().ladder_level()
@@ -4347,6 +5129,24 @@ impl Document {
     ///
     /// Authenticate an encrypted document first: a stream that cannot be
     /// decrypted reads as one that does not decode.
+    ///
+    /// A file that opens, and one that is right as well:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::Defect;
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 50 50 re f"));
+    /// # let file = builder.finish();
+    /// let defects: Vec<Defect> = Document::open(&file[..])?.validate();
+    /// assert!(defects.is_empty());
+    ///
+    /// let cut = Document::open(&file[..file.len() - 30])?;
+    /// assert_eq!(cut.page_count(), 1);
+    /// assert!(!cut.warnings().is_empty() && !cut.validate().is_empty());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn validate(&self) -> Vec<Defect> {
         tinker_pdf_cos::validate(&self.inner)
@@ -4389,6 +5189,28 @@ impl Document {
     /// [`RevisionError::NoSuchRevision`], and
     /// [`RevisionError::SourceUnavailable`] on a streamed document, of whose
     /// bytes it reads the ones the lines end in.
+    ///
+    /// How much each save of a file added to it:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, WriteMode, WriteOptions};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let first = builder.finish();
+    /// # let length = first.len() as u64;
+    /// # let mut editor = Document::open(first)?.editor();
+    /// # editor.rotate_page(0, 90);
+    /// # let update = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+    /// let document = Document::open(editor.save(&update))?;
+    /// let mut added = Vec::new();
+    /// for number in 1..=document.revision_count() {
+    ///     let range = document.revision_range(number)?;
+    ///     added.push(range.end - range.start);
+    /// }
+    /// assert_eq!((added[0], added.len()), (length, 2));
+    /// assert!(document.revision_range(3).is_err());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn revision_range(&self, number: u32) -> Result<core::ops::Range<u64>, RevisionError> {
         self.inner.revision_range(number)
     }
@@ -4512,6 +5334,28 @@ impl Document {
     /// An unencrypted document and one opened with the owner password both
     /// permit everything. Note that PDF permissions are advisory: a document
     /// that says printing is denied is asking, not enforcing.
+    ///
+    /// Whether a program shows its button for printing, before the owner has said who they are and
+    /// after:
+    ///
+    /// ```
+    /// # use tinker_pdf::Document;
+    /// use tinker_pdf::AuthLevel;
+    ///
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/permissions-noprint.pdf");
+    /// let document = Document::open(std::fs::read(path)?)?;
+    /// document.authenticate("user")?;
+    /// assert_eq!(
+    ///     (document.auth_level(), document.permissions().print()),
+    ///     (AuthLevel::User, false)
+    /// );
+    /// document.authenticate("owner")?;
+    /// assert_eq!(
+    ///     (document.auth_level(), document.permissions().print()),
+    ///     (AuthLevel::Owner, true)
+    /// );
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn permissions(&self) -> Permissions {
         self.inner.cover().permissions()
@@ -4553,6 +5397,25 @@ impl Document {
     /// [`FileKeyError`]: a key of another length than the document's, or one
     /// that is not the document's. Only the standard handler's documents can
     /// tell: one of any other handler opens to noise under a wrong key.
+    ///
+    /// A document that is opened again later by its key, so that nobody types the password twice
+    /// and no program keeps it:
+    ///
+    /// ```
+    /// # use tinker_pdf::Document;
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/encrypted-aes256.pdf");
+    /// # let bytes = std::fs::read(path)?;
+    /// let first = Document::open(&bytes[..])?;
+    /// assert!(first.is_encrypted() && first.file_key().is_none());
+    /// first.authenticate("open-sesame")?;
+    /// let key = first.file_key().ok_or("it is not encrypted")?;
+    ///
+    /// let later = Document::open(&bytes[..])?;
+    /// assert!(later.authenticate_with_file_key(&[0; 32]).is_err());
+    /// later.authenticate_with_file_key(&key)?;
+    /// assert_eq!(later.readable(), Ok(()));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn authenticate_with_file_key(&self, key: &[u8]) -> Result<AuthLevel, FileKeyError> {
         self.inner.authenticate_with_file_key(key)
     }
@@ -4655,6 +5518,24 @@ impl Document {
     /// ([`Stats`]) — the walk that builds the page index and each node it
     /// reads, or, once the index is built, nothing. Counted for this count
     /// alone.
+    ///
+    /// A count that is worked out once, and a page that is found by it:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..100 {
+    /// #     builder.add_page(200.0, 100.0, |_| {});
+    /// # }
+    /// let document = Document::open(builder.finish())?;
+    /// let (count, stats) = document.page_count_counted();
+    /// assert!(count == 100 && stats.page_nodes_visited >= 100);
+    /// assert_eq!(document.page_count_counted().1.page_nodes_visited, 0);
+    ///
+    /// let (page, stats) = document.page_counted(40);
+    /// assert_eq!((page.map(|page| page.index()), stats.page_nodes_visited), (Some(40), 0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn page_count_counted(&self) -> (u32, Stats) {
         let work = stats::begin();
@@ -4763,6 +5644,31 @@ impl Document {
     /// callers that want one, which is a small fraction of them, and a cache
     /// on a `Clone` handle over a shared object store is a lifetime question
     /// this does not need to answer to be correct.
+    ///
+    /// Whether a document can be read aloud, by what it says of itself and by what its tags are:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::StructureTree;
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.set_language("en-GB");
+    /// # builder.add_page(200.0, 100.0, |page| {
+    /// #     page.tagged(b"H1", |page| page.raw(b"20 60 90 12 re f"));
+    /// #     page.tagged(b"Figure", |page| page.raw(b"20 20 30 30 re f"));
+    /// # });
+    /// let document = Document::open(builder.finish())?;
+    /// assert_eq!(
+    ///     (document.mark_info().marked, document.language()),
+    ///     (Some(true), Some("en-GB".into()))
+    /// );
+    /// let tree: StructureTree = document.structure().ok_or("it has no tags")?;
+    /// let figures =
+    ///     tree.elements().into_iter().filter(|element| element.standard_type == "Figure");
+    /// let silent = figures.filter(|figure| figure.alt.is_none()).count();
+    /// assert_eq!(silent, 1, "nobody is told what this picture shows");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn structure(&self) -> Option<StructureTree> {
         structure::bind(&self.inner)
@@ -4785,6 +5691,27 @@ impl Document {
     }
 
     /// The outline tree; empty when the document has none.
+    ///
+    /// The bookmarks of a document as a list, each as far in as it lies deep:
+    ///
+    /// ```
+    /// # use tinker_pdf::Document;
+    /// use tinker_pdf::OutlineItem;
+    ///
+    /// fn write(items: &[OutlineItem], depth: usize, out: &mut Vec<String>) {
+    ///     for item in items {
+    ///         out.push("  ".repeat(depth) + &item.title);
+    ///         write(&item.children, depth + 1, out);
+    ///     }
+    /// }
+    ///
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/outline-3level.pdf");
+    /// let document = Document::open(std::fs::read(path)?)?;
+    /// let mut lines = Vec::new();
+    /// write(&document.outline(), 0, &mut lines);
+    /// assert!(lines.iter().any(|line| line.starts_with("    ")), "it goes three deep");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn outline(&self) -> Vec<OutlineItem> {
         cos_outline::outline(&self.inner)
@@ -4795,12 +5722,55 @@ impl Document {
     /// document has none.
     ///
     /// [`DocumentEditor::set_article_threads`] writes them.
+    ///
+    /// A story that begins on the first page of a paper and goes on on its last:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Bead, Document, DocumentBuilder, Metadata, Rect, WriteOptions};
+    /// use tinker_pdf::ArticleThread;
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..4 {
+    /// #     builder.add_page(200.0, 100.0, |_| {});
+    /// # }
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let bead = |page| Bead { page, rect: Rect { x0: 20.0, y0: 20.0, x1: 90.0, y1: 80.0 } };
+    /// # let info = Metadata { title: Some("The new quay".into()), ..Metadata::default() };
+    /// # editor.set_article_threads(&[ArticleThread { info, beads: vec![bead(0), bead(3)] }])?;
+    /// let paper = Document::open(editor.save(&WriteOptions::default()))?;
+    /// let stories: Vec<ArticleThread> = paper.article_threads();
+    /// let story = stories.first().ok_or("it has none")?;
+    /// let pages: Vec<u32> = story.beads.iter().map(|bead| bead.page + 1).collect();
+    /// assert_eq!((story.info.title.as_deref(), pages), (Some("The new quay"), vec![1, 4]));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn article_threads(&self) -> Vec<ArticleThread> {
         tinker_pdf_cos::article_threads(&self.inner)
     }
 
     /// Page labels, when the document defines them.
+    ///
+    /// A book whose foreword is numbered by itself, in small roman numerals:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, WriteOptions};
+    /// use tinker_pdf::{LabelStyle, PageLabelRange};
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # for _ in 0..4 {
+    /// #     builder.add_page(200.0, 100.0, |_| {});
+    /// # }
+    /// let range =
+    ///     |first_page, style| PageLabelRange { first_page, style, prefix: None, start: 1 };
+    /// let ranges = [range(0, LabelStyle::RomanLower), range(2, LabelStyle::Decimal)];
+    /// let mut editor = Document::open(builder.finish())?.editor();
+    /// editor.set_page_labels(&ranges)?;
+    /// let book = Document::open(editor.save(&WriteOptions::default()))?;
+    /// assert_eq!(book.page_labels(), ["i", "ii", "1", "2"]);
+    /// assert_eq!(book.page_label_ranges(), ranges);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn page_labels(&self) -> Vec<String> {
         cos_outline::page_labels(&self.inner, self.page_count())
@@ -4840,6 +5810,19 @@ impl Document {
     /// The files of the document as its portfolio has them, in the order of the names they
     /// are filed under: each of [`Document::attachments`], with the folder it is in and
     /// what is listed of it. Of a document that is no portfolio each is in no folder.
+    ///
+    /// The files of a document, whether it lists them for a reader or not:
+    ///
+    /// ```
+    /// # use tinker_pdf::Document;
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/annotations.pdf");
+    /// let document = Document::open(std::fs::read(path)?)?;
+    /// assert_eq!(document.portfolio(), None);
+    /// let files = document.portfolio_files();
+    /// assert_eq!(files.len(), document.attachments().len());
+    /// assert!(files.iter().all(|file| file.folder.is_none()));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn portfolio_files(&self) -> Vec<portfolio::PortfolioFile> {
         tinker_pdf_cos::collection::portfolio_files(self.inner.as_ref())
@@ -4853,6 +5836,37 @@ impl Document {
     /// Its bytes are [`Document::embedded_file_data`]'s to read, and are opened as
     /// any document's are, with a password or by a security handler of the host's
     /// ([`OpenOptions::security_handler`]).
+    ///
+    /// What to tell a reader who has opened the cover of a document and not the document:
+    ///
+    /// ```
+    /// # use tinker_pdf::wrapper::{self, NewEncryptedPayload};
+    /// # use tinker_pdf::{
+    /// #     Document, DocumentBuilder, Encryption, PayloadEncryption, WriteOptions,
+    /// # };
+    /// # let blank = || {
+    /// #     let mut builder = DocumentBuilder::new();
+    /// #     builder.add_page(200.0, 100.0, |_| {});
+    /// #     Document::open(builder.finish())
+    /// # };
+    /// # let encryption = Encryption {
+    /// #     user_password: "open".into(),
+    /// #     owner_password: "own".into(),
+    /// #     permissions: -1,
+    /// #     entropy: [7; 48],
+    /// # };
+    /// # let options = WriteOptions { encryption: Some(encryption), ..WriteOptions::default() };
+    /// # let sealed = blank()?.editor().save(&options);
+    /// # let mut editor = blank()?.editor();
+    /// # let payload = NewEncryptedPayload::new(sealed, PayloadEncryption::new("Vault"));
+    /// # wrapper::wrap(&mut editor, &payload)?;
+    /// # let options = WriteOptions { version: (2, 0), ..WriteOptions::default() };
+    /// let cover = Document::open(editor.save(&options))?;
+    /// let payload = cover.encrypted_payload().ok_or("it is no cover")?;
+    /// let program = payload.subtype.unwrap_or("another program".to_string());
+    /// assert_eq!(format!("Open this with {program}."), "Open this with Vault.");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn encrypted_payload(&self) -> Option<EncryptedPayload> {
         tinker_pdf_cos::encrypted_payload(self.inner.as_ref())
@@ -4864,6 +5878,22 @@ impl Document {
     ///
     /// [`Attachment::stream`], [`AssociatedFile::stream`] and [`FileSpec::embedded`]
     /// each name one.
+    ///
+    /// The files that came with a document, in a list, none of them read for it:
+    ///
+    /// ```
+    /// # use tinker_pdf::Document;
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/annotations.pdf");
+    /// let document = Document::open(std::fs::read(path)?)?;
+    /// let mut list = Vec::new();
+    /// for file in document.attachments() {
+    ///     let info = file.stream.and_then(|stream| document.embedded_file_info(stream));
+    ///     let info = info.ok_or("it is not in the document")?;
+    ///     list.push(format!("{}, {} bytes", file.name, info.size.ok_or("it does not say")?));
+    /// }
+    /// assert_eq!(list.len(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn embedded_file_info(&self, stream: ObjRef) -> Option<EmbeddedFileInfo> {
         tinker_pdf_cos::embedded_file_info(self.inner.as_ref(), stream)
@@ -4923,16 +5953,28 @@ impl Document {
     /// ([`XmpPacket::defects`]). To have an edited one be the document's, hand
     /// what it writes to [`DocumentEditor::set_xmp_metadata`].
     ///
-    /// ```no_run
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let document = tinker_pdf::Document::open(std::fs::read("report.pdf")?)?;
-    /// if let Some(packet) = document.xmp() {
-    ///     for property in packet.properties() {
-    ///         println!("{}: {:?}", property.name, property.value.form);
-    ///     }
-    /// }
-    /// # Ok(())
-    /// # }
+    /// ```
+    /// # use tinker_pdf::{DocumentBuilder, WriteOptions};
+    /// use tinker_pdf::xmp::{XmpName, XmpValue};
+    /// use tinker_pdf::Document;
+    ///
+    /// const DC: &str = "http://purl.org/dc/elements/1.1/";
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let mut packet = tinker_pdf::xmp::XmpPacket::new();
+    /// # packet.set(XmpName::new(DC, "source"), XmpValue::text("The log"))?;
+    /// # editor.set_xmp_metadata(&packet.to_bytes()).ok_or("no packet")?;
+    /// # let bytes = editor.save(&WriteOptions::default());
+    /// let document = Document::open(bytes)?;
+    /// let mut packet = document.xmp().ok_or("it has none")?;
+    /// assert_eq!(packet.property(DC, "source").and_then(XmpValue::as_text), Some("The log"));
+    ///
+    /// packet.set(XmpName::new(DC, "source"), XmpValue::text("The harbour's log"))?;
+    /// let mut editor = document.editor();
+    /// editor.set_xmp_metadata(&packet.to_bytes()).ok_or("not a packet")?;
+    /// assert_ne!(document.xmp_metadata(), Some(packet.to_bytes()), "it is as it was opened");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// [`XmpPacket::defects`]: crate::xmp::XmpPacket::defects
@@ -4947,6 +5989,29 @@ impl Document {
     /// saying nothing, which a viewer answers with the table's default, and is
     /// not the same file as one stating that default. Most documents state
     /// none of them.
+    ///
+    /// How a document asks to be opened: with its bookmarks beside it, two pages side by side and
+    /// its title above:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, WriteOptions};
+    /// use tinker_pdf::{PageArrangement, PageMode, ViewerPreferences};
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # editor.set_page_mode(Some(PageMode::UseOutlines));
+    /// # editor.set_page_layout(Some(PageArrangement::TwoPageRight));
+    /// # let asked =
+    /// #     ViewerPreferences { display_doc_title: Some(true), ..ViewerPreferences::default() };
+    /// # editor.set_viewer_preferences(&asked);
+    /// let document = Document::open(editor.save(&WriteOptions::default()))?;
+    /// assert_eq!(document.page_mode(), Some(PageMode::UseOutlines));
+    /// assert_eq!(document.page_layout(), Some(PageArrangement::TwoPageRight));
+    /// let preferences: ViewerPreferences = document.viewer_preferences();
+    /// assert_eq!((preferences.display_doc_title, preferences.fit_window), (Some(true), None));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn viewer_preferences(&self) -> ViewerPreferences {
         tinker_pdf_cos::viewer_preferences(self.inner.as_ref())
@@ -4995,6 +6060,23 @@ impl Document {
     /// revision — every field as the file states it, and `None` where it
     /// states nothing usable. A prefix whose value is PDF 2.0's array gives
     /// one entry for each dictionary in it. Empty when none is declared.
+    ///
+    /// Whether a document has something in it that only its maker's programs know:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::DeveloperExtension;
+    ///
+    /// # let mut builder = DocumentBuilder::with_version(2, 0);
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # builder.declare_extension(&DeveloperExtension::new("ACME", (2, 0), 1));
+    /// let document = Document::open(builder.finish())?;
+    /// let declared: Vec<DeveloperExtension> = document.extensions();
+    /// let known = ["ADBE", "ISO_"];
+    /// let other = declared.iter().find(|one| !known.contains(&one.prefix.as_str()));
+    /// assert_eq!(other.and_then(|one| one.level), Some(1));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn extensions(&self) -> Vec<DeveloperExtension> {
         tinker_pdf_cos::extensions(self.inner.as_ref())
@@ -5022,6 +6104,32 @@ impl Document {
     /// **This adds nothing to [`Document::warnings`].** Listing is a read,
     /// and a read that changed what the document reports about itself would
     /// make the answer depend on the order the caller asked in.
+    ///
+    /// The fonts that a document has to be read with where it does not bring them:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::DocumentFont;
+    ///
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+    /// # let program = std::fs::read(path)?;
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"Text", b"Helvetica");
+    /// # builder.add_embedded_font(b"Signs", b"TwoColours", &program);
+    /// # builder.add_page(200.0, 100.0, |page| {
+    /// #     page.text(b"Text", 12.0, 20.0, 60.0, "Berth");
+    /// #     page.text(b"Signs", 12.0, 20.0, 40.0, "A");
+    /// # });
+    /// let document = Document::open(builder.finish())?;
+    /// let fonts: Vec<DocumentFont> = document.fonts();
+    /// let missing: Vec<&str> = fonts
+    ///     .iter()
+    ///     .filter(|font| !font.is_embedded())
+    ///     .map(|font| font.name.as_str())
+    ///     .collect();
+    /// assert_eq!((missing, fonts.len()), (vec!["Helvetica"], 2));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn fonts(&self) -> Vec<DocumentFont> {
         fontlist::of_document(&self.inner)
@@ -5090,6 +6198,40 @@ impl Document {
     ///
     /// Read only: an order is written by [`DocumentBuilder::set_layer_order`]
     /// and [`DocumentEditor::set_layer_order`], as [`LayerEntry`]s.
+    ///
+    /// What a panel of layers shows, by default and as the document has it for a print:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, NewLayerConfiguration};
+    /// use tinker_pdf::{LayerNode, LayerTree};
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # let walls = builder.add_layer("Walls", true).ok_or("no layers")?;
+    /// # let notes = builder.add_layer("Notes", true).ok_or("no layers")?;
+    /// # let mut print = NewLayerConfiguration::new("For print");
+    /// # print.off.push(notes);
+    /// # builder.add_layer_configuration(&print);
+    /// # builder.add_page(200.0, 100.0, |page| {
+    /// #     page.optional(walls, |page| page.raw(b"20 20 160 60 re S"));
+    /// # });
+    /// let document = Document::open(builder.finish())?;
+    /// let named = document.layer_configurations();
+    /// assert_eq!(named[0].as_ref().and_then(|one| one.name.as_deref()), Some("For print"));
+    ///
+    /// let shown = |tree: LayerTree| -> Vec<String> {
+    ///     let nodes = tree.nodes.into_iter();
+    ///     nodes
+    ///         .filter_map(|node| match node {
+    ///             LayerNode::Group { name, visible: true, .. } => Some(name),
+    ///             _ => None,
+    ///         })
+    ///         .collect()
+    /// };
+    /// assert_eq!(shown(document.layer_tree(None)), ["Walls", "Notes"]);
+    /// assert_eq!(shown(document.layer_tree(Some(0))), ["Walls"]);
+    /// assert!(document.layers()[1].visible && !document.layers_in(Some(0))[1].visible);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn layer_tree(&self, configuration: Option<usize>) -> LayerTree {
         layers::tree_of(&self.inner, configuration)
@@ -5101,6 +6243,31 @@ impl Document {
     ///
     /// [`DocumentEditor::spawn_page`] makes a page of one, and
     /// [`DocumentEditor::page_templates`] lists those of a document that is edited.
+    ///
+    /// A form with a sheet that is added when there is more to say:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, WriteOptions};
+    /// use tinker_pdf::PageTemplate;
+    ///
+    /// # let file = b"%PDF-1.7
+    /// # 1 0 obj << /Type /Catalog /Pages 2 0 R /Names << /Templates
+    /// #   << /Names [(sheet) 4 0 R] >> >> >> endobj
+    /// # 2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj
+    /// # 3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] >> endobj
+    /// # 4 0 obj << /Type /Template /MediaBox [0 0 200 100] >> endobj
+    /// # trailer << /Root 1 0 R >>
+    /// # ";
+    /// let form = Document::open(&file[..])?;
+    /// let templates: Vec<PageTemplate> = form.page_templates();
+    /// let sheet = templates.first().ok_or("it has none")?;
+    /// assert_eq!((form.page_count(), sheet.page), (1, None), "it is not among the pages");
+    ///
+    /// let mut editor = form.editor();
+    /// editor.spawn_page(&sheet.name, 1)?;
+    /// assert_eq!(Document::open(editor.save(&WriteOptions::default()))?.page_count(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn page_templates(&self) -> Vec<PageTemplate> {
         tinker_pdf_cos::templates::page_templates(&self.inner)
@@ -5109,6 +6276,25 @@ impl Document {
     /// The document's interactive form fields (12.7).
     ///
     /// Empty when the document has no `/AcroForm`, which is most documents.
+    ///
+    /// What a filled form says:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, WriteOptions};
+    /// use tinker_pdf::{Field, FieldKind, FieldValue};
+    ///
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/form-fields.pdf");
+    /// # let mut editor = Document::open(std::fs::read(path)?)?.editor();
+    /// # editor.fill_field("notes", "By the north quay")?;
+    /// let form = Document::open(editor.save(&WriteOptions::default()))?;
+    /// let fields: Vec<Field> = form.form_fields();
+    /// let texts = fields.iter().filter(|field| field.kind == FieldKind::Text);
+    /// let said: Vec<(&str, &FieldValue)> =
+    ///     texts.map(|field| (&*field.name, &field.value)).collect();
+    /// assert!(said.contains(&("notes", &FieldValue::Text("By the north quay".to_string()))));
+    /// assert_eq!(fields.len(), 4);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn form_fields(&self) -> Vec<Field> {
         tinker_pdf_cos::fields(&self.inner)
@@ -5127,6 +6313,29 @@ impl Document {
     /// no push button's.
     ///
     /// An editor reads its own, [`DocumentEditor::button_face`].
+    ///
+    /// A button as a program of its own draws it, of the words and the colours that the form gives
+    /// it:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, NewField, NewFieldKind, Rect, WriteOptions};
+    /// use tinker_pdf::{ButtonFace, FieldLook};
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let rect = Rect { x0: 20.0, y0: 20.0, x1: 90.0, y1: 44.0 };
+    /// # let face = ButtonFace::Caption("Send".to_string());
+    /// # let mut send = NewField::new("send", NewFieldKind::PushButton { page: 0, rect, face });
+    /// # send.look = FieldLook { background: Some(vec![0.9]), ..FieldLook::default() };
+    /// # editor.add_field(&send)?;
+    /// let form = Document::open(editor.save(&WriteOptions::default()))?;
+    /// let widget = form.form_fields()[0].widgets[0];
+    /// let face: ButtonFace = form.button_face(widget).ok_or("it is no button")?;
+    /// let look: FieldLook = form.field_look(widget).ok_or("it is no field")?;
+    /// assert_eq!((face.caption(), look.background), (Some("Send"), Some(vec![0.9])));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn button_face(&self, widget: ObjRef) -> Option<ButtonFace> {
         ButtonFace::of(self.inner.as_ref(), widget)
@@ -5143,6 +6352,60 @@ impl Document {
     /// # Errors
     /// [`PubSecError`], which tells "this document is somebody else's" apart
     /// from every other way it can fail.
+    ///
+    /// A document that was sealed to a certificate, opened with the card that has its key:
+    ///
+    /// ```
+    /// # use tinker_pdf::{
+    /// #     Document, DocumentBuilder, EntropySource, PublicKeyEncryption, WriteOptions,
+    /// # };
+    /// use tinker_pdf::{AuthLevel, Recipient};
+    ///
+    /// # /// A certificate in DER, of a key too short for any other use.
+    /// # const CERTIFICATE: &str = "\
+    /// # 3081ce3081b8020107300d06092a864886f70d01010b050030133111300f06035504030c0841\
+    /// # 2e20436c65726b301e170d3235303130313030303030305a170d333530313031303030303030\
+    /// # 5a30133111300f06035504030c08412e20436c65726b305a300d06092a864886f70d01010105\
+    /// # 000349003046024100ba5dd41a98d218d10538b469383d245084e55af16e1fdbcaf03dc168cf\
+    /// # 6239351cd82da7c6b68dc0c7c8219494f1fedd4bdacc5be5f22399041973c24d5d0afb020103\
+    /// # 300d06092a864886f70d01010b050003020000";
+    /// # fn bytes(hex: &str) -> Vec<u8> {
+    /// #     let pairs = (0..hex.len()).step_by(2).map(|at| &hex[at..at + 2]);
+    /// #     pairs.map(|pair| u8::from_str_radix(pair, 16).unwrap()).collect()
+    /// # }
+    /// # struct Random;
+    /// # impl EntropySource for Random {
+    /// #     fn fill(&mut self, out: &mut [u8]) -> bool {
+    /// #         out.fill(7);
+    /// #         true
+    /// #     }
+    /// # }
+    /// # impl Card {
+    /// #     /// What comes out of the card here: the key that `Random` gave.
+    /// #     fn decrypt(&self, _: &[u8]) -> Option<Vec<u8>> {
+    /// #         Some(vec![7; 32])
+    /// #     }
+    /// # }
+    /// /// A card with one key, which says itself whether it is the one.
+    /// struct Card;
+    ///
+    /// impl Recipient for Card {
+    ///     fn unseal(&self, sealed: &[u8], _: Option<&[u8]>, _: Option<&[u8]>) -> Option<Vec<u8>> {
+    ///         self.decrypt(sealed)
+    ///     }
+    /// }
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let editor = Document::open(builder.finish())?.editor();
+    /// # let sealed = PublicKeyEncryption::seal(&[bytes(CERTIFICATE)], -4, &mut Random)?;
+    /// # let file = editor.save_sealed(&WriteOptions::default(), &sealed)?;
+    /// let document = Document::open(file)?;
+    /// assert!(document.readable().is_err());
+    /// assert_eq!(document.authenticate_with_recipient(&Card), Ok(AuthLevel::User));
+    /// assert_eq!(document.page_count(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn authenticate_with_recipient(
         &self,
         recipient: &dyn Recipient,
@@ -5160,6 +6423,42 @@ impl Document {
     /// checking that claim against the file established — in particular
     /// [`Signature::coverage`], which is the difference between a signature
     /// over this document and a signature over some of it.
+    ///
+    /// What to tell a reader of a document that has been signed, and what has not been looked at:
+    ///
+    /// ```
+    /// # use tinker_pdf::{
+    /// #     Document, DocumentBuilder, SignRefused, Signer, SigningRequest, SigningTarget,
+    /// # };
+    /// # use tinker_pdf::{WriteMode, WriteOptions};
+    /// use tinker_pdf::{Certification, Coverage, DigestAlgorithm, Signature};
+    ///
+    /// # struct Card;
+    /// # impl Signer for Card {
+    /// #     fn digest_algorithm(&self) -> DigestAlgorithm {
+    /// #         DigestAlgorithm::Sha256
+    /// #     }
+    /// #     fn sign(&self, _: &[u8]) -> Result<Vec<u8>, SignRefused> {
+    /// #         Ok(vec![0x30, 0x03, 0x02, 0x01, 0x01])
+    /// #     }
+    /// # }
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let target = SigningTarget::NewInvisibleField { name: "Harbour master".to_string() };
+    /// # let mut request = SigningRequest::new(target, &Card);
+    /// # request.certification = Some(Certification::NoChanges);
+    /// # let update = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+    /// let document = Document::open(editor.save_signed(&update, &request)?)?;
+    /// let all: Vec<Signature> = document.signatures();
+    /// let signature = all.first().ok_or("nobody has signed it")?;
+    /// assert_eq!(signature.field.as_deref(), Some("Harbour master"));
+    /// assert_eq!(signature.coverage, Coverage::WholeFile);
+    /// assert_eq!(document.certification(), Some(Certification::NoChanges));
+    /// // What a verdict would need has yet to be put into the document.
+    /// assert_eq!(document.security_store(), None);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn signatures(&self) -> Vec<Signature> {
         signature::signatures(self)
@@ -5183,6 +6482,38 @@ impl Document {
     /// length: what a document that is signed again and again takes is far from
     /// there, and past it a check is [`Unchecked::TooMuchToVerify`]
     /// ([`verdict::MAX_SIGNATURE_WORK_MULTIPLE`]).
+    ///
+    /// Whether a document is what somebody signed, with nobody's certificate trusted yet:
+    ///
+    /// ```
+    /// # use tinker_pdf::{DigestAlgorithm, Document, DocumentBuilder, SignRefused, Signer};
+    /// # use tinker_pdf::{SigningRequest, SigningTarget, WriteMode, WriteOptions};
+    /// use tinker_pdf::{CmsState, TrustAnchors, Verdict};
+    ///
+    /// # /// Hands back what no program can read.
+    /// # struct Card;
+    /// # impl Signer for Card {
+    /// #     fn digest_algorithm(&self) -> DigestAlgorithm {
+    /// #         DigestAlgorithm::Sha256
+    /// #     }
+    /// #     fn sign(&self, _: &[u8]) -> Result<Vec<u8>, SignRefused> {
+    /// #         Ok(vec![0x30, 0x03, 0x02, 0x01, 0x01])
+    /// #     }
+    /// # }
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let target = SigningTarget::NewInvisibleField { name: "Seal".to_string() };
+    /// # let update = WriteOptions { mode: WriteMode::Incremental, ..WriteOptions::default() };
+    /// # let signed = editor.save_signed(&update, &SigningRequest::new(target, &Card))?;
+    /// let document = Document::open(signed)?;
+    /// let verdicts: Vec<Verdict> = document.verify_signatures(&TrustAnchors::new(), None);
+    /// assert_eq!(verdicts.len(), document.signatures().len());
+    /// // This one is of a program that does not write what a signature is.
+    /// assert!(matches!(verdicts[0].cms, CmsState::Unreadable(_)));
+    /// assert!(!verdicts[0].is_trusted());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn verify_signatures(&self, anchors: &TrustAnchors, at: Option<i64>) -> Vec<Verdict> {
         verdict::verdicts(self, anchors, at)
@@ -5211,6 +6542,33 @@ impl Document {
     /// were held to the whole document ([`PdfAVerdict::unreached`]), **and**
     /// [`PdfACoverage::is_complete`] being true. A caller reaching for a boolean
     /// should read both.
+    ///
+    /// Whether a letter is the archival document that it says it is, and one that says nothing:
+    ///
+    /// ```
+    /// # use tinker_pdf::{ArchivalLevel, ArchivalPart, ArchivalProfile, DeviceSpace, Document};
+    /// # use tinker_pdf::{DocumentBuilder, SRGB_PROFILE};
+    /// use tinker_pdf::PdfAVerdict;
+    ///
+    /// # let mut builder = DocumentBuilder::archival(ArchivalProfile {
+    /// #     part: ArchivalPart::Two,
+    /// #     level: Some(ArchivalLevel::B),
+    /// #     destination_profile: SRGB_PROFILE.to_vec(),
+    /// #     destination_space: DeviceSpace::Rgb,
+    /// #     output_condition: "sRGB".to_string(),
+    /// #     language: None,
+    /// # });
+    /// # builder.add_page(200.0, 100.0, |page| page.raw(b"20 20 60 60 re f"));
+    /// let letter = Document::open(builder.finish())?;
+    /// let verdict: PdfAVerdict = letter.validate_pdfa();
+    /// assert!(verdict.flavour.is_some() && verdict.found_nothing(), "{:?}", verdict.findings);
+    ///
+    /// # let mut plain = DocumentBuilder::new();
+    /// # plain.add_page(200.0, 100.0, |_| {});
+    /// let plain = Document::open(plain.finish())?;
+    /// assert_eq!(plain.validate_pdfa().flavour, None);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn validate_pdfa(&self) -> PdfAVerdict {
         pdfa::validate(self, PdfACoverage::IMPLEMENTED, None)
@@ -5228,6 +6586,29 @@ impl Document {
     /// Asking for a group this build has no rules for is not an error and does
     /// not make the verdict claim it ran — `coverage` is what actually
     /// happened, never what was requested.
+    ///
+    /// The fonts of a document and nothing else of it, for a program that mends those:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::PdfACoverage;
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let document = Document::open(builder.finish())?;
+    /// let fonts = PdfACoverage {
+    ///     metadata: false,
+    ///     syntax: false,
+    ///     structure: false,
+    ///     fonts: true,
+    ///     colour: false,
+    /// };
+    /// let verdict = document.validate_pdfa_with(fonts);
+    /// assert!(!verdict.coverage.is_complete(), "nothing is said of the rest");
+    /// let (again, stats) = document.validate_pdfa_counted(fonts);
+    /// assert_eq!((again.findings.len(), stats.pages_interpreted), (verdict.findings.len(), 0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn validate_pdfa_with(&self, groups: PdfACoverage) -> PdfAVerdict {
         pdfa::validate(self, groups, None)
@@ -5258,6 +6639,26 @@ impl Document {
     /// a judgement about meaning no reader makes (`docs/design/pdfua.md`). And
     /// it is that of the whole document where [`PdfUaVerdict::unreached`] is
     /// empty too, which names what no rule was held to.
+    ///
+    /// Whether what a document says of itself holds, that everybody can read it:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::{PdfUaCoverage, PdfUaVerdict};
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// let document = Document::open(builder.finish())?;
+    /// let verdict: PdfUaVerdict = document.validate_pdfua();
+    /// assert_eq!(verdict.part, None, "it does not say so");
+    ///
+    /// // Its tags alone, as an editor asks after each change of them.
+    /// let tags = PdfUaCoverage { syntax: false, metadata: false, structure: true, fonts: false };
+    /// let (tagged, _) = document.validate_pdfua_counted(tags);
+    /// assert_eq!(tagged.coverage, tags);
+    /// assert_eq!(tagged.findings, document.validate_pdfua_with(tags).findings);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn validate_pdfua(&self) -> PdfUaVerdict {
         pdfua::validate(self, PdfUaCoverage::IMPLEMENTED, None)
@@ -5292,6 +6693,24 @@ impl Document {
     /// looked for was broken", never "it conforms", and of the whole document
     /// where [`PdfXVerdict::unreached`] is empty too. A file claiming nothing is
     /// not judged.
+    ///
+    /// What a printer asks of a file that is to be printed as it is:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::{PdfXCoverage, PdfXVerdict};
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// let document = Document::open(builder.finish())?;
+    /// let verdict: PdfXVerdict = document.validate_pdfx();
+    /// assert!(verdict.claim.is_none(), "it is not made for that");
+    ///
+    /// let print = PdfXCoverage { syntax: false, print: true, fonts: false };
+    /// let (boxes, _) = document.validate_pdfx_counted(print);
+    /// assert_eq!(boxes.findings, document.validate_pdfx_with(print).findings);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn validate_pdfx(&self) -> PdfXVerdict {
         pdfx::validate(self, PdfXCoverage::IMPLEMENTED, None)
@@ -5354,12 +6773,50 @@ impl Document {
     /// Not every script the document carries: `/OpenAction`, page and
     /// annotation actions, outline actions and `/Next` chains are not counted
     /// ([`tinker_pdf_cos::script_summary`]). Reading a script runs nothing.
+    ///
+    /// What to say to a person before a form with scripts is filled:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, WriteOptions};
+    /// use tinker_pdf::{DocumentScript, ScriptSummary};
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # editor.set_document_script("prices", "var day = 12.5;")?;
+    /// let form = Document::open(editor.save(&WriteOptions::default()))?;
+    /// let summary: ScriptSummary = form.script_summary();
+    /// if summary.document_scripts + summary.catalog_actions > 0 {
+    ///     let scripts: Vec<DocumentScript> = form.document_scripts();
+    ///     assert_eq!(scripts[0].name, "prices");
+    ///     assert!(form.catalog_scripts().is_empty());
+    /// }
+    /// // No field of it is worked out from others.
+    /// assert_eq!((summary.document_scripts, form.calculation_order().len()), (1, 0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn script_summary(&self) -> ScriptSummary {
         tinker_pdf_cos::script_summary(&self.inner)
     }
 
     /// The underlying object model, for callers that need raw access.
+    ///
+    /// An entry of a document that no call here reads, and a share of its objects that outlives it:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// let document = Document::open(builder.finish())?;
+    /// let catalog = document.cos().catalog().ok_or("it has none")?;
+    /// assert!(!catalog.contains_key(document.cos().intern(b"SpiderInfo")));
+    ///
+    /// let objects = document.shared_cos();
+    /// drop(document);
+    /// assert_eq!(objects.catalog(), Some(catalog));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn cos(&self) -> &CosDocument {
         &self.inner
@@ -5725,6 +7182,29 @@ fn through_destination(
 }
 
 /// One page.
+///
+/// What a viewer asks of a page before it shows it, and what it draws then:
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// use tinker_pdf::{Page, RenderOptions};
+///
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.set_rotation(90);
+/// #     page.raw(b"0 0 200 100 re f");
+/// # });
+/// let document = Document::open(builder.finish())?;
+/// let page: Page = document.page(0).ok_or("no page")?;
+/// assert_eq!((page.index(), page.rotation(), page.size()), (0, 90, (100.0, 200.0)));
+///
+/// let options = RenderOptions::at_dpi(144.0);
+/// assert_eq!(page.pixel_size(&options), (200, 400));
+/// let bitmap = page.render(&options);
+/// assert_eq!((bitmap.width, bitmap.height), (200, 400));
+/// assert!(bitmap.warnings.is_empty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone)]
 pub struct Page {
     doc: Arc<CosDocument>,
@@ -5840,6 +7320,27 @@ impl Page {
 
     /// Any of the five boundaries, as `(x0, y0, x1, y1)` in the space
     /// [`Page::media_box`] is in.
+    ///
+    /// A sheet for a printer, whose colour goes nine units over the edge that it is cut at:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::PageBoundary;
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(240.0, 140.0, |page| {
+    /// #     page.set_trim_box(20.0, 20.0, 220.0, 120.0);
+    /// #     page.set_bleed_box(11.0, 11.0, 229.0, 129.0);
+    /// # });
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let (cut, bleed) = (page.trim_box(), page.bleed_box());
+    /// assert_eq!((cut.0 - bleed.0, bleed.2 - cut.2), (9.0, 9.0));
+    /// assert_eq!(page.boundary(PageBoundary::TrimBox), cut);
+    /// // What it does not say of itself is the whole of it.
+    /// assert_eq!(page.media_box(), (0.0, 0.0, 240.0, 140.0));
+    /// assert_eq!((page.crop_box(), page.art_box()), (page.media_box(), page.media_box()));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn boundary(&self, boundary: PageBoundary) -> (f64, f64, f64, f64) {
         let r = self.inner.boundary(boundary);
@@ -5866,6 +7367,27 @@ impl Page {
     /// How many seconds the page stays on the screen in a presentation before the
     /// next one comes unasked, its `/Dur` (12.4.4), or `None` where it stays until it
     /// is left.
+    ///
+    /// A show of pages that goes by itself but for its last page:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, WriteOptions};
+    /// use tinker_pdf::{PageTransition, TransitionStyle};
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// let mut editor = Document::open(builder.finish())?.editor();
+    /// let dissolve = PageTransition { style: TransitionStyle::Dissolve, duration: 0.5 };
+    /// assert!(editor.set_page_transition(0, Some(&dissolve)));
+    /// assert!(editor.set_page_duration(0, Some(8.0)));
+    ///
+    /// let show = Document::open(editor.save(&WriteOptions::default()))?;
+    /// let steps: Vec<_> =
+    ///     show.pages().iter().map(|page| (page.transition(), page.display_duration())).collect();
+    /// assert_eq!(steps, [(Some(dissolve), Some(8.0)), (None, None)]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn display_duration(&self) -> Option<f64> {
         tinker_pdf_cos::transition::page_duration(self.doc.as_ref(), self.inner.reference)
@@ -5882,6 +7404,20 @@ impl Page {
     /// [`CommandStream`]'s are in points, and the pixels of a render, of
     /// [`Page::pixel_size`], [`Page::word_boxes`] and [`Page::user_to_view`]
     /// are that many to a point.
+    ///
+    /// A banner of ten metres, which its own space has in units of ten points:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(2834.6, 283.46, |page| assert!(page.set_user_unit(10.0)));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let metres = |points: f64| points / 72.0 * 0.0254;
+    /// assert_eq!(metres(page.size().0).round(), 10.0);
+    /// let (left, _, right, _) = page.media_box();
+    /// assert_eq!(metres((right - left) * page.user_unit()).round(), 10.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn user_unit(&self) -> f64 {
         self.inner.user_unit
@@ -5919,6 +7455,24 @@ impl Page {
     /// [`Page::word_boxes`] place the page with — `/Rotate`, the crop box's
     /// origin and the render's clamp for an enormous page included. A
     /// resolution that is not a finite positive number is 72.
+    ///
+    /// Whether the pointer is on a word, and where on the screen the word is:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "Tides"));
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let screen = 144.0; // Dots an inch.
+    /// let (left, bottom, right, top) = page.text().search("Tides").remove(0).bounds();
+    /// let (x, y) = page.view_to_user(60.0, 116.0, screen);
+    /// assert!((left..right).contains(&x) && (bottom..top).contains(&y));
+    ///
+    /// let (x, _) = page.user_to_view(left, top, screen);
+    /// assert_eq!(x.round(), 40.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn view_to_user(&self, x: f64, y: f64, resolution: f64) -> (f64, f64) {
         Page::taken_back(&self.view_transform(resolution), (x, y))
@@ -6328,6 +7882,35 @@ impl Page {
     ///
     /// Only links. Every other annotation subtype belongs to the annotation
     /// model rather than to navigation.
+    ///
+    /// Where the links of a page go:
+    ///
+    /// ```
+    /// # use tinker_pdf::{DestKind, Document, DocumentBuilder, Target};
+    /// use tinker_pdf::{Action, Destination};
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 100.0, |page| {
+    /// #     let next = Target::Page { index: 1, view: DestKind::Fit };
+    /// #     page.link(20.0, 20.0, 80.0, 40.0, &next);
+    /// #     let ferry = Target::Uri("https://example.org/ferry".to_string());
+    /// #     page.link(20.0, 60.0, 80.0, 80.0, &ferry);
+    /// # });
+    /// # builder.add_page(200.0, 100.0, |_| {});
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let mut goes_to = Vec::new();
+    /// for link in page.links() {
+    ///     goes_to.push(match link.target {
+    ///         Some(Action::GoTo(Destination::Explicit { page_index: Some(index), .. })) => {
+    ///             format!("page {}", index + 1)
+    ///         }
+    ///         Some(Action::Uri(address)) => String::from_utf8(address)?,
+    ///         _ => "nowhere that this knows of".to_string(),
+    ///     });
+    /// }
+    /// assert_eq!(goes_to, ["page 2", "https://example.org/ferry"]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn links(&self) -> Vec<Link> {
         let page = self.among_all();
@@ -6394,6 +7977,35 @@ impl Page {
     /// The two bounds are a listing's, so a page of any number of annotations
     /// is read whole a listing at a time, each from where the one before it
     /// ended. Past the end of `/Annots` the list is empty.
+    ///
+    /// All of a page's annotations, however many there are, each kind counted:
+    ///
+    /// ```
+    /// # use tinker_pdf::Document;
+    /// use std::collections::BTreeMap;
+    ///
+    /// use tinker_pdf::AnnotationList;
+    ///
+    /// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/annotations.pdf");
+    /// # let page = Document::open(std::fs::read(path)?)?.page(0).ok_or("no page")?;
+    /// let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
+    /// let mut read = 0;
+    /// loop {
+    ///     let list: AnnotationList = page.annotations_from(read);
+    ///     for annotation in &list.annotations {
+    ///         *kinds.entry(format!("{:?}", annotation.kind)).or_default() += 1;
+    ///     }
+    ///     read += list.annotations.len();
+    ///     if list.dropped == 0 {
+    ///         break;
+    ///     }
+    /// }
+    /// assert_eq!((kinds["Text"], kinds["Square"]), (2, 1));
+    /// // One listing has them all, as it does of nearly every page.
+    /// assert_eq!(page.annotation_list().annotations.len(), read);
+    /// assert_eq!(page.annotations().len(), read);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn annotations_from(&self, first: usize) -> AnnotationList {
         let page = self.among_all();
@@ -6417,6 +8029,26 @@ impl Page {
     /// [`TextWriter`] format read this one extraction, so they agree.
     ///
     /// [`Page::text_with`] is the opt-out.
+    ///
+    /// What a page says, and what it says in the order that it was drawn in:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::TextOptions;
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// # builder.add_page(200.0, 100.0, |page| {
+    /// #     page.text(b"F", 12.0, 20.0, 60.0, "The ferry leaves");
+    /// #     page.text(b"F", 12.0, 20.0, 44.0, "from the north quay.");
+    /// # });
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let text = page.text().plain_text();
+    /// assert_eq!(text.lines().next(), Some("The ferry leaves"));
+    /// let as_drawn = TextOptions { content_order: true, ..TextOptions::default() };
+    /// assert_eq!(page.text_with(&as_drawn).plain_text(), text);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn text(&self) -> TextPage {
         self.text_with(&TextOptions::default())
@@ -6452,6 +8084,26 @@ impl Page {
     /// how the text is ordered and what threads a walk of it spends and
     /// nothing about counting. The text is the one [`Page::text_with`]
     /// returns for the same options, to the byte.
+    ///
+    /// Whether a page that was slow to read has many fonts:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::TextOptions;
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// # builder.add_base_font(b"Bold", b"Helvetica-Bold");
+    /// # builder.add_page(200.0, 100.0, |page| {
+    /// #     page.text(b"Bold", 12.0, 20.0, 60.0, "Notice");
+    /// #     page.text(b"F", 12.0, 20.0, 40.0, "The ferry leaves at 8.15.");
+    /// # });
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let (text, stats) = page.text_counted(&TextOptions::default());
+    /// assert_eq!(text.lines().len(), 2);
+    /// assert_eq!(stats.font_dictionaries_resolved, 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn text_counted(&self, options: &TextOptions) -> (TextPage, Stats) {
         let work = Arc::new(stats::begin());
@@ -6646,18 +8298,21 @@ impl Page {
     /// its index, its crop box — the space the text's coordinates are in —
     /// and its `/Rotate`, which those coordinates do not have applied.
     ///
-    /// ```no_run
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// # let bytes = std::fs::read("document.pdf")?;
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
     /// use tinker_pdf::{TextFormat, TextWriter};
-    /// let doc = tinker_pdf::Document::open(bytes)?;
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// # builder.add_page(200.0, 100.0, |page| page.text(b"F", 12.0, 20.0, 40.0, "Tides"));
+    /// let document = Document::open(builder.finish())?;
     /// let mut writer = TextWriter::new(TextFormat::Json);
-    /// for page in doc.pages() {
+    /// for page in document.pages() {
     ///     writer.page(&page.text_frame(), &page.text());
     /// }
-    /// println!("{}", writer.finish());
-    /// # Ok(())
-    /// # }
+    /// let json = writer.finish();
+    /// assert!(json.starts_with('{') && json.contains("Tides"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
     pub fn text_frame(&self) -> PageFrame {
@@ -6691,6 +8346,29 @@ impl Page {
     /// [`StructuredText::matched`]; [`StructuredText::orphans`] and
     /// [`StructuredText::unmarked`] count the page's own. Only the
     /// annotations some reference on the page names are read.
+    ///
+    /// A page whose title was drawn last, in the order that it is read in:
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder};
+    /// use tinker_pdf::StructuredText;
+    ///
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_base_font(b"F", b"Helvetica");
+    /// # builder.add_page(200.0, 100.0, |page| {
+    /// #     page.tagged_keyed(b"P", 2, 2, |page| {
+    /// #         page.text(b"F", 12.0, 20.0, 40.0, "Twice a day.")
+    /// #     });
+    /// #     page.tagged_keyed(b"H1", 1, 1, |page| page.text(b"F", 18.0, 20.0, 60.0, "Tides"));
+    /// # });
+    /// # let page = Document::open(builder.finish())?.page(0).ok_or("no page")?;
+    /// let read: StructuredText = page.structured_text().ok_or("it is not tagged")?;
+    /// let said = read.nodes.iter().filter(|node| !node.text.is_empty());
+    /// let said: Vec<_> =
+    ///     said.map(|node| (node.standard_type.as_str(), node.text.trim())).collect();
+    /// assert_eq!(said, [("H1", "Tides"), ("P", "Twice a day.")]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn structured_text(&self) -> Option<StructuredText> {
         // By itself a page has no link to another part, and so no element for one.
