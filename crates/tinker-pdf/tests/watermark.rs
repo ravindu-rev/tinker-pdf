@@ -6,6 +6,16 @@
 //! corners of the thing land. What is taken off again is held to the page as
 //! it was: the same picture, the same content and the same objects.
 
+#![cfg_attr(
+    not(feature = "full"),
+    allow(
+        dead_code,
+        unused_imports,
+        unused_variables,
+        reason = "a build that leaves some of the parts out runs the tests of the others"
+    )
+)]
+
 mod epub_support;
 mod pagination_support;
 mod pdfa_support;
@@ -79,6 +89,7 @@ fn thrown(size: f64) -> TextStyle {
 }
 
 /// A font that a document only names, which is drawn where a build has a face for it.
+#[cfg(feature = "cmap-predefined")]
 fn only_named(size: f64) -> TextStyle {
     let japanese = CharacterCollection {
         registry: "Adobe".to_owned(),
@@ -330,6 +341,7 @@ fn watermarks_place_and_remove() {
 /// A text in a font that the document only names is a watermark whether or not this build has a
 /// face for it: each letter is where it is on a page that has the text itself, and where the build
 /// draws it, it is drawn whole.
+#[cfg(feature = "cmap-predefined")]
 #[test]
 fn a_text_in_a_font_that_is_only_named_is_a_watermark() {
     let thing = Thing {
@@ -858,7 +870,9 @@ fn a_watermark_that_cannot_be_drawn_is_refused() {
         style,
         color: None,
     };
-    let (none, named) = (TextStyle::new(&style.fonts[0], 0.0), only_named(40.0));
+    let none = TextStyle::new(&style.fonts[0], 0.0);
+    #[cfg(feature = "cmap-predefined")]
+    let named = only_named(40.0);
     let vast = TextStyle::new(&style.fonts[0], f64::MAX);
     let short = ImageData::Rgb8 {
         width: 24,
@@ -869,6 +883,7 @@ fn a_watermark_that_cannot_be_drawn_is_refused() {
     for source in [
         text("", &style),
         text(" \n ", &style),
+        #[cfg(feature = "cmap-predefined")]
         text(" \u{3000} ", &named),
         text("DRAFT", &none),
         text("DRAFT", &vast),
