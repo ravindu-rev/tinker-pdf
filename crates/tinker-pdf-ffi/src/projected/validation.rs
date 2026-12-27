@@ -125,6 +125,16 @@ pub type TpdfPdfXVerdict = TpdfValue;
 /// One rule this build does not run yet, and what it is waiting for.
 pub type TpdfStagedRule = TpdfValue;
 
+/// `Unreached`.
+///
+/// Something of a document that a validator did not get to, so that no rule was held to it.
+pub type TpdfUnreached = TpdfValue;
+
+/// `UnreachedPart`.
+///
+/// The kind of what a validator did not get to (`Unreached`).
+pub type TpdfUnreachedPart = TpdfValue;
+
 /// The facade's default of `PdfACoverage`, to set the fields of.
 ///
 /// # Safety
@@ -603,7 +613,8 @@ pub unsafe extern "C" fn tpdf_pdf_a_coverage_is_complete(
 
 /// `PdfAVerdict::found_nothing`.
 ///
-/// Whether this build found anything wrong.
+/// Whether the groups that ran went through the whole document and found
+/// nothing wrong.
 ///
 /// # Safety
 ///
@@ -786,7 +797,8 @@ pub unsafe extern "C" fn tpdf_pdf_ua_part_number(pdf_ua_part: c_int, out: *mut u
 
 /// `PdfUaVerdict::found_nothing`.
 ///
-/// Whether this build found anything wrong.
+/// Whether the groups that ran went through the whole document and found
+/// nothing wrong.
 ///
 /// # Safety
 ///
@@ -1019,7 +1031,8 @@ pub unsafe extern "C" fn tpdf_pdf_x_flavour_standard(
 
 /// `PdfXVerdict::found_nothing`.
 ///
-/// Whether this build found anything wrong.
+/// Whether the groups that ran went through the whole document and found
+/// nothing wrong.
 ///
 /// # Safety
 ///
@@ -1039,6 +1052,18 @@ pub unsafe extern "C" fn tpdf_pdf_x_verdict_found_nothing(
         *out = crossing::plain(tinker_pdf::PdfXVerdict::found_nothing(&pdf_x_verdict));
         Ok(())
     })
+}
+
+/// `MAX_JUDGED_MULTIPLE`.
+///
+/// How many bytes one walk of a verdict reads for each byte of the file.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_max_judged_multiple() -> u64 {
+    tinker_pdf::MAX_JUDGED_MULTIPLE
 }
 
 /// `PDFA_STAGED`.

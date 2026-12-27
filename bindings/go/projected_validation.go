@@ -2527,18 +2527,23 @@ type PdfAVerdict struct {
 	Findings []ConformanceFinding
 	// Coverage: Which rule groups ran.
 	Coverage PdfACoverage
+	// Unreached: What the groups that ran did not get to, so that no finding is of it.
+	// Empty where they went through the whole document, as they do any whose
+	// pages have their own content, however many there are.
+	Unreached []Unreached
 }
 
 func (v PdfAVerdict) write(w *blockWriter) {
-	w.record(1281, 0, 3)
+	w.record(1281, 0, 4)
 	writeOption(w, v.Flavour, func(w *blockWriter, v Flavour) { v.write(w) })
 	writeList(w, v.Findings, func(w *blockWriter, v ConformanceFinding) { v.write(w) })
 	v.Coverage.write(w)
+	writeList(w, v.Unreached, func(w *blockWriter, v Unreached) { v.write(w) })
 }
 
 func readPdfAVerdict(r *blockReader) PdfAVerdict {
-	more := r.record(1281, 3)
-	v := PdfAVerdict{Flavour: readOption(r, readFlavour), Findings: readList(r, readConformanceFinding), Coverage: readPdfACoverage(r)}
+	more := r.record(1281, 4)
+	v := PdfAVerdict{Flavour: readOption(r, readFlavour), Findings: readList(r, readConformanceFinding), Coverage: readPdfACoverage(r), Unreached: readList(r, readUnreached)}
 	r.skip(more)
 	return v
 }
@@ -2666,19 +2671,24 @@ type PdfUaVerdict struct {
 	// Abstained: Every clause of the part this build did not decide, staged or
 	// undecidable. Never empty.
 	Abstained []PdfUaAbstention
+	// Unreached: What the groups that ran did not get to of the document, so that no
+	// finding is of it. Empty where they went through the whole of it, as they
+	// do any whose pages have their own content, however many there are.
+	Unreached []Unreached
 }
 
 func (v PdfUaVerdict) write(w *blockWriter) {
-	w.record(1287, 0, 4)
+	w.record(1287, 0, 5)
 	writeOption(w, v.Part, func(w *blockWriter, v PdfUaPart) { w.arm(1286, int(v)) })
 	writeList(w, v.Findings, func(w *blockWriter, v ConformanceFinding) { v.write(w) })
 	v.Coverage.write(w)
 	writeList(w, v.Abstained, func(w *blockWriter, v PdfUaAbstention) { v.write(w) })
+	writeList(w, v.Unreached, func(w *blockWriter, v Unreached) { v.write(w) })
 }
 
 func readPdfUaVerdict(r *blockReader) PdfUaVerdict {
-	more := r.record(1287, 4)
-	v := PdfUaVerdict{Part: readOption(r, func(r *blockReader) PdfUaPart { return readArm[PdfUaPart](r, 1286) }), Findings: readList(r, readConformanceFinding), Coverage: readPdfUaCoverage(r), Abstained: readList(r, readPdfUaAbstention)}
+	more := r.record(1287, 5)
+	v := PdfUaVerdict{Part: readOption(r, func(r *blockReader) PdfUaPart { return readArm[PdfUaPart](r, 1286) }), Findings: readList(r, readConformanceFinding), Coverage: readPdfUaCoverage(r), Abstained: readList(r, readPdfUaAbstention), Unreached: readList(r, readUnreached)}
 	r.skip(more)
 	return v
 }
@@ -2841,20 +2851,25 @@ type PdfXVerdict struct {
 	// Abstained: Every clause of the claimed level this build did not decide. Empty
 	// only for a file that claims nothing.
 	Abstained []PdfXAbstention
+	// Unreached: What the groups that ran did not get to of the document, so that no
+	// finding is of it. Empty where they went through the whole of it, as they
+	// do any whose pages have their own content, however many there are.
+	Unreached []Unreached
 }
 
 func (v PdfXVerdict) write(w *blockWriter) {
-	w.record(1294, 0, 5)
+	w.record(1294, 0, 6)
 	writeOption(w, v.Claim, func(w *blockWriter, v PdfXClaim) { v.write(w) })
 	writeOption(w, v.Flavour, func(w *blockWriter, v PdfXFlavour) { w.arm(1292, int(v)) })
 	writeList(w, v.Findings, func(w *blockWriter, v ConformanceFinding) { v.write(w) })
 	v.Coverage.write(w)
 	writeList(w, v.Abstained, func(w *blockWriter, v PdfXAbstention) { v.write(w) })
+	writeList(w, v.Unreached, func(w *blockWriter, v Unreached) { v.write(w) })
 }
 
 func readPdfXVerdict(r *blockReader) PdfXVerdict {
-	more := r.record(1294, 5)
-	v := PdfXVerdict{Claim: readOption(r, readPdfXClaim), Flavour: readOption(r, func(r *blockReader) PdfXFlavour { return readArm[PdfXFlavour](r, 1292) }), Findings: readList(r, readConformanceFinding), Coverage: readPdfXCoverage(r), Abstained: readList(r, readPdfXAbstention)}
+	more := r.record(1294, 6)
+	v := PdfXVerdict{Claim: readOption(r, readPdfXClaim), Flavour: readOption(r, func(r *blockReader) PdfXFlavour { return readArm[PdfXFlavour](r, 1292) }), Findings: readList(r, readConformanceFinding), Coverage: readPdfXCoverage(r), Abstained: readList(r, readPdfXAbstention), Unreached: readList(r, readUnreached)}
 	r.skip(more)
 	return v
 }
@@ -2882,6 +2897,68 @@ func readStagedRule(r *blockReader) StagedRule {
 	r.skip(more)
 	return v
 }
+
+// Unreached: Something of a document that a validator did not get to, so that no rule was held to it.
+type Unreached struct {
+	// What: What it is.
+	What UnreachedPart
+	// Page: The first page of what was left, counted from 0. `None` where it is of no page.
+	Page *uint32
+	// Object: The first object of what was left, where it is one.
+	Object *ObjRef
+}
+
+func (v Unreached) write(w *blockWriter) {
+	w.record(1457, 0, 3)
+	w.arm(1458, int(v.What))
+	writeOption(w, v.Page, func(w *blockWriter, v uint32) { w.uint(uint64(v)) })
+	writeOption(w, v.Object, func(w *blockWriter, v ObjRef) { v.write(w) })
+}
+
+func readUnreached(r *blockReader) Unreached {
+	more := r.record(1457, 3)
+	v := Unreached{What: readArm[UnreachedPart](r, 1458), Page: readOption(r, readUint[uint32]), Object: readOption(r, readObjRef)}
+	r.skip(more)
+	return v
+}
+
+// UnreachedPart: The kind of what a validator did not get to (`Unreached`).
+type UnreachedPart int
+
+// The arms of UnreachedPart.
+const (
+	// UnreachedPartPages: A page and those after it, which nobody looked at: the document has more of them, or has
+	// them in more ways, than this engine reads of one, or a walk of them stopped there.
+	UnreachedPartPages UnreachedPart = 0
+	// UnreachedPartContent: What a page draws and what the pages after it do: their content, and the looks of their
+	// annotations.
+	UnreachedPartContent UnreachedPart = 1
+	// UnreachedPartForm: A form that is drawn deeper within others than this engine runs content
+	// (`tinker_pdf_content::MAX_FORM_DEPTH`).
+	UnreachedPartForm UnreachedPart = 2
+	// UnreachedPartStream: The data of a stream, of content, a font's program or a packet, or the rest of it: its
+	// filters do not give it, or there is more than this engine reads of one.
+	UnreachedPartStream UnreachedPart = 3
+	// UnreachedPartAnnotations: The annotations of a page and of the pages after it.
+	UnreachedPartAnnotations UnreachedPart = 4
+	// UnreachedPartFonts: A font and those after it: their programs, and the codes that are drawn with them.
+	UnreachedPartFonts UnreachedPart = 5
+	// UnreachedPartColours: Colours: an output intent and those after it, a colour space and those after it or what it
+	// has deep within it, or whether the spot colours of one name are one.
+	UnreachedPartColours UnreachedPart = 6
+	// UnreachedPartMetadata: The metadata of a page and of the pages after it.
+	UnreachedPartMetadata UnreachedPart = 7
+	// UnreachedPartPacket: The rest of a packet of metadata, a page's or the document's own, that has more in it than
+	// this engine reads of one.
+	UnreachedPartPacket UnreachedPart = 8
+	// UnreachedPartStructure: The logical structure, past the elements that this engine reads of one.
+	UnreachedPartStructure UnreachedPart = 9
+	// UnreachedPartObjects: An object and those after it.
+	UnreachedPartObjects UnreachedPart = 10
+	// UnreachedPartObject: The rest of an object, which has more entries or items, or they stand deeper within each
+	// other, than this engine reads of one.
+	UnreachedPartObject UnreachedPart = 11
+)
 
 // ValidatePdfa: What this build makes of the document's PDF/A claim (ISO 19005).
 func (v *Document) ValidatePdfa() (answer PdfAVerdict, err error) {
@@ -3102,7 +3179,8 @@ func (v PdfACoverage) IsComplete() (answer bool, err error) {
 	return out != 0, nil
 }
 
-// FoundNothing: Whether this build found anything wrong.
+// FoundNothing: Whether the groups that ran went through the whole document and found
+// nothing wrong.
 func (v PdfAVerdict) FoundNothing() (answer bool, err error) {
 	c := new(crossing)
 	defer c.free()
@@ -3190,7 +3268,8 @@ func (v PdfUaPart) Number() (answer uint8, err error) {
 	return uint8(out), nil
 }
 
-// FoundNothing: Whether this build found anything wrong.
+// FoundNothing: Whether the groups that ran went through the whole document and found
+// nothing wrong.
 func (v PdfUaVerdict) FoundNothing() (answer bool, err error) {
 	c := new(crossing)
 	defer c.free()
@@ -3300,7 +3379,8 @@ func (v PdfXFlavour) Standard() (answer string, err error) {
 	return *takeText(out, outLen), nil
 }
 
-// FoundNothing: Whether this build found anything wrong.
+// FoundNothing: Whether the groups that ran went through the whole document and found
+// nothing wrong.
 func (v PdfXVerdict) FoundNothing() (answer bool, err error) {
 	c := new(crossing)
 	defer c.free()
@@ -3311,6 +3391,9 @@ func (v PdfXVerdict) FoundNothing() (answer bool, err error) {
 	}
 	return out != 0, nil
 }
+
+// MaxJudgedMultiple: How many bytes one walk of a verdict reads for each byte of the file.
+func MaxJudgedMultiple() uint64 { return uint64(C.tpdf_max_judged_multiple()) }
 
 // PdfaStaged: Every rule the syntax and metadata groups know they are not running.
 func PdfaStaged() (answer []StagedRule, err error) {

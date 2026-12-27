@@ -164,10 +164,7 @@ public enum KeyDefect
     IdentifierIsNotAUuid = 1,
 }
 
-/// <summary>
-/// What <c>encryption.xml</c> said, once it has been agreed that all of it is
-/// obfuscation.
-/// </summary>
+/// <summary>What <c>encryption.xml</c> said.</summary>
 public sealed partial class EpubOcfEncryption : IDisposable
 {
     private EpubOcfEncryption(IntPtr raw) => Handle = new LiveHandle(raw, Native.tpdf_epub_ocf_encryption_free);
@@ -184,6 +181,14 @@ public sealed partial class EpubOcfEncryption : IDisposable
     {
         Native.Check(Native.tpdf_epub_ocf_encryption_default(out var answer));
         return global::TinkerPdf.EpubOcfEncryption.Own(answer);
+    }
+
+    /// <summary>The encrypted resources, in document order.</summary>
+    public IReadOnlyList<EncryptedResource> Encrypted()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_epub_ocf_encryption_encrypted(call.Lend(Handle), out var answer));
+        return Crossing.Take(answer, r => r.List(Codec.ReadEncryptedResource));
     }
 
     /// <summary>The obfuscated resources, in document order.</summary>
@@ -237,7 +242,7 @@ public enum MimetypeDefect
     WrongMediaType = 4,
 }
 
-/// <summary>One <c>&lt;EncryptedData&gt;</c> this build is willing to see.</summary>
+/// <summary>A resource under one of the two obfuscations.</summary>
 /// <param name="Path">The container path its <c>&lt;CipherReference URI&gt;</c> resolves to.</param>
 /// <param name="Algorithm">Which algorithm.</param>
 public sealed partial record Obfuscated(string Path, Obfuscation Algorithm) : IValue
@@ -291,7 +296,10 @@ public sealed partial class Ocf : IDisposable
         return Crossing.Take(answer, Codec.ReadRootfile);
     }
 
-    /// <summary>What <c>encryption.xml</c> said, or an empty answer when there is none.</summary>
+    /// <summary>
+    /// What <c>encryption.xml</c> said, or an empty answer when there is none. What it
+    /// says is encrypted is not read from then on (<c>Ocf::read</c>).
+    /// </summary>
     public EpubOcfEncryption Encryption()
     {
         using var call = new Crossing();
@@ -305,6 +313,17 @@ public sealed partial class Ocf : IDisposable
         using var call = new Crossing();
         Native.Check(Native.tpdf_ocf_index_of(call.Lend(Handle), Native.Text(item, nameof(item)), out var has, out var answer));
         return has == 0 ? null : answer;
+    }
+
+    /// <summary>
+    /// Whether an entry is encrypted: by <c>Ocf::encryption</c>, once that has been
+    /// read, or by the archive itself, which §4.3.2 forbids a container.
+    /// </summary>
+    public bool IsEncrypted(ulong index)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_ocf_is_encrypted(call.Lend(Handle), index, out var answer));
+        return answer != 0;
     }
 
     /// <summary>What each archive entry turned out to be, in the archive's own order.</summary>
@@ -562,8 +581,9 @@ public sealed partial class EpubPackagePackage : IDisposable
     public void Dispose() => Handle.Dispose();
 
     /// <summary>
-    /// §3.5.1's fallback chain, walked from a spine item to the content
-    /// document that will actually be laid out.
+    /// The content document that a spine item is laid out as: the first of its
+    /// manifest fallback chain (§3.5.1), itself included, that asks for nothing
+    /// this build does not do, or else the first.
     /// </summary>
     public EpubPackageItem ContentDocument(EpubPackageItem start)
     {
@@ -860,6 +880,17 @@ public sealed partial record SpineItem(string Idref, bool Linear, IReadOnlyList<
     }
 }
 
+/// <summary>
+/// A resource that is encrypted: what the container holds of it is of no use
+/// without a key, and this build has none.
+/// </summary>
+/// <param name="Path">The container path its <c>&lt;CipherReference URI&gt;</c> resolves to.</param>
+/// <param name="Algorithm">The algorithm its <c>&lt;EncryptionMethod&gt;</c> names, or <c>None</c> where it has none: XML Encryption allows the algorithm to be implied by the key.</param>
+public sealed partial record EncryptedResource(string Path, string? Algorithm) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
 /// <summary>The facade's <c>epub</c>.</summary>
 public static partial class Epub
 {
@@ -1044,10 +1075,7 @@ public static partial class EpubOcf
         return Crossing.Take(answer, r => r.List(Codec.ReadRootfileRef));
     }
 
-    /// <summary>
-    /// Parses <c>META-INF/encryption.xml</c> far enough to know whether anything real is
-    /// encrypted.
-    /// </summary>
+    /// <summary>Parses <c>META-INF/encryption.xml</c> for which resources may be read, and how.</summary>
     public static EpubOcfEncryption ParseEncryption(byte[] bytes, EpubLimits limits)
     {
         using var call = new Crossing();
@@ -1319,6 +1347,16 @@ internal static partial class Codec
         w.Bool(v.Linear);
         w.List(v.Properties, (w, v) => w.Text(v));
     }
+
+    internal static EncryptedResource ReadEncryptedResource(BlockReader r)
+        => r.Done(r.Record(1459) - 2, new EncryptedResource(r.Text(), r.Option(r => r.Text())));
+
+    internal static void Write(BlockWriter w, EncryptedResource v)
+    {
+        w.Record(1459, 0, 2);
+        w.Text(v.Path);
+        w.Option(v.Algorithm, (w, v) => w.Text(v));
+    }
 }
 
 internal static partial class Native
@@ -1366,6 +1404,9 @@ internal static partial class Native
     internal static extern int tpdf_epub_ocf_encryption_default(out IntPtr @out);
 
     [DllImport(Library)]
+    internal static extern int tpdf_epub_ocf_encryption_encrypted(IntPtr epubOcfEncryption, out IntPtr @out);
+
+    [DllImport(Library)]
     internal static extern int tpdf_epub_ocf_encryption_entries(IntPtr epubOcfEncryption, out IntPtr @out);
 
     [DllImport(Library)]
@@ -1379,6 +1420,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_ocf_index_of(IntPtr ocf, byte[]? item, out int hasOut, out ulong @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_ocf_is_encrypted(IntPtr ocf, ulong index, out int @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_ocf_items(IntPtr ocf, out IntPtr @out);

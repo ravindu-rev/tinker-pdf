@@ -325,6 +325,10 @@ pub fn default_of(of: u16, cx: &crate::Cx) -> Option<crate::Node> {
         1421 => <tinker_pdf::EncryptionDictionary>::default().take(cx),
         1428 => <tinker_pdf::Unlocked>::default().take(cx),
         1434 => <tinker_pdf::Typography>::default().take(cx),
+        1446 => <tinker_pdf::PwgImageBox>::default().take(cx),
+        1447 => <tinker_pdf::PwgMediaPosition>::default().take(cx),
+        1455 => <tinker_pdf::PwgVendor>::default().take(cx),
+        1464 => <tinker_pdf::signature::UsageRights>::default().take(cx),
         _ => return None,
     })
 }

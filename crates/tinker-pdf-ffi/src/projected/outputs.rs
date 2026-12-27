@@ -114,6 +114,113 @@ pub type TpdfVectorScope = TpdfValue;
 /// What reading a page's items had to tolerate (ruling 10).
 pub type TpdfVectorWarning = TpdfValue;
 
+/// `PwgColorSpace`.
+///
+/// What a sample of a page's bitmap is: the header's `ColorSpace` (4.3.1.4,
+/// Table 3).
+pub type TpdfPwgColorSpace = TpdfValue;
+
+/// `PwgEdge`.
+///
+/// The edge of the paper that goes into the printer first: the header's
+/// `LeadingEdge` (4.3.2.3, Table 4). A bitmap's first row lies along it.
+pub type TpdfPwgEdge = TpdfValue;
+
+/// `PwgError`.
+///
+/// Why a page was not written into a stream of PWG Raster, or a stream not
+/// finished. Nothing of the page is in the stream.
+pub type TpdfPwgError = TpdfValue;
+
+/// `PwgImageBox`.
+///
+/// The part of a page that has something on it: the header's `ImageBoxLeft`,
+/// `ImageBoxTop`, `ImageBoxRight` and `ImageBoxBottom` (4.3.2.9).
+pub type TpdfPwgImageBox = TpdfValue;
+
+/// `PwgMediaPosition`.
+///
+/// Where the paper comes from: the header's `MediaPosition` (4.3.1.7,
+/// Table 5).
+pub type TpdfPwgMediaPosition = TpdfValue;
+
+/// `PwgOrientation`.
+///
+/// Which way up a page is read: the header's `Orientation` (4.3.1.8,
+/// Table 6).
+pub type TpdfPwgOrientation = TpdfValue;
+
+/// `PwgPage`.
+///
+/// **What the header of a page of PWG Raster says** (4.3, Table 1), beside
+/// what is read off the page's bitmap: its `Width`, `Height` and
+/// `BytesPerLine`. Every other field is one of these, or for `TotalPageCount`
+/// the stream's.
+pub type TpdfPwgPage = TpdfValue;
+
+/// `PwgQuality`.
+///
+/// How well a page is printed: the header's `PrintQuality` (4.3.1.9,
+/// Table 7).
+pub type TpdfPwgQuality = TpdfValue;
+
+/// `PwgRaster`.
+///
+/// **A stream of PWG Raster** in memory (4.1): the word it begins with and then
+/// each page that is added, its header and its bitmap. A stream of no page is
+/// one.
+///
+/// Opaque. One a call hands over is its caller's, and is released by
+/// [`tpdf_pwg_raster_free`].
+pub struct TpdfPwgRaster {
+    held: Held<tinker_pdf::PwgRaster>,
+}
+
+tinker_pdf_values::holds!(TpdfPwgRaster, tinker_pdf::PwgRaster);
+crossing::shared!(TpdfPwgRaster);
+
+/// Releases a `PwgRaster`. Null is fine.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_pwg_raster_free(pwg_raster: *mut TpdfPwgRaster) {
+    crossing::free(pwg_raster);
+}
+
+/// `PwgSheetBack`.
+///
+/// How a printer takes the bitmap of a sheet's back: its
+/// `pwg-raster-document-sheet-back` (5.1.1). With `PwgSides` it decides the
+/// header's `CrossFeedTransform` and `FeedTransform` (4.3.2.8, Table 9), and
+/// the bitmap is turned round so.
+pub type TpdfPwgSheetBack = TpdfValue;
+
+/// `PwgSides`.
+///
+/// The sides of a sheet that are printed on: the header's `Duplex` and
+/// `Tumble` (4.3.3.2, Table 10).
+pub type TpdfPwgSides = TpdfValue;
+
+/// `PwgType`.
+///
+/// The colour space and the depth of a page's samples: one of the pairs a
+/// printer lists in `pwg-raster-document-type-supported` (5.1.3, Table 12).
+pub type TpdfPwgType = TpdfValue;
+
+/// `PwgVendor`.
+///
+/// What a vendor of printers puts into a header: `VendorIdentifier`,
+/// `VendorLength` and `VendorData` (4.3.2.11).
+pub type TpdfPwgVendor = TpdfValue;
+
+/// `PwgWhen`.
+///
+/// When a printer does a thing that finishes a page: the header's `CutMedia`
+/// and `Jog` (4.3.1.14, Table 8).
+pub type TpdfPwgWhen = TpdfValue;
+
 /// The facade's default of `Drawing`, to set the fields of.
 ///
 /// # Safety
@@ -182,6 +289,50 @@ pub unsafe extern "C" fn tpdf_vector_page_default(out: *mut *mut TpdfVectorPage)
     crossing::call(|cx| {
         crossing::ready(out)?;
         crossing::hand(out, <tinker_pdf::VectorPage>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `PwgImageBox`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_pwg_image_box_default(out: *mut *mut TpdfPwgImageBox) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::PwgImageBox>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `PwgMediaPosition`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_pwg_media_position_default(
+    out: *mut *mut TpdfPwgMediaPosition,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::PwgMediaPosition>::default(), cx);
+        Ok(())
+    })
+}
+
+/// The facade's default of `PwgVendor`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_pwg_vendor_default(out: *mut *mut TpdfPwgVendor) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::PwgVendor>::default(), cx);
         Ok(())
     })
 }
@@ -1418,6 +1569,260 @@ pub unsafe extern "C" fn tpdf_progressive_render_step(
             tinker_pdf::ProgressiveRender::step(progressive_render, budget),
             cx,
         );
+        Ok(())
+    })
+}
+
+/// `PwgPage::new`.
+///
+/// A page of `samples` at `resolution` pixels to an inch both ways, on one
+/// side of a sheet, and everything else at its default.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_pwg_page_new(
+    samples: *const TpdfPwgType,
+    resolution: u32,
+    out: *mut *mut TpdfPwgPage,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let samples: tinker_pdf::PwgType =
+            crossing::made(crossing::given(samples, "samples")?, "samples", cx)?;
+        let resolution = Node::Uint(u64::from(resolution));
+        let resolution: u32 = crossing::made(&resolution, "resolution", cx)?;
+        crossing::hand(out, tinker_pdf::PwgPage::new(samples, resolution), cx);
+        Ok(())
+    })
+}
+
+/// `PwgRaster::add`.
+///
+/// Adds a page that is drawn. Its samples are the ones
+/// `PwgPage::samples` says: those of the bitmap where it has them, as it
+/// does when it was rendered in `PwgType::pixel_format`, and else each
+/// colour as `Bitmap::converted` re-expresses it; `AdobeRgb` from the
+/// light of sRGB; and one bit from the bitmap's grey, halftoned by
+/// `PwgPage::screening` as `Bitmap::to_netpbm` halftones it. What the
+/// bitmap's alpha leaves open is white paper.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_pwg_raster_add(
+    pwg_raster: *mut TpdfPwgRaster,
+    bitmap: *const TpdfBitmap,
+    page: *const TpdfPwgPage,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        let pwg_raster = crossing::changed(pwg_raster, "pwg_raster")?;
+        let bitmap = crossing::held(bitmap, "bitmap")?;
+        let page: tinker_pdf::PwgPage = crossing::made(crossing::given(page, "page")?, "page", cx)?;
+        tinker_pdf::PwgRaster::add(pwg_raster, bitmap, &page)
+            .map_err(|error| crossing::refused(error, cx))?;
+        Ok(())
+    })
+}
+
+/// `PwgRaster::add_bilevel`.
+///
+/// Adds a page of one bit a pixel (`crate::Page::render_bilevel`), as
+/// `Black` or as `Sgray`.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_pwg_raster_add_bilevel(
+    pwg_raster: *mut TpdfPwgRaster,
+    bilevel: *const TpdfBilevel,
+    page: *const TpdfPwgPage,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        let pwg_raster = crossing::changed(pwg_raster, "pwg_raster")?;
+        let bilevel: tinker_pdf::Bilevel =
+            crossing::made(crossing::given(bilevel, "bilevel")?, "bilevel", cx)?;
+        let page: tinker_pdf::PwgPage = crossing::made(crossing::given(page, "page")?, "page", cx)?;
+        tinker_pdf::PwgRaster::add_bilevel(pwg_raster, &bilevel, &page)
+            .map_err(|error| crossing::refused(error, cx))?;
+        Ok(())
+    })
+}
+
+/// `PwgRaster::add_separations`.
+///
+/// Adds the plates of a page (`crate::Page::separations`), each a
+/// colorant of the bitmap, in their order: as `Device` of as many
+/// colorants, or as `Cmyk` or `Black` where they are the plates of those
+/// inks, at eight bits.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_pwg_raster_add_separations(
+    pwg_raster: *mut TpdfPwgRaster,
+    separations: *const TpdfSeparations,
+    page: *const TpdfPwgPage,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        let pwg_raster = crossing::changed(pwg_raster, "pwg_raster")?;
+        let separations: tinker_pdf::Separations = crossing::made(
+            crossing::given(separations, "separations")?,
+            "separations",
+            cx,
+        )?;
+        let page: tinker_pdf::PwgPage = crossing::made(crossing::given(page, "page")?, "page", cx)?;
+        tinker_pdf::PwgRaster::add_separations(pwg_raster, &separations, &page)
+            .map_err(|error| crossing::refused(error, cx))?;
+        Ok(())
+    })
+}
+
+/// `PwgRaster::finish`.
+///
+/// The stream, or what is left of it after `PwgRaster::take`.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_pwg_raster_finish(
+    pwg_raster: *const TpdfPwgRaster,
+    out: *mut *mut TpdfBuffer,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let pwg_raster = crossing::held(pwg_raster, "pwg_raster")?.clone();
+        crossing::hand_bytes(
+            out,
+            Some(
+                tinker_pdf::PwgRaster::finish(pwg_raster)
+                    .map_err(|error| crossing::refused(error, cx))?
+                    .to_vec(),
+            ),
+        );
+        Ok(())
+    })
+}
+
+/// `PwgRaster::new`.
+///
+/// A stream of `total_pages` pages, which each header states as
+/// `TotalPageCount` (4.3.2.7) and `PwgRaster::finish` holds it to: 0
+/// where the number isn't known.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_pwg_raster_new(
+    total_pages: u32,
+    out: *mut *mut TpdfPwgRaster,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let total_pages = Node::Uint(u64::from(total_pages));
+        let total_pages: u32 = crossing::made(&total_pages, "total_pages", cx)?;
+        crossing::hand_object(out, Some(tinker_pdf::PwgRaster::new(total_pages)));
+        Ok(())
+    })
+}
+
+/// `PwgRaster::take`.
+///
+/// What was written since this was last asked, for whoever hands a long
+/// stream on as it is made; the rest is `PwgRaster::finish`'s.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_pwg_raster_take_value(
+    pwg_raster: *mut TpdfPwgRaster,
+    out: *mut *mut TpdfBuffer,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let pwg_raster = crossing::changed(pwg_raster, "pwg_raster")?;
+        crossing::hand_bytes(out, Some(tinker_pdf::PwgRaster::take(pwg_raster).to_vec()));
+        Ok(())
+    })
+}
+
+/// `PwgType::from_keyword`.
+///
+/// The type a printer's keyword names, as `srgb_8`, `sgray_1` or
+/// `device4_16` (9.3); `None` for one the standard doesn't have.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_pwg_type_from_keyword(
+    keyword: *const c_char,
+    out: *mut *mut TpdfPwgType,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let keyword: &str = crossing::there(crossing::text(keyword, "keyword")?, "keyword")?.into();
+        crossing::hand(out, tinker_pdf::PwgType::from_keyword(keyword), cx);
+        Ok(())
+    })
+}
+
+/// `PwgType::keyword`.
+///
+/// The keyword a printer lists this type by; `None` where the standard has
+/// no such type.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_pwg_type_keyword(
+    pwg_type: *const TpdfPwgType,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let pwg_type: tinker_pdf::PwgType =
+            crossing::made(crossing::given(pwg_type, "pwg_type")?, "pwg_type", cx)?;
+        crossing::hand_text(
+            out,
+            out_len,
+            tinker_pdf::PwgType::keyword(pwg_type).map(|own| own.to_string()),
+        );
+        Ok(())
+    })
+}
+
+/// `PwgType::pixel_format`.
+///
+/// The format to render a page in for this type
+/// (`crate::RenderOptions::format`; one of ink asks for
+/// `crate::RenderOptions::allow_cmyk` too): the one whose samples are
+/// written as they are, or for one bit the grey that is halftoned. `None`
+/// for the plates of a device, which `crate::Page::separations` draws,
+/// and for a type the standard doesn't have.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_pwg_type_pixel_format(
+    pwg_type: *const TpdfPwgType,
+    out: *mut *mut TpdfPixelFormatValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let pwg_type: tinker_pdf::PwgType =
+            crossing::made(crossing::given(pwg_type, "pwg_type")?, "pwg_type", cx)?;
+        crossing::hand(out, tinker_pdf::PwgType::pixel_format(pwg_type), cx);
         Ok(())
     })
 }

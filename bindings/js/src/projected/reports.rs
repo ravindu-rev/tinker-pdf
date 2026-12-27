@@ -119,8 +119,9 @@ export type ArchiveWarning =
   | { kind: "svg_image_unresolved"; item: string; images: number }
   /**
    * An `<img>` in an XHTML content document that **did not become a box on
-   * the page**, with the number of them in that document that failed the
-   * same way.
+   * the page**, or an `<object>` that did not and that has nothing in it to
+   * be shown instead, with the number of them in that document that failed
+   * the same way.
    */
   | { kind: "image_not_drawn"; item: string; defect: ImageDefect; images: number }
   /**
@@ -223,7 +224,12 @@ export type ArchiveWarning =
    * where the canvas that the frames are put on is past it. The pages before
    * the bound are all there, so the document is one that stops short.
    */
-  | { kind: "frames_left_out"; frames: number };
+  | { kind: "frames_left_out"; frames: number }
+  /**
+   * A file of a book's container is encrypted, and this build has no key to it
+   * (OCF, EPUB 3.3 §4.2.6.3.2).
+   */
+  | { kind: "encrypted_resource"; item: string };
 /** What this crate could not honour, said out loud. */
 export type BoxLayoutWarning =
   /**
@@ -1220,7 +1226,13 @@ export type SpineDefect =
    * Layout or fragmentation refused the document: one of
    * `tinker-pdf-layout`'s caps fired, or the page box has no usable area.
    */
-  | { kind: "not_fragmented" };
+  | { kind: "not_fragmented" }
+  /**
+   * The content document is encrypted, and this build has no key to it
+   * (`ocf::Ocf::is_encrypted`). The pages of a book that are not encrypted are
+   * drawn all the same: OCF encrypts each file by itself (§4.2.6.3.2).
+   */
+  | { kind: "encrypted" };
 /**
  * What translating a document written in another language into the EPUB
  * reader's tree had to do (tier 5's Markdown and FB2 rows), reported as

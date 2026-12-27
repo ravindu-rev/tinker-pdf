@@ -135,6 +135,9 @@ final class NativeValidation {
     static final Native.Function tpdf_pdf_x_verdict_found_nothing =
             Native.lazy("tpdf_pdf_x_verdict_found_nothing", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_max_judged_multiple =
+            Native.lazy("tpdf_max_judged_multiple", Native.LONG);
+
     static final Native.Function tpdf_pdfa_staged =
             Native.lazy("tpdf_pdfa_staged", Native.INT, Native.ADDRESS);
 

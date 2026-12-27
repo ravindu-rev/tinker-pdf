@@ -15,6 +15,12 @@ final class NativeSeparations {
     static final Native.Function tpdf_page_spot_colorants =
             Native.lazy("tpdf_page_spot_colorants", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_plate_new =
+            Native.lazy("tpdf_plate_new", Native.INT, Native.ADDRESS, Native.LONG, Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS);
+
+    static final Native.Function tpdf_separations_new =
+            Native.lazy("tpdf_separations_new", Native.INT, Native.INT, Native.INT, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_max_plate_bytes =
             Native.lazy("tpdf_max_plate_bytes", Native.LONG);
 }

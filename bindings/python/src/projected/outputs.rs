@@ -23,6 +23,16 @@ pub struct PyProgressiveRender {
 
 tinker_pdf_values::holds!(PyProgressiveRender, tinker_pdf::ProgressiveRender);
 
+/// **A stream of PWG Raster** in memory (4.1): the word it begins with and then
+/// each page that is added, its header and its bitmap. A stream of no page is
+/// one.
+#[pyclass(name = "PwgRaster", module = "tinker_pdf")]
+pub struct PyPwgRaster {
+    held: Held<tinker_pdf::PwgRaster>,
+}
+
+tinker_pdf_values::holds!(PyPwgRaster, tinker_pdf::PwgRaster);
+
 /// The family components read by their count alone are in: one is grey,
 /// four CMYK, any other count RGB — the reading `sc` takes with no space
 /// named.
@@ -885,9 +895,202 @@ fn progressive_render_step(
     )
 }
 
+/// A page of `samples` at `resolution` pixels to an inch both ways, on one
+/// side of a sheet, and everything else at its default.
+#[pyfunction]
+#[pyo3(name = "new", signature = (samples, resolution))]
+fn pwg_page_new(
+    py: Python<'_>,
+    samples: &Bound<'_, PyAny>,
+    resolution: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let samples = crossing::node(samples, "#1454;", "samples")?;
+    let samples: tinker_pdf::PwgType = crossing::made(&samples, "samples", &cx)?;
+    let resolution = crossing::node(resolution, "u32", "resolution")?;
+    let resolution: u32 = crossing::made(&resolution, "resolution", &cx)?;
+    crossing::give(
+        py,
+        tinker_pdf::PwgPage::new(samples, resolution),
+        "#1449;",
+        &cx,
+    )
+}
+
+/// Adds a page that is drawn. Its samples are the ones
+/// `PwgPage::samples` says: those of the bitmap where it has them, as it
+/// does when it was rendered in `PwgType::pixel_format`, and else each
+/// colour as `Bitmap::converted` re-expresses it; `AdobeRgb` from the
+/// light of sRGB; and one bit from the bitmap's grey, halftoned by
+/// `PwgPage::screening` as `Bitmap::to_netpbm` halftones it. What the
+/// bitmap's alpha leaves open is white paper.
+#[pyfunction]
+#[pyo3(name = "add", signature = (this, bitmap, page))]
+fn pwg_raster_add(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::outputs::PyPwgRaster>,
+    bitmap: &Bound<'_, crate::objects::PyBitmap>,
+    page: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let mut this = this.try_borrow_mut()?;
+    let this = crossing::changed(&mut *this, "pwg_raster")?;
+    let bitmap = bitmap.try_borrow()?;
+    let bitmap = crossing::lent(&*bitmap, "bitmap")?;
+    let page = crossing::node(page, "#1449;", "page")?;
+    let page: tinker_pdf::PwgPage = crossing::made(&page, "page", &cx)?;
+    py.detach(|| tinker_pdf::PwgRaster::add(this, bitmap, &page))
+        .map_err(|error| crossing::refused(py, error, "#1445;", &cx))?;
+    crossing::give(py, (), "n", &cx)
+}
+
+/// Adds a page of one bit a pixel (`crate::Page::render_bilevel`), as
+/// `Black` or as `Sgray`.
+#[pyfunction]
+#[pyo3(name = "add_bilevel", signature = (this, bilevel, page))]
+fn pwg_raster_add_bilevel(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::outputs::PyPwgRaster>,
+    bilevel: &Bound<'_, PyAny>,
+    page: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let mut this = this.try_borrow_mut()?;
+    let this = crossing::changed(&mut *this, "pwg_raster")?;
+    let bilevel = crossing::node(bilevel, "#100;", "bilevel")?;
+    let bilevel: tinker_pdf::Bilevel = crossing::made(&bilevel, "bilevel", &cx)?;
+    let page = crossing::node(page, "#1449;", "page")?;
+    let page: tinker_pdf::PwgPage = crossing::made(&page, "page", &cx)?;
+    py.detach(|| tinker_pdf::PwgRaster::add_bilevel(this, &bilevel, &page))
+        .map_err(|error| crossing::refused(py, error, "#1445;", &cx))?;
+    crossing::give(py, (), "n", &cx)
+}
+
+/// Adds the plates of a page (`crate::Page::separations`), each a
+/// colorant of the bitmap, in their order: as `Device` of as many
+/// colorants, or as `Cmyk` or `Black` where they are the plates of those
+/// inks, at eight bits.
+#[pyfunction]
+#[pyo3(name = "add_separations", signature = (this, separations, page))]
+fn pwg_raster_add_separations(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::outputs::PyPwgRaster>,
+    separations: &Bound<'_, PyAny>,
+    page: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let mut this = this.try_borrow_mut()?;
+    let this = crossing::changed(&mut *this, "pwg_raster")?;
+    let separations = crossing::node(separations, "#176;", "separations")?;
+    let separations: tinker_pdf::Separations = crossing::made(&separations, "separations", &cx)?;
+    let page = crossing::node(page, "#1449;", "page")?;
+    let page: tinker_pdf::PwgPage = crossing::made(&page, "page", &cx)?;
+    py.detach(|| tinker_pdf::PwgRaster::add_separations(this, &separations, &page))
+        .map_err(|error| crossing::refused(py, error, "#1445;", &cx))?;
+    crossing::give(py, (), "n", &cx)
+}
+
+/// The stream, or what is left of it after `PwgRaster::take`.
+#[pyfunction]
+#[pyo3(name = "finish", signature = (this))]
+fn pwg_raster_finish(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::outputs::PyPwgRaster>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "pwg_raster")?.clone();
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::PwgRaster::finish(this))
+            .map_err(|error| crossing::refused(py, error, "#1445;", &cx))?,
+        "y",
+        &cx,
+    )
+}
+
+/// A stream of `total_pages` pages, which each header states as
+/// `TotalPageCount` (4.3.2.7) and `PwgRaster::finish` holds it to: 0
+/// where the number isn't known.
+#[pyfunction]
+#[pyo3(name = "new", signature = (total_pages))]
+fn pwg_raster_new(py: Python<'_>, total_pages: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let total_pages = crossing::node(total_pages, "u32", "total_pages")?;
+    let total_pages: u32 = crossing::made(&total_pages, "total_pages", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::PwgRaster::new(total_pages)),
+        "#1451;",
+        &cx,
+    )
+}
+
+/// What was written since this was last asked, for whoever hands a long
+/// stream on as it is made; the rest is `PwgRaster::finish`'s.
+#[pyfunction]
+#[pyo3(name = "take", signature = (this))]
+fn pwg_raster_take(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::outputs::PyPwgRaster>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let mut this = this.try_borrow_mut()?;
+    let this = crossing::changed(&mut *this, "pwg_raster")?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::PwgRaster::take(this)),
+        "y",
+        &cx,
+    )
+}
+
+/// The type a printer's keyword names, as `srgb_8`, `sgray_1` or
+/// `device4_16` (9.3); `None` for one the standard doesn't have.
+#[pyfunction]
+#[pyo3(name = "from_keyword", signature = (keyword))]
+fn pwg_type_from_keyword(py: Python<'_>, keyword: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let keyword = crossing::node(keyword, "t", "keyword")?;
+    let keyword: &str = crossing::made(&keyword, "keyword", &cx)?;
+    crossing::give(
+        py,
+        tinker_pdf::PwgType::from_keyword(keyword),
+        "?#1454;",
+        &cx,
+    )
+}
+
+/// The keyword a printer lists this type by; `None` where the standard has
+/// no such type.
+#[pyfunction]
+#[pyo3(name = "keyword", signature = (this))]
+fn pwg_type_keyword(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#1454;", "pwg_type")?;
+    let this: tinker_pdf::PwgType = crossing::made(&this, "pwg_type", &cx)?;
+    crossing::give(py, tinker_pdf::PwgType::keyword(this), "?t", &cx)
+}
+
+/// The format to render a page in for this type
+/// (`crate::RenderOptions::format`; one of ink asks for
+/// `crate::RenderOptions::allow_cmyk` too): the one whose samples are
+/// written as they are, or for one bit the grey that is halftoned. `None`
+/// for the plates of a device, which `crate::Page::separations` draws,
+/// and for a type the standard doesn't have.
+#[pyfunction]
+#[pyo3(name = "pixel_format", signature = (this))]
+fn pwg_type_pixel_format(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#1454;", "pwg_type")?;
+    let this: tinker_pdf::PwgType = crossing::made(&this, "pwg_type", &cx)?;
+    crossing::give(py, tinker_pdf::PwgType::pixel_format(this), "?#162;", &cx)
+}
+
 /// Puts what the area has in the module.
 pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyProgressiveRender>()?;
+    module.add_class::<PyPwgRaster>()?;
     static_method(
         module,
         "ColorFamily",
@@ -1169,6 +1372,66 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "ProgressiveRender",
         "step",
         wrap_pyfunction!(progressive_render_step, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "PwgPage",
+        "new",
+        wrap_pyfunction!(pwg_page_new, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "PwgRaster",
+        "add",
+        wrap_pyfunction!(pwg_raster_add, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "PwgRaster",
+        "add_bilevel",
+        wrap_pyfunction!(pwg_raster_add_bilevel, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "PwgRaster",
+        "add_separations",
+        wrap_pyfunction!(pwg_raster_add_separations, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "PwgRaster",
+        "finish",
+        wrap_pyfunction!(pwg_raster_finish, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "PwgRaster",
+        "new",
+        wrap_pyfunction!(pwg_raster_new, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "PwgRaster",
+        "take",
+        wrap_pyfunction!(pwg_raster_take, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "PwgType",
+        "from_keyword",
+        wrap_pyfunction!(pwg_type_from_keyword, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "PwgType",
+        "keyword",
+        wrap_pyfunction!(pwg_type_keyword, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "PwgType",
+        "pixel_format",
+        wrap_pyfunction!(pwg_type_pixel_format, module)?.into_any(),
     )?;
     add(
         module,

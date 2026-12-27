@@ -269,7 +269,10 @@ export type Preset =
    * is in, since both may be what was proofed.
    */
   | "prepress";
-/** Why `save_archival` wrote no file: every reason there is, each with its clause. */
+/**
+ * Why `save_archival` wrote no file: every reason there is, those of the standard's each with
+ * its clause.
+ */
 export interface NotArchival {
   /**
    * What the builder refuses to write under the profile (`ArchivalRefusal`), and what it
@@ -279,6 +282,13 @@ export interface NotArchival {
   refusals: ArchivalRefusal[];
   /** What else `Document::validate_pdfa` finds against the file that was to be written. */
   findings: ConformanceFinding[];
+  /**
+   * What of the file that was to be written no rule was held to: it has its pages read more
+   * than a verdict does (`MAX_JUDGED_MULTIPLE`), or a stream whose filters do not give its
+   * data. It says nothing against the document, and the file would claim what nobody has
+   * looked at.
+   */
+  unreached: Unreached[];
 }
 /** What is weak about an encryption a save was asked for. */
 export type EncryptionWeakness =

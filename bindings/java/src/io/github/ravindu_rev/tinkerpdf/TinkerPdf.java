@@ -241,7 +241,7 @@ public final class TinkerPdf {
         ARCHIVE_REFUSAL_UNREADABLE_CONTAINER,
         /** <code>ArchiveRefusal::RootfileMissing</code>: A container naming a package document the book does not hold (gap 31, milestone 3). */
         ARCHIVE_REFUSAL_ROOTFILE_MISSING,
-        /** <code>ArchiveRefusal::EncryptedResources</code>: A book whose resources are encrypted rather than obfuscated (gap 31, milestone 3). */
+        /** <code>ArchiveRefusal::EncryptedResources</code>: A book that has no page to read because it is encrypted rather than obfuscated: its package document is, or content documents of its spine are and no other can be read. */
         ARCHIVE_REFUSAL_ENCRYPTED_RESOURCES,
         /** <code>ArchiveRefusal::UnpaginatedBook</code>: An EPUB: recognised, read as far as its container goes, and not laid out (gap 31, milestone 3). */
         ARCHIVE_REFUSAL_UNPAGINATED_BOOK,
@@ -1179,7 +1179,7 @@ public final class TinkerPdf {
         ARCHIVAL_REFUSAL_LATER_VERSION,
         /** <code>ArchivalRefusal::UnreadableMetadata</code>: A document that is there already, whose metadata cannot be read, so that what it says cannot be kept beside what the file says under the profile. */
         ARCHIVAL_REFUSAL_UNREADABLE_METADATA,
-        /** <code>write::NotArchival</code>: Why <code>save_archival</code> wrote no file: every reason there is, each with its clause. */
+        /** <code>write::NotArchival</code>: Why <code>save_archival</code> wrote no file: every reason there is, those of the standard's each with its clause. */
         NOT_ARCHIVAL,
         /** <code>ArchiveRefusal::NotAMail</code>: Bytes opened as a mail that are none: what they begin with is no field of a message's header (RFC 5322 2.2), a name and a colon. */
         ARCHIVE_REFUSAL_NOT_A_MAIL,
@@ -1265,6 +1265,44 @@ public final class TinkerPdf {
         PRINT_MARKS_ERROR_UNREADABLE,
         /** <code>print_marks::PrintMarksError::Page</code>: A page could not be changed. */
         PRINT_MARKS_ERROR_PAGE,
+        /** <code>PwgError::Type</code>: The standard has no such type of samples (Table 12). */
+        PWG_ERROR_TYPE,
+        /** <code>PwgError::Picture</code>: The page has no pixels, or fewer than it says, or lines longer than a header can say. */
+        PWG_ERROR_PICTURE,
+        /** <code>PwgError::Samples</code>: The page's samples aren't of the type its header has, and aren't made into it: a bitmap of eight bits for one of sixteen, a destination's values for a space they aren't values of, plates of other colorants. */
+        PWG_ERROR_SAMPLES,
+        /** <code>PwgError::Resolution</code>: A resolution of nothing. */
+        PWG_ERROR_RESOLUTION,
+        /** <code>PwgError::PageSize</code>: The size that is stated, in points or by a media name, isn't the bitmap's at its resolution, which is <code>bitmap</code>. */
+        PWG_ERROR_PAGE_SIZE,
+        /** <code>PwgError::LeadingEdge</code>: The edge that is stated isn't the one the bitmap's rows lie along. */
+        PWG_ERROR_LEADING_EDGE,
+        /** <code>PwgError::ImageBox</code>: The image box that is stated has nothing in it, or isn't inside the bitmap. */
+        PWG_ERROR_IMAGE_BOX,
+        /** <code>PwgError::AlternatePrimary</code>: A colour to print in place of black, for a page of several colours. */
+        PWG_ERROR_ALTERNATE_PRIMARY,
+        /** <code>PwgError::Text</code>: A text longer than 63 characters, or with one that isn't ASCII's or is NUL: which field. */
+        PWG_ERROR_TEXT,
+        /** <code>PwgError::MediaPosition</code>: A tray or a roll of a number the standard has no value for. */
+        PWG_ERROR_MEDIA_POSITION,
+        /** <code>PwgError::VendorData</code>: More vendor data than a header has room for: how many octets. */
+        PWG_ERROR_VENDOR_DATA,
+        /** <code>PwgError::Pages</code>: The stream has another number of pages than its headers say. */
+        PWG_ERROR_PAGES,
+        /** <code>signature::ClearSignatureError::NoSuchField</code>: The document has no field of this name. */
+        CLEAR_SIGNATURE_ERROR_NO_SUCH_FIELD,
+        /** <code>signature::ClearSignatureError::NotASignatureField</code>: The field of this name is no signature field. */
+        CLEAR_SIGNATURE_ERROR_NOT_A_SIGNATURE_FIELD,
+        /** <code>signature::ClearSignatureError::NotSigned</code>: The signature field of this name has no signature. */
+        CLEAR_SIGNATURE_ERROR_NOT_SIGNED,
+        /** <code>signature::ClearSignatureError::IsCertification</code>: The signature is the document's certification (12.8.2.2), at this level: <code>clear</code> does not take that away, and <code>clear_certification</code> does. */
+        CLEAR_SIGNATURE_ERROR_IS_CERTIFICATION,
+        /** <code>signature::ClearSignatureError::IsNoCertification</code>: The signature in the field of this name certifies nothing, so <code>clear_certification</code> leaves it to <code>clear</code>. */
+        CLEAR_SIGNATURE_ERROR_IS_NO_CERTIFICATION,
+        /** <code>signature::ClearSignatureError::Certified</code>: Another signature certifies the document and permits no change (12.8.2.2). */
+        CLEAR_SIGNATURE_ERROR_CERTIFIED,
+        /** <code>signature::ClearSignatureError::Locked</code>: Another signature locks the field (12.8.2.4), or has a lock that is not read whole since the document's signatures say too much (<code>super::CoverageDefect::Unread</code>). */
+        CLEAR_SIGNATURE_ERROR_LOCKED,
         // </projected statuses>
     }
 

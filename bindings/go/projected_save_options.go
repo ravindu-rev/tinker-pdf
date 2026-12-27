@@ -449,7 +449,8 @@ const (
 	PresetPrepress Preset = 3
 )
 
-// NotArchival: Why `save_archival` wrote no file: every reason there is, each with its clause.
+// NotArchival: Why `save_archival` wrote no file: every reason there is, those of the standard's each with
+// its clause.
 type NotArchival struct {
 	// Refusals: What the builder refuses to write under the profile (`ArchivalRefusal`), and what it
 	// never meets that the save refuses, each reason once. Where the profile has something
@@ -457,17 +458,23 @@ type NotArchival struct {
 	Refusals []ArchivalRefusal
 	// Findings: What else `Document::validate_pdfa` finds against the file that was to be written.
 	Findings []ConformanceFinding
+	// Unreached: What of the file that was to be written no rule was held to: it has its pages read more
+	// than a verdict does (`MAX_JUDGED_MULTIPLE`), or a stream whose filters do not give its
+	// data. It says nothing against the document, and the file would claim what nobody has
+	// looked at.
+	Unreached []Unreached
 }
 
 func (v NotArchival) write(w *blockWriter) {
-	w.record(1368, 0, 2)
+	w.record(1368, 0, 3)
 	writeList(w, v.Refusals, func(w *blockWriter, v ArchivalRefusal) { w.value(v) })
 	writeList(w, v.Findings, func(w *blockWriter, v ConformanceFinding) { v.write(w) })
+	writeList(w, v.Unreached, func(w *blockWriter, v Unreached) { v.write(w) })
 }
 
 func readNotArchival(r *blockReader) NotArchival {
-	more := r.record(1368, 2)
-	v := NotArchival{Refusals: readList(r, readArchivalRefusal), Findings: readList(r, readConformanceFinding)}
+	more := r.record(1368, 3)
+	v := NotArchival{Refusals: readList(r, readArchivalRefusal), Findings: readList(r, readConformanceFinding), Unreached: readList(r, readUnreached)}
 	r.skip(more)
 	return v
 }

@@ -9,43 +9,53 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param findings Everything wrong that this build looked for, numbered by the claimed part — or by ISO 14289-1 when the file claims none, which is a presentation choice: the kind is what a caller matches on.
  * @param coverage Which rule groups ran.
  * @param abstained Every clause of the part this build did not decide, staged or undecidable. Never empty.
+ * @param unreached What the groups that ran did not get to of the document, so that no finding is of it. Empty where they went through the whole of it, as they do any whose pages have their own content, however many there are.
  */
-public record PdfUaVerdict(PdfUaPart part, java.util.List<ConformanceFinding> findings, PdfUaCoverage coverage, java.util.List<PdfUaAbstention> abstained) implements Value {
+public record PdfUaVerdict(PdfUaPart part, java.util.List<ConformanceFinding> findings, PdfUaCoverage coverage, java.util.List<PdfUaAbstention> abstained, java.util.List<Unreached> unreached) implements Value {
     static PdfUaVerdict read(BlockReader r) {
         r.record(1287);
-        return r.done(r.more(4), new PdfUaVerdict(r.option(x0 -> r.arm(1286, PdfUaPart.values())), r.list(ConformanceFinding::read), PdfUaCoverage.read(r), r.list(PdfUaAbstention::read)));
+        return r.done(r.more(5), new PdfUaVerdict(r.option(x0 -> r.arm(1286, PdfUaPart.values())), r.list(ConformanceFinding::read), PdfUaCoverage.read(r), r.list(PdfUaAbstention::read), r.list(Unreached::read)));
     }
 
     @Override
     public void write(BlockWriter w) {
-        w.record(1287, 0, 4);
+        w.record(1287, 0, 5);
         w.arm(1286, part);
         w.list(findings, (x0, v0) -> w.value(v0));
         w.value(coverage);
         w.list(abstained, (x0, v0) -> w.value(v0));
+        w.list(unreached, (x0, v0) -> w.value(v0));
     }
 
     /** The same with another {@link #part}. */
     public PdfUaVerdict withPart(PdfUaPart part) {
-        return new PdfUaVerdict(part, findings, coverage, abstained);
+        return new PdfUaVerdict(part, findings, coverage, abstained, unreached);
     }
 
     /** The same with another {@link #findings}. */
     public PdfUaVerdict withFindings(java.util.List<ConformanceFinding> findings) {
-        return new PdfUaVerdict(part, findings, coverage, abstained);
+        return new PdfUaVerdict(part, findings, coverage, abstained, unreached);
     }
 
     /** The same with another {@link #coverage}. */
     public PdfUaVerdict withCoverage(PdfUaCoverage coverage) {
-        return new PdfUaVerdict(part, findings, coverage, abstained);
+        return new PdfUaVerdict(part, findings, coverage, abstained, unreached);
     }
 
     /** The same with another {@link #abstained}. */
     public PdfUaVerdict withAbstained(java.util.List<PdfUaAbstention> abstained) {
-        return new PdfUaVerdict(part, findings, coverage, abstained);
+        return new PdfUaVerdict(part, findings, coverage, abstained, unreached);
     }
 
-    /** Whether this build found anything wrong. */
+    /** The same with another {@link #unreached}. */
+    public PdfUaVerdict withUnreached(java.util.List<Unreached> unreached) {
+        return new PdfUaVerdict(part, findings, coverage, abstained, unreached);
+    }
+
+    /**
+     * Whether the groups that ran went through the whole document and found
+     * nothing wrong.
+     */
     public boolean foundNothing() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.INT);

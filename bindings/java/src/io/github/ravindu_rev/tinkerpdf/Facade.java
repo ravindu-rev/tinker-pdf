@@ -202,6 +202,9 @@ public final class Facade {
      */
     public static final long MAX_VECTOR_BYTES = Native.callLong(NativeOutputs.tpdf_max_vector_bytes);
 
+    /** How many bytes one walk of a verdict reads for each byte of the file. */
+    public static final long MAX_JUDGED_MULTIPLE = Native.callLong(NativeValidation.tpdf_max_judged_multiple);
+
     /** Every rule the syntax and metadata groups know they are not running. */
     public static final java.util.List<StagedRule> PDFA_STAGED = Crossing.constant(NativeValidation.tpdf_pdfa_staged, r -> r.list(StagedRule::read));
 

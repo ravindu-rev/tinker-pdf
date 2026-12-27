@@ -481,6 +481,7 @@ impl Take for tinker_pdf::Modifications {
                 Take::take(self.certification, cx),
                 Take::take(self.field_lock, cx),
                 Take::take(self.changes, cx),
+                Take::take(self.usage_rights, cx),
             ],
         }
     }
@@ -489,11 +490,12 @@ impl Take for tinker_pdf::Modifications {
 impl<'a> Make<'a> for tinker_pdf::Modifications {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 1264, "a Modifications")?;
-        over(fields, 3)?;
+        over(fields, 4)?;
         Ok(tinker_pdf::Modifications {
             certification: field(fields, 0, "certification", cx, None)?,
             field_lock: field(fields, 1, "field_lock", cx, None)?,
             changes: field(fields, 2, "changes", cx, None)?,
+            usage_rights: field(fields, 3, "usage_rights", cx, None)?,
         })
     }
 }
@@ -523,6 +525,7 @@ impl Take for tinker_pdf::Signature {
                 Take::take(self.certification, cx),
                 Take::take(self.field_lock, cx),
                 Take::take(self.warnings, cx),
+                Take::take(self.usage_rights, cx),
             ],
         }
     }
@@ -531,7 +534,7 @@ impl Take for tinker_pdf::Signature {
 impl<'a> Make<'a> for tinker_pdf::Signature {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 1308, "a Signature")?;
-        over(fields, 19)?;
+        over(fields, 20)?;
         Ok(tinker_pdf::Signature {
             anchor: field(fields, 0, "anchor", cx, None)?,
             field: field(fields, 1, "field", cx, None)?,
@@ -552,6 +555,7 @@ impl<'a> Make<'a> for tinker_pdf::Signature {
             certification: field(fields, 16, "certification", cx, None)?,
             field_lock: field(fields, 17, "field_lock", cx, None)?,
             warnings: field(fields, 18, "warnings", cx, None)?,
+            usage_rights: field(fields, 19, "usage_rights", cx, None)?,
         })
     }
 }
@@ -1001,5 +1005,214 @@ impl<'a> Make<'a> for tinker_pdf::Weakness {
             }
             other => return Err(no_arm(other, "a Weakness")),
         })
+    }
+}
+
+impl Take for tinker_pdf::signature::ClearSignatureError {
+    fn take(self, cx: &Cx) -> Node {
+        let (arm, fields) = match self {
+            tinker_pdf::signature::ClearSignatureError::NoSuchField(a0) => {
+                (0, vec![Take::take(a0, cx)])
+            }
+            tinker_pdf::signature::ClearSignatureError::NotASignatureField(a0) => {
+                (1, vec![Take::take(a0, cx)])
+            }
+            tinker_pdf::signature::ClearSignatureError::NotSigned(a0) => {
+                (2, vec![Take::take(a0, cx)])
+            }
+            tinker_pdf::signature::ClearSignatureError::IsCertification(a0) => {
+                (3, vec![Take::take(a0, cx)])
+            }
+            tinker_pdf::signature::ClearSignatureError::IsNoCertification(a0) => {
+                (4, vec![Take::take(a0, cx)])
+            }
+            tinker_pdf::signature::ClearSignatureError::Certified { by: a0 } => {
+                (5, vec![Take::take(a0, cx)])
+            }
+            tinker_pdf::signature::ClearSignatureError::Locked { by: a0 } => {
+                (6, vec![Take::take(a0, cx)])
+            }
+            _ => return Node::Nothing,
+        };
+        Node::Record {
+            of: 1460,
+            arm,
+            fields,
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::signature::ClearSignatureError {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (arm, fields) = record(node, 1460, "a ClearSignatureError")?;
+        Ok(match arm {
+            0 => {
+                over(fields, 1)?;
+                tinker_pdf::signature::ClearSignatureError::NoSuchField(field(
+                    fields, 0, "value", cx, None,
+                )?)
+            }
+            1 => {
+                over(fields, 1)?;
+                tinker_pdf::signature::ClearSignatureError::NotASignatureField(field(
+                    fields, 0, "value", cx, None,
+                )?)
+            }
+            2 => {
+                over(fields, 1)?;
+                tinker_pdf::signature::ClearSignatureError::NotSigned(field(
+                    fields, 0, "value", cx, None,
+                )?)
+            }
+            3 => {
+                over(fields, 1)?;
+                tinker_pdf::signature::ClearSignatureError::IsCertification(field(
+                    fields, 0, "value", cx, None,
+                )?)
+            }
+            4 => {
+                over(fields, 1)?;
+                tinker_pdf::signature::ClearSignatureError::IsNoCertification(field(
+                    fields, 0, "value", cx, None,
+                )?)
+            }
+            5 => {
+                over(fields, 1)?;
+                tinker_pdf::signature::ClearSignatureError::Certified {
+                    by: field(fields, 0, "by", cx, None)?,
+                }
+            }
+            6 => {
+                over(fields, 1)?;
+                tinker_pdf::signature::ClearSignatureError::Locked {
+                    by: field(fields, 0, "by", cx, None)?,
+                }
+            }
+            other => return Err(no_arm(other, "a ClearSignatureError")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::signature::ClearedSignature {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1461,
+            arm: 0,
+            fields: vec![Take::take(self.field, cx), Take::take(self.covered_by, cx)],
+        }
+    }
+}
+
+impl Take for tinker_pdf::signature::IgnoredRight {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1462,
+            arm: 0,
+            fields: vec![Take::take(self.entry, cx), Take::take(self.name, cx)],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::signature::IgnoredRight {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1462, "a IgnoredRight")?;
+        over(fields, 2)?;
+        Ok(tinker_pdf::signature::IgnoredRight {
+            entry: field(fields, 0, "entry", cx, None)?,
+            name: field(fields, 1, "name", cx, None)?,
+        })
+    }
+}
+
+impl Take for tinker_pdf::signature::UsageRight {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::signature::UsageRight::DocumentFullSave => 0,
+            tinker_pdf::signature::UsageRight::AnnotsCreate => 1,
+            tinker_pdf::signature::UsageRight::AnnotsDelete => 2,
+            tinker_pdf::signature::UsageRight::AnnotsModify => 3,
+            tinker_pdf::signature::UsageRight::AnnotsCopy => 4,
+            tinker_pdf::signature::UsageRight::AnnotsImport => 5,
+            tinker_pdf::signature::UsageRight::AnnotsExport => 6,
+            tinker_pdf::signature::UsageRight::AnnotsOnline => 7,
+            tinker_pdf::signature::UsageRight::AnnotsSummaryView => 8,
+            tinker_pdf::signature::UsageRight::FormAdd => 9,
+            tinker_pdf::signature::UsageRight::FormDelete => 10,
+            tinker_pdf::signature::UsageRight::FormFillIn => 11,
+            tinker_pdf::signature::UsageRight::FormImport => 12,
+            tinker_pdf::signature::UsageRight::FormExport => 13,
+            tinker_pdf::signature::UsageRight::FormSubmitStandalone => 14,
+            tinker_pdf::signature::UsageRight::FormSpawnTemplate => 15,
+            tinker_pdf::signature::UsageRight::FormBarcodePlaintext => 16,
+            tinker_pdf::signature::UsageRight::FormOnline => 17,
+            tinker_pdf::signature::UsageRight::SignatureModify => 18,
+            tinker_pdf::signature::UsageRight::EfCreate => 19,
+            tinker_pdf::signature::UsageRight::EfDelete => 20,
+            tinker_pdf::signature::UsageRight::EfModify => 21,
+            tinker_pdf::signature::UsageRight::EfImport => 22,
+            _ => return Node::Nothing,
+        };
+        Node::Arm { of: 1463, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::signature::UsageRight {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1463, "a UsageRight")? {
+            0 => tinker_pdf::signature::UsageRight::DocumentFullSave,
+            1 => tinker_pdf::signature::UsageRight::AnnotsCreate,
+            2 => tinker_pdf::signature::UsageRight::AnnotsDelete,
+            3 => tinker_pdf::signature::UsageRight::AnnotsModify,
+            4 => tinker_pdf::signature::UsageRight::AnnotsCopy,
+            5 => tinker_pdf::signature::UsageRight::AnnotsImport,
+            6 => tinker_pdf::signature::UsageRight::AnnotsExport,
+            7 => tinker_pdf::signature::UsageRight::AnnotsOnline,
+            8 => tinker_pdf::signature::UsageRight::AnnotsSummaryView,
+            9 => tinker_pdf::signature::UsageRight::FormAdd,
+            10 => tinker_pdf::signature::UsageRight::FormDelete,
+            11 => tinker_pdf::signature::UsageRight::FormFillIn,
+            12 => tinker_pdf::signature::UsageRight::FormImport,
+            13 => tinker_pdf::signature::UsageRight::FormExport,
+            14 => tinker_pdf::signature::UsageRight::FormSubmitStandalone,
+            15 => tinker_pdf::signature::UsageRight::FormSpawnTemplate,
+            16 => tinker_pdf::signature::UsageRight::FormBarcodePlaintext,
+            17 => tinker_pdf::signature::UsageRight::FormOnline,
+            18 => tinker_pdf::signature::UsageRight::SignatureModify,
+            19 => tinker_pdf::signature::UsageRight::EfCreate,
+            20 => tinker_pdf::signature::UsageRight::EfDelete,
+            21 => tinker_pdf::signature::UsageRight::EfModify,
+            22 => tinker_pdf::signature::UsageRight::EfImport,
+            other => return Err(no_arm(other, "a UsageRight")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::signature::UsageRights {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1464,
+            arm: 0,
+            fields: vec![
+                Take::take(self.granted, cx),
+                Take::take(self.restricts, cx),
+                Take::take(self.message, cx),
+                Take::take(self.version, cx),
+                Take::take(self.ignored, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::signature::UsageRights {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1464, "a UsageRights")?;
+        over(fields, 5)?;
+        let mut own = <tinker_pdf::signature::UsageRights>::default();
+        set(fields, 0, "granted", cx, &mut own.granted)?;
+        set(fields, 1, "restricts", cx, &mut own.restricts)?;
+        set(fields, 2, "message", cx, &mut own.message)?;
+        set(fields, 3, "version", cx, &mut own.version)?;
+        set(fields, 4, "ignored", cx, &mut own.ignored)?;
+        Ok(own)
     }
 }

@@ -16,6 +16,13 @@ namespace TinkerPdf;
 public sealed partial record Plate(byte[] Name, PlateKind Kind, byte[] Tints) : IValue
 {
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+
+    /// <summary>A plate of a caller's own, for what takes a page's plates.</summary>
+    public static Plate New(byte[] name, PlateKind kind, byte[] tints)
+    {
+        Native.Check(Native.tpdf_plate_new(Native.Pinned(name), (nuint)name.Length, (int)kind, Native.Pinned(tints), (nuint)tints.Length, out var answer));
+        return Crossing.Take(answer, Codec.ReadPlate);
+    }
 }
 
 /// <summary>What kind of colorant a <c>Plate</c> carries.</summary>
@@ -87,6 +94,18 @@ public sealed partial record SeparationOptions(RenderOptions Render, IReadOnlyLi
 public sealed partial record Separations(uint Width, uint Height, IReadOnlyList<Plate> Plates, byte[]? Alpha, IReadOnlyList<RenderWarning> Warnings, Stats? Stats) : IValue
 {
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+
+    /// <summary>
+    /// Separations of a caller's own, for what takes a page's: on paper, with
+    /// nothing met and nothing counted. A plate that has fewer tints than there
+    /// are pixels is refused by what takes it.
+    /// </summary>
+    public static Separations New(uint width, uint height, IReadOnlyList<Plate> plates)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_separations_new(width, height, call.Value(w => w.List(plates, Codec.Write)), out var answer));
+        return Crossing.Take(answer, Codec.ReadSeparations);
+    }
 }
 
 /// <summary>One spot colorant a page's resources name (8.6.6.4, 8.6.6.5).</summary>
@@ -196,6 +215,12 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_page_spot_colorants(IntPtr page, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_plate_new(byte[]? name, nuint nameLen, int kind, byte[]? tints, nuint tintsLen, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_separations_new(uint width, uint height, IntPtr plates, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern ulong tpdf_max_plate_bytes();

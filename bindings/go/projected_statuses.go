@@ -305,8 +305,9 @@ const (
 	// StatusArchiveRefusalRootfileMissing: `ArchiveRefusal::RootfileMissing`: A container naming a package document the book does not hold (gap 31,
 	// milestone 3).
 	StatusArchiveRefusalRootfileMissing Status = C.TPDF_STATUS_ARCHIVE_REFUSAL_ROOTFILE_MISSING
-	// StatusArchiveRefusalEncryptedResources: `ArchiveRefusal::EncryptedResources`: A book whose resources are encrypted rather than obfuscated (gap 31,
-	// milestone 3).
+	// StatusArchiveRefusalEncryptedResources: `ArchiveRefusal::EncryptedResources`: A book that has no page to read because it is encrypted rather than
+	// obfuscated: its package document is, or content documents of its spine are and
+	// no other can be read.
 	StatusArchiveRefusalEncryptedResources Status = C.TPDF_STATUS_ARCHIVE_REFUSAL_ENCRYPTED_RESOURCES
 	// StatusArchiveRefusalUnpaginatedBook: `ArchiveRefusal::UnpaginatedBook`: An EPUB: recognised, read as far as its container goes, and not laid out
 	// (gap 31, milestone 3).
@@ -1606,7 +1607,8 @@ const (
 	// StatusArchivalRefusalUnreadableMetadata: `ArchivalRefusal::UnreadableMetadata`: A document that is there already, whose metadata cannot be read, so that what it
 	// says cannot be kept beside what the file says under the profile.
 	StatusArchivalRefusalUnreadableMetadata Status = C.TPDF_STATUS_ARCHIVAL_REFUSAL_UNREADABLE_METADATA
-	// StatusNotArchival: `write::NotArchival`: Why `save_archival` wrote no file: every reason there is, each with its clause.
+	// StatusNotArchival: `write::NotArchival`: Why `save_archival` wrote no file: every reason there is, those of the standard's each with
+	// its clause.
 	StatusNotArchival Status = C.TPDF_STATUS_NOT_ARCHIVAL
 	// StatusArchiveRefusalNotAMail: `ArchiveRefusal::NotAMail`: Bytes opened as a mail that are none: what they begin with is no field of a
 	// message's header (RFC 5322 2.2), a name and a colon.
@@ -1714,4 +1716,51 @@ const (
 	StatusPrintMarksErrorUnreadable Status = C.TPDF_STATUS_PRINT_MARKS_ERROR_UNREADABLE
 	// StatusPrintMarksErrorPage: `print_marks::PrintMarksError::Page`: A page could not be changed.
 	StatusPrintMarksErrorPage Status = C.TPDF_STATUS_PRINT_MARKS_ERROR_PAGE
+	// StatusPwgErrorType: `PwgError::Type`: The standard has no such type of samples (Table 12).
+	StatusPwgErrorType Status = C.TPDF_STATUS_PWG_ERROR_TYPE
+	// StatusPwgErrorPicture: `PwgError::Picture`: The page has no pixels, or fewer than it says, or lines longer than a
+	// header can say.
+	StatusPwgErrorPicture Status = C.TPDF_STATUS_PWG_ERROR_PICTURE
+	// StatusPwgErrorSamples: `PwgError::Samples`: The page's samples aren't of the type its header has, and aren't made
+	// into it: a bitmap of eight bits for one of sixteen, a destination's
+	// values for a space they aren't values of, plates of other colorants.
+	StatusPwgErrorSamples Status = C.TPDF_STATUS_PWG_ERROR_SAMPLES
+	// StatusPwgErrorResolution: `PwgError::Resolution`: A resolution of nothing.
+	StatusPwgErrorResolution Status = C.TPDF_STATUS_PWG_ERROR_RESOLUTION
+	// StatusPwgErrorPageSize: `PwgError::PageSize`: The size that is stated, in points or by a media name, isn't the
+	// bitmap's at its resolution, which is `bitmap`.
+	StatusPwgErrorPageSize Status = C.TPDF_STATUS_PWG_ERROR_PAGE_SIZE
+	// StatusPwgErrorLeadingEdge: `PwgError::LeadingEdge`: The edge that is stated isn't the one the bitmap's rows lie along.
+	StatusPwgErrorLeadingEdge Status = C.TPDF_STATUS_PWG_ERROR_LEADING_EDGE
+	// StatusPwgErrorImageBox: `PwgError::ImageBox`: The image box that is stated has nothing in it, or isn't inside the
+	// bitmap.
+	StatusPwgErrorImageBox Status = C.TPDF_STATUS_PWG_ERROR_IMAGE_BOX
+	// StatusPwgErrorAlternatePrimary: `PwgError::AlternatePrimary`: A colour to print in place of black, for a page of several colours.
+	StatusPwgErrorAlternatePrimary Status = C.TPDF_STATUS_PWG_ERROR_ALTERNATE_PRIMARY
+	// StatusPwgErrorText: `PwgError::Text`: A text longer than 63 characters, or with one that isn't ASCII's or is
+	// NUL: which field.
+	StatusPwgErrorText Status = C.TPDF_STATUS_PWG_ERROR_TEXT
+	// StatusPwgErrorMediaPosition: `PwgError::MediaPosition`: A tray or a roll of a number the standard has no value for.
+	StatusPwgErrorMediaPosition Status = C.TPDF_STATUS_PWG_ERROR_MEDIA_POSITION
+	// StatusPwgErrorVendorData: `PwgError::VendorData`: More vendor data than a header has room for: how many octets.
+	StatusPwgErrorVendorData Status = C.TPDF_STATUS_PWG_ERROR_VENDOR_DATA
+	// StatusPwgErrorPages: `PwgError::Pages`: The stream has another number of pages than its headers say.
+	StatusPwgErrorPages Status = C.TPDF_STATUS_PWG_ERROR_PAGES
+	// StatusClearSignatureErrorNoSuchField: `signature::ClearSignatureError::NoSuchField`: The document has no field of this name.
+	StatusClearSignatureErrorNoSuchField Status = C.TPDF_STATUS_CLEAR_SIGNATURE_ERROR_NO_SUCH_FIELD
+	// StatusClearSignatureErrorNotASignatureField: `signature::ClearSignatureError::NotASignatureField`: The field of this name is no signature field.
+	StatusClearSignatureErrorNotASignatureField Status = C.TPDF_STATUS_CLEAR_SIGNATURE_ERROR_NOT_A_SIGNATURE_FIELD
+	// StatusClearSignatureErrorNotSigned: `signature::ClearSignatureError::NotSigned`: The signature field of this name has no signature.
+	StatusClearSignatureErrorNotSigned Status = C.TPDF_STATUS_CLEAR_SIGNATURE_ERROR_NOT_SIGNED
+	// StatusClearSignatureErrorIsCertification: `signature::ClearSignatureError::IsCertification`: The signature is the document's certification (12.8.2.2), at this level: `clear` does
+	// not take that away, and `clear_certification` does.
+	StatusClearSignatureErrorIsCertification Status = C.TPDF_STATUS_CLEAR_SIGNATURE_ERROR_IS_CERTIFICATION
+	// StatusClearSignatureErrorIsNoCertification: `signature::ClearSignatureError::IsNoCertification`: The signature in the field of this name certifies nothing, so `clear_certification`
+	// leaves it to `clear`.
+	StatusClearSignatureErrorIsNoCertification Status = C.TPDF_STATUS_CLEAR_SIGNATURE_ERROR_IS_NO_CERTIFICATION
+	// StatusClearSignatureErrorCertified: `signature::ClearSignatureError::Certified`: Another signature certifies the document and permits no change (12.8.2.2).
+	StatusClearSignatureErrorCertified Status = C.TPDF_STATUS_CLEAR_SIGNATURE_ERROR_CERTIFIED
+	// StatusClearSignatureErrorLocked: `signature::ClearSignatureError::Locked`: Another signature locks the field (12.8.2.4), or has a lock that is not read whole
+	// since the document's signatures say too much (`super::CoverageDefect::Unread`).
+	StatusClearSignatureErrorLocked Status = C.TPDF_STATUS_CLEAR_SIGNATURE_ERROR_LOCKED
 )

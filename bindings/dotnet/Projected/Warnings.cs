@@ -927,6 +927,13 @@ public abstract partial record WarningKind : IValue
     /// </summary>
     public sealed record EmbeddedFileSize() : WarningKind;
 
+    /// <summary>
+    /// The <c>/W</c> or the <c>/W2</c> of a font has more numbers, with those of the lists that
+    /// it names as often as it does, than an array has (<c>limits::MAX_ARRAY_LEN</c>),
+    /// and those from there on were not read.
+    /// </summary>
+    public sealed record FontWidthsTruncated() : WarningKind;
+
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 
     /// <summary>A short stable identifier, suitable for a debug dump or a test name.</summary>
@@ -1612,6 +1619,7 @@ internal static partial class Codec
             95 => r.Done<WarningKind>(fields - 1, new WarningKind.RichText(Codec.ReadRichTextFault(r))),
             96 => r.Done<WarningKind>(fields - 0, new WarningKind.EmbeddedFileChecksum()),
             97 => r.Done<WarningKind>(fields - 0, new WarningKind.EmbeddedFileSize()),
+            98 => r.Done<WarningKind>(fields - 0, new WarningKind.FontWidthsTruncated()),
             _ => throw r.Unknown("WarningKind", arm),
         };
     }
@@ -1926,6 +1934,9 @@ internal static partial class Codec
                 break;
             case WarningKind.EmbeddedFileSize arm:
                 w.Record(53, 97, 0);
+                break;
+            case WarningKind.FontWidthsTruncated arm:
+                w.Record(53, 98, 0);
                 break;
         }
     }

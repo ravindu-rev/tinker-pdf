@@ -698,6 +698,12 @@ export interface PdfAVerdict {
   findings: ConformanceFinding[];
   /** Which rule groups ran. */
   coverage: PdfACoverage;
+  /**
+   * What the groups that ran did not get to, so that no finding is of it.
+   * Empty where they went through the whole document, as they do any whose
+   * pages have their own content, however many there are.
+   */
+  unreached: Unreached[];
 }
 /** A clause the verdict did not decide, in the verdict. */
 export interface PdfUaAbstention {
@@ -765,6 +771,12 @@ export interface PdfUaVerdict {
    * undecidable. Never empty.
    */
   abstained: PdfUaAbstention[];
+  /**
+   * What the groups that ran did not get to of the document, so that no
+   * finding is of it. Empty where they went through the whole of it, as they
+   * do any whose pages have their own content, however many there are.
+   */
+  unreached: Unreached[];
 }
 /** A clause the verdict did not decide, in the verdict. */
 export interface PdfXAbstention {
@@ -868,6 +880,12 @@ export interface PdfXVerdict {
    * only for a file that claims nothing.
    */
   abstained: PdfXAbstention[];
+  /**
+   * What the groups that ran did not get to of the document, so that no
+   * finding is of it. Empty where they went through the whole of it, as they
+   * do any whose pages have their own content, however many there are.
+   */
+  unreached: Unreached[];
 }
 /** One rule this build does not run yet, and what it is waiting for. */
 export interface StagedRule {
@@ -878,6 +896,62 @@ export interface StagedRule {
   /** Why it is not running. */
   because: string;
 }
+/** Something of a document that a validator did not get to, so that no rule was held to it. */
+export interface Unreached {
+  /** What it is. */
+  what: UnreachedPart;
+  /** The first page of what was left, counted from 0. `None` where it is of no page. */
+  page?: number;
+  /** The first object of what was left, where it is one. */
+  object?: ObjRef;
+}
+/** The kind of what a validator did not get to (`Unreached`). */
+export type UnreachedPart =
+  /**
+   * A page and those after it, which nobody looked at: the document has more of them, or has
+   * them in more ways, than this engine reads of one, or a walk of them stopped there.
+   */
+  | "pages"
+  /**
+   * What a page draws and what the pages after it do: their content, and the looks of their
+   * annotations.
+   */
+  | "content"
+  /**
+   * A form that is drawn deeper within others than this engine runs content
+   * (`tinker_pdf_content::MAX_FORM_DEPTH`).
+   */
+  | "form"
+  /**
+   * The data of a stream, of content, a font's program or a packet, or the rest of it: its
+   * filters do not give it, or there is more than this engine reads of one.
+   */
+  | "stream"
+  /** The annotations of a page and of the pages after it. */
+  | "annotations"
+  /** A font and those after it: their programs, and the codes that are drawn with them. */
+  | "fonts"
+  /**
+   * Colours: an output intent and those after it, a colour space and those after it or what it
+   * has deep within it, or whether the spot colours of one name are one.
+   */
+  | "colours"
+  /** The metadata of a page and of the pages after it. */
+  | "metadata"
+  /**
+   * The rest of a packet of metadata, a page's or the document's own, that has more in it than
+   * this engine reads of one.
+   */
+  | "packet"
+  /** The logical structure, past the elements that this engine reads of one. */
+  | "structure"
+  /** An object and those after it. */
+  | "objects"
+  /**
+   * The rest of an object, which has more entries or items, or they stand deeper within each
+   * other, than this engine reads of one.
+   */
+  | "object";
 "##;
 
 use crate::objects::PdfDocument;
@@ -1134,7 +1208,8 @@ pub fn pdf_a_coverage_is_complete(
     )
 }
 
-/// Whether this build found anything wrong.
+/// Whether the groups that ran went through the whole document and found
+/// nothing wrong.
 #[wasm_bindgen(js_name = pdfAVerdictFoundNothing, unchecked_return_type = "boolean")]
 pub fn pdf_a_verdict_found_nothing(
     #[wasm_bindgen(js_name = pdfAVerdict, unchecked_param_type = "PdfAVerdict")]
@@ -1232,7 +1307,8 @@ pub fn pdf_ua_part_number(
     crossing::give(tinker_pdf::PdfUaPart::number(pdf_ua_part), "u8", &cx)
 }
 
-/// Whether this build found anything wrong.
+/// Whether the groups that ran went through the whole document and found
+/// nothing wrong.
 #[wasm_bindgen(js_name = pdfUaVerdictFoundNothing, unchecked_return_type = "boolean")]
 pub fn pdf_ua_verdict_found_nothing(
     #[wasm_bindgen(js_name = pdfUaVerdict, unchecked_param_type = "PdfUaVerdict")]
@@ -1362,7 +1438,8 @@ pub fn pdf_x_flavour_standard(
     crossing::give(tinker_pdf::PdfXFlavour::standard(pdf_x_flavour), "t", &cx)
 }
 
-/// Whether this build found anything wrong.
+/// Whether the groups that ran went through the whole document and found
+/// nothing wrong.
 #[wasm_bindgen(js_name = pdfXVerdictFoundNothing, unchecked_return_type = "boolean")]
 pub fn pdf_x_verdict_found_nothing(
     #[wasm_bindgen(js_name = pdfXVerdict, unchecked_param_type = "PdfXVerdict")]
@@ -1377,6 +1454,12 @@ pub fn pdf_x_verdict_found_nothing(
         "b",
         &cx,
     )
+}
+
+/// How many bytes one walk of a verdict reads for each byte of the file.
+#[wasm_bindgen(js_name = maxJudgedMultiple, unchecked_return_type = "bigint")]
+pub fn constant_max_judged_multiple() -> Result<JsValue, JsValue> {
+    crossing::give(tinker_pdf::MAX_JUDGED_MULTIPLE, "u64", &Cx::new())
 }
 
 /// Every rule the syntax and metadata groups know they are not running.

@@ -25,4 +25,17 @@ show list.vector_data(VectorOptions::default())
 let recoding = ImageRecoding::new(ContinuousCodec::Jpeg(JpegTables::preset(JpegPreset::AnnexKHalved)), BilevelCodec::CcittG4).with_max_ppi(150).with_threshold_ppi(200).with_resampling(Resampling::Bicubic).with_measured_at(MeasuredAt::Largest).with_jpeg_process(JpegProcess::Progressive).with_jpeg_huffman(JpegHuffman::Optimised)
 show recoding
 every SvgWarning VectorWarning ImageOutcome ImageReport JpegPreset LineCap LineJoin ColorFamily GroupSpace
+
+# Pages as PWG Raster, the stream that a driverless printer takes.
+let samples = PwgType::from_keyword("sgray_8")!
+show samples.keyword()
+show samples.pixel_format()
+let stream = PwgRaster::new(3)
+do stream.add(page.render(RenderOptions { scale: 0.25, format: PixelFormat::Gray8, .. }), PwgPage { copies: 2, ..PwgPage::new(samples, 18) })
+show stream.take()
+do stream.add_bilevel(list.render_bilevel(small, Screening::OrderedDither), PwgPage::new(PwgType::from_keyword("black_1")!, 18))
+let plates = Separations::new(2, 1, [Plate::new(b"Black", PlateKind::Process, b"\x00\xff")])
+do stream.add_separations(plates, PwgPage::new(PwgType::from_keyword("black_8")!, 18))
+fails stream.add(page.render(small), PwgPage { page_size: [1, 1], ..PwgPage::new(samples, 18) })
+every PwgError PwgImageBox PwgMediaPosition PwgOrientation PwgQuality PwgSheetBack PwgSides PwgWhen PwgEdge PwgColorSpace
 rest

@@ -263,12 +263,13 @@ public abstract partial record ArchiveWarning : IValue
 
     /// <summary>
     /// An <c>&lt;img&gt;</c> in an XHTML content document that **did not become a box on
-    /// the page**, with the number of them in that document that failed the
-    /// same way.
+    /// the page**, or an <c>&lt;object&gt;</c> that did not and that has nothing in it to
+    /// be shown instead, with the number of them in that document that failed
+    /// the same way.
     /// </summary>
     /// <param name="Item">The container path of the content document the <c>&lt;img&gt;</c> is in.</param>
     /// <param name="Defect">Why it did not reach the page.</param>
-    /// <param name="Images">How many elements in that document failed that way: <c>&lt;img&gt;</c>s, and those whose <c>::before</c> or <c>::after</c> has the picture in its <c>content</c>.</param>
+    /// <param name="Images">How many elements in that document failed that way: <c>&lt;img&gt;</c>s, <c>&lt;object&gt;</c>s, and those whose <c>::before</c> or <c>::after</c> has the picture in its <c>content</c>.</param>
     public sealed record ImageNotDrawn(string Item, ImageDefect Defect, ulong Images) : ArchiveWarning;
 
     /// <summary>
@@ -416,6 +417,13 @@ public abstract partial record ArchiveWarning : IValue
     /// </summary>
     /// <param name="Frames">How many frames are on no page.</param>
     public sealed record FramesLeftOut(ulong Frames) : ArchiveWarning;
+
+    /// <summary>
+    /// A file of a book's container is encrypted, and this build has no key to it
+    /// (OCF, EPUB 3.3 §4.2.6.3.2).
+    /// </summary>
+    /// <param name="Item">Its container path.</param>
+    public sealed record EncryptedResource(string Item) : ArchiveWarning;
 
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
@@ -1813,6 +1821,13 @@ public abstract partial record SpineDefect : IValue
     /// </summary>
     public sealed record NotFragmented() : SpineDefect;
 
+    /// <summary>
+    /// The content document is encrypted, and this build has no key to it
+    /// (<c>ocf::Ocf::is_encrypted</c>). The pages of a book that are not encrypted are
+    /// drawn all the same: OCF encrypts each file by itself (§4.2.6.3.2).
+    /// </summary>
+    public sealed record Encrypted() : SpineDefect;
+
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
@@ -1975,6 +1990,7 @@ internal static partial class Codec
             33 => r.Done<ArchiveWarning>(fields - 2, new ArchiveWarning.LanguageTagIgnored(r.Text(), r.Uint())),
             34 => r.Done<ArchiveWarning>(fields - 2, new ArchiveWarning.ElementNamesUnmapped(r.Text(), r.Uint())),
             35 => r.Done<ArchiveWarning>(fields - 1, new ArchiveWarning.FramesLeftOut(r.Uint())),
+            36 => r.Done<ArchiveWarning>(fields - 1, new ArchiveWarning.EncryptedResource(r.Text())),
             _ => throw r.Unknown("ArchiveWarning", arm),
         };
     }
@@ -2148,6 +2164,10 @@ internal static partial class Codec
             case ArchiveWarning.FramesLeftOut arm:
                 w.Record(338, 35, 1);
                 w.Uint(arm.Frames);
+                break;
+            case ArchiveWarning.EncryptedResource arm:
+                w.Record(338, 36, 1);
+                w.Text(arm.Item);
                 break;
         }
     }
@@ -2927,6 +2947,7 @@ internal static partial class Codec
             4 => r.Done<SpineDefect>(fields - 1, new SpineDefect.Fallback((FallbackDefect)r.Arm(417))),
             5 => r.Done<SpineDefect>(fields - 0, new SpineDefect.NotStyled()),
             6 => r.Done<SpineDefect>(fields - 0, new SpineDefect.NotFragmented()),
+            7 => r.Done<SpineDefect>(fields - 0, new SpineDefect.Encrypted()),
             _ => throw r.Unknown("SpineDefect", arm),
         };
     }
@@ -2957,6 +2978,9 @@ internal static partial class Codec
                 break;
             case SpineDefect.NotFragmented arm:
                 w.Record(402, 6, 0);
+                break;
+            case SpineDefect.Encrypted arm:
+                w.Record(402, 7, 0);
                 break;
         }
     }

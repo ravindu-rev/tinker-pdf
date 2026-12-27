@@ -2,15 +2,15 @@
 false
 <1302:f7866adcc950aa8b>
 <32:49986da3a7186804>
-1264.0{none, none, []}
+1264.0{none, none, [], none}
 true
 <1302:f7866adcc950aa8b>
 <32:49986da3a7186804>
-1264.0{none, none, []}
+1264.0{none, none, [], none}
 1334.0{1221.0{}, 1219.0{1}, 1227.0{}, 1309.0{}, 1215.0{"O=tinker-pdf test fixture,CN=Tinker PDF ECDSA P256 Test Root", 0}, [1335.5{"O=tinker-pdf test fixture,CN=Tinker PDF ECDSA P256 Test Signer"}, 1335.5{"O=tinker-pdf test fixture,CN=Tinker PDF ECDSA P256 Test Root"}], 1311.0{"O=tinker-pdf test fixture,CN=Tinker PDF ECDSA P256 Test Signer", "O=tinker-pdf test fixture,CN=Tinker PDF ECDSA P256 Test Root", [1767225600, 4922899200], 1789402523, false}, []}
 true
 none
-1264.0{none, none, [1263.0{31.0{7, 0}, 1216.0, 1325.6{}, true}]}
+1264.0{none, none, [1263.0{31.0{7, 0}, 1216.0, 1325.6{}, true}], none}
 []
 [1334.0{1221.0{}, 1219.0{1}, 1227.0{}, 1309.0{}, 1215.0{"O=tinker-pdf test fixture,CN=Tinker PDF Timestamped Signature Test Root", 0}, [], 1311.0{"O=tinker-pdf test fixture,CN=Tinker PDF Timestamped Signature Test Signer", "O=tinker-pdf test fixture,CN=Tinker PDF Timestamped Signature Test Root", [1790934450, 4944534450], 1790934450, true}, [1324.0{1314.0, 1219.0{1}, 1790934450, "DirName:O=tinker-pdf test fixture,CN=Tinker PDF Timestamping Authority", 1227.0{}, 1309.0{}, 1213.0, 1215.1{"O=tinker-pdf test fi... <556:06ccd5597f5615c9>
 [1334.0{1221.0{}, 1219.0{1}, 1227.0{}, 1309.0{}, 1215.0{"O=tinker-pdf test fixture,CN=Tinker PDF Timestamp Root", 0}, [], 1311.0{"O=tinker-pdf test fixture,CN=Tinker PDF Timestamping Authority", "O=tinker-pdf test fixture,CN=Tinker PDF Timestamp Root", [1790935114, 4944535114], 1790935114, false}, [1324.0{1314.1, 1219.0{1}, 1790935114, "DirName:O=tinker-pdf test fixture,CN=Tinker PDF Timestamping Authority", 1227.0{}, 1309.0{}, 1213.0, 1215.0{"O=tinker-pdf test fixture,CN=Tinker PDF Timestamp Root", 0}, []}... <515:fb6785d136464dc4>
@@ -66,4 +66,87 @@ true
 1310.4{}
 1310.5{"t1\xc3\xa9"}
 1310.6{}
+1461.0{31.0{4, 0}, []}
+["\x22Signature1\x22 is not signed", 1460.2{"Signature1"}]
+["the signature in \x22Signature1\x22 does not certify the document", 1460.4{"Signature1"}]
+"Document"
+"FullSave"
+1463.0
+"Document"
+"FullSave"
+1463.1
+"Annots"
+"Create"
+1463.2
+"Annots"
+"Delete"
+1463.3
+"Annots"
+"Modify"
+1463.4
+"Annots"
+"Copy"
+1463.5
+"Annots"
+"Import"
+1463.6
+"Annots"
+"Export"
+1463.7
+"Annots"
+"Online"
+1463.8
+"Annots"
+"SummaryView"
+1463.9
+"Form"
+"Add"
+1463.10
+"Form"
+"Delete"
+1463.11
+"Form"
+"FillIn"
+1463.12
+"Form"
+"Import"
+1463.13
+"Form"
+"Export"
+1463.14
+"Form"
+"SubmitStandalone"
+1463.15
+"Form"
+"SpawnTemplate"
+1463.16
+"Form"
+"BarcodePlaintext"
+1463.17
+"Form"
+"Online"
+1463.18
+"Signature"
+"Modify"
+1463.19
+"EF"
+"Create"
+1463.20
+"EF"
+"Delete"
+1463.21
+"EF"
+"Modify"
+1463.22
+"EF"
+"Import"
+1460.0{"t1\xc3\xa9"}
+1460.1{"t2\xc3\xa9"}
+1460.2{"t3\xc3\xa9"}
+1460.3{1214.0}
+1460.4{"t5\xc3\xa9"}
+1460.5{none}
+1460.6{"t8\xc3\xa9"}
+1464.0{[1463.0, 1463.1], false, "t6\xc3\xa9", "t8\xc3\xa9", [1462.0{"t11\xc3\xa9", none}, 1462.0{"t14\xc3\xa9", "t16\xc3\xa9"}]}
+1464.0{[1463.1, 1463.2], false, none, none, [1462.0{"t25\xc3\xa9", "t27\xc3\xa9"}, 1462.0{"t29\xc3\xa9", none}]}
 64

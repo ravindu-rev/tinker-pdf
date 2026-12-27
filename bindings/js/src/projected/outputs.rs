@@ -296,6 +296,321 @@ export type VectorWarning =
    * last that fits are not kept.
    */
   | { kind: "truncated"; kept: number; painted: number };
+/**
+ * What a sample of a page's bitmap is: the header's `ColorSpace` (4.3.1.4,
+ * Table 3).
+ */
+export type PwgColorSpace =
+  /**
+   * `Black`: device black, an amount of ink, or of what
+   * `PwgPage::alternate_primary` names in its place.
+   */
+  | { kind: "black" }
+  /** `Sgray`: the grey of sRGB, 0 black. */
+  | { kind: "sgray" }
+  /** `Srgb`: sRGB's red, green and blue. */
+  | { kind: "srgb" }
+  /** `AdobeRgb`: red, green and blue of Adobe RGB (1998). */
+  | { kind: "adobe_rgb" }
+  /** `Rgb`: a device's own red, green and blue. */
+  | { kind: "rgb" }
+  /** `Cmyk`: amounts of cyan, magenta, yellow and black ink. */
+  | { kind: "cmyk" }
+  /** `Device1` to `Device15`: amounts of as many colorants. */
+  | { kind: "device"; value: number };
+/**
+ * The edge of the paper that goes into the printer first: the header's
+ * `LeadingEdge` (4.3.2.3, Table 4). A bitmap's first row lies along it.
+ */
+export type PwgEdge =
+  /** The short one. */
+  | "short_edge_first"
+  /** The long one. */
+  | "long_edge_first";
+/**
+ * Why a page was not written into a stream of PWG Raster, or a stream not
+ * finished. Nothing of the page is in the stream.
+ */
+export type PwgError =
+  /** The standard has no such type of samples (Table 12). */
+  | { kind: "type"; value: PwgType }
+  /**
+   * The page has no pixels, or fewer than it says, or lines longer than a
+   * header can say.
+   */
+  | { kind: "picture" }
+  /**
+   * The page's samples aren't of the type its header has, and aren't made
+   * into it: a bitmap of eight bits for one of sixteen, a destination's
+   * values for a space they aren't values of, plates of other colorants.
+   */
+  | { kind: "samples"; value: PwgType }
+  /** A resolution of nothing. */
+  | { kind: "resolution" }
+  /**
+   * The size that is stated, in points or by a media name, isn't the
+   * bitmap's at its resolution, which is `bitmap`.
+   */
+  | { kind: "page_size"; bitmap: number[] }
+  /** The edge that is stated isn't the one the bitmap's rows lie along. */
+  | { kind: "leading_edge"; value: PwgEdge }
+  /**
+   * The image box that is stated has nothing in it, or isn't inside the
+   * bitmap.
+   */
+  | { kind: "image_box"; value: PixelRegion }
+  /** A colour to print in place of black, for a page of several colours. */
+  | { kind: "alternate_primary"; value: Uint8Array }
+  /**
+   * A text longer than 63 characters, or with one that isn't ASCII's or is
+   * NUL: which field.
+   */
+  | { kind: "text"; value: string }
+  /** A tray or a roll of a number the standard has no value for. */
+  | { kind: "media_position"; value: PwgMediaPosition }
+  /** More vendor data than a header has room for: how many octets. */
+  | { kind: "vendor_data"; value: number }
+  /** The stream has another number of pages than its headers say. */
+  | { kind: "pages"; stated: number; written: number };
+/**
+ * The part of a page that has something on it: the header's `ImageBoxLeft`,
+ * `ImageBoxTop`, `ImageBoxRight` and `ImageBoxBottom` (4.3.2.9).
+ */
+export type PwgImageBox =
+  /** Not said. */
+  | { kind: "unknown" }
+  /**
+   * Found: the least rectangle that has every pixel in it that isn't paper.
+   * Of a page that has none, not said. A `PwgSink` holds the page's coded
+   * lines until its last band for it, since the header stands before them.
+   */
+  | { kind: "measured" }
+  /** This rectangle of the bitmap, as it is handed over. */
+  | { kind: "stated"; value: PixelRegion };
+/**
+ * Where the paper comes from: the header's `MediaPosition` (4.3.1.7,
+ * Table 5).
+ */
+export type PwgMediaPosition =
+  /** What the printer selects by itself. */
+  | { kind: "auto" }
+  /** The main source. */
+  | { kind: "main" }
+  /** The alternate one. */
+  | { kind: "alternate" }
+  /** The one of a large capacity. */
+  | { kind: "large_capacity" }
+  /** The manual feed. */
+  | { kind: "manual" }
+  /** The feed for envelopes. */
+  | { kind: "envelope" }
+  /** The source of discs. */
+  | { kind: "disc" }
+  /** The source of photographic paper. */
+  | { kind: "photo" }
+  /** The source of Hagaki cards. */
+  | { kind: "hagaki" }
+  /** The main roll. */
+  | { kind: "main_roll" }
+  /** The alternate roll. */
+  | { kind: "alternate_roll" }
+  /** The source at the top. */
+  | { kind: "top" }
+  /** The one in the middle. */
+  | { kind: "middle" }
+  /** The one at the bottom. */
+  | { kind: "bottom" }
+  /** The one at the side. */
+  | { kind: "side" }
+  /** The one at the left. */
+  | { kind: "left" }
+  /** The one at the right. */
+  | { kind: "right" }
+  /** The one in the centre. */
+  | { kind: "center" }
+  /** The one at the rear. */
+  | { kind: "rear" }
+  /** The by-pass tray. */
+  | { kind: "by_pass_tray" }
+  /** A tray by its number, 1 to 20. */
+  | { kind: "tray"; value: number }
+  /** A roll by its number, 1 to 10. */
+  | { kind: "roll"; value: number };
+/**
+ * Which way up a page is read: the header's `Orientation` (4.3.1.8,
+ * Table 6).
+ */
+export type PwgOrientation =
+  /** As it lies. */
+  | "portrait"
+  /** Turned by a quarter, against the clock. */
+  | "landscape"
+  /** Turned by a half. */
+  | "reverse_portrait"
+  /** Turned by a quarter, with the clock. */
+  | "reverse_landscape";
+/**
+ * **What the header of a page of PWG Raster says** (4.3, Table 1), beside
+ * what is read off the page's bitmap: its `Width`, `Height` and
+ * `BytesPerLine`. Every other field is one of these, or for `TotalPageCount`
+ * the stream's.
+ */
+export interface PwgPage {
+  /**
+   * What the samples are: `ColorSpace`, `BitsPerColor`, `BitsPerPixel` and
+   * `NumColors`.
+   */
+  samples: PwgType;
+  /** `HWResolution`'s first: the pixels to an inch along a row. */
+  crossFeedResolution: number;
+  /** `HWResolution`'s second: the rows to an inch. */
+  feedResolution: number;
+  /**
+   * How a bitmap becomes bits, for a type that has one bit a sample. A
+   * `Bilevel` is halftoned already.
+   */
+  screening: Screening;
+  /** `Duplex` and `Tumble`. */
+  sides: PwgSides;
+  /**
+   * For a page on the back of a sheet, how the printer takes one:
+   * `CrossFeedTransform` and `FeedTransform`. `None` for a front.
+   */
+  back?: PwgSheetBack;
+  /**
+   * `PageSize`: the page's width and length in points, as the bitmap lies;
+   * `None` for what the bitmap comes to at its resolution, and twice 0 for
+   * the media the printer has by default.
+   */
+  pageSize?: number[];
+  /**
+   * `PageSizeName`: the paper by the name PWG 5101.1 gives it, as
+   * `iso_a4_210x297mm`; empty for the printer's default. A name that says a
+   * size has to say the bitmap's.
+   */
+  pageSizeName: string;
+  /** `LeadingEdge`; `None` for the edge the bitmap's rows lie along. */
+  leadingEdge?: PwgEdge;
+  /** `Orientation`. */
+  orientation: PwgOrientation;
+  /** `MediaColor`; empty for the default. */
+  mediaColor: string;
+  /** `MediaType`; empty for the default. */
+  mediaType: string;
+  /** `MediaPosition`. */
+  mediaPosition: PwgMediaPosition;
+  /** `MediaWeightMetric`, in grams for a square metre; 0 for the default. */
+  mediaWeight: number;
+  /** `NumCopies`; 0 for the default. */
+  copies: number;
+  /** `CutMedia`. */
+  cutMedia: PwgWhen;
+  /** `Jog`: when the pages in the output bin are set off from each other. */
+  jog: PwgWhen;
+  /** `InsertSheet`: whether a blank sheet goes before the page. */
+  insertSheet: boolean;
+  /** `PrintQuality`. */
+  quality: PwgQuality;
+  /** `PrintContentOptimize`, as `photo` or `text`; empty for the default. */
+  printContentOptimize: string;
+  /**
+   * `RenderingIntent`, as `perceptual` or `relative-bpc`; empty for the
+   * default.
+   */
+  renderingIntent: string;
+  /** `ImageBoxLeft`, `ImageBoxTop`, `ImageBoxRight` and `ImageBoxBottom`. */
+  imageBox: PwgImageBox;
+  /**
+   * `AlternatePrimary`: the sRGB colour that a page of one colour is
+   * printed in, black if nothing is said.
+   */
+  alternatePrimary: Uint8Array;
+  /** `VendorIdentifier`, `VendorLength` and `VendorData`. */
+  vendor?: PwgVendor;
+}
+/**
+ * How well a page is printed: the header's `PrintQuality` (4.3.1.9,
+ * Table 7).
+ */
+export type PwgQuality =
+  /** As the printer does by itself. */
+  | "default"
+  /** Draft. */
+  | "draft"
+  /** Normal. */
+  | "normal"
+  /** High. */
+  | "high";
+/**
+ * How a printer takes the bitmap of a sheet's back: its
+ * `pwg-raster-document-sheet-back` (5.1.1). With `PwgSides` it decides the
+ * header's `CrossFeedTransform` and `FeedTransform` (4.3.2.8, Table 9), and
+ * the bitmap is turned round so.
+ */
+export type PwgSheetBack =
+  /** `normal`: as a front. */
+  | "normal"
+  /**
+   * `manual-tumble`: turned round by half a turn where the sheet is turned
+   * over about its short edge.
+   */
+  | "manual_tumble"
+  /**
+   * `rotated`: turned round by half a turn where the sheet is turned over
+   * about its long edge.
+   */
+  | "rotated"
+  /**
+   * `flipped`: its rows from the last where the sheet is turned over about
+   * its long edge, and its pixels from the right about the short one.
+   */
+  | "flipped";
+/**
+ * The sides of a sheet that are printed on: the header's `Duplex` and
+ * `Tumble` (4.3.3.2, Table 10).
+ */
+export type PwgSides =
+  /** One side. */
+  | "one_sided"
+  /** Both, turned over about the long edge, as a book's. */
+  | "two_sided_long_edge"
+  /** Both, turned over about the short edge, as a notepad's. */
+  | "two_sided_short_edge";
+/**
+ * The colour space and the depth of a page's samples: one of the pairs a
+ * printer lists in `pwg-raster-document-type-supported` (5.1.3, Table 12).
+ */
+export interface PwgType {
+  /** What a sample is. */
+  colorSpace: PwgColorSpace;
+  /** The bits of one: 8 or 16, or 1 for `Black` and `Sgray`. */
+  bitsPerColor: number;
+}
+/**
+ * What a vendor of printers puts into a header: `VendorIdentifier`,
+ * `VendorLength` and `VendorData` (4.3.2.11).
+ */
+export interface PwgVendor {
+  /** The vendor's number, as the USB's. */
+  identifier: number;
+  /** Its data, 1 088 octets at most. */
+  data: Uint8Array;
+}
+/**
+ * When a printer does a thing that finishes a page: the header's `CutMedia`
+ * and `Jog` (4.3.1.14, Table 8).
+ */
+export type PwgWhen =
+  /** Never. */
+  | "never"
+  /** After the document. */
+  | "after_document"
+  /** After the job. */
+  | "after_job"
+  /** After each copy. */
+  | "after_set"
+  /** After the page. */
+  | "after_page";
 "##;
 
 /// A render of a page drawn a budget of events at a time
@@ -311,6 +626,16 @@ pub struct PdfProgressiveRender {
 }
 
 tinker_pdf_values::holds!(PdfProgressiveRender, tinker_pdf::ProgressiveRender);
+
+/// **A stream of PWG Raster** in memory (4.1): the word it begins with and then
+/// each page that is added, its header and its bitmap. A stream of no page is
+/// one.
+#[wasm_bindgen]
+pub struct PdfPwgRaster {
+    held: Held<tinker_pdf::PwgRaster>,
+}
+
+tinker_pdf_values::holds!(PdfPwgRaster, tinker_pdf::PwgRaster);
 
 /// The family components read by their count alone are in: one is grey,
 /// four CMYK, any other count RGB — the reading `sc` takes with no space
@@ -1029,6 +1354,165 @@ impl PdfProgressiveRender {
             &cx,
         )
     }
+}
+
+/// A page of `samples` at `resolution` pixels to an inch both ways, on one
+/// side of a sheet, and everything else at its default.
+#[wasm_bindgen(js_name = pwgPageNew, unchecked_return_type = "PwgPage")]
+pub fn pwg_page_new(
+    #[wasm_bindgen(js_name = samples, unchecked_param_type = "PwgType")] samples: &JsValue,
+    #[wasm_bindgen(js_name = resolution, unchecked_param_type = "number")] resolution: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let samples = crossing::node(samples, "#1454;", "samples")?;
+    let samples: tinker_pdf::PwgType = crossing::made(&samples, "samples", &cx)?;
+    let resolution = crossing::node(resolution, "u32", "resolution")?;
+    let resolution: u32 = crossing::made(&resolution, "resolution", &cx)?;
+    crossing::give(tinker_pdf::PwgPage::new(samples, resolution), "#1449;", &cx)
+}
+
+#[wasm_bindgen]
+impl PdfPwgRaster {
+    /// Adds a page that is drawn. Its samples are the ones
+    /// `PwgPage::samples` says: those of the bitmap where it has them, as it
+    /// does when it was rendered in `PwgType::pixel_format`, and else each
+    /// colour as `Bitmap::converted` re-expresses it; `AdobeRgb` from the
+    /// light of sRGB; and one bit from the bitmap's grey, halftoned by
+    /// `PwgPage::screening` as `Bitmap::to_netpbm` halftones it. What the
+    /// bitmap's alpha leaves open is white paper.
+    #[wasm_bindgen(js_name = add, unchecked_return_type = "undefined")]
+    pub fn add(
+        &mut self,
+        #[wasm_bindgen(js_name = bitmap)] bitmap: &crate::objects::PdfBitmap,
+        #[wasm_bindgen(js_name = page, unchecked_param_type = "PwgPage")] page: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::changed(self, "pwgRaster")?;
+        let bitmap = crossing::lent(bitmap, "bitmap")?;
+        let page = crossing::node(page, "#1449;", "page")?;
+        let page: tinker_pdf::PwgPage = crossing::made(&page, "page", &cx)?;
+        tinker_pdf::PwgRaster::add(own, bitmap, &page)
+            .map_err(|error| crossing::refused(error, "#1445;", &cx))?;
+        crossing::give((), "n", &cx)
+    }
+
+    /// Adds a page of one bit a pixel (`crate::Page::render_bilevel`), as
+    /// `Black` or as `Sgray`.
+    #[wasm_bindgen(js_name = addBilevel, unchecked_return_type = "undefined")]
+    pub fn add_bilevel(
+        &mut self,
+        #[wasm_bindgen(js_name = bilevel, unchecked_param_type = "Bilevel")] bilevel: &JsValue,
+        #[wasm_bindgen(js_name = page, unchecked_param_type = "PwgPage")] page: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::changed(self, "pwgRaster")?;
+        let bilevel = crossing::node(bilevel, "#100;", "bilevel")?;
+        let bilevel: tinker_pdf::Bilevel = crossing::made(&bilevel, "bilevel", &cx)?;
+        let page = crossing::node(page, "#1449;", "page")?;
+        let page: tinker_pdf::PwgPage = crossing::made(&page, "page", &cx)?;
+        tinker_pdf::PwgRaster::add_bilevel(own, &bilevel, &page)
+            .map_err(|error| crossing::refused(error, "#1445;", &cx))?;
+        crossing::give((), "n", &cx)
+    }
+
+    /// Adds the plates of a page (`crate::Page::separations`), each a
+    /// colorant of the bitmap, in their order: as `Device` of as many
+    /// colorants, or as `Cmyk` or `Black` where they are the plates of those
+    /// inks, at eight bits.
+    #[wasm_bindgen(js_name = addSeparations, unchecked_return_type = "undefined")]
+    pub fn add_separations(
+        &mut self,
+        #[wasm_bindgen(js_name = separations, unchecked_param_type = "Separations")]
+        separations: &JsValue,
+        #[wasm_bindgen(js_name = page, unchecked_param_type = "PwgPage")] page: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::changed(self, "pwgRaster")?;
+        let separations = crossing::node(separations, "#176;", "separations")?;
+        let separations: tinker_pdf::Separations =
+            crossing::made(&separations, "separations", &cx)?;
+        let page = crossing::node(page, "#1449;", "page")?;
+        let page: tinker_pdf::PwgPage = crossing::made(&page, "page", &cx)?;
+        tinker_pdf::PwgRaster::add_separations(own, &separations, &page)
+            .map_err(|error| crossing::refused(error, "#1445;", &cx))?;
+        crossing::give((), "n", &cx)
+    }
+
+    /// The stream, or what is left of it after `PwgRaster::take`.
+    #[wasm_bindgen(js_name = finish, unchecked_return_type = "Uint8Array")]
+    pub fn finish(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "pwgRaster")?.clone();
+        crossing::give(
+            tinker_pdf::PwgRaster::finish(own)
+                .map_err(|error| crossing::refused(error, "#1445;", &cx))?,
+            "y",
+            &cx,
+        )
+    }
+
+    /// A stream of `total_pages` pages, which each header states as
+    /// `TotalPageCount` (4.3.2.7) and `PwgRaster::finish` holds it to: 0
+    /// where the number isn't known.
+    #[wasm_bindgen(js_name = new, unchecked_return_type = "PdfPwgRaster")]
+    pub fn new(
+        #[wasm_bindgen(js_name = totalPages, unchecked_param_type = "number")]
+        total_pages: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let total_pages = crossing::node(total_pages, "u32", "totalPages")?;
+        let total_pages: u32 = crossing::made(&total_pages, "totalPages", &cx)?;
+        crossing::give(tinker_pdf::PwgRaster::new(total_pages), "#1451;", &cx)
+    }
+
+    /// What was written since this was last asked, for whoever hands a long
+    /// stream on as it is made; the rest is `PwgRaster::finish`'s.
+    #[wasm_bindgen(js_name = take, unchecked_return_type = "Uint8Array")]
+    pub fn take(&mut self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::changed(self, "pwgRaster")?;
+        crossing::give(tinker_pdf::PwgRaster::take(own), "y", &cx)
+    }
+}
+
+/// The type a printer's keyword names, as `srgb_8`, `sgray_1` or
+/// `device4_16` (9.3); `None` for one the standard doesn't have.
+#[wasm_bindgen(js_name = pwgTypeFromKeyword, unchecked_return_type = "PwgType | undefined")]
+pub fn pwg_type_from_keyword(
+    #[wasm_bindgen(js_name = keyword, unchecked_param_type = "string")] keyword: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let keyword = crossing::node(keyword, "t", "keyword")?;
+    let keyword: &str = crossing::made(&keyword, "keyword", &cx)?;
+    crossing::give(tinker_pdf::PwgType::from_keyword(keyword), "?#1454;", &cx)
+}
+
+/// The keyword a printer lists this type by; `None` where the standard has
+/// no such type.
+#[wasm_bindgen(js_name = pwgTypeKeyword, unchecked_return_type = "string | undefined")]
+pub fn pwg_type_keyword(
+    #[wasm_bindgen(js_name = pwgType, unchecked_param_type = "PwgType")] pwg_type: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let pwg_type = crossing::node(pwg_type, "#1454;", "pwgType")?;
+    let pwg_type: tinker_pdf::PwgType = crossing::made(&pwg_type, "pwgType", &cx)?;
+    crossing::give(tinker_pdf::PwgType::keyword(pwg_type), "?t", &cx)
+}
+
+/// The format to render a page in for this type
+/// (`crate::RenderOptions::format`; one of ink asks for
+/// `crate::RenderOptions::allow_cmyk` too): the one whose samples are
+/// written as they are, or for one bit the grey that is halftoned. `None`
+/// for the plates of a device, which `crate::Page::separations` draws,
+/// and for a type the standard doesn't have.
+#[wasm_bindgen(js_name = pwgTypePixelFormat, unchecked_return_type = "PixelFormat | undefined")]
+pub fn pwg_type_pixel_format(
+    #[wasm_bindgen(js_name = pwgType, unchecked_param_type = "PwgType")] pwg_type: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let pwg_type = crossing::node(pwg_type, "#1454;", "pwgType")?;
+    let pwg_type: tinker_pdf::PwgType = crossing::made(&pwg_type, "pwgType", &cx)?;
+    crossing::give(tinker_pdf::PwgType::pixel_format(pwg_type), "?#162;", &cx)
 }
 
 /// The padding, in units of default user space, round each item's

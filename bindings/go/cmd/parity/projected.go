@@ -168,7 +168,7 @@ func firstValuesScript(out *shown) {
 }
 
 func warningKindsScript(out *shown) {
-	for _, one_ := range []WarningKind{WarningKindSecurityHandler{Value: HandlerNoteDeprecatedRevision5}, WarningKindPageTreeCycle{}, WarningKindPageTreeTruncated{}, WarningKindMediaBoxMissing{}, WarningKindPageCountMismatch{}, WarningKindContentTruncated{}, WarningKindTreeCycle{}, WarningKindTreeTruncated{}, WarningKindTreeOddEntries{}, WarningKindOutlineCycle{}, WarningKindOutlineTruncated{}, WarningKindPageLabelsTruncated{}, WarningKindArticleBroken{}, WarningKindBeadUnplaced{}, WarningKindPortfolioBroken{}, WarningKindFieldTreeTruncated{}, WarningKindActionCycle{}, WarningKindActionsTruncated{}, WarningKindUnterminatedString{}, WarningKindUnterminatedHexString{}, WarningKindNonHexInHexString{}, WarningKindBadNameEscape{}, WarningKindNameTruncated{}, WarningKindIntOverflowClamped{}, WarningKindRealOverflowClamped{}, WarningKindDoubledSign{}, WarningKindExponentNumber{}, WarningKindMalformedNumberPrefix{}, WarningKindStreamKeywordBadEol{}, WarningKindStreamWithoutDict{}, WarningKindStreamLengthMissing{}, WarningKindDepthCapHit{}, WarningKindArrayCapHit{}, WarningKindDictCapHit{}, WarningKindUnterminatedArray{}, WarningKindUnterminatedDict{}, WarningKindMismatchedClose{}, WarningKindDictKeyNotName{}, WarningKindMissingDictValue{}, WarningKindDuplicateDictKey{}, WarningKindUnexpectedKeyword{}, WarningKindUnexpectedToken{}, WarningKindMissingEndobj{}, WarningKindWarningCapReached{}, WarningKindHeaderNotAtStart{}, WarningKindHeaderMissing{}, WarningKindStartxrefMissing{}, WarningKindStartxrefUnusable{}, WarningKindXrefUnreadable{}, WarningKindXrefSubsectionMalformed{}, WarningKindXrefEntryMalformed{}, WarningKindXrefTrailerMissing{}, WarningKindXrefStreamWidthsBad{}, WarningKindXrefStreamIndexBad{}, WarningKindXrefStreamTruncated{}, WarningKindXrefStreamUnknownType{}, WarningKindXrefPrevCycle{}, WarningKindXrefPrevBad{}, WarningKindXrefChainCapHit{}, WarningKindHybridXrefStmUnreadable{}, WarningKindObjectHeaderMismatch{}, WarningKindObjectRepaired{}, WarningKindObjectMissing{}, WarningKindObjectCycle{}, WarningKindLoadDepthCapHit{}, WarningKindResolveDepthCapHit{}, WarningKindObjStmNotAStream{}, WarningKindObjStmHeaderBad{}, WarningKindObjStmPairsTruncated{}, WarningKindObjStmEntryOutOfRange{}, WarningKindObjStmIndexMismatch{}, WarningKindObjStmEntryIsStream{}, WarningKindStreamLengthRecovered{Declared: ptr(uint64(3)), Actual: uint64(4)}, WarningKindStreamEndstreamMissing{}, WarningKindStreamLengthNotAnInteger{}, WarningKindFilterUnknown{}, WarningKindFilterParamsBad{}, WarningKindImageCodecNotDecoded{}, WarningKindFilter{Value: InflateWarningPredictorRowShort}, WarningKindCMap{Value: CMapWarningParentCycle{}}, WarningKindPredefinedCMapUnknown{Value: []byte("\x07\x00\xff")}, WarningKindPredefinedCMapApproximate{Value: []byte("\x08\x00\xff")}, WarningKindMultipleMasterInstance{Value: MultipleMasterInstanceDefaultAxisCount}, WarningKindType42Program{Value: ProgramKeyFontFile3}, WarningKindCalculatorTokenRefused{Value0: CalculatorTokenOperator, Value1: []byte("\x0c\x00\xff")}, WarningKindTrailerSynthesized{}, WarningKindRootSynthesized{}, WarningKindRootMissing{}, WarningKindDocumentRescanned{}, WarningKindLinearizedLengthMismatch{}, WarningKindLinearizedParametersUnusable{}, WarningKindLinearizedHintsUnusable{}, WarningKindLinearizedPageHintRejected{}, WarningKindWholeFileFetched{}, WarningKindFieldCharacterUnrepresentable{Character: rune(110)}, WarningKindRichText{Value: RichTextFaultUnread{}}, WarningKindEmbeddedFileChecksum{}, WarningKindEmbeddedFileSize{}} {
+	for _, one_ := range []WarningKind{WarningKindSecurityHandler{Value: HandlerNoteDeprecatedRevision5}, WarningKindPageTreeCycle{}, WarningKindPageTreeTruncated{}, WarningKindMediaBoxMissing{}, WarningKindPageCountMismatch{}, WarningKindContentTruncated{}, WarningKindTreeCycle{}, WarningKindTreeTruncated{}, WarningKindTreeOddEntries{}, WarningKindOutlineCycle{}, WarningKindOutlineTruncated{}, WarningKindPageLabelsTruncated{}, WarningKindArticleBroken{}, WarningKindBeadUnplaced{}, WarningKindPortfolioBroken{}, WarningKindFieldTreeTruncated{}, WarningKindActionCycle{}, WarningKindActionsTruncated{}, WarningKindUnterminatedString{}, WarningKindUnterminatedHexString{}, WarningKindNonHexInHexString{}, WarningKindBadNameEscape{}, WarningKindNameTruncated{}, WarningKindIntOverflowClamped{}, WarningKindRealOverflowClamped{}, WarningKindDoubledSign{}, WarningKindExponentNumber{}, WarningKindMalformedNumberPrefix{}, WarningKindStreamKeywordBadEol{}, WarningKindStreamWithoutDict{}, WarningKindStreamLengthMissing{}, WarningKindDepthCapHit{}, WarningKindArrayCapHit{}, WarningKindDictCapHit{}, WarningKindUnterminatedArray{}, WarningKindUnterminatedDict{}, WarningKindMismatchedClose{}, WarningKindDictKeyNotName{}, WarningKindMissingDictValue{}, WarningKindDuplicateDictKey{}, WarningKindUnexpectedKeyword{}, WarningKindUnexpectedToken{}, WarningKindMissingEndobj{}, WarningKindWarningCapReached{}, WarningKindHeaderNotAtStart{}, WarningKindHeaderMissing{}, WarningKindStartxrefMissing{}, WarningKindStartxrefUnusable{}, WarningKindXrefUnreadable{}, WarningKindXrefSubsectionMalformed{}, WarningKindXrefEntryMalformed{}, WarningKindXrefTrailerMissing{}, WarningKindXrefStreamWidthsBad{}, WarningKindXrefStreamIndexBad{}, WarningKindXrefStreamTruncated{}, WarningKindXrefStreamUnknownType{}, WarningKindXrefPrevCycle{}, WarningKindXrefPrevBad{}, WarningKindXrefChainCapHit{}, WarningKindHybridXrefStmUnreadable{}, WarningKindObjectHeaderMismatch{}, WarningKindObjectRepaired{}, WarningKindObjectMissing{}, WarningKindObjectCycle{}, WarningKindLoadDepthCapHit{}, WarningKindResolveDepthCapHit{}, WarningKindObjStmNotAStream{}, WarningKindObjStmHeaderBad{}, WarningKindObjStmPairsTruncated{}, WarningKindObjStmEntryOutOfRange{}, WarningKindObjStmIndexMismatch{}, WarningKindObjStmEntryIsStream{}, WarningKindStreamLengthRecovered{Declared: ptr(uint64(3)), Actual: uint64(4)}, WarningKindStreamEndstreamMissing{}, WarningKindStreamLengthNotAnInteger{}, WarningKindFilterUnknown{}, WarningKindFilterParamsBad{}, WarningKindImageCodecNotDecoded{}, WarningKindFilter{Value: InflateWarningPredictorRowShort}, WarningKindCMap{Value: CMapWarningParentCycle{}}, WarningKindPredefinedCMapUnknown{Value: []byte("\x07\x00\xff")}, WarningKindPredefinedCMapApproximate{Value: []byte("\x08\x00\xff")}, WarningKindMultipleMasterInstance{Value: MultipleMasterInstanceDefaultAxisCount}, WarningKindType42Program{Value: ProgramKeyFontFile3}, WarningKindCalculatorTokenRefused{Value0: CalculatorTokenOperator, Value1: []byte("\x0c\x00\xff")}, WarningKindTrailerSynthesized{}, WarningKindRootSynthesized{}, WarningKindRootMissing{}, WarningKindDocumentRescanned{}, WarningKindLinearizedLengthMismatch{}, WarningKindLinearizedParametersUnusable{}, WarningKindLinearizedHintsUnusable{}, WarningKindLinearizedPageHintRejected{}, WarningKindWholeFileFetched{}, WarningKindFieldCharacterUnrepresentable{Character: rune(110)}, WarningKindRichText{Value: RichTextFaultUnread{}}, WarningKindEmbeddedFileChecksum{}, WarningKindEmbeddedFileSize{}, WarningKindFontWidthsTruncated{}} {
 		_ = one_
 		{
 			v := one_
@@ -3317,6 +3317,28 @@ func separationsScript(out *shown) {
 		v := got(page_.Separations(SeparationOptions{Render: with(got(DefaultRenderOptions()), func(v *RenderOptions) { v.Scale = float64(0.25) }), Plates: []Tuple2[[]byte, PlateUse]{Tuple2[[]byte, PlateUse]{V0: []byte("\x4d\x61\x67\x65\x6e\x74\x61"), V1: PlateUseComposite}}}))
 		out.line(got(ShowValue(v)))
 	}
+	for _, one_ := range []Plate{Plate{Name: []byte("\x01\x00\xff"), Kind: PlateKindProcess, Tints: []byte("\x03\x00\xff")}, Plate{Name: []byte("\x04\x00\xff"), Kind: PlateKindSpot, Tints: []byte("\x06\x00\xff")}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(PlateNew([]byte("\x07\x00\xff"), PlateKindSpot, []byte("\x09\x00\xff")))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []Separations{Separations{Width: uint32(1), Height: uint32(2), Plates: []Plate{Plate{Name: []byte("\x05\x00\xff"), Kind: PlateKindProcess, Tints: []byte("\x07\x00\xff")}, Plate{Name: []byte("\x09\x00\xff"), Kind: PlateKindProcess, Tints: []byte("\x0b\x00\xff")}}, Alpha: []byte("\x0d\x00\xff"), Warnings: []RenderWarning{RenderWarningApproximatedGroupBlend{}, RenderWarningUnsupportedImage{Codec: "t17\u00e9"}}, Stats: ptr(Stats{GlyphsShown: uint64(20), OutlinesFilled: uint64(21), GlyphMasksRasterised: uint64(22), GlyphMaskHits: uint64(23), FontDictionariesResolved: uint64(24), ImagesDecoded: uint64(25), FontProgramHits: uint64(26), FontProgramMisses: uint64(27), ImageHits: uint64(28), ImageMisses: uint64(29), IccTransformHits: uint64(30), IccTransformMisses: uint64(31), GlyphOutlineHits: uint64(32), GlyphOutlineMisses: uint64(33), FormScopeHits: uint64(34), FormScopeMisses: uint64(35), FormsInterpreted: uint64(36), FormsReplayed: uint64(37), CacheHits: uint64(38), CacheMisses: uint64(39), CacheEvictions: uint64(40), CacheBytesHeld: uint64(41), PageWalks: uint64(42), PageNodesVisited: uint64(43), PageEntriesCopied: uint64(44), KeysLookedUp: uint64(45), ColorSpacesParsed: uint64(46), FunctionsRead: uint64(47), GraphicsStatesRead: uint64(48), PagesInterpreted: uint64(49), StreamsDecoded: uint64(50), MostDecodesOfOneStream: uint64(51), MostDecodedStream: nil, BytesDecoded: uint64(53), PngImageScratch: uint64(54), PngPeak: uint64(55), TokensLexed: uint64(56), XrefEntriesRead: uint64(57), ObjectsParsed: uint64(58), BytesScanned: uint64(59), ContentTokensRead: uint64(60), OperatorsRun: uint64(61), ShadingFunctionsEvaluated: uint64(62), ImageColoursConverted: uint64(63), TilingCellsRasterised: uint64(64), TextFormsBuilt: uint64(65), WordBoundariesComputed: uint64(66), SearchSteps: uint64(67), PatternStatesEntered: uint64(68), StreamSealPasses: uint64(69), IndexWords: uint64(70), IndexPostings: uint64(71), IndexTermSteps: uint64(72), FuzzyPrefixes: uint64(73), HintingSteps: uint64(74), FacesAnalysed: uint64(75), JpegHeld: uint64(76), JpegSamplesTransformed: uint64(77), JpxLevelsSynthesised: uint64(78), JpxCodeBlocksDecoded: uint64(79), JpxLevelsDiscarded: uint64(80), PoolItemsOnWorkers: uint64(81), PoolItemsOnCaller: uint64(82), GroupBufferPixels: uint64(83), GroupBoundPixels: uint64(84), SoftMaskPixels: uint64(85), SoftMaskBoundPixels: uint64(86), PixelsRendered: uint64(87), DrawnGlyphs: uint64(88), DrawnFills: uint64(89), DrawnStrokes: uint64(90), DrawnClips: uint64(91), DrawnImages: uint64(92), DrawnShadings: uint64(93), DrawnGroups: uint64(94), DrawnSoftMasks: uint64(95), HiddenCalls: uint64(96), DecodedImagesDrawn: uint64(97), DecodedImageSamples: uint64(98)})}, Separations{Width: uint32(99), Height: uint32(100), Plates: []Plate{Plate{Name: []byte("\x67\x00\xff"), Kind: PlateKindProcess, Tints: []byte("\x69\x00\xff")}, Plate{Name: []byte("\x6b\x00\xff"), Kind: PlateKindProcess, Tints: []byte("\x6d\x00\xff")}}, Alpha: nil, Warnings: []RenderWarning{RenderWarningUnsupportedImage{Codec: "t113\u00e9"}, RenderWarningDamagedImage{Name: "t115\u00e9", Reason: "t116\u00e9"}}, Stats: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(SeparationsNew(uint32(118), uint32(119), []Plate{Plate{Name: []byte("\x7a\x00\xff"), Kind: PlateKindProcess, Tints: []byte("\x7c\x00\xff")}, Plate{Name: []byte("\x7e\x00\xff"), Kind: PlateKindProcess, Tints: []byte("\x80\x00\xff")}}))
+		out.line(got(ShowValue(v)))
+	}
 	{
 		v := MaxPlateBytes()
 		out.line(showUint(v))
@@ -4864,6 +4886,10 @@ func epubPackageScript(out *shown) {
 		return showObject(405), nil
 	}, func(v any) string { return showArm(55, int(v.(ArchiveRefusal))) })
 	{
+		v := got(book_.IsEncrypted(uint64(1)))
+		out.line(showBool(v))
+	}
+	{
 		v := got(book_.Warnings())
 		out.line(showList(v, func(v OcfWarning) string { return got(ShowValue(v)) }))
 	}
@@ -4926,6 +4952,10 @@ func epubPackageScript(out *shown) {
 	{
 		v := got(package_.Version())
 		out.line(showArm(421, int(v)))
+	}
+	{
+		v := got(said_.Encrypted())
+		out.line(showList(v, func(v EncryptedResource) string { return got(ShowValue(v)) }))
 	}
 	{
 		v := got(said_.Entries())
@@ -13999,6 +14029,52 @@ func signatureReadingScript(out *shown) {
 			out.line(got(ShowValue(v)))
 		}
 	}
+	clearing_ := givenEdit(doc_)
+	_ = clearing_
+	defer clearing_.Close()
+	{
+		v := got(SignatureClear(clearing_, "Signature1"))
+		out.line(got(ShowValue(v)))
+	}
+	out.fails(func() error { _, err := SignatureClear(clearing_, "Signature1"); return err }, func(v any) string { return got(ShowValue(v.(ClearSignatureError))) })
+	out.fails(func() error { _, err := SignatureClearCertification(givenEdit(doc_), "Signature1"); return err }, func(v any) string { return got(ShowValue(v.(ClearSignatureError))) })
+	{
+		v := got(UsageRightDocumentFullSave.Entry())
+		out.line(showText(v))
+	}
+	{
+		v := got(UsageRightDocumentFullSave.Name())
+		out.line(showText(v))
+	}
+	for _, one_ := range []UsageRight{UsageRightDocumentFullSave, UsageRightAnnotsCreate, UsageRightAnnotsDelete, UsageRightAnnotsModify, UsageRightAnnotsCopy, UsageRightAnnotsImport, UsageRightAnnotsExport, UsageRightAnnotsOnline, UsageRightAnnotsSummaryView, UsageRightFormAdd, UsageRightFormDelete, UsageRightFormFillIn, UsageRightFormImport, UsageRightFormExport, UsageRightFormSubmitStandalone, UsageRightFormSpawnTemplate, UsageRightFormBarcodePlaintext, UsageRightFormOnline, UsageRightSignatureModify, UsageRightEfCreate, UsageRightEfDelete, UsageRightEfModify, UsageRightEfImport} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1463, int(v)))
+		}
+		{
+			v := got(one_.Entry())
+			out.line(showText(v))
+		}
+		{
+			v := got(one_.Name())
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []ClearSignatureError{ClearSignatureErrorNoSuchField{Value: "t1\u00e9"}, ClearSignatureErrorNotASignatureField{Value: "t2\u00e9"}, ClearSignatureErrorNotSigned{Value: "t3\u00e9"}, ClearSignatureErrorIsCertification{Value: CertificationNoChanges}, ClearSignatureErrorIsNoCertification{Value: "t5\u00e9"}, ClearSignatureErrorCertified{By: nil}, ClearSignatureErrorLocked{By: ptr("t8\u00e9")}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []UsageRights{UsageRights{Granted: []UsageRight{UsageRightDocumentFullSave, UsageRightAnnotsCreate}, Restricts: false, Message: ptr("t6\u00e9"), Version: ptr("t8\u00e9"), Ignored: []IgnoredRight{IgnoredRight{Entry: "t11\u00e9", Name: nil}, IgnoredRight{Entry: "t14\u00e9", Name: ptr("t16\u00e9")}}}, UsageRights{Granted: []UsageRight{UsageRightAnnotsCreate, UsageRightAnnotsDelete}, Restricts: false, Message: nil, Version: nil, Ignored: []IgnoredRight{IgnoredRight{Entry: "t25\u00e9", Name: ptr("t27\u00e9")}, IgnoredRight{Entry: "t29\u00e9", Name: nil}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
 	{
 		v := VerdictMaxSignatureWorkMultiple()
 		out.line(showUint(v))
@@ -14211,6 +14287,101 @@ func outputsScript(out *shown) {
 			out.line(showText(v))
 		}
 	}
+	samples_ := (*got(PwgTypeFromKeyword("sgray_8")))
+	_ = samples_
+	{
+		v := got(samples_.Keyword())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(samples_.PixelFormat())
+		out.line(showNilable(v, v == nil, func(v PixelFormatValue) string { return got(ShowValue(v)) }))
+	}
+	stream_ := got(PwgRasterNew(uint32(3)))
+	_ = stream_
+	defer stream_.Close()
+	done(stream_.Add(got(page_.Render(with(got(DefaultRenderOptions()), func(v *RenderOptions) { v.Scale = float64(0.25); v.Format = PixelFormatValueGray8{} }))), with(got(PwgPageNew(samples_, uint32(18))), func(v *PwgPage) { v.Copies = uint32(2) })))
+	{
+		v := got(stream_.Take())
+		out.line(showBytes(v))
+	}
+	done(stream_.AddBilevel(got(list_.RenderBilevel(small_, ScreeningOrderedDither)), got(PwgPageNew((*got(PwgTypeFromKeyword("black_1"))), uint32(18)))))
+	plates_ := got(SeparationsNew(uint32(2), uint32(1), []Plate{got(PlateNew([]byte("\x42\x6c\x61\x63\x6b"), PlateKindProcess, []byte("\x00\xff")))}))
+	_ = plates_
+	done(stream_.AddSeparations(plates_, got(PwgPageNew((*got(PwgTypeFromKeyword("black_8"))), uint32(18)))))
+	out.fails(func() error {
+		return stream_.Add(got(page_.Render(small_)), with(got(PwgPageNew(samples_, uint32(18))), func(v *PwgPage) { v.PageSize = []uint32{uint32(1), uint32(1)} }))
+	}, func(v any) string { return got(ShowValue(v.(PwgError))) })
+	for _, one_ := range []PwgError{PwgErrorType{Value: PwgType{ColorSpace: PwgColorSpaceBlack{}, BitsPerColor: uint8(3)}}, PwgErrorPicture{}, PwgErrorSamples{Value: PwgType{ColorSpace: PwgColorSpaceSrgb{}, BitsPerColor: uint8(6)}}, PwgErrorResolution{}, PwgErrorPageSize{Bitmap: []uint32{uint32(8), uint32(9)}}, PwgErrorLeadingEdge{Value: PwgEdgeLongEdgeFirst}, PwgErrorImageBox{Value: PixelRegion{X: uint32(12), Y: uint32(13), Width: uint32(14), Height: uint32(15)}}, PwgErrorAlternatePrimary{Value: []byte("\x10\x00\xff")}, PwgErrorText{Value: "t17\u00e9"}, PwgErrorMediaPosition{Value: PwgMediaPositionMainRoll{}}, PwgErrorVendorData{Value: uint64(19)}, PwgErrorPages{Stated: uint32(20), Written: uint32(21)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []PwgImageBox{PwgImageBoxUnknown{}, PwgImageBoxMeasured{}, PwgImageBoxStated{Value: PixelRegion{X: uint32(2), Y: uint32(3), Width: uint32(4), Height: uint32(5)}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []PwgMediaPosition{PwgMediaPositionAuto{}, PwgMediaPositionMain{}, PwgMediaPositionAlternate{}, PwgMediaPositionLargeCapacity{}, PwgMediaPositionManual{}, PwgMediaPositionEnvelope{}, PwgMediaPositionDisc{}, PwgMediaPositionPhoto{}, PwgMediaPositionHagaki{}, PwgMediaPositionMainRoll{}, PwgMediaPositionAlternateRoll{}, PwgMediaPositionTop{}, PwgMediaPositionMiddle{}, PwgMediaPositionBottom{}, PwgMediaPositionSide{}, PwgMediaPositionLeft{}, PwgMediaPositionRight{}, PwgMediaPositionCenter{}, PwgMediaPositionRear{}, PwgMediaPositionByPassTray{}, PwgMediaPositionTray{Value: uint8(1)}, PwgMediaPositionRoll{Value: uint8(2)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []PwgOrientation{PwgOrientationPortrait, PwgOrientationLandscape, PwgOrientationReversePortrait, PwgOrientationReverseLandscape} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1448, int(v)))
+		}
+	}
+	for _, one_ := range []PwgQuality{PwgQualityDefault, PwgQualityDraft, PwgQualityNormal, PwgQualityHigh} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1450, int(v)))
+		}
+	}
+	for _, one_ := range []PwgSheetBack{PwgSheetBackNormal, PwgSheetBackManualTumble, PwgSheetBackRotated, PwgSheetBackFlipped} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1452, int(v)))
+		}
+	}
+	for _, one_ := range []PwgSides{PwgSidesOneSided, PwgSidesTwoSidedLongEdge, PwgSidesTwoSidedShortEdge} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1453, int(v)))
+		}
+	}
+	for _, one_ := range []PwgWhen{PwgWhenNever, PwgWhenAfterDocument, PwgWhenAfterJob, PwgWhenAfterSet, PwgWhenAfterPage} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1456, int(v)))
+		}
+	}
+	for _, one_ := range []PwgEdge{PwgEdgeShortEdgeFirst, PwgEdgeLongEdgeFirst} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1444, int(v)))
+		}
+	}
+	for _, one_ := range []PwgColorSpace{PwgColorSpaceBlack{}, PwgColorSpaceSgray{}, PwgColorSpaceSrgb{}, PwgColorSpaceAdobeRgb{}, PwgColorSpaceRgb{}, PwgColorSpaceCmyk{}, PwgColorSpaceDevice{Value: uint8(1)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
 	{
 		v := got(list_.CommandStream())
 		out.line(showBytes(v))
@@ -14229,6 +14400,14 @@ func outputsScript(out *shown) {
 	}
 	_ = got(list_.RenderProgressively(RenderOptions{Scale: float64(1.75), Magnification: float64(2.75), Format: PixelFormatValueGrayA8{}, Cancel: nil, Annotations: false, Content: true, Widgets: false, OtherAnnotations: true, Artwork: ArtworkRenderingAlways, Region: nil, AllowCmyk: false, SimulateOverprint: true, Proof: nil, ProofIntent: nil, Destination: nil, Antialias: true, GraphicsBits: uint8(18), TextBits: uint8(19), HardEdge: HardEdgeCentre, ThinnestLine: nil, Subpixel: nil, TextContrast: uint8(23), StemDarkening: false, Hinting: HintingFont, Transparent: false, Premultiplied: true, Stats: false, Usage: nil, Layers: LayerOptions{Configuration: nil, Overrides: []Tuple2[ObjRef, bool]{}, Language: nil, User: LayerUser{Name: nil, Title: nil, Organisation: nil}}, Parallelism: ParallelismThreads{Value: uint64(39)}, ForcedColours: nil, Cull: Cull{Text: false, Paths: true, Clips: false, Images: true, Shadings: false}, Black: Black{Text: false, Paths: true}, LayoutOnly: false, NoInterpolation: true, CullTo: nil, NoCache: true, Hairlines: nil}))
 	out.line(showObject(1297))
+	out.tries(func() (string, error) {
+		v, err := stream_.Finish()
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showBytes(v), nil
+	}, func(v any) string { return got(ShowValue(v.(PwgError))) })
 	for _, one_ := range []PathItem{PathItem{Kind: ItemKindFill, Segments: []PathSegment{PathSegmentMoveTo{X: float64(3.75), Y: float64(4.75)}, PathSegmentLineTo{X: float64(6.75), Y: float64(7.75)}}, EvenOdd: true, Fill: ptr(Paint{Light: []byte("\x0c\x00\xff"), Wide: []uint16{uint16(14), uint16(15), uint16(16)}, Ink: nil, Family: ColorFamilyGray, Space: nil, Pattern: nil, Alpha: float64(20.75)}), Stroke: ptr(Paint{Light: []byte("\x18\x00\xff"), Wide: []uint16{uint16(26), uint16(27), uint16(28)}, Ink: nil, Family: ColorFamilyGray, Space: nil, Pattern: nil, Alpha: float64(32.75)}), Line: ptr(LineState{Width: float64(35.75), Cap: LineCapButt, Join: LineJoinMiter, MiterLimit: float64(38.75), Dashes: []float64{float64(40.75), float64(41.75)}, DashPhase: float64(42.75)}), Ctm: []float64{float64(44.75), float64(45.75), float64(46.75), float64(47.75), float64(48.75), float64(49.75)}, Blend: BlendMode(0), SoftMasked: false, SoftMask: ptr(uint64(54)), Clips: []uint64{uint64(56), uint64(57)}, Scopes: []uint64{uint64(59), uint64(60)}, Glyph: true, Bbox: ptr([4]float64{float64(63.75), float64(64.75), float64(65.75), float64(66.75)}), Visible: ptr([4]float64{float64(69.75), float64(70.75), float64(71.75), float64(72.75)})}, PathItem{Kind: ItemKindStroke, Segments: []PathSegment{PathSegmentLineTo{X: float64(76.75), Y: float64(77.75)}, PathSegmentCurveTo{X1: float64(79.75), Y1: float64(80.75), X2: float64(81.75), Y2: float64(82.75), X3: float64(83.75), Y3: float64(84.75)}}, EvenOdd: false, Fill: nil, Stroke: nil, Line: nil, Ctm: []float64{float64(90.75), float64(91.75), float64(92.75), float64(93.75), float64(94.75), float64(95.75)}, Blend: BlendMode(1), SoftMasked: false, SoftMask: nil, Clips: []uint64{uint64(101), uint64(102)}, Scopes: []uint64{uint64(104), uint64(105)}, Glyph: false, Bbox: nil, Visible: nil}} {
 		_ = one_
 		{
@@ -14502,6 +14681,10 @@ func validationScript(out *shown) {
 			v := one_
 			out.line(got(ShowValue(v)))
 		}
+	}
+	{
+		v := MaxJudgedMultiple()
+		out.line(showUint(v))
 	}
 	{
 		v := got(PdfaStaged())

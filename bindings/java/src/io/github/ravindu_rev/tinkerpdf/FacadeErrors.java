@@ -121,6 +121,8 @@ final class FacadeErrors {
             case 1424 -> HandlerFault.read(r);
             case 1430 -> WrapError.read(r);
             case 1442 -> PrintMarksError.read(r);
+            case 1445 -> PwgError.read(r);
+            case 1460 -> ClearSignatureError.read(r);
             default -> null;
         };
     }

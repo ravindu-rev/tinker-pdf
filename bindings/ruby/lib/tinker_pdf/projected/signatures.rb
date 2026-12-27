@@ -4,6 +4,7 @@
 
 module TinkerPdf
   module Native
+    extern 'int tpdf_usage_rights_default(void **out)'
     extern 'int tpdf_certification_from_level(int64_t level, int *has_out, int *out)'
     extern 'int tpdf_certification_level(int certification, uint8_t *out)'
     extern 'int tpdf_digest_algorithm_length(int digest_algorithm, uint64_t *out)'
@@ -20,6 +21,10 @@ module TinkerPdf
     extern 'int tpdf_trust_anchors_is_empty(void *trust_anchors, int *out)'
     extern 'int tpdf_trust_anchors_len(void *trust_anchors, uint64_t *out)'
     extern 'int tpdf_verdict_is_trusted(void *verdict, int *out)'
+    extern 'int tpdf_usage_right_entry(int usage_right, void **out, size_t *out_len)'
+    extern 'int tpdf_usage_right_name(int usage_right, void **out, size_t *out_len)'
+    extern 'int tpdf_signature_clear(void *editor, const char *field, void **out)'
+    extern 'int tpdf_signature_clear_certification(void *editor, const char *field, void **out)'
     extern 'uint64_t tpdf_verdict_max_signature_work_multiple(void)'
   end
 
@@ -195,7 +200,7 @@ module TinkerPdf
   # object:: Which object.
   # change:: How it differs.
   # what:: What it is.
-  # permitted:: Whether the signature's own `/DocMDP` and `/FieldMDP` permit it.
+  # permitted:: Whether the signature's own `/DocMDP` and `/FieldMDP` permit it, and, for one that grants usage rights, whether a right it grants is to do it: a change that none is to ends them (12.8.2.3).
   Modification = Values.struct(1263, 'Modification', object: '#31;', change: '#1216;', what: '#1325;', permitted: 'b')
 
   # Everything later revisions did to a signed document.
@@ -203,7 +208,8 @@ module TinkerPdf
   # certification:: The certification in force, when this signature certifies the document: the one it was made with, whatever a later revision has its dictionary say.
   # field_lock:: The fields this signature locks, when it locks any, by what it was made with too.
   # changes:: Every object a revision after the signed bytes wrote, freed or added.
-  Modifications = Values.struct(1264, 'Modifications', certification: '?#1214;', field_lock: '?#1233;', changes: '[#1263;')
+  # usage_rights:: What this signature granted, when it is one that grants usage rights.
+  Modifications = Values.struct(1264, 'Modifications', certification: '?#1214;', field_lock: '?#1233;', changes: '[#1263;', usage_rights: '?#1464;')
 
   # One signature found in a document.
   #
@@ -226,7 +232,8 @@ module TinkerPdf
   # certification:: `/Reference` with `/TransformMethod /DocMDP` (12.8.2.2): this signature certifies the document and says what later revisions may change. One that states no `/P`, or no parameters at all, is of Table 254's default, `Certification::FormFillAndSigning`.
   # field_lock:: `/Reference` with `/TransformMethod /FieldMDP` (12.8.2.4): the form fields this signature locks against later change.
   # warnings:: What was read leniently, or not at all.
-  SignatureValue = Values.struct(1308, 'SignatureValue', anchor: '#1207;', field: '?t', field_ref: '?#31;', value_ref: '?#31;', filter: '?t', sub_filter: '?#1316;', sub_filter_name: '?t', spans: '[(u64u64)', coverage: '#1221;', contents: 'y', contents_at: '?(u64u64)', signed_at: '?#11;', reason: '?t', location: '?t', name: '?t', contact: '?t', certification: '?#1214;', field_lock: '?#1233;', warnings: '[#1310;')
+  # usage_rights:: `/Reference` with `/TransformMethod /UR` (12.8.2.3), of a signature that the catalog's `/Perms` names as `/UR3` or `/UR`: what it lets a program do with the document.
+  SignatureValue = Values.struct(1308, 'SignatureValue', anchor: '#1207;', field: '?t', field_ref: '?#31;', value_ref: '?#31;', filter: '?t', sub_filter: '?#1316;', sub_filter_name: '?t', spans: '[(u64u64)', coverage: '#1221;', contents: 'y', contents_at: '?(u64u64)', signed_at: '?#11;', reason: '?t', location: '?t', name: '?t', contact: '?t', certification: '?#1214;', field_lock: '?#1233;', warnings: '[#1310;', usage_rights: '?#1464;')
 
   # Whether the signature verifies against the signer's own public key.
   #
@@ -388,6 +395,100 @@ module TinkerPdf
     ShortDsaKey: [6, { bits: 'z' }]
   )
 
+  # Why a signature was not cleared. Nothing of the document is changed then.
+  #
+  # NoSuchField:: The document has no field of this name.
+  # NotASignatureField:: The field of this name is no signature field.
+  # NotSigned:: The signature field of this name has no signature.
+  # IsCertification:: The signature is the document's certification (12.8.2.2), at this level: `clear` does not take that away, and `clear_certification` does.
+  # IsNoCertification:: The signature in the field of this name certifies nothing, so `clear_certification` leaves it to `clear`.
+  # Certified:: Another signature certifies the document and permits no change (12.8.2.2).
+  # Locked:: Another signature locks the field (12.8.2.4), or has a lock that is not read whole since the document's signatures say too much (`super::CoverageDefect::Unread`).
+  ClearSignatureError = Values.arms(
+    1460, 'ClearSignatureError',
+    NoSuchField: [0, { value: 't' }],
+    NotASignatureField: [1, { value: 't' }],
+    NotSigned: [2, { value: 't' }],
+    IsCertification: [3, { value: '#1214;' }],
+    IsNoCertification: [4, { value: 't' }],
+    Certified: [5, { by: '?t' }],
+    Locked: [6, { by: '?t' }]
+  )
+
+  # What became of a signature that was cleared (`clear`, `clear_certification`).
+  #
+  # field:: The field it was in, which has none now.
+  # covered_by:: The fields whose signatures were made over it, by their names (12.7.3.2), in the order `crate::Document::signatures` has them: a counter-signature, or a document timestamp.
+  ClearedSignature = Values.struct(1461, 'ClearedSignature', field: '#31;', covered_by: '[t')
+
+  # What stands where the parameters of a usage-rights signature name a right, and is none
+  # (`UsageRights::ignored`).
+  #
+  # entry:: The entry it is in, such as `Form`.
+  # name:: The name, which Table 255 does not define there, or defines for a signature under `/UR3` alone and this is one under `/UR`. `None` for what is not a name, or not an array of them.
+  IgnoredRight = Values.struct(1462, 'IgnoredRight', entry: 't', name: '?t')
+
+  # A right that a usage-rights signature can grant (12.8.2.3 Table 255), called by the entry of
+  # the transform's parameters that names it and by its name there.
+  #
+  # DOCUMENT_FULL_SAVE:: `/Document /FullSave`: to save the document with the form data and the annotations that were changed in it.
+  # ANNOTS_CREATE:: `/Annots /Create`: to add annotations.
+  # ANNOTS_DELETE:: `/Annots /Delete`: to take annotations away.
+  # ANNOTS_MODIFY:: `/Annots /Modify`: to change annotations.
+  # ANNOTS_COPY:: `/Annots /Copy`: to copy annotations.
+  # ANNOTS_IMPORT:: `/Annots /Import`: to take annotations in from a file.
+  # ANNOTS_EXPORT:: `/Annots /Export`: to write annotations to a file.
+  # ANNOTS_ONLINE:: `/Annots /Online`: to send comments to a server and have them from it. Of `/UR3` alone.
+  # ANNOTS_SUMMARY_VIEW:: `/Annots /SummaryView`: to show the comments of the document summarised. Of `/UR3` alone.
+  # FORM_ADD:: `/Form /Add`: to add form fields.
+  # FORM_DELETE:: `/Form /Delete`: to take form fields away.
+  # FORM_FILL_IN:: `/Form /FillIn`: to save a document in which the form was filled in.
+  # FORM_IMPORT:: `/Form /Import`: to take form data in from an FDF, an XFDF or a text file.
+  # FORM_EXPORT:: `/Form /Export`: to write form data as FDF or XFDF.
+  # FORM_SUBMIT_STANDALONE:: `/Form /SubmitStandalone`: to submit form data when the document is not open in a Web browser.
+  # FORM_SPAWN_TEMPLATE:: `/Form /SpawnTemplate`: to make pages of the document's page templates.
+  # FORM_BARCODE_PLAINTEXT:: `/Form /BarcodePlaintext`: to have the text of fields put into a two-dimensional barcode as it is. Of `/UR3` alone.
+  # FORM_ONLINE:: `/Form /Online`: to use what a form does over a network, such as SOAP. Of `/UR3` alone.
+  # SIGNATURE_MODIFY:: `/Signature /Modify`: to sign a signature field that is there, and to clear one.
+  # EF_CREATE:: `/EF /Create`: to add named embedded files.
+  # EF_DELETE:: `/EF /Delete`: to take named embedded files away.
+  # EF_MODIFY:: `/EF /Modify`: to change named embedded files.
+  # EF_IMPORT:: `/EF /Import`: to take named embedded files in.
+  UsageRight = Values.constants(
+    DOCUMENT_FULL_SAVE: 0,
+    ANNOTS_CREATE: 1,
+    ANNOTS_DELETE: 2,
+    ANNOTS_MODIFY: 3,
+    ANNOTS_COPY: 4,
+    ANNOTS_IMPORT: 5,
+    ANNOTS_EXPORT: 6,
+    ANNOTS_ONLINE: 7,
+    ANNOTS_SUMMARY_VIEW: 8,
+    FORM_ADD: 9,
+    FORM_DELETE: 10,
+    FORM_FILL_IN: 11,
+    FORM_IMPORT: 12,
+    FORM_EXPORT: 13,
+    FORM_SUBMIT_STANDALONE: 14,
+    FORM_SPAWN_TEMPLATE: 15,
+    FORM_BARCODE_PLAINTEXT: 16,
+    FORM_ONLINE: 17,
+    SIGNATURE_MODIFY: 18,
+    EF_CREATE: 19,
+    EF_DELETE: 20,
+    EF_MODIFY: 21,
+    EF_IMPORT: 22
+  )
+
+  # What a usage-rights signature grants, as its dictionary says it (12.8.2.3 Table 255).
+  #
+  # granted:: The rights, each once, in the order of `UsageRight`.
+  # restricts:: `/P`: whether every program is to allow what is granted here, and what it allows for any document, and nothing else.
+  # message:: `/Msg`: what whoever granted them says of it, such as why.
+  # version:: `/V`: the version of the parameters, where they state one. 2.2 is the only one there is, and the default.
+  # ignored:: What the parameters have in the place of a right that grants nothing, each once.
+  UsageRights = Values.struct(1464, 'UsageRights', granted: '[#1463;', restricts: 'b', message: '?t', version: '?t', ignored: '[#1462;')
+
   module Certification
     # The certification `/P` names, or `None` for a value 12.8.2.2 does not
     # define — which is a document saying something meaningless rather than
@@ -449,7 +550,7 @@ module TinkerPdf
   end
 
   class Modifications
-    # The changes the certification does not permit.
+    # The changes that what the signature says does not permit.
     def disallowed
       Crossing.open do |call|
         call.answer('[#1263;') { |out| Native.tpdf_modifications_disallowed(call.value(self, '#1264;', 'modifications'), out) }
@@ -460,6 +561,25 @@ module TinkerPdf
     def is_unmodified
       Crossing.open do |call|
         call.answer('b') { |out| Native.tpdf_modifications_is_unmodified(call.value(self, '#1264;', 'modifications'), out) }
+      end
+    end
+  end
+
+  module SignatureModule
+    # Takes the signature out of the signature field called `field` (12.7.4.5), which is a place
+    # to sign again.
+    def self.clear(editor, field)
+      Crossing.open do |call|
+        call.answer('#1461;') { |out| Native.tpdf_signature_clear(call.lend(editor, 19, 'editor'), call.text(field, 'field'), out) }
+      end
+    end
+
+    # `clear` for the signature that certifies the document (12.8.2.2), and its certification
+    # with it: the catalog's `/Perms` no longer names one (12.8.4), and what it did not permit
+    # may be done.
+    def self.clear_certification(editor, field)
+      Crossing.open do |call|
+        call.answer('#1461;') { |out| Native.tpdf_signature_clear_certification(call.lend(editor, 19, 'editor'), call.text(field, 'field'), out) }
       end
     end
   end
@@ -512,6 +632,29 @@ module TinkerPdf
       Crossing.open do |call|
         call.answer('z') { |out| Native.tpdf_trust_anchors_len(call.lend(self, 1326, 'trust_anchors'), out) }
       end
+    end
+  end
+
+  module UsageRight
+    # The entry of the transform's parameters that names it, such as `Annots`.
+    def self.entry(arm)
+      Crossing.open do |call|
+        call.answer('t') { |out, out_length| Native.tpdf_usage_right_entry(call.integer(arm, 'i32', 'usage_right'), out, out_length) }
+      end
+    end
+
+    # Its name in that entry, such as `Create`.
+    def self.name_value(arm)
+      Crossing.open do |call|
+        call.answer('t') { |out, out_length| Native.tpdf_usage_right_name(call.integer(arm, 'i32', 'usage_right'), out, out_length) }
+      end
+    end
+  end
+
+  class UsageRights
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1464;') { |out| Native.tpdf_usage_rights_default(out) } }
     end
   end
 

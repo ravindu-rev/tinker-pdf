@@ -445,8 +445,9 @@ typedef enum TpdfStatus {
   // `ArchiveRefusal::RootfileMissing`: A container naming a package document the book does not hold (gap 31,
   // milestone 3).
   TPDF_STATUS_ARCHIVE_REFUSAL_ROOTFILE_MISSING = 119,
-  // `ArchiveRefusal::EncryptedResources`: A book whose resources are encrypted rather than obfuscated (gap 31,
-  // milestone 3).
+  // `ArchiveRefusal::EncryptedResources`: A book that has no page to read because it is encrypted rather than
+  // obfuscated: its package document is, or content documents of its spine are and
+  // no other can be read.
   TPDF_STATUS_ARCHIVE_REFUSAL_ENCRYPTED_RESOURCES = 120,
   // `ArchiveRefusal::UnpaginatedBook`: An EPUB: recognised, read as far as its container goes, and not laid out
   // (gap 31, milestone 3).
@@ -1746,7 +1747,8 @@ typedef enum TpdfStatus {
   // `ArchivalRefusal::UnreadableMetadata`: A document that is there already, whose metadata cannot be read, so that what it
   // says cannot be kept beside what the file says under the profile.
   TPDF_STATUS_ARCHIVAL_REFUSAL_UNREADABLE_METADATA = 588,
-  // `write::NotArchival`: Why `save_archival` wrote no file: every reason there is, each with its clause.
+  // `write::NotArchival`: Why `save_archival` wrote no file: every reason there is, those of the standard's each with
+  // its clause.
   TPDF_STATUS_NOT_ARCHIVAL = 589,
   // `ArchiveRefusal::NotAMail`: Bytes opened as a mail that are none: what they begin with is no field of a
   // message's header (RFC 5322 2.2), a name and a colon.
@@ -1854,6 +1856,53 @@ typedef enum TpdfStatus {
   TPDF_STATUS_PRINT_MARKS_ERROR_UNREADABLE = 630,
   // `print_marks::PrintMarksError::Page`: A page could not be changed.
   TPDF_STATUS_PRINT_MARKS_ERROR_PAGE = 631,
+  // `PwgError::Type`: The standard has no such type of samples (Table 12).
+  TPDF_STATUS_PWG_ERROR_TYPE = 632,
+  // `PwgError::Picture`: The page has no pixels, or fewer than it says, or lines longer than a
+  // header can say.
+  TPDF_STATUS_PWG_ERROR_PICTURE = 633,
+  // `PwgError::Samples`: The page's samples aren't of the type its header has, and aren't made
+  // into it: a bitmap of eight bits for one of sixteen, a destination's
+  // values for a space they aren't values of, plates of other colorants.
+  TPDF_STATUS_PWG_ERROR_SAMPLES = 634,
+  // `PwgError::Resolution`: A resolution of nothing.
+  TPDF_STATUS_PWG_ERROR_RESOLUTION = 635,
+  // `PwgError::PageSize`: The size that is stated, in points or by a media name, isn't the
+  // bitmap's at its resolution, which is `bitmap`.
+  TPDF_STATUS_PWG_ERROR_PAGE_SIZE = 636,
+  // `PwgError::LeadingEdge`: The edge that is stated isn't the one the bitmap's rows lie along.
+  TPDF_STATUS_PWG_ERROR_LEADING_EDGE = 637,
+  // `PwgError::ImageBox`: The image box that is stated has nothing in it, or isn't inside the
+  // bitmap.
+  TPDF_STATUS_PWG_ERROR_IMAGE_BOX = 638,
+  // `PwgError::AlternatePrimary`: A colour to print in place of black, for a page of several colours.
+  TPDF_STATUS_PWG_ERROR_ALTERNATE_PRIMARY = 639,
+  // `PwgError::Text`: A text longer than 63 characters, or with one that isn't ASCII's or is
+  // NUL: which field.
+  TPDF_STATUS_PWG_ERROR_TEXT = 640,
+  // `PwgError::MediaPosition`: A tray or a roll of a number the standard has no value for.
+  TPDF_STATUS_PWG_ERROR_MEDIA_POSITION = 641,
+  // `PwgError::VendorData`: More vendor data than a header has room for: how many octets.
+  TPDF_STATUS_PWG_ERROR_VENDOR_DATA = 642,
+  // `PwgError::Pages`: The stream has another number of pages than its headers say.
+  TPDF_STATUS_PWG_ERROR_PAGES = 643,
+  // `signature::ClearSignatureError::NoSuchField`: The document has no field of this name.
+  TPDF_STATUS_CLEAR_SIGNATURE_ERROR_NO_SUCH_FIELD = 644,
+  // `signature::ClearSignatureError::NotASignatureField`: The field of this name is no signature field.
+  TPDF_STATUS_CLEAR_SIGNATURE_ERROR_NOT_A_SIGNATURE_FIELD = 645,
+  // `signature::ClearSignatureError::NotSigned`: The signature field of this name has no signature.
+  TPDF_STATUS_CLEAR_SIGNATURE_ERROR_NOT_SIGNED = 646,
+  // `signature::ClearSignatureError::IsCertification`: The signature is the document's certification (12.8.2.2), at this level: `clear` does
+  // not take that away, and `clear_certification` does.
+  TPDF_STATUS_CLEAR_SIGNATURE_ERROR_IS_CERTIFICATION = 647,
+  // `signature::ClearSignatureError::IsNoCertification`: The signature in the field of this name certifies nothing, so `clear_certification`
+  // leaves it to `clear`.
+  TPDF_STATUS_CLEAR_SIGNATURE_ERROR_IS_NO_CERTIFICATION = 648,
+  // `signature::ClearSignatureError::Certified`: Another signature certifies the document and permits no change (12.8.2.2).
+  TPDF_STATUS_CLEAR_SIGNATURE_ERROR_CERTIFIED = 649,
+  // `signature::ClearSignatureError::Locked`: Another signature locks the field (12.8.2.4), or has a lock that is not read whole
+  // since the document's signatures say too much (`super::CoverageDefect::Unread`).
+  TPDF_STATUS_CLEAR_SIGNATURE_ERROR_LOCKED = 650,
 } TpdfStatus;
 
 // How far a password got.
@@ -2780,8 +2829,7 @@ typedef struct TpdfEditor TpdfEditor;
 
 // `epub::ocf::Encryption`.
 //
-// What `encryption.xml` said, once it has been agreed that all of it is
-// obfuscation.
+// What `encryption.xml` said.
 //
 // Opaque. One a call hands over is its caller's, and is released by
 // [`tpdf_epub_ocf_encryption_free`].
@@ -3369,6 +3417,16 @@ typedef struct TpdfProgressiveRender TpdfProgressiveRender;
 // Opaque. One a call hands over is its caller's, and is released by
 // [`tpdf_provenance_free`].
 typedef struct TpdfProvenance TpdfProvenance;
+
+// `PwgRaster`.
+//
+// **A stream of PWG Raster** in memory (4.1): the word it begins with and then
+// each page that is added, its header and its bitmap. A stream of no page is
+// one.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_pwg_raster_free`].
+typedef struct TpdfPwgRaster TpdfPwgRaster;
 
 // `cbz::RarArchive`.
 //
@@ -5839,6 +5897,24 @@ typedef TpdfValue TpdfVectorOptions;
 // A page's fills, strokes and clips as data.
 typedef TpdfValue TpdfVectorPage;
 
+// `PwgImageBox`.
+//
+// The part of a page that has something on it: the header's `ImageBoxLeft`,
+// `ImageBoxTop`, `ImageBoxRight` and `ImageBoxBottom` (4.3.2.9).
+typedef TpdfValue TpdfPwgImageBox;
+
+// `PwgMediaPosition`.
+//
+// Where the paper comes from: the header's `MediaPosition` (4.3.1.7,
+// Table 5).
+typedef TpdfValue TpdfPwgMediaPosition;
+
+// `PwgVendor`.
+//
+// What a vendor of printers puts into a header: `VendorIdentifier`,
+// `VendorLength` and `VendorData` (4.3.2.11).
+typedef TpdfValue TpdfPwgVendor;
+
 // `LayerOptions`.
 //
 // What a render says about a document's layers (8.11.4.3,
@@ -5888,6 +5964,25 @@ typedef TpdfValue TpdfJpegTables;
 //
 // One fill, stroke, fill and stroke, or clip the page records.
 typedef TpdfValue TpdfPathItem;
+
+// `PwgType`.
+//
+// The colour space and the depth of a page's samples: one of the pairs a
+// printer lists in `pwg-raster-document-type-supported` (5.1.3, Table 12).
+typedef TpdfValue TpdfPwgType;
+
+// `PwgPage`.
+//
+// **What the header of a page of PWG Raster says** (4.3, Table 1), beside
+// what is read off the page's bitmap: its `Width`, `Height` and
+// `BytesPerLine`. Every other field is one of these, or for `TotalPageCount`
+// the stream's.
+typedef TpdfValue TpdfPwgPage;
+
+// `Separations`.
+//
+// A page's separations, behind `Page::separations`.
+typedef TpdfValue TpdfSeparations;
 
 // `EmbedReport`.
 //
@@ -6385,7 +6480,8 @@ typedef TpdfValue TpdfViewerPreferences;
 
 // `write::NotArchival`.
 //
-// Why `save_archival` wrote no file: every reason there is, each with its clause.
+// Why `save_archival` wrote no file: every reason there is, those of the standard's each with
+// its clause.
 typedef TpdfValue TpdfNotArchival;
 
 // `Patch`.
@@ -6558,10 +6654,11 @@ typedef TpdfValue TpdfNewEncryptedPayload;
 // plates.
 typedef TpdfValue TpdfSeparationOptions;
 
-// `Separations`.
+// `Plate`.
 //
-// A page's separations, behind `Page::separations`.
-typedef TpdfValue TpdfSeparations;
+// One plate of a page's separations: an image of one colorant's ink, a
+// byte a pixel.
+typedef TpdfValue TpdfPlate;
 
 // `ArticleThread`.
 //
@@ -6653,6 +6750,11 @@ typedef TpdfValue TpdfPortfolioValue;
 // What is listed of each file of a portfolio (Table 155): a column of the list.
 typedef TpdfValue TpdfPortfolioField;
 
+// `signature::UsageRights`.
+//
+// What a usage-rights signature grants, as its dictionary says it (12.8.2.3 Table 255).
+typedef TpdfValue TpdfUsageRights;
+
 // `FieldLock`.
 //
 // Which form fields a signature locks (12.8.2.4, `/FieldMDP`).
@@ -6672,6 +6774,11 @@ typedef TpdfValue TpdfSignature;
 //
 // Everything the four questions came back with.
 typedef TpdfValue TpdfVerdict;
+
+// `signature::ClearedSignature`.
+//
+// What became of a signature that was cleared (`clear`, `clear_certification`).
+typedef TpdfValue TpdfClearedSignature;
 
 // `SourceMiss`.
 //
@@ -18271,6 +18378,16 @@ enum TpdfStatus tpdf_epub_obfuscation_idpf_key(const char *identifier, struct Tp
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_epub_ocf_encryption_default(struct TpdfEpubOcfEncryption **out);
 
+// `epub::ocf::Encryption::encrypted`.
+//
+// The encrypted resources, in document order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_epub_ocf_encryption_encrypted(const struct TpdfEpubOcfEncryption *epub_ocf_encryption,
+                                                   TpdfValue **out);
+
 // `epub::ocf::Encryption::entries`.
 //
 // The obfuscated resources, in document order.
@@ -18303,7 +18420,8 @@ enum TpdfStatus tpdf_ocf_default_rendition(struct TpdfOcf *ocf, TpdfRootfile **o
 
 // `epub::ocf::Ocf::encryption`.
 //
-// What `encryption.xml` said, or an empty answer when there is none.
+// What `encryption.xml` said, or an empty answer when there is none. What it
+// says is encrypted is not read from then on (`Ocf::read`).
 //
 // # Safety
 //
@@ -18321,6 +18439,16 @@ enum TpdfStatus tpdf_ocf_index_of(const struct TpdfOcf *ocf,
                                   const char *item,
                                   int *has_out,
                                   uint64_t *out);
+
+// `epub::ocf::Ocf::is_encrypted`.
+//
+// Whether an entry is encrypted: by `Ocf::encryption`, once that has been
+// read, or by the archive itself, which §4.3.2 forbids a container.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ocf_is_encrypted(const struct TpdfOcf *ocf, uint64_t index, int *out);
 
 // `epub::ocf::Ocf::items`.
 //
@@ -18392,8 +18520,7 @@ enum TpdfStatus tpdf_epub_ocf_parse_container(const uint8_t *bytes,
 
 // `epub::ocf::parse_encryption`.
 //
-// Parses `META-INF/encryption.xml` far enough to know whether anything real is
-// encrypted.
+// Parses `META-INF/encryption.xml` for which resources may be read, and how.
 //
 // # Safety
 //
@@ -18451,8 +18578,9 @@ enum TpdfStatus tpdf_epub_package_item_has(const TpdfEpubPackageItem *epub_packa
 
 // `epub::package::Package::content_document`.
 //
-// §3.5.1's fallback chain, walked from a spine item to the content
-// document that will actually be laid out.
+// The content document that a spine item is laid out as: the first of its
+// manifest fallback chain (§3.5.1), itself included, that asks for nothing
+// this build does not do, or else the first.
 //
 // # Safety
 //
@@ -29619,6 +29747,13 @@ uint64_t tpdf_standalone_sniff_window(void);
 // As [`crate::projected`] says of every call in it.
 void tpdf_progressive_render_free(struct TpdfProgressiveRender *progressive_render);
 
+// Releases a `PwgRaster`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_pwg_raster_free(struct TpdfPwgRaster *pwg_raster);
+
 // The facade's default of `Drawing`, to set the fields of.
 //
 // # Safety
@@ -29653,6 +29788,27 @@ enum TpdfStatus tpdf_vector_options_default(TpdfVectorOptions **out);
 //
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_vector_page_default(TpdfVectorPage **out);
+
+// The facade's default of `PwgImageBox`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pwg_image_box_default(TpdfPwgImageBox **out);
+
+// The facade's default of `PwgMediaPosition`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pwg_media_position_default(TpdfPwgMediaPosition **out);
+
+// The facade's default of `PwgVendor`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pwg_vendor_default(TpdfPwgVendor **out);
 
 // `ColorFamily::by_count`.
 //
@@ -30201,6 +30357,127 @@ enum TpdfStatus tpdf_progressive_render_progress(const struct TpdfProgressiveRen
 enum TpdfStatus tpdf_progressive_render_step(struct TpdfProgressiveRender *progressive_render,
                                              uint64_t budget,
                                              TpdfProgress **out);
+
+// `PwgPage::new`.
+//
+// A page of `samples` at `resolution` pixels to an inch both ways, on one
+// side of a sheet, and everything else at its default.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pwg_page_new(const TpdfPwgType *samples,
+                                  uint32_t resolution,
+                                  TpdfPwgPage **out);
+
+// `PwgRaster::add`.
+//
+// Adds a page that is drawn. Its samples are the ones
+// `PwgPage::samples` says: those of the bitmap where it has them, as it
+// does when it was rendered in `PwgType::pixel_format`, and else each
+// colour as `Bitmap::converted` re-expresses it; `AdobeRgb` from the
+// light of sRGB; and one bit from the bitmap's grey, halftoned by
+// `PwgPage::screening` as `Bitmap::to_netpbm` halftones it. What the
+// bitmap's alpha leaves open is white paper.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pwg_raster_add(struct TpdfPwgRaster *pwg_raster,
+                                    const struct TpdfBitmap *bitmap,
+                                    const TpdfPwgPage *page);
+
+// `PwgRaster::add_bilevel`.
+//
+// Adds a page of one bit a pixel (`crate::Page::render_bilevel`), as
+// `Black` or as `Sgray`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pwg_raster_add_bilevel(struct TpdfPwgRaster *pwg_raster,
+                                            const TpdfBilevel *bilevel,
+                                            const TpdfPwgPage *page);
+
+// `PwgRaster::add_separations`.
+//
+// Adds the plates of a page (`crate::Page::separations`), each a
+// colorant of the bitmap, in their order: as `Device` of as many
+// colorants, or as `Cmyk` or `Black` where they are the plates of those
+// inks, at eight bits.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pwg_raster_add_separations(struct TpdfPwgRaster *pwg_raster,
+                                                const TpdfSeparations *separations,
+                                                const TpdfPwgPage *page);
+
+// `PwgRaster::finish`.
+//
+// The stream, or what is left of it after `PwgRaster::take`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pwg_raster_finish(const struct TpdfPwgRaster *pwg_raster,
+                                       struct TpdfBuffer **out);
+
+// `PwgRaster::new`.
+//
+// A stream of `total_pages` pages, which each header states as
+// `TotalPageCount` (4.3.2.7) and `PwgRaster::finish` holds it to: 0
+// where the number isn't known.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pwg_raster_new(uint32_t total_pages, struct TpdfPwgRaster **out);
+
+// `PwgRaster::take`.
+//
+// What was written since this was last asked, for whoever hands a long
+// stream on as it is made; the rest is `PwgRaster::finish`'s.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pwg_raster_take_value(struct TpdfPwgRaster *pwg_raster,
+                                           struct TpdfBuffer **out);
+
+// `PwgType::from_keyword`.
+//
+// The type a printer's keyword names, as `srgb_8`, `sgray_1` or
+// `device4_16` (9.3); `None` for one the standard doesn't have.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pwg_type_from_keyword(const char *keyword, TpdfPwgType **out);
+
+// `PwgType::keyword`.
+//
+// The keyword a printer lists this type by; `None` where the standard has
+// no such type.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pwg_type_keyword(const TpdfPwgType *pwg_type, char **out, size_t *out_len);
+
+// `PwgType::pixel_format`.
+//
+// The format to render a page in for this type
+// (`crate::RenderOptions::format`; one of ink asks for
+// `crate::RenderOptions::allow_cmyk` too): the one whose samples are
+// written as they are, or for one bit the grey that is halftoned. `None`
+// for the plates of a device, which `crate::Page::separations` draws,
+// and for a type the standard doesn't have.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pwg_type_pixel_format(const TpdfPwgType *pwg_type, TpdfPixelFormatValue **out);
 
 // `DRAWING_PADDING`.
 //
@@ -36178,6 +36455,34 @@ enum TpdfStatus tpdf_page_separations(const struct TpdfPage *page,
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_page_spot_colorants(const struct TpdfPage *page, TpdfValue **out);
 
+// `Plate::new`.
+//
+// A plate of a caller's own, for what takes a page's plates.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_plate_new(const uint8_t *name,
+                               size_t name_len,
+                               int kind,
+                               const uint8_t *tints,
+                               size_t tints_len,
+                               TpdfPlate **out);
+
+// `Separations::new`.
+//
+// Separations of a caller's own, for what takes a page's: on paper, with
+// nothing met and nothing counted. A plate that has fewer tints than there
+// are pixels is refused by what takes it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_separations_new(uint32_t width,
+                                     uint32_t height,
+                                     const TpdfValue *plates,
+                                     TpdfSeparations **out);
+
 // `MAX_PLATE_BYTES`.
 //
 // The most bytes of plates one render holds at once
@@ -36959,6 +37264,13 @@ enum TpdfStatus tpdf_transitions_frame(const TpdfTransitionStyle *style,
 // As [`crate::projected`] says of every call in it.
 uint32_t tpdf_bookmarks_outline_format_version(void);
 
+// The facade's default of `signature::UsageRights`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_usage_rights_default(TpdfUsageRights **out);
+
 // `Certification::from_level`.
 //
 // The certification `/P` names, or `None` for a value 12.8.2.2 does not
@@ -37034,7 +37346,7 @@ enum TpdfStatus tpdf_field_lock_locks(const TpdfFieldLock *field_lock, const cha
 
 // `Modifications::disallowed`.
 //
-// The changes the certification does not permit.
+// The changes that what the signature says does not permit.
 //
 // # Safety
 //
@@ -37122,6 +37434,49 @@ enum TpdfStatus tpdf_trust_anchors_len(const struct TpdfTrustAnchors *trust_anch
 //
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_verdict_is_trusted(const TpdfVerdict *verdict, int *out);
+
+// `signature::UsageRight::entry`.
+//
+// The entry of the transform's parameters that names it, such as `Annots`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_usage_right_entry(int usage_right, char **out, size_t *out_len);
+
+// `signature::UsageRight::name`.
+//
+// Its name in that entry, such as `Create`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_usage_right_name(int usage_right, char **out, size_t *out_len);
+
+// `signature::clear`.
+//
+// Takes the signature out of the signature field called `field` (12.7.4.5), which is a place
+// to sign again.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_signature_clear(struct TpdfEditor *editor,
+                                     const char *field,
+                                     TpdfClearedSignature **out);
+
+// `signature::clear_certification`.
+//
+// `clear` for the signature that certifies the document (12.8.2.2), and its certification
+// with it: the catalog's `/Perms` no longer names one (12.8.4), and what it did not permit
+// may be done.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_signature_clear_certification(struct TpdfEditor *editor,
+                                                   const char *field,
+                                                   TpdfClearedSignature **out);
 
 // `verdict::MAX_SIGNATURE_WORK_MULTIPLE`.
 //
@@ -42114,7 +42469,8 @@ enum TpdfStatus tpdf_pdf_a_coverage_is_complete(const TpdfPdfACoverage *pdf_a_co
 
 // `PdfAVerdict::found_nothing`.
 //
-// Whether this build found anything wrong.
+// Whether the groups that ran went through the whole document and found
+// nothing wrong.
 //
 // # Safety
 //
@@ -42198,7 +42554,8 @@ enum TpdfStatus tpdf_pdf_ua_part_number(int pdf_ua_part, uint8_t *out);
 
 // `PdfUaVerdict::found_nothing`.
 //
-// Whether this build found anything wrong.
+// Whether the groups that ran went through the whole document and found
+// nothing wrong.
 //
 // # Safety
 //
@@ -42299,12 +42656,22 @@ enum TpdfStatus tpdf_pdf_x_flavour_standard(int pdf_x_flavour, char **out, size_
 
 // `PdfXVerdict::found_nothing`.
 //
-// Whether this build found anything wrong.
+// Whether the groups that ran went through the whole document and found
+// nothing wrong.
 //
 // # Safety
 //
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_pdf_x_verdict_found_nothing(const TpdfPdfXVerdict *pdf_x_verdict, int *out);
+
+// `MAX_JUDGED_MULTIPLE`.
+//
+// How many bytes one walk of a verdict reads for each byte of the file.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_max_judged_multiple(void);
 
 // `PDFA_STAGED`.
 //

@@ -7,6 +7,8 @@ module TinkerPdf
     extern 'int tpdf_separation_options_default(void **out)'
     extern 'int tpdf_page_separations(void *page, void *options, void **out)'
     extern 'int tpdf_page_spot_colorants(void *page, void **out)'
+    extern 'int tpdf_plate_new(const uint8_t *name, size_t name_len, int kind, const uint8_t *tints, size_t tints_len, void **out)'
+    extern 'int tpdf_separations_new(uint32_t width, uint32_t height, void *plates, void **out)'
     extern 'uint64_t tpdf_max_plate_bytes(void)'
   end
 
@@ -91,10 +93,30 @@ module TinkerPdf
     end
   end
 
+  class Plate
+    # A plate of a caller's own, for what takes a page's plates.
+    def self.new_value(name, kind, tints)
+      Crossing.open do |call|
+        call.answer('#164;') { |out| Native.tpdf_plate_new(call.bytes(name, 'name'), name.bytesize, call.integer(kind, 'i32', 'kind'), call.bytes(tints, 'tints'), tints.bytesize, out) }
+      end
+    end
+  end
+
   class SeparationOptions
     # The facade's default, to set the fields of.
     def self.default
       Crossing.open { |call| call.answer('#175;') { |out| Native.tpdf_separation_options_default(out) } }
+    end
+  end
+
+  class Separations
+    # Separations of a caller's own, for what takes a page's: on paper, with
+    # nothing met and nothing counted. A plate that has fewer tints than there
+    # are pixels is refused by what takes it.
+    def self.new_value(width, height, plates)
+      Crossing.open do |call|
+        call.answer('#176;') { |out| Native.tpdf_separations_new(call.integer(width, 'u32', 'width'), call.integer(height, 'u32', 'height'), call.value(plates, '[#164;', 'plates'), out) }
+      end
     end
   end
 end

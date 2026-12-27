@@ -312,6 +312,7 @@ module TinkerPdf
   # RichText:: 12.7.3.4: what a look that was drawn shows of a rich text is not as that says, or is the plain text beside it.
   # EmbeddedFileChecksum:: An embedded file's bytes are not the ones its stream states the checksum of (`/Params /CheckSum`, the MD5 Table 45 asks for): the file was damaged or changed since, or what is stated is no checksum of it. The bytes are handed over all the same.
   # EmbeddedFileSize:: An embedded file is longer or shorter than its stream says (`/Params /Size`, Table 45). The bytes there are are the file.
+  # FontWidthsTruncated:: The `/W` or the `/W2` of a font has more numbers, with those of the lists that it names as often as it does, than an array has (`limits::MAX_ARRAY_LEN`), and those from there on were not read.
   WarningKind = Values.arms(
     53, 'WarningKind',
     SecurityHandler: [0, { value: '#26;' }],
@@ -411,7 +412,8 @@ module TinkerPdf
     FieldCharacterUnrepresentable: [94, { character: 'c' }],
     RichText: [95, { value: '#43;' }],
     EmbeddedFileChecksum: [96, {}],
-    EmbeddedFileSize: [97, {}]
+    EmbeddedFileSize: [97, {}],
+    FontWidthsTruncated: [98, {}]
   )
 
   # Every leniency this crate performs, as data rather than a log line.

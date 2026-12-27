@@ -110,7 +110,7 @@ internal static class Projected
 
     private static void RunWarningKindsScript(Shown shown)
     {
-        foreach (var @one in new WarningKind[] { new WarningKind.SecurityHandler(HandlerNote.DeprecatedRevision5), new WarningKind.PageTreeCycle(), new WarningKind.PageTreeTruncated(), new WarningKind.MediaBoxMissing(), new WarningKind.PageCountMismatch(), new WarningKind.ContentTruncated(), new WarningKind.TreeCycle(), new WarningKind.TreeTruncated(), new WarningKind.TreeOddEntries(), new WarningKind.OutlineCycle(), new WarningKind.OutlineTruncated(), new WarningKind.PageLabelsTruncated(), new WarningKind.ArticleBroken(), new WarningKind.BeadUnplaced(), new WarningKind.PortfolioBroken(), new WarningKind.FieldTreeTruncated(), new WarningKind.ActionCycle(), new WarningKind.ActionsTruncated(), new WarningKind.UnterminatedString(), new WarningKind.UnterminatedHexString(), new WarningKind.NonHexInHexString(), new WarningKind.BadNameEscape(), new WarningKind.NameTruncated(), new WarningKind.IntOverflowClamped(), new WarningKind.RealOverflowClamped(), new WarningKind.DoubledSign(), new WarningKind.ExponentNumber(), new WarningKind.MalformedNumberPrefix(), new WarningKind.StreamKeywordBadEol(), new WarningKind.StreamWithoutDict(), new WarningKind.StreamLengthMissing(), new WarningKind.DepthCapHit(), new WarningKind.ArrayCapHit(), new WarningKind.DictCapHit(), new WarningKind.UnterminatedArray(), new WarningKind.UnterminatedDict(), new WarningKind.MismatchedClose(), new WarningKind.DictKeyNotName(), new WarningKind.MissingDictValue(), new WarningKind.DuplicateDictKey(), new WarningKind.UnexpectedKeyword(), new WarningKind.UnexpectedToken(), new WarningKind.MissingEndobj(), new WarningKind.WarningCapReached(), new WarningKind.HeaderNotAtStart(), new WarningKind.HeaderMissing(), new WarningKind.StartxrefMissing(), new WarningKind.StartxrefUnusable(), new WarningKind.XrefUnreadable(), new WarningKind.XrefSubsectionMalformed(), new WarningKind.XrefEntryMalformed(), new WarningKind.XrefTrailerMissing(), new WarningKind.XrefStreamWidthsBad(), new WarningKind.XrefStreamIndexBad(), new WarningKind.XrefStreamTruncated(), new WarningKind.XrefStreamUnknownType(), new WarningKind.XrefPrevCycle(), new WarningKind.XrefPrevBad(), new WarningKind.XrefChainCapHit(), new WarningKind.HybridXrefStmUnreadable(), new WarningKind.ObjectHeaderMismatch(), new WarningKind.ObjectRepaired(), new WarningKind.ObjectMissing(), new WarningKind.ObjectCycle(), new WarningKind.LoadDepthCapHit(), new WarningKind.ResolveDepthCapHit(), new WarningKind.ObjStmNotAStream(), new WarningKind.ObjStmHeaderBad(), new WarningKind.ObjStmPairsTruncated(), new WarningKind.ObjStmEntryOutOfRange(), new WarningKind.ObjStmIndexMismatch(), new WarningKind.ObjStmEntryIsStream(), new WarningKind.StreamLengthRecovered(3UL, 4UL), new WarningKind.StreamEndstreamMissing(), new WarningKind.StreamLengthNotAnInteger(), new WarningKind.FilterUnknown(), new WarningKind.FilterParamsBad(), new WarningKind.ImageCodecNotDecoded(), new WarningKind.Filter(InflateWarning.PredictorRowShort), new WarningKind.CMap(new CMapWarning.ParentCycle()), new WarningKind.PredefinedCMapUnknown(new byte[] { 7, 0, 255 }), new WarningKind.PredefinedCMapApproximate(new byte[] { 8, 0, 255 }), new WarningKind.MultipleMasterInstance(MultipleMasterInstance.DefaultAxisCount), new WarningKind.Type42Program(ProgramKey.FontFile3), new WarningKind.CalculatorTokenRefused(CalculatorToken.Operator, new byte[] { 12, 0, 255 }), new WarningKind.TrailerSynthesized(), new WarningKind.RootSynthesized(), new WarningKind.RootMissing(), new WarningKind.DocumentRescanned(), new WarningKind.LinearizedLengthMismatch(), new WarningKind.LinearizedParametersUnusable(), new WarningKind.LinearizedHintsUnusable(), new WarningKind.LinearizedPageHintRejected(), new WarningKind.WholeFileFetched(), new WarningKind.FieldCharacterUnrepresentable(new System.Text.Rune(110)), new WarningKind.RichText(new RichTextFault.Unread()), new WarningKind.EmbeddedFileChecksum(), new WarningKind.EmbeddedFileSize() })
+        foreach (var @one in new WarningKind[] { new WarningKind.SecurityHandler(HandlerNote.DeprecatedRevision5), new WarningKind.PageTreeCycle(), new WarningKind.PageTreeTruncated(), new WarningKind.MediaBoxMissing(), new WarningKind.PageCountMismatch(), new WarningKind.ContentTruncated(), new WarningKind.TreeCycle(), new WarningKind.TreeTruncated(), new WarningKind.TreeOddEntries(), new WarningKind.OutlineCycle(), new WarningKind.OutlineTruncated(), new WarningKind.PageLabelsTruncated(), new WarningKind.ArticleBroken(), new WarningKind.BeadUnplaced(), new WarningKind.PortfolioBroken(), new WarningKind.FieldTreeTruncated(), new WarningKind.ActionCycle(), new WarningKind.ActionsTruncated(), new WarningKind.UnterminatedString(), new WarningKind.UnterminatedHexString(), new WarningKind.NonHexInHexString(), new WarningKind.BadNameEscape(), new WarningKind.NameTruncated(), new WarningKind.IntOverflowClamped(), new WarningKind.RealOverflowClamped(), new WarningKind.DoubledSign(), new WarningKind.ExponentNumber(), new WarningKind.MalformedNumberPrefix(), new WarningKind.StreamKeywordBadEol(), new WarningKind.StreamWithoutDict(), new WarningKind.StreamLengthMissing(), new WarningKind.DepthCapHit(), new WarningKind.ArrayCapHit(), new WarningKind.DictCapHit(), new WarningKind.UnterminatedArray(), new WarningKind.UnterminatedDict(), new WarningKind.MismatchedClose(), new WarningKind.DictKeyNotName(), new WarningKind.MissingDictValue(), new WarningKind.DuplicateDictKey(), new WarningKind.UnexpectedKeyword(), new WarningKind.UnexpectedToken(), new WarningKind.MissingEndobj(), new WarningKind.WarningCapReached(), new WarningKind.HeaderNotAtStart(), new WarningKind.HeaderMissing(), new WarningKind.StartxrefMissing(), new WarningKind.StartxrefUnusable(), new WarningKind.XrefUnreadable(), new WarningKind.XrefSubsectionMalformed(), new WarningKind.XrefEntryMalformed(), new WarningKind.XrefTrailerMissing(), new WarningKind.XrefStreamWidthsBad(), new WarningKind.XrefStreamIndexBad(), new WarningKind.XrefStreamTruncated(), new WarningKind.XrefStreamUnknownType(), new WarningKind.XrefPrevCycle(), new WarningKind.XrefPrevBad(), new WarningKind.XrefChainCapHit(), new WarningKind.HybridXrefStmUnreadable(), new WarningKind.ObjectHeaderMismatch(), new WarningKind.ObjectRepaired(), new WarningKind.ObjectMissing(), new WarningKind.ObjectCycle(), new WarningKind.LoadDepthCapHit(), new WarningKind.ResolveDepthCapHit(), new WarningKind.ObjStmNotAStream(), new WarningKind.ObjStmHeaderBad(), new WarningKind.ObjStmPairsTruncated(), new WarningKind.ObjStmEntryOutOfRange(), new WarningKind.ObjStmIndexMismatch(), new WarningKind.ObjStmEntryIsStream(), new WarningKind.StreamLengthRecovered(3UL, 4UL), new WarningKind.StreamEndstreamMissing(), new WarningKind.StreamLengthNotAnInteger(), new WarningKind.FilterUnknown(), new WarningKind.FilterParamsBad(), new WarningKind.ImageCodecNotDecoded(), new WarningKind.Filter(InflateWarning.PredictorRowShort), new WarningKind.CMap(new CMapWarning.ParentCycle()), new WarningKind.PredefinedCMapUnknown(new byte[] { 7, 0, 255 }), new WarningKind.PredefinedCMapApproximate(new byte[] { 8, 0, 255 }), new WarningKind.MultipleMasterInstance(MultipleMasterInstance.DefaultAxisCount), new WarningKind.Type42Program(ProgramKey.FontFile3), new WarningKind.CalculatorTokenRefused(CalculatorToken.Operator, new byte[] { 12, 0, 255 }), new WarningKind.TrailerSynthesized(), new WarningKind.RootSynthesized(), new WarningKind.RootMissing(), new WarningKind.DocumentRescanned(), new WarningKind.LinearizedLengthMismatch(), new WarningKind.LinearizedParametersUnusable(), new WarningKind.LinearizedHintsUnusable(), new WarningKind.LinearizedPageHintRejected(), new WarningKind.WholeFileFetched(), new WarningKind.FieldCharacterUnrepresentable(new System.Text.Rune(110)), new WarningKind.RichText(new RichTextFault.Unread()), new WarningKind.EmbeddedFileChecksum(), new WarningKind.EmbeddedFileSize(), new WarningKind.FontWidthsTruncated() })
         {
             shown.Line(Value.Show(@one));
             shown.Line(Shown.Text(@one.AsStr()));
@@ -1273,6 +1273,16 @@ internal static class Projected
         using var @page = @doc.Page(0u)!;
         shown.Line(Shown.List(@page.SpotColorants(), v => Value.Show(v)));
         shown.Line(Value.Show(@page.Separations(new SeparationOptions((RenderOptions.Default with { Scale = 0.25 }), new (byte[], PlateUse)[] { (new byte[] { 77, 97, 103, 101, 110, 116, 97 }, PlateUse.Composite) }))));
+        foreach (var @one in new Plate[] { new Plate(new byte[] { 1, 0, 255 }, PlateKind.Process, new byte[] { 3, 0, 255 }), new Plate(new byte[] { 4, 0, 255 }, PlateKind.Spot, new byte[] { 6, 0, 255 }) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(Plate.New(new byte[] { 7, 0, 255 }, PlateKind.Spot, new byte[] { 9, 0, 255 })));
+        foreach (var @one in new Separations[] { new Separations(1u, 2u, new Plate[] { new Plate(new byte[] { 5, 0, 255 }, PlateKind.Process, new byte[] { 7, 0, 255 }), new Plate(new byte[] { 9, 0, 255 }, PlateKind.Process, new byte[] { 11, 0, 255 }) }, new byte[] { 13, 0, 255 }, new RenderWarning[] { new RenderWarning.ApproximatedGroupBlend(), new RenderWarning.UnsupportedImage("t17\u00e9") }, new Stats(20UL, 21UL, 22UL, 23UL, 24UL, 25UL, 26UL, 27UL, 28UL, 29UL, 30UL, 31UL, 32UL, 33UL, 34UL, 35UL, 36UL, 37UL, 38UL, 39UL, 40UL, 41UL, 42UL, 43UL, 44UL, 45UL, 46UL, 47UL, 48UL, 49UL, 50UL, 51UL, (ObjRef?)null, 53UL, 54UL, 55UL, 56UL, 57UL, 58UL, 59UL, 60UL, 61UL, 62UL, 63UL, 64UL, 65UL, 66UL, 67UL, 68UL, 69UL, 70UL, 71UL, 72UL, 73UL, 74UL, 75UL, 76UL, 77UL, 78UL, 79UL, 80UL, 81UL, 82UL, 83UL, 84UL, 85UL, 86UL, 87UL, 88UL, 89UL, 90UL, 91UL, 92UL, 93UL, 94UL, 95UL, 96UL, 97UL, 98UL)), new Separations(99u, 100u, new Plate[] { new Plate(new byte[] { 103, 0, 255 }, PlateKind.Process, new byte[] { 105, 0, 255 }), new Plate(new byte[] { 107, 0, 255 }, PlateKind.Process, new byte[] { 109, 0, 255 }) }, (byte[]?)null, new RenderWarning[] { new RenderWarning.UnsupportedImage("t113\u00e9"), new RenderWarning.DamagedImage("t115\u00e9", "t116\u00e9") }, (Stats?)null) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(Separations.New(118u, 119u, new Plate[] { new Plate(new byte[] { 122, 0, 255 }, PlateKind.Process, new byte[] { 124, 0, 255 }), new Plate(new byte[] { 126, 0, 255 }, PlateKind.Process, new byte[] { 128, 0, 255 }) })));
         shown.Line(Shown.Uint(Facade.MaxPlateBytes));
     }
 
@@ -1813,6 +1823,7 @@ internal static class Projected
         _ = @book.Archive();
         shown.Line(Shown.Object(388));
         shown.Tries(() => { var v = @book.Encryption(); return Shown.Object(405); }, e => Shown.Arm(55, (int)((ArchiveRefusal)e)));
+        shown.Line(Shown.Bool(@book.IsEncrypted(1UL)));
         shown.Line(Shown.List(@book.Warnings(), v => Value.Show(v)));
         shown.Tries(() => { var v = @package.ContentDocument(new EpubPackageItem("t2\u00e9", "t3\u00e9", (string?)null, "t5\u00e9", (CoreMediaType?)null, new string[] { "t8\u00e9", "t9\u00e9" }, (string?)null)); return Value.Show(v); }, e => Shown.Arm(417, (int)((FallbackDefect)e)));
         shown.Line(Shown.Option(@package.CoverImage(), v => Value.Show(v)));
@@ -1828,6 +1839,7 @@ internal static class Projected
         shown.Line(Shown.List(@package.Unimplemented(), v => Shown.Parts(Shown.Arm(422, (int)v.Item1), Shown.Uint(v.Item2))));
         shown.Line(Shown.Option(@package.UniqueIdentifier(), v => Shown.Text(v)));
         shown.Line(Shown.Arm(421, (int)@package.Version()));
+        shown.Line(Shown.List(@said.Encrypted(), v => Value.Show(v)));
         shown.Line(Shown.List(@said.Entries(), v => Value.Show(v)));
         foreach (var @one in new Reserved[] { Reserved.Container, Reserved.Encryption, Reserved.Manifest, Reserved.Metadata, Reserved.Rights, Reserved.Signatures })
         {
@@ -5131,6 +5143,26 @@ internal static class Projected
         {
             shown.Line(Value.Show(@one));
         }
+        using var @clearing = Shown.GivenEdit(@doc);
+        shown.Line(Value.Show(SignatureModule.Clear(@clearing, "Signature1")));
+        shown.Fails(() => { _ = SignatureModule.Clear(@clearing, "Signature1"); }, e => Value.Show(((ClearSignatureError)e)));
+        shown.Fails(() => { _ = SignatureModule.ClearCertification(Shown.GivenEdit(@doc), "Signature1"); }, e => Value.Show(((ClearSignatureError)e)));
+        shown.Line(Shown.Text(UsageRight.DocumentFullSave.Entry()));
+        shown.Line(Shown.Text(UsageRight.DocumentFullSave.Name()));
+        foreach (var @one in new UsageRight[] { UsageRight.DocumentFullSave, UsageRight.AnnotsCreate, UsageRight.AnnotsDelete, UsageRight.AnnotsModify, UsageRight.AnnotsCopy, UsageRight.AnnotsImport, UsageRight.AnnotsExport, UsageRight.AnnotsOnline, UsageRight.AnnotsSummaryView, UsageRight.FormAdd, UsageRight.FormDelete, UsageRight.FormFillIn, UsageRight.FormImport, UsageRight.FormExport, UsageRight.FormSubmitStandalone, UsageRight.FormSpawnTemplate, UsageRight.FormBarcodePlaintext, UsageRight.FormOnline, UsageRight.SignatureModify, UsageRight.EfCreate, UsageRight.EfDelete, UsageRight.EfModify, UsageRight.EfImport })
+        {
+            shown.Line(Shown.Arm(1463, (int)@one));
+            shown.Line(Shown.Text(@one.Entry()));
+            shown.Line(Shown.Text(@one.Name()));
+        }
+        foreach (var @one in new ClearSignatureError[] { new ClearSignatureError.NoSuchField("t1\u00e9"), new ClearSignatureError.NotASignatureField("t2\u00e9"), new ClearSignatureError.NotSigned("t3\u00e9"), new ClearSignatureError.IsCertification(Certification.NoChanges), new ClearSignatureError.IsNoCertification("t5\u00e9"), new ClearSignatureError.Certified((string?)null), new ClearSignatureError.Locked("t8\u00e9") })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new UsageRights[] { new UsageRights(new UsageRight[] { UsageRight.DocumentFullSave, UsageRight.AnnotsCreate }, false, "t6\u00e9", "t8\u00e9", new IgnoredRight[] { new IgnoredRight("t11\u00e9", (string?)null), new IgnoredRight("t14\u00e9", "t16\u00e9") }), new UsageRights(new UsageRight[] { UsageRight.AnnotsCreate, UsageRight.AnnotsDelete }, false, (string?)null, (string?)null, new IgnoredRight[] { new IgnoredRight("t25\u00e9", "t27\u00e9"), new IgnoredRight("t29\u00e9", (string?)null) }) })
+        {
+            shown.Line(Value.Show(@one));
+        }
         shown.Line(Shown.Uint(VerdictModule.MaxSignatureWorkMultiple));
     }
 
@@ -5216,12 +5248,63 @@ internal static class Projected
             shown.Line(Shown.Bool(@one.BlendsAsRgb()));
             shown.Line(Shown.Text(@one.Name()));
         }
+        var @samples = PwgType.FromKeyword("sgray_8")!;
+        shown.Line(Shown.Option(@samples.Keyword(), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@samples.PixelFormat(), v => Value.Show(v)));
+        using var @stream = PwgRaster.New(3u);
+        @stream.Add(@page.Render((RenderOptions.Default with { Scale = 0.25, Format = new PixelFormatValue.Gray8() })), (PwgPage.New(@samples, 18u) with { Copies = 2u }));
+        shown.Line(Shown.Bytes(@stream.Take()));
+        @stream.AddBilevel(@list.RenderBilevel(@small, Screening.OrderedDither), PwgPage.New(PwgType.FromKeyword("black_1")!, 18u));
+        var @plates = Separations.New(2u, 1u, new Plate[] { Plate.New(new byte[] { 66, 108, 97, 99, 107 }, PlateKind.Process, new byte[] { 0, 255 }) });
+        @stream.AddSeparations(@plates, PwgPage.New(PwgType.FromKeyword("black_8")!, 18u));
+        shown.Fails(() => { @stream.Add(@page.Render(@small), (PwgPage.New(@samples, 18u) with { PageSize = new uint[] { 1u, 1u } })); }, e => Value.Show(((PwgError)e)));
+        foreach (var @one in new PwgError[] { new PwgError.Type(new PwgType(new PwgColorSpace.Black(), (byte)3)), new PwgError.Picture(), new PwgError.Samples(new PwgType(new PwgColorSpace.Srgb(), (byte)6)), new PwgError.Resolution(), new PwgError.PageSize(new uint[] { 8u, 9u }), new PwgError.LeadingEdge(PwgEdge.LongEdgeFirst), new PwgError.ImageBox(new PixelRegion(12u, 13u, 14u, 15u)), new PwgError.AlternatePrimary(new byte[] { 16, 0, 255 }), new PwgError.Text("t17\u00e9"), new PwgError.MediaPosition(new PwgMediaPosition.MainRoll()), new PwgError.VendorData(19UL), new PwgError.Pages(20u, 21u) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new PwgImageBox[] { new PwgImageBox.Unknown(), new PwgImageBox.Measured(), new PwgImageBox.Stated(new PixelRegion(2u, 3u, 4u, 5u)) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new PwgMediaPosition[] { new PwgMediaPosition.Auto(), new PwgMediaPosition.Main(), new PwgMediaPosition.Alternate(), new PwgMediaPosition.LargeCapacity(), new PwgMediaPosition.Manual(), new PwgMediaPosition.Envelope(), new PwgMediaPosition.Disc(), new PwgMediaPosition.Photo(), new PwgMediaPosition.Hagaki(), new PwgMediaPosition.MainRoll(), new PwgMediaPosition.AlternateRoll(), new PwgMediaPosition.Top(), new PwgMediaPosition.Middle(), new PwgMediaPosition.Bottom(), new PwgMediaPosition.Side(), new PwgMediaPosition.Left(), new PwgMediaPosition.Right(), new PwgMediaPosition.Center(), new PwgMediaPosition.Rear(), new PwgMediaPosition.ByPassTray(), new PwgMediaPosition.Tray((byte)1), new PwgMediaPosition.Roll((byte)2) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new PwgOrientation[] { PwgOrientation.Portrait, PwgOrientation.Landscape, PwgOrientation.ReversePortrait, PwgOrientation.ReverseLandscape })
+        {
+            shown.Line(Shown.Arm(1448, (int)@one));
+        }
+        foreach (var @one in new PwgQuality[] { PwgQuality.Default, PwgQuality.Draft, PwgQuality.Normal, PwgQuality.High })
+        {
+            shown.Line(Shown.Arm(1450, (int)@one));
+        }
+        foreach (var @one in new PwgSheetBack[] { PwgSheetBack.Normal, PwgSheetBack.ManualTumble, PwgSheetBack.Rotated, PwgSheetBack.Flipped })
+        {
+            shown.Line(Shown.Arm(1452, (int)@one));
+        }
+        foreach (var @one in new PwgSides[] { PwgSides.OneSided, PwgSides.TwoSidedLongEdge, PwgSides.TwoSidedShortEdge })
+        {
+            shown.Line(Shown.Arm(1453, (int)@one));
+        }
+        foreach (var @one in new PwgWhen[] { PwgWhen.Never, PwgWhen.AfterDocument, PwgWhen.AfterJob, PwgWhen.AfterSet, PwgWhen.AfterPage })
+        {
+            shown.Line(Shown.Arm(1456, (int)@one));
+        }
+        foreach (var @one in new PwgEdge[] { PwgEdge.ShortEdgeFirst, PwgEdge.LongEdgeFirst })
+        {
+            shown.Line(Shown.Arm(1444, (int)@one));
+        }
+        foreach (var @one in new PwgColorSpace[] { new PwgColorSpace.Black(), new PwgColorSpace.Sgray(), new PwgColorSpace.Srgb(), new PwgColorSpace.AdobeRgb(), new PwgColorSpace.Rgb(), new PwgColorSpace.Cmyk(), new PwgColorSpace.Device((byte)1) })
+        {
+            shown.Line(Value.Show(@one));
+        }
         shown.Line(Shown.Bytes(@list.CommandStream()));
         shown.Line(Shown.Bool(@list.IsEmpty()));
         shown.Line(Shown.Bool(@list.IsRetained()));
         shown.Line(Shown.Uint(@list.PageIndex()));
         _ = @list.RenderProgressively(new RenderOptions(1.75, 2.75, new PixelFormatValue.GrayA8(), (CancelToken?)null, false, true, false, true, ArtworkRendering.Always, (PixelRegion?)null, false, true, (SoftProof?)null, (IntentProof?)null, (IccDestination?)null, true, (byte)18, (byte)19, HardEdge.Centre, (double?)null, (SubpixelOrder?)null, (byte)23, false, Hinting.Font, false, true, false, (Usage?)null, new LayerOptions((ulong?)null, new (ObjRef, bool)[] {  }, (string?)null, new LayerUser((string?)null, (string?)null, (string?)null)), new Parallelism.Threads(39UL), (ForcedColours?)null, new Cull(false, true, false, true, false), new Black(false, true), false, true, (IReadOnlyList<PixelRegion>?)null, true, (Hairlines?)null));
         shown.Line(Shown.Object(1297));
+        shown.Tries(() => { var v = @stream.Finish(); return Shown.Bytes(v); }, e => Value.Show(((PwgError)e)));
         foreach (var @one in new PathItem[] { new PathItem(ItemKind.Fill, new PathSegment[] { new PathSegment.MoveTo(3.75, 4.75), new PathSegment.LineTo(6.75, 7.75) }, true, new Paint(new byte[] { 12, 0, 255 }, new ushort[] { (ushort)14, (ushort)15, (ushort)16 }, (byte[]?)null, ColorFamily.Gray, (byte[]?)null, (byte[]?)null, 20.75), new Paint(new byte[] { 24, 0, 255 }, new ushort[] { (ushort)26, (ushort)27, (ushort)28 }, (byte[]?)null, ColorFamily.Gray, (byte[]?)null, (byte[]?)null, 32.75), new LineState(35.75, LineCap.Butt, LineJoin.Miter, 38.75, new double[] { 40.75, 41.75 }, 42.75), new double[] { 44.75, 45.75, 46.75, 47.75, 48.75, 49.75 }, BlendMode.Normal, false, 54UL, new ulong[] { 56UL, 57UL }, new ulong[] { 59UL, 60UL }, true, (63.75, 64.75, 65.75, 66.75), (69.75, 70.75, 71.75, 72.75)), new PathItem(ItemKind.Stroke, new PathSegment[] { new PathSegment.LineTo(76.75, 77.75), new PathSegment.CurveTo(79.75, 80.75, 81.75, 82.75, 83.75, 84.75) }, false, (Paint?)null, (Paint?)null, (LineState?)null, new double[] { 90.75, 91.75, 92.75, 93.75, 94.75, 95.75 }, BlendMode.Multiply, false, (ulong?)null, new ulong[] { 101UL, 102UL }, new ulong[] { 104UL, 105UL }, false, ((double, double, double, double)?)null, ((double, double, double, double)?)null) })
         {
             shown.Line(Value.Show(@one));
@@ -5328,6 +5411,7 @@ internal static class Projected
         {
             shown.Line(Value.Show(@one));
         }
+        shown.Line(Shown.Uint(Facade.MaxJudgedMultiple));
         shown.Line(Shown.List(Facade.PdfaStaged, v => Value.Show(v)));
         shown.Line(Shown.List(Facade.PdfuaStaged, v => Value.Show(v)));
         shown.Line(Shown.List(Facade.PdfuaUndecidable, v => Value.Show(v)));

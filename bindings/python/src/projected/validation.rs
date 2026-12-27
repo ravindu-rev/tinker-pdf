@@ -303,7 +303,8 @@ fn pdf_a_coverage_is_complete(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResu
     crossing::give(py, tinker_pdf::PdfACoverage::is_complete(this), "b", &cx)
 }
 
-/// Whether this build found anything wrong.
+/// Whether the groups that ran went through the whole document and found
+/// nothing wrong.
 #[pyfunction]
 #[pyo3(name = "found_nothing", signature = (this))]
 fn pdf_a_verdict_found_nothing(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
@@ -384,7 +385,8 @@ fn pdf_ua_part_number(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<Py
     crossing::give(py, tinker_pdf::PdfUaPart::number(this), "u8", &cx)
 }
 
-/// Whether this build found anything wrong.
+/// Whether the groups that ran went through the whole document and found
+/// nothing wrong.
 #[pyfunction]
 #[pyo3(name = "found_nothing", signature = (this))]
 fn pdf_ua_verdict_found_nothing(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
@@ -485,7 +487,8 @@ fn pdf_x_flavour_standard(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<P
     crossing::give(py, tinker_pdf::PdfXFlavour::standard(this), "t", &cx)
 }
 
-/// Whether this build found anything wrong.
+/// Whether the groups that ran went through the whole document and found
+/// nothing wrong.
 #[pyfunction]
 #[pyo3(name = "found_nothing", signature = (this))]
 fn pdf_x_verdict_found_nothing(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
@@ -736,6 +739,18 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "PdfXVerdict",
         "found_nothing",
         wrap_pyfunction!(pdf_x_verdict_found_nothing, module)?.into_any(),
+    )?;
+    add(
+        module,
+        "",
+        "MAX_JUDGED_MULTIPLE",
+        crossing::give(
+            module.py(),
+            tinker_pdf::MAX_JUDGED_MULTIPLE,
+            "u64",
+            &Cx::new(),
+        )?
+        .into_bound(module.py()),
     )?;
     add(
         module,

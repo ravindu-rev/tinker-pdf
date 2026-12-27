@@ -774,8 +774,9 @@ public enum Status
     /// </summary>
     ArchiveRefusalRootfileMissing = 119,
     /// <summary>
-    /// <c>ArchiveRefusal::EncryptedResources</c>: A book whose resources are encrypted rather than obfuscated (gap 31,
-    /// milestone 3).
+    /// <c>ArchiveRefusal::EncryptedResources</c>: A book that has no page to read because it is encrypted rather than
+    /// obfuscated: its package document is, or content documents of its spine are and
+    /// no other can be read.
     /// </summary>
     ArchiveRefusalEncryptedResources = 120,
     /// <summary>
@@ -3013,7 +3014,8 @@ public enum Status
     /// </summary>
     ArchivalRefusalUnreadableMetadata = 588,
     /// <summary>
-    /// <c>write::NotArchival</c>: Why <c>save_archival</c> wrote no file: every reason there is, each with its clause.
+    /// <c>write::NotArchival</c>: Why <c>save_archival</c> wrote no file: every reason there is, those of the standard's each with
+    /// its clause.
     /// </summary>
     NotArchival = 589,
     /// <summary>
@@ -3206,6 +3208,91 @@ public enum Status
     /// <c>print_marks::PrintMarksError::Page</c>: A page could not be changed.
     /// </summary>
     PrintMarksErrorPage = 631,
+    /// <summary>
+    /// <c>PwgError::Type</c>: The standard has no such type of samples (Table 12).
+    /// </summary>
+    PwgErrorType = 632,
+    /// <summary>
+    /// <c>PwgError::Picture</c>: The page has no pixels, or fewer than it says, or lines longer than a
+    /// header can say.
+    /// </summary>
+    PwgErrorPicture = 633,
+    /// <summary>
+    /// <c>PwgError::Samples</c>: The page's samples aren't of the type its header has, and aren't made
+    /// into it: a bitmap of eight bits for one of sixteen, a destination's
+    /// values for a space they aren't values of, plates of other colorants.
+    /// </summary>
+    PwgErrorSamples = 634,
+    /// <summary>
+    /// <c>PwgError::Resolution</c>: A resolution of nothing.
+    /// </summary>
+    PwgErrorResolution = 635,
+    /// <summary>
+    /// <c>PwgError::PageSize</c>: The size that is stated, in points or by a media name, isn't the
+    /// bitmap's at its resolution, which is <c>bitmap</c>.
+    /// </summary>
+    PwgErrorPageSize = 636,
+    /// <summary>
+    /// <c>PwgError::LeadingEdge</c>: The edge that is stated isn't the one the bitmap's rows lie along.
+    /// </summary>
+    PwgErrorLeadingEdge = 637,
+    /// <summary>
+    /// <c>PwgError::ImageBox</c>: The image box that is stated has nothing in it, or isn't inside the
+    /// bitmap.
+    /// </summary>
+    PwgErrorImageBox = 638,
+    /// <summary>
+    /// <c>PwgError::AlternatePrimary</c>: A colour to print in place of black, for a page of several colours.
+    /// </summary>
+    PwgErrorAlternatePrimary = 639,
+    /// <summary>
+    /// <c>PwgError::Text</c>: A text longer than 63 characters, or with one that isn't ASCII's or is
+    /// NUL: which field.
+    /// </summary>
+    PwgErrorText = 640,
+    /// <summary>
+    /// <c>PwgError::MediaPosition</c>: A tray or a roll of a number the standard has no value for.
+    /// </summary>
+    PwgErrorMediaPosition = 641,
+    /// <summary>
+    /// <c>PwgError::VendorData</c>: More vendor data than a header has room for: how many octets.
+    /// </summary>
+    PwgErrorVendorData = 642,
+    /// <summary>
+    /// <c>PwgError::Pages</c>: The stream has another number of pages than its headers say.
+    /// </summary>
+    PwgErrorPages = 643,
+    /// <summary>
+    /// <c>signature::ClearSignatureError::NoSuchField</c>: The document has no field of this name.
+    /// </summary>
+    ClearSignatureErrorNoSuchField = 644,
+    /// <summary>
+    /// <c>signature::ClearSignatureError::NotASignatureField</c>: The field of this name is no signature field.
+    /// </summary>
+    ClearSignatureErrorNotASignatureField = 645,
+    /// <summary>
+    /// <c>signature::ClearSignatureError::NotSigned</c>: The signature field of this name has no signature.
+    /// </summary>
+    ClearSignatureErrorNotSigned = 646,
+    /// <summary>
+    /// <c>signature::ClearSignatureError::IsCertification</c>: The signature is the document's certification (12.8.2.2), at this level: <c>clear</c> does
+    /// not take that away, and <c>clear_certification</c> does.
+    /// </summary>
+    ClearSignatureErrorIsCertification = 647,
+    /// <summary>
+    /// <c>signature::ClearSignatureError::IsNoCertification</c>: The signature in the field of this name certifies nothing, so <c>clear_certification</c>
+    /// leaves it to <c>clear</c>.
+    /// </summary>
+    ClearSignatureErrorIsNoCertification = 648,
+    /// <summary>
+    /// <c>signature::ClearSignatureError::Certified</c>: Another signature certifies the document and permits no change (12.8.2.2).
+    /// </summary>
+    ClearSignatureErrorCertified = 649,
+    /// <summary>
+    /// <c>signature::ClearSignatureError::Locked</c>: Another signature locks the field (12.8.2.4), or has a lock that is not read whole
+    /// since the document's signatures say too much (<c>super::CoverageDefect::Unread</c>).
+    /// </summary>
+    ClearSignatureErrorLocked = 650,
     // </projected statuses>
 }
 

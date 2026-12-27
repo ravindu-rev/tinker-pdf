@@ -521,6 +521,7 @@ type 53 WarningKind
     field value
   arm EmbeddedFileChecksum
   arm EmbeddedFileSize
+  arm FontWidthsTruncated
 type 54 cbz::InflateWarning
   arm RawDeflateFallback
   arm FdictIgnored
@@ -2589,6 +2590,8 @@ type 338 ArchiveWarning
     field names
   arm FramesLeftOut
     field frames
+  arm EncryptedResource
+    field item
 type 339 BoxLayoutLimits
   field max_depth
   field max_boxes
@@ -3165,6 +3168,7 @@ type 402 epub::SpineDefect
     field value
   arm NotStyled
   arm NotFragmented
+  arm Encrypted
 type 403 epub::nav::NavEntry
   field title
   field href
@@ -8804,6 +8808,7 @@ type 1264 Modifications
   field certification
   field field_lock
   field changes
+  field usage_rights
 type 1265 NamespaceId
 type 1266 NewAssociatedFile
   field filename
@@ -8923,6 +8928,7 @@ type 1281 PdfAVerdict
   field flavour
   field findings
   field coverage
+  field unreached
 type 1282 PdfUaAbstention
   field class
   field gap
@@ -8947,6 +8953,7 @@ type 1287 PdfUaVerdict
   field findings
   field coverage
   field abstained
+  field unreached
 type 1288 PdfXAbstention
   field class
   field gap
@@ -8978,6 +8985,7 @@ type 1294 PdfXVerdict
   field findings
   field coverage
   field abstained
+  field unreached
 type 1295 Posting
   field document
   field page
@@ -9072,6 +9080,7 @@ type 1308 Signature
   field certification
   field field_lock
   field warnings
+  field usage_rights
 type 1309 SignatureCheck
   arm Verified
   arm Failed
@@ -9510,6 +9519,7 @@ type 1367 DefectCategory
 type 1368 write::NotArchival
   field refusals
   field findings
+  field unreached
 type 1369 inspect::Findings
   field found
   field is_cut
@@ -9950,6 +9960,200 @@ type 1442 print_marks::PrintMarksError
   arm Unreadable
     field value
   arm Page
+type 1443 PwgColorSpace
+  arm Black
+  arm Sgray
+  arm Srgb
+  arm AdobeRgb
+  arm Rgb
+  arm Cmyk
+  arm Device
+    field value
+type 1444 PwgEdge
+  arm ShortEdgeFirst
+  arm LongEdgeFirst
+type 1445 PwgError
+  arm Type
+    field value
+  arm Picture
+  arm Samples
+    field value
+  arm Resolution
+  arm PageSize
+    field bitmap
+  arm LeadingEdge
+    field value
+  arm ImageBox
+    field value
+  arm AlternatePrimary
+    field value
+  arm Text
+    field value
+  arm MediaPosition
+    field value
+  arm VendorData
+    field value
+  arm Pages
+    field stated
+    field written
+type 1446 PwgImageBox
+  arm Unknown
+  arm Measured
+  arm Stated
+    field value
+type 1447 PwgMediaPosition
+  arm Auto
+  arm Main
+  arm Alternate
+  arm LargeCapacity
+  arm Manual
+  arm Envelope
+  arm Disc
+  arm Photo
+  arm Hagaki
+  arm MainRoll
+  arm AlternateRoll
+  arm Top
+  arm Middle
+  arm Bottom
+  arm Side
+  arm Left
+  arm Right
+  arm Center
+  arm Rear
+  arm ByPassTray
+  arm Tray
+    field value
+  arm Roll
+    field value
+type 1448 PwgOrientation
+  arm Portrait
+  arm Landscape
+  arm ReversePortrait
+  arm ReverseLandscape
+type 1449 PwgPage
+  field samples
+  field cross_feed_resolution
+  field feed_resolution
+  field screening
+  field sides
+  field back
+  field page_size
+  field page_size_name
+  field leading_edge
+  field orientation
+  field media_color
+  field media_type
+  field media_position
+  field media_weight
+  field copies
+  field cut_media
+  field jog
+  field insert_sheet
+  field quality
+  field print_content_optimize
+  field rendering_intent
+  field image_box
+  field alternate_primary
+  field vendor
+type 1450 PwgQuality
+  arm Default
+  arm Draft
+  arm Normal
+  arm High
+type 1451 PwgRaster
+type 1452 PwgSheetBack
+  arm Normal
+  arm ManualTumble
+  arm Rotated
+  arm Flipped
+type 1453 PwgSides
+  arm OneSided
+  arm TwoSidedLongEdge
+  arm TwoSidedShortEdge
+type 1454 PwgType
+  field color_space
+  field bits_per_color
+type 1455 PwgVendor
+  field identifier
+  field data
+type 1456 PwgWhen
+  arm Never
+  arm AfterDocument
+  arm AfterJob
+  arm AfterSet
+  arm AfterPage
+type 1457 Unreached
+  field what
+  field page
+  field object
+type 1458 UnreachedPart
+  arm Pages
+  arm Content
+  arm Form
+  arm Stream
+  arm Annotations
+  arm Fonts
+  arm Colours
+  arm Metadata
+  arm Packet
+  arm Structure
+  arm Objects
+  arm Object
+type 1459 epub::ocf::EncryptedResource
+  field path
+  field algorithm
+type 1460 signature::ClearSignatureError
+  arm NoSuchField
+    field value
+  arm NotASignatureField
+    field value
+  arm NotSigned
+    field value
+  arm IsCertification
+    field value
+  arm IsNoCertification
+    field value
+  arm Certified
+    field by
+  arm Locked
+    field by
+type 1461 signature::ClearedSignature
+  field field
+  field covered_by
+type 1462 signature::IgnoredRight
+  field entry
+  field name
+type 1463 signature::UsageRight
+  arm DocumentFullSave
+  arm AnnotsCreate
+  arm AnnotsDelete
+  arm AnnotsModify
+  arm AnnotsCopy
+  arm AnnotsImport
+  arm AnnotsExport
+  arm AnnotsOnline
+  arm AnnotsSummaryView
+  arm FormAdd
+  arm FormDelete
+  arm FormFillIn
+  arm FormImport
+  arm FormExport
+  arm FormSubmitStandalone
+  arm FormSpawnTemplate
+  arm FormBarcodePlaintext
+  arm FormOnline
+  arm SignatureModify
+  arm EfCreate
+  arm EfDelete
+  arm EfModify
+  arm EfImport
+type 1464 signature::UsageRights
+  field granted
+  field restricts
+  field message
+  field version
+  field ignored
 status 18 CalcError::Script
 status 19 CalcError::Rejected
 status 20 CalcError::TooManyFields
@@ -10564,3 +10768,22 @@ status 628 print_marks::PrintMarksError::Style
 status 629 print_marks::PrintMarksError::Refused
 status 630 print_marks::PrintMarksError::Unreadable
 status 631 print_marks::PrintMarksError::Page
+status 632 PwgError::Type
+status 633 PwgError::Picture
+status 634 PwgError::Samples
+status 635 PwgError::Resolution
+status 636 PwgError::PageSize
+status 637 PwgError::LeadingEdge
+status 638 PwgError::ImageBox
+status 639 PwgError::AlternatePrimary
+status 640 PwgError::Text
+status 641 PwgError::MediaPosition
+status 642 PwgError::VendorData
+status 643 PwgError::Pages
+status 644 signature::ClearSignatureError::NoSuchField
+status 645 signature::ClearSignatureError::NotASignatureField
+status 646 signature::ClearSignatureError::NotSigned
+status 647 signature::ClearSignatureError::IsCertification
+status 648 signature::ClearSignatureError::IsNoCertification
+status 649 signature::ClearSignatureError::Certified
+status 650 signature::ClearSignatureError::Locked

@@ -436,10 +436,14 @@ public static partial class PresetCalls
     }
 }
 
-/// <summary>Why <c>save_archival</c> wrote no file: every reason there is, each with its clause.</summary>
+/// <summary>
+/// Why <c>save_archival</c> wrote no file: every reason there is, those of the standard's each with
+/// its clause.
+/// </summary>
 /// <param name="Refusals">What the builder refuses to write under the profile (<c>ArchivalRefusal</c>), and what it never meets that the save refuses, each reason once. Where the profile has something against itself, a level that its part does not define for one, that alone.</param>
 /// <param name="Findings">What else <c>Document::validate_pdfa</c> finds against the file that was to be written.</param>
-public sealed partial record NotArchival(IReadOnlyList<ArchivalRefusal> Refusals, IReadOnlyList<ConformanceFinding> Findings) : IValue
+/// <param name="Unreached">What of the file that was to be written no rule was held to: it has its pages read more than a verdict does (<c>MAX_JUDGED_MULTIPLE</c>), or a stream whose filters do not give its data. It says nothing against the document, and the file would claim what nobody has looked at.</param>
+public sealed partial record NotArchival(IReadOnlyList<ArchivalRefusal> Refusals, IReadOnlyList<ConformanceFinding> Findings, IReadOnlyList<Unreached> Unreached) : IValue
 {
     /// <summary>The facade's default, to set the fields of.</summary>
     public static NotArchival Default
@@ -911,13 +915,14 @@ internal static partial class Codec
     }
 
     internal static NotArchival ReadNotArchival(BlockReader r)
-        => r.Done(r.Record(1368) - 2, new NotArchival(r.List(Codec.ReadArchivalRefusal), r.List(Codec.ReadConformanceFinding)));
+        => r.Done(r.Record(1368) - 3, new NotArchival(r.List(Codec.ReadArchivalRefusal), r.List(Codec.ReadConformanceFinding), r.List(Codec.ReadUnreached)));
 
     internal static void Write(BlockWriter w, NotArchival v)
     {
-        w.Record(1368, 0, 2);
+        w.Record(1368, 0, 3);
         w.List(v.Refusals, Codec.Write);
         w.List(v.Findings, Codec.Write);
+        w.List(v.Unreached, Codec.Write);
     }
 
     internal static LegacyEncryption ReadLegacyEncryption(BlockReader r) => LegacyEncryption.Own(r.Object(Native.tpdf_legacy_encryption_take));

@@ -234,7 +234,11 @@ export interface Modification {
   change: Change;
   /** What it is. */
   what: Touched;
-  /** Whether the signature's own `/DocMDP` and `/FieldMDP` permit it. */
+  /**
+   * Whether the signature's own `/DocMDP` and `/FieldMDP` permit it, and,
+   * for one that grants usage rights, whether a right it grants is to do it:
+   * a change that none is to ends them (12.8.2.3).
+   */
   permitted: boolean;
 }
 /** Everything later revisions did to a signed document. */
@@ -251,6 +255,8 @@ export interface Modifications {
   fieldLock?: FieldLock;
   /** Every object a revision after the signed bytes wrote, freed or added. */
   changes: Modification[];
+  /** What this signature granted, when it is one that grants usage rights. */
+  usageRights?: UsageRights;
 }
 /** One signature found in a document. */
 export interface Signature {
@@ -309,6 +315,12 @@ export interface Signature {
   fieldLock?: FieldLock;
   /** What was read leniently, or not at all. */
   warnings: SignatureWarning[];
+  /**
+   * `/Reference` with `/TransformMethod /UR` (12.8.2.3), of a signature
+   * that the catalog's `/Perms` names as `/UR3` or `/UR`: what it lets a
+   * program do with the document.
+   */
+  usageRights?: UsageRights;
 }
 /** Whether the signature verifies against the signer's own public key. */
 export type SignatureCheck =
@@ -591,6 +603,133 @@ export type Weakness =
    * to make new ones.
    */
   | { kind: "short_dsa_key"; bits: number };
+/** Why a signature was not cleared. Nothing of the document is changed then. */
+export type ClearSignatureError =
+  /** The document has no field of this name. */
+  | { kind: "no_such_field"; value: string }
+  /** The field of this name is no signature field. */
+  | { kind: "not_a_signature_field"; value: string }
+  /** The signature field of this name has no signature. */
+  | { kind: "not_signed"; value: string }
+  /**
+   * The signature is the document's certification (12.8.2.2), at this level: `clear` does
+   * not take that away, and `clear_certification` does.
+   */
+  | { kind: "is_certification"; value: Certification }
+  /**
+   * The signature in the field of this name certifies nothing, so `clear_certification`
+   * leaves it to `clear`.
+   */
+  | { kind: "is_no_certification"; value: string }
+  /** Another signature certifies the document and permits no change (12.8.2.2). */
+  | { kind: "certified"; by?: string }
+  /**
+   * Another signature locks the field (12.8.2.4), or has a lock that is not read whole
+   * since the document's signatures say too much (`super::CoverageDefect::Unread`).
+   */
+  | { kind: "locked"; by?: string };
+/** What became of a signature that was cleared (`clear`, `clear_certification`). */
+export interface ClearedSignature {
+  /** The field it was in, which has none now. */
+  field: ObjRef;
+  /**
+   * The fields whose signatures were made over it, by their names (12.7.3.2), in the order
+   * `crate::Document::signatures` has them: a counter-signature, or a document timestamp.
+   */
+  coveredBy: string[];
+}
+/**
+ * What stands where the parameters of a usage-rights signature name a right, and is none
+ * (`UsageRights::ignored`).
+ */
+export interface IgnoredRight {
+  /** The entry it is in, such as `Form`. */
+  entry: string;
+  /**
+   * The name, which Table 255 does not define there, or defines for a signature under `/UR3`
+   * alone and this is one under `/UR`. `None` for what is not a name, or not an array of them.
+   */
+  name?: string;
+}
+/**
+ * A right that a usage-rights signature can grant (12.8.2.3 Table 255), called by the entry of
+ * the transform's parameters that names it and by its name there.
+ */
+export type UsageRight =
+  /**
+   * `/Document /FullSave`: to save the document with the form data and the annotations that
+   * were changed in it.
+   */
+  | "document_full_save"
+  /** `/Annots /Create`: to add annotations. */
+  | "annots_create"
+  /** `/Annots /Delete`: to take annotations away. */
+  | "annots_delete"
+  /** `/Annots /Modify`: to change annotations. */
+  | "annots_modify"
+  /** `/Annots /Copy`: to copy annotations. */
+  | "annots_copy"
+  /** `/Annots /Import`: to take annotations in from a file. */
+  | "annots_import"
+  /** `/Annots /Export`: to write annotations to a file. */
+  | "annots_export"
+  /** `/Annots /Online`: to send comments to a server and have them from it. Of `/UR3` alone. */
+  | "annots_online"
+  /** `/Annots /SummaryView`: to show the comments of the document summarised. Of `/UR3` alone. */
+  | "annots_summary_view"
+  /** `/Form /Add`: to add form fields. */
+  | "form_add"
+  /** `/Form /Delete`: to take form fields away. */
+  | "form_delete"
+  /** `/Form /FillIn`: to save a document in which the form was filled in. */
+  | "form_fill_in"
+  /** `/Form /Import`: to take form data in from an FDF, an XFDF or a text file. */
+  | "form_import"
+  /** `/Form /Export`: to write form data as FDF or XFDF. */
+  | "form_export"
+  /**
+   * `/Form /SubmitStandalone`: to submit form data when the document is not open in a Web
+   * browser.
+   */
+  | "form_submit_standalone"
+  /** `/Form /SpawnTemplate`: to make pages of the document's page templates. */
+  | "form_spawn_template"
+  /**
+   * `/Form /BarcodePlaintext`: to have the text of fields put into a two-dimensional barcode
+   * as it is. Of `/UR3` alone.
+   */
+  | "form_barcode_plaintext"
+  /** `/Form /Online`: to use what a form does over a network, such as SOAP. Of `/UR3` alone. */
+  | "form_online"
+  /** `/Signature /Modify`: to sign a signature field that is there, and to clear one. */
+  | "signature_modify"
+  /** `/EF /Create`: to add named embedded files. */
+  | "ef_create"
+  /** `/EF /Delete`: to take named embedded files away. */
+  | "ef_delete"
+  /** `/EF /Modify`: to change named embedded files. */
+  | "ef_modify"
+  /** `/EF /Import`: to take named embedded files in. */
+  | "ef_import";
+/** What a usage-rights signature grants, as its dictionary says it (12.8.2.3 Table 255). */
+export interface UsageRights {
+  /** The rights, each once, in the order of `UsageRight`. */
+  granted: UsageRight[];
+  /**
+   * `/P`: whether every program is to allow what is granted here, and what it allows for any
+   * document, and nothing else.
+   */
+  restricts: boolean;
+  /** `/Msg`: what whoever granted them says of it, such as why. */
+  message?: string;
+  /**
+   * `/V`: the version of the parameters, where they state one. 2.2 is the only one there is,
+   * and the default.
+   */
+  version?: string;
+  /** What the parameters have in the place of a right that grants nothing, each once. */
+  ignored: IgnoredRight[];
+}
 "##;
 
 /// The certification `/P` names, or `None` for a value 12.8.2.2 does not
@@ -690,7 +829,7 @@ pub fn field_lock_locks(
     crossing::give(tinker_pdf::FieldLock::locks(&field_lock, field), "b", &cx)
 }
 
-/// The changes the certification does not permit.
+/// The changes that what the signature says does not permit.
 #[wasm_bindgen(js_name = modificationsDisallowed, unchecked_return_type = "Modification[]")]
 pub fn modifications_disallowed(
     #[wasm_bindgen(js_name = modifications, unchecked_param_type = "Modifications")] modifications: &JsValue,
@@ -816,6 +955,79 @@ pub fn verdict_is_trusted(
     let verdict = crossing::node(verdict, "#1334;", "verdict")?;
     let verdict: tinker_pdf::Verdict = crossing::made(&verdict, "verdict", &cx)?;
     crossing::give(tinker_pdf::Verdict::is_trusted(&verdict), "b", &cx)
+}
+
+/// The entry of the transform's parameters that names it, such as `Annots`.
+#[wasm_bindgen(js_name = usageRightEntry, unchecked_return_type = "string")]
+pub fn usage_right_entry(
+    #[wasm_bindgen(js_name = usageRight, unchecked_param_type = "UsageRight")]
+    usage_right: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let usage_right = crossing::node(usage_right, "#1463;", "usageRight")?;
+    let usage_right: tinker_pdf::signature::UsageRight =
+        crossing::made(&usage_right, "usageRight", &cx)?;
+    crossing::give(
+        tinker_pdf::signature::UsageRight::entry(usage_right),
+        "t",
+        &cx,
+    )
+}
+
+/// Its name in that entry, such as `Create`.
+#[wasm_bindgen(js_name = usageRightName, unchecked_return_type = "string")]
+pub fn usage_right_name(
+    #[wasm_bindgen(js_name = usageRight, unchecked_param_type = "UsageRight")]
+    usage_right: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let usage_right = crossing::node(usage_right, "#1463;", "usageRight")?;
+    let usage_right: tinker_pdf::signature::UsageRight =
+        crossing::made(&usage_right, "usageRight", &cx)?;
+    crossing::give(
+        tinker_pdf::signature::UsageRight::name(usage_right),
+        "t",
+        &cx,
+    )
+}
+
+/// Takes the signature out of the signature field called `field` (12.7.4.5), which is a place
+/// to sign again.
+#[wasm_bindgen(js_name = signatureClear, unchecked_return_type = "ClearedSignature")]
+pub fn signature_clear(
+    #[wasm_bindgen(js_name = editor)] editor: &mut crate::objects::PdfEditor,
+    #[wasm_bindgen(js_name = field, unchecked_param_type = "string")] field: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let editor = crossing::changed(editor, "editor")?;
+    let field = crossing::node(field, "t", "field")?;
+    let field: &str = crossing::made(&field, "field", &cx)?;
+    crossing::give(
+        tinker_pdf::signature::clear(editor, field)
+            .map_err(|error| crossing::refused(error, "#1460;", &cx))?,
+        "#1461;",
+        &cx,
+    )
+}
+
+/// `clear` for the signature that certifies the document (12.8.2.2), and its certification
+/// with it: the catalog's `/Perms` no longer names one (12.8.4), and what it did not permit
+/// may be done.
+#[wasm_bindgen(js_name = signatureClearCertification, unchecked_return_type = "ClearedSignature")]
+pub fn signature_clear_certification(
+    #[wasm_bindgen(js_name = editor)] editor: &mut crate::objects::PdfEditor,
+    #[wasm_bindgen(js_name = field, unchecked_param_type = "string")] field: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let editor = crossing::changed(editor, "editor")?;
+    let field = crossing::node(field, "t", "field")?;
+    let field: &str = crossing::made(&field, "field", &cx)?;
+    crossing::give(
+        tinker_pdf::signature::clear_certification(editor, field)
+            .map_err(|error| crossing::refused(error, "#1460;", &cx))?,
+        "#1461;",
+        &cx,
+    )
 }
 
 /// The most that is digested and verified for the signatures of a document, all of them

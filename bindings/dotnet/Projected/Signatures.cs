@@ -364,7 +364,7 @@ public abstract partial record FieldLock : IValue
 /// <param name="Object">Which object.</param>
 /// <param name="Change">How it differs.</param>
 /// <param name="What">What it is.</param>
-/// <param name="Permitted">Whether the signature's own <c>/DocMDP</c> and <c>/FieldMDP</c> permit it.</param>
+/// <param name="Permitted">Whether the signature's own <c>/DocMDP</c> and <c>/FieldMDP</c> permit it, and, for one that grants usage rights, whether a right it grants is to do it: a change that none is to ends them (12.8.2.3).</param>
 public sealed partial record Modification(ObjRef Object, Change Change, Touched What, bool Permitted) : IValue
 {
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
@@ -374,11 +374,12 @@ public sealed partial record Modification(ObjRef Object, Change Change, Touched 
 /// <param name="Certification">The certification in force, when this signature certifies the document: the one it was made with, whatever a later revision has its dictionary say.</param>
 /// <param name="FieldLock">The fields this signature locks, when it locks any, by what it was made with too.</param>
 /// <param name="Changes">Every object a revision after the signed bytes wrote, freed or added.</param>
-public sealed partial record Modifications(Certification? Certification, FieldLock? FieldLock, IReadOnlyList<Modification> Changes) : IValue
+/// <param name="UsageRights">What this signature granted, when it is one that grants usage rights.</param>
+public sealed partial record Modifications(Certification? Certification, FieldLock? FieldLock, IReadOnlyList<Modification> Changes, UsageRights? UsageRights) : IValue
 {
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 
-    /// <summary>The changes the certification does not permit.</summary>
+    /// <summary>The changes that what the signature says does not permit.</summary>
     public IReadOnlyList<Modification> Disallowed()
     {
         using var call = new Crossing();
@@ -415,7 +416,8 @@ public sealed partial record Modifications(Certification? Certification, FieldLo
 /// <param name="Certification"><c>/Reference</c> with <c>/TransformMethod /DocMDP</c> (12.8.2.2): this signature certifies the document and says what later revisions may change. One that states no <c>/P</c>, or no parameters at all, is of Table 254's default, <c>Certification::FormFillAndSigning</c>.</param>
 /// <param name="FieldLock"><c>/Reference</c> with <c>/TransformMethod /FieldMDP</c> (12.8.2.4): the form fields this signature locks against later change.</param>
 /// <param name="Warnings">What was read leniently, or not at all.</param>
-public sealed partial record Signature(Anchor Anchor, string? Field, ObjRef? FieldRef, ObjRef? ValueRef, string? Filter, SubFilter? SubFilter, string? SubFilterName, IReadOnlyList<(ulong, ulong)> Spans, CoverageValue Coverage, byte[] Contents, (ulong, ulong)? ContentsAt, Date? SignedAt, string? Reason, string? Location, string? Name, string? Contact, Certification? Certification, FieldLock? FieldLock, IReadOnlyList<SignatureWarning> Warnings) : IValue
+/// <param name="UsageRights"><c>/Reference</c> with <c>/TransformMethod /UR</c> (12.8.2.3), of a signature that the catalog's <c>/Perms</c> names as <c>/UR3</c> or <c>/UR</c>: what it lets a program do with the document.</param>
+public sealed partial record Signature(Anchor Anchor, string? Field, ObjRef? FieldRef, ObjRef? ValueRef, string? Filter, SubFilter? SubFilter, string? SubFilterName, IReadOnlyList<(ulong, ulong)> Spans, CoverageValue Coverage, byte[] Contents, (ulong, ulong)? ContentsAt, Date? SignedAt, string? Reason, string? Location, string? Name, string? Contact, Certification? Certification, FieldLock? FieldLock, IReadOnlyList<SignatureWarning> Warnings, UsageRights? UsageRights) : IValue
 {
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 
@@ -809,6 +811,172 @@ public abstract partial record WeaknessValue : IValue
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
+/// <summary>Why a signature was not cleared. Nothing of the document is changed then.</summary>
+public abstract partial record ClearSignatureError : IValue
+{
+    private ClearSignatureError() { }
+
+    /// <summary>The document has no field of this name.</summary>
+    /// <param name="Value">The document has no field of this name.</param>
+    public sealed record NoSuchField(string Value) : ClearSignatureError;
+
+    /// <summary>The field of this name is no signature field.</summary>
+    /// <param name="Value">The field of this name is no signature field.</param>
+    public sealed record NotASignatureField(string Value) : ClearSignatureError;
+
+    /// <summary>The signature field of this name has no signature.</summary>
+    /// <param name="Value">The signature field of this name has no signature.</param>
+    public sealed record NotSigned(string Value) : ClearSignatureError;
+
+    /// <summary>
+    /// The signature is the document's certification (12.8.2.2), at this level: <c>clear</c> does
+    /// not take that away, and <c>clear_certification</c> does.
+    /// </summary>
+    /// <param name="Value">The signature is the document's certification (12.8.2.2), at this level: <c>clear</c> does not take that away, and <c>clear_certification</c> does.</param>
+    public sealed record IsCertification(Certification Value) : ClearSignatureError;
+
+    /// <summary>
+    /// The signature in the field of this name certifies nothing, so <c>clear_certification</c>
+    /// leaves it to <c>clear</c>.
+    /// </summary>
+    /// <param name="Value">The signature in the field of this name certifies nothing, so <c>clear_certification</c> leaves it to <c>clear</c>.</param>
+    public sealed record IsNoCertification(string Value) : ClearSignatureError;
+
+    /// <summary>Another signature certifies the document and permits no change (12.8.2.2).</summary>
+    /// <param name="By">The field it is in.</param>
+    public sealed record Certified(string? By) : ClearSignatureError;
+
+    /// <summary>
+    /// Another signature locks the field (12.8.2.4), or has a lock that is not read whole
+    /// since the document's signatures say too much (<c>super::CoverageDefect::Unread</c>).
+    /// </summary>
+    /// <param name="By">The field it is in.</param>
+    public sealed record Locked(string? By) : ClearSignatureError;
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>What became of a signature that was cleared (<c>clear</c>, <c>clear_certification</c>).</summary>
+/// <param name="Field">The field it was in, which has none now.</param>
+/// <param name="CoveredBy">The fields whose signatures were made over it, by their names (12.7.3.2), in the order <c>crate::Document::signatures</c> has them: a counter-signature, or a document timestamp.</param>
+public sealed partial record ClearedSignature(ObjRef Field, IReadOnlyList<string> CoveredBy) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>
+/// What stands where the parameters of a usage-rights signature name a right, and is none
+/// (<c>UsageRights::ignored</c>).
+/// </summary>
+/// <param name="Entry">The entry it is in, such as <c>Form</c>.</param>
+/// <param name="Name">The name, which Table 255 does not define there, or defines for a signature under <c>/UR3</c> alone and this is one under <c>/UR</c>. <c>None</c> for what is not a name, or not an array of them.</param>
+public sealed partial record IgnoredRight(string Entry, string? Name) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>
+/// A right that a usage-rights signature can grant (12.8.2.3 Table 255), called by the entry of
+/// the transform's parameters that names it and by its name there.
+/// </summary>
+public enum UsageRight
+{
+    /// <summary>
+    /// <c>/Document /FullSave</c>: to save the document with the form data and the annotations that
+    /// were changed in it.
+    /// </summary>
+    DocumentFullSave = 0,
+    /// <summary><c>/Annots /Create</c>: to add annotations.</summary>
+    AnnotsCreate = 1,
+    /// <summary><c>/Annots /Delete</c>: to take annotations away.</summary>
+    AnnotsDelete = 2,
+    /// <summary><c>/Annots /Modify</c>: to change annotations.</summary>
+    AnnotsModify = 3,
+    /// <summary><c>/Annots /Copy</c>: to copy annotations.</summary>
+    AnnotsCopy = 4,
+    /// <summary><c>/Annots /Import</c>: to take annotations in from a file.</summary>
+    AnnotsImport = 5,
+    /// <summary><c>/Annots /Export</c>: to write annotations to a file.</summary>
+    AnnotsExport = 6,
+    /// <summary><c>/Annots /Online</c>: to send comments to a server and have them from it. Of <c>/UR3</c> alone.</summary>
+    AnnotsOnline = 7,
+    /// <summary><c>/Annots /SummaryView</c>: to show the comments of the document summarised. Of <c>/UR3</c> alone.</summary>
+    AnnotsSummaryView = 8,
+    /// <summary><c>/Form /Add</c>: to add form fields.</summary>
+    FormAdd = 9,
+    /// <summary><c>/Form /Delete</c>: to take form fields away.</summary>
+    FormDelete = 10,
+    /// <summary><c>/Form /FillIn</c>: to save a document in which the form was filled in.</summary>
+    FormFillIn = 11,
+    /// <summary><c>/Form /Import</c>: to take form data in from an FDF, an XFDF or a text file.</summary>
+    FormImport = 12,
+    /// <summary><c>/Form /Export</c>: to write form data as FDF or XFDF.</summary>
+    FormExport = 13,
+    /// <summary>
+    /// <c>/Form /SubmitStandalone</c>: to submit form data when the document is not open in a Web
+    /// browser.
+    /// </summary>
+    FormSubmitStandalone = 14,
+    /// <summary><c>/Form /SpawnTemplate</c>: to make pages of the document's page templates.</summary>
+    FormSpawnTemplate = 15,
+    /// <summary>
+    /// <c>/Form /BarcodePlaintext</c>: to have the text of fields put into a two-dimensional barcode
+    /// as it is. Of <c>/UR3</c> alone.
+    /// </summary>
+    FormBarcodePlaintext = 16,
+    /// <summary><c>/Form /Online</c>: to use what a form does over a network, such as SOAP. Of <c>/UR3</c> alone.</summary>
+    FormOnline = 17,
+    /// <summary><c>/Signature /Modify</c>: to sign a signature field that is there, and to clear one.</summary>
+    SignatureModify = 18,
+    /// <summary><c>/EF /Create</c>: to add named embedded files.</summary>
+    EfCreate = 19,
+    /// <summary><c>/EF /Delete</c>: to take named embedded files away.</summary>
+    EfDelete = 20,
+    /// <summary><c>/EF /Modify</c>: to change named embedded files.</summary>
+    EfModify = 21,
+    /// <summary><c>/EF /Import</c>: to take named embedded files in.</summary>
+    EfImport = 22,
+}
+
+/// <summary>The calls of <see cref="UsageRight"/>.</summary>
+public static partial class UsageRightCalls
+{
+    /// <summary>The entry of the transform's parameters that names it, such as <c>Annots</c>.</summary>
+    public static string Entry(this UsageRight self)
+    {
+        Native.Check(Native.tpdf_usage_right_entry((int)self, out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
+    }
+
+    /// <summary>Its name in that entry, such as <c>Create</c>.</summary>
+    public static string Name(this UsageRight self)
+    {
+        Native.Check(Native.tpdf_usage_right_name((int)self, out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength) ?? string.Empty;
+    }
+}
+
+/// <summary>What a usage-rights signature grants, as its dictionary says it (12.8.2.3 Table 255).</summary>
+/// <param name="Granted">The rights, each once, in the order of <c>UsageRight</c>.</param>
+/// <param name="Restricts"><c>/P</c>: whether every program is to allow what is granted here, and what it allows for any document, and nothing else.</param>
+/// <param name="Message"><c>/Msg</c>: what whoever granted them says of it, such as why.</param>
+/// <param name="Version"><c>/V</c>: the version of the parameters, where they state one. 2.2 is the only one there is, and the default.</param>
+/// <param name="Ignored">What the parameters have in the place of a right that grants nothing, each once.</param>
+public sealed partial record UsageRights(IReadOnlyList<UsageRight> Granted, bool Restricts, string? Message, string? Version, IReadOnlyList<IgnoredRight> Ignored) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static UsageRights Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_usage_rights_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadUsageRights);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
 public sealed partial class Document
 {
     /// <summary>
@@ -855,6 +1023,33 @@ public sealed partial class TrustAnchors
         using var call = new Crossing();
         Native.Check(Native.tpdf_trust_anchors_len(call.Lend(Handle), out var answer));
         return answer;
+    }
+}
+
+/// <summary>The facade's <c>signature</c>.</summary>
+public static partial class SignatureModule
+{
+    /// <summary>
+    /// Takes the signature out of the signature field called <c>field</c> (12.7.4.5), which is a place
+    /// to sign again.
+    /// </summary>
+    public static ClearedSignature Clear(Editor editor, string field)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_signature_clear(call.Lend(editor.Handle), Native.Text(field, nameof(field)), out var answer));
+        return Crossing.Take(answer, Codec.ReadClearedSignature);
+    }
+
+    /// <summary>
+    /// <c>clear</c> for the signature that certifies the document (12.8.2.2), and its certification
+    /// with it: the catalog's <c>/Perms</c> no longer names one (12.8.4), and what it did not permit
+    /// may be done.
+    /// </summary>
+    public static ClearedSignature ClearCertification(Editor editor, string field)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_signature_clear_certification(call.Lend(editor.Handle), Native.Text(field, nameof(field)), out var answer));
+        return Crossing.Take(answer, Codec.ReadClearedSignature);
     }
 }
 
@@ -1138,22 +1333,23 @@ internal static partial class Codec
     }
 
     internal static Modifications ReadModifications(BlockReader r)
-        => r.Done(r.Record(1264) - 3, new Modifications(r.OptionValue(r => (Certification)r.Arm(1214)), r.Option(Codec.ReadFieldLock), r.List(Codec.ReadModification)));
+        => r.Done(r.Record(1264) - 4, new Modifications(r.OptionValue(r => (Certification)r.Arm(1214)), r.Option(Codec.ReadFieldLock), r.List(Codec.ReadModification), r.Option(Codec.ReadUsageRights)));
 
     internal static void Write(BlockWriter w, Modifications v)
     {
-        w.Record(1264, 0, 3);
+        w.Record(1264, 0, 4);
         w.OptionValue(v.Certification, (w, v) => w.Arm(1214, (int)v));
         w.Option(v.FieldLock, Codec.Write);
         w.List(v.Changes, Codec.Write);
+        w.Option(v.UsageRights, Codec.Write);
     }
 
     internal static Signature ReadSignature(BlockReader r)
-        => r.Done(r.Record(1308) - 19, new Signature(Codec.ReadAnchor(r), r.Option(r => r.Text()), r.Option(Codec.ReadObjRef), r.Option(Codec.ReadObjRef), r.Option(r => r.Text()), r.OptionValue(r => (SubFilter)r.Arm(1316)), r.Option(r => r.Text()), r.List(r => r.Parts(2, r => (r.Uint(), r.Uint()))), Codec.ReadCoverage(r), r.Data(), r.OptionValue(r => r.Parts(2, r => (r.Uint(), r.Uint()))), r.Option(Codec.ReadDate), r.Option(r => r.Text()), r.Option(r => r.Text()), r.Option(r => r.Text()), r.Option(r => r.Text()), r.OptionValue(r => (Certification)r.Arm(1214)), r.Option(Codec.ReadFieldLock), r.List(Codec.ReadSignatureWarning)));
+        => r.Done(r.Record(1308) - 20, new Signature(Codec.ReadAnchor(r), r.Option(r => r.Text()), r.Option(Codec.ReadObjRef), r.Option(Codec.ReadObjRef), r.Option(r => r.Text()), r.OptionValue(r => (SubFilter)r.Arm(1316)), r.Option(r => r.Text()), r.List(r => r.Parts(2, r => (r.Uint(), r.Uint()))), Codec.ReadCoverage(r), r.Data(), r.OptionValue(r => r.Parts(2, r => (r.Uint(), r.Uint()))), r.Option(Codec.ReadDate), r.Option(r => r.Text()), r.Option(r => r.Text()), r.Option(r => r.Text()), r.Option(r => r.Text()), r.OptionValue(r => (Certification)r.Arm(1214)), r.Option(Codec.ReadFieldLock), r.List(Codec.ReadSignatureWarning), r.Option(Codec.ReadUsageRights)));
 
     internal static void Write(BlockWriter w, Signature v)
     {
-        w.Record(1308, 0, 19);
+        w.Record(1308, 0, 20);
         Codec.Write(w, v.Anchor);
         w.Option(v.Field, (w, v) => w.Text(v));
         w.Option(v.FieldRef, Codec.Write);
@@ -1173,6 +1369,7 @@ internal static partial class Codec
         w.OptionValue(v.Certification, (w, v) => w.Arm(1214, (int)v));
         w.Option(v.FieldLock, Codec.Write);
         w.List(v.Warnings, Codec.Write);
+        w.Option(v.UsageRights, Codec.Write);
     }
 
     internal static SignatureCheckValue ReadSignatureCheck(BlockReader r)
@@ -1450,10 +1647,97 @@ internal static partial class Codec
                 break;
         }
     }
+
+    internal static ClearSignatureError ReadClearSignatureError(BlockReader r)
+    {
+        var (arm, fields) = r.Arms(1460);
+        return arm switch
+        {
+            0 => r.Done<ClearSignatureError>(fields - 1, new ClearSignatureError.NoSuchField(r.Text())),
+            1 => r.Done<ClearSignatureError>(fields - 1, new ClearSignatureError.NotASignatureField(r.Text())),
+            2 => r.Done<ClearSignatureError>(fields - 1, new ClearSignatureError.NotSigned(r.Text())),
+            3 => r.Done<ClearSignatureError>(fields - 1, new ClearSignatureError.IsCertification((Certification)r.Arm(1214))),
+            4 => r.Done<ClearSignatureError>(fields - 1, new ClearSignatureError.IsNoCertification(r.Text())),
+            5 => r.Done<ClearSignatureError>(fields - 1, new ClearSignatureError.Certified(r.Option(r => r.Text()))),
+            6 => r.Done<ClearSignatureError>(fields - 1, new ClearSignatureError.Locked(r.Option(r => r.Text()))),
+            _ => throw r.Unknown("ClearSignatureError", arm),
+        };
+    }
+
+    internal static void Write(BlockWriter w, ClearSignatureError v)
+    {
+        switch (v)
+        {
+            case ClearSignatureError.NoSuchField arm:
+                w.Record(1460, 0, 1);
+                w.Text(arm.Value);
+                break;
+            case ClearSignatureError.NotASignatureField arm:
+                w.Record(1460, 1, 1);
+                w.Text(arm.Value);
+                break;
+            case ClearSignatureError.NotSigned arm:
+                w.Record(1460, 2, 1);
+                w.Text(arm.Value);
+                break;
+            case ClearSignatureError.IsCertification arm:
+                w.Record(1460, 3, 1);
+                w.Arm(1214, (int)arm.Value);
+                break;
+            case ClearSignatureError.IsNoCertification arm:
+                w.Record(1460, 4, 1);
+                w.Text(arm.Value);
+                break;
+            case ClearSignatureError.Certified arm:
+                w.Record(1460, 5, 1);
+                w.Option(arm.By, (w, v) => w.Text(v));
+                break;
+            case ClearSignatureError.Locked arm:
+                w.Record(1460, 6, 1);
+                w.Option(arm.By, (w, v) => w.Text(v));
+                break;
+        }
+    }
+
+    internal static ClearedSignature ReadClearedSignature(BlockReader r)
+        => r.Done(r.Record(1461) - 2, new ClearedSignature(Codec.ReadObjRef(r), r.List(r => r.Text())));
+
+    internal static void Write(BlockWriter w, ClearedSignature v)
+    {
+        w.Record(1461, 0, 2);
+        Codec.Write(w, v.Field);
+        w.List(v.CoveredBy, (w, v) => w.Text(v));
+    }
+
+    internal static IgnoredRight ReadIgnoredRight(BlockReader r)
+        => r.Done(r.Record(1462) - 2, new IgnoredRight(r.Text(), r.Option(r => r.Text())));
+
+    internal static void Write(BlockWriter w, IgnoredRight v)
+    {
+        w.Record(1462, 0, 2);
+        w.Text(v.Entry);
+        w.Option(v.Name, (w, v) => w.Text(v));
+    }
+
+    internal static UsageRights ReadUsageRights(BlockReader r)
+        => r.Done(r.Record(1464) - 5, new UsageRights(r.List(r => (UsageRight)r.Arm(1463)), r.Bool(), r.Option(r => r.Text()), r.Option(r => r.Text()), r.List(Codec.ReadIgnoredRight)));
+
+    internal static void Write(BlockWriter w, UsageRights v)
+    {
+        w.Record(1464, 0, 5);
+        w.List(v.Granted, (w, v) => w.Arm(1463, (int)v));
+        w.Bool(v.Restricts);
+        w.Option(v.Message, (w, v) => w.Text(v));
+        w.Option(v.Version, (w, v) => w.Text(v));
+        w.List(v.Ignored, Codec.Write);
+    }
 }
 
 internal static partial class Native
 {
+    [DllImport(Library)]
+    internal static extern int tpdf_usage_rights_default(out IntPtr @out);
+
     [DllImport(Library)]
     internal static extern int tpdf_certification_from_level(long level, out int hasOut, out int @out);
 
@@ -1501,6 +1785,18 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_verdict_is_trusted(IntPtr verdict, out int @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_usage_right_entry(int usageRight, out IntPtr @out, out nuint outLen);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_usage_right_name(int usageRight, out IntPtr @out, out nuint outLen);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_signature_clear(IntPtr editor, byte[]? field, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_signature_clear_certification(IntPtr editor, byte[]? field, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern ulong tpdf_verdict_max_signature_work_multiple();

@@ -387,7 +387,11 @@ impl Take for tinker_pdf::write::NotArchival {
         Node::Record {
             of: 1368,
             arm: 0,
-            fields: vec![Take::take(self.refusals, cx), Take::take(self.findings, cx)],
+            fields: vec![
+                Take::take(self.refusals, cx),
+                Take::take(self.findings, cx),
+                Take::take(self.unreached, cx),
+            ],
         }
     }
 }
@@ -395,10 +399,11 @@ impl Take for tinker_pdf::write::NotArchival {
 impl<'a> Make<'a> for tinker_pdf::write::NotArchival {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 1368, "a NotArchival")?;
-        over(fields, 2)?;
+        over(fields, 3)?;
         let mut own = <tinker_pdf::write::NotArchival>::default();
         set(fields, 0, "refusals", cx, &mut own.refusals)?;
         set(fields, 1, "findings", cx, &mut own.findings)?;
+        set(fields, 2, "unreached", cx, &mut own.unreached)?;
         Ok(own)
     }
 }

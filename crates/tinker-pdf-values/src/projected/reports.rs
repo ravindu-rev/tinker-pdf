@@ -138,6 +138,9 @@ impl Take for tinker_pdf::ArchiveWarning {
             tinker_pdf::ArchiveWarning::FramesLeftOut { frames: a0 } => {
                 (35, vec![Take::take(a0, cx)])
             }
+            tinker_pdf::ArchiveWarning::EncryptedResource { item: a0 } => {
+                (36, vec![Take::take(a0, cx)])
+            }
             _ => return Node::Nothing,
         };
         Node::Record {
@@ -370,6 +373,12 @@ impl<'a> Make<'a> for tinker_pdf::ArchiveWarning {
                 over(fields, 1)?;
                 tinker_pdf::ArchiveWarning::FramesLeftOut {
                     frames: field(fields, 0, "frames", cx, None)?,
+                }
+            }
+            36 => {
+                over(fields, 1)?;
+                tinker_pdf::ArchiveWarning::EncryptedResource {
+                    item: field(fields, 0, "item", cx, None)?,
                 }
             }
             other => return Err(no_arm(other, "a ArchiveWarning")),
@@ -1877,6 +1886,7 @@ impl Take for tinker_pdf::epub::SpineDefect {
             tinker_pdf::epub::SpineDefect::Fallback(a0) => (4, vec![Take::take(a0, cx)]),
             tinker_pdf::epub::SpineDefect::NotStyled => (5, vec![]),
             tinker_pdf::epub::SpineDefect::NotFragmented => (6, vec![]),
+            tinker_pdf::epub::SpineDefect::Encrypted => (7, vec![]),
             _ => return Node::Nothing,
         };
         Node::Record {
@@ -1918,6 +1928,10 @@ impl<'a> Make<'a> for tinker_pdf::epub::SpineDefect {
             6 => {
                 over(fields, 0)?;
                 tinker_pdf::epub::SpineDefect::NotFragmented
+            }
+            7 => {
+                over(fields, 0)?;
+                tinker_pdf::epub::SpineDefect::Encrypted
             }
             other => return Err(no_arm(other, "a SpineDefect")),
         })

@@ -81,6 +81,18 @@ public sealed interface SpineDefect extends Value {
         }
     }
 
+    /**
+     * The content document is encrypted, and this build has no key to it
+     * (<code>ocf::Ocf::is_encrypted</code>). The pages of a book that are not encrypted are
+     * drawn all the same: OCF encrypts each file by itself (§4.2.6.3.2).
+     */
+    record Encrypted() implements SpineDefect {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(402, 7, 0);
+        }
+    }
+
     /** Reads one, which a call that answers with it does. */
     static SpineDefect read(BlockReader r) {
         int arm = r.record(402);
@@ -92,6 +104,7 @@ public sealed interface SpineDefect extends Value {
             case 4 -> r.done(r.more(1), new Fallback(r.arm(417, FallbackDefect.values())));
             case 5 -> r.done(r.more(0), new NotStyled());
             case 6 -> r.done(r.more(0), new NotFragmented());
+            case 7 -> r.done(r.more(0), new Encrypted());
             default -> throw BlockReader.unknown("SpineDefect", arm);
         };
     }

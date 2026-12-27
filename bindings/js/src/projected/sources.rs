@@ -86,8 +86,9 @@ export type ArchiveRefusal =
    */
   | "rootfile_missing"
   /**
-   * A book whose resources are encrypted rather than obfuscated (gap 31,
-   * milestone 3).
+   * A book that has no page to read because it is encrypted rather than
+   * obfuscated: its package document is, or content documents of its spine are and
+   * no other can be read.
    */
   | "encrypted_resources"
   /**

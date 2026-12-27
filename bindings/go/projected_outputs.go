@@ -756,6 +756,1021 @@ func readVectorWarning(r *blockReader) VectorWarning {
 	panic(r.unknown("VectorWarning", arm))
 }
 
+// PwgColorSpace: What a sample of a page's bitmap is: the header's `ColorSpace` (4.3.1.4,
+// Table 3).
+//
+// It is one of PwgColorSpaceBlack, PwgColorSpaceSgray, PwgColorSpaceSrgb, PwgColorSpaceAdobeRgb, PwgColorSpaceRgb, PwgColorSpaceCmyk, PwgColorSpaceDevice.
+type PwgColorSpace interface {
+	Value
+	isPwgColorSpace()
+}
+
+// PwgColorSpaceBlack: `Black`: device black, an amount of ink, or of what
+// `PwgPage::alternate_primary` names in its place.
+type PwgColorSpaceBlack struct{}
+
+func (PwgColorSpaceBlack) isPwgColorSpace() {}
+
+func (v PwgColorSpaceBlack) write(w *blockWriter) {
+	w.record(1443, 0, 0)
+}
+
+// PwgColorSpaceSgray: `Sgray`: the grey of sRGB, 0 black.
+type PwgColorSpaceSgray struct{}
+
+func (PwgColorSpaceSgray) isPwgColorSpace() {}
+
+func (v PwgColorSpaceSgray) write(w *blockWriter) {
+	w.record(1443, 1, 0)
+}
+
+// PwgColorSpaceSrgb: `Srgb`: sRGB's red, green and blue.
+type PwgColorSpaceSrgb struct{}
+
+func (PwgColorSpaceSrgb) isPwgColorSpace() {}
+
+func (v PwgColorSpaceSrgb) write(w *blockWriter) {
+	w.record(1443, 2, 0)
+}
+
+// PwgColorSpaceAdobeRgb: `AdobeRgb`: red, green and blue of Adobe RGB (1998).
+type PwgColorSpaceAdobeRgb struct{}
+
+func (PwgColorSpaceAdobeRgb) isPwgColorSpace() {}
+
+func (v PwgColorSpaceAdobeRgb) write(w *blockWriter) {
+	w.record(1443, 3, 0)
+}
+
+// PwgColorSpaceRgb: `Rgb`: a device's own red, green and blue.
+type PwgColorSpaceRgb struct{}
+
+func (PwgColorSpaceRgb) isPwgColorSpace() {}
+
+func (v PwgColorSpaceRgb) write(w *blockWriter) {
+	w.record(1443, 4, 0)
+}
+
+// PwgColorSpaceCmyk: `Cmyk`: amounts of cyan, magenta, yellow and black ink.
+type PwgColorSpaceCmyk struct{}
+
+func (PwgColorSpaceCmyk) isPwgColorSpace() {}
+
+func (v PwgColorSpaceCmyk) write(w *blockWriter) {
+	w.record(1443, 5, 0)
+}
+
+// PwgColorSpaceDevice: `Device1` to `Device15`: amounts of as many colorants.
+type PwgColorSpaceDevice struct {
+	// Value: `Device1` to `Device15`: amounts of as many colorants.
+	Value uint8
+}
+
+func (PwgColorSpaceDevice) isPwgColorSpace() {}
+
+func (v PwgColorSpaceDevice) write(w *blockWriter) {
+	w.record(1443, 6, 1)
+	w.uint(uint64(v.Value))
+}
+
+func readPwgColorSpace(r *blockReader) PwgColorSpace {
+	arm, fields := r.arms(1443)
+	switch arm {
+	case 0:
+		v := PwgColorSpaceBlack{}
+		r.skip(fields - 0)
+		return v
+	case 1:
+		v := PwgColorSpaceSgray{}
+		r.skip(fields - 0)
+		return v
+	case 2:
+		v := PwgColorSpaceSrgb{}
+		r.skip(fields - 0)
+		return v
+	case 3:
+		v := PwgColorSpaceAdobeRgb{}
+		r.skip(fields - 0)
+		return v
+	case 4:
+		v := PwgColorSpaceRgb{}
+		r.skip(fields - 0)
+		return v
+	case 5:
+		v := PwgColorSpaceCmyk{}
+		r.skip(fields - 0)
+		return v
+	case 6:
+		v := PwgColorSpaceDevice{Value: readUint[uint8](r)}
+		r.skip(fields - 1)
+		return v
+	}
+	panic(r.unknown("PwgColorSpace", arm))
+}
+
+// PwgEdge: The edge of the paper that goes into the printer first: the header's
+// `LeadingEdge` (4.3.2.3, Table 4). A bitmap's first row lies along it.
+type PwgEdge int
+
+// The arms of PwgEdge.
+const (
+	// PwgEdgeShortEdgeFirst: The short one.
+	PwgEdgeShortEdgeFirst PwgEdge = 0
+	// PwgEdgeLongEdgeFirst: The long one.
+	PwgEdgeLongEdgeFirst PwgEdge = 1
+)
+
+// PwgError: Why a page was not written into a stream of PWG Raster, or a stream not
+// finished. Nothing of the page is in the stream.
+//
+// It is one of PwgErrorType, PwgErrorPicture, PwgErrorSamples, PwgErrorResolution, PwgErrorPageSize, PwgErrorLeadingEdge, PwgErrorImageBox, PwgErrorAlternatePrimary, PwgErrorText, PwgErrorMediaPosition, PwgErrorVendorData, PwgErrorPages.
+type PwgError interface {
+	Value
+	isPwgError()
+}
+
+// PwgErrorType: The standard has no such type of samples (Table 12).
+type PwgErrorType struct {
+	// Value: The standard has no such type of samples (Table 12).
+	Value PwgType
+}
+
+func (PwgErrorType) isPwgError() {}
+
+func (v PwgErrorType) write(w *blockWriter) {
+	w.record(1445, 0, 1)
+	v.Value.write(w)
+}
+
+// PwgErrorPicture: The page has no pixels, or fewer than it says, or lines longer than a
+// header can say.
+type PwgErrorPicture struct{}
+
+func (PwgErrorPicture) isPwgError() {}
+
+func (v PwgErrorPicture) write(w *blockWriter) {
+	w.record(1445, 1, 0)
+}
+
+// PwgErrorSamples: The page's samples aren't of the type its header has, and aren't made
+// into it: a bitmap of eight bits for one of sixteen, a destination's
+// values for a space they aren't values of, plates of other colorants.
+type PwgErrorSamples struct {
+	// Value: The page's samples aren't of the type its header has, and aren't made
+	// into it: a bitmap of eight bits for one of sixteen, a destination's
+	// values for a space they aren't values of, plates of other colorants.
+	Value PwgType
+}
+
+func (PwgErrorSamples) isPwgError() {}
+
+func (v PwgErrorSamples) write(w *blockWriter) {
+	w.record(1445, 2, 1)
+	v.Value.write(w)
+}
+
+// PwgErrorResolution: A resolution of nothing.
+type PwgErrorResolution struct{}
+
+func (PwgErrorResolution) isPwgError() {}
+
+func (v PwgErrorResolution) write(w *blockWriter) {
+	w.record(1445, 3, 0)
+}
+
+// PwgErrorPageSize: The size that is stated, in points or by a media name, isn't the
+// bitmap's at its resolution, which is `bitmap`.
+type PwgErrorPageSize struct {
+	// Bitmap: What the bitmap comes to, in points.
+	Bitmap []uint32
+}
+
+func (PwgErrorPageSize) isPwgError() {}
+
+func (v PwgErrorPageSize) write(w *blockWriter) {
+	w.record(1445, 4, 1)
+	writeList(w, v.Bitmap, func(w *blockWriter, v uint32) { w.uint(uint64(v)) })
+}
+
+// PwgErrorLeadingEdge: The edge that is stated isn't the one the bitmap's rows lie along.
+type PwgErrorLeadingEdge struct {
+	// Value: The edge that is stated isn't the one the bitmap's rows lie along.
+	Value PwgEdge
+}
+
+func (PwgErrorLeadingEdge) isPwgError() {}
+
+func (v PwgErrorLeadingEdge) write(w *blockWriter) {
+	w.record(1445, 5, 1)
+	w.arm(1444, int(v.Value))
+}
+
+// PwgErrorImageBox: The image box that is stated has nothing in it, or isn't inside the
+// bitmap.
+type PwgErrorImageBox struct {
+	// Value: The image box that is stated has nothing in it, or isn't inside the
+	// bitmap.
+	Value PixelRegion
+}
+
+func (PwgErrorImageBox) isPwgError() {}
+
+func (v PwgErrorImageBox) write(w *blockWriter) {
+	w.record(1445, 6, 1)
+	v.Value.write(w)
+}
+
+// PwgErrorAlternatePrimary: A colour to print in place of black, for a page of several colours.
+type PwgErrorAlternatePrimary struct {
+	// Value: A colour to print in place of black, for a page of several colours.
+	Value []byte
+}
+
+func (PwgErrorAlternatePrimary) isPwgError() {}
+
+func (v PwgErrorAlternatePrimary) write(w *blockWriter) {
+	w.record(1445, 7, 1)
+	w.data(v.Value)
+}
+
+// PwgErrorText: A text longer than 63 characters, or with one that isn't ASCII's or is
+// NUL: which field.
+type PwgErrorText struct {
+	// Value: A text longer than 63 characters, or with one that isn't ASCII's or is
+	// NUL: which field.
+	Value string
+}
+
+func (PwgErrorText) isPwgError() {}
+
+func (v PwgErrorText) write(w *blockWriter) {
+	w.record(1445, 8, 1)
+	w.text(v.Value)
+}
+
+// PwgErrorMediaPosition: A tray or a roll of a number the standard has no value for.
+type PwgErrorMediaPosition struct {
+	// Value: A tray or a roll of a number the standard has no value for.
+	Value PwgMediaPosition
+}
+
+func (PwgErrorMediaPosition) isPwgError() {}
+
+func (v PwgErrorMediaPosition) write(w *blockWriter) {
+	w.record(1445, 9, 1)
+	w.value(v.Value)
+}
+
+// PwgErrorVendorData: More vendor data than a header has room for: how many octets.
+type PwgErrorVendorData struct {
+	// Value: More vendor data than a header has room for: how many octets.
+	Value uint64
+}
+
+func (PwgErrorVendorData) isPwgError() {}
+
+func (v PwgErrorVendorData) write(w *blockWriter) {
+	w.record(1445, 10, 1)
+	w.uint(v.Value)
+}
+
+// PwgErrorPages: The stream has another number of pages than its headers say.
+type PwgErrorPages struct {
+	// Stated: What the headers say.
+	Stated uint32
+	// Written: How many pages there are.
+	Written uint32
+}
+
+func (PwgErrorPages) isPwgError() {}
+
+func (v PwgErrorPages) write(w *blockWriter) {
+	w.record(1445, 11, 2)
+	w.uint(uint64(v.Stated))
+	w.uint(uint64(v.Written))
+}
+
+func readPwgError(r *blockReader) PwgError {
+	arm, fields := r.arms(1445)
+	switch arm {
+	case 0:
+		v := PwgErrorType{Value: readPwgType(r)}
+		r.skip(fields - 1)
+		return v
+	case 1:
+		v := PwgErrorPicture{}
+		r.skip(fields - 0)
+		return v
+	case 2:
+		v := PwgErrorSamples{Value: readPwgType(r)}
+		r.skip(fields - 1)
+		return v
+	case 3:
+		v := PwgErrorResolution{}
+		r.skip(fields - 0)
+		return v
+	case 4:
+		v := PwgErrorPageSize{Bitmap: readList(r, readUint[uint32])}
+		r.skip(fields - 1)
+		return v
+	case 5:
+		v := PwgErrorLeadingEdge{Value: readArm[PwgEdge](r, 1444)}
+		r.skip(fields - 1)
+		return v
+	case 6:
+		v := PwgErrorImageBox{Value: readPixelRegion(r)}
+		r.skip(fields - 1)
+		return v
+	case 7:
+		v := PwgErrorAlternatePrimary{Value: r.data()}
+		r.skip(fields - 1)
+		return v
+	case 8:
+		v := PwgErrorText{Value: r.text()}
+		r.skip(fields - 1)
+		return v
+	case 9:
+		v := PwgErrorMediaPosition{Value: readPwgMediaPosition(r)}
+		r.skip(fields - 1)
+		return v
+	case 10:
+		v := PwgErrorVendorData{Value: readUint[uint64](r)}
+		r.skip(fields - 1)
+		return v
+	case 11:
+		v := PwgErrorPages{Stated: readUint[uint32](r), Written: readUint[uint32](r)}
+		r.skip(fields - 2)
+		return v
+	}
+	panic(r.unknown("PwgError", arm))
+}
+
+// PwgImageBox: The part of a page that has something on it: the header's `ImageBoxLeft`,
+// `ImageBoxTop`, `ImageBoxRight` and `ImageBoxBottom` (4.3.2.9).
+//
+// It is one of PwgImageBoxUnknown, PwgImageBoxMeasured, PwgImageBoxStated.
+type PwgImageBox interface {
+	Value
+	isPwgImageBox()
+}
+
+// PwgImageBoxUnknown: Not said.
+type PwgImageBoxUnknown struct{}
+
+func (PwgImageBoxUnknown) isPwgImageBox() {}
+
+func (v PwgImageBoxUnknown) write(w *blockWriter) {
+	w.record(1446, 0, 0)
+}
+
+// PwgImageBoxMeasured: Found: the least rectangle that has every pixel in it that isn't paper.
+// Of a page that has none, not said. A `PwgSink` holds the page's coded
+// lines until its last band for it, since the header stands before them.
+type PwgImageBoxMeasured struct{}
+
+func (PwgImageBoxMeasured) isPwgImageBox() {}
+
+func (v PwgImageBoxMeasured) write(w *blockWriter) {
+	w.record(1446, 1, 0)
+}
+
+// PwgImageBoxStated: This rectangle of the bitmap, as it is handed over.
+type PwgImageBoxStated struct {
+	// Value: This rectangle of the bitmap, as it is handed over.
+	Value PixelRegion
+}
+
+func (PwgImageBoxStated) isPwgImageBox() {}
+
+func (v PwgImageBoxStated) write(w *blockWriter) {
+	w.record(1446, 2, 1)
+	v.Value.write(w)
+}
+
+func readPwgImageBox(r *blockReader) PwgImageBox {
+	arm, fields := r.arms(1446)
+	switch arm {
+	case 0:
+		v := PwgImageBoxUnknown{}
+		r.skip(fields - 0)
+		return v
+	case 1:
+		v := PwgImageBoxMeasured{}
+		r.skip(fields - 0)
+		return v
+	case 2:
+		v := PwgImageBoxStated{Value: readPixelRegion(r)}
+		r.skip(fields - 1)
+		return v
+	}
+	panic(r.unknown("PwgImageBox", arm))
+}
+
+// DefaultPwgImageBox is the facade's default PwgImageBox, to set the fields of.
+func DefaultPwgImageBox() (answer PwgImageBox, err error) {
+	var out *C.TpdfPwgImageBox
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_pwg_image_box_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readPwgImageBox)
+}
+
+// PwgMediaPosition: Where the paper comes from: the header's `MediaPosition` (4.3.1.7,
+// Table 5).
+//
+// It is one of PwgMediaPositionAuto, PwgMediaPositionMain, PwgMediaPositionAlternate, PwgMediaPositionLargeCapacity, PwgMediaPositionManual, PwgMediaPositionEnvelope, PwgMediaPositionDisc, PwgMediaPositionPhoto, PwgMediaPositionHagaki, PwgMediaPositionMainRoll, PwgMediaPositionAlternateRoll, PwgMediaPositionTop, PwgMediaPositionMiddle, PwgMediaPositionBottom, PwgMediaPositionSide, PwgMediaPositionLeft, PwgMediaPositionRight, PwgMediaPositionCenter, PwgMediaPositionRear, PwgMediaPositionByPassTray, PwgMediaPositionTray, PwgMediaPositionRoll.
+type PwgMediaPosition interface {
+	Value
+	isPwgMediaPosition()
+}
+
+// PwgMediaPositionAuto: What the printer selects by itself.
+type PwgMediaPositionAuto struct{}
+
+func (PwgMediaPositionAuto) isPwgMediaPosition() {}
+
+func (v PwgMediaPositionAuto) write(w *blockWriter) {
+	w.record(1447, 0, 0)
+}
+
+// PwgMediaPositionMain: The main source.
+type PwgMediaPositionMain struct{}
+
+func (PwgMediaPositionMain) isPwgMediaPosition() {}
+
+func (v PwgMediaPositionMain) write(w *blockWriter) {
+	w.record(1447, 1, 0)
+}
+
+// PwgMediaPositionAlternate: The alternate one.
+type PwgMediaPositionAlternate struct{}
+
+func (PwgMediaPositionAlternate) isPwgMediaPosition() {}
+
+func (v PwgMediaPositionAlternate) write(w *blockWriter) {
+	w.record(1447, 2, 0)
+}
+
+// PwgMediaPositionLargeCapacity: The one of a large capacity.
+type PwgMediaPositionLargeCapacity struct{}
+
+func (PwgMediaPositionLargeCapacity) isPwgMediaPosition() {}
+
+func (v PwgMediaPositionLargeCapacity) write(w *blockWriter) {
+	w.record(1447, 3, 0)
+}
+
+// PwgMediaPositionManual: The manual feed.
+type PwgMediaPositionManual struct{}
+
+func (PwgMediaPositionManual) isPwgMediaPosition() {}
+
+func (v PwgMediaPositionManual) write(w *blockWriter) {
+	w.record(1447, 4, 0)
+}
+
+// PwgMediaPositionEnvelope: The feed for envelopes.
+type PwgMediaPositionEnvelope struct{}
+
+func (PwgMediaPositionEnvelope) isPwgMediaPosition() {}
+
+func (v PwgMediaPositionEnvelope) write(w *blockWriter) {
+	w.record(1447, 5, 0)
+}
+
+// PwgMediaPositionDisc: The source of discs.
+type PwgMediaPositionDisc struct{}
+
+func (PwgMediaPositionDisc) isPwgMediaPosition() {}
+
+func (v PwgMediaPositionDisc) write(w *blockWriter) {
+	w.record(1447, 6, 0)
+}
+
+// PwgMediaPositionPhoto: The source of photographic paper.
+type PwgMediaPositionPhoto struct{}
+
+func (PwgMediaPositionPhoto) isPwgMediaPosition() {}
+
+func (v PwgMediaPositionPhoto) write(w *blockWriter) {
+	w.record(1447, 7, 0)
+}
+
+// PwgMediaPositionHagaki: The source of Hagaki cards.
+type PwgMediaPositionHagaki struct{}
+
+func (PwgMediaPositionHagaki) isPwgMediaPosition() {}
+
+func (v PwgMediaPositionHagaki) write(w *blockWriter) {
+	w.record(1447, 8, 0)
+}
+
+// PwgMediaPositionMainRoll: The main roll.
+type PwgMediaPositionMainRoll struct{}
+
+func (PwgMediaPositionMainRoll) isPwgMediaPosition() {}
+
+func (v PwgMediaPositionMainRoll) write(w *blockWriter) {
+	w.record(1447, 9, 0)
+}
+
+// PwgMediaPositionAlternateRoll: The alternate roll.
+type PwgMediaPositionAlternateRoll struct{}
+
+func (PwgMediaPositionAlternateRoll) isPwgMediaPosition() {}
+
+func (v PwgMediaPositionAlternateRoll) write(w *blockWriter) {
+	w.record(1447, 10, 0)
+}
+
+// PwgMediaPositionTop: The source at the top.
+type PwgMediaPositionTop struct{}
+
+func (PwgMediaPositionTop) isPwgMediaPosition() {}
+
+func (v PwgMediaPositionTop) write(w *blockWriter) {
+	w.record(1447, 11, 0)
+}
+
+// PwgMediaPositionMiddle: The one in the middle.
+type PwgMediaPositionMiddle struct{}
+
+func (PwgMediaPositionMiddle) isPwgMediaPosition() {}
+
+func (v PwgMediaPositionMiddle) write(w *blockWriter) {
+	w.record(1447, 12, 0)
+}
+
+// PwgMediaPositionBottom: The one at the bottom.
+type PwgMediaPositionBottom struct{}
+
+func (PwgMediaPositionBottom) isPwgMediaPosition() {}
+
+func (v PwgMediaPositionBottom) write(w *blockWriter) {
+	w.record(1447, 13, 0)
+}
+
+// PwgMediaPositionSide: The one at the side.
+type PwgMediaPositionSide struct{}
+
+func (PwgMediaPositionSide) isPwgMediaPosition() {}
+
+func (v PwgMediaPositionSide) write(w *blockWriter) {
+	w.record(1447, 14, 0)
+}
+
+// PwgMediaPositionLeft: The one at the left.
+type PwgMediaPositionLeft struct{}
+
+func (PwgMediaPositionLeft) isPwgMediaPosition() {}
+
+func (v PwgMediaPositionLeft) write(w *blockWriter) {
+	w.record(1447, 15, 0)
+}
+
+// PwgMediaPositionRight: The one at the right.
+type PwgMediaPositionRight struct{}
+
+func (PwgMediaPositionRight) isPwgMediaPosition() {}
+
+func (v PwgMediaPositionRight) write(w *blockWriter) {
+	w.record(1447, 16, 0)
+}
+
+// PwgMediaPositionCenter: The one in the centre.
+type PwgMediaPositionCenter struct{}
+
+func (PwgMediaPositionCenter) isPwgMediaPosition() {}
+
+func (v PwgMediaPositionCenter) write(w *blockWriter) {
+	w.record(1447, 17, 0)
+}
+
+// PwgMediaPositionRear: The one at the rear.
+type PwgMediaPositionRear struct{}
+
+func (PwgMediaPositionRear) isPwgMediaPosition() {}
+
+func (v PwgMediaPositionRear) write(w *blockWriter) {
+	w.record(1447, 18, 0)
+}
+
+// PwgMediaPositionByPassTray: The by-pass tray.
+type PwgMediaPositionByPassTray struct{}
+
+func (PwgMediaPositionByPassTray) isPwgMediaPosition() {}
+
+func (v PwgMediaPositionByPassTray) write(w *blockWriter) {
+	w.record(1447, 19, 0)
+}
+
+// PwgMediaPositionTray: A tray by its number, 1 to 20.
+type PwgMediaPositionTray struct {
+	// Value: A tray by its number, 1 to 20.
+	Value uint8
+}
+
+func (PwgMediaPositionTray) isPwgMediaPosition() {}
+
+func (v PwgMediaPositionTray) write(w *blockWriter) {
+	w.record(1447, 20, 1)
+	w.uint(uint64(v.Value))
+}
+
+// PwgMediaPositionRoll: A roll by its number, 1 to 10.
+type PwgMediaPositionRoll struct {
+	// Value: A roll by its number, 1 to 10.
+	Value uint8
+}
+
+func (PwgMediaPositionRoll) isPwgMediaPosition() {}
+
+func (v PwgMediaPositionRoll) write(w *blockWriter) {
+	w.record(1447, 21, 1)
+	w.uint(uint64(v.Value))
+}
+
+func readPwgMediaPosition(r *blockReader) PwgMediaPosition {
+	arm, fields := r.arms(1447)
+	switch arm {
+	case 0:
+		v := PwgMediaPositionAuto{}
+		r.skip(fields - 0)
+		return v
+	case 1:
+		v := PwgMediaPositionMain{}
+		r.skip(fields - 0)
+		return v
+	case 2:
+		v := PwgMediaPositionAlternate{}
+		r.skip(fields - 0)
+		return v
+	case 3:
+		v := PwgMediaPositionLargeCapacity{}
+		r.skip(fields - 0)
+		return v
+	case 4:
+		v := PwgMediaPositionManual{}
+		r.skip(fields - 0)
+		return v
+	case 5:
+		v := PwgMediaPositionEnvelope{}
+		r.skip(fields - 0)
+		return v
+	case 6:
+		v := PwgMediaPositionDisc{}
+		r.skip(fields - 0)
+		return v
+	case 7:
+		v := PwgMediaPositionPhoto{}
+		r.skip(fields - 0)
+		return v
+	case 8:
+		v := PwgMediaPositionHagaki{}
+		r.skip(fields - 0)
+		return v
+	case 9:
+		v := PwgMediaPositionMainRoll{}
+		r.skip(fields - 0)
+		return v
+	case 10:
+		v := PwgMediaPositionAlternateRoll{}
+		r.skip(fields - 0)
+		return v
+	case 11:
+		v := PwgMediaPositionTop{}
+		r.skip(fields - 0)
+		return v
+	case 12:
+		v := PwgMediaPositionMiddle{}
+		r.skip(fields - 0)
+		return v
+	case 13:
+		v := PwgMediaPositionBottom{}
+		r.skip(fields - 0)
+		return v
+	case 14:
+		v := PwgMediaPositionSide{}
+		r.skip(fields - 0)
+		return v
+	case 15:
+		v := PwgMediaPositionLeft{}
+		r.skip(fields - 0)
+		return v
+	case 16:
+		v := PwgMediaPositionRight{}
+		r.skip(fields - 0)
+		return v
+	case 17:
+		v := PwgMediaPositionCenter{}
+		r.skip(fields - 0)
+		return v
+	case 18:
+		v := PwgMediaPositionRear{}
+		r.skip(fields - 0)
+		return v
+	case 19:
+		v := PwgMediaPositionByPassTray{}
+		r.skip(fields - 0)
+		return v
+	case 20:
+		v := PwgMediaPositionTray{Value: readUint[uint8](r)}
+		r.skip(fields - 1)
+		return v
+	case 21:
+		v := PwgMediaPositionRoll{Value: readUint[uint8](r)}
+		r.skip(fields - 1)
+		return v
+	}
+	panic(r.unknown("PwgMediaPosition", arm))
+}
+
+// DefaultPwgMediaPosition is the facade's default PwgMediaPosition, to set the fields of.
+func DefaultPwgMediaPosition() (answer PwgMediaPosition, err error) {
+	var out *C.TpdfPwgMediaPosition
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_pwg_media_position_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readPwgMediaPosition)
+}
+
+// PwgOrientation: Which way up a page is read: the header's `Orientation` (4.3.1.8,
+// Table 6).
+type PwgOrientation int
+
+// The arms of PwgOrientation.
+const (
+	// PwgOrientationPortrait: As it lies.
+	PwgOrientationPortrait PwgOrientation = 0
+	// PwgOrientationLandscape: Turned by a quarter, against the clock.
+	PwgOrientationLandscape PwgOrientation = 1
+	// PwgOrientationReversePortrait: Turned by a half.
+	PwgOrientationReversePortrait PwgOrientation = 2
+	// PwgOrientationReverseLandscape: Turned by a quarter, with the clock.
+	PwgOrientationReverseLandscape PwgOrientation = 3
+)
+
+// PwgPage: **What the header of a page of PWG Raster says** (4.3, Table 1), beside
+// what is read off the page's bitmap: its `Width`, `Height` and
+// `BytesPerLine`. Every other field is one of these, or for `TotalPageCount`
+// the stream's.
+type PwgPage struct {
+	// Samples: What the samples are: `ColorSpace`, `BitsPerColor`, `BitsPerPixel` and
+	// `NumColors`.
+	Samples PwgType
+	// CrossFeedResolution: `HWResolution`'s first: the pixels to an inch along a row.
+	CrossFeedResolution uint32
+	// FeedResolution: `HWResolution`'s second: the rows to an inch.
+	FeedResolution uint32
+	// Screening: How a bitmap becomes bits, for a type that has one bit a sample. A
+	// `Bilevel` is halftoned already.
+	Screening Screening
+	// Sides: `Duplex` and `Tumble`.
+	Sides PwgSides
+	// Back: For a page on the back of a sheet, how the printer takes one:
+	// `CrossFeedTransform` and `FeedTransform`. `None` for a front.
+	Back *PwgSheetBack
+	// PageSize: `PageSize`: the page's width and length in points, as the bitmap lies;
+	// `None` for what the bitmap comes to at its resolution, and twice 0 for
+	// the media the printer has by default.
+	PageSize []uint32
+	// PageSizeName: `PageSizeName`: the paper by the name PWG 5101.1 gives it, as
+	// `iso_a4_210x297mm`; empty for the printer's default. A name that says a
+	// size has to say the bitmap's.
+	PageSizeName string
+	// LeadingEdge: `LeadingEdge`; `None` for the edge the bitmap's rows lie along.
+	LeadingEdge *PwgEdge
+	// Orientation: `Orientation`.
+	Orientation PwgOrientation
+	// MediaColor: `MediaColor`; empty for the default.
+	MediaColor string
+	// MediaType: `MediaType`; empty for the default.
+	MediaType string
+	// MediaPosition: `MediaPosition`.
+	MediaPosition PwgMediaPosition
+	// MediaWeight: `MediaWeightMetric`, in grams for a square metre; 0 for the default.
+	MediaWeight uint32
+	// Copies: `NumCopies`; 0 for the default.
+	Copies uint32
+	// CutMedia: `CutMedia`.
+	CutMedia PwgWhen
+	// Jog: `Jog`: when the pages in the output bin are set off from each other.
+	Jog PwgWhen
+	// InsertSheet: `InsertSheet`: whether a blank sheet goes before the page.
+	InsertSheet bool
+	// Quality: `PrintQuality`.
+	Quality PwgQuality
+	// PrintContentOptimize: `PrintContentOptimize`, as `photo` or `text`; empty for the default.
+	PrintContentOptimize string
+	// RenderingIntent: `RenderingIntent`, as `perceptual` or `relative-bpc`; empty for the
+	// default.
+	RenderingIntent string
+	// ImageBox: `ImageBoxLeft`, `ImageBoxTop`, `ImageBoxRight` and `ImageBoxBottom`.
+	ImageBox PwgImageBox
+	// AlternatePrimary: `AlternatePrimary`: the sRGB colour that a page of one colour is
+	// printed in, black if nothing is said.
+	AlternatePrimary []byte
+	// Vendor: `VendorIdentifier`, `VendorLength` and `VendorData`.
+	Vendor *PwgVendor
+}
+
+func (v PwgPage) write(w *blockWriter) {
+	w.record(1449, 0, 24)
+	v.Samples.write(w)
+	w.uint(uint64(v.CrossFeedResolution))
+	w.uint(uint64(v.FeedResolution))
+	w.arm(174, int(v.Screening))
+	w.arm(1453, int(v.Sides))
+	writeOption(w, v.Back, func(w *blockWriter, v PwgSheetBack) { w.arm(1452, int(v)) })
+	if v.PageSize == nil {
+		w.nothing()
+	} else {
+		writeList(w, v.PageSize, func(w *blockWriter, v uint32) { w.uint(uint64(v)) })
+	}
+	w.text(v.PageSizeName)
+	writeOption(w, v.LeadingEdge, func(w *blockWriter, v PwgEdge) { w.arm(1444, int(v)) })
+	w.arm(1448, int(v.Orientation))
+	w.text(v.MediaColor)
+	w.text(v.MediaType)
+	w.value(v.MediaPosition)
+	w.uint(uint64(v.MediaWeight))
+	w.uint(uint64(v.Copies))
+	w.arm(1456, int(v.CutMedia))
+	w.arm(1456, int(v.Jog))
+	w.bool(v.InsertSheet)
+	w.arm(1450, int(v.Quality))
+	w.text(v.PrintContentOptimize)
+	w.text(v.RenderingIntent)
+	w.value(v.ImageBox)
+	w.data(v.AlternatePrimary)
+	writeOption(w, v.Vendor, func(w *blockWriter, v PwgVendor) { v.write(w) })
+}
+
+func readPwgPage(r *blockReader) PwgPage {
+	more := r.record(1449, 24)
+	v := PwgPage{Samples: readPwgType(r), CrossFeedResolution: readUint[uint32](r), FeedResolution: readUint[uint32](r), Screening: readArm[Screening](r, 174), Sides: readArm[PwgSides](r, 1453), Back: readOption(r, func(r *blockReader) PwgSheetBack { return readArm[PwgSheetBack](r, 1452) }), PageSize: readNilable(r, func(r *blockReader) []uint32 { return readList(r, readUint[uint32]) }), PageSizeName: r.text(), LeadingEdge: readOption(r, func(r *blockReader) PwgEdge { return readArm[PwgEdge](r, 1444) }), Orientation: readArm[PwgOrientation](r, 1448), MediaColor: r.text(), MediaType: r.text(), MediaPosition: readPwgMediaPosition(r), MediaWeight: readUint[uint32](r), Copies: readUint[uint32](r), CutMedia: readArm[PwgWhen](r, 1456), Jog: readArm[PwgWhen](r, 1456), InsertSheet: r.bool(), Quality: readArm[PwgQuality](r, 1450), PrintContentOptimize: r.text(), RenderingIntent: r.text(), ImageBox: readPwgImageBox(r), AlternatePrimary: r.data(), Vendor: readOption(r, readPwgVendor)}
+	r.skip(more)
+	return v
+}
+
+// PwgQuality: How well a page is printed: the header's `PrintQuality` (4.3.1.9,
+// Table 7).
+type PwgQuality int
+
+// The arms of PwgQuality.
+const (
+	// PwgQualityDefault: As the printer does by itself.
+	PwgQualityDefault PwgQuality = 0
+	// PwgQualityDraft: Draft.
+	PwgQualityDraft PwgQuality = 1
+	// PwgQualityNormal: Normal.
+	PwgQualityNormal PwgQuality = 2
+	// PwgQualityHigh: High.
+	PwgQualityHigh PwgQuality = 3
+)
+
+// PwgRaster: **A stream of PWG Raster** in memory (4.1): the word it begins with and then
+// each page that is added, its header and its bitmap. A stream of no page is
+// one.
+//
+// It is the engine's own, released by Close, or by the garbage collector
+// where nobody did.
+type PwgRaster struct {
+	ptr *C.TpdfPwgRaster
+}
+
+// Close releases it. A second call does nothing.
+func (v *PwgRaster) Close() {
+	if v != nil && v.ptr != nil {
+		C.tpdf_pwg_raster_free(v.ptr)
+		v.ptr = nil
+		runtime.SetFinalizer(v, nil)
+	}
+}
+
+func ownPwgRaster(ptr *C.TpdfPwgRaster) *PwgRaster {
+	if ptr == nil {
+		return nil
+	}
+	v := &PwgRaster{ptr: ptr}
+	runtime.SetFinalizer(v, (*PwgRaster).Close)
+	return v
+}
+
+// lent is the engine's own, nil for none, which a call refuses by its name.
+func (v *PwgRaster) lent() *C.TpdfPwgRaster {
+	if v == nil {
+		return nil
+	}
+	return v.ptr
+}
+
+// PwgSheetBack: How a printer takes the bitmap of a sheet's back: its
+// `pwg-raster-document-sheet-back` (5.1.1). With `PwgSides` it decides the
+// header's `CrossFeedTransform` and `FeedTransform` (4.3.2.8, Table 9), and
+// the bitmap is turned round so.
+type PwgSheetBack int
+
+// The arms of PwgSheetBack.
+const (
+	// PwgSheetBackNormal: `normal`: as a front.
+	PwgSheetBackNormal PwgSheetBack = 0
+	// PwgSheetBackManualTumble: `manual-tumble`: turned round by half a turn where the sheet is turned
+	// over about its short edge.
+	PwgSheetBackManualTumble PwgSheetBack = 1
+	// PwgSheetBackRotated: `rotated`: turned round by half a turn where the sheet is turned over
+	// about its long edge.
+	PwgSheetBackRotated PwgSheetBack = 2
+	// PwgSheetBackFlipped: `flipped`: its rows from the last where the sheet is turned over about
+	// its long edge, and its pixels from the right about the short one.
+	PwgSheetBackFlipped PwgSheetBack = 3
+)
+
+// PwgSides: The sides of a sheet that are printed on: the header's `Duplex` and
+// `Tumble` (4.3.3.2, Table 10).
+type PwgSides int
+
+// The arms of PwgSides.
+const (
+	// PwgSidesOneSided: One side.
+	PwgSidesOneSided PwgSides = 0
+	// PwgSidesTwoSidedLongEdge: Both, turned over about the long edge, as a book's.
+	PwgSidesTwoSidedLongEdge PwgSides = 1
+	// PwgSidesTwoSidedShortEdge: Both, turned over about the short edge, as a notepad's.
+	PwgSidesTwoSidedShortEdge PwgSides = 2
+)
+
+// PwgType: The colour space and the depth of a page's samples: one of the pairs a
+// printer lists in `pwg-raster-document-type-supported` (5.1.3, Table 12).
+type PwgType struct {
+	// ColorSpace: What a sample is.
+	ColorSpace PwgColorSpace
+	// BitsPerColor: The bits of one: 8 or 16, or 1 for `Black` and `Sgray`.
+	BitsPerColor uint8
+}
+
+func (v PwgType) write(w *blockWriter) {
+	w.record(1454, 0, 2)
+	w.value(v.ColorSpace)
+	w.uint(uint64(v.BitsPerColor))
+}
+
+func readPwgType(r *blockReader) PwgType {
+	more := r.record(1454, 2)
+	v := PwgType{ColorSpace: readPwgColorSpace(r), BitsPerColor: readUint[uint8](r)}
+	r.skip(more)
+	return v
+}
+
+// PwgVendor: What a vendor of printers puts into a header: `VendorIdentifier`,
+// `VendorLength` and `VendorData` (4.3.2.11).
+type PwgVendor struct {
+	// Identifier: The vendor's number, as the USB's.
+	Identifier uint16
+	// Data: Its data, 1 088 octets at most.
+	Data []byte
+}
+
+func (v PwgVendor) write(w *blockWriter) {
+	w.record(1455, 0, 2)
+	w.uint(uint64(v.Identifier))
+	w.data(v.Data)
+}
+
+func readPwgVendor(r *blockReader) PwgVendor {
+	more := r.record(1455, 2)
+	v := PwgVendor{Identifier: readUint[uint16](r), Data: r.data()}
+	r.skip(more)
+	return v
+}
+
+// DefaultPwgVendor is the facade's default PwgVendor, to set the fields of.
+func DefaultPwgVendor() (answer PwgVendor, err error) {
+	var out *C.TpdfPwgVendor
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_pwg_vendor_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readPwgVendor)
+}
+
+// PwgWhen: When a printer does a thing that finishes a page: the header's `CutMedia`
+// and `Jog` (4.3.1.14, Table 8).
+type PwgWhen int
+
+// The arms of PwgWhen.
+const (
+	// PwgWhenNever: Never.
+	PwgWhenNever PwgWhen = 0
+	// PwgWhenAfterDocument: After the document.
+	PwgWhenAfterDocument PwgWhen = 1
+	// PwgWhenAfterJob: After the job.
+	PwgWhenAfterJob PwgWhen = 2
+	// PwgWhenAfterSet: After each copy.
+	PwgWhenAfterSet PwgWhen = 3
+	// PwgWhenAfterPage: After the page.
+	PwgWhenAfterPage PwgWhen = 4
+)
+
 // ColorFamilyByCount: The family components read by their count alone are in: one is grey,
 // four CMYK, any other count RGB — the reading `sc` takes with no space
 // named.
@@ -1369,6 +2384,135 @@ func (v *ProgressiveRender) Step(budget uint64) (answer Progress, err error) {
 		return
 	}
 	return takeValue(out, readProgress)
+}
+
+// PwgPageNew: A page of `samples` at `resolution` pixels to an inch both ways, on one
+// side of a sheet, and everything else at its default.
+func PwgPageNew(samples PwgType, resolution uint32) (answer PwgPage, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_samples := c.value(func(w *blockWriter) { samples.write(w) })
+	var out *C.TpdfPwgPage
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_pwg_page_new(c_samples, C.uint32_t(resolution), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, readPwgPage)
+}
+
+// Add: Adds a page that is drawn. Its samples are the ones
+// `PwgPage::samples` says: those of the bitmap where it has them, as it
+// does when it was rendered in `PwgType::pixel_format`, and else each
+// colour as `Bitmap::converted` re-expresses it; `AdobeRgb` from the
+// light of sRGB; and one bit from the bitmap's grey, halftoned by
+// `PwgPage::screening` as `Bitmap::to_netpbm` halftones it. What the
+// bitmap's alpha leaves open is white paper.
+func (v *PwgRaster) Add(bitmap *Bitmap, page PwgPage) (err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(v)
+	defer runtime.KeepAlive(bitmap)
+	c_page := c.value(func(w *blockWriter) { page.write(w) })
+	return c.run(func() C.enum_TpdfStatus { return C.tpdf_pwg_raster_add(v.lent(), bitmap.lent(), c_page) })
+}
+
+// AddBilevel: Adds a page of one bit a pixel (`crate::Page::render_bilevel`), as
+// `Black` or as `Sgray`.
+func (v *PwgRaster) AddBilevel(bilevel Bilevel, page PwgPage) (err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(v)
+	c_bilevel := c.value(func(w *blockWriter) { bilevel.write(w) })
+	c_page := c.value(func(w *blockWriter) { page.write(w) })
+	return c.run(func() C.enum_TpdfStatus { return C.tpdf_pwg_raster_add_bilevel(v.lent(), c_bilevel, c_page) })
+}
+
+// AddSeparations: Adds the plates of a page (`crate::Page::separations`), each a
+// colorant of the bitmap, in their order: as `Device` of as many
+// colorants, or as `Cmyk` or `Black` where they are the plates of those
+// inks, at eight bits.
+func (v *PwgRaster) AddSeparations(separations Separations, page PwgPage) (err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(v)
+	c_separations := c.value(func(w *blockWriter) { separations.write(w) })
+	c_page := c.value(func(w *blockWriter) { page.write(w) })
+	return c.run(func() C.enum_TpdfStatus { return C.tpdf_pwg_raster_add_separations(v.lent(), c_separations, c_page) })
+}
+
+// Finish: The stream, or what is left of it after `PwgRaster::take`.
+func (v *PwgRaster) Finish() (answer []byte, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfBuffer
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_pwg_raster_finish(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeBuffer(out), nil
+}
+
+// PwgRasterNew: A stream of `total_pages` pages, which each header states as
+// `TotalPageCount` (4.3.2.7) and `PwgRaster::finish` holds it to: 0
+// where the number isn't known.
+func PwgRasterNew(totalPages uint32) (answer *PwgRaster, err error) {
+	var out *C.TpdfPwgRaster
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_pwg_raster_new(C.uint32_t(totalPages), &out) }); err != nil {
+		return
+	}
+	return ownPwgRaster(out), nil
+}
+
+// Take: What was written since this was last asked, for whoever hands a long
+// stream on as it is made; the rest is `PwgRaster::finish`'s.
+func (v *PwgRaster) Take() (answer []byte, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfBuffer
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_pwg_raster_take_value(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeBuffer(out), nil
+}
+
+// PwgTypeFromKeyword: The type a printer's keyword names, as `srgb_8`, `sgray_1` or
+// `device4_16` (9.3); `None` for one the standard doesn't have.
+func PwgTypeFromKeyword(keyword string) (answer *PwgType, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_keyword := c.text("keyword", keyword)
+	var out *C.TpdfPwgType
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_pwg_type_from_keyword(c_keyword, &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) *PwgType { return readOption(r, readPwgType) })
+}
+
+// Keyword: The keyword a printer lists this type by; `None` where the standard has
+// no such type.
+func (v PwgType) Keyword() (answer *string, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_v := c.value(func(w *blockWriter) { v.write(w) })
+	var out *C.char
+	var outLen C.size_t
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_pwg_type_keyword(c_v, &out, &outLen) }); err != nil {
+		return
+	}
+	return takeText(out, outLen), nil
+}
+
+// PixelFormat: The format to render a page in for this type
+// (`crate::RenderOptions::format`; one of ink asks for
+// `crate::RenderOptions::allow_cmyk` too): the one whose samples are
+// written as they are, or for one bit the grey that is halftoned. `None`
+// for the plates of a device, which `crate::Page::separations` draws,
+// and for a type the standard doesn't have.
+func (v PwgType) PixelFormat() (answer PixelFormatValue, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_v := c.value(func(w *blockWriter) { v.write(w) })
+	var out *C.TpdfPixelFormatValue
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_pwg_type_pixel_format(c_v, &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) PixelFormatValue { return readNilable(r, readPixelFormatValue) })
 }
 
 // DrawingPadding: The padding, in units of default user space, round each item's

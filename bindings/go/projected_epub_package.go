@@ -337,8 +337,7 @@ const (
 	KeyDefectIdentifierIsNotAUuid KeyDefect = 1
 )
 
-// EpubOcfEncryption: What `encryption.xml` said, once it has been agreed that all of it is
-// obfuscation.
+// EpubOcfEncryption: What `encryption.xml` said.
 //
 // It is the engine's own, released by Close, or by the garbage collector
 // where nobody did.
@@ -474,7 +473,7 @@ const (
 	MimetypeDefectWrongMediaType MimetypeDefect = 4
 )
 
-// Obfuscated: One `<EncryptedData>` this build is willing to see.
+// Obfuscated: A resource under one of the two obfuscations.
 type Obfuscated struct {
 	// Path: The container path its `<CipherReference URI>` resolves to.
 	Path string
@@ -913,6 +912,29 @@ func readSpineItem(r *blockReader) SpineItem {
 	return v
 }
 
+// EncryptedResource: A resource that is encrypted: what the container holds of it is of no use
+// without a key, and this build has none.
+type EncryptedResource struct {
+	// Path: The container path its `<CipherReference URI>` resolves to.
+	Path string
+	// Algorithm: The algorithm its `<EncryptionMethod>` names, or `None` where it has none:
+	// XML Encryption allows the algorithm to be implied by the key.
+	Algorithm *string
+}
+
+func (v EncryptedResource) write(w *blockWriter) {
+	w.record(1459, 0, 2)
+	w.text(v.Path)
+	writeOption(w, v.Algorithm, func(w *blockWriter, v string) { w.text(v) })
+}
+
+func readEncryptedResource(r *blockReader) EncryptedResource {
+	more := r.record(1459, 2)
+	v := EncryptedResource{Path: r.text(), Algorithm: readOption(r, (*blockReader).text)}
+	r.skip(more)
+	return v
+}
+
 // EpubNavFromNavigationDocument: The toc of a parsed navigation document (§5.4.1).
 func EpubNavFromNavigationDocument(dom Dom) (answer []NavEntry, err error) {
 	c := new(crossing)
@@ -986,6 +1008,16 @@ func EpubOcfEncryptionDefault() (answer *EpubOcfEncryption, err error) {
 	return ownEpubOcfEncryption(out), nil
 }
 
+// Encrypted: The encrypted resources, in document order.
+func (v *EpubOcfEncryption) Encrypted() (answer []EncryptedResource, err error) {
+	defer runtime.KeepAlive(v)
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_epub_ocf_encryption_encrypted(v.lent(), &out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []EncryptedResource { return readList(r, readEncryptedResource) })
+}
+
 // Entries: The obfuscated resources, in document order.
 func (v *EpubOcfEncryption) Entries() (answer []Obfuscated, err error) {
 	defer runtime.KeepAlive(v)
@@ -1018,7 +1050,8 @@ func (v *Ocf) DefaultRendition() (answer Rootfile, err error) {
 	return takeValue(out, readRootfile)
 }
 
-// Encryption: What `encryption.xml` said, or an empty answer when there is none.
+// Encryption: What `encryption.xml` said, or an empty answer when there is none. What it
+// says is encrypted is not read from then on (`Ocf::read`).
 func (v *Ocf) Encryption() (answer *EpubOcfEncryption, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.TpdfEpubOcfEncryption
@@ -1044,6 +1077,17 @@ func (v *Ocf) IndexOf(item string) (answer *uint64, err error) {
 		answer = &one
 	}
 	return
+}
+
+// IsEncrypted: Whether an entry is encrypted: by `Ocf::encryption`, once that has been
+// read, or by the archive itself, which §4.3.2 forbids a container.
+func (v *Ocf) IsEncrypted(index uint64) (answer bool, err error) {
+	defer runtime.KeepAlive(v)
+	var out C.int
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_ocf_is_encrypted(v.lent(), C.uint64_t(index), &out) }); err != nil {
+		return
+	}
+	return out != 0, nil
 }
 
 // Items: What each archive entry turned out to be, in the archive's own order.
@@ -1129,8 +1173,7 @@ func EpubOcfParseContainer(bytes []byte, limits XmlLimits) (answer []RootfileRef
 	return takeValue(out, func(r *blockReader) []RootfileRef { return readList(r, readRootfileRef) })
 }
 
-// EpubOcfParseEncryption: Parses `META-INF/encryption.xml` far enough to know whether anything real is
-// encrypted.
+// EpubOcfParseEncryption: Parses `META-INF/encryption.xml` for which resources may be read, and how.
 func EpubOcfParseEncryption(bytes []byte, limits EpubLimits) (answer *EpubOcfEncryption, err error) {
 	c := new(crossing)
 	defer c.free()
@@ -1202,8 +1245,9 @@ func (v EpubPackageItem) Has(property Property) (answer bool, err error) {
 	return out != 0, nil
 }
 
-// ContentDocument: §3.5.1's fallback chain, walked from a spine item to the content
-// document that will actually be laid out.
+// ContentDocument: The content document that a spine item is laid out as: the first of its
+// manifest fallback chain (§3.5.1), itself included, that asks for nothing
+// this build does not do, or else the first.
 func (v *EpubPackagePackage) ContentDocument(start EpubPackageItem) (answer EpubPackageItem, err error) {
 	c := new(crossing)
 	defer c.free()

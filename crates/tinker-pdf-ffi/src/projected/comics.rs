@@ -17,8 +17,9 @@ pub type TpdfBzip2Error = TpdfValue;
 
 /// `cbz::ImageDefect`.
 ///
-/// Why an XHTML `<img>`, or a picture that a stylesheet's `content` names, did not become a
-/// replaced box on the page.
+/// Why an XHTML `<img>` or `<object>`, or a picture that a stylesheet's `content` names, did
+/// not become a replaced box on the page: why what it names did not, where that has a manifest
+/// fallback chain (EPUB 3.3 §3.5.1) none of whose pictures did either.
 pub type TpdfImageDefect = TpdfValue;
 
 /// `cbz::ImageFormat`.

@@ -531,3 +531,608 @@ impl<'a> Make<'a> for tinker_pdf::VectorWarning {
         })
     }
 }
+
+impl Take for tinker_pdf::PwgColorSpace {
+    fn take(self, cx: &Cx) -> Node {
+        let (arm, fields) = match self {
+            tinker_pdf::PwgColorSpace::Black => (0, vec![]),
+            tinker_pdf::PwgColorSpace::Sgray => (1, vec![]),
+            tinker_pdf::PwgColorSpace::Srgb => (2, vec![]),
+            tinker_pdf::PwgColorSpace::AdobeRgb => (3, vec![]),
+            tinker_pdf::PwgColorSpace::Rgb => (4, vec![]),
+            tinker_pdf::PwgColorSpace::Cmyk => (5, vec![]),
+            tinker_pdf::PwgColorSpace::Device(a0) => (6, vec![Take::take(a0, cx)]),
+            _ => return Node::Nothing,
+        };
+        Node::Record {
+            of: 1443,
+            arm,
+            fields,
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::PwgColorSpace {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (arm, fields) = record(node, 1443, "a PwgColorSpace")?;
+        Ok(match arm {
+            0 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgColorSpace::Black
+            }
+            1 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgColorSpace::Sgray
+            }
+            2 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgColorSpace::Srgb
+            }
+            3 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgColorSpace::AdobeRgb
+            }
+            4 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgColorSpace::Rgb
+            }
+            5 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgColorSpace::Cmyk
+            }
+            6 => {
+                over(fields, 1)?;
+                tinker_pdf::PwgColorSpace::Device(field(fields, 0, "value", cx, None)?)
+            }
+            other => return Err(no_arm(other, "a PwgColorSpace")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::PwgEdge {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::PwgEdge::ShortEdgeFirst => 0,
+            tinker_pdf::PwgEdge::LongEdgeFirst => 1,
+        };
+        Node::Arm { of: 1444, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::PwgEdge {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1444, "a PwgEdge")? {
+            0 => tinker_pdf::PwgEdge::ShortEdgeFirst,
+            1 => tinker_pdf::PwgEdge::LongEdgeFirst,
+            other => return Err(no_arm(other, "a PwgEdge")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::PwgError {
+    fn take(self, cx: &Cx) -> Node {
+        let (arm, fields) = match self {
+            tinker_pdf::PwgError::Type(a0) => (0, vec![Take::take(a0, cx)]),
+            tinker_pdf::PwgError::Picture => (1, vec![]),
+            tinker_pdf::PwgError::Samples(a0) => (2, vec![Take::take(a0, cx)]),
+            tinker_pdf::PwgError::Resolution => (3, vec![]),
+            tinker_pdf::PwgError::PageSize { bitmap: a0 } => (4, vec![Take::take(a0, cx)]),
+            tinker_pdf::PwgError::LeadingEdge(a0) => (5, vec![Take::take(a0, cx)]),
+            tinker_pdf::PwgError::ImageBox(a0) => (6, vec![Take::take(a0, cx)]),
+            tinker_pdf::PwgError::AlternatePrimary(a0) => (7, vec![Take::take(a0, cx)]),
+            tinker_pdf::PwgError::Text(a0) => (8, vec![Take::take(a0, cx)]),
+            tinker_pdf::PwgError::MediaPosition(a0) => (9, vec![Take::take(a0, cx)]),
+            tinker_pdf::PwgError::VendorData(a0) => (10, vec![Take::take(a0, cx)]),
+            tinker_pdf::PwgError::Pages {
+                stated: a0,
+                written: a1,
+            } => (11, vec![Take::take(a0, cx), Take::take(a1, cx)]),
+            _ => return Node::Nothing,
+        };
+        Node::Record {
+            of: 1445,
+            arm,
+            fields,
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::PwgError {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (arm, fields) = record(node, 1445, "a PwgError")?;
+        Ok(match arm {
+            0 => {
+                over(fields, 1)?;
+                tinker_pdf::PwgError::Type(field(fields, 0, "value", cx, None)?)
+            }
+            1 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgError::Picture
+            }
+            2 => {
+                over(fields, 1)?;
+                tinker_pdf::PwgError::Samples(field(fields, 0, "value", cx, None)?)
+            }
+            3 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgError::Resolution
+            }
+            4 => {
+                over(fields, 1)?;
+                tinker_pdf::PwgError::PageSize {
+                    bitmap: field(fields, 0, "bitmap", cx, None)?,
+                }
+            }
+            5 => {
+                over(fields, 1)?;
+                tinker_pdf::PwgError::LeadingEdge(field(fields, 0, "value", cx, None)?)
+            }
+            6 => {
+                over(fields, 1)?;
+                tinker_pdf::PwgError::ImageBox(field(fields, 0, "value", cx, None)?)
+            }
+            7 => {
+                over(fields, 1)?;
+                tinker_pdf::PwgError::AlternatePrimary(field(fields, 0, "value", cx, None)?)
+            }
+            8 => {
+                over(fields, 1)?;
+                tinker_pdf::PwgError::Text(lasting(fields, 0, "value")?)
+            }
+            9 => {
+                over(fields, 1)?;
+                tinker_pdf::PwgError::MediaPosition(field(fields, 0, "value", cx, None)?)
+            }
+            10 => {
+                over(fields, 1)?;
+                tinker_pdf::PwgError::VendorData(field(fields, 0, "value", cx, None)?)
+            }
+            11 => {
+                over(fields, 2)?;
+                tinker_pdf::PwgError::Pages {
+                    stated: field(fields, 0, "stated", cx, None)?,
+                    written: field(fields, 1, "written", cx, None)?,
+                }
+            }
+            other => return Err(no_arm(other, "a PwgError")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::PwgImageBox {
+    fn take(self, cx: &Cx) -> Node {
+        let (arm, fields) = match self {
+            tinker_pdf::PwgImageBox::Unknown => (0, vec![]),
+            tinker_pdf::PwgImageBox::Measured => (1, vec![]),
+            tinker_pdf::PwgImageBox::Stated(a0) => (2, vec![Take::take(a0, cx)]),
+            _ => return Node::Nothing,
+        };
+        Node::Record {
+            of: 1446,
+            arm,
+            fields,
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::PwgImageBox {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (arm, fields) = record(node, 1446, "a PwgImageBox")?;
+        Ok(match arm {
+            0 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgImageBox::Unknown
+            }
+            1 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgImageBox::Measured
+            }
+            2 => {
+                over(fields, 1)?;
+                tinker_pdf::PwgImageBox::Stated(field(fields, 0, "value", cx, None)?)
+            }
+            other => return Err(no_arm(other, "a PwgImageBox")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::PwgMediaPosition {
+    fn take(self, cx: &Cx) -> Node {
+        let (arm, fields) = match self {
+            tinker_pdf::PwgMediaPosition::Auto => (0, vec![]),
+            tinker_pdf::PwgMediaPosition::Main => (1, vec![]),
+            tinker_pdf::PwgMediaPosition::Alternate => (2, vec![]),
+            tinker_pdf::PwgMediaPosition::LargeCapacity => (3, vec![]),
+            tinker_pdf::PwgMediaPosition::Manual => (4, vec![]),
+            tinker_pdf::PwgMediaPosition::Envelope => (5, vec![]),
+            tinker_pdf::PwgMediaPosition::Disc => (6, vec![]),
+            tinker_pdf::PwgMediaPosition::Photo => (7, vec![]),
+            tinker_pdf::PwgMediaPosition::Hagaki => (8, vec![]),
+            tinker_pdf::PwgMediaPosition::MainRoll => (9, vec![]),
+            tinker_pdf::PwgMediaPosition::AlternateRoll => (10, vec![]),
+            tinker_pdf::PwgMediaPosition::Top => (11, vec![]),
+            tinker_pdf::PwgMediaPosition::Middle => (12, vec![]),
+            tinker_pdf::PwgMediaPosition::Bottom => (13, vec![]),
+            tinker_pdf::PwgMediaPosition::Side => (14, vec![]),
+            tinker_pdf::PwgMediaPosition::Left => (15, vec![]),
+            tinker_pdf::PwgMediaPosition::Right => (16, vec![]),
+            tinker_pdf::PwgMediaPosition::Center => (17, vec![]),
+            tinker_pdf::PwgMediaPosition::Rear => (18, vec![]),
+            tinker_pdf::PwgMediaPosition::ByPassTray => (19, vec![]),
+            tinker_pdf::PwgMediaPosition::Tray(a0) => (20, vec![Take::take(a0, cx)]),
+            tinker_pdf::PwgMediaPosition::Roll(a0) => (21, vec![Take::take(a0, cx)]),
+            _ => return Node::Nothing,
+        };
+        Node::Record {
+            of: 1447,
+            arm,
+            fields,
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::PwgMediaPosition {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (arm, fields) = record(node, 1447, "a PwgMediaPosition")?;
+        Ok(match arm {
+            0 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgMediaPosition::Auto
+            }
+            1 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgMediaPosition::Main
+            }
+            2 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgMediaPosition::Alternate
+            }
+            3 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgMediaPosition::LargeCapacity
+            }
+            4 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgMediaPosition::Manual
+            }
+            5 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgMediaPosition::Envelope
+            }
+            6 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgMediaPosition::Disc
+            }
+            7 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgMediaPosition::Photo
+            }
+            8 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgMediaPosition::Hagaki
+            }
+            9 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgMediaPosition::MainRoll
+            }
+            10 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgMediaPosition::AlternateRoll
+            }
+            11 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgMediaPosition::Top
+            }
+            12 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgMediaPosition::Middle
+            }
+            13 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgMediaPosition::Bottom
+            }
+            14 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgMediaPosition::Side
+            }
+            15 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgMediaPosition::Left
+            }
+            16 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgMediaPosition::Right
+            }
+            17 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgMediaPosition::Center
+            }
+            18 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgMediaPosition::Rear
+            }
+            19 => {
+                over(fields, 0)?;
+                tinker_pdf::PwgMediaPosition::ByPassTray
+            }
+            20 => {
+                over(fields, 1)?;
+                tinker_pdf::PwgMediaPosition::Tray(field(fields, 0, "value", cx, None)?)
+            }
+            21 => {
+                over(fields, 1)?;
+                tinker_pdf::PwgMediaPosition::Roll(field(fields, 0, "value", cx, None)?)
+            }
+            other => return Err(no_arm(other, "a PwgMediaPosition")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::PwgOrientation {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::PwgOrientation::Portrait => 0,
+            tinker_pdf::PwgOrientation::Landscape => 1,
+            tinker_pdf::PwgOrientation::ReversePortrait => 2,
+            tinker_pdf::PwgOrientation::ReverseLandscape => 3,
+        };
+        Node::Arm { of: 1448, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::PwgOrientation {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1448, "a PwgOrientation")? {
+            0 => tinker_pdf::PwgOrientation::Portrait,
+            1 => tinker_pdf::PwgOrientation::Landscape,
+            2 => tinker_pdf::PwgOrientation::ReversePortrait,
+            3 => tinker_pdf::PwgOrientation::ReverseLandscape,
+            other => return Err(no_arm(other, "a PwgOrientation")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::PwgPage {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1449,
+            arm: 0,
+            fields: vec![
+                Take::take(self.samples, cx),
+                Take::take(self.cross_feed_resolution, cx),
+                Take::take(self.feed_resolution, cx),
+                Take::take(self.screening, cx),
+                Take::take(self.sides, cx),
+                Take::take(self.back, cx),
+                Take::take(self.page_size, cx),
+                Take::take(self.page_size_name, cx),
+                Take::take(self.leading_edge, cx),
+                Take::take(self.orientation, cx),
+                Take::take(self.media_color, cx),
+                Take::take(self.media_type, cx),
+                Take::take(self.media_position, cx),
+                Take::take(self.media_weight, cx),
+                Take::take(self.copies, cx),
+                Take::take(self.cut_media, cx),
+                Take::take(self.jog, cx),
+                Take::take(self.insert_sheet, cx),
+                Take::take(self.quality, cx),
+                Take::take(self.print_content_optimize, cx),
+                Take::take(self.rendering_intent, cx),
+                Take::take(self.image_box, cx),
+                Take::take(self.alternate_primary, cx),
+                Take::take(self.vendor, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::PwgPage {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1449, "a PwgPage")?;
+        over(fields, 24)?;
+        let a0: tinker_pdf::PwgType = field(fields, 0, "samples", cx, None)?;
+        let a2: u32 = field(fields, 2, "feed_resolution", cx, None)?;
+        let mut own = tinker_pdf::PwgPage::new(a0, a2);
+        set(
+            fields,
+            1,
+            "cross_feed_resolution",
+            cx,
+            &mut own.cross_feed_resolution,
+        )?;
+        set(fields, 3, "screening", cx, &mut own.screening)?;
+        set(fields, 4, "sides", cx, &mut own.sides)?;
+        set(fields, 5, "back", cx, &mut own.back)?;
+        set(fields, 6, "page_size", cx, &mut own.page_size)?;
+        set(fields, 7, "page_size_name", cx, &mut own.page_size_name)?;
+        set(fields, 8, "leading_edge", cx, &mut own.leading_edge)?;
+        set(fields, 9, "orientation", cx, &mut own.orientation)?;
+        set(fields, 10, "media_color", cx, &mut own.media_color)?;
+        set(fields, 11, "media_type", cx, &mut own.media_type)?;
+        set(fields, 12, "media_position", cx, &mut own.media_position)?;
+        set(fields, 13, "media_weight", cx, &mut own.media_weight)?;
+        set(fields, 14, "copies", cx, &mut own.copies)?;
+        set(fields, 15, "cut_media", cx, &mut own.cut_media)?;
+        set(fields, 16, "jog", cx, &mut own.jog)?;
+        set(fields, 17, "insert_sheet", cx, &mut own.insert_sheet)?;
+        set(fields, 18, "quality", cx, &mut own.quality)?;
+        set(
+            fields,
+            19,
+            "print_content_optimize",
+            cx,
+            &mut own.print_content_optimize,
+        )?;
+        set(
+            fields,
+            20,
+            "rendering_intent",
+            cx,
+            &mut own.rendering_intent,
+        )?;
+        set(fields, 21, "image_box", cx, &mut own.image_box)?;
+        set(
+            fields,
+            22,
+            "alternate_primary",
+            cx,
+            &mut own.alternate_primary,
+        )?;
+        set(fields, 23, "vendor", cx, &mut own.vendor)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::PwgQuality {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::PwgQuality::Default => 0,
+            tinker_pdf::PwgQuality::Draft => 1,
+            tinker_pdf::PwgQuality::Normal => 2,
+            tinker_pdf::PwgQuality::High => 3,
+        };
+        Node::Arm { of: 1450, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::PwgQuality {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1450, "a PwgQuality")? {
+            0 => tinker_pdf::PwgQuality::Default,
+            1 => tinker_pdf::PwgQuality::Draft,
+            2 => tinker_pdf::PwgQuality::Normal,
+            3 => tinker_pdf::PwgQuality::High,
+            other => return Err(no_arm(other, "a PwgQuality")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::PwgRaster {
+    fn take(self, _: &Cx) -> Node {
+        Node::Object(Object::cloneable(1451, self))
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::PwgRaster {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        object(node, 1451, "a PwgRaster")
+    }
+}
+
+impl Take for tinker_pdf::PwgSheetBack {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::PwgSheetBack::Normal => 0,
+            tinker_pdf::PwgSheetBack::ManualTumble => 1,
+            tinker_pdf::PwgSheetBack::Rotated => 2,
+            tinker_pdf::PwgSheetBack::Flipped => 3,
+        };
+        Node::Arm { of: 1452, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::PwgSheetBack {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1452, "a PwgSheetBack")? {
+            0 => tinker_pdf::PwgSheetBack::Normal,
+            1 => tinker_pdf::PwgSheetBack::ManualTumble,
+            2 => tinker_pdf::PwgSheetBack::Rotated,
+            3 => tinker_pdf::PwgSheetBack::Flipped,
+            other => return Err(no_arm(other, "a PwgSheetBack")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::PwgSides {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::PwgSides::OneSided => 0,
+            tinker_pdf::PwgSides::TwoSidedLongEdge => 1,
+            tinker_pdf::PwgSides::TwoSidedShortEdge => 2,
+        };
+        Node::Arm { of: 1453, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::PwgSides {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1453, "a PwgSides")? {
+            0 => tinker_pdf::PwgSides::OneSided,
+            1 => tinker_pdf::PwgSides::TwoSidedLongEdge,
+            2 => tinker_pdf::PwgSides::TwoSidedShortEdge,
+            other => return Err(no_arm(other, "a PwgSides")),
+        })
+    }
+}
+
+impl Take for tinker_pdf::PwgType {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1454,
+            arm: 0,
+            fields: vec![
+                Take::take(self.color_space, cx),
+                Take::take(self.bits_per_color, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::PwgType {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1454, "a PwgType")?;
+        over(fields, 2)?;
+        Ok(tinker_pdf::PwgType {
+            color_space: field(fields, 0, "color_space", cx, None)?,
+            bits_per_color: field(fields, 1, "bits_per_color", cx, None)?,
+        })
+    }
+}
+
+impl Take for tinker_pdf::PwgVendor {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1455,
+            arm: 0,
+            fields: vec![Take::take(self.identifier, cx), Take::take(self.data, cx)],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::PwgVendor {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1455, "a PwgVendor")?;
+        over(fields, 2)?;
+        let mut own = <tinker_pdf::PwgVendor>::default();
+        set(fields, 0, "identifier", cx, &mut own.identifier)?;
+        set(fields, 1, "data", cx, &mut own.data)?;
+        Ok(own)
+    }
+}
+
+impl Take for tinker_pdf::PwgWhen {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::PwgWhen::Never => 0,
+            tinker_pdf::PwgWhen::AfterDocument => 1,
+            tinker_pdf::PwgWhen::AfterJob => 2,
+            tinker_pdf::PwgWhen::AfterSet => 3,
+            tinker_pdf::PwgWhen::AfterPage => 4,
+        };
+        Node::Arm { of: 1456, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::PwgWhen {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1456, "a PwgWhen")? {
+            0 => tinker_pdf::PwgWhen::Never,
+            1 => tinker_pdf::PwgWhen::AfterDocument,
+            2 => tinker_pdf::PwgWhen::AfterJob,
+            3 => tinker_pdf::PwgWhen::AfterSet,
+            4 => tinker_pdf::PwgWhen::AfterPage,
+            other => return Err(no_arm(other, "a PwgWhen")),
+        })
+    }
+}

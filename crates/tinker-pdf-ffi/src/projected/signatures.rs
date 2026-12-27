@@ -133,6 +133,47 @@ pub type TpdfVerdict = TpdfValue;
 /// Something accepted that a caller should be told about.
 pub type TpdfWeaknessValue = TpdfValue;
 
+/// `signature::ClearSignatureError`.
+///
+/// Why a signature was not cleared. Nothing of the document is changed then.
+pub type TpdfClearSignatureError = TpdfValue;
+
+/// `signature::ClearedSignature`.
+///
+/// What became of a signature that was cleared (`clear`, `clear_certification`).
+pub type TpdfClearedSignature = TpdfValue;
+
+/// `signature::IgnoredRight`.
+///
+/// What stands where the parameters of a usage-rights signature name a right, and is none
+/// (`UsageRights::ignored`).
+pub type TpdfIgnoredRight = TpdfValue;
+
+/// `signature::UsageRight`.
+///
+/// A right that a usage-rights signature can grant (12.8.2.3 Table 255), called by the entry of
+/// the transform's parameters that names it and by its name there.
+pub type TpdfUsageRight = TpdfValue;
+
+/// `signature::UsageRights`.
+///
+/// What a usage-rights signature grants, as its dictionary says it (12.8.2.3 Table 255).
+pub type TpdfUsageRights = TpdfValue;
+
+/// The facade's default of `signature::UsageRights`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_usage_rights_default(out: *mut *mut TpdfUsageRights) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::signature::UsageRights>::default(), cx);
+        Ok(())
+    })
+}
+
 /// `Certification::from_level`.
 ///
 /// The certification `/P` names, or `None` for a value 12.8.2.2 does not
@@ -312,7 +353,7 @@ pub unsafe extern "C" fn tpdf_field_lock_locks(
 
 /// `Modifications::disallowed`.
 ///
-/// The changes the certification does not permit.
+/// The changes that what the signature says does not permit.
 ///
 /// # Safety
 ///
@@ -526,6 +567,117 @@ pub unsafe extern "C" fn tpdf_verdict_is_trusted(
         let verdict: tinker_pdf::Verdict =
             crossing::made(crossing::given(verdict, "verdict")?, "verdict", cx)?;
         *out = crossing::plain(tinker_pdf::Verdict::is_trusted(&verdict));
+        Ok(())
+    })
+}
+
+/// `signature::UsageRight::entry`.
+///
+/// The entry of the transform's parameters that names it, such as `Annots`.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_usage_right_entry(
+    usage_right: c_int,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let usage_right = crossing::arm(1463, usage_right);
+        let usage_right: tinker_pdf::signature::UsageRight =
+            crossing::made(&usage_right, "usage_right", cx)?;
+        crossing::hand_text(
+            out,
+            out_len,
+            Some(tinker_pdf::signature::UsageRight::entry(usage_right).to_string()),
+        );
+        Ok(())
+    })
+}
+
+/// `signature::UsageRight::name`.
+///
+/// Its name in that entry, such as `Create`.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_usage_right_name(
+    usage_right: c_int,
+    out: *mut *mut c_char,
+    out_len: *mut usize,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let usage_right = crossing::arm(1463, usage_right);
+        let usage_right: tinker_pdf::signature::UsageRight =
+            crossing::made(&usage_right, "usage_right", cx)?;
+        crossing::hand_text(
+            out,
+            out_len,
+            Some(tinker_pdf::signature::UsageRight::name(usage_right).to_string()),
+        );
+        Ok(())
+    })
+}
+
+/// `signature::clear`.
+///
+/// Takes the signature out of the signature field called `field` (12.7.4.5), which is a place
+/// to sign again.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_signature_clear(
+    editor: *mut TpdfEditor,
+    field: *const c_char,
+    out: *mut *mut TpdfClearedSignature,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let editor = crossing::changed(editor, "editor")?;
+        let field: &str = crossing::there(crossing::text(field, "field")?, "field")?.into();
+        crossing::hand(
+            out,
+            tinker_pdf::signature::clear(editor, field)
+                .map_err(|error| crossing::refused(error, cx))?,
+            cx,
+        );
+        Ok(())
+    })
+}
+
+/// `signature::clear_certification`.
+///
+/// `clear` for the signature that certifies the document (12.8.2.2), and its certification
+/// with it: the catalog's `/Perms` no longer names one (12.8.4), and what it did not permit
+/// may be done.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_signature_clear_certification(
+    editor: *mut TpdfEditor,
+    field: *const c_char,
+    out: *mut *mut TpdfClearedSignature,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let editor = crossing::changed(editor, "editor")?;
+        let field: &str = crossing::there(crossing::text(field, "field")?, "field")?.into();
+        crossing::hand(
+            out,
+            tinker_pdf::signature::clear_certification(editor, field)
+                .map_err(|error| crossing::refused(error, cx))?,
+            cx,
+        );
         Ok(())
     })
 }

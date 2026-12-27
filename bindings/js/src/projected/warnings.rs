@@ -705,7 +705,13 @@ export type WarningKind =
    * An embedded file is longer or shorter than its stream says
    * (`/Params /Size`, Table 45). The bytes there are are the file.
    */
-  | { kind: "embedded_file_size" };
+  | { kind: "embedded_file_size" }
+  /**
+   * The `/W` or the `/W2` of a font has more numbers, with those of the lists that
+   * it names as often as it does, than an array has (`limits::MAX_ARRAY_LEN`),
+   * and those from there on were not read.
+   */
+  | { kind: "font_widths_truncated" };
 /** Every leniency this crate performs, as data rather than a log line. */
 export type InflateWarning =
   /**

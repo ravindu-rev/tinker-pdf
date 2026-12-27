@@ -3,13 +3,15 @@
 package io.github.ravindu_rev.tinkerpdf;
 
 /**
- * Why an XHTML <code>&lt;img&gt;</code>, or a picture that a stylesheet's <code>content</code> names, did not become a
- * replaced box on the page.
+ * Why an XHTML <code>&lt;img&gt;</code> or <code>&lt;object&gt;</code>, or a picture that a stylesheet's <code>content</code> names, did
+ * not become a replaced box on the page: why what it names did not, where that has a manifest
+ * fallback chain (EPUB 3.3 §3.5.1) none of whose pictures did either.
  */
 public sealed interface ImageDefect extends Value {
     /**
-     * <code>src</code> is absent or empty, or it resolves to a path the container holds
-     * no entry for, or the entry would not inflate.
+     * An <code>&lt;img&gt;</code>'s <code>src</code> is absent or empty, or the reference resolves to a path
+     * the container holds no entry for, or the entry would not inflate or is
+     * encrypted.
      */
     record Unresolved() implements ImageDefect {
         @Override

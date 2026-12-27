@@ -8,37 +8,47 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param flavour What the file claims to be, when it claims anything.
  * @param findings Everything wrong that this build looked for.
  * @param coverage Which rule groups ran.
+ * @param unreached What the groups that ran did not get to, so that no finding is of it. Empty where they went through the whole document, as they do any whose pages have their own content, however many there are.
  */
-public record PdfAVerdict(Flavour flavour, java.util.List<ConformanceFinding> findings, PdfACoverage coverage) implements Value {
+public record PdfAVerdict(Flavour flavour, java.util.List<ConformanceFinding> findings, PdfACoverage coverage, java.util.List<Unreached> unreached) implements Value {
     static PdfAVerdict read(BlockReader r) {
         r.record(1281);
-        return r.done(r.more(3), new PdfAVerdict(r.option(Flavour::read), r.list(ConformanceFinding::read), PdfACoverage.read(r)));
+        return r.done(r.more(4), new PdfAVerdict(r.option(Flavour::read), r.list(ConformanceFinding::read), PdfACoverage.read(r), r.list(Unreached::read)));
     }
 
     @Override
     public void write(BlockWriter w) {
-        w.record(1281, 0, 3);
+        w.record(1281, 0, 4);
         w.value(flavour);
         w.list(findings, (x0, v0) -> w.value(v0));
         w.value(coverage);
+        w.list(unreached, (x0, v0) -> w.value(v0));
     }
 
     /** The same with another {@link #flavour}. */
     public PdfAVerdict withFlavour(Flavour flavour) {
-        return new PdfAVerdict(flavour, findings, coverage);
+        return new PdfAVerdict(flavour, findings, coverage, unreached);
     }
 
     /** The same with another {@link #findings}. */
     public PdfAVerdict withFindings(java.util.List<ConformanceFinding> findings) {
-        return new PdfAVerdict(flavour, findings, coverage);
+        return new PdfAVerdict(flavour, findings, coverage, unreached);
     }
 
     /** The same with another {@link #coverage}. */
     public PdfAVerdict withCoverage(PdfACoverage coverage) {
-        return new PdfAVerdict(flavour, findings, coverage);
+        return new PdfAVerdict(flavour, findings, coverage, unreached);
     }
 
-    /** Whether this build found anything wrong. */
+    /** The same with another {@link #unreached}. */
+    public PdfAVerdict withUnreached(java.util.List<Unreached> unreached) {
+        return new PdfAVerdict(flavour, findings, coverage, unreached);
+    }
+
+    /**
+     * Whether the groups that ran went through the whole document and found
+     * nothing wrong.
+     */
     public boolean foundNothing() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.INT);

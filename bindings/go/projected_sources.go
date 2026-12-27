@@ -58,8 +58,9 @@ const (
 	// ArchiveRefusalRootfileMissing: A container naming a package document the book does not hold (gap 31,
 	// milestone 3).
 	ArchiveRefusalRootfileMissing ArchiveRefusal = 13
-	// ArchiveRefusalEncryptedResources: A book whose resources are encrypted rather than obfuscated (gap 31,
-	// milestone 3).
+	// ArchiveRefusalEncryptedResources: A book that has no page to read because it is encrypted rather than
+	// obfuscated: its package document is, or content documents of its spine are and
+	// no other can be read.
 	ArchiveRefusalEncryptedResources ArchiveRefusal = 14
 	// ArchiveRefusalUnpaginatedBook: An EPUB: recognised, read as far as its container goes, and not laid out
 	// (gap 31, milestone 3).

@@ -28,4 +28,13 @@ show stamped.verify_signatures(trusting(@crates/tinker-pdf/tests/signature_suppo
 let sealed = open(@crates/tinker-pdf/tests/signature_support/document-timestamp.pdf)
 show sealed.verify_signatures(trusting(@crates/tinker-pdf/tests/signature_support/document-timestamp-tsa-root.der), none)
 every Certification DigestAlgorithm FieldLock SubFilter SignatureWarning
+
+# A signature taken out of its field, and what one that grants rights names.
+let clearing = edit(doc)
+show signature::clear(clearing, "Signature1")
+fails signature::clear(clearing, "Signature1")
+fails signature::clear_certification(edit(doc), "Signature1")
+show signature::UsageRight::DocumentFullSave.entry()
+show signature::UsageRight::DocumentFullSave.name()
+every signature::UsageRight signature::ClearSignatureError signature::UsageRights
 rest

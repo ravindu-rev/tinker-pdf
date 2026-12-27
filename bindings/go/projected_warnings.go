@@ -703,7 +703,7 @@ func DefaultSanitiseReportValue() (answer SanitiseReportValue, err error) {
 
 // WarningKind: The closed set of repairs the lexer and object parser can perform.
 //
-// It is one of WarningKindSecurityHandler, WarningKindPageTreeCycle, WarningKindPageTreeTruncated, WarningKindMediaBoxMissing, WarningKindPageCountMismatch, WarningKindContentTruncated, WarningKindTreeCycle, WarningKindTreeTruncated, WarningKindTreeOddEntries, WarningKindOutlineCycle, WarningKindOutlineTruncated, WarningKindPageLabelsTruncated, WarningKindArticleBroken, WarningKindBeadUnplaced, WarningKindPortfolioBroken, WarningKindFieldTreeTruncated, WarningKindActionCycle, WarningKindActionsTruncated, WarningKindUnterminatedString, WarningKindUnterminatedHexString, WarningKindNonHexInHexString, WarningKindBadNameEscape, WarningKindNameTruncated, WarningKindIntOverflowClamped, WarningKindRealOverflowClamped, WarningKindDoubledSign, WarningKindExponentNumber, WarningKindMalformedNumberPrefix, WarningKindStreamKeywordBadEol, WarningKindStreamWithoutDict, WarningKindStreamLengthMissing, WarningKindDepthCapHit, WarningKindArrayCapHit, WarningKindDictCapHit, WarningKindUnterminatedArray, WarningKindUnterminatedDict, WarningKindMismatchedClose, WarningKindDictKeyNotName, WarningKindMissingDictValue, WarningKindDuplicateDictKey, WarningKindUnexpectedKeyword, WarningKindUnexpectedToken, WarningKindMissingEndobj, WarningKindWarningCapReached, WarningKindHeaderNotAtStart, WarningKindHeaderMissing, WarningKindStartxrefMissing, WarningKindStartxrefUnusable, WarningKindXrefUnreadable, WarningKindXrefSubsectionMalformed, WarningKindXrefEntryMalformed, WarningKindXrefTrailerMissing, WarningKindXrefStreamWidthsBad, WarningKindXrefStreamIndexBad, WarningKindXrefStreamTruncated, WarningKindXrefStreamUnknownType, WarningKindXrefPrevCycle, WarningKindXrefPrevBad, WarningKindXrefChainCapHit, WarningKindHybridXrefStmUnreadable, WarningKindObjectHeaderMismatch, WarningKindObjectRepaired, WarningKindObjectMissing, WarningKindObjectCycle, WarningKindLoadDepthCapHit, WarningKindResolveDepthCapHit, WarningKindObjStmNotAStream, WarningKindObjStmHeaderBad, WarningKindObjStmPairsTruncated, WarningKindObjStmEntryOutOfRange, WarningKindObjStmIndexMismatch, WarningKindObjStmEntryIsStream, WarningKindStreamLengthRecovered, WarningKindStreamEndstreamMissing, WarningKindStreamLengthNotAnInteger, WarningKindFilterUnknown, WarningKindFilterParamsBad, WarningKindImageCodecNotDecoded, WarningKindFilter, WarningKindCMap, WarningKindPredefinedCMapUnknown, WarningKindPredefinedCMapApproximate, WarningKindMultipleMasterInstance, WarningKindType42Program, WarningKindCalculatorTokenRefused, WarningKindTrailerSynthesized, WarningKindRootSynthesized, WarningKindRootMissing, WarningKindDocumentRescanned, WarningKindLinearizedLengthMismatch, WarningKindLinearizedParametersUnusable, WarningKindLinearizedHintsUnusable, WarningKindLinearizedPageHintRejected, WarningKindWholeFileFetched, WarningKindFieldCharacterUnrepresentable, WarningKindRichText, WarningKindEmbeddedFileChecksum, WarningKindEmbeddedFileSize.
+// It is one of WarningKindSecurityHandler, WarningKindPageTreeCycle, WarningKindPageTreeTruncated, WarningKindMediaBoxMissing, WarningKindPageCountMismatch, WarningKindContentTruncated, WarningKindTreeCycle, WarningKindTreeTruncated, WarningKindTreeOddEntries, WarningKindOutlineCycle, WarningKindOutlineTruncated, WarningKindPageLabelsTruncated, WarningKindArticleBroken, WarningKindBeadUnplaced, WarningKindPortfolioBroken, WarningKindFieldTreeTruncated, WarningKindActionCycle, WarningKindActionsTruncated, WarningKindUnterminatedString, WarningKindUnterminatedHexString, WarningKindNonHexInHexString, WarningKindBadNameEscape, WarningKindNameTruncated, WarningKindIntOverflowClamped, WarningKindRealOverflowClamped, WarningKindDoubledSign, WarningKindExponentNumber, WarningKindMalformedNumberPrefix, WarningKindStreamKeywordBadEol, WarningKindStreamWithoutDict, WarningKindStreamLengthMissing, WarningKindDepthCapHit, WarningKindArrayCapHit, WarningKindDictCapHit, WarningKindUnterminatedArray, WarningKindUnterminatedDict, WarningKindMismatchedClose, WarningKindDictKeyNotName, WarningKindMissingDictValue, WarningKindDuplicateDictKey, WarningKindUnexpectedKeyword, WarningKindUnexpectedToken, WarningKindMissingEndobj, WarningKindWarningCapReached, WarningKindHeaderNotAtStart, WarningKindHeaderMissing, WarningKindStartxrefMissing, WarningKindStartxrefUnusable, WarningKindXrefUnreadable, WarningKindXrefSubsectionMalformed, WarningKindXrefEntryMalformed, WarningKindXrefTrailerMissing, WarningKindXrefStreamWidthsBad, WarningKindXrefStreamIndexBad, WarningKindXrefStreamTruncated, WarningKindXrefStreamUnknownType, WarningKindXrefPrevCycle, WarningKindXrefPrevBad, WarningKindXrefChainCapHit, WarningKindHybridXrefStmUnreadable, WarningKindObjectHeaderMismatch, WarningKindObjectRepaired, WarningKindObjectMissing, WarningKindObjectCycle, WarningKindLoadDepthCapHit, WarningKindResolveDepthCapHit, WarningKindObjStmNotAStream, WarningKindObjStmHeaderBad, WarningKindObjStmPairsTruncated, WarningKindObjStmEntryOutOfRange, WarningKindObjStmIndexMismatch, WarningKindObjStmEntryIsStream, WarningKindStreamLengthRecovered, WarningKindStreamEndstreamMissing, WarningKindStreamLengthNotAnInteger, WarningKindFilterUnknown, WarningKindFilterParamsBad, WarningKindImageCodecNotDecoded, WarningKindFilter, WarningKindCMap, WarningKindPredefinedCMapUnknown, WarningKindPredefinedCMapApproximate, WarningKindMultipleMasterInstance, WarningKindType42Program, WarningKindCalculatorTokenRefused, WarningKindTrailerSynthesized, WarningKindRootSynthesized, WarningKindRootMissing, WarningKindDocumentRescanned, WarningKindLinearizedLengthMismatch, WarningKindLinearizedParametersUnusable, WarningKindLinearizedHintsUnusable, WarningKindLinearizedPageHintRejected, WarningKindWholeFileFetched, WarningKindFieldCharacterUnrepresentable, WarningKindRichText, WarningKindEmbeddedFileChecksum, WarningKindEmbeddedFileSize, WarningKindFontWidthsTruncated.
 type WarningKind interface {
 	Value
 	isWarningKind()
@@ -1780,6 +1780,17 @@ func (v WarningKindEmbeddedFileSize) write(w *blockWriter) {
 	w.record(53, 97, 0)
 }
 
+// WarningKindFontWidthsTruncated: The `/W` or the `/W2` of a font has more numbers, with those of the lists that
+// it names as often as it does, than an array has (`limits::MAX_ARRAY_LEN`),
+// and those from there on were not read.
+type WarningKindFontWidthsTruncated struct{}
+
+func (WarningKindFontWidthsTruncated) isWarningKind() {}
+
+func (v WarningKindFontWidthsTruncated) write(w *blockWriter) {
+	w.record(53, 98, 0)
+}
+
 func readWarningKind(r *blockReader) WarningKind {
 	arm, fields := r.arms(53)
 	switch arm {
@@ -2173,6 +2184,10 @@ func readWarningKind(r *blockReader) WarningKind {
 		return v
 	case 97:
 		v := WarningKindEmbeddedFileSize{}
+		r.skip(fields - 0)
+		return v
+	case 98:
+		v := WarningKindFontWidthsTruncated{}
 		r.skip(fields - 0)
 		return v
 	}

@@ -204,6 +204,35 @@ func (v *Page) SpotColorants() (answer []SpotColorant, err error) {
 	return takeValue(out, func(r *blockReader) []SpotColorant { return readList(r, readSpotColorant) })
 }
 
+// PlateNew: A plate of a caller's own, for what takes a page's plates.
+func PlateNew(name []byte, kind PlateKind, tints []byte) (answer Plate, err error) {
+	c_name, c_name_len := bytesArg(name)
+	c_tints, c_tints_len := bytesArg(tints)
+	var out *C.TpdfPlate
+	if err = call(func() C.enum_TpdfStatus {
+		return C.tpdf_plate_new(c_name, c_name_len, C.int(kind), c_tints, c_tints_len, &out)
+	}); err != nil {
+		return
+	}
+	return takeValue(out, readPlate)
+}
+
+// SeparationsNew: Separations of a caller's own, for what takes a page's: on paper, with
+// nothing met and nothing counted. A plate that has fewer tints than there
+// are pixels is refused by what takes it.
+func SeparationsNew(width uint32, height uint32, plates []Plate) (answer Separations, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_plates := c.value(func(w *blockWriter) { writeList(w, plates, func(w *blockWriter, v Plate) { v.write(w) }) })
+	var out *C.TpdfSeparations
+	if err = c.run(func() C.enum_TpdfStatus {
+		return C.tpdf_separations_new(C.uint32_t(width), C.uint32_t(height), c_plates, &out)
+	}); err != nil {
+		return
+	}
+	return takeValue(out, readSeparations)
+}
+
 // MaxPlateBytes: The most bytes of plates one render holds at once
 // (`docs/design/overprint-separations.md`, "The cap, and what it costs"):
 // every `PixelFormat::Plates` buffer live together — the page's, each open

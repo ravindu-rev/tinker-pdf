@@ -292,6 +292,9 @@ false
 53.97{}
 "embedded-file-size"
 false
+53.98{}
+"font-widths-truncated"
+false
 30.0
 "design"
 30.1

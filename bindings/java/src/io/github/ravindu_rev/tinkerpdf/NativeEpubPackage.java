@@ -48,6 +48,9 @@ final class NativeEpubPackage {
     static final Native.Function tpdf_epub_ocf_encryption_default =
             Native.lazy("tpdf_epub_ocf_encryption_default", Native.INT, Native.ADDRESS);
 
+    static final Native.Function tpdf_epub_ocf_encryption_encrypted =
+            Native.lazy("tpdf_epub_ocf_encryption_encrypted", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_epub_ocf_encryption_entries =
             Native.lazy("tpdf_epub_ocf_encryption_entries", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
@@ -62,6 +65,9 @@ final class NativeEpubPackage {
 
     static final Native.Function tpdf_ocf_index_of =
             Native.lazy("tpdf_ocf_index_of", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_ocf_is_encrypted =
+            Native.lazy("tpdf_ocf_is_encrypted", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS);
 
     static final Native.Function tpdf_ocf_items =
             Native.lazy("tpdf_ocf_items", Native.INT, Native.ADDRESS, Native.ADDRESS);

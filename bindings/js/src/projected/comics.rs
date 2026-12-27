@@ -51,13 +51,15 @@ export type Bzip2Error =
   /** The output would pass `Limits::max_unpacked`. */
   | "too_large";
 /**
- * Why an XHTML `<img>`, or a picture that a stylesheet's `content` names, did not become a
- * replaced box on the page.
+ * Why an XHTML `<img>` or `<object>`, or a picture that a stylesheet's `content` names, did
+ * not become a replaced box on the page: why what it names did not, where that has a manifest
+ * fallback chain (EPUB 3.3 §3.5.1) none of whose pictures did either.
  */
 export type ImageDefect =
   /**
-   * `src` is absent or empty, or it resolves to a path the container holds
-   * no entry for, or the entry would not inflate.
+   * An `<img>`'s `src` is absent or empty, or the reference resolves to a path
+   * the container holds no entry for, or the entry would not inflate or is
+   * encrypted.
    */
   | { kind: "unresolved" }
   /**

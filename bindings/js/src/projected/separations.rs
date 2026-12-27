@@ -164,6 +164,46 @@ impl PdfPage {
     }
 }
 
+/// A plate of a caller's own, for what takes a page's plates.
+#[wasm_bindgen(js_name = plateNew, unchecked_return_type = "Plate")]
+pub fn plate_new(
+    #[wasm_bindgen(js_name = name, unchecked_param_type = "Uint8Array")] name: &JsValue,
+    #[wasm_bindgen(js_name = kind, unchecked_param_type = "PlateKind")] kind: &JsValue,
+    #[wasm_bindgen(js_name = tints, unchecked_param_type = "Uint8Array")] tints: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let name = crossing::node(name, "y", "name")?;
+    let name: Vec<u8> = crossing::made(&name, "name", &cx)?;
+    let kind = crossing::node(kind, "#165;", "kind")?;
+    let kind: tinker_pdf::PlateKind = crossing::made(&kind, "kind", &cx)?;
+    let tints = crossing::node(tints, "y", "tints")?;
+    let tints: Vec<u8> = crossing::made(&tints, "tints", &cx)?;
+    crossing::give(tinker_pdf::Plate::new(name, kind, tints), "#164;", &cx)
+}
+
+/// Separations of a caller's own, for what takes a page's: on paper, with
+/// nothing met and nothing counted. A plate that has fewer tints than there
+/// are pixels is refused by what takes it.
+#[wasm_bindgen(js_name = separationsNew, unchecked_return_type = "Separations")]
+pub fn separations_new(
+    #[wasm_bindgen(js_name = width, unchecked_param_type = "number")] width: &JsValue,
+    #[wasm_bindgen(js_name = height, unchecked_param_type = "number")] height: &JsValue,
+    #[wasm_bindgen(js_name = plates, unchecked_param_type = "Plate[]")] plates: &JsValue,
+) -> Result<JsValue, JsValue> {
+    let cx = Cx::new();
+    let width = crossing::node(width, "u32", "width")?;
+    let width: u32 = crossing::made(&width, "width", &cx)?;
+    let height = crossing::node(height, "u32", "height")?;
+    let height: u32 = crossing::made(&height, "height", &cx)?;
+    let plates = crossing::node(plates, "[#164;", "plates")?;
+    let plates: Vec<tinker_pdf::Plate> = crossing::made(&plates, "plates", &cx)?;
+    crossing::give(
+        tinker_pdf::Separations::new(width, height, plates),
+        "#176;",
+        &cx,
+    )
+}
+
 /// The most bytes of plates one render holds at once
 /// (`docs/design/overprint-separations.md`, "The cap, and what it costs"):
 /// every `PixelFormat::Plates` buffer live together — the page's, each open

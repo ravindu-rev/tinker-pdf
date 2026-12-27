@@ -108,6 +108,66 @@ pub unsafe extern "C" fn tpdf_page_spot_colorants(
     })
 }
 
+/// `Plate::new`.
+///
+/// A plate of a caller's own, for what takes a page's plates.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_plate_new(
+    name: *const u8,
+    name_len: usize,
+    kind: c_int,
+    tints: *const u8,
+    tints_len: usize,
+    out: *mut *mut TpdfPlate,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let name: Vec<u8> = crossing::there(crossing::bytes(name, name_len), "name")?
+            .to_vec()
+            .into();
+        let kind = crossing::arm(165, kind);
+        let kind: tinker_pdf::PlateKind = crossing::made(&kind, "kind", cx)?;
+        let tints: Vec<u8> = crossing::there(crossing::bytes(tints, tints_len), "tints")?
+            .to_vec()
+            .into();
+        crossing::hand(out, tinker_pdf::Plate::new(name, kind, tints), cx);
+        Ok(())
+    })
+}
+
+/// `Separations::new`.
+///
+/// Separations of a caller's own, for what takes a page's: on paper, with
+/// nothing met and nothing counted. A plate that has fewer tints than there
+/// are pixels is refused by what takes it.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_separations_new(
+    width: u32,
+    height: u32,
+    plates: *const TpdfValue,
+    out: *mut *mut TpdfSeparations,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let width = Node::Uint(u64::from(width));
+        let width: u32 = crossing::made(&width, "width", cx)?;
+        let height = Node::Uint(u64::from(height));
+        let height: u32 = crossing::made(&height, "height", cx)?;
+        let plates: Vec<tinker_pdf::Plate> =
+            crossing::made(crossing::given(plates, "plates")?, "plates", cx)?;
+        crossing::hand(out, tinker_pdf::Separations::new(width, height, plates), cx);
+        Ok(())
+    })
+}
+
 /// `MAX_PLATE_BYTES`.
 ///
 /// The most bytes of plates one render holds at once

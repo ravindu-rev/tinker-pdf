@@ -179,7 +179,7 @@ export type MimetypeDefect =
   | "extra_field"
   /** Its bytes are not exactly `OCF_MEDIA_TYPE`. */
   | "wrong_media_type";
-/** One `<EncryptedData>` this build is willing to see. */
+/** A resource under one of the two obfuscations. */
 export interface Obfuscated {
   /** The container path its `<CipherReference URI>` resolves to. */
   path: string;
@@ -431,10 +431,22 @@ export interface SpineItem {
    */
   properties: string[];
 }
+/**
+ * A resource that is encrypted: what the container holds of it is of no use
+ * without a key, and this build has none.
+ */
+export interface EncryptedResource {
+  /** The container path its `<CipherReference URI>` resolves to. */
+  path: string;
+  /**
+   * The algorithm its `<EncryptionMethod>` names, or `None` where it has none:
+   * XML Encryption allows the algorithm to be implied by the key.
+   */
+  algorithm?: string;
+}
 "##;
 
-/// What `encryption.xml` said, once it has been agreed that all of it is
-/// obfuscation.
+/// What `encryption.xml` said.
 #[wasm_bindgen]
 pub struct PdfEpubOcfEncryption {
     held: Held<tinker_pdf::epub::ocf::Encryption>,
@@ -553,6 +565,18 @@ impl PdfEpubOcfEncryption {
         crossing::give(<tinker_pdf::epub::ocf::Encryption>::default(), "#405;", &cx)
     }
 
+    /// The encrypted resources, in document order.
+    #[wasm_bindgen(js_name = encrypted, unchecked_return_type = "EncryptedResource[]")]
+    pub fn encrypted(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "epubOcfEncryption")?;
+        crossing::give(
+            tinker_pdf::epub::ocf::Encryption::encrypted(own),
+            "[#1459;",
+            &cx,
+        )
+    }
+
     /// The obfuscated resources, in document order.
     #[wasm_bindgen(js_name = entries, unchecked_return_type = "Obfuscated[]")]
     pub fn entries(&self) -> Result<JsValue, JsValue> {
@@ -595,7 +619,8 @@ impl PdfOcf {
         )
     }
 
-    /// What `encryption.xml` said, or an empty answer when there is none.
+    /// What `encryption.xml` said, or an empty answer when there is none. What it
+    /// says is encrypted is not read from then on (`Ocf::read`).
     #[wasm_bindgen(js_name = encryption, unchecked_return_type = "PdfEpubOcfEncryption")]
     pub fn encryption(&mut self) -> Result<JsValue, JsValue> {
         let cx = Cx::new();
@@ -620,6 +645,24 @@ impl PdfOcf {
         let item = crossing::node(item, "t", "item")?;
         let item: &str = crossing::made(&item, "item", &cx)?;
         crossing::give(tinker_pdf::epub::ocf::Ocf::index_of(own, item), "?z", &cx)
+    }
+
+    /// Whether an entry is encrypted: by `Ocf::encryption`, once that has been
+    /// read, or by the archive itself, which §4.3.2 forbids a container.
+    #[wasm_bindgen(js_name = isEncrypted, unchecked_return_type = "boolean")]
+    pub fn is_encrypted(
+        &self,
+        #[wasm_bindgen(js_name = index, unchecked_param_type = "number")] index: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "ocf")?;
+        let index = crossing::node(index, "z", "index")?;
+        let index: usize = crossing::made(&index, "index", &cx)?;
+        crossing::give(
+            tinker_pdf::epub::ocf::Ocf::is_encrypted(own, index),
+            "b",
+            &cx,
+        )
     }
 
     /// What each archive entry turned out to be, in the archive's own order.
@@ -719,8 +762,7 @@ pub fn epub_ocf_parse_container(
     )
 }
 
-/// Parses `META-INF/encryption.xml` far enough to know whether anything real is
-/// encrypted.
+/// Parses `META-INF/encryption.xml` for which resources may be read, and how.
 #[wasm_bindgen(js_name = epubOcfParseEncryption, unchecked_return_type = "PdfEpubOcfEncryption")]
 pub fn epub_ocf_parse_encryption(
     #[wasm_bindgen(js_name = bytes, unchecked_param_type = "Uint8Array")] bytes: &JsValue,
@@ -819,8 +861,9 @@ pub fn epub_package_item_has(
 
 #[wasm_bindgen]
 impl PdfEpubPackagePackage {
-    /// §3.5.1's fallback chain, walked from a spine item to the content
-    /// document that will actually be laid out.
+    /// The content document that a spine item is laid out as: the first of its
+    /// manifest fallback chain (§3.5.1), itself included, that asks for nothing
+    /// this build does not do, or else the first.
     #[wasm_bindgen(js_name = contentDocument, unchecked_return_type = "EpubPackageItem")]
     pub fn content_document(
         &self,

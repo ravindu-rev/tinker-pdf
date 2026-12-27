@@ -13,8 +13,9 @@ public final class EpubPackagePackage extends Live {
     }
 
     /**
-     * §3.5.1's fallback chain, walked from a spine item to the content
-     * document that will actually be laid out.
+     * The content document that a spine item is laid out as: the first of its
+     * manifest fallback chain (§3.5.1), itself included, that asks for nothing
+     * this build does not do, or else the first.
      */
     public EpubPackageItem contentDocument(EpubPackageItem start) {
         try (Crossing call = new Crossing()) {

@@ -105,7 +105,7 @@ final class Projected {
     }
 
     private static void warningKindsScript(Shown shown) {
-        for (WarningKind one_ : java.util.List.of(new WarningKind.SecurityHandler(HandlerNote.DEPRECATED_REVISION5), new WarningKind.PageTreeCycle(), new WarningKind.PageTreeTruncated(), new WarningKind.MediaBoxMissing(), new WarningKind.PageCountMismatch(), new WarningKind.ContentTruncated(), new WarningKind.TreeCycle(), new WarningKind.TreeTruncated(), new WarningKind.TreeOddEntries(), new WarningKind.OutlineCycle(), new WarningKind.OutlineTruncated(), new WarningKind.PageLabelsTruncated(), new WarningKind.ArticleBroken(), new WarningKind.BeadUnplaced(), new WarningKind.PortfolioBroken(), new WarningKind.FieldTreeTruncated(), new WarningKind.ActionCycle(), new WarningKind.ActionsTruncated(), new WarningKind.UnterminatedString(), new WarningKind.UnterminatedHexString(), new WarningKind.NonHexInHexString(), new WarningKind.BadNameEscape(), new WarningKind.NameTruncated(), new WarningKind.IntOverflowClamped(), new WarningKind.RealOverflowClamped(), new WarningKind.DoubledSign(), new WarningKind.ExponentNumber(), new WarningKind.MalformedNumberPrefix(), new WarningKind.StreamKeywordBadEol(), new WarningKind.StreamWithoutDict(), new WarningKind.StreamLengthMissing(), new WarningKind.DepthCapHit(), new WarningKind.ArrayCapHit(), new WarningKind.DictCapHit(), new WarningKind.UnterminatedArray(), new WarningKind.UnterminatedDict(), new WarningKind.MismatchedClose(), new WarningKind.DictKeyNotName(), new WarningKind.MissingDictValue(), new WarningKind.DuplicateDictKey(), new WarningKind.UnexpectedKeyword(), new WarningKind.UnexpectedToken(), new WarningKind.MissingEndobj(), new WarningKind.WarningCapReached(), new WarningKind.HeaderNotAtStart(), new WarningKind.HeaderMissing(), new WarningKind.StartxrefMissing(), new WarningKind.StartxrefUnusable(), new WarningKind.XrefUnreadable(), new WarningKind.XrefSubsectionMalformed(), new WarningKind.XrefEntryMalformed(), new WarningKind.XrefTrailerMissing(), new WarningKind.XrefStreamWidthsBad(), new WarningKind.XrefStreamIndexBad(), new WarningKind.XrefStreamTruncated(), new WarningKind.XrefStreamUnknownType(), new WarningKind.XrefPrevCycle(), new WarningKind.XrefPrevBad(), new WarningKind.XrefChainCapHit(), new WarningKind.HybridXrefStmUnreadable(), new WarningKind.ObjectHeaderMismatch(), new WarningKind.ObjectRepaired(), new WarningKind.ObjectMissing(), new WarningKind.ObjectCycle(), new WarningKind.LoadDepthCapHit(), new WarningKind.ResolveDepthCapHit(), new WarningKind.ObjStmNotAStream(), new WarningKind.ObjStmHeaderBad(), new WarningKind.ObjStmPairsTruncated(), new WarningKind.ObjStmEntryOutOfRange(), new WarningKind.ObjStmIndexMismatch(), new WarningKind.ObjStmEntryIsStream(), new WarningKind.StreamLengthRecovered(3L, 4L), new WarningKind.StreamEndstreamMissing(), new WarningKind.StreamLengthNotAnInteger(), new WarningKind.FilterUnknown(), new WarningKind.FilterParamsBad(), new WarningKind.ImageCodecNotDecoded(), new WarningKind.Filter(InflateWarning.PREDICTOR_ROW_SHORT), new WarningKind.CMap(new CMapWarning.ParentCycle()), new WarningKind.PredefinedCMapUnknown(new byte[] {7, 0, -1}), new WarningKind.PredefinedCMapApproximate(new byte[] {8, 0, -1}), new WarningKind.MultipleMasterInstance(MultipleMasterInstance.DEFAULT_AXIS_COUNT), new WarningKind.Type42Program(ProgramKey.FONT_FILE3), new WarningKind.CalculatorTokenRefused(CalculatorToken.OPERATOR, new byte[] {12, 0, -1}), new WarningKind.TrailerSynthesized(), new WarningKind.RootSynthesized(), new WarningKind.RootMissing(), new WarningKind.DocumentRescanned(), new WarningKind.LinearizedLengthMismatch(), new WarningKind.LinearizedParametersUnusable(), new WarningKind.LinearizedHintsUnusable(), new WarningKind.LinearizedPageHintRejected(), new WarningKind.WholeFileFetched(), new WarningKind.FieldCharacterUnrepresentable(110), new WarningKind.RichText(new RichTextFault.Unread()), new WarningKind.EmbeddedFileChecksum(), new WarningKind.EmbeddedFileSize())) {
+        for (WarningKind one_ : java.util.List.of(new WarningKind.SecurityHandler(HandlerNote.DEPRECATED_REVISION5), new WarningKind.PageTreeCycle(), new WarningKind.PageTreeTruncated(), new WarningKind.MediaBoxMissing(), new WarningKind.PageCountMismatch(), new WarningKind.ContentTruncated(), new WarningKind.TreeCycle(), new WarningKind.TreeTruncated(), new WarningKind.TreeOddEntries(), new WarningKind.OutlineCycle(), new WarningKind.OutlineTruncated(), new WarningKind.PageLabelsTruncated(), new WarningKind.ArticleBroken(), new WarningKind.BeadUnplaced(), new WarningKind.PortfolioBroken(), new WarningKind.FieldTreeTruncated(), new WarningKind.ActionCycle(), new WarningKind.ActionsTruncated(), new WarningKind.UnterminatedString(), new WarningKind.UnterminatedHexString(), new WarningKind.NonHexInHexString(), new WarningKind.BadNameEscape(), new WarningKind.NameTruncated(), new WarningKind.IntOverflowClamped(), new WarningKind.RealOverflowClamped(), new WarningKind.DoubledSign(), new WarningKind.ExponentNumber(), new WarningKind.MalformedNumberPrefix(), new WarningKind.StreamKeywordBadEol(), new WarningKind.StreamWithoutDict(), new WarningKind.StreamLengthMissing(), new WarningKind.DepthCapHit(), new WarningKind.ArrayCapHit(), new WarningKind.DictCapHit(), new WarningKind.UnterminatedArray(), new WarningKind.UnterminatedDict(), new WarningKind.MismatchedClose(), new WarningKind.DictKeyNotName(), new WarningKind.MissingDictValue(), new WarningKind.DuplicateDictKey(), new WarningKind.UnexpectedKeyword(), new WarningKind.UnexpectedToken(), new WarningKind.MissingEndobj(), new WarningKind.WarningCapReached(), new WarningKind.HeaderNotAtStart(), new WarningKind.HeaderMissing(), new WarningKind.StartxrefMissing(), new WarningKind.StartxrefUnusable(), new WarningKind.XrefUnreadable(), new WarningKind.XrefSubsectionMalformed(), new WarningKind.XrefEntryMalformed(), new WarningKind.XrefTrailerMissing(), new WarningKind.XrefStreamWidthsBad(), new WarningKind.XrefStreamIndexBad(), new WarningKind.XrefStreamTruncated(), new WarningKind.XrefStreamUnknownType(), new WarningKind.XrefPrevCycle(), new WarningKind.XrefPrevBad(), new WarningKind.XrefChainCapHit(), new WarningKind.HybridXrefStmUnreadable(), new WarningKind.ObjectHeaderMismatch(), new WarningKind.ObjectRepaired(), new WarningKind.ObjectMissing(), new WarningKind.ObjectCycle(), new WarningKind.LoadDepthCapHit(), new WarningKind.ResolveDepthCapHit(), new WarningKind.ObjStmNotAStream(), new WarningKind.ObjStmHeaderBad(), new WarningKind.ObjStmPairsTruncated(), new WarningKind.ObjStmEntryOutOfRange(), new WarningKind.ObjStmIndexMismatch(), new WarningKind.ObjStmEntryIsStream(), new WarningKind.StreamLengthRecovered(3L, 4L), new WarningKind.StreamEndstreamMissing(), new WarningKind.StreamLengthNotAnInteger(), new WarningKind.FilterUnknown(), new WarningKind.FilterParamsBad(), new WarningKind.ImageCodecNotDecoded(), new WarningKind.Filter(InflateWarning.PREDICTOR_ROW_SHORT), new WarningKind.CMap(new CMapWarning.ParentCycle()), new WarningKind.PredefinedCMapUnknown(new byte[] {7, 0, -1}), new WarningKind.PredefinedCMapApproximate(new byte[] {8, 0, -1}), new WarningKind.MultipleMasterInstance(MultipleMasterInstance.DEFAULT_AXIS_COUNT), new WarningKind.Type42Program(ProgramKey.FONT_FILE3), new WarningKind.CalculatorTokenRefused(CalculatorToken.OPERATOR, new byte[] {12, 0, -1}), new WarningKind.TrailerSynthesized(), new WarningKind.RootSynthesized(), new WarningKind.RootMissing(), new WarningKind.DocumentRescanned(), new WarningKind.LinearizedLengthMismatch(), new WarningKind.LinearizedParametersUnusable(), new WarningKind.LinearizedHintsUnusable(), new WarningKind.LinearizedPageHintRejected(), new WarningKind.WholeFileFetched(), new WarningKind.FieldCharacterUnrepresentable(110), new WarningKind.RichText(new RichTextFault.Unread()), new WarningKind.EmbeddedFileChecksum(), new WarningKind.EmbeddedFileSize(), new WarningKind.FontWidthsTruncated())) {
             shown.line(one_.show());
             shown.line(Shown.text(one_.asStr()));
             shown.line(Shown.bool(one_.isARepair()));
@@ -1142,6 +1142,14 @@ final class Projected {
         Page page_ = doc_.page(0L);
         shown.line(Shown.list(page_.spotColorants(), v0 -> v0.show()));
         shown.line(page_.separations(new SeparationOptions(RenderOptions.defaults().withScale(0.25), java.util.List.of(new Tuple2<>(new byte[] {77, 97, 103, 101, 110, 116, 97}, PlateUse.COMPOSITE)))).show());
+        for (Plate one_ : java.util.List.of(new Plate(new byte[] {1, 0, -1}, PlateKind.PROCESS, new byte[] {3, 0, -1}), new Plate(new byte[] {4, 0, -1}, PlateKind.SPOT, new byte[] {6, 0, -1}))) {
+            shown.line(one_.show());
+        }
+        shown.line(Plate.new_(new byte[] {7, 0, -1}, PlateKind.SPOT, new byte[] {9, 0, -1}).show());
+        for (Separations one_ : java.util.List.of(new Separations(1L, 2L, java.util.List.of(new Plate(new byte[] {5, 0, -1}, PlateKind.PROCESS, new byte[] {7, 0, -1}), new Plate(new byte[] {9, 0, -1}, PlateKind.PROCESS, new byte[] {11, 0, -1})), new byte[] {13, 0, -1}, java.util.List.of(new RenderWarning.ApproximatedGroupBlend(), new RenderWarning.UnsupportedImage("t17\u00e9")), new Stats(20L, 21L, 22L, 23L, 24L, 25L, 26L, 27L, 28L, 29L, 30L, 31L, 32L, 33L, 34L, 35L, 36L, 37L, 38L, 39L, 40L, 41L, 42L, 43L, 44L, 45L, 46L, 47L, 48L, 49L, 50L, 51L, null, 53L, 54L, 55L, 56L, 57L, 58L, 59L, 60L, 61L, 62L, 63L, 64L, 65L, 66L, 67L, 68L, 69L, 70L, 71L, 72L, 73L, 74L, 75L, 76L, 77L, 78L, 79L, 80L, 81L, 82L, 83L, 84L, 85L, 86L, 87L, 88L, 89L, 90L, 91L, 92L, 93L, 94L, 95L, 96L, 97L, 98L)), new Separations(99L, 100L, java.util.List.of(new Plate(new byte[] {103, 0, -1}, PlateKind.PROCESS, new byte[] {105, 0, -1}), new Plate(new byte[] {107, 0, -1}, PlateKind.PROCESS, new byte[] {109, 0, -1})), null, java.util.List.of(new RenderWarning.UnsupportedImage("t113\u00e9"), new RenderWarning.DamagedImage("t115\u00e9", "t116\u00e9")), null))) {
+            shown.line(one_.show());
+        }
+        shown.line(Separations.new_(118L, 119L, java.util.List.of(new Plate(new byte[] {122, 0, -1}, PlateKind.PROCESS, new byte[] {124, 0, -1}), new Plate(new byte[] {126, 0, -1}, PlateKind.PROCESS, new byte[] {-128, 0, -1}))).show());
         shown.line(Shown.unsigned(Facade.MAX_PLATE_BYTES));
     }
 
@@ -1639,6 +1647,7 @@ final class Projected {
         book_.archive();
         shown.line(Shown.object(388));
         shown.tries(() -> { var v = book_.encryption(); return Shown.object(405); }, e -> Shown.arm(55, ((ArchiveRefusal) e)));
+        shown.line(Shown.bool(book_.isEncrypted(1L)));
         shown.line(Shown.list(book_.warnings(), v0 -> v0.show()));
         shown.tries(() -> { var v = package_.contentDocument(new EpubPackageItem("t2\u00e9", "t3\u00e9", null, "t5\u00e9", null, java.util.List.of("t8\u00e9", "t9\u00e9"), null)); return v.show(); }, e -> Shown.arm(417, ((FallbackDefect) e)));
         shown.line(Shown.option(package_.coverImage(), v0 -> v0.show()));
@@ -1654,6 +1663,7 @@ final class Projected {
         shown.line(Shown.list(package_.unimplemented(), v0 -> Shown.parts(Shown.arm(422, v0.v0()), Shown.signed(v0.v1()))));
         shown.line(Shown.option(package_.uniqueIdentifier(), v0 -> Shown.text(v0)));
         shown.line(Shown.arm(421, package_.version()));
+        shown.line(Shown.list(said_.encrypted(), v0 -> v0.show()));
         shown.line(Shown.list(said_.entries(), v0 -> v0.show()));
         for (Reserved one_ : java.util.List.of(Reserved.CONTAINER, Reserved.ENCRYPTION, Reserved.MANIFEST, Reserved.METADATA, Reserved.RIGHTS, Reserved.SIGNATURES)) {
             shown.line(Shown.arm(413, one_));
@@ -4703,6 +4713,23 @@ final class Projected {
         for (SignatureWarning one_ : java.util.List.of(new SignatureWarning.ValueNotADictionary(), new SignatureWarning.ContentsMissing(), new SignatureWarning.ContentsNotHexadecimal(), new SignatureWarning.ContentsOddDigitCount(), new SignatureWarning.ContentsGapExcludesDelimiters(), new SignatureWarning.SubFilterUnknown("t1\u00e9"), new SignatureWarning.SubFilterMissing())) {
             shown.line(one_.show());
         }
+        Editor clearing_ = Shown.givenEdit(doc_);
+        shown.line(SignatureModule.clear(clearing_, "Signature1").show());
+        shown.fails(() -> SignatureModule.clear(clearing_, "Signature1"), e -> ((ClearSignatureError) e).show());
+        shown.fails(() -> SignatureModule.clearCertification(Shown.givenEdit(doc_), "Signature1"), e -> ((ClearSignatureError) e).show());
+        shown.line(Shown.text(UsageRight.DOCUMENT_FULL_SAVE.entry()));
+        shown.line(Shown.text(UsageRight.DOCUMENT_FULL_SAVE.nameValue()));
+        for (UsageRight one_ : java.util.List.of(UsageRight.DOCUMENT_FULL_SAVE, UsageRight.ANNOTS_CREATE, UsageRight.ANNOTS_DELETE, UsageRight.ANNOTS_MODIFY, UsageRight.ANNOTS_COPY, UsageRight.ANNOTS_IMPORT, UsageRight.ANNOTS_EXPORT, UsageRight.ANNOTS_ONLINE, UsageRight.ANNOTS_SUMMARY_VIEW, UsageRight.FORM_ADD, UsageRight.FORM_DELETE, UsageRight.FORM_FILL_IN, UsageRight.FORM_IMPORT, UsageRight.FORM_EXPORT, UsageRight.FORM_SUBMIT_STANDALONE, UsageRight.FORM_SPAWN_TEMPLATE, UsageRight.FORM_BARCODE_PLAINTEXT, UsageRight.FORM_ONLINE, UsageRight.SIGNATURE_MODIFY, UsageRight.EF_CREATE, UsageRight.EF_DELETE, UsageRight.EF_MODIFY, UsageRight.EF_IMPORT)) {
+            shown.line(Shown.arm(1463, one_));
+            shown.line(Shown.text(one_.entry()));
+            shown.line(Shown.text(one_.nameValue()));
+        }
+        for (ClearSignatureError one_ : java.util.List.of(new ClearSignatureError.NoSuchField("t1\u00e9"), new ClearSignatureError.NotASignatureField("t2\u00e9"), new ClearSignatureError.NotSigned("t3\u00e9"), new ClearSignatureError.IsCertification(Certification.NO_CHANGES), new ClearSignatureError.IsNoCertification("t5\u00e9"), new ClearSignatureError.Certified(null), new ClearSignatureError.Locked("t8\u00e9"))) {
+            shown.line(one_.show());
+        }
+        for (UsageRights one_ : java.util.List.of(new UsageRights(java.util.List.of(UsageRight.DOCUMENT_FULL_SAVE, UsageRight.ANNOTS_CREATE), false, "t6\u00e9", "t8\u00e9", java.util.List.of(new IgnoredRight("t11\u00e9", null), new IgnoredRight("t14\u00e9", "t16\u00e9"))), new UsageRights(java.util.List.of(UsageRight.ANNOTS_CREATE, UsageRight.ANNOTS_DELETE), false, null, null, java.util.List.of(new IgnoredRight("t25\u00e9", "t27\u00e9"), new IgnoredRight("t29\u00e9", null))))) {
+            shown.line(one_.show());
+        }
         shown.line(Shown.unsigned(VerdictModule.MAX_SIGNATURE_WORK_MULTIPLE));
     }
 
@@ -4778,12 +4805,53 @@ final class Projected {
             shown.line(Shown.bool(one_.blendsAsRgb()));
             shown.line(Shown.text(one_.nameValue()));
         }
+        PwgType samples_ = PwgType.fromKeyword("sgray_8");
+        shown.line(Shown.option(samples_.keyword(), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(samples_.pixelFormat(), v0 -> v0.show()));
+        PwgRaster stream_ = PwgRaster.new_(3L);
+        stream_.add(page_.render(RenderOptions.defaults().withScale(0.25).withFormat(new PixelFormat.Gray8())), PwgPage.new_(samples_, 18L).withCopies(2L));
+        shown.line(Shown.bytes(stream_.take()));
+        stream_.addBilevel(list_.renderBilevel(small_, Screening.ORDERED_DITHER), PwgPage.new_(PwgType.fromKeyword("black_1"), 18L));
+        Separations plates_ = Separations.new_(2L, 1L, java.util.List.of(Plate.new_(new byte[] {66, 108, 97, 99, 107}, PlateKind.PROCESS, new byte[] {0, -1})));
+        stream_.addSeparations(plates_, PwgPage.new_(PwgType.fromKeyword("black_8"), 18L));
+        shown.fails(() -> stream_.add(page_.render(small_), PwgPage.new_(samples_, 18L).withPageSize(java.util.List.of(1L, 1L))), e -> ((PwgError) e).show());
+        for (PwgError one_ : java.util.List.of(new PwgError.Type(new PwgType(new PwgColorSpace.Black(), 3)), new PwgError.Picture(), new PwgError.Samples(new PwgType(new PwgColorSpace.Srgb(), 6)), new PwgError.Resolution(), new PwgError.PageSize(java.util.List.of(8L, 9L)), new PwgError.LeadingEdge(PwgEdge.LONG_EDGE_FIRST), new PwgError.ImageBox(new PixelRegion(12L, 13L, 14L, 15L)), new PwgError.AlternatePrimary(new byte[] {16, 0, -1}), new PwgError.Text("t17\u00e9"), new PwgError.MediaPosition(new PwgMediaPosition.MainRoll()), new PwgError.VendorData(19L), new PwgError.Pages(20L, 21L))) {
+            shown.line(one_.show());
+        }
+        for (PwgImageBox one_ : java.util.List.of(new PwgImageBox.Unknown(), new PwgImageBox.Measured(), new PwgImageBox.Stated(new PixelRegion(2L, 3L, 4L, 5L)))) {
+            shown.line(one_.show());
+        }
+        for (PwgMediaPosition one_ : java.util.List.of(new PwgMediaPosition.Auto(), new PwgMediaPosition.Main(), new PwgMediaPosition.Alternate(), new PwgMediaPosition.LargeCapacity(), new PwgMediaPosition.Manual(), new PwgMediaPosition.Envelope(), new PwgMediaPosition.Disc(), new PwgMediaPosition.Photo(), new PwgMediaPosition.Hagaki(), new PwgMediaPosition.MainRoll(), new PwgMediaPosition.AlternateRoll(), new PwgMediaPosition.Top(), new PwgMediaPosition.Middle(), new PwgMediaPosition.Bottom(), new PwgMediaPosition.Side(), new PwgMediaPosition.Left(), new PwgMediaPosition.Right(), new PwgMediaPosition.Center(), new PwgMediaPosition.Rear(), new PwgMediaPosition.ByPassTray(), new PwgMediaPosition.Tray(1), new PwgMediaPosition.Roll(2))) {
+            shown.line(one_.show());
+        }
+        for (PwgOrientation one_ : java.util.List.of(PwgOrientation.PORTRAIT, PwgOrientation.LANDSCAPE, PwgOrientation.REVERSE_PORTRAIT, PwgOrientation.REVERSE_LANDSCAPE)) {
+            shown.line(Shown.arm(1448, one_));
+        }
+        for (PwgQuality one_ : java.util.List.of(PwgQuality.DEFAULT, PwgQuality.DRAFT, PwgQuality.NORMAL, PwgQuality.HIGH)) {
+            shown.line(Shown.arm(1450, one_));
+        }
+        for (PwgSheetBack one_ : java.util.List.of(PwgSheetBack.NORMAL, PwgSheetBack.MANUAL_TUMBLE, PwgSheetBack.ROTATED, PwgSheetBack.FLIPPED)) {
+            shown.line(Shown.arm(1452, one_));
+        }
+        for (PwgSides one_ : java.util.List.of(PwgSides.ONE_SIDED, PwgSides.TWO_SIDED_LONG_EDGE, PwgSides.TWO_SIDED_SHORT_EDGE)) {
+            shown.line(Shown.arm(1453, one_));
+        }
+        for (PwgWhen one_ : java.util.List.of(PwgWhen.NEVER, PwgWhen.AFTER_DOCUMENT, PwgWhen.AFTER_JOB, PwgWhen.AFTER_SET, PwgWhen.AFTER_PAGE)) {
+            shown.line(Shown.arm(1456, one_));
+        }
+        for (PwgEdge one_ : java.util.List.of(PwgEdge.SHORT_EDGE_FIRST, PwgEdge.LONG_EDGE_FIRST)) {
+            shown.line(Shown.arm(1444, one_));
+        }
+        for (PwgColorSpace one_ : java.util.List.of(new PwgColorSpace.Black(), new PwgColorSpace.Sgray(), new PwgColorSpace.Srgb(), new PwgColorSpace.AdobeRgb(), new PwgColorSpace.Rgb(), new PwgColorSpace.Cmyk(), new PwgColorSpace.Device(1))) {
+            shown.line(one_.show());
+        }
         shown.line(Shown.bytes(list_.commandStream()));
         shown.line(Shown.bool(list_.isEmpty()));
         shown.line(Shown.bool(list_.isRetained()));
         shown.line(Shown.signed(list_.pageIndex()));
         list_.renderProgressively(new RenderOptions(1.75, 2.75, new PixelFormat.GrayA8(), null, false, true, false, true, ArtworkRendering.ALWAYS, null, false, true, null, null, null, true, 18, 19, HardEdge.CENTRE, null, null, 23, false, Hinting.FONT, false, true, false, null, new LayerOptions(null, java.util.List.of(), null, new LayerUser(null, null, null)), new Parallelism.Threads(39L), null, new Cull(false, true, false, true, false), new Black(false, true), false, true, null, true, null));
         shown.line(Shown.object(1297));
+        shown.tries(() -> { var v = stream_.finish(); return Shown.bytes(v); }, e -> ((PwgError) e).show());
         for (PathItem one_ : java.util.List.of(new PathItem(ItemKind.FILL, java.util.List.of(new PathSegment.MoveTo(3.75, 4.75), new PathSegment.LineTo(6.75, 7.75)), true, new Paint(new byte[] {12, 0, -1}, java.util.List.of(14, 15, 16), null, ColorFamily.GRAY, null, null, 20.75), new Paint(new byte[] {24, 0, -1}, java.util.List.of(26, 27, 28), null, ColorFamily.GRAY, null, null, 32.75), new LineState(35.75, LineCap.BUTT, LineJoin.MITER, 38.75, java.util.List.of(40.75, 41.75), 42.75), java.util.List.of(44.75, 45.75, 46.75, 47.75, 48.75, 49.75), TinkerPdf.BlendMode.NORMAL, false, 54L, java.util.List.of(56L, 57L), java.util.List.of(59L, 60L), true, new Tuple4<>(63.75, 64.75, 65.75, 66.75), new Tuple4<>(69.75, 70.75, 71.75, 72.75)), new PathItem(ItemKind.STROKE, java.util.List.of(new PathSegment.LineTo(76.75, 77.75), new PathSegment.CurveTo(79.75, 80.75, 81.75, 82.75, 83.75, 84.75)), false, null, null, null, java.util.List.of(90.75, 91.75, 92.75, 93.75, 94.75, 95.75), TinkerPdf.BlendMode.MULTIPLY, false, null, java.util.List.of(101L, 102L), java.util.List.of(104L, 105L), false, null, null))) {
             shown.line(one_.show());
             shown.line(Shown.option(one_.pageWidth(), v0 -> Shown.real(v0)));
@@ -4875,6 +4943,7 @@ final class Projected {
         for (StagedRule one_ : java.util.List.of(new StagedRule("t1\u00e9", "t2\u00e9", "t3\u00e9"), new StagedRule("t4\u00e9", "t5\u00e9", "t6\u00e9"))) {
             shown.line(one_.show());
         }
+        shown.line(Shown.unsigned(Facade.MAX_JUDGED_MULTIPLE));
         shown.line(Shown.list(Facade.PDFA_STAGED, v0 -> v0.show()));
         shown.line(Shown.list(Facade.PDFUA_STAGED, v0 -> v0.show()));
         shown.line(Shown.list(Facade.PDFUA_UNDECIDABLE, v0 -> v0.show()));

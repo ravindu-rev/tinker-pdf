@@ -1040,6 +1040,18 @@ public sealed interface WarningKind extends Value {
         }
     }
 
+    /**
+     * The <code>/W</code> or the <code>/W2</code> of a font has more numbers, with those of the lists that
+     * it names as often as it does, than an array has (<code>limits::MAX_ARRAY_LEN</code>),
+     * and those from there on were not read.
+     */
+    record FontWidthsTruncated() implements WarningKind {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(53, 98, 0);
+        }
+    }
+
     /** Reads one, which a call that answers with it does. */
     static WarningKind read(BlockReader r) {
         int arm = r.record(53);
@@ -1142,6 +1154,7 @@ public sealed interface WarningKind extends Value {
             case 95 -> r.done(r.more(1), new RichText(RichTextFault.read(r)));
             case 96 -> r.done(r.more(0), new EmbeddedFileChecksum());
             case 97 -> r.done(r.more(0), new EmbeddedFileSize());
+            case 98 -> r.done(r.more(0), new FontWidthsTruncated());
             default -> throw BlockReader.unknown("WarningKind", arm);
         };
     }

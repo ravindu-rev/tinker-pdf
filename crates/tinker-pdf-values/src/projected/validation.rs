@@ -1273,6 +1273,7 @@ impl Take for tinker_pdf::PdfAVerdict {
                 Take::take(self.flavour, cx),
                 Take::take(self.findings, cx),
                 Take::take(self.coverage, cx),
+                Take::take(self.unreached, cx),
             ],
         }
     }
@@ -1281,11 +1282,12 @@ impl Take for tinker_pdf::PdfAVerdict {
 impl<'a> Make<'a> for tinker_pdf::PdfAVerdict {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 1281, "a PdfAVerdict")?;
-        over(fields, 3)?;
+        over(fields, 4)?;
         Ok(tinker_pdf::PdfAVerdict {
             flavour: field(fields, 0, "flavour", cx, None)?,
             findings: field(fields, 1, "findings", cx, None)?,
             coverage: field(fields, 2, "coverage", cx, None)?,
+            unreached: field(fields, 3, "unreached", cx, None)?,
         })
     }
 }
@@ -1417,6 +1419,7 @@ impl Take for tinker_pdf::PdfUaVerdict {
                 Take::take(self.findings, cx),
                 Take::take(self.coverage, cx),
                 Take::take(self.abstained, cx),
+                Take::take(self.unreached, cx),
             ],
         }
     }
@@ -1425,12 +1428,13 @@ impl Take for tinker_pdf::PdfUaVerdict {
 impl<'a> Make<'a> for tinker_pdf::PdfUaVerdict {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 1287, "a PdfUaVerdict")?;
-        over(fields, 4)?;
+        over(fields, 5)?;
         Ok(tinker_pdf::PdfUaVerdict {
             part: field(fields, 0, "part", cx, None)?,
             findings: field(fields, 1, "findings", cx, None)?,
             coverage: field(fields, 2, "coverage", cx, None)?,
             abstained: field(fields, 3, "abstained", cx, None)?,
+            unreached: field(fields, 4, "unreached", cx, None)?,
         })
     }
 }
@@ -1593,6 +1597,7 @@ impl Take for tinker_pdf::PdfXVerdict {
                 Take::take(self.findings, cx),
                 Take::take(self.coverage, cx),
                 Take::take(self.abstained, cx),
+                Take::take(self.unreached, cx),
             ],
         }
     }
@@ -1601,13 +1606,14 @@ impl Take for tinker_pdf::PdfXVerdict {
 impl<'a> Make<'a> for tinker_pdf::PdfXVerdict {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 1294, "a PdfXVerdict")?;
-        over(fields, 5)?;
+        over(fields, 6)?;
         Ok(tinker_pdf::PdfXVerdict {
             claim: field(fields, 0, "claim", cx, None)?,
             flavour: field(fields, 1, "flavour", cx, None)?,
             findings: field(fields, 2, "findings", cx, None)?,
             coverage: field(fields, 3, "coverage", cx, None)?,
             abstained: field(fields, 4, "abstained", cx, None)?,
+            unreached: field(fields, 5, "unreached", cx, None)?,
         })
     }
 }
@@ -1634,6 +1640,73 @@ impl<'a> Make<'a> for tinker_pdf::StagedRule {
             clause: lasting(fields, 0, "clause")?,
             rule: lasting(fields, 1, "rule")?,
             because: lasting(fields, 2, "because")?,
+        })
+    }
+}
+
+impl Take for tinker_pdf::Unreached {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1457,
+            arm: 0,
+            fields: vec![
+                Take::take(self.what, cx),
+                Take::take(self.page, cx),
+                Take::take(self.object, cx),
+            ],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::Unreached {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1457, "a Unreached")?;
+        over(fields, 3)?;
+        Ok(tinker_pdf::Unreached {
+            what: field(fields, 0, "what", cx, None)?,
+            page: field(fields, 1, "page", cx, None)?,
+            object: field(fields, 2, "object", cx, None)?,
+        })
+    }
+}
+
+impl Take for tinker_pdf::UnreachedPart {
+    fn take(self, _: &Cx) -> Node {
+        let arm = match self {
+            tinker_pdf::UnreachedPart::Pages => 0,
+            tinker_pdf::UnreachedPart::Content => 1,
+            tinker_pdf::UnreachedPart::Form => 2,
+            tinker_pdf::UnreachedPart::Stream => 3,
+            tinker_pdf::UnreachedPart::Annotations => 4,
+            tinker_pdf::UnreachedPart::Fonts => 5,
+            tinker_pdf::UnreachedPart::Colours => 6,
+            tinker_pdf::UnreachedPart::Metadata => 7,
+            tinker_pdf::UnreachedPart::Packet => 8,
+            tinker_pdf::UnreachedPart::Structure => 9,
+            tinker_pdf::UnreachedPart::Objects => 10,
+            tinker_pdf::UnreachedPart::Object => 11,
+            _ => return Node::Nothing,
+        };
+        Node::Arm { of: 1458, arm }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::UnreachedPart {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        Ok(match plain(node, 1458, "a UnreachedPart")? {
+            0 => tinker_pdf::UnreachedPart::Pages,
+            1 => tinker_pdf::UnreachedPart::Content,
+            2 => tinker_pdf::UnreachedPart::Form,
+            3 => tinker_pdf::UnreachedPart::Stream,
+            4 => tinker_pdf::UnreachedPart::Annotations,
+            5 => tinker_pdf::UnreachedPart::Fonts,
+            6 => tinker_pdf::UnreachedPart::Colours,
+            7 => tinker_pdf::UnreachedPart::Metadata,
+            8 => tinker_pdf::UnreachedPart::Packet,
+            9 => tinker_pdf::UnreachedPart::Structure,
+            10 => tinker_pdf::UnreachedPart::Objects,
+            11 => tinker_pdf::UnreachedPart::Object,
+            other => return Err(no_arm(other, "a UnreachedPart")),
         })
     }
 }

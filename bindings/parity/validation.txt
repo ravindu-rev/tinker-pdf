@@ -1,16 +1,16 @@
-1281.0{none, [1220.0{1218.0{"6.7.2"}, none, 1234.0{}}, 1220.0{1218.0{"6.3.4"}, 31.0{6, 0}, 1234.58{"Type1"}}, 1220.0{1218.0{"6.2.3.3"}, none, 1234.84{"DeviceGray"}}, 1220.0{1218.0{"6.2.3.3"}, none, 1234.84{"DeviceRGB"}}], 1279.0{true, true, true, true, true}}
+1281.0{none, [1220.0{1218.0{"6.7.2"}, none, 1234.0{}}, 1220.0{1218.0{"6.3.4"}, 31.0{6, 0}, 1234.58{"Type1"}}, 1220.0{1218.0{"6.2.3.3"}, none, 1234.84{"DeviceGray"}}, 1220.0{1218.0{"6.2.3.3"}, none, 1234.84{"DeviceRGB"}}], 1279.0{true, true, true, true, true}, []}
 false
-1281.0{none, [1220.0{1218.0{"6.7.2"}, none, 1234.0{}}], 1279.0{true, false, false, false, false}}
+1281.0{none, [1220.0{1218.0{"6.7.2"}, none, 1234.0{}}], 1279.0{true, false, false, false, false}, []}
 1279.0{false, true, false, false, false}
-1287.0{none, [1220.0{1218.0{"5"}, none, 1234.89{}}, 1220.0{1218.0{"7.1"}, none, 1234.0{}}, 1220.0{1218.0{"7.1"}, none, 1234.102{}}, 1220.0{1218.0{"7.1"}, none, 1234.71{}}, 1220.0{1218.0{"7.18.3"}, 31.0{3, 0}, 1234.125{none}}, 1220.0{1218.0{"7.18.1"}, 31.0{9, 0}, 1234.123{"Link"}}, 1220.0{1218.0{"7.18.5"}, 31.0{9, 0}, 1234.126{}}, 1220.0{1218.0{"7.18.1"}, 31.0{16, 0}, 1234.123{"Stamp"}}, 1220.0{1218.0{"7.18.1"}, 31.0{18, 0}, 1234.123{"Square"}}, 1220.0{1218.0{"7.18.1"}, 31.0{20, 0}, 1234.123{"Circle"}}, 1220... <5524:69483b489ddcd06a>
+1287.0{none, [1220.0{1218.0{"5"}, none, 1234.89{}}, 1220.0{1218.0{"7.1"}, none, 1234.0{}}, 1220.0{1218.0{"7.1"}, none, 1234.102{}}, 1220.0{1218.0{"7.1"}, none, 1234.71{}}, 1220.0{1218.0{"7.18.3"}, 31.0{3, 0}, 1234.125{none}}, 1220.0{1218.0{"7.18.1"}, 31.0{9, 0}, 1234.123{"Link"}}, 1220.0{1218.0{"7.18.5"}, 31.0{9, 0}, 1234.126{}}, 1220.0{1218.0{"7.18.1"}, 31.0{16, 0}, 1234.123{"Stamp"}}, 1220.0{1218.0{"7.18.1"}, 31.0{18, 0}, 1234.123{"Square"}}, 1220.0{1218.0{"7.18.1"}, 31.0{20, 0}, 1234.123{"Circle"}}, 1220... <5528:21f5ac56a9c06332>
 false
-1287.0{none, [1220.0{1218.0{"7.1"}, none, 1234.71{}}, 1220.0{1218.0{"7.18.3"}, 31.0{3, 0}, 1234.125{none}}, 1220.0{1218.0{"7.18.1"}, 31.0{9, 0}, 1234.123{"Link"}}, 1220.0{1218.0{"7.18.5"}, 31.0{9, 0}, 1234.126{}}, 1220.0{1218.0{"7.18.1"}, 31.0{16, 0}, 1234.123{"Stamp"}}, 1220.0{1218.0{"7.18.1"}, 31.0{18, 0}, 1234.123{"Square"}}, 1220.0{1218.0{"7.18.1"}, 31.0{20, 0}, 1234.123{"Circle"}}, 1220.0{1218.0{"7.18.1"}, 31.0{3, 0}, 1234.123{"Underline"}}, 1220.0{1218.0{"7.18.3"}, 31.0{4, 0}, 1234.125{none}}, 1220.0{... <5351:63da34f7c7510687>
+1287.0{none, [1220.0{1218.0{"7.1"}, none, 1234.71{}}, 1220.0{1218.0{"7.18.3"}, 31.0{3, 0}, 1234.125{none}}, 1220.0{1218.0{"7.18.1"}, 31.0{9, 0}, 1234.123{"Link"}}, 1220.0{1218.0{"7.18.5"}, 31.0{9, 0}, 1234.126{}}, 1220.0{1218.0{"7.18.1"}, 31.0{16, 0}, 1234.123{"Stamp"}}, 1220.0{1218.0{"7.18.1"}, 31.0{18, 0}, 1234.123{"Square"}}, 1220.0{1218.0{"7.18.1"}, 31.0{20, 0}, 1234.123{"Circle"}}, 1220.0{1218.0{"7.18.1"}, 31.0{3, 0}, 1234.123{"Underline"}}, 1220.0{1218.0{"7.18.3"}, 31.0{4, 0}, 1234.125{none}}, 1220.0{... <5355:6b76a16c1be4669f>
 1284.0{false, false, false, true}
-1294.0{none, none, [], 1291.0{false, false, false}, []}
+1294.0{none, none, [], 1291.0{false, false, false}, [], []}
 true
-1294.0{none, none, [], 1291.0{false, false, false}, []}
+1294.0{none, none, [], 1291.0{false, false, false}, [], []}
 1291.0{false, false, false}
-1281.0{1235.0{1275.1, 1259.1}, [], 1279.0{true, true, true, true, true}}
+1281.0{1235.0{1275.1, 1259.1}, [], 1279.0{true, true, true, true, true}, []}
 1259.0
 65
 1259.1
@@ -241,6 +241,7 @@ false
 1291.0{true, false, false}
 1313.0{"t1\xc3\xa9", "t2\xc3\xa9", "t3\xc3\xa9"}
 1313.0{"t4\xc3\xa9", "t5\xc3\xa9", "t6\xc3\xa9"}
+256
 [1313.0{"6.6.2.3", "the predefined schemas' value types that have no published grammar, or that have one and no fixture: Rational, URI, URL, GPSCoordinate, XPath, Locale, MIMEType, ProperName, AgentName, RenditionClass, and a structure's own fields", "the shape of the serialisation is read against `Shape`, and the text of a value is read against `Item` for the four types the corpus exercises - Integer, Real, Boolean, Date, each against the grammar the XMP specification prints. The types above are not read: ... <17540:4950ceb579d84708>
 [1285.0{1286.0, "7.1", "content is either an /Artifact or tagged real content, and neither nests inside the other", "it is a question about every operator a page draws and the marked-content scopes open at it, which is the real-content group over the recording device (design/pdfua.md milestone 5); a walk over dictionaries cannot answer it"}, 1285.0{1286.0, "7.2", "table regularity: cells that intersect, and rows and columns that disagree across /RowSpan and /ColSpan (veraPDF's 7.2-15 and 7.2-41 to 7.2-43)",... <4657:35165dd6a46ad132>
 [1285.0{1286.0, "7.1", "that the tagging is correct: the content is tagged in the order a person reads it, each element's type is the one its content is, and nothing relies on colour or contrast alone", "whether the reading order is the author's, and whether a /P is a paragraph, is visible only to a person reading the page"}, 1285.0{1286.0, "7.2", "that the natural language stated is the language the text is in", "a reader can tell a language tag is well formed and cannot tell it is the right one"}, 1285.0{... <1576:264e54b36edd654a>

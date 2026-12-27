@@ -582,6 +582,7 @@ impl Take for tinker_pdf::WarningKind {
             tinker_pdf::WarningKind::RichText(a0) => (95, vec![Take::take(a0, cx)]),
             tinker_pdf::WarningKind::EmbeddedFileChecksum => (96, vec![]),
             tinker_pdf::WarningKind::EmbeddedFileSize => (97, vec![]),
+            tinker_pdf::WarningKind::FontWidthsTruncated => (98, vec![]),
         };
         Node::Record {
             of: 53,
@@ -998,6 +999,10 @@ impl<'a> Make<'a> for tinker_pdf::WarningKind {
             97 => {
                 over(fields, 0)?;
                 tinker_pdf::WarningKind::EmbeddedFileSize
+            }
+            98 => {
+                over(fields, 0)?;
+                tinker_pdf::WarningKind::FontWidthsTruncated
             }
             other => return Err(no_arm(other, "a WarningKind")),
         })

@@ -61,7 +61,7 @@ module TinkerPdf
   # Markup:: A content document's markup could not be read to the end, or had no element in it at all (gap 31, milestone 8).
   # Svg:: What an SVG content document asked for that this build did not draw (Tier 4's SVG lane, milestone 7).
   # SvgImageUnresolved:: An `<image>` inside an SVG content document whose reference this build did not resolve into a picture, with the number of them on that page.
-  # ImageNotDrawn:: An `<img>` in an XHTML content document that **did not become a box on the page**, with the number of them in that document that failed the same way.
+  # ImageNotDrawn:: An `<img>` in an XHTML content document that **did not become a box on the page**, or an `<object>` that did not and that has nothing in it to be shown instead, with the number of them in that document that failed the same way.
   # BackgroundImageNotDrawn:: A `background-image` (`css-backgrounds-3` §2.2) that did not reach the page: its `url()` named nothing the container holds, or bytes that are no picture this build reads.
   # StylesheetUnresolved:: A `<link rel="stylesheet">`, or an `@import` of one of the document's sheets, that produced no sheet, so the document was set **without rules its author wrote** (tier 5's formats row).
   # StylesheetRefused:: A stylesheet of the document, linked or a `<style>` element's, past one of the style reader's bounds: longer than one sheet may be, or one that spends what is left of the rules, declarations or tokens a document may have. None of its rules apply.
@@ -78,6 +78,7 @@ module TinkerPdf
   # LanguageTagIgnored:: Language declarations this build did not carry into the structure tree as `/Lang` (ISO 32000-1 14.9.2), because they are not shaped like a language tag — `en_US`, a stray space, a script name with no language before it.
   # ElementNamesUnmapped:: Element names this build wrote as their standard structure type rather than as themselves, because the document's `/RoleMap` (ISO 32000-1 14.7.3) already held `MAX_DICT_ENTRIES` names — the most entries of one dictionary this engine's reader keeps, so a mapping past it would be written and then dropped on read, and its elements would read as types no standard defines.
   # FramesLeftOut:: An animated GIF or WebP that was opened by itself, of which each frame is a page, has more frames than there are pages. A bound came first: on the pages of a document (`MAX_CBZ_PAGES`), on its size (`MAX_SYNTHESISED_PDF`), on the samples of an animation's frames together (`tinker_pdf_filters::MAX_ANIMATION_SAMPLES`), or on those of one picture, where the canvas that the frames are put on is past it. The pages before the bound are all there, so the document is one that stops short.
+  # EncryptedResource:: A file of a book's container is encrypted, and this build has no key to it (OCF, EPUB 3.3 §4.2.6.3.2).
   ArchiveWarning = Values.arms(
     338, 'ArchiveWarning',
     Zip: [0, { value: '#396;' }],
@@ -115,7 +116,8 @@ module TinkerPdf
     OutlineUnwritable: [32, {}],
     LanguageTagIgnored: [33, { item: 't', tags: 'z' }],
     ElementNamesUnmapped: [34, { item: 't', names: 'z' }],
-    FramesLeftOut: [35, { frames: 'z' }]
+    FramesLeftOut: [35, { frames: 'z' }],
+    EncryptedResource: [36, { item: 't' }]
   )
 
   # What this crate could not honour, said out loud.
@@ -689,6 +691,7 @@ module TinkerPdf
   # Fallback:: §3.5.1's fallback chain does not reach an EPUB content document.
   # NotStyled:: The cascade refused the document: one of `tinker-pdf-css`'s caps fired.
   # NotFragmented:: Layout or fragmentation refused the document: one of `tinker-pdf-layout`'s caps fired, or the page box has no usable area.
+  # Encrypted:: The content document is encrypted, and this build has no key to it (`ocf::Ocf::is_encrypted`). The pages of a book that are not encrypted are drawn all the same: OCF encrypts each file by itself (§4.2.6.3.2).
   SpineDefect = Values.arms(
     402, 'SpineDefect',
     IdrefUnresolved: [0, {}],
@@ -697,7 +700,8 @@ module TinkerPdf
     SvgUnreadable: [3, { value: '#354;' }],
     Fallback: [4, { value: '#417;' }],
     NotStyled: [5, {}],
-    NotFragmented: [6, {}]
+    NotFragmented: [6, {}],
+    Encrypted: [7, {}]
   )
 
   # What translating a document written in another language into the EPUB

@@ -8,37 +8,44 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param certification The certification in force, when this signature certifies the document: the one it was made with, whatever a later revision has its dictionary say.
  * @param fieldLock The fields this signature locks, when it locks any, by what it was made with too.
  * @param changes Every object a revision after the signed bytes wrote, freed or added.
+ * @param usageRights What this signature granted, when it is one that grants usage rights.
  */
-public record Modifications(Certification certification, FieldLock fieldLock, java.util.List<Modification> changes) implements Value {
+public record Modifications(Certification certification, FieldLock fieldLock, java.util.List<Modification> changes, UsageRights usageRights) implements Value {
     static Modifications read(BlockReader r) {
         r.record(1264);
-        return r.done(r.more(3), new Modifications(r.option(x0 -> r.arm(1214, Certification.values())), r.option(FieldLock::read), r.list(Modification::read)));
+        return r.done(r.more(4), new Modifications(r.option(x0 -> r.arm(1214, Certification.values())), r.option(FieldLock::read), r.list(Modification::read), r.option(UsageRights::read)));
     }
 
     @Override
     public void write(BlockWriter w) {
-        w.record(1264, 0, 3);
+        w.record(1264, 0, 4);
         w.arm(1214, certification);
         w.value(fieldLock);
         w.list(changes, (x0, v0) -> w.value(v0));
+        w.value(usageRights);
     }
 
     /** The same with another {@link #certification}. */
     public Modifications withCertification(Certification certification) {
-        return new Modifications(certification, fieldLock, changes);
+        return new Modifications(certification, fieldLock, changes, usageRights);
     }
 
     /** The same with another {@link #fieldLock}. */
     public Modifications withFieldLock(FieldLock fieldLock) {
-        return new Modifications(certification, fieldLock, changes);
+        return new Modifications(certification, fieldLock, changes, usageRights);
     }
 
     /** The same with another {@link #changes}. */
     public Modifications withChanges(java.util.List<Modification> changes) {
-        return new Modifications(certification, fieldLock, changes);
+        return new Modifications(certification, fieldLock, changes, usageRights);
     }
 
-    /** The changes the certification does not permit. */
+    /** The same with another {@link #usageRights}. */
+    public Modifications withUsageRights(UsageRights usageRights) {
+        return new Modifications(certification, fieldLock, changes, usageRights);
+    }
+
+    /** The changes that what the signature says does not permit. */
     public java.util.List<Modification> disallowed() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);

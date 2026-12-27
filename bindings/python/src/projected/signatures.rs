@@ -125,7 +125,7 @@ fn field_lock_locks(
     crossing::give(py, tinker_pdf::FieldLock::locks(&this, field), "b", &cx)
 }
 
-/// The changes the certification does not permit.
+/// The changes that what the signature says does not permit.
 #[pyfunction]
 #[pyo3(name = "disallowed", signature = (this))]
 fn modifications_disallowed(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
@@ -270,6 +270,73 @@ fn verdict_is_trusted(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<Py
     crossing::give(py, tinker_pdf::Verdict::is_trusted(&this), "b", &cx)
 }
 
+/// The entry of the transform's parameters that names it, such as `Annots`.
+#[pyfunction]
+#[pyo3(name = "entry", signature = (this))]
+fn usage_right_entry(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#1463;", "usage_right")?;
+    let this: tinker_pdf::signature::UsageRight = crossing::made(&this, "usage_right", &cx)?;
+    crossing::give(py, tinker_pdf::signature::UsageRight::entry(this), "t", &cx)
+}
+
+/// Its name in that entry, such as `Create`.
+#[pyfunction]
+#[pyo3(name = "name", signature = (this))]
+fn usage_right_name(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = crossing::node(this, "#1463;", "usage_right")?;
+    let this: tinker_pdf::signature::UsageRight = crossing::made(&this, "usage_right", &cx)?;
+    crossing::give(py, tinker_pdf::signature::UsageRight::name(this), "t", &cx)
+}
+
+/// Takes the signature out of the signature field called `field` (12.7.4.5), which is a place
+/// to sign again.
+#[pyfunction]
+#[pyo3(name = "clear", signature = (editor, field))]
+fn signature_clear(
+    py: Python<'_>,
+    editor: &Bound<'_, crate::objects::PyEditor>,
+    field: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let mut editor = editor.try_borrow_mut()?;
+    let editor = crossing::changed(&mut *editor, "editor")?;
+    let field = crossing::node(field, "t", "field")?;
+    let field: &str = crossing::made(&field, "field", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::signature::clear(editor, field))
+            .map_err(|error| crossing::refused(py, error, "#1460;", &cx))?,
+        "#1461;",
+        &cx,
+    )
+}
+
+/// `clear` for the signature that certifies the document (12.8.2.2), and its certification
+/// with it: the catalog's `/Perms` no longer names one (12.8.4), and what it did not permit
+/// may be done.
+#[pyfunction]
+#[pyo3(name = "clear_certification", signature = (editor, field))]
+fn signature_clear_certification(
+    py: Python<'_>,
+    editor: &Bound<'_, crate::objects::PyEditor>,
+    field: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let mut editor = editor.try_borrow_mut()?;
+    let editor = crossing::changed(&mut *editor, "editor")?;
+    let field = crossing::node(field, "t", "field")?;
+    let field: &str = crossing::made(&field, "field", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::signature::clear_certification(editor, field))
+            .map_err(|error| crossing::refused(py, error, "#1460;", &cx))?,
+        "#1461;",
+        &cx,
+    )
+}
+
 /// Puts what the area has in the module.
 pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     static_method(
@@ -367,6 +434,30 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "VerdictValue",
         "is_trusted",
         wrap_pyfunction!(verdict_is_trusted, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "UsageRight",
+        "entry",
+        wrap_pyfunction!(usage_right_entry, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "UsageRight",
+        "name",
+        wrap_pyfunction!(usage_right_name, module)?.into_any(),
+    )?;
+    add(
+        module,
+        "signature",
+        "clear",
+        wrap_pyfunction!(signature_clear, module)?.into_any(),
+    )?;
+    add(
+        module,
+        "signature",
+        "clear_certification",
+        wrap_pyfunction!(signature_clear_certification, module)?.into_any(),
     )?;
     add(
         module,

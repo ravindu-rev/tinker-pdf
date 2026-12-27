@@ -28,4 +28,47 @@ public record Separations(long width, long height, java.util.List<Plate> plates,
         w.list(warnings, (x0, v0) -> w.value(v0));
         w.value(stats);
     }
+
+    /** The same with another {@link #width}. */
+    public Separations withWidth(long width) {
+        return new Separations(width, height, plates, alpha, warnings, stats);
+    }
+
+    /** The same with another {@link #height}. */
+    public Separations withHeight(long height) {
+        return new Separations(width, height, plates, alpha, warnings, stats);
+    }
+
+    /** The same with another {@link #plates}. */
+    public Separations withPlates(java.util.List<Plate> plates) {
+        return new Separations(width, height, plates, alpha, warnings, stats);
+    }
+
+    /** The same with another {@link #alpha}. */
+    public Separations withAlpha(byte[] alpha) {
+        return new Separations(width, height, plates, alpha, warnings, stats);
+    }
+
+    /** The same with another {@link #warnings}. */
+    public Separations withWarnings(java.util.List<RenderWarning> warnings) {
+        return new Separations(width, height, plates, alpha, warnings, stats);
+    }
+
+    /** The same with another {@link #stats}. */
+    public Separations withStats(Stats stats) {
+        return new Separations(width, height, plates, alpha, warnings, stats);
+    }
+
+    /**
+     * Separations of a caller's own, for what takes a page's: on paper, with
+     * nothing met and nothing counted. A plate that has fewer tints than there
+     * are pixels is refused by what takes it.
+     */
+    public static Separations new_(long width, long height, java.util.List<Plate> plates) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSeparations.tpdf_separations_new, (int) Crossing.unsigned("width", width, 0xFFFFFFFFL), (int) Crossing.unsigned("height", height, 0xFFFFFFFFL), call.value(w -> { w.list(plates, (x0, v0) -> w.value(v0)); }), out);
+            return call.take(out, Separations::read);
+        }
+    }
 }

@@ -9,8 +9,7 @@ use tinker_pdf_values::{Cx, Held, Node, Share, Take};
 #[allow(unused_imports)]
 use crate::values::{self as crossing, add, method, static_method};
 
-/// What `encryption.xml` said, once it has been agreed that all of it is
-/// obfuscation.
+/// What `encryption.xml` said.
 #[pyclass(name = "EpubOcfEncryption", module = "tinker_pdf")]
 pub struct PyEpubOcfEncryption {
     held: Held<tinker_pdf::epub::ocf::Encryption>,
@@ -144,6 +143,24 @@ fn epub_ocf_encryption_default(py: Python<'_>) -> PyResult<Py<PyAny>> {
     )
 }
 
+/// The encrypted resources, in document order.
+#[pyfunction]
+#[pyo3(name = "encrypted", signature = (this))]
+fn epub_ocf_encryption_encrypted(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::epub_package::PyEpubOcfEncryption>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "epub_ocf_encryption")?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::epub::ocf::Encryption::encrypted(this)),
+        "[#1459;",
+        &cx,
+    )
+}
+
 /// The obfuscated resources, in document order.
 #[pyfunction]
 #[pyo3(name = "entries", signature = (this))]
@@ -202,7 +219,8 @@ fn ocf_default_rendition(
     )
 }
 
-/// What `encryption.xml` said, or an empty answer when there is none.
+/// What `encryption.xml` said, or an empty answer when there is none. What it
+/// says is encrypted is not read from then on (`Ocf::read`).
 #[pyfunction]
 #[pyo3(name = "encryption", signature = (this))]
 fn ocf_encryption(
@@ -239,6 +257,28 @@ fn ocf_index_of(
         py,
         py.detach(|| tinker_pdf::epub::ocf::Ocf::index_of(this, item)),
         "?z",
+        &cx,
+    )
+}
+
+/// Whether an entry is encrypted: by `Ocf::encryption`, once that has been
+/// read, or by the archive itself, which §4.3.2 forbids a container.
+#[pyfunction]
+#[pyo3(name = "is_encrypted", signature = (this, index))]
+fn ocf_is_encrypted(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::epub_package::PyOcf>,
+    index: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "ocf")?;
+    let index = crossing::node(index, "z", "index")?;
+    let index: usize = crossing::made(&index, "index", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::epub::ocf::Ocf::is_encrypted(this, index)),
+        "b",
         &cx,
     )
 }
@@ -377,8 +417,7 @@ fn epub_ocf_parse_container(
     )
 }
 
-/// Parses `META-INF/encryption.xml` far enough to know whether anything real is
-/// encrypted.
+/// Parses `META-INF/encryption.xml` for which resources may be read, and how.
 #[pyfunction]
 #[pyo3(name = "parse_encryption", signature = (bytes, limits))]
 fn epub_ocf_parse_encryption(
@@ -485,8 +524,9 @@ fn epub_package_item_has(
     )
 }
 
-/// §3.5.1's fallback chain, walked from a spine item to the content
-/// document that will actually be laid out.
+/// The content document that a spine item is laid out as: the first of its
+/// manifest fallback chain (§3.5.1), itself included, that asks for nothing
+/// this build does not do, or else the first.
 #[pyfunction]
 #[pyo3(name = "content_document", signature = (this, start))]
 fn epub_package_package_content_document(
@@ -1012,6 +1052,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     method(
         module,
         "EpubOcfEncryption",
+        "encrypted",
+        wrap_pyfunction!(epub_ocf_encryption_encrypted, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "EpubOcfEncryption",
         "entries",
         wrap_pyfunction!(epub_ocf_encryption_entries, module)?.into_any(),
     )?;
@@ -1038,6 +1084,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "Ocf",
         "index_of",
         wrap_pyfunction!(ocf_index_of, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "Ocf",
+        "is_encrypted",
+        wrap_pyfunction!(ocf_is_encrypted, module)?.into_any(),
     )?;
     method(
         module,

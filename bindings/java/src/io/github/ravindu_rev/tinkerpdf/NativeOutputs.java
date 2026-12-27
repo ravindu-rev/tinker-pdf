@@ -24,6 +24,18 @@ final class NativeOutputs {
     static final Native.Function tpdf_vector_page_default =
             Native.lazy("tpdf_vector_page_default", Native.INT, Native.ADDRESS);
 
+    static final Native.Function tpdf_pwg_image_box_default =
+            Native.lazy("tpdf_pwg_image_box_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_pwg_media_position_default =
+            Native.lazy("tpdf_pwg_media_position_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_pwg_raster_free =
+            Native.lazy("tpdf_pwg_raster_free", Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_pwg_vendor_default =
+            Native.lazy("tpdf_pwg_vendor_default", Native.INT, Native.ADDRESS);
+
     static final Native.Function tpdf_color_family_by_count =
             Native.lazy("tpdf_color_family_by_count", Native.INT, Native.LONG, Native.ADDRESS);
 
@@ -164,6 +176,36 @@ final class NativeOutputs {
 
     static final Native.Function tpdf_progressive_render_step =
             Native.lazy("tpdf_progressive_render_step", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS);
+
+    static final Native.Function tpdf_pwg_page_new =
+            Native.lazy("tpdf_pwg_page_new", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_pwg_raster_add =
+            Native.lazy("tpdf_pwg_raster_add", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_pwg_raster_add_bilevel =
+            Native.lazy("tpdf_pwg_raster_add_bilevel", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_pwg_raster_add_separations =
+            Native.lazy("tpdf_pwg_raster_add_separations", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_pwg_raster_finish =
+            Native.lazy("tpdf_pwg_raster_finish", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_pwg_raster_new =
+            Native.lazy("tpdf_pwg_raster_new", Native.INT, Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_pwg_raster_take_value =
+            Native.lazy("tpdf_pwg_raster_take_value", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_pwg_type_from_keyword =
+            Native.lazy("tpdf_pwg_type_from_keyword", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_pwg_type_keyword =
+            Native.lazy("tpdf_pwg_type_keyword", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_pwg_type_pixel_format =
+            Native.lazy("tpdf_pwg_type_pixel_format", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_drawing_padding =
             Native.lazy("tpdf_drawing_padding", Native.DOUBLE);

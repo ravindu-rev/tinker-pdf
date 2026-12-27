@@ -290,12 +290,13 @@ public sealed interface ArchiveWarning extends Value {
 
     /**
      * An <code>&lt;img&gt;</code> in an XHTML content document that **did not become a box on
-     * the page**, with the number of them in that document that failed the
-     * same way.
+     * the page**, or an <code>&lt;object&gt;</code> that did not and that has nothing in it to
+     * be shown instead, with the number of them in that document that failed
+     * the same way.
      *
      * @param item The container path of the content document the <code>&lt;img&gt;</code> is in.
      * @param defect Why it did not reach the page.
-     * @param images How many elements in that document failed that way: <code>&lt;img&gt;</code>s, and those whose <code>::before</code> or <code>::after</code> has the picture in its <code>content</code>.
+     * @param images How many elements in that document failed that way: <code>&lt;img&gt;</code>s, <code>&lt;object&gt;</code>s, and those whose <code>::before</code> or <code>::after</code> has the picture in its <code>content</code>.
      */
     record ImageNotDrawn(String item, ImageDefect defect, long images) implements ArchiveWarning {
         @Override
@@ -577,6 +578,20 @@ public sealed interface ArchiveWarning extends Value {
         }
     }
 
+    /**
+     * A file of a book's container is encrypted, and this build has no key to it
+     * (OCF, EPUB 3.3 §4.2.6.3.2).
+     *
+     * @param item Its container path.
+     */
+    record EncryptedResource(String item) implements ArchiveWarning {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(338, 36, 1);
+            w.text(item);
+        }
+    }
+
     /** Reads one, which a call that answers with it does. */
     static ArchiveWarning read(BlockReader r) {
         int arm = r.record(338);
@@ -617,6 +632,7 @@ public sealed interface ArchiveWarning extends Value {
             case 33 -> r.done(r.more(2), new LanguageTagIgnored(r.text(), r.unsigned()));
             case 34 -> r.done(r.more(2), new ElementNamesUnmapped(r.text(), r.unsigned()));
             case 35 -> r.done(r.more(1), new FramesLeftOut(r.unsigned()));
+            case 36 -> r.done(r.more(1), new EncryptedResource(r.text()));
             default -> throw BlockReader.unknown("ArchiveWarning", arm);
         };
     }

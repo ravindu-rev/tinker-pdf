@@ -208,11 +208,13 @@ module TinkerPdf
     PREPRESS: 3
   )
 
-  # Why `save_archival` wrote no file: every reason there is, each with its clause.
+  # Why `save_archival` wrote no file: every reason there is, those of the standard's each with
+  # its clause.
   #
   # refusals:: What the builder refuses to write under the profile (`ArchivalRefusal`), and what it never meets that the save refuses, each reason once. Where the profile has something against itself, a level that its part does not define for one, that alone.
   # findings:: What else `Document::validate_pdfa` finds against the file that was to be written.
-  NotArchival = Values.struct(1368, 'NotArchival', refusals: '[#99;', findings: '[#1220;')
+  # unreached:: What of the file that was to be written no rule was held to: it has its pages read more than a verdict does (`MAX_JUDGED_MULTIPLE`), or a stream whose filters do not give its data. It says nothing against the document, and the file would claim what nobody has looked at.
+  NotArchival = Values.struct(1368, 'NotArchival', refusals: '[#99;', findings: '[#1220;', unreached: '[#1457;')
 
   # What is weak about an encryption a save was asked for.
   #

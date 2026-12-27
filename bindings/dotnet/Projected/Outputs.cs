@@ -489,6 +489,541 @@ public abstract partial record VectorWarning : IValue
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
+/// <summary>
+/// What a sample of a page's bitmap is: the header's <c>ColorSpace</c> (4.3.1.4,
+/// Table 3).
+/// </summary>
+public abstract partial record PwgColorSpace : IValue
+{
+    private PwgColorSpace() { }
+
+    /// <summary>
+    /// <c>Black</c>: device black, an amount of ink, or of what
+    /// <c>PwgPage::alternate_primary</c> names in its place.
+    /// </summary>
+    public sealed record Black() : PwgColorSpace;
+
+    /// <summary><c>Sgray</c>: the grey of sRGB, 0 black.</summary>
+    public sealed record Sgray() : PwgColorSpace;
+
+    /// <summary><c>Srgb</c>: sRGB's red, green and blue.</summary>
+    public sealed record Srgb() : PwgColorSpace;
+
+    /// <summary><c>AdobeRgb</c>: red, green and blue of Adobe RGB (1998).</summary>
+    public sealed record AdobeRgb() : PwgColorSpace;
+
+    /// <summary><c>Rgb</c>: a device's own red, green and blue.</summary>
+    public sealed record Rgb() : PwgColorSpace;
+
+    /// <summary><c>Cmyk</c>: amounts of cyan, magenta, yellow and black ink.</summary>
+    public sealed record Cmyk() : PwgColorSpace;
+
+    /// <summary><c>Device1</c> to <c>Device15</c>: amounts of as many colorants.</summary>
+    /// <param name="Value"><c>Device1</c> to <c>Device15</c>: amounts of as many colorants.</param>
+    public sealed record Device(byte Value) : PwgColorSpace;
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>
+/// The edge of the paper that goes into the printer first: the header's
+/// <c>LeadingEdge</c> (4.3.2.3, Table 4). A bitmap's first row lies along it.
+/// </summary>
+public enum PwgEdge
+{
+    /// <summary>The short one.</summary>
+    ShortEdgeFirst = 0,
+    /// <summary>The long one.</summary>
+    LongEdgeFirst = 1,
+}
+
+/// <summary>
+/// Why a page was not written into a stream of PWG Raster, or a stream not
+/// finished. Nothing of the page is in the stream.
+/// </summary>
+public abstract partial record PwgError : IValue
+{
+    private PwgError() { }
+
+    /// <summary>The standard has no such type of samples (Table 12).</summary>
+    /// <param name="Value">The standard has no such type of samples (Table 12).</param>
+    public sealed record Type(PwgType Value) : PwgError;
+
+    /// <summary>
+    /// The page has no pixels, or fewer than it says, or lines longer than a
+    /// header can say.
+    /// </summary>
+    public sealed record Picture() : PwgError;
+
+    /// <summary>
+    /// The page's samples aren't of the type its header has, and aren't made
+    /// into it: a bitmap of eight bits for one of sixteen, a destination's
+    /// values for a space they aren't values of, plates of other colorants.
+    /// </summary>
+    /// <param name="Value">The page's samples aren't of the type its header has, and aren't made into it: a bitmap of eight bits for one of sixteen, a destination's values for a space they aren't values of, plates of other colorants.</param>
+    public sealed record Samples(PwgType Value) : PwgError;
+
+    /// <summary>A resolution of nothing.</summary>
+    public sealed record Resolution() : PwgError;
+
+    /// <summary>
+    /// The size that is stated, in points or by a media name, isn't the
+    /// bitmap's at its resolution, which is <c>bitmap</c>.
+    /// </summary>
+    /// <param name="Bitmap">What the bitmap comes to, in points.</param>
+    public sealed record PageSize(IReadOnlyList<uint> Bitmap) : PwgError;
+
+    /// <summary>The edge that is stated isn't the one the bitmap's rows lie along.</summary>
+    /// <param name="Value">The edge that is stated isn't the one the bitmap's rows lie along.</param>
+    public sealed record LeadingEdge(PwgEdge Value) : PwgError;
+
+    /// <summary>
+    /// The image box that is stated has nothing in it, or isn't inside the
+    /// bitmap.
+    /// </summary>
+    /// <param name="Value">The image box that is stated has nothing in it, or isn't inside the bitmap.</param>
+    public sealed record ImageBox(PixelRegion Value) : PwgError;
+
+    /// <summary>A colour to print in place of black, for a page of several colours.</summary>
+    /// <param name="Value">A colour to print in place of black, for a page of several colours.</param>
+    public sealed record AlternatePrimary(byte[] Value) : PwgError;
+
+    /// <summary>
+    /// A text longer than 63 characters, or with one that isn't ASCII's or is
+    /// NUL: which field.
+    /// </summary>
+    /// <param name="Value">A text longer than 63 characters, or with one that isn't ASCII's or is NUL: which field.</param>
+    public sealed record Text(string Value) : PwgError;
+
+    /// <summary>A tray or a roll of a number the standard has no value for.</summary>
+    /// <param name="Value">A tray or a roll of a number the standard has no value for.</param>
+    public sealed record MediaPosition(PwgMediaPosition Value) : PwgError;
+
+    /// <summary>More vendor data than a header has room for: how many octets.</summary>
+    /// <param name="Value">More vendor data than a header has room for: how many octets.</param>
+    public sealed record VendorData(ulong Value) : PwgError;
+
+    /// <summary>The stream has another number of pages than its headers say.</summary>
+    /// <param name="Stated">What the headers say.</param>
+    /// <param name="Written">How many pages there are.</param>
+    public sealed record Pages(uint Stated, uint Written) : PwgError;
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>
+/// The part of a page that has something on it: the header's <c>ImageBoxLeft</c>,
+/// <c>ImageBoxTop</c>, <c>ImageBoxRight</c> and <c>ImageBoxBottom</c> (4.3.2.9).
+/// </summary>
+public abstract partial record PwgImageBox : IValue
+{
+    private PwgImageBox() { }
+
+    /// <summary>Not said.</summary>
+    public sealed record Unknown() : PwgImageBox;
+
+    /// <summary>
+    /// Found: the least rectangle that has every pixel in it that isn't paper.
+    /// Of a page that has none, not said. A <c>PwgSink</c> holds the page's coded
+    /// lines until its last band for it, since the header stands before them.
+    /// </summary>
+    public sealed record Measured() : PwgImageBox;
+
+    /// <summary>This rectangle of the bitmap, as it is handed over.</summary>
+    /// <param name="Value">This rectangle of the bitmap, as it is handed over.</param>
+    public sealed record Stated(PixelRegion Value) : PwgImageBox;
+
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static PwgImageBox Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_pwg_image_box_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadPwgImageBox);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>
+/// Where the paper comes from: the header's <c>MediaPosition</c> (4.3.1.7,
+/// Table 5).
+/// </summary>
+public abstract partial record PwgMediaPosition : IValue
+{
+    private PwgMediaPosition() { }
+
+    /// <summary>What the printer selects by itself.</summary>
+    public sealed record Auto() : PwgMediaPosition;
+
+    /// <summary>The main source.</summary>
+    public sealed record Main() : PwgMediaPosition;
+
+    /// <summary>The alternate one.</summary>
+    public sealed record Alternate() : PwgMediaPosition;
+
+    /// <summary>The one of a large capacity.</summary>
+    public sealed record LargeCapacity() : PwgMediaPosition;
+
+    /// <summary>The manual feed.</summary>
+    public sealed record Manual() : PwgMediaPosition;
+
+    /// <summary>The feed for envelopes.</summary>
+    public sealed record Envelope() : PwgMediaPosition;
+
+    /// <summary>The source of discs.</summary>
+    public sealed record Disc() : PwgMediaPosition;
+
+    /// <summary>The source of photographic paper.</summary>
+    public sealed record Photo() : PwgMediaPosition;
+
+    /// <summary>The source of Hagaki cards.</summary>
+    public sealed record Hagaki() : PwgMediaPosition;
+
+    /// <summary>The main roll.</summary>
+    public sealed record MainRoll() : PwgMediaPosition;
+
+    /// <summary>The alternate roll.</summary>
+    public sealed record AlternateRoll() : PwgMediaPosition;
+
+    /// <summary>The source at the top.</summary>
+    public sealed record Top() : PwgMediaPosition;
+
+    /// <summary>The one in the middle.</summary>
+    public sealed record Middle() : PwgMediaPosition;
+
+    /// <summary>The one at the bottom.</summary>
+    public sealed record Bottom() : PwgMediaPosition;
+
+    /// <summary>The one at the side.</summary>
+    public sealed record Side() : PwgMediaPosition;
+
+    /// <summary>The one at the left.</summary>
+    public sealed record Left() : PwgMediaPosition;
+
+    /// <summary>The one at the right.</summary>
+    public sealed record Right() : PwgMediaPosition;
+
+    /// <summary>The one in the centre.</summary>
+    public sealed record Center() : PwgMediaPosition;
+
+    /// <summary>The one at the rear.</summary>
+    public sealed record Rear() : PwgMediaPosition;
+
+    /// <summary>The by-pass tray.</summary>
+    public sealed record ByPassTray() : PwgMediaPosition;
+
+    /// <summary>A tray by its number, 1 to 20.</summary>
+    /// <param name="Value">A tray by its number, 1 to 20.</param>
+    public sealed record Tray(byte Value) : PwgMediaPosition;
+
+    /// <summary>A roll by its number, 1 to 10.</summary>
+    /// <param name="Value">A roll by its number, 1 to 10.</param>
+    public sealed record Roll(byte Value) : PwgMediaPosition;
+
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static PwgMediaPosition Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_pwg_media_position_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadPwgMediaPosition);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>
+/// Which way up a page is read: the header's <c>Orientation</c> (4.3.1.8,
+/// Table 6).
+/// </summary>
+public enum PwgOrientation
+{
+    /// <summary>As it lies.</summary>
+    Portrait = 0,
+    /// <summary>Turned by a quarter, against the clock.</summary>
+    Landscape = 1,
+    /// <summary>Turned by a half.</summary>
+    ReversePortrait = 2,
+    /// <summary>Turned by a quarter, with the clock.</summary>
+    ReverseLandscape = 3,
+}
+
+/// <summary>
+/// **What the header of a page of PWG Raster says** (4.3, Table 1), beside
+/// what is read off the page's bitmap: its <c>Width</c>, <c>Height</c> and
+/// <c>BytesPerLine</c>. Every other field is one of these, or for <c>TotalPageCount</c>
+/// the stream's.
+/// </summary>
+/// <param name="Samples">What the samples are: <c>ColorSpace</c>, <c>BitsPerColor</c>, <c>BitsPerPixel</c> and <c>NumColors</c>.</param>
+/// <param name="CrossFeedResolution"><c>HWResolution</c>'s first: the pixels to an inch along a row.</param>
+/// <param name="FeedResolution"><c>HWResolution</c>'s second: the rows to an inch.</param>
+/// <param name="Screening">How a bitmap becomes bits, for a type that has one bit a sample. A <c>Bilevel</c> is halftoned already.</param>
+/// <param name="Sides"><c>Duplex</c> and <c>Tumble</c>.</param>
+/// <param name="Back">For a page on the back of a sheet, how the printer takes one: <c>CrossFeedTransform</c> and <c>FeedTransform</c>. <c>None</c> for a front.</param>
+/// <param name="PageSize"><c>PageSize</c>: the page's width and length in points, as the bitmap lies; <c>None</c> for what the bitmap comes to at its resolution, and twice 0 for the media the printer has by default.</param>
+/// <param name="PageSizeName"><c>PageSizeName</c>: the paper by the name PWG 5101.1 gives it, as <c>iso_a4_210x297mm</c>; empty for the printer's default. A name that says a size has to say the bitmap's.</param>
+/// <param name="LeadingEdge"><c>LeadingEdge</c>; <c>None</c> for the edge the bitmap's rows lie along.</param>
+/// <param name="Orientation"><c>Orientation</c>.</param>
+/// <param name="MediaColor"><c>MediaColor</c>; empty for the default.</param>
+/// <param name="MediaType"><c>MediaType</c>; empty for the default.</param>
+/// <param name="MediaPosition"><c>MediaPosition</c>.</param>
+/// <param name="MediaWeight"><c>MediaWeightMetric</c>, in grams for a square metre; 0 for the default.</param>
+/// <param name="Copies"><c>NumCopies</c>; 0 for the default.</param>
+/// <param name="CutMedia"><c>CutMedia</c>.</param>
+/// <param name="Jog"><c>Jog</c>: when the pages in the output bin are set off from each other.</param>
+/// <param name="InsertSheet"><c>InsertSheet</c>: whether a blank sheet goes before the page.</param>
+/// <param name="Quality"><c>PrintQuality</c>.</param>
+/// <param name="PrintContentOptimize"><c>PrintContentOptimize</c>, as <c>photo</c> or <c>text</c>; empty for the default.</param>
+/// <param name="RenderingIntent"><c>RenderingIntent</c>, as <c>perceptual</c> or <c>relative-bpc</c>; empty for the default.</param>
+/// <param name="ImageBox"><c>ImageBoxLeft</c>, <c>ImageBoxTop</c>, <c>ImageBoxRight</c> and <c>ImageBoxBottom</c>.</param>
+/// <param name="AlternatePrimary"><c>AlternatePrimary</c>: the sRGB colour that a page of one colour is printed in, black if nothing is said.</param>
+/// <param name="Vendor"><c>VendorIdentifier</c>, <c>VendorLength</c> and <c>VendorData</c>.</param>
+public sealed partial record PwgPage(PwgType Samples, uint CrossFeedResolution, uint FeedResolution, Screening Screening, PwgSides Sides, PwgSheetBack? Back, IReadOnlyList<uint>? PageSize, string PageSizeName, PwgEdge? LeadingEdge, PwgOrientation Orientation, string MediaColor, string MediaType, PwgMediaPosition MediaPosition, uint MediaWeight, uint Copies, PwgWhen CutMedia, PwgWhen Jog, bool InsertSheet, PwgQuality Quality, string PrintContentOptimize, string RenderingIntent, PwgImageBox ImageBox, byte[] AlternatePrimary, PwgVendor? Vendor) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+
+    /// <summary>
+    /// A page of <c>samples</c> at <c>resolution</c> pixels to an inch both ways, on one
+    /// side of a sheet, and everything else at its default.
+    /// </summary>
+    public static PwgPage New(PwgType samples, uint resolution)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_pwg_page_new(call.Value(w => Codec.Write(w, samples)), resolution, out var answer));
+        return Crossing.Take(answer, Codec.ReadPwgPage);
+    }
+}
+
+/// <summary>
+/// How well a page is printed: the header's <c>PrintQuality</c> (4.3.1.9,
+/// Table 7).
+/// </summary>
+public enum PwgQuality
+{
+    /// <summary>As the printer does by itself.</summary>
+    Default = 0,
+    /// <summary>Draft.</summary>
+    Draft = 1,
+    /// <summary>Normal.</summary>
+    Normal = 2,
+    /// <summary>High.</summary>
+    High = 3,
+}
+
+/// <summary>
+/// **A stream of PWG Raster** in memory (4.1): the word it begins with and then
+/// each page that is added, its header and its bitmap. A stream of no page is
+/// one.
+/// </summary>
+public sealed partial class PwgRaster : IDisposable
+{
+    private PwgRaster(IntPtr raw) => Handle = new LiveHandle(raw, Native.tpdf_pwg_raster_free);
+
+    internal SafeHandle Handle { get; }
+
+    internal static PwgRaster Own(IntPtr raw) => new(raw);
+
+    /// <summary>Releases it. A second call does nothing.</summary>
+    public void Dispose() => Handle.Dispose();
+
+    /// <summary>
+    /// Adds a page that is drawn. Its samples are the ones
+    /// <c>PwgPage::samples</c> says: those of the bitmap where it has them, as it
+    /// does when it was rendered in <c>PwgType::pixel_format</c>, and else each
+    /// colour as <c>Bitmap::converted</c> re-expresses it; <c>AdobeRgb</c> from the
+    /// light of sRGB; and one bit from the bitmap's grey, halftoned by
+    /// <c>PwgPage::screening</c> as <c>Bitmap::to_netpbm</c> halftones it. What the
+    /// bitmap's alpha leaves open is white paper.
+    /// </summary>
+    public void Add(Bitmap bitmap, PwgPage page)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_pwg_raster_add(call.Lend(Handle), call.Lend(bitmap.Handle), call.Value(w => Codec.Write(w, page))));
+    }
+
+    /// <summary>
+    /// Adds a page of one bit a pixel (<c>crate::Page::render_bilevel</c>), as
+    /// <c>Black</c> or as <c>Sgray</c>.
+    /// </summary>
+    public void AddBilevel(Bilevel bilevel, PwgPage page)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_pwg_raster_add_bilevel(call.Lend(Handle), call.Value(w => Codec.Write(w, bilevel)), call.Value(w => Codec.Write(w, page))));
+    }
+
+    /// <summary>
+    /// Adds the plates of a page (<c>crate::Page::separations</c>), each a
+    /// colorant of the bitmap, in their order: as <c>Device</c> of as many
+    /// colorants, or as <c>Cmyk</c> or <c>Black</c> where they are the plates of those
+    /// inks, at eight bits.
+    /// </summary>
+    public void AddSeparations(Separations separations, PwgPage page)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_pwg_raster_add_separations(call.Lend(Handle), call.Value(w => Codec.Write(w, separations)), call.Value(w => Codec.Write(w, page))));
+    }
+
+    /// <summary>The stream, or what is left of it after <c>PwgRaster::take</c>.</summary>
+    public byte[] Finish()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_pwg_raster_finish(call.Lend(Handle), out var answer));
+        return Buffers.Take(answer);
+    }
+
+    /// <summary>
+    /// A stream of <c>total_pages</c> pages, which each header states as
+    /// <c>TotalPageCount</c> (4.3.2.7) and <c>PwgRaster::finish</c> holds it to: 0
+    /// where the number isn't known.
+    /// </summary>
+    public static PwgRaster New(uint totalPages)
+    {
+        Native.Check(Native.tpdf_pwg_raster_new(totalPages, out var answer));
+        return global::TinkerPdf.PwgRaster.Own(answer);
+    }
+
+    /// <summary>
+    /// What was written since this was last asked, for whoever hands a long
+    /// stream on as it is made; the rest is <c>PwgRaster::finish</c>'s.
+    /// </summary>
+    public byte[] Take()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_pwg_raster_take_value(call.Lend(Handle), out var answer));
+        return Buffers.Take(answer);
+    }
+}
+
+/// <summary>
+/// How a printer takes the bitmap of a sheet's back: its
+/// <c>pwg-raster-document-sheet-back</c> (5.1.1). With <c>PwgSides</c> it decides the
+/// header's <c>CrossFeedTransform</c> and <c>FeedTransform</c> (4.3.2.8, Table 9), and
+/// the bitmap is turned round so.
+/// </summary>
+public enum PwgSheetBack
+{
+    /// <summary><c>normal</c>: as a front.</summary>
+    Normal = 0,
+    /// <summary>
+    /// <c>manual-tumble</c>: turned round by half a turn where the sheet is turned
+    /// over about its short edge.
+    /// </summary>
+    ManualTumble = 1,
+    /// <summary>
+    /// <c>rotated</c>: turned round by half a turn where the sheet is turned over
+    /// about its long edge.
+    /// </summary>
+    Rotated = 2,
+    /// <summary>
+    /// <c>flipped</c>: its rows from the last where the sheet is turned over about
+    /// its long edge, and its pixels from the right about the short one.
+    /// </summary>
+    Flipped = 3,
+}
+
+/// <summary>
+/// The sides of a sheet that are printed on: the header's <c>Duplex</c> and
+/// <c>Tumble</c> (4.3.3.2, Table 10).
+/// </summary>
+public enum PwgSides
+{
+    /// <summary>One side.</summary>
+    OneSided = 0,
+    /// <summary>Both, turned over about the long edge, as a book's.</summary>
+    TwoSidedLongEdge = 1,
+    /// <summary>Both, turned over about the short edge, as a notepad's.</summary>
+    TwoSidedShortEdge = 2,
+}
+
+/// <summary>
+/// The colour space and the depth of a page's samples: one of the pairs a
+/// printer lists in <c>pwg-raster-document-type-supported</c> (5.1.3, Table 12).
+/// </summary>
+/// <param name="ColorSpace">What a sample is.</param>
+/// <param name="BitsPerColor">The bits of one: 8 or 16, or 1 for <c>Black</c> and <c>Sgray</c>.</param>
+public sealed partial record PwgType(PwgColorSpace ColorSpace, byte BitsPerColor) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+
+    /// <summary>
+    /// The type a printer's keyword names, as <c>srgb_8</c>, <c>sgray_1</c> or
+    /// <c>device4_16</c> (9.3); <c>None</c> for one the standard doesn't have.
+    /// </summary>
+    public static PwgType? FromKeyword(string keyword)
+    {
+        Native.Check(Native.tpdf_pwg_type_from_keyword(Native.Text(keyword, nameof(keyword)), out var answer));
+        return answer == IntPtr.Zero ? null : Crossing.Take(answer, Codec.ReadPwgType);
+    }
+
+    /// <summary>
+    /// The keyword a printer lists this type by; <c>None</c> where the standard has
+    /// no such type.
+    /// </summary>
+    public string? Keyword()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_pwg_type_keyword(call.Value(w => Codec.Write(w, this)), out var answer, out var answerLength));
+        return Native.TakeText(answer, answerLength);
+    }
+
+    /// <summary>
+    /// The format to render a page in for this type
+    /// (<c>crate::RenderOptions::format</c>; one of ink asks for
+    /// <c>crate::RenderOptions::allow_cmyk</c> too): the one whose samples are
+    /// written as they are, or for one bit the grey that is halftoned. <c>None</c>
+    /// for the plates of a device, which <c>crate::Page::separations</c> draws,
+    /// and for a type the standard doesn't have.
+    /// </summary>
+    public PixelFormatValue? PixelFormat()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_pwg_type_pixel_format(call.Value(w => Codec.Write(w, this)), out var answer));
+        return answer == IntPtr.Zero ? null : Crossing.Take(answer, Codec.ReadPixelFormat);
+    }
+}
+
+/// <summary>
+/// What a vendor of printers puts into a header: <c>VendorIdentifier</c>,
+/// <c>VendorLength</c> and <c>VendorData</c> (4.3.2.11).
+/// </summary>
+/// <param name="Identifier">The vendor's number, as the USB's.</param>
+/// <param name="Data">Its data, 1 088 octets at most.</param>
+public sealed partial record PwgVendor(ushort Identifier, byte[] Data) : IValue
+{
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static PwgVendor Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_pwg_vendor_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadPwgVendor);
+        }
+    }
+
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>
+/// When a printer does a thing that finishes a page: the header's <c>CutMedia</c>
+/// and <c>Jog</c> (4.3.1.14, Table 8).
+/// </summary>
+public enum PwgWhen
+{
+    /// <summary>Never.</summary>
+    Never = 0,
+    /// <summary>After the document.</summary>
+    AfterDocument = 1,
+    /// <summary>After the job.</summary>
+    AfterJob = 2,
+    /// <summary>After each copy.</summary>
+    AfterSet = 3,
+    /// <summary>After the page.</summary>
+    AfterPage = 4,
+}
+
 /// <summary>The calls of <see cref="ColorFamily"/>.</summary>
 public static partial class ColorFamilyCalls
 {
@@ -1131,6 +1666,313 @@ internal static partial class Codec
                 break;
         }
     }
+
+    internal static PwgColorSpace ReadPwgColorSpace(BlockReader r)
+    {
+        var (arm, fields) = r.Arms(1443);
+        return arm switch
+        {
+            0 => r.Done<PwgColorSpace>(fields - 0, new PwgColorSpace.Black()),
+            1 => r.Done<PwgColorSpace>(fields - 0, new PwgColorSpace.Sgray()),
+            2 => r.Done<PwgColorSpace>(fields - 0, new PwgColorSpace.Srgb()),
+            3 => r.Done<PwgColorSpace>(fields - 0, new PwgColorSpace.AdobeRgb()),
+            4 => r.Done<PwgColorSpace>(fields - 0, new PwgColorSpace.Rgb()),
+            5 => r.Done<PwgColorSpace>(fields - 0, new PwgColorSpace.Cmyk()),
+            6 => r.Done<PwgColorSpace>(fields - 1, new PwgColorSpace.Device(checked((byte)r.Uint()))),
+            _ => throw r.Unknown("PwgColorSpace", arm),
+        };
+    }
+
+    internal static void Write(BlockWriter w, PwgColorSpace v)
+    {
+        switch (v)
+        {
+            case PwgColorSpace.Black arm:
+                w.Record(1443, 0, 0);
+                break;
+            case PwgColorSpace.Sgray arm:
+                w.Record(1443, 1, 0);
+                break;
+            case PwgColorSpace.Srgb arm:
+                w.Record(1443, 2, 0);
+                break;
+            case PwgColorSpace.AdobeRgb arm:
+                w.Record(1443, 3, 0);
+                break;
+            case PwgColorSpace.Rgb arm:
+                w.Record(1443, 4, 0);
+                break;
+            case PwgColorSpace.Cmyk arm:
+                w.Record(1443, 5, 0);
+                break;
+            case PwgColorSpace.Device arm:
+                w.Record(1443, 6, 1);
+                w.Uint(arm.Value);
+                break;
+        }
+    }
+
+    internal static PwgError ReadPwgError(BlockReader r)
+    {
+        var (arm, fields) = r.Arms(1445);
+        return arm switch
+        {
+            0 => r.Done<PwgError>(fields - 1, new PwgError.Type(Codec.ReadPwgType(r))),
+            1 => r.Done<PwgError>(fields - 0, new PwgError.Picture()),
+            2 => r.Done<PwgError>(fields - 1, new PwgError.Samples(Codec.ReadPwgType(r))),
+            3 => r.Done<PwgError>(fields - 0, new PwgError.Resolution()),
+            4 => r.Done<PwgError>(fields - 1, new PwgError.PageSize(r.List(r => checked((uint)r.Uint())))),
+            5 => r.Done<PwgError>(fields - 1, new PwgError.LeadingEdge((PwgEdge)r.Arm(1444))),
+            6 => r.Done<PwgError>(fields - 1, new PwgError.ImageBox(Codec.ReadPixelRegion(r))),
+            7 => r.Done<PwgError>(fields - 1, new PwgError.AlternatePrimary(r.Data())),
+            8 => r.Done<PwgError>(fields - 1, new PwgError.Text(r.Text())),
+            9 => r.Done<PwgError>(fields - 1, new PwgError.MediaPosition(Codec.ReadPwgMediaPosition(r))),
+            10 => r.Done<PwgError>(fields - 1, new PwgError.VendorData(r.Uint())),
+            11 => r.Done<PwgError>(fields - 2, new PwgError.Pages(checked((uint)r.Uint()), checked((uint)r.Uint()))),
+            _ => throw r.Unknown("PwgError", arm),
+        };
+    }
+
+    internal static void Write(BlockWriter w, PwgError v)
+    {
+        switch (v)
+        {
+            case PwgError.Type arm:
+                w.Record(1445, 0, 1);
+                Codec.Write(w, arm.Value);
+                break;
+            case PwgError.Picture arm:
+                w.Record(1445, 1, 0);
+                break;
+            case PwgError.Samples arm:
+                w.Record(1445, 2, 1);
+                Codec.Write(w, arm.Value);
+                break;
+            case PwgError.Resolution arm:
+                w.Record(1445, 3, 0);
+                break;
+            case PwgError.PageSize arm:
+                w.Record(1445, 4, 1);
+                w.List(arm.Bitmap, (w, v) => w.Uint(v));
+                break;
+            case PwgError.LeadingEdge arm:
+                w.Record(1445, 5, 1);
+                w.Arm(1444, (int)arm.Value);
+                break;
+            case PwgError.ImageBox arm:
+                w.Record(1445, 6, 1);
+                Codec.Write(w, arm.Value);
+                break;
+            case PwgError.AlternatePrimary arm:
+                w.Record(1445, 7, 1);
+                w.Data(arm.Value);
+                break;
+            case PwgError.Text arm:
+                w.Record(1445, 8, 1);
+                w.Text(arm.Value);
+                break;
+            case PwgError.MediaPosition arm:
+                w.Record(1445, 9, 1);
+                Codec.Write(w, arm.Value);
+                break;
+            case PwgError.VendorData arm:
+                w.Record(1445, 10, 1);
+                w.Uint(arm.Value);
+                break;
+            case PwgError.Pages arm:
+                w.Record(1445, 11, 2);
+                w.Uint(arm.Stated);
+                w.Uint(arm.Written);
+                break;
+        }
+    }
+
+    internal static PwgImageBox ReadPwgImageBox(BlockReader r)
+    {
+        var (arm, fields) = r.Arms(1446);
+        return arm switch
+        {
+            0 => r.Done<PwgImageBox>(fields - 0, new PwgImageBox.Unknown()),
+            1 => r.Done<PwgImageBox>(fields - 0, new PwgImageBox.Measured()),
+            2 => r.Done<PwgImageBox>(fields - 1, new PwgImageBox.Stated(Codec.ReadPixelRegion(r))),
+            _ => throw r.Unknown("PwgImageBox", arm),
+        };
+    }
+
+    internal static void Write(BlockWriter w, PwgImageBox v)
+    {
+        switch (v)
+        {
+            case PwgImageBox.Unknown arm:
+                w.Record(1446, 0, 0);
+                break;
+            case PwgImageBox.Measured arm:
+                w.Record(1446, 1, 0);
+                break;
+            case PwgImageBox.Stated arm:
+                w.Record(1446, 2, 1);
+                Codec.Write(w, arm.Value);
+                break;
+        }
+    }
+
+    internal static PwgMediaPosition ReadPwgMediaPosition(BlockReader r)
+    {
+        var (arm, fields) = r.Arms(1447);
+        return arm switch
+        {
+            0 => r.Done<PwgMediaPosition>(fields - 0, new PwgMediaPosition.Auto()),
+            1 => r.Done<PwgMediaPosition>(fields - 0, new PwgMediaPosition.Main()),
+            2 => r.Done<PwgMediaPosition>(fields - 0, new PwgMediaPosition.Alternate()),
+            3 => r.Done<PwgMediaPosition>(fields - 0, new PwgMediaPosition.LargeCapacity()),
+            4 => r.Done<PwgMediaPosition>(fields - 0, new PwgMediaPosition.Manual()),
+            5 => r.Done<PwgMediaPosition>(fields - 0, new PwgMediaPosition.Envelope()),
+            6 => r.Done<PwgMediaPosition>(fields - 0, new PwgMediaPosition.Disc()),
+            7 => r.Done<PwgMediaPosition>(fields - 0, new PwgMediaPosition.Photo()),
+            8 => r.Done<PwgMediaPosition>(fields - 0, new PwgMediaPosition.Hagaki()),
+            9 => r.Done<PwgMediaPosition>(fields - 0, new PwgMediaPosition.MainRoll()),
+            10 => r.Done<PwgMediaPosition>(fields - 0, new PwgMediaPosition.AlternateRoll()),
+            11 => r.Done<PwgMediaPosition>(fields - 0, new PwgMediaPosition.Top()),
+            12 => r.Done<PwgMediaPosition>(fields - 0, new PwgMediaPosition.Middle()),
+            13 => r.Done<PwgMediaPosition>(fields - 0, new PwgMediaPosition.Bottom()),
+            14 => r.Done<PwgMediaPosition>(fields - 0, new PwgMediaPosition.Side()),
+            15 => r.Done<PwgMediaPosition>(fields - 0, new PwgMediaPosition.Left()),
+            16 => r.Done<PwgMediaPosition>(fields - 0, new PwgMediaPosition.Right()),
+            17 => r.Done<PwgMediaPosition>(fields - 0, new PwgMediaPosition.Center()),
+            18 => r.Done<PwgMediaPosition>(fields - 0, new PwgMediaPosition.Rear()),
+            19 => r.Done<PwgMediaPosition>(fields - 0, new PwgMediaPosition.ByPassTray()),
+            20 => r.Done<PwgMediaPosition>(fields - 1, new PwgMediaPosition.Tray(checked((byte)r.Uint()))),
+            21 => r.Done<PwgMediaPosition>(fields - 1, new PwgMediaPosition.Roll(checked((byte)r.Uint()))),
+            _ => throw r.Unknown("PwgMediaPosition", arm),
+        };
+    }
+
+    internal static void Write(BlockWriter w, PwgMediaPosition v)
+    {
+        switch (v)
+        {
+            case PwgMediaPosition.Auto arm:
+                w.Record(1447, 0, 0);
+                break;
+            case PwgMediaPosition.Main arm:
+                w.Record(1447, 1, 0);
+                break;
+            case PwgMediaPosition.Alternate arm:
+                w.Record(1447, 2, 0);
+                break;
+            case PwgMediaPosition.LargeCapacity arm:
+                w.Record(1447, 3, 0);
+                break;
+            case PwgMediaPosition.Manual arm:
+                w.Record(1447, 4, 0);
+                break;
+            case PwgMediaPosition.Envelope arm:
+                w.Record(1447, 5, 0);
+                break;
+            case PwgMediaPosition.Disc arm:
+                w.Record(1447, 6, 0);
+                break;
+            case PwgMediaPosition.Photo arm:
+                w.Record(1447, 7, 0);
+                break;
+            case PwgMediaPosition.Hagaki arm:
+                w.Record(1447, 8, 0);
+                break;
+            case PwgMediaPosition.MainRoll arm:
+                w.Record(1447, 9, 0);
+                break;
+            case PwgMediaPosition.AlternateRoll arm:
+                w.Record(1447, 10, 0);
+                break;
+            case PwgMediaPosition.Top arm:
+                w.Record(1447, 11, 0);
+                break;
+            case PwgMediaPosition.Middle arm:
+                w.Record(1447, 12, 0);
+                break;
+            case PwgMediaPosition.Bottom arm:
+                w.Record(1447, 13, 0);
+                break;
+            case PwgMediaPosition.Side arm:
+                w.Record(1447, 14, 0);
+                break;
+            case PwgMediaPosition.Left arm:
+                w.Record(1447, 15, 0);
+                break;
+            case PwgMediaPosition.Right arm:
+                w.Record(1447, 16, 0);
+                break;
+            case PwgMediaPosition.Center arm:
+                w.Record(1447, 17, 0);
+                break;
+            case PwgMediaPosition.Rear arm:
+                w.Record(1447, 18, 0);
+                break;
+            case PwgMediaPosition.ByPassTray arm:
+                w.Record(1447, 19, 0);
+                break;
+            case PwgMediaPosition.Tray arm:
+                w.Record(1447, 20, 1);
+                w.Uint(arm.Value);
+                break;
+            case PwgMediaPosition.Roll arm:
+                w.Record(1447, 21, 1);
+                w.Uint(arm.Value);
+                break;
+        }
+    }
+
+    internal static PwgPage ReadPwgPage(BlockReader r)
+        => r.Done(r.Record(1449) - 24, new PwgPage(Codec.ReadPwgType(r), checked((uint)r.Uint()), checked((uint)r.Uint()), (Screening)r.Arm(174), (PwgSides)r.Arm(1453), r.OptionValue(r => (PwgSheetBack)r.Arm(1452)), r.Option(r => r.List(r => checked((uint)r.Uint()))), r.Text(), r.OptionValue(r => (PwgEdge)r.Arm(1444)), (PwgOrientation)r.Arm(1448), r.Text(), r.Text(), Codec.ReadPwgMediaPosition(r), checked((uint)r.Uint()), checked((uint)r.Uint()), (PwgWhen)r.Arm(1456), (PwgWhen)r.Arm(1456), r.Bool(), (PwgQuality)r.Arm(1450), r.Text(), r.Text(), Codec.ReadPwgImageBox(r), r.Data(), r.Option(Codec.ReadPwgVendor)));
+
+    internal static void Write(BlockWriter w, PwgPage v)
+    {
+        w.Record(1449, 0, 24);
+        Codec.Write(w, v.Samples);
+        w.Uint(v.CrossFeedResolution);
+        w.Uint(v.FeedResolution);
+        w.Arm(174, (int)v.Screening);
+        w.Arm(1453, (int)v.Sides);
+        w.OptionValue(v.Back, (w, v) => w.Arm(1452, (int)v));
+        w.Option(v.PageSize, (w, v) => w.List(v, (w, v) => w.Uint(v)));
+        w.Text(v.PageSizeName);
+        w.OptionValue(v.LeadingEdge, (w, v) => w.Arm(1444, (int)v));
+        w.Arm(1448, (int)v.Orientation);
+        w.Text(v.MediaColor);
+        w.Text(v.MediaType);
+        Codec.Write(w, v.MediaPosition);
+        w.Uint(v.MediaWeight);
+        w.Uint(v.Copies);
+        w.Arm(1456, (int)v.CutMedia);
+        w.Arm(1456, (int)v.Jog);
+        w.Bool(v.InsertSheet);
+        w.Arm(1450, (int)v.Quality);
+        w.Text(v.PrintContentOptimize);
+        w.Text(v.RenderingIntent);
+        Codec.Write(w, v.ImageBox);
+        w.Data(v.AlternatePrimary);
+        w.Option(v.Vendor, Codec.Write);
+    }
+
+    internal static PwgType ReadPwgType(BlockReader r)
+        => r.Done(r.Record(1454) - 2, new PwgType(Codec.ReadPwgColorSpace(r), checked((byte)r.Uint())));
+
+    internal static void Write(BlockWriter w, PwgType v)
+    {
+        w.Record(1454, 0, 2);
+        Codec.Write(w, v.ColorSpace);
+        w.Uint(v.BitsPerColor);
+    }
+
+    internal static PwgVendor ReadPwgVendor(BlockReader r)
+        => r.Done(r.Record(1455) - 2, new PwgVendor(checked((ushort)r.Uint()), r.Data()));
+
+    internal static void Write(BlockWriter w, PwgVendor v)
+    {
+        w.Record(1455, 0, 2);
+        w.Uint(v.Identifier);
+        w.Data(v.Data);
+    }
 }
 
 internal static partial class Native
@@ -1152,6 +1994,18 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_vector_page_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_pwg_image_box_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_pwg_media_position_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern void tpdf_pwg_raster_free(IntPtr pwgRaster);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_pwg_vendor_default(out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_color_family_by_count(ulong count, out int @out);
@@ -1293,6 +2147,36 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_progressive_render_step(IntPtr progressiveRender, ulong budget, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_pwg_page_new(IntPtr samples, uint resolution, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_pwg_raster_add(IntPtr pwgRaster, IntPtr bitmap, IntPtr page);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_pwg_raster_add_bilevel(IntPtr pwgRaster, IntPtr bilevel, IntPtr page);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_pwg_raster_add_separations(IntPtr pwgRaster, IntPtr separations, IntPtr page);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_pwg_raster_finish(IntPtr pwgRaster, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_pwg_raster_new(uint totalPages, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_pwg_raster_take_value(IntPtr pwgRaster, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_pwg_type_from_keyword(byte[]? keyword, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_pwg_type_keyword(IntPtr pwgType, out IntPtr @out, out nuint outLen);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_pwg_type_pixel_format(IntPtr pwgType, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern double tpdf_drawing_padding();

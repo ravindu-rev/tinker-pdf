@@ -16,6 +16,18 @@ impl Take for tinker_pdf::Plate {
     }
 }
 
+impl<'a> Make<'a> for tinker_pdf::Plate {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 164, "a Plate")?;
+        over(fields, 3)?;
+        let a0: Vec<u8> = field(fields, 0, "name", cx, None)?;
+        let a1: tinker_pdf::PlateKind = field(fields, 1, "kind", cx, None)?;
+        let a2: Vec<u8> = field(fields, 2, "tints", cx, None)?;
+        let own = tinker_pdf::Plate::new(a0, a1, a2);
+        Ok(own)
+    }
+}
+
 impl Take for tinker_pdf::PlateKind {
     fn take(self, _: &Cx) -> Node {
         let arm = match self {
@@ -93,6 +105,21 @@ impl Take for tinker_pdf::Separations {
                 Take::take(self.stats, cx),
             ],
         }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::Separations {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 176, "a Separations")?;
+        over(fields, 6)?;
+        let a0: u32 = field(fields, 0, "width", cx, None)?;
+        let a1: u32 = field(fields, 1, "height", cx, None)?;
+        let a2: Vec<tinker_pdf::Plate> = field(fields, 2, "plates", cx, None)?;
+        let mut own = tinker_pdf::Separations::new(a0, a1, a2);
+        set(fields, 3, "alpha", cx, &mut own.alpha)?;
+        set(fields, 4, "warnings", cx, &mut own.warnings)?;
+        set(fields, 5, "stats", cx, &mut own.stats)?;
+        Ok(own)
     }
 }
 

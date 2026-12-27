@@ -59,7 +59,7 @@ func (v *ArchiveReport) write(w *blockWriter) {
 
 // ArchiveWarning: What synthesising a document from an archive tolerated (ruling 10).
 //
-// It is one of ArchiveWarningZip, ArchiveWarningTar, ArchiveWarningSevenZip, ArchiveWarningRar, ArchiveWarningPlaceholderPage, ArchiveWarningDegradedImage, ArchiveWarningComicInfo, ArchiveWarningXpsPage, ArchiveWarningXpsElement, ArchiveWarningOcf, ArchiveWarningPackage, ArchiveWarningUnwritableTextRun, ArchiveWarningSpinePage, ArchiveWarningUnimplementedFeature, ArchiveWarningUnusableOption, ArchiveWarningFontsAttachedAfterPagination, ArchiveWarningMarkup, ArchiveWarningSvg, ArchiveWarningSvgImageUnresolved, ArchiveWarningImageNotDrawn, ArchiveWarningBackgroundImageNotDrawn, ArchiveWarningStylesheetUnresolved, ArchiveWarningStylesheetRefused, ArchiveWarningHostResourceRefused, ArchiveWarningTranslation, ArchiveWarningUnimplementedProperty, ArchiveWarningLayout, ArchiveWarningUnrepresentedCharacters, ArchiveWarningUncoveredCharacters, ArchiveWarningFontFace, ArchiveWarningFixedLayoutWithoutViewport, ArchiveWarningFixedLayoutContentClipped, ArchiveWarningOutlineUnwritable, ArchiveWarningLanguageTagIgnored, ArchiveWarningElementNamesUnmapped, ArchiveWarningFramesLeftOut.
+// It is one of ArchiveWarningZip, ArchiveWarningTar, ArchiveWarningSevenZip, ArchiveWarningRar, ArchiveWarningPlaceholderPage, ArchiveWarningDegradedImage, ArchiveWarningComicInfo, ArchiveWarningXpsPage, ArchiveWarningXpsElement, ArchiveWarningOcf, ArchiveWarningPackage, ArchiveWarningUnwritableTextRun, ArchiveWarningSpinePage, ArchiveWarningUnimplementedFeature, ArchiveWarningUnusableOption, ArchiveWarningFontsAttachedAfterPagination, ArchiveWarningMarkup, ArchiveWarningSvg, ArchiveWarningSvgImageUnresolved, ArchiveWarningImageNotDrawn, ArchiveWarningBackgroundImageNotDrawn, ArchiveWarningStylesheetUnresolved, ArchiveWarningStylesheetRefused, ArchiveWarningHostResourceRefused, ArchiveWarningTranslation, ArchiveWarningUnimplementedProperty, ArchiveWarningLayout, ArchiveWarningUnrepresentedCharacters, ArchiveWarningUncoveredCharacters, ArchiveWarningFontFace, ArchiveWarningFixedLayoutWithoutViewport, ArchiveWarningFixedLayoutContentClipped, ArchiveWarningOutlineUnwritable, ArchiveWarningLanguageTagIgnored, ArchiveWarningElementNamesUnmapped, ArchiveWarningFramesLeftOut, ArchiveWarningEncryptedResource.
 type ArchiveWarning interface {
 	Value
 	isArchiveWarning()
@@ -367,15 +367,16 @@ func (v ArchiveWarningSvgImageUnresolved) write(w *blockWriter) {
 }
 
 // ArchiveWarningImageNotDrawn: An `<img>` in an XHTML content document that **did not become a box on
-// the page**, with the number of them in that document that failed the
-// same way.
+// the page**, or an `<object>` that did not and that has nothing in it to
+// be shown instead, with the number of them in that document that failed
+// the same way.
 type ArchiveWarningImageNotDrawn struct {
 	// Item: The container path of the content document the `<img>` is in.
 	Item string
 	// Defect: Why it did not reach the page.
 	Defect ImageDefect
-	// Images: How many elements in that document failed that way: `<img>`s, and those whose
-	// `::before` or `::after` has the picture in its `content`.
+	// Images: How many elements in that document failed that way: `<img>`s, `<object>`s, and
+	// those whose `::before` or `::after` has the picture in its `content`.
 	Images uint64
 }
 
@@ -675,6 +676,20 @@ func (v ArchiveWarningFramesLeftOut) write(w *blockWriter) {
 	w.uint(v.Frames)
 }
 
+// ArchiveWarningEncryptedResource: A file of a book's container is encrypted, and this build has no key to it
+// (OCF, EPUB 3.3 §4.2.6.3.2).
+type ArchiveWarningEncryptedResource struct {
+	// Item: Its container path.
+	Item string
+}
+
+func (ArchiveWarningEncryptedResource) isArchiveWarning() {}
+
+func (v ArchiveWarningEncryptedResource) write(w *blockWriter) {
+	w.record(338, 36, 1)
+	w.text(v.Item)
+}
+
 func readArchiveWarning(r *blockReader) ArchiveWarning {
 	arm, fields := r.arms(338)
 	switch arm {
@@ -820,6 +835,10 @@ func readArchiveWarning(r *blockReader) ArchiveWarning {
 		return v
 	case 35:
 		v := ArchiveWarningFramesLeftOut{Frames: readUint[uint64](r)}
+		r.skip(fields - 1)
+		return v
+	case 36:
+		v := ArchiveWarningEncryptedResource{Item: r.text()}
 		r.skip(fields - 1)
 		return v
 	}
@@ -3480,7 +3499,7 @@ const (
 // passed. A page that draws nothing and says nothing would be a blank one
 // reported as a success.
 //
-// It is one of SpineDefectIdrefUnresolved, SpineDefectHrefUnusable, SpineDefectResourceMissing, SpineDefectSvgUnreadable, SpineDefectFallback, SpineDefectNotStyled, SpineDefectNotFragmented.
+// It is one of SpineDefectIdrefUnresolved, SpineDefectHrefUnusable, SpineDefectResourceMissing, SpineDefectSvgUnreadable, SpineDefectFallback, SpineDefectNotStyled, SpineDefectNotFragmented, SpineDefectEncrypted.
 type SpineDefect interface {
 	Value
 	isSpineDefect()
@@ -3559,6 +3578,17 @@ func (v SpineDefectNotFragmented) write(w *blockWriter) {
 	w.record(402, 6, 0)
 }
 
+// SpineDefectEncrypted: The content document is encrypted, and this build has no key to it
+// (`ocf::Ocf::is_encrypted`). The pages of a book that are not encrypted are
+// drawn all the same: OCF encrypts each file by itself (§4.2.6.3.2).
+type SpineDefectEncrypted struct{}
+
+func (SpineDefectEncrypted) isSpineDefect() {}
+
+func (v SpineDefectEncrypted) write(w *blockWriter) {
+	w.record(402, 7, 0)
+}
+
 func readSpineDefect(r *blockReader) SpineDefect {
 	arm, fields := r.arms(402)
 	switch arm {
@@ -3588,6 +3618,10 @@ func readSpineDefect(r *blockReader) SpineDefect {
 		return v
 	case 6:
 		v := SpineDefectNotFragmented{}
+		r.skip(fields - 0)
+		return v
+	case 7:
+		v := SpineDefectEncrypted{}
 		r.skip(fields - 0)
 		return v
 	}

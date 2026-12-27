@@ -3,7 +3,7 @@
 package io.github.ravindu_rev.tinkerpdf;
 
 /**
- * One <code>&lt;EncryptedData&gt;</code> this build is willing to see.
+ * A resource under one of the two obfuscations.
  *
  * @param path The container path its <code>&lt;CipherReference URI&gt;</code> resolves to.
  * @param algorithm Which algorithm.

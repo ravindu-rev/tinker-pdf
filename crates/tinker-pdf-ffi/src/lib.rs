@@ -528,8 +528,9 @@ pub enum TpdfStatus {
     /// `ArchiveRefusal::RootfileMissing`: A container naming a package document the book does not hold (gap 31,
     /// milestone 3).
     ArchiveRefusalRootfileMissing = 119,
-    /// `ArchiveRefusal::EncryptedResources`: A book whose resources are encrypted rather than obfuscated (gap 31,
-    /// milestone 3).
+    /// `ArchiveRefusal::EncryptedResources`: A book that has no page to read because it is encrypted rather than
+    /// obfuscated: its package document is, or content documents of its spine are and
+    /// no other can be read.
     ArchiveRefusalEncryptedResources = 120,
     /// `ArchiveRefusal::UnpaginatedBook`: An EPUB: recognised, read as far as its container goes, and not laid out
     /// (gap 31, milestone 3).
@@ -1829,7 +1830,8 @@ pub enum TpdfStatus {
     /// `ArchivalRefusal::UnreadableMetadata`: A document that is there already, whose metadata cannot be read, so that what it
     /// says cannot be kept beside what the file says under the profile.
     ArchivalRefusalUnreadableMetadata = 588,
-    /// `write::NotArchival`: Why `save_archival` wrote no file: every reason there is, each with its clause.
+    /// `write::NotArchival`: Why `save_archival` wrote no file: every reason there is, those of the standard's each with
+    /// its clause.
     NotArchival = 589,
     /// `ArchiveRefusal::NotAMail`: Bytes opened as a mail that are none: what they begin with is no field of a
     /// message's header (RFC 5322 2.2), a name and a colon.
@@ -1937,6 +1939,53 @@ pub enum TpdfStatus {
     PrintMarksErrorUnreadable = 630,
     /// `print_marks::PrintMarksError::Page`: A page could not be changed.
     PrintMarksErrorPage = 631,
+    /// `PwgError::Type`: The standard has no such type of samples (Table 12).
+    PwgErrorType = 632,
+    /// `PwgError::Picture`: The page has no pixels, or fewer than it says, or lines longer than a
+    /// header can say.
+    PwgErrorPicture = 633,
+    /// `PwgError::Samples`: The page's samples aren't of the type its header has, and aren't made
+    /// into it: a bitmap of eight bits for one of sixteen, a destination's
+    /// values for a space they aren't values of, plates of other colorants.
+    PwgErrorSamples = 634,
+    /// `PwgError::Resolution`: A resolution of nothing.
+    PwgErrorResolution = 635,
+    /// `PwgError::PageSize`: The size that is stated, in points or by a media name, isn't the
+    /// bitmap's at its resolution, which is `bitmap`.
+    PwgErrorPageSize = 636,
+    /// `PwgError::LeadingEdge`: The edge that is stated isn't the one the bitmap's rows lie along.
+    PwgErrorLeadingEdge = 637,
+    /// `PwgError::ImageBox`: The image box that is stated has nothing in it, or isn't inside the
+    /// bitmap.
+    PwgErrorImageBox = 638,
+    /// `PwgError::AlternatePrimary`: A colour to print in place of black, for a page of several colours.
+    PwgErrorAlternatePrimary = 639,
+    /// `PwgError::Text`: A text longer than 63 characters, or with one that isn't ASCII's or is
+    /// NUL: which field.
+    PwgErrorText = 640,
+    /// `PwgError::MediaPosition`: A tray or a roll of a number the standard has no value for.
+    PwgErrorMediaPosition = 641,
+    /// `PwgError::VendorData`: More vendor data than a header has room for: how many octets.
+    PwgErrorVendorData = 642,
+    /// `PwgError::Pages`: The stream has another number of pages than its headers say.
+    PwgErrorPages = 643,
+    /// `signature::ClearSignatureError::NoSuchField`: The document has no field of this name.
+    ClearSignatureErrorNoSuchField = 644,
+    /// `signature::ClearSignatureError::NotASignatureField`: The field of this name is no signature field.
+    ClearSignatureErrorNotASignatureField = 645,
+    /// `signature::ClearSignatureError::NotSigned`: The signature field of this name has no signature.
+    ClearSignatureErrorNotSigned = 646,
+    /// `signature::ClearSignatureError::IsCertification`: The signature is the document's certification (12.8.2.2), at this level: `clear` does
+    /// not take that away, and `clear_certification` does.
+    ClearSignatureErrorIsCertification = 647,
+    /// `signature::ClearSignatureError::IsNoCertification`: The signature in the field of this name certifies nothing, so `clear_certification`
+    /// leaves it to `clear`.
+    ClearSignatureErrorIsNoCertification = 648,
+    /// `signature::ClearSignatureError::Certified`: Another signature certifies the document and permits no change (12.8.2.2).
+    ClearSignatureErrorCertified = 649,
+    /// `signature::ClearSignatureError::Locked`: Another signature locks the field (12.8.2.4), or has a lock that is not read whole
+    /// since the document's signatures say too much (`super::CoverageDefect::Unread`).
+    ClearSignatureErrorLocked = 650,
     // </projected statuses>
 }
 

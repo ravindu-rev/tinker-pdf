@@ -3,22 +3,25 @@
 package io.github.ravindu_rev.tinkerpdf;
 
 /**
- * Why <code>save_archival</code> wrote no file: every reason there is, each with its clause.
+ * Why <code>save_archival</code> wrote no file: every reason there is, those of the standard's each with
+ * its clause.
  *
  * @param refusals What the builder refuses to write under the profile (<code>ArchivalRefusal</code>), and what it never meets that the save refuses, each reason once. Where the profile has something against itself, a level that its part does not define for one, that alone.
  * @param findings What else <code>Document::validate_pdfa</code> finds against the file that was to be written.
+ * @param unreached What of the file that was to be written no rule was held to: it has its pages read more than a verdict does (<code>MAX_JUDGED_MULTIPLE</code>), or a stream whose filters do not give its data. It says nothing against the document, and the file would claim what nobody has looked at.
  */
-public record NotArchival(java.util.List<ArchivalRefusal> refusals, java.util.List<ConformanceFinding> findings) implements Value {
+public record NotArchival(java.util.List<ArchivalRefusal> refusals, java.util.List<ConformanceFinding> findings, java.util.List<Unreached> unreached) implements Value {
     static NotArchival read(BlockReader r) {
         r.record(1368);
-        return r.done(r.more(2), new NotArchival(r.list(ArchivalRefusal::read), r.list(ConformanceFinding::read)));
+        return r.done(r.more(3), new NotArchival(r.list(ArchivalRefusal::read), r.list(ConformanceFinding::read), r.list(Unreached::read)));
     }
 
     @Override
     public void write(BlockWriter w) {
-        w.record(1368, 0, 2);
+        w.record(1368, 0, 3);
         w.list(refusals, (x0, v0) -> w.value(v0));
         w.list(findings, (x0, v0) -> w.value(v0));
+        w.list(unreached, (x0, v0) -> w.value(v0));
     }
 
     /** The facade's default, to set the fields of. */
@@ -32,11 +35,16 @@ public record NotArchival(java.util.List<ArchivalRefusal> refusals, java.util.Li
 
     /** The same with another {@link #refusals}. */
     public NotArchival withRefusals(java.util.List<ArchivalRefusal> refusals) {
-        return new NotArchival(refusals, findings);
+        return new NotArchival(refusals, findings, unreached);
     }
 
     /** The same with another {@link #findings}. */
     public NotArchival withFindings(java.util.List<ConformanceFinding> findings) {
-        return new NotArchival(refusals, findings);
+        return new NotArchival(refusals, findings, unreached);
+    }
+
+    /** The same with another {@link #unreached}. */
+    public NotArchival withUnreached(java.util.List<Unreached> unreached) {
+        return new NotArchival(refusals, findings, unreached);
     }
 }

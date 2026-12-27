@@ -1033,11 +1033,15 @@ public enum PdfARuleGroup
 /// <param name="Flavour">What the file claims to be, when it claims anything.</param>
 /// <param name="Findings">Everything wrong that this build looked for.</param>
 /// <param name="Coverage">Which rule groups ran.</param>
-public sealed partial record PdfAVerdict(Flavour? Flavour, IReadOnlyList<ConformanceFinding> Findings, PdfACoverage Coverage) : IValue
+/// <param name="Unreached">What the groups that ran did not get to, so that no finding is of it. Empty where they went through the whole document, as they do any whose pages have their own content, however many there are.</param>
+public sealed partial record PdfAVerdict(Flavour? Flavour, IReadOnlyList<ConformanceFinding> Findings, PdfACoverage Coverage, IReadOnlyList<Unreached> Unreached) : IValue
 {
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 
-    /// <summary>Whether this build found anything wrong.</summary>
+    /// <summary>
+    /// Whether the groups that ran went through the whole document and found
+    /// nothing wrong.
+    /// </summary>
     public bool FoundNothing()
     {
         using var call = new Crossing();
@@ -1172,11 +1176,15 @@ public static partial class PdfUaPartCalls
 /// <param name="Findings">Everything wrong that this build looked for, numbered by the claimed part — or by ISO 14289-1 when the file claims none, which is a presentation choice: the kind is what a caller matches on.</param>
 /// <param name="Coverage">Which rule groups ran.</param>
 /// <param name="Abstained">Every clause of the part this build did not decide, staged or undecidable. Never empty.</param>
-public sealed partial record PdfUaVerdict(PdfUaPart? Part, IReadOnlyList<ConformanceFinding> Findings, PdfUaCoverage Coverage, IReadOnlyList<PdfUaAbstention> Abstained) : IValue
+/// <param name="Unreached">What the groups that ran did not get to of the document, so that no finding is of it. Empty where they went through the whole of it, as they do any whose pages have their own content, however many there are.</param>
+public sealed partial record PdfUaVerdict(PdfUaPart? Part, IReadOnlyList<ConformanceFinding> Findings, PdfUaCoverage Coverage, IReadOnlyList<PdfUaAbstention> Abstained, IReadOnlyList<Unreached> Unreached) : IValue
 {
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 
-    /// <summary>Whether this build found anything wrong.</summary>
+    /// <summary>
+    /// Whether the groups that ran went through the whole document and found
+    /// nothing wrong.
+    /// </summary>
     public bool FoundNothing()
     {
         using var call = new Crossing();
@@ -1355,11 +1363,15 @@ public sealed partial record PdfXGap(PdfXFlavour? Flavour, string Clause, string
 /// <param name="Findings">Everything wrong that this build looked for, under the claimed level. Always empty unless <c>Verdict::flavour</c> is a validated level.</param>
 /// <param name="Coverage">Which rule groups ran — none, unless the level is validated.</param>
 /// <param name="Abstained">Every clause of the claimed level this build did not decide. Empty only for a file that claims nothing.</param>
-public sealed partial record PdfXVerdict(PdfXClaim? Claim, PdfXFlavour? Flavour, IReadOnlyList<ConformanceFinding> Findings, PdfXCoverage Coverage, IReadOnlyList<PdfXAbstention> Abstained) : IValue
+/// <param name="Unreached">What the groups that ran did not get to of the document, so that no finding is of it. Empty where they went through the whole of it, as they do any whose pages have their own content, however many there are.</param>
+public sealed partial record PdfXVerdict(PdfXClaim? Claim, PdfXFlavour? Flavour, IReadOnlyList<ConformanceFinding> Findings, PdfXCoverage Coverage, IReadOnlyList<PdfXAbstention> Abstained, IReadOnlyList<Unreached> Unreached) : IValue
 {
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 
-    /// <summary>Whether this build found anything wrong.</summary>
+    /// <summary>
+    /// Whether the groups that ran went through the whole document and found
+    /// nothing wrong.
+    /// </summary>
     public bool FoundNothing()
     {
         using var call = new Crossing();
@@ -1375,6 +1387,65 @@ public sealed partial record PdfXVerdict(PdfXClaim? Claim, PdfXFlavour? Flavour,
 public sealed partial record StagedRule(string Clause, string Rule, string Because) : IValue
 {
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>Something of a document that a validator did not get to, so that no rule was held to it.</summary>
+/// <param name="What">What it is.</param>
+/// <param name="Page">The first page of what was left, counted from 0. <c>None</c> where it is of no page.</param>
+/// <param name="Object">The first object of what was left, where it is one.</param>
+public sealed partial record Unreached(UnreachedPart What, uint? Page, ObjRef? Object) : IValue
+{
+    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+}
+
+/// <summary>The kind of what a validator did not get to (<c>Unreached</c>).</summary>
+public enum UnreachedPart
+{
+    /// <summary>
+    /// A page and those after it, which nobody looked at: the document has more of them, or has
+    /// them in more ways, than this engine reads of one, or a walk of them stopped there.
+    /// </summary>
+    Pages = 0,
+    /// <summary>
+    /// What a page draws and what the pages after it do: their content, and the looks of their
+    /// annotations.
+    /// </summary>
+    Content = 1,
+    /// <summary>
+    /// A form that is drawn deeper within others than this engine runs content
+    /// (<c>tinker_pdf_content::MAX_FORM_DEPTH</c>).
+    /// </summary>
+    Form = 2,
+    /// <summary>
+    /// The data of a stream, of content, a font's program or a packet, or the rest of it: its
+    /// filters do not give it, or there is more than this engine reads of one.
+    /// </summary>
+    Stream = 3,
+    /// <summary>The annotations of a page and of the pages after it.</summary>
+    Annotations = 4,
+    /// <summary>A font and those after it: their programs, and the codes that are drawn with them.</summary>
+    Fonts = 5,
+    /// <summary>
+    /// Colours: an output intent and those after it, a colour space and those after it or what it
+    /// has deep within it, or whether the spot colours of one name are one.
+    /// </summary>
+    Colours = 6,
+    /// <summary>The metadata of a page and of the pages after it.</summary>
+    Metadata = 7,
+    /// <summary>
+    /// The rest of a packet of metadata, a page's or the document's own, that has more in it than
+    /// this engine reads of one.
+    /// </summary>
+    Packet = 8,
+    /// <summary>The logical structure, past the elements that this engine reads of one.</summary>
+    Structure = 9,
+    /// <summary>An object and those after it.</summary>
+    Objects = 10,
+    /// <summary>
+    /// The rest of an object, which has more entries or items, or they stand deeper within each
+    /// other, than this engine reads of one.
+    /// </summary>
+    Object = 11,
 }
 
 public sealed partial class Document
@@ -1473,6 +1544,9 @@ public sealed partial class Document
 /// <summary>What the facade has beside its types.</summary>
 public static partial class Facade
 {
+    /// <summary>How many bytes one walk of a verdict reads for each byte of the file.</summary>
+    public static ulong MaxJudgedMultiple => Native.tpdf_max_judged_multiple();
+
     /// <summary>Every rule the syntax and metadata groups know they are not running.</summary>
     public static IReadOnlyList<StagedRule> PdfaStaged
     {
@@ -2247,14 +2321,15 @@ internal static partial class Codec
     }
 
     internal static PdfAVerdict ReadPdfAVerdict(BlockReader r)
-        => r.Done(r.Record(1281) - 3, new PdfAVerdict(r.Option(Codec.ReadFlavour), r.List(Codec.ReadConformanceFinding), Codec.ReadPdfACoverage(r)));
+        => r.Done(r.Record(1281) - 4, new PdfAVerdict(r.Option(Codec.ReadFlavour), r.List(Codec.ReadConformanceFinding), Codec.ReadPdfACoverage(r), r.List(Codec.ReadUnreached)));
 
     internal static void Write(BlockWriter w, PdfAVerdict v)
     {
-        w.Record(1281, 0, 3);
+        w.Record(1281, 0, 4);
         w.Option(v.Flavour, Codec.Write);
         w.List(v.Findings, Codec.Write);
         Codec.Write(w, v.Coverage);
+        w.List(v.Unreached, Codec.Write);
     }
 
     internal static PdfUaAbstention ReadPdfUaAbstention(BlockReader r)
@@ -2292,15 +2367,16 @@ internal static partial class Codec
     }
 
     internal static PdfUaVerdict ReadPdfUaVerdict(BlockReader r)
-        => r.Done(r.Record(1287) - 4, new PdfUaVerdict(r.OptionValue(r => (PdfUaPart)r.Arm(1286)), r.List(Codec.ReadConformanceFinding), Codec.ReadPdfUaCoverage(r), r.List(Codec.ReadPdfUaAbstention)));
+        => r.Done(r.Record(1287) - 5, new PdfUaVerdict(r.OptionValue(r => (PdfUaPart)r.Arm(1286)), r.List(Codec.ReadConformanceFinding), Codec.ReadPdfUaCoverage(r), r.List(Codec.ReadPdfUaAbstention), r.List(Codec.ReadUnreached)));
 
     internal static void Write(BlockWriter w, PdfUaVerdict v)
     {
-        w.Record(1287, 0, 4);
+        w.Record(1287, 0, 5);
         w.OptionValue(v.Part, (w, v) => w.Arm(1286, (int)v));
         w.List(v.Findings, Codec.Write);
         Codec.Write(w, v.Coverage);
         w.List(v.Abstained, Codec.Write);
+        w.List(v.Unreached, Codec.Write);
     }
 
     internal static PdfXAbstention ReadPdfXAbstention(BlockReader r)
@@ -2347,16 +2423,17 @@ internal static partial class Codec
     }
 
     internal static PdfXVerdict ReadPdfXVerdict(BlockReader r)
-        => r.Done(r.Record(1294) - 5, new PdfXVerdict(r.Option(Codec.ReadPdfXClaim), r.OptionValue(r => (PdfXFlavour)r.Arm(1292)), r.List(Codec.ReadConformanceFinding), Codec.ReadPdfXCoverage(r), r.List(Codec.ReadPdfXAbstention)));
+        => r.Done(r.Record(1294) - 6, new PdfXVerdict(r.Option(Codec.ReadPdfXClaim), r.OptionValue(r => (PdfXFlavour)r.Arm(1292)), r.List(Codec.ReadConformanceFinding), Codec.ReadPdfXCoverage(r), r.List(Codec.ReadPdfXAbstention), r.List(Codec.ReadUnreached)));
 
     internal static void Write(BlockWriter w, PdfXVerdict v)
     {
-        w.Record(1294, 0, 5);
+        w.Record(1294, 0, 6);
         w.Option(v.Claim, Codec.Write);
         w.OptionValue(v.Flavour, (w, v) => w.Arm(1292, (int)v));
         w.List(v.Findings, Codec.Write);
         Codec.Write(w, v.Coverage);
         w.List(v.Abstained, Codec.Write);
+        w.List(v.Unreached, Codec.Write);
     }
 
     internal static StagedRule ReadStagedRule(BlockReader r)
@@ -2368,6 +2445,17 @@ internal static partial class Codec
         w.Text(v.Clause);
         w.Text(v.Rule);
         w.Text(v.Because);
+    }
+
+    internal static Unreached ReadUnreached(BlockReader r)
+        => r.Done(r.Record(1457) - 3, new Unreached((UnreachedPart)r.Arm(1458), r.OptionValue(r => checked((uint)r.Uint())), r.Option(Codec.ReadObjRef)));
+
+    internal static void Write(BlockWriter w, Unreached v)
+    {
+        w.Record(1457, 0, 3);
+        w.Arm(1458, (int)v.What);
+        w.OptionValue(v.Page, (w, v) => w.Uint(v));
+        w.Option(v.Object, Codec.Write);
     }
 }
 
@@ -2501,6 +2589,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_pdf_x_verdict_found_nothing(IntPtr pdfXVerdict, out int @out);
+
+    [DllImport(Library)]
+    internal static extern ulong tpdf_max_judged_multiple();
 
     [DllImport(Library)]
     internal static extern int tpdf_pdfa_staged(out IntPtr @out);

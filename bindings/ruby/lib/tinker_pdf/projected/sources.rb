@@ -58,7 +58,7 @@ module TinkerPdf
   # NO_FIXED_PAGES:: An XPS whose fixed payload names no page: a `FixedDocumentSequence` that will not read or names no document, or a document set that names no `PageContent` between them.
   # UNREADABLE_CONTAINER:: An OCF container whose own `META-INF` will not read (gap 31, milestone 3).
   # ROOTFILE_MISSING:: A container naming a package document the book does not hold (gap 31, milestone 3).
-  # ENCRYPTED_RESOURCES:: A book whose resources are encrypted rather than obfuscated (gap 31, milestone 3).
+  # ENCRYPTED_RESOURCES:: A book that has no page to read because it is encrypted rather than obfuscated: its package document is, or content documents of its spine are and no other can be read.
   # UNPAGINATED_BOOK:: An EPUB: recognised, read as far as its container goes, and not laid out (gap 31, milestone 3).
   # UNREADABLE_PACKAGE_DOCUMENT:: A book whose package document will not read (gap 31, milestone 4).
   # UNSUPPORTED_PACKAGE_VERSION:: A package document declaring a version this build does not read (gap 31, milestone 4).

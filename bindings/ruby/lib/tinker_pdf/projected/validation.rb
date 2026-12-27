@@ -47,6 +47,7 @@ module TinkerPdf
     extern 'int tpdf_pdf_x_flavour_name(int pdf_x_flavour, void **out, size_t *out_len)'
     extern 'int tpdf_pdf_x_flavour_standard(int pdf_x_flavour, void **out, size_t *out_len)'
     extern 'int tpdf_pdf_x_verdict_found_nothing(void *pdf_x_verdict, int *out)'
+    extern 'uint64_t tpdf_max_judged_multiple(void)'
     extern 'int tpdf_pdfa_staged(void **out)'
     extern 'int tpdf_pdfua_staged(void **out)'
     extern 'int tpdf_pdfua_undecidable(void **out)'
@@ -411,7 +412,8 @@ module TinkerPdf
   # flavour:: What the file claims to be, when it claims anything.
   # findings:: Everything wrong that this build looked for.
   # coverage:: Which rule groups ran.
-  PdfAVerdict = Values.struct(1281, 'PdfAVerdict', flavour: '?#1235;', findings: '[#1220;', coverage: '#1279;')
+  # unreached:: What the groups that ran did not get to, so that no finding is of it. Empty where they went through the whole document, as they do any whose pages have their own content, however many there are.
+  PdfAVerdict = Values.struct(1281, 'PdfAVerdict', flavour: '?#1235;', findings: '[#1220;', coverage: '#1279;', unreached: '[#1457;')
 
   # A clause the verdict did not decide, in the verdict.
   #
@@ -459,7 +461,8 @@ module TinkerPdf
   # findings:: Everything wrong that this build looked for, numbered by the claimed part — or by ISO 14289-1 when the file claims none, which is a presentation choice: the kind is what a caller matches on.
   # coverage:: Which rule groups ran.
   # abstained:: Every clause of the part this build did not decide, staged or undecidable. Never empty.
-  PdfUaVerdict = Values.struct(1287, 'PdfUaVerdict', part: '?#1286;', findings: '[#1220;', coverage: '#1284;', abstained: '[#1282;')
+  # unreached:: What the groups that ran did not get to of the document, so that no finding is of it. Empty where they went through the whole of it, as they do any whose pages have their own content, however many there are.
+  PdfUaVerdict = Values.struct(1287, 'PdfUaVerdict', part: '?#1286;', findings: '[#1220;', coverage: '#1284;', abstained: '[#1282;', unreached: '[#1457;')
 
   # A clause the verdict did not decide, in the verdict.
   #
@@ -521,7 +524,8 @@ module TinkerPdf
   # findings:: Everything wrong that this build looked for, under the claimed level. Always empty unless `Verdict::flavour` is a validated level.
   # coverage:: Which rule groups ran — none, unless the level is validated.
   # abstained:: Every clause of the claimed level this build did not decide. Empty only for a file that claims nothing.
-  PdfXVerdict = Values.struct(1294, 'PdfXVerdict', claim: '?#1290;', flavour: '?#1292;', findings: '[#1220;', coverage: '#1291;', abstained: '[#1288;')
+  # unreached:: What the groups that ran did not get to of the document, so that no finding is of it. Empty where they went through the whole of it, as they do any whose pages have their own content, however many there are.
+  PdfXVerdict = Values.struct(1294, 'PdfXVerdict', claim: '?#1290;', flavour: '?#1292;', findings: '[#1220;', coverage: '#1291;', abstained: '[#1288;', unreached: '[#1457;')
 
   # One rule this build does not run yet, and what it is waiting for.
   #
@@ -529,6 +533,45 @@ module TinkerPdf
   # rule:: What the rule would check.
   # because:: Why it is not running.
   StagedRule = Values.struct(1313, 'StagedRule', clause: 't', rule: 't', because: 't')
+
+  # Something of a document that a validator did not get to, so that no rule was held to it.
+  #
+  # what:: What it is.
+  # page:: The first page of what was left, counted from 0. `None` where it is of no page.
+  # object:: The first object of what was left, where it is one.
+  Unreached = Values.struct(1457, 'Unreached', what: '#1458;', page: '?u32', object: '?#31;')
+
+  # The kind of what a validator did not get to (`Unreached`).
+  #
+  # PAGES:: A page and those after it, which nobody looked at: the document has more of them, or has them in more ways, than this engine reads of one, or a walk of them stopped there.
+  # CONTENT:: What a page draws and what the pages after it do: their content, and the looks of their annotations.
+  # FORM:: A form that is drawn deeper within others than this engine runs content (`tinker_pdf_content::MAX_FORM_DEPTH`).
+  # STREAM:: The data of a stream, of content, a font's program or a packet, or the rest of it: its filters do not give it, or there is more than this engine reads of one.
+  # ANNOTATIONS:: The annotations of a page and of the pages after it.
+  # FONTS:: A font and those after it: their programs, and the codes that are drawn with them.
+  # COLOURS:: Colours: an output intent and those after it, a colour space and those after it or what it has deep within it, or whether the spot colours of one name are one.
+  # METADATA:: The metadata of a page and of the pages after it.
+  # PACKET:: The rest of a packet of metadata, a page's or the document's own, that has more in it than this engine reads of one.
+  # STRUCTURE:: The logical structure, past the elements that this engine reads of one.
+  # OBJECTS:: An object and those after it.
+  # OBJECT:: The rest of an object, which has more entries or items, or they stand deeper within each other, than this engine reads of one.
+  UnreachedPart = Values.constants(
+    PAGES: 0,
+    CONTENT: 1,
+    FORM: 2,
+    STREAM: 3,
+    ANNOTATIONS: 4,
+    FONTS: 5,
+    COLOURS: 6,
+    METADATA: 7,
+    PACKET: 8,
+    STRUCTURE: 9,
+    OBJECTS: 10,
+    OBJECT: 11
+  )
+
+  # How many bytes one walk of a verdict reads for each byte of the file.
+  MAX_JUDGED_MULTIPLE = Native.tpdf_max_judged_multiple
 
   # Every rule the syntax and metadata groups know they are not running.
   PDFA_STAGED = Crossing.open { |call| call.answer('[#1313;') { |out| Native.tpdf_pdfa_staged(out) } }.freeze
@@ -701,7 +744,8 @@ module TinkerPdf
   end
 
   class PdfAVerdict
-    # Whether this build found anything wrong.
+    # Whether the groups that ran went through the whole document and found
+    # nothing wrong.
     def found_nothing
       Crossing.open do |call|
         call.answer('b') { |out| Native.tpdf_pdf_a_verdict_found_nothing(call.value(self, '#1281;', 'pdf_a_verdict'), out) }
@@ -777,7 +821,8 @@ module TinkerPdf
   end
 
   class PdfUaVerdict
-    # Whether this build found anything wrong.
+    # Whether the groups that ran went through the whole document and found
+    # nothing wrong.
     def found_nothing
       Crossing.open do |call|
         call.answer('b') { |out| Native.tpdf_pdf_ua_verdict_found_nothing(call.value(self, '#1287;', 'pdf_ua_verdict'), out) }
@@ -867,7 +912,8 @@ module TinkerPdf
   end
 
   class PdfXVerdict
-    # Whether this build found anything wrong.
+    # Whether the groups that ran went through the whole document and found
+    # nothing wrong.
     def found_nothing
       Crossing.open do |call|
         call.answer('b') { |out| Native.tpdf_pdf_x_verdict_found_nothing(call.value(self, '#1294;', 'pdf_x_verdict'), out) }

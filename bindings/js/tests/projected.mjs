@@ -98,7 +98,7 @@ function first_values_script(pdf, shown) {
 }
 
 function warning_kinds_script(pdf, shown) {
-  for (const one_ of [{ kind: "security_handler", value: "deprecated_revision5" }, { kind: "page_tree_cycle" }, { kind: "page_tree_truncated" }, { kind: "media_box_missing" }, { kind: "page_count_mismatch" }, { kind: "content_truncated" }, { kind: "tree_cycle" }, { kind: "tree_truncated" }, { kind: "tree_odd_entries" }, { kind: "outline_cycle" }, { kind: "outline_truncated" }, { kind: "page_labels_truncated" }, { kind: "article_broken" }, { kind: "bead_unplaced" }, { kind: "portfolio_broken" }, { kind: "field_tree_truncated" }, { kind: "action_cycle" }, { kind: "actions_truncated" }, { kind: "unterminated_string" }, { kind: "unterminated_hex_string" }, { kind: "non_hex_in_hex_string" }, { kind: "bad_name_escape" }, { kind: "name_truncated" }, { kind: "int_overflow_clamped" }, { kind: "real_overflow_clamped" }, { kind: "doubled_sign" }, { kind: "exponent_number" }, { kind: "malformed_number_prefix" }, { kind: "stream_keyword_bad_eol" }, { kind: "stream_without_dict" }, { kind: "stream_length_missing" }, { kind: "depth_cap_hit" }, { kind: "array_cap_hit" }, { kind: "dict_cap_hit" }, { kind: "unterminated_array" }, { kind: "unterminated_dict" }, { kind: "mismatched_close" }, { kind: "dict_key_not_name" }, { kind: "missing_dict_value" }, { kind: "duplicate_dict_key" }, { kind: "unexpected_keyword" }, { kind: "unexpected_token" }, { kind: "missing_endobj" }, { kind: "warning_cap_reached" }, { kind: "header_not_at_start" }, { kind: "header_missing" }, { kind: "startxref_missing" }, { kind: "startxref_unusable" }, { kind: "xref_unreadable" }, { kind: "xref_subsection_malformed" }, { kind: "xref_entry_malformed" }, { kind: "xref_trailer_missing" }, { kind: "xref_stream_widths_bad" }, { kind: "xref_stream_index_bad" }, { kind: "xref_stream_truncated" }, { kind: "xref_stream_unknown_type" }, { kind: "xref_prev_cycle" }, { kind: "xref_prev_bad" }, { kind: "xref_chain_cap_hit" }, { kind: "hybrid_xref_stm_unreadable" }, { kind: "object_header_mismatch" }, { kind: "object_repaired" }, { kind: "object_missing" }, { kind: "object_cycle" }, { kind: "load_depth_cap_hit" }, { kind: "resolve_depth_cap_hit" }, { kind: "obj_stm_not_a_stream" }, { kind: "obj_stm_header_bad" }, { kind: "obj_stm_pairs_truncated" }, { kind: "obj_stm_entry_out_of_range" }, { kind: "obj_stm_index_mismatch" }, { kind: "obj_stm_entry_is_stream" }, { kind: "stream_length_recovered", declared: 3n, actual: 4n }, { kind: "stream_endstream_missing" }, { kind: "stream_length_not_an_integer" }, { kind: "filter_unknown" }, { kind: "filter_params_bad" }, { kind: "image_codec_not_decoded" }, { kind: "filter", value: "predictor_row_short" }, { kind: "c_map", value: { kind: "parent_cycle" } }, { kind: "predefined_c_map_unknown", value: new Uint8Array([7, 0, 255]) }, { kind: "predefined_c_map_approximate", value: new Uint8Array([8, 0, 255]) }, { kind: "multiple_master_instance", value: "default_axis_count" }, { kind: "type42_program", value: "font_file3" }, { kind: "calculator_token_refused", value0: "operator", value1: new Uint8Array([12, 0, 255]) }, { kind: "trailer_synthesized" }, { kind: "root_synthesized" }, { kind: "root_missing" }, { kind: "document_rescanned" }, { kind: "linearized_length_mismatch" }, { kind: "linearized_parameters_unusable" }, { kind: "linearized_hints_unusable" }, { kind: "linearized_page_hint_rejected" }, { kind: "whole_file_fetched" }, { kind: "field_character_unrepresentable", character: "n" }, { kind: "rich_text", value: { kind: "unread" } }, { kind: "embedded_file_checksum" }, { kind: "embedded_file_size" }]) {
+  for (const one_ of [{ kind: "security_handler", value: "deprecated_revision5" }, { kind: "page_tree_cycle" }, { kind: "page_tree_truncated" }, { kind: "media_box_missing" }, { kind: "page_count_mismatch" }, { kind: "content_truncated" }, { kind: "tree_cycle" }, { kind: "tree_truncated" }, { kind: "tree_odd_entries" }, { kind: "outline_cycle" }, { kind: "outline_truncated" }, { kind: "page_labels_truncated" }, { kind: "article_broken" }, { kind: "bead_unplaced" }, { kind: "portfolio_broken" }, { kind: "field_tree_truncated" }, { kind: "action_cycle" }, { kind: "actions_truncated" }, { kind: "unterminated_string" }, { kind: "unterminated_hex_string" }, { kind: "non_hex_in_hex_string" }, { kind: "bad_name_escape" }, { kind: "name_truncated" }, { kind: "int_overflow_clamped" }, { kind: "real_overflow_clamped" }, { kind: "doubled_sign" }, { kind: "exponent_number" }, { kind: "malformed_number_prefix" }, { kind: "stream_keyword_bad_eol" }, { kind: "stream_without_dict" }, { kind: "stream_length_missing" }, { kind: "depth_cap_hit" }, { kind: "array_cap_hit" }, { kind: "dict_cap_hit" }, { kind: "unterminated_array" }, { kind: "unterminated_dict" }, { kind: "mismatched_close" }, { kind: "dict_key_not_name" }, { kind: "missing_dict_value" }, { kind: "duplicate_dict_key" }, { kind: "unexpected_keyword" }, { kind: "unexpected_token" }, { kind: "missing_endobj" }, { kind: "warning_cap_reached" }, { kind: "header_not_at_start" }, { kind: "header_missing" }, { kind: "startxref_missing" }, { kind: "startxref_unusable" }, { kind: "xref_unreadable" }, { kind: "xref_subsection_malformed" }, { kind: "xref_entry_malformed" }, { kind: "xref_trailer_missing" }, { kind: "xref_stream_widths_bad" }, { kind: "xref_stream_index_bad" }, { kind: "xref_stream_truncated" }, { kind: "xref_stream_unknown_type" }, { kind: "xref_prev_cycle" }, { kind: "xref_prev_bad" }, { kind: "xref_chain_cap_hit" }, { kind: "hybrid_xref_stm_unreadable" }, { kind: "object_header_mismatch" }, { kind: "object_repaired" }, { kind: "object_missing" }, { kind: "object_cycle" }, { kind: "load_depth_cap_hit" }, { kind: "resolve_depth_cap_hit" }, { kind: "obj_stm_not_a_stream" }, { kind: "obj_stm_header_bad" }, { kind: "obj_stm_pairs_truncated" }, { kind: "obj_stm_entry_out_of_range" }, { kind: "obj_stm_index_mismatch" }, { kind: "obj_stm_entry_is_stream" }, { kind: "stream_length_recovered", declared: 3n, actual: 4n }, { kind: "stream_endstream_missing" }, { kind: "stream_length_not_an_integer" }, { kind: "filter_unknown" }, { kind: "filter_params_bad" }, { kind: "image_codec_not_decoded" }, { kind: "filter", value: "predictor_row_short" }, { kind: "c_map", value: { kind: "parent_cycle" } }, { kind: "predefined_c_map_unknown", value: new Uint8Array([7, 0, 255]) }, { kind: "predefined_c_map_approximate", value: new Uint8Array([8, 0, 255]) }, { kind: "multiple_master_instance", value: "default_axis_count" }, { kind: "type42_program", value: "font_file3" }, { kind: "calculator_token_refused", value0: "operator", value1: new Uint8Array([12, 0, 255]) }, { kind: "trailer_synthesized" }, { kind: "root_synthesized" }, { kind: "root_missing" }, { kind: "document_rescanned" }, { kind: "linearized_length_mismatch" }, { kind: "linearized_parameters_unusable" }, { kind: "linearized_hints_unusable" }, { kind: "linearized_page_hint_rejected" }, { kind: "whole_file_fetched" }, { kind: "field_character_unrepresentable", character: "n" }, { kind: "rich_text", value: { kind: "unread" } }, { kind: "embedded_file_checksum" }, { kind: "embedded_file_size" }, { kind: "font_widths_truncated" }]) {
     shown.line(pdf.showValue(one_, "#53;"));
     shown.line(pdf.showValue(pdf.warningKindAsStr(one_), "t"));
     shown.line(pdf.showValue(pdf.warningKindIsARepair(one_), "b"));
@@ -1085,6 +1085,14 @@ function separations_script(pdf, shown) {
   const page_ = doc_.page(0);
   shown.line(pdf.showValue(page_.spotColorants(), "[#182;"));
   shown.line(pdf.showValue(page_.separations({ render: { scale: 0.25 }, plates: [[new Uint8Array([77, 97, 103, 101, 110, 116, 97]), "composite"]] }), "#176;"));
+  for (const one_ of [{ name: new Uint8Array([1, 0, 255]), kind: "process", tints: new Uint8Array([3, 0, 255]) }, { name: new Uint8Array([4, 0, 255]), kind: "spot", tints: new Uint8Array([6, 0, 255]) }]) {
+    shown.line(pdf.showValue(one_, "#164;"));
+  }
+  shown.line(pdf.showValue(pdf.plateNew(new Uint8Array([7, 0, 255]), "spot", new Uint8Array([9, 0, 255])), "#164;"));
+  for (const one_ of [{ width: 1, height: 2, plates: [{ name: new Uint8Array([5, 0, 255]), kind: "process", tints: new Uint8Array([7, 0, 255]) }, { name: new Uint8Array([9, 0, 255]), kind: "process", tints: new Uint8Array([11, 0, 255]) }], alpha: new Uint8Array([13, 0, 255]), warnings: [{ kind: "approximated_group_blend" }, { kind: "unsupported_image", codec: "t17\u00e9" }], stats: { glyphsShown: 20n, outlinesFilled: 21n, glyphMasksRasterised: 22n, glyphMaskHits: 23n, fontDictionariesResolved: 24n, imagesDecoded: 25n, fontProgramHits: 26n, fontProgramMisses: 27n, imageHits: 28n, imageMisses: 29n, iccTransformHits: 30n, iccTransformMisses: 31n, glyphOutlineHits: 32n, glyphOutlineMisses: 33n, formScopeHits: 34n, formScopeMisses: 35n, formsInterpreted: 36n, formsReplayed: 37n, cacheHits: 38n, cacheMisses: 39n, cacheEvictions: 40n, cacheBytesHeld: 41n, pageWalks: 42n, pageNodesVisited: 43n, pageEntriesCopied: 44n, keysLookedUp: 45n, colorSpacesParsed: 46n, functionsRead: 47n, graphicsStatesRead: 48n, pagesInterpreted: 49n, streamsDecoded: 50n, mostDecodesOfOneStream: 51n, mostDecodedStream: undefined, bytesDecoded: 53n, pngImageScratch: 54n, pngPeak: 55n, tokensLexed: 56n, xrefEntriesRead: 57n, objectsParsed: 58n, bytesScanned: 59n, contentTokensRead: 60n, operatorsRun: 61n, shadingFunctionsEvaluated: 62n, imageColoursConverted: 63n, tilingCellsRasterised: 64n, textFormsBuilt: 65n, wordBoundariesComputed: 66n, searchSteps: 67n, patternStatesEntered: 68n, streamSealPasses: 69n, indexWords: 70n, indexPostings: 71n, indexTermSteps: 72n, fuzzyPrefixes: 73n, hintingSteps: 74n, facesAnalysed: 75n, jpegHeld: 76n, jpegSamplesTransformed: 77n, jpxLevelsSynthesised: 78n, jpxCodeBlocksDecoded: 79n, jpxLevelsDiscarded: 80n, poolItemsOnWorkers: 81n, poolItemsOnCaller: 82n, groupBufferPixels: 83n, groupBoundPixels: 84n, softMaskPixels: 85n, softMaskBoundPixels: 86n, pixelsRendered: 87n, drawnGlyphs: 88n, drawnFills: 89n, drawnStrokes: 90n, drawnClips: 91n, drawnImages: 92n, drawnShadings: 93n, drawnGroups: 94n, drawnSoftMasks: 95n, hiddenCalls: 96n, decodedImagesDrawn: 97n, decodedImageSamples: 98n } }, { width: 99, height: 100, plates: [{ name: new Uint8Array([103, 0, 255]), kind: "process", tints: new Uint8Array([105, 0, 255]) }, { name: new Uint8Array([107, 0, 255]), kind: "process", tints: new Uint8Array([109, 0, 255]) }], alpha: undefined, warnings: [{ kind: "unsupported_image", codec: "t113\u00e9" }, { kind: "damaged_image", name: "t115\u00e9", reason: "t116\u00e9" }], stats: undefined }]) {
+    shown.line(pdf.showValue(one_, "#176;"));
+  }
+  shown.line(pdf.showValue(pdf.separationsNew(118, 119, [{ name: new Uint8Array([122, 0, 255]), kind: "process", tints: new Uint8Array([124, 0, 255]) }, { name: new Uint8Array([126, 0, 255]), kind: "process", tints: new Uint8Array([128, 0, 255]) }]), "#176;"));
   shown.line(pdf.showValue(pdf.maxPlateBytes(), "u64"));
 }
 
@@ -1549,6 +1557,7 @@ function epub_package_script(pdf, shown) {
   book_.archive();
   shown.line("object 388");
   shown.tries(() => book_.encryption(), "#405;", "#55;");
+  shown.line(pdf.showValue(book_.isEncrypted(1), "b"));
   shown.line(pdf.showValue(book_.warnings(), "[#411;"));
   shown.tries(() => package_.contentDocument({ id: "t2\u00e9", href: "t3\u00e9", path: undefined, mediaType: "t5\u00e9", core: undefined, properties: ["t8\u00e9", "t9\u00e9"], fallback: undefined }), "#418;", "#417;");
   shown.line(pdf.showValue(package_.coverImage(), "?#418;"));
@@ -1564,6 +1573,7 @@ function epub_package_script(pdf, shown) {
   shown.line(pdf.showValue(package_.unimplemented(), "[(#422;u32)"));
   shown.line(pdf.showValue(package_.uniqueIdentifier(), "?t"));
   shown.line(pdf.showValue(package_.version(), "#421;"));
+  shown.line(pdf.showValue(said_.encrypted(), "[#1459;"));
   shown.line(pdf.showValue(said_.entries(), "[#408;"));
   for (const one_ of ["container", "encryption", "manifest", "metadata", "rights", "signatures"]) {
     shown.line(pdf.showValue(one_, "#413;"));
@@ -4513,6 +4523,23 @@ function signature_reading_script(pdf, shown) {
   for (const one_ of [{ kind: "value_not_a_dictionary" }, { kind: "contents_missing" }, { kind: "contents_not_hexadecimal" }, { kind: "contents_odd_digit_count" }, { kind: "contents_gap_excludes_delimiters" }, { kind: "sub_filter_unknown", value: "t1\u00e9" }, { kind: "sub_filter_missing" }]) {
     shown.line(pdf.showValue(one_, "#1310;"));
   }
+  const clearing_ = shown.givenEdit(doc_);
+  shown.line(pdf.showValue(pdf.signatureClear(clearing_, "Signature1"), "#1461;"));
+  shown.fails(() => pdf.signatureClear(clearing_, "Signature1"), "#1460;");
+  shown.fails(() => pdf.signatureClearCertification(shown.givenEdit(doc_), "Signature1"), "#1460;");
+  shown.line(pdf.showValue(pdf.usageRightEntry("document_full_save"), "t"));
+  shown.line(pdf.showValue(pdf.usageRightName("document_full_save"), "t"));
+  for (const one_ of ["document_full_save", "annots_create", "annots_delete", "annots_modify", "annots_copy", "annots_import", "annots_export", "annots_online", "annots_summary_view", "form_add", "form_delete", "form_fill_in", "form_import", "form_export", "form_submit_standalone", "form_spawn_template", "form_barcode_plaintext", "form_online", "signature_modify", "ef_create", "ef_delete", "ef_modify", "ef_import"]) {
+    shown.line(pdf.showValue(one_, "#1463;"));
+    shown.line(pdf.showValue(pdf.usageRightEntry(one_), "t"));
+    shown.line(pdf.showValue(pdf.usageRightName(one_), "t"));
+  }
+  for (const one_ of [{ kind: "no_such_field", value: "t1\u00e9" }, { kind: "not_a_signature_field", value: "t2\u00e9" }, { kind: "not_signed", value: "t3\u00e9" }, { kind: "is_certification", value: "no_changes" }, { kind: "is_no_certification", value: "t5\u00e9" }, { kind: "certified", by: undefined }, { kind: "locked", by: "t8\u00e9" }]) {
+    shown.line(pdf.showValue(one_, "#1460;"));
+  }
+  for (const one_ of [{ granted: ["document_full_save", "annots_create"], restricts: false, message: "t6\u00e9", version: "t8\u00e9", ignored: [{ entry: "t11\u00e9", name: undefined }, { entry: "t14\u00e9", name: "t16\u00e9" }] }, { granted: ["annots_create", "annots_delete"], restricts: false, message: undefined, version: undefined, ignored: [{ entry: "t25\u00e9", name: "t27\u00e9" }, { entry: "t29\u00e9", name: undefined }] }]) {
+    shown.line(pdf.showValue(one_, "#1464;"));
+  }
   shown.line(pdf.showValue(pdf.verdictMaxSignatureWorkMultiple(), "u64"));
 }
 
@@ -4582,12 +4609,53 @@ function outputs_script(pdf, shown) {
     shown.line(pdf.showValue(pdf.groupSpaceBlendsAsRgb(one_), "b"));
     shown.line(pdf.showValue(pdf.groupSpaceName(one_), "t"));
   }
+  const samples_ = pdf.pwgTypeFromKeyword("sgray_8");
+  shown.line(pdf.showValue(pdf.pwgTypeKeyword(samples_), "?t"));
+  shown.line(pdf.showValue(pdf.pwgTypePixelFormat(samples_), "?#162;"));
+  const stream_ = pdf.PdfPwgRaster.new(3);
+  stream_.add(page_.render({ scale: 0.25, format: { kind: "gray8" } }), { ...pdf.pwgPageNew(samples_, 18), copies: 2 });
+  shown.line(pdf.showValue(stream_.take(), "y"));
+  stream_.addBilevel(list_.renderBilevel(small_, "ordered_dither"), pdf.pwgPageNew(pdf.pwgTypeFromKeyword("black_1"), 18));
+  const plates_ = pdf.separationsNew(2, 1, [pdf.plateNew(new Uint8Array([66, 108, 97, 99, 107]), "process", new Uint8Array([0, 255]))]);
+  stream_.addSeparations(plates_, pdf.pwgPageNew(pdf.pwgTypeFromKeyword("black_8"), 18));
+  shown.fails(() => stream_.add(page_.render(small_), { ...pdf.pwgPageNew(samples_, 18), pageSize: [1, 1] }), "#1445;");
+  for (const one_ of [{ kind: "type", value: { colorSpace: { kind: "black" }, bitsPerColor: 3 } }, { kind: "picture" }, { kind: "samples", value: { colorSpace: { kind: "srgb" }, bitsPerColor: 6 } }, { kind: "resolution" }, { kind: "page_size", bitmap: [8, 9] }, { kind: "leading_edge", value: "long_edge_first" }, { kind: "image_box", value: { x: 12, y: 13, width: 14, height: 15 } }, { kind: "alternate_primary", value: new Uint8Array([16, 0, 255]) }, { kind: "text", value: "t17\u00e9" }, { kind: "media_position", value: { kind: "main_roll" } }, { kind: "vendor_data", value: 19 }, { kind: "pages", stated: 20, written: 21 }]) {
+    shown.line(pdf.showValue(one_, "#1445;"));
+  }
+  for (const one_ of [{ kind: "unknown" }, { kind: "measured" }, { kind: "stated", value: { x: 2, y: 3, width: 4, height: 5 } }]) {
+    shown.line(pdf.showValue(one_, "#1446;"));
+  }
+  for (const one_ of [{ kind: "auto" }, { kind: "main" }, { kind: "alternate" }, { kind: "large_capacity" }, { kind: "manual" }, { kind: "envelope" }, { kind: "disc" }, { kind: "photo" }, { kind: "hagaki" }, { kind: "main_roll" }, { kind: "alternate_roll" }, { kind: "top" }, { kind: "middle" }, { kind: "bottom" }, { kind: "side" }, { kind: "left" }, { kind: "right" }, { kind: "center" }, { kind: "rear" }, { kind: "by_pass_tray" }, { kind: "tray", value: 1 }, { kind: "roll", value: 2 }]) {
+    shown.line(pdf.showValue(one_, "#1447;"));
+  }
+  for (const one_ of ["portrait", "landscape", "reverse_portrait", "reverse_landscape"]) {
+    shown.line(pdf.showValue(one_, "#1448;"));
+  }
+  for (const one_ of ["default", "draft", "normal", "high"]) {
+    shown.line(pdf.showValue(one_, "#1450;"));
+  }
+  for (const one_ of ["normal", "manual_tumble", "rotated", "flipped"]) {
+    shown.line(pdf.showValue(one_, "#1452;"));
+  }
+  for (const one_ of ["one_sided", "two_sided_long_edge", "two_sided_short_edge"]) {
+    shown.line(pdf.showValue(one_, "#1453;"));
+  }
+  for (const one_ of ["never", "after_document", "after_job", "after_set", "after_page"]) {
+    shown.line(pdf.showValue(one_, "#1456;"));
+  }
+  for (const one_ of ["short_edge_first", "long_edge_first"]) {
+    shown.line(pdf.showValue(one_, "#1444;"));
+  }
+  for (const one_ of [{ kind: "black" }, { kind: "sgray" }, { kind: "srgb" }, { kind: "adobe_rgb" }, { kind: "rgb" }, { kind: "cmyk" }, { kind: "device", value: 1 }]) {
+    shown.line(pdf.showValue(one_, "#1443;"));
+  }
   shown.line(pdf.showValue(list_.commandStream(), "y"));
   shown.line(pdf.showValue(list_.isEmpty(), "b"));
   shown.line(pdf.showValue(list_.isRetained(), "b"));
   shown.line(pdf.showValue(list_.pageIndex(), "u32"));
   list_.renderProgressively({ scale: 1.75, magnification: 2.75, format: { kind: "gray_a8" }, cancel: undefined, annotations: false, content: true, widgets: false, otherAnnotations: true, artwork: "always", region: undefined, allowCmyk: false, simulateOverprint: true, proof: undefined, proofIntent: undefined, destination: undefined, antialias: true, graphicsBits: 18, textBits: 19, hardEdge: "centre", thinnestLine: undefined, subpixel: undefined, textContrast: 23, stemDarkening: false, hinting: "font", transparent: false, premultiplied: true, stats: false, usage: undefined, layers: { configuration: undefined, overrides: [], language: undefined, user: { name: undefined, title: undefined, organisation: undefined } }, parallelism: { kind: "threads", value: 39 }, forcedColours: undefined, cull: { text: false, paths: true, clips: false, images: true, shadings: false }, black: { text: false, paths: true }, layoutOnly: false, noInterpolation: true, cullTo: undefined, noCache: true, hairlines: undefined });
   shown.line("object 1297");
+  shown.tries(() => stream_.finish(), "y", "#1445;");
   for (const one_ of [{ kind: "fill", segments: [{ kind: "move_to", x: 3.75, y: 4.75 }, { kind: "line_to", x: 6.75, y: 7.75 }], evenOdd: true, fill: { light: new Uint8Array([12, 0, 255]), wide: [14, 15, 16], ink: undefined, family: "gray", space: undefined, pattern: undefined, alpha: 20.75 }, stroke: { light: new Uint8Array([24, 0, 255]), wide: [26, 27, 28], ink: undefined, family: "gray", space: undefined, pattern: undefined, alpha: 32.75 }, line: { width: 35.75, cap: "butt", join: "miter", miterLimit: 38.75, dashes: [40.75, 41.75], dashPhase: 42.75 }, ctm: [44.75, 45.75, 46.75, 47.75, 48.75, 49.75], blend: "normal", softMasked: false, softMask: 54, clips: [56, 57], scopes: [59, 60], glyph: true, bbox: [63.75, 64.75, 65.75, 66.75], visible: [69.75, 70.75, 71.75, 72.75] }, { kind: "stroke", segments: [{ kind: "line_to", x: 76.75, y: 77.75 }, { kind: "curve_to", x1: 79.75, y1: 80.75, x2: 81.75, y2: 82.75, x3: 83.75, y3: 84.75 }], evenOdd: false, fill: undefined, stroke: undefined, line: undefined, ctm: [90.75, 91.75, 92.75, 93.75, 94.75, 95.75], blend: "multiply", softMasked: false, softMask: undefined, clips: [101, 102], scopes: [104, 105], glyph: false, bbox: undefined, visible: undefined }]) {
     shown.line(pdf.showValue(one_, "#1276;"));
     shown.line(pdf.showValue(pdf.pathItemPageWidth(one_), "?r"));
@@ -4679,6 +4747,7 @@ function validation_script(pdf, shown) {
   for (const one_ of [{ clause: "t1\u00e9", rule: "t2\u00e9", because: "t3\u00e9" }, { clause: "t4\u00e9", rule: "t5\u00e9", because: "t6\u00e9" }]) {
     shown.line(pdf.showValue(one_, "#1313;"));
   }
+  shown.line(pdf.showValue(pdf.maxJudgedMultiple(), "u64"));
   shown.line(pdf.showValue(pdf.pdfaStaged(), "[#1313;"));
   shown.line(pdf.showValue(pdf.pdfuaStaged(), "[#1285;"));
   shown.line(pdf.showValue(pdf.pdfuaUndecidable(), "[#1285;"));

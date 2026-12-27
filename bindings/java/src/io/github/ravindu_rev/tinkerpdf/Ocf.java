@@ -39,7 +39,10 @@ public final class Ocf extends Live {
         }
     }
 
-    /** What <code>encryption.xml</code> said, or an empty answer when there is none. */
+    /**
+     * What <code>encryption.xml</code> said, or an empty answer when there is none. What it
+     * says is encrypted is not read from then on (<code>Ocf::read</code>).
+     */
     public EpubOcfEncryption encryption() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
@@ -55,6 +58,18 @@ public final class Ocf extends Live {
             java.lang.foreign.MemorySegment out = call.out(Native.LONG);
             Native.check(NativeEpubPackage.tpdf_ocf_index_of, call.lend(this), call.text("item", item), has, out);
             return has.get(Native.INT, 0) == 0 ? null : (Long) (out.get(Native.LONG, 0));
+        }
+    }
+
+    /**
+     * Whether an entry is encrypted: by <code>Ocf::encryption</code>, once that has been
+     * read, or by the archive itself, which §4.3.2 forbids a container.
+     */
+    public boolean isEncrypted(long index) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeEpubPackage.tpdf_ocf_is_encrypted, call.lend(this), index, out);
+            return out.get(Native.INT, 0) != 0;
         }
     }
 

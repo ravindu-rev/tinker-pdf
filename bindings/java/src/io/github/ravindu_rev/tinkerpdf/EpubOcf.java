@@ -69,10 +69,7 @@ public final class EpubOcf {
         }
     }
 
-    /**
-     * Parses <code>META-INF/encryption.xml</code> far enough to know whether anything real is
-     * encrypted.
-     */
+    /** Parses <code>META-INF/encryption.xml</code> for which resources may be read, and how. */
     public static EpubOcfEncryption parseEncryption(byte[] bytes, EpubLimits limits) {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);

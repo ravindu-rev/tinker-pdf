@@ -2,10 +2,7 @@
 
 package io.github.ravindu_rev.tinkerpdf;
 
-/**
- * What <code>encryption.xml</code> said, once it has been agreed that all of it is
- * obfuscation.
- */
+/** What <code>encryption.xml</code> said. */
 public final class EpubOcfEncryption extends Live {
     private EpubOcfEncryption(java.lang.foreign.MemorySegment pointer) {
         super(pointer, NativeEpubPackage.tpdf_epub_ocf_encryption_free);
@@ -21,6 +18,15 @@ public final class EpubOcfEncryption extends Live {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
             Native.check(NativeEpubPackage.tpdf_epub_ocf_encryption_default, out);
             return EpubOcfEncryption.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /** The encrypted resources, in document order. */
+    public java.util.List<EncryptedResource> encrypted() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeEpubPackage.tpdf_epub_ocf_encryption_encrypted, call.lend(this), out);
+            return call.take(out, r -> r.list(EncryptedResource::read));
         }
     }
 

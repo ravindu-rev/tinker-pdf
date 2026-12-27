@@ -54,6 +54,51 @@ fn page_spot_colorants(
     )
 }
 
+/// A plate of a caller's own, for what takes a page's plates.
+#[pyfunction]
+#[pyo3(name = "new", signature = (name, kind, tints))]
+fn plate_new(
+    py: Python<'_>,
+    name: &Bound<'_, PyAny>,
+    kind: &Bound<'_, PyAny>,
+    tints: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let name = crossing::node(name, "y", "name")?;
+    let name: Vec<u8> = crossing::made(&name, "name", &cx)?;
+    let kind = crossing::node(kind, "#165;", "kind")?;
+    let kind: tinker_pdf::PlateKind = crossing::made(&kind, "kind", &cx)?;
+    let tints = crossing::node(tints, "y", "tints")?;
+    let tints: Vec<u8> = crossing::made(&tints, "tints", &cx)?;
+    crossing::give(py, tinker_pdf::Plate::new(name, kind, tints), "#164;", &cx)
+}
+
+/// Separations of a caller's own, for what takes a page's: on paper, with
+/// nothing met and nothing counted. A plate that has fewer tints than there
+/// are pixels is refused by what takes it.
+#[pyfunction]
+#[pyo3(name = "new", signature = (width, height, plates))]
+fn separations_new(
+    py: Python<'_>,
+    width: &Bound<'_, PyAny>,
+    height: &Bound<'_, PyAny>,
+    plates: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let width = crossing::node(width, "u32", "width")?;
+    let width: u32 = crossing::made(&width, "width", &cx)?;
+    let height = crossing::node(height, "u32", "height")?;
+    let height: u32 = crossing::made(&height, "height", &cx)?;
+    let plates = crossing::node(plates, "[#164;", "plates")?;
+    let plates: Vec<tinker_pdf::Plate> = crossing::made(&plates, "plates", &cx)?;
+    crossing::give(
+        py,
+        tinker_pdf::Separations::new(width, height, plates),
+        "#176;",
+        &cx,
+    )
+}
+
 /// Puts what the area has in the module.
 pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     method(
@@ -67,6 +112,18 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "Page",
         "spot_colorants",
         wrap_pyfunction!(page_spot_colorants, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "Plate",
+        "new",
+        wrap_pyfunction!(plate_new, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "Separations",
+        "new",
+        wrap_pyfunction!(separations_new, module)?.into_any(),
     )?;
     add(
         module,

@@ -110,7 +110,8 @@ pub type TpdfPreset = TpdfValue;
 
 /// `write::NotArchival`.
 ///
-/// Why `save_archival` wrote no file: every reason there is, each with its clause.
+/// Why `save_archival` wrote no file: every reason there is, those of the standard's each with
+/// its clause.
 pub type TpdfNotArchival = TpdfValue;
 
 /// `EncryptionWeakness`.

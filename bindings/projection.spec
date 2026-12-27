@@ -803,7 +803,9 @@ cross DigestAlgorithm::* Document::certification FieldLock::* Modification Modif
 cross Signature::digest SignatureWarning SignerDescription SubFilter::* Touched TrustAnchors::is_empty
 cross TrustAnchors::len Unchecked Chain CmsState DocumentDigest SignatureCheck Coverage Weakness
 cross Verdict::is_trusted Document::signatures Document::verify_signatures
-cross verdict::MAX_SIGNATURE_WORK_MULTIPLE
+cross verdict::MAX_SIGNATURE_WORK_MULTIPLE signature::clear signature::clear_certification
+cross signature::ClearedSignature signature::ClearSignatureError signature::UsageRight::* signature::UsageRights
+cross signature::IgnoredRight
 # What those say with.
 cross Signature Stamped TimestampVerdict Verdict
 script signature-reading
@@ -815,7 +817,9 @@ cross Page::display_list_with DisplayList::* Page::render_progressively Progress
 cross ImageRecoding::* ImageOutcome::* ImageReport::* JpegTables::* JpegPreset::* MAX_SVG_BYTES
 cross Page::vector_data VectorOptions::* VectorPage::* PathItem::* ItemKind::* VectorScope::* VectorWarning::*
 cross MAX_VECTOR_BYTES Drawing::* DRAWING_PADDING FRAME_SHARE LineCap::* LineJoin::* ColorFamily::*
-cross GroupSpace::*
+cross GroupSpace::* PwgRaster::* PwgPage::* PwgType::* PwgColorSpace PwgEdge PwgError PwgImageBox PwgMediaPosition
+cross PwgOrientation PwgQuality PwgSheetBack PwgSides PwgVendor PwgWhen
+made PwgPage new samples feed_resolution
 leave DisplayList SU-12.7
 leave ImageRecoding SU-12.60
 leave ImageOutcome SU-12.60
@@ -836,6 +840,7 @@ cross PdfXFlavour::* PdfXGap::* ConformanceFinding::* Clause Document::validate_
 cross Document::validate_pdfua_with Document::validate_pdfx_with FindingKind Flavour Level::* PDFA_STAGED
 cross PDFUA_STAGED PDFUA_UNDECIDABLE PDFX_STAGED PDFX_UNREAD Part::* StagedRule
 cross Document::validate_pdfa_counted Document::validate_pdfua_counted Document::validate_pdfx_counted
+cross Unreached UnreachedPart MAX_JUDGED_MULTIPLE
 script validation
 
 area search

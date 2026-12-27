@@ -23,4 +23,28 @@ public record Plate(byte[] name, PlateKind kind, byte[] tints) implements Value 
         w.arm(165, kind);
         w.data(tints);
     }
+
+    /** The same with another {@link #name}. */
+    public Plate withName(byte[] name) {
+        return new Plate(name, kind, tints);
+    }
+
+    /** The same with another {@link #kind}. */
+    public Plate withKind(PlateKind kind) {
+        return new Plate(name, kind, tints);
+    }
+
+    /** The same with another {@link #tints}. */
+    public Plate withTints(byte[] tints) {
+        return new Plate(name, kind, tints);
+    }
+
+    /** A plate of a caller's own, for what takes a page's plates. */
+    public static Plate new_(byte[] name, PlateKind kind, byte[] tints) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSeparations.tpdf_plate_new, call.bytes(name), Crossing.length(name), kind.ordinal(), call.bytes(tints), Crossing.length(tints), out);
+            return call.take(out, Plate::read);
+        }
+    }
 }

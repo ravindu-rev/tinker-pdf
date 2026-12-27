@@ -124,10 +124,11 @@ module TinkerPdf
     TOO_LARGE: 11
   )
 
-  # Why an XHTML `<img>`, or a picture that a stylesheet's `content` names, did not become a
-  # replaced box on the page.
+  # Why an XHTML `<img>` or `<object>`, or a picture that a stylesheet's `content` names, did
+  # not become a replaced box on the page: why what it names did not, where that has a manifest
+  # fallback chain (EPUB 3.3 §3.5.1) none of whose pictures did either.
   #
-  # Unresolved:: `src` is absent or empty, or it resolves to a path the container holds no entry for, or the entry would not inflate.
+  # Unresolved:: An `<img>`'s `src` is absent or empty, or the reference resolves to a path the container holds no entry for, or the entry would not inflate or is encrypted.
   # UnsupportedFormat:: A format recognised by its magic bytes and not placed here, named rather than collapsed.
   # Unknown:: Bytes whose leading magic matches no format `image_format` knows.
   # Undecodable:: A JPEG or a PNG whose bytes would not make an image: an unreadable header, a colour type outside Table 11.1, a zero dimension, a raster past the ceiling. `PageDefect::Undecodable`'s sentence, one container along.

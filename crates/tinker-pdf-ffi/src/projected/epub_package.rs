@@ -52,8 +52,7 @@ pub type TpdfKeyDefect = TpdfValue;
 
 /// `epub::ocf::Encryption`.
 ///
-/// What `encryption.xml` said, once it has been agreed that all of it is
-/// obfuscation.
+/// What `encryption.xml` said.
 ///
 /// Opaque. One a call hands over is its caller's, and is released by
 /// [`tpdf_epub_ocf_encryption_free`].
@@ -88,7 +87,7 @@ pub type TpdfMimetypeDefect = TpdfValue;
 
 /// `epub::ocf::Obfuscated`.
 ///
-/// One `<EncryptedData>` this build is willing to see.
+/// A resource under one of the two obfuscations.
 pub type TpdfObfuscated = TpdfValue;
 
 /// `epub::ocf::Obfuscation`.
@@ -211,6 +210,12 @@ pub type TpdfRenditionLayout = TpdfValue;
 ///
 /// One `<itemref>` of the spine (§5.7.2).
 pub type TpdfSpineItem = TpdfValue;
+
+/// `epub::ocf::EncryptedResource`.
+///
+/// A resource that is encrypted: what the container holds of it is of no use
+/// without a key, and this build has none.
+pub type TpdfEncryptedResource = TpdfValue;
 
 /// The facade's default of `BoxLayoutLimits`, to set the fields of.
 ///
@@ -441,6 +446,30 @@ pub unsafe extern "C" fn tpdf_epub_ocf_encryption_default(
     })
 }
 
+/// `epub::ocf::Encryption::encrypted`.
+///
+/// The encrypted resources, in document order.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_epub_ocf_encryption_encrypted(
+    epub_ocf_encryption: *const TpdfEpubOcfEncryption,
+    out: *mut *mut TpdfValue,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let epub_ocf_encryption = crossing::held(epub_ocf_encryption, "epub_ocf_encryption")?;
+        crossing::hand(
+            out,
+            tinker_pdf::epub::ocf::Encryption::encrypted(epub_ocf_encryption),
+            cx,
+        );
+        Ok(())
+    })
+}
+
 /// `epub::ocf::Encryption::entries`.
 ///
 /// The obfuscated resources, in document order.
@@ -514,7 +543,8 @@ pub unsafe extern "C" fn tpdf_ocf_default_rendition(
 
 /// `epub::ocf::Ocf::encryption`.
 ///
-/// What `encryption.xml` said, or an empty answer when there is none.
+/// What `encryption.xml` said, or an empty answer when there is none. What it
+/// says is encrypted is not read from then on (`Ocf::read`).
 ///
 /// # Safety
 ///
@@ -563,6 +593,30 @@ pub unsafe extern "C" fn tpdf_ocf_index_of(
             out,
             tinker_pdf::epub::ocf::Ocf::index_of(ocf, item).map(crossing::plain),
         );
+        Ok(())
+    })
+}
+
+/// `epub::ocf::Ocf::is_encrypted`.
+///
+/// Whether an entry is encrypted: by `Ocf::encryption`, once that has been
+/// read, or by the archive itself, which §4.3.2 forbids a container.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_ocf_is_encrypted(
+    ocf: *const TpdfOcf,
+    index: u64,
+    out: *mut c_int,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let ocf = crossing::held(ocf, "ocf")?;
+        let index = Node::Uint(index);
+        let index: usize = crossing::made(&index, "index", cx)?;
+        *out = crossing::plain(tinker_pdf::epub::ocf::Ocf::is_encrypted(ocf, index));
         Ok(())
     })
 }
@@ -742,8 +796,7 @@ pub unsafe extern "C" fn tpdf_epub_ocf_parse_container(
 
 /// `epub::ocf::parse_encryption`.
 ///
-/// Parses `META-INF/encryption.xml` far enough to know whether anything real is
-/// encrypted.
+/// Parses `META-INF/encryption.xml` for which resources may be read, and how.
 ///
 /// # Safety
 ///
@@ -896,8 +949,9 @@ pub unsafe extern "C" fn tpdf_epub_package_item_has(
 
 /// `epub::package::Package::content_document`.
 ///
-/// §3.5.1's fallback chain, walked from a spine item to the content
-/// document that will actually be laid out.
+/// The content document that a spine item is laid out as: the first of its
+/// manifest fallback chain (§3.5.1), itself included, that asks for nothing
+/// this build does not do, or else the first.
 ///
 /// # Safety
 ///

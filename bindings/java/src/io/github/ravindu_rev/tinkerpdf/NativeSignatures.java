@@ -6,6 +6,9 @@ package io.github.ravindu_rev.tinkerpdf;
 final class NativeSignatures {
     private NativeSignatures() {}
 
+    static final Native.Function tpdf_usage_rights_default =
+            Native.lazy("tpdf_usage_rights_default", Native.INT, Native.ADDRESS);
+
     static final Native.Function tpdf_certification_from_level =
             Native.lazy("tpdf_certification_from_level", Native.INT, Native.LONG, Native.ADDRESS, Native.ADDRESS);
 
@@ -53,6 +56,18 @@ final class NativeSignatures {
 
     static final Native.Function tpdf_verdict_is_trusted =
             Native.lazy("tpdf_verdict_is_trusted", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_usage_right_entry =
+            Native.lazy("tpdf_usage_right_entry", Native.INT, Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_usage_right_name =
+            Native.lazy("tpdf_usage_right_name", Native.INT, Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_signature_clear =
+            Native.lazy("tpdf_signature_clear", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_signature_clear_certification =
+            Native.lazy("tpdf_signature_clear_certification", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
     static final Native.Function tpdf_verdict_max_signature_work_multiple =
             Native.lazy("tpdf_verdict_max_signature_work_multiple", Native.LONG);

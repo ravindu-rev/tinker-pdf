@@ -8,7 +8,7 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param object Which object.
  * @param change How it differs.
  * @param what What it is.
- * @param permitted Whether the signature's own <code>/DocMDP</code> and <code>/FieldMDP</code> permit it.
+ * @param permitted Whether the signature's own <code>/DocMDP</code> and <code>/FieldMDP</code> permit it, and, for one that grants usage rights, whether a right it grants is to do it: a change that none is to ends them (12.8.2.3).
  */
 public record Modification(ObjRef object, Change change, Touched what, boolean permitted) implements Value {
     static Modification read(BlockReader r) {

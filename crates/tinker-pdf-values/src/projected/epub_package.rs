@@ -789,3 +789,24 @@ impl<'a> Make<'a> for tinker_pdf::epub::package::SpineItem {
         })
     }
 }
+
+impl Take for tinker_pdf::epub::ocf::EncryptedResource {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Record {
+            of: 1459,
+            arm: 0,
+            fields: vec![Take::take(self.path, cx), Take::take(self.algorithm, cx)],
+        }
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::epub::ocf::EncryptedResource {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1459, "a EncryptedResource")?;
+        over(fields, 2)?;
+        Ok(tinker_pdf::epub::ocf::EncryptedResource {
+            path: field(fields, 0, "path", cx, None)?,
+            algorithm: field(fields, 1, "algorithm", cx, None)?,
+        })
+    }
+}

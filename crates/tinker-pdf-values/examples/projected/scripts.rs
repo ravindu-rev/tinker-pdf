@@ -293,6 +293,7 @@ fn warning_kinds_script(out: &mut Shown) {
         record(53, 95, vec![record(43, 4, vec![])]),
         record(53, 96, vec![]),
         record(53, 97, vec![]),
+        record(53, 98, vec![]),
     ])) {
         out.show(the_one);
         out.show(&answer(|cx| {
@@ -7528,6 +7529,225 @@ fn separations_script(out: &mut Shown) {
         );
         Ok(Take::take(tinker_pdf::Page::separations(&on, &a0), cx))
     }));
+    for the_one in entries(&Node::List(vec![
+        record(
+            164,
+            0,
+            vec![
+                Node::Bytes(vec![1, 0, 255]),
+                Node::Arm { of: 165, arm: 0 },
+                Node::Bytes(vec![3, 0, 255]),
+            ],
+        ),
+        record(
+            164,
+            0,
+            vec![
+                Node::Bytes(vec![4, 0, 255]),
+                Node::Arm { of: 165, arm: 1 },
+                Node::Bytes(vec![6, 0, 255]),
+            ],
+        ),
+    ])) {
+        out.show(the_one);
+    }
+    out.show(&answer(|cx| {
+        let a0: Vec<u8> = moved(Node::Bytes(vec![7, 0, 255]), cx);
+        let a1: tinker_pdf::PlateKind = moved(Node::Arm { of: 165, arm: 1 }, cx);
+        let a2: Vec<u8> = moved(Node::Bytes(vec![9, 0, 255]), cx);
+        Ok(Take::take(tinker_pdf::Plate::new(a0, a1, a2), cx))
+    }));
+    for the_one in entries(&Node::List(vec![
+        record(
+            176,
+            0,
+            vec![
+                Node::Uint(1),
+                Node::Uint(2),
+                Node::List(vec![
+                    record(
+                        164,
+                        0,
+                        vec![
+                            Node::Bytes(vec![5, 0, 255]),
+                            Node::Arm { of: 165, arm: 0 },
+                            Node::Bytes(vec![7, 0, 255]),
+                        ],
+                    ),
+                    record(
+                        164,
+                        0,
+                        vec![
+                            Node::Bytes(vec![9, 0, 255]),
+                            Node::Arm { of: 165, arm: 0 },
+                            Node::Bytes(vec![11, 0, 255]),
+                        ],
+                    ),
+                ]),
+                Node::Bytes(vec![13, 0, 255]),
+                Node::List(vec![
+                    record(173, 0, vec![]),
+                    record(173, 1, vec![Node::Text("t17\u{e9}".to_owned())]),
+                ]),
+                record(
+                    185,
+                    0,
+                    vec![
+                        Node::Uint(20),
+                        Node::Uint(21),
+                        Node::Uint(22),
+                        Node::Uint(23),
+                        Node::Uint(24),
+                        Node::Uint(25),
+                        Node::Uint(26),
+                        Node::Uint(27),
+                        Node::Uint(28),
+                        Node::Uint(29),
+                        Node::Uint(30),
+                        Node::Uint(31),
+                        Node::Uint(32),
+                        Node::Uint(33),
+                        Node::Uint(34),
+                        Node::Uint(35),
+                        Node::Uint(36),
+                        Node::Uint(37),
+                        Node::Uint(38),
+                        Node::Uint(39),
+                        Node::Uint(40),
+                        Node::Uint(41),
+                        Node::Uint(42),
+                        Node::Uint(43),
+                        Node::Uint(44),
+                        Node::Uint(45),
+                        Node::Uint(46),
+                        Node::Uint(47),
+                        Node::Uint(48),
+                        Node::Uint(49),
+                        Node::Uint(50),
+                        Node::Uint(51),
+                        Node::Nothing,
+                        Node::Uint(53),
+                        Node::Uint(54),
+                        Node::Uint(55),
+                        Node::Uint(56),
+                        Node::Uint(57),
+                        Node::Uint(58),
+                        Node::Uint(59),
+                        Node::Uint(60),
+                        Node::Uint(61),
+                        Node::Uint(62),
+                        Node::Uint(63),
+                        Node::Uint(64),
+                        Node::Uint(65),
+                        Node::Uint(66),
+                        Node::Uint(67),
+                        Node::Uint(68),
+                        Node::Uint(69),
+                        Node::Uint(70),
+                        Node::Uint(71),
+                        Node::Uint(72),
+                        Node::Uint(73),
+                        Node::Uint(74),
+                        Node::Uint(75),
+                        Node::Uint(76),
+                        Node::Uint(77),
+                        Node::Uint(78),
+                        Node::Uint(79),
+                        Node::Uint(80),
+                        Node::Uint(81),
+                        Node::Uint(82),
+                        Node::Uint(83),
+                        Node::Uint(84),
+                        Node::Uint(85),
+                        Node::Uint(86),
+                        Node::Uint(87),
+                        Node::Uint(88),
+                        Node::Uint(89),
+                        Node::Uint(90),
+                        Node::Uint(91),
+                        Node::Uint(92),
+                        Node::Uint(93),
+                        Node::Uint(94),
+                        Node::Uint(95),
+                        Node::Uint(96),
+                        Node::Uint(97),
+                        Node::Uint(98),
+                    ],
+                ),
+            ],
+        ),
+        record(
+            176,
+            0,
+            vec![
+                Node::Uint(99),
+                Node::Uint(100),
+                Node::List(vec![
+                    record(
+                        164,
+                        0,
+                        vec![
+                            Node::Bytes(vec![103, 0, 255]),
+                            Node::Arm { of: 165, arm: 0 },
+                            Node::Bytes(vec![105, 0, 255]),
+                        ],
+                    ),
+                    record(
+                        164,
+                        0,
+                        vec![
+                            Node::Bytes(vec![107, 0, 255]),
+                            Node::Arm { of: 165, arm: 0 },
+                            Node::Bytes(vec![109, 0, 255]),
+                        ],
+                    ),
+                ]),
+                Node::Nothing,
+                Node::List(vec![
+                    record(173, 1, vec![Node::Text("t113\u{e9}".to_owned())]),
+                    record(
+                        173,
+                        2,
+                        vec![
+                            Node::Text("t115\u{e9}".to_owned()),
+                            Node::Text("t116\u{e9}".to_owned()),
+                        ],
+                    ),
+                ]),
+                Node::Nothing,
+            ],
+        ),
+    ])) {
+        out.show(the_one);
+    }
+    out.show(&answer(|cx| {
+        let a0: u32 = moved(Node::Uint(118), cx);
+        let a1: u32 = moved(Node::Uint(119), cx);
+        let a2: Vec<tinker_pdf::Plate> = moved(
+            Node::List(vec![
+                record(
+                    164,
+                    0,
+                    vec![
+                        Node::Bytes(vec![122, 0, 255]),
+                        Node::Arm { of: 165, arm: 0 },
+                        Node::Bytes(vec![124, 0, 255]),
+                    ],
+                ),
+                record(
+                    164,
+                    0,
+                    vec![
+                        Node::Bytes(vec![126, 0, 255]),
+                        Node::Arm { of: 165, arm: 0 },
+                        Node::Bytes(vec![128, 0, 255]),
+                    ],
+                ),
+            ]),
+            cx,
+        );
+        Ok(Take::take(tinker_pdf::Separations::new(a0, a1, a2), cx))
+    }));
     out.show(&answer(|cx| {
         Ok(Take::take(tinker_pdf::MAX_PLATE_BYTES, cx))
     }));
@@ -14581,6 +14801,14 @@ fn epub_package_script(out: &mut Shown) {
     });
     out.show(&answer(|cx| {
         let on = hold::<tinker_pdf::epub::ocf::Ocf<'static>>(the_book);
+        let a0: usize = moved(Node::Uint(1), cx);
+        Ok(Take::take(
+            tinker_pdf::epub::ocf::Ocf::is_encrypted(&on, a0),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = hold::<tinker_pdf::epub::ocf::Ocf<'static>>(the_book);
         Ok(Take::take(tinker_pdf::epub::ocf::Ocf::warnings(&on), cx))
     }));
     out.tries(|cx| {
@@ -14693,6 +14921,13 @@ fn epub_package_script(out: &mut Shown) {
         let on = cloned::<tinker_pdf::epub::package::Package>(the_package);
         Ok(Take::take(
             tinker_pdf::epub::package::Package::version(&on),
+            cx,
+        ))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::epub::ocf::Encryption>(the_said);
+        Ok(Take::take(
+            tinker_pdf::epub::ocf::Encryption::encrypted(&on),
             cx,
         ))
     }));
@@ -45324,6 +45559,147 @@ fn signature_reading_script(out: &mut Shown) {
     ])) {
         out.show(the_one);
     }
+    let the_clearing = &answer(|cx| Ok(Take::take(edit(the_doc), cx)));
+    out.show(&answer(|cx| {
+        let mut a0 = hold::<tinker_pdf::DocumentEditor>(the_clearing);
+        let a1: &str = moved(Node::Text("Signature1".to_owned()), cx);
+        Ok(Take::take(
+            tinker_pdf::signature::clear(&mut a0, a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    }));
+    out.fails(|cx| {
+        let mut a0 = hold::<tinker_pdf::DocumentEditor>(the_clearing);
+        let a1: &str = moved(Node::Text("Signature1".to_owned()), cx);
+        Ok(Take::take(
+            tinker_pdf::signature::clear(&mut a0, a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.fails(|cx| {
+        let a0_of = answer(|cx| Ok(Take::take(edit(the_doc), cx)));
+        let mut a0 = hold::<tinker_pdf::DocumentEditor>(&a0_of);
+        let a1: &str = moved(Node::Text("Signature1".to_owned()), cx);
+        Ok(Take::take(
+            tinker_pdf::signature::clear_certification(&mut a0, a1)
+                .map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let on: tinker_pdf::signature::UsageRight = moved(Node::Arm { of: 1463, arm: 0 }, cx);
+        Ok(Take::take(tinker_pdf::signature::UsageRight::entry(on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on: tinker_pdf::signature::UsageRight = moved(Node::Arm { of: 1463, arm: 0 }, cx);
+        Ok(Take::take(tinker_pdf::signature::UsageRight::name(on), cx))
+    }));
+    for the_one in entries(&Node::List(vec![
+        Node::Arm { of: 1463, arm: 0 },
+        Node::Arm { of: 1463, arm: 1 },
+        Node::Arm { of: 1463, arm: 2 },
+        Node::Arm { of: 1463, arm: 3 },
+        Node::Arm { of: 1463, arm: 4 },
+        Node::Arm { of: 1463, arm: 5 },
+        Node::Arm { of: 1463, arm: 6 },
+        Node::Arm { of: 1463, arm: 7 },
+        Node::Arm { of: 1463, arm: 8 },
+        Node::Arm { of: 1463, arm: 9 },
+        Node::Arm { of: 1463, arm: 10 },
+        Node::Arm { of: 1463, arm: 11 },
+        Node::Arm { of: 1463, arm: 12 },
+        Node::Arm { of: 1463, arm: 13 },
+        Node::Arm { of: 1463, arm: 14 },
+        Node::Arm { of: 1463, arm: 15 },
+        Node::Arm { of: 1463, arm: 16 },
+        Node::Arm { of: 1463, arm: 17 },
+        Node::Arm { of: 1463, arm: 18 },
+        Node::Arm { of: 1463, arm: 19 },
+        Node::Arm { of: 1463, arm: 20 },
+        Node::Arm { of: 1463, arm: 21 },
+        Node::Arm { of: 1463, arm: 22 },
+    ])) {
+        out.show(the_one);
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::signature::UsageRight = made(the_one, cx);
+            Ok(Take::take(tinker_pdf::signature::UsageRight::entry(on), cx))
+        }));
+        out.show(&answer(|cx| {
+            let on: tinker_pdf::signature::UsageRight = made(the_one, cx);
+            Ok(Take::take(tinker_pdf::signature::UsageRight::name(on), cx))
+        }));
+    }
+    for the_one in entries(&Node::List(vec![
+        record(1460, 0, vec![Node::Text("t1\u{e9}".to_owned())]),
+        record(1460, 1, vec![Node::Text("t2\u{e9}".to_owned())]),
+        record(1460, 2, vec![Node::Text("t3\u{e9}".to_owned())]),
+        record(1460, 3, vec![Node::Arm { of: 1214, arm: 0 }]),
+        record(1460, 4, vec![Node::Text("t5\u{e9}".to_owned())]),
+        record(1460, 5, vec![Node::Nothing]),
+        record(1460, 6, vec![Node::Text("t8\u{e9}".to_owned())]),
+    ])) {
+        out.show(the_one);
+    }
+    for the_one in entries(&Node::List(vec![
+        record(
+            1464,
+            0,
+            vec![
+                Node::List(vec![
+                    Node::Arm { of: 1463, arm: 0 },
+                    Node::Arm { of: 1463, arm: 1 },
+                ]),
+                Node::Bool(false),
+                Node::Text("t6\u{e9}".to_owned()),
+                Node::Text("t8\u{e9}".to_owned()),
+                Node::List(vec![
+                    record(
+                        1462,
+                        0,
+                        vec![Node::Text("t11\u{e9}".to_owned()), Node::Nothing],
+                    ),
+                    record(
+                        1462,
+                        0,
+                        vec![
+                            Node::Text("t14\u{e9}".to_owned()),
+                            Node::Text("t16\u{e9}".to_owned()),
+                        ],
+                    ),
+                ]),
+            ],
+        ),
+        record(
+            1464,
+            0,
+            vec![
+                Node::List(vec![
+                    Node::Arm { of: 1463, arm: 1 },
+                    Node::Arm { of: 1463, arm: 2 },
+                ]),
+                Node::Bool(false),
+                Node::Nothing,
+                Node::Nothing,
+                Node::List(vec![
+                    record(
+                        1462,
+                        0,
+                        vec![
+                            Node::Text("t25\u{e9}".to_owned()),
+                            Node::Text("t27\u{e9}".to_owned()),
+                        ],
+                    ),
+                    record(
+                        1462,
+                        0,
+                        vec![Node::Text("t29\u{e9}".to_owned()), Node::Nothing],
+                    ),
+                ]),
+            ],
+        ),
+    ])) {
+        out.show(the_one);
+    }
     out.show(&answer(|cx| {
         Ok(Take::take(
             tinker_pdf::verdict::MAX_SIGNATURE_WORK_MULTIPLE,
@@ -45912,6 +46288,274 @@ fn outputs_script(out: &mut Shown) {
             Ok(Take::take(tinker_pdf::GroupSpace::name(on), cx))
         }));
     }
+    let the_samples = &held_out(answer(|cx| {
+        let a0: &str = moved(Node::Text("sgray_8".to_owned()), cx);
+        Ok(Take::take(tinker_pdf::PwgType::from_keyword(a0), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on: tinker_pdf::PwgType = made(the_samples, cx);
+        Ok(Take::take(tinker_pdf::PwgType::keyword(on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on: tinker_pdf::PwgType = made(the_samples, cx);
+        Ok(Take::take(tinker_pdf::PwgType::pixel_format(on), cx))
+    }));
+    let the_stream = &answer(|cx| {
+        let a0: u32 = moved(Node::Uint(3), cx);
+        Ok(Take::take(tinker_pdf::PwgRaster::new(a0), cx))
+    });
+    out.ran(answer(|cx| {
+        let a0_of = answer(|cx| {
+            let on = cloned::<tinker_pdf::Page>(the_page);
+            let a0: tinker_pdf::RenderOptions = moved(
+                defaulted::<tinker_pdf::RenderOptions>(vec![
+                    (0, Node::Real(0.25)),
+                    (2, record(162, 0, vec![])),
+                ]),
+                cx,
+            );
+            Ok(Take::take(tinker_pdf::Page::render(&on, &a0), cx))
+        });
+        let a1_of = changed(
+            answer(|cx| {
+                let a0: tinker_pdf::PwgType = made(the_samples, cx);
+                let a1: u32 = moved(Node::Uint(18), cx);
+                Ok(Take::take(tinker_pdf::PwgPage::new(a0, a1), cx))
+            }),
+            vec![(14, Node::Uint(2))],
+        );
+        let mut on = hold::<tinker_pdf::PwgRaster>(the_stream);
+        let a0 = cloned::<tinker_pdf::Bitmap>(&a0_of);
+        let a1: tinker_pdf::PwgPage = moved(a1_of, cx);
+        tinker_pdf::PwgRaster::add(&mut on, &a0, &a1).map_err(|error| refused(error, cx))?;
+        Ok(Take::take((), cx))
+    }));
+    out.show(&answer(|cx| {
+        let mut on = hold::<tinker_pdf::PwgRaster>(the_stream);
+        Ok(Take::take(tinker_pdf::PwgRaster::take(&mut on), cx))
+    }));
+    out.ran(answer(|cx| {
+        let a0_of = answer(|cx| {
+            let on = hold::<tinker_pdf::DisplayList>(the_list);
+            let a0: tinker_pdf::RenderOptions = made(the_small, cx);
+            let a1: tinker_pdf::Screening = moved(Node::Arm { of: 174, arm: 0 }, cx);
+            Ok(Take::take(
+                tinker_pdf::DisplayList::render_bilevel(&on, &a0, a1),
+                cx,
+            ))
+        });
+        let a1_of = answer(|cx| {
+            let a0_of = answer(|cx| {
+                let a0: &str = moved(Node::Text("black_1".to_owned()), cx);
+                Ok(Take::take(tinker_pdf::PwgType::from_keyword(a0), cx))
+            });
+            let a0: tinker_pdf::PwgType = made(held(&a0_of), cx);
+            let a1: u32 = moved(Node::Uint(18), cx);
+            Ok(Take::take(tinker_pdf::PwgPage::new(a0, a1), cx))
+        });
+        let mut on = hold::<tinker_pdf::PwgRaster>(the_stream);
+        let a0: tinker_pdf::Bilevel = moved(a0_of, cx);
+        let a1: tinker_pdf::PwgPage = moved(a1_of, cx);
+        tinker_pdf::PwgRaster::add_bilevel(&mut on, &a0, &a1)
+            .map_err(|error| refused(error, cx))?;
+        Ok(Take::take((), cx))
+    }));
+    let the_plates = &answer(|cx| {
+        let a2_of = Node::List(vec![answer(|cx| {
+            let a0: Vec<u8> = moved(Node::Bytes(vec![66, 108, 97, 99, 107]), cx);
+            let a1: tinker_pdf::PlateKind = moved(Node::Arm { of: 165, arm: 0 }, cx);
+            let a2: Vec<u8> = moved(Node::Bytes(vec![0, 255]), cx);
+            Ok(Take::take(tinker_pdf::Plate::new(a0, a1, a2), cx))
+        })]);
+        let a0: u32 = moved(Node::Uint(2), cx);
+        let a1: u32 = moved(Node::Uint(1), cx);
+        let a2: Vec<tinker_pdf::Plate> = moved(a2_of, cx);
+        Ok(Take::take(tinker_pdf::Separations::new(a0, a1, a2), cx))
+    });
+    out.ran(answer(|cx| {
+        let a1_of = answer(|cx| {
+            let a0_of = answer(|cx| {
+                let a0: &str = moved(Node::Text("black_8".to_owned()), cx);
+                Ok(Take::take(tinker_pdf::PwgType::from_keyword(a0), cx))
+            });
+            let a0: tinker_pdf::PwgType = made(held(&a0_of), cx);
+            let a1: u32 = moved(Node::Uint(18), cx);
+            Ok(Take::take(tinker_pdf::PwgPage::new(a0, a1), cx))
+        });
+        let mut on = hold::<tinker_pdf::PwgRaster>(the_stream);
+        let a0: tinker_pdf::Separations = made(the_plates, cx);
+        let a1: tinker_pdf::PwgPage = moved(a1_of, cx);
+        tinker_pdf::PwgRaster::add_separations(&mut on, &a0, &a1)
+            .map_err(|error| refused(error, cx))?;
+        Ok(Take::take((), cx))
+    }));
+    out.fails(|cx| {
+        let a0_of = answer(|cx| {
+            let on = cloned::<tinker_pdf::Page>(the_page);
+            let a0: tinker_pdf::RenderOptions = made(the_small, cx);
+            Ok(Take::take(tinker_pdf::Page::render(&on, &a0), cx))
+        });
+        let a1_of = changed(
+            answer(|cx| {
+                let a0: tinker_pdf::PwgType = made(the_samples, cx);
+                let a1: u32 = moved(Node::Uint(18), cx);
+                Ok(Take::take(tinker_pdf::PwgPage::new(a0, a1), cx))
+            }),
+            vec![(6, Node::List(vec![Node::Uint(1), Node::Uint(1)]))],
+        );
+        let mut on = hold::<tinker_pdf::PwgRaster>(the_stream);
+        let a0 = cloned::<tinker_pdf::Bitmap>(&a0_of);
+        let a1: tinker_pdf::PwgPage = moved(a1_of, cx);
+        tinker_pdf::PwgRaster::add(&mut on, &a0, &a1).map_err(|error| refused(error, cx))?;
+        Ok(Take::take((), cx))
+    });
+    for the_one in entries(&Node::List(vec![
+        record(
+            1445,
+            0,
+            vec![record(
+                1454,
+                0,
+                vec![record(1443, 0, vec![]), Node::Uint(3)],
+            )],
+        ),
+        record(1445, 1, vec![]),
+        record(
+            1445,
+            2,
+            vec![record(
+                1454,
+                0,
+                vec![record(1443, 2, vec![]), Node::Uint(6)],
+            )],
+        ),
+        record(1445, 3, vec![]),
+        record(
+            1445,
+            4,
+            vec![Node::List(vec![Node::Uint(8), Node::Uint(9)])],
+        ),
+        record(1445, 5, vec![Node::Arm { of: 1444, arm: 1 }]),
+        record(
+            1445,
+            6,
+            vec![record(
+                163,
+                0,
+                vec![
+                    Node::Uint(12),
+                    Node::Uint(13),
+                    Node::Uint(14),
+                    Node::Uint(15),
+                ],
+            )],
+        ),
+        record(1445, 7, vec![Node::Bytes(vec![16, 0, 255])]),
+        record(1445, 8, vec![Node::Text("t17\u{e9}".to_owned())]),
+        record(1445, 9, vec![record(1447, 9, vec![])]),
+        record(1445, 10, vec![Node::Uint(19)]),
+        record(1445, 11, vec![Node::Uint(20), Node::Uint(21)]),
+    ])) {
+        out.show(the_one);
+    }
+    for the_one in entries(&Node::List(vec![
+        record(1446, 0, vec![]),
+        record(1446, 1, vec![]),
+        record(
+            1446,
+            2,
+            vec![record(
+                163,
+                0,
+                vec![Node::Uint(2), Node::Uint(3), Node::Uint(4), Node::Uint(5)],
+            )],
+        ),
+    ])) {
+        out.show(the_one);
+    }
+    for the_one in entries(&Node::List(vec![
+        record(1447, 0, vec![]),
+        record(1447, 1, vec![]),
+        record(1447, 2, vec![]),
+        record(1447, 3, vec![]),
+        record(1447, 4, vec![]),
+        record(1447, 5, vec![]),
+        record(1447, 6, vec![]),
+        record(1447, 7, vec![]),
+        record(1447, 8, vec![]),
+        record(1447, 9, vec![]),
+        record(1447, 10, vec![]),
+        record(1447, 11, vec![]),
+        record(1447, 12, vec![]),
+        record(1447, 13, vec![]),
+        record(1447, 14, vec![]),
+        record(1447, 15, vec![]),
+        record(1447, 16, vec![]),
+        record(1447, 17, vec![]),
+        record(1447, 18, vec![]),
+        record(1447, 19, vec![]),
+        record(1447, 20, vec![Node::Uint(1)]),
+        record(1447, 21, vec![Node::Uint(2)]),
+    ])) {
+        out.show(the_one);
+    }
+    for the_one in entries(&Node::List(vec![
+        Node::Arm { of: 1448, arm: 0 },
+        Node::Arm { of: 1448, arm: 1 },
+        Node::Arm { of: 1448, arm: 2 },
+        Node::Arm { of: 1448, arm: 3 },
+    ])) {
+        out.show(the_one);
+    }
+    for the_one in entries(&Node::List(vec![
+        Node::Arm { of: 1450, arm: 0 },
+        Node::Arm { of: 1450, arm: 1 },
+        Node::Arm { of: 1450, arm: 2 },
+        Node::Arm { of: 1450, arm: 3 },
+    ])) {
+        out.show(the_one);
+    }
+    for the_one in entries(&Node::List(vec![
+        Node::Arm { of: 1452, arm: 0 },
+        Node::Arm { of: 1452, arm: 1 },
+        Node::Arm { of: 1452, arm: 2 },
+        Node::Arm { of: 1452, arm: 3 },
+    ])) {
+        out.show(the_one);
+    }
+    for the_one in entries(&Node::List(vec![
+        Node::Arm { of: 1453, arm: 0 },
+        Node::Arm { of: 1453, arm: 1 },
+        Node::Arm { of: 1453, arm: 2 },
+    ])) {
+        out.show(the_one);
+    }
+    for the_one in entries(&Node::List(vec![
+        Node::Arm { of: 1456, arm: 0 },
+        Node::Arm { of: 1456, arm: 1 },
+        Node::Arm { of: 1456, arm: 2 },
+        Node::Arm { of: 1456, arm: 3 },
+        Node::Arm { of: 1456, arm: 4 },
+    ])) {
+        out.show(the_one);
+    }
+    for the_one in entries(&Node::List(vec![
+        Node::Arm { of: 1444, arm: 0 },
+        Node::Arm { of: 1444, arm: 1 },
+    ])) {
+        out.show(the_one);
+    }
+    for the_one in entries(&Node::List(vec![
+        record(1443, 0, vec![]),
+        record(1443, 1, vec![]),
+        record(1443, 2, vec![]),
+        record(1443, 3, vec![]),
+        record(1443, 4, vec![]),
+        record(1443, 5, vec![]),
+        record(1443, 6, vec![Node::Uint(1)]),
+    ])) {
+        out.show(the_one);
+    }
     out.show(&answer(|cx| {
         let on = hold::<tinker_pdf::DisplayList>(the_list);
         Ok(Take::take(tinker_pdf::DisplayList::command_stream(&on), cx))
@@ -46001,6 +46645,13 @@ fn outputs_script(out: &mut Shown) {
             cx,
         ))
     }));
+    out.tries(|cx| {
+        let on = cloned::<tinker_pdf::PwgRaster>(the_stream);
+        Ok(Take::take(
+            tinker_pdf::PwgRaster::finish(on).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
     for the_one in entries(&Node::List(vec![
         record(
             1276,
@@ -46805,6 +47456,9 @@ fn validation_script(out: &mut Shown) {
     ])) {
         out.show(the_one);
     }
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::MAX_JUDGED_MULTIPLE, cx))
+    }));
     out.show(&answer(|cx| Ok(Take::take(tinker_pdf::PDFA_STAGED, cx))));
     out.show(&answer(|cx| Ok(Take::take(tinker_pdf::PDFUA_STAGED, cx))));
     out.show(&answer(|cx| {

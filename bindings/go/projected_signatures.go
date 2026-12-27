@@ -705,7 +705,9 @@ type Modification struct {
 	Change Change
 	// What: What it is.
 	What Touched
-	// Permitted: Whether the signature's own `/DocMDP` and `/FieldMDP` permit it.
+	// Permitted: Whether the signature's own `/DocMDP` and `/FieldMDP` permit it, and,
+	// for one that grants usage rights, whether a right it grants is to do it:
+	// a change that none is to ends them (12.8.2.3).
 	Permitted bool
 }
 
@@ -734,18 +736,21 @@ type Modifications struct {
 	FieldLock FieldLock
 	// Changes: Every object a revision after the signed bytes wrote, freed or added.
 	Changes []Modification
+	// UsageRights: What this signature granted, when it is one that grants usage rights.
+	UsageRights *UsageRights
 }
 
 func (v Modifications) write(w *blockWriter) {
-	w.record(1264, 0, 3)
+	w.record(1264, 0, 4)
 	writeOption(w, v.Certification, func(w *blockWriter, v Certification) { w.arm(1214, int(v)) })
 	w.value(v.FieldLock)
 	writeList(w, v.Changes, func(w *blockWriter, v Modification) { v.write(w) })
+	writeOption(w, v.UsageRights, func(w *blockWriter, v UsageRights) { v.write(w) })
 }
 
 func readModifications(r *blockReader) Modifications {
-	more := r.record(1264, 3)
-	v := Modifications{Certification: readOption(r, func(r *blockReader) Certification { return readArm[Certification](r, 1214) }), FieldLock: readNilable(r, readFieldLock), Changes: readList(r, readModification)}
+	more := r.record(1264, 4)
+	v := Modifications{Certification: readOption(r, func(r *blockReader) Certification { return readArm[Certification](r, 1214) }), FieldLock: readNilable(r, readFieldLock), Changes: readList(r, readModification), UsageRights: readOption(r, readUsageRights)}
 	r.skip(more)
 	return v
 }
@@ -797,10 +802,14 @@ type SignatureValue struct {
 	FieldLock FieldLock
 	// Warnings: What was read leniently, or not at all.
 	Warnings []SignatureWarning
+	// UsageRights: `/Reference` with `/TransformMethod /UR` (12.8.2.3), of a signature
+	// that the catalog's `/Perms` names as `/UR3` or `/UR`: what it lets a
+	// program do with the document.
+	UsageRights *UsageRights
 }
 
 func (v SignatureValue) write(w *blockWriter) {
-	w.record(1308, 0, 19)
+	w.record(1308, 0, 20)
 	w.value(v.Anchor)
 	writeOption(w, v.Field, func(w *blockWriter, v string) { w.text(v) })
 	writeOption(w, v.FieldRef, func(w *blockWriter, v ObjRef) { v.write(w) })
@@ -820,11 +829,12 @@ func (v SignatureValue) write(w *blockWriter) {
 	writeOption(w, v.Certification, func(w *blockWriter, v Certification) { w.arm(1214, int(v)) })
 	w.value(v.FieldLock)
 	writeList(w, v.Warnings, func(w *blockWriter, v SignatureWarning) { w.value(v) })
+	writeOption(w, v.UsageRights, func(w *blockWriter, v UsageRights) { v.write(w) })
 }
 
 func readSignatureValue(r *blockReader) SignatureValue {
-	more := r.record(1308, 19)
-	v := SignatureValue{Anchor: readAnchor(r), Field: readOption(r, (*blockReader).text), FieldRef: readOption(r, readObjRef), ValueRef: readOption(r, readObjRef), Filter: readOption(r, (*blockReader).text), SubFilter: readOption(r, func(r *blockReader) SubFilter { return readArm[SubFilter](r, 1316) }), SubFilterName: readOption(r, (*blockReader).text), Spans: readList(r, func(r *blockReader) [2]uint64 { r.parts(2); return [2]uint64{readUint[uint64](r), readUint[uint64](r)} }), Coverage: readCoverageValue(r), Contents: r.data(), ContentsAt: readOption(r, func(r *blockReader) [2]uint64 { r.parts(2); return [2]uint64{readUint[uint64](r), readUint[uint64](r)} }), SignedAt: readOption(r, readDateValue), Reason: readOption(r, (*blockReader).text), Location: readOption(r, (*blockReader).text), Name: readOption(r, (*blockReader).text), Contact: readOption(r, (*blockReader).text), Certification: readOption(r, func(r *blockReader) Certification { return readArm[Certification](r, 1214) }), FieldLock: readNilable(r, readFieldLock), Warnings: readList(r, readSignatureWarning)}
+	more := r.record(1308, 20)
+	v := SignatureValue{Anchor: readAnchor(r), Field: readOption(r, (*blockReader).text), FieldRef: readOption(r, readObjRef), ValueRef: readOption(r, readObjRef), Filter: readOption(r, (*blockReader).text), SubFilter: readOption(r, func(r *blockReader) SubFilter { return readArm[SubFilter](r, 1316) }), SubFilterName: readOption(r, (*blockReader).text), Spans: readList(r, func(r *blockReader) [2]uint64 { r.parts(2); return [2]uint64{readUint[uint64](r), readUint[uint64](r)} }), Coverage: readCoverageValue(r), Contents: r.data(), ContentsAt: readOption(r, func(r *blockReader) [2]uint64 { r.parts(2); return [2]uint64{readUint[uint64](r), readUint[uint64](r)} }), SignedAt: readOption(r, readDateValue), Reason: readOption(r, (*blockReader).text), Location: readOption(r, (*blockReader).text), Name: readOption(r, (*blockReader).text), Contact: readOption(r, (*blockReader).text), Certification: readOption(r, func(r *blockReader) Certification { return readArm[Certification](r, 1214) }), FieldLock: readNilable(r, readFieldLock), Warnings: readList(r, readSignatureWarning), UsageRights: readOption(r, readUsageRights)}
 	r.skip(more)
 	return v
 }
@@ -1611,6 +1621,288 @@ func readWeaknessValue(r *blockReader) WeaknessValue {
 	panic(r.unknown("WeaknessValue", arm))
 }
 
+// ClearSignatureError: Why a signature was not cleared. Nothing of the document is changed then.
+//
+// It is one of ClearSignatureErrorNoSuchField, ClearSignatureErrorNotASignatureField, ClearSignatureErrorNotSigned, ClearSignatureErrorIsCertification, ClearSignatureErrorIsNoCertification, ClearSignatureErrorCertified, ClearSignatureErrorLocked.
+type ClearSignatureError interface {
+	Value
+	isClearSignatureError()
+}
+
+// ClearSignatureErrorNoSuchField: The document has no field of this name.
+type ClearSignatureErrorNoSuchField struct {
+	// Value: The document has no field of this name.
+	Value string
+}
+
+func (ClearSignatureErrorNoSuchField) isClearSignatureError() {}
+
+func (v ClearSignatureErrorNoSuchField) write(w *blockWriter) {
+	w.record(1460, 0, 1)
+	w.text(v.Value)
+}
+
+// ClearSignatureErrorNotASignatureField: The field of this name is no signature field.
+type ClearSignatureErrorNotASignatureField struct {
+	// Value: The field of this name is no signature field.
+	Value string
+}
+
+func (ClearSignatureErrorNotASignatureField) isClearSignatureError() {}
+
+func (v ClearSignatureErrorNotASignatureField) write(w *blockWriter) {
+	w.record(1460, 1, 1)
+	w.text(v.Value)
+}
+
+// ClearSignatureErrorNotSigned: The signature field of this name has no signature.
+type ClearSignatureErrorNotSigned struct {
+	// Value: The signature field of this name has no signature.
+	Value string
+}
+
+func (ClearSignatureErrorNotSigned) isClearSignatureError() {}
+
+func (v ClearSignatureErrorNotSigned) write(w *blockWriter) {
+	w.record(1460, 2, 1)
+	w.text(v.Value)
+}
+
+// ClearSignatureErrorIsCertification: The signature is the document's certification (12.8.2.2), at this level: `clear` does
+// not take that away, and `clear_certification` does.
+type ClearSignatureErrorIsCertification struct {
+	// Value: The signature is the document's certification (12.8.2.2), at this level: `clear` does
+	// not take that away, and `clear_certification` does.
+	Value Certification
+}
+
+func (ClearSignatureErrorIsCertification) isClearSignatureError() {}
+
+func (v ClearSignatureErrorIsCertification) write(w *blockWriter) {
+	w.record(1460, 3, 1)
+	w.arm(1214, int(v.Value))
+}
+
+// ClearSignatureErrorIsNoCertification: The signature in the field of this name certifies nothing, so `clear_certification`
+// leaves it to `clear`.
+type ClearSignatureErrorIsNoCertification struct {
+	// Value: The signature in the field of this name certifies nothing, so `clear_certification`
+	// leaves it to `clear`.
+	Value string
+}
+
+func (ClearSignatureErrorIsNoCertification) isClearSignatureError() {}
+
+func (v ClearSignatureErrorIsNoCertification) write(w *blockWriter) {
+	w.record(1460, 4, 1)
+	w.text(v.Value)
+}
+
+// ClearSignatureErrorCertified: Another signature certifies the document and permits no change (12.8.2.2).
+type ClearSignatureErrorCertified struct {
+	// By: The field it is in.
+	By *string
+}
+
+func (ClearSignatureErrorCertified) isClearSignatureError() {}
+
+func (v ClearSignatureErrorCertified) write(w *blockWriter) {
+	w.record(1460, 5, 1)
+	writeOption(w, v.By, func(w *blockWriter, v string) { w.text(v) })
+}
+
+// ClearSignatureErrorLocked: Another signature locks the field (12.8.2.4), or has a lock that is not read whole
+// since the document's signatures say too much (`super::CoverageDefect::Unread`).
+type ClearSignatureErrorLocked struct {
+	// By: The field it is in.
+	By *string
+}
+
+func (ClearSignatureErrorLocked) isClearSignatureError() {}
+
+func (v ClearSignatureErrorLocked) write(w *blockWriter) {
+	w.record(1460, 6, 1)
+	writeOption(w, v.By, func(w *blockWriter, v string) { w.text(v) })
+}
+
+func readClearSignatureError(r *blockReader) ClearSignatureError {
+	arm, fields := r.arms(1460)
+	switch arm {
+	case 0:
+		v := ClearSignatureErrorNoSuchField{Value: r.text()}
+		r.skip(fields - 1)
+		return v
+	case 1:
+		v := ClearSignatureErrorNotASignatureField{Value: r.text()}
+		r.skip(fields - 1)
+		return v
+	case 2:
+		v := ClearSignatureErrorNotSigned{Value: r.text()}
+		r.skip(fields - 1)
+		return v
+	case 3:
+		v := ClearSignatureErrorIsCertification{Value: readArm[Certification](r, 1214)}
+		r.skip(fields - 1)
+		return v
+	case 4:
+		v := ClearSignatureErrorIsNoCertification{Value: r.text()}
+		r.skip(fields - 1)
+		return v
+	case 5:
+		v := ClearSignatureErrorCertified{By: readOption(r, (*blockReader).text)}
+		r.skip(fields - 1)
+		return v
+	case 6:
+		v := ClearSignatureErrorLocked{By: readOption(r, (*blockReader).text)}
+		r.skip(fields - 1)
+		return v
+	}
+	panic(r.unknown("ClearSignatureError", arm))
+}
+
+// ClearedSignature: What became of a signature that was cleared (`clear`, `clear_certification`).
+type ClearedSignature struct {
+	// Field: The field it was in, which has none now.
+	Field ObjRef
+	// CoveredBy: The fields whose signatures were made over it, by their names (12.7.3.2), in the order
+	// `crate::Document::signatures` has them: a counter-signature, or a document timestamp.
+	CoveredBy []string
+}
+
+func (v ClearedSignature) write(w *blockWriter) {
+	w.record(1461, 0, 2)
+	v.Field.write(w)
+	writeList(w, v.CoveredBy, func(w *blockWriter, v string) { w.text(v) })
+}
+
+func readClearedSignature(r *blockReader) ClearedSignature {
+	more := r.record(1461, 2)
+	v := ClearedSignature{Field: readObjRef(r), CoveredBy: readList(r, (*blockReader).text)}
+	r.skip(more)
+	return v
+}
+
+// IgnoredRight: What stands where the parameters of a usage-rights signature name a right, and is none
+// (`UsageRights::ignored`).
+type IgnoredRight struct {
+	// Entry: The entry it is in, such as `Form`.
+	Entry string
+	// Name: The name, which Table 255 does not define there, or defines for a signature under `/UR3`
+	// alone and this is one under `/UR`. `None` for what is not a name, or not an array of them.
+	Name *string
+}
+
+func (v IgnoredRight) write(w *blockWriter) {
+	w.record(1462, 0, 2)
+	w.text(v.Entry)
+	writeOption(w, v.Name, func(w *blockWriter, v string) { w.text(v) })
+}
+
+func readIgnoredRight(r *blockReader) IgnoredRight {
+	more := r.record(1462, 2)
+	v := IgnoredRight{Entry: r.text(), Name: readOption(r, (*blockReader).text)}
+	r.skip(more)
+	return v
+}
+
+// UsageRight: A right that a usage-rights signature can grant (12.8.2.3 Table 255), called by the entry of
+// the transform's parameters that names it and by its name there.
+type UsageRight int
+
+// The arms of UsageRight.
+const (
+	// UsageRightDocumentFullSave: `/Document /FullSave`: to save the document with the form data and the annotations that
+	// were changed in it.
+	UsageRightDocumentFullSave UsageRight = 0
+	// UsageRightAnnotsCreate: `/Annots /Create`: to add annotations.
+	UsageRightAnnotsCreate UsageRight = 1
+	// UsageRightAnnotsDelete: `/Annots /Delete`: to take annotations away.
+	UsageRightAnnotsDelete UsageRight = 2
+	// UsageRightAnnotsModify: `/Annots /Modify`: to change annotations.
+	UsageRightAnnotsModify UsageRight = 3
+	// UsageRightAnnotsCopy: `/Annots /Copy`: to copy annotations.
+	UsageRightAnnotsCopy UsageRight = 4
+	// UsageRightAnnotsImport: `/Annots /Import`: to take annotations in from a file.
+	UsageRightAnnotsImport UsageRight = 5
+	// UsageRightAnnotsExport: `/Annots /Export`: to write annotations to a file.
+	UsageRightAnnotsExport UsageRight = 6
+	// UsageRightAnnotsOnline: `/Annots /Online`: to send comments to a server and have them from it. Of `/UR3` alone.
+	UsageRightAnnotsOnline UsageRight = 7
+	// UsageRightAnnotsSummaryView: `/Annots /SummaryView`: to show the comments of the document summarised. Of `/UR3` alone.
+	UsageRightAnnotsSummaryView UsageRight = 8
+	// UsageRightFormAdd: `/Form /Add`: to add form fields.
+	UsageRightFormAdd UsageRight = 9
+	// UsageRightFormDelete: `/Form /Delete`: to take form fields away.
+	UsageRightFormDelete UsageRight = 10
+	// UsageRightFormFillIn: `/Form /FillIn`: to save a document in which the form was filled in.
+	UsageRightFormFillIn UsageRight = 11
+	// UsageRightFormImport: `/Form /Import`: to take form data in from an FDF, an XFDF or a text file.
+	UsageRightFormImport UsageRight = 12
+	// UsageRightFormExport: `/Form /Export`: to write form data as FDF or XFDF.
+	UsageRightFormExport UsageRight = 13
+	// UsageRightFormSubmitStandalone: `/Form /SubmitStandalone`: to submit form data when the document is not open in a Web
+	// browser.
+	UsageRightFormSubmitStandalone UsageRight = 14
+	// UsageRightFormSpawnTemplate: `/Form /SpawnTemplate`: to make pages of the document's page templates.
+	UsageRightFormSpawnTemplate UsageRight = 15
+	// UsageRightFormBarcodePlaintext: `/Form /BarcodePlaintext`: to have the text of fields put into a two-dimensional barcode
+	// as it is. Of `/UR3` alone.
+	UsageRightFormBarcodePlaintext UsageRight = 16
+	// UsageRightFormOnline: `/Form /Online`: to use what a form does over a network, such as SOAP. Of `/UR3` alone.
+	UsageRightFormOnline UsageRight = 17
+	// UsageRightSignatureModify: `/Signature /Modify`: to sign a signature field that is there, and to clear one.
+	UsageRightSignatureModify UsageRight = 18
+	// UsageRightEfCreate: `/EF /Create`: to add named embedded files.
+	UsageRightEfCreate UsageRight = 19
+	// UsageRightEfDelete: `/EF /Delete`: to take named embedded files away.
+	UsageRightEfDelete UsageRight = 20
+	// UsageRightEfModify: `/EF /Modify`: to change named embedded files.
+	UsageRightEfModify UsageRight = 21
+	// UsageRightEfImport: `/EF /Import`: to take named embedded files in.
+	UsageRightEfImport UsageRight = 22
+)
+
+// UsageRights: What a usage-rights signature grants, as its dictionary says it (12.8.2.3 Table 255).
+type UsageRights struct {
+	// Granted: The rights, each once, in the order of `UsageRight`.
+	Granted []UsageRight
+	// Restricts: `/P`: whether every program is to allow what is granted here, and what it allows for any
+	// document, and nothing else.
+	Restricts bool
+	// Message: `/Msg`: what whoever granted them says of it, such as why.
+	Message *string
+	// Version: `/V`: the version of the parameters, where they state one. 2.2 is the only one there is,
+	// and the default.
+	Version *string
+	// Ignored: What the parameters have in the place of a right that grants nothing, each once.
+	Ignored []IgnoredRight
+}
+
+func (v UsageRights) write(w *blockWriter) {
+	w.record(1464, 0, 5)
+	writeList(w, v.Granted, func(w *blockWriter, v UsageRight) { w.arm(1463, int(v)) })
+	w.bool(v.Restricts)
+	writeOption(w, v.Message, func(w *blockWriter, v string) { w.text(v) })
+	writeOption(w, v.Version, func(w *blockWriter, v string) { w.text(v) })
+	writeList(w, v.Ignored, func(w *blockWriter, v IgnoredRight) { v.write(w) })
+}
+
+func readUsageRights(r *blockReader) UsageRights {
+	more := r.record(1464, 5)
+	v := UsageRights{Granted: readList(r, func(r *blockReader) UsageRight { return readArm[UsageRight](r, 1463) }), Restricts: r.bool(), Message: readOption(r, (*blockReader).text), Version: readOption(r, (*blockReader).text), Ignored: readList(r, readIgnoredRight)}
+	r.skip(more)
+	return v
+}
+
+// DefaultUsageRights is the facade's default UsageRights, to set the fields of.
+func DefaultUsageRights() (answer UsageRights, err error) {
+	var out *C.TpdfUsageRights
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_usage_rights_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readUsageRights)
+}
+
 // CertificationFromLevel: The certification `/P` names, or `None` for a value 12.8.2.2 does not
 // define — which is a document saying something meaningless rather than
 // something strict, and is reported as such rather than rounded to 1.
@@ -1698,7 +1990,7 @@ func FieldLockLocks(v FieldLock, field string) (answer bool, err error) {
 	return out != 0, nil
 }
 
-// Disallowed: The changes the certification does not permit.
+// Disallowed: The changes that what the signature says does not permit.
 func (v Modifications) Disallowed() (answer []Modification, err error) {
 	c := new(crossing)
 	defer c.free()
@@ -1804,6 +2096,55 @@ func (v VerdictValue) IsTrusted() (answer bool, err error) {
 		return
 	}
 	return out != 0, nil
+}
+
+// Entry: The entry of the transform's parameters that names it, such as `Annots`.
+func (v UsageRight) Entry() (answer string, err error) {
+	var out *C.char
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_usage_right_entry(C.int(v), &out, &outLen) }); err != nil {
+		return
+	}
+	return *takeText(out, outLen), nil
+}
+
+// Name: Its name in that entry, such as `Create`.
+func (v UsageRight) Name() (answer string, err error) {
+	var out *C.char
+	var outLen C.size_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_usage_right_name(C.int(v), &out, &outLen) }); err != nil {
+		return
+	}
+	return *takeText(out, outLen), nil
+}
+
+// SignatureClear: Takes the signature out of the signature field called `field` (12.7.4.5), which is a place
+// to sign again.
+func SignatureClear(editor *Editor, field string) (answer ClearedSignature, err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(editor)
+	c_field := c.text("field", field)
+	var out *C.TpdfClearedSignature
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_signature_clear(editor.lent(), c_field, &out) }); err != nil {
+		return
+	}
+	return takeValue(out, readClearedSignature)
+}
+
+// SignatureClearCertification: `clear` for the signature that certifies the document (12.8.2.2), and its certification
+// with it: the catalog's `/Perms` no longer names one (12.8.4), and what it did not permit
+// may be done.
+func SignatureClearCertification(editor *Editor, field string) (answer ClearedSignature, err error) {
+	c := new(crossing)
+	defer c.free()
+	defer runtime.KeepAlive(editor)
+	c_field := c.text("field", field)
+	var out *C.TpdfClearedSignature
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_signature_clear_certification(editor.lent(), c_field, &out) }); err != nil {
+		return
+	}
+	return takeValue(out, readClearedSignature)
 }
 
 // VerdictMaxSignatureWorkMultiple: The most that is digested and verified for the signatures of a document, all of them

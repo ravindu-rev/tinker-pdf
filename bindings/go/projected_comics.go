@@ -43,8 +43,9 @@ const (
 	Bzip2ErrorTooLarge Bzip2Error = 11
 )
 
-// ImageDefect: Why an XHTML `<img>`, or a picture that a stylesheet's `content` names, did not become a
-// replaced box on the page.
+// ImageDefect: Why an XHTML `<img>` or `<object>`, or a picture that a stylesheet's `content` names, did
+// not become a replaced box on the page: why what it names did not, where that has a manifest
+// fallback chain (EPUB 3.3 §3.5.1) none of whose pictures did either.
 //
 // It is one of ImageDefectUnresolved, ImageDefectUnsupportedFormat, ImageDefectUnknown, ImageDefectUndecodable.
 type ImageDefect interface {
@@ -52,8 +53,9 @@ type ImageDefect interface {
 	isImageDefect()
 }
 
-// ImageDefectUnresolved: `src` is absent or empty, or it resolves to a path the container holds
-// no entry for, or the entry would not inflate.
+// ImageDefectUnresolved: An `<img>`'s `src` is absent or empty, or the reference resolves to a path
+// the container holds no entry for, or the entry would not inflate or is
+// encrypted.
 type ImageDefectUnresolved struct{}
 
 func (ImageDefectUnresolved) isImageDefect() {}

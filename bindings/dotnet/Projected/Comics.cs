@@ -43,16 +43,18 @@ public enum Bzip2Error
 }
 
 /// <summary>
-/// Why an XHTML <c>&lt;img&gt;</c>, or a picture that a stylesheet's <c>content</c> names, did not become a
-/// replaced box on the page.
+/// Why an XHTML <c>&lt;img&gt;</c> or <c>&lt;object&gt;</c>, or a picture that a stylesheet's <c>content</c> names, did
+/// not become a replaced box on the page: why what it names did not, where that has a manifest
+/// fallback chain (EPUB 3.3 §3.5.1) none of whose pictures did either.
 /// </summary>
 public abstract partial record ImageDefect : IValue
 {
     private ImageDefect() { }
 
     /// <summary>
-    /// <c>src</c> is absent or empty, or it resolves to a path the container holds
-    /// no entry for, or the entry would not inflate.
+    /// An <c>&lt;img&gt;</c>'s <c>src</c> is absent or empty, or the reference resolves to a path
+    /// the container holds no entry for, or the entry would not inflate or is
+    /// encrypted.
     /// </summary>
     public sealed record Unresolved() : ImageDefect;
 

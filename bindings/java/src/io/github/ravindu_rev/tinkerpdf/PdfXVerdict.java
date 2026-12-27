@@ -10,49 +10,59 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param findings Everything wrong that this build looked for, under the claimed level. Always empty unless <code>Verdict::flavour</code> is a validated level.
  * @param coverage Which rule groups ran — none, unless the level is validated.
  * @param abstained Every clause of the claimed level this build did not decide. Empty only for a file that claims nothing.
+ * @param unreached What the groups that ran did not get to of the document, so that no finding is of it. Empty where they went through the whole of it, as they do any whose pages have their own content, however many there are.
  */
-public record PdfXVerdict(PdfXClaim claim, PdfXFlavour flavour, java.util.List<ConformanceFinding> findings, PdfXCoverage coverage, java.util.List<PdfXAbstention> abstained) implements Value {
+public record PdfXVerdict(PdfXClaim claim, PdfXFlavour flavour, java.util.List<ConformanceFinding> findings, PdfXCoverage coverage, java.util.List<PdfXAbstention> abstained, java.util.List<Unreached> unreached) implements Value {
     static PdfXVerdict read(BlockReader r) {
         r.record(1294);
-        return r.done(r.more(5), new PdfXVerdict(r.option(PdfXClaim::read), r.option(x0 -> r.arm(1292, PdfXFlavour.values())), r.list(ConformanceFinding::read), PdfXCoverage.read(r), r.list(PdfXAbstention::read)));
+        return r.done(r.more(6), new PdfXVerdict(r.option(PdfXClaim::read), r.option(x0 -> r.arm(1292, PdfXFlavour.values())), r.list(ConformanceFinding::read), PdfXCoverage.read(r), r.list(PdfXAbstention::read), r.list(Unreached::read)));
     }
 
     @Override
     public void write(BlockWriter w) {
-        w.record(1294, 0, 5);
+        w.record(1294, 0, 6);
         w.value(claim);
         w.arm(1292, flavour);
         w.list(findings, (x0, v0) -> w.value(v0));
         w.value(coverage);
         w.list(abstained, (x0, v0) -> w.value(v0));
+        w.list(unreached, (x0, v0) -> w.value(v0));
     }
 
     /** The same with another {@link #claim}. */
     public PdfXVerdict withClaim(PdfXClaim claim) {
-        return new PdfXVerdict(claim, flavour, findings, coverage, abstained);
+        return new PdfXVerdict(claim, flavour, findings, coverage, abstained, unreached);
     }
 
     /** The same with another {@link #flavour}. */
     public PdfXVerdict withFlavour(PdfXFlavour flavour) {
-        return new PdfXVerdict(claim, flavour, findings, coverage, abstained);
+        return new PdfXVerdict(claim, flavour, findings, coverage, abstained, unreached);
     }
 
     /** The same with another {@link #findings}. */
     public PdfXVerdict withFindings(java.util.List<ConformanceFinding> findings) {
-        return new PdfXVerdict(claim, flavour, findings, coverage, abstained);
+        return new PdfXVerdict(claim, flavour, findings, coverage, abstained, unreached);
     }
 
     /** The same with another {@link #coverage}. */
     public PdfXVerdict withCoverage(PdfXCoverage coverage) {
-        return new PdfXVerdict(claim, flavour, findings, coverage, abstained);
+        return new PdfXVerdict(claim, flavour, findings, coverage, abstained, unreached);
     }
 
     /** The same with another {@link #abstained}. */
     public PdfXVerdict withAbstained(java.util.List<PdfXAbstention> abstained) {
-        return new PdfXVerdict(claim, flavour, findings, coverage, abstained);
+        return new PdfXVerdict(claim, flavour, findings, coverage, abstained, unreached);
     }
 
-    /** Whether this build found anything wrong. */
+    /** The same with another {@link #unreached}. */
+    public PdfXVerdict withUnreached(java.util.List<Unreached> unreached) {
+        return new PdfXVerdict(claim, flavour, findings, coverage, abstained, unreached);
+    }
+
+    /**
+     * Whether the groups that ran went through the whole document and found
+     * nothing wrong.
+     */
     public boolean foundNothing() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.INT);

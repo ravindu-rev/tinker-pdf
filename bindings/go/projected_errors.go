@@ -230,6 +230,10 @@ func readError(r *blockReader) any {
 		return readWrapError(r)
 	case 1442:
 		return readPrintMarksError(r)
+	case 1445:
+		return readPwgError(r)
+	case 1460:
+		return readClearSignatureError(r)
 	}
 	return nil
 }

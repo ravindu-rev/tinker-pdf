@@ -24,16 +24,17 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param certification <code>/Reference</code> with <code>/TransformMethod /DocMDP</code> (12.8.2.2): this signature certifies the document and says what later revisions may change. One that states no <code>/P</code>, or no parameters at all, is of Table 254's default, <code>Certification::FormFillAndSigning</code>.
  * @param fieldLock <code>/Reference</code> with <code>/TransformMethod /FieldMDP</code> (12.8.2.4): the form fields this signature locks against later change.
  * @param warnings What was read leniently, or not at all.
+ * @param usageRights <code>/Reference</code> with <code>/TransformMethod /UR</code> (12.8.2.3), of a signature that the catalog's <code>/Perms</code> names as <code>/UR3</code> or <code>/UR</code>: what it lets a program do with the document.
  */
-public record Signature(Anchor anchor, String field, ObjRef fieldRef, ObjRef valueRef, String filter, SubFilter subFilter, String subFilterName, java.util.List<Tuple2<Long, Long>> spans, Coverage coverage, byte[] contents, Tuple2<Long, Long> contentsAt, Date signedAt, String reason, String location, String name, String contact, Certification certification, FieldLock fieldLock, java.util.List<SignatureWarning> warnings) implements Value {
+public record Signature(Anchor anchor, String field, ObjRef fieldRef, ObjRef valueRef, String filter, SubFilter subFilter, String subFilterName, java.util.List<Tuple2<Long, Long>> spans, Coverage coverage, byte[] contents, Tuple2<Long, Long> contentsAt, Date signedAt, String reason, String location, String name, String contact, Certification certification, FieldLock fieldLock, java.util.List<SignatureWarning> warnings, UsageRights usageRights) implements Value {
     static Signature read(BlockReader r) {
         r.record(1308);
-        return r.done(r.more(19), new Signature(Anchor.read(r), r.option(BlockReader::text), r.option(ObjRef::read), r.option(ObjRef::read), r.option(BlockReader::text), r.option(x0 -> r.arm(1316, SubFilter.values())), r.option(BlockReader::text), r.list(x0 -> r.parts(2, x1 -> new Tuple2<>(r.unsigned(), r.unsigned()))), Coverage.read(r), r.data(), r.option(x0 -> r.parts(2, x1 -> new Tuple2<>(r.unsigned(), r.unsigned()))), r.option(Date::read), r.option(BlockReader::text), r.option(BlockReader::text), r.option(BlockReader::text), r.option(BlockReader::text), r.option(x0 -> r.arm(1214, Certification.values())), r.option(FieldLock::read), r.list(SignatureWarning::read)));
+        return r.done(r.more(20), new Signature(Anchor.read(r), r.option(BlockReader::text), r.option(ObjRef::read), r.option(ObjRef::read), r.option(BlockReader::text), r.option(x0 -> r.arm(1316, SubFilter.values())), r.option(BlockReader::text), r.list(x0 -> r.parts(2, x1 -> new Tuple2<>(r.unsigned(), r.unsigned()))), Coverage.read(r), r.data(), r.option(x0 -> r.parts(2, x1 -> new Tuple2<>(r.unsigned(), r.unsigned()))), r.option(Date::read), r.option(BlockReader::text), r.option(BlockReader::text), r.option(BlockReader::text), r.option(BlockReader::text), r.option(x0 -> r.arm(1214, Certification.values())), r.option(FieldLock::read), r.list(SignatureWarning::read), r.option(UsageRights::read)));
     }
 
     @Override
     public void write(BlockWriter w) {
-        w.record(1308, 0, 19);
+        w.record(1308, 0, 20);
         w.value(anchor);
         w.text(field);
         w.value(fieldRef);
@@ -53,101 +54,107 @@ public record Signature(Anchor anchor, String field, ObjRef fieldRef, ObjRef val
         w.arm(1214, certification);
         w.value(fieldLock);
         w.list(warnings, (x0, v0) -> w.value(v0));
+        w.value(usageRights);
     }
 
     /** The same with another {@link #anchor}. */
     public Signature withAnchor(Anchor anchor) {
-        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings);
+        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings, usageRights);
     }
 
     /** The same with another {@link #field}. */
     public Signature withField(String field) {
-        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings);
+        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings, usageRights);
     }
 
     /** The same with another {@link #fieldRef}. */
     public Signature withFieldRef(ObjRef fieldRef) {
-        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings);
+        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings, usageRights);
     }
 
     /** The same with another {@link #valueRef}. */
     public Signature withValueRef(ObjRef valueRef) {
-        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings);
+        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings, usageRights);
     }
 
     /** The same with another {@link #filter}. */
     public Signature withFilter(String filter) {
-        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings);
+        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings, usageRights);
     }
 
     /** The same with another {@link #subFilter}. */
     public Signature withSubFilter(SubFilter subFilter) {
-        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings);
+        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings, usageRights);
     }
 
     /** The same with another {@link #subFilterName}. */
     public Signature withSubFilterName(String subFilterName) {
-        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings);
+        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings, usageRights);
     }
 
     /** The same with another {@link #spans}. */
     public Signature withSpans(java.util.List<Tuple2<Long, Long>> spans) {
-        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings);
+        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings, usageRights);
     }
 
     /** The same with another {@link #coverage}. */
     public Signature withCoverage(Coverage coverage) {
-        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings);
+        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings, usageRights);
     }
 
     /** The same with another {@link #contents}. */
     public Signature withContents(byte[] contents) {
-        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings);
+        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings, usageRights);
     }
 
     /** The same with another {@link #contentsAt}. */
     public Signature withContentsAt(Tuple2<Long, Long> contentsAt) {
-        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings);
+        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings, usageRights);
     }
 
     /** The same with another {@link #signedAt}. */
     public Signature withSignedAt(Date signedAt) {
-        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings);
+        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings, usageRights);
     }
 
     /** The same with another {@link #reason}. */
     public Signature withReason(String reason) {
-        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings);
+        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings, usageRights);
     }
 
     /** The same with another {@link #location}. */
     public Signature withLocation(String location) {
-        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings);
+        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings, usageRights);
     }
 
     /** The same with another {@link #name}. */
     public Signature withName(String name) {
-        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings);
+        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings, usageRights);
     }
 
     /** The same with another {@link #contact}. */
     public Signature withContact(String contact) {
-        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings);
+        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings, usageRights);
     }
 
     /** The same with another {@link #certification}. */
     public Signature withCertification(Certification certification) {
-        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings);
+        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings, usageRights);
     }
 
     /** The same with another {@link #fieldLock}. */
     public Signature withFieldLock(FieldLock fieldLock) {
-        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings);
+        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings, usageRights);
     }
 
     /** The same with another {@link #warnings}. */
     public Signature withWarnings(java.util.List<SignatureWarning> warnings) {
-        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings);
+        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings, usageRights);
+    }
+
+    /** The same with another {@link #usageRights}. */
+    public Signature withUsageRights(UsageRights usageRights) {
+        return new Signature(anchor, field, fieldRef, valueRef, filter, subFilter, subFilterName, spans, coverage, contents, contentsAt, signedAt, reason, location, name, contact, certification, fieldLock, warnings, usageRights);
     }
 
     /**

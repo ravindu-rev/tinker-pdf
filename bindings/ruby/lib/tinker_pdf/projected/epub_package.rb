@@ -18,11 +18,13 @@ module TinkerPdf
     extern 'int tpdf_epub_obfuscation_deobfuscate(int algorithm, const char *identifier, const uint8_t *bytes, size_t bytes_len, void **out)'
     extern 'int tpdf_epub_obfuscation_idpf_key(const char *identifier, void **out)'
     extern 'int tpdf_epub_ocf_encryption_default(void **out)'
+    extern 'int tpdf_epub_ocf_encryption_encrypted(void *epub_ocf_encryption, void **out)'
     extern 'int tpdf_epub_ocf_encryption_entries(void *epub_ocf_encryption, void **out)'
     extern 'int tpdf_ocf_archive(void *ocf, void **out)'
     extern 'int tpdf_ocf_default_rendition(void *ocf, void **out)'
     extern 'int tpdf_ocf_encryption(void *ocf, void **out)'
     extern 'int tpdf_ocf_index_of(void *ocf, const char *item, int *has_out, uint64_t *out)'
+    extern 'int tpdf_ocf_is_encrypted(void *ocf, uint64_t index, int *out)'
     extern 'int tpdf_ocf_items(void *ocf, void **out)'
     extern 'int tpdf_ocf_open(void *archive, void *limits, void **out)'
     extern 'int tpdf_ocf_read(void *ocf, uint64_t index, void **out)'
@@ -166,8 +168,7 @@ module TinkerPdf
     IDENTIFIER_IS_NOT_A_UUID: 1
   )
 
-  # What `encryption.xml` said, once it has been agreed that all of it is
-  # obfuscation.
+  # What `encryption.xml` said.
   EpubOcfEncryption = Values.object(405, free: :tpdf_epub_ocf_encryption_free)
 
   # What one archive entry turned out to be.
@@ -201,7 +202,7 @@ module TinkerPdf
     WRONG_MEDIA_TYPE: 4
   )
 
-  # One `<EncryptedData>` this build is willing to see.
+  # A resource under one of the two obfuscations.
   #
   # path:: The container path its `<CipherReference URI>` resolves to.
   # algorithm:: Which algorithm.
@@ -411,6 +412,13 @@ module TinkerPdf
   # properties:: The itemref's own `properties`, §8.2.2, which override the package's own `rendition:layout`.
   SpineItem = Values.struct(424, 'SpineItem', idref: 't', linear: 'b', properties: '[t')
 
+  # A resource that is encrypted: what the container holds of it is of no use
+  # without a key, and this build has none.
+  #
+  # path:: The container path its `<CipherReference URI>` resolves to.
+  # algorithm:: The algorithm its `<EncryptionMethod>` names, or `None` where it has none: XML Encryption allows the algorithm to be implied by the key.
+  EncryptedResource = Values.struct(1459, 'EncryptedResource', path: 't', algorithm: '?t')
+
   class BoxLayoutLimits
     # The facade's default, to set the fields of.
     def self.default
@@ -598,8 +606,7 @@ module TinkerPdf
       end
     end
 
-    # Parses `META-INF/encryption.xml` far enough to know whether anything real is
-    # encrypted.
+    # Parses `META-INF/encryption.xml` for which resources may be read, and how.
     def self.parse_encryption(bytes, limits)
       Crossing.open do |call|
         call.answer('#405;') { |out| Native.tpdf_epub_ocf_parse_encryption(call.bytes(bytes, 'bytes'), bytes.bytesize, call.value(limits, '#400;', 'limits'), out) }
@@ -620,6 +627,13 @@ module TinkerPdf
     def self.default
       Crossing.open do |call|
         call.answer('#405;') { |out| Native.tpdf_epub_ocf_encryption_default(out) }
+      end
+    end
+
+    # The encrypted resources, in document order.
+    def encrypted
+      Crossing.open do |call|
+        call.answer('[#1459;') { |out| Native.tpdf_epub_ocf_encryption_encrypted(call.lend(self, 405, 'epub_ocf_encryption'), out) }
       end
     end
 
@@ -656,8 +670,9 @@ module TinkerPdf
   end
 
   class EpubPackagePackage
-    # §3.5.1's fallback chain, walked from a spine item to the content
-    # document that will actually be laid out.
+    # The content document that a spine item is laid out as: the first of its
+    # manifest fallback chain (§3.5.1), itself included, that asks for nothing
+    # this build does not do, or else the first.
     def content_document(start)
       Crossing.open do |call|
         call.answer('#418;') { |out| Native.tpdf_epub_package_package_content_document(call.lend(self, 419, 'epub_package_package'), call.value(start, '#418;', 'start'), out) }
@@ -800,7 +815,8 @@ module TinkerPdf
       end
     end
 
-    # What `encryption.xml` said, or an empty answer when there is none.
+    # What `encryption.xml` said, or an empty answer when there is none. What it
+    # says is encrypted is not read from then on (`Ocf::read`).
     def encryption
       Crossing.open do |call|
         call.answer('#405;') { |out| Native.tpdf_ocf_encryption(call.lend(self, 410, 'ocf'), out) }
@@ -811,6 +827,14 @@ module TinkerPdf
     def index_of(item)
       Crossing.open do |call|
         call.answer('?z') { |has, out| Native.tpdf_ocf_index_of(call.lend(self, 410, 'ocf'), call.text(item, 'item'), has, out) }
+      end
+    end
+
+    # Whether an entry is encrypted: by `Ocf::encryption`, once that has been
+    # read, or by the archive itself, which §4.3.2 forbids a container.
+    def is_encrypted(index)
+      Crossing.open do |call|
+        call.answer('b') { |out| Native.tpdf_ocf_is_encrypted(call.lend(self, 410, 'ocf'), call.integer(index, 'z', 'index'), out) }
       end
     end
 

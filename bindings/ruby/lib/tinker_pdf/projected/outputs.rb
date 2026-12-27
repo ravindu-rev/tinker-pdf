@@ -10,6 +10,10 @@ module TinkerPdf
     extern 'int tpdf_svg_options_default(void **out)'
     extern 'int tpdf_vector_options_default(void **out)'
     extern 'int tpdf_vector_page_default(void **out)'
+    extern 'int tpdf_pwg_image_box_default(void **out)'
+    extern 'int tpdf_pwg_media_position_default(void **out)'
+    extern 'void tpdf_pwg_raster_free(void *pwg_raster)'
+    extern 'int tpdf_pwg_vendor_default(void **out)'
     extern 'int tpdf_color_family_by_count(uint64_t count, int *out)'
     extern 'int tpdf_color_family_of_device_name(const uint8_t *name, size_t name_len, int *out)'
     extern 'int tpdf_display_list_analysis(void *display_list, void *options, void **out)'
@@ -57,6 +61,16 @@ module TinkerPdf
     extern 'int tpdf_progressive_render_partial(void *progressive_render, void **out)'
     extern 'int tpdf_progressive_render_progress(void *progressive_render, void **out)'
     extern 'int tpdf_progressive_render_step(void *progressive_render, uint64_t budget, void **out)'
+    extern 'int tpdf_pwg_page_new(void *samples, uint32_t resolution, void **out)'
+    extern 'int tpdf_pwg_raster_add(void *pwg_raster, void *bitmap, void *page)'
+    extern 'int tpdf_pwg_raster_add_bilevel(void *pwg_raster, void *bilevel, void *page)'
+    extern 'int tpdf_pwg_raster_add_separations(void *pwg_raster, void *separations, void *page)'
+    extern 'int tpdf_pwg_raster_finish(void *pwg_raster, void **out)'
+    extern 'int tpdf_pwg_raster_new(uint32_t total_pages, void **out)'
+    extern 'int tpdf_pwg_raster_take_value(void *pwg_raster, void **out)'
+    extern 'int tpdf_pwg_type_from_keyword(const char *keyword, void **out)'
+    extern 'int tpdf_pwg_type_keyword(void *pwg_type, void **out, size_t *out_len)'
+    extern 'int tpdf_pwg_type_pixel_format(void *pwg_type, void **out)'
     extern 'double tpdf_drawing_padding(void)'
     extern 'double tpdf_frame_share(void)'
     extern 'uint64_t tpdf_max_svg_bytes(void)'
@@ -231,6 +245,254 @@ module TinkerPdf
   VectorWarning = Values.arms(
     1333, 'VectorWarning',
     Truncated: [0, { kept: 'z', painted: 'z' }]
+  )
+
+  # What a sample of a page's bitmap is: the header's `ColorSpace` (4.3.1.4,
+  # Table 3).
+  #
+  # Black:: `Black`: device black, an amount of ink, or of what `PwgPage::alternate_primary` names in its place.
+  # Sgray:: `Sgray`: the grey of sRGB, 0 black.
+  # Srgb:: `Srgb`: sRGB's red, green and blue.
+  # AdobeRgb:: `AdobeRgb`: red, green and blue of Adobe RGB (1998).
+  # Rgb:: `Rgb`: a device's own red, green and blue.
+  # Cmyk:: `Cmyk`: amounts of cyan, magenta, yellow and black ink.
+  # Device:: `Device1` to `Device15`: amounts of as many colorants.
+  PwgColorSpace = Values.arms(
+    1443, 'PwgColorSpace',
+    Black: [0, {}],
+    Sgray: [1, {}],
+    Srgb: [2, {}],
+    AdobeRgb: [3, {}],
+    Rgb: [4, {}],
+    Cmyk: [5, {}],
+    Device: [6, { value: 'u8' }]
+  )
+
+  # The edge of the paper that goes into the printer first: the header's
+  # `LeadingEdge` (4.3.2.3, Table 4). A bitmap's first row lies along it.
+  #
+  # SHORT_EDGE_FIRST:: The short one.
+  # LONG_EDGE_FIRST:: The long one.
+  PwgEdge = Values.constants(
+    SHORT_EDGE_FIRST: 0,
+    LONG_EDGE_FIRST: 1
+  )
+
+  # Why a page was not written into a stream of PWG Raster, or a stream not
+  # finished. Nothing of the page is in the stream.
+  #
+  # Type:: The standard has no such type of samples (Table 12).
+  # Picture:: The page has no pixels, or fewer than it says, or lines longer than a header can say.
+  # Samples:: The page's samples aren't of the type its header has, and aren't made into it: a bitmap of eight bits for one of sixteen, a destination's values for a space they aren't values of, plates of other colorants.
+  # Resolution:: A resolution of nothing.
+  # PageSize:: The size that is stated, in points or by a media name, isn't the bitmap's at its resolution, which is `bitmap`.
+  # LeadingEdge:: The edge that is stated isn't the one the bitmap's rows lie along.
+  # ImageBox:: The image box that is stated has nothing in it, or isn't inside the bitmap.
+  # AlternatePrimary:: A colour to print in place of black, for a page of several colours.
+  # Text:: A text longer than 63 characters, or with one that isn't ASCII's or is NUL: which field.
+  # MediaPosition:: A tray or a roll of a number the standard has no value for.
+  # VendorData:: More vendor data than a header has room for: how many octets.
+  # Pages:: The stream has another number of pages than its headers say.
+  PwgError = Values.arms(
+    1445, 'PwgError',
+    Type: [0, { value: '#1454;' }],
+    Picture: [1, {}],
+    Samples: [2, { value: '#1454;' }],
+    Resolution: [3, {}],
+    PageSize: [4, { bitmap: '[u32' }],
+    LeadingEdge: [5, { value: '#1444;' }],
+    ImageBox: [6, { value: '#163;' }],
+    AlternatePrimary: [7, { value: 'y' }],
+    Text: [8, { value: 't' }],
+    MediaPosition: [9, { value: '#1447;' }],
+    VendorData: [10, { value: 'z' }],
+    Pages: [11, { stated: 'u32', written: 'u32' }]
+  )
+
+  # The part of a page that has something on it: the header's `ImageBoxLeft`,
+  # `ImageBoxTop`, `ImageBoxRight` and `ImageBoxBottom` (4.3.2.9).
+  #
+  # Unknown:: Not said.
+  # Measured:: Found: the least rectangle that has every pixel in it that isn't paper. Of a page that has none, not said. A `PwgSink` holds the page's coded lines until its last band for it, since the header stands before them.
+  # Stated:: This rectangle of the bitmap, as it is handed over.
+  PwgImageBox = Values.arms(
+    1446, 'PwgImageBox',
+    Unknown: [0, {}],
+    Measured: [1, {}],
+    Stated: [2, { value: '#163;' }]
+  )
+
+  # Where the paper comes from: the header's `MediaPosition` (4.3.1.7,
+  # Table 5).
+  #
+  # Auto:: What the printer selects by itself.
+  # Main:: The main source.
+  # Alternate:: The alternate one.
+  # LargeCapacity:: The one of a large capacity.
+  # Manual:: The manual feed.
+  # Envelope:: The feed for envelopes.
+  # Disc:: The source of discs.
+  # Photo:: The source of photographic paper.
+  # Hagaki:: The source of Hagaki cards.
+  # MainRoll:: The main roll.
+  # AlternateRoll:: The alternate roll.
+  # Top:: The source at the top.
+  # Middle:: The one in the middle.
+  # Bottom:: The one at the bottom.
+  # Side:: The one at the side.
+  # Left:: The one at the left.
+  # Right:: The one at the right.
+  # Center:: The one in the centre.
+  # Rear:: The one at the rear.
+  # ByPassTray:: The by-pass tray.
+  # Tray:: A tray by its number, 1 to 20.
+  # Roll:: A roll by its number, 1 to 10.
+  PwgMediaPosition = Values.arms(
+    1447, 'PwgMediaPosition',
+    Auto: [0, {}],
+    Main: [1, {}],
+    Alternate: [2, {}],
+    LargeCapacity: [3, {}],
+    Manual: [4, {}],
+    Envelope: [5, {}],
+    Disc: [6, {}],
+    Photo: [7, {}],
+    Hagaki: [8, {}],
+    MainRoll: [9, {}],
+    AlternateRoll: [10, {}],
+    Top: [11, {}],
+    Middle: [12, {}],
+    Bottom: [13, {}],
+    Side: [14, {}],
+    Left: [15, {}],
+    Right: [16, {}],
+    Center: [17, {}],
+    Rear: [18, {}],
+    ByPassTray: [19, {}],
+    Tray: [20, { value: 'u8' }],
+    Roll: [21, { value: 'u8' }]
+  )
+
+  # Which way up a page is read: the header's `Orientation` (4.3.1.8,
+  # Table 6).
+  #
+  # PORTRAIT:: As it lies.
+  # LANDSCAPE:: Turned by a quarter, against the clock.
+  # REVERSE_PORTRAIT:: Turned by a half.
+  # REVERSE_LANDSCAPE:: Turned by a quarter, with the clock.
+  PwgOrientation = Values.constants(
+    PORTRAIT: 0,
+    LANDSCAPE: 1,
+    REVERSE_PORTRAIT: 2,
+    REVERSE_LANDSCAPE: 3
+  )
+
+  # **What the header of a page of PWG Raster says** (4.3, Table 1), beside
+  # what is read off the page's bitmap: its `Width`, `Height` and
+  # `BytesPerLine`. Every other field is one of these, or for `TotalPageCount`
+  # the stream's.
+  #
+  # samples:: What the samples are: `ColorSpace`, `BitsPerColor`, `BitsPerPixel` and `NumColors`.
+  # cross_feed_resolution:: `HWResolution`'s first: the pixels to an inch along a row.
+  # feed_resolution:: `HWResolution`'s second: the rows to an inch.
+  # screening:: How a bitmap becomes bits, for a type that has one bit a sample. A `Bilevel` is halftoned already.
+  # sides:: `Duplex` and `Tumble`.
+  # back:: For a page on the back of a sheet, how the printer takes one: `CrossFeedTransform` and `FeedTransform`. `None` for a front.
+  # page_size:: `PageSize`: the page's width and length in points, as the bitmap lies; `None` for what the bitmap comes to at its resolution, and twice 0 for the media the printer has by default.
+  # page_size_name:: `PageSizeName`: the paper by the name PWG 5101.1 gives it, as `iso_a4_210x297mm`; empty for the printer's default. A name that says a size has to say the bitmap's.
+  # leading_edge:: `LeadingEdge`; `None` for the edge the bitmap's rows lie along.
+  # orientation:: `Orientation`.
+  # media_color:: `MediaColor`; empty for the default.
+  # media_type:: `MediaType`; empty for the default.
+  # media_position:: `MediaPosition`.
+  # media_weight:: `MediaWeightMetric`, in grams for a square metre; 0 for the default.
+  # copies:: `NumCopies`; 0 for the default.
+  # cut_media:: `CutMedia`.
+  # jog:: `Jog`: when the pages in the output bin are set off from each other.
+  # insert_sheet:: `InsertSheet`: whether a blank sheet goes before the page.
+  # quality:: `PrintQuality`.
+  # print_content_optimize:: `PrintContentOptimize`, as `photo` or `text`; empty for the default.
+  # rendering_intent:: `RenderingIntent`, as `perceptual` or `relative-bpc`; empty for the default.
+  # image_box:: `ImageBoxLeft`, `ImageBoxTop`, `ImageBoxRight` and `ImageBoxBottom`.
+  # alternate_primary:: `AlternatePrimary`: the sRGB colour that a page of one colour is printed in, black if nothing is said.
+  # vendor:: `VendorIdentifier`, `VendorLength` and `VendorData`.
+  PwgPage = Values.struct(1449, 'PwgPage', samples: '#1454;', cross_feed_resolution: 'u32', feed_resolution: 'u32', screening: '#174;', sides: '#1453;', back: '?#1452;', page_size: '?[u32', page_size_name: 't', leading_edge: '?#1444;', orientation: '#1448;', media_color: 't', media_type: 't', media_position: '#1447;', media_weight: 'u32', copies: 'u32', cut_media: '#1456;', jog: '#1456;', insert_sheet: 'b', quality: '#1450;', print_content_optimize: 't', rendering_intent: 't', image_box: '#1446;', alternate_primary: 'y', vendor: '?#1455;')
+
+  # How well a page is printed: the header's `PrintQuality` (4.3.1.9,
+  # Table 7).
+  #
+  # DEFAULT:: As the printer does by itself.
+  # DRAFT:: Draft.
+  # NORMAL:: Normal.
+  # HIGH:: High.
+  PwgQuality = Values.constants(
+    DEFAULT: 0,
+    DRAFT: 1,
+    NORMAL: 2,
+    HIGH: 3
+  )
+
+  # **A stream of PWG Raster** in memory (4.1): the word it begins with and then
+  # each page that is added, its header and its bitmap. A stream of no page is
+  # one.
+  PwgRaster = Values.object(1451, free: :tpdf_pwg_raster_free)
+
+  # How a printer takes the bitmap of a sheet's back: its
+  # `pwg-raster-document-sheet-back` (5.1.1). With `PwgSides` it decides the
+  # header's `CrossFeedTransform` and `FeedTransform` (4.3.2.8, Table 9), and
+  # the bitmap is turned round so.
+  #
+  # NORMAL:: `normal`: as a front.
+  # MANUAL_TUMBLE:: `manual-tumble`: turned round by half a turn where the sheet is turned over about its short edge.
+  # ROTATED:: `rotated`: turned round by half a turn where the sheet is turned over about its long edge.
+  # FLIPPED:: `flipped`: its rows from the last where the sheet is turned over about its long edge, and its pixels from the right about the short one.
+  PwgSheetBack = Values.constants(
+    NORMAL: 0,
+    MANUAL_TUMBLE: 1,
+    ROTATED: 2,
+    FLIPPED: 3
+  )
+
+  # The sides of a sheet that are printed on: the header's `Duplex` and
+  # `Tumble` (4.3.3.2, Table 10).
+  #
+  # ONE_SIDED:: One side.
+  # TWO_SIDED_LONG_EDGE:: Both, turned over about the long edge, as a book's.
+  # TWO_SIDED_SHORT_EDGE:: Both, turned over about the short edge, as a notepad's.
+  PwgSides = Values.constants(
+    ONE_SIDED: 0,
+    TWO_SIDED_LONG_EDGE: 1,
+    TWO_SIDED_SHORT_EDGE: 2
+  )
+
+  # The colour space and the depth of a page's samples: one of the pairs a
+  # printer lists in `pwg-raster-document-type-supported` (5.1.3, Table 12).
+  #
+  # color_space:: What a sample is.
+  # bits_per_color:: The bits of one: 8 or 16, or 1 for `Black` and `Sgray`.
+  PwgType = Values.struct(1454, 'PwgType', color_space: '#1443;', bits_per_color: 'u8')
+
+  # What a vendor of printers puts into a header: `VendorIdentifier`,
+  # `VendorLength` and `VendorData` (4.3.2.11).
+  #
+  # identifier:: The vendor's number, as the USB's.
+  # data:: Its data, 1 088 octets at most.
+  PwgVendor = Values.struct(1455, 'PwgVendor', identifier: 'u16', data: 'y')
+
+  # When a printer does a thing that finishes a page: the header's `CutMedia`
+  # and `Jog` (4.3.1.14, Table 8).
+  #
+  # NEVER:: Never.
+  # AFTER_DOCUMENT:: After the document.
+  # AFTER_JOB:: After the job.
+  # AFTER_SET:: After each copy.
+  # AFTER_PAGE:: After the page.
+  PwgWhen = Values.constants(
+    NEVER: 0,
+    AFTER_DOCUMENT: 1,
+    AFTER_JOB: 2,
+    AFTER_SET: 3,
+    AFTER_PAGE: 4
   )
 
   # The padding, in units of default user space, round each item's
@@ -689,6 +951,124 @@ module TinkerPdf
       Crossing.open do |call|
         call.answer('#1296;') { |out| Native.tpdf_progressive_render_step(call.lend(self, 1297, 'progressive_render'), call.integer(budget, 'z', 'budget'), out) }
       end
+    end
+  end
+
+  module PwgImageBox
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1446;') { |out| Native.tpdf_pwg_image_box_default(out) } }
+    end
+  end
+
+  module PwgMediaPosition
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1447;') { |out| Native.tpdf_pwg_media_position_default(out) } }
+    end
+  end
+
+  class PwgPage
+    # A page of `samples` at `resolution` pixels to an inch both ways, on one
+    # side of a sheet, and everything else at its default.
+    def self.new_value(samples, resolution)
+      Crossing.open do |call|
+        call.answer('#1449;') { |out| Native.tpdf_pwg_page_new(call.value(samples, '#1454;', 'samples'), call.integer(resolution, 'u32', 'resolution'), out) }
+      end
+    end
+  end
+
+  class PwgRaster
+    # Adds a page that is drawn. Its samples are the ones
+    # `PwgPage::samples` says: those of the bitmap where it has them, as it
+    # does when it was rendered in `PwgType::pixel_format`, and else each
+    # colour as `Bitmap::converted` re-expresses it; `AdobeRgb` from the
+    # light of sRGB; and one bit from the bitmap's grey, halftoned by
+    # `PwgPage::screening` as `Bitmap::to_netpbm` halftones it. What the
+    # bitmap's alpha leaves open is white paper.
+    def add(bitmap, page)
+      Crossing.open do |call|
+        call.answer('n') { Native.tpdf_pwg_raster_add(call.lend(self, 1451, 'pwg_raster'), call.lend(bitmap, 101, 'bitmap'), call.value(page, '#1449;', 'page')) }
+      end
+    end
+
+    # Adds a page of one bit a pixel (`crate::Page::render_bilevel`), as
+    # `Black` or as `Sgray`.
+    def add_bilevel(bilevel, page)
+      Crossing.open do |call|
+        call.answer('n') { Native.tpdf_pwg_raster_add_bilevel(call.lend(self, 1451, 'pwg_raster'), call.value(bilevel, '#100;', 'bilevel'), call.value(page, '#1449;', 'page')) }
+      end
+    end
+
+    # Adds the plates of a page (`crate::Page::separations`), each a
+    # colorant of the bitmap, in their order: as `Device` of as many
+    # colorants, or as `Cmyk` or `Black` where they are the plates of those
+    # inks, at eight bits.
+    def add_separations(separations, page)
+      Crossing.open do |call|
+        call.answer('n') { Native.tpdf_pwg_raster_add_separations(call.lend(self, 1451, 'pwg_raster'), call.value(separations, '#176;', 'separations'), call.value(page, '#1449;', 'page')) }
+      end
+    end
+
+    # The stream, or what is left of it after `PwgRaster::take`.
+    def finish
+      Crossing.open do |call|
+        call.answer('y') { |out| Native.tpdf_pwg_raster_finish(call.lend(self, 1451, 'pwg_raster'), out) }
+      end
+    end
+
+    # A stream of `total_pages` pages, which each header states as
+    # `TotalPageCount` (4.3.2.7) and `PwgRaster::finish` holds it to: 0
+    # where the number isn't known.
+    def self.new(total_pages)
+      Crossing.open do |call|
+        call.answer('#1451;') { |out| Native.tpdf_pwg_raster_new(call.integer(total_pages, 'u32', 'total_pages'), out) }
+      end
+    end
+
+    # What was written since this was last asked, for whoever hands a long
+    # stream on as it is made; the rest is `PwgRaster::finish`'s.
+    def take
+      Crossing.open do |call|
+        call.answer('y') { |out| Native.tpdf_pwg_raster_take_value(call.lend(self, 1451, 'pwg_raster'), out) }
+      end
+    end
+  end
+
+  class PwgType
+    # The type a printer's keyword names, as `srgb_8`, `sgray_1` or
+    # `device4_16` (9.3); `None` for one the standard doesn't have.
+    def self.from_keyword(keyword)
+      Crossing.open do |call|
+        call.answer('?#1454;') { |out| Native.tpdf_pwg_type_from_keyword(call.text(keyword, 'keyword'), out) }
+      end
+    end
+
+    # The keyword a printer lists this type by; `None` where the standard has
+    # no such type.
+    def keyword
+      Crossing.open do |call|
+        call.answer('?t') { |out, out_length| Native.tpdf_pwg_type_keyword(call.value(self, '#1454;', 'pwg_type'), out, out_length) }
+      end
+    end
+
+    # The format to render a page in for this type
+    # (`crate::RenderOptions::format`; one of ink asks for
+    # `crate::RenderOptions::allow_cmyk` too): the one whose samples are
+    # written as they are, or for one bit the grey that is halftoned. `None`
+    # for the plates of a device, which `crate::Page::separations` draws,
+    # and for a type the standard doesn't have.
+    def pixel_format
+      Crossing.open do |call|
+        call.answer('?#162;') { |out| Native.tpdf_pwg_type_pixel_format(call.value(self, '#1454;', 'pwg_type'), out) }
+      end
+    end
+  end
+
+  class PwgVendor
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#1455;') { |out| Native.tpdf_pwg_vendor_default(out) } }
     end
   end
 
