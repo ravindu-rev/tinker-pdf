@@ -394,6 +394,27 @@ fn picture_file_format(
     )
 }
 
+/// How many directories a TIFF has past the first sixty-four, which are the
+/// most that are read of one file: what they show is none of its
+/// `pictures`. No more than 65,536 are counted, and
+/// a file of every other format has none.
+#[pyfunction]
+#[pyo3(name = "left_out", signature = (this))]
+fn picture_file_left_out(
+    py: Python<'_>,
+    this: &Bound<'_, crate::projected::images::PyPictureFile>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let this = this.try_borrow()?;
+    let this = crossing::lent(&*this, "picture_file")?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::PictureFile::left_out(this)),
+        "z",
+        &cx,
+    )
+}
+
 /// Picture `index`, the first being 0, for a document to hold.
 #[pyfunction]
 #[pyo3(name = "picture", signature = (this, index))]
@@ -618,6 +639,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "PictureFile",
         "format",
         wrap_pyfunction!(picture_file_format, module)?.into_any(),
+    )?;
+    method(
+        module,
+        "PictureFile",
+        "left_out",
+        wrap_pyfunction!(picture_file_left_out, module)?.into_any(),
     )?;
     method(
         module,

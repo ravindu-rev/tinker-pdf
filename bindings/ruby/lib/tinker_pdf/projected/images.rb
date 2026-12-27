@@ -28,6 +28,7 @@ module TinkerPdf
     extern 'int tpdf_picture_shown(void *picture, void **out)'
     extern 'int tpdf_picture_size(void *picture, void **out)'
     extern 'int tpdf_picture_file_format(void *picture_file, int *out)'
+    extern 'int tpdf_picture_file_left_out(void *picture_file, uint64_t *out)'
     extern 'int tpdf_picture_file_picture(void *picture_file, uint64_t index, void **out)'
     extern 'int tpdf_picture_file_pictures(void *picture_file, uint64_t *out)'
     extern 'int tpdf_picture_file_read_owned(const uint8_t *bytes, size_t bytes_len, void **out)'
@@ -444,6 +445,16 @@ module TinkerPdf
     def format
       Crossing.open do |call|
         call.answer('#160;') { |out| Native.tpdf_picture_file_format(call.lend(self, 159, 'picture_file'), out) }
+      end
+    end
+
+    # How many directories a TIFF has past the first sixty-four, which are the
+    # most that are read of one file: what they show is none of its
+    # `pictures`. No more than 65,536 are counted, and
+    # a file of every other format has none.
+    def left_out
+      Crossing.open do |call|
+        call.answer('z') { |out| Native.tpdf_picture_file_left_out(call.lend(self, 159, 'picture_file'), out) }
       end
     end
 

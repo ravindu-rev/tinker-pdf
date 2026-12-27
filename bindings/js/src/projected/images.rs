@@ -675,6 +675,17 @@ impl PdfPictureFile {
         crossing::give(tinker_pdf::PictureFile::format(own), "#160;", &cx)
     }
 
+    /// How many directories a TIFF has past the first sixty-four, which are the
+    /// most that are read of one file: what they show is none of its
+    /// `pictures`. No more than 65,536 are counted, and
+    /// a file of every other format has none.
+    #[wasm_bindgen(js_name = leftOut, unchecked_return_type = "number")]
+    pub fn left_out(&self) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let own = crossing::lent(self, "pictureFile")?;
+        crossing::give(tinker_pdf::PictureFile::left_out(own), "z", &cx)
+    }
+
     /// Picture `index`, the first being 0, for a document to hold.
     #[wasm_bindgen(js_name = picture, unchecked_return_type = "PdfPicture")]
     pub fn picture(

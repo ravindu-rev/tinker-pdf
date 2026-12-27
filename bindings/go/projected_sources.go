@@ -14,7 +14,9 @@ type ArchiveRefusal int
 
 // The arms of ArchiveRefusal.
 const (
-	// ArchiveRefusalNotAZip: A container this build does not read: RAR, 7z, tar.
+	// ArchiveRefusalNotAZip: A container this build does not read: a RAR of version 4, or a 7z that is
+	// packed by a method there is no decoder for. Bytes that are opened as one
+	// container and are another's, or none's, are refused so too.
 	ArchiveRefusalNotAZip ArchiveRefusal = 0
 	// ArchiveRefusalDamaged: The central directory could not be located and no local header was
 	// found either.

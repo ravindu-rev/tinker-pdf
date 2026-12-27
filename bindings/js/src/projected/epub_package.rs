@@ -1414,7 +1414,7 @@ pub fn constant_epub_max_epub_manifest_items() -> Result<JsValue, JsValue> {
     crossing::give(tinker_pdf::epub::MAX_EPUB_MANIFEST_ITEMS, "z", &Cx::new())
 }
 
-/// Spine itemrefs admitted (§5.7), which at this milestone is the page count.
+/// Spine itemrefs admitted (§5.7), each of which is a page or more.
 #[wasm_bindgen(js_name = epubMaxEpubSpineItems, unchecked_return_type = "number")]
 pub fn constant_epub_max_epub_spine_items() -> Result<JsValue, JsValue> {
     crossing::give(tinker_pdf::epub::MAX_EPUB_SPINE_ITEMS, "z", &Cx::new())

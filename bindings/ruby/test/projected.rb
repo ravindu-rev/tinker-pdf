@@ -982,6 +982,7 @@ module Projected
     the_strips = TinkerPdf::PictureFile.read_owned(Shown.file('testdata/formats/picture.png'))
     shown.line(TinkerPdf::Values.show(the_strips.within(10).pictures, 'z'))
     shown.line(TinkerPdf::Values.show(the_strips.format, '#160;'))
+    shown.line(TinkerPdf::Values.show(the_strips.left_out, 'z'))
     shown.tries(157, '#158;') { the_strips.picture(1) }
     shown.line(TinkerPdf::Values.show(the_strips.pictures, 'z'))
     the_strips.within(2)

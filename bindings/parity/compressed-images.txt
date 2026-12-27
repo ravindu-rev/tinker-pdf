@@ -4,6 +4,7 @@
 ["its first bytes are those of no image format there is a reader for", 158.0{}]
 1
 160.3
+0
 ["it has no picture of that number", 158.1{}]
 1
 object 159

@@ -288,7 +288,7 @@ module TinkerPdf
   # ObjStmIndexMismatch:: 7.5.7: the pair at the index a type-2 entry named holds a different object number; the stream was searched by number instead.
   # ObjStmEntryIsStream:: 7.5.7: a contained object is itself a stream, which 7.5.7 forbids; the entry was skipped.
   # StreamLengthRecovered:: `/Length` did not end at `endstream`; the extent was recovered by scanning forward. Both lengths are carried so the damage is visible.
-  # StreamEndstreamMissing:: No `endstream` follows the data at all; it was truncated at the next `N G obj` header or at end of buffer.
+  # StreamEndstreamMissing:: The stream has lost its `endstream`: none follows the data, or only one that is a later stream's. The data end where the object does: at its `endobj`, where the next object begins or with the file.
   # StreamLengthNotAnInteger:: An indirect `/Length` resolved to something that is not a non-negative integer.
   # FilterUnknown:: `/Filter` named something this crate has no decoder for; the chain stops there and the bytes decoded so far come back. Or it named more filters than are read, `crate::limits::MAX_FILTERS`, and none is undone.
   # FilterParamsBad:: `/DecodeParms` could not describe any stream; the chain stops there.
@@ -459,7 +459,7 @@ module TinkerPdf
   # JPEG_PRECISION_NARROWED:: JPEG: the frame's sample precision was more than eight bits (T.81 B.2.2) — twelve, or the nine to sixteen a lossless frame may have — and the samples handed out are eight.
   # TIFF_OLD_STYLE_LZW:: TIFF: the LZW strip was packed least significant bit first and widened its codes one code late — the pre-1993 encoders' form, which §13 does not describe. It was repacked and decoded.
   # TIFF_SEGMENT_UNDECODABLE:: TIFF: a strip or tile would not decode at all, so the rows it covers are missing from the raster.
-  # TIFF_DIRECTORY_CYCLE:: TIFF: the `NextIFD` chain pointed back at a directory already read, or ran past the depth bound. The chain was cut there.
+  # TIFF_DIRECTORY_CYCLE:: TIFF: the `NextIFD` chain pointed back at a directory already read. The chain was cut there.
   # TIFF_SAMPLES_PER_PIXEL_WRONG:: TIFF: `SamplesPerPixel` was smaller than the `PhotometricInterpretation` needs. The photometric won.
   # TIFF_FILL_ORDER_IGNORED:: TIFF: `FillOrder` 2 on a coding whose strips are a byte stream rather than a bit stream. Reversing them would destroy the strip, so the tag was ignored.
   # TIFF_COLOR_MAP_IS_EIGHT_BIT:: TIFF: every `ColorMap` value was at or below 255, so the map was read as an 8-bit one rather than as the 16-bit one p.23 describes.

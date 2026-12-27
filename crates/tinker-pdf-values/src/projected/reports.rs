@@ -142,6 +142,10 @@ impl Take for tinker_pdf::ArchiveWarning {
                 (36, vec![Take::take(a0, cx)])
             }
             tinker_pdf::ArchiveWarning::PagesApart(a0) => (37, vec![Take::take(a0, cx)]),
+            tinker_pdf::ArchiveWarning::DirectoriesLeftOut {
+                item: a0,
+                directories: a1,
+            } => (38, vec![Take::take(a0, cx), Take::take(a1, cx)]),
             _ => return Node::Nothing,
         };
         Node::Record {
@@ -385,6 +389,13 @@ impl<'a> Make<'a> for tinker_pdf::ArchiveWarning {
             37 => {
                 over(fields, 1)?;
                 tinker_pdf::ArchiveWarning::PagesApart(field(fields, 0, "value", cx, None)?)
+            }
+            38 => {
+                over(fields, 2)?;
+                tinker_pdf::ArchiveWarning::DirectoriesLeftOut {
+                    item: field(fields, 0, "item", cx, None)?,
+                    directories: field(fields, 1, "directories", cx, None)?,
+                }
             }
             other => return Err(no_arm(other, "a ArchiveWarning")),
         })

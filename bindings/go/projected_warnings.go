@@ -1423,8 +1423,9 @@ func (v WarningKindStreamLengthRecovered) write(w *blockWriter) {
 	w.uint(v.Actual)
 }
 
-// WarningKindStreamEndstreamMissing: No `endstream` follows the data at all; it was truncated at the next
-// `N G obj` header or at end of buffer.
+// WarningKindStreamEndstreamMissing: The stream has lost its `endstream`: none follows the data, or only one
+// that is a later stream's. The data end where the object does: at its
+// `endobj`, where the next object begins or with the file.
 type WarningKindStreamEndstreamMissing struct{}
 
 func (WarningKindStreamEndstreamMissing) isWarningKind() {}
@@ -2319,8 +2320,8 @@ const (
 	// InflateWarningTiffSegmentUndecodable: TIFF: a strip or tile would not decode at all, so the rows it covers
 	// are missing from the raster.
 	InflateWarningTiffSegmentUndecodable InflateWarning = 39
-	// InflateWarningTiffDirectoryCycle: TIFF: the `NextIFD` chain pointed back at a directory already read, or
-	// ran past the depth bound. The chain was cut there.
+	// InflateWarningTiffDirectoryCycle: TIFF: the `NextIFD` chain pointed back at a directory already read. The
+	// chain was cut there.
 	InflateWarningTiffDirectoryCycle InflateWarning = 40
 	// InflateWarningTiffSamplesPerPixelWrong: TIFF: `SamplesPerPixel` was smaller than the
 	// `PhotometricInterpretation` needs. The photometric won.

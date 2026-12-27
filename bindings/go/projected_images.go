@@ -1261,6 +1261,19 @@ func (v *PictureFile) Format() (answer PictureFormat, err error) {
 	return PictureFormat(out), nil
 }
 
+// LeftOut: How many directories a TIFF has past the first sixty-four, which are the
+// most that are read of one file: what they show is none of its
+// `pictures`. No more than 65,536 are counted, and
+// a file of every other format has none.
+func (v *PictureFile) LeftOut() (answer uint64, err error) {
+	defer runtime.KeepAlive(v)
+	var out C.uint64_t
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_picture_file_left_out(v.lent(), &out) }); err != nil {
+		return
+	}
+	return uint64(out), nil
+}
+
 // Picture: Picture `index`, the first being 0, for a document to hold.
 func (v *PictureFile) Picture(index uint64) (answer *Picture, err error) {
 	defer runtime.KeepAlive(v)

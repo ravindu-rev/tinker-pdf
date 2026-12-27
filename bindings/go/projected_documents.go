@@ -1196,7 +1196,7 @@ type DefectKindStreamLengthNotExact struct {
 	// Declared: What `/Length` claims.
 	Declared uint64
 	// Actual: Where `endstream` actually is, measured from the first data byte,
-	// or `None` when there is no `endstream` at all.
+	// or `None` when the stream has none of its own.
 	Actual *uint64
 }
 

@@ -1104,7 +1104,7 @@ public static partial class Epub
     /// <summary>Manifest items admitted from one package document (§5.6).</summary>
     public static ulong MaxEpubManifestItems => Native.tpdf_epub_max_epub_manifest_items();
 
-    /// <summary>Spine itemrefs admitted (§5.7), which at this milestone is the page count.</summary>
+    /// <summary>Spine itemrefs admitted (§5.7), each of which is a page or more.</summary>
     public static ulong MaxEpubSpineItems => Native.tpdf_epub_max_epub_spine_items();
 
     /// <summary>The most bytes one container path may be.</summary>

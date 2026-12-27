@@ -190,8 +190,8 @@ public enum InflateWarning {
      */
     TIFF_SEGMENT_UNDECODABLE,
     /**
-     * TIFF: the <code>NextIFD</code> chain pointed back at a directory already read, or
-     * ran past the depth bound. The chain was cut there.
+     * TIFF: the <code>NextIFD</code> chain pointed back at a directory already read. The
+     * chain was cut there.
      */
     TIFF_DIRECTORY_CYCLE,
     /**

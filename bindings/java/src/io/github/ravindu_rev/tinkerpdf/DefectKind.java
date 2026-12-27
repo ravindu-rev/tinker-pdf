@@ -747,7 +747,7 @@ public sealed interface DefectKind extends Value {
      * 7.3.8.1: the declared length does not reach <code>endstream</code>.
      *
      * @param declared What <code>/Length</code> claims.
-     * @param actual Where <code>endstream</code> actually is, measured from the first data byte, or <code>None</code> when there is no <code>endstream</code> at all.
+     * @param actual Where <code>endstream</code> actually is, measured from the first data byte, or <code>None</code> when the stream has none of its own.
      */
     record StreamLengthNotExact(long declared, Long actual) implements DefectKind {
         @Override

@@ -80,6 +80,7 @@ module TinkerPdf
   # FramesLeftOut:: An animated GIF or WebP that was opened by itself, of which each frame is a page, has more frames than there are pages. A bound came first: on the pages of a document (`MAX_CBZ_PAGES`), on its size (`MAX_SYNTHESISED_PDF`), on the samples of an animation's frames together (`tinker_pdf_filters::MAX_ANIMATION_SAMPLES`), or on those of one picture, where the canvas that the frames are put on is past it. The pages before the bound are all there, so the document is one that stops short.
   # EncryptedResource:: A file of a book's container is encrypted, and this build has no key to it (OCF, EPUB 3.3 §4.2.6.3.2).
   # PagesApart:: The pages of a container that is read by ranges (`crate::Document::open_streaming`) are not in one document, for they pass a total together that one may not: this one, for which the same bytes are refused as `ArchiveRefusal::TooLarge` where they are opened whole.
+  # DirectoriesLeftOut:: A TIFF, opened by itself or an entry of a comic, has more directories than are read of one file. Each is a page as a rule, and those past the first sixty-four are on none. The pages before them are all there, and so is what comes after the file in a comic.
   ArchiveWarning = Values.arms(
     338, 'ArchiveWarning',
     Zip: [0, { value: '#396;' }],
@@ -119,7 +120,8 @@ module TinkerPdf
     ElementNamesUnmapped: [34, { item: 't', names: 'z' }],
     FramesLeftOut: [35, { frames: 'z' }],
     EncryptedResource: [36, { item: 't' }],
-    PagesApart: [37, { value: '#1484;' }]
+    PagesApart: [37, { value: '#1484;' }],
+    DirectoriesLeftOut: [38, { item: 't', directories: 'z' }]
   )
 
   # What laying a page out could not honour, said out loud.
@@ -241,9 +243,9 @@ module TinkerPdf
   # A container format recognised at the head of a file.
   #
   # ZIP:: `PK\x03\x04` — a ZIP local file header, which is what a CBZ is.
-  # RAR:: `Rar!\x1A\x07` — RAR, which a CBR is. Not read here.
-  # SEVEN_ZIP:: `7z\xBC\xAF\x27\x1C` — 7z, which a CB7 is. Read since tier 4, through `tinker_pdf_archive::sevenz`.
-  # TAR:: POSIX `ustar` — tar, which a CBT is. Read since tier 4, through `tinker_pdf_archive::tar`.
+  # RAR:: `Rar!\x1A\x07` — RAR, which a CBR is. Read, through `tinker_pdf_archive::rar`, where it is of version 5: an entry that is stored is the page that it is, and one that is compressed has a placeholder in its place. One of version 4 is refused.
+  # SEVEN_ZIP:: `7z\xBC\xAF\x27\x1C` — 7z, which a CB7 is. Read, through `tinker_pdf_archive::sevenz`.
+  # TAR:: POSIX `ustar` — tar, which a CBT is. Read, through `tinker_pdf_archive::tar`.
   Container = Values.constants(
     ZIP: 0,
     RAR: 1,

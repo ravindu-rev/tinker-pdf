@@ -213,7 +213,7 @@ public final class TinkerPdf {
         LAYER_ERROR_NO_AREA,
         /** <code>ocr::LayerError::TooManyCharacters</code>: The page's words hold more distinct characters than <code>MAX_LAYER_CHARACTERS</code>. */
         LAYER_ERROR_TOO_MANY_CHARACTERS,
-        /** <code>ArchiveRefusal::NotAZip</code>: A container this build does not read: RAR, 7z, tar. */
+        /** <code>ArchiveRefusal::NotAZip</code>: A container this build does not read: a RAR of version 4, or a 7z that is packed by a method there is no decoder for. Bytes that are opened as one container and are another's, or none's, are refused so too. */
         ARCHIVE_REFUSAL_NOT_A_ZIP,
         /** <code>ArchiveRefusal::Damaged</code>: The central directory could not be located and no local header was found either. */
         ARCHIVE_REFUSAL_DAMAGED,

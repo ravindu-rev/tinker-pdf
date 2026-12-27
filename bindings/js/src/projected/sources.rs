@@ -19,7 +19,11 @@ use crate::values as crossing;
 const TYPES: &str = r##"
 /** Why a container this build recognises could not be opened as a document. */
 export type ArchiveRefusal =
-  /** A container this build does not read: RAR, 7z, tar. */
+  /**
+   * A container this build does not read: a RAR of version 4, or a 7z that is
+   * packed by a method there is no decoder for. Bytes that are opened as one
+   * container and are another's, or none's, are refused so too.
+   */
   | "not_a_zip"
   /**
    * The central directory could not be located and no local header was

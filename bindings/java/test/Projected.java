@@ -1020,6 +1020,7 @@ final class Projected {
         PictureFile strips_ = PictureFile.readOwned(Shown.file("testdata/formats/picture.png"));
         shown.line(Shown.unsigned(strips_.within(10L).pictures()));
         shown.line(Shown.arm(160, strips_.format()));
+        shown.line(Shown.unsigned(strips_.leftOut()));
         shown.tries(() -> { var v = strips_.picture(1L); return Shown.object(157); }, e -> ((PictureError) e).show());
         shown.line(Shown.unsigned(strips_.pictures()));
         strips_.within(2L);

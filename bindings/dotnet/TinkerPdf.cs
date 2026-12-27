@@ -702,7 +702,9 @@ public enum Status
     /// </summary>
     LayerErrorTooManyCharacters = 105,
     /// <summary>
-    /// <c>ArchiveRefusal::NotAZip</c>: A container this build does not read: RAR, 7z, tar.
+    /// <c>ArchiveRefusal::NotAZip</c>: A container this build does not read: a RAR of version 4, or a 7z that is
+    /// packed by a method there is no decoder for. Bytes that are opened as one
+    /// container and are another's, or none's, are refused so too.
     /// </summary>
     ArchiveRefusalNotAZip = 106,
     /// <summary>

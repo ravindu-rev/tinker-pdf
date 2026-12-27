@@ -216,7 +216,14 @@ export type ArchiveWarning =
    * together that one may not: this one, for which the same bytes are refused as
    * `ArchiveRefusal::TooLarge` where they are opened whole.
    */
-  | { kind: "pages_apart"; value: ArchiveTotal };
+  | { kind: "pages_apart"; value: ArchiveTotal }
+  /**
+   * A TIFF, opened by itself or an entry of a comic, has more directories
+   * than are read of one file. Each is a page as a rule, and those past the
+   * first sixty-four are on none. The pages before them are all there, and
+   * so is what comes after the file in a comic.
+   */
+  | { kind: "directories_left_out"; item: string; directories: number };
 /** What laying a page out could not honour, said out loud. */
 export type BoxLayoutWarning =
   /**
@@ -391,16 +398,21 @@ export type ComicInfoDefect =
 export type Container =
   /** `PK\x03\x04` — a ZIP local file header, which is what a CBZ is. */
   | "zip"
-  /** `Rar!\x1A\x07` — RAR, which a CBR is. Not read here. */
+  /**
+   * `Rar!\x1A\x07` — RAR, which a CBR is. Read, through
+   * `tinker_pdf_archive::rar`, where it is of version 5: an entry that is
+   * stored is the page that it is, and one that is compressed has a
+   * placeholder in its place. One of version 4 is refused.
+   */
   | "rar"
   /**
-   * `7z\xBC\xAF\x27\x1C` — 7z, which a CB7 is. Read since tier 4,
-   * through `tinker_pdf_archive::sevenz`.
+   * `7z\xBC\xAF\x27\x1C` — 7z, which a CB7 is. Read, through
+   * `tinker_pdf_archive::sevenz`.
    */
   | "seven_zip"
   /**
-   * POSIX `ustar` — tar, which a CBT is. Read since tier 4,
-   * through `tinker_pdf_archive::tar`.
+   * POSIX `ustar` — tar, which a CBT is. Read, through
+   * `tinker_pdf_archive::tar`.
    */
   | "tar";
 /** Which spelling of the one vocabulary a package used. */

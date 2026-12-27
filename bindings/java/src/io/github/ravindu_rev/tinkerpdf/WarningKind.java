@@ -718,8 +718,9 @@ public sealed interface WarningKind extends Value {
     }
 
     /**
-     * No <code>endstream</code> follows the data at all; it was truncated at the next
-     * <code>N G obj</code> header or at end of buffer.
+     * The stream has lost its <code>endstream</code>: none follows the data, or only one
+     * that is a later stream's. The data end where the object does: at its
+     * <code>endobj</code>, where the next object begins or with the file.
      */
     record StreamEndstreamMissing() implements WarningKind {
         @Override

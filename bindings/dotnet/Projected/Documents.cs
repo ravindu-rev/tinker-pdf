@@ -492,7 +492,7 @@ public abstract partial record DefectKind : IValue
 
     /// <summary>7.3.8.1: the declared length does not reach <c>endstream</c>.</summary>
     /// <param name="Declared">What <c>/Length</c> claims.</param>
-    /// <param name="Actual">Where <c>endstream</c> actually is, measured from the first data byte, or <c>None</c> when there is no <c>endstream</c> at all.</param>
+    /// <param name="Actual">Where <c>endstream</c> actually is, measured from the first data byte, or <c>None</c> when the stream has none of its own.</param>
     public sealed record StreamLengthNotExact(ulong Declared, ulong? Actual) : DefectKind;
 
     /// <summary>7.4: the filter chain refused the data.</summary>

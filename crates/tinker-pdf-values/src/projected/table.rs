@@ -3449,6 +3449,10 @@ pub static TYPES: &[Type] = &[
             (a(35, "FramesLeftOut"), &[f("frames", "z")]),
             (a(36, "EncryptedResource"), &[f("item", "t")]),
             (a(37, "PagesApart"), &[f("value", "#1484;")]),
+            (
+                a(38, "DirectoriesLeftOut"),
+                &[f("item", "t"), f("directories", "z")],
+            ),
         ]),
     ),
     Type::new(

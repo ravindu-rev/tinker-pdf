@@ -528,6 +528,19 @@ public sealed partial class PictureFile : IDisposable
         return (PictureFormat)answer;
     }
 
+    /// <summary>
+    /// How many directories a TIFF has past the first sixty-four, which are the
+    /// most that are read of one file: what they show is none of its
+    /// <c>pictures</c>. No more than 65,536 are counted, and
+    /// a file of every other format has none.
+    /// </summary>
+    public ulong LeftOut()
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_picture_file_left_out(call.Lend(Handle), out var answer));
+        return answer;
+    }
+
     /// <summary>Picture <c>index</c>, the first being 0, for a document to hold.</summary>
     public Picture Picture(ulong index)
     {
@@ -1094,6 +1107,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_picture_file_format(IntPtr pictureFile, out int @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_picture_file_left_out(IntPtr pictureFile, out ulong @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_picture_file_picture(IntPtr pictureFile, ulong index, out IntPtr @out);

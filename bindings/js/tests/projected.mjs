@@ -981,6 +981,7 @@ function compressed_images_script(pdf, shown) {
   const strips_ = pdf.PdfPictureFile.readOwned(shown.file("testdata/formats/picture.png"));
   shown.line(pdf.showValue(strips_.within(10).pictures(), "z"));
   shown.line(pdf.showValue(strips_.format(), "#160;"));
+  shown.line(pdf.showValue(strips_.leftOut(), "z"));
   shown.tries(() => strips_.picture(1), "#157;", "#158;");
   shown.line(pdf.showValue(strips_.pictures(), "z"));
   strips_.within(2);

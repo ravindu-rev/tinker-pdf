@@ -1139,6 +1139,7 @@ internal static class Projected
         using var @strips = PictureFile.ReadOwned(Shown.File("testdata/formats/picture.png"));
         shown.Line(Shown.Uint(@strips.Within(10UL).Pictures()));
         shown.Line(Shown.Arm(160, (int)@strips.Format()));
+        shown.Line(Shown.Uint(@strips.LeftOut()));
         shown.Tries(() => { var v = @strips.Picture(1UL); return Shown.Object(157); }, e => Value.Show(((PictureError)e)));
         shown.Line(Shown.Uint(@strips.Pictures()));
         _ = @strips.Within(2UL);

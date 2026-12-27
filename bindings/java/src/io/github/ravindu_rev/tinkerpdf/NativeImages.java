@@ -78,6 +78,9 @@ final class NativeImages {
     static final Native.Function tpdf_picture_file_format =
             Native.lazy("tpdf_picture_file_format", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_picture_file_left_out =
+            Native.lazy("tpdf_picture_file_left_out", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_picture_file_picture =
             Native.lazy("tpdf_picture_file_picture", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS);
 

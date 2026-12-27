@@ -24,7 +24,7 @@ public final class Epub {
     /** Manifest items admitted from one package document (§5.6). */
     public static final long MAX_EPUB_MANIFEST_ITEMS = Native.callLong(NativeEpubPackage.tpdf_epub_max_epub_manifest_items);
 
-    /** Spine itemrefs admitted (§5.7), which at this milestone is the page count. */
+    /** Spine itemrefs admitted (§5.7), each of which is a page or more. */
     public static final long MAX_EPUB_SPINE_ITEMS = Native.callLong(NativeEpubPackage.tpdf_epub_max_epub_spine_items);
 
     /** The most bytes one container path may be. */

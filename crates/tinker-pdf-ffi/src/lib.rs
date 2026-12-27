@@ -484,7 +484,9 @@ pub enum TpdfStatus {
     /// `ocr::LayerError::TooManyCharacters`: The page's words hold more distinct characters than
     /// `MAX_LAYER_CHARACTERS`.
     LayerErrorTooManyCharacters = 105,
-    /// `ArchiveRefusal::NotAZip`: A container this build does not read: RAR, 7z, tar.
+    /// `ArchiveRefusal::NotAZip`: A container this build does not read: a RAR of version 4, or a 7z that is
+    /// packed by a method there is no decoder for. Bytes that are opened as one
+    /// container and are another's, or none's, are refused so too.
     ArchiveRefusalNotAZip = 106,
     /// `ArchiveRefusal::Damaged`: The central directory could not be located and no local header was
     /// found either.

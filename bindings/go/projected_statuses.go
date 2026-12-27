@@ -261,7 +261,9 @@ const (
 	// StatusLayerErrorTooManyCharacters: `ocr::LayerError::TooManyCharacters`: The page's words hold more distinct characters than
 	// `MAX_LAYER_CHARACTERS`.
 	StatusLayerErrorTooManyCharacters Status = C.TPDF_STATUS_LAYER_ERROR_TOO_MANY_CHARACTERS
-	// StatusArchiveRefusalNotAZip: `ArchiveRefusal::NotAZip`: A container this build does not read: RAR, 7z, tar.
+	// StatusArchiveRefusalNotAZip: `ArchiveRefusal::NotAZip`: A container this build does not read: a RAR of version 4, or a 7z that is
+	// packed by a method there is no decoder for. Bytes that are opened as one
+	// container and are another's, or none's, are refused so too.
 	StatusArchiveRefusalNotAZip Status = C.TPDF_STATUS_ARCHIVE_REFUSAL_NOT_A_ZIP
 	// StatusArchiveRefusalDamaged: `ArchiveRefusal::Damaged`: The central directory could not be located and no local header was
 	// found either.

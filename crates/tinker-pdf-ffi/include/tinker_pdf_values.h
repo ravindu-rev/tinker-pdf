@@ -3140,7 +3140,7 @@ static inline TpdfDefectKind *tpdf_defect_kind_new_stream_length_unresolved(void
 /* What `/Length` claims. */
 static inline uint64_t tpdf_defect_kind_stream_length_not_exact_declared(const TpdfDefectKind *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_DEFECT_KIND_STREAM_LENGTH_NOT_EXACT ? tpdf_value_at(of, 0) : NULL)); }
 
-/* Where `endstream` actually is, measured from the first data byte, or `None` when there is no `endstream` at all. */
+/* Where `endstream` actually is, measured from the first data byte, or `None` when the stream has none of its own. */
 static inline int tpdf_defect_kind_stream_length_not_exact_actual(const TpdfDefectKind *of, uint64_t *out) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_DEFECT_KIND_STREAM_LENGTH_NOT_EXACT ? tpdf_value_at(of, 1) : NULL); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint64_t)tpdf_value_uint(found); return 1; }
 
 static inline TpdfDefectKind *tpdf_defect_kind_new_stream_length_not_exact(uint64_t declared, int has_actual, uint64_t actual) {
@@ -4281,7 +4281,7 @@ typedef enum TpdfWarningKindKind {
   TPDF_WARNING_KIND_OBJ_STM_ENTRY_IS_STREAM = 71,
   /* `/Length` did not end at `endstream`; the extent was recovered by scanning forward. Both lengths are carried so the damage is visible. */
   TPDF_WARNING_KIND_STREAM_LENGTH_RECOVERED = 72,
-  /* No `endstream` follows the data at all; it was truncated at the next `N G obj` header or at end of buffer. */
+  /* The stream has lost its `endstream`: none follows the data, or only one that is a later stream's. The data end where the object does: at its `endobj`, where the next object begins or with the file. */
   TPDF_WARNING_KIND_STREAM_ENDSTREAM_MISSING = 73,
   /* An indirect `/Length` resolved to something that is not a non-negative integer. */
   TPDF_WARNING_KIND_STREAM_LENGTH_NOT_AN_INTEGER = 74,
@@ -4968,7 +4968,7 @@ typedef enum TpdfInflateWarningKind {
   TPDF_INFLATE_WARNING_TIFF_OLD_STYLE_LZW = 38,
   /* TIFF: a strip or tile would not decode at all, so the rows it covers are missing from the raster. */
   TPDF_INFLATE_WARNING_TIFF_SEGMENT_UNDECODABLE = 39,
-  /* TIFF: the `NextIFD` chain pointed back at a directory already read, or ran past the depth bound. The chain was cut there. */
+  /* TIFF: the `NextIFD` chain pointed back at a directory already read. The chain was cut there. */
   TPDF_INFLATE_WARNING_TIFF_DIRECTORY_CYCLE = 40,
   /* TIFF: `SamplesPerPixel` was smaller than the `PhotometricInterpretation` needs. The photometric won. */
   TPDF_INFLATE_WARNING_TIFF_SAMPLES_PER_PIXEL_WRONG = 41,
@@ -5018,7 +5018,7 @@ typedef enum TpdfInflateWarningKind {
  * Why a container this build recognises could not be opened as a document. */
 
 typedef enum TpdfArchiveRefusalKind {
-  /* A container this build does not read: RAR, 7z, tar. */
+  /* A container this build does not read: a RAR of version 4, or a 7z that is packed by a method there is no decoder for. Bytes that are opened as one container and are another's, or none's, are refused so too. */
   TPDF_ARCHIVE_REFUSAL_NOT_A_ZIP = 0,
   /* The central directory could not be located and no local header was found either. */
   TPDF_ARCHIVE_REFUSAL_DAMAGED = 1,
@@ -14496,6 +14496,8 @@ typedef enum TpdfArchiveWarningKind {
   TPDF_ARCHIVE_WARNING_ENCRYPTED_RESOURCE = 36,
   /* The pages of a container that is read by ranges (`crate::Document::open_streaming`) are not in one document, for they pass a total together that one may not: this one, for which the same bytes are refused as `ArchiveRefusal::TooLarge` where they are opened whole. */
   TPDF_ARCHIVE_WARNING_PAGES_APART = 37,
+  /* A TIFF, opened by itself or an entry of a comic, has more directories than are read of one file. Each is a page as a rule, and those past the first sixty-four are on none. The pages before them are all there, and so is what comes after the file in a comic. */
+  TPDF_ARCHIVE_WARNING_DIRECTORIES_LEFT_OUT = 38,
 } TpdfArchiveWarningKind;
 
 static inline TpdfArchiveWarningKind tpdf_archive_warning_kind(const TpdfArchiveWarning *of) { return (TpdfArchiveWarningKind)tpdf_value_arm(of); }
@@ -14827,7 +14829,7 @@ static inline TpdfArchiveWarning *tpdf_archive_warning_new_uncovered_characters(
   return of;
 }
 
-/* The `font-family` the rule declared, as the sheet wrote it. */
+/* The `font-family` the rule declared, in lower case, as the names of families are compared. */
 static inline const char *tpdf_archive_warning_font_face_family(const TpdfArchiveWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_FONT_FACE ? tpdf_value_at(of, 0) : NULL), len); }
 
 /* Why no face came of it. */
@@ -14921,6 +14923,19 @@ static inline int tpdf_archive_warning_pages_apart_value(const TpdfArchiveWarnin
 static inline TpdfArchiveWarning *tpdf_archive_warning_new_pages_apart(int value) {
   TpdfArchiveWarning *of = tpdf_value_new_record(338, 37);
   tpdf_value_push(of, tpdf_value_new_arm(1484, (uint16_t)value));
+  return of;
+}
+
+/* The name of the archive's entry, and empty for a file that was opened by itself, as `PageOrigin::name` has it. */
+static inline const char *tpdf_archive_warning_directories_left_out_item(const TpdfArchiveWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_DIRECTORIES_LEFT_OUT ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* How many directories are not read. No more than 65,536 are counted. */
+static inline uint64_t tpdf_archive_warning_directories_left_out_directories(const TpdfArchiveWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVE_WARNING_DIRECTORIES_LEFT_OUT ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfArchiveWarning *tpdf_archive_warning_new_directories_left_out(const char *item, uint64_t directories) {
+  TpdfArchiveWarning *of = tpdf_value_new_record(338, 38);
+  tpdf_value_push(of, tpdf_value_new_text(item, strlen(item)));
+  tpdf_value_push(of, tpdf_value_new_uint(directories));
   return of;
 }
 
@@ -15226,11 +15241,11 @@ typedef enum TpdfComicInfoDefectKind {
 typedef enum TpdfContainerKind {
   /* `PK\x03\x04` — a ZIP local file header, which is what a CBZ is. */
   TPDF_CONTAINER_ZIP = 0,
-  /* `Rar!\x1A\x07` — RAR, which a CBR is. Not read here. */
+  /* `Rar!\x1A\x07` — RAR, which a CBR is. Read, through `tinker_pdf_archive::rar`, where it is of version 5: an entry that is stored is the page that it is, and one that is compressed has a placeholder in its place. One of version 4 is refused. */
   TPDF_CONTAINER_RAR = 1,
-  /* `7z\xBC\xAF\x27\x1C` — 7z, which a CB7 is. Read since tier 4, through `tinker_pdf_archive::sevenz`. */
+  /* `7z\xBC\xAF\x27\x1C` — 7z, which a CB7 is. Read, through `tinker_pdf_archive::sevenz`. */
   TPDF_CONTAINER_SEVEN_ZIP = 2,
-  /* POSIX `ustar` — tar, which a CBT is. Read since tier 4, through `tinker_pdf_archive::tar`. */
+  /* POSIX `ustar` — tar, which a CBT is. Read, through `tinker_pdf_archive::tar`. */
   TPDF_CONTAINER_TAR = 3,
 } TpdfContainerKind;
 

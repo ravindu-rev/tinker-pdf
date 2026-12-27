@@ -6,16 +6,21 @@ package io.github.ravindu_rev.tinkerpdf;
 public enum Container {
     /** <code>PK\x03\x04</code> — a ZIP local file header, which is what a CBZ is. */
     ZIP,
-    /** <code>Rar!\x1A\x07</code> — RAR, which a CBR is. Not read here. */
+    /**
+     * <code>Rar!\x1A\x07</code> — RAR, which a CBR is. Read, through
+     * <code>tinker_pdf_archive::rar</code>, where it is of version 5: an entry that is
+     * stored is the page that it is, and one that is compressed has a
+     * placeholder in its place. One of version 4 is refused.
+     */
     RAR,
     /**
-     * <code>7z\xBC\xAF\x27\x1C</code> — 7z, which a CB7 is. Read since tier 4,
-     * through <code>tinker_pdf_archive::sevenz</code>.
+     * <code>7z\xBC\xAF\x27\x1C</code> — 7z, which a CB7 is. Read, through
+     * <code>tinker_pdf_archive::sevenz</code>.
      */
     SEVEN_ZIP,
     /**
-     * POSIX <code>ustar</code> — tar, which a CBT is. Read since tier 4,
-     * through <code>tinker_pdf_archive::tar</code>.
+     * POSIX <code>ustar</code> — tar, which a CBT is. Read, through
+     * <code>tinker_pdf_archive::tar</code>.
      */
     TAR;
 }

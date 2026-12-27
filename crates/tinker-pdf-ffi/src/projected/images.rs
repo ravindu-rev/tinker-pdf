@@ -690,6 +690,29 @@ pub unsafe extern "C" fn tpdf_picture_file_format(
     })
 }
 
+/// `PictureFile::left_out`.
+///
+/// How many directories a TIFF has past the first sixty-four, which are the
+/// most that are read of one file: what they show is none of its
+/// `pictures`. No more than 65,536 are counted, and
+/// a file of every other format has none.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_picture_file_left_out(
+    picture_file: *const TpdfPictureFile,
+    out: *mut u64,
+) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        let picture_file = crossing::held(picture_file, "picture_file")?;
+        *out = crossing::plain(tinker_pdf::PictureFile::left_out(picture_file));
+        Ok(())
+    })
+}
+
 /// `PictureFile::picture`.
 ///
 /// Picture `index`, the first being 0, for a document to hold.

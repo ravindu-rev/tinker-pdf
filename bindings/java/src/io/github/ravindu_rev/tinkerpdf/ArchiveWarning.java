@@ -456,7 +456,7 @@ public sealed interface ArchiveWarning extends Value {
      * (<code>crate::epub::typeface::FaceDefect::InstanceRefused</code>,
      * <code>crate::epub::typeface::FaceDefect::InstancesSpent</code>).
      *
-     * @param family The <code>font-family</code> the rule declared, as the sheet wrote it.
+     * @param family The <code>font-family</code> the rule declared, in lower case, as the names of families are compared.
      * @param defect Why no face came of it.
      * @param rules How many rules met this; for an instance, how many of the locations runs asked for.
      */
@@ -598,6 +598,24 @@ public sealed interface ArchiveWarning extends Value {
         }
     }
 
+    /**
+     * A TIFF, opened by itself or an entry of a comic, has more directories
+     * than are read of one file. Each is a page as a rule, and those past the
+     * first sixty-four are on none. The pages before them are all there, and
+     * so is what comes after the file in a comic.
+     *
+     * @param item The name of the archive's entry, and empty for a file that was opened by itself, as <code>PageOrigin::name</code> has it.
+     * @param directories How many directories are not read. No more than 65,536 are counted.
+     */
+    record DirectoriesLeftOut(String item, long directories) implements ArchiveWarning {
+        @Override
+        public void write(BlockWriter w) {
+            w.record(338, 38, 2);
+            w.text(item);
+            w.unsigned(directories);
+        }
+    }
+
     /** Reads one, which a call that answers with it does. */
     static ArchiveWarning read(BlockReader r) {
         int arm = r.record(338);
@@ -640,6 +658,7 @@ public sealed interface ArchiveWarning extends Value {
             case 35 -> r.done(r.more(1), new FramesLeftOut(r.unsigned()));
             case 36 -> r.done(r.more(1), new EncryptedResource(r.text()));
             case 37 -> r.done(r.more(1), new PagesApart(r.arm(1484, ArchiveTotal.values())));
+            case 38 -> r.done(r.more(2), new DirectoriesLeftOut(r.text(), r.unsigned()));
             default -> throw BlockReader.unknown("ArchiveWarning", arm);
         };
     }

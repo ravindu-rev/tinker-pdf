@@ -2955,6 +2955,10 @@ func compressedImagesScript(out *shown) {
 		v := got(strips_.Format())
 		out.line(showArm(160, int(v)))
 	}
+	{
+		v := got(strips_.LeftOut())
+		out.line(showUint(v))
+	}
 	out.tries(func() (string, error) {
 		v, err := strips_.Picture(uint64(1))
 		_ = v

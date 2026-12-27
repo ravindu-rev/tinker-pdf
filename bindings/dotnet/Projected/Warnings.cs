@@ -751,8 +751,9 @@ public abstract partial record WarningKind : IValue
     public sealed record StreamLengthRecovered(ulong? Declared, ulong Actual) : WarningKind;
 
     /// <summary>
-    /// No <c>endstream</c> follows the data at all; it was truncated at the next
-    /// <c>N G obj</c> header or at end of buffer.
+    /// The stream has lost its <c>endstream</c>: none follows the data, or only one
+    /// that is a later stream's. The data end where the object does: at its
+    /// <c>endobj</c>, where the next object begins or with the file.
     /// </summary>
     public sealed record StreamEndstreamMissing() : WarningKind;
 
@@ -1146,8 +1147,8 @@ public enum InflateWarning
     /// </summary>
     TiffSegmentUndecodable = 39,
     /// <summary>
-    /// TIFF: the <c>NextIFD</c> chain pointed back at a directory already read, or
-    /// ran past the depth bound. The chain was cut there.
+    /// TIFF: the <c>NextIFD</c> chain pointed back at a directory already read. The
+    /// chain was cut there.
     /// </summary>
     TiffDirectoryCycle = 40,
     /// <summary>

@@ -338,7 +338,7 @@ public abstract partial record ArchiveWarning : IValue
     /// (<c>crate::epub::typeface::FaceDefect::InstanceRefused</c>,
     /// <c>crate::epub::typeface::FaceDefect::InstancesSpent</c>).
     /// </summary>
-    /// <param name="Family">The <c>font-family</c> the rule declared, as the sheet wrote it.</param>
+    /// <param name="Family">The <c>font-family</c> the rule declared, in lower case, as the names of families are compared.</param>
     /// <param name="Defect">Why no face came of it.</param>
     /// <param name="Rules">How many rules met this; for an instance, how many of the locations runs asked for.</param>
     public sealed record FontFace(string Family, FaceDefect Defect, ulong Rules) : ArchiveWarning;
@@ -413,6 +413,16 @@ public abstract partial record ArchiveWarning : IValue
     /// </summary>
     /// <param name="Value">The pages of a container that is read by ranges (<c>crate::Document::open_streaming</c>) are not in one document, for they pass a total together that one may not: this one, for which the same bytes are refused as <c>ArchiveRefusal::TooLarge</c> where they are opened whole.</param>
     public sealed record PagesApart(ArchiveTotal Value) : ArchiveWarning;
+
+    /// <summary>
+    /// A TIFF, opened by itself or an entry of a comic, has more directories
+    /// than are read of one file. Each is a page as a rule, and those past the
+    /// first sixty-four are on none. The pages before them are all there, and
+    /// so is what comes after the file in a comic.
+    /// </summary>
+    /// <param name="Item">The name of the archive's entry, and empty for a file that was opened by itself, as <c>PageOrigin::name</c> has it.</param>
+    /// <param name="Directories">How many directories are not read. No more than 65,536 are counted.</param>
+    public sealed record DirectoriesLeftOut(string Item, ulong Directories) : ArchiveWarning;
 
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
@@ -726,16 +736,21 @@ public enum Container
 {
     /// <summary><c>PK\x03\x04</c> — a ZIP local file header, which is what a CBZ is.</summary>
     Zip = 0,
-    /// <summary><c>Rar!\x1A\x07</c> — RAR, which a CBR is. Not read here.</summary>
+    /// <summary>
+    /// <c>Rar!\x1A\x07</c> — RAR, which a CBR is. Read, through
+    /// <c>tinker_pdf_archive::rar</c>, where it is of version 5: an entry that is
+    /// stored is the page that it is, and one that is compressed has a
+    /// placeholder in its place. One of version 4 is refused.
+    /// </summary>
     Rar = 1,
     /// <summary>
-    /// <c>7z\xBC\xAF\x27\x1C</c> — 7z, which a CB7 is. Read since tier 4,
-    /// through <c>tinker_pdf_archive::sevenz</c>.
+    /// <c>7z\xBC\xAF\x27\x1C</c> — 7z, which a CB7 is. Read, through
+    /// <c>tinker_pdf_archive::sevenz</c>.
     /// </summary>
     SevenZip = 2,
     /// <summary>
-    /// POSIX <c>ustar</c> — tar, which a CBT is. Read since tier 4,
-    /// through <c>tinker_pdf_archive::tar</c>.
+    /// POSIX <c>ustar</c> — tar, which a CBT is. Read, through
+    /// <c>tinker_pdf_archive::tar</c>.
     /// </summary>
     Tar = 3,
 }
@@ -1992,6 +2007,7 @@ internal static partial class Codec
             35 => r.Done<ArchiveWarning>(fields - 1, new ArchiveWarning.FramesLeftOut(r.Uint())),
             36 => r.Done<ArchiveWarning>(fields - 1, new ArchiveWarning.EncryptedResource(r.Text())),
             37 => r.Done<ArchiveWarning>(fields - 1, new ArchiveWarning.PagesApart((ArchiveTotal)r.Arm(1484))),
+            38 => r.Done<ArchiveWarning>(fields - 2, new ArchiveWarning.DirectoriesLeftOut(r.Text(), r.Uint())),
             _ => throw r.Unknown("ArchiveWarning", arm),
         };
     }
@@ -2173,6 +2189,11 @@ internal static partial class Codec
             case ArchiveWarning.PagesApart arm:
                 w.Record(338, 37, 1);
                 w.Arm(1484, (int)arm.Value);
+                break;
+            case ArchiveWarning.DirectoriesLeftOut arm:
+                w.Record(338, 38, 2);
+                w.Text(arm.Item);
+                w.Uint(arm.Directories);
                 break;
         }
     }

@@ -565,8 +565,9 @@ export type WarningKind =
    */
   | { kind: "stream_length_recovered"; declared?: bigint; actual: bigint }
   /**
-   * No `endstream` follows the data at all; it was truncated at the next
-   * `N G obj` header or at end of buffer.
+   * The stream has lost its `endstream`: none follows the data, or only one
+   * that is a later stream's. The data end where the object does: at its
+   * `endobj`, where the next object begins or with the file.
    */
   | { kind: "stream_endstream_missing" }
   /**
@@ -900,8 +901,8 @@ export type InflateWarning =
    */
   | "tiff_segment_undecodable"
   /**
-   * TIFF: the `NextIFD` chain pointed back at a directory already read, or
-   * ran past the depth bound. The chain was cut there.
+   * TIFF: the `NextIFD` chain pointed back at a directory already read. The
+   * chain was cut there.
    */
   | "tiff_directory_cycle"
   /**

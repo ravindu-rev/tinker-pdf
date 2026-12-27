@@ -1918,7 +1918,7 @@ func EpubMaxEpubFallbackDepth() uint64 { return uint64(C.tpdf_epub_max_epub_fall
 // EpubMaxEpubManifestItems: Manifest items admitted from one package document (§5.6).
 func EpubMaxEpubManifestItems() uint64 { return uint64(C.tpdf_epub_max_epub_manifest_items()) }
 
-// EpubMaxEpubSpineItems: Spine itemrefs admitted (§5.7), which at this milestone is the page count.
+// EpubMaxEpubSpineItems: Spine itemrefs admitted (§5.7), each of which is a page or more.
 func EpubMaxEpubSpineItems() uint64 { return uint64(C.tpdf_epub_max_epub_spine_items()) }
 
 // EpubMaxOcfPathLen: The most bytes one container path may be.

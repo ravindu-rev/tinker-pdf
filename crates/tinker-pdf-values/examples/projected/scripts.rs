@@ -7325,6 +7325,10 @@ fn compressed_images_script(out: &mut Shown) {
         let on = cloned::<tinker_pdf::PictureFile<'static>>(the_strips);
         Ok(Take::take(tinker_pdf::PictureFile::format(&on), cx))
     }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::PictureFile<'static>>(the_strips);
+        Ok(Take::take(tinker_pdf::PictureFile::left_out(&on), cx))
+    }));
     out.tries(|cx| {
         let on = cloned::<tinker_pdf::PictureFile<'static>>(the_strips);
         let a0: usize = moved(Node::Uint(1), cx);

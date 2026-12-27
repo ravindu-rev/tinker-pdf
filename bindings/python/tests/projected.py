@@ -915,6 +915,7 @@ def compressed_images_script(shown):
     the_strips = tinker_pdf.PictureFile.read_owned(shown.file("testdata/formats/picture.png"))
     shown.line(tinker_pdf.show_value(the_strips.within(10).pictures(), "z"))
     shown.line(tinker_pdf.show_value(the_strips.format(), "#160;"))
+    shown.line(tinker_pdf.show_value(the_strips.left_out(), "z"))
     shown.tries(lambda: the_strips.picture(1), 157, "#158;")
     shown.line(tinker_pdf.show_value(the_strips.pictures(), "z"))
     the_strips.within(2)

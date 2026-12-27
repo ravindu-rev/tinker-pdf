@@ -1875,7 +1875,7 @@ pub unsafe extern "C" fn tpdf_epub_max_epub_manifest_items() -> u64 {
 
 /// `epub::MAX_EPUB_SPINE_ITEMS`.
 ///
-/// Spine itemrefs admitted (§5.7), which at this milestone is the page count.
+/// Spine itemrefs admitted (§5.7), each of which is a page or more.
 ///
 /// # Safety
 ///

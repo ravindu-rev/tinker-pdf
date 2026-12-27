@@ -2599,6 +2599,9 @@ type 338 ArchiveWarning
     field item
   arm PagesApart
     field value
+  arm DirectoriesLeftOut
+    field item
+    field directories
 type 339 BoxLayoutLimits
   field max_depth
   field max_boxes

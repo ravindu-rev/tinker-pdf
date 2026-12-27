@@ -24,6 +24,20 @@ public final class PictureFile extends Live {
         }
     }
 
+    /**
+     * How many directories a TIFF has past the first sixty-four, which are the
+     * most that are read of one file: what they show is none of its
+     * <code>pictures</code>. No more than 65,536 are counted, and
+     * a file of every other format has none.
+     */
+    public long leftOut() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.LONG);
+            Native.check(NativeImages.tpdf_picture_file_left_out, call.lend(this), out);
+            return out.get(Native.LONG, 0);
+        }
+    }
+
     /** Picture <code>index</code>, the first being 0, for a document to hold. */
     public Picture picture(long index) {
         try (Crossing call = new Crossing()) {

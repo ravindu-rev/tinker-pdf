@@ -59,7 +59,7 @@ func (v *ArchiveReport) write(w *blockWriter) {
 
 // ArchiveWarning: What synthesising a document from an archive tolerated (ruling 10).
 //
-// It is one of ArchiveWarningZip, ArchiveWarningTar, ArchiveWarningSevenZip, ArchiveWarningRar, ArchiveWarningPlaceholderPage, ArchiveWarningDegradedImage, ArchiveWarningComicInfo, ArchiveWarningXpsPage, ArchiveWarningXpsElement, ArchiveWarningOcf, ArchiveWarningPackage, ArchiveWarningUnwritableTextRun, ArchiveWarningSpinePage, ArchiveWarningUnimplementedFeature, ArchiveWarningUnusableOption, ArchiveWarningFontsAttachedAfterPagination, ArchiveWarningMarkup, ArchiveWarningSvg, ArchiveWarningSvgImageUnresolved, ArchiveWarningImageNotDrawn, ArchiveWarningBackgroundImageNotDrawn, ArchiveWarningStylesheetUnresolved, ArchiveWarningStylesheetRefused, ArchiveWarningHostResourceRefused, ArchiveWarningTranslation, ArchiveWarningUnimplementedProperty, ArchiveWarningLayout, ArchiveWarningUnrepresentedCharacters, ArchiveWarningUncoveredCharacters, ArchiveWarningFontFace, ArchiveWarningFixedLayoutWithoutViewport, ArchiveWarningFixedLayoutContentClipped, ArchiveWarningOutlineUnwritable, ArchiveWarningLanguageTagIgnored, ArchiveWarningElementNamesUnmapped, ArchiveWarningFramesLeftOut, ArchiveWarningEncryptedResource, ArchiveWarningPagesApart.
+// It is one of ArchiveWarningZip, ArchiveWarningTar, ArchiveWarningSevenZip, ArchiveWarningRar, ArchiveWarningPlaceholderPage, ArchiveWarningDegradedImage, ArchiveWarningComicInfo, ArchiveWarningXpsPage, ArchiveWarningXpsElement, ArchiveWarningOcf, ArchiveWarningPackage, ArchiveWarningUnwritableTextRun, ArchiveWarningSpinePage, ArchiveWarningUnimplementedFeature, ArchiveWarningUnusableOption, ArchiveWarningFontsAttachedAfterPagination, ArchiveWarningMarkup, ArchiveWarningSvg, ArchiveWarningSvgImageUnresolved, ArchiveWarningImageNotDrawn, ArchiveWarningBackgroundImageNotDrawn, ArchiveWarningStylesheetUnresolved, ArchiveWarningStylesheetRefused, ArchiveWarningHostResourceRefused, ArchiveWarningTranslation, ArchiveWarningUnimplementedProperty, ArchiveWarningLayout, ArchiveWarningUnrepresentedCharacters, ArchiveWarningUncoveredCharacters, ArchiveWarningFontFace, ArchiveWarningFixedLayoutWithoutViewport, ArchiveWarningFixedLayoutContentClipped, ArchiveWarningOutlineUnwritable, ArchiveWarningLanguageTagIgnored, ArchiveWarningElementNamesUnmapped, ArchiveWarningFramesLeftOut, ArchiveWarningEncryptedResource, ArchiveWarningPagesApart, ArchiveWarningDirectoriesLeftOut.
 type ArchiveWarning interface {
 	Value
 	isArchiveWarning()
@@ -539,7 +539,8 @@ func (v ArchiveWarningUncoveredCharacters) write(w *blockWriter) {
 // (`crate::epub::typeface::FaceDefect::InstanceRefused`,
 // `crate::epub::typeface::FaceDefect::InstancesSpent`).
 type ArchiveWarningFontFace struct {
-	// Family: The `font-family` the rule declared, as the sheet wrote it.
+	// Family: The `font-family` the rule declared, in lower case, as the names of
+	// families are compared.
 	Family string
 	// Defect: Why no face came of it.
 	Defect FaceDefect
@@ -690,6 +691,26 @@ func (ArchiveWarningPagesApart) isArchiveWarning() {}
 func (v ArchiveWarningPagesApart) write(w *blockWriter) {
 	w.record(338, 37, 1)
 	w.arm(1484, int(v.Value))
+}
+
+// ArchiveWarningDirectoriesLeftOut: A TIFF, opened by itself or an entry of a comic, has more directories
+// than are read of one file. Each is a page as a rule, and those past the
+// first sixty-four are on none. The pages before them are all there, and
+// so is what comes after the file in a comic.
+type ArchiveWarningDirectoriesLeftOut struct {
+	// Item: The name of the archive's entry, and empty for a file that was
+	// opened by itself, as `PageOrigin::name` has it.
+	Item string
+	// Directories: How many directories are not read. No more than 65,536 are counted.
+	Directories uint64
+}
+
+func (ArchiveWarningDirectoriesLeftOut) isArchiveWarning() {}
+
+func (v ArchiveWarningDirectoriesLeftOut) write(w *blockWriter) {
+	w.record(338, 38, 2)
+	w.text(v.Item)
+	w.uint(v.Directories)
 }
 
 func readArchiveWarning(r *blockReader) ArchiveWarning {
@@ -846,6 +867,10 @@ func readArchiveWarning(r *blockReader) ArchiveWarning {
 	case 37:
 		v := ArchiveWarningPagesApart{Value: readArm[ArchiveTotal](r, 1484)}
 		r.skip(fields - 1)
+		return v
+	case 38:
+		v := ArchiveWarningDirectoriesLeftOut{Item: r.text(), Directories: readUint[uint64](r)}
+		r.skip(fields - 2)
 		return v
 	}
 	panic(r.unknown("ArchiveWarning", arm))
@@ -1322,13 +1347,16 @@ type Container int
 const (
 	// ContainerZip: `PK\x03\x04` — a ZIP local file header, which is what a CBZ is.
 	ContainerZip Container = 0
-	// ContainerRar: `Rar!\x1A\x07` — RAR, which a CBR is. Not read here.
+	// ContainerRar: `Rar!\x1A\x07` — RAR, which a CBR is. Read, through
+	// `tinker_pdf_archive::rar`, where it is of version 5: an entry that is
+	// stored is the page that it is, and one that is compressed has a
+	// placeholder in its place. One of version 4 is refused.
 	ContainerRar Container = 1
-	// ContainerSevenZip: `7z\xBC\xAF\x27\x1C` — 7z, which a CB7 is. Read since tier 4,
-	// through `tinker_pdf_archive::sevenz`.
+	// ContainerSevenZip: `7z\xBC\xAF\x27\x1C` — 7z, which a CB7 is. Read, through
+	// `tinker_pdf_archive::sevenz`.
 	ContainerSevenZip Container = 2
-	// ContainerTar: POSIX `ustar` — tar, which a CBT is. Read since tier 4,
-	// through `tinker_pdf_archive::tar`.
+	// ContainerTar: POSIX `ustar` — tar, which a CBT is. Read, through
+	// `tinker_pdf_archive::tar`.
 	ContainerTar Container = 3
 )
 

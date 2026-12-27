@@ -4,7 +4,11 @@ package io.github.ravindu_rev.tinkerpdf;
 
 /** Why a container this build recognises could not be opened as a document. */
 public enum ArchiveRefusal {
-    /** A container this build does not read: RAR, 7z, tar. */
+    /**
+     * A container this build does not read: a RAR of version 4, or a 7z that is
+     * packed by a method there is no decoder for. Bytes that are opened as one
+     * container and are another's, or none's, are refused so too.
+     */
     NOT_A_ZIP,
     /**
      * The central directory could not be located and no local header was

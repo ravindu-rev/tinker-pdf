@@ -401,7 +401,9 @@ typedef enum TpdfStatus {
   // `ocr::LayerError::TooManyCharacters`: The page's words hold more distinct characters than
   // `MAX_LAYER_CHARACTERS`.
   TPDF_STATUS_LAYER_ERROR_TOO_MANY_CHARACTERS = 105,
-  // `ArchiveRefusal::NotAZip`: A container this build does not read: RAR, 7z, tar.
+  // `ArchiveRefusal::NotAZip`: A container this build does not read: a RAR of version 4, or a 7z that is
+  // packed by a method there is no decoder for. Bytes that are opened as one
+  // container and are another's, or none's, are refused so too.
   TPDF_STATUS_ARCHIVE_REFUSAL_NOT_A_ZIP = 106,
   // `ArchiveRefusal::Damaged`: The central directory could not be located and no local header was
   // found either.
@@ -19511,7 +19513,7 @@ uint64_t tpdf_epub_max_epub_manifest_items(void);
 
 // `epub::MAX_EPUB_SPINE_ITEMS`.
 //
-// Spine itemrefs admitted (§5.7), which at this milestone is the page count.
+// Spine itemrefs admitted (§5.7), each of which is a page or more.
 //
 // # Safety
 //
@@ -24807,6 +24809,19 @@ enum TpdfStatus tpdf_picture_size(const struct TpdfPicture *picture, TpdfValue *
 //
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_picture_file_format(const struct TpdfPictureFile *picture_file, int *out);
+
+// `PictureFile::left_out`.
+//
+// How many directories a TIFF has past the first sixty-four, which are the
+// most that are read of one file: what they show is none of its
+// `pictures`. No more than 65,536 are counted, and
+// a file of every other format has none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_picture_file_left_out(const struct TpdfPictureFile *picture_file,
+                                           uint64_t *out);
 
 // `PictureFile::picture`.
 //

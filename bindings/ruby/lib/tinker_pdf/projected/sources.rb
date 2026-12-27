@@ -44,7 +44,7 @@ module TinkerPdf
 
   # Why a container this build recognises could not be opened as a document.
   #
-  # NOT_A_ZIP:: A container this build does not read: RAR, 7z, tar.
+  # NOT_A_ZIP:: A container this build does not read: a RAR of version 4, or a 7z that is packed by a method there is no decoder for. Bytes that are opened as one container and are another's, or none's, are refused so too.
   # DAMAGED:: The central directory could not be located and no local header was found either.
   # ENCRYPTED:: Every entry that could have been a page is encrypted, so there is nothing to page. Neither ZipCrypto nor the AES extensions are in scope.
   # MULTI_DISK:: Spanned or multi-disk. The fragment that happens to be here is not the archive.
