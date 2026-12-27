@@ -2208,8 +2208,12 @@ fn draw_box(
             out.grounds.insert((number, from), area);
             None
         }
-        Ground::In(number) => {
-            let to = out.grounds.range(..=(number, out.on)).next_back();
+        Ground::In(number) | Ground::Beside(number) => {
+            let part = match block.ground {
+                Ground::In(_) => out.on,
+                _ => usize::MAX,
+            };
+            let to = out.grounds.range(..=(number, part)).next_back();
             to.filter(|((of, _), _)| *of == number)
                 .map(|(_, area)| *area)
         }

@@ -326,6 +326,13 @@ lines over it and under it are one line. Where borders are apart (`separate`),
 those that a row, a row group, a column or a column group states are ignored
 (§17.6.1).
 
+**Between cells that are apart the table's own background is seen, and that of no other box
+of its** (§17.6.1). A row's, a row group's, a column's and a column group's is painted in each
+cell that begins in it, in all of one that is in more rows or columns than one, and in an empty
+one where a row has none (§17.5.1), each over the one before it by the order of those layers
+(`only_the_tables_background_is_seen_between_cells_that_are_apart`). A row whose cells touch
+and are in no other is painted in one piece, so that nothing is seen between them.
+
 **A table's header and footer are on each page that it is on**, where their row
 groups have `break-inside: avoid` and are no higher than a quarter of the page,
 with the spacing round them and the table's own edge (`css-tables-3` §6.2): the

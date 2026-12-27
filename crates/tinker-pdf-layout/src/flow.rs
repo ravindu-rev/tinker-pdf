@@ -201,6 +201,36 @@ pub(crate) enum Ground {
     /// It paints the image of the box with this number, over a cell. It is one level below
     /// that box, in a band that the box has among its items.
     In(usize),
+    /// It does so in the band that the box is in itself.
+    Beside(usize),
+}
+
+impl BlockRecord {
+    /// Has the box not paint its background, which is painted elsewhere for it. What else it
+    /// draws is its own still.
+    fn give_ground_up(&mut self) {
+        self.background = Color::TRANSPARENT;
+        let is_seen = self.painted;
+        self.painted = false;
+        if let Some(paint) = &mut self.paint {
+            paint.image = None;
+            let is_drawn =
+                paint.transformed || paint.outline.is_some() || !paint.shadows.is_empty();
+            self.painted = is_seen && is_drawn;
+        }
+    }
+
+    /// Has the box be as high as a spacer that is put among the `items` for it, from the top
+    /// `y` of the flow on.
+    fn over_spacer(&mut self, items: &mut Vec<Item>, (y, height): (f64, f64)) {
+        self.first = Some(items.len());
+        items.push(Item {
+            y,
+            height,
+            kind: ItemKind::Edge,
+        });
+        self.last = items.len();
+    }
 }
 
 /// Which axes a box's overflow clips, `css-overflow-3` §3.1.
@@ -806,17 +836,40 @@ struct Ruled<'t> {
     grounds: &'t Grounds,
 }
 
-/// The numbers of a table's boxes that have a background image to be seen under or between
-/// its cells' own ([`Ground`]).
+/// How the grounds of a table's boxes are painted under its cells, with the numbers of those
+/// that have an image ([`Ground`]).
 #[derive(Default)]
 struct Grounds {
     /// Of each column of the grid, its column group's and its own.
     columns: Vec<[Option<usize>; 2]>,
-    /// Of each row group, in a table that has one under it.
+    /// Of each row group, where it is split.
     groups: Vec<Option<usize>>,
+    /// Of each row group, whether its ground is painted in each of its rows and not in one
+    /// piece with its box: there is space between them, or something of a column is seen
+    /// through it, which it is over.
+    split: Vec<bool>,
+    /// Of each row, whether what is under it is painted in each of its cells and not in one
+    /// piece ([`Grid::rows_apart`]).
+    apart: Vec<bool>,
 }
 
 impl Ruled<'_> {
+    /// The cell in a slot.
+    fn cell(&self, slot: &Slot) -> &BoxNode {
+        let cell = &self.tree.groups[slot.group].rows[slot.row].cells[slot.cell];
+        cell.content.node()
+    }
+
+    /// Where that is, once the rows are `set`.
+    fn area(&self, set: &SetRows, slot: &Slot) -> Area {
+        Area {
+            x: self.lefts[slot.left],
+            width: self.width_of(slot),
+            top: set.tops[slot.top],
+            height: set.height(slot.top, slot.top + slot.rows, self.vspacing),
+        }
+    }
+
     /// How wide the cell in a slot is, with the spacing between its columns.
     fn width_of(&self, slot: &Slot) -> f64 {
         self.columns[slot.left..slot.left + slot.columns]
@@ -4760,16 +4813,28 @@ impl<M: Metrics> Builder<'_, M> {
         self.budget
             .spend_layout(grid.rows.saturating_mul(grid.columns))?;
         // A cell that a row has none for shows where the borders are one, whose lines go
-        // round it as round the others, and where a column has a ground, which goes on
-        // under it.
+        // round it as round the others, and where a box that it is in has a ground, which
+        // goes on under it.
         let collapsing = style.border_collapse == BorderCollapse::Collapse;
+        let apart = grid.rows_apart(style.border_spacing.horizontal > 0.0);
         let solid = match collapsing || tree.columns.iter().any(table::ColumnBox::has_ground) {
             true => {
                 let solid = borders::solid_rows(&tree, &grid, &rows_of);
                 grid.fill(&mut tree, node, &rows_of, &solid);
                 solid
             }
-            false => vec![true; grid.rows],
+            false => {
+                let grounds = rows_with_grounds(&tree, &rows_of, &apart);
+                if grounds.contains(&true) {
+                    let solid = borders::solid_rows(&tree, &grid, &rows_of);
+                    let both = solid
+                        .iter()
+                        .zip(&grounds)
+                        .map(|(solid, own)| *solid && *own);
+                    grid.fill(&mut tree, node, &rows_of, &both.collect::<Vec<_>>());
+                }
+                vec![true; grid.rows]
+            }
         };
         let mut occupancy = vec![vec![None; grid.columns]; grid.rows];
         for (at, slot) in grid.slots.iter().enumerate() {
@@ -4981,7 +5046,8 @@ impl<M: Metrics> Builder<'_, M> {
             lefts.push(x);
             x += width + hspacing;
         }
-        let (grounds, column_boxes) = self.grounds(&tree, &lefts, &columns);
+        let is_spaced = hspacing > 0.0 || vspacing > 0.0;
+        let (grounds, column_boxes) = self.grounds(&tree, (&lefts, &columns), is_spaced, apart);
         // The rows of its body are where the last part had them, and the footer that pages
         // have before its place is known begins from itself.
         let bands = grid.bands();
@@ -5064,25 +5130,9 @@ impl<M: Metrics> Builder<'_, M> {
                 body = body.or(Some(first_item + 2 * at));
             }
             let group_index = rows_of[from].0;
-            if open_group != Some(group_index) {
-                if open_group.is_some() {
-                    self.open.pop();
-                    open_group = None;
-                }
-                if let Some(group_node) = tree.groups[group_index].node {
-                    self.budget.spend_box()?;
-                    let record = self.record(group_node, content_x, table_width);
-                    if let Some(number) = grounds.groups.get(group_index).copied().flatten() {
-                        self.flow.blocks[record].ground = Ground::Is(number);
-                    }
-                    self.open.push(record);
-                    open_group = Some(group_index);
-                    match tree.groups[group_index].kind {
-                        GroupKind::Header => groups[0] = Some(record),
-                        GroupKind::Body => {}
-                        GroupKind::Footer => groups[1] = Some(record),
-                    }
-                }
+            let is_next = open_group != Some(group_index);
+            if is_next && open_group.take().is_some() {
+                self.open.pop();
             }
             // §17.6.1's vertical spacing, above every band including the
             // first. It is a `Margin` item and not an `Edge`, so it is
@@ -5090,6 +5140,26 @@ impl<M: Metrics> Builder<'_, M> {
             // pages needs.
             let place = self.row_break(&tree, &rows_of, from, avoid, &ends);
             self.emit(vspacing, ItemKind::Margin(place), true);
+            // A row group is from its first cell to its last (§17.5.1), and none of the
+            // space round them.
+            if let Some(group_node) = tree.groups[group_index].node.filter(|_| is_next) {
+                self.budget.spend_box()?;
+                let width = (table_width - 2.0 * hspacing).max(0.0);
+                let record = self.record(group_node, content_x + hspacing, width);
+                if grounds.split.get(group_index) == Some(&true) {
+                    let own = &mut self.flow.blocks[record];
+                    own.give_ground_up();
+                    let number = grounds.groups.get(group_index).copied().flatten();
+                    own.ground = number.map_or(Ground::None, Ground::Is);
+                }
+                self.open.push(record);
+                open_group = Some(group_index);
+                match tree.groups[group_index].kind {
+                    GroupKind::Header => groups[0] = Some(record),
+                    GroupKind::Body => {}
+                    GroupKind::Footer => groups[1] = Some(record),
+                }
+            }
             for row in from + 1..to {
                 if self.row_break(&tree, &rows_of, row, avoid, &ends).forced {
                     self.warn(Warning::BreakAcrossARowspan);
@@ -6482,9 +6552,7 @@ impl<M: Metrics> Builder<'_, M> {
         let Ruled {
             tree,
             grid,
-            rows_of,
             lefts,
-            hspacing,
             vspacing,
             ..
         } = *table;
@@ -6498,56 +6566,38 @@ impl<M: Metrics> Builder<'_, M> {
         // exactly the full area of all cells that originate in"* it, so each
         // is painted once per such cell, over that cell's box.
         //
-        // **Only where nothing above it hides it.** A cell, its rows or its
+        // **Only where nothing above it hides it.** A cell, its row or its
         // row group with an opaque background covers the cell's whole area,
         // and painting the column under it would leave the column's colour in
         // the anti-aliased seam where the two rectangles' edges meet — a
         // hairline round every cell that the same table without the column
         // does not have. Where the layers above are transparent the column
-        // shows, as §17.5.1 says; where the row group's is translucent, its
-        // record was painted once round the whole group before this band
-        // began, so it is painted over the column again in the cell's area,
-        // which is what keeps the order.
-        let opaque = |node: Option<&BoxNode>| {
-            node.is_some_and(|node| {
-                let style = consume(&node.style);
-                style.visible && style.background_color.a == u8::MAX
-            })
-        };
+        // shows, as §17.5.1 says.
         for slot in &grid.slots[slots.clone()] {
-            let rows_covered = (slot.top..slot.top + slot.rows).all(|row| {
-                rows_of
-                    .get(row)
-                    .is_some_and(|(group, row)| opaque(tree.groups[*group].rows[*row].node))
-            });
-            let cell = &tree.groups[slot.group].rows[slot.row].cells[slot.cell];
-            if opaque(Some(cell.content.node()))
-                || rows_covered
-                || opaque(tree.groups[slot.group].node)
-            {
+            let column = tree.columns.get(slot.left);
+            let layers = [
+                column.and_then(|column| column.group),
+                column.and_then(|column| column.node),
+            ];
+            if !layers.into_iter().any(table::has_ground) {
                 continue;
             }
-            let column = tree.columns.get(slot.left);
-            let numbers = table.grounds.columns.get(slot.left);
-            let [of_group, own] = numbers.copied().unwrap_or_default();
-            let layers = [
-                column.and_then(|column| Some((column.group?, of_group))),
-                column.and_then(|column| Some((column.node?, own))),
+            let group = &tree.groups[slot.group];
+            let above = [
+                Some(table.cell(slot)),
+                group.rows[slot.row].node,
+                group.node,
             ];
-            let area = (
-                lefts[slot.left],
-                table.width_of(slot),
-                set.tops[slot.top] - band_top,
-                set.height(slot.top, slot.top + slot.rows, vspacing),
-            );
-            let mut painted_any = false;
-            for layer in layers.into_iter().flatten() {
-                painted_any |= self.background_layer(layer, area, &mut items, &mut blocks)?;
+            if above.into_iter().any(is_opaque) {
+                continue;
             }
-            if painted_any {
-                if let Some(group) = tree.groups[slot.group].node {
-                    let number = table.grounds.groups.get(slot.group).copied().flatten();
-                    self.background_layer((group, number), area, &mut items, &mut blocks)?;
+            let numbers = table.grounds.columns.get(slot.left);
+            let area = table.area(set, slot);
+            for (node, number) in layers.into_iter().zip(numbers.copied().unwrap_or_default()) {
+                if let Some(node) = node.filter(|node| table::has_ground(Some(node))) {
+                    self.budget.spend_box()?;
+                    let of = number.map_or(Ground::None, Ground::In);
+                    paint_ground(node, of, (area, band_top), (&mut items, &mut blocks));
                 }
             }
         }
@@ -6555,34 +6605,8 @@ impl<M: Metrics> Builder<'_, M> {
         // The row boxes next, so a cell's background covers a row's rather
         // than the other way round -- CSS 2.2 §17.5.1's layer order, and the
         // reason these records come before the cells' in this vector.
-        for (grid_row, (group, row)) in rows_of.iter().enumerate().take(to).skip(from) {
-            let Some(row_node) = tree.groups[*group].rows[*row].node else {
-                continue;
-            };
-            self.budget.spend_box()?;
-            let mut record = layer(
-                row_node,
-                table.left + hspacing,
-                (table.width - 2.0 * hspacing).max(0.0),
-            );
-            if !record.painted && !self.framed {
-                continue;
-            }
-            record.order = Some(self.order());
-            // A spacer with the row's exact geometry, so the record's fragment
-            // is the row's border box and not the extent of whatever text
-            // happened to be in it. A row holding one short cell and one tall
-            // one would otherwise be painted the height of the tall one in one
-            // build and the short one in another, and both look like a row.
-            let spacer = items.len();
-            items.push(Item {
-                y: set.tops[grid_row] - band_top,
-                height: set.heights[grid_row],
-                kind: ItemKind::Edge,
-            });
-            record.first = Some(spacer);
-            record.last = spacer + 1;
-            blocks.push(record);
+        for row in from..to {
+            self.row_box(table, set, (row, band_top), &mut items, &mut blocks)?;
         }
 
         for at in slots {
@@ -6653,19 +6677,28 @@ impl<M: Metrics> Builder<'_, M> {
         Ok(Abreast { items, blocks })
     }
 
-    /// The boxes of the columns of the table's grid and of their groups that have an image
-    /// to be seen under the cells, and the numbers of those and of the row groups with one
-    /// that is over it. `lefts` and `widths` are the columns'.
+    /// How the table's grounds are painted, and the boxes of the columns of its grid and of
+    /// their groups that have an image to be seen under the cells. `lefts` and `widths` are
+    /// the columns', and `is_spaced` says whether there is space between the cells.
     #[inline(never)]
     fn grounds(
         &mut self,
         tree: &TableBox<'_>,
-        lefts: &[f64],
-        widths: &[f64],
+        (lefts, widths): (&[f64], &[f64]),
+        is_spaced: bool,
+        apart: Vec<bool>,
     ) -> (Grounds, Vec<BlockRecord>) {
-        let mut grounds = Grounds::default();
+        let is_under = tree.columns.iter().any(table::ColumnBox::has_ground);
+        let split = |group: &table::RowGroup<'_>| {
+            table::has_ground(group.node) && (is_spaced || is_under && !is_opaque(group.node))
+        };
+        let mut grounds = Grounds {
+            split: tree.groups.iter().map(split).collect(),
+            apart,
+            ..Grounds::default()
+        };
         let mut boxes: Vec<BlockRecord> = Vec::new();
-        if !tree.columns.iter().any(table::ColumnBox::has_ground) {
+        if !is_under && !grounds.split.contains(&true) {
             return (grounds, boxes);
         }
         // They are not of the reading order, whose numbers are the same in each part of a
@@ -6708,51 +6741,98 @@ impl<M: Metrics> Builder<'_, M> {
             let own = own.map(|node| numbered(node, lefts[at], widths[at]));
             grounds.columns.push([of_group, own]);
         }
-        let groups = tree.groups.iter().map(|group| {
-            let node = group.node.filter(|node| has_image(node));
+        let groups = tree.groups.iter().zip(&grounds.split);
+        let groups = groups.map(|(group, is_split)| {
+            let node = group.node.filter(|node| *is_split && has_image(node));
             node.map(|_| next())
         });
         grounds.groups = groups.collect();
         (grounds, boxes)
     }
 
-    /// One of §17.5.1's layers over one cell's area — `(x, width, top,
-    /// height)`, the top relative to the band — as a spacer and a record that
-    /// paints the box's background and nothing else: its colour, and its image where it has
-    /// a number for that ([`Grounds`]). Whether anything was painted.
-    fn background_layer(
+    /// The box of one row of the grid, in a band whose first row begins at the second place,
+    /// with what is seen under the cells that begin in the row: its own ground, and over the
+    /// columns' that of its row group, where that is not painted with the group's box.
+    ///
+    /// *"The background covers exactly the full area of all cells that originate in the row,
+    /// even if they span outside the row"* (§17.5.1), and in the space between cells that are
+    /// apart *"the row, column, row group, and column group backgrounds are invisible, allowing
+    /// the table background to show through"* (§17.6.1). So where there is such space, or a
+    /// cell is in more rows than one, it is painted in each cell by itself, but in none that
+    /// hides it, for it would be seen at the edges of that. Elsewhere the cells are the row,
+    /// which is painted in one piece.
+    fn row_box(
         &mut self,
-        (node, number): (&BoxNode, Option<usize>),
-        (x, width, top, height): (f64, f64, f64, f64),
+        table: &Ruled<'_>,
+        set: &SetRows,
+        (row, band_top): (usize, f64),
         items: &mut Vec<Item>,
         blocks: &mut Vec<BlockRecord>,
-    ) -> Result<bool, Refusal> {
-        let style = consume(&node.style);
-        if !style.visible || (style.background_color.a == 0 && number.is_none()) {
-            return Ok(false);
+    ) -> Result<(), Refusal> {
+        let (group, at) = table.rows_of[row];
+        let round = &table.tree.groups[group];
+        let node = round.rows[at].node;
+        let of_group = round
+            .node
+            .filter(|_| table.grounds.split.get(group) == Some(&true));
+        let own = node.filter(|node| table::has_ground(Some(node)));
+        let is_apart = table.grounds.apart.get(row) == Some(&true);
+        let whole = Area {
+            x: table.left + table.hspacing,
+            width: (table.width - 2.0 * table.hspacing).max(0.0),
+            top: set.tops[row],
+            height: set.heights[row],
+        };
+        let mut cells = vec![whole];
+        if is_apart && (of_group.is_some() || own.is_some()) {
+            let begins = &table.grid.slots[table.grid.slots_of(row..row + 1)];
+            let seen = begins
+                .iter()
+                .filter(|slot| !is_opaque(Some(table.cell(slot))));
+            cells = seen.map(|slot| table.area(set, slot)).collect();
+            self.budget.spend_layout(begins.len())?;
         }
-        self.budget.spend_box()?;
-        let mut record = layer(node, x, width);
-        match number {
-            Some(number) => {
-                record.ground = Ground::In(number);
-                if let Some(paint) = &mut record.paint {
-                    paint.only_image();
-                }
+        if let Some(node) = of_group.filter(|_| !(is_apart && is_opaque(own))) {
+            let number = table.grounds.groups.get(group).copied().flatten();
+            let of = number.map_or(Ground::None, Ground::In);
+            for area in &cells {
+                paint_ground(node, of, (*area, band_top), (&mut *items, &mut *blocks));
             }
-            None => record.paint = None,
         }
-        record.painted = true;
-        let spacer = items.len();
-        items.push(Item {
-            y: top,
-            height,
-            kind: ItemKind::Edge,
-        });
-        record.first = Some(spacer);
-        record.last = spacer + 1;
-        blocks.push(record);
-        Ok(true)
+        let Some(node) = node else {
+            return Ok(());
+        };
+        self.budget.spend_box()?;
+        let mut record = layer(node, whole.x, whole.width);
+        let split = own.filter(|_| is_apart);
+        if split.is_some() {
+            record.give_ground_up();
+            if has_image(node) {
+                self.grounds += 1;
+                record.ground = Ground::Is(self.grounds);
+            }
+        }
+        let number = record.ground;
+        if record.painted || self.framed || number != Ground::None {
+            record.order = Some(self.order());
+            // A spacer with the row's exact geometry, so the record's fragment
+            // is the row's border box and not the extent of whatever text
+            // happened to be in it. A row holding one short cell and one tall
+            // one would otherwise be painted the height of the tall one in one
+            // build and the short one in another, and both look like a row.
+            record.over_spacer(items, (whole.top - band_top, whole.height));
+            blocks.push(record);
+        }
+        if let Some(node) = split {
+            let of = match number {
+                Ground::Is(number) => Ground::Beside(number),
+                _ => Ground::None,
+            };
+            for area in cells {
+                paint_ground(node, of, (area, band_top), (&mut *items, &mut *blocks));
+            }
+        }
+        Ok(())
     }
 
     /// A block record for a box this module lays out itself — a row or a row
@@ -8515,6 +8595,58 @@ fn decorated(node: &BoxNode, style: &Consumed, x: f64, width: f64) -> BlockRecor
         clip: Clip::NONE,
         ground: Ground::None,
     }
+}
+
+/// Where a cell is, or a row: its top is one of [`SetRows::tops`].
+#[derive(Clone, Copy, Debug)]
+struct Area {
+    x: f64,
+    width: f64,
+    top: f64,
+    height: f64,
+}
+
+/// Paints the background of a row, a row group, a column or a column group, and nothing else
+/// that it has, over a cell in it or a row, in a band whose first row begins at the second
+/// place. Its image is `of` its box.
+fn paint_ground(
+    node: &BoxNode,
+    of: Ground,
+    (area, band_top): (Area, f64),
+    (items, blocks): (&mut Vec<Item>, &mut Vec<BlockRecord>),
+) {
+    let mut record = layer(node, area.x, area.width);
+    match of {
+        Ground::None => record.paint = None,
+        _ => {
+            if let Some(paint) = &mut record.paint {
+                paint.only_image();
+            }
+        }
+    }
+    record.painted = true;
+    record.ground = of;
+    record.over_spacer(items, (area.top - band_top, area.height));
+    blocks.push(record);
+}
+
+/// Whether nothing is seen through a box's background.
+fn is_opaque(node: Option<&BoxNode>) -> bool {
+    node.is_some_and(|node| {
+        let is_seen = node.style.visibility == Visibility::Visible;
+        is_seen && node.style.background_color.a == u8::MAX
+    })
+}
+
+/// Of each row, whether a missing cell in it would show something of its row or its row
+/// group: that is painted cell by cell, which `apart` says, and there is something of it.
+fn rows_with_grounds(tree: &TableBox<'_>, rows_of: &[(usize, usize)], apart: &[bool]) -> Vec<bool> {
+    let rows = rows_of.iter().zip(apart);
+    let shows = rows.map(|((group, row), apart)| {
+        let group = &tree.groups[*group];
+        *apart && (table::has_ground(group.rows[*row].node) || table::has_ground(group.node))
+    });
+    shows.collect()
 }
 
 /// Whether a box has a background image to be seen.

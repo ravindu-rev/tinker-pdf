@@ -279,12 +279,19 @@ impl ColumnBox<'_> {
     /// group's (§17.5.1).
     #[must_use]
     pub fn has_ground(&self) -> bool {
-        [self.node, self.group].into_iter().flatten().any(|node| {
-            let style = &node.style;
-            let is_painted = style.background_color.a != 0 || style.background_image.is_some();
-            style.visibility == Visibility::Visible && is_painted
-        })
+        has_ground(self.node) || has_ground(self.group)
     }
+}
+
+/// Whether a row, a row group, a column or a column group has a background to be seen under
+/// the cells in it.
+#[must_use]
+pub fn has_ground(node: Option<&BoxNode>) -> bool {
+    node.is_some_and(|node| {
+        let style = &node.style;
+        let is_painted = style.background_color.a != 0 || style.background_image.is_some();
+        style.visibility == Visibility::Visible && is_painted
+    })
 }
 
 /// A table's box tree, after §17.2.1.
@@ -1108,6 +1115,19 @@ impl Grid {
             }
         }
         self.slots.extend(own);
+    }
+
+    /// Of each row, whether what is under its cells is seen in each by itself: there is space
+    /// between them across, as `is_spaced` says, or a cell that is in it is in others too.
+    #[must_use]
+    pub fn rows_apart(&self, is_spaced: bool) -> Vec<bool> {
+        let mut apart = vec![is_spaced; self.rows];
+        for slot in self.slots.iter().filter(|slot| slot.rows > 1 && !is_spaced) {
+            for row in apart.iter_mut().skip(slot.top).take(slot.rows) {
+                *row = true;
+            }
+        }
+        apart
     }
 
     /// Which of [`Grid::slots`] begin in the grid's `rows`: they were placed a row at a

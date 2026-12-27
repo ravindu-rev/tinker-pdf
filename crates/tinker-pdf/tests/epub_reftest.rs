@@ -1209,6 +1209,78 @@ fn a_columns_background_image_is_that_of_a_box_under_all_its_cells() {
     assert!(plain != drawn(&style, &table(red, "")), "and it is there");
 }
 
+/// **Between cells that are apart the table's own background is seen and no other** (CSS 2.2
+/// §17.6.1): a row's, a row group's, a column's and a column group's is that of each cell
+/// that begins in it (§17.5.1), of all of one that is in more rows and columns than one, and
+/// of an empty one where a row has none. Where the borders are one there is no such space,
+/// and a cell that is in more rows than one has the background of the first of them there too.
+///
+/// The mismatch has the background seen between the cells.
+#[test]
+fn only_the_tables_background_is_seen_between_cells_that_are_apart() {
+    let table = |columns: &str, group: &str, rows: [&str; 3], cells: [&str; 6]| {
+        let [a, b, c, d, e, f] = cells;
+        let missing = match f {
+            "" => String::new(),
+            class => format!(r#"<td colspan="2"{class}></td>"#),
+        };
+        format!(
+            r#"<table>{columns}<tbody{group}><tr{}><td rowspan="2"{a}>a</td><td colspan="2"{b}>b</td></tr><tr{}><td{c}>c</td><td{d}>d</td></tr><tr{}><td{e}>e</td>{missing}</tr></tbody></table>"#,
+            rows[0], rows[1], rows[2]
+        )
+    };
+    let r = r#" class="r""#;
+    let col = format!("<col{r}/>");
+    let plain = |columns: String| table(&columns, "", [""; 3], [""; 6]);
+    let row = |at: usize| {
+        let mut rows = [""; 3];
+        rows[at] = r;
+        table("", "", rows, [""; 6])
+    };
+    // Which of the cells begin in the box, the last of them the one that is missing.
+    let cases = [
+        ("the first row", row(0), [r, r, "", "", "", ""]),
+        ("the second row", row(1), ["", "", r, r, "", ""]),
+        ("the third row", row(2), ["", "", "", "", r, r]),
+        ("a row group", table("", r, [""; 3], [""; 6]), [r; 6]),
+        (
+            "a column",
+            plain(format!("<col/>{col}<col/>")),
+            ["", r, r, "", "", r],
+        ),
+        (
+            "a column group",
+            plain(format!("<colgroup{r}><col/><col/></colgroup><col/>")),
+            [r, r, r, "", r, r],
+        ),
+    ];
+    for model in [
+        "border-spacing: 8px 4px",
+        "border-spacing: 0",
+        "border-collapse: collapse",
+    ] {
+        let sheet = |ground: &str| {
+            format!(
+                "table {{ {model}; table-layout: fixed; width: 200px; background: {ground} }} \
+                 td {{ height: 40px; line-height: 40px }} .r {{ background: #ff0000 }}"
+            )
+        };
+        let style = sheet("#ffff00");
+        for (what, box_of, cells) in &cases {
+            let own = rendered(&style, box_of);
+            let written = rendered(&style, &table("", "", [""; 3], *cells));
+            assert!(own == written, "{what}, {model}");
+            assert!(
+                own != rendered(&style, &table("", "", [""; 3], [""; 6])),
+                "{what}"
+            );
+        }
+        let all = rendered(&style, &cases[3].1);
+        let filled = rendered(&sheet("#ff0000"), &cases[3].1);
+        assert_eq!(all == filled, !model.contains("8px"), "{model}");
+    }
+}
+
 /// **A block inside an inline splits the inline** (CSS 2.2 §9.2.1.1): the
 /// inline content before the block and after it are anonymous block boxes of
 /// their own, and the block is a block between them — the same lines as the
