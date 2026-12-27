@@ -133,7 +133,7 @@ use crate::cbz::{
     MAX_SYNTHESISED_PDF, PAGE_OVERHEAD, PLACEHOLDER_GREY,
 };
 use crate::host_resources::HostResources;
-use crate::typography::{LineBreaking, Typography};
+use crate::typography::Typography;
 use ocf::resolve_reference;
 use package::{FallbackDefect, Package, RenditionLayout};
 use paint::{draw_page_tagged, page_target, run_rect, BookMetrics, Fonts, Frame};
@@ -963,10 +963,7 @@ fn synthesise_set(
     let book_layout = package.rendition_layout();
     let (content_width, content_height) = frame.content_px();
     let media = MediaContext::screen(content_width, content_height);
-    let options = LayoutOptions {
-        line_breaking: typography.line_breaking,
-        ..LayoutOptions::new(content_width, content_height)
-    };
+    let options = options_of(&frame, typography);
     let mut css_budget = CssBudget::new(&limits.css);
     let mut layout_budget = LayoutBudget::new(&limits.layout);
     let ua = ua_sheet(&media, &limits.css, &mut css_budget);
@@ -1573,6 +1570,17 @@ pub(crate) struct Sheet<'a> {
     pub paginated: bool,
 }
 
+/// What text is laid out by on pages of a frame, set so finely.
+fn options_of(frame: &Frame, typography: Typography) -> LayoutOptions {
+    let (width, height) = frame.content_px();
+    let margin = frame.margin / read::PX_TO_PT;
+    LayoutOptions {
+        line_breaking: typography.line_breaking,
+        optical_margins: typography.optical_margins.then_some(margin),
+        ..LayoutOptions::new(width, height)
+    }
+}
+
 /// What a loose content document is laid out against, before anything of it but
 /// its base is known.
 struct Setting {
@@ -1629,8 +1637,7 @@ impl Setting {
             frame,
             options: LayoutOptions {
                 framed: !sheet.paginated,
-                line_breaking: sheet.typography.line_breaking,
-                ..LayoutOptions::new(width, height)
+                ..options_of(&frame, sheet.typography)
             },
             media,
             ua,
@@ -2167,12 +2174,14 @@ fn lay_chapters(
                 width: chapter_width,
                 height: chapter_height,
                 paginate: false,
-                // One that states its own layout is as its publisher set it.
-                line_breaking: match chapter.fixed {
-                    true => LineBreaking::default(),
-                    false => options.line_breaking,
-                },
-                ..*options
+                ..match chapter.fixed {
+                    // One that states its own layout is as its publisher set it.
+                    true => LayoutOptions {
+                        framed: options.framed,
+                        ..LayoutOptions::new(chapter_width, chapter_height)
+                    },
+                    false => *options,
+                }
             }
         };
         match layout_with(

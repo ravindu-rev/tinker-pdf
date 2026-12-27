@@ -604,6 +604,11 @@ pub(super) struct Spanner {
     pub laid: Sublayout,
 }
 
+/// Whether something is drawn between the columns.
+fn has_rule(style: &Consumed) -> bool {
+    style.column_rule_width > 0.0 && style.column_rule_color.a != 0
+}
+
 impl<M: Metrics> Builder<'_, M> {
     /// Has what is laid out next be the content of a multi-column container `width` wide,
     /// `aside` flows further in, and returns what it was before.
@@ -784,6 +789,13 @@ impl<M: Metrics> Builder<'_, M> {
         filling: Filling,
     ) -> Result<(), Refusal> {
         let outer = std::mem::take(&mut self.spanners);
+        // The text of a column may go into half of the gap beside it, to the rule there.
+        let rule = if has_rule(style) {
+            style.column_rule_width
+        } else {
+            0.0
+        };
+        self.gap = Some(((geometry.2 - rule) / 2.0).max(0.0));
         let sub = self.subflow(node, Some(style), run, geometry.1, depth, avoid);
         let spanners = std::mem::replace(&mut self.spanners, outer);
         let sub = sub?;
@@ -954,8 +966,7 @@ impl<M: Metrics> Builder<'_, M> {
             // `BlockRecord` needs for its height — the same device a table
             // row's spacer is. One fewer than the set has columns, because a
             // rule goes **between** two of them.
-            let ruled = style.column_rule_width > 0.0 && style.column_rule_color.a != 0;
-            let rules = if ruled {
+            let rules = if has_rule(style) {
                 set.columns().saturating_sub(1)
             } else {
                 0

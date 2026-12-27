@@ -24,6 +24,8 @@ const FAMILY: &str = "Fixture Lines";
 /// A soft hyphen, and the three Hebrew letters that the face has.
 const SHY: char = '\u{ad}';
 const HEBREW: &str = "\u{5d0}\u{5d1}\u{5d2}";
+/// The marks that the face has beside a hyphen.
+const MARKS: &str = ".,:;!?'\"()\u{2018}\u{2019}\u{201c}\u{201d}\u{2013}\u{2014}\u{2026}";
 /// The size of the text and the width of a glyph, in points.
 const EM: f64 = 12.0;
 const LETTER: f64 = 6.0;
@@ -31,7 +33,7 @@ const LETTER: f64 = 6.0;
 const MARGIN: f64 = 36.0;
 
 fn face() -> Vec<u8> {
-    let covers = format!(" -abcdefghijklmnopqrstuvwxyz0123456789{HEBREW}");
+    let covers = format!(" -abcdefghijklmnopqrstuvwxyzATJ0123456789{HEBREW}{MARKS}");
     let joined = Ligature {
         first: 'f',
         second: 'i',
@@ -41,10 +43,33 @@ fn face() -> Vec<u8> {
     Face::new(FAMILY, &covers).with_ligature(joined).build()
 }
 
-fn optimal() -> Typography {
+fn typography(line_breaking: LineBreaking, optical_margins: bool) -> Typography {
     let mut typography = Typography::default();
-    typography.line_breaking = LineBreaking::Optimal;
+    typography.line_breaking = line_breaking;
+    typography.optical_margins = optical_margins;
     typography
+}
+
+fn optimal() -> Typography {
+    typography(LineBreaking::Optimal, false)
+}
+
+/// What of a glyph `docs/design/epub-layout.md` has past the edge at the beginning of a line
+/// and at its end, in sixteenths of its advance.
+fn shares(ch: char) -> (f64, f64) {
+    match ch {
+        '.' | ',' => (0.0, 12.0),
+        '\'' | '"' | '\u{2018}' | '\u{2019}' | '\u{201c}' | '\u{201d}' | '-' => (8.0, 8.0),
+        ':' | ';' => (0.0, 8.0),
+        '\u{2013}' | '\u{2026}' => (4.0, 4.0),
+        '\u{2014}' => (2.0, 2.0),
+        '(' => (2.0, 0.0),
+        ')' | '!' | '?' => (0.0, 2.0),
+        'A' | 'T' | 'v' | 'w' | 'y' => (1.0, 1.0),
+        'J' => (1.0, 0.0),
+        'r' => (0.0, 1.0),
+        _ => (0.0, 0.0),
+    }
 }
 
 /// A line of a page: what it says, and where it begins and ends.
@@ -55,30 +80,33 @@ struct Line {
     right: f64,
 }
 
-/// The lines of a document's one page from the top down. What is far apart on a line is read
-/// in parts.
+/// The lines of a document's one page from the top down. What is far apart on a line, or goes
+/// two ways, is read in parts.
 fn lines_of(document: &Document) -> Vec<Line> {
     assert_eq!(document.page_count(), 1);
     let text = document.page(0).expect("a page").text();
     let baseline = |line: &TextLine| line.chars.first().map_or(0.0, |first| first.origin.1);
-    let mut parts = text.lines();
-    parts.sort_by(|one, other| {
-        let is_over = baseline(other).total_cmp(&baseline(one));
-        is_over.then(one.quad.bounds().0.total_cmp(&other.quad.bounds().0))
+    let mut parts: Vec<(f64, Line)> = Vec::new();
+    for part in text.lines() {
+        let ends = part.chars.iter().map(|own| own.quad.bounds());
+        let ends = ends.fold((f64::INFINITY, f64::NEG_INFINITY), |(from, to), own| {
+            (own.0.min(from), own.2.max(to))
+        });
+        let (text, (left, right)) = (part.text.trim_end().to_owned(), ends);
+        parts.push((baseline(part), Line { text, left, right }));
+    }
+    parts.sort_by(|(at, one), (below, other)| {
+        below.total_cmp(at).then(one.left.total_cmp(&other.left))
     });
     let mut lines: Vec<(f64, Line)> = Vec::new();
-    for part in parts {
-        let (left, _, right, _) = part.quad.bounds();
+    for (at, part) in parts {
         let same = lines.last_mut();
-        match same.filter(|(at, _)| (at - baseline(part)).abs() < 0.01) {
+        match same.filter(|(over, _)| (over - at).abs() < 0.01) {
             Some((_, line)) => {
-                line.text = format!("{} {}", line.text.trim_end(), part.text.trim_end());
-                line.right = right;
+                line.text = format!("{} {}", line.text, part.text);
+                line.right = line.right.max(part.right);
             }
-            None => {
-                let text = part.text.trim_end().to_owned();
-                lines.push((baseline(part), Line { text, left, right }));
-            }
+            None => lines.push((at, part)),
         }
     }
     lines.into_iter().map(|(_, line)| line).collect()
@@ -108,8 +136,9 @@ struct Paragraph {
     direction: &'static str,
     width: f64,
     indent: f64,
-    /// How wide and how high a float is that its first lines are beside.
+    /// How wide and how high a float is on the left that its first lines are beside.
     float: Option<(f64, f64)>,
+    typography: Typography,
 }
 
 impl Paragraph {
@@ -143,6 +172,41 @@ impl Paragraph {
         (line, is_hyphenated)
     }
 
+    /// What is past the left edge and past the right one of a line that begins `y` down with
+    /// the piece `from`: nothing at the side of the float, where the paragraph is indented,
+    /// or where the line has words of both directions.
+    fn past(&self, line: &str, from: usize, y: f64) -> (f64, f64) {
+        let is_hebrew = |ch: char| HEBREW.contains(ch);
+        let is_rtl = self.direction == "rtl";
+        let is_against = |ch: char| match is_rtl {
+            true => ch.is_ascii_alphabetic(),
+            false => is_hebrew(ch),
+        };
+        if !self.typography.optical_margins || line.contains(is_against) {
+            return (0.0, 0.0);
+        }
+        let first = line.chars().next().map_or(0.0, |ch| shares(ch).0);
+        let last = match line.chars().filter(|ch| *ch != SHY).count() {
+            0 | 1 => 0.0,
+            _ => line.chars().next_back().map_or(0.0, |ch| shares(ch).1),
+        };
+        let first = if from == 0 && self.indent > 0.0 {
+            0.0
+        } else {
+            first
+        };
+        let (left, right) = if is_rtl { (last, first) } else { (first, last) };
+        let is_beside = self.float.is_some_and(|(_, height)| y < height);
+        let left = if is_beside { 0.0 } else { left };
+        (LETTER * left / 16.0, LETTER * right / 16.0)
+    }
+
+    /// How wide a line is between its edges.
+    fn wide(&self, line: &str, from: usize, y: f64) -> f64 {
+        let (left, right) = self.past(line, from, y);
+        wide(line) - left - right
+    }
+
     /// The measure of a line that would begin `y` down with something so wide, and where it
     /// begins: under the float where that leaves no room for it.
     fn room(&self, y: f64, first: f64, from: usize) -> (f64, f64) {
@@ -154,8 +218,8 @@ impl Paragraph {
         }
     }
 
-    /// The demerits of a line of so much text on a measure, as the design states them.
-    fn demerits(&self, line: &str, is_hyphenated: bool, measure: f64, is_last: bool) -> f64 {
+    /// The demerits of a line that is so far short of its measure, as the design states them.
+    fn demerits(&self, line: &str, is_hyphenated: bool, slack: f64, is_last: bool) -> f64 {
         if is_last {
             return 1.0;
         }
@@ -164,7 +228,6 @@ impl Paragraph {
             "center" => 2.0 * EM,
             _ => EM,
         };
-        let slack = measure - wide(line);
         let badness = match slack < 1e-6 {
             true => 0.0,
             false => (100.0 * (slack / stretch).powi(3)).min(10_000.0),
@@ -180,11 +243,9 @@ impl Paragraph {
         for to in ends {
             let (line, is_hyphenated) = self.line(from, *to);
             let (measure, top) = self.room(y, wide(self.line(from, from + 1).0.trim()), from);
-            assert!(
-                wide(&line) <= measure + 1e-6,
-                "{line:?} on {measure}: {self:?}"
-            );
-            total += self.demerits(&line, is_hyphenated, measure, *to == self.pieces.len());
+            let slack = measure - self.wide(&line, from, top);
+            assert!(slack >= -1e-6, "{line:?} on {measure}: {self:?}");
+            total += self.demerits(&line, is_hyphenated, slack, *to == self.pieces.len());
             if hyphen && is_hyphenated {
                 total += 3_000.0;
             }
@@ -203,10 +264,11 @@ impl Paragraph {
         let mut least = f64::INFINITY;
         for to in from + 1..=self.pieces.len() {
             let (line, is_hyphenated) = self.line(from, to);
-            if wide(&line) > measure + 1e-6 {
+            let slack = measure - self.wide(&line, from, y);
+            if slack < -1e-6 {
                 continue;
             }
-            let own = self.demerits(&line, is_hyphenated, measure, to == self.pieces.len());
+            let own = self.demerits(&line, is_hyphenated, slack, to == self.pieces.len());
             let both = if hyphen && is_hyphenated {
                 3_000.0
             } else {
@@ -222,7 +284,10 @@ impl Paragraph {
         let (mut ends, mut from, mut y) = (Vec::new(), 0, 0.0);
         while from < self.pieces.len() {
             let (measure, top) = self.room(y, wide(self.line(from, from + 1).0.trim()), from);
-            let fits = |to: &usize| wide(&self.line(from, *to).0) <= measure + 1e-6;
+            let fits = |to: &usize| {
+                let (line, _) = self.line(from, *to);
+                self.wide(&line, from, top) <= measure + 1e-6
+            };
             let to = (from + 1..=self.pieces.len()).rev().find(fits);
             from = to.unwrap_or(from + 1);
             y = top + EM;
@@ -254,8 +319,8 @@ impl Paragraph {
     }
 }
 
-/// All of `paragraphs` one after another on a page.
-fn on_a_page(paragraphs: &[Paragraph], typography: Typography) -> Vec<Line> {
+/// All of `paragraphs` one after another on a page, set as finely as the first is.
+fn on_a_page(paragraphs: &[Paragraph]) -> Vec<Line> {
     let markup: Vec<(String, String)> = paragraphs.iter().map(Paragraph::markup).collect();
     let mut body = String::new();
     for (at, (attributes, text)) in markup.iter().enumerate() {
@@ -265,8 +330,8 @@ fn on_a_page(paragraphs: &[Paragraph], typography: Typography) -> Vec<Line> {
         body += text;
     }
     let book = faces_book_with(&[(FAMILY, &face())], 16, &markup[0].0, &body);
-    let options = OpenOptions::at_page(500.0, 14_000.0).with_typography(typography);
-    opened(&book, &options)
+    let options = OpenOptions::at_page(500.0, 14_000.0);
+    opened(&book, &options.with_typography(paragraphs[0].typography))
 }
 
 /// Numbers that are the same in every run.
@@ -285,7 +350,7 @@ impl Numbers {
     }
 
     /// A word and the space after it: with a `fi` in it or none, whole or in two that a soft
-    /// hyphen or one that is seen is between.
+    /// hyphen or one that is seen is between, and with a mark before it or after it.
     fn word(&mut self, is_hebrew: bool) -> Vec<String> {
         let letters: Vec<char> = match is_hebrew {
             true => HEBREW.chars().collect(),
@@ -309,11 +374,15 @@ impl Numbers {
             Some(end) => vec![format!("ab{first}{end}"), part(self, 5)],
             None => vec![first],
         };
-        word.last_mut().expect("a part").push(' ');
+        let opens = self.one_of(&["", "", "", "\u{201c}", "(", "'"]);
+        word[0].insert_str(0, opens);
+        let closes = self.one_of(&["", "", ".", ",", "?", ".\u{201d}"]);
+        let last = word.last_mut().expect("a part");
+        *last = format!("{last}{closes} ");
         word
     }
 
-    fn paragraph(&mut self) -> Paragraph {
+    fn paragraph(&mut self, typography: Typography) -> Paragraph {
         let direction = self.one_of(&["ltr", "ltr", "rtl"]);
         let mut pieces = Vec::new();
         for _ in 0..4 + self.below(7) {
@@ -335,45 +404,139 @@ impl Numbers {
                 )),
                 _ => None,
             },
+            typography,
         }
+    }
+
+    fn paragraphs(&mut self, count: usize, typography: Typography) -> Vec<Paragraph> {
+        (0..count).map(|_| self.paragraph(typography)).collect()
     }
 }
 
 /// **A paragraph is broken into the lines of the least demerits in all**: what they come to is
 /// what the best comes to of all the ways that there are, for text that is justified, ragged
 /// and centred, in both directions and with words of the other, with hyphens that are in it
-/// and that are not, with a ligature, with an indent, and beside a float.
+/// and that are not, with a ligature, with an indent, beside a float, and with its marks past
+/// the edges or between them.
 #[test]
 fn no_way_to_break_a_paragraph_is_better() {
-    let mut next = Numbers(0x9E37_79B9_7F4A_7C15);
-    let paragraphs: Vec<Paragraph> = (0..160).map(|_| next.paragraph()).collect();
-    let mut set = on_a_page(&paragraphs, optimal()).into_iter();
-    let mut better = 0;
-    for paragraph in &paragraphs {
-        let ends = paragraph.ends(&mut set);
-        let (total, least) = (paragraph.total(&ends), paragraph.least(0, 0.0, false));
-        assert!(
-            (total - least).abs() <= 1e-6 * least,
-            "{total} and not {least}, with lines to {ends:?}: {paragraph:?}"
-        );
-        better += usize::from(least < 0.99 * paragraph.total(&paragraph.filled()));
+    for optical_margins in [false, true] {
+        let mut next = Numbers(0x9E37_79B9_7F4A_7C15);
+        let paragraphs = next.paragraphs(160, typography(LineBreaking::Optimal, optical_margins));
+        let mut set = on_a_page(&paragraphs).into_iter();
+        let mut better = 0;
+        for paragraph in &paragraphs {
+            let ends = paragraph.ends(&mut set);
+            let (total, least) = (paragraph.total(&ends), paragraph.least(0, 0.0, false));
+            assert!(
+                (total - least).abs() <= 1e-6 * least,
+                "{total} and not {least}, with lines to {ends:?}: {paragraph:?}"
+            );
+            better += usize::from(least < 0.99 * paragraph.total(&paragraph.filled()));
+        }
+        assert!(set.next().is_none());
+        assert!(better > 30, "{better} are the better for it");
     }
-    assert!(set.next().is_none());
-    assert!(better > 30, "{better} are the better for it");
 }
 
-/// **It is off until it is asked for**: each line has as much as it has room for.
+/// **It is off until it is asked for**: each line has as much as it has room for, and so it
+/// has where its marks are past its edges and take none of that.
 #[test]
 fn a_line_has_what_it_has_room_for_until_it_is_asked_otherwise() {
-    assert_eq!(Typography::default().line_breaking, LineBreaking::Greedy);
-    let mut next = Numbers(0x2545_F491_4F6C_DD1D);
-    let paragraphs: Vec<Paragraph> = (0..80).map(|_| next.paragraph()).collect();
-    let mut set = on_a_page(&paragraphs, Typography::default()).into_iter();
-    for paragraph in &paragraphs {
-        assert_eq!(
-            paragraph.ends(&mut set),
-            paragraph.filled(),
-            "{paragraph:?}"
+    assert_eq!(
+        Typography::default(),
+        typography(LineBreaking::Greedy, false)
+    );
+    for optical_margins in [false, true] {
+        let mut next = Numbers(0x2545_F491_4F6C_DD1D);
+        let paragraphs = next.paragraphs(80, typography(LineBreaking::Greedy, optical_margins));
+        let mut set = on_a_page(&paragraphs).into_iter();
+        for paragraph in &paragraphs {
+            let ends = paragraph.ends(&mut set);
+            assert_eq!(ends, paragraph.filled(), "{paragraph:?}");
+        }
+    }
+}
+
+/// **Each mark is past the edge by its share of its own width**, and nothing else is: in a
+/// line that is justified, at both of its ends, in either direction, and in a ragged one at
+/// the end where it is flush.
+#[test]
+fn each_mark_is_past_the_edge_by_what_the_table_has() {
+    for optical_margins in [false, true] {
+        let mut next = Numbers(0x1234_5678_9ABC_DEF1);
+        let paragraphs = next.paragraphs(120, typography(LineBreaking::Greedy, optical_margins));
+        let mut set = on_a_page(&paragraphs).into_iter();
+        let mut past = 0;
+        for paragraph in &paragraphs {
+            let (mut from, mut y) = (0, 0.0);
+            for to in paragraph.ends(&mut set.clone()) {
+                let line = set.next().expect("a line");
+                let (text, _) = paragraph.line(from, to);
+                let first = paragraph.line(from, from + 1).0;
+                let (measure, top) = paragraph.room(y, wide(first.trim()), from);
+                let is_rtl = paragraph.direction == "rtl";
+                let beside = paragraph.float.filter(|(_, height)| top < *height);
+                let indent = if from == 0 && !is_rtl {
+                    paragraph.indent
+                } else {
+                    0.0
+                };
+                let left = MARGIN + indent + beside.map_or(0.0, |(width, _)| width);
+                let (on_left, on_right) = paragraph.past(&text, from, top);
+                let is_full = to < paragraph.pieces.len() && text.contains(' ');
+                let (at_left, at_right) = match paragraph.align {
+                    "justify" if is_full => (true, true),
+                    "justify" => (!is_rtl, is_rtl),
+                    align => (align == "left", align == "right"),
+                };
+                let is_near = |one: f64, other: f64| (one - other).abs() < 0.01;
+                let own = format!("{line:?} with {on_left} and {on_right}: {paragraph:?}");
+                assert!(!at_left || is_near(line.left, left - on_left), "{own}");
+                assert!(
+                    !at_right || is_near(line.right, left + measure + on_right),
+                    "{own}"
+                );
+                past += usize::from(at_left && on_left > 0.0 || at_right && on_right > 0.0);
+                (from, y) = (to, top + EM);
+            }
+        }
+        assert_eq!(past > 100, optical_margins, "{past} lines have some");
+    }
+}
+
+/// None is past the edge of the page, nor over what is beside the text: the border of the box
+/// that it is in, its background, or what is beside a box with lines of its own.
+#[test]
+fn no_mark_is_past_the_edge_of_its_page_or_of_its_box() {
+    let text = "'aaa bb. ccccccccccc";
+    let own = |style: &str, margin: f64| {
+        let markup = format!(
+            "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>\
+             <div style=\"width: 54pt; {style}\"><p>{text}</p></div></body></html>"
+        );
+        let sheet = "body { margin: 0 } \
+                     p { margin: 0; font-family: monospace; font-size: 10pt; text-align: justify }";
+        let page = PageBox::new(200.0, 300.0)
+            .with_margin(margin)
+            .with_typography(typography(LineBreaking::Greedy, true));
+        let made = DocumentBuilder::from_html(&markup, sheet, page);
+        let document = authored("line_breaking", made.expect("it is made").0.finish());
+        let line = lines_of(&document).swap_remove(0);
+        (line.left - margin, line.right - margin)
+    };
+    for (style, margin, expected) in [
+        ("", 36.0, (-3.0, 54.0 + 4.5)),
+        ("", 0.0, (0.0, 54.0 + 4.5)),
+        ("border: 1pt solid", 36.0, (1.0, 55.0)),
+        ("padding: 2pt; background: #ffff00", 36.0, (0.0, 58.0)),
+        ("display: inline-block", 36.0, (0.0, 54.0)),
+    ] {
+        let line = own(style, margin);
+        let is_near = (line.0 - expected.0).abs() < 0.01 && (line.1 - expected.1).abs() < 0.01;
+        assert!(
+            is_near,
+            "{style:?} with {margin}: {line:?} and not {expected:?}"
         );
     }
 }
@@ -391,9 +554,10 @@ fn the_lines_are_justified_and_centred_on_their_measures() {
         width: 66.0,
         indent: 0.0,
         float: None,
+        typography: optimal(),
     };
     let both = [paragraph("justify"), paragraph("center")];
-    let mut set = on_a_page(&both, optimal()).into_iter();
+    let mut set = on_a_page(&both).into_iter();
     for own in &both {
         let count = own.ends(&mut set.clone()).len();
         for (at, line) in set.by_ref().take(count).enumerate() {

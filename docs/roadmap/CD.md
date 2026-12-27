@@ -240,7 +240,6 @@ refusal table, and the layout engine's reach toward print-grade HTML.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| CD-17.2 | build | Optical margin alignment as an option: punctuation and edges protruding by a stated table. | `crates/tinker-pdf-layout/src/text.rs`, `crates/tinker-pdf/tests/line_breaking.rs` | Each protrusion equals the table's amount on a fixture; defaults unchanged. | — |
 | CD-17.3 | build | Glyph-scaling justification as an option, within stated bounds. | `crates/tinker-pdf-layout/src/text.rs`, `crates/tinker-pdf/src/epub/paint.rs`, `crates/tinker-pdf/tests/line_breaking.rs` | Each line's scale equals the one computed in the test and stays within the bounds; defaults unchanged. | — |
 
 ## CD-18 — HTML form controls

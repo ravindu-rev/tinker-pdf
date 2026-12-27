@@ -466,6 +466,13 @@ pub struct Options {
     pub framed: bool,
     /// How paragraphs are broken into lines.
     pub line_breaking: LineBreaking,
+    /// Whether marks at the two ends of a line, and letters whose sides are hollow, are a
+    /// little past the edges of their column, which so looks straighter than one whose edges
+    /// they are flush with (`docs/design/epub-layout.md` has how much each is); and how far
+    /// past the edges of the page's own box they may be, which is the margin beside it.
+    ///
+    /// `None` as [`Options::new`] makes it: every line is between its edges.
+    pub optical_margins: Option<f64>,
 }
 
 /// How a paragraph is broken into lines.
@@ -490,6 +497,7 @@ impl Options {
             paginate: true,
             framed: false,
             line_breaking: LineBreaking::Greedy,
+            optical_margins: None,
         }
     }
 

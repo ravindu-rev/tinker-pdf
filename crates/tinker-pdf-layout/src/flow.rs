@@ -66,6 +66,7 @@ mod columns;
 pub(crate) mod optimal;
 mod parts;
 mod placing;
+mod protruding;
 
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
@@ -82,6 +83,7 @@ use tinker_pdf_css::property::{
     VerticalAlign, Visibility,
 };
 
+use self::protruding::{widened, Edges, Fence, Room, Text};
 use crate::flex;
 use crate::floats::{Ceilings, FloatContext, Placed};
 use crate::fragment::Reached;
@@ -1157,6 +1159,11 @@ struct Builder<'a, M: Metrics> {
     grounds: usize,
     /// [`Options::line_breaking`].
     breaking: LineBreaking,
+    /// [`Options::optical_margins`], how far the lines of the boxes that are open may go, the
+    /// innermost of them last, and how far those of the column may that is laid out next.
+    optical: Option<f64>,
+    fences: Vec<Fence>,
+    gap: Option<f64>,
     /// The last bidi paragraph number handed out ([`TextRun::paragraph`]):
     /// one per inline formatting context's text up to a paragraph separator
     /// (a forced break of `Bidi_Class` `B`, [`separates_paragraphs`]), counted
@@ -1400,6 +1407,7 @@ struct Aside {
     embeddings: EmbeddingStack,
     measured: Option<Measured>,
     reached: Option<Reached>,
+    fences: Vec<Fence>,
 }
 
 /// What the table driver imposes on one cell box. See [`Builder::cell`].
@@ -1978,6 +1986,9 @@ pub(crate) fn build<M: Metrics>(
         sequence: 0,
         grounds: 0,
         breaking: options.line_breaking,
+        optical: options.optical_margins.filter(|margin| margin.is_finite()),
+        fences: Vec::new(),
+        gap: None,
         paragraphs: 0,
         inside_marker: None,
         embeddings: EmbeddingStack::default(),
@@ -2514,6 +2525,7 @@ impl<M: Metrics> Builder<'_, M> {
         };
         let block = self.flow.blocks.len();
         self.flow.blocks.push(record);
+        self.fence(block, style);
         block
     }
 
@@ -4646,10 +4658,12 @@ impl<M: Metrics> Builder<'_, M> {
         depth: usize,
         avoid: bool,
     ) -> Result<Sublayout, Refusal> {
+        let into = self.gap.take();
         let aside = self.put_aside();
         let result = match inside {
             None => self.block(node, measure, 0.0, depth, avoid, 0),
             Some(style) => {
+                self.fence_column(measure, into.unwrap_or_default());
                 // A record for the container itself, so the sub-flow's records
                 // are numbered from zero exactly as `block` numbers them and
                 // the line filler has an index to patch. **Not painted**: this
@@ -4698,6 +4712,7 @@ impl<M: Metrics> Builder<'_, M> {
             embeddings: std::mem::take(&mut self.embeddings),
             measured: std::mem::replace(&mut self.measured, self.measure.take()),
             reached: self.reached.take(),
+            fences: std::mem::take(&mut self.fences),
         })
     }
 
@@ -4720,6 +4735,7 @@ impl<M: Metrics> Builder<'_, M> {
         self.embeddings = aside.embeddings;
         self.measure = std::mem::replace(&mut self.measured, aside.measured);
         self.reached = aside.reached;
+        self.fences = aside.fences;
         Sublayout {
             items: std::mem::replace(&mut self.flow.items, aside.items),
             blocks: std::mem::replace(&mut self.flow.blocks, aside.blocks),
@@ -7112,6 +7128,12 @@ impl<M: Metrics> Builder<'_, M> {
         // What a trial asks is how wide the text is, and not how it is broken.
         let is_optimal = self.breaking == LineBreaking::Optimal && self.measured.is_none();
         let mut plan = optimal::Plan::default();
+        let text = Text {
+            content: &content,
+            spans: &spans,
+            pieces,
+        };
+        let mut edges = self.edges((content_x, content_width));
         while start < content.len() {
             if paragraph_starts {
                 paragraph = self.paragraph_direction(container, &content, &spans, pieces, start);
@@ -7134,6 +7156,11 @@ impl<M: Metrics> Builder<'_, M> {
             // test.
             let rtl = paragraph.unwrap_or(container.direction == Direction::Rtl)
                 && self.measured.is_none();
+            if paragraph_starts && !edges.is_none() {
+                let rest = content.get(start..).unwrap_or_default();
+                let end = rest.find(separates_paragraphs).unwrap_or(rest.len());
+                self.begin_edges(&mut edges, text, (start, start + end), rtl);
+            }
             // §9.5's other half: the measure is what the floats beside this
             // line have left of it, and where nothing is left the line goes
             // under them. Both are decided **before** the line is filled,
@@ -7150,18 +7177,20 @@ impl<M: Metrics> Builder<'_, M> {
                 start,
             )?;
             let left = &opportunities[cursor..];
+            let measure = (content_x, content_width);
+            let room = edges.room((line_x, available), measure, (indent_here, rtl));
             let planned = match is_optimal {
                 true => {
-                    let text = optimal::Context {
-                        content: &content,
-                        spans: &spans,
-                        pieces,
+                    let context = optimal::Context {
+                        text,
                         container,
                         automatic: &automatic,
+                        edges: &edges,
+                        rtl,
                         left: content_x,
                         width: content_width,
                     };
-                    self.planned(&mut plan, &text, left, start, available)?
+                    self.planned(&mut plan, &context, left, start, room)?
                 }
                 false => None,
             };
@@ -7169,7 +7198,7 @@ impl<M: Metrics> Builder<'_, M> {
                 Some(end) => end,
                 None => {
                     let breaks = (left, &automatic[..], &units[..]);
-                    self.fit(&content, &spans, pieces, breaks, start, available)
+                    self.fit(text, breaks, start, (room, &edges))
                 }
             };
             let (trim_start, trim_end) = self.trim(&content, &spans, pieces, start, end);
@@ -7189,14 +7218,16 @@ impl<M: Metrics> Builder<'_, M> {
             let hyphenated = !hard
                 && end < content.len()
                 && ends_in_hyphen(&content, &spans, pieces, &automatic, end);
+            let out = self.past_edges(&edges, text, (start, end), hyphenated, room);
+            let (set_x, set_width) = widened((line_x, available), out, rtl);
             let beyond = self.line(
                 &content,
                 &spans,
                 pieces,
                 container,
                 block,
-                line_x,
-                available,
+                set_x,
+                set_width,
                 (trim_start, trim_end),
                 (justify, (paragraph, paragraph_number), hyphenated),
                 lines_here,
@@ -7500,15 +7531,21 @@ impl<M: Metrics> Builder<'_, M> {
     /// `breaks` is the context's opportunities from the line's, its sorted
     /// automatic points, and its typographic character units' boundaries,
     /// which a break inside a word keeps to.
+    ///
+    /// What is `past` the edges of the line is in no room of it.
     fn fit(
         &mut self,
-        content: &str,
-        spans: &[(usize, usize, usize)],
-        pieces: &[Piece],
+        text: Text<'_>,
         (opportunities, automatic, units): (&[uax14::Opportunity], &[usize], &[usize]),
         start: usize,
-        available: f64,
+        (room, edges): (Room, &Edges),
     ) -> (usize, bool) {
+        let Text {
+            content,
+            spans,
+            pieces,
+        } = text;
+        let available = room.width;
         let mut cursor = start;
         let mut width = 0.0;
         let mut best: Option<usize> = None;
@@ -7533,7 +7570,9 @@ impl<M: Metrics> Builder<'_, M> {
             // each measured whole ([`Builder::measure_content`]), where this
             // sums from one opportunity to the next — and a rounding error is
             // no reason to break a line there.
-            if width - trailing + hyphen <= available + EPSILON {
+            let line = (start, opportunity.at);
+            let (opening, closing) = self.past_edges(edges, text, line, hyphen > 0.0, room);
+            if width - trailing + hyphen - (opening + closing) <= available + EPSILON {
                 if hard {
                     return (opportunity.at, true);
                 }

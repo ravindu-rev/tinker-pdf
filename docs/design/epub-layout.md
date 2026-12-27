@@ -259,6 +259,44 @@ bounds hold that for any text: a line is looked at to 256 places, a place at 32 
 the lines of a paragraph are chosen eight times. Past any of them the paragraph is broken line
 by line, from the line that was to be found to its end or to the next break that is forced.
 
+### Marks may be a little past the edges of a column
+
+The edge of a column is where the eye sees its lines begin and end, and it sees that by where
+they are dense. A line that ends in a full stop looks shorter than the one above it which ends
+in a letter, though both are flush, for the stop is ink in a tenth of the line's height. With
+`Options::optical_margins` (`Typography::optical_margins`) the first and the last glyph of a
+line are past its edges by a part of their advance, the larger the less there is of the glyph to
+make an edge (`flow::protruding`):
+
+| Glyph | At the beginning | At the end | Because |
+| --- | --- | --- | --- |
+| Full stop and comma, `،` and `۔` | — | 3/4 | a dot at the foot of the line; what is left inside is the blank that a font has before one |
+| Quotation marks and the apostrophe, `׳` and `״`; `‚` and `„` where they open | 1/2 | 1/2 | a small mark at one end of the line's height, but of two strokes or a hook: as far out as a stop it would be seen to hang |
+| Hyphens, `־` among them | 1/2 | 1/2 | one short stroke at half the height |
+| Colon, semicolon, `؛` and the middle dot | — | 1/2 | two dots at two heights |
+| En dash, guillemets, ellipsis | 1/4 | 1/4 | a stroke of the hyphen's kind and up to twice as wide, two strokes that slant, and three stops of which the last is a third: each is out by about as much as a hyphen or a stop is |
+| Em dash and `―` | 1/8 | 1/8 | the same length again, of twice the en dash |
+| Brackets, `!` and `?`, `¡` and `¿`, `؟` | 1/8 where they open | 1/8 where they close | as high as a letter, and thin or hollow |
+| Full-width stops, commas and brackets | 1/2 where they open | 1/2 where they close | that half of their em is blank |
+| Letters that reach the edge with their head or their foot alone: `A` `T` `V` `W` `Y` `v` `w` `y`, `J` at the beginning, `F` `L` `P` `r` at the end, and the Greek and Cyrillic ones of the same shapes | 1/16 | 1/16 | half of the side is hollow; a font has them against their own edge already, and a sixteenth more is what closes the notch without the letter being seen to stand out |
+
+Every other glyph is flush. The parts are sixteenths, so what a line has past an edge is the same
+on every target.
+
+**A line is broken and set as if its measure were wider by that.** So a word is on a line that
+has no room for its full stop but where that is out of it, and the demerits of a line are of what
+is between its edges. A justified line has both ends flush and so both past the edge; a ragged one
+is flush at one side, and at the other it has its mark out where it is full; and a centred one has
+the middle of what is between its edges in the middle.
+
+**There is nothing past an edge that something is at.** What may be there is what is blank: up to
+the inside of a border, the edge of a background or of a clip, a float, half of the gap to the next
+column or the rule in it, the edge of a cell, of a float or of any other box with a flow of its
+own, and the edge of the page (`flow::protruding::Fence`). The beginning of an indented line is no
+edge, and has nothing past it. Nor has a line with words of the other direction, for which of its
+glyphs are at its two ends is not known until UAX #9 has ordered it, and the painter does that. How
+wide a box is that nothing says the width of is found with every glyph between the edges.
+
 ### `Options::paginate`, and why it is a local rather than a branch
 
 EPUB RS 3.3 §8.1 makes a pre-paginated content document *"exactly one page per

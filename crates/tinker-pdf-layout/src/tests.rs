@@ -34,6 +34,7 @@ mod grounds;
 mod high;
 mod optimal;
 mod parts;
+mod protruding;
 mod standing;
 
 /// One point of advance per point of font size.

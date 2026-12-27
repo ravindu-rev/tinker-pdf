@@ -32,7 +32,8 @@ use std::collections::BTreeMap;
 
 use tinker_pdf_css::property::{TextAlign, TextJustify};
 
-use super::{ends_in_hyphen, spaces_in, Builder, Consumed, Piece, EPSILON};
+use super::protruding::{both, Closing, Edges, Room, Text};
+use super::{ends_in_hyphen, spaces_in, Builder, Consumed, EPSILON};
 use crate::metrics::Metrics;
 use crate::uax14::Opportunity;
 use crate::Refusal;
@@ -86,6 +87,23 @@ struct Stop {
     trailing: f64,
     /// The hyphen that a line has that ends here, if it has one.
     hyphen: Option<f64>,
+    /// How much of the first character after it is past the edge of a line that begins here,
+    /// and of the last before it past that of one that ends here.
+    opening: f64,
+    closing: Closing,
+    /// How many of the characters before it go against the paragraph.
+    against: usize,
+}
+
+impl Stop {
+    /// What is past the edges of the line from here to another.
+    fn past(&self, to: &Stop, room: Room) -> f64 {
+        if to.against > self.against {
+            return 0.0;
+        }
+        let (opening, closing) = both(self.opening, to.closing, self.at, room);
+        opening + closing
+    }
 }
 
 /// The places of the rest of a paragraph, from where one of its lines begins.
@@ -102,7 +120,7 @@ pub(super) struct Stops {
 struct Chosen {
     from: usize,
     to: usize,
-    width: f64,
+    room: Room,
 }
 
 /// The lines that a paragraph is broken into.
@@ -123,15 +141,17 @@ thread_local! {
     pub(crate) static LOOKED: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
 }
 
-/// The text of an inline formatting context, as [`Builder::lines`] has it.
+/// The text of an inline formatting context and what its lines are in, as
+/// [`Builder::lines`] has them.
 #[derive(Clone, Copy)]
 pub(super) struct Context<'c> {
-    pub content: &'c str,
-    pub spans: &'c [(usize, usize, usize)],
-    pub pieces: &'c [Piece],
+    pub text: Text<'c>,
     pub container: &'c Consumed,
     /// The points of `hyphens: auto`, in order.
     pub automatic: &'c [usize],
+    /// What may be past the edges of its lines, and whether those read from the right.
+    pub edges: &'c Edges,
+    pub rtl: bool,
     /// The left edge of the box that the lines are in, and how wide it is.
     pub left: f64,
     pub width: f64,
@@ -146,11 +166,11 @@ struct Way {
     demerits: f64,
     /// The one of those before it that its last line begins at, and the line's measure.
     before: usize,
-    width: f64,
+    room: Room,
 }
 
 impl<M: Metrics> Builder<'_, M> {
-    /// Where the line ends that begins at `start` and is `available` wide, and whether a break
+    /// Where the line ends that begins at `start` and has so much `room`, and whether a break
     /// is forced there; or nothing where that is [`Builder::fit`]'s to say. `opportunities`
     /// are those after the line's beginning, and `plan` is kept from line to line.
     pub(super) fn planned(
@@ -159,7 +179,7 @@ impl<M: Metrics> Builder<'_, M> {
         text: &Context<'_>,
         opportunities: &[Opportunity],
         start: usize,
-        available: f64,
+        room: Room,
     ) -> Result<Option<(usize, bool)>, Refusal> {
         if start < plan.left_until {
             return Ok(None);
@@ -169,7 +189,10 @@ impl<M: Metrics> Builder<'_, M> {
             stop.is_some_and(|stop| stop.at == start)
         };
         let next = plan.lines.last().copied().filter(begins);
-        let is_as_planned = |line: &Chosen| (line.width - available).abs() <= EPSILON;
+        let is_as_planned = |line: &Chosen| {
+            let is_as_wide = (line.room.width - room.width).abs() <= EPSILON;
+            is_as_wide && (line.room.start, line.room.end) == (room.start, room.end)
+        };
         if !next.as_ref().is_some_and(is_as_planned) {
             let from = match next {
                 Some(line) => line.from,
@@ -181,7 +204,7 @@ impl<M: Metrics> Builder<'_, M> {
             };
             plan.again += 1;
             let lines = match plan.again <= MOST_AGAIN {
-                true => self.choose(&plan.stops, from, available, text)?,
+                true => self.choose(&plan.stops, from, room, text)?,
                 false => None,
             };
             plan.lines = lines.unwrap_or_default();
@@ -203,12 +226,13 @@ impl<M: Metrics> Builder<'_, M> {
     /// The places where the paragraph may be broken from `start` on: to the first where it has
     /// to be, or to a piece that no line has room for, which is a line by itself.
     fn stops(&self, text: &Context<'_>, opportunities: &[Opportunity], start: usize) -> Stops {
-        let Context {
+        let Text {
             content,
             spans,
             pieces,
-            ..
-        } = *text;
+        } = text.text;
+        let place = (text.left, text.width);
+        let whole = text.edges.room(place, place, (0.0, text.rtl));
         let mut last = Stop {
             at: start,
             along: 0.0,
@@ -217,6 +241,9 @@ impl<M: Metrics> Builder<'_, M> {
             gained: 0.0,
             trailing: 0.0,
             hyphen: None,
+            opening: self.opening(text.edges, text.text, start),
+            closing: Closing::default(),
+            against: text.edges.against(start),
         };
         let mut out = Stops::default();
         for opportunity in opportunities {
@@ -233,9 +260,6 @@ impl<M: Metrics> Builder<'_, M> {
                 && ends_in_hyphen(content, spans, pieces, text.automatic, at);
             let hyphen = self.hyphen_width(content, spans, pieces, text.automatic, at);
             let hyphen = is_hyphenated.then_some(hyphen);
-            if first - trailing + hyphen.unwrap_or(0.0) > text.width + EPSILON {
-                break;
-            }
             let next = Stop {
                 at,
                 along: last.along + along,
@@ -244,7 +268,14 @@ impl<M: Metrics> Builder<'_, M> {
                 gained: 0.0,
                 trailing,
                 hyphen,
+                opening: self.opening(text.edges, text.text, at),
+                closing: self.closing(text.edges, text.text, (last.at, at), is_hyphenated),
+                against: text.edges.against(at),
             };
+            let natural = first - trailing + hyphen.unwrap_or(0.0);
+            if natural - last.past(&next, whole) > text.width + EPSILON {
+                break;
+            }
             last.first = first - trailing;
             last.gained = along - first;
             out.stops.push(last);
@@ -260,13 +291,18 @@ impl<M: Metrics> Builder<'_, M> {
 
     /// How wide the spaces are that a justified line stretches in some of the text.
     fn stretched(&self, text: &Context<'_>, from: usize, to: usize) -> f64 {
-        let first = text.spans.partition_point(|&(_, end, _)| end <= from);
-        let spans = text.spans.get(first..).unwrap_or_default().iter();
+        let Text {
+            content,
+            spans,
+            pieces,
+        } = text.text;
+        let first = spans.partition_point(|&(_, end, _)| end <= from);
+        let spans = spans.get(first..).unwrap_or_default().iter();
         let widths = spans.take_while(|(start, ..)| *start < to).map(|span| {
             let (start, end, piece) = *span;
-            let slice = text.content.get(start.max(from)..end.min(to));
+            let slice = content.get(start.max(from)..end.min(to));
             let count = spaces_in(slice.unwrap_or_default());
-            match text.pieces.get(piece).map(|piece| &piece.style) {
+            match pieces.get(piece).map(|piece| &piece.style) {
                 Some(style) if count > 0 && style.text_justify != TextJustify::None => {
                     let spacing = style.letter_spacing + style.word_spacing;
                     count as f64 * (self.advance_of(" ", &style.font()) + spacing).max(0.0)
@@ -278,13 +314,13 @@ impl<M: Metrics> Builder<'_, M> {
     }
 
     /// The lines from the stop `from` on whose demerits are the least in all, the last one
-    /// first, where the first of them is `available` wide; or none where one of the bounds is
-    /// passed, or the first line has no room for anything.
+    /// first, where the first of them has so much `available`; or none where one of the bounds
+    /// is passed, or the first line has no room for anything.
     fn choose(
         &mut self,
         stops: &Stops,
         from: usize,
-        available: f64,
+        available: Room,
         text: &Context<'_>,
     ) -> Result<Option<Vec<Chosen>>, Refusal> {
         let container = text.container;
@@ -301,7 +337,7 @@ impl<M: Metrics> Builder<'_, M> {
             y: self.cursor(),
             demerits: 0.0,
             before: 0,
-            width: 0.0,
+            room: Room::of(0.0),
         }];
         let mut at: Vec<Vec<usize>> = vec![Vec::new(); last + 1];
         if let Some(first) = at.get_mut(from) {
@@ -320,7 +356,7 @@ impl<M: Metrics> Builder<'_, M> {
                     demerits: so_far,
                     ..
                 } = ways[way];
-                let (width, y) = match way {
+                let (room, y) = match way {
                     0 => (available, y),
                     _ => self.room_at(&mut bands, y, stop.first, text)?,
                 };
@@ -332,14 +368,15 @@ impl<M: Metrics> Builder<'_, M> {
                 for (count, (end, to)) in ends.enumerate() {
                     steps += 1;
                     let natural = to.along - stop.along - stop.gained - to.trailing;
-                    if natural > width + EPSILON {
+                    let natural = natural - stop.past(to, room);
+                    if natural > room.width + EPSILON {
                         break;
                     }
                     if count >= MOST_ON_A_LINE {
                         self.charge(steps)?;
                         return Ok(None);
                     }
-                    let slack = width - natural - to.hyphen.unwrap_or(0.0);
+                    let slack = room.width - natural - to.hyphen.unwrap_or(0.0);
                     if slack < -EPSILON {
                         continue;
                     }
@@ -358,7 +395,7 @@ impl<M: Metrics> Builder<'_, M> {
                         y: below,
                         demerits: so_far + own,
                         before: way,
-                        width,
+                        room,
                     };
                     let Some(others) = at.get_mut(end) else {
                         break;
@@ -391,15 +428,12 @@ impl<M: Metrics> Builder<'_, M> {
         let mut way = least.unwrap_or(0);
         while way != 0 {
             let Way {
-                stop,
-                before,
-                width,
-                ..
+                stop, before, room, ..
             } = ways[way];
             lines.push(Chosen {
                 from: ways[before].stop,
                 to: stop,
-                width,
+                room,
             });
             way = before;
         }
@@ -419,30 +453,33 @@ impl<M: Metrics> Builder<'_, M> {
     /// [`Builder::beside`] has it.
     fn room_at(
         &mut self,
-        bands: &mut BTreeMap<u64, (f64, Option<f64>)>,
+        bands: &mut BTreeMap<u64, (Room, Option<f64>)>,
         mut y: f64,
         word: f64,
         text: &Context<'_>,
-    ) -> Result<(f64, f64), Refusal> {
+    ) -> Result<(Room, f64), Refusal> {
+        let place = (text.left, text.width);
+        let room_of = |line| text.edges.room(line, place, (0.0, text.rtl));
         if y == f64::INFINITY || self.floats.is_empty() {
-            return Ok((text.width, y));
+            return Ok((room_of(place), y));
         }
         let height = text.container.line_height.max(0.0);
         let (left, right) = (text.left, text.left + text.width);
         loop {
-            let (width, next) = match bands.get(&y.to_bits()) {
+            let (room, next) = match bands.get(&y.to_bits()) {
                 Some(band) => *band,
                 None => {
                     self.budget.spend_layout(3 * self.floats.len())?;
                     let (from, to) = self.floats.band(y, y + height, left, right);
-                    let band = ((to - from).max(0.0), self.floats.next_bottom(y));
+                    let room = room_of((from, (to - from).max(0.0)));
+                    let band = (room, self.floats.next_bottom(y));
                     bands.insert(y.to_bits(), band);
                     band
                 }
             };
             match next {
-                Some(next) if word > width + EPSILON => y = next,
-                _ => return Ok((width, y)),
+                Some(next) if word > room.width + EPSILON => y = next,
+                _ => return Ok((room, y)),
             }
         }
     }

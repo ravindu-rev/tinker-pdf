@@ -186,8 +186,12 @@ once, those with the least demerits in all — how loose each is, and whether it
 ends in a hyphen that the break puts there — so a line gives up a word where the
 next is the better for it (`line_breaking.rs`'s
 `no_way_to_break_a_paragraph_is_better`, which tries every way;
-`docs/design/epub-layout.md` has the measure and its bounds). A pre-paginated
-page is as its publisher set it. Advances come from the face
+`docs/design/epub-layout.md` has the measure and its bounds). **A line's marks
+are between its edges, unless `Typography::optical_margins` is asked for**: then
+a full stop, a quotation mark, a hyphen and the like, and letters with a hollow
+side, are past the edge by a stated part of their width, and never over anything
+that is beside the column (`each_mark_is_past_the_edge_by_what_the_table_has`).
+A pre-paginated page is as its publisher set it. Advances come from the face
 (embedded, host-provided, or the standard-14 metrics for an unembedded
 family), one per character. Which face a character is drawn in is
 `css-fonts-4` §5's per-character walk of its run's `font-family` list — the
@@ -1488,7 +1492,8 @@ let pdf = doc.editor().save(&Default::default());
 
 `OpenOptions { page, font_size, fonts, resources, typography }`
 (`#[non_exhaustive]`; `at_page`, `with_fonts`, `with_resources`,
-`with_typography`), `Typography { line_breaking }`, `Document::open_with`,
+`with_typography`), `Typography { line_breaking, optical_margins }`,
+`Document::open_with`,
 `Document::archive() -> Option<&ArchiveReport>`. `tinker_pdf::epub` exposes
 `DEFAULT_PAGE`, `DEFAULT_FONT_SIZE`, `PAGE_MARGIN`, `MAX_PAGE_SIDE`, `Limits`,
 `BookLayout`, `BookCost`, `BookOptionDefect`, `SpineDefect` and the `ocf`,
