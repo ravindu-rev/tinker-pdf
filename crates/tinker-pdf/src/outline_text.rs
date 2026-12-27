@@ -93,6 +93,23 @@ pub struct OutlineReport {
 }
 
 /// Text that a conversion left as it was.
+///
+/// Text whose font is nowhere stays text, and what is told of it says where:
+///
+/// ```
+/// # use tinker_pdf::outline_text::{self, OutlineOptions, TextLeft, WhyLeft};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"BT /Gone 12 Tf 20 40 Td (Dear Ada) Tj ET"));
+/// # let document = Document::open(builder.finish())?;
+/// # let mut editor = document.editor();
+/// let left: Vec<TextLeft> = outline_text::apply(&mut editor, &OutlineOptions::default())?.left;
+/// assert_eq!((left.len(), left[0].why), (1, WhyLeft::NoOutline));
+/// let page = editor.page_ref(0).ok_or("no page")?;
+/// let holds = [editor.page_contents(page), vec![page]].concat();
+/// assert!(holds.contains(&left[0].within));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TextLeft {
     /// The page or the content stream it is in.
@@ -102,6 +119,19 @@ pub struct TextLeft {
 }
 
 /// Why text stays text.
+///
+/// ```
+/// # use tinker_pdf::outline_text::{self, OutlineOptions, WhyLeft};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |page| page.raw(b"BT /Gone 12 Tf 20 40 Td (Dear Ada) Tj ET"));
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// // Whether all of a document's text would be outlines if its fonts were at hand.
+/// let left = outline_text::apply(&mut editor, &OutlineOptions::default())?.left;
+/// let lacks_a_font = left.iter().filter(|text| text.why == WhyLeft::NoOutline).count();
+/// assert_eq!(lacks_a_font, left.len());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum WhyLeft {
@@ -219,6 +249,26 @@ pub fn apply(
 
 /// Draws the text of page `index` as outlines, as [`apply`] does, and leaves the
 /// fonts named: what other pages draw too is copied for this one.
+///
+/// ```
+/// # use tinker_pdf::outline_text::{self, OutlineOptions};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let program = std::fs::read(path)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_embedded_font(b"F", b"Two", &program);
+/// # for _ in 0..2 {
+/// #     builder.add_page(200.0, 100.0, |page| page.text(b"F", 24.0, 20.0, 40.0, "AAA"));
+/// # }
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// // The cover alone, so that what it says can be laid out by nobody.
+/// let done = outline_text::page(&mut editor, 0, &OutlineOptions::default())?;
+/// assert_eq!((done.outlined, done.left.len()), (3, 0));
+/// let document = Document::open(editor.save(&Default::default()))?;
+/// let texts: Vec<String> = document.pages().iter().map(|page| page.text().plain_text()).collect();
+/// assert_eq!((texts[0].trim(), texts[1].trim()), ("", "AAA"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 ///

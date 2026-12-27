@@ -31,6 +31,27 @@ const LARGER: u64 = 115;
 const ALIKE: u64 = 105;
 
 /// How [`generate`] finds the headings of a document.
+///
+/// ```
+/// # use tinker_pdf::bookmarks::{self, GenerateOptions, HeadingSource};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(400.0, 600.0, |page| {
+/// #     page.tagged(b"H1", |page| page.text(b"F", 11.0, 40.0, 500.0, "Rivers"));
+/// #     page.tagged(b"H2", |page| page.text(b"F", 11.0, 40.0, 480.0, "Long ones"));
+/// #     page.tagged(b"P", |page| page.text(b"F", 11.0, 40.0, 460.0, "They are long."));
+/// # });
+/// # let document = Document::open(builder.finish())?;
+/// // The outermost headings alone, of a document that says which they are.
+/// let options = GenerateOptions { levels: 1, ..GenerateOptions::default() };
+/// let outline = bookmarks::generate(&document, &options);
+/// assert_eq!(outline.headings.iter().map(|h| h.title.as_str()).collect::<Vec<_>>(), ["Rivers"]);
+/// // By how they are set it has none, since all its text is as large.
+/// let options = GenerateOptions { hide_structure: true, ..GenerateOptions::default() };
+/// assert!(bookmarks::generate(&document, &options).headings.is_empty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GenerateOptions {
     /// The deepest level that is in the outline, from 1 to 6. The headings below it
@@ -53,6 +74,25 @@ impl Default for GenerateOptions {
 
 /// An outline generated from the headings of a document ([`generate`]). It is none
 /// the document has.
+///
+/// ```
+/// # use tinker_pdf::bookmarks::{self, Generated, Heading, HeadingSource};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(400.0, 600.0, |page| {
+/// #     page.tagged(b"H1", |page| page.text(b"F", 11.0, 40.0, 500.0, "Rivers"));
+/// #     page.tagged(b"H2", |page| page.text(b"F", 11.0, 40.0, 480.0, "Long ones"));
+/// #     page.tagged(b"P", |page| page.text(b"F", 11.0, 40.0, 460.0, "They are long."));
+/// # });
+/// # let document = Document::open(builder.finish())?;
+/// let made: Generated = bookmarks::generate(&document, &Default::default());
+/// // One entry with the other under it, and both of them as they were found.
+/// assert_eq!((made.entries.len(), made.entries[0].children.len()), (1, 1));
+/// let stated = |heading: &Heading| heading.source == HeadingSource::Stated;
+/// assert_eq!(made.headings.iter().filter(|heading| stated(heading)).count(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Generated {
     /// An entry for each heading, each under the last heading before it that is of a
@@ -64,6 +104,22 @@ pub struct Generated {
 }
 
 /// A heading that is an entry of a [`Generated`] outline.
+///
+/// ```
+/// # use tinker_pdf::bookmarks::{self, Heading, HeadingSource};
+/// # use tinker_pdf::{Document, DocumentBuilder, Target};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(400.0, 600.0, |page| {
+/// #     page.tagged(b"H1", |page| page.text(b"F", 11.0, 40.0, 500.0, "Rivers"));
+/// # });
+/// # let document = Document::open(builder.finish())?;
+/// let mut headings = bookmarks::generate(&document, &Default::default()).headings;
+/// let Heading { title, level, target, source } = headings.remove(0);
+/// assert_eq!((title.as_str(), level, source), ("Rivers", 1, HeadingSource::Stated));
+/// assert!(matches!(target, Some(Target::Page { index: 0, .. })));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Heading {
     /// What it says, on one line.
@@ -78,6 +134,26 @@ pub struct Heading {
 }
 
 /// Who says that a text is a heading.
+///
+/// ```
+/// # use tinker_pdf::bookmarks::{self, HeadingSource};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # builder.add_page(400.0, 600.0, |page| {
+/// #     page.text(b"F", 24.0, 40.0, 500.0, "Rivers");
+/// #     for line in 1..4 {
+/// #         let y = 500.0 - 14.0 * f64::from(line);
+/// #         page.text(b"F", 11.0, 40.0, y, "They are long, and there are many of them.");
+/// #     }
+/// # });
+/// # let document = Document::open(builder.finish())?;
+/// // Whether somebody should look an outline over, since it was made of large letters.
+/// let headings = bookmarks::generate(&document, &Default::default()).headings;
+/// let is_guessed = headings.iter().any(|heading| heading.source == HeadingSource::Inferred);
+/// assert!(is_guessed);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum HeadingSource {
     /// The document: an `H` of its structure tree, or an `H1` to an `H6`.
@@ -101,6 +177,32 @@ pub enum HeadingSource {
 /// two a heading is.
 ///
 /// A heading that says nothing is none.
+///
+/// A report that has headings and no outline gets one:
+///
+/// ```
+/// # use tinker_pdf::bookmarks::{self, GenerateOptions};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_base_font(b"F", b"Helvetica");
+/// # for (chapter, y) in [("Rivers", 500.0), ("Lakes", 400.0)] {
+/// #     builder.add_page(400.0, 600.0, |page| {
+/// #         page.text(b"F", 24.0, 40.0, y, chapter);
+/// #         for line in 1..4 {
+/// #             let y = y - 14.0 * f64::from(line);
+/// #             page.text(b"F", 11.0, 40.0, y, "They are long, and there are many of them.");
+/// #         }
+/// #     });
+/// # }
+/// # let document = Document::open(builder.finish())?;
+/// let outline = bookmarks::generate(&document, &GenerateOptions::default());
+/// let mut editor = document.editor();
+/// assert!(editor.set_outline(&outline.entries));
+/// let document = Document::open(editor.save(&Default::default()))?;
+/// let titles: Vec<String> = document.outline().into_iter().map(|item| item.title).collect();
+/// assert_eq!(titles, ["Rivers", "Lakes"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn generate(document: &Document, options: &GenerateOptions) -> Generated {
     let mut headings = Vec::new();

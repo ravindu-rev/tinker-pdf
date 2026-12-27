@@ -35,6 +35,36 @@ const MAX_STATED_CODES: usize = 1 << 16;
 /// change, before [`write_matched_to_unicode`] writes it.
 ///
 /// [`Document::outline_matches`]: crate::Document::outline_matches
+///
+/// What a document's glyphs were found to be, for somebody to put right before it is written:
+///
+/// ```
+/// # use tinker_pdf::{write_matched_to_unicode, Document, DocumentBuilder, FontMetrics, Glyph};
+/// # use tinker_pdf::OutlineMatches;
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(path)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_cid_font(b"F", b"Two", &face);
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.glyphs(b"F", 24.0, 20.0, 40.0, &[Glyph { id: 1, text: "A" }]);
+/// # });
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # editor.remove_entry("/Root/Pages/Kids/0/Resources/Font/F/ToUnicode")?;
+/// # let faces = vec![FontMetrics::from_bytes(face)?];
+/// # let document = Document::open(editor.save(&Default::default()))?.with_known_faces(faces);
+/// let mut matches: OutlineMatches = document.outline_matches();
+/// assert!(matches.whole && matches.direct.is_empty());
+/// // It is drawn as an A, and is a Greek one in this book.
+/// for text in matches.fonts.values_mut().flat_map(|font| font.texts.values_mut()) {
+///     assert_eq!(text, "A");
+///     *text = "\u{391}".to_string();
+/// }
+/// let mut editor = document.editor();
+/// write_matched_to_unicode(&mut editor, &matches);
+/// let document = Document::open(editor.save(&Default::default()))?;
+/// assert_eq!(document.pages()[0].text().plain_text().trim(), "\u{391}");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OutlineMatches {
     /// Each font object a glyph of which was matched, and what its codes
@@ -54,6 +84,27 @@ pub struct OutlineMatches {
 
 /// What the codes a document shows of one font, and states no text for, read
 /// as by the outlines of the glyphs they select.
+///
+/// ```
+/// # use tinker_pdf::{Document, DocumentBuilder, FontMetrics, Glyph, MatchedFont};
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(path)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_cid_font(b"F", b"Two", &face);
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.glyphs(b"F", 24.0, 20.0, 40.0, &[1, 3].map(|id| Glyph { id, text: "A" }));
+/// # });
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # editor.remove_entry("/Root/Pages/Kids/0/Resources/Font/F/ToUnicode")?;
+/// # let faces = vec![FontMetrics::from_bytes(face)?];
+/// # let document = Document::open(editor.save(&Default::default()))?.with_known_faces(faces);
+/// // Of two glyphs one is known, and the other is a shape that no letter has.
+/// let matches = document.outline_matches();
+/// let font: &MatchedFont = matches.fonts.values().next().ok_or("nothing was read")?;
+/// assert_eq!(font.texts.values().collect::<Vec<_>>(), ["A"]);
+/// assert_eq!(font.unread.len(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MatchedFont {
     /// The codes whose glyph a known one draws, and the text it stands for.
@@ -65,6 +116,31 @@ pub struct MatchedFont {
 }
 
 /// What [`write_matched_to_unicode`] did with one font.
+///
+/// ```
+/// # use tinker_pdf::{write_matched_to_unicode, CorrectionOutcome, Document, DocumentBuilder};
+/// # use tinker_pdf::{FontMetrics, Glyph};
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(path)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_cid_font(b"F", b"Two", &face);
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.glyphs(b"F", 24.0, 20.0, 40.0, &[Glyph { id: 1, text: "A" }]);
+/// # });
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # editor.remove_entry("/Root/Pages/Kids/0/Resources/Font/F/ToUnicode")?;
+/// # let faces = vec![FontMetrics::from_bytes(face)?];
+/// # let document = Document::open(editor.save(&Default::default()))?.with_known_faces(faces);
+/// # let mut editor = document.editor();
+/// // How many codes of a document have a text now, and had none.
+/// let outcomes = write_matched_to_unicode(&mut editor, &document.outline_matches());
+/// let stated = outcomes.values().map(|outcome| match outcome {
+///     CorrectionOutcome::Stated { added, .. } => added.len(),
+///     _ => 0,
+/// });
+/// assert_eq!(stated.sum::<usize>(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CorrectionOutcome {
@@ -156,16 +232,30 @@ impl OutlineMatches {
 /// guessed at it where the font had no `/ToUnicode` may not where it has one:
 /// a caller that knows its text puts it among the matched ones.
 ///
-/// ```no_run
+/// ```
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// use tinker_pdf::{write_matched_to_unicode, Document, WriteOptions};
-/// let document = Document::open(std::fs::read("in.pdf")?)?;
+/// # use tinker_pdf::{DocumentBuilder, FontMetrics, Glyph};
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let face = std::fs::read(path)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_cid_font(b"F", b"Two", &face);
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.glyphs(b"F", 24.0, 20.0, 40.0, &[Glyph { id: 1, text: "A" }]);
+/// # });
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # editor.remove_entry("/Root/Pages/Kids/0/Resources/Font/F/ToUnicode")?;
+/// # let faces = vec![FontMetrics::from_bytes(face)?];
+/// # let document = Document::open(editor.save(&WriteOptions::default()))?;
+/// # let document = document.with_known_faces(faces);
+/// // A page that shows an A, and does not say that it is one.
+/// let text = |document: &Document| document.pages()[0].text().plain_text();
+/// assert_ne!(text(&document).trim(), "A");
 /// let matches = document.outline_matches();
 /// let mut editor = document.editor();
-/// for (font, outcome) in write_matched_to_unicode(&mut editor, &matches) {
-///     println!("{font:?}: {outcome:?}");
-/// }
-/// std::fs::write("out.pdf", editor.save(&WriteOptions::default()))?;
+/// assert_eq!(write_matched_to_unicode(&mut editor, &matches).len(), 1);
+/// let corrected = Document::open(editor.save(&WriteOptions::default()))?;
+/// assert_eq!(text(&corrected).trim(), "A");
 /// # Ok(())
 /// # }
 /// ```

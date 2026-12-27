@@ -11,6 +11,17 @@ use crate::{DestKind, OutlineEntry, OutlineStyle, Target};
 
 /// The version of the JSON object an outline is written as. It changes when a key
 /// changes meaning or goes away; a new key does not change it.
+///
+/// ```
+/// # use tinker_pdf::bookmarks::{self, ImportDefect, OutlineFormat, OUTLINE_FORMAT_VERSION};
+/// let text = |version: u32| {
+///     format!(r#"{{"format":"tinker-pdf/outline","version":{version},"items":[]}}"#)
+/// };
+/// let read = |version: u32| bookmarks::import(&text(version), OutlineFormat::Json);
+/// assert_eq!(read(OUTLINE_FORMAT_VERSION), Ok(vec![]));
+/// let newer = read(OUTLINE_FORMAT_VERSION + 1).map_err(|error| error.defect);
+/// assert_eq!(newer, Err(ImportDefect::Version));
+/// ```
 pub const OUTLINE_FORMAT_VERSION: u32 = 1;
 
 /// What the JSON object says it is.
@@ -62,6 +73,18 @@ pub enum OutlineFormat {
 impl OutlineFormat {
     /// The form `text` is in: JSON where it begins with a `{`, after any space, and
     /// lines otherwise, which [`export`] begins none of with one.
+    ///
+    /// ```
+    /// # use tinker_pdf::bookmarks::{self, OutlineFormat};
+    /// // Whatever somebody has kept an outline as.
+    /// let read = |text: &str| bookmarks::import(text, OutlineFormat::of(text));
+    /// let lines = read("Rivers\tpage 3\n")?;
+    /// assert_eq!(OutlineFormat::of("Rivers\tpage 3\n"), OutlineFormat::Text);
+    /// let object = bookmarks::export(&lines, OutlineFormat::Json);
+    /// assert_eq!(OutlineFormat::of(&object), OutlineFormat::Json);
+    /// assert_eq!(read(&object)?, lines);
+    /// # Ok::<(), tinker_pdf::bookmarks::ImportError>(())
+    /// ```
     #[must_use]
     pub fn of(text: &str) -> OutlineFormat {
         let begins = text.strip_prefix('\u{FEFF}').unwrap_or(text).trim_start();
@@ -73,6 +96,16 @@ impl OutlineFormat {
 }
 
 /// Why a text is no outline ([`import`]).
+///
+/// ```
+/// # use tinker_pdf::bookmarks::{self, ImportDefect, ImportError, OutlineFormat};
+/// // What somebody is told whose third line is no entry.
+/// let typed = "Rivers\tpage 3\nLakes\tpage 9\nSeas\tpage zero\n";
+/// let ImportError { line, defect } =
+///     bookmarks::import(typed, OutlineFormat::Text).err().ok_or("it reads")?;
+/// assert_eq!((line, defect), (3, ImportDefect::Value("page".to_string())));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportError {
     /// The line it is none on, counted from 1.
@@ -82,6 +115,17 @@ pub struct ImportError {
 }
 
 /// What is wrong on a line that is no part of an outline ([`ImportError`]).
+///
+/// ```
+/// # use tinker_pdf::bookmarks::{self, ImportDefect, OutlineFormat};
+/// let wrong = |typed: &str| {
+///     bookmarks::import(typed, OutlineFormat::Text).err().map(|error| error.defect)
+/// };
+/// assert_eq!(wrong("Rivers\tpage 3\turi https://example.com/\n"), Some(ImportDefect::TwoTargets));
+/// assert_eq!(wrong("Rivers\tbold\tbold\n"), Some(ImportDefect::Twice("bold".to_string())));
+/// let further_out = "Rivers\n    Long ones\n  Short ones\n";
+/// assert_eq!(wrong(further_out), Some(ImportDefect::Indentation));
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ImportDefect {
@@ -159,6 +203,24 @@ impl std::error::Error for ImportError {}
 ///
 /// A space in a URI is `%20` in them, and a number that is none, which no outline
 /// is written with, one a reader leaves as it is.
+///
+/// ```
+/// # use tinker_pdf::bookmarks::{self, OutlineFormat};
+/// # use tinker_pdf::{DestKind, OutlineEntry, OutlineStyle, Target};
+/// let long = OutlineEntry {
+///     title: "Long ones".to_string(),
+///     target: Some(Target::Page { index: 6, view: DestKind::Fit }),
+///     ..OutlineEntry::default()
+/// };
+/// let rivers = OutlineEntry {
+///     title: "Rivers".to_string(),
+///     style: OutlineStyle { bold: true, ..OutlineStyle::default() },
+///     children: vec![long],
+///     ..OutlineEntry::default()
+/// };
+/// let text = bookmarks::export(&[rivers], OutlineFormat::Text);
+/// assert_eq!(text, "Rivers\tbold\n  Long ones\tpage 7\n");
+/// ```
 #[must_use]
 pub fn export(entries: &[OutlineEntry], format: OutlineFormat) -> String {
     let mut out = String::new();
@@ -210,6 +272,18 @@ pub fn export(entries: &[OutlineEntry], format: OutlineFormat) -> String {
 /// Windows editor ends one.
 ///
 /// [`DocumentEditor::set_outline`]: crate::DocumentEditor::set_outline
+///
+/// ```
+/// # use tinker_pdf::bookmarks::{self, OutlineFormat};
+/// # use tinker_pdf::{DestKind, Target};
+/// let typed = "Rivers\t3\n  Long ones\tpage 7 XYZ 72 640\nElsewhere\turi https://example.com/\n";
+/// let entries = bookmarks::import(typed, OutlineFormat::Text)?;
+/// // Pages are counted from 1 where people write them, and from 0 here.
+/// assert_eq!(entries[0].target, Some(Target::Page { index: 2, view: DestKind::Fit }));
+/// let view = DestKind::Xyz { left: Some(72.0), top: Some(640.0), zoom: None };
+/// assert_eq!(entries[0].children[0].target, Some(Target::Page { index: 6, view }));
+/// # Ok::<(), tinker_pdf::bookmarks::ImportError>(())
+/// ```
 ///
 /// # Errors
 ///

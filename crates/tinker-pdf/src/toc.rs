@@ -49,21 +49,38 @@ const CLEAR: f64 = 0.35;
 
 /// How a document's outline is set on pages of its own.
 ///
-/// ```no_run
+/// ```
 /// use tinker_pdf::toc::TableOfContents;
 /// use tinker_pdf::typeset::{TextFont, TextStyle};
 /// use tinker_pdf::{Document, WriteOptions};
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let document = Document::open(std::fs::read("handbook.pdf")?)?;
+/// # let japanese = tinker_pdf::CharacterCollection {
+/// #     registry: "Adobe".to_owned(),
+/// #     ordering: "Japan1".to_owned(),
+/// #     supplement: Some(6),
+/// # };
+/// # let font = TextFont::cjk(tinker_pdf::CjkFont::new("Ryumin-Light", &japanese)?);
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # for _ in 0..3 {
+/// #     builder.add_page(400.0, 600.0, |_| {});
+/// # }
+/// # let outline = "Rivers\tpage 2\nLakes\tpage 3\n";
+/// # let form = tinker_pdf::bookmarks::OutlineFormat::Text;
+/// # builder.set_outline(tinker_pdf::bookmarks::import(outline, form)?);
+/// # let document = Document::open(builder.finish())?;
+/// // A handbook of three pages, whose contents go behind its cover.
 /// let mut editor = document.editor();
-/// let font = TextFont::new(std::fs::read("NotoSans-Regular.ttf")?)?;
-///
 /// let mut contents = TableOfContents::new(&TextStyle::new(&font, 11.0));
 /// contents.heading = Some(("Contents".to_string(), TextStyle::new(&font, 18.0)));
 /// let inserted = contents.insert(&mut editor, 1)?;
-/// println!("{} pages of contents", inserted.pages.len());
-/// std::fs::write("out.pdf", editor.save(&WriteOptions::default()))?;
+/// assert_eq!((inserted.pages, inserted.entries), (1..2, 2));
+///
+/// let document = Document::open(editor.save(&WriteOptions::default()))?;
+/// let page = document.page(1).expect("the contents");
+/// let text = page.text().plain_text();
+/// assert!(text.starts_with("Contents") && text.contains("Lakes"));
+/// assert_eq!(page.links().len(), 2);
 /// # Ok(())
 /// # }
 /// ```
@@ -91,6 +108,25 @@ pub struct TableOfContents {
 }
 
 /// What [`TableOfContents::insert`] put into a document.
+///
+/// ```
+/// # use tinker_pdf::bookmarks::{self, OutlineFormat};
+/// # use tinker_pdf::toc::{InsertedContents, TableOfContents};
+/// # use tinker_pdf::typeset::{TextFont, TextStyle};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let font = TextFont::new(std::fs::read(path)?)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(400.0, 600.0, |_| {});
+/// # builder.set_outline(bookmarks::import("AAA\tpage 1\nAB\tpage 1\n", OutlineFormat::Text)?);
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// // `font` has an A, a space, and no other letter.
+/// let contents = TableOfContents::new(&TextStyle::new(&font, 11.0));
+/// let done: InsertedContents = contents.insert(&mut editor, 0)?;
+/// assert_eq!((done.pages, done.entries), (0..1, 2));
+/// assert!(done.missing.contains(&'B') && !done.missing.contains(&'A'));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InsertedContents {
     /// The pages of the contents, by their places in the document they are
@@ -104,6 +140,21 @@ pub struct InsertedContents {
 }
 
 /// Why a document was given no table of contents. Nothing of it was changed.
+///
+/// ```
+/// # use tinker_pdf::toc::{TableOfContents, TocError};
+/// # use tinker_pdf::typeset::{TextFont, TextStyle};
+/// # use tinker_pdf::{Document, DocumentBuilder};
+/// # let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/formats/colour.ttf");
+/// # let font = TextFont::new(std::fs::read(path)?)?;
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(400.0, 600.0, |_| {});
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// let contents = TableOfContents::new(&TextStyle::new(&font, 11.0));
+/// assert!(matches!(contents.insert(&mut editor, 0), Err(TocError::NoOutline)));
+/// assert_eq!(editor.page_count(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum TocError {

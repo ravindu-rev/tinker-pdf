@@ -7,9 +7,6 @@ tinker_pdf::archival
 tinker_pdf::artwork
 tinker_pdf::barcode
 tinker_pdf::bilevel
-tinker_pdf::bookmarks
-tinker_pdf::bookmarks::forms
-tinker_pdf::bookmarks::headings
 tinker_pdf::cache
 tinker_pdf::cbz
 tinker_pdf::cbz::comic_info
@@ -105,8 +102,6 @@ tinker_pdf::netpbm
 tinker_pdf::ocr::import
 tinker_pdf::ocr::layer
 tinker_pdf::ofd
-tinker_pdf::outline_matches
-tinker_pdf::outline_text
 tinker_pdf::output_intents
 tinker_pdf::output_intents::inks
 tinker_pdf::page_objects
@@ -172,7 +167,6 @@ tinker_pdf::text_order
 tinker_pdf::three_d
 tinker_pdf::three_d::on_page
 tinker_pdf::thumbnails
-tinker_pdf::toc
 tinker_pdf::trace_out
 tinker_pdf::typeset
 tinker_pdf::typeset::text_box

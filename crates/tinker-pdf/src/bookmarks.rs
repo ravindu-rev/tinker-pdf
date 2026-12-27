@@ -7,19 +7,21 @@
 //! reads them from it, in one of the two forms of an [`OutlineFormat`]: what is
 //! imported is what was exported.
 //!
-//! ```no_run
+//! ```
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! use tinker_pdf::bookmarks::{self, OutlineFormat};
 //! use tinker_pdf::{Document, WriteOptions};
-//! let document = Document::open(std::fs::read("manual.pdf")?)?;
+//! # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/outline-3level.pdf");
+//! let document = Document::open(std::fs::read(file)?)?;
 //! let outline = bookmarks::of(&document);
 //! let text = bookmarks::export(&outline.entries, OutlineFormat::Text);
-//! std::fs::write("outline.txt", &text)?;
-//! // … and once it has been edited:
-//! let entries = bookmarks::import(&std::fs::read_to_string("outline.txt")?, OutlineFormat::Text)?;
+//! // An entry a line, which somebody writes another behind.
+//! let text = format!("{text}Index\tpage 1\n");
+//! let entries = bookmarks::import(&text, OutlineFormat::Text)?;
 //! let mut editor = document.editor();
-//! editor.set_outline(&entries);
-//! std::fs::write("manual-2.pdf", editor.save(&WriteOptions::default()))?;
+//! assert!(editor.set_outline(&entries));
+//! let edited = Document::open(editor.save(&WriteOptions::default()))?;
+//! assert_eq!(edited.outline().len(), document.outline().len() + 1);
 //! # Ok(())
 //! # }
 //! ```
@@ -41,6 +43,26 @@ pub use forms::{export, import, ImportDefect, ImportError, OutlineFormat, OUTLIN
 pub use headings::{generate, GenerateOptions, Generated, Heading, HeadingSource};
 
 /// A document's outline as what writes one takes it ([`of`]).
+///
+/// Whether an outline can be written again without losing anything of it:
+///
+/// ```
+/// # use tinker_pdf::bookmarks::{self, Bookmarks, OutlineFormat, Unwritten};
+/// # use tinker_pdf::{Dict, Document, DocumentBuilder, Name, Object};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.set_outline(bookmarks::import("One\tpage 1\nTwo\n", OutlineFormat::Text)?);
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # let kind = (editor.intern(b"S"), Object::Name(editor.intern(b"JavaScript")));
+/// # let action = Object::Dict(Dict::from_entries([kind]));
+/// # editor.set_entry("/Root/Outlines/Last/A", action)?;
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// let Bookmarks { entries, left_out } = bookmarks::of(&document);
+/// assert_eq!(entries.len(), 2);
+/// assert_eq!((left_out[0].place.as_slice(), left_out[0].title.as_str()), (&[1][..], "Two"));
+/// assert_eq!(left_out[0].what, Unwritten::Action(b"JavaScript".to_vec()));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Bookmarks {
     /// The entries at the top of it, each with those under it.
@@ -52,6 +74,22 @@ pub struct Bookmarks {
 
 /// Something an entry of a document's outline says and an [`OutlineEntry`] does
 /// not: an outline written from the entries is without it.
+///
+/// ```
+/// # use tinker_pdf::bookmarks::{self, LeftOut, OutlineFormat};
+/// # use tinker_pdf::{Document, DocumentBuilder, Object};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.set_outline(bookmarks::import("One\n  Deeper\tpage 1\n", OutlineFormat::Text)?);
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # editor.set_entry("/Root/Outlines/First/First/Dest", Object::Array(vec![Object::Int(7)]))?;
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// // The first entry under the first one is to go to an eighth page, of one.
+/// let LeftOut { place, title, .. } = bookmarks::of(&document).left_out.remove(0);
+/// let numbered: Vec<String> = place.iter().map(|at| (at + 1).to_string()).collect();
+/// assert_eq!(format!("{} {title}", numbered.join(".")), "1.1 Deeper");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LeftOut {
     /// Which entry: its place among those at the top, then its place under that
@@ -65,6 +103,22 @@ pub struct LeftOut {
 
 /// What an [`OutlineEntry`] does not say of an entry of a document's outline
 /// ([`LeftOut`]).
+///
+/// ```
+/// # use tinker_pdf::bookmarks::{self, OutlineFormat, Unwritten};
+/// # use tinker_pdf::{Document, DocumentBuilder, Object};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # builder.set_outline(bookmarks::import("One\tpage 1\n", OutlineFormat::Text)?);
+/// # let mut editor = Document::open(builder.finish())?.editor();
+/// # editor.set_entry("/Root/Outlines/First/Dest/0", Object::Int(7))?;
+/// # let document = Document::open(editor.save(&Default::default()))?;
+/// // Which entries lead to a page that is gone.
+/// let left_out = bookmarks::of(&document).left_out;
+/// let gone = left_out.iter().filter(|left| left.what == Unwritten::NoPage);
+/// assert_eq!(gone.map(|left| left.title.as_str()).collect::<Vec<_>>(), ["One"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Unwritten {
@@ -104,6 +158,18 @@ pub enum Unwritten {
 /// go.
 ///
 /// [`MAX_TREE_ENTRIES`]: tinker_pdf_cos::limits::MAX_TREE_ENTRIES
+///
+/// ```
+/// # use tinker_pdf::bookmarks;
+/// # use tinker_pdf::Document;
+/// # let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/outline-3level.pdf");
+/// let document = Document::open(std::fs::read(file)?)?;
+/// let outline = bookmarks::of(&document);
+/// assert!(outline.left_out.is_empty());
+/// let titles = outline.entries.iter().map(|entry| entry.title.clone());
+/// assert!(titles.eq(document.outline().into_iter().map(|item| item.title)));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[must_use]
 pub fn of(document: &Document) -> Bookmarks {
     let cos = document.cos();
