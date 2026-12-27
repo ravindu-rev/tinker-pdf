@@ -1,5 +1,7 @@
-//! ITU-T T.832 8.7 to 8.12 and 9.4 to 9.8: the entropy-coded coefficient
-//! layers and everything that turns them back into transform coefficients.
+//! ITU-T T.832 8.7 and 9.4 to 9.8: the entropy-coded coefficient layers and
+//! everything that turns them back into transform coefficients. The state that
+//! 8.8 to 8.12 carry from one symbol to the next is [`super::adaptive`]'s and
+//! 9.6's directions are [`super::prediction`]'s: an encoder has both alike.
 //!
 //! # Why the parse and the decode are interleaved here
 //!
@@ -60,9 +62,10 @@
 
 #![deny(clippy::float_arithmetic)]
 
+use super::adaptive::{slot, AdaptiveVlc, CbpHpModel, Context, Model, Scan};
 use super::bitstream::BitReader;
 use super::headers::{BandsPresent, CodedImageHeaders, InternalClrFmt, PlaneHeader, QpSet, QpSets};
-use super::tables;
+use super::{prediction, tables};
 use super::{JxrError, JxrWarning};
 
 /// The reconstructed image planes, one sample array per component, each in
@@ -103,364 +106,6 @@ pub(crate) fn decode_image(
         height: h.image.extended_height,
         steps: d.steps,
     })
-}
-
-// --- 8.8: adaptive VLC code table selection -----------------------------
-
-/// 8.8's `AdaptiveVLC` data structure.
-#[derive(Clone, Copy, Debug)]
-struct AdaptiveVlc {
-    table_index: usize,
-    delta_table_index: usize,
-    delta2_table_index: usize,
-    discrim1: i32,
-    discrim2: i32,
-}
-
-impl AdaptiveVlc {
-    /// 8.8.3.5's `InitializeVLCTable1( )` — a symbol with exactly two code
-    /// tables, where only `DiscrimVal1` exists.
-    const fn init1() -> Self {
-        Self {
-            table_index: 0,
-            delta_table_index: 0,
-            delta2_table_index: 0,
-            discrim1: 0,
-            discrim2: 0,
-        }
-    }
-
-    /// 8.8.3.6's `InitializeVLCTable2( )` — three or more code tables.
-    /// `TableIndex` starts at **1**, not 0; that is the clause's own choice.
-    const fn init2() -> Self {
-        Self {
-            table_index: 1,
-            delta_table_index: 0,
-            delta2_table_index: 1,
-            discrim1: 0,
-            discrim2: 0,
-        }
-    }
-
-    /// 8.8.4.4's `AdaptVLCTable1( )`.
-    fn adapt1(&mut self) {
-        if self.discrim1 < -8 && self.table_index != 0 {
-            self.table_index -= 1;
-            self.discrim1 = 0;
-        } else if self.discrim1 > 8 && self.table_index != 1 {
-            self.table_index += 1;
-            self.discrim1 = 0;
-        } else {
-            self.discrim1 = self.discrim1.clamp(-64, 64);
-        }
-    }
-
-    /// 8.8.4.5's `AdaptVLCTable2( )`. `DiscrimVal1` only ever moves the table
-    /// index down and `DiscrimVal2` only ever moves it up.
-    fn adapt2(&mut self, max_table_index: usize) {
-        let mut changed = false;
-        if self.discrim1 < -8 && self.table_index != 0 {
-            self.table_index -= 1;
-            changed = true;
-        } else if self.discrim2 > 8 && self.table_index != max_table_index {
-            self.table_index += 1;
-            changed = true;
-        }
-        if changed {
-            self.discrim1 = 0;
-            self.discrim2 = 0;
-            if self.table_index == max_table_index {
-                self.delta_table_index = self.table_index.saturating_sub(1);
-                self.delta2_table_index = self.table_index.saturating_sub(1);
-            } else if self.table_index == 0 {
-                self.delta_table_index = 0;
-                self.delta2_table_index = 0;
-            } else {
-                self.delta_table_index = self.table_index - 1;
-                self.delta2_table_index = self.table_index;
-            }
-        } else {
-            self.discrim1 = self.discrim1.clamp(-64, 64);
-            self.discrim2 = self.discrim2.clamp(-64, 64);
-        }
-    }
-}
-
-/// Slots for every `AdaptiveVLC` instance 8.8.3 names, in the order
-/// 8.8.3.1 to 8.8.3.4 name them.
-///
-/// Plain constants rather than an enum: the only operation is indexing an
-/// array, and an enum whose variants are never constructed — only cast for
-/// their discriminant — reads to the compiler as dead code.
-mod slot {
-    pub(super) const ABS_LEVEL_DC_LUM: usize = 0;
-    pub(super) const ABS_LEVEL_DC_CHR: usize = 1;
-    pub(super) const FIRST_IND_LP_LUM: usize = 2;
-    pub(super) const IND_LP_LUM0: usize = 3;
-    pub(super) const IND_LP_LUM1: usize = 4;
-    pub(super) const FIRST_IND_LP_CHR: usize = 5;
-    pub(super) const IND_LP_CHR0: usize = 6;
-    pub(super) const IND_LP_CHR1: usize = 7;
-    pub(super) const ABS_LEVEL_LP0: usize = 8;
-    pub(super) const ABS_LEVEL_LP1: usize = 9;
-    pub(super) const FIRST_IND_HP_LUM: usize = 10;
-    pub(super) const IND_HP_LUM0: usize = 11;
-    pub(super) const IND_HP_LUM1: usize = 12;
-    pub(super) const FIRST_IND_HP_CHR: usize = 13;
-    pub(super) const IND_HP_CHR0: usize = 14;
-    pub(super) const IND_HP_CHR1: usize = 15;
-    pub(super) const ABS_LEVEL_HP0: usize = 16;
-    pub(super) const ABS_LEVEL_HP1: usize = 17;
-    pub(super) const NUM_CBPHP: usize = 18;
-    pub(super) const NUM_BLK_CBPHP: usize = 19;
-    pub(super) const COUNT: usize = 20;
-}
-
-/// The twelve slots 8.8.3.6 initializes — every `FIRST_INDEX` and `INDEX_A`
-/// structure, which are the ones with more than two code tables.
-const MULTI_TABLE_SLOTS: [usize; 12] = [
-    slot::FIRST_IND_LP_LUM,
-    slot::IND_LP_LUM0,
-    slot::IND_LP_LUM1,
-    slot::FIRST_IND_LP_CHR,
-    slot::IND_LP_CHR0,
-    slot::IND_LP_CHR1,
-    slot::FIRST_IND_HP_LUM,
-    slot::IND_HP_LUM0,
-    slot::IND_HP_LUM1,
-    slot::FIRST_IND_HP_CHR,
-    slot::IND_HP_CHR0,
-    slot::IND_HP_CHR1,
-];
-
-// --- 8.12: adaptive coefficient normalization ---------------------------
-
-/// 8.12's `Model` data structure: `MState` and `MBits`, luma and chroma.
-#[derive(Clone, Copy, Debug)]
-struct Model {
-    state: [i32; 2],
-    bits: [i32; 2],
-}
-
-impl Model {
-    /// 8.12.1's `InitializeModelMB( )`.
-    const fn init(band: i32) -> Self {
-        let b = (2 - band) * 4;
-        Self {
-            state: [0, 0],
-            bits: [b, b],
-        }
-    }
-
-    /// 8.12.2's `UpdateModelMB( )` for the 4:4:4 and single-component
-    /// layouts. `iWeight2[ ]`'s YUV420 and YUV422 rows are absent because no
-    /// codestream reaching here has those internal formats.
-    fn update(&mut self, lap_mean: [i64; 2], band: usize, fmt: InternalClrFmt, components: usize) {
-        const MODEL_WEIGHT: i64 = 70;
-        let mut mean = lap_mean;
-        mean[0] = mean[0].saturating_mul(i64::from(tables::MODEL_WEIGHT_0[band]));
-        let w1 = tables::MODEL_WEIGHT_1[band]
-            .get(components.saturating_sub(1))
-            .copied()
-            .unwrap_or(0);
-        mean[1] = mean[1].saturating_mul(i64::from(w1));
-        if band == 2 {
-            mean[1] >>= 4;
-        }
-        let models = usize::from(!matches!(fmt, InternalClrFmt::YOnly)) + 1;
-        for (j, &lap) in mean.iter().enumerate().take(models) {
-            let mut ms = i64::from(self.state[j]);
-            let mut delta = (lap - MODEL_WEIGHT) >> 2;
-            if delta <= -8 {
-                delta += 4;
-                if delta < -16 {
-                    delta = -16;
-                }
-                ms += delta;
-                if ms < -8 {
-                    if self.bits[j] == 0 {
-                        ms = -8;
-                    } else {
-                        ms = 0;
-                        self.bits[j] -= 1;
-                    }
-                }
-            } else if delta >= 8 {
-                delta -= 4;
-                if delta > 15 {
-                    delta = 15;
-                }
-                ms += delta;
-                if ms > 8 {
-                    if self.bits[j] >= 15 {
-                        self.bits[j] = 15;
-                        ms = 8;
-                    } else {
-                        ms = 0;
-                        self.bits[j] += 1;
-                    }
-                }
-            }
-            // Bounded by the branches above plus a delta in [-16, 15]; the
-            // clamp guards a future edit rather than a reachable path.
-            self.state[j] = ms.clamp(-64, 64) as i32;
-        }
-    }
-}
-
-// --- 8.10: adaptive CBPHP prediction ------------------------------------
-
-/// 8.10's `CBPHPModelHP` data structure.
-#[derive(Clone, Copy, Debug)]
-struct CbpHpModel {
-    state: [i32; 2],
-    ones: [i32; 2],
-    zeroes: [i32; 2],
-}
-
-impl CbpHpModel {
-    /// 8.10.1's `InitializeCBPHPModel( )`.
-    const fn init() -> Self {
-        Self {
-            state: [0, 0],
-            ones: [-4, -4],
-            zeroes: [4, 4],
-        }
-    }
-
-    /// 8.10.2's `UpdateCBPHPModel( )`.
-    fn update(&mut self, i: usize, n_orig: i32) {
-        const N_DIFF: i32 = 3;
-        let i = i.min(1);
-        self.ones[i] = (self.ones[i] + n_orig - N_DIFF).clamp(-16, 15);
-        self.zeroes[i] = (self.zeroes[i] + 16 - n_orig - N_DIFF).clamp(-16, 15);
-        self.state[i] = if self.ones[i] < 0 {
-            if self.ones[i] < self.zeroes[i] {
-                1
-            } else {
-                2
-            }
-        } else if self.zeroes[i] < 0 {
-            2
-        } else {
-            0
-        };
-    }
-}
-
-// --- 8.11: adaptive inverse scanning ------------------------------------
-
-/// One adaptive scan order and the totals that reorder it (8.11.1).
-#[derive(Clone, Copy, Debug)]
-struct Scan {
-    order: [u8; 16],
-    totals: [i32; 16],
-}
-
-impl Scan {
-    const fn new(order: [u8; 16]) -> Self {
-        Self {
-            order,
-            totals: tables::SCAN_TOTALS,
-        }
-    }
-
-    /// The body 8.11.6's `AdaptiveLPScan( )` and 8.11.7's `AdaptiveHPScan( )`
-    /// share: return the raster position, bump the total, and bubble the
-    /// entry one place forward if it has overtaken its neighbour.
-    ///
-    /// `None` when `i` is outside 1..=15, which a conformant codestream never
-    /// produces — a block holds fifteen coefficients at positions 1 to 15.
-    fn place(&mut self, i: usize) -> Option<usize> {
-        if !(1..=15).contains(&i) {
-            return None;
-        }
-        let k = usize::from(self.order[i]);
-        self.totals[i] += 1;
-        if i > 1 && self.totals[i] > self.totals[i - 1] {
-            self.totals.swap(i, i - 1);
-            self.order.swap(i, i - 1);
-        }
-        Some(k)
-    }
-
-    /// 8.11.4 and 8.11.5's `ResetTotals...( )`.
-    fn reset_totals(&mut self) {
-        self.totals = tables::SCAN_TOTALS;
-    }
-}
-
-// --- the per-tile adaptive state ----------------------------------------
-
-/// Everything `bInitializeContext` resets at the top-left macroblock of a
-/// tile, held together so that "initialize the context" is one expression.
-struct Context {
-    vlc: [AdaptiveVlc; slot::COUNT],
-    model_dc: Model,
-    model_lp: Model,
-    model_hp: Model,
-    cbphp: CbpHpModel,
-    scan_lp: Scan,
-    scan_hp_hor: Scan,
-    scan_hp_ver: Scan,
-    /// 8.9's `CountZeroCBPLP` and `CountMaxCBPLP`.
-    count_zero_cbplp: i32,
-    count_max_cbplp: i32,
-}
-
-impl Context {
-    fn new() -> Self {
-        let mut vlc = [AdaptiveVlc::init1(); slot::COUNT];
-        for i in MULTI_TABLE_SLOTS {
-            vlc[i] = AdaptiveVlc::init2();
-        }
-        Self {
-            vlc,
-            model_dc: Model::init(0),
-            model_lp: Model::init(1),
-            model_hp: Model::init(2),
-            cbphp: CbpHpModel::init(),
-            scan_lp: Scan::new(tables::SCAN_ORDER_0),
-            scan_hp_hor: Scan::new(tables::SCAN_ORDER_0),
-            scan_hp_ver: Scan::new(tables::SCAN_ORDER_1),
-            count_zero_cbplp: 1,
-            count_max_cbplp: 1,
-        }
-    }
-
-    /// 8.8.4.1's `AdaptDC( )`.
-    fn adapt_dc(&mut self) {
-        self.vlc[slot::ABS_LEVEL_DC_LUM].adapt1();
-        self.vlc[slot::ABS_LEVEL_DC_CHR].adapt1();
-    }
-
-    /// 8.8.4.2's `AdaptLP( )`. The `iMaxTableIndex` arguments are the
-    /// clause's: 4 for the five-table `FIRST_INDEX` structures and 3 for the
-    /// four-table `INDEX_A` ones.
-    fn adapt_lp(&mut self) {
-        self.vlc[slot::FIRST_IND_LP_LUM].adapt2(4);
-        self.vlc[slot::IND_LP_LUM0].adapt2(3);
-        self.vlc[slot::IND_LP_LUM1].adapt2(3);
-        self.vlc[slot::FIRST_IND_LP_CHR].adapt2(4);
-        self.vlc[slot::IND_LP_CHR0].adapt2(3);
-        self.vlc[slot::IND_LP_CHR1].adapt2(3);
-        self.vlc[slot::ABS_LEVEL_LP0].adapt1();
-        self.vlc[slot::ABS_LEVEL_LP1].adapt1();
-    }
-
-    /// 8.8.4.3's `AdaptHP( )`, which also adapts the two CBPHP structures.
-    fn adapt_hp(&mut self) {
-        self.vlc[slot::FIRST_IND_HP_LUM].adapt2(4);
-        self.vlc[slot::IND_HP_LUM0].adapt2(3);
-        self.vlc[slot::IND_HP_LUM1].adapt2(3);
-        self.vlc[slot::FIRST_IND_HP_CHR].adapt2(4);
-        self.vlc[slot::IND_HP_CHR0].adapt2(3);
-        self.vlc[slot::IND_HP_CHR1].adapt2(3);
-        self.vlc[slot::ABS_LEVEL_HP0].adapt1();
-        self.vlc[slot::ABS_LEVEL_HP1].adapt1();
-        self.vlc[slot::NUM_CBPHP].adapt1();
-        self.vlc[slot::NUM_BLK_CBPHP].adapt1();
-    }
 }
 
 // --- VLC reading ---------------------------------------------------------
@@ -541,6 +186,69 @@ impl PlaneGeometry {
             top_mb_of_tile: h.image.top_mb_of_tile.clone(),
         })
     }
+
+    /// Where macroblock `n` of tile `tile` sits, and the flags that follow.
+    pub(crate) fn position(&self, tile: usize, n: u64) -> Result<MbPos, JxrError> {
+        let tx = tile % self.num_tile_cols;
+        let ty = tile / self.num_tile_cols;
+        let get = |v: &[u32], i: usize| -> Result<usize, JxrError> {
+            v.get(i).map(|&x| x as usize).ok_or(JxrError::BadTiling)
+        };
+        let left = get(&self.left_mb_of_tile, tx)?;
+        let right = get(&self.left_mb_of_tile, tx + 1)?;
+        let top = get(&self.top_mb_of_tile, ty)?;
+        let width = right.checked_sub(left).ok_or(JxrError::BadTiling)?;
+        if width == 0 {
+            return Err(JxrError::BadTiling);
+        }
+        let n = usize::try_from(n).map_err(|_| JxrError::BadTiling)?;
+        let x = left + n % width;
+        let y = top + n / width;
+        if x >= self.mb_width || y >= self.mb_height {
+            return Err(JxrError::BadTiling);
+        }
+        let within = x - left;
+        Ok(MbPos {
+            x,
+            y,
+            index: y * self.mb_width + x,
+            left_edge: x == left,
+            top_edge: y == top,
+            reset_context: x + 1 == right || within % 16 == 0,
+            reset_totals: within % 16 == 0,
+        })
+    }
+
+    /// The tile and macroblock layout the overlap filters index by.
+    pub(crate) fn overlap(&self) -> super::overlap::Geometry {
+        super::overlap::Geometry {
+            components: self.components,
+            mb_width: self.mb_width,
+            mb_height: self.mb_height,
+            ext_width: self.ext_width,
+            ext_height: self.ext_height,
+            hard_tiling: self.hard_tiling,
+            left_mb_of_tile: self.left_mb_of_tile.clone(),
+            top_mb_of_tile: self.top_mb_of_tile.clone(),
+            num_tile_cols: self.num_tile_cols,
+            num_tile_rows: self.num_tile_rows,
+        }
+    }
+}
+
+/// Which macroblock, and where it sits in its tile: the flags 8.7.11 and 9.6
+/// branch on, computed once.
+#[derive(Clone, Copy)]
+pub(crate) struct MbPos {
+    pub(crate) x: usize,
+    pub(crate) y: usize,
+    pub(crate) index: usize,
+    pub(crate) left_edge: bool,
+    pub(crate) top_edge: bool,
+    /// 8.7.11's `bResetContext`.
+    pub(crate) reset_context: bool,
+    /// 8.7.16.1's `bResetTotals`.
+    pub(crate) reset_totals: bool,
 }
 
 /// The quantization parameters in force for one tile, after 9.7's derivation.
@@ -560,7 +268,7 @@ struct TileQp {
 /// admits — the unscaled branch subtracts 2 only where `iQP >> 4` is at least
 /// 2 — so the shift is well defined and the result fits `i32`: the largest
 /// value is `31 << 15`.
-fn quant_map(qp: u8, scaled_shift: u32, scaled_flag: bool) -> i32 {
+pub(crate) fn quant_map(qp: u8, scaled_shift: u32, scaled_flag: bool) -> i32 {
     let qp = i32::from(qp);
     if qp == 0 {
         return 1;
@@ -756,21 +464,6 @@ impl Scratch {
             rl: [0; 32],
         }
     }
-}
-
-/// Which macroblock, and where it sits in its tile: the flags 8.7.11 and 9.6
-/// branch on, computed once.
-#[derive(Clone, Copy)]
-struct MbPos {
-    x: usize,
-    y: usize,
-    index: usize,
-    left_edge: bool,
-    top_edge: bool,
-    /// 8.7.11's `bResetContext`.
-    reset_context: bool,
-    /// 8.7.16.1's `bResetTotals`.
-    reset_totals: bool,
 }
 
 impl PlaneDecoder<'_> {
@@ -1090,11 +783,11 @@ impl PlaneDecoder<'_> {
         }
         let mut ctx = Context::new();
         for n in 0..mb_count {
-            let pos = self.mb_pos(tile, n)?;
+            let pos = self.g.position(tile, n)?;
             self.step_by(self.g.components);
             self.read_qp_indices(r, plane, &qp, &pos)?;
             self.mb_dc(r, &mut ctx, plane, &pos, scratch)?;
-            self.decode_dc(&qp, plane, &pos, scratch);
+            self.decode_dc(&qp, &pos, scratch);
             if plane.bands_present != BandsPresent::DcOnly {
                 self.mb_lp(r, &mut ctx, plane, &pos, scratch)?;
                 self.decode_lp(&qp, plane, &pos, scratch);
@@ -1124,10 +817,10 @@ impl PlaneDecoder<'_> {
         let qp = Self::parse_tile_header_dc(r, plane)?;
         let mut ctx = Context::new();
         for n in 0..mb_count {
-            let pos = self.mb_pos(tile, n)?;
+            let pos = self.g.position(tile, n)?;
             self.step_by(self.g.components);
             self.mb_dc(r, &mut ctx, plane, &pos, scratch)?;
-            self.decode_dc(&qp, plane, &pos, scratch);
+            self.decode_dc(&qp, &pos, scratch);
         }
         r.align_to_byte()?;
         Ok(qp)
@@ -1145,7 +838,7 @@ impl PlaneDecoder<'_> {
     ) -> Result<(), JxrError> {
         let mut ctx = Context::new();
         for n in 0..mb_count {
-            let pos = self.mb_pos(tile, n)?;
+            let pos = self.g.position(tile, n)?;
             self.step_by(self.g.components);
             if qp.num_lp_qps > 1 && !qp.use_dc_qp {
                 self.qp_index_lp[pos.index] = Self::decode_qp_index(r, qp.num_lp_qps)?;
@@ -1171,7 +864,7 @@ impl PlaneDecoder<'_> {
     ) -> Result<(), JxrError> {
         let mut ctx = Context::new();
         for n in 0..mb_count {
-            let pos = self.mb_pos(tile, n)?;
+            let pos = self.g.position(tile, n)?;
             self.step_by(self.g.components);
             if qp.num_hp_qps > 1 && !qp.use_lp_qp {
                 self.qp_index_hp[pos.index] = Self::decode_qp_index(r, qp.num_hp_qps)?;
@@ -1306,38 +999,6 @@ impl PlaneDecoder<'_> {
         }
         // `bits` is at most 4, so the value plus one is at most 16.
         Ok((r.read_u32(bits)? + 1) as u8)
-    }
-
-    /// Where macroblock `n` of tile `tile` sits, and the flags that follow.
-    fn mb_pos(&self, tile: usize, n: u64) -> Result<MbPos, JxrError> {
-        let tx = tile % self.g.num_tile_cols;
-        let ty = tile / self.g.num_tile_cols;
-        let get = |v: &[u32], i: usize| -> Result<usize, JxrError> {
-            v.get(i).map(|&x| x as usize).ok_or(JxrError::BadTiling)
-        };
-        let left = get(&self.g.left_mb_of_tile, tx)?;
-        let right = get(&self.g.left_mb_of_tile, tx + 1)?;
-        let top = get(&self.g.top_mb_of_tile, ty)?;
-        let width = right.checked_sub(left).ok_or(JxrError::BadTiling)?;
-        if width == 0 {
-            return Err(JxrError::BadTiling);
-        }
-        let n = usize::try_from(n).map_err(|_| JxrError::BadTiling)?;
-        let x = left + n % width;
-        let y = top + n / width;
-        if x >= self.g.mb_width || y >= self.g.mb_height {
-            return Err(JxrError::BadTiling);
-        }
-        let within = x - left;
-        Ok(MbPos {
-            x,
-            y,
-            index: y * self.g.mb_width + x,
-            left_edge: x == left,
-            top_edge: y == top,
-            reset_context: x + 1 == right || within % 16 == 0,
-            reset_totals: within % 16 == 0,
-        })
     }
 
     /// Zeroes everything one tile contributed, for 8.7.10.1's NOTE 1.
@@ -1476,22 +1137,9 @@ impl PlaneDecoder<'_> {
     ) -> Result<i64, JxrError> {
         const REMAP: [i64; 6] = [2, 3, 4, 6, 10, 14];
         const FIXED_LEN: [u32; 6] = [0, 0, 1, 2, 2, 2];
-        let at = match (band, chroma, context != 0) {
-            (0, false, _) => slot::ABS_LEVEL_DC_LUM,
-            (0, true, _) => slot::ABS_LEVEL_DC_CHR,
-            (1, _, false) => slot::ABS_LEVEL_LP0,
-            (1, _, true) => slot::ABS_LEVEL_LP1,
-            (_, _, false) => slot::ABS_LEVEL_HP0,
-            (_, _, true) => slot::ABS_LEVEL_HP1,
-        };
-        let ti = ctx.vlc[at].table_index.min(1);
-        let index = read_vlc(r, tables::ABS_LEVEL_INDEX[ti])?;
-        ctx.vlc[at].discrim1 = ctx.vlc[at].discrim1.saturating_add(
-            tables::ABS_LEVEL_INDEX_DELTA[0]
-                .get(usize::from(index))
-                .copied()
-                .unwrap_or(0),
-        );
+        let vlc = &mut ctx.vlc[slot::abs_level(band, chroma, context)];
+        let index = read_vlc(r, vlc.table(&tables::ABS_LEVEL_INDEX))?;
+        vlc.count1(&tables::ABS_LEVEL_INDEX_DELTA[0], index);
         if index < 6 {
             let i = usize::from(index);
             let fixed = FIXED_LEN[i];
@@ -1554,19 +1202,12 @@ impl PlaneDecoder<'_> {
         let cbplp = if matches!(plane.internal_clr_fmt, InternalClrFmt::Yuv444) {
             // The cast is exact: `full_planes` is 3 in this branch.
             let max = (full_planes as i32) * 4 - 5;
-            let v = if ctx.count_zero_cbplp <= 0 || ctx.count_max_cbplp < 0 {
-                let raw = i32::from(read_vlc(r, tables::CBPLP_YUV1_444)?);
-                if ctx.count_max_cbplp < ctx.count_zero_cbplp {
-                    max - raw
-                } else {
-                    raw
-                }
-            } else {
-                r.read_u32(full_planes as u32)? as i32
+            let v = match ctx.cbplp_code() {
+                Some(true) => max - i32::from(read_vlc(r, tables::CBPLP_YUV1_444)?),
+                Some(false) => i32::from(read_vlc(r, tables::CBPLP_YUV1_444)?),
+                None => r.read_u32(full_planes as u32)? as i32,
             };
-            // 8.9.3's `UpdateCountCBPLP( )`.
-            ctx.count_zero_cbplp = (ctx.count_zero_cbplp + 1 - 4 * i32::from(v == 0)).clamp(-8, 7);
-            ctx.count_max_cbplp = (ctx.count_max_cbplp + 1 - 4 * i32::from(v == max)).clamp(-8, 7);
+            ctx.count_cbplp(v, max);
             v
         } else {
             let mut v = 0i32;
@@ -1656,20 +1297,14 @@ impl PlaneDecoder<'_> {
         // formats, one per component otherwise.
         let outer = if yuv444 { 1 } else { self.g.components };
         for i in 0..outer {
-            let ti = ctx.vlc[slot::NUM_CBPHP].table_index.min(1);
-            let num_cbphp = read_vlc(r, tables::NUM_CBPHP[ti])?;
-            ctx.vlc[slot::NUM_CBPHP].discrim1 = ctx.vlc[slot::NUM_CBPHP].discrim1.saturating_add(
-                tables::NUM_CBPHP_DELTA[0]
-                    .get(usize::from(num_cbphp))
-                    .copied()
-                    .unwrap_or(0),
-            );
+            let vlc = &mut ctx.vlc[slot::NUM_CBPHP];
+            let num_cbphp = read_vlc(r, vlc.table(&tables::NUM_CBPHP))?;
+            vlc.count1(&tables::NUM_CBPHP_DELTA[0], num_cbphp);
             let group = Self::refine_cbphp(r, u32::from(num_cbphp))?;
             for block in 0..4u32 {
                 if group & (1 << block) == 0 {
                     continue;
                 }
-                let ti = ctx.vlc[slot::NUM_BLK_CBPHP].table_index.min(1);
                 let (codes, delta): (&[&[tables::Code]; 2], &[i32]) = if yuv444 {
                     (
                         &tables::NUM_BLKCBPHP_CHROMA,
@@ -1681,10 +1316,9 @@ impl PlaneDecoder<'_> {
                         &tables::NUM_BLKCBPHP_DELTA_YONLY[0],
                     )
                 };
-                let num_blk = read_vlc(r, codes[ti])?;
-                ctx.vlc[slot::NUM_BLK_CBPHP].discrim1 = ctx.vlc[slot::NUM_BLK_CBPHP]
-                    .discrim1
-                    .saturating_add(delta.get(usize::from(num_blk)).copied().unwrap_or(0));
+                let vlc = &mut ctx.vlc[slot::NUM_BLK_CBPHP];
+                let num_blk = read_vlc(r, vlc.table(codes))?;
+                vlc.count1(delta, num_blk);
                 let mut val = u32::from(num_blk) + 1;
                 let mut blk = 0u32;
                 if val >= 6 {
@@ -2023,27 +1657,9 @@ impl PlaneDecoder<'_> {
         if location == 15 {
             return read_vlc(r, tables::INDEX_B);
         }
-        let at = match (band, chroma, context != 0) {
-            (1, false, false) => slot::IND_LP_LUM0,
-            (1, false, true) => slot::IND_LP_LUM1,
-            (1, true, false) => slot::IND_LP_CHR0,
-            (1, true, true) => slot::IND_LP_CHR1,
-            (_, false, false) => slot::IND_HP_LUM0,
-            (_, false, true) => slot::IND_HP_LUM1,
-            (_, true, false) => slot::IND_HP_CHR0,
-            (_, true, true) => slot::IND_HP_CHR1,
-        };
-        let ti = ctx.vlc[at].table_index.min(3);
-        let value = read_vlc(r, tables::INDEX_A[ti])?;
-        let d1 = ctx.vlc[at].delta_table_index.min(2);
-        let d2 = ctx.vlc[at].delta2_table_index.min(2);
-        let n = usize::from(value);
-        ctx.vlc[at].discrim1 = ctx.vlc[at]
-            .discrim1
-            .saturating_add(tables::INDEX1_DELTA[d1].get(n).copied().unwrap_or(0));
-        ctx.vlc[at].discrim2 = ctx.vlc[at]
-            .discrim2
-            .saturating_add(tables::INDEX1_DELTA[d2].get(n).copied().unwrap_or(0));
+        let vlc = &mut ctx.vlc[slot::index(band, chroma, context)];
+        let value = read_vlc(r, vlc.table(&tables::INDEX_A))?;
+        vlc.count2(&tables::INDEX1_DELTA, value);
         Ok(value)
     }
 
@@ -2054,23 +1670,9 @@ impl PlaneDecoder<'_> {
         band: usize,
         chroma: bool,
     ) -> Result<u8, JxrError> {
-        let at = match (band, chroma) {
-            (1, false) => slot::FIRST_IND_LP_LUM,
-            (1, true) => slot::FIRST_IND_LP_CHR,
-            (_, false) => slot::FIRST_IND_HP_LUM,
-            (_, true) => slot::FIRST_IND_HP_CHR,
-        };
-        let ti = ctx.vlc[at].table_index.min(4);
-        let value = read_vlc(r, tables::FIRST_INDEX[ti])?;
-        let d1 = ctx.vlc[at].delta_table_index.min(3);
-        let d2 = ctx.vlc[at].delta2_table_index.min(3);
-        let n = usize::from(value);
-        ctx.vlc[at].discrim1 = ctx.vlc[at]
-            .discrim1
-            .saturating_add(tables::FIRST_INDEX_DELTA[d1].get(n).copied().unwrap_or(0));
-        ctx.vlc[at].discrim2 = ctx.vlc[at]
-            .discrim2
-            .saturating_add(tables::FIRST_INDEX_DELTA[d2].get(n).copied().unwrap_or(0));
+        let vlc = &mut ctx.vlc[slot::first_index(band, chroma)];
+        let value = read_vlc(r, vlc.table(&tables::FIRST_INDEX))?;
+        vlc.count2(&tables::FIRST_INDEX_DELTA, value);
         Ok(value)
     }
 }
@@ -2079,13 +1681,13 @@ impl PlaneDecoder<'_> {
 
 impl PlaneDecoder<'_> {
     /// 9.4.2's `DCTransformCoefficientDecoding( )`.
-    fn decode_dc(&mut self, qp: &TileQp, plane: &PlaneHeader, pos: &MbPos, scratch: &Scratch) {
+    fn decode_dc(&mut self, qp: &TileQp, pos: &MbPos, scratch: &Scratch) {
         let nc = self.g.components;
         // 9.5.1's remap.
         for i in 0..nc {
             self.dclp_set(pos.index, i, 0, scratch.dc[i]);
         }
-        let mode = self.calc_dc_pred_mode(plane, pos);
+        let mode = prediction::dc_mode(pos, self.g.mb_width, nc, |mb, i| self.pred_at(mb, i, 0));
         self.mb_dc_mode[pos.index] = mode;
         // 9.6.1.4's `DCCoefficientPrediction( )`.
         if mode != 3 {
@@ -2119,44 +1721,6 @@ impl PlaneDecoder<'_> {
             let factor = quant_map(qp.dc.get(i), u32::from(i == 0), self.g.scaled);
             let v = self.dclp_at(pos.index, i, 0).wrapping_mul(factor);
             self.dclp_set(pos.index, i, 0, v);
-        }
-    }
-
-    /// 9.6.1.3's `CalcDCPredMode( )`.
-    fn calc_dc_pred_mode(&self, plane: &PlaneHeader, pos: &MbPos) -> u8 {
-        if pos.left_edge && pos.top_edge {
-            return 3;
-        }
-        if pos.left_edge {
-            return 1;
-        }
-        if pos.top_edge {
-            return 0;
-        }
-        let left_mb = pos.index - 1;
-        let top_mb = pos.index - self.g.mb_width;
-        let top_left_mb = top_mb - 1;
-        let abs = |a: i32, b: i32| i64::from(a.wrapping_sub(b).unsigned_abs());
-        let mut hor = abs(self.pred_at(top_left_mb, 0, 0), self.pred_at(left_mb, 0, 0));
-        let mut ver = abs(self.pred_at(top_left_mb, 0, 0), self.pred_at(top_mb, 0, 0));
-        if !matches!(plane.internal_clr_fmt, InternalClrFmt::YOnly) {
-            // 4:4:4 is the only multi-component internal format reaching here,
-            // so 9.6.1.3's `iScale` is its default of 2.
-            hor *= 2;
-            ver *= 2;
-            for i in 1..nc_min3(self.g.components) {
-                let tl = self.pred_at(top_left_mb, i, 0);
-                hor += abs(tl, self.pred_at(left_mb, i, 0));
-                ver += abs(tl, self.pred_at(top_mb, i, 0));
-            }
-        }
-        const OR_WT: i64 = 4;
-        if hor.saturating_mul(OR_WT) < ver {
-            1
-        } else if ver.saturating_mul(OR_WT) < hor {
-            0
-        } else {
-            2
         }
     }
 
@@ -2227,30 +1791,12 @@ impl PlaneDecoder<'_> {
         }
     }
 
-    /// 9.6.3.2's `CalcHPPredMode( )`. Runs after 9.4.3 and before the HP
-    /// coefficients are scanned, which is the ordering 8.11.7 demands.
+    /// 9.6.3.2's direction for the macroblock at `pos`. Runs after 9.4.3 and
+    /// before the HP coefficients are scanned, which is the ordering 8.11.7
+    /// demands.
     fn calc_hp_pred_mode(&mut self, pos: &MbPos) {
-        let mb = pos.index;
-        let mut hor = 0i64;
-        let mut ver = 0i64;
-        for j in [1usize, 2, 3] {
-            hor += i64::from(self.dclp_at(mb, 0, j).unsigned_abs());
-        }
-        for j in [4usize, 8, 12] {
-            ver += i64::from(self.dclp_at(mb, 0, j).unsigned_abs());
-        }
-        for i in 1..nc_min3(self.g.components) {
-            hor += i64::from(self.dclp_at(mb, i, 1).unsigned_abs());
-            ver += i64::from(self.dclp_at(mb, i, 4).unsigned_abs());
-        }
-        const OR_WT: i64 = 4;
-        self.mb_hp_mode = if hor.saturating_mul(OR_WT) < ver {
-            0
-        } else if ver.saturating_mul(OR_WT) < hor {
-            1
-        } else {
-            2
-        };
+        let lp = |i, j| self.dclp_at(pos.index, i, j);
+        self.mb_hp_mode = prediction::hp_mode(self.g.components, lp);
     }
 
     /// 9.4.4's remaining three steps — 9.5.3's remap, 9.8.3's dequantization
@@ -2353,7 +1899,7 @@ impl PlaneDecoder<'_> {
         let scaled = self.g.scaled;
         let mb_count = self.g.mb_width * self.g.mb_height;
         let (width, height) = (self.g.ext_width, self.g.ext_height);
-        let geometry = self.geometry();
+        let geometry = self.g.overlap();
         // Each stage passes over every coefficient it holds: the first level
         // over sixteen of each macroblock's components, the combination and
         // the second level over every sample of every plane.
@@ -2379,22 +1925,6 @@ impl PlaneDecoder<'_> {
         }
     }
 
-    /// The tile and macroblock layout the overlap filters index by.
-    fn geometry(&self) -> super::overlap::Geometry {
-        super::overlap::Geometry {
-            components: self.g.components,
-            mb_width: self.g.mb_width,
-            mb_height: self.g.mb_height,
-            ext_width: self.g.ext_width,
-            ext_height: self.g.ext_height,
-            hard_tiling: self.g.hard_tiling,
-            left_mb_of_tile: self.g.left_mb_of_tile.clone(),
-            top_mb_of_tile: self.g.top_mb_of_tile.clone(),
-            num_tile_cols: self.g.num_tile_cols,
-            num_tile_rows: self.g.num_tile_rows,
-        }
-    }
-
     /// The DC and LP half of 9.9.4's `SecondLevelCoefficientCombination( )`.
     fn combine_dclp(&mut self) {
         for mby in 0..self.g.mb_height {
@@ -2410,16 +1940,6 @@ impl PlaneDecoder<'_> {
                 }
             }
         }
-    }
-}
-
-/// The chroma loops of 9.6.1.3 and 9.6.3.2 run over components 1 and 2 only,
-/// whatever `NumComponents` is.
-const fn nc_min3(components: usize) -> usize {
-    if components > 3 {
-        3
-    } else {
-        components
     }
 }
 

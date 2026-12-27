@@ -51,12 +51,14 @@
 
 #![deny(clippy::float_arithmetic)]
 
+pub(crate) mod adaptive;
 pub(crate) mod bitstream;
 pub(crate) mod coefficients;
 pub(crate) mod colour;
 pub(crate) mod container;
 pub(crate) mod headers;
 pub(crate) mod overlap;
+pub(crate) mod prediction;
 pub(crate) mod tables;
 pub(crate) mod transform;
 
