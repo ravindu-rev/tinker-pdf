@@ -39,6 +39,8 @@ mod text;
 
 pub use cjk::{CjkFont, CjkFontError};
 pub use draw::{Fill, LineCap, LineJoin, Path, PathStyle, Stroke, QUARTER_ARC};
+#[doc(hidden)]
+pub use image_pages::page_unit;
 pub use image_pages::{ImagePages, ImagePagesError, ImagePagesProblem};
 use scope::{Numbers, Scoped};
 #[doc(hidden)]
@@ -2859,6 +2861,9 @@ struct WrittenScope {
     files: usize,
 }
 
+/// The version of PDF that a page's `/UserUnit` came with (ISO 32000-1 Table 30).
+const USER_UNIT_SINCE: (u8, u8) = (1, 6);
+
 /// A page being assembled.
 pub struct PageBuilder {
     width: f64,
@@ -3992,7 +3997,7 @@ impl PageBuilder {
     /// which has no such entry.
     pub fn set_user_unit(&mut self, points: f64) -> bool {
         let points = crate::write::written_real(points);
-        let is_one = self.version >= (1, 6) && points > 0.0;
+        let is_one = self.version >= USER_UNIT_SINCE && points > 0.0;
         if is_one {
             self.user_unit = points;
         }

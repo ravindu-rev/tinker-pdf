@@ -333,14 +333,15 @@ the image fills it exactly — one image pixel is one PDF point, because
 
 **A picture past Annex C.2's 14 400 units is a page of larger ones.** The least
 power of two that brings both of its sides within them is the page's `/UserUnit`
-(14.11.2), and a side divided by that is a short decimal: 65 535 pixels, the
-most that a JPEG can have, are 8 191.875 units of eight points. On paper the
-page is as large as any other is, a point to a pixel, and `Page::size` and a
-render have the unit in them already; what is in units is what is placed on the
-page, its boxes and an edit's coordinates. What it costs to draw has the bound
-that any page has: a render of more than `MAX_PAGE_PIXELS` is scaled to fit and
-says so, and a JPEG or a JPEG 2000 that is drawn smaller than it is is decoded
-smaller.
+(14.11.2), as it is of a page that `add_image_pages` makes
+([creation](creation.md)), and a side divided by that is a short decimal: 65 535
+pixels, the most that a JPEG can have, are 8 191.875 units of eight points. On
+paper the page is as large as any other is, a point to a pixel, and `Page::size`
+and a render have the unit in them already; what is in units is what is placed
+on the page, its boxes and an edit's coordinates. What it costs to draw has the
+bound that any page has: a render of more than `MAX_PAGE_PIXELS` is scaled to fit
+and says so, and a JPEG or a JPEG 2000 that is drawn smaller than it is is
+decoded smaller.
 
 **A broken entry keeps its page number.** An entry that is recognisably an
 image and cannot become a real page — an unsupported format, a refused entry,

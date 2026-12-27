@@ -14,7 +14,7 @@ use cbz_support::{distinct_pixels, rgb_png};
 use tinker_pdf::{
     ArchivalLevel, ArchivalPart, ArchivalProfile, ArchivalRefusal, DeviceSpace, Document,
     DocumentBuilder, ImageData, ImagePages, ImagePagesError, ImagePagesProblem, ImageSamples,
-    ObjRef, PictureError, PictureFile, PictureFormat, RenderOptions, SampleCodec, Tag,
+    ObjRef, Page, PictureError, PictureFile, PictureFormat, RenderOptions, SampleCodec, Tag,
     WriteOptions,
 };
 use tinker_pdf_filters::{
@@ -868,33 +868,135 @@ fn tiff_pages_sizes_and_orientation() {
             assert_eq!(page.size(), shown(*stored), "{label}");
 
             // Two pixels to a unit, at which each sample is a block of whole ones.
-            let drawn = page.render(&RenderOptions {
-                scale: 2.0,
-                ..RenderOptions::default()
-            });
-            let size = if turned {
-                (down, across)
-            } else {
-                (across, down)
-            };
-            let block = (drawn.width / size.0, drawn.height / size.1);
-            assert_eq!(
-                (drawn.width, drawn.height),
-                (block.0 * size.0, block.1 * size.1),
-                "{label}"
-            );
-            for (at, sample) in (0u32..).zip(pixels.chunks_exact(3)) {
-                let place = shown_at(tag, (at % across, at / across), size);
-                for corner in 0..block.0 * block.1 {
-                    let (x, y) = (corner % block.0, corner / block.0);
-                    let (x, y) = (place.0 * block.0 + x, place.1 * block.1 + y);
-                    let from = y as usize * drawn.stride + x as usize * drawn.components();
-                    let pixel = &drawn.data[from..from + 3];
-                    assert_eq!(pixel, sample, "{label}, sample {at}, pixel {x}, {y}");
-                }
-            }
+            draws_every_sample(&label, &page, 2.0, ((across, down), &pixels), tag);
         }
     }
+}
+
+/// That `page`, at a scale at which each of the samples is a block of whole pixels,
+/// has each of them over all of its block, where the orientation `tag` puts it: the
+/// samples as they are stored, three bytes each, so many across and down.
+#[track_caller]
+fn draws_every_sample(
+    label: &str,
+    page: &Page,
+    scale: f64,
+    ((across, down), pixels): ((u32, u32), &[u8]),
+    tag: u32,
+) {
+    let drawn = page.render(&RenderOptions {
+        scale,
+        ..RenderOptions::default()
+    });
+    let size = if tag >= 5 {
+        (down, across)
+    } else {
+        (across, down)
+    };
+    let block = (drawn.width / size.0, drawn.height / size.1);
+    assert!(block.0 > 0 && block.1 > 0, "{label}");
+    assert_eq!(
+        (drawn.width, drawn.height),
+        (block.0 * size.0, block.1 * size.1),
+        "{label}"
+    );
+    for (at, sample) in (0u32..).zip(pixels.chunks_exact(3)) {
+        let place = shown_at(tag, (at % across, at / across), size);
+        for corner in 0..block.0 * block.1 {
+            let (x, y) = (corner % block.0, corner / block.0);
+            let (x, y) = (place.0 * block.0 + x, place.1 * block.1 + y);
+            let from = y as usize * drawn.stride + x as usize * drawn.components();
+            let pixel = &drawn.data[from..from + 3];
+            assert_eq!(pixel, sample, "{label}, sample {at}, pixel {x}, {y}");
+        }
+    }
+}
+
+/// **A page past 14 400 units a side is one of larger units** (ISO 32000-1 14.11.2 and
+/// C.2): as large on paper as its picture's resolution has it, within the limit in its
+/// own units, and the picture over all of it, the way up it is shown. Each picture of a
+/// file has its own, and one within the limit has points, as it always had. It is so in
+/// a PDF/A of every part whose PDF has such units: what parts 2 and 3 say of a page's
+/// sides (6.1.13) they say of units, and part 4 says nothing.
+#[test]
+fn a_page_past_the_limit_is_one_of_larger_units() {
+    let size = (13u32, 7u32);
+    let pixels = distinct_pixels(size.0, size.1);
+    let strips = [pixels.clone()];
+    let base: [(u16, &[u32]); 7] = [
+        (256, &[13]),
+        (257, &[7]),
+        (258, &[8, 8, 8]),
+        (259, &[1]),
+        (262, &[2]),
+        (277, &[3]),
+        (278, &[7]),
+    ];
+    // What a directory says, which has a sample of 2048 points by 2048, one of 2048 by
+    // 8192 that is shown turned, and one of a point; how large its page is, of how many
+    // points a unit, and pixels to a point at which a sample is a block of whole ones.
+    type Stated<'a> = (&'a Fields<'a>, u32, (f64, f64), f64, f64);
+    let directories: [Stated<'_>; 3] = [
+        (
+            &[(282, &[9, 256]), (283, &[9, 256])],
+            1,
+            (26_624.0, 14_336.0),
+            2.0,
+            1.0 / 1024.0,
+        ),
+        (
+            &[(274, &[6]), (282, &[9, 256]), (283, &[9, 1024])],
+            6,
+            (57_344.0, 26_624.0),
+            4.0,
+            1.0 / 1024.0,
+        ),
+        (&[], 1, (13.0, 7.0), 1.0, 2.0),
+    ];
+    let all: Vec<Vec<(u16, &[u32])>> = directories
+        .iter()
+        .map(|(stated, ..)| [&base[..], stated].concat())
+        .collect();
+    let all: Vec<(&Fields<'_>, &[Vec<u8>])> = all
+        .iter()
+        .map(|fields| (&fields[..], &strips[..]))
+        .collect();
+    let file = tiff(&all);
+    let some = ImagePages::default();
+
+    let holds = |label: &str, document: &Document| {
+        assert_eq!(document.page_count(), 3, "{label}");
+        for (index, (_, tag, points, unit, scale)) in (0u32..).zip(directories) {
+            let label = format!("{label}, page {index}");
+            let page = document.page(index).expect("a page");
+            assert_eq!(page.size(), points, "{label}");
+            assert_eq!(page.user_unit(), unit, "{label}");
+            for side in [points.0 / unit, points.1 / unit] {
+                assert!((3.0..=14_400.0).contains(&side), "{label}: {side} units");
+            }
+            draws_every_sample(&label, &page, scale, (size, &pixels), tag);
+        }
+    };
+    holds("a PDF", &paged("a PDF", &file, &some));
+    for (part, level) in [
+        (ArchivalPart::Two, Some(ArchivalLevel::B)),
+        (ArchivalPart::Three, Some(ArchivalLevel::B)),
+        (ArchivalPart::Four, None),
+    ] {
+        let label = format!("PDF/A, {part:?}");
+        let mut builder = DocumentBuilder::archival(profile(part, level));
+        let opened = PictureFile::read(&file).expect("it opens");
+        assert_eq!(builder.add_image_pages(&opened, &some), Ok(3), "{label}");
+        let bytes = builder.finish_archival().expect("its profile is met");
+        let document = authored(&label, bytes);
+        let verdict = document.validate_pdfa();
+        assert!(verdict.findings.is_empty(), "{:?}", verdict.findings);
+        holds(&label, &document);
+    }
+
+    // A document of pages of points alone says nothing of units.
+    let document = paged("a page of points", &tiff(&all[2..]), &some);
+    assert!(document.cos().names_table().lookup(b"UserUnit").is_none());
 }
 
 /// A JPEG 2000 file with a `res ` box after the others of its header (T.800
@@ -1128,10 +1230,11 @@ fn a_file_with_a_picture_that_is_no_page_adds_none() {
     let at = |dpi: f64| ImagePages { dpi, ..some };
     let within = |most: usize| ImagePages { most, ..some };
 
-    let untouched = |file: &[u8], pages: &ImagePages| -> (usize, ImagePagesProblem) {
+    type Begun = fn() -> DocumentBuilder;
+    let untouched_in = |begun: Begun, file: &[u8], pages: &ImagePages| {
         let twin = |_: &mut DocumentBuilder| {};
         let build = |add: &mut dyn FnMut(&mut DocumentBuilder)| {
-            let mut builder = DocumentBuilder::new();
+            let mut builder = begun();
             builder.add_page(20.0, 20.0, |page| page.fill_rect(1.0, 1.0, 5.0, 5.0, 0.5));
             add(&mut builder);
             builder.add_page(30.0, 30.0, |_| {});
@@ -1146,14 +1249,29 @@ fn a_file_with_a_picture_that_is_no_page_adds_none() {
         let ImagePagesError { picture, problem } = error.expect("an error");
         (picture, problem)
     };
+    let untouched =
+        |file: &[u8], pages: &ImagePages| untouched_in(DocumentBuilder::new, file, pages);
     assert_eq!(
         untouched(&cut, &some),
         (1, ImagePagesProblem::Picture(PictureError::Damaged))
     );
     let side = |width: f64, height: f64| ImagePagesProblem::PageSize { width, height };
     assert_eq!(untouched(&narrow, &some), (0, side(2.34, 7.0)));
-    assert_eq!(untouched(&wide, &at(0.05)), (0, side(18_720.0, 10_080.0)));
-    for dpi in [0.0, -72.0, f64::NAN, f64::INFINITY] {
+    // A page has larger units than points from PDF 1.6 on (Table 30), which PDF/A-1
+    // is before; and they are none of a page's with a side that is under three.
+    let before: Begun = || DocumentBuilder::with_version(1, 5);
+    let first: Begun =
+        || DocumentBuilder::archival(profile(ArchivalPart::One, Some(ArchivalLevel::B)));
+    for begun in [before, first] {
+        let refused = untouched_in(begun, &wide, &at(0.05));
+        assert_eq!(refused, (0, side(18_720.0, 10_080.0)));
+    }
+    let long = tiff(&[(
+        &[&base[..], &[(282, &[1, 100]), (283, &[72, 3])]].concat(),
+        &whole,
+    )]);
+    assert_eq!(untouched(&long, &some), (0, side(93_600.0, 21.0)));
+    for dpi in [0.0, -72.0, f64::NAN, f64::INFINITY, 1e-12, 1e-320] {
         let (picture, problem) = untouched(&wide, &at(dpi));
         let of_a_page = matches!(problem, ImagePagesProblem::PageSize { .. });
         assert!(picture == 0 && of_a_page, "{dpi}: {problem:?}");

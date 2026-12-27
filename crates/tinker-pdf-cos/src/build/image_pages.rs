@@ -11,13 +11,32 @@
 use core::fmt;
 use core::ops::RangeInclusive;
 
-use super::{image, ArchivalRefusal, DocumentBuilder};
+use super::{image, ArchivalRefusal, DocumentBuilder, USER_UNIT_SINCE};
 use crate::picture_file::{Picture, PictureError, PictureFile};
 use crate::write::StreamData;
 
 /// How long a side of a page is, at the least and at the most, in units of
-/// default user space (ISO 32000-1 C.2).
+/// default user space (ISO 32000-1 C.2), however large those are.
 const SIDE: RangeInclusive<f64> = 3.0..=14_400.0;
+
+/// The largest unit [`page_unit`] answers with: of the powers of two that are an
+/// integer a file may have (Table C.1), the last.
+const LARGEST_UNIT: f64 = 1_073_741_824.0;
+
+/// How many points a unit of a page of `size` points is
+/// ([`PageBuilder::set_user_unit`](super::PageBuilder::set_user_unit)), for the page
+/// to be of no more than the 14 400 units a side that Annex C.2 has as the most: one,
+/// or the least power of two that will do, since a side divided by that is a short
+/// decimal, which the file states whole. No unit does for a side that is past the
+/// limit in the largest of them, which is what the answer is then.
+#[must_use]
+pub fn page_unit((width, height): (f64, f64)) -> f64 {
+    let mut unit = 1.0;
+    while width.max(height) / unit > *SIDE.end() && unit < LARGEST_UNIT {
+        unit *= 2.0;
+    }
+    unit
+}
 
 /// How [`DocumentBuilder::add_image_pages`] makes pages of pictures.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -77,13 +96,15 @@ pub enum ImagePagesProblem {
     /// It does not read, or no document holds it.
     Picture(PictureError),
     /// Its page would have a side of less than 3 units or of more than 14 400,
-    /// which no reader has to show (ISO 32000-1 C.2). [`ImagePages::dpi`] is what
-    /// has it larger or smaller, for a picture whose file states a resolution
-    /// once [`ImagePages::stated`] is not.
+    /// which no reader has to show (ISO 32000-1 C.2), and no larger unit has both
+    /// within them; or one would, and the document is of a version before 1.6, as
+    /// PDF/A-1 is, whose units are all points. [`ImagePages::dpi`] is what has it
+    /// larger or smaller, for a picture whose file states a resolution once
+    /// [`ImagePages::stated`] is not.
     PageSize {
-        /// The page's width.
+        /// The page's width, in points.
         width: f64,
-        /// Its height.
+        /// Its height, in points.
         height: f64,
     },
     /// The profile the document is written under does not admit it.
@@ -128,7 +149,9 @@ fn held(written: &image::ImageXObject) -> usize {
 impl DocumentBuilder {
     /// Adds a page for each picture of `file`, in the file's order, and answers how
     /// many they are: a page as large as the picture is at its resolution, and the
-    /// picture over all of it, the way up it is shown.
+    /// picture over all of it, the way up it is shown. A page with a side of more than
+    /// 14 400 points is of larger units
+    /// ([`PageBuilder::set_user_unit`](super::PageBuilder::set_user_unit)).
     ///
     /// A picture is held as [`Picture::image`] has it, its own coded bytes where a
     /// PDF filter reads them, and in a document under an archival profile where the
@@ -155,8 +178,15 @@ impl DocumentBuilder {
             };
             let refused = |error| fault(ImagePagesProblem::Picture(error));
             let picture = file.picture(index).map_err(refused)?;
-            let (width, height) = pages.size(&picture);
+            let size = pages.size(&picture);
+            // Every part of PDF/A whose PDF has the entry lets a page have it, and
+            // the limits on a page's sides are in units, however large: ISO 19005-2
+            // and -3 6.1.13 have them, and ISO 19005-4 has none.
+            let has_units = self.declared_version() >= USER_UNIT_SINCE;
+            let unit = if has_units { page_unit(size) } else { 1.0 };
+            let (width, height) = (size.0 / unit, size.1 / unit);
             if !(SIDE.contains(&width) && SIDE.contains(&height)) {
+                let (width, height) = size;
                 return Err(fault(ImagePagesProblem::PageSize { width, height }));
             }
             let written = match self.image_object(&picture.image()) {
@@ -172,18 +202,46 @@ impl DocumentBuilder {
                 return Err(fault(ImagePagesProblem::TooLarge { most }));
             }
             let orientation = picture.shown().orientation.unwrap_or_default();
-            read.push((written, orientation, (width, height)));
+            read.push((written, orientation, (width, height), unit));
         }
 
         const NAME: &[u8] = b"Im0";
         let added = read.len();
-        for (written, orientation, (width, height)) in read {
+        for (written, orientation, (width, height), unit) in read {
             let image = self.hold_image(written);
             let mut page = self.begin_page(width, height);
+            page.set_user_unit(unit);
             page.resources.draws_only(NAME, image, orientation);
             page.image(NAME, 0.0, 0.0, width, height);
             self.push_page(page);
         }
         Ok(added)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{page_unit, LARGEST_UNIT};
+
+    /// **A unit is a point until a side is past 14 400 of them, and then the least
+    /// power of two that will do**, whichever side it is; and a size that no unit
+    /// does for has one all the same.
+    #[test]
+    fn a_unit_is_the_least_that_will_do() {
+        for (size, unit) in [
+            ((612.0, 792.0), 1.0),
+            ((14_400.0, 14_400.0), 1.0),
+            ((14_400.000_001, 3.0), 2.0),
+            ((3.0, 28_800.0), 2.0),
+            ((28_800.0, 28_801.0), 4.0),
+            ((65_535.0, 65_535.0), 8.0),
+            ((14_400.0 * LARGEST_UNIT, 3.0), LARGEST_UNIT),
+            ((1e300, 1e300), LARGEST_UNIT),
+            ((f64::INFINITY, 3.0), LARGEST_UNIT),
+            ((f64::NAN, f64::NAN), 1.0),
+            ((-20_000.0, -20_000.0), 1.0),
+        ] {
+            assert_eq!(page_unit(size), unit, "{size:?}");
+        }
     }
 }

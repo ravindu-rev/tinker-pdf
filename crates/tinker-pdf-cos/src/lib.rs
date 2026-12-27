@@ -122,6 +122,8 @@ pub use accountant::{Accountant, Admitted, Entries, Ledger, NoEntries};
 pub use appearance::synthesize as synthesize_appearance;
 pub use articles::{article_threads, ArticleThread, Bead};
 pub use bmp_embed::bmp_image;
+#[doc(hidden)]
+pub use build::page_unit;
 pub use build::{
     is_language_tag, is_standard_namespace, is_standard_structure_type, jpeg_complemented,
     jpeg_precision, jpeg_shape, subset_tag, ArchivalLevel, ArchivalPart, ArchivalProfile,

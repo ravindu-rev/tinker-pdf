@@ -203,7 +203,11 @@ A save that is refused leaves the editor as it was, whatever its passes had
 done.
 
 So a PDF/A is made of picture files of any format with `add_image_pages`
-([creation](creation.md), *Pages from pictures*). At level A a picture's page has
+([creation](creation.md), *Pages from pictures*). A page with a side of more than
+14 400 points is of larger units under parts 2 to 4: parts 2 and 3 limit the sides of
+a page's boxes to 3 to 14 400 units (6.1.13), however large its `/UserUnit` has them,
+and part 4 has no such limit. Under part 1, whose PDF 1.4 has no `/UserUnit`, the
+picture is refused (`ImagePagesProblem::PageSize`). At level A a picture's page has
 to say what it shows, which no file does: the caller draws it, with
 `PageBuilder::tagged_with` and a `Figure` tag of that alternate text around
 `PageBuilder::image`.

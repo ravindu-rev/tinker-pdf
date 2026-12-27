@@ -500,16 +500,22 @@ itself, and of a JPEG, a PNG, a JPEG 2000 file and every other format what
 picture whose rows are to be columns has a page as wide as they are many, and the
 matrix that draws it turns it, its data being the file's all the same.
 
+A page's sides are of 3 to 14 400 units (ISO 32000-1 C.2). A page with a side of
+more points than that is of larger units (`set_user_unit`), of the least power of two
+points that brings both sides within the limit, and is as large on paper as its
+picture's resolution has it. `/UserUnit` came with PDF 1.6, so a document of an
+earlier version has no such page, and one of PDF/A-1 is of an earlier version.
+
 The page has the document's resources as a page begun then has them, but for images
 and forms, of which it has the one it draws; and no page after it has that one. A
-page's sides are of 3 to 14 400 units (ISO 32000-1 C.2): a picture that would have
-one shorter or longer is refused, as is one a document does not hold, one that no
-way of writing an image makes the document's [archival profile](pdfa.md) admit, and
-one with which the images come to more than `ImagePages::most` bytes, 512 MiB unless
-it is said. An `ImagePagesError` says which picture and which `ImagePagesProblem`,
-and nothing of the file is then in the document. A page of another size, a picture
-placed on part of one, or one tagged with what it shows, is `begin_page`,
-`add_image`, `orient_image` and `PageBuilder::image`.
+picture whose page would have a side under or over those limits is refused, as is
+one a document does not hold, one that no way of writing an image makes the
+document's [archival profile](pdfa.md) admit, and one with which the images come to
+more than `ImagePages::most` bytes, 512 MiB unless it is said. An `ImagePagesError`
+says which picture and which `ImagePagesProblem`, and nothing of the file is then in
+the document. A page of another size, a picture placed on part of one, or one tagged
+with what it shows, is `begin_page`, `add_image`, `orient_image` and
+`PageBuilder::image`.
 
 **CIE-based spaces.** `add_cie_color_space(resource, &CieSpace)` registers a
 `/CalGray`, `/CalRGB` or `/Lab` array (ISO 32000-1 8.6.5.2–8.6.5.4) as an
