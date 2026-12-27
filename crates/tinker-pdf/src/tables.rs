@@ -94,6 +94,289 @@
 //!
 //! [`InferredTable::serialize`] and [`StatedTable::serialize`] write a table
 //! in a [`TableFormat`] (`export.rs`).
+//!
+//! # A page's tables
+//!
+//! One whose cells have rules round them, as a file of commas:
+//!
+//! ```
+//! # /// A table of two columns, each cell 20 high and with a rule round it, from `top` down.
+//! # fn ruled(top: f64, rows: &[[&str; 2]]) -> String {
+//! #     let mut drawn = "0.5 w ".to_owned();
+//! #     for (at, row) in rows.iter().enumerate() {
+//! #         let foot = top - 20.0 * (at + 1) as f64;
+//! #         for (x, words) in [20, 140].into_iter().zip(row) {
+//! #             drawn += &format!("{x} {foot} 120 20 re S BT /F1 10 Tf ");
+//! #             drawn += &format!("{} {} Td ({words}) Tj ET ", x + 6, foot + 6.0);
+//! #         }
+//! #     }
+//! #     drawn
+//! # }
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.raw(
+//! #         ruled(180.0, &[["Item", "Rate"], ["Water", "31.20"], ["Waste", "12.00"]])
+//! #             .as_bytes(),
+//! #     );
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::tables::{InferredTable, InferredTables, TableOptions};
+//! use tinker_pdf::tables::{TableEvidence, TableFormat};
+//!
+//! let page = document.page(0).ok_or("a page")?;
+//! let found: InferredTables = page.inferred_tables(&TableOptions::default());
+//! let table: &InferredTable = &found.tables[0];
+//! assert_eq!((table.rows, table.columns, table.evidence), (3, 2, TableEvidence::Ruled));
+//! assert_eq!(table.serialize(TableFormat::Csv), "Item,Rate\r\nWater,31.20\r\nWaste,12.00\r\n");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! One that a program tagged says itself what each cell is, and is preferred to
+//! any guess:
+//!
+//! ```
+//! # let markup = r#"<!DOCTYPE html><html lang="en"><body><table>
+//! # <tr><th>Item</th><th>Rate</th></tr><tr><td>Water</td><td>31.20</td></tr>
+//! # </table></body></html>"#;
+//! # let document = tinker_pdf::Document::open(markup.as_bytes())?;
+//! use tinker_pdf::tables::{PageTables, StatedCell, StatedTable, TableFormat, TableSource};
+//!
+//! let page = document.page(0).ok_or("a page")?;
+//! let PageTables::Stated(tables) = page.tables(TableSource::Inferred) else {
+//!     return Err("its tags say so")?;
+//! };
+//! let table: &StatedTable = &tables[0];
+//! let heads = table.cells.iter().filter(|cell: &&StatedCell| cell.header);
+//! let heads: Vec<String> = heads.map(|cell| cell.plain_text()).collect();
+//! assert_eq!(heads, ["Item", "Rate"]);
+//! assert!(table.serialize(TableFormat::Markdown).contains("| Water | 31.20 |"));
+//! assert_eq!(page.stated_tables().len(), 1);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! One value of one, by the row and the column that it is in, and which row the
+//! page sets apart:
+//!
+//! ```
+//! # /// A table of two columns, each cell 20 high and with a rule round it, from `top` down.
+//! # fn ruled(top: f64, rows: &[[&str; 2]]) -> String {
+//! #     let mut drawn = "0.5 w ".to_owned();
+//! #     for (at, row) in rows.iter().enumerate() {
+//! #         let foot = top - 20.0 * (at + 1) as f64;
+//! #         for (x, words) in [20, 140].into_iter().zip(row) {
+//! #             drawn += &format!("{x} {foot} 120 20 re S BT /F1 10 Tf ");
+//! #             drawn += &format!("{} {} Td ({words}) Tj ET ", x + 6, foot + 6.0);
+//! #         }
+//! #     }
+//! #     drawn
+//! # }
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.raw(b"0.8 g 20 160 240 20 re f 0 g");
+//! #     page.raw(
+//! #         ruled(180.0, &[["Item", "Rate"], ["Water", "31.20"], ["Waste", "12.00"]])
+//! #             .as_bytes(),
+//! #     );
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::tables::{HeaderEvidence, InferredCell, InferredTable, TableOptions};
+//!
+//! /// What stands in the row that begins with `item`, in the column called `head`.
+//! fn value(table: &InferredTable, item: &str, head: &str) -> Option<String> {
+//!     let of = |words: &str| table.cells.iter().find(|cell| cell.plain_text() == words);
+//!     let (row, column) = (of(item)?.row, of(head)?.column);
+//!     let is_there = |cell: &&InferredCell| (cell.row, cell.column) == (row, column);
+//!     table.cells.iter().find(is_there).map(|cell| cell.plain_text())
+//! }
+//!
+//! let found = document.page(0).ok_or("a page")?.inferred_tables(&TableOptions::default());
+//! assert_eq!(value(&found.tables[0], "Waste", "Rate").as_deref(), Some("12.00"));
+//! assert_eq!(found.tables[0].header, HeaderEvidence::FillBeneath);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # A document's tables
+//!
+//! One that goes on over a page is one, and says which of its rows each page
+//! has:
+//!
+//! ```
+//! # /// A table of two columns, each cell 20 high and with a rule round it, from `top` down.
+//! # fn ruled(top: f64, rows: &[[&str; 2]]) -> String {
+//! #     let mut drawn = "0.5 w ".to_owned();
+//! #     for (at, row) in rows.iter().enumerate() {
+//! #         let foot = top - 20.0 * (at + 1) as f64;
+//! #         for (x, words) in [20, 140].into_iter().zip(row) {
+//! #             drawn += &format!("{x} {foot} 120 20 re S BT /F1 10 Tf ");
+//! #             drawn += &format!("{} {} Td ({words}) Tj ET ", x + 6, foot + 6.0);
+//! #         }
+//! #     }
+//! #     drawn
+//! # }
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.raw(ruled(60.0, &[["Item", "Rate"], ["Water", "31.20"]]).as_bytes());
+//! # });
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.raw(
+//! #         ruled(195.0, &[["Item", "Rate"], ["Waste", "12.00"], ["Meter", "4.80"]])
+//! #             .as_bytes(),
+//! #     );
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::tables::{DocumentTable, TableGrid, TableOptions, TablePage, TablePart};
+//!
+//! let pages: Vec<TablePage> = document.tables(0..2, &TableOptions::default()).collect();
+//! assert_eq!((pages[0].tables.len(), pages[1].tables.len()), (1, 0));
+//! let table: &DocumentTable = &pages[0].tables[0];
+//! assert_eq!(table.pages(), 0..2);
+//! let rows = |part: &TablePart| part.rows.clone();
+//! assert_eq!(table.parts.iter().map(rows).collect::<Vec<_>>(), [0..2, 2..4]);
+//! // The row that heads it again on the second page is none of its own.
+//! let TableGrid::Inferred(grid) = &table.grid else { return Err("its rules")? };
+//! assert_eq!((grid.rows, table.parts[1].repeated.len()), (4, 2));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A program that reads them as JSON looks at the version first:
+//!
+//! ```
+//! # /// A table of two columns, each cell 20 high and with a rule round it, from `top` down.
+//! # fn ruled(top: f64, rows: &[[&str; 2]]) -> String {
+//! #     let mut drawn = "0.5 w ".to_owned();
+//! #     for (at, row) in rows.iter().enumerate() {
+//! #         let foot = top - 20.0 * (at + 1) as f64;
+//! #         for (x, words) in [20, 140].into_iter().zip(row) {
+//! #             drawn += &format!("{x} {foot} 120 20 re S BT /F1 10 Tf ");
+//! #             drawn += &format!("{} {} Td ({words}) Tj ET ", x + 6, foot + 6.0);
+//! #         }
+//! #     }
+//! #     drawn
+//! # }
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.raw(
+//! #         ruled(180.0, &[["Item", "Rate"], ["Water", "31.20"], ["Waste", "12.00"]])
+//! #             .as_bytes(),
+//! #     );
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::tables::{TableFormat, TableOptions, TableWriter, TABLE_FORMAT_VERSION};
+//!
+//! let mut writer = TableWriter::new(TableFormat::Json);
+//! document.tables(0..1, &TableOptions::default()).for_each(|page| writer.page(&page));
+//! let version = format!("\"version\":{},", TABLE_FORMAT_VERSION);
+//! assert!(writer.finish().contains(&version));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # What a table is told by
+//!
+//! The rules of a page, whether they make a table or not:
+//!
+//! ```
+//! # /// A table of two columns, each cell 20 high and with a rule round it, from `top` down.
+//! # fn ruled(top: f64, rows: &[[&str; 2]]) -> String {
+//! #     let mut drawn = "0.5 w ".to_owned();
+//! #     for (at, row) in rows.iter().enumerate() {
+//! #         let foot = top - 20.0 * (at + 1) as f64;
+//! #         for (x, words) in [20, 140].into_iter().zip(row) {
+//! #             drawn += &format!("{x} {foot} 120 20 re S BT /F1 10 Tf ");
+//! #             drawn += &format!("{} {} Td ({words}) Tj ET ", x + 6, foot + 6.0);
+//! #         }
+//! #     }
+//! #     drawn
+//! # }
+//! # let mut builder = tinker_pdf::DocumentBuilder::new();
+//! # builder.add_base_font(b"F1", b"Helvetica");
+//! # builder.add_page(300.0, 200.0, |page| {
+//! #     page.raw(
+//! #         ruled(180.0, &[["Item", "Rate"], ["Water", "31.20"], ["Waste", "12.00"]])
+//! #             .as_bytes(),
+//! #     );
+//! # });
+//! # let document = tinker_pdf::Document::open(builder.finish())?;
+//! use tinker_pdf::tables::{TableRule, TableRules, RULE_MIN_EMS};
+//!
+//! let drawn: TableRules = document.page(0).ok_or("a page")?.table_rules();
+//! assert!(drawn.warnings.is_empty());
+//! // The table's text is of ten points, and none of its rules is shorter than its letters.
+//! let length = |rule: &TableRule| rule.to - rule.from;
+//! assert!(drawn.rules.iter().map(length).all(|length| length >= 10.0 * RULE_MIN_EMS));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! A page without any may have rows of words that begin in the same places, as
+//! often as makes a table of them:
+//!
+//! ```
+//! # let page = |rows: usize| {
+//! #     let mut builder = tinker_pdf::DocumentBuilder::new();
+//! #     builder.add_base_font(b"F1", b"Helvetica");
+//! #     builder.add_page(300.0, 200.0, |page| {
+//! #         for row in 0..rows {
+//! #             let y = 170.0 - 18.0 * row as f64;
+//! #             page.text(b"F1", 12.0, 20.0, y, "Water");
+//! #             page.text(b"F1", 12.0, 160.0, y, "31.20");
+//! #         }
+//! #     });
+//! #     let document = tinker_pdf::Document::open(builder.finish()).expect("it opens");
+//! #     document.page(0).expect("a page")
+//! # };
+//! use tinker_pdf::tables::{TableEvidence, TableOptions, TableWarning, ALIGNED_REPEATS};
+//!
+//! // `page` is a page of so many lines, each a word and a number far to the right of it.
+//! let found = |rows: usize| page(rows).inferred_tables(&TableOptions::default()).tables;
+//! assert!(found(ALIGNED_REPEATS - 1).is_empty());
+//! let table = &found(ALIGNED_REPEATS)[0];
+//! assert_eq!((table.evidence, table.columns), (TableEvidence::Aligned, 2));
+//! assert_eq!(table.warnings, [TableWarning::NoRules]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! # What is a table
+//!
+//! What makes a table of three rows that no rule is drawn round: how far their
+//! words are apart, how well the second ones stand under each other, and how
+//! far one row is from the next:
+//!
+//! ```
+//! # let is_table = |gap: f64, off: f64, apart: f64| {
+//! #     let mut builder = tinker_pdf::DocumentBuilder::new();
+//! #     builder.add_base_font(b"F1", b"Helvetica");
+//! #     builder.add_page(300.0, 200.0, |page| {
+//! #         for row in 0..3 {
+//! #             let y = 170.0 - 12.0 * apart * row as f64;
+//! #             // A space is 0.278 of an em, and an `m` 0.833.
+//! #             let spaces = (gap / 0.278).round();
+//! #             let words = "mmm".to_owned() + &" ".repeat(spaces as usize);
+//! #             page.text(b"F1", 12.0, 20.0, y, &words);
+//! #             let next = 3.0 * 0.833 + 0.278 * spaces + off * (row % 2) as f64;
+//! #             page.text(b"F1", 12.0, 20.0 + 12.0 * next, y, "31.20");
+//! #         }
+//! #     });
+//! #     let page = tinker_pdf::Document::open(builder.finish())
+//! #         .expect("it opens")
+//! #         .page(0)
+//! #         .expect("a page");
+//! #     !page.inferred_tables(&tinker_pdf::TableOptions::default()).tables.is_empty()
+//! # };
+//! use tinker_pdf::tables::{ALIGNED_EDGE_EMS, ALIGNED_GAP_EMS, ALIGNED_ROW_LINES};
+//!
+//! // `is_table` is whether the rows are found to be one: with so many ems of spaces between the
+//! // words, the second one of every other row so many ems further on, and the rows so many lines
+//! // apart.
+//! assert!(is_table(1.2 * ALIGNED_GAP_EMS, 0.0, 1.5));
+//! assert!(!is_table(0.8 * ALIGNED_GAP_EMS, 0.0, 1.5));
+//! assert!(is_table(3.0, 0.8 * ALIGNED_EDGE_EMS, 1.5));
+//! assert!(!is_table(3.0, 1.6 * ALIGNED_EDGE_EMS, 1.5));
+//! assert!(is_table(3.0, 0.0, 0.9 * ALIGNED_ROW_LINES));
+//! assert!(!is_table(3.0, 0.0, 1.5 * ALIGNED_ROW_LINES));
+//! ```
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -148,6 +431,28 @@ pub use export::{TableFormat, TableWriter, TABLE_FORMAT_VERSION};
 /// the design asked for: the fetched corpora were not reachable where this
 /// landed, so `table_census.rs` prints the most rules any corpus page draws
 /// and this number is owed a look against it.
+///
+/// ```
+/// # let lines = (0..=tinker_pdf::tables::MAX_TABLE_RULES).map(|n| (n % 128 * 4, n / 128 * 4));
+/// # let lines: String = lines.map(|(x, y)| format!("{x} {y} m {} {y} l S ", x + 3)).collect();
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(600.0, 600.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 580.0, "A field of grass");
+/// #     page.raw(lines.as_bytes());
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::tables::{TableOptions, TableWarning, MAX_TABLE_RULES};
+///
+/// // A drawing of a line more than that, which nobody would take for a table.
+/// let page = document.page(0).ok_or("a page")?;
+/// let found = page.inferred_tables(&TableOptions::default());
+/// assert!(found.tables.is_empty() && found.rules.is_empty());
+/// let drawn = MAX_TABLE_RULES + 1;
+/// assert!(found.warnings.contains(&TableWarning::TooManyRules { drawn }));
+/// assert_eq!(page.text().plain_text(), "A field of grass\n");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_TABLE_RULES: usize = 1 << 14;
 
 /// How close two rules along one axis may be, and how near a rule's end may
@@ -158,6 +463,43 @@ pub const MAX_TABLE_RULES: usize = 1 << 14;
 /// stand 2.25 pt apart at twelve points, and a separated border stops that
 /// short of its neighbour; half an em takes both, and a cell is never
 /// narrower than half an em of text and its padding.
+///
+/// A table whose cells each have a border of their own, with some room between
+/// them:
+///
+/// ```
+/// # let is_table = |ems: f64| {
+/// #     let apart = 10.0 * ems;
+/// #     let mut drawn = "0.5 w ".to_owned();
+/// #     for (at, words) in ["Water", "31.20", "Waste", "12.00"].iter().enumerate() {
+/// #         let x = 20.0 + (at % 2) as f64 * (100.0 + apart);
+/// #         let y = 140.0 - (at / 2) as f64 * (20.0 + apart);
+/// #         let cell = format!(
+/// #             "{x} {y} 100 20 re S BT /F1 10 Tf {} {} Td ({words}) Tj ET ",
+/// #             x + 9.0,
+/// #             y + 6.0
+/// #         );
+/// #         drawn += &cell;
+/// #     }
+/// #     let mut builder = tinker_pdf::DocumentBuilder::new();
+/// #     builder.add_base_font(b"F1", b"Helvetica");
+/// #     builder.add_page(300.0, 200.0, |page| page.raw(drawn.as_bytes()));
+/// #     let page = tinker_pdf::Document::open(builder.finish())
+/// #         .expect("it opens")
+/// #         .page(0)
+/// #         .expect("a page");
+/// #     let found = page.inferred_tables(&tinker_pdf::TableOptions::default());
+/// #     found
+/// #         .tables
+/// #         .iter()
+/// #         .any(|table| table.evidence == tinker_pdf::tables::TableEvidence::Ruled)
+/// # };
+/// use tinker_pdf::tables::LATTICE_MERGE_EMS;
+///
+/// // `is_table` is whether four cells that are so many ems apart are found to be one.
+/// assert!(is_table(0.8 * LATTICE_MERGE_EMS));
+/// assert!(!is_table(1.5 * LATTICE_MERGE_EMS));
+/// ```
 pub const LATTICE_MERGE_EMS: f64 = 0.5;
 
 /// The shortest lattice segment, in ems, after collinear pieces are merged.
@@ -179,6 +521,34 @@ const TEXT_LINE_OVERRUN_EMS: f64 = 0.05;
 /// table: a form's empty boxes, or a page of hatching. It also bounds what is
 /// made: cells are made only for a lattice that passes, so at most this
 /// multiple of the page's characters.
+///
+/// A form that nobody has filled in is a grid as much as a table is:
+///
+/// ```
+/// # let is_table = |filled: usize| {
+/// #     let mut drawn = "0.5 w ".to_owned();
+/// #     for cell in 0..12 {
+/// #         let (x, y) = (20 + cell % 3 * 80, 140 - cell / 3 * 20);
+/// #         drawn += &format!("{x} {y} 80 20 re S ");
+/// #         if cell < filled {
+/// #             drawn += &format!("BT /F1 10 Tf {} {} Td (Mills) Tj ET ", x + 6, y + 6);
+/// #         }
+/// #     }
+/// #     let mut builder = tinker_pdf::DocumentBuilder::new();
+/// #     builder.add_base_font(b"F1", b"Helvetica");
+/// #     builder.add_page(300.0, 200.0, |page| page.raw(drawn.as_bytes()));
+/// #     let page = tinker_pdf::Document::open(builder.finish())
+/// #         .expect("it opens")
+/// #         .page(0)
+/// #         .expect("a page");
+/// #     !page.inferred_tables(&tinker_pdf::TableOptions::default()).tables.is_empty()
+/// # };
+/// use tinker_pdf::tables::LATTICE_TEXT_SHARE;
+///
+/// // `is_table` is whether a grid of twelve boxes is found to be one, so many of them filled in.
+/// let enough = 12 / LATTICE_TEXT_SHARE;
+/// assert!(is_table(enough) && !is_table(enough - 1));
+/// ```
 pub const LATTICE_TEXT_SHARE: usize = 4;
 
 /// The narrowest gap between two glyphs of a line that cuts it into two
@@ -204,6 +574,40 @@ pub const ALIGNED_ROW_LINES: f64 = 2.0;
 /// nothing under it may continue overleaf ([`TableWarning::MayContinue`]): many
 /// a page's body ends above its foot band, and a row that did not fit leaves
 /// its own height empty besides.
+///
+/// ```
+/// # /// A table of two columns, each cell 20 high and with a rule round it, from `top` down.
+/// # fn ruled(top: f64, rows: &[[&str; 2]]) -> String {
+/// #     let mut drawn = "0.5 w ".to_owned();
+/// #     for (at, row) in rows.iter().enumerate() {
+/// #         let foot = top - 20.0 * (at + 1) as f64;
+/// #         for (x, words) in [20, 140].into_iter().zip(row) {
+/// #             drawn += &format!("{x} {foot} 120 20 re S BT /F1 10 Tf ");
+/// #             drawn += &format!("{} {} Td ({words}) Tj ET ", x + 6, foot + 6.0);
+/// #         }
+/// #     }
+/// #     drawn
+/// # }
+/// # let page = |foot: f64| {
+/// #     let mut builder = tinker_pdf::DocumentBuilder::new();
+/// #     builder.add_base_font(b"F1", b"Helvetica");
+/// #     let drawn = ruled(foot + 40.0, &[["Item", "Rate"], ["Water", "31.20"]]);
+/// #     builder.add_page(300.0, 200.0, |page| page.raw(drawn.as_bytes()));
+/// #     tinker_pdf::Document::open(builder.finish())
+/// #         .expect("it opens")
+/// #         .page(0)
+/// #         .expect("a page")
+/// # };
+/// use tinker_pdf::tables::{TableOptions, TableWarning, TABLE_FOOT};
+///
+/// // `page` is a page 200 high with a table that ends so far up.
+/// let may_go_on = |foot: f64| {
+///     let found = page(foot).inferred_tables(&TableOptions::default());
+///     found.tables[0].warnings.contains(&TableWarning::MayContinue)
+/// };
+/// assert!(may_go_on(0.9 * TABLE_FOOT * 200.0));
+/// assert!(!may_go_on(1.1 * TABLE_FOOT * 200.0));
+/// ```
 pub const TABLE_FOOT: f64 = 0.25;
 
 /// The most slots, rows by columns, a stated table's grid is written out slot
@@ -228,6 +632,25 @@ pub const TABLE_FOOT: f64 = 0.25;
 /// table of that many cells at the most, and the book's largest table is forty
 /// cells. A joined table of a thousand pages of such cells is two million slots
 /// and one to a cell, which the second rule writes whole.
+///
+/// Whether each row of a table has a field for each of its columns in a file of
+/// commas, for a caller who is to read it so:
+///
+/// ```
+/// # let markup = r#"<!DOCTYPE html><html lang="en"><body><table>
+/// # <tr><th>Item</th><th>Rate</th></tr><tr><td>Water</td><td>31.20</td></tr>
+/// # </table></body></html>"#;
+/// # let document = tinker_pdf::Document::open(markup.as_bytes())?;
+/// use tinker_pdf::tables::{StatedTable, TableWarning, MAX_TABLE_SLOTS};
+///
+/// let tables = document.page(0).ok_or("a page")?.stated_tables();
+/// let is_square = |table: &StatedTable| {
+///     let is_sparse = |warning: &TableWarning| matches!(warning, TableWarning::SparseGrid { .. });
+///     table.rows * table.columns <= MAX_TABLE_SLOTS || !table.warnings.iter().any(is_sparse)
+/// };
+/// assert!(is_square(&tables[0]));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub const MAX_TABLE_SLOTS: usize = 1 << 20;
 
 /// How many slots to a cell a grid past [`MAX_TABLE_SLOTS`] may have and still
@@ -262,6 +685,39 @@ pub(crate) fn sparse_grid(rows: usize, columns: usize, cells: usize) -> bool {
 /// The fixed document is a report's ruled tables, and the book one that sets a
 /// table in a cell. Mark-up that lays a page out in tables nests them deeper,
 /// but draws rules round few of them.
+///
+/// ```
+/// # let page = |frames: usize| {
+/// #     let mut drawn = "0.5 w ".to_owned();
+/// #     for frame in 0..frames {
+/// #         let (x, y) = (10 + 40 * frame, 10 + 12 * frame);
+/// #         let (width, height) = (580 - 52 * frame, 240 - 24 * frame);
+/// #         drawn += &format!("{x} {y} {width} {height} re S ");
+/// #         drawn += &format!("{0} {y} m {0} {1} l S ", x + 28, y + height);
+/// #         drawn += &format!("BT /F1 8 Tf {} 126 Td (a) Tj ET ", x + 10);
+/// #     }
+/// #     drawn += "BT /F1 8 Tf 420 126 Td (b) Tj ET";
+/// #     let mut builder = tinker_pdf::DocumentBuilder::new();
+/// #     builder.add_base_font(b"F1", b"Helvetica");
+/// #     builder.add_page(600.0, 260.0, |page| page.raw(drawn.as_bytes()));
+/// #     tinker_pdf::Document::open(builder.finish())
+/// #         .expect("it opens")
+/// #         .page(0)
+/// #         .expect("a page")
+/// # };
+/// use tinker_pdf::tables::{InferredTable, NestedTable, TableOptions, MAX_TABLE_DEPTH};
+///
+/// /// How many tables there are one in another, from this one on.
+/// fn depth(table: &InferredTable) -> usize {
+///     let inside = table.cells.iter().flat_map(|cell| &cell.tables);
+///     1 + inside.map(|one: &NestedTable| depth(&one.table)).max().unwrap_or(0)
+/// }
+///
+/// // `page` is a page of so many tables, each in a cell of the one before it.
+/// let found = |frames: usize| page(frames).inferred_tables(&TableOptions::default());
+/// assert_eq!(depth(&found(MAX_TABLE_DEPTH).tables[0]), MAX_TABLE_DEPTH);
+/// assert_eq!(depth(&found(MAX_TABLE_DEPTH + 1).tables[0]), MAX_TABLE_DEPTH);
+/// ```
 pub const MAX_TABLE_DEPTH: usize = 8;
 
 /// A straight, axis-aligned stretch of ink a table could be ruled with.
@@ -367,6 +823,33 @@ pub struct InferredCell {
 }
 
 /// A table inside a cell of another ([`InferredCell::tables`]).
+///
+/// A table in a cell of another, by itself and as a part of what the cell says:
+///
+/// ```
+/// # let mut drawn = "0.5 w ".to_owned();
+/// # for frame in 0..2 {
+/// #     let (x, y) = (10 + 40 * frame, 10 + 12 * frame);
+/// #     let (width, height) = (270 - 52 * frame, 80 - 24 * frame);
+/// #     drawn += &format!("{x} {y} {width} {height} re S ");
+/// #     drawn += &format!("{0} {y} m {0} {1} l S ", x + 28, y + height);
+/// # }
+/// # drawn += "BT /F1 8 Tf 16 46 Td (Item) Tj 40 0 Td (Water) Tj 60 0 Td (31.20) Tj ET";
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 100.0, |page| page.raw(drawn.as_bytes()));
+/// # let page = tinker_pdf::Document::open(builder.finish())?.page(0).ok_or("a page")?;
+/// use tinker_pdf::tables::{NestedTable, TableOptions};
+///
+/// let found = page.inferred_tables(&TableOptions::default());
+/// let cell = &found.tables[0].cells[1];
+/// let inside: &NestedTable = cell.tables.first().ok_or("a table in it")?;
+/// let own = inside.table.cells.iter().map(|cell| cell.plain_text());
+/// assert_eq!(own.collect::<Vec<_>>(), ["Water", "31.20"]);
+/// let chars = &cell.chars[inside.chars.clone()];
+/// assert!(chars.iter().map(|one| one.text.as_str()).collect::<String>().starts_with("Water"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug)]
 pub struct NestedTable {
     /// Which of the cell's characters ([`InferredCell::chars`]) are the
@@ -622,6 +1105,25 @@ pub enum TableWarning {
 impl Page {
     /// The rules this page draws: the evidence an inferred table is built
     /// on, read on its own. See the module documentation.
+    ///
+    /// Why no table is found on a page, for whoever sees one there: nothing is
+    /// drawn round it.
+    ///
+    /// ```
+    /// # let mut builder = tinker_pdf::DocumentBuilder::new();
+    /// # builder.add_base_font(b"F1", b"Helvetica");
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.text(b"F1", 12.0, 20.0, 170.0, "Water 31.20");
+    /// #     page.text(b"F1", 12.0, 20.0, 150.0, "Waste 12.00");
+    /// # });
+    /// # let document = tinker_pdf::Document::open(builder.finish())?;
+    /// use tinker_pdf::tables::TableOptions;
+    ///
+    /// let page = document.page(0).ok_or("a page")?;
+    /// assert!(page.inferred_tables(&TableOptions::default()).tables.is_empty());
+    /// assert!(page.table_rules().rules.is_empty() && page.stated_tables().is_empty());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn table_rules(&self) -> TableRules {
         rules_of(&Observed::read(self, false))
@@ -632,6 +1134,45 @@ impl Page {
     /// [`TableSource::Inferred`] on a page whose structure tree states a table
     /// answers with the stated ones: a guess is never preferred to a
     /// statement.
+    ///
+    /// Each table of a page as Markdown, however it is known:
+    ///
+    /// ```
+    /// # /// A table of two columns, each cell 20 high and with a rule round it, from `top` down.
+    /// # fn ruled(top: f64, rows: &[[&str; 2]]) -> String {
+    /// #     let mut drawn = "0.5 w ".to_owned();
+    /// #     for (at, row) in rows.iter().enumerate() {
+    /// #         let foot = top - 20.0 * (at + 1) as f64;
+    /// #         for (x, words) in [20, 140].into_iter().zip(row) {
+    /// #             drawn += &format!("{x} {foot} 120 20 re S BT /F1 10 Tf ");
+    /// #             drawn += &format!("{} {} Td ({words}) Tj ET ", x + 6, foot + 6.0);
+    /// #         }
+    /// #     }
+    /// #     drawn
+    /// # }
+    /// # let mut builder = tinker_pdf::DocumentBuilder::new();
+    /// # builder.add_base_font(b"F1", b"Helvetica");
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.raw(
+    /// #         ruled(180.0, &[["Item", "Rate"], ["Water", "31.20"], ["Waste", "12.00"]])
+    /// #             .as_bytes(),
+    /// #     );
+    /// # });
+    /// # let document = tinker_pdf::Document::open(builder.finish())?;
+    /// use tinker_pdf::tables::{PageTables, TableFormat, TableSource};
+    ///
+    /// let page = document.page(0).ok_or("a page")?;
+    /// let format = TableFormat::Markdown;
+    /// let written: Vec<String> = match page.tables(TableSource::Inferred) {
+    ///     PageTables::Stated(tables) => tables.iter().map(|one| one.serialize(format)).collect(),
+    ///     PageTables::Inferred(found) => {
+    ///         found.tables.iter().map(|one| one.serialize(format)).collect()
+    ///     }
+    /// };
+    /// assert_eq!(written.len(), 1);
+    /// assert!(written[0].starts_with("| Item | Rate |\n"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn tables(&self, source: TableSource) -> PageTables {
         let stated = self.stated_tables();

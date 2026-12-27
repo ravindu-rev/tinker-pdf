@@ -34,9 +34,6 @@ tinker_pdf::space_audit
 tinker_pdf::structure
 tinker_pdf::structure::repair
 tinker_pdf::structure_edit
-tinker_pdf::tables
-tinker_pdf::tables::across
-tinker_pdf::tables::export
 tinker_pdf::verdict
 tinker_pdf::write
 tinker_pdf::writers

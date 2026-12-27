@@ -61,6 +61,43 @@ use crate::{structure, Document, Page};
 /// a caption or a heading, and how far under all above it a line in the foot
 /// band is the page's foot: a caption stands within a line of its table, and a
 /// head or a foot further off.
+///
+/// A page that begins with a table goes on with the one that the page before it
+/// ended with, unless the table has a heading of its own:
+///
+/// ```
+/// # /// A table of two columns, each cell 20 high and with a rule round it, from `top` down.
+/// # fn ruled(top: f64, rows: &[[&str; 2]]) -> String {
+/// #     let mut drawn = "0.5 w ".to_owned();
+/// #     for (at, row) in rows.iter().enumerate() {
+/// #         let foot = top - 20.0 * (at + 1) as f64;
+/// #         for (x, words) in [20, 140].into_iter().zip(row) {
+/// #             drawn += &format!("{x} {foot} 120 20 re S BT /F1 10 Tf ");
+/// #             drawn += &format!("{} {} Td ({words}) Tj ET ", x + 6, foot + 6.0);
+/// #         }
+/// #     }
+/// #     drawn
+/// # }
+/// # let tables = |ems: f64| {
+/// #     let mut builder = tinker_pdf::DocumentBuilder::new();
+/// #     builder.add_base_font(b"F1", b"Helvetica");
+/// #     let first = ruled(60.0, &[["Item", "Rate"], ["Water", "31.20"]]);
+/// #     let second = ruled(170.0, &[["Item", "Rate"], ["Waste", "12.00"]]);
+/// #     builder.add_page(300.0, 200.0, |page| page.raw(first.as_bytes()));
+/// #     builder.add_page(300.0, 200.0, |page| {
+/// #         page.text(b"F1", 10.0, 20.0, 172.0 + 10.0 * ems, "Waste and meters");
+/// #         page.raw(second.as_bytes());
+/// #     });
+/// #     let document = tinker_pdf::Document::open(builder.finish()).expect("it opens");
+/// #     let pages = document.tables(0..2, &tinker_pdf::TableOptions::default());
+/// #     pages.map(|page| page.tables.len()).sum::<usize>()
+/// # };
+/// use tinker_pdf::tables::CAPTION_EMS;
+///
+/// // `tables` is how many there are of two pages, the second with a line so far over its table.
+/// assert_eq!(tables(0.5 * CAPTION_EMS), 2);
+/// assert_eq!(tables(1.3 * CAPTION_EMS), 1);
+/// ```
 pub const CAPTION_EMS: f64 = 1.5;
 
 /// `(x0, y0, x1, y1)`.
@@ -223,6 +260,45 @@ impl Document {
     ///
     /// With [`TableOptions::hide_structure`] every table is an inferred one, as
     /// [`crate::Page::inferred_tables`] has them.
+    ///
+    /// A table that goes on over the end of a page is one table, of the page
+    /// that it begins on:
+    ///
+    /// ```
+    /// # /// A table of two columns, each cell 20 high and with a rule round it, from `top` down.
+    /// # fn ruled(top: f64, rows: &[[&str; 2]]) -> String {
+    /// #     let mut drawn = "0.5 w ".to_owned();
+    /// #     for (at, row) in rows.iter().enumerate() {
+    /// #         let foot = top - 20.0 * (at + 1) as f64;
+    /// #         for (x, words) in [20, 140].into_iter().zip(row) {
+    /// #             drawn += &format!("{x} {foot} 120 20 re S BT /F1 10 Tf ");
+    /// #             drawn += &format!("{} {} Td ({words}) Tj ET ", x + 6, foot + 6.0);
+    /// #         }
+    /// #     }
+    /// #     drawn
+    /// # }
+    /// # let mut builder = tinker_pdf::DocumentBuilder::new();
+    /// # builder.add_base_font(b"F1", b"Helvetica");
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.raw(ruled(60.0, &[["Item", "Rate"], ["Water", "31.20"]]).as_bytes());
+    /// # });
+    /// # builder.add_page(300.0, 200.0, |page| {
+    /// #     page.raw(
+    /// #         ruled(195.0, &[["Item", "Rate"], ["Waste", "12.00"], ["Meter", "4.80"]])
+    /// #             .as_bytes(),
+    /// #     );
+    /// # });
+    /// # let document = tinker_pdf::Document::open(builder.finish())?;
+    /// use tinker_pdf::tables::{DocumentTables, TableOptions};
+    ///
+    /// let mut pages: DocumentTables = document.tables(0..2, &TableOptions::default());
+    /// let first = pages.next().ok_or("a page")?;
+    /// assert_eq!((first.index, first.tables.len()), (0, 1));
+    /// assert_eq!(first.tables[0].pages(), 0..2);
+    /// let second = pages.next().ok_or("another")?;
+    /// assert!(second.tables.is_empty() && pages.next().is_none());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn tables(&self, pages: Range<u32>, options: &TableOptions) -> DocumentTables {
         let end = pages.end.min(self.page_count());
@@ -239,6 +315,47 @@ impl Document {
 /// The pages [`Document::tables`] reads, each with the tables that begin on
 /// it: an iterator, so a document's tables are written out as they end rather
 /// than held at once.
+///
+/// The first table of a document that may be long, for which no more of it is
+/// read than there has to be:
+///
+/// ```
+/// # /// A table of two columns, each cell 20 high and with a rule round it, from `top` down.
+/// # fn ruled(top: f64, rows: &[[&str; 2]]) -> String {
+/// #     let mut drawn = "0.5 w ".to_owned();
+/// #     for (at, row) in rows.iter().enumerate() {
+/// #         let foot = top - 20.0 * (at + 1) as f64;
+/// #         for (x, words) in [20, 140].into_iter().zip(row) {
+/// #             drawn += &format!("{x} {foot} 120 20 re S BT /F1 10 Tf ");
+/// #             drawn += &format!("{} {} Td ({words}) Tj ET ", x + 6, foot + 6.0);
+/// #         }
+/// #     }
+/// #     drawn
+/// # }
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.raw(ruled(60.0, &[["Item", "Rate"], ["Water", "31.20"]]).as_bytes());
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.raw(
+/// #         ruled(195.0, &[["Item", "Rate"], ["Waste", "12.00"], ["Meter", "4.80"]])
+/// #             .as_bytes(),
+/// #     );
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::tables::{DocumentTables, TableOptions};
+///
+/// let mut pages: DocumentTables = document.tables(0..2, &TableOptions::default());
+/// let first = loop {
+///     let page = pages.next().ok_or("it has none")?;
+///     if let Some(table) = page.tables.into_iter().next() {
+///         break table;
+///     }
+/// };
+/// assert_eq!(first.pages(), 0..2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub struct DocumentTables {
     document: Document,
     options: TableOptions,

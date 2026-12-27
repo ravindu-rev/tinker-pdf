@@ -102,19 +102,42 @@ impl StatedTable {
 /// has been written so far, and [`TableWriter::finish`] the rest with the
 /// closing markup.
 ///
-/// ```no_run
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// # let bytes = std::fs::read("document.pdf")?;
-/// use tinker_pdf::{TableFormat, TableOptions, TableWriter};
-/// let doc = tinker_pdf::Document::open(bytes)?;
-/// let mut writer = TableWriter::new(TableFormat::Csv);
-/// for page in doc.tables(0..doc.page_count(), &TableOptions::default()) {
-///     writer.page(&page);
-///     print!("{}", writer.take());
-/// }
-/// print!("{}", writer.finish());
-/// # Ok(())
+/// ```
+/// # /// A table of two columns, each cell 20 high and with a rule round it, from `top` down.
+/// # fn ruled(top: f64, rows: &[[&str; 2]]) -> String {
+/// #     let mut drawn = "0.5 w ".to_owned();
+/// #     for (at, row) in rows.iter().enumerate() {
+/// #         let foot = top - 20.0 * (at + 1) as f64;
+/// #         for (x, words) in [20, 140].into_iter().zip(row) {
+/// #             drawn += &format!("{x} {foot} 120 20 re S BT /F1 10 Tf ");
+/// #             drawn += &format!("{} {} Td ({words}) Tj ET ", x + 6, foot + 6.0);
+/// #         }
+/// #     }
+/// #     drawn
 /// # }
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.raw(ruled(60.0, &[["Item", "Rate"], ["Water", "31.20"]]).as_bytes());
+/// # });
+/// # builder.add_page(300.0, 200.0, |page| {
+/// #     page.raw(
+/// #         ruled(195.0, &[["Item", "Rate"], ["Waste", "12.00"], ["Meter", "4.80"]])
+/// #             .as_bytes(),
+/// #     );
+/// # });
+/// # let document = tinker_pdf::Document::open(builder.finish())?;
+/// use tinker_pdf::{TableFormat, TableOptions, TableWriter};
+///
+/// let mut writer = TableWriter::new(TableFormat::Csv);
+/// let mut file = String::new();
+/// for page in document.tables(0..document.page_count(), &TableOptions::default()) {
+///     writer.page(&page);
+///     file += &writer.take();
+/// }
+/// file += &writer.finish();
+/// assert!(file.starts_with("# pages 1-2, table 1\r\nItem,Rate\r\n"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug)]
 pub struct TableWriter {
