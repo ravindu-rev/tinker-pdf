@@ -558,6 +558,99 @@ fn a_comment_goes_with_its_look() {
     }
 }
 
+/// **An annotation is whatever a page's `/Annots` leads to** (12.5.2), whether it says that it is
+/// one or not, for `/Type` is optional (Table 164), and over however many objects it is led to
+/// (7.3.10): the third level permits what is done to it, to what it is drawn as and to what leads
+/// to them, and the second to the lists alone.
+#[test]
+fn what_a_page_leads_to_as_an_annotation_is_one() {
+    let square = |says: &str, colour: &str| {
+        format!("<< {says} /Subtype /Square /Rect [9 9 99 99] /F 4 /C [{colour}] /AP 7 0 R >>")
+    };
+    let look = |data: &str| {
+        let length = data.len();
+        format!(
+            "<< /Subtype /Form /BBox [0 0 90 90] /Resources 10 0 R /Length {length} >>\nstream\n\
+             {data}\nendstream"
+        )
+    };
+    let (list, one) = ("[4 0 R 5 0 R]", "5 0 R");
+    let in_place = format!("[4 0 R {}]", square("", "0 0 1"));
+    for says in ["/Type /Annot", "", "/Type /Annotation"] {
+        // The page's list, and two objects that may stand between it and the annotation.
+        for (annots, eighth, ninth) in [
+            (list, "null", "null"),
+            ("[4 0 R 8 0 R]", one, "null"),
+            ("8 0 R", "9 0 R", list),
+            ("8 0 R", "[4 0 R 9 0 R]", one),
+            (&in_place, "null", "null"),
+        ] {
+            let page =
+                format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots {annots} >>");
+            let form = laid_out(&[
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                &page,
+                "<< /Type /Annot /Subtype /Widget /FT /Tx /T (Name) /Rect [10 10 200 40] /F 4 >>",
+                &square(says, "0 0 1"),
+                &look("0 0 90 90 re f"),
+                "<< /N 6 0 R >>",
+                eighth,
+                ninth,
+                "<< /ProcSet [/PDF] >>",
+            ]);
+            for level in [
+                Certification::FormFillAndSigning,
+                Certification::FormFillSigningAndAnnotations,
+            ] {
+                let is_let = level == Certification::FormFillSigningAndAnnotations;
+                let certified = certify(form.clone(), level, None);
+                let holds = |changes: &[(u32, &str)], lists: &[u32]| {
+                    let report = report_of(&appended(&certified, changes, 1));
+                    for (num, _) in changes {
+                        let expected = match lists.contains(num) {
+                            true => (Touched::FormPlumbing, true),
+                            false => (Touched::Annotation, is_let),
+                        };
+                        let found = of_object(&report, *num);
+                        let told = format!("{num} of {says}, {annots}, {eighth}, {ninth}");
+                        assert_eq!((found.what.clone(), found.permitted), expected, "{told}");
+                    }
+                };
+
+                // Another colour and another look, with one more, and other resources for both.
+                let (another, redrawn) = (look("0 0 80 80 re f"), square(says, "1 0 0"));
+                let (looks, own) = ("<< /N 6 0 R /D 90 0 R >>", "<< /ProcSet [/PDF /Text] >>");
+                let (another, redrawn) = (another.as_str(), redrawn.as_str());
+                let mut changes = vec![(6, another), (7, looks), (10, own), (90, another)];
+                if annots != in_place {
+                    changes.push((5, redrawn));
+                }
+                holds(&changes, &[]);
+
+                // The list the other way round, where it is an object.
+                let document = Document::open(certified.clone()).expect("it opens");
+                for num in [8, 9] {
+                    let object = document.cos().get(ObjRef::new(num, 0)).expect("it reads");
+                    if let Some(list) = object.as_array() {
+                        let list = list.iter().rev().filter_map(|one| one.as_objref());
+                        let list: String = list.map(|one| format!("{one} ")).collect();
+                        let list = format!("[{list}]");
+                        holds(&[(num, list.as_str())], &[num]);
+                    }
+                }
+                // Another annotation in the place of that, where an object leads to it.
+                for (num, _) in [(8, eighth), (9, ninth)]
+                    .iter()
+                    .filter(|(_, was)| *was == one)
+                {
+                    holds(&[(*num, "91 0 R"), (91, redrawn)], &[]);
+                }
+            }
+        }
+    }
+}
+
 /// What is there when a document is signed is what the signed revision has it be. A later one
 /// that has a field draw a page's content, and then writes that again, has changed the page.
 #[test]

@@ -61,6 +61,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use tinker_pdf_cos::limits;
 use tinker_pdf_cos::resolve::Looked;
 use tinker_pdf_cos::sign::{Certification, FieldLock};
 use tinker_pdf_cos::xref::XrefEntry;
@@ -637,43 +638,48 @@ fn lets(rights: &UsageRights, done: Change, what: &Touched) -> bool {
     rights.granted.iter().any(of_it)
 }
 
-/// The object numbers of every appearance stream an annotation names (12.5.5).
+/// The numbers of the objects that `value` leads over, the last of them of what
+/// it leads to: an object that is a reference leads to the next (7.3.10). None
+/// for a value that is no reference.
+fn led_over(document: &CosDocument, value: &Object) -> Vec<u32> {
+    let mut over = Vec::new();
+    let mut next = value.as_objref();
+    while let Some(object) = next.filter(|_| over.len() < limits::MAX_RESOLVE_DEPTH as usize) {
+        over.push(object.num);
+        let value = document.get(object).ok();
+        next = value.and_then(|value| value.as_objref());
+    }
+    over
+}
+
+/// The numbers of the objects that the annotation `dict` is drawn as (12.5.5):
+/// its streams, what leads to them, and what their dictionaries name.
 ///
 /// `/AP` holds `/N`, `/R` and `/D`, each of which is either the stream itself
 /// or — for a widget with states, which is how a checkbox is drawn — a
 /// dictionary of them. One level of nesting is all 12.5.5 defines, so one
 /// level is all this walks.
-fn appearances(document: &CosDocument, annotation: ObjRef) -> Vec<u32> {
-    let Ok(object) = document.get(annotation) else {
-        return Vec::new();
-    };
-    let Some(dict) = object.as_dict() else {
-        return Vec::new();
-    };
-    let streams = document.resolve_key(dict, document.intern(b"AP"));
+fn appearances(document: &CosDocument, dict: &Dict) -> Vec<u32> {
+    let key = document.intern(b"AP");
+    let mut found = dict
+        .get(key)
+        .map_or(Vec::new(), |own| led_over(document, own));
+    let streams = document.resolve_key(dict, key);
     let Some(streams) = streams.as_dict() else {
-        return Vec::new();
+        return found;
     };
-
-    let mut found = Vec::new();
     for key in [b"N".as_slice(), b"R".as_slice(), b"D".as_slice()] {
-        let key = document.intern(key);
-        match streams.get(key) {
-            Some(object) => {
-                if let Some(reference) = object.as_objref() {
-                    found.push(reference.num);
-                }
-                // A state dictionary, whose values are the per-state streams.
-                let resolved = document.resolve_key(streams, key);
-                if let Some(states) = resolved.as_dict() {
-                    for (_, state) in states.iter() {
-                        if let Some(reference) = state.as_objref() {
-                            found.push(reference.num);
-                        }
-                    }
-                }
+        let Some(own) = streams.get(document.intern(key)) else {
+            continue;
+        };
+        found.extend(led_over(document, own));
+        // A state dictionary, whose values are the per-state streams; or a
+        // stream's own, whose values are what it is drawn with.
+        let resolved = document.resolve(own);
+        if let Some(states) = resolved.as_dict() {
+            for (_, state) in states.iter() {
+                found.extend(led_over(document, state));
             }
-            None => continue,
         }
     }
     found
@@ -712,8 +718,10 @@ impl<'d> Kinds<'d> {
                 // filling a field rewrites them (12.7.4.3). Left
                 // unclassified they would be `Other`, and an ordinary
                 // level-2 form fill would report itself as a violation.
-                for appearance in appearances(document, *widget) {
-                    of.entry(appearance).or_insert_with(|| entry.clone());
+                let widget = document.get(*widget).ok();
+                let widget = widget.as_deref().and_then(Object::as_dict);
+                for look in widget.map_or(Vec::new(), |own| appearances(document, own)) {
+                    of.entry(look).or_insert_with(|| entry.clone());
                 }
             }
         }
@@ -721,13 +729,13 @@ impl<'d> Kinds<'d> {
         // rewritten by any operation that adds a field or an annotation,
         // so they are named here rather than falling to `Other` and making
         // every legitimate fill look like a violation.
-        let acroform = document.intern(b"AcroForm");
-        if let Some(form) = document.catalog().and_then(|own| own.get_ref(acroform)) {
-            plumbing.insert(form.num);
-            if let Ok(dict) = document.get(form) {
-                let list = document.intern(b"Fields");
-                let list = dict.as_dict().and_then(|dict| dict.get_ref(list));
-                plumbing.extend(list.map(|list| list.num));
+        let form = document.intern(b"AcroForm");
+        if let Some(form) = document.catalog().and_then(|own| own.get(form).cloned()) {
+            plumbing.extend(led_over(document, &form));
+            let form = document.resolve(&form);
+            let list = document.intern(b"Fields");
+            if let Some(list) = form.as_dict().and_then(|form| form.get(list)) {
+                plumbing.extend(led_over(document, list));
             }
         }
         let annots = document.intern(b"Annots");
@@ -739,23 +747,30 @@ impl<'d> Kinds<'d> {
             let Some(page) = page.as_dict() else {
                 continue;
             };
-            if let Some(list) = page.get_ref(annots) {
-                plumbing.insert(list.num);
-                // One that several pages have is gone through once.
-                if !lists.insert(list.num) {
-                    continue;
-                }
+            let over = page.get(annots).map(|list| led_over(document, list));
+            let over = over.unwrap_or_default();
+            plumbing.extend(over.iter().copied());
+            // One that several pages have is gone through once.
+            if over.last().is_some_and(|list| !lists.insert(*list)) {
+                continue;
             }
             let list = Looked::key(document, page, annots);
-            let list = list.as_array().unwrap_or_default().iter();
-            for annotation in list.filter_map(Object::as_objref) {
-                if of.contains_key(&annotation.num) {
-                    continue;
+            // Whatever stands there is an annotation, and need not say so: `/Type`
+            // is optional (Table 164).
+            for annotation in list.as_array().unwrap_or_default() {
+                let mut its = led_over(document, annotation);
+                let own = its.last().copied();
+                // One that is a field's is that.
+                let field = own.and_then(|own| of.get(&own).cloned());
+                if field.is_none() {
+                    let value = document.resolve(annotation);
+                    let looks = value.as_dict().map(|own| appearances(document, own));
+                    its.extend(looks.unwrap_or_default());
                 }
-                let entry = (annotation.num, Touched::Annotation);
-                of.insert(annotation.num, entry.clone());
-                for appearance in appearances(document, annotation) {
-                    of.entry(appearance).or_insert_with(|| entry.clone());
+                for num in its {
+                    let what = || (own.unwrap_or(num), Touched::Annotation);
+                    let entry = || field.clone().unwrap_or_else(what);
+                    of.entry(num).or_insert_with(entry);
                 }
             }
         }
